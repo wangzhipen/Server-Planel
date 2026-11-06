@@ -235,6 +235,50 @@ func (b *Broker) RegisterAgentWithCredential(agentID, hostID, machineID, credent
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	return b.registerAgentLocked(agentID, hostID, machineID, credential, nodeID)
+}
+
+// ConflictingDevice is control-plane metadata; only the authenticated Panel
+// endpoint exposes it, so the Panel can verify that the old host was deleted.
+func (b *Broker) ConflictingDevice(agentID, machineID string) (string, string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, item := range b.agents {
+		if item.registration.MachineID == machineID && item.registration.AgentID != agentID && !item.registration.Revoked {
+			return item.registration.AgentID, item.registration.HostID
+		}
+	}
+	return "", ""
+}
+
+func (b *Broker) RebindDeletedDevice(agentID, hostID, machineID, previousAgentID, previousHostID string) (string, error) {
+	if b == nil || agentID == "" || hostID == "" || machineID == "" || previousAgentID == "" || previousHostID == "" || agentID == previousAgentID {
+		return "", ErrInvalidRegistration
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	old := b.agents[previousAgentID]
+	if old == nil || old.registration.HostID != previousHostID || old.registration.MachineID != machineID {
+		return "", ErrDuplicateIdentity
+	}
+	wasRevoked := old.registration.Revoked
+	old.registration.Revoked = true
+	credential, err := b.registerAgentLocked(agentID, hostID, machineID, "", "")
+	if err != nil {
+		old.registration.Revoked = wasRevoked
+		return "", err
+	}
+	old.online = false
+	for id, session := range b.sessions {
+		if session.session.AgentID == previousAgentID {
+			session.closeOnce.Do(func() { close(session.closed) })
+			delete(b.sessions, id)
+		}
+	}
+	return credential, nil
+}
+
+func (b *Broker) registerAgentLocked(agentID, hostID, machineID, credential, nodeID string) (string, error) {
 	for _, item := range b.agents {
 		if item.registration.MachineID == machineID && item.registration.AgentID != agentID && !item.registration.Revoked {
 			return "", ErrDuplicateIdentity

@@ -20,6 +20,10 @@ const field = "h-9 w-full rounded-lg border bg-background px-2.5 text-sm";
  * to connect. The panel can manage them because it already controls the host
  * through the Agent or SSH. */
 export function DesktopAccounts({ hostId, protocol, onUse }: { hostId: string; protocol: "rdp" | "vnc"; onUse: (name: string, password: string, windows: boolean) => void }) {
+  return <HostDesktopAccounts key={hostId} hostId={hostId} protocol={protocol} onUse={onUse} />;
+}
+
+function HostDesktopAccounts({ hostId, protocol, onUse }: { hostId: string; protocol: "rdp" | "vnc"; onUse: (name: string, password: string, windows: boolean) => void }) {
   const { t, tx } = useI18n();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();

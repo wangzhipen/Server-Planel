@@ -45,8 +45,8 @@ type WindowsOperation func(ctx context.Context, hostID string, request protocol.
 type Service struct {
 	Runner  Runner
 	Windows WindowsOperation
-	// Platform reports "windows" or "linux" (anything else is treated as
-	// Linux) for a host.
+	// Platform reports the detected OS. Unknown identity cannot safely select
+	// Linux account-management scripts on an unregistered Windows host.
 	Platform func(ctx context.Context, hostID string) (string, error)
 }
 
@@ -78,6 +78,9 @@ func (s *Service) windows(ctx context.Context, hostID string) (bool, error) {
 	platform, err := s.Platform(ctx, hostID)
 	if err != nil {
 		return false, err
+	}
+	if value := strings.TrimSpace(strings.ToLower(platform)); value == "" || value == "unknown" {
+		return false, ErrUnavailable
 	}
 	isWindows := strings.Contains(strings.ToLower(platform), "windows")
 	if isWindows && s.Windows == nil || !isWindows && s.Runner == nil {
@@ -213,7 +216,9 @@ func checkPassword(password string, windows bool) error {
 				classes++
 			}
 		}
-		if strings.IndexFunc(password, func(r rune) bool { return !strings.ContainsRune("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", r) }) >= 0 {
+		if strings.IndexFunc(password, func(r rune) bool {
+			return !strings.ContainsRune("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", r)
+		}) >= 0 {
 			classes++
 		}
 		if classes < 3 {

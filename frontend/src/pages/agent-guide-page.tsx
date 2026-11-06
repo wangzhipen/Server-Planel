@@ -113,12 +113,36 @@ export function AgentGuidePage({ onNavigate }: { onNavigate: (path: string) => v
 
       <Section title={tx("卸载 Agent", "Removing the Agent")}>
         <p className="text-sm">{tx("先在面板中删除或停用该主机，再在服务器上执行：", "Delete or disable the host in the panel first, then run on the server:")}</p>
+        <p className="mt-3 text-sm font-medium">Linux · root</p>
         <Code value={"systemctl disable --now server-panel-agent-v8 server-panel-software-broker server-panel-docker-broker 2>/dev/null\nrm -f /etc/systemd/system/server-panel-agent-v8.service /etc/systemd/system/server-panel-software-broker.service /etc/systemd/system/server-panel-docker-broker.service\nrm -rf /usr/local/libexec/server-panel-v8 /etc/server-panel-agent-v8\nsystemctl daemon-reload"} />
-        <p className="mt-2 text-xs text-muted-foreground">{tx("卸载只移除 Agent 本身，不会影响服务器上的网站、数据库、容器等任何业务数据。", "This removes only the Agent; websites, databases, containers and other data on the server are untouched.")}</p>
+        <p className="mt-4 text-sm font-medium">{tx("Windows · 管理员 PowerShell", "Windows · Administrator PowerShell")}</p>
+        <Code value={windowsUninstallCommand} />
+        <p className="mt-2 text-xs text-muted-foreground">{tx("Windows 命令移除当前与旧版 Agent 服务，删除当前 Agent 程序及接入凭据；保留备份文件和独立安装的 VNC 软件。重新接入需从面板获取新命令。不会删除网站、数据库、容器等业务数据。", "The Windows command removes current and legacy Agent services, the current executable and enrollment credential. Backups and separately installed VNC software are retained. Obtain a new command from the panel to reconnect. Business data is preserved.")}</p>
       </Section>
     </div>
   );
 }
+
+export const windowsUninstallCommand = `& {
+  $ErrorActionPreference = 'Stop'
+  $admin = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+  if (-not $admin.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Run PowerShell as administrator.' }
+  $binary = Join-Path $env:ProgramFiles 'ServerPanel\\Agent\\server-panel-agent.exe'
+  foreach ($name in @('ServerPanelAgent', 'ServerPanelV4Agent', 'ServerPanelV8Agent')) {
+    $service = Get-Service -Name $name -ErrorAction SilentlyContinue
+    if ($service) {
+      Stop-Service -Name $name -Force
+      $service.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(20))
+      & sc.exe delete $name
+      if ($LASTEXITCODE -ne 0) { throw "Could not remove service: $name" }
+    }
+  }
+  Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -eq $binary -and $_.CommandLine -match 'desktop-helper' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+  foreach ($file in @($binary, (Join-Path $env:ProgramData 'ServerPanel\\Agent\\config.json'))) {
+    if (Test-Path -LiteralPath $file -PathType Leaf) { Remove-Item -LiteralPath $file -Force }
+  }
+  Write-Output 'Agent removed.'
+}`;
 
 function Section({ title, icon, children }: { title: string; icon?: ReactNode; children: ReactNode }) {
   return (

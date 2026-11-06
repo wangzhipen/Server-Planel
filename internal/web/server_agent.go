@@ -201,7 +201,7 @@ func (s *Server) windowsInstallCommand(request *http.Request, token, hostID, age
 	}
 	// Run from an administrator PowerShell; -ExecutionPolicy Bypass covers
 	// machines whose policy blocks downloaded scripts.
-	return pin + "$p=Join-Path $env:TEMP ('server-panel-agent-install-'+[guid]::NewGuid().ToString('N')+'.ps1'); Invoke-WebRequest -UseBasicParsing " + powerShellSingleQuote(bootstrapURL) + " -OutFile $p; powershell -NoProfile -ExecutionPolicy Bypass -File $p -PanelUrl " + powerShellSingleQuote(panelURL) + " -AgentUri " + powerShellSingleQuote(agentURI) + " -AgentSha256 " + powerShellSingleQuote(agentSHA) + " -RegistrationToken " + powerShellSingleQuote(token) + ids + "; Remove-Item $p"
+	return "& { $ErrorActionPreference='Stop'; " + pin + "$p=Join-Path $env:TEMP ('server-panel-agent-install-'+[guid]::NewGuid().ToString('N')+'.ps1'); try { Invoke-WebRequest -UseBasicParsing " + powerShellSingleQuote(bootstrapURL) + " -OutFile $p; & powershell -NoProfile -ExecutionPolicy Bypass -File $p -PanelUrl " + powerShellSingleQuote(panelURL) + " -AgentUri " + powerShellSingleQuote(agentURI) + " -AgentSha256 " + powerShellSingleQuote(agentSHA) + " -RegistrationToken " + powerShellSingleQuote(token) + ids + "; if ($LASTEXITCODE -ne 0) { throw ('Agent installer failed with exit code '+$LASTEXITCODE) } } finally { Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue } }"
 }
 
 // windowsAgentArtifact serves the release's Windows Agent executable.
@@ -394,7 +394,11 @@ func (s *Server) registerRelayAgent(ctx context.Context, result protocol.Registe
 	relayEndpoint.Path = strings.TrimRight(relayEndpoint.Path, "/") + "/relay/v8/agent/register"
 	relayEndpoint.RawQuery = ""
 	relayEndpoint.Fragment = ""
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, relayEndpoint.String(), bytes.NewReader(body))
+	return s.requestRelayRegistration(ctx, relayEndpoint.String(), body, true)
+}
+
+func (s *Server) requestRelayRegistration(ctx context.Context, endpoint string, body []byte, allowRebind bool) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
 		return "", err
 	}
@@ -413,6 +417,37 @@ func (s *Server) registerRelayAgent(ctx context.Context, result protocol.Registe
 		return "", err
 	}
 	defer response.Body.Close()
+	if response.StatusCode == http.StatusConflict && allowRebind && s.services.Hosts != nil {
+		var conflict struct {
+			Error   string `json:"error"`
+			AgentID string `json:"previousAgentId"`
+			HostID  string `json:"previousHostId"`
+		}
+		if json.NewDecoder(io.LimitReader(response.Body, 4096)).Decode(&conflict) == nil && conflict.Error == "DUPLICATE_DEVICE_IDENTITY" && conflict.AgentID != "" && conflict.HostID != "" {
+			// An offline or disabled host is still owned. Only deletion permits
+			// moving this physical machine's relay registration to a new host.
+			managed, lookupErr := s.services.Hosts.ManagedHosts(hosts.User{ID: "agent", Role: "admin"})
+			exists := false
+			for _, host := range managed {
+				if host.ID == conflict.HostID {
+					exists = true
+					break
+				}
+			}
+			if lookupErr == nil && !exists {
+				var payload map[string]string
+				if json.Unmarshal(body, &payload) != nil {
+					return "", errors.New("invalid relay registration payload")
+				}
+				payload["previousAgentId"], payload["previousHostId"] = conflict.AgentID, conflict.HostID
+				next, marshalErr := json.Marshal(payload)
+				if marshalErr != nil {
+					return "", marshalErr
+				}
+				return s.requestRelayRegistration(ctx, endpoint, next, false)
+			}
+		}
+	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return "", fmt.Errorf("relay registration rejected: %s", response.Status)
 	}

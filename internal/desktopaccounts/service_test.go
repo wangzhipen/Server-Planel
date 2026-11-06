@@ -15,6 +15,18 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/operations"
 )
 
+func TestUnknownPlatformDoesNotRunLinuxScripts(t *testing.T) {
+	for _, platform := range []string{"", "unknown", " UNKNOWN "} {
+		s := &Service{Platform: func(context.Context, string) (string, error) { return platform, nil }, Runner: func(context.Context, string, string, time.Duration) (string, int, error) {
+			t.Fatal("unknown OS executed a Linux script")
+			return "", 0, nil
+		}}
+		if _, err := s.List(context.Background(), "host"); !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("platform %q: %v", platform, err)
+		}
+	}
+}
+
 func decodeRoot(t *testing.T, command string) string {
 	start := strings.Index(command, "printf '%s' '") + len("printf '%s' '")
 	end := strings.Index(command[start:], "'")

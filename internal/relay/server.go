@@ -131,11 +131,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 type registerRequest struct {
-	AgentID    string `json:"agentId"`
-	HostID     string `json:"hostId"`
-	MachineID  string `json:"machineId"`
-	Credential string `json:"credential,omitempty"`
-	NodeID     string `json:"nodeId,omitempty"`
+	AgentID         string `json:"agentId"`
+	HostID          string `json:"hostId"`
+	MachineID       string `json:"machineId"`
+	Credential      string `json:"credential,omitempty"`
+	NodeID          string `json:"nodeId,omitempty"`
+	PreviousAgentID string `json:"previousAgentId,omitempty"`
+	PreviousHostID  string `json:"previousHostId,omitempty"`
 }
 
 // registerAgent is Panel-to-Relay control traffic. It is separate from the
@@ -152,8 +154,21 @@ func (s *Server) registerAgent(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid registration", http.StatusBadRequest)
 		return
 	}
-	credential, err := s.broker.RegisterAgentWithCredential(request.AgentID, request.HostID, request.MachineID, request.Credential, request.NodeID)
+	var credential string
+	var err error
+	if request.PreviousAgentID != "" || request.PreviousHostID != "" {
+		credential, err = s.broker.RebindDeletedDevice(request.AgentID, request.HostID, request.MachineID, request.PreviousAgentID, request.PreviousHostID)
+	} else {
+		credential, err = s.broker.RegisterAgentWithCredential(request.AgentID, request.HostID, request.MachineID, request.Credential, request.NodeID)
+	}
 	if err != nil {
+		if errors.Is(err, ErrDuplicateIdentity) {
+			agentID, hostID := s.broker.ConflictingDevice(request.AgentID, request.MachineID)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusConflict)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "DUPLICATE_DEVICE_IDENTITY", "previousAgentId": agentID, "previousHostId": hostID})
+			return
+		}
 		status := http.StatusConflict
 		if errors.Is(err, ErrCredentialRejected) || errors.Is(err, ErrRevoked) {
 			status = http.StatusForbidden
