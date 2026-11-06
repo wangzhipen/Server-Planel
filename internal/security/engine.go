@@ -1,12 +1,12 @@
 package security
 
 import (
-	"net"
 	"context"
 	"errors"
 	"fmt"
 	"github.com/dapenginfo/server-panel-v4/internal/hostlimit"
 	"log"
+	"net"
 	"strconv"
 	"strings"
 	"sync"
@@ -14,10 +14,13 @@ import (
 )
 
 var (
-	ErrNoRunner   = errors.New("host command execution is unavailable")
-	ErrBusy       = errors.New("a scan of this kind is already running on the host")
-	ErrToolAbsent = errors.New("the tool is not installed on this host; install it from the software market first")
-	ErrProtected  = errors.New("this address is whitelisted and will not be banned")
+	ErrNoRunner        = errors.New("host command execution is unavailable")
+	ErrBusy            = errors.New("a scan of this kind is already running on the host")
+	ErrToolAbsent      = errors.New("the tool is not installed on this host; install it from the software market first")
+	ErrProtected       = errors.New("this address is whitelisted and will not be banned")
+	ErrHostUnavailable = errors.New("host connection temporarily unavailable")
+	ErrCheckTimeout    = errors.New("host check timed out")
+	ErrCheckFailed     = errors.New("host check failed")
 )
 
 // Settings control automatic protection.
@@ -81,6 +84,7 @@ type engineState struct {
 	lastDaily    map[string]string // host -> date of last automatic run
 	lastRetry    time.Time         // last re-check of hosts whose status check failed
 	polling      map[string]bool   // jobs whose result is being collected
+	prechecks    map[string]*precheckFlight
 }
 
 func (s *Service) state() *engineState {
@@ -317,9 +321,18 @@ func (s *Service) pollJob(ctx context.Context, job Job) {
 			_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, "the scan produced no result: "+clip(result.Output, 300), now)
 			return
 		}
-		_ = s.Store.SaveReport(ctx, job.HostID, "webshell", report, now)
-		s.recordAll(ctx, webshellEvents(job.HostID, report), "webshell|"+job.HostID+"|")
-		_ = s.Store.FinishJob(ctx, job.ID, "done", map[string]int{"roots": len(report.Roots), "files": report.Files, "findings": len(report.Findings)}, "", now)
+		if err := s.Store.SaveReport(ctx, job.HostID, "webshell", report, now); err != nil {
+			_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, "保存扫描报告失败", now)
+			return
+		}
+		prefix := "webshell|" + job.HostID + "|"
+		status, message := "done", ""
+		if report.Incomplete {
+			prefix = ""
+			status, message = "failed", "扫描未完整覆盖，请查看报告中的范围与跳过原因"
+		}
+		s.recordAll(ctx, webshellEvents(job.HostID, report), prefix)
+		_ = s.Store.FinishJob(ctx, job.ID, status, map[string]int{"roots": len(report.Roots), "files": report.Files, "findings": len(report.Findings)}, message, now)
 	case "rkhunter":
 		report, ok := parseRkhunter(result.Output)
 		if !ok {

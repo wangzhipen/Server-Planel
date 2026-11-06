@@ -1,8 +1,10 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strconv"
 
@@ -83,14 +85,22 @@ func (h *SecurityHandler) record(c *gin.Context, principal server.Principal, act
 }
 
 func writeSecurityError(c *gin.Context, err error) {
+	log.Printf("security request failed: request_id=%s host=%s method=%s path=%s error=%v", c.GetString("X-Request-ID"), c.Param("hostId"), c.Request.Method, c.Request.URL.Path, err)
 	switch {
+	case errors.Is(err, security.ErrHostUnavailable):
+		c.Header("Retry-After", "2")
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "host connection temporarily unavailable; retry shortly"})
+	case errors.Is(err, security.ErrCheckTimeout), errors.Is(err, context.DeadlineExceeded):
+		c.JSON(http.StatusGatewayTimeout, gin.H{"success": false, "message": "host check timed out; retry after checking host load"})
+	case errors.Is(err, security.ErrCheckFailed):
+		c.JSON(http.StatusBadGateway, gin.H{"success": false, "message": "host check returned an incomplete or failed result"})
 	case errors.Is(err, security.ErrNotFound):
 		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": err.Error()})
 	case errors.Is(err, security.ErrInvalid):
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
 	case errors.Is(err, security.ErrBusy), errors.Is(err, security.ErrProtected), errors.Is(err, security.ErrAgentCurrent), errors.Is(err, security.ErrAgentOffline):
 		c.JSON(http.StatusConflict, gin.H{"success": false, "message": err.Error()})
-	case errors.Is(err, security.ErrToolAbsent), errors.Is(err, security.ErrGuardUnavailable):
+	case errors.Is(err, security.ErrToolAbsent), errors.Is(err, security.ErrGuardUnavailable), errors.Is(err, security.ErrNoRoot):
 		c.JSON(http.StatusPreconditionFailed, gin.H{"success": false, "message": err.Error()})
 	case errors.Is(err, security.ErrNoRunner):
 		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": err.Error()})

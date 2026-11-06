@@ -43,15 +43,20 @@ if command -v apt-get >/dev/null; then
   $SPL apt-get update -q | tail -n 3; $SPL apt-get install -y -q $DEB | tail -n 15 || exit 1
 elif command -v dnf >/dev/null || command -v yum >/dev/null; then
   PM="$SPL $(command -v dnf || command -v yum)"
+  . /etc/os-release
+  case "$ID:$VERSION_ID" in alinux:4*) PM="$PM --disablerepo=epel*" ;; esac
   if ! $PM install -y $RPM | tail -n 15 || ! rpm -q $RPM >/dev/null 2>&1; then
-    echo "== enabling EPEL"; $PM install -y epel-release | tail -n 5
-    $PM install -y --setopt=skip_if_unavailable=True $RPM | tail -n 15
-    if ! rpm -q $RPM >/dev/null 2>&1; then
-      . /etc/os-release; E=${VERSION_ID%%%%.*}; case $ID in alinux) E=$((E+5));; kylin) E=8;; esac
-      if [ "$E" -ge 8 ] 2>/dev/null; then B=/etc/server-panel-repo-backup; Y=/etc/yum.repos.d; mkdir -p $B; mv $Y/epel*.repo $B/ 2>/dev/null; U=https://mirrors.aliyun.com/epel
-        printf '[epel]\nname=EPEL\nbaseurl=%%s/%%s/Everything/$basearch\ngpgkey=%%s/RPM-GPG-KEY-EPEL-%%s\n' $U $E $U $E >$Y/epel.repo; fi
-      $PM install -y $RPM | tail -n 9; rpm -q $RPM >/dev/null || { [ "$B" ] && { rm -f $Y/epel.repo; mv $B/* $Y/; }; exit 1; }
-    fi
+    . /etc/os-release
+    E=${VERSION_ID%%%%.*}
+    case "$ID:$E" in
+      rhel:8|rhel:9|rhel:10|centos:8|centos:9|centos:10|rocky:8|rocky:9|rocky:10|almalinux:8|almalinux:9|almalinux:10|ol:8|ol:9|ol:10)
+        echo "== enabling compatible EPEL"
+        $PM install -y epel-release | tail -n 5
+        $PM install -y --setopt=skip_if_unavailable=True $RPM | tail -n 15
+        rpm -q $RPM >/dev/null 2>&1 || { echo "__REPO_UNAVAILABLE__ compatible repositories could not provide this component"; exit 1; }
+        ;;
+      *) echo "__REPO_INCOMPATIBLE__ no compatible component package in the distribution repositories; refusing to guess an EPEL ABI"; exit 1 ;;
+    esac
   fi
 elif command -v apk >/dev/null; then
   $SPL apk add --no-cache $APK | tail -n 15 || exit 1

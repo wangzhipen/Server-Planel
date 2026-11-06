@@ -335,3 +335,21 @@
 - 真实生产20次loopback health点测P50=2.117ms、P95=2.452ms，panel cgroup54,579,200字节、relay9,531,392字节；本机Agent工作集26,042,368字节，PID25804运行。只是部署后健康/空闲资源点测，不是视频负载或60–120FPS证明。
 - 本次仅完成上线及运行检查。真实60–120fps、输入到画面延迟、全屏与完整文件互拷/Hash/取消/恢复场景尚未完成生产验收。此前时间标记测量因专用窗口不可见而无有效样本，不能把0或空结果写为性能结论。
 - 证据build/desktop-performance/deploy.log、agent-deploy-result.json、deployment-check.json、deployment-performance.json、frontend-tests-final.log。独立中继仍r307；此次未改relay源码，未无故重启中继。
+
+## 2026-11-06 安全中心逐功能只读审查
+
+- 审查范围34个Security Center API路由、46种批量动作、29组功能。生产r308：Chrome8页签可切换、0页面JS异常，HTML报告实际导出；Windows与web03加固两项新只读扫描成功。不得把页面打开、报告读取或任务accepted称为危险写入功能已验收。
+- 确认Windows报告8项问题/3高危，但统一主机总览仍正常100分0事件：CollectWindows只存报告，不Record统一事件。隔离Go overlay复现该遗漏、修复后问题不消失仍成功、复查错误被忽略、报告保存失败被吞、第三方AV仅注册名即通过，共5个探针。探针PASS表示缺陷复现，不是修复通过。未修改产品代码或UI。
+- 生产只输入未提交备注复现EventDrawer A草稿带入B；未提交状态/备注。异步晚响应回切为源码风险，未生产写入复现。Windows全部修复确认文案承诺开防火墙，但后端明确安全排除；不可直接移除断网保护来对齐文案。
+- web01初轮precheck/resources各500，后续复查均200(1018ms/3840ms)：属于已发生的间歇性故障，根因未定，不应继续报告持续不可用或将恢复等同修复。web03预检17.859秒为单样本，不是P95。4台Linux均无ClamAV/fail2ban/Trivy；不等于内置guard或容器配置检查不可用。
+- 完整internal/api测试通过；internal/security两项失败仍未解决。Guard测试已有fake sshd，不能误写缺mock；Windows/Git Bash PATH/路径待排查。Webshell部分恶意fixture被本地AV删除，剩余fixture也空ROOT，不能全部归因AV，不得关闭杀毒来通过测试。
+- 排除一个错误猜测：生产release.Version实际包含+fingerprint，与已更新Agent一致。不要把“release不带fingerprint导致升级必超时”写成已确认缺陷。旧defect-probes.log保留失败假设，确认依据是defect-probes-confirmed.log。
+- Go overlay不修改仓库测试；PowerShell需把-overlay=...json完整引用，避免参数被拆断。后续TEMP/TMP/GOTMPDIR均用项目build/tmp；报告/证据均在项目目录。未执行防火墙、策略、补丁、安装卸载、杀进程、隔离删除、Windows修复与外部通知。
+- 报告docs/reviews/2026-11-06-security-center-review.md；HTML build/reports/security-center-review-20261106.html。12项缺陷/运行缺口/性能观察分开标证据，1440/390无文档横向溢出、筛选可用。原始build/security-review-20261106/live-api.json含敏感主机安全信息，仅本地留存，不公开上传。
+
+## 2026-11-06 安全中心修复候选（尚未部署）
+
+- S01–S09候选已补Windows统一事件、验证修复结果、持久化错误、WSC健康与未知覆盖、Webshell空格/截断和事件抽屉隔离。预检合并并发/15秒快照、单次6秒元数据读取；只读丢连接只重试1次，写入不重试。API区分连接/超时/结果不完整并记录request_id。
+- Windows爆破日志修复后不会消失，不能单纯按历史次数判封禁失败；改为核验ActiveStore中的启用入站阻断规则与目标IP，且三个防火墙profile均启用。未真实封禁来源。
+- web02真实ClamAV/fail2ban安装失败：Alibaba Linux4用了EPEL9，分别缺OpenSSL3.4符号和Python3.9 ABI。不能替换系统库强装。候选安装器对alinux4排除EPEL并禁止为未知发行版猜测EPEL ABI，保留原发行版源。web03仍在安装验证中。面板主机仅约506MB可用，不运行重型AV扫描。
+- 本条是候选记录，不代表12项生产关闭；后续部署和真实验收见docs/acceptance/2026-11-06-security-center-repair.md。历史web01两次500无底层日志，不把诊断/恢复补强冒充已证明历史根因。

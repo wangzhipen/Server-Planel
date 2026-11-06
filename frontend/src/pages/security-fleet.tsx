@@ -27,7 +27,7 @@ export interface HostPosture {
   severity: Record<string, number>;
   lastChecks: Record<string, string>;
   lastJob?: { tool: string; status: string; startedAt: string; error?: string };
-  tools?: { lynis: boolean; clamav: boolean; fail2ban: boolean; fail2banActive: boolean; fail2banPanel: boolean; rkhunter?: boolean; error?: string; checkedAt?: string };
+  tools?: { trivy?: boolean; lynis: boolean; clamav: boolean; fail2ban: boolean; fail2banActive: boolean; fail2banPanel: boolean; rkhunter?: boolean; error?: string; checkedAt?: string };
   stateReason?: string;
 }
 
@@ -266,16 +266,17 @@ export function ComponentsPanel({ postures }: { postures: HostPosture[] }) {
         <CardContent>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[36rem] text-sm">
-              <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-2">{tx("主机", "Host")}</th><th>Lynis</th><th>ClamAV</th><th>fail2ban</th><th>Rootkit Hunter</th><th>{tx("检测时间", "Checked")}</th></tr></thead>
+              <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-2">{tx("主机", "Host")}</th><th>Lynis</th><th>ClamAV</th><th>fail2ban</th><th>Rootkit Hunter</th><th>Trivy</th><th>{tx("检测时间", "Checked")}</th></tr></thead>
               <tbody className="divide-y">
                 {postures.map((item) => (
                   <tr key={item.hostId}>
                     <td className="py-2 font-medium">{item.name || item.hostId}</td>
-                    {item.tools?.error ? <td colSpan={4} className="text-xs text-destructive">{tx("无法连接：{e}", "Unreachable: {e}", { e: item.tools.error })}</td> : !item.tools ? <td colSpan={4} className="text-xs text-muted-foreground">{tx("未检测", "Unknown")}</td> : <>
+                    {/windows/i.test(item.os) ? <td colSpan={5} className="text-xs text-muted-foreground">{tx("使用 Windows 内置安全检查", "Uses built-in Windows checks")}</td> : item.tools?.error ? <td colSpan={5} className="text-xs text-destructive">{tx("无法连接：{e}", "Unreachable: {e}", { e: item.tools.error })}</td> : !item.tools ? <td colSpan={5} className="text-xs text-muted-foreground">{tx("未检测", "Unknown")}</td> : <>
                       <td>{item.tools.lynis ? <Badge variant="success">{tx("已安装", "Installed")}</Badge> : <Badge variant="outline">{tx("未安装", "Missing")}</Badge>}</td>
                       <td>{item.tools.clamav ? <Badge variant="success">{tx("已安装", "Installed")}</Badge> : <Badge variant="outline">{tx("未安装", "Missing")}</Badge>}</td>
                       <td>{!item.tools.fail2ban ? <Badge variant="outline">{tx("未安装", "Missing")}</Badge> : item.tools.fail2banActive ? <Badge variant="success">{item.tools.fail2banPanel ? tx("运行中 · 已应用策略", "Running · policy applied") : tx("运行中 · 未应用策略", "Running · no policy")}</Badge> : <Badge variant="warning">{tx("已安装 · 未运行", "Installed · stopped")}</Badge>}</td>
                       <td>{item.tools.rkhunter ? <Badge variant="success">{tx("已安装", "Installed")}</Badge> : <Badge variant="outline">{tx("未安装", "Missing")}</Badge>}</td>
+                      <td>{item.tools.trivy ? <Badge variant="success">{tx("已安装", "Installed")}</Badge> : <Badge variant="outline">{tx("未安装 · 镜像漏洞未检测", "Missing · image vulnerabilities unchecked")}</Badge>}</td>
                     </>}
                     <td className="text-xs text-muted-foreground">{item.tools?.checkedAt ? formatTimestamp(item.tools.checkedAt) : "—"}</td>
                   </tr>

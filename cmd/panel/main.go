@@ -571,6 +571,11 @@ func main() {
 		securityUser := hosts.User{ID: "security-engine", Role: "admin"}
 		securityService.Runner = func(ctx context.Context, hostID, script string, timeout time.Duration) (string, int, error) {
 			result, err := hostExecutor.RunRoot(ctx, securityUser, hostID, script, timeout)
+			if errors.Is(err, agentsession.ErrOffline) || errors.Is(err, agenttunnel.ErrOffline) || errors.Is(err, hostexec.ErrUnavailable) || errors.Is(err, net.ErrClosed) {
+				err = fmt.Errorf("%w: %v", security.ErrHostUnavailable, err)
+			} else if result.TimedOut || errors.Is(err, context.DeadlineExceeded) {
+				err = security.ErrCheckTimeout
+			}
 			return result.Output, result.ExitCode, err
 		}
 		securityService.Hosts = func(context.Context) []security.HostRef {
@@ -627,6 +632,9 @@ func main() {
 		}
 		securityService.WindowsRunner = func(ctx context.Context, hostID, script string, timeout time.Duration) (string, error) {
 			result, err := operationService.PowerShell(ctx, securityUser, hostID, script, timeout)
+			if err == nil && result.ExitCode != 0 {
+				err = fmt.Errorf("Windows check exited %d", result.ExitCode)
+			}
 			return result.Output, err
 		}
 		taskCenterService.RegisterSourceAdapter(taskcenter.SourceSecurity, security.TaskAdapter{Service: securityService})

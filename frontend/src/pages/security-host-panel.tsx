@@ -85,7 +85,7 @@ function WindowsProtection({ hostId, onChanged }: { hostId: string; onChanged: (
   const [confirm, confirmDialog] = useConfirm();
   const fix = async (code: string) => {
     const ok = await confirm(code === "all"
-      ? tx("面板会依次修复所有标有「一键修复」的问题（开启防火墙、关闭 SMBv1、封禁爆破来源等），完成后自动复查。", "The panel fixes every problem marked Fix (firewall on, SMBv1 off, brute-force sources blocked…) and checks again.")
+      ? tx("面板会修复可自动处理的项目并复查。防火墙需单独确认，不包含在本次批量修复中。", "Fixes eligible problems and verifies the result. Firewall changes require separate confirmation and are excluded.")
       : tx("面板会在主机上执行这项修复，完成后自动复查。", "The panel applies this fix on the host and checks again."), { title: tx("一键修复", "Fix"), confirmLabel: tx("修复", "Fix") });
     if (!ok) return;
     try {

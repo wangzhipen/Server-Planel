@@ -1,5 +1,5 @@
 import { PageBarActions } from "@/components/page-bar-actions";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRemembered } from "@/lib/remembered";
 import { CheckCircle2, EyeOff, Loader2, Plus, RefreshCw, RotateCcw, ShieldAlert, ShieldCheck, Trash2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -127,7 +127,7 @@ export function SecurityCenterPage() {
           </button>
         ))}
       </div>
-      <EventDrawer event={drawerEvent} hostLabel={hostLabel} onClose={() => setDrawerEvent(null)} onChanged={(next) => { setDrawerEvent(next); refresh(); }} onOpenHost={(id) => { setDrawerEvent(null); setTab("fleet"); setOpenHost(id); }} />
+      <EventDrawer key={drawerEvent?.id || "closed"} event={drawerEvent} hostLabel={hostLabel} onClose={() => setDrawerEvent(null)} onChanged={(next) => { setDrawerEvent(next); refresh(); }} onOpenHost={(id) => { setDrawerEvent(null); setTab("fleet"); setOpenHost(id); }} />
       {tab === "fixes" ? <FixCenter hostLabel={hostLabel} knownHosts={hostNames.size ? hostNames : undefined} refreshKey={refreshKey} onChanged={refresh} onOpenEvent={setDrawerEvent} onOpenPolicies={() => setTab("policies")} />
         : tab === "fleet" ? (openHost ? <SecurityHostPanel hostIds={[...hostNames.keys()]} hostLabel={hostLabel} initialHost={openHost} onBack={() => setOpenHost("")} onChanged={refresh} /> : <FleetPanel postures={overview.data?.postures || []} onOpenHost={setOpenHost} onChanged={refresh} />)
         : tab === "events" ? <EventsPanel hostLabel={hostLabel} hostIds={[...hostNames.keys()]} refreshKey={refreshKey} onChanged={refresh} onOpenHost={(id) => { setOpenHost(id); setTab("fleet"); }} />
@@ -307,7 +307,7 @@ function EventsPanel({ hostLabel, hostIds, refreshKey, onChanged, onOpenHost }: 
           <Button size="sm" variant="outline" className="h-7" disabled={(page + 1) * PAGE_SIZE >= events.data.total} onClick={() => setPage((value) => value + 1)}>{tx("下一页", "Next")}</Button>
         </div> : null}
       </CardContent>
-      <EventDrawer event={selected} hostLabel={hostLabel} onClose={() => setSelected(null)} onChanged={(next) => { setSelected(next); onChanged(); }} onOpenHost={(id) => { setSelected(null); onOpenHost(id); }} />
+      <EventDrawer key={selected?.id || "closed"} event={selected} hostLabel={hostLabel} onClose={() => setSelected(null)} onChanged={(next) => { setSelected(next); onChanged(); }} onOpenHost={(id) => { setSelected(null); onOpenHost(id); }} />
     </Card>
   );
 }
@@ -321,7 +321,7 @@ function Field({ label, children, mono }: { label: string; children: React.React
   return <div className="grid grid-cols-[6.5rem_1fr] gap-2 py-1.5 text-sm"><span className="text-muted-foreground">{label}</span><span className={cn("min-w-0 break-all", mono && "font-mono text-xs")}>{children}</span></div>;
 }
 
-function EventDrawer({ event, hostLabel, onClose, onChanged, onOpenHost }: { event: SecurityEvent | null; hostLabel: (id: string) => string; onClose: () => void; onChanged: (event: SecurityEvent | null) => void; onOpenHost: (hostId: string) => void }) {
+function EventDrawer({ event, hostLabel, onClose, onChanged: notifyChanged, onOpenHost }: { event: SecurityEvent | null; hostLabel: (id: string) => string; onClose: () => void; onChanged: (event: SecurityEvent | null) => void; onOpenHost: (hostId: string) => void }) {
   const { tx, t } = useI18n();
   const labels = useLabels();
   const evidenceLabel = useEvidenceLabel();
@@ -330,6 +330,9 @@ function EventDrawer({ event, hostLabel, onClose, onChanged, onOpenHost }: { eve
   const [confirm, confirmDialog] = useConfirm();
   const [busy, setBusy] = useState("");
   const [note, setNote] = useState("");
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const onChanged = (next: SecurityEvent | null) => { if (mounted.current) notifyChanged(next); };
   if (!event) return null;
   const setStatus = async (status: string) => {
     setBusy(status);

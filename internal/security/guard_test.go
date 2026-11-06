@@ -36,7 +36,10 @@ func TestGuardHelperBuildsRules(t *testing.T) {
 	_ = os.WriteFile(script, []byte(guardHelper), 0o755)
 	run := func(args ...string) string {
 		cmd := exec.Command("sh", append([]string{filepath.ToSlash(script)}, args...)...)
-		cmd.Env = append(os.Environ(), "GUARD_DIR="+filepath.ToSlash(work), "GUARD_UNITS="+filepath.ToSlash(filepath.Join(dir, "units")), "PATH="+filepath.ToSlash(bin)+string(os.PathListSeparator)+os.Getenv("PATH"), "SSH_CLIENT=203.0.113.9 50000 22")
+		sh, _ := exec.LookPath("sh")
+		command := testShellPath(t, bin, filepath.Dir(sh)) + "exec sh \"$@\""
+		cmd = exec.Command(sh, append([]string{"-c", command, "guard-test", filepath.ToSlash(script)}, args...)...)
+		cmd.Env = append(os.Environ(), "GUARD_DIR="+filepath.ToSlash(work), "GUARD_UNITS="+filepath.ToSlash(filepath.Join(dir, "units")), "SSH_CLIENT=203.0.113.9 50000 22")
 		out, _ := cmd.CombinedOutput()
 		return string(out)
 	}

@@ -20,6 +20,7 @@ type WindowsReport struct {
 	Facts     map[string]string `json:"facts"`
 	Findings  []WindowsFinding  `json:"findings"`
 	Passed    []string          `json:"passed"`
+	Unknown   []string          `json:"unknown"`
 	CheckedAt time.Time         `json:"checkedAt"`
 }
 
@@ -39,14 +40,23 @@ var ErrNotWindows = errors.New("this check is for Windows hosts")
 // missing cmdlet (Home editions, Server Core) never hides the others.
 const windowsCheckScript = `$ErrorActionPreference = 'SilentlyContinue'
 function o($k, $v) { Write-Output ("{0}={1}" -f $k, $v) }
+function events($id, $since, $max) {
+  try { @(Get-WinEvent -FilterHashtable @{LogName='Security'; Id=$id; StartTime=$since} -MaxEvents $max -ErrorAction Stop) }
+  catch { if ($_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') { throw } }
+}
 o 'os' (Get-CimInstance Win32_OperatingSystem).Caption
 Get-NetFirewallProfile | ForEach-Object { o ('fw.' + $_.Name) ([int][bool]$_.Enabled) }
 $m = Get-MpComputerStatus
 if ($m) { o 'av.realtime' ([int][bool]$m.RealTimeProtectionEnabled); o 'av.sigage' $m.AntivirusSignatureAge } else { o 'av.realtime' 'unknown' }
 $av = Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct
 if ($av) { o 'av.products' (($av | ForEach-Object { $_.displayName }) -join ';') }
+try {
+  Add-Type -TypeDefinition 'using System.Runtime.InteropServices; public static class SPWscHealth { [DllImport("wscapi.dll")] public static extern int WscGetSecurityProviderHealth(uint providers, out int health); }' -ErrorAction Stop
+  $health = 1; $hr = [SPWscHealth]::WscGetSecurityProviderHealth(4, [ref]$health)
+  if ($hr -eq 0) { o 'av.health' $health } else { o 'av.health' 'unknown' }
+} catch { o 'av.health' 'unknown' }
 $ts = Get-ItemProperty 'HKLM:\System\CurrentControlSet\Control\Terminal Server'
-o 'rdp.enabled' ([int]($ts.fDenyTSConnections -eq 0))
+if ($null -ne $ts.fDenyTSConnections) { o 'rdp.enabled' ([int]($ts.fDenyTSConnections -eq 0)) }
 $rdp = Get-ItemProperty 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp'
 o 'rdp.nla' $rdp.UserAuthentication
 o 'rdp.port' $rdp.PortNumber
@@ -54,10 +64,13 @@ o 'uac' (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Polic
 $smb = Get-SmbServerConfiguration
 if ($smb) { o 'smb1' ([int][bool]$smb.EnableSMB1Protocol) }
 $users = Get-LocalUser
-o 'guest' ([int][bool](($users | Where-Object { $_.SID -like '*-501' }).Enabled))
-o 'builtin.admin' ([int][bool](($users | Where-Object { $_.SID -like '*-500' }).Enabled))
-o 'users.nopassword' (($users | Where-Object { $_.Enabled -and -not $_.PasswordRequired } | ForEach-Object { $_.Name }) -join ';')
-o 'autologon' (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon').AutoAdminLogon
+if ($null -ne $users) {
+  o 'guest' ([int][bool](($users | Where-Object { $_.SID -like '*-501' }).Enabled))
+  o 'builtin.admin' ([int][bool](($users | Where-Object { $_.SID -like '*-500' }).Enabled))
+  o 'users.nopassword' (($users | Where-Object { $_.Enabled -and -not $_.PasswordRequired } | ForEach-Object { $_.Name }) -join ';')
+}
+$wl = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
+if ($wl) { o 'autologon' ([int]($wl.AutoAdminLogon -eq '1')) }
 $cfg = Join-Path $env:TEMP ('sp-secpol-' + [guid]::NewGuid().ToString('N') + '.inf')
 secedit /export /cfg $cfg /areas SECURITYPOLICY | Out-Null
 if (Test-Path $cfg) {
@@ -67,28 +80,37 @@ if (Test-Path $cfg) {
 $hf = Get-HotFix | Where-Object { $_.InstalledOn } | Sort-Object InstalledOn -Descending | Select-Object -First 1
 if ($hf) { o 'update.last' $hf.InstalledOn.ToString('yyyy-MM-dd') }
 o 'reboot.pending' ([int](Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired'))
-o 'listen' ((Get-NetTCPConnection -State Listen | Where-Object { $_.LocalAddress -eq '0.0.0.0' -or $_.LocalAddress -eq '::' } | ForEach-Object { $_.LocalPort } | Sort-Object -Unique) -join ',')
+try { o 'listen' ((Get-NetTCPConnection -State Listen -ErrorAction Stop | Where-Object { $_.LocalAddress -eq '0.0.0.0' -or $_.LocalAddress -eq '::' } | ForEach-Object { $_.LocalPort } | Sort-Object -Unique) -join ',') } catch { o 'listen' 'unknown' }
 if ($m) { o 'av.tamper' ([int][bool]$m.IsTamperProtected); o 'av.service' ([int][bool]$m.AMServiceEnabled) }
-$det = Get-MpThreatDetection | Where-Object { $_.InitialDetectionTime -gt (Get-Date).AddDays(-30) }
-if ($m) { o 'threats.30d' (@($det).Count) }
-$names = @{}; Get-MpThreat | ForEach-Object { $names[[string]$_.ThreatID] = $_.ThreatName }
-$active = @($det | Where-Object { $_.ThreatStatusID -in 0,1,102,103,105,107 })
-if ($m) { o 'threats.active' $active.Count }
-o 'threats.names' ((@($det) | ForEach-Object { $names[[string]$_.ThreatID] } | Where-Object { $_ } | Sort-Object -Unique | Select-Object -First 5) -join ';')
+try {
+  $det = @(Get-MpThreatDetection -ErrorAction Stop | Where-Object { $_.InitialDetectionTime -gt (Get-Date).AddDays(-30) })
+  $names = @{}; Get-MpThreat -ErrorAction Stop | ForEach-Object { $names[[string]$_.ThreatID] = $_.ThreatName }
+  o 'threats.30d' $det.Count
+  $active = @($det | Where-Object { $_.ThreatStatusID -in 0,1,102,103,105,107 }); o 'threats.active' $active.Count
+  o 'threats.names' (($det | ForEach-Object { $names[[string]$_.ThreatID] } | Where-Object { $_ } | Sort-Object -Unique | Select-Object -First 5) -join ';')
+} catch { o 'threats.active' 'unknown'; o 'threats.30d' 'unknown' }
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-$fail = @(Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4625; StartTime=(Get-Date).AddHours(-24)} -MaxEvents 5000)
-if ($admin) { o 'logon.fail24h' $fail.Count } else { o 'logon.fail24h' 'unknown' }
-o 'logon.failips' (($fail | ForEach-Object { $_.Properties[19].Value } | Where-Object { $_ -and $_ -ne '-' -and $_ -ne '127.0.0.1' -and $_ -ne '::1' } | Group-Object | Sort-Object Count -Descending | Select-Object -First 5 | ForEach-Object { $_.Name + ':' + $_.Count }) -join ';')
-o 'users.new7d' ((@(Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4720; StartTime=(Get-Date).AddDays(-7)} -MaxEvents 50) | ForEach-Object { $_.Properties[0].Value } | Sort-Object -Unique) -join ';')
+try {
+  if (-not $admin) { throw 'administrator access required' }
+  $fail = @(events 4625 (Get-Date).AddHours(-24) 5000)
+  o 'logon.fail24h' $fail.Count
+  o 'logon.failips' (($fail | ForEach-Object { $_.Properties[19].Value } | Where-Object { $_ -and $_ -ne '-' -and $_ -ne '127.0.0.1' -and $_ -ne '::1' } | Group-Object | Sort-Object Count -Descending | Select-Object -First 5 | ForEach-Object { $_.Name + ':' + $_.Count }) -join ';')
+  o 'users.new7d' ((@(events 4720 (Get-Date).AddDays(-7) 50) | ForEach-Object { $_.Properties[0].Value } | Sort-Object -Unique) -join ';')
+} catch { o 'logon.fail24h' 'unknown'; o 'users.new7d' 'unknown' }
+try {
+  $profiles = @(Get-NetFirewallProfile -ErrorAction Stop)
+  if ($profiles.Count -ne 3 -or @($profiles | Where-Object { -not $_.Enabled }).Count -gt 0) { throw 'firewall not fully enabled' }
+  o 'logon.blockedips' ((Get-NetFirewallRule -PolicyStore ActiveStore -ErrorAction Stop | Where-Object { $_.DisplayName -like 'ServerPanel block brute force *' -and $_.Enabled -eq 'True' -and $_.Action -eq 'Block' -and $_.Direction -eq 'Inbound' } | Get-NetFirewallAddressFilter -ErrorAction Stop | ForEach-Object { $_.RemoteAddress }) -join ';')
+} catch { o 'logon.blockedips' 'unknown' }
 o 'admins' ((Get-LocalGroupMember -SID 'S-1-5-32-544' | ForEach-Object { ($_.Name -split '\\')[-1] }) -join ';')
 o 'wu.start' (Get-Service -Name wuauserv).StartType
 o 'execpolicy' (Get-ExecutionPolicy -Scope LocalMachine)
 $risky = '\\AppData\\|\\Temp\\|\\Users\\Public\\|\\ProgramData\\[^\\]+\.exe'
 $run = foreach ($k in 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run') { $p = Get-ItemProperty $k; if ($p) { $p.PSObject.Properties | Where-Object { $_.Name -notlike 'PS*' -and [string]$_.Value -match $risky } | ForEach-Object { $_.Name } } }
 o 'autorun.risky' (@($run) -join ';')
-o 'tasks.risky' ((Get-ScheduledTask | Where-Object { $_.State -ne 'Disabled' -and $_.TaskPath -notlike '\Microsoft\*' -and (@($_.Actions | ForEach-Object { $_.Execute }) -join ' ') -match $risky } | Select-Object -First 8 | ForEach-Object { $_.TaskName }) -join ';')
-o 'proc.temp' ((Get-Process | Where-Object { $_.Path -match '\\Temp\\|\\AppData\\Local\\Temp\\' } | ForEach-Object { $_.ProcessName } | Sort-Object -Unique | Select-Object -First 8) -join ';')
-o 'shares.everyone' ((Get-SmbShare | Where-Object { $_.Name -notmatch '\$$' } | Where-Object { Get-SmbShareAccess -Name $_.Name | Where-Object { $_.AccountName -match 'Everyone|所有人' -and $_.AccessControlType -eq 'Allow' } } | ForEach-Object { $_.Name }) -join ';')
+try { o 'tasks.risky' ((Get-ScheduledTask -ErrorAction Stop | Where-Object { $_.State -ne 'Disabled' -and $_.TaskPath -notlike '\Microsoft\*' -and (@($_.Actions | ForEach-Object { $_.Execute }) -join ' ') -match $risky } | Select-Object -First 8 | ForEach-Object { $_.TaskName }) -join ';') } catch { o 'tasks.risky' 'unknown' }
+try { o 'proc.temp' ((Get-Process -ErrorAction Stop | Where-Object { $_.Path -match '\\Temp\\|\\AppData\\Local\\Temp\\' } | ForEach-Object { $_.ProcessName } | Sort-Object -Unique | Select-Object -First 8) -join ';') } catch { o 'proc.temp' 'unknown' }
+try { o 'shares.everyone' ((Get-SmbShare -ErrorAction Stop | Where-Object { $_.Name -notmatch '\$$' } | Where-Object { Get-SmbShareAccess -Name $_.Name -ErrorAction Stop | Where-Object { $_.AccountName -match 'Everyone|所有人' -and $_.AccessControlType -eq 'Allow' } } | ForEach-Object { $_.Name }) -join ';') } catch { o 'shares.everyone' 'unknown' }
 `
 
 // windowsExposedPorts are services that should not answer on every
@@ -119,7 +141,7 @@ func evaluateWindows(facts map[string]string, now time.Time) ([]WindowsFinding, 
 	for _, profile := range []string{"Domain", "Private", "Public"} {
 		if value, seen := facts["fw."+profile]; seen {
 			fwSeen = true
-			if value != "1" {
+			if value == "0" {
 				fwOff = append(fwOff, map[string]string{"Domain": "域", "Private": "专用", "Public": "公用"}[profile])
 			}
 		}
@@ -127,28 +149,28 @@ func evaluateWindows(facts map[string]string, now time.Time) ([]WindowsFinding, 
 	switch {
 	case len(fwOff) > 0:
 		add("firewall", "high", "Windows 防火墙已关闭："+strings.Join(fwOff, "、")+"网络", "在「Windows 安全中心 › 防火墙和网络保护」中打开所有网络的防火墙，需要开放的端口单独加入站规则。")
-	case fwSeen:
+	case fwSeen && windowsFindingObserved(facts, "firewall"):
 		ok("防火墙已开启")
 	}
 
-	products := facts["av.products"]
-	thirdParty := products != "" && !strings.Contains(strings.ToLower(products), "defender")
 	switch {
 	case facts["av.realtime"] == "1":
 		ok("Defender 实时保护已开启")
 		if age, err := strconv.Atoi(facts["av.sigage"]); err == nil && age > 7 {
 			add("av-signatures", "medium", fmt.Sprintf("病毒库已有 %d 天没有更新", age), "运行 Windows 更新，或在 Defender 中点「检查更新」。")
 		}
-	case thirdParty:
-		ok("已安装杀毒软件：" + products)
+	case facts["av.health"] == "0":
+		ok("Windows 安全中心确认防病毒保护正常")
+	case facts["av.realtime"] != "0" && facts["av.health"] != "2" && facts["av.health"] != "3":
+		// Missing protection data is reported as unknown, never passed.
 	default:
 		add("antivirus", "high", "没有开启实时防病毒保护", "在「Windows 安全中心 › 病毒和威胁防护」中打开实时保护，或安装其他杀毒软件。")
 	}
 
 	if facts["rdp.enabled"] == "1" {
-		if facts["rdp.nla"] != "1" {
+		if facts["rdp.nla"] == "0" {
 			add("rdp-nla", "high", "远程桌面没有要求网络级别身份验证（NLA）", "系统属性 › 远程 › 勾选「仅允许运行使用网络级别身份验证的远程桌面的计算机连接」。")
-		} else {
+		} else if facts["rdp.nla"] == "1" {
 			ok("远程桌面已要求网络级别身份验证")
 		}
 		if facts["rdp.port"] == "3389" {
@@ -230,8 +252,13 @@ func (s *Service) CollectWindows(ctx context.Context, hostID string) (WindowsRep
 	}
 	now := s.now()
 	findings, passed := evaluateWindows(facts, now)
-	report := WindowsReport{OS: facts["os"], Facts: facts, Findings: findings, Passed: passed, CheckedAt: now}
-	_ = s.Store.SaveReport(ctx, hostID, "windows", report, now)
+	report := WindowsReport{OS: facts["os"], Facts: facts, Findings: findings, Passed: passed, Unknown: windowsUnknown(facts), CheckedAt: now}
+	if err := s.Store.SaveReport(ctx, hostID, "windows", report, now); err != nil {
+		return report, fmt.Errorf("save Windows report: %w", err)
+	}
+	if err := s.recordWindows(ctx, hostID, report); err != nil {
+		return report, fmt.Errorf("synchronize Windows events: %w", err)
+	}
 	return report, nil
 }
 
@@ -253,6 +280,9 @@ func windowsSummary(report WindowsReport) string {
 		if item.Level == "high" {
 			high++
 		}
+	}
+	if len(report.Unknown) > 0 {
+		return fmt.Sprintf("%s · %d 个问题（高危 %d）· %d 项未能验证", report.OS, len(report.Findings), high, len(report.Unknown))
 	}
 	if len(report.Findings) == 0 {
 		return fmt.Sprintf("%s · %d 项检查全部通过", report.OS, len(report.Passed))

@@ -30,15 +30,16 @@ var Components = []Component{
 
 // PrecheckResult is what the panel learns before installing anything.
 type PrecheckResult struct {
-	OS             string   `json:"os"`
-	PackageManager string   `json:"packageManager"`
-	Root           bool     `json:"root"`
-	FreeMB         int      `json:"freeMb"`
-	MemoryMB       int      `json:"memoryMb,omitempty"`
-	Systemd        bool     `json:"systemd"`
-	EPEL           bool     `json:"epel"`
-	Compatible     bool     `json:"compatible"`
-	Problems       []string `json:"problems"`
+	OS             string    `json:"os"`
+	PackageManager string    `json:"packageManager"`
+	Root           bool      `json:"root"`
+	FreeMB         int       `json:"freeMb"`
+	MemoryMB       int       `json:"memoryMb,omitempty"`
+	CheckedAt      time.Time `json:"checkedAt"`
+	Systemd        bool      `json:"systemd"`
+	EPEL           bool      `json:"epel"`
+	Compatible     bool      `json:"compatible"`
+	Problems       []string  `json:"problems"`
 }
 
 const precheckScript = `. /etc/os-release 2>/dev/null; printf 'os\t%s\n' "${PRETTY_NAME:-unknown}"
@@ -48,13 +49,19 @@ printf 'free\t%s\n' "$(df -Pm /var 2>/dev/null | awk 'NR==2{print $4}')"
 printf 'mem\t%s\n' "$(awk '/^MemAvailable/{print int($2/1024)}' /proc/meminfo 2>/dev/null)"
 printf 'systemd\t%s\n' "$([ -d /run/systemd/system ] && echo 1 || echo 0)"
 printf 'epel\t%s\n' "$( (ls /etc/yum.repos.d/ 2>/dev/null | grep -qi epel) && echo 1 || echo 0)"
-# Cached data only: reading repository metadata is what freezes a small host.
-for p in lynis clamav fail2ban rkhunter; do
+# One cached metadata read, not four package-manager startups. Never refresh repos.
+# The installer performs its own admission and package verification before changes.
+if command -v timeout >/dev/null 2>&1; then
   case $PM in
-  dnf|yum) "$PM" -C -q list "$p" >/dev/null 2>&1 || printf 'nopkg\t%s\n' "$p" ;;
-  apt-get) [ -n "$(apt-cache policy "$p" 2>/dev/null | awk '/Candidate:/{print $2}' | grep -v none)" ] || printf 'nopkg\t%s\n' "$p" ;;
+  dnf|yum) timeout 6 "$PM" -C -q list lynis clamav fail2ban rkhunter >/dev/null 2>&1; RC=$? ;;
+  apt-get) timeout 6 apt-cache policy lynis clamav fail2ban rkhunter >/dev/null 2>&1; RC=$? ;;
+  *) RC=0 ;;
   esac
-done
+  [ "$RC" = 0 ] || printf 'metadata\tunknown\n'
+else
+  printf 'metadata\tunknown\n'
+fi
+echo __PRECHECK_END__
 `
 
 func parsePrecheck(output string) PrecheckResult {
@@ -83,6 +90,8 @@ func parsePrecheck(output string) PrecheckResult {
 			result.EPEL = value == "1"
 		case "nopkg":
 			missing = append(missing, value)
+		case "metadata":
+			result.Problems = append(result.Problems, "软件源缓存未能完整核实；安装时将独立验证软件包可用性")
 		}
 	}
 	if result.PackageManager == "" || result.PackageManager == "none" {
@@ -109,11 +118,7 @@ func parsePrecheck(output string) PrecheckResult {
 
 // Precheck inspects a host before any component change.
 func (s *Service) Precheck(ctx context.Context, hostID string) (PrecheckResult, error) {
-	output, _, err := s.run(ctx, hostID, asRoot(precheckScript), 40*time.Second)
-	if err != nil {
-		return PrecheckResult{}, err
-	}
-	return parsePrecheck(output), nil
+	return s.sharedPrecheck(ctx, hostID)
 }
 
 // lifecycleJobBody upgrades, reinstalls (repairs) or removes a component.

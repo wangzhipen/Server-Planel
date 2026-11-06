@@ -91,8 +91,8 @@ Set-NetFirewallProfile -Profile Domain,Private,Public -Enabled True`,
 	"smb1":             `Set-SmbServerConfiguration -EnableSMB1Protocol $false -Force`,
 	"guest":            `Get-LocalUser | Where-Object { $_.SID -like '*-501' } | Disable-LocalUser`,
 	"autologon":        `$k = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'; Set-ItemProperty -Path $k -Name AutoAdminLogon -Value '0'; Remove-ItemProperty -Path $k -Name DefaultPassword -ErrorAction SilentlyContinue`,
-	"password-length":  `net accounts /minpwlen:8`,
-	"lockout":          `net accounts /lockoutthreshold:10 /lockoutduration:30 /lockoutwindow:30`,
+	"password-length":  `net accounts /minpwlen:8; if ($LASTEXITCODE -ne 0) { throw 'net accounts failed' }`,
+	"lockout":          `net accounts /lockoutthreshold:10 /lockoutduration:30 /lockoutwindow:30; if ($LASTEXITCODE -ne 0) { throw 'net accounts failed' }`,
 	"wu-disabled":      `Set-Service -Name wuauserv -StartupType Manual; Start-Service -Name wuauserv`,
 	"execpolicy":       `Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope LocalMachine -Force`,
 	"defender-threats": `Remove-MpThreat; Start-MpScan -ScanType QuickScan`,
@@ -105,6 +105,19 @@ func WindowsFixable(code string) bool { _, ok := windowsFixes[code]; return ok }
 // bruteforceBlockScript blocks the addresses that failed to sign in ten
 // times or more in the last report.
 func bruteforceBlockScript(facts map[string]string, spared func(string) bool) (string, error) {
+	ips := bruteforceAddresses(facts, spared)
+	if len(ips) == 0 {
+		return "", errors.New("没有失败 10 次以上的公网来源可以封禁")
+	}
+	// The block ends by itself after seven days; a scheduled task removes it.
+	name := "ServerPanel block brute force " + time.Now().Format("20060102-150405")
+	return fmt.Sprintf(`New-NetFirewallRule -DisplayName '%[1]s' -Direction Inbound -Action Block -RemoteAddress @('%[2]s') | Out-Null
+$a = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -Command Remove-NetFirewallRule -DisplayName '%[1]s'; Unregister-ScheduledTask -TaskName '%[1]s' -Confirm:`+"`"+`$false"
+Register-ScheduledTask -TaskName '%[1]s' -Action $a -Trigger (New-ScheduledTaskTrigger -Once -At (Get-Date).AddDays(7)) -User SYSTEM -RunLevel Highest -Force | Out-Null
+'blocked %[3]s for 7 days'`, name, strings.Join(ips, "','"), strings.Join(ips, " ")), nil
+}
+
+func bruteforceAddresses(facts map[string]string, spared func(string) bool) []string {
 	var ips []string
 	for _, item := range strings.Split(facts["logon.failips"], ";") {
 		index := strings.LastIndex(item, ":")
@@ -117,15 +130,7 @@ func bruteforceBlockScript(facts map[string]string, spared func(string) bool) (s
 			ips = append(ips, ip.String())
 		}
 	}
-	if len(ips) == 0 {
-		return "", errors.New("没有失败 10 次以上的公网来源可以封禁")
-	}
-	// The block ends by itself after seven days; a scheduled task removes it.
-	name := "ServerPanel block brute force " + time.Now().Format("20060102-150405")
-	return fmt.Sprintf(`New-NetFirewallRule -DisplayName '%[1]s' -Direction Inbound -Action Block -RemoteAddress @('%[2]s') | Out-Null
-$a = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -Command Remove-NetFirewallRule -DisplayName '%[1]s'; Unregister-ScheduledTask -TaskName '%[1]s' -Confirm:`+"`"+`$false"
-Register-ScheduledTask -TaskName '%[1]s' -Action $a -Trigger (New-ScheduledTaskTrigger -Once -At (Get-Date).AddDays(7)) -User SYSTEM -RunLevel Highest -Force | Out-Null
-'blocked %[3]s for 7 days'`, name, strings.Join(ips, "','"), strings.Join(ips, " ")), nil
+	return ips
 }
 
 // FixWindows applies the fix for one finding ("all" fixes every fixable
@@ -150,7 +155,10 @@ func (s *Service) FixWindows(ctx context.Context, hostID, code string) (string, 
 		if code != "all" && !WindowsFixable(code) {
 			return "", fmt.Errorf("%w: 这个问题需要手动处理", ErrInvalid)
 		}
-		return "没有需要修复的项目（已是安全状态）", nil
+		if code != "all" && !windowsFindingObserved(report.Facts, code) {
+			return "", errors.New("无法验证该项目，请先完成安全检查")
+		}
+		return "没有可自动修复的项目；其他问题请分别处理", nil
 	}
 	var done, failed []string
 	for _, item := range codes {
@@ -169,10 +177,36 @@ func (s *Service) FixWindows(ctx context.Context, hostID, code string) (string, 
 		done = append(done, item)
 	}
 	after, err := s.CollectWindows(ctx, hostID)
-	summary := fmt.Sprintf("已修复 %d 项", len(done))
-	if err == nil {
-		summary += "；复查：" + windowsSummary(after)
+	if err != nil {
+		return fmt.Sprintf("已执行 %d 项，复查失败", len(done)), fmt.Errorf("修复后复查失败，不能确认已修复：%w", err)
 	}
+	remaining := map[string]bool{}
+	for _, finding := range after.Findings {
+		remaining[finding.Code] = true
+	}
+	verified := 0
+	for _, item := range done {
+		blocked := false
+		if item == "logon-bruteforce" && after.Facts["logon.blockedips"] != "unknown" {
+			ips := bruteforceAddresses(report.Facts, func(address string) bool { return s.addressProtected(ctx, hostID, address) })
+			blocked = len(ips) > 0
+			for _, ip := range ips {
+				found := false
+				for _, got := range strings.Split(after.Facts["logon.blockedips"], ";") {
+					if ip == strings.TrimSuffix(got, "/32") || ip == strings.TrimSuffix(got, "/128") {
+						found = true
+					}
+				}
+				blocked = blocked && found
+			}
+		}
+		if !blocked && (remaining[item] || !windowsFindingObserved(after.Facts, item)) {
+			failed = append(failed, item+"：复查未确认问题已消除")
+		} else {
+			verified++
+		}
+	}
+	summary := fmt.Sprintf("已验证修复 %d 项；复查：%s", verified, windowsSummary(after))
 	if len(failed) > 0 {
 		return summary, errors.New(summary + "；失败：" + strings.Join(failed, "；"))
 	}

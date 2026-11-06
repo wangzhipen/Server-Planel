@@ -9,7 +9,7 @@ import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 
 export interface WindowsFinding { code: string; level: "high" | "medium" | "low"; title: string; fix: string; auto?: boolean }
-export interface WindowsReport { os: string; findings: WindowsFinding[]; passed: string[]; checkedAt: string }
+export interface WindowsReport { os: string; findings: WindowsFinding[]; passed: string[]; unknown?: string[]; checkedAt: string }
 
 const order = { high: 0, medium: 1, low: 2 } as const;
 
@@ -22,9 +22,10 @@ export function WindowsSecurityCard({ hostId, tick, running, onCheck, onFix }: {
     return { report: item.report || null, createdAt: String(item.createdAt || "") };
   }), [hostId, tick], { passSignal: true, dedupKey: `security-windows:${hostId}:${tick}` });
   const data = report.data?.report;
+  const unknown = data?.unknown ?? (data ? [tx("旧报告未包含覆盖信息，请重新检查", "This older report has no coverage details; run a new check")] : []);
   const findings = [...(data?.findings || [])].sort((a, b) => order[a.level] - order[b.level]);
   const high = findings.filter((item) => item.level === "high").length;
-  const fixable = findings.filter((item) => item.auto).length;
+  const fixable = findings.filter((item) => item.auto && item.code !== "firewall").length;
   return (
     <Card>
       <CardHeader className="pb-3">
@@ -42,10 +43,11 @@ export function WindowsSecurityCard({ hostId, tick, running, onCheck, onFix }: {
           : !data ? <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">{tx("还没有检查过这台 Windows 主机，点「开始检查」，大约 10～30 秒。", "Not checked yet. Run the check; it takes about 10–30 seconds.")}</p>
           : <>
             <div className="flex flex-wrap items-center gap-2 text-sm">
-              {findings.length ? <Badge variant={high ? "danger" : "warning"}><ShieldAlert className="h-3.5 w-3.5" />{tx("{n} 个问题", "{n} problems", { n: findings.length })}{high ? tx("（高危 {h}）", " ({h} high)", { h: high }) : ""}</Badge> : <Badge variant="success"><CheckCircle2 className="h-3.5 w-3.5" />{tx("全部通过", "All passed")}</Badge>}
+              {findings.length ? <Badge variant={high ? "danger" : "warning"}><ShieldAlert className="h-3.5 w-3.5" />{tx("{n} 个问题", "{n} problems", { n: findings.length })}{high ? tx("（高危 {h}）", " ({h} high)", { h: high }) : ""}</Badge> : unknown.length ? <Badge variant="warning">{tx("检查不完整", "Incomplete check")}</Badge> : <Badge variant="success"><CheckCircle2 className="h-3.5 w-3.5" />{tx("全部通过", "All passed")}</Badge>}
               <span className="text-xs text-muted-foreground">{data.os} · {tx("检查于 {time}", "checked {time}", { time: formatTimestamp(data.checkedAt || report.data?.createdAt) })}</span>
               {onFix && fixable > 1 && <Button size="sm" variant="outline" className="ml-auto" disabled={running} onClick={() => onFix("all")}><Wrench className="h-3.5 w-3.5" />{tx("全部一键修复（{n} 项）", "Fix all ({n})", { n: fixable })}</Button>}
             </div>
+            {unknown.length > 0 && <p className="rounded-lg border p-3 text-sm text-muted-foreground">{tx("未能验证：{items}", "Not verified: {items}", { items: unknown.join("、") })}</p>}
             {findings.length > 0 && <div className="divide-y rounded-lg border">
               {findings.map((item) => (
                 <div key={item.code} className="space-y-1 px-3 py-2.5 text-sm">

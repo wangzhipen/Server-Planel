@@ -47,26 +47,42 @@ func webshellJobBody() string {
 	for _, rule := range webshellRules {
 		fmt.Fprintf(&rules, "%s\t%s\n", rule.ID, rule.Pattern)
 	}
-	return `R=$(mktemp); cat > "$R" <<'__RULES__'
+	return `SP_SCAN_LOW=""; command -v nice >/dev/null 2>&1 && SP_SCAN_LOW="nice -n 19"; command -v ionice >/dev/null 2>&1 && SP_SCAN_LOW="ionice -c3 $SP_SCAN_LOW"
+R=$(mktemp); cat > "$R" <<'__RULES__'
 ` + rules.String() + `__RULES__
 {
-  nginx -T 2>/dev/null | awk '$1=="root" {gsub(/[;"'\'']/,"",$2); print $2}'
-  grep -rhiE '^[[:space:]]*DocumentRoot' /etc/httpd /etc/apache2 2>/dev/null | awk '{gsub(/"/,"",$2); print $2}'
+  nginx -T 2>/dev/null | awk '$1=="root" {s=$0; sub(/^[[:space:]]*root[[:space:]]+/,"",s); sub(/;[[:space:]]*(#.*)?$/,"",s); gsub(/^["'\'']|["'\'']$/,"",s); print s}'
+  grep -rhiE '^[[:space:]]*DocumentRoot' /etc/httpd /etc/apache2 2>/dev/null | awk '{s=$0; sub(/^[[:space:]]*DocumentRoot[[:space:]]+/,"",s); gsub(/^["]|["][[:space:]]*$/,"",s); print s}'
   for d in /var/www /www/wwwroot /usr/share/nginx/html /home/*/public_html /srv/www /data/www; do [ -d "$d" ] && echo "$d"; done
   [ -d /var/lib/server-panel/security/tamper ] && cat /var/lib/server-panel/security/tamper/*/root 2>/dev/null
-} | sed 's#/*$##' | grep -E '^/.+' | grep -vE '^/(etc|usr/(bin|sbin|lib)|bin|sbin|lib|proc|sys|dev|boot|run)(/|$)' | sort -u | while read -r d; do [ -d "$d" ] && echo "$d"; done > "$R.roots"
-printf 'ROOT\t%s\n' $(cat "$R.roots")
-find $(cat "$R.roots") -xdev -type f \( -iname '*.php' -o -iname '*.php[3-7]' -o -iname '*.phtml' -o -iname '*.inc' -o -iname '*.jsp' -o -iname '*.jspx' -o -iname '*.asp' -o -iname '*.aspx' -o -iname '*.ashx' \) -size -3M 2>/dev/null | head -n 50000 > "$R.files"
+} | sed 's#/*$##' | grep -E '^/.+' | grep -vE '^/(etc|usr/(bin|sbin|lib)|bin|sbin|lib|proc|sys|dev|boot|run)(/|$)' | sort -u | while IFS= read -r d; do [ -d "$d" ] && printf '%s\n' "$d"; done > "$R.roots"
+trap 'rm -f "$R" "$R".*' EXIT HUP INT TERM
+MAX_FILES=50000
+while IFS= read -r d; do printf 'ROOT\t%s\n' "$d"; done < "$R.roots"
+# Keep pathnames intact; never pass an empty root list to find (which scans cwd).
+# Enumeration is bounded too, not only matching. One extra row detects truncation.
+while IFS= read -r d; do
+  $SP_SCAN_LOW find "$d" -xdev -type f \( -iname '*.php' -o -iname '*.php[3-7]' -o -iname '*.phtml' -o -iname '*.inc' -o -iname '*.jsp' -o -iname '*.jspx' -o -iname '*.asp' -o -iname '*.aspx' -o -iname '*.ashx' \) -printf '%s\t%p\n' 2>> "$R.errors"
+done < "$R.roots" | head -n "$((MAX_FILES + 1))" > "$R.candidates"
+awk -v max="$MAX_FILES" 'NR<=max && $1<3145728 {sub(/^[0-9]+\t/,"");print}' "$R.candidates" | sort -u > "$R.files"
+LARGE=$(awk -v max="$MAX_FILES" 'NR<=max && $1>=3145728 {n++} END{print n+0}' "$R.candidates")
+TOTAL=$(wc -l < "$R.candidates"); CAPPED=0; [ "$TOTAL" -le "$MAX_FILES" ] || CAPPED=1
 printf 'FILES\t%s\n' "$(wc -l < "$R.files")"
+MATCH_CAPPED=0
 while IFS="$(printf '\t')" read -r id pat; do
-  tr '\n' '\0' < "$R.files" | xargs -0 -r grep -lIE -- "$pat" 2>/dev/null | head -n 100 | while read -r f; do
+  tr '\n' '\0' < "$R.files" | xargs -0 -r $SP_SCAN_LOW grep -lIE -- "$pat" 2>/dev/null | head -n 101 > "$R.matches"
+  [ "$(wc -l < "$R.matches")" -le 100 ] || MATCH_CAPPED=1
+  head -n 100 "$R.matches" | while IFS= read -r f; do
     printf 'W\t%s\t%s\t%s\t%s\n' "$id" "$(stat -c '%s' "$f" 2>/dev/null)" "$(stat -c '%Y' "$f" 2>/dev/null)" "$f"
   done
 done < "$R"
-grep -E '/(uploads?|upfiles?|upload_files|attachments?|attachment_files)/' "$R.files" | grep -iE '\.(php[0-9]?|phtml|jspx?|aspx?|ashx)$' | head -n 100 | while read -r f; do
+grep -E '/(uploads?|upfiles?|upload_files|attachments?|attachment_files)/' "$R.files" | grep -iE '\.(php[0-9]?|phtml|jspx?|aspx?|ashx)$' | head -n 101 > "$R.matches"
+[ "$(wc -l < "$R.matches")" -le 100 ] || MATCH_CAPPED=1
+head -n 100 "$R.matches" | while IFS= read -r f; do
   printf 'W\tupload-script\t%s\t%s\t%s\n' "$(stat -c '%s' "$f" 2>/dev/null)" "$(stat -c '%Y' "$f" 2>/dev/null)" "$f"
 done
-rm -f "$R" "$R.roots" "$R.files"
+ERRORS=0; [ ! -s "$R.errors" ] || ERRORS=1
+printf 'COVERAGE\t%s\t%s\t%s\t%s\n' "$LARGE" "$CAPPED" "$MATCH_CAPPED" "$ERRORS"
 echo __END__
 `
 }
@@ -81,10 +97,16 @@ type WebshellFinding struct {
 }
 
 type WebshellReport struct {
-	Roots    []string          `json:"roots"`
-	Files    int               `json:"files"`
-	Findings []WebshellFinding `json:"findings"`
-	Note     string            `json:"note"`
+	Roots         []string          `json:"roots"`
+	Files         int               `json:"files"`
+	Findings      []WebshellFinding `json:"findings"`
+	Note          string            `json:"note"`
+	Incomplete    bool              `json:"incomplete"`
+	SkippedLarge  int               `json:"skippedLarge"`
+	FileLimit     bool              `json:"fileLimit"`
+	MatchLimit    bool              `json:"matchLimit"`
+	ReadErrors    bool              `json:"readErrors"`
+	CoverageKnown bool              `json:"coverageKnown"`
 }
 
 const webshellNote = "按特征匹配网站目录中的脚本文件；命中说明文件含有危险写法，需要人工确认，正常程序偶尔也会命中（如安装器、调试工具）。"
@@ -113,9 +135,13 @@ func parseWebshell(output string) (WebshellReport, bool) {
 		case fields[0] == "ROOT" && len(fields) > 1:
 			for _, root := range fields[1:] {
 				if root = strings.TrimSpace(root); root != "" {
-					report.Roots = append(report.Roots, strings.Fields(root)...)
+					report.Roots = append(report.Roots, root)
 				}
 			}
+		case fields[0] == "COVERAGE" && len(fields) == 5:
+			report.CoverageKnown = true
+			report.SkippedLarge, _ = strconv.Atoi(fields[1])
+			report.FileLimit, report.MatchLimit, report.ReadErrors = fields[2] == "1", fields[3] == "1", fields[4] == "1"
 		case fields[0] == "FILES" && len(fields) > 1:
 			report.Files, _ = strconv.Atoi(strings.TrimSpace(fields[1]))
 		case fields[0] == "W" && len(fields) >= 5 && strings.HasPrefix(fields[4], "/"):
@@ -148,6 +174,11 @@ func parseWebshell(output string) (WebshellReport, bool) {
 		}
 		return report.Findings[i].Path < report.Findings[j].Path
 	})
+	report.Incomplete = !report.CoverageKnown || len(report.Roots) == 0 || report.SkippedLarge > 0 || report.FileLimit || report.MatchLimit || report.ReadErrors
+	report.Note += " 扫描每次最多枚举50000个候选脚本，仅检查小于3MiB的文件，每条规则最多返回100个命中。"
+	if report.Incomplete {
+		report.Note += " 本次扫描未完整覆盖，不能据此确认没有威胁；请按目录拆分复查跳过的文件。"
+	}
 	return report, true
 }
 
@@ -196,9 +227,15 @@ type RkhunterWarning struct {
 }
 
 type RkhunterReport struct {
-	Warnings []RkhunterWarning `json:"warnings"`
-	Ignored  int               `json:"ignored"`
-	Note     string            `json:"note"`
+	Warnings      []RkhunterWarning `json:"warnings"`
+	Ignored       int               `json:"ignored"`
+	Note          string            `json:"note"`
+	Incomplete    bool              `json:"incomplete"`
+	SkippedLarge  int               `json:"skippedLarge"`
+	FileLimit     bool              `json:"fileLimit"`
+	MatchLimit    bool              `json:"matchLimit"`
+	ReadErrors    bool              `json:"readErrors"`
+	CoverageKnown bool              `json:"coverageKnown"`
 }
 
 func parseRkhunter(output string) (RkhunterReport, bool) {

@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -38,11 +39,11 @@ func TestWebshellScanFindsBackdoorsNotNormalCode(t *testing.T) {
 	if converted, err := exec.Command("cygpath", "-u", site).Output(); err == nil {
 		root = strings.TrimSpace(string(converted)) // Git Bash on Windows
 	}
-	body := strings.Replace(webshellJobBody(), "for d in /var/www ", "for d in "+root+" ", 1)
+	body := strings.Replace(webshellJobBody(), "for d in /var/www ", "for d in "+shellQuote(root)+" ", 1)
 	cmd := exec.Command("sh", "-c", body)
 	if shell, err := exec.LookPath("sh"); err == nil {
 		// On Windows, Git Bash's own find and sort must win over System32's.
-		cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(shell)+string(os.PathListSeparator)+os.Getenv("PATH"))
+		cmd.Args[len(cmd.Args)-1] = testShellPath(t, filepath.Dir(shell)) + body
 	}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -74,6 +75,64 @@ func TestWebshellScanFindsBackdoorsNotNormalCode(t *testing.T) {
 	}
 	if report.Files < 5 || len(webshellEvents("h1", report)) != len(report.Findings) {
 		t.Fatalf("report = %+v", report)
+	}
+}
+
+// Prefix PATH inside sh: a Windows ';' PATH inserted into Git Bash does not
+// reliably resolve fake executables or GNU find ahead of System32/find.exe.
+func testShellPath(t *testing.T, paths ...string) string {
+	t.Helper()
+	converted := []string{}
+	for _, path := range paths {
+		if runtime.GOOS == "windows" {
+			value, err := exec.Command("cygpath", "-u", path).Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			path = strings.TrimSpace(string(value))
+		}
+		converted = append(converted, path)
+	}
+	return "export PATH=" + shellQuote(strings.Join(converted, ":")) + ":\"$PATH\"\n"
+}
+
+func TestWebshellSpacesAndPartialCoverage(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh")
+	}
+	site := filepath.Join(t.TempDir(), "site with spaces", "uploads")
+	if err := os.MkdirAll(site, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(site, "hello world.php"), []byte("<?php echo 'hello'; ?>"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.ToSlash(filepath.Dir(site))
+	if runtime.GOOS == "windows" {
+		value, err := exec.Command("cygpath", "-u", filepath.Dir(site)).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		root = strings.TrimSpace(string(value))
+	}
+	body := webshellJobBody()
+	// Deterministically replace discovery, leaving real bounded enumeration and matching.
+	begin := strings.Index(body, "{\n  nginx")
+	end := strings.Index(body[begin:], " > \"$R.roots\"") + begin + len(" > \"$R.roots\"")
+	body = body[:begin] + "printf '%s\\n' " + shellQuote(root) + " > \"$R.roots\"" + body[end:]
+	output, err := exec.Command(sh, "-c", testShellPath(t, filepath.Dir(sh))+body).CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v %s", err, output)
+	}
+	report, ok := parseWebshell(string(output))
+	if !ok || report.Incomplete || len(report.Roots) != 1 || report.Roots[0] != root || len(report.Findings) != 1 || !strings.HasSuffix(report.Findings[0].Path, "hello world.php") {
+		t.Fatalf("%+v\n%s", report, output)
+	}
+	for _, sample := range []string{"ROOT\t/site\nFILES\t3\nCOVERAGE\t1\t0\t0\t0\n__END__", "ROOT\t/site\nFILES\t3\nCOVERAGE\t0\t1\t0\t0\n__END__", "FILES\t0\nCOVERAGE\t0\t0\t0\t0\n__END__"} {
+		if got, ok := parseWebshell(sample); !ok || !got.Incomplete {
+			t.Fatalf("partial scan accepted: %+v", got)
+		}
 	}
 }
 

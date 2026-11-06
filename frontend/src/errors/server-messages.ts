@@ -4,6 +4,9 @@
 // TestChineseServerMessagesHaveEnglish keeps this list complete.
 
 export const SERVER_MESSAGES: Array<[string, string]> = [
+  ["无法验证该项目，请先完成安全检查", "This item could not be verified; complete the security check first"],
+  ["修复后复查失败，不能确认已修复：%w", "The follow-up check failed; the fix is not verified: $1"],
+  ["host connection temporarily unavailable; retry shortly", "The host connection is temporarily unavailable; retry shortly"],
   ["应用配置更新尚未恢复，请等待恢复完成后重试", "Configuration recovery is pending; wait for recovery before retrying"],
   ["%w: 请先启动应用再更新运行配置", "$1: Start the application before updating its runtime configuration"],
   ["Compose 示例应用", "Compose sample app"],

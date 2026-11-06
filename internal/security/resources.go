@@ -383,13 +383,21 @@ func resourceHints(r Resources) []string {
 
 // Resources takes a fresh one-second sample of the host.
 func (s *Service) Resources(ctx context.Context, hostID string) (Resources, error) {
-	output, err := s.runScript(ctx, hostID, "resources", resourcesScript, 40*time.Second)
+	var output string
+	err := retryHostRead(ctx, func() error {
+		var readErr error
+		output, readErr = s.runScript(ctx, hostID, "resources", resourcesScript, 15*time.Second)
+		return readErr
+	})
 	if err != nil {
 		return Resources{}, err
 	}
 	result, ok := parseResources(output, s.now())
 	if !ok {
-		return Resources{}, fmt.Errorf("the host returned no resource sample: %s", clip(strings.TrimSpace(output), 200))
+		if rootRefused(output) {
+			return Resources{}, ErrNoRoot
+		}
+		return Resources{}, fmt.Errorf("%w: the host returned no complete resource sample", ErrCheckFailed)
 	}
 	return result, nil
 }
