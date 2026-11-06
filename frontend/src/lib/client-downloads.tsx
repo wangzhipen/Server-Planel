@@ -16,6 +16,8 @@ export type ClientDownload = {
   total: number;
   error?: string;
   dest?: string;
+  copied?: boolean;
+  copyError?: string;
 };
 
 let items: ClientDownload[] = [];
@@ -46,7 +48,10 @@ export function applyDownloadEvent(current: ClientDownload[], event: Record<stri
 function listen() {
   if (listening) return;
   listening = true;
-  onNativeEvent((event) => { if (event.t === "saveFile") publish(applyDownloadEvent(items, event)); });
+  onNativeEvent((event) => {
+    if (event.t === "saveFile") publish(applyDownloadEvent(items, event));
+    if (event.t === "copySavedFile") publish(items.map(item => item.id === event.id ? { ...item, copied: event.success === true, copyError: event.success === true ? undefined : String(event.error || "") } : item));
+  });
 }
 
 /** Asks where to save, and downloads there. */
@@ -96,6 +101,8 @@ export function ClientDownloads() {
             <span className="font-medium">{item.name}</span>
             <span className={item.state === "failed" ? "ml-2 text-destructive" : "ml-2 text-muted-foreground"}>{stateText(item)}</span>
           </span>
+          {item.copyError && <span className="text-xs text-destructive">{item.copyError}</span>}
+          {item.state === "done" && window.__SP_DESKTOP__?.capabilities?.clipboardFiles && <Button size="sm" variant="ghost" onClick={() => desktopPost({ t: "saveCopy", id: item.id })}>{item.copied ? tx("已复制，可粘贴", "Copied; ready to paste") : tx("复制文件", "Copy file")}</Button>}
           {item.state === "done" && <Button size="sm" variant="ghost" onClick={() => desktopPost({ t: "saveReveal", id: item.id })}>{tx("打开文件夹", "Show in folder")}</Button>}
           {running(item)
             ? <Button size="sm" variant="ghost" onClick={() => desktopPost({ t: "saveCancel", id: item.id })}>{tx("取消", "Cancel")}</Button>

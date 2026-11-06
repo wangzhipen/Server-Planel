@@ -29,14 +29,15 @@ import (
 const downloadStallLimit = 2 * time.Minute
 
 type download struct {
-	id     string
-	window *Window
-	name   string
-	dest   string
-	cancel context.CancelFunc
-	stage  string // preparing on the panel, then receiving here
-	done   int64
-	total  int64
+	panelID string
+	id      string
+	window  *Window
+	name    string
+	dest    string
+	cancel  context.CancelFunc
+	stage   string // preparing on the panel, then receiving here
+	done    int64
+	total   int64
 }
 
 // downloadError is what went wrong, in words the person can act on.
@@ -195,7 +196,7 @@ func (a *App) saveFile(w *Window, id, hostID, remote, name string, size int64) {
 	if size <= 0 {
 		size = -1
 	}
-	d := &download{id: id, window: w, name: filepath.Base(dest), dest: dest, cancel: cancel, stage: "preparing", total: size}
+	d := &download{id: id, window: w, panelID: w.panelID, name: filepath.Base(dest), dest: dest, cancel: cancel, stage: "preparing", total: size}
 	a.downloads[id] = d
 	a.emitDownload(d, "preparing", "")
 	a.showTaskbarProgress(w)
@@ -357,6 +358,18 @@ func (a *App) finishDownload(d *download, err error, cancelled bool) {
 	default:
 		logf("download saved: %s", d.name)
 		a.finished[d.id] = d.dest
+		if window != nil {
+			if window.clipboardDownloads == nil {
+				window.clipboardDownloads = map[string]clipboardDownload{}
+			}
+			if len(window.clipboardDownloads) >= 128 {
+				for id := range window.clipboardDownloads {
+					delete(window.clipboardDownloads, id)
+					break
+				}
+			}
+			window.clipboardDownloads[d.id] = clipboardDownload{path: d.dest, panelID: d.panelID}
+		}
 		a.emitDownload(d, "done", "")
 		if !watching {
 			a.notify(a.notifyWindow(window), a.t("下载完成：", "Download finished: ")+d.name, d.dest, "info", "", "")

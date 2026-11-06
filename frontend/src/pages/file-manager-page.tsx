@@ -264,7 +264,10 @@ export function FileManagerPage({
   hostReady: requestedReady,
   hostReadyMessage: requestedMessage,
   compact = false,
-}: { hostId?: string; hostReady?: boolean; hostReadyMessage?: string; compact?: boolean } = {}) {
+  clipboardFiles = [],
+  onClipboardFilesConsumed,
+  desktopClipboard = false,
+}: { hostId?: string; hostReady?: boolean; hostReadyMessage?: string; compact?: boolean; clipboardFiles?: File[]; onClipboardFilesConsumed?: () => void; desktopClipboard?: boolean } = {}) {
   const { t } = useI18n();
   const { toast } = useToast();
   const host = useFileHost(preferredHostId);
@@ -314,6 +317,7 @@ export function FileManagerPage({
   const [path, setPath] = useState("");
   const [entries, setEntries] = useState<Entry[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
+  const [remoteClipboardFiles, setRemoteClipboardFiles] = useState<Entry[]>([]);
   const [editor, setEditor] = useState<FileEditor | null>(null);
   const [conflictContent, setConflictContent] = useState<string | null>(null);
   const [permissionEntry, setPermissionEntry] = useState<Entry | null>(null);
@@ -916,14 +920,14 @@ export function FileManagerPage({
     if (items.some((item) => item.webkitGetAsEntry?.()?.isDirectory)) { setError(localize("暂不支持拖入文件夹，请先压缩或逐个拖入文件；没有上传任何内容", "Folders cannot be dropped yet. Compress it or drop its files; nothing was uploaded")); return; }
     startUpload(Array.from(event.dataTransfer.files));
   }
-  function startUpload(files: File[]) {
+  function startUpload(files: File[], copyAfter = false) {
     if (!files.length || operationRef.current) return;
     const conflicts = files.filter((f) => entries.some((e) => e.name === f.name));
     if (files.some((f) => fileNameError(f.name)) || conflicts.some((f) => entries.some((e) => e.name === f.name && e.directory))) { setError(localize("上传名称不合法或与目录冲突，请更名后重试", "An upload name is invalid or clashes with a directory; rename and retry")); return; }
-    if (conflicts.length) { setOverwriteNames(conflicts.map((f) => f.name)); setOverwriteAction(() => () => void uploadFiles(files)); }
-    else void uploadFiles(files);
+    if (conflicts.length) { setOverwriteNames(conflicts.map((f) => f.name)); setOverwriteAction(() => () => void uploadFiles(files, copyAfter)); }
+    else void uploadFiles(files, copyAfter);
   }
-  async function uploadFiles(files: File[]) {
+  async function uploadFiles(files: File[], copyAfter = false) {
     if (!files.length || !path || busy) return;
     const items = files.map((file, index) => ({
       id: `${Date.now()}-${index}-${file.name}`,
@@ -940,6 +944,7 @@ export function FileManagerPage({
     const request = (value: Frame, timeout?: number) => requestFile(value, timeout, operation);
     setError("");
     let succeeded = false;
+    const uploadedPaths: string[] = [];
     try {
       for (const item of items) {
         if (uploadCancelRef.current) {
@@ -947,10 +952,17 @@ export function FileManagerPage({
           continue;
         }
         const file = uploadFilesRef.current.get(item.id);
-        if (file)
-          succeeded = (await transferUpload(item, file, path, operation)) || succeeded;
+        if (file) {
+          const complete = await transferUpload(item, file, path, operation);
+          if (complete) uploadedPaths.push(`${path.replace(/[\\/]$/, "")}/${file.name}`);
+          succeeded = complete || succeeded;
+        }
       }
       if (succeeded) {
+        if (desktopClipboard && copyAfter && fileCapabilities.clipboardFiles === true && uploadedPaths.length === files.length) {
+          await request({ action: "clipboard.write", paths: uploadedPaths });
+          toast(localize("文件已上传并复制，可在远程资源管理器中粘贴", "Files uploaded and copied; paste them in remote Explorer"));
+        }
         toast(localize("上传完成；请查看每个文件的确认结果，失败项不会计为成功", "Upload finished; check each file's result. Failed items are not counted as uploaded"));
         void loadPath(path);
       }
@@ -960,6 +972,25 @@ export function FileManagerPage({
       finishOperation(operation);
 
     }
+  }
+  async function copyToDesktopClipboard() {
+    const paths = visibleEntries.filter(entry => entry.path && selected.includes(entry.path)).map(entry => entry.path!);
+    if (!paths.length || paths.length > 64) return;
+    const operation = beginOperation(); if (!operation) return;
+    try { await requestFile({ action: "clipboard.write", paths }, undefined, operation); toast(localize("已复制，可在远程资源管理器中粘贴", "Copied; paste in remote Explorer")); }
+    catch (value) { recordError(value); }
+    finally { finishOperation(operation); }
+  }
+  async function readDesktopClipboard() {
+    const operation = beginOperation(); if (!operation) return;
+    try {
+      const response = await requestFile({ action: "clipboard.read" }, undefined, operation);
+      const payload = object(response.payload);
+      if (!Array.isArray(payload.entries)) throw new Error(t("core.serverResponse"));
+      setRemoteClipboardFiles(payload.entries as Entry[]);
+      if (!payload.entries.length) toast(localize("远程剪贴板没有文件", "No files in the remote clipboard"));
+    } catch (value) { recordError(value); }
+    finally { finishOperation(operation); }
   }
   function cancelUpload() {
     uploadCancelRef.current = true;
@@ -1200,7 +1231,18 @@ export function FileManagerPage({
       onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) { event.preventDefault(); event.dataTransfer.dropEffect = dropEnabled ? "copy" : "none"; setDropping(true); } }}
       onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropping(false); }}
       onDrop={dropFiles}
+      onPaste={(event) => {
+        if ((event.target as HTMLElement).closest("input,textarea,[contenteditable=true]")) return;
+        const files = Array.from(event.clipboardData.files);
+        if (!files.length) return;
+        event.preventDefault();
+        if (dropEnabled) startUpload(files);
+        else setError(localize("现在不能上传：请先选择目录并等待当前操作结束", "Select a directory and wait for the current operation before uploading"));
+      }}
     >
+      {clipboardFiles.length > 0 && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm"><span>{localize("已读取 {n} 个本地文件", "{n} local files ready", { n: clipboardFiles.length })}</span><span className="flex gap-2"><Button size="sm" disabled={!dropEnabled} onClick={() => { startUpload(clipboardFiles, desktopClipboard); onClipboardFilesConsumed?.(); }}><Upload className="h-4 w-4" />{localize("上传到当前目录", "Upload here")}</Button><Button size="sm" variant="ghost" onClick={onClipboardFilesConsumed}>{localize("取消", "Cancel")}</Button></span></div>}
+      {desktopClipboard && fileCapabilities.clipboardFiles === true && <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" disabled={!socket || busy || !selected.length || selected.length > 64} onClick={() => void copyToDesktopClipboard()}><Copy className="h-4 w-4" />{localize("复制到远程剪贴板", "Copy to remote clipboard")}</Button><Button size="sm" variant="outline" disabled={!socket || busy} onClick={() => void readDesktopClipboard()}><ClipboardPaste className="h-4 w-4" />{localize("读取远程剪贴板文件", "Read remote clipboard files")}</Button></div>}
+      {remoteClipboardFiles.length > 0 && <div className="space-y-2 rounded-lg border p-3">{remoteClipboardFiles.map(entry => <div key={entry.path} className="flex min-w-0 items-center gap-2 text-sm"><span className="min-w-0 flex-1 truncate" title={entry.path}>{entry.name}</span><Button size="sm" variant="outline" disabled={busy || entry.directory} onClick={() => void download(entry)}><Download className="h-4 w-4" />{localize("下载", "Download")}</Button></div>)}</div>}
       {dropping && <p role="status" className="rounded-md bg-primary/10 px-3 py-1.5 text-sm text-primary">{dropEnabled ? localize("松开上传到 {path}", "Drop to upload to {path}", { path }) : localize("现在不能上传", "Cannot upload right now")}</p>}
       <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
         {!compact && !embedded && <div>

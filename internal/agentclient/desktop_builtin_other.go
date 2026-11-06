@@ -22,3 +22,7 @@ func dialBuiltinDesktop(context.Context) (net.Conn, error) {
 func RunDesktopHelper([]string) error {
 	return errors.New("desktop-helper is only available on Windows")
 }
+
+func nativeClipboardFiles(context.Context, string, []string) ([]string, error) {
+	return nil, errors.New("file clipboard is only available on Windows")
+}

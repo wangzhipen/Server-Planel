@@ -2,6 +2,22 @@ import { describe, expect, it } from "vitest";
 import { observeVNCFrame } from "./vnc-frame";
 
 describe("VNC first frame", () => {
+  it("counts a multi-rectangle update once after rendering and ignores resizing", async () => {
+    let updates = 0;
+    const rfb = {
+      _FBU: { encoding: 7, width: 100, height: 100 },
+      _handleRect: () => true,
+      _framebufferUpdate: () => true,
+      _display: { flush: () => Promise.resolve() },
+    };
+    const original = rfb._framebufferUpdate;
+    const detach = observeVNCFrame(rfb, () => undefined, () => updates++);
+    rfb._handleRect(); rfb._handleRect(); rfb._framebufferUpdate();
+    await Promise.resolve(); expect(updates).toBe(1);
+    rfb._FBU.encoding = -223; rfb._handleRect(); rfb._framebufferUpdate();
+    await Promise.resolve(); expect(updates).toBe(1);
+    detach(); expect(rfb._framebufferUpdate).toBe(original);
+  });
   it("requires a complete drawing rectangle and render flush, including a black frame", async () => {
     let frames = 0, complete = false;
     let flush!: () => void;

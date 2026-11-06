@@ -8,9 +8,11 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"os"
@@ -123,6 +125,10 @@ func dialBuiltinDesktop(ctx context.Context) (net.Conn, error) {
 // session (a session-0 service cannot see the user's desktop) and accepts its
 // loopback connection after checking a one-time token.
 func spawnDesktopHelper(ctx context.Context) (net.Conn, error) {
+	return spawnDesktopHelperMode(ctx, false)
+}
+
+func spawnDesktopHelperMode(ctx context.Context, clipboard bool) (net.Conn, error) {
 	session := windows.WTSGetActiveConsoleSessionId()
 	if session == noConsoleSession {
 		return nil, errors.New("no console session is attached")
@@ -147,6 +153,9 @@ func spawnDesktopHelper(ctx context.Context) (net.Conn, error) {
 		return nil, err
 	}
 	command := fmt.Sprintf(`"%s" desktop-helper --connect %s --token %s`, executable, listener.Addr().String(), secret)
+	if clipboard {
+		command += " --clipboard-files"
+	}
 	var environment *uint16
 	if err := windows.CreateEnvironmentBlock(&environment, token, false); err == nil {
 		defer windows.DestroyEnvironmentBlock(environment)
@@ -185,6 +194,7 @@ func RunDesktopHelper(args []string) error {
 	flags := flag.NewFlagSet("desktop-helper", flag.ContinueOnError)
 	address := flags.String("connect", "", "loopback address of the Agent")
 	secret := flags.String("token", "", "one-time token")
+	clipboard := flags.Bool("clipboard-files", false, "bounded file clipboard IPC")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -204,6 +214,38 @@ func RunDesktopHelper(args []string) error {
 	if err != nil {
 		_ = conn.Close()
 		return fmt.Errorf("open screen: %w", err)
+	}
+	if *clipboard {
+		defer conn.Close()
+		defer screen.Close()
+		conn.SetDeadline(time.Now().Add(10 * time.Second))
+		var request struct {
+			Action string   `json:"action"`
+			Paths  []string `json:"paths"`
+		}
+		decoder := json.NewDecoder(io.LimitReader(conn, 64<<10))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&request); err != nil {
+			return errors.New("invalid clipboard request")
+		}
+		board := screen.(interface {
+			FilesClipboard() ([]string, error)
+			SetFilesClipboard([]string) error
+		})
+		var paths []string
+		switch request.Action {
+		case "read":
+			paths, err = board.FilesClipboard()
+		case "write":
+			err = board.SetFilesClipboard(request.Paths)
+		default:
+			err = errors.New("invalid clipboard operation")
+		}
+		answer := map[string]any{"success": err == nil, "paths": paths}
+		if err != nil {
+			answer["error"] = "Windows file clipboard unavailable"
+		}
+		return json.NewEncoder(conn).Encode(answer)
 	}
 	own := currentSessionID()
 	log.Printf("desktop helper started: session %d, system %v", own, runningAsSystem())
@@ -226,4 +268,32 @@ func RunDesktopHelper(args []string) error {
 	err = rfbserver.Serve(ctx, conn, screen, name)
 	log.Printf("desktop helper finished: %v", err)
 	return err
+}
+
+func nativeClipboardFiles(ctx context.Context, action string, paths []string) ([]string, error) {
+	conn, err := spawnDesktopHelperMode(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+	deadline := time.Now().Add(10 * time.Second)
+	if until, ok := ctx.Deadline(); ok && until.Before(deadline) {
+		deadline = until
+	}
+	conn.SetDeadline(deadline)
+	if err := json.NewEncoder(conn).Encode(map[string]any{"action": action, "paths": paths}); err != nil {
+		return nil, err
+	}
+	var result struct {
+		Success bool     `json:"success"`
+		Paths   []string `json:"paths"`
+		Error   string   `json:"error"`
+	}
+	if err := json.NewDecoder(io.LimitReader(conn, 64<<10)).Decode(&result); err != nil {
+		return nil, err
+	}
+	if !result.Success {
+		return nil, errors.New("Windows file clipboard unavailable")
+	}
+	return result.Paths, nil
 }

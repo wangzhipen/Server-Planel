@@ -16,6 +16,7 @@ import (
 	"image/jpeg"
 	"io"
 	"net"
+	"runtime"
 	"sync"
 	"time"
 )
@@ -33,6 +34,10 @@ type Screen interface {
 	Key(keysym uint32, down bool)
 	Close()
 }
+
+// FrameRateSource reports the physical display cadence. High-refresh screens
+// may request up to 120 updates/s; repeating a 60Hz image is not 120 real FPS.
+type FrameRateSource interface{ FrameRate() int }
 
 // Cursor is a pointer image: top-down BGRA pixels and a row-padded bit mask
 // (most significant bit first, 1 = visible) as the RFB Cursor encoding sends.
@@ -60,11 +65,11 @@ const (
 	encCursor      int32 = -239
 	encQuality0    int32 = -32
 	encQuality9    int32 = -23
+	encContinuous  int32 = -313
+	encFence       int32 = -312
 
 	tile          = 64
-	// 25 frames a second at most; a frame is captured only while the client
-	// has an update request outstanding.
-	frameInterval = 40 * time.Millisecond
+	frameInterval = time.Second / 60
 )
 
 type pixelFormat struct {
@@ -104,14 +109,19 @@ func (p pixelFormat) tpixel() bool {
 }
 
 type state struct {
-	mu          sync.Mutex
-	format      pixelFormat
-	tight       bool
-	desktopSize bool
-	cursor      bool
-	quality     int
-	pending     bool
-	full        bool
+	mu                  sync.Mutex
+	format              pixelFormat
+	tight               bool
+	desktopSize         bool
+	cursor              bool
+	quality             int
+	pending             bool
+	full                bool
+	continuous          bool
+	continuousSupported bool
+	fence               bool
+	sent                uint64
+	acked               uint64
 }
 
 // Serve runs one RFB session over conn until the client disconnects or ctx ends.
@@ -152,12 +162,19 @@ func Serve(ctx context.Context, conn net.Conn, screen Screen, name string) error
 	// goroutine only, so frame updates and cut-text never interleave.
 	outbox := make(chan []byte, 8)
 	clip := newClipSync(screen)
-	go func() { readErr <- readClient(reader, st, screen, wake, outbox, clip) }()
-	ticks := 0
+	readDone := make(chan struct{})
+	go func() { defer close(readDone); readErr <- readClient(ctx, reader, st, screen, wake, outbox, clip) }()
+	defer func() { cancel(); _ = conn.Close(); <-readDone }()
+	lastClipboard := time.Now()
+	nextCapture := time.Time{}
 
 	previous := first
 	sentSize := [2]int{first.Width, first.Height}
-	ticker := time.NewTicker(frameInterval)
+	interval := frameInterval
+	if source, ok := screen.(FrameRateSource); ok {
+		interval = time.Second / time.Duration(max(30, min(120, source.FrameRate())))
+	}
+	ticker := time.NewTimer(interval)
 	defer ticker.Stop()
 	for {
 		select {
@@ -178,8 +195,9 @@ func Serve(ctx context.Context, conn net.Conn, screen Screen, name string) error
 			continue
 		case <-wake:
 		case <-ticker.C:
-			ticks++
-			if clip != nil && ticks%25 == 0 {
+			ticker.Reset(interval)
+			if clip != nil && time.Since(lastClipboard) >= time.Second {
+				lastClipboard = time.Now()
 				if msg := clip.poll(); msg != nil {
 					if _, err := writer.Write(msg); err != nil {
 						return err
@@ -191,12 +209,21 @@ func Serve(ctx context.Context, conn net.Conn, screen Screen, name string) error
 			}
 		}
 		st.mu.Lock()
-		pending, full := st.pending, st.full
+		pending, full := st.pending || st.continuous, st.full
 		format, tight, resize, quality, wantCursor := st.format, st.tight, st.desktopSize, st.quality, st.cursor
+		blocked := st.continuous && st.fence && st.sent-st.acked >= 3
+		fence := st.continuous && st.fence
 		st.mu.Unlock()
-		if !pending {
+		if !pending || blocked {
 			continue
 		}
+		if delay := time.Until(nextCapture); delay > 0 {
+			ticker.Reset(delay)
+			continue
+		}
+		frameStarted := time.Now()
+		nextCapture = frameStarted.Add(interval)
+		ticker.Reset(interval)
 		current, err := screen.Capture()
 		if err != nil {
 			// A locked or switching desktop can fail transiently; keep the
@@ -235,6 +262,17 @@ func Serve(ctx context.Context, conn net.Conn, screen Screen, name string) error
 		st.mu.Unlock()
 		if err := writeUpdate(writer, current, header, pointer, rects, format, tight, quality); err != nil {
 			return err
+		}
+		if fence {
+			st.mu.Lock()
+			st.sent++
+			sequence := st.sent
+			st.mu.Unlock()
+			message := []byte{248, 0, 0, 0, 0x80, 0, 0, 1, 8}
+			message = binary.BigEndian.AppendUint64(message, sequence)
+			if _, err := writer.Write(message); err != nil {
+				return err
+			}
 		}
 		if err := writer.Flush(); err != nil {
 			return err
@@ -296,7 +334,25 @@ func handshake(reader *bufio.Reader, writer *bufio.Writer) error {
 	return err
 }
 
-func readClient(reader *bufio.Reader, st *state, screen Screen, wake chan<- struct{}, outbox chan<- []byte, clip *clipSync) error {
+func readClient(ctx context.Context, reader *bufio.Reader, st *state, screen Screen, wake chan<- struct{}, outbox chan<- []byte, clip *clipSync) error {
+	emit := func(message []byte) error {
+		select {
+		case outbox <- message:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	held := make(map[uint32]bool)
+	x, y, buttons := 0, 0, uint8(0)
+	defer func() {
+		for key := range held {
+			screen.Key(key, false)
+		}
+		if buttons != 0 {
+			screen.Pointer(x, y, 0)
+		}
+	}()
 	notify := func() {
 		select {
 		case wake <- struct{}{}:
@@ -327,6 +383,7 @@ func readClient(reader *bufio.Reader, st *state, screen Screen, wake chan<- stru
 			}
 			count := int(binary.BigEndian.Uint16(buffer[1:3]))
 			tight, resize, cursor, quality := false, false, false, 6
+			continuous, fence := false, false
 			for i := 0; i < count; i++ {
 				if _, err := io.ReadFull(reader, buffer[:4]); err != nil {
 					return err
@@ -334,6 +391,10 @@ func readClient(reader *bufio.Reader, st *state, screen Screen, wake chan<- stru
 				switch enc := int32(binary.BigEndian.Uint32(buffer[:4])); {
 				case enc == encTight:
 					tight = true
+				case enc == encContinuous:
+					continuous = true
+				case enc == encFence:
+					fence = true
 				case enc == encDesktopSize:
 					resize = true
 				case enc == encCursor:
@@ -346,16 +407,67 @@ func readClient(reader *bufio.Reader, st *state, screen Screen, wake chan<- stru
 					clip.extended = true
 					clip.mu.Unlock()
 					if first {
-						outbox <- capsMessage()
+						if err := emit(capsMessage()); err != nil {
+							return err
+						}
 					}
 				}
 			}
 			st.mu.Lock()
+			advertise := continuous && !st.continuousSupported && fence
+			st.continuousSupported, st.fence = continuous && fence, fence
 			st.tight, st.desktopSize, st.cursor, st.quality = tight, resize, cursor, quality
 			if source, ok := screen.(CursorSource); ok {
 				source.SetCursorInFrame(!cursor)
 			}
 			st.mu.Unlock()
+			if advertise {
+				if err := emit([]byte{150}); err != nil {
+					return err
+				}
+			}
+		case 150: // EnableContinuousUpdates; no per-frame network round trip.
+			if _, err := io.ReadFull(reader, buffer[:9]); err != nil {
+				return err
+			}
+			st.mu.Lock()
+			st.continuous = st.continuousSupported && buffer[0] != 0
+			st.mu.Unlock()
+			if buffer[0] == 0 {
+				if err := emit([]byte{150}); err != nil {
+					return err
+				}
+			}
+			notify()
+		case 248: // Fence acknowledgement: bound decoded-frame backlog.
+			if _, err := io.ReadFull(reader, buffer[:8]); err != nil {
+				return err
+			}
+			flags, size := binary.BigEndian.Uint32(buffer[3:7]), int(buffer[7])
+			if size > 64 {
+				return errors.New("invalid fence payload")
+			}
+			payload := make([]byte, size)
+			if _, err := io.ReadFull(reader, payload); err != nil {
+				return err
+			}
+			if flags&0x80000000 != 0 {
+				message := []byte{248, 0, 0, 0}
+				message = binary.BigEndian.AppendUint32(message, flags&3)
+				message = append(message, byte(size))
+				message = append(message, payload...)
+				if err := emit(message); err != nil {
+					return err
+				}
+			} else if size == 8 {
+				sequence := binary.BigEndian.Uint64(payload)
+				st.mu.Lock()
+				if sequence > st.acked && sequence <= st.sent {
+					st.acked = sequence
+				}
+				st.mu.Unlock()
+				notify()
+			}
 		case 3: // FramebufferUpdateRequest
 			if _, err := io.ReadFull(reader, buffer[:9]); err != nil {
 				return err
@@ -371,12 +483,22 @@ func readClient(reader *bufio.Reader, st *state, screen Screen, wake chan<- stru
 			if _, err := io.ReadFull(reader, buffer[:7]); err != nil {
 				return err
 			}
-			screen.Key(binary.BigEndian.Uint32(buffer[3:7]), buffer[0] != 0)
+			key, down := binary.BigEndian.Uint32(buffer[3:7]), buffer[0] != 0
+			if down {
+				if !held[key] && len(held) >= 256 {
+					return errors.New("too many held keys")
+				}
+				held[key] = true
+			} else {
+				delete(held, key)
+			}
+			screen.Key(key, down)
 		case 5: // PointerEvent
 			if _, err := io.ReadFull(reader, buffer[:5]); err != nil {
 				return err
 			}
-			screen.Pointer(int(binary.BigEndian.Uint16(buffer[1:3])), int(binary.BigEndian.Uint16(buffer[3:5])), buffer[0])
+			x, y, buttons = int(binary.BigEndian.Uint16(buffer[1:3])), int(binary.BigEndian.Uint16(buffer[3:5])), buffer[0]
+			screen.Pointer(x, y, buttons)
 			notify()
 		case 6: // ClientCutText
 			if _, err := io.ReadFull(reader, buffer[:7]); err != nil {
@@ -409,7 +531,9 @@ func readClient(reader *bufio.Reader, st *state, screen Screen, wake chan<- stru
 			// server cannot use is skipped; it must never end the session.
 			reply, err := clip.handleExtended(payload)
 			if err == nil && reply != nil {
-				outbox <- reply
+				if err := emit(reply); err != nil {
+					return err
+				}
 			}
 		default:
 			return fmt.Errorf("unsupported RFB client message %d", kind)
@@ -448,6 +572,18 @@ func dirtyRects(previous, current *Frame) []image.Rectangle {
 }
 
 func writeUpdate(w *bufio.Writer, frame *Frame, headers []rectHeader, pointer *Cursor, rects []image.Rectangle, format pixelFormat, tight bool, quality int) error {
+	// Independent Tight JPEG rectangles can be encoded concurrently, while
+	// the wire remains single-writer and strictly ordered. Keep global CPU
+	// admission bounded across viewers instead of spawning a job per tile.
+	var encoded [][]byte
+	if tight && len(rects) > 0 {
+		rects = splitEncodeRects(rects)
+		var err error
+		encoded, err = encodeRectangles(frame, rects, format, quality)
+		if err != nil {
+			return err
+		}
+	}
 	count := len(headers) + len(rects)
 	if pointer != nil {
 		count++
@@ -467,10 +603,10 @@ func writeUpdate(w *bufio.Writer, frame *Frame, headers []rectHeader, pointer *C
 			return err
 		}
 	}
-	for _, r := range rects {
+	for i, r := range rects {
 		var err error
 		if tight {
-			err = writeTight(w, frame, r, format, quality)
+			_, err = w.Write(encoded[i])
 		} else {
 			err = writeRaw(w, frame, r, format)
 		}
@@ -479,6 +615,54 @@ func writeUpdate(w *bufio.Writer, frame *Frame, headers []rectHeader, pointer *C
 		}
 	}
 	return nil
+}
+
+var jpegSlots = make(chan struct{}, min(4, runtime.GOMAXPROCS(0)))
+var rgbaScratch sync.Pool
+
+func splitEncodeRects(rects []image.Rectangle) []image.Rectangle {
+	var result []image.Rectangle
+	for _, r := range rects {
+		for y := r.Min.Y; y < r.Max.Y; y += 256 {
+			result = append(result, image.Rect(r.Min.X, y, r.Max.X, min(y+256, r.Max.Y)))
+		}
+	}
+	return result
+}
+
+func encodeRectangles(frame *Frame, rects []image.Rectangle, format pixelFormat, quality int) ([][]byte, error) {
+	results := make([][]byte, len(rects))
+	errorsByIndex := make([]error, len(rects))
+	jobs := make(chan int)
+	var workers sync.WaitGroup
+	for n := 0; n < min(len(rects), cap(jpegSlots)); n++ {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			for i := range jobs {
+				jpegSlots <- struct{}{}
+				var output bytes.Buffer
+				writer := bufio.NewWriterSize(&output, 4096)
+				err := writeTight(writer, frame, rects[i], format, quality)
+				if err == nil {
+					err = writer.Flush()
+				}
+				<-jpegSlots
+				results[i], errorsByIndex[i] = output.Bytes(), err
+			}
+		}()
+	}
+	for i := range rects {
+		jobs <- i
+	}
+	close(jobs)
+	workers.Wait()
+	for _, err := range errorsByIndex {
+		if err != nil {
+			return nil, err
+		}
+	}
+	return results, nil
 }
 
 // writeCursor sends the pointer image (RFB Cursor pseudo-encoding): pixels
@@ -566,7 +750,24 @@ func writeTight(w *bufio.Writer, frame *Frame, r image.Rectangle, format pixelFo
 			return err
 		}
 	}
-	img := image.NewRGBA(image.Rect(0, 0, r.Dx(), r.Dy()))
+	var pixels []byte
+	if cached := rgbaScratch.Get(); cached != nil {
+		pixels = cached.([]byte)
+	}
+	required := r.Dx() * r.Dy() * 4
+	if cap(pixels) < required {
+		pixels = make([]byte, required)
+	} else {
+		pixels = pixels[:required]
+	}
+	// The bounded encoders retain only reusable small stripes, never whole
+	// multi-monitor frames in a global pool.
+	defer func() {
+		if cap(pixels) <= 4<<20 {
+			rgbaScratch.Put(pixels)
+		}
+	}()
+	img := &image.RGBA{Pix: pixels, Stride: r.Dx() * 4, Rect: image.Rect(0, 0, r.Dx(), r.Dy())}
 	for y := 0; y < r.Dy(); y++ {
 		src := frame.Pix[((r.Min.Y+y)*frame.Width+r.Min.X)*4:]
 		dst := img.Pix[y*img.Stride:]

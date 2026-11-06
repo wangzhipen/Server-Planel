@@ -4,8 +4,8 @@ package rfbserver
 
 import (
 	"errors"
-	"unicode/utf16"
 	"sync"
+	"unicode/utf16"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -35,6 +35,7 @@ var (
 	procDeleteObject       = gdi32.NewProc("DeleteObject")
 	procDeleteDC           = gdi32.NewProc("DeleteDC")
 	procGetObjectW         = gdi32.NewProc("GetObjectW")
+	procGetDeviceCaps      = gdi32.NewProc("GetDeviceCaps")
 
 	dpiOnce sync.Once
 )
@@ -106,18 +107,19 @@ type keyboardInput struct {
 }
 
 type gdiScreen struct {
-	mu      sync.Mutex
-	memDC   uintptr
-	bitmap  uintptr
-	bits    []byte
-	originX int
-	originY int
-	width   int
-	height  int
-	buttons uint8
-	ctrl    [2]bool
-	alt     [2]bool
-	win     bool
+	refreshHz int
+	mu        sync.Mutex
+	memDC     uintptr
+	bitmap    uintptr
+	bits      []byte
+	originX   int
+	originY   int
+	width     int
+	height    int
+	buttons   uint8
+	ctrl      [2]bool
+	alt       [2]bool
+	win       bool
 	// Two pixel buffers used in turn: the server keeps only the previous
 	// frame, so the one before it can be overwritten.
 	frames [2][]byte
@@ -137,8 +139,17 @@ func NewScreen() (Screen, error) {
 	if w, _, _ := procGetSystemMetrics.Call(smCXScreen); w == 0 {
 		return nil, errors.New("no interactive display is attached to this session")
 	}
-	return &gdiScreen{}, nil
+	rate := 60
+	if dc, _, _ := procGetDC.Call(0); dc != 0 {
+		if refresh, _, _ := procGetDeviceCaps.Call(dc, 116); refresh >= 30 && refresh <= 1000 {
+			rate = min(120, int(refresh))
+		}
+		procReleaseDC.Call(0, dc)
+	}
+	return &gdiScreen{refreshHz: rate}, nil
 }
+
+func (s *gdiScreen) FrameRate() int { return s.refreshHz }
 
 func (s *gdiScreen) Capture() (*Frame, error) {
 	s.mu.Lock()

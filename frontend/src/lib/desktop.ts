@@ -25,6 +25,7 @@ declare global {
       windowId: string;
       platform: string;
       session?: boolean;
+      capabilities?: { clipboardFiles?: boolean };
       panel?: { id: string; name: string; url: string };
     };
   }

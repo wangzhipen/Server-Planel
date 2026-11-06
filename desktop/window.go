@@ -22,26 +22,27 @@ const (
 // Window is one top-level window. The whole client area is one WebView showing
 // the client's interface from the local gateway; the title bar is part of it.
 type Window struct {
-	pageTitle  string
-	upload     *float64 // share of the page's uploads that has gone, while it has any
-	app        *App
-	id         string
-	wanted     [4]int32 // where it was asked to open: x, y, width, height
-	hwnd       uintptr
-	view       *edge.Chromium
-	panel      *Panel
-	panelID    string
-	gateway    *Gateway
-	startPath  string
-	show       bool
-	ready      bool
-	fullscreen bool
-	saved      windowPlacement
-	savedStyle uintptr
-	closing    bool
-	closeAck   bool
-	quitAll    bool
-	top        bool
+	pageTitle          string
+	upload             *float64 // share of the page's uploads that has gone, while it has any
+	app                *App
+	id                 string
+	wanted             [4]int32 // where it was asked to open: x, y, width, height
+	hwnd               uintptr
+	view               *edge.Chromium
+	panel              *Panel
+	panelID            string
+	gateway            *Gateway
+	startPath          string
+	show               bool
+	ready              bool
+	fullscreen         bool
+	saved              windowPlacement
+	savedStyle         uintptr
+	closing            bool
+	closeAck           bool
+	quitAll            bool
+	top                bool
+	clipboardDownloads map[string]clipboardDownload
 }
 
 func newWindow(a *App, panel *Panel, path, id string, show bool) *Window {

@@ -44,6 +44,7 @@ type Operations struct {
 	tcpSessions      map[string]*tcpSession
 	httpSessions     map[string]httpSession
 	files            fileaccess.Policy
+	clipboardFiles   func(context.Context, string, []string) ([]string, error)
 	targets          remote.TargetPolicy
 	desktopTargets   remote.TargetPolicy
 	// desktopDial is injectable only for lifecycle tests; production uses a
@@ -92,7 +93,7 @@ func (o *Operations) brokerServes(id string, request protocol.FileRequest) bool 
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	switch request.Action {
-	case "capabilities", "drives":
+	case "capabilities", "drives", "clipboard.read", "clipboard.write":
 		return false
 	case "upload.chunk", "upload.finalize", "upload.cancel":
 		return o.brokerUploads[id]
@@ -193,7 +194,7 @@ func NewOperations(policy fileaccess.Policy) *Operations {
 	// desktop cannot become an arbitrary browser TCP proxy.
 	desktopPolicy.AllowPrivate = true
 	desktopPolicy.AllowedPorts = []remote.PortRange{{Min: 3389, Max: 3389}, {Min: 5900, Max: 5901}}
-	return &Operations{sessions: map[string]processSession{}, fileSessions: map[string]struct{}{}, fileQueues: map[string]*fileQueue{}, opSessions: map[string]*opSession{}, softwareSessions: map[string]*softwareSession{}, dockerSessions: map[string]*dockerSession{}, databaseSessions: map[string]*databaseSession{}, uploads: map[string]*uploadSession{}, desktops: map[string]*desktopSession{}, desktopLeases: map[string]*desktopLease{}, desktopPending: map[string]*pendingDesktop{}, tcpSessions: map[string]*tcpSession{}, httpSessions: map[string]httpSession{}, files: policy, targets: remote.DefaultTargetPolicy(), desktopTargets: desktopPolicy}
+	return &Operations{sessions: map[string]processSession{}, fileSessions: map[string]struct{}{}, fileQueues: map[string]*fileQueue{}, opSessions: map[string]*opSession{}, softwareSessions: map[string]*softwareSession{}, dockerSessions: map[string]*dockerSession{}, databaseSessions: map[string]*databaseSession{}, uploads: map[string]*uploadSession{}, desktops: map[string]*desktopSession{}, desktopLeases: map[string]*desktopLease{}, desktopPending: map[string]*pendingDesktop{}, tcpSessions: map[string]*tcpSession{}, httpSessions: map[string]httpSession{}, files: policy, targets: remote.DefaultTargetPolicy(), desktopTargets: desktopPolicy, clipboardFiles: nativeClipboardFiles}
 }
 
 func (o *Operations) Handle(parent context.Context, frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
@@ -752,7 +753,7 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 		return
 	}
 	path := ""
-	if request.Action != "capabilities" && request.Action != "drives" && request.Action != "upload.chunk" && request.Action != "upload.finalize" && request.Action != "upload.cancel" {
+	if request.Action != "capabilities" && request.Action != "drives" && request.Action != "clipboard.read" && request.Action != "clipboard.write" && request.Action != "upload.chunk" && request.Action != "upload.finalize" && request.Action != "upload.cancel" {
 		var resolveErr error
 		switch request.Action {
 		case "delete", "delete_tree", "rmdir", "rename", "move", "chmod":
@@ -780,8 +781,15 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 	}
 	var result any
 	switch request.Action {
+	case "clipboard.read", "clipboard.write":
+		entries, err := o.fileClipboard(request)
+		if err != nil {
+			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: err.Error()})
+			return
+		}
+		result = map[string]any{"success": true, "action": request.Action, "entries": entries}
 	case "capabilities":
-		result = map[string]any{"revision": true, "chmod": runtime.GOOS != "windows", "writeConcurrency": "executor-process", "externalWriterCAS": false, "atomicReplacement": runtime.GOOS != "windows", "noReplaceMove": runtime.GOOS == "linux" || runtime.GOOS == "windows", "archive": true, "deleteTree": true, "dirSize": true}
+		result = map[string]any{"revision": true, "chmod": runtime.GOOS != "windows", "writeConcurrency": "executor-process", "externalWriterCAS": false, "atomicReplacement": runtime.GOOS != "windows", "noReplaceMove": runtime.GOOS == "linux" || runtime.GOOS == "windows", "archive": true, "deleteTree": true, "dirSize": true, "clipboardFiles": runtime.GOOS == "windows"}
 	case "chmod":
 		mode, err := fileaccess.PermissionMode(request.Mode)
 		if err == nil && runtime.GOOS == "windows" {

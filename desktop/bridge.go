@@ -227,6 +227,8 @@ func (w *Window) onMessage(message, source string) {
 		a.cancelDownload(m.ID)
 	case "saveReveal":
 		a.revealDownload(m.ID)
+	case "saveCopy":
+		w.copySavedDownload(m.ID)
 	case "uploadProgress":
 		w.upload = nil
 		if m.Progress != nil && *m.Progress >= 0 && *m.Progress <= 1 {

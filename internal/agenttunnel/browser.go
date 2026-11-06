@@ -135,7 +135,7 @@ func browserFileAudit(purpose agentsession.Purpose, payload json.RawMessage) pen
 		prefix = "transfer.agent."
 	}
 	switch request.Action {
-	case "capabilities", "chmod", "drives", "stat", "dirsize", "list", "search", "read", "write", "mkdir", "copy", "rename", "move", "delete", "delete_tree", "archive.create", "archive.extract", "upload.begin", "upload.finalize", "upload.cancel", "download":
+	case "capabilities", "chmod", "drives", "stat", "dirsize", "list", "search", "read", "write", "mkdir", "copy", "rename", "move", "delete", "delete_tree", "archive.create", "archive.extract", "upload.begin", "upload.finalize", "upload.cancel", "download", "clipboard.read", "clipboard.write":
 		return pendingFileAudit{action: prefix + request.Action, target: fileAuditTarget(request), record: true, awaitDownloadEnd: request.Action == "download"}
 	case "upload.chunk":
 		return pendingFileAudit{}

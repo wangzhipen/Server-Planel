@@ -1,7 +1,7 @@
 import { observeVNCFrame } from "@/lib/vnc-frame";
 import { uiLocale } from "@/lib/formatters";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Camera, ClipboardPaste, Copy, Download, Eye, Keyboard, Loader2, Maximize2, Monitor, MousePointer2, RefreshCw, Scaling, Settings2, ShieldCheck, Square } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Camera, ClipboardPaste, Copy, Download, Eye, FolderSync, Keyboard, Loader2, Maximize2, Monitor, MousePointer2, RefreshCw, Scaling, Settings2, ShieldCheck, Square, X } from "lucide-react";
 import type RFB from "@novnc/novnc";
 import { v8Api, v8DesktopWebSocketURL, type DesktopTarget, type V8RemoteDesktopStatus } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
@@ -18,6 +18,8 @@ import { useToast } from "@/components/ui/toast";
 import { copyText as copyToClipboard } from "@/lib/clipboard";
 import { DesktopAccounts } from "./desktop-accounts";
 import { textKeysyms } from "@/lib/keysyms";
+import { PageBarSlotContext } from "@/components/page-bar-actions";
+const DesktopFiles = lazy(() => import("./file-manager-page").then(module => ({ default: module.FileManagerPage })));
 
 type DesktopProtocol = "auto" | "rdp" | "vnc";
 type DesktopQuality = "auto" | "balanced" | "low" | "high";
@@ -107,6 +109,10 @@ export function RemoteDesktopPage() {
   const [stats, setStats] = useState<RDPStats | null>(null);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteText, setPasteText] = useState("");
+  const [filesOpen, setFilesOpen] = useState(false);
+  const [filesMounted, setFilesMounted] = useState(false);
+  const [clipboardFiles, setClipboardFiles] = useState<File[]>([]);
+  const openFilesRef = useRef<(files?: File[]) => void>(() => undefined);
   const [vncPassword, setVncPassword] = useState("");
   const [desktopKind, setDesktopKind] = useState<"light" | "xfce">("light");
   const [provisioning, setProvisioning] = useState(false);
@@ -218,13 +224,21 @@ export function RemoteDesktopPage() {
     target.replaceChildren(); const settings = qualitySettings(quality);
     if (!RFBConstructor) throw new Error(t("remoteDesktop.createFailed"));
     const rfb = new RFBConstructor(target, created.websocketPath ? new URL(created.websocketPath, window.location.origin).toString().replace(/^http/, "ws") : v8DesktopWebSocketURL(created.id), { credentials: credential.password ? credential : undefined });
-    observeVNCFrame(rfb, () => {
+    let updates = 0;
+    let sampledAt = performance.now();
+    const detachFrame = observeVNCFrame(rfb, () => {
       if (attemptRef.current !== attempt) return;
       framebufferReadyRef.current = true;
       if (framebufferTimeoutRef.current !== null) window.clearTimeout(framebufferTimeoutRef.current);
       setFirstVisibleMs((value) => value ?? Math.max(0, performance.now() - started));
       setPhase("connected");
-    });
+    }, () => { updates += 1; });
+    const statsTimer = window.setInterval(() => {
+      const now = performance.now();
+      if (attemptRef.current === attempt) setStats({ rttMs: null, fps: Math.round(updates * 1000 / Math.max(1, now - sampledAt)) });
+      updates = 0; sampledAt = now;
+    }, 1000);
+    rfb.addEventListener("disconnect", () => { window.clearInterval(statsTimer); detachFrame(); }, { once: true });
     rfb.scaleViewport = scaled; rfb.clipViewport = !scaled; rfb.resizeSession = false; rfb.showDotCursor = false; rfb.viewOnly = viewOnly; rfb.focusOnClick = true; rfb.qualityLevel = settings.qualityLevel; rfb.compressionLevel = settings.compressionLevel;
     rfb.addEventListener("connect", () => { if (attemptRef.current !== attempt) return; connectedOnceRef.current = true; retriesRef.current = 0; if (connectTimeoutRef.current !== null) window.clearTimeout(connectTimeoutRef.current); setConnection("connected"); setPhase("receiving"); watchCanvas(attempt, started); framebufferTimeoutRef.current = window.setTimeout(() => { if (attemptRef.current !== attempt || framebufferReadyRef.current) return; setMessage(t("remoteDesktop.framebufferTimeout")); setConnection("error"); setPhase("error"); void closeSession(); }, 30_000); });
     rfb.addEventListener("credentialsrequired", () => { if (attemptRef.current === attempt) { setPhase("authenticating"); setMessage(t("remoteDesktop.credentialsRequired")); setSettingsOpen(true); } });
@@ -233,7 +247,13 @@ export function RemoteDesktopPage() {
     // Pointing at the picture gives it the keyboard; text pasted there goes
     // to the host's clipboard as well.
     target.onpointerenter = () => { if (rfbRef.current === rfb && !rfb.viewOnly) rfb.focus(); };
-    target.onpaste = (event) => { const text = event.clipboardData?.getData("text/plain"); if (text && rfbRef.current === rfb) rfb.clipboardPasteFrom(text); };
+    target.onpaste = (event) => {
+      if (rfbRef.current !== rfb || rfb.viewOnly) return;
+      const files = Array.from(event.clipboardData?.files || []);
+      if (files.length) { event.preventDefault(); openFilesRef.current(files); return; }
+      const text = event.clipboardData?.getData("text/plain");
+      if (text) { event.preventDefault(); rfb.clipboardPasteFrom(text); }
+    };
     rfb.addEventListener("disconnect", () => { if (attemptRef.current === attempt) { stopTimers(); setBusy(false); setConnection("closed"); setPhase("idle"); const dropped = sessionRef.current; sessionRef.current = null; setSession(null); if (dropped) void v8Api.closeDesktopSession(dropped.id).catch(() => undefined); autoReconnect(); } });
     rfbRef.current = rfb; connectTimeoutRef.current = window.setTimeout(() => { if (attemptRef.current !== attempt) return; setMessage(t("remoteDesktop.greetingTimeout")); setConnection("error"); setPhase("error"); void closeSession(); }, 60_000);
   }, [autoReconnect, closeSession, quality, scaled, stopTimers, t, viewOnly, watchCanvas]);
@@ -264,6 +284,7 @@ export function RemoteDesktopPage() {
       onClosed: () => { if (attemptRef.current !== attempt) return; stopTimers(); rdpRef.current = null; setBusy(false); setConnection((value) => value === "error" ? value : "closed"); setPhase((value) => value === "error" ? value : "idle"); const dropped = sessionRef.current; sessionRef.current = null; setSession(null); if (dropped) void v8Api.closeDesktopSession(dropped.id).catch(() => undefined); autoReconnect(); },
       onError: (text) => { if (attemptRef.current !== attempt) return; setMessage(tx(`RDP 连接失败：${text}`, `RDP connection failed: ${text}`)); setConnection("error"); setPhase("error"); },
       onClipboard: (text) => { if (attemptRef.current === attempt) setRemoteClipboard(text); },
+      onFiles: (files) => { if (attemptRef.current === attempt) openFilesRef.current(files); },
       onStats: (value) => { if (attemptRef.current === attempt) setStats(value); },
     });
     if (attemptRef.current !== attempt) { handle.disconnect(); return; }
@@ -374,16 +395,28 @@ export function RemoteDesktopPage() {
   const hostLabel = selectedHost?.name || selectedHost?.address || hostId || t("remoteDesktop.host");
   const [fullscreen, setFullscreen] = useState(false);
   useEffect(() => {
-    const sync = () => setFullscreen(Boolean(document.fullscreenElement));
+    const sync = () => setFullscreen(document.fullscreenElement === displayRef.current?.parentElement);
     document.addEventListener("fullscreenchange", sync);
     return () => document.removeEventListener("fullscreenchange", sync);
   }, []);
-  const toggleFullscreen = () => {
+  const toggleFullscreen = async () => {
     const element = displayRef.current?.parentElement;
     if (!element) return;
-    if (document.fullscreenElement) void document.exitFullscreen();
-    else void element.requestFullscreen?.();
+    try {
+      if (document.fullscreenElement === element) await document.exitFullscreen();
+      else {
+        if (!element.requestFullscreen) throw new Error(tx("当前环境不支持全屏", "Full screen is unavailable"));
+        await element.requestFullscreen({ navigationUI: "hide" });
+        rfbRef.current?.focus(); rdpRef.current?.focus();
+      }
+    } catch (value) { toast(tx("无法切换全屏", "Cannot switch full screen"), errorMessage(value, t)); }
   };
+  openFilesRef.current = (files = []) => {
+    if (document.fullscreenElement === displayRef.current?.parentElement) void document.exitFullscreen().catch(() => undefined);
+    if (files.length) setClipboardFiles(files);
+    setFilesMounted(true); setFilesOpen(true);
+  };
+  useEffect(() => { setClipboardFiles([]); setFilesMounted(false); setFilesOpen(false); }, [hostId]);
   const connected = Boolean(session || busy);
   const statusLabel = provisioningActive ? tx("正在安装 VNC 桌面…", "Installing the VNC desktop…") : status.error ? t("remoteDesktop.statusUnavailable") : rendererUnavailable ? t("remoteDesktop.rdpRendererUnavailable") : statusData?.desktopReady ? t("remoteDesktop.ready") : statusMessage(statusData, t);
   const transportLabel = direct ? tx("SSH 隧道（VNC 仅监听本机，不对外暴露）", "SSH tunnel (VNC listens on localhost only)") : t("remoteDesktop.secureConnection");
@@ -500,6 +533,7 @@ export function RemoteDesktopPage() {
               <Button size="sm" variant="outline" className={toolbarButton} onClick={() => { if (rdpRef.current) rdpRef.current.sendCtrlAltDel(); else rfbRef.current?.sendCtrlAltDel(); }} disabled={viewOnly} title="Ctrl+Alt+Del"><Keyboard className="h-3.5 w-3.5" />Ctrl+Alt+Del</Button>
               {shortcutMenu(false)}
               <Button size="sm" variant="outline" className={toolbarButton} onClick={() => setPasteOpen((value) => !value)} disabled={viewOnly}><ClipboardPaste className="h-3.5 w-3.5" />{tx("发送文本", "Send text")}</Button>
+              <Button size="sm" variant="outline" className={toolbarButton} onClick={() => openFilesRef.current()}><FolderSync className="h-3.5 w-3.5" />{tx("文件传输", "Files")}</Button>
               <Button size="sm" variant={viewOnly ? "default" : "outline"} className={toolbarButton} onClick={() => setViewOnly((value) => !value)} aria-pressed={viewOnly}>{viewOnly ? <Eye className="h-3.5 w-3.5" /> : <MousePointer2 className="h-3.5 w-3.5" />}{viewOnly ? tx("只读中", "View only") : tx("可操作", "Interactive")}</Button>
               <Button size="sm" variant="outline" className={toolbarButton} onClick={() => setScaled((value) => !value)}><Scaling className="h-3.5 w-3.5" />{scaled ? tx("适应窗口", "Fit") : tx("原始大小", "1:1")}</Button>
               <Button size="sm" variant="outline" className={toolbarButton} onClick={screenshot}><Camera className="h-3.5 w-3.5" />{tx("截图", "Screenshot")}</Button>
@@ -519,9 +553,11 @@ export function RemoteDesktopPage() {
         </>}
       </CardContent>
     </Card>
-    {connected && <section data-keyboard-surface className="relative overflow-hidden rounded-xl border border-border/70 bg-slate-950 shadow-sm [&:fullscreen]:rounded-none [&:fullscreen]:border-0 [&:fullscreen>div]:h-screen [&:fullscreen>div]:!max-h-none" data-ai-avoid-ai><div ref={displayRef} style={fitAspect && canvasSize ? { aspectRatio: `${canvasSize.width} / ${canvasSize.height}` } : undefined} className={`${fitAspect ? "max-h-[calc(100dvh-13rem)] min-h-[200px] [&_canvas]:!mt-0" : scaled ? "h-[max(360px,calc(100dvh-13rem))] min-h-[260px] [&_canvas]:!mt-0" : "h-[calc(100dvh-13rem)] min-h-[260px] overflow-auto"} w-full bg-black`} aria-label={t("remoteDesktop.display")} />{fullscreen && <div className="absolute left-1/2 top-2 z-10 flex -translate-x-1/2 gap-1.5 rounded-lg bg-slate-900/80 p-1 opacity-30 shadow-lg transition-opacity hover:opacity-100 focus-within:opacity-100" data-ai-avoid-ai>
+    {filesMounted && <Card hidden={!filesOpen} className={!filesOpen ? "hidden" : undefined}><CardContent className="space-y-3 p-4"><div className="flex items-center justify-between"><span className="text-sm font-semibold">{tx("文件传输", "Files")}</span><Button size="sm" variant="ghost" onClick={() => setFilesOpen(false)} aria-label={tx("收起文件传输", "Hide files")}><X className="h-4 w-4" /></Button></div><PageBarSlotContext.Provider value={undefined}><Suspense fallback={<Loader2 className="h-4 w-4 animate-spin" />}><DesktopFiles key={hostId} hostId={hostId} compact desktopClipboard clipboardFiles={clipboardFiles} onClipboardFilesConsumed={() => setClipboardFiles([])} /></Suspense></PageBarSlotContext.Provider></CardContent></Card>}
+    {connected && <section data-keyboard-surface className="relative overflow-hidden rounded-xl border border-border/70 bg-slate-950 shadow-sm [&:fullscreen]:rounded-none [&:fullscreen]:border-0" data-ai-avoid-ai><div ref={displayRef} style={fullscreen ? { height: "100dvh", maxHeight: "none", width: "100vw" } : fitAspect && canvasSize ? { aspectRatio: `${canvasSize.width} / ${canvasSize.height}` } : undefined} className={`${fitAspect ? "max-h-[calc(100dvh-13rem)] min-h-[200px] [&_canvas]:!mt-0" : scaled ? "h-[max(360px,calc(100dvh-13rem))] min-h-[260px] [&_canvas]:!mt-0" : "h-[calc(100dvh-13rem)] min-h-[260px] overflow-auto"} w-full bg-black`} aria-label={t("remoteDesktop.display")} />{fullscreen && <div className="absolute left-1/2 top-2 z-10 flex -translate-x-1/2 gap-1.5 rounded-lg bg-slate-900/80 p-1 opacity-30 shadow-lg transition-opacity hover:opacity-100 focus-within:opacity-100" data-ai-avoid-ai>
       <Button size="sm" variant="ghost" className="h-7 text-xs text-white hover:bg-white/15 hover:text-white" onClick={() => { if (rdpRef.current) rdpRef.current.sendCtrlAltDel(); else rfbRef.current?.sendCtrlAltDel(); }} disabled={viewOnly}><Keyboard className="h-3.5 w-3.5" />Ctrl+Alt+Del</Button>
       {shortcutMenu(true)}
+      <Button size="sm" variant="ghost" className="h-7 text-xs text-white hover:bg-white/15 hover:text-white" onClick={() => openFilesRef.current()}><FolderSync className="h-3.5 w-3.5" />{tx("文件传输", "Files")}</Button>
       <Button size="sm" variant="ghost" className="h-7 text-xs text-white hover:bg-white/15 hover:text-white" onClick={toggleFullscreen}><Maximize2 className="h-3.5 w-3.5" />{tx("退出全屏", "Exit full screen")}</Button>
       <Button size="sm" variant="ghost" className="h-7 text-xs text-red-300 hover:bg-white/15 hover:text-red-200" onClick={() => { void document.exitFullscreen?.(); void closeSession(); }}><Square className="h-3.5 w-3.5" />{t("remoteDesktop.disconnect")}</Button>
     </div>}</section>}

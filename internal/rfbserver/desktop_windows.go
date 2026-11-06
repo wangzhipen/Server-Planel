@@ -132,6 +132,11 @@ func (f *followScreen) Capture() (frame *Frame, err error) {
 	return frame, err
 }
 
+func (f *followScreen) FrameRate() (rate int) {
+	f.run(func() { rate = f.inner.FrameRate() })
+	return rate
+}
+
 func (f *followScreen) Pointer(x, y int, buttons uint8) {
 	f.run(func() { f.inner.Pointer(x, y, buttons) })
 }

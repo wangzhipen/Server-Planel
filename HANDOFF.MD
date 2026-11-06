@@ -304,3 +304,24 @@
 - 后端三包完整测试/vet与前端91/372、typecheck、文案门禁通过。health20点测P50=2.181ms/P95=6.378ms，面板约50.2MiB、中继8.6MiB、Agent25.3MiB，只是点测。
 - 更广泛的注册提交后中继失败导致令牌消费而凭据未交付，跨服务原子补偿仍未实现；本轮设备冲突根因与恢复已关闭，不等于所有注册故障恢复闭环。真实主机未再次删除/重建验收，重绑保护分支为原生回归；干净Windows全新安装/真实卸载/已安装桌面客户端升级未执行。
 - 详情 docs/acceptance/2026-11-06-windows-agent-rejoin.md，证据build/windows-rejoin。所有本轮产物仍在项目目录。
+
+## 2026-11-06 远程桌面高帧率/全屏/文件互传进行中（未提交未发布）
+
+- 用户新需求：稳定60–120fps、最低可行延迟、原生全屏、文件复制粘贴/上传下载、可靠键鼠；保持面板风格和跨模块一致性。任务尚未完成，不能只交性能参数或UI按钮。
+- 当前生产/本机Agent仍r307，基线文档见Windows重接入验收。当前物理AMD显示器1920×1080@60Hz；不能用重复帧报120真实帧。
+- 未提交候选已修改 internal/rfbserver/server.go/screen_windows.go/desktop_windows.go：连续更新+Fence三帧有界在途；取消唤醒读线程防控制队列满导致退出挂死；断线释放键鼠；编码4并发全局准入、256行条带和RGBA复用；按真实显示刷新率30–120调度，默认60；使用Timer绝对下一捕获时点避免ticker抖动减半帧率。
+- 同机基准1080p全动态编码38.508611ms/8.56MB分配 →11.217889ms/0.630MB，4路JPEG编码；不是60fps生产证明。小区域约0.299→0.286ms。原始日志build/desktop-performance。新performance_test.go/continuous_test.go包含基准、原生协议三帧阻塞及ACK恢复、关闭队列释放、键鼠释放、独立JPEG条带顺序解码回归，定向3遍通过。
+- 前端未提交：RemoteDesktopPage修正全屏样式误把悬浮条拉到满屏；全屏只跟踪自身且处理Promise失败，WebView2已有原生窗口全屏回调可复用；新增懒加载原文件管理器传输入口，隐藏时维持传输；粘贴本地文件进入该主机的待上传列表，用户选目录后上传；RDP同样捕获文件粘贴；FileManager原样式新增clipboardFiles可选props与非编辑区文件paste事件。typecheck/文案检查通过，尚未浏览器验证候选。
+- 尚需继续：Windows原生文件剪贴板CF_HDROP双向（不能把现在的传输入口冒充Explorer原生互拷）、VNC文本CtrlV的时序/键鼠全面验证、真实FPS与输入到画面延迟/资源占用实测、原生全屏/传输Hash/取消/重连与跨模块回归、提交Gitee、r308或下一个可用号生产部署及WindowsAgent升级（需用户OS UAC）。没有发布或升级候选。
+- 建议原生文件剪贴板走已有认证files WebSocket新增clipboard.read/write，保留allowed-roots和审计；Windows服务session0不能直接碰用户剪贴板，可复用desktop-helper的SYSTEM控制台session启动/一次性token本机IPC，增加受限clipboard模式。不要把任意文件读取塞进RFB文本通道或修改noVNC vendor。RFB标准files格式仍预留未定义，不能假称兼容。
+- 涉及文件：internal/agentclient/operations.go的file与brokerServes、protocol.FileRequest已有Paths；agenttunnel/browser.go已审计file操作，新增动作要明确记录。desktop_builtin_windows.go的spawnDesktopHelper/RunDesktopHelper可加显式mode；rfbserver gdiScreen/followScreen可加FilesClipboard接口。UI沿用现有FileManager capabilities与requestFile。
+- 已查官方RFB扩展规范及微软DesktopDuplication（GPU后续备选）；最终若引用外部事实需链接对应官方源。仅编码优化不承诺公网/高动作负载稳定P95。
+
+### 远程桌面候选进展（仍未发布）
+
+- 原生文件剪贴板现在已有候选实现：Agent files通道clipboard.read/write，Windows helper显式--clipboard-files模式、一次性token与10秒/64KiB IPC；文件路径始终在Agent allowed-roots内校验，最多64项/48KiB路径；文件内容仍走原上传下载通道。Linux明确不支持，不假装native。file audit新增明确操作名。
+- rfbserver/file_clipboard_windows.go 使用CF_HDROP与宽字符串，文本写剪贴板修复为隐藏message-only窗口owner；TestNativeClipboardInIsolatedWindowStation实跑通过（独立子进程/窗口站，不读取不修改用户真实剪贴板），覆盖原生文件列表及中文文本。
+- FileManager的desktopClipboard参数仅桌面入口开启；可复制选择文件到远程系统剪贴板、读取远程Explorer复制的文件列表并下载，本地文件粘贴上传全部成功后写入远程文件剪贴板。若只部分上传成功不把未完成项复制成成功；仍需生产Hash/实际Explorer粘贴验证。
+- 原生客户端新增saveCopy桥接，只能复制同窗口同面板已完成下载的文件ID；不是JS给任意路径。完成文件记录上限128，过滤目录/符号链接/不存在文件；boot capabilities.clipboardFiles令旧客户端不显示无效按钮。新增CF_HDROP编码与窗口/面板隔离测试；desktop全测试通过。desktop全vet失败于既有unsafe.Pointer告警，新增file_clipboard.go没有告警；不能报desktop全vet通过。
+- VNC新增显示每秒完成绘图更新统计（多JPEG条带一帧只计一次，不以rAF冒充流帧率），无额外health轮询；测试覆盖只计完整绘图及忽略resize。懒加载的文件管理器通过PageBarSlotContext强制内联工具条，避免污染原桌面页标题栏。
+- 当前候选测试：frontend原91文件372先通过，新增VNC统计测试后需重跑全量（预期373）；后端rfbserver/agentclient/agenttunnel全包通过，Agent/root目标包vet通过；desktop全测试通过。完整原生WebView2/生产/实际FPS尚未执行，不可标全需求完成。

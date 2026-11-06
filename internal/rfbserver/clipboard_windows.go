@@ -24,6 +24,8 @@ var (
 	procGlobalFree                 = kernel32.NewProc("GlobalFree")
 	procGlobalLock                 = kernel32.NewProc("GlobalLock")
 	procGlobalUnlock               = kernel32.NewProc("GlobalUnlock")
+	procCreateClipboardWindow      = user32.NewProc("CreateWindowExW")
+	procDestroyClipboardWindow     = user32.NewProc("DestroyWindow")
 )
 
 const (
@@ -40,6 +42,24 @@ func openClipboard() bool {
 		time.Sleep(20 * time.Millisecond)
 	}
 	return false
+}
+
+// EmptyClipboard needs a real owner for subsequent SetClipboardData calls.
+// A hidden message-only window owns the copied data without stealing focus.
+func openClipboardWriter() (func(), bool) {
+	class := windows.StringToUTF16Ptr("STATIC")
+	window, _, _ := procCreateClipboardWindow.Call(0, uintptr(unsafe.Pointer(class)), 0, 0, 0, 0, 0, 0, ^uintptr(2), 0, 0, 0)
+	if window == 0 {
+		return nil, false
+	}
+	for attempt := 0; attempt < 10; attempt++ {
+		if ok, _, _ := procOpenClipboard.Call(window); ok != 0 {
+			return func() { procCloseClipboard.Call(); procDestroyClipboardWindow.Call(window) }, true
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	procDestroyClipboardWindow.Call(window)
+	return nil, false
 }
 
 func (s *gdiScreen) Clipboard() (string, uint32, bool) {
@@ -68,10 +88,11 @@ func (s *gdiScreen) SetClipboard(text string) {
 	encoded = append(encoded, 0)
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	if !openClipboard() {
+	closeWriter, ok := openClipboardWriter()
+	if !ok {
 		return
 	}
-	defer procCloseClipboard.Call()
+	defer closeWriter()
 	procEmptyClipboard.Call()
 	size := uintptr(len(encoded) * 2)
 	handle, _, _ := procGlobalAlloc.Call(gmemMoveable, size)

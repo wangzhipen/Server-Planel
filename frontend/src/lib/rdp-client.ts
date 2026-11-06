@@ -32,6 +32,7 @@ export interface RDPOptions {
   onClosed(): void;
   onError(message: string): void;
   onClipboard(text: string): void;
+  onFiles?(files: File[]): void;
   /** Once a second: round trip to the panel (ms, null before the first ping) and frames drawn. */
   onStats?(stats: RDPStats): void;
 }
@@ -138,7 +139,13 @@ export async function openRDP(options: RDPOptions): Promise<RDPHandle> {
     client.sendKeyEvent(0, keysym);
   };
   const onPaste = (event: ClipboardEvent) => {
-    if (closed || document.activeElement !== host) return;
+    if (closed || viewOnly || document.activeElement !== host) return;
+    const files = Array.from(event.clipboardData?.files || []);
+    if (files.length && options.onFiles) {
+      event.preventDefault();
+      window.clearTimeout(pasteTimer); pasteKeyPending = false;
+      releaseHeld(); options.onFiles(files); return;
+    }
     const text = event.clipboardData?.getData("text/plain") || "";
     event.preventDefault();
     if (text) sendText(text);

@@ -598,7 +598,7 @@ func (g *Gateway) serveIndex(writer http.ResponseWriter) {
 func (g *Gateway) serveBoot(writer http.ResponseWriter) {
 	writer.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 	writer.Header().Set("Cache-Control", "no-store")
-	boot := map[string]any{"version": Version, "platform": "windows", "session": g.hasSession()}
+	boot := map[string]any{"version": Version, "platform": "windows", "session": g.hasSession(), "capabilities": map[string]bool{"clipboardFiles": true}}
 	if g.hasPanel {
 		boot["panel"] = map[string]string{"id": g.panel.ID, "name": g.panel.Name, "url": g.route.Load().url}
 	}
