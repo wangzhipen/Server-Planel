@@ -27,7 +27,9 @@ func installJobBody(tool string) (string, error) {
 	if tool == "clamav" {
 		// The first signature download is large; a failure here is reported
 		// but does not fail the install (scans retry the update).
-		after = `command -v freshclam >/dev/null && $SPL freshclam | tail -n 5`
+		after = `if command -v freshclam >/dev/null; then
+  if command -v timeout >/dev/null; then $SPL timeout 180 freshclam; else $SPL freshclam; fi || echo __SIGNATURES_UNAVAILABLE__
+else echo __SIGNATURES_UNAVAILABLE__; fi`
 	}
 	// The package manager runs at the lowest priority and, where systemd can,
 	// in a memory-capped scope: reading repository metadata on a small host
@@ -45,7 +47,7 @@ elif command -v dnf >/dev/null || command -v yum >/dev/null; then
   PM="$SPL $(command -v dnf || command -v yum) --setopt=timeout=15 --setopt=retries=1"
   . /etc/os-release
   case "$ID:$VERSION_ID" in alinux:4*) PM="$PM --disablerepo=epel*" ;; esac
-  if ! $PM install -y $RPM | tail -n 15 || ! rpm -q $RPM >/dev/null 2>&1; then
+  if ! $PM install -y $RPM | tail -n 15 || ! rpm -q --whatprovides $RPM >/dev/null 2>&1; then
     . /etc/os-release
     E=${VERSION_ID%%%%.*}
     case "$ID:$E" in
@@ -53,7 +55,7 @@ elif command -v dnf >/dev/null || command -v yum >/dev/null; then
         echo "== enabling compatible EPEL"
         $PM install -y epel-release | tail -n 5
         $PM install -y --setopt=skip_if_unavailable=True $RPM | tail -n 15
-        rpm -q $RPM >/dev/null 2>&1 || { echo "__REPO_UNAVAILABLE__ compatible repositories could not provide this component"; exit 1; }
+        rpm -q --whatprovides $RPM >/dev/null 2>&1 || { echo "__REPO_UNAVAILABLE__ compatible repositories could not provide this component"; exit 1; }
         ;;
       *) echo "__REPO_INCOMPATIBLE__ no compatible component package in the distribution repositories; refusing to guess an EPEL ABI"; exit 1 ;;
     esac

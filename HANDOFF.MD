@@ -361,3 +361,9 @@
 - Web03 Aliyun镜像空响应；官方Rocky HTTPS元数据有实际200/校验成功，2个.repo中对应URL改为官方HTTPS，原件保存在/var/lib/server-panel/security/repo-repair-r309-2。首次验证失败时已原样回滚。源联通仍有间歇超时，未证明组件完整安装。
 - Windows实际r309重扫成功，总览risk/49分/7事件；Webshell7文件完整完成，备注与延迟响应隔离通过，1440/390无文档溢出。未知探针模拟分支显示不完整，防火墙批修排除提示与Trivy列实测通过。r309历史证据build/security-repair-20261106/production.json/windows-ui.json。
 - 本机Gitee直连SChannel/OpenSSL均握手失败，经已有生产SSH仅监听本机127.0.0.1:18088的SOCKS转发后HTTPS推送成功，TLS验证未关闭；任务结束关闭该临时SSH会话。Windows写入shell文件会产生CRLF，API提交前规范为LF；Playwright导航用domcontentloaded，不以全部资源load超时判断登录失败。
+
+### 组件虚拟RPM名称实证与修复
+
+- web03实际已有clamav、clamav-freshclam 1.4.6；rpm -q clamav-update报告未安装，但rpm -q --whatprovides clamav-update正确返回clamav-freshclam。原安装器以包名验证虚拟Provides，导致原本已经满足的依赖仍进入EPEL回退。已通过可复现失败测试锁定，改为--whatprovides；不通过替换系统库绕过ABI冲突。
+- freshclam --help实际不提供connect/receive-timeout CLI参数，不应臆造参数；签名更新改为hostlimit范围内timeout180（仅更新下载，不对RPM安装事务硬杀），扫描前更新同样有界。r310已经上线扫描失败/病毒库状态UI；此次补丁仍需后续发布。
+- 浏览器验收ClamAV位于主机详情“安全组件”，Trivy位于“入侵防护”；不能停留默认“扫描与记录”就断言目标卡片丢失。Trivy状态span含分隔符和时间，不能用整段exact文字定位。模拟报告先于真实tools加载时，要等待tools状态到达再断言病毒库警告。

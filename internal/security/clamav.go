@@ -20,7 +20,10 @@ func clamavJobBody(full bool) string {
 		targets = `set -- /`
 	}
 	return hostlimit.Prefix + `command -v clamscan >/dev/null 2>&1 || { echo "__MISSING__ clamav"; exit 3; }
-if command -v freshclam >/dev/null 2>&1; then $SPL freshclam --quiet >"$D/$J.fresh" 2>&1 || echo "__FRESHCLAM_FAILED__ $(tail -n 2 "$D/$J.fresh" | tr '\n' ' ')"; fi
+if command -v freshclam >/dev/null 2>&1; then
+  SP_FRESH_TIMEOUT=""; command -v timeout >/dev/null 2>&1 && SP_FRESH_TIMEOUT="timeout 180"
+  $SPL $SP_FRESH_TIMEOUT freshclam --quiet >"$D/$J.fresh" 2>&1 || echo "__FRESHCLAM_FAILED__ $(tail -n 2 "$D/$J.fresh" | tr '\n' ' ')"
+fi
 ` + targets + `
 $SPL clamscan -r -i --no-summary --max-filesize=50M --max-scansize=200M \
   --exclude-dir='^/proc' --exclude-dir='^/sys' --exclude-dir='^/dev/(pts|mqueue|hugepages)' --exclude-dir='^/run' \

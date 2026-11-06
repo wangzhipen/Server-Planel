@@ -47,3 +47,30 @@ func TestInstallDoesNotGuessAlibaba4EPEL(t *testing.T) {
 		t.Fatalf("wrong repository fallback: %s", got)
 	}
 }
+
+func TestInstallAcceptsVirtualRPMProvides(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh")
+	}
+	dir := t.TempDir()
+	for name, body := range map[string]string{
+		"dnf": "#!/bin/sh\nexit 0\n", "rpm": "#!/bin/sh\ncase \"$*\" in *--whatprovides*) exit 0;; *) exit 1;; esac\n",
+		"clamscan": "#!/bin/sh\nexit 0\n", "freshclam": "#!/bin/sh\nexit 0\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	body, _ := installJobBody("clamav")
+	body = strings.Replace(body, hostlimit.Prefix, "SPL=\"\"\n", 1)
+	body = strings.ReplaceAll(body, "/etc/server-panel-repo-backup", filepath.ToSlash(filepath.Join(dir, "backup")))
+	body = strings.ReplaceAll(body, "/etc/yum.repos.d", filepath.ToSlash(filepath.Join(dir, "repos")))
+	body = strings.ReplaceAll(body, ". /etc/os-release", "ID=alinux; VERSION_ID=4.0")
+	body = strings.ReplaceAll(body, "command -v apt-get", "command -v no-test-apt")
+	body = strings.ReplaceAll(body, "command -v apk", "command -v no-test-apk")
+	output, err := exec.Command(sh, "-c", testShellPath(t, dir, filepath.Dir(sh))+body).CombinedOutput()
+	if err != nil || !strings.Contains(string(output), "__INSTALLED__") {
+		t.Fatalf("valid virtual package rejected: %v %s", err, output)
+	}
+}
