@@ -367,3 +367,15 @@
 - web03实际已有clamav、clamav-freshclam 1.4.6；rpm -q clamav-update报告未安装，但rpm -q --whatprovides clamav-update正确返回clamav-freshclam。原安装器以包名验证虚拟Provides，导致原本已经满足的依赖仍进入EPEL回退。已通过可复现失败测试锁定，改为--whatprovides；不通过替换系统库绕过ABI冲突。
 - freshclam --help实际不提供connect/receive-timeout CLI参数，不应臆造参数；签名更新改为hostlimit范围内timeout180（仅更新下载，不对RPM安装事务硬杀），扫描前更新同样有界。r310已经上线扫描失败/病毒库状态UI；此次补丁仍需后续发布。
 - 浏览器验收ClamAV位于主机详情“安全组件”，Trivy位于“入侵防护”；不能停留默认“扫描与记录”就断言目标卡片丢失。Trivy状态span含分隔符和时间，不能用整段exact文字定位。模拟报告先于真实tools加载时，要等待tools状态到达再断言病毒库警告。
+
+## 2026-11-06 安全中心 r311 最终交付
+
+- 运行版本v1.1.0-440b2707-r311，源码440b27079e7249db00bfd29e6b15115f5404291e已推送Gitee；schema28，前端400db5bb141919a4468526502e4dab69d67aaee1377ee28762cd2223b0e5adbe与不可变清单一致。源码发布后文档补充不重建生产。
+- 最新Windows扫描a97debbf-2b2f-46b0-b15e-778f8a621862、Webshell扫描af7e6a31-211a-462c-a946-1fa74ab20dfe真实成功；Windows总览risk/49分/7事件（2高危）。不是执行了Windows加固。事件草稿、模拟晚响应、未知覆盖、ClamAV失败不绿色、Trivy失败不声称完成均经真实生产页面验证；受控状态请求拦截，不写生产事件状态。1440/390无文档溢出、0 JS页面异常。
+- web03 ClamAV1.4.6与fail2ban安装任务均done，但clamavReady=false、fail2banActive=false、fail2banPanel=false、Trivy=false。必须区分程序安装、病毒库就绪、服务运行、策略启用，不将可选能力全部标可用。r311签名更新受180秒限制，本轮安装约193秒结束，没有重现虚拟包回退循环。
+- ClamAV公开daily.cvd探测403，原生签名下载未完成；Trivy官方v0.76.2元数据与SHA已取得，但web03从release-assets.githubusercontent.com下载TLS握手失败，备用SSH代理路径连接也超时。校验前未安装任何二进制，下载临时目录由脚本清理；不关闭TLS验证/不改用来源不明镜像。相关环境缺口保留。
+- web01旧500时段日志证实restricted Docker broker于04:50:16UTC重启，与resources500同秒，支持升级窗口关联；原请求底层错误缺失，不能写成唯一根因已证明。CentOS7 journalctl旧版本不接受UTC后缀，使用TZ=UTC配合不带后缀的--since/--until。恢复/错误分类与诊断已补强，保留观察项。
+- 后端security/api/cmd/panel全量通过，相关vet通过；前端91文件373/typecheck/文案门禁通过。9类Webshell签名经stdin原生grep全覆盖，Trivy真实shell失败worker测试和虚拟RPM提供者红绿回归通过。未生产执行防火墙/SSH/加固、文件清除/进程终止，不以隔离回归冒充这些动作实测。
+- 当前签名桌面更新包2.0.311已发布；已安装客户端是否更新未验证，旧客户端需要更新才能获得嵌入UI修复。Windows Agent代码指纹未变，无需再次要求UAC。独立中继未变更。
+- 最后健康资源点测panel54,886,400字节/8任务，health20样本仅为点测；预检web03首次6.531秒（6秒缓存查询上限），缓存78/61ms。不能宣称稳定P95或全盘扫描性能。
+- 记录docs/acceptance/2026-11-06-security-center-repair.md，HTML build/reports/security-center-repair-20261106.html，15行逐项证据与边界；HTML1440/390和筛选验证通过。构建临时目录、报告、npm缓存均在项目目录。一次缓存mv被Windows临时拒绝，经校验绝对路径后PowerShell Move-Item成功复用已构建内容，未关闭杀毒。
