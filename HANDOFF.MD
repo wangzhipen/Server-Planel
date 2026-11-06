@@ -325,3 +325,13 @@
 - 原生客户端新增saveCopy桥接，只能复制同窗口同面板已完成下载的文件ID；不是JS给任意路径。完成文件记录上限128，过滤目录/符号链接/不存在文件；boot capabilities.clipboardFiles令旧客户端不显示无效按钮。新增CF_HDROP编码与窗口/面板隔离测试；desktop全测试通过。desktop全vet失败于既有unsafe.Pointer告警，新增file_clipboard.go没有告警；不能报desktop全vet通过。
 - VNC新增显示每秒完成绘图更新统计（多JPEG条带一帧只计一次，不以rAF冒充流帧率），无额外health轮询；测试覆盖只计完整绘图及忽略resize。懒加载的文件管理器通过PageBarSlotContext强制内联工具条，避免污染原桌面页标题栏。
 - 当前候选测试：frontend原91文件372先通过，新增VNC统计测试后需重跑全量（预期373）；后端rfbserver/agentclient/agenttunnel全包通过，Agent/root目标包vet通过；desktop全测试通过。完整原生WebView2/生产/实际FPS尚未执行，不可标全需求完成。
+
+## 2026-11-06 r308 已部署（按用户要求先上线）
+
+- 源提交 aceb549c73694fed86d1c8b19afddaba9402384d 已推送Gitee；完整发布包SHA256 a29d5e33136bf33aa2ace13ea418b3307e115124378408b522f8cf7fe3bd9b29。实际生产切换v1.1.0-aceb549c-r308，/health、/ready、认证/runtime的版本/提交/schema28一致，前端hash7a2dcadb2bad58c033a846fcc1b21d91504fe13727865949f16d427129f25566一致。
+- 用户已手动允许UAC；本机Windows Agent通过离线已校验包升级r307→r308，保留host-b2631f0d身份和配置，原程序及受保护配置备份留存；12秒连续Running后，生产后续心跳读回r308、online、relayOnline和desktopReady=true。发布脚本也发起Agent升级，最终以运行二进制和实际心跳为准，不把任务accepted当升级完成。
+- 桌面签名更新入口实际2.0.308，SHA256 6affb497c1c8488bfabbe1a8b557f30b4576f0af80e1b6474d290f7d6eb26e8a。已安装原生客户端是否已更新仍未验证；exe VersionInfo.ProductVersion固定2.0.0，不能据此判断真实build版本。
+- 前端当前全量91文件373测试通过；本轮root后端相关包及desktop测试此前通过。desktop全vet的既有unsafe.Pointer告警仍存在，不能写全量vet通过。
+- 真实生产20次loopback health点测P50=2.117ms、P95=2.452ms，panel cgroup54,579,200字节、relay9,531,392字节；本机Agent工作集26,042,368字节，PID25804运行。只是部署后健康/空闲资源点测，不是视频负载或60–120FPS证明。
+- 本次仅完成上线及运行检查。真实60–120fps、输入到画面延迟、全屏与完整文件互拷/Hash/取消/恢复场景尚未完成生产验收。此前时间标记测量因专用窗口不可见而无有效样本，不能把0或空结果写为性能结论。
+- 证据build/desktop-performance/deploy.log、agent-deploy-result.json、deployment-check.json、deployment-performance.json、frontend-tests-final.log。独立中继仍r307；此次未改relay源码，未无故重启中继。
