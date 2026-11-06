@@ -48,6 +48,7 @@ type ToolStatus struct {
 	LynisVersion   string `json:"lynisVersion,omitempty"`
 	ClamAV         bool   `json:"clamav"`
 	ClamAVVersion  string `json:"clamavVersion,omitempty"`
+	ClamAVReady    *bool  `json:"clamavReady,omitempty"`
 	Fail2ban       bool   `json:"fail2ban"`
 	Fail2banActive bool   `json:"fail2banActive"`
 	Fail2banPanel  bool   `json:"fail2banPanel"` // the panel's jail settings are installed
@@ -61,7 +62,11 @@ type ToolStatus struct {
 
 const toolStatusScript = `
 if command -v lynis >/dev/null 2>&1; then printf 'lynis\t1\t%s\n' "$(lynis show version 2>/dev/null | head -n1)"; else printf 'lynis\t0\t\n'; fi
-if command -v clamscan >/dev/null 2>&1; then printf 'clamav\t1\t%s\n' "$(clamscan --version 2>/dev/null | head -n1)"; else printf 'clamav\t0\t\n'; fi
+if command -v clamscan >/dev/null 2>&1; then
+  v=$(clamscan --version 2>/dev/null | head -n1); printf 'clamav\t1\t%s\n' "$v"
+  ready=0; case "$v" in */[0-9]*/*) ready=1 ;; esac
+  printf 'clamav-db\t%s\t\n' "$ready"
+else printf 'clamav\t0\t\n'; fi
 if command -v fail2ban-client >/dev/null 2>&1; then
   a=0; fail2ban-client ping >/dev/null 2>&1 && a=1
   p=0; [ -f /etc/fail2ban/jail.d/server-panel.local ] && p=1
@@ -84,6 +89,9 @@ func parseToolStatus(output string) ToolStatus {
 			status.Lynis, status.LynisVersion = fields[1] == "1", strings.TrimSpace(fields[2])
 		case "clamav":
 			status.ClamAV, status.ClamAVVersion = fields[1] == "1", strings.TrimSpace(fields[2])
+		case "clamav-db":
+			ready := fields[1] == "1"
+			status.ClamAVReady = &ready
 		case "rkhunter":
 			status.Rkhunter, status.RkhunterVer = fields[1] == "1", strings.TrimSpace(fields[2])
 		case "trivy":

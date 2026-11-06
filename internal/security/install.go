@@ -27,7 +27,7 @@ func installJobBody(tool string) (string, error) {
 	if tool == "clamav" {
 		// The first signature download is large; a failure here is reported
 		// but does not fail the install (scans retry the update).
-		after = `command -v freshclam >/dev/null && $L freshclam | tail -n 5`
+		after = `command -v freshclam >/dev/null && $SPL freshclam | tail -n 5`
 	}
 	// The package manager runs at the lowest priority and, where systemd can,
 	// in a memory-capped scope: reading repository metadata on a small host
@@ -40,9 +40,9 @@ func installJobBody(tool string) (string, error) {
 B=/etc/server-panel-repo-backup; Y=/etc/yum.repos.d; if [ -d $B ] && [ "$(ls -A $B 2>/dev/null)" ]; then rm -f $Y/epel.repo; mv $B/* $Y/ 2>/dev/null; fi; rmdir $B 2>/dev/null; B=
 if command -v apt-get >/dev/null; then
   export DEBIAN_FRONTEND=noninteractive
-  $SPL apt-get update -q | tail -n 3; $SPL apt-get install -y -q $DEB | tail -n 15 || exit 1
+  $SPL apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 update -q | tail -n 3; $SPL apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 install -y -q $DEB | tail -n 15 || exit 1
 elif command -v dnf >/dev/null || command -v yum >/dev/null; then
-  PM="$SPL $(command -v dnf || command -v yum)"
+  PM="$SPL $(command -v dnf || command -v yum) --setopt=timeout=15 --setopt=retries=1"
   . /etc/os-release
   case "$ID:$VERSION_ID" in alinux:4*) PM="$PM --disablerepo=epel*" ;; esac
   if ! $PM install -y $RPM | tail -n 15 || ! rpm -q $RPM >/dev/null 2>&1; then

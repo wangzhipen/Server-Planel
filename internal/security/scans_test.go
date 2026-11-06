@@ -96,6 +96,35 @@ func testShellPath(t *testing.T, paths ...string) string {
 	return "export PATH=" + shellQuote(strings.Join(converted, ":")) + ":\"$PATH\"\n"
 }
 
+// Exercise signatures through stdin as well: endpoint protection can remove
+// PHP/JSP fixture files before the integration scan reads them.
+func TestWebshellSignaturesOnStdin(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh")
+	}
+	samples := map[string]string{
+		"request-eval": "<?php eval($_POST['x']); ?>",
+		"request-exec": "<?php system($_GET['x']); ?>",
+		"request-call": "<?php $_GET['fn']($_GET['arg']); ?>",
+		"encoded-eval": "<?php eval(base64_decode('sample')); ?>",
+		"preg-e":       "preg_replace('/x/e', 'x', 'x');",
+		"known-shell":  "WSO 1",
+		"jsp-exec":     `Runtime.getRuntime().exec(request.getParameter("x"))`,
+		"jsp-loader":   "defineClass(Base64.decode(x))",
+		"asp-eval":     "eval(request(1))",
+	}
+	for _, rule := range webshellRules {
+		t.Run(rule.ID, func(t *testing.T) {
+			cmd := exec.Command(sh, "-c", testShellPath(t, filepath.Dir(sh))+"grep -E -- "+shellQuote(rule.Pattern))
+			cmd.Stdin = strings.NewReader(samples[rule.ID] + "\n")
+			if output, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("signature missed: %v %s", err, output)
+			}
+		})
+	}
+}
+
 func TestWebshellSpacesAndPartialCoverage(t *testing.T) {
 	sh, err := exec.LookPath("sh")
 	if err != nil {

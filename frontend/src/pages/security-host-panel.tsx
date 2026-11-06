@@ -24,12 +24,12 @@ import { LoadFailed } from "@/components/load-failed";
 
 type JsonRecord = Record<string, unknown>;
 
-interface Tools { lynis: boolean; lynisVersion?: string; clamav: boolean; clamavVersion?: string; fail2ban: boolean; fail2banActive: boolean; fail2banPanel: boolean; rkhunter?: boolean; rkhunterVersion?: string; trivy?: boolean; docker?: boolean; error?: string }
+interface Tools { lynis: boolean; lynisVersion?: string; clamav: boolean; clamavVersion?: string; clamavReady?: boolean; fail2ban: boolean; fail2banActive: boolean; fail2banPanel: boolean; rkhunter?: boolean; rkhunterVersion?: string; trivy?: boolean; docker?: boolean; error?: string }
 interface Job { id: string; hostId: string; tool: string; scope: string; status: string; startedBy: string; startedAt: string; finishedAt?: string; summary?: Record<string, number>; error?: string }
 interface LynisItem { test: string; text: string; details?: string; solution?: string }
 interface LynisReport { hardeningIndex: number; version: string; os: string; tests: number; warnings: LynisItem[]; suggestions: LynisItem[] }
 interface Detection { signature: string; sha256: string; size: number; modified: string; path: string }
-interface ClamReport { scope: string; detections: Detection[]; error?: string; freshclamError?: string }
+interface ClamReport { verified?: boolean; scope: string; detections: Detection[]; error?: string; freshclamError?: string }
 interface Jail { name: string; currentlyFailed: number; totalFailed: number; currentlyBanned: number; totalBanned: number; banned: string[] }
 interface BanReport { installed: boolean; running: boolean; jails: Jail[] }
 
@@ -201,7 +201,7 @@ function HostProtection({ hostId, onChanged }: { hostId: string; onChanged: () =
       </> : null}
       {section === "tools" ? <div className="grid gap-4 xl:grid-cols-2">
         <LynisCard hostId={hostId} tick={tick} installed={data?.lynis} version={data?.lynisVersion} running={running.some((job) => job.tool === "lynis")} onScan={() => void scan("lynis")} onInstall={() => void install("lynis", "Lynis")} installing={installingTool === "lynis"} />
-        <ClamCard hostId={hostId} tick={tick} installed={data?.clamav} version={data?.clamavVersion} running={running.some((job) => job.tool === "clamav")} onScan={(scope) => void scan("clamav", scope)} onInstall={() => void install("clamav", "ClamAV")} installing={installingTool === "clamav"} onChanged={refresh} />
+        <ClamCard hostId={hostId} tick={tick} installed={data?.clamav} version={data?.clamavVersion} ready={data?.clamavReady} running={running.some((job) => job.tool === "clamav")} onScan={(scope) => void scan("clamav", scope)} onInstall={() => void install("clamav", "ClamAV")} installing={installingTool === "clamav"} onChanged={refresh} />
       </div> : null}
       {section === "config" ? <>
       <VulnCard hostId={hostId} tick={tick} onCheck={() => void batch("vuln")} onPatch={() => void patch()} />
@@ -291,7 +291,7 @@ function LynisCard({ hostId, tick, installed, version, running, onScan, onInstal
   );
 }
 
-function ClamCard({ hostId, tick, installed, version, running, onScan, onInstall, installing, onChanged }: { hostId: string; tick: number; installed?: boolean; version?: string; running: boolean; onScan: (scope: string) => void; onInstall: () => void; installing: boolean; onChanged: () => void }) {
+function ClamCard({ hostId, tick, installed, version, ready, running, onScan, onInstall, installing, onChanged }: { hostId: string; tick: number; installed?: boolean; version?: string; ready?: boolean; running: boolean; onScan: (scope: string) => void; onInstall: () => void; installing: boolean; onChanged: () => void }) {
   const { tx, t } = useI18n();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
@@ -319,11 +319,12 @@ function ClamCard({ hostId, tick, installed, version, running, onScan, onInstall
       {confirmDialog}
       <ToolHeader title={tx("病毒查杀 · ClamAV", "Malware · ClamAV")} description={tx("扫描木马、挖矿程序、Webshell 等恶意文件", "Finds trojans, miners, webshells and other malware")} installed={installed} version={version} onInstall={onInstall} installing={installing} />
       <CardContent className="space-y-3">
+        {installed && ready === false ? <p className="text-sm text-warning">{tx("病毒库尚未就绪；扫描时会尝试更新。", "Signatures are not ready; scanning will try to update them.")}</p> : null}
         {data ? <>
           <p className="text-xs text-muted-foreground">{data.scope === "full" ? tx("全盘扫描", "Full scan") : tx("快速扫描", "Quick scan")} · {formatTimestamp(report.data?.createdAt)}</p>
           {data.error ? <p className="text-xs text-destructive">{data.error}</p> : null}
           {data.freshclamError ? <p className="text-xs text-warning">{tx("病毒库更新失败，使用的是已有的病毒库：", "Signature update failed; the existing database was used: ")}{data.freshclamError}</p> : null}
-          {data.detections.length === 0 ? <p className="flex items-center gap-1 text-sm text-success"><ShieldCheck className="h-4 w-4" />{tx("未发现恶意文件", "No malware found")}</p> : (
+          {data.detections.length === 0 && (data.error || data.verified !== true) ? <p className="text-sm text-warning">{tx("扫描未验证完成，请重新扫描", "Scan completion is not verified; run a new scan")}</p> : data.detections.length === 0 ? <p className="flex items-center gap-1 text-sm text-success"><ShieldCheck className="h-4 w-4" />{tx("未发现恶意文件", "No malware found")}</p> : (
             <ul className="space-y-2 text-xs">
               {data.detections.map((item) => {
                 const event = byPath.get(item.path);

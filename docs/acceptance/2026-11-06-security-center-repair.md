@@ -20,3 +20,16 @@
 初始回归已按旧代码复现Windows错误后再修复。相关后端三包全测与vet通过，前端91文件373测试、类型检查通过。最后少量覆盖提示/预检终止标记需复验。源码不包含任何生产凭据，原始安全数据仅保存在项目build。
 
 参考：[WscGetSecurityProviderHealth](https://learn.microsoft.com/en-us/windows/win32/api/wscapi/nf-wscapi-wscgetsecurityproviderhealth)、[Alibaba Cloud Linux4发布记录](https://www.alibabacloud.com/help/en/alinux/product-overview/alibaba-cloud-linux-4-image-release-notes)。后者列出Python3.11和OpenSSL3.0系列，不能推断其兼容EPEL9包。
+
+
+## r309实际验收与追加补强
+
+r309已部署，源码d0975fdaa3648ac8588675ed3f0a258604f71bb9，schema28，前端hash87614a41c0e793441e0bb1bd87c13e2157eb2ac14fcee75674dabe59f3108788与本地发布清单一致。Windows新检查task=d589ba08-2144-4f5d-9064-cef8b6190cf0成功，实际总览49分/7事件/2高危；WSC防病毒健康=0、无未知探针。Web03 Webshell task=3c31016c-f834-4710-b813-38813faea52c成功，7个脚本、覆盖完整。不能把两次扫描的风险数量不同写成已经执行Windows安全加固。
+
+生产Chrome备注隔离、模拟晚响应、未知探针分支、批修防火墙提示与Trivy列均通过；宽1440/390无文档溢出，0页面JS异常。其他主机/AI/监控/数据库仅导航冒烟，不是完整业务回归；AI两个既有provider模型列表500仍有日志，不属于本轮安全中心修复结论。
+
+预检实际web03首次3318ms，缓存75/72ms；web01首次346ms，缓存105/434ms，含网络抖动。20次loopback health点测P50=2.331ms/P95=2.835ms，panel43MiB/9任务。非容量或稳定P95承诺。
+
+实际组件安装暴露了“程序安装”和“扫描就绪”必须区分：web02通用EPEL ABI冲突，web03源反复超时；web03已部分安装clamav，但clamav-update/fail2ban未完成。已安全停止本次长时间下载重试，未强杀RPM事务。追加修复ClamAV失败绿色提示、病毒库就绪状态、Trivy失败/截断与旧CVE保留；后端三包全测/vet、前端91/373与类型检查再次通过。尚待下一版本生产验证。
+
+[Trivy CLI超时参数](https://trivy.dev/docs/latest/references/configuration/cli/trivy_image/)；限制每镜像2分钟，每次10镜像和500条样本，截断显示不完整，不自动关闭未完整复扫的旧CVE。

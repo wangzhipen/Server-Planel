@@ -1,6 +1,7 @@
 package security
 
 import (
+	"context"
 	"fmt"
 	"github.com/dapenginfo/server-panel-v4/internal/hostlimit"
 	"sort"
@@ -305,9 +306,18 @@ done
 ss -tlnp 2>/dev/null | awk '$4 ~ /:(2375|2376)$/ {print "API\t"$4}'
 if command -v trivy >/dev/null 2>&1; then
   echo TRIVY
-  docker ps --format '{{.Image}}' 2>/dev/null | sort -u | head -n 10 | while read -r img; do
-    $SPL trivy image --quiet --no-progress --severity HIGH,CRITICAL --format template --template '{{range .}}{{range .Vulnerabilities}}{{.VulnerabilityID}}|{{.PkgName}}|{{.InstalledVersion}}|{{.FixedVersion}}|{{.Severity}}{{"\n"}}{{end}}{{end}}' "$img" 2>/dev/null | head -n 500 | sed "s#^#V\t$img\t#"
+  C=$(mktemp); trap 'rm -f "$C" "$C".*' EXIT HUP INT TERM
+  docker ps --format '{{.Image}}' 2>/dev/null | sort -u | head -n 11 > "$C.images"
+  [ "$(wc -l < "$C.images")" -le 10 ] || echo TRIVY_LIMIT
+  head -n 10 "$C.images" | while IFS= read -r img; do
+    if $SPL trivy image --timeout 2m --quiet --no-progress --severity HIGH,CRITICAL --format template --template '{{range .}}{{range .Vulnerabilities}}{{.VulnerabilityID}}|{{.PkgName}}|{{.InstalledVersion}}|{{.FixedVersion}}|{{.Severity}}{{"\n"}}{{end}}{{end}}' "$img" > "$C.result" 2> "$C.error"; then
+      [ "$(wc -l < "$C.result")" -le 500 ] || echo TRIVY_LIMIT
+      head -n 500 "$C.result" | while IFS= read -r finding; do printf 'V\t%s\t%s\n' "$img" "$finding"; done
+    else
+      printf 'TRIVY_ERROR\t%s\n' "$img"
+    fi
   done
+  echo TRIVY_FINISHED
 fi
 echo __END__
 `
@@ -327,12 +337,14 @@ type ImageVulns struct {
 }
 
 type ContainerReport struct {
-	Docker     bool            `json:"docker"`
-	Trivy      bool            `json:"trivy"`
-	Containers []ContainerInfo `json:"containers"`
-	Images     []ImageVulns    `json:"images"`
-	Findings   []VulnFinding   `json:"findings"`
-	Note       string          `json:"note"`
+	Docker        bool            `json:"docker"`
+	Trivy         bool            `json:"trivy"`
+	TrivyComplete bool            `json:"trivyComplete"`
+	Incomplete    bool            `json:"incomplete"`
+	Containers    []ContainerInfo `json:"containers"`
+	Images        []ImageVulns    `json:"images"`
+	Findings      []VulnFinding   `json:"findings"`
+	Note          string          `json:"note"`
 }
 
 var exposedDataPorts = map[string]string{"3306/tcp": "MySQL", "5432/tcp": "PostgreSQL", "6379/tcp": "Redis", "27017/tcp": "MongoDB", "9200/tcp": "Elasticsearch", "11211/tcp": "Memcached", "5984/tcp": "CouchDB", "2379/tcp": "etcd"}
@@ -355,6 +367,10 @@ func parseContainers(output string) (ContainerReport, bool) {
 		switch {
 		case line == "TRIVY":
 			report.Trivy = true
+		case line == "TRIVY_FINISHED":
+			report.TrivyComplete = true
+		case line == "TRIVY_LIMIT" || strings.HasPrefix(line, "TRIVY_ERROR\t"):
+			report.Incomplete = true
 		case fields[0] == "API" && len(fields) > 1:
 			add("ctr.api|"+fields[1], Critical, "Docker 远程 API 端口在监听："+fields[1],
 				"2375/2376 是 Docker 的远程管理接口，未加 TLS 认证时任何能访问该端口的人都能控制所有容器并拿到主机 root。若不需要，请关闭 -H tcp:// 监听。")
@@ -435,6 +451,11 @@ func parseContainers(output string) (ContainerReport, bool) {
 		add("ctr.image|"+item.Image, severity, fmt.Sprintf("镜像 %s 有 %d 个严重、%d 个高危漏洞", item.Image, item.Critical, item.High),
 			fmt.Sprintf("其中 %d 个已有修复版本，更新镜像并重建容器即可修复。示例：%s。（Trivy 扫描）", item.Fixable, strings.Join(item.Samples, "；")))
 	}
+	report.TrivyComplete = report.Trivy && report.TrivyComplete && !report.Incomplete
+	if report.Trivy && !report.TrivyComplete {
+		report.Incomplete = true
+		report.Note += " 镜像漏洞扫描未完整完成，请检查 Trivy 日志、漏洞库下载和镜像访问后重试。"
+	}
 	sort.Slice(report.Images, func(i, j int) bool { return report.Images[i].Critical > report.Images[j].Critical })
 	return report, true
 }
@@ -456,4 +477,29 @@ func containerEvents(hostID string, report ContainerReport) []Event {
 
 func containerSummary(report ContainerReport) map[string]int {
 	return map[string]int{"containers": len(report.Containers), "findings": len(report.Findings), "images": len(report.Images)}
+}
+
+func (s *Service) recordContainerResults(ctx context.Context, hostID string, report ContainerReport) error {
+	prefix := "ctr|" + hostID + "|"
+	still := map[string]bool{}
+	if !report.TrivyComplete {
+		previous, err := s.Store.OpenFingerprints(ctx, prefix+"ctr.image|")
+		if err != nil {
+			return err
+		}
+		for _, fp := range previous {
+			still[fp] = true
+		}
+	}
+	for _, event := range containerEvents(hostID, report) {
+		still[event.Fingerprint] = true
+		if _, _, err := s.Record(ctx, event); err != nil {
+			return err
+		}
+	}
+	if !report.Docker {
+		return nil
+	} // an unavailable daemon cannot prove old risks gone
+	_, err := s.Store.ResolveMissing(ctx, prefix, still, s.now())
+	return err
 }

@@ -53,6 +53,7 @@ type ClamAVResult struct {
 	Detections     []Detection `json:"detections"`
 	Error          string      `json:"error,omitempty"`
 	FreshclamError string      `json:"freshclamError,omitempty"`
+	Verified       bool        `json:"verified"`
 }
 
 func parseClamAV(output, scope string) (ClamAVResult, bool) {
@@ -62,8 +63,17 @@ func parseClamAV(output, scope string) (ClamAVResult, bool) {
 	}
 	for _, line := range strings.Split(strings.ReplaceAll(output, "\r\n", "\n"), "\n") {
 		switch {
+		case strings.HasPrefix(line, "__SCAN__"):
+			var code int
+			if n, _ := fmt.Sscanf(line, "__SCAN__ %d", &code); n != 1 || code < 0 || code > 1 {
+				result.Error = "scanner did not complete successfully"
+			} else {
+				result.Verified = true
+			}
 		case strings.HasPrefix(line, "__ERROR__"):
-			result.Error = clip(strings.TrimPrefix(line, "__ERROR__"), 400)
+			if detail := strings.TrimSpace(strings.TrimPrefix(line, "__ERROR__")); detail != "" {
+				result.Error = clip(detail, 400)
+			}
 		case strings.HasPrefix(line, "__FRESHCLAM_FAILED__"):
 			result.FreshclamError = clip(strings.TrimPrefix(line, "__FRESHCLAM_FAILED__"), 400)
 		case strings.HasPrefix(line, "F\t"):
@@ -76,6 +86,7 @@ func parseClamAV(output, scope string) (ClamAVResult, bool) {
 			result.Detections = append(result.Detections, Detection{Signature: clip(fields[1], 200), SHA256: clip(fields[2], 64), Size: size, Modified: time.Unix(seconds, 0).UTC(), Path: clip(fields[5], 1024)})
 		}
 	}
+	result.Verified = result.Verified && result.Error == ""
 	return result, true
 }
 

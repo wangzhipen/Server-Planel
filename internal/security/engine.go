@@ -348,9 +348,19 @@ func (s *Service) pollJob(ctx context.Context, job Job) {
 			_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, "the check produced no result: "+clip(result.Output, 300), now)
 			return
 		}
-		_ = s.Store.SaveReport(ctx, job.HostID, "container", report, now)
-		s.recordAll(ctx, containerEvents(job.HostID, report), "ctr|"+job.HostID+"|")
-		_ = s.Store.FinishJob(ctx, job.ID, "done", containerSummary(report), "", now)
+		if err := s.Store.SaveReport(ctx, job.HostID, "container", report, now); err != nil {
+			_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, "保存容器检查报告失败", now)
+			return
+		}
+		if err := s.recordContainerResults(ctx, job.HostID, report); err != nil {
+			_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, "保存容器风险事件失败", now)
+			return
+		}
+		status, message := "done", ""
+		if report.Incomplete {
+			status, message = "failed", "镜像漏洞扫描未完整完成，请查看报告"
+		}
+		_ = s.Store.FinishJob(ctx, job.ID, status, containerSummary(report), message, now)
 	case "patch":
 		if result.ExitCode != 0 {
 			_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, "安装安全更新失败（退出码 "+strconv.Itoa(result.ExitCode)+"）："+clip(lastLines(result.Output, 6), 600), now)

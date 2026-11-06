@@ -353,3 +353,11 @@
 - Windows爆破日志修复后不会消失，不能单纯按历史次数判封禁失败；改为核验ActiveStore中的启用入站阻断规则与目标IP，且三个防火墙profile均启用。未真实封禁来源。
 - web02真实ClamAV/fail2ban安装失败：Alibaba Linux4用了EPEL9，分别缺OpenSSL3.4符号和Python3.9 ABI。不能替换系统库强装。候选安装器对alinux4排除EPEL并禁止为未知发行版猜测EPEL ABI，保留原发行版源。web03仍在安装验证中。面板主机仅约506MB可用，不运行重型AV扫描。
 - 本条是候选记录，不代表12项生产关闭；后续部署和真实验收见docs/acceptance/2026-11-06-security-center-repair.md。历史web01两次500无底层日志，不把诊断/恢复补强冒充已证明历史根因。
+
+### 安全中心追加修复候选（r309后）
+
+- 真实安装验证进一步发现ClamAV失败结果仍可能展示“未发现恶意文件”、Trivy子命令失败被管道掩盖，以及镜像未复扫就关闭旧CVE。新增扫描完成标记、病毒库就绪状态、Trivy有界执行/截断/错误状态，保留未验证旧CVE；全部新增失败分支有回归。
+- ClamAV更新原来引用未定义$L，改用hostlimit的$SPL；包管理器仅限制下载超时/重试，不对RPM事务硬超时杀进程。Web03安装网络等待超过10分钟后停止本次重试壳，仅对已核验会话中的dnf发送SIGINT；最后会话无进程、done=143，无SIGKILL。不能把部分安装的clamav二进制称为病毒库和查杀可用。
+- Web03 Aliyun镜像空响应；官方Rocky HTTPS元数据有实际200/校验成功，2个.repo中对应URL改为官方HTTPS，原件保存在/var/lib/server-panel/security/repo-repair-r309-2。首次验证失败时已原样回滚。源联通仍有间歇超时，未证明组件完整安装。
+- Windows实际r309重扫成功，总览risk/49分/7事件；Webshell7文件完整完成，备注与延迟响应隔离通过，1440/390无文档溢出。未知探针模拟分支显示不完整，防火墙批修排除提示与Trivy列实测通过。r309历史证据build/security-repair-20261106/production.json/windows-ui.json。
+- 本机Gitee直连SChannel/OpenSSL均握手失败，经已有生产SSH仅监听本机127.0.0.1:18088的SOCKS转发后HTTPS推送成功，TLS验证未关闭；任务结束关闭该临时SSH会话。Windows写入shell文件会产生CRLF，API提交前规范为LF；Playwright导航用domcontentloaded，不以全部资源load超时判断登录失败。
