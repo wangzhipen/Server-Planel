@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Loader2, Pause, Play, Trash2 } from "lucide-react";
+import { Loader2, Pause, Play, Search, Trash2 } from "lucide-react";
 import { Terminal as XTerm } from "@xterm/xterm";
 import { appPath } from "@/app/routes";
 import { v8Api } from "@/api/v8";
@@ -22,7 +22,28 @@ export function RecordingsDialog({ open, onOpenChange, hostId }: { open: boolean
   // null until the setting has loaded, so the box never shows a guess.
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [allHosts, setAllHosts] = useState(false);
-  const [playing, setPlaying] = useState<Recording | null>(null);
+  const [playing, setPlaying] = useState<{ recording: Recording; at?: number } | null>(null);
+  const [query, setQuery] = useState("");
+  const [matches, setMatches] = useState<Array<{ recording: Recording; at: number; line: string }> | null>(null);
+  const [searching, setSearching] = useState(false);
+  async function search() {
+    const text = query.trim();
+    if (text.length < 2) {
+      setMatches(null);
+      return;
+    }
+    setSearching(true);
+    try {
+      const params = new URLSearchParams({ q: text });
+      if (!allHosts && hostId) params.set("hostId", hostId);
+      const response = await v8Api.call<{ matches: Array<{ recording: Recording; at: number; line: string }> }>("GET", `/api/v8/terminal/recordings/search?${params.toString()}`);
+      setMatches(response.matches || []);
+    } catch (failure) {
+      toast(tx("搜索失败", "Search failed"), errorMessage(failure, t));
+    } finally {
+      setSearching(false);
+    }
+  }
   const load = () => {
     v8Api.call<{ recordings: Recording[]; enabled: boolean }>("GET", `/api/v8/terminal/recordings${!allHosts && hostId ? `?hostId=${encodeURIComponent(hostId)}` : ""}`)
       .then((response) => { setItems(response.recordings || []); setEnabled(response.enabled); })
@@ -42,7 +63,8 @@ export function RecordingsDialog({ open, onOpenChange, hostId }: { open: boolean
     if (!window.confirm(tx("删除这段录像？", "Delete this recording?"))) return;
     try {
       await v8Api.call("DELETE", `/api/v8/terminal/recordings/${item.id}`);
-      if (playing?.id === item.id) setPlaying(null);
+      if (playing?.recording.id === item.id) setPlaying(null);
+      setMatches((current) => current?.filter((match) => match.recording.id !== item.id) ?? null);
       load();
     } catch (failure) {
       toast(tx("删除失败", "Delete failed"), errorMessage(failure, t));
@@ -60,13 +82,28 @@ export function RecordingsDialog({ open, onOpenChange, hostId }: { open: boolean
             <label className="flex items-center gap-2"><input type="checkbox" checked={enabled === true} disabled={enabled === null} onChange={(event) => void toggle(event.target.checked)} />{tx("录制新的终端会话", "Record new terminal sessions")}</label>
             {hostId && <label className="flex items-center gap-2"><input type="checkbox" checked={allHosts} onChange={(event) => setAllHosts(event.target.checked)} />{tx("显示所有主机", "All hosts")}</label>}
           </div>
-          {playing && <CastPlayer key={playing.id} recording={playing} />}
+          <form className="flex items-center gap-2" onSubmit={(event) => { event.preventDefault(); void search(); }}>
+            <input className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm" value={query} maxLength={200} onChange={(event) => { setQuery(event.target.value); if (!event.target.value.trim()) setMatches(null); }} placeholder={tx("按命令或输出内容搜索，如 rm -rf、systemctl restart", "Search commands or output, e.g. rm -rf, systemctl restart")} />
+            <Button size="sm" type="submit" variant="outline" disabled={searching || query.trim().length < 2}>{searching ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Search className="h-3.5 w-3.5" />}{tx("搜索", "Search")}</Button>
+          </form>
+          {playing && <CastPlayer key={`${playing.recording.id}:${playing.at ?? 0}`} recording={playing.recording} startAt={playing.at} />}
+          {matches && (
+            <ul className="max-h-56 divide-y overflow-y-auto rounded-md border text-sm">
+              {!matches.length ? <li className="p-3 text-center text-muted-foreground">{tx("没有找到", "No matches")}</li> : matches.map((match, index) => (
+                <li key={`${match.recording.id}-${index}`} className="flex flex-wrap items-center gap-2 px-3 py-1.5">
+                  <code className="min-w-0 flex-1 truncate font-mono text-xs" title={match.line}>{match.line}</code>
+                  <span className="text-xs text-muted-foreground">{match.recording.hostName} · {match.recording.username} · {formatTimestamp(new Date(Date.parse(match.recording.startedAt) + match.at * 1000).toISOString())}</span>
+                  <Button size="sm" variant="outline" onClick={() => setPlaying({ recording: match.recording, at: match.at })}><Play className="h-3.5 w-3.5" />{tx("从这里播放", "Play from here")}</Button>
+                </li>
+              ))}
+            </ul>
+          )}
           <ul className="max-h-72 divide-y overflow-y-auto rounded-md border text-sm">
             {items === null ? <li className="p-4"><Loader2 className="mx-auto h-5 w-5 animate-spin text-muted-foreground" /></li> : !items.length ? <li className="p-4 text-center text-muted-foreground">{tx("还没有录像", "No recordings yet")}</li> : items.map((item) => (
-              <li key={item.id} className={`flex flex-wrap items-center gap-2 px-3 py-1.5 ${playing?.id === item.id ? "bg-accent" : ""}`}>
+              <li key={item.id} className={`flex flex-wrap items-center gap-2 px-3 py-1.5 ${playing?.recording.id === item.id ? "bg-accent" : ""}`}>
                 <span className="min-w-0 flex-1 truncate">{item.hostName} · {item.username}</span>
                 <span className="text-xs text-muted-foreground">{formatTimestamp(item.startedAt)}{item.endedAt ? ` · ${Math.max(1, Math.round((Date.parse(item.endedAt) - Date.parse(item.startedAt)) / 60000))} min` : ` · ${tx("进行中", "live")}`}{item.truncated ? ` · ${tx("超过 20 MB 已截断", "cut at 20 MB")}` : ""}</span>
-                <Button size="sm" variant="outline" onClick={() => setPlaying(item)}><Play className="h-3.5 w-3.5" />{tx("播放", "Play")}</Button>
+                <Button size="sm" variant="outline" onClick={() => setPlaying({ recording: item })}><Play className="h-3.5 w-3.5" />{tx("播放", "Play")}</Button>
                 <Button size="sm" variant="ghost" aria-label={tx("删除", "Delete")} onClick={() => void remove(item)}><Trash2 className="h-3.5 w-3.5" /></Button>
               </li>
             ))}
@@ -79,7 +116,7 @@ export function RecordingsDialog({ open, onOpenChange, hostId }: { open: boolean
 
 type CastEvent = [number, string, string];
 
-function CastPlayer({ recording }: { recording: Recording }) {
+function CastPlayer({ recording, startAt }: { recording: Recording; startAt?: number }) {
   const { tx } = useI18n();
   const container = useRef<HTMLDivElement>(null);
   const terminal = useRef<XTerm | null>(null);
@@ -107,10 +144,28 @@ function CastPlayer({ recording }: { recording: Recording }) {
         term.resize(size.current.cols, size.current.rows);
         // "o" is output, "r" a terminal size change ("COLSxROWS").
         events.current = lines.slice(1).map((line) => { try { return JSON.parse(line) as CastEvent; } catch { return null; } }).filter((event): event is CastEvent => Array.isArray(event) && (event[1] === "o" || event[1] === "r"));
+        // From a search match: draw everything up to a few seconds before it at once.
+        if (startAt && startAt > 3) {
+          const until = startAt - 3;
+          const list = events.current;
+          while (position.current < list.length && list[position.current][0] <= until) {
+            const [, kind, data] = list[position.current];
+            if (kind === "r") {
+              const [cols, rows] = data.split("x").map(Number);
+              if (cols > 1 && rows > 1) term.resize(cols, rows);
+            } else {
+              term.write(data);
+            }
+            position.current += 1;
+          }
+          clock.current = until;
+        }
         setLoading(false);
       })
       .catch(() => setLoading(false));
     return () => term.dispose();
+    // startAt only matters for the first load of this recording.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recording.id]);
 
   useEffect(() => {

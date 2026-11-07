@@ -23,6 +23,7 @@ type TermRecHandler struct {
 
 func RegisterTermRecRoutes(group *gin.RouterGroup, handler *TermRecHandler) {
 	group.GET(generated.GinPath("terminal.recordings"), handler.List)
+	group.GET(generated.GinPath("terminal.recordings.search"), handler.Search)
 	group.GET(generated.GinPath("terminal.recording.cast"), handler.Cast)
 	group.DELETE(generated.GinPath("terminal.recording.delete"), handler.Delete)
 	group.PUT(generated.GinPath("terminal.recording.settings"), handler.Settings)
@@ -55,6 +56,19 @@ func (h *TermRecHandler) List(c *gin.Context) {
 	}
 	enabled := h.Store.Enabled == nil || h.Store.Enabled()
 	c.JSON(http.StatusOK, gin.H{"success": true, "enabled": enabled, "recordings": h.Store.List(c.Query("hostId"), limit)})
+}
+
+// Search finds recorded output lines (usually echoed commands) containing q.
+func (h *TermRecHandler) Search(c *gin.Context) {
+	if _, ok := h.admin(c); !ok {
+		return
+	}
+	query := c.Query("q")
+	if len([]rune(query)) < 2 || len(query) > 200 {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "search for 2 to 200 characters"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "matches": h.Store.Search(c.Query("hostId"), query, 100)})
 }
 
 func (h *TermRecHandler) Cast(c *gin.Context) {

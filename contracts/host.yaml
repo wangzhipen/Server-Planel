@@ -177,6 +177,11 @@ routes:
     path: /api/v8/terminal/recordings
     response: V8TerminalRecordingList
     permission: admin
+  - name: terminal.recordings.search
+    method: GET
+    path: /api/v8/terminal/recordings/search
+    response: V8TerminalRecordingSearch
+    permission: admin
   - name: terminal.recording.cast
     method: GET
     path: /api/v8/terminal/recordings/{recordingId}/cast
@@ -504,6 +509,10 @@ schema:
       success: boolean
       recordings: object[]
       enabled: boolean
+  V8TerminalRecordingSearch:
+    fields:
+      success: boolean
+      matches: object[]
   V8TerminalRecordingSettings:
     fields:
       enabled: boolean
