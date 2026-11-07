@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"log"
+	"math"
 	"net"
 	"sort"
 	"strings"
@@ -515,17 +516,39 @@ type SourceCount struct {
 }
 
 // scoreOf turns open event counts per severity into a 0–100 score. Each
-// severity's deduction is capped, so a pile of similar findings (one event
-// per advisory) cannot outweigh a critical one or pin every host at 0.
+// severity's deduction approaches its cap without reaching it, so a pile of
+// similar findings (one event per advisory) cannot outweigh a critical one
+// or pin every host at 0, yet every fixed finding still raises the score:
+// the first finding costs "each", later ones a shrinking share of the rest.
 func scoreOf(severity map[string]int) int {
-	score := 100
+	return int(math.Round(scoreValue(severity)))
+}
+
+func scoreValue(severity map[string]int) float64 {
+	score := 100.0
 	for _, rule := range []struct {
 		severity  Severity
-		each, cap int
+		each, cap float64
 	}{{Critical, 30, 60}, {High, 15, 40}, {Medium, 5, 20}, {Low, 1, 5}} {
-		score -= min(severity[string(rule.severity)]*rule.each, rule.cap)
+		n := float64(severity[string(rule.severity)])
+		k := rule.cap/rule.each - 1
+		score -= rule.cap * n / (n + k)
 	}
 	return max(score, 0)
+}
+
+// overallScore weighs the weakest place most, so one bad host is not hidden
+// by healthy ones, while fixes on any other checked host still show.
+func overallScore(scores []float64) int {
+	if len(scores) == 0 {
+		return 100
+	}
+	weakest, sum := 100.0, 0.0
+	for _, score := range scores {
+		weakest = min(weakest, score)
+		sum += score
+	}
+	return int(math.Round(0.6*weakest + 0.4*sum/float64(len(scores))))
 }
 
 func (s *Service) Overview(ctx context.Context) (Overview, error) {
@@ -570,12 +593,10 @@ func (s *Service) Overview(ctx context.Context) (Overview, error) {
 			sources[event.SourceIP] += event.Count
 		}
 	}
-	// The overall score is the weakest place's: one bad host is not hidden
-	// by healthy ones, and many hosts do not add up to 0.
-	overview.Score = 100
-	for _, host := range hosts {
+	scores := map[string]float64{}
+	for key, host := range hosts {
 		host.Score = scoreOf(host.Severity)
-		overview.Score = min(overview.Score, host.Score)
+		scores[key] = scoreValue(host.Severity)
 	}
 	overview.States = map[string]int{}
 	postures, err := s.Postures(ctx)
@@ -585,7 +606,17 @@ func (s *Service) Overview(ctx context.Context) (Overview, error) {
 	overview.Postures = postures
 	for _, posture := range postures {
 		overview.States[posture.State]++
+		// A checked host with nothing open counts as 100; unchecked hosts
+		// are never treated as safe and stay out of the score.
+		if _, seen := scores[posture.HostID]; !seen && posture.Score != nil {
+			scores[posture.HostID] = 100
+		}
 	}
+	values := make([]float64, 0, len(scores))
+	for _, score := range scores {
+		values = append(values, score)
+	}
+	overview.Score = overallScore(values)
 	for _, host := range hosts {
 		overview.Hosts = append(overview.Hosts, *host)
 	}

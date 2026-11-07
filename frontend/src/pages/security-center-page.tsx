@@ -106,7 +106,13 @@ export function SecurityCenterPage() {
   const [refreshKey, setRefreshKey] = useState(0);
   const hostNames = useHostNames();
   const hostLabel = (id: string) => id === "" || id === "panel" ? tx("面板", "Panel") : hostNames.get(id) || id;
-  const overview = useV8Query((signal) => v8Api.getSecurityOverview({ signal }).then((value) => asRecord(requireOk(value).overview) as unknown as Overview), [], { passSignal: true, refresh: refreshKey, dedupKey: `security-overview` });
+  // Checks and fixes keep running in the background; keep the score live.
+  const [liveTick, setLiveTick] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => { if (document.visibilityState === "visible") setLiveTick((value) => value + 1); }, 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const overview = useV8Query((signal) => v8Api.getSecurityOverview({ signal }).then((value) => asRecord(requireOk(value).overview) as unknown as Overview), [], { passSignal: true, refresh: `${refreshKey}:${liveTick}`, dedupKey: `security-overview` });
   const refresh = () => setRefreshKey((value) => value + 1);
   return (
     <div className="space-y-6">
@@ -152,7 +158,7 @@ function OverviewCards({ overview, loading, error, hostLabel, onOpenHost }: { ov
   return (
     <div className="grid gap-4 lg:grid-cols-3">
       <Card>
-        <CardHeader className="pb-2"><CardDescription title={tx("取风险最高的主机（或面板）的评分；同一级别的扣分有上限，单个严重问题比大量低危问题扣分更多。", "The score of the most at-risk host (or the panel); each severity's deduction is capped, so one critical problem weighs more than many low ones.")}>{tx("安全评分（取最弱的一台）", "Security score (weakest host)")}</CardDescription></CardHeader>
+        <CardHeader className="pb-2"><CardDescription title={tx("以风险最高的主机（或面板）为主（占 60%），其余已检测主机的平均分占 40%；同一级别的扣分逐项递减、有上限，单个严重问题比大量低危问题扣分更多，每修复一项评分都会回升。", "Weighted 60% to the most at-risk host (or the panel) and 40% to the average of the other checked hosts; deductions shrink per item and are capped, so one critical problem weighs more than many low ones and every fix raises the score.")}>{tx("安全评分", "Security score")}</CardDescription></CardHeader>
         <CardContent>
           <div className="flex items-end gap-3">
             <span className={cn("text-5xl font-semibold tabular-nums", scoreTone(overview.score))} data-testid="security-score">{overview.score}</span>

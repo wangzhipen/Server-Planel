@@ -240,9 +240,30 @@ export function MainLayout({
   const [railWidth, setRailWidth] = useState(stored.railWidth);
   // The width the sidebar goes back to when it is expanded again.
   const [railWide, setRailWide] = useState(stored.railWide > RAIL_NARROW ? stored.railWide : 196);
-  const railIsWide = railWidth > RAIL_NARROW;
-  const toggleRail = useCallback(() => setRailWidth((value) => value > RAIL_NARROW ? RAIL_NARROW : railWide), [railWide]);
+  // A narrow window (or one zoomed in) keeps its saved widths but lends the
+  // room to the page: the sidebar shows icons and the host tree slims down.
+  const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
+  useEffect(() => {
+    const resize = () => setViewportWidth(window.innerWidth);
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, []);
+  const cramped = viewportWidth < 900;
+  // Asked for by hand while cramped: shown wide until the window is wide again.
+  const [railOpened, setRailOpened] = useState(false);
+  useEffect(() => { if (!cramped) setRailOpened(false); }, [cramped]);
+  const railShown = cramped && !railOpened ? RAIL_NARROW : railWidth;
+  const railIsWide = railShown > RAIL_NARROW;
+  const toggleRail = useCallback(() => {
+    if (cramped) {
+      setRailOpened((value) => !value);
+      setRailWidth((value) => value > RAIL_NARROW ? value : railWide);
+      return;
+    }
+    setRailWidth((value) => value > RAIL_NARROW ? RAIL_NARROW : railWide);
+  }, [cramped, railWide]);
   const [treeWidth, setTreeWidth] = useState(stored.treeWidth);
+  const treeShown = cramped ? Math.min(treeWidth, 200) : viewportWidth < 1180 ? Math.min(treeWidth, 232) : treeWidth;
   const [treeCollapsed, setTreeCollapsed] = useState(stored.treeCollapsed);
   const [treeQuery, setTreeQuery] = useState("");
   const [aiOpen, setAiOpen] = useState(stored.aiOpen);
@@ -543,11 +564,11 @@ export function MainLayout({
 
       <div className="dt-body">
         {!native.detached && <div className="dt-rail-wrap">
-          <ActivityRail activeRoute={railRoute} username={username} role={role} wide={railIsWide} width={railWidth} onToggle={toggleRail} onNavigate={onNavigate} onOpenSettings={() => setSettingsOpen(true)} />
+          <ActivityRail activeRoute={railRoute} username={username} role={role} wide={railIsWide} width={railShown} onToggle={toggleRail} onNavigate={onNavigate} onOpenSettings={() => setSettingsOpen(true)} />
           <div role="separator" aria-orientation="vertical" aria-label={tx("调整侧栏宽度", "Resize sidebar")} aria-valuenow={railWidth} tabIndex={0} title={tx("拖动调整宽度，双击收起或展开", "Drag to resize, double-click to collapse or expand")} className="dt-sash-v" onPointerDown={beginDrag("rail", railWidth)} onDoubleClick={toggleRail} onKeyDown={(event) => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); setRailWidth((value) => clampRail(value + (event.key === "ArrowRight" ? 16 : -16))); } }} />
         </div>}
         {showTree && !treeCollapsed && (
-          <aside className="dt-tree" style={{ width: treeWidth }}>
+          <aside className="dt-tree" style={{ width: treeShown }}>
             <HostResourceTree hosts={hosts} hostStatuses={hostStatuses} activeHostId={activeHostId} activeHostStatus={activeHostStatus} activePath={activePath} query={treeQuery} loading={hostsQuery.loading} error={hostsQuery.error} onQuery={setTreeQuery} onRetry={hostsQuery.reload} onOpen={onNavigate} onCollapse={() => setTreeCollapsed(true)} />
             <div role="separator" aria-orientation="vertical" aria-label={tx("调整主机资源树宽度", "Resize host tree")} tabIndex={0} className="dt-sash-v" onPointerDown={beginDrag("tree", treeWidth)} onKeyDown={(event) => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); setTreeWidth((value) => Math.min(420, Math.max(190, value + (event.key === "ArrowRight" ? 12 : -12)))); } }} />
           </aside>

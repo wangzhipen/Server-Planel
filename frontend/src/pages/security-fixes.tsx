@@ -169,7 +169,7 @@ export function FixCenter({ hostLabel, knownHosts, refreshKey, onChanged, onOpen
           {total > 0 ? <Button variant="outline" onClick={() => askAI({ prompt: aiPrompt(groups.flatMap((group) => group.events)) })}><Sparkles className="h-4 w-4" />{tx("让 AI 全面处理", "Let the AI handle all")}</Button> : null}
         </CardContent>
       </Card>
-      {taskId ? <TaskProgress taskId={taskId} onFinished={() => { setTaskId(""); onChanged(); }} onReplace={setTaskId} /> : null}
+      {taskId ? <TaskProgress taskId={taskId} onFinished={() => { setTaskId(""); onChanged(); }} onStep={onChanged} onReplace={setTaskId} /> : null}
       {events.error ? <p role="alert" className="text-sm text-destructive">{errorMessage(events.error, t)}</p> : null}
       {!total && !events.loading ? (
         <Card><CardContent className="flex flex-col items-center gap-2 py-12 text-center text-sm text-muted-foreground"><ShieldCheck className="h-8 w-8 text-success" />{tx("所有已检测的问题都处理完了。可以在「主机安全」里对主机做一次全面扫描。", "Everything found so far is handled. Run a full scan from Hosts to check again.")}</CardContent></Card>

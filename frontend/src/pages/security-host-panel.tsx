@@ -99,7 +99,7 @@ function WindowsProtection({ hostId, onChanged }: { hostId: string; onChanged: (
     <div className="space-y-4">
       {confirmDialog}
       <p className="text-sm text-muted-foreground">{tx("Windows 主机没有 Lynis、ClamAV、fail2ban 这类 Linux 组件，面板直接检查 Windows 自身的安全设置。", "Windows hosts have no Lynis, ClamAV or fail2ban; the panel checks Windows' own security settings.")}</p>
-      {taskId ? <TaskProgress taskId={taskId} onFinished={() => { setTaskId(""); refresh(); }} onReplace={setTaskId} /> : null}
+      {taskId ? <TaskProgress taskId={taskId} onFinished={() => { setTaskId(""); refresh(); }} onStep={refresh} onReplace={setTaskId} /> : null}
       <WindowsSecurityCard hostId={hostId} tick={tick} running={Boolean(taskId)} onCheck={() => void check()} onFix={(code) => void fix(code)} />
     </div>
   );
@@ -179,7 +179,7 @@ function HostProtection({ hostId, onChanged }: { hostId: string; onChanged: () =
         <Button variant="outline" size="sm" onClick={refresh}>{tools.loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}{tx("刷新", "Refresh")}</Button>
       </div>
       {tools.error ? <p role="alert" className="text-sm text-destructive">{errorMessage(tools.error, t)}</p> : null}
-      {taskId ? <TaskProgress taskId={taskId} onFinished={refresh} onReplace={setTaskId} /> : null}
+      {taskId ? <TaskProgress taskId={taskId} onFinished={refresh} onStep={refresh} onReplace={setTaskId} /> : null}
       <div className="flex gap-1 overflow-x-auto rounded-xl bg-muted/50 p-1 [scrollbar-width:none]" role="tablist">
         {sections.map(([key, label]) => (
           <button key={key} type="button" role="tab" aria-selected={section === key} onClick={() => setSection(key)} className={cn("shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm transition-colors", section === key ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground")}>{label}</button>

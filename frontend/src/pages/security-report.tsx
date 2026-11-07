@@ -45,7 +45,7 @@ export function ReportPanel({ hostLabel, severityLabel, categoryLabel, stateLabe
 <style>body{font:14px/1.6 system-ui,-apple-system,"Microsoft YaHei",sans-serif;max-width:860px;margin:32px auto;padding:0 16px;color:#222}h1{font-size:22px}h2{font-size:16px;margin-top:28px;border-bottom:1px solid #ddd;padding-bottom:4px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ddd;padding:6px 8px;text-align:left;vertical-align:top}th{background:#f5f5f5}.big{font-size:32px;font-weight:600}.muted{color:#777}</style></head><body>
 <h1>${escapeHtml(tx("安全中心报告", "Security Center report"))}</h1>
 <p class="muted">${escapeHtml(`${formatTimestamp(data.from)} — ${formatTimestamp(data.to)}`)}</p>
-<p><span class="big">${data.score}</span> / 100 ${escapeHtml(tx("（取最弱的一台）", "(weakest host)"))}</p>
+<p><span class="big">${data.score}</span> / 100 ${escapeHtml(tx("（以最弱的主机为主）", "(weighted to the weakest host)"))}</p>
 <table>${rows([
       [tx("本期新发现", "New in period"), `${data.new}（${counts(data.newSeverity)}）`],
       [tx("本期已处理 / 已忽略", "Resolved / ignored"), `${data.resolved} / ${data.ignored}`],
@@ -77,7 +77,7 @@ export function ReportPanel({ hostLabel, severityLabel, categoryLabel, stateLabe
       </div>
       {report.loading && !data ? <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" /> : report.error ? <p role="alert" className="text-sm text-destructive">{errorMessage(report.error, t)}</p> : data ? <>
         <div className="grid gap-4 md:grid-cols-4">
-          <Stat label={tx("安全评分（最弱的一台）", "Score (weakest host)")} value={String(data.score)} tone={data.score >= 90 ? "text-success" : data.score >= 70 ? "text-warning" : "text-destructive"} />
+          <Stat label={tx("安全评分", "Security score")} value={String(data.score)} tone={data.score >= 90 ? "text-success" : data.score >= 70 ? "text-warning" : "text-destructive"} />
           <Stat label={tx("本期新发现", "New in period")} value={String(data.new)} hint={counts(data.newSeverity)} />
           <Stat label={tx("本期已处理 / 已忽略", "Resolved / ignored")} value={`${data.resolved} / ${data.ignored}`} />
           <Stat label={tx("当前待处理", "Open now")} value={String(data.open)} hint={counts(data.openSeverity)} />

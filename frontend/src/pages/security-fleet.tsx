@@ -82,7 +82,7 @@ export function impactOf(action: string, tx: (zh: string, en: string) => string)
 }
 
 /** Live view of one Security Center task from the shared Task Center. */
-export function TaskProgress({ taskId, onFinished, onReplace }: { taskId: string; onFinished?: () => void; onReplace: (taskId: string) => void }) {
+export function TaskProgress({ taskId, onFinished, onStep, onReplace }: { taskId: string; onFinished?: () => void; onStep?: () => void; onReplace: (taskId: string) => void }) {
   const { tx, t } = useI18n();
   const { toast } = useToast();
   const [tick, setTick] = useState(0);
@@ -91,6 +91,12 @@ export function TaskProgress({ taskId, onFinished, onReplace }: { taskId: string
   const stages = (task.data?.stages || []) as Array<JsonRecord>;
   const status = String(item.status || "");
   const terminal = ["success", "failed", "cancelled", "interrupted"].includes(status);
+  // Each host that finishes changes the scores, so refresh them right away
+  // instead of only when the whole batch is done.
+  const settled = stages.filter((stage) => ["success", "failed", "cancelled"].includes(String(stage.status))).length;
+  useEffect(() => {
+    if (settled > 0 && !terminal) onStep?.();
+  }, [settled]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (terminal) { onFinished?.(); return; }
     const timer = window.setTimeout(() => setTick((value) => value + 1), 3000);
@@ -178,7 +184,7 @@ export function FleetPanel({ postures, onOpenHost, onChanged }: { postures: Host
   return (
     <div className="space-y-4">
       {confirmDialog}
-      {taskId ? <TaskProgress taskId={taskId} onFinished={onChanged} onReplace={setTaskId} /> : null}
+      {taskId ? <TaskProgress taskId={taskId} onFinished={onChanged} onStep={onChanged} onReplace={setTaskId} /> : null}
       <Card>
         <CardHeader className="pb-3">
           <CardTitle className="text-base">{tx("全部主机", "All hosts")}</CardTitle>

@@ -188,7 +188,7 @@ func reportText(report SecurityReport, hostName func(string) string) string {
 		return strings.Join(parts, "、")
 	}
 	lines := []string{
-		fmt.Sprintf("安全评分 %d / 100（取最弱的一台）", report.Score),
+		fmt.Sprintf("安全评分 %d / 100（以最弱的主机为主）", report.Score),
 		fmt.Sprintf("近 %d 天新发现 %d 个事件（%s），处理 %d 个，忽略 %d 个", report.Days, report.New, counts(report.NewSeverity), report.Resolved, report.Ignored),
 		fmt.Sprintf("当前待处理 %d 个（%s）", report.Open, counts(report.OpenSeverity)),
 		fmt.Sprintf("检查任务 %d 次，失败 %d 次", report.Scans, report.ScansFailed),

@@ -425,7 +425,24 @@ func (s *Service) runHostAction(ctx context.Context, hostID, action, param, by s
 		if err != nil || version < 1 {
 			return "", ErrInvalid
 		}
-		return s.ApplyHardeningPolicy(ctx, hostID, version)
+		summary, err := s.ApplyHardeningPolicy(ctx, hostID, version)
+		if err != nil {
+			return "", err
+		}
+		// The fix list sends Lynis findings here too; they only close when
+		// Lynis looks again, so re-audit instead of leaving them open.
+		if !s.hasOpenEvents(ctx, hostID, "lynis.") {
+			return summary, nil
+		}
+		job, err := s.StartScan(ctx, hostID, "lynis", "", by)
+		if err != nil {
+			return summary + "；Lynis 复查未能开始：" + err.Error(), nil
+		}
+		retest, err := s.waitJob(ctx, job, jobMaxRuntime)
+		if err != nil {
+			return summary + "；Lynis 复查失败：" + err.Error(), nil
+		}
+		return summary + "；Lynis 复查：" + retest, nil
 	case "hardening-rollback":
 		return s.RollbackHardening(ctx, hostID)
 	case "weblog":
@@ -513,6 +530,19 @@ func (s *Service) runHostAction(ctx context.Context, hostID, action, param, by s
 		return fmt.Sprintf("当前封禁 %d 个 IP", banned), nil
 	}
 	return "", ErrInvalid
+}
+
+func (s *Service) hasOpenEvents(ctx context.Context, hostID, rulePrefix string) bool {
+	events, err := s.Store.OpenEvents(ctx)
+	if err != nil {
+		return false
+	}
+	for _, event := range events {
+		if event.HostID == hostID && strings.HasPrefix(event.Rule, rulePrefix) {
+			return true
+		}
+	}
+	return false
 }
 
 func presence(ok bool) string {

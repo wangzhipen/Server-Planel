@@ -114,7 +114,7 @@ function KindPolicy({ kind, postures, onChanged }: { kind: PolicyKind; postures:
   return (
     <div className="space-y-4">
       {confirmDialog}
-      {taskId ? <TaskProgress taskId={taskId} onReplace={setTaskId} onFinished={() => { setTick((value) => value + 1); onChanged(); }} /> : null}
+      {taskId ? <TaskProgress taskId={taskId} onReplace={setTaskId} onStep={onChanged} onFinished={() => { setTick((value) => value + 1); onChanged(); }} /> : null}
       <div className="grid gap-4 xl:grid-cols-2">
         <Card>
           <CardHeader><CardTitle className="text-base">{kind === "ssh" ? tx("SSH 安全策略", "SSH policy") : kind === "hardening" ? tx("系统加固", "System hardening") : tx("防火墙策略", "Firewall policy")}</CardTitle><CardDescription>{kind === "ssh" ? tx("每次保存生成一个新版本；下发时选择版本与主机。空密码登录始终关闭。", "Each save creates a new version; choose a version and hosts to apply. Empty passwords are always refused.") : kind === "hardening" ? tx("勾选要应用的加固项，每次保存生成一个新版本；下发时只修改未满足的项。", "Choose the items; each save creates a new version and only unmet items are changed.") : tx("每次保存生成一个新版本；下发前逐台对比主机现有规则，只执行有差异的项。", "Each save creates a new version; each host is compared with its current rules and only the differences are applied.")}</CardDescription></CardHeader>

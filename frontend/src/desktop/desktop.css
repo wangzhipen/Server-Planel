@@ -314,7 +314,7 @@ html[data-desktop] [data-testid="ai-floating-launcher"] { display: none; }
 
 /* ---- page area ---- */
 
-.dt-main { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.dt-main { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; container: dt-main / inline-size; }
 
 .dt-pagebar {
   display: flex;
@@ -327,12 +327,18 @@ html[data-desktop] [data-testid="ai-floating-launcher"] { display: none; }
 }
 .dt-pagebar .dt-bar-button { width: 30px; height: 30px; margin: 0; }
 /* The shown page's own actions, at the bar's size. */
-.dt-bar-slot { display: flex; flex-shrink: 0; align-items: center; margin-right: 6px; }
+/* The page's actions shrink before the shell's own buttons do: when the sheet
+   is narrow (host tree open, a small window, zoomed in) they scroll sideways
+   instead of pushing back, reload and pop-out out of the bar. */
+.dt-bar-slot { display: flex; flex-shrink: 1; align-items: center; min-width: 0; margin-right: 6px; overflow-x: auto; scrollbar-width: none; }
+.dt-bar-slot::-webkit-scrollbar { display: none; }
+.dt-bar-slot .page-bar-actions { flex-wrap: nowrap; white-space: nowrap; }
 .dt-bar-slot .page-bar-actions :is(button, select, input) { height: 30px; font-size: 13px; }
 .dt-bar-slot .page-bar-actions button { padding-inline: 10px; }
 .dt-bar-slot .page-bar-actions :is(button, select) svg { width: 14px; height: 14px; }
 .dt-page-title {
   flex-shrink: 0;
+  min-width: 3em;
   max-width: 40%;
   margin: 0 10px 0 8px;
   overflow: hidden;
@@ -417,6 +423,7 @@ html.dark .dt-offline { color: hsl(40 90% 70%); }
 .dt-statusbar {
   display: flex;
   flex-shrink: 0;
+  overflow: hidden;
   align-items: stretch;
   gap: 2px;
   height: 30px;
@@ -669,3 +676,25 @@ html[data-card] body { background: transparent; overflow: hidden; }
 
 /* The mini monitor is narrower than the page's usual minimum. */
 html[data-mini] body { min-width: 0; }
+
+/* ---- narrow sheets and windows (1024 px at 125–150 % zoom, host tree open) ---- */
+
+@container dt-main (max-width: 760px) {
+  .dt-page-detail { display: none; }
+  .dt-page-title { max-width: 55%; }
+  .dt-page { padding: 12px 14px 20px; }
+}
+@container dt-main (max-width: 520px) {
+  .dt-pagebar { padding: 0 8px; }
+  .dt-page-title { margin: 0 6px 0 4px; }
+}
+@media (max-width: 960px) {
+  .dt-search { width: 34px; padding: 0; justify-content: center; }
+  .dt-search span, .dt-search kbd { display: none; }
+  .dt-brand { max-width: 170px; }
+}
+@media (max-width: 860px) {
+  /* What stays: connection, hosts, alerts and the two panels; the rest is in Settings. */
+  .dt-statusbar .dt-status-item .opacity-70 { display: none; }
+  .dt-statusbar > .dt-status-item:last-child { display: none; }
+}
