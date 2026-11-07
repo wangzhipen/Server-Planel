@@ -25,6 +25,10 @@ import {
   Sparkles,
   Film,
   Layers,
+  Columns2,
+  Radio,
+  ShieldAlert,
+  FolderOpen,
 } from "lucide-react";
 import { BatchExecDialog, RecordingsDialog } from "@/pages/terminal-extras";
 import { isDesktop } from "@/lib/desktop";
@@ -49,7 +53,27 @@ import { v8WebSocketURL } from "@/lib/network";
 import { copyText } from "@/lib/clipboard";
 import { peekTerminalRun, takeTerminalRun, terminalRunEvent } from "@/lib/terminal-run";
 import { loadTerminalPrefs, terminalFonts, terminalPrefsEvent, terminalThemes, type TerminalPrefs } from "@/lib/terminal-prefs";
+import { resolveRemotePath, riskInText, riskOf, submitsLine, szFiles, zmodemStart, ZMODEM_CANCEL, type Risk } from "@/lib/terminal-guard";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 export { copyText };
+
+/** The command line under the cursor as shown on screen, wrapped rows joined. */
+function screenLine(terminal: XTerm) {
+  const buffer = terminal.buffer.active;
+  let row = buffer.baseY + buffer.cursorY;
+  while (row > 0 && buffer.getLine(row)?.isWrapped) row -= 1;
+  let text = buffer.getLine(row)?.translateToString(true) ?? "";
+  for (let next = row + 1; buffer.getLine(next)?.isWrapped; next += 1) text += buffer.getLine(next)?.translateToString(true) ?? "";
+  return text;
+}
+
+/** A tmux session name for a tab: the same tab number comes back to the same session. */
+export function tmuxSession(title: string) {
+  return `sp-${title.replace(/[^A-Za-z0-9_-]/g, "") || "1"}`;
+}
+
+export type RiskPrompt = { line: string; risk: Risk };
+export type ZmodemRequest = { kind: "upload" | "download"; line: string; cwd: string };
 
 type Tx = (zh: string, en: string, values?: Record<string, string | number>) => string;
 
@@ -92,6 +116,9 @@ export interface SessionHandle {
   clear(): void;
   interrupt(): void;
   send(text: string): void;
+  /** Input from another terminal (broadcast): sent as is, without checks or focus. */
+  input(data: string): void;
+  connected(): boolean;
   reconnect(): void;
   disconnect(): void;
   download(): void;
@@ -120,9 +147,22 @@ interface SessionProps {
   keepShells: { current: boolean };
   /** Output from before the client restarted, shown dimmed above the new shell. */
   restored?: string;
+  /** Laid out on screen (the active tab, or either side of a split). */
+  shown?: boolean;
+  /** Outlined as the pane typing goes to, in a split. */
+  highlight?: boolean;
+  /** tmux session to attach on every connect, for web shells on Linux. */
+  persistSession?: string;
+  /** Asks the user about a high-risk command; resolves true to send it. */
+  onRisk?: (prompt: RiskPrompt) => Promise<boolean>;
+  /** Input this terminal sent, for broadcasting to the others. */
+  onInput?: (data: string) => void;
+  /** The host started rz or sz; the transfer was cancelled. */
+  onZmodem?: (request: ZmodemRequest) => void;
+  onPointer?: () => void;
 }
 
-const TerminalSession = forwardRef<SessionHandle, SessionProps>(function TerminalSession({ hostId, hostName, mode, ready, active, prefs, autoConnect, onState, onNeedPaste, initialCommand, relay, keepShells, restored }, ref) {
+const TerminalSession = forwardRef<SessionHandle, SessionProps>(function TerminalSession({ hostId, hostName, mode, ready, active, prefs, autoConnect, onState, onNeedPaste, initialCommand, relay, keepShells, restored, shown, highlight, persistSession, onRisk, onInput, onZmodem, onPointer }, ref) {
   const { t, tx } = useI18n();
   const { toast } = useToast();
   const visible = useWorkbenchVisible();
@@ -150,6 +190,19 @@ const TerminalSession = forwardRef<SessionHandle, SessionProps>(function Termina
   const initialRef = useRef(initialCommand);
   // In the client the shell lives in its gateway under this name, not in the socket.
   const relayRef = useRef(relay);
+  const persistRef = useRef(persistSession);
+  persistRef.current = persistSession;
+  const onRiskRef = useRef(onRisk);
+  onRiskRef.current = onRisk;
+  const onInputRef = useRef(onInput);
+  onInputRef.current = onInput;
+  const onZmodemRef = useRef(onZmodem);
+  onZmodemRef.current = onZmodem;
+  // The last line Enter sent, and the directory the shell reported (OSC 7).
+  const lastLineRef = useRef("");
+  const cwdRef = useRef("");
+  const zmodemAtRef = useRef(0);
+  const checkingRef = useRef(false);
 
   const report = useCallback((connected: boolean, connecting: boolean, label: string) => {
     const terminal = terminalRef.current;
@@ -159,6 +212,42 @@ const TerminalSession = forwardRef<SessionHandle, SessionProps>(function Termina
   const sendFrame = useCallback((frame: Record<string, unknown>) => {
     if (socketRef.current?.readyState === WebSocket.OPEN) socketRef.current.send(JSON.stringify(frame));
   }, []);
+
+  // Everything typed, pasted or sent from a snippet goes through here: a
+  // line that would run a high-risk command waits for the user's answer,
+  // and what is sent is offered to the other terminals when broadcasting.
+  const deliver = (data: string) => {
+    if (!inputReadyRef.current) return;
+    sendFrame({ type: "input", data });
+    onInputRef.current?.(data);
+  };
+  const guardedSend = (data: string) => {
+    const terminal = terminalRef.current;
+    if (!terminal || !inputReadyRef.current) return;
+    if (submitsLine(data)) {
+      const enter = data === "\r";
+      const text = data.replace(/\x1b\[20[01]~/g, "");
+      const line = enter ? screenLine(terminal) : text.split(/\r\n|\r|\n/).filter((item) => item.trim()).pop() || "";
+      lastLineRef.current = line;
+      if (prefsRef.current.confirmRisky && onRiskRef.current) {
+        const risk = enter ? riskOf(line) : null;
+        const found = enter ? (risk ? { line: line.trim(), risk } : null) : riskInText(text);
+        if (found) {
+          if (checkingRef.current) return;
+          checkingRef.current = true;
+          void onRiskRef.current(found).then((ok) => {
+            checkingRef.current = false;
+            if (ok) deliver(data);
+            terminalRef.current?.focus();
+          });
+          return;
+        }
+      }
+    }
+    deliver(data);
+  };
+  const guardedSendRef = useRef(guardedSend);
+  guardedSendRef.current = guardedSend;
 
   const resize = useCallback(() => {
     try {
@@ -245,6 +334,13 @@ const TerminalSession = forwardRef<SessionHandle, SessionProps>(function Termina
         resize();
         report(true, false, tx("已连接", "Connected"));
         if (activeRef.current) terminalRef.current?.focus();
+        // A web shell is new on every connect: attach it to the tab's tmux
+        // session so it comes back to where it was. (The client keeps its
+        // shells itself; command tabs such as containers stay plain.)
+        const persist = persistRef.current;
+        if (persist && !relayRef.current && !initialRef.current) {
+          sendFrame({ type: "input", data: ` if [ -z "$TMUX" ] && command -v tmux >/dev/null 2>&1; then exec tmux new-session -A -s ${persist}; fi\r` });
+        }
         // Only the first connection types it; a reconnect gets a plain shell.
         if (initialRef.current && !initialSentRef.current) {
           initialSentRef.current = true;
@@ -262,8 +358,17 @@ const TerminalSession = forwardRef<SessionHandle, SessionProps>(function Termina
         return;
       }
       const value = terminalOutputFromFrame(frame);
-      if (value !== undefined) terminalRef.current?.write(value);
-      else if (frame.type === "error") {
+      if (value !== undefined) {
+        terminalRef.current?.write(value);
+        // rz/sz speak Zmodem, which this terminal does not: stop them and
+        // hand the transfer to the panel's own upload and download.
+        const kind = typeof value === "string" ? zmodemStart(value) : null;
+        if (kind && Date.now() - zmodemAtRef.current > 3000) {
+          zmodemAtRef.current = Date.now();
+          sendFrame({ type: "input", data: ZMODEM_CANCEL });
+          onZmodemRef.current?.({ kind, line: lastLineRef.current, cwd: cwdRef.current });
+        }
+      } else if (frame.type === "error") {
         window.clearTimeout(connectionTimer.current);
         inputReadyRef.current = false;
         report(false, false, tx("连接失败", "Failed"));
@@ -372,11 +477,18 @@ const TerminalSession = forwardRef<SessionHandle, SessionProps>(function Termina
       }
       return true;
     });
-    const sendInput = (data: string) => {
-      if (inputReadyRef.current && socketRef.current?.readyState === WebSocket.OPEN) socketRef.current.send(JSON.stringify({ type: "input", data }));
-    };
     const dataSubscription = terminal.onData((data) => {
-      if (activeRef.current) sendInput(data);
+      if (activeRef.current) guardedSendRef.current(data);
+    });
+    // Shells that report their directory (OSC 7, file://host/path) let rz
+    // uploads land in the right place.
+    const cwdHandler = terminal.parser.registerOscHandler(7, (value) => {
+      try {
+        cwdRef.current = decodeURIComponent(new URL(value).pathname);
+      } catch {
+        /* not a file URL */
+      }
+      return true;
     });
     const selectionSubscription = terminal.onSelectionChange(() => {
       const selection = terminal.getSelection();
@@ -389,7 +501,7 @@ const TerminalSession = forwardRef<SessionHandle, SessionProps>(function Termina
         void copyText(selection).then(() => toast(tx("已复制选中内容", "Selection copied")));
         terminal.clearSelection();
       } else {
-        void readClipboard().then((text) => (text ? sendInput(text) : onNeedPaste()));
+        void readClipboard().then((text) => (text ? guardedSendRef.current(text) : onNeedPaste()));
       }
     };
     container.addEventListener("contextmenu", contextMenu);
@@ -404,6 +516,7 @@ const TerminalSession = forwardRef<SessionHandle, SessionProps>(function Termina
       observer.disconnect();
       container.removeEventListener("contextmenu", contextMenu);
       dataSubscription.dispose();
+      cwdHandler.dispose();
       selectionSubscription.dispose();
       terminal.dispose();
       terminalRef.current = null;
@@ -484,8 +597,14 @@ const TerminalSession = forwardRef<SessionHandle, SessionProps>(function Termina
         toast(tx("终端尚未连接", "The terminal is not connected"));
         return;
       }
-      sendFrame({ type: "input", data: text });
+      guardedSendRef.current(text);
       terminalRef.current?.focus();
+    },
+    input(data) {
+      if (inputReadyRef.current) sendFrame({ type: "input", data });
+    },
+    connected() {
+      return inputReadyRef.current;
     },
     reconnect() {
       retryRef.current = 0;
@@ -547,8 +666,9 @@ const TerminalSession = forwardRef<SessionHandle, SessionProps>(function Termina
       ref={containerRef}
       role="application"
       aria-label={tx("终端", "Terminal")}
-      className={`${active ? "block" : "hidden"} h-full w-full overflow-hidden p-2`}
+      className={`${(shown ?? active) ? "block" : "hidden"} h-full min-w-0 flex-1 overflow-hidden p-2 ${highlight ? "ring-2 ring-inset ring-primary/50" : ""}`}
       style={{ background: terminalThemes[prefs.theme]?.background }}
+      onMouseDown={() => onPointer?.()}
       onClick={() => terminalRef.current?.focus()}
     />
   );
@@ -560,6 +680,8 @@ interface TabState {
   /** Typed once when the session opens, e.g. entering a container. */
   initial?: string;
   relay?: string;
+  /** A tab opened on another host than the page's; not kept across reloads. */
+  hostId?: string;
   connected: boolean;
   connecting: boolean;
   label: string;
@@ -618,6 +740,8 @@ export function TerminalPage({
   const hosts = useV8Query((signal) => v8Api.listHosts({ signal }).then((response) => requireSuccess(response, t("core.operationFailed"))), [], { passSignal: true, dedupKey: "hosts-list" });
   const hostId = preferredHostId || selectedHostId;
   const host = hosts.data?.hosts.find((item) => item.id === hostId);
+  const hostList = hosts.data?.hosts || [];
+  const otherHosts = hostList.filter((item) => item.id !== hostId && item.enabled !== false);
   const capabilities = useV8Query(
     (signal) => (hostId ? v8Api.getHostCapabilities(hostId, { signal }).then((response) => requireSuccess(response, t("core.operationFailed"))) : Promise.resolve(undefined)),
     [hostId],
@@ -688,7 +812,7 @@ export function TerminalPage({
     const onHandoff = (event: Event) => {
       const request = (event as CustomEvent<HandoffRequest>).detail;
       if (pagePath !== request.path) return;
-      storeHandoff(hostId, request.target, tabsRef.current.flatMap((tab) => tab.relay ? [{ relay: tab.relay, title: tab.title }] : []));
+      storeHandoff(hostId, request.target, tabsRef.current.flatMap((tab) => tab.relay && !tab.hostId ? [{ relay: tab.relay, title: tab.title }] : []));
       keepShells.current = true;
       request.moved = `/hosts/${encodeURIComponent(hostId)}/terminal`;
     };
@@ -726,7 +850,7 @@ export function TerminalPage({
 
   // A reload comes back to the same shells; leaving the page on purpose does not.
   useEffect(() => {
-    if (desktop && hostId) saveLiveSessions(pagePath, hostId, tabs.flatMap((tab) => tab.relay ? [{ relay: tab.relay, title: tab.title }] : []));
+    if (desktop && hostId) saveLiveSessions(pagePath, hostId, tabs.flatMap((tab) => tab.relay && !tab.hostId ? [{ relay: tab.relay, title: tab.title }] : []));
   }, [desktop, hostId, pagePath, tabs]);
   useEffect(() => () => {
     if (desktop && hostId) saveLiveSessions(pagePath, hostId, []);
@@ -737,7 +861,7 @@ export function TerminalPage({
   useEffect(() => {
     if (!desktop || !hostId) return;
     let unloading = false;
-    const save = () => writeScrollback(pagePath, hostId, tabsRefForScrollback.current.map((tab) => ({ title: tab.title, text: handles.current.get(tab.id)?.scrollback() || "" })));
+    const save = () => writeScrollback(pagePath, hostId, tabsRefForScrollback.current.filter((tab) => !tab.hostId).map((tab) => ({ title: tab.title, text: handles.current.get(tab.id)?.scrollback() || "" })));
     const timer = window.setInterval(save, 5_000);
     const leave = () => { unloading = true; save(); };
     window.addEventListener("pagehide", leave);
@@ -781,6 +905,7 @@ export function TerminalPage({
     const id = `tab-${(tabSeed += 1)}`;
     setTabs([{ id, title: "1", connected: false, connecting: false, label: "", relay: relayFor() }]);
     setActiveTab(id);
+    setPanes(null);
   }, [hostId]);
 
   // Other pages (e.g. Docker "enter container") ask for a tab running a
@@ -812,21 +937,73 @@ export function TerminalPage({
   const current = handles.current.get(activeTab) || null;
   const activeState = tabs.find((tab) => tab.id === activeTab);
   const updateTab = useCallback((id: string, state: Partial<TabState>) => setTabs((items) => items.map((tab) => (tab.id === id ? { ...tab, ...state } : tab))), []);
-  function addTab() {
+  // Two tabs side by side; the active one of them gets the keyboard.
+  const [panes, setPanes] = useState<[string, string] | null>(null);
+  const [broadcast, setBroadcast] = useState(false);
+  const broadcastRef = useRef(broadcast);
+  broadcastRef.current = broadcast;
+  const [riskPrompt, setRiskPrompt] = useState<(RiskPrompt & { resolve: (ok: boolean) => void }) | null>(null);
+  const [zmodem, setZmodem] = useState<(ZmodemRequest & { hostId: string; dir: string }) | null>(null);
+  const askRisk = useCallback((prompt: RiskPrompt) => new Promise<boolean>((resolve) => setRiskPrompt((open) => {
+    // One question at a time: a second one is refused.
+    if (open) {
+      resolve(false);
+      return open;
+    }
+    return { ...prompt, resolve };
+  })), []);
+  function answerRisk(ok: boolean) {
+    riskPrompt?.resolve(ok);
+    setRiskPrompt(null);
+  }
+  const fanOut = useCallback((from: string, data: string) => {
+    if (!broadcastRef.current) return;
+    for (const tab of tabsRef.current) {
+      if (tab.id === from) continue;
+      const handle = handles.current.get(tab.id);
+      if (handle?.connected()) handle.input(data);
+    }
+  }, []);
+  /** Shows a tab: in a split it takes the place of the pane that has the keyboard. */
+  function selectTab(id: string) {
+    if (panes && !panes.includes(id)) setPanes(panes[0] === activeTab ? [id, panes[1]] : [panes[0], id]);
+    setActiveTab(id);
+  }
+  function addTab(onHost?: string) {
     if (tabs.length >= 8) {
       toast(tx("最多同时打开 8 个终端", "At most 8 terminals can be open"));
-      return;
+      return undefined;
     }
     const id = `tab-${(tabSeed += 1)}`;
     const used = new Set(tabs.map((tab) => tab.title));
     let index = 1;
     while (used.has(String(index))) index += 1;
-    setTabs((items) => [...items, { id, title: String(index), connected: false, connecting: false, label: "", relay: relayFor() }]);
-    setActiveTab(id);
+    setTabs((items) => [...items, { id, title: String(index), connected: false, connecting: false, label: "", relay: relayFor(), hostId: onHost && onHost !== hostId ? onHost : undefined }]);
+    selectTab(id);
+    return id;
+  }
+  function toggleSplit() {
+    if (panes) {
+      setPanes(null);
+      return;
+    }
+    const other = tabs.filter((tab) => tab.id !== activeTab).pop();
+    if (other) {
+      setPanes([activeTab, other.id]);
+      return;
+    }
+    const added = addTab();
+    if (added) setPanes([activeTab, added]);
+  }
+  function startZmodem(tab: TabState, request: ZmodemRequest) {
+    const target = tab.hostId || hostId;
+    if (!target) return;
+    setZmodem({ ...request, hostId: target, dir: request.cwd });
   }
   function closeTab(id: string) {
     handles.current.get(id)?.disconnect();
     handles.current.delete(id);
+    if (panes?.includes(id)) setPanes(null);
     setTabs((items) => {
       const next = items.filter((tab) => tab.id !== id);
       if (!next.length) {
@@ -869,6 +1046,54 @@ export function TerminalPage({
     <div className={compact ? "flex h-full min-h-[420px] flex-col gap-2" : "flex h-full min-h-[480px] flex-col gap-4"}>
       {batchOpen && <BatchExecDialog open={batchOpen} onOpenChange={setBatchOpen} hosts={(hosts.data?.hosts || []) as Array<{ id: string; name?: string; address?: string; enabled?: boolean; os?: string }>} initialHostId={hostId || undefined} />}
       {recordingsOpen && <RecordingsDialog open={recordingsOpen} onOpenChange={setRecordingsOpen} hostId={hostId || undefined} />}
+      <Dialog open={riskPrompt !== null} onOpenChange={(open) => { if (!open) answerRisk(false); }}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2"><ShieldAlert className="h-5 w-5 text-destructive" />{tx("确认执行高危命令", "Run a high-risk command?")}</DialogTitle>
+            <DialogDescription>{riskPrompt ? tx("这条命令{reason}，执行后可能无法恢复。", "This command {reason}; it may not be undoable.", { reason: tx(riskPrompt.risk.zh, riskPrompt.risk.en) }) : ""}</DialogDescription>
+          </DialogHeader>
+          <code className="block max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted p-2 font-mono text-xs">{riskPrompt?.line}</code>
+          {broadcast && <p className="text-xs text-amber-600 dark:text-amber-400">{tx("广播输入已开启，确认后其他终端也会执行。", "Broadcast is on: the other terminals run it too.")}</p>}
+          <DialogFooter>
+            <Button variant="outline" autoFocus onClick={() => answerRisk(false)}>{tx("不执行", "Don't run")}</Button>
+            <Button variant="destructive" onClick={() => answerRisk(true)}>{tx("确认执行", "Run it")}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={zmodem !== null} onOpenChange={(open) => { if (!open) setZmodem(null); }}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{zmodem?.kind === "upload" ? tx("上传文件（rz）", "Upload a file (rz)") : tx("下载文件（sz）", "Download files (sz)")}</DialogTitle>
+            <DialogDescription>{tx("网页终端不走 Zmodem 协议，已停止 {cmd}；改用面板的文件传输，不受大小限制。", "The web terminal does not speak Zmodem, so {cmd} was stopped; use the panel's file transfer instead, with no size limit.", { cmd: zmodem?.kind === "upload" ? "rz" : "sz" })}</DialogDescription>
+          </DialogHeader>
+          {zmodem && (
+            <div className="space-y-3 text-sm">
+              <label className="block space-y-1">
+                <span className="text-xs text-muted-foreground">{zmodem.kind === "upload" ? tx("上传到目录", "Upload into") : tx("相对路径所在目录", "Directory for relative names")}</span>
+                <input className="h-9 w-full rounded-md border bg-background px-3 font-mono text-sm" value={zmodem.dir} placeholder={tx("例如 /root（终端没有报告当前目录）", "e.g. /root (the shell did not report its directory)")} onChange={(event) => setZmodem({ ...zmodem, dir: event.target.value })} />
+              </label>
+              {zmodem.kind === "download" && (
+                <ul className="space-y-1">
+                  {szFiles(zmodem.line).length === 0 && <li className="text-xs text-muted-foreground">{tx("没有从命令里读到文件名，请在文件管理中下载。", "No file names were found in the command; download from the file manager.")}</li>}
+                  {szFiles(zmodem.line).map((file) => {
+                    const path = resolveRemotePath(zmodem.dir.trim(), file);
+                    return (
+                      <li key={file} className="flex items-center gap-2 rounded-md border px-2 py-1.5">
+                        <code className="min-w-0 flex-1 truncate font-mono text-xs" title={path || file}>{path || file}</code>
+                        {path ? <a className="inline-flex h-7 items-center gap-1 rounded-md border px-2 text-xs hover:bg-muted" href={`/api/v8/hosts/${encodeURIComponent(zmodem.hostId)}/files/download?path=${encodeURIComponent(path)}`} download><Download className="h-3.5 w-3.5" />{tx("下载", "Download")}</a> : <span className="text-xs text-muted-foreground">{tx("先填写目录", "Enter the directory")}</span>}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setZmodem(null)}>{t("common.cancel")}</Button>
+            {zmodem?.kind === "upload" && <Button onClick={() => { const target = zmodem; setZmodem(null); window.dispatchEvent(new CustomEvent("server-panel:navigate", { detail: { path: `/hosts/${encodeURIComponent(target.hostId)}/files${target.dir.trim().startsWith("/") ? `?path=${encodeURIComponent(target.dir.trim())}` : ""}` } })); }}><FolderOpen className="h-4 w-4" />{tx("在文件管理中上传", "Upload in the file manager")}</Button>}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       {!compact && (
         <div className="flex flex-col justify-between gap-3 md:flex-row md:items-end">
           <div>
@@ -889,19 +1114,31 @@ export function TerminalPage({
       <div ref={frameRef} className={`flex min-h-0 flex-col overflow-hidden rounded-xl border bg-card shadow-sm flex-1`}>
         <div className="flex flex-wrap items-center gap-1 border-b bg-muted/40 px-2 py-1.5">
           <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
-            {tabs.map((tab) => (
-              <div key={tab.id} className={`group flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-1 text-xs ${tab.id === activeTab ? "border-primary/40 bg-background shadow-sm" : "border-transparent text-muted-foreground hover:bg-background/60"}`}>
-                <button type="button" className="flex items-center gap-1.5" onClick={() => setActiveTab(tab.id)}>
-                  {tab.connecting ? <Loader2 className="h-3 w-3 animate-spin" /> : <span className={`h-1.5 w-1.5 rounded-full ${tab.connected ? "bg-emerald-500" : "bg-slate-400"}`} />}
-                  <TerminalSquare className="h-3.5 w-3.5" />
-                  <span>{host?.name || tx("终端", "Terminal")} #{tab.title}</span>
-                </button>
-                <button type="button" aria-label={tx("关闭标签", "Close tab")} className="rounded p-0.5 opacity-60 hover:bg-muted hover:opacity-100" onClick={() => closeTab(tab.id)}><X className="h-3 w-3" /></button>
-              </div>
-            ))}
-            <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0" onClick={addTab} disabled={!ready} title={tx("新建终端标签", "New terminal tab")} aria-label={tx("新建终端标签", "New terminal tab")}><Plus className="h-3.5 w-3.5" /></Button>
+            {tabs.map((tab) => {
+              const tabHost = tab.hostId ? hostList.find((item) => item.id === tab.hostId) : host;
+              return (
+                <div key={tab.id} className={`group flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-1 text-xs ${tab.id === activeTab ? "border-primary/40 bg-background shadow-sm" : panes?.includes(tab.id) ? "border-border bg-background/60" : "border-transparent text-muted-foreground hover:bg-background/60"}`}>
+                  <button type="button" className="flex items-center gap-1.5" onClick={() => selectTab(tab.id)}>
+                    {tab.connecting ? <Loader2 className="h-3 w-3 animate-spin" /> : <span className={`h-1.5 w-1.5 rounded-full ${tab.connected ? "bg-emerald-500" : "bg-slate-400"}`} />}
+                    <TerminalSquare className="h-3.5 w-3.5" />
+                    <span>{tabHost?.name || tabHost?.address || tx("终端", "Terminal")} #{tab.title}</span>
+                  </button>
+                  <button type="button" aria-label={tx("关闭标签", "Close tab")} className="rounded p-0.5 opacity-60 hover:bg-muted hover:opacity-100" onClick={() => closeTab(tab.id)}><X className="h-3 w-3" /></button>
+                </div>
+              );
+            })}
+            <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0" onClick={() => addTab()} disabled={!ready} title={tx("新建终端标签", "New terminal tab")} aria-label={tx("新建终端标签", "New terminal tab")}><Plus className="h-3.5 w-3.5" /></Button>
+            {otherHosts.length > 0 && (
+              <select aria-label={tx("在其他主机打开终端", "Open a terminal on another host")} title={tx("在其他主机打开终端（可分屏、广播输入）", "Open a terminal on another host (for split view and broadcast)")} value="" onChange={(event) => { if (event.target.value) addTab(event.target.value); }} className="h-7 w-7 shrink-0 cursor-pointer appearance-none rounded-md bg-transparent text-center text-xs text-muted-foreground hover:bg-background/60">
+                <option value="">⊕</option>
+                {otherHosts.map((item) => <option key={item.id} value={item.id}>{item.name || item.address}</option>)}
+              </select>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-0.5">
+            <Button size="icon" variant={panes ? "secondary" : "ghost"} className={iconButton} onClick={toggleSplit} disabled={!ready} title={tx("左右分屏", "Split side by side")} aria-label={tx("分屏", "Split")}><Columns2 className="h-4 w-4" /></Button>
+            <Button size="icon" variant={broadcast ? "secondary" : "ghost"} className={`${iconButton} ${broadcast ? "text-amber-600 dark:text-amber-400" : ""}`} onClick={() => setBroadcast((value) => !value)} disabled={tabs.length < 2} title={tx("广播输入：键入内容同时发送到所有已连接的终端标签", "Broadcast: typing goes to every connected terminal tab")} aria-label={tx("广播输入", "Broadcast input")} aria-pressed={broadcast}><Radio className="h-4 w-4" /></Button>
+            <span className="mx-1 h-5 w-px bg-border" />
             {connected ? (
               <Button size="sm" variant="ghost" className="h-8" onClick={() => current?.disconnect()}><XCircle className="h-3.5 w-3.5" />{t("core.disconnect")}</Button>
             ) : (
@@ -942,6 +1179,8 @@ export function TerminalPage({
             <label className="space-y-1"><span className="text-muted-foreground">{tx("字号", "Font size")}</span><input type="range" min={9} max={28} value={prefs.fontSize} onChange={(event) => setPrefs((value) => ({ ...value, fontSize: Number(event.target.value) }))} className="w-full" /></label>
             <label className="flex items-center gap-2 pt-4"><input type="checkbox" checked={prefs.copyOnSelect} onChange={(event) => setPrefs((value) => ({ ...value, copyOnSelect: event.target.checked }))} />{tx("选中即复制", "Copy on select")}</label>
             <label className="flex items-center gap-2 pt-4"><input type="checkbox" checked={prefs.autoReconnect} onChange={(event) => setPrefs((value) => ({ ...value, autoReconnect: event.target.checked }))} />{tx("断线自动重连", "Auto-reconnect")}</label>
+            <label className="flex items-start gap-2 sm:col-span-2" title={tx("Linux 主机需安装 tmux；同一编号的标签回到同一会话。关闭标签不会结束会话，在终端里输入 exit 结束。桌面客户端本身就会保留会话。", "Linux hosts need tmux; a tab with the same number returns to the same session. Closing a tab keeps the session; type exit to end it. The desktop client keeps its sessions anyway.")}><input type="checkbox" className="mt-0.5" checked={prefs.persistent} onChange={(event) => setPrefs((value) => ({ ...value, persistent: event.target.checked }))} /><span>{tx("持久会话（tmux）：断线或刷新后回到原来的会话", "Persistent sessions (tmux): come back to the same session after a disconnect or reload")}</span></label>
+            <label className="flex items-start gap-2 sm:col-span-2"><input type="checkbox" className="mt-0.5" checked={prefs.confirmRisky} onChange={(event) => setPrefs((value) => ({ ...value, confirmRisky: event.target.checked }))} /><span>{tx("执行高危命令前确认（rm -rf /、mkfs、reboot 等）", "Confirm high-risk commands first (rm -rf /, mkfs, reboot…)")}</span></label>
             <p className="text-[11px] text-muted-foreground sm:col-span-4">{tx("快捷键：选中文字后 Ctrl+C（或 Ctrl+Shift+C）复制，没有选中时 Ctrl+C 仍是中断；Ctrl+V 粘贴；右键有选中则复制。通过 HTTP 访问时右键无法读取剪贴板，会弹出粘贴框，直接用 Ctrl+V 即可。", "Shortcuts: with a selection Ctrl+C (or Ctrl+Shift+C) copies, without one Ctrl+C still interrupts; Ctrl+V pastes; right-click copies a selection. Over plain HTTP right-click cannot read the clipboard and opens a paste box; just use Ctrl+V.")}</p>
           </div>
         )}
@@ -952,27 +1191,47 @@ export function TerminalPage({
             <div className="flex gap-2"><Button size="sm" onClick={sendPaste} disabled={!pasteText}>{tx("发送到终端", "Send")}</Button><Button size="sm" variant="outline" onClick={() => setPasteOpen(false)}>{t("common.cancel")}</Button></div>
           </div>
         )}
+        {broadcast && (
+          <div className="flex items-center gap-2 border-b bg-amber-500/10 px-3 py-1 text-xs text-amber-700 dark:text-amber-300">
+            <Radio className="h-3.5 w-3.5" />
+            <span className="min-w-0 flex-1">{tx("广播输入已开启：在当前终端键入的内容会同时发送到其他 {n} 个已连接的终端。", "Broadcast is on: what you type here also goes to the {n} other connected terminals.", { n: tabs.filter((tab) => tab.id !== activeTab && tab.connected).length })}</span>
+            <button type="button" className="rounded px-1.5 hover:bg-amber-500/20" onClick={() => setBroadcast(false)}>{tx("关闭", "Turn off")}</button>
+          </div>
+        )}
         <div className="flex min-h-0 flex-1">
-          <div className={`relative min-w-0 flex-1 ${compact ? "min-h-[320px]" : "min-h-72"}`}>
-            {hostId ? tabs.map((tab) => (
-              <TerminalSession
-                key={`${hostId}:${tab.id}`}
-                ref={(handle) => { handles.current.set(tab.id, handle); }}
-                hostId={hostId}
-                hostName={host?.name || host?.address || hostId}
-                mode={mode}
-                ready={ready}
-                active={tab.id === activeTab}
-                prefs={prefs}
-                autoConnect
-                onState={(state) => updateTab(tab.id, state)}
-                onNeedPaste={() => setPasteOpen(true)}
-                initialCommand={tab.initial}
-                relay={tab.relay}
-                keepShells={keepShells}
-                restored={tab.restored}
-              />
-            )) : <div className="grid h-full place-items-center text-sm text-muted-foreground">{t("core.chooseHost")}</div>}
+          <div className={`relative flex min-w-0 flex-1 ${panes ? "gap-px bg-border" : ""} ${compact ? "min-h-[320px]" : "min-h-72"}`}>
+            {hostId ? tabs.map((tab) => {
+              const tabHostId = tab.hostId || hostId;
+              const tabHost = tab.hostId ? hostList.find((item) => item.id === tab.hostId) : host;
+              const tabMode = tab.hostId ? String(tabHost?.connectionMode || "agent").toLowerCase() : mode;
+              const windowsHost = /windows/i.test(String(tabHost?.os || ""));
+              return (
+                <TerminalSession
+                  key={`${tabHostId}:${tab.id}`}
+                  ref={(handle) => { handles.current.set(tab.id, handle); }}
+                  hostId={tabHostId}
+                  hostName={tabHost?.name || tabHost?.address || tabHostId}
+                  mode={tabMode}
+                  ready={tab.hostId ? Boolean(tabHost) : ready}
+                  active={tab.id === activeTab}
+                  shown={panes ? panes.includes(tab.id) : tab.id === activeTab}
+                  highlight={Boolean(panes) && tab.id === activeTab}
+                  prefs={prefs}
+                  autoConnect
+                  onState={(state) => updateTab(tab.id, state)}
+                  onNeedPaste={() => setPasteOpen(true)}
+                  initialCommand={tab.initial}
+                  relay={tab.relay}
+                  keepShells={keepShells}
+                  restored={tab.restored}
+                  persistSession={prefs.persistent && !windowsHost ? tmuxSession(tab.title) : undefined}
+                  onRisk={askRisk}
+                  onInput={(data) => fanOut(tab.id, data)}
+                  onZmodem={(request) => startZmodem(tab, request)}
+                  onPointer={() => { if (tab.id !== activeTab) setActiveTab(tab.id); }}
+                />
+              );
+            }) : <div className="grid h-full place-items-center text-sm text-muted-foreground">{t("core.chooseHost")}</div>}
           </div>
           {snippetsOpen && (
             <aside className="flex w-60 shrink-0 flex-col border-l bg-muted/20">

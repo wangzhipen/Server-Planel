@@ -49,6 +49,10 @@ export interface TerminalPrefs {
   scrollback: number;
   lineHeight: number;
   font: string;
+  /** Web shells attach to a tmux session per tab, so a dropped connection comes back to it. */
+  persistent: boolean;
+  /** Ask before Enter sends a high-risk command (rm -rf /, mkfs, reboot…). */
+  confirmRisky: boolean;
 }
 
 export const terminalFonts: Record<string, { label: [string, string]; family: string }> = {
@@ -62,7 +66,7 @@ export const terminalFonts: Record<string, { label: [string, string]; family: st
 export const terminalPrefsKey = "server-panel-terminal-prefs-v1";
 export const terminalPrefsEvent = "server-panel:terminal-prefs";
 
-export const defaultTerminalPrefs: TerminalPrefs = { fontSize: 13, theme: "stone", copyOnSelect: false, autoReconnect: true, cursorStyle: "block", cursorBlink: true, scrollback: 10000, lineHeight: 1.2, font: "default" };
+export const defaultTerminalPrefs: TerminalPrefs = { fontSize: 13, theme: "stone", copyOnSelect: false, autoReconnect: true, cursorStyle: "block", cursorBlink: true, scrollback: 10000, lineHeight: 1.2, font: "default", persistent: false, confirmRisky: true };
 
 export function loadTerminalPrefs(): TerminalPrefs {
   const defaults = defaultTerminalPrefs;
@@ -75,7 +79,9 @@ export function loadTerminalPrefs(): TerminalPrefs {
     const scrollback = typeof stored.scrollback === "number" ? Math.min(100000, Math.max(1000, Math.round(stored.scrollback))) : defaults.scrollback;
     const lineHeight = typeof stored.lineHeight === "number" ? Math.min(1.8, Math.max(1, stored.lineHeight)) : defaults.lineHeight;
     const font = stored.font && terminalFonts[stored.font] ? stored.font : defaults.font;
-    return { ...defaults, ...stored, fontSize, theme, cursorStyle, scrollback, lineHeight, font };
+    const persistent = typeof stored.persistent === "boolean" ? stored.persistent : defaults.persistent;
+    const confirmRisky = typeof stored.confirmRisky === "boolean" ? stored.confirmRisky : defaults.confirmRisky;
+    return { ...defaults, ...stored, fontSize, theme, cursorStyle, scrollback, lineHeight, font, persistent, confirmRisky };
   } catch {
     return { ...defaults };
   }
