@@ -1,0 +1,181 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CheckCircle2, ChevronDown, ListChecks, Loader2, Square, X, XCircle } from "lucide-react";
+import { v8Api } from "@/api/v8";
+import { useToast } from "@/components/ui/toast";
+import { Progress } from "@/components/ui/progress";
+import { useI18n } from "@/i18n";
+import { statusLabel } from "@/i18n/status";
+import { desktopPost, isDesktop } from "@/lib/desktop";
+import { isActiveStatus, isFailedStatus, newlyFinished, toTrayTask, trayView, type TrayTask } from "@/lib/task-tray";
+import { cn } from "@/lib/utils";
+import { bilingualText, taskSourceLabel, taskTitle } from "@/pages/task-format";
+
+const POLL_MS = 5000;
+
+/**
+ * Bottom-right summary of long-running work from every module: what is still
+ * running, with progress and cancel, and what just finished. A finish is
+ * announced once, natively when the client window is in the background.
+ */
+export function TaskTray({ onNavigate, className }: { onNavigate: (path: string) => void; className?: string }) {
+  const { tx, t } = useI18n();
+  const { toast } = useToast();
+  const [tasks, setTasks] = useState<TrayTask[]>([]);
+  const [open, setOpen] = useState(false);
+  const [dismissed, setDismissed] = useState<ReadonlySet<string>>(() => new Set());
+  const [now, setNow] = useState(() => Date.now());
+  const [cancelling, setCancelling] = useState("");
+  const seenActive = useRef<Set<string> | null>(null);
+  const inFlight = useRef<AbortController | null>(null);
+
+  const announce = useCallback((task: TrayTask) => {
+    const failed = isFailedStatus(task.status);
+    const cancelled = task.status === "cancelled";
+    const title = failed ? tx("任务失败：{name}", "Task failed: {name}", { name: taskTitle(task.name) }) : cancelled ? tx("任务已取消：{name}", "Task cancelled: {name}", { name: taskTitle(task.name) }) : tx("任务完成：{name}", "Task done: {name}", { name: taskTitle(task.name) });
+    const body = bilingualText(failed ? task.errorMessage || task.message || "" : task.message || "");
+    const background = typeof document !== "undefined" && (document.hidden || !document.hasFocus());
+    if (isDesktop() && background) desktopPost({ t: "notify", title, body, severity: failed ? "critical" : "info", path: `/tasks?task=${encodeURIComponent(task.id)}`, tag: `task:${task.id}` });
+    else toast(title, body || undefined);
+  }, [toast, tx]);
+
+  const load = useCallback(async () => {
+    inFlight.current?.abort();
+    const controller = new AbortController();
+    inFlight.current = controller;
+    try {
+      const response = await v8Api.listTasks({ signal: controller.signal, query: { limit: 30 } } as Parameters<typeof v8Api.listTasks>[0]);
+      if (controller.signal.aborted || !response?.success) return;
+      const next = (response.tasks || []).map((item) => toTrayTask(item as Record<string, unknown>)).filter((item): item is TrayTask => Boolean(item));
+      // The first load only learns what is running; nothing is announced.
+      if (seenActive.current) newlyFinished(seenActive.current, next).forEach(announce);
+      seenActive.current = new Set(next.filter((item) => isActiveStatus(item.status)).map((item) => item.id));
+      setTasks(next);
+      setNow(Date.now());
+    } catch {
+      /* Offline or signed out: keep what is shown. */
+    } finally {
+      if (inFlight.current === controller) inFlight.current = null;
+    }
+  }, [announce]);
+
+  useEffect(() => {
+    void load();
+    return () => inFlight.current?.abort();
+  }, [load]);
+
+  // Task events refresh at once (bundled); polling covers a dropped event stream.
+  useEffect(() => {
+    let timer = 0;
+    const onEvent = (event: Event) => {
+      const type = (event as CustomEvent<{ type?: string }>).detail?.type || "";
+      if (!type.startsWith("task.")) return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => void load(), 400);
+    };
+    window.addEventListener("server-panel:runtime-event", onEvent);
+    return () => {
+      window.removeEventListener("server-panel:runtime-event", onEvent);
+      window.clearTimeout(timer);
+    };
+  }, [load]);
+
+  const view = useMemo(() => trayView(tasks, dismissed, now), [tasks, dismissed, now]);
+  const busy = view.active.length > 0;
+  useEffect(() => {
+    if (!busy && !view.recent.length) return;
+    const timer = window.setInterval(() => (busy ? void load() : setNow(Date.now())), busy ? POLL_MS : 30_000);
+    return () => window.clearInterval(timer);
+  }, [busy, view.recent.length, load]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setOpen(false); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+
+  async function cancel(task: TrayTask) {
+    setCancelling(task.id);
+    try {
+      await v8Api.cancelTask(task.id);
+      await load();
+    } catch {
+      toast(tx("取消失败", "Could not cancel"), tx("任务可能已经结束，请到任务中心查看", "It may have finished already; see the task center"));
+    } finally {
+      setCancelling("");
+    }
+  }
+
+  if (!busy && !view.recent.length) return null;
+  const failures = view.recent.filter((task) => isFailedStatus(task.status)).length;
+  const openTask = (task: TrayTask) => {
+    setOpen(false);
+    onNavigate(`/tasks?task=${encodeURIComponent(task.id)}`);
+  };
+  const dismissAll = () => {
+    setDismissed((current) => new Set([...current, ...view.recent.map((task) => task.id)]));
+    if (!busy) setOpen(false);
+  };
+
+  return (
+    <div className={cn("pointer-events-none fixed bottom-4 right-[5.5rem] z-40 flex max-w-[calc(100vw-7rem)] flex-col items-end gap-2 max-md:bottom-20", className)} data-task-tray>
+      {open && (
+        <div role="dialog" aria-label={tx("后台任务", "Background tasks")} className="pointer-events-auto w-[min(24rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border bg-card shadow-2xl">
+          <div className="flex items-center justify-between border-b px-4 py-2.5">
+            <span className="text-sm font-semibold">{tx("后台任务", "Background tasks")}</span>
+            <div className="flex items-center gap-1">
+              <button type="button" className="rounded-md px-2 py-1 text-xs text-primary hover:bg-accent" onClick={() => { setOpen(false); onNavigate("/tasks"); }}>{tx("任务中心", "Task center")}</button>
+              <button type="button" aria-label={tx("收起", "Collapse")} className="rounded-md p-1 text-muted-foreground hover:bg-accent" onClick={() => setOpen(false)}><ChevronDown className="h-4 w-4" /></button>
+            </div>
+          </div>
+          <ul className="max-h-[min(60vh,28rem)] divide-y overflow-y-auto">
+            {view.active.map((task) => (
+              <li key={task.id} className="space-y-1.5 px-4 py-3">
+                <div className="flex items-start gap-2">
+                  <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-primary" />
+                  <button type="button" className="min-w-0 flex-1 text-left" onClick={() => openTask(task)}>
+                    <p className="truncate text-sm font-medium hover:underline">{taskTitle(task.name)}</p>
+                    <p className="truncate text-xs text-muted-foreground">{taskSourceLabel(task.source)} · {statusLabel(task.status, t)}{task.message ? ` · ${bilingualText(task.message)}` : ""}</p>
+                  </button>
+                  {task.status !== "cancelling" && (
+                    <button type="button" aria-label={tx("取消任务", "Cancel task")} title={tx("取消任务", "Cancel task")} disabled={cancelling === task.id} className="rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-destructive disabled:opacity-50" onClick={() => void cancel(task)}>
+                      {cancelling === task.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Square className="h-3.5 w-3.5" />}
+                    </button>
+                  )}
+                </div>
+                {task.progress !== undefined && <div className="flex items-center gap-2 pl-6"><Progress value={task.progress} className="h-1.5 flex-1" /><span className="num w-9 text-right text-xs text-muted-foreground">{task.progress}%</span></div>}
+              </li>
+            ))}
+            {view.recent.map((task) => {
+              const failed = isFailedStatus(task.status);
+              return (
+                <li key={task.id} className="flex items-start gap-2 px-4 py-3">
+                  {failed ? <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" /> : task.status === "cancelled" ? <Square className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" /> : <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" />}
+                  <button type="button" className="min-w-0 flex-1 text-left" onClick={() => openTask(task)}>
+                    <p className="truncate text-sm hover:underline">{taskTitle(task.name)}</p>
+                    <p className={cn("line-clamp-2 text-xs", failed ? "text-destructive" : "text-muted-foreground")}>{taskSourceLabel(task.source)} · {statusLabel(task.status, t)}{(failed ? task.errorMessage || task.message : task.message) ? ` · ${bilingualText((failed ? task.errorMessage || task.message : task.message) || "")}` : ""}</p>
+                  </button>
+                  <button type="button" aria-label={tx("移除", "Dismiss")} className="rounded-md p-1 text-muted-foreground hover:bg-accent" onClick={() => setDismissed((current) => new Set([...current, task.id]))}><X className="h-3.5 w-3.5" /></button>
+                </li>
+              );
+            })}
+          </ul>
+          {view.recent.length > 0 && <button type="button" className="w-full border-t px-4 py-2 text-left text-xs text-muted-foreground hover:bg-accent" onClick={dismissAll}>{tx("清除已结束的任务", "Clear finished")}</button>}
+        </div>
+      )}
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        className={cn("pointer-events-auto flex items-center gap-2 rounded-full border bg-background/95 px-3.5 py-2 text-xs font-medium shadow-lg backdrop-blur transition hover:border-primary/40", failures > 0 && !busy && "border-destructive/50 text-destructive")}
+      >
+        {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" /> : failures ? <XCircle className="h-3.5 w-3.5" /> : <ListChecks className="h-3.5 w-3.5 text-success" />}
+        {busy
+          ? tx("{n} 个任务进行中", "{n} running", { n: view.active.length })
+          : failures
+            ? tx("{n} 个任务失败", "{n} failed", { n: failures })
+            : tx("{n} 个任务已完成", "{n} done", { n: view.recent.length })}
+      </button>
+    </div>
+  );
+}

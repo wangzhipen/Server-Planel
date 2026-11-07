@@ -6,6 +6,7 @@ import { AIFloating } from "@/components/ai-floating";
 import { NAV_GROUPS, Sidebar } from "@/components/sidebar";
 import { RuntimeContractBanner } from "@/components/runtime-contract-banner";
 import { SlowRequestIndicator } from "@/components/slow-request-indicator";
+import { TaskTray } from "@/components/task-tray";
 import { Button } from "@/components/ui/button";
 import { useI18n, localize } from "@/i18n";
 import { useAppStore } from "@/stores/app-store";
@@ -367,7 +368,7 @@ export function WorkbenchLayout({
       hostScoped={hostScoped}
       modules={workspaceModules}
       onNavigate={onNavigate}
-      floating={<><AIFloating open={aiOpen} onOpenChange={setAiOpen} context={aiContextFromPath(activePath, activeRoute)} source={activePath} onOpenPage={() => onNavigate("/ai")} hidden={activeRoute === "ai"} /><SlowRequestIndicator /></>}
+      floating={<><AIFloating open={aiOpen} onOpenChange={setAiOpen} context={aiContextFromPath(activePath, activeRoute)} source={activePath} onOpenPage={() => onNavigate("/ai")} hidden={activeRoute === "ai"} /><SlowRequestIndicator /><TaskTray onNavigate={onNavigate} /></>}
     />;
   }
 
@@ -426,6 +427,7 @@ export function WorkbenchLayout({
       </div>
       <AIFloating open={aiOpen} onOpenChange={setAiOpen} context={aiContextFromPath(activePath, activeRoute)} source={activePath} onOpenPage={() => onNavigate("/ai")} hidden={activeRoute === "ai"} />
       <SlowRequestIndicator />
+      <TaskTray onNavigate={onNavigate} />
       <div className="sr-only" aria-live="polite">{activeHost ? localize("当前主机 {name}", "Current host {name}", { name: activeHost.name || activeHost.address }) : localize("未选择主机", "No host selected")}</div>
     </div>
   );

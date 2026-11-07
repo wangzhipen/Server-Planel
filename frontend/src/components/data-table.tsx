@@ -1,0 +1,398 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Columns3, Download, Search, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Popover } from "@/components/ui/popover";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Pager } from "@/components/ui/pager";
+import { QueryState } from "@/components/ui/states";
+import { useI18n } from "@/i18n";
+import { cn } from "@/lib/utils";
+import {
+  PAGE_SIZES,
+  clampWidth,
+  csvFileName,
+  defaultPrefs,
+  loadPrefs,
+  matchesQuery,
+  nextSort,
+  pruneSelection,
+  savePrefs,
+  sortRows,
+  toCsv,
+  type SortState,
+  type SortValue,
+  type TablePrefs,
+} from "@/lib/data-table";
+
+export type DataColumn<T> = {
+  key: string;
+  header: string;
+  cell: (row: T) => ReactNode;
+  /** Makes the column sortable; also the default for search and export. */
+  value?: (row: T) => SortValue;
+  /** Text for CSV export when it differs from value. */
+  csv?: (row: T) => unknown;
+  width?: number;
+  align?: "left" | "right" | "center";
+  /** Columns that cannot be hidden: the name, usually. */
+  required?: boolean;
+  defaultHidden?: boolean;
+  className?: string;
+};
+
+export type DataTableProps<T> = {
+  /** Remembers hidden columns, widths, sort and page size under this name. */
+  id: string;
+  columns: DataColumn<T>[];
+  rows: readonly T[] | undefined;
+  rowKey: (row: T) => string;
+  loading?: boolean;
+  error?: unknown;
+  onRetry?: () => void;
+  emptyTitle?: string;
+  emptyHint?: ReactNode;
+  emptyAction?: ReactNode;
+  /** Shows a search box; the text searched is the row's column values unless given. */
+  searchable?: boolean;
+  searchPlaceholder?: string;
+  searchText?: (row: T) => string;
+  /** Filters and other controls left of the search box. */
+  toolbar?: ReactNode;
+  /** Buttons at the right end of the toolbar. */
+  actions?: ReactNode;
+  /** Makes rows selectable; the bar shows these actions for the selected rows. */
+  bulkActions?: (selected: T[], clear: () => void) => ReactNode;
+  onRowClick?: (row: T) => void;
+  /** The row whose details are open, highlighted. */
+  activeKey?: string;
+  rowClassName?: (row: T) => string | undefined;
+  /** Base name of the exported CSV; no export button without it. */
+  exportName?: string;
+  initialSort?: SortState;
+  /** Rows per page; false shows every row (for short lists). */
+  paged?: boolean;
+  className?: string;
+};
+
+/**
+ * The list every page uses: sort by clicking a header, search, hide and resize
+ * columns, select rows for batch actions, page through, export CSV. What the
+ * user set up is remembered per table.
+ */
+export function DataTable<T>({
+  id,
+  columns,
+  rows,
+  rowKey,
+  loading = false,
+  error,
+  onRetry,
+  emptyTitle,
+  emptyHint,
+  emptyAction,
+  searchable = true,
+  searchPlaceholder,
+  searchText,
+  toolbar,
+  actions,
+  bulkActions,
+  onRowClick,
+  activeKey,
+  rowClassName,
+  exportName,
+  initialSort = null,
+  paged = true,
+  className,
+}: DataTableProps<T>) {
+  const { tx } = useI18n();
+  const columnKeys = useMemo(() => columns.map((column) => column.key), [columns]);
+  const fallback = useMemo(() => defaultPrefs(columns.filter((column) => column.defaultHidden).map((column) => column.key), initialSort), [columns, initialSort]);
+  const [prefs, setPrefs] = useState<TablePrefs>(() => loadPrefs(id, columnKeys, fallback));
+  const update = useCallback((change: (current: TablePrefs) => TablePrefs) => {
+    setPrefs((current) => {
+      const next = change(current);
+      savePrefs(id, next);
+      return next;
+    });
+  }, [id]);
+
+  const [query, setQuery] = useState("");
+  const [offset, setOffset] = useState(0);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
+  const [columnsOpen, setColumnsOpen] = useState(false);
+
+  const visible = columns.filter((column) => !prefs.hidden.includes(column.key) || column.required);
+  const columnByKey = useMemo(() => new Map(columns.map((column) => [column.key, column])), [columns]);
+
+  const allRows = useMemo(() => rows || [], [rows]);
+  const textOf = useCallback((row: T) => {
+    if (searchText) return searchText(row);
+    return columns.map((column) => {
+      const value = column.csv ? column.csv(row) : column.value?.(row);
+      return value === null || value === undefined ? "" : String(value);
+    }).join(" ");
+  }, [columns, searchText]);
+  const filtered = useMemo(() => (query.trim() ? allRows.filter((row) => matchesQuery(textOf(row), query)) : [...allRows]), [allRows, query, textOf]);
+  const sorted = useMemo(() => {
+    const sortColumn = prefs.sort ? columnByKey.get(prefs.sort.key) : undefined;
+    if (!sortColumn?.value) return filtered;
+    return sortRows(filtered, prefs.sort, (row) => sortColumn.value?.(row));
+  }, [filtered, prefs.sort, columnByKey]);
+
+  // Back to the first page when the search changes; stay in range when rows go away.
+  useEffect(() => setOffset(0), [query]);
+  const pageSize = paged ? prefs.pageSize : Math.max(1, sorted.length);
+  const start = offset >= sorted.length ? Math.max(0, Math.floor((sorted.length - 1) / pageSize) * pageSize) : offset;
+  const page = paged ? sorted.slice(start, start + pageSize) : sorted;
+
+  // Selection only keeps rows that still exist.
+  const keys = useMemo(() => allRows.map(rowKey), [allRows, rowKey]);
+  useEffect(() => setSelected((current) => pruneSelection(current, keys)), [keys]);
+  const selectedRows = useMemo(() => allRows.filter((row) => selected.has(rowKey(row))), [allRows, selected, rowKey]);
+  const pageKeys = page.map(rowKey);
+  const pageAllSelected = pageKeys.length > 0 && pageKeys.every((key) => selected.has(key));
+  const pageSomeSelected = pageKeys.some((key) => selected.has(key));
+  const clear = useCallback(() => setSelected(new Set()), []);
+  const toggle = (key: string) => setSelected((current) => {
+    const next = new Set(current);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    return next;
+  });
+  const togglePage = () => setSelected((current) => {
+    const next = new Set(current);
+    if (pageAllSelected) pageKeys.forEach((key) => next.delete(key));
+    else pageKeys.forEach((key) => next.add(key));
+    return next;
+  });
+
+  function exportCsv() {
+    const exported = visible;
+    const body = sorted.map((row) => exported.map((column) => (column.csv ? column.csv(row) : column.value?.(row))));
+    const blob = new Blob([toCsv(exported.map((column) => column.header), body)], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = csvFileName(exportName || id);
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  // Dragging a header's right edge resizes the column.
+  const resizing = useRef<{ key: string; startX: number; startWidth: number } | null>(null);
+  function startResize(event: ReactPointerEvent<HTMLSpanElement>, key: string) {
+    event.preventDefault();
+    event.stopPropagation();
+    const header = (event.currentTarget.parentElement as HTMLElement | null)?.getBoundingClientRect();
+    resizing.current = { key, startX: event.clientX, startWidth: header?.width || prefs.widths[key] || 160 };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+  function moveResize(event: ReactPointerEvent<HTMLSpanElement>) {
+    const state = resizing.current;
+    if (!state) return;
+    const width = clampWidth(state.startWidth + event.clientX - state.startX);
+    setPrefs((current) => ({ ...current, widths: { ...current.widths, [state.key]: width } }));
+  }
+  function endResize(event: ReactPointerEvent<HTMLSpanElement>) {
+    if (!resizing.current) return;
+    resizing.current = null;
+    event.currentTarget.releasePointerCapture(event.pointerId);
+    setPrefs((current) => {
+      savePrefs(id, current);
+      return current;
+    });
+  }
+
+  function rowKeyDown(event: KeyboardEvent<HTMLTableRowElement>, row: T) {
+    if (event.target !== event.currentTarget) return;
+    if (event.key === "Enter" && onRowClick) {
+      event.preventDefault();
+      onRowClick(row);
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const sibling = event.key === "ArrowDown" ? event.currentTarget.nextElementSibling : event.currentTarget.previousElementSibling;
+      (sibling as HTMLElement | null)?.focus();
+    } else if (event.key === " " && bulkActions) {
+      event.preventDefault();
+      toggle(rowKey(row));
+    }
+  }
+
+  const hideable = columns.filter((column) => !column.required);
+  const empty = allRows.length === 0;
+
+  return (
+    <div className={cn("space-y-3", className)} data-table={id}>
+      <div className="flex flex-wrap items-center gap-2">
+        {toolbar}
+        {searchable && (
+          <label className="relative min-w-[12rem] flex-1 sm:max-w-xs">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => { if (event.key === "Escape" && query) { event.stopPropagation(); setQuery(""); } }}
+              placeholder={searchPlaceholder || tx("搜索", "Search")}
+              aria-label={searchPlaceholder || tx("搜索", "Search")}
+              className="h-9 w-full rounded-md border border-input bg-card pl-9 pr-8 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+            {query && <button type="button" aria-label={tx("清除搜索", "Clear search")} className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground" onClick={() => setQuery("")}><X className="h-3.5 w-3.5" /></button>}
+          </label>
+        )}
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {actions}
+          {hideable.length > 0 && (
+            <Popover
+              open={columnsOpen}
+              onOpenChange={setColumnsOpen}
+              trigger={<Button type="button" size="sm" variant="outline" aria-label={tx("显示的列", "Columns")} title={tx("显示的列", "Columns")} onClick={() => setColumnsOpen((open) => !open)}><Columns3 className="h-4 w-4" /></Button>}
+              className="w-56 p-2"
+            >
+              <p className="px-2 pb-1 text-xs font-medium text-muted-foreground">{tx("显示的列", "Columns")}</p>
+              {hideable.map((column) => {
+                const shown = !prefs.hidden.includes(column.key);
+                const last = shown && visible.length <= 1;
+                return (
+                  <label key={column.key} className={cn("flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent", last && "opacity-60")}>
+                    <input type="checkbox" checked={shown} disabled={last} onChange={() => update((current) => ({ ...current, hidden: shown ? [...current.hidden, column.key] : current.hidden.filter((key) => key !== column.key) }))} />
+                    {column.header}
+                  </label>
+                );
+              })}
+              <button type="button" className="mt-1 w-full rounded-md px-2 py-1.5 text-left text-xs text-muted-foreground hover:bg-accent hover:text-foreground" onClick={() => update(() => fallback)}>{tx("恢复默认列、宽度和排序", "Reset columns, widths and sort")}</button>
+            </Popover>
+          )}
+          {exportName !== undefined && (
+            <Button type="button" size="sm" variant="outline" disabled={sorted.length === 0} onClick={exportCsv} title={tx("导出当前筛选结果为 CSV", "Export the filtered rows as CSV")}>
+              <Download className="h-4 w-4" />{tx("导出", "Export")}
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {bulkActions && selectedRows.length > 0 && (
+        <div role="region" aria-label={tx("批量操作", "Batch actions")} className="flex flex-wrap items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
+          <span className="font-medium">{tx("已选 {count} 项", "{count} selected", { count: selectedRows.length })}</span>
+          {selectedRows.length < sorted.length && <button type="button" className="text-xs text-primary hover:underline" onClick={() => setSelected(new Set(sorted.map(rowKey)))}>{tx("选择全部 {count} 项", "Select all {count}", { count: sorted.length })}</button>}
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            {bulkActions(selectedRows, clear)}
+            <Button type="button" size="sm" variant="ghost" onClick={clear}>{tx("取消选择", "Clear")}</Button>
+          </div>
+        </div>
+      )}
+
+      <QueryState loading={loading} error={error} empty={empty} onRetry={onRetry} emptyTitle={emptyTitle} emptyHint={emptyHint} emptyAction={emptyAction}>
+        {sorted.length === 0 ? (
+          <div className="rounded-lg border border-dashed py-8 text-center text-sm text-muted-foreground">
+            {tx("没有符合条件的结果", "No matching rows")}
+            {query && <button type="button" className="ml-2 text-primary hover:underline" onClick={() => setQuery("")}>{tx("清除搜索", "Clear search")}</button>}
+          </div>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                {bulkActions && (
+                  <TableHead className="w-10 px-3">
+                    <input
+                      type="checkbox"
+                      aria-label={tx("选择本页", "Select this page")}
+                      checked={pageAllSelected}
+                      ref={(input) => { if (input) input.indeterminate = pageSomeSelected && !pageAllSelected; }}
+                      onChange={togglePage}
+                    />
+                  </TableHead>
+                )}
+                {visible.map((column) => {
+                  const sortable = Boolean(column.value);
+                  const direction = prefs.sort?.key === column.key ? prefs.sort.direction : undefined;
+                  const width = prefs.widths[column.key] || column.width;
+                  return (
+                    <TableHead
+                      key={column.key}
+                      style={width ? { width, minWidth: width, maxWidth: width } : undefined}
+                      className={cn("relative select-none", column.align === "right" && "text-right", column.align === "center" && "text-center")}
+                      aria-sort={direction ? (direction === "asc" ? "ascending" : "descending") : undefined}
+                    >
+                      {sortable ? (
+                        <button type="button" className={cn("inline-flex max-w-full items-center gap-1 hover:text-foreground", direction && "text-foreground")} onClick={() => update((current) => ({ ...current, sort: nextSort(current.sort, column.key) }))}>
+                          <span className="truncate">{column.header}</span>
+                          {direction === "asc" ? <ArrowUp className="h-3 w-3 shrink-0" /> : direction === "desc" ? <ArrowDown className="h-3 w-3 shrink-0" /> : <ArrowUpDown className="h-3 w-3 shrink-0 opacity-40" />}
+                        </button>
+                      ) : <span className="truncate">{column.header}</span>}
+                      <span
+                        role="separator"
+                        aria-orientation="vertical"
+                        aria-label={tx("拖动调整列宽", "Drag to resize")}
+                        className="absolute right-0 top-1/4 h-1/2 w-1.5 cursor-col-resize rounded bg-transparent hover:bg-primary/40"
+                        onPointerDown={(event) => startResize(event, column.key)}
+                        onPointerMove={moveResize}
+                        onPointerUp={endResize}
+                        onPointerCancel={endResize}
+                        onDoubleClick={() => update((current) => { const widths = { ...current.widths }; delete widths[column.key]; return { ...current, widths }; })}
+                      />
+                    </TableHead>
+                  );
+                })}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {page.map((row) => {
+                const key = rowKey(row);
+                const checked = selected.has(key);
+                return (
+                  <TableRow
+                    key={key}
+                    tabIndex={onRowClick ? 0 : undefined}
+                    aria-selected={bulkActions ? checked : undefined}
+                    data-active={activeKey === key || undefined}
+                    className={cn(onRowClick && "cursor-pointer focus-visible:bg-accent/60 focus-visible:outline-none", activeKey === key && "bg-primary/5", checked && "bg-primary/5", rowClassName?.(row))}
+                    onClick={onRowClick ? (event) => {
+                      // Clicks on the row's own buttons, links and inputs are theirs.
+                      if ((event.target as HTMLElement).closest("a,button,input,select,textarea,label,[role=menuitem]")) return;
+                      if (window.getSelection()?.toString()) return;
+                      onRowClick(row);
+                    } : undefined}
+                    onKeyDown={(event) => rowKeyDown(event, row)}
+                  >
+                    {bulkActions && (
+                      <TableCell className="w-10 px-3">
+                        <input type="checkbox" aria-label={tx("选择", "Select")} checked={checked} onChange={() => toggle(key)} />
+                      </TableCell>
+                    )}
+                    {visible.map((column) => {
+                      const width = prefs.widths[column.key] || column.width;
+                      return (
+                        <TableCell
+                          key={column.key}
+                          style={width ? { width, minWidth: width, maxWidth: width } : undefined}
+                          className={cn(width && "truncate", column.align === "right" && "text-right", column.align === "center" && "text-center", column.className)}
+                        >
+                          {column.cell(row)}
+                        </TableCell>
+                      );
+                    })}
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        )}
+        {paged && sorted.length > 0 && (
+          <div className="flex flex-wrap items-center justify-end gap-3">
+            {sorted.length > PAGE_SIZES[0] && (
+              <label className="flex items-center gap-1.5 pt-3 text-xs text-muted-foreground">
+                {tx("每页", "Per page")}
+                <select value={prefs.pageSize} onChange={(event) => { const size = Number(event.target.value); update((current) => ({ ...current, pageSize: size })); setOffset(0); }} className="h-8 rounded-md border border-input bg-card px-2 text-xs">
+                  {PAGE_SIZES.map((size) => <option key={size} value={size}>{size}</option>)}
+                </select>
+              </label>
+            )}
+            <Pager offset={start} limit={pageSize} total={sorted.length} onChange={setOffset} />
+          </div>
+        )}
+      </QueryState>
+    </div>
+  );
+}

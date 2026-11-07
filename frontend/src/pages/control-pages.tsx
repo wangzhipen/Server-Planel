@@ -601,7 +601,8 @@ export function ProductTasksPage({ compact = false }: { compact?: boolean } = {}
       .sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")))
       .filter((item) => !needle || `${taskTitle(value(item, "name", "id"))} ${value(item, "name")} ${value(item, "message")} ${hostNames.get(String(item.hostId)) || ""}`.toLowerCase().includes(needle));
   }, [tasks.data, query, hostNames]);
-  const [selectedId, setSelectedId] = useState("");
+  // The task tray links here with ?task=<id>.
+  const [selectedId, setSelectedId] = useState(() => new URLSearchParams(window.location.search).get("task") || "");
   const detail = useV8Query(
     (signal) =>
       selectedId

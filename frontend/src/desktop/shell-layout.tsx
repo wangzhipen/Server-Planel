@@ -12,6 +12,7 @@ import { PreferenceEffects, useFiringAlerts } from "@/components/preference-effe
 import { PageBarSlotContext } from "@/components/page-bar-actions";
 import { NAV_GROUPS } from "@/components/sidebar";
 import { SlowRequestIndicator } from "@/components/slow-request-indicator";
+import { TaskTray } from "@/components/task-tray";
 import { initials, useShellSession } from "@/hooks/use-shell-session";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n } from "@/i18n";
@@ -677,6 +678,7 @@ export function MainLayout({
       <PreferenceEffects alerts={firingAlerts} onNavigate={onNavigate} />
       <AIFloating open={aiOpen} onOpenChange={setAiOpen} context={aiContextFromPath(activePath, activeRoute)} source={activePath} onOpenPage={() => onNavigate("/ai")} hidden={activeRoute === "ai"} />
       <SlowRequestIndicator />
+      <TaskTray onNavigate={onNavigate} className="bottom-9 max-md:bottom-9" />
       <ClientSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
       <ShellExtras hostId={hostScoped ? activeHostId : undefined} hostName={hostScoped && activeHost ? activeHost.name || activeHost.address : undefined} />
       <ShortcutSheet open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
