@@ -1,5 +1,5 @@
 const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["./qrcode.js","./react-vendor.js"])))=>i.map(i=>d[i]);
-import{U as O,u as C,bk as D,C as E,a as M,b as P,c as T,d as R,B as y,L as $,S as q,i as L,b$ as v,ai as B,bM as z,Q as N,_ as U,c0 as H,c1 as Q,v as I}from"../index.js";import{r as l,j as e}from"./react-vendor.js";import{K as _}from"./key-round.js";import{C as F}from"./copy.js";/**
+import{U as O,u as C,bk as D,C as E,a as M,b as P,c as T,d as R,B as y,L as $,S as q,i as L,c0 as v,ai as B,bM as z,Q as N,_ as U,c1 as H,c2 as Q,v as I}from"../index.js";import{r as l,j as e}from"./react-vendor.js";import{K as _}from"./key-round.js";import{C as F}from"./copy.js";/**
  * @license lucide-react v0.468.0 - ISC
  *
  * This source code is licensed under the ISC license.
