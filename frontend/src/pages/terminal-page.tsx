@@ -31,6 +31,7 @@ import {
   FolderOpen,
 } from "lucide-react";
 import { BatchExecDialog, RecordingsDialog } from "@/pages/terminal-extras";
+import { SnippetSidebar } from "@/pages/terminal-snippets";
 import { isDesktop } from "@/lib/desktop";
 import { TERMINAL_HANDOFF_EVENT, TERMINAL_HANDOFF_CANCEL_EVENT, handoffKey, newRelayId, saveLiveSessions, storeHandoff, takeHandoff, takeLiveSessions, type HandoffRequest } from "@/lib/terminal-handoff";
 
@@ -86,20 +87,6 @@ function requireSuccess<T extends { success?: boolean }>(response: T, message: s
 }
 
 export { terminalThemes, loadTerminalPrefs, type TerminalPrefs } from "@/lib/terminal-prefs";
-
-const snippetsKey = "server-panel-terminal-snippets-v1";
-
-type Snippet = { name: string; command: string };
-const defaultSnippets = (tx: Tx): Snippet[] => [
-  { name: tx("系统负载", "Load"), command: "uptime" },
-  { name: tx("资源占用 Top", "Top processes"), command: "top -bn1 | head -20" },
-  { name: tx("磁盘空间", "Disk usage"), command: "df -h" },
-  { name: tx("内存", "Memory"), command: "free -m" },
-  { name: tx("监听端口", "Listening ports"), command: "ss -lntp" },
-  { name: tx("失败的服务", "Failed services"), command: "systemctl --failed" },
-  { name: tx("最近错误日志", "Recent errors"), command: "journalctl -p err -n 50 --no-pager" },
-  { name: tx("Docker 容器", "Docker containers"), command: "docker ps -a" },
-];
 
 async function readClipboard(): Promise<string | null> {
   if (!navigator.clipboard?.readText || !window.isSecureContext) return null;
@@ -791,15 +778,6 @@ export function TerminalPage({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteText, setPasteText] = useState("");
-  const [snippets, setSnippets] = useState<Snippet[]>(() => {
-    try {
-      const stored = JSON.parse(window.localStorage.getItem(snippetsKey) || "null") as Snippet[] | null;
-      return Array.isArray(stored) ? stored : defaultSnippets(tx);
-    } catch {
-      return defaultSnippets(tx);
-    }
-  });
-  const [snippetDraft, setSnippetDraft] = useState({ name: "", command: "" });
   const handles = useRef(new Map<string, SessionHandle | null>());
   const frameRef = useRef<HTMLDivElement | null>(null);
   const keepShells = useRef(false);
@@ -890,13 +868,6 @@ export function TerminalPage({
     window.addEventListener(terminalPrefsEvent, onChange);
     return () => window.removeEventListener(terminalPrefsEvent, onChange);
   }, []);
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(snippetsKey, JSON.stringify(snippets));
-    } catch {
-      /* snippets are optional */
-    }
-  }, [snippets]);
   // A different host starts from a single fresh session.
   const previousHost = useRef(hostId);
   useEffect(() => {
@@ -1033,11 +1004,6 @@ export function TerminalPage({
     setPasteText("");
     setPasteOpen(false);
   }
-  function addSnippet() {
-    if (!snippetDraft.command.trim()) return;
-    setSnippets((items) => [...items, { name: snippetDraft.name.trim() || snippetDraft.command.trim().slice(0, 24), command: snippetDraft.command.trim() }]);
-    setSnippetDraft({ name: "", command: "" });
-  }
   const connected = Boolean(activeState?.connected);
   const iconButton = "h-8 w-8";
 
@@ -1098,7 +1064,7 @@ export function TerminalPage({
         <div className="flex flex-col justify-between gap-3 md:flex-row md:items-end">
           <div>
             <p className="text-2xl font-semibold tracking-tight">{t("nav.terminal.label")}</p>
-            <p className="mt-1 text-sm text-muted-foreground">{tx("多标签交互式终端：复制粘贴、字号与主题、搜索、快捷命令、导出日志、断线自动重连。", "Tabbed interactive terminal with copy/paste, font size and themes, search, snippets, log export and auto-reconnect.")}</p>
+            <p className="mt-1 text-sm text-muted-foreground">{tx("多标签交互式终端：分屏与广播输入、持久会话、快捷命令与脚本库、高危命令确认、搜索、导出日志、断线自动重连。", "Tabbed interactive terminal: split view and broadcast input, persistent sessions, snippets and the script library, high-risk command checks, search, log export and auto-reconnect.")}</p>
           </div>
           <PageBarActions>
             {!preferredHostId && (
@@ -1233,27 +1199,7 @@ export function TerminalPage({
               );
             }) : <div className="grid h-full place-items-center text-sm text-muted-foreground">{t("core.chooseHost")}</div>}
           </div>
-          {snippetsOpen && (
-            <aside className="flex w-60 shrink-0 flex-col border-l bg-muted/20">
-              <p className="border-b px-3 py-2 text-xs font-medium">{tx("快捷命令", "Snippets")}<span className="ml-1 font-normal text-muted-foreground">{tx("（点击插入，Shift+点击直接执行）", "(click inserts, Shift+click runs)")}</span></p>
-              <div className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2">
-                {snippets.map((item, index) => (
-                  <div key={`${item.name}-${index}`} className="group flex items-start gap-1 rounded-md px-2 py-1.5 hover:bg-background">
-                    <button type="button" className="min-w-0 flex-1 text-left" onClick={(event) => current?.send(item.command + (event.shiftKey ? "\r" : ""))} disabled={!connected}>
-                      <span className="block truncate text-xs font-medium">{item.name}</span>
-                      <code className="block truncate text-[11px] text-muted-foreground">{item.command}</code>
-                    </button>
-                    <button type="button" className="rounded p-0.5 text-destructive opacity-0 group-hover:opacity-100" aria-label={tx("删除", "Delete")} onClick={() => setSnippets((items) => items.filter((_, position) => position !== index))}><Trash2 className="h-3 w-3" /></button>
-                  </div>
-                ))}
-              </div>
-              <div className="space-y-1.5 border-t p-2">
-                <input value={snippetDraft.name} onChange={(event) => setSnippetDraft((value) => ({ ...value, name: event.target.value }))} placeholder={tx("名称", "Name")} className="h-7 w-full rounded border bg-background px-2 text-xs" />
-                <input value={snippetDraft.command} onChange={(event) => setSnippetDraft((value) => ({ ...value, command: event.target.value }))} onKeyDown={(event) => { if (event.key === "Enter") addSnippet(); }} placeholder={tx("命令", "Command")} className="h-7 w-full rounded border bg-background px-2 font-mono text-xs" />
-                <div className="flex gap-1"><Button size="sm" className="h-7 flex-1 text-xs" onClick={addSnippet} disabled={!snippetDraft.command.trim()}><Plus className="h-3 w-3" />{tx("添加", "Add")}</Button><Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setSnippets(defaultSnippets(tx))} title={tx("恢复默认", "Reset")}><RefreshCw className="h-3 w-3" /></Button></div>
-              </div>
-            </aside>
-          )}
+          {snippetsOpen && <SnippetSidebar hostId={activeState?.hostId || hostId || undefined} isAdmin={isAdmin} connected={connected} onSend={(text) => current?.send(text)} />}
         </div>
         {/* Phones have no Esc, Tab, Ctrl or arrow keys: tap them here. The
             buttons never take focus, so the soft keyboard stays open. */}

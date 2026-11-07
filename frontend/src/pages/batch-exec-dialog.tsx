@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { BookMarked, Layers, ListTree, Loader2, Play, Save, Trash2 } from "lucide-react";
 import { appPath } from "@/app/routes";
 import { v8Api } from "@/api/v8";
+import { hostGroupApi, type HostTag } from "@/api/account";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -15,7 +16,7 @@ type HostRow = { id: string; name?: string; address?: string; enabled?: boolean;
 type BatchResult = { hostId: string; hostName: string; state: "queued" | "running" | "success" | "failed" | "cancelled"; exitCode: number; output?: string; error?: string; durationMs: number };
 type Batch = { id: string; command: string; root?: boolean; done: boolean; cancelled?: boolean; results: BatchResult[]; script?: string; wave?: number; waves?: number; paused?: boolean; pauseReason?: "canary" | "failures"; failurePercent?: number };
 type ScriptParam = { name: string; label?: string; default?: string };
-type Script = { id: string; name: string; description?: string; body: string; params: ScriptParam[] };
+type Script = { id: string; name: string; description?: string; body: string; params: ScriptParam[]; hostTags?: string[] };
 
 const select = "h-8 rounded-md border bg-background px-2 text-sm";
 const input = "h-8 w-full rounded-md border bg-background px-2 text-sm";
@@ -35,7 +36,8 @@ export function BatchExecDialog({ open, onOpenChange, hosts, initialHostId }: { 
   const [values, setValues] = useState<Record<string, string>>({});
   const [scripts, setScripts] = useState<Script[] | null>(null);
   const [scriptId, setScriptId] = useState("");
-  const [saving, setSaving] = useState<{ name: string; description: string } | null>(null);
+  const [saving, setSaving] = useState<{ name: string; description: string; hostTags: string[] } | null>(null);
+  const [tags, setTags] = useState<HostTag[] | null>(null);
   const [batch, setBatch] = useState<Batch | null>(null);
   const [expanded, setExpanded] = useState<string>("");
   const [view, setView] = useState<"hosts" | "compare">("hosts");
@@ -50,6 +52,12 @@ export function BatchExecDialog({ open, onOpenChange, hosts, initialHostId }: { 
     if (!open || scripts) return;
     v8Api.call<{ scripts: Script[] }>("GET", "/api/v8/batch-scripts").then((response) => setScripts(response.scripts || [])).catch(() => setScripts([]));
   }, [open, scripts]);
+
+  // Tags limit where the terminal's snippet bar offers a script.
+  useEffect(() => {
+    if (!saving || tags) return;
+    hostGroupApi.list().then((response) => setTags(response.tags || [])).catch(() => setTags([]));
+  }, [saving, tags]);
 
   useEffect(() => {
     if (!batch || batch.done) return;
@@ -69,10 +77,10 @@ export function BatchExecDialog({ open, onOpenChange, hosts, initialHostId }: { 
     setApproved(false);
   }
 
-  async function saveScript(name: string, description: string) {
+  async function saveScript(name: string, description: string, hostTags: string[]) {
     try {
       const params = names.map((param) => script?.params.find((item) => item.name === param) || { name: param, default: values[param] || "" });
-      const response = await v8Api.call<{ script: Script }>("PUT", "/api/v8/batch-scripts", { id: saving ? "" : scriptId, name, description, body: command.trim(), params });
+      const response = await v8Api.call<{ script: Script }>("PUT", "/api/v8/batch-scripts", { id: saving ? "" : scriptId, name, description, body: command.trim(), params, hostTags });
       setScripts((current) => [...(current || []).filter((item) => item.id !== response.script.id), response.script].sort((a, b) => a.name.localeCompare(b.name)));
       setScriptId(response.script.id);
       setSaving(null);
@@ -158,15 +166,24 @@ export function BatchExecDialog({ open, onOpenChange, hosts, initialHostId }: { 
               <option value="">{scripts === null ? tx("正在读取脚本库…", "Loading the library…") : scripts.length ? tx("从脚本库选择…", "Pick from the library…") : tx("脚本库为空", "The library is empty")}</option>
               {scripts?.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
             </select>
-            {script && script.body.trim() !== command.trim() && command.trim() && <Button size="sm" variant="outline" onClick={() => void saveScript(script.name, script.description || "")}><Save className="h-3.5 w-3.5" />{tx("更新脚本", "Update script")}</Button>}
-            <Button size="sm" variant="ghost" disabled={!command.trim()} onClick={() => setSaving({ name: "", description: "" })}><Save className="h-3.5 w-3.5" />{tx("另存为脚本", "Save as script")}</Button>
+            {script && script.body.trim() !== command.trim() && command.trim() && <Button size="sm" variant="outline" onClick={() => void saveScript(script.name, script.description || "", script.hostTags || [])}><Save className="h-3.5 w-3.5" />{tx("更新脚本", "Update script")}</Button>}
+            <Button size="sm" variant="ghost" disabled={!command.trim()} onClick={() => setSaving({ name: "", description: "", hostTags: [] })}><Save className="h-3.5 w-3.5" />{tx("另存为脚本", "Save as script")}</Button>
             {script && <Button size="sm" variant="ghost" onClick={() => void deleteScript()} aria-label={tx("删除脚本", "Delete script")}><Trash2 className="h-3.5 w-3.5" /></Button>}
           </div>
           {script?.description && <p className="text-xs text-muted-foreground">{script.description}</p>}
           {saving && (
-            <form className="grid gap-2 rounded-md border p-2 sm:grid-cols-[1fr_2fr_auto]" onSubmit={(event) => { event.preventDefault(); if (saving.name.trim()) void saveScript(saving.name.trim(), saving.description.trim()); }}>
+            <form className="grid gap-2 rounded-md border p-2 sm:grid-cols-[1fr_2fr_auto]" onSubmit={(event) => { event.preventDefault(); if (saving.name.trim()) void saveScript(saving.name.trim(), saving.description.trim(), saving.hostTags); }}>
               <input className={input} autoFocus maxLength={120} placeholder={tx("脚本名称", "Script name")} value={saving.name} onChange={(event) => setSaving({ ...saving, name: event.target.value })} />
               <input className={input} maxLength={1000} placeholder={tx("说明（可选）", "Description (optional)")} value={saving.description} onChange={(event) => setSaving({ ...saving, description: event.target.value })} />
+              {tags && tags.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1 text-xs sm:col-span-3">
+                  <span className="text-muted-foreground">{tx("只在这些标签的主机上显示于终端快捷栏（不选则全部）：", "Offer in the terminal only on hosts tagged (none = everywhere):")}</span>
+                  {tags.map((tag) => {
+                    const on = saving.hostTags.includes(tag.id);
+                    return <button key={tag.id} type="button" aria-pressed={on} className={cn("rounded-full border px-2 py-0.5", on ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted")} onClick={() => setSaving({ ...saving, hostTags: on ? saving.hostTags.filter((id) => id !== tag.id) : [...saving.hostTags, tag.id] })}>{tag.name}</button>;
+                  })}
+                </div>
+              )}
               <div className="flex gap-1"><Button size="sm" type="submit" disabled={!saving.name.trim()}>{tx("保存", "Save")}</Button><Button size="sm" type="button" variant="ghost" onClick={() => setSaving(null)}>{t("common.cancel")}</Button></div>
             </form>
           )}

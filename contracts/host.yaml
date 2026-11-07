@@ -494,6 +494,7 @@ schema:
       description: string?
       body: string
       params: object[]?
+      hostTags: string[]?
   V8BatchScriptResult:
     fields:
       success: boolean

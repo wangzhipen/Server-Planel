@@ -49,3 +49,8 @@ export function groupResults(results: Finished[]) {
   }
   return [...groups.values()].sort((a, b) => b.hosts.length - a.hosts.length || (a.state === b.state ? 0 : a.state === "success" ? -1 : 1));
 }
+
+/** Library scripts offered on a host: those without tags, or sharing one of its tags. */
+export function scriptsForHost<T extends { hostTags?: string[] }>(scripts: T[], hostTagIds: string[]) {
+  return scripts.filter((script) => !script.hostTags?.length || script.hostTags.some((tag) => hostTagIds.includes(tag)));
+}

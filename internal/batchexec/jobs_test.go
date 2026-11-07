@@ -76,8 +76,8 @@ func TestScriptStore(t *testing.T) {
 	if _, err := store.Save(ctx, Script{Name: " ", Body: "x"}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("empty name accepted: %v", err)
 	}
-	saved, err := store.Save(ctx, Script{Name: "Restart", Body: "systemctl restart {{unit}}", Params: []Param{{Name: "unit", Label: "Unit", Default: "nginx"}, {Name: "stale"}}})
-	if err != nil || saved.ID == "" || len(saved.Params) != 1 || saved.Params[0].Default != "nginx" {
+	saved, err := store.Save(ctx, Script{Name: "Restart", Body: "systemctl restart {{unit}}", Params: []Param{{Name: "unit", Label: "Unit", Default: "nginx"}, {Name: "stale"}}, HostTags: []string{"t1", " t1 ", "", "t2"}})
+	if err != nil || saved.ID == "" || len(saved.Params) != 1 || saved.Params[0].Default != "nginx" || len(saved.HostTags) != 2 {
 		t.Fatalf("saved=%+v err=%v", saved, err)
 	}
 	saved.Name = "Restart unit"
@@ -85,7 +85,7 @@ func TestScriptStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	list, err := store.List(ctx)
-	if err != nil || len(list) != 1 || list[0].Name != "Restart unit" || list[0].Params[0].Label != "Unit" {
+	if err != nil || len(list) != 1 || list[0].Name != "Restart unit" || list[0].Params[0].Label != "Unit" || len(list[0].HostTags) != 2 {
 		t.Fatalf("list=%+v err=%v", list, err)
 	}
 	if _, err = store.Save(ctx, Script{ID: "missing", Name: "x", Body: "y"}); !errors.Is(err, ErrScriptNotFound) {

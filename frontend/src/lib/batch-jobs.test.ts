@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupResults, missingParams, normalizeOutput, placeholders, renderCommand, waveCount } from "./batch-jobs";
+import { groupResults, missingParams, normalizeOutput, placeholders, renderCommand, scriptsForHost, waveCount } from "./batch-jobs";
 
 describe("placeholders", () => {
   it("finds distinct names in order", () => {
@@ -36,5 +36,13 @@ describe("groupResults", () => {
   });
   it("normalizes line ends", () => {
     expect(normalizeOutput("\n a  \r\nb\t\n\n")).toBe("a\nb");
+  });
+});
+
+describe("scriptsForHost", () => {
+  it("offers untagged scripts everywhere and tagged ones on matching hosts", () => {
+    const scripts = [{ id: "a" }, { id: "b", hostTags: ["web"] }, { id: "c", hostTags: ["db", "web"] }, { id: "d", hostTags: [] }];
+    expect(scriptsForHost(scripts, ["db"]).map((item) => item.id)).toEqual(["a", "c", "d"]);
+    expect(scriptsForHost(scripts, []).map((item) => item.id)).toEqual(["a", "d"]);
   });
 });

@@ -24,12 +24,15 @@ type Param struct {
 
 // Script is a saved command with placeholders, for the script library.
 type Script struct {
-	ID          string    `json:"id"`
-	Name        string    `json:"name"`
-	Description string    `json:"description,omitempty"`
-	Body        string    `json:"body"`
-	Params      []Param   `json:"params"`
-	UpdatedAt   time.Time `json:"updatedAt"`
+	ID          string  `json:"id"`
+	Name        string  `json:"name"`
+	Description string  `json:"description,omitempty"`
+	Body        string  `json:"body"`
+	Params      []Param `json:"params"`
+	// HostTags limits where the terminal offers the script: hosts with one
+	// of these tag IDs. Empty offers it everywhere.
+	HostTags  []string  `json:"hostTags"`
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 var placeholder = regexp.MustCompile(`\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}`)
@@ -100,6 +103,20 @@ func NormalizeScript(script Script) (Script, error) {
 		params = append(params, param)
 	}
 	script.Params = params
+	tags := []string{}
+	seen := map[string]bool{}
+	for _, tag := range script.HostTags {
+		tag = strings.TrimSpace(tag)
+		if tag == "" || seen[tag] || len(tag) > 80 {
+			continue
+		}
+		if len(tags) == 20 {
+			return Script{}, fmt.Errorf("%w: at most 20 host tags", ErrInvalid)
+		}
+		seen[tag] = true
+		tags = append(tags, tag)
+	}
+	script.HostTags = tags
 	return script, nil
 }
 
@@ -124,7 +141,7 @@ func (s *ScriptStore) ensure(ctx context.Context) error {
 		return errors.New("the script library is unavailable")
 	}
 	s.once.Do(func() {
-		_, s.ready = s.db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS batch_scripts (id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', body TEXT NOT NULL, params_json TEXT NOT NULL DEFAULT '[]', updated_at TEXT NOT NULL)`)
+		_, s.ready = s.db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS batch_scripts (id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', body TEXT NOT NULL, params_json TEXT NOT NULL DEFAULT '[]', tags_json TEXT NOT NULL DEFAULT '[]', updated_at TEXT NOT NULL)`)
 	})
 	return s.ready
 }
@@ -133,7 +150,7 @@ func (s *ScriptStore) List(ctx context.Context) ([]Script, error) {
 	if err := s.ensure(ctx); err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id,name,description,body,params_json,updated_at FROM batch_scripts`)
+	rows, err := s.db.QueryContext(ctx, `SELECT id,name,description,body,params_json,tags_json,updated_at FROM batch_scripts`)
 	if err != nil {
 		return nil, err
 	}
@@ -141,12 +158,15 @@ func (s *ScriptStore) List(ctx context.Context) ([]Script, error) {
 	items := []Script{}
 	for rows.Next() {
 		var item Script
-		var params, stamp string
-		if err = rows.Scan(&item.ID, &item.Name, &item.Description, &item.Body, &params, &stamp); err != nil {
+		var params, tags, stamp string
+		if err = rows.Scan(&item.ID, &item.Name, &item.Description, &item.Body, &params, &tags, &stamp); err != nil {
 			return nil, err
 		}
 		if json.Unmarshal([]byte(params), &item.Params) != nil || item.Params == nil {
 			item.Params = []Param{}
+		}
+		if json.Unmarshal([]byte(tags), &item.HostTags) != nil || item.HostTags == nil {
+			item.HostTags = []string{}
 		}
 		item.UpdatedAt, _ = time.Parse(time.RFC3339Nano, stamp)
 		items = append(items, item)
@@ -168,6 +188,7 @@ func (s *ScriptStore) Save(ctx context.Context, script Script) (Script, error) {
 		return Script{}, err
 	}
 	params, _ := json.Marshal(script.Params)
+	tags, _ := json.Marshal(script.HostTags)
 	script.UpdatedAt = s.now().UTC()
 	stamp := script.UpdatedAt.Format(time.RFC3339Nano)
 	if script.ID == "" {
@@ -181,10 +202,10 @@ func (s *ScriptStore) Save(ctx context.Context, script Script) (Script, error) {
 		raw := make([]byte, 8)
 		_, _ = rand.Read(raw)
 		script.ID = hex.EncodeToString(raw)
-		_, err = s.db.ExecContext(ctx, `INSERT INTO batch_scripts (id,name,description,body,params_json,updated_at) VALUES (?,?,?,?,?,?)`, script.ID, script.Name, script.Description, script.Body, string(params), stamp)
+		_, err = s.db.ExecContext(ctx, `INSERT INTO batch_scripts (id,name,description,body,params_json,tags_json,updated_at) VALUES (?,?,?,?,?,?,?)`, script.ID, script.Name, script.Description, script.Body, string(params), string(tags), stamp)
 		return script, err
 	}
-	result, err := s.db.ExecContext(ctx, `UPDATE batch_scripts SET name=?,description=?,body=?,params_json=?,updated_at=? WHERE id=?`, script.Name, script.Description, script.Body, string(params), stamp, script.ID)
+	result, err := s.db.ExecContext(ctx, `UPDATE batch_scripts SET name=?,description=?,body=?,params_json=?,tags_json=?,updated_at=? WHERE id=?`, script.Name, script.Description, script.Body, string(params), string(tags), stamp, script.ID)
 	if err != nil {
 		return Script{}, err
 	}
