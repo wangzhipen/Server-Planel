@@ -65,6 +65,11 @@ routes:
     path: /api/v8/hosts/{hostId}/workspace
     response: V8HostWorkspace
     permission: host-access
+  - name: hosts.agent.diagnose
+    method: POST
+    path: /api/v8/hosts/{hostId}/agent/diagnose
+    response: V8AgentDiagnosis
+    permission: host-access
   - name: hosts.agent.enrollment-token
     method: POST
     path: /api/v8/hosts/{hostId}/agent/enrollment-token
@@ -388,6 +393,13 @@ schema:
     fields:
       success: boolean
       profile: object
+  V8AgentDiagnosis:
+    fields:
+      success: boolean
+      verdict: string
+      checks: object[]
+      commands: object[]
+      panelUrl: string
   V8AssetChanges:
     fields:
       success: boolean

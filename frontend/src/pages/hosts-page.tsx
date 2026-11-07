@@ -1,6 +1,7 @@
 import { ExpiryChip, HostProfileCard, useHostProfiles } from "@/pages/host-profile";
 import { HostImportDialog } from "@/components/host-import-dialog";
 import { HostAssetChanges } from "@/pages/host-assets";
+import { AgentDiagnosePanel } from "@/pages/agent-diagnose";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   Activity,
@@ -778,6 +779,7 @@ export function HostsPage({
             </div>
           </CardHeader>
           <CardContent>
+            {selectedHost?.id && selectedHost.enabled !== false && selectedHost.connectionMode === "agent" && !capabilities.loading && (capabilities.error || capabilities.data?.agent.status !== "online") && <AgentDiagnosePanel hostId={selectedHost.id} />}
             {selectedHost?.enabled === false ? (<div role="status" className="rounded-md border p-3 text-sm">{localize("主机已停用：管理员可编辑元数据、重新启用；业务访问继续被拒绝。地址：{address} · 连接方式：{mode} · 未检测连接状态", "The host is disabled: admins can edit its details or re-enable it; access stays refused. Address: {address} · connection: {mode} · connection not checked", { address: selectedHost.address, mode: String(selectedHost.connectionMode) })}</div>) : !selectedHostId ? (
               <EmptyState label={t("common.chooseHost")} />
             ) : capabilities.loading ? (
