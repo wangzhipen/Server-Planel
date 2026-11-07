@@ -4,7 +4,7 @@ import { useRemembered } from "@/lib/remembered";
 import { isDetachedWindow } from "@/lib/desktop";
 import { AccountSection } from "@/pages/account-settings";
 import { SecuritySection } from "@/pages/security-settings";
-import { AppearancePreferences, ThemePicker, GeneralPreferences, LoginPageSettings, NotificationPreferences, SessionPreferences, TerminalPreferences } from "@/pages/settings-preferences";
+import { AppearancePreferences, ThemePicker, GeneralPreferences, LoginPageSettings, NotificationPreferences, SaveBar, SessionPreferences, TerminalPreferences } from "@/pages/settings-preferences";
 import { AISection, ChannelsSection, SystemSection } from "@/pages/system-settings";
 import { useWorkbenchFocused } from "@/layouts/workbench-context";
 import {
@@ -1636,6 +1636,11 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
   const isAdmin = agentContext.isAdmin;
   const currentSection: SettingsSection = (section === "advanced" || section === "system") && !isAdmin ? "general" : section;
   const [value, setValue] = useState<JsonRecord>({});
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [modeDraft, setModeDraft] = useState<ThemeMode>(mode);
+  const [languageDraft, setLanguageDraft] = useState(language);
+  useEffect(() => setModeDraft(mode), [mode]);
+  useEffect(() => setLanguageDraft(language), [language]);
   const [webhookEndpoint, setWebhookEndpoint] = useState("");
   const [webhookEnabled, setWebhookEnabled] = useState(false);
   const [webhookBusy, setWebhookBusy] = useState(false);
@@ -1822,11 +1827,14 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
     group.push(entry);
     capabilityGroups.set(entry.metadata.category, group);
   }
+  const savedSettings = (settings.data?.settings || {}) as JsonRecord;
+  const settingsDirty = Boolean(settings.data) && settingFields.some((field) => String(value[field.key] ?? "") !== String(savedSettings[field.key] ?? ""));
   async function save() {
     if (!validSettings) {
       toast(t("errors.invalidRequest"));
       return;
     }
+    setSavingSettings(true);
     try {
       const payload = Object.fromEntries(
         settingFields.map((field) => [
@@ -1845,10 +1853,14 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
       )
         throw new Error(t("core.operationFailed"));
       toast(t("core.saveSuccess"));
+      settings.reload();
     } catch (error) {
       toast(t("core.operationFailed"), errorMessage(error, t));
+    } finally {
+      setSavingSettings(false);
     }
   }
+  const settingsSaveBar = <SaveBar dirty={settingsDirty} busy={savingSettings} onSave={() => void save()} onReset={() => setValue(savedSettings)} />;
   async function saveWebhook() {
     setWebhookBusy(true);
     try {
@@ -1909,6 +1921,7 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
           {visibleFields.map((field) => (
             <SettingsField key={field.key} field={field} value={value} onChange={setValue} />
           ))}
+          <div className="md:col-span-2">{settingsSaveBar}</div>
         </CardContent>
       </Card>}
       {currentSection === "general" && <GeneralPreferences />}
@@ -1922,8 +1935,8 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
           <label className="space-y-1 text-sm">
             <span className="text-muted-foreground">{t("core.themeMode")}</span>
             <select
-              value={mode}
-              onChange={(event) => setMode(event.target.value as ThemeMode)}
+              value={modeDraft}
+              onChange={(event) => setModeDraft(event.target.value as ThemeMode)}
               className="h-10 w-full rounded-md border bg-background px-3"
             >
               <option value="system">{t("core.themeSystem")}</option>
@@ -1936,9 +1949,9 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
               {t("core.interfaceLanguage")}
             </span>
             <select
-              value={language}
+              value={languageDraft}
               onChange={(event) =>
-                setLanguage(event.target.value as "zh-CN" | "en-US")
+                setLanguageDraft(event.target.value as "zh-CN" | "en-US")
               }
               className="h-10 w-full rounded-md border bg-background px-3"
             >
@@ -1946,6 +1959,13 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
               <option value="en-US">{t("core.languageEn")}</option>
             </select>
           </label>
+          <div className="md:col-span-2">
+            <SaveBar
+              dirty={modeDraft !== mode || languageDraft !== language}
+              onSave={() => { if (modeDraft !== mode) setMode(modeDraft); if (languageDraft !== language) setLanguage(languageDraft); toast(tx("已保存", "Saved")); }}
+              onReset={() => { setModeDraft(mode); setLanguageDraft(language); }}
+            />
+          </div>
         </CardContent>
       </Card>}
       {currentSection === "appearance" && <ThemePicker isAdmin={isAdmin} />}
@@ -2086,7 +2106,7 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
           )}
         </CardContent>
       </Card>
-      <SettingsFieldsCard fields={visibleFields} value={value} onChange={setValue} />
+      <SettingsFieldsCard fields={visibleFields} value={value} onChange={setValue} footer={settingsSaveBar} />
       </>}
       {currentSection === "agent" && <>
       <Card>
@@ -2103,7 +2123,7 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
           <SettingsInfoItem label={t("settings.capabilitySummary")} value={agentContext.capabilities.data?.agent?.capabilities?.length ? String(agentContext.capabilities.data.agent.capabilities.length) : "—"} />
         </CardContent>
       </Card>
-      <SettingsFieldsCard fields={visibleFields} value={value} onChange={setValue} />
+      <SettingsFieldsCard fields={visibleFields} value={value} onChange={setValue} footer={settingsSaveBar} />
       </>}
       {currentSection === "ai" && <AISection isAdmin={isAdmin} />}
       {currentSection === "system" && isAdmin && <SystemSection />}
@@ -2151,10 +2171,12 @@ function SettingsFieldsCard({
   fields,
   value,
   onChange,
+  footer,
 }: {
   fields: readonly SettingsFieldDefinition[];
   value: JsonRecord;
   onChange: Dispatch<SetStateAction<JsonRecord>>;
+  footer?: ReactNode;
 }) {
   if (!fields.length) return null;
   return (
@@ -2163,6 +2185,7 @@ function SettingsFieldsCard({
         {fields.map((field) => (
           <SettingsField key={field.key} field={field} value={value} onChange={onChange} />
         ))}
+        {footer && <div className="md:col-span-2">{footer}</div>}
       </CardContent>
     </Card>
   );

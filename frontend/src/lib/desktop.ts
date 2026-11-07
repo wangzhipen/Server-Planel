@@ -62,6 +62,8 @@ const stickySections = new Set(["terminal", "files", "desktop", "remote-desktop"
 
 export function isStickyPath(path: string) {
   const clean = path.split("?", 1)[0].replace(/\/+$/, "");
+  // Settings sections share these names (Settings → Terminal, → AI) but are forms, not live work.
+  if (/\/settings(\/|$)/.test(clean)) return false;
   return stickySections.has(clean.slice(clean.lastIndexOf("/") + 1));
 }
 

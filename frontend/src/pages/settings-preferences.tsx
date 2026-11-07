@@ -1,6 +1,6 @@
 import { uiLocale } from "@/lib/formatters";
 import { useEffect, useState } from "react";
-import { Bell, CheckCircle2, ExternalLink, Loader2, LogIn, MonitorCog, Palette, RotateCcw, SquareTerminal, Timer } from "lucide-react";
+import { Bell, CheckCircle2, ExternalLink, Loader2, LogIn, MonitorCog, Palette, RotateCcw, Save, SquareTerminal, Timer } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -36,12 +36,44 @@ function Segmented<T extends string>({ value, options, onChange, label }: { valu
   );
 }
 
-const browserOnly = (tx: (zh: string, en: string) => string) => tx("仅对当前浏览器生效，立即应用。", "This browser only; applies immediately.");
+const browserOnly = (tx: (zh: string, en: string) => string) => tx("仅对当前浏览器（或桌面客户端）生效，点「保存」后应用。", "This browser (or desktop client) only; applies when saved.");
+
+/** The end of a settings card: says whether there is anything unsaved and saves it. */
+export function SaveBar({ dirty, busy = false, onSave, onReset, label }: { dirty: boolean; busy?: boolean; onSave: () => void; onReset?: () => void; label?: string }) {
+  const { tx } = useI18n();
+  return (
+    <div className="flex flex-wrap items-center justify-end gap-2 border-t pt-4">
+      <span role="status" className={`mr-auto text-xs ${dirty ? "font-medium text-warning" : "text-muted-foreground"}`}>{dirty ? tx("有未保存的更改", "Unsaved changes") : tx("所有更改已保存", "All changes saved")}</span>
+      {onReset && <Button type="button" variant="outline" size="sm" disabled={!dirty || busy} onClick={onReset}><RotateCcw className="h-4 w-4" />{tx("撤销更改", "Discard")}</Button>}
+      <Button type="button" size="sm" disabled={!dirty || busy} onClick={onSave}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}{label || tx("保存", "Save")}</Button>
+    </div>
+  );
+}
+
+/**
+ * Edits to the browser's preferences, held until saved. Only the keys a card
+ * changed are written, so saving one card never undoes another card's edits.
+ */
+function usePreferenceDraft() {
+  const { tx } = useI18n();
+  const { toast } = useToast();
+  const [prefs, update] = usePreferences();
+  const [changes, setChanges] = useState<Partial<Preferences>>({});
+  const draft = { ...prefs, ...changes } as Preferences;
+  const pending = (Object.keys(changes) as Array<keyof Preferences>).filter((key) => changes[key] !== prefs[key]);
+  const set = (patch: Partial<Preferences>) => setChanges((current) => ({ ...current, ...patch }));
+  const save = () => {
+    update(Object.fromEntries(pending.map((key) => [key, changes[key]])) as Partial<Preferences>);
+    setChanges({});
+    toast(tx("已保存", "Saved"));
+  };
+  return { draft, set, dirty: pending.length > 0, save, reset: () => setChanges({}) };
+}
 
 /** Settings → General: what opens after sign-in and how times are shown. */
 export function GeneralPreferences() {
   const { tx } = useI18n();
-  const [prefs, update] = usePreferences();
+  const { draft: prefs, set: update, dirty, save, reset } = usePreferenceDraft();
   const pages: Array<[string, string]> = [
     ["", tx("主机列表（默认）", "Hosts (default)")], ["/", tx("仪表盘", "Dashboard")], ["/monitor", tx("监控", "Monitoring")], ["/websites", tx("网站", "Websites")],
     ["/docker", "Docker"], ["/k8s", "Kubernetes"], ["/software", tx("应用与软件", "Software")], ["/security", tx("安全中心", "Security")], ["/tasks", tx("任务中心", "Tasks")], ["/ai", tx("AI 助手", "AI assistant")],
@@ -63,6 +95,7 @@ export function GeneralPreferences() {
         </div>
         <Toggle checked={prefs.hour12} onChange={(value) => update({ hour12: value })} label={tx("使用 12 小时制", "12-hour clock")} hint={tx("关闭时使用 24 小时制", "Off: 24-hour clock")} />
         <Toggle checked={prefs.showSeconds} onChange={(value) => update({ showSeconds: value })} label={tx("时间显示到秒", "Show seconds")} hint={tx("日志、任务、审计等列表中的时间", "In logs, tasks, audit and other lists")} />
+        <div className="md:col-span-2"><SaveBar dirty={dirty} onSave={save} onReset={reset} /></div>
       </CardContent>
     </Card>
   );
@@ -73,7 +106,7 @@ export function ThemePicker({ isAdmin }: { isAdmin: boolean }) {
   const { t, tx, language } = useI18n();
   const { toast } = useToast();
   const { theme } = useTheme();
-  const [prefs, update] = usePreferences();
+  const { draft: prefs, set: update, dirty, save, reset } = usePreferenceDraft();
   const [busy, setBusy] = useState(false);
   const [panelDefault, setPanelDefault] = useState<PaletteName>(() => panelPalette());
   const en = language === "en-US";
@@ -133,6 +166,7 @@ export function ThemePicker({ isAdmin }: { isAdmin: boolean }) {
           })}
         </div>
         <Toggle checked={!prefs.palette} onChange={(value) => update({ palette: value ? "" : active })} label={tx("跟随面板默认主题", "Follow the panel default")} hint={tx("当前面板默认：{name}。关闭后这台浏览器固定使用你选的主题。", "Panel default: {name}. Off: this browser keeps the theme you picked.", { name: label(panelDefault) })} />
+        <SaveBar dirty={dirty} onSave={save} onReset={reset} />
       </CardContent>
     </Card>
   );
@@ -141,7 +175,7 @@ export function ThemePicker({ isAdmin }: { isAdmin: boolean }) {
 /** Settings → Appearance: accent colour, text size, density, motion. */
 export function AppearancePreferences() {
   const { tx, language } = useI18n();
-  const [prefs, update] = usePreferences();
+  const { draft: prefs, set: update, dirty, save, reset } = usePreferenceDraft();
   const en = language === "en-US";
   return (
     <Card>
@@ -168,7 +202,8 @@ export function AppearancePreferences() {
           <Segmented label={tx("界面密度", "Density")} value={prefs.density} onChange={(value) => update({ density: value })} options={[["comfortable", tx("舒适", "Comfortable")], ["compact", tx("紧凑", "Compact")]]} />
         </div>
         <Toggle checked={prefs.reduceMotion} onChange={(value) => update({ reduceMotion: value })} label={tx("减少动画", "Reduce motion")} hint={tx("关闭过渡和动画效果（加载指示除外），适合远程桌面或低性能设备", "Turns off transitions and animations (except loading spinners); useful over remote desktop or on slow devices")} />
-        <div className="flex justify-end"><Button variant="outline" size="sm" onClick={() => update({ accent: defaultPreferences.accent, fontScale: defaultPreferences.fontScale, density: defaultPreferences.density, reduceMotion: false })}><RotateCcw className="h-4 w-4" />{tx("恢复默认外观", "Restore defaults")}</Button></div>
+        <div className="flex justify-end"><Button variant="ghost" size="sm" onClick={() => update({ accent: defaultPreferences.accent, fontScale: defaultPreferences.fontScale, density: defaultPreferences.density, reduceMotion: false })}><RotateCcw className="h-4 w-4" />{tx("填入默认外观", "Fill in defaults")}</Button></div>
+        <SaveBar dirty={dirty} onSave={save} onReset={reset} />
       </CardContent>
     </Card>
   );
@@ -177,15 +212,19 @@ export function AppearancePreferences() {
 /** Settings → Terminal: the same preferences as the terminal's own panel, and more. */
 export function TerminalPreferences() {
   const { tx, language } = useI18n();
-  const [prefs, setPrefs] = useState<TerminalPrefs>(() => loadTerminalPrefs());
-  const update = (patch: Partial<TerminalPrefs>) => setPrefs((current) => { const next = { ...current, ...patch }; saveTerminalPrefs(next); return next; });
+  const { toast } = useToast();
+  const [saved, setSaved] = useState<TerminalPrefs>(() => loadTerminalPrefs());
+  const [prefs, setPrefs] = useState<TerminalPrefs>(saved);
+  const update = (patch: Partial<TerminalPrefs>) => setPrefs((current) => ({ ...current, ...patch }));
+  const dirty = JSON.stringify(prefs) !== JSON.stringify(saved);
+  const save = () => { saveTerminalPrefs(prefs); setSaved(prefs); toast(tx("已保存，已打开的终端会立即更新", "Saved; open terminals update at once")); };
   const theme = terminalThemes[prefs.theme] || terminalThemes.stone;
   const palette = theme.theme;
   return (
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2"><SquareTerminal className="h-4 w-4" />{tx("终端", "Terminal")}</CardTitle>
-        <CardDescription>{tx("Web 终端的字体、配色、光标和滚动缓冲。已打开的终端会立即更新。", "Font, colours, cursor and scrollback of the web terminal. Open terminals update at once.")} {browserOnly(tx)}</CardDescription>
+        <CardDescription>{tx("Web 终端的字体、配色、光标和滚动缓冲。保存后已打开的终端会立即更新。", "Font, colours, cursor and scrollback of the web terminal. Open terminals update once saved.")} {browserOnly(tx)}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
         <div className="rounded-lg border p-4 font-mono text-[13px]" style={{ background: theme.background, color: palette.foreground, fontFamily: terminalFonts[prefs.font]?.family, fontSize: prefs.fontSize, lineHeight: prefs.lineHeight }} aria-label={tx("预览", "Preview")}>
@@ -207,7 +246,8 @@ export function TerminalPreferences() {
           <Toggle checked={prefs.copyOnSelect} onChange={(value) => update({ copyOnSelect: value })} label={tx("选中即复制", "Copy on select")} />
           <Toggle checked={prefs.autoReconnect} onChange={(value) => update({ autoReconnect: value })} label={tx("断线自动重连", "Auto-reconnect")} />
         </div>
-        <div className="flex justify-end"><Button variant="outline" size="sm" onClick={() => update({ ...defaultTerminalPrefs })}><RotateCcw className="h-4 w-4" />{tx("恢复默认", "Restore defaults")}</Button></div>
+        <div className="flex justify-end"><Button variant="ghost" size="sm" onClick={() => update({ ...defaultTerminalPrefs })}><RotateCcw className="h-4 w-4" />{tx("填入默认值", "Fill in defaults")}</Button></div>
+        <SaveBar dirty={dirty} onSave={save} onReset={() => setPrefs(saved)} />
       </CardContent>
     </Card>
   );
@@ -217,7 +257,7 @@ export function TerminalPreferences() {
 export function NotificationPreferences() {
   const { tx } = useI18n();
   const { toast } = useToast();
-  const [prefs, update] = usePreferences();
+  const { draft: prefs, set: update, dirty, save, reset } = usePreferenceDraft();
   const supported = typeof Notification !== "undefined";
   const [permission, setPermission] = useState<NotificationPermission | "unsupported">(supported ? Notification.permission : "unsupported");
   const enable = async (value: boolean) => {
@@ -255,6 +295,7 @@ export function NotificationPreferences() {
         <Toggle checked={prefs.quietLetCritical} disabled={!prefs.quietHours} onChange={(value) => update({ quietLetCritical: value })} label={tx("严重告警仍然提醒", "Critical alerts still come through")} hint={tx("免打扰时段内，严重级别的告警照常弹出", "During quiet hours, critical alerts pop up as usual")} />
       </div>
       <Button variant="outline" size="sm" onClick={test}><Bell className="h-4 w-4" />{tx("发送测试通知", "Send a test notification")}</Button>
+      <SaveBar dirty={dirty} onSave={save} onReset={reset} />
     </div>
   );
 }
@@ -262,7 +303,7 @@ export function NotificationPreferences() {
 /** Settings → Security (everyone): sign this browser out when idle. */
 export function SessionPreferences() {
   const { tx } = useI18n();
-  const [prefs, update] = usePreferences();
+  const { draft: prefs, set: update, dirty, save, reset } = usePreferenceDraft();
   const choices: Array<[number, string]> = [[0, tx("从不", "Never")], [15, tx("15 分钟", "15 minutes")], [30, tx("30 分钟", "30 minutes")], [60, tx("1 小时", "1 hour")], [120, tx("2 小时", "2 hours")], [240, tx("4 小时", "4 hours")]];
   return (
     <Card>
@@ -272,6 +313,7 @@ export function SessionPreferences() {
       </CardHeader>
       <CardContent className="grid gap-4 md:grid-cols-2">
         <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("无操作多久后退出", "Sign out after")}</span><select className={field} value={prefs.idleLogoutMinutes} onChange={(event) => update({ idleLogoutMinutes: Number(event.target.value) })}>{choices.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+        <div className="md:col-span-2"><SaveBar dirty={dirty} onSave={save} onReset={reset} /></div>
       </CardContent>
     </Card>
   );

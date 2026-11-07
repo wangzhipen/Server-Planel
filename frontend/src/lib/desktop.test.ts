@@ -51,4 +51,12 @@ describe("isStickyPath", () => {
     expect(isStickyPath("/app/hosts/h1/files?path=/etc")).toBe(true);
     expect(isStickyPath("/app/monitor")).toBe(false);
   });
+  it("treats settings sections as forms, even when named like a live page", () => {
+    expect(isStickyPath("/app/settings/terminal")).toBe(false);
+    expect(isStickyPath("/app/settings/ai")).toBe(false);
+    expect(isStickyPath("/app/hosts/h1/terminal")).toBe(true);
+  });
+  it("lets settings sections replace each other in one tab", () => {
+    expect(openDesktopTab(["/app/settings/terminal"], "/app/settings/terminal", "/app/settings/appearance", false)).toEqual(["/app/settings/appearance"]);
+  });
 });

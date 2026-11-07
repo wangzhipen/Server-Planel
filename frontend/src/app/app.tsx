@@ -490,6 +490,29 @@ function AppContent() {
     };
   }, [desktop]);
 
+  // A plain link to a panel page is followed inside the app instead of
+  // reloading it: a reload costs every open page its state, and in the client
+  // it brings the page back as one more tab each time.
+  const navigateRef = useRef(navigate);
+  navigateRef.current = navigate;
+  useEffect(() => {
+    const base = appPath("/").replace(/\/$/, "");
+    const follow = (event: MouseEvent) => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.shiftKey || event.altKey || (event.ctrlKey && !desktop)) return;
+      const link = (event.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
+      if (!link || link.hasAttribute("download") || (link.target && link.target !== "_self")) return;
+      const url = new URL(link.href, window.location.href);
+      if (url.origin !== window.location.origin) return;
+      if (base && url.pathname !== base && !url.pathname.startsWith(`${base}/`)) return;
+      // A jump within the same page is the browser's to make.
+      if (url.hash && url.pathname === window.location.pathname && url.search === window.location.search) return;
+      event.preventDefault();
+      navigateRef.current(appRelativePath(url.pathname) + url.search + url.hash);
+    };
+    document.addEventListener("click", follow);
+    return () => document.removeEventListener("click", follow);
+  }, [desktop]);
+
   function navigate(path: string) {
     const nextPath = currentPagePath(appPath(path));
     if (nextPath === pathname) return;
