@@ -379,3 +379,56 @@
 - 当前签名桌面更新包2.0.311已发布；已安装客户端是否更新未验证，旧客户端需要更新才能获得嵌入UI修复。Windows Agent代码指纹未变，无需再次要求UAC。独立中继未变更。
 - 最后健康资源点测panel54,886,400字节/8任务，health20样本仅为点测；预检web03首次6.531秒（6秒缓存查询上限），缓存78/61ms。不能宣称稳定P95或全盘扫描性能。
 - 记录docs/acceptance/2026-11-06-security-center-repair.md，HTML build/reports/security-center-repair-20261106.html，15行逐项证据与边界；HTML1440/390和筛选验证通过。构建临时目录、报告、npm缓存均在项目目录。一次缓存mv被Windows临时拒绝，经校验绝对路径后PowerShell Move-Item成功复用已构建内容，未关闭杀毒。
+
+## 2026-11-07 生产迁移进行中（尚未切换）
+
+- 用户授权将旧生产111.229.222.68整体迁往华为云113.44.208.126，保留数据库、所有项目持久数据/依赖、连接配置；新环境完整验收后才允许旧机关机。旧生产目前r311，仍正常运行，未进入最终停写或关机。
+- 旧机含PostgreSQL16.4、Prometheus2.53.2、guacd1.5.5三个Docker容器，独立r307中继、Agent/brokers、K3s1.36.5及1.4GB监控PVC。除数据库外需迁移凭据加密密钥、信任CA、录屏、备份、部署目录、Agent安装备份及K3s状态和卷。
+- 旧机/root/panel-migration-20261107已有27MB preflight-database.dump、database-globals.sql、Docker固定镜像归档319MB、K3s镜像归档194MB。在线初备不替代最终停写备份。迁移脚本与非公开证据位于项目build/migration-20261107，不将密钥/数据库归档提交仓库。
+- 用户先前新机Debian11随后两次重装；最新明确改为Ubuntu24.04（IP不变）。先前新机文件/依赖准备全部作废，必须重查。旧机prestage后台复制因重装Broken pipe已结束，不得误认为迁移完成。
+- 2026-11-07本轮Ubuntu重装后root密码认证本机直连与旧机转连均被拒绝；已向用户请求确认root密码及SSH登录策略，未重复猜密码。新机端口22可达，旧机三服务active。
+- 重装会变更SSH主机密钥，必须在确认实际新机身份后更新迁移专用known_hosts，保留StrictHostKeyChecking=yes。曾因Python repr经shell printf添加了错误authorized_keys换行；已定位，此后改SFTP直接写真实换行。新系统重装后需重新授权临时迁移公钥。
+- 旧机出站带宽有限，rsync用压缩并从已传文件续传；数据复制任务必须检查实际退出码，不能因最后echo成功覆盖rsync失败。必须先完成新机恢复与逐表内容哈希、文件哈希、Agent重连、真实登录、K3s/PVC、性能验收，再停旧机；不要在新机未就绪时改远端Agent。
+
+### Ubuntu24.04 迁移恢复准备（仍未切换）
+
+- root登录已由用户确认恢复，实际核验Ubuntu24.04.4/x86_64，IP113.44.208.126；重装后的新SSH主机密钥已重新核验并固定在迁移专用known_hosts。临时迁移密钥只在忽略的build目录和旧机root私有位置，迁移收尾需撤除旧机临时授权/转发，不提交任何凭据。
+- 新机原生Docker29.1.3/Nginx1.24/Compose2.40.3就绪；PostgreSQL16.4、Prometheus2.53.2、guacd1.5.5三个镜像均经现有K3s配置中的Daocloud镜像源下载，严格核对与旧机原始镜像ID相同，TLS验证始终开启。避免重复传319MB镜像档案。
+- 27MB初备SHA05b15797098308b5a07e193a7c985f5b313267c7e405aa65044e2a1dfde1c93f已在新PostgreSQL真实恢复，134张业务表。此为恢复流程预检，不是最终停写一致性证明。新面板服务尚未启动，避免两个控制面同时执行任务。
+- K3s8个原始镜像均按旧机不可变manifest digest取得，重建导入包SHA2a278adb95f46203b7b6bff5a8e54ccb1e5a8d56a6211f39545f0bc992045827。保留旧节点名vm-0-9-opencloudos以匹配PVC节点亲和性，后续新节点地址172.31.0.98；尚未恢复启动集群。
+- 新机增加2GB持久swap且swappiness10，仅作为2GB小规格主机的内存峰值保护，需在最终性能验收查看真实内存/换页，不以安装完成代替稳定性证明。
+- 五台原主机已全部在线。四台远端迁移脚本已stage但未执行/未改地址；等新机/ready的status=ready且commit440b2707才换IP并重启，保留原hostId/agentId/凭据/受保护配置备份。注意/health status是ok，而/ready是ready；已修正脚本并对四台重新stage成功。
+- 临时SSH循环的坑：while read遍历文件时，内嵌SSH默认会吞掉余下stdin，必须对该SSH显式</dev/null。首次历史备份循环只处理1项的日志不能算通过；已修正，逐目录增量复制继续中，最终以677文件哈希核对为准。
+- Ubuntu原有用户组GID与旧机冲突，不可循环find/chgrp造成二次映射；新配置脚本一次读取每个文件原uid/gid后原子映射到新账号。仅在所有数字ID复制/校验结束后执行一次。
+- 尚待：全部持久文件/历史备份与PVC复制、最终停写/逻辑全备、逐表哈希/序列、文件清单一致、证书签发/新地址配置、K3s恢复、所有Agent实际重连、浏览器/功能/性能验收、桌面保存地址切换、旧机最终关机及独立验证。不要提前执行final-snapshot.sh或启动远端watcher。
+
+### 用户缩减范围：旧机K3s不迁移（优先于上述K3s计划）
+
+- 用户2026-11-07明确要求“旧主机的k3s不用迁移了 其他数据完整迁移”。现排除旧机K3s二进制/服务/CA节点配置、集群状态、本地监控PVC。面板PostgreSQL中的历史集群记录和其它远端集群管理数据仍完整保留；旧机Slave_k3s应注明未迁移，不能伪报新机集群在线。
+- 更新prestage、final-snapshot、new-final-restore、file-manifest和浏览器验收范围，移除所有旧机K3s/PVC恢复要求。新机已删除本任务预放的K3s文件和临时镜像namespace引用，k3s未启动/未启用，旧机原集群未改变。
+- 为避免中断正在传输的备份，停止旧prestage父循环但保留当前/var/lib/server-panel的rsync子进程3369522；resume-without-k3s.sh等待该精确进程完成后，继续无K3s的新prestage清单。不能误启动原带PVC的prestage循环。
+- Agent安装历史169目录/677文件增量复制已实际结束（INSTALLER_HISTORY_COMPLETE），正在做677文件SHA256完整校验；不可仅据循环结束即宣布字节一致。初备逐表SHA256脚本已在新库实跑134表成功，正式校验仍需最终停写快照。
+- 12:54 SGT给用户预计剩余30–45分钟，正式停写约5–10分钟；该时间是带宽估算，不能代替验收门禁或超时便关闭旧机。
+
+## 2026-11-07 生产迁移最终交付（当前生产基线）
+
+- 新生产已切换到 **http://113.44.208.126:8080**，Ubuntu24.04.4 LTS/x86_64，主机hcss-ecs-45fc；业务仍v1.1.0-440b2707-r311、schema28、前端400db5bb141919a4468526502e4dab69d67aaee1377ee28762cd2223b0e5adbe。业务代码/UI未重写。以后运维使用新IP；旧111.229.222.68已执行systemctl poweroff，旧22/8080从本机和新机均不可达，不能继续使用旧部署脚本默认地址。
+- 最终停写快照134业务表/776046行；新机恢复后逐表行数与内容SHA256、全schema dump、序列值均与旧机完全一致。业务运行后的正常监控/登录新增及明确地址迁移字段不与冻结快照混比。
+- 2348项文件清单、2077核心文件/2730508292字节全部一致（0缺失/差异/多余），677个Agent历史文件另行全部SHA256通过。项目历史日志22文件逐个校验，相关journald和Nginx历史压缩档案也已完整保留。
+- 保留原加密密钥和其它环境值，只有两个Relay URL环境项改为新IP；UID/GID已按新Ubuntu同名用户一次映射，2348项归属验证0错误。三个容器镜像/环境/命令/挂载/权限/健康检查/重启策略逐项一致。原生Docker29.1.3、Nginx1.24、Compose2.40.3为Ubuntu适配版本。
+- 按用户最终范围排除旧机K3s及PVC，新机未安装/启用旧k3s；数据库中旧集群历史条目标为“旧机，未迁移”，其它远端集群数据保留。不得把排除项写成迁移通过。
+- 新IP中继使用原CA签发新SAN证书，无关闭TLS校验；临时强制新机自身Agent走RelayOnly，实际root命令成功、认证失败0且收发计数前进，随后已恢复原传输配置。全部5台Agent新IP在线、远程命令成功。
+- Chrome真实登录、13页面、1440/390无溢出、0 JS/HTTP500；旧机关机后再次真实文件上传/读取/下载内容一致并清理，Windows真实1920×1080画面约1.7秒连接、持续10秒后正常断开。此项不是60–120FPS长期性能承诺。
+- 新机已真实重启一次，bootid由0b3237b3-dca7-467d-9fdd-1ab053044fb6变为8af13627-8422-439e-b252-b477aee3736b；面板、中继、Agent/brokers、3容器、全部项目路径监听/定时器自启正常，5Agent自动重连，failed units=0。
+- 桌面客户端实际2.0.311，保存新IP并实读新登录页（网关localhost20005，保留原面板ID以保留本地状态关联）。完整账号登录由Chrome完成；不伪称已代填桌面客户端密码。Windows窗口WGC截图超时/点击几何不可用，停止UI输入后通过受保护配置切换并仅重启本任务新开的客户端；未修改产品UI代码。
+- 性能20串行loopback health：中位1.19ms/最大5.90ms，服务cgroup约115MiB（不等同RSS），主机可用内存约1.1GiB、swap0、磁盘约27GB；仅点测非长时容量压测。
+- 新机/root/panel-migration-20261107（root私有）保留final-database.dump、final-cluster.sql、configuration-secrets.tar.gz、prometheus-data.tar.gz、全部校验清单与报告、历史日志档案；含秘密不提交Git。对外URL/自动运维链接改新IP，旧公网地理缓存失效；业务历史记录保留。
+- 临时Windows SYSTEM迁移任务已删除，主机配置备份保留；旧机临时转移私钥在关机前删除。新机root密码登录已实测，随后仅撤销本次临时授权公钥，并删除本地build中的migration_key。没有留下临时SOCKS代理；未来SSH凭据由用户在本对话提供，不写入此文档。remote.py new已支持临时MIGRATION_PASSWORD环境变量。
+- 验收报告docs/acceptance/2026-11-07-production-migration.md，HTML build/reports/migration-acceptance-20261107.html，已验1440/390布局；原始证据build/migration-20261107。不是把历史未解决功能缺口全部标记修复。
+
+### 本轮迁移工具坑（后续不要重踩）
+
+- systemd Type=simple的start完成并不保证socket已监听；新Relay首次立即curl曾connection refused，稍后两个地址均正常。已补有限重试，不能直接归因云公网IP回环不支持。
+- 旧版release在旧机已被裁剪部分安装脚本；本地原包预置虽SHA256SUMS相同，仍多21项文件。只删除新机本次预置且旧机不存在的精确路径，重新实际生成文件清单后才通过。不能用包清单通过替代现场文件全集比较。
+- 本地默认终端一次CreateProcess系统找不到路径；工作区与SSH程序均存在，改用显式C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe及绝对workdir恢复，不当作生产故障。
+- 重新安装/启动客户端前应先检查其现有窗口和配置时间；本轮客户端配置在13:20:21旧进程退出保存后已为空，本任务13:21:40才重新打开，不能无证据归因为本次迁移丢失面板配置。所有配置切换前均保留项目内备份。
