@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"github.com/dapenginfo/server-panel-v4/internal/inventory"
 	"log"
 	"net/http"
 	"strconv"
@@ -39,6 +40,8 @@ type AlertCenterHandler struct {
 	Remedies *remedy.Service
 	// Impact lists what depends on a host.
 	Impact func(ctx context.Context, user hosts.User, hostID, address string) []ImpactItem
+	// Inventory supplies what changed on a host's hardware and software.
+	Inventory *inventory.Service
 }
 
 func RegisterAlertCenterRoutes(group *gin.RouterGroup, handler *AlertCenterHandler) {

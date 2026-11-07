@@ -1,3 +1,4 @@
+import { HostAssetChanges } from "@/pages/host-assets";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   Activity,
@@ -790,6 +791,9 @@ export function HostsPage({
                   <TabsTrigger value="software">
                     {t("hosts.softwareDiscovery")}
                   </TabsTrigger>
+                  <TabsTrigger value="assets">
+                    {localize("资产变更", "Asset changes")}
+                  </TabsTrigger>
                   <TabsTrigger value="timeline">
                     {localize("时间线", "Timeline")}
                   </TabsTrigger>
@@ -810,6 +814,9 @@ export function HostsPage({
                 </TabsContent>
                 <TabsContent value="software">
                   <SoftwareTable capabilities={capabilities.data} />
+                </TabsContent>
+                <TabsContent value="assets">
+                  <HostAssetChanges hostId={selectedHostId} />
                 </TabsContent>
                 <TabsContent value="timeline">
                   <HostTimeline hostId={selectedHostId} hostName={selectedHost?.name || selectedHostId} onNavigate={onNavigate} />

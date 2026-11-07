@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"log"
 	"strings"
 	"time"
 
@@ -31,8 +32,9 @@ type Store interface {
 }
 
 type Service struct {
-	store Store
-	now   func() time.Time
+	store   Store
+	now     func() time.Time
+	changes ChangeLog
 }
 
 func NewService(store Store) *Service { return &Service{store: store, now: time.Now} }
@@ -73,7 +75,23 @@ func (s *Service) Replace(ctx context.Context, hostID string, items []Item) erro
 		seen[identity] = len(validated)
 		validated = append(validated, item)
 	}
-	return s.store.Replace(ctx, hostID, validated)
+	var previous []Item
+	if s.changes != nil {
+		previous, _ = s.store.List(ctx, hostID)
+	}
+	if err := s.store.Replace(ctx, hostID, validated); err != nil {
+		return err
+	}
+	// The first report is the baseline, not a change. History is best effort:
+	// failing to keep it must not lose the inventory itself.
+	if s.changes != nil && len(previous) > 0 {
+		if changes := Diff(previous, validated); len(changes) > 0 {
+			if err := s.changes.Record(ctx, hostID, changes, stamp); err != nil {
+				log.Printf("inventory: record asset changes for %s: %v", hostID, err)
+			}
+		}
+	}
+	return nil
 }
 
 func (s *Service) List(ctx context.Context, hostID string) ([]Item, error) {

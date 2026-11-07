@@ -151,7 +151,7 @@ func main() {
 	licenseService := license.NewService(license.NewPostgresStore(database))
 	hostMetaService := hostmeta.NewPostgresService(database)
 	pluginService := plugin.NewPostgresService(database)
-	inventoryService := inventory.NewService(inventory.NewPostgresStore(database))
+	inventoryService := inventory.NewService(inventory.NewPostgresStore(database)).WithChangeLog(inventory.NewSQLChangeLog(database))
 	// Grant levels and expiry on host and host-group grants (idempotent).
 	if err := hosts.EnsureAccessSchema(context.Background(), database); err != nil {
 		log.Printf("host grant levels unavailable (grants act as \"operate\"): %v", err)

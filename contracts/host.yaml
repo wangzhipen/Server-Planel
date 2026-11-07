@@ -108,6 +108,11 @@ routes:
     request: V8ServiceActionRequest
     response: V8ServiceActionResult
     permission: host-access
+  - name: hosts.asset-changes
+    method: GET
+    path: /api/v8/hosts/{hostId}/asset-changes
+    response: V8AssetChanges
+    permission: host-access
   - name: hosts.services.ignored-failures
     method: GET
     path: /api/v8/hosts/{hostId}/services/ignored-failures
@@ -357,6 +362,11 @@ schema:
       service: string
       readOnly: boolean
       lines: string[]
+  V8AssetChanges:
+    fields:
+      success: boolean
+      hostId: string
+      changes: object[]
   V8IgnoredFailures:
     fields:
       success: boolean

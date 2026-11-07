@@ -146,6 +146,13 @@ func (h *AlertCenterHandler) EventContext(c *gin.Context) {
 		changes, _ = h.Audit.List(ctx, audit.Filter{HostID: event.HostID, Since: event.FirstAt.Add(-correlationWindow), Until: event.FirstAt, Limit: 200})
 	}
 	timeline := Correlate(event, visibleOthers, changes, h.ReadRoute)
+	// Hardware and software changes on the host shortly before it are likely causes.
+	if h.Inventory != nil && event.HostID != "" {
+		if assets, err := h.Inventory.Changes(ctx, event.HostID, 300); err == nil {
+			timeline = append(timeline, assetItems(assets, event.FirstAt.Add(-correlationWindow), event.FirstAt, event.HostID)...)
+			sort.SliceStable(timeline, func(i, j int) bool { return timeline[i].At.Before(timeline[j].At) })
+		}
+	}
 	counts := map[string]int{}
 	for _, item := range timeline {
 		counts[item.Kind]++
