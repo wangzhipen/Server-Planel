@@ -1,3 +1,4 @@
+import { HostImportDialog } from "@/components/host-import-dialog";
 import { HostAssetChanges } from "@/pages/host-assets";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
@@ -16,7 +17,7 @@ import {
   Sparkles,
   Plus,
 } from "lucide-react";
-import { FolderTree } from "lucide-react";
+import { FolderTree, Upload } from "lucide-react";
 import { HostGroupsPanel, HostMetaChips, HostMetaDialog, useHostMeta } from "@/components/host-groups";
 import { v8Api, type V8HostCapabilities } from "@/api/v8";
 import { invalidateAsyncCache, useV8Query } from "@/hooks/use-v8-query";
@@ -100,6 +101,7 @@ export function HostsPage({
   const [statusFilter, setStatusFilter] = useState("all");
   const [pendingState, setPendingState] = useState<{ id: string; enabled: boolean } | null>(null);
   const [stateError, setStateError] = useState<string | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
   function refreshHosts() { invalidateAsyncCache((key) => key.includes("hosts-list") || key.includes("workspace:") || key.includes("host-capabilities:")); hosts.reload(); }
   const [editing, setEditing] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
@@ -473,6 +475,12 @@ export function HostsPage({
               {localize("添加主机", "Add host")}
             </Button>
           )}
+          {isAdmin && (
+            <Button variant="outline" onClick={() => setImportOpen(true)}>
+              <Upload className="h-4 w-4" />
+              {localize("批量导入", "Import")}
+            </Button>
+          )}
           <Button variant="outline" onClick={hosts.reload}>
             <RefreshCw className="h-4 w-4" />
             {t("hosts.refresh")}
@@ -829,6 +837,7 @@ export function HostsPage({
           </CardContent>
         </Card>
       </div>
+      <HostImportDialog open={importOpen} onOpenChange={setImportOpen} existing={(hosts.data?.hosts || []).map((host) => ({ address: String(host.address || ""), sshPort: host.sshPort || 22 }))} onImported={() => refreshHosts()} />
       <Dialog
         open={Boolean(pendingDelete)}
         onOpenChange={(open) => !open && setPendingDelete(null)}
