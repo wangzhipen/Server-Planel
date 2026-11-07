@@ -151,6 +151,27 @@ routes:
     path: /api/v8/batch-exec/{batchId}
     response: V8BatchExecResult
     permission: admin
+  - name: terminal.batch.resume
+    method: POST
+    path: /api/v8/batch-exec/{batchId}/resume
+    response: V8BatchExecResult
+    permission: admin
+  - name: terminal.scripts
+    method: GET
+    path: /api/v8/batch-scripts
+    response: V8BatchScripts
+    permission: admin
+  - name: terminal.script.save
+    method: PUT
+    path: /api/v8/batch-scripts
+    request: V8BatchScriptInput
+    response: V8BatchScriptResult
+    permission: admin
+  - name: terminal.script.delete
+    method: DELETE
+    path: /api/v8/batch-scripts/{scriptId}
+    response: V8BatchScriptResult
+    permission: admin
   - name: terminal.recordings
     method: GET
     path: /api/v8/terminal/recordings
@@ -453,10 +474,30 @@ schema:
       timeoutSeconds: integer?
       asRoot: boolean?
       confirm: boolean
+      params: object?
+      script: string?
+      waveSize: integer?
+      failurePercent: integer?
+      canary: boolean?
   V8BatchExecResult:
     fields:
       success: boolean
       batch: object
+  V8BatchScripts:
+    fields:
+      success: boolean
+      scripts: object[]
+  V8BatchScriptInput:
+    fields:
+      id: string?
+      name: string
+      description: string?
+      body: string
+      params: object[]?
+  V8BatchScriptResult:
+    fields:
+      success: boolean
+      script: object?
   V8TerminalRecordingList:
     fields:
       success: boolean

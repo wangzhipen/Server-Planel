@@ -3,7 +3,6 @@ import { Loader2, Pause, Play, Trash2 } from "lucide-react";
 import { Terminal as XTerm } from "@xterm/xterm";
 import { appPath } from "@/app/routes";
 import { v8Api } from "@/api/v8";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
@@ -11,109 +10,7 @@ import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
 import { formatTimestamp } from "@/lib/formatters";
 
-type HostRow = { id: string; name?: string; address?: string; enabled?: boolean; os?: string };
-type BatchResult = { hostId: string; hostName: string; state: "queued" | "running" | "success" | "failed" | "cancelled"; exitCode: number; output?: string; error?: string; durationMs: number };
-type Batch = { id: string; command: string; root?: boolean; done: boolean; cancelled?: boolean; results: BatchResult[] };
-
-/** BatchExecDialog: one command on several hosts, eight at a time. */
-export function BatchExecDialog({ open, onOpenChange, hosts, initialHostId }: { open: boolean; onOpenChange: (open: boolean) => void; hosts: HostRow[]; initialHostId?: string }) {
-  const { tx, t } = useI18n();
-  const { toast } = useToast();
-  const [selected, setSelected] = useState<string[]>(initialHostId ? [initialHostId] : []);
-  const [command, setCommand] = useState("");
-  const [timeout, setTimeoutSeconds] = useState(120);
-  const [approved, setApproved] = useState(false);
-  const [asRoot, setAsRoot] = useState(false);
-  const [batch, setBatch] = useState<Batch | null>(null);
-  const [expanded, setExpanded] = useState<string>("");
-  const [busy, setBusy] = useState(false);
-  const usable = hosts.filter((host) => host.enabled !== false);
-
-  useEffect(() => {
-    if (!batch || batch.done) return;
-    const timer = window.setInterval(() => {
-      v8Api.call<{ batch: Batch }>("GET", `/api/v8/batch-exec/${batch.id}`).then((response) => setBatch(response.batch)).catch(() => undefined);
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [batch]);
-
-  async function run() {
-    setBusy(true);
-    try {
-      const response = await v8Api.call<{ batch: Batch }>("POST", "/api/v8/batch-exec", { hostIds: selected, command: command.trim(), timeoutSeconds: timeout, asRoot, confirm: true });
-      setBatch(response.batch);
-      setApproved(false);
-    } catch (failure) {
-      toast(tx("执行失败", "Run failed"), errorMessage(failure, t));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function stop() {
-    if (!batch) return;
-    try {
-      await v8Api.cancelTask(batch.id);
-    } catch (failure) {
-      toast(tx("取消失败", "Cancel failed"), errorMessage(failure, t));
-    }
-  }
-
-  const finished = batch?.results.filter((item) => item.state === "success" || item.state === "failed").length || 0;
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-3xl">
-        <DialogHeader>
-          <DialogTitle>{tx("在多台主机上执行", "Run on several hosts")}</DialogTitle>
-          <DialogDescription>{tx("同一条命令在所选主机上并行执行（每次 8 台），逐台显示输出和退出码；每台的执行都写入审计。每次执行也是任务中心里的一个任务，可在那里查看和取消；完整输出在本页保留 1 小时。", "The same command runs on the chosen hosts in parallel (eight at a time), with each host's output and exit code; every run is audited. Each run is also a task in the Task Center, where it can be followed and cancelled; the full output stays here for an hour.")}</DialogDescription>
-        </DialogHeader>
-        <div className="space-y-3">
-          <div className="max-h-40 overflow-y-auto rounded-md border p-2">
-            <label className="mb-1 flex items-center gap-2 text-xs font-medium"><input type="checkbox" checked={selected.length === usable.length && usable.length > 0} onChange={(event) => setSelected(event.target.checked ? usable.map((host) => host.id) : [])} />{tx("全选", "All")} ({selected.length}/{usable.length})</label>
-            <div className="grid gap-1 sm:grid-cols-2">
-              {usable.map((host) => (
-                <label key={host.id} className="flex min-w-0 items-center gap-2 text-sm">
-                  <input type="checkbox" checked={selected.includes(host.id)} onChange={(event) => setSelected((current) => event.target.checked ? [...current, host.id] : current.filter((id) => id !== host.id))} />
-                  <span className="truncate">{host.name || host.address || host.id}</span>
-                  {/windows/i.test(host.os || "") && <Badge variant="secondary" className="h-4 text-[10px]">PowerShell</Badge>}
-                </label>
-              ))}
-            </div>
-          </div>
-          <textarea className="min-h-20 w-full rounded-md border bg-background p-2 font-mono text-sm" value={command} maxLength={8000} onChange={(event) => setCommand(event.target.value)} placeholder={tx("例如：df -h /  （Windows 主机用 PowerShell 语法）", "e.g. df -h /  (PowerShell syntax on Windows hosts)")} />
-          <div className="flex flex-wrap items-center gap-3">
-            <label className="flex items-center gap-2 text-sm">{tx("单台超时", "Timeout per host")}<select className="h-8 rounded-md border bg-background px-2 text-sm" value={timeout} onChange={(event) => setTimeoutSeconds(Number(event.target.value))}><option value={30}>30s</option><option value={120}>2 min</option><option value={600}>10 min</option><option value={1800}>30 min</option></select></label>
-            <label className="flex items-center gap-2 text-sm" title={tx("专用 Agent 平时以普通用户执行命令；勾选后经 root 通道执行，每台主机的执行都记入审计", "Dedicated Agents run commands as their own user; this runs them as root, and every host's run is audited")}><input type="checkbox" checked={asRoot} onChange={(event) => { setAsRoot(event.target.checked); setApproved(false); }} />{tx("以 root 运行", "Run as root")}</label>
-            <label className={`flex items-center gap-2 text-sm ${asRoot ? "text-amber-600 dark:text-amber-400" : ""}`}><input type="checkbox" checked={approved} onChange={(event) => setApproved(event.target.checked)} />{asRoot ? tx("我确认以 root 身份在 {n} 台主机上执行这条命令", "I confirm running this command as root on {n} hosts", { n: selected.length }) : tx("我确认在 {n} 台主机上执行这条命令", "I confirm running this command on {n} hosts", { n: selected.length })}</label>
-            <Button className="ml-auto" disabled={busy || !approved || !selected.length || !command.trim() || (batch !== null && !batch.done)} onClick={() => void run()}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}{tx("执行", "Run")}</Button>
-          </div>
-          {batch && (
-            <div className="space-y-1.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <p className="min-w-0 flex-1 text-xs text-muted-foreground">{batch.done ? (batch.cancelled ? tx("已取消：成功 {ok}，失败 {bad}", "Cancelled: {ok} succeeded, {bad} failed", { ok: batch.results.filter((item) => item.state === "success").length, bad: batch.results.filter((item) => item.state === "failed").length }) : tx("完成：成功 {ok}，失败 {bad}", "Done: {ok} succeeded, {bad} failed", { ok: batch.results.filter((item) => item.state === "success").length, bad: batch.results.filter((item) => item.state === "failed").length })) : tx("执行中 {n}/{total}", "Running {n}/{total}", { n: finished, total: batch.results.length })}</p>
-                {!batch.done && <Button size="sm" variant="outline" onClick={() => void stop()}>{tx("取消", "Cancel")}</Button>}
-                <a className="text-xs text-primary hover:underline" href={appPath("/tasks")}>{tx("在任务中心查看", "Open in Task Center")}</a>
-              </div>
-              <ul className="max-h-80 divide-y overflow-y-auto rounded-md border text-sm">
-                {batch.results.map((item) => (
-                  <li key={item.hostId}>
-                    <button type="button" className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-muted" onClick={() => setExpanded(expanded === item.hostId ? "" : item.hostId)}>
-                      {item.state === "running" || item.state === "queued" ? <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" /> : <span className={`h-2 w-2 rounded-full ${item.state === "success" ? "bg-emerald-500" : item.state === "cancelled" ? "bg-muted-foreground" : "bg-destructive"}`} />}
-                      <span className="min-w-0 flex-1 truncate">{item.hostName}</span>
-                      {(item.state === "success" || item.state === "failed") && <span className="text-xs text-muted-foreground">exit {item.exitCode} · {(item.durationMs / 1000).toFixed(1)}s</span>}
-                      {item.state === "cancelled" && <span className="text-xs text-muted-foreground">{tx("已取消", "Cancelled")}</span>}
-                    </button>
-                    {expanded === item.hostId && <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all bg-muted/40 px-3 py-2 font-mono text-xs">{item.error ? `${item.error}\n` : ""}{item.output || tx("（无输出）", "(no output)")}</pre>}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
-}
+export { BatchExecDialog } from "@/pages/batch-exec-dialog";
 
 type Recording = { id: string; username: string; hostId: string; hostName: string; startedAt: string; endedAt?: string; bytes: number; truncated?: boolean };
 

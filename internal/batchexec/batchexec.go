@@ -3,6 +3,10 @@
 // Center task with one stage per host, so it can be cancelled, survives a
 // panel restart as a record, and sits with the other long operations; the
 // full output of each host stays in memory for an hour.
+//
+// A run can go in waves: hosts are taken WaveSize at a time, and between
+// waves the run pauses after the first wave (Canary) or once the failure
+// rate so far reaches FailurePercent, until it is resumed or cancelled.
 package batchexec
 
 import (
@@ -54,6 +58,61 @@ type Batch struct {
 	Done      bool      `json:"done"`
 	Cancelled bool      `json:"cancelled,omitempty"`
 	Results   []Result  `json:"results"`
+	// Script names the library script the command came from.
+	Script         string `json:"script,omitempty"`
+	WaveSize       int    `json:"waveSize,omitempty"`
+	FailurePercent int    `json:"failurePercent,omitempty"`
+	Canary         bool   `json:"canary,omitempty"`
+	// Wave is the wave running or about to run (1-based) of Waves.
+	Wave  int `json:"wave,omitempty"`
+	Waves int `json:"waves,omitempty"`
+	// Paused is set between waves until Resume; PauseReason is "canary" or
+	// "failures".
+	Paused      bool   `json:"paused,omitempty"`
+	PauseReason string `json:"pauseReason,omitempty"`
+}
+
+// Job is everything a run can be started with.
+type Job struct {
+	HostIDs        []string
+	Command        string
+	TimeoutSeconds int
+	Root           bool
+	// Params fill the command's {{name}} placeholders.
+	Params         map[string]string
+	Script         string
+	WaveSize       int
+	FailurePercent int
+	Canary         bool
+}
+
+// waves splits count hosts into consecutive groups of size (all at once
+// when size is 0 or covers them all).
+func waves(count, size int) [][]int {
+	if size <= 0 || size >= count {
+		size = count
+	}
+	groups := [][]int{}
+	for start := 0; start < count; start += size {
+		group := []int{}
+		for index := start; index < start+size && index < count; index++ {
+			group = append(group, index)
+		}
+		groups = append(groups, group)
+	}
+	return groups
+}
+
+// pauseReason says whether a run should stop before its next wave: after
+// the first wave of a canary run, or once failed/finished reaches percent.
+func pauseReason(wave int, canary bool, failed, finished, percent int) string {
+	if wave == 0 && canary {
+		return "canary"
+	}
+	if percent > 0 && finished > 0 && failed*100 >= percent*finished {
+		return "failures"
+	}
+	return ""
 }
 
 type Service struct {
@@ -72,6 +131,7 @@ type Service struct {
 	mu      sync.Mutex
 	batches map[string]*Batch
 	cancels map[string]context.CancelFunc
+	resumes map[string]chan struct{}
 }
 
 // Register lets the Task Center cancel runs and mark the ones a restart
@@ -84,7 +144,13 @@ func (s *Service) Register() {
 
 // Start runs command on hostIDs in the background, as root when root is set.
 func (s *Service) Start(user hosts.User, hostIDs []string, command string, timeoutSeconds int, root bool) (Batch, error) {
-	command = strings.TrimSpace(command)
+	return s.StartJob(user, Job{HostIDs: hostIDs, Command: command, TimeoutSeconds: timeoutSeconds, Root: root})
+}
+
+// StartJob runs a job in the background.
+func (s *Service) StartJob(user hosts.User, job Job) (Batch, error) {
+	hostIDs, timeoutSeconds, root := job.HostIDs, job.TimeoutSeconds, job.Root
+	command := strings.TrimSpace(job.Command)
 	if s == nil || s.Exec == nil || s.Hosts == nil {
 		return Batch{}, errors.New("batch commands are unavailable")
 	}
@@ -93,6 +159,19 @@ func (s *Service) Start(user hosts.User, hostIDs []string, command string, timeo
 	}
 	if command == "" || len(command) > 8000 {
 		return Batch{}, fmt.Errorf("%w: command", ErrInvalid)
+	}
+	if len(Placeholders(command)) > 0 {
+		rendered, err := Render(command, job.Params)
+		if err != nil {
+			return Batch{}, err
+		}
+		command = strings.TrimSpace(rendered)
+		if command == "" || len(command) > 16000 {
+			return Batch{}, fmt.Errorf("%w: command", ErrInvalid)
+		}
+	}
+	if job.WaveSize < 0 || job.WaveSize > maxHosts || job.FailurePercent < 0 || job.FailurePercent > 100 {
+		return Batch{}, fmt.Errorf("%w: wave size or failure threshold", ErrInvalid)
 	}
 	if timeoutSeconds <= 0 || timeoutSeconds > 1800 {
 		timeoutSeconds = 120
@@ -127,13 +206,22 @@ func (s *Service) Start(user hosts.User, hostIDs []string, command string, timeo
 	if len(results) == 0 || len(results) > maxHosts {
 		return Batch{}, fmt.Errorf("%w: pick 1 to %d hosts", ErrInvalid, maxHosts)
 	}
-	batch := &Batch{UserID: user.ID, Command: command, CreatedAt: time.Now().UTC(), Root: root, Results: results}
+	batch := &Batch{UserID: user.ID, Command: command, CreatedAt: time.Now().UTC(), Root: root, Results: results, Script: clipBytes(strings.TrimSpace(job.Script), 120), WaveSize: job.WaveSize, FailurePercent: job.FailurePercent}
+	batch.Waves = len(waves(len(results), job.WaveSize))
+	batch.Canary = job.Canary && batch.Waves > 1
+	if batch.Waves > 1 {
+		batch.Wave = 1
+	}
 	if s.Tasks != nil {
 		label := "多主机命令"
 		if root {
 			label = "多主机命令（root）"
 		}
-		task, err := s.Tasks.Create(context.Background(), taskcenter.Task{UserID: user.ID, Source: taskcenter.SourceBatch, Name: clipBytes(fmt.Sprintf("%s · %d 台 · %s", label, len(results), firstLine(command)), 200)})
+		subject := firstLine(command)
+		if batch.Script != "" {
+			subject = "脚本 " + batch.Script
+		}
+		task, err := s.Tasks.Create(context.Background(), taskcenter.Task{UserID: user.ID, Source: taskcenter.SourceBatch, Name: clipBytes(fmt.Sprintf("%s · %d 台 · %s", label, len(results), subject), 200)})
 		if err != nil {
 			return Batch{}, err
 		}
@@ -150,6 +238,9 @@ func (s *Service) Start(user hosts.User, hostIDs []string, command string, timeo
 	s.mu.Lock()
 	if s.batches == nil {
 		s.batches, s.cancels = map[string]*Batch{}, map[string]context.CancelFunc{}
+	}
+	if s.resumes == nil {
+		s.resumes = map[string]chan struct{}{}
 	}
 	for id, old := range s.batches {
 		if old.Done && time.Since(old.CreatedAt) > keepFor {
@@ -181,73 +272,93 @@ func (s *Service) run(ctx context.Context, user hosts.User, batch *Batch, timeou
 	if batch.Root {
 		exec = s.ExecRoot
 	}
-	var finished int
+	var finished, failedSoFar int
 	slots := make(chan struct{}, concurrency)
-	var wait sync.WaitGroup
-	for index := range batch.Results {
-		wait.Add(1)
-		select {
-		case slots <- struct{}{}:
-		case <-ctx.Done():
-			wait.Done()
-			continue
+	for waveIndex, group := range waves(len(batch.Results), batch.WaveSize) {
+		if ctx.Err() != nil {
+			break
 		}
-		go func(index int) {
-			defer wait.Done()
-			defer func() { <-slots }()
-			if ctx.Err() != nil {
-				return
-			}
-			s.update(batch, index, func(result *Result) { result.State = "running" })
-			stage(index, func(value *taskcenter.Stage) { value.Status, value.StartedAt = "running", time.Now() })
-			hostID := batch.Results[index].HostID
-			runCtx, cancel := context.WithTimeout(ctx, timeout+30*time.Second)
-			outcome, err := exec(runCtx, user, hostID, batch.Command, timeout)
-			cancel()
-			if s.Record != nil {
-				s.Record(user, hostID, batch.Command, batch.Root, outcome, err)
-			}
-			var done Result
-			s.update(batch, index, func(result *Result) {
-				result.ExitCode, result.DurationMS = outcome.ExitCode, outcome.DurationMS
-				result.Output = clipBytes(outcome.Output, 64*1024)
-				switch {
-				case err != nil && ctx.Err() != nil:
-					result.State, result.Error = "cancelled", "cancelled"
-				case err != nil:
-					result.State, result.Error = "failed", err.Error()
-				case outcome.TimedOut:
-					result.State, result.Error = "failed", "timed out"
-				case outcome.ExitCode != 0:
-					result.State = "failed"
-				default:
-					result.State = "success"
-				}
-				done = *result
-			})
+		if waveIndex > 0 {
 			s.mu.Lock()
-			finished++
-			progress := finished * 100 / len(batch.Results)
+			reason := pauseReason(waveIndex-1, batch.Canary, failedSoFar, finished, batch.FailurePercent)
+			failedNow, finishedNow := failedSoFar, finished
 			s.mu.Unlock()
-			if s.Tasks != nil {
-				summary := fmt.Sprintf("退出码 %d · %.1fs", done.ExitCode, float64(done.DurationMS)/1000)
-				if done.Error != "" {
-					summary = done.Error
-				}
-				stage(index, func(value *taskcenter.Stage) {
-					value.Status, value.Progress, value.FinishedAt = done.State, 100, time.Now()
-					value.Message = clipBytes(summary+"\n"+tail(done.Output, 1600), 2000)
-				})
-				stream := "stdout"
-				if done.State != "success" {
-					stream = "stderr"
-				}
-				_ = s.Tasks.AddLog(background, user.ID, "admin", batch.ID, stream, clipBytes(fmt.Sprintf("▶ %s：%s\n%s", done.HostName, summary, done.Output), 16*1024))
-				_, _ = s.Tasks.UpdateFields(background, user.ID, "admin", batch.ID, taskcenter.Running, progress, fmt.Sprintf("已完成 %d/%d 台", finished, len(batch.Results)), "")
+			if reason != "" && !s.pause(ctx, user, batch, reason, failedNow, finishedNow) {
+				break
 			}
-		}(index)
+			s.mu.Lock()
+			batch.Wave = waveIndex + 1
+			s.mu.Unlock()
+		}
+		var wait sync.WaitGroup
+		for _, index := range group {
+			wait.Add(1)
+			select {
+			case slots <- struct{}{}:
+			case <-ctx.Done():
+				wait.Done()
+				continue
+			}
+			go func(index int) {
+				defer wait.Done()
+				defer func() { <-slots }()
+				if ctx.Err() != nil {
+					return
+				}
+				s.update(batch, index, func(result *Result) { result.State = "running" })
+				stage(index, func(value *taskcenter.Stage) { value.Status, value.StartedAt = "running", time.Now() })
+				hostID := batch.Results[index].HostID
+				runCtx, cancel := context.WithTimeout(ctx, timeout+30*time.Second)
+				outcome, err := exec(runCtx, user, hostID, batch.Command, timeout)
+				cancel()
+				if s.Record != nil {
+					s.Record(user, hostID, batch.Command, batch.Root, outcome, err)
+				}
+				var done Result
+				s.update(batch, index, func(result *Result) {
+					result.ExitCode, result.DurationMS = outcome.ExitCode, outcome.DurationMS
+					result.Output = clipBytes(outcome.Output, 64*1024)
+					switch {
+					case err != nil && ctx.Err() != nil:
+						result.State, result.Error = "cancelled", "cancelled"
+					case err != nil:
+						result.State, result.Error = "failed", err.Error()
+					case outcome.TimedOut:
+						result.State, result.Error = "failed", "timed out"
+					case outcome.ExitCode != 0:
+						result.State = "failed"
+					default:
+						result.State = "success"
+					}
+					done = *result
+				})
+				s.mu.Lock()
+				finished++
+				if done.State == "failed" {
+					failedSoFar++
+				}
+				progress := finished * 100 / len(batch.Results)
+				s.mu.Unlock()
+				if s.Tasks != nil {
+					summary := fmt.Sprintf("退出码 %d · %.1fs", done.ExitCode, float64(done.DurationMS)/1000)
+					if done.Error != "" {
+						summary = done.Error
+					}
+					stage(index, func(value *taskcenter.Stage) {
+						value.Status, value.Progress, value.FinishedAt = done.State, 100, time.Now()
+						value.Message = clipBytes(summary+"\n"+tail(done.Output, 1600), 2000)
+					})
+					stream := "stdout"
+					if done.State != "success" {
+						stream = "stderr"
+					}
+					_ = s.Tasks.AddLog(background, user.ID, "admin", batch.ID, stream, clipBytes(fmt.Sprintf("▶ %s：%s\n%s", done.HostName, summary, done.Output), 16*1024))
+					_, _ = s.Tasks.UpdateFields(background, user.ID, "admin", batch.ID, taskcenter.Running, progress, fmt.Sprintf("已完成 %d/%d 台", finished, len(batch.Results)), "")
+				}
+			}(index)
+		}
+		wait.Wait()
 	}
-	wait.Wait()
 	cancelled := ctx.Err() != nil
 	s.mu.Lock()
 	ok, failed, skipped := 0, 0, []int{}
@@ -273,7 +384,9 @@ func (s *Service) run(ctx context.Context, user hosts.User, batch *Batch, timeou
 		return
 	}
 	for _, index := range skipped {
-		stage(index, func(value *taskcenter.Stage) { value.Status, value.Progress, value.FinishedAt, value.Message = "cancelled", 100, time.Now(), "未执行" })
+		stage(index, func(value *taskcenter.Stage) {
+			value.Status, value.Progress, value.FinishedAt, value.Message = "cancelled", 100, time.Now(), "未执行"
+		})
 	}
 	summary := fmt.Sprintf("成功 %d 台，失败 %d 台", ok, failed)
 	final, errorMessage := taskcenter.Success, ""
@@ -288,6 +401,60 @@ func (s *Service) run(ctx context.Context, user hosts.User, batch *Batch, timeou
 		_, _ = s.Tasks.Transition(background, user.ID, "admin", batch.ID, taskcenter.Cancelling, "正在取消")
 	}
 	_, _ = s.Tasks.Transition(background, user.ID, "admin", batch.ID, final, summary)
+}
+
+// pause holds a run between waves until Resume (true) or cancellation
+// (false).
+func (s *Service) pause(ctx context.Context, user hosts.User, batch *Batch, reason string, failed, finished int) bool {
+	resume := make(chan struct{})
+	s.mu.Lock()
+	batch.Paused, batch.PauseReason = true, reason
+	s.resumes[batch.ID] = resume
+	s.mu.Unlock()
+	background := context.Background()
+	if s.Tasks != nil {
+		message := fmt.Sprintf("首批 %d 台已完成（失败 %d），确认后继续", finished, failed)
+		if reason == "failures" {
+			message = fmt.Sprintf("失败率 %d%% 达到阈值 %d%%（失败 %d/%d），已暂停", failed*100/finished, batch.FailurePercent, failed, finished)
+		}
+		_, _ = s.Tasks.UpdateFields(background, user.ID, "admin", batch.ID, taskcenter.Running, -1, message, "")
+		_, _ = s.Tasks.Transition(background, user.ID, "admin", batch.ID, taskcenter.Paused, message)
+	}
+	resumed := false
+	select {
+	case <-resume:
+		resumed = true
+	case <-ctx.Done():
+	}
+	s.mu.Lock()
+	batch.Paused, batch.PauseReason = false, ""
+	delete(s.resumes, batch.ID)
+	s.mu.Unlock()
+	if resumed && s.Tasks != nil {
+		_, _ = s.Tasks.Transition(background, user.ID, "admin", batch.ID, taskcenter.Running, "继续执行")
+	}
+	return resumed
+}
+
+// ErrNotPaused is returned when resuming a run that is not waiting.
+var ErrNotPaused = errors.New("batch is not paused")
+
+// Resume lets a paused run go on with its next wave.
+func (s *Service) Resume(user hosts.User, id string) (Batch, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	batch, ok := s.batches[id]
+	if !ok || (batch.UserID != user.ID && user.Role != "admin") {
+		return Batch{}, ErrNotFound
+	}
+	resume := s.resumes[id]
+	if resume == nil {
+		return Batch{}, ErrNotPaused
+	}
+	close(resume)
+	delete(s.resumes, id)
+	batch.Paused, batch.PauseReason = false, ""
+	return copyBatch(batch), nil
 }
 
 func (s *Service) update(batch *Batch, index int, change func(*Result)) {
@@ -352,7 +519,7 @@ func (a adapter) Cancel(ctx context.Context, task taskcenter.Task) (taskcenter.T
 		}
 		return a.service.Tasks.Transition(ctx, task.UserID, "admin", task.ID, taskcenter.Interrupted, "任务已不在运行")
 	}
-	if task.Status == taskcenter.Running {
+	if task.Status == taskcenter.Running || task.Status == taskcenter.Paused {
 		return a.service.Tasks.Transition(ctx, task.UserID, "admin", task.ID, taskcenter.Cancelling, "正在取消")
 	}
 	return task, nil

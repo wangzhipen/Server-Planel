@@ -22,6 +22,7 @@ import (
 	v8api "github.com/dapenginfo/server-panel-v4/internal/api"
 	"github.com/dapenginfo/server-panel-v4/internal/apitoken"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
+	"github.com/dapenginfo/server-panel-v4/internal/batchexec"
 	"github.com/dapenginfo/server-panel-v4/internal/contract"
 	deploymentruntime "github.com/dapenginfo/server-panel-v4/internal/deployment"
 	"github.com/dapenginfo/server-panel-v4/internal/directfile"
@@ -332,7 +333,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterCronLogRoutes(gateway.API(), v8api.NewCronLogHandler(s.services.CronLogs, s.services.Audit, s.services.DockerStats))
 	// Registered without the command channel too (they answer 503), so every
 	// contract route is served.
-	v8api.RegisterBatchExecRoutes(gateway.API(), &v8api.BatchExecHandler{Batches: s.services.Batches})
+	v8api.RegisterBatchExecRoutes(gateway.API(), &v8api.BatchExecHandler{Batches: s.services.Batches, Scripts: batchexec.NewScriptStore(s.services.Database)})
 	v8api.RegisterFailedServicesRoutes(gateway.API(), &v8api.FailedServicesHandler{Settings: s.services.Settings, Hosts: s.services.Hosts, BuiltIn: monitoring.HarmlessFailures(), Changed: ignoredFailures.forget})
 	v8api.RegisterAssetChangeRoutes(gateway.API(), &v8api.AssetChangesHandler{Inventory: s.services.Inventory, Hosts: s.services.Hosts})
 	registerAgentDiagnoseRoute(gateway.API(), s)
