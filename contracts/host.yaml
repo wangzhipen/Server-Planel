@@ -108,6 +108,17 @@ routes:
     request: V8ServiceActionRequest
     response: V8ServiceActionResult
     permission: host-access
+  - name: hosts.profiles
+    method: GET
+    path: /api/v8/host-profiles
+    response: V8HostProfiles
+    permission: authenticated
+  - name: hosts.profile.save
+    method: PUT
+    path: /api/v8/hosts/{hostId}/profile
+    request: V8HostProfileInput
+    response: V8HostProfileResult
+    permission: admin
   - name: hosts.asset-changes
     method: GET
     path: /api/v8/hosts/{hostId}/asset-changes
@@ -362,6 +373,21 @@ schema:
       service: string
       readOnly: boolean
       lines: string[]
+  V8HostProfiles:
+    fields:
+      success: boolean
+      profiles: object[]
+  V8HostProfileInput:
+    fields:
+      expiresOn: string?
+      provider: string?
+      renewUrl: string?
+      owner: string?
+      note: string?
+  V8HostProfileResult:
+    fields:
+      success: boolean
+      profile: object
   V8AssetChanges:
     fields:
       success: boolean

@@ -25,6 +25,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/contract"
 	deploymentruntime "github.com/dapenginfo/server-panel-v4/internal/deployment"
 	"github.com/dapenginfo/server-panel-v4/internal/directfile"
+	"github.com/dapenginfo/server-panel-v4/internal/hostprofile"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	"github.com/dapenginfo/server-panel-v4/internal/panelbackup"
@@ -334,6 +335,11 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterBatchExecRoutes(gateway.API(), &v8api.BatchExecHandler{Batches: s.services.Batches})
 	v8api.RegisterFailedServicesRoutes(gateway.API(), &v8api.FailedServicesHandler{Settings: s.services.Settings, Hosts: s.services.Hosts, BuiltIn: monitoring.HarmlessFailures(), Changed: ignoredFailures.forget})
 	v8api.RegisterAssetChangeRoutes(gateway.API(), &v8api.AssetChangesHandler{Inventory: s.services.Inventory, Hosts: s.services.Hosts})
+	expiry := &hostExpiryWatcher{hub: s.services.AlertHub, store: hostprofile.NewStore(s.services.Database), hosts: s.services.Hosts}
+	v8api.RegisterHostProfileRoutes(gateway.API(), &v8api.HostProfileHandler{Store: expiry.store, Hosts: s.services.Hosts, Changed: func() { expiry.check(context.Background(), time.Now()) }})
+	if s.services.Database != nil && s.services.AlertHub != nil {
+		go expiry.run()
+	}
 	redis := &v8api.RedisHandler{Levels: s.services.Hosts, Credentials: s.services.Credentials, Audit: s.services.Audit}
 	if s.services.HostExec != nil {
 		redis.Redis = &redisadmin.Service{Run: s.services.HostExec.Run}

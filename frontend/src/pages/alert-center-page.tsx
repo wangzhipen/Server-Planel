@@ -29,7 +29,7 @@ type HostOption = { id: string; name?: string; address?: string };
 
 const inputClass = "h-10 w-full rounded-md border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring";
 const pageSize = 50;
-const sources = ["monitor", "insight", "probe", "security", "k8s", "cron", "backup", "site", "panel"] as const;
+const sources = ["monitor", "insight", "probe", "security", "k8s", "cron", "backup", "site", "expiry", "panel"] as const;
 
 export function sourceLabel(source: string, tx: Tx) {
   return ({
@@ -41,6 +41,7 @@ export function sourceLabel(source: string, tx: Tx) {
     cron: tx("定时任务", "Cron"),
     backup: tx("备份", "Backups"),
     site: tx("网站证书", "Certificates"),
+    expiry: tx("到期提醒", "Expiry"),
     panel: tx("面板自身", "The panel"),
     incident: tx("关联事件", "Incident"),
   } as Record<string, string>)[source] || source;

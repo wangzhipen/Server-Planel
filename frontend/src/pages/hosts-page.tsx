@@ -1,3 +1,4 @@
+import { ExpiryChip, HostProfileCard, useHostProfiles } from "@/pages/host-profile";
 import { HostImportDialog } from "@/components/host-import-dialog";
 import { HostAssetChanges } from "@/pages/host-assets";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
@@ -131,6 +132,7 @@ export function HostsPage({
     window.history.replaceState(window.history.state, "", url.toString());
   }, [isAdmin]);
   const hostMeta = useHostMeta();
+  const hostProfiles = useHostProfiles();
   const [groupFilter, setGroupFilter] = useState("all");
   const [metaHost, setMetaHost] = useState<{ id: string; name: string } | null>(null);
   const groupCounts = useMemo(() => {
@@ -679,6 +681,7 @@ export function HostsPage({
                       {host.address} · {host.os || t("hosts.systemUnknown")}
                     </p>
                     <HostMetaChips meta={hostMeta.byHost.get(host.id)} />
+                    <ExpiryChip profile={hostProfiles.byHost.get(host.id)} />
                   </div>
                   <Badge variant="secondary" title={localize("管理启用状态，不代表在线或会话就绪", "Management state; not an online or session-ready indicator")}>
                     {host.enabled ? t("hosts.enabled") : t("hosts.disabled")}
@@ -800,7 +803,7 @@ export function HostsPage({
                     {t("hosts.softwareDiscovery")}
                   </TabsTrigger>
                   <TabsTrigger value="assets">
-                    {localize("资产变更", "Asset changes")}
+                    {localize("资产", "Assets")}
                   </TabsTrigger>
                   <TabsTrigger value="timeline">
                     {localize("时间线", "Timeline")}
@@ -824,7 +827,10 @@ export function HostsPage({
                   <SoftwareTable capabilities={capabilities.data} />
                 </TabsContent>
                 <TabsContent value="assets">
-                  <HostAssetChanges hostId={selectedHostId} />
+                  <div className="space-y-4">
+                    <HostProfileCard hostId={selectedHostId} isAdmin={isAdmin} />
+                    <HostAssetChanges hostId={selectedHostId} />
+                  </div>
                 </TabsContent>
                 <TabsContent value="timeline">
                   <HostTimeline hostId={selectedHostId} hostName={selectedHost?.name || selectedHostId} onNavigate={onNavigate} />
