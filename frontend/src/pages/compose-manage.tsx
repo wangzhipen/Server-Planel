@@ -1,3 +1,4 @@
+import { ObjectHistory } from "@/components/object-history";
 import { useEffect, useMemo, useState } from "react";
 import { Eye, History, Loader2, Plus, RefreshCw, RotateCw, Save, Trash2 } from "lucide-react";
 import { v8Api, type V8DockerAction } from "@/api/v8";
@@ -57,7 +58,7 @@ export function ComposeManageDialog({ hostId, file, name, onClose }: { hostId: s
   const { t, tx } = useI18n();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
-  const [tab, setTab] = useState<"services" | "file" | "env">("services");
+  const [tab, setTab] = useState<"services" | "file" | "env" | "history">("services");
   const project = useV8Query((signal) => v8Api.call<{ project: Project }>("GET", `${base(hostId)}/project?file=${encodeURIComponent(file)}`, undefined, { signal }).then((response) => response.project), [hostId, file], { passSignal: true, timeoutMs: 60000, dedupKey: `compose-project-${hostId}-${file}` });
   const [content, setContent] = useState<string | null>(null);
   const [env, setEnv] = useState<EnvEntry[] | null>(null);
@@ -132,7 +133,7 @@ export function ComposeManageDialog({ hostId, file, name, onClose }: { hostId: s
   const setEntry = (index: number, patch: Partial<EnvEntry>) => setEnv((current) => (current || []).map((entry, at) => at === index ? { ...entry, ...patch } : entry));
   const duplicate = useMemo(() => { const seen = new Set<string>(); for (const entry of env || []) { const key = entry.key.trim(); if (key && seen.has(key)) return key; seen.add(key); } return ""; }, [env]);
   const badKey = (env || []).find((entry) => entry.key.trim() && !/^[A-Za-z_][A-Za-z0-9_.-]*$/.test(entry.key.trim()))?.key;
-  const tabs: Array<[typeof tab, string]> = [["services", tx("服务状态 ({n})", "Services ({n})", { n: summary.total })], ["file", tx("Compose 文件", "Compose file") + (fileDirty ? " •" : "")], ["env", tx(".env 变量 ({n})", ".env ({n})", { n: (env || data?.env || []).length }) + (envDirty ? " •" : "")]];
+  const tabs: Array<[typeof tab, string]> = [["services", tx("服务状态 ({n})", "Services ({n})", { n: summary.total })], ["file", tx("Compose 文件", "Compose file") + (fileDirty ? " •" : "")], ["env", tx(".env 变量 ({n})", ".env ({n})", { n: (env || data?.env || []).length }) + (envDirty ? " •" : "")], ["history", tx("变更记录", "History")]];
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent className="max-h-[92vh] max-w-4xl grid-cols-[minmax(0,1fr)] overflow-y-auto">
@@ -192,6 +193,7 @@ export function ComposeManageDialog({ hostId, file, name, onClose }: { hostId: s
               </div>
             )}
 
+            {tab === "history" && <div className="max-h-[55vh] overflow-y-auto pr-1"><ObjectHistory hostId={hostId} names={[file, name]} /></div>}
             {tab === "env" && env && (
               <div className="space-y-2">
                 {!data.envExists && <p className="text-xs text-muted-foreground">{tx("项目目录里还没有 .env，添加变量后保存会新建（权限 600）。", "The project has no .env yet; saving creates one (mode 600).")}</p>}

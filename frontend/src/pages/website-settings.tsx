@@ -1,3 +1,4 @@
+import { ObjectHistory } from "@/components/object-history";
 import { useEffect, useState } from "react";
 import { Activity, Loader2, Plus, Trash2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -33,7 +34,7 @@ function lines(text: string) {
 export function SiteSettingsDialog({ hostId, domain, open, onOpenChange, onSaved }: { hostId: string; domain: string; open: boolean; onOpenChange: (open: boolean) => void; onSaved?: () => void }) {
   const { t, tx } = useI18n();
   const { toast } = useToast();
-  const [tab, setTab] = useState<"aliases" | "redirect" | "access" | "waf" | "balance">("aliases");
+  const [tab, setTab] = useState<"aliases" | "redirect" | "access" | "waf" | "balance" | "history">("aliases");
   const [waf, setWaf] = useState<string[]>([]);
   const [proxy, setProxy] = useState(false);
   const [balanceOn, setBalanceOn] = useState(false);
@@ -101,6 +102,7 @@ export function SiteSettingsDialog({ hostId, domain, open, onOpenChange, onSaved
     ["access", ["访问控制", "Access"], allowCount + lines(deny).length + auth.length],
     ["waf", ["防护", "Protection"], waf.length],
     ...(proxy ? [["balance", ["负载均衡", "Load balancing"], balanceOn ? upstream.servers.filter((server) => server.address.trim()).length : 0] as [typeof tab, [string, string], number]] : []),
+    ["history", ["变更记录", "History"], 0],
   ];
   const setServer = (index: number, change: Partial<UpstreamServer>) => setUpstream((current) => ({ ...current, servers: current.servers.map((server, i) => (i === index ? { ...server, ...change } : server)) }));
   const backends = upstream.servers.filter((server) => server.address.trim());
@@ -219,10 +221,12 @@ export function SiteSettingsDialog({ hostId, domain, open, onOpenChange, onSaved
               </div>
             )}
 
-            <div className="flex justify-end gap-2 border-t pt-3">
+            {tab === "history" && <div className="max-h-[50vh] overflow-y-auto pr-1"><ObjectHistory hostId={hostId} names={[domain]} /></div>}
+
+            {tab !== "history" && <div className="flex justify-end gap-2 border-t pt-3">
               <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>{tx("取消", "Cancel")}</Button>
               <Button onClick={() => void save()} disabled={saving || (redirectOn && !/^https?:\/\/[^\s]+$/.test(redirect.target)) || auth.some((row) => row.user.trim() && !row.stored && row.password.length < 6) || balanceInvalid}>{saving && <Loader2 className="h-4 w-4 animate-spin" />}{tx("保存并生效", "Save and apply")}</Button>
-            </div>
+            </div>}
           </div>
         )}
       </DialogContent>

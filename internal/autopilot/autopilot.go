@@ -135,6 +135,7 @@ type Service struct {
 	mu       sync.Mutex
 	cached   *Settings
 	cachedAt time.Time
+	scoredAt time.Time // when the health score was last recorded
 }
 
 func (s *Service) now() time.Time {

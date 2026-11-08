@@ -39,6 +39,8 @@ type Sources struct {
 	// state could not be read.
 	Security func(ctx context.Context) (SecuritySummary, bool)
 	Backups  func(ctx context.Context) (BackupSummary, bool)
+	// Availability averages the enabled probe checks (overview metrics).
+	Availability func(ctx context.Context) (Availability, bool)
 }
 
 // Budget is a probe's SLO error budget: Remaining is the percent left.
@@ -349,6 +351,7 @@ func (s *Service) Start(ctx context.Context) {
 }
 
 func (s *Service) tick(ctx context.Context) {
+	s.tickScore(ctx)
 	s.tickWeekly(ctx)
 	settings := s.Settings(ctx)
 	now := s.now().In(s.location())

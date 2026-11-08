@@ -201,6 +201,11 @@ routes:
     path: /api/v8/aiops/brief/send
     response: V8AIOpsBrief
     permission: admin
+  - name: aiops.metrics
+    method: GET
+    path: /api/v8/aiops/metrics
+    response: V8AIOpsMetrics
+    permission: admin
   - name: aiops.weekly
     method: GET
     path: /api/v8/aiops/weekly
@@ -444,6 +449,10 @@ schema:
       success: boolean
       brief: object
       sent: integer?
+  V8AIOpsMetrics:
+    fields:
+      success: boolean
+      metrics: object
   V8AIOpsWeekly:
     fields:
       success: boolean

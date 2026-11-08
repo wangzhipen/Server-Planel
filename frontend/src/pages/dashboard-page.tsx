@@ -4,6 +4,9 @@ import { BriefCard, BriefStatus } from "./aiops-autopilot";
 import { TrendPanels } from "./monitoring-board";
 import { carrierLabel, HostStatusCard, isPanelHost, type HostItem, type HostLine, type LinesState } from "./dashboard-host-card";
 import { HostPlanDialog } from "./dashboard-host-plan";
+import { DashboardMetrics } from "./dashboard-metrics";
+import { auditTitle, failed as auditFailed, type AuditEvent } from "@/pages/audit-describe";
+import { isSensitiveAction } from "@/pages/audit-format";
 import { useToast } from "@/components/ui/toast";
 import { CheckCircle2, ChevronDown, Plus, RefreshCw, Server, ShieldAlert } from "lucide-react";
 import { accountApi } from "@/api/account";
@@ -55,7 +58,7 @@ function greeting() {
   return localize("晚上好", "Good evening");
 }
 
-type Activity = { key: string; tone: "danger" | "warning" | "info" | "success" | "muted"; title: string; detail: string; time?: string };
+type Activity = { key: string; tone: "danger" | "warning" | "info" | "success" | "muted"; title: string; detail: string; time?: string; at?: string };
 
 const DOT: Record<Activity["tone"], string> = {
   danger: "bg-destructive",
@@ -109,6 +112,8 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
   const canReadProbes = record(session.data?.user).role === "admin";
   const hostLines = useV8Query((signal) => v8Api.getProbeHostLines({ signal }).then((response) => (response.lines || {}) as unknown as Record<string, HostLine[]>), [], { passSignal: true, enabled: canReadProbes, refresh: Math.floor(pulse / 2), dedupKey: "dashboard-host-lines" });
   const tasks = useV8Query((signal) => v8Api.listTasks({ signal, query: "?limit=30" }), [], { passSignal: true, dedupKey: "dashboard-recent-tasks" });
+  // What people and the AI changed today (non-admins see their own).
+  const changes = useV8Query((signal) => v8Api.listAudit({ signal, query: "?since=24h&limit=20" }), [], { passSignal: true, refresh: Math.floor(pulse / 4), dedupKey: "dashboard-recent-changes" });
 
   const dashboard = record(operations.data?.dashboard);
   const hostCounts = record(dashboard.hosts);
@@ -121,7 +126,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
   const online = num(hostCounts.online) ?? onlineHosts.length;
   const offline = Math.max(0, total - online);
   const username = String(record(session.data?.user).username || localize("管理员", "Admin"));
-  const refresh = () => { operations.reload(); overview.reload(); tasks.reload(); if (canReadProbes) hostLines.reload(); };
+  const refresh = () => { operations.reload(); overview.reload(); tasks.reload(); changes.reload(); if (canReadProbes) hostLines.reload(); };
   // The panel's own server probes as the "panel" node, or as a host if chosen so.
   const linesOf = (host: HostItem): LinesState => {
     if (!canReadProbes) return { state: "hidden", items: [] };
@@ -168,10 +173,22 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
           title: taskTitle(String(task.name || task.id)),
           detail: `${statusLabel(status, t)}${task.message ? ` · ${String(task.message)}` : ""}`,
           time: clock(task.createdAt),
+          at: String(task.createdAt || ""),
         };
       });
-    return [...riskItems, ...taskItems].slice(0, 5);
-  }, [risks, tasks.data, t]);
+    const changeItems: Activity[] = ((changes.data?.events || []) as unknown as AuditEvent[])
+      .filter((event) => !event.action.startsWith("auth.") && !event.action.includes(".session."))
+      .map((event) => ({
+        key: `change-${event.id}`,
+        tone: auditFailed(event) ? "danger" : isSensitiveAction(event.action) ? "warning" : "info",
+        title: auditTitle(event),
+        detail: [event.username || localize("系统", "System"), event.target].filter(Boolean).join(" · "),
+        time: clock(event.createdAt),
+        at: event.createdAt,
+      }));
+    const recent = [...taskItems, ...changeItems].sort((a, b) => (b.at || "").localeCompare(a.at || ""));
+    return [...riskItems, ...recent].slice(0, 6);
+  }, [risks, tasks.data, changes.data, t]);
 
   const showDetails = () => details.current?.scrollIntoView({ behavior: "smooth", block: "start" });
 
@@ -195,6 +212,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
 
       {planHost && <HostPlanDialog key={planHost.hostId} host={planHost} onClose={() => setPlanHostId("")} onSaved={overview.reload} />}
       <MFAReminder onNavigate={onNavigate} />
+      <DashboardMetrics isAdmin={canReadProbes} onNavigate={onNavigate} />
       {/* One line, so the servers are on the first screen; the details wait below them. */}
       <div className="flex min-h-10 flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border bg-card px-3 py-1.5 text-[13px] shadow-elev1">
         <BriefStatus onClick={showDetails} />

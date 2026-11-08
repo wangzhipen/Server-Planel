@@ -165,6 +165,29 @@ func newAutopilot(services Services, hub *alerthub.Hub) *autopilot.Service {
 			return summary, true
 		}
 	}
+	if probes := services.Probe; probes != nil {
+		sources.Availability = func(ctx context.Context) (autopilot.Availability, bool) {
+			checks, err := probes.List(ctx)
+			if err != nil {
+				return autopilot.Availability{}, false
+			}
+			out := autopilot.Availability{}
+			var day, week float64
+			for _, check := range checks {
+				// A check with no answers yet reports a negative availability.
+				if !check.Enabled || check.Availability7d < 0 || check.Availability24h < 0 {
+					continue
+				}
+				out.Checks++
+				day += check.Availability24h
+				week += check.Availability7d
+			}
+			if out.Checks > 0 {
+				out.Percent24, out.Percent7d = day/float64(out.Checks), week/float64(out.Checks)
+			}
+			return out, true
+		}
+	}
 	service.Sources = sources
 	return service
 }

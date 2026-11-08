@@ -1,5 +1,14 @@
 [
   {
+    "release": 333,
+    "date": "2026-11-09",
+    "items": [
+      {"area": "panel", "zh": "概览新增关键指标：网站可用率（24 小时/7 天）、备份是否按计划完成、最近到期的证书、安全评分，点击直达对应页面；健康分每小时记录，显示近 30 天趋势", "en": "The overview shows key numbers: site availability (24h and 7d), whether backups are on schedule, the next certificate to expire and the security score, each opening its page; the health score is recorded hourly with a 30-day trend"},
+      {"area": "panel", "zh": "概览的最近动态加入过去 24 小时的变更操作，失败和敏感操作会标出", "en": "Recent activity on the overview includes the last 24 hours of changes, with failed and sensitive ones marked"},
+      {"area": "panel", "zh": "网站设置和 Compose 项目新增「变更记录」，列出近 90 天谁在什么时候改了什么", "en": "Site settings and compose projects have a History tab: who changed what, and when, in the last 90 days"}
+    ]
+  },
+  {
     "release": 332,
     "date": "2026-11-09",
     "items": [

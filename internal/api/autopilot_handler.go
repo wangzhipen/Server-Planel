@@ -23,6 +23,7 @@ func RegisterAutopilotRoutes(group *gin.RouterGroup, handler *AutopilotHandler) 
 	group.GET(generated.GinPath("aiops.brief"), handler.Brief)
 	group.POST(generated.GinPath("aiops.brief.send"), handler.SendBrief)
 	group.GET(generated.GinPath("aiops.weekly"), handler.Weekly)
+	group.GET(generated.GinPath("aiops.metrics"), handler.Metrics)
 	group.POST(generated.GinPath("aiops.weekly.send"), handler.SendWeekly)
 	group.GET(generated.GinPath("aiops.settings"), handler.Settings)
 	group.PUT(generated.GinPath("aiops.settings.save"), handler.SaveSettings)
@@ -68,6 +69,14 @@ func (h *AutopilotHandler) Weekly(c *gin.Context) {
 	report := h.Autopilot.Weekly(c.Request.Context())
 	title, text := report.Text(h.Autopilot.Location)
 	c.JSON(http.StatusOK, gin.H{"success": true, "weekly": report, "title": title, "text": text})
+}
+
+// Metrics are the overview's key numbers and the health score trend.
+func (h *AutopilotHandler) Metrics(c *gin.Context) {
+	if !h.admin(c) {
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "metrics": h.Autopilot.Metrics(c.Request.Context())})
 }
 
 // SendWeekly pushes the weekly report now (to try the channels).
