@@ -17,6 +17,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/guac"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
+	"github.com/dapenginfo/server-panel-v4/internal/termrec"
 )
 
 // RDPBridge renders RDP sessions in the browser through guacd. guacd is
@@ -30,6 +31,10 @@ type RDPBridge struct {
 	TakeCredential func(userID, sessionID string) remote.Credential
 	// Activate marks the desktop session connected.
 	Activate func(userID, sessionID string)
+	// Recordings keeps the session's picture when desktop recording is on.
+	Recordings *termrec.Store
+	// HostName names a host for the recording list.
+	HostName func(hostID string) string
 
 	probeOnce sync.Once
 	probe     *guac.Probe
@@ -53,7 +58,7 @@ func wantsGuacamole(request *http.Request) bool {
 	return false
 }
 
-func (b *RDPBridge) serve(writer http.ResponseWriter, request *http.Request, user hosts.User, session remote.Session) {
+func (b *RDPBridge) serve(writer http.ResponseWriter, request *http.Request, user hosts.User, username string, session remote.Session) {
 	if b == nil || b.Guacd == "" || b.Dial == nil {
 		http.Error(writer, "browser RDP is unavailable", http.StatusServiceUnavailable)
 		return
@@ -163,6 +168,15 @@ func (b *RDPBridge) serve(writer http.ResponseWriter, request *http.Request, use
 	if b.Activate != nil {
 		b.Activate(user.ID, session.ID)
 	}
+	// What guacd draws is recorded from here on; what the viewer types is not.
+	hostName := session.HostID
+	if b.HostName != nil {
+		if name := b.HostName(session.HostID); name != "" {
+			hostName = name
+		}
+	}
+	recorder := b.Recordings.StartDesktop(termrec.Meta{UserID: user.ID, Username: username, HostID: session.HostID, HostName: hostName, Width: width, Height: height})
+	defer recorder.Close()
 
 	done := make(chan struct{})
 	var once sync.Once
@@ -174,6 +188,7 @@ func (b *RDPBridge) serve(writer http.ResponseWriter, request *http.Request, use
 			if readErr != nil {
 				return
 			}
+			recorder.Write(chunk)
 			if send(chunk) != nil {
 				return
 			}

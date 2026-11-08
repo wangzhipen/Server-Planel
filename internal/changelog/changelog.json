@@ -1,5 +1,12 @@
 [
   {
+    "release": 337,
+    "date": "2026-11-09",
+    "items": [
+      {"area": "panel", "zh": "远程桌面录屏：管理员可开启后录制浏览器里的 RDP 会话画面（不含键盘输入），保留 30 天，与终端录像共用 2 GB 上限；连接时显示「录屏中」；在远程桌面页的「录屏」里按主机查看、播放（可暂停、拖动进度）和删除，播放与开关都记入审计", "en": "Remote desktop recording: administrators can record the picture of browser RDP sessions (never the typing), kept 30 days within the 2 GB shared with terminal recordings; people connecting see Recording; the Recordings button on the remote desktop page lists, plays (pause, seek) and deletes them by host, and playing or switching it is audited"}
+    ]
+  },
+  {
     "release": 336,
     "date": "2026-11-09",
     "items": [

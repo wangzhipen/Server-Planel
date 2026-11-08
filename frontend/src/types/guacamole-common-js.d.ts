@@ -31,8 +31,26 @@ declare module "guacamole-common-js" {
   interface GuacStringReader { ontext: ((text: string) => void) | null; onend: (() => void) | null }
   interface GuacStringWriter { sendText(text: string): void; sendEnd(): void }
   interface GuacTunnel { onerror: ((status: GuacStatus) => void) | null; oninstruction: ((opcode: string, parameters: string[]) => void) | null }
+  interface GuacSessionRecording {
+    getDisplay(): GuacDisplay;
+    play(): void;
+    pause(): void;
+    seek(position: number, callback?: () => void): void;
+    isPlaying(): boolean;
+    getPosition(): number;
+    getDuration(): number;
+    abort(): void;
+    disconnect(): void;
+    onload: (() => void) | null;
+    onerror: ((message: string) => void) | null;
+    onprogress: ((duration: number, parsedSize: number) => void) | null;
+    onplay: (() => void) | null;
+    onpause: (() => void) | null;
+    onseek: ((position: number, current: number, total: number) => void) | null;
+  }
   const Guacamole: {
     Client: new (tunnel: GuacTunnel) => GuacClient;
+    SessionRecording: new (source: Blob) => GuacSessionRecording;
     WebSocketTunnel: new (url: string) => GuacTunnel;
     Mouse: (new (element: HTMLElement) => GuacMouse) & { Touchscreen: new (element: HTMLElement) => GuacMouse };
     Keyboard: new (element: HTMLElement | Document) => GuacKeyboard;

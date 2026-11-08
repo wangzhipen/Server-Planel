@@ -895,6 +895,7 @@ func main() {
 	aiTools.PortMap = portMapService
 	// Browser RDP: guacd renders the session and only ever reaches a
 	// one-shot loopback port bridged to the host over the Agent or SSH.
+	recordings := &termrec.Store{Dir: filepath.Join(dataDir, "recordings")}
 	browserRDP := &agenttunnel.RDPBridge{
 		Guacd: env("PANEL_GUACD_ADDR", "127.0.0.1:4822"),
 		Dial: func(ctx context.Context, user hosts.User, session remote.Session) (net.Conn, error) {
@@ -905,6 +906,14 @@ func main() {
 		},
 		TakeCredential: remoteDesktop.TakeCredential,
 		Activate:       remoteDesktop.Activate,
+		Recordings:     recordings,
+		HostName: func(hostID string) string {
+			host, err := hostResolver.AuthorizeHost(hosts.User{ID: "system", Role: "admin"}, hostID)
+			if err != nil {
+				return ""
+			}
+			return host.Name
+		},
 	}
 	hostConnections.ConfigureHostAccess(hostResolver, directResolver)
 	terminalHandler := &terminal.Handler{Auth: authService, Service: &terminal.Service{HostConnections: hostConnections, Direct: directResolver, SSH: hostConnections, HostKey: hostKeyCallback}, Connections: terminal.NewConnectionCounter(), Audit: auditService}
@@ -923,7 +932,7 @@ func main() {
 		audit.RecordBestEffort(ctx, auditService, audit.Event{UserID: user.ID, Role: user.Role, Action: "runbook.exec", HostID: hostID, Target: command, Outcome: outcome, Message: hostexec.Describe(result)})
 	}}
 	runbookRunner.Register()
-	services := web.Services{Database: database, DatabasePath: databasePath, Auth: authService, Credentials: credentialResolver, SSH: sshClient, HostKey: hostKeyCallback, DirectFileRoots: directFileRoots, DirectDesktopDial: directDesktop.Dial, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, Alerts: alertService, Settings: settingsService, AI: aiService, AIKnowledge: aiKnowledge, TaskCenter: taskCenterService, Notifications: notificationService, LogCenter: logCenterService, HealthChecks: healthCheckService, Backups: backupService, License: licenseService, Inventory: inventoryService, Docker: dockerService, DockerController: dockerController, DockerComposeRoots: dockerComposeRoots, DatabaseService: databaseService, DatabaseBackups: databaseBackups, HostMeta: hostMetaService, HostPlans: hostPlans, Plugins: pluginService, StaticDir: staticDir, StaticFS: embeddedStaticFS, ProxyPolicy: proxyPolicy, Monitor: monitorService, Metrics: metricsRegistry, Prometheus: prometheusManager, Terminal: terminalHandler, DirectFiles: directFileHandler, DirectFileAccess: directFileHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, HostConnections: hostConnections, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, BrowserRDP: browserRDP, Software: softwareService, Market: marketService, K8s: k8sService, PortMap: portMapService, Security: securityService, Probe: probeService, SiteSSL: siteSSLService, CronLogs: cronLogService, GitDeploy: gitDeployService, DockerStats: dockerStatsService, TopHistory: topHistory, Rollup: rollup, DesktopAccounts: desktopAccountService, AIAutomation: aiAutomation, Runbooks: runbookRunner, HostExec: hostExecutor, PanelLog: panelLog, TermRec: &termrec.Store{Dir: filepath.Join(dataDir, "recordings")}, MCPClient: mcpClient, MCPServer: mcpServer, RelayRegisterURL: relayRegisterURL, RelayPanelCredential: strings.TrimSpace(os.Getenv("PANEL_V8_RELAY_CREDENTIAL")), RelayTrustedCAPEM: relayTrustedCAPEM, V8Only: true}
+	services := web.Services{Database: database, DatabasePath: databasePath, Auth: authService, Credentials: credentialResolver, SSH: sshClient, HostKey: hostKeyCallback, DirectFileRoots: directFileRoots, DirectDesktopDial: directDesktop.Dial, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, Alerts: alertService, Settings: settingsService, AI: aiService, AIKnowledge: aiKnowledge, TaskCenter: taskCenterService, Notifications: notificationService, LogCenter: logCenterService, HealthChecks: healthCheckService, Backups: backupService, License: licenseService, Inventory: inventoryService, Docker: dockerService, DockerController: dockerController, DockerComposeRoots: dockerComposeRoots, DatabaseService: databaseService, DatabaseBackups: databaseBackups, HostMeta: hostMetaService, HostPlans: hostPlans, Plugins: pluginService, StaticDir: staticDir, StaticFS: embeddedStaticFS, ProxyPolicy: proxyPolicy, Monitor: monitorService, Metrics: metricsRegistry, Prometheus: prometheusManager, Terminal: terminalHandler, DirectFiles: directFileHandler, DirectFileAccess: directFileHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, HostConnections: hostConnections, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, BrowserRDP: browserRDP, Software: softwareService, Market: marketService, K8s: k8sService, PortMap: portMapService, Security: securityService, Probe: probeService, SiteSSL: siteSSLService, CronLogs: cronLogService, GitDeploy: gitDeployService, DockerStats: dockerStatsService, TopHistory: topHistory, Rollup: rollup, DesktopAccounts: desktopAccountService, AIAutomation: aiAutomation, Runbooks: runbookRunner, HostExec: hostExecutor, PanelLog: panelLog, TermRec: recordings, MCPClient: mcpClient, MCPServer: mcpServer, RelayRegisterURL: relayRegisterURL, RelayPanelCredential: strings.TrimSpace(os.Getenv("PANEL_V8_RELAY_CREDENTIAL")), RelayTrustedCAPEM: relayTrustedCAPEM, V8Only: true}
 	address := env("PANEL_V4_BIND", "127.0.0.1:8084")
 	// HTTPS: the panel serves TLS itself on PANEL_HTTPS_PORT (8443) unless
 	// PANEL_HTTPS=off (TLS terminated by an upstream proxy).

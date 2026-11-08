@@ -258,6 +258,9 @@ func (s *Server) hostExec() func(ctx context.Context, user hosts.User, hostID, c
 // termRecSettingKey turns terminal recording off ("off"); it is on otherwise.
 const termRecSettingKey = "terminal.recording"
 
+// desktopRecSettingKey turns remote desktop recording on ("on"); it is off otherwise.
+const desktopRecSettingKey = "desktop.recording"
+
 // newBatchExec runs one command on several hosts as a task; each host's
 // run is audited.
 func newBatchExec(services Services) *batchexec.Service {

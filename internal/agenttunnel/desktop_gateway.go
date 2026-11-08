@@ -68,7 +68,7 @@ func (h *DesktopPathHandler) ServeHTTP(writer http.ResponseWriter, request *http
 		return
 	}
 	if session.Protocol == remote.ProtocolRDP && wantsGuacamole(request) {
-		h.RDP.serve(writer, request, hosts.User{ID: user.ID, Role: user.Role}, session)
+		h.RDP.serve(writer, request, hosts.User{ID: user.ID, Role: user.Role}, user.Username, session)
 		return
 	}
 	if session.Transport == "direct" {

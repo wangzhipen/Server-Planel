@@ -600,6 +600,15 @@ func NewServer(services Services) *Server {
 			return err == nil && value != "off"
 		}
 	}
+	if services.TermRec != nil && services.TermRec.DesktopEnabled == nil && services.Settings != nil && services.Settings.Store != nil {
+		store := services.Settings.Store
+		services.TermRec.DesktopEnabled = func() bool {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			value, _, err := store.Get(ctx, desktopRecSettingKey)
+			return err == nil && value == "on"
+		}
+	}
 	if services.APITokens == nil && services.Settings != nil && services.Settings.Store != nil {
 		services.APITokens = &apitoken.Service{Store: services.Settings.Store}
 	}

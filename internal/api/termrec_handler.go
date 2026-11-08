@@ -1,7 +1,10 @@
 package api
 
 import (
+	"compress/gzip"
 	"errors"
+	"io"
+	"os"
 	"github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"net/http"
 	"strconv"
@@ -18,6 +21,8 @@ type TermRecHandler struct {
 	Store *termrec.Store
 	// SetEnabled stores the on/off setting.
 	SetEnabled func(c *gin.Context, enabled bool) error
+	// SetDesktopEnabled stores the remote desktop on/off setting.
+	SetDesktopEnabled func(c *gin.Context, enabled bool) error
 	Audit      *audit.Service
 }
 
@@ -27,6 +32,10 @@ func RegisterTermRecRoutes(group *gin.RouterGroup, handler *TermRecHandler) {
 	group.GET(generated.GinPath("terminal.recording.cast"), handler.Cast)
 	group.DELETE(generated.GinPath("terminal.recording.delete"), handler.Delete)
 	group.PUT(generated.GinPath("terminal.recording.settings"), handler.Settings)
+	group.GET(generated.GinPath("desktop.recordings"), handler.DesktopList)
+	group.GET(generated.GinPath("desktop.recording.stream"), handler.DesktopStream)
+	group.PUT(generated.GinPath("desktop.recording.settings"), handler.DesktopSettings)
+	group.GET(generated.GinPath("desktop.recording.status"), handler.DesktopStatus)
 }
 
 func (h *TermRecHandler) admin(c *gin.Context) (server.Principal, bool) {
@@ -77,7 +86,7 @@ func (h *TermRecHandler) Cast(c *gin.Context) {
 		return
 	}
 	meta, path, err := h.Store.Get(c.Param("recordingId"))
-	if errors.Is(err, termrec.ErrNotFound) {
+	if errors.Is(err, termrec.ErrNotFound) || meta.Kind != "" {
 		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "recording not found"})
 		return
 	}
@@ -128,4 +137,80 @@ func (h *TermRecHandler) Settings(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "enabled": input.Enabled})
+}
+
+// DesktopList lists remote desktop recordings and whether new sessions are recorded.
+func (h *TermRecHandler) DesktopList(c *gin.Context) {
+	if _, ok := h.admin(c); !ok {
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "enabled": h.Store.DesktopRecording(), "recordings": h.Store.ListDesktop(c.Query("hostId"), 200)})
+}
+
+// DesktopStream sends a desktop recording uncompressed, as the Guacamole
+// player reads it.
+func (h *TermRecHandler) DesktopStream(c *gin.Context) {
+	principal, ok := h.admin(c)
+	if !ok {
+		return
+	}
+	meta, path, err := h.Store.Get(c.Param("recordingId"))
+	if err != nil || meta.Kind != termrec.KindDesktop {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "recording not found"})
+		return
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "recording not found"})
+		return
+	}
+	defer file.Close()
+	reader, err := gzip.NewReader(file)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "the recording is damaged"})
+		return
+	}
+	defer reader.Close()
+	audit.RecordBestEffort(c.Request.Context(), h.Audit, audit.Event{UserID: principal.ID, Username: principal.Username, Role: principal.Role, Action: "desktop.recording.play", HostID: meta.HostID, Target: meta.ID, Outcome: "success"})
+	c.Header("Content-Type", "text/plain; charset=utf-8")
+	c.Header("Cache-Control", "no-store")
+	c.Status(http.StatusOK)
+	// A recording cut off mid-write still plays up to where it stops.
+	_, _ = io.Copy(c.Writer, reader)
+}
+
+// DesktopSettings turns remote desktop recording on or off.
+func (h *TermRecHandler) DesktopSettings(c *gin.Context) {
+	principal, ok := h.admin(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil || h.SetDesktopEnabled == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid setting"})
+		return
+	}
+	err := h.SetDesktopEnabled(c, input.Enabled)
+	outcome := "success"
+	if err != nil {
+		outcome = "failed"
+	}
+	audit.RecordBestEffort(c.Request.Context(), h.Audit, audit.Event{UserID: principal.ID, Username: principal.Username, Role: principal.Role, Action: "desktop.recording.settings", Target: strconv.FormatBool(input.Enabled), Outcome: outcome})
+	if err != nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "enabled": input.Enabled})
+}
+
+// DesktopStatus tells anyone opening a remote desktop whether it is recorded.
+func (h *TermRecHandler) DesktopStatus(c *gin.Context) {
+	if _, ok := server.CurrentPrincipal(c); !ok {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"success": false, "message": "authentication required"})
+		return
+	}
+	recording := h != nil && h.Store != nil && h.Store.DesktopRecording()
+	c.JSON(http.StatusOK, gin.H{"success": true, "enabled": recording})
 }

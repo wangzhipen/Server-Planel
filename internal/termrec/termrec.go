@@ -41,14 +41,24 @@ type Meta struct {
 	EndedAt   time.Time `json:"endedAt,omitempty"`
 	Bytes     int64     `json:"bytes"`
 	Truncated bool      `json:"truncated,omitempty"`
+	// Kind is "desktop" for a remote desktop session, empty for a terminal.
+	Kind   string `json:"kind,omitempty"`
+	Width  int    `json:"width,omitempty"`
+	Height int    `json:"height,omitempty"`
 }
+
+// KindDesktop marks a remote desktop recording.
+const KindDesktop = "desktop"
 
 // Store keeps recordings in a directory.
 type Store struct {
 	Dir string
 	// Enabled reports whether new sessions are recorded.
 	Enabled func() bool
-	mu      sync.Mutex
+	// DesktopEnabled reports whether remote desktop sessions are recorded;
+	// off unless set, as they are large and show everything on screen.
+	DesktopEnabled func() bool
+	mu             sync.Mutex
 }
 
 func (s *Store) enabled() bool {
@@ -93,8 +103,18 @@ func (s *Store) writeMeta(meta Meta) error {
 	return os.WriteFile(filepath.Join(s.Dir, meta.ID+".json"), raw, 0o600)
 }
 
-// List returns recordings, newest first, optionally of one host.
+// List returns terminal recordings, newest first, optionally of one host.
 func (s *Store) List(hostID string, limit int) []Meta {
+	return s.list(hostID, "", limit)
+}
+
+// ListDesktop returns remote desktop recordings, newest first.
+func (s *Store) ListDesktop(hostID string, limit int) []Meta {
+	return s.list(hostID, KindDesktop, limit)
+}
+
+// list returns the recordings of one kind ("*" for all).
+func (s *Store) list(hostID, kind string, limit int) []Meta {
 	out := []Meta{}
 	if s == nil || s.Dir == "" {
 		return out
@@ -110,7 +130,7 @@ func (s *Store) List(hostID string, limit int) []Meta {
 			continue
 		}
 		var meta Meta
-		if json.Unmarshal(raw, &meta) == nil && (hostID == "" || meta.HostID == hostID) {
+		if json.Unmarshal(raw, &meta) == nil && (hostID == "" || meta.HostID == hostID) && (kind == "*" || meta.Kind == kind) {
 			out = append(out, meta)
 		}
 	}
@@ -134,15 +154,23 @@ func (s *Store) Get(id string) (Meta, string, error) {
 	if json.Unmarshal(raw, &meta) != nil {
 		return Meta{}, "", ErrNotFound
 	}
-	return meta, filepath.Join(s.Dir, id+".cast"), nil
+	return meta, s.dataPath(meta), nil
+}
+
+func (s *Store) dataPath(meta Meta) string {
+	if meta.Kind == KindDesktop {
+		return filepath.Join(s.Dir, meta.ID+".guac.gz")
+	}
+	return filepath.Join(s.Dir, meta.ID+".cast")
 }
 
 // Delete removes a recording.
 func (s *Store) Delete(id string) error {
-	if _, _, err := s.Get(id); err != nil {
+	_, path, err := s.Get(id)
+	if err != nil {
 		return err
 	}
-	_ = os.Remove(filepath.Join(s.Dir, id+".cast"))
+	_ = os.Remove(path)
 	return os.Remove(filepath.Join(s.Dir, id+".json"))
 }
 
@@ -151,7 +179,7 @@ func (s *Store) prune() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	cutoff := time.Now().Add(-retention)
-	recordings := s.List("", 0)
+	recordings := s.list("", "*", 0)
 	sort.Slice(recordings, func(i, j int) bool { return recordings[i].StartedAt.After(recordings[j].StartedAt) })
 	total := int64(0)
 	for _, meta := range recordings { // newest first: the oldest go over the limit
@@ -164,7 +192,7 @@ func (s *Store) prune() {
 
 // Prune applies the limits now; closing a recording does the same.
 func (s *Store) Prune() {
-	if s.enabled() {
+	if s != nil && s.Dir != "" {
 		s.prune()
 	}
 }

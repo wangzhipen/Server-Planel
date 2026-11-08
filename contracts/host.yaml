@@ -198,6 +198,27 @@ routes:
     request: V8TerminalRecordingSettings
     response: V8TerminalRecordingResult
     permission: admin
+  - name: desktop.recordings
+    method: GET
+    path: /api/v8/desktop/recordings
+    response: V8TerminalRecordingList
+    permission: admin
+  - name: desktop.recording.stream
+    method: GET
+    path: /api/v8/desktop/recordings/{recordingId}/stream
+    response: any
+    permission: admin
+  - name: desktop.recording.settings
+    method: PUT
+    path: /api/v8/desktop/recording-settings
+    request: V8TerminalRecordingSettings
+    response: V8TerminalRecordingResult
+    permission: admin
+  - name: desktop.recording.status
+    method: GET
+    path: /api/v8/desktop/recording-status
+    response: V8TerminalRecordingResult
+    permission: authenticated
   - name: files.trash
     method: GET
     path: /api/v8/hosts/{hostId}/file-trash
