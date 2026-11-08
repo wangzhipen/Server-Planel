@@ -36,3 +36,28 @@ func TestTrayHostsNeedingALookComeFirst(t *testing.T) {
 		t.Errorf("order %q, want bdac", got)
 	}
 }
+
+func TestTrayHealthColor(t *testing.T) {
+	tray := &Tray{}
+	tray.report("p").hosts = []trayHost{{ID: "a", Online: true}}
+	tray.sum()
+	if got := tray.health(); got != "ok" {
+		t.Fatalf("health %q", got)
+	}
+	tray.report("p").alerts = 2
+	tray.sum()
+	if got := tray.health(); got != "warning" {
+		t.Fatalf("health %q", got)
+	}
+	tray.report("p").critical = 1
+	tray.sum()
+	if got := tray.health(); got != "critical" {
+		t.Fatalf("health %q", got)
+	}
+	tray.report("p").alerts, tray.report("p").critical = 0, 0
+	tray.report("q").down = true
+	tray.sum()
+	if got := tray.health(); got != "critical" {
+		t.Fatalf("health %q", got)
+	}
+}

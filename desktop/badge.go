@@ -41,9 +41,17 @@ func icoPNG(data []byte, size int) ([]byte, error) {
 	return nil, errors.New("no icon of that size")
 }
 
-// badgedPNG draws the alert dot on an icon's lower right, with a clear ring so
-// it stands out on any taskbar color.
-func badgedPNG(source []byte) ([]byte, error) {
+var (
+	badgeRed   = color.NRGBA{R: 0xE5, G: 0x48, B: 0x4D, A: 0xFF}
+	badgeAmber = color.NRGBA{R: 0xF5, G: 0x9E, B: 0x0B, A: 0xFF}
+)
+
+// badgedPNG draws the red alert dot on an icon's lower right.
+func badgedPNG(source []byte) ([]byte, error) { return dotPNG(source, badgeRed) }
+
+// dotPNG draws a dot of the given color on an icon's lower right, with a clear
+// ring so it stands out on any taskbar color.
+func dotPNG(source []byte, dot color.NRGBA) ([]byte, error) {
 	decoded, err := png.Decode(bytes.NewReader(source))
 	if err != nil {
 		return nil, err
@@ -59,7 +67,7 @@ func badgedPNG(source []byte) ([]byte, error) {
 			dx, dy := float64(x)+0.5-center, float64(y)+0.5-center
 			switch distance := dx*dx + dy*dy; {
 			case distance <= inner*inner:
-				canvas.SetNRGBA(bounds.Min.X+x, bounds.Min.Y+y, color.NRGBA{R: 0xE5, G: 0x48, B: 0x4D, A: 0xFF})
+				canvas.SetNRGBA(bounds.Min.X+x, bounds.Min.Y+y, dot)
 			case distance <= outer*outer:
 				canvas.SetNRGBA(bounds.Min.X+x, bounds.Min.Y+y, color.NRGBA{})
 			}
@@ -74,14 +82,17 @@ func badgedPNG(source []byte) ([]byte, error) {
 
 // loadBadgedIcon makes the tray icon for "something needs a look". Zero means it
 // could not, and the tooltip still says so.
-func loadBadgedIcon() uintptr {
+func loadBadgedIcon() uintptr { return loadDotIcon(badgeRed) }
+
+// loadDotIcon makes the tray icon with a dot of one color.
+func loadDotIcon(dot color.NRGBA) uintptr {
 	const size = 32
 	source, err := icoPNG(appIcoData, size)
 	if err != nil {
 		logf("tray badge: %v", err)
 		return 0
 	}
-	data, err := badgedPNG(source)
+	data, err := dotPNG(source, dot)
 	if err != nil {
 		logf("tray badge: %v", err)
 		return 0

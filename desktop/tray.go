@@ -16,8 +16,10 @@ import (
 type Tray struct {
 	hwnd           uintptr
 	icon           uintptr
-	badged         uintptr
+	badged         uintptr // red: a critical alert, or a panel is down
+	warned         uintptr // amber: alerts, or hosts offline
 	alerts         int
+	critical       int
 	hosts          []trayHost
 	panelDown      bool
 	taskbarCreated uint32
@@ -87,8 +89,9 @@ func sortForMenu(hosts []trayHost) []trayHost {
 type trayReport struct {
 	panel  string
 	hosts  []trayHost
-	down   bool
-	alerts int
+	down     bool
+	alerts   int
+	critical int
 }
 
 const (
@@ -148,7 +151,7 @@ func (t *Tray) onlineHosts() int {
 
 func newTray(hwnd, icon uintptr) *Tray {
 	created, _, _ := procRegisterWindowMessageW.Call(up("TaskbarCreated"))
-	t := &Tray{hwnd: hwnd, icon: icon, badged: loadBadgedIcon(), taskbarCreated: uint32(created)}
+	t := &Tray{hwnd: hwnd, icon: icon, badged: loadBadgedIcon(), warned: loadDotIcon(badgeAmber), taskbarCreated: uint32(created)}
 	t.add()
 	return t
 }
@@ -179,10 +182,32 @@ func (t *Tray) tip() string {
 	return tip
 }
 
-// currentIcon carries a dot while something needs a look.
+// trayHealth is how things stand, for the color of the tray icon's dot.
+func (t *Tray) health() string {
+	switch {
+	case t.panelDown || t.critical > 0:
+		return "critical"
+	case t.alerts > 0 || t.onlineHosts() < len(t.hosts):
+		return "warning"
+	}
+	return "ok"
+}
+
+// currentIcon carries a dot while something needs a look: red for a critical
+// alert or a panel that is down, amber for the rest.
 func (t *Tray) currentIcon() uintptr {
-	if t.badged != 0 && (t.alerts > 0 || t.panelDown || t.onlineHosts() < len(t.hosts)) {
-		return t.badged
+	switch t.health() {
+	case "critical":
+		if t.badged != 0 {
+			return t.badged
+		}
+	case "warning":
+		if t.warned != 0 {
+			return t.warned
+		}
+		if t.badged != 0 {
+			return t.badged
+		}
 	}
 	return t.icon
 }
@@ -233,9 +258,10 @@ func (t *Tray) report(panel string) *trayReport {
 // sum adds the panels up. Each panel reports for itself, so one panel's numbers
 // never replace another's.
 func (t *Tray) sum() {
-	t.hosts, t.alerts, t.panelDown = nil, 0, false
+	t.hosts, t.alerts, t.critical, t.panelDown = nil, 0, 0, false
 	for _, report := range t.reports {
 		t.alerts += report.alerts
+		t.critical += report.critical
 		t.panelDown = t.panelDown || report.down
 		for _, host := range report.hosts {
 			host.panel = report.panel
@@ -244,8 +270,9 @@ func (t *Tray) sum() {
 	}
 }
 
-func (t *Tray) setAlerts(panel string, count int) {
-	t.report(panel).alerts = count
+func (t *Tray) setAlerts(panel string, count, critical int) {
+	report := t.report(panel)
+	report.alerts, report.critical = count, min(critical, count)
 	t.sum()
 	t.refresh()
 }
@@ -304,6 +331,11 @@ func (t *Tray) hintOnce() {
 // not in front. "Look" goes to path; key names what it is about, so it can be
 // snoozed alone.
 func (a *App) notify(w *Window, title, body, severity, path, key string) {
+	a.notifyAlert(w, title, body, severity, path, key, "")
+}
+
+// notifyAlert is notify for one alert, which the card can also acknowledge.
+func (a *App) notifyAlert(w *Window, title, body, severity, path, key, ack string) {
 	if !a.config.Notify || a.muted() || (key != "" && a.snoozed(key)) {
 		return
 	}
@@ -314,7 +346,11 @@ func (a *App) notify(w *Window, title, body, severity, path, key string) {
 	// The card's view can't be made inside the page's own callback, where this runs.
 	ui(func() {
 		if card := a.card(); card != nil {
-			card.show(w, title, body, severity, path, key)
+			card.show(w, title, body, severity, path, key, ack)
+			// A critical alert is heard, not only seen.
+			if severity == "critical" && !a.locked {
+				procMessageBeep.Call(mbIconHand)
+			}
 			a.flashIfAway(w)
 			return
 		}

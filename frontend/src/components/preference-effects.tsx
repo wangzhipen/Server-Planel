@@ -5,9 +5,10 @@ import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n } from "@/i18n";
 import { desktopPost, isDesktop } from "@/lib/desktop";
 import { inQuietHours, loadPreferences, usePreferences } from "@/lib/preferences";
+import { useNativeEvent } from "@/desktop/native";
 
 /** A firing alert as the monitoring API returns it. */
-export type FiringAlert = { ID: string; HostID?: string; RuleName?: string; HostName?: string; Metric?: string; Severity?: string; CurrentValue?: number; Threshold?: number; MountPoint?: string };
+export type FiringAlert = { ID: string; RuleID?: string; HostID?: string; RuleName?: string; HostName?: string; Metric?: string; Severity?: string; CurrentValue?: number; Threshold?: number; MountPoint?: string };
 
 /** Firing alerts, refreshed every minute (the bell's count and desktop alerts). Undefined until first read. */
 export function useFiringAlerts() {
@@ -22,6 +23,23 @@ export function useFiringAlerts() {
     { passSignal: true, refresh: tick, dedupKey: "firing-alerts", retry: 0 },
   );
   return alerts.data;
+}
+
+/** The alert center's key for a monitoring alert, to acknowledge it there. */
+export function monitorAlertKey(item: FiringAlert): string {
+  return item.RuleID && item.HostID ? `${item.RuleID}:${item.HostID}:${item.MountPoint || ""}` : "";
+}
+
+/** Acknowledges the alert center's firing event for a monitoring alert. */
+export async function acknowledgeMonitorAlert(key: string): Promise<boolean> {
+  const hostId = key.split(":")[1] || "";
+  const query = new URLSearchParams({ source: "monitor", state: "firing", limit: "200" });
+  if (hostId) query.set("hostId", hostId);
+  const list = await v8Api.call<{ events?: Array<{ id: string; key: string }> }>("GET", `/api/v8/alert-center/events?${query}`);
+  const event = (list.events || []).find((item) => item.key === key);
+  if (!event) return false;
+  await v8Api.call("POST", `/api/v8/alert-center/events/${encodeURIComponent(event.id)}/ack`);
+  return true;
 }
 
 const activityKey = "server-panel-last-activity";
@@ -132,7 +150,7 @@ export function PreferenceEffects({ alerts, onNavigate }: { alerts?: FiringAlert
       const title = tx("告警：", "Alert: ") + (item.RuleName || item.Metric || "");
       const body = [item.HostName, item.MountPoint, item.Metric && `${item.Metric} ${value}`, typeof item.Threshold === "number" ? tx(`阈值 ${item.Threshold}`, `threshold ${item.Threshold}`) : ""].filter(Boolean).join(" · ");
       if (isDesktop()) {
-        desktopPost({ t: "notify", title, body, severity: item.Severity || "warning", path: "/alerts", tag: `alert:${[item.RuleName || item.Metric, item.HostName, item.MountPoint].filter(Boolean).join("|") || item.ID}` });
+        desktopPost({ t: "notify", title, body, severity: item.Severity || "warning", path: "/alerts", tag: `alert:${[item.RuleName || item.Metric, item.HostName, item.MountPoint].filter(Boolean).join("|") || item.ID}`, ack: monitorAlertKey(item) });
         continue;
       }
       const notice = new Notification(title, {
@@ -147,7 +165,17 @@ export function PreferenceEffects({ alerts, onNavigate }: { alerts?: FiringAlert
     }
   }, [alerts]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => { if (alerts) desktopPost({ t: "alerts", count: alerts.length }); }, [alerts?.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const criticalCount = alerts ? alerts.filter((item) => item.Severity === "critical").length : 0;
+  useEffect(() => { if (alerts) desktopPost({ t: "alerts", count: alerts.length, critical: criticalCount }); }, [alerts?.length, criticalCount]); // eslint-disable-line react-hooks/exhaustive-deps
+  // "Acknowledge" on a notification card: the card has no session, this page does.
+  useNativeEvent("alertAck", (event) => {
+    const key = typeof event.key === "string" ? event.key : "";
+    if (!key) return;
+    void acknowledgeMonitorAlert(key).then(
+      (done) => toast(done ? tx("告警已确认，不再重复提醒", "Alert acknowledged; no more reminders") : tx("这条告警已经恢复或被处理", "This alert has already resolved or been handled")),
+      () => toast(tx("确认告警失败", "Could not acknowledge the alert")),
+    );
+  });
 
   return null;
 }

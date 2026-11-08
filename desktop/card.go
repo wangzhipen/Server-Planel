@@ -47,7 +47,12 @@ type cardNotice struct {
 	window *Window
 	path   string
 	key    string
+	ack    string // the alert it is about, to acknowledge from the card
 }
+
+const mbIconHand = 0x10
+
+var procMessageBeep = user32.NewProc("MessageBeep")
 
 func (a *App) card() *Card {
 	if a.cardWindow != nil {
@@ -97,16 +102,18 @@ func (a *App) card() *Card {
 
 // show adds a notice. window is where "look" goes; key names what it is about,
 // for snoozing just that one.
-func (c *Card) show(window *Window, title, body, severity, path, key string) {
+func (c *Card) show(window *Window, title, body, severity, path, key, ack string) {
 	c.seq++
 	id := strconv.Itoa(c.seq)
-	c.notices[id] = cardNotice{window: window, path: path, key: key}
+	c.notices[id] = cardNotice{window: window, path: path, key: key, ack: ack}
 	panel := ""
 	if window != nil && window.panel != nil && len(c.app.config.Panels) > 1 {
 		panel = window.panel.label()
 	}
 	c.send(map[string]any{"t": "notice", "id": id, "title": title, "body": body, "severity": severity, "panel": panel,
-		"canOpen": window != nil, "canSnooze": key != "", "dark": c.app.config.Theme.Dark, "lang": c.app.config.Lang})
+		"canOpen": window != nil, "canSnooze": key != "", "canAck": ack != "" && window != nil,
+		// A critical alert stays until someone deals with it.
+		"pinned": severity == "critical", "dark": c.app.config.Theme.Dark, "lang": c.app.config.Lang})
 }
 
 func (c *Card) send(event map[string]any) {
@@ -196,6 +203,16 @@ func (c *Card) onMessage(message, source string) {
 				}
 			} else {
 				a.showMain()
+			}
+		})
+	case "cardAck":
+		notice, ok := c.notices[m.ID]
+		if !ok || notice.ack == "" {
+			return
+		}
+		ui(func() {
+			if notice.window != nil && a.windows[notice.window.hwnd] == notice.window {
+				notice.window.emit(map[string]any{"t": "alertAck", "key": notice.ack})
 			}
 		})
 	case "cardSnooze":

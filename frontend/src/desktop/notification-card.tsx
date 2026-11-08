@@ -8,7 +8,7 @@ import { onNativeEvent } from "@/desktop/native";
 // of the screen, with no panel and no session: everything it shows arrives
 // with the notice, and its buttons only tell the program what was chosen.
 
-type Notice = { id: string; title: string; body: string; severity: string; panel: string; canOpen: boolean; canSnooze: boolean; lang: string };
+type Notice = { id: string; title: string; body: string; severity: string; panel: string; canOpen: boolean; canSnooze: boolean; canAck?: boolean; pinned?: boolean; lang: string };
 
 const shownFor = 8_000;
 const stackLimit = 3;
@@ -41,10 +41,14 @@ export function NotificationCard() {
     desktopPost({ t: "cardSize", height });
   }, [notices, english]);
 
-  // Notices leave by themselves unless the pointer is resting on them.
+  // Notices leave by themselves unless the pointer is resting on them; a
+  // critical one stays until it is dealt with.
   useEffect(() => {
-    if (hovered || !notices.length) return;
-    const timer = window.setTimeout(() => setNotices((list) => list.slice(0, -1)), shownFor);
+    if (hovered || !notices.some((item) => !item.pinned)) return;
+    const timer = window.setTimeout(() => setNotices((list) => {
+      const last = list.map((item) => item.pinned).lastIndexOf(false);
+      return last < 0 ? list : list.filter((_, index) => index !== last);
+    }), shownFor);
     return () => window.clearTimeout(timer);
   }, [hovered, notices]);
 
@@ -53,7 +57,7 @@ export function NotificationCard() {
   return (
     <div ref={box} className="flex flex-col gap-2 p-0" onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
       {notices.map((notice) => (
-        <div key={notice.id} role="alert" className="relative overflow-hidden rounded-lg border bg-card text-card-foreground shadow-lg">
+        <div key={notice.id} role="alert" className={cn("relative overflow-hidden rounded-lg border bg-card text-card-foreground shadow-lg", notice.pinned && "border-destructive/60 ring-1 ring-destructive/30")}>
           <span className={cn("absolute inset-y-0 left-0 w-1", severityBar[notice.severity] || severityBar.info)} aria-hidden="true" />
           <div className="py-2.5 pl-4 pr-2.5">
             <div className="flex items-start gap-2">
@@ -66,6 +70,7 @@ export function NotificationCard() {
             {notice.body && <p className="mt-1 line-clamp-3 text-xs text-muted-foreground">{notice.body}</p>}
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               {notice.canOpen && <button type="button" className="rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground hover:opacity-90" onClick={() => { desktopPost({ t: "cardOpen", id: notice.id }); dismiss(notice.id); }}>{tx("查看", "View")}</button>}
+              {notice.canAck && <button type="button" className="rounded-md border px-2.5 py-1 text-xs hover:bg-muted" onClick={() => { desktopPost({ t: "cardAck", id: notice.id }); dismiss(notice.id); }}>{tx("确认", "Acknowledge")}</button>}
               {notice.canSnooze && <button type="button" className="rounded-md border px-2.5 py-1 text-xs hover:bg-muted" onClick={() => { desktopPost({ t: "cardSnooze", id: notice.id }); dismiss(notice.id); }}>{tx("1 小时内不再提醒", "Not again for an hour")}</button>}
             </div>
           </div>

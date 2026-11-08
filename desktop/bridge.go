@@ -147,6 +147,8 @@ func (w *Window) onMessage(message, source string) {
 		Root      string     `json:"root"`
 		Dir       string     `json:"dir"`
 		Retry     string     `json:"retry"`
+		Ack       string     `json:"ack"`
+		Critical  int        `json:"critical"`
 	}
 	if json.Unmarshal([]byte(message), &m) != nil {
 		return
@@ -219,11 +221,11 @@ func (w *Window) onMessage(message, source string) {
 		}
 	case "notify":
 		if a.reporter(w) {
-			a.notify(w, m.Title, m.Body, m.Severity, m.Path, m.Tag)
+			a.notifyAlert(w, m.Title, m.Body, m.Severity, m.Path, m.Tag, m.Ack)
 		}
 	case "alerts":
 		if a.reporter(w) {
-			a.tray.setAlerts(w.panelID, m.Count)
+			a.tray.setAlerts(w.panelID, m.Count, m.Critical)
 		}
 	case "saveFile":
 		a.saveFile(w, m.ID, m.Host, m.Path, m.Name, m.Size, m.Root, m.Dir, m.Retry)
