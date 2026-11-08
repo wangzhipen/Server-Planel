@@ -229,3 +229,34 @@ func TestGrafanaDashboardIsImportable(t *testing.T) {
 		t.Fatalf("%d graphs", graphs)
 	}
 }
+
+func TestPanelBaselinesReadTheWeekBefore(t *testing.T) {
+	var queries []string
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		query := request.URL.Query().Get("query")
+		queries = append(queries, query)
+		value := "40"
+		if strings.HasPrefix(query, "stddev_over_time") {
+			value = "5"
+		}
+		_, _ = writer.Write([]byte(`{"status":"success","data":{"resultType":"vector","result":[{"metric":{},"value":[1700000000,"` + value + `"]}]}}`))
+	}))
+	defer server.Close()
+	client, err := NewPrometheusClient(server.URL, server.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	baselines, err := client.QueryPanelBaselines(context.Background(), "cpu_usage", "host-1", time.Unix(1700000000, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(baselines) != 1 || baselines[0].Mean != 40 || baselines[0].Stddev != 5 || baselines[0].Name != "Busy" {
+		t.Fatalf("baselines %+v", baselines)
+	}
+	if len(queries) != 2 || !strings.Contains(queries[0], `[7d:5m]`) || !strings.Contains(queries[0], `host_id="host-1"`) {
+		t.Fatalf("queries %v", queries)
+	}
+	if _, _, err := client.QueryCompare(context.Background(), "cpu_usage", nil, time.Now().Add(-time.Hour), time.Now()); err == nil {
+		t.Fatal("an empty comparison was accepted")
+	}
+}

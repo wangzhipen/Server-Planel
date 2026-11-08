@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"regexp"
 	"sort"
@@ -288,4 +289,137 @@ func fillLegend(template string, labels map[string]string, chinese bool) string 
 		}
 		return value
 	})
+}
+
+// PanelBaseline is how a series usually behaves: its mean and standard
+// deviation over the week before a window. Values more than baselineSigmas
+// deviations away are marked as unusual on the chart.
+type PanelBaseline struct {
+	Name   string  `json:"name"`
+	NameZh string  `json:"nameZh"`
+	Mean   float64 `json:"mean"`
+	Stddev float64 `json:"stddev"`
+}
+
+const (
+	baselineWeek       = "7d"
+	baselineResolution = "5m"
+	// A panel with many series (per disk, per core mode) has no single normal.
+	baselineMaxSeries = 6
+)
+
+// QueryPanelBaselines reads the week before at for each series of a panel.
+// Panels with more series than a chart can mark sensibly return none.
+func (c *PrometheusClient) QueryPanelBaselines(ctx context.Context, panelID, hostID string, at time.Time) ([]PanelBaseline, error) {
+	panel, ok := findPanel(panelID)
+	if !ok {
+		return nil, errors.New("unknown monitoring panel")
+	}
+	if c == nil {
+		return nil, ErrPrometheusUnavailable
+	}
+	if hostID = strings.TrimSpace(hostID); hostID == "" || strings.ContainsAny(hostID, "\"\\x00\r\n") {
+		return nil, errors.New("host ID contains invalid label characters")
+	}
+	out := []PanelBaseline{}
+	for _, query := range panel.Queries {
+		inner := panelExpr(query.Expr, hostID, 300)
+		stats := map[string]*PanelBaseline{}
+		order := []string{}
+		for _, function := range []string{"avg_over_time", "stddev_over_time"} {
+			expr := function + "((" + inner + ")[" + baselineWeek + ":" + baselineResolution + "])"
+			payload, err := c.get(ctx, "/api/v1/query", url.Values{"query": []string{expr}, "time": []string{strconv.FormatInt(at.Unix(), 10)}})
+			if err != nil {
+				return nil, err
+			}
+			series, err := parsePanelVector(payload)
+			if err != nil {
+				return nil, err
+			}
+			for _, item := range series {
+				name := fillLegend(query.Legend, item.labels, false)
+				entry := stats[name]
+				if entry == nil {
+					entry = &PanelBaseline{Name: name, NameZh: fillLegend(query.LegendZh, item.labels, true)}
+					stats[name] = entry
+					order = append(order, name)
+				}
+				// Values are as stored; a chart that draws a series below the
+				// axis turns its baseline over with it.
+				if function == "avg_over_time" {
+					entry.Mean = item.value
+				} else {
+					entry.Stddev = math.Abs(item.value)
+				}
+			}
+		}
+		for _, name := range order {
+			out = append(out, *stats[name])
+		}
+		if len(out) > baselineMaxSeries {
+			return []PanelBaseline{}, nil
+		}
+	}
+	return out, nil
+}
+
+type labeledValue struct {
+	labels map[string]string
+	value  float64
+}
+
+func parsePanelVector(raw []byte) ([]labeledValue, error) {
+	var data struct {
+		Result []struct {
+			Metric map[string]string `json:"metric"`
+			Value  []json.RawMessage `json:"value"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(raw, &data); err != nil {
+		return nil, fmt.Errorf("decode Prometheus result: %w", err)
+	}
+	out := make([]labeledValue, 0, len(data.Result))
+	for _, result := range data.Result {
+		point, err := decodePoint(result.Value)
+		if err != nil {
+			continue
+		}
+		out = append(out, labeledValue{labels: result.Metric, value: point.Value})
+	}
+	return out, nil
+}
+
+// CompareSeries is one host's line in a comparison of hosts on one panel.
+type CompareSeries struct {
+	HostID string `json:"hostId"`
+	PanelSeries
+}
+
+// ComparePanelLimit is how many hosts one comparison draws.
+const ComparePanelLimit = 8
+
+// QueryCompare reads one panel for several hosts, for drawing on one chart.
+// Every host must already be authorized. A panel with several series per host
+// keeps them apart by name.
+func (c *PrometheusClient) QueryCompare(ctx context.Context, panelID string, hostIDs []string, from, to time.Time) (PanelData, []CompareSeries, error) {
+	if len(hostIDs) == 0 || len(hostIDs) > ComparePanelLimit {
+		return PanelData{}, nil, fmt.Errorf("compare 1 to %d hosts", ComparePanelLimit)
+	}
+	var shape PanelData
+	out := []CompareSeries{}
+	for _, hostID := range hostIDs {
+		data, err := c.QueryPanel(ctx, panelID, hostID, from, to)
+		if err != nil {
+			return PanelData{}, nil, err
+		}
+		shape = data
+		for _, series := range data.Series {
+			if len(out) >= panelMaxSeries {
+				break
+			}
+			out = append(out, CompareSeries{HostID: hostID, PanelSeries: series})
+		}
+	}
+	shape.Series = nil
+	return shape, out, nil
 }

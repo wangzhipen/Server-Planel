@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
 import { formatBytes, formatRate, formatTimestamp } from "@/lib/formatters";
 import { useI18n } from "@/i18n";
+import { downloadCsv, downloadPng, unusualStretches } from "@/lib/chart-export";
 
 export type PanelUnit = "percent" | "bytes" | "bytesPerSecond" | "perSecond" | "count" | "ms";
 export interface ChartSeries { name: string; nameZh: string; negate?: boolean; points: number[][] }
+/** How a series usually behaves: the week before the window. */
+export interface ChartBaseline { name: string; mean: number; stddev: number }
 type Cell = number | null;
 
 const compact = (value: number) => {
@@ -151,7 +154,7 @@ const useHoverTime = () => useSyncExternalStore(subscribeHover, () => hoverTime)
 const MARGIN = { left: 58, right: 10, top: 8, bottom: 22 };
 const PLOT_HEIGHT = 190;
 
-export function TimeSeriesChart({ title, series, unit, stack, max, from, to, onZoom, onReset }: {
+export function TimeSeriesChart({ title, series, unit, stack, max, from, to, onZoom, onReset, baselines, exportName }: {
   title: string;
   series: ChartSeries[];
   unit: string;
@@ -161,10 +164,15 @@ export function TimeSeriesChart({ title, series, unit, stack, max, from, to, onZ
   to: number;
   onZoom: (from: number, to: number) => void;
   onReset: () => void;
+  /** Marks where series left their usual range. */
+  baselines?: ChartBaseline[];
+  /** Offers CSV and PNG downloads under this name. */
+  exportName?: string;
 }) {
   const { tx, language } = useI18n();
   const zh = language !== "en-US";
   const box = useRef<HTMLDivElement>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
   const [width, setWidth] = useState(0);
   const [hidden, setHidden] = useState<ReadonlySet<number>>(new Set());
   const [active, setActive] = useState(false);
@@ -191,6 +199,13 @@ export function TimeSeriesChart({ title, series, unit, stack, max, from, to, onZ
   const x = (at: number) => xTime(layout.times[at]);
   const time = useMemo(() => timeTicks(from, to, plotWidth), [from, to, plotWidth]);
   const stats = useMemo(() => series.map((item) => seriesStats(item.points)), [series]);
+  // Each series with a baseline: its usual band and the stretches outside it.
+  const usual = useMemo(() => (baselines || []).flatMap((baseline) => {
+    const index = series.findIndex((item) => item.name === baseline.name);
+    if (index < 0 || hidden.has(index) || stack) return [];
+    const sign = series[index].negate ? -1 : 1;
+    return [{ index, sign, baseline, stretches: unusualStretches(series[index].points, baseline.mean, baseline.stddev) }];
+  }), [baselines, series, hidden, stack]);
   const shown = layout.rows.filter((row) => !hidden.has(row.index));
   const pointerX = (event: ReactPointerEvent) => event.clientX - event.currentTarget.getBoundingClientRect().left;
   const nearest = (px: number) => {
@@ -211,27 +226,47 @@ export function TimeSeriesChart({ title, series, unit, stack, max, from, to, onZ
   const summary = series.map((item, index) => `${seriesName(item)} ${formatPanelValue(stats[index].last, unit)}`).join(", ");
 
   return <div>
-    <div ref={box} className="relative select-none" style={{ height: MARGIN.top + PLOT_HEIGHT + MARGIN.bottom, touchAction: "pan-y" }}
+    <div ref={box} className="group/chart relative select-none" style={{ height: MARGIN.top + PLOT_HEIGHT + MARGIN.bottom, touchAction: "pan-y" }}
       onPointerMove={(event) => { const px = pointerX(event); setActive(true); setHoverTime(nearest(px)); if (drag) setDrag({ ...drag, end: inPlot(px) }); }}
       onPointerLeave={() => { setActive(false); setHoverTime(null); }}
       onPointerDown={(event) => { if (event.button !== 0) return; const px = inPlot(pointerX(event)); setDrag({ start: px, end: px }); }}
       onPointerUp={finishDrag}
       onDoubleClick={onReset}
     >
-      {width > 0 ? <svg width={width} height={MARGIN.top + PLOT_HEIGHT + MARGIN.bottom} role="img" aria-label={`${title}: ${summary}`} className="block overflow-visible">
+      {width > 0 ? <svg ref={svgRef} width={width} height={MARGIN.top + PLOT_HEIGHT + MARGIN.bottom} role="img" aria-label={`${title}: ${summary}`} className="block overflow-visible">
         {scale.ticks.map((tick) => <g key={tick}>
           <line x1={MARGIN.left} x2={MARGIN.left + plotWidth} y1={y(tick)} y2={y(tick)} stroke="hsl(var(--border))" strokeWidth={1} />
           <text x={MARGIN.left - 7} y={y(tick) + 3.5} textAnchor="end" fontSize={10.5} fill="hsl(var(--muted-foreground))" className="tabular-nums">{formatPanelValue(tick, unit)}</text>
         </g>)}
         {scale.low < 0 ? <line x1={MARGIN.left} x2={MARGIN.left + plotWidth} y1={y(0)} y2={y(0)} stroke="hsl(var(--muted-foreground))" strokeWidth={1} /> : null}
         {time.ticks.map((tick) => <text key={tick} x={xTime(tick)} y={MARGIN.top + PLOT_HEIGHT + 15} textAnchor="middle" fontSize={10.5} fill="hsl(var(--muted-foreground))" className="tabular-nums">{tickLabel(tick, time.step, to - from)}</text>)}
+        {usual.length === 1 && usual[0].baseline.stddev > 0 ? (() => {
+          const { baseline, sign } = usual[0];
+          const clamp = (value: number) => Math.min(scale.high, Math.max(scale.low, value));
+          const top = y(clamp(sign * (baseline.mean + (sign > 0 ? 2 : -2) * baseline.stddev)));
+          const bottom = y(clamp(sign * (baseline.mean - (sign > 0 ? 2 : -2) * baseline.stddev)));
+          return <g pointerEvents="none">
+            <rect x={MARGIN.left} y={Math.min(top, bottom)} width={plotWidth} height={Math.abs(bottom - top)} fill="hsl(var(--muted-foreground))" fillOpacity={0.08} />
+            <line x1={MARGIN.left} x2={MARGIN.left + plotWidth} y1={y(clamp(sign * baseline.mean))} y2={y(clamp(sign * baseline.mean))} stroke="hsl(var(--muted-foreground))" strokeWidth={1} strokeDasharray="4 4" />
+          </g>;
+        })() : null}
+        {usual.flatMap(({ index, stretches }) => stretches.map((stretch) => {
+          const left = xTime(Math.max(from, stretch.from - (layout.times.length > 1 ? (layout.times[1] - layout.times[0]) / 2 : 30)));
+          const right = xTime(Math.min(to, stretch.to + (layout.times.length > 1 ? (layout.times[1] - layout.times[0]) / 2 : 30)));
+          return <rect key={`u${index}-${stretch.from}`} x={left} y={MARGIN.top} width={Math.max(2, right - left)} height={PLOT_HEIGHT} fill="hsl(var(--destructive))" fillOpacity={0.1} pointerEvents="none"><title>{tx("偏离过去一周的常态", "Outside the usual range of the past week")}</title></rect>;
+        }))}
         {shown.map((row) => <path key={`a${row.index}`} d={areaPath(row.values, row.lower, x, y)} fill={seriesColor(row.index)} fillOpacity={stack ? 0.38 : shown.length > 2 ? 0.05 : 0.12} />)}
         {shown.map((row) => <path key={`l${row.index}`} d={linePath(row.values, x, y)} fill="none" stroke={seriesColor(row.index)} strokeWidth={1.6} strokeLinejoin="round" strokeLinecap="round" strokeDasharray={seriesDash(row.index)} />)}
         {drag ? <rect x={Math.min(drag.start, drag.end)} y={MARGIN.top} width={Math.abs(drag.end - drag.start)} height={PLOT_HEIGHT} fill="hsl(var(--primary))" fillOpacity={0.14} /> : null}
         <Crosshair layout={layout} xTime={xTime} y={y} from={from} to={to} active={active} />
       </svg> : null}
+      {exportName && width > 0 ? <div className="absolute right-0 top-0 z-10 flex gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/chart:opacity-100" onPointerDown={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}>
+        <button type="button" className="rounded border bg-card/90 px-1.5 py-0.5 text-[10px] text-muted-foreground hover:text-foreground" title={tx("下载数据（CSV）", "Download the data (CSV)")} onClick={() => downloadCsv(series.map((item) => ({ name: seriesName(item), points: item.points })), exportName)}>CSV</button>
+        <button type="button" className="rounded border bg-card/90 px-1.5 py-0.5 text-[10px] text-muted-foreground hover:text-foreground" title={tx("下载图片（PNG）", "Download the picture (PNG)")} onClick={() => { if (svgRef.current) void downloadPng(svgRef.current, exportName, title).catch(() => undefined); }}>PNG</button>
+      </div> : null}
       {active && !drag ? <HoverCard layout={layout} series={series} unit={unit} seriesName={seriesName} xTime={xTime} width={width} /> : null}
     </div>
+    {usual.some((item) => item.stretches.length) ? <p className="mt-1 text-[11px] text-destructive">{tx("红色区域：偏离过去一周常态（均值 ±3 倍标准差）", "Red: outside the past week's usual range (mean ± 3 standard deviations)")}</p> : null}
     <div className="mt-1 max-h-32 overflow-y-auto text-xs">
       <table className="w-full tabular-nums">
         <thead className="sticky top-0 bg-card text-[11px] text-muted-foreground"><tr>

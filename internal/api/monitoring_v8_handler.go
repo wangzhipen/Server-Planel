@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -42,6 +43,8 @@ func RegisterMonitoringV8Routes(group *gin.RouterGroup, handler *MonitoringV8Han
 	group.GET("/monitoring/range", handler.Range)
 	group.GET("/monitoring/panels", handler.Panels)
 	group.GET("/monitoring/panel", handler.PanelData)
+	group.GET("/monitoring/panel/baseline", handler.PanelBaseline)
+	group.GET("/monitoring/compare", handler.Compare)
 	group.GET("/monitoring/grafana", handler.GrafanaDashboard)
 	group.GET("/monitoring/overview", handler.Overview)
 	group.GET("/monitoring/alerts", handler.AlertsList)
@@ -185,6 +188,82 @@ func (h *MonitoringV8Handler) PanelData(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "hostId": hostID, "panel": data.Panel, "from": data.From, "to": data.To, "step": data.Step, "series": data.Series})
+}
+
+// PanelBaseline reads how a panel's series usually behave, over the week
+// before the end of the window, to mark unusual stretches on the chart.
+func (h *MonitoringV8Handler) PanelBaseline(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok || h == nil {
+		return
+	}
+	hostID := strings.TrimSpace(c.Query("hostId"))
+	if err := h.authorize(actor, hostID); err != nil {
+		writeMonitoringError(c, err)
+		return
+	}
+	at, err := strconv.ParseInt(c.Query("at"), 10, 64)
+	if err != nil || at <= 0 {
+		at = time.Now().Unix()
+	}
+	if h.Observability == nil || h.Observability.Prometheus == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "code": "MONITORING_UNAVAILABLE", "message": "monitoring history is unavailable"})
+		return
+	}
+	baselines, err := h.Observability.Prometheus.QueryPanelBaselines(c.Request.Context(), c.Query("panel"), hostID, time.Unix(at, 0))
+	if errors.Is(err, monitoring.ErrPrometheusUnavailable) {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "code": "MONITORING_UNAVAILABLE", "message": "monitoring history is unavailable"})
+		return
+	}
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": "PANEL_QUERY_FAILED", "message": "the baseline could not be read"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "hostId": hostID, "panel": c.Query("panel"), "baselines": baselines})
+}
+
+// Compare draws one panel for several hosts on one chart.
+func (h *MonitoringV8Handler) Compare(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok || h == nil {
+		return
+	}
+	hostIDs := []string{}
+	for _, item := range strings.Split(c.Query("hosts"), ",") {
+		if item = strings.TrimSpace(item); item != "" && !slices.Contains(hostIDs, item) {
+			hostIDs = append(hostIDs, item)
+		}
+	}
+	if len(hostIDs) == 0 || len(hostIDs) > monitoring.ComparePanelLimit {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": "INVALID_HOSTS", "message": "choose 1 to 8 hosts"})
+		return
+	}
+	for _, hostID := range hostIDs {
+		if err := h.authorize(actor, hostID); err != nil {
+			writeMonitoringError(c, err)
+			return
+		}
+	}
+	from, fromErr := strconv.ParseInt(c.Query("from"), 10, 64)
+	to, toErr := strconv.ParseInt(c.Query("to"), 10, 64)
+	if fromErr != nil || toErr != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": "INVALID_WINDOW", "message": "from and to must be unix seconds"})
+		return
+	}
+	if h.Observability == nil || h.Observability.Prometheus == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "code": "MONITORING_UNAVAILABLE", "message": "monitoring history is unavailable"})
+		return
+	}
+	shape, series, err := h.Observability.Prometheus.QueryCompare(c.Request.Context(), c.Query("panel"), hostIDs, time.Unix(from, 0), time.Unix(to, 0))
+	if errors.Is(err, monitoring.ErrPrometheusUnavailable) {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "code": "MONITORING_UNAVAILABLE", "message": "monitoring history is unavailable"})
+		return
+	}
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": "PANEL_QUERY_FAILED", "message": "the panel could not be read"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "panel": shape.Panel, "from": shape.From, "to": shape.To, "step": shape.Step, "series": series})
 }
 
 // GrafanaDashboard downloads the dashboards in Grafana's import format.

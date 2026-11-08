@@ -26,6 +26,16 @@ routes:
     path: /api/v8/monitoring/panel
     response: V8MonitoringPanelData
     permission: host-access
+  - name: monitoring.panel.baseline
+    method: GET
+    path: /api/v8/monitoring/panel/baseline
+    response: V8MonitoringPanelBaselines
+    permission: host-access
+  - name: monitoring.compare
+    method: GET
+    path: /api/v8/monitoring/compare
+    response: V8MonitoringCompare
+    permission: authenticated
   - name: monitoring.grafana
     method: GET
     path: /api/v8/monitoring/grafana
@@ -248,6 +258,33 @@ schema:
       series: V8MonitoringPanelSeries[]
   V8MonitoringPanelSeries:
     fields:
+      name: string
+      nameZh: string
+      negate: boolean?
+      points: number[][]
+  V8MonitoringPanelBaselines:
+    fields:
+      success: boolean
+      hostId: string
+      panel: string
+      baselines: V8MonitoringPanelBaseline[]
+  V8MonitoringPanelBaseline:
+    fields:
+      name: string
+      nameZh: string
+      mean: number
+      stddev: number
+  V8MonitoringCompare:
+    fields:
+      success: boolean
+      panel: string
+      from: integer
+      to: integer
+      step: integer
+      series: V8MonitoringCompareSeries[]
+  V8MonitoringCompareSeries:
+    fields:
+      hostId: string
       name: string
       nameZh: string
       negate: boolean?
