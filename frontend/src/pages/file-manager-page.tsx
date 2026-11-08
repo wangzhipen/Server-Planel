@@ -90,6 +90,7 @@ import {
 } from "@/lib/host-availability";
 import { v8WebSocketURL } from "@/lib/network";
 import { isLinuxHost, linuxPath, loadFavourites, toggleFavourite } from "@/lib/file-tools";
+import { parentPath, peekFiles, PENDING_FILES_EVENT, takeFiles } from "@/lib/pending-files";
 import { BulkPermissionsDialog, ContentSearchDialog, FavouriteFolders, keepVersion, moveToTrash, SendToHostDialog, startArchiveTask, TrashDialog, VersionsDialog } from "@/pages/file-tools";
 
 type Entry = {
@@ -951,6 +952,47 @@ export function FileManagerPage({
     if (items.some((item) => item.webkitGetAsEntry?.()?.isDirectory)) { setError(localize("暂不支持拖入文件夹，请先压缩或逐个拖入文件；没有上传任何内容", "Folders cannot be dropped yet. Compress it or drop its files; nothing was uploaded")); return; }
     startUpload(Array.from(event.dataTransfer.files));
   }
+  // A path (and files to upload into it) handed over from another page, such
+  // as a file dropped on a terminal or a path Ctrl+clicked in its output. A
+  // path that is not a folder opens its folder with the file selected.
+  const [pendingTick, setPendingTick] = useState(0);
+  const pendingTriedRef = useRef<{ path: string; parent: boolean } | null>(null);
+  useEffect(() => {
+    const onPending = () => { pendingTriedRef.current = null; setPendingTick((value) => value + 1); };
+    window.addEventListener(PENDING_FILES_EVENT, onPending);
+    return () => window.removeEventListener(PENDING_FILES_EVENT, onPending);
+  }, []);
+  useEffect(() => {
+    const waiting = host.hostId ? peekFiles(host.hostId) : null;
+    // Wait for the first folder to open, or that load would replace this one.
+    if (!waiting || !socket || !path || listing || busy) return;
+    const wanted = waiting.path.replace(/(.)\/+$/, "$1");
+    const tried = pendingTriedRef.current;
+    const current = path.replace(/(.)\/+$/, "$1");
+    if (current === wanted || (tried?.parent && current === parentPath(wanted))) {
+      takeFiles(host.hostId);
+      pendingTriedRef.current = null;
+      if (current !== wanted) {
+        setSelected([wanted]);
+        if (waiting.files?.length) { setError(localize("{path} 不是文件夹，没有上传任何文件", "{path} is not a folder; nothing was uploaded", { path: wanted })); return; }
+      }
+      if (waiting.files?.length) startUpload(waiting.files);
+      return;
+    }
+    if (!tried) {
+      pendingTriedRef.current = { path: wanted, parent: false };
+      void loadPath(wanted, false);
+    } else if (!tried.parent) {
+      pendingTriedRef.current = { path: wanted, parent: true };
+      void loadPath(parentPath(wanted));
+    } else {
+      // Neither the path nor its folder could be opened; the error is shown.
+      takeFiles(host.hostId);
+      pendingTriedRef.current = null;
+    }
+    // startUpload and loadPath are recreated each render; the state they read is listed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingTick, host.hostId, socket, listing, busy, path]);
   function startUpload(files: File[], copyAfter = false) {
     if (!files.length || operationRef.current) return;
     const conflicts = files.filter((f) => entries.some((e) => e.name === f.name));

@@ -23,6 +23,7 @@ import {
   XCircle,
   Zap,
   Sparkles,
+  Copy,
   Film,
   Layers,
   Columns2,
@@ -33,6 +34,9 @@ import {
 import { BatchExecDialog, RecordingsDialog } from "@/pages/terminal-extras";
 import { SnippetSidebar } from "@/pages/terminal-snippets";
 import { isDesktop } from "@/lib/desktop";
+import { findPaths, queueFiles } from "@/lib/pending-files";
+import { formatBytes } from "@/lib/formatters";
+import { fetchLocalShells, isLocalShell, localShellName, LOCAL_SHELL_PREFIX, type LocalShell } from "@/lib/local-shell";
 import { TERMINAL_HANDOFF_EVENT, TERMINAL_HANDOFF_CANCEL_EVENT, handoffKey, newRelayId, saveLiveSessions, storeHandoff, takeHandoff, takeLiveSessions, type HandoffRequest } from "@/lib/terminal-handoff";
 
 import { v8Api, v8TerminalURL } from "@/api/v8";
@@ -146,10 +150,14 @@ interface SessionProps {
   onInput?: (data: string) => void;
   /** The host started rz or sz; the transfer was cancelled. */
   onZmodem?: (request: ZmodemRequest) => void;
+  /** Files dropped on the terminal, with the directory the shell reported. */
+  onDropFiles?: (files: File[], cwd: string) => void;
+  /** An absolute path Ctrl+clicked in the output. */
+  onOpenPath?: (path: string) => void;
   onPointer?: () => void;
 }
 
-const TerminalSession = forwardRef<SessionHandle, SessionProps>(function TerminalSession({ hostId, hostName, mode, ready, active, prefs, autoConnect, onState, onNeedPaste, initialCommand, relay, keepShells, restored, shown, highlight, persistSession, onRisk, onInput, onZmodem, onPointer }, ref) {
+const TerminalSession = forwardRef<SessionHandle, SessionProps>(function TerminalSession({ hostId, hostName, mode, ready, active, prefs, autoConnect, onState, onNeedPaste, initialCommand, relay, keepShells, restored, shown, highlight, persistSession, onRisk, onInput, onZmodem, onDropFiles, onOpenPath, onPointer }, ref) {
   const { t, tx } = useI18n();
   const { toast } = useToast();
   const visible = useWorkbenchVisible();
@@ -185,6 +193,14 @@ const TerminalSession = forwardRef<SessionHandle, SessionProps>(function Termina
   onInputRef.current = onInput;
   const onZmodemRef = useRef(onZmodem);
   onZmodemRef.current = onZmodem;
+  const onDropFilesRef = useRef(onDropFiles);
+  onDropFilesRef.current = onDropFiles;
+  const onOpenPathRef = useRef(onOpenPath);
+  onOpenPathRef.current = onOpenPath;
+  const hostIdRef = useRef(hostId);
+  hostIdRef.current = hostId;
+  // Right-click on a selection: copy it, ask AI about it, or open a path in it.
+  const [menu, setMenu] = useState<{ x: number; y: number; text: string } | null>(null);
   // The last line Enter sent, and the directory the shell reported (OSC 7).
   const lastLineRef = useRef("");
   const cwdRef = useRef("");
@@ -485,13 +501,62 @@ const TerminalSession = forwardRef<SessionHandle, SessionProps>(function Termina
       event.preventDefault();
       const selection = terminal.getSelection();
       if (selection) {
-        void copyText(selection).then(() => toast(tx("已复制选中内容", "Selection copied")));
-        terminal.clearSelection();
+        setMenu({ x: event.clientX, y: event.clientY, text: selection });
       } else {
         void readClipboard().then((text) => (text ? guardedSendRef.current(text) : onNeedPaste()));
       }
     };
     container.addEventListener("contextmenu", contextMenu);
+    // Files dragged in from the desktop upload into the shell's directory.
+    const dragOver = (event: DragEvent) => {
+      if (!onDropFilesRef.current || !event.dataTransfer?.types.includes("Files")) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "copy";
+    };
+    const drop = (event: DragEvent) => {
+      const files = Array.from(event.dataTransfer?.files || []);
+      if (!files.length || !onDropFilesRef.current) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const items = Array.from(event.dataTransfer?.items || []);
+      if (items.some((item) => item.webkitGetAsEntry?.()?.isDirectory)) {
+        toast(tx("暂不支持拖入文件夹", "Folders cannot be dropped"), tx("请先压缩，或逐个拖入文件", "Compress it first, or drop its files"));
+        return;
+      }
+      onDropFilesRef.current(files, cwdRef.current);
+    };
+    container.addEventListener("dragover", dragOver);
+    container.addEventListener("drop", drop);
+    // Ctrl+click an absolute path in the output to open it in the file manager.
+    const pathLinks = terminal.registerLinkProvider({
+      provideLinks(row, callback) {
+        const line = onOpenPathRef.current ? terminal.buffer.active.getLine(row - 1) : undefined;
+        if (!line) {
+          callback(undefined);
+          return;
+        }
+        // Wide characters take two cells: map each character to its cell.
+        let text = "";
+        const cells: number[] = [];
+        for (let x = 0; x < line.length; x += 1) {
+          const cell = line.getCell(x);
+          if (!cell || cell.getWidth() === 0) continue;
+          const chars = cell.getChars() || " ";
+          for (let index = 0; index < chars.length; index += 1) cells.push(x);
+          text += chars;
+        }
+        const links = findPaths(text).map(({ start, path }) => ({
+          range: { start: { x: cells[start] + 1, y: row }, end: { x: cells[start + path.length - 1] + 1, y: row } },
+          text: path,
+          activate: (event: MouseEvent, value: string) => {
+            if (event.ctrlKey || event.metaKey) onOpenPathRef.current?.(value);
+          },
+          hover: () => { container.title = tx("Ctrl+单击在文件管理中打开", "Ctrl+click to open in the file manager"); },
+          leave: () => { container.title = ""; },
+        }));
+        callback(links.length ? links : undefined);
+      },
+    });
     const observer = new ResizeObserver(() => {
       window.clearTimeout(resizeTimer);
       resizeTimer = window.setTimeout(resize, 80);
@@ -502,6 +567,9 @@ const TerminalSession = forwardRef<SessionHandle, SessionProps>(function Termina
       disposed = true;
       observer.disconnect();
       container.removeEventListener("contextmenu", contextMenu);
+      container.removeEventListener("dragover", dragOver);
+      container.removeEventListener("drop", drop);
+      pathLinks.dispose();
       dataSubscription.dispose();
       cwdHandler.dispose();
       selectionSubscription.dispose();
@@ -648,16 +716,38 @@ const TerminalSession = forwardRef<SessionHandle, SessionProps>(function Termina
     },
   }), [connect, disconnect, hostId, hostName, onNeedPaste, sendFrame, toast, tx]);
 
+  const menuPath = menu && onOpenPath ? findPaths(menu.text)[0]?.path : undefined;
+  const closeMenu = () => {
+    setMenu(null);
+    terminalRef.current?.focus();
+  };
   return (
-    <div
-      ref={containerRef}
-      role="application"
-      aria-label={tx("终端", "Terminal")}
-      className={`${(shown ?? active) ? "block" : "hidden"} h-full min-w-0 flex-1 overflow-hidden p-2 ${highlight ? "ring-2 ring-inset ring-primary/50" : ""}`}
-      style={{ background: terminalThemes[prefs.theme]?.background }}
-      onMouseDown={() => onPointer?.()}
-      onClick={() => terminalRef.current?.focus()}
-    />
+    <>
+      <div
+        ref={containerRef}
+        role="application"
+        aria-label={tx("终端", "Terminal")}
+        className={`${(shown ?? active) ? "block" : "hidden"} h-full min-w-0 flex-1 overflow-hidden p-2 ${highlight ? "ring-2 ring-inset ring-primary/50" : ""}`}
+        style={{ background: terminalThemes[prefs.theme]?.background }}
+        onMouseDown={() => onPointer?.()}
+        onClick={() => terminalRef.current?.focus()}
+      />
+      {menu && (
+        <div className="fixed inset-0 z-[70]" onMouseDown={() => setMenu(null)} onContextMenu={(event) => { event.preventDefault(); setMenu(null); }} onKeyDown={(event) => { if (event.key === "Escape") closeMenu(); }}>
+          <div
+            role="menu"
+            aria-label={tx("选中内容", "Selection")}
+            className="fixed min-w-44 rounded-lg border bg-popover p-1 text-sm text-popover-foreground shadow-lg"
+            style={{ left: Math.min(menu.x, window.innerWidth - 200), top: Math.min(menu.y, window.innerHeight - 160) }}
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <button type="button" role="menuitem" autoFocus className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted" onClick={() => { const text = menu.text; closeMenu(); terminalRef.current?.clearSelection(); void copyText(text).then(() => toast(tx("已复制选中内容", "Selection copied")), () => toast(tx("复制失败，请用 Ctrl+C", "Copy failed; use Ctrl+C"))); }}><Copy className="h-4 w-4" />{tx("复制", "Copy")}</button>
+            <button type="button" role="menuitem" className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted" onClick={() => { const text = menu.text; closeMenu(); askAI({ prompt: askPrompts.terminal(text), hostId: isLocalShell(hostIdRef.current) ? undefined : hostIdRef.current || undefined }); }}><Sparkles className="h-4 w-4" />{tx("问 AI", "Ask AI")}</button>
+            {menuPath && <button type="button" role="menuitem" className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted" onClick={() => { closeMenu(); onOpenPath?.(menuPath); }}><FolderOpen className="h-4 w-4" /><span className="min-w-0 truncate">{tx("在文件管理中打开", "Open in file manager")} <code className="text-xs text-muted-foreground">{menuPath}</code></span></button>}
+          </div>
+        </div>
+      )}
+    </>
   );
 });
 
@@ -752,6 +842,13 @@ export function TerminalPage({
   const [prefs, setPrefs] = useState<TerminalPrefs>(() => loadTerminalPrefs());
   const desktop = isDesktop();
   const relayFor = () => (desktop ? newRelayId() : undefined);
+  const [localShells, setLocalShells] = useState<LocalShell[]>([]);
+  useEffect(() => {
+    if (!desktop) return;
+    const controller = new AbortController();
+    void fetchLocalShells(controller.signal).then(setLocalShells);
+    return () => controller.abort();
+  }, [desktop]);
   const workbenchPath = useWorkbenchPath();
   const pagePath = useRef(workbenchPath || window.location.pathname).current;
   // Shells moving between windows go to the host's own terminal tab, not to a
@@ -914,7 +1011,7 @@ export function TerminalPage({
   const broadcastRef = useRef(broadcast);
   broadcastRef.current = broadcast;
   const [riskPrompt, setRiskPrompt] = useState<(RiskPrompt & { resolve: (ok: boolean) => void }) | null>(null);
-  const [zmodem, setZmodem] = useState<(ZmodemRequest & { hostId: string; dir: string }) | null>(null);
+  const [zmodem, setZmodem] = useState<(ZmodemRequest & { hostId: string; dir: string; files?: File[] }) | null>(null);
   const askRisk = useCallback((prompt: RiskPrompt) => new Promise<boolean>((resolve) => setRiskPrompt((open) => {
     // One question at a time: a second one is refused.
     if (open) {
@@ -949,7 +1046,8 @@ export function TerminalPage({
     const used = new Set(tabs.map((tab) => tab.title));
     let index = 1;
     while (used.has(String(index))) index += 1;
-    setTabs((items) => [...items, { id, title: String(index), connected: false, connecting: false, label: "", relay: relayFor(), hostId: onHost && onHost !== hostId ? onHost : undefined }]);
+    // A shell on this computer lives in the client already; it needs no relay.
+    setTabs((items) => [...items, { id, title: String(index), connected: false, connecting: false, label: "", relay: isLocalShell(onHost) ? undefined : relayFor(), hostId: onHost && onHost !== hostId ? onHost : undefined }]);
     selectTab(id);
     return id;
   }
@@ -970,6 +1068,10 @@ export function TerminalPage({
     const target = tab.hostId || hostId;
     if (!target) return;
     setZmodem({ ...request, hostId: target, dir: request.cwd });
+  }
+  function openInFiles(target: string, path: string, files?: File[]) {
+    queueFiles({ hostId: target, path, files });
+    window.dispatchEvent(new CustomEvent("server-panel:navigate", { detail: { path: `/hosts/${encodeURIComponent(target)}/files` } }));
   }
   function closeTab(id: string) {
     handles.current.get(id)?.disconnect();
@@ -1029,8 +1131,8 @@ export function TerminalPage({
       <Dialog open={zmodem !== null} onOpenChange={(open) => { if (!open) setZmodem(null); }}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
-            <DialogTitle>{zmodem?.kind === "upload" ? tx("上传文件（rz）", "Upload a file (rz)") : tx("下载文件（sz）", "Download files (sz)")}</DialogTitle>
-            <DialogDescription>{tx("网页终端不走 Zmodem 协议，已停止 {cmd}；改用面板的文件传输，不受大小限制。", "The web terminal does not speak Zmodem, so {cmd} was stopped; use the panel's file transfer instead, with no size limit.", { cmd: zmodem?.kind === "upload" ? "rz" : "sz" })}</DialogDescription>
+            <DialogTitle>{zmodem?.files ? tx("上传拖入的文件", "Upload dropped files") : zmodem?.kind === "upload" ? tx("上传文件（rz）", "Upload a file (rz)") : tx("下载文件（sz）", "Download files (sz)")}</DialogTitle>
+            <DialogDescription>{zmodem?.files ? tx("文件会在文件管理中上传到下面的目录，可以看到进度，失败可重试。", "The files upload into the folder below in the file manager, where you can follow and retry them.") : tx("网页终端不走 Zmodem 协议，已停止 {cmd}；改用面板的文件传输，不受大小限制。", "The web terminal does not speak Zmodem, so {cmd} was stopped; use the panel's file transfer instead, with no size limit.", { cmd: zmodem?.kind === "upload" ? "rz" : "sz" })}</DialogDescription>
           </DialogHeader>
           {zmodem && (
             <div className="space-y-3 text-sm">
@@ -1038,6 +1140,11 @@ export function TerminalPage({
                 <span className="text-xs text-muted-foreground">{zmodem.kind === "upload" ? tx("上传到目录", "Upload into") : tx("相对路径所在目录", "Directory for relative names")}</span>
                 <input className="h-9 w-full rounded-md border bg-background px-3 font-mono text-sm" value={zmodem.dir} placeholder={tx("例如 /root（终端没有报告当前目录）", "e.g. /root (the shell did not report its directory)")} onChange={(event) => setZmodem({ ...zmodem, dir: event.target.value })} />
               </label>
+              {zmodem.files && (
+                <ul className="max-h-40 space-y-1 overflow-auto">
+                  {zmodem.files.map((file, index) => <li key={`${file.name}-${index}`} className="flex items-center gap-2 rounded-md border px-2 py-1.5 text-xs"><span className="min-w-0 flex-1 truncate font-mono">{file.name}</span><span className="tabular-nums text-muted-foreground">{formatBytes(file.size)}</span></li>)}
+                </ul>
+              )}
               {zmodem.kind === "download" && (
                 <ul className="space-y-1">
                   {szFiles(zmodem.line).length === 0 && <li className="text-xs text-muted-foreground">{tx("没有从命令里读到文件名，请在文件管理中下载。", "No file names were found in the command; download from the file manager.")}</li>}
@@ -1056,7 +1163,7 @@ export function TerminalPage({
           )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setZmodem(null)}>{t("common.cancel")}</Button>
-            {zmodem?.kind === "upload" && <Button onClick={() => { const target = zmodem; setZmodem(null); window.dispatchEvent(new CustomEvent("server-panel:navigate", { detail: { path: `/hosts/${encodeURIComponent(target.hostId)}/files${target.dir.trim().startsWith("/") ? `?path=${encodeURIComponent(target.dir.trim())}` : ""}` } })); }}><FolderOpen className="h-4 w-4" />{tx("在文件管理中上传", "Upload in the file manager")}</Button>}
+            {zmodem?.kind === "upload" && <Button disabled={Boolean(zmodem.files) && !zmodem.dir.trim().startsWith("/")} onClick={() => { const target = zmodem; const dir = target.dir.trim(); setZmodem(null); if (dir.startsWith("/")) openInFiles(target.hostId, dir, target.files); else window.dispatchEvent(new CustomEvent("server-panel:navigate", { detail: { path: `/hosts/${encodeURIComponent(target.hostId)}/files` } })); }}><FolderOpen className="h-4 w-4" />{zmodem.files ? tx("上传", "Upload") : tx("在文件管理中上传", "Upload in the file manager")}</Button>}
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -1082,22 +1189,24 @@ export function TerminalPage({
           <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
             {tabs.map((tab) => {
               const tabHost = tab.hostId ? hostList.find((item) => item.id === tab.hostId) : host;
+              const tabName = tab.hostId && isLocalShell(tab.hostId) ? `${tx("本机", "Local")} ${localShellName(tab.hostId)}` : tabHost?.name || tabHost?.address || tx("终端", "Terminal");
               return (
                 <div key={tab.id} className={`group flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-1 text-xs ${tab.id === activeTab ? "border-primary/40 bg-background shadow-sm" : panes?.includes(tab.id) ? "border-border bg-background/60" : "border-transparent text-muted-foreground hover:bg-background/60"}`}>
                   <button type="button" className="flex items-center gap-1.5" onClick={() => selectTab(tab.id)}>
                     {tab.connecting ? <Loader2 className="h-3 w-3 animate-spin" /> : <span className={`h-1.5 w-1.5 rounded-full ${tab.connected ? "bg-emerald-500" : "bg-slate-400"}`} />}
                     <TerminalSquare className="h-3.5 w-3.5" />
-                    <span>{tabHost?.name || tabHost?.address || tx("终端", "Terminal")} #{tab.title}</span>
+                    <span>{tabName} #{tab.title}</span>
                   </button>
                   <button type="button" aria-label={tx("关闭标签", "Close tab")} className="rounded p-0.5 opacity-60 hover:bg-muted hover:opacity-100" onClick={() => closeTab(tab.id)}><X className="h-3 w-3" /></button>
                 </div>
               );
             })}
             <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0" onClick={() => addTab()} disabled={!ready} title={tx("新建终端标签", "New terminal tab")} aria-label={tx("新建终端标签", "New terminal tab")}><Plus className="h-3.5 w-3.5" /></Button>
-            {otherHosts.length > 0 && (
-              <select aria-label={tx("在其他主机打开终端", "Open a terminal on another host")} title={tx("在其他主机打开终端（可分屏、广播输入）", "Open a terminal on another host (for split view and broadcast)")} value="" onChange={(event) => { if (event.target.value) addTab(event.target.value); }} className="h-7 w-7 shrink-0 cursor-pointer appearance-none rounded-md bg-transparent text-center text-xs text-muted-foreground hover:bg-background/60">
+            {(otherHosts.length > 0 || localShells.length > 0) && (
+              <select aria-label={tx("在其他主机或本机打开终端", "Open a terminal on another host or this computer")} title={tx("在其他主机或本机打开终端（可分屏、广播输入）", "Open a terminal on another host or on this computer (for split view and broadcast)")} value="" onChange={(event) => { if (event.target.value) addTab(event.target.value); }} className="h-7 w-7 shrink-0 cursor-pointer appearance-none rounded-md bg-transparent text-center text-xs text-muted-foreground hover:bg-background/60">
                 <option value="">⊕</option>
-                {otherHosts.map((item) => <option key={item.id} value={item.id}>{item.name || item.address}</option>)}
+                {otherHosts.length > 0 && <optgroup label={tx("其他主机", "Other hosts")}>{otherHosts.map((item) => <option key={item.id} value={item.id}>{item.name || item.address}</option>)}</optgroup>}
+                {localShells.length > 0 && <optgroup label={tx("本机终端", "This computer")}>{localShells.map((kind) => <option key={kind} value={LOCAL_SHELL_PREFIX + kind}>{localShellName(LOCAL_SHELL_PREFIX + kind)}</option>)}</optgroup>}
               </select>
             )}
           </div>
@@ -1168,17 +1277,18 @@ export function TerminalPage({
           <div className={`relative flex min-w-0 flex-1 ${panes ? "gap-px bg-border" : ""} ${compact ? "min-h-[320px]" : "min-h-72"}`}>
             {hostId ? tabs.map((tab) => {
               const tabHostId = tab.hostId || hostId;
+              const local = isLocalShell(tab.hostId);
               const tabHost = tab.hostId ? hostList.find((item) => item.id === tab.hostId) : host;
               const tabMode = tab.hostId ? String(tabHost?.connectionMode || "agent").toLowerCase() : mode;
-              const windowsHost = /windows/i.test(String(tabHost?.os || ""));
+              const windowsHost = local || /windows/i.test(String(tabHost?.os || ""));
               return (
                 <TerminalSession
                   key={`${tabHostId}:${tab.id}`}
                   ref={(handle) => { handles.current.set(tab.id, handle); }}
                   hostId={tabHostId}
-                  hostName={tabHost?.name || tabHost?.address || tabHostId}
+                  hostName={local ? localShellName(tabHostId) : tabHost?.name || tabHost?.address || tabHostId}
                   mode={tabMode}
-                  ready={tab.hostId ? Boolean(tabHost) : ready}
+                  ready={local ? true : tab.hostId ? Boolean(tabHost) : ready}
                   active={tab.id === activeTab}
                   shown={panes ? panes.includes(tab.id) : tab.id === activeTab}
                   highlight={Boolean(panes) && tab.id === activeTab}
@@ -1193,13 +1303,15 @@ export function TerminalPage({
                   persistSession={prefs.persistent && !windowsHost ? tmuxSession(tab.title) : undefined}
                   onRisk={askRisk}
                   onInput={(data) => fanOut(tab.id, data)}
-                  onZmodem={(request) => startZmodem(tab, request)}
+                  onZmodem={local ? undefined : (request) => startZmodem(tab, request)}
+                  onDropFiles={local || windowsHost ? undefined : (files, cwd) => setZmodem({ kind: "upload", line: "", cwd, hostId: tabHostId, dir: cwd, files })}
+                  onOpenPath={local || windowsHost ? undefined : (path) => openInFiles(tabHostId, path)}
                   onPointer={() => { if (tab.id !== activeTab) setActiveTab(tab.id); }}
                 />
               );
             }) : <div className="grid h-full place-items-center text-sm text-muted-foreground">{t("core.chooseHost")}</div>}
           </div>
-          {snippetsOpen && <SnippetSidebar hostId={activeState?.hostId || hostId || undefined} isAdmin={isAdmin} connected={connected} onSend={(text) => current?.send(text)} />}
+          {snippetsOpen && <SnippetSidebar hostId={isLocalShell(activeState?.hostId) ? undefined : activeState?.hostId || hostId || undefined} isAdmin={isAdmin} connected={connected} onSend={(text) => current?.send(text)} />}
         </div>
         {/* Phones have no Esc, Tab, Ctrl or arrow keys: tap them here. The
             buttons never take focus, so the soft keyboard stays open. */}

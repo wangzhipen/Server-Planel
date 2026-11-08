@@ -262,6 +262,10 @@ func (g *Gateway) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		writer.Header().Set("Content-Type", "application/json")
 		writer.Header().Set("Cache-Control", "no-store")
 		_, _ = io.WriteString(writer, `{"frontendHash":"development"}`)
+	case requestPath == "/__local/shells":
+		g.serveLocalShells(writer)
+	case requestPath == "/ws/v8/terminal" && strings.HasPrefix(request.URL.Query().Get("hostId"), localShellPrefix):
+		g.serveLocalShell(writer, request)
 	case !g.hasPanel:
 		g.proxyError(writer, request, errors.New("no panel"))
 	case requestPath == "/ws/v8/terminal" && request.URL.Query().Has("relay"):

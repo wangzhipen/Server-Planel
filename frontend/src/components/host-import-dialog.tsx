@@ -14,7 +14,6 @@ import { cn } from "@/lib/utils";
 
 type Outcome = { state: "done" | "failed" | "skipped"; message?: string; hostId?: string };
 
-const EXAMPLE = "名称,地址,端口,分组,标签,方式\nweb01,10.0.0.11,22,生产,web|nginx,agent\ndb01,10.0.0.21,2222,生产,mysql,direct";
 
 /**
  * Adds many hosts at once from a CSV list or an SSH client config. Shows what
@@ -163,7 +162,7 @@ export function HostImportDialog({ open, onOpenChange, existing, onImported }: {
               </div>
               {format === "auto" && text.trim() && <span className="text-xs text-muted-foreground">{tx("识别为 {format}", "Read as {format}", { format: detected === "ssh" ? tx("SSH 配置", "SSH config") : "CSV" })}</span>}
               <div className="ml-auto flex gap-2">
-                <Button type="button" size="sm" variant="ghost" onClick={() => setText(EXAMPLE)}>{tx("填入示例", "Example")}</Button>
+                <Button type="button" size="sm" variant="ghost" onClick={() => setText(tx("名称,地址,端口,分组,标签,方式\nweb01,10.0.0.11,22,生产,web|nginx,agent\ndb01,10.0.0.21,2222,生产,mysql,direct", "name,address,port,group,tags,mode\nweb01,10.0.0.11,22,prod,web|nginx,agent\ndb01,10.0.0.21,2222,prod,mysql,direct"))}>{tx("填入示例", "Example")}</Button>
                 <Button type="button" size="sm" variant="outline" onClick={() => fileInput.current?.click()}><FileUp className="h-4 w-4" />{tx("选择文件", "Choose file")}</Button>
                 <input ref={fileInput} type="file" accept=".csv,.txt,.tsv,.conf,text/*" className="hidden" onChange={(event) => void readFile(event)} />
               </div>
