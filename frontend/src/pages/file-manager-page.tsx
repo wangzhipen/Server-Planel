@@ -91,6 +91,8 @@ import {
 import { v8WebSocketURL } from "@/lib/network";
 import { isLinuxHost, linuxPath, loadFavourites, toggleFavourite } from "@/lib/file-tools";
 import { parentPath, peekFiles, PENDING_FILES_EVENT, takeFiles } from "@/lib/pending-files";
+import { LOCAL_DRAG, REMOTE_DRAG, parseLocalDrag, readLocalFile, type LocalEntry, type RemoteDrag } from "@/lib/local-files";
+import { LocalPane } from "@/pages/local-pane";
 import { BulkPermissionsDialog, ContentSearchDialog, FavouriteFolders, keepVersion, moveToTrash, SendToHostDialog, startArchiveTask, TrashDialog, VersionsDialog } from "@/pages/file-tools";
 
 type Entry = {
@@ -290,6 +292,14 @@ export function FileManagerPage({
   const editorInputRef = useRef<HTMLTextAreaElement>(null);
   const uploadInputRef = useRef<HTMLInputElement>(null);
   const [dropping, setDropping] = useState(false);
+  // The client's local pane, beside the remote list.
+  const [localOpen, setLocalOpen] = useState(() => {
+    try { return isDesktop() && window.localStorage.getItem("server-panel:files-local-pane") === "1"; } catch { return false; }
+  });
+  const toggleLocal = () => setLocalOpen((value) => {
+    try { window.localStorage.setItem("server-panel:files-local-pane", value ? "0" : "1"); } catch { /* only for this visit */ }
+    return !value;
+  });
   const [uploads, setUploads] = useState<UploadItem[]>([]);
   // The taskbar shows the same progress when the window is behind others.
   const uploadShare = useMemo(() => {
@@ -993,6 +1003,19 @@ export function FileManagerPage({
     // startUpload and loadPath are recreated each render; the state they read is listed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingTick, host.hostId, socket, listing, busy, path]);
+  async function uploadLocal(root: string, entry: LocalEntry) {
+    if (!dropEnabled) { setError(localize("现在不能上传：等当前操作结束，或确认已连接到主机", "Cannot upload right now: wait for the current action to finish, or check the host connection")); return; }
+    try {
+      startUpload([await readLocalFile(root, entry)]);
+    } catch (value) {
+      setError(localize("读取本机文件失败：{error}", "Could not read the local file: {error}", { error: value instanceof Error ? value.message : String(value) }));
+    }
+  }
+  function downloadToLocal(drag: RemoteDrag, root: string, dir: string) {
+    if (!host.hostId) return;
+    if ((drag.size ?? 0) > 256 * 1024 * 1024) { setError(localize("{name} 超过 256 MiB，请用服务器间传输或分卷压缩后下载", "{name} is over 256 MiB; use a server transfer or split it first", { name: drag.name })); return; }
+    saveWithClient(host.hostId, drag.path, drag.name, drag.size, { root, dir });
+  }
   function startUpload(files: File[], copyAfter = false) {
     if (!files.length || operationRef.current) return;
     const conflicts = files.filter((f) => entries.some((e) => e.name === f.name));
@@ -1315,9 +1338,15 @@ export function FileManagerPage({
     <div
       className={cn("space-y-3", dropping && "rounded-lg outline-dashed outline-2 outline-offset-4 outline-primary")}
       data-testid="file-manager"
-      onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) { event.preventDefault(); event.dataTransfer.dropEffect = dropEnabled ? "copy" : "none"; setDropping(true); } }}
+      onDragOver={(event) => { if (event.dataTransfer.types.includes("Files") || event.dataTransfer.types.includes(LOCAL_DRAG)) { event.preventDefault(); event.dataTransfer.dropEffect = dropEnabled ? "copy" : "none"; setDropping(true); } }}
       onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropping(false); }}
-      onDrop={dropFiles}
+      onDrop={(event) => {
+        const local = event.dataTransfer.types.includes(LOCAL_DRAG) ? parseLocalDrag(event.dataTransfer.getData(LOCAL_DRAG)) : null;
+        if (!local) { if (event.dataTransfer.types.includes("Files")) dropFiles(event); return; }
+        event.preventDefault();
+        setDropping(false);
+        void uploadLocal(local.root, local.entry);
+      }}
       onPaste={(event) => {
         if ((event.target as HTMLElement).closest("input,textarea,[contenteditable=true]")) return;
         const files = Array.from(event.clipboardData.files);
@@ -1485,7 +1514,9 @@ export function FileManagerPage({
           </CardContent>
         </Card>
       )}
-      <Card>
+      <div className={localOpen ? "grid items-start gap-3 lg:grid-cols-[minmax(16rem,22rem)_minmax(0,1fr)]" : undefined}>
+      {localOpen && <LocalPane onUpload={(root, entry) => void uploadLocal(root, entry)} onDownload={downloadToLocal} uploadDisabled={dropEnabled ? undefined : fileUnavailable} />}
+      <Card className="min-w-0">
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -1494,9 +1525,12 @@ export function FileManagerPage({
                 {path || (socket ? localize("正在读取…", "Reading…") : t("core.disconnected"))}
               </CardDescription>
             </div>
-            <Badge data-testid="files-connection-status" variant={socket ? "success" : "secondary"}>
-              {socket ? t("core.connected") : t("core.disconnected")}
-            </Badge>
+            <span className="flex items-center gap-2">
+              {isDesktop() && <Button size="sm" variant={localOpen ? "secondary" : "outline"} aria-pressed={localOpen} onClick={toggleLocal} title={localize("在左侧显示本机文件夹，可拖拽互传", "Show a local folder on the left, to drag files both ways")}><HardDrive className="h-4 w-4" />{localize("本机", "Local")}</Button>}
+              <Badge data-testid="files-connection-status" variant={socket ? "success" : "secondary"}>
+                {socket ? t("core.connected") : t("core.disconnected")}
+              </Badge>
+            </span>
           </div>
         </CardHeader>
         <CardContent>
@@ -1607,7 +1641,22 @@ export function FileManagerPage({
                   const kind = classify(entry);
                   const KindIcon = kind.icon;
                   return (
-                    <TableRow key={key}>
+                    <TableRow
+                      key={key}
+                      draggable={isDesktop() && !entry.directory && Boolean(entry.path)}
+                      onDragStart={(event) => {
+                        // Every selected file goes along when a selected one is dragged.
+                        const group = checked ? visibleEntries.filter((item) => !item.directory && item.path && selected.includes(item.path)) : [entry];
+                        const payload: RemoteDrag[] = group.map((item) => ({ path: item.path as string, name: item.name || "download", size: item.size }));
+                        event.dataTransfer.setData(REMOTE_DRAG, JSON.stringify(payload));
+                        // Dropped on the desktop or in Explorer, one file downloads there.
+                        if (payload.length === 1 && host.hostId && (payload[0].size ?? 0) <= 256 * 1024 * 1024) {
+                          const url = `${window.location.origin}/api/v8/hosts/${encodeURIComponent(host.hostId)}/files/download?path=${encodeURIComponent(payload[0].path)}`;
+                          event.dataTransfer.setData("DownloadURL", `application/octet-stream:${payload[0].name.replace(/:/g, "_")}:${url}`);
+                        }
+                        event.dataTransfer.effectAllowed = "copy";
+                      }}
+                    >
                       <TableCell>
                         <input
                           type="checkbox"
@@ -1705,6 +1754,7 @@ export function FileManagerPage({
           )}
         </CardContent>
       </Card>
+      </div>
       <p className="text-xs text-muted-foreground">{localize("文本编辑支持完整 UTF-8 文件（小于 256 KiB）；", "Text editing supports complete UTF-8 files (under 256 KiB); ")}{fileCapabilities.chmod === true ? localize("支持所选对象的三位普通权限修改，不递归、不改变所有权或特殊权限位。", "three-digit permission changes are supported for the selected item, without recursion, ownership or special bits.") : fileCapabilities.chmod === false ? localize("当前连接不支持受控权限修改。", "this connection does not support permission changes.") : localize("权限修改能力尚未确认。", "permission change support is not confirmed yet.")}{localize("重命名仅改同目录名称，移动使用完整目标路径；不会覆盖现有目标。下载上限为 256 MiB。", "Rename changes the name in place; move takes a full target path. Existing targets are never overwritten. Downloads are limited to 256 MiB.")}</p>
       {busy && <p role="status" aria-live="polite" className="text-sm text-muted-foreground">{localize("正在执行并等待真实响应…", "Running and waiting for the actual response…")}</p>}
       <ClientDownloads />

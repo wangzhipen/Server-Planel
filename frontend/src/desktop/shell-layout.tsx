@@ -30,7 +30,7 @@ import { CertificateChangeDialog, PanelCompatNotice } from "@/desktop/panel-addr
 import { isPlainHttp, isPrivateAddress } from "@/desktop/panel-connection";
 import { settleHealth, type HealthStreak } from "@/desktop/health-streak";
 import { hostChanges } from "@/desktop/host-notices";
-import { downloadPercent, useClientDownloads } from "@/lib/client-downloads";
+import { ClientDownloads, downloadPercent, useClientDownloads } from "@/lib/client-downloads";
 import { inQuietHours, loadPreferences } from "@/lib/preferences";
 import { Menu, type MenuEntry } from "@/desktop/menu";
 import { isTerminalTarget, useNativeEvent, useNativeState } from "@/desktop/native";
@@ -428,7 +428,7 @@ export function MainLayout({
     return () => window.removeEventListener("dragover", keep);
   }, []);
   const downloads = useClientDownloads();
-  const downloading = downloads.filter((item) => item.state === "preparing" || item.state === "receiving");
+  const downloading = downloads.filter((item) => item.state === "queued" || item.state === "preparing" || item.state === "receiving");
   const [windowShown, setWindowShown] = useState(true);
   useNativeEvent("windowShown", (message) => setWindowShown(message.shown !== false));
   useEffect(() => {
@@ -646,7 +646,7 @@ export function MainLayout({
                 <span className="flex-1" />
                 <button type="button" className="dt-bar-button" aria-label={tx("收起任务与传输", "Collapse tasks and transfers")} onClick={() => setDockOpen(false)}><X className="h-3.5 w-3.5" /></button>
               </div>
-              <div className="workbench-bottom-content min-h-0 flex-1 overflow-auto px-3 pb-3"><Suspense fallback={null}>{dockTab === "tasks" ? <ProductTasksPage compact /> : <ProductTransfersPage compact />}</Suspense></div>
+              <div className="workbench-bottom-content min-h-0 flex-1 overflow-auto px-3 pb-3"><Suspense fallback={null}>{dockTab === "tasks" ? <ProductTasksPage compact /> : <div className="space-y-3"><ClientDownloads /><ProductTransfersPage compact /></div>}</Suspense></div>
             </section>
           )}
         </main>
@@ -670,7 +670,7 @@ export function MainLayout({
         {native.update.state === "ready"
           ? <button type="button" className="dt-status-item dt-status-update" onClick={() => desktopPost({ t: "applyUpdate" })}><Download className="h-3 w-3" />{tx("重启以更新到 {version}", "Restart to update to {version}", { version: native.update.version || "" })}</button>
           : native.update.state === "downloading" && <span className="dt-status-item">{updateText(native.update, tx)}</span>}
-        {downloading.length > 0 && <span className="dt-status-item" title={downloading.map((item) => item.name).join(", ")}><Download className="h-3 w-3" />{tx("下载 {n} 个 · {p}", "{n} downloading · {p}", { n: downloading.length, p: downloadPercent(downloading) })}</span>}
+        {downloading.length > 0 && <button type="button" className="dt-status-item" title={downloading.map((item) => item.name).join(", ")} onClick={() => { setDockTab("transfers"); setDockOpen(true); }}><Download className="h-3 w-3" />{tx("下载 {n} 个 · {p}", "{n} downloading · {p}", { n: downloading.length, p: downloadPercent(downloading) })}</button>}
         <button type="button" className={cn("dt-status-item", dockOpen && "dt-status-on")} aria-pressed={dockOpen} data-testid="workbench-toggle-tasks" onClick={() => setDockOpen((value) => !value)}><ListTodo className="h-3 w-3" />{tx("任务与传输", "Tasks and transfers")}</button>
         <button type="button" className={cn("dt-status-item", aiOpen && "dt-status-on")} aria-pressed={aiOpen} onClick={() => setAiOpen((value) => !value)}><Sparkles className="h-3 w-3" />{tx("AI 助手", "AI assistant")}</button>
         <button type="button" className="dt-status-item" title={tx("客户端设置", "Client settings")} onClick={() => setSettingsOpen(true)}>v{boot?.version}</button>

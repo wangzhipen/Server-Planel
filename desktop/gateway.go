@@ -264,6 +264,10 @@ func (g *Gateway) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		_, _ = io.WriteString(writer, `{"frontendHash":"development"}`)
 	case requestPath == "/__local/shells":
 		g.serveLocalShells(writer)
+	case requestPath == "/__local/files":
+		g.serveLocalFiles(writer, request)
+	case requestPath == "/__local/file":
+		g.serveLocalFile(writer, request)
 	case requestPath == "/ws/v8/terminal" && strings.HasPrefix(request.URL.Query().Get("hostId"), localShellPrefix):
 		g.serveLocalShell(writer, request)
 	case !g.hasPanel:

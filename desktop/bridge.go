@@ -90,6 +90,7 @@ func (w *Window) pushState() {
 			"hotkeyFailed": a.hotkeyFailed, "zoom": a.config.Zoom,
 			"updateChannel": channelName(a.config.UpdateChannel), "prevVersion": prevVersion(), "proxy": a.config.Proxy,
 			"mutedUntil": mutedUntil(a), "lock": a.config.Lock, "miniHosts": a.config.MiniHosts,
+			"downloadConcurrency": a.downloadConcurrency(), "downloadRateKB": a.config.DownloadRateKB,
 		},
 	})
 }
@@ -143,6 +144,9 @@ func (w *Window) onMessage(message, source string) {
 		Tag       string     `json:"tag"`
 		Content   string     `json:"content"`
 		Minutes   int        `json:"minutes"`
+		Root      string     `json:"root"`
+		Dir       string     `json:"dir"`
+		Retry     string     `json:"retry"`
 	}
 	if json.Unmarshal([]byte(message), &m) != nil {
 		return
@@ -222,7 +226,11 @@ func (w *Window) onMessage(message, source string) {
 			a.tray.setAlerts(w.panelID, m.Count)
 		}
 	case "saveFile":
-		a.saveFile(w, m.ID, m.Host, m.Path, m.Name, m.Size)
+		a.saveFile(w, m.ID, m.Host, m.Path, m.Name, m.Size, m.Root, m.Dir, m.Retry)
+	case "localRootAdd":
+		ui(func() { a.addLocalRoot(w) })
+	case "localRootRemove":
+		a.removeLocalRoot(w, m.ID)
 	case "saveCancel":
 		a.cancelDownload(m.ID)
 	case "saveReveal":
@@ -479,6 +487,16 @@ func (a *App) onSetting(key string, value any) {
 		if json.Unmarshal(raw, &hosts) == nil && len(hosts) <= 64 {
 			a.config.MiniHosts = hosts
 			a.broadcastState()
+		}
+	case "downloadConcurrency":
+		if n, ok := value.(float64); ok && n >= 1 && n <= 10 && n == float64(int(n)) {
+			a.config.DownloadConcurrency = int(n)
+			a.startQueuedDownloads()
+		}
+	case "downloadRateKB":
+		if n, ok := value.(float64); ok && n >= 0 && n <= 1<<20 && n == float64(int(n)) {
+			a.config.DownloadRateKB = int(n)
+			downloadLimit.set(int64(n) * 1024)
 		}
 	case "zoom":
 		if zoom, ok := value.(float64); ok && zoom >= 0.75 && zoom <= 1.5 {

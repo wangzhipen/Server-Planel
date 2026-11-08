@@ -229,6 +229,16 @@ export function ClientSettingsDialog({ open, onOpenChange }: { open: boolean; on
             <Row label={tx("开机时启动", "Start with Windows")} hint={tx("在托盘中运行，继续接收告警", "Runs in the tray and keeps receiving alerts")}><Toggle on={settings.autostart} label={tx("开机时启动", "Start with Windows")} onChange={(on) => set("autostart", on)} /></Row>
             <Row label={tx("告警系统通知", "System notifications for alerts")} hint={tx("在屏幕角落弹出，可直接查看或 1 小时内不再提醒", "Pop up in the corner of the screen, to look at or put off for an hour")}><Toggle on={settings.notify} label={tx("告警系统通知", "System notifications for alerts")} onChange={(on) => set("notify", on)} /></Row>
             {settings.notify && <MuteRow mutedUntil={settings.mutedUntil} />}
+            <Row label={tx("同时下载", "Downloads at once")} hint={tx("更多的下载排队等候", "More downloads wait their turn")}>
+              <select aria-label={tx("同时下载", "Downloads at once")} value={settings.downloadConcurrency} className="h-8 min-h-0 rounded-md border bg-background px-2 text-[13px]" onChange={(event) => set("downloadConcurrency", Number(event.target.value))}>
+                {[1, 2, 3, 4, 6, 8, 10].map((count) => <option key={count} value={count}>{count}</option>)}
+              </select>
+            </Row>
+            <Row label={tx("下载限速", "Download speed limit")} hint={tx("所有下载共用，避免占满带宽", "Shared by all downloads, to leave room on the line")}>
+              <select aria-label={tx("下载限速", "Download speed limit")} value={settings.downloadRateKB} className="h-8 min-h-0 rounded-md border bg-background px-2 text-[13px]" onChange={(event) => set("downloadRateKB", Number(event.target.value))}>
+                {[0, 256, 512, 1024, 2048, 5120, 10240, 20480].map((rate) => <option key={rate} value={rate}>{rate === 0 ? tx("不限速", "No limit") : rate >= 1024 ? `${rate / 1024} MB/s` : `${rate} KB/s`}</option>)}
+              </select>
+            </Row>
             <Row label={tx("迷你监控", "Mini monitor")} hint={tx("一个置顶的小窗口，显示主机负载和告警", "A small window on top, with your hosts' load and alerts")}><Button size="sm" variant="outline" onClick={() => desktopPost({ t: "openMini" })}>{tx("打开", "Open")}</Button></Row>
             <Row label={tx("全局快捷键", "Global shortcuts")} hint={tx("在任何程序里都能使用", "Work from any program")}><Toggle on={settings.hotkey} label={tx("全局快捷键", "Global shortcuts")} onChange={(on) => set("hotkey", on)} /></Row>
             {settings.hotkey && <>

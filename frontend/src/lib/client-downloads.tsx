@@ -11,13 +11,16 @@ import { formatBytes } from "@/lib/formatters";
 export type ClientDownload = {
   id: string;
   name: string;
-  state: "preparing" | "receiving" | "done" | "failed" | "cancelled";
+  state: "queued" | "preparing" | "receiving" | "done" | "failed" | "cancelled";
   bytes: number;
   total: number;
   error?: string;
   dest?: string;
   copied?: boolean;
   copyError?: string;
+  /** The host and path it came from, to try a failed one again. */
+  host?: string;
+  path?: string;
 };
 
 let items: ClientDownload[] = [];
@@ -41,6 +44,8 @@ export function applyDownloadEvent(current: ClientDownload[], event: Record<stri
     total: Number(event.total) || 0,
     error: event.error ? String(event.error) : undefined,
     dest: event.dest ? String(event.dest) : undefined,
+    host: event.host ? String(event.host) : undefined,
+    path: event.path ? String(event.path) : undefined,
   };
   return current.some((item) => item.id === id) ? current.map((item) => (item.id === id ? next : item)) : [...current, next];
 }
@@ -54,11 +59,25 @@ function listen() {
   });
 }
 
-/** Asks where to save, and downloads there. */
-export function saveWithClient(host: string, path: string, name: string, size?: number) {
-  listen();
+const nextId = () => {
   sequence += 1;
-  desktopPost({ t: "saveFile", id: `${Date.now()}-${sequence}`, host, path, name, size: size ?? 0 });
+  return `${Date.now()}-${String(sequence).padStart(4, "0")}`;
+};
+
+/**
+ * Asks where to save, and downloads there; or saves straight into a folder
+ * shared with the local pane. Downloads past the client's limit wait their turn.
+ */
+export function saveWithClient(host: string, path: string, name: string, size?: number, into?: { root: string; dir: string }) {
+  listen();
+  desktopPost({ t: "saveFile", id: nextId(), host, path, name, size: size ?? 0, root: into?.root || "", dir: into?.dir || "" });
+}
+
+/** Tries a failed download again, to where it was going. */
+export function retryDownload(item: ClientDownload) {
+  if (!item.host || !item.path) return;
+  publish(items.filter((other) => other.id !== item.id));
+  desktopPost({ t: "saveFile", id: nextId(), host: item.host, path: item.path, name: item.name, size: item.total > 0 ? item.total : 0, retry: item.id });
 }
 
 export function useClientDownloads() {
@@ -85,6 +104,7 @@ export function ClientDownloads() {
   if (!downloads.length) return null;
   const stateText = (item: ClientDownload) => {
     switch (item.state) {
+      case "queued": return tx("排队中，等其他下载完成", "Queued until other downloads finish");
       case "preparing": return tx("面板正在从主机读取 {done}{total}", "The panel is reading it from the host: {done}{total}", { done: formatBytes(item.bytes), total: item.total > 0 ? ` / ${formatBytes(item.total)}` : "" });
       case "receiving": return tx("正在保存到这台电脑 {done}{total}", "Saving to this computer: {done}{total}", { done: formatBytes(item.bytes), total: item.total > 0 ? ` / ${formatBytes(item.total)}` : "" });
       case "done": return tx("已保存并通过校验：{dest}", "Saved and verified: {dest}", { dest: item.dest || "" });
@@ -92,7 +112,7 @@ export function ClientDownloads() {
       default: return item.error || tx("下载失败", "Download failed");
     }
   };
-  const running = (item: ClientDownload) => item.state === "preparing" || item.state === "receiving";
+  const running = (item: ClientDownload) => item.state === "queued" || item.state === "preparing" || item.state === "receiving";
   return (
     <section aria-label={tx("下载", "Downloads")} className="space-y-1 rounded-lg border p-2 text-sm">
       {downloads.map((item) => (
@@ -104,6 +124,7 @@ export function ClientDownloads() {
           {item.copyError && <span className="text-xs text-destructive">{item.copyError}</span>}
           {item.state === "done" && window.__SP_DESKTOP__?.capabilities?.clipboardFiles && <Button size="sm" variant="ghost" onClick={() => desktopPost({ t: "saveCopy", id: item.id })}>{item.copied ? tx("已复制，可粘贴", "Copied; ready to paste") : tx("复制文件", "Copy file")}</Button>}
           {item.state === "done" && <Button size="sm" variant="ghost" onClick={() => desktopPost({ t: "saveReveal", id: item.id })}>{tx("打开文件夹", "Show in folder")}</Button>}
+          {item.state === "failed" && item.host && item.path && <Button size="sm" variant="ghost" onClick={() => retryDownload(item)}>{tx("重试", "Retry")}</Button>}
           {running(item)
             ? <Button size="sm" variant="ghost" onClick={() => desktopPost({ t: "saveCancel", id: item.id })}>{tx("取消", "Cancel")}</Button>
             : <Button size="sm" variant="ghost" onClick={() => publish(items.filter((other) => other.id !== item.id))}>{tx("关闭", "Close")}</Button>}

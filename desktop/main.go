@@ -63,6 +63,7 @@ type App struct {
 	paletteBack      *paletteReturn
 	downloads        map[string]*download
 	finished         map[string]string
+	retryable        map[string]*download // failed downloads, by id, that can be tried again
 	cardWindow       *Card
 	edits            map[string]*localEdit
 	detachPending    map[string]*Window
@@ -150,7 +151,9 @@ func main() {
 		return
 	}
 
-	app = &App{config: config, windows: map[uintptr]*Window{}, gateways: map[string]*Gateway{}, failingOver: map[string]bool{}, lastFailover: map[string]time.Time{}, downloads: map[string]*download{}, finished: map[string]string{}, debugPort: *debugPort, mutex: mutex}
+	app = &App{config: config, windows: map[uintptr]*Window{}, gateways: map[string]*Gateway{}, failingOver: map[string]bool{}, lastFailover: map[string]time.Time{}, downloads: map[string]*download{}, retryable: map[string]*download{}, finished: map[string]string{}, debugPort: *debugPort, mutex: mutex}
+	setGrantedRoots(config.LocalRoots)
+	downloadLimit.set(int64(config.DownloadRateKB) * 1024)
 	app.run(*background, flag.Args())
 }
 
@@ -311,7 +314,10 @@ func (a *App) quit() {
 			return
 		}
 		for _, d := range a.downloads {
-			d.cancel()
+			d.start = nil
+			if d.cancel != nil {
+				d.cancel()
+			}
 		}
 		// The cancelled downloads remove their partial files; give them a moment.
 		for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {

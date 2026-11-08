@@ -15,7 +15,10 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
+	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode/utf16"
@@ -35,9 +38,66 @@ type download struct {
 	name    string
 	dest    string
 	cancel  context.CancelFunc
-	stage   string // preparing on the panel, then receiving here
+	stage   string // queued, preparing on the panel, then receiving here
 	done    int64
 	total   int64
+	// What it fetches, kept so a failed download can be tried again.
+	hostID string
+	remote string
+	size   int64
+	start  func() // set while it waits for a free slot
+}
+
+const defaultDownloadConcurrency = 3
+
+// downloadLimit shares a speed limit between every download of this program.
+var downloadLimit = &rateLimiter{}
+
+type rateLimiter struct {
+	mu        sync.Mutex
+	perSecond int64 // bytes; 0 is no limit
+	allowance float64
+	last      time.Time
+}
+
+func (l *rateLimiter) set(perSecond int64) {
+	l.mu.Lock()
+	l.perSecond, l.allowance, l.last = perSecond, 0, time.Time{}
+	l.mu.Unlock()
+}
+
+// wait holds a reader back until n more bytes fit under the limit.
+func (l *rateLimiter) wait(ctx context.Context, n int) error {
+	l.mu.Lock()
+	rate := l.perSecond
+	if rate <= 0 {
+		l.mu.Unlock()
+		return nil
+	}
+	now := time.Now()
+	if l.last.IsZero() {
+		l.last = now
+	}
+	l.allowance += now.Sub(l.last).Seconds() * float64(rate)
+	if l.allowance > float64(rate) {
+		l.allowance = float64(rate)
+	}
+	l.last = now
+	l.allowance -= float64(n)
+	var delay time.Duration
+	if l.allowance < 0 {
+		delay = time.Duration(-l.allowance / float64(rate) * float64(time.Second))
+	}
+	l.mu.Unlock()
+	if delay <= 0 {
+		return nil
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(delay):
+		return nil
+	}
 }
 
 // downloadError is what went wrong, in words the person can act on.
@@ -81,17 +141,12 @@ func cleanFileName(name string) string {
 // fetchToFile saves a response beside dest and moves it into place only once all
 // of it has arrived and matches what the server says it sent. Nothing partial is
 // ever left under the chosen name, and a file already there survives a failure.
+// How many times a download that broke off picks up where it stopped.
+const resumeAttempts = 5
+
+var resumePause = 2 * time.Second
+
 func fetchToFile(ctx context.Context, client *http.Client, request *http.Request, dest string, stall time.Duration, progress func(done, total int64)) (err error) {
-	ctx, cancel := context.WithCancelCause(ctx)
-	defer cancel(nil)
-	response, err := client.Do(request.WithContext(ctx))
-	if err != nil {
-		return err
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return statusError(response.StatusCode)
-	}
 	file, err := os.CreateTemp(filepath.Dir(dest), ".panel-download-*.part")
 	if err != nil {
 		return err
@@ -103,44 +158,105 @@ func fetchToFile(ctx context.Context, client *http.Client, request *http.Request
 			os.Remove(part)
 		}
 	}()
-	stalled := &downloadError{"连接中断：长时间没有收到数据", "The connection stalled: no data for a long time."}
-	watchdog := time.AfterFunc(stall, func() { cancel(stalled) })
-	defer watchdog.Stop()
 	digest := sha256.New()
-	buffer := make([]byte, 256<<10)
-	var done int64
-	progress(0, response.ContentLength)
-	for {
-		count, readErr := response.Body.Read(buffer)
-		if count > 0 {
-			watchdog.Reset(stall)
-			if _, err = file.Write(buffer[:count]); err != nil {
-				return err
-			}
-			digest.Write(buffer[:count])
-			done += int64(count)
-			progress(done, response.ContentLength)
-		}
-		if readErr == io.EOF {
+	var done, total int64 = 0, -1
+	var tag, checksum string
+	for attempt := 0; ; attempt++ {
+		var finished bool
+		finished, err = fetchRange(ctx, client, request, file, digest, &done, &total, &tag, &checksum, stall, progress)
+		if finished {
 			break
 		}
-		if readErr != nil {
-			if cause := context.Cause(ctx); cause != nil {
-				return cause
+		// A connection that broke after some of the file arrived goes on from
+		// there; nothing that arrived is fetched twice.
+		var known *downloadError
+		resumable := err != nil && ctx.Err() == nil && done > 0 && tag != "" && attempt < resumeAttempts && !errors.As(err, &known)
+		if !resumable {
+			if err == nil {
+				err = &downloadError{"连接中断：文件没有收全", "The connection broke before the whole file arrived."}
 			}
-			return readErr
+			return err
+		}
+		logf("download resumes at %d bytes: %v", done, err)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(resumePause):
 		}
 	}
-	if response.ContentLength >= 0 && done != response.ContentLength {
+	if total >= 0 && done != total {
 		return &downloadError{"连接中断：文件没有收全", "The connection broke before the whole file arrived."}
 	}
-	if want := response.Header.Get("X-Content-SHA256"); want != "" && !strings.EqualFold(want, hex.EncodeToString(digest.Sum(nil))) {
+	if checksum != "" && !strings.EqualFold(checksum, hex.EncodeToString(digest.Sum(nil))) {
 		return &downloadError{"文件校验不一致，已丢弃，请重试", "The file failed its checksum and was discarded. Retry."}
 	}
 	if err = file.Close(); err != nil {
 		return err
 	}
 	return os.Rename(part, dest)
+}
+
+// fetchRange receives the file from byte done on, appending to file. It
+// reports finished once the body ended where the file does.
+func fetchRange(ctx context.Context, client *http.Client, request *http.Request, file *os.File, digest io.Writer, done, total *int64, tag, checksum *string, stall time.Duration, progress func(done, total int64)) (bool, error) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	attempt := request.Clone(ctx)
+	if *done > 0 {
+		attempt.Header.Set("Range", "bytes="+strconv.FormatInt(*done, 10)+"-")
+		attempt.Header.Set("If-Range", *tag)
+	}
+	response, err := client.Do(attempt)
+	if err != nil {
+		return false, err
+	}
+	defer response.Body.Close()
+	switch {
+	case *done == 0 && response.StatusCode == http.StatusOK:
+		*total = response.ContentLength
+		*tag = response.Header.Get("ETag")
+		*checksum = response.Header.Get("X-Content-SHA256")
+	case *done > 0 && response.StatusCode == http.StatusPartialContent:
+	case *done > 0 && response.StatusCode == http.StatusOK:
+		// The file changed under the same name: start it over.
+		return false, &downloadError{"服务器上的文件在下载中途变了，请重新下载", "The file changed on the server during the download. Download it again."}
+	default:
+		return false, statusError(response.StatusCode)
+	}
+	stalled := &downloadError{"连接中断：长时间没有收到数据", "The connection stalled: no data for a long time."}
+	watchdog := time.AfterFunc(stall, func() { cancel(stalled) })
+	defer watchdog.Stop()
+	buffer := make([]byte, 256<<10)
+	progress(*done, *total)
+	for {
+		count, readErr := response.Body.Read(buffer)
+		if count > 0 {
+			watchdog.Reset(stall)
+			if _, err := file.Write(buffer[:count]); err != nil {
+				return false, err
+			}
+			digest.Write(buffer[:count])
+			*done += int64(count)
+			progress(*done, *total)
+			if err := downloadLimit.wait(ctx, count); err != nil {
+				return false, err
+			}
+		}
+		if readErr == io.EOF {
+			return *total < 0 || *done == *total, nil
+		}
+		if readErr != nil {
+			if cause := context.Cause(ctx); cause != nil {
+				var known *downloadError
+				if errors.As(cause, &known) && *done > 0 {
+					// A stall is worth picking up again like any broken connection.
+					return false, readErr
+				}
+				return false, cause
+			}
+			return false, readErr
+		}
+	}
 }
 
 func (a *App) describeDownloadError(err error) string {
@@ -160,12 +276,13 @@ func (a *App) emitDownload(d *download, state, message string) {
 	if a.windows[d.window.hwnd] != d.window {
 		return
 	}
-	d.window.emit(map[string]any{"t": "saveFile", "id": d.id, "state": state, "name": d.name, "stage": d.stage, "bytes": d.done, "total": d.total, "error": message, "dest": d.dest})
+	d.window.emit(map[string]any{"t": "saveFile", "id": d.id, "state": state, "name": d.name, "stage": d.stage, "bytes": d.done, "total": d.total, "error": message, "dest": d.dest, "host": d.hostID, "path": d.remote})
 }
 
-// saveFile asks where to save, then has the panel prepare the file and fetches
-// it through this panel's gateway, so the page never sees the path it goes to.
-func (a *App) saveFile(w *Window, id, hostID, remote, name string, size int64) {
+// saveFile asks where to save (or saves into a folder shared with the local
+// pane), then has the panel prepare the file and fetches it through this
+// panel's gateway. A failed download, named by retry, goes to where it went.
+func (a *App) saveFile(w *Window, id, hostID, remote, name string, size int64, root, dir, retry string) {
 	refuse := func(message string) {
 		w.emit(map[string]any{"t": "saveFile", "id": id, "state": "failed", "name": name, "error": message})
 	}
@@ -173,16 +290,24 @@ func (a *App) saveFile(w *Window, id, hostID, remote, name string, size int64) {
 		refuse(a.t("这个下载请求不被接受", "This download request is not accepted."))
 		return
 	}
-	gateway, err := a.gatewayFor(w.panel)
-	if err != nil {
-		logf("download gateway: %v", err)
-		refuse(a.describeDownloadError(err))
-		return
-	}
-	dest, chosen := a.askSavePath(w, cleanFileName(name))
-	if !chosen {
-		w.emit(map[string]any{"t": "saveFile", "id": id, "state": "dismissed", "name": name})
-		return
+	var dest string
+	if earlier, ok := a.retryable[retry]; ok && earlier.window == w && earlier.hostID == hostID && earlier.remote == remote {
+		dest = earlier.dest
+		delete(a.retryable, retry)
+	} else if root != "" {
+		var err error
+		if dest, err = saveDestination(root, dir, name); err != nil {
+			refuse(a.t("不能保存到这个文件夹：", "Cannot save into this folder: ") + err.Error())
+			return
+		}
+	} else {
+		chosen := false
+		if dest, chosen = a.askSavePath(w, cleanFileName(name)); !chosen {
+			w.emit(map[string]any{"t": "saveFile", "id": id, "state": "dismissed", "name": name})
+			return
+		}
+		a.config.SaveDir = filepath.Dir(dest)
+		a.config.save()
 	}
 	for _, active := range a.downloads {
 		if strings.EqualFold(filepath.Clean(active.dest), filepath.Clean(dest)) {
@@ -190,14 +315,62 @@ func (a *App) saveFile(w *Window, id, hostID, remote, name string, size int64) {
 			return
 		}
 	}
-	a.config.SaveDir = filepath.Dir(dest)
-	a.config.save()
-	ctx, cancel := context.WithCancel(context.Background())
 	if size <= 0 {
 		size = -1
 	}
-	d := &download{id: id, window: w, panelID: w.panelID, name: filepath.Base(dest), dest: dest, cancel: cancel, stage: "preparing", total: size}
+	d := &download{id: id, window: w, panelID: w.panelID, name: filepath.Base(dest), dest: dest, stage: "queued", total: size, hostID: hostID, remote: remote, size: size}
+	d.start = func() { a.runDownload(d) }
 	a.downloads[id] = d
+	a.emitDownload(d, "queued", "")
+	a.startQueuedDownloads()
+}
+
+func (a *App) downloadConcurrency() int {
+	if n := a.config.DownloadConcurrency; n >= 1 && n <= 10 {
+		return n
+	}
+	return defaultDownloadConcurrency
+}
+
+// startQueuedDownloads starts waiting downloads, oldest first, while slots are free.
+func (a *App) startQueuedDownloads() {
+	running := 0
+	var waiting []*download
+	for _, d := range a.downloads {
+		if d.start == nil {
+			running++
+		} else {
+			waiting = append(waiting, d)
+		}
+	}
+	sort.Slice(waiting, func(i, j int) bool { return waiting[i].id < waiting[j].id })
+	for _, d := range waiting {
+		if running >= a.downloadConcurrency() {
+			return
+		}
+		start := d.start
+		d.start = nil
+		running++
+		start()
+	}
+}
+
+func (a *App) runDownload(d *download) {
+	w := d.window
+	if a.windows[w.hwnd] != w || w.panel == nil {
+		a.finishDownload(d, &downloadError{"发起下载的窗口已关闭", "The window that started this download has closed."}, false)
+		return
+	}
+	gateway, err := a.gatewayFor(w.panel)
+	if err != nil {
+		logf("download gateway: %v", err)
+		a.finishDownload(d, err, false)
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	d.cancel = cancel
+	d.stage = "preparing"
+	hostID, remote, dest, size := d.hostID, d.remote, d.dest, d.size
 	a.emitDownload(d, "preparing", "")
 	a.showTaskbarProgress(w)
 	source := &ticketSource{
@@ -341,6 +514,16 @@ func (s *ticketSource) save(ctx context.Context, remote, dest string, preparing,
 
 func (a *App) finishDownload(d *download, err error, cancelled bool) {
 	delete(a.downloads, d.id)
+	defer a.startQueuedDownloads()
+	if err != nil && !cancelled {
+		if len(a.retryable) >= 64 {
+			for id := range a.retryable {
+				delete(a.retryable, id)
+				break
+			}
+		}
+		a.retryable[d.id] = d
+	}
 	window := d.window
 	foreground, _, _ := procGetForegroundWindow.Call()
 	_, watching := a.windows[foreground]
@@ -387,7 +570,14 @@ func (a *App) notifyWindow(w *Window) *Window {
 }
 
 func (a *App) cancelDownload(id string) {
-	if d := a.downloads[id]; d != nil {
+	d := a.downloads[id]
+	switch {
+	case d == nil:
+	case d.start != nil:
+		// Still waiting for a slot: nothing to stop.
+		d.start = nil
+		a.finishDownload(d, nil, true)
+	case d.cancel != nil:
 		d.cancel()
 	}
 }

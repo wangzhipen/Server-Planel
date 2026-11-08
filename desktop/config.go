@@ -93,6 +93,10 @@ type Config struct {
 	Recent        []RecentPage     `json:"recent,omitempty"`     // for the taskbar's jump list
 	Lock          LockSettings     `json:"lock"`
 	MiniHosts     []string         `json:"miniHosts,omitempty"` // the hosts the mini monitor shows; empty is all
+	LocalRoots    []LocalRoot      `json:"localRoots,omitempty"` // folders the file manager's local pane may open
+	// Downloads at once, and their shared speed limit in KB/s (0 is none).
+	DownloadConcurrency int `json:"downloadConcurrency,omitempty"`
+	DownloadRateKB      int `json:"downloadRateKB,omitempty"`
 }
 
 // RecentPage is a page of a panel opened lately, offered again from the taskbar.
