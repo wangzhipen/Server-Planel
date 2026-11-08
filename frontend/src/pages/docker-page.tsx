@@ -19,6 +19,7 @@ import { dockerFailure } from "@/pages/docker-failures";
 import { useAppStore } from "@/stores/app-store";
 import { Badge } from "@/components/ui/badge";
 import { useConfirm } from "@/components/confirm-dialog";
+import { ContainerFilesDialog, ContainerFilesIcon, ContainerLimitsDialog, ContainerLimitsIcon, ContainerNetworkDialog, ContainerNetworkIcon, DockerCleanupDialog, DockerCleanupIcon, DockerEventsCard, DockerVolumesCard } from "@/pages/docker-tools";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -109,6 +110,10 @@ export function DockerPage({
   const { t } = useI18n();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
+  const [filesContainer, setFilesContainer] = useState<{ id: string; name: string } | null>(null);
+  const [limitsContainer, setLimitsContainer] = useState<{ id: string; name: string } | null>(null);
+  const [networkContainer, setNetworkContainer] = useState<{ id: string; name: string } | null>(null);
+  const [cleanupOpen, setCleanupOpen] = useState(false);
   const { selectedHostId, setSelectedHostId } = useAppStore();
   const activeHostId = preferredHostId || selectedHostId;
   const activeHostIdRef = useRef(activeHostId);
@@ -323,6 +328,9 @@ export function DockerPage({
   };
   const statFor = (container: { containerId: string; name?: string }) => stats[container.containerId.slice(0, 12)] || stats[container.containerId] || (container.name ? stats[container.name.replace(/^\//, "")] : undefined);
   const host = snapshot.data?.host;
+  // Volumes, limits, cleanup, events and container files run the docker CLI
+  // through the host command channel: Linux hosts only.
+  const dockerTools = Boolean(activeHostId && host?.installed && !/windows/i.test(String(selectedHost?.os || "")));
   const canMutateAny = connectionMode === "direct" && Boolean(host?.running);
   const canManagePanelContainers = connectionMode === "direct"
     ? Boolean(host?.running)
@@ -613,6 +621,7 @@ export function DockerPage({
               ))}
             </select>
           )}
+          {dockerTools && <Button variant="outline" onClick={() => setCleanupOpen(true)} disabled={!effectiveHostReady || !host?.running}><DockerCleanupIcon className="h-4 w-4" />{localize("清理", "Clean up")}</Button>}
           <Button
             variant="outline"
             onClick={snapshot.reload}
@@ -788,6 +797,9 @@ export function DockerPage({
                             {localize("终端", "Shell")}
                           </Button>
                         )}
+                        {dockerTools && container.status.toLowerCase().includes("up") && <Button variant="ghost" size="sm" title={localize("浏览容器内的文件", "Browse files in the container")} onClick={() => setFilesContainer({ id: container.containerId, name: (container.name || container.containerId).replace(/^\//, "") })}><ContainerFilesIcon className="h-4 w-4" /></Button>}
+                        {dockerTools && canManageContainer(container) && <Button variant="ghost" size="sm" title={localize("资源限制与重启策略", "Limits and restart policy")} onClick={() => setLimitsContainer({ id: container.containerId, name: (container.name || container.containerId).replace(/^\//, "") })}><ContainerLimitsIcon className="h-4 w-4" /></Button>}
+                        {dockerTools && canManageContainer(container) && <Button variant="ghost" size="sm" title={localize("连接或断开网络", "Join or leave networks")} onClick={() => setNetworkContainer({ id: container.containerId, name: (container.name || container.containerId).replace(/^\//, "") })}><ContainerNetworkIcon className="h-4 w-4" /></Button>}
                         <Button
                           variant="ghost"
                           size="sm"
@@ -945,7 +957,7 @@ export function DockerPage({
           </Button>
         </CardContent>
       </Card>
-      <Card>
+      {dockerTools && activeHostId ? <DockerVolumesCard hostId={activeHostId} ready={effectiveHostReady && Boolean(host?.running)} confirm={confirm} /> : <Card>
         <CardHeader>
           <div className="flex items-center justify-between">
             <div>
@@ -967,7 +979,7 @@ export function DockerPage({
         <CardContent>
           <Output value={volumes} placeholder={t("docker.noVolumes")} />
         </CardContent>
-      </Card>
+      </Card>}
       <NetworkCard
         networks={networkItems || []}
         ready={effectiveHostReady}
@@ -988,6 +1000,13 @@ export function DockerPage({
           setPendingAction({ action: "network_remove", networkId: id })
         }
       />
+      {dockerTools && activeHostId && <DockerEventsCard hostId={activeHostId} ready={effectiveHostReady && Boolean(host?.running)} />}
+      {dockerTools && activeHostId && <>
+        <ContainerFilesDialog hostId={activeHostId} container={filesContainer} onClose={() => setFilesContainer(null)} />
+        <ContainerLimitsDialog hostId={activeHostId} container={limitsContainer} onClose={() => setLimitsContainer(null)} />
+        <ContainerNetworkDialog hostId={activeHostId} container={networkContainer} networks={(networkItems || []).map((item) => ({ id: String(item.id || item.ID || ""), name: String(item.name || item.Name || "") })).filter((item) => item.name)} onClose={() => setNetworkContainer(null)} />
+        <DockerCleanupDialog hostId={activeHostId} open={cleanupOpen} onOpenChange={setCleanupOpen} onDone={() => snapshot.reload()} />
+      </>}
       <Card>
         <CardHeader>
           <CardTitle>{t("docker.composeWorkspace")}</CardTitle>

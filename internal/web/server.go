@@ -40,6 +40,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/backup"
 	"github.com/dapenginfo/server-panel-v4/internal/backupcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/batchexec"
+	"github.com/dapenginfo/server-panel-v4/internal/dockerops"
 	"github.com/dapenginfo/server-panel-v4/internal/fileops"
 	"github.com/dapenginfo/server-panel-v4/internal/credentials"
 	"github.com/dapenginfo/server-panel-v4/internal/cronlog"
@@ -169,6 +170,9 @@ type Services struct {
 	// Files is the file manager's recycle bin, search, permissions,
 	// archive jobs and edit history.
 	Files *fileops.Service
+	// DockerOps is volumes, live limits, cleanup, events and container
+	// files through the host command channel.
+	DockerOps *dockerops.Service
 	// Remedies suggests and runs fixes for alerts; Autopilot is the daily
 	// brief, quiet hours and the autonomy settings.
 	Remedies  *remedy.Service
@@ -780,6 +784,9 @@ func NewServer(services Services) *Server {
 		if services.Database != nil {
 			go runTrashPurge(services.Files, services.Hosts)
 		}
+	}
+	if services.HostExec != nil && services.DockerOps == nil {
+		services.DockerOps = newDockerOps(services)
 	}
 	wireAutopilot(&services, services.AlertHub)
 	if services.TaskCenter != nil && services.Database != nil {

@@ -5,6 +5,8 @@ import (
 	"log"
 	"time"
 
+	"github.com/dapenginfo/server-panel-v4/internal/audit"
+	"github.com/dapenginfo/server-panel-v4/internal/dockerops"
 	"github.com/dapenginfo/server-panel-v4/internal/fileops"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 )
@@ -32,4 +34,15 @@ func runTrashPurge(files *fileops.Service, resolver *hosts.AccessResolver) {
 		cancel()
 		<-ticker.C
 	}
+}
+
+// newDockerOps runs the docker CLI on Linux hosts; each change is audited.
+func newDockerOps(services Services) *dockerops.Service {
+	return &dockerops.Service{Exec: services.HostExec.RunRoot, Hosts: services.Hosts, Record: func(user hosts.User, hostID, action, target string, err error) {
+		outcome, message := "success", ""
+		if err != nil {
+			outcome, message = "failed", err.Error()
+		}
+		audit.RecordBestEffort(context.Background(), services.Audit, audit.Event{UserID: user.ID, Role: user.Role, Action: action, HostID: hostID, Target: target, Outcome: outcome, Message: message})
+	}}
 }

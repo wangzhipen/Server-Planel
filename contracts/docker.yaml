@@ -17,6 +17,71 @@ routes:
     request: V8DockerAction
     response: V8DockerActionResult
     permission: host-access
+  - name: docker.volumes
+    method: GET
+    path: /api/v8/hosts/{hostId}/docker/volumes
+    response: V8DockerVolumes
+    permission: host-access
+  - name: docker.volume.create
+    method: POST
+    path: /api/v8/hosts/{hostId}/docker/volumes
+    request: V8DockerVolumeInput
+    response: V8Result
+    permission: host-access
+  - name: docker.volume.remove
+    method: DELETE
+    path: /api/v8/hosts/{hostId}/docker/volumes/{volumeName}
+    response: V8Result
+    permission: host-access
+  - name: docker.network.attach
+    method: POST
+    path: /api/v8/hosts/{hostId}/docker/network-attach
+    request: V8DockerNetworkAttach
+    response: V8Result
+    permission: host-access
+  - name: docker.limits
+    method: GET
+    path: /api/v8/hosts/{hostId}/docker/containers/{containerId}/limits
+    response: V8DockerLimitsResult
+    permission: host-access
+  - name: docker.limits.update
+    method: PUT
+    path: /api/v8/hosts/{hostId}/docker/containers/{containerId}/limits
+    request: V8DockerLimits
+    response: V8Result
+    permission: host-access
+  - name: docker.cleanup
+    method: GET
+    path: /api/v8/hosts/{hostId}/docker/cleanup
+    response: V8DockerCleanup
+    permission: host-access
+  - name: docker.cleanup.run
+    method: POST
+    path: /api/v8/hosts/{hostId}/docker/cleanup
+    request: V8DockerCleanupInput
+    response: V8DockerCleanupResult
+    permission: host-access
+  - name: docker.events
+    method: GET
+    path: /api/v8/hosts/{hostId}/docker/events
+    response: V8DockerEvents
+    permission: host-access
+  - name: docker.files
+    method: GET
+    path: /api/v8/hosts/{hostId}/docker/containers/{containerId}/files
+    response: V8DockerFiles
+    permission: host-access
+  - name: docker.files.read
+    method: GET
+    path: /api/v8/hosts/{hostId}/docker/containers/{containerId}/files/content
+    response: V8DockerFileContent
+    permission: host-access
+  - name: docker.files.copy
+    method: POST
+    path: /api/v8/hosts/{hostId}/docker/containers/{containerId}/files/copy-out
+    request: V8DockerCopyOut
+    response: V8DockerCopyOutResult
+    permission: host-access
 schema:
   V8DockerHost:
     fields:
@@ -103,3 +168,60 @@ schema:
       success: boolean
       response: object
       task: object
+  V8DockerVolumes:
+    fields:
+      success: boolean
+      volumes: object[]
+  V8DockerVolumeInput:
+    fields:
+      name: string
+      driver: string?
+  V8DockerNetworkAttach:
+    fields:
+      network: string
+      container: string
+      connect: boolean
+  V8DockerLimits:
+    fields:
+      cpus: number
+      memoryMiB: integer
+      restartPolicy: string?
+  V8DockerLimitsResult:
+    fields:
+      success: boolean
+      limits: object
+  V8DockerCleanup:
+    fields:
+      success: boolean
+      cleanup: object
+  V8DockerCleanupInput:
+    fields:
+      kinds: string[]
+      allImages: boolean?
+  V8DockerCleanupResult:
+    fields:
+      success: boolean
+      reclaimed: string[]
+      output: string
+  V8DockerEvents:
+    fields:
+      success: boolean
+      events: object[]
+      until: string
+  V8DockerFiles:
+    fields:
+      success: boolean
+      path: string
+      entries: object[]
+  V8DockerFileContent:
+    fields:
+      success: boolean
+      content: string
+      truncated: boolean
+  V8DockerCopyOut:
+    fields:
+      path: string
+  V8DockerCopyOutResult:
+    fields:
+      success: boolean
+      hostPath: string
