@@ -12,6 +12,7 @@ import (
 	"errors"
 	"github.com/dapenginfo/server-panel-v4/internal/autopilot"
 	"github.com/dapenginfo/server-panel-v4/internal/remedy"
+	"io"
 	"io/fs"
 	"log"
 	"net"
@@ -44,6 +45,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/fileops"
 	"github.com/dapenginfo/server-panel-v4/internal/credentials"
 	"github.com/dapenginfo/server-panel-v4/internal/cronlog"
+	"github.com/dapenginfo/server-panel-v4/internal/gitdeploy"
 	"github.com/dapenginfo/server-panel-v4/internal/dashboard"
 	databaseservice "github.com/dapenginfo/server-panel-v4/internal/database"
 	deploymentruntime "github.com/dapenginfo/server-panel-v4/internal/deployment"
@@ -147,6 +149,7 @@ type Services struct {
 	Smoke           *smoke.Runner
 	SiteSSL         *sitessl.Service
 	CronLogs        *cronlog.Service
+	GitDeploy       *gitdeploy.Service
 	DockerStats     *dockerstats.Service
 	TopHistory      *monitoring.TopHistory
 	Rollup          *monitoring.Rollup
@@ -516,6 +519,30 @@ func NewServer(services Services) *Server {
 	}
 	if services.Probe != nil && services.Credentials != nil && services.Probe.Seal == nil {
 		services.Probe.Seal, services.Probe.Open = services.Credentials.EncryptSecret, services.Credentials.DecryptSecret
+	}
+	if services.GitDeploy != nil && services.Credentials != nil && services.GitDeploy.Sealer.Seal == nil {
+		services.GitDeploy.Sealer = gitdeploy.Sealer{Seal: services.Credentials.EncryptSecret, Open: services.Credentials.DecryptSecret}
+	}
+	if services.GitDeploy != nil && services.GitDeploy.Finished == nil {
+		auditService := services.Audit
+		services.GitDeploy.Finished = func(ctx context.Context, app gitdeploy.App, run gitdeploy.Run) {
+			outcome := "success"
+			if run.Status != "success" {
+				outcome = "failure"
+			}
+			audit.RecordBestEffort(ctx, auditService, audit.Event{UserID: app.Owner, Username: run.User, Role: "admin", Action: "gitdeploy.run", HostID: app.HostID, Target: app.Name + " " + run.Trigger + " " + run.Status, Outcome: outcome, Message: run.Error})
+			// A failed run raises an alert; the next successful one clears it.
+			key := "deploy:" + app.ID
+			if run.Status == "success" {
+				hub.Fire(ctx, alerthub.Signal{Source: "deploy", Key: key, Level: "warning", HostID: app.HostID, Resolved: true, NoAI: true})
+				return
+			}
+			title := "部署失败：" + app.Name
+			if run.Status == "rolled_back" {
+				title = "部署失败并已回滚：" + app.Name
+			}
+			hub.Fire(ctx, alerthub.Signal{Source: "deploy", Key: key, Level: "warning", Title: title, Text: stamped(run.Error + " · " + run.Commit + " " + run.Message), HostID: app.HostID, NoAI: true})
+		}
 	}
 	if services.Alerts != nil && services.Alerts.OnTransition == nil {
 		channels := services.NotifyChannels
@@ -1263,6 +1290,9 @@ func (s *Server) routes() {
 	// Probe status pages are public by design: an unguessable token in the
 	// path, read-only, nothing but the checks the page was given.
 	s.mux.HandleFunc("/status/", s.probeStatusPage)
+	// Push webhooks for Git deploys are public too: each request must carry
+	// the app's secret (a signature or a token) before anything runs.
+	s.mux.HandleFunc("/hooks/deploy/", s.deployWebhook)
 	s.mux.HandleFunc("/ready", s.ready)
 	if s.services.Smoke != nil {
 		s.mux.Handle("/internal/smoke", s.services.Smoke.Handler())
@@ -1513,6 +1543,44 @@ func (s *Server) probeStatusPage(writer http.ResponseWriter, request *http.Reque
 	header.Set("X-Content-Type-Options", "nosniff")
 	header.Set("Referrer-Policy", "no-referrer")
 	_, _ = writer.Write(page)
+}
+
+// deployWebhook starts a Git deploy for a verified push notification.
+func (s *Server) deployWebhook(writer http.ResponseWriter, request *http.Request) {
+	writer.Header().Set("Cache-Control", "no-store")
+	if request.Method != http.MethodPost {
+		http.Error(writer, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	appID := strings.Trim(strings.TrimPrefix(request.URL.Path, "/hooks/deploy/"), "/")
+	if s.services.GitDeploy == nil || appID == "" || strings.Contains(appID, "/") {
+		http.NotFound(writer, request)
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(writer, request.Body, 1<<20))
+	if err != nil {
+		http.Error(writer, "request body too large", http.StatusRequestEntityTooLarge)
+		return
+	}
+	run, started, err := s.services.GitDeploy.Webhook(request.Context(), appID, request.Header.Get, request.URL.Query().Get, body)
+	writer.Header().Set("Content-Type", "application/json")
+	switch {
+	case errors.Is(err, gitdeploy.ErrNotFound), errors.Is(err, gitdeploy.ErrDenied):
+		// The same answer for both, so app ids cannot be probed.
+		writer.WriteHeader(http.StatusForbidden)
+		_, _ = writer.Write([]byte(`{"success":false,"message":"forbidden"}` + "\n"))
+	case errors.Is(err, gitdeploy.ErrBusy):
+		writer.WriteHeader(http.StatusConflict)
+		_, _ = writer.Write([]byte(`{"success":false,"message":"a deploy is already running"}` + "\n"))
+	case err != nil:
+		log.Printf("deploy webhook %s: %v", appID, err)
+		writer.WriteHeader(http.StatusInternalServerError)
+		_, _ = writer.Write([]byte(`{"success":false,"message":"deploy failed to start"}` + "\n"))
+	case !started:
+		_, _ = writer.Write([]byte(`{"success":true,"started":false,"message":"ignored: not a push to the deploy branch"}` + "\n"))
+	default:
+		_, _ = writer.Write([]byte(`{"success":true,"started":true,"runId":"` + run.ID + `"}` + "\n"))
+	}
 }
 
 // certificateSHA1 is the Windows thumbprint of the first certificate in pem.

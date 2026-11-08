@@ -332,6 +332,13 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterSiteSSLRoutes(gateway.API(), v8api.NewSiteSSLHandler(s.services.SiteSSL, s.services.Audit))
 	v8api.RegisterHostSoftRoutes(gateway.API(), v8api.NewHostSoftHandler(newHostSoft(s.services.HostExec), s.services.Audit))
 	v8api.RegisterCronLogRoutes(gateway.API(), v8api.NewCronLogHandler(s.services.CronLogs, s.services.Audit, s.services.DockerStats))
+	v8api.RegisterGitDeployRoutes(gateway.API(), v8api.NewGitDeployHandler(s.services.GitDeploy, s.services.Audit, func(user hosts.User, hostID string) error {
+		if s.services.Hosts == nil {
+			return errors.New("hosts are unavailable")
+		}
+		_, err := s.services.Hosts.AuthorizeHost(user, hostID)
+		return err
+	}))
 	// Registered without the command channel too (they answer 503), so every
 	// contract route is served.
 	v8api.RegisterBatchExecRoutes(gateway.API(), &v8api.BatchExecHandler{Batches: s.services.Batches, Scripts: batchexec.NewScriptStore(s.services.Database)})

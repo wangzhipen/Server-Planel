@@ -54,6 +54,71 @@ routes:
     path: /api/v8/deployments/{taskId}/retry
     response: V8DeploymentTaskResult
     permission: admin
+  - name: gitdeploy.apps
+    method: GET
+    path: /api/v8/git-deploy/apps
+    response: V8GitDeployApps
+    permission: admin
+  - name: gitdeploy.create
+    method: POST
+    path: /api/v8/git-deploy/apps
+    request: V8GitDeployAppInput
+    response: V8GitDeployCreated
+    permission: admin
+  - name: gitdeploy.update
+    method: PUT
+    path: /api/v8/git-deploy/apps/{appId}
+    request: V8GitDeployAppInput
+    response: V8GitDeployAppResult
+    permission: admin
+  - name: gitdeploy.delete
+    method: DELETE
+    path: /api/v8/git-deploy/apps/{appId}
+    response: V8GitDeployOK
+    permission: admin
+  - name: gitdeploy.secret
+    method: POST
+    path: /api/v8/git-deploy/apps/{appId}/secret
+    response: V8GitDeploySecret
+    permission: admin
+  - name: gitdeploy.runs
+    method: GET
+    path: /api/v8/git-deploy/apps/{appId}/runs
+    response: V8GitDeployRuns
+    permission: admin
+  - name: gitdeploy.deploy
+    method: POST
+    path: /api/v8/git-deploy/apps/{appId}/deploy
+    request: V8GitDeployStart
+    response: V8GitDeployRunResult
+    permission: admin
+  - name: gitdeploy.releases
+    method: GET
+    path: /api/v8/git-deploy/apps/{appId}/releases
+    response: V8GitDeployReleases
+    permission: admin
+  - name: gitdeploy.env
+    method: GET
+    path: /api/v8/git-deploy/apps/{appId}/env
+    response: V8GitDeployEnv
+    permission: admin
+  - name: gitdeploy.envSave
+    method: PUT
+    path: /api/v8/git-deploy/apps/{appId}/env
+    request: V8GitDeployEnvSave
+    response: V8GitDeployVersion
+    permission: admin
+  - name: gitdeploy.envRestore
+    method: POST
+    path: /api/v8/git-deploy/apps/{appId}/env/restore
+    request: V8GitDeployEnvRestore
+    response: V8GitDeployVersion
+    permission: admin
+  - name: gitdeploy.recent
+    method: GET
+    path: /api/v8/git-deploy/recent
+    response: V8GitDeployRuns
+    permission: admin
 schema:
   V8DeploymentRequirement:
     fields:
@@ -227,3 +292,67 @@ schema:
       success: boolean
       taskId: string
       logs: V8DeploymentLog[]
+  V8GitDeployApps:
+    fields:
+      success: boolean
+      apps: object[]
+  V8GitDeployAppInput:
+    fields:
+      name: string?
+      hostId: string
+      repo: string
+      branch: string?
+      dir: string?
+      build: string?
+      deploy: string
+      healthUrl: string?
+      healthSeconds: integer?
+      keep: integer?
+  V8GitDeployCreated:
+    fields:
+      success: boolean
+      app: object
+      secret: string
+  V8GitDeployAppResult:
+    fields:
+      success: boolean
+      app: object
+  V8GitDeployOK:
+    fields:
+      success: boolean
+  V8GitDeploySecret:
+    fields:
+      success: boolean
+      secret: string
+  V8GitDeployRuns:
+    fields:
+      success: boolean
+      runs: object[]
+  V8GitDeployStart:
+    fields:
+      release: string?
+  V8GitDeployRunResult:
+    fields:
+      success: boolean
+      run: object
+  V8GitDeployReleases:
+    fields:
+      success: boolean
+      releases: object[]
+  V8GitDeployEnv:
+    fields:
+      success: boolean
+      version: integer
+      vars: object[]
+      versions: object[]
+  V8GitDeployEnvSave:
+    fields:
+      vars: object[]
+      note: string?
+  V8GitDeployEnvRestore:
+    fields:
+      version: integer
+  V8GitDeployVersion:
+    fields:
+      success: boolean
+      version: integer

@@ -1,0 +1,404 @@
+import { useEffect, useRef, useState } from "react";
+import { GitBranch, History, KeyRound, Loader2, Pencil, Play, Plus, RotateCcw, Save, Trash2, Undo2, Webhook } from "lucide-react";
+import { v8Api, type V8Host } from "@/api/v8";
+import { localize, useI18n } from "@/i18n";
+import { errorMessage } from "@/errors";
+import { englishServerMessage } from "@/errors/server-messages";
+import { useV8Query } from "@/hooks/use-v8-query";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useConfirm } from "@/components/confirm-dialog";
+import { useToast } from "@/components/ui/toast";
+import { formatTimestamp } from "@/lib/formatters";
+import { cn } from "@/lib/utils";
+
+/* Deploy from Git: clone → build → switch "current" → deploy → health
+   check, rolling back on failure; push webhooks; versioned variables. */
+
+export type DeployRun = { id: string; appId: string; hostId: string; trigger: string; user: string; status: string; commit?: string; message?: string; release?: string; rolledTo?: string; envVersion: number; started: number; finished?: number; error?: string; log?: string };
+export type DeployApp = { id: string; name: string; hostId: string; repo: string; branch: string; dir: string; build: string; deploy: string; healthUrl: string; healthSeconds: number; keep: number; envVersion: number; webhookPath: string; lastRun?: DeployRun };
+type Release = { name: string; current: boolean; commit?: string };
+type MaskedVar = { key: string; value: string; secret: boolean };
+type EnvRow = { key: string; value: string; secret: boolean; keep: boolean };
+type Version = { version: number; at: number; user: string; note?: string; vars: MaskedVar[]; added: string[]; removed: string[]; changed: string[] };
+
+const MASK = "••••••";
+const API = "/api/v8/git-deploy";
+const field = "h-9 w-full rounded-md border bg-background px-3 text-sm";
+const mono = "h-9 w-full rounded-md border bg-background px-3 font-mono text-xs";
+
+/** Badge colours for a run status. */
+export function runTone(status: string) {
+  if (status === "success") return "border-emerald-500/40 text-emerald-600 dark:text-emerald-400";
+  if (status === "running") return "border-sky-500/40 text-sky-600 dark:text-sky-400";
+  if (status === "rolled_back") return "border-amber-500/40 text-amber-600 dark:text-amber-400";
+  return "border-destructive/40 text-destructive";
+}
+
+/** The full webhook address for this panel. */
+export function webhookUrl(origin: string, path: string) {
+  return origin.replace(/\/+$/, "") + path;
+}
+
+/** The variables to send: masked secrets the user left alone are kept. */
+export function envPayload(rows: EnvRow[]) {
+  return rows.filter((row) => row.key.trim()).map((row) => (row.keep ? { key: row.key.trim(), value: "", keep: true } : { key: row.key.trim(), value: row.value, keep: false }));
+}
+
+export function rowsFromVars(vars: MaskedVar[]): EnvRow[] {
+  return vars.map((item) => ({ key: item.key, value: item.secret ? MASK : item.value, secret: item.secret, keep: item.secret }));
+}
+
+/** A Unix time in seconds, formatted. */
+export function when(seconds: number) {
+  return seconds > 0 ? formatTimestamp(new Date(seconds * 1000).toISOString()) : "—";
+}
+
+const blankApp = (hostId: string): DeployApp => ({ id: "", name: "", hostId, repo: "", branch: "main", dir: "", build: "", deploy: "", healthUrl: "", healthSeconds: 60, keep: 5, envVersion: 0, webhookPath: "" });
+
+export function GitDeploySection({ hosts }: { hosts: V8Host[] }) {
+  const { t, tx } = useI18n();
+  const { toast } = useToast();
+  const [confirm, confirmDialog] = useConfirm();
+  const apps = useV8Query((signal) => v8Api.call<{ apps: DeployApp[] }>("GET", `${API}/apps`, undefined, { signal }).then((response) => response.apps ?? []), [], { passSignal: true, dedupKey: "git-deploy-apps" });
+  const [editing, setEditing] = useState<DeployApp | null>(null);
+  const [secret, setSecret] = useState<{ app: DeployApp; secret: string } | null>(null);
+  const [runsFor, setRunsFor] = useState<DeployApp | null>(null);
+  const [envFor, setEnvFor] = useState<DeployApp | null>(null);
+  const hostName = (id: string) => hosts.find((host) => host.id === id)?.name || id;
+  const message = serverText;
+  const anyRunning = (apps.data ?? []).some((app) => app.lastRun?.status === "running");
+  useEffect(() => {
+    if (!anyRunning) return;
+    const timer = window.setInterval(() => apps.reload(), 4000);
+    return () => window.clearInterval(timer);
+  }, [anyRunning, apps]);
+
+  const deploy = async (app: DeployApp) => {
+    if (!await confirm(tx(`从 ${app.repo}（${app.branch}）拉取最新代码并部署到 ${hostName(app.hostId)}。失败时自动回滚到上一版本。`, `Fetches ${app.repo} (${app.branch}) and deploys it to ${hostName(app.hostId)}; a failure rolls back to the previous release.`), { title: tx("部署", "Deploy") + " " + app.name, confirmLabel: tx("开始部署", "Deploy") })) return;
+    try {
+      await v8Api.call("POST", `${API}/apps/${app.id}/deploy`, {});
+      toast(tx("部署已开始", "Deploy started"), app.name);
+      apps.reload();
+      setRunsFor(app);
+    } catch (error) {
+      toast(tx("无法开始部署", "Could not start the deploy"), errorMessage(error, t));
+    }
+  };
+  const remove = async (app: DeployApp) => {
+    if (!await confirm(tx("只删除面板里的应用、部署记录和变量；主机上的部署目录保持不变。", "Removes the app, its runs and variables from the panel; the directory on the host stays."), { title: tx("删除应用", "Delete app"), confirmLabel: tx("删除", "Delete"), destructive: true, requireText: app.name })) return;
+    try {
+      await v8Api.call("DELETE", `${API}/apps/${app.id}`);
+      apps.reload();
+    } catch (error) {
+      toast(tx("删除失败", "Delete failed"), errorMessage(error, t));
+    }
+  };
+  const rotate = async (app: DeployApp) => {
+    if (!await confirm(tx("生成新的 Webhook 密钥，旧密钥立即失效，需要到代码仓库里更新。", "Creates a new webhook secret. The old one stops working at once; update it in the repository."), { title: tx("更换密钥", "New secret"), confirmLabel: tx("更换", "Replace") })) return;
+    try {
+      const response = await v8Api.call<{ secret: string }>("POST", `${API}/apps/${app.id}/secret`);
+      setSecret({ app, secret: response.secret });
+    } catch (error) {
+      toast(tx("更换失败", "Could not replace it"), errorMessage(error, t));
+    }
+  };
+
+  return (
+    <Card>
+      <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
+        <div>
+          <CardTitle className="flex items-center gap-2"><GitBranch className="h-4 w-4 text-primary" />{tx("Git 部署", "Git deploy")}</CardTitle>
+          <CardDescription>{tx("从 Git 仓库构建并发布到主机：每次发布是独立版本目录，健康检查失败自动回滚；可由推送 Webhook 触发。", "Build from a Git repository and release to a host. Every release gets its own directory and a failed health check rolls back; pushes can trigger it through a webhook.")}</CardDescription>
+        </div>
+        <Button size="sm" onClick={() => setEditing(blankApp(hosts[0]?.id || ""))} disabled={!hosts.length}><Plus className="h-4 w-4" />{tx("添加应用", "Add app")}</Button>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        {apps.loading && !apps.data && <p className="text-sm text-muted-foreground"><Loader2 className="mr-1 inline h-4 w-4 animate-spin" />{t("common.loading")}</p>}
+        {apps.error && <p className="text-sm text-destructive">{errorMessage(apps.error, t)}</p>}
+        {apps.data?.length === 0 && <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">{tx("还没有应用。添加仓库地址、部署目录和部署命令即可开始。主机需要能访问仓库（公开仓库，或在主机上配置好 SSH 密钥/凭据）。", "No apps yet. Add a repository, a deploy directory and a deploy command to start. The host must reach the repository (public, or with an SSH key or credentials set up on the host).")}</p>}
+        {apps.data?.map((app) => (
+          <div key={app.id} className="flex flex-col gap-2 rounded-lg border p-3 md:flex-row md:items-center">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-medium">{app.name}</span>
+                <Badge variant="outline">{hostName(app.hostId)}</Badge>
+                {app.lastRun && <Badge variant="outline" className={runTone(app.lastRun.status)}>{app.lastRun.status === "running" && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}{statusText(app.lastRun.status, tx)}</Badge>}
+                {app.envVersion > 0 && <Badge variant="outline">{tx("变量", "Vars")} v{app.envVersion}</Badge>}
+              </div>
+              <p className="mt-1 truncate font-mono text-xs text-muted-foreground" title={app.repo}>{app.repo} · {app.branch} → {app.dir}</p>
+              {app.lastRun && <p className="mt-0.5 truncate text-xs text-muted-foreground">{when(app.lastRun.started)}{app.lastRun.commit ? ` · ${app.lastRun.commit} ${app.lastRun.message || ""}` : ""}{app.lastRun.error ? ` · ${message(app.lastRun.error)}` : ""}</p>}
+            </div>
+            <div className="flex flex-wrap gap-1">
+              <Button size="sm" onClick={() => void deploy(app)} disabled={app.lastRun?.status === "running"}><Play className="h-4 w-4" />{tx("部署", "Deploy")}</Button>
+              <Button size="sm" variant="outline" onClick={() => setRunsFor(app)}><History className="h-4 w-4" />{tx("记录与回滚", "Runs")}</Button>
+              <Button size="sm" variant="outline" onClick={() => setEnvFor(app)}><KeyRound className="h-4 w-4" />{tx("变量", "Variables")}</Button>
+              <Button size="sm" variant="ghost" onClick={() => setEditing(app)} aria-label={tx("编辑", "Edit")}><Pencil className="h-4 w-4" /></Button>
+              <Button size="sm" variant="ghost" onClick={() => void rotate(app)} aria-label="Webhook" title="Webhook"><Webhook className="h-4 w-4" /></Button>
+              <Button size="sm" variant="ghost" onClick={() => void remove(app)} aria-label={tx("删除", "Delete")}><Trash2 className="h-4 w-4" /></Button>
+            </div>
+          </div>
+        ))}
+      </CardContent>
+      {editing && <AppDialog app={editing} hosts={hosts} onClose={() => setEditing(null)} onSaved={(app, created) => { setEditing(null); apps.reload(); if (created) setSecret({ app, secret: created }); }} />}
+      {secret && <SecretDialog app={secret.app} secret={secret.secret} onClose={() => setSecret(null)} />}
+      {runsFor && <RunsDialog app={runsFor} message={message} onClose={() => { setRunsFor(null); apps.reload(); }} />}
+      {envFor && <EnvDialog app={envFor} onClose={() => { setEnvFor(null); apps.reload(); }} />}
+      {confirmDialog}
+    </Card>
+  );
+}
+
+/** A Chinese server message in the reader's language. */
+function serverText(text?: string) {
+  return text ? localize(text, englishServerMessage(text) || text) : "";
+}
+
+function statusText(status: string, tx: (zh: string, en: string) => string) {
+  if (status === "success") return tx("成功", "Succeeded");
+  if (status === "running") return tx("部署中", "Deploying");
+  if (status === "rolled_back") return tx("失败已回滚", "Rolled back");
+  return tx("失败", "Failed");
+}
+
+function AppDialog({ app, hosts, onClose, onSaved }: { app: DeployApp; hosts: V8Host[]; onClose: () => void; onSaved: (app: DeployApp, secret?: string) => void }) {
+  const { t, tx } = useI18n();
+  const { toast } = useToast();
+  const [draft, setDraft] = useState(app);
+  const [busy, setBusy] = useState(false);
+  const set = (patch: Partial<DeployApp>) => setDraft((current) => ({ ...current, ...patch }));
+  const save = async () => {
+    setBusy(true);
+    try {
+      const body = { name: draft.name, hostId: draft.hostId, repo: draft.repo, branch: draft.branch, dir: draft.dir, build: draft.build, deploy: draft.deploy, healthUrl: draft.healthUrl, healthSeconds: Number(draft.healthSeconds) || 60, keep: Number(draft.keep) || 5 };
+      if (app.id) {
+        const response = await v8Api.call<{ app: DeployApp }>("PUT", `${API}/apps/${app.id}`, body);
+        onSaved(response.app);
+      } else {
+        const response = await v8Api.call<{ app: DeployApp; secret: string }>("POST", `${API}/apps`, body);
+        onSaved(response.app, response.secret);
+      }
+    } catch (error) {
+      toast(tx("保存失败", "Save failed"), errorMessage(error, t));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const label = (text: string, hint?: string) => <span className="text-xs font-medium">{text}{hint && <span className="ml-1 font-normal text-muted-foreground">{hint}</span>}</span>;
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>{app.id ? tx("编辑应用", "Edit app") : tx("添加应用", "Add app")}</DialogTitle>
+          <DialogDescription>{tx("构建和部署命令在主机上以 root 运行，工作目录是本次发布的版本目录，环境变量来自“变量”。", "Build and deploy commands run as root on the host, inside the release directory, with the app's variables set.")}</DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="space-y-1">{label(tx("名称", "Name"))}<input className={field} value={draft.name} disabled={Boolean(app.id)} onChange={(event) => set({ name: event.target.value })} placeholder="web" /></label>
+          <label className="space-y-1">{label(tx("主机", "Host"))}<select className={field} value={draft.hostId} onChange={(event) => set({ hostId: event.target.value })}>{hosts.map((host) => <option key={host.id} value={host.id}>{host.name}</option>)}</select></label>
+          <label className="space-y-1 sm:col-span-2">{label(tx("仓库地址", "Repository"))}<input className={mono} value={draft.repo} onChange={(event) => set({ repo: event.target.value })} placeholder="https://github.com/team/web.git" /></label>
+          <label className="space-y-1">{label(tx("分支", "Branch"))}<input className={mono} value={draft.branch} onChange={(event) => set({ branch: event.target.value })} /></label>
+          <label className="space-y-1">{label(tx("部署目录", "Directory"), tx("留空为 /opt/apps/名称", "blank: /opt/apps/<name>"))}<input className={mono} value={draft.dir} onChange={(event) => set({ dir: event.target.value })} placeholder="/opt/apps/web" /></label>
+          <label className="space-y-1 sm:col-span-2">{label(tx("构建命令", "Build command"), tx("可选", "optional"))}<textarea className="min-h-16 w-full rounded-md border bg-background p-2 font-mono text-xs" value={draft.build} onChange={(event) => set({ build: event.target.value })} placeholder="npm ci && npm run build" /></label>
+          <label className="space-y-1 sm:col-span-2">{label(tx("部署命令", "Deploy command"))}<textarea className="min-h-16 w-full rounded-md border bg-background p-2 font-mono text-xs" value={draft.deploy} onChange={(event) => set({ deploy: event.target.value })} placeholder="docker compose up -d --build   # systemctl restart web" /></label>
+          <label className="space-y-1 sm:col-span-2">{label(tx("健康检查地址", "Health check URL"), tx("可选，在主机上访问，返回 2xx 即健康", "optional; fetched on the host, 2xx is healthy"))}<input className={mono} value={draft.healthUrl} onChange={(event) => set({ healthUrl: event.target.value })} placeholder="http://127.0.0.1:3000/health" /></label>
+          <label className="space-y-1">{label(tx("健康检查等待（秒）", "Health check wait (s)"))}<input className={field} type="number" min={5} max={600} value={draft.healthSeconds} onChange={(event) => set({ healthSeconds: Number(event.target.value) })} /></label>
+          <label className="space-y-1">{label(tx("保留版本数", "Releases kept"))}<input className={field} type="number" min={1} max={20} value={draft.keep} onChange={(event) => set({ keep: Number(event.target.value) })} /></label>
+        </div>
+        <div className="flex justify-end gap-2">
+          <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
+          <Button onClick={() => void save()} disabled={busy || !draft.name || !draft.repo || !draft.deploy || !draft.hostId}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}{tx("保存", "Save")}</Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function SecretDialog({ app, secret, onClose }: { app: DeployApp; secret: string; onClose: () => void }) {
+  const { tx } = useI18n();
+  const url = webhookUrl(window.location.origin, app.webhookPath);
+  const rows: [string, string][] = [
+    ["GitHub / Gitea", tx(`Payload URL 填上面的地址，Content type 选 application/json，Secret 填密钥，事件选 push。`, "Payload URL: the address above; content type application/json; secret: the key; event: push.")],
+    ["GitLab", tx("URL 填上面的地址，Secret token 填密钥，触发器选 Push events。", "URL: the address above; secret token: the key; trigger: push events.")],
+    ["Gitee", tx("URL 填上面的地址，WebHook 密码或签名密钥填密钥，勾选 Push。", "URL: the address above; password or signing key: the key; check Push.")],
+    ["curl / CI", `curl -X POST -H 'X-Deploy-Token: <${tx("密钥", "secret")}>' ${url}`],
+  ];
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent className="max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>Webhook · {app.name}</DialogTitle>
+          <DialogDescription>{tx("密钥只显示这一次，请现在复制到代码仓库的 Webhook 设置里。之后可以随时更换。", "The secret is shown only now; copy it into the repository's webhook settings. You can replace it any time.")}</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-2 text-sm">
+          <div><p className="text-xs text-muted-foreground">{tx("地址", "URL")}</p><code className="block break-all rounded-md bg-muted p-2 text-xs">{url}</code></div>
+          <div><p className="text-xs text-muted-foreground">{tx("密钥", "Secret")}</p><code className="block break-all rounded-md bg-muted p-2 text-xs">{secret}</code></div>
+          <p className="text-xs text-muted-foreground">{tx(`只有推送到 ${app.branch} 分支才会部署，其他分支和 ping 事件会被忽略。代码仓库需要能访问到这个面板地址。`, `Only pushes to ${app.branch} deploy; other branches and ping events are ignored. The repository service must be able to reach this panel address.`)}</p>
+          <div className="space-y-1">{rows.map(([name, text]) => <p key={name} className="text-xs"><span className="font-medium">{name}：</span><span className="break-all text-muted-foreground">{text}</span></p>)}</div>
+        </div>
+        <div className="flex justify-end gap-2">
+          <Button variant="outline" onClick={() => void navigator.clipboard?.writeText(secret)}>{tx("复制密钥", "Copy secret")}</Button>
+          <Button onClick={onClose}>{tx("完成", "Done")}</Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function RunsDialog({ app, message, onClose }: { app: DeployApp; message: (text?: string) => string; onClose: () => void }) {
+  const { t, tx } = useI18n();
+  const { toast } = useToast();
+  const [confirm, confirmDialog] = useConfirm();
+  const runs = useV8Query((signal) => v8Api.call<{ runs: DeployRun[] }>("GET", `${API}/apps/${app.id}/runs`, undefined, { signal }).then((response) => response.runs ?? []), [app.id], { passSignal: true, dedupKey: `git-deploy-runs-${app.id}` });
+  const releases = useV8Query((signal) => v8Api.call<{ releases: Release[] }>("GET", `${API}/apps/${app.id}/releases`, undefined, { signal }).then((response) => response.releases ?? []), [app.id], { passSignal: true, timeoutMs: 45000, dedupKey: `git-deploy-releases-${app.id}` });
+  const [selected, setSelected] = useState("");
+  const running = (runs.data ?? []).some((run) => run.status === "running");
+  useEffect(() => {
+    if (!running) return;
+    const timer = window.setInterval(() => runs.reload(), 3000);
+    return () => window.clearInterval(timer);
+  }, [running, runs]);
+  const wasRunning = useRef(false);
+  useEffect(() => {
+    if (wasRunning.current && !running) releases.reload();
+    wasRunning.current = running;
+  }, [running, releases]);
+  const current = runs.data?.find((run) => run.id === selected) ?? runs.data?.[0];
+  const rollback = async (release: string) => {
+    if (!await confirm(tx(`把 current 切回版本 ${release} 并重新执行部署命令（使用该版本目录里当时的变量）。`, `Points current back at ${release} and runs the deploy command again (with the variables saved in that release).`), { title: tx("回滚", "Roll back"), confirmLabel: tx("回滚", "Roll back") })) return;
+    try {
+      await v8Api.call("POST", `${API}/apps/${app.id}/deploy`, { release });
+      setSelected("");
+      runs.reload();
+    } catch (error) {
+      toast(tx("回滚失败", "Rollback failed"), errorMessage(error, t));
+    }
+  };
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent className="max-h-[90vh] max-w-5xl overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>{tx("部署记录", "Runs")} · {app.name}</DialogTitle>
+          <DialogDescription>{tx("最近 30 次部署与回滚。主机上保留的版本可以一键回滚。", "The last 30 deploys and rollbacks. Releases still on the host can be rolled back to.")}</DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-4 md:grid-cols-[260px_1fr]">
+          <div className="space-y-3">
+            <div className="space-y-1">
+              {runs.data?.length === 0 && <p className="text-sm text-muted-foreground">{tx("还没有部署过。", "Not deployed yet.")}</p>}
+              {runs.data?.map((run) => (
+                <button key={run.id} type="button" onClick={() => setSelected(run.id)} className={cn("w-full rounded-md border p-2 text-left text-xs hover:bg-muted/60", current?.id === run.id && "border-primary bg-primary/5")}>
+                  <div className="flex items-center justify-between gap-2"><Badge variant="outline" className={runTone(run.status)}>{statusText(run.status, tx)}</Badge><span className="text-muted-foreground">{run.trigger === "webhook" ? "Webhook" : run.trigger === "rollback" ? tx("回滚", "Rollback") : run.user}</span></div>
+                  <p className="mt-1 text-muted-foreground">{when(run.started)}{run.finished ? ` · ${run.finished - run.started}s` : ""}</p>
+                  {run.commit && <p className="truncate font-mono">{run.commit} {run.message}</p>}
+                </button>
+              ))}
+            </div>
+            <div className="space-y-1">
+              <p className="text-xs font-medium">{tx("主机上的版本", "Releases on the host")}</p>
+              {releases.loading && !releases.data && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
+              {releases.error && <p className="text-xs text-destructive">{errorMessage(releases.error, t)}</p>}
+              {releases.data?.length === 0 && <p className="text-xs text-muted-foreground">{tx("没有版本目录。", "No releases.")}</p>}
+              {releases.data?.map((release) => (
+                <div key={release.name} className="flex items-center justify-between gap-2 rounded-md border px-2 py-1 text-xs">
+                  <span className="font-mono">{release.name}{release.commit ? ` · ${release.commit}` : ""}</span>
+                  {release.current ? <Badge variant="outline">current</Badge> : <Button size="sm" variant="ghost" className="h-7 px-2" disabled={running} onClick={() => void rollback(release.name)}><Undo2 className="h-3.5 w-3.5" />{tx("回滚", "Roll back")}</Button>}
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="min-w-0 space-y-2">
+            {current ? <>
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <Badge variant="outline" className={runTone(current.status)}>{statusText(current.status, tx)}</Badge>
+                {current.release && <span className="font-mono text-xs">{tx("版本", "Release")} {current.release}</span>}
+                {current.rolledTo && <span className="text-xs text-amber-600 dark:text-amber-400">{tx("已回滚到", "Rolled back to")} {current.rolledTo}</span>}
+                {current.envVersion > 0 && <span className="text-xs text-muted-foreground">{tx("变量", "Vars")} v{current.envVersion}</span>}
+              </div>
+              {current.error && <p className="text-sm text-destructive">{message(current.error)}</p>}
+              <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap rounded-md bg-muted p-3 font-mono text-xs">{current.log || (current.status === "running" ? tx("正在部署…", "Deploying…") : "—")}</pre>
+            </> : <p className="text-sm text-muted-foreground">—</p>}
+          </div>
+        </div>
+        <div className="flex justify-end"><Button variant="outline" onClick={() => { runs.reload(); releases.reload(); }}><RotateCcw className="h-4 w-4" />{t("common.refresh")}</Button></div>
+        {confirmDialog}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function EnvDialog({ app, onClose }: { app: DeployApp; onClose: () => void }) {
+  const { t, tx } = useI18n();
+  const { toast } = useToast();
+  const [confirm, confirmDialog] = useConfirm();
+  const env = useV8Query((signal) => v8Api.call<{ version: number; vars: MaskedVar[]; versions: Version[] }>("GET", `${API}/apps/${app.id}/env`, undefined, { signal }), [app.id], { passSignal: true, dedupKey: `git-deploy-env-${app.id}` });
+  const [rows, setRows] = useState<EnvRow[]>([]);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (env.data) setRows(rowsFromVars(env.data.vars)); }, [env.data]);
+  const setRow = (index: number, patch: Partial<EnvRow>) => setRows((current) => current.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+  const save = async () => {
+    setBusy(true);
+    try {
+      const response = await v8Api.call<{ version: number }>("PUT", `${API}/apps/${app.id}/env`, { vars: envPayload(rows), note });
+      toast(tx("变量已保存，下次部署生效", "Saved; used from the next deploy"), `v${response.version}`);
+      setNote("");
+      env.reload();
+    } catch (error) {
+      toast(tx("保存失败", "Save failed"), errorMessage(error, t));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const restore = async (version: number) => {
+    if (!await confirm(tx(`把版本 ${version} 的变量另存为最新版本，下次部署生效。`, `Saves version ${version} again as the newest one; used from the next deploy.`), { title: tx("恢复变量", "Restore variables"), confirmLabel: tx("恢复", "Restore") })) return;
+    try {
+      await v8Api.call("POST", `${API}/apps/${app.id}/env/restore`, { version });
+      env.reload();
+    } catch (error) {
+      toast(tx("恢复失败", "Restore failed"), errorMessage(error, t));
+    }
+  };
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent className="max-h-[90vh] max-w-4xl overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>{tx("环境变量", "Variables")} · {app.name}</DialogTitle>
+          <DialogDescription>{tx("加密保存在面板里，部署时写入版本目录的 .env（权限 600），构建和部署命令都能读到。每次保存都是一个新版本。", "Stored encrypted in the panel and written to the release's .env (mode 600) on deploy, where the build and deploy commands read them. Every save is a new version.")}</DialogDescription>
+        </DialogHeader>
+        {env.loading && !env.data && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
+        {env.error && <p className="text-sm text-destructive">{errorMessage(env.error, t)}</p>}
+        <div className="space-y-1.5">
+          {rows.map((row, index) => (
+            <div key={index} className="flex items-center gap-2">
+              <input className="h-8 w-56 rounded-md border bg-background px-2 font-mono text-xs" value={row.key} onChange={(event) => setRow(index, { key: event.target.value })} placeholder="KEY" aria-label={tx("变量名", "Name")} />
+              {row.keep ? <button type="button" className="h-8 flex-1 rounded-md border border-dashed px-2 text-left font-mono text-xs text-muted-foreground" onClick={() => setRow(index, { keep: false, value: "" })}>{MASK} <span className="ml-2 font-sans">{tx("（已隐藏，点此修改）", "(hidden; click to change)")}</span></button>
+                : <input className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 font-mono text-xs" type={row.secret ? "password" : "text"} autoComplete="off" value={row.value} onChange={(event) => setRow(index, { value: event.target.value })} placeholder="value" aria-label={tx("值", "Value")} />}
+              <Button size="sm" variant="ghost" onClick={() => setRows((current) => current.filter((_, i) => i !== index))} aria-label={tx("删除", "Delete")}><Trash2 className="h-4 w-4" /></Button>
+            </div>
+          ))}
+          <Button size="sm" variant="outline" onClick={() => setRows((current) => [...current, { key: "", value: "", secret: false, keep: false }])}><Plus className="h-4 w-4" />{tx("添加变量", "Add variable")}</Button>
+        </div>
+        <div className="flex items-center gap-2">
+          <input className={field} value={note} onChange={(event) => setNote(event.target.value)} placeholder={tx("这次改了什么（可选）", "What changed (optional)")} />
+          <Button onClick={() => void save()} disabled={busy}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}{tx("保存为新版本", "Save as new version")}</Button>
+        </div>
+        {(env.data?.versions.length ?? 0) > 0 && <div className="space-y-1">
+          <p className="text-xs font-medium">{tx("版本历史", "History")}</p>
+          {env.data?.versions.map((version) => (
+            <div key={version.version} className="flex flex-wrap items-center gap-2 rounded-md border px-2 py-1.5 text-xs">
+              <Badge variant="outline">v{version.version}</Badge>
+              <span className="text-muted-foreground">{when(version.at)} · {version.user}</span>
+              {version.note && <span>{serverText(version.note)}</span>}
+              {version.added.length > 0 && <span className="text-emerald-600 dark:text-emerald-400">+{version.added.join(", ")}</span>}
+              {version.changed.length > 0 && <span className="text-sky-600 dark:text-sky-400">~{version.changed.join(", ")}</span>}
+              {version.removed.length > 0 && <span className="text-destructive">−{version.removed.join(", ")}</span>}
+              {version.version !== env.data?.version && <Button size="sm" variant="ghost" className="ml-auto h-7 px-2" onClick={() => void restore(version.version)}><Undo2 className="h-3.5 w-3.5" />{tx("恢复", "Restore")}</Button>}
+            </div>
+          ))}
+        </div>}
+        {confirmDialog}
+      </DialogContent>
+    </Dialog>
+  );
+}

@@ -45,6 +45,7 @@ import {
 import { Progress } from "@/components/ui/progress";
 import { formatTimestamp } from "@/lib/formatters";
 import { normalizeTaskProgress } from "@/lib/task-progress";
+import { GitDeploySection } from "@/pages/git-deploy";
 
 export function deploymentResponseSucceeded(response: Record<string, unknown>) {
   return (
@@ -592,6 +593,7 @@ export function DeploymentsPage() {
           t={t}
         />
       </section>
+      <GitDeploySection hosts={hosts.data?.hosts ?? []} />
       <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <DialogContent>
           <DialogHeader>
