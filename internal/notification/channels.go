@@ -71,7 +71,15 @@ type Channel struct {
 	// MinLevel keeps lower messages off this channel: "warning" or
 	// "critical" (empty: everything it subscribes to). Recoveries always
 	// pass, so a problem it heard of is also heard resolved.
-	MinLevel   string `json:"minLevel,omitempty"`
+	MinLevel string `json:"minLevel,omitempty"`
+	// QuietFrom and QuietTo ("22:00", "07:00") are quiet hours in
+	// QuietZone (an IANA zone such as Asia/Shanghai): only critical
+	// messages go out then.
+	QuietFrom string `json:"quietFrom,omitempty"`
+	QuietTo   string `json:"quietTo,omitempty"`
+	QuietZone string `json:"quietZone,omitempty"`
+	// Template lays out the message text; see applyTemplate.
+	Template   string `json:"template,omitempty"`
 	LastStatus string `json:"lastStatus,omitempty"`
 	LastError  string `json:"lastError,omitempty"`
 	LastAt     string `json:"lastAt,omitempty"`
@@ -111,6 +119,7 @@ type Channels struct {
 	Sealer     Sealer
 	Client     *http.Client
 	mu         sync.Mutex
+	logMu      sync.Mutex
 	wake       chan struct{}
 	startOnce  sync.Once
 	active     map[string]bool
@@ -246,6 +255,9 @@ func (c *Channels) Replace(ctx context.Context, incoming []Channel) ([]PublicCha
 		if err := c.validate(item); err != nil {
 			return nil, err
 		}
+		if err := validateExtras(item); err != nil {
+			return nil, err
+		}
 		next = append(next, item)
 	}
 	if err := c.save(ctx, next); err != nil {
@@ -293,6 +305,20 @@ func (c *Channels) validate(item Channel) error {
 			}
 		}
 		return nil
+	case "serverchan":
+		if strings.TrimSpace(c.open(item.Secret)) == "" {
+			return fmt.Errorf("%w: %s needs a SendKey", ErrInvalid, item.Name)
+		}
+		if plain := c.open(item.URL); plain != "" {
+			return validateChannelURL("webhook", plain)
+		}
+		return nil
+	case "gotify":
+		plain := c.open(item.URL)
+		if plain == "" || c.open(item.Secret) == "" {
+			return fmt.Errorf("%w: %s needs a server URL and an application token", ErrInvalid, item.Name)
+		}
+		return validateChannelURL("webhook", plain)
 	case "email":
 		if strings.TrimSpace(item.SMTPHost) == "" || item.SMTPPort <= 0 || item.SMTPPort > 65535 {
 			return fmt.Errorf("%w: %s needs an SMTP host and port", ErrInvalid, item.Name)
@@ -382,8 +408,14 @@ func (c *Channels) Test(ctx context.Context, id string) error {
 	}
 	for _, item := range items {
 		if item.ID == id {
-			err := c.send(ctx, item, Message{Kind: "test", Title: "Server Panel 通知测试", Text: "这是一条测试消息，说明通知渠道配置正确。\nThis is a test message from Server Panel.", Level: "info"})
+			message := Message{Kind: "test", Title: "Server Panel 通知测试", Text: "这是一条测试消息，说明通知渠道配置正确。\nThis is a test message from Server Panel.", Level: "info"}
+			err := c.send(ctx, item, message)
 			c.record(ctx, id, err)
+			entry := Delivery{ChannelID: id, ChannelName: item.Name, Kind: message.Kind, Title: message.Title, Level: message.Level, Status: "sent", Attempt: 1}
+			if err != nil {
+				entry.Status, entry.Error = "failed", err.Error()
+			}
+			c.logDelivery(ctx, entry)
 			return err
 		}
 	}
@@ -452,6 +484,7 @@ func levelMark(level string) string {
 }
 
 func (c *Channels) send(ctx context.Context, item Channel, message Message) error {
+	message = applyTemplate(item, message, time.Now())
 	title := levelMark(message.Level) + " " + message.Title
 	switch item.Type {
 	case "dingtalk":
@@ -518,6 +551,10 @@ func (c *Channels) send(ctx context.Context, item Channel, message Message) erro
 		return c.post(ctx, base, map[string]any{"topic": topic, "title": title, "message": truncate(message.Text, 4000), "priority": priority, "tags": []string{"server-panel"}}, headers, nil)
 	case "email":
 		return c.sendMail(ctx, item, title, message.Text)
+	case "serverchan":
+		return c.sendServerChan(ctx, item, title, message.Text)
+	case "gotify":
+		return c.sendGotify(ctx, item, title, message)
 	}
 	return fmt.Errorf("unknown channel type %q", item.Type)
 }

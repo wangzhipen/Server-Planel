@@ -64,10 +64,15 @@ func (c *Channels) enqueue(message Message) int {
 	for _, id := range message.Channels {
 		chosen[id] = true
 	}
-	var targets []Channel
+	var targets, quieted []Channel
+	now := time.Now()
 	for _, item := range channels {
 		if item.Enabled && (len(chosen) > 0 && chosen[item.ID] || len(chosen) == 0 && subscribed(item, message.Kind)) && loudEnough(item, message.Level) {
-			targets = append(targets, item)
+			if admits(item, message, now) {
+				targets = append(targets, item)
+			} else {
+				quieted = append(quieted, item)
+			}
 		}
 	}
 	var jobs []deliveryJob
@@ -98,6 +103,9 @@ func (c *Channels) enqueue(message Message) int {
 		}
 	}
 	c.mu.Unlock()
+	for _, item := range quieted {
+		c.logDelivery(ctx, Delivery{ChannelID: item.ID, ChannelName: item.Name, Kind: message.Kind, Title: message.Title, Level: message.Level, Status: "skipped", Error: "quiet hours"})
+	}
 	if err != nil {
 		for _, item := range targets {
 			c.record(ctx, item.ID, err)
@@ -189,7 +197,7 @@ func (c *Channels) deliver(parent context.Context, job deliveryJob) {
 					break
 				}
 			}
-			if !channel.Enabled || !job.Explicit && !subscribed(channel, message.Kind) || !loudEnough(channel, message.Level) {
+			if !channel.Enabled || !job.Explicit && !subscribed(channel, message.Kind) || !admits(channel, message, time.Now()) {
 				err = errors.New("notification channel is no longer enabled for this event")
 				terminal = true
 			}
@@ -201,6 +209,14 @@ func (c *Channels) deliver(parent context.Context, job deliveryJob) {
 	finish, stop := context.WithTimeout(context.WithoutCancel(parent), 3*time.Second)
 	defer stop()
 	c.record(finish, job.ChannelID, err)
+	// The log keeps the outcome: sent, or failed once the retries are over.
+	if err == nil || terminal || job.Attempt >= 4 {
+		entry := Delivery{ChannelID: job.ChannelID, ChannelName: channel.Name, Kind: message.Kind, Title: message.Title, Level: message.Level, Status: "sent", Attempt: job.Attempt, Payload: job.Payload}
+		if err != nil {
+			entry.Status, entry.Error = "failed", err.Error()
+		}
+		c.logDelivery(finish, entry)
+	}
 	c.mu.Lock()
 	jobs, loadErr := c.loadOutbox(finish)
 	var callback func(string, string, error)

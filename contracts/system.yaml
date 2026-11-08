@@ -67,6 +67,16 @@ routes:
     request: V8NotifyChannelTest
     response: V8Result
     permission: admin
+  - name: notifications.deliveries
+    method: GET
+    path: /api/v8/notifications/deliveries
+    response: V8NotifyDeliveries
+    permission: admin
+  - name: notifications.deliveries.resend
+    method: POST
+    path: /api/v8/notifications/deliveries/{deliveryId}/resend
+    response: V8Result
+    permission: admin
   - name: settings.panel.logs
     method: GET
     path: /api/v8/settings/panel-logs
@@ -124,6 +134,10 @@ schema:
   V8NotifyChannelTest:
     fields:
       channelId: string
+  V8NotifyDeliveries:
+    fields:
+      success: boolean
+      deliveries: object[]
   V8PanelLogs:
     fields:
       success: boolean

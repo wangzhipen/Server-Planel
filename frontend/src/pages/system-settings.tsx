@@ -111,6 +111,7 @@ export function AISection({ isAdmin }: { isAdmin: boolean }) {
 interface Channel {
   id: string; type: string; name: string; enabled: boolean; events: string[];
   url?: string; secret?: string; chatId?: string; minLevel?: string; smtpHost?: string; smtpPort?: number; smtpUser?: string; smtpPassword?: string; smtpSecurity?: string; from?: string; to?: string[];
+  quietFrom?: string; quietTo?: string; quietZone?: string; template?: string;
   urlHint?: string; hasUrl?: boolean; hasSecret?: boolean; hasSmtpPassword?: boolean; lastStatus?: string; lastError?: string; lastAt?: string;
 }
 
@@ -118,7 +119,28 @@ const channelApi = {
   list: () => v8Api.call<{ success: boolean; channels: Channel[]; events: string[] }>("GET", "/api/v8/notifications/channels"),
   save: (channels: Channel[]) => v8Api.call<{ success: boolean; channels: Channel[] }>("PUT", "/api/v8/notifications/channels", { channels }),
   test: (channelId: string) => v8Api.call<{ success: boolean }>("POST", "/api/v8/notifications/channels/test", { channelId }),
+  deliveries: () => v8Api.call<{ success: boolean; deliveries: Delivery[] }>("GET", "/api/v8/notifications/deliveries"),
+  resend: (id: string) => v8Api.call<{ success: boolean }>("POST", `/api/v8/notifications/deliveries/${encodeURIComponent(id)}/resend`),
 };
+
+export interface Delivery { id: string; at: string; channelId: string; channelName: string; kind: string; title: string; level: string; status: "sent" | "failed" | "retrying" | "skipped"; error?: string; attempt: number }
+
+/** The browser's time zone, for quiet hours. */
+export function browserZone() {
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch { return ""; }
+}
+
+/** Where a channel keeps its secret, by type: what it is called, and whether it is required. */
+export function secretField(type: string): { zh: string; en: string; placeholder: string; required: boolean } | null {
+  switch (type) {
+    case "telegram": return { zh: "Bot Token", en: "Bot token", placeholder: "123456:ABC…", required: true };
+    case "ntfy": return { zh: "访问令牌（可选，私有主题）", en: "Access token (optional, protected topics)", placeholder: "tk_…", required: false };
+    case "dingtalk": case "feishu": return { zh: "加签密钥（可选）", en: "Signing secret (optional)", placeholder: "SEC…", required: false };
+    case "serverchan": return { zh: "SendKey", en: "SendKey", placeholder: "SCT…", required: true };
+    case "gotify": return { zh: "应用 Token", en: "Application token", placeholder: "A…", required: true };
+    default: return null;
+  }
+}
 
 export function ChannelsSection() {
   const { tx } = useI18n();
@@ -126,9 +148,9 @@ export function ChannelsSection() {
   const [confirm, confirmDialog] = useConfirm();
   const [channels, setChannels] = useState<Channel[] | null>(null);
   const [busy, setBusy] = useState("");
-  const typeLabel: Record<string, string> = { dingtalk: tx("钉钉机器人", "DingTalk robot"), wecom: tx("企业微信机器人", "WeCom robot"), feishu: tx("飞书机器人", "Feishu robot"), telegram: "Telegram", bark: "Bark (iOS)", ntfy: "ntfy", email: tx("邮件 (SMTP)", "Email (SMTP)"), webhook: tx("通用 Webhook", "Generic webhook") };
+  const typeLabel: Record<string, string> = { dingtalk: tx("钉钉机器人", "DingTalk robot"), wecom: tx("企业微信机器人", "WeCom robot"), feishu: tx("飞书机器人", "Feishu robot"), telegram: "Telegram", bark: "Bark (iOS)", ntfy: "ntfy", serverchan: tx("Server 酱（微信）", "ServerChan (WeChat)"), gotify: "Gotify", email: tx("邮件 (SMTP)", "Email (SMTP)"), webhook: tx("通用 Webhook", "Generic webhook") };
   const eventLabel: Record<string, string> = { "task.failed": tx("任务失败", "Task failed"), "task.success": tx("任务完成", "Task succeeded"), "alert.firing": tx("告警触发", "Alert firing"), "alert.resolved": tx("告警恢复", "Alert resolved"), security: tx("安全事件（账号锁定）", "Security (account lock)"), probe: tx("拨测告警与恢复", "Probe alerts and recoveries"), ai: tx("AI 故障分析与巡检报告", "AI analyses and inspection reports") };
-  const urlHelp: Record<string, string> = { dingtalk: "https://oapi.dingtalk.com/robot/send?access_token=…", wecom: "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…", feishu: "https://open.feishu.cn/open-apis/bot/v2/hook/…", telegram: "https://api.telegram.org", bark: "https://api.day.app/<device key>", ntfy: "https://ntfy.sh/<topic>", webhook: "https://example.com/hooks/panel" };
+  const urlHelp: Record<string, string> = { dingtalk: "https://oapi.dingtalk.com/robot/send?access_token=…", wecom: "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…", feishu: "https://open.feishu.cn/open-apis/bot/v2/hook/…", telegram: "https://api.telegram.org", bark: "https://api.day.app/<device key>", ntfy: "https://ntfy.sh/<topic>", serverchan: "https://sctapi.ftqq.com", gotify: "https://gotify.example.com", webhook: "https://example.com/hooks/panel" };
   const reload = () => channelApi.list().then((r) => setChannels(r.channels || [])).catch((e) => toast(tx("读取失败", "Load failed"), text(e)));
   useEffect(() => { void reload(); }, []);
   if (!channels) return <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin" />;
@@ -172,11 +194,12 @@ export function ChannelsSection() {
           {item.lastStatus === "failed" && item.lastError && <p className="text-xs text-destructive">{item.lastError}</p>}
           {item.type !== "email" ? (
             <div className="grid gap-2 md:grid-cols-2">
-              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{item.type === "telegram" ? tx("API 地址（可选，默认官方；可填反代）", "API URL (optional; official by default, or a proxy)") : tx("地址", "URL")} {item.hasUrl && <span className="text-xs">（{tx("已保存", "saved")}: {item.urlHint}，{tx("留空保持不变", "leave empty to keep")}）</span>}</span><input className={`${field} font-mono`} type="url" autoComplete="off" value={item.url || ""} onChange={(e) => update(index, { url: e.target.value })} placeholder={urlHelp[item.type]} /></label>
-              {item.type === "telegram" && <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("Bot Token", "Bot token")} {item.hasSecret && <span className="text-xs">（{tx("已保存，留空保持不变", "saved; leave empty to keep")}）</span>}</span><input className={`${field} font-mono`} type="password" autoComplete="off" value={item.secret || ""} onChange={(e) => update(index, { secret: e.target.value })} placeholder="123456:ABC…" /></label>}
+              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{item.type === "telegram" ? tx("API 地址（可选，默认官方；可填反代）", "API URL (optional; official by default, or a proxy)") : item.type === "serverchan" ? tx("服务器地址（可选，默认官方）", "Server URL (optional; official by default)") : item.type === "gotify" ? tx("Gotify 服务器地址", "Gotify server URL") : tx("地址", "URL")} {item.hasUrl && <span className="text-xs">（{tx("已保存", "saved")}: {item.urlHint}，{tx("留空保持不变", "leave empty to keep")}）</span>}</span><input className={`${field} font-mono`} type="url" autoComplete="off" value={item.url || ""} onChange={(e) => update(index, { url: e.target.value })} placeholder={urlHelp[item.type]} /></label>
+              {(() => {
+                const secret = secretField(item.type);
+                return secret && <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx(secret.zh, secret.en)} {item.hasSecret && <span className="text-xs">（{tx("已保存，留空保持不变", "saved; leave empty to keep")}）</span>}</span><input className={`${field} font-mono`} type="password" autoComplete="off" value={item.secret || ""} onChange={(e) => update(index, { secret: e.target.value })} placeholder={secret.placeholder} /></label>;
+              })()}
               {item.type === "telegram" && <label className="space-y-1 text-sm"><span className="text-muted-foreground">Chat ID</span><input className={`${field} font-mono`} autoComplete="off" value={item.chatId || ""} onChange={(e) => update(index, { chatId: e.target.value })} placeholder={tx("数字 ID 或 @频道名", "Numeric ID or @channel")} /></label>}
-              {item.type === "ntfy" && <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("访问令牌（可选，私有主题）", "Access token (optional, protected topics)")} {item.hasSecret && <span className="text-xs">（{tx("已保存", "saved")}）</span>}</span><input className={`${field} font-mono`} type="password" autoComplete="off" value={item.secret || ""} onChange={(e) => update(index, { secret: e.target.value })} placeholder="tk_…" /></label>}
-              {(item.type === "dingtalk" || item.type === "feishu") && <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("加签密钥（可选）", "Signing secret (optional)")} {item.hasSecret && <span className="text-xs">（{tx("已保存", "saved")}）</span>}</span><input className={`${field} font-mono`} type="password" autoComplete="off" value={item.secret || ""} onChange={(e) => update(index, { secret: e.target.value })} placeholder="SEC…" /></label>}
             </div>
           ) : (
             <div className="grid gap-2 md:grid-cols-3">
@@ -204,12 +227,86 @@ export function ChannelsSection() {
             </select>
             <span className="text-xs text-muted-foreground">{tx("短信、电话这类强提醒渠道建议只收严重告警；恢复通知总会送达。", "For loud channels such as SMS, critical only is a good choice; recoveries always get through.")}</span>
           </label>
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="text-muted-foreground">{tx("免打扰：", "Quiet hours:")}</span>
+            <input type="time" className="h-8 rounded-md border bg-background px-2 text-sm" aria-label={tx("免打扰开始", "Quiet from")} value={item.quietFrom || ""} onChange={(e) => update(index, { quietFrom: e.target.value, quietZone: item.quietZone || browserZone() })} />
+            <span>—</span>
+            <input type="time" className="h-8 rounded-md border bg-background px-2 text-sm" aria-label={tx("免打扰结束", "Quiet until")} value={item.quietTo || ""} onChange={(e) => update(index, { quietTo: e.target.value, quietZone: item.quietZone || browserZone() })} />
+            {(item.quietFrom || item.quietTo) && <>
+              <span className="text-xs text-muted-foreground">{item.quietZone || browserZone()}</span>
+              <Button size="sm" variant="ghost" onClick={() => update(index, { quietFrom: "", quietTo: "", quietZone: "" })}>{tx("清除", "Clear")}</Button>
+            </>}
+            <span className="text-xs text-muted-foreground">{tx("这段时间只发送严重告警和测试消息，其余记为“免打扰跳过”。可跨午夜，如 22:00—07:00。", "Only critical alerts and tests go out then; the rest are logged as skipped. May cross midnight, such as 22:00–07:00.")}</span>
+          </div>
+          <details className="text-sm" open={Boolean(item.template)}>
+            <summary className="cursor-pointer text-muted-foreground">{tx("消息模板（可选）", "Message template (optional)")}</summary>
+            <textarea className="mt-2 min-h-[5rem] w-full rounded-md border bg-background p-2 font-mono text-xs" maxLength={2000} value={item.template || ""} onChange={(e) => update(index, { template: e.target.value })} placeholder={TEMPLATE_EXAMPLE} />
+            <p className="text-xs text-muted-foreground">{tx("可用占位符：{title} 标题、{text} 内容、{level} 级别、{kind} 事件类型、{time} 时间。留空使用默认格式。", "Placeholders: {title}, {text}, {level}, {kind} and {time}. Leave empty for the default layout.", { title: "{title}", text: "{text}", level: "{level}", kind: "{kind}", time: "{time}" })}</p>
+          </details>
         </div>
       ))}
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" onClick={() => setChannels((items) => [...(items || []), { id: "", type: "dingtalk", name: "", enabled: true, events: ["task.failed", "alert.firing", "alert.resolved", "security", "probe"], smtpPort: 587, smtpSecurity: "starttls", to: [] }])}><Plus className="h-4 w-4" />{tx("添加渠道", "Add channel")}</Button>
         <Button onClick={() => void save()} disabled={busy !== ""}>{busy === "save" ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}{tx("保存渠道", "Save channels")}</Button>
       </div>
+      <DeliveryLog />
+    </div>
+  );
+}
+
+const TEMPLATE_EXAMPLE = "[{level}] {title}\n{text}\n{time}";
+
+const DELIVERY_STATUS: Record<Delivery["status"], { zh: string; en: string; variant: "success" | "danger" | "warning" | "secondary" }> = {
+  sent: { zh: "已发送", en: "Sent", variant: "success" },
+  failed: { zh: "失败", en: "Failed", variant: "danger" },
+  retrying: { zh: "重试中", en: "Retrying", variant: "warning" },
+  skipped: { zh: "免打扰跳过", en: "Quiet hours", variant: "secondary" },
+};
+
+/** The last 200 messages sent to the channels; failed ones can be sent again. */
+function DeliveryLog() {
+  const { tx } = useI18n();
+  const { toast } = useToast();
+  const [items, setItems] = useState<Delivery[] | null>(null);
+  const [filter, setFilter] = useState<"" | Delivery["status"]>("");
+  const [busy, setBusy] = useState("");
+  const load = () => channelApi.deliveries().then((r) => setItems(r.deliveries || [])).catch((e) => toast(tx("读取发送记录失败", "Could not load the delivery log"), text(e)));
+  useEffect(() => { void load(); }, []);
+  const shown = (items || []).filter((item) => !filter || item.status === filter);
+  const failed = (items || []).filter((item) => item.status === "failed").length;
+  return (
+    <div className="space-y-2 border-t pt-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <h4 className="text-sm font-medium">{tx("发送记录", "Delivery log")}</h4>
+        {failed > 0 && <Badge variant="danger">{tx("{n} 条失败", "{n} failed", { n: failed })}</Badge>}
+        <select className="ml-auto h-8 rounded-md border bg-background px-2 text-sm" value={filter} onChange={(e) => setFilter(e.target.value as typeof filter)} aria-label={tx("按状态筛选", "Filter by status")}>
+          <option value="">{tx("全部", "All")}</option>
+          {(Object.keys(DELIVERY_STATUS) as Delivery["status"][]).map((key) => <option key={key} value={key}>{tx(DELIVERY_STATUS[key].zh, DELIVERY_STATUS[key].en)}</option>)}
+        </select>
+        <Button size="sm" variant="outline" onClick={() => void load()}><RefreshCw className="h-3.5 w-3.5" />{tx("刷新", "Refresh")}</Button>
+      </div>
+      {!items ? <Loader2 className="mx-auto h-4 w-4 animate-spin" /> : shown.length === 0 ? <p className="text-xs text-muted-foreground">{tx("还没有发送记录。", "Nothing sent yet.")}</p> : (
+        <div className="max-h-80 overflow-auto rounded-md border">
+          <table className="w-full text-xs">
+            <thead className="sticky top-0 bg-muted/60 text-left text-muted-foreground"><tr><th className="px-2 py-1.5">{tx("时间", "Time")}</th><th className="px-2 py-1.5">{tx("渠道", "Channel")}</th><th className="px-2 py-1.5">{tx("消息", "Message")}</th><th className="px-2 py-1.5">{tx("状态", "Status")}</th><th className="px-2 py-1.5" /></tr></thead>
+            <tbody>{shown.map((item) => {
+              const status = DELIVERY_STATUS[item.status] || DELIVERY_STATUS.sent;
+              return (
+                <tr key={item.id} className="border-t align-top">
+                  <td className="whitespace-nowrap px-2 py-1.5 text-muted-foreground">{formatTimestamp(item.at)}</td>
+                  <td className="px-2 py-1.5">{item.channelName || item.channelId}</td>
+                  <td className="max-w-[22rem] px-2 py-1.5"><span className="break-words">{item.title || "—"}</span>{item.error && <span className="block break-words text-destructive">{item.error === "quiet hours" ? tx("免打扰时段", "Quiet hours") : item.error}</span>}</td>
+                  <td className="whitespace-nowrap px-2 py-1.5"><Badge variant={status.variant}>{tx(status.zh, status.en)}</Badge>{item.attempt > 1 && <span className="ml-1 text-muted-foreground">×{item.attempt}</span>}</td>
+                  <td className="px-2 py-1.5 text-right">{item.status === "failed" && <Button size="sm" variant="outline" disabled={busy !== ""} onClick={async () => {
+                    setBusy(item.id);
+                    try { await channelApi.resend(item.id); toast(tx("已重新排队发送", "Queued to send again")); window.setTimeout(() => void load(), 3000); } catch (e) { toast(tx("重发失败", "Resend failed"), text(e)); } finally { setBusy(""); }
+                  }}>{busy === item.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}{tx("重发", "Resend")}</Button>}</td>
+                </tr>
+              );
+            })}</tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }

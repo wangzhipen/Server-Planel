@@ -51,6 +51,8 @@ func RegisterSystemRoutes(group *gin.RouterGroup, h *SystemHandler) {
 	group.GET(generated.GinPath("notifications.channels"), h.Channels)
 	group.PUT(generated.GinPath("notifications.channels.update"), h.SaveChannels)
 	group.POST(generated.GinPath("notifications.channels.test"), h.TestChannel)
+	group.GET(generated.GinPath("notifications.deliveries"), h.Deliveries)
+	group.POST(generated.GinPath("notifications.deliveries.resend"), h.ResendDelivery)
 }
 
 func (h *SystemHandler) principal(c *gin.Context) (server.Principal, bool) {
@@ -371,5 +373,28 @@ func (h *SystemHandler) TestChannel(c *gin.Context) {
 		return
 	}
 	h.record(c, p, "notifications.channels.test", input.ChannelId)
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+// Deliveries is the notification delivery log, newest first.
+func (h *SystemHandler) Deliveries(c *gin.Context) {
+	if _, ok := h.principal(c); !ok || !h.channelsReady(c) {
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "deliveries": h.channels.Deliveries(c.Request.Context())})
+}
+
+// ResendDelivery queues a failed message again for its channel.
+func (h *SystemHandler) ResendDelivery(c *gin.Context) {
+	p, ok := h.principal(c)
+	if !ok || !h.channelsReady(c) {
+		return
+	}
+	id := c.Param("deliveryId")
+	if err := h.channels.Resend(c.Request.Context(), id); err != nil {
+		writeSettingsError(c, err)
+		return
+	}
+	h.record(c, p, "notifications.deliveries.resend", id)
 	c.JSON(http.StatusOK, gin.H{"success": true})
 }
