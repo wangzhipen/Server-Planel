@@ -41,7 +41,7 @@ var systemNoise = []string{
 var SensitivePatterns = []string{
 	"%delete%", "%remove%", "%purge%", "%uninstall%", "%rmdir%",
 	"%password%", "%api_token%", "%token.create%", "user.%", "%grant%", "mfa.%",
-	"security.policy%", "security.guard%", "security.tamper%", "security.whitelist%", "security.exception%", "security.host.%", "settings.panel_migration.%", "%firewall%",
+	"security.policy%", "security.guard%", "security.tamper%", "security.whitelist%", "security.exception%", "security.host.%", "settings.panel_migration.%", "settings.panel_diagnostics.%", "%firewall%",
 	"settings.%", "panel.%", "%restore%", "%rollback%",
 	"%host_exec%", "ai.action.auto%", "%chmod%",
 }

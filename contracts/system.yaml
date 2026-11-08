@@ -82,6 +82,16 @@ routes:
     path: /api/v8/settings/panel-logs
     response: V8PanelLogs
     permission: admin
+  - name: settings.panel.selfcheck
+    method: GET
+    path: /api/v8/settings/panel-self-check
+    response: V8PanelSelfCheck
+    permission: admin
+  - name: settings.panel.diagnostics
+    method: GET
+    path: /api/v8/settings/panel-diagnostics
+    response: binary
+    permission: admin
   - name: settings.panel.migration
     method: GET
     path: /api/v8/settings/panel-migration
@@ -144,6 +154,24 @@ schema:
       success: boolean
       migration: V8PanelMigration
       warning: string?
+  V8PanelSelfCheckItem:
+    fields:
+      name: string
+      status: string
+      detail: string?
+      suggestion: string?
+      ms: integer?
+  V8PanelSelfCheckReport:
+    fields:
+      checkedAt: string
+      overall: string
+      version: string
+      uptimeSec: integer
+      checks: V8PanelSelfCheckItem[]
+  V8PanelSelfCheck:
+    fields:
+      success: boolean
+      report: V8PanelSelfCheckReport
   V8PanelMigrationCheck:
     fields:
       success: boolean

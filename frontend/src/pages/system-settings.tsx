@@ -11,6 +11,7 @@ import { useI18n } from "@/i18n";
 import { formatBytes, formatNumber, formatTimestamp } from "@/lib/formatters";
 import { downloadPanelBackup, type PanelBundle } from "@/lib/panel-backup";
 import { PanelMigrationCard } from "@/pages/panel-migration";
+import { PanelSelfCheckCard } from "@/pages/panel-selfcheck";
 
 const field = "h-10 w-full rounded-md border bg-background px-3 text-sm";
 
@@ -370,6 +371,7 @@ export function SystemSection() {
       <PanelMigrationCard />
       <PanelReleaseCard />
       <PanelLogCard />
+      <PanelSelfCheckCard />
       <UpgradeCheckCard />
       <Card>
         <CardHeader>

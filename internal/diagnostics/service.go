@@ -21,6 +21,7 @@ type Check struct {
 	Status     Status `json:"status"`
 	Detail     string `json:"detail,omitempty"`
 	Suggestion string `json:"suggestion,omitempty"`
+	Ms         int64  `json:"ms,omitempty"`
 }
 
 type Report struct {

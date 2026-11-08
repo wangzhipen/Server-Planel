@@ -60,7 +60,7 @@ export function parseRules(value: string) {
 export function artifactExtension(format: string) {
   const normalized = format.toLowerCase();
   if (normalized === "sql") return "sql";
-  if (normalized === "tar.gz" || normalized === "tgz") return "tar.gz";
+  if (normalized === "tar.gz" || normalized === "tgz" || normalized === "tar.dedup") return "tar.gz";
   if (normalized === "dump") return "dump";
   if (normalized === "zip") return "zip";
   return normalized.replace(/[^a-z0-9.]/g, "") || "bin";

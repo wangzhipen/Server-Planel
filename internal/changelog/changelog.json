@@ -1,5 +1,12 @@
 [
   {
+    "release": 343,
+    "date": "2026-11-09",
+    "items": [
+      {"area": "panel", "zh": "设置新增「面板自检与诊断包」：一键检查面板自身的数据库、Prometheus、数据和备份磁盘、内存、各台 Agent 的连接以及面板证书，逐项给出正常、注意或异常和处理建议；「下载诊断包」生成一个 zip，含自检结果、面板最近日志、主机与 Agent 状态、版本和升级自检、最近失败的任务，其中密码、Token、密钥、私钥和带账号的地址都替换为 ***，默认还隐藏公网 IP 的后两段和邮箱名，方便发给帮你排查的人；下载记入审计并标为敏感；备份中心下载去重归档时文件名为 .tar.gz", "en": "Settings gets Panel self-check and diagnostics: one click checks the panel's database, Prometheus, data and backup disks, memory, every Agent's connection and the panel certificate, each marked OK, warning or failed with what to do; Download diagnostics makes a zip with the self-check, the panel's recent log, hosts and Agents, releases and the upgrade check, and recent failed tasks, with passwords, tokens, keys, private keys and credentials in addresses replaced by ***, and by default the last two parts of public IPs and e-mail names hidden, ready to send to whoever helps you; downloads are audited as sensitive; deduplicated backups download as .tar.gz"}
+    ]
+  },
+  {
     "release": 342,
     "date": "2026-11-09",
     "items": [
