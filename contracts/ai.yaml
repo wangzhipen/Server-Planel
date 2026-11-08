@@ -363,7 +363,42 @@ routes:
     request: V8AIReportFeedback
     response: V8AIReportFeedbackResult
     permission: admin
+  - name: ai.prompts
+    method: GET
+    path: /api/v8/ai/prompts
+    response: V8AIPromptList
+    permission: authenticated
+  - name: ai.prompt.save
+    method: POST
+    path: /api/v8/ai/prompts
+    request: V8AIPromptInput
+    response: V8AIPromptResult
+    permission: authenticated
+  - name: ai.prompt.delete
+    method: DELETE
+    path: /api/v8/ai/prompts/{promptId}
+    response: V8AIResult
+    permission: authenticated
+  - name: ai.prompt.used
+    method: POST
+    path: /api/v8/ai/prompts/{promptId}/used
+    response: V8AIResult
+    permission: authenticated
 schema:
+  V8AIPromptList:
+    fields:
+      success: boolean
+      prompts: object[]
+  V8AIPromptInput:
+    fields:
+      id: string?
+      title: string
+      body: string
+      shared: boolean?
+  V8AIPromptResult:
+    fields:
+      success: boolean
+      prompt: object
   V8AITraces:
     fields:
       success: boolean

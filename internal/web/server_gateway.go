@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/dapenginfo/server-panel-v4/internal/aiprompts"
 	"io"
 	"net/http"
 	"os"
@@ -332,6 +333,9 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterSiteSSLRoutes(gateway.API(), v8api.NewSiteSSLHandler(s.services.SiteSSL, s.services.Audit))
 	v8api.RegisterHostSoftRoutes(gateway.API(), v8api.NewHostSoftHandler(newHostSoft(s.services.HostExec), s.services.Audit))
 	v8api.RegisterCronLogRoutes(gateway.API(), v8api.NewCronLogHandler(s.services.CronLogs, s.services.Audit, s.services.DockerStats))
+	if s.services.Settings != nil {
+		v8api.RegisterAIPromptRoutes(gateway.API(), v8api.NewAIPromptsHandler(&aiprompts.Service{Store: s.services.Settings.Store}, s.services.Audit))
+	}
 	v8api.RegisterGitDeployRoutes(gateway.API(), v8api.NewGitDeployHandler(s.services.GitDeploy, s.services.Audit, func(user hosts.User, hostID string) error {
 		if s.services.Hosts == nil {
 			return errors.New("hosts are unavailable")

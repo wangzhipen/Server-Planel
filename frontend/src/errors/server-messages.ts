@@ -4,6 +4,11 @@
 // TestChineseServerMessagesHaveEnglish keeps this list complete.
 
 export const SERVER_MESSAGES: Array<[string, string]> = [
+  ["提示词需要标题和内容，标题不超过 80 个字，内容不超过 8000 个字", "A prompt needs a title and text; the title can be up to 80 characters and the text up to 8000"],
+  ["提示词不存在", "The prompt does not exist"],
+  ["只有管理员可以修改共享提示词", "Only administrators can change shared prompts"],
+  ["提示词数量已达上限（200 条）", "You have reached the limit of 200 prompts"],
+  ["提示词读写失败", "Could not read or save the prompts"],
   ["找到最近一次成功的备份", "Find the newest successful backup"],
   ["这个策略还没有成功的备份", "This policy has no successful backup yet"],
   ["备份文件存在", "The backup file is present"],

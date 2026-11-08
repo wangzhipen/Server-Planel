@@ -38,6 +38,7 @@ import {
   Undo2,
   X,
   Zap,
+  BookMarked,
 } from "lucide-react";
 import { providerID, providerIsEnabled, providerModel, selectAIProvider, v8Api, type V8AIChatRequest } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
@@ -64,6 +65,7 @@ import { isDesktop } from "@/lib/desktop";
 import { appPath, hostIdFromPath, routeFromPath, type RouteKey } from "@/app/routes";
 import { copyText as copyToClipboard } from "@/lib/clipboard";
 import { onAskAI, takeAskAI, type AskAIRequest } from "@/lib/ask-ai";
+import { PromptFillDialog, PromptLibraryDialog, PromptMenu, filterPrompts, markUsed, slashQuery, usePrompts, type SavedPrompt } from "@/components/ai-prompts";
 
 type Role = "user" | "assistant" | "tool" | "note";
 
@@ -941,7 +943,7 @@ function AssistantMessage({ item, tx, now, last, busy, continued, turnEnd, turnT
         {waiting ? (
           <WaitingLine item={item} tx={tx} now={now} />
         ) : shown ? (
-          <div className={cn("text-[15px] leading-7", item.pending ? "ai-streaming" : "")}>
+          <div className={cn("ai-answer text-[15px] leading-7", item.pending ? "ai-streaming" : "")}>
             <AIMessageContent content={shown} bare />
           </div>
         ) : item.pending ? (
@@ -1267,6 +1269,28 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   const [configOpen, setConfigOpen] = useState(false);
   const session = useV8Query("current-session", (signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true });
   const isAdmin = session.data?.user?.role === "admin";
+  // Saved prompts: "/" in the composer lists them.
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [filling, setFilling] = useState<SavedPrompt | null>(null);
+  const [promptIndex, setPromptIndex] = useState(0);
+  const [promptMenuClosed, setPromptMenuClosed] = useState("");
+  const promptQuery = slashQuery(input);
+  const savedPrompts = usePrompts(promptQuery !== null || libraryOpen);
+  const promptMatches = promptQuery === null ? [] : filterPrompts(savedPrompts.data || [], promptQuery);
+  const promptMenuOpen = promptQuery !== null && input !== promptMenuClosed;
+  const placePrompt = (text: string) => {
+    setInput(text);
+    window.setTimeout(() => { const element = inputRef.current; if (element) { element.focus(); element.setSelectionRange(text.length, text.length); } }, 0);
+  };
+  const applyPrompt = (prompt: SavedPrompt) => {
+    markUsed(prompt);
+    setPromptIndex(0);
+    setLibraryOpen(false);
+    if (prompt.variables.length) {
+      setInput("");
+      setFilling(prompt);
+    } else placePrompt(prompt.body);
+  };
   // "managed" holds the full stored records (address included) and only those
   // can be edited; the public list may add the read-only environment default.
   const managedProviders = useMemo(() => ((providers.data?.managed || []) as Array<Record<string, unknown>>), [providers.data]);
@@ -1994,6 +2018,13 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (promptMenuOpen && !event.nativeEvent.isComposing) {
+      const count = promptMatches.length;
+      if (event.key === "ArrowDown" && count) { event.preventDefault(); setPromptIndex((index) => (index + 1) % count); return; }
+      if (event.key === "ArrowUp" && count) { event.preventDefault(); setPromptIndex((index) => (index - 1 + count) % count); return; }
+      if ((event.key === "Enter" || event.key === "Tab") && count) { event.preventDefault(); applyPrompt(promptMatches[Math.min(promptIndex, count - 1)]); return; }
+      if (event.key === "Escape") { event.preventDefault(); setPromptMenuClosed(input); return; }
+    }
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
       void send(input);
@@ -2110,7 +2141,8 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
 
   const composer = (
     <form className={cn("mx-auto w-full max-w-3xl", docked ? "px-2 pb-2" : "px-4 pb-4")} onSubmit={(event: FormEvent) => { event.preventDefault(); void send(input); }}>
-      <div className="rounded-2xl border border-border/80 bg-card shadow-elev2 transition-[border-color,box-shadow] focus-within:border-primary/50 focus-within:shadow-[0_0_0_3px_hsl(var(--primary)/0.12)]">
+      <div className="relative rounded-2xl border border-border/80 bg-card shadow-elev2 transition-[border-color,box-shadow] focus-within:border-primary/50 focus-within:shadow-[0_0_0_3px_hsl(var(--primary)/0.12)]">
+        {promptMenuOpen && <PromptMenu prompts={promptMatches} active={Math.min(promptIndex, Math.max(0, promptMatches.length - 1))} onPick={applyPrompt} onManage={() => { setInput(""); setLibraryOpen(true); }} />}
         {images.length > 0 && (
           <div className="flex flex-wrap gap-2 px-3 pt-3">
             {images.map((src, index) => (
@@ -2124,7 +2156,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
         <textarea
           ref={inputRef}
           value={input}
-          onChange={(event) => setInput(event.target.value)}
+          onChange={(event) => { setInput(event.target.value); setPromptIndex(0); }}
           onPaste={(event) => {
             const files = Array.from(event.clipboardData?.files || []).filter((file) => file.type.startsWith("image/"));
             if (files.length) {
@@ -2148,6 +2180,9 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
           </button>
           <button type="button" onClick={toggleMemory} aria-pressed={memoryOn} title={memoryOn ? tx("记忆已开启：会参考你保存的长期记忆，并记住你说「记住…」的内容", "Memory on: uses saved memories and keeps what you ask it to remember") : tx("记忆已关闭：本次对话不读取也不保存长期记忆", "Memory off: this chat neither reads nor saves memories")} className={cn("inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs transition-colors", memoryOn ? "text-primary hover:bg-primary/10" : "text-muted-foreground line-through decoration-muted-foreground/60 hover:bg-muted")}>
             <Brain className="h-3.5 w-3.5" />{!overlay && tx("记忆", "Memory")}
+          </button>
+          <button type="button" onClick={() => setLibraryOpen(true)} title={tx("提示词库：常用的提问存起来，输入 / 就能调出", "Prompt library: keep questions you ask often and bring them up with /")} className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground transition-colors hover:bg-muted">
+            <BookMarked className="h-3.5 w-3.5" />{!overlay && tx("提示词", "Prompts")}
           </button>
           <button type="button" onClick={toggleAutonomy} aria-pressed={autonomy === "auto"} title={autonomy === "auto" ? tx("自动执行：修改操作不再逐个确认，全部记入审计；高危操作（L3）仍然需要你确认。点击改回逐个确认", "Automatic: changes run without asking and are audited; high-risk (L3) actions still ask you. Click to approve each change") : tx("逐个确认：每个修改操作都等你确认。点击改为自动执行（高危操作仍会确认）", "Approve each: every change waits for you. Click to run changes automatically (high-risk actions still ask)")} className={cn("inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs transition-colors", autonomy === "auto" ? "bg-warning/10 text-warning hover:bg-warning/15" : "text-muted-foreground hover:bg-muted")}>
             {autonomy === "auto" ? <FastForward className="h-3.5 w-3.5" /> : <ShieldCheck className="h-3.5 w-3.5" />}{!overlay && (autonomy === "auto" ? tx("自动执行", "Automatic") : tx("逐个确认", "Approve each"))}
@@ -2237,6 +2272,8 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   return (
     <div ref={rootRef} className={cn("relative flex min-h-0 overflow-hidden bg-background", docked ? "h-full" : isDesktop() ? "h-full min-h-[360px] rounded-xl border border-border/70 bg-card" : "h-[calc(100vh-6.5rem)] min-h-[520px] max-md:h-[calc(100dvh-8.75rem-env(safe-area-inset-bottom))] max-md:min-h-[380px] rounded-2xl border border-border/70 bg-card shadow-elev1")}>
       {confirmDialog}
+      <PromptLibraryDialog open={libraryOpen} onOpenChange={setLibraryOpen} isAdmin={isAdmin} initialBody={input} onUse={applyPrompt} />
+      <PromptFillDialog prompt={filling} onClose={() => setFilling(null)} onDone={(text) => { setFilling(null); placePrompt(text); }} />
       {sidebarShown && sidebar}
       {overlay && sidebarShown && <button type="button" aria-label={tx("关闭会话列表", "Close chats")} className="absolute inset-0 z-10 bg-foreground/10" onClick={() => setSidebarOpen(false)} />}
       <section className="relative flex min-h-0 min-w-0 flex-1 flex-col">

@@ -106,6 +106,7 @@ const phrases: Record<string, Pair> = {
   "mcp.token.create": ["创建 MCP 令牌 {t}", "Created MCP token {t}"],
   "mcp.token.delete": ["删除 MCP 令牌 {t}", "Deleted MCP token {t}"],
   "settings.ai.update": ["修改 AI 助手设置", "Updated assistant settings"],
+  "ai.prompt.save": ["保存共享提示词 {t}", "Saved shared prompt {t}"],
   "portmap.create": ["新建端口映射", "Created a port mapping"],
   "portmap.update": ["修改端口映射", "Changed a port mapping"],
   "portmap.delete": ["删除端口映射", "Deleted a port mapping"],

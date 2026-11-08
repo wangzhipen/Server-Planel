@@ -1,5 +1,14 @@
 [
   {
+    "release": 328,
+    "date": "2026-11-08",
+    "items": [
+      {"area": "panel", "zh": "AI 回答有了随主题配色变化的柔和背景，深色和浅色模式下都不刺眼；生成中有轻微的光晕提示", "en": "AI answers sit on a soft background that follows the theme colours in light and dark mode, with a faint glow while streaming"},
+      {"area": "panel", "zh": "AI 提示词库：保存常用提问，输入 / 即可调出，支持 {{变量}} 填空；管理员可共享给所有用户", "en": "AI prompt library: save questions you ask often, bring them up with /, fill in {{placeholders}}; administrators can share them with everyone"},
+      {"area": "panel", "zh": "Git 部署支持 CentOS 7 自带的旧版 git", "en": "Git deploys work with the older git that ships with CentOS 7"}
+    ]
+  },
+  {
     "release": 327,
     "date": "2026-11-08",
     "items": [

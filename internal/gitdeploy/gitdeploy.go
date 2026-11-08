@@ -662,7 +662,7 @@ func deployScript(app App, envB64 string, release string) string {
 N=$(date +%Y%m%d%H%M%S); T="$R/$N"
 echo "==> git clone $REPO ($BRANCH)"
 GIT_TERMINAL_PROMPT=0 git clone --depth 1 --branch "$BRANCH" "$REPO" "$T" 2>&1 || { rm -rf "$T"; echo "__FAILED__ 拉取代码失败（检查仓库地址、分支和主机上的访问凭据）"; exit 0; }
-echo "__COMMIT__ $(git -C "$T" rev-parse --short HEAD) $(git -C "$T" log -1 --pretty=%s | tr -d '\r' | head -c 200)"
+echo "__COMMIT__ $(cd "$T" && git rev-parse --short HEAD) $(cd "$T" && git log -1 --pretty=%s | tr -d '\r' | head -c 200)"
 printf '%s' "$ENVB64" | base64 -d > "$T/.env"; chmod 600 "$T/.env"
 if [ -n "$BUILD" ]; then
   echo "==> build"
@@ -821,7 +821,7 @@ func (s *Service) Releases(ctx context.Context, user hosts.User, appID string) (
 	}
 	script := `D=` + shellQuote(app.Dir) + `; C=$(basename "$(readlink "$D/current" 2>/dev/null)" 2>/dev/null)
 for d in $(ls -1 "$D/releases" 2>/dev/null | sort -r); do
-  h=$(git -C "$D/releases/$d" rev-parse --short HEAD 2>/dev/null)
+  h=$(cd "$D/releases/$d" 2>/dev/null && git rev-parse --short HEAD 2>/dev/null)
   [ "$d" = "$C" ] && echo "__REL__ $d * $h" || echo "__REL__ $d - $h"
 done
 echo "__DONE__"`

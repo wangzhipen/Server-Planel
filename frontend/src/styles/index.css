@@ -513,6 +513,38 @@ kbd {
 /* The page's own host picker stands in for the header's general one. */
 .page-bar-slot:not(:empty) + .header-host-select { display: none; }
 
+/* AI answers sit on a soft surface tinted from the palette's own primary
+   colour, so every palette and both light and dark get a matching, low-glare
+   background instead of bare white; a faint glow marks one still streaming. */
+.ai-answer {
+  border: 1px solid hsl(var(--primary) / 0.14);
+  border-radius: 0.375rem 1rem 1rem 1rem;
+  padding: 0.625rem 1rem;
+  background:
+    linear-gradient(180deg, hsl(var(--primary) / 0.065), hsl(var(--primary) / 0.025)),
+    hsl(var(--muted) / 0.35);
+  transition: box-shadow 0.4s ease, border-color 0.4s ease;
+}
+.ai-answer .ai-markdown > div > :first-child { margin-top: 0; }
+.ai-answer .ai-markdown > div > :last-child { margin-bottom: 0; }
+.dark .ai-answer {
+  border-color: hsl(var(--primary) / 0.2);
+  background:
+    linear-gradient(180deg, hsl(var(--primary) / 0.11), hsl(var(--primary) / 0.045)),
+    hsl(var(--muted) / 0.4);
+}
+.ai-answer.ai-streaming {
+  border-color: hsl(var(--primary) / 0.3);
+  animation: ai-answer-glow 2.4s ease-in-out infinite;
+}
+@keyframes ai-answer-glow {
+  0%, 100% { box-shadow: 0 0 0 0 hsl(var(--primary) / 0); }
+  50% { box-shadow: 0 0 0 3px hsl(var(--primary) / 0.08), 0 8px 24px -14px hsl(var(--primary) / 0.45); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-answer.ai-streaming { animation: none; }
+}
+
 /* AI chat: a caret after the text that is still streaming, and a soft
    shimmer on the "waiting for the model" line. */
 .ai-streaming .ai-markdown > div > p:last-child::after {
