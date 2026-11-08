@@ -42,6 +42,9 @@ func RegisterHostSoftRoutes(group *gin.RouterGroup, handler *HostSoftHandler) {
 	group.PUT(generated.GinPath("services.policy.save"), handler.SavePolicy)
 	group.GET(generated.GinPath("processes.tree"), handler.ProcessTree)
 	group.GET(generated.GinPath("network.firewallHits"), handler.FirewallHits)
+	group.GET(generated.GinPath("compose.project"), handler.ComposeProject)
+	group.PUT(generated.GinPath("compose.save"), handler.SaveCompose)
+	group.PUT(generated.GinPath("compose.env"), handler.SaveComposeEnv)
 	group.POST(generated.GinPath("network.speedtest"), handler.SpeedTest)
 	group.GET(generated.GinPath("network.speedHistory"), handler.SpeedHistory)
 	group.POST(generated.GinPath("network.dnsCompare"), handler.DNSCompare)
@@ -117,6 +120,69 @@ func (h *HostSoftHandler) SaveUnit(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "result": result})
+}
+
+// ComposeProject reads a compose file, its .env (secrets masked) and the
+// state of its services.
+func (h *HostSoftHandler) ComposeProject(c *gin.Context) {
+	_, user, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	project, err := h.service.GetCompose(c.Request.Context(), user, c.Param("hostId"), c.Query("file"))
+	if err != nil {
+		writeHostSoftError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "project": project})
+}
+
+// SaveCompose writes a compose file that docker compose accepts.
+func (h *HostSoftHandler) SaveCompose(c *gin.Context) {
+	principal, user, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		File    string `json:"file"`
+		Content string `json:"content"`
+		Up      bool   `json:"up"`
+	}
+	if c.ShouldBindJSON(&input) != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
+		return
+	}
+	output, err := h.service.SaveCompose(c.Request.Context(), user, c.Param("hostId"), input.File, input.Content, input.Up)
+	h.record(c, principal, "compose.save", input.File, err)
+	if err != nil {
+		writeHostSoftError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "output": output})
+}
+
+// SaveComposeEnv rewrites a project's .env; masked values stay as they are.
+func (h *HostSoftHandler) SaveComposeEnv(c *gin.Context) {
+	principal, user, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		File    string              `json:"file"`
+		Entries []hostsoft.EnvEntry `json:"entries"`
+		Up      bool                `json:"up"`
+	}
+	if c.ShouldBindJSON(&input) != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
+		return
+	}
+	output, err := h.service.SaveEnv(c.Request.Context(), user, c.Param("hostId"), input.File, input.Entries, input.Up)
+	h.record(c, principal, "compose.env", input.File, err)
+	if err != nil {
+		writeHostSoftError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "output": output})
 }
 
 // FirewallHits lists the firewall rules with their packet counters.

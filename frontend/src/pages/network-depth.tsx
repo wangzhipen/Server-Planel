@@ -178,7 +178,7 @@ type Speed = { at: number; url: string; bytes: number; seconds: number; bytesPer
 const SPEED_SOURCES = [
   { url: "https://mirrors.cloud.tencent.com/centos-vault/7.9.2009/isos/x86_64/CentOS-7-x86_64-Minimal-2009.iso", zh: "腾讯云镜像站", en: "Tencent Cloud mirror" },
   { url: "https://mirrors.huaweicloud.com/centos-vault/7.9.2009/isos/x86_64/CentOS-7-x86_64-Minimal-2009.iso", zh: "华为云镜像站", en: "Huawei Cloud mirror" },
-  { url: "https://speed.cloudflare.com/__down?bytes=104857600", zh: "Cloudflare（海外）", en: "Cloudflare (global)" },
+  { url: "https://speed.cloudflare.com/__down?bytes=26214400", zh: "Cloudflare（海外）", en: "Cloudflare (global)" },
 ];
 
 export const mbps = (bytesPerSecond: number) => (bytesPerSecond * 8) / 1_000_000;
@@ -234,7 +234,7 @@ export function SpeedTest({ hostId }: { hostId: string }) {
                 <div key={index} className="flex flex-wrap items-center gap-x-3 border-b px-2 py-1">
                   <span className="w-36 tabular-nums">{formatTimestamp(new Date(item.at * 1000).toISOString())}</span>
                   <span className="min-w-0 flex-1 truncate" title={item.url}>{label(item.url)}</span>
-                  {item.error && !item.bytes ? <span className="text-destructive" title={item.error}>{tx("失败", "Failed")}{item.status ? ` · HTTP ${item.status}` : ""}</span> : <><span className="w-24 text-right font-medium tabular-nums">{mbps(item.bytesPerSecond).toFixed(1)} Mbps</span><span className="w-28 text-right tabular-nums text-muted-foreground">{formatBytes(item.bytes)} · {item.seconds.toFixed(1)}s</span></>}
+                  {item.status >= 400 || (item.error && !item.bytes) ? <span className="text-destructive" title={item.error}>{tx("失败", "Failed")}{item.status ? ` · HTTP ${item.status}` : ""}</span> : <><span className="w-24 text-right font-medium tabular-nums">{mbps(item.bytesPerSecond).toFixed(1)} Mbps</span><span className="w-28 text-right tabular-nums text-muted-foreground">{formatBytes(item.bytes)} · {item.seconds.toFixed(1)}s</span></>}
                 </div>
               ))}
             </div>

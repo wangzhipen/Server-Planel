@@ -9,6 +9,7 @@ import { useConfirm } from "@/components/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
+import { ComposeManageDialog } from "./compose-manage";
 
 export type ComposeProject = { name: string; status: string; files: string[] };
 
@@ -49,6 +50,7 @@ export function ExistingComposeProjects({ hostId, ready }: { hostId: string; rea
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
   const [busy, setBusy] = useState("");
+  const [managing, setManaging] = useState<ComposeProject | null>(null);
   const projects = useV8Query(async (signal) => {
     const result = await v8Api.dockerAction(hostId, blankAction("compose_ls"), { signal });
     const docker = (result.response as { docker?: { success?: boolean; output?: string; error?: string } } | undefined)?.docker;
@@ -83,6 +85,7 @@ export function ExistingComposeProjects({ hostId, ready }: { hostId: string; rea
   return (
     <Card>
       {confirmDialog}
+      {managing && <ComposeManageDialog hostId={hostId} file={managing.files[0]} name={managing.name} onClose={() => { setManaging(null); projects.reload(); }} />}
       <CardHeader>
         <div className="flex items-center justify-between gap-2">
           <div>
@@ -107,6 +110,7 @@ export function ExistingComposeProjects({ hostId, ready }: { hostId: string; rea
                     <p className="truncate font-mono text-xs text-muted-foreground" title={project.files.join(", ")}>{project.files.join(", ") || "—"} · {project.status}</p>
                   </div>
                   {manageable ? <div className="flex flex-wrap gap-1.5">
+                    <Button size="sm" disabled={!ready || Boolean(busy)} onClick={() => setManaging(project)}>{tx("管理", "Manage")}</Button>
                     {(running ? ["compose_restart", "compose_stop", "compose_up", "compose_down"] : ["compose_start", "compose_up", "compose_down"]).map((action) => (
                       <Button key={action} size="sm" variant={action === "compose_down" ? "ghost" : "outline"} className={action === "compose_down" ? "text-destructive" : undefined} disabled={!ready || Boolean(busy)} onClick={() => void act(project, action)}>
                         {busy === `${project.name}:${action}` && <Loader2 className="h-3.5 w-3.5 animate-spin" />}

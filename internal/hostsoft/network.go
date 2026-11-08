@@ -185,6 +185,9 @@ func parseSpeedLine(line string) (SpeedResult, bool) {
 	if len(fields) > 6 {
 		result.Error = fields[6]
 	}
+	if result.Status >= 400 && result.Error == "" {
+		result.Error = "HTTP " + fields[5]
+	}
 	return result, true
 }
 

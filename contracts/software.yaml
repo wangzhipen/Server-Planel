@@ -128,6 +128,23 @@ routes:
     path: /api/v8/hosts/{hostId}/processes/{pid}
     response: V8ProcessDetail
     permission: admin
+  - name: compose.project
+    method: GET
+    path: /api/v8/hosts/{hostId}/compose/project
+    response: V8ComposeProject
+    permission: admin
+  - name: compose.save
+    method: PUT
+    path: /api/v8/hosts/{hostId}/compose/project
+    request: V8ComposeSave
+    response: V8ComposeResult
+    permission: admin
+  - name: compose.env
+    method: PUT
+    path: /api/v8/hosts/{hostId}/compose/env
+    request: V8ComposeEnvSave
+    response: V8ComposeResult
+    permission: admin
   - name: network.firewallHits
     method: GET
     path: /api/v8/hosts/{hostId}/network/firewall-hits
@@ -157,6 +174,24 @@ routes:
     response: V8ServiceUnitResult
     permission: admin
 schema:
+  V8ComposeProject:
+    fields:
+      success: boolean
+      project: object
+  V8ComposeSave:
+    fields:
+      file: string
+      content: string
+      up: boolean?
+  V8ComposeEnvSave:
+    fields:
+      file: string
+      entries: object[]
+      up: boolean?
+  V8ComposeResult:
+    fields:
+      success: boolean
+      output: string?
   V8FirewallHits:
     fields:
       success: boolean
