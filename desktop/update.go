@@ -45,14 +45,33 @@ type UpdateInfo struct {
 	file      string
 }
 
-// Updater fetches new versions from the connected panel and swaps them in on
-// the next start.
+// NoteItem is one change in a release; Area is panel, agent or client.
+type NoteItem struct {
+	Area string `json:"area"`
+	ZH   string `json:"zh"`
+	EN   string `json:"en"`
+}
+
+// ReleaseNote is one release in the panel's /desktop/changelog.json.
+type ReleaseNote struct {
+	Release int        `json:"release"`
+	Date    string     `json:"date"`
+	Items   []NoteItem `json:"items"`
+}
+
+// Updater looks for new versions on the connected panel every few minutes.
+// A new version is offered with what changed; once the user chooses to take
+// it, it is downloaded, verified and switched to without them restarting.
 type Updater struct {
 	mu     sync.Mutex
-	state  string // idle, checking, latest, downloading, ready or failed
+	state  string // idle, checking, latest, available, downloading, ready or failed
 	target string
 	path   string
-	kick   chan struct{}
+	info   *UpdateInfo
+	notes  []ReleaseNote
+	// failedDownload: the last failure was the download, not the check.
+	failedDownload bool
+	kick           chan struct{}
 }
 
 func newUpdater() *Updater { return &Updater{state: "idle", kick: make(chan struct{}, 1)} }
@@ -69,7 +88,11 @@ func (u *Updater) readyVersion() string {
 func (u *Updater) status() map[string]any {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	return map[string]any{"state": u.state, "version": u.target}
+	notes := u.notes
+	if notes == nil {
+		notes = []ReleaseNote{}
+	}
+	return map[string]any{"state": u.state, "version": u.target, "notes": notes, "downloadFailed": u.failedDownload}
 }
 
 func (u *Updater) set(state, target string) {
@@ -96,11 +119,12 @@ func (u *Updater) start() {
 		time.Sleep(5 * time.Second)
 		for {
 			u.check()
-			// A failed check is usually a passing network problem.
-			wait := 6 * time.Hour
+			// Often enough that a panel release reaches the client within
+			// minutes; a failed check is usually a passing network problem.
+			wait := 10 * time.Minute
 			u.mu.Lock()
 			if u.state == "failed" {
-				wait = 15 * time.Minute
+				wait = 5 * time.Minute
 			}
 			u.mu.Unlock()
 			select {
@@ -133,26 +157,70 @@ func (u *Updater) check() {
 		return
 	}
 	u.mu.Lock()
-	ready := u.state == "ready"
+	busy := u.state == "ready" || u.state == "downloading"
+	offered := u.state == "available"
 	u.mu.Unlock()
-	if ready {
+	if busy {
 		return
 	}
-	u.set("checking", "")
+	// A version on offer stays on offer while a later check fails.
+	if !offered {
+		u.set("checking", "")
+	}
 	info, err := fetchChannelInfo(origin, pin, channel)
 	if err != nil {
 		logf("update check: %v", err)
-		u.set("failed", "")
+		if !offered {
+			u.set("failed", "")
+		}
 		return
 	}
 	if !newerVersion(info.Version, Version) || info.Version == skip {
+		u.mu.Lock()
+		u.info, u.notes, u.failedDownload = nil, nil, false
+		u.mu.Unlock()
 		u.set("latest", "")
+		return
+	}
+	notes, err := fetchNotes(origin, pin, releaseOf(Version), releaseOf(info.Version))
+	if err != nil {
+		logf("update notes: %v", err)
+	}
+	u.mu.Lock()
+	u.info, u.notes, u.failedDownload = info, notes, false
+	u.mu.Unlock()
+	u.set("available", info.Version)
+}
+
+// download fetches the version on offer and, once it verifies, switches to
+// it. The user asked for it, so nothing else needs confirming.
+func (u *Updater) download() {
+	origin, pin := "", ""
+	done := make(chan struct{})
+	ui(func() {
+		if panel := app.config.currentPanel(); panel != nil {
+			origin, pin = panel.URL, panel.CertPin
+		}
+		close(done)
+	})
+	<-done
+	u.mu.Lock()
+	info := u.info
+	ok := info != nil && (u.state == "available" || u.state == "failed")
+	if ok {
+		u.state = "downloading"
+	}
+	u.mu.Unlock()
+	if !ok || origin == "" {
 		return
 	}
 	u.set("downloading", info.Version)
 	path, err := downloadUpdate(origin, pin, info)
 	if err != nil {
 		logf("update download: %v", err)
+		u.mu.Lock()
+		u.failedDownload = true
+		u.mu.Unlock()
 		u.set("failed", "")
 		return
 	}
@@ -160,6 +228,54 @@ func (u *Updater) check() {
 	u.path = path
 	u.mu.Unlock()
 	u.set("ready", info.Version)
+	ui(u.apply)
+}
+
+// fetchNotes is what changed for the client (its own changes and the panel
+// pages built into it) after release from, up to release to.
+func fetchNotes(origin, pin string, from, to int) ([]ReleaseNote, error) {
+	client := http.Client{Timeout: 15 * time.Second, Transport: newPanelTransport(pin)}
+	response, err := client.Get(origin + "/desktop/changelog.json")
+	if err != nil {
+		return nil, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return nil, errStatus(response.StatusCode)
+	}
+	var all []ReleaseNote
+	if err := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&all); err != nil {
+		return nil, err
+	}
+	return pickNotes(all, from, to), nil
+}
+
+func pickNotes(all []ReleaseNote, from, to int) []ReleaseNote {
+	notes := []ReleaseNote{}
+	for _, entry := range all {
+		if entry.Release <= from || (to > 0 && entry.Release > to) {
+			continue
+		}
+		items := []NoteItem{}
+		for _, item := range entry.Items {
+			if item.Area == "client" || item.Area == "panel" {
+				items = append(items, item)
+			}
+		}
+		if len(items) > 0 && len(notes) < 30 {
+			notes = append(notes, ReleaseNote{Release: entry.Release, Date: entry.Date, Items: items})
+		}
+	}
+	return notes
+}
+
+// releaseOf is the release number in a client version: 325 in "2.0.325".
+func releaseOf(version string) int {
+	parts, ok := versionParts(version)
+	if !ok || len(parts) < 3 {
+		return 0
+	}
+	return parts[len(parts)-1]
 }
 
 // fetchChannelInfo is what this client should be on. The beta channel follows

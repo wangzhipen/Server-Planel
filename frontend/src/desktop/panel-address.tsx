@@ -8,6 +8,7 @@ import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n } from "@/i18n";
 import { desktopPost } from "@/lib/desktop";
 import { useNativeEvent, useNativeState, type NativePanel } from "@/desktop/native";
+import { openUpdateDialog } from "@/desktop/update-dialog";
 import { comparePanel, formatFingerprint, isPlainHttp, isPrivateAddress } from "@/desktop/panel-connection";
 
 /** A certificate this computer doesn't trust, to compare with the server before accepting it. */
@@ -166,7 +167,9 @@ export function PanelCompatNotice() {
       <span className="min-w-0 flex-1">{text}</span>
       {compat.kind === "clientOlder" && (update.state === "ready"
         ? <button type="button" className="dt-link" onClick={() => desktopPost({ t: "applyUpdate" })}>{tx("重启以更新", "Restart to update")}</button>
-        : <button type="button" className="dt-link" disabled={update.state === "checking" || update.state === "downloading"} onClick={() => desktopPost({ t: "checkUpdate" })}>{update.state === "downloading" ? tx("正在下载更新…", "Downloading the update…") : tx("检查更新", "Check for updates")}</button>)}
+        : update.state === "available" || update.state === "downloading" || (update.state === "failed" && update.downloadFailed)
+          ? <button type="button" className="dt-link" onClick={openUpdateDialog}>{update.state === "downloading" ? tx("正在下载更新…", "Downloading the update…") : tx("查看并更新到 {version}", "See and update to {version}", { version: update.version || "" })}</button>
+          : <button type="button" className="dt-link" disabled={update.state === "checking"} onClick={() => desktopPost({ t: "checkUpdate" })}>{tx("检查更新", "Check for updates")}</button>)}
       <button type="button" aria-label={tx("不再提示", "Don't show again")} title={tx("这两个版本之间不再提示", "Don't show again for these versions")} className="shrink-0 opacity-70 hover:opacity-100" onClick={() => { try { window.localStorage.setItem(DISMISSED, key); } catch { /* optional */ } setDismissed(key); }}><X className="h-3.5 w-3.5" /></button>
     </div>
   );

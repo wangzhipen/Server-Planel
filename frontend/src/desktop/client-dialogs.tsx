@@ -9,6 +9,7 @@ import { hotkeyFromEvent } from "@/lib/hotkey";
 import { cn } from "@/lib/utils";
 import { useNativeEvent, useNativeState, type ClientSettings, type LockSettings } from "@/desktop/native";
 import { isProxyAddress } from "@/desktop/panel-connection";
+import { openUpdateDialog } from "@/desktop/update-dialog";
 
 function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
@@ -185,13 +186,14 @@ function DiagnosticsRow() {
   );
 }
 
-export function updateText(update: { state: string; version?: string }, tx: (zh: string, en: string, values?: Record<string, string | number>) => string) {
+export function updateText(update: { state: string; version?: string; downloadFailed?: boolean }, tx: (zh: string, en: string, values?: Record<string, string | number>) => string) {
   switch (update.state) {
     case "checking": return tx("正在检查更新…", "Checking for updates…");
+    case "available": return tx("有新版本 {version}，可以查看更新内容后下载", "Version {version} is available; see what changed, then download it", { version: update.version || "" });
     case "downloading": return tx("正在下载 {version}…", "Downloading {version}…", { version: update.version || "" });
     case "ready": return tx("{version} 已下载，点「立即重启」完成更新", "{version} is ready; choose Restart now to finish", { version: update.version || "" });
     case "latest": return tx("已是最新版本", "Up to date");
-    case "failed": return tx("检查更新失败，稍后会自动重试", "Update check failed; it retries later");
+    case "failed": return update.downloadFailed ? tx("{version} 下载失败，可以重试", "Downloading {version} failed; you can retry", { version: update.version || "" }) : tx("检查更新失败，稍后会自动重试", "Update check failed; it retries later");
     default: return "";
   }
 }
@@ -259,7 +261,9 @@ export function ClientSettingsDialog({ open, onOpenChange }: { open: boolean; on
           <Row label={`Server Panel ${version}`} hint={updateText(update, tx)}>
             {update.state === "ready"
               ? <Button size="sm" onClick={() => desktopPost({ t: "applyUpdate" })}>{tx("立即重启", "Restart now")}</Button>
-              : <Button size="sm" variant="outline" disabled={update.state === "checking" || update.state === "downloading"} onClick={() => desktopPost({ t: "checkUpdate" })}>{tx("检查更新", "Check for updates")}</Button>}
+              : update.state === "available" || update.state === "downloading" || (update.state === "failed" && update.downloadFailed)
+              ? <Button size="sm" onClick={openUpdateDialog}>{tx("查看更新", "See the update")}</Button>
+              : <Button size="sm" variant="outline" disabled={update.state === "checking"} onClick={() => desktopPost({ t: "checkUpdate" })}>{tx("检查更新", "Check for updates")}</Button>}
           </Row>
           <Row label={tx("更新通道", "Update channel")} hint={tx("测试版先拿到新功能，可能不够稳定", "Beta gets new features first and may be less stable")}>
             <div className="dt-segments" role="radiogroup" aria-label={tx("更新通道", "Update channel")}>

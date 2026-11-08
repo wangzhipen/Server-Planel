@@ -1,6 +1,7 @@
 package web
 
 import (
+	"github.com/dapenginfo/server-panel-v4/internal/changelog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -27,6 +28,13 @@ func (s *Server) desktopClientArtifact(writer http.ResponseWriter, request *http
 		return
 	}
 	name := strings.TrimPrefix(request.URL.Path, "/desktop/")
+	if name == "changelog.json" {
+		// Built in, so it always matches the panel that serves it.
+		writer.Header().Set("Content-Type", "application/json; charset=utf-8")
+		writer.Header().Set("Cache-Control", "no-cache")
+		_, _ = writer.Write(changelog.JSON())
+		return
+	}
 	file, ok := desktopClientFiles[name]
 	if !ok {
 		writer.WriteHeader(http.StatusNotFound)

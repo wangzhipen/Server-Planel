@@ -39,6 +39,7 @@ import { canPopOut, popOutTab, returnTab, TabStrip, type StripTab } from "@/desk
 import { ResizeGrips, WindowControls, dragHandlers } from "@/desktop/window-controls";
 import { installScrollMemory } from "@/desktop/page-scroll";
 import { ShortcutSheet } from "@/desktop/shortcut-sheet";
+import { UpdateDialog, openUpdateDialog } from "@/desktop/update-dialog";
 import { DropTerminal } from "@/desktop/drop-terminal";
 import { ShellExtras } from "@/desktop/shell-extras";
 import { installColumnResize } from "@/desktop/table-columns";
@@ -670,7 +671,9 @@ export function MainLayout({
         <span className="flex-1" />
         {native.update.state === "ready"
           ? <button type="button" className="dt-status-item dt-status-update" onClick={() => desktopPost({ t: "applyUpdate" })}><Download className="h-3 w-3" />{tx("重启以更新到 {version}", "Restart to update to {version}", { version: native.update.version || "" })}</button>
-          : native.update.state === "downloading" && <span className="dt-status-item">{updateText(native.update, tx)}</span>}
+          : native.update.state === "available" || (native.update.state === "failed" && native.update.downloadFailed)
+          ? <button type="button" className="dt-status-item dt-status-update" onClick={openUpdateDialog}><Download className="h-3 w-3" />{tx("新版本 {version}", "New version {version}", { version: native.update.version || "" })}</button>
+          : native.update.state === "downloading" && <button type="button" className="dt-status-item" onClick={openUpdateDialog}>{updateText(native.update, tx)}</button>}
         {downloading.length > 0 && <button type="button" className="dt-status-item" title={downloading.map((item) => item.name).join(", ")} onClick={() => { setDockTab("transfers"); setDockOpen(true); }}><Download className="h-3 w-3" />{tx("下载 {n} 个 · {p}", "{n} downloading · {p}", { n: downloading.length, p: downloadPercent(downloading) })}</button>}
         <button type="button" className={cn("dt-status-item", dockOpen && "dt-status-on")} aria-pressed={dockOpen} data-testid="workbench-toggle-tasks" onClick={() => setDockOpen((value) => !value)}><ListTodo className="h-3 w-3" />{tx("任务与传输", "Tasks and transfers")}</button>
         <button type="button" className={cn("dt-status-item", aiOpen && "dt-status-on")} aria-pressed={aiOpen} onClick={() => setAiOpen((value) => !value)}><Sparkles className="h-3 w-3" />{tx("AI 助手", "AI assistant")}</button>
@@ -685,6 +688,7 @@ export function MainLayout({
       <ClientSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
       <ShellExtras hostId={hostScoped ? activeHostId : undefined} hostName={hostScoped && activeHost ? activeHost.name || activeHost.address : undefined} />
       <ShortcutSheet open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+      <UpdateDialog />
       <DropTerminal />
       <CloseAskDialog open={closeAsk} onOpenChange={setCloseAsk} />
       <div className="sr-only" aria-live="polite">{activeHost ? tx("当前主机 {name}", "Current host {name}", { name: activeHost.name || activeHost.address }) : tx("未选择主机", "No host selected")}</div>

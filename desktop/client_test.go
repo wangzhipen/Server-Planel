@@ -572,3 +572,19 @@ func TestConcurrentDownloadsSameDestination(t *testing.T) {
 		t.Fatalf("temporary downloads leaked: %v", parts)
 	}
 }
+
+func TestUpdateNotesCoverTheVersionsBetween(t *testing.T) {
+	all := []ReleaseNote{
+		{Release: 327, Items: []NoteItem{{Area: "client", ZH: "a", EN: "a"}, {Area: "agent", ZH: "b", EN: "b"}}},
+		{Release: 326, Items: []NoteItem{{Area: "agent", ZH: "c", EN: "c"}}},
+		{Release: 325, Items: []NoteItem{{Area: "panel", ZH: "d", EN: "d"}}},
+		{Release: 324, Items: []NoteItem{{Area: "panel", ZH: "e", EN: "e"}}},
+	}
+	notes := pickNotes(all, 324, 327)
+	if len(notes) != 2 || notes[0].Release != 327 || len(notes[0].Items) != 1 || notes[1].Release != 325 {
+		t.Fatalf("notes %+v", notes)
+	}
+	if releaseOf("2.0.325") != 325 || releaseOf("2.0") != 0 || releaseOf("dev") != 0 {
+		t.Fatal("releaseOf")
+	}
+}

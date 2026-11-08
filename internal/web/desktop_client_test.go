@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -19,6 +20,9 @@ func TestDesktopClientArtifactServesOnlyItsOwnFiles(t *testing.T) {
 	}
 	if code := get("/desktop/update.json").Code; code != http.StatusNotFound {
 		t.Fatalf("a release without the client must say so, got %d", code)
+	}
+	if recorder := get("/desktop/changelog.json"); recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `"release"`) {
+		t.Fatalf("the built-in changelog must be served even without the client: %d", recorder.Code)
 	}
 	if err := os.MkdirAll(filepath.Join(root, "desktop"), 0o755); err != nil {
 		t.Fatal(err)

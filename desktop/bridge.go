@@ -413,6 +413,8 @@ func (w *Window) onMessage(message, source string) {
 		a.sendOverview(w)
 	case "checkUpdate":
 		a.updater.checkNow()
+	case "downloadUpdate":
+		go a.updater.download()
 	case "applyUpdate":
 		ui(a.updater.apply)
 	case "rollbackUpdate":
