@@ -9,6 +9,8 @@ import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/confirm-dialog";
 import { useI18n } from "@/i18n";
 import { formatBytes, formatNumber, formatTimestamp } from "@/lib/formatters";
+import { downloadPanelBackup, type PanelBundle } from "@/lib/panel-backup";
+import { PanelMigrationCard } from "@/pages/panel-migration";
 
 const field = "h-10 w-full rounded-md border bg-background px-3 text-sm";
 
@@ -365,6 +367,7 @@ export function SystemSection() {
       </Card>
       <PanelHTTPSCard />
       <PanelBackupCard />
+      <PanelMigrationCard />
       <PanelReleaseCard />
       <PanelLogCard />
       <UpgradeCheckCard />
@@ -593,26 +596,12 @@ export function UpgradeCheckCard() {
 
 /* ---------------- Panel data backup ---------------- */
 
-interface PanelBundle { name: string; size: number; createdAt: string; version?: string; reason?: string }
 interface PanelBackupState { scheduled: boolean; pending: boolean; bundles: PanelBundle[]; last?: { ok: boolean; time: string; reason: string; file: string; message: string }; drill?: { ok: boolean; time: string; file: string; message: string } }
 
 const panelBackupApi = {
   list: () => v8Api.call<PanelBackupState & { success: boolean }>("GET", "/api/v8/settings/panel-backups"),
   run: () => v8Api.call<{ success: boolean }>("POST", "/api/v8/settings/panel-backups"),
 };
-
-async function downloadPanelBackup(name: string, passphrase: string) {
-  const response = await fetch("/api/v8/settings/panel-backups/download", { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, passphrase }) });
-  if (!response.ok) {
-    let message = `HTTP ${response.status}`;
-    try { message = (await response.json()).message || message; } catch { /* not JSON */ }
-    throw new Error(message);
-  }
-  const url = URL.createObjectURL(await response.blob());
-  const anchor = Object.assign(document.createElement("a"), { href: url, download: `${name}.enc` });
-  anchor.click();
-  URL.revokeObjectURL(url);
-}
 
 export function PanelBackupCard() {
   const { tx } = useI18n();

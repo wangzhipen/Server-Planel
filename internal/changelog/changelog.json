@@ -1,5 +1,12 @@
 [
   {
+    "release": 341,
+    "date": "2026-11-09",
+    "items": [
+      {"area": "panel", "zh": "面板迁移向导（设置 → 迁移面板到新服务器）：开始后自动生成带迁移标记的面板备份，可直接加密下载；给出新服务器的安装和恢复命令，「检测新面板」会确认新地址已就绪并且确实恢复了这份备份；「移交 Agent」在每台 Linux 和 Windows Agent 主机上布置迁移任务，只有新面板证明自己持有这份备份（旧面板和冒充的地址都做不到）时才改连并重启 Agent，Agent 自检不通过会自动还原，7 天没等到就放弃；可随时刷新每台主机的状态或取消迁移；三个操作都记入审计并标为敏感", "en": "Panel migration wizard (Settings, Move the panel to a new server): starting it makes a panel backup carrying the migration mark, ready to download encrypted; it shows the install and restore commands for the new server, and Check the new panel confirms the address is ready and really restored that backup; Hand over the Agents stages a task on every Linux and Windows Agent host that switches the Agent and restarts it only once the new panel proves it holds the backup (neither the old panel nor an impostor can), restores the old config if the Agent rejects the new one, and gives up after 7 days; host states can be refreshed and the migration cancelled at any time; all three actions are audited as sensitive"}
+    ]
+  },
+  {
     "release": 340,
     "date": "2026-11-09",
     "items": [

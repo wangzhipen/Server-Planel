@@ -82,7 +82,76 @@ routes:
     path: /api/v8/settings/panel-logs
     response: V8PanelLogs
     permission: admin
+  - name: settings.panel.migration
+    method: GET
+    path: /api/v8/settings/panel-migration
+    response: V8PanelMigrationResult
+    permission: admin
+  - name: settings.panel.migration.start
+    method: POST
+    path: /api/v8/settings/panel-migration
+    request: V8PanelMigrationStart
+    response: V8PanelMigrationResult
+    permission: admin
+  - name: settings.panel.migration.check
+    method: POST
+    path: /api/v8/settings/panel-migration/check
+    response: V8PanelMigrationCheck
+    permission: admin
+  - name: settings.panel.migration.handover
+    method: POST
+    path: /api/v8/settings/panel-migration/handover
+    request: V8PanelMigrationConfirm
+    response: V8PanelMigrationResult
+    permission: admin
+  - name: settings.panel.migration.refresh
+    method: POST
+    path: /api/v8/settings/panel-migration/refresh
+    response: V8PanelMigrationResult
+    permission: admin
+  - name: settings.panel.migration.cancel
+    method: DELETE
+    path: /api/v8/settings/panel-migration
+    response: V8PanelMigrationResult
+    permission: admin
 schema:
+  V8PanelMigrationStart:
+    fields:
+      newUrl: string
+  V8PanelMigrationConfirm:
+    fields:
+      confirm: boolean
+  V8PanelMigrationHost:
+    fields:
+      hostId: string
+      hostName: string
+      platform: string
+      state: string
+      message: string?
+      at: string
+  V8PanelMigration:
+    fields:
+      active: boolean
+      id: string?
+      newUrl: string?
+      by: string?
+      createdAt: string?
+      handoverAt: string?
+      onSource: boolean
+      hosts: V8PanelMigrationHost[]
+  V8PanelMigrationResult:
+    fields:
+      success: boolean
+      migration: V8PanelMigration
+      warning: string?
+  V8PanelMigrationCheck:
+    fields:
+      success: boolean
+      reachable: boolean
+      ready: boolean
+      proven: boolean
+      version: string?
+      message: string
   V8SystemSettings:
     fields:
       success: boolean

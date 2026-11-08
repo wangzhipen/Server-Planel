@@ -31,7 +31,7 @@ func (m *Manager) Gate(next http.Handler, clientAddress func(*http.Request) stri
 		path := request.URL.Path
 		settings := m.Settings()
 		switch {
-		case path == "/health" || path == "/ready" || path == "/metrics":
+		case path == "/health" || path == "/ready" || path == "/metrics" || path == "/migration-proof":
 			next.ServeHTTP(writer, request)
 		case agentPath(path):
 			if settings.BlockAgentHTTP && strings.HasPrefix(path, "/agent/v8/") {

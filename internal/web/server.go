@@ -72,6 +72,7 @@ import (
 	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
 	"github.com/dapenginfo/server-panel-v4/internal/panelbackup"
 	"github.com/dapenginfo/server-panel-v4/internal/panellog"
+	"github.com/dapenginfo/server-panel-v4/internal/panelmigrate"
 	"github.com/dapenginfo/server-panel-v4/internal/paneltls"
 	"github.com/dapenginfo/server-panel-v4/internal/plugin"
 	"github.com/dapenginfo/server-panel-v4/internal/portmap"
@@ -164,6 +165,8 @@ type Services struct {
 	APITokens *apitoken.Service
 	// TermRec records web terminal sessions (output only).
 	TermRec *termrec.Store
+	// PanelMigration moves the panel to another server.
+	PanelMigration *panelmigrate.Service
 	// PanelLog holds the panel's recent log lines for the settings page.
 	PanelLog *panellog.Ring
 	// HostExec runs one command on a host (shared with the AI tools).
@@ -1324,6 +1327,7 @@ func (s *Server) routes() {
 	// the app's secret (a signature or a token) before anything runs.
 	s.mux.HandleFunc("/hooks/deploy/", s.deployWebhook)
 	s.mux.HandleFunc("/ready", s.ready)
+	s.mux.HandleFunc("/migration-proof", s.migrationProof)
 	if s.services.Smoke != nil {
 		s.mux.Handle("/internal/smoke", s.services.Smoke.Handler())
 	}
@@ -1453,6 +1457,23 @@ func (s *Server) ready(writer http.ResponseWriter, request *http.Request) {
 	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
 	writer.WriteHeader(status)
 	_ = json.NewEncoder(writer).Encode(map[string]any{"status": state, "version": s.runtimeMeta.ServerVersion, "commit": s.runtimeMeta.BuildCommit, "contract": s.runtimeMeta.APIContractHash, "apiVersionHash": s.runtimeMeta.APIVersionHash, "schemaHash": s.runtimeMeta.SchemaHash, "pluginHash": s.runtimeMeta.PluginHash, "v8ContractHash": s.runtimeMeta.V8ContractHash, "mcpContract": s.currentMCPContractHash(), "providerCapabilityHash": s.currentProviderCapabilityHash(), "frontend": s.runtimeMeta.FrontendHash, "schemaVersion": s.runtimeMeta.DatabaseSchemaVersion, "checks": checks, "time": time.Now().UTC().Format(time.RFC3339Nano)})
+}
+
+// migrationProof answers a migration watcher's nonce, only on a panel that
+// was restored from the migration backup on another machine.
+func (s *Server) migrationProof(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodGet || s.services.PanelMigration == nil {
+		http.NotFound(writer, request)
+		return
+	}
+	proof, ok := s.services.PanelMigration.Answer(request.Context(), request.URL.Query().Get("nonce"))
+	if !ok {
+		http.NotFound(writer, request)
+		return
+	}
+	writer.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	writer.Header().Set("Cache-Control", "no-store")
+	_, _ = writer.Write([]byte(proof))
 }
 
 type monitoringHistorian interface {

@@ -58,7 +58,9 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/notification"
 	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
 	"github.com/dapenginfo/server-panel-v4/internal/panelhost"
+	"github.com/dapenginfo/server-panel-v4/internal/panelbackup"
 	"github.com/dapenginfo/server-panel-v4/internal/panellog"
+	"github.com/dapenginfo/server-panel-v4/internal/panelmigrate"
 	"github.com/dapenginfo/server-panel-v4/internal/paneltls"
 	"github.com/dapenginfo/server-panel-v4/internal/plugin"
 	"github.com/dapenginfo/server-panel-v4/internal/portmap"
@@ -720,6 +722,47 @@ func main() {
 	}
 	// Cron run logs are read as the host's connection identity (the same
 	// account whose crontab the panel manages), escalating only for /var/log.
+	// Moving the panel to another server: the wizard hands every Agent over.
+	migrationUser := hosts.User{ID: "panel-migration", Role: "admin"}
+	panelBackups := panelbackup.Store{Dir: os.Getenv("PANEL_BACKUP_DIR")}
+	panelMigration := &panelmigrate.Service{
+		Store: settingsService.Store,
+		Hosts: func(ctx context.Context) []panelmigrate.HostRef {
+			list, err := hostResolver.AccessibleHosts(migrationUser)
+			if err != nil {
+				return nil
+			}
+			refs := make([]panelmigrate.HostRef, 0, len(list))
+			for _, host := range list {
+				ref := panelmigrate.HostRef{ID: host.ID, Name: host.Name, OS: host.OS, Mode: strings.ToLower(host.ConnectionMode), Enabled: host.Enabled}
+				if ref.Mode == "agent" {
+					if record, err := agents.ByHost(ctx, host.ID); err == nil && record.Identity.OS != "" {
+						ref.OS = record.Identity.OS
+					}
+				}
+				refs = append(refs, ref)
+			}
+			return refs
+		},
+		Linux: func(ctx context.Context, hostID, script string, timeout time.Duration) (string, int, error) {
+			result, err := hostExecutor.RunRoot(ctx, migrationUser, hostID, script, timeout)
+			return result.Output, result.ExitCode, err
+		},
+		Windows: func(ctx context.Context, hostID, script string, timeout time.Duration) (string, error) {
+			result, err := operationService.PowerShell(ctx, migrationUser, hostID, script, timeout)
+			return result.Output, err
+		},
+		RequestBackup: func() error {
+			if !panelbackup.Scheduled() {
+				return errors.New("the panel backup service is not installed")
+			}
+			return panelBackups.Request()
+		},
+		MachineID: func() string {
+			raw, _ := os.ReadFile("/etc/machine-id")
+			return strings.TrimSpace(string(raw))
+		},
+	}
 	cronLogService := &cronlog.Service{Runner: func(ctx context.Context, hostID, script string, timeout time.Duration) (string, int, error) {
 		result, err := hostExecutor.Run(ctx, hosts.User{ID: "cron-logs", Role: "admin"}, hostID, script, timeout)
 		return result.Output, result.ExitCode, err
@@ -932,7 +975,7 @@ func main() {
 		audit.RecordBestEffort(ctx, auditService, audit.Event{UserID: user.ID, Role: user.Role, Action: "runbook.exec", HostID: hostID, Target: command, Outcome: outcome, Message: hostexec.Describe(result)})
 	}}
 	runbookRunner.Register()
-	services := web.Services{Database: database, DatabasePath: databasePath, Auth: authService, Credentials: credentialResolver, SSH: sshClient, HostKey: hostKeyCallback, DirectFileRoots: directFileRoots, DirectDesktopDial: directDesktop.Dial, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, Alerts: alertService, Settings: settingsService, AI: aiService, AIKnowledge: aiKnowledge, TaskCenter: taskCenterService, Notifications: notificationService, LogCenter: logCenterService, HealthChecks: healthCheckService, Backups: backupService, License: licenseService, Inventory: inventoryService, Docker: dockerService, DockerController: dockerController, DockerComposeRoots: dockerComposeRoots, DatabaseService: databaseService, DatabaseBackups: databaseBackups, HostMeta: hostMetaService, HostPlans: hostPlans, Plugins: pluginService, StaticDir: staticDir, StaticFS: embeddedStaticFS, ProxyPolicy: proxyPolicy, Monitor: monitorService, Metrics: metricsRegistry, Prometheus: prometheusManager, Terminal: terminalHandler, DirectFiles: directFileHandler, DirectFileAccess: directFileHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, HostConnections: hostConnections, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, BrowserRDP: browserRDP, Software: softwareService, Market: marketService, K8s: k8sService, PortMap: portMapService, Security: securityService, Probe: probeService, SiteSSL: siteSSLService, CronLogs: cronLogService, GitDeploy: gitDeployService, DockerStats: dockerStatsService, TopHistory: topHistory, Rollup: rollup, DesktopAccounts: desktopAccountService, AIAutomation: aiAutomation, Runbooks: runbookRunner, HostExec: hostExecutor, PanelLog: panelLog, TermRec: recordings, MCPClient: mcpClient, MCPServer: mcpServer, RelayRegisterURL: relayRegisterURL, RelayPanelCredential: strings.TrimSpace(os.Getenv("PANEL_V8_RELAY_CREDENTIAL")), RelayTrustedCAPEM: relayTrustedCAPEM, V8Only: true}
+	services := web.Services{Database: database, DatabasePath: databasePath, Auth: authService, Credentials: credentialResolver, SSH: sshClient, HostKey: hostKeyCallback, DirectFileRoots: directFileRoots, DirectDesktopDial: directDesktop.Dial, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, Alerts: alertService, Settings: settingsService, AI: aiService, AIKnowledge: aiKnowledge, TaskCenter: taskCenterService, Notifications: notificationService, LogCenter: logCenterService, HealthChecks: healthCheckService, Backups: backupService, License: licenseService, Inventory: inventoryService, Docker: dockerService, DockerController: dockerController, DockerComposeRoots: dockerComposeRoots, DatabaseService: databaseService, DatabaseBackups: databaseBackups, HostMeta: hostMetaService, HostPlans: hostPlans, Plugins: pluginService, StaticDir: staticDir, StaticFS: embeddedStaticFS, ProxyPolicy: proxyPolicy, Monitor: monitorService, Metrics: metricsRegistry, Prometheus: prometheusManager, Terminal: terminalHandler, DirectFiles: directFileHandler, DirectFileAccess: directFileHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, HostConnections: hostConnections, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, BrowserRDP: browserRDP, Software: softwareService, Market: marketService, K8s: k8sService, PortMap: portMapService, Security: securityService, Probe: probeService, SiteSSL: siteSSLService, CronLogs: cronLogService, GitDeploy: gitDeployService, DockerStats: dockerStatsService, TopHistory: topHistory, Rollup: rollup, DesktopAccounts: desktopAccountService, AIAutomation: aiAutomation, Runbooks: runbookRunner, HostExec: hostExecutor, PanelLog: panelLog, TermRec: recordings, PanelMigration: panelMigration, MCPClient: mcpClient, MCPServer: mcpServer, RelayRegisterURL: relayRegisterURL, RelayPanelCredential: strings.TrimSpace(os.Getenv("PANEL_V8_RELAY_CREDENTIAL")), RelayTrustedCAPEM: relayTrustedCAPEM, V8Only: true}
 	address := env("PANEL_V4_BIND", "127.0.0.1:8084")
 	// HTTPS: the panel serves TLS itself on PANEL_HTTPS_PORT (8443) unless
 	// PANEL_HTTPS=off (TLS terminated by an upstream proxy).
