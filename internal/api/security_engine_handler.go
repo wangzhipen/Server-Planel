@@ -468,6 +468,19 @@ func (h *SecurityHandler) TamperAction(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "site": site})
 }
 
+// SSHKeys is the login key audit across every host.
+func (h *SecurityHandler) SSHKeys(c *gin.Context) {
+	if _, ok := h.ready(c); !ok {
+		return
+	}
+	audit, err := h.service.SSHKeys(c.Request.Context())
+	if err != nil {
+		writeSecurityError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "audit": audit})
+}
+
 func (h *SecurityHandler) AgentVersions(c *gin.Context) {
 	if _, ok := h.ready(c); !ok {
 		return

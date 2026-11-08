@@ -50,6 +50,9 @@ type Service struct {
 	failures   map[string][]time.Time // recent panel login failures per IP
 	engine     *engineState
 	batchState *batchRuntime
+
+	exceptionMu sync.Mutex
+	exceptions  *exceptionState
 }
 
 func NewService(store *Store, notify Notifier) *Service {
@@ -85,7 +88,7 @@ func (s *Service) Record(ctx context.Context, event Event) (Event, bool, error) 
 	if event.Fingerprint == "" {
 		event.Fingerprint = strings.Join([]string{event.Rule, event.HostID, event.SourceIP, event.Username}, "|")
 	}
-	if s.Whitelisted(ctx, event) {
+	if s.Whitelisted(ctx, event) || s.excepted(ctx, event.Fingerprint) {
 		return Event{}, false, nil
 	}
 	now := s.now()
@@ -165,15 +168,29 @@ func (s *Service) List(ctx context.Context, filter Filter) ([]Event, int, error)
 	return s.Store.List(ctx, filter)
 }
 
-func (s *Service) SetStatus(ctx context.Context, id string, status Status, by, note string) (Event, error) {
+// SetStatus changes an event's status. Ignoring with days > 0 also accepts
+// the finding for that many days (an exception); any other change ends an
+// exception made from the same finding.
+func (s *Service) SetStatus(ctx context.Context, id string, status Status, by, note string, days int) (Event, error) {
 	if status != Open && status != Resolved && status != Ignored {
 		return Event{}, ErrInvalid
 	}
-	if len(note) > 500 {
+	if len(note) > 500 || days < 0 || days > MaxExceptionDays || (days > 0 && status != Ignored) {
 		return Event{}, ErrInvalid
+	}
+	event, err := s.Store.Get(ctx, id)
+	if err != nil {
+		return Event{}, err
 	}
 	if err := s.Store.SetStatus(ctx, id, status, by, note, s.now()); err != nil {
 		return Event{}, err
+	}
+	if days > 0 {
+		if err := s.addException(ctx, event, days, by, note); err != nil {
+			return Event{}, err
+		}
+	} else if _, err := s.dropException(ctx, event.Fingerprint); err != nil {
+		log.Printf("security: end exception: %v", err)
 	}
 	return s.Store.Get(ctx, id)
 }

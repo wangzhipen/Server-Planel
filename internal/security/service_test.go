@@ -42,7 +42,7 @@ func TestRecordDeduplicatesOpenEventsAndRaisesSeverity(t *testing.T) {
 	if len(*sent) != 1 {
 		t.Fatalf("raising to high must notify once, sent=%v", *sent)
 	}
-	if _, err := service.SetStatus(ctx, first.ID, Resolved, "admin", "done"); err != nil {
+	if _, err := service.SetStatus(ctx, first.ID, Resolved, "admin", "done", 0); err != nil {
 		t.Fatal(err)
 	}
 	third, created, _ := service.Record(ctx, Event{Rule: "r", Title: "t", Severity: Low, HostID: "h", SourceIP: "1.2.3.4"})

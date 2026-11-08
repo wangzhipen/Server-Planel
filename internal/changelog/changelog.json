@@ -1,5 +1,14 @@
 [
   {
+    "release": 331,
+    "date": "2026-11-08",
+    "items": [
+      {"area": "panel", "zh": "SSH 公钥审计：列出每把登录公钥在哪些主机、哪些账号上，最近 24 小时是否用过；弱密钥（DSA、短于 2048 位的 RSA）生成告警", "en": "SSH key audit: every login key with the hosts and accounts that accept it and whether it was used in the last 24 hours; weak keys (DSA, RSA under 2048 bits) raise a finding"},
+      {"area": "panel", "zh": "安全事件可作为限期例外接受（7–180 天）：期限内同一问题不再上报，到期后自动复检；修复前「忽略」的问题不会在下一次检查时立刻重新出现", "en": "Security findings can be accepted as time-limited exceptions (7–180 days): the same finding stays quiet until then and is checked again afterwards"},
+      {"area": "panel", "zh": "主机 SSH 检查结果显示每把公钥的指纹、类型和长度", "en": "A host's SSH check lists each key's fingerprint, type and length"}
+    ]
+  },
+  {
     "release": 330,
     "date": "2026-11-08",
     "items": [

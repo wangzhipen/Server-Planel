@@ -15,6 +15,8 @@ import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { cn } from "@/lib/utils";
 import { SecurityHostPanel, SecuritySettingsPanel } from "@/pages/security-host-panel";
+import { SSHKeyAuditPanel } from "@/pages/security-sshkeys";
+import { ExceptionsCard } from "@/pages/security-exceptions";
 import { ComponentsPanel, FleetPanel, useStateLabels, type HostPosture } from "@/pages/security-fleet";
 import { PolicyPanel } from "@/pages/security-policy";
 import { guardAction } from "@/pages/security-guard";
@@ -98,7 +100,7 @@ function useHostNames() {
 
 export function SecurityCenterPage() {
   const { tx } = useI18n();
-  const [tab, setTab] = useState<"fixes" | "fleet" | "events" | "report" | "policies" | "components" | "whitelist" | "settings">("fixes");
+  const [tab, setTab] = useState<"fixes" | "fleet" | "events" | "keys" | "report" | "policies" | "components" | "whitelist" | "settings">("fixes");
   const [drawerEvent, setDrawerEvent] = useState<SecurityEvent | null>(null);
   const labels = useLabels();
   const states = useStateLabels();
@@ -127,7 +129,7 @@ export function SecurityCenterPage() {
       </div>
       <OverviewCards overview={overview.data} loading={overview.loading} error={overview.error} hostLabel={hostLabel} onOpenHost={(id) => { setTab("fleet"); setOpenHost(id); }} />
       <div className="-mx-1 flex gap-1 overflow-x-auto border-b px-1 [scrollbar-width:none]" role="tablist">
-        {([["fixes", tx("待修复", "To fix")], ["fleet", tx("主机安全", "Hosts")], ["events", tx("安全事件", "Events")], ["report", tx("安全报告", "Reports")], ["policies", tx("策略管理", "Policies")], ["components", tx("组件管理", "Components")], ["whitelist", tx("白名单", "Whitelist")], ["settings", tx("防护设置", "Settings")]] as const).map(([key, label]) => (
+        {([["fixes", tx("待修复", "To fix")], ["fleet", tx("主机安全", "Hosts")], ["events", tx("安全事件", "Events")], ["keys", tx("SSH 公钥", "SSH keys")], ["report", tx("安全报告", "Reports")], ["policies", tx("策略管理", "Policies")], ["components", tx("组件管理", "Components")], ["whitelist", tx("白名单", "Whitelist")], ["settings", tx("防护设置", "Settings")]] as const).map(([key, label]) => (
           <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => { setTab(key); setOpenHost(""); }} className={cn("-mb-px shrink-0 whitespace-nowrap border-b-2 px-3 py-2 text-sm sm:px-4", tab === key ? "border-primary font-semibold text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>
             {label}{key === "fixes" && overview.data?.open ? <span className="ml-1.5 rounded-full bg-destructive/15 px-1.5 text-[11px] font-semibold tabular-nums text-destructive">{overview.data.open}</span> : null}
           </button>
@@ -137,10 +139,11 @@ export function SecurityCenterPage() {
       {tab === "fixes" ? <FixCenter hostLabel={hostLabel} knownHosts={hostNames.size ? hostNames : undefined} refreshKey={refreshKey} onChanged={refresh} onOpenEvent={setDrawerEvent} onOpenPolicies={() => setTab("policies")} />
         : tab === "fleet" ? (openHost ? <SecurityHostPanel hostIds={[...hostNames.keys()]} hostLabel={hostLabel} initialHost={openHost} onBack={() => setOpenHost("")} onChanged={refresh} /> : <FleetPanel postures={overview.data?.postures || []} onOpenHost={setOpenHost} onChanged={refresh} />)
         : tab === "events" ? <EventsPanel hostLabel={hostLabel} hostIds={[...hostNames.keys()]} refreshKey={refreshKey} onChanged={refresh} onOpenHost={(id) => { setOpenHost(id); setTab("fleet"); }} />
+        : tab === "keys" ? <SSHKeyAuditPanel onOpenHost={(id) => { setOpenHost(id); setTab("fleet"); }} />
         : tab === "report" ? <ReportPanel hostLabel={hostLabel} severityLabel={labels.severity} categoryLabel={labels.category} stateLabel={states.label} />
         : tab === "policies" ? <PolicyPanel postures={overview.data?.postures || []} onChanged={refresh} />
         : tab === "components" ? <ComponentsPanel postures={overview.data?.postures || []} />
-        : tab === "whitelist" ? <WhitelistPanel hostLabel={hostLabel} hostIds={[...hostNames.keys()]} refreshKey={refreshKey} onChanged={refresh} />
+        : tab === "whitelist" ? <div className="space-y-4"><ExceptionsCard hostLabel={hostLabel} refreshKey={refreshKey} onChanged={refresh} /><WhitelistPanel hostLabel={hostLabel} hostIds={[...hostNames.keys()]} refreshKey={refreshKey} onChanged={refresh} /></div>
         : <SecuritySettingsPanel />}
     </div>
   );
@@ -336,6 +339,7 @@ function EventDrawer({ event, hostLabel, onClose, onChanged: notifyChanged, onOp
   const [confirm, confirmDialog] = useConfirm();
   const [busy, setBusy] = useState("");
   const [note, setNote] = useState("");
+  const [ignoreDays, setIgnoreDays] = useState(0);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const onChanged = (next: SecurityEvent | null) => { if (mounted.current) notifyChanged(next); };
@@ -343,8 +347,9 @@ function EventDrawer({ event, hostLabel, onClose, onChanged: notifyChanged, onOp
   const setStatus = async (status: string) => {
     setBusy(status);
     try {
-      const record = requireOk(await v8Api.setSecurityEventStatus(event.id, { status, note }));
-      toast(tx("已更新", "Updated"), labels.status(status));
+      const days = status === "ignored" ? ignoreDays : 0;
+      const record = requireOk(await v8Api.setSecurityEventStatus(event.id, { status, note, days }));
+      toast(tx("已更新", "Updated"), days ? tx("{d} 天内同一问题不再上报，到期后重新检测", "The same finding stays quiet for {d} days, then is checked again", { d: days }) : labels.status(status));
       onChanged(record.event as SecurityEvent);
     } catch (error) {
       toast(tx("操作失败", "Failed"), errorMessage(error, t));
@@ -430,8 +435,15 @@ function EventDrawer({ event, hostLabel, onClose, onChanged: notifyChanged, onOp
             <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} rows={2} placeholder={tx("处理备注（可选）", "Note (optional)")} className="w-full rounded-lg border bg-background px-3 py-2 text-sm" />
             <div className="flex flex-wrap gap-2">
               <Button onClick={() => void setStatus("resolved")} disabled={!!busy}>{busy === "resolved" ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}{tx("标记已处理", "Mark resolved")}</Button>
-              <Button variant="outline" onClick={() => void setStatus("ignored")} disabled={!!busy}><EyeOff className="h-4 w-4" />{tx("忽略", "Ignore")}</Button>
+              <span className="inline-flex">
+                <Button variant="outline" className="rounded-r-none" onClick={() => void setStatus("ignored")} disabled={!!busy}><EyeOff className="h-4 w-4" />{ignoreDays ? tx("接受 {d} 天", "Accept for {d} days", { d: ignoreDays }) : tx("忽略", "Ignore")}</Button>
+                <select aria-label={tx("忽略期限", "Ignore for")} value={ignoreDays} onChange={(e) => setIgnoreDays(Number(e.target.value))} disabled={!!busy} className="h-9 rounded-r-lg border border-l-0 bg-background px-2 text-sm">
+                  <option value={0}>{tx("仅本次", "This time only")}</option>
+                  {[7, 30, 90, 180].map((d) => <option key={d} value={d}>{tx("{d} 天内不再上报", "Quiet for {d} days", { d })}</option>)}
+                </select>
+              </span>
             </div>
+            {ignoreDays ? <p className="text-xs text-muted-foreground">{tx("作为例外接受：期限内同一问题不再上报，到期后重新检测，仍存在就重新打开。建议在备注里写明原因。可在「白名单」页提前结束。", "Accepted as an exception: the same finding is not reported until then; afterwards it is checked again and reopens if still there. Note the reason. End it early on the Whitelist tab.")}</p> : null}
           </> : <Button variant="outline" onClick={() => void setStatus("open")} disabled={!!busy}><RotateCcw className="h-4 w-4" />{tx("重新打开", "Reopen")}</Button>}
           {event.rule === "clamav.detection" || event.rule === "webshell.file" ? <div className="rounded-xl border p-3">
             <p className="mb-2 text-xs font-medium text-muted-foreground">{tx("文件处置", "File action")}</p>

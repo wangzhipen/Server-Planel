@@ -33,7 +33,7 @@ function record(value: unknown): JsonRecord {
 export function fixKindOf(event: Pick<SecurityEvent, "rule" | "hostId" | "sourceIp" | "evidence">): FixKind {
   const rule = event.rule || "";
   if (rule === "vuln.advisory" || rule === "vuln.updates") return "patch";
-  if (rule.startsWith("ssh.") && rule !== "ssh.failed_logins" && !rule.startsWith("ssh.known.")) return event.hostId ? "ssh" : "manual";
+  if (rule.startsWith("ssh.") && rule !== "ssh.failed_logins" && rule !== "ssh.weak_key" && !rule.startsWith("ssh.known.")) return event.hostId ? "ssh" : "manual";
   if (rule.startsWith("hardening.") || rule.startsWith("lynis.")) return event.hostId ? "hardening" : "manual";
   if (rule.startsWith("fw.")) return event.hostId ? "firewall" : "manual";
   if ((rule === "clamav.detection" || rule === "webshell.file") && !event.evidence?.quarantine) return "quarantine";

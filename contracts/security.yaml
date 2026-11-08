@@ -81,6 +81,21 @@ routes:
     path: /api/v8/security/agents
     response: V8SecurityAgentVersions
     permission: admin
+  - name: security.exceptions
+    method: GET
+    path: /api/v8/security/exceptions
+    response: V8SecurityExceptions
+    permission: admin
+  - name: security.exceptionEnd
+    method: DELETE
+    path: /api/v8/security/exceptions/{eventId}
+    response: V8Result
+    permission: admin
+  - name: security.sshKeys
+    method: GET
+    path: /api/v8/security/ssh-keys
+    response: V8SecuritySSHKeys
+    permission: admin
   - name: security.policies
     method: GET
     path: /api/v8/security/policies/{kind}
@@ -219,6 +234,7 @@ schema:
     fields:
       status: string
       note: string?
+      days: integer?
   V8SecurityWhitelist:
     fields:
       success: boolean
@@ -351,6 +367,14 @@ schema:
       success: boolean
       site: object?
       message: string?
+  V8SecurityExceptions:
+    fields:
+      success: boolean
+      exceptions: object[]
+  V8SecuritySSHKeys:
+    fields:
+      success: boolean
+      audit: object
   V8SecurityAgentVersions:
     fields:
       success: boolean

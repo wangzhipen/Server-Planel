@@ -35,6 +35,8 @@ func RegisterSecurityRoutes(group *gin.RouterGroup, handler *SecurityHandler) {
 	group.GET(generated.GinPath("security.event"), handler.Event)
 	group.POST(generated.GinPath("security.eventStatus"), handler.SetStatus)
 	group.GET(generated.GinPath("security.whitelist"), handler.Whitelist)
+	group.GET(generated.GinPath("security.exceptions"), handler.Exceptions)
+	group.DELETE(generated.GinPath("security.exceptionEnd"), handler.EndException)
 	group.POST(generated.GinPath("security.whitelistAdd"), handler.AddWhitelist)
 	group.DELETE(generated.GinPath("security.whitelistDelete"), handler.DeleteWhitelist)
 	group.GET(generated.GinPath("security.tools"), handler.Tools)
@@ -42,6 +44,7 @@ func RegisterSecurityRoutes(group *gin.RouterGroup, handler *SecurityHandler) {
 	group.GET(generated.GinPath("security.policies"), handler.Policies)
 	group.GET(generated.GinPath("security.resources"), handler.Resources)
 	group.GET(generated.GinPath("security.agents"), handler.AgentVersions)
+	group.GET(generated.GinPath("security.sshKeys"), handler.SSHKeys)
 	group.POST(generated.GinPath("security.speedtest"), handler.SpeedTest)
 	group.POST(generated.GinPath("security.siteOptimize"), handler.OptimizeSite)
 	group.GET(generated.GinPath("security.tamper"), handler.Tamper)
@@ -240,6 +243,7 @@ func (h *SecurityHandler) SetStatus(c *gin.Context) {
 	var input struct {
 		Status string `json:"status"`
 		Note   string `json:"note"`
+		Days   int    `json:"days"` // ignore: accept the finding for this many days
 	}
 	if err := c.ShouldBindJSON(&input); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
@@ -249,13 +253,38 @@ func (h *SecurityHandler) SetStatus(c *gin.Context) {
 	if by == "" {
 		by = principal.ID
 	}
-	event, err := h.service.SetStatus(c.Request.Context(), c.Param("eventId"), security.Status(input.Status), by, input.Note)
+	event, err := h.service.SetStatus(c.Request.Context(), c.Param("eventId"), security.Status(input.Status), by, input.Note, input.Days)
 	if err != nil {
 		writeSecurityError(c, err)
 		return
 	}
-	h.record(c, principal, "security.event."+input.Status, event.HostID, event.ID, event.Title)
+	message := event.Title
+	if input.Days > 0 {
+		message += " (exception " + strconv.Itoa(input.Days) + "d)"
+	}
+	h.record(c, principal, "security.event."+input.Status, event.HostID, event.ID, message)
 	c.JSON(http.StatusOK, gin.H{"success": true, "event": event})
+}
+
+func (h *SecurityHandler) Exceptions(c *gin.Context) {
+	if _, ok := h.ready(c); !ok {
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "exceptions": h.service.Exceptions(c.Request.Context())})
+}
+
+func (h *SecurityHandler) EndException(c *gin.Context) {
+	principal, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	item, err := h.service.EndException(c.Request.Context(), c.Param("eventId"))
+	if err != nil {
+		writeSecurityError(c, err)
+		return
+	}
+	h.record(c, principal, "security.exception.end", item.HostID, item.EventID, item.Title)
+	c.JSON(http.StatusOK, gin.H{"success": true})
 }
 
 func (h *SecurityHandler) Whitelist(c *gin.Context) {

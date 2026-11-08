@@ -15,7 +15,7 @@ func TestBuildReportAndWeeklyPush(t *testing.T) {
 	_, _, _ = service.Record(ctx, Event{Rule: "ssh.failed_logins", Title: "SSH 登录失败次数异常：1.2.3.4", Severity: Medium, HostID: "h1", SourceIP: "1.2.3.4"})
 	_, _, _ = service.Record(ctx, Event{Rule: "ssh.failed_logins", Title: "SSH 登录失败次数异常：5.6.7.8", Severity: Medium, HostID: "h1", SourceIP: "5.6.7.8", Fingerprint: "other"})
 	critical, _, _ := service.Record(ctx, Event{Rule: "int.revshell", Title: "疑似反弹 Shell：bash", Severity: Critical, HostID: "h1"})
-	_, _ = service.SetStatus(ctx, old.ID, Resolved, "admin", "")
+	_, _ = service.SetStatus(ctx, old.ID, Resolved, "admin", "", 0)
 
 	report, err := service.BuildReport(ctx, 7)
 	if err != nil {

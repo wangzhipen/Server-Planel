@@ -544,7 +544,7 @@ func (s *Service) FileAction(ctx context.Context, eventID, action, by string) (E
 	if action == "restore" {
 		status = Open
 	}
-	return s.SetStatus(ctx, event.ID, status, by, note)
+	return s.SetStatus(ctx, event.ID, status, by, note, 0)
 }
 
 // killEventProcess ends the process a suspicious-process event points at
@@ -583,7 +583,7 @@ func (s *Service) killEventProcess(ctx context.Context, event Event, by string) 
 	if err := s.Store.Touch(ctx, event); err != nil {
 		return Event{}, err
 	}
-	return s.SetStatus(ctx, event.ID, Resolved, by, "已结束进程 PID "+event.Evidence["pid"]+"；请继续排查它的启动方式 / process ended")
+	return s.SetStatus(ctx, event.ID, Resolved, by, "已结束进程 PID "+event.Evidence["pid"]+"；请继续排查它的启动方式 / process ended", 0)
 }
 
 // Start runs the background loop: collect finished scans, watch fail2ban

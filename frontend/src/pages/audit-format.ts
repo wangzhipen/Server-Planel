@@ -56,7 +56,7 @@ const verbs: Record<string, Pair> = {
   "check.create": ["新建检查", "create check"], "check.update": ["修改检查", "update check"], "check.delete": ["删除检查", "delete check"], "settings.update": ["修改设置", "update settings"],
   "status_page.create": ["新建状态页", "create status page"], "status_page.delete": ["删除状态页", "delete status page"],
   "relay.complete": ["中转完成", "relay done"], resume: ["续传", "resume"],
-  "event.ignored": ["忽略事件", "ignore event"], "event.open": ["重新打开事件", "reopen event"], "event.resolved": ["处理事件", "resolve event"],
+  "event.ignored": ["忽略事件", "ignore event"], "exception.end": ["结束限期例外", "end exception"], "event.open": ["重新打开事件", "reopen event"], "event.resolved": ["处理事件", "resolve event"],
   "file.purge": ["删除隔离文件", "purge file"], "file.quarantine": ["隔离文件", "quarantine file"],
   "guard.block": ["封禁 IP", "block IP"], "guard.unblock": ["解封 IP", "unblock IP"], "guard.close": ["关闭防护", "guard off"], "guard.monitor": ["监控模式", "monitor mode"],
   "policy.save": ["保存策略", "save policy"], "tamper.enable": ["开启防篡改", "enable tamper guard"], "tamper.disable": ["关闭防篡改", "disable tamper guard"], "tamper.unlock": ["临时解锁", "unlock"],
