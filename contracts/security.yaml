@@ -76,6 +76,27 @@ routes:
     request: V8SecurityTamperInput
     response: V8SecurityTamperResult
     permission: admin
+  - name: security.isolations
+    method: GET
+    path: /api/v8/security/isolation
+    response: V8SecurityIsolations
+    permission: admin
+  - name: security.isolation
+    method: GET
+    path: /api/v8/security/hosts/{hostId}/isolation
+    response: V8SecurityIsolation
+    permission: admin
+  - name: security.isolate
+    method: POST
+    path: /api/v8/security/hosts/{hostId}/isolation
+    request: V8SecurityIsolateInput
+    response: V8SecurityIsolation
+    permission: admin
+  - name: security.unisolate
+    method: DELETE
+    path: /api/v8/security/hosts/{hostId}/isolation
+    response: V8SecurityIsolation
+    permission: admin
   - name: security.agents
     method: GET
     path: /api/v8/security/agents
@@ -380,6 +401,19 @@ schema:
     fields:
       success: boolean
       audit: object
+  V8SecurityIsolations:
+    fields:
+      success: boolean
+      items: object[]
+  V8SecurityIsolation:
+    fields:
+      success: boolean
+      isolation: object
+  V8SecurityIsolateInput:
+    fields:
+      keep: string[]?
+      note: string?
+      confirm: boolean
   V8SecurityCIS:
     fields:
       success: boolean

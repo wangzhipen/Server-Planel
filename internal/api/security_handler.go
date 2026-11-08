@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
 
 	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
@@ -50,6 +51,10 @@ func RegisterSecurityRoutes(group *gin.RouterGroup, handler *SecurityHandler) {
 	group.POST(generated.GinPath("security.siteOptimize"), handler.OptimizeSite)
 	group.GET(generated.GinPath("security.tamper"), handler.Tamper)
 	group.POST(generated.GinPath("security.tamperAction"), handler.TamperAction)
+	group.GET(generated.GinPath("security.isolations"), handler.Isolations)
+	group.GET(generated.GinPath("security.isolation"), handler.IsolationStatus)
+	group.POST(generated.GinPath("security.isolate"), handler.Isolate)
+	group.DELETE(generated.GinPath("security.unisolate"), handler.Unisolate)
 	group.POST(generated.GinPath("security.policySave"), handler.SavePolicy)
 	group.GET(generated.GinPath("security.policyPreview"), handler.PreviewPolicy)
 	group.GET(generated.GinPath("security.components"), handler.Components)
@@ -102,6 +107,8 @@ func writeSecurityError(c *gin.Context, err error) {
 		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": err.Error()})
 	case errors.Is(err, security.ErrInvalid):
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
+	case errors.Is(err, security.ErrIsolation):
+		c.JSON(http.StatusBadGateway, gin.H{"success": false, "message": err.Error()})
 	case errors.Is(err, security.ErrBusy), errors.Is(err, security.ErrProtected), errors.Is(err, security.ErrAgentCurrent), errors.Is(err, security.ErrAgentOffline):
 		c.JSON(http.StatusConflict, gin.H{"success": false, "message": err.Error()})
 	case errors.Is(err, security.ErrToolAbsent), errors.Is(err, security.ErrGuardUnavailable), errors.Is(err, security.ErrNoRoot):
@@ -286,6 +293,69 @@ func (h *SecurityHandler) EndException(c *gin.Context) {
 	}
 	h.record(c, principal, "security.exception.end", item.HostID, item.EventID, item.Title)
 	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+// Isolations lists the hosts the panel last left isolated.
+func (h *SecurityHandler) Isolations(c *gin.Context) {
+	if _, ok := h.ready(c); !ok {
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "items": h.service.Isolations(c.Request.Context())})
+}
+
+// IsolationStatus asks the host whether it is isolated now.
+func (h *SecurityHandler) IsolationStatus(c *gin.Context) {
+	if _, ok := h.ready(c); !ok {
+		return
+	}
+	state, err := h.service.IsolationStatus(c.Request.Context(), c.Param("hostId"))
+	if err != nil {
+		writeSecurityError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "isolation": state})
+}
+
+// Isolate cuts a host off the network except for the panel.
+func (h *SecurityHandler) Isolate(c *gin.Context) {
+	principal, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		Keep    []string `json:"keep"`
+		Note    string   `json:"note"`
+		Confirm bool     `json:"confirm"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil || !input.Confirm {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "isolating a host needs confirm: true"})
+		return
+	}
+	hostID := c.Param("hostId")
+	state, err := h.service.Isolate(c.Request.Context(), hostID, input.Keep, input.Note, principal.Username)
+	if err != nil {
+		audit.RecordBestEffort(c.Request.Context(), h.audit, audit.Event{UserID: principal.ID, Username: principal.Username, Role: principal.Role, Action: "security.host.isolate", HostID: hostID, Target: hostID, Outcome: "failure", Message: err.Error()})
+		writeSecurityError(c, err)
+		return
+	}
+	h.record(c, principal, "security.host.isolate", hostID, state.HostName, "keep="+strings.Join(state.Allowed, ",")+" "+state.Note)
+	c.JSON(http.StatusOK, gin.H{"success": true, "isolation": state})
+}
+
+// Unisolate lifts a host's isolation.
+func (h *SecurityHandler) Unisolate(c *gin.Context) {
+	principal, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	hostID := c.Param("hostId")
+	state, err := h.service.Unisolate(c.Request.Context(), hostID, principal.Username)
+	if err != nil {
+		writeSecurityError(c, err)
+		return
+	}
+	h.record(c, principal, "security.host.unisolate", hostID, state.HostName, "")
+	c.JSON(http.StatusOK, gin.H{"success": true, "isolation": state})
 }
 
 func (h *SecurityHandler) Whitelist(c *gin.Context) {

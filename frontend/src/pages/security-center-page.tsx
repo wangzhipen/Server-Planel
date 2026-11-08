@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 import { SecurityHostPanel, SecuritySettingsPanel } from "@/pages/security-host-panel";
 import { SSHKeyAuditPanel } from "@/pages/security-sshkeys";
 import { CISGapPanel } from "@/pages/security-cis";
+import { IsolatedHostsBanner } from "@/pages/security-isolation";
 import { ExceptionsCard } from "@/pages/security-exceptions";
 import { ComponentsPanel, FleetPanel, useStateLabels, type HostPosture } from "@/pages/security-fleet";
 import { PolicyPanel } from "@/pages/security-policy";
@@ -128,6 +129,7 @@ export function SecurityCenterPage() {
           <Button variant="outline" onClick={refresh}><RefreshCw className="h-4 w-4" />{tx("刷新", "Refresh")}</Button>
         </PageBarActions>
       </div>
+      <IsolatedHostsBanner refreshKey={refreshKey} onOpenHost={(id) => { setTab("fleet"); setOpenHost(id); }} />
       <OverviewCards overview={overview.data} loading={overview.loading} error={overview.error} hostLabel={hostLabel} onOpenHost={(id) => { setTab("fleet"); setOpenHost(id); }} />
       <div className="-mx-1 flex gap-1 overflow-x-auto border-b px-1 [scrollbar-width:none]" role="tablist">
         {([["fixes", tx("待修复", "To fix")], ["fleet", tx("主机安全", "Hosts")], ["events", tx("安全事件", "Events")], ["keys", tx("SSH 公钥", "SSH keys")], ["cis", tx("合规基线", "CIS baseline")], ["report", tx("安全报告", "Reports")], ["policies", tx("策略管理", "Policies")], ["components", tx("组件管理", "Components")], ["whitelist", tx("白名单", "Whitelist")], ["settings", tx("防护设置", "Settings")]] as const).map(([key, label]) => (

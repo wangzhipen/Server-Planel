@@ -21,6 +21,7 @@ import { TamperOverviewCard } from "@/pages/security-site";
 import { DeepChecksCard, GuardCard } from "@/pages/security-guard";
 import { WindowsSecurityCard } from "@/pages/security-windows";
 import { LoadFailed } from "@/components/load-failed";
+import { IsolationCard } from "@/pages/security-isolation";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -65,7 +66,7 @@ function HostView({ hostId, onChanged }: { hostId: string; onChanged: () => void
   const hosts = useV8Query((signal) => v8Api.listHosts({ signal }), [], { passSignal: true, dedupKey: "hosts-list" });
   const host = hosts.data?.hosts.find((item) => item.id === hostId);
   if (!hosts.data) return <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" />;
-  return /windows/i.test(String(host?.os || "")) ? <WindowsProtection hostId={hostId} onChanged={onChanged} /> : <HostProtection hostId={hostId} onChanged={onChanged} />;
+  return /windows/i.test(String(host?.os || "")) ? <WindowsProtection hostId={hostId} onChanged={onChanged} /> : <HostProtection hostId={hostId} hostName={String(host?.name || "")} onChanged={onChanged} />;
 }
 
 function WindowsProtection({ hostId, onChanged }: { hostId: string; onChanged: () => void }) {
@@ -105,7 +106,7 @@ function WindowsProtection({ hostId, onChanged }: { hostId: string; onChanged: (
   );
 }
 
-function HostProtection({ hostId, onChanged }: { hostId: string; onChanged: () => void }) {
+function HostProtection({ hostId, hostName, onChanged }: { hostId: string; hostName: string; onChanged: () => void }) {
   const { tx, t } = useI18n();
   const { toast } = useToast();
   const [tick, setTick] = useState(0);
@@ -190,6 +191,7 @@ function HostProtection({ hostId, onChanged }: { hostId: string; onChanged: () =
       {jobs.error && !jobs.data ? <LoadFailed onRetry={jobs.reload} /> : <RecentScans jobs={jobs.data} />}
       </> : null}
       {section === "protect" ? <>
+      <IsolationCard hostId={hostId} hostName={hostName} onChanged={onChanged} />
       <GuardCard hostId={hostId} tick={tick} onChanged={refresh} />
       <div className="grid gap-4 xl:grid-cols-2">
         <BanCard hostId={hostId} tick={tick} tools={data} onInstall={() => void install("fail2ban", "fail2ban")} installing={installingTool === "fail2ban"} onChanged={refresh} />

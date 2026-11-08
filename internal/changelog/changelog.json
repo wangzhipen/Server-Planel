@@ -1,5 +1,12 @@
 [
   {
+    "release": 335,
+    "date": "2026-11-09",
+    "items": [
+      {"area": "panel", "zh": "一键隔离主机：怀疑主机被入侵时，除面板和你保留的地址外断开所有进出连接（含已建立的连接、IPv6 与容器流量），DNS 照常；生效后面板立即重连确认，连不上时主机 2 分钟内自动恢复；可随时解除，重启也会解除；隔离中的主机在安全中心顶部列出，隔离与解除记入审计并标为敏感操作", "en": "Isolate a host: when you suspect a compromise, every connection in and out stops (established ones, IPv6 and containers too) except the panel and addresses you keep, while DNS still works; the panel reconnects at once to confirm, and the host restores itself within 2 minutes if it cannot; lift it any time, and a reboot lifts it too; isolated hosts are listed at the top of Security, and isolating or lifting is audited as sensitive"}
+    ]
+  },
+  {
     "release": 334,
     "date": "2026-11-09",
     "items": [
