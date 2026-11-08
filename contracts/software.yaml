@@ -128,6 +128,28 @@ routes:
     path: /api/v8/hosts/{hostId}/processes/{pid}
     response: V8ProcessDetail
     permission: admin
+  - name: network.firewallHits
+    method: GET
+    path: /api/v8/hosts/{hostId}/network/firewall-hits
+    response: V8FirewallHits
+    permission: admin
+  - name: network.speedtest
+    method: POST
+    path: /api/v8/hosts/{hostId}/network/speedtest
+    request: V8SpeedTestRequest
+    response: V8SpeedTestResult
+    permission: admin
+  - name: network.speedHistory
+    method: GET
+    path: /api/v8/hosts/{hostId}/network/speedtest
+    response: V8SpeedHistory
+    permission: admin
+  - name: network.dnsCompare
+    method: POST
+    path: /api/v8/hosts/{hostId}/network/dns-compare
+    request: V8DNSCompareRequest
+    response: V8DNSCompareResult
+    permission: admin
   - name: services.policy.save
     method: PUT
     path: /api/v8/hosts/{hostId}/services/{serviceName}/policy
@@ -135,6 +157,32 @@ routes:
     response: V8ServiceUnitResult
     permission: admin
 schema:
+  V8FirewallHits:
+    fields:
+      success: boolean
+      hits: object[]
+      policies: object[]
+  V8SpeedTestRequest:
+    fields:
+      url: string
+  V8SpeedTestResult:
+    fields:
+      success: boolean
+      result: object
+  V8SpeedHistory:
+    fields:
+      success: boolean
+      results: object[]
+  V8DNSCompareRequest:
+    fields:
+      name: string
+      type: string?
+  V8DNSCompareResult:
+    fields:
+      success: boolean
+      answers: object[]
+      host: string[]
+      hostError: string?
   V8ProcessTree:
     fields:
       success: boolean

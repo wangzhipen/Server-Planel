@@ -56,6 +56,19 @@ func clip(value string, limit int) string {
 	return value
 }
 
+// marker finds a line the script printed starting with name and returns
+// the rest of it. Only a line start counts: a host reached through an
+// interactive shell echoes the script back, and there the markers sit in
+// the middle of "|| { echo ..." lines.
+func marker(output, name string) (string, bool) {
+	for _, line := range strings.Split(output, "\n") {
+		if line = strings.TrimLeft(line, "\r"); strings.HasPrefix(line, name) {
+			return strings.TrimSpace(line[len(name):]), true
+		}
+	}
+	return "", false
+}
+
 // run fails on a non-zero exit and turns "__FAILED__ reason" into the error.
 func (s *Service) run(ctx context.Context, user hosts.User, hostID, script string, timeout time.Duration) (string, error) {
 	if s == nil || s.Run == nil {
@@ -65,11 +78,11 @@ func (s *Service) run(ctx context.Context, user hosts.User, hostID, script strin
 	if err != nil {
 		return output, err
 	}
-	if index := strings.Index(output, "__FAILED__"); index >= 0 {
-		return output, errors.New(strings.TrimSpace(strings.SplitN(output[index+len("__FAILED__"):], "\n", 2)[0]))
+	if reason, found := marker(output, "__FAILED__"); found {
+		return output, errors.New(reason)
 	}
-	if index := strings.Index(output, "__UNSUPPORTED__"); index >= 0 {
-		return output, fmt.Errorf("%w: %s", ErrUnsupported, strings.TrimSpace(strings.SplitN(output[index+len("__UNSUPPORTED__"):], "\n", 2)[0]))
+	if reason, found := marker(output, "__UNSUPPORTED__"); found {
+		return output, fmt.Errorf("%w: %s", ErrUnsupported, reason)
 	}
 	if code != 0 {
 		return output, fmt.Errorf("exit %d: %s", code, clip(output, 600))

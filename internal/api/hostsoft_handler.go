@@ -41,6 +41,10 @@ func RegisterHostSoftRoutes(group *gin.RouterGroup, handler *HostSoftHandler) {
 	group.PUT(generated.GinPath("services.unit.save"), handler.SaveUnit)
 	group.PUT(generated.GinPath("services.policy.save"), handler.SavePolicy)
 	group.GET(generated.GinPath("processes.tree"), handler.ProcessTree)
+	group.GET(generated.GinPath("network.firewallHits"), handler.FirewallHits)
+	group.POST(generated.GinPath("network.speedtest"), handler.SpeedTest)
+	group.GET(generated.GinPath("network.speedHistory"), handler.SpeedHistory)
+	group.POST(generated.GinPath("network.dnsCompare"), handler.DNSCompare)
 	group.GET(generated.GinPath("processes.detail"), handler.Process)
 }
 
@@ -113,6 +117,89 @@ func (h *HostSoftHandler) SaveUnit(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "result": result})
+}
+
+// FirewallHits lists the firewall rules with their packet counters.
+func (h *HostSoftHandler) FirewallHits(c *gin.Context) {
+	_, user, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	hits, policies, err := h.service.FirewallHits(c.Request.Context(), user, c.Param("hostId"))
+	if err != nil {
+		writeHostSoftError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "hits": hits, "policies": policies})
+}
+
+// SpeedTest downloads from a URL on the host and records the speed.
+func (h *HostSoftHandler) SpeedTest(c *gin.Context) {
+	principal, user, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		URL string `json:"url"`
+	}
+	if c.ShouldBindJSON(&input) != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
+		return
+	}
+	result, err := h.service.SpeedTest(c.Request.Context(), user, c.Param("hostId"), input.URL)
+	h.record(c, principal, "network.speedtest", input.URL, err)
+	if err != nil {
+		writeHostSoftError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "result": result})
+}
+
+// SpeedHistory returns the host's past bandwidth tests.
+func (h *HostSoftHandler) SpeedHistory(c *gin.Context) {
+	_, user, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	results, err := h.service.SpeedHistory(c.Request.Context(), user, c.Param("hostId"))
+	if err != nil {
+		writeHostSoftError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "results": results})
+}
+
+// DNSCompare resolves a name with public resolvers (from the panel) and
+// with the host's own resolver.
+func (h *HostSoftHandler) DNSCompare(c *gin.Context) {
+	_, user, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		Name string `json:"name"`
+		Type string `json:"type"`
+	}
+	if c.ShouldBindJSON(&input) != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
+		return
+	}
+	answers, err := hostsoft.DNSCompare(c.Request.Context(), input.Name, input.Type)
+	if err != nil {
+		writeHostSoftError(c, err)
+		return
+	}
+	response := gin.H{"success": true, "answers": answers, "host": []string{}}
+	// The host's resolver answers addresses only.
+	if kind := strings.ToUpper(strings.TrimSpace(input.Type)); kind == "" || kind == "A" || kind == "AAAA" {
+		records, hostErr := h.service.HostResolve(c.Request.Context(), user, c.Param("hostId"), input.Name)
+		if hostErr != nil {
+			response["hostError"] = hostErr.Error()
+		} else {
+			response["host"] = records
+		}
+	}
+	c.JSON(http.StatusOK, gin.H(response))
 }
 
 // SavePolicy sets the restart policy and resource limits.

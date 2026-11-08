@@ -77,6 +77,7 @@ import { MenuItem, MenuSeparator, Popover } from "@/components/ui/popover";
 import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
 import { DnsView, InterfacesView, RawOutput, RoutesView, TableFilter } from "@/pages/network-views";
 import { ProcessDetailDialog, ProcessTree } from "@/pages/process-detail";
+import { DnsCompare, FirewallHits, NetworkTrends, SpeedTest } from "@/pages/network-depth";
 
 type JsonRecord = Record<string, unknown>;
 export type ReadyProps = {
@@ -1074,6 +1075,13 @@ function NetworkOutputPage({
           {area === "network" ? <>
             <NetworkToolsPanel hostId={state.hostId} enabled={state.ready} />
             <FirewallPanel hostId={state.hostId} enabled={state.ready} />
+            {state.hostId && state.ready && <NetworkTrends hostId={state.hostId} />}
+            {/* Counters, resolver comparison and speed tests run Linux tools on the host. */}
+            {state.hostId && state.ready && !/windows/i.test(state.host?.os || "") && <>
+              <FirewallHits hostId={state.hostId} />
+              <DnsCompare hostId={state.hostId} />
+              <SpeedTest hostId={state.hostId} />
+            </>}
           </> : null}
           </>
         );

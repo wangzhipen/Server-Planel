@@ -36,6 +36,35 @@ const BACKENDS: Record<string, [string, string]> = {
   nftables: ["nftables（面板暂不管理）", "nftables (not managed by the panel)"], none: ["未启用主机防火墙", "No host firewall"],
 };
 
+type FirewallTemplate = { id: string; zh: string; en: string; rules: Array<{ port: string; proto?: "tcp" | "udp"; internal?: boolean }> };
+
+/** Common rule sets; database ports are limited to private networks. */
+export const FIREWALL_TEMPLATES: FirewallTemplate[] = [
+  { id: "web", zh: "网站（80、443）", en: "Website (80, 443)", rules: [{ port: "80" }, { port: "443" }, { port: "443", proto: "udp" }] },
+  { id: "ssh", zh: "SSH（22）", en: "SSH (22)", rules: [{ port: "22" }] },
+  { id: "mysql", zh: "MySQL（3306，仅内网）", en: "MySQL (3306, private networks)", rules: [{ port: "3306", internal: true }] },
+  { id: "postgres", zh: "PostgreSQL（5432，仅内网）", en: "PostgreSQL (5432, private networks)", rules: [{ port: "5432", internal: true }] },
+  { id: "redis", zh: "Redis（6379，仅内网）", en: "Redis (6379, private networks)", rules: [{ port: "6379", internal: true }] },
+  { id: "mail", zh: "邮件（25、465、587、993）", en: "Mail (25, 465, 587, 993)", rules: [{ port: "25" }, { port: "465" }, { port: "587" }, { port: "993" }] },
+  { id: "k8s", zh: "Kubernetes 节点（6443、10250，仅内网）", en: "Kubernetes node (6443, 10250, private networks)", rules: [{ port: "6443", internal: true }, { port: "10250", internal: true }] },
+  { id: "dns", zh: "DNS 服务（53）", en: "DNS server (53)", rules: [{ port: "53" }, { port: "53", proto: "udp" }] },
+];
+
+const PRIVATE_NETWORKS = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"];
+
+/** Adds a template's rules, skipping ones the policy already has. */
+export function addTemplate(rules: FirewallPolicyRule[], template: FirewallTemplate, tx: (zh: string, en: string) => string): FirewallPolicyRule[] {
+  const next = [...rules];
+  const note = tx(template.zh, template.en);
+  for (const rule of template.rules) {
+    for (const source of rule.internal ? PRIVATE_NETWORKS : [""]) {
+      const item: FirewallPolicyRule = { port: rule.port, proto: rule.proto || "tcp", source, action: "allow", enabled: true, note };
+      if (next.length < 100 && !next.some((existing) => existing.port === item.port && existing.proto === item.proto && existing.source === item.source && existing.action === item.action)) next.push(item);
+    }
+  }
+  return next;
+}
+
 /** Rule list editor for a firewall policy version. */
 export function FirewallRulesEditor({ value, onChange }: { value: FirewallPolicy; onChange: (next: FirewallPolicy) => void }) {
   const { tx } = useI18n();
@@ -60,7 +89,13 @@ export function FirewallRulesEditor({ value, onChange }: { value: FirewallPolicy
           <Button size="icon" variant="ghost" onClick={() => onChange({ rules: rules.filter((_, at) => at !== index) })} aria-label={tx("删除规则", "Delete rule")}><Trash2 className="h-4 w-4" /></Button>
         </div>
       ))}
-      <Button size="sm" variant="outline" onClick={() => onChange({ rules: [...rules, { port: "", proto: "tcp", source: "", action: "allow", enabled: true, note: "" }] })} disabled={rules.length >= 100}><Plus className="h-4 w-4" />{tx("添加规则", "Add rule")}</Button>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="outline" onClick={() => onChange({ rules: [...rules, { port: "", proto: "tcp", source: "", action: "allow", enabled: true, note: "" }] })} disabled={rules.length >= 100}><Plus className="h-4 w-4" />{tx("添加规则", "Add rule")}</Button>
+        <select className={input} value="" aria-label={tx("从模板添加", "Add from a template")} disabled={rules.length >= 100} onChange={(event) => { const template = FIREWALL_TEMPLATES.find((item) => item.id === event.target.value); if (template) onChange({ rules: addTemplate(rules, template, tx) }); }}>
+          <option value="">{tx("从模板添加…", "Add from a template…")}</option>
+          {FIREWALL_TEMPLATES.map((item) => <option key={item.id} value={item.id}>{tx(item.zh, item.en)}</option>)}
+        </select>
+      </div>
       <p className="text-xs text-muted-foreground">{tx("「关闭」只撤销对应的放行规则，不会添加拒绝规则；停用的规则保留在版本中但不下发。关闭 SSH 端口且没有其他放行时，SSH 直连主机会被阻止下发。", "\"Close\" removes the matching allow rule; it does not add a deny rule. Disabled rules stay in the version but are not applied. Closing the SSH port without another allowance is refused on hosts the panel reaches over SSH.")}</p>
     </div>
   );

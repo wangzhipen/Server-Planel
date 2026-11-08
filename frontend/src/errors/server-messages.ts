@@ -5,6 +5,10 @@
 
 export const SERVER_MESSAGES: Array<[string, string]> = [
   ["PID 无效", "Invalid PID"],
+  ["测速地址无效，需为 http(s) 网址", "Invalid test URL; use an http(s) address"],
+  ["这台主机没有 curl", "This host has no curl"],
+  ["测速没有返回结果", "The speed test returned no result"],
+  ["域名或记录类型无效", "Invalid name or record type"],
   ["服务名称无效", "Invalid service name"],
   ["只能编辑 .service 单元", "Only .service units can be edited"],
   ["重启策略无效", "Invalid restart policy"],

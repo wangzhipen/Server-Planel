@@ -67,7 +67,14 @@ func (s *Service) Tree(ctx context.Context, user hosts.User, hostID string) ([]T
 	if err != nil {
 		return nil, err
 	}
-	return parseTree(output), nil
+	// The list holds the shell running this script too; leave it out.
+	items := []TreeProcess{}
+	for _, item := range parseTree(output) {
+		if !strings.Contains(item.Command, "__UNSUPPORTED__ 这台主机没有 ps") {
+			items = append(items, item)
+		}
+	}
+	return items, nil
 }
 
 // Socket is a listening port or a connection.
