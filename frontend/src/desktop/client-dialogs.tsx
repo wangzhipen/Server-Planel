@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import { useNativeEvent, useNativeState, type ClientSettings, type LockSettings } from "@/desktop/native";
 import { isProxyAddress } from "@/desktop/panel-connection";
 import { openUpdateDialog } from "@/desktop/update-dialog";
+import { ForwardsDialog } from "@/desktop/forwards-dialog";
 
 function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
@@ -200,7 +201,8 @@ export function updateText(update: { state: string; version?: string; downloadFa
 
 export function ClientSettingsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const { tx } = useI18n();
-  const { settings, update } = useNativeState();
+  const { settings, update, forwards } = useNativeState();
+  const [forwardsOpen, setForwardsOpen] = useState(false);
   const version = window.__SP_DESKTOP__?.version || "";
   const closeChoices: Array<[ClientSettings["closeAction"], string]> = [["ask", tx("每次询问", "Ask each time")], ["tray", tx("隐藏到托盘", "Hide to tray")], ["quit", tx("退出程序", "Quit")]];
   return (
@@ -256,6 +258,10 @@ export function ClientSettingsDialog({ open, onOpenChange }: { open: boolean; on
 
           <h3 className="dt-section-title">{tx("网络", "Network")}</h3>
           <ProxyRow value={settings.proxy} />
+          <Row label={tx("端口转发", "Port forwarding")} hint={forwards.length ? tx("{on} 个开启，共 {n} 个", "{on} of {n} on", { on: forwards.filter((item) => item.enabled).length, n: forwards.length }) : tx("把主机上的数据库等端口映射到本机，本地工具直接连", "Map a database or other port on a host to this computer for local tools")}>
+            <Button size="sm" variant="outline" onClick={() => setForwardsOpen(true)}>{tx("管理", "Manage")}</Button>
+          </Row>
+          <ForwardsDialog open={forwardsOpen} onOpenChange={setForwardsOpen} />
 
           <h3 className="dt-section-title">{tx("关于", "About")}</h3>
           <Row label={`Server Panel ${version}`} hint={updateText(update, tx)}>

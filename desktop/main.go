@@ -217,6 +217,7 @@ func (a *App) run(background bool, args []string) {
 	}
 	a.locked = a.config.Lock.Locked
 	a.updater.start()
+	a.startForwards()
 	a.watchNetwork()
 	a.watchAway()
 	a.scheduleJumpList()

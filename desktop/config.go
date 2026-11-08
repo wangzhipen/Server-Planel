@@ -97,6 +97,8 @@ type Config struct {
 	// Downloads at once, and their shared speed limit in KB/s (0 is none).
 	DownloadConcurrency int `json:"downloadConcurrency,omitempty"`
 	DownloadRateKB      int `json:"downloadRateKB,omitempty"`
+	// Local ports forwarded to hosts through the panel.
+	Forwards []Forward `json:"forwards,omitempty"`
 }
 
 // RecentPage is a page of a panel opened lately, offered again from the taskbar.

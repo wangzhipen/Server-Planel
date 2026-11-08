@@ -333,9 +333,11 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterSiteSSLRoutes(gateway.API(), v8api.NewSiteSSLHandler(s.services.SiteSSL, s.services.Audit))
 	v8api.RegisterHostSoftRoutes(gateway.API(), v8api.NewHostSoftHandler(newHostSoft(s.services.HostExec), s.services.Audit))
 	v8api.RegisterCronLogRoutes(gateway.API(), v8api.NewCronLogHandler(s.services.CronLogs, s.services.Audit, s.services.DockerStats))
-	if s.services.Settings != nil {
-		v8api.RegisterAIPromptRoutes(gateway.API(), v8api.NewAIPromptsHandler(&aiprompts.Service{Store: s.services.Settings.Store}, s.services.Audit))
+	prompts := &aiprompts.Service{}
+	if s.services.Settings != nil && s.services.Settings.Store != nil {
+		prompts.Store = s.services.Settings.Store
 	}
+	v8api.RegisterAIPromptRoutes(gateway.API(), v8api.NewAIPromptsHandler(prompts, s.services.Audit))
 	v8api.RegisterGitDeployRoutes(gateway.API(), v8api.NewGitDeployHandler(s.services.GitDeploy, s.services.Audit, func(user hosts.User, hostID string) error {
 		if s.services.Hosts == nil {
 			return errors.New("hosts are unavailable")
@@ -398,6 +400,8 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	gateway.WebSocket("/vmlab/instances/:instanceId/console", s.v8WebSocketGuard(&vmlabConsoleHandler{Service: s.services.VMLab, Audit: s.services.Audit, Sessions: newVMLabConsoleLimiter(4, 32)}))
 	// Container terminals are authorized per cluster by the K8s service and
 	// the cluster's RBAC, not by host.
+	// One TCP connection per socket, from a port the Windows client listens on.
+	gateway.WebSocket("/forward", s.v8WebSocketGuard(&tcpForwardHandler{server: s}))
 	gateway.WebSocket("/k8s/clusters/:clusterId/terminal", s.v8WebSocketGuard(&k8sTerminalHandler{Service: s.services.K8s}))
 	if s.services.Terminal != nil && s.services.HostConnections != nil && s.services.AgentTunnel != nil && s.services.AgentSessions != nil {
 		gateway.WebSocket("/terminal", s.v8WebSocketGuard(&hostWebSocket{Auth: s.services.Auth, Connections: s.services.HostConnections, Direct: s.services.Terminal, Agent: browserHandler, Purpose: string(agentsession.Shell)}))

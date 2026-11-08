@@ -84,6 +84,7 @@ func (w *Window) pushState() {
 		"update":     a.updater.status(),
 		"locked":     a.locked,
 		"mini":       w.mini(),
+		"forwards":   a.forwardsState(w.panelID),
 		"settings": map[string]any{
 			"closeAction": a.config.CloseAction, "autostart": autostartEnabled(), "notify": a.config.Notify,
 			"hotkey": a.config.Hotkey, "hotkeyShow": a.config.HotkeyShow, "hotkeyPalette": a.config.HotkeyPalette, "hotkeyDrop": a.config.HotkeyDrop,
@@ -148,6 +149,9 @@ func (w *Window) onMessage(message, source string) {
 		Dir       string     `json:"dir"`
 		Retry     string     `json:"retry"`
 		Ack       string     `json:"ack"`
+		Forward   *Forward   `json:"forward"`
+		Multimon  bool       `json:"multimon"`
+		Drives    bool       `json:"drives"`
 		Critical  int        `json:"critical"`
 	}
 	if json.Unmarshal([]byte(message), &m) != nil {
@@ -312,7 +316,16 @@ func (w *Window) onMessage(message, source string) {
 		ui(func() { a.openWindow(panel, "", newWindowID(), true) })
 	case "mstsc":
 		if mstscTarget.MatchString(m.Address) {
-			if err := exec.Command("mstsc.exe", "/v:"+m.Address).Start(); err != nil {
+			args := []string{"/v:" + m.Address}
+			if m.Multimon || m.Drives {
+				// Monitors and drives are only settable in a connection file.
+				if path, err := writeRDPFile(m.Address, m.Multimon, m.Drives); err == nil {
+					args = []string{path}
+				} else {
+					logf("mstsc file: %v", err)
+				}
+			}
+			if err := exec.Command("mstsc.exe", args...).Start(); err != nil {
 				logf("mstsc: %v", err)
 			}
 		}
@@ -406,6 +419,21 @@ func (w *Window) onMessage(message, source string) {
 		if a.locked {
 			ui(a.signOutEverywhere)
 		}
+	case "forwardSave":
+		if m.Forward != nil {
+			item, panel := *m.Forward, w.panelID
+			ui(func() {
+				if !a.saveForward(panel, item) {
+					w.emit(map[string]any{"t": "forwardRejected"})
+				}
+			})
+		}
+	case "forwardDelete":
+		panel, id := w.panelID, m.ID
+		ui(func() { a.deleteForward(panel, id) })
+	case "forwardToggle":
+		panel, id, on := w.panelID, m.ID, m.On
+		ui(func() { a.toggleForward(panel, id, on) })
 	case "openMini":
 		panel := w.panel
 		ui(func() { a.openMini(panel) })

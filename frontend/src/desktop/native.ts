@@ -30,7 +30,11 @@ export type NativeState = {
   locked: boolean;
   /** This window is the mini monitor. */
   mini: boolean;
+  /** Local ports forwarded to hosts of this window's panel. */
+  forwards: ForwardState[];
 };
+/** One forward: 127.0.0.1:localPort here to port on the host (or target on its network). */
+export type ForwardState = { id: string; hostId: string; hostName?: string; name?: string; target?: string; port: number; localPort: number; enabled: boolean; listening: boolean; active: number; total: number; error: string };
 export type NativeEvent = { t: string } & Record<string, unknown>;
 
 const initial: NativeState = {
@@ -46,6 +50,7 @@ const initial: NativeState = {
   update: { state: "idle" },
   locked: false,
   mini: false,
+  forwards: [],
   settings: { closeAction: "ask", autostart: false, notify: true, hotkey: true, hotkeyShow: "Ctrl+Alt+P", hotkeyPalette: "Ctrl+Alt+K", hotkeyDrop: "Ctrl+F12", hotkeyFailed: [], zoom: 1, updateChannel: "stable", prevVersion: "", proxy: "", mutedUntil: 0, lock: { enabled: false, idleMinutes: 15, withWindows: true }, miniHosts: null, downloadConcurrency: 3, downloadRateKB: 0 },
 };
 

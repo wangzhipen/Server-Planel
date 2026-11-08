@@ -588,3 +588,41 @@ func TestUpdateNotesCoverTheVersionsBetween(t *testing.T) {
 		t.Fatal("releaseOf")
 	}
 }
+
+func TestValidForward(t *testing.T) {
+	good := Forward{ID: "f1", HostID: "host-1", Port: 3306}
+	if err := validForward(good); err != nil {
+		t.Fatal(err)
+	}
+	for name, item := range map[string]Forward{
+		"no host":      {ID: "f1", Port: 3306},
+		"port":         {ID: "f1", HostID: "h", Port: 0},
+		"high port":    {ID: "f1", HostID: "h", Port: 70000},
+		"local low":    {ID: "f1", HostID: "h", Port: 22, LocalPort: 80},
+		"target name":  {ID: "f1", HostID: "h", Port: 22, Target: "evil.example.com"},
+		"target space": {ID: "f1", HostID: "h", Port: 22, Target: "10.0.0.1 x"},
+		"id":           {ID: "../x", HostID: "h", Port: 22},
+	} {
+		if validForward(item) == nil {
+			t.Fatalf("%s accepted", name)
+		}
+	}
+	if validForward(Forward{ID: "f2", HostID: "h", Port: 5432, Target: "10.0.0.8", LocalPort: 15432}) != nil {
+		t.Fatal("a private target and a high local port are fine")
+	}
+}
+
+func TestRDPFile(t *testing.T) {
+	text := rdpFileText("127.0.0.1:13389", true, true)
+	for _, want := range []string{"full address:s:127.0.0.1:13389\r\n", "use multimon:i:1", "drivestoredirect:s:*"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("missing %q in %q", want, text)
+		}
+	}
+	if strings.Contains(rdpFileText("10.0.0.1", false, false), "multimon") {
+		t.Fatal("multimon without asking")
+	}
+	if _, err := writeRDPFile("evil\r\nalternate shell:s:cmd", false, false); err == nil {
+		t.Fatal("an address with new lines must be refused")
+	}
+}

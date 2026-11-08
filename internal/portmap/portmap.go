@@ -203,6 +203,10 @@ func parseCIDR(value string) (netip.Prefix, error) {
 	return prefix.Masked(), err
 }
 
+// ClassifyTarget is the target policy for any forward through a host: the
+// address to dial, and whether it is on the host's LAN.
+func ClassifyTarget(value string) (string, bool, error) { return classifyTarget(value) }
+
 // classifyTarget accepts loopback (served on the host itself) and private
 // addresses (the host's LAN); everything else would turn the Panel into an
 // open egress proxy.

@@ -1,5 +1,14 @@
 [
   {
+    "release": 329,
+    "date": "2026-11-08",
+    "items": [
+      {"area": "client", "zh": "端口转发：把主机上的数据库等端口映射到本机 127.0.0.1，经面板转发，Navicat 等本地工具可以直接连；一键开关，可导出和导入配置", "en": "Port forwarding: map a database or other port on a host to 127.0.0.1 on this computer through the panel, so local tools such as Navicat connect directly; switch each on or off, export and import the settings"},
+      {"area": "client", "zh": "经面板转发用 Windows 远程桌面打开主机，这台电脑不能直连主机时也能用；可选使用所有显示器、映射本机磁盘", "en": "Open a host in Windows Remote Desktop through the panel, even when this computer cannot reach it; optionally use all monitors and share local drives"},
+      {"area": "panel", "zh": "AI 提示词列表在新对话中改为向下展开，不再被遮住", "en": "The AI prompt list opens downward in a new chat instead of being cut off"}
+    ]
+  },
+  {
     "release": 328,
     "date": "2026-11-08",
     "items": [
