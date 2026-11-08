@@ -197,6 +197,8 @@ func (h *BackupHandler) DownloadArtifact(c *gin.Context) {
 		contentType, extension = "application/zip", ".zip"
 	} else if item.Format == "sql" {
 		contentType, extension = "application/sql", ".sql"
+	} else if item.Format == "tar.gz" || item.Format == "tar.dedup" {
+		contentType, extension = "application/gzip", ".tar.gz"
 	}
 	c.Header("Content-Type", contentType)
 	c.Header("Content-Disposition", `attachment; filename="`+item.ID+extension+`"`)
@@ -581,7 +583,7 @@ func (h *BackupHandler) Storage(c *gin.Context) {
 }
 
 func sourceFromInput(input generated.V8BackupSource) backupcenter.Source {
-	return backupcenter.Source{ID: input.ID, Kind: backupcenter.SourceKind(input.Kind), HostID: input.HostID, Name: input.Name, Path: input.Path, Engine: input.Engine, Port: input.Port, Database: input.Database, CredentialID: input.CredentialId, ApplicationInstanceID: input.ApplicationInstanceId, Includes: input.Includes, Excludes: input.Excludes}
+	return backupcenter.Source{ID: input.ID, Kind: backupcenter.SourceKind(input.Kind), HostID: input.HostID, Name: input.Name, Path: input.Path, Engine: input.Engine, Port: input.Port, Database: input.Database, CredentialID: input.CredentialId, ApplicationInstanceID: input.ApplicationInstanceId, Includes: input.Includes, Excludes: input.Excludes, Dedup: input.Dedup}
 }
 func mapBackupArtifact(item backupcenter.Artifact) gin.H {
 	return gin.H{"id": item.ID, "name": item.Name, "source": mapBackupSource(item.Source), "hostId": item.HostID, "policyId": item.PolicyID, "storageId": item.StorageID, "format": item.Format, "size": item.Size, "checksum": item.Checksum, "createdAt": item.CreatedAt.UTC().Format(timeFormat), "expiresAt": optionalTime(item.ExpiresAt), "state": item.State, "verification": item.Verification, "manifestVersion": item.ManifestVersion, "metadata": item.Metadata, "locked": item.Locked}
@@ -652,7 +654,7 @@ func mapBackupStorage(items []backupcenter.Storage) []gin.H {
 		// Root is an internal filesystem path. Exposing it to every authenticated
 		// user leaks server layout and can aid path targeting; operations use the
 		// storage id and never require this value in the browser.
-		result = append(result, gin.H{"id": item.ID, "name": item.Name, "kind": item.Kind, "usedBytes": item.UsedBytes, "freeBytes": item.FreeBytes, "artifactCount": item.ArtifactCount, "writable": item.Writable, "enabled": item.Enabled})
+		result = append(result, gin.H{"id": item.ID, "name": item.Name, "kind": item.Kind, "usedBytes": item.UsedBytes, "dedupBytes": item.DedupBytes, "dedupLogicalBytes": item.DedupLogicalBytes, "freeBytes": item.FreeBytes, "artifactCount": item.ArtifactCount, "writable": item.Writable, "enabled": item.Enabled})
 	}
 	return result
 }
@@ -661,7 +663,7 @@ func mapBackupStorage(items []backupcenter.Storage) []gin.H {
 // source paths and include/exclude globs are execution metadata and must not be
 // sent to a general authenticated browser response.
 func mapBackupSource(item backupcenter.Source) gin.H {
-	return gin.H{"id": item.ID, "kind": item.Kind, "hostId": item.HostID, "name": item.Name, "engine": item.Engine, "port": item.Port, "database": item.Database, "applicationInstanceId": item.ApplicationInstanceID}
+	return gin.H{"id": item.ID, "kind": item.Kind, "hostId": item.HostID, "name": item.Name, "engine": item.Engine, "port": item.Port, "database": item.Database, "applicationInstanceId": item.ApplicationInstanceID, "dedup": item.Dedup}
 }
 func mapBackupTask(item taskcenter.Task) gin.H {
 	if item.ID == "" {

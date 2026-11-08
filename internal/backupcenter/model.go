@@ -149,6 +149,8 @@ type Source struct {
 	ApplicationInstanceID string     `json:"applicationInstanceId,omitempty"`
 	Includes              []string   `json:"includes,omitempty"`
 	Excludes              []string   `json:"excludes,omitempty"`
+	// Dedup keeps host-directory backups as chunks shared between runs.
+	Dedup bool `json:"dedup,omitempty"`
 }
 
 type Storage struct {
@@ -159,8 +161,12 @@ type Storage struct {
 	UsedBytes     int64       `json:"usedBytes"`
 	FreeBytes     int64       `json:"freeBytes"`
 	ArtifactCount int         `json:"artifactCount"`
-	Writable      bool        `json:"writable"`
-	Enabled       bool        `json:"enabled"`
+	// DedupBytes is the chunk store on disk; DedupLogicalBytes is what the
+	// deduplicated backups in it would take as separate archives.
+	DedupBytes        int64 `json:"dedupBytes"`
+	DedupLogicalBytes int64 `json:"dedupLogicalBytes"`
+	Writable          bool  `json:"writable"`
+	Enabled           bool  `json:"enabled"`
 }
 
 type Artifact struct {

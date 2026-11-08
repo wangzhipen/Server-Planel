@@ -1,5 +1,12 @@
 [
   {
+    "release": 342,
+    "date": "2026-11-09",
+    "items": [
+      {"area": "panel", "zh": "主机目录备份新增「去重存储」选项（手动备份和备份策略都可勾选）：备份按内容切成数据块，和之前任何一次备份相同的块只存一份，日常备份基本不变的目录几乎不再额外占用空间；校验会逐块核对并重建整个归档，恢复、下载和异地副本仍是完整的归档，从异地取回时自动重新入库；删除归档后无人引用的数据块会被清理；去重失败时自动按普通归档保存并注明原因；归档详情显示数据块数、新增块和实际新增大小，存储页显示去重占用和节省的空间", "en": "Host directory backups get a Deduplicated storage option (in manual backups and policies): the archive is cut into content-defined chunks and a chunk already kept by any earlier backup is stored once, so nightly backups of a mostly unchanged directory take almost no extra space; verification checks every chunk and rebuilds the whole archive, restores, downloads and offsite copies are still whole archives, and a copy fetched back from offsite goes back into the chunk store; chunks no archive uses any more are removed after deletions; if deduplication fails the backup is kept as a plain archive with the reason noted; archive details show chunks, new chunks and the bytes actually added, and the storage tab shows the chunk store against the space it stands in for"}
+    ]
+  },
+  {
     "release": 341,
     "date": "2026-11-09",
     "items": [

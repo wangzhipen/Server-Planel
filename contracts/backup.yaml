@@ -229,6 +229,7 @@ schema:
       applicationInstanceId: string
       includes: string[]
       excludes: string[]
+      dedup: boolean?
   V8BackupArtifact:
     fields:
       id: string
@@ -405,6 +406,8 @@ schema:
       kind: string
       root: string
       usedBytes: integer
+      dedupBytes: integer?
+      dedupLogicalBytes: integer?
       freeBytes: integer
       artifactCount: integer
       writable: boolean

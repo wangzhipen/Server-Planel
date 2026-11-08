@@ -654,7 +654,11 @@ func (o *Offsite) FetchArtifactWithPassphrase(ctx context.Context, actor hosts.U
 		free = storageFreeBytes
 	}
 	if _, err := os.Stat(path); err == nil {
-		if sum, _, err := sha256FileContext(ctx, path); err == nil && sum == artifact.Checksum {
+		if artifact.Format == dedupFormat {
+			if verifyDedupContext(ctx, path, artifact.Checksum) == nil {
+				return artifact, nil
+			}
+		} else if sum, _, err := sha256FileContext(ctx, path); err == nil && sum == artifact.Checksum {
 			return artifact, nil
 		}
 	}
@@ -731,7 +735,12 @@ func (o *Offsite) FetchArtifactWithPassphrase(ctx context.Context, actor hosts.U
 	if err := ctx.Err(); err != nil {
 		return Artifact{}, err
 	}
-	if err := os.Rename(temp, path); err != nil {
+	if artifact.Format == dedupFormat {
+		// Put the fetched tar back into the chunk store.
+		if err := dedupFetched(ctx, temp, path, artifact.Checksum); err != nil {
+			return Artifact{}, err
+		}
+	} else if err := os.Rename(temp, path); err != nil {
 		_ = os.Remove(temp)
 		return Artifact{}, err
 	}
@@ -837,6 +846,9 @@ func artifactRemoteKey(item Artifact, encrypt bool) string {
 		name = "backup"
 	}
 	format := strings.Trim(unsafeKey.ReplaceAllString(item.Format, ""), ".")
+	if item.Format == dedupFormat {
+		format = "tar"
+	}
 	if format == "" {
 		format = "bin"
 	}
@@ -1153,6 +1165,7 @@ func (o *Offsite) upload(ctx context.Context, target OffsiteTarget, secret offsi
 func (o *Offsite) send(ctx context.Context, target OffsiteTarget, secret offsiteSecret, store objstore.Store, item OffsiteCopy, byID map[string]Artifact, beforePublish ...func() error) (int64, error) {
 	var path string
 	var err error
+	dedup := false
 	switch item.Kind {
 	case copyArtifact:
 		artifact, ok := byID[item.Ref]
@@ -1160,6 +1173,7 @@ func (o *Offsite) send(ctx context.Context, target OffsiteTarget, secret offsite
 			return 0, ErrNotFound
 		}
 		path, err = o.Center.artifactFile(ctx, artifact)
+		dedup = artifact.Format == dedupFormat
 	case copyPanel:
 		if o.Panel == nil {
 			return 0, ErrUnavailable
@@ -1171,20 +1185,34 @@ func (o *Offsite) send(ctx context.Context, target OffsiteTarget, secret offsite
 	if err != nil {
 		return 0, err
 	}
-	file, err := os.Open(path)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return 0, fmt.Errorf("%w: the local file is gone", ErrNotFound)
+	var local io.Reader
+	if dedup {
+		// The copy holds the rebuilt tar, so it restores without the chunks.
+		reader, openErr := openDedup(ctx, path)
+		if openErr != nil {
+			if errors.Is(openErr, os.ErrNotExist) {
+				return 0, fmt.Errorf("%w: the local file is gone", ErrNotFound)
+			}
+			return 0, openErr
 		}
-		return 0, err
+		local = reader
+	} else {
+		file, openErr := os.Open(path)
+		if openErr != nil {
+			if errors.Is(openErr, os.ErrNotExist) {
+				return 0, fmt.Errorf("%w: the local file is gone", ErrNotFound)
+			}
+			return 0, openErr
+		}
+		defer file.Close()
+		local = file
 	}
-	defer file.Close()
 	writer, err := store.Create(ctx, item.RemoteKey)
 	if err != nil {
 		return 0, err
 	}
 	counter := &countingWriter{w: writer}
-	source := &contextReader{ctx: ctx, reader: file}
+	source := &contextReader{ctx: ctx, reader: local}
 	if item.Encrypted {
 		passphrase, keyErr := copyPassphrase(secret, item)
 		if keyErr != nil {

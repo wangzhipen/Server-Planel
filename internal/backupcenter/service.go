@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -982,6 +983,28 @@ func (s *Service) runBackupTask(ctx context.Context, actor hosts.User, job Backu
 	if err = s.backupCancellationRequested(job); err != nil {
 		return err
 	}
+	if job.Source.Dedup && remoteFilesSource(job.Source) && format == "tar.gz" {
+		result, dedupErr := dedupArchive(ctx, item.Path, finalPath)
+		if dedupErr != nil && ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if metadata == nil {
+			metadata = map[string]string{}
+		}
+		if dedupErr != nil {
+			// The plain archive is still a good backup; keep it.
+			metadata["dedupError"] = safeError(dedupErr)
+		} else {
+			metadata["archiveBytes"] = strconv.FormatInt(size, 10)
+			metadata["dedupChunks"] = strconv.Itoa(result.Chunks)
+			metadata["dedupNewChunks"] = strconv.Itoa(result.NewChunks)
+			metadata["dedupStoredBytes"] = strconv.FormatInt(result.StoredBytes, 10)
+			_ = os.Remove(item.Path)
+			renamed = true
+			item.Format, item.Size, item.Checksum, item.Metadata = dedupFormat, result.Size, result.SHA256, metadata
+			return finish(nil)
+		}
+	}
 	if err = os.Rename(item.Path, finalPath); err != nil {
 		return err
 	}
@@ -1101,6 +1124,9 @@ func remoteFilesError(err error) string {
 }
 
 func verifyArtifactContext(ctx context.Context, path, checksum, format string) error {
+	if format == dedupFormat {
+		return verifyDedupContext(ctx, path, checksum)
+	}
 	actual, _, err := sha256FileContext(ctx, path)
 	if err != nil {
 		return err
@@ -1579,6 +1605,9 @@ func (s *Service) DeleteArtifact(ctx context.Context, actor hosts.User, id strin
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
+	if item.Format == dedupFormat {
+		scheduleDedupCollection(root)
+	}
 	if deleter, ok := s.Repository.(lockedArtifactDeleter); ok {
 		if err := deleter.DeleteLockedArtifact(ctx, id); err != nil {
 			return err
@@ -1756,6 +1785,20 @@ func (s *Service) OpenArtifact(ctx context.Context, actor hosts.User, id string)
 		}
 		return nil, Artifact{}, err
 	}
+	if item.Format == dedupFormat {
+		// Hand out a rebuilt tar.gz; the name is gone once it is open, and
+		// where the system refuses that, chunk collection sweeps it later.
+		archive, cleanup, materializeErr := materializeArchive(ctx, Artifact{Path: path, Format: item.Format, Checksum: item.Checksum})
+		if materializeErr != nil {
+			return nil, Artifact{}, materializeErr
+		}
+		file, openErr := os.Open(archive)
+		cleanup()
+		if openErr != nil {
+			return nil, Artifact{}, openErr
+		}
+		return file, item, nil
+	}
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, Artifact{}, err
@@ -1852,11 +1895,21 @@ func (s *Service) listStorage(ctx context.Context, actor *hosts.User) ([]Storage
 		}
 	}
 	for i := range items {
+		dedup := false
 		for _, item := range artifacts {
 			if item.StorageID == items[i].ID {
 				items[i].ArtifactCount++
-				items[i].UsedBytes += item.Size
+				if item.Format == dedupFormat {
+					dedup = true
+					items[i].DedupLogicalBytes += item.Size
+				} else {
+					items[i].UsedBytes += item.Size
+				}
 			}
+		}
+		if dedup {
+			items[i].DedupBytes = dedupUsage(items[i].Root)
+			items[i].UsedBytes += items[i].DedupBytes
 		}
 		items[i].Writable = storageWritable(items[i].Root)
 		if free, known := storageFreeBytes(items[i].Root); known {

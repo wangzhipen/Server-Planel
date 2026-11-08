@@ -867,6 +867,15 @@ func (s *Service) runRestoreTask(ctx context.Context, actor hosts.User, job Rest
 	if err = s.updateRestore(&job, RestoreRestoring, "restoring", 50, CheckpointRestoreStarted, "写入恢复目标"); err != nil {
 		return err
 	}
+	archivePath := item.Path
+	if remoteFilesSource(item.Source) && item.Format == dedupFormat {
+		path, cleanup, materializeErr := materializeArchive(ctx, item)
+		if materializeErr != nil {
+			return materializeErr
+		}
+		defer cleanup()
+		archivePath = path
+	}
 	if item.Source.Kind == SourceDatabase {
 		if s.DatabaseExecutor == nil {
 			return ErrUnsupported
@@ -881,7 +890,7 @@ func (s *Service) runRestoreTask(ctx context.Context, actor hosts.User, job Rest
 		if s.FilesExecutor == nil {
 			return ErrUnsupported
 		}
-		err = s.FilesExecutor.Restore(ctx, actor, item.Source, item.Path, job.TargetPath)
+		err = s.FilesExecutor.Restore(ctx, actor, item.Source, archivePath, job.TargetPath)
 	} else {
 		err = restoreArchiveContext(ctx, item.Path, job.TargetPath, job.Force)
 	}
@@ -909,7 +918,7 @@ func (s *Service) runRestoreTask(ctx context.Context, actor hosts.User, job Rest
 	} else if item.Source.Kind == SourceApplication {
 		err = s.ApplicationExecutor.VerifyRestore(ctx, actor, item.Source)
 	} else if remoteFilesSource(item.Source) {
-		err = s.FilesExecutor.VerifyRestore(ctx, actor, item.Source, item.Path, job.TargetPath)
+		err = s.FilesExecutor.VerifyRestore(ctx, actor, item.Source, archivePath, job.TargetPath)
 	} else {
 		err = verifyRestoredTarget(item.Path, job.TargetPath)
 	}
