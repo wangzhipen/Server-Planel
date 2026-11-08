@@ -147,9 +147,10 @@ func (h *TopHistory) Rank(ctx context.Context, hostID, kind string, from, to tim
 	}
 	defer rows.Close()
 	type sum struct {
-		rank     TopRank
-		cpu, mem float64
-		moments  map[int64]bool
+		rank TopRank
+		// Each moment's total: several processes of one name (php-fpm
+		// workers) add up, for the averages and the peaks alike.
+		moments map[int64]*[2]float64
 	}
 	byName := map[string]*sum{}
 	moments := map[int64]bool{}
@@ -163,19 +164,16 @@ func (h *TopHistory) Rank(ctx context.Context, hostID, kind string, from, to tim
 		moments[at] = true
 		entry := byName[name]
 		if entry == nil {
-			entry = &sum{rank: TopRank{Name: name, User: user}, moments: map[int64]bool{}}
+			entry = &sum{rank: TopRank{Name: name, User: user}, moments: map[int64]*[2]float64{}}
 			byName[name] = entry
 		}
-		// Several processes of one name in one moment (php-fpm workers) add up.
-		entry.cpu += cpu
-		entry.mem += memory
-		entry.moments[at] = true
-		if cpu > entry.rank.MaxCPU {
-			entry.rank.MaxCPU, entry.rank.PeakAt = cpu, at
+		moment := entry.moments[at]
+		if moment == nil {
+			moment = &[2]float64{}
+			entry.moments[at] = moment
 		}
-		if memory > entry.rank.MaxMemory {
-			entry.rank.MaxMemory = memory
-		}
+		moment[0] += cpu
+		moment[1] += memory
 	}
 	if err := rows.Err(); err != nil {
 		return nil, 0, err
@@ -184,8 +182,18 @@ func (h *TopHistory) Rank(ctx context.Context, hostID, kind string, from, to tim
 	for _, entry := range byName {
 		// Averages are over the whole window: absent moments count as idle.
 		total := float64(len(moments))
-		entry.rank.AvgCPU = round2(entry.cpu / total)
-		entry.rank.AvgMemory = round2(entry.mem / total)
+		var cpu, memory float64
+		for at, moment := range entry.moments {
+			cpu += moment[0]
+			memory += moment[1]
+			if moment[0] > entry.rank.MaxCPU || (moment[0] == entry.rank.MaxCPU && at > entry.rank.PeakAt) {
+				entry.rank.MaxCPU, entry.rank.PeakAt = moment[0], at
+			}
+			entry.rank.MaxMemory = max(entry.rank.MaxMemory, moment[1])
+		}
+		entry.rank.MaxCPU, entry.rank.MaxMemory = round2(entry.rank.MaxCPU), round2(entry.rank.MaxMemory)
+		entry.rank.AvgCPU = round2(cpu / total)
+		entry.rank.AvgMemory = round2(memory / total)
 		entry.rank.Seen = round2(float64(len(entry.moments)) / total)
 		out = append(out, entry.rank)
 	}

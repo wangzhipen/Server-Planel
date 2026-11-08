@@ -46,8 +46,9 @@ func TestTopHistoryRanksAWindow(t *testing.T) {
 	if ranks[0].Name != "nginx" || ranks[0].AvgCPU != 20 || ranks[0].MaxCPU != 30 || ranks[0].PeakAt != now.Unix() || ranks[0].Seen != 1 {
 		t.Fatalf("nginx = %+v", ranks[0])
 	}
-	// Two workers in one moment add up; absent from the second moment, it averages half.
-	if ranks[1].Name != "php-fpm" || ranks[1].AvgCPU != 5 || ranks[1].AvgMemory != 4 || ranks[1].Seen != 0.5 {
+	// Two workers in one moment add up, peaks too; absent from the second
+	// moment, it averages half.
+	if ranks[1].Name != "php-fpm" || ranks[1].AvgCPU != 5 || ranks[1].MaxCPU != 10 || ranks[1].AvgMemory != 4 || ranks[1].MaxMemory != 8 || ranks[1].Seen != 0.5 {
 		t.Fatalf("php-fpm = %+v", ranks[1])
 	}
 	byMemory, _, _ := history.Rank(ctx, "h1", TopProcess, now.Add(-time.Hour), now, "memory", 10)

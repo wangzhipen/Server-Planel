@@ -318,7 +318,7 @@ func (c *PrometheusClient) QueryPanelBaselines(ctx context.Context, panelID, hos
 	if c == nil {
 		return nil, ErrPrometheusUnavailable
 	}
-	if hostID = strings.TrimSpace(hostID); hostID == "" || strings.ContainsAny(hostID, "\"\\x00\r\n") {
+	if hostID = strings.TrimSpace(hostID); hostID == "" || strings.ContainsAny(hostID, "\"\\\x00\r\n") {
 		return nil, errors.New("host ID contains invalid label characters")
 	}
 	out := []PanelBaseline{}

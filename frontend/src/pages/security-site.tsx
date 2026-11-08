@@ -63,7 +63,7 @@ export function SiteSpeedDialog({ hostId, site, open, onOpenChange }: { hostId: 
   };
   const optimize = async () => {
     const chosen = [...options];
-    const labels: Record<string, string> = { gzip: tx("开启 gzip 压缩", "Enable gzip"), headers: tx("添加安全响应头", "Add security headers"), server_tokens: tx("隐藏 nginx 版本号", "Hide the nginx version"), static_cache: tx("静态资源浏览器缓存 7 天", "Cache static files for 7 days") };
+    const labels: Record<string, string> = { gzip: tx("开启 gzip 压缩", "Enable gzip"), headers: tx("添加安全响应头", "Add security headers"), server_tokens: tx("隐藏 nginx 版本号", "Hide the nginx version"), static_cache: tx("静态资源浏览器缓存 7 天", "Cache static files for 7 days"), http2: tx("开启 HTTP/2", "Enable HTTP/2"), brotli: tx("开启 Brotli 压缩", "Enable Brotli compression") };
     if (!await confirm(`${chosen.map((key) => `• ${labels[key] || key}`).join("\n")}\n\n${tx("写入 /etc/nginx/server-panel.d/{slug}/optimize.conf，并在站点配置中引用；先备份，nginx -t 通过后才重载，失败自动恢复原配置。完成后自动重新测速对比。", "Written to /etc/nginx/server-panel.d/{slug}/optimize.conf and included by the site; backed up first, reloaded only after nginx -t passes, restored on failure. The site is re-tested afterwards.", { slug })}`, { title: tx("应用站点优化", "Apply optimisation"), confirmLabel: tx("应用", "Apply") })) return;
     setApplying(true);
     try {

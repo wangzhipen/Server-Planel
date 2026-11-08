@@ -246,14 +246,14 @@ func TestPanelBaselinesReadTheWeekBefore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	baselines, err := client.QueryPanelBaselines(context.Background(), "cpu_usage", "host-1", time.Unix(1700000000, 0))
+	baselines, err := client.QueryPanelBaselines(context.Background(), "cpu_usage", "host-6f8db80c-77ac-45cd-a427-19755db8ec68", time.Unix(1700000000, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(baselines) != 1 || baselines[0].Mean != 40 || baselines[0].Stddev != 5 || baselines[0].Name != "Busy" {
 		t.Fatalf("baselines %+v", baselines)
 	}
-	if len(queries) != 2 || !strings.Contains(queries[0], `[7d:5m]`) || !strings.Contains(queries[0], `host_id="host-1"`) {
+	if len(queries) != 2 || !strings.Contains(queries[0], `[7d:5m]`) || !strings.Contains(queries[0], `host_id="host-6f8db80c-77ac-45cd-a427-19755db8ec68"`) {
 		t.Fatalf("queries %v", queries)
 	}
 	if _, _, err := client.QueryCompare(context.Background(), "cpu_usage", nil, time.Now().Add(-time.Hour), time.Now()); err == nil {

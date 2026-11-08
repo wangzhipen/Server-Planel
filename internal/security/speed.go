@@ -435,6 +435,9 @@ func speedAdvice(report SpeedReport) (string, []SpeedAdvice) {
 			add("gzip", "warn", "页面未启用压缩", fmt.Sprintf("页面大小 %d 字节，未压缩传输。开启 gzip 通常可减少 60%%–80%% 的传输量。", panel.Median.Bytes), "gzip")
 		} else if headers["content-encoding"] != "" {
 			add("gzip", "good", "已启用压缩（"+headers["content-encoding"]+"）", "", "")
+			if headers["content-encoding"] == "gzip" {
+				add("brotli", "info", "可以改用 Brotli 压缩", "文本资源比 gzip 再小 15–25%，不支持的浏览器自动回落到 gzip（需要 nginx 装有 brotli 模块）。", "brotli")
+			}
 		}
 	}
 	if report.Static != nil && report.Static.Error == "" {
@@ -450,7 +453,7 @@ func speedAdvice(report SpeedReport) (string, []SpeedAdvice) {
 	}
 	if strings.HasPrefix(report.URL, "https://") {
 		if !strings.HasPrefix(panel.Median.Protocol, "HTTP/2") {
-			add("http2", "info", "未使用 HTTP/2", "HTTPS 站点开启 HTTP/2 可以复用连接、并行加载资源（需要在 listen 指令中加入 http2）。", "")
+			add("http2", "info", "未使用 HTTP/2", "HTTPS 站点开启 HTTP/2 可以复用连接、并行加载资源（一键修复需要 nginx 1.25.1 及以上）。", "http2")
 		}
 		if headers["strict-transport-security"] == "" {
 			add("hsts", "info", "未设置 HSTS", "确认全站可用 HTTPS 后，建议设置 Strict-Transport-Security。", "")
@@ -498,6 +501,12 @@ gzip_types text/plain text/css text/xml application/json application/javascript 
 add_header X-Frame-Options SAMEORIGIN always;
 add_header Referrer-Policy strict-origin-when-cross-origin always;`,
 	"server_tokens": `server_tokens off;`,
+	// http2 needs nginx 1.25.1 or later; brotli needs the ngx_brotli module.
+	// nginx -t rejects either where it is missing and the old file comes back.
+	"http2": `http2 on;`,
+	"brotli": `brotli on;
+brotli_comp_level 5;
+brotli_types text/plain text/css text/xml application/json application/javascript application/xml application/rss+xml image/svg+xml;`,
 	"static_cache": `location ~* \.(css|js|mjs|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf)$ {
     expires 7d;
     add_header Cache-Control "public";
@@ -589,6 +598,12 @@ func (s *Service) OptimizeSite(ctx context.Context, hostID, domain string, optio
 	message := strings.TrimSpace(output)
 	if index := strings.Index(message, "__FAILED__"); index >= 0 {
 		message = strings.TrimSpace(message[index+len("__FAILED__"):])
+	}
+	switch {
+	case strings.Contains(message, `unknown directive "http2"`):
+		message = "这台主机的 nginx 低于 1.25.1，不支持 HTTP/2 开关；请先升级 nginx"
+	case strings.Contains(message, `unknown directive "brotli`):
+		message = "这台主机的 nginx 没有 brotli 模块；可在软件中心安装带 brotli 的 nginx，或继续使用 gzip"
 	}
 	return "", errors.New("未应用，原配置已恢复：" + clip(message, 300))
 }
