@@ -10,6 +10,7 @@ import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
 import { formatBytes, formatTimestamp } from "@/lib/formatters";
 import { useSession } from "@/pages/k8s/k8s-data";
+import { RedisBigKeys } from "@/pages/redis-bigkeys";
 
 // password is only set for read-only accounts, which cannot store
 // credentials; it stays in this page's memory and is never saved.
@@ -57,7 +58,7 @@ export function RedisManager({ hostId }: { hostId: string }) {
   const [form, setForm] = useState({ host: "127.0.0.1", port: "6379", container: "", password: "" });
   const [connecting, setConnecting] = useState(false);
   const [info, setInfo] = useState<Info | null>(null);
-  const [tab, setTab] = useState<"keys" | "slow">("keys");
+  const [tab, setTab] = useState<"keys" | "slow" | "big">("keys");
   const [pattern, setPattern] = useState("*");
   const [keys, setKeys] = useState<Key[]>([]);
   const [cursor, setCursor] = useState("0");
@@ -268,7 +269,7 @@ export function RedisManager({ hostId }: { hostId: string }) {
         )}
         <div className="flex flex-wrap items-center gap-2">
           <span role="tablist" className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5 text-sm">
-            {(["keys", "slow"] as const).map((value) => <button key={value} type="button" role="tab" aria-selected={tab === value} onClick={() => { setTab(value); if (value === "slow") void loadSlow(); }} className={`h-7 rounded-md px-3 ${tab === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground"}`}>{value === "keys" ? tx("键", "Keys") : tx("慢查询", "Slow log")}</button>)}
+            {(["keys", "big", "slow"] as const).map((value) => <button key={value} type="button" role="tab" aria-selected={tab === value} onClick={() => { setTab(value); if (value === "slow") void loadSlow(); }} className={`h-7 rounded-md px-3 ${tab === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground"}`}>{value === "keys" ? tx("键", "Keys") : value === "big" ? tx("大键分析", "Big keys") : tx("慢查询", "Slow log")}</button>)}
           </span>
           {tab === "keys" && <>
             <select className={field} value={conn.db} onChange={(event) => { const next = { ...conn, db: Number(event.target.value) }; scope.current = { hostId, conn: next }; readSequence.current++; valueTarget.current = null; setSelected(""); setValue(null); setDraft(null); setConn(next); }} aria-label={tx("数据库", "Database")}>
@@ -330,6 +331,8 @@ export function RedisManager({ hostId }: { hostId: string }) {
               )}
             </div>
           </div>
+        ) : tab === "big" ? (
+          <RedisBigKeys call={(action, extra) => call(action, extra)} scopeKey={`${hostId}:${conn.host}:${conn.port}:${conn.container || ""}:${conn.db}`} onOpen={(name) => { setTab("keys"); void open(name); }} />
         ) : (
           <div className="overflow-x-auto rounded-md border">
             {!slow ? <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin text-muted-foreground" /> : !slow.length ? <p className="px-3 py-6 text-center text-sm text-muted-foreground">{tx("没有慢查询记录", "No slow queries recorded")}</p> : (

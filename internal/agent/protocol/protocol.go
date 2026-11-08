@@ -370,6 +370,10 @@ type DatabaseRequest struct {
 	Values      map[string]*string `json:"values,omitempty"`
 	Key         map[string]*string `json:"key,omitempty"`
 	Original    map[string]*string `json:"original,omitempty"`
+	// SQL is the SQL editor's one statement; ReadOnly runs it in a
+	// read-only session.
+	SQL      string `json:"sql,omitempty"`
+	ReadOnly bool   `json:"readOnly,omitempty"`
 }
 
 type DatabaseColumn struct {

@@ -101,6 +101,8 @@ func (h *RedisHandler) Handle(c *gin.Context) {
 		result, err = h.Redis.Get(ctx, actor, hostID, conn, input.Key)
 	case "slowlog":
 		result, err = h.Redis.SlowLog(ctx, actor, hostID, conn)
+	case "bigkeys":
+		result, err = h.Redis.BigKeys(ctx, actor, hostID, conn, input.Cursor, input.Pattern, input.Count)
 	case "delete", "expire", "set":
 		if actor.Role == "readonly" {
 			c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "read-only account"})

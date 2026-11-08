@@ -71,7 +71,7 @@ func (e *AgentExecutor) Execute(ctx context.Context, request protocol.DatabaseRe
 			if response.Error == "" {
 				response.Error = "database operation failed"
 			}
-			for _, classified := range []error{ErrUnavailable, ErrAuthentication, ErrConnection, ErrNotInstalled, ErrRowsUnsupported, ErrRowConflict, ErrResultTooLarge, ErrInvalid, ErrValueRejected} {
+			for _, classified := range []error{ErrSQLFailed, ErrSQLRejected, ErrUnavailable, ErrAuthentication, ErrConnection, ErrNotInstalled, ErrRowsUnsupported, ErrRowConflict, ErrResultTooLarge, ErrInvalid, ErrValueRejected} {
 				if response.Error == classified.Error() {
 					return response, classified
 				}
@@ -113,6 +113,21 @@ func (e *SSHExecutor) Execute(ctx context.Context, request protocol.DatabaseRequ
 		return protocol.DatabaseResponse{}, err
 	}
 	defer client.Close()
+	if request.Action == SQLAction {
+		environment := "MYSQL_PWD"
+		if NormalizeEngine(request.Engine) == "postgresql" {
+			environment = "PGPASSWORD"
+		}
+		command := SQLShellCommand(request)
+		out, err := client.RunWithEnv(ctx, command, map[string]string{environment: request.AdminPassword})
+		if err != nil && strings.Contains(strings.ToLower(err.Error()), "set environment") {
+			out, err = client.Run(ctx, "export "+environment+"="+shellQuote(request.AdminPassword)+"; "+command)
+		}
+		if err != nil {
+			return protocol.DatabaseResponse{}, ClassifySQLError(out + " " + err.Error())
+		}
+		return ParseSQLOutput(request, out), nil
+	}
 	if RowAction(request.Action) {
 		return ExecuteRows(request, func(sql string) (string, error) {
 			command := locateClientShell("DBC", "mysql") + `; "$DBC" --protocol=tcp --host=127.0.0.1 --port=` + fmt.Sprint(request.Port) + " --user=" + shellQuote(request.AdminUsername) + " --default-character-set=utf8mb4 --batch --raw --skip-column-names --execute=" + shellQuote(sql)

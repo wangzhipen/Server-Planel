@@ -18,6 +18,12 @@ routes:
     request: V8DatabaseDataRequest
     response: V8DatabaseResult
     permission: host-access
+  - name: database.sql
+    method: POST
+    path: /api/v8/hosts/{hostId}/database/sql
+    request: V8DatabaseSQLRequest
+    response: V8DatabaseResult
+    permission: admin
   - name: database.connection.test
     method: POST
     path: /api/v8/hosts/{hostId}/database/test
@@ -121,6 +127,15 @@ routes:
     response: V8RedisResult
     permission: host-access
 schema:
+  V8DatabaseSQLRequest:
+    fields:
+      engine: string
+      credentialId: string
+      port: integer?
+      database: string?
+      sql: string
+      readOnly: boolean
+      confirm: boolean?
   V8DatabaseConnectionSettings:
     fields:
       success: boolean

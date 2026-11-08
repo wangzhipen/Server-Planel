@@ -22,7 +22,7 @@ export function fileSafe(name: string): string {
   return name.replace(/[\\/:*?"<>|\s]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80) || "chart";
 }
 
-function save(blob: Blob, name: string) {
+export function save(blob: Blob, name: string) {
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
   link.download = name;

@@ -60,6 +60,7 @@ func RegisterDatabaseRoutes(group *gin.RouterGroup, handler *DatabaseHandler) {
 	group.GET(generated.GinPath("database.connection"), handler.Connection)
 	group.PUT(generated.GinPath("database.connection.save"), handler.Connection)
 	group.POST(generated.GinPath("database.data"), handler.Data)
+	group.POST(generated.GinPath("database.sql"), handler.SQL)
 	group.POST(generated.GinPath("database.connection.test"), handler.TestConnection)
 	group.GET(generated.GinPath("database.databases"), handler.ListDatabases)
 	group.GET(generated.GinPath("database.users"), handler.ListUsers)
@@ -137,6 +138,53 @@ func (h *DatabaseHandler) Data(c *gin.Context) {
 	}
 	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, gin.H{"success": true, "response": response, "source": source})
+}
+
+// SQL runs one statement from the SQL editor. Admins only: it is a real SQL
+// channel with the stored database credential. Reads run in a read-only
+// session; anything else is confirmed and recorded as a task.
+func (h *DatabaseHandler) SQL(c *gin.Context) {
+	actor, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	if actor.Role != "admin" {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "admin access required"})
+		return
+	}
+	var input generated.V8DatabaseSQLRequest
+	if c.ShouldBindJSON(&input) != nil {
+		h.writeError(c, databaseservice.ErrInvalid)
+		return
+	}
+	request, cleanup, err := h.requestFromInput(c.Request.Context(), generated.V8DatabaseRequest{Engine: input.Engine, Port: input.Port, CredentialId: input.CredentialId, Database: input.Database, Confirm: input.Confirm}, databaseservice.SQLAction, "")
+	if err != nil {
+		h.writeError(c, err)
+		return
+	}
+	defer cleanup()
+	request.SQL, request.ReadOnly = input.Sql, input.ReadOnly
+	if err = databaseservice.ValidateRequest(request, nil); err != nil {
+		h.writeError(c, err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 40*time.Second)
+	defer cancel()
+	c.Request = c.Request.WithContext(ctx)
+	started := time.Now()
+	var response protocol.DatabaseResponse
+	var source string
+	if request.ReadOnly {
+		response, source, err = h.service.Execute(ctx, actor, c.Param("hostId"), request)
+	} else {
+		response, source, _, err = h.execute(c, actor, c.Param("hostId"), databaseservice.SQLAction, request)
+	}
+	if err != nil {
+		h.writeError(c, err)
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	c.JSON(http.StatusOK, gin.H{"success": true, "response": response, "source": source, "milliseconds": time.Since(started).Milliseconds()})
 }
 
 // TestConnection checks request-scoped credentials through the same authorized
@@ -526,6 +574,14 @@ func (h *DatabaseHandler) writeError(c *gin.Context, err error) {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "database agent connection interrupted; reconnect and refresh data before retrying changes"})
 	case errors.Is(err, databaseservice.ErrValueRejected):
 		c.JSON(http.StatusUnprocessableEntity, gin.H{"success": false, "message": err.Error()})
+	case errors.Is(err, databaseservice.ErrSQLRejected), errors.Is(err, databaseservice.ErrSQLFailed):
+		message := "数据库拒绝了这条语句"
+		if _, reason, ok := strings.Cut(err.Error(), ": "); ok && reason != "" {
+			message = reason
+		}
+		c.JSON(http.StatusUnprocessableEntity, gin.H{"success": false, "message": message})
+	case errors.Is(err, databaseservice.ErrSQLUnsupported):
+		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "这台主机的 Agent 版本较旧，升级 Agent 后才能使用 SQL 编辑器"})
 	case errors.Is(err, databaseservice.ErrAuthentication):
 		c.JSON(http.StatusUnprocessableEntity, gin.H{"success": false, "message": "数据库认证失败：所选凭据的用户名或密码不对，或这个账号不允许从本机登录。请在凭据中填写正确的管理账号（root 没有密码时通常只能用本机 socket 登录，Agent 已自动尝试过 socket）"})
 	case errors.Is(err, databaseservice.ErrConnection):
@@ -560,6 +616,7 @@ func databaseTaskName(action string, request protocol.DatabaseRequest) string {
 		"update_user_password": "修改数据库用户密码", "grant": "授予数据库权限", "revoke": "撤销数据库权限", "backup": "备份数据库", "restore": "恢复数据库",
 		"ops_kill": "结束数据库连接", "ops_optimize": "优化数据表", "ops_analyze": "分析数据表", "ops_check": "检查数据表",
 		"data_insert": "新增数据行", "data_update": "修改数据行", "data_delete": "删除数据行",
+		"sql_run": "执行 SQL",
 	}
 	name := verbs[action]
 	if name == "" {
@@ -600,6 +657,11 @@ func databaseFailureReason(err error) string {
 		return "数据库拒绝了字段值：检查类型、必填字段和唯一键"
 	case errors.Is(err, databaseservice.ErrRowConflict):
 		return "数据已变化或不存在，请刷新后重试"
+	case errors.Is(err, databaseservice.ErrSQLFailed), errors.Is(err, databaseservice.ErrSQLRejected):
+		if _, reason, ok := strings.Cut(err.Error(), ": "); ok && reason != "" {
+			return reason
+		}
+		return "数据库拒绝了这条语句"
 	case errors.Is(err, hosts.ErrDenied), errors.Is(err, databaseservice.ErrDenied):
 		return "权限不足：没有这台主机的操作权限"
 	case errors.Is(err, databaseservice.ErrInvalid):

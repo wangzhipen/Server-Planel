@@ -14,6 +14,7 @@ import { HostAvailabilityNotice } from "@/components/host-availability-notice";
 import { DatabaseOps } from "@/pages/database-ops";
 import { RedisManager } from "@/pages/redis-manager";
 import { DatabaseDataBrowser } from "@/pages/database-data-browser";
+import { DatabaseSQL } from "@/pages/database-sql";
 import { GrantsEditor, PgGrantsEditor, PG_LEVELS, PRESETS } from "@/pages/database-grants";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -195,7 +196,9 @@ export function DatabaseManagementPage({
     setConnecting(false);
     return () => { connectionAttempt.current?.abort(); };
   }, [hostId, engine]);
-  const [tab, setTab] = useState<"databases" | "users" | "ops">("databases");
+  const [tab, setTab] = useState<"databases" | "users" | "ops" | "sql">("databases");
+  const session = useV8Query((signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true, dedupKey: "current-session" });
+  const isAdmin = session.data?.user?.role === "admin";
   const [newDatabase, setNewDatabase] = useState("");
   const [userDraft, setUserDraft] = useState({ name: "", password: "", database: "", permission: "ALL PRIVILEGES" });
   const [grantDraft, setGrantDraft] = useState({ database: "", permission: "ALL PRIVILEGES" });
@@ -428,13 +431,13 @@ export function DatabaseManagementPage({
           ) : (
             <div className="space-y-4">
               <div role="tablist" className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5">
-                {(engine === "mysql" ? ["databases", "users", "ops"] as const : ["databases", "users"] as const).map((value) => (
+                {(["databases", "users", ...(engine === "mysql" ? ["ops"] : []), ...(isAdmin ? ["sql"] : [])] as Array<typeof tab>).map((value) => (
                   <button key={value} type="button" role="tab" aria-selected={tab === value} onClick={() => setTab(value)} className={`h-8 rounded-md px-4 text-sm ${tab === value ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground"}`}>
-                    {value === "databases" ? tx("数据库 ({n})", "Databases ({n})", { n: userDatabases.length }) : value === "users" ? tx("用户 ({n})", "Users ({n})", { n: userRows.length }) : tx("运维与性能", "Operations")}
+                    {value === "databases" ? tx("数据库 ({n})", "Databases ({n})", { n: userDatabases.length }) : value === "users" ? tx("用户 ({n})", "Users ({n})", { n: userRows.length }) : value === "sql" ? tx("SQL 查询", "SQL") : tx("运维与性能", "Operations")}
                   </button>
                 ))}
               </div>
-              {tab === "ops" && engine === "mysql" ? <DatabaseOps hostId={hostId} query={query} base={{ engine: "mysql", port, credentialId }} /> : tab === "databases" ? (
+              {tab === "sql" && isAdmin ? <DatabaseSQL hostId={hostId} engine={engine} port={port} credentialId={credentialId} databases={userDatabases} /> : tab === "ops" && engine === "mysql" ? <DatabaseOps hostId={hostId} query={query} base={{ engine: "mysql", port, credentialId }} /> : tab === "databases" ? (
                 <>
                   <form className="flex flex-wrap items-center gap-2" onSubmit={(event) => { event.preventDefault(); void createDatabase(); }}>
                     <input className={`${inputClass} max-w-xs`} value={newDatabase} onChange={(event) => setNewDatabase(event.target.value)} placeholder={tx("新数据库名，例如 blog", "New database, e.g. blog")} />

@@ -67,6 +67,9 @@ func (s *Service) Execute(ctx context.Context, user hosts.User, hostID string, r
 		if request.Action == "data_tables" && !hasCapability(record.Identity.Capabilities, TablesCapability) {
 			return protocol.DatabaseResponse{}, "", ErrRowsUnsupported
 		}
+		if request.Action == SQLAction && !hasCapability(record.Identity.Capabilities, SQLCapability) {
+			return protocol.DatabaseResponse{}, "agent", ErrSQLUnsupported
+		}
 		if RowAction(request.Action) && !hasCapability(record.Identity.Capabilities, RowsCapability) {
 			return protocol.DatabaseResponse{}, "agent", ErrRowsUnsupported
 		}

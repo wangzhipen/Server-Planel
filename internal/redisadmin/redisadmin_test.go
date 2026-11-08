@@ -59,3 +59,17 @@ func TestScanAndValueReplies(t *testing.T) {
 		t.Fatalf("auth error %v", err)
 	}
 }
+
+func TestParseBigKeys(t *testing.T) {
+	page, err := parseBigKeys(`["17",[["a","string",10,72],["b","hash",500,9000],["c","string",3,0]]]`)
+	if err != nil || page.Cursor != "17" || page.Scanned != 3 || page.Keys[0].Name != "b" || page.Keys[2].Name != "c" ||
+		page.Types["string"].Keys != 2 || page.Types["string"].Bytes != 72 {
+		t.Fatalf("%+v %v", page, err)
+	}
+	if page, err = parseBigKeys(`["0",{}]`); err != nil || page.Scanned != 0 || page.Cursor != "0" {
+		t.Fatalf("empty %+v %v", page, err)
+	}
+	if _, err = parseBigKeys("ERR unknown"); err == nil {
+		t.Fatal("bad reply accepted")
+	}
+}

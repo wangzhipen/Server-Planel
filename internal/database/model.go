@@ -85,7 +85,7 @@ func SafeBackupPath(value string, roots []string) bool {
 }
 
 func ValidateRequest(request protocol.DatabaseRequest, backupRoots []string) error {
-	if _, ok := allowedActions[strings.ToLower(strings.TrimSpace(request.Action))]; !ok && !RowAction(request.Action) {
+	if _, ok := allowedActions[strings.ToLower(strings.TrimSpace(request.Action))]; !ok && !RowAction(request.Action) && request.Action != SQLAction {
 		return ErrInvalid
 	}
 	if NormalizeEngine(request.Engine) == "" {
@@ -101,6 +101,9 @@ func ValidateRequest(request protocol.DatabaseRequest, backupRoots []string) err
 	engine := NormalizeEngine(request.Engine)
 	if RowAction(action) {
 		return validateRows(request)
+	}
+	if action == SQLAction {
+		return validateSQL(request)
 	}
 	if engine == "postgresql" {
 		switch action {

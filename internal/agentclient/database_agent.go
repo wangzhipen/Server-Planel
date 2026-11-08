@@ -41,6 +41,14 @@ func runDatabaseRequest(ctx context.Context, request protocol.DatabaseRequest) p
 	if err := validateAgentDatabaseRequest(request); err != nil {
 		return protocol.DatabaseResponse{Error: "database request is invalid"}
 	}
+	if request.Action == databaseservice.SQLAction {
+		client, args := databaseservice.SQLCommand(request)
+		output, err := runDatabaseCommand(ctx, request.AdminPassword, append([]string{locateDatabaseClient(client)}, args...)...)
+		if err != nil {
+			return protocol.DatabaseResponse{Error: databaseservice.ClassifySQLError(output + " " + err.Error()).Error()}
+		}
+		return databaseservice.ParseSQLOutput(request, output)
+	}
 	if databaseservice.RowAction(request.Action) {
 		response, err := databaseservice.ExecuteRows(request, func(sql string) (string, error) {
 			client := "mysql"
