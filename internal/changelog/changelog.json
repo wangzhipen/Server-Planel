@@ -1,5 +1,14 @@
 [
   {
+    "release": 334,
+    "date": "2026-11-09",
+    "items": [
+      {"area": "panel", "zh": "安全中心新增「合规基线」：把已有的 SSH、系统加固、防火墙、fail2ban、完整性和安全更新检查对照 CIS 基线建议，按主机列出符合、差距和未检查项，差距按严重程度排列并可直达修复位置；可一键补齐只读检查，可打印或存为 PDF", "en": "Security has a CIS baseline tab: the existing SSH, hardening, firewall, fail2ban, integrity and update checks against CIS recommendations, per host as met, gap or not checked; gaps are ranked by severity and open where they are fixed; missing read-only checks run in one go, and the report prints or saves as PDF"},
+      {"area": "panel", "zh": "SSH 检查读取日志级别（LogLevel）", "en": "The SSH check reads LogLevel"},
+      {"area": "panel", "zh": "拨测 SLA 月报打印时只打印报告本身，不含侧栏和按钮，深色主题下也按白底打印", "en": "Printing the SLA report prints only the report, without the sidebar or buttons, on white even in the dark theme"}
+    ]
+  },
+  {
     "release": 333,
     "date": "2026-11-09",
     "items": [

@@ -16,7 +16,7 @@ import (
 // source address. Collection is read-only.
 
 const sshCollectScript = `echo __SSHD__
-sshd -T 2>/dev/null | grep -Ei '^(port|permitrootlogin|passwordauthentication|pubkeyauthentication|permitemptypasswords|maxauthtries|logingracetime|x11forwarding|allowusers|allowgroups|clientaliveinterval|kbdinteractiveauthentication|usepam) '
+sshd -T 2>/dev/null | grep -Ei '^(port|permitrootlogin|passwordauthentication|pubkeyauthentication|permitemptypasswords|maxauthtries|logingracetime|x11forwarding|allowusers|allowgroups|clientaliveinterval|kbdinteractiveauthentication|usepam|loglevel) '
 echo __KEYS__
 awk -F: '($3==0 || $3>=1000) && $7 !~ /(nologin|false)$/ {print $1"\t"$6}' /etc/passwd | while IFS="$(printf '\t')" read -r u h; do
   n=0; [ -f "$h/.ssh/authorized_keys" ] && n=$(grep -cE '^[^#]*(ssh-|ecdsa-|sk-)' "$h/.ssh/authorized_keys" 2>/dev/null)

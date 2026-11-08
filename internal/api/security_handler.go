@@ -45,6 +45,7 @@ func RegisterSecurityRoutes(group *gin.RouterGroup, handler *SecurityHandler) {
 	group.GET(generated.GinPath("security.resources"), handler.Resources)
 	group.GET(generated.GinPath("security.agents"), handler.AgentVersions)
 	group.GET(generated.GinPath("security.sshKeys"), handler.SSHKeys)
+	group.GET(generated.GinPath("security.cis"), handler.CISGap)
 	group.POST(generated.GinPath("security.speedtest"), handler.SpeedTest)
 	group.POST(generated.GinPath("security.siteOptimize"), handler.OptimizeSite)
 	group.GET(generated.GinPath("security.tamper"), handler.Tamper)

@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Download, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
+import { printElement } from "@/lib/print";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { useV8Query } from "@/hooks/use-v8-query";
@@ -150,18 +151,19 @@ export function SLAReportView() {
   const [month, setMonth] = useState(months[0]);
   const report = useV8Query((signal) => v8Api.call<{ report: SLAReportData }>("GET", `/api/v8/probe/sla?month=${month}`, undefined, { signal }).then((response) => response.report), [month], { passSignal: true, timeoutMs: 30000, dedupKey: `probe-sla-${month}` });
   const data = report.data;
+  const root = useRef<HTMLDivElement>(null);
   return (
-    <Card>
+    <Card ref={root}>
       <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
         <div>
-          <CardTitle className="text-base">{tx("SLA 月报", "Monthly SLA report")}</CardTitle>
+          <CardTitle className="text-base">{tx("SLA 月报", "Monthly SLA report")} · {month}</CardTitle>
           <CardDescription>{tx("每个定时拨测当月的可用率、对照 SLO 的达标情况、允许和实际的停机时间。SLO 在拨测的告警规则里设置。", "Each scheduled probe's availability for the month, whether it kept its SLO, and the downtime allowed and taken. Set the SLO in the probe's alert rules.")}</CardDescription>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div data-print-hide className="flex flex-wrap gap-2">
           <select className={cn(inputClass, "w-32")} value={month} onChange={(event) => setMonth(event.target.value)} aria-label={tx("月份", "Month")}>{months.map((item) => <option key={item} value={item}>{item}</option>)}</select>
           <Button size="sm" variant="outline" onClick={report.reload}><RefreshCw className="h-3.5 w-3.5" />{tx("刷新", "Refresh")}</Button>
           <Button size="sm" variant="outline" disabled={!data?.rows.length} onClick={() => data && save(new Blob([slaCsv(data, tx)], { type: "text/csv;charset=utf-8" }), `sla-${data.month}.csv`)}><Download className="h-3.5 w-3.5" />CSV</Button>
-          <Button size="sm" variant="outline" disabled={!data?.rows.length} onClick={() => window.print()}>{tx("打印 / PDF", "Print / PDF")}</Button>
+          <Button size="sm" variant="outline" disabled={!data?.rows.length} onClick={() => printElement(root.current, tx("SLA 月报 {m}", "SLA report {m}", { m: month }))}>{tx("打印 / PDF", "Print / PDF")}</Button>
         </div>
       </CardHeader>
       <CardContent className="space-y-3">

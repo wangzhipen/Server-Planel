@@ -16,6 +16,7 @@ import { errorMessage } from "@/errors";
 import { cn } from "@/lib/utils";
 import { SecurityHostPanel, SecuritySettingsPanel } from "@/pages/security-host-panel";
 import { SSHKeyAuditPanel } from "@/pages/security-sshkeys";
+import { CISGapPanel } from "@/pages/security-cis";
 import { ExceptionsCard } from "@/pages/security-exceptions";
 import { ComponentsPanel, FleetPanel, useStateLabels, type HostPosture } from "@/pages/security-fleet";
 import { PolicyPanel } from "@/pages/security-policy";
@@ -100,7 +101,7 @@ function useHostNames() {
 
 export function SecurityCenterPage() {
   const { tx } = useI18n();
-  const [tab, setTab] = useState<"fixes" | "fleet" | "events" | "keys" | "report" | "policies" | "components" | "whitelist" | "settings">("fixes");
+  const [tab, setTab] = useState<"fixes" | "fleet" | "events" | "keys" | "cis" | "report" | "policies" | "components" | "whitelist" | "settings">("fixes");
   const [drawerEvent, setDrawerEvent] = useState<SecurityEvent | null>(null);
   const labels = useLabels();
   const states = useStateLabels();
@@ -129,7 +130,7 @@ export function SecurityCenterPage() {
       </div>
       <OverviewCards overview={overview.data} loading={overview.loading} error={overview.error} hostLabel={hostLabel} onOpenHost={(id) => { setTab("fleet"); setOpenHost(id); }} />
       <div className="-mx-1 flex gap-1 overflow-x-auto border-b px-1 [scrollbar-width:none]" role="tablist">
-        {([["fixes", tx("待修复", "To fix")], ["fleet", tx("主机安全", "Hosts")], ["events", tx("安全事件", "Events")], ["keys", tx("SSH 公钥", "SSH keys")], ["report", tx("安全报告", "Reports")], ["policies", tx("策略管理", "Policies")], ["components", tx("组件管理", "Components")], ["whitelist", tx("白名单", "Whitelist")], ["settings", tx("防护设置", "Settings")]] as const).map(([key, label]) => (
+        {([["fixes", tx("待修复", "To fix")], ["fleet", tx("主机安全", "Hosts")], ["events", tx("安全事件", "Events")], ["keys", tx("SSH 公钥", "SSH keys")], ["cis", tx("合规基线", "CIS baseline")], ["report", tx("安全报告", "Reports")], ["policies", tx("策略管理", "Policies")], ["components", tx("组件管理", "Components")], ["whitelist", tx("白名单", "Whitelist")], ["settings", tx("防护设置", "Settings")]] as const).map(([key, label]) => (
           <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => { setTab(key); setOpenHost(""); }} className={cn("-mb-px shrink-0 whitespace-nowrap border-b-2 px-3 py-2 text-sm sm:px-4", tab === key ? "border-primary font-semibold text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>
             {label}{key === "fixes" && overview.data?.open ? <span className="ml-1.5 rounded-full bg-destructive/15 px-1.5 text-[11px] font-semibold tabular-nums text-destructive">{overview.data.open}</span> : null}
           </button>
@@ -140,6 +141,7 @@ export function SecurityCenterPage() {
         : tab === "fleet" ? (openHost ? <SecurityHostPanel hostIds={[...hostNames.keys()]} hostLabel={hostLabel} initialHost={openHost} onBack={() => setOpenHost("")} onChanged={refresh} /> : <FleetPanel postures={overview.data?.postures || []} onOpenHost={setOpenHost} onChanged={refresh} />)
         : tab === "events" ? <EventsPanel hostLabel={hostLabel} hostIds={[...hostNames.keys()]} refreshKey={refreshKey} onChanged={refresh} onOpenHost={(id) => { setOpenHost(id); setTab("fleet"); }} />
         : tab === "keys" ? <SSHKeyAuditPanel onOpenHost={(id) => { setOpenHost(id); setTab("fleet"); }} />
+        : tab === "cis" ? <CISGapPanel onOpenTab={setTab} onOpenHost={(id) => { setOpenHost(id); setTab("fleet"); }} />
         : tab === "report" ? <ReportPanel hostLabel={hostLabel} severityLabel={labels.severity} categoryLabel={labels.category} stateLabel={states.label} />
         : tab === "policies" ? <PolicyPanel postures={overview.data?.postures || []} onChanged={refresh} />
         : tab === "components" ? <ComponentsPanel postures={overview.data?.postures || []} />
