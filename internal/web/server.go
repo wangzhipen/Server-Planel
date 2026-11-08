@@ -148,6 +148,8 @@ type Services struct {
 	SiteSSL         *sitessl.Service
 	CronLogs        *cronlog.Service
 	DockerStats     *dockerstats.Service
+	TopHistory      *monitoring.TopHistory
+	Rollup          *monitoring.Rollup
 	DesktopAccounts *desktopaccounts.Service
 	AIAutomation    *aiauto.Service
 	MCPClient       *mcpserver.Client

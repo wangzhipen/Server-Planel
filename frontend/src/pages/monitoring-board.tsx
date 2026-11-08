@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, ChevronRight, CircleHelp, Download, RefreshCw, RotateCcw } from "lucide-react";
-import { v8Api, type V8MonitoringPanel, type V8MonitoringPanelData, type V8MonitoringPanelSection } from "@/api/v8";
+import { ChevronDown, ChevronRight, CircleHelp, Columns3, Download, RefreshCw, RotateCcw, Star, X } from "lucide-react";
+import { v8Api, type V8MonitoringCompare, type V8MonitoringPanel, type V8MonitoringPanelBaselines, type V8MonitoringPanelData, type V8MonitoringLongTerm, type V8MonitoringPanelSection, type V8MonitoringTop } from "@/api/v8";
+import { formatTimestamp } from "@/lib/formatters";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/error-notice";
@@ -9,7 +10,7 @@ import { useTaskPolling } from "@/hooks/use-task-polling";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
-import { Sparkline, TimeSeriesChart, formatPanelValue } from "@/pages/monitoring-chart";
+import { Sparkline, TimeSeriesChart, formatPanelValue, type ChartBaseline } from "@/pages/monitoring-chart";
 
 const RANGES = [
   { id: "5m", seconds: 300, zh: "5 分钟", en: "5m" },
@@ -19,6 +20,9 @@ const RANGES = [
   { id: "24h", seconds: 86400, zh: "24 小时", en: "24h" },
   { id: "7d", seconds: 604800, zh: "7 天", en: "7d" },
   { id: "30d", seconds: 2592000, zh: "30 天", en: "30d" },
+  // Longer than Prometheus keeps: the panel's hourly averages and peaks.
+  { id: "90d", seconds: 7776000, zh: "90 天", en: "90d", long: true },
+  { id: "1y", seconds: 31536000, zh: "1 年", en: "1y", long: true },
 ];
 const REFRESH = [
   { seconds: 0, zh: "不刷新", en: "Off" },
@@ -30,9 +34,9 @@ const REFRESH = [
 const PREFS = "monitoring-board";
 const MIN_ZOOM_SECONDS = 60;
 
-interface BoardPrefs { range: string; refresh: number; collapsed: string[] }
+interface BoardPrefs { range: string; refresh: number; collapsed: string[]; favorites: string[]; baseline: boolean }
 function readPrefs(): BoardPrefs {
-  const fallback: BoardPrefs = { range: "1h", refresh: 30, collapsed: [] };
+  const fallback: BoardPrefs = { range: "1h", refresh: 30, collapsed: [], favorites: [], baseline: false };
   try { return { ...fallback, ...JSON.parse(localStorage.getItem(PREFS) || "{}") }; } catch { return fallback; }
 }
 function writePrefs(prefs: BoardPrefs) {
@@ -89,18 +93,47 @@ function usePanelData(panel: string, hostId: string, window: BoardWindow, onScre
   return state.hostId === hostId && state.data?.hostId === hostId ? state : { ...state, data: undefined };
 }
 
-function PanelFrame({ title, help, busy, children }: { title: string; help?: string; busy?: boolean; children: ReactNode }) {
+/** What every panel on the board shares: favourites and the usual-range marks. */
+interface BoardOptions { favorites: string[]; onFavorite: (panel: string) => void; baseline: boolean }
+
+function FavoriteButton({ panel, options }: { panel: string; options?: BoardOptions }) {
+  const { tx } = useI18n();
+  if (!options) return null;
+  const on = options.favorites.includes(panel);
+  const label = on ? tx("从我的看板移除", "Remove from my board") : tx("加入我的看板", "Add to my board");
+  return <button type="button" aria-pressed={on} aria-label={label} title={label} onClick={() => options.onFavorite(panel)}
+    className={`shrink-0 rounded p-0.5 ${on ? "text-amber-500" : "text-muted-foreground/50 hover:text-foreground"}`}>
+    <Star className="h-3.5 w-3.5" fill={on ? "currentColor" : "none"} />
+  </button>;
+}
+
+function PanelFrame({ title, help, busy, actions, children }: { title: string; help?: string; busy?: boolean; actions?: ReactNode; children: ReactNode }) {
   return <div className="min-w-0 rounded-lg border bg-card p-3 shadow-elev1">
     <div className="mb-1.5 flex min-w-0 items-center gap-1.5">
       <h3 className="min-w-0 truncate text-[13px] font-medium" title={title}>{title}</h3>
       {help ? <span title={help} className="text-muted-foreground"><CircleHelp className="h-3.5 w-3.5" aria-label={help} /></span> : null}
-      {busy ? <RefreshCw className="ml-auto h-3 w-3 shrink-0 animate-spin text-muted-foreground" aria-hidden="true" /> : null}
+      <span className="ml-auto flex shrink-0 items-center gap-1">
+        {busy ? <RefreshCw className="h-3 w-3 animate-spin text-muted-foreground" aria-hidden="true" /> : null}
+        {actions}
+      </span>
     </div>
     {children}
   </div>;
 }
 
-function StatPanel({ panel, hostId, window }: { panel: V8MonitoringPanel; hostId: string; window: BoardWindow }) {
+// The week before the window: what the series usually look like. It changes
+// slowly, so it is read once per host, panel and hour.
+function useBaselines(panel: string, hostId: string, at: number, enabled: boolean) {
+  const hour = Math.floor(at / 3600) * 3600;
+  const query = useV8Query(
+    (signal) => enabled ? v8Api.call<V8MonitoringPanelBaselines>("GET", `/api/v8/monitoring/panel/baseline?hostId=${encodeURIComponent(hostId)}&panel=${encodeURIComponent(panel)}&at=${hour}`, undefined, { signal }) : Promise.resolve(undefined),
+    [panel, hostId, hour, enabled],
+    { enabled, passSignal: true, dedupKey: enabled ? `baseline|${hostId}|${panel}|${hour}` : undefined, cacheTtlMs: 600000 },
+  );
+  return enabled && query.data?.hostId === hostId ? query.data.baselines as ChartBaseline[] : undefined;
+}
+
+function StatPanel({ panel, hostId, window, options }: { panel: V8MonitoringPanel; hostId: string; window: BoardWindow; options?: BoardOptions }) {
   const { tx } = useI18n();
   const [ref, onScreen] = useOnScreen();
   const state = usePanelData(panel.id, hostId, window, onScreen);
@@ -109,7 +142,7 @@ function StatPanel({ panel, hostId, window }: { panel: V8MonitoringPanel; hostId
   const level = last === null ? "" : panel.crit && last >= panel.crit ? "crit" : panel.warn && last >= panel.warn ? "warn" : "";
   const color = level === "crit" ? "hsl(var(--destructive))" : level === "warn" ? "hsl(var(--warning))" : "var(--series-1)";
   return <div ref={ref} className="min-w-0 rounded-lg border bg-card p-3 shadow-elev1">
-    <p className="truncate text-xs text-muted-foreground" title={tx(panel.titleZh, panel.title)}>{tx(panel.titleZh, panel.title)}</p>
+    <div className="flex min-w-0 items-center gap-1"><p className="min-w-0 truncate text-xs text-muted-foreground" title={tx(panel.titleZh, panel.title)}>{tx(panel.titleZh, panel.title)}</p><span className="ml-auto"><FavoriteButton panel={panel.id} options={options} /></span></div>
     <p className="mt-1 flex items-baseline gap-2">
       <span className="truncate text-2xl font-semibold tabular-nums tracking-tight">{state.error && !state.data ? "—" : formatPanelValue(last, panel.unit)}</span>
       {level ? <Badge variant={level === "crit" ? "danger" : "warning"}>{level === "crit" ? tx("过高", "Critical") : tx("偏高", "High")}</Badge> : null}
@@ -118,20 +151,170 @@ function StatPanel({ panel, hostId, window }: { panel: V8MonitoringPanel; hostId
   </div>;
 }
 
-function GraphPanel({ panel, hostId, window, onZoom, onReset }: { panel: V8MonitoringPanel; hostId: string; window: BoardWindow; onZoom: (from: number, to: number) => void; onReset: () => void }) {
+function GraphPanel({ panel, hostId, window, onZoom, onReset, options, hostName }: { panel: V8MonitoringPanel; hostId: string; window: BoardWindow; onZoom: (from: number, to: number) => void; onReset: () => void; options?: BoardOptions; hostName?: string }) {
   const { t, tx } = useI18n();
   const [ref, onScreen] = useOnScreen();
   const state = usePanelData(panel.id, hostId, window, onScreen);
+  const baselines = useBaselines(panel.id, hostId, window.from, Boolean(options?.baseline) && onScreen && !panel.stack);
   const series = state.data?.series;
   const title = tx(panel.titleZh, panel.title);
   return <div ref={ref} className="min-w-0">
-    <PanelFrame title={title} help={panel.helpZh ? tx(panel.helpZh, panel.help || "") : undefined} busy={state.busy}>
+    <PanelFrame title={title} help={panel.helpZh ? tx(panel.helpZh, panel.help || "") : undefined} busy={state.busy} actions={<FavoriteButton panel={panel.id} options={options} />}>
       {state.error && !series ? <p className="grid h-[220px] place-items-center text-center text-xs text-muted-foreground">{errorMessage(state.error, t)}</p>
         : !series ? <div className="h-[220px] animate-pulse rounded bg-muted/40" />
         : !series.length ? <p className="grid h-[220px] place-items-center text-xs text-muted-foreground">{tx("这段时间没有数据", "No data in this period")}</p>
-        : <TimeSeriesChart title={title} series={series} unit={panel.unit} stack={panel.stack} max={panel.max} from={window.from} to={window.to} onZoom={onZoom} onReset={onReset} />}
+        : <TimeSeriesChart title={title} series={series} unit={panel.unit} stack={panel.stack} max={panel.max} from={window.from} to={window.to} onZoom={onZoom} onReset={onReset}
+          baselines={baselines} exportName={`${title} ${hostName || hostId}`} />}
     </PanelFrame>
   </div>;
+}
+
+/** What kept the host busy in the window: processes each minute, containers every five. */
+function TopHistoryPanel({ hostId, window }: { hostId: string; window: BoardWindow }) {
+  const { t, tx } = useI18n();
+  const [kind, setKind] = useState<"process" | "container">("process");
+  const [by, setBy] = useState<"cpu" | "memory">("cpu");
+  const [ref, onScreen] = useOnScreen();
+  const result = useV8Query(
+    (signal) => onScreen ? v8Api.call<V8MonitoringTop>("GET", `/api/v8/monitoring/top?hostId=${encodeURIComponent(hostId)}&kind=${kind}&by=${by}&from=${window.from}&to=${window.to}&limit=15`, undefined, { signal }) : Promise.resolve(undefined),
+    [hostId, kind, by, window.from, window.to, window.nonce, onScreen],
+    { enabled: onScreen, passSignal: true },
+  );
+  const data = result.data?.hostId === hostId ? result.data : undefined;
+  const tab = (active: boolean) => `rounded px-2.5 py-1 text-xs font-medium ${active ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`;
+  const percent = (value: number) => `${value.toFixed(1)}%`;
+  return <section ref={ref} className="rounded-lg border bg-card p-3 shadow-elev1">
+    <div className="mb-2 flex flex-wrap items-center gap-2">
+      <h3 className="text-sm font-semibold">{tx("资源占用排行", "Busiest over this period")}</h3>
+      <div className="inline-flex rounded-md border p-0.5" role="group" aria-label={tx("类型", "Kind")}>
+        <button type="button" aria-pressed={kind === "process"} className={tab(kind === "process")} onClick={() => setKind("process")}>{tx("进程", "Processes")}</button>
+        <button type="button" aria-pressed={kind === "container"} className={tab(kind === "container")} onClick={() => setKind("container")}>{tx("容器", "Containers")}</button>
+      </div>
+      <div className="inline-flex rounded-md border p-0.5" role="group" aria-label={tx("排序", "Sort by")}>
+        <button type="button" aria-pressed={by === "cpu"} className={tab(by === "cpu")} onClick={() => setBy("cpu")}>CPU</button>
+        <button type="button" aria-pressed={by === "memory"} className={tab(by === "memory")} onClick={() => setBy("memory")}>{tx("内存", "Memory")}</button>
+      </div>
+      <span className="ml-auto text-xs text-muted-foreground">{kind === "process"
+        ? tx("每分钟记录一次，保留 7 天；缩放图表可查看某一时段", "Recorded every minute, kept 7 days; zoom a chart to look at a moment")
+        : tx("每 5 分钟记录一次，保留 7 天", "Recorded every 5 minutes, kept 7 days")}</span>
+    </div>
+    {result.error && !data ? <ErrorNotice error={result.error} onRetry={result.reload} />
+      : !data ? <div className="h-32 animate-pulse rounded bg-muted/40" />
+      : !data.items.length ? <p className="py-6 text-center text-xs text-muted-foreground">{kind === "process"
+        ? tx("这段时间没有记录。升级后开始积累；SSH 主机在面板读取监控时记录。", "Nothing recorded in this period. Records build up after the upgrade; SSH hosts are recorded while the panel samples them.")
+        : tx("这段时间没有记录。只记录装有 Docker 且有运行中容器的 Linux 主机。", "Nothing recorded in this period. Only Linux hosts with Docker and running containers are recorded.")}</p>
+      : <div className="overflow-x-auto">
+        <table className="w-full min-w-[560px] text-xs">
+          <thead className="text-left text-muted-foreground">
+            <tr className="border-b">
+              <th className="py-1.5 pr-2 font-medium">{kind === "process" ? tx("进程", "Process") : tx("容器", "Container")}</th>
+              <th className="px-2 text-right font-medium">{tx("平均 CPU", "Avg CPU")}</th>
+              <th className="px-2 text-right font-medium">{tx("最高 CPU", "Peak CPU")}</th>
+              <th className="px-2 font-medium">{tx("最高时刻", "Peak at")}</th>
+              <th className="px-2 text-right font-medium">{tx("平均内存", "Avg memory")}</th>
+              <th className="px-2 text-right font-medium">{tx("最高内存", "Peak memory")}</th>
+              <th className="pl-2 text-right font-medium" title={tx("在多少比例的记录中位列前十", "Share of records it was among the top ten")}>{tx("上榜", "Present")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.items.map((item) => <tr key={item.name} className="border-b last:border-0">
+              <td className="max-w-[16rem] truncate py-1.5 pr-2 font-mono" title={item.user ? `${item.name} (${item.user})` : item.name}>{item.name}{item.user ? <span className="ml-1 text-muted-foreground">{item.user}</span> : null}</td>
+              <td className="px-2 text-right tabular-nums">{percent(item.avgCpu)}</td>
+              <td className="px-2 text-right tabular-nums">{percent(item.maxCpu)}</td>
+              <td className="px-2 text-muted-foreground">{item.peakAt ? formatTimestamp(new Date(item.peakAt * 1000).toISOString()) : "—"}</td>
+              <td className="px-2 text-right tabular-nums">{percent(item.avgMemory)}</td>
+              <td className="px-2 text-right tabular-nums">{percent(item.maxMemory)}</td>
+              <td className="pl-2 text-right tabular-nums">{Math.round(item.seen * 100)}%</td>
+            </tr>)}
+          </tbody>
+        </table>
+        <p className="mt-1 text-[11px] text-muted-foreground">{tx("基于 {count} 次记录；同名进程合并计算", "From {count} records; processes with the same name are added up", { count: data.samples })}{result.error ? ` · ${errorMessage(result.error, t)}` : ""}</p>
+      </div>}
+  </section>;
+}
+
+/** Months of history from the hourly rollup: an average and a peak line per series. */
+function LongTermBoard({ hostId, window, onZoom, onReset }: { hostId: string; window: BoardWindow; onZoom: (from: number, to: number) => void; onReset: () => void }) {
+  const { tx } = useI18n();
+  const result = useV8Query(
+    (signal) => v8Api.call<V8MonitoringLongTerm>("GET", `/api/v8/monitoring/longterm?hostId=${encodeURIComponent(hostId)}&from=${window.from}&to=${window.to}`, undefined, { signal }),
+    [hostId, window.from, window.to, window.nonce],
+    { passSignal: true },
+  );
+  const data = result.data?.hostId === hostId ? result.data : undefined;
+  if (result.error && !data) return <ErrorNotice error={result.error} onRetry={result.reload} />;
+  if (!data) return <div className="h-[260px] animate-pulse rounded-lg bg-muted/40" />;
+  const first = data.series.find((item) => item.points.length)?.points[0]?.[0];
+  return <div className="space-y-3">
+    <p className="rounded-lg border bg-card px-3 py-2 text-xs text-muted-foreground">{tx(
+      "长期趋势来自面板每小时的平均值和峰值，保留 400 天，每个点为 {step}。",
+      "Long-term trends come from the panel's hourly averages and peaks, kept 400 days; each point is {step}.",
+      { step: data.step >= 86400 ? tx("{n} 天", "{n} d", { n: Math.round(data.step / 86400) }) : tx("{n} 小时", "{n} h", { n: Math.round(data.step / 3600) }) },
+    )}{first ? tx(" 最早记录：{time}", " Earliest: {time}", { time: formatTimestamp(new Date(first * 1000).toISOString()) }) : tx(" 升级后开始积累。", " Records build up after the upgrade.")}</p>
+    <div className="grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(440px, 100%), 1fr))" }}>
+      {data.series.map((item) => {
+        const title = tx(item.titleZh, item.title);
+        const series = [
+          { name: tx("平均", "Average"), nameZh: tx("平均", "Average"), points: item.points.map((point) => [point[0], point[1]]) },
+          { name: tx("峰值", "Peak"), nameZh: tx("峰值", "Peak"), points: item.points.map((point) => [point[0], point[2]]) },
+        ];
+        return <PanelFrame key={item.metric} title={title}>
+          {!item.points.length ? <p className="grid h-[220px] place-items-center text-xs text-muted-foreground">{tx("这段时间没有数据", "No data in this period")}</p>
+            : <TimeSeriesChart title={title} series={series} unit={item.unit} max={item.unit === "percent" ? 100 : undefined} from={window.from} to={window.to} onZoom={onZoom} onReset={onReset} exportName={`${title} ${hostId}`} />}
+        </PanelFrame>;
+      })}
+    </div>
+  </div>;
+}
+
+const COMPARE_LIMIT = 8;
+
+/** One panel, several hosts, one chart. */
+function ComparePanel({ panels, hostId, window, onZoom, onReset, onClose }: { panels: V8MonitoringPanel[]; hostId: string; window: BoardWindow; onZoom: (from: number, to: number) => void; onReset: () => void; onClose: () => void }) {
+  const { t, tx } = useI18n();
+  const [panelId, setPanelId] = useState(() => panels.find((panel) => panel.id === "cpu_usage")?.id || panels[0]?.id || "");
+  const [chosen, setChosen] = useState<string[]>(() => hostId ? [hostId] : []);
+  const hosts = useV8Query((signal) => v8Api.listHosts({ signal }), [], { passSignal: true, dedupKey: "hosts-list" });
+  const list = hosts.data?.hosts || [];
+  const panel = panels.find((item) => item.id === panelId);
+  const result = useV8Query(
+    (signal) => panelId && chosen.length ? v8Api.call<V8MonitoringCompare>("GET", `/api/v8/monitoring/compare?panel=${encodeURIComponent(panelId)}&hosts=${chosen.map(encodeURIComponent).join(",")}&from=${window.from}&to=${window.to}`, undefined, { signal }) : Promise.resolve(undefined),
+    [panelId, chosen.join(","), window.from, window.to, window.nonce],
+    { enabled: Boolean(panelId && chosen.length), passSignal: true },
+  );
+  const nameOf = (id: string) => list.find((host) => host.id === id)?.name || id;
+  const series = (result.data?.series || []).map((item) => {
+    const own = panel && panel.stack ? "" : item.nameZh || item.name;
+    const multi = (result.data?.series || []).filter((other) => other.hostId === item.hostId).length > 1;
+    const label = multi && own ? `${nameOf(item.hostId)} · ${own}` : nameOf(item.hostId);
+    const english = multi && item.name ? `${nameOf(item.hostId)} · ${item.name}` : nameOf(item.hostId);
+    return { name: english, nameZh: label, negate: item.negate, points: item.points };
+  });
+  const toggle = (id: string) => setChosen((current) => current.includes(id) ? current.filter((item) => item !== id) : current.length >= COMPARE_LIMIT ? current : [...current, id]);
+  const title = panel ? tx(panel.titleZh, panel.title) : "";
+  return <section className="rounded-lg border bg-card p-3 shadow-elev1">
+    <div className="mb-2 flex flex-wrap items-center gap-2">
+      <h3 className="text-sm font-semibold">{tx("多主机对比", "Compare hosts")}</h3>
+      <select className="h-8 max-w-[16rem] rounded-md border bg-card px-2 text-xs" aria-label={tx("面板", "Panel")} value={panelId} onChange={(event) => setPanelId(event.target.value)}>
+        {panels.map((item) => <option key={item.id} value={item.id}>{tx(item.titleZh, item.title)}</option>)}
+      </select>
+      <span className="text-xs text-muted-foreground">{tx("已选 {count}/{limit} 台", "{count} of {limit} hosts", { count: chosen.length, limit: COMPARE_LIMIT })}</span>
+      <Button size="sm" variant="ghost" className="ml-auto" onClick={onClose} aria-label={tx("关闭对比", "Close comparison")}><X className="h-3.5 w-3.5" /></Button>
+    </div>
+    <div className="mb-2 flex max-h-24 flex-wrap gap-1.5 overflow-y-auto">
+      {hosts.error && !hosts.data ? <span className="text-xs text-destructive">{errorMessage(hosts.error, t)}</span> : null}
+      {list.map((host) => {
+        const on = chosen.includes(host.id);
+        return <button key={host.id} type="button" aria-pressed={on} disabled={!on && chosen.length >= COMPARE_LIMIT} onClick={() => toggle(host.id)}
+          className={`rounded-full border px-2.5 py-0.5 text-xs transition-colors disabled:opacity-40 ${on ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground hover:text-foreground"}`}>{host.name || host.id}</button>;
+      })}
+    </div>
+    {!chosen.length ? <p className="grid h-[200px] place-items-center text-xs text-muted-foreground">{tx("选择要对比的主机", "Choose hosts to compare")}</p>
+      : result.error && !result.data ? <ErrorNotice error={result.error} onRetry={result.reload} />
+      : !result.data ? <div className="h-[220px] animate-pulse rounded bg-muted/40" />
+      : !series.length ? <p className="grid h-[200px] place-items-center text-xs text-muted-foreground">{tx("这段时间没有数据", "No data in this period")}</p>
+      : <TimeSeriesChart title={title} series={series} unit={panel?.unit || ""} max={panel?.max} from={window.from} to={window.to} onZoom={onZoom} onReset={onReset} exportName={`${title} ${tx("对比", "compare")}`} />}
+  </section>;
 }
 
 const TREND_PANELS = ["cpu_usage", "memory_usage", "net_traffic"];
@@ -157,7 +340,7 @@ export function TrendPanels({ hostId, seconds }: { hostId: string; seconds: numb
   </div>;
 }
 
-function Section({ section, hostId, window, collapsed, onToggle, onZoom, onReset, showDetail }: { section: V8MonitoringPanelSection; hostId: string; window: BoardWindow; collapsed: boolean; onToggle: () => void; onZoom: (from: number, to: number) => void; onReset: () => void; showDetail: boolean }) {
+function Section({ section, hostId, window, collapsed, onToggle, onZoom, onReset, showDetail, options }: { section: V8MonitoringPanelSection; hostId: string; window: BoardWindow; collapsed: boolean; onToggle: () => void; onZoom: (from: number, to: number) => void; onReset: () => void; showDetail: boolean; options: BoardOptions }) {
   const { tx } = useI18n();
   const panels = section.panels.filter((panel) => showDetail || !panel.detail);
   if (!panels.length) return null;
@@ -171,8 +354,8 @@ function Section({ section, hostId, window, collapsed, onToggle, onZoom, onReset
     {/* Stats wrap and grow, so a short last row fills the width instead of leaving one card alone. */}
     {collapsed ? null : <div className={stats ? "flex flex-wrap gap-3 [&>*]:min-w-0 [&>*]:flex-[1_1_140px]" : "grid gap-3"} style={stats ? undefined : { gridTemplateColumns: "repeat(auto-fit, minmax(min(440px, 100%), 1fr))" }}>
       {panels.map((panel) => panel.kind === "stat"
-        ? <StatPanel key={panel.id} panel={panel} hostId={hostId} window={window} />
-        : <GraphPanel key={panel.id} panel={panel} hostId={hostId} window={window} onZoom={onZoom} onReset={onReset} />)}
+        ? <StatPanel key={panel.id} panel={panel} hostId={hostId} window={window} options={options} />
+        : <GraphPanel key={panel.id} panel={panel} hostId={hostId} window={window} onZoom={onZoom} onReset={onReset} options={options} />)}
     </div>}
   </section>;
 }
@@ -186,7 +369,9 @@ export function MonitoringBoard({ hostId, status }: { hostId: string; status?: R
   const [tick, setTick] = useState(() => ({ now: Math.floor(Date.now() / 1000), nonce: 0 }));
   const refresh = () => setTick((current) => ({ now: Math.floor(Date.now() / 1000), nonce: current.nonce + 1 }));
   useTaskPolling({ enabled: prefs.refresh > 0 && !zoom, intervalMs: prefs.refresh * 1000, onPoll: refresh });
-  const seconds = RANGES.find((item) => item.id === prefs.range)?.seconds ?? 3600;
+  const range = RANGES.find((item) => item.id === prefs.range);
+  const seconds = range?.seconds ?? 3600;
+  const long = Boolean(range && "long" in range && range.long);
   const window = useMemo<BoardWindow>(() => zoom ? { ...zoom, nonce: tick.nonce } : { from: tick.now - seconds, to: tick.now, nonce: tick.nonce }, [zoom, tick, seconds]);
   useEffect(() => { setZoom(null); }, [hostId]);
   const catalog = useV8Query((signal) => v8Api.getMonitoringPanels({ signal }), [], { passSignal: true, dedupKey: "monitoring-panels", cacheTtlMs: 300000 });
@@ -195,7 +380,7 @@ export function MonitoringBoard({ hostId, status }: { hostId: string; status?: R
   const probe = useV8Query(
     (signal) => hostId ? v8Api.getMonitoringPanel({ query: { hostId, panel: "procs", from: String(window.from), to: String(window.to) }, signal }) : Promise.resolve(undefined),
     [hostId, window.from, window.to, window.nonce],
-    { enabled: Boolean(hostId), passSignal: true },
+    { enabled: Boolean(hostId) && !long, passSignal: true },
   );
   const probed = probe.data?.hostId === hostId ? probe.data : undefined;
   const showDetail = !probed || probed.series.length > 0;
@@ -219,7 +404,20 @@ export function MonitoringBoard({ hostId, status }: { hostId: string; status?: R
     while (parent && !/auto|scroll/.test(getComputedStyle(parent).overflowY)) parent = parent.parentElement;
     if (bar.current && parent) bar.current.style.top = `-${getComputedStyle(parent).paddingTop}`;
   }, []);
-  const sections = catalog.data?.sections || [];
+  const [comparing, setComparing] = useState(false);
+  const options: BoardOptions = {
+    favorites: prefs.favorites,
+    baseline: prefs.baseline,
+    onFavorite: (panel) => update({ favorites: prefs.favorites.includes(panel) ? prefs.favorites.filter((id) => id !== panel) : [...prefs.favorites, panel] }),
+  };
+  const catalogSections = catalog.data?.sections || [];
+  const allPanels = catalogSections.flatMap((section) => section.panels);
+  // "My board" first: the panels starred on any host, in the order they were starred.
+  const mine: V8MonitoringPanelSection | null = prefs.favorites.length ? {
+    id: "favorites", title: tx("我的看板", "My board"), titleZh: tx("我的看板", "My board"),
+    panels: prefs.favorites.flatMap((id) => allPanels.filter((panel) => panel.id === id)),
+  } as V8MonitoringPanelSection : null;
+  const sections = mine && mine.panels.length ? [mine, ...catalogSections] : catalogSections;
   const hiddenDetail = showDetail ? 0 : sections.flatMap((section) => section.panels).filter((panel) => panel.detail).length;
   return <div className="space-y-4">
     <div ref={bar} className="sticky top-0 z-20 -mx-1 flex flex-wrap items-center gap-2 bg-background/95 px-1 py-1.5 backdrop-blur">
@@ -229,6 +427,10 @@ export function MonitoringBoard({ hostId, status }: { hostId: string; status?: R
           onClick={() => { setZoom(null); update({ range: id }); refresh(); }}>{tx(zh, en)}</button>)}
       </div>
       {zoom ? <Button size="sm" variant="outline" onClick={resetZoom}><RotateCcw className="h-3.5 w-3.5" />{tx("退出缩放", "Reset zoom")}</Button> : null}
+      <label className="flex items-center gap-1.5 text-xs text-muted-foreground" title={tx("和过去一周对比，标出偏离常态的时段", "Compare with the week before and mark stretches outside the usual range")}>
+        <input type="checkbox" className="h-3.5 w-3.5" checked={prefs.baseline} onChange={(event) => update({ baseline: event.target.checked })} />{tx("标出异常", "Mark unusual")}
+      </label>
+      <Button size="sm" variant={comparing ? "secondary" : "outline"} onClick={() => setComparing((current) => !current)} aria-pressed={comparing}><Columns3 className="h-3.5 w-3.5" />{tx("对比主机", "Compare hosts")}</Button>
       <div className="ml-auto flex flex-wrap items-center gap-2">
         {status}
         <label className="flex items-center gap-1.5 text-xs text-muted-foreground">{tx("自动刷新", "Auto refresh")}
@@ -241,18 +443,21 @@ export function MonitoringBoard({ hostId, status }: { hostId: string; status?: R
       </div>
     </div>
     {!hostId ? <p className="py-10 text-center text-sm text-muted-foreground">{tx("请先选择主机", "Choose a host")}</p>
+      : long ? <LongTermBoard hostId={hostId} window={window} onZoom={zoomTo} onReset={resetZoom} />
       : catalog.error ? <ErrorNotice error={catalog.error} onRetry={catalog.reload} />
       : probe.error && !probed ? <ErrorNotice error={probe.error} onRetry={probe.reload} />
       : <>
+        {comparing && catalog.data ? <ComparePanel panels={allPanels.filter((panel) => panel.kind !== "stat")} hostId={hostId} window={window} onZoom={zoomTo} onReset={resetZoom} onClose={() => setComparing(false)} /> : null}
         {hiddenDetail ? <p className="rounded-lg border bg-card px-3 py-2 text-xs text-muted-foreground">{tx(
           "这段时间没有详细指标，已隐藏 {count} 个面板（CPU 时间分布、磁盘 IO、网络错误等）。这些指标由新版 Linux Agent 上报：升级 Agent 后开始积累，SSH 和 Windows 主机不提供。",
           "No detailed metrics in this period, so {count} panels are hidden (CPU by mode, disk I/O, network errors and more). New Linux Agents send them: they build up after the Agent is upgraded, and SSH and Windows hosts do not have them.",
           { count: hiddenDetail },
         )}</p> : null}
-        {sections.map((section) => <Section key={section.id} section={section} hostId={hostId} window={window} showDetail={showDetail}
+        {sections.map((section) => <Section key={section.id} section={section} hostId={hostId} window={window} showDetail={showDetail || section.id === "favorites"} options={options}
           collapsed={prefs.collapsed.includes(section.id)}
           onToggle={() => update({ collapsed: prefs.collapsed.includes(section.id) ? prefs.collapsed.filter((id) => id !== section.id) : [...prefs.collapsed, section.id] })}
           onZoom={zoomTo} onReset={resetZoom} />)}
+        <TopHistoryPanel hostId={hostId} window={window} />
       </>}
   </div>;
 }

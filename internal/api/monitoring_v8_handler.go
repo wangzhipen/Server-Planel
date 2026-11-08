@@ -32,6 +32,8 @@ type MonitoringV8Handler struct {
 	}
 	Observability *monitoring.ObservabilityService
 	Prometheus    *monitoring.PrometheusManager
+	TopHistory    *monitoring.TopHistory
+	Rollup        *monitoring.Rollup
 	Alerts        *alerts.Service
 	Audit         audit.Recorder
 }
@@ -45,6 +47,8 @@ func RegisterMonitoringV8Routes(group *gin.RouterGroup, handler *MonitoringV8Han
 	group.GET("/monitoring/panel", handler.PanelData)
 	group.GET("/monitoring/panel/baseline", handler.PanelBaseline)
 	group.GET("/monitoring/compare", handler.Compare)
+	group.GET("/monitoring/top", handler.Top)
+	group.GET("/monitoring/longterm", handler.LongTerm)
 	group.GET("/monitoring/grafana", handler.GrafanaDashboard)
 	group.GET("/monitoring/overview", handler.Overview)
 	group.GET("/monitoring/alerts", handler.AlertsList)
@@ -220,6 +224,72 @@ func (h *MonitoringV8Handler) PanelBaseline(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "hostId": hostID, "panel": c.Query("panel"), "baselines": baselines})
+}
+
+// Top ranks a host's busiest processes or containers over a window.
+func (h *MonitoringV8Handler) Top(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok || h == nil {
+		return
+	}
+	hostID := strings.TrimSpace(c.Query("hostId"))
+	if err := h.authorize(actor, hostID); err != nil {
+		writeMonitoringError(c, err)
+		return
+	}
+	kind := c.DefaultQuery("kind", monitoring.TopProcess)
+	if kind != monitoring.TopProcess && kind != monitoring.TopContainer {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": "INVALID_KIND", "message": "kind must be process or container"})
+		return
+	}
+	from, fromErr := strconv.ParseInt(c.Query("from"), 10, 64)
+	to, toErr := strconv.ParseInt(c.Query("to"), 10, 64)
+	if fromErr != nil || toErr != nil || to < from {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": "INVALID_WINDOW", "message": "from and to must be unix seconds"})
+		return
+	}
+	if h.TopHistory == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "code": "MONITORING_UNAVAILABLE", "message": "process history is unavailable"})
+		return
+	}
+	limit, _ := strconv.Atoi(c.Query("limit"))
+	items, samples, err := h.TopHistory.Rank(c.Request.Context(), hostID, kind, time.Unix(from, 0), time.Unix(to, 0), c.Query("by"), limit)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "code": "TOP_QUERY_FAILED", "message": "the history could not be read"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "hostId": hostID, "kind": kind, "from": from, "to": to, "samples": samples, "items": items})
+}
+
+// LongTerm reads the hourly rollup: up to a year, in about 180 points.
+func (h *MonitoringV8Handler) LongTerm(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok || h == nil {
+		return
+	}
+	hostID := strings.TrimSpace(c.Query("hostId"))
+	if err := h.authorize(actor, hostID); err != nil {
+		writeMonitoringError(c, err)
+		return
+	}
+	from, fromErr := strconv.ParseInt(c.Query("from"), 10, 64)
+	to, toErr := strconv.ParseInt(c.Query("to"), 10, 64)
+	if fromErr != nil || toErr != nil || to <= from {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": "INVALID_WINDOW", "message": "from and to must be unix seconds"})
+		return
+	}
+	if h.Rollup == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "code": "MONITORING_UNAVAILABLE", "message": "long-term history is unavailable"})
+		return
+	}
+	step := (to - from) / 180
+	step = max(3600, (step+3599)/3600*3600)
+	series, err := h.Rollup.Series(c.Request.Context(), hostID, time.Unix(from, 0), time.Unix(to, 0), step)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "code": "LONGTERM_QUERY_FAILED", "message": "the history could not be read"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "hostId": hostID, "from": from, "to": to, "step": step, "series": series})
 }
 
 // Compare draws one panel for several hosts on one chart.

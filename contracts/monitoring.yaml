@@ -31,6 +31,16 @@ routes:
     path: /api/v8/monitoring/panel/baseline
     response: V8MonitoringPanelBaselines
     permission: host-access
+  - name: monitoring.top
+    method: GET
+    path: /api/v8/monitoring/top
+    response: V8MonitoringTop
+    permission: host-access
+  - name: monitoring.longterm
+    method: GET
+    path: /api/v8/monitoring/longterm
+    response: V8MonitoringLongTerm
+    permission: host-access
   - name: monitoring.compare
     method: GET
     path: /api/v8/monitoring/compare
@@ -274,6 +284,40 @@ schema:
       nameZh: string
       mean: number
       stddev: number
+  V8MonitoringTop:
+    fields:
+      success: boolean
+      hostId: string
+      kind: string
+      from: integer
+      to: integer
+      samples: integer
+      items: V8MonitoringTopItem[]
+  V8MonitoringTopItem:
+    fields:
+      name: string
+      user: string?
+      avgCpu: number
+      maxCpu: number
+      avgMemory: number
+      maxMemory: number
+      seen: number
+      peakAt: integer
+  V8MonitoringLongTerm:
+    fields:
+      success: boolean
+      hostId: string
+      from: integer
+      to: integer
+      step: integer
+      series: V8MonitoringLongTermSeries[]
+  V8MonitoringLongTermSeries:
+    fields:
+      metric: string
+      unit: string
+      title: string
+      titleZh: string
+      points: number[][]
   V8MonitoringCompare:
     fields:
       success: boolean

@@ -233,7 +233,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 			}
 		}
 	}
-	v8api.RegisterMonitoringV8Routes(gateway.API(), &v8api.MonitoringV8Handler{Access: s.services.Hosts, Monitor: s.services.Monitor, History: monitoringHistory, Observability: observability, Prometheus: s.services.Prometheus, Alerts: s.services.Alerts, Audit: s.services.Audit})
+	v8api.RegisterMonitoringV8Routes(gateway.API(), &v8api.MonitoringV8Handler{Access: s.services.Hosts, Monitor: s.services.Monitor, History: monitoringHistory, Observability: observability, Prometheus: s.services.Prometheus, TopHistory: s.services.TopHistory, Rollup: s.services.Rollup, Alerts: s.services.Alerts, Audit: s.services.Audit})
 	v8api.RegisterDashboardRoutes(gateway.API(), v8api.NewDashboardHandler(dashboardv8service.NewService(s.services.Dashboard)))
 	v8api.RegisterDockerRoutes(gateway.API(), v8api.NewDockerHandler(dockerv8service.NewService(s.services.DockerController, s.services.Hosts, s.services.TaskCenter, s.services.Audit)))
 	mcpService := mcpv8service.NewService(s.services.MCPRegistry, s.services.MCP)

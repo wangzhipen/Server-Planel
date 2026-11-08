@@ -58,6 +58,10 @@ type HistoryRepository interface {
 type Service struct {
 	Collector     Collector
 	HistoryDB     HistoryRepository
+	// Top keeps each host's busiest processes over time; optional.
+	Top           *TopHistory
+	// Rollup keeps hourly averages for long views; optional.
+	Rollup        *Rollup
 	Alerts        AlertSink
 	Hosts         HostReader
 	Now           func() time.Time
@@ -186,11 +190,21 @@ func (s *Service) Current(ctx context.Context, user hosts.User, hostID string) (
 			return Sample{}, fmt.Errorf("persist monitoring sample: %w", err)
 		}
 	}
+	if s.Top != nil {
+		if err := s.Top.RecordSample(ctx, hostID, sample); err != nil {
+			logAlertFailure(hostID, fmt.Errorf("process history: %w", err))
+		}
+	}
+	if s.Rollup != nil {
+		if err := s.Rollup.Add(ctx, hostID, sample); err != nil {
+			logAlertFailure(hostID, fmt.Errorf("long-term history: %w", err))
+		}
+	}
 	// Alerts are a side effect of reading a sample; a failure there is logged
 	// and must never stop the monitoring view from showing the host.
 	if s.Alerts != nil {
 		if err := s.Alerts.Evaluate(ctx, user, hostID, sample); err != nil {
-			logAlertFailure(hostID, err)
+			logAlertFailure(hostID, fmt.Errorf("evaluate alerts: %w", err))
 		}
 	}
 	return sample, nil
@@ -339,6 +353,6 @@ func logAlertFailure(hostID string, err error) {
 	}
 	alertFailures.Unlock()
 	if !quiet {
-		log.Printf("monitoring: evaluate alerts for %s: %v", hostID, err)
+		log.Printf("monitoring: %s: %v", hostID, err)
 	}
 }
