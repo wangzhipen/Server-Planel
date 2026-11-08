@@ -7,9 +7,11 @@ import "strings"
 const (
 	hotkeyShowID    = 1
 	hotkeyPaletteID = 2
+	hotkeyDropID    = 3
 
 	defaultShowHotkey    = "Ctrl+Alt+P"
 	defaultPaletteHotkey = "Ctrl+Alt+K"
+	defaultDropHotkey    = "Ctrl+F12"
 
 	modShift = 0x0004
 	modWin   = 0x0008
@@ -82,7 +84,7 @@ func (a *App) applyHotkeys() {
 	for _, entry := range []struct {
 		id   uintptr
 		text string
-	}{{hotkeyShowID, a.config.HotkeyShow}, {hotkeyPaletteID, a.config.HotkeyPalette}} {
+	}{{hotkeyShowID, a.config.HotkeyShow}, {hotkeyPaletteID, a.config.HotkeyPalette}, {hotkeyDropID, a.config.HotkeyDrop}} {
 		mods, key, ok := parseHotkey(entry.text)
 		if !ok {
 			continue
@@ -97,12 +99,17 @@ func (a *App) applyHotkeys() {
 func (a *App) unregisterHotkeys() {
 	procUnregisterHotKey.Call(a.agent, hotkeyShowID)
 	procUnregisterHotKey.Call(a.agent, hotkeyPaletteID)
+	procUnregisterHotKey.Call(a.agent, hotkeyDropID)
 }
 
-// setHotkey keeps a valid shortcut that isn't already the other one's.
-func (a *App) setHotkey(target *string, other string, value any) {
+// setHotkey keeps a valid shortcut that none of the others already use.
+func (a *App) setHotkey(target *string, value any, others ...string) {
 	text, _ := value.(string)
-	if _, _, ok := parseHotkey(text); !ok || text == other {
+	_, _, ok := parseHotkey(text)
+	for _, other := range others {
+		ok = ok && text != other
+	}
+	if !ok {
 		logf("hotkey %q refused", text)
 		return
 	}
@@ -133,6 +140,23 @@ func (a *App) quickPalette() {
 	a.paletteBack = &paletteReturn{window: foreground, hide: !isVisible(main.hwnd), minimize: isIconic(main.hwnd)}
 	a.showMain()
 	main.emit(map[string]any{"t": "palette", "toggle": false})
+}
+
+// dropTerminal slides the drop-down terminal in from the top of the client,
+// from anywhere. Pressed again over the client it slides away.
+func (a *App) dropTerminal() {
+	main := a.primary()
+	if main == nil || !main.ready {
+		a.showMain()
+		return
+	}
+	foreground, _, _ := procGetForegroundWindow.Call()
+	if foreground == main.hwnd {
+		main.emit(map[string]any{"t": "dropTerminal", "toggle": true})
+		return
+	}
+	a.showMain()
+	main.emit(map[string]any{"t": "dropTerminal", "toggle": false})
 }
 
 func (a *App) paletteClosed(chosen bool) {

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { AppWindow, BellOff, BellRing, CornerDownLeft, Download, FolderOpen, Gauge, Layers, Lock, MonitorCog, Play, Plus, RotateCw, Search, Server, Sparkles, Square, TerminalSquare } from "lucide-react";
+import { AppWindow, BellOff, BellRing, CornerDownLeft, Download, FolderOpen, Gauge, Layers, Lock, MonitorCog, Play, Plus, RotateCw, Search, Server, Sparkles, Square, Star, TerminalSquare } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { desktopPost, isDesktop } from "@/lib/desktop";
@@ -12,8 +12,9 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { askAI } from "@/lib/ask-ai";
 import { recentFirst, readRecentChoices, rememberChoice } from "@/lib/palette-recent";
+import { hostTarget, readFavouriteHosts, toggleFavouriteHost, type HostOpen } from "@/lib/quick-connect";
 
-type Item = { id: string; group: string; label: string; hint?: string; keywords: string; icon: ReactNode; path: string; run?: () => void };
+type Item = { id: string; group: string; label: string; hint?: string; keywords: string; icon: ReactNode; path: string; run?: () => void; hostId?: string };
 type ServiceAction = "restart" | "start" | "stop";
 type PendingAction = { hostId: string; hostName: string; service: string; action: ServiceAction };
 
@@ -41,6 +42,7 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
   const listRef = useRef<HTMLUListElement | null>(null);
   const chosenRef = useRef(false);
   const [recent, setRecent] = useState<string[]>([]);
+  const [favourites, setFavourites] = useState<string[]>([]);
   const hosts = useV8Query((signal) => v8Api.listHosts({ signal }), [], { passSignal: true, dedupKey: "hosts-list" });
   const native = useNativeState();
   const lockedRef = useRef(false);
@@ -96,7 +98,7 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
     };
   }, []);
   useEffect(() => {
-    if (open) { setQuery(""); setIndex(0); setRecent(readRecentChoices()); return; }
+    if (open) { setQuery(""); setIndex(0); setRecent(readRecentChoices()); setFavourites(readFavouriteHosts()); return; }
     window.dispatchEvent(new CustomEvent("server-panel:command-palette-closed", { detail: { chosen: chosenRef.current } }));
     chosenRef.current = false;
   }, [open]);
@@ -118,7 +120,7 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
       const base = `/hosts/${encodeURIComponent(host.id)}`;
       const keywords = `${name} ${host.address || ""}`;
       return [
-        { id: `host:${host.id}`, group: tx("服务器", "Servers"), label: name, hint: host.address, keywords, icon: <Server />, path: `${base}/overview` },
+        { id: `host:${host.id}`, group: tx("服务器", "Servers"), label: name, hint: host.address, keywords, icon: <Server />, path: `${base}/overview`, hostId: host.id },
         { id: `host:${host.id}:terminal`, group: tx("服务器", "Servers"), label: `${name} · ${tx("终端", "Terminal")}`, keywords: `${keywords} terminal shell ssh`, icon: <TerminalSquare />, path: `${base}/terminal` },
         { id: `host:${host.id}:files`, group: tx("服务器", "Servers"), label: `${name} · ${tx("文件", "Files")}`, keywords: `${keywords} files`, icon: <FolderOpen />, path: `${base}/files` },
       ];
@@ -154,7 +156,11 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
 
   const filtered = useMemo(() => {
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    if (!words.length) return recentFirst(items, recent, tx("最近使用", "Recent"), (item) => !item.id.includes(":terminal") && !item.id.includes(":files")).slice(0, 40);
+    if (!words.length) {
+      const starred = favourites.flatMap((id) => items.filter((item) => item.id === `host:${id}`)).map((item) => ({ ...item, group: tx("收藏的服务器", "Starred servers") }));
+      const rest = recentFirst(items.filter((item) => !starred.some((star) => star.id === item.id)), recent, tx("最近使用", "Recent"), (item) => !item.id.includes(":terminal") && !item.id.includes(":files"));
+      return [...starred, ...rest].slice(0, 40);
+    }
     const matches = items.filter((item) => {
       const text = `${item.label} ${item.hint || ""} ${item.keywords}`.toLowerCase();
       return words.every((word) => text.includes(word));
@@ -165,17 +171,24 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
     const ask: Item = { id: "ask-ai", group: tx("问 AI", "Ask AI"), label: tx("问 AI：{q}", "Ask AI: {q}", { q: query.trim() }), hint: currentHostId() ? tx("针对当前主机", "about this host") : undefined, keywords: "", icon: <Sparkles />, path: "" };
     const sentence = query.trim().length >= 24 || /[?？吗么呢怎为何]/.test(query);
     return !matches.length || sentence ? [ask, ...matches] : [...matches, ask];
-  }, [items, query, recent, tx, verb, services]);
+  }, [items, query, recent, favourites, tx, verb, services]);
 
   useEffect(() => { setIndex(0); }, [query]);
   useEffect(() => {
     listRef.current?.querySelector(`[data-index="${index}"]`)?.scrollIntoView({ block: "nearest" });
   }, [index]);
 
-  function choose(item: Item | undefined) {
+  function choose(item: Item | undefined, how: HostOpen = "terminal") {
     if (!item || item.id === "services-loading") return;
     chosenRef.current = true;
     setOpen(false);
+    if (item.hostId) {
+      // A server opens where you work on it: the terminal by default,
+      // files with Shift, remote desktop with Alt, its overview with Ctrl.
+      rememberChoice(item.id);
+      onNavigate(hostTarget(item.hostId, how));
+      return;
+    }
     if (item.run) {
       item.run();
       return;
@@ -213,7 +226,7 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
             onKeyDown={(event) => {
               if (event.key === "ArrowDown") { event.preventDefault(); setIndex((value) => Math.min(filtered.length - 1, value + 1)); }
               else if (event.key === "ArrowUp") { event.preventDefault(); setIndex((value) => Math.max(0, value - 1)); }
-              else if (event.key === "Enter") { event.preventDefault(); choose(filtered[index]); }
+              else if (event.key === "Enter") { event.preventDefault(); choose(filtered[index], event.altKey ? "desktop" : event.shiftKey ? "files" : event.ctrlKey || event.metaKey ? "overview" : "terminal"); }
             }}
             placeholder={tx("问 AI，或搜索页面、服务器、操作…", "Ask the AI, or search pages, servers, actions…")}
             className="field-bare h-12 w-full border-0 bg-transparent text-sm"
@@ -232,12 +245,24 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
                   aria-selected={position === index}
                   data-index={position}
                   onMouseMove={() => setIndex(position)}
-                  onClick={() => choose(item)}
-                  className={cn("flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left text-sm", position === index ? "bg-primary/10" : "hover:bg-muted")}
+                  onClick={(event) => choose(item, event.altKey ? "desktop" : event.shiftKey ? "files" : event.ctrlKey || event.metaKey ? "overview" : "terminal")}
+                  className={cn("group flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left text-sm", position === index ? "bg-primary/10" : "hover:bg-muted")}
                 >
                   <span className="grid h-4 w-4 shrink-0 place-items-center text-muted-foreground [&>svg]:h-4 [&>svg]:w-4">{item.icon}</span>
                   <span className="min-w-0 flex-1 truncate">{item.label}</span>
                   {item.hint && <span className="hidden max-w-[45%] truncate text-xs text-muted-foreground sm:block">{item.hint}</span>}
+                  {item.hostId && (
+                    <span
+                      role="button"
+                      tabIndex={-1}
+                      aria-label={favourites.includes(item.hostId) ? tx("取消收藏", "Unstar") : tx("收藏", "Star")}
+                      title={favourites.includes(item.hostId) ? tx("取消收藏", "Unstar") : tx("收藏，空白搜索时排在最前", "Star: listed first when the search is empty")}
+                      onClick={(event) => { event.stopPropagation(); setFavourites(toggleFavouriteHost(item.hostId as string)); }}
+                      className={cn("grid h-5 w-5 shrink-0 place-items-center rounded hover:bg-muted", favourites.includes(item.hostId) ? "text-amber-500" : "text-muted-foreground opacity-0 group-hover:opacity-100", position === index && "opacity-100")}
+                    >
+                      <Star className={cn("h-3.5 w-3.5", favourites.includes(item.hostId) && "fill-current")} />
+                    </span>
+                  )}
                   {position === index && <CornerDownLeft className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
                 </button>
               </li>
@@ -246,7 +271,7 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
           {!filtered.length && <li className="py-10 text-center text-sm text-muted-foreground">{tx("没有匹配的结果", "No matches")}</li>}
         </ul>
         <div className="flex items-center gap-3 border-t px-4 py-2 text-[11px] text-muted-foreground">
-          <span>↑↓ {tx("选择", "move")}</span><span>Enter {tx("打开", "open")}</span><span className="ml-auto">Ctrl / ⌘ + K</span>
+          <span>↑↓ {tx("选择", "move")}</span><span>Enter {tx("打开", "open")}</span>{filtered[index]?.hostId && <span>{tx("服务器：回车终端 · Shift 文件 · Alt 远程桌面 · Ctrl 概览", "Server: Enter terminal · Shift files · Alt remote desktop · Ctrl overview")}</span>}<span className="ml-auto">Ctrl / ⌘ + K</span>
         </div>
       </DialogContent>
     </Dialog>

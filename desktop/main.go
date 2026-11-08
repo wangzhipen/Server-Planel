@@ -680,6 +680,8 @@ func agentProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 		if app != nil {
 			if wp == hotkeyPaletteID {
 				app.quickPalette()
+			} else if wp == hotkeyDropID {
+				app.dropTerminal()
 			} else {
 				app.toggleMain()
 			}

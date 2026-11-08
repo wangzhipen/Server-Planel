@@ -38,6 +38,7 @@ import { canPopOut, popOutTab, returnTab, TabStrip, type StripTab } from "@/desk
 import { ResizeGrips, WindowControls, dragHandlers } from "@/desktop/window-controls";
 import { installScrollMemory } from "@/desktop/page-scroll";
 import { ShortcutSheet } from "@/desktop/shortcut-sheet";
+import { DropTerminal } from "@/desktop/drop-terminal";
 import { ShellExtras } from "@/desktop/shell-extras";
 import { installColumnResize } from "@/desktop/table-columns";
 
@@ -682,6 +683,7 @@ export function MainLayout({
       <ClientSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
       <ShellExtras hostId={hostScoped ? activeHostId : undefined} hostName={hostScoped && activeHost ? activeHost.name || activeHost.address : undefined} />
       <ShortcutSheet open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+      <DropTerminal />
       <CloseAskDialog open={closeAsk} onOpenChange={setCloseAsk} />
       <div className="sr-only" aria-live="polite">{activeHost ? tx("当前主机 {name}", "Current host {name}", { name: activeHost.name || activeHost.address }) : tx("未选择主机", "No host selected")}</div>
     </div>

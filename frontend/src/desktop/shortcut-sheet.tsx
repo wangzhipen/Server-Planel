@@ -10,7 +10,7 @@ export function ShortcutSheet({ open, onOpenChange }: { open: boolean; onOpenCha
     {
       title: tx("在任何程序里", "From any program"),
       keys: settings.hotkey
-        ? [[settings.hotkeyShow, tx("显示或隐藏客户端", "Show or hide the client")], [settings.hotkeyPalette, tx("快速搜索", "Quick search")]]
+        ? [[settings.hotkeyShow, tx("显示或隐藏客户端", "Show or hide the client")], [settings.hotkeyPalette, tx("快速连接与搜索", "Quick connect and search")], [settings.hotkeyDrop, tx("下拉终端", "Drop-down terminal")]]
         : [],
     },
     {
@@ -28,6 +28,8 @@ export function ShortcutSheet({ open, onOpenChange }: { open: boolean; onOpenCha
       title: tx("窗口", "Window"),
       keys: [
         ["Ctrl+K", tx("搜索主机和页面", "Search hosts and pages")],
+        ["F12", tx("下拉终端", "Drop-down terminal")],
+        [tx("回车 / Shift+回车 / Alt+回车", "Enter / Shift+Enter / Alt+Enter"), tx("在搜索里选中主机：终端 / 文件 / 远程桌面", "On a host in search: terminal / files / remote desktop")],
         ["Ctrl+Shift+N", tx("新建窗口", "New window")],
         ["Ctrl+B", tx("收起或展开侧栏", "Collapse or expand the sidebar")],
         ["F11", tx("全屏", "Full screen")],

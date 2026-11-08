@@ -86,7 +86,7 @@ func (w *Window) pushState() {
 		"mini":       w.mini(),
 		"settings": map[string]any{
 			"closeAction": a.config.CloseAction, "autostart": autostartEnabled(), "notify": a.config.Notify,
-			"hotkey": a.config.Hotkey, "hotkeyShow": a.config.HotkeyShow, "hotkeyPalette": a.config.HotkeyPalette,
+			"hotkey": a.config.Hotkey, "hotkeyShow": a.config.HotkeyShow, "hotkeyPalette": a.config.HotkeyPalette, "hotkeyDrop": a.config.HotkeyDrop,
 			"hotkeyFailed": a.hotkeyFailed, "zoom": a.config.Zoom,
 			"updateChannel": channelName(a.config.UpdateChannel), "prevVersion": prevVersion(), "proxy": a.config.Proxy,
 			"mutedUntil": mutedUntil(a), "lock": a.config.Lock, "miniHosts": a.config.MiniHosts,
@@ -452,9 +452,11 @@ func (a *App) onSetting(key string, value any) {
 			a.applyHotkeys()
 		}
 	case "hotkeyShow":
-		a.setHotkey(&a.config.HotkeyShow, a.config.HotkeyPalette, value)
+		a.setHotkey(&a.config.HotkeyShow, value, a.config.HotkeyPalette, a.config.HotkeyDrop)
 	case "hotkeyPalette":
-		a.setHotkey(&a.config.HotkeyPalette, a.config.HotkeyShow, value)
+		a.setHotkey(&a.config.HotkeyPalette, value, a.config.HotkeyShow, a.config.HotkeyDrop)
+	case "hotkeyDrop":
+		a.setHotkey(&a.config.HotkeyDrop, value, a.config.HotkeyShow, a.config.HotkeyPalette)
 	case "proxy":
 		if text, ok := value.(string); ok && validProxySetting(strings.TrimSpace(text)) {
 			a.config.Proxy = strings.TrimSpace(text)

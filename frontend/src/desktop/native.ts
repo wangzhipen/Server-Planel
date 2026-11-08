@@ -6,7 +6,7 @@ import { desktopPost } from "@/lib/desktop";
 
 export type NativePanel = { id: string; name: string; url: string; icon?: string; addresses?: string[]; pinned?: boolean; current: boolean };
 export type UpdateState = { state: "idle" | "checking" | "latest" | "downloading" | "ready" | "failed"; version?: string };
-export type ClientSettings = { closeAction: "ask" | "tray" | "quit"; autostart: boolean; notify: boolean; hotkey: boolean; hotkeyShow: string; hotkeyPalette: string; hotkeyFailed: string[]; zoom: number; updateChannel: "stable" | "beta"; prevVersion: string; proxy: string; mutedUntil: number; lock: LockSettings; miniHosts: string[] | null };
+export type ClientSettings = { closeAction: "ask" | "tray" | "quit"; autostart: boolean; notify: boolean; hotkey: boolean; hotkeyShow: string; hotkeyPalette: string; hotkeyDrop: string; hotkeyFailed: string[]; zoom: number; updateChannel: "stable" | "beta"; prevVersion: string; proxy: string; mutedUntil: number; lock: LockSettings; miniHosts: string[] | null };
 export type LockSettings = { enabled: boolean; idleMinutes: number; withWindows: boolean };
 /** What the panel last said about its hosts, for when it can't be asked. */
 export type LastKnown = { at: number; hosts?: Array<{ id: string; name: string; online: boolean }> };
@@ -43,7 +43,7 @@ const initial: NativeState = {
   update: { state: "idle" },
   locked: false,
   mini: false,
-  settings: { closeAction: "ask", autostart: false, notify: true, hotkey: true, hotkeyShow: "Ctrl+Alt+P", hotkeyPalette: "Ctrl+Alt+K", hotkeyFailed: [], zoom: 1, updateChannel: "stable", prevVersion: "", proxy: "", mutedUntil: 0, lock: { enabled: false, idleMinutes: 15, withWindows: true }, miniHosts: null },
+  settings: { closeAction: "ask", autostart: false, notify: true, hotkey: true, hotkeyShow: "Ctrl+Alt+P", hotkeyPalette: "Ctrl+Alt+K", hotkeyDrop: "Ctrl+F12", hotkeyFailed: [], zoom: 1, updateChannel: "stable", prevVersion: "", proxy: "", mutedUntil: 0, lock: { enabled: false, idleMinutes: 15, withWindows: true }, miniHosts: null },
 };
 
 let state = initial;
