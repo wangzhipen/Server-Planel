@@ -12,6 +12,9 @@ import (
 	"time"
 )
 
+// stampLayout is fixed-width UTC, so stored times sort as text in any database.
+const stampLayout = "2006-01-02T15:04:05.000000000Z"
+
 func newID() string {
 	raw := make([]byte, 8)
 	_, _ = rand.Read(raw)
@@ -72,7 +75,7 @@ func (s *VersionStore) Save(ctx context.Context, hostID, path, content, username
 	digest := hex.EncodeToString(sum[:])
 	var latest Version
 	var latestDigest, stamp string
-	err := s.db.QueryRowContext(ctx, `SELECT id,size,digest,username,created_at FROM file_versions WHERE host_id=? AND path=? ORDER BY created_at DESC, rowid DESC LIMIT 1`, hostID, path).Scan(&latest.ID, &latest.Size, &latestDigest, &latest.Username, &stamp)
+	err := s.db.QueryRowContext(ctx, `SELECT id,size,digest,username,created_at FROM file_versions WHERE host_id=? AND path=? ORDER BY created_at DESC, id DESC LIMIT 1`, hostID, path).Scan(&latest.ID, &latest.Size, &latestDigest, &latest.Username, &stamp)
 	if err == nil && latestDigest == digest {
 		latest.HostID, latest.Path = hostID, path
 		latest.CreatedAt, _ = time.Parse(time.RFC3339Nano, stamp)
@@ -83,7 +86,7 @@ func (s *VersionStore) Save(ctx context.Context, hostID, path, content, username
 	}
 	now := s.now().UTC()
 	version := Version{ID: newID(), HostID: hostID, Path: path, Size: len(content), Username: username, CreatedAt: now}
-	if _, err = s.db.ExecContext(ctx, `INSERT INTO file_versions (id,host_id,path,size,digest,content,username,created_at) VALUES (?,?,?,?,?,?,?,?)`, version.ID, hostID, path, version.Size, digest, content, username, now.Format(time.RFC3339Nano)); err != nil {
+	if _, err = s.db.ExecContext(ctx, `INSERT INTO file_versions (id,host_id,path,size,digest,content,username,created_at) VALUES (?,?,?,?,?,?,?,?)`, version.ID, hostID, path, version.Size, digest, content, username, now.UTC().Format(stampLayout)); err != nil {
 		return Version{}, false, err
 	}
 	s.trim(ctx, hostID, path, now)
@@ -92,7 +95,7 @@ func (s *VersionStore) Save(ctx context.Context, hostID, path, content, username
 
 // trim keeps the newest versions of a file and drops old ones everywhere.
 func (s *VersionStore) trim(ctx context.Context, hostID, path string, now time.Time) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id FROM file_versions WHERE host_id=? AND path=? ORDER BY created_at DESC, rowid DESC`, hostID, path)
+	rows, err := s.db.QueryContext(ctx, `SELECT id FROM file_versions WHERE host_id=? AND path=? ORDER BY created_at DESC, id DESC`, hostID, path)
 	if err != nil {
 		return
 	}
@@ -107,7 +110,7 @@ func (s *VersionStore) trim(ctx context.Context, hostID, path string, now time.T
 	for _, id := range stale {
 		_, _ = s.db.ExecContext(ctx, `DELETE FROM file_versions WHERE id=?`, id)
 	}
-	_, _ = s.db.ExecContext(ctx, `DELETE FROM file_versions WHERE created_at < ?`, now.Add(-versionsRetention).Format(time.RFC3339Nano))
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM file_versions WHERE created_at < ?`, now.UTC().Add(-versionsRetention).Format(stampLayout))
 }
 
 // List returns a file's versions, newest first, without their content.
@@ -115,7 +118,7 @@ func (s *VersionStore) List(ctx context.Context, hostID, path string) ([]Version
 	if err := s.ensure(ctx); err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id,size,username,created_at FROM file_versions WHERE host_id=? AND path=? ORDER BY created_at DESC, rowid DESC`, hostID, path)
+	rows, err := s.db.QueryContext(ctx, `SELECT id,size,username,created_at FROM file_versions WHERE host_id=? AND path=? ORDER BY created_at DESC, id DESC`, hostID, path)
 	if err != nil {
 		return nil, err
 	}
@@ -193,7 +196,7 @@ func (s *TrashStore) Add(ctx context.Context, item TrashItem) error {
 	if item.IsDir {
 		dir = 1
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO file_trash (id,host_id,original,trash_path,is_dir,size,username,deleted_at) VALUES (?,?,?,?,?,?,?,?)`, item.ID, item.HostID, item.Original, item.TrashPath, dir, item.Size, item.Username, item.DeletedAt.UTC().Format(time.RFC3339Nano))
+	_, err := s.db.ExecContext(ctx, `INSERT INTO file_trash (id,host_id,original,trash_path,is_dir,size,username,deleted_at) VALUES (?,?,?,?,?,?,?,?)`, item.ID, item.HostID, item.Original, item.TrashPath, dir, item.Size, item.Username, item.DeletedAt.UTC().Format(stampLayout))
 	return err
 }
 
@@ -203,9 +206,9 @@ func (s *TrashStore) List(ctx context.Context, hostID string) ([]TrashItem, erro
 	if err := s.ensure(ctx); err != nil {
 		return nil, err
 	}
-	query, args := `SELECT id,host_id,original,trash_path,is_dir,size,username,deleted_at FROM file_trash ORDER BY deleted_at DESC, rowid DESC`, []any{}
+	query, args := `SELECT id,host_id,original,trash_path,is_dir,size,username,deleted_at FROM file_trash ORDER BY deleted_at DESC, id DESC`, []any{}
 	if hostID != "" {
-		query, args = `SELECT id,host_id,original,trash_path,is_dir,size,username,deleted_at FROM file_trash WHERE host_id=? ORDER BY deleted_at DESC, rowid DESC`, []any{hostID}
+		query, args = `SELECT id,host_id,original,trash_path,is_dir,size,username,deleted_at FROM file_trash WHERE host_id=? ORDER BY deleted_at DESC, id DESC`, []any{hostID}
 	}
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
