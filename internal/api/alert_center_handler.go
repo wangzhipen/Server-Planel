@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/dapenginfo/server-panel-v4/internal/inventory"
+	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	"log"
 	"net/http"
 	"strconv"
@@ -42,6 +43,10 @@ type AlertCenterHandler struct {
 	Impact func(ctx context.Context, user hosts.User, hostID, address string) []ImpactItem
 	// Inventory supplies what changed on a host's hardware and software.
 	Inventory *inventory.Service
+	// Rollup and TopHistory supply the metrics and busiest processes
+	// around an alert for its root cause evidence.
+	Rollup     *monitoring.Rollup
+	TopHistory *monitoring.TopHistory
 }
 
 func RegisterAlertCenterRoutes(group *gin.RouterGroup, handler *AlertCenterHandler) {
@@ -56,6 +61,7 @@ func RegisterAlertCenterRoutes(group *gin.RouterGroup, handler *AlertCenterHandl
 	group.DELETE(generated.GinPath("alerts.center.rule.delete"), handler.DeleteRule)
 	group.GET(generated.GinPath("alerts.center.insights"), handler.Insights)
 	group.GET(generated.GinPath("alerts.center.event.context"), handler.EventContext)
+	group.GET(generated.GinPath("alerts.center.event.evidence"), handler.EventEvidence)
 	group.GET(generated.GinPath("alerts.center.log.clusters"), handler.LogClusters)
 	group.GET(generated.GinPath("alerts.center.event.remedy"), handler.Remedy)
 	group.POST(generated.GinPath("alerts.center.event.remediate"), handler.Remediate)

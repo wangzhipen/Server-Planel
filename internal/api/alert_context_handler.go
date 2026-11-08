@@ -123,36 +123,11 @@ func (h *AlertCenterHandler) EventContext(c *gin.Context) {
 		return
 	}
 	event, err := h.Hub.Get(c.Request.Context(), c.Param("eventId"))
-	allowed := h.visible(actor)
-	if err != nil || !canSee(allowed, event) {
+	if err != nil || !canSee(h.visible(actor), event) {
 		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "alert not found"})
 		return
 	}
-	ctx := c.Request.Context()
-	filter := alerthub.Filter{HostID: event.HostID, Limit: 300}
-	if event.HostID == "" {
-		filter.Source = event.Source
-	}
-	others, _, _ := h.Hub.List(ctx, filter)
-	visibleOthers := []alerthub.Event{}
-	for _, other := range others {
-		if canSee(allowed, other) {
-			visibleOthers = append(visibleOthers, other)
-		}
-	}
-	changes := []audit.Event{}
-	// The audit log is for administrators; others see the alerts only.
-	if h.Audit != nil && actor.Role == "admin" {
-		changes, _ = h.Audit.List(ctx, audit.Filter{HostID: event.HostID, Since: event.FirstAt.Add(-correlationWindow), Until: event.FirstAt, Limit: 200})
-	}
-	timeline := Correlate(event, visibleOthers, changes, h.ReadRoute)
-	// Hardware and software changes on the host shortly before it are likely causes.
-	if h.Inventory != nil && event.HostID != "" {
-		if assets, err := h.Inventory.Changes(ctx, event.HostID, 300); err == nil {
-			timeline = append(timeline, assetItems(assets, event.FirstAt.Add(-correlationWindow), event.FirstAt, event.HostID)...)
-			sort.SliceStable(timeline, func(i, j int) bool { return timeline[i].At.Before(timeline[j].At) })
-		}
-	}
+	timeline := h.timeline(c.Request.Context(), actor, event)
 	counts := map[string]int{}
 	for _, item := range timeline {
 		counts[item.Kind]++

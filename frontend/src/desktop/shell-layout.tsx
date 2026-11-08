@@ -20,6 +20,7 @@ import { WorkbenchVisibilityProvider } from "@/layouts/workbench-context";
 import { HostResourceTree, connectionLabel, hostStatus, pathHostId, type WorkbenchTab } from "@/layouts/workbench-layout";
 import { clampWorkbenchSplitRatio } from "@/layouts/workbench-state";
 import { onAskAI } from "@/lib/ask-ai";
+import { SelectionAskAI } from "@/components/selection-ask-ai";
 import { desktopPost, forgetDesktopTabs, type DesktopActions } from "@/lib/desktop";
 import { cn } from "@/lib/utils";
 import { useAppStore } from "@/stores/app-store";
@@ -678,6 +679,7 @@ export function MainLayout({
 
       <PreferenceEffects alerts={firingAlerts} onNavigate={onNavigate} />
       <AIFloating open={aiOpen} onOpenChange={setAiOpen} context={aiContextFromPath(activePath, activeRoute)} source={activePath} onOpenPage={() => onNavigate("/ai")} hidden={activeRoute === "ai"} />
+      {activeRoute !== "ai" && <SelectionAskAI hostId={pathHostId(activePath) || undefined} page={activeTab?.title || title} />}
       <SlowRequestIndicator />
       <TaskTray onNavigate={onNavigate} className="bottom-9 max-md:bottom-9" />
       <ClientSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
