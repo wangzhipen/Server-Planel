@@ -61,6 +61,7 @@ func RegisterAlertCenterRoutes(group *gin.RouterGroup, handler *AlertCenterHandl
 	group.POST(generated.GinPath("alerts.center.event.remediate"), handler.Remediate)
 	group.POST(generated.GinPath("alerts.center.maintenance.start"), handler.StartMaintenance)
 	group.GET(generated.GinPath("alerts.center.noise"), handler.Noise)
+	group.GET(generated.GinPath("alerts.center.stats"), handler.Stats)
 	group.GET(generated.GinPath("alerts.center.host.timeline"), handler.HostTimeline)
 	group.GET(generated.GinPath("alerts.center.host.impact"), handler.HostImpact)
 	group.GET(generated.GinPath("alerts.center.capacity"), handler.Capacity)
@@ -80,6 +81,21 @@ func (h *AlertCenterHandler) Insights(c *gin.Context) {
 		items = h.Insight.Results(h.visible(actor))
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "items": items})
+}
+
+// Stats is how the alerts of the last days went: response times, the
+// alerts that keep coming back and the hosts with the most.
+func (h *AlertCenterHandler) Stats(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	days, _ := strconv.Atoi(c.DefaultQuery("days", "30"))
+	if days != 7 && days != 30 && days != 90 {
+		days = 30
+	}
+	since := time.Now().AddDate(0, 0, -days)
+	c.JSON(http.StatusOK, gin.H{"success": true, "days": days, "stats": h.Hub.Stats(c.Request.Context(), since, h.visible(actor), time.Local)})
 }
 
 // Capacity is the 30-day capacity review of the hosts the actor may see.

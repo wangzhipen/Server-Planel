@@ -37,6 +37,9 @@ type Hub struct {
 	// GroupHold is how long a new alert of a Group waits for others of its
 	// group before it is notified (default 45 seconds).
 	GroupHold time.Duration
+	// Escalation is where unacknowledged alerts go after a while; checked
+	// every minute.
+	Escalation func(context.Context) Escalation
 	// Quiet reports whether an alert of this level stays unsent now (quiet
 	// hours); it is recorded and goes into the daily brief.
 	Quiet func(level string, now time.Time) bool
@@ -666,6 +669,7 @@ func (h *Hub) Start(ctx context.Context) {
 				return
 			case <-ticker.C:
 				h.releaseEnded(ctx, h.now())
+				h.escalate(ctx, h.now())
 			}
 		}
 	}()

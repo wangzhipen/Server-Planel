@@ -634,6 +634,7 @@ CREATE TABLE IF NOT EXISTS alert_hub_events (
 );
 ALTER TABLE alert_hub_events ADD COLUMN IF NOT EXISTS incident_id text NOT NULL DEFAULT '';
 ALTER TABLE alert_hub_events ADD COLUMN IF NOT EXISTS remediation text NOT NULL DEFAULT '';
+ALTER TABLE alert_hub_events ADD COLUMN IF NOT EXISTS escalated text NOT NULL DEFAULT '';
 CREATE INDEX IF NOT EXISTS alert_hub_events_active ON alert_hub_events(source, key) WHERE state <> 'resolved';
 CREATE INDEX IF NOT EXISTS alert_hub_events_incident ON alert_hub_events(incident_id) WHERE incident_id <> '';
 CREATE INDEX IF NOT EXISTS alert_hub_events_last ON alert_hub_events(last_at DESC);

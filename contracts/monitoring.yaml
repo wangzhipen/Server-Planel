@@ -161,6 +161,11 @@ routes:
     path: /api/v8/alert-center/maintenance/{hostId}
     response: V8Result
     permission: admin
+  - name: alerts.center.stats
+    method: GET
+    path: /api/v8/alert-center/stats
+    response: V8AlertCenterStats
+    permission: authenticated
   - name: alerts.center.noise
     method: GET
     path: /api/v8/alert-center/noise
@@ -381,6 +386,7 @@ schema:
       incidentId: string?
       members: object[]?
       remediation: object?
+      escalatedAt: string?
   V8AlertCenterRemedy:
     fields:
       success: boolean
@@ -392,6 +398,11 @@ schema:
       hostId: string
       steps: integer
       confirm: boolean
+  V8AlertCenterStats:
+    fields:
+      success: boolean
+      days: integer
+      stats: object
   V8AlertCenterNoise:
     fields:
       success: boolean

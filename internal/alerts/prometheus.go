@@ -42,6 +42,13 @@ func (s *Service) EvaluatePrometheus(ctx context.Context, user hosts.User, hostI
 			}
 			continue
 		}
+		if rule.Operator == OperatorUnusual {
+			threshold, ready := s.usualThreshold(ctx, client, metric, host.ID, rule.Threshold)
+			if !ready {
+				continue
+			}
+			rule.Operator, rule.Threshold = ">", threshold
+		}
 		if err := s.evaluateRule(ctx, rule, host, "", point.Value); err != nil {
 			return err
 		}

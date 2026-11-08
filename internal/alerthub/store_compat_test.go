@@ -34,7 +34,7 @@ func (s stringStmt) Query([]driver.Value) (driver.Rows, error) {
 	if strings.Contains(s.query, "alert_hub_silences") {
 		return &stringRows{columns: strings.Split("id,name,spec,starts_at,ends_at,enabled,created_by,created_at,updated_at", ","), rows: [][]driver.Value{{"s1", "night", "{}", "2026-10-26T08:00:00Z", nil, int64(1), "admin", "2026-10-26T08:00:00Z", "2026-10-26T08:00:00.5Z"}}}, nil
 	}
-	return &stringRows{columns: strings.Split(eventColumns, ","), rows: [][]driver.Value{{"e1", "host", "k", "critical", "CPU", "", "h1", "firing", int64(2), "2026-10-26T08:03:55.52939004Z", "2026-10-26T08:05:00Z", nil, "2026-10-26T08:03:56Z", "", "", "", nil, "", ""}}}, nil
+	return &stringRows{columns: strings.Split(eventColumns, ","), rows: [][]driver.Value{{"e1", "host", "k", "critical", "CPU", "", "h1", "firing", int64(2), "2026-10-26T08:03:55.52939004Z", "2026-10-26T08:05:00Z", nil, "2026-10-26T08:03:56Z", "", "", "", nil, "", "", ""}}}, nil
 }
 
 type stringRows struct {

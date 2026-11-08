@@ -397,3 +397,28 @@ func decodePoint(values []json.RawMessage) (PrometheusPoint, error) {
 	}
 	return PrometheusPoint{Timestamp: int64(timestamp), Value: value}, nil
 }
+
+// QueryUsual is how a metric of a host behaved over the past week: its
+// mean and standard deviation, for thresholds that follow the host.
+func (c *PrometheusClient) QueryUsual(ctx context.Context, metric MetricName, hostID string) (float64, float64, error) {
+	if c == nil {
+		return 0, 0, ErrPrometheusUnavailable
+	}
+	query, err := fixedQuery(metric, hostID)
+	if err != nil {
+		return 0, 0, err
+	}
+	values := [2]float64{}
+	for index, function := range []string{"avg_over_time", "stddev_over_time"} {
+		payload, err := c.get(ctx, "/api/v1/query", url.Values{"query": []string{function + "((" + query + ")[" + baselineWeek + ":" + baselineResolution + "])"}})
+		if err != nil {
+			return 0, 0, err
+		}
+		point, err := parseVector(payload)
+		if err != nil {
+			return 0, 0, err
+		}
+		values[index] = point.Value
+	}
+	return values[0], values[1], nil
+}

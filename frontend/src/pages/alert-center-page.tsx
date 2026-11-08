@@ -23,6 +23,9 @@ import { HostImpact } from "@/pages/host-story";
 import { inboxChanged } from "@/lib/inbox";
 import { CapacityReport } from "@/pages/capacity-report";
 import { bilingualText } from "@/pages/task-format";
+import { useHostMeta } from "@/components/host-groups";
+import { AlertStats } from "@/pages/alert-stats";
+import { PostmortemDialog } from "@/pages/alert-postmortem";
 
 type Tx = (zh: string, en: string, values?: Record<string, string | number>) => string;
 type HostOption = { id: string; name?: string; address?: string };
@@ -74,10 +77,13 @@ const metricLabels: Record<string, { zh: string; en: string; unit: string }> = {
   tunnel_disconnected: { unit: "", zh: "隧道断开", en: "Tunnel disconnected" },
 };
 const binaryMetrics = new Set(["collection_failed", "agent_offline", "tunnel_disconnected"]);
+// Metrics a rule can watch against the host's own usual range.
+const usualMetrics = new Set(["cpu_percent", "memory_percent", "load_1", "disk_percent"]);
+const UNUSUAL = "unusual";
 
 export function AlertCenterPage({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { tx } = useI18n();
-  const [tab, setTab] = useState<"events" | "insights" | "rules" | "silences" | "autopilot">(() => (linkedTab(new URLSearchParams(window.location.search).get("tab"))));
+  const [tab, setTab] = useState<"events" | "insights" | "stats" | "rules" | "silences" | "autopilot">(() => (linkedTab(new URLSearchParams(window.location.search).get("tab"))));
   const session = useV8Query((signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true, dedupKey: "current-session" });
   const isAdmin = session.data?.user?.role === "admin";
   const [refresh, setRefresh] = useState(0);
@@ -95,6 +101,7 @@ export function AlertCenterPage({ onNavigate }: { onNavigate: (path: string) => 
         <div className="flex flex-wrap gap-2">
           <Button variant={tab === "events" ? "default" : "outline"} onClick={() => setTab("events")}>{tx("告警", "Alerts")}</Button>
           <Button variant={tab === "insights" ? "default" : "outline"} onClick={() => setTab("insights")}>{tx("趋势与异常", "Trends")}</Button>
+          <Button variant={tab === "stats" ? "default" : "outline"} onClick={() => setTab("stats")}>{tx("统计", "Statistics")}</Button>
           <Button variant={tab === "rules" ? "default" : "outline"} onClick={() => setTab("rules")}>{tx("主机规则", "Host rules")}</Button>
           <Button variant={tab === "silences" ? "default" : "outline"} onClick={() => setTab("silences")}>{tx("静默与维护窗口", "Silences & windows")}</Button>
           {isAdmin && <Button variant={tab === "autopilot" ? "default" : "outline"} onClick={() => setTab("autopilot")}>{tx("简报与自动处置", "Brief & autopilot")}</Button>}
@@ -103,6 +110,7 @@ export function AlertCenterPage({ onNavigate }: { onNavigate: (path: string) => 
       </div>
       {tab === "events" && <EventsTab tx={tx} refresh={refresh} reload={reload} hosts={hostOptions} hostName={hostName} onNavigate={onNavigate} onSilences={() => setTab("silences")} />}
       {tab === "insights" && <div className="space-y-4"><NoiseCard refresh={refresh} hostName={hostName} onRules={() => setTab("rules")} onChanged={reload} /><InsightsTab tx={tx} refresh={refresh} hostName={hostName} /><CapacityReport refresh={refresh} onNavigate={onNavigate} /></div>}
+      {tab === "stats" && <AlertStats refresh={refresh} hostName={hostName} />}
       {tab === "rules" && <RulesTab tx={tx} refresh={refresh} reload={reload} hosts={hostOptions} hostName={hostName} />}
       {tab === "silences" && <SilencesTab tx={tx} refresh={refresh} reload={reload} hosts={hostOptions} hostName={hostName} />}
       {tab === "autopilot" && isAdmin && <AutopilotSettings hosts={hostOptions} hostName={hostName} />}
@@ -200,7 +208,7 @@ function EventsTab({ tx, refresh, reload, hosts, hostName, onNavigate, onSilence
         {items.length ? <ul className="divide-y rounded-xl border">{items.map((event) => <li key={event.id} className="px-3 py-2.5">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <button type="button" className="min-w-0 flex-1 basis-72 text-left" onClick={() => setOpen(open === event.id ? "" : event.id)} aria-expanded={open === event.id}>
-              <div className="flex flex-wrap items-center gap-2">{levelBadge(event.level, tx)}{stateBadge(event, tx)}{event.source === "incident" && <Layers className="h-4 w-4 shrink-0 text-primary" aria-hidden />}<span className="truncate font-medium">{bilingualText(event.title)}</span>{event.count > 1 && event.source !== "incident" && <Badge variant="secondary">×{event.count}</Badge>}{remediationBadge(event.remediation, tx)}</div>
+              <div className="flex flex-wrap items-center gap-2">{levelBadge(event.level, tx)}{stateBadge(event, tx)}{event.source === "incident" && <Layers className="h-4 w-4 shrink-0 text-primary" aria-hidden />}<span className="truncate font-medium">{bilingualText(event.title)}</span>{event.count > 1 && event.source !== "incident" && <Badge variant="secondary">×{event.count}</Badge>}{remediationBadge(event.remediation, tx)}{event.escalatedAt && <Badge variant="danger" title={formatTimestamp(event.escalatedAt)}>{tx("已升级", "Escalated")}</Badge>}</div>
               <p className="mt-0.5 truncate text-xs text-muted-foreground">{event.source === "incident" ? tx("关联事件 · {n} 条告警合并通知", "Incident · {n} alerts notified as one", { n: event.members?.length || event.count }) : sourceLabel(event.source, tx)}{event.hostId ? ` · ${hostName(event.hostId)}` : ""} · {tx("首次", "first")} {formatTimestamp(event.firstAt)} · {tx("最近", "last")} {formatTimestamp(event.lastAt)}{event.silenced ? ` · ${tx("静默", "silence")}: ${event.silenced}` : ""}</p>
             </button>
             <div className="flex flex-wrap gap-1">
@@ -244,6 +252,7 @@ function EventTimeline({ event, tx, hostName }: { event: V8AlertCenterEvent; tx:
   const result = useV8Query<{ timeline: TimelineItem[]; related: number; changes: number }>((signal) => v8Api.call("GET", `/api/v8/alert-center/events/${encodeURIComponent(event.id)}/context`, undefined, { signal }), [event.id], { passSignal: true, dedupKey: `alert-context-${event.id}` });
   const timeline = result.data?.timeline || [];
   const kindLabel = (kind: TimelineItem["kind"]) => ({ alert: tx("本告警", "This alert"), related: tx("相关告警", "Related alert"), resolved: tx("恢复", "Resolved"), change: tx("变更", "Change") })[kind];
+  const [report, setReport] = useState(false);
   function postmortem() {
     const text = timeline.map((item) => `${formatTimestamp(item.at)} [${kindLabel(item.kind)}] ${item.title}${item.detail ? ` — ${item.detail.replace(/\s+/g, " ").slice(0, 300)}` : ""}`).join("\n");
     askAI({ prompt: askPrompts.postmortem(event.title, text), hostId: event.hostId || undefined });
@@ -254,8 +263,13 @@ function EventTimeline({ event, tx, hostName }: { event: V8AlertCenterEvent; tx:
     <div className="space-y-1.5 rounded-md border bg-background p-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs font-medium">{tx("时间线：前后 30 分钟的相关告警 {r} 条，之前 30 分钟的变更 {c} 条", "Timeline: {r} related alerts within 30 minutes, {c} changes in the 30 minutes before", { r: result.data.related, c: result.data.changes })}</p>
-        <Button size="sm" variant="outline" onClick={postmortem}>{tx("AI 复盘", "AI postmortem")}</Button>
+        <div className="flex gap-1.5">
+          <Button size="sm" variant="outline" onClick={() => setReport(true)}>{tx("复盘报告", "Postmortem report")}</Button>
+          <Button size="sm" variant="outline" onClick={postmortem}>{tx("AI 复盘", "AI postmortem")}</Button>
+        </div>
       </div>
+      <PostmortemDialog event={event} host={event.hostId ? hostName(event.hostId) : ""} open={report} onOpenChange={setReport}
+        lines={timeline.map((item) => ({ at: item.at, label: kindLabel(item.kind), title: item.hostId && item.hostId !== event.hostId ? `${item.title} · ${hostName(item.hostId)}` : item.title, detail: item.kind === "alert" ? undefined : item.detail }))} />
       <ol className="space-y-1 text-xs">
         {timeline.map((item, index) => (
           <li key={index} className="flex gap-2">
@@ -376,6 +390,15 @@ function RulesTab({ tx, refresh, reload, hosts, hostName }: { tx: Tx; refresh: n
   const [hostFilter, setHostFilter] = useState("");
   const [draft, setDraft] = useState<V8AlertCenterRuleInput | undefined>();
   const [saving, setSaving] = useState(false);
+  // A new rule can go to one host, every host of a group or tag, or all hosts.
+  const [target, setTarget] = useState("host");
+  const meta = useHostMeta();
+  const targetHosts = (value: string, hostId: string) => {
+    if (value === "all") return hosts.map((host) => host.id);
+    if (value.startsWith("group:")) return hosts.filter((host) => meta.byHost.get(host.id)?.group?.id === value.slice(6)).map((host) => host.id);
+    if (value.startsWith("tag:")) return hosts.filter((host) => meta.byHost.get(host.id)?.tags.some((tag) => tag.id === value.slice(4))).map((host) => host.id);
+    return hostId ? [hostId] : [];
+  };
   const rules = useV8Query<V8AlertCenterRules>((signal) => v8Api.call("GET", `/api/v8/alert-center/rules${hostFilter ? `?hostId=${encodeURIComponent(hostFilter)}` : ""}`, undefined, { signal }), [refresh, hostFilter], { passSignal: true, dedupKey: `alert-rules-${hostFilter}` });
   const items = rules.data?.rules || [];
   const metricName = (metric: string) => { const label = metricLabels[metric]; return label ? tx(label.zh, label.en) : metric; };
@@ -386,10 +409,23 @@ function RulesTab({ tx, refresh, reload, hosts, hostName }: { tx: Tx; refresh: n
     setSaving(true);
     try {
       const body = binaryMetrics.has(draft.metric) ? { ...draft, operator: "==", threshold: draft.metric === "agent_offline" ? 0 : 1 } : draft;
-      await v8Api.call("POST", "/api/v8/alert-center/rules", body);
-      toast(tx("规则已保存", "Rule saved"), draft.name);
-      setDraft(undefined);
-      reload();
+      const ids = draft.id ? [draft.hostId] : targetHosts(target, draft.hostId);
+      let saved = 0;
+      const failed: string[] = [];
+      for (const hostId of ids) {
+        try {
+          await v8Api.call("POST", "/api/v8/alert-center/rules", { ...body, hostId });
+          saved += 1;
+        } catch {
+          failed.push(hostName(hostId));
+        }
+      }
+      if (failed.length) toast(tx("部分主机保存失败", "Some hosts failed"), tx("已保存 {ok} 台，失败：{list}", "Saved on {ok}; failed on {list}", { ok: saved, list: failed.join("、") }));
+      else toast(tx("规则已保存", "Rule saved"), ids.length > 1 ? tx("{name}（{n} 台主机）", "{name} ({n} hosts)", { name: draft.name, n: ids.length }) : draft.name);
+      if (saved > 0) {
+        setDraft(undefined);
+        reload();
+      }
     } catch (error) {
       toast(tx("保存失败", "Save failed"), errorMessage(error, t));
     } finally {
@@ -420,14 +456,14 @@ function RulesTab({ tx, refresh, reload, hosts, hostName }: { tx: Tx; refresh: n
     {confirmDialog}
     <CardHeader className="flex flex-col gap-3 space-y-0 md:flex-row md:items-start md:justify-between">
       <div className="min-w-0 flex-1"><CardTitle>{tx("主机告警规则", "Host alert rules")}</CardTitle><CardDescription>{tx("新加入的主机会自动获得磁盘、内存、服务失败和 Agent 离线的基础规则；这里可以调整阈值、持续时间和冷却时间，或新增规则。", "New hosts get baseline rules for disk, memory, failed services and Agent offline; adjust thresholds, durations and cooldowns here, or add rules.")}</CardDescription></div>
-      <div className="flex shrink-0 gap-2"><select className={`${inputClass} w-40 shrink-0`} value={hostFilter} onChange={(event) => setHostFilter(event.target.value)} aria-label={tx("主机", "Host")}><option value="">{tx("所有主机", "All hosts")}</option>{hosts.map((host) => <option key={host.id} value={host.id}>{host.name || host.address}</option>)}</select><Button onClick={() => setDraft({ ...emptyRule, hostId: hostFilter || hosts[0]?.id || "" })}><Plus className="h-4 w-4" />{tx("新增", "Add")}</Button></div>
+      <div className="flex shrink-0 gap-2"><select className={`${inputClass} w-40 shrink-0`} value={hostFilter} onChange={(event) => setHostFilter(event.target.value)} aria-label={tx("主机", "Host")}><option value="">{tx("所有主机", "All hosts")}</option>{hosts.map((host) => <option key={host.id} value={host.id}>{host.name || host.address}</option>)}</select><Button onClick={() => { setTarget("host"); setDraft({ ...emptyRule, hostId: hostFilter || hosts[0]?.id || "" }); }}><Plus className="h-4 w-4" />{tx("新增", "Add")}</Button></div>
     </CardHeader>
     <CardContent>
       {rules.error && <p role="alert" className="mb-3 text-sm text-destructive">{errorMessage(rules.error, t)}</p>}
       {items.length ? <ul className="divide-y rounded-xl border">{items.map((rule) => <li key={rule.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5">
         <div className="min-w-0 flex-1 basis-72">
           <div className="flex flex-wrap items-center gap-2">{levelBadge(rule.severity, tx)}<span className="truncate font-medium">{rule.name}</span>{!rule.enabled && <Badge variant="secondary">{tx("已停用", "Disabled")}</Badge>}</div>
-          <p className="mt-0.5 truncate text-xs text-muted-foreground">{hostName(rule.hostId)} · {metricName(rule.metric)}{binaryMetrics.has(rule.metric) ? "" : ` ${rule.operator} ${rule.threshold}${metricLabels[rule.metric]?.unit || ""}`} · {tx("持续 {n} 秒", "for {n}s", { n: rule.durationSeconds })} · {tx("冷却 {n} 分钟", "cooldown {n} min", { n: Math.round(rule.cooldownSeconds / 60) })}</p>
+          <p className="mt-0.5 truncate text-xs text-muted-foreground">{hostName(rule.hostId)} · {metricName(rule.metric)}{binaryMetrics.has(rule.metric) ? "" : rule.operator === UNUSUAL ? ` ${tx("偏离常态 {n}σ", "unusual by {n}σ", { n: rule.threshold })}` : ` ${rule.operator} ${rule.threshold}${metricLabels[rule.metric]?.unit || ""}`} · {tx("持续 {n} 秒", "for {n}s", { n: rule.durationSeconds })} · {tx("冷却 {n} 分钟", "cooldown {n} min", { n: Math.round(rule.cooldownSeconds / 60) })}</p>
         </div>
         <div className="flex gap-1">
           <Button size="sm" variant="ghost" onClick={() => void toggle(rule)}>{rule.enabled ? tx("停用", "Disable") : tx("启用", "Enable")}</Button>
@@ -441,11 +477,18 @@ function RulesTab({ tx, refresh, reload, hosts, hostName }: { tx: Tx; refresh: n
         <DialogHeader><DialogTitle>{draft?.id ? tx("编辑规则", "Edit rule") : tx("新增规则", "New rule")}</DialogTitle><DialogDescription>{tx("指标持续超过阈值达到「持续时间」才告警；恢复同理。冷却时间内同一规则不重复告警。", "An alert fires once the metric stays past the threshold for the duration, and recovers the same way. The cooldown stops repeats of one rule.")}</DialogDescription></DialogHeader>
         {draft && <DialogBody className="grid gap-3 text-sm sm:grid-cols-2">
           <label className="space-y-1 sm:col-span-2"><span className="text-muted-foreground">{tx("名称", "Name")}</span><input className={inputClass} value={draft.name} onChange={(event) => set({ name: event.target.value })} /></label>
-          <label className="space-y-1"><span className="text-muted-foreground">{tx("主机", "Host")}</span><select className={inputClass} value={draft.hostId} onChange={(event) => set({ hostId: event.target.value })}>{hosts.map((host) => <option key={host.id} value={host.id}>{host.name || host.address}</option>)}</select></label>
-          <label className="space-y-1"><span className="text-muted-foreground">{tx("指标", "Metric")}</span><select className={inputClass} value={draft.metric} onChange={(event) => set({ metric: event.target.value })}>{Object.keys(metricLabels).map((metric) => <option key={metric} value={metric}>{metricName(metric)}</option>)}</select></label>
+          {!draft.id && <label className="space-y-1"><span className="text-muted-foreground">{tx("应用到", "Apply to")}</span><select className={inputClass} value={target} onChange={(event) => setTarget(event.target.value)}>
+            <option value="host">{tx("一台主机", "One host")}</option>
+            {meta.groups.map((group) => <option key={group.id} value={`group:${group.id}`}>{tx("分组：{name}（{n} 台）", "Group: {name} ({n})", { name: group.name, n: targetHosts(`group:${group.id}`, "").length })}</option>)}
+            {meta.tags.map((tag) => <option key={tag.id} value={`tag:${tag.id}`}>{tx("标签：{name}（{n} 台）", "Tag: {name} ({n})", { name: tag.name, n: targetHosts(`tag:${tag.id}`, "").length })}</option>)}
+            <option value="all">{tx("全部主机（{n} 台）", "All hosts ({n})", { n: hosts.length })}</option>
+          </select></label>}
+          {(draft.id || target === "host") && <label className="space-y-1"><span className="text-muted-foreground">{tx("主机", "Host")}</span><select className={inputClass} value={draft.hostId} onChange={(event) => set({ hostId: event.target.value })}>{hosts.map((host) => <option key={host.id} value={host.id}>{host.name || host.address}</option>)}</select></label>}
+          <label className="space-y-1"><span className="text-muted-foreground">{tx("指标", "Metric")}</span><select className={inputClass} value={draft.metric} onChange={(event) => set({ metric: event.target.value, ...(draft.operator === UNUSUAL && !usualMetrics.has(event.target.value) ? { operator: ">=" } : {}) })}>{Object.keys(metricLabels).map((metric) => <option key={metric} value={metric}>{metricName(metric)}</option>)}</select></label>
           {!binaryMetrics.has(draft.metric) && <>
-            <label className="space-y-1"><span className="text-muted-foreground">{tx("比较", "Comparison")}</span><select className={inputClass} value={draft.operator} onChange={(event) => set({ operator: event.target.value })}>{[">=", ">", "<=", "<", "=="].map((op) => <option key={op} value={op}>{op}</option>)}</select></label>
-            <label className="space-y-1"><span className="text-muted-foreground">{tx("阈值", "Threshold")}</span><input className={inputClass} type="number" min={0} step="any" value={draft.threshold} onChange={(event) => set({ threshold: Number(event.target.value) })} /></label>
+            <label className="space-y-1"><span className="text-muted-foreground">{tx("比较", "Comparison")}</span><select className={inputClass} value={draft.operator} onChange={(event) => set({ operator: event.target.value, ...(event.target.value === UNUSUAL ? { threshold: 3 } : draft.operator === UNUSUAL ? { threshold: 90 } : {}) })}>{[">=", ">", "<=", "<", "=="].map((op) => <option key={op} value={op}>{op}</option>)}{usualMetrics.has(draft.metric) && <option value={UNUSUAL}>{tx("偏离常态（动态阈值）", "Unusual (dynamic threshold)")}</option>}</select></label>
+            <label className="space-y-1"><span className="text-muted-foreground">{draft.operator === UNUSUAL ? tx("标准差倍数（1–10）", "Standard deviations (1–10)") : tx("阈值", "Threshold")}</span><input className={inputClass} type="number" min={draft.operator === UNUSUAL ? 1 : 0} max={draft.operator === UNUSUAL ? 10 : undefined} step="any" value={draft.threshold} onChange={(event) => set({ threshold: Number(event.target.value) })} /></label>
+            {draft.operator === UNUSUAL && <p className="text-xs text-muted-foreground sm:col-span-2">{tx("阈值跟着主机自己走：过去 7 天的平均值加上这么多倍标准差，每小时更新一次。适合负载随业务变化、难定固定阈值的主机。", "The line follows the host: the past 7 days' mean plus this many standard deviations, updated hourly. Useful where load follows the business and a fixed line is hard to pick.")}</p>}
           </>}
           <label className="space-y-1"><span className="text-muted-foreground">{tx("级别", "Severity")}</span><select className={inputClass} value={draft.severity} onChange={(event) => set({ severity: event.target.value })}><option value="warning">{tx("警告", "Warning")}</option><option value="critical">{tx("严重", "Critical")}</option></select></label>
           <label className="space-y-1"><span className="text-muted-foreground">{tx("持续时间（秒）", "Duration (s)")}</span><input className={inputClass} type="number" min={0} max={86400} value={draft.durationSeconds} onChange={(event) => set({ durationSeconds: Number(event.target.value) })} /></label>
@@ -453,7 +496,7 @@ function RulesTab({ tx, refresh, reload, hosts, hostName }: { tx: Tx; refresh: n
           <label className="space-y-1"><span className="text-muted-foreground">{tx("冷却（秒）", "Cooldown (s)")}</span><input className={inputClass} type="number" min={0} max={86400} value={draft.cooldownSeconds} onChange={(event) => set({ cooldownSeconds: Number(event.target.value) })} /></label>
           <label className="flex items-center gap-2 sm:col-span-2"><input type="checkbox" checked={draft.enabled} onChange={(event) => set({ enabled: event.target.checked })} />{tx("启用", "Enabled")}</label>
         </DialogBody>}
-        <DialogFooter><Button variant="outline" onClick={() => setDraft(undefined)} disabled={saving}>{tx("取消", "Cancel")}</Button><Button onClick={() => void save()} disabled={saving || !draft?.name || !draft?.hostId}>{tx("保存", "Save")}</Button></DialogFooter>
+        <DialogFooter><Button variant="outline" onClick={() => setDraft(undefined)} disabled={saving}>{tx("取消", "Cancel")}</Button><Button onClick={() => void save()} disabled={saving || !draft?.name || (draft?.id || target === "host" ? !draft?.hostId : !targetHosts(target, "").length)}>{tx("保存", "Save")}</Button></DialogFooter>
       </DialogContent>
     </Dialog>
   </Card>;

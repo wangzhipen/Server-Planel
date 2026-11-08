@@ -156,6 +156,7 @@ func wireAutopilot(services *Services, hub *alerthub.Hub) {
 	}
 	if services.Settings != nil {
 		hub.Quiet = services.Autopilot.Quiet
+		hub.Escalation = services.Autopilot.Escalation
 		services.Remedies.Autonomy = services.Autopilot.Autonomy
 		hub.OnFiring = services.Remedies.Auto
 		hub.Link = services.Autopilot.Link

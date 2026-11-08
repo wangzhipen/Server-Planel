@@ -169,7 +169,7 @@ func NewPostgresStore(db *sql.DB) Store {
 	if db != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		for _, column := range []string{"incident_id", "remediation"} {
+		for _, column := range []string{"incident_id", "remediation", "escalated"} {
 			if _, err := db.ExecContext(ctx, `ALTER TABLE alert_hub_events ADD COLUMN IF NOT EXISTS `+column+` text NOT NULL DEFAULT ''`); err != nil {
 				log.Printf("alert hub: add column %s: %v", column, err)
 			}
@@ -178,14 +178,17 @@ func NewPostgresStore(db *sql.DB) Store {
 	return &sqlStore{db: db}
 }
 
-const eventColumns = `id,source,key,level,title,text,host_id,state,count,first_at,last_at,resolved_at,notified_at,silenced,suppressed,ack_by,ack_at,incident_id,remediation`
+const eventColumns = `id,source,key,level,title,text,host_id,state,count,first_at,last_at,resolved_at,notified_at,silenced,suppressed,ack_by,ack_at,incident_id,remediation,escalated`
 
 func scanEvent(row interface{ Scan(...any) error }) (Event, error) {
 	var event Event
 	var resolved, notified, acked dbtime.Time
-	var remediation string
-	if err := row.Scan(&event.ID, &event.Source, &event.Key, &event.Level, &event.Title, &event.Text, &event.HostID, &event.State, &event.Count, dbtime.Into{Target: &event.FirstAt}, dbtime.Into{Target: &event.LastAt}, &resolved, &notified, &event.Silenced, &event.Suppressed, &event.AckBy, &acked, &event.IncidentID, &remediation); err != nil {
+	var remediation, escalated string
+	if err := row.Scan(&event.ID, &event.Source, &event.Key, &event.Level, &event.Title, &event.Text, &event.HostID, &event.State, &event.Count, dbtime.Into{Target: &event.FirstAt}, dbtime.Into{Target: &event.LastAt}, &resolved, &notified, &event.Silenced, &event.Suppressed, &event.AckBy, &acked, &event.IncidentID, &remediation, &escalated); err != nil {
 		return Event{}, err
+	}
+	if at, err := time.Parse(time.RFC3339Nano, escalated); err == nil {
+		event.EscalatedAt = &at
 	}
 	if remediation != "" {
 		var value Remediation
@@ -195,6 +198,13 @@ func scanEvent(row interface{ Scan(...any) error }) (Event, error) {
 	}
 	event.ResolvedAt, event.NotifiedAt, event.AckAt = resolved.Ptr(), notified.Ptr(), acked.Ptr()
 	return event, nil
+}
+
+func escalatedText(value *time.Time) string {
+	if value == nil {
+		return ""
+	}
+	return value.UTC().Format(time.RFC3339Nano)
 }
 
 func remediationText(value *Remediation) string {
@@ -229,9 +239,9 @@ func (s *sqlStore) Active(ctx context.Context, source, key string) (Event, bool,
 }
 
 func (s *sqlStore) SaveEvent(ctx context.Context, e Event) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO alert_hub_events(`+eventColumns+`) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
-ON CONFLICT(id) DO UPDATE SET level=EXCLUDED.level, title=EXCLUDED.title, text=EXCLUDED.text, host_id=EXCLUDED.host_id, state=EXCLUDED.state, count=EXCLUDED.count, last_at=EXCLUDED.last_at, resolved_at=EXCLUDED.resolved_at, notified_at=EXCLUDED.notified_at, silenced=EXCLUDED.silenced, suppressed=EXCLUDED.suppressed, ack_by=EXCLUDED.ack_by, ack_at=EXCLUDED.ack_at, incident_id=EXCLUDED.incident_id, remediation=EXCLUDED.remediation`,
-		e.ID, e.Source, e.Key, e.Level, e.Title, e.Text, e.HostID, e.State, e.Count, e.FirstAt.UTC(), e.LastAt.UTC(), nullTime(e.ResolvedAt), nullTime(e.NotifiedAt), e.Silenced, e.Suppressed, e.AckBy, nullTime(e.AckAt), e.IncidentID, remediationText(e.Remediation))
+	_, err := s.db.ExecContext(ctx, `INSERT INTO alert_hub_events(`+eventColumns+`) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
+ON CONFLICT(id) DO UPDATE SET level=EXCLUDED.level, title=EXCLUDED.title, text=EXCLUDED.text, host_id=EXCLUDED.host_id, state=EXCLUDED.state, count=EXCLUDED.count, last_at=EXCLUDED.last_at, resolved_at=EXCLUDED.resolved_at, notified_at=EXCLUDED.notified_at, silenced=EXCLUDED.silenced, suppressed=EXCLUDED.suppressed, ack_by=EXCLUDED.ack_by, ack_at=EXCLUDED.ack_at, incident_id=EXCLUDED.incident_id, remediation=EXCLUDED.remediation, escalated=EXCLUDED.escalated`,
+		e.ID, e.Source, e.Key, e.Level, e.Title, e.Text, e.HostID, e.State, e.Count, e.FirstAt.UTC(), e.LastAt.UTC(), nullTime(e.ResolvedAt), nullTime(e.NotifiedAt), e.Silenced, e.Suppressed, e.AckBy, nullTime(e.AckAt), e.IncidentID, remediationText(e.Remediation), escalatedText(e.EscalatedAt))
 	return err
 }
 

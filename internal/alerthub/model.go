@@ -103,6 +103,9 @@ type Event struct {
 	Members []Event `json:"members,omitempty"`
 	// Remediation is the fix run for this alert from the alert center.
 	Remediation *Remediation `json:"remediation,omitempty"`
+	// EscalatedAt is when it went to the escalation channels for being
+	// left unacknowledged.
+	EscalatedAt *time.Time `json:"escalatedAt,omitempty"`
 }
 
 // Remediation is a runbook run against an alert and what came of it.

@@ -42,6 +42,7 @@ type Service struct {
 	// whether this is the first time; that host then gets the baseline rules.
 	FirstSeen func(ctx context.Context, hostID string) bool
 	baselineState
+	usualState
 }
 
 func (s *Service) transition(item Instance, state State) {
@@ -467,7 +468,13 @@ func validateRule(input RuleInput) error {
 	if !metrics[input.Metric] {
 		return ErrInvalidRule
 	}
-	operators := map[string]bool{">": true, ">=": true, "<": true, "<=": true, "==": true}
+	if input.Operator == OperatorUnusual {
+		// The threshold is how many standard deviations above the week's mean.
+		if !usualMetrics[input.Metric] || input.Threshold < 1 || input.Threshold > 10 {
+			return ErrInvalidRule
+		}
+	}
+	operators := map[string]bool{">": true, ">=": true, "<": true, "<=": true, "==": true, OperatorUnusual: true}
 	if input.Metric == "collection_failed" || input.Metric == "agent_offline" || input.Metric == "tunnel_disconnected" {
 		if input.Operator == "" {
 			input.Operator = "=="

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { BellRing, ChevronRight, Link2, Loader2, Moon, Save, Send, ShieldCheck, Sparkles, Sunrise } from "lucide-react";
+import { BellRing, ChevronRight, Link2, Loader2, Moon, Save, Send, ShieldCheck, Sparkles, Sunrise, Siren } from "lucide-react";
 
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
 type BriefItem = { kind: string; level: string; title: string; detail?: string; hostId?: string; eventId?: string };
 type Brief = { score: number; state: "calm" | "attention" | "trouble"; items: BriefItem[]; overnight: string[]; firing: number; generatedAt: string; ai?: { used: number; budget: number } };
 type Autonomy = { actions: Record<string, string>; hosts: string[] };
-type Settings = { brief: { enabled: boolean; hour: number; channels: string[] }; quiet: { enabled: boolean; start: string; end: string }; autonomy: Autonomy; panelUrl: string; lastBriefAt?: string };
+type Settings = { brief: { enabled: boolean; hour: number; channels: string[] }; quiet: { enabled: boolean; start: string; end: string }; escalation?: { enabled: boolean; minutes: number; channels: string[]; warnings: boolean }; autonomy: Autonomy; panelUrl: string; lastBriefAt?: string };
 type Template = { id: string; name: string; description: string; category: string; steps: number };
 type Channel = { id: string; name: string; type?: string; enabled?: boolean };
 type HostOption = { id: string; name?: string; address?: string };
@@ -221,6 +221,36 @@ export function AutopilotSettings({ hosts, hostName }: { hosts: HostOption[]; ho
             <input type="time" className={field} value={draft.quiet.end} disabled={!draft.quiet.enabled} onChange={(event) => set((value) => { value.quiet.end = event.target.value; return value; })} />
             <span className="text-xs text-muted-foreground">{tx("（结束早于开始表示到第二天）", "(an end before the start means the next day)")}</span>
           </label>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2"><Siren className="h-4 w-4 text-primary" />{tx("超时升级", "Escalation")}</CardTitle>
+          <CardDescription>{tx("告警发出后一直没人确认，就再发一次到这里选的渠道（比如电话、短信或另一个人的群），每条告警只升级一次。免打扰时段内只升级严重告警。", "An alert nobody acknowledges is sent once more to the channels picked here (a phone call, SMS or someone else's group). Each alert escalates once; in quiet hours only critical ones do.")}</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {(() => {
+            const escalation = draft.escalation || { enabled: false, minutes: 15, channels: [], warnings: false };
+            const change = (patch: Partial<typeof escalation>) => set((value) => { value.escalation = { ...escalation, ...patch }; return value; });
+            return <>
+              <label className="flex flex-wrap items-center gap-2 text-sm"><input type="checkbox" checked={escalation.enabled} onChange={(event) => change({ enabled: event.target.checked })} />{tx("发出", "Escalate when unacknowledged")}
+                <input type="number" min={5} max={1440} className={`${field} w-20`} value={escalation.minutes} disabled={!escalation.enabled} onChange={(event) => change({ minutes: Number(event.target.value) })} />
+                {tx("分钟后仍未确认就升级", "minutes after it was sent")}
+              </label>
+              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={escalation.warnings} disabled={!escalation.enabled} onChange={(event) => change({ warnings: event.target.checked })} />{tx("警告级别也升级（默认只升级严重告警）", "Escalate warnings too (critical only by default)")}</label>
+              <div className="space-y-1.5">
+                <p className="text-xs text-muted-foreground">{tx("升级到（至少选一个）", "Escalate to (pick at least one)")}</p>
+                <div className="flex flex-wrap gap-2">
+                  {(channels.data?.channels || []).map((channel) => (
+                    <label key={channel.id} className="flex items-center gap-1.5 rounded-md border px-2 py-1 text-sm"><input type="checkbox" disabled={!escalation.enabled} checked={escalation.channels.includes(channel.id)} onChange={(event) => change({ channels: event.target.checked ? [...escalation.channels, channel.id] : escalation.channels.filter((id) => id !== channel.id) })} />{channel.name}</label>
+                  ))}
+                  {!channels.data?.channels?.length && <p className="text-sm text-muted-foreground">{tx("还没有通知渠道，在「系统设置 → 通知」里添加。", "No channels yet; add one under Settings → Notifications.")}</p>}
+                </div>
+                {escalation.enabled && !escalation.channels.length && <p className="text-xs text-amber-600 dark:text-amber-400">{tx("没有选择渠道，升级不会生效。", "No channel is picked, so nothing escalates.")}</p>}
+              </div>
+            </>;
+          })()}
         </CardContent>
       </Card>
 

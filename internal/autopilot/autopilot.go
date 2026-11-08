@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dapenginfo/server-panel-v4/internal/alerthub"
 	"github.com/dapenginfo/server-panel-v4/internal/remedy"
 )
 
@@ -39,9 +40,20 @@ type QuietSettings struct {
 	End     string `json:"end"`
 }
 
+// EscalationSettings: an alert nobody acknowledges within Minutes of being
+// sent goes, once, to Channels as well (critical ones; warnings too when
+// Warnings is set).
+type EscalationSettings struct {
+	Enabled  bool     `json:"enabled"`
+	Minutes  int      `json:"minutes"`
+	Channels []string `json:"channels"`
+	Warnings bool     `json:"warnings"`
+}
+
 type Settings struct {
-	Brief    BriefSettings   `json:"brief"`
-	Quiet    QuietSettings   `json:"quiet"`
+	Brief      BriefSettings      `json:"brief"`
+	Quiet      QuietSettings      `json:"quiet"`
+	Escalation EscalationSettings `json:"escalation"`
 	Autonomy remedy.Autonomy `json:"autonomy"`
 	// PanelURL is the address the panel is opened at ("https://panel.example
 	// .com"); messages link to it so an alert opens from a phone.
@@ -61,6 +73,12 @@ func (s Settings) normalized() Settings {
 	}
 	if s.Brief.Channels == nil {
 		s.Brief.Channels = []string{}
+	}
+	if s.Escalation.Minutes < 5 || s.Escalation.Minutes > 1440 {
+		s.Escalation.Minutes = 15
+	}
+	if s.Escalation.Channels == nil {
+		s.Escalation.Channels = []string{}
 	}
 	if !clockPattern.MatchString(s.Quiet.Start) {
 		s.Quiet.Start = "23:00"
@@ -179,6 +197,15 @@ func (s *Service) Link(eventID string) string {
 		return ""
 	}
 	return base + "/alerts?event=" + url.QueryEscape(eventID)
+}
+
+// Escalation is the rule for unacknowledged alerts; none when it is off.
+func (s *Service) Escalation(ctx context.Context) alerthub.Escalation {
+	value := s.Settings(ctx).Escalation
+	if !value.Enabled || len(value.Channels) == 0 {
+		return alerthub.Escalation{}
+	}
+	return alerthub.Escalation{After: time.Duration(value.Minutes) * time.Minute, Channels: value.Channels, Warnings: value.Warnings}
 }
 
 // Quiet reports whether an alert of this level waits for the brief now.
