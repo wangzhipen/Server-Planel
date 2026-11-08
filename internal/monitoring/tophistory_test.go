@@ -65,3 +65,25 @@ func TestTopHistoryRanksAWindow(t *testing.T) {
 		t.Fatalf("rows left = %d, %v", left, err)
 	}
 }
+
+func TestTopHistoryTrend(t *testing.T) {
+	database, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	now := time.Unix(1_800_000_000, 0)
+	history := NewTopHistory(database)
+	history.now = func() time.Time { return now }
+	ctx := context.Background()
+	_ = history.Record(ctx, "h1", TopProcess, now, []TopEntry{{Name: "php-fpm", Ident: "2", CPU: 5, Memory: 4}, {Name: "php-fpm", Ident: "3", CPU: 7, Memory: 4}, {Name: "nginx", CPU: 1}})
+	_ = history.Record(ctx, "h1", TopProcess, now.Add(time.Minute), []TopEntry{{Name: "php-fpm", Ident: "2", CPU: 9, Memory: 5}})
+	_ = history.Record(ctx, "h2", TopProcess, now, []TopEntry{{Name: "php-fpm", CPU: 50}})
+	points, err := history.Trend(ctx, "h1", TopProcess, "php-fpm", now.Add(-time.Hour), now.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(points) != 2 || points[0].CPU != 12 || points[0].Count != 2 || points[1].Memory != 5 {
+		t.Fatalf("%+v", points)
+	}
+}

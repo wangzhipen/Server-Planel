@@ -4,6 +4,23 @@
 // TestChineseServerMessagesHaveEnglish keeps this list complete.
 
 export const SERVER_MESSAGES: Array<[string, string]> = [
+  ["PID 无效", "Invalid PID"],
+  ["服务名称无效", "Invalid service name"],
+  ["只能编辑 .service 单元", "Only .service units can be edited"],
+  ["重启策略无效", "Invalid restart policy"],
+  ["重启间隔写成 5、5s、500ms 或 1min", "Write the restart delay as 5, 5s, 500ms or 1min"],
+  ["内存上限写成 512M、2G 或 50%", "Write the memory limit as 512M, 2G or 50%"],
+  ["CPU 上限写成百分比，如 50% 或 200%（两个核）", "Write the CPU limit as a percentage, such as 50% or 200% (two cores)"],
+  ["内容含有无效字符或太长", "The content has invalid characters or is too long"],
+  ["单元文件需要有 [Service] 段", "The unit needs a [Service] section"],
+  ["这台主机没有 systemd", "This host has no systemd"],
+  ["这台主机没有 ps", "This host has no ps"],
+  ["写入 drop-in 失败", "Could not write the drop-in"],
+  ["systemctl daemon-reload 失败", "systemctl daemon-reload failed"],
+  ["找不到服务 %s", "Service $1 not found"],
+  ["进程 %s 不存在，可能已经退出", "Process $1 does not exist; it may have exited"],
+  ["systemd 检查没通过，已恢复原文件：%s", "systemd rejected the unit; the previous file is back: $1"],
+
   ["主机执行超时", "The host command timed out"],
   ["%w: 检查没通过，已恢复原文件：%s", "$1: The check failed and the original file was put back: $2"],
   ["仓库和本机缓存里都没有 %s %s 了，无法回滚：%w", "Neither the repositories nor the local cache still have $1 $2, so it cannot be rolled back: $3"],

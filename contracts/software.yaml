@@ -107,7 +107,61 @@ routes:
     request: V8HostSoftConfigSave
     response: V8HostSoftConfigResult
     permission: admin
+  - name: services.unit
+    method: GET
+    path: /api/v8/hosts/{hostId}/services/{serviceName}/unit
+    response: V8ServiceUnit
+    permission: admin
+  - name: services.unit.save
+    method: PUT
+    path: /api/v8/hosts/{hostId}/services/{serviceName}/unit
+    request: V8ServiceUnitSave
+    response: V8ServiceUnitResult
+    permission: admin
+  - name: processes.tree
+    method: GET
+    path: /api/v8/hosts/{hostId}/processes/tree
+    response: V8ProcessTree
+    permission: admin
+  - name: processes.detail
+    method: GET
+    path: /api/v8/hosts/{hostId}/processes/{pid}
+    response: V8ProcessDetail
+    permission: admin
+  - name: services.policy.save
+    method: PUT
+    path: /api/v8/hosts/{hostId}/services/{serviceName}/policy
+    request: V8ServicePolicySave
+    response: V8ServiceUnitResult
+    permission: admin
 schema:
+  V8ProcessTree:
+    fields:
+      success: boolean
+      processes: object[]
+  V8ProcessDetail:
+    fields:
+      success: boolean
+      process: object
+  V8ServiceUnit:
+    fields:
+      success: boolean
+      unit: object
+  V8ServiceUnitSave:
+    fields:
+      content: string
+      start: boolean?
+  V8ServicePolicySave:
+    fields:
+      restart: string?
+      restartSec: string?
+      memoryMax: string?
+      cpuQuota: string?
+      restartNow: boolean?
+  V8ServiceUnitResult:
+    fields:
+      success: boolean
+      result: object
   V8HostSoftUpdates:
     fields:
       success: boolean

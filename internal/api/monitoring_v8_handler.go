@@ -252,6 +252,16 @@ func (h *MonitoringV8Handler) Top(c *gin.Context) {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "code": "MONITORING_UNAVAILABLE", "message": "process history is unavailable"})
 		return
 	}
+	// With a name: that process's history instead of the ranking.
+	if name := strings.TrimSpace(c.Query("name")); name != "" {
+		points, err := h.TopHistory.Trend(c.Request.Context(), hostID, kind, name, time.Unix(from, 0), time.Unix(to, 0))
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"success": false, "code": "TOP_QUERY_FAILED", "message": "the history could not be read"})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"success": true, "hostId": hostID, "kind": kind, "from": from, "to": to, "name": name, "points": points})
+		return
+	}
 	limit, _ := strconv.Atoi(c.Query("limit"))
 	items, samples, err := h.TopHistory.Rank(c.Request.Context(), hostID, kind, time.Unix(from, 0), time.Unix(to, 0), c.Query("by"), limit)
 	if err != nil {

@@ -15,9 +15,14 @@ import {
   Search,
   EyeOff,
   Eye,
+  Layers,
+  Pause,
+  Plus,
+  Settings2,
 } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { ServiceActionDialog, type ServiceActionReport, type ServiceActionRun } from "@/pages/service-action-dialog";
+import { BatchServiceDialog, NewServiceDialog, UnitDialog, logLineClass } from "@/pages/services-unit";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useAppStore } from "@/stores/app-store";
 import { Badge } from "@/components/ui/badge";
@@ -71,6 +76,22 @@ function isFailed(status?: string) {
 
 function serviceRank(status?: string) {
   return isFailed(status) ? 0 : isRunning(status) ? 1 : 2;
+}
+
+/** The search term marked inside a log line. */
+function highlight(line: string, query: string) {
+  const term = query.trim();
+  if (!term) return line || " ";
+  const lower = line.toLowerCase();
+  const needle = term.toLowerCase();
+  const parts: Array<string | JSX.Element> = [];
+  let from = 0;
+  for (let at = lower.indexOf(needle); at >= 0; at = lower.indexOf(needle, from)) {
+    parts.push(line.slice(from, at), <mark key={at} className="rounded bg-warning/40 px-0.5 text-foreground">{line.slice(at, at + term.length)}</mark>);
+    from = at + term.length;
+  }
+  parts.push(line.slice(from));
+  return parts;
 }
 
 export function ServicesPage({
@@ -220,6 +241,18 @@ export function ServicesPage({
     },
   );
   const [logQuery, setLogQuery] = useState("");
+  // Follow: fetch the logs again every few seconds while the drawer is open.
+  const [followLogs, setFollowLogs] = useState(false);
+  const reloadLogs = logs.reload;
+  useEffect(() => {
+    if (!followLogs || !logsService) return;
+    const timer = window.setInterval(() => reloadLogs(), 3000);
+    return () => window.clearInterval(timer);
+  }, [followLogs, logsService, reloadLogs]);
+  const [unitService, setUnitService] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [batchService, setBatchService] = useState<string | null>(null);
+  const linuxHost = !/windows/i.test(selectedHost?.os || "");
   const [wrapLogs, setWrapLogs] = useState(true);
   const logLines = useMemo(() => {
     const lines = logs.data?.lines || [];
@@ -334,7 +367,13 @@ export function ServicesPage({
                 </button>
               ))}
             </div>
-            <Button className="ml-auto" size="sm" variant="outline" onClick={services.reload} disabled={!effectiveHostReady}>
+            {isAdmin && linuxHost && (
+              <>
+                <Button className="ml-auto" size="sm" variant="outline" onClick={() => setCreating(true)} disabled={!effectiveHostReady}><Plus className="h-4 w-4" />{localize("新建服务", "New service")}</Button>
+                <Button size="sm" variant="outline" onClick={() => setBatchService("")} disabled={!effectiveHostReady}><Layers className="h-4 w-4" />{localize("多主机操作", "Many hosts")}</Button>
+              </>
+            )}
+            <Button className={isAdmin && linuxHost ? "" : "ml-auto"} size="sm" variant="outline" onClick={services.reload} disabled={!effectiveHostReady}>
               <RefreshCw className="h-4 w-4" />
               {t("common.refresh")}
             </Button>
@@ -402,6 +441,16 @@ export function ServicesPage({
                       <Button variant="ghost" size="sm" disabled={!effectiveHostReady || !service.canViewLogs} onClick={() => setLogsService(name)}>
                         <FileText className="h-4 w-4" />{t("common.logs")}
                       </Button>
+                      {isAdmin && linuxHost && (
+                        <Button variant="ghost" size="sm" disabled={!effectiveHostReady} title={localize("单元文件、自动重启、资源限制和依赖", "Unit file, restart policy, limits and dependencies")} onClick={() => setUnitService(name)}>
+                          <Settings2 className="h-4 w-4" />{localize("配置", "Configure")}
+                        </Button>
+                      )}
+                      {isAdmin && linuxHost && (
+                        <Button variant="ghost" size="sm" disabled={!effectiveHostReady} title={localize("在多台主机上对这个服务执行同一操作", "Run one action on this service across hosts")} onClick={() => setBatchService(name)}>
+                          <Layers className="h-4 w-4" />
+                        </Button>
+                      )}
                       {(service.canReload || service.canEnable || service.canDisable) && (
                         <select
                           aria-label={localize("更多操作：{name}", "More actions: {name}", { name })}
@@ -424,6 +473,9 @@ export function ServicesPage({
           )}
         </CardContent>
       </Card>
+      {unitService && activeHostId && <UnitDialog hostId={activeHostId} service={unitService} onClose={() => setUnitService(null)} onSaved={services.reload} />}
+      {creating && activeHostId && <NewServiceDialog hostId={activeHostId} onClose={() => setCreating(false)} onSaved={services.reload} />}
+      {batchService !== null && <BatchServiceDialog hosts={hosts.data?.hosts || []} service={batchService} onClose={() => setBatchService(null)} />}
       <ServiceActionDialog run={pending} onConfirm={() => void confirmAction()} onClose={() => setPending(null)} onViewLogs={(service) => { setPending(null); setLogsService(service); }} />
       <Drawer
         open={Boolean(logsService)}
@@ -458,6 +510,15 @@ export function ServicesPage({
                 className="h-9 w-full rounded-md border bg-background pl-8 pr-3 text-sm"
               />
             </div>
+            <Button
+              size="sm"
+              variant={followLogs ? "default" : "outline"}
+              onClick={() => setFollowLogs((value) => !value)}
+              title={localize("每 3 秒刷新一次，停在最新的日志", "Refresh every 3 seconds and stay at the newest lines")}
+            >
+              {followLogs ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+              {followLogs ? localize("停止跟随", "Stop following") : localize("实时跟随", "Follow")}
+            </Button>
             <Button
               size="sm"
               variant="outline"
@@ -497,11 +558,13 @@ export function ServicesPage({
             ref={logBox}
             className={`mt-3 max-h-[70vh] overflow-auto rounded-lg border bg-muted/40 p-4 text-xs leading-6 text-foreground ${wrapLogs ? "whitespace-pre-wrap" : "whitespace-pre"}`}
           >
-            {logs.loading
+            {logs.loading && !logs.data
               ? t("common.loading")
-              : logs.error
+              : logs.error && !logs.data
                 ? errorMessage(logs.error, t)
-                : logText || t("docker.noLogs")}
+                : logLines.length
+                  ? logLines.map((line, index) => <span key={index} className={`block ${logLineClass(line)}`}>{highlight(line, logQuery)}</span>)
+                  : t("docker.noLogs")}
           </pre>
         </DrawerContent>
       </Drawer>

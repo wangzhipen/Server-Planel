@@ -22,6 +22,7 @@ import {
   Radar,
   ScrollText,
   FileText,
+  ListTree,
   Loader2,
   Plus,
   Play,
@@ -75,6 +76,7 @@ import { SiteBackupDialog } from "@/pages/website-backup";
 import { MenuItem, MenuSeparator, Popover } from "@/components/ui/popover";
 import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
 import { DnsView, InterfacesView, RawOutput, RoutesView, TableFilter } from "@/pages/network-views";
+import { ProcessDetailDialog, ProcessTree } from "@/pages/process-detail";
 
 type JsonRecord = Record<string, unknown>;
 export type ReadyProps = {
@@ -548,6 +550,8 @@ export function ProcessesPage({
   const [sort, setSort] = useRemembered<"cpu" | "memory">("processes.sort", "cpu");
   const [showKernel, setShowKernel] = useRemembered("processes.kernel", false);
   const [showAll, setShowAll] = useRemembered("processes.all", false);
+  const [treeView, setTreeView] = useRemembered("processes.tree", false);
+  const [detailPid, setDetailPid] = useState<number | null>(null);
   const { toast } = useToast();
   return (
     <Shell
@@ -567,6 +571,8 @@ export function ProcessesPage({
         const kernelCount = allRows.filter(isKernelThread).length;
         const filtered = showKernel ? allRows : allRows.filter((row) => !isKernelThread(row));
         const rows = showAll || query ? filtered : filtered.slice(0, 150);
+        // Detail, tree and turning a process into a service read /proc, so Linux only.
+        const linuxHost = Boolean(state.hostId) && !/windows/i.test(state.host?.os || "");
         async function terminate() {
           if (!selected || !state.hostId) return;
           const ok = await state.run("terminate", {
@@ -615,6 +621,7 @@ export function ProcessesPage({
                     >
                       {t("core.memory")}
                     </Button>
+                    {linuxHost && <Button size="sm" variant={treeView ? "default" : "outline"} onClick={() => setTreeView(!treeView)} disabled={!state.ready} title={tx("按父子关系显示进程", "Show processes by parent")}><ListTree className="h-4 w-4" />{tx("进程树", "Tree")}</Button>}
                     <Button
                       variant="outline"
                       onClick={() => void state.run("list")}
@@ -627,7 +634,9 @@ export function ProcessesPage({
                 </div>
               </CardHeader>
               <CardContent>
-                {state.error ? (
+                {treeView && linuxHost && state.ready && state.hostId ? (
+                  <ProcessTree hostId={state.hostId} onOpen={setDetailPid} />
+                ) : state.error ? (
                   <div
                     className="flex flex-wrap items-center gap-3 text-sm text-red-600"
                     role="alert"
@@ -672,7 +681,8 @@ export function ProcessesPage({
                           <TableCell className="whitespace-nowrap" title={row.startTime && row.startTime !== "-" ? tx("启动于 {time}", "Started {time}", { time: formatTimestamp(row.startTime) === "—" ? row.startTime : formatTimestamp(row.startTime) }) : undefined}>
                             {formatUptime(row.elapsedSeconds, tx)}
                           </TableCell>
-                          <TableCell className="text-right">
+                          <TableCell className="whitespace-nowrap text-right">
+                            {linuxHost && <Button size="sm" variant="ghost" onClick={() => setDetailPid(Number(row.pid))} disabled={!state.ready}>{tx("详情", "Details")}</Button>}
                             <Button
                               size="sm"
                               variant="ghost"
@@ -697,9 +707,10 @@ export function ProcessesPage({
                     placeholder={t("core.noData")}
                   />
                 )}
-                {rows.length < filtered.length && <div className="pt-3 text-center"><Button size="sm" variant="outline" onClick={() => setShowAll(true)}>{tx("显示全部 {n} 个进程", "Show all {n} processes", { n: filtered.length })}</Button></div>}
+                {!(treeView && linuxHost) && rows.length < filtered.length && <div className="pt-3 text-center"><Button size="sm" variant="outline" onClick={() => setShowAll(true)}>{tx("显示全部 {n} 个进程", "Show all {n} processes", { n: filtered.length })}</Button></div>}
               </CardContent>
             </Card>
+            {detailPid !== null && state.hostId && <ProcessDetailDialog hostId={state.hostId} pid={detailPid} onClose={() => setDetailPid(null)} onOpen={setDetailPid} />}
             <Dialog
               open={Boolean(selected)}
               onOpenChange={(open) => !open && setSelected(null)}

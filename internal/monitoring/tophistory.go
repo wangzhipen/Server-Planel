@@ -260,3 +260,34 @@ func (h *TopHistory) StartContainers(ctx context.Context, list func() ([]string,
 		}
 	}()
 }
+
+// TopPoint is one moment of a process's history: its processes of that
+// name added up.
+type TopPoint struct {
+	At     int64   `json:"at"`
+	CPU    float64 `json:"cpu"`
+	Memory float64 `json:"memory"`
+	Count  int     `json:"count"`
+}
+
+// Trend is the history of one process name over [from, to]. Only moments
+// when it was among the busiest were kept, so gaps mean it was quiet.
+func (h *TopHistory) Trend(ctx context.Context, hostID, kind, name string, from, to time.Time) ([]TopPoint, error) {
+	if err := h.ensure(ctx); err != nil {
+		return nil, err
+	}
+	rows, err := h.db.QueryContext(ctx, `SELECT captured_at, SUM(cpu), SUM(memory), COUNT(*) FROM monitoring_top WHERE host_id=? AND kind=? AND name=? AND captured_at>=? AND captured_at<=? GROUP BY captured_at ORDER BY captured_at LIMIT 20000`, hostID, kind, name, from.UTC().Unix(), to.UTC().Unix())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	points := []TopPoint{}
+	for rows.Next() {
+		var point TopPoint
+		if err := rows.Scan(&point.At, &point.CPU, &point.Memory, &point.Count); err != nil {
+			return nil, err
+		}
+		points = append(points, point)
+	}
+	return points, rows.Err()
+}

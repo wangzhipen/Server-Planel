@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -36,6 +37,105 @@ func RegisterHostSoftRoutes(group *gin.RouterGroup, handler *HostSoftHandler) {
 	group.GET(generated.GinPath("software.host.configs"), handler.Configs)
 	group.GET(generated.GinPath("software.host.config"), handler.Config)
 	group.PUT(generated.GinPath("software.host.config.save"), handler.SaveConfig)
+	group.GET(generated.GinPath("services.unit"), handler.Unit)
+	group.PUT(generated.GinPath("services.unit.save"), handler.SaveUnit)
+	group.PUT(generated.GinPath("services.policy.save"), handler.SavePolicy)
+	group.GET(generated.GinPath("processes.tree"), handler.ProcessTree)
+	group.GET(generated.GinPath("processes.detail"), handler.Process)
+}
+
+// ProcessTree lists every process with its parent.
+func (h *HostSoftHandler) ProcessTree(c *gin.Context) {
+	_, user, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	items, err := h.service.Tree(c.Request.Context(), user, c.Param("hostId"))
+	if err != nil {
+		writeHostSoftError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "processes": items})
+}
+
+// Process reads one process in detail; secret-looking environment values
+// are masked.
+func (h *HostSoftHandler) Process(c *gin.Context) {
+	_, user, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	pid, err := strconv.Atoi(c.Param("pid"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "PID 无效"})
+		return
+	}
+	detail, err := h.service.Process(c.Request.Context(), user, c.Param("hostId"), pid)
+	if err != nil {
+		writeHostSoftError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "process": detail})
+}
+
+// Unit reads a systemd service's unit, dependencies and policy.
+func (h *HostSoftHandler) Unit(c *gin.Context) {
+	_, user, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	unit, err := h.service.GetUnit(c.Request.Context(), user, c.Param("hostId"), c.Param("serviceName"))
+	if err != nil {
+		writeHostSoftError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "unit": unit})
+}
+
+// SaveUnit writes a whole unit file after systemd accepts it.
+func (h *HostSoftHandler) SaveUnit(c *gin.Context) {
+	principal, user, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		Content string `json:"content"`
+		Start   bool   `json:"start"`
+	}
+	if c.ShouldBindJSON(&input) != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
+		return
+	}
+	result, err := h.service.SaveUnit(c.Request.Context(), user, c.Param("hostId"), c.Param("serviceName"), input.Content, input.Start)
+	h.record(c, principal, "services.unit.save", c.Param("serviceName"), err)
+	if err != nil {
+		writeHostSoftError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "result": result})
+}
+
+// SavePolicy sets the restart policy and resource limits.
+func (h *HostSoftHandler) SavePolicy(c *gin.Context) {
+	principal, user, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		hostsoft.Policy
+		RestartNow bool `json:"restartNow"`
+	}
+	if c.ShouldBindJSON(&input) != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
+		return
+	}
+	result, err := h.service.SavePolicy(c.Request.Context(), user, c.Param("hostId"), c.Param("serviceName"), input.Policy, input.RestartNow)
+	h.record(c, principal, "services.policy.save", c.Param("serviceName"), err)
+	if err != nil {
+		writeHostSoftError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "result": result})
 }
 
 func (h *HostSoftHandler) ready(c *gin.Context) (server.Principal, hosts.User, bool) {
