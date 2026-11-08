@@ -10,10 +10,11 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { AssertionEditor, StepResults, StepsEditor, type Assertion, type Step } from "./probe-api";
 
 export type Tx = ReturnType<typeof useI18n>["tx"];
 export type Kind = "http" | "ping" | "tcp" | "dns" | "ssl" | "trace" | "pollution" | "icp" | "ip";
-export type ProbeSpec = { kind: Kind; target: string; port?: number; method?: string; headers?: string[]; body?: string; noRedirect?: boolean; expectStatus?: string; keyword?: string; keywordAbsent?: boolean; recordType?: string; dnsServer?: string; expect?: string[]; count?: number; timeout?: number; allowPrivate?: boolean };
+export type ProbeSpec = { kind: Kind; target: string; port?: number; method?: string; headers?: string[]; body?: string; noRedirect?: boolean; expectStatus?: string; keyword?: string; keywordAbsent?: boolean; recordType?: string; dnsServer?: string; expect?: string[]; count?: number; timeout?: number; allowPrivate?: boolean; assertions?: Assertion[]; steps?: Step[] };
 export type ProbeNode = { id: string; name: string; kind: string; online: boolean; group?: string; limit?: number; detail?: string };
 export type ProbeResult = { node: string; nodeName: string; at: string; ok: boolean; latencyMs: number; code?: number; error?: string; detail?: Record<string, unknown>; certDays?: number; skipped?: boolean };
 export type Summary = { nodes: number; ok: number; failed: number; skipped?: number; fastest?: string; slowest?: string; minMs: number; avgMs: number; maxMs: number; medianMs: number };
@@ -91,6 +92,7 @@ export function NodePicker({ nodes, value, onChange, kind }: { nodes: ProbeNode[
 export function SpecFields({ spec, setSpec, scheduled }: { spec: ProbeSpec; setSpec: (spec: ProbeSpec) => void; scheduled?: boolean }) {
   const { tx } = useI18n();
   const [advanced, setAdvanced] = useState(Boolean(spec.headers?.length || spec.body || spec.noRedirect));
+  const [checks, setChecks] = useState(Boolean(spec.assertions?.length || spec.steps?.length));
   const kinds: Kind[] = scheduled ? ["http", "ping", "tcp", "dns", "ssl", "pollution"] : ["http", "ping", "tcp", "dns", "ssl", "trace", "pollution", "icp", "ip"];
   const placeholder = { http: "https://www.example.com/", ping: tx("域名或 IP", "Domain or IP"), tcp: tx("主机，例如 db.example.com", "Host, e.g. db.example.com"), dns: "example.com", ssl: "www.example.com", trace: tx("域名或 IP", "Domain or IP"), pollution: "www.example.com", icp: "www.example.com", ip: tx("IP 或域名", "IP or domain") }[spec.kind];
   const hint = { pollution: tx("向境外地址发 DNS 查询，识别被伪造的解析结果。需要从中国大陆的节点检测才有意义。", "Queries resolvers abroad to spot forged DNS answers; meaningful from nodes in mainland China."), icp: tx("读取网站首页声明的备案号，可到工信部核实。", "Reads the filing number the home page declares; verify it at MIIT."), ip: tx("查询 IP 的国家、地区、城市和运营商（数据来自 ip-api.com）。", "Country, region, city and network of an IP (data from ip-api.com).") } as Partial<Record<Kind, string>>;
@@ -126,6 +128,13 @@ export function SpecFields({ spec, setSpec, scheduled }: { spec: ProbeSpec; setS
               <textarea className="min-h-[64px] w-full rounded-lg border bg-background px-3 py-2 font-mono text-xs" value={(spec.headers || []).join("\n")} placeholder={tx("请求头，每行一个，例如\nAuthorization: Bearer xxx\nHost: www.example.com", "Headers, one per line, e.g.\nAuthorization: Bearer xxx\nHost: www.example.com")} onChange={(event) => setSpec({ ...spec, headers: event.target.value.split("\n") })} />
               {spec.method === "POST" && <textarea className="min-h-[64px] w-full rounded-lg border bg-background px-3 py-2 font-mono text-xs" value={spec.body || ""} placeholder={tx("POST 内容（默认按 JSON 发送，可在请求头里改 Content-Type）", "POST body (sent as JSON unless a Content-Type header says otherwise)")} onChange={(event) => setSpec({ ...spec, body: event.target.value })} />}
               <label className="flex items-center gap-2 text-xs text-muted-foreground"><input type="checkbox" checked={Boolean(spec.noRedirect)} onChange={(event) => setSpec({ ...spec, noRedirect: event.target.checked })} />{tx("不跟随跳转（检查第一个响应，例如确认 301 跳转是否正确）", "Do not follow redirects (judge the first response, e.g. a 301)")}</label>
+            </div>
+          )}
+          <button type="button" className="ml-3 text-xs text-primary hover:underline" onClick={() => setChecks(!checks)}>{checks ? tx("收起 API 检查", "Hide API checks") : tx("API 检查：JSON 断言、多步骤（登录→取 token→调用）", "API checks: JSON assertions, multi-step (log in → token → call)")}{spec.assertions?.length || spec.steps?.length ? ` (${(spec.assertions?.length || 0) + (spec.steps?.length || 0)})` : ""}</button>
+          {checks && (
+            <div className="space-y-3 rounded-lg border p-3">
+              <div className="space-y-1.5"><p className="text-xs font-medium">{tx("断言（对主请求的响应）", "Assertions on the main response")}</p><AssertionEditor value={spec.assertions || []} onChange={(assertions) => setSpec({ ...spec, assertions })} /></div>
+              <div className="space-y-1.5"><p className="text-xs font-medium">{tx("前置步骤", "Steps before")}</p><StepsEditor value={spec.steps || []} onChange={(steps) => setSpec({ ...spec, steps })} /></div>
             </div>
           )}
         </div>
@@ -210,6 +219,7 @@ export function ResultTable({ kind, results }: { kind: string; results: ProbeRes
               {expandable && <button type="button" className="text-xs text-primary hover:underline" onClick={() => setOpen(open === key ? "" : key)}>{open === key ? tx("收起", "Hide") : kind === "trace" ? tx("查看路由", "Hops") : tx("查看详情", "Details")}</button>}
             </div>
             {result.error ? <p className={cn("mt-1 pl-5 text-xs", result.skipped ? "text-muted-foreground" : "text-destructive")}>{result.skipped ? tx("未执行：", "Not run: ") : ""}{result.error}</p> : null}
+            {kind === "http" && Array.isArray(result.detail?.steps) && <div className="mt-1 pl-5"><StepResults steps={result.detail.steps as Array<{ name: string; code?: number; latencyMs: number; error?: string }>} /></div>}
             {open === key && kind === "trace" && <HopTable hops={hops} />}
             {open === key && kind === "pollution" && result.detail && <PollutionDetail detail={result.detail} />}
             {kind === "trace" && typeof result.detail?.note === "string" && open === key && <p className="mt-1 text-xs text-muted-foreground">{result.detail.note}</p>}

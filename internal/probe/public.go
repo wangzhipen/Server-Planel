@@ -441,7 +441,7 @@ func publicResult(spec Spec, item gpResult) Result {
 		if spec.Keyword != "" && body.Truncated && !strings.Contains(body.RawBody, spec.Keyword) {
 			detail["note"] = "公共节点只返回页面前一部分，关键字可能在后面"
 		}
-		judgeHTTP(spec, &result, []byte(body.RawBody))
+		judgeHTTP(spec, &result, &answer{body: []byte(body.RawBody), totalMs: result.Latency})
 	case KindTrace:
 		var body struct {
 			Hops []struct {

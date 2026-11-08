@@ -20,6 +20,7 @@ import { AlertList, DomainCheck, NodePicker, ProbeSettings, QuickTest, ResultTab
 import { ProbeMap } from "./probe-map";
 import { ChinaQuality } from "./probe-china";
 import { LoadFailed } from "@/components/load-failed";
+import { SLAReportView } from "./probe-api";
 import { BatchAdd, MaintenanceEditor, NodeStatsTable, StatusPages, windowText, type NodeStat, type Window } from "./probe-extras";
 
 export { kindLabel, resultFacts, type ProbeResult, type ProbeSpec } from "./probe-parts";
@@ -322,7 +323,7 @@ function newDraft(spec?: ProbeSpec, nodeIds?: string[], site?: string): Draft {
   return { name: site || "", spec: spec || { kind: "http", target: "" }, nodes: nodeIds?.length ? nodeIds : ["panel"], interval: 60, rules: { failCount: 2, quorum: "majority", certDays: 14 }, enabled: true, site };
 }
 
-type View = "checks" | "map" | "test" | "domain" | "incidents" | "alerts" | "status";
+type View = "checks" | "map" | "test" | "domain" | "incidents" | "alerts" | "status" | "sla";
 
 export function ProbePage() {
   const { t, tx } = useI18n();
@@ -401,7 +402,7 @@ export function ProbePage() {
   const names = Object.fromEntries(list.map((check) => [check.id, check.name]));
   // Until the first answer arrives there is no count to show, not a zero.
   const firstLoad = !checks.data && !checks.error;
-  const tabs: Array<[View, string]> = [["checks", firstLoad ? tx("定时拨测", "Scheduled") : tx("定时拨测 ({n})", "Scheduled ({n})", { n: list.length })], ["map", tx("全局地图", "Map")], ["test", tx("立即检测", "Probe now")], ["domain", tx("域名检测", "Domain check")], ["incidents", openIncidents ? tx("故障记录（{n} 进行中）", "Incidents ({n} ongoing)", { n: openIncidents }) : tx("故障记录", "Incidents")], ["alerts", tx("告警记录", "Alerts")], ["status", tx("状态页", "Status pages")]];
+  const tabs: Array<[View, string]> = [["checks", firstLoad ? tx("定时拨测", "Scheduled") : tx("定时拨测 ({n})", "Scheduled ({n})", { n: list.length })], ["map", tx("全局地图", "Map")], ["test", tx("立即检测", "Probe now")], ["domain", tx("域名检测", "Domain check")], ["incidents", openIncidents ? tx("故障记录（{n} 进行中）", "Incidents ({n} ongoing)", { n: openIncidents }) : tx("故障记录", "Incidents")], ["alerts", tx("告警记录", "Alerts")], ["status", tx("状态页", "Status pages")], ["sla", tx("SLA 月报", "SLA report")]];
   const standingLabel: Record<string, string> = { down: tx("故障", "Down"), schedule: tx("调度异常", "Not running"), slow: tx("变慢", "Slow"), pending: tx("等待首次检测", "Pending"), up: tx("正常", "Up"), maintenance: tx("维护中", "Maintenance"), paused: tx("已停用", "Paused") };
   return (
     <div className="space-y-5">
@@ -431,6 +432,7 @@ export function ProbePage() {
       {view === "domain" && <DomainCheck />}
 
       {view === "status" && <StatusPages checks={list} />}
+      {view === "sla" && <SLAReportView />}
 
       {view === "incidents" && (incidents.length ? <IncidentList incidents={[...incidents].sort((a, b) => Number(Boolean(a.resolvedAt)) - Number(Boolean(b.resolvedAt)))} names={names} /> : <p className="rounded-xl border p-8 text-center text-sm text-muted-foreground">{tx("还没有故障记录", "No incidents yet")}</p>)}
 

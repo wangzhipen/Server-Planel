@@ -38,6 +38,7 @@ func RegisterProbeRoutes(group *gin.RouterGroup, handler *ProbeHandler) {
 	group.GET(generated.GinPath("probe.hostLines"), handler.HostLines)
 	group.POST(generated.GinPath("probe.hostLinesSetup"), handler.SetupHostLines)
 	group.GET(generated.GinPath("probe.alerts"), handler.Alerts)
+	group.GET(generated.GinPath("probe.sla"), handler.SLA)
 	group.POST(generated.GinPath("probe.block"), handler.Block)
 	group.GET(generated.GinPath("probe.statusPages"), handler.StatusPages)
 	group.POST(generated.GinPath("probe.statusPageCreate"), handler.SaveStatusPage)
@@ -323,6 +324,19 @@ func (h *ProbeHandler) Quota(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "quota": quota})
 }
 
+// SLA is the monthly availability report (?month=2026-10).
+func (h *ProbeHandler) SLA(c *gin.Context) {
+	if _, ok := h.ready(c); !ok {
+		return
+	}
+	report, err := h.service.SLAReport(c.Request.Context(), c.Query("month"))
+	if err != nil {
+		writeProbeError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "report": report})
+}
+
 func (h *ProbeHandler) Alerts(c *gin.Context) {
 	if _, ok := h.ready(c); !ok {
 		return
@@ -379,12 +393,14 @@ func (h *ProbeHandler) SaveStatusPage(c *gin.Context) {
 		ShowTargets bool     `json:"showTargets"`
 		Enabled     *bool    `json:"enabled"`
 		Rotate      bool     `json:"rotate"`
+		// Notices replace the page's announcements; absent keeps them.
+		Notices []probe.Notice `json:"notices"`
 	}
 	if c.ShouldBindJSON(&input) != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
 		return
 	}
-	page := probe.StatusPage{ID: c.Param("pageId"), Title: input.Title, Description: input.Description, Checks: input.Checks, ShowTargets: input.ShowTargets, Enabled: input.Enabled == nil || *input.Enabled}
+	page := probe.StatusPage{ID: c.Param("pageId"), Title: input.Title, Description: input.Description, Checks: input.Checks, ShowTargets: input.ShowTargets, Enabled: input.Enabled == nil || *input.Enabled, Notices: input.Notices}
 	saved, err := h.service.SaveStatusPage(c.Request.Context(), page, input.Rotate)
 	if err != nil {
 		writeProbeError(c, err)

@@ -50,7 +50,8 @@ func statusMatches(expect string, code int) bool {
 }
 
 // judgeHTTP applies status and keyword expectations.
-func judgeHTTP(spec Spec, result *Result, body []byte) {
+func judgeHTTP(spec Spec, result *Result, got *answer) {
+	body := got.body
 	switch {
 	case result.Code == 0:
 	case !statusMatches(spec.ExpectStatus, result.Code):
@@ -63,10 +64,36 @@ func judgeHTTP(spec Spec, result *Result, body []byte) {
 			result.Error = "页面没有找到关键字「" + spec.Keyword + "」"
 		}
 	}
+	if result.Code != 0 && result.Error == "" && len(spec.Assertions) > 0 && spec.Method != "HEAD" {
+		result.Error = got.check(spec.Assertions)
+	}
 	result.OK = result.Code != 0 && result.Error == ""
 }
 
+// panelHTTP runs the steps before the main request, if any, then the
+// main request with the values they kept.
 func panelHTTP(ctx context.Context, spec Spec, result *Result) {
+	if len(spec.Steps) == 0 {
+		panelRequest(ctx, spec, result)
+		return
+	}
+	values, ok := runSteps(ctx, spec, result)
+	if !ok {
+		return
+	}
+	before, steps := result.Latency, result.Detail["steps"]
+	panelRequest(ctx, withValues(spec, values), result)
+	if result.Detail == nil {
+		result.Detail = map[string]any{}
+	}
+	result.Detail["steps"] = steps
+	result.Detail["stepsMs"] = before
+	result.Latency += before
+}
+
+// panelRequest sends one request and judges it.
+func panelRequest(ctx context.Context, spec Spec, result *Result) *answer {
+	got := &answer{}
 	var dnsStart, dnsDone, connStart, connDone, tlsStart, tlsDone, firstByte time.Time
 	trace := &httptrace.ClientTrace{
 		DNSStart:             func(httptrace.DNSStartInfo) { dnsStart = time.Now() },
@@ -110,7 +137,7 @@ func panelHTTP(ctx context.Context, spec Spec, result *Result) {
 	request, err := http.NewRequestWithContext(httptrace.WithClientTrace(ctx, trace), spec.Method, spec.Target, requestBody)
 	if err != nil {
 		result.Error = err.Error()
-		return
+		return got
 	}
 	request.Header.Set("User-Agent", "ServerPanel-Probe/1.0")
 	for _, line := range spec.Headers {
@@ -129,7 +156,7 @@ func panelHTTP(ctx context.Context, spec Spec, result *Result) {
 	if err != nil {
 		result.Error = friendlyNetError(err)
 		result.Latency = ms(time.Since(start))
-		return
+		return got
 	}
 	defer response.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(response.Body, 2<<20))
@@ -162,7 +189,9 @@ func panelHTTP(ctx context.Context, spec Spec, result *Result) {
 		detail["certExpires"] = cert.NotAfter.Format(time.RFC3339)
 	}
 	result.Detail = detail
-	judgeHTTP(spec, result, body)
+	got.body, got.header, got.totalMs = body, response.Header, ms(total)
+	judgeHTTP(spec, result, got)
+	return got
 }
 
 func friendlyNetError(err error) string {

@@ -92,6 +92,11 @@ routes:
     path: /api/v8/probe/host-lines/{nodeId}
     response: V8ProbeHostLinesSetup
     permission: admin
+  - name: probe.sla
+    method: GET
+    path: /api/v8/probe/sla
+    response: V8ProbeSLA
+    permission: admin
   - name: probe.alerts
     method: GET
     path: /api/v8/probe/alerts
@@ -178,6 +183,10 @@ schema:
     fields:
       success: boolean
       choices: object[]
+  V8ProbeSLA:
+    fields:
+      success: boolean
+      report: object
   V8ProbeAlerts:
     fields:
       success: boolean

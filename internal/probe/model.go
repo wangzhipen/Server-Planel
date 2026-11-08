@@ -66,6 +66,11 @@ type Spec struct {
 	Timeout int `json:"timeout,omitempty"`
 	// AllowPrivate lets the panel node reach private and loopback ranges.
 	AllowPrivate bool `json:"allowPrivate,omitempty"`
+	// Assertions on the HTTP answer: JSON fields, headers, body, time.
+	Assertions []Assertion `json:"assertions,omitempty"`
+	// Steps run before the main HTTP request (log in, get a token); the
+	// main request uses what they keep as {{name}}. Panel node only.
+	Steps []Step `json:"steps,omitempty"`
 }
 
 // Rules decide when a scheduled check is down, slow or about to expire.
@@ -255,6 +260,12 @@ func (s Spec) Normalize() (Spec, error) {
 		if s.Keyword != "" && !keywordPattern.MatchString(s.Keyword) {
 			return s, fmt.Errorf("%w: keyword", ErrInvalid)
 		}
+		if s.Assertions, err = normalizeAssertions(s.Assertions); err != nil {
+			return s, err
+		}
+		if s.Steps, err = normalizeSteps(s.Steps); err != nil {
+			return s, err
+		}
 	case KindPing, KindTrace, KindDNS, KindSSL, KindTCP, KindPollution, KindICP, KindIP:
 		s.Target = strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(s.Target, "https://"), "http://"), "/")
 		if host, port, err := net.SplitHostPort(s.Target); err == nil && s.Kind != KindDNS {
@@ -366,8 +377,9 @@ func (c Check) normalize() (Check, error) {
 			publicNodes = publicNodes || isPublic(node)
 		}
 	}
-	if panelOnly(spec.Kind) {
+	if panelOnly(spec.Kind) || len(spec.Steps) > 0 {
 		nodes = []string{PanelNode}
+		hostNodes, publicNodes = false, false
 	}
 	c.Nodes = nodes
 	// Host nodes run through the host's shell channel; once a minute per

@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { NoticeEditor, type Notice } from "./probe-api";
 import { parseWebsiteList } from "@/pages/operations-pages";
 import { NodePicker, fmtMs, inputClass, pct, type ProbeNode, type Tx } from "./probe-parts";
 import { panelOrigin } from "@/lib/desktop";
@@ -236,7 +237,7 @@ export function BatchAdd({ nodes, onClose, onDone }: { nodes: ProbeNode[]; onClo
   );
 }
 
-export type StatusPageItem = { id: string; token: string; title: string; description?: string; checks: string[]; showTargets: boolean; enabled: boolean; createdAt: string; updatedAt: string };
+export type StatusPageItem = { id: string; token: string; title: string; description?: string; checks: string[]; showTargets: boolean; enabled: boolean; notices?: Notice[]; createdAt: string; updatedAt: string };
 
 function pageURL(token: string) {
   return `${panelOrigin()}/status/${token}`;
@@ -255,7 +256,7 @@ export function StatusPages({ checks }: { checks: Array<{ id: string; name: stri
   const save = async (page: Partial<StatusPageItem>, rotate = false) => {
     setBusy(page.id || "new");
     try {
-      const body = { title: page.title || "", description: page.description || "", checks: page.checks || [], showTargets: Boolean(page.showTargets), enabled: page.enabled !== false, rotate };
+      const body = { title: page.title || "", description: page.description || "", checks: page.checks || [], showTargets: Boolean(page.showTargets), enabled: page.enabled !== false, rotate, notices: (page.notices || []).filter((notice) => notice.title.trim()) };
       await (page.id ? v8Api.call("PUT", `/api/v8/probe/status-pages/${encodeURIComponent(page.id)}`, body) : v8Api.call("POST", "/api/v8/probe/status-pages", body));
       toast(rotate ? tx("已更换链接，旧链接立即失效", "New link issued; the old one stopped working") : tx("已保存", "Saved"));
       setEditing(null);
@@ -299,7 +300,7 @@ export function StatusPages({ checks }: { checks: Array<{ id: string; name: stri
                 {pages.map((page) => (
                   <div key={page.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
                     <div className="min-w-[14rem] flex-1">
-                      <p className="flex flex-wrap items-center gap-2 text-sm font-medium">{page.enabled ? <Badge variant="success">{tx("公开中", "Public")}</Badge> : <Badge variant="secondary">{tx("已停用", "Off")}</Badge>}{page.title}</p>
+                      <p className="flex flex-wrap items-center gap-2 text-sm font-medium">{page.enabled ? <Badge variant="success">{tx("公开中", "Public")}</Badge> : <Badge variant="secondary">{tx("已停用", "Off")}</Badge>}{page.title}{(page.notices || []).some((notice) => !notice.resolved) && <Badge variant="warning">{tx("{n} 条公告进行中", "{n} open notices", { n: (page.notices || []).filter((notice) => !notice.resolved).length })}</Badge>}</p>
                       <p className="mt-0.5 truncate text-xs text-muted-foreground">{page.checks.map((id) => names[id] || tx("（已删除的拨测）", "(deleted probe)")).join("、")}{page.showTargets ? tx(" · 显示目标地址", " · targets shown") : ""}</p>
                       <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">{pageURL(page.token)}</p>
                     </div>
@@ -333,6 +334,7 @@ export function StatusPages({ checks }: { checks: Array<{ id: string; name: stri
                   })}
                 </div>
               </div>
+              <div className="space-y-1.5"><p className="text-xs text-muted-foreground">{tx("公告", "Notices")}</p><NoticeEditor value={editing.notices || []} onChange={(notices) => setEditing({ ...editing, notices })} /></div>
               <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={Boolean(editing.showTargets)} onChange={(event) => setEditing({ ...editing, showTargets: event.target.checked })} />{tx("在页面上显示目标地址", "Show targets on the page")}</label>
               <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={editing.enabled !== false} onChange={(event) => setEditing({ ...editing, enabled: event.target.checked })} />{tx("公开（关闭后链接暂时打不开）", "Public (when off, the link does not open)")}</label>
               <div className="flex justify-end gap-2">

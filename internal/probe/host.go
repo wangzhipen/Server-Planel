@@ -1,6 +1,7 @@
 package probe
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -70,11 +71,22 @@ func legacyScript(spec Spec) string {
 		if spec.Keyword != "" {
 			keyword = `KW=$(printf '%s' ` + shellQuote(base64.StdEncoding.EncodeToString([]byte(spec.Keyword))) + ` | base64 -d); if grep -qF -- "$KW" "$B"; then echo "__KW__ 1"; else echo "__KW__ 0"; fi`
 		}
+		// Assertions read the answer itself: the first 64 KB of the body
+		// and the headers come back base64 encoded.
+		answer := ""
+		if len(spec.Assertions) > 0 {
+			options += ` -D "$B.h"`
+			answer = `
+echo "__BODY__ $(head -c 65536 "$B" | base64 | tr -d '
+')"
+echo "__HDR__ $(head -c 16384 "$B.h" 2>/dev/null | base64 | tr -d '
+')"`
+		}
 		return `command -v curl >/dev/null 2>&1 || { echo "__SKIP__ 该主机没有安装 curl"; exit 0; }
 B=$(mktemp)
 ` + prepare + `curl -sS -k --compressed -A 'ServerPanel-Probe/1.0'` + options + ` -m ` + t + ` -o "$B" -w '__HTTP__ %{http_code} %{time_namelookup} %{time_connect} %{time_appconnect} %{time_starttransfer} %{time_total} %{size_download} %{num_redirects} %{remote_ip}\n' ` + target + ` 2>"$B.err" || echo "__ERR__ $(head -c 200 "$B.err" | tr '\n' ' ')"
-` + keyword + `
-rm -f "$B" "$B.err" "$B.body"`
+` + keyword + answer + `
+rm -f "$B" "$B.err" "$B.body" "$B.h"`
 	case KindPing:
 		return `command -v ping >/dev/null 2>&1 || { echo "__SKIP__ 该主机没有 ping"; exit 0; }
 I=""; [ "$(id -u)" = 0 ] && I="-i 0.2"
@@ -158,6 +170,7 @@ func parseHost(spec Spec, output string, result *Result) {
 	switch spec.Kind {
 	case KindHTTP:
 		var body []byte
+		got := &answer{}
 		for _, line := range lines {
 			switch {
 			case strings.HasPrefix(line, "__HTTP__ "):
@@ -185,6 +198,11 @@ func parseHost(spec Spec, output string, result *Result) {
 				if strings.TrimSpace(strings.TrimPrefix(line, "__KW__ ")) == "1" {
 					body = []byte(spec.Keyword)
 				}
+			case strings.HasPrefix(line, "__BODY__"):
+				got.body, _ = base64.StdEncoding.DecodeString(strings.TrimSpace(strings.TrimPrefix(line, "__BODY__")))
+			case strings.HasPrefix(line, "__HDR__"):
+				raw, _ := base64.StdEncoding.DecodeString(strings.TrimSpace(strings.TrimPrefix(line, "__HDR__")))
+				got.header = parseHeaderDump(string(raw))
 			case strings.HasPrefix(line, "__ERR__") && result.Code == 0:
 				result.Error = "请求失败：" + strings.TrimSpace(strings.TrimPrefix(line, "__ERR__"))
 			}
@@ -196,7 +214,16 @@ func parseHost(spec Spec, output string, result *Result) {
 			return
 		}
 		result.Error = ""
-		judgeHTTP(spec, result, body)
+		if got.body == nil {
+			got.body = body
+		} else if len(body) > 0 && !bytes.Contains(got.body, body) {
+			// The keyword was found past the first 64 KB.
+			got.body = append(got.body, body...)
+		}
+		if total, ok := result.Detail["totalMs"].(float64); ok {
+			got.totalMs = total
+		}
+		judgeHTTP(spec, result, got)
 	case KindPing:
 		sent, received := spec.Count, 0
 		if match := pingSummary.FindStringSubmatch(output); match != nil {

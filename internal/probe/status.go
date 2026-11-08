@@ -28,8 +28,59 @@ type StatusPage struct {
 	Checks      []string  `json:"checks"`
 	ShowTargets bool      `json:"showTargets"`
 	Enabled     bool      `json:"enabled"`
-	CreatedAt   time.Time `json:"createdAt"`
-	UpdatedAt   time.Time `json:"updatedAt"`
+	// Notices are announcements on the page: an incident being worked on,
+	// planned maintenance, or news.
+	Notices   []Notice  `json:"notices,omitempty"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// Notice is one announcement on a status page.
+type Notice struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Text  string `json:"text,omitempty"`
+	// Level: incident, maintenance or info.
+	Level     string    `json:"level"`
+	Resolved  bool      `json:"resolved"`
+	At        time.Time `json:"at"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// normalizeNotices checks the announcements and keeps each one's first
+// time; a notice is dated when it first appears.
+func normalizeNotices(items, previous []Notice, now time.Time) ([]Notice, error) {
+	if len(items) > 20 {
+		return nil, fmt.Errorf("%w: at most 20 notices", ErrInvalid)
+	}
+	known := map[string]Notice{}
+	for _, item := range previous {
+		known[item.ID] = item
+	}
+	out := []Notice{}
+	for _, item := range items {
+		item.Title, item.Text = strings.TrimSpace(item.Title), strings.TrimSpace(item.Text)
+		if item.Title == "" || len([]rune(item.Title)) > 120 || len([]rune(item.Text)) > 2000 {
+			return nil, fmt.Errorf("%w: a notice needs a title of up to 120 characters", ErrInvalid)
+		}
+		switch item.Level {
+		case "incident", "maintenance", "info":
+		default:
+			item.Level = "info"
+		}
+		if old, ok := known[item.ID]; ok && item.ID != "" {
+			item.At = old.At
+			item.UpdatedAt = old.UpdatedAt
+			if old.Title != item.Title || old.Text != item.Text || old.Level != item.Level || old.Resolved != item.Resolved {
+				item.UpdatedAt = now
+			}
+		} else {
+			item.ID, item.At, item.UpdatedAt = "n-"+newToken()[:12], now, now
+		}
+		out = append(out, item)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].At.After(out[j].At) })
+	return out, nil
 }
 
 var statusTokenPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
@@ -158,6 +209,22 @@ func (s *Service) SaveStatusPage(ctx context.Context, page StatusPage, rotate bo
 	}
 	page.Checks = checks
 	now := s.now()
+	var previous []Notice
+	if page.ID != "" {
+		if old, err := s.Store.statusPage(ctx, "id", page.ID); err == nil {
+			previous = old.Notices
+		}
+	}
+	// Without notices in the request the page keeps the ones it has.
+	if page.Notices == nil {
+		page.Notices = previous
+	} else {
+		notices, err := normalizeNotices(page.Notices, previous, now)
+		if err != nil {
+			return StatusPage{}, err
+		}
+		page.Notices = notices
+	}
 	if page.ID == "" {
 		page.ID, page.Token, page.CreatedAt = "sp-"+newToken()[:16], newToken(), now
 	} else {
@@ -197,6 +264,9 @@ type StatusView struct {
 	Updated     time.Time
 	Checks      []StatusCheck
 	Incidents   []StatusIncident
+	// Active notices are open; Notices are the resolved ones of 30 days.
+	Active  []Notice
+	Notices []Notice
 }
 
 type StatusCheck struct {
@@ -262,7 +332,15 @@ func (s *Service) PublicStatus(ctx context.Context, token string) (StatusView, e
 		return StatusView{}, ErrNotFound
 	}
 	now := s.now()
-	view := StatusView{Title: page.Title, Description: page.Description, Overall: "ok", Updated: now, Checks: []StatusCheck{}, Incidents: []StatusIncident{}}
+	view := StatusView{Title: page.Title, Description: page.Description, Overall: "ok", Updated: now, Checks: []StatusCheck{}, Incidents: []StatusIncident{}, Active: []Notice{}, Notices: []Notice{}}
+	for _, notice := range page.Notices {
+		switch {
+		case !notice.Resolved:
+			view.Active = append(view.Active, notice)
+		case now.Sub(notice.UpdatedAt) <= 30*24*time.Hour:
+			view.Notices = append(view.Notices, notice)
+		}
+	}
 	names := map[string]string{}
 	for _, id := range page.Checks {
 		check, err := s.Store.Check(ctx, id)
@@ -365,7 +443,8 @@ var statusTemplate = template.Must(template.New("status").Funcs(template.FuncMap
 		}
 		return fmt.Sprintf("%.1f 天", float64(minutes)/1440)
 	},
-	"kindText": func(kind string) string { return map[string]string{"down": "故障", "slow": "响应变慢"}[kind] },
+	"kindText":   func(kind string) string { return map[string]string{"down": "故障", "slow": "响应变慢"}[kind] },
+	"noticeText": func(level string) string { return map[string]string{"incident": "故障处理中", "maintenance": "计划维护", "info": "公告"}[level] },
 }).Parse(`<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
 <meta http-equiv="refresh" content="60"><title>{{.Title}}</title>
@@ -380,15 +459,18 @@ main{max-width:860px;margin:0 auto;padding:40px 16px}h1{font-size:26px;margin:0 
 .state{margin-left:auto;font-size:13px;padding:2px 10px;border-radius:999px;background:var(--none)}.state.up{background:var(--good);color:#fff}.state.down{background:var(--bad);color:#fff}.state.slow{background:var(--warn);color:#fff}
 .bars{display:flex;gap:2px;margin:14px 0 6px;height:30px}.bars span{flex:1;border-radius:2px;background:var(--none)}.bars .good{background:var(--good)}.bars .warn{background:var(--warn)}.bars .bad{background:var(--bad)}
 .meta{display:flex;justify-content:space-between;color:var(--muted);font-size:12px}.uptime{display:flex;gap:18px;font-size:13px;color:var(--muted);margin-top:8px}.uptime b{color:var(--text)}
+.notice{border-left:4px solid var(--warn);background:var(--card);border-radius:10px;padding:12px 16px;margin-bottom:12px}.notice.incident{border-color:var(--bad)}.notice.info{border-color:var(--good)}.notice p{margin:4px 0 0;white-space:pre-wrap}.notice small{color:var(--muted)}
 h2{font-size:17px;margin:32px 0 12px}.incident{padding:10px 0;border-top:1px solid var(--line);font-size:14px}.incident:first-child{border-top:0}.muted{color:var(--muted)}footer{margin-top:32px;color:var(--muted);font-size:12px;text-align:center}
 </style></head><body><main>
 <h1>{{.Title}}</h1>{{if .Description}}<p class="lead">{{.Description}}</p>{{else}}<p class="lead">服务运行状态</p>{{end}}
 <div class="banner {{.Overall}}">{{if eq .Overall "ok"}}所有服务运行正常{{else if eq .Overall "degraded"}}部分服务响应变慢{{else}}部分服务出现故障{{end}}</div>
+{{range .Active}}<div class="notice {{.Level}}"><b>{{noticeText .Level}} · {{.Title}}</b> <small>{{when .At}}{{if ne (when .UpdatedAt) (when .At)}} · 更新于 {{when .UpdatedAt}}{{end}}</small>{{if .Text}}<p>{{.Text}}</p>{{end}}</div>{{end}}
 {{range .Checks}}<div class="card"><div class="row"><span class="name">{{.Name}}</span>{{if .Target}}<span class="target">{{.Target}}</span>{{end}}<span class="state {{.State}}">{{stateText .State}}</span></div>
 <div class="bars">{{range .Days}}<span class="{{dayClass .Availability}}" title="{{dayTitle .}}"></span>{{end}}</div>
 <div class="meta"><span>90 天前</span><span>今天</span></div>
 <div class="uptime"><span>24 小时 <b>{{pct .Uptime24}}</b></span><span>30 天 <b>{{pct .Uptime30}}</b></span><span>90 天 <b>{{pct .Uptime90}}</b></span></div></div>{{end}}
 <h2>近 30 天故障</h2><div class="card">{{if .Incidents}}{{range .Incidents}}<div class="incident"><b>{{.Check}}</b> · {{kindText .Kind}} · {{when .Started}} · 持续 {{lasted .Started .Resolved}}{{if not .Resolved}} · <span style="color:var(--bad)">进行中</span>{{end}}</div>{{end}}{{else}}<p class="muted" style="margin:0">近 30 天没有故障。</p>{{end}}</div>
+{{if .Notices}}<h2>近 30 天公告</h2><div class="card">{{range .Notices}}<div class="incident"><b>{{.Title}}</b> · {{noticeText .Level}} · {{when .At}} · 已结束{{if .Text}}<div class="muted" style="white-space:pre-wrap">{{.Text}}</div>{{end}}</div>{{end}}</div>{{end}}
 <footer>更新于 {{when .Updated}} · 每分钟自动刷新</footer>
 </main></body></html>`))
 

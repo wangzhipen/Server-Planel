@@ -314,7 +314,7 @@ func (s *Service) Test(ctx context.Context, spec Spec, nodeIDs []string) ([]Resu
 	if err != nil {
 		return nil, Summary{}, err
 	}
-	if panelOnly(spec.Kind) {
+	if panelOnly(spec.Kind) || len(spec.Steps) > 0 {
 		nodeIDs = []string{PanelNode}
 	}
 	nodes, err := s.resolveNodes(ctx, nodeIDs)
