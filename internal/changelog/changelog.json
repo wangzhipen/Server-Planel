@@ -1,5 +1,14 @@
 [
   {
+    "release": 330,
+    "date": "2026-11-08",
+    "items": [
+      {"area": "client", "zh": "工作区：把一组常一起用的标签存起来，在标题栏一键恢复；可重命名、排序、用当前标签更新", "en": "Workspaces: save a set of tabs you use together and bring it back from the title bar in one step; rename, reorder or update from the current tabs"},
+      {"area": "client", "zh": "AI 随手问：在任何地方按 Ctrl+Alt+I（可修改）打开 AI 并定位到输入框", "en": "Quick AI: press Ctrl+Alt+I (configurable) anywhere to open the AI panel with the cursor in the composer"},
+      {"area": "panel", "zh": "AI 输入框新增「分析剪贴板」，把复制的报错或日志直接交给 AI", "en": "The AI composer can analyse the clipboard, handing a copied error or log straight to the AI"}
+    ]
+  },
+  {
     "release": 329,
     "date": "2026-11-08",
     "items": [

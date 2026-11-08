@@ -8,10 +8,12 @@ const (
 	hotkeyShowID    = 1
 	hotkeyPaletteID = 2
 	hotkeyDropID    = 3
+	hotkeyAIID      = 4
 
 	defaultShowHotkey    = "Ctrl+Alt+P"
 	defaultPaletteHotkey = "Ctrl+Alt+K"
 	defaultDropHotkey    = "Ctrl+F12"
+	defaultAIHotkey      = "Ctrl+Alt+I"
 
 	modShift = 0x0004
 	modWin   = 0x0008
@@ -84,7 +86,7 @@ func (a *App) applyHotkeys() {
 	for _, entry := range []struct {
 		id   uintptr
 		text string
-	}{{hotkeyShowID, a.config.HotkeyShow}, {hotkeyPaletteID, a.config.HotkeyPalette}, {hotkeyDropID, a.config.HotkeyDrop}} {
+	}{{hotkeyShowID, a.config.HotkeyShow}, {hotkeyPaletteID, a.config.HotkeyPalette}, {hotkeyDropID, a.config.HotkeyDrop}, {hotkeyAIID, a.config.HotkeyAI}} {
 		mods, key, ok := parseHotkey(entry.text)
 		if !ok {
 			continue
@@ -100,6 +102,7 @@ func (a *App) unregisterHotkeys() {
 	procUnregisterHotKey.Call(a.agent, hotkeyShowID)
 	procUnregisterHotKey.Call(a.agent, hotkeyPaletteID)
 	procUnregisterHotKey.Call(a.agent, hotkeyDropID)
+	procUnregisterHotKey.Call(a.agent, hotkeyAIID)
 }
 
 // setHotkey keeps a valid shortcut that none of the others already use.
@@ -157,6 +160,16 @@ func (a *App) dropTerminal() {
 	}
 	a.showMain()
 	main.emit(map[string]any{"t": "dropTerminal", "toggle": false})
+}
+
+// quickAI brings the client forward with the assistant open on the current
+// page, from any program.
+func (a *App) quickAI() {
+	main := a.primary()
+	a.showMain()
+	if main != nil && main.ready {
+		main.emit(map[string]any{"t": "askAI"})
+	}
 }
 
 func (a *App) paletteClosed(chosen bool) {

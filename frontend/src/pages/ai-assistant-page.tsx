@@ -39,6 +39,7 @@ import {
   X,
   Zap,
   BookMarked,
+  ClipboardPaste,
 } from "lucide-react";
 import { providerID, providerIsEnabled, providerModel, selectAIProvider, v8Api, type V8AIChatRequest } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
@@ -64,7 +65,7 @@ import { cn } from "@/lib/utils";
 import { isDesktop } from "@/lib/desktop";
 import { appPath, hostIdFromPath, routeFromPath, type RouteKey } from "@/app/routes";
 import { copyText as copyToClipboard } from "@/lib/clipboard";
-import { onAskAI, takeAskAI, type AskAIRequest } from "@/lib/ask-ai";
+import { askPrompts, onAskAI, takeAskAI, type AskAIRequest } from "@/lib/ask-ai";
 import { PromptFillDialog, PromptLibraryDialog, PromptMenu, filterPrompts, markUsed, slashQuery, usePrompts, type SavedPrompt } from "@/components/ai-prompts";
 
 type Role = "user" | "assistant" | "tool" | "note";
@@ -2017,6 +2018,21 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
     if (token) await v8Api.call("POST", `/api/v8/ai/actions/${encodeURIComponent(token)}/reject`, { conversationId, hostId: String(data.hostId || scopeHost || ""), note: `${tx("已拒绝", "Rejected")}：${label}` }).catch(() => undefined);
   }
 
+  // A log or an error someone copied, analysed without pasting it by hand.
+  async function analyseClipboard() {
+    let text = "";
+    try {
+      text = (await navigator.clipboard.readText()).trim();
+    } catch {
+      // Reading was refused; said below like an empty clipboard.
+    }
+    if (!text) {
+      toast(tx("剪贴板里没有文字", "There is no text on the clipboard"), tx("先复制要分析的日志或报错。截图可以直接粘贴到输入框。", "Copy the log or error first. A screenshot can be pasted into the composer."));
+      return;
+    }
+    void send(askPrompts.clipboard(text));
+  }
+
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (promptMenuOpen && !event.nativeEvent.isComposing) {
       const count = promptMatches.length;
@@ -2155,6 +2171,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
         )}
         <textarea
           ref={inputRef}
+          data-ai-composer
           value={input}
           onChange={(event) => { setInput(event.target.value); setPromptIndex(0); }}
           onPaste={(event) => {
@@ -2181,6 +2198,9 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
           <button type="button" onClick={toggleMemory} aria-pressed={memoryOn} title={memoryOn ? tx("记忆已开启：会参考你保存的长期记忆，并记住你说「记住…」的内容", "Memory on: uses saved memories and keeps what you ask it to remember") : tx("记忆已关闭：本次对话不读取也不保存长期记忆", "Memory off: this chat neither reads nor saves memories")} className={cn("inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs transition-colors", memoryOn ? "text-primary hover:bg-primary/10" : "text-muted-foreground line-through decoration-muted-foreground/60 hover:bg-muted")}>
             <Brain className="h-3.5 w-3.5" />{!overlay && tx("记忆", "Memory")}
           </button>
+          {typeof navigator !== "undefined" && typeof navigator.clipboard?.readText === "function" && <button type="button" disabled={sending || noProvider} onClick={() => void analyseClipboard()} title={tx("分析剪贴板里的日志、报错或配置", "Analyse a log, error or configuration on the clipboard")} className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground transition-colors hover:bg-muted disabled:opacity-50">
+            <ClipboardPaste className="h-3.5 w-3.5" />{!overlay && tx("剪贴板", "Clipboard")}
+          </button>}
           <button type="button" onClick={() => setLibraryOpen(true)} title={tx("提示词库：常用的提问存起来，输入 / 就能调出", "Prompt library: keep questions you ask often and bring them up with /")} className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground transition-colors hover:bg-muted">
             <BookMarked className="h-3.5 w-3.5" />{!overlay && tx("提示词", "Prompts")}
           </button>

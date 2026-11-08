@@ -1,7 +1,7 @@
 import { lazyPage } from "@/lib/stale-bundle";
 import { CommandPalette } from "@/components/command-palette";
 import { copyText } from "@/lib/clipboard";
-import { desktopPost, isDesktop, loadDesktopTabs, openDesktopTab, panelOrigin, saveDesktopTabs, type DesktopActions } from "@/lib/desktop";
+import { DESKTOP_TAB_LIMIT, desktopPost, isDesktop, loadDesktopTabs, openDesktopTab, panelOrigin, saveDesktopTabs, type DesktopActions } from "@/lib/desktop";
 import { AccountGate } from "@/components/account-gate";
 import { WorkspaceRouteContext, requestWorkspaceLeave } from "@/lib/workspace-leave";
 import { useVisualViewport } from "@/hooks/use-visual-viewport";
@@ -607,6 +607,21 @@ function AppContent() {
       pendingNewTab.current = true;
       window.history.pushState({ panelPosition: ++historyPosition.current }, "", path);
       setPathname(path);
+    },
+    openSet: (paths, active) => {
+      const wanted = [...new Set(paths.map(currentPagePath))].slice(0, DESKTOP_TAB_LIMIT);
+      if (!wanted.length) return;
+      const focus = wanted.includes(currentPagePath(active)) ? currentPagePath(active) : wanted[0];
+      const closing = openPaths.filter((path) => !wanted.includes(path));
+      leaveEach(closing, () => {
+        closedPaths.current.push(...closing);
+        setOpenPaths(wanted);
+        setSplitPath("");
+        if (focus !== pathname) {
+          window.history.pushState({ panelPosition: ++historyPosition.current }, "", focus);
+          setPathname(focus);
+        }
+      });
     },
     requestClose: () => {
       desktopPost({ t: "closeAck" });

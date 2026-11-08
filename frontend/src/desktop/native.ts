@@ -9,7 +9,7 @@ export type NativePanel = { id: string; name: string; url: string; icon?: string
 export type ReleaseNote = { release: number; date: string; items: Array<{ area: string; zh: string; en: string }> };
 /** available: a newer version is on offer with its notes, waiting for the person to take it. */
 export type UpdateState = { state: "idle" | "checking" | "latest" | "available" | "downloading" | "ready" | "failed"; version?: string; notes?: ReleaseNote[]; downloadFailed?: boolean };
-export type ClientSettings = { closeAction: "ask" | "tray" | "quit"; autostart: boolean; notify: boolean; hotkey: boolean; hotkeyShow: string; hotkeyPalette: string; hotkeyDrop: string; hotkeyFailed: string[]; zoom: number; updateChannel: "stable" | "beta"; prevVersion: string; proxy: string; mutedUntil: number; lock: LockSettings; miniHosts: string[] | null; downloadConcurrency: number; downloadRateKB: number };
+export type ClientSettings = { closeAction: "ask" | "tray" | "quit"; autostart: boolean; notify: boolean; hotkey: boolean; hotkeyShow: string; hotkeyPalette: string; hotkeyDrop: string; hotkeyAI: string; hotkeyFailed: string[]; zoom: number; updateChannel: "stable" | "beta"; prevVersion: string; proxy: string; mutedUntil: number; lock: LockSettings; miniHosts: string[] | null; downloadConcurrency: number; downloadRateKB: number };
 export type LockSettings = { enabled: boolean; idleMinutes: number; withWindows: boolean };
 /** What the panel last said about its hosts, for when it can't be asked. */
 export type LastKnown = { at: number; hosts?: Array<{ id: string; name: string; online: boolean }> };
@@ -51,7 +51,7 @@ const initial: NativeState = {
   locked: false,
   mini: false,
   forwards: [],
-  settings: { closeAction: "ask", autostart: false, notify: true, hotkey: true, hotkeyShow: "Ctrl+Alt+P", hotkeyPalette: "Ctrl+Alt+K", hotkeyDrop: "Ctrl+F12", hotkeyFailed: [], zoom: 1, updateChannel: "stable", prevVersion: "", proxy: "", mutedUntil: 0, lock: { enabled: false, idleMinutes: 15, withWindows: true }, miniHosts: null, downloadConcurrency: 3, downloadRateKB: 0 },
+  settings: { closeAction: "ask", autostart: false, notify: true, hotkey: true, hotkeyShow: "Ctrl+Alt+P", hotkeyPalette: "Ctrl+Alt+K", hotkeyDrop: "Ctrl+F12", hotkeyAI: "Ctrl+Alt+I", hotkeyFailed: [], zoom: 1, updateChannel: "stable", prevVersion: "", proxy: "", mutedUntil: 0, lock: { enabled: false, idleMinutes: 15, withWindows: true }, miniHosts: null, downloadConcurrency: 3, downloadRateKB: 0 },
 };
 
 let state = initial;

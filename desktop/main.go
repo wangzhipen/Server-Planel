@@ -689,6 +689,8 @@ func agentProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 				app.quickPalette()
 			} else if wp == hotkeyDropID {
 				app.dropTerminal()
+			} else if wp == hotkeyAIID {
+				app.quickAI()
 			} else {
 				app.toggleMain()
 			}

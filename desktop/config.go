@@ -78,6 +78,7 @@ type Config struct {
 	HotkeyShow    string           `json:"hotkeyShow,omitempty"`
 	HotkeyPalette string           `json:"hotkeyPalette,omitempty"`
 	HotkeyDrop    string           `json:"hotkeyDrop,omitempty"`
+	HotkeyAI      string           `json:"hotkeyAI,omitempty"`
 	UpdateChannel string           `json:"updateChannel,omitempty"` // empty is stable, or beta
 	Proxy         string           `json:"proxy,omitempty"`         // empty is direct, "system", or a proxy URL
 	SkipVersion   string           `json:"skipVersion,omitempty"`   // gone back from, so not taken again
@@ -163,6 +164,9 @@ func loadConfig() *Config {
 	}
 	if _, _, ok := parseHotkey(config.HotkeyDrop); !ok || config.HotkeyDrop == config.HotkeyShow || config.HotkeyDrop == config.HotkeyPalette {
 		config.HotkeyDrop = defaultDropHotkey
+	}
+	if _, _, ok := parseHotkey(config.HotkeyAI); !ok || config.HotkeyAI == config.HotkeyShow || config.HotkeyAI == config.HotkeyPalette || config.HotkeyAI == config.HotkeyDrop {
+		config.HotkeyAI = defaultAIHotkey
 	}
 	if config.Lock.IdleMinutes < 0 || config.Lock.IdleMinutes > 240 {
 		config.Lock.IdleMinutes = 15

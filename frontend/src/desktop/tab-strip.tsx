@@ -9,6 +9,7 @@ import { Menu, type MenuEntry } from "@/desktop/menu";
 import { useNativeState } from "@/desktop/native";
 import { dragHandlers } from "@/desktop/window-controls";
 import { moveTabToWindow } from "@/desktop/tab-transfer";
+import { WorkspaceButton } from "@/desktop/workspace-menu";
 
 export type StripTab = { path: string; title: string; host?: string; offline?: boolean };
 
@@ -150,6 +151,7 @@ export function TabStrip({ tabs, active, split, actions }: { tabs: StripTab[]; a
           </div>
         ))}
       </div>
+      {!isDetachedWindow() && <WorkspaceButton tabs={tabs.map(({ path, title }) => ({ path, title }))} active={active} actions={actions} />}
       <button type="button" className="dt-bar-button" title={tx("打开页面（Ctrl+T）", "Open a page (Ctrl+T)")} aria-label={tx("打开页面", "Open a page")} onClick={() => actions.newTab()}><Plus className="h-4 w-4" /></button>
       {tabs.length > 1 && <button type="button" className={cn("dt-bar-button", split && "dt-bar-button-on")} aria-pressed={Boolean(split)} title={split ? tx("取消并排显示", "Stop side by side") : tx("并排显示两个标签", "Show two tabs side by side")} aria-label={tx("并排显示", "Side by side")} onClick={() => actions.toggleSplit()}><Columns2 className="h-4 w-4" /></button>}
       {menu && <Menu x={menu.x} y={menu.y} entries={menuEntries(menu.path)} onClose={() => setMenu(null)} />}

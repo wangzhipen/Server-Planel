@@ -289,6 +289,11 @@ export function MainLayout({
     try { window.localStorage.setItem(layoutKey, JSON.stringify({ railWidth, railWide, treeWidth, treeCollapsed, aiOpen, dockHeight, dockOpen })); } catch { /* Layout is a convenience. */ }
   }, [railWidth, railWide, treeWidth, treeCollapsed, aiOpen, dockHeight, dockOpen]);
   useEffect(() => onAskAI(() => setAiOpen(true)), []);
+  // The quick AI shortcut: the assistant opens on this page, ready to type.
+  useNativeEvent("askAI", () => {
+    setAiOpen(true);
+    window.setTimeout(() => document.querySelector<HTMLTextAreaElement>("textarea[data-ai-composer]")?.focus(), 150);
+  });
 
   const activeTab = tabs.find((tab) => tab.path === activePath);
   const { hosts: hostsQuery, username, role } = useShellSession(activeTab?.title || title, onNavigate);

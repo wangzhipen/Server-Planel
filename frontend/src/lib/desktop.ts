@@ -15,6 +15,8 @@ export type DesktopActions = {
   closeRight(path: string): void;
   copyLink(path: string): void;
   reopenClosed(): void;
+  /** Replaces the open tabs with a saved set, asking each closing page first. */
+  openSet(paths: readonly string[], active: string): void;
   requestClose(): void;
 };
 
