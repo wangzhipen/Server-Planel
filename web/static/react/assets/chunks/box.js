@@ -1,4 +1,4 @@
-import{a2 as a}from"../index.js";/**
+import{a4 as a}from"../index.js";/**
  * @license lucide-react v0.468.0 - ISC
  *
  * This source code is licensed under the ISC license.
