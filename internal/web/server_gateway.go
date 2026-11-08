@@ -337,6 +337,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterFailedServicesRoutes(gateway.API(), &v8api.FailedServicesHandler{Settings: s.services.Settings, Hosts: s.services.Hosts, BuiltIn: monitoring.HarmlessFailures(), Changed: ignoredFailures.forget})
 	v8api.RegisterAssetChangeRoutes(gateway.API(), &v8api.AssetChangesHandler{Inventory: s.services.Inventory, Hosts: s.services.Hosts})
 	registerAgentDiagnoseRoute(gateway.API(), s)
+	v8api.RegisterFileOpsRoutes(gateway.API(), &v8api.FileOpsHandler{Files: s.services.Files})
 	expiry := &hostExpiryWatcher{hub: s.services.AlertHub, store: hostprofile.NewStore(s.services.Database), hosts: s.services.Hosts}
 	v8api.RegisterHostProfileRoutes(gateway.API(), &v8api.HostProfileHandler{Store: expiry.store, Hosts: s.services.Hosts, Changed: func() { expiry.check(context.Background(), time.Now()) }})
 	if s.services.Database != nil && s.services.AlertHub != nil {

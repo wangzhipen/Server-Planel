@@ -38,6 +38,7 @@ const (
 	SourceSecurity   Source = "security"
 	SourceK8s        Source = "k8s"
 	SourceRunbook    Source = "runbook"
+	SourceFiles      Source = "files"
 )
 
 type Task struct {

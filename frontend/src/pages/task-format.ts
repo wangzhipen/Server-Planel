@@ -49,7 +49,7 @@ export function bilingualText(text: string) {
   return whole ? localize(whole[1], whole[2]) : value;
 }
 
-export const TASK_SOURCES = ["software", "docker", "backup", "deployment", "security", "transfer", "operations", "batch", "database", "vmlab", "k8s", "runbook"];
+export const TASK_SOURCES = ["software", "docker", "backup", "deployment", "security", "transfer", "files", "operations", "batch", "database", "vmlab", "k8s", "runbook"];
 
 export function taskSourceLabel(source: string) {
   const labels: Record<string, [string, string]> = {
@@ -59,6 +59,7 @@ export function taskSourceLabel(source: string) {
     deployment: ["部署", "Deployments"],
     security: ["安全", "Security"],
     transfer: ["文件传输", "Transfers"],
+    files: ["文件", "Files"],
     operations: ["主机操作", "Host operations"],
     batch: ["批量操作", "Batch"],
     database: ["数据库", "Databases"],

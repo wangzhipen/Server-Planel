@@ -366,7 +366,7 @@ func (s *Service) prepareCreate(task Task) (Task, error) {
 }
 
 func validSource(source Source) bool {
-	return source == SourceTransfer || source == SourceSoftware || source == SourceOperations || source == SourceDocker || source == SourceBatch || source == SourceDatabase || source == SourceBackup || source == SourceDeployment || source == SourceVMLab || source == SourceSecurity || source == SourceK8s || source == SourceRunbook
+	return source == SourceTransfer || source == SourceSoftware || source == SourceOperations || source == SourceDocker || source == SourceBatch || source == SourceDatabase || source == SourceBackup || source == SourceDeployment || source == SourceVMLab || source == SourceSecurity || source == SourceK8s || source == SourceRunbook || source == SourceFiles
 }
 
 func (s *Service) Get(ctx context.Context, userID, role, id string) (Task, error) {

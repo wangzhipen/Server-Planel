@@ -198,6 +198,61 @@ routes:
     request: V8TerminalRecordingSettings
     response: V8TerminalRecordingResult
     permission: admin
+  - name: files.trash
+    method: GET
+    path: /api/v8/hosts/{hostId}/file-trash
+    response: V8FileTrashList
+    permission: host-access
+  - name: files.trash.move
+    method: POST
+    path: /api/v8/hosts/{hostId}/file-trash
+    request: V8FileTrashInput
+    response: V8FileTrashResult
+    permission: host-access
+  - name: files.trash.restore
+    method: POST
+    path: /api/v8/hosts/{hostId}/file-trash/{itemId}/restore
+    response: V8Result
+    permission: host-access
+  - name: files.trash.purge
+    method: DELETE
+    path: /api/v8/hosts/{hostId}/file-trash/{itemId}
+    response: V8Result
+    permission: host-access
+  - name: files.grep
+    method: POST
+    path: /api/v8/hosts/{hostId}/files/grep
+    request: V8FileGrepInput
+    response: V8FileGrepResult
+    permission: host-access
+  - name: files.permissions
+    method: POST
+    path: /api/v8/hosts/{hostId}/files/permissions
+    request: V8FilePermissionsInput
+    response: V8Result
+    permission: host-access
+  - name: files.archive
+    method: POST
+    path: /api/v8/hosts/{hostId}/files/archive
+    request: V8FileArchiveInput
+    response: V8FileArchiveResult
+    permission: host-access
+  - name: files.versions
+    method: GET
+    path: /api/v8/hosts/{hostId}/file-versions
+    response: V8FileVersionList
+    permission: host-access
+  - name: files.version.save
+    method: POST
+    path: /api/v8/hosts/{hostId}/file-versions
+    request: V8FileVersionInput
+    response: V8FileVersionResult
+    permission: host-access
+  - name: files.version.detail
+    method: GET
+    path: /api/v8/hosts/{hostId}/file-versions/{versionId}
+    response: V8FileVersionResult
+    permission: host-access
 schema:
   V8FileRead:
     fields:
@@ -520,3 +575,59 @@ schema:
     fields:
       success: boolean
       enabled: boolean?
+  V8FileTrashList:
+    fields:
+      success: boolean
+      items: object[]
+      retentionDays: number
+  V8FileTrashInput:
+    fields:
+      paths: string[]
+  V8FileTrashResult:
+    fields:
+      success: boolean
+      moved: object[]
+      failed: object[]
+  V8FileGrepInput:
+    fields:
+      dir: string
+      query: string
+      ignoreCase: boolean?
+  V8FileGrepResult:
+    fields:
+      success: boolean
+      hits: object[]
+      truncated: boolean
+  V8FilePermissionsInput:
+    fields:
+      paths: string[]
+      mode: string?
+      owner: string?
+      group: string?
+      recursive: boolean?
+  V8FileArchiveInput:
+    fields:
+      mode: string
+      dir: string?
+      items: string[]?
+      name: string?
+      format: string?
+      archive: string?
+      target: string?
+  V8FileArchiveResult:
+    fields:
+      success: boolean
+      taskId: string
+  V8FileVersionList:
+    fields:
+      success: boolean
+      versions: object[]
+  V8FileVersionInput:
+    fields:
+      path: string
+      content: string
+  V8FileVersionResult:
+    fields:
+      success: boolean
+      created: boolean?
+      version: object

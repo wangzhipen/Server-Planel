@@ -40,6 +40,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/backup"
 	"github.com/dapenginfo/server-panel-v4/internal/backupcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/batchexec"
+	"github.com/dapenginfo/server-panel-v4/internal/fileops"
 	"github.com/dapenginfo/server-panel-v4/internal/credentials"
 	"github.com/dapenginfo/server-panel-v4/internal/cronlog"
 	"github.com/dapenginfo/server-panel-v4/internal/dashboard"
@@ -165,6 +166,9 @@ type Services struct {
 	Runbooks *runbook.Runner
 	// Batches runs one command on several hosts as a task.
 	Batches *batchexec.Service
+	// Files is the file manager's recycle bin, search, permissions,
+	// archive jobs and edit history.
+	Files *fileops.Service
 	// Remedies suggests and runs fixes for alerts; Autopilot is the daily
 	// brief, quiet hours and the autonomy settings.
 	Remedies  *remedy.Service
@@ -769,6 +773,13 @@ func NewServer(services Services) *Server {
 		// by its own adapter.
 		services.Batches = newBatchExec(services)
 		services.Batches.Register()
+	}
+	if services.HostExec != nil && services.Files == nil {
+		services.Files = &fileops.Service{Exec: services.HostExec.Run, Stoppable: services.HostExec.RunStoppable, Hosts: services.Hosts, Versions: fileops.NewVersionStore(services.Database), Trash: fileops.NewTrashStore(services.Database), Tasks: services.TaskCenter}
+		services.Files.Register()
+		if services.Database != nil {
+			go runTrashPurge(services.Files, services.Hosts)
+		}
 	}
 	wireAutopilot(&services, services.AlertHub)
 	if services.TaskCenter != nil && services.Database != nil {

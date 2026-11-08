@@ -34,6 +34,11 @@ import {
   X,
   MonitorUp,
   HardDrive,
+  History,
+  KeyRound,
+  Send,
+  TextSearch,
+  Recycle,
 } from "lucide-react";
 
 import { v8Api, v8FileURL, type V8Host } from "@/api/v8";
@@ -84,6 +89,8 @@ import {
   readHostStatus,
 } from "@/lib/host-availability";
 import { v8WebSocketURL } from "@/lib/network";
+import { isLinuxHost, linuxPath, loadFavourites, toggleFavourite } from "@/lib/file-tools";
+import { BulkPermissionsDialog, ContentSearchDialog, FavouriteFolders, keepVersion, moveToTrash, SendToHostDialog, startArchiveTask, TrashDialog, VersionsDialog } from "@/pages/file-tools";
 
 type Entry = {
   name?: string;
@@ -332,6 +339,14 @@ export function FileManagerPage({
     null,
   );
   const [renameName, setRenameName] = useState("");
+  const [trashOpen, setTrashOpen] = useState(false);
+  const [grepOpen, setGrepOpen] = useState(false);
+  const [bulkPermissions, setBulkPermissions] = useState<string[] | null>(null);
+  const [versionsOpen, setVersionsOpen] = useState(false);
+  const [sendPaths, setSendPaths] = useState<string[] | null>(null);
+  const [useTrash, setUseTrash] = useState(true);
+  const [archiveTask, setArchiveTask] = useState(false);
+  const [favourites, setFavourites] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const uploadFilesRef = useRef(new Map<string, File>());
@@ -424,6 +439,10 @@ export function FileManagerPage({
     },
   });
   const dirty = Boolean(editor && editor.content !== editor.baseline);
+  // The recycle bin, content search, bulk permissions and background
+  // archive jobs run through the panel's Linux tools.
+  const linuxTools = Boolean(host.hostId && isLinuxHost(host.host?.os) && linuxPath(path));
+  useEffect(() => { setFavourites(host.hostId ? loadFavourites(host.hostId) : []); }, [host.hostId]);
   function recordError(value: unknown) {
     if (value instanceof Error && value.name === "AbortError") return;
     setError(errorMessage(value, t));
@@ -758,6 +777,17 @@ export function FileManagerPage({
     const request = (value: Frame, timeout?: number) => requestFile(value, timeout, operation);
     setError("");
     try {
+      if (linuxTools && useTrash && host.hostId) {
+        const response = await moveToTrash(host.hostId, pendingDelete.map((entry) => entry.path || ""));
+        if (operationRef.current !== operation) return;
+        const failures = new Map((response.failed || []).map((item) => [item.path, item.error]));
+        const results = pendingDelete.map((item) => ({ item, success: !failures.has(item.path || ""), error: failures.get(item.path || "") }));
+        setResultVerb("delete"); setDeleteResults(results.filter((item) => !item.success)); setPendingDelete(null); setSelected([]);
+        void loadPath(path, false);
+        if (failures.size) setError(localize("{ok} 项已移到回收站，{failed} 项失败，请查看逐项结果", "{ok} moved to the recycle bin, {failed} failed; see the per-item results", { ok: results.length - failures.size, failed: failures.size }));
+        else toast(localize("已移到回收站", "Moved to the recycle bin"), localize("7 天内可以在回收站还原", "Restore them from the recycle bin within 7 days"));
+        return;
+      }
       const results = await runFileBatch(pendingDelete, async (entry) => {
         if (!entry.path) throw new Error(localize("文件路径缺失", "File path missing"));
         await request({ action: entry.directory ? (fileCapabilities.deleteTree === true ? "delete_tree" : "rmdir") : "delete", path: entry.path }, entry.directory ? 300_000 : undefined);
@@ -811,6 +841,7 @@ export function FileManagerPage({
         return false;
       }
       if (typeof beforeWrite.revision !== "string" || (!overwrite && !current.revision)) throw new Error(localize("当前执行器未提供版本保护，请更新 Agent 后保存；草稿已保留", "This executor has no version protection; update the Agent before saving. Your draft is kept"));
+      if (host.hostId && typeof beforeWrite.content === "string" && beforeWrite.content !== current.content) await keepVersion(host.hostId, current.path, beforeWrite.content);
       await request({
         action: "write",
         expectedRevision: overwrite ? beforeWrite.revision : current.revision,
@@ -1160,6 +1191,20 @@ export function FileManagerPage({
     if (invalid) { setArchiveError(invalid); return; }
     if (archiveDraft.mode === "create" && !/\.(zip|tar\.gz|tgz)$/i.test(name)) { setArchiveError(localize("文件名需以 .zip 或 .tar.gz 结尾", "The name must end with .zip or .tar.gz")); return; }
     if (entries.some((entry) => entry.name === name)) { setArchiveError(localize("当前目录已有同名项，请换一个名称", "An item with this name exists here; choose another")); return; }
+    if (archiveTask && linuxTools && host.hostId) {
+      setArchiveError("");
+      try {
+        const format = /\.zip$/i.test(name) ? "zip" : "tar.gz";
+        if (archiveDraft.mode === "create") await startArchiveTask(host.hostId, { mode: "create", dir: path, items: archiveDraft.items.map((entry) => entry.name || ""), name: name.replace(/\.(zip|tar\.gz|tgz)$/i, ""), format });
+        else await startArchiveTask(host.hostId, { mode: "extract", archive: archiveDraft.item.path, target: `${path.replace(/[\\/]$/, "")}/${name}` });
+        toast(localize("已在后台开始", "Started in the background"), localize("进度和结果在任务中心，可随时取消", "Follow or cancel it in the Task Center"));
+        setArchiveDraft(null);
+        setSelected([]);
+      } catch (value) {
+        setArchiveError(errorMessage(value, t));
+      }
+      return;
+    }
     const operation = beginOperation(); if (!operation) return;
     const target = `${path.replace(/[\\/]$/, "")}/${name}`;
     setArchiveError("");
@@ -1424,6 +1469,7 @@ export function FileManagerPage({
               <Button type="submit" size="sm" variant="outline" disabled={!socket || !path || busy || !searchDraft.trim()}><Search className="h-4 w-4" />{localize("搜索", "Search")}</Button>
             </form>
           </div>
+          {socket && host.hostId && <FavouriteFolders folders={favourites} current={path} disabled={listing || busy} onOpen={(folder) => askLeave(() => void loadPath(folder))} onToggle={() => setFavourites(toggleFavourite(host.hostId as string, path))} />}
           {roots.length > 1 && <div className="mb-3 flex flex-wrap gap-1 text-xs">{roots.map((root) => <button key={root} type="button" disabled={!socket || listing} onClick={() => void loadPath(root)} className={`rounded-md border px-2 py-1 font-mono ${path === root ? "border-primary bg-primary/10" : "text-muted-foreground hover:bg-muted"}`}>{root}</button>)}</div>}
           {search && <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-sm"><span>{localize("在 {base} 中搜索「{q}」：找到 {n} 项{more}", "Search for \"{q}\" in {base}: {n} found{more}", { base: search.base, q: search.query, n: search.results.length, more: search.results.length >= 200 ? localize("（只显示前 200 项）", " (first 200 shown)") : "" })}</span><Button size="sm" variant="ghost" onClick={() => { setSearch(null); setSearchDraft(""); setSelected([]); }}><X className="h-4 w-4" />{localize("退出搜索", "Close search")}</Button></div>}
           {clipboard && <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm"><span>{clipboard.mode === "copy" ? localize("已复制 {n} 项（来自 {from}）", "{n} items copied (from {from})", { n: clipboard.items.length, from: clipboard.from }) : localize("已剪切 {n} 项（来自 {from}）", "{n} items cut (from {from})", { n: clipboard.items.length, from: clipboard.from })}</span><span className="flex gap-1"><Button size="sm" onClick={() => void paste()} disabled={!socket || busy || listing || Boolean(search) || path === clipboard.from}><ClipboardPaste className="h-4 w-4" />{localize("粘贴到当前目录", "Paste here")}</Button><Button size="sm" variant="ghost" onClick={() => setClipboard(null)}>{localize("清空", "Clear")}</Button></span></div>}
@@ -1479,6 +1525,10 @@ export function FileManagerPage({
             <Button size="sm" variant="outline" onClick={() => pickClipboard("copy")} disabled={!selected.length || !socket || busy}><Copy className="h-4 w-4" />{localize("复制", "Copy")}</Button>
             {fileCapabilities.dirSize === true && <Button size="sm" variant="outline" onClick={() => void measureFolders(visibleEntries)} disabled={!socket || busy || listing || !visibleEntries.some((entry) => entry.directory)} title={localize("逐个统计当前列表里文件夹的大小", "Count the size of each folder in this list")}><HardDrive className="h-4 w-4" />{localize("计算文件夹大小", "Folder sizes")}</Button>}
             <Button size="sm" variant="outline" onClick={() => pickClipboard("cut")} disabled={!selected.length || !socket || busy || fileCapabilities.noReplaceMove !== true} disabledReason={fileCapabilities.noReplaceMove !== true ? localize("当前执行器未声明目标不覆盖能力", "This executor does not declare no-overwrite moves") : undefined}><Scissors className="h-4 w-4" />{localize("剪切", "Cut")}</Button>
+            {linuxTools && <Button size="sm" variant="outline" onClick={() => setBulkPermissions([...selected])} disabled={!selected.length || busy}><KeyRound className="h-4 w-4" />{localize("权限/所有者", "Mode/owner")}</Button>}
+            {(host.hosts.data?.hosts.length || 0) > 1 && <Button size="sm" variant="outline" onClick={() => setSendPaths(visibleEntries.filter((entry) => entry.path && !entry.directory && selected.includes(entry.path)).map((entry) => entry.path as string))} disabled={busy || !visibleEntries.some((entry) => entry.path && !entry.directory && selected.includes(entry.path))} disabledReason={localize("选择要发送的文件（不含文件夹）", "Select files to send (not folders)")}><Send className="h-4 w-4" />{localize("发送到其他主机", "Send to host")}</Button>}
+            {linuxTools && <Button size="sm" variant="outline" onClick={() => setGrepOpen(true)} disabled={!socket}><TextSearch className="h-4 w-4" />{localize("搜索内容", "Search contents")}</Button>}
+            {host.hostId && isLinuxHost(host.host?.os) && <Button size="sm" variant="outline" onClick={() => setTrashOpen(true)}><Recycle className="h-4 w-4" />{localize("回收站", "Recycle bin")}</Button>}
             <Button
               size="sm"
               variant="destructive"
@@ -1658,6 +1708,7 @@ export function FileManagerPage({
                 prompt={() => { const prompt = askPrompts.file(editor.path, editor.content); window.setTimeout(closeEditor, 0); return prompt; }}
               />
             )}
+            {editor && host.hostId && <Button variant="outline" onClick={() => setVersionsOpen(true)} disabled={busy}><History className="h-4 w-4" />{localize("历史版本", "History")}</Button>}
             <Button variant="outline" onClick={closeEditor}>
               {t("common.cancel")}
             </Button>
@@ -1717,6 +1768,7 @@ export function FileManagerPage({
                 <input autoFocus value={archiveDraft.name} onChange={(event) => { setArchiveDraft({ ...archiveDraft, name: event.target.value }); setArchiveError(""); }} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void runArchive(); } }} className="h-10 w-full rounded-md border bg-background px-3 font-mono" />
               </label>
               <p className="break-all text-xs text-muted-foreground">{localize("位置：", "Location: ")}{path.replace(/[\\/]$/, "")}/{archiveDraft.name.trim()}</p>
+              {linuxTools && <label className="flex items-center gap-2"><input type="checkbox" checked={archiveTask} onChange={(event) => setArchiveTask(event.target.checked)} />{localize("在后台任务中运行（大文件推荐，可在任务中心取消）", "Run as a background task (best for large files; cancel from the Task Center)")}</label>}
               {archiveError && <p role="alert" className="text-sm text-destructive">{archiveError}</p>}
               {busy && <p className="text-xs text-muted-foreground">{localize("正在处理，大目录可能需要几分钟…", "Working; large folders can take a few minutes…")}</p>}
             </div>
@@ -1738,9 +1790,10 @@ export function FileManagerPage({
               {t("core.deleteFilesDescription", {
                 count: pendingDelete?.length || 0,
               })}
-              {pendingDelete?.some((entry) => entry.directory) && (fileCapabilities.deleteTree === true ? localize(" 所选目录会连同其中的全部内容一起删除，无法恢复。", " Selected folders are deleted with everything inside; this cannot be undone.") : localize(" 当前执行器只能删除空目录。", " This executor can only delete empty folders."))}
+              {!(linuxTools && useTrash) && pendingDelete?.some((entry) => entry.directory) && (fileCapabilities.deleteTree === true ? localize(" 所选目录会连同其中的全部内容一起删除，无法恢复。", " Selected folders are deleted with everything inside; this cannot be undone.") : localize(" 当前执行器只能删除空目录。", " This executor can only delete empty folders."))}
             </DialogDescription>
           </DialogHeader>
+          {linuxTools && <div className="space-y-1 text-sm"><label className="flex items-center gap-2"><input type="checkbox" checked={useTrash} onChange={(event) => setUseTrash(event.target.checked)} />{localize("移到回收站（7 天内可还原）", "Move to the recycle bin (restorable for 7 days)")}</label>{!useTrash && <p className="text-xs text-destructive">{localize("将直接删除，无法恢复。", "Items are deleted at once and cannot be restored.")}</p>}</div>}
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setPendingDelete(null)}>
               {t("common.cancel")}
@@ -1750,7 +1803,7 @@ export function FileManagerPage({
               onClick={() => void confirmRemove()}
               disabled={busy}
             >
-              {t("core.remove")}
+              {linuxTools && useTrash ? localize("移到回收站", "Move to recycle bin") : t("core.remove")}
             </Button>
           </div>
         </DialogContent>
@@ -1783,6 +1836,11 @@ export function FileManagerPage({
           </div>
         </DialogContent>
       </Dialog>
+      {host.hostId && <TrashDialog hostId={host.hostId} open={trashOpen} onOpenChange={setTrashOpen} onRestored={() => { if (path && socket) void loadPath(path, false); }} />}
+      {host.hostId && <ContentSearchDialog hostId={host.hostId} dir={path} open={grepOpen} onOpenChange={setGrepOpen} onOpenFile={(file) => { setGrepOpen(false); void openFile({ path: file, name: file.split("/").pop() }); }} />}
+      {host.hostId && <BulkPermissionsDialog hostId={host.hostId} paths={bulkPermissions || []} open={Boolean(bulkPermissions)} onOpenChange={(open) => { if (!open) setBulkPermissions(null); }} onDone={() => { if (path) void loadPath(path, false); }} />}
+      {host.hostId && editor && <VersionsDialog hostId={host.hostId} path={editor.path} current={editor.content} open={versionsOpen} onOpenChange={setVersionsOpen} onRestore={(content) => setEditor((value) => value ? { ...value, content } : value)} />}
+      {host.hostId && <SendToHostDialog hostId={host.hostId} hosts={host.hosts.data?.hosts || []} paths={sendPaths || []} open={Boolean(sendPaths)} onOpenChange={(open) => { if (!open) setSendPaths(null); }} />}
     </div>
   );
 }
