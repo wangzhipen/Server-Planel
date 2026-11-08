@@ -137,6 +137,34 @@ func newAutopilot(services Services, hub *alerthub.Hub) *autopilot.Service {
 			return core.MonthTokens(ctx), core.Budget(ctx).MonthlyTokens
 		}
 	}
+	if security := services.Security; security != nil {
+		sources.Security = func(ctx context.Context) (autopilot.SecuritySummary, bool) {
+			overview, err := security.Overview(ctx)
+			if err != nil {
+				return autopilot.SecuritySummary{}, false
+			}
+			return autopilot.SecuritySummary{Score: overview.Score, Open: overview.Open, Serious: overview.Severity["critical"] + overview.Severity["high"]}, true
+		}
+	}
+	if backups := services.BackupCenter; backups != nil {
+		sources.Backups = func(ctx context.Context) (autopilot.BackupSummary, bool) {
+			items, err := backups.ProtectionForActor(ctx, alertHubUser)
+			if err != nil {
+				return autopilot.BackupSummary{}, false
+			}
+			summary := autopilot.BackupSummary{Behind: []string{}}
+			for _, item := range items {
+				if !item.Enabled {
+					continue
+				}
+				summary.Policies++
+				if item.State == "overdue" || item.State == "never" {
+					summary.Behind = append(summary.Behind, item.Name)
+				}
+			}
+			return summary, true
+		}
+	}
 	service.Sources = sources
 	return service
 }

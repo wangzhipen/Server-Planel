@@ -52,6 +52,7 @@ type EscalationSettings struct {
 
 type Settings struct {
 	Brief      BriefSettings      `json:"brief"`
+	Weekly     WeeklySettings     `json:"weekly"`
 	Quiet      QuietSettings      `json:"quiet"`
 	Escalation EscalationSettings `json:"escalation"`
 	Autonomy remedy.Autonomy `json:"autonomy"`
@@ -60,6 +61,8 @@ type Settings struct {
 	PanelURL string `json:"panelUrl"`
 	// LastBriefAt is when the brief was last pushed.
 	LastBriefAt *time.Time `json:"lastBriefAt,omitempty"`
+	// LastWeeklyAt is when the weekly report was last pushed.
+	LastWeeklyAt *time.Time `json:"lastWeeklyAt,omitempty"`
 }
 
 var (
@@ -73,6 +76,19 @@ func (s Settings) normalized() Settings {
 	}
 	if s.Brief.Channels == nil {
 		s.Brief.Channels = []string{}
+	}
+	// Never configured: Monday morning.
+	if !s.Weekly.Enabled && s.Weekly.Weekday == 0 && s.Weekly.Hour == 0 && s.Weekly.Channels == nil {
+		s.Weekly.Weekday, s.Weekly.Hour = 1, 9
+	}
+	if s.Weekly.Weekday < 0 || s.Weekly.Weekday > 6 {
+		s.Weekly.Weekday = 1
+	}
+	if s.Weekly.Hour < 0 || s.Weekly.Hour > 23 {
+		s.Weekly.Hour = 9
+	}
+	if s.Weekly.Channels == nil {
+		s.Weekly.Channels = []string{}
 	}
 	if s.Escalation.Minutes < 5 || s.Escalation.Minutes > 1440 {
 		s.Escalation.Minutes = 15
@@ -164,17 +180,24 @@ func (s *Service) Save(ctx context.Context, value Settings) (Settings, error) {
 	if value.Quiet.Start != "" && !clockPattern.MatchString(value.Quiet.Start) || value.Quiet.End != "" && !clockPattern.MatchString(value.Quiet.End) {
 		return Settings{}, fmt.Errorf("%w: quiet hours are HH:MM", ErrInvalid)
 	}
-	if value.Brief.Hour < 0 || value.Brief.Hour > 23 {
+	if value.Brief.Hour < 0 || value.Brief.Hour > 23 || value.Weekly.Hour < 0 || value.Weekly.Hour > 23 {
 		return Settings{}, fmt.Errorf("%w: the brief hour is 0-23", ErrInvalid)
+	}
+	if value.Weekly.Weekday < 0 || value.Weekly.Weekday > 6 {
+		return Settings{}, fmt.Errorf("%w: the weekly report day is 0-6", ErrInvalid)
 	}
 	value.PanelURL = strings.TrimRight(strings.TrimSpace(value.PanelURL), "/")
 	if value.PanelURL != "" && (len(value.PanelURL) > 200 || !urlPattern.MatchString(value.PanelURL)) {
 		return Settings{}, fmt.Errorf("%w: the panel address is http(s)://host[:port]", ErrInvalid)
 	}
-	if len(value.Autonomy.Hosts) > 500 || len(value.Brief.Channels) > 50 {
+	if len(value.Autonomy.Hosts) > 500 || len(value.Brief.Channels) > 50 || len(value.Weekly.Channels) > 50 {
 		return Settings{}, fmt.Errorf("%w: too many hosts or channels", ErrInvalid)
 	}
-	value.LastBriefAt = s.Settings(ctx).LastBriefAt
+	current := s.Settings(ctx)
+	value.LastBriefAt, value.LastWeeklyAt = current.LastBriefAt, current.LastWeeklyAt
+	if value.Weekly.Channels == nil {
+		value.Weekly.Channels = []string{}
+	}
 	value = value.normalized()
 	if err := s.Store.SetJSON(ctx, settingsKey, value); err != nil {
 		return Settings{}, err

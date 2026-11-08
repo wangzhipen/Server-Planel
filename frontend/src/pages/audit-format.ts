@@ -74,6 +74,26 @@ const securityJobs: Record<string, Pair> = {
 };
 
 /** "file.agent.list" → "文件 · 浏览目录"; unknown codes are returned as is. */
+/** The server's audit.SensitivePatterns (SQL LIKE, % only): deleting,
+ * credentials and accounts, security and panel settings, restores and
+ * rollbacks, commands run on hosts. Keep the two lists the same. */
+export const SENSITIVE_PATTERNS = [
+  "%delete%", "%remove%", "%purge%", "%uninstall%", "%rmdir%",
+  "%password%", "%api_token%", "%token.create%", "user.%", "%grant%", "mfa.%",
+  "security.policy%", "security.guard%", "security.tamper%", "security.whitelist%", "security.exception%", "%firewall%",
+  "settings.%", "panel.%", "%restore%", "%rollback%",
+  "%host_exec%", "ai.action.auto%", "%chmod%",
+];
+
+// The patterns hold only letters, "_", "." and "%", so "." is the one character to escape.
+const sensitiveExpressions = SENSITIVE_PATTERNS.map((pattern) => new RegExp(`^${pattern.split("%").map((part) => part.split(".").join("\\.")).join(".*")}$`));
+
+/** Whether an action is one worth a second look. */
+export function isSensitiveAction(action: string) {
+  const value = action.toLowerCase();
+  return sensitiveExpressions.some((expression) => expression.test(value));
+}
+
 export function auditActionLabel(action: string) {
   const code = String(action || "");
   let parts = code.split(".");

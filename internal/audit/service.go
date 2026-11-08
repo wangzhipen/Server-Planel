@@ -45,6 +45,8 @@ type Filter struct {
 	Category      string
 	Query         string
 	IncludeSystem bool
+	// Sensitive keeps only actions matching SensitivePatterns.
+	Sensitive bool
 	Limit, Offset int
 }
 
@@ -321,7 +323,7 @@ func sqliteTime(value time.Time) any { return value.UTC().Format(time.RFC3339Nan
 func (s *sqliteStore) Summary(ctx context.Context, filter Filter) (Summary, error) {
 	clauses, args := filter.conditions(sqliteTime)
 	var summary Summary
-	err := s.database.QueryRowContext(ctx, summarySelect+clauses, args...).Scan(&summary.Total, &summary.Failed, &summary.Logins, &summary.Users, &summary.Hosts, &summary.Changes)
+	err := s.database.QueryRowContext(ctx, summarySelect+clauses, args...).Scan(&summary.Total, &summary.Failed, &summary.Logins, &summary.Users, &summary.Hosts, &summary.Changes, &summary.Sensitive)
 	return summary, err
 }
 

@@ -1,5 +1,14 @@
 [
   {
+    "release": 332,
+    "date": "2026-11-09",
+    "items": [
+      {"area": "panel", "zh": "每周报告：每周固定时间推送过去 7 天的告警、安全评分、备份执行情况、即将到期的证书、容量与失败任务；可预览、可立即推送", "en": "Weekly report: once a week, the last 7 days of alerts, the security score, backups, expiring certificates, capacity and failed tasks; preview it or send one now"},
+      {"area": "panel", "zh": "操作审计可按操作人筛选；删除、账号密码、安全与面板设置、恢复回滚、主机命令等敏感操作单独标出并可只看这些", "en": "The audit log filters by person; sensitive actions (deleting, accounts and passwords, security and panel settings, restores, host commands) are marked and can be shown alone"},
+      {"area": "panel", "zh": "修复文件编辑历史在连续快速保存时顺序可能错乱、清理时删错版本的问题", "en": "Fixed file edit history ordering, and which version is trimmed, when saves come in quick succession"}
+    ]
+  },
+  {
     "release": 331,
     "date": "2026-11-08",
     "items": [

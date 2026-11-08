@@ -35,6 +35,10 @@ type Sources struct {
 	// AIUsage is this month's tokens and the monthly budget (0: none).
 	AIUsage  func(ctx context.Context) (used, budget int64)
 	HostName func(hostID string) string
+	// Security and Backups feed the weekly report; ok is false when the
+	// state could not be read.
+	Security func(ctx context.Context) (SecuritySummary, bool)
+	Backups  func(ctx context.Context) (BackupSummary, bool)
 }
 
 // Budget is a probe's SLO error budget: Remaining is the percent left.
@@ -345,6 +349,7 @@ func (s *Service) Start(ctx context.Context) {
 }
 
 func (s *Service) tick(ctx context.Context) {
+	s.tickWeekly(ctx)
 	settings := s.Settings(ctx)
 	now := s.now().In(s.location())
 	if !settings.Brief.Enabled || now.Hour() != settings.Brief.Hour {

@@ -85,6 +85,11 @@ func (s *VersionStore) Save(ctx context.Context, hostID, path, content, username
 		return Version{}, false, err
 	}
 	now := s.now().UTC()
+	// Saves within one clock tick would tie, and the newest-first order
+	// (and so which version trimming drops) would then follow the random ID.
+	if previous, parseErr := time.Parse(time.RFC3339Nano, stamp); err == nil && parseErr == nil && !now.After(previous) {
+		now = previous.Add(time.Microsecond)
+	}
 	version := Version{ID: newID(), HostID: hostID, Path: path, Size: len(content), Username: username, CreatedAt: now}
 	if _, err = s.db.ExecContext(ctx, `INSERT INTO file_versions (id,host_id,path,size,digest,content,username,created_at) VALUES (?,?,?,?,?,?,?,?)`, version.ID, hostID, path, version.Size, digest, content, username, now.UTC().Format(stampLayout)); err != nil {
 		return Version{}, false, err

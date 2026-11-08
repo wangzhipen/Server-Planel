@@ -12,11 +12,12 @@ import { useI18n } from "@/i18n";
 import { formatTokens } from "@/components/ai-usage-panel";
 import { useHostMeta } from "@/components/host-groups";
 import { cn } from "@/lib/utils";
+import { DEFAULT_WEEKLY, WeeklyReportCard, type WeeklySettings } from "@/pages/aiops-weekly";
 
 type BriefItem = { kind: string; level: string; title: string; detail?: string; hostId?: string; eventId?: string };
 type Brief = { score: number; state: "calm" | "attention" | "trouble"; items: BriefItem[]; overnight: string[]; firing: number; generatedAt: string; ai?: { used: number; budget: number } };
 type Autonomy = { actions: Record<string, string>; hosts: string[] };
-type Settings = { brief: { enabled: boolean; hour: number; channels: string[] }; quiet: { enabled: boolean; start: string; end: string }; escalation?: { enabled: boolean; minutes: number; channels: string[]; warnings: boolean }; autonomy: Autonomy; panelUrl: string; lastBriefAt?: string };
+type Settings = { brief: { enabled: boolean; hour: number; channels: string[] }; weekly?: WeeklySettings; quiet: { enabled: boolean; start: string; end: string }; escalation?: { enabled: boolean; minutes: number; channels: string[]; warnings: boolean }; autonomy: Autonomy; panelUrl: string; lastBriefAt?: string };
 type Template = { id: string; name: string; description: string; category: string; steps: number };
 type Channel = { id: string; name: string; type?: string; enabled?: boolean };
 type HostOption = { id: string; name?: string; address?: string };
@@ -197,6 +198,8 @@ export function AutopilotSettings({ hosts, hostName }: { hosts: HostOption[]; ho
           </div>
         </CardContent>
       </Card>
+
+      <WeeklyReportCard value={draft.weekly || DEFAULT_WEEKLY} channels={channels.data?.channels || []} onChange={(next) => set((value) => { value.weekly = next; return value; })} />
 
       <Card>
         <CardHeader>

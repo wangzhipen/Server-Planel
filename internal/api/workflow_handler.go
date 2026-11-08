@@ -282,7 +282,7 @@ func (h *WorkflowHandler) ListAudit(c *gin.Context) {
 		}
 		return
 	}
-	filter := audit.Filter{HostID: c.Query("hostId"), Action: c.Query("action"), Outcome: c.Query("outcome"), ExcludeAction: c.Query("excludeAction"), Category: c.Query("category"), Query: c.Query("q"), IncludeSystem: c.Query("system") == "1", Limit: queryInt(c.Query("limit"), 100), Offset: queryInt(c.Query("offset"), 0)}
+	filter := audit.Filter{HostID: c.Query("hostId"), Action: c.Query("action"), Outcome: c.Query("outcome"), ExcludeAction: c.Query("excludeAction"), Category: c.Query("category"), Query: c.Query("q"), IncludeSystem: c.Query("system") == "1", Sensitive: c.Query("sensitive") == "1", Limit: queryInt(c.Query("limit"), 100), Offset: queryInt(c.Query("offset"), 0)}
 	if principal.Role != "admin" {
 		filter.UserID = principal.ID
 	} else if user := strings.TrimSpace(c.Query("userId")); user != "" {

@@ -22,6 +22,8 @@ type AutopilotHandler struct {
 func RegisterAutopilotRoutes(group *gin.RouterGroup, handler *AutopilotHandler) {
 	group.GET(generated.GinPath("aiops.brief"), handler.Brief)
 	group.POST(generated.GinPath("aiops.brief.send"), handler.SendBrief)
+	group.GET(generated.GinPath("aiops.weekly"), handler.Weekly)
+	group.POST(generated.GinPath("aiops.weekly.send"), handler.SendWeekly)
 	group.GET(generated.GinPath("aiops.settings"), handler.Settings)
 	group.PUT(generated.GinPath("aiops.settings.save"), handler.SaveSettings)
 }
@@ -56,6 +58,26 @@ func (h *AutopilotHandler) SendBrief(c *gin.Context) {
 	}
 	brief, sent := h.Autopilot.SendBrief(c.Request.Context())
 	c.JSON(http.StatusOK, gin.H{"success": true, "brief": brief, "sent": sent})
+}
+
+// Weekly is the weekly report as it would be sent now, with its text.
+func (h *AutopilotHandler) Weekly(c *gin.Context) {
+	if !h.admin(c) {
+		return
+	}
+	report := h.Autopilot.Weekly(c.Request.Context())
+	title, text := report.Text(h.Autopilot.Location)
+	c.JSON(http.StatusOK, gin.H{"success": true, "weekly": report, "title": title, "text": text})
+}
+
+// SendWeekly pushes the weekly report now (to try the channels).
+func (h *AutopilotHandler) SendWeekly(c *gin.Context) {
+	if !h.admin(c) {
+		return
+	}
+	report, sent := h.Autopilot.SendWeekly(c.Request.Context())
+	title, text := report.Text(h.Autopilot.Location)
+	c.JSON(http.StatusOK, gin.H{"success": true, "weekly": report, "title": title, "text": text, "sent": sent})
 }
 
 type runbookTemplateView struct {

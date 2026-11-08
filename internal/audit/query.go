@@ -34,6 +34,58 @@ var systemNoise = []string{
 	"host_operation.services.reload", "host_operation.services.enable", "host_operation.services.disable",
 }
 
+// SensitivePatterns are SQL LIKE patterns (lower case) for actions worth a
+// second look: deleting, credentials and accounts, security settings, panel
+// settings, restores and rollbacks, and commands run on hosts. The audit
+// page highlights the same list (frontend/src/pages/audit-format.ts).
+var SensitivePatterns = []string{
+	"%delete%", "%remove%", "%purge%", "%uninstall%", "%rmdir%",
+	"%password%", "%api_token%", "%token.create%", "user.%", "%grant%", "mfa.%",
+	"security.policy%", "security.guard%", "security.tamper%", "security.whitelist%", "security.exception%", "%firewall%",
+	"settings.%", "panel.%", "%restore%", "%rollback%",
+	"%host_exec%", "ai.action.auto%", "%chmod%",
+}
+
+var sensitiveSQL = func() string {
+	parts := make([]string, 0, len(SensitivePatterns))
+	for _, pattern := range SensitivePatterns {
+		parts = append(parts, "LOWER(action) LIKE '"+pattern+"'")
+	}
+	return "(" + strings.Join(parts, " OR ") + ")"
+}()
+
+// IsSensitive reports whether action matches one of SensitivePatterns.
+func IsSensitive(action string) bool {
+	action = strings.ToLower(action)
+	for _, pattern := range SensitivePatterns {
+		if likeMatch(pattern, action) {
+			return true
+		}
+	}
+	return false
+}
+
+// likeMatch is SQL LIKE with % only.
+func likeMatch(pattern, value string) bool {
+	parts := strings.Split(pattern, "%")
+	if !strings.HasPrefix(value, parts[0]) {
+		return false
+	}
+	value = value[len(parts[0]):]
+	last := len(parts) - 1
+	for index := 1; index < last; index++ {
+		at := strings.Index(value, parts[index])
+		if at < 0 {
+			return false
+		}
+		value = value[at+len(parts[index]):]
+	}
+	if last == 0 {
+		return value == ""
+	}
+	return strings.HasSuffix(value, parts[last])
+}
+
 // IsNoise reports whether action is one of the high-volume records that say
 // nothing a person did.
 func IsNoise(action string) bool {
@@ -53,6 +105,8 @@ type Summary struct {
 	Users   int `json:"users"`
 	Hosts   int `json:"hosts"`
 	Changes int `json:"changes"`
+	// Sensitive counts actions matching SensitivePatterns.
+	Sensitive int `json:"sensitive"`
 }
 
 // conditions renders the filter as " AND …" clauses with "?" placeholders;
@@ -97,6 +151,9 @@ func (filter Filter) conditions(timeArg func(time.Time) any) (string, []any) {
 		}
 		clause.WriteString(" AND (" + strings.Join(parts, " OR ") + ")")
 	}
+	if filter.Sensitive {
+		clause.WriteString(" AND " + sensitiveSQL)
+	}
 	if !filter.IncludeSystem && filter.Action == "" {
 		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(systemNoise)), ",")
 		clause.WriteString(" AND action NOT IN (" + placeholders + ")")
@@ -111,12 +168,13 @@ func (filter Filter) conditions(timeArg func(time.Time) any) (string, []any) {
 	return clause.String(), args
 }
 
-const summarySelect = `SELECT COUNT(*),
+var summarySelect = `SELECT COUNT(*),
 	COALESCE(SUM(CASE WHEN outcome<>'success' THEN 1 ELSE 0 END),0),
 	COALESCE(SUM(CASE WHEN action='auth.login' THEN 1 ELSE 0 END),0),
 	COUNT(DISTINCT user_id),
 	COUNT(DISTINCT host_id),
-	COALESCE(SUM(CASE WHEN action NOT LIKE 'auth.%' AND action NOT LIKE '%.session.%' AND action NOT LIKE '%.test' THEN 1 ELSE 0 END),0)
+	COALESCE(SUM(CASE WHEN action NOT LIKE 'auth.%' AND action NOT LIKE '%.session.%' AND action NOT LIKE '%.test' THEN 1 ELSE 0 END),0),
+	COALESCE(SUM(CASE WHEN ` + sensitiveSQL + ` THEN 1 ELSE 0 END),0)
 	FROM audit_events WHERE 1=1`
 
 // dollarPlaceholders turns "?" placeholders into Postgres "$n".

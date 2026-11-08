@@ -14,3 +14,11 @@ describe("auditActionLabel", () => {
     expect(auditActionLabel("weird.thing")).toBe("weird.thing");
   });
 });
+
+describe("isSensitiveAction", () => {
+  it("matches the server's sensitive action patterns", async () => {
+    const { isSensitiveAction } = await import("@/pages/audit-format");
+    for (const action of ["host_operation.files.delete", "user.create", "account.api_token.create", "settings.https.update", "security.guard.close", "backup.restore", "ai.host_exec", "Security.Policy.Save"]) expect(isSensitiveAction(action)).toBe(true);
+    for (const action of ["service.restart", "auth.login", "file.agent.list", "username.view", "settingsXupdate"]) expect(isSensitiveAction(action)).toBe(false);
+  });
+});

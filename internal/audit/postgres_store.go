@@ -143,6 +143,6 @@ func (s *postgresStore) Summary(ctx context.Context, filter Filter) (Summary, er
 	}
 	clauses, args := filter.conditions(postgresTime)
 	var summary Summary
-	err := s.database.QueryRowContext(ctx, dollarPlaceholders(summarySelect+clauses), args...).Scan(&summary.Total, &summary.Failed, &summary.Logins, &summary.Users, &summary.Hosts, &summary.Changes)
+	err := s.database.QueryRowContext(ctx, dollarPlaceholders(summarySelect+clauses), args...).Scan(&summary.Total, &summary.Failed, &summary.Logins, &summary.Users, &summary.Hosts, &summary.Changes, &summary.Sensitive)
 	return summary, err
 }

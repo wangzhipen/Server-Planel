@@ -14,8 +14,9 @@ import { errorMessage } from "@/errors";
 import { copyText } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 import { auditCategories, auditCategory, auditChannel, auditTitle, failed, isCommand, messageFields, outcomeLabel, usefulMessage, type AuditCategory, type AuditEvent } from "@/pages/audit-describe";
+import { isSensitiveAction } from "@/pages/audit-format";
 
-type Summary = { total: number; failed: number; logins: number; users: number; hosts: number; changes: number };
+type Summary = { total: number; failed: number; logins: number; users: number; hosts: number; changes: number; sensitive?: number };
 
 const categoryStyle: Record<AuditCategory, { icon: LucideIcon; tone: string }> = {
   account: { icon: KeyRound, tone: "bg-sky-500/12 text-sky-600 dark:text-sky-400" },
@@ -91,13 +92,15 @@ export function ProductAuditPage() {
   const [search, setSearch] = useRemembered("audit.search", "");
   const [query, setQuery] = useState("");
   const [system, setSystem] = useRemembered("audit.system", false);
+  const [userId, setUserId] = useState("");
+  const [sensitive, setSensitive] = useState(false);
   const [pages, setPages] = useState(1);
   const [selected, setSelected] = useState<AuditEvent | null>(null);
   useEffect(() => {
     const timer = window.setTimeout(() => setQuery(search.trim()), 300);
     return () => window.clearTimeout(timer);
   }, [search]);
-  useEffect(() => setPages(1), [range, category, outcome, hostId, query, system]);
+  useEffect(() => setPages(1), [range, category, outcome, hostId, query, system, userId, sensitive]);
   const params = new URLSearchParams({ limit: String(pageSize * pages), summary: "1" });
   if (range) params.set("since", range);
   if (category) params.set("category", category);
@@ -105,6 +108,8 @@ export function ProductAuditPage() {
   if (hostId) params.set("hostId", hostId);
   if (query) params.set("q", query);
   if (system) params.set("system", "1");
+  if (userId) params.set("userId", userId);
+  if (sensitive) params.set("sensitive", "1");
   const queryString = `?${params.toString()}`;
   const audit = useV8Query((signal) => v8Api.listAudit({ signal, query: queryString }), [queryString], { passSignal: true, dedupKey: `audit:${queryString}` });
   const hosts = useV8Query((signal) => v8Api.listHosts({ signal }), [], { passSignal: true, dedupKey: "hosts-list", cacheTtlMs: 30_000 });
@@ -176,6 +181,7 @@ export function ProductAuditPage() {
           { label: tx("操作记录", "Entries"), value: summary?.total },
           { label: tx("变更操作", "Changes"), value: summary?.changes },
           { label: tx("失败 / 被拒绝", "Failed / denied"), value: summary?.failed, tone: summary?.failed ? "text-destructive" : "" },
+          { label: tx("敏感操作", "Sensitive"), value: summary?.sensitive, tone: summary?.sensitive ? "text-warning" : "" },
           { label: tx("登录次数", "Sign-ins"), value: summary?.logins },
           { label: tx("涉及用户 / 主机", "Users / hosts"), value: summary ? `${summary.users} / ${summary.hosts}` : undefined },
         ].map((item) => (
@@ -200,6 +206,12 @@ export function ProductAuditPage() {
               <option value="">{tx("全部主机", "All hosts")}</option>
               {(hosts.data?.hosts || []).map((host) => <option key={host.id} value={host.id}>{host.name || host.address}</option>)}
             </select>
+            {userNames.size > 0 && (
+              <select className={field} value={userId} onChange={(event) => setUserId(event.target.value)} aria-label={tx("操作人", "By")}>
+                <option value="">{tx("全部操作人", "Anyone")}</option>
+                {[...userNames].sort((a, b) => a[1].localeCompare(b[1])).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+              </select>
+            )}
             <select className={field} value={outcome} onChange={(event) => setOutcome(event.target.value)} aria-label={tx("结果", "Outcome")}>
               <option value="">{tx("全部结果", "Any outcome")}</option>
               <option value="success">{tx("成功", "Succeeded")}</option>
@@ -211,6 +223,9 @@ export function ProductAuditPage() {
             </label>
             <label className="flex h-9 cursor-pointer items-center gap-2 whitespace-nowrap text-xs text-muted-foreground" title={tx("接口请求、资产刷新、目录浏览等自动产生的记录", "API requests, inventory refreshes, folder browsing and other automatic records")}>
               <input type="checkbox" checked={system} onChange={(event) => setSystem(event.target.checked)} />{tx("包含系统事件", "Include system events")}
+            </label>
+            <label className="flex h-9 cursor-pointer items-center gap-2 whitespace-nowrap text-xs text-muted-foreground" title={tx("删除、账号与密码、安全与面板设置、恢复与回滚、在主机上执行命令等", "Deleting, accounts and passwords, security and panel settings, restores and rollbacks, commands run on hosts and the like")}>
+              <input type="checkbox" checked={sensitive} onChange={(event) => setSensitive(event.target.checked)} />{tx("只看敏感操作", "Sensitive only")}
             </label>
           </div>
 
@@ -236,6 +251,7 @@ export function ProductAuditPage() {
                                 <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                                   <span className="truncate text-sm font-medium">{auditTitle(event)}</span>
                                   {failed(event) ? <span className="rounded-full bg-destructive/10 px-2 py-0.5 text-[11px] text-destructive">{outcomeLabel(event.outcome)}</span> : null}
+                                  {isSensitiveAction(event.action) ? <span className="rounded-full bg-warning/15 px-2 py-0.5 text-[11px] text-warning">{tx("敏感", "Sensitive")}</span> : null}
                                 </span>
                                 <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
                                   <span>{actor(event)}</span>
