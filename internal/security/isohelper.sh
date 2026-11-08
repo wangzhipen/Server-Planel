@@ -24,10 +24,15 @@ off() {
 # panel: the IPv4 addresses the panel reaches this host from.
 panel() {
   [ -n "$SSH_CLIENT" ] && echo "${SSH_CLIENT%% *}"
-  u=$(grep -o '"panelUrl"[^,}]*' /etc/server-panel-agent/config.json 2>/dev/null | sed 's/.*"panelUrl"[^"]*"//; s/".*//')
-  h=$(echo "$u" | sed 's|^[a-zA-Z]*://||; s|[/?#].*||; s|:[0-9]*$||; s|^\[||; s|\]$||')
-  [ -n "$h" ] || return 0
-  if echo "$h" | grep -qE '^[0-9]+(\.[0-9]+){3}$'; then echo "$h"; else getent ahostsv4 "$h" 2>/dev/null | awk '{print $1}'; fi
+  # The agent's panel address, from its config (V8 and older layouts) ...
+  for f in /etc/server-panel-agent-v8/config.json /etc/server-panel-agent/config.json; do
+    u=$(grep -o '"panelUrl"[^,}]*' "$f" 2>/dev/null | sed 's/.*"panelUrl"[^"]*"//; s/".*//')
+    h=$(echo "$u" | sed 's|^[a-zA-Z]*://||; s|[/?#].*||; s|:[0-9]*$||; s|^\[||; s|\]$||')
+    [ -n "$h" ] || continue
+    if echo "$h" | grep -qE '^[0-9]+(\.[0-9]+){3}$'; then echo "$h"; else getent ahostsv4 "$h" 2>/dev/null | awk '{print $1}'; fi
+  done
+  # ... and where its live connections go (a proxy or NAT in between).
+  command -v ss >/dev/null 2>&1 && ss -tnpH state established 2>/dev/null | grep 'server-panel-ag' | awk '{print $4}' | sed 's/:[0-9]*$//; s/^\[::ffff://; s/\]$//'
 }
 on() {
   T=$1; X=$2

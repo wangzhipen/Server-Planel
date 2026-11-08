@@ -1,5 +1,12 @@
 [
   {
+    "release": 340,
+    "date": "2026-11-09",
+    "items": [
+      {"area": "panel", "zh": "修复：通过 Agent 接入的主机无法隔离（提示无法确定面板地址）——现在会读取 V8 Agent 的配置，并以 Agent 正在使用的连接作为补充来保留面板地址", "en": "Fix: hosts connected through the Agent could not be isolated (the panel address could not be told); the V8 Agent config is read now, with the Agent's live connections as a fallback, so the panel stays reachable"}
+    ]
+  },
+  {
     "release": 339,
     "date": "2026-11-09",
     "items": [
