@@ -799,6 +799,27 @@ func NewServer(services Services) *Server {
 					hub.Fire(ctx, alerthub.Signal{Source: "backup", Key: "policy:" + policy.ID, Kind: notification.EventTaskFailed, Level: "warning", Title: "备份没有按计划完成 / A scheduled backup did not finish", Text: stamped(message), NoAI: true, Resolved: resolved})
 				}
 			})
+			if services.Settings != nil && services.Settings.Store != nil && services.BackupCenter.Settings == nil {
+				services.BackupCenter.Settings = services.Settings.Store
+				// Weekly restore drills: a failed one alerts, the next pass clears it.
+				services.BackupCenter.StartDrills(context.Background(), func(ctx context.Context, policy backupcenter.Policy, drill backupcenter.Drill) {
+					hub := services.AlertHub
+					if hub == nil {
+						return
+					}
+					if drill.OK {
+						hub.Fire(ctx, alerthub.Signal{Source: "backup", Key: "drill:" + policy.ID, Level: "warning", Resolved: true, NoAI: true})
+						return
+					}
+					reasons := []string{}
+					for _, step := range drill.Steps {
+						if !step.OK {
+							reasons = append(reasons, step.Name+"："+step.Detail)
+						}
+					}
+					hub.Fire(ctx, alerthub.Signal{Source: "backup", Key: "drill:" + policy.ID, Kind: notification.EventTaskFailed, Level: "warning", Title: "恢复演练未通过 / Restore drill failed: " + policy.Name, Text: stamped(strings.Join(reasons, "\n")), NoAI: true})
+				})
+			}
 		}
 	}
 	if services.HostExec != nil && services.Batches == nil {

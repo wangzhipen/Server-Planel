@@ -54,6 +54,62 @@ func RegisterBackupRoutes(group *gin.RouterGroup, handler *BackupHandler) {
 	group.POST(generated.GinPath("backups.offsite.copy"), handler.CopyArtifactOffsite)
 	group.POST(generated.GinPath("backups.offsite.copy.retry"), handler.RetryOffsiteCopy)
 	group.POST(generated.GinPath("backups.offsite.copy.fetch"), handler.FetchOffsiteCopy)
+	group.GET(generated.GinPath("backups.protection"), handler.Protection)
+	group.POST(generated.GinPath("backups.drill"), handler.RunDrill)
+	group.GET(generated.GinPath("backups.drills"), handler.Drills)
+}
+
+// Protection reports each policy's recovery point: when the last good backup
+// was made, whether it is overdue for the schedule and how the last restore
+// drill went. Sources are mapped the same way as the policy list.
+func (h *BackupHandler) Protection(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	items, err := h.service.ProtectionForActor(c.Request.Context(), actor)
+	if err != nil {
+		writeBackupError(c, err)
+		return
+	}
+	result := make([]gin.H, 0, len(items))
+	for _, item := range items {
+		entry := gin.H{"policyId": item.PolicyID, "name": item.Name, "source": mapBackupSource(item.Source), "schedule": item.Schedule, "enabled": item.Enabled, "intervalSeconds": item.IntervalSeconds, "state": item.State, "ageSeconds": item.AgeSeconds, "lastFailed": item.LastFailed, "verification": item.Verification, "lastArtifactId": item.LastArtifactID}
+		if item.LastSuccessAt != nil {
+			entry["lastSuccessAt"] = item.LastSuccessAt.UTC().Format(timeFormat)
+		}
+		if item.LastDrill != nil {
+			entry["lastDrill"] = item.LastDrill
+		}
+		result = append(result, entry)
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "protection": result})
+}
+
+func (h *BackupHandler) RunDrill(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	drill, err := h.service.RunDrill(c.Request.Context(), actor, c.Param("policyId"), "manual")
+	if err != nil {
+		writeBackupError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "drill": drill})
+}
+
+func (h *BackupHandler) Drills(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	items, err := h.service.Drills(c.Request.Context(), actor, c.Query("policyId"))
+	if err != nil {
+		writeBackupError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "drills": items})
 }
 
 func (h *BackupHandler) Overview(c *gin.Context) {

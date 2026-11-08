@@ -4,6 +4,16 @@
 // TestChineseServerMessagesHaveEnglish keeps this list complete.
 
 export const SERVER_MESSAGES: Array<[string, string]> = [
+  ["找到最近一次成功的备份", "Find the newest successful backup"],
+  ["这个策略还没有成功的备份", "This policy has no successful backup yet"],
+  ["备份文件存在", "The backup file is present"],
+  ["面板上找不到这个备份文件（可能只在异地存储中，可先从异地取回）", "The backup file is not on the panel (it may only be in offsite storage; fetch it back first)"],
+  ["文件大小与记录不一致", "The file size does not match the record"],
+  ["校验和与归档完整性", "Checksum and archive integrity"],
+  ["生成恢复计划", "Make a restore plan"],
+  ["恢复步骤 %d 步，原位置已有数据", "$1 restore steps; data already exists at the original location"],
+  ["恢复步骤 %d 步", "$1 restore steps"],
+  ["恢复演练未通过 / Restore drill failed: %s", "Restore drill failed: $1"],
   ["PID 无效", "Invalid PID"],
   ["TXT 记录 %s 在 %d 秒内没有在权威 DNS 生效", "The TXT record $1 did not appear on the authoritative DNS within $2 seconds"],
   ["无法连接 DNS 服务商：%w", "Could not reach the DNS provider: $1"],

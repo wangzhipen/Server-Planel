@@ -41,7 +41,9 @@ type Service struct {
 	FilesExecutor       FilesExecutor
 	Audit               audit.Recorder
 	// Offsite copies finished backups away from the panel host (optional).
-	Offsite         *Offsite
+	Offsite *Offsite
+	// Settings keeps restore drill reports (optional).
+	Settings        KV
 	Now             func() time.Time
 	mu              sync.Mutex
 	idempotencyMu   sync.Mutex

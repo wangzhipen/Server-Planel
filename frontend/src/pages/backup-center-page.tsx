@@ -36,6 +36,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { BackupForecastCard, readForecast } from "@/pages/backup-forecast";
+import { BackupProtectionCard } from "@/pages/backup-protection";
 import { Progress } from "@/components/ui/progress";
 import { normalizeTaskProgress } from "@/lib/task-progress";
 import { errorMessage } from "@/errors";
@@ -590,6 +591,7 @@ export function BackupCenterPage({
         </CardContent>
       </Card>
       <Overview tx={tx} overview={hostId ? undefined : overview.data} artifacts={items} onNavigate={onNavigate} />
+      {!hostId && <BackupProtectionCard hosts={hostOptions} refresh={refresh} />}
       </>}
       {section === "artifacts" && <Artifacts tx={tx} refresh={refresh} reload={reload} loading={artifacts.loading} failed={Boolean(artifacts.error)} items={items} selected={selected} setSelected={setSelected} acting={acting} verify={verify} download={download} remove={remove} onNavigate={onNavigate} setRestoreTarget={setRestoreTarget} hosts={hostOptions} />}
       {section === "policies" && <Policies tx={tx} policies={policies.data?.policies || []} draft={policyDraft} setDraft={setPolicyDraft} save={savePolicy} toggle={togglePolicy} remove={deletePolicy} acting={acting} hosts={hostOptions} />}

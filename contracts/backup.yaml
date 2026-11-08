@@ -174,7 +174,34 @@ routes:
     request: V8BackupOffsiteFetchInput
     response: V8BackupArtifactResult
     permission: authenticated
+  - name: backups.protection
+    method: GET
+    path: /api/v8/backups/protection
+    response: V8BackupProtectionList
+    permission: authenticated
+  - name: backups.drill
+    method: POST
+    path: /api/v8/backups/policies/{policyId}/drill
+    response: V8BackupDrillResult
+    permission: authenticated
+  - name: backups.drills
+    method: GET
+    path: /api/v8/backups/drills
+    response: V8BackupDrillList
+    permission: authenticated
 schema:
+  V8BackupProtectionList:
+    fields:
+      success: boolean
+      protection: object[]
+  V8BackupDrillResult:
+    fields:
+      success: boolean
+      drill: object
+  V8BackupDrillList:
+    fields:
+      success: boolean
+      drills: object[]
   V8BackupOffsiteFetchInput:
     fields:
       passphrase: string?
