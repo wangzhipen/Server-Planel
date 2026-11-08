@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { LoadingState } from "@/components/ui/states";
 import { CheckCircle2, Circle, Loader2, XCircle } from "lucide-react";
 
 import { v8Api } from "@/api/v8";
@@ -211,7 +212,7 @@ export function TaskView({ cluster, taskId }: { cluster: K8sCluster; taskId: str
     const timer = window.setInterval(reload, 3000);
     return () => window.clearInterval(timer);
   }, [running, reload]);
-  if (!task) return <p className="text-sm text-muted-foreground">{localize("加载中…", "Loading…")}</p>;
+  if (!task) return <LoadingState className="py-6" />;
   const act = async (action: "cancel" | "resume") => {
     try {
       await v8Api.runK8sTaskAction(cluster.id, task.id, action);

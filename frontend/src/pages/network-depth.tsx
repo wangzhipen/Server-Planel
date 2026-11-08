@@ -1,3 +1,4 @@
+import { ErrorNotice } from "@/components/error-notice";
 import { useMemo, useState } from "react";
 import { Activity, Gauge, Globe2, Loader2, ShieldCheck } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -60,7 +61,7 @@ export function FirewallHits({ hostId }: { hostId: string }) {
         <CardDescription>{tx("每条规则自开机（或计数清零）以来匹配的包数和流量，按命中排序；从未命中的规则可以考虑清理。多主机统一下发规则在「安全 → 策略」里。", "Packets and bytes each rule matched since boot (or the last reset), busiest first; rules never hit may be cleanup candidates. Applying rules to many hosts is under Security → Policies.")}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
-        {!enabled ? <Button size="sm" variant="outline" onClick={() => setEnabled(true)}>{tx("读取规则计数", "Read rule counters")}</Button> : hits.error && !hits.data ? <p className="text-sm text-destructive">{errorMessage(hits.error, t)}</p> : !hits.data ? <Loader2 className="h-5 w-5 animate-spin" /> : (
+        {!enabled ? <Button size="sm" variant="outline" onClick={() => setEnabled(true)}>{tx("读取规则计数", "Read rule counters")}</Button> : hits.error && !hits.data ? <ErrorNotice error={hits.error} onRetry={hits.reload} compact /> : !hits.data ? <Loader2 className="h-5 w-5 animate-spin" /> : (
           <>
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <select className={inputClass} value={chain} onChange={(event) => setChain(event.target.value)} aria-label={tx("链", "Chain")}><option value="">{tx("全部链（{n}）", "All chains ({n})", { n: chains.length })}</option>{chains.map((item) => <option key={item} value={item}>{item}</option>)}</select>
@@ -224,7 +225,7 @@ export function SpeedTest({ hostId }: { hostId: string }) {
           {source === "custom" && <input className={cn(inputClass, "w-80 font-mono")} value={custom} onChange={(event) => setCustom(event.target.value)} placeholder="https://example.com/100mb.bin" aria-label={tx("测速网址", "Test URL")} />}
           <Button size="sm" onClick={() => void run()} disabled={busy || !/^https?:\/\/\S+$/.test(url)}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{busy ? tx("测速中（约 20 秒）", "Testing (about 20s)") : tx("开始测速", "Run test")}</Button>
         </div>
-        {history.error && !history.data ? <p className="text-sm text-destructive">{errorMessage(history.error, t)}</p> : !results.length ? <p className="text-sm text-muted-foreground">{history.data ? tx("还没有测速记录", "No tests yet") : t("common.loading")}</p> : (
+        {history.error && !history.data ? <ErrorNotice error={history.error} onRetry={history.reload} compact /> : !results.length ? <p className="text-sm text-muted-foreground">{history.data ? tx("还没有测速记录", "No tests yet") : t("common.loading")}</p> : (
           <>
             <div className="flex h-28 items-end gap-1 rounded-lg border bg-muted/20 p-2" role="img" aria-label={tx("历次测速的下载速度", "Download speed of past tests")}>
               {recent.map((item, index) => <div key={index} className={cn("min-w-[6px] flex-1 rounded-t-sm", item.error && !item.bytes ? "bg-destructive" : "bg-primary")} style={{ height: `${Math.max(4, (mbps(item.bytesPerSecond) / top) * 100)}%` }} title={`${formatTimestamp(new Date(item.at * 1000).toISOString())} · ${label(item.url)} · ${mbps(item.bytesPerSecond).toFixed(1)} Mbps`} />)}

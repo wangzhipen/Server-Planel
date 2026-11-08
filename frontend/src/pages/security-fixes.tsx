@@ -1,3 +1,4 @@
+import { ErrorNotice } from "@/components/error-notice";
 import { useMemo, useState } from "react";
 import { Ban, Bug, ChevronDown, FileWarning, Flame, KeyRound, Loader2, PackageCheck, ShieldCheck, Sparkles, Wrench, XOctagon } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -170,7 +171,7 @@ export function FixCenter({ hostLabel, knownHosts, refreshKey, onChanged, onOpen
         </CardContent>
       </Card>
       {taskId ? <TaskProgress taskId={taskId} onFinished={() => { setTaskId(""); onChanged(); }} onStep={onChanged} onReplace={setTaskId} /> : null}
-      {events.error ? <p role="alert" className="text-sm text-destructive">{errorMessage(events.error, t)}</p> : null}
+      {events.error ? <ErrorNotice error={events.error} onRetry={events.reload} compact /> : null}
       {!total && !events.loading ? (
         <Card><CardContent className="flex flex-col items-center gap-2 py-12 text-center text-sm text-muted-foreground"><ShieldCheck className="h-8 w-8 text-success" />{tx("所有已检测的问题都处理完了。可以在「主机安全」里对主机做一次全面扫描。", "Everything found so far is handled. Run a full scan from Hosts to check again.")}</CardContent></Card>
       ) : null}

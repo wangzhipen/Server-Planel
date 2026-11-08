@@ -1,4 +1,6 @@
 import { useMemo, useRef, useState } from "react";
+import { ErrorNotice } from "@/components/error-notice";
+import { SkeletonRows } from "@/components/ui/states";
 import { Check, HelpCircle, Loader2, Play, Printer, RefreshCw, X } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
@@ -125,8 +127,8 @@ export function CISGapPanel({ onOpenTab, onOpenHost }: { onOpenTab: (tab: "polic
     if (result?.status === "fail") return <X className="mx-auto h-4 w-4 text-destructive" aria-label={tx("不符合", "Gap")} />;
     return <HelpCircle className="mx-auto h-4 w-4 text-muted-foreground/60" aria-label={tx("未检查", "Not checked")} />;
   };
-  if (query.loading && !report) return <p className="py-8 text-center text-sm text-muted-foreground"><Loader2 className="mr-2 inline h-4 w-4 animate-spin" />{tx("加载中…", "Loading…")}</p>;
-  if (query.error && !report) return <p role="alert" className="text-sm text-destructive">{errorMessage(query.error, t)}</p>;
+  if (query.loading && !report) return <SkeletonRows rows={6} />;
+  if (query.error && !report) return <ErrorNotice error={query.error} onRetry={() => setTick((value) => value + 1)} />;
   if (!report) return null;
   const checked = report.pass + report.fail;
   return (

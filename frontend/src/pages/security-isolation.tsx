@@ -1,3 +1,4 @@
+import { ErrorNotice } from "@/components/error-notice";
 import { useState } from "react";
 import { Loader2, ShieldOff, Unplug } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -85,7 +86,7 @@ export function IsolationCard({ hostId, hostName, onChanged }: { hostId: string;
         )}
       </CardHeader>
       <CardContent className="text-sm">
-        {status.error ? <p role="alert" className="text-destructive">{errorMessage(status.error, t)}</p>
+        {status.error ? <ErrorNotice error={status.error} onRetry={status.reload} compact />
           : active && state ? (
             <div className="space-y-1">
               <p>{tx("{by} 于 {at} 隔离", "Isolated by {by} at {at}", { by: state.by || tx("未知", "unknown"), at: formatTimestamp(state.at) })}{state.note ? ` · ${state.note}` : ""}</p>

@@ -57,3 +57,24 @@ func TestScoreHistoryKeepsOnePointADayForThirtyDays(t *testing.T) {
 		t.Fatalf("scored %d times", calls)
 	}
 }
+
+func TestNamesStayReadable(t *testing.T) {
+	service := &Service{Sources: Sources{HostName: func(id string) string {
+		if id == "host-1" {
+			return "web01"
+		}
+		return ""
+	}}}
+	if got := service.hostName("host-1"); got != "web01" {
+		t.Fatal(got)
+	}
+	if got := service.hostName("host-fd2c6c98-d6c3-4fdb-9715-f5586eff0358"); got != "已删除的主机 fd2c6c98" {
+		t.Fatal(got)
+	}
+	if got := shortName("U='https://x'; curl   -sSL\n -o /dev/null -w '%{http_code}' https://example.com/very/long/path", 20); got != "U='https://x'; curl…" {
+		t.Fatalf("%q", got)
+	}
+	if got := shortName("预案 · 校准系统时间", 40); got != "预案 · 校准系统时间" {
+		t.Fatal(got)
+	}
+}

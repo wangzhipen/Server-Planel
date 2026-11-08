@@ -1,3 +1,4 @@
+import { ErrorNotice } from "@/components/error-notice";
 import { useEffect, useMemo, useState } from "react";
 import { useRemembered } from "@/lib/remembered";
 import { Ban, CheckCircle2, Loader2, Play, RotateCcw, XCircle } from "lucide-react";
@@ -115,7 +116,7 @@ export function TaskProgress({ taskId, onFinished, onStep, onReplace }: { taskId
   return (
     <Card className="border-primary/30">
       <CardContent className="space-y-3 pt-5">
-        {task.error ? <p role="alert" className="text-sm text-destructive">{errorMessage(task.error, t)}</p> : null}
+        {task.error ? <ErrorNotice error={task.error} onRetry={task.reload} compact /> : null}
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-medium">{String(item.name || tx("加载中…", "Loading…"))}</span>
           <Badge variant={status === "success" ? "success" : status === "failed" || status === "interrupted" ? "danger" : "secondary"}>{!terminal && status ? <Loader2 className="h-3 w-3 animate-spin" /> : null}{statusLabel}</Badge>

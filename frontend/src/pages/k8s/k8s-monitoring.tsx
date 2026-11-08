@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { LoadingState } from "@/components/ui/states";
 import { Activity, AlertTriangle, CheckCircle2, Download, RefreshCw, Trash2 } from "lucide-react";
 
 import { v8Api } from "@/api/v8";
@@ -80,7 +81,7 @@ export function K8sMonitoring({ cluster }: { cluster: K8sCluster }) {
   const status = useV8Query(key, async (signal) => (await v8Api.getK8sMonitoring(cluster.id, { signal })).status as Status, [cluster.id], { timeoutMs: 30_000, staleWhileRevalidate: true });
   const refresh = () => { invalidateAsyncCache(key); status.reload(); };
   if (status.error && !status.data) return <ErrorNotice error={status.error} onRetry={refresh} />;
-  if (!status.data) return <p className="p-4 text-sm text-muted-foreground">{localize("加载中…", "Loading…")}</p>;
+  if (!status.data) return <LoadingState />;
   if (!status.data.config.mode) {
     return admin
       ? <MonitoringSetup cluster={cluster} onDone={refresh} />

@@ -1,3 +1,4 @@
+import { ErrorNotice } from "@/components/error-notice";
 import { useMemo } from "react";
 import { Download, Gauge, Loader2 } from "lucide-react";
 
@@ -8,7 +9,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { clip } from "@/lib/ask-ai";
-import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 
@@ -59,7 +59,7 @@ export function CapacityReport({ refresh, onNavigate }: { refresh: number; onNav
       </CardHeader>
       <CardContent>
         {result.loading && !result.data ? <div className="flex justify-center py-6"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
-          : result.error ? <p role="alert" className="text-sm text-destructive">{errorMessage(result.error, t)}</p>
+          : result.error ? <ErrorNotice error={result.error} onRetry={result.reload} compact />
           : all.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">{tx("还没有主机。", "No hosts yet.")}</p>
           : items.length === 0 ? null
           : (

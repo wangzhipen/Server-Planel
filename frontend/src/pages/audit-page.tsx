@@ -1,3 +1,4 @@
+import { ErrorNotice } from "@/components/error-notice";
 import { PageBarActions } from "@/components/page-bar-actions";
 import { uiLocale } from "@/lib/formatters";
 import { useRemembered } from "@/lib/remembered";
@@ -229,7 +230,7 @@ export function ProductAuditPage() {
             </label>
           </div>
 
-          {audit.error ? <p className="text-sm text-destructive">{errorMessage(audit.error, t)}</p>
+          {audit.error ? <ErrorNotice error={audit.error} onRetry={audit.reload} compact />
             : audit.loading && !events.length ? <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin text-muted-foreground" />
             : !events.length ? <p className="py-12 text-center text-sm text-muted-foreground">{tx("这个范围内没有操作记录", "No entries in this range")}</p>
             : (

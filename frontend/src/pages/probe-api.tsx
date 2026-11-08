@@ -1,9 +1,9 @@
+import { ErrorNotice } from "@/components/error-notice";
 import { useRef, useState } from "react";
 import { Download, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { printElement } from "@/lib/print";
 import { useI18n } from "@/i18n";
-import { errorMessage } from "@/errors";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { formatTimestamp } from "@/lib/formatters";
 import { save } from "@/lib/chart-export";
@@ -167,7 +167,7 @@ export function SLAReportView() {
         </div>
       </CardHeader>
       <CardContent className="space-y-3">
-        {report.error && !data ? <p className="text-sm text-destructive">{errorMessage(report.error, t)}</p> : !data ? <RefreshCw className="mx-auto my-6 h-5 w-5 animate-spin" /> : (
+        {report.error && !data ? <ErrorNotice error={report.error} onRetry={report.reload} compact /> : !data ? <RefreshCw className="mx-auto my-6 h-5 w-5 animate-spin" /> : (
           <>
             <div className="flex flex-wrap gap-2 text-sm">
               <Badge variant="secondary">{tx("整体可用率 {v}", "Overall {v}", { v: data.overall < 0 ? "—" : `${data.overall.toFixed(3)}%` })}</Badge>

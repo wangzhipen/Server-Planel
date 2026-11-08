@@ -319,11 +319,17 @@ func (h *SiteSSLHandler) Remove(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
 		return
 	}
+	// Read first so the audit names the host and domain, which the
+	// certificate's change history searches by.
+	hostID, target := "", input.ID
+	if cert, err := h.service.Store.Get(c.Request.Context(), input.ID); err == nil {
+		hostID, target = cert.HostID, cert.Domain
+	}
 	if err := h.service.Remove(c.Request.Context(), input.ID); err != nil {
 		writeSiteSSLError(c, err)
 		return
 	}
-	h.record(c, principal, "website.ssl.remove", "", input.ID)
+	h.record(c, principal, "website.ssl.remove", hostID, target)
 	c.JSON(http.StatusOK, gin.H{"success": true})
 }
 

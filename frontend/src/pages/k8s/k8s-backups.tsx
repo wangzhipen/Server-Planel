@@ -1,4 +1,5 @@
 import { uiLocale } from "@/lib/formatters";
+import { SkeletonRows } from "@/components/ui/states";
 import { useEffect, useState } from "react";
 import { Archive, Cloud, Plus, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
 
@@ -44,7 +45,7 @@ export function K8sBackups({ cluster }: { cluster: K8sCluster }) {
   const reload = () => { invalidateAsyncCache(KEY); data.reload(); };
   if (session.data && !admin) return <p className="rounded-lg border px-3 py-6 text-center text-sm text-muted-foreground">{localize("备份包含密钥原文，只有管理员可以查看和操作。", "Backups contain secrets; only administrators can use them.")}</p>;
   if (data.error && !data.data) return <ErrorNotice error={data.error} onRetry={data.reload} />;
-  if (!data.data) return <p className="py-6 text-center text-sm text-muted-foreground">{localize("加载中…", "Loading…")}</p>;
+  if (!data.data) return <SkeletonRows rows={4} />;
   const { backups, schedules, targets } = data.data;
   const targetName = (id: string) => id === "local" || !id ? localize("面板备份目录", "Panel backup folder") : targets.find((item) => item.id === id)?.name || id;
   const remove = async (backup: Backup) => {

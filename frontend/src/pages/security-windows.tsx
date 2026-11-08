@@ -1,3 +1,4 @@
+import { ErrorNotice } from "@/components/error-notice";
 import { CheckCircle2, Loader2, Play, ShieldAlert, Wrench } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
@@ -6,7 +7,6 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatTimestamp } from "@/lib/formatters";
 import { useI18n } from "@/i18n";
-import { errorMessage } from "@/errors";
 
 export interface WindowsFinding { code: string; level: "high" | "medium" | "low"; title: string; fix: string; auto?: boolean }
 export interface WindowsReport { os: string; findings: WindowsFinding[]; passed: string[]; unknown?: string[]; checkedAt: string }
@@ -38,7 +38,7 @@ export function WindowsSecurityCard({ hostId, tick, running, onCheck, onFix }: {
         </div>
       </CardHeader>
       <CardContent className="space-y-3">
-        {report.error ? <p className="text-sm text-destructive">{errorMessage(report.error, t)}</p>
+        {report.error ? <ErrorNotice error={report.error} onRetry={report.reload} compact />
           : report.loading && !data ? <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin" />
           : !data ? <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">{tx("还没有检查过这台 Windows 主机，点「开始检查」，大约 10～30 秒。", "Not checked yet. Run the check; it takes about 10–30 seconds.")}</p>
           : <>

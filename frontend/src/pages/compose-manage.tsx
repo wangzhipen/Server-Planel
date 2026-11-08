@@ -1,3 +1,4 @@
+import { ErrorNotice } from "@/components/error-notice";
 import { ObjectHistory } from "@/components/object-history";
 import { useEffect, useMemo, useState } from "react";
 import { Eye, History, Loader2, Plus, RefreshCw, RotateCw, Save, Trash2 } from "lucide-react";
@@ -142,7 +143,7 @@ export function ComposeManageDialog({ hostId, file, name, onClose }: { hostId: s
           <DialogTitle>{name}</DialogTitle>
           <DialogDescription className="break-all font-mono text-xs">{file}</DialogDescription>
         </DialogHeader>
-        {project.error && !data ? <p className="text-sm text-destructive">{errorMessage(project.error, t)}</p> : !data ? <Loader2 className="mx-auto my-8 h-5 w-5 animate-spin" /> : (
+        {project.error && !data ? <ErrorNotice error={project.error} onRetry={project.reload} compact /> : !data ? <Loader2 className="mx-auto my-8 h-5 w-5 animate-spin" /> : (
           <div className="space-y-3">
             <div role="tablist" className="flex flex-wrap gap-0.5 rounded-lg bg-muted p-0.5">
               {tabs.map(([value, label]) => <button key={value} type="button" role="tab" aria-selected={tab === value} onClick={() => setTab(value)} className={cn("h-8 rounded-md px-3 text-sm", tab === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{label}</button>)}

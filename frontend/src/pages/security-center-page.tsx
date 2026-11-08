@@ -1,3 +1,4 @@
+import { ErrorNotice } from "@/components/error-notice";
 import { PageBarActions } from "@/components/page-bar-actions";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRemembered } from "@/lib/remembered";
@@ -284,7 +285,7 @@ function EventsPanel({ hostLabel, hostIds, refreshKey, onChanged, onOpenHost }: 
           </select>
           <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tx("搜索标题、IP、账号…", "Search title, IP, account…")} aria-label={tx("搜索", "Search")} className="h-9 min-w-[12rem] flex-1 rounded-lg border bg-card px-3 text-sm" />
         </div>
-        {events.loading && !events.data ? <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" /> : events.error ? <p role="alert" className="text-sm text-destructive">{errorMessage(events.error, t)}</p> : events.data && events.data.events.length === 0 ? (
+        {events.loading && !events.data ? <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" /> : events.error ? <ErrorNotice error={events.error} onRetry={events.reload} compact /> : events.data && events.data.events.length === 0 ? (
           <p className="py-10 text-center text-sm text-muted-foreground">{status === "open" ? tx("没有待处理的安全事件。", "No open security events.") : tx("没有符合条件的事件。", "No matching events.")}</p>
         ) : (
           <div className="divide-y rounded-xl border">
@@ -533,7 +534,7 @@ function WhitelistPanel({ hostLabel, hostIds, refreshKey, onChanged }: { hostLab
       </Card>
       <Card>
         <CardContent className="pt-5">
-          {list.loading && !list.data ? <Loader2 className="mx-auto my-8 h-5 w-5 animate-spin" /> : list.error ? <p role="alert" className="text-sm text-destructive">{errorMessage(list.error, t)}</p> : !list.data?.length ? <p className="py-8 text-center text-sm text-muted-foreground">{tx("白名单为空。", "The whitelist is empty.")}</p> : (
+          {list.loading && !list.data ? <Loader2 className="mx-auto my-8 h-5 w-5 animate-spin" /> : list.error ? <ErrorNotice error={list.error} onRetry={list.reload} compact /> : !list.data?.length ? <p className="py-8 text-center text-sm text-muted-foreground">{tx("白名单为空。", "The whitelist is empty.")}</p> : (
             <div className="divide-y rounded-xl border">
               {list.data.map((entry) => (
                 <div key={entry.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm">

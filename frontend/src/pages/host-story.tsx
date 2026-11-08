@@ -1,3 +1,4 @@
+import { ErrorNotice } from "@/components/error-notice";
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Boxes, CheckCircle2, ChevronRight, Container, Globe, History, Loader2, Radar, RefreshCw, ServerCog, Wrench, Hammer, Package } from "lucide-react";
 
@@ -46,7 +47,7 @@ export function HostTimeline({ hostId, hostName, onNavigate }: { hostId: string;
         {items.length > 0 && <AskAIButton className="ml-auto" hostId={hostId} label={tx("让 AI 解释这段时间", "Ask AI what happened")} prompt={prompt} />}
       </div>
       {result.loading && !result.data ? <div className="flex justify-center py-8"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
-        : result.error ? <p role="alert" className="text-sm text-destructive">{errorMessage(result.error, t)}</p>
+        : result.error ? <ErrorNotice error={result.error} onRetry={result.reload} compact />
         : shown.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground">{tx("这段时间这台主机很安静：没有告警、处置或变更。", "Nothing happened on this host in this range: no alerts, fixes or changes.")}</p>
         : (
           <ol className="relative space-y-0 border-l pl-5">

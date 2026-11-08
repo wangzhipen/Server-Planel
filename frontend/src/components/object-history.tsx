@@ -1,5 +1,6 @@
-import { Loader2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
+import { ErrorNotice } from "@/components/error-notice";
+import { EmptyState, SkeletonRows } from "@/components/ui/states";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n } from "@/i18n";
 import { formatTimestamp } from "@/lib/formatters";
@@ -27,9 +28,9 @@ export function ObjectHistory({ hostId, names, days = 90 }: { hostId: string; na
   if (names.length === 1) search.set("q", names[0]);
   const query = useV8Query((signal) => v8Api.listAudit({ signal, query: `?${search.toString()}` }), [hostId, key, days], { passSignal: true, dedupKey: `object-history:${hostId}:${key}:${days}` });
   const events = concerning((query.data?.events || []) as unknown as AuditEvent[], names).slice(0, 30);
-  if (query.loading && !query.data) return <p className="py-4 text-center text-sm text-muted-foreground"><Loader2 className="mr-2 inline h-4 w-4 animate-spin" />{tx("加载中…", "Loading…")}</p>;
-  if (query.error) return <p role="alert" className="text-sm text-destructive">{tx("变更记录读取失败", "The change history could not be read")}</p>;
-  if (!events.length) return <p className="py-4 text-center text-sm text-muted-foreground">{tx("近 {d} 天没有变更记录", "No changes in the last {d} days", { d: days })}</p>;
+  if (query.loading && !query.data) return <SkeletonRows rows={3} />;
+  if (query.error && !query.data) return <ErrorNotice error={query.error} onRetry={query.reload} compact />;
+  if (!events.length) return <EmptyState title={tx("近 {d} 天没有变更记录", "No changes in the last {d} days", { d: days })} hint={tx("在面板里修改这个对象后，谁在什么时候做了什么会记在这里。", "Changes made to it in the panel show here: who, when and what.")} className="py-6" />;
   return (
     <ol className="relative ml-1.5 space-y-3 border-l border-border/70 pl-4">
       {events.map((event) => (

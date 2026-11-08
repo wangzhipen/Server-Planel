@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { SkeletonRows } from "@/components/ui/states";
+import { ErrorNotice } from "@/components/error-notice";
 import { CalendarClock, Loader2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
@@ -55,8 +57,8 @@ export function ExceptionsCard({ hostLabel, refreshKey, onChanged }: { hostLabel
         <CardDescription>{tx("暂时接受的安全问题（例如等待厂商补丁）。期限内不再上报，到期后自动重新检测。在事件详情里选择「N 天内不再上报」即可添加。", "Findings accepted for now (for example while waiting for a vendor patch). They are not reported until the date, then checked again. Add one from an event with “Quiet for N days”.")}</CardDescription>
       </CardHeader>
       <CardContent>
-        {query.error ? <p role="alert" className="text-sm text-destructive">{errorMessage(query.error, t)}</p>
-          : query.loading && !query.data ? <p className="text-sm text-muted-foreground"><Loader2 className="mr-2 inline h-4 w-4 animate-spin" />{tx("加载中…", "Loading…")}</p>
+        {query.error && !query.data ? <ErrorNotice error={query.error} onRetry={query.reload} compact />
+          : query.loading && !query.data ? <SkeletonRows rows={2} />
           : !items.length ? <p className="text-sm text-muted-foreground">{tx("没有生效中的例外。", "No exceptions in effect.")}</p>
           : (
             <div className="divide-y rounded-lg border">

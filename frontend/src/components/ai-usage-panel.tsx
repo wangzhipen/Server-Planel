@@ -1,3 +1,4 @@
+import { ErrorNotice } from "@/components/error-notice";
 import { useEffect, useMemo, useState } from "react";
 import { BarChart3, Loader2, RefreshCw, Save, Trophy } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -200,7 +201,7 @@ export function AIUsageDialog({ open, onOpenChange }: { open: boolean; onOpenCha
           <DialogDescription>{tx("各模型近 30 天的 token 消耗、每日趋势和排名；点按图表中的某一天或某个模型查看明细。", "Tokens per model over 30 days, the daily trend and the ranking; tap a day or a model for details.")}</DialogDescription>
         </DialogHeader>
         {!data ? (
-          usage.error ? <p className="text-sm text-destructive">{errorMessage(usage.error, t)}</p> : <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+          usage.error ? <ErrorNotice error={usage.error} onRetry={usage.reload} compact /> : <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
         ) : (
           <div className="space-y-4">
             <section className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">

@@ -1,3 +1,4 @@
+import { ErrorNotice } from "@/components/error-notice";
 import { uiLocale } from "@/lib/formatters";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CheckCircle2, Clock, Copy, FileText, Loader2, Lock, Pencil, Play, Plus, RefreshCw, Timer, Trash2, XCircle } from "lucide-react";
@@ -299,7 +300,7 @@ function CronBody({ state }: { state: OperationState }) {
           </div>
         </CardHeader>
         <CardContent>
-          {state.error && !draft ? <p className="mb-3 text-sm text-destructive" role="alert">{errorMessage(state.error, t)}</p> : null}
+          {state.error && !draft ? <ErrorNotice error={state.error} compact className="mb-3" /> : null}
           {tasks === null ? (
             <div className="flex justify-center py-10"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
           ) : tasks.length ? (

@@ -126,7 +126,13 @@ func containsString(list []string, value string) bool {
 
 // SSHKeys is the key audit over every host, from the stored SSH checks.
 func (s *Service) SSHKeys(ctx context.Context) (SSHKeyAudit, error) {
-	hosts := s.hostsList(ctx)
+	// Windows hosts have no authorized_keys to read.
+	hosts := []HostRef{}
+	for _, host := range s.hostsList(ctx) {
+		if !strings.Contains(strings.ToLower(host.OS), "windows") {
+			hosts = append(hosts, host)
+		}
+	}
 	reports, checked := map[string]SSHReport{}, map[string]time.Time{}
 	for _, host := range hosts {
 		raw, at, err := s.Store.Report(ctx, host.ID, "ssh")

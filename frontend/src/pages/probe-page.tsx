@@ -1,3 +1,4 @@
+import { ErrorNotice } from "@/components/error-notice";
 import { PageBarActions } from "@/components/page-bar-actions";
 import { uiLocale } from "@/lib/formatters";
 import { useRemembered } from "@/lib/remembered";
@@ -439,7 +440,7 @@ export function ProbePage() {
       {view === "alerts" && (alerts.loading && !alerts.data ? <RefreshCw className="mx-auto my-6 h-5 w-5 animate-spin" /> : alerts.error && !alerts.data ? <LoadFailed onRetry={alerts.reload} /> : <AlertList alerts={alerts.data || []} />)}
 
       {view === "checks" && (
-        checks.error ? <p className="text-sm text-destructive">{errorMessage(checks.error, t)}</p> : firstLoad ? <ChecksSkeleton /> : !list.length ? (
+        checks.error ? <ErrorNotice error={checks.error} onRetry={checks.reload} compact /> : firstLoad ? <ChecksSkeleton /> : !list.length ? (
           <Card><CardContent className="space-y-3 py-10 text-center">
             <Radar className="mx-auto h-8 w-8 text-muted-foreground" />
             <p className="text-sm text-muted-foreground">{tx("还没有定时拨测。可以先「立即检测」看看结果，再一键设为定时拨测。", "No scheduled probes yet. Try \"Probe now\" first, then schedule it in one click.")}</p>

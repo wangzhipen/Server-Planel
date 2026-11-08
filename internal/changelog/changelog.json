@@ -1,5 +1,14 @@
 [
   {
+    "release": 336,
+    "date": "2026-11-09",
+    "items": [
+      {"area": "panel", "zh": "读取失败的提示统一：说明原因，带「重试」，面板或主机出错时可直接「打开诊断」，有请求 ID 时可一键复制；安全中心、审计、拨测、进程、网络、定时任务、软件、Compose、容量报告等 20 多处原来只有一行红字的地方都改成了这种提示", "en": "Read failures look the same everywhere: the reason, Retry, Open diagnostics when the panel or a host failed, and Copy request ID; more than 20 places that showed a bare red line (Security, Audit, Probes, Processes, Network, Cron, Software, Compose, Capacity) use it now"},
+      {"area": "panel", "zh": "列表首次加载显示占位行，内容到达时页面不再跳动；变更记录、SSH 公钥等空列表说明下一步该做什么", "en": "Lists show placeholder rows while they first load, so the page does not jump; empty change histories and key lists say what to do next"},
+      {"area": "panel", "zh": "修复：每周报告中已删除的主机显示为 ID、失败任务名带整段命令；SSH 公钥审计把 Windows 主机算作未检查；删除证书的审计没有记录主机和域名", "en": "Fixed: removed hosts showed as IDs and failed tasks as whole commands in the weekly report; the SSH key audit counted Windows hosts as unchecked; removing a certificate was audited without its host and domain"}
+    ]
+  },
+  {
     "release": 335,
     "date": "2026-11-09",
     "items": [

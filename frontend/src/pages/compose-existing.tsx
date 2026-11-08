@@ -1,3 +1,4 @@
+import { ErrorNotice } from "@/components/error-notice";
 import { useState } from "react";
 import { Loader2, RefreshCw } from "lucide-react";
 import { v8Api, type V8DockerAction } from "@/api/v8";
@@ -96,7 +97,7 @@ export function ExistingComposeProjects({ hostId, ready }: { hostId: string; rea
         </div>
       </CardHeader>
       <CardContent>
-        {projects.error ? <p className="text-sm text-destructive">{errorMessage(projects.error, t)}</p>
+        {projects.error ? <ErrorNotice error={projects.error} onRetry={projects.reload} compact />
           : projects.loading && !list.length ? <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin" />
           : !list.length ? <p className="py-6 text-center text-sm text-muted-foreground">{tx("这台服务器上还没有 Compose 项目", "No Compose projects on this server yet")}</p>
           : <div className="divide-y rounded-lg border">

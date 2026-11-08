@@ -1,3 +1,4 @@
+import { ErrorNotice } from "@/components/error-notice";
 import { useEffect, useMemo, useState } from "react";
 import { Ban, Download, Loader2, Play, RefreshCw, ShieldCheck, Unlock } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -179,7 +180,7 @@ function HostProtection({ hostId, hostName, onChanged }: { hostId: string; hostN
         <p className="text-sm text-muted-foreground">{data?.error ? <span className="text-destructive">{tx("无法连接主机：{e}", "Cannot reach the host: {e}", { e: data.error })}</span> : tx("面板自带的检查（SSH、防火墙与端口、漏洞与更新、文件完整性与进程、网站入侵与后门、容器）和主机防护，加上可选安装的开源组件 Lynis、ClamAV、fail2ban、Rootkit Hunter。每项结果都标明检测方式与采集时间。", "The panel's own checks (SSH, firewall and ports, vulnerabilities, file integrity and processes, web intrusion and backdoors, containers) and the host guard, plus the optional open-source components Lynis, ClamAV, fail2ban and Rootkit Hunter. Every result states how and when it was collected.")}</p>
         <Button variant="outline" size="sm" onClick={refresh}>{tools.loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}{tx("刷新", "Refresh")}</Button>
       </div>
-      {tools.error ? <p role="alert" className="text-sm text-destructive">{errorMessage(tools.error, t)}</p> : null}
+      {tools.error ? <ErrorNotice error={tools.error} onRetry={tools.reload} compact /> : null}
       {taskId ? <TaskProgress taskId={taskId} onFinished={refresh} onStep={refresh} onReplace={setTaskId} /> : null}
       <div className="flex gap-1 overflow-x-auto rounded-xl bg-muted/50 p-1 [scrollbar-width:none]" role="tablist">
         {sections.map(([key, label]) => (

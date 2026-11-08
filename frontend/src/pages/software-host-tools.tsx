@@ -1,3 +1,4 @@
+import { ErrorNotice } from "@/components/error-notice";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowDownToLine, History, Loader2, RefreshCw, RotateCcw, Save, ShieldAlert } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -160,7 +161,7 @@ export function PackageUpdates({ hostId }: { hostId: string }) {
           <CardDescription>{tx("通过面板升级或回滚的软件包，记录在主机的 /var/lib/server-panel/package-history.tsv。", "Packages upgraded or rolled back through the panel, kept on the host in /var/lib/server-panel/package-history.tsv.")}</CardDescription>
         </CardHeader>
         <CardContent>
-          {history.loading && !history.data ? <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin" /> : history.error ? <p role="alert" className="text-sm text-destructive">{errorMessage(history.error, t)}</p> : changes.length === 0 ? <p className="text-sm text-muted-foreground">{tx("还没有记录。", "Nothing recorded yet.")}</p> : (
+          {history.loading && !history.data ? <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin" /> : history.error ? <ErrorNotice error={history.error} onRetry={history.reload} compact /> : changes.length === 0 ? <p className="text-sm text-muted-foreground">{tx("还没有记录。", "Nothing recorded yet.")}</p> : (
             <div className="max-h-80 overflow-auto rounded-md border">
               <table className="w-full text-xs">
                 <thead className="sticky top-0 bg-muted"><tr className="text-left"><th className="px-2 py-1.5">{tx("时间", "Time")}</th><th className="px-2 py-1.5">{tx("软件包", "Package")}</th><th className="px-2 py-1.5">{tx("变更", "Change")}</th><th className="px-2 py-1.5" /></tr></thead>
@@ -213,7 +214,7 @@ export function RuntimeVersions({ hostId }: { hostId: string }) {
         <CardDescription>{tx("一台主机装了多个版本时，选一个作为默认（命令行里的 php、python3、java…）。通过 alternatives 切换，网站和服务里写死了路径的不受影响。", "With several versions installed, pick the default (php, python3, java… on the command line). It switches through alternatives; sites and services with a fixed path are not affected.")}</CardDescription>
       </CardHeader>
       <CardContent>
-        {runtimes.loading && !runtimes.data ? <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin" /> : runtimes.error ? <p role="alert" className="text-sm text-destructive">{errorMessage(runtimes.error, t)}</p> : list.length === 0 ? <p className="text-sm text-muted-foreground">{tx("没有找到 PHP、Python、Java、Node 或 Go。", "No PHP, Python, Java, Node or Go found.")}</p> : (
+        {runtimes.loading && !runtimes.data ? <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin" /> : runtimes.error ? <ErrorNotice error={runtimes.error} onRetry={runtimes.reload} compact /> : list.length === 0 ? <p className="text-sm text-muted-foreground">{tx("没有找到 PHP、Python、Java、Node 或 Go。", "No PHP, Python, Java, Node or Go found.")}</p> : (
           <div className="space-y-3">
             {list.map((runtime) => (
               <div key={runtime.name} className="rounded-lg border p-3">
@@ -319,7 +320,7 @@ export function ConfigFiles({ hostId }: { hostId: string }) {
       </CardHeader>
       <CardContent className="space-y-3">
         {confirmDialog}
-        {configs.loading && !configs.data ? <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin" /> : configs.error ? <p role="alert" className="text-sm text-destructive">{errorMessage(configs.error, t)}</p> : (
+        {configs.loading && !configs.data ? <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin" /> : configs.error ? <ErrorNotice error={configs.error} onRetry={configs.reload} compact /> : (
           <div className="flex flex-wrap gap-2">
             {items.map((item) => (
               <button key={item.id} type="button" disabled={!item.exists} onClick={() => void open(item.id)} title={item.exists ? item.path : tx("没有找到这个文件", "Not found on this host")} className={cn("rounded-lg border px-3 py-2 text-left text-sm disabled:opacity-40", selected === item.id && "border-primary bg-primary/10")}>

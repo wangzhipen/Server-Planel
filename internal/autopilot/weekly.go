@@ -173,7 +173,7 @@ func (s *Service) Weekly(ctx context.Context) Weekly {
 		out.FailedTasks = len(tasks)
 		names := []string{}
 		for _, task := range tasks {
-			names = append(names, task.Name)
+			names = append(names, shortName(task.Name, 40))
 		}
 		out.TaskNames = uniqueLimited(names, 5)
 	}

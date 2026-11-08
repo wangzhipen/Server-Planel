@@ -15,6 +15,21 @@ export function LoadingState({ label, className }: { label?: string; className?:
   );
 }
 
+/** Placeholder rows shaped like the list that is loading, so the page does not jump when it arrives. */
+export function SkeletonRows({ rows = 4, className }: { rows?: number; className?: string }) {
+  const { tx } = useI18n();
+  return (
+    <div role="status" aria-label={tx("加载中…", "Loading…")} className={cn("space-y-2 py-2", className)}>
+      {Array.from({ length: rows }, (_, index) => (
+        <div key={index} className="flex animate-pulse items-center gap-3 rounded-lg border border-border/60 px-3 py-2.5">
+          <div className="h-3 rounded bg-muted" style={{ width: `${[38, 52, 30, 46, 41, 34][index % 6]}%` }} />
+          <div className="ml-auto h-3 w-16 rounded bg-muted/70" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** The one empty look: what is missing, and what to do about it. */
 export function EmptyState({ title, hint, action, icon, className }: { title?: string; hint?: ReactNode; action?: ReactNode; icon?: ReactNode; className?: string }) {
   const { tx } = useI18n();
@@ -32,7 +47,7 @@ export function EmptyState({ title, hint, action, icon, className }: { title?: s
  * Loading, error and empty for one query, in that order; children render
  * only when there is data. Data already shown stays while it reloads.
  */
-export function QueryState({ loading, error, empty, onRetry, emptyTitle, emptyHint, emptyAction, children }: {
+export function QueryState({ loading, error, empty, onRetry, emptyTitle, emptyHint, emptyAction, skeleton, compact, children }: {
   loading: boolean;
   error?: unknown;
   empty: boolean;
@@ -40,10 +55,14 @@ export function QueryState({ loading, error, empty, onRetry, emptyTitle, emptyHi
   emptyTitle?: string;
   emptyHint?: ReactNode;
   emptyAction?: ReactNode;
+  /** Rows of placeholder instead of a spinner while the first load runs. */
+  skeleton?: number;
+  /** The error as an inline notice instead of a card. */
+  compact?: boolean;
   children: ReactNode;
 }) {
-  if (error && empty) return <ErrorNotice error={error} onRetry={onRetry} />;
-  if (loading && empty) return <LoadingState />;
+  if (error && empty) return <ErrorNotice error={error} onRetry={onRetry} compact={compact} />;
+  if (loading && empty) return skeleton ? <SkeletonRows rows={skeleton} /> : <LoadingState />;
   if (empty) return <EmptyState title={emptyTitle} hint={emptyHint} action={emptyAction} />;
   return <>{children}</>;
 }

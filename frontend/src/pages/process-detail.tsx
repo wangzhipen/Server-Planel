@@ -1,3 +1,4 @@
+import { ErrorNotice } from "@/components/error-notice";
 import { useMemo, useState } from "react";
 import { ChevronDown, ChevronRight, Loader2, ShieldPlus } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -134,7 +135,7 @@ export function ProcessDetailDialog({ hostId, pid, onClose, onOpen }: { hostId: 
             <DialogTitle className="flex flex-wrap items-center gap-2">{data?.name || tx("进程", "Process")} <span className="font-mono text-sm text-muted-foreground">PID {pid}</span>{data?.unit && <Badge variant="secondary">{data.unit}</Badge>}</DialogTitle>
             <DialogDescription className="break-all font-mono text-xs">{data?.command || " "}</DialogDescription>
           </DialogHeader>
-          {detail.error && !data ? <p className="text-sm text-destructive">{errorMessage(detail.error, t)}</p> : !data ? <Loader2 className="mx-auto my-8 h-5 w-5 animate-spin" /> : (
+          {detail.error && !data ? <ErrorNotice error={detail.error} onRetry={detail.reload} compact /> : !data ? <Loader2 className="mx-auto my-8 h-5 w-5 animate-spin" /> : (
             <div className="space-y-3">
               <div role="tablist" className="flex flex-wrap gap-0.5 rounded-lg bg-muted p-0.5">
                 {tabs.map(([value, label]) => <button key={value} type="button" role="tab" aria-selected={tab === value} onClick={() => setTab(value)} className={cn("h-8 rounded-md px-3 text-sm", tab === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{label}</button>)}
@@ -156,7 +157,7 @@ export function ProcessDetailDialog({ hostId, pid, onClose, onOpen }: { hostId: 
               )}
               {tab === "files" && <div className="max-h-80 overflow-auto rounded-md border font-mono text-xs">{data.files.map((file, index) => <p key={index} className="border-b px-2 py-0.5">{file}</p>)}{data.fileCount > data.files.length && <p className="px-2 py-1 text-muted-foreground">{tx("…共 {n} 个，显示前 {m} 个", "…{n} in all, first {m} shown", { n: data.fileCount, m: data.files.length })}</p>}</div>}
               {tab === "env" && <div className="max-h-80 overflow-auto rounded-md border font-mono text-xs">{Object.keys(data.env).sort().map((key) => <p key={key} className="break-all border-b px-2 py-0.5"><span className="text-primary">{key}</span>={data.env[key]}</p>)}{!Object.keys(data.env).length && <p className="p-2 text-muted-foreground">{tx("读不到环境变量", "No environment could be read")}</p>}<p className="px-2 py-1 text-muted-foreground">{tx("名称像密码、密钥、令牌的值已隐藏。", "Values whose names look like passwords, keys or tokens are hidden.")}</p></div>}
-              {tab === "history" && (trend.data ? <TrendChart points={trend.data} /> : trend.error ? <p className="text-sm text-destructive">{errorMessage(trend.error, t)}</p> : <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin" />)}
+              {tab === "history" && (trend.data ? <TrendChart points={trend.data} /> : trend.error ? <ErrorNotice error={trend.error} onRetry={trend.reload} compact /> : <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin" />)}
             </div>
           )}
         </DialogContent>

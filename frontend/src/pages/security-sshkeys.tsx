@@ -1,4 +1,6 @@
 import { useMemo, useState } from "react";
+import { EmptyState, SkeletonRows } from "@/components/ui/states";
+import { ErrorNotice } from "@/components/error-notice";
 import { Copy, KeyRound, Loader2, Play, RefreshCw } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
@@ -92,9 +94,9 @@ export function SSHKeyAuditPanel({ onOpenHost }: { onOpenHost: (hostId: string) 
               <Button size="sm" variant="outline" disabled={busy} onClick={() => void check(missing.map((host) => host.hostId))}>{tx("检查这些主机", "Check these hosts")}</Button>
             </div>
           )}
-          {audit.error ? <p role="alert" className="text-sm text-destructive">{errorMessage(audit.error, t)}</p>
-            : audit.loading && !audit.data ? <p className="py-6 text-center text-sm text-muted-foreground"><Loader2 className="mr-2 inline h-4 w-4 animate-spin" />{tx("加载中…", "Loading…")}</p>
-            : !visible.length ? <p className="py-6 text-center text-sm text-muted-foreground">{keys.length ? tx("没有符合条件的公钥", "No keys match") : tx("还没有发现任何登录公钥", "No login keys found yet")}</p>
+          {audit.error && !audit.data ? <ErrorNotice error={audit.error} onRetry={() => setTick((value) => value + 1)} compact />
+            : audit.loading && !audit.data ? <SkeletonRows rows={4} />
+            : !visible.length ? <EmptyState title={keys.length ? tx("没有符合条件的公钥", "No keys match") : tx("还没有发现任何登录公钥", "No login keys found yet")} hint={keys.length ? tx("换个筛选条件或清空搜索。", "Change the filter or clear the search.") : tx("对主机运行一次 SSH 检查后，这里会列出每把公钥在哪些主机和账户上。", "Run the SSH check on your hosts to list every key and where it is accepted.")} className="py-6" />
             : (
               <div className="divide-y rounded-lg border">
                 {visible.map((key) => (

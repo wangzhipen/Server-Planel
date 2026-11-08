@@ -101,8 +101,23 @@ func (s *Service) hostName(id string) string {
 		if name := s.Sources.HostName(id); name != "" {
 			return name
 		}
+		// The source knows every current host, so an unknown ID is one since removed.
+		if rest, ok := strings.CutPrefix(id, "host-"); ok && len(rest) >= 8 {
+			return "已删除的主机 " + rest[:8]
+		}
 	}
 	return id
+}
+
+// shortName keeps a name to limit runes, marking a cut with an ellipsis:
+// a command run as a task can be a whole script.
+func shortName(name string, limit int) string {
+	name = strings.Join(strings.Fields(name), " ")
+	runes := []rune(name)
+	if len(runes) <= limit {
+		return name
+	}
+	return strings.TrimSpace(string(runes[:limit])) + "…"
 }
 
 func rank(level string) int {

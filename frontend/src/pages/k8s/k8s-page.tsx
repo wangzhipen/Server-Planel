@@ -1,4 +1,5 @@
 import { uiLocale } from "@/lib/formatters";
+import { LoadingState } from "@/components/ui/states";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Plus, RefreshCw, Settings2, ShipWheel } from "lucide-react";
 
@@ -382,7 +383,7 @@ function ClusterWorkspace({ clusterId, category, resource, onNavigate }: { clust
   useEffect(() => {
     if (!clusters.loading && clusters.data && !cluster) onNavigate("/k8s");
   }, [clusters.loading, clusters.data, cluster, onNavigate]);
-  if (!cluster) return clusters.error ? <ErrorNotice error={clusters.error} onRetry={clusters.reload} /> : <p className="p-4 text-sm text-muted-foreground">{localize("加载中…", "Loading…")}</p>;
+  if (!cluster) return clusters.error ? <ErrorNotice error={clusters.error} onRetry={clusters.reload} /> : <LoadingState />;
   const status = clusterStatus(cluster);
   return (
     <main className="space-y-4">
