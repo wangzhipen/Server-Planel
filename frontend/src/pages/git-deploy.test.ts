@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { envPayload, rowsFromVars, runTone, webhookUrl, when } from "./git-deploy";
+import { envPayload, releaseBefore, rowsFromVars, runTone, webhookUrl, when, type DeployRun } from "./git-deploy";
 
 describe("git deploy helpers", () => {
   it("keeps masked secrets the user did not touch", () => {
@@ -24,5 +24,15 @@ describe("git deploy helpers", () => {
   it("formats unix seconds", () => {
     expect(when(0)).toBe("—");
     expect(when(1794123484)).not.toBe("—");
+  });
+
+  it("links an alert to a deploy that finished up to 10 minutes before it", () => {
+    const run = (id: string, hostId: string, finished: number): DeployRun => ({ id, appId: "a", hostId, trigger: "manual", user: "u", status: "success", envVersion: 0, started: finished - 30, finished });
+    const fired = Date.parse("2026-11-08T10:00:00Z") / 1000;
+    const runs = [run("old", "h1", fired - 900), run("near", "h1", fired - 120), run("nearer", "h1", fired - 60), run("other", "h2", fired - 30), run("after", "h1", fired + 30)];
+    expect(releaseBefore({ hostId: "h1", firstAt: "2026-11-08T10:00:00Z", source: "metric" }, runs)?.id).toBe("nearer");
+    expect(releaseBefore({ hostId: "h3", firstAt: "2026-11-08T10:00:00Z", source: "metric" }, runs)).toBeUndefined();
+    expect(releaseBefore({ hostId: "h1", firstAt: "2026-11-08T10:00:00Z", source: "deploy" }, runs)).toBeUndefined();
+    expect(releaseBefore({ firstAt: "2026-11-08T10:00:00Z", source: "metric" }, runs)).toBeUndefined();
   });
 });

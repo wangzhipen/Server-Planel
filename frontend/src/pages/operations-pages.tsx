@@ -71,6 +71,7 @@ import { useToast } from "@/components/ui/toast";
 import { formatTimestamp } from "@/lib/formatters";
 import { SiteSpeedDialog, SiteTamperDialog } from "@/pages/security-site";
 import { SiteCertBadge, SiteSslDialog, useSiteCerts, type SiteCert } from "@/pages/website-ssl";
+import { CertOverviewDialog } from "@/pages/website-ssl-extras";
 import { SiteSettingsDialog } from "@/pages/website-settings";
 import { SiteBackupDialog } from "@/pages/website-backup";
 import { MenuItem, MenuSeparator, Popover } from "@/components/ui/popover";
@@ -1877,6 +1878,7 @@ export function ProductWebsitePage({
   const [menuSite, setMenuSite] = useState("");
   const [certs, setCerts] = useState<SiteCert[]>([]);
   const [certTick, setCertTick] = useState(0);
+  const [certOverview, setCertOverview] = useState(false);
   const [saving, setSaving] = useState(false);
   const [query, setQuery] = useRemembered("websites.query", "");
   return (
@@ -1973,6 +1975,7 @@ export function ProductWebsitePage({
         return (
           <>
             {!windowsHost && <SiteCertsSync hostId={state.hostId} tick={certTick} listed={state.output} onCerts={setCerts} />}
+            <CertOverviewDialog open={certOverview} onOpenChange={(open) => { setCertOverview(open); if (!open) setCertTick((value) => value + 1); }} />
             {nginxForeign ? <div role="status" className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">{tx("这台主机已有另一套 Nginx 在运行（{path}），通常由宝塔等其他面板管理。为避免端口冲突和改坏现有网站，本面板不会接管它，也请不要再安装第二个 Nginx；请继续在原管理工具中维护这些网站。", "Another nginx is already running on this host ({path}), usually managed by another panel such as BaoTa. To avoid port conflicts and breaking existing sites, this panel will not take it over; don't install a second nginx, and keep managing these sites in the original tool.", { path: nginxForeign })}</div>
               : nginxMissing && (windowsHost
                 ? <div role="status" className="flex flex-wrap items-center gap-3 rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm"><span className="min-w-0 flex-1">{tx("Windows 主机的网站运行在面板托管的 Nginx for Windows 上（安装到 ProgramData\ServerPanel\nginx，开机由 Agent 自动拉起，并自动放行防火墙）。安装后即可创建静态网站和反向代理。", "Sites on Windows run on a panel-managed nginx for Windows (installed in ProgramData\ServerPanel\nginx, started by the Agent at boot, allowed through the firewall). Install it to create static sites and reverse proxies.")}</span><Button size="sm" onClick={() => void installNginx()} disabled={saving || !state.ready}>{saving ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}{tx("安装 Nginx", "Install nginx")}</Button></div>
@@ -1990,6 +1993,7 @@ export function ProductWebsitePage({
                   <div className="flex flex-wrap gap-2">
                     <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tx("搜索域名或目录", "Search domain or path")} className="h-9 w-48 rounded-lg border bg-background px-3 text-sm" />
                     <Button variant="outline" size="sm" onClick={() => void state.run("list")} disabled={!state.ready || state.busy}><RefreshCw className={`h-4 w-4 ${state.busy ? "animate-spin" : ""}`} />{t("common.refresh")}</Button>
+                    {!windowsHost && <Button variant="outline" size="sm" onClick={() => setCertOverview(true)}><ShieldCheck className="h-4 w-4" />{tx("证书总览", "All certificates")}</Button>}
                     <Button size="sm" onClick={() => setEditing({ draft: draftFor(undefined, rootBase) })} disabled={!state.ready || Boolean(nginxMissing)}><Plus className="h-4 w-4" />{tx("创建网站", "New site")}</Button>
                   </div>
                 </div>

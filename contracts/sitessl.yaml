@@ -60,6 +60,33 @@ routes:
     request: V8SiteSslTarget
     response: V8SiteUpstreamHealth
     permission: admin
+  - name: siteSsl.dnsAccounts
+    method: GET
+    path: /api/v8/site-ssl/dns-accounts
+    response: V8SiteSslDnsAccounts
+    permission: admin
+  - name: siteSsl.dnsAccountAdd
+    method: POST
+    path: /api/v8/site-ssl/dns-accounts
+    request: V8SiteSslDnsAccountInput
+    response: V8SiteSslDnsAccountResult
+    permission: admin
+  - name: siteSsl.dnsAccountRemove
+    method: DELETE
+    path: /api/v8/site-ssl/dns-accounts/{accountId}
+    response: V8Result
+    permission: admin
+  - name: siteSsl.dnsZones
+    method: GET
+    path: /api/v8/site-ssl/dns-accounts/{accountId}/zones
+    response: V8SiteSslDnsZones
+    permission: admin
+  - name: siteSsl.copy
+    method: POST
+    path: /api/v8/site-ssl/copy
+    request: V8SiteSslCopy
+    response: V8SiteSslCopyResult
+    permission: admin
 schema:
   V8SiteUpstreamHealth:
     fields:
@@ -100,6 +127,8 @@ schema:
       forceHttps: boolean?
       hsts: boolean?
       autoRenew: boolean?
+      dnsAccount: string?
+      wildcard: boolean?
   V8SiteSslUpload:
     fields:
       hostId: string
@@ -121,3 +150,31 @@ schema:
     fields:
       success: boolean
       cert: object
+  V8SiteSslDnsAccounts:
+    fields:
+      success: boolean
+      accounts: object[]
+  V8SiteSslDnsAccountInput:
+    fields:
+      name: string
+      kind: string
+      id: string?
+      secret: string?
+      token: string?
+  V8SiteSslDnsAccountResult:
+    fields:
+      success: boolean
+      account: object
+      zones: string[]
+  V8SiteSslDnsZones:
+    fields:
+      success: boolean
+      zones: string[]
+  V8SiteSslCopy:
+    fields:
+      id: string
+      targets: object[]
+  V8SiteSslCopyResult:
+    fields:
+      success: boolean
+      results: object[]

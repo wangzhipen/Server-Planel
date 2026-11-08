@@ -6,6 +6,7 @@ import (
 
 	"github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
+	"github.com/dapenginfo/server-panel-v4/internal/dnsprovider"
 	"github.com/dapenginfo/server-panel-v4/internal/server"
 	"github.com/dapenginfo/server-panel-v4/internal/sitessl"
 	"github.com/gin-gonic/gin"
@@ -32,6 +33,11 @@ func RegisterSiteSSLRoutes(group *gin.RouterGroup, handler *SiteSSLHandler) {
 	group.POST(generated.GinPath("siteSsl.settings"), handler.Settings)
 	group.POST(generated.GinPath("siteSsl.settingsSave"), handler.SaveSettings)
 	group.POST(generated.GinPath("siteSsl.upstreamCheck"), handler.CheckUpstreams)
+	group.GET(generated.GinPath("siteSsl.dnsAccounts"), handler.DNSAccounts)
+	group.POST(generated.GinPath("siteSsl.dnsAccountAdd"), handler.AddDNSAccount)
+	group.DELETE(generated.GinPath("siteSsl.dnsAccountRemove"), handler.RemoveDNSAccount)
+	group.GET(generated.GinPath("siteSsl.dnsZones"), handler.DNSZones)
+	group.POST(generated.GinPath("siteSsl.copy"), handler.Copy)
 }
 
 func (h *SiteSSLHandler) ready(c *gin.Context) (server.Principal, bool) {
@@ -111,13 +117,103 @@ func (h *SiteSSLHandler) Inspect(c *gin.Context) {
 }
 
 type siteSSLOptionsInput struct {
-	ForceHTTPS bool `json:"forceHttps"`
-	HSTS       bool `json:"hsts"`
-	AutoRenew  bool `json:"autoRenew"`
+	ForceHTTPS bool   `json:"forceHttps"`
+	HSTS       bool   `json:"hsts"`
+	AutoRenew  bool   `json:"autoRenew"`
+	DNSAccount string `json:"dnsAccount"`
+	Wildcard   bool   `json:"wildcard"`
 }
 
 func (o siteSSLOptionsInput) options() sitessl.Options {
-	return sitessl.Options{ForceHTTPS: o.ForceHTTPS, HSTS: o.HSTS, AutoRenew: o.AutoRenew}
+	return sitessl.Options{ForceHTTPS: o.ForceHTTPS, HSTS: o.HSTS, AutoRenew: o.AutoRenew, DNSAccount: o.DNSAccount, Wildcard: o.Wildcard}
+}
+
+func (h *SiteSSLHandler) DNSAccounts(c *gin.Context) {
+	if _, ok := h.ready(c); !ok {
+		return
+	}
+	accounts, err := h.service.DNSAccounts(c.Request.Context())
+	if err != nil {
+		writeSiteSSLError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "accounts": accounts})
+}
+
+func (h *SiteSSLHandler) AddDNSAccount(c *gin.Context) {
+	principal, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		Name   string `json:"name"`
+		Kind   string `json:"kind"`
+		ID     string `json:"id"`
+		Secret string `json:"secret"`
+		Token  string `json:"token"`
+	}
+	if c.ShouldBindJSON(&input) != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
+		return
+	}
+	account, zones, err := h.service.AddDNSAccount(c.Request.Context(), input.Name, dnsprovider.Credentials{Kind: input.Kind, ID: input.ID, Secret: input.Secret, Token: input.Token})
+	if err != nil {
+		writeSiteSSLError(c, err)
+		return
+	}
+	h.record(c, principal, "website.ssl.dnsAccount.add", "", account.Name+" ("+account.Kind+")")
+	c.JSON(http.StatusOK, gin.H{"success": true, "account": account, "zones": zones})
+}
+
+func (h *SiteSSLHandler) RemoveDNSAccount(c *gin.Context) {
+	principal, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	if err := h.service.RemoveDNSAccount(c.Request.Context(), c.Param("accountId")); err != nil {
+		writeSiteSSLError(c, err)
+		return
+	}
+	h.record(c, principal, "website.ssl.dnsAccount.remove", "", c.Param("accountId"))
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+func (h *SiteSSLHandler) DNSZones(c *gin.Context) {
+	if _, ok := h.ready(c); !ok {
+		return
+	}
+	zones, err := h.service.DNSZones(c.Request.Context(), c.Param("accountId"))
+	if err != nil {
+		writeSiteSSLError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "zones": zones})
+}
+
+func (h *SiteSSLHandler) Copy(c *gin.Context) {
+	principal, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		ID      string           `json:"id"`
+		Targets []sitessl.Target `json:"targets"`
+	}
+	if c.ShouldBindJSON(&input) != nil || input.ID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
+		return
+	}
+	results, err := h.service.Copy(c.Request.Context(), input.ID, input.Targets)
+	if err != nil {
+		writeSiteSSLError(c, err)
+		return
+	}
+	for _, result := range results {
+		if result.Error == "" {
+			h.record(c, principal, "website.ssl.copy", result.HostID, input.ID+" -> "+result.Domain)
+		}
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "results": results})
 }
 
 func (h *SiteSSLHandler) Request(c *gin.Context) {

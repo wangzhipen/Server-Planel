@@ -229,11 +229,11 @@ func TestRequestRunsOrderAndStopsWhenDomainUnreachable(t *testing.T) {
 	s.Runner = host.runner(t)
 	leafPEM, _, _ := selfSigned(t, []string{"example.com", "www.example.com"}, time.Now().Add(90*24*time.Hour))
 	block, _ := pem.Decode([]byte(leafPEM))
-	s.ACME = func(ctx context.Context, names []string, csr []byte, publish func(context.Context, map[string]string) error) ([][]byte, error) {
+	s.ACME = func(ctx context.Context, names []string, csr []byte, method string, publish func(context.Context, []Answer) error) ([][]byte, error) {
 		if len(names) != 2 || names[0] != "example.com" {
 			t.Errorf("names %v", names)
 		}
-		if err := publish(ctx, map[string]string{"tokenAAAA1111": "tokenAAAA1111.thumb"}); err != nil {
+		if err := publish(ctx, []Answer{{Name: "example.com", Token: "tokenAAAA1111", Value: "tokenAAAA1111.thumb"}}); err != nil {
 			return nil, err
 		}
 		return [][]byte{block.Bytes}, nil
@@ -256,8 +256,8 @@ func TestRequestRunsOrderAndStopsWhenDomainUnreachable(t *testing.T) {
 	// Unreachable domain: the order stops before validation.
 	host.reach = "reach example.com ok\nreach www.example.com fail\n"
 	accepted := false
-	s.ACME = func(ctx context.Context, names []string, csr []byte, publish func(context.Context, map[string]string) error) ([][]byte, error) {
-		if err := publish(ctx, map[string]string{"tokenBBBB2222": "tokenBBBB2222.thumb"}); err != nil {
+	s.ACME = func(ctx context.Context, names []string, csr []byte, method string, publish func(context.Context, []Answer) error) ([][]byte, error) {
+		if err := publish(ctx, []Answer{{Name: "example.com", Token: "tokenBBBB2222", Value: "tokenBBBB2222.thumb"}}); err != nil {
 			return nil, err
 		}
 		accepted = true
@@ -298,7 +298,7 @@ func TestSweepRenewsAndWarns(t *testing.T) {
 	notes := []string{}
 	s.Notify = func(level, title, text string) { notes = append(notes, title) }
 	issued := 0
-	s.ACME = func(context.Context, []string, []byte, func(context.Context, map[string]string) error) ([][]byte, error) {
+	s.ACME = func(context.Context, []string, []byte, string, func(context.Context, []Answer) error) ([][]byte, error) {
 		issued++
 		return nil, errors.New("boom")
 	}

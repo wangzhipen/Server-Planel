@@ -25,6 +25,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dapenginfo/server-panel-v4/internal/dnsprovider"
 	"golang.org/x/crypto/acme"
 )
 
@@ -56,6 +57,10 @@ type Options struct {
 	ForceHTTPS bool `json:"forceHttps"`
 	HSTS       bool `json:"hsts"`
 	AutoRenew  bool `json:"autoRenew"`
+	// DNSAccount validates through that DNS account (DNS-01) instead of
+	// HTTP on port 80; Wildcard adds *.<domain>, which needs DNS-01.
+	DNSAccount string `json:"dnsAccount,omitempty"`
+	Wildcard   bool   `json:"wildcard,omitempty"`
 }
 
 // Cert is the panel's record of one site's certificate.
@@ -64,7 +69,7 @@ type Cert struct {
 	HostID      string   `json:"hostId"`
 	Domain      string   `json:"domain"`
 	Names       []string `json:"names"`
-	Source      string   `json:"source"` // letsencrypt | upload
+	Source      string   `json:"source"` // letsencrypt | upload | copy
 	State       string   `json:"state"`  // issuing | active | failed
 	Step        string   `json:"step,omitempty"`
 	Issuer      string   `json:"issuer,omitempty"`
@@ -73,6 +78,12 @@ type Cert struct {
 	ForceHTTPS  bool     `json:"forceHttps"`
 	HSTS        bool     `json:"hsts"`
 	AutoRenew   bool     `json:"autoRenew"`
+	DNSAccount  string   `json:"dnsAccount,omitempty"`
+	Wildcard    bool     `json:"wildcard,omitempty"`
+	// CopyOf is the certificate this one was copied from; CopiedTo lists
+	// the copies to refresh after a renewal.
+	CopyOf    string   `json:"copyOf,omitempty"`
+	CopiedTo  []string `json:"copiedTo,omitempty"`
 	LastError   string   `json:"lastError,omitempty"`
 	LastAttempt string   `json:"lastAttempt,omitempty"`
 	RenewedAt   string   `json:"renewedAt,omitempty"`
@@ -82,7 +93,7 @@ type Cert struct {
 }
 
 func (c Cert) options() Options {
-	return Options{ForceHTTPS: c.ForceHTTPS, HSTS: c.HSTS, AutoRenew: c.AutoRenew}
+	return Options{ForceHTTPS: c.ForceHTTPS, HSTS: c.HSTS, AutoRenew: c.AutoRenew, DNSAccount: c.DNSAccount, Wildcard: c.Wildcard}
 }
 
 // Site is what the host reports about a panel-managed site.
@@ -101,9 +112,18 @@ type Site struct {
 // Runner runs a shell script on a managed host (Agent or SSH).
 type Runner func(ctx context.Context, hostID, script string, timeout time.Duration) (string, int, error)
 
-// Issuer obtains a certificate chain (DER, leaf first) for a CSR. publish
-// must make the HTTP-01 answers reachable before validation starts.
-type Issuer func(ctx context.Context, names []string, csr []byte, publish func(context.Context, map[string]string) error) ([][]byte, error)
+// Answer is one challenge response: for HTTP-01 the token and its key
+// authorization, for DNS-01 the name and its TXT value.
+type Answer struct {
+	Name  string
+	Token string
+	Value string
+}
+
+// Issuer obtains a certificate chain (DER, leaf first) for a CSR, with the
+// "http-01" or "dns-01" method. publish must make the answers reachable
+// before validation starts.
+type Issuer func(ctx context.Context, names []string, csr []byte, method string, publish func(context.Context, []Answer) error) ([][]byte, error)
 
 type Service struct {
 	Store  *Store
@@ -120,7 +140,10 @@ type Service struct {
 	ACME     Issuer
 	Reach    func(ctx context.Context, url, want string) bool
 	ReachTLS func(ctx context.Context, name string) bool
-	now      func() time.Time
+	// NewDNS and WaitDNS are replaceable for tests.
+	NewDNS  func(dnsprovider.Credentials) DNSClient
+	WaitDNS func(ctx context.Context, want map[string][]string) error
+	now     func() time.Time
 
 	mu      sync.Mutex
 	running map[string]bool
@@ -308,6 +331,31 @@ func (s *Service) release(id string) {
 }
 
 // checkSite validates that the site can carry HTTPS and returns its names.
+// certNames checks the site for the chosen validation and returns the names
+// to request: the site's names, plus *.<domain> for a wildcard (without a
+// leading www.).
+func (s *Service) certNames(ctx context.Context, site Site, domain string, options Options) ([]string, error) {
+	if options.Wildcard && options.DNSAccount == "" {
+		return nil, invalid("通配符证书需要通过 DNS 验证，请选择 DNS 账号")
+	}
+	if options.DNSAccount != "" {
+		if _, err := s.accountClient(ctx, options.DNSAccount); err != nil {
+			return nil, err
+		}
+	}
+	names, err := checkSite(site, domain, options.DNSAccount == "")
+	if err != nil || !options.Wildcard {
+		return names, err
+	}
+	wildcard := "*." + strings.TrimPrefix(domain, "www.")
+	for _, name := range names {
+		if name == wildcard {
+			return names, nil
+		}
+	}
+	return append(names, wildcard), nil
+}
+
 func checkSite(site Site, domain string, needHTTP bool) ([]string, error) {
 	if site.NginxMissing {
 		return nil, invalid("这台主机没有安装 Nginx")
@@ -359,7 +407,7 @@ func (s *Service) Request(ctx context.Context, hostID, domain string, options Op
 		s.release(id)
 		return Cert{}, err
 	}
-	names, err := checkSite(site, domain, true)
+	names, err := s.certNames(ctx, site, domain, options)
 	if err != nil {
 		s.release(id)
 		return Cert{}, err
@@ -370,6 +418,7 @@ func (s *Service) Request(ctx context.Context, hostID, domain string, options Op
 	}
 	cert.Names, cert.State, cert.Step, cert.LastError, cert.Warnings = names, "issuing", "准备", "", nil
 	cert.ForceHTTPS, cert.HSTS, cert.AutoRenew = options.ForceHTTPS, options.HSTS, options.AutoRenew
+	cert.DNSAccount, cert.Wildcard = options.DNSAccount, options.Wildcard
 	cert.LastAttempt, cert.UpdatedAt = stamp(s.now()), stamp(s.now())
 	if err := s.Store.Save(ctx, cert); err != nil {
 		s.release(id)
@@ -393,6 +442,7 @@ func (s *Service) step(ctx context.Context, cert *Cert, step string) {
 func (s *Service) issue(ctx context.Context, cert Cert, nginxVersion string, renewal bool) {
 	slug := slugOf(cert.Domain)
 	tokens := []string{}
+	removeDNS := func() {}
 	err := func() error {
 		s.step(ctx, &cert, "生成密钥")
 		script, err := csrScript(slug, cert.Names)
@@ -416,13 +466,25 @@ func (s *Service) issue(ctx context.Context, cert Cert, nginxVersion string, ren
 			return errors.New("主机生成的证书请求无效")
 		}
 		s.step(ctx, &cert, "验证域名")
-		publish := func(ctx context.Context, answers map[string]string) error {
-			for token := range answers {
-				tokens = append(tokens, token)
-			}
-			return s.publish(ctx, cert, answers)
+		method := "http-01"
+		if cert.DNSAccount != "" {
+			method = "dns-01"
 		}
-		chain, err := s.ACME(ctx, cert.Names, block.Bytes, publish)
+		publish := func(ctx context.Context, answers []Answer) error {
+			if method == "dns-01" {
+				s.step(ctx, &cert, "等待 DNS 记录生效")
+				cleanup, err := s.publishDNS(ctx, cert.DNSAccount, answers)
+				removeDNS = cleanup
+				return err
+			}
+			byToken := map[string]string{}
+			for _, answer := range answers {
+				tokens = append(tokens, answer.Token)
+				byToken[answer.Token] = answer.Value
+			}
+			return s.publish(ctx, cert, byToken)
+		}
+		chain, err := s.ACME(ctx, cert.Names, block.Bytes, method, publish)
 		if err != nil {
 			return err
 		}
@@ -443,6 +505,7 @@ func (s *Service) issue(ctx context.Context, cert Cert, nginxVersion string, ren
 		cert.RenewedAt, cert.WarnedAt = stamp(s.now()), ""
 		return nil
 	}()
+	removeDNS()
 	if len(tokens) > 0 {
 		cleanup, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		_, _ = s.run(cleanup, cert.HostID, cleanupChallengeScript(tokens), 30*time.Second)
@@ -470,6 +533,13 @@ func (s *Service) issue(ctx context.Context, cert Cert, nginxVersion string, ren
 	defer cancel()
 	if saveErr := s.Store.Save(saveCtx, cert); saveErr != nil {
 		log.Printf("site ssl: save %s: %v", cert.ID, saveErr)
+	}
+	if err == nil {
+		if latest, getErr := s.Store.Get(saveCtx, cert.ID); getErr == nil && len(latest.CopiedTo) > 0 {
+			syncCtx, cancelSync := context.WithTimeout(context.Background(), 5*time.Minute)
+			defer cancelSync()
+			s.syncCopies(syncCtx, latest)
+		}
 	}
 }
 
@@ -678,6 +748,7 @@ func (s *Service) Upload(ctx context.Context, hostID, domain, certPEM, keyPEM st
 	}
 	cert.Names = names
 	cert.ForceHTTPS, cert.HSTS, cert.AutoRenew = options.ForceHTTPS, options.HSTS, false
+	cert.DNSAccount, cert.Wildcard, cert.CopyOf = "", false, ""
 	if err := s.install(ctx, cert, site.NginxVersion, []byte(certPEM), []byte(keyPEM)); err != nil {
 		return Cert{}, err
 	}
@@ -705,6 +776,7 @@ func (s *Service) SetOptions(ctx context.Context, id string, options Options) (C
 		return Cert{}, ErrBusy
 	}
 	defer s.release(id)
+	options.DNSAccount, options.Wildcard = cert.DNSAccount, cert.Wildcard
 	if options.AutoRenew && cert.Source != "letsencrypt" {
 		options.AutoRenew = false
 	}
@@ -742,6 +814,9 @@ func (s *Service) Renew(ctx context.Context, id string) (Cert, error) {
 	if cert.Source == "upload" {
 		return Cert{}, invalid("上传的证书不能自动续期，请上传新证书")
 	}
+	if cert.Source == "copy" {
+		return Cert{}, invalid("这张证书复制自 %s，会在源证书续期后自动更新", cert.CopyOf)
+	}
 	return s.Request(ctx, cert.HostID, cert.Domain, cert.options())
 }
 
@@ -761,6 +836,13 @@ func (s *Service) Remove(ctx context.Context, id string) error {
 	defer s.release(id)
 	if _, err := s.run(ctx, cert.HostID, removeScript(slugOf(cert.Domain)), 60*time.Second); err != nil {
 		return err
+	}
+	// Copies keep working; they just stop following this certificate.
+	for _, copyID := range cert.CopiedTo {
+		if copyCert, err := s.Store.Get(ctx, copyID); err == nil && copyCert.CopyOf == id {
+			copyCert.CopyOf, copyCert.Source = "", "upload"
+			_ = s.Store.Save(ctx, copyCert)
+		}
 	}
 	return s.Store.Delete(ctx, id)
 }
@@ -843,7 +925,7 @@ func (s *Service) sweep(ctx context.Context) {
 				}
 				if err == nil {
 					var names []string
-					if names, err = checkSite(site, cert.Domain, true); err == nil {
+					if names, err = s.certNames(runCtx, site, cert.Domain, cert.options()); err == nil {
 						cert.Names, cert.State, cert.LastAttempt = names, "issuing", stamp(now)
 						_ = s.Store.Save(runCtx, cert)
 						s.issue(runCtx, cert, site.NginxVersion, true)
@@ -864,7 +946,7 @@ func (s *Service) sweep(ctx context.Context) {
 			if left <= 0 {
 				title = "证书已过期：" + cert.Domain
 			}
-			s.Notify("warning", title, fmt.Sprintf("主机：%s\n到期时间：%s\n来源：%s", s.hostName(cert.HostID), displayTime(cert.NotAfter), map[string]string{"upload": "手动上传，请上传新证书", "letsencrypt": "Let's Encrypt（未开启自动续期）"}[cert.Source]))
+			s.Notify("warning", title, fmt.Sprintf("主机：%s\n到期时间：%s\n来源：%s", s.hostName(cert.HostID), displayTime(cert.NotAfter), map[string]string{"upload": "手动上传，请上传新证书", "letsencrypt": "Let's Encrypt（未开启自动续期）", "copy": "复制自 " + cert.CopyOf + "，请检查源证书的续期"}[cert.Source]))
 			cert.WarnedAt = stamp(now)
 			_ = s.Store.Save(ctx, cert)
 		}
@@ -963,7 +1045,7 @@ func (s *Service) acmeClient(ctx context.Context) (*acme.Client, error) {
 }
 
 // letsEncrypt is the production Issuer.
-func (s *Service) letsEncrypt(ctx context.Context, names []string, csr []byte, publish func(context.Context, map[string]string) error) ([][]byte, error) {
+func (s *Service) letsEncrypt(ctx context.Context, names []string, csr []byte, method string, publish func(context.Context, []Answer) error) ([][]byte, error) {
 	client, err := s.acmeClient(ctx)
 	if err != nil {
 		return nil, err
@@ -972,7 +1054,7 @@ func (s *Service) letsEncrypt(ctx context.Context, names []string, csr []byte, p
 	if err != nil {
 		return nil, err
 	}
-	answers := map[string]string{}
+	answers := []Answer{}
 	type pending struct {
 		url       string
 		challenge *acme.Challenge
@@ -988,18 +1070,23 @@ func (s *Service) letsEncrypt(ctx context.Context, names []string, csr []byte, p
 		}
 		var challenge *acme.Challenge
 		for _, item := range authz.Challenges {
-			if item.Type == "http-01" {
+			if item.Type == method {
 				challenge = item
 			}
 		}
 		if challenge == nil {
-			return nil, errors.New("Let's Encrypt 没有提供 HTTP 验证方式")
+			return nil, fmt.Errorf("Let's Encrypt 没有为 %s 提供 %s 验证方式", authz.Identifier.Value, method)
 		}
-		answer, err := client.HTTP01ChallengeResponse(challenge.Token)
+		var answer string
+		if method == "dns-01" {
+			answer, err = client.DNS01ChallengeRecord(challenge.Token)
+		} else {
+			answer, err = client.HTTP01ChallengeResponse(challenge.Token)
+		}
 		if err != nil {
 			return nil, err
 		}
-		answers[challenge.Token] = answer
+		answers = append(answers, Answer{Name: authz.Identifier.Value, Token: challenge.Token, Value: answer})
 		waiting = append(waiting, pending{url, challenge})
 	}
 	if len(answers) > 0 {

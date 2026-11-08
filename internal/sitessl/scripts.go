@@ -146,7 +146,7 @@ func csrScript(slug string, names []string) (string, error) {
 	}
 	sans := make([]string, 0, len(names))
 	for _, name := range names {
-		if !validName(name) {
+		if !validName(strings.TrimPrefix(name, "*.")) {
 			return "", ErrInvalid
 		}
 		sans = append(sans, "DNS:"+name)

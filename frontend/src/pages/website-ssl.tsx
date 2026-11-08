@@ -2,7 +2,7 @@ import { useV8Query } from "@/hooks/use-v8-query";
 import { useWorkbenchVisible } from "@/layouts/workbench-context";
 import { uiLocale } from "@/lib/formatters";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, FileUp, Loader2, Lock, LockOpen, RefreshCw, ShieldCheck } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Copy, FileUp, Globe, Loader2, Lock, LockOpen, RefreshCw, ShieldCheck } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
@@ -12,13 +12,14 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { CopyCertDialog, DnsAccountsDialog, kindLabel, useDnsAccounts } from "@/pages/website-ssl-extras";
 
 export type SiteCert = {
   id: string;
   hostId: string;
   domain: string;
   names: string[];
-  source?: "letsencrypt" | "upload";
+  source?: "letsencrypt" | "upload" | "copy";
   state: "issuing" | "active" | "failed";
   step?: string;
   issuer?: string;
@@ -31,6 +32,10 @@ export type SiteCert = {
   lastAttempt?: string;
   renewedAt?: string;
   warnings?: string[];
+  dnsAccount?: string;
+  wildcard?: boolean;
+  copyOf?: string;
+  copiedTo?: string[];
 };
 
 type SiteState = { state: "enabled" | "disabled" | "missing"; nginxVersion?: string; nginxMissing?: boolean; names: string[]; port: number; https: boolean; certNotAfter?: string; certIssuer?: string };
@@ -39,6 +44,7 @@ type Options = { forceHttps: boolean; hsts: boolean; autoRenew: boolean };
 
 // The server reports the step by its Chinese name.
 const STEPS: [string, string][] = [["准备", "Prepare"], ["生成密钥", "Key"], ["验证域名", "Validate"], ["安装证书", "Install"]];
+const DNS_STEPS: [string, string][] = [["准备", "Prepare"], ["生成密钥", "Key"], ["验证域名", "Validate"], ["等待 DNS 记录生效", "DNS record"], ["安装证书", "Install"]];
 
 export function daysLeft(value?: string) {
   if (!value) return undefined;
@@ -109,6 +115,12 @@ export function SiteSslDialog({ hostId, domain, open, onOpenChange, onChanged }:
   const [mode, setMode] = useState<"acme" | "upload">("acme");
   const [upload, setUpload] = useState({ cert: "", key: "" });
   const [busy, setBusy] = useState("");
+  // "" validates over HTTP on port 80; otherwise the DNS account to use.
+  const [validation, setValidation] = useState("");
+  const [wildcard, setWildcard] = useState(false);
+  const [dnsOpen, setDnsOpen] = useState(false);
+  const [copyOpen, setCopyOpen] = useState(false);
+  const accounts = useDnsAccounts(open);
   const loaded = useRef(false);
 
   const inspect = useCallback(async () => {
@@ -120,6 +132,8 @@ export function SiteSslDialog({ hostId, domain, open, onOpenChange, onChanged }:
       if (response.cert && !loaded.current) {
         setOptions({ forceHttps: response.cert.forceHttps, hsts: response.cert.hsts, autoRenew: response.cert.autoRenew });
         if (response.cert.source === "upload") setMode("upload");
+        setValidation(response.cert.dnsAccount || "");
+        setWildcard(Boolean(response.cert.wildcard));
       }
       loaded.current = true;
     } catch (error) {
@@ -173,7 +187,7 @@ export function SiteSslDialog({ hostId, domain, open, onOpenChange, onChanged }:
   }
 
   const request = () => act("request", async () => {
-    const response = await v8Api.call<{ cert: SiteCert }>("POST", "/api/v8/site-ssl/request", { hostId, domain, ...options });
+    const response = await v8Api.call<{ cert: SiteCert }>("POST", "/api/v8/site-ssl/request", { hostId, domain, ...options, dnsAccount: validation, wildcard: Boolean(validation) && wildcard });
     setCert(response.cert);
   });
   const renew = () => cert && act("request", async () => {
@@ -194,8 +208,11 @@ export function SiteSslDialog({ hostId, domain, open, onOpenChange, onChanged }:
 
   const days = daysLeft(cert?.notAfter);
   const blocked = !site ? "" : site.nginxMissing ? tx("这台主机没有安装 Nginx。", "Nginx is not installed on this host.") : site.state !== "enabled" ? tx("网站未启用，请先在列表中启用网站。", "The site is disabled; enable it first.") : site.port === 443 ? tx("网站当前直接监听 443 端口，请先把监听端口改回 80。", "The site listens on 443 directly; change its port back to 80 first.") : "";
-  const acmeBlocked = blocked || (site && site.port !== 80 ? tx("Let's Encrypt 需要通过 80 端口验证域名，网站当前监听 {port}。请把端口改为 80，或改用上传证书。", "Let's Encrypt validates over port 80; this site listens on {port}. Change it to 80 or upload a certificate.", { port: site.port }) : "");
-  const stepIndex = cert?.step ? STEPS.findIndex(([zh]) => zh === cert.step) : -1;
+  const acmeBlocked = blocked || (site && site.port !== 80 && !validation ? tx("Let's Encrypt 需要通过 80 端口验证域名，网站当前监听 {port}。请把端口改为 80，或改用上传证书。", "Let's Encrypt validates over port 80; this site listens on {port}. Change it to 80 or upload a certificate.", { port: site.port }) : "");
+  const steps = cert?.dnsAccount ? DNS_STEPS : STEPS;
+  const stepIndex = cert?.step ? steps.findIndex(([zh]) => zh === cert.step) : -1;
+  // A renewal keeps its validation; changing it means a new request.
+  const validationChanged = Boolean(cert?.source === "letsencrypt" && ((cert.dnsAccount || "") !== validation || Boolean(cert.wildcard) !== (Boolean(validation) && wildcard)));
 
   return (
     <Dialog open={open} onOpenChange={(value) => !busy && onOpenChange(value)}>
@@ -209,20 +226,22 @@ export function SiteSslDialog({ hostId, domain, open, onOpenChange, onChanged }:
             {issuing ? (
               <div className="rounded-xl border bg-muted/30 p-4">
                 <p className="flex items-center gap-2 text-sm font-medium"><Loader2 className="h-4 w-4 animate-spin" />{tx("正在申请证书，通常需要 20–60 秒", "Requesting the certificate, usually 20–60 seconds")}</p>
-                <ol className="mt-3 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
-                  {STEPS.map(([step, stepEn], index) => <li key={step} className={cn("rounded-md border px-2 py-1.5 text-center", index < stepIndex ? "border-success/40 bg-success/10 text-success" : index === stepIndex ? "border-primary bg-primary/10 font-medium" : "text-muted-foreground")}>{tx(step, stepEn)}</li>)}
+                <ol className={cn("mt-3 grid grid-cols-2 gap-2 text-xs", steps.length > 4 ? "sm:grid-cols-5" : "sm:grid-cols-4")}>
+                  {steps.map(([step, stepEn], index) => <li key={step} className={cn("rounded-md border px-2 py-1.5 text-center", index < stepIndex ? "border-success/40 bg-success/10 text-success" : index === stepIndex ? "border-primary bg-primary/10 font-medium" : "text-muted-foreground")}>{tx(step, stepEn)}</li>)}
                 </ol>
               </div>
             ) : cert?.notAfter ? (
               <div className={cn("rounded-xl border p-4", (days ?? 0) < 0 ? "border-destructive/40 bg-destructive/5" : (days ?? 0) <= 14 ? "border-warning/40 bg-warning/10" : "border-success/40 bg-success/5")}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="flex items-center gap-2 font-medium"><CheckCircle2 className="h-4 w-4 text-success" />{site.https ? tx("HTTPS 已启用", "HTTPS is on") : tx("证书已记录，但主机上的 HTTPS 配置不存在", "Certificate recorded, but the host has no HTTPS config")}</p>
-                  <Badge variant="secondary">{cert.source === "upload" ? tx("手动上传", "Uploaded") : "Let's Encrypt"}</Badge>
+                  <Badge variant="secondary">{cert.source === "upload" ? tx("手动上传", "Uploaded") : cert.source === "copy" ? tx("复制的证书", "Copied") : cert.wildcard ? tx("Let's Encrypt 通配符", "Let's Encrypt wildcard") : "Let's Encrypt"}</Badge>
                 </div>
                 <dl className="mt-3 grid gap-x-6 gap-y-1.5 text-sm sm:grid-cols-2">
                   <div className="flex gap-2"><dt className="text-muted-foreground">{tx("到期", "Expires")}</dt><dd className="num">{dateText(cert.notAfter)}（{(days ?? 0) < 0 ? tx("已过期", "expired") : tx("剩余 {n} 天", "{n} days left", { n: days ?? 0 })}）</dd></div>
                   <div className="flex gap-2"><dt className="text-muted-foreground">{tx("颁发者", "Issuer")}</dt><dd>{cert.issuer || "—"}</dd></div>
                   <div className="flex gap-2 sm:col-span-2"><dt className="shrink-0 text-muted-foreground">{tx("域名", "Names")}</dt><dd className="break-all font-mono text-xs leading-5">{cert.names.join(", ")}</dd></div>
+                  {cert.source === "copy" && <div className="flex gap-2 sm:col-span-2"><dt className="text-muted-foreground">{tx("来源", "Source")}</dt><dd>{tx("复制自 {id}，源证书续期后自动同步", "Copy of {id}; updated when the source renews", { id: cert.copyOf || "" })}</dd></div>}
+                  {(cert.copiedTo?.length ?? 0) > 0 && <div className="flex gap-2 sm:col-span-2"><dt className="text-muted-foreground">{tx("副本", "Copies")}</dt><dd className="break-all font-mono text-xs leading-5">{cert.copiedTo?.join(", ")}</dd></div>}
                   {cert.source === "letsencrypt" && <div className="flex gap-2 sm:col-span-2"><dt className="text-muted-foreground">{tx("续期", "Renewal")}</dt><dd>{cert.autoRenew ? tx("到期前 30 天自动续期，失败会通知", "Renews 30 days before expiry; failures are notified") : tx("未开启自动续期", "Automatic renewal is off")}</dd></div>}
                 </dl>
               </div>
@@ -250,14 +269,29 @@ export function SiteSslDialog({ hostId, domain, open, onOpenChange, onChanged }:
 
             {mode === "acme" ? (
               <div className="space-y-3 rounded-xl border p-4 text-sm">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs text-muted-foreground">{tx("验证方式", "Validation")}</span>
+                  <select className="h-8 rounded-md border bg-background px-2 text-xs" value={validation} onChange={(event) => setValidation(event.target.value)} disabled={Boolean(busy) || issuing} aria-label={tx("验证方式", "Validation")}>
+                    <option value="">{tx("HTTP（网站 80 端口）", "HTTP (site on port 80)")}</option>
+                    {(accounts.data ?? []).map((account) => <option key={account.id} value={account.id}>{tx("DNS：", "DNS: ")}{account.name}（{kindLabel(account.kind)}）</option>)}
+                  </select>
+                  {validation && <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={wildcard} onChange={(event) => setWildcard(event.target.checked)} disabled={Boolean(busy) || issuing} />{tx("同时申请通配符 *.{d}", "Also cover *.{d}", { d: domain.replace(/^www\./, "") })}</label>}
+                  <Button size="sm" variant="ghost" className="h-8 px-2 text-xs" onClick={() => setDnsOpen(true)}><Globe className="h-3.5 w-3.5" />{tx("管理 DNS 账号", "DNS accounts")}</Button>
+                </div>
                 <ul className="list-disc space-y-1 pl-5 text-xs text-muted-foreground">
-                  <li>{tx("域名 {names} 需要已解析到这台服务器的公网 IP。", "{names} must resolve to this server's public IP.", { names: (site.names.length ? site.names : [domain]).join("、") })}</li>
-                  <li>{tx("云服务器安全组和防火墙需要放行 80 和 443 端口。", "The cloud security group and firewall must allow ports 80 and 443.")}</li>
-                  <li>{tx("申请前会先自检域名能否访问到这台服务器，不通过不会提交给 Let's Encrypt，避免触发频率限制。申请即表示同意 Let's Encrypt 订户协议。", "Reachability is checked first, so a failing domain never reaches Let's Encrypt's rate limits. Requesting means you accept the Let's Encrypt Subscriber Agreement.")}</li>
+                  {validation ? <>
+                    <li>{tx("通过 DNS 服务商 API 添加 _acme-challenge TXT 记录完成验证，签发后自动删除；网站不需要开放 80 端口。", "Validation adds an _acme-challenge TXT record through the provider's API and removes it afterwards; the site does not need port 80.")}</li>
+                    <li>{tx("域名需托管在所选账号下。等待记录生效通常需要 10 秒到 2 分钟。", "The domain must be hosted in the chosen account. The record usually takes 10 seconds to 2 minutes to appear.")}</li>
+                  </> : <>
+                    <li>{tx("域名 {names} 需要已解析到这台服务器的公网 IP。", "{names} must resolve to this server's public IP.", { names: (site.names.length ? site.names : [domain]).join("、") })}</li>
+                    <li>{tx("云服务器安全组和防火墙需要放行 80 和 443 端口。", "The cloud security group and firewall must allow ports 80 and 443.")}</li>
+                    <li>{tx("申请前会先自检域名能否访问到这台服务器，不通过不会提交给 Let's Encrypt，避免触发频率限制。", "Reachability is checked first, so a failing domain never reaches Let's Encrypt's rate limits.")}</li>
+                  </>}
+                  <li>{tx("申请即表示同意 Let's Encrypt 订户协议。", "Requesting means you accept the Let's Encrypt Subscriber Agreement.")}</li>
                 </ul>
                 {acmeBlocked && <p className="text-xs text-destructive">{acmeBlocked}</p>}
                 <div className="flex justify-end">
-                  {cert?.source === "letsencrypt" && cert.notAfter ? (
+                  {cert?.source === "letsencrypt" && cert.notAfter && !validationChanged ? (
                     <Button onClick={() => void renew()} disabled={Boolean(busy) || issuing || Boolean(acmeBlocked)}>{busy === "request" ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}{tx("立即续期", "Renew now")}</Button>
                   ) : (
                     <Button onClick={() => void request()} disabled={Boolean(busy) || issuing || Boolean(acmeBlocked)}>{busy === "request" || issuing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Lock className="h-4 w-4" />}{cert?.notAfter ? tx("改用 Let's Encrypt", "Switch to Let's Encrypt") : tx("申请并启用 HTTPS", "Request and enable HTTPS")}</Button>
@@ -283,13 +317,18 @@ export function SiteSslDialog({ hostId, domain, open, onOpenChange, onChanged }:
 
             {cert && !issuing && (
               <div className="flex items-center justify-between border-t pt-3">
-                <Button variant="ghost" size="sm" onClick={() => void inspect()} disabled={Boolean(busy)}><RefreshCw className="h-4 w-4" />{tx("重新检测", "Re-check")}</Button>
+                <div className="flex gap-1">
+                  <Button variant="ghost" size="sm" onClick={() => void inspect()} disabled={Boolean(busy)}><RefreshCw className="h-4 w-4" />{tx("重新检测", "Re-check")}</Button>
+                  {cert.notAfter && cert.source !== "copy" && <Button variant="ghost" size="sm" onClick={() => setCopyOpen(true)} disabled={Boolean(busy)}><Copy className="h-4 w-4" />{tx("部署到其他网站", "Deploy to other sites")}</Button>}
+                </div>
                 <Button variant="ghost" size="sm" className="text-destructive hover:text-destructive" onClick={() => void remove()} disabled={Boolean(busy)}>{busy === "remove" && <Loader2 className="h-4 w-4 animate-spin" />}{tx("关闭 HTTPS", "Turn off HTTPS")}</Button>
               </div>
             )}
           </div>
         )}
         {confirmDialog}
+        <DnsAccountsDialog open={dnsOpen} onOpenChange={setDnsOpen} onChanged={() => accounts.reload()} />
+        {copyOpen && cert && <CopyCertDialog cert={cert} open onOpenChange={setCopyOpen} onDone={() => void inspect()} />}
       </DialogContent>
     </Dialog>
   );

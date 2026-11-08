@@ -123,6 +123,8 @@ type Run struct {
 	Finished   int64  `json:"finished,omitempty"`
 	Error      string `json:"error,omitempty"`
 	Log        string `json:"log,omitempty"`
+	// AppName is filled in only by Recent.
+	AppName string `json:"appName,omitempty"`
 }
 
 // Service manages apps and runs them.
@@ -609,7 +611,7 @@ func (s *Service) Recent(ctx context.Context, hostID string, since int64) ([]Run
 		runs, _ := s.loadRuns(ctx, app.ID)
 		for _, run := range runs {
 			if run.Started >= since && run.Finished > 0 {
-				run.Log = ""
+				run.Log, run.AppName = "", app.Name
 				out = append(out, run)
 			}
 		}

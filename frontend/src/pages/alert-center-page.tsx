@@ -28,6 +28,7 @@ import { bilingualText } from "@/pages/task-format";
 import { useHostMeta } from "@/components/host-groups";
 import { AlertStats } from "@/pages/alert-stats";
 import { PostmortemDialog } from "@/pages/alert-postmortem";
+import { releaseBefore, type DeployRun } from "@/pages/git-deploy";
 
 type Tx = (zh: string, en: string, values?: Record<string, string | number>) => string;
 type HostOption = { id: string; name?: string; address?: string };
@@ -148,6 +149,8 @@ function EventsTab({ tx, refresh, reload, hosts, hostName, onNavigate, onSilence
   const silences = useV8Query<V8AlertCenterSilences>((signal) => v8Api.call("GET", "/api/v8/alert-center/silences", undefined, { signal }), [refresh], { passSignal: true, dedupKey: "alert-silences" });
   const summary = events.data?.summary;
   const items = (events.data?.events || []) as AlertEvent[];
+  // Git deploys of the last week, to mark alerts that followed a release.
+  const deploys = useV8Query<DeployRun[]>((signal) => v8Api.call<{ runs: DeployRun[] }>("GET", `/api/v8/git-deploy/recent?since=${Math.floor(Date.now() / 1000) - 7 * 86400}`, undefined, { signal }).then((response) => response.runs ?? []), [refresh], { enabled: isAdmin, passSignal: true, dedupKey: "git-deploy-recent" });
 
   async function endMaintenance(hostId: string) {
     try {
@@ -210,7 +213,7 @@ function EventsTab({ tx, refresh, reload, hosts, hostName, onNavigate, onSilence
         {items.length ? <ul className="divide-y rounded-xl border">{items.map((event) => <li key={event.id} className="px-3 py-2.5">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <button type="button" className="min-w-0 flex-1 basis-72 text-left" onClick={() => setOpen(open === event.id ? "" : event.id)} aria-expanded={open === event.id}>
-              <div className="flex flex-wrap items-center gap-2">{levelBadge(event.level, tx)}{stateBadge(event, tx)}{event.source === "incident" && <Layers className="h-4 w-4 shrink-0 text-primary" aria-hidden />}<span className="truncate font-medium">{bilingualText(event.title)}</span>{event.count > 1 && event.source !== "incident" && <Badge variant="secondary">×{event.count}</Badge>}{remediationBadge(event.remediation, tx)}{event.escalatedAt && <Badge variant="danger" title={formatTimestamp(event.escalatedAt)}>{tx("已升级", "Escalated")}</Badge>}</div>
+              <div className="flex flex-wrap items-center gap-2">{levelBadge(event.level, tx)}{stateBadge(event, tx)}{event.source === "incident" && <Layers className="h-4 w-4 shrink-0 text-primary" aria-hidden />}<span className="truncate font-medium">{bilingualText(event.title)}</span>{event.count > 1 && event.source !== "incident" && <Badge variant="secondary">×{event.count}</Badge>}{remediationBadge(event.remediation, tx)}{event.escalatedAt && <Badge variant="danger" title={formatTimestamp(event.escalatedAt)}>{tx("已升级", "Escalated")}</Badge>}{(() => { const release = releaseBefore(event, deploys.data || []); return release ? <Badge variant="outline" className="border-amber-500/40 text-amber-600 dark:text-amber-400" title={`${release.appName || ""} ${release.commit || ""} ${release.message || ""} · ${formatTimestamp(new Date((release.finished || 0) * 1000).toISOString())}`}>{tx("可能由发布引起", "May follow a release")}</Badge> : null; })()}</div>
               <p className="mt-0.5 truncate text-xs text-muted-foreground">{event.source === "incident" ? tx("关联事件 · {n} 条告警合并通知", "Incident · {n} alerts notified as one", { n: event.members?.length || event.count }) : sourceLabel(event.source, tx)}{event.hostId ? ` · ${hostName(event.hostId)}` : ""} · {tx("首次", "first")} {formatTimestamp(event.firstAt)} · {tx("最近", "last")} {formatTimestamp(event.lastAt)}{event.silenced ? ` · ${tx("静默", "silence")}: ${event.silenced}` : ""}</p>
             </button>
             <div className="flex flex-wrap gap-1">

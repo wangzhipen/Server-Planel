@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils";
 /* Deploy from Git: clone → build → switch "current" → deploy → health
    check, rolling back on failure; push webhooks; versioned variables. */
 
-export type DeployRun = { id: string; appId: string; hostId: string; trigger: string; user: string; status: string; commit?: string; message?: string; release?: string; rolledTo?: string; envVersion: number; started: number; finished?: number; error?: string; log?: string };
+export type DeployRun = { id: string; appId: string; hostId: string; trigger: string; user: string; status: string; commit?: string; message?: string; release?: string; rolledTo?: string; envVersion: number; started: number; finished?: number; error?: string; log?: string; appName?: string };
 export type DeployApp = { id: string; name: string; hostId: string; repo: string; branch: string; dir: string; build: string; deploy: string; healthUrl: string; healthSeconds: number; keep: number; envVersion: number; webhookPath: string; lastRun?: DeployRun };
 type Release = { name: string; current: boolean; commit?: string };
 type MaskedVar = { key: string; value: string; secret: boolean };
@@ -49,6 +49,17 @@ export function envPayload(rows: EnvRow[]) {
 
 export function rowsFromVars(vars: MaskedVar[]): EnvRow[] {
   return vars.map((item) => ({ key: item.key, value: item.secret ? MASK : item.value, secret: item.secret, keep: item.secret }));
+}
+
+/** The deploy that finished on the alert's host within the 10 minutes
+    before the alert first fired, if any (the most recent one). */
+export function releaseBefore(alert: { hostId?: string; firstAt: string; source: string }, runs: DeployRun[]): DeployRun | undefined {
+  if (!alert.hostId || alert.source === "deploy") return undefined;
+  const fired = Date.parse(alert.firstAt) / 1000;
+  if (!Number.isFinite(fired)) return undefined;
+  return runs
+    .filter((run) => run.hostId === alert.hostId && run.finished && run.finished <= fired && fired - run.finished <= 600)
+    .sort((a, b) => (b.finished || 0) - (a.finished || 0))[0];
 }
 
 /** A Unix time in seconds, formatted. */
