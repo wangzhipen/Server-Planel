@@ -58,7 +58,92 @@ routes:
     path: /api/v8/software/tasks/{taskId}/events
     response: V8SoftwareTaskEvents
     permission: authenticated
+  - name: software.host.updates
+    method: GET
+    path: /api/v8/hosts/{hostId}/software/updates
+    response: V8HostSoftUpdates
+    permission: admin
+  - name: software.host.upgrade
+    method: POST
+    path: /api/v8/hosts/{hostId}/software/upgrade
+    request: V8HostSoftUpgrade
+    response: V8HostSoftOutput
+    permission: admin
+  - name: software.host.history
+    method: GET
+    path: /api/v8/hosts/{hostId}/software/history
+    response: V8HostSoftItems
+    permission: admin
+  - name: software.host.rollback
+    method: POST
+    path: /api/v8/hosts/{hostId}/software/rollback
+    request: V8HostSoftRollback
+    response: V8HostSoftOutput
+    permission: admin
+  - name: software.host.runtimes
+    method: GET
+    path: /api/v8/hosts/{hostId}/software/runtimes
+    response: V8HostSoftItems
+    permission: admin
+  - name: software.host.runtimes.switch
+    method: POST
+    path: /api/v8/hosts/{hostId}/software/runtimes
+    request: V8HostSoftRuntimeSwitch
+    response: V8HostSoftItems
+    permission: admin
+  - name: software.host.configs
+    method: GET
+    path: /api/v8/hosts/{hostId}/software/configs
+    response: V8HostSoftItems
+    permission: admin
+  - name: software.host.config
+    method: GET
+    path: /api/v8/hosts/{hostId}/software/configs/{configId}
+    response: V8HostSoftConfig
+    permission: admin
+  - name: software.host.config.save
+    method: PUT
+    path: /api/v8/hosts/{hostId}/software/configs/{configId}
+    request: V8HostSoftConfigSave
+    response: V8HostSoftConfigResult
+    permission: admin
 schema:
+  V8HostSoftUpdates:
+    fields:
+      success: boolean
+      updates: object
+  V8HostSoftUpgrade:
+    fields:
+      packages: string[]?
+      all: boolean?
+  V8HostSoftOutput:
+    fields:
+      success: boolean
+      output: string
+  V8HostSoftItems:
+    fields:
+      success: boolean
+      items: object[]
+  V8HostSoftRollback:
+    fields:
+      name: string
+      version: string
+  V8HostSoftRuntimeSwitch:
+    fields:
+      name: string
+      path: string?
+  V8HostSoftConfig:
+    fields:
+      success: boolean
+      file: object
+  V8HostSoftConfigSave:
+    fields:
+      content: string
+      apply: boolean?
+  V8HostSoftConfigResult:
+    fields:
+      success: boolean
+      result: object
   V8SoftwareCatalog:
     fields:
       success: boolean

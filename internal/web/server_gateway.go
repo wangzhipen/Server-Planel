@@ -330,6 +330,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterPanelBackupRoutes(gateway.API(), &v8api.PanelBackupHandler{Store: panelbackup.Store{Dir: os.Getenv("PANEL_BACKUP_DIR")}, Smoke: s.services.Smoke, Audit: s.services.Audit, Logs: s.services.PanelLog})
 	v8api.RegisterDesktopAccountRoutes(gateway.API(), v8api.NewDesktopAccountsHandler(s.services.DesktopAccounts, s.services.Audit))
 	v8api.RegisterSiteSSLRoutes(gateway.API(), v8api.NewSiteSSLHandler(s.services.SiteSSL, s.services.Audit))
+	v8api.RegisterHostSoftRoutes(gateway.API(), v8api.NewHostSoftHandler(newHostSoft(s.services.HostExec), s.services.Audit))
 	v8api.RegisterCronLogRoutes(gateway.API(), v8api.NewCronLogHandler(s.services.CronLogs, s.services.Audit, s.services.DockerStats))
 	// Registered without the command channel too (they answer 503), so every
 	// contract route is served.

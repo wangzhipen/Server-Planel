@@ -1,0 +1,238 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/api/generated"
+	"github.com/dapenginfo/server-panel-v4/internal/audit"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/hostsoft"
+	"github.com/dapenginfo/server-panel-v4/internal/server"
+	"github.com/gin-gonic/gin"
+)
+
+// HostSoftHandler serves package updates and rollback, runtime versions and
+// configuration files on a host. Every route is for admins.
+type HostSoftHandler struct {
+	service *hostsoft.Service
+	audit   *audit.Service
+}
+
+func NewHostSoftHandler(service *hostsoft.Service, auditService *audit.Service) *HostSoftHandler {
+	return &HostSoftHandler{service: service, audit: auditService}
+}
+
+func RegisterHostSoftRoutes(group *gin.RouterGroup, handler *HostSoftHandler) {
+	group.GET(generated.GinPath("software.host.updates"), handler.Updates)
+	group.POST(generated.GinPath("software.host.upgrade"), handler.Upgrade)
+	group.GET(generated.GinPath("software.host.history"), handler.History)
+	group.POST(generated.GinPath("software.host.rollback"), handler.Rollback)
+	group.GET(generated.GinPath("software.host.runtimes"), handler.Runtimes)
+	group.POST(generated.GinPath("software.host.runtimes.switch"), handler.SwitchRuntime)
+	group.GET(generated.GinPath("software.host.configs"), handler.Configs)
+	group.GET(generated.GinPath("software.host.config"), handler.Config)
+	group.PUT(generated.GinPath("software.host.config.save"), handler.SaveConfig)
+}
+
+func (h *HostSoftHandler) ready(c *gin.Context) (server.Principal, hosts.User, bool) {
+	principal, ok := server.CurrentPrincipal(c)
+	if !ok {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"success": false, "message": "authentication required"})
+		return server.Principal{}, hosts.User{}, false
+	}
+	if principal.Role != "admin" {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "admin access required"})
+		return server.Principal{}, hosts.User{}, false
+	}
+	if h == nil || h.service == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "software management is unavailable"})
+		return server.Principal{}, hosts.User{}, false
+	}
+	return principal, hosts.User{ID: principal.ID, Role: principal.Role}, true
+}
+
+func (h *HostSoftHandler) record(c *gin.Context, principal server.Principal, action, target string, err error) {
+	outcome := "success"
+	if err != nil {
+		outcome = "failure"
+	}
+	audit.RecordBestEffort(c.Request.Context(), h.audit, audit.Event{UserID: principal.ID, Username: principal.Username, Role: principal.Role, Action: action, HostID: c.Param("hostId"), Target: target, Outcome: outcome})
+}
+
+func writeHostSoftError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, hostsoft.ErrInvalid):
+		message := err.Error()
+		if _, reason, ok := strings.Cut(message, ": "); ok {
+			message = reason
+		}
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": message})
+	case errors.Is(err, hostsoft.ErrUnsupported):
+		c.JSON(http.StatusConflict, gin.H{"success": false, "message": err.Error()})
+	case errors.Is(err, hosts.ErrDenied):
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "host access denied"})
+	case errors.Is(err, context.DeadlineExceeded):
+		c.JSON(http.StatusGatewayTimeout, gin.H{"success": false, "message": "主机执行超时"})
+	default:
+		c.JSON(http.StatusBadGateway, gin.H{"success": false, "message": err.Error()})
+	}
+}
+
+func (h *HostSoftHandler) Updates(c *gin.Context) {
+	if _, user, ok := h.ready(c); ok {
+		result, err := h.service.Updates(c.Request.Context(), user, c.Param("hostId"))
+		if err != nil {
+			writeHostSoftError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"success": true, "updates": result})
+	}
+}
+
+func (h *HostSoftHandler) Upgrade(c *gin.Context) {
+	principal, user, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		Packages []string `json:"packages"`
+		All      bool     `json:"all"`
+	}
+	if c.ShouldBindJSON(&input) != nil || (len(input.Packages) == 0 && !input.All) {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "choose packages, or all"})
+		return
+	}
+	if input.All {
+		input.Packages = nil
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 11*time.Minute)
+	defer cancel()
+	output, err := h.service.Upgrade(ctx, user, c.Param("hostId"), input.Packages)
+	target := strings.Join(input.Packages, " ")
+	if input.All {
+		target = "all"
+	}
+	h.record(c, principal, "software.host.upgrade", target, err)
+	if err != nil {
+		writeHostSoftError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "output": output})
+}
+
+func (h *HostSoftHandler) History(c *gin.Context) {
+	if _, user, ok := h.ready(c); ok {
+		items, err := h.service.History(c.Request.Context(), user, c.Param("hostId"))
+		if err != nil {
+			writeHostSoftError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"success": true, "items": items})
+	}
+}
+
+func (h *HostSoftHandler) Rollback(c *gin.Context) {
+	principal, user, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		Name    string `json:"name"`
+		Version string `json:"version"`
+	}
+	if c.ShouldBindJSON(&input) != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 11*time.Minute)
+	defer cancel()
+	output, err := h.service.Rollback(ctx, user, c.Param("hostId"), input.Name, input.Version)
+	h.record(c, principal, "software.host.rollback", input.Name+" "+input.Version, err)
+	if err != nil {
+		writeHostSoftError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "output": output})
+}
+
+func (h *HostSoftHandler) Runtimes(c *gin.Context) {
+	if _, user, ok := h.ready(c); ok {
+		items, err := h.service.Runtimes(c.Request.Context(), user, c.Param("hostId"))
+		if err != nil {
+			writeHostSoftError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"success": true, "items": items})
+	}
+}
+
+func (h *HostSoftHandler) SwitchRuntime(c *gin.Context) {
+	principal, user, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		Name string `json:"name"`
+		Path string `json:"path"`
+	}
+	if c.ShouldBindJSON(&input) != nil || input.Name == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
+		return
+	}
+	items, err := h.service.SwitchRuntime(c.Request.Context(), user, c.Param("hostId"), input.Name, input.Path)
+	h.record(c, principal, "software.host.runtime", input.Name+" "+input.Path, err)
+	if err != nil {
+		writeHostSoftError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "items": items})
+}
+
+func (h *HostSoftHandler) Configs(c *gin.Context) {
+	if _, user, ok := h.ready(c); ok {
+		items, err := h.service.ListConfigs(c.Request.Context(), user, c.Param("hostId"))
+		if err != nil {
+			writeHostSoftError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"success": true, "items": items})
+	}
+}
+
+func (h *HostSoftHandler) Config(c *gin.Context) {
+	if _, user, ok := h.ready(c); ok {
+		file, err := h.service.ReadConfig(c.Request.Context(), user, c.Param("hostId"), c.Param("configId"), c.Query("backup"))
+		if err != nil {
+			writeHostSoftError(c, err)
+			return
+		}
+		c.Header("Cache-Control", "no-store")
+		c.JSON(http.StatusOK, gin.H{"success": true, "file": file})
+	}
+}
+
+func (h *HostSoftHandler) SaveConfig(c *gin.Context) {
+	principal, user, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		Content string `json:"content"`
+		Apply   bool   `json:"apply"`
+	}
+	if c.ShouldBindJSON(&input) != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
+		return
+	}
+	result, err := h.service.SaveConfig(c.Request.Context(), user, c.Param("hostId"), c.Param("configId"), input.Content, input.Apply)
+	h.record(c, principal, "software.host.config", c.Param("configId"), err)
+	if err != nil {
+		writeHostSoftError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "result": result})
+}

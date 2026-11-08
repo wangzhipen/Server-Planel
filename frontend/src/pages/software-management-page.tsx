@@ -19,6 +19,7 @@ import { useTaskPolling } from "@/hooks/use-task-polling";
 import { useAppStore } from "@/stores/app-store";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SoftwareMarket } from "@/pages/software-market";
+import { ConfigFiles, PackageUpdates, RuntimeVersions } from "@/pages/software-host-tools";
 import { useI18n, localize } from "@/i18n";
 import { statusLabel } from "@/i18n/status";
 import { errorMessage, responseError } from "@/errors";
@@ -406,7 +407,17 @@ export function SoftwareManagementPage({
         <TabsList>
           <TabsTrigger value="market"><Store className="h-4 w-4" />{localize("软件市场", "Software market")}</TabsTrigger>
           <TabsTrigger value="classic"><Package className="h-4 w-4" />{localize("系统软件包", "System packages")}</TabsTrigger>
+          {isAdmin && host.hostId && <>
+            <TabsTrigger value="updates">{localize("更新与回滚", "Updates and rollback")}</TabsTrigger>
+            <TabsTrigger value="runtimes">{localize("运行环境版本", "Runtime versions")}</TabsTrigger>
+            <TabsTrigger value="configs">{localize("配置文件", "Config files")}</TabsTrigger>
+          </>}
         </TabsList>
+        {isAdmin && host.hostId && <>
+          <TabsContent value="updates"><PackageUpdates key={host.hostId} hostId={host.hostId} /></TabsContent>
+          <TabsContent value="runtimes"><RuntimeVersions key={host.hostId} hostId={host.hostId} /></TabsContent>
+          <TabsContent value="configs"><ConfigFiles key={host.hostId} hostId={host.hostId} /></TabsContent>
+        </>}
         <TabsContent value="market">
           {/* The market runs its own per-host compatibility check, so the
               classic package-manager capability does not gate it. */}
