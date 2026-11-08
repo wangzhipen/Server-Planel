@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { rootCausePrompt, type Evidence } from "@/pages/alert-root-cause";
+import { evidenceTitle, rootCausePrompt, type Evidence } from "@/pages/alert-root-cause";
 
 describe("root cause prompt", () => {
   it("cites every piece of evidence by ID", () => {
@@ -12,5 +12,12 @@ describe("root cause prompt", () => {
     expect(prompt).toContain("[E2]");
     expect(prompt).toContain("82%");
     expect(prompt).toContain("web01");
+  });
+});
+
+describe("evidence titles", () => {
+  it("names audit codes", () => {
+    expect(evidenceTitle({ id: "E1", kind: "change", title: "变更：runbook.exec", titleEn: "Change: runbook.exec", score: 0.9 })).not.toContain("runbook.exec");
+    expect(evidenceTitle({ id: "E2", kind: "change", title: "变更：nginx 配置", titleEn: "Change: edited nginx.conf here", score: 0.9 })).toContain("nginx");
   });
 });

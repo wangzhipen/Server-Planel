@@ -15,6 +15,7 @@ import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, Dia
 import { Pager } from "@/components/ui/pager";
 import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
+import { auditActionLabel } from "@/pages/audit-format";
 import { formatTimestamp } from "@/lib/formatters";
 import { askAI, askPrompts } from "@/lib/ask-ai";
 import { RootCausePanel } from "@/pages/alert-root-cause";
@@ -252,7 +253,8 @@ type TimelineItem = { at: string; kind: "alert" | "related" | "resolved" | "chan
 function EventTimeline({ event, tx, hostName }: { event: V8AlertCenterEvent; tx: Tx; hostName: (id?: string) => string }) {
   const { t } = useI18n();
   const result = useV8Query<{ timeline: TimelineItem[]; related: number; changes: number }>((signal) => v8Api.call("GET", `/api/v8/alert-center/events/${encodeURIComponent(event.id)}/context`, undefined, { signal }), [event.id], { passSignal: true, dedupKey: `alert-context-${event.id}` });
-  const timeline = result.data?.timeline || [];
+  // Changes come as audit codes (runbook.exec); show their names.
+  const timeline = (result.data?.timeline || []).map((item) => (item.kind === "change" && /^[a-z0-9_]+(\.[a-z0-9_-]+)+$/.test(item.title) ? { ...item, title: auditActionLabel(item.title) } : item));
   const kindLabel = (kind: TimelineItem["kind"]) => ({ alert: tx("本告警", "This alert"), related: tx("相关告警", "Related alert"), resolved: tx("恢复", "Resolved"), change: tx("变更", "Change") })[kind];
   const [report, setReport] = useState(false);
   function postmortem() {

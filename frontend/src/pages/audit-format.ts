@@ -28,9 +28,17 @@ const areas: Record<string, Pair> = {
   transfer: ["文件传输", "Transfer"],
   ws: ["实时连接", "Live connection"],
   api: ["接口请求", "API request"],
+  runbook: ["运行手册", "Runbook"],
+  database: ["数据库", "Database"],
+  redis: ["Redis", "Redis"],
+  notifications: ["通知", "Notifications"],
+  k8s: ["Kubernetes", "Kubernetes"],
+  firewall: ["防火墙", "Firewall"],
+  alert: ["告警", "Alerts"],
 };
 
 const verbs: Record<string, Pair> = {
+  exec: ["执行", "run"], sql: ["执行 SQL", "run SQL"], rollback: ["回滚", "roll back"], resend: ["重新发送", "resend"],
   create: ["创建", "create"], delete: ["删除", "delete"], remove: ["删除", "remove"], update: ["修改", "update"], save: ["保存", "save"],
   start: ["启动", "start"], stop: ["停止", "stop"], restart: ["重启", "restart"], run: ["立即执行", "run now"],
   enable: ["启用", "enable"], disable: ["停用", "disable"], install: ["安装", "install"], uninstall: ["卸载", "uninstall"], upgrade: ["升级", "upgrade"],
