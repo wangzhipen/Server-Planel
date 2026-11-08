@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Loader2, Plus, Trash2 } from "lucide-react";
+import { Activity, Loader2, Plus, Trash2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
@@ -9,7 +9,18 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { cn } from "@/lib/utils";
 
 type Redirect = { target: string; code: number; keepPath: boolean };
-type Settings = { aliases: string[]; redirect?: Redirect; allow: string[]; deny: string[]; authUsers: string[] };
+type UpstreamServer = { address: string; weight?: number; backup?: boolean };
+type Upstream = { method: string; servers: UpstreamServer[]; original?: string };
+type Health = { address: string; status: number; seconds: number; error?: string };
+type Settings = { aliases: string[]; redirect?: Redirect; allow: string[]; deny: string[]; authUsers: string[]; waf?: string[]; upstream?: Upstream; proxy?: boolean };
+
+const WAF_RULES: Array<[string, [string, string], [string, string]]> = [
+  ["sqli", ["SQL 注入", "SQL injection"], ["拦截查询参数里的 union select、sleep()、' or '1'='1 等", "Blocks union select, sleep(), ' or '1'='1 and the like in query strings"]],
+  ["xss", ["跨站脚本（XSS）", "Cross-site scripting"], ["拦截参数里的 <script>、javascript:、onerror= 等", "Blocks <script>, javascript: and onerror= in query strings"]],
+  ["traversal", ["目录穿越与敏感文件", "Path traversal and private files"], ["拦截 ../、/etc/passwd，禁止访问 .git、.env、备份和 .sql 文件", "Blocks ../ and /etc/passwd; denies .git, .env, backups and .sql files"]],
+  ["scanners", ["扫描器", "Scanners"], ["拦截 sqlmap、nikto、masscan、wpscan 等工具的请求", "Blocks sqlmap, nikto, masscan, wpscan and similar tools"]],
+  ["methods", ["只允许常用请求方法", "Common methods only"], ["GET、HEAD、POST、PUT、PATCH、DELETE、OPTIONS 以外返回 405", "Anything but GET, HEAD, POST, PUT, PATCH, DELETE and OPTIONS gets 405"]],
+];
 type AuthRow = { user: string; password: string; stored: boolean };
 
 const inputClass = "h-9 w-full rounded-lg border bg-background px-3 text-sm";
@@ -22,7 +33,13 @@ function lines(text: string) {
 export function SiteSettingsDialog({ hostId, domain, open, onOpenChange, onSaved }: { hostId: string; domain: string; open: boolean; onOpenChange: (open: boolean) => void; onSaved?: () => void }) {
   const { t, tx } = useI18n();
   const { toast } = useToast();
-  const [tab, setTab] = useState<"aliases" | "redirect" | "access">("aliases");
+  const [tab, setTab] = useState<"aliases" | "redirect" | "access" | "waf" | "balance">("aliases");
+  const [waf, setWaf] = useState<string[]>([]);
+  const [proxy, setProxy] = useState(false);
+  const [balanceOn, setBalanceOn] = useState(false);
+  const [upstream, setUpstream] = useState<Upstream>({ method: "", servers: [] });
+  const [health, setHealth] = useState<Health[] | null>(null);
+  const [checking, setChecking] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -44,6 +61,11 @@ export function SiteSettingsDialog({ hostId, domain, open, onOpenChange, onSaved
       setAllow((settings.allow || []).join("\n"));
       setDeny((settings.deny || []).join("\n"));
       setAuth((settings.authUsers || []).map((user) => ({ user, password: "", stored: true })));
+      setWaf(settings.waf || []);
+      setProxy(Boolean(settings.proxy));
+      setBalanceOn(Boolean(settings.upstream));
+      setUpstream(settings.upstream || { method: "", servers: [{ address: "", weight: 1 }, { address: "", weight: 1 }] });
+      setHealth(null);
       setLoaded(true);
     }).catch((error) => setLoadError(errorMessage(error, t)));
   }, [open, hostId, domain, t]);
@@ -59,6 +81,8 @@ export function SiteSettingsDialog({ hostId, domain, open, onOpenChange, onSaved
         allow: lines(allow),
         deny: lines(deny),
         auth: auth.filter((row) => row.user.trim()).map((row) => ({ user: row.user.trim(), password: row.password })),
+        waf,
+        upstream: balanceOn ? { method: upstream.method, servers: upstream.servers.filter((server) => server.address.trim()) } : null,
       });
       toast(tx("网站设置已生效", "Site settings applied"), tx("Nginx 配置校验通过并已重载", "Nginx config checked and reloaded"));
       onSaved?.();
@@ -75,7 +99,23 @@ export function SiteSettingsDialog({ hostId, domain, open, onOpenChange, onSaved
     ["aliases", ["域名别名", "Aliases"], lines(aliases).length],
     ["redirect", ["重定向", "Redirect"], redirectOn ? 1 : 0],
     ["access", ["访问控制", "Access"], allowCount + lines(deny).length + auth.length],
+    ["waf", ["防护", "Protection"], waf.length],
+    ...(proxy ? [["balance", ["负载均衡", "Load balancing"], balanceOn ? upstream.servers.filter((server) => server.address.trim()).length : 0] as [typeof tab, [string, string], number]] : []),
   ];
+  const setServer = (index: number, change: Partial<UpstreamServer>) => setUpstream((current) => ({ ...current, servers: current.servers.map((server, i) => (i === index ? { ...server, ...change } : server)) }));
+  const backends = upstream.servers.filter((server) => server.address.trim());
+  const balanceInvalid = balanceOn && (!backends.some((server) => !server.backup) || backends.some((server) => !/^[A-Za-z0-9.-]+:\d{1,5}$/.test(server.address.trim().replace(/^https?:\/\//, "").replace(/\/$/, ""))) || (upstream.method === "ip_hash" && backends.some((server) => server.backup)));
+  async function check() {
+    setChecking(true);
+    try {
+      const result = await v8Api.call<{ items: Health[] }>("POST", "/api/v8/site-ssl/upstream/check", { hostId, domain });
+      setHealth(result.items || []);
+    } catch (error) {
+      toast(tx("检测失败", "Check failed"), errorMessage(error, t));
+    } finally {
+      setChecking(false);
+    }
+  }
   return (
     <Dialog open={open} onOpenChange={(value) => !saving && onOpenChange(value)}>
       <DialogContent className="max-w-2xl">
@@ -133,9 +173,55 @@ export function SiteSettingsDialog({ hostId, domain, open, onOpenChange, onSaved
               </div>
             )}
 
+            {tab === "waf" && (
+              <div className="space-y-2">
+                <p className="text-muted-foreground">{tx("在 nginx 层拦截常见攻击请求，命中时返回 403。正常网站一般不受影响；如果某个功能被误拦，关掉对应的一项即可。", "Common attack requests are stopped in nginx with 403. Ordinary sites are not affected; if a feature gets blocked, switch off that rule.")}</p>
+                {WAF_RULES.map(([key, [zh, en], [hintZh, hintEn]]) => (
+                  <label key={key} className="flex items-start gap-2 rounded-lg border p-2.5">
+                    <input type="checkbox" className="mt-0.5" checked={waf.includes(key)} onChange={(event) => setWaf(event.target.checked ? [...waf, key] : waf.filter((item) => item !== key))} />
+                    <span><span className="font-medium">{tx(zh, en)}</span><span className="block text-xs text-muted-foreground">{tx(hintZh, hintEn)}</span></span>
+                  </label>
+                ))}
+                <div className="flex gap-2"><Button size="sm" variant="outline" onClick={() => setWaf(WAF_RULES.map(([key]) => key))}>{tx("全部开启", "All on")}</Button><Button size="sm" variant="ghost" onClick={() => setWaf([])}>{tx("全部关闭", "All off")}</Button></div>
+                <p className="text-xs text-muted-foreground">{tx("被拦截的请求会记在网站访问日志里（状态码 403/405），可在「访问统计」里看到。", "Blocked requests show in the access log as 403/405 and in the access statistics.")}</p>
+              </div>
+            )}
+
+            {tab === "balance" && proxy && (
+              <div className="space-y-3">
+                <label className="flex items-center gap-2"><input type="checkbox" checked={balanceOn} onChange={(event) => setBalanceOn(event.target.checked)} />{tx("把请求分到多个后端", "Spread requests over several backends")}</label>
+                <div className={cn("space-y-3", !balanceOn && "pointer-events-none opacity-50")}>
+                  <label className="flex items-center gap-2"><span className="text-xs text-muted-foreground">{tx("分配方式", "Method")}</span>
+                    <select className={cn(inputClass, "w-auto")} value={upstream.method} onChange={(event) => setUpstream({ ...upstream, method: event.target.value })}>
+                      <option value="">{tx("轮询（按权重）", "Round robin (by weight)")}</option>
+                      <option value="least_conn">{tx("最少连接", "Fewest connections")}</option>
+                      <option value="ip_hash">{tx("按来源 IP（同一访客固定到同一后端）", "By client IP (sticky)")}</option>
+                    </select>
+                  </label>
+                  {upstream.servers.map((server, index) => {
+                    const state = health?.find((item) => item.address === server.address.trim());
+                    return <div key={index} className="flex flex-wrap items-center gap-2">
+                      <input value={server.address} onChange={(event) => setServer(index, { address: event.target.value })} placeholder="10.0.0.2:8080" className={cn(inputClass, "w-48 font-mono")} aria-label={tx("后端地址", "Backend address")} />
+                      <label className="flex items-center gap-1 text-xs text-muted-foreground">{tx("权重", "Weight")}<input type="number" min={1} max={100} value={server.weight || 1} onChange={(event) => setServer(index, { weight: Number(event.target.value) })} className={cn(inputClass, "w-16")} /></label>
+                      <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={Boolean(server.backup)} disabled={upstream.method === "ip_hash"} onChange={(event) => setServer(index, { backup: event.target.checked })} />{tx("备用", "Backup")}</label>
+                      {state ? <span className={cn("text-xs", state.status >= 200 && state.status < 500 ? "text-success" : "text-destructive")}>{state.status ? `${state.status} · ${Math.round(state.seconds * 1000)} ms` : tx("无响应", "No answer")}</span> : null}
+                      <Button size="sm" variant="ghost" aria-label={tx("删除后端", "Remove backend")} onClick={() => setUpstream({ ...upstream, servers: upstream.servers.filter((_, i) => i !== index) })}><Trash2 className="h-4 w-4" /></Button>
+                    </div>;
+                  })}
+                  <div className="flex flex-wrap gap-2">
+                    <Button size="sm" variant="outline" disabled={upstream.servers.length >= 16} onClick={() => setUpstream({ ...upstream, servers: [...upstream.servers, { address: "", weight: 1 }] })}><Plus className="h-4 w-4" />{tx("添加后端", "Add backend")}</Button>
+                    <Button size="sm" variant="outline" disabled={checking} onClick={() => void check()} title={tx("从这台主机访问已保存的每个后端", "Ask each saved backend from this host")}>{checking ? <Loader2 className="h-4 w-4 animate-spin" /> : <Activity className="h-4 w-4" />}{tx("检测后端", "Check backends")}</Button>
+                  </div>
+                  <p className="text-xs text-muted-foreground">{tx("某个后端 30 秒内失败 3 次会暂停 30 秒，请求自动转到其他后端；备用后端只在其他后端都不可用时接收请求。关闭后恢复为原来的单个后端{o}。", "A backend that fails 3 times in 30 seconds rests for 30 seconds and requests go to the others; a backup only takes requests when every other backend is down. Switching off goes back to the single original backend{o}.", { o: upstream.original ? `（${upstream.original}）` : "" })}</p>
+                  {health && health.length === 0 && <p className="text-xs text-muted-foreground">{tx("先保存后端，再检测。", "Save the backends first, then check them.")}</p>}
+                  {balanceInvalid && <p className="text-xs text-destructive">{tx("后端地址需写成 主机:端口；至少一个不是备用；按来源 IP 分配时不能有备用后端。", "Backends are host:port; at least one is not a backup; client-IP balancing allows no backups.")}</p>}
+                </div>
+              </div>
+            )}
+
             <div className="flex justify-end gap-2 border-t pt-3">
               <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>{tx("取消", "Cancel")}</Button>
-              <Button onClick={() => void save()} disabled={saving || (redirectOn && !/^https?:\/\/[^\s]+$/.test(redirect.target)) || auth.some((row) => row.user.trim() && !row.stored && row.password.length < 6)}>{saving && <Loader2 className="h-4 w-4 animate-spin" />}{tx("保存并生效", "Save and apply")}</Button>
+              <Button onClick={() => void save()} disabled={saving || (redirectOn && !/^https?:\/\/[^\s]+$/.test(redirect.target)) || auth.some((row) => row.user.trim() && !row.stored && row.password.length < 6) || balanceInvalid}>{saving && <Loader2 className="h-4 w-4 animate-spin" />}{tx("保存并生效", "Save and apply")}</Button>
             </div>
           </div>
         )}

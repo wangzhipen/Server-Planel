@@ -31,6 +31,7 @@ func RegisterSiteSSLRoutes(group *gin.RouterGroup, handler *SiteSSLHandler) {
 	group.POST(generated.GinPath("siteSsl.remove"), handler.Remove)
 	group.POST(generated.GinPath("siteSsl.settings"), handler.Settings)
 	group.POST(generated.GinPath("siteSsl.settingsSave"), handler.SaveSettings)
+	group.POST(generated.GinPath("siteSsl.upstreamCheck"), handler.CheckUpstreams)
 }
 
 func (h *SiteSSLHandler) ready(c *gin.Context) (server.Principal, bool) {
@@ -250,6 +251,27 @@ func (h *SiteSSLHandler) Settings(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "settings": settings})
 }
 
+// CheckUpstreams asks each backend of a balanced site whether it answers.
+func (h *SiteSSLHandler) CheckUpstreams(c *gin.Context) {
+	if _, ok := h.ready(c); !ok {
+		return
+	}
+	var input struct {
+		HostID string `json:"hostId"`
+		Domain string `json:"domain"`
+	}
+	if c.ShouldBindJSON(&input) != nil || input.HostID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
+		return
+	}
+	items, err := h.service.CheckUpstreams(c.Request.Context(), input.HostID, input.Domain)
+	if err != nil {
+		writeSiteSSLError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "items": items})
+}
+
 func (h *SiteSSLHandler) SaveSettings(c *gin.Context) {
 	principal, ok := h.ready(c)
 	if !ok {
@@ -263,12 +285,14 @@ func (h *SiteSSLHandler) SaveSettings(c *gin.Context) {
 		Allow    []string           `json:"allow"`
 		Deny     []string           `json:"deny"`
 		Auth     []sitessl.AuthUser `json:"auth"`
+		Waf      []string           `json:"waf"`
+		Upstream *sitessl.Upstream  `json:"upstream"`
 	}
 	if c.ShouldBindJSON(&input) != nil || input.HostID == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
 		return
 	}
-	settings, err := h.service.SaveSiteSettings(c.Request.Context(), input.HostID, input.Domain, sitessl.Settings{Aliases: input.Aliases, Redirect: input.Redirect, Allow: input.Allow, Deny: input.Deny}, input.Auth)
+	settings, err := h.service.SaveSiteSettings(c.Request.Context(), input.HostID, input.Domain, sitessl.Settings{Aliases: input.Aliases, Redirect: input.Redirect, Allow: input.Allow, Deny: input.Deny, Waf: input.Waf, Upstream: input.Upstream}, input.Auth)
 	if err != nil {
 		writeSiteSSLError(c, err)
 		return

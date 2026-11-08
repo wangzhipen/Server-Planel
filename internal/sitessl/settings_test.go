@@ -76,7 +76,7 @@ func TestSSHAMatchesNginxScheme(t *testing.T) {
 
 func TestSettingsScriptsParseAndSave(t *testing.T) {
 	settings, users, _ := normalizeSettings("example.com", Settings{Aliases: []string{"www.example.com"}, Allow: []string{"1.2.3.4"}}, []AuthUser{{User: "ops", Password: "it's$ecret"}, {User: "kept"}})
-	script := settingsWriteScript("example-com", renderSettings("example-com", settings), users)
+	script := settingsWriteScript("example-com", renderSettings("example-com", settings), users, nil)
 	if shell, err := exec.LookPath("sh"); err == nil {
 		for name, body := range map[string]string{"write": script, "read": settingsReadScript("example-com")} {
 			file := filepath.Join(t.TempDir(), name+".sh")

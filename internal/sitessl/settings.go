@@ -20,7 +20,9 @@ import (
 // directory so editing the site in the website module keeps them:
 //   - aliases.conf  extra server_name entries (nginx merges them),
 //   - redirect.conf a 301/302 to another address (challenges still served),
-//   - access.conf   IP allow/deny lists and HTTP basic auth.
+//   - access.conf   IP allow/deny lists and HTTP basic auth,
+//   - waf.conf      request filters (guard.go),
+//   - balance.conf  retries across the backends of a balanced proxy site.
 //
 // The first line of each file is "# server-panel <json>", the source of truth
 // read back by Settings; there is no copy in the panel database.
@@ -39,6 +41,10 @@ type Settings struct {
 	Allow     []string  `json:"allow"`
 	Deny      []string  `json:"deny"`
 	AuthUsers []string  `json:"authUsers"`
+	Waf       []string  `json:"waf"`
+	Upstream  *Upstream `json:"upstream,omitempty"`
+	// Proxy: the site is a reverse proxy, so it can balance backends.
+	Proxy bool `json:"proxy"`
 }
 
 // AuthUser is a basic-auth account to keep; an empty password keeps the
@@ -60,7 +66,7 @@ const (
 	maxAuthUsers  = 20
 	settingsMark  = "# server-panel "
 	acmeLocation  = "location ^~ " + challengePath + " {\n    root " + acmeRoot + ";\n    default_type text/plain;\n    allow all;\n    auth_basic off;\n    try_files $uri =404;\n}\n"
-	settingsFiles = "aliases redirect access"
+	settingsFiles = "aliases redirect access waf balance"
 )
 
 func normalizeAddresses(values []string) ([]string, error) {
@@ -92,6 +98,13 @@ func normalizeAddresses(values []string) ([]string, error) {
 // normalizeSettings validates the input against the site's own domain.
 func normalizeSettings(domain string, settings Settings, users []AuthUser) (Settings, []AuthUser, error) {
 	out := Settings{Aliases: []string{}, AuthUsers: []string{}}
+	var err error
+	if out.Waf, err = normalizeWaf(settings.Waf); err != nil {
+		return Settings{}, nil, err
+	}
+	if out.Upstream, err = normalizeUpstream(settings.Upstream); err != nil {
+		return Settings{}, nil, err
+	}
 	seen := map[string]bool{domain: true}
 	for _, alias := range settings.Aliases {
 		alias = strings.ToLower(strings.TrimSpace(alias))
@@ -122,7 +135,6 @@ func normalizeSettings(domain string, settings Settings, users []AuthUser) (Sett
 		}
 		out.Redirect = &Redirect{Target: strings.TrimSuffix(target, "/"), Code: code, KeepPath: settings.Redirect.KeepPath}
 	}
-	var err error
 	if out.Allow, err = normalizeAddresses(settings.Allow); err != nil {
 		return Settings{}, nil, err
 	}
@@ -171,7 +183,10 @@ func markLine(value any) string {
 
 // renderSettings returns the three include files ("" removes one).
 func renderSettings(slug string, settings Settings) map[string]string {
-	files := map[string]string{"aliases": "", "redirect": "", "access": ""}
+	files := map[string]string{"aliases": "", "redirect": "", "access": "", "waf": renderWaf(settings.Waf), "balance": ""}
+	if settings.Upstream != nil {
+		files["balance"] = balanceInclude
+	}
 	if len(settings.Aliases) > 0 {
 		files["aliases"] = markLine(settings.Aliases) + "server_name " + strings.Join(settings.Aliases, " ") + ";\n"
 	}
@@ -203,15 +218,25 @@ func renderSettings(slug string, settings Settings) map[string]string {
 }
 
 func settingsReadScript(slug string) string {
-	return fmt.Sprintf(`D=%[1]s/%[2]s
+	return fmt.Sprintf(`D=%[1]s/%[2]s; C=%[5]s; [ -f "$C" ] || C="$C.disabled"
 for n in %[3]s; do f="$D/$n.conf"; [ -f "$f" ] && printf 'file %%s %%s\n' "$n" "$(head -n 1 "$f")"; done
+[ -f "$C" ] && grep -m 1 '^%[6]s' "$C"
+grep -q 'proxy_pass' "$C" 2>/dev/null && echo proxy
 [ -f %[4]s/%[2]s.htpasswd ] && cut -d: -f1 %[4]s/%[2]s.htpasswd | sed 's/^/user /'
-true`, includeRoot, slug, settingsFiles, authRoot)
+true`, includeRoot, slug, settingsFiles, authRoot, siteFile(slug), upstreamMark)
 }
 
 func parseSettings(output string) Settings {
-	settings := Settings{Aliases: []string{}, Allow: []string{}, Deny: []string{}, AuthUsers: []string{}}
+	settings := Settings{Aliases: []string{}, Allow: []string{}, Deny: []string{}, AuthUsers: []string{}, Waf: []string{}}
 	for _, line := range strings.Split(strings.ReplaceAll(output, "\r", ""), "\n") {
+		if line == "proxy" {
+			settings.Proxy = true
+			continue
+		}
+		if upstream := parseUpstream(line); upstream != nil {
+			settings.Upstream = upstream
+			continue
+		}
 		if user, ok := strings.CutPrefix(line, "user "); ok && authUserPattern.MatchString(strings.TrimSpace(user)) {
 			settings.AuthUsers = append(settings.AuthUsers, strings.TrimSpace(user))
 			continue
@@ -233,6 +258,11 @@ func parseSettings(output string) Settings {
 			if json.Unmarshal([]byte(data), &redirect) == nil && redirect.Target != "" {
 				settings.Redirect = &redirect
 			}
+		case "waf":
+			var rules []string
+			if json.Unmarshal([]byte(data), &rules) == nil {
+				settings.Waf, _ = normalizeWaf(rules)
+			}
 		case "access":
 			var access struct{ Allow, Deny []string }
 			if json.Unmarshal([]byte(data), &access) == nil {
@@ -246,7 +276,7 @@ func parseSettings(output string) Settings {
 
 // settingsWriteScript replaces the include files and the password file in
 // one validated step; any failure restores all of them.
-func settingsWriteScript(slug string, files map[string]string, users []AuthUser) string {
+func settingsWriteScript(slug string, files map[string]string, users []AuthUser, upstream *Upstream) string {
 	var writes strings.Builder
 	for _, name := range strings.Fields(settingsFiles) {
 		if files[name] == "" {
@@ -286,9 +316,9 @@ restore() {
 }
 %[6]s%[7]s[ -f "$D/acme.conf" ] && printf '%%s' %[8]s > "$D/acme.conf"
 %[9]s
-if ! nginx -t > "$T/err" 2>&1; then e=$(tail -n 3 "$T/err" | tr '\n' ' '); restore; echo "__FAILED__ nginx -t: $e"; exit 1; fi
+%[10]sif ! nginx -t > "$T/err" 2>&1; then e=$(tail -n 3 "$T/err" | tr '\n' ' '); restore; echo "__FAILED__ nginx -t: $e"; exit 1; fi
 if ! { systemctl reload nginx 2>/dev/null || nginx -s reload; }; then restore; echo "__FAILED__ reload"; exit 1; fi
-echo __INSTALLED__`, siteFile(slug), includeRoot, slug, authRoot, settingsFiles, writes.String(), auth.String(), shellQuote(acmeLocation), ensureInclude(slug))
+echo __INSTALLED__`, siteFile(slug), includeRoot, slug, authRoot, settingsFiles, writes.String(), auth.String(), shellQuote(acmeLocation), ensureInclude(slug), upstreamScript(slug, upstream))
 }
 
 // SiteSettings reads aliases, redirect and access rules from the host.
@@ -339,7 +369,10 @@ func (s *Service) SaveSiteSettings(ctx context.Context, hostID, domain string, s
 		}
 	}
 	slug := slugOf(domain)
-	output, err := s.run(ctx, hostID, settingsWriteScript(slug, renderSettings(slug, clean), users), 60*time.Second)
+	if clean.Upstream != nil && !current.Proxy {
+		return Settings{}, invalid("只有反向代理网站可以配置负载均衡")
+	}
+	output, err := s.run(ctx, hostID, settingsWriteScript(slug, renderSettings(slug, clean), users, clean.Upstream), 60*time.Second)
 	if err != nil {
 		return Settings{}, err
 	}
@@ -347,7 +380,8 @@ func (s *Service) SaveSiteSettings(ctx context.Context, hostID, domain string, s
 		return Settings{}, errors.New("设置没有生效")
 	}
 	clean.Allow, clean.Deny = nonNil(clean.Allow), nonNil(clean.Deny)
-	return clean, nil
+	clean.Proxy = current.Proxy
+	return s.SiteSettings(ctx, hostID, domain)
 }
 
 func nonNil(values []string) []string {

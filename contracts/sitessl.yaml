@@ -54,7 +54,17 @@ routes:
     request: V8SiteSettingsInput
     response: V8SiteSettings
     permission: admin
+  - name: siteSsl.upstreamCheck
+    method: POST
+    path: /api/v8/site-ssl/upstream/check
+    request: V8SiteSslTarget
+    response: V8SiteUpstreamHealth
+    permission: admin
 schema:
+  V8SiteUpstreamHealth:
+    fields:
+      success: boolean
+      items: object[]
   V8SiteSettings:
     fields:
       success: boolean
@@ -68,6 +78,8 @@ schema:
       allow: string[]?
       deny: string[]?
       auth: object[]?
+      waf: string[]?
+      upstream: object?
   V8SiteSslCerts:
     fields:
       success: boolean
