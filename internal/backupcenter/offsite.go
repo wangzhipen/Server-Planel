@@ -132,7 +132,14 @@ type OffsiteTarget struct {
 	PanelBackups bool     `json:"panelBackups"`
 	// KeepDays keeps copies that long even after the local backup is gone;
 	// 0 mirrors the local retention.
-	KeepDays        int        `json:"keepDays"`
+	KeepDays int `json:"keepDays"`
+	// LockDays > 0 (S3 only) writes copies under Object Lock for that many
+	// days, so not even a stolen panel or key can delete them in that time;
+	// LockMode is "governance" (an account with the bypass permission can
+	// still remove them) or "compliance" (nobody can, not even the root
+	// account).
+	LockDays        int        `json:"lockDays"`
+	LockMode        string     `json:"lockMode,omitempty"`
 	Enabled         bool       `json:"enabled"`
 	HasSecret       bool       `json:"hasSecret"`
 	HasPassphrase   bool       `json:"hasPassphrase"`
@@ -255,6 +262,17 @@ func (o *Offsite) seal(secret offsiteSecret) (string, error) {
 
 var targetName = regexp.MustCompile(`^[\p{L}\p{N} ._-]{1,64}$`)
 
+// Object Lock modes of a target.
+const (
+	LockGovernance = "governance"
+	LockCompliance = "compliance"
+)
+
+// locked says whether a copy is still under the target's Object Lock.
+func (t OffsiteTarget) locked(item OffsiteCopy, now time.Time) bool {
+	return t.LockDays > 0 && item.State == CopyUploaded && item.UploadedAt != nil && now.Sub(*item.UploadedAt) < time.Duration(t.LockDays)*24*time.Hour
+}
+
 var ErrOffsitePassphrase = errors.New("the historical passphrase is needed, or the encrypted copy is damaged")
 
 // SaveTarget validates the settings by writing a test object before saving.
@@ -346,6 +364,20 @@ func (o *Offsite) SaveTarget(ctx context.Context, actor hosts.User, input Offsit
 	}
 	if target.KeepDays < 0 || target.KeepDays > 3650 {
 		return OffsiteTarget{}, fmt.Errorf("%w: keep days 0-3650", ErrInvalid)
+	}
+	if target.LockDays < 0 || target.LockDays > 3650 {
+		return OffsiteTarget{}, fmt.Errorf("%w: lock days 0-3650", ErrInvalid)
+	}
+	if target.LockDays > 0 && target.Kind != OffsiteS3 {
+		return OffsiteTarget{}, fmt.Errorf("%w: Object Lock needs an S3 target", ErrInvalid)
+	}
+	switch target.LockMode = strings.ToLower(strings.TrimSpace(target.LockMode)); {
+	case target.LockDays == 0:
+		target.LockMode = ""
+	case target.LockMode == "":
+		target.LockMode = LockGovernance
+	case target.LockMode != LockGovernance && target.LockMode != LockCompliance:
+		return OffsiteTarget{}, fmt.Errorf("%w: lock mode is governance or compliance", ErrInvalid)
 	}
 	if target.Encrypt && secret.Passphrase == "" {
 		return OffsiteTarget{}, fmt.Errorf("%w: encrypted copies need a passphrase of at least 8 characters; keep it safe, the copies cannot be read without it", ErrInvalid)
@@ -449,8 +481,10 @@ func (o *Offsite) DeleteTarget(ctx context.Context, actor hosts.User, id string,
 		if err != nil {
 			return err
 		}
+		now := o.now()
 		for _, item := range copies {
-			if item.RemoteKey == "" {
+			// A locked copy cannot be deleted; trying would only hide it.
+			if item.RemoteKey == "" || target.locked(item, now) {
 				continue
 			}
 			if err := store.Remove(ctx, item.RemoteKey); err != nil {
@@ -471,7 +505,7 @@ func (o *Offsite) storeFor(target OffsiteTarget, secret offsiteSecret) (objstore
 	}
 	switch target.Kind {
 	case OffsiteS3:
-		store := objstore.S3{Endpoint: target.Endpoint, Region: target.Region, Bucket: target.Bucket, Prefix: target.Prefix, AccessKey: strings.TrimSpace(target.AccessKey), SecretKey: secret.SecretKey, PathStyle: target.PathStyle}
+		store := objstore.S3{Endpoint: target.Endpoint, Region: target.Region, Bucket: target.Bucket, Prefix: target.Prefix, AccessKey: strings.TrimSpace(target.AccessKey), SecretKey: secret.SecretKey, PathStyle: target.PathStyle, LockDays: target.LockDays, LockMode: strings.ToUpper(target.LockMode)}
 		if _, err := store.ObjectURL("x", nil); err != nil {
 			return nil, fmt.Errorf("%w: the endpoint must look like https://cos.ap-shanghai.myqcloud.com", ErrInvalid)
 		}
@@ -995,6 +1029,8 @@ func (o *Offsite) passTarget(ctx context.Context, target OffsiteTarget, artifact
 		sourceGone := (item.Kind == copyArtifact && byID[item.Ref].ID == "") || (item.Kind == copyPanel && !bundleSet[item.Ref])
 		if sourceGone && item.State != CopyUploading {
 			keep := item.State == CopyUploaded && target.KeepDays > 0 && item.UploadedAt != nil && now.Sub(*item.UploadedAt) < time.Duration(target.KeepDays)*24*time.Hour
+			// Nor before its Object Lock runs out: the delete would only hide it.
+			keep = keep || target.locked(item, now)
 			if keep {
 				continue
 			}

@@ -132,12 +132,14 @@ type offsiteConfig struct {
 	PolicyIDs       []string `json:"policyIds,omitempty"`
 	PanelBackups    bool     `json:"panelBackups,omitempty"`
 	KeepDays        int      `json:"keepDays,omitempty"`
+	LockDays        int      `json:"lockDays,omitempty"`
+	LockMode        string   `json:"lockMode,omitempty"`
 	HasSecret       bool     `json:"hasSecret,omitempty"`
 	HasPass         bool     `json:"hasPassphrase,omitempty"`
 }
 
 func configOf(t OffsiteTarget) offsiteConfig {
-	return offsiteConfig{EncryptionKeyID: t.EncryptionKeyID, Endpoint: t.Endpoint, Region: t.Region, Bucket: t.Bucket, Prefix: t.Prefix, PathStyle: t.PathStyle, AccessKey: t.AccessKey, Host: t.Host, Port: t.Port, Username: t.Username, Path: t.Path, HostKey: t.HostKey, Encrypt: t.Encrypt, Scope: t.Scope, PolicyIDs: t.PolicyIDs, PanelBackups: t.PanelBackups, KeepDays: t.KeepDays, HasSecret: t.HasSecret, HasPass: t.HasPassphrase}
+	return offsiteConfig{EncryptionKeyID: t.EncryptionKeyID, Endpoint: t.Endpoint, Region: t.Region, Bucket: t.Bucket, Prefix: t.Prefix, PathStyle: t.PathStyle, AccessKey: t.AccessKey, Host: t.Host, Port: t.Port, Username: t.Username, Path: t.Path, HostKey: t.HostKey, Encrypt: t.Encrypt, Scope: t.Scope, PolicyIDs: t.PolicyIDs, PanelBackups: t.PanelBackups, KeepDays: t.KeepDays, LockDays: t.LockDays, LockMode: t.LockMode, HasSecret: t.HasSecret, HasPass: t.HasPassphrase}
 }
 
 func (c offsiteConfig) apply(t *OffsiteTarget) {
@@ -145,6 +147,7 @@ func (c offsiteConfig) apply(t *OffsiteTarget) {
 	t.Endpoint, t.Region, t.Bucket, t.Prefix, t.PathStyle, t.AccessKey = c.Endpoint, c.Region, c.Bucket, c.Prefix, c.PathStyle, c.AccessKey
 	t.Host, t.Port, t.Username, t.Path, t.HostKey = c.Host, c.Port, c.Username, c.Path, c.HostKey
 	t.Encrypt, t.Scope, t.PolicyIDs, t.PanelBackups, t.KeepDays = c.Encrypt, c.Scope, c.PolicyIDs, c.PanelBackups, c.KeepDays
+	t.LockDays, t.LockMode = c.LockDays, c.LockMode
 	t.HasSecret, t.HasPassphrase = c.HasSecret, c.HasPass
 }
 

@@ -434,6 +434,8 @@ schema:
       policyIds: string[]?
       panelBackups: boolean
       keepDays: integer
+      lockDays: integer
+      lockMode: string?
       enabled: boolean
       hasSecret: boolean
       hasPassphrase: boolean
@@ -462,6 +464,8 @@ schema:
       policyIds: string[]?
       panelBackups: boolean
       keepDays: integer?
+      lockDays: integer?
+      lockMode: string?
       enabled: boolean
       secretKey: string?
       password: string?

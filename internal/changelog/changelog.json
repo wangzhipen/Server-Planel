@@ -1,5 +1,12 @@
 [
   {
+    "release": 339,
+    "date": "2026-11-09",
+    "items": [
+      {"area": "panel", "zh": "异地备份支持对象锁定（防勒索）：S3 目标可设置锁定天数和模式（治理 / 合规），副本上传后在期限内任何人都无法删除或覆盖，即使面板或存储密钥被盗；保存时检查存储桶是否开启了对象锁定，不支持的存储会明确提示；锁定期内面板的保留清理和删除目标都不会动这些副本；分片上传附带 Content-MD5 校验", "en": "Offsite backups can be undeletable (Object Lock, against ransomware): an S3 target takes lock days and a mode (governance or compliance), and each copy cannot be deleted or overwritten for that long, even with a stolen panel or storage key; saving checks the bucket has Object Lock on and says so when the storage does not support it; retention clean-up and removing the target leave locked copies alone; uploaded parts carry Content-MD5"}
+    ]
+  },
+  {
     "release": 338,
     "date": "2026-11-09",
     "items": [

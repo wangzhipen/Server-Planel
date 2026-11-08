@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"crypto/hmac"
+	"crypto/md5"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/xml"
 	"fmt"
@@ -28,7 +30,18 @@ type S3 struct {
 	SecretKey string
 	PathStyle bool
 	Client    *http.Client
+	// LockDays > 0 writes each object under S3 Object Lock retention for
+	// that many days in LockMode (GOVERNANCE or COMPLIANCE): until then
+	// nobody, the panel included, can delete or overwrite that version.
+	LockDays int
+	LockMode string
 }
+
+// Object Lock modes.
+const (
+	LockGovernance = "GOVERNANCE"
+	LockCompliance = "COMPLIANCE"
+)
 
 const PartSize = 16 << 20
 
@@ -40,6 +53,9 @@ func (t S3) ObjectURL(key string, query url.Values) (*url.URL, error) {
 	path := "/" + strings.TrimPrefix(key, "/")
 	if t.PathStyle {
 		path = "/" + t.Bucket + path
+		if key == "" {
+			path = "/" + t.Bucket // the bucket itself
+		}
 	} else {
 		base.Host = t.Bucket + "." + base.Host
 	}
@@ -64,7 +80,15 @@ func (t S3) sign(request *http.Request, now time.Time) {
 	request.Header.Set("x-amz-date", amzDate)
 	request.Header.Set("x-amz-content-sha256", "UNSIGNED-PAYLOAD")
 	request.Header.Set("Host", request.URL.Host)
-	names := []string{"host", "x-amz-content-sha256", "x-amz-date"}
+	// Every x-amz-* header (and Content-MD5) must be signed.
+	names := []string{"host"}
+	for name := range request.Header {
+		lower := strings.ToLower(name)
+		if strings.HasPrefix(lower, "x-amz-") || lower == "content-md5" {
+			names = append(names, lower)
+		}
+	}
+	sort.Strings(names)
 	var headers strings.Builder
 	for _, name := range names {
 		headers.WriteString(name + ":" + strings.TrimSpace(request.Header.Get(name)) + "\n")
@@ -103,6 +127,10 @@ func awsEscape(value string) string {
 }
 
 func (t S3) do(ctx context.Context, method, key string, query url.Values, body []byte) (*http.Response, error) {
+	return t.doWith(ctx, method, key, query, body, nil)
+}
+
+func (t S3) doWith(ctx context.Context, method, key string, query url.Values, body []byte, header http.Header) (*http.Response, error) {
 	address, err := t.ObjectURL(key, query)
 	if err != nil {
 		return nil, err
@@ -117,6 +145,11 @@ func (t S3) do(ctx context.Context, method, key string, query url.Values, body [
 	}
 	if body != nil {
 		request.ContentLength = int64(len(body))
+	}
+	for name, values := range header {
+		for _, value := range values {
+			request.Header.Add(name, value)
+		}
 	}
 	t.sign(request, time.Now())
 	client := t.Client
@@ -159,7 +192,7 @@ type s3Writer struct {
 
 func (t S3) Create(ctx context.Context, name string) (io.WriteCloser, error) {
 	key := t.key(name)
-	response, err := t.do(ctx, http.MethodPost, key, url.Values{"uploads": {""}}, []byte{})
+	response, err := t.doWith(ctx, http.MethodPost, key, url.Values{"uploads": {""}}, []byte{}, t.lockHeader(time.Now()))
 	if err != nil {
 		return nil, err
 	}
@@ -178,7 +211,10 @@ func (w *s3Writer) flush() error {
 		return nil
 	}
 	part := strconv.Itoa(len(w.parts) + 1)
-	response, err := w.target.do(w.ctx, http.MethodPut, w.key, url.Values{"partNumber": {part}, "uploadId": {w.uploadID}}, w.buffer.Bytes())
+	// Object Lock needs Content-MD5 on uploads; it also guards each part.
+	sum := md5.Sum(w.buffer.Bytes())
+	header := http.Header{"Content-Md5": {base64.StdEncoding.EncodeToString(sum[:])}}
+	response, err := w.target.doWith(w.ctx, http.MethodPut, w.key, url.Values{"partNumber": {part}, "uploadId": {w.uploadID}}, w.buffer.Bytes(), header)
 	if err != nil {
 		return err
 	}
@@ -288,8 +324,57 @@ func (t S3) Remove(ctx context.Context, name string) error {
 	return nil
 }
 
-// check writes and deletes a small object to prove the settings work.
+// lockHeader is the retention a new object gets, if any.
+func (t S3) lockHeader(now time.Time) http.Header {
+	if t.LockDays <= 0 {
+		return nil
+	}
+	mode := t.LockMode
+	if mode != LockCompliance {
+		mode = LockGovernance
+	}
+	until := now.UTC().Add(time.Duration(t.LockDays) * 24 * time.Hour).Format(time.RFC3339)
+	return http.Header{"X-Amz-Object-Lock-Mode": {mode}, "X-Amz-Object-Lock-Retain-Until-Date": {until}}
+}
+
+// ErrNoObjectLock is a bucket without Object Lock turned on.
+var ErrNoObjectLock = fmt.Errorf("%w: Object Lock is not enabled on this bucket; it can only be turned on when the bucket is created (with versioning)", ErrInvalid)
+
+// ObjectLockEnabled asks the bucket whether Object Lock is on.
+func (t S3) ObjectLockEnabled(ctx context.Context) (bool, error) {
+	bucket := t
+	bucket.Prefix = ""
+	response, err := bucket.do(ctx, http.MethodGet, "", url.Values{"object-lock": {""}}, nil)
+	if err != nil {
+		if strings.Contains(err.Error(), "ObjectLockConfigurationNotFound") || strings.Contains(err.Error(), "HTTP 404") {
+			return false, nil
+		}
+		return false, fmt.Errorf("%w: the storage did not answer the Object Lock query, it may not support S3 Object Lock (%v)", ErrInvalid, err)
+	}
+	defer response.Body.Close()
+	var config struct {
+		Enabled string `xml:"ObjectLockEnabled"`
+	}
+	if err := xml.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(&config); err != nil {
+		return false, fmt.Errorf("S3 answered the Object Lock query with something unreadable")
+	}
+	return config.Enabled == "Enabled", nil
+}
+
+// check writes and deletes a small object to prove the settings work, and
+// with LockDays that the bucket really locks objects.
 func (t S3) Check(ctx context.Context) error {
+	if t.LockDays > 0 {
+		enabled, err := t.ObjectLockEnabled(ctx)
+		if err != nil {
+			return err
+		}
+		if !enabled {
+			return ErrNoObjectLock
+		}
+		// The test object itself must stay deletable.
+		t.LockDays = 0
+	}
 	writer, err := t.Create(ctx, ".server-panel-check")
 	if err != nil {
 		return err
