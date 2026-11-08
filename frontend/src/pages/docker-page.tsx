@@ -19,6 +19,7 @@ import { dockerFailure } from "@/pages/docker-failures";
 import { useAppStore } from "@/stores/app-store";
 import { Badge } from "@/components/ui/badge";
 import { useConfirm } from "@/components/confirm-dialog";
+import { DataTable } from "@/components/data-table";
 import { ContainerFilesDialog, ContainerFilesIcon, ContainerLimitsDialog, ContainerLimitsIcon, ContainerNetworkDialog, ContainerNetworkIcon, DockerCleanupDialog, DockerCleanupIcon, DockerEventsCard, DockerVolumesCard } from "@/pages/docker-tools";
 import { Button } from "@/components/ui/button";
 import {
@@ -893,33 +894,21 @@ export function DockerPage({
           </div>
         </CardHeader>
         <CardContent>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t("docker.repository")}</TableHead>
-                <TableHead>{t("docker.tag")}</TableHead>
-                <TableHead>{t("docker.id")}</TableHead>
-                <TableHead>{t("docker.size")}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {snapshot.data?.images.map((image) => (
-                <TableRow key={image.imageId}>
-                  <TableCell className="font-medium">
-                    {image.repository}
-                    {updateFor(`${image.repository}:${image.tag}`)?.update ? <Badge variant="warning" className="ml-1.5">{localize("有新版本", "Update")}</Badge> : null}
-                  </TableCell>
-                  <TableCell>{image.tag}</TableCell>
-                  <TableCell className="font-mono text-xs text-muted-foreground">
-                    {image.imageId}
-                  </TableCell>
-                  <TableCell className="text-muted-foreground">
-                    {image.size || "—"}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+          <DataTable
+            id="docker-images"
+            columns={[
+              { key: "repository", header: t("docker.repository"), required: true, value: (image: DockerImageRow) => image.repository, cell: (image: DockerImageRow) => <span className="font-medium">{image.repository}{updateFor(`${image.repository}:${image.tag}`)?.update ? <Badge variant="warning" className="ml-1.5">{localize("有新版本", "Update")}</Badge> : null}</span> },
+              { key: "tag", header: t("docker.tag"), width: 140, value: (image: DockerImageRow) => image.tag, cell: (image: DockerImageRow) => image.tag },
+              { key: "id", header: t("docker.id"), width: 150, value: (image: DockerImageRow) => image.imageId, cell: (image: DockerImageRow) => <span className="font-mono text-xs text-muted-foreground">{image.imageId}</span> },
+              { key: "size", header: t("docker.size"), width: 110, value: (image: DockerImageRow) => sizeBytes(image.size), csv: (image: DockerImageRow) => image.size, cell: (image: DockerImageRow) => <span className="text-muted-foreground">{image.size || "—"}</span> },
+            ]}
+            rows={snapshot.data?.images}
+            rowKey={(image) => image.imageId + image.tag}
+            loading={snapshot.loading}
+            searchable
+            exportName="docker-images"
+            emptyTitle={localize("没有镜像", "No images")}
+          />
         </CardContent>
       </Card>
       <Card>
@@ -1343,4 +1332,14 @@ function Output({
       {value || placeholder}
     </pre>
   );
+}
+
+type DockerImageRow = { imageId: string; repository: string; tag: string; size?: string };
+
+// sizeBytes turns "1.2GB" or "300MB" into bytes so the size column sorts.
+function sizeBytes(value?: string) {
+  const match = /^([0-9.]+)\s*([kKMGT]?)i?B$/.exec(String(value || "").trim());
+  if (!match) return 0;
+  const power = { "": 0, k: 1, K: 1, M: 2, G: 3, T: 4 }[match[2] as "" | "k" | "K" | "M" | "G" | "T"];
+  return Number(match[1]) * 1000 ** power;
 }

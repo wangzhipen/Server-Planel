@@ -1,3 +1,4 @@
+import { DataTable } from "@/components/data-table";
 import { lazyPage } from "@/lib/stale-bundle";
 import { ProductTransfersPage } from "@/pages/control-pages";
 import { useRemembered } from "@/lib/remembered";
@@ -1181,6 +1182,12 @@ export function MonitoringPage({
   );
 }
 
+// metricValue is a host's metric percent for sorting; missing values sort first.
+function metricValue(host: JsonRecord, key: string) {
+  const value = Number(record(record(host.metrics)[key]).value);
+  return Number.isFinite(value) ? value : -1;
+}
+
 function GlobalMonitoringPage() {
   const { t, tx } = useI18n();
   const overview = useV8Query(
@@ -1224,7 +1231,26 @@ function GlobalMonitoringPage() {
     <div className="grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(130px, 100%), 1fr))" }}>
       {tiles.map(([label, value]) => <div key={label} className="min-w-0 rounded-lg border bg-card px-3 py-2.5 shadow-elev1"><p className="truncate text-xs text-muted-foreground" title={label}>{label}</p><p className="mt-0.5 truncate text-lg font-semibold tabular-nums" title={value}>{value}</p></div>)}
     </div>
-    <Card><CardContent className="overflow-x-auto pt-4"><Table><TableHeader><TableRow><TableHead>{tx("主机", "Host")}</TableHead><TableHead>{tx("连接", "Connection")}</TableHead><TableHead>{tx("监控状态", "Monitoring")}</TableHead><TableHead>CPU</TableHead><TableHead>{tx("内存", "Memory")}</TableHead><TableHead>{tx("磁盘", "Disk")}</TableHead><TableHead>{tx("最后采样", "Last sample")}</TableHead></TableRow></TableHeader><TableBody>{overview.loading ? <TableRow><TableCell colSpan={7}>{tx("加载中…", "Loading…")}</TableCell></TableRow> : hosts.length ? hosts.map((host, index) => { const metrics = record(host.metrics); const readiness = String(host.readiness || ""); const variant = readiness.toUpperCase() === "READY" ? "success" : readiness.toUpperCase() === "DEGRADED" ? "danger" : "warning"; const id = String(host.hostId || index); return <TableRow key={id} className={`cursor-pointer ${id === selected ? "bg-accent" : ""}`} onClick={() => setChosen(id)}><TableCell className="max-w-[220px] truncate"><button type="button" className="font-medium" aria-pressed={id === selected}>{stringValue(host.name || host.hostId)}</button></TableCell><TableCell>{stringValue(host.status)}</TableCell><TableCell><Badge variant={variant}>{readiness || none}</Badge></TableCell><TableCell>{meter(record(metrics.cpu).value)}</TableCell><TableCell>{meter(record(metrics.memory).value)}</TableCell><TableCell>{meter(record(metrics.disk).value)}</TableCell><TableCell>{formatTimestamp(host.lastSampleAt)}</TableCell></TableRow>; }) : <TableRow><TableCell colSpan={7}>{tx("暂无可访问主机", "No accessible hosts")}</TableCell></TableRow>}</TableBody></Table></CardContent></Card>
+    <Card><CardContent className="pt-4"><DataTable
+      id="fleet-monitoring"
+      columns={[
+        { key: "name", header: tx("主机", "Host"), required: true, value: (host: JsonRecord) => stringValue(host.name || host.hostId), cell: (host: JsonRecord) => <span className="block max-w-[220px] truncate font-medium">{stringValue(host.name || host.hostId)}</span> },
+        { key: "status", header: tx("连接", "Connection"), width: 110, value: (host: JsonRecord) => stringValue(host.status), cell: (host: JsonRecord) => stringValue(host.status) },
+        { key: "readiness", header: tx("监控状态", "Monitoring"), width: 120, value: (host: JsonRecord) => String(host.readiness || ""), cell: (host: JsonRecord) => { const readiness = String(host.readiness || ""); return <Badge variant={readiness.toUpperCase() === "READY" ? "success" : readiness.toUpperCase() === "DEGRADED" ? "danger" : "warning"}>{readiness || none}</Badge>; } },
+        { key: "cpu", header: "CPU", width: 140, value: (host: JsonRecord) => metricValue(host, "cpu"), cell: (host: JsonRecord) => meter(record(record(host.metrics).cpu).value) },
+        { key: "memory", header: tx("内存", "Memory"), width: 140, value: (host: JsonRecord) => metricValue(host, "memory"), cell: (host: JsonRecord) => meter(record(record(host.metrics).memory).value) },
+        { key: "disk", header: tx("磁盘", "Disk"), width: 140, value: (host: JsonRecord) => metricValue(host, "disk"), cell: (host: JsonRecord) => meter(record(record(host.metrics).disk).value) },
+        { key: "lastSampleAt", header: tx("最后采样", "Last sample"), width: 170, value: (host: JsonRecord) => String(host.lastSampleAt || ""), cell: (host: JsonRecord) => formatTimestamp(host.lastSampleAt) },
+      ]}
+      rows={hosts}
+      rowKey={(host) => String(host.hostId || host.name)}
+      loading={overview.loading}
+      onRowClick={(host) => setChosen(String(host.hostId || ""))}
+      activeKey={selected}
+      searchable
+      exportName="fleet-monitoring"
+      emptyTitle={tx("暂无可访问主机", "No accessible hosts")}
+    /></CardContent></Card>
     <MonitoringBoard hostId={selected} status={<Badge variant={String(prometheus.state).toLowerCase() === "available" || String(prometheus.state).toUpperCase() === "RUNNING" ? "success" : "warning"}>{tx("历史存储：{state}", "History store: {state}", { state: monitorStateText(prometheus.state, tx("未配置", "Not configured"), tx) })}</Badge>} />
   </div>;
 }

@@ -1,3 +1,4 @@
+import { DataTable } from "@/components/data-table";
 import { PageBarActions } from "@/components/page-bar-actions";
 import { uiLocale } from "@/lib/formatters";
 import { useRemembered } from "@/lib/remembered";
@@ -985,63 +986,29 @@ export function ProductUsersPage() {
           </div>
         </CardHeader>
         <CardContent>
-          {users.loading ? (
-            <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" />
-          ) : users.error ? (
-            <p className="text-sm text-red-600">
-              {errorMessage(users.error, t)}
-            </p>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t("core.user")}</TableHead>
-                  <TableHead>{t("core.role")}</TableHead>
-                  <TableHead>{t("common.status")}</TableHead>
-                  <TableHead className="text-right">
-                    {t("core.actions")}
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {rows(users.data, "users").map((user, index) => (
-                  <TableRow
-                    key={value(user, "id") === "—" ? index : value(user, "id")}
-                  >
-                    <TableCell className="font-medium">
-                      {value(user, "username", "name")}
-                    </TableCell>
-                    <TableCell>{value(user, "role")}</TableCell>
-                    <TableCell>
-                      <Badge variant={variant(value(user, "status"))}>
-                        {statusLabel(value(user, "status"), t)}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex justify-end gap-2">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => void showAccess(user)}
-                        >
-                          <KeyRound className="h-4 w-4" />
-                          {t("core.hostAccess")}
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => setPendingDelete(user)}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                          {t("core.delete")}
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
+          <DataTable
+            id="users"
+            columns={[
+              { key: "username", header: t("core.user"), required: true, value: (user: Row) => value(user, "username", "name"), cell: (user: Row) => <span className="font-medium">{value(user, "username", "name")}</span> },
+              { key: "role", header: t("core.role"), width: 120, value: (user: Row) => value(user, "role"), cell: (user: Row) => value(user, "role") },
+              { key: "status", header: t("common.status"), width: 120, value: (user: Row) => value(user, "status"), csv: (user: Row) => statusLabel(value(user, "status"), t), cell: (user: Row) => <Badge variant={variant(value(user, "status"))}>{statusLabel(value(user, "status"), t)}</Badge> },
+              { key: "actions", header: t("core.actions"), align: "right", required: true, cell: (user: Row) => (
+                <div className="flex justify-end gap-2">
+                  <Button size="sm" variant="outline" onClick={() => void showAccess(user)}><KeyRound className="h-4 w-4" />{t("core.hostAccess")}</Button>
+                  <Button size="sm" variant="ghost" onClick={() => setPendingDelete(user)}><Trash2 className="h-4 w-4" />{t("core.delete")}</Button>
+                </div>
+              ) },
+            ]}
+            rows={rows(users.data, "users")}
+            rowKey={(user) => value(user, "id", "username")}
+            loading={users.loading}
+            error={users.error}
+            onRetry={users.reload}
+            searchable
+            paged={false}
+            exportName="users"
+            emptyTitle={localize("还没有其他用户", "No other users yet")}
+          />
         </CardContent>
       </Card>
       <Dialog
