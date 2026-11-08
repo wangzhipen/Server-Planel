@@ -159,18 +159,45 @@ export type Scope = "user" | "system";
 
 const LOG_DIRS: Record<Scope, string> = { user: "$HOME/.server-panel-cron", system: "/var/log/server-panel-cron" };
 
+/** Run limits kept inside the log wrapper: a time limit in seconds (0 = none),
+ * and a lock so a run is skipped while the previous one is still going. */
+export type RunGuard = { timeout: number; lock: boolean };
+
+/** The exit code `timeout` returns when it stops a run. */
+export const TIMEOUT_EXIT = 124;
+
 /** Wraps a command so each run is logged with its start, exit code and end;
- * the log keeps its last ~3000 lines. */
-export function wrapCommand(name: string, scope: Scope, command: string) {
-  return `D="${LOG_DIRS[scope]}"; mkdir -p "$D"; f="$D/${name}.log"; { echo "==sp start $(date +%Y-%m-%dT%H:%M:%S)"; ( ${command.trim()} ); echo "==sp exit $? $(date +%Y-%m-%dT%H:%M:%S)"; } >> "$f" 2>&1; [ "$(wc -l < "$f")" -le 5000 ] || { tail -n 3000 "$f" > "$f.t" && mv "$f.t" "$f"; }`;
+ * the log keeps its last ~3000 lines. A locked task logs "==sp skip" instead
+ * of starting a second copy; a time limit stops the run with exit 124. */
+export function wrapCommand(name: string, scope: Scope, command: string, guard: RunGuard = { timeout: 0, lock: false }) {
+  const inner = guard.timeout > 0 ? `timeout -k 10 ${Math.floor(guard.timeout)} sh -c '${command.trim().replace(/'/g, `'\\''`)}'` : command.trim();
+  const lock = guard.lock ? `exec 9>"$D/${name}.lock"; ! command -v flock >/dev/null || flock -n 9 || { echo "==sp skip $(date +%Y-%m-%dT%H:%M:%S)" >> "$f"; exit 0; }; ` : "";
+  return `D="${LOG_DIRS[scope]}"; mkdir -p "$D"; f="$D/${name}.log"; ${lock}{ echo "==sp start $(date +%Y-%m-%dT%H:%M:%S)"; ( ${inner} ); echo "==sp exit $? $(date +%Y-%m-%dT%H:%M:%S)"; } >> "$f" 2>&1; [ "$(wc -l < "$f")" -le 5000 ] || { tail -n 3000 "$f" > "$f.t" && mv "$f.t" "$f"; }`;
 }
 
-const WRAPPED = /^D="(?:\$HOME\/\.server-panel-cron|\/var\/log\/server-panel-cron)"; mkdir -p "\$D"; f="\$D\/[A-Za-z0-9_.@:-]+\.log"; \{ echo "==sp start \$\(date \+%Y-%m-%dT%H:%M:%S\)"; \( (.*) \); echo "==sp exit \$\? \$\(date \+%Y-%m-%dT%H:%M:%S\)"; \} >> "\$f" 2>&1;/;
+const WRAPPED = /^D="(?:\$HOME\/\.server-panel-cron|\/var\/log\/server-panel-cron)"; mkdir -p "\$D"; f="\$D\/[A-Za-z0-9_.@:-]+\.log"; (exec 9>"\$D\/[A-Za-z0-9_.@:-]+\.lock"; .*?exit 0; \}; )?\{ echo "==sp start \$\(date \+%Y-%m-%dT%H:%M:%S\)"; \( (.*) \); echo "==sp exit \$\? \$\(date \+%Y-%m-%dT%H:%M:%S\)"; \} >> "\$f" 2>&1;/;
+const LIMITED = /^timeout -k 10 (\d+) sh -c '(.*)'$/;
 
-/** The user's command inside a wrapper, and whether it was wrapped. */
-export function unwrapCommand(command: string): { command: string; logged: boolean } {
+/** The user's command inside a wrapper, whether it was wrapped, and its run limits. */
+export function unwrapCommand(command: string): { command: string; logged: boolean } & RunGuard {
   const match = WRAPPED.exec(command);
-  return match ? { command: match[1], logged: true } : { command, logged: false };
+  if (!match) return { command, logged: false, timeout: 0, lock: false };
+  const limited = LIMITED.exec(match[2]);
+  return limited
+    ? { command: limited[2].replace(/'\\''/g, "'"), logged: true, timeout: Number(limited[1]), lock: Boolean(match[1]) }
+    : { command: match[2], logged: true, timeout: 0, lock: Boolean(match[1]) };
+}
+
+/** One run read from the "==sp" markers of a task log. */
+export type CronRun = { started: string; finished?: string; exitCode?: number; skipped?: boolean; seconds?: number };
+
+/** Success rate and duration figures over finished runs. */
+export function runStats(runs: CronRun[]) {
+  const finished = runs.filter((run) => run.exitCode !== undefined);
+  const ok = finished.filter((run) => run.exitCode === 0).length;
+  const durations = finished.map((run) => run.seconds ?? 0).sort((a, b) => a - b);
+  const pick = (ratio: number) => (durations.length ? durations[Math.min(durations.length - 1, Math.floor(durations.length * ratio))] : 0);
+  return { total: finished.length, ok, failed: finished.length - ok, skipped: runs.filter((run) => run.skipped).length, timedOut: finished.filter((run) => run.exitCode === TIMEOUT_EXIT).length, rate: finished.length ? ok / finished.length : 0, median: pick(0.5), p95: pick(0.95), longest: durations[durations.length - 1] ?? 0 };
 }
 
 export type CronTask = { name: string; schedule: string; command: string; enabled: boolean };

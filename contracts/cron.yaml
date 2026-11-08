@@ -19,6 +19,12 @@ routes:
     request: V8CronLogInput
     response: V8Result
     permission: admin
+  - name: cron.history
+    method: POST
+    path: /api/v8/cron/history
+    request: V8CronLogInput
+    response: V8CronHistory
+    permission: admin
   - name: docker.stats
     method: POST
     path: /api/v8/docker/stats
@@ -43,6 +49,10 @@ schema:
       scope: string
       name: string
       lines: integer?
+  V8CronHistory:
+    fields:
+      success: boolean
+      runs: object[]
   V8CronLog:
     fields:
       success: boolean

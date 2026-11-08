@@ -28,6 +28,7 @@ func RegisterCronLogRoutes(group *gin.RouterGroup, handler *CronLogHandler) {
 	group.POST(generated.GinPath("cron.status"), handler.Status)
 	group.POST(generated.GinPath("cron.log"), handler.Log)
 	group.POST(generated.GinPath("cron.logClear"), handler.Clear)
+	group.POST(generated.GinPath("cron.history"), handler.History)
 	group.POST(generated.GinPath("docker.stats"), handler.DockerStats)
 }
 
@@ -95,6 +96,23 @@ func (h *CronLogHandler) Log(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "log": text})
+}
+
+func (h *CronLogHandler) History(c *gin.Context) {
+	if _, ok := h.ready(c); !ok {
+		return
+	}
+	var input cronLogInput
+	if c.ShouldBindJSON(&input) != nil || input.HostID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
+		return
+	}
+	runs, err := h.service.History(c.Request.Context(), input.HostID, input.Scope, input.Name)
+	if err != nil {
+		writeCronLogError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "runs": runs})
 }
 
 func (h *CronLogHandler) Clear(c *gin.Context) {

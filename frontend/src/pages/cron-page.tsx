@@ -1,6 +1,6 @@
 import { uiLocale } from "@/lib/formatters";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CheckCircle2, Clock, FileText, Loader2, Pencil, Play, Plus, RefreshCw, Trash2, XCircle } from "lucide-react";
+import { CheckCircle2, Clock, Copy, FileText, Loader2, Lock, Pencil, Play, Plus, RefreshCw, Timer, Trash2, XCircle } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
@@ -13,7 +13,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { cn } from "@/lib/utils";
 import { Shell, operationResponseSucceeded, parseCronList, type OperationState, type ReadyProps } from "./operations-pages";
 import type { V8HostOperationRequest } from "@/api/v8";
-import { DEFAULT_PLAN, adoptName, describeExpr, exprToPlan, nextRuns, parseExpr, parseExternalCron, parseSystemCron, parseSystemExternalCron, planToExpr, unwrapCommand, weekdayName, wrapCommand, type CronTask, type ExternalCron, type Freq, type Plan, type Scope } from "./cron-schedule";
+import { CopyTaskDialog, CronHistory } from "./cron-extras";
+import { DEFAULT_PLAN, TIMEOUT_EXIT, adoptName, describeExpr, exprToPlan, nextRuns, parseExpr, parseExternalCron, parseSystemCron, parseSystemExternalCron, planToExpr, unwrapCommand, weekdayName, wrapCommand, type CronTask, type ExternalCron, type Freq, type Plan, type Scope } from "./cron-schedule";
 
 type Run = { name: string; scope: Scope; started?: string; finished?: string; exitCode?: number; running: boolean; size: number };
 
@@ -27,8 +28,13 @@ type Draft = {
   template: Template;
   command: string;
   logged: boolean;
+  /** Time limit in minutes ("" or 0 = none) and the no-overlap lock; both need the run log. */
+  timeout: string;
+  lock: boolean;
   fields: Record<string, string>;
 };
+
+const guardOf = (draft: Draft) => (draft.logged ? { timeout: Math.round(Number(draft.timeout || 0) * 60), lock: draft.lock } : { timeout: 0, lock: false });
 
 const NAME = /^[A-Za-z0-9_.-]{1,64}$/;
 const PATH = /^(\/|\$HOME\/?)[A-Za-z0-9._\-/]*$/;
@@ -73,7 +79,7 @@ function templateCommand(template: Template, fields: Record<string, string>, nam
 }
 
 function newDraft(scope: Scope): Draft {
-  return { existing: false, name: "", scope, plan: { ...DEFAULT_PLAN }, template: "custom", command: "", logged: true, fields: { command: "", source: "/var/www", dest: scope === "system" ? "/var/backups/server-panel" : "$HOME/backups", keep: "7", dir: "/var/log", pattern: "*.log", days: "30", url: "https://", service: "nginx" } };
+  return { existing: false, name: "", scope, plan: { ...DEFAULT_PLAN }, template: "custom", command: "", logged: true, timeout: "", lock: false, fields: { command: "", source: "/var/www", dest: scope === "system" ? "/var/backups/server-panel" : "$HOME/backups", keep: "7", dir: "/var/log", pattern: "*.log", days: "30", url: "https://", service: "nginx" } };
 }
 
 function timeText(value?: string) {
@@ -102,6 +108,8 @@ function CronBody({ state }: { state: OperationState }) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
   const [viewer, setViewer] = useState<{ task: CronTask; text: string; loading: boolean; logged: boolean } | null>(null);
+  const [viewerTab, setViewerTab] = useState<"log" | "history">("log");
+  const [copying, setCopying] = useState<CronTask | null>(null);
   const [busyTask, setBusyTask] = useState("");
   const hostId = state.hostId;
   // Windows Agents keep the same crontab format but run every task as SYSTEM
@@ -180,7 +188,7 @@ function CronBody({ state }: { state: OperationState }) {
     if (!draft) return;
     const built = templateCommand(draft.template, draft.fields, draft.name);
     const inner = draft.template === "custom" ? draft.command.trim() : built.command;
-    const command = draft.logged && !windows ? wrapCommand(draft.name, draft.scope, inner) : inner;
+    const command = draft.logged && !windows ? wrapCommand(draft.name, draft.scope, inner, guardOf(draft)) : inner;
     const schedule = planToExpr(draft.plan);
     setSaving(true);
     try {
@@ -196,7 +204,8 @@ function CronBody({ state }: { state: OperationState }) {
     }
   }
 
-  async function showLog(task: CronTask, logged: boolean) {
+  async function showLog(task: CronTask, logged: boolean, tab: "log" | "history" = "log") {
+    setViewerTab(tab);
     if (windows) {
       setViewer({ task, text: "", loading: true, logged: true });
       try {
@@ -265,9 +274,9 @@ function CronBody({ state }: { state: OperationState }) {
   }
 
   function edit(task: CronTask) {
-    const { command, logged } = unwrapCommand(task.command);
+    const { command, logged, timeout, lock } = unwrapCommand(task.command);
     const base = newDraft(scope);
-    setDraft({ ...base, existing: true, name: task.name, plan: exprToPlan(task.schedule), command, logged, fields: { ...base.fields, command } });
+    setDraft({ ...base, existing: true, name: task.name, plan: exprToPlan(task.schedule), command, logged, timeout: timeout ? String(Math.round(timeout / 6) / 10) : "", lock, fields: { ...base.fields, command } });
   }
 
   const ready = state.ready;
@@ -296,7 +305,7 @@ function CronBody({ state }: { state: OperationState }) {
           ) : tasks.length ? (
             <ul className="divide-y rounded-xl border">
               {tasks.map((task) => {
-                const { command, logged } = unwrapCommand(task.command);
+                const { command, logged, timeout, lock } = unwrapCommand(task.command);
                 const run = runs[`${scope}:${task.name}`];
                 const next = task.enabled ? nextRuns(task.schedule, 1)[0] : undefined;
                 return (
@@ -306,17 +315,20 @@ function CronBody({ state }: { state: OperationState }) {
                         <span className="font-medium">{task.name}</span>
                         <Badge variant={task.enabled ? "success" : "secondary"}>{task.enabled ? tx("启用", "Enabled") : tx("已停用", "Disabled")}</Badge>
                         <span className="text-xs text-muted-foreground">{describeExpr(task.schedule, tx)}</span>
+                        {timeout > 0 && <span className="inline-flex items-center gap-0.5 text-xs text-muted-foreground" title={tx("超过时间会被停止，记为失败（退出码 124）", "Stopped when it runs too long, counted as failed (exit 124)")}><Timer className="h-3 w-3" />{tx("限时 {n} 分钟", "{n} min limit", { n: Math.round(timeout / 6) / 10 })}</span>}
+                        {lock && <span className="inline-flex items-center gap-0.5 text-xs text-muted-foreground" title={tx("上一次还没结束时跳过这一次", "Skips a run while the previous one is still going")}><Lock className="h-3 w-3" />{tx("防重入", "No overlap")}</span>}
                       </div>
                       <p className="mt-1 truncate font-mono text-xs text-muted-foreground" title={command}>{command}</p>
                       <div className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-muted-foreground">
                         {next && <span className="inline-flex items-center gap-1"><Clock className="h-3 w-3" />{tx("下次 {t}", "Next {t}", { t: next.toLocaleString(uiLocale(), { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }) })}</span>}
-                        {logged ? run ? run.running ? <span className="inline-flex items-center gap-1 text-primary"><Loader2 className="h-3 w-3 animate-spin" />{tx("运行中（{t} 开始）", "Running (since {t})", { t: timeText(run.started) })}</span> : run.exitCode === 0 ? <span className="inline-flex items-center gap-1 text-success"><CheckCircle2 className="h-3 w-3" />{tx("上次成功 · {t}", "Last run OK · {t}", { t: timeText(run.finished) })}</span> : <span className="inline-flex items-center gap-1 text-destructive"><XCircle className="h-3 w-3" />{tx("上次失败（退出码 {c}）· {t}", "Last run failed (exit {c}) · {t}", { c: run.exitCode ?? "?", t: timeText(run.finished) })}</span> : <span>{tx("还没有执行记录", "No runs yet")}</span> : <span>{tx("未记录执行日志", "Run log off")}</span>}
+                        {logged ? run ? run.running ? <span className="inline-flex items-center gap-1 text-primary"><Loader2 className="h-3 w-3 animate-spin" />{tx("运行中（{t} 开始）", "Running (since {t})", { t: timeText(run.started) })}</span> : run.exitCode === 0 ? <span className="inline-flex items-center gap-1 text-success"><CheckCircle2 className="h-3 w-3" />{tx("上次成功 · {t}", "Last run OK · {t}", { t: timeText(run.finished) })}</span> : <span className="inline-flex items-center gap-1 text-destructive"><XCircle className="h-3 w-3" />{run.exitCode === TIMEOUT_EXIT && timeout > 0 ? tx("上次超时被停止 · {t}", "Last run hit the time limit · {t}", { t: timeText(run.finished) }) : tx("上次失败（退出码 {c}）· {t}", "Last run failed (exit {c}) · {t}", { c: run.exitCode ?? "?", t: timeText(run.finished) })}</span> : <span>{tx("还没有执行记录", "No runs yet")}</span> : <span>{tx("未记录执行日志", "Run log off")}</span>}
                       </div>
                     </div>
                     <div className="flex flex-wrap justify-end gap-1">
                       <Button size="sm" variant="ghost" onClick={() => edit(task)} disabled={!ready || state.busy}><Pencil className="h-4 w-4" />{tx("编辑", "Edit")}</Button>
                       <Button size="sm" variant="ghost" onClick={() => void runNow(task)} disabled={!ready || state.busy}>{busyTask === task.name ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}{tx("执行", "Run")}</Button>
                       <Button size="sm" variant="ghost" onClick={() => void showLog(task, logged)}><FileText className="h-4 w-4" />{tx("日志", "Log")}</Button>
+                      {!windows && <Button size="sm" variant="ghost" onClick={() => setCopying(task)} disabled={!ready} title={tx("把这个任务写到其他主机", "Write this task to other hosts")} aria-label={tx("下发到其他主机", "Copy to other hosts")}><Copy className="h-4 w-4" /></Button>}
                       <Button size="sm" variant="ghost" onClick={() => void toggle(task)} disabled={!ready || state.busy}>{task.enabled ? tx("停用", "Disable") : tx("启用", "Enable")}</Button>
                       <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => void remove(task)} disabled={!ready || state.busy} aria-label={tx("删除", "Delete")}><Trash2 className="h-4 w-4" /></Button>
                     </div>
@@ -363,16 +375,22 @@ function CronBody({ state }: { state: OperationState }) {
         </CardContent>
       </Card>
 
+      {copying && hostId && <CopyTaskDialog hosts={state.hosts.data?.hosts || []} currentHostId={hostId} task={copying} scope={scope} onClose={() => setCopying(null)} />}
       {draft && <TaskDialog draft={draft} onChange={setDraft} onClose={() => !saving && setDraft(null)} onSave={() => void save()} saving={saving} windows={windows} taken={!draft.existing && Boolean(tasks?.some((task) => task.name === draft.name))} />}
 
       <Dialog open={Boolean(viewer)} onOpenChange={(open) => !open && setViewer(null)}>
         <DialogContent className="max-w-3xl">
           <DialogHeader>
             <DialogTitle>{viewer?.task.name} · {tx("执行日志", "Run log")}</DialogTitle>
+            {viewer?.logged && !windows && (
+              <div role="tablist" className="mt-1 inline-flex w-fit rounded-lg border p-0.5 text-sm">
+                {(["log", "history"] as const).map((item) => <button key={item} type="button" role="tab" aria-selected={viewerTab === item} onClick={() => setViewerTab(item)} className={cn("rounded-md px-3 py-1", viewerTab === item ? "bg-primary/15 font-medium" : "text-muted-foreground")}>{item === "log" ? tx("输出", "Output") : tx("执行历史", "History")}</button>)}
+              </div>
+            )}
             <DialogDescription>{viewer?.logged ? tx("最近 300 行；每次执行以 ==sp start / ==sp exit 标记开始和退出码。", "Last 300 lines; each run is marked by ==sp start and ==sp exit with its exit code.") : tx("这个任务没有开启执行日志。编辑任务并勾选「记录执行日志」后，每次执行的输出和结果都会保存。", "This task does not keep a run log. Edit it and turn on \"Keep a run log\" to save every run's output and result.")}</DialogDescription>
           </DialogHeader>
-          {viewer?.loading ? <div className="flex justify-center py-8"><Loader2 className="h-5 w-5 animate-spin" /></div> : (viewer?.logged || viewer?.text) ? <pre className="max-h-[28rem] min-h-32 overflow-auto whitespace-pre-wrap rounded-lg bg-muted/40 p-3 font-mono text-xs leading-5">{viewer?.text || tx("（还没有执行记录）", "(no runs yet)")}</pre> : null}
-          {viewer?.logged && !viewer.loading && (
+          {viewerTab === "history" && viewer?.logged && !windows && hostId ? <CronHistory hostId={hostId} scope={scope} name={viewer.task.name} /> : viewer?.loading ? <div className="flex justify-center py-8"><Loader2 className="h-5 w-5 animate-spin" /></div> : (viewer?.logged || viewer?.text) ? <pre className="max-h-[28rem] min-h-32 overflow-auto whitespace-pre-wrap rounded-lg bg-muted/40 p-3 font-mono text-xs leading-5">{viewer?.text || tx("（还没有执行记录）", "(no runs yet)")}</pre> : null}
+          {viewer?.logged && !viewer.loading && viewerTab === "log" && (
             <div className="flex justify-between">
               <Button variant="ghost" size="sm" onClick={async () => { if (!viewer) return; if (!await confirm(tx("清空「{n}」的执行日志？", "Clear the run log of \"{n}\"?", { n: viewer.task.name }), { title: tx("清空日志", "Clear log"), confirmLabel: tx("清空", "Clear"), destructive: true })) return; try { await v8Api.call("POST", "/api/v8/cron/log/clear", { hostId, scope, name: viewer.task.name }); setViewer({ ...viewer, text: "" }); void loadRuns(); } catch (error) { toast(tx("清空失败", "Clear failed"), errorMessage(error, t)); } }}>{tx("清空日志", "Clear log")}</Button>
               <Button variant="outline" size="sm" onClick={() => viewer && void showLog(viewer.task, true)}><RefreshCw className="h-4 w-4" />{t("common.refresh")}</Button>
@@ -397,9 +415,11 @@ function TaskDialog({ draft, onChange, onClose, onSave, saving, taken, windows =
   const upcoming = useMemo(() => (valid ? nextRuns(expr, 3) : []), [expr, valid]);
   const built = templateCommand(draft.template, draft.fields, draft.name);
   const inner = draft.template === "custom" ? draft.command.trim() : built.command;
-  const finalCommand = draft.logged && !windows && NAME.test(draft.name) ? wrapCommand(draft.name, draft.scope, inner) : inner;
+  const finalCommand = draft.logged && !windows && NAME.test(draft.name) ? wrapCommand(draft.name, draft.scope, inner, guardOf(draft)) : inner;
+  const timeoutValue = Number(draft.timeout || 0);
+  const timeoutError = draft.logged && !windows && (!Number.isFinite(timeoutValue) || timeoutValue < 0 || timeoutValue > 1440) ? tx("超时需为 0–1440 分钟", "The time limit must be 0–1440 minutes") : "";
   const fieldError = built.error ? ({ path: tx("请填写完整路径（以 / 或 $HOME 开头，不能是根目录）", "Enter a full path (starting with / or $HOME, not the root)"), keep: tx("保留天数需为 1–3650", "Keep 1–3650 days"), pattern: tx("文件名规则只能包含字母、数字和 * ? . _ -", "The pattern may use letters, digits and * ? . _ -"), days: tx("天数需为 1–3650", "Days must be 1–3650"), url: tx("请输入以 http:// 或 https:// 开头、不含空格和引号的网址", "Enter an http(s) URL without spaces or quotes"), service: tx("服务名只能包含字母、数字和 @ . _ -", "Service names may use letters, digits and @ . _ -") } as Record<string, string>)[built.error] : "";
-  const error = !NAME.test(draft.name) ? tx("名称只能包含字母、数字和 . _ -，最长 64 个字符", "Names may use letters, digits and . _ -, up to 64 characters") : taken ? tx("已有同名任务", "A task with this name exists") : !valid ? tx("执行周期无效", "The schedule is invalid") : fieldError || (!inner ? tx("请填写要执行的命令", "Enter the command to run") : /[\r\n]/.test(inner) ? tx("命令只能是一行；多条命令可以用 && 或 ; 连接", "The command must be one line; join several with && or ;") : finalCommand.length > 1024 ? tx("命令太长（含日志包装后超过 1024 个字符）", "The command is too long (over 1024 characters with logging)") : "");
+  const error = !NAME.test(draft.name) ? tx("名称只能包含字母、数字和 . _ -，最长 64 个字符", "Names may use letters, digits and . _ -, up to 64 characters") : taken ? tx("已有同名任务", "A task with this name exists") : !valid ? tx("执行周期无效", "The schedule is invalid") : timeoutError || fieldError || (!inner ? tx("请填写要执行的命令", "Enter the command to run") : /[\r\n]/.test(inner) ? tx("命令只能是一行；多条命令可以用 && 或 ; 连接", "The command must be one line; join several with && or ;") : finalCommand.length > 1024 ? tx("命令太长（含日志包装后超过 1024 个字符）", "The command is too long (over 1024 characters with logging)") : "");
   const templates: [Template, [string, string], [string, string]][] = [
     ["custom", ["自定义命令", "Custom command"], ["执行任意 Shell 命令", "Any shell command"]],
     ["backup", ["备份目录", "Back up a folder"], ["打包成 tar.gz 并只保留最近几天", "tar.gz archives, keep recent days"]],
@@ -460,6 +480,13 @@ function TaskDialog({ draft, onChange, onClose, onSave, saving, taken, windows =
             {draft.template !== "custom" && built.command && <p className="break-all rounded-md bg-muted/40 p-2 font-mono text-xs text-muted-foreground">{built.command}</p>}
             {windows ? <p className="pt-1 text-xs text-muted-foreground">{tx("命令用 cmd.exe /c 运行（可写 powershell -Command ...）；每次运行的输出和退出码都会记录在任务日志里。", "Commands run with cmd.exe /c (use powershell -Command ... for PowerShell); every run's output and exit code go to the task log.")}</p> : null}
             <label className={cn("flex items-start gap-2 pt-1", windows && "hidden")}><input type="checkbox" className="mt-0.5" checked={draft.logged} onChange={(event) => onChange({ ...draft, logged: event.target.checked })} /><span>{tx("记录执行日志", "Keep a run log")}<span className="block text-xs text-muted-foreground">{draft.scope === "system" ? tx("保存在 /var/log/server-panel-cron/，列表中显示上次结果，日志自动截断。", "Kept in /var/log/server-panel-cron/; the list shows the last result; the log is trimmed automatically.") : tx("保存在 ~/.server-panel-cron/，列表中显示上次结果，日志自动截断。", "Kept in ~/.server-panel-cron/; the list shows the last result; the log is trimmed automatically.")}</span></span></label>
+            {!windows && (
+              <div className={cn("grid gap-3 rounded-lg bg-muted/30 p-2 sm:grid-cols-2", !draft.logged && "opacity-60")}>
+                <label className="space-y-1"><span className="text-xs text-muted-foreground">{tx("超时（分钟，留空不限）", "Time limit (minutes, empty = none)")}</span><input type="number" min={0} max={1440} step="any" disabled={!draft.logged} value={draft.timeout} onChange={(event) => onChange({ ...draft, timeout: event.target.value })} placeholder="30" className={inputClass} /></label>
+                <label className="flex items-start gap-2 pt-5"><input type="checkbox" className="mt-0.5" disabled={!draft.logged} checked={draft.lock} onChange={(event) => onChange({ ...draft, lock: event.target.checked })} /><span>{tx("防重入", "No overlap")}<span className="block text-xs text-muted-foreground">{tx("上一次还没结束就跳过本次（flock），并记在执行历史里", "Skip a run while the previous one is still going (flock); skips show in the history")}</span></span></label>
+                {!draft.logged && <p className="text-xs text-muted-foreground sm:col-span-2">{tx("超时和防重入需要开启执行日志。", "The time limit and no-overlap need the run log.")}</p>}
+              </div>
+            )}
           </div>
 
           {error && (draft.name || draft.existing) && <p className="text-xs text-destructive">{error}</p>}

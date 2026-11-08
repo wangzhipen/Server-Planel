@@ -10,6 +10,9 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 )
 
+// One -o per column: procps-ng 3.3 (CentOS 7) reads everything after the
+// first "name=" in "-o a=,b=" as that column's header.
+
 // Processes: the whole process tree, and one process in detail (command,
 // executable, working directory, systemd unit, listening ports,
 // connections, open files, environment with secrets masked, children).
@@ -26,7 +29,7 @@ type TreeProcess struct {
 }
 
 const treeScript = `command -v ps >/dev/null 2>&1 || { echo "__UNSUPPORTED__ 这台主机没有 ps"; exit 0; }
-ps -eo pid=,ppid=,user:32=,pcpu=,pmem=,comm=,args= 2>/dev/null | head -n 4000`
+ps -e -o pid= -o ppid= -o user:32= -o pcpu= -o pmem= -o comm= -o args= 2>/dev/null | head -n 4000`
 
 func parseTree(output string) []TreeProcess {
 	out := []TreeProcess{}
@@ -110,7 +113,7 @@ echo __LISTEN__; ss -Hlntup 2>/dev/null | grep "pid=$P,"
 echo __CONN__; ss -Htnp state established 2>/dev/null | grep "pid=$P," | head -n 200
 echo __FILES__; ls -l /proc/$P/fd 2>/dev/null | awk 'NR>1 {print $NF}' | head -n 300
 echo "__FDCOUNT__ $(ls /proc/$P/fd 2>/dev/null | wc -l)"
-echo __CHILDREN__; ps -o pid=,ppid=,user:32=,pcpu=,pmem=,comm=,args= --ppid $P 2>/dev/null | head -n 50
+echo __CHILDREN__; ps -o pid= -o ppid= -o user:32= -o pcpu= -o pmem= -o comm= -o args= --ppid $P 2>/dev/null | head -n 50
 echo __END__`
 
 var (

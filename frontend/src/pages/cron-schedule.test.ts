@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adoptName, parseExternalCron, parseSystemExternalCron, describeExpr, exprToPlan, nextRuns, parseSystemCron, planToExpr, unwrapCommand, wrapCommand, DEFAULT_PLAN } from "./cron-schedule";
+import { runStats, adoptName, parseExternalCron, parseSystemExternalCron, describeExpr, exprToPlan, nextRuns, parseSystemCron, planToExpr, unwrapCommand, wrapCommand, DEFAULT_PLAN } from "./cron-schedule";
 
 const tx = (zh: string, _en: string, values?: Record<string, string | number>) => zh.replace(/\{(\w+)\}/g, (_, key) => String(values?.[key] ?? ""));
 
@@ -38,9 +38,24 @@ describe("cron schedule", () => {
 
   it("wraps and unwraps logged commands", () => {
     const wrapped = wrapCommand("backup", "user", "tar -czf /tmp/a.tgz /var/www && echo done");
-    expect(unwrapCommand(wrapped)).toEqual({ command: "tar -czf /tmp/a.tgz /var/www && echo done", logged: true });
-    expect(unwrapCommand("echo hi")).toEqual({ command: "echo hi", logged: false });
+    expect(unwrapCommand(wrapped)).toEqual({ command: "tar -czf /tmp/a.tgz /var/www && echo done", logged: true, timeout: 0, lock: false });
+    expect(unwrapCommand("echo hi")).toEqual({ command: "echo hi", logged: false, timeout: 0, lock: false });
     expect(wrapCommand("x", "system", "true")).toContain('D="/var/log/server-panel-cron"');
+  });
+
+  it("keeps the time limit and lock through a round trip", () => {
+    const command = "echo 'it''s' && sleep 5";
+    const wrapped = wrapCommand("sync", "system", command, { timeout: 1800, lock: true });
+    expect(wrapped).toContain("timeout -k 10 1800 sh -c ");
+    expect(wrapped).toContain('flock -n 9');
+    expect(unwrapCommand(wrapped)).toEqual({ command, logged: true, timeout: 1800, lock: true });
+    expect(unwrapCommand(wrapCommand("sync", "user", command, { timeout: 0, lock: true }))).toEqual({ command, logged: true, timeout: 0, lock: true });
+    expect(unwrapCommand(wrapCommand("sync", "user", command, { timeout: 60, lock: false }))).toEqual({ command, logged: true, timeout: 60, lock: false });
+  });
+
+  it("sums up run history", () => {
+    const stats = runStats([{ started: "a", exitCode: 0, seconds: 10 }, { started: "b", exitCode: 1, seconds: 30 }, { started: "c", skipped: true }, { started: "d", exitCode: 124, seconds: 60 }, { started: "e" }]);
+    expect(stats).toMatchObject({ total: 3, ok: 1, failed: 2, skipped: 1, timedOut: 1, median: 30, longest: 60 });
   });
 
   it("parses system cron files", () => {

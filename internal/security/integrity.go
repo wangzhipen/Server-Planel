@@ -46,7 +46,7 @@ for f in /root/.ssh/authorized_keys /home/*/.ssh/authorized_keys; do
   [ -f "$f" ] || continue; u=$(stat -c %U "$f" 2>/dev/null)
   command -v ssh-keygen >/dev/null 2>&1 && ssh-keygen -lf "$f" 2>/dev/null | awk -v u="$u" '{c=""; for (i=3;i<=NF;i++) c=c (i>3?" ":"") $i; print "AK\t" u "\t" $2 "\t" substr(c,1,120)}'
 done
-ps -eo pid=,comm= 2>/dev/null | awk 'tolower($2) ~ /^(xmrig|kdevtmpfsi|kinsing|minerd|cpuminer|ccminer|nbminer|t-rex|lolminer|phoenixminer|xmr-stak|sysupdate|networkservice)$/ {print "M\t"$1"\t"$2}'
+ps -e -o pid= -o comm= 2>/dev/null | awk 'tolower($2) ~ /^(xmrig|kdevtmpfsi|kinsing|minerd|cpuminer|ccminer|nbminer|t-rex|lolminer|phoenixminer|xmr-stak|sysupdate|networkservice)$/ {print "M\t"$1"\t"$2}'
 ` + revshellProbe + `echo __END__
 `
 

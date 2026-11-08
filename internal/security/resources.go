@@ -26,7 +26,7 @@ printf '%s\n@\n%s\n' "$P1" "$P2" | awk '$0=="@"{s=1; next} !s{a[$1]=$2; next} ($
   [ -r /proc/$p/status ] || continue
   printf 'P\t%s\t%s\t%s\t%s\t%s\t%s\n' "$p" "$d" "$(awk '/^VmRSS/{print $2}' /proc/$p/status)" "$(stat -c %U /proc/$p 2>/dev/null)" "$(cat /proc/$p/comm 2>/dev/null)" "$(tr '\0' ' ' < /proc/$p/cmdline 2>/dev/null | cut -c1-160)"
 done
-ps -eo pid=,user:32=,rss=,comm= --sort=-rss 2>/dev/null | head -n 10 | awk '{printf "R\t%s\t%s\t%s\t%s\n", $1, $2, $3, $4}'
+ps -e -o pid= -o user:32= -o rss= -o comm= --sort=-rss 2>/dev/null | head -n 10 | awk '{printf "R\t%s\t%s\t%s\t%s\n", $1, $2, $3, $4}'
 printf 'HZ\t%s\n' "$(getconf CLK_TCK 2>/dev/null || echo 100)"
 printf 'NPROC\t%s\n' "$(ls -d /proc/[0-9]* 2>/dev/null | wc -l)"
 printf 'LOAD\t%s\n' "$(cat /proc/loadavg)"
