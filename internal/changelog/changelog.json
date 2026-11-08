@@ -1,5 +1,12 @@
 [
   {
+    "release": 338,
+    "date": "2026-11-09",
+    "items": [
+      {"area": "panel", "zh": "主机名可直接点开：告警中心（关联事件的成员、趋势洞察）、SSH 密钥审计、审计详情和远程桌面录屏里的主机名点击即进入主机页；鼠标停留时弹出摘要卡，显示在线状态、地址、CPU/内存/磁盘和采样时间，并可一键打开终端、文件或监控；告警中心两处读取失败也改用带重试的统一提示", "en": "Host names open their host: in the Alert Center (incident members, trend insights), the SSH key audit, audit details and desktop recordings a click opens the host's page, and hovering shows a card with its state, address, CPU, memory, disk and sample time plus one-click Terminal, Files and Monitoring; two read failures in the Alert Center use the common notice with Retry"}
+    ]
+  },
+  {
     "release": 337,
     "date": "2026-11-09",
     "items": [

@@ -6,6 +6,7 @@ import { useV8Query } from "@/hooks/use-v8-query";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ErrorNotice } from "@/components/error-notice";
+import { HostLink } from "@/components/host-link";
 import { EmptyState, SkeletonRows } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/confirm-dialog";
@@ -101,7 +102,7 @@ function DesktopRecordingsDialog({ hostId, onClose }: { hostId?: string; onClose
               <ul className="divide-y rounded-lg border">
                 {items.map((item) => (
                   <li key={item.id} className={`flex flex-wrap items-center gap-2 px-3 py-2 ${playing?.id === item.id ? "bg-accent" : ""}`}>
-                    <span className="font-medium">{item.hostName}</span>
+                    <HostLink hostId={item.hostId} name={item.hostName} className="font-medium" />
                     <span className="text-xs text-muted-foreground">{item.username} · {formatTimestamp(item.startedAt)}{item.endedAt ? ` · ${clock(Date.parse(item.endedAt) - Date.parse(item.startedAt))}` : tx(" · 进行中", " · in progress")} · {formatBytes(item.bytes)}{item.truncated ? tx(" · 超过大小上限，后半段未录", " · over the size limit, the rest was not kept") : ""}</span>
                     <span className="ml-auto flex gap-1">
                       <Button size="sm" variant="outline" disabled={!item.endedAt} onClick={() => setPlaying(item)}><Play className="h-3.5 w-3.5" />{tx("播放", "Play")}</Button>

@@ -1,4 +1,5 @@
 import { ErrorNotice } from "@/components/error-notice";
+import { HostLink } from "@/components/host-link";
 import { PageBarActions } from "@/components/page-bar-actions";
 import { uiLocale } from "@/lib/formatters";
 import { useRemembered } from "@/lib/remembered";
@@ -292,7 +293,7 @@ function AuditDetail({ event, actor, host, onClose }: { event: AuditEvent | null
   const rows: Array<[string, React.ReactNode]> = [
     [tx("操作人", "By"), <span key="who">{actor}{event.role ? <span className="ml-1.5 text-xs text-muted-foreground">{event.role === "admin" ? tx("管理员", "Administrator") : event.role}</span> : null}</span>],
     [tx("时间", "When"), fullTime(event.createdAt)],
-    [tx("主机", "Host"), event.hostId ? <span key="host">{host || "—"}<span className="ml-1.5 font-mono text-[11px] text-muted-foreground">{event.hostId}</span></span> : tx("面板本身", "The panel itself")],
+    [tx("主机", "Host"), event.hostId ? <span key="host"><HostLink hostId={event.hostId} name={host || "—"} /><span className="ml-1.5 font-mono text-[11px] text-muted-foreground">{event.hostId}</span></span> : tx("面板本身", "The panel itself")],
     [tx("操作对象", "Target"), !command && event.target ? <span key="target" className="break-all font-mono text-xs">{event.target}</span> : "—"],
     [tx("执行方式", "Through"), auditChannel(event)],
     [tx("结果", "Outcome"), <span key="outcome" className={failed(event) ? "text-destructive" : "text-success"}>{outcomeLabel(event.outcome)}{fields.exit !== undefined ? ` · ${tx("退出码 {c}", "exit code {c}", { c: fields.exit })}` : ""}</span>],

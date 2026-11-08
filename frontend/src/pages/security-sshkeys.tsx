@@ -14,6 +14,7 @@ import { formatTimestamp } from "@/lib/formatters";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { TaskProgress } from "@/pages/security-fleet";
+import { HostLink } from "@/components/host-link";
 
 /* SSH key audit: every login key across the hosts, which accounts accept
    it, and when it was last used, from each host's latest SSH check. */
@@ -128,7 +129,7 @@ export function SSHKeyAuditPanel({ onOpenHost }: { onOpenHost: (hostId: string) 
             <details className="text-xs">
               <summary className="cursor-pointer text-primary">{tx("各主机检查时间", "When each host was checked")}</summary>
               <div className="mt-1 grid gap-0.5 sm:grid-cols-2">
-                {hosts.map((host) => <div key={host.hostId} className="flex justify-between gap-2"><span className="truncate">{host.hostName}</span><span className="text-muted-foreground">{host.missing ? tx("无数据", "no data") : `${tx("{n} 把", "{n} keys", { n: host.keys })} · ${formatTimestamp(host.checkedAt)}`}</span></div>)}
+                {hosts.map((host) => <div key={host.hostId} className="flex justify-between gap-2"><HostLink hostId={host.hostId} name={host.hostName} /><span className="text-muted-foreground">{host.missing ? tx("无数据", "no data") : `${tx("{n} 把", "{n} keys", { n: host.keys })} · ${formatTimestamp(host.checkedAt)}`}</span></div>)}
               </div>
             </details>
           )}

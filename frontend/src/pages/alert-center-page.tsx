@@ -26,6 +26,8 @@ import { inboxChanged } from "@/lib/inbox";
 import { CapacityReport } from "@/pages/capacity-report";
 import { bilingualText } from "@/pages/task-format";
 import { useHostMeta } from "@/components/host-groups";
+import { HostLink } from "@/components/host-link";
+import { ErrorNotice } from "@/components/error-notice";
 import { AlertStats } from "@/pages/alert-stats";
 import { PostmortemDialog } from "@/pages/alert-postmortem";
 import { releaseBefore, type DeployRun } from "@/pages/git-deploy";
@@ -209,7 +211,7 @@ function EventsTab({ tx, refresh, reload, hosts, hostName, onNavigate, onSilence
         </div>
       </CardHeader>
       <CardContent>
-        {events.error && <p role="alert" className="mb-3 text-sm text-destructive">{errorMessage(events.error, t)}</p>}
+        {events.error && <div className="mb-3"><ErrorNotice error={events.error} onRetry={events.reload} compact /></div>}
         {items.length ? <ul className="divide-y rounded-xl border">{items.map((event) => <li key={event.id} className="px-3 py-2.5">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <button type="button" className="min-w-0 flex-1 basis-72 text-left" onClick={() => setOpen(open === event.id ? "" : event.id)} aria-expanded={open === event.id}>
@@ -225,7 +227,7 @@ function EventsTab({ tx, refresh, reload, hosts, hostName, onNavigate, onSilence
           {open === event.id && <div className="mt-2 space-y-2 rounded-lg bg-muted/40 p-3 text-sm">
             <pre className="whitespace-pre-wrap break-words font-sans text-sm">{event.text || "—"}</pre>
             {event.members && event.members.length > 0 && <ul className="space-y-1 rounded-md border bg-background p-2 text-xs" aria-label={tx("事件中的告警", "Alerts in this incident")}>
-              {event.members.map((member) => <li key={member.id} className="flex flex-wrap items-center gap-2">{stateBadge(member, tx)}<span className="min-w-0 flex-1 truncate">{bilingualText(member.title)}</span>{member.hostId && <button type="button" className="text-primary hover:underline" onClick={() => onNavigate(`/hosts/${encodeURIComponent(member.hostId || "")}`)}>{hostName(member.hostId)}</button>}</li>)}
+              {event.members.map((member) => <li key={member.id} className="flex flex-wrap items-center gap-2">{stateBadge(member, tx)}<span className="min-w-0 flex-1 truncate">{bilingualText(member.title)}</span>{member.hostId && <HostLink hostId={member.hostId} name={hostName(member.hostId)} className="text-primary" />}</li>)}
             </ul>}
             {event.state === "firing" && impactHosts(event).map((hostId) => <div key={hostId} className="space-y-0.5">{impactHosts(event).length > 1 && <p className="text-xs font-medium">{hostName(hostId)}</p>}<HostImpact hostId={hostId} onNavigate={onNavigate} compact /></div>)}
             {(event.state === "firing" || event.remediation) && <RemedyPanel event={event} isAdmin={isAdmin} hosts={hosts} hostName={hostName} onNavigate={onNavigate} onChanged={reload} />}
@@ -350,13 +352,13 @@ function InsightsTab({ tx, refresh, hostName }: { tx: Tx; refresh: number; hostN
         <CardDescription>{tx("每 30 分钟按监控历史分析一次：磁盘按最近 3 天的增长速度预测写满时间（7 天内告警，2 天内严重）；CPU、内存、负载与该主机过去 7 天的平常水平比较，也和每天同一时段比较（夜间备份这类定时高峰不算异常），明显偏高时告警。数据不足一天的主机暂不预测。", "Analysed from the monitoring history every 30 minutes: the disk is projected from the last 3 days of growth (warning within 7 days, critical within 2); CPU, memory and load are compared with the host's own normal over the past 7 days and at the same hour of the day (so a nightly backup's peak is not an anomaly). Hosts with less than a day of history are not projected yet.")}</CardDescription>
       </CardHeader>
       <CardContent>
-        {result.error && <p role="alert" className="mb-3 text-sm text-destructive">{errorMessage(result.error, t)}</p>}
+        {result.error && <div className="mb-3"><ErrorNotice error={result.error} onRetry={result.reload} compact /></div>}
         {!result.loading && !result.error && items.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">{tx("还没有分析结果：面板启动约 2 分钟后第一次分析，需要已开启监控历史。", "No results yet: the first analysis runs about 2 minutes after the panel starts and needs monitoring history.")}</p>}
         <div className="divide-y">
           {items.map((item) => (
             <div key={item.hostId} className="flex flex-col gap-1.5 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
               <div className="min-w-0">
-                <p className="truncate font-medium">{hostName(item.hostId)}</p>
+                <p className="truncate font-medium"><HostLink hostId={item.hostId} name={hostName(item.hostId)} /></p>
                 <p className="text-xs text-muted-foreground">
                   {item.disk
                     ? tx("磁盘 {u}%，每天 {d} 个百分点（{n} 天数据）", "Disk {u}%, {d} points a day ({n} days of data)", { u: item.disk.usage.toFixed(1), d: (item.disk.perDay >= 0 ? "+" : "") + item.disk.perDay.toFixed(2), n: item.disk.basedOnDays.toFixed(1) })
