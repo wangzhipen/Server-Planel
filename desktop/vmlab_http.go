@@ -28,6 +28,8 @@ type labMachineState struct {
 	Busy   bool   `json:"busy"`
 	Image  string `json:"image"`
 	DiskMB int64  `json:"diskMb"` // what the disk file takes now
+	// Hides labVM's hash from the page (the outer field wins and is empty).
+	PasswordHash string `json:"passwordHash,omitempty"`
 }
 
 func writeLabJSON(writer http.ResponseWriter, status int, value any) {
@@ -74,6 +76,8 @@ func (l *Lab) state() map[string]any {
 		// Machines come back after Windows restarts only if the client starts with it.
 		"clientAutostart": autostartEnabled(),
 		"drives":          fixedDrives(),
+		"warnings":        l.warnings(engine.DiskFree, engine.FreeMB),
+		"readiness":       l.readiness(),
 		"qemu":            map[string]any{"version": qemuInstallerVersion, "url": qemuInstallerURL, "sizeMb": qemuInstallerSizeMB},
 	}
 }
@@ -107,6 +111,29 @@ func (g *Gateway) serveLab(writer http.ResponseWriter, request *http.Request) {
 			return
 		}
 		answerJob(lab.moveStorage(body.Path))
+	case rest == "setup/platform" && method == http.MethodPost:
+		answerJob(lab.enablePlatform())
+	case rest == "setup/defender" && method == http.MethodPost:
+		answerJob(lab.excludeFromDefender())
+	case rest == "diagnostics" && method == http.MethodPost:
+		path, err := lab.exportDiagnostics()
+		if err != nil {
+			labError(writer, err)
+			return
+		}
+		revealFile(path)
+		writeLabJSON(writer, http.StatusOK, map[string]any{"path": path})
+	case rest == "setup/lid" && method == http.MethodPost:
+		labDone(writer, keepAwakeWithLidClosed())
+	case rest == "setup/autostart" && method == http.MethodPost:
+		var body struct {
+			On bool `json:"on"`
+		}
+		if err := read(&body); err != nil {
+			labError(writer, errors.New("the request is not valid JSON"))
+			return
+		}
+		labDone(writer, lab.setClientAutostart(body.On))
 	case rest == "engine/refresh" && method == http.MethodPost:
 		writeLabJSON(writer, http.StatusOK, map[string]any{"engine": lab.refreshEngine(true)})
 	case len(parts) == 3 && parts[0] == "images" && parts[2] == "download" && method == http.MethodPost:
@@ -207,6 +234,27 @@ func (g *Gateway) serveLab(writer http.ResponseWriter, request *http.Request) {
 		labDone(writer, lab.revertSnapshot(parts[1], parts[3]))
 	case len(parts) == 4 && parts[0] == "vms" && parts[2] == "snapshots" && method == http.MethodDelete:
 		labDone(writer, lab.deleteSnapshot(parts[1], parts[3]))
+	case len(parts) == 3 && parts[0] == "vms" && parts[2] == "config" && method == http.MethodPost:
+		var body labConfigRequest
+		if err := read(&body); err != nil {
+			labError(writer, errors.New("the request is not valid JSON"))
+			return
+		}
+		notes, err := lab.reconfigure(parts[1], body)
+		if err != nil {
+			labError(writer, err)
+			return
+		}
+		writeLabJSON(writer, http.StatusOK, map[string]any{"ok": true, "notes": notes})
+	case len(parts) == 3 && parts[0] == "vms" && parts[2] == "password" && method == http.MethodPost:
+		var body struct {
+			Password string `json:"password"`
+		}
+		if err := read(&body); err != nil {
+			labError(writer, errors.New("the request is not valid JSON"))
+			return
+		}
+		labDone(writer, lab.setPassword(parts[1], body.Password))
 	// Last of the vms/{id}/… posts: anything else there is a power action.
 	case len(parts) == 3 && parts[0] == "vms" && method == http.MethodPost:
 		labDone(writer, lab.power(parts[1], parts[2]))

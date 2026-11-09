@@ -3,6 +3,7 @@
 package main
 
 import (
+	"archive/zip"
 	"bufio"
 	"bytes"
 	"context"
@@ -14,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -115,11 +117,15 @@ func TestLabUserData(t *testing.T) {
 	if strings.Contains(plain, "chpasswd") {
 		t.Fatal("a password section without a password")
 	}
-	withPassword := labUserData(vm, rocky, "ssh-ed25519 AAAA lab", `pa"ss word`, "")
-	for _, want := range []string{"lock_passwd: false", "ssh_pwauth: true", `password: "pa\"ss word"`} {
+	hash := hashPassword(`pa"ss word`)
+	withPassword := labUserData(vm, rocky, "ssh-ed25519 AAAA lab", hash, "")
+	for _, want := range []string{"lock_passwd: false", "ssh_pwauth: true", `password: "` + hash + `"`, "type: hash"} {
 		if !strings.Contains(withPassword, want) {
 			t.Fatalf("missing %q in\n%s", want, withPassword)
 		}
+	}
+	if strings.Contains(withPassword, "ss word") {
+		t.Fatal("the password itself is in the seed")
 	}
 	if strings.Contains(withPassword, "install.sh") || !strings.Contains(withPassword, "qemu-guest-agent") || !strings.Contains(withPassword, "dnf install") {
 		t.Fatal("without an Agent command: the guest agent only")
@@ -610,5 +616,158 @@ func TestFetchPerSourceSums(t *testing.T) {
 	}
 	if data, _ := os.ReadFile(target); !bytes.Equal(data, older) {
 		t.Fatalf("the image is not the mirror's build: %d bytes, starts %q", len(data), data[:20])
+	}
+}
+
+func TestLabWarnings(t *testing.T) {
+	lab := newLab(t.TempDir())
+	if got := lab.warnings(100, 100); len(got) != 0 {
+		t.Fatalf("warnings without machines: %+v", got)
+	}
+	if err := lab.saveMachine(labVM{ID: "0123456789ab", Name: "web", DiskGB: 40}); err != nil {
+		t.Fatal(err)
+	}
+	kinds := func(diskFree, memoryFree int64) string {
+		var out []string
+		for _, warning := range lab.warnings(diskFree, memoryFree) {
+			out = append(out, warning.Kind)
+		}
+		return strings.Join(out, ",")
+	}
+	for _, test := range []struct {
+		disk, memory int64
+		want         string
+	}{
+		{1500, 8000, "disk-critical"},
+		{5000, 8000, "disk-low"},
+		{20 << 10, 8000, "disk-overcommit"}, // a 40 GB disk can still grow past 20 GB free
+		{100 << 10, 8000, ""},
+		{100 << 10, 100, ""}, // low memory matters only while machines run
+	} {
+		if got := kinds(test.disk, test.memory); got != test.want {
+			t.Errorf("disk %d, memory %d: got %q, want %q", test.disk, test.memory, got, test.want)
+		}
+	}
+}
+
+func TestGBText(t *testing.T) {
+	if gbText(900) != "900 MB" || gbText(1536) != "1.5 GB" {
+		t.Fatal(gbText(900), gbText(1536))
+	}
+}
+
+func TestLabPressureNotifications(t *testing.T) {
+	lab := newLab(t.TempDir())
+	var told []string
+	lab.notify = func(titleZh, _, _, _, severity string) { told = append(told, severity+":"+titleZh) }
+	state := &labPressure{}
+	now := time.Now()
+	critical := []labWarning{{Kind: "disk-critical", Level: "critical", FreeMB: 1500}}
+	memory := []labWarning{{Kind: "memory-low", Level: "warning", FreeMB: 300}}
+	lab.tell(state, critical, now)
+	lab.tell(state, critical, now.Add(time.Minute))
+	if len(told) != 1 || !strings.Contains(told[0], "1.5 GB") {
+		t.Fatalf("a shortage is told once: %q", told)
+	}
+	lab.tell(state, critical, now.Add(7*time.Hour))
+	lab.tell(state, nil, now.Add(8*time.Hour))
+	lab.tell(state, critical, now.Add(8*time.Hour+time.Minute))
+	if len(told) != 3 {
+		t.Fatalf("again after hours, and when it comes back: %q", told)
+	}
+	told = nil
+	for minute := 0; minute < 2; minute++ {
+		lab.tell(state, memory, now.Add(time.Duration(minute)*time.Minute))
+	}
+	if len(told) != 0 {
+		t.Fatalf("a moment of low memory is not news: %q", told)
+	}
+	lab.tell(state, memory, now.Add(3*time.Minute))
+	if len(told) != 1 {
+		t.Fatalf("lasting low memory is told: %q", told)
+	}
+	lab.tell(state, []labWarning{{Kind: "disk-overcommit", Level: "warning"}}, now)
+	if len(told) != 1 {
+		t.Fatalf("overcommitted disks stay on the page: %q", told)
+	}
+}
+
+// Test vectors from the SHA-crypt specification.
+func TestSHA512Crypt(t *testing.T) {
+	for _, test := range []struct {
+		key, salt string
+		rounds    int
+		explicit  bool
+		want      string
+	}{
+		{"Hello world!", "saltstring", 5000, false, "$6$saltstring$svn8UoSVapNtMuq1ukKS4tPQd8iKwSMHWjl/O817G3uBnIFNjnQJuesI68u4OTLiBFdcbYEdFCoEOfaS35inz1"},
+		{"Hello world!", "saltstringsaltstring", 10000, true, "$6$rounds=10000$saltstringsaltst$OW1/O6BYHV6BcXZu8QVeXbDWra3Oeqh0sbHbbMCVNSnCM/UrjmM0Dp8vOuZeHBy/YTBmSK6H9qs/y3RnOaw5v."},
+		{"This is just a test", "toolongsaltstring", 5000, true, "$6$rounds=5000$toolongsaltstrin$lQ8jolhgVRVhY4b5pZKaysCLi0QBxGoNeKQzQ3glMhwllF7oGDZxUhx1yxdYcz/e1JSbq3y6JMxxl8audkUEm0"},
+		{"a very much longer text to encrypt.  This one even stretches over morethan one line.", "anotherlongsaltstring", 1400, true, "$6$rounds=1400$anotherlongsalts$POfYwTEok97VWcjxIiSOjiykti.o/pQs.wPvMxQ6Fm7I6IoYN3CmLs66x9t0oSwbtEW7o7UmJEiDwGqd8p4ur1"},
+	} {
+		if got := sha512Crypt(test.key, test.salt, test.rounds, test.explicit); got != test.want {
+			t.Errorf("%q: got %s", test.key, got)
+		}
+	}
+	if hash := hashPassword("pa\"ss word"); !strings.HasPrefix(hash, "$6$") || len(hash) != 3+16+1+86 || strings.Contains(hash, "pa") && strings.Contains(hash, "ss word") {
+		t.Fatalf("hash %q", hash)
+	}
+}
+
+func TestLabReadiness(t *testing.T) {
+	lab := newLab(t.TempDir())
+	if ready := lab.readiness(); ready.PlatformPending || ready.DefenderExcluded {
+		t.Fatalf("nothing was set up yet: %+v", ready)
+	}
+	lab.settings.PlatformEnabledAt = time.Now()
+	lab.settings.DefenderExcluded = strings.ToUpper(lab.storage())
+	if ready := lab.readiness(); !ready.PlatformPending || !ready.DefenderExcluded {
+		t.Fatalf("turned on since Windows started, and excluded: %+v", ready)
+	}
+	lab.settings.PlatformEnabledAt = windowsStartedAt().Add(-time.Hour)
+	lab.settings.DefenderExcluded = `D:\elsewhere`
+	if ready := lab.readiness(); ready.PlatformPending || ready.DefenderExcluded {
+		t.Fatalf("Windows restarted since, and the lab moved: %+v", ready)
+	}
+}
+
+// Reads this computer's power settings; changes nothing.
+func TestLidSetting(t *testing.T) {
+	laptop := hasBattery()
+	sleeps, err := lidSleepsOnAC()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("laptop %v, lid sleeps on AC %v", laptop, sleeps)
+}
+
+func TestLabDiagnostics(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("USERPROFILE", home)
+	lab := newLab(t.TempDir())
+	if err := lab.saveMachine(labVM{ID: "0123456789ab", Name: "web", PasswordHash: "$6$salt$secret-hash"}); err != nil {
+		t.Fatal(err)
+	}
+	path, err := lab.exportDiagnostics()
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, err := zip.OpenReader(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	var names []string
+	for _, file := range reader.File {
+		names = append(names, file.Name)
+		in, _ := file.Open()
+		data, _ := io.ReadAll(in)
+		in.Close()
+		if strings.Contains(string(data), "secret-hash") || strings.Contains(string(data), "PRIVATE KEY") {
+			t.Fatalf("%s holds a secret", file.Name)
+		}
+	}
+	if got := strings.Join(names, ","); !strings.Contains(got, "lab.json") || !strings.Contains(got, "machines/web-0123456789ab/vm.json") {
+		t.Fatalf("files: %s", got)
 	}
 }

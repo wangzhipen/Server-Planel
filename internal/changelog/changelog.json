@@ -1,5 +1,16 @@
 [
   {
+    "release": 361,
+    "date": "2026-11-10",
+    "items": [
+      {"area": "client", "zh": "虚拟机实验室提前预警空间和内存不足：所在硬盘剩余不到 10 GB、不到 2 GB、或虚拟机硬盘可能增长超过剩余空间时，页面上给出提示并可一键更换存放位置；硬盘告急或内存持续不足时，即使没打开页面也会弹出 Windows 通知；剩余空间过少时拒绝开机和拍快照，避免虚拟机刚启动就被暂停", "en": "The VM lab warns before space or memory runs short: under 10 GB or 2 GB left on its disk, or disks that could grow past the free space, show on the page with a button to move the lab; a nearly full disk or memory that stays low raises a Windows notification even with the page closed; with too little space left, starting a machine or taking a snapshot is refused rather than pausing it at once"},
+      {"area": "client", "zh": "虚拟机可以在创建后修改设置：改名（运行中立即生效）、扩大硬盘（运行中在线扩容，系统里的分区和文件系统同步变大）、调整 CPU 和内存（重启后生效，页面标出「重启后生效」）；运行中可以修改登录密码", "en": "Machines can be changed after creation: rename (at once while running), grow the disk (online while running, with the partition and filesystem inside growing too), change CPUs and memory (after a restart, marked on the page); the login password can be changed while running"},
+      {"area": "client", "zh": "虚拟机密码只以 SHA-512 哈希形式保存和写入系统，不再以明文出现在磁盘或页面上", "en": "Machine passwords are kept and passed to the system only as SHA-512 hashes, never in plain text on disk or on the page"},
+      {"area": "client", "zh": "虚拟机实验室新增「准备工作」清单：检查并一键处理 QEMU、硬件加速（开启 Windows 虚拟机平台）、Defender 排除、客户端开机自启、笔记本合盖不睡眠，每一项都说明原因", "en": "The VM lab has a preparation checklist: QEMU, hardware acceleration (turning on Windows Hypervisor Platform), a Defender exclusion, starting the client with Windows and keeping a laptop awake with the lid closed, each with one button and the reason"},
+      {"area": "client", "zh": "常见错误改为中文说明并给出下一步；新增「导出诊断信息」，把实验室状态和各虚拟机日志打包到下载文件夹（不含密码和密钥），方便排查问题", "en": "Common errors read in plain words with what to do next; Export diagnostics packs the lab state and every machine's logs into a zip in Downloads (no passwords or keys) for troubleshooting"}
+    ]
+  },
+  {
     "release": 360,
     "date": "2026-11-10",
     "items": [

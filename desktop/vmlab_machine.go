@@ -51,7 +51,7 @@ func yamlString(value string) string {
 // labUserData is the machine's cloud-config: its name, the lab's user with
 // the lab key (and a password when one was chosen), China time, and the
 // panel's Agent so the machine joins the panel by itself.
-func labUserData(vm labVM, image labImage, publicKey, password, agentCommand string) string {
+func labUserData(vm labVM, image labImage, publicKey, passwordHash, agentCommand string) string {
 	var out strings.Builder
 	out.WriteString("#cloud-config\n")
 	out.WriteString("hostname: " + yamlString(vm.Name) + "\n")
@@ -62,13 +62,13 @@ func labUserData(vm labVM, image labImage, publicKey, password, agentCommand str
 	out.WriteString("  - name: " + yamlString(vm.Username) + "\n")
 	out.WriteString("    shell: /bin/bash\n")
 	out.WriteString("    sudo: \"ALL=(ALL) NOPASSWD:ALL\"\n")
-	out.WriteString("    lock_passwd: " + strconv.FormatBool(password == "") + "\n")
+	out.WriteString("    lock_passwd: " + strconv.FormatBool(passwordHash == "") + "\n")
 	out.WriteString("    ssh_authorized_keys:\n")
 	out.WriteString("      - " + yamlString(publicKey) + "\n")
-	if password != "" {
+	if passwordHash != "" {
 		out.WriteString("ssh_pwauth: true\n")
 		out.WriteString("chpasswd:\n  expire: false\n  users:\n")
-		out.WriteString("    - name: " + yamlString(vm.Username) + "\n      password: " + yamlString(password) + "\n      type: text\n")
+		out.WriteString("    - name: " + yamlString(vm.Username) + "\n      password: " + yamlString(passwordHash) + "\n      type: hash\n")
 	} else {
 		out.WriteString("ssh_pwauth: false\n")
 	}
@@ -362,6 +362,10 @@ func (l *Lab) boot(id string) error {
 	if engine.FreeMB > 0 && int64(vm.MemoryMB)+256 > engine.FreeMB {
 		return fmt.Errorf("this computer has %d MB of memory free and %s needs %d MB; close programs or other machines first", engine.FreeMB, vm.Name, vm.MemoryMB)
 	}
+	// It would be paused at its first writes.
+	if engine.DiskFree > 0 && engine.DiskFree < labBootMinFreeMB {
+		return fmt.Errorf("the disk holding the lab has only %d MB free; free some space first", engine.DiskFree)
+	}
 	taken := map[int]bool{}
 	for _, port := range []*int{&vm.SSHPort, &vm.SerialPort, &vm.QMPPort, &vm.AgentPort} {
 		if *port == 0 || taken[*port] || !portFree(*port) {
@@ -373,6 +377,7 @@ func (l *Lab) boot(id string) error {
 	}
 	dir := l.vmDir(id)
 	rotateLabLog(filepath.Join(dir, "serial.log"), 8<<20)
+	pendingSeed(dir)
 	// A forward whose port another program took meanwhile would keep QEMU
 	// from starting at all; the machine starts without it and says so.
 	launch := vm
@@ -398,7 +403,7 @@ func (l *Lab) boot(id string) error {
 			failures = append(failures, describeCPU(cpu)+": "+output)
 			continue
 		}
-		vm.PID, vm.Accel, vm.StartedAt, vm.Want = pid, engine.Accel, time.Now(), "running"
+		vm.PID, vm.Accel, vm.StartedAt, vm.Want, vm.RestartNeeded = pid, engine.Accel, time.Now(), "running", false
 		if engine.Accel == "whpx" && cpu != remembered {
 			l.mu.Lock()
 			l.settings.WHPXCPU = cpu

@@ -37,21 +37,26 @@ import (
 //	                     seed.iso (first-boot settings), qemu.log
 
 type labVM struct {
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
-	ImageID   string    `json:"imageId"`
-	CPUs      int       `json:"cpus"`
-	MemoryMB  int       `json:"memoryMb"`
-	DiskGB    int       `json:"diskGb"`
-	Username  string    `json:"username"`
-	Password  bool      `json:"password"` // a password was set (it is kept only in the seed)
-	Agent     bool      `json:"agent"`    // the panel's Agent is installed on first boot
-	PanelID   string    `json:"panelId,omitempty"`
-	PanelName string    `json:"panelName,omitempty"`
-	MAC       string    `json:"mac"`
-	Autostart bool      `json:"autostart"`
-	CreatedAt time.Time `json:"createdAt"`
-	Note      string    `json:"note,omitempty"`
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	ImageID  string `json:"imageId"`
+	CPUs     int    `json:"cpus"`
+	MemoryMB int    `json:"memoryMb"`
+	DiskGB   int    `json:"diskGb"`
+	Username string `json:"username"`
+	Password bool   `json:"password"` // a password was set
+	// PasswordHash is the password as /etc/shadow keeps it ("$6$"), for
+	// rewriting the seed; never the text. The page is not sent it.
+	PasswordHash string `json:"passwordHash,omitempty"`
+	// RestartNeeded: CPUs or memory changed while it ran; they apply at the next start.
+	RestartNeeded bool      `json:"restartNeeded,omitempty"`
+	Agent         bool      `json:"agent"` // the panel's Agent is installed on first boot
+	PanelID       string    `json:"panelId,omitempty"`
+	PanelName     string    `json:"panelName,omitempty"`
+	MAC           string    `json:"mac"`
+	Autostart     bool      `json:"autostart"`
+	CreatedAt     time.Time `json:"createdAt"`
+	Note          string    `json:"note,omitempty"`
 
 	// Want is "running" from a start until someone (a person or the guest
 	// itself) shuts the machine down. A machine that wants to run is brought
@@ -82,6 +87,10 @@ type labSettings struct {
 	WHPXCPU string `json:"whpxCpu,omitempty"`
 	// StorageDir holds images/ and vms/ when they are not in the data folder.
 	StorageDir string `json:"storageDir,omitempty"`
+	// PlatformEnabledAt: the Hypervisor Platform was turned on here; it works after Windows restarts.
+	PlatformEnabledAt time.Time `json:"platformEnabledAt,omitempty"`
+	// DefenderExcluded is the folder Defender was told to skip.
+	DefenderExcluded string `json:"defenderExcluded,omitempty"`
 }
 
 type labJob struct {
@@ -97,16 +106,21 @@ type labJob struct {
 }
 
 type Lab struct {
-	root     string
-	mu       sync.Mutex
-	vmMu     sync.Mutex          // held while a machine's vm.json is read and rewritten
-	ending   atomic.Bool         // Windows is ending the session
-	beats    map[string]*labBeat // guest-agent heartbeats; the watchdog's own
-	settings labSettings
-	jobs     []*labJob
-	busy     map[string]string // machine or image ID -> what is happening to it
-	engine   labEngine
-	checked  time.Time
+	root   string
+	mu     sync.Mutex
+	vmMu   sync.Mutex          // held while a machine's vm.json is read and rewritten
+	ending atomic.Bool         // Windows is ending the session
+	beats  map[string]*labBeat // guest-agent heartbeats; the watchdog's own
+	// notify raises a notification on this computer (Chinese and English
+	// title and body, severity); set by the client, nil in tests.
+	notify func(titleZh, bodyZh, titleEn, bodyEn, severity string)
+	// autostart turns the client's start with Windows on or off; set by the client.
+	autostart func(on bool) error
+	settings  labSettings
+	jobs      []*labJob
+	busy      map[string]string // machine or image ID -> what is happening to it
+	engine    labEngine
+	checked   time.Time
 }
 
 var (
@@ -510,7 +524,7 @@ func (l *Lab) create(request labCreateRequest, panel Panel) (*labJob, labVM, err
 	_, _ = rand.Read(mac)
 	vm := labVM{
 		ID: shortID(), Name: request.Name, ImageID: image.ID, CPUs: request.CPUs, MemoryMB: request.MemoryMB, DiskGB: request.DiskGB,
-		Username: request.Username, Password: request.Password != "", Agent: request.AgentCommand != "", PanelID: panel.ID, PanelName: panel.Name,
+		Username: request.Username, Password: request.Password != "", PasswordHash: hashIfSet(request.Password), Agent: request.AgentCommand != "", PanelID: panel.ID, PanelName: panel.Name,
 		MAC: fmt.Sprintf("52:54:00:%02x:%02x:%02x", mac[0], mac[1], mac[2]), Autostart: request.Autostart, CreatedAt: time.Now(),
 	}
 	job, err := l.startJob("create", vm.ID, "Preparing "+vm.Name, func(ctx context.Context, job *labJob) error {
@@ -529,19 +543,7 @@ func (l *Lab) create(request labCreateRequest, panel Panel) (*labJob, labVM, err
 			return fail(err)
 		}
 		l.report(job, 0.9, "Writing first-boot settings")
-		publicKey, err := l.publicKey()
-		if err != nil {
-			return fail(err)
-		}
-		files := map[string][]byte{
-			"meta-data": []byte(labMetaData(vm)),
-			"user-data": []byte(labUserData(vm, image, publicKey, request.Password, guestAgentCommand(request.AgentCommand))),
-		}
-		iso, err := seedISO("cidata", files, time.Now())
-		if err != nil {
-			return fail(err)
-		}
-		if err := os.WriteFile(filepath.Join(l.vmDir(vm.ID), "seed.iso"), iso, 0o600); err != nil {
+		if err := l.writeSeed(vm, guestAgentCommand(request.AgentCommand)); err != nil {
 			return fail(err)
 		}
 		if request.Start {

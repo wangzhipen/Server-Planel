@@ -219,6 +219,26 @@ func (a *App) run(background bool, args []string) {
 	a.updater.start()
 	a.startForwards()
 	a.watchNetwork()
+	theLab().notify = func(titleZh, bodyZh, titleEn, bodyEn, severity string) {
+		ui(func() {
+			title, body := a.t(titleZh, titleEn), a.t(bodyZh, bodyEn)
+			if w := a.primary(); w != nil {
+				a.notify(w, title, body, severity, "/vmlab", "vmlab-pressure")
+				return
+			}
+			a.tray.balloon(title, body, niifWarning)
+		})
+	}
+	theLab().autostart = func(on bool) error {
+		if err := setAutostart(on); err != nil {
+			return err
+		}
+		ui(func() {
+			a.config.Autostart = on
+			a.config.save()
+		})
+		return nil
+	}
 	go theLab().watch()
 	a.watchAway()
 	a.scheduleJumpList()

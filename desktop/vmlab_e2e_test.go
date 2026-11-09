@@ -243,6 +243,31 @@ func TestLabEndToEnd(t *testing.T) {
 		t.Fatalf("snapshot not deleted: %+v", snapshots)
 	}
 
+	// Settings change after creation: a live rename and disk growth, a new
+	// password, and CPUs that apply at the restart below.
+	if shadow := mustSSH("sudo getent shadow lab | cut -d: -f2"); shadow != vm.PasswordHash || !strings.HasPrefix(shadow, "$6$") {
+		t.Fatalf("the shadow hash is not the lab's: %q", shadow)
+	}
+	before := mustSSH("df -BG --output=size / | tail -1")
+	notes, err := lab.reconfigure(vm.ID, labConfigRequest{Name: name + "-r", DiskGB: 16, CPUs: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	vm, _ = lab.machine(vm.ID)
+	if got := mustSSH("hostname"); got != name+"-r" || vm.Name != name+"-r" || !vm.RestartNeeded {
+		t.Fatalf("after renaming: hostname %q, name %q, restart needed %v, notes %v", got, vm.Name, vm.RestartNeeded, notes)
+	}
+	if after := mustSSH("df -BG --output=size / | tail -1"); after == before {
+		t.Fatalf("the root filesystem did not grow: %s, notes %v", after, notes)
+	}
+	if err := lab.setPassword(vm.ID, "another-secret-1"); err != nil {
+		t.Fatal(err)
+	}
+	vm, _ = lab.machine(vm.ID)
+	if shadow := mustSSH("sudo getent shadow lab | cut -d: -f2"); shadow != vm.PasswordHash {
+		t.Fatalf("the new password did not reach the machine: %q", shadow)
+	}
+
 	// Restart keeps the machine and its settings.
 	boot := mustSSH("cat /proc/sys/kernel/random/boot_id")
 	if err := lab.power(vm.ID, "reboot"); err != nil {
@@ -252,6 +277,10 @@ func TestLabEndToEnd(t *testing.T) {
 		id, err := ssh("cat /proc/sys/kernel/random/boot_id")
 		return err == nil && id != boot
 	})
+	vm, _ = lab.machine(vm.ID)
+	if got := mustSSH("nproc; hostname"); got != "1\n"+name+"-r" || vm.RestartNeeded {
+		t.Fatalf("after the restart: %q, restart needed %v", got, vm.RestartNeeded)
+	}
 
 	// A restart from inside ends QEMU, and the watchdog starts it anew.
 	handles := map[string]watchedProcess{}

@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -161,38 +162,45 @@ var procShellExecuteExW = shell32.NewProc("ShellExecuteExW")
 // runElevated starts a program through Windows' elevation prompt and waits
 // for it. The person approves (or refuses) the prompt; nothing here bypasses it.
 func runElevated(ctx context.Context, program, parameters string) error {
+	code, err := runElevatedCode(ctx, program, parameters)
+	if err == nil && code != 0 {
+		return fmt.Errorf("%s stopped with exit code %d", filepath.Base(program), code)
+	}
+	return err
+}
+
+// runElevatedCode is runElevated that leaves the exit code to the caller.
+func runElevatedCode(ctx context.Context, program, parameters string) (uint32, error) {
 	verb, _ := windows.UTF16PtrFromString("runas")
 	file, err := windows.UTF16PtrFromString(program)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	args, _ := windows.UTF16PtrFromString(parameters)
 	info := shellExecuteInfo{mask: 0x40 /* SEE_MASK_NOCLOSEPROCESS */, verb: verb, file: file, parameters: args, show: 0}
 	info.size = uint32(unsafe.Sizeof(info))
 	if result, _, callErr := procShellExecuteExW.Call(uintptr(unsafe.Pointer(&info))); result == 0 {
 		if errors.Is(callErr, windows.ERROR_CANCELLED) {
-			return errors.New("the installation was not allowed at the Windows prompt")
+			return 0, errors.New("it was not allowed at the Windows administrator prompt")
 		}
-		return callErr
+		return 0, callErr
 	}
 	if info.process == 0 {
-		return nil
+		return 0, nil
 	}
 	defer windows.CloseHandle(info.process)
 	for {
 		event, err := windows.WaitForSingleObject(info.process, 500)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		if event == windows.WAIT_OBJECT_0 {
 			var code uint32
-			if windows.GetExitCodeProcess(info.process, &code) == nil && code != 0 {
-				return errors.New("the QEMU installer stopped with an error")
-			}
-			return nil
+			_ = windows.GetExitCodeProcess(info.process, &code)
+			return code, nil
 		}
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return 0, ctx.Err()
 		}
 	}
 }

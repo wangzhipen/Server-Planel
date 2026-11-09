@@ -144,6 +144,10 @@ func (l *Lab) snapshotNow(id, name string) error {
 		return errors.New("the machine is busy")
 	}
 	defer l.release(id)
+	// A snapshot keeps old blocks, so the disk file grows from here on.
+	if free := diskFreeMB(l.storage()); free > 0 && free < labSnapshotMinFreeMB {
+		return fmt.Errorf("the disk holding the lab has only %d MB free; free some space before taking a snapshot", free)
+	}
 	existing, err := l.snapshots(id)
 	if err != nil {
 		return err

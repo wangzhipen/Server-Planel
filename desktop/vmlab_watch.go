@@ -117,9 +117,14 @@ func (l *Lab) watch() {
 	}
 	handles := map[string]watchedProcess{}
 	awake := false
-	var autoChecked time.Time
+	var autoChecked, pressureChecked time.Time
+	var pressure labPressure
 	for {
 		running := l.watchOnce(handles)
+		if time.Since(pressureChecked) >= time.Minute && !l.ending.Load() {
+			pressureChecked = time.Now()
+			l.checkPressure(&pressure, pressureChecked)
+		}
 		if running && time.Since(autoChecked) > time.Hour && !l.ending.Load() {
 			autoChecked = time.Now()
 			l.autoSnapshots(autoChecked)
