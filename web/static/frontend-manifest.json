@@ -1,12 +1,12 @@
 {
   "frontendVersion": "development",
   "buildCommit": "dev",
-  "apiContractHash": "80d7976c76968f16f5b940b61aa3806c8aee46f5e9a4faa9669cbf1a8c018d86",
-  "assetHash": "eb93d0e789a01e64d821755ae6bcf197e02bec9bb8a66c4b4c2e163d08d1bfb7",
+  "apiContractHash": "0dca87c88985e6d38199093888c84c19702157f37ce0dc8ba43467328fb0fed2",
+  "assetHash": "b449d1cc52a4a06a2ae615dbc9c36e95d033d7b9a653cad69f21d12772c6dbf9",
   "featureManifestHash": "2f8c0c6eb713aae866821a59ce26e3b38307d96e9f15274595c2010d00ca9008",
   "mcpContractHash": "e9777c335500203167e6492656505ac4481930f2d905429d588053b8dcf5cb2b",
   "apiVersionHash": "9610288cbf73c3f3e658e83e354089b1443992d021ec23d13cfbde58b7e3bd71",
   "schemaHash": "c54a3926ce4ddefe4809c3b8a6454ee05d938861900112803ceee524723299de",
   "pluginHash": "2f8c0c6eb713aae866821a59ce26e3b38307d96e9f15274595c2010d00ca9008",
-  "v8ContractHash": "14f52b066e83f27bc227e006cba0ae1a2b786c488fb93a91a2245b2b0c2946b0"
+  "v8ContractHash": "bb349cc5aa79fdedfa54654bdcd1b5d81d25badb13e527b3fbf900b5d9cb14b7"
 }
