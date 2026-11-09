@@ -8,6 +8,8 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/binary"
+	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -228,6 +230,77 @@ func TestGuestAgentCommand(t *testing.T) {
 	} {
 		if got := guestAgentCommand(in); got != want {
 			t.Fatalf("got %s\nwant %s", got, want)
+		}
+	}
+}
+
+func TestCheckStorageTarget(t *testing.T) {
+	drives := []labDrive{{Root: `C:\`}, {Root: `D:\`}}
+	current := `C:\Users\me\AppData\Roaming\ServerPanel\vmlab`
+	for target, want := range map[string]string{
+		`D:\VMLab`:   `D:\VMLab`,
+		`D:\`:        `D:\ServerPanel-VMLab`,
+		`d:\a\..\b\`: `d:\b`,
+	} {
+		if got, err := checkStorageTarget(current, target, drives); err != nil || got != want {
+			t.Fatalf("%s: got %q %v", target, got, err)
+		}
+	}
+	for _, bad := range []string{"", `relative\dir`, `\\server\share\lab`, `E:\lab`, current, current + `\vms\x`, current + `\images`} {
+		if _, err := checkStorageTarget(current, bad, drives); err == nil {
+			t.Fatalf("%q was accepted", bad)
+		}
+	}
+}
+
+// Moving keeps each machine's disk pointing at its image, renamed or copied.
+func TestRelocateRepointsDisks(t *testing.T) {
+	system, ok := findQEMU("")
+	if !ok {
+		t.Skip("QEMU is not installed")
+	}
+	qemuImg := qemuImgFor(system)
+	for _, rename := range []bool{true, false} {
+		root := t.TempDir()
+		lab := newLab(root)
+		lab.engine, lab.checked = labEngine{Found: true, Path: system}, time.Now()
+		image, _ := labImageByID("debian-12")
+		if err := os.MkdirAll(filepath.Join(root, "images"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if output, err := exec.Command(qemuImg, "create", "-f", "qcow2", lab.imagePath(image), "64M").CombinedOutput(); err != nil {
+			t.Fatalf("%v %s", err, output)
+		}
+		vm := labVM{ID: "0123456789ab", Name: "lab-1", ImageID: image.ID, CreatedAt: time.Now()}
+		if err := lab.saveMachine(vm); err != nil {
+			t.Fatal(err)
+		}
+		if err := createOverlay(context.Background(), system, lab.imagePath(image), filepath.Join(lab.vmDir(vm.ID), "disk.qcow2"), 1); err != nil {
+			t.Fatal(err)
+		}
+		target := filepath.Join(t.TempDir(), "moved")
+		if err := os.MkdirAll(target, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		job := &labJob{}
+		if err := lab.relocate(context.Background(), job, root, target, 1, rename); err != nil {
+			t.Fatal(err)
+		}
+		output, err := exec.Command(qemuImg, "info", "--output=json", filepath.Join(target, "vms", vm.ID, "disk.qcow2")).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v %s", err, output)
+		}
+		var info struct {
+			Backing string `json:"backing-filename"`
+		}
+		if err := json.Unmarshal(output, &info); err != nil {
+			t.Fatalf("%v %s", err, output)
+		}
+		if want := filepath.Join(target, "images", image.File); info.Backing != want {
+			t.Fatalf("rename=%v: the disk points at %q, not %q", rename, info.Backing, want)
+		}
+		if _, err := os.Stat(filepath.Join(root, "vms")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("rename=%v: the old machines folder is still there", rename)
 		}
 	}
 }

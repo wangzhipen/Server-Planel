@@ -65,6 +65,8 @@ type labSettings struct {
 	QEMUPath string `json:"qemuPath,omitempty"`
 	// WHPXCPU is the CPU model that last started under WHPX on this computer.
 	WHPXCPU string `json:"whpxCpu,omitempty"`
+	// StorageDir holds images/ and vms/ when they are not in the data folder.
+	StorageDir string `json:"storageDir,omitempty"`
 }
 
 type labJob struct {
@@ -142,7 +144,9 @@ func (l *Lab) refreshEngine(force bool) labEngine {
 	engine := labEngine{CPUs: runtime.NumCPU(), InstallMB: qemuInstallerSizeMB}
 	engine.MemoryMB, engine.FreeMB = physicalMemory()
 	_ = os.MkdirAll(l.root, 0o700)
-	engine.DiskFree = diskFreeMB(l.root)
+	storage := l.storage()
+	_ = os.MkdirAll(storage, 0o700)
+	engine.DiskFree = diskFreeMB(storage)
 	engine.WHPX = whpxAvailable()
 	engine.Accel = "tcg"
 	if engine.WHPX {
@@ -172,6 +176,15 @@ func (l *Lab) startJob(kind, target, message string, run func(ctx context.Contex
 	if doing, ok := l.busy[target]; ok {
 		l.mu.Unlock()
 		return nil, fmt.Errorf("%s is busy: %s", target, doing)
+	}
+	// Moving the lab's files excludes everything else, both ways.
+	if _, moving := l.busy[labStorageTarget]; moving {
+		l.mu.Unlock()
+		return nil, errors.New("the lab is moving to another folder; wait until it finishes")
+	}
+	if target == labStorageTarget && len(l.busy) > 0 {
+		l.mu.Unlock()
+		return nil, errors.New("wait for the running downloads and tasks to finish first")
 	}
 	job := &labJob{ID: shortID(), Kind: kind, Target: target, State: "running", Message: message, Started: time.Now()}
 	l.busy[target] = message
@@ -319,6 +332,9 @@ func (l *Lab) removeImage(id string) error {
 	if l.isBusy("image:" + id) {
 		return errors.New("the image is being downloaded")
 	}
+	if l.isBusy(labStorageTarget) {
+		return errors.New("the lab is moving to another folder; wait until it finishes")
+	}
 	for _, vm := range l.machines() {
 		if vm.ImageID == id {
 			return fmt.Errorf("machine %s is built on this image; delete it first", vm.Name)
@@ -333,12 +349,12 @@ func (l *Lab) removeImage(id string) error {
 
 // ---- machines on disk ----
 
-func (l *Lab) vmDir(id string) string { return filepath.Join(l.root, "vms", id) }
+func (l *Lab) vmDir(id string) string { return filepath.Join(l.storage(), "vms", id) }
 
 var labIDPattern = regexp.MustCompile(`^[0-9a-f]{12}$`)
 
 func (l *Lab) machines() []labVM {
-	entries, _ := os.ReadDir(filepath.Join(l.root, "vms"))
+	entries, _ := os.ReadDir(filepath.Join(l.storage(), "vms"))
 	var out []labVM
 	for _, entry := range entries {
 		if !entry.IsDir() || !labIDPattern.MatchString(entry.Name()) {

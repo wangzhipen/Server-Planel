@@ -29,6 +29,9 @@ func newTestService(t *testing.T) *Service {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// One connection: the issuing goroutine and the test take turns instead of
+	// failing with SQLITE_BUSY on a loaded machine.
+	db.SetMaxOpenConns(1)
 	t.Cleanup(func() { db.Close() })
 	store, err := NewStore(context.Background(), db)
 	if err != nil {

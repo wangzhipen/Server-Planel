@@ -23,7 +23,8 @@ type LabMachine = {
   id: string; name: string; imageId: string; image: string; cpus: number; memoryMb: number; diskGb: number; diskMb: number; username: string; password: boolean; agent: boolean;
   panelName?: string; status: "running" | "stopped" | "paused"; busy: boolean; sshPort?: number; accel?: string; startedAt?: string; createdAt: string;
 };
-type LabState = { engine: Engine; images: LabImage[]; machines: LabMachine[]; jobs: LabJob[]; root: string; qemu: { version: string; url: string; sizeMb: number } };
+type LabDrive = { root: string; label?: string; freeMb: number; totalMb: number };
+type LabState = { engine: Engine; images: LabImage[]; machines: LabMachine[]; jobs: LabJob[]; root: string; dataRoot: string; drives: LabDrive[]; qemu: { version: string; url: string; sizeMb: number } };
 
 const base = "/__local/vmlab/";
 
@@ -57,6 +58,7 @@ export function DesktopVMLab({ onNavigate }: { onNavigate: (path: string) => voi
   const [state, setState] = useState<LabState | null>(null);
   const [loadError, setLoadError] = useState("");
   const [creating, setCreating] = useState(false);
+  const [moving, setMoving] = useState(false);
   const [console, setConsole] = useState<{ machine: LabMachine; kind: "serial" | "ssh" } | null>(null);
   const [acting, setActing] = useState("");
 
@@ -131,7 +133,8 @@ export function DesktopVMLab({ onNavigate }: { onNavigate: (path: string) => voi
           <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
             <Fact icon={<Cpu className="h-4 w-4" />} label={tx("处理器", "Processors")} value={tx("{n} 个逻辑处理器", "{n} logical processors", { n: engine.cpus })} />
             <Fact icon={<MemoryStick className="h-4 w-4" />} label={tx("内存", "Memory")} value={`${gb(engine.freeMb)} ${tx("可用", "free")} / ${gb(engine.memoryMb)}`} detail={usedMemory ? tx("虚拟机占用 {m}", "machines use {m}", { m: gb(usedMemory) }) : undefined} />
-            <Fact icon={<HardDrive className="h-4 w-4" />} label={tx("实验室磁盘", "Lab disk")} value={`${gb(engine.diskFreeMb)} ${tx("可用", "free")}`} detail={state.root} />
+            <Fact icon={<HardDrive className="h-4 w-4" />} label={tx("存放位置", "Stored in")} value={state.root} detail={tx("剩余 {free}", "{free} free", { free: gb(engine.diskFreeMb) })}
+              action={<Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => setMoving(true)}>{tx("更改", "Change")}</Button>} />
             <Fact icon={<Server className="h-4 w-4" />} label={tx("虚拟化引擎", "Engine")} value={engine.found ? `QEMU ${engine.version || ""}` : tx("未安装", "Not installed")} detail={engine.found ? (engine.whpx ? tx("硬件加速（WHPX）", "Hardware accelerated (WHPX)") : tx("软件模拟（较慢）", "Software emulation (slow)")) : undefined} />
           </div>
           {!engine.found && (
@@ -194,19 +197,85 @@ export function DesktopVMLab({ onNavigate }: { onNavigate: (path: string) => voi
           void run(`image:${image.id}`, () => lab(`images/${image.id}`, { method: "DELETE" }));
         }} />
 
+      {moving && <StorageDialog state={state} onClose={() => setMoving(false)} onStarted={() => { setMoving(false); void refresh(); }} />}
       {creating && <CreateDialog state={state} onClose={() => setCreating(false)} onCreated={() => { setCreating(false); void refresh(); }} />}
       {console && <ConsoleDialog machine={console.machine} kind={console.kind} onClose={() => setConsole(null)} />}
     </div>
   );
 }
 
-function Fact({ icon, label, value, detail }: { icon: React.ReactNode; label: string; value: string; detail?: string }) {
+function Fact({ icon, label, value, detail, action }: { icon: React.ReactNode; label: string; value: string; detail?: string; action?: React.ReactNode }) {
   return (
     <div className="min-w-0 rounded-lg border bg-card p-3">
-      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">{icon}{label}</p>
-      <p className="mt-1 truncate text-sm font-semibold">{value}</p>
+      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">{icon}{label}{action && <span className="-my-1 ml-auto">{action}</span>}</p>
+      <p title={value} className="mt-1 truncate text-sm font-semibold">{value}</p>
       {detail && <p title={detail} className="mt-0.5 truncate text-xs text-muted-foreground">{detail}</p>}
     </div>
+  );
+}
+
+// StorageDialog moves images and machine disks to a folder on another drive.
+function StorageDialog({ state, onClose, onStarted }: { state: LabState; onClose: () => void; onStarted: () => void }) {
+  const { tx } = useI18n();
+  const { toast } = useToast();
+  const currentDrive = state.root.slice(0, 2).toUpperCase();
+  const suggested = (drive: LabDrive) => `${drive.root}ServerPanel-VMLab`;
+  const roomiest = [...state.drives].filter((drive) => drive.root.slice(0, 2).toUpperCase() !== currentDrive).sort((a, b) => b.freeMb - a.freeMb)[0];
+  const [path, setPath] = useState(roomiest ? suggested(roomiest) : state.root);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const running = state.machines.filter((machine) => machine.status !== "stopped");
+  const usedMb = state.images.reduce((sum, image) => sum + Math.round((image.bytes || 0) / 1048576), 0) + state.machines.reduce((sum, machine) => sum + machine.diskMb, 0);
+  const chosenDrive = path.slice(0, 2).toUpperCase();
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setSubmitting(true);
+    setError("");
+    try {
+      await lab("storage", { method: "POST", body: JSON.stringify({ path: path.trim() }) });
+      toast(tx("正在迁移", "Moving"), tx("虚拟机和镜像正在移到 {path}", "Machines and images are moving to {path}", { path: path.trim() }));
+      onStarted();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent className="max-w-xl">
+        <DialogHeader>
+          <DialogTitle>{tx("更改存放位置", "Change where the lab is stored")}</DialogTitle>
+          <DialogDescription>{tx("系统镜像和虚拟机硬盘都放在这里。已有的镜像和虚拟机会一起移过去，之后新建的也放在这里。", "System images and machine disks live here. Existing images and machines move with it, and new ones are created there.")}</DialogDescription>
+        </DialogHeader>
+        <form className="space-y-3" onSubmit={(event) => void submit(event)}>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {state.drives.map((drive) => {
+              const selected = chosenDrive === drive.root.slice(0, 2).toUpperCase();
+              return (
+                <button key={drive.root} type="button" onClick={() => setPath(drive.root.slice(0, 2).toUpperCase() === currentDrive ? state.dataRoot : suggested(drive))}
+                  className={cn("rounded-lg border bg-card p-3 text-left text-sm transition-colors hover:bg-muted", selected && "border-primary ring-1 ring-primary")}>
+                  <span className="flex items-center gap-1.5 font-medium"><HardDrive className="h-4 w-4" />{drive.root.slice(0, 2)} {drive.label}</span>
+                  <span className="mt-1 block text-xs text-muted-foreground">{tx("剩余 {free} / 共 {total}", "{free} free of {total}", { free: gb(drive.freeMb), total: gb(drive.totalMb) })}</span>
+                  <span className="mt-1.5 block h-1 overflow-hidden rounded-full bg-muted"><span className="block h-full rounded-full bg-primary" style={{ width: `${Math.min(100, Math.round(100 * (1 - drive.freeMb / Math.max(1, drive.totalMb))))}%` }} /></span>
+                </button>
+              );
+            })}
+          </div>
+          <label className="block space-y-1 text-sm"><span className="text-muted-foreground">{tx("文件夹（可以改成任意本地硬盘上的文件夹）", "Folder (any folder on a local hard disk)")}</span>
+            <input className="h-9 w-full rounded-lg border border-input bg-background px-2.5 font-mono text-sm" value={path} onChange={(event) => setPath(event.target.value)} spellCheck={false} required /></label>
+          <p className="text-xs text-muted-foreground">{tx("现在：{root}，占用约 {used}。换到其他硬盘时会复制后再删除原文件，复制期间不能开机或新建。", "Now: {root}, about {used}. Moving to another drive copies first and removes the originals afterwards; machines cannot start or be created meanwhile.", { root: state.root, used: gb(usedMb) })}</p>
+          {running.length > 0 && <p className="flex items-center gap-1.5 text-xs text-warning"><AlertTriangle className="h-3.5 w-3.5" />{tx("先关闭这些虚拟机：{names}", "Shut these machines down first: {names}", { names: running.map((machine) => machine.name).join(", ") })}</p>}
+          {error && <p className="rounded-lg border border-destructive/30 bg-destructive/5 p-2 text-sm text-destructive">{error}</p>}
+          <div className="flex justify-end gap-2 pt-1">
+            <Button type="button" variant="outline" onClick={onClose}>{tx("取消", "Cancel")}</Button>
+            <Button type="submit" disabled={submitting || running.length > 0 || !path.trim()}>{submitting && <Loader2 className="h-4 w-4 animate-spin" />}{tx("移到这里", "Move here")}</Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -332,7 +401,7 @@ function CreateDialog({ state, onClose, onCreated }: { state: LabState; onClose:
       <DialogContent className="max-w-xl">
         <DialogHeader>
           <DialogTitle>{tx("新建虚拟机", "New machine")}</DialogTitle>
-          <DialogDescription>{tx("在这台电脑上运行，最小化安装、没有图形界面。", "Runs on this computer: a minimal install with no desktop.")}</DialogDescription>
+          <DialogDescription>{tx("在这台电脑上运行，最小化安装、没有图形界面。硬盘保存在 {root}（剩余 {free}），可在「存放位置」里更改。", "Runs on this computer: a minimal install with no desktop. Its disk is kept in {root} ({free} free); change it under Stored in.", { root: state.root, free: gb(engine.diskFreeMb) })}</DialogDescription>
         </DialogHeader>
         <form className="space-y-3" onSubmit={(event) => void submit(event)}>
           <div className="grid gap-3 sm:grid-cols-2">

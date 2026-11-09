@@ -242,7 +242,7 @@ func fetchOne(ctx context.Context, source, sum, target string, progress func(don
 
 // imagePath is where a downloaded base image lives.
 func (l *Lab) imagePath(image labImage) string {
-	return filepath.Join(l.root, "images", image.File)
+	return filepath.Join(l.storage(), "images", image.File)
 }
 
 // publishedSum reads the image's checksum from its project.

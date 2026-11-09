@@ -1,5 +1,12 @@
 [
   {
+    "release": 358,
+    "date": "2026-11-10",
+    "items": [
+      {"area": "client", "zh": "本机虚拟机实验室可以自定义存放位置：在「存放位置」里选择任意本地硬盘（显示每块盘的剩余空间）或输入文件夹，系统镜像和虚拟机硬盘都放在那里；已有的镜像和虚拟机会一起迁移（同盘直接移动，跨盘先复制、校正硬盘指向后再删除原文件），迁移期间不会开机或新建", "en": "The VM lab on this computer can be stored anywhere: under Stored in, pick any local hard disk (each shows its free space) or type a folder, and system images and machine disks live there. Existing images and machines move with it (renamed on the same drive; across drives copied, repointed, and only then removed), and nothing starts or is created while it moves"}
+    ]
+  },
+  {
     "release": 357,
     "date": "2026-11-09",
     "items": [

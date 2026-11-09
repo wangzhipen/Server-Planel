@@ -59,7 +59,9 @@ func (l *Lab) state() map[string]any {
 		"images":   l.images(),
 		"machines": machines,
 		"jobs":     l.jobList(),
-		"root":     l.root,
+		"root":     l.storage(),
+		"dataRoot": l.root,
+		"drives":   fixedDrives(),
 		"qemu":     map[string]any{"version": qemuInstallerVersion, "url": qemuInstallerURL, "sizeMb": qemuInstallerSizeMB},
 	}
 }
@@ -84,6 +86,15 @@ func (g *Gateway) serveLab(writer http.ResponseWriter, request *http.Request) {
 		writeLabJSON(writer, http.StatusOK, lab.state())
 	case rest == "engine/install" && method == http.MethodPost:
 		answerJob(lab.installEngine())
+	case rest == "storage" && method == http.MethodPost:
+		var body struct {
+			Path string `json:"path"`
+		}
+		if err := read(&body); err != nil {
+			labError(writer, errors.New("the request is not valid JSON"))
+			return
+		}
+		answerJob(lab.moveStorage(body.Path))
 	case rest == "engine/refresh" && method == http.MethodPost:
 		writeLabJSON(writer, http.StatusOK, map[string]any{"engine": lab.refreshEngine(true)})
 	case len(parts) == 3 && parts[0] == "images" && parts[2] == "download" && method == http.MethodPost:

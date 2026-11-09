@@ -289,6 +289,9 @@ func (l *Lab) running(vm labVM) bool { return processAlive(vm.PID) }
 // start runs the machine's QEMU, detached so the machine keeps running when
 // the client closes.
 func (l *Lab) start(id string) error {
+	if l.isBusy(labStorageTarget) {
+		return errors.New("the lab is moving to another folder; wait until it finishes")
+	}
 	vm, err := l.machine(id)
 	if err != nil {
 		return err
@@ -458,6 +461,9 @@ func (l *Lab) power(id, action string) error {
 	if l.isBusy(id) {
 		return errors.New("the machine is busy")
 	}
+	if l.isBusy(labStorageTarget) {
+		return errors.New("the lab is moving to another folder; wait until it finishes")
+	}
 	if action == "start" {
 		return l.start(id)
 	}
@@ -506,6 +512,9 @@ func (l *Lab) remove(id string) error {
 	}
 	if l.isBusy(id) {
 		return errors.New("the machine is busy")
+	}
+	if l.isBusy(labStorageTarget) {
+		return errors.New("the lab is moving to another folder; wait until it finishes")
 	}
 	if l.running(vm) {
 		if err := l.kill(vm); err != nil {
