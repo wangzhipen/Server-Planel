@@ -1,5 +1,12 @@
 [
   {
+    "release": 357,
+    "date": "2026-11-09",
+    "items": [
+      {"area": "panel", "zh": "可拖拽的 AI 助手浮窗恢复为实心窗口，不再跟随背景主题半透明，对话在任何背景下都清楚易读；其他页面仍透出背景照片", "en": "The draggable AI assistant window is solid again instead of following the backdrop, so chats read clearly over any picture; other pages still show the backdrop"}
+    ]
+  },
+  {
     "release": 356,
     "date": "2026-11-09",
     "items": [
