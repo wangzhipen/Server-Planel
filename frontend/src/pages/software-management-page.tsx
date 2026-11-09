@@ -1,3 +1,4 @@
+import { ErrorNotice } from "@/components/error-notice";
 import { PageBarActions } from "@/components/page-bar-actions";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRemembered } from "@/lib/remembered";
@@ -438,11 +439,7 @@ export function SoftwareManagementPage({
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          {catalog.error && (
-            <p className="text-sm text-red-600" role="alert">
-              {errorMessage(catalog.error, t)}
-            </p>
-          )}
+          {catalog.error && <ErrorNotice error={catalog.error} onRetry={catalog.reload} compact />}
           <div className="grid gap-3 md:grid-cols-[1fr_1fr_auto_auto]">
             <input
               aria-label={localize("搜索软件", "Search software")}
@@ -552,9 +549,7 @@ export function SoftwareManagementPage({
           {installed.loading ? (
             <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" />
           ) : installed.error ? (
-            <p className="py-8 text-sm text-red-600" role="alert">
-              {errorMessage(installed.error, t)}
-            </p>
+            <ErrorNotice error={installed.error} onRetry={installed.reload} compact className="my-6" />
           ) : rows(installed.data, "installed").length === 0 ? (
             <p className="py-8 text-sm text-muted-foreground">
               {t("core.noData")}
@@ -599,9 +594,7 @@ export function SoftwareManagementPage({
           {tasks.loading ? (
             <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" />
           ) : tasks.error ? (
-            <p className="py-8 text-sm text-red-600" role="alert">
-              {errorMessage(tasks.error, t)}
-            </p>
+            <ErrorNotice error={tasks.error} onRetry={tasks.reload} compact className="my-6" />
           ) : rows(tasks.data, "tasks").length === 0 ? (
             <p className="py-8 text-sm text-muted-foreground">
               {t("core.noData")}

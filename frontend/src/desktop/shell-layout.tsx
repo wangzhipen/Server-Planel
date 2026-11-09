@@ -11,7 +11,9 @@ import { InboxBell } from "@/components/inbox-bell";
 import { PreferenceEffects, useFiringAlerts } from "@/components/preference-effects";
 import { PageBarSlotContext } from "@/components/page-bar-actions";
 import { NAV_GROUPS } from "@/components/sidebar";
-import { SlowRequestIndicator } from "@/components/slow-request-indicator";
+import { SlowRequestIndicator, UnsentNotice } from "@/components/slow-request-indicator";
+import { ContextMenuHost } from "@/components/context-menu";
+import { HostDropBar } from "@/components/host-drop-bar";
 import { TaskTray } from "@/components/task-tray";
 import { initials, useShellSession } from "@/hooks/use-shell-session";
 import { useV8Query } from "@/hooks/use-v8-query";
@@ -688,7 +690,7 @@ export function MainLayout({
       <PreferenceEffects alerts={firingAlerts} onNavigate={onNavigate} />
       <AIFloating open={aiOpen} onOpenChange={setAiOpen} context={aiContextFromPath(activePath, activeRoute)} source={activePath} onOpenPage={() => onNavigate("/ai")} hidden={activeRoute === "ai"} />
       {activeRoute !== "ai" && <SelectionAskAI hostId={pathHostId(activePath) || undefined} page={activeTab?.title || title} />}
-      <SlowRequestIndicator />
+      <SlowRequestIndicator /><UnsentNotice /><ContextMenuHost /><HostDropBar />
       <TaskTray onNavigate={onNavigate} className="bottom-9 max-md:bottom-9" />
       <ClientSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
       <ShellExtras hostId={hostScoped ? activeHostId : undefined} hostName={hostScoped && activeHost ? activeHost.name || activeHost.address : undefined} />

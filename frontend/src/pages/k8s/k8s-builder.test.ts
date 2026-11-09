@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildObjects, copyForm, emptyForm, emptyVolume, formFromObjects, validate } from "./k8s-builder";
+import { buildObjects, copyForm, currentUtilization, emptyForm, emptyVolume, formFromObjects, utilizationTarget, validate, withUtilizationTargets } from "./k8s-builder";
 
 describe("k8s builder", () => {
   const base = () => {
@@ -116,7 +116,7 @@ describe("k8s builder", () => {
     const back = formFromObjects(objects)!;
     expect(back.nodeSelector).toEqual(form.nodeSelector);
     expect(back.tolerations).toEqual(form.tolerations);
-    expect(back.autoscale).toEqual(form.autoscale);
+    expect(back.autoscale).toMatchObject(form.autoscale);
     expect(validate(back)).toEqual([]);
   });
 
@@ -127,5 +127,42 @@ describe("k8s builder", () => {
     expect(buildObjects(form).find((object) => object.kind === "Deployment")!.spec.replicas).toBe(4);
     form.autoscale.max = 0;
     expect(validate(form)).toContain("autoscale");
+  });
+});
+
+describe("autoscaler targets", () => {
+  const autoscaler = {
+    spec: { metrics: [
+      { type: "Resource", resource: { name: "cpu", target: { type: "Utilization", averageUtilization: 70 } } },
+      { type: "Pods", pods: { metric: { name: "requests" }, target: { type: "AverageValue", averageValue: "10" } } },
+    ] },
+    status: { currentMetrics: [{ type: "Resource", resource: { name: "cpu", current: { averageUtilization: 42 } } }] },
+  };
+  it("reads targets and current use", () => {
+    expect(utilizationTarget(autoscaler, "cpu")).toBe(70);
+    expect(utilizationTarget(autoscaler, "memory")).toBeUndefined();
+    expect(currentUtilization(autoscaler, "cpu")).toBe(42);
+  });
+  it("sets cpu and memory and keeps other metrics", () => {
+    const metrics = withUtilizationTargets(autoscaler.spec.metrics, 60, 80);
+    expect(metrics.map((item) => item.resource?.name || item.type)).toEqual(["cpu", "memory", "Pods"]);
+    expect(metrics[0].resource.target.averageUtilization).toBe(60);
+    expect(withUtilizationTargets(metrics, 0, 75).map((item) => item.resource?.name || item.type)).toEqual(["memory", "Pods"]);
+  });
+});
+
+describe("editing a workload with an autoscaler", () => {
+  it("keeps a memory target the form does not show", () => {
+    const form = emptyForm();
+    form.name = "web"; form.namespace = "default"; form.containers[0].image = "nginx";
+    form.autoscale = { enabled: true, min: 1, max: 4, cpu: 70 };
+    const objects = buildObjects(form);
+    const hpa = objects.find((object) => object.kind === "HorizontalPodAutoscaler")!;
+    hpa.spec.metrics = withUtilizationTargets(hpa.spec.metrics, 70, 85);
+    const back = formFromObjects(objects)!;
+    back.autoscale.cpu = 50;
+    const rebuilt = buildObjects(back).find((object) => object.kind === "HorizontalPodAutoscaler")!;
+    expect(utilizationTarget(rebuilt, "cpu")).toBe(50);
+    expect(utilizationTarget(rebuilt, "memory")).toBe(85);
   });
 });

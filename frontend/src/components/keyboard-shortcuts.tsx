@@ -23,6 +23,43 @@ export const goKeys: Array<[string, string, (tx: Tx) => string]> = [
   ["i", "/ai", (tx) => tx("AI 助手", "AI assistant")],
 ];
 
+// Each person can give a destination another letter, or none, on this
+// computer: kept in the browser (or the client), as { path: letter }.
+const GO_KEYS_STORAGE = "sp.shortcuts.go";
+export type GoKeyOverrides = Record<string, string>;
+
+export function readGoKeyOverrides(): GoKeyOverrides {
+  try {
+    const value = JSON.parse(window.localStorage.getItem(GO_KEYS_STORAGE) || "{}") as unknown;
+    if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+    return Object.fromEntries(Object.entries(value as Record<string, unknown>).filter(([path, letter]) => goKeys.some(([, known]) => known === path) && typeof letter === "string" && (letter === "" || /^[a-z]$/.test(letter)))) as GoKeyOverrides;
+  } catch {
+    return {};
+  }
+}
+
+export function writeGoKeyOverrides(overrides: GoKeyOverrides) {
+  try {
+    if (Object.keys(overrides).length) window.localStorage.setItem(GO_KEYS_STORAGE, JSON.stringify(overrides));
+    else window.localStorage.removeItem(GO_KEYS_STORAGE);
+  } catch {
+    // Storage blocked: the defaults keep working.
+  }
+  window.dispatchEvent(new Event("server-panel:shortcuts-changed"));
+}
+
+/** The letters in effect: the defaults with this person's changes; "" turns one off. */
+export function effectiveGoKeys(overrides: GoKeyOverrides) {
+  return goKeys.map(([letter, path, label]) => [path in overrides ? overrides[path] : letter, path, label] as [string, string, (tx: Tx) => string]);
+}
+
+/** Letters given to more than one destination: only the first would work. */
+export function goKeyConflicts(keys: Array<[string, string, unknown]>) {
+  const seen = new Map<string, number>();
+  for (const [letter] of keys) if (letter) seen.set(letter, (seen.get(letter) || 0) + 1);
+  return [...seen].filter(([, count]) => count > 1).map(([letter]) => letter);
+}
+
 /** Typing into something: the keys are the field's, not ours. */
 export function isTypingTarget(target: EventTarget | null) {
   const element = target as HTMLElement | null;
@@ -58,6 +95,14 @@ export function KeyboardShortcuts({ onNavigate }: { onNavigate: (path: string) =
   const active = useRef<HTMLElement | null>(null);
   const navigate = useRef(onNavigate);
   navigate.current = onNavigate;
+  const keys = useRef(effectiveGoKeys(readGoKeyOverrides()));
+
+  useEffect(() => {
+    const reload = () => { keys.current = effectiveGoKeys(readGoKeyOverrides()); };
+    window.addEventListener("server-panel:shortcuts-changed", reload);
+    window.addEventListener("storage", reload);
+    return () => { window.removeEventListener("server-panel:shortcuts-changed", reload); window.removeEventListener("storage", reload); };
+  }, []);
 
   useEffect(() => {
     const mark = (row: HTMLElement | null) => {
@@ -72,7 +117,7 @@ export function KeyboardShortcuts({ onNavigate }: { onNavigate: (path: string) =
       const key = event.key;
       if (pendingG.current && Date.now() - pendingG.current < 1500) {
         pendingG.current = 0;
-        const target = goKeys.find(([letter]) => letter === key.toLowerCase());
+        const target = keys.current.find(([letter]) => letter && letter === key.toLowerCase());
         if (target) { event.preventDefault(); mark(null); navigate.current(target[1]); }
         return;
       }
@@ -146,7 +191,6 @@ export function ShortcutGroups() {
         ["Esc", tx("取消选中", "Clear the choice")],
       ],
     },
-    { title: tx("跳转（先按 g 再按字母）", "Go to (g, then a letter)"), keys: goKeys.map(([letter, , label]) => [`g ${letter}`, label(tx)]) },
   ];
   return <>
     {groups.map((group) => (
@@ -162,5 +206,49 @@ export function ShortcutGroups() {
         </dl>
       </section>
     ))}
+    <GoKeys />
   </>;
+}
+
+/** The g-letter jumps, with each letter changeable for this computer. */
+function GoKeys() {
+  const { tx } = useI18n();
+  const [editing, setEditing] = useState(false);
+  const [overrides, setOverrides] = useState<GoKeyOverrides>(() => readGoKeyOverrides());
+  const keys = effectiveGoKeys(overrides);
+  const conflicts = goKeyConflicts(keys);
+  const change = (path: string, letter: string) => {
+    const fallback = goKeys.find(([, known]) => known === path)?.[0];
+    const next = { ...overrides };
+    if (letter === fallback) delete next[path];
+    else next[path] = letter;
+    setOverrides(next);
+    writeGoKeyOverrides(next);
+  };
+  const reset = () => { setOverrides({}); writeGoKeyOverrides({}); };
+  return (
+    <section>
+      <div className="mb-1.5 flex items-center justify-between gap-2">
+        <h3 className="text-xs font-medium text-muted-foreground">{tx("跳转（先按 g 再按字母）", "Go to (g, then a letter)")}</h3>
+        <div className="flex items-center gap-3 text-xs">
+          {editing && Object.keys(overrides).length > 0 && <button type="button" className="text-muted-foreground hover:text-foreground" onClick={reset}>{tx("恢复默认", "Reset")}</button>}
+          <button type="button" className="text-primary hover:underline" onClick={() => setEditing((value) => !value)}>{editing ? tx("完成", "Done") : tx("自定义", "Customize")}</button>
+        </div>
+      </div>
+      {editing && <p className="mb-1.5 text-xs text-muted-foreground">{tx("只保存在这台电脑上。留空表示不用快捷键。", "Kept on this computer only. Leave a letter empty to turn it off.")}</p>}
+      {conflicts.length > 0 && <p className="mb-1.5 text-xs text-warning">{tx("字母 {list} 用了不止一次，只有第一个生效。", "Letters {list} are used more than once; only the first works.").replace("{list}", conflicts.join(", "))}</p>}
+      <dl className="divide-y rounded-lg border">
+        {keys.map(([letter, path, label]) => (
+          <div key={path} className="flex items-center justify-between gap-4 px-3 py-1.5 text-[13px]">
+            <dt>{label(tx)}</dt>
+            <dd>
+              {editing
+                ? <span className="inline-flex items-center gap-1 font-mono text-[11px]">g <input aria-label={tx("{name} 的字母", "Letter for {name}").replace("{name}", label(tx))} value={letter} maxLength={1} onChange={(event) => change(path, event.target.value.toLowerCase().replace(/[^a-z]/g, ""))} className={`h-6 w-7 rounded border bg-background text-center ${letter && conflicts.includes(letter) ? "border-warning" : ""}`} /></span>
+                : letter ? <kbd className="rounded border bg-muted px-1.5 py-0.5 font-mono text-[11px]">{`g ${letter}`}</kbd> : <span className="text-xs text-muted-foreground">{tx("未设置", "Off")}</span>}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
 }

@@ -1,3 +1,4 @@
+import { ErrorNotice } from "@/components/error-notice";
 import { AskAIButton } from "@/components/ask-ai-button";
 import { useRemembered } from "@/lib/remembered";
 import { askPrompts } from "@/lib/ask-ai";
@@ -383,16 +384,8 @@ export function ServicesPage({
               <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
             </div>
           ) : services.error ? (
-            <div className="flex flex-col items-start gap-3 py-10 text-sm text-muted-foreground">
-              <p>
-                {t("services.dataUnavailable", {
-                  message: errorMessage(services.error, t),
-                })}
-              </p>
-              <Button variant="outline" onClick={services.reload}>
-                <RefreshCw className="h-4 w-4" />
-                {t("common.retry")}
-              </Button>
+            <div className="py-6">
+              <ErrorNotice error={services.error} onRetry={services.reload} compact />
             </div>
           ) : !visibleServices.length ? (
             <p className="py-10 text-center text-sm text-muted-foreground">{localize("没有匹配的服务", "No matching services")}</p>

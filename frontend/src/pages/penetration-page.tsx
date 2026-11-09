@@ -1,3 +1,4 @@
+import { ErrorNotice } from "@/components/error-notice";
 import { useMemo, useState } from "react";
 import { ArrowRight, Check, CheckCircle2, ChevronDown, Copy, Globe, HelpCircle, Loader2, Plus, RefreshCw, Server, ShieldCheck, Trash2, X, XCircle, Zap } from "lucide-react";
 import { v8Api, type V8Host } from "@/api/v8";
@@ -418,7 +419,7 @@ export function PenetrationPage() {
         </div>
       </div>
       {isAdmin && creating ? <MappingWizard hosts={allHosts} hostStatuses={hostStatuses} clientAddress={clientAddress} address={address} range={range} onClose={() => setCreating(false)} onCreated={mappings.reload} /> : null}
-      {mappings.error ? <p role="alert" className="text-sm text-destructive">{mappings.error.message}</p> : null}
+      {mappings.error ? <ErrorNotice error={mappings.error} onRetry={mappings.reload} compact /> : null}
       {!mappings.loading && !items.length && !creating ? (
         <Card><CardContent className="flex flex-col items-center gap-3 py-12 text-center">
           <Globe className="h-8 w-8 text-muted-foreground" />

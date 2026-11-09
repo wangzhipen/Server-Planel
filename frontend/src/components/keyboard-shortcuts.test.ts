@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { goKeys, isTypingTarget, openRow } from "./keyboard-shortcuts";
+import { effectiveGoKeys, goKeyConflicts, goKeys, isTypingTarget, openRow, readGoKeyOverrides, writeGoKeyOverrides } from "./keyboard-shortcuts";
 import { paletteKindMatches } from "./command-palette";
 
 const element = (tag: string, inside = false) => ({ tagName: tag, closest: () => (inside ? {} : null) }) as unknown as EventTarget;
@@ -53,5 +53,40 @@ describe("keyboard shortcuts", () => {
     expect(paletteKindMatches("service:h1:nginx:restart", "action")).toBe(true);
     expect(paletteKindMatches("ask-ai", "all")).toBe(true);
     expect(paletteKindMatches("ask-ai", "page")).toBe(false);
+  });
+});
+
+describe("custom go keys", () => {
+  it("applies a person's letters and turns one off", () => {
+    const keys = effectiveGoKeys({ "/hosts": "x", "/docker": "" });
+    expect(keys.find(([, path]) => path === "/hosts")?.[0]).toBe("x");
+    expect(keys.find(([, path]) => path === "/docker")?.[0]).toBe("");
+    expect(keys.find(([, path]) => path === "/monitor")?.[0]).toBe("m");
+    expect(goKeyConflicts(keys)).toEqual([]);
+    expect(goKeyConflicts(effectiveGoKeys({ "/hosts": "m" }))).toEqual(["m"]);
+  });
+
+  it("keeps only valid letters for known destinations", () => {
+    const store = new Map<string, string>();
+    const events: string[] = [];
+    vi.stubGlobal("window", {
+      localStorage: { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => store.set(key, value), removeItem: (key: string) => store.delete(key) },
+      dispatchEvent: (event: Event) => events.push(event.type),
+    });
+    try {
+      store.set("sp.shortcuts.go", JSON.stringify({ "/hosts": "x", "/docker": "", "/nowhere": "q", "/monitor": "MM", "/alerts": 3 }));
+      expect(readGoKeyOverrides()).toEqual({ "/hosts": "x", "/docker": "" });
+      writeGoKeyOverrides({});
+      expect(store.has("sp.shortcuts.go")).toBe(false);
+      expect(events).toEqual(["server-panel:shortcuts-changed"]);
+      store.set("sp.shortcuts.go", "{broken");
+      expect(readGoKeyOverrides()).toEqual({});
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("starts with distinct letters", () => {
+    expect(goKeyConflicts(goKeys)).toEqual([]);
   });
 });

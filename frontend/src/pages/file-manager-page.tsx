@@ -40,6 +40,8 @@ import {
   TextSearch,
   Recycle,
 } from "lucide-react";
+import { openContextMenu } from "@/lib/context-menu";
+import { copyItem } from "@/lib/entity-menus";
 
 import { v8Api, v8FileURL, type V8Host } from "@/api/v8";
 import { hasCapability } from "@/api/capabilities";
@@ -1655,6 +1657,25 @@ export function FileManagerPage({
                           event.dataTransfer.setData("DownloadURL", `application/octet-stream:${payload[0].name.replace(/:/g, "_")}:${url}`);
                         }
                         event.dataTransfer.effectAllowed = "copy";
+                      }}
+                      onContextMenu={(event) => {
+                        const idle = !busy && !listing;
+                        const canMove = fileCapabilities.noReplaceMove === true && !(entry.directory && fileCapabilities.directoryMove === false);
+                        openContextMenu(event, [
+                          entry.directory
+                            ? { label: localize("打开", "Open"), icon: <FolderOpen className="h-4 w-4" />, disabled: !idle, onSelect: () => loadPath(entry.path || "") }
+                            : { label: t("core.edit"), icon: <Pencil className="h-4 w-4" />, disabled: !idle, onSelect: () => void openFile(entry) },
+                          !entry.directory ? { label: t("core.download"), icon: <Download className="h-4 w-4" />, disabled: !idle, onSelect: () => download(entry) } : null,
+                          isDesktop() && !entry.directory && (entry.size === undefined || entry.size <= MAX_TEXT_BYTES) ? { label: localize("用本机程序打开", "Open on this computer"), icon: <MonitorUp className="h-4 w-4" />, disabled: !idle, onSelect: () => void editOnComputer(entry, false) } : null,
+                          "separator",
+                          { label: t("core.rename"), disabled: !idle || !canMove, onSelect: () => beginRename(entry) },
+                          { label: localize("移动到…", "Move to…"), disabled: !idle || !canMove, onSelect: () => beginRename(entry, true) },
+                          { label: localize("修改权限", "Permissions"), disabled: busy || fileCapabilities.chmod !== true, onSelect: () => { setPermissionEntry(entry); setPermissionMode(entry.mode || ""); setPermissionError(""); } },
+                          { label: localize("删除", "Delete"), destructive: true, disabled: !idle || !entry.path, onSelect: () => setPendingDelete([entry]) },
+                          "separator",
+                          copyItem(localize("复制路径", "Copy path"), entry.path),
+                          copyItem(localize("复制名称", "Copy name"), entry.name),
+                        ], entry.name);
                       }}
                     >
                       <TableCell>

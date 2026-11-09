@@ -1,4 +1,7 @@
+import { ErrorNotice } from "@/components/error-notice";
 import { ExpiryChip, HostProfileCard, useHostProfiles } from "@/pages/host-profile";
+import { openContextMenu } from "@/lib/context-menu";
+import { hostMenuItems, startHostDrag } from "@/lib/entity-menus";
 import { HostImportDialog } from "@/components/host-import-dialog";
 import { HostAssetChanges } from "@/pages/host-assets";
 import { AgentDiagnosePanel } from "@/pages/agent-diagnose";
@@ -491,17 +494,7 @@ export function HostsPage({
         </div>
       </div>
       {hosts.error && (
-        <Card role="alert" className="border-destructive/30 bg-destructive/5">
-          <CardContent className="flex flex-wrap items-center justify-between gap-3 pt-5 text-sm">
-            <p className="text-destructive">
-              {t("hosts.listLoadFailed", { message: errorMessage(hosts.error, t) })}
-            </p>
-            <Button type="button" size="sm" variant="outline" onClick={hosts.reload}>
-              <RefreshCw className="h-4 w-4" />
-              {t("common.retry")}
-            </Button>
-          </CardContent>
-        </Card>
+        <ErrorNotice error={hosts.error} onRetry={hosts.reload} compact />
       )}
       {isAdmin && <AgentUpgradePanel />}
       <div className="grid gap-6 xl:grid-cols-[.8fr_1.2fr]">
@@ -659,6 +652,9 @@ export function HostsPage({
               <div
                 key={host.id}
                 data-host-record={host.id}
+                draggable
+                onDragStart={(event) => startHostDrag(event, host.id, host.name || host.address)}
+                onContextMenu={(event) => openContextMenu(event, hostMenuItems(host.id, host.name, host.address), host.name || host.address)}
                 className={
                   "grid w-full gap-2 rounded-lg border p-3 text-left transition-colors " +
                   (host.id === selectedHostId
@@ -787,11 +783,7 @@ export function HostsPage({
                 <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
               </div>
             ) : capabilities.error ? (
-              <p className="py-10 text-sm text-muted-foreground">
-                {t("hosts.capabilitiesUnavailable", {
-                  message: errorMessage(capabilities.error, t),
-                })}
-              </p>
+              <ErrorNotice error={capabilities.error} onRetry={capabilities.reload} compact className="my-6" />
             ) : (
               <Tabs defaultValue="system">
                 <TabsList>

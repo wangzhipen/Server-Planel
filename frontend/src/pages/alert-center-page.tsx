@@ -1,3 +1,5 @@
+import { openContextMenu, type ContextMenuItem } from "@/lib/context-menu";
+import { copyItem, hostMenuItems } from "@/lib/entity-menus";
 import { PageBarActions } from "@/components/page-bar-actions";
 import { useMemo, useState } from "react";
 import { useRemembered } from "@/lib/remembered";
@@ -123,6 +125,23 @@ export function AlertCenterPage({ onNavigate }: { onNavigate: (path: string) => 
   );
 }
 
+function eventMenu(event: V8AlertCenterEvent, tx: Tx, busy: boolean, hostName: (id?: string) => string, actions: { open: () => void; act: (action: "ack" | "close") => void; silence: (hours: number) => void; manageSilences: () => void }): Array<ContextMenuItem | null> {
+  const firing = event.state !== "resolved";
+  return [
+    { label: tx("展开详情", "Details"), onSelect: actions.open },
+    event.state === "firing" && !event.ackAt ? { label: tx("确认", "Acknowledge"), icon: <Check className="h-4 w-4" />, disabled: busy, onSelect: () => actions.act("ack") } : null,
+    firing ? { label: tx("静默 2 小时", "Silence 2h"), icon: <BellOff className="h-4 w-4" />, disabled: busy, onSelect: () => actions.silence(2) } : null,
+    firing ? { label: tx("静默 24 小时", "Silence 24h"), icon: <BellOff className="h-4 w-4" />, disabled: busy, onSelect: () => actions.silence(24) } : null,
+    firing ? { label: tx("关闭", "Close"), icon: <CheckCheck className="h-4 w-4" />, disabled: busy, onSelect: () => actions.act("close") } : null,
+    { label: tx("管理静默", "Manage silences"), onSelect: actions.manageSilences },
+    "separator",
+    ...(event.hostId ? hostMenuItems(event.hostId, hostName(event.hostId)).slice(0, 4) : []),
+    "separator",
+    copyItem(tx("复制标题", "Copy title"), bilingualText(event.title)),
+    copyItem(tx("复制内容", "Copy text"), event.text),
+  ];
+}
+
 function EventsTab({ tx, refresh, reload, hosts, hostName, onNavigate, onSilences }: { tx: Tx; refresh: number; reload: () => void; hosts: HostOption[]; hostName: (id?: string) => string; onNavigate: (path: string) => void; onSilences: () => void }) {
   const { t } = useI18n();
   const { toast } = useToast();
@@ -212,7 +231,7 @@ function EventsTab({ tx, refresh, reload, hosts, hostName, onNavigate, onSilence
       </CardHeader>
       <CardContent>
         {events.error && <div className="mb-3"><ErrorNotice error={events.error} onRetry={events.reload} compact /></div>}
-        {items.length ? <ul className="divide-y rounded-xl border">{items.map((event) => <li key={event.id} className="px-3 py-2.5">
+        {items.length ? <ul className="divide-y rounded-xl border">{items.map((event) => <li key={event.id} className="px-3 py-2.5" onContextMenu={(menuEvent) => openContextMenu(menuEvent, eventMenu(event, tx, busy === event.id, hostName, { open: () => setOpen(event.id), act: (action) => void act(event, action), silence: (hours) => void silenceLike(event, hours), manageSilences: onSilences }), bilingualText(event.title))}>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <button type="button" className="min-w-0 flex-1 basis-72 text-left" onClick={() => setOpen(open === event.id ? "" : event.id)} aria-expanded={open === event.id}>
               <div className="flex flex-wrap items-center gap-2">{levelBadge(event.level, tx)}{stateBadge(event, tx)}{event.source === "incident" && <Layers className="h-4 w-4 shrink-0 text-primary" aria-hidden />}<span className="truncate font-medium">{bilingualText(event.title)}</span>{event.count > 1 && event.source !== "incident" && <Badge variant="secondary">×{event.count}</Badge>}{remediationBadge(event.remediation, tx)}{event.escalatedAt && <Badge variant="danger" title={formatTimestamp(event.escalatedAt)}>{tx("已升级", "Escalated")}</Badge>}{(() => { const release = releaseBefore(event, deploys.data || []); return release ? <Badge variant="outline" className="border-amber-500/40 text-amber-600 dark:text-amber-400" title={`${release.appName || ""} ${release.commit || ""} ${release.message || ""} · ${formatTimestamp(new Date((release.finished || 0) * 1000).toISOString())}`}>{tx("可能由发布引起", "May follow a release")}</Badge> : null; })()}</div>

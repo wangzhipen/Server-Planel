@@ -375,6 +375,7 @@ func (s *Service) evaluateCluster(ctx context.Context, cluster Cluster) {
 	config, err := s.Store.monitorConfig(ctx, cluster.ID)
 	if cluster.Status == StatusOnline {
 		s.evaluateLocalUsage(ctx, cluster, config)
+		s.evaluateWarningEvents(ctx, cluster)
 	}
 	if err != nil || config.Mode == "" || cluster.Status != StatusOnline {
 		return

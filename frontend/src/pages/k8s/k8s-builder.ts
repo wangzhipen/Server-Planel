@@ -24,7 +24,8 @@ export type VolumeForm = {
   hostPath: string; ref: string; readOnly: boolean;
 };
 export type Toleration = { key: string; value: string; effect: "" | "NoSchedule" | "PreferNoSchedule" | "NoExecute" };
-export type Autoscale = { enabled: boolean; min: number; max: number; cpu: number };
+/** metrics keeps the autoscaler's other targets (memory, custom) when it is edited. */
+export type Autoscale = { enabled: boolean; min: number; max: number; cpu: number; metrics?: K8sObject[] };
 export type AccessForm = { type: "none" | "ClusterIP" | "NodePort" | "Ingress"; port: number; nodePort: number; host: string; path: string; ingressClass: string };
 export type AppForm = {
   kind: WorkloadKind; name: string; namespace: string; replicas: number; schedule: string;
@@ -258,7 +259,7 @@ export function buildObjects(form: AppForm): K8sObject[] {
       spec: {
         scaleTargetRef: { apiVersion: "apps/v1", kind: form.kind, name: form.name },
         minReplicas: form.autoscale.min, maxReplicas: form.autoscale.max,
-        metrics: [{ type: "Resource", resource: { name: "cpu", target: { type: "Utilization", averageUtilization: form.autoscale.cpu } } }],
+        metrics: withUtilizationTargets(form.autoscale.metrics, form.autoscale.cpu, utilizationTarget({ spec: { metrics: form.autoscale.metrics } }, "memory") ?? 0),
       },
     });
   }
@@ -304,7 +305,7 @@ export function formFromObjects(objects: K8sObject[], fallbackNamespace = "defau
   const autoscaler = objects.find((object) => object.kind === "HorizontalPodAutoscaler" && object.spec?.scaleTargetRef?.name === form.name);
   if (autoscaler) {
     const cpu = (autoscaler.spec?.metrics || []).find((metric: K8sObject) => metric.resource?.name === "cpu")?.resource?.target?.averageUtilization;
-    form.autoscale = { enabled: true, min: autoscaler.spec?.minReplicas ?? 1, max: autoscaler.spec?.maxReplicas ?? 3, cpu: cpu ?? 80 };
+    form.autoscale = { enabled: true, min: autoscaler.spec?.minReplicas ?? 1, max: autoscaler.spec?.maxReplicas ?? 3, cpu: cpu ?? 80, metrics: autoscaler.spec?.metrics };
   }
   form.containers = (spec?.containers || []).map((container: K8sObject) => {
     return {
@@ -367,4 +368,26 @@ export function copyForm(object: K8sObject, name: string): AppForm | null {
   // A copy gets its own claims instead of sharing the original's.
   form.volumes = form.volumes.map((volume) => volume.source === "claim" ? { ...volume, source: "newClaim", claimName: "" } : volume);
   return form;
+}
+
+/** The utilization target (percent) an autoscaler keeps for cpu or memory. */
+export function utilizationTarget(autoscaler: K8sObject, name: "cpu" | "memory"): number | undefined {
+  const metric = (autoscaler.spec?.metrics || []).find((item: K8sObject) => item.type === "Resource" && item.resource?.name === name);
+  return metric?.resource?.target?.type === "Utilization" ? metric.resource.target.averageUtilization : undefined;
+}
+
+/** The average utilization the autoscaler last measured for cpu or memory. */
+export function currentUtilization(autoscaler: K8sObject, name: "cpu" | "memory"): number | undefined {
+  const metric = (autoscaler.status?.currentMetrics || []).find((item: K8sObject) => item.type === "Resource" && item.resource?.name === name);
+  return metric?.resource?.current?.averageUtilization;
+}
+
+/**
+ * The autoscaler's metrics with cpu and memory utilization targets set
+ * (0 removes one); other metrics are kept as they are.
+ */
+export function withUtilizationTargets(metrics: K8sObject[] | undefined, cpu: number, memory: number): K8sObject[] {
+  const kept = (metrics || []).filter((item) => !(item.type === "Resource" && (item.resource?.name === "cpu" || item.resource?.name === "memory")));
+  const target = (name: string, value: number) => ({ type: "Resource", resource: { name, target: { type: "Utilization", averageUtilization: value } } });
+  return [...(cpu > 0 ? [target("cpu", cpu)] : []), ...(memory > 0 ? [target("memory", memory)] : []), ...kept];
 }

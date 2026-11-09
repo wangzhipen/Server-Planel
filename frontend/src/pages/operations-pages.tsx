@@ -79,6 +79,7 @@ import { MenuItem, MenuSeparator, Popover } from "@/components/ui/popover";
 import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
 import { DnsView, InterfacesView, RawOutput, RoutesView, TableFilter } from "@/pages/network-views";
 import { ProcessDetailDialog, ProcessTree } from "@/pages/process-detail";
+import { PortReach } from "@/pages/port-reach";
 import { DnsCompare, FirewallHits, NetworkTrends, SpeedTest } from "@/pages/network-depth";
 
 type JsonRecord = Record<string, unknown>;
@@ -929,7 +930,7 @@ export function PortsPage({
               ) : state.busy && !all.length ? (
                 <Busy />
               ) : rows.length || (!connections && all.length) ? (
-                connections ? <PortTable rows={rows} connections /> : <ListeningPorts hostId={state.hostId} linux={Boolean(state.hostId) && !/windows/i.test(state.host?.os || "")} rows={rows} all={scoped} />
+                connections ? <PortTable rows={rows} connections /> : <ListeningPorts hostId={state.hostId} address={state.host?.address || ""} linux={Boolean(state.hostId) && !/windows/i.test(state.host?.os || "")} rows={rows} all={scoped} />
               ) : (
                 <Output value={all.length ? "" : state.output} busy={state.busy} placeholder={t("core.noData")} />
               )}
@@ -942,7 +943,7 @@ export function PortsPage({
 }
 
 /** Listening ports with what each is for, port clashes, a free-port check and process details. */
-function ListeningPorts({ hostId, linux, rows, all }: { hostId?: string; linux: boolean; rows: PortRow[]; all: PortRow[] }) {
+function ListeningPorts({ hostId, address, linux, rows, all }: { hostId?: string; address: string; linux: boolean; rows: PortRow[]; all: PortRow[] }) {
   const { tx } = useI18n();
   const [detailPid, setDetailPid] = useState<number | null>(null);
   const [check, setCheck] = useState("");
@@ -953,6 +954,7 @@ function ListeningPorts({ hostId, linux, rows, all }: { hostId?: string; linux: 
   const checkPort = Number(check);
   const validCheck = /^\d+$/.test(check.trim()) && checkPort > 0 && checkPort < 65536;
   const holders = validCheck ? portHolders(all, checkPort) : [];
+  const tcpHolders = holders.filter((row) => /tcp/i.test(row.protocol));
   return (
     <div className="space-y-3">
       {conflicts.length > 0 && <p role="note" className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm">{tx("这些端口有不同的程序同时监听：{list}。通常只有一个能收到连接，或其中一个已顶替另一个，请确认是否配置冲突。", "Different programs listen on these ports: {list}. Usually only one gets the connections, or one has taken the other's place; check for a configuration clash.", { list: conflicts.map((item) => `${item.protocol} ${item.port}（${item.processes.join(" / ")}）`).join("、") })}</p>}
@@ -963,6 +965,7 @@ function ListeningPorts({ hostId, linux, rows, all }: { hostId?: string; linux: 
           : <span className="text-success">{tx("空闲，没有程序监听 {port}", "Free: nothing listens on {port}", { port: String(checkPort) })}</span>)}
         {check && !validCheck && <span className="text-xs text-muted-foreground">{tx("端口为 1–65535", "Ports run from 1 to 65535")}</span>}
       </div>
+      {hostId && validCheck && tcpHolders.length > 0 && <PortReach hostId={hostId} address={address} port={checkPort} localOnly={tcpHolders.every((row) => listenScope(row.address || "") === "local")} />}
       {rows.length ? <PortTable rows={rows} connections={false} published={published} onProcess={linux ? setDetailPid : undefined} /> : <p className="py-6 text-center text-sm text-muted-foreground">{tx("没有匹配的条目", "Nothing matches")}</p>}
       {detailPid !== null && hostId && <ProcessDetailDialog hostId={hostId} pid={detailPid} onClose={() => setDetailPid(null)} onOpen={setDetailPid} />}
     </div>

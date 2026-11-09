@@ -32,6 +32,8 @@ type fakeAPI struct {
 	kubectlOwnsReplicas bool
 	// memory, when set, stores every other object (see memory_test.go).
 	memory *memoryStore
+	// warnings is the cluster-wide event list (see event_alerts_test.go).
+	warnings []map[string]any
 }
 
 func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -136,6 +138,10 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `{"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"web","namespace":"default","resourceVersion":"5"},"spec":{"replicas":3,"template":{"spec":{"containers":[{"name":"web","image":"nginx:1.25"}]}}}}`)
 	case r.URL.Path == "/apis/autoscaling/v2/namespaces/default/horizontalpodautoscalers":
 		fmt.Fprint(w, `{"items":[]}`)
+	case r.URL.Path == "/api/v1/events":
+		f.mu.Lock()
+		json.NewEncoder(w).Encode(map[string]any{"items": f.warnings})
+		f.mu.Unlock()
 	case strings.HasPrefix(r.URL.Path, "/api/v1/namespaces/default/events"):
 		fmt.Fprint(w, `{"items":[]}`)
 	default:

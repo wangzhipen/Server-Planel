@@ -1,8 +1,9 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { Loader2, X } from "lucide-react";
+import { CloudOff, Loader2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
-import { SLOW_AFTER_MS, isRead, pendingRequests, subscribePending } from "@/lib/slow-requests";
+import { formatTimestamp } from "@/lib/formatters";
+import { SLOW_AFTER_MS, clearUnsent, describeUnsent, gatewayUnreachable, isRead, pendingRequests, subscribePending, subscribeUnsent, unsentRequests } from "@/lib/slow-requests";
 
 /** A small notice once a panel request has waited more than two seconds. */
 export function SlowRequestIndicator() {
@@ -34,6 +35,63 @@ export function SlowRequestIndicator() {
           {tx("取消", "Cancel")}
         </Button>
       )}
+    </div>
+  );
+}
+
+/**
+ * Changes that got no answer because the panel could not be reached. They
+ * are not resent on their own (the panel may have run them before the line
+ * dropped): once it answers again the notice says so, to check and redo.
+ */
+export function UnsentNotice() {
+  const { tx } = useI18n();
+  const requests = useSyncExternalStore(subscribeUnsent, unsentRequests);
+  const [back, setBack] = useState(false);
+  const count = requests.length;
+  useEffect(() => {
+    if (!count) { setBack(false); return; }
+    let stopped = false;
+    let timer = 0;
+    const probe = async () => {
+      const controller = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), 5_000);
+      try {
+        const response = await fetch("/health", { cache: "no-store", credentials: "omit", signal: controller.signal });
+        if (!stopped && response.status < 500 && !gatewayUnreachable(response)) { setBack(true); return; }
+      } catch {
+        // still down
+      } finally {
+        window.clearTimeout(timeout);
+      }
+      if (!stopped) timer = window.setTimeout(() => void probe(), 5_000);
+    };
+    setBack(false);
+    const onBack = () => setBack(true);
+    window.addEventListener("server-panel:reconnected", onBack);
+    timer = window.setTimeout(() => void probe(), 3_000);
+    return () => { stopped = true; window.clearTimeout(timer); window.removeEventListener("server-panel:reconnected", onBack); };
+  }, [count]);
+  if (!count) return null;
+  return (
+    <div role="alert" className="fixed bottom-4 right-4 z-[260] w-[min(24rem,calc(100vw-2rem))] space-y-2 rounded-xl border border-warning/50 bg-background/95 p-3 text-xs shadow-lg backdrop-blur">
+      <div className="flex items-start gap-2">
+        <CloudOff className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
+        <div className="min-w-0 flex-1 space-y-1">
+          <p className="text-sm font-medium">
+            {back ? tx("面板已恢复连接", "The panel is back") : tx("面板连不上，{n} 个操作没有收到回应", "The panel cannot be reached: {n} change(s) got no answer", { n: count })}
+          </p>
+          <p className="text-muted-foreground">
+            {back
+              ? tx("下面的操作没有收到面板的回应，可能没有执行，也可能已经执行。请到对应页面确认后再决定是否重做，面板不会自动重发。", "These changes got no answer: they may or may not have run. Check on their pages before redoing them; nothing is resent on its own.")
+              : tx("这些操作没有排队，面板恢复后不会自动重发，以免重复执行。恢复后这里会提示。", "They are not queued or resent on their own, so nothing runs twice. This notice says when the panel is back.")}
+          </p>
+          <ul className="max-h-32 space-y-0.5 overflow-y-auto font-mono text-[11px]">
+            {requests.map((request) => <li key={request.id} className="truncate" title={request.method + " " + request.path}>{formatTimestamp(new Date(request.at).toISOString())} · {describeUnsent(request)}</li>)}
+          </ul>
+        </div>
+        <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={clearUnsent} aria-label={tx("知道了", "Dismiss")}><X className="h-3 w-3" /></Button>
+      </div>
     </div>
   );
 }

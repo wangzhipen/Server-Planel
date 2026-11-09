@@ -5,7 +5,9 @@ import { Header } from "@/components/header";
 import { AIFloating } from "@/components/ai-floating";
 import { NAV_GROUPS, Sidebar } from "@/components/sidebar";
 import { RuntimeContractBanner } from "@/components/runtime-contract-banner";
-import { SlowRequestIndicator } from "@/components/slow-request-indicator";
+import { SlowRequestIndicator, UnsentNotice } from "@/components/slow-request-indicator";
+import { ContextMenuHost } from "@/components/context-menu";
+import { HostDropBar } from "@/components/host-drop-bar";
 import { TaskTray } from "@/components/task-tray";
 import { Button } from "@/components/ui/button";
 import { useI18n, localize } from "@/i18n";
@@ -369,7 +371,7 @@ export function WorkbenchLayout({
       hostScoped={hostScoped}
       modules={workspaceModules}
       onNavigate={onNavigate}
-      floating={<><AIFloating open={aiOpen} onOpenChange={setAiOpen} context={aiContextFromPath(activePath, activeRoute)} source={activePath} onOpenPage={() => onNavigate("/ai")} hidden={activeRoute === "ai"} /><SlowRequestIndicator /><TaskTray onNavigate={onNavigate} />{activeRoute !== "ai" && <SelectionAskAI hostId={pathHostId(activePath) || undefined} page={activeLabel} />}</>}
+      floating={<><AIFloating open={aiOpen} onOpenChange={setAiOpen} context={aiContextFromPath(activePath, activeRoute)} source={activePath} onOpenPage={() => onNavigate("/ai")} hidden={activeRoute === "ai"} /><SlowRequestIndicator /><UnsentNotice /><ContextMenuHost /><TaskTray onNavigate={onNavigate} />{activeRoute !== "ai" && <SelectionAskAI hostId={pathHostId(activePath) || undefined} page={activeLabel} />}</>}
     />;
   }
 
@@ -428,7 +430,7 @@ export function WorkbenchLayout({
       </div>
       <AIFloating open={aiOpen} onOpenChange={setAiOpen} context={aiContextFromPath(activePath, activeRoute)} source={activePath} onOpenPage={() => onNavigate("/ai")} hidden={activeRoute === "ai"} />
       {activeRoute !== "ai" && <SelectionAskAI hostId={pathHostId(activePath) || undefined} page={activeLabel} />}
-      <SlowRequestIndicator />
+      <SlowRequestIndicator /><UnsentNotice /><ContextMenuHost /><HostDropBar />
       <TaskTray onNavigate={onNavigate} />
       <div className="sr-only" aria-live="polite">{activeHost ? localize("当前主机 {name}", "Current host {name}", { name: activeHost.name || activeHost.address }) : localize("未选择主机", "No host selected")}</div>
     </div>

@@ -1,3 +1,4 @@
+import { ErrorNotice } from "@/components/error-notice";
 import { readDismissed, writeDismissed } from "@/lib/notification-storage";
 export { readDismissed } from "@/lib/notification-storage";
 import { PageBarActions } from "@/components/page-bar-actions";
@@ -310,9 +311,7 @@ export function NotificationsPage({
               />
             </div>
           ) : snapshot.error ? (
-            <p className="text-sm text-red-600">
-              {errorMessage(snapshot.error, t)}
-            </p>
+            <ErrorNotice error={snapshot.error} onRetry={snapshot.reload} compact />
           ) : shown.length === 0 ? (
             <div className="flex items-center gap-3 py-5 text-sm text-emerald-700 dark:text-emerald-300">
               <CheckCircle2 className="h-5 w-5" />

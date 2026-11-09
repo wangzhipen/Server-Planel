@@ -1,3 +1,4 @@
+import { ErrorNotice } from "@/components/error-notice";
 import { PageBarActions } from "@/components/page-bar-actions";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -53,6 +54,8 @@ import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
 import { HostAvailabilityNotice } from "@/components/host-availability-notice";
 import { hasCapability } from "@/api/capabilities";
+import { openContextMenu } from "@/lib/context-menu";
+import { copyItem } from "@/lib/entity-menus";
 import {
   hostAvailabilityMessage,
   readHostStatus,
@@ -724,11 +727,7 @@ export function DockerPage({
               <Loader2 className="h-5 w-5 animate-spin" />
             </div>
           ) : snapshot.error ? (
-            <p className="py-10 text-sm text-muted-foreground">
-              {t("docker.dataUnavailable", {
-                message: errorMessage(snapshot.error, t),
-              })}
-            </p>
+            <ErrorNotice error={snapshot.error} onRetry={snapshot.reload} compact className="my-6" />
           ) : (
             <Table>
               <TableHeader>
@@ -745,7 +744,25 @@ export function DockerPage({
               </TableHeader>
               <TableBody>
                 {snapshot.data?.containers.map((container) => (
-                  <TableRow key={container.containerId}>
+                  <TableRow key={container.containerId} onContextMenu={(event) => {
+                    const up = container.status.toLowerCase().includes("up");
+                    const name = (container.name || container.containerId).replace(/^\//, "");
+                    const manage = effectiveHostReady && !acting && canManageContainer(container);
+                    openContextMenu(event, [
+                      { label: t("common.logs"), icon: <FileText className="h-4 w-4" />, onSelect: () => setLogsContainer(container.containerId) },
+                      up && activeHostId ? { label: localize("在终端中进入容器", "Shell in container"), icon: <SquareTerminal className="h-4 w-4" />, onSelect: () => openTerminalWith(activeHostId, containerShellCommand(container.containerId), name.slice(0, 20)) } : null,
+                      dockerTools && up ? { label: localize("浏览容器内的文件", "Browse files"), icon: <ContainerFilesIcon className="h-4 w-4" />, onSelect: () => setFilesContainer({ id: container.containerId, name }) } : null,
+                      "separator",
+                      { label: t("docker.start"), disabled: !manage || up, onSelect: () => setPendingAction({ action: "start", containerId: container.containerId }) },
+                      { label: t("docker.restart"), disabled: !manage || !up, onSelect: () => setPendingAction({ action: "restart", containerId: container.containerId }) },
+                      { label: t("docker.stop"), disabled: !manage || !up, onSelect: () => setPendingAction({ action: "stop", containerId: container.containerId }) },
+                      { label: t("docker.delete"), destructive: true, disabled: !manage || up, onSelect: () => setPendingAction({ action: "remove", containerId: container.containerId }) },
+                      "separator",
+                      copyItem(localize("复制名称", "Copy name"), name),
+                      copyItem(localize("复制容器 ID", "Copy container ID"), container.containerId),
+                      copyItem(localize("复制镜像", "Copy image"), container.image),
+                    ], name);
+                  }}>
                     <TableCell className="whitespace-nowrap">
                       <div className="flex items-center gap-2 font-medium">
                         <Container className="h-4 w-4 shrink-0 text-primary" />

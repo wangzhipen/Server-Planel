@@ -57,12 +57,15 @@ export function ConnectionBanner() {
     const onOffline = () => { failures.current = Math.max(failures.current, 1); void check(); };
     window.addEventListener("online", onVisible);
     window.addEventListener("offline", onOffline);
+    // A change the panel never answered: look now rather than at the next round.
+    window.addEventListener("server-panel:unsent", onOffline);
     document.addEventListener("visibilitychange", onVisible);
     timer.current = window.setTimeout(() => void check(), retryDelay(0));
     return () => {
       window.clearTimeout(timer.current);
       window.removeEventListener("online", onVisible);
       window.removeEventListener("offline", onOffline);
+      window.removeEventListener("server-panel:unsent", onOffline);
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [check]);

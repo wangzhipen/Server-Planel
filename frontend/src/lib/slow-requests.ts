@@ -55,6 +55,48 @@ function cancelled() {
   return error;
 }
 
+// Changes that got no answer because the panel could not be reached: they
+// are not queued or resent (the panel may have run them before the line
+// dropped), only listed so the user can check and redo them once it is back.
+export type UnsentRequest = { id: number; method: string; path: string; at: number };
+
+export const UNSENT_LIMIT = 10;
+
+let unsent: UnsentRequest[] = [];
+const unsentListeners = new Set<() => void>();
+
+export function subscribeUnsent(listener: () => void) {
+  unsentListeners.add(listener);
+  return () => unsentListeners.delete(listener);
+}
+
+export function unsentRequests() {
+  return unsent;
+}
+
+export function noteUnsent(method: string, path: string, at = Date.now()) {
+  unsent = [...unsent, { id: nextId++, method, path, at }].slice(-UNSENT_LIMIT);
+  unsentListeners.forEach((listener) => listener());
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("server-panel:unsent", { detail: { method, path } }));
+}
+
+export function clearUnsent() {
+  unsent = [];
+  unsentListeners.forEach((listener) => listener());
+}
+
+/**
+ * The browser could not reach the panel (fetch rejects with a TypeError), or
+ * the desktop client's gateway said so; aborts and cancels do not count.
+ */
+export function unreachable(error: unknown) {
+  return error instanceof TypeError;
+}
+
+export function gatewayUnreachable(response: Pick<Response, "status" | "headers">) {
+  return response.status === 502 && response.headers.get("X-Gateway-Error") === "unreachable";
+}
+
 let installed = false;
 
 export function installSlowRequestTracking() {
@@ -81,12 +123,21 @@ export function installSlowRequestTracking() {
     return original(input, { ...init, signal: controller.signal }).then(
       (response) => {
         done();
+        if (!isRead(method) && gatewayUnreachable(response)) noteUnsent(method, path);
         return response;
       },
       (error) => {
         done();
+        if (!isRead(method) && !controller.signal.aborted && unreachable(error)) noteUnsent(method, path);
         throw error;
       },
     );
   };
+}
+
+/** A short name for a change: its kind and the API path without ids' noise. */
+export function describeUnsent(request: Pick<UnsentRequest, "method" | "path">) {
+  const verb = request.method === "DELETE" ? localize("删除", "Delete") : request.method === "POST" ? localize("提交", "Submit") : localize("修改", "Change");
+  const path = request.path.split("?")[0].replace(/^\/api\/v\d+\//, "").split("/").map((part) => part.length > 24 ? part.slice(0, 10) + "…" + part.slice(-6) : decodeURIComponent(part)).join("/");
+  return `${verb} ${path}`;
 }

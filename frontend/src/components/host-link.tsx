@@ -5,6 +5,8 @@ import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n } from "@/i18n";
 import { openAppPath } from "@/lib/app-navigate";
+import { openContextMenu } from "@/lib/context-menu";
+import { hostMenuItems, startHostDrag } from "@/lib/entity-menus";
 import { formatTimestamp } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 
@@ -55,6 +57,9 @@ export function HostLink({ hostId, name, className, children }: { hostId: string
         onClick={(event) => { event.stopPropagation(); setOpen(false); openAppPath(`/hosts/${encodeURIComponent(hostId)}/overview`); }}
         onMouseEnter={show}
         onMouseLeave={hide}
+        draggable
+        onDragStart={(event) => { window.clearTimeout(timer.current); setOpen(false); startHostDrag(event, hostId, name); }}
+        onContextMenu={(event) => { window.clearTimeout(timer.current); setOpen(false); openContextMenu(event, hostMenuItems(hostId, name), name || hostId); }}
         onFocus={show}
         onBlur={hide}
       >

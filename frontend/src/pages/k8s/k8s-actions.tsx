@@ -12,6 +12,7 @@ import { errorMessage } from "@/errors";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { localize, useI18n } from "@/i18n";
 import { ChangeReview, type ApplyOptions, type ApplyResult, type Plan } from "./k8s-change";
+import { currentUtilization, utilizationTarget, withUtilizationTargets } from "./k8s-builder";
 import { ConfigEditor } from "./k8s-config";
 import { CreateWorkload } from "./k8s-create";
 import { useSession } from "./k8s-data";
@@ -221,12 +222,21 @@ function ScaleDialog({ cluster, resource, object, onClose }: { cluster: K8sClust
 function AutoscalerDialog({ cluster, autoscaler, onClose }: { cluster: K8sCluster; autoscaler: K8sObject; onClose: () => void }) {
   const [min, setMin] = useState<number>(autoscaler.spec?.minReplicas ?? 1);
   const [max, setMax] = useState<number>(autoscaler.spec?.maxReplicas ?? 1);
+  const cpuBefore = utilizationTarget(autoscaler, "cpu") ?? 0;
+  const memoryBefore = utilizationTarget(autoscaler, "memory") ?? 0;
+  const [cpu, setCpu] = useState<number>(cpuBefore);
+  const [memory, setMemory] = useState<number>(memoryBefore);
   const [review, setReview] = useState(false);
-  const objects = [{ apiVersion: "autoscaling/v2", kind: "HorizontalPodAutoscaler", metadata: { name: meta(autoscaler).name, namespace: meta(autoscaler).namespace }, spec: { minReplicas: min, maxReplicas: max } }];
+  const targetsChanged = cpu !== cpuBefore || memory !== memoryBefore;
+  const metrics = withUtilizationTargets(autoscaler.spec?.metrics, cpu, memory);
+  // Targets are only sent when they change, so an autoscaler driven by
+  // custom metrics alone keeps them untouched.
+  const objects = [{ apiVersion: "autoscaling/v2", kind: "HorizontalPodAutoscaler", metadata: { name: meta(autoscaler).name, namespace: meta(autoscaler).namespace }, spec: { scaleTargetRef: autoscaler.spec?.scaleTargetRef, minReplicas: min, maxReplicas: max, ...(targetsChanged ? { metrics } : {}) } }];
+  const percent = (value: number) => value > 0 ? value + "%" : "—";
   if (review) {
     return (
       <ChangeReview
-        title={localize("自动伸缩 {from} → {to}", "Autoscaling {from} → {to}", { from: String(autoscaler.spec?.minReplicas ?? 1) + "–" + String(autoscaler.spec?.maxReplicas), to: String(min) + "–" + String(max) })}
+        title={localize("自动伸缩 {from} → {to}", "Autoscaling {from} → {to}", { from: String(autoscaler.spec?.minReplicas ?? 1) + "–" + String(autoscaler.spec?.maxReplicas) + (targetsChanged ? " CPU " + percent(cpuBefore) + " / " + localize("内存", "memory") + " " + percent(memoryBefore) : ""), to: String(min) + "–" + String(max) + (targetsChanged ? " CPU " + percent(cpu) + " / " + localize("内存", "memory") + " " + percent(memory) : "") })}
         preview={async () => {
           const response = await v8Api.planK8sChange(cluster.id, { objects });
           if (!response.success || !response.plan) throw new Error(response.message || "preview failed");
@@ -242,13 +252,30 @@ function AutoscalerDialog({ cluster, autoscaler, onClose }: { cluster: K8sCluste
     );
   }
   const current = autoscaler.status?.currentReplicas;
+  const valid = min >= 1 && max >= min && max <= 1000 && cpu >= 0 && cpu <= 100 && memory >= 0 && memory <= 100 && metrics.length > 0;
+  const unchanged = min === (autoscaler.spec?.minReplicas ?? 1) && max === autoscaler.spec?.maxReplicas && !targetsChanged;
+  const usage = (name: "cpu" | "memory") => {
+    const value = currentUtilization(autoscaler, name);
+    return value !== undefined ? localize("当前 {n}%", "now {n}%", { n: value }) : "";
+  };
+  const target = (label: string, value: number, set: (value: number) => void, name: "cpu" | "memory") => (
+    <label className="block space-y-1 text-sm">
+      <span className="font-medium">{label}</span>
+      <input type="number" min={0} max={100} className={field} value={value} onChange={(event) => set(Math.min(100, Math.max(0, Math.round(Number(event.target.value) || 0))))} />
+      <span className="block text-xs text-muted-foreground">{[value > 0 ? localize("平均超过 {n}% 时扩容", "Scale out above {n}% on average", { n: value }) : localize("不按它伸缩", "Not used"), usage(name)].filter(Boolean).join(" · ")}</span>
+    </label>
+  );
   return (
-    <SmallDialog title={localize("调整自动伸缩范围", "Autoscaling range")} onClose={onClose} onNext={() => setReview(true)} disabled={!(min >= 1 && max >= min) || (min === autoscaler.spec?.minReplicas && max === autoscaler.spec?.maxReplicas)}>
+    <SmallDialog title={localize("调整自动伸缩", "Autoscaling")} onClose={onClose} onNext={() => setReview(true)} disabled={!valid || unchanged}>
       <p className="text-xs text-muted-foreground">{localize("副本数由自动伸缩 {name} 控制{current}，手动修改会被改回，这里改它的上下限。", "Replicas are controlled by autoscaler {name}{current}; change its range here.", { name: meta(autoscaler).name || "", current: current !== undefined ? localize("（当前 {n} 个）", " (now {n})", { n: current }) : "" })}</p>
       <div className="grid grid-cols-2 gap-3">
         <label className="block space-y-1 text-sm"><span className="font-medium">{localize("最少副本", "Minimum")}</span><input type="number" min={1} className={field} value={min} onChange={(event) => setMin(Math.max(1, Number(event.target.value) || 1))} /></label>
         <label className="block space-y-1 text-sm"><span className="font-medium">{localize("最多副本", "Maximum")}</span><input type="number" min={1} className={field} value={max} onChange={(event) => setMax(Math.max(1, Number(event.target.value) || 1))} /></label>
+        {target(localize("CPU 目标使用率 %", "CPU target %"), cpu, setCpu, "cpu")}
+        {target(localize("内存目标使用率 %", "Memory target %"), memory, setMemory, "memory")}
       </div>
+      <p className="text-xs text-muted-foreground">{localize("使用率按容器的资源预留计算，容器没有设置预留时这项不起作用；填 0 表示不按它伸缩，至少保留一项。", "Utilization is measured against the containers' requests and has no effect without them; 0 turns a target off, and at least one must stay.")}</p>
+      {max < min && <p className="text-xs text-destructive">{localize("最多副本不能小于最少副本", "Maximum must not be below minimum")}</p>}
     </SmallDialog>
   );
 }

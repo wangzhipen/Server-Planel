@@ -1,3 +1,4 @@
+import { ErrorNotice } from "@/components/error-notice";
 import { FormEvent, useMemo, useState } from "react";
 import {
   KeyRound,
@@ -477,11 +478,7 @@ export function ProviderRegistryPage() {
           </CardContent>
         </Card>
       ) : providers.error ? (
-        <Card className="border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30">
-          <CardContent className="pt-5 text-sm text-amber-800 dark:text-amber-200">
-            {errorMessage(providers.error, t)}
-          </CardContent>
-        </Card>
+        <ErrorNotice error={providers.error} onRetry={providers.reload} compact />
       ) : !items.length ? (
         <Card>
           <CardContent className="py-12 text-center text-sm text-muted-foreground">

@@ -1,3 +1,4 @@
+import { ErrorNotice } from "@/components/error-notice";
 import { PageBarActions } from "@/components/page-bar-actions";
 import { useEffect, useState, type ReactNode } from "react";
 import {
@@ -169,13 +170,7 @@ export function PluginsPage() {
           </Button>
         </PageBarActions>
       </div>
-      {plugins.error && (
-        <Card className="border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30">
-          <CardContent className="pt-5 text-sm text-amber-800 dark:text-amber-200">
-            {errorMessage(plugins.error, t)}
-          </CardContent>
-        </Card>
-      )}
+      {plugins.error && <ErrorNotice error={plugins.error} onRetry={plugins.reload} compact />}
       <section className="grid gap-6 xl:grid-cols-[.8fr_1.2fr]">
         <Card>
           <CardHeader>
