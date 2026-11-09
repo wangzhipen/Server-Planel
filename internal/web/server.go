@@ -1282,8 +1282,10 @@ func isDeprecatedPanelRoute(path string) bool {
 	return false
 }
 
+// isDeprecatedStaticAsset is the old pages' static files; the React bundle
+// and the theme sets' photographs (web/static/backdrops) are current.
 func isDeprecatedStaticAsset(path string) bool {
-	return strings.HasPrefix(path, "/static/") && !strings.HasPrefix(path, "/static/react/")
+	return strings.HasPrefix(path, "/static/") && !strings.HasPrefix(path, "/static/react/") && !strings.HasPrefix(path, "/static/backdrops/")
 }
 
 // v8PageAlias keeps bookmarked page URLs usable without rendering a second

@@ -5,10 +5,13 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	webassets "github.com/dapenginfo/server-panel-v4/web"
 )
 
 // A person uploads a photo for a theme set; anyone can read it by its ID (the
@@ -71,5 +74,16 @@ func TestBackdropPhotosUploadReadAndRemove(t *testing.T) {
 	}
 	if response := send(http.MethodGet, "/backdrop-photos/../../etc/passwd", nil, false, ""); response.Code == http.StatusOK {
 		t.Fatal("odd IDs must not be served")
+	}
+}
+
+// The theme sets' library photos are served next to the React bundle, not
+// retired with the old pages' static files.
+func TestBackdropLibraryIsNotRetiredStatic(t *testing.T) {
+	if isDeprecatedStaticAsset("/static/backdrops/s5.webp") || !isDeprecatedStaticAsset("/static/old.js") || isDeprecatedStaticAsset("/static/react/assets/a.js") {
+		t.Fatal("static retirement rule is wrong")
+	}
+	if _, err := fs.Stat(webassets.StaticFS, "static/backdrops/s5.webp"); err != nil {
+		t.Fatal("library photos are not embedded:", err)
 	}
 }

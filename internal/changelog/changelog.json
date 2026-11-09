@@ -1,5 +1,12 @@
 [
   {
+    "release": 350,
+    "date": "2026-11-09",
+    "items": [
+      {"area": "panel", "zh": "主题套装的背景照片在正式环境正常加载（r349 中照片地址被旧资源规则拦截）", "en": "Theme-set photographs load in production (r349's photo addresses were caught by the rule for retired assets)"}
+    ]
+  },
+  {
     "release": 349,
     "date": "2026-11-09",
     "items": [
