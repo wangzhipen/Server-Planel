@@ -4,6 +4,10 @@ contracts/** text eol=lf
 frontend/contracts/** text eol=lf
 frontend/index.html text eol=lf
 web/static/** text eol=lf
+# Photographs are bytes, not text.
+*.webp binary
+*.jpg binary
+*.png binary
 deploy/build-release.sh text eol=lf
 deploy/upgrade.sh text eol=lf
 deploy/agent/install-docker-broker.sh text eol=lf

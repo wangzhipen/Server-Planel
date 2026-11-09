@@ -48,7 +48,7 @@ type Theme struct {
 	Look  Look     `json:"look"`
 }
 
-// Look is the palette, backdrop and AI answer style last chosen in any
+// Look is the palette, backdrop, photos and AI answer style last chosen in any
 // panel. Each panel's pages keep their preferences on their own local port,
 // so the client hands its look to every page as it loads: the connect
 // screen, a panel's sign-in and a panel opened for the first time look the
@@ -57,6 +57,10 @@ type Look struct {
 	Palette  string `json:"palette,omitempty"`
 	Backdrop string `json:"backdrop,omitempty"`
 	AIAnswer string `json:"aiAnswer,omitempty"`
+	// Photo and PhotoDark are a theme set's photographs from the panel's
+	// library; one a person uploaded stays with its own panel.
+	Photo     string `json:"photo,omitempty"`
+	PhotoDark string `json:"photoDark,omitempty"`
 	// Set is false until a page has reported a look, so a new install
 	// leaves the pages' own preferences alone.
 	Set bool `json:"set,omitempty"`
@@ -75,7 +79,7 @@ func (l Look) clean() Look {
 		}
 		return value
 	}
-	return Look{Palette: name(l.Palette), Backdrop: name(l.Backdrop), AIAnswer: name(l.AIAnswer), Set: true}
+	return Look{Palette: name(l.Palette), Backdrop: name(l.Backdrop), AIAnswer: name(l.AIAnswer), Photo: name(l.Photo), PhotoDark: name(l.PhotoDark), Set: true}
 }
 
 // clientLook is the look the gateways hand to pages, read off the UI thread.

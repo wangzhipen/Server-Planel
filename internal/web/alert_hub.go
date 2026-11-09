@@ -37,7 +37,7 @@ func newAlertHub(services Services) *alerthub.Hub {
 	hub := &alerthub.Hub{Store: store}
 	if channels := services.NotifyChannels; channels != nil {
 		hub.Send = func(message alerthub.Message) int {
-			return channels.Notify(notification.Message{Kind: message.Kind, Level: message.Level, Title: message.Title, Text: message.Text, Channels: message.Channels, Done: message.Done})
+			return channels.Notify(notification.Message{Kind: message.Kind, Level: message.Level, Title: message.Title, Text: message.Text, Channels: message.Channels, Done: message.Done, Source: message.Source, Link: message.Link})
 		}
 	}
 	if automation := services.AIAutomation; automation != nil {

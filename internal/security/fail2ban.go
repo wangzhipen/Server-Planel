@@ -32,12 +32,55 @@ var jailPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
 
 const fail2banConfig = "/etc/fail2ban/jail.d/server-panel.local"
 
+// fail2banLogScript works out where fail2ban reads sshd's log from: the
+// usual files, the systemd journal (which needs Python's systemd module, missing
+// from a fail2ban installed from source or a minimal Python), or else a file
+// that a small service fills from the journal. It prints files, journal or
+// logfile for the setup script.
+const fail2banLogScript = `export PATH="$PATH:/usr/local/bin:/usr/local/sbin"
+if [ -f /var/log/secure ] || [ -f /var/log/auth.log ]; then echo files; exit 0; fi
+PY=$(sed -n '1s/^#! *\([^ ]*\).*/\1/p' "$(command -v fail2ban-server)" 2>/dev/null); case "$PY" in ""|*/env) PY=python3 ;; esac
+journal() { "$PY" -c 'import systemd.journal' >/dev/null 2>&1; }
+if ! journal; then
+  if command -v dnf >/dev/null 2>&1 || command -v yum >/dev/null 2>&1; then $(command -v dnf || command -v yum) install -y -q python3-systemd >/dev/null 2>&1
+  elif command -v apt-get >/dev/null 2>&1; then apt-get install -y -q python3-systemd >/dev/null 2>&1; fi
+fi
+if journal; then echo journal; exit 0; fi
+# Still none: a small service copies sshd's journal lines to a file in the
+# usual syslog form, which fail2ban reads like /var/log/secure.
+L=/var/log/server-panel-sshd.log; mkdir -p /usr/local/lib/server-panel; touch "$L"; chmod 600 "$L"
+cat > /usr/local/lib/server-panel/sshd-log.sh <<'SH'
+#!/bin/sh
+journalctl -f -n 0 -o short _COMM=sshd _COMM=sshd-session | sed -u 's/ sshd-session\[/ sshd[/' >> /var/log/server-panel-sshd.log
+SH
+chmod 755 /usr/local/lib/server-panel/sshd-log.sh
+cat > /etc/systemd/system/server-panel-sshd-log.service <<'UNIT'
+[Unit]
+Description=sshd log lines for fail2ban (Server Panel)
+After=systemd-journald.service
+
+[Service]
+ExecStart=/usr/local/lib/server-panel/sshd-log.sh
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl daemon-reload; systemctl enable --now server-panel-sshd-log >/dev/null 2>&1
+[ -d /etc/logrotate.d ] && printf '%s\n' "$L {" '  weekly' '  rotate 4' '  missingok' '  notifempty' '  copytruncate' '}' > /etc/logrotate.d/server-panel-sshd
+echo logfile
+`
+
 // fail2banSetupScript installs the panel's jail file. Whitelisted addresses
 // and the address the panel connects from (for Direct SSH hosts) go into
 // ignoreip so they can never be banned. The previous file is kept and put
 // back if fail2ban rejects the new one.
-func fail2banSetupScript(settings Fail2banSettings, ignore []string) (string, error) {
+func fail2banSetupScript(settings Fail2banSettings, ignore []string, logs string) (string, error) {
 	settings = settings.normalized()
+	if logs != "journal" && logs != "logfile" {
+		logs = "files"
+	}
 	safe := []string{"127.0.0.1/8", "::1"}
 	for _, value := range ignore {
 		value = strings.TrimSpace(value)
@@ -50,13 +93,14 @@ func fail2banSetupScript(settings Fail2banSettings, ignore []string) (string, er
 		}
 		safe = append(safe, value)
 	}
-	return asRoot(fmt.Sprintf(`command -v fail2ban-client >/dev/null 2>&1 || { echo "__MISSING__ fail2ban"; exit 3; }
+	return asRoot(fmt.Sprintf(`export PATH="$PATH:/usr/local/bin:/usr/local/sbin"
+command -v fail2ban-client >/dev/null 2>&1 || { echo "__MISSING__ fail2ban"; exit 3; }
 C=%s; mkdir -p /etc/fail2ban/jail.d
 IGN=%s
 [ -n "${SSH_CLIENT%%%% *}" ] && IGN="$IGN ${SSH_CLIENT%%%% *}"
 [ -f /var/lib/server-panel/security/guard.panel ] && IGN="$IGN $(tr '\n' ' ' < /var/lib/server-panel/security/guard.panel)"
 P=$(sshd -T 2>/dev/null | awk '$1=="port"{p=p (p?",":"") $2} END{print p}'); P=${P:-ssh}
-B=auto; [ -f /var/log/secure ] || [ -f /var/log/auth.log ] || B=systemd
+case %s in journal) B=systemd; LP="" ;; logfile) B=auto; LP="logpath = /var/log/server-panel-sshd.log" ;; *) B=auto; LP="" ;; esac
 BA=iptables-multiport; command -v nft >/dev/null 2>&1 && BA=nftables-multiport
 systemctl is-active --quiet firewalld 2>/dev/null && BA=firewallcmd-rich-rules
 [ -f "$C" ] && cp -f "$C" "$C.bak"
@@ -73,18 +117,21 @@ banaction = $BA
 enabled = true
 port = $P
 backend = $B
+$LP
 EOF
 systemctl enable fail2ban >/dev/null 2>&1
 if systemctl is-active --quiet fail2ban; then fail2ban-client reload >/dev/null 2>&1; else systemctl start fail2ban; fi
-sleep 2
+# A small host takes a while to start fail2ban and its jails.
+i=0; while [ $i -lt 25 ]; do fail2ban-client status sshd >/dev/null 2>&1 && break; i=$((i+1)); sleep 1; done
 if fail2ban-client status sshd >/dev/null 2>&1; then rm -f "$C.bak"; echo __OK__; exit 0; fi
-echo "__FAILED__ $(journalctl -u fail2ban -n 3 --no-pager 2>/dev/null | tr '\n' ' ')"
+echo "__FAILED__ $( { fail2ban-client -t 2>&1 | grep -iE 'error|fail|no file' | tail -n 3; journalctl -u fail2ban -n 4 --no-pager 2>/dev/null | grep -v '^--'; grep -iE 'error' /var/log/fail2ban.log 2>/dev/null | tail -n 3; } | tr '\n' ' ' | cut -c1-600)"
 if [ -f "$C.bak" ]; then mv -f "$C.bak" "$C"; else rm -f "$C"; fi
 fail2ban-client reload >/dev/null 2>&1
-exit 1`, shellQuote(fail2banConfig), shellQuote(strings.Join(safe, " ")), settings.MaxRetry, settings.FindTime, settings.BanTime)), nil
+exit 1`, shellQuote(fail2banConfig), shellQuote(strings.Join(safe, " ")), logs, settings.MaxRetry, settings.FindTime, settings.BanTime)), nil
 }
 
-const fail2banStatusScript = `command -v fail2ban-client >/dev/null 2>&1 || { echo "__MISSING__ fail2ban"; exit 3; }
+const fail2banStatusScript = `export PATH="$PATH:/usr/local/bin:/usr/local/sbin"
+command -v fail2ban-client >/dev/null 2>&1 || { echo "__MISSING__ fail2ban"; exit 3; }
 fail2ban-client ping >/dev/null 2>&1 || { echo "__DOWN__"; exit 0; }
 for j in $(fail2ban-client status 2>/dev/null | sed -n 's/.*Jail list:[[:space:]]*//p' | tr ',' ' '); do
   s=$(fail2ban-client status "$j" 2>/dev/null)
@@ -154,5 +201,5 @@ func fail2banBanScript(jail, ip string, ban bool) (string, error) {
 	if ban {
 		verb = "banip"
 	}
-	return asRoot(fmt.Sprintf(`fail2ban-client set %s %s %s >/dev/null && echo __OK__`, shellQuote(jail), verb, shellQuote(net.ParseIP(ip).String()))), nil
+	return asRoot(fmt.Sprintf(`PATH="$PATH:/usr/local/bin" fail2ban-client set %s %s %s >/dev/null && echo __OK__`, shellQuote(jail), verb, shellQuote(net.ParseIP(ip).String()))), nil
 }

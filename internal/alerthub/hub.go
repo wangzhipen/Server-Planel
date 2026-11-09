@@ -20,6 +20,10 @@ type Message struct {
 	Text     string
 	Channels []string
 	Done     func(channel, name string, err error)
+	// Source and Link come from the signal, for channels that lay the
+	// alert out (mail explains it by source and links back).
+	Source string
+	Link   string
 }
 
 // Hub routes every alert. All hooks are optional.
@@ -314,7 +318,7 @@ func messageOf(signal Signal) Message {
 	if signal.Link != "" && !signal.Resolved {
 		text += "\n\n打开处理 / Open: " + signal.Link
 	}
-	return Message{Kind: kind, Level: level, Title: signal.Title, Text: text, Channels: signal.Channels, Done: signal.Done}
+	return Message{Kind: kind, Level: level, Title: signal.Title, Text: text, Channels: signal.Channels, Done: signal.Done, Source: signal.Source, Link: signal.Link}
 }
 
 // send delivers at once, or holds the signal for the minute's digest when

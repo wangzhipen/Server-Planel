@@ -66,7 +66,7 @@ func TestScriptsRejectUnsafeInput(t *testing.T) {
 	if _, err := fail2banBanScript("sshd", "1.2.3.4; id", true); err == nil {
 		t.Fatal("bad ip accepted")
 	}
-	if _, err := fail2banSetupScript(Fail2banSettings{}, []string{"not-an-ip"}); err == nil {
+	if _, err := fail2banSetupScript(Fail2banSettings{}, []string{"not-an-ip"}, "files"); err == nil {
 		t.Fatal("bad ignoreip accepted")
 	}
 	script, err := quarantineScript("abcdefgh1234", "/tmp/it's here")

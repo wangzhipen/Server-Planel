@@ -8,7 +8,8 @@ import { useToast } from "@/components/ui/toast";
 import { errorMessage, responseError } from "@/errors";
 import { useI18n } from "@/i18n";
 import { formatTimestamp } from "@/lib/formatters";
-import { accents, aiAnswerStyles, backdropKinds, backdrops, defaultPreferences, inQuietHours, palettes, panelPalette, setPanelPalette, usePreferences, type AccentName, type AIAnswerStyle, type BackdropKind, type BackdropName, type PaletteName, type Preferences } from "@/lib/preferences";
+import { BackdropGallery } from "@/pages/settings-backdrops";
+import { accents, aiAnswerStyles, defaultPreferences, inQuietHours, palettes, panelPalette, setPanelPalette, usePreferences, type AccentName, type AIAnswerStyle, type PaletteName, type Preferences } from "@/lib/preferences";
 import { useTheme } from "@/themes/theme-provider";
 import { defaultTerminalPrefs, loadTerminalPrefs, saveTerminalPrefs, terminalFonts, terminalThemes, type TerminalPrefs } from "@/lib/terminal-prefs";
 
@@ -166,60 +167,13 @@ export function ThemePicker({ isAdmin }: { isAdmin: boolean }) {
           })}
         </div>
         <Toggle checked={!prefs.palette} onChange={(value) => update({ palette: value ? "" : active })} label={tx("跟随面板默认主题", "Follow the panel default")} hint={tx("当前面板默认：{name}。关闭后这台浏览器固定使用你选的主题。", "Panel default: {name}. Off: this browser keeps the theme you picked.", { name: label(panelDefault) })} />
-        <BackdropGallery value={prefs.backdrop} onChange={(backdrop) => update({ backdrop })} />
+        <BackdropGallery prefs={prefs} update={update} />
         <SaveBar dirty={dirty} onSave={save} onReset={reset} />
       </CardContent>
     </Card>
   );
 }
 
-/** A miniature window over a backdrop: rail, header and two cards. */
-function BackdropSample({ name }: { name: BackdropName | "" }) {
-  return (
-    <span className={`flex h-24 gap-1.5 p-2 ${name ? "bd-swatch" : "bg-background"}`} data-backdrop={name || undefined} aria-hidden>
-      <span className="w-6 rounded-md bg-[hsl(var(--rail)/0.7)]" />
-      <span className="flex flex-1 flex-col gap-1.5">
-        <span className="h-2 w-1/2 rounded-full bg-foreground/50" />
-        <span className={`flex-1 rounded-md border border-border/60 p-1.5 ${name && backdrops[name].kind === "glass" ? "bg-card/60" : "bg-card/90"}`}>
-          <span className="block h-1.5 w-3/4 rounded-full bg-foreground/25" />
-          <span className="mt-1 block h-1.5 w-1/2 rounded-full bg-foreground/15" />
-        </span>
-        <span className="flex h-5 gap-1.5"><span className={`flex-1 rounded-md ${name && backdrops[name].kind === "glass" ? "bg-card/60" : "bg-card/90"}`} /><span className="w-8 rounded-md bg-primary/80" /></span>
-      </span>
-    </span>
-  );
-}
-
-/** The four kinds of backdrop theme, each shown over the current palette. */
-function BackdropGallery({ value, onChange }: { value: BackdropName | ""; onChange: (value: BackdropName | "") => void }) {
-  const { tx, language } = useI18n();
-  const en = language === "en-US";
-  const pick = (name: BackdropName | "", text: string) => (
-    <button key={name || "none"} type="button" role="radio" aria-checked={value === name} onClick={() => onChange(name)} className={`overflow-hidden rounded-xl border text-left transition-shadow ${value === name ? "border-primary ring-2 ring-primary/30" : "hover:shadow-elev2"}`}>
-      <BackdropSample name={name} />
-      <span className="flex items-center gap-1.5 border-t px-3 py-1.5 text-sm font-medium">{text}{value === name && <CheckCircle2 className="h-3.5 w-3.5 text-primary" />}</span>
-    </button>
-  );
-  return (
-    <div className="space-y-3 border-t pt-4">
-      <div>
-        <p className="text-sm font-medium">{tx("背景主题", "Backdrop")}</p>
-        <p className="text-xs text-muted-foreground">{tx("铺在面板和登录页后面的背景，颜色取自上面选的配色，浅色与深色都适用。只对这台浏览器（客户端）生效。", "A background behind the panel and the sign-in screens, coloured from the palette above, in light and dark. This browser (or client) only.")}</p>
-      </div>
-      <div role="radiogroup" aria-label={tx("背景主题", "Backdrop")} className="space-y-3">
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{pick("", tx("纯色（不用背景）", "Plain (no backdrop)"))}</div>
-        {(Object.keys(backdropKinds) as BackdropKind[]).map((kind) => (
-          <div key={kind}>
-            <p className="mb-1.5 text-xs text-muted-foreground"><span className="font-medium text-foreground">{en ? backdropKinds[kind].label[1] : backdropKinds[kind].label[0]}</span> · {en ? backdropKinds[kind].description[1] : backdropKinds[kind].description[0]}</p>
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              {(Object.keys(backdrops) as BackdropName[]).filter((name) => backdrops[name].kind === kind).map((name) => pick(name, en ? backdrops[name].label[1] : backdrops[name].label[0]))}
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 /** Settings → Appearance: accent colour, text size, density, motion. */
 export function AppearancePreferences() {

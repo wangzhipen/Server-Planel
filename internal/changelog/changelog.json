@@ -1,5 +1,19 @@
 [
   {
+    "release": 349,
+    "date": "2026-11-09",
+    "items": [
+      {"area": "panel", "zh": "三套全局主题套装：中式山水、ins 简约、自然风光。每套用真实摄影作品做背景，并整套更换配色、标题字体、卡片与按钮样式，浅色和深色各有专属照片；覆盖面板所有页面、网页登录页和客户端", "en": "Three theme sets that change the whole look: Ink landscape, Minimal and Nature. Each puts a real photograph behind the panel and changes the colours, heading font, cards and buttons, with its own photos for light and dark, across every page, the web sign-in page and the client"},
+      {"area": "panel", "zh": "背景照片库共 49 张（Unsplash 免费授权），任何照片都能配任何套装，浅色、深色分别选择；也可以上传自己的照片作为背景，登录页和客户端同样生效", "en": "A library of 49 photographs (free Unsplash licence): any photo goes with any set, chosen separately for light and dark, or upload your own; the sign-in page and the client show it too"},
+      {"area": "panel", "zh": "背景不再透过卡片显示在页面底部：插画类背景压低了高度和颜色，有图片的背景下卡片接近不透明；页面左右留白收窄，网页和客户端都更紧凑", "en": "Backdrops no longer show through cards at the foot of the page: illustrated ones are lower and softer and cards over pictures are nearly solid; the side margins are narrower in the web panel and the client"},
+      {"area": "panel", "zh": "告警邮件改为 HTML 排版：按告警类型给出错误类型、故障原因、报错内容和分步修复建议，附「在面板中处理」按钮，并保留纯文本版本", "en": "Alert emails are laid out in HTML: the kind of fault, its likely cause, the alert's details and step-by-step fixes for that kind of alert, with an Open in the panel button and a plain-text version"},
+      {"area": "panel", "zh": "安全中心一键安装 fail2ban：系统软件源没有该软件包时（如阿里云 Linux 4）自动从官方源码安装并配置服务", "en": "Security center installs fail2ban from its official source where the distribution has no package (such as Alibaba Cloud Linux 4) and sets up its service"},
+      {"area": "panel", "zh": "一键开启 SSH 防护更可靠：没有 /var/log/secure 也没有 Python journal 模块的系统，会自动把 sshd 日志转写到文件供 fail2ban 读取；启动失败时说明具体原因并恢复原配置", "en": "Turning on SSH protection is more reliable: where there is neither /var/log/secure nor Python's journal module, sshd's log is copied to a file for fail2ban; a failure says why and puts the previous settings back"},
+      {"area": "panel", "zh": "面板服务器的三网检测生效：面板进程不能发送 ICMP 时，改由面板主机上的 Agent 执行 Ping", "en": "Network-line checks from the panel's own server work: where the panel process cannot send ICMP, the Agent on the panel host runs the ping"},
+      {"area": "client", "zh": "客户端登录和连接页更充实也更紧凑：介绍面板八大模块与客户端独有功能，表单下方附首次使用、扫码登录和快捷键提示", "en": "The client's sign-in and connect screens say more in less space: the panel's eight main modules and what only the client does, with tips on first use, QR sign-in and shortcuts under the form"}
+    ]
+  },
+  {
     "release": 348,
     "date": "2026-11-09",
     "items": [

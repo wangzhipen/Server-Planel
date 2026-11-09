@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Globe, ImagePlus, Layers, Server, Sparkles, TerminalSquare, Trash2 } from "lucide-react";
+import { Activity, Boxes, Database, Globe, Globe2, HardDriveDownload, ImagePlus, Layers, ShieldCheck, Sparkles, TerminalSquare, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useI18n } from "@/i18n";
@@ -107,43 +107,69 @@ export function PanelIdentityDialog({ panel, onClose }: { panel: NativePanel | n
   );
 }
 
-/** The window before the workspace: the client on the left, the form on the right. */
+/** The window before the workspace: what the panel and the client do on the
+ * left, kept dense so it fits a small window, and the form on the right. */
 export function AuthLayout({ children, panel }: { children: ReactNode; panel?: { name: string; url: string; icon?: string } }) {
   const { tx } = useI18n();
   const version = window.__SP_DESKTOP__?.version;
-  const features = [
-    { icon: Server, title: tx("一个窗口管好所有主机", "Every host in one window"), text: tx("监控、网站、数据库、容器和告警都在这里", "Monitoring, sites, databases, containers and alerts") },
-    { icon: TerminalSquare, title: tx("终端、文件和远程桌面", "Terminal, files and remote desktop"), text: tx("多标签并排打开，断线自动重连", "Side by side in tabs, reconnecting by themselves") },
-    { icon: Sparkles, title: tx("能动手的 AI", "An AI that gets things done"), text: tx("联网查资料、写代码，一句话做网站并部署", "Searches the web, writes code, builds and deploys a site from one sentence") },
+  const modules = [
+    { icon: Activity, title: tx("监控与告警", "Monitoring and alerts"), text: tx("CPU、内存、磁盘、三网延迟，邮件、钉钉等通知", "CPU, memory, disk, network lines; mail and chat alerts") },
+    { icon: TerminalSquare, title: tx("终端、文件、远程桌面", "Terminal, files, desktop"), text: tx("多标签并排，断线自动重连", "Side by side in tabs, reconnecting by themselves") },
+    { icon: Globe2, title: tx("网站与证书", "Sites and certificates"), text: tx("一键建站、反向代理、SSL 自动续期", "Sites, reverse proxies, SSL renewed for you") },
+    { icon: Database, title: tx("数据库", "Databases"), text: tx("MySQL、PostgreSQL、Redis 管理与查询", "MySQL, PostgreSQL and Redis, browse and query") },
+    { icon: Boxes, title: tx("容器与 K8s", "Containers and K8s"), text: tx("Docker、Compose、集群工作负载与事件", "Docker, Compose, cluster workloads and events") },
+    { icon: ShieldCheck, title: tx("安全中心", "Security center"), text: tx("防火墙、SSH 防爆破、登录审计", "Firewall, SSH brute-force guard, sign-in audit") },
+    { icon: HardDriveDownload, title: tx("备份与恢复", "Backups"), text: tx("定时备份，S3 / SFTP 异地保存", "Scheduled, kept offsite on S3 or SFTP") },
+    { icon: Sparkles, title: tx("AI 助手", "AI assistant"), text: tx("排查故障、写脚本，一句话建站部署", "Troubleshoots, writes scripts, builds and deploys") },
   ];
+  const extras = [tx("托盘告警提醒", "Tray alerts"), tx("同时管理多个面板", "Several panels"), tx("本机终端", "Local terminal"), tx("拖拽上传下载", "Drag-and-drop files"), tx("自动更新", "Updates itself")];
   return (
     <div className="dt-auth">
       <aside className="dt-auth-side" aria-hidden={false}>
-        <svg className="dt-auth-art" viewBox="0 0 400 120" preserveAspectRatio="none" aria-hidden="true">
-          <path d="M0 78 C 50 50, 90 96, 140 70 S 230 22, 280 44 S 360 16, 400 6" fill="none" stroke="currentColor" strokeOpacity="0.3" strokeWidth="2" vectorEffect="non-scaling-stroke" />
-          <path d="M0 108 C 60 88, 100 116, 160 94 S 260 66, 310 80 S 380 58, 400 50" fill="none" stroke="currentColor" strokeOpacity="0.15" strokeWidth="2" vectorEffect="non-scaling-stroke" />
-        </svg>
         <div className="dt-auth-brand">
-          <PanelMark icon={panel?.icon} size={panel ? 44 : 36} />
+          <PanelMark icon={panel?.icon} size={panel ? 40 : 34} />
           <div className="min-w-0">
             <p className="truncate text-[15px] font-semibold">{panel ? panelTitle(panel) : "Server Panel"}</p>
-            {panel && panelTitle(panel) !== panel.url.replace(/^https?:\/\//, "") && <p className="flex items-center gap-1 truncate text-xs text-muted-foreground"><Globe className="h-3 w-3 shrink-0" />{panel.url.replace(/^https?:\/\//, "")}</p>}
+            {panel && panelTitle(panel) !== panel.url.replace(/^https?:\/\//, "") ? <p className="flex items-center gap-1 truncate text-xs text-muted-foreground"><Globe className="h-3 w-3 shrink-0" />{panel.url.replace(/^https?:\/\//, "")}</p> : <p className="text-xs text-muted-foreground">{tx("轻量的个人服务器面板", "A light personal server panel")}</p>}
           </div>
         </div>
         <div className="dt-auth-copy">
           <h2>{tx("你的服务器，都在手边", "Your servers, right at hand")}</h2>
-          <ul>
-            {features.map((feature) => (
-              <li key={feature.title}>
-                <span className="dt-auth-feature-icon"><feature.icon className="h-4 w-4" /></span>
-                <div className="min-w-0"><p className="font-medium">{feature.title}</p><p className="text-muted-foreground">{feature.text}</p></div>
+          <p className="dt-auth-lead">{tx("在主机上装好 Agent，就能在这里看状态、开终端、管网站和容器，出了问题会第一时间告诉你，并给出修复建议。", "Install the Agent on a host and you can watch it, open a terminal and run its sites and containers from here; when something breaks you hear about it first, with a suggested fix.")}</p>
+          <ul className="dt-auth-modules">
+            {modules.map((item) => (
+              <li key={item.title}>
+                <span className="dt-auth-feature-icon"><item.icon className="h-3.5 w-3.5" /></span>
+                <div className="min-w-0"><p className="font-medium">{item.title}</p><p className="text-muted-foreground">{item.text}</p></div>
               </li>
             ))}
           </ul>
+          <div className="dt-auth-extras">
+            <p>{tx("客户端独有", "Only in the client")}</p>
+            <div>{extras.map((item) => <span key={item}><Layers className="h-3 w-3" />{item}</span>)}</div>
+          </div>
         </div>
-        <p className="dt-auth-foot">Server Panel{version ? ` ${version}` : ""}</p>
+        <p className="dt-auth-foot">Server Panel{version ? ` ${version}` : ""} · {tx("登录信息只保存在这台电脑", "Sign-ins stay on this computer")}</p>
       </aside>
-      <main className="dt-auth-main">{children}</main>
+      <main className="dt-auth-main">
+        {children}
+        <AuthTips />
+      </main>
     </div>
+  );
+}
+
+/** A few lines under the form that answer the first questions people have. */
+function AuthTips() {
+  const { tx } = useI18n();
+  const tips = [
+    [tx("第一次用？", "First time?"), tx("用安装面板时设置的管理员账号登录；其他人的账号由管理员在面板里添加。", "Sign in with the administrator set up when the panel was installed; an administrator adds accounts for others.")],
+    [tx("手机扫码", "Phone sign-in"), tx("已在手机浏览器登录面板时，选「扫码登录」，用手机扫一下就能进来。", "Signed in on your phone? Choose QR code and scan it with the phone.")],
+    [tx("快捷键", "Shortcuts"), tx("登录后按 Ctrl+K 搜索主机和页面，F12 打开下拉终端，Ctrl+T 新建标签。", "After signing in, Ctrl+K finds hosts and pages, F12 drops down a terminal, Ctrl+T opens a tab.")],
+  ];
+  return (
+    <dl className="dt-auth-tips">
+      {tips.map(([title, text]) => <div key={title}><dt>{title}</dt><dd>{text}</dd></div>)}
+    </dl>
   );
 }

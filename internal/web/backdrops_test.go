@@ -19,7 +19,7 @@ func TestBackdropsMatchThePanel(t *testing.T) {
 	if !bytes.Equal(bytes.ReplaceAll(panel, []byte("\r\n"), []byte("\n")), []byte(strings.ReplaceAll(backdropCSS, "\r\n", "\n"))) {
 		t.Fatal("internal/web/backdrops.css differs from frontend/src/styles/backdrops.css")
 	}
-	for _, name := range []string{"aurora", "dusk", "frost", "neon", "mountains", "waves", "blueprint", "topo"} {
+	for _, name := range []string{"shanshui", "ins", "nature", "aurora", "dusk", "frost", "neon", "mountains", "waves", "blueprint", "topo"} {
 		if !strings.Contains(backdropCSS, `html[data-backdrop="`+name+`"]`) {
 			t.Errorf("no backdrop %s", name)
 		}

@@ -519,6 +519,10 @@ kbd {
    backdrop-filter on cards: it would trap menus positioned inside them. */
 :root { --bd-a: hsl(var(--primary)); --bd-p: hsl(var(--background)); --bd-card: 0.86; }
 html[data-backdrop-kind="glass"] { --bd-card: 0.66; }
+/* Pictures sit behind content: cards over them are close to solid so the
+   artwork never shows through text. */
+html[data-backdrop-kind="scenery"], html[data-backdrop-kind="style"] { --bd-card: 0.94; }
+html[data-backdrop="nature"] { --bd-card: 0.9; }
 html[data-backdrop] .workbench-frame { background: transparent; }
 html[data-backdrop] .surface-rail { background: hsl(var(--rail) / 0.68); }
 html[data-backdrop] .workbench-tree { background: hsl(var(--card) / 0.42); }

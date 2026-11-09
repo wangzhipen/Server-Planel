@@ -44,8 +44,29 @@ describe("backdrops and the client's look", () => {
     window.localStorage.setItem("server-panel-preferences", JSON.stringify({ hour12: true, palette: "ocean" }));
     adoptLook({ palette: "", backdrop: "topo", aiAnswer: "outline" });
     expect(loadPreferences()).toMatchObject({ hour12: true, palette: "", backdrop: "topo", aiAnswer: "outline" });
-    expect(lookOf(loadPreferences())).toEqual({ palette: "", backdrop: "topo", aiAnswer: "outline" });
+    expect(lookOf(loadPreferences())).toEqual({ palette: "", backdrop: "topo", aiAnswer: "outline", photo: "", photoDark: "" });
     adoptLook(undefined);
     expect(loadPreferences().backdrop).toBe("topo");
+  });
+  it("puts a theme set's photos behind it, for light and dark", () => {
+    const rules: string[] = [];
+    vi.stubGlobal("document", { documentElement: document.documentElement, getElementById: () => ({ set textContent(value: string) { rules.push(value); } }), head: { appendChild: () => undefined } });
+    window.localStorage.setItem("server-panel-preferences", JSON.stringify({ backdrop: "shanshui", photoDark: "nd1" }));
+    applyPreferences();
+    expect(document.documentElement.dataset.backdropKind).toBe("style");
+    expect(rules.at(-1)).toContain('--bd-photo:url("/static/backdrops/s5.webp")');
+    expect(rules.at(-1)).toContain(':root.dark{--bd-photo:url("/static/backdrops/nd1.webp")}');
+    const id = "0123456789abcdef0123456789abcdef";
+    window.localStorage.setItem("server-panel-preferences", JSON.stringify({ backdrop: "ins", photo: `custom-${id}`, photoDark: "../../etc" }));
+    expect(loadPreferences()).toMatchObject({ photo: `custom-${id}`, photoDark: "" });
+    applyPreferences();
+    expect(rules.at(-1)).toContain(`/backdrop-photos/${id}`);
+    expect(rules.at(-1)).toContain("/static/backdrops/id4.webp");
+    // An uploaded photo stays with its panel; library photos travel.
+    expect(lookOf(loadPreferences())).toMatchObject({ backdrop: "ins", photo: "", photoDark: "" });
+    adoptLook({ backdrop: "ins", photo: "", photoDark: "n2" });
+    expect(loadPreferences()).toMatchObject({ photo: `custom-${id}`, photoDark: "n2" });
+    applyPreferences({ ...loadPreferences(), backdrop: "topo" });
+    expect(document.documentElement.dataset.photo).toBeUndefined();
   });
 });

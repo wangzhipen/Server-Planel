@@ -13,7 +13,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"mime"
 	"net"
 	"net/http"
 	"net/mail"
@@ -100,6 +99,11 @@ type Message struct {
 	Title string
 	Text  string
 	Level string
+	// Source is the alert hub's source (monitor, probe, k8s…) and Link
+	// where the alert opens in the panel; mail uses them for its diagnosis
+	// and button.
+	Source string
+	Link   string
 	// Channels sends to these channels only (enabled ones, whatever their
 	// subscriptions); empty means every channel subscribed to Kind.
 	Channels []string
@@ -550,7 +554,7 @@ func (c *Channels) send(ctx context.Context, item Channel, message Message) erro
 		}
 		return c.post(ctx, base, map[string]any{"topic": topic, "title": title, "message": truncate(message.Text, 4000), "priority": priority, "tags": []string{"server-panel"}}, headers, nil)
 	case "email":
-		return c.sendMail(ctx, item, title, message.Text)
+		return c.sendMail(ctx, item, title, message)
 	case "serverchan":
 		return c.sendServerChan(ctx, item, title, message.Text)
 	case "gotify":
@@ -667,7 +671,7 @@ func (c *Channels) postJSON(ctx context.Context, target string, body any, codeFi
 	return nil
 }
 
-func (c *Channels) sendMail(ctx context.Context, item Channel, subject, body string) error {
+func (c *Channels) sendMail(ctx context.Context, item Channel, subject string, message Message) error {
 	address := net.JoinHostPort(item.SMTPHost, strconv.Itoa(item.SMTPPort))
 	deadline, ok := ctx.Deadline()
 	if !ok {
@@ -720,15 +724,7 @@ func (c *Channels) sendMail(ctx context.Context, item Channel, subject, body str
 	if err != nil {
 		return err
 	}
-	headers := "From: " + from.String() + "\r\nTo: " + strings.Join(item.To, ", ") + "\r\nSubject: " + mime.BEncoding.Encode("utf-8", subject) + "\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\nDate: " + time.Now().Format(time.RFC1123Z) + "\r\n\r\n"
-	encoded := base64.StdEncoding.EncodeToString([]byte(body))
-	var wrapped strings.Builder
-	for len(encoded) > 76 {
-		wrapped.WriteString(encoded[:76] + "\r\n")
-		encoded = encoded[76:]
-	}
-	wrapped.WriteString(encoded + "\r\n")
-	if _, err := writer.Write([]byte(headers + wrapped.String())); err != nil {
+	if _, err := writer.Write(mailMessage(from.String(), item.To, subject, message, time.Now())); err != nil {
 		return err
 	}
 	if err := writer.Close(); err != nil {

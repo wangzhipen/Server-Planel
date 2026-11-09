@@ -18,10 +18,37 @@ var toolPackages = map[string]struct{ rpm, deb, apk, bin string }{
 	"rkhunter": {"rkhunter", "rkhunter", "rkhunter", "rkhunter"},
 }
 
+// fail2banSourceVersion is installed from source where the distribution
+// has no fail2ban package (Alibaba Cloud Linux 4 and similar).
+const fail2banSourceVersion = "1.1.0"
+
+// fail2banFromSource installs fail2ban with Python from its released source:
+// through pip (which uses the host's own mirror) or else from GitHub, then a
+// systemd unit when the source brings none. fail2ban is pure Python, so this
+// works wherever python3 does. The journal module is added where the
+// distribution has it; the SSH setup falls back to a log file without it.
+const fail2banFromSource = `src_fallback() {
+  command -v python3 >/dev/null || { echo "__NOPYTHON__ python3 is needed to install fail2ban from source"; return 1; }
+  echo "== no fail2ban package here; installing fail2ban @VER@ from source"
+  P=$(command -v dnf || command -v yum || command -v apt-get) && $SPL $P install -y -q python3-setuptools python3-systemd >/dev/null 2>&1
+  T=$(mktemp -d) || return 1; cd "$T" || return 1
+  { python3 -m pip download -q --no-deps --no-binary :all: fail2ban==@VER@ >/dev/null 2>&1 && mv fail2ban-@VER@.tar.gz f.tgz; } || curl -fsSL --max-time 180 -o f.tgz https://github.com/fail2ban/fail2ban/archive/refs/tags/@VER@.tar.gz || { echo "__SOURCE_UNAVAILABLE__ neither pip nor GitHub had fail2ban @VER@"; return 1; }
+  tar -xzf f.tgz && cd fail2ban-@VER@ && $SPL python3 setup.py -q install --force 2>&1 | tail -n 5
+  command -v fail2ban-server >/dev/null || { echo "__SOURCE_FAILED__ fail2ban @VER@ did not install"; return 1; }
+  systemctl cat fail2ban >/dev/null 2>&1 || sed "s|@BINDIR@|$(dirname $(command -v fail2ban-server))|g" files/fail2ban.service.in > /etc/systemd/system/fail2ban.service
+  cd /; rm -rf "$T"; systemctl daemon-reload; systemctl enable --now fail2ban >/dev/null 2>&1; return 0
+}
+`
+
 func installJobBody(tool string) (string, error) {
 	packages, ok := toolPackages[tool]
 	if !ok {
 		return "", ErrInvalid
+	}
+	// Only fail2ban has a way in without a package.
+	fallback := "src_fallback() { return 1; }\n"
+	if tool == "fail2ban" {
+		fallback = strings.ReplaceAll(fail2banFromSource, "@VER@", fail2banSourceVersion)
 	}
 	after := ""
 	if tool == "clamav" {
@@ -37,7 +64,7 @@ else echo __SIGNATURES_UNAVAILABLE__; fi`
 	// sshd) starves instead of the install failing. A mirror EPEL that still
 	// cannot provide the package is taken out again, or every later dnf call
 	// would load its metadata.
-	return hostlimit.Prefix + fmt.Sprintf(`RPM=%s; DEB=%s; APK=%s; exec 2>&1
+	return hostlimit.Prefix + fallback + fmt.Sprintf(`RPM=%s; DEB=%s; APK=%s; exec 2>&1
 # A cancelled install or a restart can leave the EPEL fallback in place.
 B=/etc/server-panel-repo-backup; Y=/etc/yum.repos.d; if [ -d $B ] && [ "$(ls -A $B 2>/dev/null)" ]; then rm -f $Y/epel.repo; mv $B/* $Y/ 2>/dev/null; fi; rmdir $B 2>/dev/null; B=
 if command -v apt-get >/dev/null; then
@@ -55,15 +82,16 @@ elif command -v dnf >/dev/null || command -v yum >/dev/null; then
         echo "== enabling compatible EPEL"
         $PM install -y epel-release | tail -n 5
         $PM install -y --setopt=skip_if_unavailable=True $RPM | tail -n 15
-        rpm -q --whatprovides $RPM >/dev/null 2>&1 || { echo "__REPO_UNAVAILABLE__ compatible repositories could not provide this component"; exit 1; }
+        rpm -q --whatprovides $RPM >/dev/null 2>&1 || { echo "__REPO_UNAVAILABLE__ compatible repositories could not provide this component"; src_fallback || exit 1; }
         ;;
-      *) echo "__REPO_INCOMPATIBLE__ no compatible component package in the distribution repositories; refusing to guess an EPEL ABI"; exit 1 ;;
+      *) echo "__REPO_INCOMPATIBLE__ no compatible component package in the distribution repositories; refusing to guess an EPEL ABI"; src_fallback || exit 1 ;;
     esac
   fi
 elif command -v apk >/dev/null; then
   $SPL apk add --no-cache $APK | tail -n 15 || exit 1
 else echo __NOPM__; exit 4; fi
-command -v %s >/dev/null || { echo "%s missing after install"; exit 1; }
+export PATH="$PATH:/usr/local/bin:/usr/local/sbin"
+command -v %s >/dev/null || src_fallback || { echo "%s missing after install"; exit 1; }
 %s
 echo __INSTALLED__`, shellQuote(packages.rpm), shellQuote(packages.deb), shellQuote(packages.apk), packages.bin, packages.bin, after), nil
 }

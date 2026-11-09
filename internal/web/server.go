@@ -1338,6 +1338,7 @@ func (s *Server) routes() {
 		s.mux.Handle("/metrics", metricsAccessGuard(s.services.Metrics.Handler(), os.Getenv("PANEL_V8_METRICS_TOKEN")))
 	}
 	s.mux.HandleFunc("/login", s.login)
+	s.mux.HandleFunc(backdropPhotoPath, s.backdropPhotos)
 	s.mux.HandleFunc("/login/qrcode.js", s.qrLoginScript)
 	s.mux.HandleFunc("/login/qr/start", s.qrLoginStart)
 	s.mux.HandleFunc("/login/qr/status", s.qrLoginStatus)

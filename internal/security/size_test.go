@@ -33,9 +33,10 @@ func TestScriptsFitOneTerminalLine(t *testing.T) {
 	}
 	scripts["precheck"] = asRoot(precheckScript)
 	scripts["ssh"] = asRoot(sshCollectScript)
-	setup, _ := fail2banSetupScript(Fail2banSettings{}, []string{"203.0.113.0/24", "198.51.100.10", "2001:db8::/32"})
+	setup, _ := fail2banSetupScript(Fail2banSettings{}, []string{"203.0.113.0/24", "198.51.100.10", "2001:db8::/32"}, "logfile")
 	scripts["fail2ban-setup"] = setup
 	scripts["fail2ban-status"] = asRoot(fail2banStatusScript)
+	scripts["fail2ban-logs"] = asRoot(fail2banLogScript)
 	scripts["tools"] = asRoot(toolStatusScript)
 	poll, _ := pollJobScript("sec-0123456789abcdef01234567")
 	scripts["poll"] = poll

@@ -61,6 +61,7 @@ type ToolStatus struct {
 }
 
 const toolStatusScript = `
+export PATH="$PATH:/usr/local/bin:/usr/local/sbin"
 if command -v lynis >/dev/null 2>&1; then printf 'lynis\t1\t%s\n' "$(lynis show version 2>/dev/null | head -n1)"; else printf 'lynis\t0\t\n'; fi
 if command -v clamscan >/dev/null 2>&1; then
   v=$(clamscan --version 2>/dev/null | head -n1); printf 'clamav\t1\t%s\n' "$v"

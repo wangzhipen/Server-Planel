@@ -407,7 +407,7 @@ export function WorkbenchLayout({
                   ref={(node) => { if (node) node.inert = !visible; }}
                   data-active-pane={visible && tab.path === activePath}
                   style={visible ? splitPlacement : { position: "absolute", inset: 0, visibility: "hidden", pointerEvents: "none" }}
-                  className={`workbench-page min-h-0 min-w-0 overflow-auto px-4 pb-8 pt-2 md:px-8 ${splitPath && tab.path === activePath ? "ring-1 ring-inset ring-primary/40" : ""}`}
+                  className={`workbench-page min-h-0 min-w-0 overflow-auto px-4 pb-8 pt-2 md:pl-6 md:pr-4 ${splitPath && tab.path === activePath ? "ring-1 ring-inset ring-primary/40" : ""}`}
                   onFocusCapture={() => visible && tab.path !== activePath && onActivateTab(tab.path)}
                   onPointerDown={() => visible && tab.path !== activePath && onActivateTab(tab.path)}
                 >

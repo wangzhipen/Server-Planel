@@ -440,13 +440,29 @@ func (s *Service) whitelistIPs(ctx context.Context, hostID string) []string {
 	return ips
 }
 
+// lastWord is the last word a script printed, its answer.
+func lastWord(output string) string {
+	fields := strings.Fields(output)
+	if len(fields) == 0 {
+		return ""
+	}
+	return fields[len(fields)-1]
+}
+
 // SetupFail2ban installs the panel's sshd jail with the whitelist as ignoreip.
 func (s *Service) SetupFail2ban(ctx context.Context, hostID string) error {
 	ignore := s.whitelistIPs(ctx, hostID)
 	if operator := operatorAddress(ctx); net.ParseIP(operator) != nil {
 		ignore = append(ignore, operator)
 	}
-	script, err := fail2banSetupScript(s.Settings(ctx).Fail2ban, ignore)
+	// Where sshd's log comes from is settled first: on a host without log
+	// files this may add a package or a small service, and it keeps the jail
+	// script within one terminal line.
+	logs, _, err := s.run(ctx, hostID, asRoot(fail2banLogScript), 120*time.Second)
+	if err != nil {
+		return err
+	}
+	script, err := fail2banSetupScript(s.Settings(ctx).Fail2ban, ignore, lastWord(logs))
 	if err != nil {
 		return err
 	}
@@ -458,7 +474,11 @@ func (s *Service) SetupFail2ban(ctx context.Context, hostID string) error {
 		return ErrToolAbsent
 	}
 	if !strings.Contains(output, "__OK__") {
-		return fmt.Errorf("fail2ban rejected the configuration, the previous one was restored: %s", clip(output, 300))
+		detail := output
+		if at := strings.Index(output, "__FAILED__"); at >= 0 {
+			detail = output[at+len("__FAILED__"):]
+		}
+		return fmt.Errorf("fail2ban could not start the SSH jail, so the previous settings were put back: %s", clip(strings.TrimSpace(detail), 700))
 	}
 	_, _ = s.ToolStatus(ctx, hostID, true)
 	_, _ = s.RefreshBans(ctx, hostID)

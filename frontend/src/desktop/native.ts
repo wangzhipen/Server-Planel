@@ -137,7 +137,7 @@ export function reportTheme() {
     desktopPost({ t: "theme", rgb, dark: document.documentElement.classList.contains("dark"), look });
   };
   send();
-  new MutationObserver(send).observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style", "data-palette", "data-theme", "data-backdrop", "data-ai-answer"] });
+  new MutationObserver(send).observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style", "data-palette", "data-theme", "data-backdrop", "data-ai-answer", "data-photo"] });
 }
 
 export function isTerminalTarget(target: EventTarget | null) {

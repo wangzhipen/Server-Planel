@@ -193,3 +193,35 @@ func TestHostPlacesAnswersWithoutWaiting(t *testing.T) {
 		t.Fatalf("a private address has no place: %+v", places)
 	}
 }
+
+// The panel may not send ICMP itself; its lines then ping through the panel
+// server's own Agent instead of being skipped forever.
+func TestPanelPingGoesThroughItsOwnAgent(t *testing.T) {
+	ctx := context.Background()
+	service := lineService(t, func(string) string { return pingOutput(0, 42) })
+	service.Hosts = func(context.Context) []Node {
+		return []Node{{ID: "h1", Name: "web01", Kind: "host", Online: true}, {ID: "self", Name: "面板主机", Kind: "host", Online: true}}
+	}
+	service.NodeAddress = func(_ context.Context, id string) string {
+		if id == "self" {
+			return "127.0.0.1"
+		}
+		return "10.0.0.5"
+	}
+	saved := panelRunLocal
+	panelRunLocal = func(context.Context, Spec) Result { return Result{Skipped: true, Error: "本机不允许发送 ICMP"} }
+	defer func() { panelRunLocal = saved }()
+	spec, err := Spec{Kind: KindPing, Target: "example.com", Count: 4, Timeout: 8}.Normalize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := service.runPanel(ctx, spec)
+	if result.Skipped || !result.OK || result.Node != PanelNode || result.Detail["via"] != "面板主机" {
+		t.Fatalf("panel ping: %+v", result)
+	}
+	// Without such a host it stays skipped, with the reason.
+	service.NodeAddress = func(context.Context, string) string { return "10.0.0.5" }
+	if result := service.runPanel(ctx, spec); !result.Skipped {
+		t.Fatalf("no local Agent: %+v", result)
+	}
+}
