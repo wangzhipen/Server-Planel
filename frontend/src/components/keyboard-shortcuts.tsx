@@ -48,8 +48,8 @@ export function openRow(row: HTMLElement) {
 
 /**
  * Keys for the whole panel, active only when the cursor is not in a field,
- * editor or terminal: / search, g + letter to a module, j / k through list
- * rows with Enter to open, ? for this list.
+ * editor or terminal: g + letter to a module, j / k through list rows with
+ * Enter to open, ? for this list. "/" (global search) lives in the shell.
  */
 export function KeyboardShortcuts({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { tx } = useI18n();
@@ -78,7 +78,6 @@ export function KeyboardShortcuts({ onNavigate }: { onNavigate: (path: string) =
       }
       pendingG.current = 0;
       if (key === "g") { pendingG.current = Date.now(); return; }
-      if (key === "/") { event.preventDefault(); window.dispatchEvent(new CustomEvent("server-panel:command-palette")); return; }
       if (key === "?") { event.preventDefault(); setOpen((value) => !value); return; }
       if (key === "j" || key === "k" || key === "ArrowDown" || key === "ArrowUp") {
         // Arrows only once a row is chosen, so they still scroll the page otherwise.
@@ -133,7 +132,8 @@ export function ShortcutGroups() {
     {
       title: tx("通用", "General"),
       keys: [
-        ["Ctrl+K / /", tx("搜索页面、服务器和操作，或问 AI", "Search pages, servers and actions, or ask the AI")],
+        ["Ctrl+K", tx("快速跳转：页面、服务器和操作，或问 AI", "Quick jump: pages, servers and actions, or ask the AI")],
+        ["/", tx("打开全局搜索", "Open global search")],
         ["Tab", tx("在搜索里切换类型：全部、页面、服务器、操作", "In search, switch kind: all, pages, servers, actions")],
         ["?", tx("显示这张速查表", "Show this sheet")],
       ],

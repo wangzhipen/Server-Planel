@@ -810,7 +810,7 @@ type PortRow = ReturnType<typeof normalizePortRow>;
 /** Listening ports or connections as a table; shared by the ports and network pages. */
 export function PortTable({ rows, connections, published, onProcess }: { rows: PortRow[]; connections: boolean; published?: Map<string, string>; onProcess?: (pid: number) => void }) {
   const { tx } = useI18n();
-  const useLabel = (use: PortUse) => use.kind === "container" ? <button type="button" onClick={() => openAppPath("/docker")} className="text-primary hover:underline">{tx("容器", "Container")}{use.name ? ` ${use.name}` : ""}</button> : use.kind === "site" ? <button type="button" onClick={() => openAppPath("/websites")} className="text-primary hover:underline">{tx("网站服务", "Web server")}</button> : <span>{tx("面板", "Panel")}</span>;
+  const useLabel = (use: PortUse) => use.kind === "container" ? <button type="button" onClick={() => openAppPath("/docker")} className="text-primary hover:underline">{tx("容器", "Container")}{use.name ? ` ${use.name}` : ""}</button> : use.kind === "site" ? <button type="button" onClick={() => openAppPath("/websites")} className="text-primary hover:underline">{tx("网站服务", "Web server")}</button> : <span>{tx("面板组件", "Panel component")}</span>;
   const { page, pager } = useClientPage(rows, 100, connections);
   return (
     <>

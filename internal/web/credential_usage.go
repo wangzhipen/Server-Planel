@@ -30,8 +30,22 @@ func (u credentialUsage) CredentialUses(ctx context.Context) (map[string][]v8api
 	if err != nil {
 		return nil, err
 	}
+	byID := map[string]hosts.Host{}
 	for _, host := range items {
+		byID[host.ID] = host
 		add(host.CredentialID, v8api.CredentialUse{Kind: "host", ID: host.ID, Name: host.Name})
+	}
+	// The database pages keep each server's login as db-<engine>-<hostId>.
+	if services.Credentials != nil {
+		if stored, err := services.Credentials.Public(); err == nil {
+			for _, credential := range stored {
+				if engine, hostID, ok := databaseCredential(credential.ID); ok {
+					if host, found := byID[hostID]; found {
+						add(credential.ID, v8api.CredentialUse{Kind: "database", ID: host.ID, Name: host.Name + " · " + engine})
+					}
+				}
+			}
+		}
 	}
 	if services.BackupCenter != nil {
 		policies, err := services.BackupCenter.ListPolicies(ctx)
@@ -105,5 +119,19 @@ func (u credentialUsage) ReplaceCredential(ctx context.Context, from, to string)
 			}
 		}
 	}
+	if engine, hostID, ok := databaseCredential(from); ok {
+		skipped = append(skipped, hostID+" "+engine+" (database login, kept)")
+	}
 	return replaced, skipped, nil
+}
+
+// databaseCredential reads the engine and host of a database server login
+// stored under the database pages' db-<engine>-<hostId> name.
+func databaseCredential(id string) (engine, hostID string, ok bool) {
+	rest, found := strings.CutPrefix(id, "db-")
+	if !found {
+		return "", "", false
+	}
+	engine, hostID, found = strings.Cut(rest, "-")
+	return engine, hostID, found && engine != "" && hostID != ""
 }

@@ -17,7 +17,8 @@ import { cn } from "@/lib/utils";
 import { ObjectActions, YamlEdit } from "./k8s-actions";
 import { CreateWorkload } from "./k8s-create";
 import { ImportApp } from "./k8s-import";
-import { K8sLogs } from "./k8s-logs";
+import { K8sLogs, K8sMergedLogs } from "./k8s-logs";
+
 import { NetworkOverview, RegistryList } from "./k8s-network";
 import { ConfigEditor } from "./k8s-config";
 import { StorageMap } from "./k8s-storage";
@@ -30,6 +31,9 @@ import {
   age, columnsFor, images, meta, podStatus, readyCount, restarts, searchText, sortObjects,
   type Column, type K8sCluster, type K8sObject, type K8sResource, type Status,
 } from "./k8s-format";
+
+/** The log tab's choice that merges every pod of a workload. */
+const ALL_PODS = "__all-pods__";
 
 const control = "h-9 rounded-md border bg-background px-2 text-sm outline-none focus:ring-2 focus:ring-ring";
 const storageKey = (clusterId: string) => `k8s-namespace:${clusterId}`;
@@ -294,11 +298,14 @@ function DetailDrawer({ cluster, resource, object, readOnly, nodes, onClose }: {
         {(tab === "logs" || tab === "terminal" || tab === "files") && selectedPod && (
           <div className="space-y-2">
             {logPods.length > 1 && (
-              <select className="h-8 rounded-md border bg-background px-2 text-xs" value={meta(selectedPod).name} onChange={(event) => setLogPod(event.target.value)} aria-label="Pod">
+              <select className="h-8 rounded-md border bg-background px-2 text-xs" value={tab === "logs" && logPod === ALL_PODS ? ALL_PODS : meta(selectedPod).name} onChange={(event) => setLogPod(event.target.value)} aria-label="Pod">
+                {tab === "logs" && <option value={ALL_PODS}>{localize("所有 Pod（按时间合并）", "All pods (merged by time)")}</option>}
                 {logPods.map((pod) => <option key={meta(pod).name} value={meta(pod).name}>{meta(pod).name}</option>)}
               </select>
             )}
-            {tab === "logs"
+            {tab === "logs" && logPod === ALL_PODS && logPods.length > 1
+              ? <K8sMergedLogs cluster={cluster} namespace={namespace} pods={logPods.map((pod) => meta(pod).name || "").filter(Boolean)} containers={containersOf(logPods[0])} />
+              : tab === "logs"
               ? <K8sLogs key={`${meta(selectedPod).name}:${previousLogs}:${logContainer}`} cluster={cluster} namespace={namespace} pod={meta(selectedPod).name || ""} containers={containersOf(selectedPod)} initialContainer={logContainer || undefined} initialPrevious={previousLogs} />
               : tab === "files"
                 ? <K8sFiles key={meta(selectedPod).name} cluster={cluster} namespace={namespace} pod={meta(selectedPod).name || ""} containers={containersOf(selectedPod)} object={selectedPod} />

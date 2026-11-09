@@ -67,6 +67,10 @@ type Status struct {
 	BytesOut       int64      `json:"bytesOut"`
 	LastError      string     `json:"lastError,omitempty"`
 	LastConnected  *time.Time `json:"lastConnectedAt,omitempty"`
+	// Recovered counts the times a listener that had failed or stopped was
+	// brought back on its own; RecoveredAt is the latest.
+	Recovered   int64      `json:"recovered,omitempty"`
+	RecoveredAt *time.Time `json:"recoveredAt,omitempty"`
 }
 
 type TestResult struct {
@@ -88,6 +92,10 @@ type runtime struct {
 	lastError                        string
 	lastAt                           *time.Time
 	tcp                              map[net.Conn]context.CancelFunc
+	// revoked rules stay stopped: their creator lost access.
+	revoked     bool
+	recovered   int64
+	recoveredAt *time.Time
 }
 
 type Service struct {
@@ -104,6 +112,8 @@ type Service struct {
 	BindHost       string
 	idleTimeout    time.Duration
 	accessInterval time.Duration
+	retryInterval  time.Duration
+	watchOnce      sync.Once
 
 	mu      sync.Mutex
 	rangeMu sync.RWMutex
@@ -157,7 +167,44 @@ func (s *Service) Start() error {
 			s.listen(item)
 		}
 	}
+	s.watchOnce.Do(func() { go s.keepListening() })
 	return nil
+}
+
+// keepListening brings back enabled mappings whose port could not be opened
+// (still held after a restart, say) or whose listener stopped, for as long
+// as the panel runs.
+func (s *Service) keepListening() {
+	interval := s.retryInterval
+	if interval <= 0 {
+		interval = 15 * time.Second
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for range ticker.C {
+		s.relisten()
+	}
+}
+
+func (s *Service) relisten() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, item := range s.rules {
+		item.mu.Lock()
+		down := item.rule.Enabled && !item.revoked && item.listener == nil && item.packet == nil
+		item.mu.Unlock()
+		if !down {
+			continue
+		}
+		s.listen(item)
+		item.mu.Lock()
+		if item.listener != nil || item.packet != nil {
+			now := time.Now().UTC()
+			item.recovered++
+			item.recoveredAt = &now
+		}
+		item.mu.Unlock()
+	}
 }
 
 func (s *Service) saveLocked() error {
@@ -415,7 +462,7 @@ func (s *Service) List(user hosts.User) []Status {
 func (s *Service) status(item *runtime, host hosts.Host) Status {
 	item.mu.Lock()
 	defer item.mu.Unlock()
-	return Status{Rule: item.rule, HostName: host.Name, ConnectionMode: host.ConnectionMode, Listening: item.listener != nil || item.packet != nil, ListenError: item.listenErr, Active: item.active.Load(), Total: item.total.Load(), Rejected: item.rejected.Load(), BytesIn: item.in.Load(), BytesOut: item.out.Load(), LastError: item.lastError, LastConnected: item.lastAt}
+	return Status{Rule: item.rule, HostName: host.Name, ConnectionMode: host.ConnectionMode, Listening: item.listener != nil || item.packet != nil, ListenError: item.listenErr, Active: item.active.Load(), Total: item.total.Load(), Rejected: item.rejected.Load(), BytesIn: item.in.Load(), BytesOut: item.out.Load(), LastError: item.lastError, LastConnected: item.lastAt, Recovered: item.recovered, RecoveredAt: item.recoveredAt}
 }
 
 // Test dials the target once and reads whatever greeting it sends.
@@ -564,6 +611,14 @@ func (s *Service) serve(item *runtime, ln net.Listener) {
 	for {
 		client, err := ln.Accept()
 		if err != nil {
+			// Closed by stop: nothing to do. Failed on its own: let
+			// keepListening open the port again.
+			item.mu.Lock()
+			if item.listener == ln {
+				item.listener, item.listenErr = nil, "listener stopped: "+err.Error()
+				_ = ln.Close()
+			}
+			item.mu.Unlock()
 			return
 		}
 		if !s.allowed(item, client.RemoteAddr()) {
@@ -708,6 +763,12 @@ func (s *Service) serveUDP(item *runtime, pc net.PacketConn) {
 			}
 			flows = map[string]*udpFlow{}
 			mu.Unlock()
+			item.mu.Lock()
+			if item.packet == pc {
+				item.packet, item.listenErr = nil, "listener stopped: "+err.Error()
+				_ = pc.Close()
+			}
+			item.mu.Unlock()
 			return
 		}
 		if !s.allowed(item, addr) {

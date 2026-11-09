@@ -38,6 +38,8 @@ interface Mapping {
   bytesOut: number;
   lastError?: string;
   lastConnectedAt?: string;
+  recovered?: number;
+  recoveredAt?: string;
 }
 
 interface TestResult { ok: boolean; latencyMs: number; banner?: string; error?: string; transport: string }
@@ -155,7 +157,8 @@ function MappingCard({ mapping, address, isAdmin, onChanged }: { mapping: Mappin
           <div><p className="text-muted-foreground">{tx("最近连接", "Last connection")}</p><p className="font-medium">{mapping.lastConnectedAt ? formatTimestamp(mapping.lastConnectedAt) : "—"}</p></div>
         </div>
         <p className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground"><ShieldCheck className="h-3.5 w-3.5" />{tx("只允许这些来源连接：", "Only these clients may connect: ")}{mapping.allowFrom.map((item) => <code key={item} className="rounded bg-muted px-1">{item === "0.0.0.0/0" ? tx("任何人", "anyone") : item}</code>)}</p>
-        {mapping.listenError ? <p className="text-xs text-destructive">{tx("监听失败：", "Listen failed: ")}{mapping.listenError}</p> : null}
+        {mapping.listenError ? <p className="text-xs text-destructive">{tx("监听失败：", "Listen failed: ")}{mapping.listenError}{mapping.enabled ? tx("。面板每 15 秒自动重试，端口空出后即恢复。", ". The panel retries every 15 seconds and resumes once the port is free.") : ""}</p> : null}
+        {mapping.recovered ? <p className="text-xs text-muted-foreground">{tx("监听中断后已自动恢复 {n} 次，最近一次 {at}", "Recovered on its own {n} times after the listener stopped, last at {at}", { n: String(mapping.recovered), at: mapping.recoveredAt ? formatTimestamp(mapping.recoveredAt) : "—" })}</p> : null}
         {mapping.lastError ? <p className="text-xs text-warning">{tx("最近一次转发失败：", "Last relay error: ")}{mapping.lastError}</p> : null}
         {result ? <TestOutcome result={result} tx={tx} /> : null}
         {guide ? <div className="rounded-xl border border-border/70 p-3"><ConnectGuide mapping={mapping} address={address} /></div> : null}

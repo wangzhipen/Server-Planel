@@ -28,7 +28,7 @@ export function credentialAgeDays(updatedAt: string | undefined, now = Date.now(
 }
 
 export function credentialUseLabel(use: V8CredentialUse, tx: Tx) {
-  return ({ host: tx("主机", "Host"), "backup-policy": tx("备份策略", "Backup policy"), vm: tx("实验室虚拟机", "Lab VM") } as Record<string, string>)[use.kind] || use.kind;
+  return ({ host: tx("主机", "Host"), "backup-policy": tx("备份策略", "Backup policy"), vm: tx("实验室虚拟机", "Lab VM"), database: tx("数据库登录", "Database login") } as Record<string, string>)[use.kind] || use.kind;
 }
 
 /** Credentials sorted with the stalest first, optionally only the stale ones. */
@@ -69,8 +69,8 @@ export function CredentialsCard() {
     if (!replacing?.target) return;
     const item = items.find((entry) => entry.id === replacing.id);
     const target = items.find((entry) => entry.id === replacing.target);
-    const uses = (item?.uses || []).filter((use) => use.kind !== "vm").length;
-    if (!await confirm(tx("把使用「{from}」的 {count} 个主机和备份策略改为使用「{to}」。实验室虚拟机保留原登录凭据。", "Point the {count} hosts and backup policies that use “{from}” at “{to}”. Lab VMs keep their own login.", { from: `${item?.displayName} · ${replacing.id}`, to: `${target?.displayName} · ${replacing.target}`, count: String(uses) }), { title: tx("替换凭据", "Replace credential"), confirmLabel: tx("替换", "Replace") })) return;
+    const uses = (item?.uses || []).filter((use) => use.kind === "host" || use.kind === "backup-policy").length;
+    if (!await confirm(tx("把使用「{from}」的 {count} 个主机和备份策略改为使用「{to}」。实验室虚拟机和数据库登录保留原凭据。", "Point the {count} hosts and backup policies that use “{from}” at “{to}”. Lab VMs and database logins keep theirs.", { from: `${item?.displayName} · ${replacing.id}`, to: `${target?.displayName} · ${replacing.target}`, count: String(uses) }), { title: tx("替换凭据", "Replace credential"), confirmLabel: tx("替换", "Replace") })) return;
     setBusy(replacing.id);
     try {
       const result = await v8Api.call<V8CredentialReplaceResult>("POST", `/api/v8/credentials/${encodeURIComponent(replacing.id)}/replace`, { targetId: replacing.target, confirm: true });
@@ -124,7 +124,7 @@ export function CredentialsCard() {
                 {age === undefined ? null : age >= credentialRotationDays ? <Badge variant="warning">{tx("{n} 天未更换", "Unchanged for {n} days", { n: String(age) })}</Badge> : <span className="text-xs text-muted-foreground" title={formatTimestamp(item.updatedAt)}>{tx("{n} 天前更换", "Changed {n} days ago", { n: String(age) })}</span>}
                 <span className="ml-auto flex gap-1">
                   <Button size="sm" variant="ghost" disabled={Boolean(busy)} onClick={() => { setReplacing(undefined); setEditing({ id: item.id, username: item.displayName, password: "", privateKey: "" }); }}><Pencil className="h-3.5 w-3.5" />{tx("更换密码", "Change secret")}</Button>
-                  {uses.length ? <Button size="sm" variant="ghost" disabled={Boolean(busy)} onClick={() => { setEditing(undefined); setReplacing({ id: item.id, target: "" }); }}><ArrowRightLeft className="h-3.5 w-3.5" />{tx("替换为…", "Replace with…")}</Button> : null}
+                  {uses.some((use) => use.kind === "host" || use.kind === "backup-policy") ? <Button size="sm" variant="ghost" disabled={Boolean(busy)} onClick={() => { setEditing(undefined); setReplacing({ id: item.id, target: "" }); }}><ArrowRightLeft className="h-3.5 w-3.5" />{tx("替换为…", "Replace with…")}</Button> : null}
                   <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" aria-label={tx("删除", "Delete")} title={uses.length ? tx("仍在使用，先替换", "Still in use; replace it first") : undefined} disabled={Boolean(busy) || uses.length > 0} onClick={() => void remove(item)}><Trash2 className="h-3.5 w-3.5" /></Button>
                 </span>
               </div>

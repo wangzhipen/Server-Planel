@@ -138,3 +138,92 @@ func TestForwardingAllowlistTestAndPersistence(t *testing.T) {
 		t.Fatalf("unauthorized test err=%v", err)
 	}
 }
+
+func TestStoppedListenerComesBackOnItsOwn(t *testing.T) {
+	upstream := greetServer(t)
+	var dialed []string
+	service := newService(t, upstream, &dialed)
+	service.retryInterval = time.Hour // relisten is driven by hand below
+	if err := service.Start(); err != nil {
+		t.Fatal(err)
+	}
+	admin := hosts.User{ID: "admin-1", Role: "admin"}
+	status, err := service.Create(admin, Input{HostID: "host-1", Name: "ssh", TargetHost: "localhost", TargetPort: 22, AllowFrom: []string{"127.0.0.1/32"}})
+	if err != nil || !status.Listening {
+		t.Fatalf("create status=%+v err=%v", status, err)
+	}
+	service.mu.Lock()
+	item := service.rules[status.ID]
+	service.mu.Unlock()
+	item.mu.Lock()
+	broken := item.listener
+	item.mu.Unlock()
+	broken.Close() // fails under serve, as a dead socket would
+	address := "127.0.0.1:" + strconv.Itoa(status.ListenPort)
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		item.mu.Lock()
+		down := item.listener == nil
+		item.mu.Unlock()
+		if down {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("listener not marked down")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	squatter, err := net.Listen("tcp", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.relisten()
+	if got := service.List(admin)[0]; got.Listening || got.ListenError == "" || got.Recovered != 0 {
+		t.Fatalf("port still taken: %+v", got)
+	}
+	squatter.Close()
+	service.relisten()
+	got := service.List(admin)[0]
+	if !got.Listening || got.Recovered != 1 || got.RecoveredAt == nil || got.ListenError != "" {
+		t.Fatalf("after the port freed: %+v", got)
+	}
+	conn, err := net.Dial("tcp", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	greeting, _ := bufio.NewReader(conn).ReadString('\n')
+	conn.Close()
+	if greeting != "SSH-2.0-Fake\r\n" {
+		t.Fatalf("relay after recovery greeting=%q", greeting)
+	}
+	if _, err := service.SetEnabled(admin, status.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	service.relisten()
+	if got := service.List(admin)[0]; got.Listening {
+		t.Fatal("a disabled mapping came back")
+	}
+}
+
+func TestRevokedMappingStaysDown(t *testing.T) {
+	upstream := greetServer(t)
+	var dialed []string
+	service := newService(t, upstream, &dialed)
+	service.retryInterval = time.Hour
+	if err := service.Start(); err != nil {
+		t.Fatal(err)
+	}
+	admin := hosts.User{ID: "admin-1", Role: "admin"}
+	status, err := service.Create(admin, Input{HostID: "host-1", TargetHost: "localhost", TargetPort: 22, AllowFrom: []string{"127.0.0.1/32"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.mu.Lock()
+	item := service.rules[status.ID]
+	service.mu.Unlock()
+	service.revokeMapping(item)
+	service.relisten()
+	if got := service.List(admin)[0]; got.Listening || got.Recovered != 0 {
+		t.Fatalf("revoked mapping came back: %+v", got)
+	}
+}

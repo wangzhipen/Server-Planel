@@ -103,3 +103,132 @@ export function K8sLogs({ cluster, namespace, pod, containers, initialContainer,
     </div>
   );
 }
+
+export type MergedLine = { pod: string; at: number; time: string; text: string };
+
+/** Splits a "--timestamps" line into its time and text. */
+export function splitTimestamp(line: string): { at: number; time: string; text: string } {
+  const match = /^(\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:\d\d))\s(.*)$/.exec(line);
+  if (!match) return { at: NaN, time: "", text: line };
+  return { at: Date.parse(match[1]), time: match[1], text: match[2] };
+}
+
+/**
+ * Every pod's lines in one timeline. Lines without a time keep their place
+ * after the line before them in the same pod; equal times keep pod order.
+ */
+export function mergePodLogs(perPod: Array<[string, string[]]>): MergedLine[] {
+  const all: Array<MergedLine & { order: number }> = [];
+  let order = 0;
+  for (const [pod, lines] of perPod) {
+    let last = -Infinity;
+    for (const line of lines) {
+      const parsed = splitTimestamp(line);
+      const at = Number.isFinite(parsed.at) ? parsed.at : last;
+      last = at;
+      all.push({ pod, at, time: parsed.time, text: parsed.text, order: order++ });
+    }
+  }
+  return all.sort((a, b) => (a.at === b.at ? 0 : a.at - b.at) || a.order - b.order).map(({ order: _order, ...line }) => line);
+}
+
+/** Reads one pod's recent lines without following, resolving when the stream ends. */
+function readPodLog(clusterId: string, params: Record<string, string>, signal: AbortSignal): Promise<string[]> {
+  return new Promise((resolve, reject) => {
+    const lines: string[] = [];
+    const source = new EventSource(logsURL(clusterId, { ...params, timestamps: "1" }), { withCredentials: true });
+    const abort = () => finish(new Error("aborted"));
+    const timer = window.setTimeout(() => finish(), 20_000);
+    function finish(error?: Error) {
+      source.close();
+      window.clearTimeout(timer);
+      signal.removeEventListener("abort", abort);
+      if (error) reject(error);
+      else resolve(lines);
+    }
+    signal.addEventListener("abort", abort);
+    source.onmessage = (message) => {
+      let event: { lines?: string[]; end?: boolean };
+      try { event = JSON.parse(message.data); } catch { return; }
+      if (event.lines) lines.push(...event.lines);
+      if (event.end) finish();
+    };
+    source.onerror = () => { if (source.readyState === EventSource.CLOSED) finish(lines.length ? undefined : new Error("unreadable")); };
+  });
+}
+
+const podColors = ["text-[#79c0ff]", "text-[#d2a8ff]", "text-[#7ee787]", "text-[#ffa657]", "text-[#ff7b72]", "text-[#f2cc60]", "text-[#a5d6ff]", "text-[#56d4dd]"];
+export const MERGED_POD_LIMIT = 8;
+
+/** The recent log of a workload's pods merged by time, with a search across all of them. */
+export function K8sMergedLogs({ cluster, namespace, pods, containers }: { cluster: K8sCluster; namespace: string; pods: string[]; containers: string[] }) {
+  const [container, setContainer] = useState(containers[0] || "");
+  const [tail, setTail] = useState("200");
+  const [filter, setFilter] = useState("");
+  const [auto, setAuto] = useState(false);
+  const [round, setRound] = useState(0);
+  const [lines, setLines] = useState<MergedLine[]>([]);
+  const [failed, setFailed] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
+  const shownPods = pods.slice(0, MERGED_POD_LIMIT);
+  const podKey = shownPods.join(",");
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    void (async () => {
+      const results: Array<[string, string[]]> = [];
+      const missing: string[] = [];
+      // One pod at a time: the browser allows few open connections per site.
+      for (const pod of podKey.split(",").filter(Boolean)) {
+        try {
+          results.push([pod, await readPodLog(cluster.id, { namespace, pod, container, tail }, controller.signal)]);
+        } catch {
+          if (controller.signal.aborted) return;
+          missing.push(pod);
+        }
+      }
+      if (controller.signal.aborted) return;
+      setLines(mergePodLogs(results));
+      setFailed(missing);
+      setLoading(false);
+    })();
+    return () => controller.abort();
+  }, [cluster.id, namespace, podKey, container, tail, round]);
+  useEffect(() => {
+    if (!auto || loading) return;
+    const timer = window.setTimeout(() => setRound((value) => value + 1), 15_000);
+    return () => window.clearTimeout(timer);
+  }, [auto, loading]);
+  const shown = useMemo(() => {
+    const text = filter.trim().toLowerCase();
+    return text ? lines.filter((line) => `${line.pod} ${line.text}`.toLowerCase().includes(text)) : lines;
+  }, [lines, filter]);
+  const color = (pod: string) => podColors[Math.max(0, shownPods.indexOf(pod)) % podColors.length];
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        {containers.length > 1 && (
+          <select className={control} value={container} onChange={(event) => setContainer(event.target.value)} aria-label={localize("容器", "Container")}>
+            {containers.map((name) => <option key={name} value={name}>{name}</option>)}
+          </select>
+        )}
+        <select className={control} value={tail} onChange={(event) => setTail(event.target.value)} aria-label={localize("行数", "Lines")}>
+          {["100", "200", "1000"].map((value) => <option key={value} value={value}>{localize("每个 Pod 最近 {n} 行", "last {n} per pod", { n: value })}</option>)}
+        </select>
+        <label className="flex items-center gap-1"><input type="checkbox" checked={auto} onChange={(event) => setAuto(event.target.checked)} />{localize("每 15 秒刷新", "Refresh every 15 s")}</label>
+        <input className={cn(control, "min-w-[8rem] flex-1")} value={filter} onChange={(event) => setFilter(event.target.value)} placeholder={localize("在所有 Pod 里搜索", "Search all pods")} />
+        <Button size="sm" variant="ghost" disabled={loading} onClick={() => setRound((value) => value + 1)}>{localize("刷新", "Refresh")}</Button>
+      </div>
+      <div className="h-[55vh] overflow-auto rounded-lg bg-[#0d1117] p-3 font-mono text-[11.5px] leading-5 text-[#c9d1d9]">
+        {shown.map((line, index) => <div key={index} className="whitespace-pre-wrap break-all"><span className={cn("mr-2", color(line.pod))}>{line.pod}</span>{line.time ? <span className="mr-2 text-[#8b949e]">{line.time.replace("T", " ").replace(/\.\d+/, "").replace("Z", "")}</span> : null}{line.text || " "}</div>)}
+        {loading && <p className="text-[#8b949e]">{localize("正在读取各 Pod 的日志…", "Reading each pod's log…")}</p>}
+        {!loading && !shown.length && <p className="text-[#8b949e]">{filter ? localize("没有匹配的行", "No matching lines") : localize("没有日志", "No log lines")}</p>}
+      </div>
+      <p className="text-xs text-muted-foreground">
+        {localize("按时间合并了 {n} 个 Pod 的日志。", "Merged by time from {n} pods.", { n: shownPods.length - failed.length })}
+        {pods.length > MERGED_POD_LIMIT ? localize(" 只读取前 {n} 个 Pod。", " Only the first {n} pods are read.", { n: MERGED_POD_LIMIT }) : ""}
+        {failed.length ? localize(" 读不到：{list}。", " Could not read: {list}.", { list: failed.join("、") }) : ""}
+      </p>
+    </div>
+  );
+}

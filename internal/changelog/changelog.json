@@ -1,5 +1,15 @@
 [
   {
+    "release": 346,
+    "date": "2026-11-09",
+    "items": [
+      {"area": "panel", "zh": "内网穿透（端口映射）在端口一时被占用或监听意外中断后会自动恢复：面板每 15 秒重试，端口空出即重新监听，卡片上显示自动恢复的次数和时间；停用或创建人失去权限的映射不会被拉起", "en": "Port mappings come back on their own when their port was briefly taken or the listener stopped: the panel retries every 15 seconds and listens again once the port is free, and the card shows how often and when it recovered; disabled mappings and those whose creator lost access stay down"},
+      {"area": "panel", "zh": "网页版在面板连不上时顶部显示提示，说明页面数据停在什么时候、正在自动重试第几次，可立即重试，恢复后提示已重新连上", "en": "The web panel shows a strip at the top while the panel cannot be reached, saying how old the page's data is and which retry is running, with Retry now, and says when it is back"},
+      {"area": "panel", "zh": "Kubernetes 工作负载的日志新增「所有 Pod（按时间合并）」：把各 Pod 最近的日志按时间合在一起，用颜色区分 Pod，可在所有 Pod 里搜索，可每 15 秒刷新", "en": "Kubernetes workload logs gain All pods (merged by time): each pod's recent lines in one timeline, coloured by pod, searchable across all of them and refreshable every 15 seconds"},
+      {"area": "panel", "zh": "凭据卡片移到「设置 › 凭据」（原来那里只有一个跳转按钮）；数据库页保存的数据库登录也算作使用中，不能误删，替换时保留不动；网页版快捷键速查表改正：/ 打开全局搜索，Ctrl+K 打开快速跳转；端口页把被管主机上的面板进程标为「面板组件」", "en": "The credentials card moves to Settings › Credentials (which held only a link); database logins saved by the database pages count as uses, so they cannot be deleted by mistake and are left alone by a replace; the web shortcut sheet now says / opens global search and Ctrl+K quick jump; the ports page calls panel processes on managed hosts a panel component"}
+    ]
+  },
+  {
     "release": 345,
     "date": "2026-11-09",
     "items": [

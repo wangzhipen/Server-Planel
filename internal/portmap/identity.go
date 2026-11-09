@@ -57,6 +57,7 @@ func (s *Service) recheckInterval() time.Duration {
 func (s *Service) revokeMapping(item *runtime) {
 	item.mu.Lock()
 	item.lastError = "mapping creator access revoked; recreate this mapping with an active administrator"
+	item.revoked = true
 	item.mu.Unlock()
 	s.stop(item)
 }
