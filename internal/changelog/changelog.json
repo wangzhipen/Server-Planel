@@ -1,5 +1,12 @@
 [
   {
+    "release": 352,
+    "date": "2026-11-09",
+    "items": [
+      {"area": "client", "zh": "有背景主题时，客户端操作区顶部不再出现一条更亮的页栏和左右两个灰色圆角：当前标签、页栏和操作区用同一层半透明底色，去掉了描边和阴影", "en": "With a backdrop on, the top of the client's working area no longer shows a lighter page bar and grey corners: the chosen tab, the page bar and the area share one translucent veil without outline or shadow"}
+    ]
+  },
+  {
     "release": 351,
     "date": "2026-11-09",
     "items": [
