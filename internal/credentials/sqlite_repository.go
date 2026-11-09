@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"errors"
 	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/dbtime"
 )
 
 // NewSQLiteRepository adapts V4 storage and existing V3 AES-GCM rows without exposing secret fields.
@@ -85,14 +87,14 @@ func (r *sqliteRepository) DeleteForOwner(id, ownerID string) error {
 }
 
 func (r *sqliteRepository) List() ([]Record, error) {
-	return r.list(`SELECT id, owner_id, username, CASE WHEN encrypted_password IS NOT NULL AND encrypted_password <> '' THEN 1 ELSE 0 END, CASE WHEN encrypted_private_key IS NOT NULL AND encrypted_private_key <> '' THEN 1 ELSE 0 END FROM credentials ORDER BY id`)
+	return r.list(`SELECT id, owner_id, username, CASE WHEN encrypted_password IS NOT NULL AND encrypted_password <> '' THEN 1 ELSE 0 END, CASE WHEN encrypted_private_key IS NOT NULL AND encrypted_private_key <> '' THEN 1 ELSE 0 END, updated_at FROM credentials ORDER BY id`)
 }
 
 func (r *sqliteRepository) ListForOwner(ownerID string, allowAny bool) ([]Record, error) {
 	if allowAny {
 		return r.List()
 	}
-	return r.list(`SELECT id, owner_id, username, CASE WHEN encrypted_password IS NOT NULL AND encrypted_password <> '' THEN 1 ELSE 0 END, CASE WHEN encrypted_private_key IS NOT NULL AND encrypted_private_key <> '' THEN 1 ELSE 0 END FROM credentials WHERE owner_id = ? ORDER BY id`, ownerID)
+	return r.list(`SELECT id, owner_id, username, CASE WHEN encrypted_password IS NOT NULL AND encrypted_password <> '' THEN 1 ELSE 0 END, CASE WHEN encrypted_private_key IS NOT NULL AND encrypted_private_key <> '' THEN 1 ELSE 0 END, updated_at FROM credentials WHERE owner_id = ? ORDER BY id`, ownerID)
 }
 
 func (r *sqliteRepository) list(query string, args ...any) ([]Record, error) {
@@ -106,10 +108,11 @@ func (r *sqliteRepository) list(query string, args ...any) ([]Record, error) {
 		var row Record
 		var owner sql.NullString
 		var hasPassword, hasPrivateKey bool
-		if err := rows.Scan(&row.ID, &owner, &row.Username, &hasPassword, &hasPrivateKey); err != nil {
+		var updated dbtime.Time
+		if err := rows.Scan(&row.ID, &owner, &row.Username, &hasPassword, &hasPrivateKey, &updated); err != nil {
 			return nil, err
 		}
-		row.OwnerID = owner.String
+		row.OwnerID, row.UpdatedAt = owner.String, updated.Time
 		if hasPassword {
 			row.Password = "configured"
 		}

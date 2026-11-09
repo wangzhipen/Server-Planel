@@ -12,6 +12,7 @@ import { formatBytes, formatNumber, formatTimestamp } from "@/lib/formatters";
 import { downloadPanelBackup, type PanelBundle } from "@/lib/panel-backup";
 import { PanelMigrationCard } from "@/pages/panel-migration";
 import { PanelSelfCheckCard } from "@/pages/panel-selfcheck";
+import { CredentialsCard } from "@/pages/credentials-card";
 
 const field = "h-10 w-full rounded-md border bg-background px-3 text-sm";
 
@@ -372,6 +373,7 @@ export function SystemSection() {
       <PanelReleaseCard />
       <PanelLogCard />
       <PanelSelfCheckCard />
+      <CredentialsCard />
       <UpgradeCheckCard />
       <Card>
         <CardHeader>

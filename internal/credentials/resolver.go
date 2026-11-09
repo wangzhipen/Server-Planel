@@ -12,11 +12,14 @@ import (
 	"io"
 	"sort"
 	"strings"
+	"time"
 )
 
 type Public struct {
 	ID, Username               string
 	HasPassword, HasPrivateKey bool
+	// UpdatedAt is when the secret was last stored (zero when unknown).
+	UpdatedAt time.Time
 }
 
 var ErrNotFound = errors.New("credential does not exist")
@@ -24,7 +27,10 @@ var ErrNotFound = errors.New("credential does not exist")
 func (p Public) String() string { return p.Username }
 
 type Secret struct{ Username, Password, PrivateKey string }
-type Record struct{ ID, OwnerID, Username, Password, PrivateKey string }
+type Record struct {
+	ID, OwnerID, Username, Password, PrivateKey string
+	UpdatedAt                                   time.Time
+}
 type Repository interface {
 	Put(Record) error
 	PutOwned(Record, string) error
@@ -219,6 +225,7 @@ func publicRecords(rows []Record) []Public {
 			Username:      row.Username,
 			HasPassword:   row.Password != "",
 			HasPrivateKey: row.PrivateKey != "",
+			UpdatedAt:     row.UpdatedAt,
 		})
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].ID < result[j].ID })
@@ -283,13 +290,17 @@ func (r *Resolver) openV3(blob string) (string, error) {
 
 type memoryRepository struct{ rows map[string]Record }
 
-func NewMemoryRepository() *memoryRepository     { return &memoryRepository{rows: map[string]Record{}} }
-func (r *memoryRepository) Put(row Record) error { r.rows[row.ID] = row; return nil }
+func NewMemoryRepository() *memoryRepository { return &memoryRepository{rows: map[string]Record{}} }
+func (r *memoryRepository) Put(row Record) error {
+	row.UpdatedAt = time.Now().UTC()
+	r.rows[row.ID] = row
+	return nil
+}
 func (r *memoryRepository) PutOwned(row Record, ownerID string) error {
 	if _, exists := r.rows[row.ID]; exists {
 		return ErrNotFound
 	}
-	row.OwnerID = ownerID
+	row.OwnerID, row.UpdatedAt = ownerID, time.Now().UTC()
 	r.rows[row.ID] = row
 	return nil
 }

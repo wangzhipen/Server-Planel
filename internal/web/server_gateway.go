@@ -258,7 +258,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterAppCenterRoutes(gateway.API(), v8api.NewAppCenterHandler(s.services.AppCenter))
 	v8api.RegisterBackupRoutes(gateway.API(), v8api.NewBackupHandler(s.services.BackupCenter))
 	v8api.RegisterVMLabRoutes(gateway.API(), v8api.NewVMLabHandler(s.services.VMLab))
-	v8api.RegisterCredentialRoutes(gateway.API(), v8api.NewCredentialHandler(s.services.Credentials, s.services.Credentials))
+	v8api.RegisterCredentialRoutes(gateway.API(), v8api.NewCredentialHandler(s.services.Credentials, s.services.Credentials).SetUsage(credentialUsage{s}, s.services.Audit))
 	var aiProviders interface {
 		List(context.Context) []ai.ProviderPublic
 		Get(context.Context, string) (ai.ProviderPublic, bool)

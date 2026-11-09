@@ -1,5 +1,12 @@
 [
   {
+    "release": 344,
+    "date": "2026-11-09",
+    "items": [
+      {"area": "panel", "zh": "设置新增「凭据」卡片：列出每个凭据被哪些主机、备份策略和实验室虚拟机使用，以及多久没更换，超过 180 天标出并可只看这些；改密码后在这里更新一次，所有引用处立即用新密码或密钥；要换成另一个凭据时可一次把全部主机和备份策略切过去（虚拟机保留自己的登录凭据），记入审计；仍在使用的凭据不能删除，此前删除前的引用检查没有生效", "en": "Settings gets a Credentials card: it lists where each credential is used (hosts, backup policies, lab VMs) and how long since it changed, flags those unchanged for over 180 days and can show only them; after a password change, update it here once and every user follows; to switch to another credential, every host and backup policy can be moved at once (lab VMs keep their own login), which is audited; a credential still in use can no longer be deleted, as the earlier in-use check was never applied"}
+    ]
+  },
+  {
     "release": 343,
     "date": "2026-11-09",
     "items": [

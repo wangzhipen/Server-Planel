@@ -56,7 +56,7 @@ const verbs: Record<string, Pair> = {
   "check.create": ["新建检查", "create check"], "check.update": ["修改检查", "update check"], "check.delete": ["删除检查", "delete check"], "settings.update": ["修改设置", "update settings"],
   "status_page.create": ["新建状态页", "create status page"], "status_page.delete": ["删除状态页", "delete status page"],
   "relay.complete": ["中转完成", "relay done"], resume: ["续传", "resume"],
-  "panel_migration.start": ["开始迁移面板", "start panel migration"], "panel_migration.handover": ["把 Agent 移交新面板", "hand Agents to the new panel"], "panel_migration.cancel": ["取消面板迁移", "cancel panel migration"], "panel_diagnostics.download": ["下载面板诊断包", "download panel diagnostics"],
+  "panel_migration.start": ["开始迁移面板", "start panel migration"], "panel_migration.handover": ["把 Agent 移交新面板", "hand Agents to the new panel"], "panel_migration.cancel": ["取消面板迁移", "cancel panel migration"], "panel_diagnostics.download": ["下载面板诊断包", "download panel diagnostics"], "credentials.replace": ["替换凭据引用", "replace credential references"],
   "recording.play": ["播放录像", "play recording"], "recording.delete": ["删除录像", "delete recording"], "recording.settings": ["修改录像设置", "change recording setting"],
   "event.ignored": ["忽略事件", "ignore event"], "exception.end": ["结束限期例外", "end exception"], "event.open": ["重新打开事件", "reopen event"], "event.resolved": ["处理事件", "resolve event"],
   "file.purge": ["删除隔离文件", "purge file"], "file.quarantine": ["隔离文件", "quarantine file"], "host.isolate": ["隔离主机", "isolate host"], "host.unisolate": ["解除主机隔离", "lift host isolation"],
