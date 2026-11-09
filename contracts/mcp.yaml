@@ -494,6 +494,7 @@ schema:
     fields:
       success: boolean
       calls: object[]
+      stats: object?
   V8MCPApprovals:
     fields:
       success: boolean

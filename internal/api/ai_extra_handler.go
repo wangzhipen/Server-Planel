@@ -6,6 +6,7 @@ import (
 	"errors"
 	"mime"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -596,13 +597,22 @@ func (h *AIExtraHandler) Calls(c *gin.Context) {
 		return
 	}
 	denied, _ := h.Audit.List(c.Request.Context(), audit.Filter{Action: "mcp.server.denied", Limit: 100})
-	events = append(events, denied...)
+	limited, _ := h.Audit.List(c.Request.Context(), audit.Filter{Action: "mcp.server.limited", Limit: 100})
+	events = append(append(events, denied...), limited...)
+	// Newest first across the three kinds, so the list reads as one timeline.
+	sort.SliceStable(events, func(i, j int) bool { return events[i].CreatedAt.After(events[j].CreatedAt) })
 	tokenID := strings.TrimSpace(c.Query("tokenId"))
+	if tokenID != "" {
+		mine := events[:0:0]
+		for _, event := range events {
+			if strings.Contains(event.Message, "["+tokenID+"]") {
+				mine = append(mine, event)
+			}
+		}
+		events = mine
+	}
 	calls := make([]gin.H, 0, len(events))
 	for _, event := range events {
-		if tokenID != "" && !strings.Contains(event.Message, "["+tokenID+"]") {
-			continue
-		}
 		var elapsed int64
 		if event.StartedAt != nil && event.CompletedAt != nil {
 			elapsed = event.CompletedAt.Sub(*event.StartedAt).Milliseconds()
@@ -612,7 +622,7 @@ func (h *AIExtraHandler) Calls(c *gin.Context) {
 			break
 		}
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "calls": calls})
+	c.JSON(http.StatusOK, gin.H{"success": true, "calls": calls, "stats": mcpCallStats(events)})
 }
 
 func (h *AIExtraHandler) Approvals(c *gin.Context) {

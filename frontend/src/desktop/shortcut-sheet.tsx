@@ -1,6 +1,7 @@
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useI18n } from "@/i18n";
 import { useNativeState } from "@/desktop/native";
+import { ShortcutGroups } from "@/components/keyboard-shortcuts";
 
 /** Every key the client answers to. F1 or Ctrl+/ opens it. */
 export function ShortcutSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
@@ -60,6 +61,7 @@ export function ShortcutSheet({ open, onOpenChange }: { open: boolean; onOpenCha
               </dl>
             </section>
           ))}
+          <ShortcutGroups />
         </div>
       </DialogContent>
     </Dialog>

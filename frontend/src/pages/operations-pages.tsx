@@ -1,6 +1,7 @@
 import { ErrorNotice } from "@/components/error-notice";
 import { PageBarActions } from "@/components/page-bar-actions";
-import { listenScope, normalizePortRow, parseNetworkStatus, primaryAddress, sortPorts } from "@/lib/host-network";
+import { listenScope, normalizePortRow, parseNetworkStatus, portConflicts, portHolders, portUse, primaryAddress, publishedContainerPorts, sortPorts, type PortUse } from "@/lib/host-network";
+import { openAppPath } from "@/lib/app-navigate";
 import { useRemembered } from "@/lib/remembered";
 import {
   useCallback,
@@ -807,8 +808,9 @@ function ScopeBadge({ address }: { address: string }) {
 type PortRow = ReturnType<typeof normalizePortRow>;
 
 /** Listening ports or connections as a table; shared by the ports and network pages. */
-export function PortTable({ rows, connections }: { rows: PortRow[]; connections: boolean }) {
+export function PortTable({ rows, connections, published, onProcess }: { rows: PortRow[]; connections: boolean; published?: Map<string, string>; onProcess?: (pid: number) => void }) {
   const { tx } = useI18n();
+  const useLabel = (use: PortUse) => use.kind === "container" ? <button type="button" onClick={() => openAppPath("/docker")} className="text-primary hover:underline">{tx("容器", "Container")}{use.name ? ` ${use.name}` : ""}</button> : use.kind === "site" ? <button type="button" onClick={() => openAppPath("/websites")} className="text-primary hover:underline">{tx("网站服务", "Web server")}</button> : <span>{tx("面板", "Panel")}</span>;
   const { page, pager } = useClientPage(rows, 100, connections);
   return (
     <>
@@ -819,6 +821,7 @@ export function PortTable({ rows, connections }: { rows: PortRow[]; connections:
           <TableHead>{tx("本地地址", "Local address")}</TableHead>
           <TableHead>{tx("端口", "Port")}</TableHead>
           {!connections && <TableHead>{tx("访问范围", "Reachable from")}</TableHead>}
+          {published && <TableHead>{tx("用途", "Used by")}</TableHead>}
           {connections && <TableHead>{tx("远端地址", "Remote address")}</TableHead>}
           <TableHead>{tx("状态", "State")}</TableHead>
           <TableHead>{tx("进程", "Process")}</TableHead>
@@ -831,9 +834,10 @@ export function PortTable({ rows, connections }: { rows: PortRow[]; connections:
             <TableCell className="font-mono text-[13px]">{row.address || "*"}</TableCell>
             <TableCell className="font-mono text-[13px] font-semibold">{row.port || "—"}</TableCell>
             {!connections && <TableCell><ScopeBadge address={row.address} />{exposedSensitive(row) && <span className="ml-1 inline-flex rounded-full bg-destructive/10 px-2 py-0.5 text-xs text-destructive" title={tx("{name} 通常不应直接对外开放", "{name} usually should not be exposed", { name: exposedSensitive(row) })}>{tx("注意", "Check")}</span>}</TableCell>}
+            {published && <TableCell className="text-xs">{(() => { const use = portUse(row, published); return use ? useLabel(use) : <span className="text-muted-foreground">—</span>; })()}</TableCell>}
             {connections && <TableCell className="font-mono text-[13px]">{row.remoteAddress ? `${row.remoteAddress}:${row.remotePort || "*"}` : "—"}</TableCell>}
             <TableCell className="text-xs">{portStateLabel(row.state, tx)}</TableCell>
-            <TableCell className="text-[13px]">{row.process ? <span>{row.process}<span className="ml-1 text-xs text-muted-foreground">PID {row.pid || "—"}</span></span> : <span className="text-xs text-muted-foreground">{tx("未知", "Unknown")}</span>}</TableCell>
+            <TableCell className="text-[13px]">{row.process ? <span>{onProcess && row.pid ? <button type="button" className="text-primary hover:underline" title={tx("查看进程详情", "Process details")} onClick={() => onProcess(row.pid)}>{row.process}</button> : row.process}<span className="ml-1 text-xs text-muted-foreground">PID {row.pid || "—"}</span></span> : <span className="text-xs text-muted-foreground">{tx("未知", "Unknown")}</span>}</TableCell>
           </TableRow>
         ))}
       </TableBody>
@@ -924,8 +928,8 @@ export function PortsPage({
                 <p className="text-sm text-destructive">{errorMessage(state.error, t)}</p>
               ) : state.busy && !all.length ? (
                 <Busy />
-              ) : rows.length ? (
-                <PortTable rows={rows} connections={connections} />
+              ) : rows.length || (!connections && all.length) ? (
+                connections ? <PortTable rows={rows} connections /> : <ListeningPorts hostId={state.hostId} linux={Boolean(state.hostId) && !/windows/i.test(state.host?.os || "")} rows={rows} all={scoped} />
               ) : (
                 <Output value={all.length ? "" : state.output} busy={state.busy} placeholder={t("core.noData")} />
               )}
@@ -934,6 +938,34 @@ export function PortsPage({
         );
       }}
     </Shell>
+  );
+}
+
+/** Listening ports with what each is for, port clashes, a free-port check and process details. */
+function ListeningPorts({ hostId, linux, rows, all }: { hostId?: string; linux: boolean; rows: PortRow[]; all: PortRow[] }) {
+  const { tx } = useI18n();
+  const [detailPid, setDetailPid] = useState<number | null>(null);
+  const [check, setCheck] = useState("");
+  // Containers are optional: a host without Docker just shows no container uses.
+  const docker = useV8Query((signal) => hostId ? v8Api.getDockerSnapshot(hostId, { signal }).catch(() => undefined) : Promise.resolve(undefined), [hostId], { passSignal: true });
+  const published = publishedContainerPorts(docker.data?.containers || []);
+  const conflicts = portConflicts(all);
+  const checkPort = Number(check);
+  const validCheck = /^\d+$/.test(check.trim()) && checkPort > 0 && checkPort < 65536;
+  const holders = validCheck ? portHolders(all, checkPort) : [];
+  return (
+    <div className="space-y-3">
+      {conflicts.length > 0 && <p role="note" className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm">{tx("这些端口有不同的程序同时监听：{list}。通常只有一个能收到连接，或其中一个已顶替另一个，请确认是否配置冲突。", "Different programs listen on these ports: {list}. Usually only one gets the connections, or one has taken the other's place; check for a configuration clash.", { list: conflicts.map((item) => `${item.protocol} ${item.port}（${item.processes.join(" / ")}）`).join("、") })}</p>}
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <label className="flex items-center gap-2"><span className="text-xs text-muted-foreground">{tx("端口是否空闲", "Is a port free")}</span><input value={check} onChange={(event) => setCheck(event.target.value.replace(/[^\d]/g, "").slice(0, 5))} inputMode="numeric" placeholder="8080" aria-label={tx("要检查的端口", "Port to check")} className="h-8 w-24 rounded-md border bg-background px-2 font-mono text-sm" /></label>
+        {validCheck && (holders.length
+          ? <span className="text-warning">{tx("已被占用：{list}", "In use by {list}", { list: [...new Set(holders.map((row) => `${row.process || tx("未知进程", "unknown")}${row.pid ? ` (PID ${row.pid})` : ""} ${row.protocol} ${row.address || "*"}`))].join("、") })}</span>
+          : <span className="text-success">{tx("空闲，没有程序监听 {port}", "Free: nothing listens on {port}", { port: String(checkPort) })}</span>)}
+        {check && !validCheck && <span className="text-xs text-muted-foreground">{tx("端口为 1–65535", "Ports run from 1 to 65535")}</span>}
+      </div>
+      {rows.length ? <PortTable rows={rows} connections={false} published={published} onProcess={linux ? setDetailPid : undefined} /> : <p className="py-6 text-center text-sm text-muted-foreground">{tx("没有匹配的条目", "Nothing matches")}</p>}
+      {detailPid !== null && hostId && <ProcessDetailDialog hostId={hostId} pid={detailPid} onClose={() => setDetailPid(null)} onOpen={setDetailPid} />}
+    </div>
   );
 }
 

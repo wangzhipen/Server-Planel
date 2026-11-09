@@ -1,5 +1,15 @@
 [
   {
+    "release": 345,
+    "date": "2026-11-09",
+    "items": [
+      {"area": "panel", "zh": "网页版新增键盘快捷键：按 / 打开搜索，先按 g 再按字母跳到模块（如 g h 服务器、g m 监控、g b 备份），列表里用 j / k 上下选择、回车打开，按 ? 查看速查表；光标在输入框、编辑器或终端里时不生效；搜索框里按 Tab 可在全部、页面、服务器、操作之间切换类型", "en": "The web panel gets keyboard shortcuts: / opens search, g then a letter jumps to a module (g h servers, g m monitoring, g b backups and more), j / k move through list rows and Enter opens one, ? shows the cheat sheet; they stay out of fields, editors and terminals; in search, Tab switches between all, pages, servers and actions"},
+      {"area": "panel", "zh": "端口页的监听端口新增「用途」列，标出由哪个容器发布、是否是网站服务或面板自身，点进程名查看进程详情；不同程序监听同一端口时给出冲突提醒；新增「端口是否空闲」检查，输入端口即可看到被谁占用", "en": "Listening ports gain a Used by column naming the container that publishes a port, the web server or the panel itself, and a process name opens its details; different programs listening on one port are flagged as a clash; a free-port check shows who holds a port"},
+      {"area": "panel", "zh": "MCP 调用记录新增统计：调用次数、成功率、失败数、被限速和来源被拒次数，各工具的次数、失败率、平均和最长耗时，常见失败原因（同类错误合并）和按令牌的用量；失败的调用现在记下原因，超过速率限制的请求每个令牌每分钟记一次；调用、被拒和限速按时间合并排列", "en": "MCP calls get statistics: totals, success rate, failures, rate-limited and refused requests, per-tool counts, failure rates and average and longest times, the commonest failure reasons (alike errors merged) and use per token; failed calls now record why, rate limiting is logged once a minute per token, and calls, refusals and limits share one timeline"},
+      {"area": "panel", "zh": "插件页新增「安装或更新」：粘贴或打开插件清单，先检查是新安装、更新、降级还是重装，列出每项权限的含义并标出新增的权限和工具，再确认安装；更新已安装的插件时保留启用状态，若新版本要更多权限则先停用等你确认，安装失败会自动恢复旧版本；内置插件不能被替换；插件详情里的权限也逐项说明是只读还是可修改", "en": "Plugins get Install or update: paste or open a manifest and see whether it is new, an update, a downgrade or a reinstall, what each permission allows and which permissions and tools are new, then confirm; updating keeps a plugin enabled unless the new version asks for more, in which case it waits disabled for you, and a failed install puts the old version back; built-in plugins cannot be replaced; plugin details explain each permission as read-only or able to change"}
+    ]
+  },
+  {
     "release": 344,
     "date": "2026-11-09",
     "items": [

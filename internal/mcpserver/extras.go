@@ -17,6 +17,31 @@ import (
 type rateLimiter struct {
 	mu      sync.Mutex
 	windows map[string][]time.Time
+	noted   map[string]time.Time
+}
+
+// note reports whether a refusal for key should be audited: once a minute,
+// so a client hammering past its limit does not flood the log.
+func (r *rateLimiter) note(key string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.noted == nil {
+		r.noted = map[string]time.Time{}
+	}
+	if at, ok := r.noted[key]; ok && time.Since(at) < time.Minute {
+		return false
+	}
+	r.noted[key] = time.Now()
+	return true
+}
+
+// failureNote is the reason a call failed, short enough for the audit log.
+func failureNote(err error) string {
+	text := strings.Join(strings.Fields(err.Error()), " ")
+	if runes := []rune(text); len(runes) > 200 {
+		text = string(runes[:200]) + "…"
+	}
+	return text
 }
 
 func (r *rateLimiter) allow(key string, perMinute int) bool {

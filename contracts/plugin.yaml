@@ -22,6 +22,12 @@ routes:
     request: V8PluginInstallRequest
     response: V8PluginResult
     permission: admin
+  - name: plugins.preview
+    method: POST
+    path: /api/v8/plugins/preview
+    request: V8PluginInstallRequest
+    response: V8PluginPreview
+    permission: admin
   - name: plugins.state
     method: PATCH
     path: /api/v8/plugins/{pluginId}/state
@@ -72,6 +78,17 @@ schema:
   V8PluginInstallRequest:
     fields:
       manifest: object
+      replace: boolean?
+  V8PluginPreview:
+    fields:
+      success: boolean
+      plugin: V8Plugin
+      existing: V8Plugin?
+      change: string
+      addedPermissions: string[]
+      removedPermissions: string[]
+      addedTools: string[]
+      removedTools: string[]
   V8PluginStateRequest:
     fields:
       enabled: boolean
@@ -79,3 +96,4 @@ schema:
     fields:
       success: boolean
       plugin: V8Plugin
+      held: boolean?

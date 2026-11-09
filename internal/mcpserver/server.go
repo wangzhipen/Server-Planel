@@ -295,6 +295,9 @@ func (c caller) handle(ctx context.Context, request rpcRequest) (rpcResponse, bo
 	// is held back before it reaches a host.
 	if request.Method != "initialize" && !strings.HasPrefix(request.Method, "notifications/") && !c.server.rate.allow(c.token.ID, c.token.Rate()) {
 		response.Error = &rpcError{Code: -32000, Message: fmt.Sprintf("rate limit: at most %d requests a minute for this token", c.token.Rate())}
+		if c.server.rate.note(c.token.ID) {
+			audit.RecordBestEffort(ctx, c.server.Audit, audit.Event{UserID: c.token.UserID, Username: c.username, Role: c.role, Action: "mcp.server.limited", Target: c.token.Name, Outcome: "failed", Message: fmt.Sprintf("MCP token %s [%s] from %s held back at %d requests a minute", c.token.Name, c.token.ID, c.remote, c.token.Rate())})
+		}
 		return response, !notification
 	}
 	switch request.Method {
@@ -415,12 +418,13 @@ func (c caller) call(ctx context.Context, name string, arguments map[string]any)
 	run := func(runCtx context.Context) (any, error) {
 		started := time.Now()
 		value, err := c.server.AI.CallServerToolFor(runCtx, c.token, c.username, c.role, name, arguments)
-		outcome := "success"
+		outcome, message := "success", "MCP token "+c.token.Name+" ["+c.token.ID+"] from "+c.remote
 		if err != nil {
 			outcome = "failed"
+			message += " — error: " + failureNote(err)
 		}
 		completed := time.Now()
-		audit.RecordBestEffort(context.WithoutCancel(runCtx), c.server.Audit, audit.Event{UserID: c.token.UserID, Username: c.username, Role: c.role, Action: "mcp.server.call", Target: name, HostID: stringValue(arguments["hostId"]), Outcome: outcome, StartedAt: &started, CompletedAt: &completed, Message: "MCP token " + c.token.Name + " [" + c.token.ID + "] from " + c.remote})
+		audit.RecordBestEffort(context.WithoutCancel(runCtx), c.server.Audit, audit.Event{UserID: c.token.UserID, Username: c.username, Role: c.role, Action: "mcp.server.call", Target: name, HostID: stringValue(arguments["hostId"]), Outcome: outcome, StartedAt: &started, CompletedAt: &completed, Message: message})
 		return value, err
 	}
 	if async {

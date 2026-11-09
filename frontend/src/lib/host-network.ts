@@ -131,3 +131,80 @@ export function normalizePortRow(value: Record<string, unknown>): PortRow {
     remotePort: num(value.remotePort ?? value.RemotePort),
   };
 }
+
+/** "tcp" or "udp" for TCP, TCP6, tcp4 and the like. */
+function portFamily(protocol: string) {
+  return protocol.toLowerCase().startsWith("udp") ? "udp" : "tcp";
+}
+
+/**
+ * The host ports running containers publish, keyed "tcp:8080", from docker's
+ * "0.0.0.0:8080->80/tcp, [::]:8080->80/tcp, 9000/tcp" lists.
+ */
+export function publishedContainerPorts(containers: Array<{ name: string; ports: string; status: string }>) {
+  const published = new Map<string, string>();
+  for (const container of containers) {
+    if (!/^up\b/i.test(container.status.trim())) continue;
+    for (const part of container.ports.split(",")) {
+      const match = /:(\d+)(?:-(\d+))?->\d+(?:-\d+)?\/(tcp|udp)/.exec(part.trim());
+      if (!match) continue;
+      const first = Number(match[1]);
+      const last = Math.min(Number(match[2] || match[1]), first + 1000);
+      for (let port = first; port <= last; port += 1) published.set(`${match[3]}:${port}`, container.name.replace(/^\//, ""));
+    }
+  }
+  return published;
+}
+
+export type PortUse = { kind: "container" | "site" | "panel"; name: string };
+
+/** What a listening port is for, as far as the panel can tell. */
+export function portUse(row: Pick<PortRow, "protocol" | "port" | "process">, published: Map<string, string>): PortUse | undefined {
+  const container = published.get(`${portFamily(row.protocol)}:${row.port}`);
+  if (container) return { kind: "container", name: container };
+  const process = row.process.toLowerCase();
+  if (/^docker-proxy$/.test(process)) return { kind: "container", name: "" };
+  if (/^(nginx|openresty|caddy|httpd|apache2|lighttpd|traefik|haproxy)$/.test(process)) return { kind: "site", name: row.process };
+  if (/^server-panel/.test(process)) return { kind: "panel", name: row.process };
+  return undefined;
+}
+
+/** Two addresses that would collide when both bind the same port. */
+function overlapping(a: string, b: string) {
+  if (listenScope(a) === "all" || listenScope(b) === "all") return true;
+  return a.replace(/^\[|\]$/g, "") === b.replace(/^\[|\]$/g, "");
+}
+
+export type PortConflict = { protocol: string; port: number; processes: string[] };
+
+/**
+ * Ports that different programs listen on over overlapping addresses. Only one
+ * of them gets each connection (or one has taken the other's place), which is
+ * usually a misconfiguration; the same program on IPv4 and IPv6 is not.
+ */
+export function portConflicts(rows: PortRow[]): PortConflict[] {
+  const groups = new Map<string, PortRow[]>();
+  for (const row of rows) {
+    if (!row.port || !["LISTEN", "UNCONN"].includes(row.state.toUpperCase())) continue;
+    const key = `${portFamily(row.protocol)}:${row.port}`;
+    groups.set(key, [...(groups.get(key) || []), row]);
+  }
+  const conflicts: PortConflict[] = [];
+  for (const [key, list] of groups) {
+    const names = new Set<string>();
+    for (let i = 0; i < list.length; i += 1) {
+      for (let j = i + 1; j < list.length; j += 1) {
+        const a = list[i], b = list[j];
+        const sameProgram = (a.process && a.process === b.process) || (a.pid && a.pid === b.pid);
+        if (!sameProgram && a.process && b.process && overlapping(a.address, b.address)) { names.add(a.process); names.add(b.process); }
+      }
+    }
+    if (names.size > 1) conflicts.push({ protocol: key.split(":")[0].toUpperCase(), port: list[0].port, processes: [...names].sort() });
+  }
+  return conflicts.sort((a, b) => a.port - b.port);
+}
+
+/** Who holds a port now, for "is this port free?". */
+export function portHolders(rows: PortRow[], port: number) {
+  return rows.filter((row) => row.port === port && ["LISTEN", "UNCONN"].includes(row.state.toUpperCase()));
+}

@@ -1,5 +1,6 @@
 import { lazyPage } from "@/lib/stale-bundle";
 import { CommandPalette } from "@/components/command-palette";
+import { KeyboardShortcuts } from "@/components/keyboard-shortcuts";
 import { copyText } from "@/lib/clipboard";
 import { DESKTOP_TAB_LIMIT, desktopPost, isDesktop, loadDesktopTabs, openDesktopTab, panelOrigin, saveDesktopTabs, type DesktopActions } from "@/lib/desktop";
 import { AccountGate } from "@/components/account-gate";
@@ -713,6 +714,7 @@ function AppContent() {
             desktopActions={desktopActions}
           />
           <CommandPalette onNavigate={navigate} />
+          <KeyboardShortcuts onNavigate={navigate} />
         </ToastProvider>
       </AppStoreProvider>
     </ThemeProvider>

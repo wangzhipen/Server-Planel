@@ -14,6 +14,17 @@ import { askAI } from "@/lib/ask-ai";
 import { recentFirst, readRecentChoices, rememberChoice } from "@/lib/palette-recent";
 import { hostTarget, readFavouriteHosts, toggleFavouriteHost, type HostOpen } from "@/lib/quick-connect";
 
+export type PaletteKind = "all" | "page" | "host" | "action";
+export const paletteKinds: PaletteKind[] = ["all", "page", "host", "action"];
+
+/** Whether an entry belongs to the kind the search is narrowed to. */
+export function paletteKindMatches(id: string, kind: PaletteKind) {
+  if (kind === "all") return true;
+  if (kind === "page") return id.startsWith("page:");
+  if (kind === "host") return id.startsWith("host:");
+  return /^(new|client|service|services-loading):?/.test(id);
+}
+
 type Item = { id: string; group: string; label: string; hint?: string; keywords: string; icon: ReactNode; path: string; run?: () => void; hostId?: string };
 type ServiceAction = "restart" | "start" | "stop";
 type PendingAction = { hostId: string; hostName: string; service: string; action: ServiceAction };
@@ -39,6 +50,7 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
+  const [kind, setKind] = useState<PaletteKind>("all");
   const listRef = useRef<HTMLUListElement | null>(null);
   const chosenRef = useRef(false);
   const [recent, setRecent] = useState<string[]>([]);
@@ -98,7 +110,7 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
     };
   }, []);
   useEffect(() => {
-    if (open) { setQuery(""); setIndex(0); setRecent(readRecentChoices()); setFavourites(readFavouriteHosts()); return; }
+    if (open) { setQuery(""); setIndex(0); setKind("all"); setRecent(readRecentChoices()); setFavourites(readFavouriteHosts()); return; }
     window.dispatchEvent(new CustomEvent("server-panel:command-palette-closed", { detail: { chosen: chosenRef.current } }));
     chosenRef.current = false;
   }, [open]);
@@ -154,7 +166,9 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
     return [...serviceItems, ...pages, ...actions, ...client, ...hostItems];
   }, [hosts.data, t, tx, desktop, native.settings.mutedUntil, native.settings.lock.enabled, native.panels.length, verb, services]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const filtered = useMemo(() => {
+  const filtered = useMemo(() => paletteResults().filter((item) => paletteKindMatches(item.id, kind)), [items, query, recent, favourites, tx, verb, services, kind]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function paletteResults(): Item[] {
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     if (!words.length) {
       const starred = favourites.flatMap((id) => items.filter((item) => item.id === `host:${id}`)).map((item) => ({ ...item, group: tx("收藏的服务器", "Starred servers") }));
@@ -171,9 +185,10 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
     const ask: Item = { id: "ask-ai", group: tx("问 AI", "Ask AI"), label: tx("问 AI：{q}", "Ask AI: {q}", { q: query.trim() }), hint: currentHostId() ? tx("针对当前主机", "about this host") : undefined, keywords: "", icon: <Sparkles />, path: "" };
     const sentence = query.trim().length >= 24 || /[?？吗么呢怎为何]/.test(query);
     return !matches.length || sentence ? [ask, ...matches] : [...matches, ask];
-  }, [items, query, recent, favourites, tx, verb, services]);
+  }
 
-  useEffect(() => { setIndex(0); }, [query]);
+  useEffect(() => { setIndex(0); }, [query, kind]);
+  const kindLabel = (value: PaletteKind) => value === "all" ? tx("全部", "All") : value === "page" ? tx("页面", "Pages") : value === "host" ? tx("服务器", "Servers") : tx("操作", "Actions");
   useEffect(() => {
     listRef.current?.querySelector(`[data-index="${index}"]`)?.scrollIntoView({ block: "nearest" });
   }, [index]);
@@ -226,11 +241,16 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
             onKeyDown={(event) => {
               if (event.key === "ArrowDown") { event.preventDefault(); setIndex((value) => Math.min(filtered.length - 1, value + 1)); }
               else if (event.key === "ArrowUp") { event.preventDefault(); setIndex((value) => Math.max(0, value - 1)); }
+              else if (event.key === "Tab") { event.preventDefault(); setKind((value) => paletteKinds[(paletteKinds.indexOf(value) + (event.shiftKey ? paletteKinds.length - 1 : 1)) % paletteKinds.length]); }
               else if (event.key === "Enter") { event.preventDefault(); choose(filtered[index], event.altKey ? "desktop" : event.shiftKey ? "files" : event.ctrlKey || event.metaKey ? "overview" : "terminal"); }
             }}
             placeholder={tx("问 AI，或搜索页面、服务器、操作…", "Ask the AI, or search pages, servers, actions…")}
             className="field-bare h-12 w-full border-0 bg-transparent text-sm"
           />
+        </div>
+        <div className="flex gap-1 border-b px-3 py-1.5" role="tablist" aria-label={tx("类型", "Kind")}>
+          {paletteKinds.map((value) => <button key={value} type="button" role="tab" aria-selected={kind === value} tabIndex={-1} onClick={() => setKind(value)} className={cn("rounded-md px-2 py-0.5 text-xs", kind === value ? "bg-primary/10 font-medium text-foreground" : "text-muted-foreground hover:bg-muted")}>{kindLabel(value)}</button>)}
+          <span className="ml-auto self-center text-[11px] text-muted-foreground">Tab {tx("切换", "switch")}</span>
         </div>
         <ul ref={listRef} className="max-h-[60vh] overflow-y-auto p-1.5" role="listbox">
           {filtered.map((item, position) => {

@@ -25,6 +25,7 @@ func RegisterPluginRoutes(group *gin.RouterGroup, handler *PluginHandler) {
 	group.GET(generated.GinPath("plugins.detail"), handler.Detail)
 	group.GET(generated.GinPath("plugins.contract"), handler.Contract)
 	group.POST(generated.GinPath("plugins.install"), handler.Install)
+	group.POST(generated.GinPath("plugins.preview"), handler.Preview)
 	group.PATCH(generated.GinPath("plugins.state"), handler.State)
 	group.DELETE(generated.GinPath("plugins.uninstall"), handler.Uninstall)
 }
@@ -80,12 +81,55 @@ func (h *PluginHandler) Install(c *gin.Context) {
 		writePluginServiceError(c, err)
 		return
 	}
+	if input.Replace {
+		item, held, err := h.service.Replace(c.Request.Context(), actor, manifest)
+		if err != nil {
+			writePluginServiceError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"success": true, "plugin": mapPlugin(item), "held": held})
+		return
+	}
 	item, err := h.service.Install(c.Request.Context(), actor, manifest)
 	if err != nil {
 		writePluginServiceError(c, err)
 		return
 	}
 	c.JSON(http.StatusCreated, gin.H{"success": true, "plugin": mapPlugin(item)})
+}
+
+// Preview says what installing a manifest would do: a new plugin, or an
+// update with the version change and the permissions and tools it adds.
+func (h *PluginHandler) Preview(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	var input generated.V8PluginInstallRequest
+	if err := c.ShouldBindJSON(&input); err != nil || len(input.Manifest) == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid plugin manifest"})
+		return
+	}
+	data, err := json.Marshal(input.Manifest)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid plugin manifest"})
+		return
+	}
+	manifest, err := pluginregistry.ParseManifest(data)
+	if err != nil {
+		writePluginServiceError(c, err)
+		return
+	}
+	preview, err := h.service.Preview(c.Request.Context(), actor, manifest)
+	if err != nil {
+		writePluginServiceError(c, err)
+		return
+	}
+	result := gin.H{"success": true, "plugin": mapPlugin(preview.Plugin), "change": preview.Change, "addedPermissions": preview.AddedPermissions, "removedPermissions": preview.RemovedPermissions, "addedTools": preview.AddedTools, "removedTools": preview.RemovedTools}
+	if preview.Existing != nil {
+		result["existing"] = mapPlugin(*preview.Existing)
+	}
+	c.JSON(http.StatusOK, result)
 }
 
 func (h *PluginHandler) State(c *gin.Context) {
@@ -147,6 +191,8 @@ func writePluginServiceError(c *gin.Context, err error) {
 		status, message = http.StatusNotFound, "plugin not found"
 	case errors.Is(err, pluginregistry.ErrProtected):
 		status, message = http.StatusConflict, "built-in plugin cannot be disabled"
+	case errors.Is(err, pluginservice.ErrBuiltIn):
+		status, message = http.StatusConflict, "built-in plugins cannot be replaced"
 	case errors.Is(err, pluginregistry.ErrExists):
 		status, message = http.StatusConflict, "plugin already installed"
 	case errors.Is(err, pluginregistry.ErrInvalid):

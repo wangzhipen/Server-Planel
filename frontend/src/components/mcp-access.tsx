@@ -21,6 +21,53 @@ type Server = { id: string; name: string; url: string; enabled: boolean; allowCh
 type Draft = { id?: string; name: string; url: string; enabled: boolean; allowChanges: boolean; headers: Array<{ name: string; value: string; stored: boolean }> };
 type HostRow = { id: string; name?: string; address?: string };
 type ClusterRow = { id: string; name: string };
+export type CallStats = {
+  since?: string; calls: number; failed: number; limited: number; denied: number;
+  tools: Array<{ tool: string; calls: number; failed: number; avgMs: number; maxMs: number }>;
+  tokens: Array<{ token: string; calls: number; failed: number; limited: number; denied: number }>;
+  reasons: Array<{ reason: string; count: number; tools: string[] }>;
+};
+
+/** "12%" of a part, or "—" when there is nothing to divide. */
+export function percent(part: number, whole: number) {
+  return whole > 0 ? `${Math.round((part / whole) * 100)}%` : "—";
+}
+
+/** Success rate, slowest tools and the commonest failures of the recent calls. */
+function CallStatsView({ stats }: { stats: CallStats }) {
+  const { tx } = useI18n();
+  const seconds = (ms: number) => ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`;
+  return (
+    <div className="space-y-3">
+      <div className="grid gap-2 text-xs [grid-template-columns:repeat(auto-fit,minmax(120px,1fr))]">
+        <div className="rounded-lg border p-2"><p className="text-muted-foreground">{tx("调用", "Calls")}</p><p className="text-base font-semibold tabular-nums">{stats.calls}</p></div>
+        <div className="rounded-lg border p-2"><p className="text-muted-foreground">{tx("成功率", "Success rate")}</p><p className="text-base font-semibold tabular-nums">{percent(stats.calls - stats.failed, stats.calls)}</p></div>
+        <div className="rounded-lg border p-2"><p className="text-muted-foreground">{tx("失败", "Failed")}</p><p className={cn("text-base font-semibold tabular-nums", stats.failed && "text-destructive")}>{stats.failed}</p></div>
+        <div className="rounded-lg border p-2"><p className="text-muted-foreground">{tx("被限速 / 来源被拒", "Rate-limited / refused")}</p><p className={cn("text-base font-semibold tabular-nums", (stats.limited || stats.denied) && "text-warning")}>{stats.limited} / {stats.denied}</p></div>
+      </div>
+      {stats.since && <p className="text-[11px] text-muted-foreground">{tx("统计范围：{since} 以来最近的调用（限速每个令牌每分钟最多记一次）", "Covers recent calls since {since} (rate limiting is logged at most once a minute per token)", { since: formatTimestamp(stats.since) })}</p>}
+      <div className="grid gap-3 lg:grid-cols-2">
+        {stats.tools.length > 0 && <div className="overflow-x-auto rounded-lg border">
+          <table className="w-full text-xs">
+            <thead className="whitespace-nowrap bg-muted/40 text-left text-muted-foreground"><tr><th className="px-2 py-1.5">{tx("工具", "Tool")}</th><th>{tx("次数", "Calls")}</th><th>{tx("失败率", "Failure rate")}</th><th>{tx("平均", "Average")}</th><th className="pr-2">{tx("最长", "Longest")}</th></tr></thead>
+            <tbody>{stats.tools.slice(0, 12).map((tool) => <tr key={tool.tool} className="border-t"><td className="px-2 py-1 font-mono">{tool.tool}</td><td className="tabular-nums">{tool.calls}</td><td className={cn("tabular-nums", tool.failed && "text-destructive")}>{percent(tool.failed, tool.calls)}</td><td className="tabular-nums">{seconds(tool.avgMs)}</td><td className="pr-2 tabular-nums">{seconds(tool.maxMs)}</td></tr>)}</tbody>
+          </table>
+        </div>}
+        <div className="space-y-3">
+          {stats.reasons.length > 0 && <div className="rounded-lg border p-2">
+            <p className="mb-1 text-xs font-medium">{tx("常见失败原因", "Commonest failures")}</p>
+            <ul className="space-y-1 text-xs">{stats.reasons.map((reason) => <li key={reason.reason} className="flex gap-2"><span className="w-8 shrink-0 text-right tabular-nums text-destructive">{reason.count}×</span><span className="min-w-0 flex-1 break-words">{reason.reason === "unrecorded" ? tx("（未记录原因，较早的调用）", "(reason not recorded; an older call)") : reason.reason}<span className="ml-1 font-mono text-muted-foreground">{reason.tools.join(", ")}</span></span></li>)}</ul>
+          </div>}
+          {stats.tokens.length > 1 && <div className="rounded-lg border p-2">
+            <p className="mb-1 text-xs font-medium">{tx("按令牌", "By token")}</p>
+            <ul className="space-y-0.5 text-xs">{stats.tokens.map((token) => <li key={token.token} className="flex justify-between gap-2"><span className="truncate">{token.token}</span><span className="shrink-0 tabular-nums text-muted-foreground">{tx("{calls} 次 · 失败 {failed}", "{calls} calls · {failed} failed", { calls: token.calls, failed: token.failed })}{token.limited ? tx(" · 限速 {n}", " · limited {n}", { n: token.limited }) : ""}{token.denied ? tx(" · 被拒 {n}", " · refused {n}", { n: token.denied }) : ""}</span></li>)}</ul>
+          </div>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 type Call = { id: string; action: string; tool: string; hostId?: string; outcome: string; message?: string; elapsedMs?: number; createdAt: string };
 type Approval = { id: string; tokenName: string; username?: string; tool: string; arguments: Record<string, unknown>; summary?: string; risk: string; hostIds?: string[]; status: string; result?: unknown; error?: string; createdAt: string; decidedBy?: string };
 
@@ -182,7 +229,7 @@ export function MCPApprovals() {
 /** Recent MCP tool calls (all tokens, or one). */
 export function MCPCalls({ tokenId, tokenName, onClear }: { tokenId?: string; tokenName?: string; onClear: () => void }) {
   const { tx } = useI18n();
-  const calls = useV8Query(`mcp-calls:${tokenId || ""}`, () => v8Api.call<{ calls: Call[] }>("GET", `/api/v8/mcp/calls${tokenId ? `?tokenId=${encodeURIComponent(tokenId)}` : ""}`), [tokenId], { retry: 0 });
+  const calls = useV8Query(`mcp-calls:${tokenId || ""}`, () => v8Api.call<{ calls: Call[]; stats?: CallStats }>("GET", `/api/v8/mcp/calls${tokenId ? `?tokenId=${encodeURIComponent(tokenId)}` : ""}`), [tokenId], { retry: 0 });
   const hosts = useV8Query("mcp-hosts", () => v8Api.call<{ hosts: HostRow[] }>("GET", "/api/v8/hosts"), [], { retry: 0 });
   const hostName = (id: string) => (hosts.data?.hosts || []).find((host) => host.id === id)?.name || id;
   const rows = calls.data?.calls || [];
@@ -193,6 +240,7 @@ export function MCPCalls({ tokenId, tokenName, onClear }: { tokenId?: string; to
         {tokenId && <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={onClear}>{tx("看全部", "Show all")}</Button>}
         <Button size="icon" variant="ghost" className="ml-auto h-7 w-7" onClick={() => calls.reload()} aria-label={tx("刷新", "Refresh")}><RefreshCw className="h-3.5 w-3.5" /></Button>
       </div>
+      {calls.data?.stats && (calls.data.stats.calls > 0 || calls.data.stats.limited > 0 || calls.data.stats.denied > 0) && <CallStatsView stats={calls.data.stats} />}
       {calls.loading && !rows.length ? <Loader2 className="h-4 w-4 animate-spin" /> : calls.error && !rows.length ? <LoadFailed onRetry={calls.reload} /> : !rows.length ? <p className="text-xs text-muted-foreground">{tx("还没有调用记录", "No calls yet")}</p> : (
         <div className="max-h-[60vh] overflow-y-auto rounded-lg border">
           <table className="w-full text-xs">
@@ -201,11 +249,11 @@ export function MCPCalls({ tokenId, tokenName, onClear }: { tokenId?: string; to
               {rows.map((call) => (
                 <tr key={call.id} className="border-t">
                   <td className="whitespace-nowrap px-2 py-1">{formatTimestamp(call.createdAt)}</td>
-                  <td className="font-mono">{call.action === "mcp.server.denied" ? tx("（来源地址被拒）", "(address refused)") : call.tool}</td>
+                  <td className="font-mono">{call.action === "mcp.server.denied" ? tx("（来源地址被拒）", "(address refused)") : call.action === "mcp.server.limited" ? tx("（超过速率限制）", "(rate limited)") : call.tool}</td>
                   <td className="max-w-[8rem] truncate" title={call.hostId}>{call.hostId ? hostName(call.hostId) : "—"}</td>
                   <td><Badge variant={call.outcome === "success" ? "success" : "danger"}>{call.outcome === "success" ? tx("成功", "OK") : tx("失败", "Failed")}</Badge></td>
                   <td className="tabular-nums">{call.elapsedMs ? `${(call.elapsedMs / 1000).toFixed(1)}s` : "—"}</td>
-                  <td className="max-w-[12rem] truncate text-muted-foreground" title={call.message}>{call.message?.replace(/^MCP token /, "").replace(/\s*\[[0-9a-f-]{8,}\]/i, "")}</td>
+                  <td className="max-w-[12rem] truncate text-muted-foreground" title={call.message}>{call.message?.replace(/^MCP token /, "").replace(/\s*\[[^\]]{8,}\]/i, "")}</td>
                 </tr>
               ))}
             </tbody>

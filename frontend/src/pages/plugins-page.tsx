@@ -1,5 +1,5 @@
 import { PageBarActions } from "@/components/page-bar-actions";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   CheckCircle2,
   Code2,
@@ -21,6 +21,7 @@ import {
   type V8PluginResult,
 } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
+import { PermissionList, PluginInstallDialog } from "@/pages/plugin-install";
 import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
 import { statusLabel } from "@/i18n/status";
@@ -43,7 +44,7 @@ import {
 } from "@/components/ui/dialog";
 
 export function PluginsPage() {
-  const { t } = useI18n();
+  const { t, tx } = useI18n();
   const { toast } = useToast();
   const plugins = useV8Query<V8PluginList>(
     (signal) => v8Api.listPlugins({ signal }),
@@ -52,6 +53,7 @@ export function PluginsPage() {
   );
   const [selectedId, setSelectedId] = useState("");
   const [acting, setActing] = useState(false);
+  const [installing, setInstalling] = useState(false);
   const [pendingUninstall, setPendingUninstall] = useState<V8Plugin | null>(
     null,
   );
@@ -157,9 +159,13 @@ export function PluginsPage() {
             <RefreshCw className="h-4 w-4" />
             {t("plugins.refresh")}
           </Button>
-          <Button onClick={() => void installExample()} disabled={acting}>
+          <Button variant="outline" onClick={() => void installExample()} disabled={acting}>
             <Package className="h-4 w-4" />
             {t("plugins.installExample")}
+          </Button>
+          <Button onClick={() => setInstalling(true)} disabled={acting}>
+            <Package className="h-4 w-4" />
+            {tx("安装或更新…", "Install or update…")}
           </Button>
         </PageBarActions>
       </div>
@@ -248,6 +254,7 @@ export function PluginsPage() {
           </CardContent>
         </Card>
       </section>
+      <PluginInstallDialog open={installing} onOpenChange={setInstalling} onInstalled={(item) => { setSelectedId(item.id); plugins.reload(); }} />
       <Dialog
         open={Boolean(pendingUninstall)}
         onOpenChange={(open) => !open && setPendingUninstall(null)}
@@ -327,11 +334,7 @@ function PluginDetail({
       <div className="grid gap-3 sm:grid-cols-2">
         <Info
           label={t("plugins.permissions")}
-          value={
-            item.permissions.length
-              ? item.permissions.join(" · ")
-              : t("plugins.noPermissions")
-          }
+          value={<PermissionList permissions={item.permissions} />}
           icon={ShieldCheck}
         />
         <Info
@@ -407,7 +410,7 @@ function Info({
   icon: Icon,
 }: {
   label: string;
-  value: string;
+  value: ReactNode;
   icon: typeof ShieldCheck;
 }) {
   return (
@@ -416,7 +419,7 @@ function Info({
         <Icon className="h-3.5 w-3.5" />
         {label}
       </div>
-      <p className="mt-2 break-words text-sm">{value}</p>
+      <div className="mt-2 break-words text-sm">{value}</div>
     </div>
   );
 }

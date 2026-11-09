@@ -850,3 +850,10 @@ kbd {
   --rail-foreground: 80 9% 62%;
   --shadow-color: 150 40% 2%;
 }
+
+/* The row j / k has chosen. */
+[data-kbd-active] {
+  outline: 2px solid hsl(var(--primary) / 0.6);
+  outline-offset: -2px;
+  background-color: hsl(var(--primary) / 0.06);
+}

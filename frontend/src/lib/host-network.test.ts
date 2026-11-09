@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { listenScope, normalizePortRow, parseNetworkStatus, primaryAddress, sortPorts } from "./host-network";
+import { listenScope, normalizePortRow, parseNetworkStatus, portConflicts, portHolders, portUse, primaryAddress, publishedContainerPorts, sortPorts } from "./host-network";
 
 const sample = `lo               UNKNOWN        127.0.0.1/8 192.168.64.250/32 ::1/128
 ens33            UP             192.168.64.125/24 fe80::9c58:d8d:c433:b78/64
@@ -42,5 +42,38 @@ describe("ports", () => {
     expect(listenScope("::1")).toBe("local");
     expect(listenScope("*%spv35ad4805267e")).toBe("all");
     expect(listenScope("[::]")).toBe("all");
+  });
+});
+
+describe("port uses and clashes", () => {
+  const row = (protocol: string, address: string, port: number, process: string, pid: number) => ({ protocol, address, port, state: "LISTEN", process, pid, remoteAddress: "", remotePort: 0 });
+
+  it("maps running containers' published host ports", () => {
+    const published = publishedContainerPorts([
+      { name: "/web", ports: "0.0.0.0:8080->80/tcp, [::]:8080->80/tcp, 9000/tcp", status: "Up 3 hours" },
+      { name: "dns", ports: "127.0.0.1:5353->53/udp", status: "Up 1 minute" },
+      { name: "range", ports: "0.0.0.0:7000-7002->7000-7002/tcp", status: "Up 2 days" },
+      { name: "old", ports: "0.0.0.0:9999->80/tcp", status: "Exited (0) 2 days ago" },
+    ]);
+    expect(published.get("tcp:8080")).toBe("web");
+    expect(published.get("udp:5353")).toBe("dns");
+    expect(published.get("tcp:7001")).toBe("range");
+    expect(published.has("tcp:9000")).toBe(false);
+    expect(published.has("tcp:9999")).toBe(false);
+    expect(portUse(row("TCP", "0.0.0.0", 8080, "docker-proxy", 5), published)).toEqual({ kind: "container", name: "web" });
+    expect(portUse(row("TCP", "0.0.0.0", 443, "nginx", 6), published)?.kind).toBe("site");
+    expect(portUse(row("TCP", "0.0.0.0", 22, "sshd", 7), published)).toBeUndefined();
+  });
+
+  it("flags different programs on overlapping addresses only", () => {
+    const rows = [
+      row("TCP", "0.0.0.0", 80, "nginx", 1), row("TCP6", "[::]", 80, "nginx", 1),
+      row("TCP", "127.0.0.1", 80, "httpd", 2),
+      row("TCP", "10.0.0.5", 3306, "mysqld", 3), row("TCP", "127.0.0.1", 3306, "mariadbd", 4),
+      row("UDP", "0.0.0.0", 53, "dnsmasq", 8), row("TCP", "0.0.0.0", 53, "named", 9),
+    ];
+    expect(portConflicts(rows)).toEqual([{ protocol: "TCP", port: 80, processes: ["httpd", "nginx"] }]);
+    expect(portHolders(rows, 3306).map((item) => item.process)).toEqual(["mysqld", "mariadbd"]);
+    expect(portHolders(rows, 8081)).toEqual([]);
   });
 });
