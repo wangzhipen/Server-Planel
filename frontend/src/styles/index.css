@@ -519,15 +519,18 @@ kbd {
    backdrop-filter on cards: it would trap menus positioned inside them. */
 :root { --bd-a: hsl(var(--primary)); --bd-p: hsl(var(--background)); --bd-card: 0.86; }
 html[data-backdrop-kind="glass"] { --bd-card: 0.66; }
-/* Pictures sit behind content: cards over them are close to solid so the
-   artwork never shows through text. */
-html[data-backdrop-kind="scenery"], html[data-backdrop-kind="style"] { --bd-card: 0.94; }
-html[data-backdrop="nature"] { --bd-card: 0.9; }
+/* Pictures run behind the pages too; cards over them keep enough of their
+   own colour that the picture never competes with text. */
+html[data-backdrop-kind="scenery"], html[data-backdrop-kind="style"] { --bd-card: 0.84; }
+html.dark[data-backdrop-kind="scenery"], html.dark[data-backdrop-kind="style"] { --bd-card: 0.8; }
 html[data-backdrop] .workbench-frame { background: transparent; }
 html[data-backdrop] .surface-rail { background: hsl(var(--rail) / 0.68); }
 html[data-backdrop] .workbench-tree { background: hsl(var(--card) / 0.42); }
 html[data-backdrop] [data-workbench-header] { background: hsl(var(--background) / 0.38); }
 html[data-backdrop] [data-slot="card"] { background-color: hsl(var(--card) / var(--bd-card)); }
+/* Page blocks drawn with bg-card (host cards, briefs, banners) follow the
+   cards; :where keeps this below hover colours. */
+:where(html[data-backdrop] .workbench-frame) .bg-card { background-color: hsl(var(--card) / var(--bd-card)); }
 html[data-backdrop-kind="glass"] [data-slot="card"] { border-color: hsl(var(--foreground) / 0.1); box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.22), 0 10px 30px -18px hsl(var(--foreground) / 0.35); }
 .dark[data-backdrop-kind="glass"] [data-slot="card"] { box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.06), 0 10px 30px -18px rgb(0 0 0 / 0.6); }
 

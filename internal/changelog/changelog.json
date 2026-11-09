@@ -1,5 +1,13 @@
 [
   {
+    "release": 351,
+    "date": "2026-11-09",
+    "items": [
+      {"area": "client", "zh": "客户端右侧的操作区不再被白色或深色底板盖住：选了背景主题后，照片会透过整个操作区显示，浅色和深色模式都生效，卡片保持半透明，文字依然清楚", "en": "The client's working area no longer hides the backdrop behind a solid sheet: with a backdrop chosen, the picture shows through the whole area in light and dark, and cards stay translucent with text still clear"},
+      {"area": "panel", "zh": "字体统一：主题套装的衬线标题只用在登录页，面板内的标题和正文都用同一种字体；数字和系统信息中的中文改用雅黑，不再混入宋体", "en": "One typeface throughout: the theme sets' serif headings are kept to the sign-in page, and Chinese inside numbers and system details uses YaHei instead of falling back to SimSun"}
+    ]
+  },
+  {
     "release": 350,
     "date": "2026-11-09",
     "items": [

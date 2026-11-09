@@ -152,7 +152,7 @@ html.dark[data-backdrop-kind="style"] body::before, .dark .bd-swatch[data-backdr
   --accent-soft:#7fb4b824;
 }
 html[data-backdrop="shanshui"] { --pack-heading: "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", "SimSun", serif; }
-html[data-backdrop="shanshui"] :is(h1, h2, h3, .login-heading, .brand-name b) { font-family: var(--pack-heading); }
+html[data-backdrop="shanshui"] :is(.login-heading, .brand-name b) { font-family: var(--pack-heading); }
 :root:root[data-backdrop="ins"], .bd-swatch.bd-swatch[data-backdrop="ins"] {
   --background: 34 40% 94%;
   --foreground: 20 14% 20%;
@@ -222,7 +222,7 @@ html[data-backdrop="shanshui"] :is(h1, h2, h3, .login-heading, .brand-name b) { 
   --accent-soft:#d99b8226;
 }
 html[data-backdrop="ins"] { --pack-heading: Georgia, "Times New Roman", "Songti SC", "STSong", "Noto Serif SC", serif; }
-html[data-backdrop="ins"] :is(h1, h2, h3, .login-heading, .brand-name b) { font-family: var(--pack-heading); }
+html[data-backdrop="ins"] :is(.login-heading, .brand-name b) { font-family: var(--pack-heading); }
 :root:root[data-backdrop="nature"], .bd-swatch.bd-swatch[data-backdrop="nature"] {
   --background: 150 22% 93%;
   --foreground: 160 22% 14%;

@@ -697,6 +697,14 @@ button.dt-status-update:hover { background: hsl(var(--primary)); color: hsl(var(
 html[data-desktop] .dt-page .rounded-xl.border.bg-card,
 html[data-desktop] .dt-page [class*="rounded-2xl"].border { box-shadow: 0 1px 3px color-mix(in srgb, hsl(var(--primary)) 7%, transparent); }
 
+/* With a backdrop on, the sheet is a veil rather than a wall: the picture
+   runs behind the pages as well, in light and dark. */
+html[data-backdrop] .workbench-frame .dt-main { background: hsl(var(--background) / 0.4); }
+html:is([data-backdrop-kind="scenery"], [data-backdrop-kind="style"]) .workbench-frame .dt-main { background: hsl(var(--background) / 0.26); }
+html[data-backdrop] .workbench-frame .dt-pagebar { background: hsl(var(--background) / 0.45); }
+html[data-backdrop] .workbench-frame .dt-tab-active,
+html[data-backdrop] .workbench-frame .dt-tab-active:hover { box-shadow: 0 -1px 0 hsl(var(--border) / 0.75), 1px 0 0 hsl(var(--border) / 0.75), -1px 0 0 hsl(var(--border) / 0.75); }
+
 .dt-fullscreen.workbench-frame .dt-main { margin: 0; border: 0; border-radius: 0; box-shadow: none; }
 .dt-fullscreen.workbench-frame::before { display: none; }
 
