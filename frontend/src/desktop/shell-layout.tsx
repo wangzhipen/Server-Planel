@@ -415,6 +415,7 @@ export function MainLayout({
   useNativeEvent("requestClose", () => actions.requestClose());
   useNativeEvent("closeAsk", () => setCloseAsk(true));
   useNativeEvent("openSettings", () => setSettingsOpen(true));
+  useNativeEvent("openUpdate", openUpdateDialog);
   useEffect(() => {
     const show = () => setSettingsOpen(true);
     window.addEventListener("server-panel:client-settings", show);

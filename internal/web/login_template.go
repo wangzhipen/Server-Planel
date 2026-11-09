@@ -1,7 +1,15 @@
 package web
 
+import _ "embed"
+
 // The sign-in surface stays server-rendered so it works before the app
 // loads. loginHead is shared by the sign-in page and the QR approval page.
+
+// backdropCSS is the backdrop themes, the same file as the panel's
+// frontend/src/styles/backdrops.css (TestBackdropsMatchThePanel).
+//
+//go:embed backdrops.css
+var backdropCSS string
 
 func loginHead(title string) string {
 	return `<!doctype html>
@@ -19,7 +27,7 @@ func loginHead(title string) string {
   <script>(()=>{let mode='system';try{const stored=localStorage.getItem('server-panel-theme');if(['light','dark','system'].includes(stored))mode=stored}catch{};const apply=()=>document.documentElement.classList.toggle('dark',mode==='dark'||mode==='system'&&matchMedia('(prefers-color-scheme: dark)').matches);apply();matchMedia('(prefers-color-scheme: dark)').addEventListener('change',apply);window.__spTheme=(next)=>{mode=next;try{localStorage.setItem('server-panel-theme',next)}catch{};apply()};window.__spThemeMode=()=>mode;
     // The theme and accent chosen under Settings → Appearance; without a
     // choice of its own this browser follows the panel default.
-    try{const panelTheme=(document.querySelector('meta[name="sp-theme"]')||{}).content||'stone';try{localStorage.setItem('server-panel-panel-palette',panelTheme)}catch{};const prefs=JSON.parse(localStorage.getItem('server-panel-preferences')||'{}')||{};const palette=['stone','ocean','graphite','sakura','forest'].includes(prefs.palette)?prefs.palette:panelTheme;if(palette&&palette!=='stone')document.documentElement.dataset.palette=palette;
+    try{const panelTheme=(document.querySelector('meta[name="sp-theme"]')||{}).content||'stone';try{localStorage.setItem('server-panel-panel-palette',panelTheme)}catch{};const prefs=JSON.parse(localStorage.getItem('server-panel-preferences')||'{}')||{};const palette=['stone','ocean','graphite','sakura','forest'].includes(prefs.palette)?prefs.palette:panelTheme;if(palette&&palette!=='stone')document.documentElement.dataset.palette=palette;const backdrops={aurora:'gradient',dusk:'gradient',frost:'glass',neon:'glass',mountains:'scenery',waves:'scenery',blueprint:'pattern',topo:'pattern'};if(backdrops[prefs.backdrop]){document.documentElement.dataset.backdrop=prefs.backdrop;document.documentElement.dataset.backdropKind=backdrops[prefs.backdrop]}
     const accents={sage:['#5b7f6a','#86ab95'],blue:['#3f6fb5','#7fa6e0'],indigo:['#5a5fc4','#9a9de8'],teal:['#2f7f86','#6fb8be'],amber:['#a8742a','#d9aa62'],rose:['#b04f63','#e08c9c'],slate:['#55606e','#9aa5b3']};const legacy=!('palette' in prefs)&&prefs.accent==='sage';const pick=legacy?null:accents[prefs.accent];if(pick){const s=document.createElement('style');s.textContent=':root:root:root{--accent:'+pick[0]+';--accent-soft:'+pick[0]+'1f}:root.dark:root:root{--accent:'+pick[1]+';--accent-soft:'+pick[1]+'26}';document.head.appendChild(s)}}catch{}
   })();</script>
   <style>
@@ -62,6 +70,11 @@ func loginHead(title string) string {
     .kv{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:14px 0;padding:12px 14px;border:1px solid var(--line);border-radius:12px;font-size:13px}.kv dt{color:var(--muted)}.kv dd{margin:0;font-weight:600;word-break:break-all}
     .actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}
     [hidden]{display:none!important}
+    /* A backdrop theme chosen in the panel replaces the living background. */
+    :root{--bd-a:var(--accent);--bd-p:var(--page)}
+    html[data-backdrop] .bg{display:none}
+    html[data-backdrop-kind="glass"] .layout,html[data-backdrop-kind="glass"] .single{background:color-mix(in srgb,var(--surface) 66%,transparent)}
+` + backdropCSS + `
     /* Living background: slow aurora glows in the theme accent, a faint dot
        grid and a drifting node network. Calm by design; off for reduced motion. */
     .bg{position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none}

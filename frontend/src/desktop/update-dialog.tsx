@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { Download, Loader2 } from "lucide-react";
 import { localize, useI18n } from "@/i18n";
 import { desktopPost } from "@/lib/desktop";
@@ -21,6 +21,32 @@ export function openUpdateDialog() {
   setOpen(true);
 }
 
+const PROMPTED_KEY = "sp.update.prompted";
+
+/**
+ * A new version opens the dialog by itself, once: the status bar button is
+ * easy to miss, and without it the update only seemed to arrive on restart.
+ */
+export function shouldPromptUpdate(state: string, version: string | undefined, prompted: string | null) {
+  return state === "available" && Boolean(version) && version !== prompted;
+}
+
+function readPrompted() {
+  try {
+    return window.localStorage.getItem(PROMPTED_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writePrompted(version: string) {
+  try {
+    window.localStorage.setItem(PROMPTED_KEY, version);
+  } catch {
+    // Blocked storage: it may open again after a restart, which is harmless.
+  }
+}
+
 /** "client" items first: they are what this program does differently. */
 export function sortNoteItems(note: ReleaseNote) {
   return [...note.items].sort((a, b) => (a.area === "client" ? 0 : 1) - (b.area === "client" ? 0 : 1));
@@ -33,6 +59,11 @@ export function UpdateDialog() {
   const notes = update.notes || [];
   const busy = update.state === "downloading" || update.state === "ready";
   const canTake = update.state === "available" || (update.state === "failed" && update.downloadFailed);
+  useEffect(() => {
+    if (!shouldPromptUpdate(update.state, update.version, readPrompted())) return;
+    writePrompted(update.version || "");
+    setOpen(true);
+  }, [update.state, update.version]);
   return (
     <Dialog open={shown} onOpenChange={(value) => { if (!busy) setOpen(value); }}>
       <DialogContent className="max-w-lg">

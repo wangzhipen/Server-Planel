@@ -45,6 +45,9 @@ func RegisterAIRoutes(group *gin.RouterGroup, handler *AIHandler) {
 	group.DELETE(generated.GinPath("ai.conversation.delete"), handler.DeleteConversation)
 	group.GET(generated.GinPath("ai.conversation.compression"), handler.Compression)
 	group.POST(generated.GinPath("ai.conversation.compress"), handler.Compression)
+	group.GET(generated.GinPath("ai.conversation.ratings"), handler.Ratings)
+	group.POST(generated.GinPath("ai.conversation.rate"), handler.Rate)
+	group.GET(generated.GinPath("ai.ratings.stats"), handler.RatingStats)
 	group.GET(generated.GinPath("ai.memory.list"), handler.Memory)
 	group.DELETE(generated.GinPath("ai.memory.delete"), handler.DeleteMemory)
 	group.POST(generated.GinPath("ai.chat"), handler.Chat)
@@ -304,6 +307,63 @@ func (h *AIHandler) DeleteConversation(c *gin.Context) {
 
 // Compression reports (GET) or runs (POST) context compression for one of
 // the caller's conversations.
+// Ratings is the caller's ratings of the answers in one conversation.
+func (h *AIHandler) Ratings(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	ratings, err := h.service.AnswerRatings(c.Request.Context(), actor, c.Param("conversationId"))
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "ratings": ratings})
+}
+
+// Rate marks one of the caller's answers helpful or not.
+func (h *AIHandler) Rate(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		MessageID string `json:"messageId"`
+		RequestID string `json:"requestId"`
+		Rating    string `json:"rating"`
+		Note      string `json:"note"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid rating"})
+		return
+	}
+	rating, err := h.service.RateAnswer(c.Request.Context(), actor, c.Param("conversationId"), input.MessageID, input.RequestID, strings.TrimSpace(input.Rating), input.Note)
+	if errors.Is(err, core.ErrInvalid) {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "rating must be up, down or empty, for an answer"})
+		return
+	}
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "rating": rating})
+}
+
+// RatingStats sums the caller's ratings over ?days= (30 by default).
+func (h *AIHandler) RatingStats(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	days, _ := strconv.Atoi(c.Query("days"))
+	stats, err := h.service.AnswerRatingStats(c.Request.Context(), actor, days)
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "stats": stats})
+}
+
 func (h *AIHandler) Compression(c *gin.Context) {
 	actor, ok := actorFromContext(c)
 	if !ok {

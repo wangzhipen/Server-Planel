@@ -470,6 +470,9 @@ func windowProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 		w.pushState()
 		if active {
 			w.focusContent()
+			if app != nil && app.updater != nil {
+				app.updater.checkSoon()
+			}
 		}
 	case wmSetFocus:
 		w.focusContent()

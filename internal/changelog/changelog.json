@@ -1,5 +1,19 @@
 [
   {
+    "release": 348,
+    "date": "2026-11-09",
+    "items": [
+      {"area": "client", "zh": "客户端持续检测新版本：每 3 分钟检查一次，窗口切回前台、网络恢复、面板重启后也会立即检查；发现新版本自动弹出更新内容，托盘也会提醒，一键更新后几秒内自动切换，不用退出重开", "en": "The client keeps watching for new versions: every 3 minutes, and at once when its window comes back to the front, the network returns or the panel restarts. A new version opens its release notes by itself and the tray says so too; one click updates and switches over in seconds, without quitting and reopening"},
+      {"area": "client", "zh": "托盘菜单新增「检查更新 / 更新到新版本」，点新版本提醒直接打开更新内容", "en": "The tray menu gains Check for updates / Update to the new version, and clicking the new-version notice opens what changed"},
+      {"area": "client", "zh": "客户端在所有面板间共用同一套外观：配色、背景主题和 AI 回答样式在连接页、登录页和新打开的面板里都保持一致", "en": "The client keeps one look across every panel: the palette, backdrop and AI answer style carry over to the connect screen, sign-in and panels opened for the first time"},
+      {"area": "panel", "zh": "新增四大类背景主题：流光渐变（极光、暮色）、毛玻璃（冰晶、霓虹）、风景插画（远山、海浪）、几何纹理（蓝图、等高线），颜色随所选配色变化，浅色与深色都适用，覆盖面板、网页登录页和客户端登录界面；在 设置 → 面板主题 中选择", "en": "Four kinds of backdrop theme: gradients (aurora, dusk), frosted glass (frost, neon), scenery (mountains, waves) and patterns (blueprint, contours). They take their colours from the chosen palette, work in light and dark, and cover the panel, the web sign-in page and the client's sign-in. Pick one under Settings → Panel theme"},
+      {"area": "panel", "zh": "AI 回答有了随主题变化的背景：默认取主题色做柔和衬底，深色模式自动调整；还可在 设置 → 个性化 选纸张、描边卡片或无背景样式；运维中心和诊断报告也用同样的样式", "en": "AI answers sit on a background that follows the theme: a soft ground in the theme's colour by default, adjusted for dark mode, or a paper page, an accent-barred card or none under Settings → Personalisation. The ops center and diagnostic reports use the same style"},
+      {"area": "panel", "zh": "AI 回答可以点 👍 / 👎 评价，没帮上忙时可写一句哪里不对；用量与预算里按模型统计好评率并列出最近没帮上忙的回答", "en": "Rate AI answers with 👍 or 👎 and say what was wrong when one did not help; Usage and budget shows each model's helpful share and the latest unhelpful answers"},
+      {"area": "panel", "zh": "AI 对话的最后一个提问可以编辑后重新发送，替换原来的提问和回答，不会留下两份", "en": "Edit the last question in an AI conversation and send it again; it replaces the original question and answer instead of leaving both"},
+      {"area": "agent", "zh": "Agent 升级页在有新版本时直接提示可升级的主机数和这次 Agent 的更新内容，一键展开并选中所有可升级主机", "en": "The Agent upgrade page says when a new version is out, how many hosts can take it and what changed in the Agent, and one click opens it with every upgradable host selected"}
+    ]
+  },
+  {
     "release": 347,
     "date": "2026-11-09",
     "items": [

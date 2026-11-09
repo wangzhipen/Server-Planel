@@ -525,3 +525,51 @@ func TestStreamReplayWithSameRequestIDDoesNotRegenerateCompletedAnswer(t *testin
 		t.Fatalf("messages=%#v err=%v", messages, err)
 	}
 }
+
+// An edited last question replaces its turn; an edit of an older question
+// (no longer the last) leaves the conversation as it is and adds the turn.
+func TestStreamEditedQuestionReplacesTheLastTurn(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		writer.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(writer, "data: {\"choices\":[{\"delta\":{\"content\":\"answer\"}}]}\n\ndata: [DONE]\n\n")
+	}))
+	defer upstream.Close()
+	service := NewService(streamTestDB(t), Config{ProviderID: "test", BaseURL: upstream.URL, Model: "test-model", APIKey: "key", AllowHTTP: true, AllowPrivate: true, HTTPClient: upstream.Client()})
+	ctx := context.Background()
+	conversation, err := service.CreateConversation(ctx, "user-1", "edit fixture", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask := func(requestID, question, replace string, history ...ChatMessage) {
+		t.Helper()
+		var output strings.Builder
+		request := ChatRequest{RequestID: requestID, ProviderID: "test", Model: "test-model", ConversationID: conversation.ID, ReplaceQuestion: replace, Messages: append(history, ChatMessage{Role: "user", Content: question})}
+		if err := service.Stream(ctx, "user-1", request, &output); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	questions := func() []string {
+		messages, err := service.Messages(ctx, "user-1", conversation.ID, 20, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, message := range messages {
+			if message.Role == "user" {
+				out = append(out, message.Content)
+			}
+		}
+		return out
+	}
+	ask("r1", "first", "")
+	ask("r2", "secnd", "", ChatMessage{Role: "user", Content: "first"}, ChatMessage{Role: "assistant", Content: "answer"})
+	ask("r3", "second", "secnd", ChatMessage{Role: "user", Content: "first"}, ChatMessage{Role: "assistant", Content: "answer"})
+	if got := strings.Join(questions(), ","); got != "first,second" {
+		t.Fatalf("after editing the last question: %s", got)
+	}
+	ask("r4", "third", "first", ChatMessage{Role: "user", Content: "first"}, ChatMessage{Role: "assistant", Content: "answer"})
+	if got := strings.Join(questions(), ","); got != "first,second,third" {
+		t.Fatalf("an older question must not be dropped: %s", got)
+	}
+}

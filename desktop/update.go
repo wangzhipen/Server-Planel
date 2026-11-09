@@ -34,6 +34,10 @@ const (
 	betaExeName   = "ServerPanel-beta.exe"
 	// How long a new version gets to show its interface before it is taken back.
 	updateProofTime = 90 * time.Second
+	// The regular check, and the least time between two checks prompted by
+	// coming back to the window.
+	updateCheckEvery = 3 * time.Minute
+	updateCheckGap   = time.Minute
 )
 
 // UpdateInfo is /desktop/update.json on the panel.
@@ -72,6 +76,10 @@ type Updater struct {
 	// failedDownload: the last failure was the download, not the check.
 	failedDownload bool
 	kick           chan struct{}
+	// lastCheck is when the last check began; announced is the last version
+	// the tray said was available, so each is announced once.
+	lastCheck time.Time
+	announced string
 }
 
 func newUpdater() *Updater { return &Updater{state: "idle", kick: make(chan struct{}, 1)} }
@@ -83,6 +91,13 @@ func (u *Updater) readyVersion() string {
 		return u.target
 	}
 	return ""
+}
+
+// snapshot is the state and the version it is about, for the tray menu.
+func (u *Updater) snapshot() (string, string) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.state, u.target
 }
 
 func (u *Updater) status() map[string]any {
@@ -120,13 +135,8 @@ func (u *Updater) start() {
 		for {
 			u.check()
 			// Often enough that a panel release reaches the client within
-			// minutes; a failed check is usually a passing network problem.
-			wait := 10 * time.Minute
-			u.mu.Lock()
-			if u.state == "failed" {
-				wait = 5 * time.Minute
-			}
-			u.mu.Unlock()
+			// minutes even when nothing else prompts a check (see checkSoon).
+			wait := updateCheckEvery
 			select {
 			case <-u.kick:
 			case <-time.After(wait):
@@ -140,6 +150,29 @@ func (u *Updater) checkNow() {
 	case u.kick <- struct{}{}:
 	default:
 	}
+}
+
+// checkSoon checks now unless one ran a moment ago: the window coming to
+// the front, the network changing or the panel answering again after a gap
+// (a panel release restarts it) are when a new version is most likely.
+func (u *Updater) checkSoon() {
+	u.mu.Lock()
+	recent := time.Since(u.lastCheck) < updateCheckGap
+	u.mu.Unlock()
+	if !recent {
+		u.checkNow()
+	}
+}
+
+// shouldAnnounce says whether version is new to the tray, and remembers it.
+func (u *Updater) shouldAnnounce(version string) bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if version == "" || version == u.announced {
+		return false
+	}
+	u.announced = version
+	return true
 }
 
 func (u *Updater) check() {
@@ -157,6 +190,7 @@ func (u *Updater) check() {
 		return
 	}
 	u.mu.Lock()
+	u.lastCheck = time.Now()
 	busy := u.state == "ready" || u.state == "downloading"
 	offered := u.state == "available"
 	u.mu.Unlock()
@@ -190,6 +224,14 @@ func (u *Updater) check() {
 	u.info, u.notes, u.failedDownload = info, notes, false
 	u.mu.Unlock()
 	u.set("available", info.Version)
+	if u.shouldAnnounce(info.Version) {
+		ui(func() {
+			if app != nil && app.tray != nil {
+				app.tray.clickPath, app.tray.clickWindow = updateClickPath, nil
+				app.tray.balloon("Server Panel", fmt.Sprintf(app.t("客户端有新版本 %s，打开窗口可查看更新内容并一键更新，不用退出重开。", "Client version %s is available: open the window to see what changed and update in one click, without quitting."), info.Version), niifInfo)
+			}
+		})
+	}
 }
 
 // download fetches the version on offer and, once it verifies, switches to

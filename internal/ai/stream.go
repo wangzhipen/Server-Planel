@@ -376,6 +376,10 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 			// A regenerated answer replaces the previous one instead of
 			// leaving two copies of the turn for the transcript to guess at.
 			dropLastTurn(persistCtx, s.db, userID, input.ConversationID, lastUserMessage.Content)
+		} else if input.ReplaceQuestion != "" {
+			// An edited question replaces the turn it was edited from; only
+			// when that is still the last one, so nothing else is lost.
+			dropLastTurn(persistCtx, s.db, userID, input.ConversationID, input.ReplaceQuestion)
 		}
 		_, inserted, persistErr := s.addMessageOnce(persistCtx, userID, input.ConversationID, Message{ID: requestMessageID(userID, input.ConversationID, input.RequestID, "user"), Role: "user", Content: lastUserMessage.Content, Images: input.Images, Model: model, ProviderID: providerID, HostID: input.HostID, ContextType: input.ContextType})
 		cancel()

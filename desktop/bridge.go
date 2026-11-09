@@ -135,6 +135,7 @@ func (w *Window) onMessage(message, source string) {
 		Remember  bool       `json:"remember"`
 		Dark      bool       `json:"dark"`
 		RGB       []uint8    `json:"rgb"`
+		Look      *Look      `json:"look"`
 		X         float64    `json:"x"`
 		Y         float64    `json:"y"`
 		Hosts     []trayHost `json:"hosts"`
@@ -215,7 +216,11 @@ func (w *Window) onMessage(message, source string) {
 		w.quitAll = false
 	case "theme":
 		if len(m.RGB) == 3 {
-			a.setTheme(Theme{Dark: m.Dark, BgRGB: [3]uint8{m.RGB[0], m.RGB[1], m.RGB[2]}})
+			look := a.config.Theme.Look
+			if m.Look != nil {
+				look = m.Look.clean()
+			}
+			a.setTheme(Theme{Dark: m.Dark, BgRGB: [3]uint8{m.RGB[0], m.RGB[1], m.RGB[2]}, Look: look})
 		}
 	case "lang":
 		if m.Lang != "" && m.Lang != a.config.Lang {
@@ -455,6 +460,8 @@ func (a *App) setTheme(theme Theme) {
 		return
 	}
 	a.config.Theme = theme
+	look := theme.Look
+	clientLook.Store(&look)
 	a.config.save()
 	if a.bgBrush != 0 {
 		procDeleteObject.Call(a.bgBrush)

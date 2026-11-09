@@ -57,6 +57,7 @@ func (a *App) reconnectAll(reason string) {
 	for _, window := range a.order {
 		window.emit(map[string]any{"t": "resume"})
 	}
+	a.updater.checkSoon()
 }
 
 // forgetConnections closes the idle ones and starts the failure count over:

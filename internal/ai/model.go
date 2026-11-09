@@ -80,6 +80,9 @@ type ChatRequest struct {
 	// Regenerate replaces the conversation's last turn when it asked the
 	// same question.
 	Regenerate bool `json:"regenerate,omitempty"`
+	// ReplaceQuestion is the text of the conversation's last question when
+	// it was edited: that turn is dropped and the edited one asked instead.
+	ReplaceQuestion string `json:"replaceQuestion,omitempty"`
 	// Autonomy "auto" runs L2 changes without a card; L3 always waits for the
 	// user. Empty means every change is confirmed.
 	Autonomy string `json:"autonomy,omitempty"`

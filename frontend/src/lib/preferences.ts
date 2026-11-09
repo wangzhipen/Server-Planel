@@ -10,6 +10,10 @@ export type Preferences = {
   palette: PaletteName | "";
   /** "auto" uses the theme's own accent. */
   accent: AccentName | "auto";
+  /** A picture behind the panel and the sign-in screens; "" is the plain page colour. */
+  backdrop: BackdropName | "";
+  /** How AI answers are set off from the page. */
+  aiAnswer: AIAnswerStyle;
   fontScale: "sm" | "md" | "lg";
   density: "comfortable" | "compact";
   reduceMotion: boolean;
@@ -29,6 +33,38 @@ export type Preferences = {
 export type AccentName = "sage" | "blue" | "indigo" | "teal" | "amber" | "rose" | "slate";
 
 export type PaletteName = "stone" | "ocean" | "graphite" | "sakura" | "forest";
+
+export type BackdropKind = "gradient" | "glass" | "scenery" | "pattern";
+export type BackdropName = "aurora" | "dusk" | "frost" | "neon" | "mountains" | "waves" | "blueprint" | "topo";
+
+/** The four kinds of backdrop theme (styles/backdrops.css), in gallery order. */
+export const backdropKinds: Record<BackdropKind, { label: [string, string]; description: [string, string] }> = {
+  gradient: { label: ["流光渐变", "Gradients"], description: ["柔和的多色光晕，安静不抢眼", "Soft glows of several colours, calm and quiet"] },
+  glass: { label: ["毛玻璃", "Frosted glass"], description: ["半透明卡片浮在色彩之上，更有层次", "Translucent cards floating over colour"] },
+  scenery: { label: ["风景插画", "Scenery"], description: ["远山、海浪的剪影，像一扇窗", "Silhouettes of hills and waves, like a window"] },
+  pattern: { label: ["几何纹理", "Patterns"], description: ["网格与等高线，工程感十足", "Grids and contour lines, an engineer's desk"] },
+};
+
+export const backdrops: Record<BackdropName, { kind: BackdropKind; label: [string, string] }> = {
+  aurora: { kind: "gradient", label: ["极光", "Aurora"] },
+  dusk: { kind: "gradient", label: ["暮色", "Dusk"] },
+  frost: { kind: "glass", label: ["冰晶", "Frost"] },
+  neon: { kind: "glass", label: ["霓虹", "Neon"] },
+  mountains: { kind: "scenery", label: ["远山", "Mountains"] },
+  waves: { kind: "scenery", label: ["海浪", "Waves"] },
+  blueprint: { kind: "pattern", label: ["蓝图", "Blueprint"] },
+  topo: { kind: "pattern", label: ["等高线", "Contours"] },
+};
+
+export type AIAnswerStyle = "tinted" | "paper" | "outline" | "plain";
+
+/** AI answer surfaces (index.css .ai-answer[data-ai-answer]). */
+export const aiAnswerStyles: Record<AIAnswerStyle, { label: [string, string]; description: [string, string] }> = {
+  tinted: { label: ["主题色衬底", "Tinted"], description: ["随主题色变化的柔和底色（默认）", "A soft ground in the theme's colour (default)"] },
+  paper: { label: ["纸张", "Paper"], description: ["暖色纸面，适合长时间阅读", "A warm page, easy on long reads"] },
+  outline: { label: ["描边卡片", "Card"], description: ["卡片底色加左侧色条", "Card colour with an accent bar"] },
+  plain: { label: ["无背景", "Plain"], description: ["直接写在页面上", "Straight on the page"] },
+};
 
 /** The panel themes (index.css :root[data-palette]); swatches are page, card, accent, text. */
 export const palettes: Record<PaletteName, { label: [string, string]; description: [string, string]; light: [string, string, string, string]; dark: [string, string, string, string] }> = {
@@ -76,6 +112,8 @@ export const accents: Record<AccentName, { label: [string, string]; light: strin
 export const defaultPreferences: Preferences = {
   palette: "",
   accent: "auto",
+  backdrop: "",
+  aiAnswer: "tinted",
   fontScale: "md",
   density: "comfortable",
   reduceMotion: false,
@@ -103,6 +141,8 @@ export function loadPreferences(): Preferences {
     if (!("palette" in stored) && merged.accent === "sage") merged.accent = "auto";
     if (merged.accent !== "auto" && !(merged.accent in accents)) merged.accent = "auto";
     if (merged.palette && !(merged.palette in palettes)) merged.palette = "";
+    if (merged.backdrop && !(merged.backdrop in backdrops)) merged.backdrop = "";
+    if (!(merged.aiAnswer in aiAnswerStyles)) merged.aiAnswer = "tinted";
     if (!["sm", "md", "lg"].includes(merged.fontScale)) merged.fontScale = "md";
     if (!["comfortable", "compact"].includes(merged.density)) merged.density = "comfortable";
     merged.idleLogoutMinutes = Math.max(0, Math.min(1440, Math.round(Number(merged.idleLogoutMinutes) || 0)));
@@ -125,6 +165,28 @@ export function savePreferences(next: Preferences) {
   window.dispatchEvent(new CustomEvent(changeEvent, { detail: next }));
 }
 
+/** The look the desktop client carries between panels (desktop/config.go Look). */
+export type ClientLook = { palette?: string; backdrop?: string; aiAnswer?: string };
+
+export function lookOf(value: Preferences): ClientLook {
+  return { palette: value.palette, backdrop: value.backdrop, aiAnswer: value.aiAnswer };
+}
+
+/** Takes the client's look as this page's own, before the first paint; the
+ * values are checked like any stored preference. */
+export function adoptLook(look: ClientLook | undefined) {
+  if (!look) return;
+  const current = loadPreferences();
+  const next = { ...current, palette: look.palette || "", backdrop: look.backdrop || "", aiAnswer: look.aiAnswer || "tinted" } as Preferences;
+  if (next.palette === current.palette && next.backdrop === current.backdrop && next.aiAnswer === current.aiAnswer) return;
+  try {
+    window.localStorage.setItem(storageKey, JSON.stringify(next));
+  } catch {
+    /* Preference storage is optional (private windows). */
+  }
+  cached = null;
+}
+
 /** Pushes the visual preferences onto the document. */
 export function applyPreferences(value: Preferences = loadPreferences()) {
   if (typeof document === "undefined") return;
@@ -138,6 +200,15 @@ export function applyPreferences(value: Preferences = loadPreferences()) {
   const palette = value.palette || panelPalette();
   if (palette === "stone") delete root.dataset.palette;
   else root.dataset.palette = palette;
+  const backdrop = value.backdrop ? backdrops[value.backdrop] : undefined;
+  if (backdrop) {
+    root.dataset.backdrop = value.backdrop;
+    root.dataset.backdropKind = backdrop.kind;
+  } else {
+    delete root.dataset.backdrop;
+    delete root.dataset.backdropKind;
+  }
+  root.dataset.aiAnswer = value.aiAnswer;
   const rules: string[] = [];
   if (value.accent !== "auto" && accents[value.accent]) {
     const accent = accents[value.accent];

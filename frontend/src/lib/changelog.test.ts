@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { notesBetween, releaseOf, type ChangelogEntry } from "./changelog";
-import { sortNoteItems } from "@/desktop/update-dialog";
+import { shouldPromptUpdate, sortNoteItems } from "@/desktop/update-dialog";
 
 const entries: ChangelogEntry[] = [
   { release: 327, date: "d", items: [{ area: "panel", zh: "a", en: "a" }, { area: "client", zh: "b", en: "b" }] },
@@ -25,5 +25,16 @@ describe("changelog", () => {
 
   it("lists the client's own changes first", () => {
     expect(sortNoteItems(entries[0]).map((item) => item.area)).toEqual(["client", "panel"]);
+  });
+});
+
+describe("new client version prompt", () => {
+  it("opens once for each version on offer", () => {
+    expect(shouldPromptUpdate("available", "2.0.348", null)).toBe(true);
+    expect(shouldPromptUpdate("available", "2.0.348", "2.0.348")).toBe(false);
+    expect(shouldPromptUpdate("available", "2.0.349", "2.0.348")).toBe(true);
+    expect(shouldPromptUpdate("latest", "2.0.348", null)).toBe(false);
+    expect(shouldPromptUpdate("downloading", "2.0.348", null)).toBe(false);
+    expect(shouldPromptUpdate("available", "", null)).toBe(false);
   });
 });

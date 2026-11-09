@@ -435,3 +435,41 @@ func (s *Service) TestReasoningCapabilities(ctx context.Context, actor hosts.Use
 	s.recordProviderAudit(ctx, actor, "provider.reasoning.test", provider, outcome, "AI reasoning parameter capability probe")
 	return report, err
 }
+
+// feedbackEngine is the engine's answer ratings, when it has them.
+type feedbackEngine interface {
+	SetAnswerFeedback(ctx context.Context, userID, conversationID, messageID, requestID, rating, note string) (core.AnswerFeedback, error)
+	ConversationFeedback(ctx context.Context, userID, conversationID string) (map[string]string, error)
+	AnswerFeedbackStats(ctx context.Context, userID string, since time.Time) (core.FeedbackStats, error)
+}
+
+// RateAnswer marks one of the actor's answers helpful ("up") or not ("down");
+// an empty rating takes it back.
+func (s *Service) RateAnswer(ctx context.Context, actor hosts.User, conversationID, messageID, requestID, rating, note string) (core.AnswerFeedback, error) {
+	engine, ok := s.engine.(feedbackEngine)
+	if s == nil || !ok {
+		return core.AnswerFeedback{}, core.ErrUnavailable
+	}
+	return engine.SetAnswerFeedback(ctx, actor.ID, conversationID, messageID, requestID, rating, note)
+}
+
+// AnswerRatings is the actor's ratings in one conversation, by message.
+func (s *Service) AnswerRatings(ctx context.Context, actor hosts.User, conversationID string) (map[string]string, error) {
+	engine, ok := s.engine.(feedbackEngine)
+	if s == nil || !ok {
+		return map[string]string{}, nil
+	}
+	return engine.ConversationFeedback(ctx, actor.ID, conversationID)
+}
+
+// AnswerRatingStats sums the actor's ratings over the last days.
+func (s *Service) AnswerRatingStats(ctx context.Context, actor hosts.User, days int) (core.FeedbackStats, error) {
+	engine, ok := s.engine.(feedbackEngine)
+	if s == nil || !ok {
+		return core.FeedbackStats{Models: []core.ModelFeedback{}, Recent: []core.AnswerFeedback{}}, nil
+	}
+	if days <= 0 || days > 365 {
+		days = 30
+	}
+	return engine.AnswerFeedbackStats(ctx, actor.ID, time.Now().AddDate(0, 0, -days))
+}

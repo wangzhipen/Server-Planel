@@ -29,6 +29,8 @@ declare global {
       session?: boolean;
       capabilities?: { clipboardFiles?: boolean };
       panel?: { id: string; name: string; url: string };
+      /** The palette, backdrop and AI answer style chosen last in any panel. */
+      look?: { palette?: string; backdrop?: string; aiAnswer?: string };
     };
   }
 }

@@ -154,7 +154,7 @@ function AutomationTab({ providers, onAsk }: { providers: Array<Record<string, u
           <div className="max-h-96 overflow-y-auto rounded-lg border bg-muted/20 p-3">
             <p className="mb-2 text-sm font-medium">{reportTitle(lastReport, tx)} {lastReport.status === "failed" && <Badge variant="danger">{tx("失败", "Failed")}</Badge>}</p>
             {lastReport.error ? <p className="text-sm text-destructive">{lastReport.error}</p> : null}
-            <AIMessageContent content={lastReport.content || ""} />
+            <div className="ai-answer"><AIMessageContent content={lastReport.content || ""} /></div>
           </div>
         )}
       </section>
@@ -289,7 +289,7 @@ function ReportsTab({ initialKind = "" }: { initialKind?: string }) {
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-card px-4 py-3">
                 {selected.error && <p className="mb-3 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{selected.error}</p>}
-                <AIMessageContent content={selected.content || ""} />
+                <div className="ai-answer"><AIMessageContent content={selected.content || ""} /></div>
                 <ReportFeedback key={selected.id} report={selected} onSaved={() => reports.reload()} />
               </div>
             </>

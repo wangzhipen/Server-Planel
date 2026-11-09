@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { desktopPost } from "@/lib/desktop";
+import { loadPreferences, lookOf } from "@/lib/preferences";
 
 // The line to the program around the interface: what it does for the page goes
 // out through desktopPost, what it knows and tells comes in through __spNative.
@@ -109,21 +110,34 @@ export function useNativeEvent(type: string, handler: (event: NativeEvent) => vo
   });
 }
 
-/** Tells the program what the page looks like, so the window paints to match. */
+/** The page's base colour: the body's, or the page's under a backdrop theme,
+ * where the body is see-through. */
+export function pageColour(body: string, page: string): number[] | null {
+  for (const value of [body, page]) {
+    const parts = value.match(/\d+(\.\d+)?/g);
+    if (!parts || parts.length < 3) continue;
+    if (parts.length >= 4 && Number(parts[3]) === 0) continue;
+    return parts.slice(0, 3).map((part) => Math.round(Number(part)));
+  }
+  return null;
+}
+
+/** Tells the program what the page looks like, so the window paints to match
+ * and every other page of the client takes the same look. */
 export function reportTheme() {
   let last = "";
   const send = () => {
     if (!document.body) return;
-    const parts = getComputedStyle(document.body).backgroundColor.match(/\d+(\.\d+)?/g);
-    if (!parts || parts.length < 3) return;
-    const rgb = parts.slice(0, 3).map((part) => Math.round(Number(part)));
-    const text = rgb.join(",");
+    const rgb = pageColour(getComputedStyle(document.body).backgroundColor, getComputedStyle(document.documentElement).backgroundColor);
+    if (!rgb) return;
+    const look = lookOf(loadPreferences());
+    const text = JSON.stringify([rgb, look]);
     if (text === last) return;
     last = text;
-    desktopPost({ t: "theme", rgb, dark: document.documentElement.classList.contains("dark") });
+    desktopPost({ t: "theme", rgb, dark: document.documentElement.classList.contains("dark"), look });
   };
   send();
-  new MutationObserver(send).observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style", "data-palette", "data-theme"] });
+  new MutationObserver(send).observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style", "data-palette", "data-theme", "data-backdrop", "data-ai-answer"] });
 }
 
 export function isTerminalTarget(target: EventTarget | null) {

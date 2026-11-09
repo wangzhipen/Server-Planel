@@ -429,7 +429,7 @@ export function DiagnosticPage({
                 <Button size="sm" onClick={handOff}><Wrench className="h-3.5 w-3.5" />{tx("交给 AI 助手处理", "Hand over to the assistant")}</Button>
               </div>
             )}
-            {report ? <AIMessageContent content={report} /> : running ? <p className="text-sm text-muted-foreground">{tx("正在收集证据，报告会在这里实时出现…", "Collecting evidence; the report will appear here as it is written…")}</p> : null}
+            {report ? <div className={cn("ai-answer", running && "ai-streaming")}><AIMessageContent content={report} /></div> : running ? <p className="text-sm text-muted-foreground">{tx("正在收集证据，报告会在这里实时出现…", "Collecting evidence; the report will appear here as it is written…")}</p> : null}
           </CardContent>
         </Card>
       )}

@@ -66,6 +66,22 @@ routes:
     path: /api/v8/ai/conversations/{conversationId}/compression
     response: V8AICompression
     permission: authenticated
+  - name: ai.conversation.ratings
+    method: GET
+    path: /api/v8/ai/conversations/{conversationId}/ratings
+    response: V8AIAnswerRatings
+    permission: authenticated
+  - name: ai.conversation.rate
+    method: POST
+    path: /api/v8/ai/conversations/{conversationId}/ratings
+    request: V8AIRateAnswer
+    response: V8AIRateAnswerResult
+    permission: authenticated
+  - name: ai.ratings.stats
+    method: GET
+    path: /api/v8/ai/ratings
+    response: V8AIRatingStats
+    permission: authenticated
   - name: ai.memory.list
     method: GET
     path: /api/v8/ai/memory
@@ -491,6 +507,24 @@ schema:
       memory: boolean?
       autonomy: string?
       confirmActions: object[]?
+  V8AIAnswerRatings:
+    fields:
+      success: boolean
+      ratings: object
+  V8AIRateAnswer:
+    fields:
+      messageId: string?
+      requestId: string?
+      rating: string
+      note: string?
+  V8AIRateAnswerResult:
+    fields:
+      success: boolean
+      rating: object?
+  V8AIRatingStats:
+    fields:
+      success: boolean
+      stats: object
   V8AIRuns:
     fields:
       success: boolean

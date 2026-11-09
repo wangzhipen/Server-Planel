@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unicode"
 )
 
@@ -44,7 +45,41 @@ type Panel struct {
 type Theme struct {
 	Dark  bool     `json:"dark"`
 	BgRGB [3]uint8 `json:"bgRGB"`
+	Look  Look     `json:"look"`
 }
+
+// Look is the palette, backdrop and AI answer style last chosen in any
+// panel. Each panel's pages keep their preferences on their own local port,
+// so the client hands its look to every page as it loads: the connect
+// screen, a panel's sign-in and a panel opened for the first time look the
+// same as the rest.
+type Look struct {
+	Palette  string `json:"palette,omitempty"`
+	Backdrop string `json:"backdrop,omitempty"`
+	AIAnswer string `json:"aiAnswer,omitempty"`
+	// Set is false until a page has reported a look, so a new install
+	// leaves the pages' own preferences alone.
+	Set bool `json:"set,omitempty"`
+}
+
+// clean keeps the look to short plain names; the page checks them again.
+func (l Look) clean() Look {
+	name := func(value string) string {
+		if len(value) > 32 {
+			return ""
+		}
+		for _, r := range value {
+			if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' {
+				return ""
+			}
+		}
+		return value
+	}
+	return Look{Palette: name(l.Palette), Backdrop: name(l.Backdrop), AIAnswer: name(l.AIAnswer), Set: true}
+}
+
+// clientLook is the look the gateways hand to pages, read off the UI thread.
+var clientLook atomic.Pointer[Look]
 
 // DetachedWindow is a page moved to a window of its own, which comes back after a restart.
 type DetachedWindow struct {
@@ -177,6 +212,11 @@ func loadConfig() *Config {
 	if config.Theme.BgRGB == ([3]uint8{}) {
 		config.Theme = lightTheme()
 	}
+	if config.Theme.Look.Set {
+		config.Theme.Look = config.Theme.Look.clean()
+	}
+	look := config.Theme.Look
+	clientLook.Store(&look)
 	return config
 }
 

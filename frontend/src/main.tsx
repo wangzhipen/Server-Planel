@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "@/app/app";
 import { loadLanguage, storedLanguage } from "@/i18n";
 import "@/styles/index.css";
+import "@/styles/backdrops.css";
 import { applyPreferences } from "@/lib/preferences";
 import { installSlowRequestTracking } from "@/lib/slow-requests";
 

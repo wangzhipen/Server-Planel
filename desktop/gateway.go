@@ -65,7 +65,10 @@ type Gateway struct {
 	proxy      *httputil.ReverseProxy
 	// onDown is told when the panel stops answering at the address in use:
 	// after missedChecksToMove checks in a row, so a slow network doesn't move it.
-	onDown   func()
+	onDown func()
+	// onBack is told when the panel answers again after missing a check:
+	// often a panel release, which brings a new client version with it.
+	onBack   func()
 	missed   atomic.Int32
 	server   *http.Server
 	listener net.Listener
@@ -489,7 +492,9 @@ func (g *Gateway) checkPanel() *panelCheck {
 			response.Body.Close()
 			check.result["online"] = response.StatusCode < 500
 			check.result["latencyMs"] = time.Since(started).Milliseconds()
-			g.missed.Store(0)
+			if g.missed.Swap(0) > 0 && g.onBack != nil {
+				g.onBack()
+			}
 		} else if isCertError(err) {
 			check.result["code"] = "certificate"
 		} else if g.missed.Add(1) >= missedChecksToMove && g.onDown != nil {
@@ -609,6 +614,9 @@ func (g *Gateway) serveBoot(writer http.ResponseWriter) {
 	boot := map[string]any{"version": Version, "platform": "windows", "session": g.hasSession(), "capabilities": map[string]bool{"clipboardFiles": true}}
 	if g.hasPanel {
 		boot["panel"] = map[string]string{"id": g.panel.ID, "name": g.panel.Name, "url": g.route.Load().url}
+	}
+	if look := clientLook.Load(); look != nil && look.Set {
+		boot["look"] = look
 	}
 	raw, _ := json.Marshal(boot)
 	fmt.Fprintf(writer, `window.__SP_DESKTOP__=Object.assign(%s,{windowId:window.__SP_WINDOW_ID__||"main"});

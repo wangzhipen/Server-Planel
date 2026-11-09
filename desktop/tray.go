@@ -107,6 +107,7 @@ const (
 	trayMuteMorning
 	trayUnmute
 	trayLock
+	trayUpdate
 )
 
 // Each host in the menu has a run of command IDs, one per action.
@@ -388,6 +389,9 @@ func (a *App) flashIfAway(w *Window) {
 	}
 }
 
+// updateClickPath marks the new-version notice, which has no page to open.
+const updateClickPath = "#update"
+
 func (t *Tray) onEvent(event uint32) {
 	switch event {
 	case wmLButtonUp:
@@ -400,6 +404,10 @@ func (t *Tray) onEvent(event uint32) {
 			}
 		} else {
 			app.showMain()
+			// The new-version notice opens what changed, ready to update.
+			if window := app.primary(); window != nil && t.clickPath == updateClickPath {
+				window.emit(map[string]any{"t": "openUpdate"})
+			}
 		}
 	case wmRButtonUp:
 		t.showMenu()
@@ -466,6 +474,16 @@ func (t *Tray) showMenu() {
 		add(trayLock, app.t("锁定客户端", "Lock the client"))
 	}
 	procAppendMenuW.Call(menu, mfSeparator, 0, 0)
+	switch state, target := app.updater.snapshot(); state {
+	case "available":
+		add(trayUpdate, fmt.Sprintf(app.t("更新到 %s（查看更新内容）…", "Update to %s (see what changed)…"), target))
+	case "downloading", "ready":
+		procAppendMenuW.Call(menu, mfString|mfGrayed, trayUpdate, up(fmt.Sprintf(app.t("正在更新到 %s…", "Updating to %s…"), target)))
+	case "checking":
+		procAppendMenuW.Call(menu, mfString|mfGrayed, trayUpdate, up(app.t("正在检查更新…", "Checking for updates…")))
+	default:
+		add(trayUpdate, fmt.Sprintf(app.t("检查更新（当前 %s）", "Check for updates (now %s)"), Version))
+	}
 	add(traySettings, app.t("客户端设置", "Client settings"))
 	add(trayQuit, app.t("退出", "Quit"))
 	var cursor point
@@ -506,6 +524,15 @@ func (t *Tray) showMenu() {
 		app.muteFor(0)
 	case trayLock:
 		app.lock("tray")
+	case trayUpdate:
+		if state, _ := app.updater.snapshot(); state == "available" {
+			app.showMain()
+			if window := app.primary(); window != nil {
+				window.emit(map[string]any{"t": "openUpdate"})
+			}
+		} else {
+			app.updater.checkNow()
+		}
 	case traySettings:
 		app.showMain()
 		if window := app.primary(); window != nil {

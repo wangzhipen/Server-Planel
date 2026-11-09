@@ -3,8 +3,9 @@ import { createRoot } from "react-dom/client";
 import { App } from "@/app/app";
 import { I18nProvider, loadLanguage, storedLanguage } from "@/i18n";
 import "@/styles/index.css";
+import "@/styles/backdrops.css";
 import "@/desktop/desktop.css";
-import { applyPreferences } from "@/lib/preferences";
+import { adoptLook, applyPreferences } from "@/lib/preferences";
 import { installSlowRequestTracking } from "@/lib/slow-requests";
 import { ThemeProvider } from "@/themes/theme-provider";
 import { ConnectView } from "@/desktop/connect-view";
@@ -13,6 +14,7 @@ import { connectNative, reportTheme } from "@/desktop/native";
 import { NotificationCard } from "@/desktop/notification-card";
 import { MiniMonitor } from "@/desktop/mini-monitor";
 
+adoptLook(window.__SP_DESKTOP__?.look);
 applyPreferences();
 installSlowRequestTracking();
 

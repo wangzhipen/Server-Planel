@@ -43,6 +43,19 @@ html[data-desktop] [data-testid="ai-floating-launcher"] { display: none; }
   color: hsl(var(--foreground));
 }
 
+/* With a backdrop theme the window's frame lets it through (see index.css). */
+html[data-backdrop] .dt-shell { background: transparent; }
+html[data-backdrop] .dt-titlebar,
+html[data-backdrop] .dt-rail { background: hsl(var(--rail) / 0.7); }
+html[data-backdrop] .dt-tree { background: hsl(var(--card) / 0.4); }
+html[data-backdrop] .dt-tab-active,
+html[data-backdrop] .dt-tab-active:hover { background: hsl(var(--background) / 0.55); box-shadow: none; }
+html[data-backdrop] .dt-statusbar { background: hsl(var(--rail) / 0.7); }
+html[data-backdrop] .dt-auth-side { background: hsl(var(--background) / 0.28); }
+html[data-backdrop] .dt-auth-side::before { display: none; }
+html[data-backdrop] .dt-auth-main > .dt-card { padding: 26px 28px; border: 1px solid hsl(var(--border) / 0.7); border-radius: 16px; background: hsl(var(--card) / var(--bd-card)); box-shadow: 0 16px 40px -20px hsl(var(--foreground) / 0.35); }
+html[data-backdrop] .dt-card { background: hsl(var(--card) / var(--bd-card)); }
+
 /* ---- title bar ---- */
 
 .dt-titlebar {

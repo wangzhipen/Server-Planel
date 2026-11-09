@@ -68,6 +68,39 @@ export function AgentReleaseNotes({ from, to, compact }: { from: string[]; to: s
   );
 }
 
+/** The Agent changes between the oldest of these versions and the panel's, newest first. */
+export function agentChanges(changelog: Parameters<typeof notesBetween>[0], from: string[], to: string) {
+  const oldest = Math.min(...from.map(releaseOf).filter((value) => value > 0));
+  const target = releaseOf(to);
+  if (!target || !Number.isFinite(oldest) || oldest >= target) return [];
+  return notesBetween(changelog, oldest, target, "agent")
+    .sort((a, b) => b.release - a.release)
+    .flatMap((note) => note.items.map((item) => ({ release: note.release, zh: item.zh, en: item.en })));
+}
+
+/**
+ * Shown even while the card is folded: there is a newer Agent, what it
+ * changes, and one click to review and upgrade.
+ */
+function UpgradeCallout({ from, to, count, onReview }: { from: string[]; to: string; count: number; onReview: () => void }) {
+  const { tx } = useI18n();
+  const changelog = useChangelog(Boolean(to));
+  const changes = agentChanges(changelog.data || [], from, to);
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
+      <div className="min-w-0 flex-1">
+        <p className="font-medium">{tx("有新版本 Agent {v}，{n} 台主机可以升级", "Agent {v} is available for {n} hosts", { v: friendlyVersion(to), n: count })}</p>
+        <p className="mt-0.5 truncate text-xs text-muted-foreground">
+          {changes.length
+            ? tx("{n} 项改动：{first}", "{n} changes: {first}", { n: changes.length, first: localize(changes[0].zh, changes[0].en) })
+            : changelog.data ? tx("Agent 本身没有功能变化，升级让它与面板版本一致。", "The Agent itself has no changes; upgrading brings it level with the panel.") : ""}
+        </p>
+      </div>
+      <Button size="sm" onClick={onReview}><ArrowUpCircle className="h-4 w-4" />{tx("查看更新内容并升级", "Review and upgrade")}</Button>
+    </div>
+  );
+}
+
 function ConfirmUpgrade({ open, names, version, from, busy, onCancel, onConfirm }: { open: boolean; names: string[]; version: string; from: string[]; busy: boolean; onCancel: () => void; onConfirm: () => void }) {
   const { tx } = useI18n();
   return (
@@ -146,6 +179,7 @@ export function AgentUpgradePanel() {
           <CardDescription className="min-w-0 flex-1">{tx("面板版本 {v}；{n} 台主机的 Agent 可以升级。", "Panel version {v}; {n} hosts can be upgraded.", { v: friendlyVersion(release.version), n: upgradable.length })}{failed.length > 0 && <span className="text-destructive"> {tx("其中 {n} 台上次升级失败。", "The last upgrade failed on {n}.", { n: failed.length })}</span>}</CardDescription>
           <ChevronDown className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`} />
         </button>
+        {!open && !taskId && <div className="pt-2"><UpgradeCallout from={upgradable.map((row) => row.version)} to={release.version} count={upgradable.length} onReview={() => { setUnfolded(true); setSelected(upgradable.filter((row) => !row.job).map((row) => row.hostId)); }} /></div>}
       </CardHeader>
       {open && <CardContent className="space-y-3">
         {taskId ? <TaskProgress taskId={taskId} onReplace={setTaskId} onFinished={() => versions.reload()} /> : null}

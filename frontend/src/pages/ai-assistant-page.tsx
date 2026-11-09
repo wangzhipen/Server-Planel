@@ -33,6 +33,8 @@ import {
   Shrink,
   Sparkles,
   Square,
+  ThumbsDown,
+  ThumbsUp,
   Trash2,
   Wrench,
   Undo2,
@@ -105,6 +107,10 @@ interface ChatItem {
   savedContext?: number;
   /** The request ID of a failed turn, for its trace. */
   traceId?: string;
+  /** The stored answer this text belongs to, for its rating. */
+  messageId?: string;
+  /** The turn this answer was written in, for rating it before a reload. */
+  requestId?: string;
   model?: string;
   failed?: boolean;
   /** For a stored tool card: how much of the answer had been written when it ran. */
@@ -367,6 +373,7 @@ export function transcriptFromMessages(rows: Array<Record<string, unknown>>): Ch
       items.push({ key: nextKey(), role: "user", content, images: Array.isArray(row.images) ? row.images.filter((value): value is string => typeof value === "string" && value.startsWith("data:image/")) : undefined });
     } else if (role === "assistant") {
       const model = typeof row.model === "string" ? row.model : undefined;
+      const messageId = typeof row.id === "string" && row.id ? row.id : undefined;
       // The answer is stored once; tool rows remember where in it they ran,
       // so the turn is laid out in the order it was written.
       let first = items.length;
@@ -376,12 +383,12 @@ export function transcriptFromMessages(rows: Array<Record<string, unknown>>): Ch
       for (const tool of tools) {
         const at = Math.min(Math.max(tool.offset ?? 0, cursor), content.length);
         const text = content.slice(cursor, at).trim();
-        if (text) items.push({ key: nextKey(), role: "assistant", content: text, model });
+        if (text) items.push({ key: nextKey(), role: "assistant", content: text, model, messageId });
         items.push(tool);
         cursor = at;
       }
       const rest = content.slice(cursor).trim();
-      if (rest || !tools.length) items.push({ key: nextKey(), role: "assistant", content: tools.length ? rest : content, model });
+      if (rest || !tools.length) items.push({ key: nextKey(), role: "assistant", content: tools.length ? rest : content, model, messageId });
       const last = items[items.length - 1];
       if (last?.role === "assistant" && typeof row.tokens === "number" && row.tokens > 0) last.tokens = row.tokens;
     }
@@ -931,7 +938,41 @@ function CompressionControl({ conversationId, version, busy, tx, onCompressed }:
   );
 }
 
-function AssistantMessage({ item, tx, now, last, busy, continued, turnEnd, turnText, question, onCopy, onRegenerate, onTrace }: { item: ChatItem; tx: Tx; now: number; last: boolean; busy: boolean; continued: boolean; turnEnd: boolean; turnText: string; question: string; onCopy: (text: string) => void; onRegenerate: () => void; onTrace?: (requestId: string) => void }) {
+/** The key an answer's rating is kept under: its stored ID, or its turn's. */
+export function ratingKey(item: Pick<ChatItem, "messageId" | "requestId">): string {
+  return item.messageId || (item.requestId ? `request:${item.requestId}` : "");
+}
+
+/** Helpful or not, with an optional note on what was wrong. */
+function AnswerRating({ rating, tx, onRate }: { rating?: string; tx: Tx; onRate: (rating: string, note?: string) => Promise<boolean> }) {
+  const [noting, setNoting] = useState(false);
+  const [note, setNote] = useState("");
+  const [saving, setSaving] = useState(false);
+  async function rate(next: string, text?: string) {
+    if (saving) return;
+    setSaving(true);
+    const ok = await onRate(next, text);
+    setSaving(false);
+    if (!ok) return;
+    setNoting(next === "down" && text === undefined);
+    if (text !== undefined) setNote("");
+  }
+  const button = "inline-flex h-7 w-7 items-center justify-center rounded-md hover:bg-muted hover:text-foreground disabled:opacity-50";
+  return (
+    <>
+      <button type="button" disabled={saving} aria-pressed={rating === "up"} onClick={() => void rate(rating === "up" ? "" : "up")} className={cn(button, rating === "up" && "text-primary")} title={rating === "up" ? tx("取消评价", "Take back rating") : tx("有帮助", "Helpful")}><ThumbsUp className={cn("h-3.5 w-3.5", rating === "up" && "fill-current")} /></button>
+      <button type="button" disabled={saving} aria-pressed={rating === "down"} onClick={() => void rate(rating === "down" ? "" : "down")} className={cn(button, rating === "down" && "text-destructive")} title={rating === "down" ? tx("取消评价", "Take back rating") : tx("没帮助", "Not helpful")}><ThumbsDown className={cn("h-3.5 w-3.5", rating === "down" && "fill-current")} /></button>
+      {noting && rating === "down" && (
+        <form className="flex w-full items-center gap-1.5 pt-1 sm:w-auto sm:pt-0" onSubmit={(event) => { event.preventDefault(); void rate("down", note.trim()); }}>
+          <input autoFocus value={note} maxLength={500} onChange={(event) => setNote(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") setNoting(false); }} placeholder={tx("哪里不对？（可选，回车提交）", "What was wrong? (optional, Enter to send)")} className="h-7 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-[12px] text-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring sm:w-64" />
+          <button type="button" onClick={() => setNoting(false)} className="h-7 rounded-md px-1.5 hover:bg-muted hover:text-foreground">{tx("跳过", "Skip")}</button>
+        </form>
+      )}
+    </>
+  );
+}
+
+function AssistantMessage({ item, tx, now, last, busy, continued, turnEnd, turnText, question, rating, onRate, onCopy, onRegenerate, onTrace }: { item: ChatItem; tx: Tx; now: number; last: boolean; busy: boolean; continued: boolean; turnEnd: boolean; turnText: string; question: string; rating?: string; onRate?: (rating: string, note?: string) => Promise<boolean>; onCopy: (text: string) => void; onRegenerate: () => void; onTrace?: (requestId: string) => void }) {
   const shown = displayText(item.content);
   const waiting = item.pending && !item.content && !item.reasoning;
   const firstToken = item.firstTokenAt && item.startedAt ? item.firstTokenAt - item.startedAt : undefined;
@@ -960,6 +1001,7 @@ function AssistantMessage({ item, tx, now, last, busy, continued, turnEnd, turnT
           <div className={cn("mt-1.5 flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground transition-opacity", last ? "opacity-100" : "opacity-60 group-hover:opacity-100 focus-within:opacity-100")}>
             {displayText(turnText) && <button type="button" onClick={() => onCopy(displayText(turnText))} className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 hover:bg-muted hover:text-foreground" title={tx("复制回答", "Copy answer")}><Copy className="h-3.5 w-3.5" />{tx("复制", "Copy")}</button>}
             {displayText(turnText) && question && <button type="button" onClick={() => onCopy(`${tx("提问", "Question")}：\n${question}\n\n${tx("回答", "Answer")}：\n${displayText(turnText)}`)} className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 hover:bg-muted hover:text-foreground" title={tx("复制这一轮的提问和回答", "Copy this question and its answer")}><Copy className="h-3.5 w-3.5" />{tx("复制问答", "Copy Q&A")}</button>}
+            {onRate && !item.failed && <AnswerRating rating={rating} tx={tx} onRate={onRate} />}
             {last && <button type="button" disabled={busy} onClick={onRegenerate} className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 hover:bg-muted hover:text-foreground disabled:opacity-50" title={tx("重新生成", "Regenerate")}><RotateCcw className="h-3.5 w-3.5" />{tx("重新生成", "Regenerate")}</button>}
             {(firstToken !== undefined || total !== undefined || item.model || item.tokens) && (
               <span className="ml-1 truncate">
@@ -1250,6 +1292,8 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   const [compressionVersion, setCompressionVersion] = useState(0);
   const [caseState, setCaseState] = useState<CaseState | null>(null);
   const [input, setInput] = useState("");
+  const [editingQuestion, setEditingQuestion] = useState<{ key: string; text: string } | null>(null);
+  const [ratings, setRatings] = useState<Record<string, string>>({});
   const [images, setImages] = useState<string[]>([]);
   const fileRef = useRef<HTMLInputElement | null>(null);
   // ?ops=knowledge (from the daily brief) opens that part of the AI ops center.
@@ -1538,6 +1582,8 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
       const rows = transcriptFromMessages((detail.messages || []) as Array<Record<string, unknown>>);
       itemsRef.current = rows;
       setItems(rows);
+      setEditingQuestion(null);
+      void loadRatings(id);
       if (overlay) setSidebarOpen(false);
       // Still being worked on: pick the turn up where it is.
       const run = (await running).runs?.[0];
@@ -1759,7 +1805,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
           if (!pending.content.trim() && !pending.reasoning) return [...current.slice(0, index), card, ...current.slice(index)];
           const at = Date.now();
           const sealed: ChatItem = { ...pending, pending: false, finishedAt: at, reasoningEndAt: pending.reasoning && !pending.reasoningEndAt ? at : pending.reasoningEndAt };
-          const next: ChatItem = { key: nextKey(), role: "assistant", content: "", reasoning: "", pending: true, status: "tool_running", statusAt: at, modelRound: pending.modelRound, startedAt: pending.startedAt, firstTokenAt: pending.firstTokenAt, model: pending.model };
+          const next: ChatItem = { key: nextKey(), role: "assistant", content: "", reasoning: "", pending: true, status: "tool_running", statusAt: at, modelRound: pending.modelRound, startedAt: pending.startedAt, firstTokenAt: pending.firstTokenAt, model: pending.model, requestId: pending.requestId };
           return [...current.slice(0, index), sealed, card, next, ...current.slice(index + 1)];
         });
         return;
@@ -1843,7 +1889,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
     const controller = new AbortController();
     abortRef.current = controller;
     setSending(true);
-    setItems((current) => [...current, { key: nextKey(), role: "assistant", content: "", reasoning: "", pending: true, status: "working", startedAt, model: activeModelRef.current || prefs.model }]);
+    setItems((current) => [...current, { key: nextKey(), role: "assistant", content: "", reasoning: "", pending: true, status: "working", startedAt, model: activeModelRef.current || prefs.model, requestId: runId }]);
     // Events are replayed from the start, so what this turn has stored so far
     // gives way to them. A card still waiting on the first event is the one
     // being approved: the turn has stored nothing yet.
@@ -1868,12 +1914,13 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
     }
   }
 
-  async function send(text: string, options: { regenerate?: boolean; confirm?: V8AIConfirm[] } = {}) {
+  async function send(text: string, options: { regenerate?: boolean; replace?: string; confirm?: V8AIConfirm[] } = {}) {
     const confirming = options.confirm?.length ? options.confirm : undefined;
-    const content = text.trim() || (images.length && !confirming && !options.regenerate ? tx("请看这张截图", "Please look at this screenshot") : "");
+    const editing = !confirming && !options.regenerate && options.replace !== undefined;
+    const content = text.trim() || (images.length && !confirming && !options.regenerate && !editing ? tx("请看这张截图", "Please look at this screenshot") : "");
     if ((!content && !confirming) || sending || scopeChangeRef.current) return;
     if (reasoningEfforts[reasoningKey] && reasoningCapability.loading) { toast(tx("正在读取推理能力，请稍候", "Loading reasoning support; please wait")); return; }
-    const attached = confirming || options.regenerate ? [] : images;
+    const attached = confirming || options.regenerate || editing ? [] : images;
     if (!activeProviderId) {
       toast(tx("尚未配置 AI 接入", "No AI provider configured"), tx("请先在 系统设置 → AI 接入 中填写接口地址和 API Key。", "Add an endpoint and API key under Settings → AI."));
       return;
@@ -1892,17 +1939,22 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
       let index = base.length - 1;
       while (index >= 0 && base[index].role !== "user") index -= 1;
       base = base.slice(0, index + 1);
+    } else if (editing) {
+      // The edited question takes the place of the last one and its answer.
+      let index = base.length - 1;
+      while (index >= 0 && base[index].role !== "user") index -= 1;
+      base = base.slice(0, Math.max(index, 0));
     }
     const history = historyForModel(options.regenerate ? base.slice(0, -1) : base);
     // Approving a card adds no question: the panel adds the result to the turn.
     const outgoing = confirming ? history : [...history, { role: "user", content }];
-    const assistant: ChatItem = { key: nextKey(), role: "assistant", content: "", reasoning: "", pending: true, status: confirming ? "tool_execute" : "accepted", startedAt, model: activeModel };
+    const requestId = newRunId();
+    const assistant: ChatItem = { key: nextKey(), role: "assistant", content: "", reasoning: "", pending: true, status: confirming ? "tool_execute" : "accepted", startedAt, model: activeModel, requestId };
     const userItems: ChatItem[] = options.regenerate || confirming ? [] : [{ key: nextKey(), role: "user", content, images: attached.length ? attached : undefined }];
     setItems([...base, ...userItems, assistant]);
-    if (!options.regenerate && !confirming) setInput("");
+    if (!options.regenerate && !confirming && !editing) setInput("");
     if (attached.length) setImages([]);
     let activeConversation = conversationId;
-    const requestId = newRunId();
     runRef.current = requestId;
     turnStartedRef.current = startedAt;
     try {
@@ -1912,7 +1964,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
         if (!activeConversation) throw new Error(tx("无法创建会话", "Could not create a conversation"));
         setConversationId(activeConversation);
       }
-      const payload = { contextType: initialContext, conversationId: activeConversation, hostId: scopeHost || undefined, messages: outgoing, model: activeModel, providerId: activeProviderId, reasoning: activeMode === "deep", mode: activeMode, ...(activeReasoningEffort ? { reasoningEffort: activeReasoningEffort } : {}), memory: memoryOn, requestId, ...(autonomy === "auto" ? { autonomy } : {}), ...(confirming ? { confirmActions: confirming } : {}), ...(attached.length ? { images: attached } : {}), ...(options.regenerate ? { regenerate: true } : {}) } as V8AIChatRequest;
+      const payload = { contextType: initialContext, conversationId: activeConversation, hostId: scopeHost || undefined, messages: outgoing, model: activeModel, providerId: activeProviderId, reasoning: activeMode === "deep", mode: activeMode, ...(activeReasoningEffort ? { reasoningEffort: activeReasoningEffort } : {}), memory: memoryOn, requestId, ...(autonomy === "auto" ? { autonomy } : {}), ...(confirming ? { confirmActions: confirming } : {}), ...(attached.length ? { images: attached } : {}), ...(options.regenerate ? { regenerate: true } : {}), ...(editing && options.replace ? { replaceQuestion: options.replace } : {}) } as V8AIChatRequest;
       // A gateway error before the answer starts is retried with the same
       // requestId: the panel attaches to the turn instead of starting another.
       let response: Response;
@@ -1957,6 +2009,36 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   function regenerate() {
     const lastUser = [...itemsRef.current].reverse().find((item) => item.role === "user");
     if (lastUser) void send(lastUser.content, { regenerate: true });
+  }
+
+  /** Asks the edited last question in place of the original. */
+  function resendEdited(original: string, edited: string) {
+    setEditingQuestion(null);
+    if (!edited.trim() || edited.trim() === original.trim()) return;
+    void send(edited, { replace: original });
+  }
+
+  async function loadRatings(conversation: string) {
+    try {
+      const response = await v8Api.call<{ ratings?: Record<string, string> }>("GET", `/api/v8/ai/conversations/${encodeURIComponent(conversation)}/ratings`);
+      setRatings((current) => ({ ...current, ...(response.ratings || {}) }));
+    } catch {
+      /* ratings are an extra: the conversation reads the same without them */
+    }
+  }
+
+  async function rateAnswer(item: ChatItem, rating: string, note?: string): Promise<boolean> {
+    const key = ratingKey(item);
+    if (!conversationId || !key) return false;
+    try {
+      await v8Api.call("POST", `/api/v8/ai/conversations/${encodeURIComponent(conversationId)}/ratings`, { ...(item.messageId ? { messageId: item.messageId } : { requestId: item.requestId }), rating, ...(note ? { note } : {}) });
+      setRatings((current) => ({ ...current, [key]: rating }));
+      if (note) toast(tx("已记下，谢谢", "Noted, thanks"), tx("可在 AI 用量 中查看评价统计。", "Rating totals are under AI usage."));
+      return true;
+    } catch (error) {
+      toast(tx("评价未保存", "Rating not saved"), errorMessage(error, t));
+      return false;
+    }
   }
 
   function markTool(target: ToolCall, resolution: ToolCall["resolution"], patch: Partial<ToolCall> = {}) {
@@ -2073,6 +2155,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   const noProvider = providers.data !== undefined && !providers.loading && !providerOptions.length;
   const greeting = { morning: tx("早上好", "Good morning"), noon: tx("中午好", "Good afternoon"), afternoon: tx("下午好", "Good afternoon"), evening: tx("晚上好", "Good evening") }[greetingPart()];
   const lastAssistantKey = [...items].reverse().find((item) => item.role === "assistant")?.key;
+  const lastUserKey = [...items].reverse().find((item) => item.role === "user")?.key;
   const waitingCards = items.filter((item) => item.tool?.status === "confirmation_required" && !item.tool.resolution && cardToken(item.tool)).map((item) => item.tool as ToolCall);
   const renderCard = (item: ChatItem) => item.tool?.toolName === "todo_update" ? <TaskChecklist tool={item.tool} tx={tx} live={sending && item.key === lastChecklistKey} /> : item.tool ? <ToolCard tool={item.tool} hostName={hostName} tx={tx} now={now} onConfirm={(tool) => void confirmTools([tool])} onReject={(tool) => void rejectTool(tool)} onUndo={(tool, targets) => void undoChanges(tool, targets)} onAsk={(text) => void send(text)} busy={actionBusy || sending} /> : null;
   const empty = !items.length;
@@ -2238,13 +2321,26 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
         if (item.role === "tool" && item.tool) return <div key={item.key} className={cn("flex min-w-0 justify-start pl-10", tight)}>{renderCard(item)}</div>;
         if (item.silent) return null;
         if (item.role === "note") return <div key={item.key} className="flex min-w-0 justify-center"><span title={item.content} className="min-w-0 max-w-[90%] truncate rounded-full border border-border/70 bg-muted/50 px-3 py-1 text-[11px] text-muted-foreground">{item.content}</span></div>;
+        if (item.role === "user" && editingQuestion?.key === item.key) return (
+          <form key={item.key} className="flex flex-col items-end gap-1.5" onSubmit={(event) => { event.preventDefault(); resendEdited(item.content, editingQuestion.text); }}>
+            <textarea autoFocus value={editingQuestion.text} rows={Math.min(8, Math.max(2, editingQuestion.text.split("\n").length))} onChange={(event) => setEditingQuestion({ key: item.key, text: event.target.value })} onKeyDown={(event) => { if (event.key === "Escape") setEditingQuestion(null); if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); resendEdited(item.content, editingQuestion.text); } }} className="w-full max-w-[85%] resize-y rounded-2xl rounded-br-md border border-primary/40 bg-background px-4 py-2.5 text-[15px] leading-7 outline-none focus-visible:ring-2 focus-visible:ring-ring/40" />
+            <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+              <span className="hidden sm:inline">{tx("改好后会替换原来的提问和回答", "Replaces the original question and its answer")}</span>
+              <Button type="button" size="sm" variant="ghost" className="h-7" onClick={() => setEditingQuestion(null)}>{tx("取消", "Cancel")}</Button>
+              <Button type="submit" size="sm" className="h-7" disabled={!editingQuestion.text.trim() || editingQuestion.text.trim() === item.content.trim()}>{tx("重新发送", "Resend")}</Button>
+            </div>
+          </form>
+        );
         if (item.role === "user") return (
           <div key={item.key} className="group flex flex-col items-end">
             <div className="min-w-0 max-w-[85%] whitespace-pre-wrap rounded-2xl [overflow-wrap:anywhere] rounded-br-md bg-muted px-4 py-2.5 text-[15px] leading-7">
               {item.images?.length ? <div className="mb-2 flex flex-wrap gap-1.5">{item.images.map((src, index) => <img key={index} src={src} alt="" className="h-20 max-w-[10rem] rounded-lg border object-cover" />)}</div> : null}
               {item.content}
             </div>
-            <button type="button" onClick={() => void copyText(item.content)} className="mt-1 inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] text-muted-foreground opacity-60 transition-opacity hover:bg-muted hover:text-foreground hover:opacity-100 focus-visible:opacity-100 group-hover:opacity-100" title={tx("复制提问", "Copy question")}><Copy className="h-3 w-3" />{tx("复制", "Copy")}</button>
+            <div className="mt-1 flex items-center gap-0.5 text-[11px] text-muted-foreground opacity-60 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+              <button type="button" onClick={() => void copyText(item.content)} className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 hover:bg-muted hover:text-foreground" title={tx("复制提问", "Copy question")}><Copy className="h-3 w-3" />{tx("复制", "Copy")}</button>
+              {item.key === lastUserKey && !item.images?.length && conversationId && !sending && <button type="button" onClick={() => setEditingQuestion({ key: item.key, text: item.content })} className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 hover:bg-muted hover:text-foreground" title={tx("修改这个提问并重新发送", "Edit this question and send it again")}><Pencil className="h-3 w-3" />{tx("编辑", "Edit")}</button>}
+            </div>
           </div>
         );
         let start = index;
@@ -2255,7 +2351,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
         const turnEnd = !items.slice(index + 1, end + 1).some((other) => other.role === "assistant" && (other.content.trim() || other.pending));
         // The question this answer replies to, for "copy question and answer".
         const question = [...items.slice(0, start)].reverse().find((other) => other.role === "user")?.content || "";
-        return <div key={item.key} className={tight}><AssistantMessage item={item} tx={tx} now={now} last={item.key === lastAssistantKey || (turnEnd && end === items.length - 1)} busy={sending} continued={items.slice(start, index).some((other) => other.role === "assistant")} turnEnd={turnEnd} turnText={turnText} question={question} onCopy={(text) => void copyText(text)} onRegenerate={regenerate} onTrace={isAdmin ? (id) => { setTraceQuery(id.slice(0, 8)); setOpsTab("traces"); setOpsOpen(true); } : undefined} /></div>;
+        return <div key={item.key} className={tight}><AssistantMessage item={item} tx={tx} now={now} last={item.key === lastAssistantKey || (turnEnd && end === items.length - 1)} busy={sending} continued={items.slice(start, index).some((other) => other.role === "assistant")} turnEnd={turnEnd} turnText={turnText} question={question} rating={ratings[ratingKey(item)]} onRate={conversationId && ratingKey(item) ? (rating, note) => rateAnswer(item, rating, note) : undefined} onCopy={(text) => void copyText(text)} onRegenerate={regenerate} onTrace={isAdmin ? (id) => { setTraceQuery(id.slice(0, 8)); setOpsTab("traces"); setOpsOpen(true); } : undefined} /></div>;
       })}
       {waitingCards.length > 1 && !sending && (
         <div className="flex items-center gap-2 pl-10 text-xs text-muted-foreground">

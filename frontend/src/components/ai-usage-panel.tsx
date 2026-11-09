@@ -1,6 +1,6 @@
 import { ErrorNotice } from "@/components/error-notice";
 import { useEffect, useMemo, useState } from "react";
-import { BarChart3, Loader2, RefreshCw, Save, Trophy } from "lucide-react";
+import { BarChart3, Loader2, RefreshCw, Save, ThumbsDown, ThumbsUp, Trophy } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { Button } from "@/components/ui/button";
@@ -237,11 +237,69 @@ export function AIUsageDialog({ open, onOpenChange }: { open: boolean; onOpenCha
               <p className="mb-2 flex items-center gap-1.5 text-sm font-medium"><Trophy className="h-4 w-4 text-warning" />{tx("模型消耗排名", "Models by tokens")}</p>
               <Ranking models={models} total={total} tx={tx} currency={data.currency} />
             </section>
+            <AnswerRatings open={open} />
             <PriceTable usage={data} models={models} onSaved={() => usage.reload()} />
           </div>
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+export type RatingStats = { up: number; down: number; models: Array<{ model: string; up: number; down: number }>; recent: Array<{ messageId: string; conversationId: string; note?: string; model?: string; createdAt: string; title?: string }> };
+
+/** Share of rated answers marked helpful, as a whole percentage; null with none rated. */
+export function helpfulShare(up: number, down: number): number | null {
+  return up + down > 0 ? Math.round((up / (up + down)) * 100) : null;
+}
+
+/** How the answers were rated over 30 days: overall, by model, and the latest unhelpful ones with what was wrong. */
+function AnswerRatings({ open }: { open: boolean }) {
+  const { tx } = useI18n();
+  const query = useV8Query("ai-rating-stats", () => v8Api.call<{ stats: RatingStats }>("GET", "/api/v8/ai/ratings", undefined, { query: { days: 30 } }), [], { retry: 0, cacheTtlMs: 60_000 });
+  useEffect(() => {
+    if (open) query.reload();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+  const stats = query.data?.stats;
+  const share = stats ? helpfulShare(stats.up, stats.down) : null;
+  return (
+    <section className="space-y-2 rounded-xl border p-3">
+      <p className="flex items-center gap-1.5 text-sm font-medium"><ThumbsUp className="h-4 w-4 text-primary" />{tx("回答评价（近 30 天）", "Answer ratings, 30 days")}</p>
+      {query.error ? <ErrorNotice error={query.error} onRetry={query.reload} /> : !stats ? <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" /> : share === null ? (
+        <p className="text-xs text-muted-foreground">{tx("还没有评价。在 AI 助手的回答下点 👍 或 👎，这里会统计哪些模型答得好。", "No ratings yet. Use 👍 or 👎 under an answer in the AI assistant and this shows which models answer well.")}</p>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-xs text-muted-foreground">
+            <span><span className="text-xl font-semibold tabular-nums text-foreground">{share}%</span> {tx("有帮助", "helpful")}</span>
+            <span className="inline-flex items-center gap-1"><ThumbsUp className="h-3 w-3" />{stats.up}</span>
+            <span className="inline-flex items-center gap-1"><ThumbsDown className="h-3 w-3" />{stats.down}</span>
+          </div>
+          <div className="space-y-1.5">
+            {stats.models.map((model) => {
+              const rated = model.up + model.down;
+              return (
+                <div key={model.model || "-"} className="text-xs">
+                  <div className="flex justify-between gap-2"><span className="truncate">{model.model || tx("未知模型", "Unknown model")}</span><span className="shrink-0 tabular-nums text-muted-foreground">{helpfulShare(model.up, model.down)}% · {tx("{n} 次评价", "{n} rated", { n: rated })}</span></div>
+                  <div className="mt-1 flex h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden><span className="bg-primary" style={{ width: `${(model.up / rated) * 100}%` }} /><span className="bg-destructive/70" style={{ width: `${(model.down / rated) * 100}%` }} /></div>
+                </div>
+              );
+            })}
+          </div>
+          {stats.recent.length > 0 && (
+            <div className="space-y-1 border-t pt-2">
+              <p className="text-xs text-muted-foreground">{tx("最近没帮上忙的回答", "Latest unhelpful answers")}</p>
+              {stats.recent.slice(0, 8).map((item) => (
+                <div key={item.messageId} className="rounded-lg bg-muted/40 px-2.5 py-1.5 text-xs">
+                  <div className="flex justify-between gap-2"><span className="truncate font-medium">{item.title || tx("（会话已删除）", "(conversation deleted)")}</span><span className="shrink-0 text-muted-foreground">{item.model}</span></div>
+                  {item.note && <p className="mt-0.5 text-muted-foreground">{item.note}</p>}
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+    </section>
   );
 }
 
