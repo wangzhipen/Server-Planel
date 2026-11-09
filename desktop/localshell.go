@@ -190,17 +190,28 @@ func (g *Gateway) serveLocalShell(writer http.ResponseWriter, request *http.Requ
 		return
 	}
 	defer page.Close()
+	commandLine, err := localShellCommand(kind)
+	relayConPTY(page, commandLine, err, "Local")
+}
+
+// pageSender writes terminal frames to a page, one at a time.
+func pageSender(page *websocket.Conn) func(value any) error {
 	var sendMu sync.Mutex
-	send := func(value any) error {
+	return func(value any) error {
 		data, _ := json.Marshal(value)
 		sendMu.Lock()
 		defer sendMu.Unlock()
 		_ = page.SetWriteDeadline(time.Now().Add(relayWriteLimit))
 		return page.WriteMessage(websocket.TextMessage, data)
 	}
-	commandLine, err := localShellCommand(kind)
-	if err != nil {
-		_ = send(map[string]any{"type": "error", "error": err.Error()})
+}
+
+// relayConPTY runs commandLine in a pseudo console and joins it to the page,
+// in the panel terminal's frames.
+func relayConPTY(page *websocket.Conn, commandLine string, commandErr error, transport string) {
+	send := pageSender(page)
+	if commandErr != nil {
+		_ = send(map[string]any{"type": "error", "error": commandErr.Error()})
 		return
 	}
 	pty, err := startConPTY(commandLine, 120, 30)
@@ -209,7 +220,7 @@ func (g *Gateway) serveLocalShell(writer http.ResponseWriter, request *http.Requ
 		return
 	}
 	defer pty.Close()
-	_ = send(map[string]any{"type": "opened", "transport": "Local"})
+	_ = send(map[string]any{"type": "opened", "transport": transport})
 
 	output := make(chan struct{})
 	go func() {

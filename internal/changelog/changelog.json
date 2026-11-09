@@ -1,5 +1,13 @@
 [
   {
+    "release": 356,
+    "date": "2026-11-09",
+    "items": [
+      {"area": "client", "zh": "本机虚拟机实验室：在客户端里直接用这台电脑的 CPU、内存和硬盘开 Linux 虚拟机（Ubuntu 24.04/22.04、Debian 12、Rocky 9、AlmaLinux 9 官方云镜像，优先国内镜像站并校验官方校验值）。一键安装 QEMU，自动检测 Windows 虚拟机监控程序平台硬件加速；创建时自动安装面板 Agent，开机后直接出现在主机列表；支持开机、关机、重启、暂停、强制断电、删除，内置 SSH 和串口控制台", "en": "A VM lab on this computer: the client runs Linux machines on your own CPUs, memory and disk (official Ubuntu 24.04/22.04, Debian 12, Rocky 9 and AlmaLinux 9 cloud images, from mirrors in China where possible and checked against the published checksums). QEMU installs in one step and the Windows Hypervisor Platform is detected for acceleration; each machine installs the panel's Agent and appears in the host list once booted; start, shut down, restart, pause, power off and delete, with built-in SSH and serial consoles"},
+      {"area": "panel", "zh": "虚拟机实验室出现在侧栏「更多」里，分「这台电脑」和「服务器」两个标签；在网页里打开时提示用 Windows 客户端使用本机虚拟机", "en": "The VM lab is in the sidebar under More, with This computer and Server tabs; in a browser it points to the Windows client for machines on your own computer"}
+    ]
+  },
+  {
     "release": 355,
     "date": "2026-11-09",
     "items": [

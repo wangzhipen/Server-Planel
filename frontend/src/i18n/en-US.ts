@@ -47,7 +47,7 @@ export const enUS: TranslationTree = {
     },
     apps: { label: "Apps & software", description: "Deploy Docker apps or install software on a server" },
     k8s: { label: "Kubernetes", description: "Clusters, workloads, storage and monitoring" },
-    vmlab: { label: "VM Lab", description: "Official cloud images and single-host VMs" },
+    vmlab: { label: "VM Lab", description: "Machines on this computer or a server, joined to the panel" },
     monitor: {
       label: "Monitoring",
       description: "Realtime and historical host metrics",

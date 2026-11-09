@@ -1,0 +1,515 @@
+//go:build windows
+
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+// The lab keeps virtual machines on this computer: their disks, CPUs and
+// memory are this computer's, so a panel server with little to spare can still
+// have a row of test machines. Each machine installs the panel's Agent on its
+// first boot and from then on is an ordinary host in the panel (metrics,
+// addresses, terminal, files, Docker, K8s nodes...), while the lab here owns
+// the machine itself: its power, disks and console.
+//
+// Everything lives under %LOCALAPPDATA%\ServerPanel\vmlab:
+//
+//	lab.json             lab settings (QEMU path, the CPU model that works)
+//	lab_ed25519(.pub)    the key the lab logs in to its machines with
+//	known_hosts          their host keys, one alias per machine
+//	images\              downloaded base images, read-only
+//	vms\<id>\            vm.json, disk.qcow2 (on top of a base image),
+//	                     seed.iso (first-boot settings), qemu.log
+
+type labVM struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	ImageID   string    `json:"imageId"`
+	CPUs      int       `json:"cpus"`
+	MemoryMB  int       `json:"memoryMb"`
+	DiskGB    int       `json:"diskGb"`
+	Username  string    `json:"username"`
+	Password  bool      `json:"password"` // a password was set (it is kept only in the seed)
+	Agent     bool      `json:"agent"`    // the panel's Agent is installed on first boot
+	PanelID   string    `json:"panelId,omitempty"`
+	PanelName string    `json:"panelName,omitempty"`
+	MAC       string    `json:"mac"`
+	Autostart bool      `json:"autostart"`
+	CreatedAt time.Time `json:"createdAt"`
+	Note      string    `json:"note,omitempty"`
+
+	// While it runs.
+	PID        int       `json:"pid,omitempty"`
+	QMPPort    int       `json:"qmpPort,omitempty"`
+	SerialPort int       `json:"serialPort,omitempty"`
+	SSHPort    int       `json:"sshPort,omitempty"`
+	Accel      string    `json:"accel,omitempty"`
+	StartedAt  time.Time `json:"startedAt,omitempty"`
+}
+
+type labSettings struct {
+	QEMUPath string `json:"qemuPath,omitempty"`
+	// WHPXCPU is the CPU model that last started under WHPX on this computer.
+	WHPXCPU string `json:"whpxCpu,omitempty"`
+}
+
+type labJob struct {
+	ID       string    `json:"id"`
+	Kind     string    `json:"kind"` // engine, image, create, enroll
+	Target   string    `json:"target"`
+	State    string    `json:"state"` // running, done, failed
+	Progress float64   `json:"progress"`
+	Message  string    `json:"message"`
+	Error    string    `json:"error,omitempty"`
+	Started  time.Time `json:"started"`
+	Finished time.Time `json:"finished,omitempty"`
+}
+
+type Lab struct {
+	root     string
+	mu       sync.Mutex
+	settings labSettings
+	jobs     []*labJob
+	busy     map[string]string // machine or image ID -> what is happening to it
+	engine   labEngine
+	checked  time.Time
+}
+
+var (
+	labOnce     sync.Once
+	labInstance *Lab
+)
+
+func theLab() *Lab {
+	labOnce.Do(func() {
+		labInstance = newLab(filepath.Join(dataDir(), "vmlab"))
+	})
+	return labInstance
+}
+
+func newLab(root string) *Lab {
+	lab := &Lab{root: root, busy: map[string]string{}}
+	if data, err := os.ReadFile(filepath.Join(root, "lab.json")); err == nil {
+		_ = json.Unmarshal(data, &lab.settings)
+	}
+	return lab
+}
+
+func (l *Lab) saveSettings() error {
+	if err := os.MkdirAll(l.root, 0o700); err != nil {
+		return err
+	}
+	data, _ := json.MarshalIndent(l.settings, "", "  ")
+	return writeFileAtomic(filepath.Join(l.root, "lab.json"), data)
+}
+
+func writeFileAtomic(path string, data []byte) error {
+	temporary := path + ".tmp"
+	if err := os.WriteFile(temporary, data, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(temporary, path)
+}
+
+// ---- engine ----
+
+// refreshEngine looks for QEMU and the hypervisor again; cheap enough to do on
+// every state read, but not more than every few seconds.
+func (l *Lab) refreshEngine(force bool) labEngine {
+	l.mu.Lock()
+	if !force && time.Since(l.checked) < 5*time.Second {
+		engine := l.engine
+		l.mu.Unlock()
+		return engine
+	}
+	configured := l.settings.QEMUPath
+	l.mu.Unlock()
+
+	engine := labEngine{CPUs: runtime.NumCPU(), InstallMB: qemuInstallerSizeMB}
+	engine.MemoryMB, engine.FreeMB = physicalMemory()
+	_ = os.MkdirAll(l.root, 0o700)
+	engine.DiskFree = diskFreeMB(l.root)
+	engine.WHPX = whpxAvailable()
+	engine.Accel = "tcg"
+	if engine.WHPX {
+		engine.Accel = "whpx"
+	}
+	if path, ok := findQEMU(configured); ok {
+		engine.Found, engine.Path = true, path
+		l.mu.Lock()
+		cached := l.engine
+		l.mu.Unlock()
+		if cached.Path == path && cached.Version != "" {
+			engine.Version = cached.Version
+		} else {
+			engine.Version = qemuVersion(path)
+		}
+	}
+	l.mu.Lock()
+	l.engine, l.checked = engine, time.Now()
+	l.mu.Unlock()
+	return engine
+}
+
+// ---- jobs ----
+
+func (l *Lab) startJob(kind, target, message string, run func(ctx context.Context, job *labJob) error) (*labJob, error) {
+	l.mu.Lock()
+	if doing, ok := l.busy[target]; ok {
+		l.mu.Unlock()
+		return nil, fmt.Errorf("%s is busy: %s", target, doing)
+	}
+	job := &labJob{ID: shortID(), Kind: kind, Target: target, State: "running", Message: message, Started: time.Now()}
+	l.busy[target] = message
+	l.jobs = append(l.jobs, job)
+	if len(l.jobs) > 30 {
+		l.jobs = l.jobs[len(l.jobs)-30:]
+	}
+	l.mu.Unlock()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Hour)
+		defer cancel()
+		err := run(ctx, job)
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		delete(l.busy, target)
+		job.Finished = time.Now()
+		if err != nil {
+			job.State, job.Error = "failed", err.Error()
+			return
+		}
+		job.State, job.Progress = "done", 1
+	}()
+	return job, nil
+}
+
+func (l *Lab) report(job *labJob, progress float64, message string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if progress >= 0 {
+		job.Progress = progress
+	}
+	if message != "" {
+		job.Message = message
+	}
+}
+
+func (l *Lab) jobList() []labJob {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	out := make([]labJob, 0, len(l.jobs))
+	for index := len(l.jobs) - 1; index >= 0; index-- {
+		out = append(out, *l.jobs[index])
+	}
+	return out
+}
+
+func (l *Lab) isBusy(target string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	_, ok := l.busy[target]
+	return ok
+}
+
+func shortID() string {
+	raw := make([]byte, 6)
+	_, _ = rand.Read(raw)
+	return hex.EncodeToString(raw)
+}
+
+// ---- engine install ----
+
+func (l *Lab) installEngine() (*labJob, error) {
+	return l.startJob("engine", "engine", "Downloading QEMU", func(ctx context.Context, job *labJob) error {
+		cache := filepath.Join(l.root, "cache")
+		if err := os.MkdirAll(cache, 0o700); err != nil {
+			return err
+		}
+		installer := filepath.Join(cache, "qemu-w64-setup-"+qemuInstallerVersion+".exe")
+		if err := fetchVerified(ctx, []string{qemuInstallerURL}, qemuInstallerSHA512, installer, func(done, total int64, _ string) {
+			if total > 0 {
+				l.report(job, 0.9*float64(done)/float64(total), fmt.Sprintf("Downloading QEMU (%d / %d MB)", done>>20, total>>20))
+			}
+		}); err != nil {
+			return fmt.Errorf("could not download QEMU: %w", err)
+		}
+		l.report(job, 0.92, "Installing QEMU (approve the Windows prompt)")
+		if err := runElevated(ctx, installer, "/S"); err != nil {
+			return err
+		}
+		os.Remove(installer)
+		if engine := l.refreshEngine(true); !engine.Found {
+			return errors.New("QEMU was installed but qemu-system-x86_64.exe was not found")
+		}
+		return nil
+	})
+}
+
+// ---- images ----
+
+type labImageState struct {
+	labImage
+	Cached bool  `json:"cached"`
+	SizeOn int64 `json:"bytes,omitempty"`
+	Busy   bool  `json:"busy"`
+}
+
+func (l *Lab) images() []labImageState {
+	var out []labImageState
+	for _, image := range labCatalog() {
+		state := labImageState{labImage: image, Busy: l.isBusy("image:" + image.ID)}
+		if info, err := os.Stat(l.imagePath(image)); err == nil {
+			state.Cached, state.SizeOn = true, info.Size()
+		}
+		out = append(out, state)
+	}
+	return out
+}
+
+// ensureImage downloads an image unless it is already here.
+func (l *Lab) ensureImage(ctx context.Context, image labImage, job *labJob, from, to float64) error {
+	target := l.imagePath(image)
+	if _, err := os.Stat(target); err == nil {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+		return err
+	}
+	l.report(job, from, "Reading the published checksum of "+image.Name)
+	sum, err := publishedSum(ctx, image)
+	if err != nil {
+		return err
+	}
+	return fetchVerified(ctx, image.Sources, sum, target, func(done, total int64, source string) {
+		if total > 0 {
+			l.report(job, from+(to-from)*float64(done)/float64(total), fmt.Sprintf("Downloading %s from %s (%d / %d MB)", image.Name, source, done>>20, total>>20))
+		}
+	})
+}
+
+func (l *Lab) downloadImage(id string) (*labJob, error) {
+	image, ok := labImageByID(id)
+	if !ok {
+		return nil, errors.New("unknown image")
+	}
+	return l.startJob("image", "image:"+id, "Downloading "+image.Name, func(ctx context.Context, job *labJob) error {
+		return l.ensureImage(ctx, image, job, 0, 1)
+	})
+}
+
+func (l *Lab) removeImage(id string) error {
+	image, ok := labImageByID(id)
+	if !ok {
+		return errors.New("unknown image")
+	}
+	if l.isBusy("image:" + id) {
+		return errors.New("the image is being downloaded")
+	}
+	for _, vm := range l.machines() {
+		if vm.ImageID == id {
+			return fmt.Errorf("machine %s is built on this image; delete it first", vm.Name)
+		}
+	}
+	err := os.Remove(l.imagePath(image))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+// ---- machines on disk ----
+
+func (l *Lab) vmDir(id string) string { return filepath.Join(l.root, "vms", id) }
+
+var labIDPattern = regexp.MustCompile(`^[0-9a-f]{12}$`)
+
+func (l *Lab) machines() []labVM {
+	entries, _ := os.ReadDir(filepath.Join(l.root, "vms"))
+	var out []labVM
+	for _, entry := range entries {
+		if !entry.IsDir() || !labIDPattern.MatchString(entry.Name()) {
+			continue
+		}
+		if vm, err := l.machine(entry.Name()); err == nil {
+			out = append(out, vm)
+		}
+	}
+	sort.Slice(out, func(a, b int) bool { return out[a].CreatedAt.Before(out[b].CreatedAt) })
+	return out
+}
+
+func (l *Lab) machine(id string) (labVM, error) {
+	if !labIDPattern.MatchString(id) {
+		return labVM{}, errors.New("unknown machine")
+	}
+	data, err := os.ReadFile(filepath.Join(l.vmDir(id), "vm.json"))
+	if err != nil {
+		return labVM{}, errors.New("unknown machine")
+	}
+	var vm labVM
+	if err := json.Unmarshal(data, &vm); err != nil || vm.ID != id {
+		return labVM{}, errors.New("the machine's settings are damaged")
+	}
+	return vm, nil
+}
+
+func (l *Lab) saveMachine(vm labVM) error {
+	if err := os.MkdirAll(l.vmDir(vm.ID), 0o700); err != nil {
+		return err
+	}
+	data, _ := json.MarshalIndent(vm, "", "  ")
+	return writeFileAtomic(filepath.Join(l.vmDir(vm.ID), "vm.json"), data)
+}
+
+// ---- create ----
+
+type labCreateRequest struct {
+	Name         string `json:"name"`
+	ImageID      string `json:"imageId"`
+	CPUs         int    `json:"cpus"`
+	MemoryMB     int    `json:"memoryMb"`
+	DiskGB       int    `json:"diskGb"`
+	Username     string `json:"username"`
+	Password     string `json:"password"`
+	AgentCommand string `json:"agentCommand"`
+	Start        bool   `json:"start"`
+	Autostart    bool   `json:"autostart"`
+}
+
+var (
+	labNamePattern = regexp.MustCompile(`^[a-z][a-z0-9-]{1,30}$`)
+	labUserPattern = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
+)
+
+// validAgentCommand accepts only the panel's own Linux install one-liner.
+func validAgentCommand(command string) bool {
+	if command == "" {
+		return true
+	}
+	if len(command) > 8192 || strings.ContainsAny(command, "\r\n\x00") {
+		return false
+	}
+	return (strings.HasPrefix(command, "curl -fsSL ") || strings.HasPrefix(command, "printf '%s' ")) && strings.Contains(command, "/agent/linux/install.sh")
+}
+
+// The panel's address in the one-liner is the one this client reaches it by.
+// When that is a tunnel on this computer's loopback, the guest reaches the
+// same port at 10.0.2.2, QEMU's address for the host.
+var labLoopbackURL = regexp.MustCompile(`://(127\.0\.0\.1|localhost|\[::1\])([:/'])`)
+
+func guestAgentCommand(command string) string {
+	return labLoopbackURL.ReplaceAllString(command, "://10.0.2.2$2")
+}
+func (l *Lab) validateCreate(request labCreateRequest, engine labEngine) (labImage, error) {
+	image, ok := labImageByID(request.ImageID)
+	switch {
+	case !labNamePattern.MatchString(request.Name):
+		return image, errors.New("the name must start with a letter and use 2 to 31 lowercase letters, digits or -")
+	case !ok:
+		return image, errors.New("choose an image from the list")
+	case request.CPUs < 1 || request.CPUs > engine.CPUs:
+		return image, fmt.Errorf("CPUs must be between 1 and %d (this computer's logical processors)", engine.CPUs)
+	case request.MemoryMB < 512 || (engine.MemoryMB > 0 && int64(request.MemoryMB) > engine.MemoryMB-1024):
+		return image, fmt.Errorf("memory must be at least 512 MB and leave 1 GB to Windows (at most %d MB here)", engine.MemoryMB-1024)
+	case request.DiskGB < image.MinDisk || request.DiskGB > 2048:
+		return image, fmt.Errorf("%s needs a disk of %d to 2048 GB", image.Name, image.MinDisk)
+	case !labUserPattern.MatchString(request.Username) || request.Username == "root":
+		return image, errors.New("the user name must be a lowercase Linux user name other than root")
+	case len(request.Password) > 128 || strings.ContainsAny(request.Password, "\r\n\x00"):
+		return image, errors.New("the password must be one line of at most 128 characters")
+	case request.Password != "" && len(request.Password) < 8:
+		return image, errors.New("a password must have at least 8 characters")
+	case !validAgentCommand(request.AgentCommand):
+		return image, errors.New("the Agent install command is not the panel's own")
+	}
+	for _, vm := range l.machines() {
+		if vm.Name == request.Name {
+			return image, errors.New("a machine with this name already exists")
+		}
+	}
+	// The disk grows as it is written; what must be free now is the base
+	// image (when it still has to be downloaded) and some room to start.
+	need := int64(2048)
+	if _, err := os.Stat(l.imagePath(image)); err != nil {
+		need += int64(image.SizeMB) * 2
+	}
+	if engine.DiskFree > 0 && engine.DiskFree < need {
+		return image, fmt.Errorf("the disk holding the lab has %d MB free; at least %d MB are needed", engine.DiskFree, need)
+	}
+	return image, nil
+}
+
+func (l *Lab) create(request labCreateRequest, panel Panel) (*labJob, labVM, error) {
+	engine := l.refreshEngine(false)
+	if !engine.Found {
+		return nil, labVM{}, errors.New("install QEMU first")
+	}
+	request.Name = strings.TrimSpace(request.Name)
+	request.Username = strings.TrimSpace(request.Username)
+	image, err := l.validateCreate(request, engine)
+	if err != nil {
+		return nil, labVM{}, err
+	}
+	mac := make([]byte, 3)
+	_, _ = rand.Read(mac)
+	vm := labVM{
+		ID: shortID(), Name: request.Name, ImageID: image.ID, CPUs: request.CPUs, MemoryMB: request.MemoryMB, DiskGB: request.DiskGB,
+		Username: request.Username, Password: request.Password != "", Agent: request.AgentCommand != "", PanelID: panel.ID, PanelName: panel.Name,
+		MAC: fmt.Sprintf("52:54:00:%02x:%02x:%02x", mac[0], mac[1], mac[2]), Autostart: request.Autostart, CreatedAt: time.Now(),
+	}
+	job, err := l.startJob("create", vm.ID, "Preparing "+vm.Name, func(ctx context.Context, job *labJob) error {
+		if err := l.ensureImage(ctx, image, job, 0.02, 0.8); err != nil {
+			return err
+		}
+		l.report(job, 0.82, "Creating the disk")
+		if err := l.saveMachine(vm); err != nil {
+			return err
+		}
+		fail := func(err error) error {
+			os.RemoveAll(l.vmDir(vm.ID))
+			return err
+		}
+		if err := createOverlay(ctx, engine.Path, l.imagePath(image), filepath.Join(l.vmDir(vm.ID), "disk.qcow2"), vm.DiskGB); err != nil {
+			return fail(err)
+		}
+		l.report(job, 0.9, "Writing first-boot settings")
+		publicKey, err := l.publicKey()
+		if err != nil {
+			return fail(err)
+		}
+		files := map[string][]byte{
+			"meta-data": []byte(labMetaData(vm)),
+			"user-data": []byte(labUserData(vm, image, publicKey, request.Password, guestAgentCommand(request.AgentCommand))),
+		}
+		iso, err := seedISO("cidata", files, time.Now())
+		if err != nil {
+			return fail(err)
+		}
+		if err := os.WriteFile(filepath.Join(l.vmDir(vm.ID), "seed.iso"), iso, 0o600); err != nil {
+			return fail(err)
+		}
+		if request.Start {
+			l.report(job, 0.95, "Starting "+vm.Name)
+			if err := l.start(vm.ID); err != nil {
+				return fmt.Errorf("the machine was created but did not start: %w", err)
+			}
+		}
+		l.report(job, 1, vm.Name+" is ready")
+		return nil
+	})
+	return job, vm, err
+}

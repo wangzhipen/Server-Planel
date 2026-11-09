@@ -1,0 +1,224 @@
+//go:build windows
+
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/gorilla/websocket"
+)
+
+// The lab's page talks to it through its gateway, under /__local/vmlab/. The
+// gateway has already checked the client's cookie and the page's origin.
+
+const labPrefix = "/__local/vmlab/"
+
+type labMachineState struct {
+	labVM
+	Status string `json:"status"`
+	Busy   bool   `json:"busy"`
+	Image  string `json:"image"`
+	DiskMB int64  `json:"diskMb"` // what the disk file takes now
+}
+
+func writeLabJSON(writer http.ResponseWriter, status int, value any) {
+	writer.Header().Set("Content-Type", "application/json")
+	writer.Header().Set("Cache-Control", "no-store")
+	writer.WriteHeader(status)
+	_ = json.NewEncoder(writer).Encode(value)
+}
+
+func labError(writer http.ResponseWriter, err error) {
+	writeLabJSON(writer, http.StatusBadRequest, map[string]any{"error": err.Error()})
+}
+
+func (l *Lab) state() map[string]any {
+	engine := l.refreshEngine(false)
+	machines := []labMachineState{}
+	for _, vm := range l.machines() {
+		state := labMachineState{labVM: vm, Status: l.status(vm), Busy: l.isBusy(vm.ID)}
+		if image, ok := labImageByID(vm.ImageID); ok {
+			state.Image = image.Name + " " + image.Version
+		}
+		if info, err := statFile(l.vmDir(vm.ID), "disk.qcow2"); err == nil {
+			state.DiskMB = info >> 20
+		}
+		machines = append(machines, state)
+	}
+	return map[string]any{
+		"engine":   engine,
+		"images":   l.images(),
+		"machines": machines,
+		"jobs":     l.jobList(),
+		"root":     l.root,
+		"qemu":     map[string]any{"version": qemuInstallerVersion, "url": qemuInstallerURL, "sizeMb": qemuInstallerSizeMB},
+	}
+}
+
+func (g *Gateway) serveLab(writer http.ResponseWriter, request *http.Request) {
+	lab := theLab()
+	rest := strings.Trim(strings.TrimPrefix(request.URL.Path, labPrefix), "/")
+	parts := strings.Split(rest, "/")
+	method := request.Method
+	read := func(target any) error {
+		return json.NewDecoder(io.LimitReader(request.Body, 64<<10)).Decode(target)
+	}
+	answerJob := func(job *labJob, err error) {
+		if err != nil {
+			labError(writer, err)
+			return
+		}
+		writeLabJSON(writer, http.StatusAccepted, map[string]any{"job": job})
+	}
+	switch {
+	case rest == "state" && method == http.MethodGet:
+		writeLabJSON(writer, http.StatusOK, lab.state())
+	case rest == "engine/install" && method == http.MethodPost:
+		answerJob(lab.installEngine())
+	case rest == "engine/refresh" && method == http.MethodPost:
+		writeLabJSON(writer, http.StatusOK, map[string]any{"engine": lab.refreshEngine(true)})
+	case len(parts) == 3 && parts[0] == "images" && parts[2] == "download" && method == http.MethodPost:
+		answerJob(lab.downloadImage(parts[1]))
+	case len(parts) == 2 && parts[0] == "images" && method == http.MethodDelete:
+		if err := lab.removeImage(parts[1]); err != nil {
+			labError(writer, err)
+			return
+		}
+		writeLabJSON(writer, http.StatusOK, map[string]any{"ok": true})
+	case rest == "vms" && method == http.MethodPost:
+		var body labCreateRequest
+		if err := read(&body); err != nil {
+			labError(writer, errors.New("the request is not valid JSON"))
+			return
+		}
+		job, vm, err := lab.create(body, g.panel)
+		if err != nil {
+			labError(writer, err)
+			return
+		}
+		writeLabJSON(writer, http.StatusAccepted, map[string]any{"job": job, "machine": vm})
+	case len(parts) == 2 && parts[0] == "vms" && method == http.MethodDelete:
+		if err := lab.remove(parts[1]); err != nil {
+			labError(writer, err)
+			return
+		}
+		writeLabJSON(writer, http.StatusOK, map[string]any{"ok": true})
+	case len(parts) == 3 && parts[0] == "vms" && parts[2] == "enroll" && method == http.MethodPost:
+		var body struct {
+			AgentCommand string `json:"agentCommand"`
+		}
+		if err := read(&body); err != nil {
+			labError(writer, errors.New("the request is not valid JSON"))
+			return
+		}
+		answerJob(lab.enroll(parts[1], body.AgentCommand))
+	case len(parts) == 3 && parts[0] == "vms" && method == http.MethodPost:
+		if err := lab.power(parts[1], parts[2]); err != nil {
+			labError(writer, err)
+			return
+		}
+		writeLabJSON(writer, http.StatusOK, map[string]any{"ok": true})
+	case rest == "console" && method == http.MethodGet:
+		lab.serveConsole(writer, request)
+	default:
+		writeLabJSON(writer, http.StatusNotFound, map[string]any{"error": "not found"})
+	}
+}
+
+// serveConsole joins the page to a machine: kind "serial" is its serial
+// console (boot messages, a login prompt even with no network), kind "ssh"
+// logs in with the lab key.
+func (l *Lab) serveConsole(writer http.ResponseWriter, request *http.Request) {
+	query := request.URL.Query()
+	vm, err := l.machine(query.Get("id"))
+	page, upgradeErr := relayUpgrader.Upgrade(writer, request, nil)
+	if upgradeErr != nil {
+		return
+	}
+	defer page.Close()
+	if err == nil && !l.running(vm) {
+		err = errors.New("the machine is not running")
+	}
+	if query.Get("kind") == "ssh" {
+		program, programErr := sshProgram()
+		if err == nil {
+			err = programErr
+		}
+		relayConPTY(page, commandLine(program, l.sshArgs(vm, "")), err, "SSH")
+		return
+	}
+	send := pageSender(page)
+	if err != nil {
+		_ = send(map[string]any{"type": "error", "error": err.Error()})
+		return
+	}
+	serial, err := net.DialTimeout("tcp", "127.0.0.1:"+strconv.Itoa(vm.SerialPort), 3*time.Second)
+	if err != nil {
+		_ = send(map[string]any{"type": "error", "error": "the serial console is in use or not ready: " + err.Error()})
+		return
+	}
+	defer serial.Close()
+	_ = send(map[string]any{"type": "opened", "transport": "Serial"})
+	go func() {
+		buffer := make([]byte, 16*1024)
+		var pending []byte
+		for {
+			count, err := serial.Read(buffer)
+			if count > 0 {
+				data, rest := utf8Split(append(pending, buffer[:count]...))
+				pending = append([]byte(nil), rest...)
+				if len(data) > 0 && send(map[string]any{"type": "output", "data": string(data)}) != nil {
+					return
+				}
+			}
+			if err != nil {
+				_ = send(map[string]any{"type": "exit", "exitCode": 0})
+				_ = page.Close()
+				return
+			}
+		}
+	}()
+	for {
+		kind, data, err := page.ReadMessage()
+		if err != nil || kind != websocket.TextMessage {
+			if err != nil {
+				return
+			}
+			continue
+		}
+		var frame struct {
+			Type string `json:"type"`
+			Data string `json:"data"`
+		}
+		if json.Unmarshal(data, &frame) != nil {
+			continue
+		}
+		switch frame.Type {
+		case "input":
+			if _, err := serial.Write([]byte(frame.Data)); err != nil {
+				return
+			}
+		case "ping":
+			_ = send(map[string]any{"type": "pong"})
+		case "close", "relay-close":
+			return
+		}
+	}
+}
+
+func statFile(dir, name string) (int64, error) {
+	info, err := os.Stat(filepath.Join(dir, name))
+	if err != nil {
+		return 0, err
+	}
+	return info.Size(), nil
+}

@@ -5,12 +5,12 @@ import { cn } from "@/lib/utils";
 import { useI18n, localize } from "@/i18n";
 
 /** A personal panel keeps six everyday entries in view; the rest sit under a
- * folded "More" group. Pages left out of both (deployments, VM lab, plugins,
+ * folded "More" group. Pages left out of both (deployments, plugins,
  * diagnostics, AI capabilities) still answer their URLs and the AI assistant
  * floats on every page. */
 export const NAV_GROUPS: Array<{ title: string; en: string; keys: RouteKey[]; folded?: boolean }> = [
   { title: "", en: "", keys: ["ai", "dashboard", "hosts", "security", "apps", "k8s", "files", "terminal", "settings"] },
-  { title: "更多", en: "More", keys: ["alerts", "penetration", "backups", "monitor", "probe", "tasks", "notifications", "users", "audit"], folded: true },
+  { title: "更多", en: "More", keys: ["alerts", "penetration", "backups", "monitor", "probe", "vmlab", "tasks", "notifications", "users", "audit"], folded: true },
 ];
 
 const routeByKey = new Map(APP_ROUTES.map((route) => [route.key, route]));

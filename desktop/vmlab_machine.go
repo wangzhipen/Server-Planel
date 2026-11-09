@@ -1,0 +1,590 @@
+//go:build windows
+
+package main
+
+import (
+	"bufio"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"golang.org/x/sys/windows"
+)
+
+// ---- disks ----
+
+// createOverlay makes the machine's disk: a qcow2 file that reads the base
+// image and keeps only what the machine writes, grown to the chosen size.
+func createOverlay(ctx context.Context, system, base, disk string, sizeGB int) error {
+	command := exec.CommandContext(ctx, qemuImgFor(system), "create", "-f", "qcow2", "-F", "qcow2", "-b", base, disk, strconv.Itoa(sizeGB)+"G")
+	command.SysProcAttr = hiddenProcess()
+	if output, err := command.CombinedOutput(); err != nil {
+		return fmt.Errorf("qemu-img could not create the disk: %s", strings.TrimSpace(string(output)))
+	}
+	return nil
+}
+
+// ---- first boot ----
+
+func labMetaData(vm labVM) string {
+	return "instance-id: sp-lab-" + vm.ID + "\nlocal-hostname: " + vm.Name + "\n"
+}
+
+func yamlString(value string) string {
+	data, _ := json.Marshal(value)
+	return string(data)
+}
+
+// labUserData is the machine's cloud-config: its name, the lab's user with
+// the lab key (and a password when one was chosen), China time, and the
+// panel's Agent so the machine joins the panel by itself.
+func labUserData(vm labVM, image labImage, publicKey, password, agentCommand string) string {
+	var out strings.Builder
+	out.WriteString("#cloud-config\n")
+	out.WriteString("hostname: " + yamlString(vm.Name) + "\n")
+	out.WriteString("fqdn: " + yamlString(vm.Name) + "\n")
+	out.WriteString("manage_etc_hosts: true\n")
+	out.WriteString("timezone: Asia/Shanghai\n")
+	out.WriteString("users:\n")
+	out.WriteString("  - name: " + yamlString(vm.Username) + "\n")
+	out.WriteString("    shell: /bin/bash\n")
+	out.WriteString("    sudo: \"ALL=(ALL) NOPASSWD:ALL\"\n")
+	out.WriteString("    lock_passwd: " + strconv.FormatBool(password == "") + "\n")
+	out.WriteString("    ssh_authorized_keys:\n")
+	out.WriteString("      - " + yamlString(publicKey) + "\n")
+	if password != "" {
+		out.WriteString("ssh_pwauth: true\n")
+		out.WriteString("chpasswd:\n  expire: false\n  users:\n")
+		out.WriteString("    - name: " + yamlString(vm.Username) + "\n      password: " + yamlString(password) + "\n      type: text\n")
+	} else {
+		out.WriteString("ssh_pwauth: false\n")
+	}
+	out.WriteString("growpart:\n  mode: auto\n  devices: [\"/\"]\n")
+	if agentCommand != "" {
+		install := "command -v curl >/dev/null 2>&1 || "
+		if image.Family == "rhel" {
+			install += "dnf install -y -q curl; "
+		} else {
+			install += "{ apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl; }; "
+		}
+		script := "{ " + install + agentCommand + "; } >>/var/log/server-panel-lab.log 2>&1"
+		out.WriteString("runcmd:\n")
+		out.WriteString("  - [sh, -c, " + yamlString(script) + "]\n")
+	}
+	out.WriteString("final_message: \"Server Panel lab machine " + vm.Name + " is up after $UPTIME seconds\"\n")
+	return out.String()
+}
+
+// ---- the lab key ----
+
+func (l *Lab) keyPath() string { return filepath.Join(l.root, "lab_ed25519") }
+
+// publicKey returns the lab key's authorized_keys line, making the key the
+// first time. The private half never leaves this computer.
+func (l *Lab) publicKey() (string, error) {
+	if data, err := os.ReadFile(l.keyPath() + ".pub"); err == nil {
+		if _, err := os.Stat(l.keyPath()); err == nil {
+			return strings.TrimSpace(string(data)), nil
+		}
+	}
+	if err := os.MkdirAll(l.root, 0o700); err != nil {
+		return "", err
+	}
+	public, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return "", err
+	}
+	comment := "server-panel-lab"
+	if err := os.WriteFile(l.keyPath(), openSSHPrivateKey(public, private, comment), 0o600); err != nil {
+		return "", err
+	}
+	// OpenSSH refuses a key others can read, and a file inherits its
+	// folder's permissions; keep it to this user alone.
+	if err := ownerOnly(l.keyPath()); err != nil {
+		os.Remove(l.keyPath())
+		return "", fmt.Errorf("could not protect the lab key: %w", err)
+	}
+	line := authorizedKey(public, comment)
+	if err := os.WriteFile(l.keyPath()+".pub", []byte(line+"\n"), 0o600); err != nil {
+		return "", err
+	}
+	return line, nil
+}
+
+// ownerOnly replaces a file's permissions with full control for the current
+// user and nothing inherited.
+func ownerOnly(path string) error {
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return err
+	}
+	acl, err := windows.ACLFromEntries([]windows.EXPLICIT_ACCESS{{
+		AccessPermissions: windows.GENERIC_ALL,
+		AccessMode:        windows.GRANT_ACCESS,
+		Inheritance:       windows.NO_INHERITANCE,
+		Trustee: windows.TRUSTEE{
+			TrusteeForm:  windows.TRUSTEE_IS_SID,
+			TrusteeType:  windows.TRUSTEE_IS_USER,
+			TrusteeValue: windows.TrusteeValueFromSID(user.User.Sid),
+		},
+	}}, nil)
+	if err != nil {
+		return err
+	}
+	return windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, acl, nil)
+}
+
+func sshString(value []byte) []byte {
+	out := make([]byte, 4+len(value))
+	binary.BigEndian.PutUint32(out, uint32(len(value)))
+	copy(out[4:], value)
+	return out
+}
+
+func ed25519Blob(public ed25519.PublicKey) []byte {
+	return append(sshString([]byte("ssh-ed25519")), sshString(public)...)
+}
+
+func authorizedKey(public ed25519.PublicKey, comment string) string {
+	return "ssh-ed25519 " + base64.StdEncoding.EncodeToString(ed25519Blob(public)) + " " + comment
+}
+
+// openSSHPrivateKey writes the key in OpenSSH's own unencrypted format, which
+// Windows' ssh.exe reads.
+func openSSHPrivateKey(public ed25519.PublicKey, private ed25519.PrivateKey, comment string) []byte {
+	check := make([]byte, 4)
+	_, _ = rand.Read(check)
+	var inner []byte
+	inner = append(inner, check...)
+	inner = append(inner, check...)
+	inner = append(inner, sshString([]byte("ssh-ed25519"))...)
+	inner = append(inner, sshString(public)...)
+	inner = append(inner, sshString(private)...)
+	inner = append(inner, sshString([]byte(comment))...)
+	for pad := byte(1); len(inner)%8 != 0; pad++ {
+		inner = append(inner, pad)
+	}
+	var body []byte
+	body = append(body, []byte("openssh-key-v1\x00")...)
+	body = append(body, sshString([]byte("none"))...)
+	body = append(body, sshString([]byte("none"))...)
+	body = append(body, sshString(nil)...)
+	body = append(body, 0, 0, 0, 1)
+	body = append(body, sshString(ed25519Blob(public))...)
+	body = append(body, sshString(inner)...)
+	encoded := base64.StdEncoding.EncodeToString(body)
+	var out strings.Builder
+	out.WriteString("-----BEGIN OPENSSH PRIVATE KEY-----\n")
+	for len(encoded) > 70 {
+		out.WriteString(encoded[:70] + "\n")
+		encoded = encoded[70:]
+	}
+	out.WriteString(encoded + "\n-----END OPENSSH PRIVATE KEY-----\n")
+	return []byte(out.String())
+}
+
+// ---- running ----
+
+func qemuPath(value string) string { return strings.ReplaceAll(value, ",", ",,") }
+
+// qemuArgs is the machine's QEMU command line. Every listening socket is on
+// this computer's loopback only.
+func qemuArgs(vm labVM, dir, accel, cpu string) []string {
+	args := []string{
+		"-name", qemuPath(vm.Name) + ",process=sp-lab-" + vm.ID,
+		"-machine", "q35",
+	}
+	if accel == "whpx" {
+		args = append(args, "-accel", "whpx,kernel-irqchip=off")
+	} else {
+		args = append(args, "-accel", "tcg,thread=multi")
+	}
+	if cpu != "" {
+		args = append(args, "-cpu", cpu)
+	}
+	args = append(args,
+		"-smp", strconv.Itoa(vm.CPUs),
+		"-m", strconv.Itoa(vm.MemoryMB),
+		"-drive", "file="+qemuPath(filepath.Join(dir, "disk.qcow2"))+",if=virtio,format=qcow2,discard=unmap",
+		"-drive", "file="+qemuPath(filepath.Join(dir, "seed.iso"))+",media=cdrom,readonly=on",
+		"-netdev", "user,id=n0,hostname="+vm.Name+",hostfwd=tcp:127.0.0.1:"+strconv.Itoa(vm.SSHPort)+"-:22",
+		"-device", "virtio-net-pci,netdev=n0,mac="+vm.MAC,
+		"-device", "virtio-rng-pci",
+		"-rtc", "base=utc",
+		"-display", "none",
+		"-serial", "tcp:127.0.0.1:"+strconv.Itoa(vm.SerialPort)+",server=on,wait=off",
+		"-qmp", "tcp:127.0.0.1:"+strconv.Itoa(vm.QMPPort)+",server=on,wait=off",
+	)
+	return args
+}
+
+// cpuModels are tried in order the first time a machine starts with an
+// accelerator; the one that works is remembered.
+func cpuModels(accel, remembered string) []string {
+	if accel != "whpx" {
+		// RHEL 9 and its rebuilds need x86-64-v2, which the default model lacks.
+		return []string{"max"}
+	}
+	models := []string{"host", "max", "EPYC", "Skylake-Client", ""}
+	if remembered != "" {
+		models = append([]string{remembered}, models...)
+	}
+	return models
+}
+
+func freePort() (int, error) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return 0, err
+	}
+	defer listener.Close()
+	return listener.Addr().(*net.TCPAddr).Port, nil
+}
+
+const (
+	createNoWindow         = 0x08000000
+	createNewProcessGroup  = 0x00000200
+	createBreakawayFromJob = 0x01000000
+	stillActive            = 259
+)
+
+// processAlive says whether pid is still a running QEMU (and not a process
+// that took the number over).
+func processAlive(pid int) bool {
+	if pid <= 0 {
+		return false
+	}
+	handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if err != nil {
+		return false
+	}
+	defer windows.CloseHandle(handle)
+	var code uint32
+	if windows.GetExitCodeProcess(handle, &code) != nil || code != stillActive {
+		return false
+	}
+	buffer := make([]uint16, windows.MAX_PATH)
+	size := uint32(len(buffer))
+	if windows.QueryFullProcessImageName(handle, 0, &buffer[0], &size) != nil {
+		return false
+	}
+	return strings.EqualFold(filepath.Base(windows.UTF16ToString(buffer[:size])), "qemu-system-x86_64.exe")
+}
+
+func (l *Lab) running(vm labVM) bool { return processAlive(vm.PID) }
+
+// start runs the machine's QEMU, detached so the machine keeps running when
+// the client closes.
+func (l *Lab) start(id string) error {
+	vm, err := l.machine(id)
+	if err != nil {
+		return err
+	}
+	if l.running(vm) {
+		return nil
+	}
+	engine := l.refreshEngine(false)
+	if !engine.Found {
+		return errors.New("install QEMU first")
+	}
+	for _, port := range []*int{&vm.SSHPort, &vm.SerialPort, &vm.QMPPort} {
+		if *port, err = freePort(); err != nil {
+			return err
+		}
+	}
+	dir := l.vmDir(id)
+	l.mu.Lock()
+	remembered := l.settings.WHPXCPU
+	l.mu.Unlock()
+	var failures []string
+	for _, cpu := range cpuModels(engine.Accel, remembered) {
+		pid, output, err := launchQEMU(engine.Path, qemuArgs(vm, dir, engine.Accel, cpu), filepath.Join(dir, "qemu.log"))
+		if err != nil {
+			failures = append(failures, describeCPU(cpu)+": "+output)
+			continue
+		}
+		vm.PID, vm.Accel, vm.StartedAt = pid, engine.Accel, time.Now()
+		if engine.Accel == "whpx" && cpu != remembered {
+			l.mu.Lock()
+			l.settings.WHPXCPU = cpu
+			l.mu.Unlock()
+			_ = l.saveSettings()
+		}
+		return l.saveMachine(vm)
+	}
+	return errors.New("QEMU did not start: " + strings.Join(failures, "; "))
+}
+
+func describeCPU(cpu string) string {
+	if cpu == "" {
+		return "default CPU"
+	}
+	return cpu
+}
+
+// launchQEMU starts QEMU and watches it for a few seconds: a bad option or
+// an accelerator that refuses the CPU model makes it exit straight away.
+func launchQEMU(program string, args []string, logPath string) (int, string, error) {
+	logFile, err := os.Create(logPath)
+	if err != nil {
+		return 0, "", err
+	}
+	defer logFile.Close()
+	command := exec.Command(program, args...)
+	command.Dir = filepath.Dir(program)
+	command.Stdout, command.Stderr = logFile, logFile
+	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow | createNewProcessGroup | createBreakawayFromJob}
+	if err := command.Start(); err != nil {
+		// Not allowed to leave the client's job: start inside it instead.
+		command = exec.Command(program, args...)
+		command.Dir = filepath.Dir(program)
+		command.Stdout, command.Stderr = logFile, logFile
+		command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow | createNewProcessGroup}
+		if err := command.Start(); err != nil {
+			return 0, err.Error(), err
+		}
+	}
+	exited := make(chan error, 1)
+	go func() { exited <- command.Wait() }()
+	select {
+	case <-exited:
+		data, _ := os.ReadFile(logPath)
+		message := strings.TrimSpace(string(data))
+		if len(message) > 400 {
+			message = message[len(message)-400:]
+		}
+		if message == "" {
+			message = "exited at once"
+		}
+		return 0, message, errors.New(message)
+	case <-time.After(4 * time.Second):
+		return command.Process.Pid, "", nil
+	}
+}
+
+// ---- QMP: QEMU's control socket ----
+
+func qmp(port int, command string, arguments map[string]any) (json.RawMessage, error) {
+	if port == 0 {
+		return nil, errors.New("the machine is not running")
+	}
+	connection, err := net.DialTimeout("tcp", "127.0.0.1:"+strconv.Itoa(port), 3*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	defer connection.Close()
+	_ = connection.SetDeadline(time.Now().Add(10 * time.Second))
+	reader := bufio.NewReader(connection)
+	read := func() (map[string]json.RawMessage, error) {
+		for {
+			line, err := reader.ReadBytes('\n')
+			if err != nil {
+				return nil, err
+			}
+			var message map[string]json.RawMessage
+			if json.Unmarshal(line, &message) != nil {
+				continue
+			}
+			if _, event := message["event"]; event {
+				continue
+			}
+			return message, nil
+		}
+	}
+	if _, err := read(); err != nil { // greeting
+		return nil, err
+	}
+	send := func(name string, args map[string]any) (json.RawMessage, error) {
+		request := map[string]any{"execute": name}
+		if args != nil {
+			request["arguments"] = args
+		}
+		data, _ := json.Marshal(request)
+		if _, err := connection.Write(append(data, '\n')); err != nil {
+			return nil, err
+		}
+		answer, err := read()
+		if err != nil {
+			return nil, err
+		}
+		if problem, failed := answer["error"]; failed {
+			return nil, errors.New(string(problem))
+		}
+		return answer["return"], nil
+	}
+	if _, err := send("qmp_capabilities", nil); err != nil {
+		return nil, err
+	}
+	return send(command, arguments)
+}
+
+// status is stopped, running or paused.
+func (l *Lab) status(vm labVM) string {
+	if !l.running(vm) {
+		return "stopped"
+	}
+	answer, err := qmp(vm.QMPPort, "query-status", nil)
+	if err != nil {
+		return "running"
+	}
+	var state struct {
+		Status string `json:"status"`
+	}
+	if json.Unmarshal(answer, &state) == nil && (state.Status == "paused" || state.Status == "suspended") {
+		return "paused"
+	}
+	return "running"
+}
+
+// power carries out a power action on a machine.
+func (l *Lab) power(id, action string) error {
+	vm, err := l.machine(id)
+	if err != nil {
+		return err
+	}
+	if l.isBusy(id) {
+		return errors.New("the machine is busy")
+	}
+	if action == "start" {
+		return l.start(id)
+	}
+	if !l.running(vm) {
+		return errors.New("the machine is not running")
+	}
+	switch action {
+	case "shutdown":
+		_, err = qmp(vm.QMPPort, "system_powerdown", nil)
+	case "reboot":
+		_, err = qmp(vm.QMPPort, "system_reset", nil)
+	case "pause":
+		_, err = qmp(vm.QMPPort, "stop", nil)
+	case "resume":
+		_, err = qmp(vm.QMPPort, "cont", nil)
+	case "poweroff":
+		err = l.kill(vm)
+	default:
+		return errors.New("unknown action")
+	}
+	return err
+}
+
+// kill ends QEMU at once: through QMP, or by ending the process.
+func (l *Lab) kill(vm labVM) error {
+	if _, err := qmp(vm.QMPPort, "quit", nil); err == nil {
+		for wait := 0; wait < 20 && l.running(vm); wait++ {
+			time.Sleep(150 * time.Millisecond)
+		}
+	}
+	if !l.running(vm) {
+		return nil
+	}
+	handle, err := windows.OpenProcess(windows.PROCESS_TERMINATE, false, uint32(vm.PID))
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(handle)
+	return windows.TerminateProcess(handle, 1)
+}
+
+func (l *Lab) remove(id string) error {
+	vm, err := l.machine(id)
+	if err != nil {
+		return err
+	}
+	if l.isBusy(id) {
+		return errors.New("the machine is busy")
+	}
+	if l.running(vm) {
+		if err := l.kill(vm); err != nil {
+			return err
+		}
+	}
+	return os.RemoveAll(l.vmDir(id))
+}
+
+// sshProgram is Windows' own OpenSSH client.
+func sshProgram() (string, error) {
+	program := filepath.Join(os.Getenv("SystemRoot"), "System32", "OpenSSH", "ssh.exe")
+	if _, err := os.Stat(program); err == nil {
+		return program, nil
+	}
+	if found, err := exec.LookPath("ssh.exe"); err == nil {
+		return found, nil
+	}
+	return "", errors.New("Windows' OpenSSH client (ssh.exe) is not installed")
+}
+
+// sshArgs log in to a machine with the lab key; remote, when given, is one
+// command to run instead of a shell.
+func (l *Lab) sshArgs(vm labVM, remote string) []string {
+	args := []string{"-i", l.keyPath(), "-p", strconv.Itoa(vm.SSHPort),
+		"-o", "StrictHostKeyChecking=accept-new", "-o", "UserKnownHostsFile=" + filepath.Join(l.root, "known_hosts"),
+		"-o", "HostKeyAlias=sp-lab-" + vm.ID, "-o", "ServerAliveInterval=30"}
+	if remote != "" {
+		args = append(args, "-o", "BatchMode=yes", "-o", "ConnectTimeout=10")
+	}
+	args = append(args, vm.Username+"@127.0.0.1")
+	if remote != "" {
+		args = append(args, remote)
+	}
+	return args
+}
+
+// commandLine joins a program and its arguments the way Windows splits them.
+func commandLine(program string, args []string) string {
+	parts := []string{syscall.EscapeArg(program)}
+	for _, arg := range args {
+		parts = append(parts, syscall.EscapeArg(arg))
+	}
+	return strings.Join(parts, " ")
+}
+
+// enroll runs the panel's Agent install one-liner on a running machine over
+// SSH, for a machine created without it or whose first-boot token expired.
+func (l *Lab) enroll(id, agentCommand string) (*labJob, error) {
+	vm, err := l.machine(id)
+	if err != nil {
+		return nil, err
+	}
+	if agentCommand == "" || !validAgentCommand(agentCommand) {
+		return nil, errors.New("the Agent install command is not the panel's own")
+	}
+	if !l.running(vm) {
+		return nil, errors.New("start the machine first")
+	}
+	return l.startJob("enroll", id, "Installing the Agent on "+vm.Name, func(ctx context.Context, job *labJob) error {
+		program, err := sshProgram()
+		if err != nil {
+			return err
+		}
+		command := exec.CommandContext(ctx, program, l.sshArgs(vm, "sudo sh -c "+shellQuote(guestAgentCommand(agentCommand)))...)
+		command.SysProcAttr = hiddenProcess()
+		output, err := command.CombinedOutput()
+		if err != nil {
+			text := strings.TrimSpace(string(output))
+			if len(text) > 600 {
+				text = text[len(text)-600:]
+			}
+			return fmt.Errorf("the install did not finish: %s", text)
+		}
+		vm.Agent = true
+		return l.saveMachine(vm)
+	})
+}
+
+func shellQuote(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", `'"'"'`) + "'"
+}

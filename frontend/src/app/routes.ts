@@ -272,7 +272,6 @@ export const APP_ROUTES: AppRoute[] = [
     labelKey: "nav.vmlab.label",
     descriptionKey: "nav.vmlab.description",
     path: "/vmlab",
-    navHidden: true,
     icon: Cpu,
   },
   {

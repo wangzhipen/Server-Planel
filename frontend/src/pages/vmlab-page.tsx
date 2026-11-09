@@ -18,6 +18,9 @@ import { useAppStore } from "@/stores/app-store";
 import { VMPowerRequests } from "@/lib/vm-power-request";
 import { createRequestId } from "@/lib/request-id";
 import { v8WebSocketURL } from "@/lib/network";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { isDesktop } from "@/lib/desktop";
+import { DesktopVMLab } from "@/pages/vmlab-desktop";
 
 type TaskRecord = { id: string; status: string; progress: number; sourceId?: string; name?: string; message?: string; errorMessage?: string };
 
@@ -53,7 +56,7 @@ function formatBytes(bytes: number) {
   return `${gib.toFixed(gib < 10 ? 1 : 0)} GiB`;
 }
 
-export function VMLabPage({ onNavigate }: { onNavigate: (path: string) => void }) {
+function ServerVMLab({ onNavigate }: { onNavigate: (path: string) => void }) {
   const [confirm, confirmDialog] = useConfirm();
   const { t, tx } = useI18n();
   const { toast } = useToast();
@@ -635,5 +638,37 @@ export function VMLabPage({ onNavigate }: { onNavigate: (path: string) => void }
         </CardContent>
       </Card>}
     </div>
+  );
+}
+
+// Two labs: machines on this computer (the client runs them with QEMU) and
+// machines on a panel server (KVM). The web page can only offer the second.
+export function VMLabPage({ onNavigate }: { onNavigate: (path: string) => void }) {
+  const { tx } = useI18n();
+  const desktop = isDesktop();
+  const [tab, setTab] = useState(() => {
+    try { return window.localStorage.getItem("server-panel-vmlab-tab") || "local"; } catch { return "local"; }
+  });
+  const choose = (next: string) => {
+    setTab(next);
+    try { window.localStorage.setItem("server-panel-vmlab-tab", next); } catch { /* not kept */ }
+  };
+  return (
+    <Tabs value={tab} onValueChange={choose}>
+      <TabsList>
+        <TabsTrigger value="local">{tx("这台电脑", "This computer")}</TabsTrigger>
+        <TabsTrigger value="server">{tx("服务器", "Server")}</TabsTrigger>
+      </TabsList>
+      <TabsContent value="local">
+        {desktop ? <DesktopVMLab onNavigate={onNavigate} /> : (
+          <Card><CardContent className="space-y-2 p-5 text-sm">
+            <p className="font-medium">{tx("在 Windows 客户端里使用", "Use it in the Windows client")}</p>
+            <p className="text-muted-foreground">{tx("本机虚拟机运行在你自己的电脑上，需要用面板的 Windows 客户端打开这个页面。", "Machines on your own computer run through the panel's Windows client; open this page there.")}</p>
+            <a href="/desktop/ServerPanel.exe" className="inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-sm font-medium hover:bg-accent"><Download className="h-4 w-4" />{tx("下载 Windows 客户端", "Download Windows client")}</a>
+          </CardContent></Card>
+        )}
+      </TabsContent>
+      <TabsContent value="server"><ServerVMLab onNavigate={onNavigate} /></TabsContent>
+    </Tabs>
   );
 }
