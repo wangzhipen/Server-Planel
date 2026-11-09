@@ -73,19 +73,45 @@ func labUserData(vm labVM, image labImage, publicKey, password, agentCommand str
 		out.WriteString("ssh_pwauth: false\n")
 	}
 	out.WriteString("growpart:\n  mode: auto\n  devices: [\"/\"]\n")
+	out.WriteString(labAptMirror(image))
+	// Each step is its own entry, so one that fails does not stop the next;
+	// everything goes to one log the lab reads when something is missing.
+	logged := func(script string) string {
+		return "  - [sh, -c, " + yamlString("{ "+script+"; } >>/var/log/server-panel-lab.log 2>&1") + "]\n"
+	}
+	out.WriteString("runcmd:\n")
+	if image.Family == "rhel" {
+		out.WriteString(logged("rpm -q curl qemu-guest-agent >/dev/null 2>&1 || dnf install -y -q curl qemu-guest-agent"))
+	} else {
+		// When the near mirror cannot be reached (a proxy that blocks it, an
+		// outage), fall back to the distribution's own servers and try again.
+		install := "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl qemu-guest-agent"
+		upstream := "sed -i -e 's#https://mirrors.ustc.edu.cn/ubuntu/#http://archive.ubuntu.com/ubuntu/#g' -e 's#https://mirrors.ustc.edu.cn/debian#http://deb.debian.org/debian#g' /etc/apt/sources.list /etc/apt/sources.list.d/* 2>/dev/null"
+		out.WriteString(logged("command -v curl >/dev/null 2>&1 && command -v qemu-ga >/dev/null 2>&1 || { " + install + " || { echo 'mirror failed, using upstream'; " + upstream + "; " + install + "; }; }"))
+	}
+	// The unit starts when its virtio channel appears; start it now too.
+	out.WriteString(logged("systemctl start qemu-guest-agent"))
 	if agentCommand != "" {
-		install := "command -v curl >/dev/null 2>&1 || "
-		if image.Family == "rhel" {
-			install += "dnf install -y -q curl; "
-		} else {
-			install += "{ apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl; }; "
-		}
-		script := "{ " + install + agentCommand + "; } >>/var/log/server-panel-lab.log 2>&1"
-		out.WriteString("runcmd:\n")
-		out.WriteString("  - [sh, -c, " + yamlString(script) + "]\n")
+		out.WriteString(logged(agentCommand))
 	}
 	out.WriteString("final_message: \"Server Panel lab machine " + vm.Name + " is up after $UPTIME seconds\"\n")
 	return out.String()
+}
+
+// labAptMirror points Ubuntu and Debian at USTC's mirror, so first-boot
+// packages and later updates come quickly from inside China. RHEL rebuilds
+// pick a near mirror themselves through their mirror lists.
+func labAptMirror(image labImage) string {
+	var primary, security string
+	switch {
+	case strings.HasPrefix(image.ID, "ubuntu"):
+		primary, security = "https://mirrors.ustc.edu.cn/ubuntu/", "https://mirrors.ustc.edu.cn/ubuntu/"
+	case strings.HasPrefix(image.ID, "debian"):
+		primary, security = "https://mirrors.ustc.edu.cn/debian/", "https://mirrors.ustc.edu.cn/debian-security/"
+	default:
+		return ""
+	}
+	return "apt:\n  primary:\n    - arches: [default]\n      uri: " + primary + "\n  security:\n    - arches: [default]\n      uri: " + security + "\n"
 }
 
 // ---- the lab key ----
@@ -219,13 +245,25 @@ func qemuArgs(vm labVM, dir, accel, cpu string) []string {
 		"-smp", strconv.Itoa(vm.CPUs),
 		"-m", strconv.Itoa(vm.MemoryMB),
 		"-drive", "file="+qemuPath(filepath.Join(dir, "disk.qcow2"))+",if=virtio,format=qcow2,discard=unmap",
-		"-drive", "file="+qemuPath(filepath.Join(dir, "seed.iso"))+",media=cdrom,readonly=on",
-		"-netdev", "user,id=n0,hostname="+vm.Name+",hostfwd=tcp:127.0.0.1:"+strconv.Itoa(vm.SSHPort)+"-:22",
+		// The seed is a virtio disk, not a CD: the minimal images' kernel
+		// (linux-kvm) has no driver for q35's SATA CD-ROM.
+		"-drive", "file="+qemuPath(filepath.Join(dir, "seed.iso"))+",if=virtio,format=raw,readonly=on",
+		"-netdev", "user,id=n0,hostname="+vm.Name+forwardArgs(vm),
 		"-device", "virtio-net-pci,netdev=n0,mac="+vm.MAC,
 		"-device", "virtio-rng-pci",
+		// A guest kernel panic ends QEMU with a failure, which the watchdog
+		// treats as a crash and starts the machine again.
+		"-device", "pvpanic-pci", "-action", "reboot=shutdown,panic=exit-failure",
 		"-rtc", "base=utc",
 		"-display", "none",
-		"-serial", "tcp:127.0.0.1:"+strconv.Itoa(vm.SerialPort)+",server=on,wait=off",
+		// The serial console is also written to serial.log, so a boot that
+		// went wrong can be read afterwards.
+		"-chardev", "socket,id=serial0,host=127.0.0.1,port="+strconv.Itoa(vm.SerialPort)+",server=on,wait=off,logfile="+qemuPath(filepath.Join(dir, "serial.log"))+",logappend=on",
+		"-serial", "chardev:serial0",
+		// qemu-guest-agent: clean shutdowns and a heartbeat from inside.
+		"-device", "virtio-serial-pci",
+		"-chardev", "socket,id=qga0,host=127.0.0.1,port="+strconv.Itoa(vm.AgentPort)+",server=on,wait=off",
+		"-device", "virtserialport,chardev=qga0,name=org.qemu.guest_agent.0",
 		"-qmp", "tcp:127.0.0.1:"+strconv.Itoa(vm.QMPPort)+",server=on,wait=off",
 	)
 	return args
@@ -243,6 +281,16 @@ func cpuModels(accel, remembered string) []string {
 		models = append([]string{remembered}, models...)
 	}
 	return models
+}
+
+// portFree says whether nothing listens on the loopback port now.
+func portFree(port int) bool {
+	listener, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port))
+	if err != nil {
+		return false
+	}
+	listener.Close()
+	return true
 }
 
 func freePort() (int, error) {
@@ -292,6 +340,17 @@ func (l *Lab) start(id string) error {
 	if l.isBusy(labStorageTarget) {
 		return errors.New("the lab is moving to another folder; wait until it finishes")
 	}
+	if !l.claim(id, "starting") {
+		return errors.New("the machine is busy")
+	}
+	defer l.release(id)
+	return l.boot(id)
+}
+
+// boot starts QEMU for a machine the caller holds (a job or a claim).
+func (l *Lab) boot(id string) error {
+	l.vmMu.Lock()
+	defer l.vmMu.Unlock()
 	vm, err := l.machine(id)
 	if err != nil {
 		return err
@@ -299,27 +358,52 @@ func (l *Lab) start(id string) error {
 	if l.running(vm) {
 		return nil
 	}
-	engine := l.refreshEngine(false)
+	engine := l.refreshEngine(true)
 	if !engine.Found {
 		return errors.New("install QEMU first")
 	}
-	for _, port := range []*int{&vm.SSHPort, &vm.SerialPort, &vm.QMPPort} {
-		if *port, err = freePort(); err != nil {
-			return err
+	// QEMU takes the machine's memory from Windows as it is used; starting
+	// with less free than that only ends in Windows paging everything out.
+	if engine.FreeMB > 0 && int64(vm.MemoryMB)+256 > engine.FreeMB {
+		return fmt.Errorf("this computer has %d MB of memory free and %s needs %d MB; close programs or other machines first", engine.FreeMB, vm.Name, vm.MemoryMB)
+	}
+	taken := map[int]bool{}
+	for _, port := range []*int{&vm.SSHPort, &vm.SerialPort, &vm.QMPPort, &vm.AgentPort} {
+		if *port == 0 || taken[*port] || !portFree(*port) {
+			if *port, err = freePort(); err != nil {
+				return err
+			}
 		}
+		taken[*port] = true
 	}
 	dir := l.vmDir(id)
+	rotateLabLog(filepath.Join(dir, "serial.log"), 8<<20)
+	// A forward whose port another program took meanwhile would keep QEMU
+	// from starting at all; the machine starts without it and says so.
+	launch := vm
+	launch.Forwards = nil
+	var skipped []string
+	for _, forward := range vm.Forwards {
+		if forward.Proto == "tcp" && !portFree(forward.HostPort) {
+			skipped = append(skipped, strconv.Itoa(forward.HostPort))
+			continue
+		}
+		launch.Forwards = append(launch.Forwards, forward)
+	}
+	if len(skipped) > 0 {
+		vm.Event, vm.EventDetail, vm.EventAt = labEventForwardSkipped, "ports "+strings.Join(skipped, ", ")+" are used by another program", time.Now()
+	}
 	l.mu.Lock()
 	remembered := l.settings.WHPXCPU
 	l.mu.Unlock()
 	var failures []string
 	for _, cpu := range cpuModels(engine.Accel, remembered) {
-		pid, output, err := launchQEMU(engine.Path, qemuArgs(vm, dir, engine.Accel, cpu), filepath.Join(dir, "qemu.log"))
+		pid, output, err := launchQEMU(engine.Path, qemuArgs(launch, dir, engine.Accel, cpu), filepath.Join(dir, "qemu.log"))
 		if err != nil {
 			failures = append(failures, describeCPU(cpu)+": "+output)
 			continue
 		}
-		vm.PID, vm.Accel, vm.StartedAt = pid, engine.Accel, time.Now()
+		vm.PID, vm.Accel, vm.StartedAt, vm.Want = pid, engine.Accel, time.Now(), "running"
 		if engine.Accel == "whpx" && cpu != remembered {
 			l.mu.Lock()
 			l.settings.WHPXCPU = cpu
@@ -446,7 +530,7 @@ func (l *Lab) status(vm labVM) string {
 	var state struct {
 		Status string `json:"status"`
 	}
-	if json.Unmarshal(answer, &state) == nil && (state.Status == "paused" || state.Status == "suspended") {
+	if json.Unmarshal(answer, &state) == nil && (state.Status == "paused" || state.Status == "suspended" || state.Status == "io-error") {
 		return "paused"
 	}
 	return "running"
@@ -470,11 +554,17 @@ func (l *Lab) power(id, action string) error {
 	if !l.running(vm) {
 		return errors.New("the machine is not running")
 	}
+	if action == "shutdown" || action == "poweroff" {
+		// Asked to stop: the watchdog must not bring it back.
+		if err := l.updateMachine(id, func(vm *labVM) { vm.Want = "stopped" }); err != nil {
+			return err
+		}
+	}
 	switch action {
 	case "shutdown":
-		_, err = qmp(vm.QMPPort, "system_powerdown", nil)
+		err = askShutdown(vm)
 	case "reboot":
-		_, err = qmp(vm.QMPPort, "system_reset", nil)
+		return l.reboot(id, true)
 	case "pause":
 		_, err = qmp(vm.QMPPort, "stop", nil)
 	case "resume":
@@ -485,6 +575,30 @@ func (l *Lab) power(id, action string) error {
 		return errors.New("unknown action")
 	}
 	return err
+}
+
+// reboot restarts a machine as a fresh QEMU. Resetting a running QEMU can
+// leave WHPX unable to bring up the second CPU, so the guest hangs early in
+// boot; QEMU therefore runs with reboot=shutdown and every restart starts
+// it anew. When clean, the system inside is asked to shut down first.
+func (l *Lab) reboot(id string, clean bool) error {
+	if !l.claim(id, "restarting") {
+		return errors.New("the machine is busy")
+	}
+	defer l.release(id)
+	vm, err := l.machine(id)
+	if err != nil {
+		return err
+	}
+	if clean && askShutdown(vm) == nil {
+		for wait := 0; wait < 120 && l.running(vm); wait++ {
+			time.Sleep(500 * time.Millisecond)
+		}
+	}
+	if err := l.kill(vm); err != nil {
+		return err
+	}
+	return l.boot(id)
 }
 
 // kill ends QEMU at once: through QMP, or by ending the process.
@@ -510,9 +624,10 @@ func (l *Lab) remove(id string) error {
 	if err != nil {
 		return err
 	}
-	if l.isBusy(id) {
+	if !l.claim(id, "deleting") {
 		return errors.New("the machine is busy")
 	}
+	defer l.release(id)
 	if l.isBusy(labStorageTarget) {
 		return errors.New("the lab is moving to another folder; wait until it finishes")
 	}
@@ -575,22 +690,16 @@ func (l *Lab) enroll(id, agentCommand string) (*labJob, error) {
 		return nil, errors.New("start the machine first")
 	}
 	return l.startJob("enroll", id, "Installing the Agent on "+vm.Name, func(ctx context.Context, job *labJob) error {
-		program, err := sshProgram()
+		output, err := l.runSSH(ctx, vm, "sudo sh -c "+shellQuote(guestAgentCommand(agentCommand)), 15*time.Minute)
 		if err != nil {
+			return fmt.Errorf("the install did not finish: %s", clip(output, 600))
+		}
+		if err := l.agentRunning(ctx, vm); err != nil {
+			l.recordEvent(id, labEventAgentFailed, err.Error(), nil)
 			return err
 		}
-		command := exec.CommandContext(ctx, program, l.sshArgs(vm, "sudo sh -c "+shellQuote(guestAgentCommand(agentCommand)))...)
-		command.SysProcAttr = hiddenProcess()
-		output, err := command.CombinedOutput()
-		if err != nil {
-			text := strings.TrimSpace(string(output))
-			if len(text) > 600 {
-				text = text[len(text)-600:]
-			}
-			return fmt.Errorf("the install did not finish: %s", text)
-		}
-		vm.Agent = true
-		return l.saveMachine(vm)
+		l.recordEvent(id, labEventReady, "", func(vm *labVM) { vm.Agent = true })
+		return nil
 	})
 }
 

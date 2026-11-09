@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 )
@@ -144,22 +145,88 @@ func fetchText(ctx context.Context, url string) (string, error) {
 	return string(data), err
 }
 
-// fetchVerified downloads one of sources into target, checked against sum,
-// reporting progress as a fraction. A source that fails or gives different
-// bytes is skipped for the next one.
+// fetchVerified downloads one of sources into target, checked against sum.
+// The sources are tried fastest first (a short probe of each); a download
+// that breaks resumes from where it stopped, from the same or another source
+// (they serve the same file: the checksum proves it); a source far slower
+// than a mirror should be is left for the next one while others remain.
 func fetchVerified(ctx context.Context, sources []string, sum, target string, progress func(done, total int64, source string)) error {
+	ordered := sources
+	if len(sources) > 1 {
+		ordered = rankSources(ctx, sources)
+	}
 	var failures []string
-	for _, source := range sources {
-		err := fetchOne(ctx, source, sum, target, progress)
-		if err == nil {
-			return nil
+	for attempt := 0; attempt < 3; attempt++ {
+		for index, source := range ordered {
+			lastChance := attempt == 2 && index == len(ordered)-1
+			err := fetchOne(ctx, source, sum, target, progress, !lastChance && len(ordered) > 1)
+			if err == nil {
+				return nil
+			}
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			failures = append(failures, hostOf(source)+": "+err.Error())
 		}
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		failures = append(failures, hostOf(source)+": "+err.Error())
+	}
+	if len(failures) > 6 {
+		failures = failures[len(failures)-6:]
 	}
 	return errors.New(strings.Join(failures, "; "))
+}
+
+// rankSources fetches the first 512 KB of every source at once and orders
+// them by how fast that came; sources that failed go last, in their order.
+func rankSources(ctx context.Context, sources []string) []string {
+	type probe struct {
+		index int
+		rate  float64
+	}
+	results := make(chan probe, len(sources))
+	for index, source := range sources {
+		go func(index int, source string) {
+			probeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			defer cancel()
+			request, err := http.NewRequestWithContext(probeCtx, http.MethodGet, source, nil)
+			if err != nil {
+				results <- probe{index, 0}
+				return
+			}
+			request.Header.Set("Range", "bytes=0-524287")
+			began := time.Now()
+			response, err := labHTTP(0).Do(request)
+			if err != nil {
+				results <- probe{index, 0}
+				return
+			}
+			defer response.Body.Close()
+			if response.StatusCode != http.StatusOK && response.StatusCode != http.StatusPartialContent {
+				results <- probe{index, 0}
+				return
+			}
+			read, _ := io.Copy(io.Discard, io.LimitReader(response.Body, 512*1024))
+			results <- probe{index, float64(read) / time.Since(began).Seconds()}
+		}(index, source)
+	}
+	rates := make([]float64, len(sources))
+	for range sources {
+		result := <-results
+		rates[result.index] = result.rate
+	}
+	ordered := append([]string(nil), sources...)
+	sort.SliceStable(ordered, func(a, b int) bool {
+		return rates[indexOf(sources, ordered[a])] > rates[indexOf(sources, ordered[b])]
+	})
+	return ordered
+}
+
+func indexOf(values []string, value string) int {
+	for index, candidate := range values {
+		if candidate == value {
+			return index
+		}
+	}
+	return -1
 }
 
 func hostOf(source string) string {
@@ -170,10 +237,39 @@ func hostOf(source string) string {
 	return rest
 }
 
-func fetchOne(ctx context.Context, source, sum, target string, progress func(done, total int64, source string)) error {
+var (
+	errLabChecksum = errors.New("the file does not match the published checksum")
+	errLabSlow     = errors.New("too slow; trying another source")
+)
+
+// labSlowBytes is the least a source must deliver in labSlowWindow before
+// another one is tried (about 128 KB/s).
+const (
+	labSlowWindow = 30 * time.Second
+	labSlowBytes  = 30 * 128 * 1024
+)
+
+// fetchOne downloads source into target.part, continuing a part already
+// there, and renames it to target once the whole file matches sum. A broken
+// download keeps its part for the next try; a wrong file is thrown away.
+func fetchOne(ctx context.Context, source, sum, target string, progress func(done, total int64, source string), giveUpWhenSlow bool) error {
+	partial := target + ".part"
+	digest := digestFor(sum)
+	var offset int64
+	if existing, err := os.Open(partial); err == nil {
+		offset, err = io.Copy(digest, existing)
+		existing.Close()
+		if err != nil {
+			offset = 0
+			digest = digestFor(sum)
+		}
+	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, source, nil)
 	if err != nil {
 		return err
+	}
+	if offset > 0 {
+		request.Header.Set("Range", fmt.Sprintf("bytes=%d-", offset))
 	}
 	// No overall timeout: a large image over a slow line is fine as long as
 	// bytes keep arriving (the watchdog below).
@@ -182,32 +278,45 @@ func fetchOne(ctx context.Context, source, sum, target string, progress func(don
 		return err
 	}
 	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
+	flags := os.O_CREATE | os.O_WRONLY
+	switch {
+	case response.StatusCode == http.StatusPartialContent && offset > 0:
+		flags |= os.O_APPEND
+	case response.StatusCode == http.StatusOK:
+		flags |= os.O_TRUNC
+		offset = 0
+		digest = digestFor(sum)
+	case response.StatusCode == http.StatusRequestedRangeNotSatisfiable && offset > 0:
+		// The part is already the whole file.
+		return finishPart(partial, target, digest, sum, offset, progress, source)
+	default:
 		return fmt.Errorf("HTTP %d", response.StatusCode)
 	}
-	partial := target + ".part"
-	file, err := os.Create(partial)
+	file, err := os.OpenFile(partial, flags, 0o600)
 	if err != nil {
 		return err
 	}
-	digest := digestFor(sum)
 	total := response.ContentLength
-	var done int64
+	if total > 0 {
+		total += offset
+	}
+	done := offset
 	buffer := make([]byte, 256*1024)
 	stall := time.AfterFunc(60*time.Second, func() { response.Body.Close() })
 	defer stall.Stop()
 	last := time.Time{}
+	windowStart, windowBytes := time.Now(), int64(0)
 	for {
 		count, readErr := response.Body.Read(buffer)
 		if count > 0 {
 			stall.Reset(60 * time.Second)
 			if _, err := file.Write(buffer[:count]); err != nil {
 				file.Close()
-				os.Remove(partial)
 				return err
 			}
 			digest.Write(buffer[:count])
 			done += int64(count)
+			windowBytes += int64(count)
 			if progress != nil && time.Since(last) > 300*time.Millisecond {
 				last = time.Now()
 				progress(done, total, hostOf(source))
@@ -218,23 +327,32 @@ func fetchOne(ctx context.Context, source, sum, target string, progress func(don
 		}
 		if readErr != nil {
 			file.Close()
-			os.Remove(partial)
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
 			return errors.New("the download stopped: " + readErr.Error())
 		}
+		if time.Since(windowStart) >= labSlowWindow {
+			if giveUpWhenSlow && windowBytes < labSlowBytes {
+				file.Close()
+				return errLabSlow
+			}
+			windowStart, windowBytes = time.Now(), 0
+		}
 	}
 	if err := file.Close(); err != nil {
-		os.Remove(partial)
 		return err
 	}
+	return finishPart(partial, target, digest, sum, done, progress, source)
+}
+
+func finishPart(partial, target string, digest hash.Hash, sum string, size int64, progress func(done, total int64, source string), source string) error {
 	if got := hex.EncodeToString(digest.Sum(nil)); got != sum {
 		os.Remove(partial)
-		return errors.New("the file does not match the published checksum")
+		return errLabChecksum
 	}
 	if progress != nil {
-		progress(done, done, hostOf(source))
+		progress(size, size, hostOf(source))
 	}
 	os.Remove(target)
 	return os.Rename(partial, target)

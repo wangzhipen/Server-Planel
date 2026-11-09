@@ -11,7 +11,8 @@ import (
 )
 
 // A lab machine reads its first-boot settings (cloud-init's NoCloud source)
-// from a small CD labelled "cidata" that stays attached, so the settings are
+// from a small ISO 9660 disk labelled "cidata", attached as a virtio disk
+// (the minimal images have no CD-ROM driver) and left attached, so they are
 // there on every boot without the client running. The image is plain
 // ISO 9660: Linux shows "USER-DATA.;1" as "user-data", which is all cloud-init
 // needs, and no outside tool is involved.

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { AlertTriangle, Cpu, Download, HardDrive, Loader2, MemoryStick, Monitor, Pause, Play, Plus, Power, RefreshCw, RotateCw, Server, Square, TerminalSquare, Trash2, X } from "lucide-react";
+import { AlertTriangle, Copy, Cpu, ScrollText, ShieldCheck, Download, HardDrive, Loader2, MemoryStick, Monitor, Pause, Play, Plus, Power, RefreshCw, RotateCw, Server, Square, TerminalSquare, Trash2, X } from "lucide-react";
 import { Terminal as XTerm } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { Badge } from "@/components/ui/badge";
@@ -22,9 +22,11 @@ type LabJob = { id: string; kind: string; target: string; state: "running" | "do
 type LabMachine = {
   id: string; name: string; imageId: string; image: string; cpus: number; memoryMb: number; diskGb: number; diskMb: number; username: string; password: boolean; agent: boolean;
   panelName?: string; status: "running" | "stopped" | "paused"; busy: boolean; sshPort?: number; accel?: string; startedAt?: string; createdAt: string;
+  want?: string; event?: string; eventDetail?: string; eventAt?: string; forwards?: LabForward[];
 };
+type LabForward = { proto: "tcp" | "udp"; hostPort: number; guestPort: number; lan?: boolean; note?: string };
 type LabDrive = { root: string; label?: string; freeMb: number; totalMb: number };
-type LabState = { engine: Engine; images: LabImage[]; machines: LabMachine[]; jobs: LabJob[]; root: string; dataRoot: string; drives: LabDrive[]; qemu: { version: string; url: string; sizeMb: number } };
+type LabState = { engine: Engine; images: LabImage[]; machines: LabMachine[]; jobs: LabJob[]; root: string; dataRoot: string; keyPath: string; clientAutostart: boolean; drives: LabDrive[]; qemu: { version: string; url: string; sizeMb: number } };
 
 const base = "/__local/vmlab/";
 
@@ -37,7 +39,9 @@ async function lab<T>(path: string, init?: RequestInit): Promise<T> {
 
 // The panel's one-time Linux install one-liner for a new Agent.
 async function agentInstallCommand(): Promise<string> {
-  const response = await fetch("/api/v8/agent/enrollment-token", { method: "POST" });
+  // One-time, valid 4 hours: a new machine may download its image and boot
+  // before its first-boot script uses it.
+  const response = await fetch("/api/v8/agent/enrollment-token", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ttlMinutes: 240 }) });
   const body = await response.json().catch(() => ({}));
   if (!response.ok || typeof body.linuxInstallCommand !== "string" || !body.linuxInstallCommand) {
     throw new Error(typeof body.error === "string" ? body.error : "the panel did not issue an Agent install command");
@@ -49,7 +53,16 @@ function gb(mb: number) {
   return mb >= 1024 ? `${(mb / 1024).toFixed(mb >= 10240 ? 0 : 1)} GB` : `${mb} MB`;
 }
 
-const memoryChoices = [512, 1024, 2048, 3072, 4096, 6144, 8192, 12288, 16384];
+// newPassword is 14 characters without look-alikes (0/O, 1/l/I), easy to
+// type on a serial console.
+function newPassword() {
+  const alphabet = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const random = new Uint32Array(14);
+  crypto.getRandomValues(random);
+  return Array.from(random, (value) => alphabet[value % alphabet.length]).join("");
+}
+
+const memoryChoices =[512, 1024, 2048, 3072, 4096, 6144, 8192, 12288, 16384];
 
 export function DesktopVMLab({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { tx } = useI18n();
@@ -60,6 +73,7 @@ export function DesktopVMLab({ onNavigate }: { onNavigate: (path: string) => voi
   const [creating, setCreating] = useState(false);
   const [moving, setMoving] = useState(false);
   const [console, setConsole] = useState<{ machine: LabMachine; kind: "serial" | "ssh" } | null>(null);
+  const [logOf, setLogOf] = useState<LabMachine | null>(null);
   const [acting, setActing] = useState("");
 
   const refresh = useCallback(async () => {
@@ -175,10 +189,11 @@ export function DesktopVMLab({ onNavigate }: { onNavigate: (path: string) => voi
         <CardContent>
           {state.machines.length === 0 ? (
             <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">{engine.found ? tx("还没有虚拟机。点「新建虚拟机」，选一个系统镜像和配置，几分钟后就能在主机列表里看到它。", "No machines yet. Press New machine, pick an image and a size, and it shows up in the host list a few minutes later.") : tx("安装 QEMU 后就可以新建虚拟机。", "Install QEMU to create machines.")}</p>
-          ) : (
+          ) : (<>
+            <GuardNote autostart={state.clientAutostart} />
             <div className="grid gap-3 lg:grid-cols-2">
               {state.machines.map((machine) => (
-                <MachineCard key={machine.id} machine={machine} acting={acting} onConsole={(kind) => setConsole({ machine, kind })} onNavigate={onNavigate}
+                <MachineCard key={machine.id} machine={machine} keyPath={state.keyPath} acting={acting} onConsole={(kind) => setConsole({ machine, kind })} onLog={() => setLogOf(machine)} onChanged={() => void refresh()} onNavigate={onNavigate}
                   onPower={(action) => void run(`${machine.id}:${action}`, () => lab(`vms/${machine.id}/${action}`, { method: "POST" }))}
                   onEnroll={() => void run(`${machine.id}:enroll`, async () => lab(`vms/${machine.id}/enroll`, { method: "POST", body: JSON.stringify({ agentCommand: await agentInstallCommand() }) }), tx("正在安装 Agent", "Installing the Agent"))}
                   onDelete={async () => {
@@ -187,7 +202,7 @@ export function DesktopVMLab({ onNavigate }: { onNavigate: (path: string) => voi
                   }} />
               ))}
             </div>
-          )}
+          </>)}
         </CardContent>
       </Card>
 
@@ -200,6 +215,7 @@ export function DesktopVMLab({ onNavigate }: { onNavigate: (path: string) => voi
       {moving && <StorageDialog state={state} onClose={() => setMoving(false)} onStarted={() => { setMoving(false); void refresh(); }} />}
       {creating && <CreateDialog state={state} onClose={() => setCreating(false)} onCreated={() => { setCreating(false); void refresh(); }} />}
       {console && <ConsoleDialog machine={console.machine} kind={console.kind} onClose={() => setConsole(null)} />}
+      {logOf && <LogDialog machine={logOf} onClose={() => setLogOf(null)} />}
     </div>
   );
 }
@@ -290,19 +306,63 @@ function JobBar({ job }: { job: LabJob }) {
 
 const statusLook = { running: "success", paused: "warning", stopped: "secondary" } as const;
 
-function MachineCard({ machine, acting, onPower, onConsole, onEnroll, onDelete, onNavigate }: {
-  machine: LabMachine; acting: string; onPower: (action: string) => void; onConsole: (kind: "serial" | "ssh") => void; onEnroll: () => void; onDelete: () => void; onNavigate: (path: string) => void;
+// GuardNote says what the client does to keep machines running.
+function GuardNote({ autostart }: { autostart: boolean }) {
+  const { tx } = useI18n();
+  return (
+    <div className="mb-3 flex gap-2 rounded-lg border bg-card p-3 text-xs text-muted-foreground">
+      <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-success" />
+      <div className="space-y-1">
+        <p>{tx("客户端在运行时会守护虚拟机：意外退出会自动重新开机（10 分钟内最多 3 次）；有虚拟机运行时电脑不会空闲睡眠；Windows 关机时先让虚拟机正常关机。关掉客户端窗口不影响虚拟机运行。", "While the client runs it looks after the machines: one that fails is started again (up to 3 times in 10 minutes), the computer does not sleep when idle while machines run, and machines shut down cleanly before Windows does. Closing the client's window leaves them running.")}</p>
+        {autostart
+          ? <p>{tx("电脑重启后，客户端随 Windows 启动，并把之前在运行的虚拟机自动开机。", "After the computer restarts, the client starts with Windows and starts the machines that were running.")}</p>
+          : <p className="flex items-center gap-1.5 text-warning"><AlertTriangle className="h-3.5 w-3.5" />{tx("客户端没有设置开机时启动：电脑重启后虚拟机要等你打开客户端才会恢复。可在客户端「设置 → 开机时启动」打开。", "The client does not start with Windows, so after a restart machines come back only when you open it. Turn on Settings → Start with Windows in the client.")}</p>}
+      </div>
+    </div>
+  );
+}
+
+// EventLine shows the last thing the lab did to a machine on its own.
+function EventLine({ machine }: { machine: LabMachine }) {
+  const { tx } = useI18n();
+  if (!machine.event || !machine.eventAt) return null;
+  const at = new Date(machine.eventAt);
+  if (Date.now() - at.getTime() > 7 * 86400_000) return null;
+  const when = at.toLocaleString();
+  const words: Record<string, [string, string, boolean]> = {
+    restored: [tx("{when} 电脑重启后已自动恢复运行", "{when}: started again after the computer restarted", { when }), "", false],
+    "guest-shutdown": [tx("{when} 在系统内执行了关机，已保持关机", "{when}: shut down from inside; left off", { when }), "", false],
+    restarted: [tx("{when} 意外退出，已自动重新开机", "{when}: stopped unexpectedly and was started again", { when }), machine.eventDetail || "", true],
+    "crash-loop": [tx("{when} 10 分钟内意外退出 3 次，已停止自动重启", "{when}: failed 3 times in 10 minutes; no longer restarted", { when }), machine.eventDetail || "", true],
+    "disk-full": [tx("{when} 这台电脑的硬盘写满，虚拟机已暂停；腾出空间后点「继续」", "{when}: this computer's disk is full, so the machine was paused; free some space and press Resume", { when }), machine.eventDetail || "", true],
+    ready: [tx("{when} 首次启动完成，已可登录使用", "{when}: first boot finished; ready to log in", { when }), "", false],
+    "first-boot": [tx("{when} 首次启动没有完成", "{when}: the first boot did not finish", { when }), machine.eventDetail || "", true],
+    "agent-failed": [tx("{when} 面板 Agent 没有运行，可点「重新接入面板」", "{when}: the panel Agent is not running; press Re-enroll", { when }), machine.eventDetail || "", true],
+    "hung-reset": [tx("{when} 虚拟机内的系统长时间没有响应，已自动重启", "{when}: the system inside stopped answering and was reset", { when }), machine.eventDetail || "", true],
+    "forward-skipped": [tx("{when} 部分端口转发没有生效：端口被其他程序占用", "{when}: some port forwards were skipped because other programs use their ports", { when }), machine.eventDetail || "", true],
+    "start-failed": [tx("{when} 自动开机没有成功", "{when}: could not be started again", { when }), machine.eventDetail || "", true],
+  };
+  const [text, detail, warn] = words[machine.event] || [machine.event, machine.eventDetail || "", false];
+  return <p title={detail || undefined} className={cn("mt-0.5 truncate text-xs", warn ? "text-warning" : "text-muted-foreground")}>{text}{detail ? ` — ${detail}` : ""}</p>;
+}
+
+function MachineCard({ machine, keyPath, acting, onPower, onConsole, onLog, onChanged, onEnroll, onDelete, onNavigate }: {
+  machine: LabMachine; keyPath: string; acting: string; onPower: (action: string) => void; onConsole: (kind: "serial" | "ssh") => void; onLog: () => void; onChanged: () => void; onEnroll: () => void; onDelete: () => void; onNavigate: (path: string) => void;
 }) {
   const { tx } = useI18n();
+  const { toast } = useToast();
   const busy = machine.busy || acting.startsWith(machine.id + ":");
   const running = machine.status === "running";
   const statusText = { running: tx("运行中", "Running"), paused: tx("已暂停", "Paused"), stopped: tx("已关机", "Stopped") }[machine.status];
+  const stopping = running && machine.want === "stopped";
+  const sshCommand = machine.sshPort ? `ssh -i "${keyPath}" -p ${machine.sshPort} ${machine.username}@127.0.0.1` : "";
+  const copySSH = () => void navigator.clipboard.writeText(sshCommand).then(() => toast(tx("已复制 SSH 命令", "SSH command copied"), tx("在 Windows 终端里粘贴即可登录", "Paste it into Windows Terminal to log in")), () => undefined);
   return (
     <div className="rounded-xl border bg-card p-3">
       <div className="flex items-center gap-2">
         <span className="status-dot" data-status={running ? "online" : machine.status === "paused" ? "unknown" : "offline"} />
         <p className="min-w-0 truncate text-[15px] font-semibold">{machine.name}</p>
-        <Badge variant={statusLook[machine.status]}>{statusText}</Badge>
+        <Badge variant={statusLook[machine.status]}>{stopping ? tx("正在关机", "Shutting down") : statusText}</Badge>
         {busy && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />}
         <Button variant="ghost" size="icon" className="ml-auto h-7 w-7" title={tx("删除", "Delete")} aria-label={tx("删除", "Delete")} disabled={busy} onClick={onDelete}><Trash2 className="h-4 w-4" /></Button>
       </div>
@@ -312,7 +372,9 @@ function MachineCard({ machine, acting, onPower, onConsole, onEnroll, onDelete, 
         {running && machine.sshPort ? ` · SSH 127.0.0.1:${machine.sshPort}` : ""}
         {machine.accel ? ` · ${machine.accel === "whpx" ? tx("硬件加速", "accelerated") : tx("软件模拟", "emulated")}` : ""}
       </p>
+      <EventLine machine={machine} />
       <p className="mt-0.5 truncate text-xs text-muted-foreground">{machine.agent ? tx("已配置面板 Agent{panel}：开机完成后会出现在主机列表", "Panel Agent configured{panel}: it appears in the host list once booted", { panel: machine.panelName ? ` · ${machine.panelName}` : "" }) : tx("没有安装面板 Agent", "No panel Agent")}</p>
+      <Forwards machine={machine} onChanged={onChanged} />
       <div className="mt-3 flex flex-wrap gap-1.5">
         {machine.status === "stopped" && <Button size="sm" disabled={busy} onClick={() => onPower("start")}><Play className="h-3.5 w-3.5" />{tx("开机", "Start")}</Button>}
         {running && <Button size="sm" variant="outline" disabled={busy} onClick={() => onPower("shutdown")}><Power className="h-3.5 w-3.5" />{tx("关机", "Shut down")}</Button>}
@@ -321,8 +383,10 @@ function MachineCard({ machine, acting, onPower, onConsole, onEnroll, onDelete, 
         {machine.status === "paused" && <Button size="sm" disabled={busy} onClick={() => onPower("resume")}><Play className="h-3.5 w-3.5" />{tx("继续", "Resume")}</Button>}
         {machine.status !== "stopped" && <Button size="sm" variant="outline" disabled={busy} onClick={() => onPower("poweroff")}><Square className="h-3.5 w-3.5" />{tx("强制断电", "Power off")}</Button>}
         {running && <Button size="sm" variant="outline" onClick={() => onConsole("ssh")}><TerminalSquare className="h-3.5 w-3.5" />SSH</Button>}
+        {running && sshCommand && <Button size="sm" variant="ghost" title={sshCommand} onClick={copySSH}><Copy className="h-3.5 w-3.5" />{tx("复制 SSH 命令", "Copy SSH command")}</Button>}
         {running && <Button size="sm" variant="outline" onClick={() => onConsole("serial")}><Monitor className="h-3.5 w-3.5" />{tx("串口控制台", "Serial console")}</Button>}
         {running && <Button size="sm" variant="outline" disabled={busy} onClick={onEnroll}>{machine.agent ? tx("重新接入面板", "Re-enroll") : tx("接入面板", "Join the panel")}</Button>}
+        <Button size="sm" variant="ghost" onClick={onLog}><ScrollText className="h-3.5 w-3.5" />{tx("运行日志", "Logs")}</Button>
         {machine.agent && <Button size="sm" variant="ghost" onClick={() => onNavigate("/hosts")}>{tx("在主机列表查看", "Open in Hosts")}</Button>}
       </div>
     </div>
@@ -370,7 +434,7 @@ function CreateDialog({ state, onClose, onCreated }: { state: LabState; onClose:
   const [memoryMb, setMemoryMb] = useState(2048);
   const [diskGb, setDiskGb] = useState(20);
   const [username, setUsername] = useState("lab");
-  const [password, setPassword] = useState("");
+  const [password, setPassword] = useState(newPassword);
   const [agent, setAgent] = useState(true);
   const [start, setStart] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -422,8 +486,10 @@ function CreateDialog({ state, onClose, onCreated }: { state: LabState; onClose:
             <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("登录用户（有 sudo 权限）", "User (with sudo)")}</span>
               <input className={field} value={username} onChange={(event) => setUsername(event.target.value)} pattern="[a-z_][a-z0-9_-]{0,31}" required /></label>
           </div>
-          <label className="block space-y-1 text-sm"><span className="text-muted-foreground">{tx("密码（可选；不填则只能用实验室密钥登录，客户端里的 SSH 按钮自动使用它）", "Password (optional; without one only the lab key logs in, which the client's SSH button uses)")}</span>
-            <input className={field} type="password" autoComplete="new-password" minLength={8} value={password} onChange={(event) => setPassword(event.target.value)} /></label>
+          <label className="block space-y-1 text-sm"><span className="text-muted-foreground">{tx("密码（已随机生成，可改；串口控制台和其他 SSH 工具登录用它。清空则只能用实验室密钥登录）", "Password (generated; change it if you like. The serial console and other SSH tools log in with it; clear it to allow the lab key only)")}</span>
+            <span className="flex gap-1.5"><input className={cn(field, "font-mono")} type="text" autoComplete="off" spellCheck={false} minLength={8} value={password} onChange={(event) => setPassword(event.target.value)} />
+              <Button type="button" variant="outline" size="icon" className="h-9 w-9 shrink-0" title={tx("复制密码", "Copy password")} aria-label={tx("复制密码", "Copy password")} disabled={!password} onClick={() => void navigator.clipboard.writeText(password).then(() => toast(tx("已复制密码", "Password copied"), ""), () => undefined)}><Copy className="h-4 w-4" /></Button>
+              <Button type="button" variant="outline" size="icon" className="h-9 w-9 shrink-0" title={tx("重新生成", "Generate another")} aria-label={tx("重新生成", "Generate another")} onClick={() => setPassword(newPassword())}><RefreshCw className="h-4 w-4" /></Button></span></label>
           <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={agent} onChange={(event) => setAgent(event.target.checked)} />
             <span>{tx("安装面板 Agent 并自动接入面板（推荐）：开机后出现在主机列表，监控、终端、文件、Docker、K8s 等模块都能直接用。", "Install the panel's Agent and join the panel (recommended): it appears in the host list, and monitoring, terminal, files, Docker, K8s and the rest work on it.")}</span></label>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={start} onChange={(event) => setStart(event.target.checked)} />{tx("创建后立即开机", "Start once created")}</label>
@@ -496,5 +562,112 @@ function ConsoleDialog({ machine, kind, onClose }: { machine: LabMachine; kind: 
         <div className="flex justify-end"><Button variant="outline" onClick={onClose}><X className="h-4 w-4" />{tx("关闭", "Close")}</Button></div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+// Terminal colour and cursor sequences, which a log shows as noise.
+const terminalCodes = new RegExp(String.fromCharCode(27) + "(\[[0-9;?]*[A-Za-z]|[()][0-9A-Za-z]|[=>])|\r", "g");
+
+// LogDialog shows the end of a machine's serial console log (what it printed
+// while booting and running) or QEMU's own log, to see why something failed.
+function LogDialog({ machine, onClose }: { machine: LabMachine; onClose: () => void }) {
+  const { tx } = useI18n();
+  const [kind, setKind] = useState<"serial" | "qemu">("serial");
+  const [text, setText] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const bottom = useRef<HTMLDivElement>(null);
+  const load = useCallback(async () => {
+    try {
+      const body = await lab<{ text: string }>(`vms/${machine.id}/log?kind=${kind}`);
+      setText(body.text.replace(terminalCodes, ""));
+      setError("");
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure));
+    }
+  }, [machine.id, kind]);
+  useEffect(() => { setText(null); void load(); }, [load]);
+  useEffect(() => { bottom.current?.scrollIntoView({ block: "end" }); }, [text]);
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent className="flex h-[min(80vh,720px)] max-w-5xl flex-col">
+        <DialogHeader>
+          <DialogTitle>{machine.name} · {tx("运行日志", "Logs")}</DialogTitle>
+          <DialogDescription>{kind === "serial" ? tx("虚拟机串口输出的最后一段：开机过程、内核消息和登录提示。开机失败时从这里看原因。", "The end of the machine's serial output: booting, kernel messages and the login prompt. When a boot fails, the reason is here.") : tx("虚拟化引擎 QEMU 自己的输出，启动失败或意外退出时查看。", "QEMU's own output, for when the machine would not start or stopped unexpectedly.")}</DialogDescription>
+        </DialogHeader>
+        <div className="flex items-center gap-2">
+          <Button size="sm" variant={kind === "serial" ? "default" : "outline"} onClick={() => setKind("serial")}>{tx("系统输出", "System output")}</Button>
+          <Button size="sm" variant={kind === "qemu" ? "default" : "outline"} onClick={() => setKind("qemu")}>QEMU</Button>
+          <Button size="sm" variant="ghost" className="ml-auto" onClick={() => void load()}><RefreshCw className="h-3.5 w-3.5" />{tx("刷新", "Refresh")}</Button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-auto rounded-lg bg-[#0b1016] p-3">
+          {error ? <p className="text-sm text-destructive">{error}</p>
+            : text === null ? <Loader2 className="h-4 w-4 animate-spin text-slate-400" />
+            : <pre className="whitespace-pre-wrap break-all font-mono text-xs leading-relaxed text-slate-200">{text || tx("还没有输出。", "Nothing yet.")}</pre>}
+          <div ref={bottom} />
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// Forwards lists and edits a machine's port forwards: a port on this
+// computer that reaches a port inside the machine, at once while it runs.
+function Forwards({ machine, onChanged }: { machine: LabMachine; onChanged: () => void }) {
+  const { tx } = useI18n();
+  const { toast } = useToast();
+  const [adding, setAdding] = useState(false);
+  const [hostPort, setHostPort] = useState("");
+  const [guestPort, setGuestPort] = useState("80");
+  const [proto, setProto] = useState<"tcp" | "udp">("tcp");
+  const [lan, setLan] = useState(false);
+  const [working, setWorking] = useState(false);
+  const forwards = machine.forwards || [];
+  const act = async (work: () => Promise<unknown>) => {
+    setWorking(true);
+    try {
+      await work();
+      onChanged();
+      return true;
+    } catch (failure) {
+      toast(tx("端口转发没有改成", "The port forward was not changed"), failure instanceof Error ? failure.message : String(failure));
+      return false;
+    } finally {
+      setWorking(false);
+    }
+  };
+  const add = async (event: FormEvent) => {
+    event.preventDefault();
+    const ok = await act(() => lab(`vms/${machine.id}/forwards`, { method: "POST", body: JSON.stringify({ proto, hostPort: Number(hostPort), guestPort: Number(guestPort), lan }) }));
+    if (ok) {
+      setAdding(false);
+      setHostPort("");
+    }
+  };
+  const field = "h-8 rounded-lg border border-input bg-background px-2 text-sm";
+  return (
+    <div className="mt-2 space-y-1">
+      {forwards.map((forward) => (
+        <p key={`${forward.proto}:${forward.hostPort}`} className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <span className="num truncate">{forward.lan ? tx("局域网", "LAN") : "127.0.0.1"}:{forward.hostPort} → {tx("虚拟机", "machine")} {forward.guestPort}/{forward.proto}</span>
+          {forward.proto === "tcp" && machine.status === "running" && <a className="text-primary hover:underline" href={`http://127.0.0.1:${forward.hostPort}`} target="_blank" rel="noreferrer">{tx("打开", "Open")}</a>}
+          <button type="button" className="ml-auto text-muted-foreground hover:text-destructive" title={tx("删除转发", "Remove forward")} aria-label={tx("删除转发", "Remove forward")} disabled={working}
+            onClick={() => void act(() => lab(`vms/${machine.id}/forwards/${forward.proto}/${forward.hostPort}`, { method: "DELETE" }))}><X className="h-3.5 w-3.5" /></button>
+        </p>
+      ))}
+      {adding ? (
+        <form className="flex flex-wrap items-center gap-1.5 text-xs" onSubmit={(event) => void add(event)}>
+          <span className="text-muted-foreground">{tx("本机端口", "This computer")}</span>
+          <input className={cn(field, "w-20")} type="number" min={1024} max={65535} value={hostPort} onChange={(event) => setHostPort(event.target.value)} placeholder="8080" required autoFocus />
+          <span className="text-muted-foreground">→ {tx("虚拟机端口", "machine")}</span>
+          <input className={cn(field, "w-16")} type="number" min={1} max={65535} value={guestPort} onChange={(event) => setGuestPort(event.target.value)} required />
+          <select className={field} value={proto} onChange={(event) => setProto(event.target.value as "tcp" | "udp")}><option value="tcp">TCP</option><option value="udp">UDP</option></select>
+          <label className="flex items-center gap-1" title={tx("局域网里的其他设备也能访问；第一次使用时 Windows 防火墙会询问是否允许 QEMU", "Other devices on the network can reach it too; Windows' firewall asks once whether to allow QEMU")}><input type="checkbox" checked={lan} onChange={(event) => setLan(event.target.checked)} />{tx("允许局域网访问", "Allow the LAN")}</label>
+          <Button type="submit" size="sm" className="h-7" disabled={working}>{tx("添加", "Add")}</Button>
+          <Button type="button" size="sm" variant="ghost" className="h-7" onClick={() => setAdding(false)}>{tx("取消", "Cancel")}</Button>
+        </form>
+      ) : (
+        <button type="button" className="text-xs text-primary hover:underline" onClick={() => setAdding(true)}>{tx("+ 端口转发：从这台电脑访问虚拟机里的网站或服务", "+ Port forward: reach a site or service in the machine from this computer")}</button>
+      )}
+    </div>
   );
 }

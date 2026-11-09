@@ -61,8 +61,11 @@ func (l *Lab) state() map[string]any {
 		"jobs":     l.jobList(),
 		"root":     l.storage(),
 		"dataRoot": l.root,
-		"drives":   fixedDrives(),
-		"qemu":     map[string]any{"version": qemuInstallerVersion, "url": qemuInstallerURL, "sizeMb": qemuInstallerSizeMB},
+		"keyPath":  l.keyPath(),
+		// Machines come back after Windows restarts only if the client starts with it.
+		"clientAutostart": autostartEnabled(),
+		"drives":          fixedDrives(),
+		"qemu":            map[string]any{"version": qemuInstallerVersion, "url": qemuInstallerURL, "sizeMb": qemuInstallerSizeMB},
 	}
 }
 
@@ -138,6 +141,31 @@ func (g *Gateway) serveLab(writer http.ResponseWriter, request *http.Request) {
 			return
 		}
 		writeLabJSON(writer, http.StatusOK, map[string]any{"ok": true})
+	case len(parts) == 3 && parts[0] == "vms" && parts[2] == "forwards" && method == http.MethodPost:
+		var body labForward
+		if err := read(&body); err != nil {
+			labError(writer, errors.New("the request is not valid JSON"))
+			return
+		}
+		if err := lab.addForward(parts[1], body); err != nil {
+			labError(writer, err)
+			return
+		}
+		writeLabJSON(writer, http.StatusOK, map[string]any{"ok": true})
+	case len(parts) == 5 && parts[0] == "vms" && parts[2] == "forwards" && method == http.MethodDelete:
+		port, _ := strconv.Atoi(parts[4])
+		if err := lab.removeForward(parts[1], parts[3], port); err != nil {
+			labError(writer, err)
+			return
+		}
+		writeLabJSON(writer, http.StatusOK, map[string]any{"ok": true})
+	case len(parts) == 3 && parts[0] == "vms" && parts[2] == "log" && method == http.MethodGet:
+		text, err := lab.machineLog(parts[1], request.URL.Query().Get("kind"))
+		if err != nil {
+			labError(writer, err)
+			return
+		}
+		writeLabJSON(writer, http.StatusOK, map[string]any{"text": text})
 	case rest == "console" && method == http.MethodGet:
 		lab.serveConsole(writer, request)
 	default:

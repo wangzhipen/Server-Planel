@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -52,10 +53,22 @@ type labVM struct {
 	CreatedAt time.Time `json:"createdAt"`
 	Note      string    `json:"note,omitempty"`
 
-	// While it runs.
+	// Want is "running" from a start until someone (a person or the guest
+	// itself) shuts the machine down. A machine that wants to run is brought
+	// back after a crash and when the client starts after Windows restarts.
+	Want        string       `json:"want,omitempty"`
+	Event       string       `json:"event,omitempty"` // the last thing the lab did on its own
+	EventDetail string       `json:"eventDetail,omitempty"`
+	EventAt     time.Time    `json:"eventAt,omitempty"`
+	Restarts    []time.Time  `json:"restarts,omitempty"` // recent restarts after crashes
+	Forwards    []labForward `json:"forwards,omitempty"`
+
+	// While it runs. The ports are kept between starts while they are free,
+	// so an SSH client set up once keeps working.
 	PID        int       `json:"pid,omitempty"`
 	QMPPort    int       `json:"qmpPort,omitempty"`
 	SerialPort int       `json:"serialPort,omitempty"`
+	AgentPort  int       `json:"agentPort,omitempty"` // qemu-guest-agent inside the machine
 	SSHPort    int       `json:"sshPort,omitempty"`
 	Accel      string    `json:"accel,omitempty"`
 	StartedAt  time.Time `json:"startedAt,omitempty"`
@@ -84,6 +97,9 @@ type labJob struct {
 type Lab struct {
 	root     string
 	mu       sync.Mutex
+	vmMu     sync.Mutex          // held while a machine's vm.json is read and rewritten
+	ending   atomic.Bool         // Windows is ending the session
+	beats    map[string]*labBeat // guest-agent heartbeats; the watchdog's own
 	settings labSettings
 	jobs     []*labJob
 	busy     map[string]string // machine or image ID -> what is happening to it
@@ -520,8 +536,11 @@ func (l *Lab) create(request labCreateRequest, panel Panel) (*labJob, labVM, err
 		}
 		if request.Start {
 			l.report(job, 0.95, "Starting "+vm.Name)
-			if err := l.start(vm.ID); err != nil {
+			if err := l.boot(vm.ID); err != nil {
 				return fmt.Errorf("the machine was created but did not start: %w", err)
+			}
+			if err := l.waitReady(ctx, job, vm.ID, request.AgentCommand != ""); err != nil {
+				return fmt.Errorf("%s is running but not ready: %w", vm.Name, err)
 			}
 		}
 		l.report(job, 1, vm.Name+" is ready")

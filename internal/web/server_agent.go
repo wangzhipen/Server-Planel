@@ -154,7 +154,7 @@ func (s *Server) agentEnrollmentToken(writer http.ResponseWriter, request *http.
 		writeAPIError(writer, http.StatusForbidden, "admin access required")
 		return
 	}
-	token, enrollment, err := s.services.Agents.IssueEnrollment(request.Context(), user.ID, 15*time.Minute)
+	token, enrollment, err := s.services.Agents.IssueEnrollment(request.Context(), user.ID, enrollmentTTL(request))
 	if err != nil {
 		writeAPIError(writer, http.StatusInternalServerError, "could not issue enrollment token")
 		return
@@ -716,5 +716,26 @@ func (s *Server) addRelayEnrollment(response map[string]any, relayCredential str
 	}
 	if pem := strings.TrimSpace(s.services.RelayTrustedCAPEM); pem != "" {
 		response["trustedCaPem"] = s.services.RelayTrustedCAPEM
+	}
+}
+
+// enrollmentTTL is how long a one-time enrollment token stays valid: 15
+// minutes, or up to 4 hours when asked ({"ttlMinutes": n}). The client's VM
+// lab asks for longer because a new machine may first download its image
+// and boot before its first-boot script uses the token.
+func enrollmentTTL(request *http.Request) time.Duration {
+	var body struct {
+		TTLMinutes int `json:"ttlMinutes"`
+	}
+	if request.Body != nil {
+		_ = json.NewDecoder(io.LimitReader(request.Body, 4096)).Decode(&body)
+	}
+	switch {
+	case body.TTLMinutes <= 15:
+		return 15 * time.Minute
+	case body.TTLMinutes >= 240:
+		return 240 * time.Minute
+	default:
+		return time.Duration(body.TTLMinutes) * time.Minute
 	}
 }

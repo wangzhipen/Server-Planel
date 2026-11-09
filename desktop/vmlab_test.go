@@ -3,17 +3,25 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -112,8 +120,11 @@ func TestLabUserData(t *testing.T) {
 			t.Fatalf("missing %q in\n%s", want, withPassword)
 		}
 	}
-	if strings.Contains(withPassword, "runcmd") {
-		t.Fatal("runcmd without an Agent command")
+	if strings.Contains(withPassword, "install.sh") || !strings.Contains(withPassword, "qemu-guest-agent") || !strings.Contains(withPassword, "dnf install") {
+		t.Fatal("without an Agent command: the guest agent only")
+	}
+	if strings.Contains(withPassword, "apt:") || !strings.Contains(plain, "uri: https://mirrors.ustc.edu.cn/debian/") {
+		t.Fatal("the apt mirror is for Debian and Ubuntu only")
 	}
 	if !strings.Contains(labUserData(vm, rocky, "k", "", agent), "dnf install") {
 		t.Fatal("RHEL images install curl with dnf")
@@ -124,9 +135,11 @@ func TestLabUserData(t *testing.T) {
 }
 
 func TestQEMUArgs(t *testing.T) {
-	vm := labVM{ID: "0123456789ab", Name: "lab-1", CPUs: 2, MemoryMB: 2048, MAC: "52:54:00:01:02:03", SSHPort: 40022, SerialPort: 40023, QMPPort: 40024}
+	vm := labVM{ID: "0123456789ab", Name: "lab-1", CPUs: 2, MemoryMB: 2048, MAC: "52:54:00:01:02:03", SSHPort: 40022, SerialPort: 40023, QMPPort: 40024, AgentPort: 40025}
 	args := strings.Join(qemuArgs(vm, `D:\lab,one\vms\x`, "whpx", "host"), " ")
-	for _, want := range []string{"-accel whpx,kernel-irqchip=off", "-cpu host", "-smp 2", "-m 2048", `file=D:\lab,,one\vms\x\disk.qcow2,if=virtio`, "hostfwd=tcp:127.0.0.1:40022-:22", "-serial tcp:127.0.0.1:40023,server=on,wait=off", "-qmp tcp:127.0.0.1:40024,server=on,wait=off", "-display none"} {
+	for _, want := range []string{"-accel whpx,kernel-irqchip=off", "-cpu host", "-smp 2", "-m 2048", `file=D:\lab,,one\vms\x\disk.qcow2,if=virtio`, "hostfwd=tcp:127.0.0.1:40022-:22",
+		`socket,id=serial0,host=127.0.0.1,port=40023,server=on,wait=off,logfile=D:\lab,,one\vms\x\serial.log,logappend=on -serial chardev:serial0`,
+		"port=40025,server=on,wait=off -device virtserialport,chardev=qga0,name=org.qemu.guest_agent.0", `seed.iso,if=virtio,format=raw,readonly=on`, "-device pvpanic-pci -action reboot=shutdown,panic=exit-failure", "-qmp tcp:127.0.0.1:40024,server=on,wait=off", "-display none"} {
 		if !strings.Contains(args, want) {
 			t.Fatalf("missing %q in %s", want, args)
 		}
@@ -301,6 +314,195 @@ func TestRelocateRepointsDisks(t *testing.T) {
 		}
 		if _, err := os.Stat(filepath.Join(root, "vms")); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("rename=%v: the old machines folder is still there", rename)
+		}
+	}
+}
+
+// A download that breaks resumes where it stopped (here from another source)
+// and the result is still checked; a wrong file is thrown away.
+func TestFetchResumesAndVerifies(t *testing.T) {
+	content := bytes.Repeat([]byte("server-panel-lab "), 64*1024) // about 1 MB
+	sum := sha256.Sum256(content)
+	want := hex.EncodeToString(sum[:])
+	var broken atomic.Int32
+	flaky := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Header.Get("Range") == "bytes=0-524287" {
+			http.ServeContent(writer, request, "", time.Time{}, bytes.NewReader(content))
+			return
+		}
+		// Sends a third of the file, then drops the connection.
+		broken.Add(1)
+		writer.Header().Set("Content-Length", strconv.Itoa(len(content)))
+		writer.WriteHeader(http.StatusOK)
+		_, _ = writer.Write(content[:len(content)/3])
+		hijacker, _ := writer.(http.Hijacker)
+		connection, _, _ := hijacker.Hijack()
+		connection.Close()
+	}))
+	defer flaky.Close()
+	var ranged atomic.Value
+	good := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Header.Get("Range") != "bytes=0-524287" {
+			ranged.Store(request.Header.Get("Range"))
+		}
+		http.ServeContent(writer, request, "", time.Time{}, bytes.NewReader(content))
+	}))
+	defer good.Close()
+
+	target := filepath.Join(t.TempDir(), "image.img")
+	if err := fetchOne(context.Background(), flaky.URL, want, target, nil, false); err == nil {
+		t.Fatal("a broken download succeeded")
+	}
+	if info, err := os.Stat(target + ".part"); err != nil || info.Size() == 0 {
+		t.Fatal("the part of a broken download was not kept")
+	}
+	if err := fetchOne(context.Background(), good.URL, want, target, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := ranged.Load().(string); got != "bytes="+strconv.Itoa(len(content)/3)+"-" {
+		t.Fatalf("the second source was asked for %q, not the rest", got)
+	}
+	if data, _ := os.ReadFile(target); !bytes.Equal(data, content) {
+		t.Fatal("the resumed file is not the file")
+	}
+	if _, err := os.Stat(target + ".part"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("the part is still there")
+	}
+
+	wrong := filepath.Join(t.TempDir(), "wrong.img")
+	if err := fetchOne(context.Background(), good.URL, strings.Repeat("0", 64), wrong, nil, false); !errors.Is(err, errLabChecksum) {
+		t.Fatalf("a wrong file: %v", err)
+	}
+	if _, err := os.Stat(wrong + ".part"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("a wrong file's part was kept")
+	}
+
+	// The faster source is tried first.
+	slow := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		time.Sleep(400 * time.Millisecond)
+		http.ServeContent(writer, request, "", time.Time{}, bytes.NewReader(content))
+	}))
+	defer slow.Close()
+	if ordered := rankSources(context.Background(), []string{slow.URL, "http://127.0.0.1:1/none", good.URL}); ordered[0] != good.URL || ordered[2] != "http://127.0.0.1:1/none" {
+		t.Fatalf("ranked %v", ordered)
+	}
+}
+
+// The guest agent conversation: guest-sync skips what an earlier, broken
+// conversation left behind, then the command's answer is read.
+func TestGuestAgentConversation(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	go func() {
+		for {
+			connection, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			go func(connection net.Conn) {
+				defer connection.Close()
+				reader := bufio.NewReader(connection)
+				_, _ = connection.Write([]byte(`{"return": {"stale": true}}` + "\n"))
+				for {
+					line, err := reader.ReadBytes('\n')
+					if err != nil {
+						return
+					}
+					var request struct {
+						Execute   string         `json:"execute"`
+						Arguments map[string]any `json:"arguments"`
+					}
+					_ = json.Unmarshal(line, &request)
+					switch request.Execute {
+					case "guest-sync":
+						data, _ := json.Marshal(map[string]any{"return": request.Arguments["id"]})
+						_, _ = connection.Write(append(data, '\n'))
+					case "guest-ping":
+						_, _ = connection.Write([]byte(`{"return": {}}` + "\n"))
+					default:
+						_, _ = connection.Write([]byte(`{"error": {"class": "CommandNotFound", "desc": "no such command"}}` + "\n"))
+					}
+				}
+			}(connection)
+		}
+	}()
+	port := listener.Addr().(*net.TCPAddr).Port
+	if answer, err := guestAgent(port, "guest-ping", nil, 3*time.Second); err != nil || string(answer) != "{}" {
+		t.Fatalf("ping: %s %v", answer, err)
+	}
+	if _, err := guestAgent(port, "guest-nothing", nil, 3*time.Second); err == nil || err.Error() != "no such command" {
+		t.Fatalf("an error answer: %v", err)
+	}
+	if _, err := guestAgent(1, "guest-ping", nil, time.Second); err == nil {
+		t.Fatal("no agent answered, yet it worked")
+	}
+}
+
+func TestLabForwards(t *testing.T) {
+	lab := newLab(t.TempDir())
+	other := labVM{ID: "aaaaaaaaaaaa", Name: "other", SSHPort: 41022, Forwards: []labForward{{Proto: "tcp", HostPort: 18080, GuestPort: 80}}, CreatedAt: time.Now()}
+	vm := labVM{ID: "bbbbbbbbbbbb", Name: "web", SSHPort: 42022, CreatedAt: time.Now()}
+	for _, machine := range []labVM{other, vm} {
+		if err := lab.saveMachine(machine); err != nil {
+			t.Fatal(err)
+		}
+	}
+	busy, _ := net.Listen("tcp", "127.0.0.1:0")
+	defer busy.Close()
+	taken := busy.Addr().(*net.TCPAddr).Port
+	for name, forward := range map[string]labForward{
+		"proto":      {Proto: "icmp", HostPort: 18081, GuestPort: 80},
+		"low port":   {Proto: "tcp", HostPort: 80, GuestPort: 80},
+		"guest port": {Proto: "tcp", HostPort: 18081, GuestPort: 70000},
+		"lab port":   {Proto: "tcp", HostPort: 41022, GuestPort: 22},
+		"duplicate":  {Proto: "tcp", HostPort: 18080, GuestPort: 8080},
+		"taken":      {Proto: "tcp", HostPort: taken, GuestPort: 80},
+	} {
+		if err := lab.checkForward(vm, forward); err == nil {
+			t.Fatalf("%s: accepted", name)
+		}
+	}
+	if err := lab.checkForward(vm, labForward{Proto: "udp", HostPort: 18080, GuestPort: 53}); err != nil {
+		t.Fatalf("UDP on a port TCP uses: %v", err)
+	}
+	if err := lab.addForward(vm.ID, labForward{HostPort: 18082, GuestPort: 80, LAN: true}); err != nil {
+		t.Fatal(err)
+	}
+	saved, _ := lab.machine(vm.ID)
+	if got := forwardArgs(saved); got != ",hostfwd=tcp:127.0.0.1:42022-:22,hostfwd=tcp:0.0.0.0:18082-:80" {
+		t.Fatalf("hostfwd %s", got)
+	}
+	if err := lab.removeForward(vm.ID, "tcp", 18082); err != nil {
+		t.Fatal(err)
+	}
+	if saved, _ := lab.machine(vm.ID); len(saved.Forwards) != 0 {
+		t.Fatal("the forward was not removed")
+	}
+}
+
+func TestGuestRestarted(t *testing.T) {
+	dir := t.TempDir()
+	cases := []struct {
+		log  string
+		want bool
+	}{
+		{"[    0.0] Linux version 6.8\nlogin:\n[  50.1] reboot: Restarting system\n", true},
+		{"[    0.0] Linux version 6.8\nlogin:\n[  50.1] reboot: Power down\n", false},
+		// A restart from an earlier boot does not count for this one.
+		{"Linux version 6.8\nreboot: Restarting system\nLinux version 6.8\nlogin:\n", false},
+		{"Linux version 6.8\nreboot: Restarting system\nLinux version 6.8\nreboot: Restarting system\n", true},
+		{"", false},
+	}
+	for index, test := range cases {
+		path := filepath.Join(dir, strconv.Itoa(index)+".log")
+		if err := os.WriteFile(path, []byte(test.log), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got := guestRestarted(path); got != test.want {
+			t.Errorf("case %d: got %v, want %v", index, got, test.want)
 		}
 	}
 }

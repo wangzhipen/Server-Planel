@@ -1,5 +1,15 @@
 [
   {
+    "release": 359,
+    "date": "2026-11-10",
+    "items": [
+      {"area": "client", "zh": "虚拟机实验室长时间运行更可靠：后台守护每 5 秒检查一次，系统内核崩溃或 QEMU 异常退出会自动重启（10 分钟内最多 3 次，超过则停下提示），系统里正常关机则保持关机；客户端重启或更新后会把应在运行的虚拟机拉起；有虚拟机运行时电脑不会自动睡眠；Windows 关机时先让虚拟机正常关机再退出", "en": "The VM lab holds up over long runs: a watchdog checks every 5 seconds, restarts a machine whose kernel panicked or whose QEMU died (up to 3 times in 10 minutes, then stops and says so) and leaves one shut down from inside off; machines meant to be running come back after the client restarts or updates; the computer does not sleep while machines run; and Windows shutting down first shuts the machines down cleanly"},
+      {"area": "client", "zh": "新建虚拟机等到真正可用才算完成：SSH 能登录、cloud-init 初始化完成、面板 Agent 已运行；首次开机自动安装 qemu-guest-agent，用于干净关机和心跳检测，系统卡死无响应超过 3 分钟会自动重置；国内镜像不通时自动改用发行版官方源", "en": "A new machine counts as done only once it is usable: SSH logs in, cloud-init has finished and the panel Agent runs. First boot installs qemu-guest-agent for clean shutdowns and a heartbeat, and a system that stops answering for 3 minutes is reset. When the near mirror cannot be reached, the official servers are used instead"},
+      {"area": "client", "zh": "虚拟机新增端口转发（可只给本机或开放到局域网，运行中即时生效）、运行日志（串口控制台与 QEMU 日志，自动轮转）、复制 SSH 命令、新建时自动生成密码；修复 Ubuntu 精简镜像读不到初始化配置导致无法登录的问题；修复虚拟机重启后卡在启动阶段的问题（每次重启改为全新开机，系统里执行 reboot 也会自动拉起）；镜像下载支持断点续传并自动换用更快的源", "en": "Machines gain port forwards (this computer only or the local network, applied at once while running), a run log (serial console and QEMU, rotated), copying the SSH command and a generated password. Fixed minimal Ubuntu images not seeing their setup and so refusing logins, and machines hanging early in boot after a restart (every restart now starts the machine afresh, and a reboot from inside brings it back).Image downloads resume and switch to a faster source"},
+      {"area": "panel", "zh": "Agent 一次性安装令牌可指定有效期（15–240 分钟），供虚拟机首次开机较慢时使用", "en": "One-time Agent install tokens can be given a lifetime of 15 to 240 minutes, for machines whose first boot is slow"}
+    ]
+  },
+  {
     "release": 358,
     "date": "2026-11-10",
     "items": [

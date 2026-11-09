@@ -219,6 +219,7 @@ func (a *App) run(background bool, args []string) {
 	a.updater.start()
 	a.startForwards()
 	a.watchNetwork()
+	go theLab().watch()
 	a.watchAway()
 	a.scheduleJumpList()
 	go cleanEdits()
@@ -729,6 +730,7 @@ func agentProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 		}
 		return 0
 	case wmQueryEndSession:
+		theLab().windowsEnding(hwnd)
 		return 1
 	case wmEndSession:
 		if wp != 0 && app != nil {
@@ -737,6 +739,11 @@ func agentProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 				window.savePlacement()
 			}
 			app.config.save()
+			// Last: it may wait for machines to shut down.
+			theLab().shutDownForWindows(hwnd, 25*time.Second)
+		} else if wp == 0 {
+			// The shutdown was cancelled.
+			theLab().windowsStayed(hwnd)
 		}
 		return 0
 	}
