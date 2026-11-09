@@ -703,7 +703,9 @@ html[data-desktop] .dt-page [class*="rounded-2xl"].border { box-shadow: 0 1px 3p
    so no lighter band or grey corner shows where they meet. */
 html[data-backdrop] { --dt-veil: 0.4; }
 html:is([data-backdrop-kind="scenery"], [data-backdrop-kind="style"]) { --dt-veil: 0.26; }
-html[data-backdrop] .workbench-frame .dt-main { border-color: transparent; background: hsl(var(--background) / var(--dt-veil)); box-shadow: none; }
+/* The veil fills the whole working area up to the window's right edge, so no
+   strip of bare picture is left at the side or in the top-left corner. */
+html[data-backdrop] .workbench-frame .dt-main { margin-right: 0; border: 0; border-radius: 0; background: hsl(var(--background) / var(--dt-veil)); box-shadow: none; }
 html[data-backdrop] .workbench-frame .dt-pagebar { border-bottom-color: hsl(var(--foreground) / 0.08); background: transparent; }
 html[data-backdrop] .workbench-frame .dt-tab-active,
 html[data-backdrop] .workbench-frame .dt-tab-active:hover { background: hsl(var(--background) / var(--dt-veil)); box-shadow: none; }

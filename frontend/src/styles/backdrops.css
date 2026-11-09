@@ -103,7 +103,7 @@ html.dark[data-backdrop-kind="style"] body::before, .dark .bd-swatch[data-backdr
   --rail: 40 26% 88.5%;
   --rail-2: 40 22% 85%;
   --rail-foreground: 200 5% 34%;
-  --radius: 0.4rem;
+  --radius: 0.85rem;
   --shadow-color: 30 25% 18%;
   --ink:#22282b;
   --muted:#5d6467;
@@ -138,7 +138,7 @@ html.dark[data-backdrop-kind="style"] body::before, .dark .bd-swatch[data-backdr
   --rail: 210 16% 7.5%;
   --rail-2: 210 14% 10%;
   --rail-foreground: 40 8% 60%;
-  --radius: 0.4rem;
+  --radius: 0.85rem;
   --shadow-color: 210 30% 3%;
   --ink:#e2ddd0;
   --muted:#9a9c97;
@@ -292,11 +292,11 @@ html[data-backdrop="ins"] :is(.login-heading, .brand-name b) { font-family: var(
   --accent-soft:#6cc49726;
 }
 html[data-backdrop="shanshui"] :is(h1, h2, h3) { letter-spacing: 0.04em; font-weight: 600; }
-html[data-backdrop="shanshui"] [data-slot="card"] { border-radius: 6px; border-color: hsl(var(--foreground) / 0.16); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.75' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.35 0 0 0 0 0.28 0 0 0 0 0.18 0 0 0 0.07 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url%28%23n%29'/%3E%3C/svg%3E"); box-shadow: 0 1px 0 hsl(var(--foreground) / 0.04), 0 14px 30px -24px hsl(var(--shadow-color) / 0.5); }
+html[data-backdrop="shanshui"] [data-slot="card"] { border-radius: 14px; border-color: hsl(var(--foreground) / 0.16); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.75' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.35 0 0 0 0 0.28 0 0 0 0 0.18 0 0 0 0.07 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url%28%23n%29'/%3E%3C/svg%3E"); box-shadow: 0 1px 0 hsl(var(--foreground) / 0.04), 0 14px 30px -24px hsl(var(--shadow-color) / 0.5); }
 html[data-backdrop="shanshui"] [data-slot="card-title"]::before { display: inline-block; width: 3px; height: 0.95em; margin-right: 0.5em; border-radius: 1px; background: hsl(var(--primary-2)); vertical-align: -0.12em; content: ""; }
-html[data-backdrop="shanshui"] [data-slot="button"] { border-radius: 5px; }
-html[data-backdrop="shanshui"] .layout { border-radius: 10px; }
-html[data-backdrop="shanshui"] :is(.submit-button, .field input, .tabs, .tabs button) { border-radius: 6px; }
+html[data-backdrop="shanshui"] [data-slot="button"] { border-radius: 8px; }
+html[data-backdrop="shanshui"] .layout { border-radius: 18px; }
+html[data-backdrop="shanshui"] :is(.submit-button, .field input, .tabs, .tabs button) { border-radius: 10px; }
 html[data-backdrop="ins"] :is(h1, h2, h3) { font-weight: 500; letter-spacing: 0.01em; }
 html[data-backdrop="ins"] [data-slot="card"] { border-radius: 1.4rem; border-color: hsl(var(--border) / 0.55); box-shadow: 0 1px 2px hsl(var(--shadow-color) / 0.05), 0 22px 44px -30px hsl(var(--shadow-color) / 0.4); }
 html[data-backdrop="ins"] [data-slot="button"] { border-radius: 999px; }

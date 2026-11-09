@@ -778,7 +778,7 @@ html[data-backdrop-kind="glass"] [data-slot="card"] { border-color: hsl(var(--fo
   --rail: 220 10% 91%;
   --rail-2: 220 10% 88%;
   --rail-foreground: 220 7% 40%;
-  --radius: 0.5rem;
+  --radius: 0.75rem;
   --shadow-color: 222 20% 10%;
 }
 :root.dark[data-palette="graphite"] {

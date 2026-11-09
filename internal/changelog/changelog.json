@@ -1,5 +1,13 @@
 [
   {
+    "release": 353,
+    "date": "2026-11-09",
+    "items": [
+      {"area": "panel", "zh": "全局圆角：所有页面、所有配色和主题套装里的卡片、统计块、表格、按钮、输入框、下拉框和标签都是柔和的圆角，不再出现方角（中式山水套装和紧凑配色原来偏方）", "en": "Rounded corners everywhere: cards, stat tiles, tables, buttons, inputs, menus and tags are softly rounded on every page, in every palette and theme set (the Ink landscape set and the compact palette used to be nearly square)"},
+      {"area": "client", "zh": "有背景主题时，客户端操作区铺满到窗口右边缘，左上角不再留出缺口", "en": "With a backdrop on, the client's working area reaches the window's right edge and leaves no gap in its top-left corner"}
+    ]
+  },
+  {
     "release": 352,
     "date": "2026-11-09",
     "items": [
