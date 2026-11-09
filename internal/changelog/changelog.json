@@ -1,5 +1,13 @@
 [
   {
+    "release": 354,
+    "date": "2026-11-09",
+    "items": [
+      {"area": "panel", "zh": "AI 助手浮窗适配背景主题：半透明磨砂玻璃效果，透出背后的照片又不影响阅读", "en": "The floating AI assistant follows the backdrop: frosted, translucent glass that lets the picture through without hurting legibility"},
+      {"area": "client", "zh": "客户端底部的「任务与传输」和终端面板适配背景主题，和操作区用同一层半透明底色，里面的卡片同样半透明", "en": "The client's Tasks and transfers dock and terminal dock follow the backdrop, sharing the working area's translucent veil, with translucent cards inside"}
+    ]
+  },
+  {
     "release": 353,
     "date": "2026-11-09",
     "items": [
