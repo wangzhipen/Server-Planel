@@ -3,7 +3,8 @@
     "release": 355,
     "date": "2026-11-09",
     "items": [
-      {"area": "panel", "zh": "AI 助手浮窗真正透出背景：去掉聊天区自带的不透明底色，浮窗整体改为轻度半透明，照片和背后的页面都能透过浮窗看到", "en": "The floating AI assistant really lets the backdrop through: the chat area's own solid background is gone and the window is lightly translucent, so the picture and the page behind show through"}
+      {"area": "panel", "zh": "AI 助手浮窗真正透出背景：去掉聊天区自带的不透明底色，浮窗整体改为轻度半透明，照片和背后的页面都能透过浮窗看到", "en": "The floating AI assistant really lets the backdrop through: the chat area's own solid background is gone and the window is lightly translucent, so the picture and the page behind show through"},
+      {"area": "panel", "zh": "AI 对话消息的顺序更可靠：同一时刻写入的消息不再可能颠倒，切换主机后不会误恢复上一台主机未完成的任务清单", "en": "AI conversation messages keep their order: messages written in the same instant can no longer swap, and switching hosts never brings back the previous host's unfinished checklist"}
     ]
   },
   {

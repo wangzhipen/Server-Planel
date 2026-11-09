@@ -551,7 +551,16 @@ func (s *Service) PatchConversation(ctx context.Context, userID, id, title strin
 			hostName = "全部主机"
 		}
 		note := conversationScopeNote + "已切换到 " + hostName + "。先前消息属于之前的主机范围，后续操作以当前主机为准。"
-		if _, err = tx.ExecContext(ctx, `INSERT INTO ai_messages (id,conversation_id,role,content,model,provider_id,host_id,context_type,created_at) VALUES (?,?,?,?,?,?,?,?,?)`, uuidString(), id, "user", note, "", "", target, "ai.scope-change", formatTime(now)); err != nil {
+		// The note must sort after everything already said: messages are
+		// ordered by time, then by a random ID that cannot break a tie.
+		noteAt := now
+		var latest sql.NullString
+		if tx.QueryRowContext(ctx, `SELECT MAX(created_at) FROM ai_messages WHERE conversation_id=?`, id).Scan(&latest) == nil && latest.Valid {
+			if last, parseErr := time.Parse(time.RFC3339Nano, latest.String); parseErr == nil && !noteAt.After(last) {
+				noteAt = last.Add(time.Microsecond)
+			}
+		}
+		if _, err = tx.ExecContext(ctx, `INSERT INTO ai_messages (id,conversation_id,role,content,model,provider_id,host_id,context_type,created_at) VALUES (?,?,?,?,?,?,?,?,?)`, uuidString(), id, "user", note, "", "", target, "ai.scope-change", formatTime(noteAt)); err != nil {
 			return Conversation{}, err
 		}
 	}
