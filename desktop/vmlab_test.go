@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -102,10 +103,10 @@ func TestChecksumFor(t *testing.T) {
 
 func TestLabUserData(t *testing.T) {
 	vm := labVM{ID: "0123456789ab", Name: "lab-1", Username: "dev"}
-	debian, _ := labImageByID("debian-12")
+	ubuntu, _ := labImageByID("ubuntu-22.04")
 	rocky, _ := labImageByID("rocky-9")
 	agent := "curl -fsSL 'http://panel:8080/agent/linux/install.sh' | sudo PANEL_URL='http://panel:8080' TOKEN='t' sh"
-	plain := labUserData(vm, debian, "ssh-ed25519 AAAA lab", "", agent)
+	plain := labUserData(vm, ubuntu, "ssh-ed25519 AAAA lab", "", agent)
 	for _, want := range []string{"#cloud-config\n", `hostname: "lab-1"`, `- name: "dev"`, "lock_passwd: true", `- "ssh-ed25519 AAAA lab"`, "ssh_pwauth: false", "apt-get install", "/agent/linux/install.sh"} {
 		if !strings.Contains(plain, want) {
 			t.Fatalf("missing %q in\n%s", want, plain)
@@ -123,7 +124,7 @@ func TestLabUserData(t *testing.T) {
 	if strings.Contains(withPassword, "install.sh") || !strings.Contains(withPassword, "qemu-guest-agent") || !strings.Contains(withPassword, "dnf install") {
 		t.Fatal("without an Agent command: the guest agent only")
 	}
-	if strings.Contains(withPassword, "apt:") || !strings.Contains(plain, "uri: https://mirrors.ustc.edu.cn/debian/") {
+	if strings.Contains(withPassword, "apt:") || !strings.Contains(plain, "uri: https://mirrors.ustc.edu.cn/ubuntu/") {
 		t.Fatal("the apt mirror is for Debian and Ubuntu only")
 	}
 	if !strings.Contains(labUserData(vm, rocky, "k", "", agent), "dnf install") {
@@ -277,7 +278,7 @@ func TestRelocateRepointsDisks(t *testing.T) {
 		root := t.TempDir()
 		lab := newLab(root)
 		lab.engine, lab.checked = labEngine{Found: true, Path: system}, time.Now()
-		image, _ := labImageByID("debian-12")
+		image, _ := labImageByID("ubuntu-22.04")
 		if err := os.MkdirAll(filepath.Join(root, "images"), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -504,5 +505,110 @@ func TestGuestRestarted(t *testing.T) {
 		if got := guestRestarted(path); got != test.want {
 			t.Errorf("case %d: got %v, want %v", index, got, test.want)
 		}
+	}
+}
+
+// The page's requests reach the right action: vms/{id}/{action} posts are
+// power actions only when nothing more specific matches.
+func TestLabRoutes(t *testing.T) {
+	saved := labInstance
+	labOnce.Do(func() {})
+	labInstance = newLab(t.TempDir())
+	defer func() { labInstance = saved }()
+	if err := labInstance.saveMachine(labVM{ID: "abc123def456", Name: "web", Want: "stopped"}); err != nil {
+		t.Fatal(err)
+	}
+	port, _ := freePort()
+	call := func(method, path, body string) (int, string) {
+		recorder := httptest.NewRecorder()
+		(&Gateway{}).serveLab(recorder, httptest.NewRequest(method, labPrefix+path, strings.NewReader(body)))
+		return recorder.Code, recorder.Body.String()
+	}
+	if code, body := call("POST", "vms/abc123def456/forwards", fmt.Sprintf(`{"proto":"tcp","hostPort":%d,"guestPort":80}`, port)); code != 200 {
+		t.Fatalf("add forward: %d %s", code, body)
+	}
+	if vm, _ := labInstance.machine("abc123def456"); len(vm.Forwards) != 1 {
+		t.Fatalf("forward not saved: %+v", vm.Forwards)
+	}
+	if code, body := call("DELETE", fmt.Sprintf("vms/abc123def456/forwards/tcp/%d", port), ""); code != 200 {
+		t.Fatalf("remove forward: %d %s", code, body)
+	}
+	if code, body := call("POST", "vms/abc123def456/autosnapshots", `{"on":true}`); code != 200 {
+		t.Fatalf("auto snapshots: %d %s", code, body)
+	}
+	if vm, _ := labInstance.machine("abc123def456"); !vm.AutoSnapshots {
+		t.Fatal("auto snapshots not saved")
+	}
+	if _, body := call("POST", "vms/abc123def456/snapshots", `{"name":"auto-x"}`); !strings.Contains(body, "automatic") {
+		t.Fatalf("reserved name accepted: %s", body)
+	}
+	if _, body := call("POST", "vms/abc123def456/reboot", ""); !strings.Contains(body, "not running") {
+		t.Fatalf("power action: %s", body)
+	}
+}
+
+func TestSnapshotNames(t *testing.T) {
+	for name, ok := range map[string]bool{"before upgrade": true, "升级前": true, "": false, "a/b": false, "a,b": false, "auto-1": false, strings.Repeat("x", 41): false} {
+		if got := checkSnapshotName(name) == nil; got != ok {
+			t.Errorf("%q: got %v, want %v", name, got, ok)
+		}
+	}
+}
+
+func TestImageFiles(t *testing.T) {
+	dir := t.TempDir()
+	image, _ := labImageByID("rocky-9")
+	page := filepath.Join(dir, "page", image.File)
+	good := filepath.Join(dir, "good", image.File)
+	for path, data := range map[string][]byte{page: []byte("<!DOCTYPE html>"), good: append([]byte("QFI\xfb"), make([]byte, labImageMinBytes)...)} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if imageFileValid(page) || !imageFileValid(good) {
+		t.Fatal("an error page passed for an image, or an image did not")
+	}
+	if got := findImageFile(image, []string{filepath.Join(dir, "none"), filepath.Dir(page), filepath.Dir(good)}); got != good {
+		t.Fatalf("found %q", got)
+	}
+	ubuntu, _ := labImageByID("ubuntu-22.04")
+	if got := sumsURL(ubuntu.Sources[0], ubuntu); got != "https://mirrors.ustc.edu.cn/ubuntu-cloud-images/releases/jammy/release/SHA256SUMS" {
+		t.Fatalf("mirror sums at %q", got)
+	}
+}
+
+// A source serving another build has its own checksum; switching to it
+// starts over instead of finishing the other build's part.
+func TestFetchPerSourceSums(t *testing.T) {
+	older, newer := []byte(strings.Repeat("old build ", 5000)), []byte(strings.Repeat("new build ", 6000))
+	serve := func(data []byte) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+			http.ServeContent(writer, request, "image", time.Time{}, bytes.NewReader(data))
+		}))
+	}
+	mirror, project := serve(older), serve(newer)
+	defer mirror.Close()
+	defer project.Close()
+	sumOf := func(data []byte) string { sum := sha256.Sum256(data); return hex.EncodeToString(sum[:]) }
+	target := filepath.Join(t.TempDir(), "image")
+	// A part of the newer build is left over; the mirror has only the older.
+	if err := os.WriteFile(target+".part", newer[:1000], 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sums := map[string]string{mirror.URL: sumOf(older), project.URL: sumOf(newer)}
+	err := fetchVerified(context.Background(), []string{"http://127.0.0.1:1/none", mirror.URL}, func(source string) string {
+		if source == mirror.URL {
+			return sums[source]
+		}
+		return sumOf(newer)
+	}, target, func(int64, int64, string) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(target); !bytes.Equal(data, older) {
+		t.Fatalf("the image is not the mirror's build: %d bytes, starts %q", len(data), data[:20])
 	}
 }

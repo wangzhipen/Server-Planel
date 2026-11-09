@@ -98,12 +98,32 @@ func (l *Lab) watch() {
 			logf("vmlab: the watchdog stopped: %v", failure)
 		}
 	}()
-	// SetThreadExecutionState belongs to the thread that called it.
+	// SetThreadExecutionState and mutex ownership belong to the thread.
 	runtime.LockOSThread()
+	// One client looks after the machines: while an update proves itself the
+	// old version runs beside the new one, and two watchdogs could start the
+	// same machine twice. The mutex passes on when its owner ends.
+	mutex, err := windows.CreateMutex(nil, false, windows.StringToUTF16Ptr(`Local\ServerPanelVMLabWatch`))
+	if err != nil {
+		logf("vmlab: watchdog lock: %v", err)
+		return
+	}
+	for {
+		event, _ := windows.WaitForSingleObject(mutex, 0)
+		if event == windows.WAIT_OBJECT_0 || event == windows.WAIT_ABANDONED {
+			break
+		}
+		time.Sleep(labWatchEvery)
+	}
 	handles := map[string]watchedProcess{}
 	awake := false
+	var autoChecked time.Time
 	for {
 		running := l.watchOnce(handles)
+		if running && time.Since(autoChecked) > time.Hour && !l.ending.Load() {
+			autoChecked = time.Now()
+			l.autoSnapshots(autoChecked)
+		}
 		if running != awake {
 			awake = running
 			keepSystemAwake(awake)

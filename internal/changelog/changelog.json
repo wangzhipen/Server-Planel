@@ -1,5 +1,15 @@
 [
   {
+    "release": 360,
+    "date": "2026-11-10",
+    "items": [
+      {"area": "client", "zh": "虚拟机快照：运行中也能拍（通过 guest agent 冻结文件系统，数据一致），可回滚到任意快照（运行中的虚拟机会自动关机、回滚、再开机）、删除快照；可开启每天自动快照，保留最近 3 个", "en": "Machine snapshots: take one even while running (the guest agent freezes the filesystems so it is consistent), go back to any of them (a running machine is turned off, rolled back and started again) or delete them; a daily automatic snapshot can be turned on, keeping the newest 3"},
+      {"area": "client", "zh": "修复在页面上添加端口转发失败（提示未知操作）的问题；客户端更新期间新旧版本不会同时守护虚拟机，避免同一台虚拟机被开机两次；镜像下载在只有慢速源可用时会坚持下完，不再中途放弃", "en": "Fixed adding a port forward from the page failing with an unknown action; while the client updates, the old and new versions no longer both look after machines, so none is started twice; an image download keeps going when only a slow source works instead of giving up"},
+      {"area": "client", "zh": "系统镜像精简为 Ubuntu 24.04 Minimal、Ubuntu 22.04 和 Rocky Linux 9", "en": "System images are now Ubuntu 24.04 Minimal, Ubuntu 22.04 and Rocky Linux 9"},
+      {"area": "client", "zh": "已经下载好的镜像可以直接导入：自动在下载、桌面、各硬盘根目录等位置找到同名镜像文件并提示导入，也可以填写文件或所在文件夹的路径；导入时核对校验值，同一块硬盘上不额外占用空间。国内镜像站比官方晚一个版本时，按镜像站自己公布的校验值验证，不再判为下载损坏；镜像位置上的错误网页文件不再被当成已下载", "en": "Images already downloaded can be imported: the lab finds a file of the right name in Downloads, the desktop or a drive's root and offers it, or takes the path of the file or its folder; it is checked against the checksums, and on the same drive takes no extra space. When a mirror in China is a build behind the project, its download is checked against the mirror's own checksum list instead of failing as damaged, and an error page saved in an image's place no longer counts as downloaded"}
+    ]
+  },
+  {
     "release": 359,
     "date": "2026-11-10",
     "items": [

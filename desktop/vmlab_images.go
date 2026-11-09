@@ -31,7 +31,7 @@ type labImage struct {
 	Name     string   `json:"name"`
 	Version  string   `json:"version"`
 	Family   string   `json:"family"` // debian or rhel: how packages are installed
-	File     string   `json:"-"`
+	File     string   `json:"file"`
 	Sources  []string `json:"-"`
 	Sums     []string `json:"-"`
 	SizeMB   int      `json:"sizeMb"`
@@ -43,9 +43,7 @@ type labImage struct {
 func labCatalog() []labImage {
 	ubuntuMinimal := "ubuntu-cloud-images/minimal/releases/noble/release/ubuntu-24.04-minimal-cloudimg-amd64.img"
 	ubuntuJammy := "ubuntu-cloud-images/releases/jammy/release/ubuntu-22.04-server-cloudimg-amd64.img"
-	debian := "debian-cdimage/cloud/bookworm/latest/debian-12-genericcloud-amd64.qcow2"
 	rocky := "rocky/9/images/x86_64/Rocky-9-GenericCloud-Base.latest.x86_64.qcow2"
-	alma := "almalinux/9/cloud/x86_64/images/AlmaLinux-9-GenericCloud-latest.x86_64.qcow2"
 	return []labImage{
 		{
 			ID: "ubuntu-24.04-minimal", Name: "Ubuntu Minimal", Version: "24.04 LTS", Family: "debian", SizeMB: 260, MinDisk: 4, Login: "ubuntu",
@@ -62,25 +60,11 @@ func labCatalog() []labImage {
 			Homepage: "https://cloud-images.ubuntu.com/releases/jammy/",
 		},
 		{
-			ID: "debian-12", Name: "Debian", Version: "12 (bookworm)", Family: "debian", SizeMB: 420, MinDisk: 4, Login: "debian",
-			File:     "debian-12-genericcloud-amd64.qcow2",
-			Sources:  []string{"https://mirrors.ustc.edu.cn/" + debian, "https://mirrors.tuna.tsinghua.edu.cn/" + debian, "https://cloud.debian.org/images/cloud/bookworm/latest/debian-12-genericcloud-amd64.qcow2"},
-			Sums:     []string{"https://cloud.debian.org/images/cloud/bookworm/latest/SHA512SUMS"},
-			Homepage: "https://cloud.debian.org/images/cloud/",
-		},
-		{
 			ID: "rocky-9", Name: "Rocky Linux", Version: "9", Family: "rhel", SizeMB: 620, MinDisk: 10, Login: "rocky",
 			File:     "Rocky-9-GenericCloud-Base.latest.x86_64.qcow2",
 			Sources:  []string{"https://mirrors.aliyun.com/rockylinux/9/images/x86_64/Rocky-9-GenericCloud-Base.latest.x86_64.qcow2", "https://mirrors.ustc.edu.cn/" + rocky, "https://dl.rockylinux.org/pub/" + rocky},
 			Sums:     []string{"https://dl.rockylinux.org/pub/" + rocky + ".CHECKSUM"},
 			Homepage: "https://rockylinux.org/download",
-		},
-		{
-			ID: "almalinux-9", Name: "AlmaLinux", Version: "9", Family: "rhel", SizeMB: 560, MinDisk: 10, Login: "almalinux",
-			File:     "AlmaLinux-9-GenericCloud-latest.x86_64.qcow2",
-			Sources:  []string{"https://mirrors.aliyun.com/" + alma, "https://mirrors.ustc.edu.cn/" + alma, "https://repo.almalinux.org/" + alma},
-			Sums:     []string{"https://repo.almalinux.org/almalinux/9/cloud/x86_64/images/CHECKSUM"},
-			Homepage: "https://almalinux.org/get-almalinux/",
 		},
 	}
 }
@@ -145,21 +129,33 @@ func fetchText(ctx context.Context, url string) (string, error) {
 	return string(data), err
 }
 
-// fetchVerified downloads one of sources into target, checked against sum.
-// The sources are tried fastest first (a short probe of each); a download
-// that breaks resumes from where it stopped, from the same or another source
-// (they serve the same file: the checksum proves it); a source far slower
-// than a mirror should be is left for the next one while others remain.
-func fetchVerified(ctx context.Context, sources []string, sum, target string, progress func(done, total int64, source string)) error {
+// fetchVerified downloads one of sources into target, each checked against
+// sumOf(source); a source without a checksum is skipped. The sources are
+// tried fastest first (a short probe of each); a download that breaks
+// resumes from where it stopped, from the same or another source serving
+// the same build (the same checksum); a source far slower than a mirror
+// should be is left for the next one in the first round.
+func fetchVerified(ctx context.Context, sources []string, sumOf func(source string) string, target string, progress func(done, total int64, source string)) error {
 	ordered := sources
 	if len(sources) > 1 {
 		ordered = rankSources(ctx, sources)
 	}
 	var failures []string
+	lastSum := ""
 	for attempt := 0; attempt < 3; attempt++ {
-		for index, source := range ordered {
-			lastChance := attempt == 2 && index == len(ordered)-1
-			err := fetchOne(ctx, source, sum, target, progress, !lastChance && len(ordered) > 1)
+		for _, source := range ordered {
+			sum := sumOf(source)
+			if sum == "" {
+				continue
+			}
+			if lastSum != "" && sum != lastSum {
+				// Another build: what was downloaded so far belongs to the old one.
+				_ = os.Remove(target + ".part")
+			}
+			lastSum = sum
+			// Only the first round leaves a slow source for a faster one: after
+			// that, a slow download that finishes beats none.
+			err := fetchOne(ctx, source, sum, target, progress, attempt == 0 && len(ordered) > 1)
 			if err == nil {
 				return nil
 			}
@@ -168,6 +164,9 @@ func fetchVerified(ctx context.Context, sources []string, sum, target string, pr
 			}
 			failures = append(failures, hostOf(source)+": "+err.Error())
 		}
+	}
+	if len(failures) == 0 {
+		return errors.New("no source has a published checksum")
 	}
 	if len(failures) > 6 {
 		failures = failures[len(failures)-6:]

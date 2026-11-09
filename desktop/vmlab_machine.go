@@ -86,7 +86,7 @@ func labUserData(vm labVM, image labImage, publicKey, password, agentCommand str
 		// When the near mirror cannot be reached (a proxy that blocks it, an
 		// outage), fall back to the distribution's own servers and try again.
 		install := "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl qemu-guest-agent"
-		upstream := "sed -i -e 's#https://mirrors.ustc.edu.cn/ubuntu/#http://archive.ubuntu.com/ubuntu/#g' -e 's#https://mirrors.ustc.edu.cn/debian#http://deb.debian.org/debian#g' /etc/apt/sources.list /etc/apt/sources.list.d/* 2>/dev/null"
+		upstream := "sed -i -e 's#https://mirrors.ustc.edu.cn/ubuntu/#http://archive.ubuntu.com/ubuntu/#g' /etc/apt/sources.list /etc/apt/sources.list.d/* 2>/dev/null"
 		out.WriteString(logged("command -v curl >/dev/null 2>&1 && command -v qemu-ga >/dev/null 2>&1 || { " + install + " || { echo 'mirror failed, using upstream'; " + upstream + "; " + install + "; }; }"))
 	}
 	// The unit starts when its virtio channel appears; start it now too.
@@ -98,20 +98,15 @@ func labUserData(vm labVM, image labImage, publicKey, password, agentCommand str
 	return out.String()
 }
 
-// labAptMirror points Ubuntu and Debian at USTC's mirror, so first-boot
-// packages and later updates come quickly from inside China. RHEL rebuilds
-// pick a near mirror themselves through their mirror lists.
+// labAptMirror points Ubuntu at USTC's mirror, so first-boot packages and
+// later updates come quickly from inside China. Rocky picks a near mirror
+// itself through its mirror lists.
 func labAptMirror(image labImage) string {
-	var primary, security string
-	switch {
-	case strings.HasPrefix(image.ID, "ubuntu"):
-		primary, security = "https://mirrors.ustc.edu.cn/ubuntu/", "https://mirrors.ustc.edu.cn/ubuntu/"
-	case strings.HasPrefix(image.ID, "debian"):
-		primary, security = "https://mirrors.ustc.edu.cn/debian/", "https://mirrors.ustc.edu.cn/debian-security/"
-	default:
+	if !strings.HasPrefix(image.ID, "ubuntu") {
 		return ""
 	}
-	return "apt:\n  primary:\n    - arches: [default]\n      uri: " + primary + "\n  security:\n    - arches: [default]\n      uri: " + security + "\n"
+	mirror := "https://mirrors.ustc.edu.cn/ubuntu/"
+	return "apt:\n  primary:\n    - arches: [default]\n      uri: " + mirror + "\n  security:\n    - arches: [default]\n      uri: " + mirror + "\n"
 }
 
 // ---- the lab key ----

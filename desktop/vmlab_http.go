@@ -41,6 +41,15 @@ func labError(writer http.ResponseWriter, err error) {
 	writeLabJSON(writer, http.StatusBadRequest, map[string]any{"error": err.Error()})
 }
 
+// labDone answers an action that returns nothing but whether it worked.
+func labDone(writer http.ResponseWriter, err error) {
+	if err != nil {
+		labError(writer, err)
+		return
+	}
+	writeLabJSON(writer, http.StatusOK, map[string]any{"ok": true})
+}
+
 func (l *Lab) state() map[string]any {
 	engine := l.refreshEngine(false)
 	machines := []labMachineState{}
@@ -102,6 +111,15 @@ func (g *Gateway) serveLab(writer http.ResponseWriter, request *http.Request) {
 		writeLabJSON(writer, http.StatusOK, map[string]any{"engine": lab.refreshEngine(true)})
 	case len(parts) == 3 && parts[0] == "images" && parts[2] == "download" && method == http.MethodPost:
 		answerJob(lab.downloadImage(parts[1]))
+	case len(parts) == 3 && parts[0] == "images" && parts[2] == "import" && method == http.MethodPost:
+		var body struct {
+			Path string `json:"path"`
+		}
+		if err := read(&body); err != nil {
+			labError(writer, errors.New("the request is not valid JSON"))
+			return
+		}
+		answerJob(lab.importImage(parts[1], body.Path))
 	case len(parts) == 2 && parts[0] == "images" && method == http.MethodDelete:
 		if err := lab.removeImage(parts[1]); err != nil {
 			labError(writer, err)
@@ -135,12 +153,6 @@ func (g *Gateway) serveLab(writer http.ResponseWriter, request *http.Request) {
 			return
 		}
 		answerJob(lab.enroll(parts[1], body.AgentCommand))
-	case len(parts) == 3 && parts[0] == "vms" && method == http.MethodPost:
-		if err := lab.power(parts[1], parts[2]); err != nil {
-			labError(writer, err)
-			return
-		}
-		writeLabJSON(writer, http.StatusOK, map[string]any{"ok": true})
 	case len(parts) == 3 && parts[0] == "vms" && parts[2] == "forwards" && method == http.MethodPost:
 		var body labForward
 		if err := read(&body); err != nil {
@@ -166,6 +178,38 @@ func (g *Gateway) serveLab(writer http.ResponseWriter, request *http.Request) {
 			return
 		}
 		writeLabJSON(writer, http.StatusOK, map[string]any{"text": text})
+	case len(parts) == 3 && parts[0] == "vms" && parts[2] == "snapshots" && method == http.MethodGet:
+		snapshots, err := lab.snapshots(parts[1])
+		if err != nil {
+			labError(writer, err)
+			return
+		}
+		writeLabJSON(writer, http.StatusOK, map[string]any{"snapshots": snapshots})
+	case len(parts) == 3 && parts[0] == "vms" && parts[2] == "snapshots" && method == http.MethodPost:
+		var body struct {
+			Name string `json:"name"`
+		}
+		if err := read(&body); err != nil {
+			labError(writer, errors.New("the request is not valid JSON"))
+			return
+		}
+		labDone(writer, lab.takeSnapshot(parts[1], body.Name))
+	case len(parts) == 3 && parts[0] == "vms" && parts[2] == "autosnapshots" && method == http.MethodPost:
+		var body struct {
+			On bool `json:"on"`
+		}
+		if err := read(&body); err != nil {
+			labError(writer, errors.New("the request is not valid JSON"))
+			return
+		}
+		labDone(writer, lab.setAutoSnapshots(parts[1], body.On))
+	case len(parts) == 5 && parts[0] == "vms" && parts[2] == "snapshots" && parts[4] == "revert" && method == http.MethodPost:
+		labDone(writer, lab.revertSnapshot(parts[1], parts[3]))
+	case len(parts) == 4 && parts[0] == "vms" && parts[2] == "snapshots" && method == http.MethodDelete:
+		labDone(writer, lab.deleteSnapshot(parts[1], parts[3]))
+	// Last of the vms/{id}/… posts: anything else there is a power action.
+	case len(parts) == 3 && parts[0] == "vms" && method == http.MethodPost:
+		labDone(writer, lab.power(parts[1], parts[2]))
 	case rest == "console" && method == http.MethodGet:
 		lab.serveConsole(writer, request)
 	default:

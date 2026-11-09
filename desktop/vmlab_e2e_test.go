@@ -135,7 +135,7 @@ func TestLabEndToEnd(t *testing.T) {
 	if got := mustSSH("timedatectl show -p Timezone --value 2>/dev/null || cat /etc/timezone"); got != "Asia/Shanghai" {
 		t.Fatalf("timezone %q", got)
 	}
-	if got := mustSSH("passwd -S lab 2>/dev/null || sudo passwd -S lab"); !strings.Contains(got, " P ") {
+	if got := mustSSH("passwd -S lab 2>/dev/null || sudo passwd -S lab"); !strings.Contains(got, " P ") && !strings.Contains(got, " PS ") {
 		t.Fatalf("the password is not set: %q", got)
 	}
 	if got := mustSSH("sudo sshd -T | grep -i '^passwordauthentication'"); !strings.Contains(got, "yes") {
@@ -216,6 +216,33 @@ func TestLabEndToEnd(t *testing.T) {
 		t.Fatalf("the removed forward still answers: %q", got)
 	}
 
+	// A live snapshot, then a change, then going back: the change is gone and
+	// the machine runs again.
+	if err := lab.takeSnapshot(vm.ID, "clean"); err != nil {
+		t.Fatal(err)
+	}
+	mustSSH("echo changed | sudo tee /etc/sp-lab-marker >/dev/null && sync")
+	if err := lab.revertSnapshot(vm.ID, "clean"); err != nil {
+		t.Fatal(err)
+	}
+	vm, _ = lab.machine(vm.ID)
+	if !lab.running(vm) || vm.Want != "running" {
+		t.Fatalf("not running after going back: want %q", vm.Want)
+	}
+	waitSSH("SSH after going back to a snapshot")
+	if got, _ := ssh("cat /etc/sp-lab-marker 2>/dev/null || echo gone"); got != "gone" {
+		t.Fatalf("the change survived going back: %q", got)
+	}
+	if snapshots, err := lab.snapshots(vm.ID); err != nil || len(snapshots) != 1 || snapshots[0].Name != "clean" {
+		t.Fatalf("snapshots: %+v %v", snapshots, err)
+	}
+	if err := lab.deleteSnapshot(vm.ID, "clean"); err != nil {
+		t.Fatal(err)
+	}
+	if snapshots, _ := lab.snapshots(vm.ID); len(snapshots) != 0 {
+		t.Fatalf("snapshot not deleted: %+v", snapshots)
+	}
+
 	// Restart keeps the machine and its settings.
 	boot := mustSSH("cat /proc/sys/kernel/random/boot_id")
 	if err := lab.power(vm.ID, "reboot"); err != nil {
@@ -292,6 +319,20 @@ func TestLabEndToEnd(t *testing.T) {
 	if vm.Want != "stopped" || lab.running(vm) {
 		t.Fatalf("after shutdown: want %q, running %v", vm.Want, lab.running(vm))
 	}
+
+	// Snapshots of a machine that is off, and going back while it stays off.
+	if err := lab.takeSnapshot(vm.ID, "off"); err != nil {
+		t.Fatal(err)
+	}
+	if err := lab.revertSnapshot(vm.ID, "off"); err != nil {
+		t.Fatal(err)
+	}
+	if vm, _ = lab.machine(vm.ID); lab.running(vm) {
+		t.Fatal("going back started a machine that was off")
+	}
+	if err := lab.deleteSnapshot(vm.ID, "off"); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func labWaitFor(t *testing.T, limit time.Duration, what string, done func() bool) {
@@ -317,4 +358,39 @@ func terminate(t *testing.T, pid int) {
 		t.Fatal(err)
 	}
 	_, _ = windows.WaitForSingleObject(handle, 10000)
+}
+
+// TestLabImport imports downloaded images from SP_LAB_IMPORT_FROM (a folder)
+// into the end-to-end lab, the way the page's Import does.
+func TestLabImport(t *testing.T) {
+	from := os.Getenv("SP_LAB_IMPORT_FROM")
+	if os.Getenv("SP_LAB_E2E") == "" || from == "" {
+		t.Skip("set SP_LAB_E2E=1 and SP_LAB_IMPORT_FROM to a folder of images")
+	}
+	dir := os.Getenv("SP_LAB_E2E_DIR")
+	if dir == "" {
+		dir = `D:\sp-lab-e2e`
+	}
+	lab := newLab(dir)
+	lab.refreshEngine(true)
+	for _, image := range labCatalog() {
+		found := findImageFile(image, []string{from})
+		if found == "" {
+			continue
+		}
+		job, err := lab.importImage(image.ID, from)
+		if err != nil {
+			t.Logf("%s: %v", image.ID, err)
+			continue
+		}
+		labWaitFor(t, 20*time.Minute, "the import of "+image.ID, func() bool {
+			lab.mu.Lock()
+			defer lab.mu.Unlock()
+			return job.State != "running"
+		})
+		if job.State != "done" || !imageFileValid(lab.imagePath(image)) {
+			t.Fatalf("%s: %s %s", image.ID, job.State, job.Error)
+		}
+		t.Logf("%s imported from %s", image.ID, found)
+	}
 }

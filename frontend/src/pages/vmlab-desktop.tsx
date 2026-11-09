@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { AlertTriangle, Copy, Cpu, ScrollText, ShieldCheck, Download, HardDrive, Loader2, MemoryStick, Monitor, Pause, Play, Plus, Power, RefreshCw, RotateCw, Server, Square, TerminalSquare, Trash2, X } from "lucide-react";
+import { AlertTriangle, Camera, Copy, Cpu, ScrollText, ShieldCheck, Download, HardDrive, Loader2, MemoryStick, Monitor, Pause, Play, Plus, Power, RefreshCw, RotateCcw, RotateCw, Server, Square, TerminalSquare, Trash2, X } from "lucide-react";
 import { Terminal as XTerm } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { Badge } from "@/components/ui/badge";
@@ -17,13 +17,14 @@ import { cn } from "@/lib/utils";
 // panel's Agent on first boot and then show up as ordinary hosts.
 
 type Engine = { found: boolean; path?: string; version?: string; whpx: boolean; accel: string; cpus: number; memoryMb: number; freeMb: number; diskFreeMb: number; installerMb: number };
-type LabImage = { id: string; name: string; version: string; family: string; sizeMb: number; minDiskGb: number; login: string; homepage: string; cached: boolean; bytes?: number; busy: boolean };
+type LabImage = { id: string; name: string; version: string; family: string; sizeMb: number; minDiskGb: number; login: string; homepage: string; file: string; cached: boolean; bytes?: number; busy: boolean; found?: string };
 type LabJob = { id: string; kind: string; target: string; state: "running" | "done" | "failed"; progress: number; message: string; error?: string; started: string };
 type LabMachine = {
   id: string; name: string; imageId: string; image: string; cpus: number; memoryMb: number; diskGb: number; diskMb: number; username: string; password: boolean; agent: boolean;
   panelName?: string; status: "running" | "stopped" | "paused"; busy: boolean; sshPort?: number; accel?: string; startedAt?: string; createdAt: string;
-  want?: string; event?: string; eventDetail?: string; eventAt?: string; forwards?: LabForward[];
+  want?: string; event?: string; eventDetail?: string; eventAt?: string; forwards?: LabForward[]; autoSnapshots?: boolean;
 };
+type LabSnapshot = { name: string; at: string; auto: boolean };
 type LabForward = { proto: "tcp" | "udp"; hostPort: number; guestPort: number; lan?: boolean; note?: string };
 type LabDrive = { root: string; label?: string; freeMb: number; totalMb: number };
 type LabState = { engine: Engine; images: LabImage[]; machines: LabMachine[]; jobs: LabJob[]; root: string; dataRoot: string; keyPath: string; clientAutostart: boolean; drives: LabDrive[]; qemu: { version: string; url: string; sizeMb: number } };
@@ -207,6 +208,7 @@ export function DesktopVMLab({ onNavigate }: { onNavigate: (path: string) => voi
       </Card>
 
       <ImagesCard images={state.images} acting={acting} onDownload={(image) => void run(`image:${image.id}`, () => lab(`images/${image.id}/download`, { method: "POST" }))}
+        onImport={(image, path) => void run(`image:${image.id}`, () => lab(`images/${image.id}/import`, { method: "POST", body: JSON.stringify({ path }) }))}
         onRemove={async (image) => {
           if (!await confirm(tx("删除已下载的镜像「{name}」？以后用它建虚拟机时会重新下载。", "Delete the downloaded image \"{name}\"? It is downloaded again when a machine needs it.", { name: `${image.name} ${image.version}` }), { destructive: true })) return;
           void run(`image:${image.id}`, () => lab(`images/${image.id}`, { method: "DELETE" }));
@@ -375,6 +377,7 @@ function MachineCard({ machine, keyPath, acting, onPower, onConsole, onLog, onCh
       <EventLine machine={machine} />
       <p className="mt-0.5 truncate text-xs text-muted-foreground">{machine.agent ? tx("已配置面板 Agent{panel}：开机完成后会出现在主机列表", "Panel Agent configured{panel}: it appears in the host list once booted", { panel: machine.panelName ? ` · ${machine.panelName}` : "" }) : tx("没有安装面板 Agent", "No panel Agent")}</p>
       <Forwards machine={machine} onChanged={onChanged} />
+      <Snapshots machine={machine} onChanged={onChanged} />
       <div className="mt-3 flex flex-wrap gap-1.5">
         {machine.status === "stopped" && <Button size="sm" disabled={busy} onClick={() => onPower("start")}><Play className="h-3.5 w-3.5" />{tx("开机", "Start")}</Button>}
         {running && <Button size="sm" variant="outline" disabled={busy} onClick={() => onPower("shutdown")}><Power className="h-3.5 w-3.5" />{tx("关机", "Shut down")}</Button>}
@@ -393,8 +396,10 @@ function MachineCard({ machine, keyPath, acting, onPower, onConsole, onLog, onCh
   );
 }
 
-function ImagesCard({ images, acting, onDownload, onRemove }: { images: LabImage[]; acting: string; onDownload: (image: LabImage) => void; onRemove: (image: LabImage) => void }) {
+function ImagesCard({ images, acting, onDownload, onImport, onRemove }: { images: LabImage[]; acting: string; onDownload: (image: LabImage) => void; onImport: (image: LabImage, path: string) => void; onRemove: (image: LabImage) => void }) {
   const { tx } = useI18n();
+  const [importing, setImporting] = useState("");
+  const [path, setPath] = useState("");
   return (
     <Card>
       <CardHeader className="pb-3">
@@ -405,14 +410,28 @@ function ImagesCard({ images, acting, onDownload, onRemove }: { images: LabImage
         {images.map((image) => {
           const busy = image.busy || acting === `image:${image.id}`;
           return (
-            <div key={image.id} className="flex items-center gap-2 rounded-lg border bg-card p-3">
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium">{image.name} {image.version}</p>
-                <p className="truncate text-xs text-muted-foreground">{image.cached ? tx("已下载 · {size}", "Downloaded · {size}", { size: gb(Math.round((image.bytes || 0) / 1048576)) }) : tx("约 {size}，首次使用时下载", "About {size}, downloaded when first used", { size: gb(image.sizeMb) })}</p>
+            <div key={image.id} className="rounded-lg border bg-card p-3">
+              <div className="flex items-center gap-2">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium">{image.name} {image.version}</p>
+                  <p className="truncate text-xs text-muted-foreground">{image.cached ? tx("已下载 · {size}", "Downloaded · {size}", { size: gb(Math.round((image.bytes || 0) / 1048576)) }) : tx("约 {size}，首次使用时下载", "About {size}, downloaded when first used", { size: gb(image.sizeMb) })}</p>
+                </div>
+                {image.cached
+                  ? <Button variant="ghost" size="icon" className="h-7 w-7" title={tx("删除镜像", "Delete image")} aria-label={tx("删除镜像", "Delete image")} disabled={busy} onClick={() => onRemove(image)}><Trash2 className="h-4 w-4" /></Button>
+                  : image.found
+                    ? <Button size="sm" disabled={busy} onClick={() => onImport(image, image.found!)}>{busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <HardDrive className="h-3.5 w-3.5" />}{tx("导入", "Import")}</Button>
+                    : <Button variant="outline" size="sm" disabled={busy} onClick={() => onDownload(image)}>{busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}{tx("下载", "Download")}</Button>}
               </div>
-              {image.cached
-                ? <Button variant="ghost" size="icon" className="h-7 w-7" title={tx("删除镜像", "Delete image")} aria-label={tx("删除镜像", "Delete image")} disabled={busy} onClick={() => onRemove(image)}><Trash2 className="h-4 w-4" /></Button>
-                : <Button variant="outline" size="sm" disabled={busy} onClick={() => onDownload(image)}>{busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}{tx("下载", "Download")}</Button>}
+              {!image.cached && image.found && <p className="mt-1 truncate text-xs text-success" title={image.found}>{tx("已在这台电脑上找到：{path}", "Found on this computer: {path}", { path: image.found })}</p>}
+              {!image.cached && !busy && (importing === image.id ? (
+                <form className="mt-2 flex items-center gap-1.5" onSubmit={(event) => { event.preventDefault(); onImport(image, path); setImporting(""); }}>
+                  <input className="h-8 min-w-0 flex-1 rounded-lg border border-input bg-background px-2 text-xs" value={path} onChange={(event) => setPath(event.target.value)} placeholder={tx("文件或所在文件夹的完整路径，如 D:\\Downloads", "Full path of the file or its folder, e.g. D:\\Downloads")} required autoFocus />
+                  <Button type="submit" size="sm" className="h-8">{tx("导入", "Import")}</Button>
+                  <Button type="button" size="sm" variant="ghost" className="h-8" onClick={() => setImporting("")}>{tx("取消", "Cancel")}</Button>
+                </form>
+              ) : (
+                <button type="button" className="mt-1 text-xs text-primary hover:underline" title={tx("文件名需为 {file}；在资源管理器里按住 Shift 右键文件可「复制为路径」", "The file must be named {file}; in Explorer, Shift+right-click it and choose Copy as path", { file: image.file })} onClick={() => { setImporting(image.id); setPath(""); }}>{tx("已经下载好了？从本地导入", "Already downloaded? Import it")}</button>
+              ))}
             </div>
           );
         })}
@@ -667,6 +686,95 @@ function Forwards({ machine, onChanged }: { machine: LabMachine; onChanged: () =
         </form>
       ) : (
         <button type="button" className="text-xs text-primary hover:underline" onClick={() => setAdding(true)}>{tx("+ 端口转发：从这台电脑访问虚拟机里的网站或服务", "+ Port forward: reach a site or service in the machine from this computer")}</button>
+      )}
+    </div>
+  );
+}
+
+// Snapshots keep the disk as it was, to go back to before a risky change.
+function Snapshots({ machine, onChanged }: { machine: LabMachine; onChanged: () => void }) {
+  const { tx } = useI18n();
+  const { toast } = useToast();
+  const [confirm, confirmDialog] = useConfirm();
+  const [open, setOpen] = useState(false);
+  const [list, setList] = useState<LabSnapshot[] | null>(null);
+  const [name, setName] = useState("");
+  const [working, setWorking] = useState(false);
+  const running = machine.status === "running";
+  const load = useCallback(async () => {
+    try {
+      setList((await lab<{ snapshots: LabSnapshot[] }>(`vms/${machine.id}/snapshots`)).snapshots);
+    } catch (failure) {
+      setList([]);
+      toast(tx("读取快照失败", "Could not read the snapshots"), failure instanceof Error ? failure.message : String(failure));
+    }
+  }, [machine.id, toast, tx]);
+  useEffect(() => {
+    if (open) void load();
+  }, [open, load, machine.status]);
+  const act = async (work: () => Promise<unknown>, failed: string) => {
+    setWorking(true);
+    try {
+      await work();
+      return true;
+    } catch (failure) {
+      toast(failed, failure instanceof Error ? failure.message : String(failure));
+      return false;
+    } finally {
+      setWorking(false);
+      if (open) void load();
+      onChanged();
+    }
+  };
+  const take = async (event: FormEvent) => {
+    event.preventDefault();
+    if (await act(() => lab(`vms/${machine.id}/snapshots`, { method: "POST", body: JSON.stringify({ name: name.trim() }) }), tx("快照没有拍成", "The snapshot was not taken"))) setName("");
+  };
+  const revert = async (snapshot: LabSnapshot) => {
+    const message = running
+      ? tx("回到快照「{name}」？之后写入硬盘的内容都会丢失。虚拟机会先关闭，回滚后重新开机。", "Go back to snapshot \"{name}\"? Everything written to the disk since is lost. The machine is turned off and started again afterwards.", { name: snapshot.name })
+      : tx("回到快照「{name}」？之后写入硬盘的内容都会丢失。", "Go back to snapshot \"{name}\"? Everything written to the disk since is lost.", { name: snapshot.name });
+    if (!await confirm(message, { destructive: true, confirmLabel: tx("回滚", "Go back") })) return;
+    await act(() => lab(`vms/${machine.id}/snapshots/${encodeURIComponent(snapshot.name)}/revert`, { method: "POST" }), tx("没有回滚成功", "Could not go back"));
+  };
+  const remove = async (snapshot: LabSnapshot) => {
+    if (!await confirm(tx("删除快照「{name}」？虚拟机当前的内容不受影响。", "Delete snapshot \"{name}\"? The machine as it is now is not affected.", { name: snapshot.name }), { destructive: true, confirmLabel: tx("删除", "Delete") })) return;
+    await act(() => lab(`vms/${machine.id}/snapshots/${encodeURIComponent(snapshot.name)}`, { method: "DELETE" }), tx("快照没有删除", "The snapshot was not deleted"));
+  };
+  const toggleAuto = (on: boolean) => void act(() => lab(`vms/${machine.id}/autosnapshots`, { method: "POST", body: JSON.stringify({ on }) }), tx("设置没有保存", "The setting was not saved"));
+  const field = "h-8 rounded-lg border border-input bg-background px-2 text-sm";
+  return (
+    <div className="mt-1 space-y-1 text-xs">
+      {confirmDialog}
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" className="flex items-center gap-1 text-primary hover:underline" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <Camera className="h-3.5 w-3.5" />{open ? tx("收起快照", "Hide snapshots") : tx("快照：改动前保存一份，出问题可以回滚", "Snapshots: keep a copy before a change, go back if it goes wrong")}
+        </button>
+        <label className="flex items-center gap-1 text-muted-foreground" title={tx("运行期间每天自动拍一次，保留最近 3 个；快照会占用这台电脑的硬盘空间", "Taken once a day while running, newest 3 kept; snapshots use space on this computer's disk")}>
+          <input type="checkbox" checked={!!machine.autoSnapshots} disabled={working} onChange={(event) => toggleAuto(event.target.checked)} />{tx("每天自动快照", "Daily snapshot")}
+        </label>
+      </div>
+      {open && (
+        <div className="space-y-1 rounded-lg border p-2">
+          {list === null && <p className="flex items-center gap-1.5 text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" />{tx("读取中", "Loading")}</p>}
+          {list?.length === 0 && <p className="text-muted-foreground">{tx("还没有快照。", "No snapshots yet.")}</p>}
+          {list?.map((snapshot) => (
+            <p key={snapshot.name} className="flex items-center gap-1.5">
+              <span className="truncate font-medium">{snapshot.name}</span>
+              {snapshot.auto && <Badge variant="secondary">{tx("自动", "Auto")}</Badge>}
+              <span className="num text-muted-foreground">{new Date(snapshot.at).toLocaleString()}</span>
+              <span className="ml-auto flex items-center gap-1">
+                <Button type="button" size="sm" variant="ghost" className="h-6 px-1.5 text-xs" disabled={working || machine.busy} onClick={() => void revert(snapshot)}><RotateCcw className="h-3 w-3" />{tx("回滚", "Go back")}</Button>
+                <button type="button" className="text-muted-foreground hover:text-destructive" title={tx("删除快照", "Delete snapshot")} aria-label={tx("删除快照", "Delete snapshot")} disabled={working || machine.busy} onClick={() => void remove(snapshot)}><X className="h-3.5 w-3.5" /></button>
+              </span>
+            </p>
+          ))}
+          <form className="flex flex-wrap items-center gap-1.5 pt-1" onSubmit={(event) => void take(event)}>
+            <input className={cn(field, "w-48")} value={name} maxLength={40} onChange={(event) => setName(event.target.value)} placeholder={tx("快照名称，如：升级前", "Name, e.g. before upgrade")} required />
+            <Button type="submit" size="sm" className="h-7" disabled={working || machine.busy}>{working ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Camera className="h-3.5 w-3.5" />}{tx("拍快照", "Take snapshot")}</Button>
+            {running && <span className="text-muted-foreground">{tx("运行中也可以拍，虚拟机不会停", "Works while running; the machine keeps going")}</span>}
+          </form>
+        </div>
       )}
     </div>
   );

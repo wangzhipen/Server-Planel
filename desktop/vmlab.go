@@ -65,13 +65,15 @@ type labVM struct {
 
 	// While it runs. The ports are kept between starts while they are free,
 	// so an SSH client set up once keeps working.
-	PID        int       `json:"pid,omitempty"`
-	QMPPort    int       `json:"qmpPort,omitempty"`
-	SerialPort int       `json:"serialPort,omitempty"`
-	AgentPort  int       `json:"agentPort,omitempty"` // qemu-guest-agent inside the machine
-	SSHPort    int       `json:"sshPort,omitempty"`
-	Accel      string    `json:"accel,omitempty"`
-	StartedAt  time.Time `json:"startedAt,omitempty"`
+	PID        int `json:"pid,omitempty"`
+	QMPPort    int `json:"qmpPort,omitempty"`
+	SerialPort int `json:"serialPort,omitempty"`
+	AgentPort  int `json:"agentPort,omitempty"` // qemu-guest-agent inside the machine
+	// One snapshot a day while it runs, the newest three kept.
+	AutoSnapshots bool      `json:"autoSnapshots,omitempty"`
+	SSHPort       int       `json:"sshPort,omitempty"`
+	Accel         string    `json:"accel,omitempty"`
+	StartedAt     time.Time `json:"startedAt,omitempty"`
 }
 
 type labSettings struct {
@@ -269,7 +271,7 @@ func (l *Lab) installEngine() (*labJob, error) {
 			return err
 		}
 		installer := filepath.Join(cache, "qemu-w64-setup-"+qemuInstallerVersion+".exe")
-		if err := fetchVerified(ctx, []string{qemuInstallerURL}, qemuInstallerSHA512, installer, func(done, total int64, _ string) {
+		if err := fetchVerified(ctx, []string{qemuInstallerURL}, sameSum(qemuInstallerSHA512), installer, func(done, total int64, _ string) {
 			if total > 0 {
 				l.report(job, 0.9*float64(done)/float64(total), fmt.Sprintf("Downloading QEMU (%d / %d MB)", done>>20, total>>20))
 			}
@@ -295,14 +297,18 @@ type labImageState struct {
 	Cached bool  `json:"cached"`
 	SizeOn int64 `json:"bytes,omitempty"`
 	Busy   bool  `json:"busy"`
+	// Found is a downloaded copy elsewhere on this computer, ready to import.
+	Found string `json:"found,omitempty"`
 }
 
 func (l *Lab) images() []labImageState {
 	var out []labImageState
 	for _, image := range labCatalog() {
 		state := labImageState{labImage: image, Busy: l.isBusy("image:" + image.ID)}
-		if info, err := os.Stat(l.imagePath(image)); err == nil {
+		if info, err := os.Stat(l.imagePath(image)); err == nil && imageFileValid(l.imagePath(image)) {
 			state.Cached, state.SizeOn = true, info.Size()
+		} else if !state.Busy {
+			state.Found = findImageFile(image, l.localImageDirs())
 		}
 		out = append(out, state)
 	}
@@ -313,17 +319,21 @@ func (l *Lab) images() []labImageState {
 func (l *Lab) ensureImage(ctx context.Context, image labImage, job *labJob, from, to float64) error {
 	target := l.imagePath(image)
 	if _, err := os.Stat(target); err == nil {
-		return nil
+		if imageFileValid(target) {
+			return nil
+		}
+		// Not a disk image (an error page saved in its place, say): fetch it again.
+		_ = os.Remove(target)
 	}
 	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 		return err
 	}
 	l.report(job, from, "Reading the published checksum of "+image.Name)
-	sum, err := publishedSum(ctx, image)
+	sums, err := sourceSums(ctx, image)
 	if err != nil {
 		return err
 	}
-	return fetchVerified(ctx, image.Sources, sum, target, func(done, total int64, source string) {
+	return fetchVerified(ctx, image.Sources, func(source string) string { return sums[source] }, target, func(done, total int64, source string) {
 		if total > 0 {
 			l.report(job, from+(to-from)*float64(done)/float64(total), fmt.Sprintf("Downloading %s from %s (%d / %d MB)", image.Name, source, done>>20, total>>20))
 		}
