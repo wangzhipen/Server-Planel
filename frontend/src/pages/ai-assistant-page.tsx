@@ -2386,7 +2386,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   );
 
   return (
-    <div ref={rootRef} className={cn("relative flex min-h-0 overflow-hidden bg-background", docked ? "h-full" : isDesktop() ? "h-full min-h-[360px] rounded-xl border border-border/70 bg-card" : "h-[calc(100vh-6.5rem)] min-h-[520px] max-md:h-[calc(100dvh-8.75rem-env(safe-area-inset-bottom))] max-md:min-h-[380px] rounded-2xl border border-border/70 bg-card shadow-elev1")}>
+    <div ref={rootRef} data-slot="ai-root" className={cn("relative flex min-h-0 overflow-hidden bg-background", docked ? "h-full" : isDesktop() ? "h-full min-h-[360px] rounded-xl border border-border/70 bg-card" : "h-[calc(100vh-6.5rem)] min-h-[520px] max-md:h-[calc(100dvh-8.75rem-env(safe-area-inset-bottom))] max-md:min-h-[380px] rounded-2xl border border-border/70 bg-card shadow-elev1")}>
       {confirmDialog}
       <PromptLibraryDialog open={libraryOpen} onOpenChange={setLibraryOpen} isAdmin={isAdmin} initialBody={input} onUse={applyPrompt} />
       <PromptFillDialog prompt={filling} onClose={() => setFilling(null)} onDone={(text) => { setFilling(null); placePrompt(text); }} />

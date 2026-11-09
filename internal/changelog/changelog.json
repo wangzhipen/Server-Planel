@@ -1,5 +1,12 @@
 [
   {
+    "release": 355,
+    "date": "2026-11-09",
+    "items": [
+      {"area": "panel", "zh": "AI 助手浮窗真正透出背景：去掉聊天区自带的不透明底色，浮窗整体改为轻度半透明，照片和背后的页面都能透过浮窗看到", "en": "The floating AI assistant really lets the backdrop through: the chat area's own solid background is gone and the window is lightly translucent, so the picture and the page behind show through"}
+    ]
+  },
+  {
     "release": 354,
     "date": "2026-11-09",
     "items": [
