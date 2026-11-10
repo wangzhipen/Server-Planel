@@ -706,7 +706,7 @@ export const zhCN = {
     credential: "凭据",
     addCredential: "新建 SSH 凭据",
     hideCredentialForm: "收起凭据表单",
-    credentialFormHint: "凭据仅发送到受保护的 V8 接口，由服务端加密保存；保存后不再显示明文。至少填写密码或私钥之一。",
+    credentialFormHint: "凭据只发送给面板，由服务端加密保存；保存后不再显示明文。至少填写密码或私钥之一。",
     credentialUsername: "SSH 用户名",
     credentialPassword: "SSH 密码",
     credentialPrivateKey: "SSH 私钥（可选）",

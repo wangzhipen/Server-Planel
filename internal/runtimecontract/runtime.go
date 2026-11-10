@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -29,11 +30,33 @@ var (
 	BuildVersion = "development"
 	BuildCommit  = "dev"
 	BuildTime    = "unknown"
+	// ProductVersion is the public semantic version from the VERSION file
+	// ("1.0.0-rc.1"); BuildVersion stays the internal build identity, whose
+	// "rN" is the build number.
+	ProductVersion = ""
 	// AgentFingerprint hashes the Go source the Agent and Docker broker are
 	// built from (cmd/agentfp), so an Agent counts as outdated only when its
 	// code changed, not with every panel release.
 	AgentFingerprint = ""
 )
+
+// DisplayVersion is the version people see: "1.0.0-rc.1 (r368)" for a
+// release build, BuildVersion otherwise.
+func DisplayVersion() string {
+	return displayVersion(ProductVersion, BuildVersion)
+}
+
+func displayVersion(product, build string) string {
+	if product == "" {
+		return build
+	}
+	if number := buildNumber.FindString(build); number != "" {
+		return product + " (" + number[1:] + ")"
+	}
+	return product
+}
+
+var buildNumber = regexp.MustCompile(`-r[0-9]+`)
 
 // AgentVersion is the version an Agent from this build reports: the release
 // version, then "+" and the start of the source fingerprint.
@@ -91,6 +114,7 @@ const (
 
 type Metadata struct {
 	ServerVersion          string `json:"serverVersion"`
+	ProductVersion         string `json:"productVersion"`
 	BuildCommit            string `json:"buildCommit"`
 	BuildTime              string `json:"buildTime"`
 	APIVersion             string `json:"apiVersion"`
@@ -125,6 +149,7 @@ func (m Metadata) Manifest() map[string]any {
 	features := feature.Manifest()
 	return map[string]any{
 		"version":                m.ServerVersion,
+		"productVersion":         m.ProductVersion,
 		"commit":                 m.BuildCommit,
 		"buildTime":              m.BuildTime,
 		"apiContractHash":        m.APIContractHash,
@@ -154,6 +179,7 @@ func NewMetadata(frontendHash, featureHash string, schemaVersion int) Metadata {
 	}
 	return Metadata{
 		ServerVersion:         BuildVersion,
+		ProductVersion:        ProductVersion,
 		BuildCommit:           BuildCommit,
 		BuildTime:             BuildTime,
 		APIVersion:            APIVersion,

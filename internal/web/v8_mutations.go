@@ -85,7 +85,7 @@ func newStructuredMutationRunner(services Services, files *deploymentruntime.Age
 			roots := mutationRoots(services, actor, hostID)
 			remotePath := validatedMutationPath(stringArg(args, "path"), roots)
 			if remotePath == "" {
-				return nil, errors.New("file path is outside the V8 allowed roots")
+				return nil, errors.New("file path is outside the allowed folders")
 			}
 			var err error
 			switch tool {
@@ -101,7 +101,7 @@ func newStructuredMutationRunner(services Services, files *deploymentruntime.Age
 			case "file.move":
 				target := validatedMutationPath(stringArg(args, "target"), roots)
 				if target == "" {
-					return nil, errors.New("file target is outside the V8 allowed roots")
+					return nil, errors.New("file target is outside the allowed folders")
 				}
 				err = files.Move(ctx, actor, hostID, remotePath, target)
 			case "file.delete":

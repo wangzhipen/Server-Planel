@@ -102,7 +102,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 		actor := hosts.User{ID: principal.ID, Role: principal.Role}
 		permission, covered := v8RoutePermission(path, request.Method)
 		if !covered {
-			return errors.New("V8 route permission is not configured")
+			return errors.New("route permission is not configured")
 		}
 		if principal.Restricted != "" && !restrictedAccountAllowed(path) {
 			if principal.Restricted == "mfa" {
@@ -150,7 +150,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 			}
 			return nil
 		default:
-			return errors.New("V8 route permission is not configured")
+			return errors.New("route permission is not configured")
 		}
 	}
 	auditRequest := func(ctx context.Context, principal v8server.Principal, request *http.Request, status int) {
@@ -301,7 +301,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 
 	v8api.RegisterWorkflowRoutes(gateway.API(), v8api.NewWorkflowHandler(s.services.TaskCenter, s.services.Transfers, s.services.TransferCoordinator, s.services.Auth, s.services.Hosts, s.services.Audit, s.services.Settings))
 	systemHandler := v8api.NewSystemHandler(s.services.Settings, s.services.Auth, s.services.AI, s.services.NotifyChannels, s.services.PortMap, s.services.Audit, func() map[string]any {
-		return map[string]any{"version": s.runtimeMeta.ServerVersion, "commit": s.runtimeMeta.BuildCommit, "schemaVersion": s.runtimeMeta.DatabaseSchemaVersion, "relayEndpoints": splitList(os.Getenv("PANEL_V8_RELAY_ENDPOINTS")), "bind": os.Getenv("PANEL_V4_BIND"), "trustedProxies": splitList(os.Getenv("PANEL_V4_TRUSTED_PROXY_CIDRS"))}
+		return map[string]any{"version": s.runtimeMeta.ServerVersion, "productVersion": s.runtimeMeta.ProductVersion, "commit": s.runtimeMeta.BuildCommit, "schemaVersion": s.runtimeMeta.DatabaseSchemaVersion, "relayEndpoints": splitList(os.Getenv("PANEL_V8_RELAY_ENDPOINTS")), "bind": os.Getenv("PANEL_V4_BIND"), "trustedProxies": splitList(os.Getenv("PANEL_V4_TRUSTED_PROXY_CIDRS"))}
 	})
 	systemHandler.ClientAddress = s.services.ProxyPolicy.ClientAddress
 	v8api.RegisterSystemRoutes(gateway.API(), systemHandler)

@@ -317,7 +317,7 @@ function DeliveryLog() {
 /* ---------------- System ---------------- */
 
 interface SystemSettings { panelName: string; publicUrl: string; portRangeMin: number; portRangeMax: number; updateManifestUrl: string }
-interface RuntimeInfo { version?: string; commit?: string; schemaVersion?: number; relayEndpoints?: string[]; bind?: string; trustedProxies?: string[]; portRange?: { min: number; max: number }; portMapListenHost?: string }
+interface RuntimeInfo { version?: string; productVersion?: string; commit?: string; schemaVersion?: number; relayEndpoints?: string[]; bind?: string; trustedProxies?: string[]; portRange?: { min: number; max: number }; portMapListenHost?: string }
 
 const systemApi = {
   get: () => v8Api.call<{ success: boolean; system: SystemSettings; runtime: RuntimeInfo }>("GET", "/api/v8/settings/system"),
@@ -357,7 +357,7 @@ export function SystemSection() {
           <CardDescription>{tx("由服务器环境配置决定，在此只读显示。", "Set by the server environment; shown read-only.")}</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <Info label={tx("版本", "Version")} value={runtime.version || ""} />
+          <Info label={tx("版本", "Version")} value={productVersion(runtime.productVersion, runtime.version)} />
           <Info label={tx("提交", "Commit")} value={(runtime.commit || "").slice(0, 12)} mono />
           <Info label={tx("数据库结构版本", "Schema version")} value={String(runtime.schemaVersion ?? "")} />
           <Info label={tx("面板监听地址", "Panel listen address")} value={runtime.bind || ""} mono />
@@ -786,4 +786,11 @@ export function PanelHTTPSCard() {
       </CardContent>
     </Card>
   );
+}
+
+/** "1.0.0-rc.1" and "v1.0.0-ab12cd3-r368" → "1.0.0-rc.1 (r368)"; without a product version, the build version. */
+export function productVersion(product?: string, build?: string) {
+  const number = /-(r\d+)(\+|$)/.exec(String(build || ""))?.[1];
+  if (!product) return build || "";
+  return number ? `${product} (${number})` : product;
 }

@@ -7,6 +7,9 @@ REPO_ROOT=$(git rev-parse --show-toplevel)
 cd "$REPO_ROOT"
 
 VERSION=${VERSION:-development}
+# The public product version (VERSION file, e.g. 1.0.0-rc.1); VERSION above
+# is the internal build identity v<x.y.z>-<commit>-r<N>.
+PRODUCT_VERSION=${PRODUCT_VERSION:-$(tr -d ' \r\n' < "$(dirname "$0")/../VERSION" 2>/dev/null || true)}
 COMMIT=${COMMIT:-$(git rev-parse HEAD)}
 BUILD_TIME=${BUILD_TIME:-$(git show -s --format=%cI "$COMMIT")}
 OUT=${OUT:-build/release-$VERSION}
@@ -107,7 +110,7 @@ AGENT_FINGERPRINT=$(cd "$SOURCE_POSIX" && go run ./cmd/agentfp)
 
 # -s -w drops the symbol table and DWARF data (about 60% smaller compressed);
 # panics and pprof keep function names and lines, which come from pclntab.
-LDFLAGS="-s -w -X github.com/dapenginfo/server-panel-v4/internal/runtimecontract.BuildVersion=$VERSION -X github.com/dapenginfo/server-panel-v4/internal/runtimecontract.BuildCommit=$COMMIT -X github.com/dapenginfo/server-panel-v4/internal/runtimecontract.BuildTime=$BUILD_TIME -X github.com/dapenginfo/server-panel-v4/internal/componentidentity.Commit=$COMMIT -X github.com/dapenginfo/server-panel-v4/internal/runtimecontract.AgentFingerprint=$AGENT_FINGERPRINT"
+LDFLAGS="-s -w -X github.com/dapenginfo/server-panel-v4/internal/runtimecontract.BuildVersion=$VERSION -X github.com/dapenginfo/server-panel-v4/internal/runtimecontract.BuildCommit=$COMMIT -X github.com/dapenginfo/server-panel-v4/internal/runtimecontract.BuildTime=$BUILD_TIME -X github.com/dapenginfo/server-panel-v4/internal/runtimecontract.ProductVersion=$PRODUCT_VERSION -X github.com/dapenginfo/server-panel-v4/internal/componentidentity.Commit=$COMMIT -X github.com/dapenginfo/server-panel-v4/internal/runtimecontract.AgentFingerprint=$AGENT_FINGERPRINT"
 (
   cd "$SOURCE_POSIX"
   # The binaries link in parallel; every build is waited for before failing.

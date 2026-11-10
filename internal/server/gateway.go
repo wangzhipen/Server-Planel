@@ -112,7 +112,7 @@ func NewGateway(config Config) *Gateway {
 	gateway.ws = ws
 	engine.NoRoute(func(c *gin.Context) {
 		if isGatewayPath(c.Request.URL.Path) {
-			c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "V8 route not found"})
+			c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "route not found"})
 			return
 		}
 		if gateway.public != nil {

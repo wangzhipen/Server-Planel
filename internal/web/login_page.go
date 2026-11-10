@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
+	"github.com/dapenginfo/server-panel-v4/internal/runtimecontract"
 	"github.com/dapenginfo/server-panel-v4/internal/settings"
 )
 
@@ -74,6 +75,9 @@ func (s *Server) loginPage(request *http.Request, page loginPageData) loginPageD
 	}
 	if !config.HideVersion {
 		page.Version = friendlyRelease(s.runtimeMeta.ServerVersion)
+		if s.runtimeMeta.ProductVersion != "" {
+			page.Version = runtimecontract.DisplayVersion()
+		}
 	}
 	page.Secure = s.secureCookie(request)
 	page.QRLogin = !config.QRLoginDisabled && s.services.Auth != nil
