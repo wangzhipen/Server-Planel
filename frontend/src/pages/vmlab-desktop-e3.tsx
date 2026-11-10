@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Boxes, Database, ExternalLink, Globe, Loader2, Network, Play, RotateCcw, Trash2, Zap } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -208,10 +208,24 @@ function ScenarioResult({ run, onNavigate }: { run: LabScenarioRun; onNavigate: 
 function ScenarioDialog({ scenario, state, onClose, onStarted }: { scenario: LabScenario; state: LabState; onClose: () => void; onStarted: () => void }) {
   const { tx } = useI18n();
   const { toast } = useToast();
-  const names = new Set(state.machines.map((machine) => machine.name));
-  let suggestion = scenario.prefix;
-  for (let index = 2; Array.from({ length: scenario.machines }, (_, n) => `${suggestion}-${n + 1}`).some((item) => names.has(item)); index++) suggestion = `${scenario.prefix}${index}`;
-  const [prefix, setPrefix] = useState(suggestion);
+  // The suggested prefix gives names no machine here and no panel host has.
+  const suggest = (taken: Set<string>) => {
+    let suggestion = scenario.prefix;
+    for (let index = 2; Array.from({ length: scenario.machines }, (_, n) => `${suggestion}-${n + 1}`).some((item) => taken.has(item)); index++) suggestion = `${scenario.prefix}${index}`;
+    return suggestion;
+  };
+  const [prefix, setPrefix] = useState(() => suggest(new Set(state.machines.map((machine) => machine.name))));
+  const [prefixEdited, setPrefixEdited] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void fetch("/api/v8/hosts").then((response) => (response.ok ? response.json() : null)).then((answer: { hosts?: { name: string }[] } | null) => {
+      if (!live || !answer?.hosts || prefixEdited) return;
+      setPrefix(suggest(new Set([...state.machines.map((machine) => machine.name), ...answer.hosts.map((host) => host.name)])));
+    }).catch(() => { /* the panel check on Build still applies */ });
+    return () => { live = false; };
+    // Once, when the dialog opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [cpus, setCpus] = useState(String(scenario.cpus));
   const [memory, setMemory] = useState(String(scenario.memoryMb));
   const [disk, setDisk] = useState(String(scenario.diskGb));
@@ -247,7 +261,7 @@ function ScenarioDialog({ scenario, state, onClose, onStarted }: { scenario: Lab
           <DialogBody className="space-y-3">
             <label className="block space-y-1 text-sm">
               <span className="font-medium">{tx("名称前缀", "Name prefix")}</span>
-              <input className={field} value={prefix} onChange={(event) => setPrefix(event.target.value.toLowerCase())} maxLength={22} required />
+              <input className={field} value={prefix} onChange={(event) => { setPrefixEdited(true); setPrefix(event.target.value.toLowerCase()); }} maxLength={22} required />
               <span className="block text-xs text-muted-foreground">{tx("虚拟机和面板主机名：{names}", "Machines and panel hosts: {names}", { names: Array.from({ length: scenario.machines }, (_, n) => `${prefix || "…"}-${n + 1}`).join("、") })}</span>
             </label>
             <div className="grid grid-cols-3 gap-2">
