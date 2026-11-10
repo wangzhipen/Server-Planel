@@ -100,7 +100,7 @@ func (h *K8sHandler) NodeJoin(c *gin.Context) {
 		badRequest(c, "invalid request")
 		return
 	}
-	params := k8s.JoinParams{HostID: input.HostID, Address: input.Address, Replace: input.Replace}
+	params := k8s.JoinParams{HostID: input.HostID, Address: input.Address, Replace: input.Replace, Role: input.Role}
 	task, err := h.service.StartNodeJoin(c.Request.Context(), actor, c.Param("clusterId"), params)
 	if err != nil {
 		writeK8sError(c, err)

@@ -127,3 +127,11 @@ func forwardArgs(vm labVM) string {
 	}
 	return out
 }
+
+// restrictArg keeps a machine off every network but its own forwards.
+func restrictArg(vm labVM) string {
+	if vm.Isolated {
+		return ",restrict=on"
+	}
+	return ""
+}

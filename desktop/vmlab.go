@@ -57,6 +57,16 @@ type labVM struct {
 	Autostart     bool      `json:"autostart"`
 	CreatedAt     time.Time `json:"createdAt"`
 	Note          string    `json:"note,omitempty"`
+	// Standalone: the disk holds the whole system and reads no base image
+	// (an imported machine).
+	Standalone bool `json:"standalone,omitempty"`
+	// Isolated: started without a network, for a clone's first boot while
+	// it is given its own identity.
+	Isolated bool `json:"isolated,omitempty"`
+	// LabIP is its address on the lab network (a second card), "" when
+	// it is not on it; LabNetPending: the card is set up inside at its next start.
+	LabIP         string `json:"labIp,omitempty"`
+	LabNetPending bool   `json:"labNetPending,omitempty"`
 
 	// Want is "running" from a start until someone (a person or the guest
 	// itself) shuts the machine down. A machine that wants to run is brought
@@ -91,6 +101,13 @@ type labSettings struct {
 	PlatformEnabledAt time.Time `json:"platformEnabledAt,omitempty"`
 	// DefenderExcluded is the folder Defender was told to skip.
 	DefenderExcluded string `json:"defenderExcluded,omitempty"`
+	// SwitchPort is the lab network switch's port on the loopback.
+	SwitchPort int `json:"switchPort,omitempty"`
+	// ComputerID names this computer to the panels it reports its machines to.
+	ComputerID string `json:"computerId,omitempty"`
+	// AutostartBoot is the Windows boot whose machines set to start with the
+	// computer were already started.
+	AutostartBoot time.Time `json:"autostartBoot,omitempty"`
 }
 
 type labJob struct {
@@ -106,11 +123,12 @@ type labJob struct {
 }
 
 type Lab struct {
-	root   string
-	mu     sync.Mutex
-	vmMu   sync.Mutex          // held while a machine's vm.json is read and rewritten
-	ending atomic.Bool         // Windows is ending the session
-	beats  map[string]*labBeat // guest-agent heartbeats; the watchdog's own
+	root     string
+	mu       sync.Mutex
+	vmMu     sync.Mutex          // held while a machine's vm.json is read and rewritten
+	ending   atomic.Bool         // Windows is ending the session
+	watching atomic.Bool         // this client looks after the machines (holds the watch mutex)
+	beats    map[string]*labBeat // guest-agent heartbeats; the watchdog's own
 	// notify raises a notification on this computer (Chinese and English
 	// title and body, severity); set by the client, nil in tests.
 	notify func(titleZh, bodyZh, titleEn, bodyEn, severity string)
@@ -329,9 +347,19 @@ func (l *Lab) images() []labImageState {
 	return out
 }
 
+// labImageLocks: machines created together wait for one download of
+// their image instead of each fetching it into the same file.
+var labImageLocks sync.Map
+
 // ensureImage downloads an image unless it is already here.
 func (l *Lab) ensureImage(ctx context.Context, image labImage, job *labJob, from, to float64) error {
 	target := l.imagePath(image)
+	lock, _ := labImageLocks.LoadOrStore(target, &sync.Mutex{})
+	if !lock.(*sync.Mutex).TryLock() {
+		l.report(job, from, "Waiting for the download of "+image.Name)
+		lock.(*sync.Mutex).Lock()
+	}
+	defer lock.(*sync.Mutex).Unlock()
 	if _, err := os.Stat(target); err == nil {
 		if imageFileValid(target) {
 			return nil
@@ -376,7 +404,7 @@ func (l *Lab) removeImage(id string) error {
 		return errors.New("the lab is moving to another folder; wait until it finishes")
 	}
 	for _, vm := range l.machines() {
-		if vm.ImageID == id {
+		if vm.ImageID == id && !vm.Standalone {
 			return fmt.Errorf("machine %s is built on this image; delete it first", vm.Name)
 		}
 	}
@@ -444,6 +472,7 @@ type labCreateRequest struct {
 	AgentCommand string `json:"agentCommand"`
 	Start        bool   `json:"start"`
 	Autostart    bool   `json:"autostart"`
+	LabNetwork   bool   `json:"labNetwork"`
 }
 
 var (
@@ -526,6 +555,11 @@ func (l *Lab) create(request labCreateRequest, panel Panel) (*labJob, labVM, err
 		ID: shortID(), Name: request.Name, ImageID: image.ID, CPUs: request.CPUs, MemoryMB: request.MemoryMB, DiskGB: request.DiskGB,
 		Username: request.Username, Password: request.Password != "", PasswordHash: hashIfSet(request.Password), Agent: request.AgentCommand != "", PanelID: panel.ID, PanelName: panel.Name,
 		MAC: fmt.Sprintf("52:54:00:%02x:%02x:%02x", mac[0], mac[1], mac[2]), Autostart: request.Autostart, CreatedAt: time.Now(),
+	}
+	if request.LabNetwork {
+		if vm.LabIP, err = l.nextLabIP(""); err != nil {
+			return nil, labVM{}, err
+		}
 	}
 	job, err := l.startJob("create", vm.ID, "Preparing "+vm.Name, func(ctx context.Context, job *labJob) error {
 		if err := l.ensureImage(ctx, image, job, 0.02, 0.8); err != nil {

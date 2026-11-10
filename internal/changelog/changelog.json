@@ -1,5 +1,24 @@
 [
   {
+    "release": 362,
+    "date": "2026-11-10",
+    "items": [
+      {"area": "client", "zh": "虚拟机可以克隆：只复制和基础镜像不同的部分；克隆出来的是一台新主机，第一次开机时断网重新生成机器标识、清除原来的面板 Agent 身份，再联网并可自动以新主机接入面板", "en": "Machines can be cloned, copying only what differs from the base image; the clone is a new host: its first start is offline while it gets a new machine-id and loses the original's panel Agent identity, then it joins its network and, if asked, the panel as a new host"},
+      {"area": "client", "zh": "虚拟机可以导出为一个 zip 文件（压缩后的完整硬盘和配置），在这台或另一台电脑上导入；导入时可选「迁移过来」（同一台主机）或「作为新机器」；导入的文件会检查，不接受引用其他文件的硬盘", "en": "Machines can be exported to one zip (the whole disk, compressed, and its settings) and imported on this or another computer, either as the same host moved there or as a new machine; imported disks that refer to other files are refused"},
+      {"area": "client", "zh": "新增实验室内网：加入的虚拟机多一块网卡，用固定地址 10.88.0.x 互相访问（搭集群需要），客户端更新时只短暂中断；新建时默认加入，已有虚拟机可在设置里加入或退出", "en": "New lab network: machines that join get a second card and reach each other at fixed 10.88.0.x addresses (clusters need it), interrupted only briefly by client updates; new machines join by default, existing ones join or leave in their settings"},
+      {"area": "client", "zh": "每台运行中的虚拟机显示 CPU、内存（系统内实际使用）、硬盘和网络速率，并可查看最近 15 分钟趋势；允许局域网访问的端口转发直接显示这台电脑的局域网地址", "en": "Each running machine shows its CPU, memory (as used inside), disk and network rates, with the last 15 minutes on demand; port forwards open to the LAN show this computer's LAN address"},
+      {"area": "client", "zh": "可以导入其他软件的虚拟硬盘建成虚拟机：VMware 的 vmdk / ova、Hyper-V 的 vhd / vhdx、VirtualBox 的 vdi、KVM 的 qcow2 / raw，转换后存进实验室，原文件不变；拆分成多个文件或依赖快照链的硬盘会给出处理办法", "en": "Disks from other software become machines: VMware vmdk / ova, Hyper-V vhd / vhdx, VirtualBox vdi, KVM qcow2 / raw are converted into the lab and the original is left alone; split disks and snapshot chains are refused with what to do"},
+      {"area": "client", "zh": "导出时可选格式：实验室导出包、给 KVM / Proxmox 用的 qcow2、给 VMware / VirtualBox 用的 vmdk", "en": "Exports offer a format: the lab package, qcow2 for KVM / Proxmox, or vmdk for VMware / VirtualBox"},
+      {"area": "client", "zh": "虚拟机可以设为随电脑开机自动启动（新建时或在设置里），每次 Windows 开机只启动一次，客户端重启或更新不会把你关掉的虚拟机再打开", "en": "Machines can start with the computer (when created or in their settings), once per Windows start, so a client restart or update leaves machines you shut down off"},
+      {"area": "panel", "zh": "面板「虚拟机实验室」页可以远程给电脑上的虚拟机拍快照", "en": "The panel's VM lab page can take snapshots of the machines on a computer"},
+      {"area": "panel", "zh": "K3s 集群可以启用高可用：单台服务器改用内置 etcd（数据自动迁移），由 kube-vip 提供虚拟 IP，并可在同一个任务里再加入 2 台控制节点和若干工作节点；关掉任意一台控制节点，接口和业务照常工作，面板也自动改经其他服务器管理", "en": "K3s clusters can be made highly available: the single server moves to embedded etcd (the data moves over by itself), kube-vip serves a virtual IP, and the same task can add 2 more servers and workers; with any one server off the API and the workloads keep working, and the panel manages the cluster through the other servers"},
+      {"area": "panel", "zh": "高可用集群里某台控制节点的 K3s 一直起不来（例如断电后本机 etcd 数据损坏）时，可以在「高可用」里一键修复：移除它在集群里的旧记录、清空本机 etcd 数据，再经由正常的服务器重新加入，集群数据不丢失", "en": "When K3s on one server of an HA cluster keeps failing to start (say its local etcd data was damaged by a power cut), High availability can repair it: its old record is removed, its local etcd data dropped, and it joins again through a healthy server, keeping the cluster's data"},
+      {"area": "panel", "zh": "高可用集群的「节点」里可以以控制节点身份加入或移出主机；etcd 快照可以立即保存、修改计划和保留份数，并能从快照恢复整个集群；版本升级会逐台升级所有控制节点", "en": "In a highly available cluster hosts can join or leave as servers under Nodes; etcd snapshots can be taken now, scheduled and kept, and the whole cluster restored from one; upgrades go through every server one at a time"},
+      {"area": "panel", "zh": "新增节点调优：通用、高密度、小内存三种方案（每节点 Pod 数、系统预留、驱逐阈值、镜像清理和内核参数），逐台腾空、重启并恢复，没能就绪的节点自动撤回配置；新增拆除集群：输入集群名确认后在所有节点卸载 K3s 并从面板移除", "en": "New node tuning with general, high-density and small-memory profiles (pods per node, resources kept back, eviction, image cleanup and kernel settings), applied one node at a time with the node drained and reopened, and taken back on a node that does not come back; new cluster teardown, confirmed by typing the name, uninstalls K3s from every node and removes the cluster from the panel"},
+      {"area": "panel", "zh": "面板网页的虚拟机实验室显示「我的电脑上的虚拟机」：Windows 客户端运行时报告它的虚拟机，可以在浏览器里开机、关机、重启和强制断电", "en": "The panel's VM lab page shows Machines on my computers: while the Windows client runs it reports its machines, which can be started, shut down, restarted and powered off from the browser"}
+    ]
+  },
+  {
     "release": 361,
     "date": "2026-11-10",
     "items": [

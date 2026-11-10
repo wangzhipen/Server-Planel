@@ -41,6 +41,12 @@ type Cluster struct {
 	TokenIssued          time.Time `json:"tokenIssued,omitempty"`
 	TokenSecret          string    `json:"tokenSecret,omitempty"` // after a renewal
 	CredentialsCheckedAt time.Time `json:"credentialsCheckedAt,omitempty"`
+	// High availability (ha.go): servers on embedded etcd behind VIP; the
+	// panel reaches the cluster through the Agent of HostID or, while it is
+	// away, of the next of ServerHosts.
+	HA          bool     `json:"ha,omitempty"`
+	VIP         string   `json:"vip,omitempty"`
+	ServerHosts []string `json:"serverHosts,omitempty"`
 }
 
 // Status values.

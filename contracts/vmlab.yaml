@@ -78,7 +78,82 @@ routes:
     path: /ws/v8/vmlab/instances/{instanceId}/console
     response: binary
     permission: authenticated
+  - name: vmlab.desktops
+    method: GET
+    path: /api/v8/vmlab/desktops
+    response: V8VMLabDesktopList
+    permission: authenticated
+  - name: vmlab.desktop.report
+    method: POST
+    path: /api/v8/vmlab/desktops/{computerId}/report
+    request: V8VMLabDesktopReport
+    response: V8VMLabDesktopReportResult
+    permission: authenticated
+  - name: vmlab.desktop.action
+    method: POST
+    path: /api/v8/vmlab/desktops/{computerId}/machines/{machineId}/actions
+    request: V8VMLabDesktopActionRequest
+    response: V8VMLabDesktopActionResult
+    permission: authenticated
 schema:
+  V8VMLabDesktopMachine:
+    fields:
+      id: string
+      name: string
+      status: string
+      image: string
+      cpus: integer
+      memoryMb: integer
+      diskGb: integer
+      labIp: string
+      agent: boolean
+      busy: boolean
+      cpu: number
+      memUsedMb: integer
+      memTotalMb: integer
+  V8VMLabDesktopAction:
+    fields:
+      id: string
+      machineId: string
+      action: string
+      state: string
+      error: string
+      at: string
+  V8VMLabDesktopActionResultItem:
+    fields:
+      id: string
+      ok: boolean
+      error: string
+  V8VMLabDesktop:
+    fields:
+      id: string
+      name: string
+      client: string
+      seenAt: string
+      online: boolean
+      machines: V8VMLabDesktopMachine[]
+      actions: V8VMLabDesktopAction[]
+  V8VMLabDesktopList:
+    fields:
+      success: boolean
+      desktops: V8VMLabDesktop[]
+  V8VMLabDesktopReport:
+    fields:
+      name: string
+      client: string
+      machines: V8VMLabDesktopMachine[]
+      results: V8VMLabDesktopActionResultItem[]
+  V8VMLabDesktopReportResult:
+    fields:
+      success: boolean
+      actions: V8VMLabDesktopAction[]
+  V8VMLabDesktopActionRequest:
+    fields:
+      action: string
+  V8VMLabDesktopActionResult:
+    fields:
+      success: boolean
+      action: V8VMLabDesktopAction
   V8VMLabImage:
     fields:
       id: string

@@ -242,7 +242,7 @@ func (s *Service) runTask(task Task) {
 	}
 	cluster, err := s.Cluster(ctx, user, task.ClusterID)
 	if err == nil {
-		t.cluster = cluster
+		t.cluster = s.liveFirst(ctx, user, cluster)
 		t.client, err = s.client(ctx, cluster)
 	}
 	if err != nil {

@@ -30,6 +30,9 @@ type JoinParams struct {
 	// Replace uninstalls a K3s server already on the host first (its own
 	// single-node cluster and data are deleted).
 	Replace bool `json:"replace,omitempty"`
+	// Role "server" adds a control-plane server to an HA cluster; empty
+	// (or "agent") a worker.
+	Role string `json:"role,omitempty"`
 }
 
 // RemoveParams are a node-remove task's inputs.
@@ -53,6 +56,10 @@ type JoinInfo struct {
 	Addresses    []string      `json:"addresses"`
 	Version      string        `json:"version"`
 	Nodes        []ClusterNode `json:"nodes"`
+	// HA clusters: nodes join through VIP; ServerHosts run the servers.
+	HA          bool     `json:"ha"`
+	VIP         string   `json:"vip"`
+	ServerHosts []string `json:"serverHosts"`
 }
 
 func init() {
@@ -87,7 +94,7 @@ func (s *Service) k3sServer(ctx context.Context, user hosts.User, clusterID stri
 	if cluster.Mode != "agent" || cluster.HostID == "" || !strings.EqualFold(cluster.Platform, "K3s") {
 		return Cluster{}, fmt.Errorf("%w: nodes can be added to K3s clusters connected through the Agent", ErrInvalid)
 	}
-	return cluster, nil
+	return s.liveFirst(ctx, user, cluster), nil
 }
 
 func scriptLines(lines ...string) string { return strings.Join(lines, "\n") }
@@ -137,7 +144,7 @@ func (s *Service) NodeJoinInfo(ctx context.Context, user hosts.User, clusterID s
 	if err != nil {
 		return JoinInfo{}, fmt.Errorf("无法读取集群节点：%w", err)
 	}
-	info := JoinInfo{ServerHostID: cluster.HostID, Version: outputValue(result.Output, "@@VERSION"), Nodes: parseNodes(result.Output)}
+	info := JoinInfo{ServerHostID: cluster.HostID, HA: cluster.HA, VIP: cluster.VIP, ServerHosts: serverHosts(cluster), Version: outputValue(result.Output, "@@VERSION"), Nodes: parseNodes(result.Output)}
 	seen := map[string]bool{}
 	add := func(value string) {
 		value = strings.TrimSpace(value)
@@ -145,6 +152,10 @@ func (s *Service) NodeJoinInfo(ctx context.Context, user hosts.User, clusterID s
 			seen[value] = true
 			info.Addresses = append(info.Addresses, value)
 		}
+	}
+	// An HA cluster's nodes join through its virtual IP.
+	if cluster.HA && cluster.VIP != "" {
+		add(cluster.VIP)
 	}
 	// The address the panel itself reaches the server by comes first.
 	if host, err := s.Hosts.AuthorizeHost(user, cluster.HostID); err == nil {
@@ -184,14 +195,32 @@ func (s *Service) StartNodeJoin(ctx context.Context, user hosts.User, clusterID 
 		return Task{}, err
 	}
 	params.Address = strings.TrimSpace(params.Address)
-	if params.HostID == "" || params.HostID == cluster.HostID || !nodeAddress.MatchString(params.Address) {
+	if params.Role == "agent" {
+		params.Role = ""
+	}
+	// Nodes of an HA cluster join through its virtual IP.
+	if cluster.HA && params.Address == "" {
+		params.Address = cluster.VIP
+	}
+	if params.HostID == "" || params.HostID == cluster.HostID || !nodeAddress.MatchString(params.Address) || (params.Role != "" && params.Role != "server") {
 		return Task{}, ErrInvalid
+	}
+	if params.Role == "server" && !cluster.HA {
+		return Task{}, fmt.Errorf("%w: enable high availability before adding control-plane servers", ErrInvalid)
+	}
+	for _, id := range cluster.ServerHosts {
+		if id == params.HostID {
+			return Task{}, fmt.Errorf("%w: the host is already a server of this cluster", ErrInvalid)
+		}
 	}
 	host, err := s.Hosts.AuthorizeHost(user, params.HostID)
 	if err != nil {
 		return Task{}, ErrDenied
 	}
 	title := "加入节点 " + nonEmpty(host.Name, host.Address)
+	if params.Role == "server" {
+		title = "加入控制节点 " + nonEmpty(host.Name, host.Address)
+	}
 	return s.startTask(ctx, user, cluster, "node-join", title, params, false, "node:"+params.HostID)
 }
 
@@ -329,7 +358,7 @@ func (j *nodeJoin) run(ctx context.Context, t *taskContext, step int) error {
 			uninstall = `[ -x /usr/local/bin/k3s-uninstall.sh ] && { echo "removing the old single-node K3s"; /usr/local/bin/k3s-uninstall.sh >/dev/null 2>&1; }`
 		}
 		t.logf("正在新主机上安装 K3s 节点（国内镜像，需要几分钟）")
-		result, err := exec.Run(ctx, t.user, p.HostID, scriptLines(
+		script := scriptLines(
 			`unset HISTFILE`,
 			`W=$(mktemp -d); trap 'rm -rf "$W"' EXIT`,
 			uninstall,
@@ -347,11 +376,22 @@ func (j *nodeJoin) run(ctx context.Context, t *taskContext, step int) error {
 			`SPEOF`,
 			firewalldK3s,
 			`curl -sfL -m 120 -o "$W/i.sh" https://rancher-mirror.rancher.cn/k3s/k3s-install.sh || curl -sfL -m 120 -o "$W/i.sh" https://get.k3s.io || { echo "@@ERROR download"; exit 4; }`,
-			`export INSTALL_K3S_MIRROR=cn INSTALL_K3S_SKIP_SELINUX_RPM=true INSTALL_K3S_SELINUX_WARN=true`,
+			`export INSTALL_K3S_SKIP_SELINUX_RPM=true INSTALL_K3S_SELINUX_WARN=true`,
+			k3sSources,
 			version+`K3S_URL='https://`+p.Address+`:6443' K3S_TOKEN='`+token+`' sh "$W/i.sh" agent > "$W/log" 2>&1 || { tail -n 25 "$W/log"; echo "@@ERROR install"; exit 4; }`,
 			`tail -n 4 "$W/log"`,
 			`echo "@@STATE $(systemctl is-active k3s-agent 2>/dev/null)"`,
-		), 20*time.Minute)
+		)
+		// In an HA cluster the node finds its address on the nodes'
+		// network itself (lab machines all have the same NAT address).
+		switch {
+		case p.Role == "server":
+			t.logf("作为控制节点加入（内置 etcd），经虚拟 IP %s", p.Address)
+			script = scriptLines(uninstall, HAJoinServerScript(t.cluster.VIP, p.Address, token, t.task.Data["version"]))
+		case t.cluster.HA:
+			script = scriptLines(uninstall, HAAgentScript(p.Address, token, t.task.Data["version"]))
+		}
+		result, err := exec.Run(ctx, t.user, p.HostID, script, 20*time.Minute)
 		if err != nil {
 			return fmt.Errorf("安装失败：%w", err)
 		}
@@ -372,6 +412,9 @@ func (j *nodeJoin) run(ctx context.Context, t *taskContext, step int) error {
 				for _, node := range parseNodes(result.Output) {
 					if node.Name == name && node.Status == "Ready" {
 						t.logf("节点 %s 已就绪（%s）", name, node.InternalIP)
+						if j.params.Role == "server" {
+							return t.service.addServerHost(ctx, t, j.params.HostID)
+						}
 						return nil
 					}
 				}
@@ -408,38 +451,76 @@ func (r *nodeRemove) rollback(context.Context, *taskContext) error { return nil 
 func (r *nodeRemove) run(ctx context.Context, t *taskContext, step int) error {
 	exec := t.service.Exec
 	node := r.params.Node
+	server := r.params.HostID != "" && containsString(t.cluster.ServerHosts, r.params.HostID)
 	switch step {
 	case 0:
 		result, err := exec.Run(ctx, t.user, t.cluster.HostID, listNodes, time.Minute)
 		if err != nil {
 			return fmt.Errorf("无法读取集群节点：%w", err)
 		}
-		for _, item := range parseNodes(result.Output) {
-			if item.Name == node {
-				if item.ControlPlane {
-					return fmt.Errorf("%s 是集群的控制节点，不能移出", node)
-				}
-				return nil
+		nodes := parseNodes(result.Output)
+		for _, item := range nodes {
+			if item.Name != node {
+				continue
 			}
+			if item.ControlPlane {
+				if !server {
+					return fmt.Errorf("%s 是集群的控制节点，不能移出（高可用集群里后加入的控制节点可以连同主机一起移出）", node)
+				}
+				// The host must be this node, and the servers left keep a
+				// majority among themselves.
+				name, err := exec.Run(ctx, t.user, r.params.HostID, `echo "@@NAME $(hostname | tr 'A-Z' 'a-z')"`, time.Minute)
+				if err != nil {
+					return fmt.Errorf("连不上该控制节点的主机：%w", err)
+				}
+				if outputValue(name.Output, "@@NAME") != node {
+					return fmt.Errorf("所选主机不是节点 %s", node)
+				}
+				ready := 0
+				for _, other := range nodes {
+					if other.ControlPlane && other.Name != node && other.Status == "Ready" {
+						ready++
+					}
+				}
+				if ready == 0 {
+					return fmt.Errorf("移出后没有就绪的控制节点了")
+				}
+				t.logf("%s 是控制节点：移出后还剩 %d 台就绪的控制节点", node, ready)
+			}
+			return nil
 		}
 		if r.params.HostID == "" {
 			return fmt.Errorf("集群里没有节点 %s", node)
 		}
 		t.logf("集群里已没有节点 %s，只卸载主机上的 K3s", node)
 	case 1:
-		result, err := exec.Run(ctx, t.user, t.cluster.HostID, scriptLines(
+		lines := []string{
 			`K=/usr/local/bin/k3s`,
-			`$K kubectl get node '`+node+`' >/dev/null 2>&1 || { echo "@@GONE"; exit 0; }`,
-			`$K kubectl drain '`+node+`' --ignore-daemonsets --delete-emptydir-data --force --timeout=180s 2>&1 | tail -n 8`,
-			`$K kubectl delete node '`+node+`' 2>&1 | tail -n 2`,
-		), 5*time.Minute)
+			`$K kubectl get node '` + node + `' >/dev/null 2>&1 || { echo "@@GONE"; exit 0; }`,
+			`$K kubectl drain '` + node + `' --ignore-daemonsets --delete-emptydir-data --force --timeout=180s 2>&1 | tail -n 8`,
+		}
+		if server {
+			// A server stops before its node is deleted, which also takes
+			// its member out of etcd; running, it would register again.
+			result, err := exec.Run(ctx, t.user, t.cluster.HostID, scriptLines(lines...), 5*time.Minute)
+			if err != nil {
+				return fmt.Errorf("迁走 Pod 失败：%w", err)
+			}
+			t.logf("%s", tailLines(result.Output, 8))
+			if _, err := exec.Run(ctx, t.user, r.params.HostID, `systemctl stop k3s; /usr/local/bin/k3s-killall.sh >/dev/null 2>&1; true`, 3*time.Minute); err != nil {
+				return fmt.Errorf("停止该控制节点失败：%w", err)
+			}
+			lines = lines[:2]
+		}
+		lines = append(lines, `$K kubectl delete node '`+node+`' 2>&1 | tail -n 2`)
+		result, err := exec.Run(ctx, t.user, t.cluster.HostID, scriptLines(lines...), 5*time.Minute)
 		if err != nil {
 			return fmt.Errorf("删除节点失败：%w", err)
 		}
 		t.logf("%s", tailLines(result.Output, 10))
 	case 2:
 		result, err := exec.Run(ctx, t.user, r.params.HostID, scriptLines(
-			`if [ -x /usr/local/bin/k3s-agent-uninstall.sh ]; then /usr/local/bin/k3s-agent-uninstall.sh >/dev/null 2>&1 && echo "@@DONE"; else echo "@@NONE"; fi`,
+			`if [ -x /usr/local/bin/k3s-agent-uninstall.sh ]; then /usr/local/bin/k3s-agent-uninstall.sh >/dev/null 2>&1 && echo "@@DONE"; elif [ -x /usr/local/bin/k3s-uninstall.sh ] && [ "`+strconv.FormatBool(server)+`" = true ]; then /usr/local/bin/k3s-uninstall.sh >/dev/null 2>&1 && echo "@@DONE"; else echo "@@NONE"; fi`,
 		), 5*time.Minute)
 		if err != nil {
 			return fmt.Errorf("卸载失败：%w", err)
@@ -449,8 +530,20 @@ func (r *nodeRemove) run(ctx context.Context, t *taskContext, step int) error {
 		} else {
 			t.logf("已卸载该主机上的 K3s 节点")
 		}
+		if server {
+			return t.service.removeServerHost(ctx, t, r.params.HostID)
+		}
 	}
 	return nil
+}
+
+func containsString(list []string, value string) bool {
+	for _, item := range list {
+		if item == value {
+			return true
+		}
+	}
+	return false
 }
 
 func tailLines(text string, count int) string {
@@ -460,3 +553,10 @@ func tailLines(text string, count int) string {
 	}
 	return strings.Join(lines, "\n")
 }
+
+// k3sSources picks where K3s comes from: the China mirrors when they
+// answer (they are much faster there), the project's own sources (GitHub,
+// docker.io…) when they do not, as abroad or behind some proxies. It sets
+// INSTALL_K3S_MIRROR and REG, the server's system image registry flag.
+const k3sSources = `if [ "$(curl -s -o /dev/null -m 10 -w '%{http_code}' https://rancher-mirror.rancher.cn/k3s/channels/stable 2>/dev/null)" = 200 ]; then export INSTALL_K3S_MIRROR=cn; else unset INSTALL_K3S_MIRROR; echo "the China mirror does not answer: using GitHub"; fi
+REG=""; [ "$(curl -s -o /dev/null -m 10 -w '%{http_code}' https://registry.cn-hangzhou.aliyuncs.com/v2/ 2>/dev/null)" != 000 ] && REG="--system-default-registry=registry.cn-hangzhou.aliyuncs.com"`

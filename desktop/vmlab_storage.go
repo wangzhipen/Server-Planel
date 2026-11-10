@@ -339,7 +339,7 @@ func copyLabFile(ctx context.Context, source, destination string, progress func(
 func rebaseAll(ctx context.Context, qemuImg string, machines []labVM, storage string) error {
 	for _, vm := range machines {
 		image, ok := labImageByID(vm.ImageID)
-		if !ok {
+		if !ok || vm.Standalone {
 			continue
 		}
 		disk := filepath.Join(storage, "vms", vm.ID, "disk.qcow2")

@@ -115,6 +115,15 @@ func (l *Lab) watch() {
 		}
 		time.Sleep(labWatchEvery)
 	}
+	l.watching.Store(true)
+	go l.sampleLoop()
+	for _, vm := range l.machines() {
+		if vm.LabIP != "" {
+			l.ensureSwitch()
+			break
+		}
+	}
+	go l.autostartMachines(windowsBoot())
 	handles := map[string]watchedProcess{}
 	awake := false
 	var autoChecked, pressureChecked time.Time

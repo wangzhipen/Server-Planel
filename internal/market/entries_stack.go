@@ -335,8 +335,12 @@ if systemctl is-active -q firewalld 2>/dev/null; then
   firewall-cmd -q --reload
 fi
 stage installing
-info "installing K3s channel $V from the China mirror (this takes a few minutes)"
-export INSTALL_K3S_MIRROR=cn INSTALL_K3S_CHANNEL="$V" INSTALL_K3S_SKIP_SELINUX_RPM=true INSTALL_K3S_SELINUX_WARN=true INSTALL_K3S_EXEC="server --write-kubeconfig-mode 600 --system-default-registry=registry.cn-hangzhou.aliyuncs.com $EXTRA"
+info "installing K3s channel $V (this takes a few minutes)"
+# The China mirrors when they answer, the project's own sources (GitHub,
+# docker.io) when they do not (abroad, or behind some proxies).
+if [ "$(curl -s -o /dev/null -m 10 -w '%{http_code}' https://rancher-mirror.rancher.cn/k3s/channels/stable 2>/dev/null)" = 200 ]; then export INSTALL_K3S_MIRROR=cn; else unset INSTALL_K3S_MIRROR; info "the China mirror does not answer: installing from GitHub"; fi
+REG=""; [ "$(curl -s -o /dev/null -m 10 -w '%{http_code}' https://registry.cn-hangzhou.aliyuncs.com/v2/ 2>/dev/null)" != 000 ] && REG="--system-default-registry=registry.cn-hangzhou.aliyuncs.com"
+export INSTALL_K3S_CHANNEL="$V" INSTALL_K3S_SKIP_SELINUX_RPM=true INSTALL_K3S_SELINUX_WARN=true INSTALL_K3S_EXEC="server --write-kubeconfig-mode 600 $REG $EXTRA"
 quiet sh "$PREFIX/k3s-install.sh"
 step "等待节点就绪 / waiting for the node"
 info "waiting for the node to become Ready (up to 5 minutes)"

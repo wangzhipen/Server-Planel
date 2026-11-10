@@ -16,7 +16,7 @@ const input = "h-8 w-full rounded-md border bg-background px-2 text-xs outline-n
 
 type UpgradeNode = { name: string; status: string; roles: string; internalIp: string; controlPlane: boolean; version: string };
 type Channel = { name: string; version: string; allowed: boolean; reason?: string };
-export type UpgradeInfo = { current: string; serverHostId: string; datastore: string; nodes: UpgradeNode[]; channels: Channel[] };
+export type UpgradeInfo = { current: string; serverHostId: string; serverNode?: string; serverHosts?: string[]; datastore: string; nodes: UpgradeNode[]; channels: Channel[] };
 
 const channelText: Record<string, [string, string]> = {
   stable: ["稳定版", "Stable"],
@@ -56,7 +56,9 @@ export function ClusterUpgrade({ cluster }: { cluster: K8sCluster }) {
   const [taskId, setTaskId] = useState("");
   const data = info.data;
   const candidates = (hosts.data?.hosts || []).filter((host) => host.enabled && !/windows/i.test(host.os) && host.id !== data?.serverHostId);
-  const agents = (data?.nodes || []).filter((node) => !node.controlPlane);
+  // The other servers of an HA cluster follow the first, before the workers.
+  const ha = (data?.serverHosts || []).length > 1;
+  const agents = (data?.nodes || []).filter((node) => !node.controlPlane || (ha && node.name !== data?.serverNode)).sort((a, b) => Number(b.controlPlane) - Number(a.controlPlane));
   const hostFor = (node: UpgradeNode) => mapping[node.name] ?? guessHost(node, candidates)?.id ?? "";
   const target = version || data?.channels.find((channel) => channel.allowed && channel.name === "stable")?.version || data?.channels.find((channel) => channel.allowed)?.version || "";
 
@@ -106,7 +108,7 @@ export function ClusterUpgrade({ cluster }: { cluster: K8sCluster }) {
             ))}
           </ul>
           {data.channels.length === 0 ? (
-            <p className="text-xs text-muted-foreground">{localize("服务器访问不到 rancher-mirror.rancher.cn，读不到可用版本。", "The server cannot reach rancher-mirror.rancher.cn, so no versions are known.")}</p>
+            <p className="text-xs text-muted-foreground">{localize("服务器访问不到 rancher-mirror.rancher.cn 和 update.k3s.io，读不到可用版本。", "The server reaches neither rancher-mirror.rancher.cn nor update.k3s.io, so no versions are known.")}</p>
           ) : (
             <div className="space-y-1.5" role="radiogroup" aria-label={localize("目标版本", "Target version")}>
               {data.channels.map((channel) => (
@@ -121,7 +123,7 @@ export function ClusterUpgrade({ cluster }: { cluster: K8sCluster }) {
           )}
           {agents.length > 0 && (
             <div className="space-y-1.5 rounded-md bg-muted/40 p-3">
-              <p className="text-xs font-medium">{localize("工作节点对应的面板主机", "Panel host of each worker node")}</p>
+              <p className="text-xs font-medium">{ha ? localize("其他控制节点和工作节点对应的面板主机（控制节点必须选择）", "Panel host of the other servers and the workers (required for servers)") : localize("工作节点对应的面板主机", "Panel host of each worker node")}</p>
               {agents.map((node) => (
                 <div key={node.name} className="grid grid-cols-[minmax(0,8rem)_1fr] items-center gap-2 text-xs">
                   <span className="truncate">{node.name}</span>

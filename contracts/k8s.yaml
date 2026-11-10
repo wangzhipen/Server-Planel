@@ -220,6 +220,57 @@ routes:
     request: V8K8sNodeRemoveInput
     response: V8K8sTaskResult
     permission: admin
+  - name: k8s.ha.info
+    method: GET
+    path: /api/v8/k8s/clusters/{clusterId}/ha
+    response: V8K8sInfoResult
+    permission: admin
+  - name: k8s.ha.enable
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/ha
+    request: V8K8sHAEnableInput
+    response: V8K8sTaskResult
+    permission: admin
+  - name: k8s.etcd.snapshot
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/ha/snapshots
+    response: V8K8sTaskResult
+    permission: admin
+  - name: k8s.etcd.schedule
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/ha/schedule
+    request: V8K8sEtcdScheduleInput
+    response: V8K8sTaskResult
+    permission: admin
+  - name: k8s.etcd.restore
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/ha/restore
+    request: V8K8sEtcdRestoreInput
+    response: V8K8sTaskResult
+    permission: admin
+  - name: k8s.ha.repair
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/ha/repair
+    request: V8K8sServerRepairInput
+    response: V8K8sTaskResult
+    permission: admin
+  - name: k8s.tuning.info
+    method: GET
+    path: /api/v8/k8s/clusters/{clusterId}/tuning
+    response: V8K8sInfoResult
+    permission: admin
+  - name: k8s.tuning.apply
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/tuning
+    request: V8K8sTuningInput
+    response: V8K8sTaskResult
+    permission: admin
+  - name: k8s.teardown
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/teardown
+    request: V8K8sTeardownInput
+    response: V8K8sTaskResult
+    permission: admin
   - name: k8s.tasks.list
     method: GET
     path: /api/v8/k8s/clusters/{clusterId}/tasks
@@ -477,6 +528,7 @@ schema:
       hostId: string
       address: string
       replace: boolean?
+      role: string?
   V8K8sUpgradeInput:
     fields:
       version: string
@@ -490,6 +542,35 @@ schema:
     fields:
       node: string
       hostId: string?
+  V8K8sInfoResult:
+    fields:
+      success: boolean
+      info: object?
+      message: string?
+  V8K8sHAEnableInput:
+    fields:
+      vip: string
+      interface: string?
+      servers: string[]?
+      workers: string[]?
+  V8K8sEtcdScheduleInput:
+    fields:
+      cron: string
+      retention: integer
+  V8K8sEtcdRestoreInput:
+    fields:
+      snapshot: string
+  V8K8sServerRepairInput:
+    fields:
+      host: string
+  V8K8sTuningInput:
+    fields:
+      profile: string
+      targets: object[]
+  V8K8sTeardownInput:
+    fields:
+      confirm: string
+      agents: object[]?
   V8K8sTaskResult:
     fields:
       success: boolean

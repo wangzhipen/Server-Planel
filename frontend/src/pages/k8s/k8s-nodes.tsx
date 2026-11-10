@@ -15,7 +15,7 @@ import { TaskView } from "./k8s-storage-ops";
 const input = "h-9 w-full rounded-md border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring";
 
 type ClusterNode = { name: string; status: string; roles: string; internalIp: string; controlPlane: boolean };
-type JoinInfo = { serverHostId: string; addresses: string[]; version: string; nodes: ClusterNode[] };
+type JoinInfo = { serverHostId: string; addresses: string[]; version: string; nodes: ClusterNode[]; ha?: boolean; vip?: string; serverHosts?: string[] };
 
 /** Cluster mode for a K3s cluster on a panel host: lists its nodes, adds
  * another panel host as an agent node and removes worker nodes. */
@@ -33,6 +33,7 @@ export function ClusterNodes({ cluster }: { cluster: K8sCluster }) {
   const [hostId, setHostId] = useState("");
   const [address, setAddress] = useState("");
   const [replace, setReplace] = useState(false);
+  const [role, setRole] = useState<"" | "server">("");
   const [busy, setBusy] = useState(false);
   const [taskId, setTaskId] = useState("");
 
@@ -41,8 +42,17 @@ export function ClusterNodes({ cluster }: { cluster: K8sCluster }) {
   const clusters = useK8sClusters();
   const existing = (clusters.data?.clusters || []).find((item) => item.id !== cluster.id && item.hostId === hostId && hostId !== "");
   const data = info.data;
-  const candidates = (hosts.data?.hosts || []).filter((host) => host.enabled && !/windows/i.test(host.os) && host.id !== data?.serverHostId);
-  const chosenAddress = address || data?.addresses[0] || "";
+  const candidates = (hosts.data?.hosts || []).filter((host) => host.enabled && !/windows/i.test(host.os) && host.id !== data?.serverHostId && !(data?.serverHosts || []).includes(host.id));
+  const chosenAddress = (data?.ha ? data.vip : "") || address || data?.addresses[0] || "";
+  const serverHosts = data?.serverHosts || [];
+  // The host of a node: same address, then same name.
+  const hostOf = (node: ClusterNode) => (hosts.data?.hosts || []).find((item) => item.address === node.internalIp || item.name.toLowerCase() === node.name.toLowerCase());
+  // Servers added to an HA cluster can leave with their host; the first stays.
+  const removable = (node: ClusterNode) => {
+    if (!node.controlPlane) return true;
+    const host = hostOf(node);
+    return Boolean(data?.ha && host && host.id !== data.serverHostId && serverHosts.includes(host.id));
+  };
 
   const start = async (path: string, payload: object, done: string) => {
     setBusy(true);
@@ -65,10 +75,10 @@ export function ClusterNodes({ cluster }: { cluster: K8sCluster }) {
       );
       if (!ok) return;
     }
-    await start("join", { hostId, address: chosenAddress, replace: replace && Boolean(existing) }, localize("已开始加入节点", "Joining started"));
+    await start("join", { hostId, address: chosenAddress, replace: replace && Boolean(existing), role }, localize("已开始加入节点", "Joining started"));
   };
   const remove = async (node: ClusterNode) => {
-    const host = candidates.find((item) => item.address === node.internalIp || item.name === node.name);
+    const host = node.controlPlane ? hostOf(node) : candidates.find((item) => item.address === node.internalIp || item.name === node.name);
     const ok = await confirm(
       host
         ? localize("会先腾空节点 {node}（其上的 Pod 迁到其他节点），再从集群删除，并在主机 {host} 上卸载 K3s Agent。", "Node {node} is drained (its pods move elsewhere), deleted from the cluster, and the K3s agent is uninstalled from host {host}.", { node: node.name, host: host.name })
@@ -94,7 +104,7 @@ export function ClusterNodes({ cluster }: { cluster: K8sCluster }) {
                 <Badge variant={node.status.startsWith("Ready") ? "success" : "danger"}>{node.status.split(",")[0]}</Badge>
                 {node.status.includes("SchedulingDisabled") && <Badge variant="warning">{localize("已停止调度", "Cordoned")}</Badge>}
                 <span className="text-muted-foreground">{node.controlPlane ? localize("主节点", "Server") : localize("工作节点", "Agent")} · {node.internalIp}</span>
-                {!node.controlPlane && <Button size="sm" variant="ghost" className="ml-auto h-7 text-destructive" disabled={busy} onClick={() => void remove(node)}>{localize("移出", "Remove")}</Button>}
+                {removable(node) && <Button size="sm" variant="ghost" className="ml-auto h-7 text-destructive" disabled={busy} onClick={() => void remove(node)}>{localize("移出", "Remove")}</Button>}
               </li>
             ))}
           </ul>
@@ -104,7 +114,14 @@ export function ClusterNodes({ cluster }: { cluster: K8sCluster }) {
               <option value="">{localize("选择要加入的主机", "Choose a host to join")}</option>
               {candidates.map((host) => <option key={host.id} value={host.id}>{host.name} · {host.address}</option>)}
             </select>
-            {data.addresses.length > 1 && (
+            {data.ha && (
+              <div className="flex gap-3 text-xs" role="radiogroup" aria-label={localize("节点角色", "Node role")}>
+                <label className="flex items-center gap-1"><input type="radio" name="k8s-join-role" checked={role === ""} onChange={() => setRole("")} />{localize("工作节点", "Worker")}</label>
+                <label className="flex items-center gap-1"><input type="radio" name="k8s-join-role" checked={role === "server"} onChange={() => setRole("server")} />{localize("控制节点（etcd）", "Server (etcd)")}</label>
+                <span className="text-muted-foreground">{localize("经虚拟 IP {vip} 加入", "Joins through the virtual IP {vip}", { vip: data.vip || "?" })}</span>
+              </div>
+            )}
+            {!data.ha && data.addresses.length > 1 && (
               <select className={input} value={chosenAddress} onChange={(event) => setAddress(event.target.value)} aria-label={localize("主节点地址", "Server address")}>
                 {data.addresses.map((item) => <option key={item} value={item}>{localize("经 {address}:6443 连接主节点", "Reach the server at {address}:6443", { address: item })}</option>)}
               </select>

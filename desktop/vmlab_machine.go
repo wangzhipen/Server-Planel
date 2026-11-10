@@ -91,6 +91,9 @@ func labUserData(vm labVM, image labImage, publicKey, passwordHash, agentCommand
 	}
 	// The unit starts when its virtio channel appears; start it now too.
 	out.WriteString(logged("systemctl start qemu-guest-agent"))
+	if vm.LabIP != "" {
+		out.WriteString(logged(labNetScript(vm)))
+	}
 	if agentCommand != "" {
 		out.WriteString(logged(agentCommand))
 	}
@@ -243,9 +246,11 @@ func qemuArgs(vm labVM, dir, accel, cpu string) []string {
 		// The seed is a virtio disk, not a CD: the minimal images' kernel
 		// (linux-kvm) has no driver for q35's SATA CD-ROM.
 		"-drive", "file="+qemuPath(filepath.Join(dir, "seed.iso"))+",if=virtio,format=raw,readonly=on",
-		"-netdev", "user,id=n0,hostname="+vm.Name+forwardArgs(vm),
+		"-netdev", "user,id=n0,hostname="+vm.Name+restrictArg(vm)+forwardArgs(vm),
 		"-device", "virtio-net-pci,netdev=n0,mac="+vm.MAC,
 		"-device", "virtio-rng-pci",
+		// Reports the memory the system inside uses (see sampleLoop).
+		"-device", "virtio-balloon-pci,id=balloon0",
 		// A guest kernel panic ends QEMU with a failure, which the watchdog
 		// treats as a crash and starts the machine again.
 		"-device", "pvpanic-pci", "-action", "reboot=shutdown,panic=exit-failure",
@@ -338,8 +343,18 @@ func (l *Lab) start(id string) error {
 	if !l.claim(id, "starting") {
 		return errors.New("the machine is busy")
 	}
-	defer l.release(id)
-	return l.boot(id)
+	err := l.boot(id)
+	l.release(id)
+	if err != nil {
+		return err
+	}
+	// Joined to the lab network while it was off: set the card up inside.
+	if vm, e := l.machine(id); e == nil && vm.LabNetPending && vm.LabIP != "" {
+		_, _ = l.startJob("network", id, "Setting up the lab network of "+vm.Name, func(ctx context.Context, job *labJob) error {
+			return l.applyLabNetwork(ctx, job, id)
+		})
+	}
+	return nil
 }
 
 // boot starts QEMU for a machine the caller holds (a job or a claim).
@@ -396,9 +411,15 @@ func (l *Lab) boot(id string) error {
 	l.mu.Lock()
 	remembered := l.settings.WHPXCPU
 	l.mu.Unlock()
+	var netArgs []string
+	if vm.LabIP != "" {
+		l.ensureSwitch()
+		port, _ := l.switchPort()
+		netArgs = labNetArgs(vm, port)
+	}
 	var failures []string
 	for _, cpu := range cpuModels(engine.Accel, remembered) {
-		pid, output, err := launchQEMU(engine.Path, qemuArgs(launch, dir, engine.Accel, cpu), filepath.Join(dir, "qemu.log"))
+		pid, output, err := launchQEMU(engine.Path, append(qemuArgs(launch, dir, engine.Accel, cpu), netArgs...), filepath.Join(dir, "qemu.log"))
 		if err != nil {
 			failures = append(failures, describeCPU(cpu)+": "+output)
 			continue

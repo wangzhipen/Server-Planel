@@ -25,6 +25,8 @@ type labConfigRequest struct {
 	CPUs     int    `json:"cpus,omitempty"`
 	MemoryMB int    `json:"memoryMb,omitempty"`
 	DiskGB   int    `json:"diskGb,omitempty"`
+	// Autostart, when given, sets whether the machine starts with the computer.
+	Autostart *bool `json:"autostart,omitempty"`
 }
 
 func hashIfSet(password string) string {
@@ -123,6 +125,9 @@ func (l *Lab) reconfigure(id string, request labConfigRequest) ([]string, error)
 	if err := l.updateMachine(id, func(saved *labVM) {
 		if renamed {
 			saved.Name = request.Name
+		}
+		if request.Autostart != nil {
+			saved.Autostart = *request.Autostart
 		}
 		if request.CPUs != 0 && request.CPUs != saved.CPUs {
 			saved.CPUs, saved.RestartNeeded = request.CPUs, saved.RestartNeeded || running

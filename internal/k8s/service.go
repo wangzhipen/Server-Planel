@@ -579,11 +579,30 @@ func (s *Service) dialer(cluster Cluster) (func(context.Context, string, string)
 		}
 		lan = !strings.HasPrefix(target, "127.") && !strings.HasPrefix(target, "[::1]")
 	}
+	// An HA cluster answers on every server: while the first server's host
+	// is away, the next one that answers carries the connection.
+	hostIDs := []string{hostID}
+	if cluster.Mode == "agent" && cluster.HA && !lan {
+		hostIDs = serverHosts(cluster)
+	}
 	return func(ctx context.Context, _ string, address string) (net.Conn, error) {
 		if address != target && address != net.JoinHostPort(parsed.Hostname(), port) {
 			return nil, ErrPathDenied
 		}
-		return s.DialAgent(ctx, hostID, target, lan)
+		var firstErr error
+		for _, id := range hostIDs {
+			conn, err := s.DialAgent(ctx, id, target, lan)
+			if err == nil {
+				return conn, nil
+			}
+			if firstErr == nil {
+				firstErr = err
+			}
+			if ctx.Err() != nil {
+				break
+			}
+		}
+		return nil, firstErr
 	}, nil
 }
 

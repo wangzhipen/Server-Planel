@@ -548,6 +548,15 @@ func TestLabRoutes(t *testing.T) {
 	if _, body := call("POST", "vms/abc123def456/snapshots", `{"name":"auto-x"}`); !strings.Contains(body, "automatic") {
 		t.Fatalf("reserved name accepted: %s", body)
 	}
+	if _, body := call("POST", "vms/abc123def456/clone", `{"name":"Bad Name"}`); !strings.Contains(body, "the name must") {
+		t.Fatalf("clone route: %s", body)
+	}
+	if _, body := call("POST", "imports", `{"path":"relative.zip"}`); !strings.Contains(body, "full path") {
+		t.Fatalf("import route: %s", body)
+	}
+	if code, body := call("GET", "imports", ""); code != 200 || !strings.Contains(body, "files") {
+		t.Fatalf("import list: %d %s", code, body)
+	}
 	if _, body := call("POST", "vms/abc123def456/reboot", ""); !strings.Contains(body, "not running") {
 		t.Fatalf("power action: %s", body)
 	}
@@ -769,5 +778,293 @@ func TestLabDiagnostics(t *testing.T) {
 	}
 	if got := strings.Join(names, ","); !strings.Contains(got, "lab.json") || !strings.Contains(got, "machines/web-0123456789ab/vm.json") {
 		t.Fatalf("files: %s", got)
+	}
+}
+
+func TestLabExportFile(t *testing.T) {
+	dir := t.TempDir()
+	disk := filepath.Join(dir, "disk")
+	if err := os.WriteFile(disk, bytes.Repeat([]byte("x"), 5<<20), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	vm := labVM{ID: "0123456789ab", Name: "web", ImageID: "rocky-9", CPUs: 2, MemoryMB: 2048, DiskGB: 20, Username: "lab", PasswordHash: "$6$s$h",
+		PID: 42, SSHPort: 50000, QMPPort: 50001, Want: "running", Event: "ready", Forwards: []labForward{{Proto: "tcp", HostPort: 8080, GuestPort: 80}}}
+	path := filepath.Join(dir, labExportPrefix+"web.zip")
+	var last float64
+	if err := writeExport(context.Background(), path, vm, disk, func(done float64) { last = done }); err != nil {
+		t.Fatal(err)
+	}
+	if last != 1 {
+		t.Fatalf("progress ended at %v", last)
+	}
+	archive, manifest, file, err := readExport(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive.Close()
+	got := manifest.Machine
+	if got.ID != "" || got.PID != 0 || got.SSHPort != 0 || got.Want != "" || got.Event != "" || !got.Standalone || got.Name != "web" || got.PasswordHash != "$6$s$h" || len(got.Forwards) != 1 {
+		t.Fatalf("machine in the export: %+v", got)
+	}
+	if file.UncompressedSize64 != 5<<20 {
+		t.Fatalf("disk size %d", file.UncompressedSize64)
+	}
+	target := filepath.Join(dir, "out.qcow2")
+	if err := extractDisk(context.Background(), path, target, func(float64) {}); err != nil {
+		t.Fatal(err)
+	}
+	if info, _ := os.Stat(target); info.Size() != 5<<20 {
+		t.Fatal("extracted disk differs")
+	}
+	if _, _, _, err := readExport(disk); err == nil {
+		t.Fatal("a plain file was taken as an export")
+	}
+}
+
+func TestImportedDiskChecks(t *testing.T) {
+	engine := newLab(t.TempDir()).refreshEngine(true)
+	if !engine.Found {
+		t.Skip("QEMU is not installed")
+	}
+	qemuImg := qemuImgFor(engine.Path)
+	dir := t.TempDir()
+	base, overlay := filepath.Join(dir, "base.qcow2"), filepath.Join(dir, "overlay.qcow2")
+	for _, args := range [][]string{{"create", "-f", "qcow2", base, "1G"}, {"create", "-f", "qcow2", "-F", "qcow2", "-b", base, overlay}} {
+		if output, err := exec.Command(qemuImg, args...).CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, output)
+		}
+	}
+	if err := checkImportedDisk(context.Background(), qemuImg, base); err != nil {
+		t.Fatalf("a standalone disk was refused: %v", err)
+	}
+	if err := checkImportedDisk(context.Background(), qemuImg, overlay); err == nil || !strings.Contains(err.Error(), "other files") {
+		t.Fatalf("a disk reading another file was taken: %v", err)
+	}
+	raw := filepath.Join(dir, "raw.img")
+	_ = os.WriteFile(raw, make([]byte, 1<<20), 0o600)
+	if err := checkImportedDisk(context.Background(), qemuImg, raw); err == nil {
+		t.Fatal("a raw file was taken as qcow2")
+	}
+}
+
+func TestForeignDiskProbe(t *testing.T) {
+	engine := newLab(t.TempDir()).refreshEngine(true)
+	if !engine.Found {
+		t.Skip("QEMU is not installed")
+	}
+	qemuImg := qemuImgFor(engine.Path)
+	dir := t.TempDir()
+	base := filepath.Join(dir, "base.qcow2")
+	disks := map[string]string{"vmdk": "disk.vmdk", "vpc": "disk.vhd", "vhdx": "disk.vhdx", "vdi": "disk.vdi"}
+	commands := [][]string{{"create", "-f", "qcow2", base, "1G"}}
+	for format, file := range disks {
+		commands = append(commands, []string{"convert", "-f", "qcow2", "-O", format, base, filepath.Join(dir, file)})
+	}
+	split := filepath.Join(dir, "split.vmdk")
+	commands = append(commands, []string{"create", "-f", "vmdk", "-o", "subformat=twoGbMaxExtentSparse", split, "5G"})
+	for _, args := range commands {
+		if output, err := exec.Command(qemuImg, args...).CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, output)
+		}
+	}
+	for format, file := range disks {
+		path := filepath.Join(dir, file)
+		if !isForeignDisk(path) {
+			t.Fatalf("%s is not taken as a disk", file)
+		}
+		info, err := probeForeignDisk(context.Background(), qemuImg, path)
+		if err != nil || info.Format != format || info.VirtualSize < 1<<30 {
+			t.Fatalf("%s: %+v %v", file, info, err)
+		}
+	}
+	if _, err := probeForeignDisk(context.Background(), qemuImg, split); err == nil || !strings.Contains(err.Error(), "several files") {
+		t.Fatalf("a split vmdk was taken: %v", err)
+	}
+	if isForeignDisk(filepath.Join(dir, "machine.zip")) {
+		t.Fatal("a lab package is taken as a foreign disk")
+	}
+}
+
+func TestAutostartOncePerBoot(t *testing.T) {
+	lab := newLab(t.TempDir())
+	boot := time.Date(2026, 11, 10, 8, 0, 0, 0, time.Local)
+	lab.autostartMachines(boot)
+	if !lab.settings.AutostartBoot.Equal(boot) {
+		t.Fatalf("the boot was not recorded: %v", lab.settings.AutostartBoot)
+	}
+	again := newLab(lab.root)
+	again.autostartMachines(boot.Add(time.Minute)) // the same boot, measured again
+	if !again.settings.AutostartBoot.Equal(boot) {
+		t.Fatal("a client restart counted as a new boot")
+	}
+	again.autostartMachines(boot.Add(time.Hour))
+	if !again.settings.AutostartBoot.Equal(boot.Add(time.Hour)) {
+		t.Fatal("a new boot was not noticed")
+	}
+}
+
+func TestProcessUsage(t *testing.T) {
+	cpu, memory, ok := processUsage(os.Getpid())
+	if !ok || memory <= 0 {
+		t.Fatalf("usage of this process: %v %v %v", cpu, memory, ok)
+	}
+	if _, _, ok := processUsage(0x7ffffff0); ok {
+		t.Fatal("a process that does not exist was measured")
+	}
+	labStats.mu.Lock()
+	labStats.meters["0123456789ab"] = &labMeter{samples: []labSample{{At: time.Now().Add(-time.Hour)}}}
+	labStats.mu.Unlock()
+	if labStats.latest("0123456789ab") != nil {
+		t.Fatal("an old sample is shown as current")
+	}
+	if len(labStats.history("0123456789ab")) != 1 || labStats.history("ffffffffffff") == nil {
+		t.Fatal("history")
+	}
+}
+
+func TestLabSwitch(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	go newLabSwitch().serve(listener)
+	connect := func() net.Conn {
+		conn, err := net.Dial("tcp", listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return conn
+	}
+	a, b, c := connect(), connect(), connect()
+	defer a.Close()
+	defer b.Close()
+	defer c.Close()
+	time.Sleep(100 * time.Millisecond)
+	frame := func(to, from byte, body string) []byte {
+		out := []byte{to, to, to, to, to, to, 0x52, 0x54, 0x01, 0, 0, from, 0x08, 0x00}
+		return append(out, body...)
+	}
+	send := func(conn net.Conn, data []byte) {
+		if err := writeFrame(conn, data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	receive := func(conn net.Conn) string {
+		_ = conn.SetReadDeadline(time.Now().Add(time.Second))
+		data, err := readFrame(conn)
+		if err != nil {
+			return ""
+		}
+		return string(data[14:])
+	}
+	send(a, frame(0xff, 1, "hello all"))
+	if receive(b) != "hello all" || receive(c) != "hello all" {
+		t.Fatal("a broadcast did not reach every other port")
+	}
+	if got := receive(a); got != "" {
+		t.Fatalf("the sender got its own frame: %q", got)
+	}
+	// b answers a, whose address the switch learned: only a gets it.
+	reply := frame(0, 2, "just a")
+	copy(reply[0:6], []byte{0x52, 0x54, 0x01, 0, 0, 1})
+	send(b, reply)
+	if receive(a) != "just a" {
+		t.Fatal("a unicast did not reach its port")
+	}
+	if got := receive(c); got != "" {
+		t.Fatalf("a unicast leaked to another port: %q", got)
+	}
+}
+
+func TestLabNetwork(t *testing.T) {
+	lab := newLab(t.TempDir())
+	first, _ := lab.nextLabIP("")
+	if first != "10.88.0.11" {
+		t.Fatalf("first address %s", first)
+	}
+	vm := labVM{ID: "0123456789ab", Name: "web", ImageID: "rocky-9", Username: "lab", MAC: "52:54:00:aa:bb:cc", LabIP: first}
+	if err := lab.saveMachine(vm); err != nil {
+		t.Fatal(err)
+	}
+	if next, _ := lab.nextLabIP(""); next != "10.88.0.12" {
+		t.Fatalf("next address %s", next)
+	}
+	if same, _ := lab.nextLabIP(vm.ID); same != first {
+		t.Fatalf("its own address is free to it: %s", same)
+	}
+	if mac := labNetMAC(vm); mac != "52:54:01:aa:bb:cc" {
+		t.Fatalf("card %s", mac)
+	}
+	args := strings.Join(labNetArgs(vm, 40000), " ")
+	if !strings.Contains(args, "addr.port=40000") || !strings.Contains(args, "mac=52:54:01:aa:bb:cc") || !strings.Contains(args, "reconnect-ms") {
+		t.Fatalf("args %s", args)
+	}
+	if labNetArgs(labVM{MAC: vm.MAC}, 40000) != nil {
+		t.Fatal("a machine off the network got a card")
+	}
+	image, _ := labImageByID("rocky-9")
+	data := labUserData(vm, image, "ssh-ed25519 AAAA lab", "", "")
+	if !strings.Contains(data, "52:54:01:aa:bb:cc") || !strings.Contains(data, "10.88.0.11") {
+		t.Fatalf("user-data does not set up the card:\n%s", data)
+	}
+	script := labNetScript(vm)
+	if strings.Contains(script, "\t") || !strings.Contains(script, "nmcli") || !strings.Contains(script, "netplan") {
+		t.Fatalf("script %s", script)
+	}
+}
+
+func TestLabReport(t *testing.T) {
+	lab := newLab(t.TempDir())
+	id := lab.computerID()
+	if len(id) != 32 || lab.computerID() != id || newLab(lab.root).computerID() != id {
+		t.Fatalf("computer id %q is not kept", id)
+	}
+	if err := lab.saveMachine(labVM{ID: "0123456789ab", Name: "web", ImageID: "rocky-9", CPUs: 2, LabIP: "10.88.0.11", PasswordHash: "$6$x$y"}); err != nil {
+		t.Fatal(err)
+	}
+	machines := lab.reportMachines()
+	if len(machines) != 1 || machines[0].Status != "stopped" || machines[0].LabIP != "10.88.0.11" || !strings.Contains(machines[0].Image, "Rocky") {
+		t.Fatalf("report %+v", machines)
+	}
+	data, _ := json.Marshal(machines)
+	if strings.Contains(string(data), "$6$") {
+		t.Fatal("the report carries the password hash")
+	}
+	if result := lab.runPanelAction(labPanelAction{ID: "a", MachineID: "0123456789ab", Action: "delete"}); result.OK {
+		t.Fatal("an action other than power was run")
+	}
+	if result := lab.runPanelAction(labPanelAction{ID: "b", MachineID: "0123456789ab", Action: "reboot"}); result.OK || !strings.Contains(result.Error, "not running") {
+		t.Fatalf("reboot of a stopped machine: %+v", result)
+	}
+
+	// Against a stand-in panel: actions come back, results go with the next report.
+	var reports atomic.Int32
+	var lastResults string
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.URL.Path != "/api/v8/vmlab/desktops/"+id+"/report" || request.Method != http.MethodPost {
+			http.NotFound(writer, request)
+			return
+		}
+		var body struct {
+			Machines []labReportMachine `json:"machines"`
+			Results  json.RawMessage    `json:"results"`
+		}
+		_ = json.NewDecoder(request.Body).Decode(&body)
+		lastResults = string(body.Results)
+		if reports.Add(1) == 1 {
+			_, _ = writer.Write([]byte(`{"success":true,"actions":[{"id":"x1","machineId":"0123456789ab","action":"shutdown"}]}`))
+			return
+		}
+		_, _ = writer.Write([]byte(`{"success":true,"actions":[]}`))
+	}))
+	defer server.Close()
+	gateway := &Gateway{origin: server.URL, cookieName: "c", secret: "s"}
+	actions, err := reportTo(gateway, id, "PC", machines, nil)
+	if err != nil || len(actions) != 1 || actions[0].Action != "shutdown" || lastResults != "[]" {
+		t.Fatalf("first report: %v %+v %s", err, actions, lastResults)
+	}
+	if _, err := reportTo(gateway, id, "PC", machines, []labActionResult{{ID: "x1", OK: false, Error: "the machine is not running"}}); err != nil || !strings.Contains(lastResults, "x1") {
+		t.Fatalf("second report: %v %s", err, lastResults)
 	}
 }

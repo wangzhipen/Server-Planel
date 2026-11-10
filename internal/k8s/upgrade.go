@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -51,7 +52,9 @@ type UpgradeChannel struct {
 type UpgradeInfo struct {
 	Current      string           `json:"current"`
 	ServerHostID string           `json:"serverHostId"`
-	Datastore    string           `json:"datastore"` // sqlite | etcd | external
+	ServerNode   string           `json:"serverNode"`  // the first server's node
+	ServerHosts  []string         `json:"serverHosts"` // hosts of the servers (HA)
+	Datastore    string           `json:"datastore"`   // sqlite | etcd | external
 	Nodes        []UpgradeNode    `json:"nodes"`
 	Channels     []UpgradeChannel `json:"channels"`
 }
@@ -169,6 +172,7 @@ func (s *Service) UpgradeInfo(ctx context.Context, user hosts.User, clusterID st
 	result, err := s.Exec.Run(ctx, user, cluster.HostID, scriptLines(
 		`V=$(/usr/local/bin/k3s --version 2>/dev/null | head -n1 | awk '{print $3}')`,
 		`echo "@@VERSION $V"`,
+		`echo "@@SELF $(hostname | tr 'A-Z' 'a-z')"`,
 		cgroupProbe,
 		`D=/var/lib/rancher/k3s/server/db`,
 		`if [ -d "$D/etcd" ]; then echo "@@DATASTORE etcd"; elif [ -f "$D/state.db" ]; then echo "@@DATASTORE sqlite"; else echo "@@DATASTORE external"; fi`,
@@ -176,12 +180,12 @@ func (s *Service) UpgradeInfo(ctx context.Context, user hosts.User, clusterID st
 		`M=$(echo "$V" | cut -d. -f2)`,
 		// The four channel lookups run side by side: one after another, a
 		// slow mirror kept the dialog waiting up to a minute.
-		`W=$(mktemp -d); for C in stable latest "v1.$M" "v1.$((M+1))"; do (R=$(curl -sf -m 8 "https://rancher-mirror.rancher.cn/k3s/channels/$C" 2>/dev/null | head -c 40); echo "@@CHANNEL $C $R" > "$W/$C") & done; wait; cat "$W"/* 2>/dev/null; rm -rf "$W"`,
+		`W=$(mktemp -d); for C in stable latest "v1.$M" "v1.$((M+1))"; do (R=$(curl -sf -m 8 "https://rancher-mirror.rancher.cn/k3s/channels/$C" 2>/dev/null | head -c 40); [ -n "$R" ] || R=$(curl -s -m 8 -o /dev/null -w "%{redirect_url}" "https://update.k3s.io/v1-release/channels/$C" 2>/dev/null | sed "s|.*/||"); echo "@@CHANNEL $C $R" > "$W/$C") & done; wait; cat "$W"/* 2>/dev/null; rm -rf "$W"`,
 	), 2*time.Minute)
 	if err != nil {
 		return UpgradeInfo{}, fmt.Errorf("无法读取集群版本：%w", err)
 	}
-	info := UpgradeInfo{Current: outputValue(result.Output, "@@VERSION"), ServerHostID: cluster.HostID, Datastore: outputValue(result.Output, "@@DATASTORE"), Nodes: parseUpgradeNodes(result.Output), Channels: []UpgradeChannel{}}
+	info := UpgradeInfo{Current: outputValue(result.Output, "@@VERSION"), ServerHostID: cluster.HostID, ServerNode: outputValue(result.Output, "@@SELF"), ServerHosts: serverHosts(cluster), Datastore: outputValue(result.Output, "@@DATASTORE"), Nodes: parseUpgradeNodes(result.Output), Channels: []UpgradeChannel{}}
 	seen := map[string]bool{}
 	for _, line := range strings.Split(strings.ReplaceAll(result.Output, "\r", ""), "\n") {
 		fields := strings.Fields(line)
@@ -222,6 +226,10 @@ func (s *Service) StartUpgrade(ctx context.Context, user hosts.User, clusterID s
 			return Task{}, ErrDenied
 		}
 	}
+	// Servers first, one at a time; the workers after them.
+	sort.SliceStable(params.Agents, func(a, b int) bool {
+		return containsString(cluster.ServerHosts, params.Agents[a].HostID) && !containsString(cluster.ServerHosts, params.Agents[b].HostID)
+	})
 	return s.startTask(ctx, user, cluster, "cluster-upgrade", "升级 K3s 到 "+params.Version, params, false, "cluster-upgrade")
 }
 
@@ -297,7 +305,7 @@ func restoreScript(service string) string {
 // the old binary is restored, whose own start would push it out of view:
 // the errors since the swap, or the last lines when there are none.
 func failedStartLogs(service string) string {
-	return `L=$(journalctl -u `+service+` --since "-8 min" --no-pager -o cat 2>/dev/null | grep -E 'level=(error|fatal)|^E[0-9]{4} ' | grep -v 'context canceled' | tail -n 8); [ -n "$L" ] || L=$(journalctl -u `+service+` -n 8 --no-pager -o cat 2>/dev/null); printf '%s\n' "$L" | cut -c1-300`
+	return `L=$(journalctl -u ` + service + ` --since "-8 min" --no-pager -o cat 2>/dev/null | grep -E 'level=(error|fatal)|^E[0-9]{4} ' | grep -v 'context canceled' | tail -n 8); [ -n "$L" ] || L=$(journalctl -u ` + service + ` -n 8 --no-pager -o cat 2>/dev/null); printf '%s\n' "$L" | cut -c1-300`
 }
 
 func upgradeError(output string) error {
@@ -358,6 +366,7 @@ func (u *clusterUpgrade) run(ctx context.Context, t *taskContext, step int) erro
 	case step == 0:
 		result, err := exec.Run(ctx, t.user, t.cluster.HostID, scriptLines(
 			`echo "@@VERSION $(/usr/local/bin/k3s --version 2>/dev/null | head -n1 | awk '{print $3}')"`,
+			`echo "@@SELF $(hostname | tr 'A-Z' 'a-z')"`,
 			listNodes,
 			cgroupProbe,
 		), time.Minute)
@@ -378,20 +387,33 @@ func (u *clusterUpgrade) run(ctx context.Context, t *taskContext, step int) erro
 			known[node.Name] = node
 			if node.ControlPlane {
 				servers++
-				t.task.Data["server"] = node.Name
+				if !t.cluster.HA || node.Name == outputValue(result.Output, "@@SELF") {
+					t.task.Data["server"] = node.Name
+				}
 			}
 			if node.Status != "Ready" {
 				return fmt.Errorf("节点 %s 当前不是就绪状态（%s），先处理好再升级", node.Name, node.Status)
 			}
 		}
-		if servers != 1 {
-			return fmt.Errorf("集群有 %d 个控制节点；面板只升级单控制节点的 K3s 集群", servers)
+		if servers != 1 && !t.cluster.HA {
+			return fmt.Errorf("集群有 %d 个控制节点；面板只升级单控制节点或面板启用了高可用的 K3s 集群", servers)
 		}
+		if t.task.Data["server"] == "" {
+			return fmt.Errorf("没有找到第一台控制节点")
+		}
+		upgraded := 1
 		for _, agent := range agents {
 			node, ok := known[agent.Node]
-			if !ok || node.ControlPlane {
+			if !ok || node.ControlPlane && !containsString(t.cluster.ServerHosts, agent.HostID) {
 				return fmt.Errorf("集群里没有工作节点 %s", agent.Node)
 			}
+			if node.ControlPlane {
+				upgraded++
+			}
+		}
+		// Servers of one cluster run one version (a worker may lag).
+		if upgraded != servers {
+			return fmt.Errorf("集群有 %d 台控制节点，要一起升级；请为每台控制节点选择它的主机", servers)
 		}
 		if needsCgroupV2(u.params.Version) {
 			for _, agent := range agents {
@@ -449,8 +471,12 @@ func (u *clusterUpgrade) run(ctx context.Context, t *taskContext, step int) erro
 		t.logf("控制节点 %s 已以 %s 就绪", server, u.params.Version)
 	case step >= 3 && step < 3+len(agents):
 		agent := agents[step-3]
+		service := "k3s-agent"
+		if containsString(t.cluster.ServerHosts, agent.HostID) {
+			service = "k3s"
+		}
 		t.logf("升级节点 %s", agent.Node)
-		result, err := exec.Run(ctx, t.user, agent.HostID, upgradeScript("k3s-agent", u.params.Version), 20*time.Minute)
+		result, err := exec.Run(ctx, t.user, agent.HostID, upgradeScript(service, u.params.Version), 20*time.Minute)
 		if err != nil {
 			return fmt.Errorf("升级节点 %s 失败：%w", agent.Node, err)
 		}
@@ -458,8 +484,8 @@ func (u *clusterUpgrade) run(ctx context.Context, t *taskContext, step int) erro
 			return fmt.Errorf("节点 %s：%w", agent.Node, err)
 		}
 		if err := u.waitNode(ctx, t, agent.Node, 5*time.Minute); err != nil {
-			logs, _ := exec.Run(ctx, t.user, agent.HostID, failedStartLogs("k3s-agent"), time.Minute)
-			result, _ := exec.Run(ctx, t.user, agent.HostID, restoreScript("k3s-agent"), 5*time.Minute)
+			logs, _ := exec.Run(ctx, t.user, agent.HostID, failedStartLogs(service), time.Minute)
+			result, _ := exec.Run(ctx, t.user, agent.HostID, restoreScript(service), 5*time.Minute)
 			return fmt.Errorf("%v；已在该节点恢复旧版本（服务 %s），其他节点不受影响。新版本的启动日志：\n%s", err, nonEmpty(outputValue(result.Output, "@@STATE"), "unknown"), logs.Output)
 		}
 		t.logf("节点 %s 已以 %s 就绪", agent.Node, u.params.Version)

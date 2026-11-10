@@ -28,6 +28,8 @@ type labMachineState struct {
 	Busy   bool   `json:"busy"`
 	Image  string `json:"image"`
 	DiskMB int64  `json:"diskMb"` // what the disk file takes now
+	// Stats is the latest measurement while it runs.
+	Stats *labSample `json:"stats,omitempty"`
 	// Hides labVM's hash from the page (the outer field wins and is empty).
 	PasswordHash string `json:"passwordHash,omitempty"`
 }
@@ -63,16 +65,18 @@ func (l *Lab) state() map[string]any {
 		if info, err := statFile(l.vmDir(vm.ID), "disk.qcow2"); err == nil {
 			state.DiskMB = info >> 20
 		}
+		state.Stats = labStats.latest(vm.ID)
 		machines = append(machines, state)
 	}
 	return map[string]any{
-		"engine":   engine,
-		"images":   l.images(),
-		"machines": machines,
-		"jobs":     l.jobList(),
-		"root":     l.storage(),
-		"dataRoot": l.root,
-		"keyPath":  l.keyPath(),
+		"engine":       engine,
+		"images":       l.images(),
+		"machines":     machines,
+		"jobs":         l.jobList(),
+		"root":         l.storage(),
+		"lanAddresses": lanAddresses(),
+		"dataRoot":     l.root,
+		"keyPath":      l.keyPath(),
 		// Machines come back after Windows restarts only if the client starts with it.
 		"clientAutostart": autostartEnabled(),
 		"drives":          fixedDrives(),
@@ -123,6 +127,20 @@ func (g *Gateway) serveLab(writer http.ResponseWriter, request *http.Request) {
 		}
 		revealFile(path)
 		writeLabJSON(writer, http.StatusOK, map[string]any{"path": path})
+	case rest == "imports" && method == http.MethodGet:
+		writeLabJSON(writer, http.StatusOK, map[string]any{"files": lab.exportFiles()})
+	case rest == "imports" && method == http.MethodPost:
+		var body labImportRequest
+		if err := read(&body); err != nil {
+			labError(writer, errors.New("the request is not valid JSON"))
+			return
+		}
+		job, vm, err := lab.importMachine(body)
+		if err != nil {
+			labError(writer, err)
+			return
+		}
+		writeLabJSON(writer, http.StatusAccepted, map[string]any{"job": job, "machine": vm})
 	case rest == "setup/lid" && method == http.MethodPost:
 		labDone(writer, keepAwakeWithLidClosed())
 	case rest == "setup/autostart" && method == http.MethodPost:
@@ -234,6 +252,45 @@ func (g *Gateway) serveLab(writer http.ResponseWriter, request *http.Request) {
 		labDone(writer, lab.revertSnapshot(parts[1], parts[3]))
 	case len(parts) == 4 && parts[0] == "vms" && parts[2] == "snapshots" && method == http.MethodDelete:
 		labDone(writer, lab.deleteSnapshot(parts[1], parts[3]))
+	case len(parts) == 3 && parts[0] == "vms" && parts[2] == "labnet" && method == http.MethodPost:
+		var body struct {
+			On bool `json:"on"`
+		}
+		if err := read(&body); err != nil {
+			labError(writer, errors.New("the request is not valid JSON"))
+			return
+		}
+		job, err := lab.setLabNetwork(parts[1], body.On)
+		if err != nil {
+			labError(writer, err)
+			return
+		}
+		writeLabJSON(writer, http.StatusOK, map[string]any{"job": job})
+	case len(parts) == 3 && parts[0] == "vms" && parts[2] == "stats" && method == http.MethodGet:
+		writeLabJSON(writer, http.StatusOK, map[string]any{"samples": labStats.history(parts[1])})
+	case len(parts) == 3 && parts[0] == "vms" && parts[2] == "clone" && method == http.MethodPost:
+		var body labCloneRequest
+		if err := read(&body); err != nil {
+			labError(writer, errors.New("the request is not valid JSON"))
+			return
+		}
+		job, vm, err := lab.clone(parts[1], body)
+		if err != nil {
+			labError(writer, err)
+			return
+		}
+		writeLabJSON(writer, http.StatusAccepted, map[string]any{"job": job, "machine": vm})
+	case len(parts) == 3 && parts[0] == "vms" && parts[2] == "export" && method == http.MethodPost:
+		var body struct {
+			Format string `json:"format"`
+		}
+		_ = read(&body) // no body: the lab package
+		job, path, err := lab.exportMachine(parts[1], body.Format)
+		if err != nil {
+			labError(writer, err)
+			return
+		}
+		writeLabJSON(writer, http.StatusAccepted, map[string]any{"job": job, "path": path})
 	case len(parts) == 3 && parts[0] == "vms" && parts[2] == "config" && method == http.MethodPost:
 		var body labConfigRequest
 		if err := read(&body); err != nil {

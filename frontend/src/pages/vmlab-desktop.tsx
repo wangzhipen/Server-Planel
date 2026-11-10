@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { AlertTriangle, Camera, Copy, Cpu, ScrollText, ShieldCheck, SlidersHorizontal, Download, FileArchive, HardDrive, Loader2, MemoryStick, Monitor, Pause, Play, Plus, Power, RefreshCw, RotateCcw, RotateCw, Server, Square, TerminalSquare, Trash2, X } from "lucide-react";
+import { AlertTriangle, Camera, Copy, Cpu, ScrollText, ShieldCheck, SlidersHorizontal, Download, FileArchive, HardDrive, Loader2, MemoryStick, Monitor, PackageOpen, Pause, Play, Plus, Power, RefreshCw, RotateCcw, RotateCw, Server, Square, TerminalSquare, Trash2, X } from "lucide-react";
 import { Terminal as XTerm } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { MenuItem, Popover } from "@/components/ui/popover";
 import { useConfirm } from "@/components/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
 import { useI18n } from "@/i18n";
@@ -22,14 +23,15 @@ type LabJob = { id: string; kind: string; target: string; state: "running" | "do
 type LabMachine = {
   id: string; name: string; imageId: string; image: string; cpus: number; memoryMb: number; diskGb: number; diskMb: number; username: string; password: boolean; agent: boolean;
   panelName?: string; status: "running" | "stopped" | "paused"; busy: boolean; sshPort?: number; accel?: string; startedAt?: string; createdAt: string;
-  want?: string; event?: string; eventDetail?: string; eventAt?: string; forwards?: LabForward[]; autoSnapshots?: boolean; restartNeeded?: boolean;
+  want?: string; event?: string; eventDetail?: string; eventAt?: string; forwards?: LabForward[]; autoSnapshots?: boolean; restartNeeded?: boolean; autostart?: boolean; stats?: LabSample; labIp?: string; labNetPending?: boolean;
 };
+type LabSample = { at: string; cpu: number; memUsedMb?: number; memTotalMb?: number; hostMb?: number; diskUsedMb?: number; diskTotalMb?: number; rxBps: number; txBps: number; hasNet?: boolean };
 type LabSnapshot = { name: string; at: string; auto: boolean };
 type LabForward = { proto: "tcp" | "udp"; hostPort: number; guestPort: number; lan?: boolean; note?: string };
 type LabDrive = { root: string; label?: string; freeMb: number; totalMb: number };
 type LabReadiness = { virtFirmware: boolean; platformPending: boolean; defenderExcluded: boolean; autostart: boolean; laptop: boolean; lidSleeps: boolean; storage: string };
 type LabWarning = { kind: "disk-critical" | "disk-low" | "disk-overcommit" | "memory-low"; level: "critical" | "warning"; freeMb: number; needMb?: number };
-type LabState = { engine: Engine; images: LabImage[]; machines: LabMachine[]; jobs: LabJob[]; root: string; dataRoot: string; keyPath: string; clientAutostart: boolean; drives: LabDrive[]; warnings?: LabWarning[]; readiness?: LabReadiness; qemu: { version: string; url: string; sizeMb: number } };
+type LabState = { engine: Engine; images: LabImage[]; machines: LabMachine[]; jobs: LabJob[]; root: string; dataRoot: string; keyPath: string; clientAutostart: boolean; drives: LabDrive[]; warnings?: LabWarning[]; readiness?: LabReadiness; lanAddresses?: string[]; qemu: { version: string; url: string; sizeMb: number } };
 
 const base = "/__local/vmlab/";
 
@@ -58,6 +60,16 @@ async function agentInstallCommand(): Promise<string> {
 const labErrors: { match: RegExp; zh: string; en: string }[] = [
   { match: /^install QEMU first|^QEMU is not installed/, zh: "还没有安装 QEMU：在「准备工作」里点「安装 QEMU」。", en: "$&" },
   { match: /^QEMU is needed/, zh: "需要先安装 QEMU。", en: "$&" },
+  { match: /^qemu-img cannot read that file as a disk/, zh: "这个文件不是能识别的虚拟硬盘，或者没有下载完整。", en: "$&" },
+  { match: /^disks in (\S+) format are not supported/, zh: "不支持 $1 格式的硬盘，请使用 vmdk、vhd、vhdx、vdi、qcow2 或 raw。", en: "$&" },
+  { match: /^the disk refers to other files/, zh: "这块硬盘依赖其他文件（快照链），请先在原软件里合并成一个硬盘。", en: "$&" },
+  { match: /^the vmdk is split into several files/, zh: "这个 vmdk 被拆成了多个文件，请先在 VMware 里合并成单个文件。", en: "$&" },
+  { match: /^the OVA holds no vmdk disk/, zh: "这个 OVA 里没有 vmdk 硬盘。", en: "$&" },
+  { match: /^the file is not a valid OVA/, zh: "这个文件不是有效的 OVA。", en: "$&" },
+  { match: /^that file does not exist/, zh: "找不到这个文件，请检查路径。", en: "$&" },
+  { match: /^choose which kind of system is on the disk/, zh: "请选择硬盘上装的是哪类系统。", en: "$&" },
+  { match: /^export as lab, qcow2 or vmdk/, zh: "导出格式只能是实验室导出包、qcow2 或 vmdk。", en: "$&" },
+  { match: /^(.*) A system without cloud-init does not take the lab's login key/, zh: "虚拟机已开机，但系统里没有 cloud-init，实验室的登录密钥没有生效：请用串口控制台和硬盘里原来的账号登录。", en: "$&" },
   { match: /^Windows' OpenSSH client/, zh: "这台电脑没有 Windows 自带的 OpenSSH 客户端：在 设置 → 应用 → 可选功能 里添加「OpenSSH 客户端」。", en: "$&" },
   { match: /^it was not allowed at the Windows administrator prompt/, zh: "Windows 管理员确认被取消了，没有做任何更改；需要时再点一次并选择「是」。", en: "$&" },
   { match: /^this computer has (\d+) MB of memory free and (.+) needs (\d+) MB/, zh: "这台电脑只剩 $1 MB 可用内存，$2 需要 $3 MB：先关闭一些程序或其他虚拟机。", en: "$&" },
@@ -118,6 +130,7 @@ export function DesktopVMLab({ onNavigate }: { onNavigate: (path: string) => voi
   const [loadError, setLoadError] = useState("");
   const [creating, setCreating] = useState(false);
   const [moving, setMoving] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [console, setConsole] = useState<{ machine: LabMachine; kind: "serial" | "ssh" } | null>(null);
   const [logOf, setLogOf] = useState<LabMachine | null>(null);
   const [acting, setActing] = useState("");
@@ -222,7 +235,9 @@ export function DesktopVMLab({ onNavigate }: { onNavigate: (path: string) => voi
         <CardHeader className="pb-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <CardTitle className="flex items-center gap-2"><Server className="h-4 w-4" />{tx("虚拟机", "Machines")} <span className="text-sm font-normal text-muted-foreground">{state.machines.length}</span></CardTitle>
-            <Button disabled={!engine.found} onClick={() => setCreating(true)}><Plus className="h-4 w-4" />{tx("新建虚拟机", "New machine")}</Button>
+            <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={!engine.found} onClick={() => setImporting(true)}><PackageOpen className="h-4 w-4" />{tx("导入虚拟机", "Import")}</Button>
+            <Button disabled={!engine.found} onClick={() => setCreating(true)}><Plus className="h-4 w-4" />{tx("新建虚拟机", "New machine")}</Button></div>
+            {importing && <ImportDialog images={state.images} names={state.machines.map((machine) => machine.name)} onClose={() => setImporting(false)} onChanged={() => void refresh()} />}
           </div>
         </CardHeader>
         <CardContent>
@@ -233,8 +248,9 @@ export function DesktopVMLab({ onNavigate }: { onNavigate: (path: string) => voi
             <GuardNote autostart={state.clientAutostart} />
             <div className="grid gap-3 lg:grid-cols-2">
               {state.machines.map((machine) => (
-                <MachineCard key={machine.id} machine={machine} keyPath={state.keyPath} acting={acting} onConsole={(kind) => setConsole({ machine, kind })} onLog={() => setLogOf(machine)} onChanged={() => void refresh()} onNavigate={onNavigate}
+                <MachineCard key={machine.id} machine={machine} names={state.machines.map((other) => other.name)} lanAddresses={state.lanAddresses || []} keyPath={state.keyPath} acting={acting} onConsole={(kind) => setConsole({ machine, kind })} onLog={() => setLogOf(machine)} onChanged={() => void refresh()} onNavigate={onNavigate}
                   onPower={(action) => void run(`${machine.id}:${action}`, () => lab(`vms/${machine.id}/${action}`, { method: "POST" }))}
+                  onExport={(format) => void run(`${machine.id}:export`, () => lab(`vms/${machine.id}/export`, { method: "POST", body: JSON.stringify({ format }) }), tx("正在导出到「下载」文件夹", "Exporting to Downloads"))}
                   onEnroll={() => void run(`${machine.id}:enroll`, async () => lab(`vms/${machine.id}/enroll`, { method: "POST", body: JSON.stringify({ agentCommand: await agentInstallCommand() }) }), tx("正在安装 Agent", "Installing the Agent"))}
                   onDelete={async () => {
                     if (!await confirm(tx("删除虚拟机「{name}」？它的硬盘会一起删除，无法恢复。面板里对应的主机记录需要另外删除。", "Delete machine \"{name}\"? Its disk is deleted with it and cannot be recovered. Remove its host from the panel separately.", { name: machine.name }), { destructive: true, confirmLabel: tx("删除", "Delete"), requireText: machine.name })) return;
@@ -479,8 +495,8 @@ function EventLine({ machine }: { machine: LabMachine }) {
   return <p title={detail || undefined} className={cn("mt-0.5 truncate text-xs", warn ? "text-warning" : "text-muted-foreground")}>{text}{detail ? ` — ${detail}` : ""}</p>;
 }
 
-function MachineCard({ machine, keyPath, acting, onPower, onConsole, onLog, onChanged, onEnroll, onDelete, onNavigate }: {
-  machine: LabMachine; keyPath: string; acting: string; onPower: (action: string) => void; onConsole: (kind: "serial" | "ssh") => void; onLog: () => void; onChanged: () => void; onEnroll: () => void; onDelete: () => void; onNavigate: (path: string) => void;
+function MachineCard({ machine, names, lanAddresses, keyPath, acting, onPower, onConsole, onLog, onChanged, onEnroll, onExport, onDelete, onNavigate }: {
+  machine: LabMachine; names: string[]; lanAddresses: string[]; onExport: (format: string) => void; keyPath: string; acting: string; onPower: (action: string) => void; onConsole: (kind: "serial" | "ssh") => void; onLog: () => void; onChanged: () => void; onEnroll: () => void; onDelete: () => void; onNavigate: (path: string) => void;
 }) {
   const { tx } = useI18n();
   const { toast } = useToast();
@@ -489,6 +505,9 @@ function MachineCard({ machine, keyPath, acting, onPower, onConsole, onLog, onCh
   const statusText = { running: tx("运行中", "Running"), paused: tx("已暂停", "Paused"), stopped: tx("已关机", "Stopped") }[machine.status];
   const stopping = running && machine.want === "stopped";
   const [settings, setSettings] = useState(false);
+  const [cloning, setCloning] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const stopped = machine.status === "stopped";
   const sshCommand = machine.sshPort ? `ssh -i "${keyPath}" -p ${machine.sshPort} ${machine.username}@127.0.0.1` : "";
   const copySSH = () => void navigator.clipboard.writeText(sshCommand).then(() => toast(tx("已复制 SSH 命令", "SSH command copied"), tx("在 Windows 终端里粘贴即可登录", "Paste it into Windows Terminal to log in")), () => undefined);
   return (
@@ -506,10 +525,12 @@ function MachineCard({ machine, keyPath, acting, onPower, onConsole, onLog, onCh
         {tx("登录用户", "User")} {machine.username}{machine.password ? tx("（密钥或密码）", " (key or password)") : tx("（实验室密钥）", " (lab key)")}
         {running && machine.sshPort ? ` · SSH 127.0.0.1:${machine.sshPort}` : ""}
         {machine.accel ? ` · ${machine.accel === "whpx" ? tx("硬件加速", "accelerated") : tx("软件模拟", "emulated")}` : ""}
+        {machine.labIp ? ` · ${tx("内网", "lab network")} ${machine.labIp}${machine.labNetPending ? tx("（下次开机生效）", " (at next start)") : ""}` : ""}
       </p>
       <EventLine machine={machine} />
       <p className="mt-0.5 truncate text-xs text-muted-foreground">{machine.agent ? tx("已配置面板 Agent{panel}：开机完成后会出现在主机列表", "Panel Agent configured{panel}: it appears in the host list once booted", { panel: machine.panelName ? ` · ${machine.panelName}` : "" }) : tx("没有安装面板 Agent", "No panel Agent")}</p>
-      <Forwards machine={machine} onChanged={onChanged} />
+      <Usage machine={machine} />
+      <Forwards machine={machine} lanAddresses={lanAddresses} onChanged={onChanged} />
       <Snapshots machine={machine} onChanged={onChanged} />
       <div className="mt-3 flex flex-wrap gap-1.5">
         {machine.status === "stopped" && <Button size="sm" disabled={busy} onClick={() => onPower("start")}><Play className="h-3.5 w-3.5" />{tx("开机", "Start")}</Button>}
@@ -524,6 +545,14 @@ function MachineCard({ machine, keyPath, acting, onPower, onConsole, onLog, onCh
         {running && <Button size="sm" variant="outline" disabled={busy} onClick={onEnroll}>{machine.agent ? tx("重新接入面板", "Re-enroll") : tx("接入面板", "Join the panel")}</Button>}
         <Button size="sm" variant="ghost" disabled={busy} onClick={() => setSettings(true)}><SlidersHorizontal className="h-3.5 w-3.5" />{tx("设置", "Settings")}</Button>
         {settings && <SettingsDialog machine={machine} onClose={() => setSettings(false)} onChanged={onChanged} />}
+        <Button size="sm" variant="ghost" disabled={busy || !stopped} title={stopped ? undefined : tx("先关机才能克隆", "Shut it down to clone it")} onClick={() => setCloning(true)}><Copy className="h-3.5 w-3.5" />{tx("克隆", "Clone")}</Button>
+        {cloning && <CloneDialog machine={machine} names={names} onClose={() => setCloning(false)} onChanged={onChanged} />}
+        <Popover open={exporting} onOpenChange={setExporting} align="start" className="w-80"
+          trigger={<Button size="sm" variant="ghost" disabled={busy || !stopped} title={stopped ? undefined : tx("先关机才能导出", "Shut it down to export it")} onClick={() => setExporting((value) => !value)}><PackageOpen className="h-3.5 w-3.5" />{tx("导出", "Export")}</Button>}>
+          <MenuItem onSelect={() => { setExporting(false); onExport("lab"); }} hint={tx("一个 zip 文件，在其他电脑的实验室里导入，设置和端口转发都保留", "One zip another computer's lab imports, settings and forwards included")}>{tx("实验室导出包", "Lab package")}</MenuItem>
+          <MenuItem onSelect={() => { setExporting(false); onExport("qcow2"); }} hint={tx("压缩的 qcow2 硬盘，给 KVM、Proxmox、OpenStack 用", "A compressed qcow2 disk for KVM, Proxmox or OpenStack")}>{tx("qcow2 硬盘", "qcow2 disk")}</MenuItem>
+          <MenuItem onSelect={() => { setExporting(false); onExport("vmdk"); }} hint={tx("vmdk 硬盘，给 VMware 和 VirtualBox 用", "A vmdk disk for VMware or VirtualBox")}>{tx("vmdk 硬盘", "vmdk disk")}</MenuItem>
+        </Popover>
         <Button size="sm" variant="ghost" onClick={onLog}><ScrollText className="h-3.5 w-3.5" />{tx("运行日志", "Logs")}</Button>
         {machine.agent && <Button size="sm" variant="ghost" onClick={() => onNavigate("/hosts")}>{tx("在主机列表查看", "Open in Hosts")}</Button>}
       </div>
@@ -531,6 +560,163 @@ function MachineCard({ machine, keyPath, acting, onPower, onConsole, onLog, onCh
   );
 }
 
+
+// CloneDialog copies a stopped machine into a new one with its own identity.
+function CloneDialog({ machine, names, onClose, onChanged }: { machine: LabMachine; names: string[]; onClose: () => void; onChanged: () => void }) {
+  const { tx } = useI18n();
+  let suggestion = `${machine.name}-2`;
+  for (let index = 3; names.includes(suggestion); index++) suggestion = `${machine.name}-${index}`;
+  const [name, setName] = useState(suggestion.slice(0, 31));
+  const [agent, setAgent] = useState(machine.agent);
+  const [start, setStart] = useState(true);
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState("");
+  const field = "h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm";
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setWorking(true);
+    setError("");
+    try {
+      const agentCommand = agent ? await agentInstallCommand() : "";
+      await lab(`vms/${machine.id}/clone`, { method: "POST", body: JSON.stringify({ name: name.trim(), agentCommand, start: start || agent }) });
+      onChanged();
+      onClose();
+    } catch (failure) {
+      setError(labErrorText(failure instanceof Error ? failure.message : String(failure), tx));
+    } finally {
+      setWorking(false);
+    }
+  };
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{tx("克隆虚拟机：{name}", "Clone: {name}", { name: machine.name })}</DialogTitle>
+          <DialogDescription>{tx("复制这台虚拟机的硬盘（只复制和基础镜像不同的部分）。克隆出来的是一台新主机：第一次开机时断开网络，重新生成机器标识并清除原来的面板 Agent 身份，然后再联网；快照和端口转发不复制。", "Copies this machine's disk (only what differs from its image). The clone is a new host: its first start is without a network while it gets a new machine-id and loses the original's panel Agent identity, then it starts with its network. Snapshots and port forwards are not copied.")}</DialogDescription>
+        </DialogHeader>
+        <form className="space-y-3" onSubmit={(event) => void submit(event)}>
+          <label className="block space-y-1 text-sm"><span className="text-muted-foreground">{tx("新名称（也是主机名）", "New name (also the hostname)")}</span>
+            <input className={cn(field, "font-mono")} value={name} onChange={(event) => setName(event.target.value)} pattern="[a-z][a-z0-9-]{1,30}" required /></label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={agent} onChange={(event) => setAgent(event.target.checked)} />{tx("安装面板 Agent，作为新主机加入主机列表", "Install the panel Agent and join the host list as a new host")}</label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={start || agent} disabled={agent} onChange={(event) => setStart(event.target.checked)} />{tx("完成后开机", "Start it when done")}</label>
+          {error && <p className="rounded-lg border border-destructive/30 bg-destructive/5 p-2 text-sm text-destructive">{error}</p>}
+          <div className="flex justify-end gap-2 pt-1">
+            <Button type="button" variant="outline" onClick={onClose}>{tx("取消", "Cancel")}</Button>
+            <Button type="submit" disabled={working}>{working && <Loader2 className="h-4 w-4 animate-spin" />}{tx("克隆", "Clone")}</Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+type LabExportFile = { path: string; name: string; sizeMb: number; modTime: string };
+
+// ImportDialog makes a machine from an exported zip, or around a disk made by
+// VMware, Hyper-V, VirtualBox or KVM.
+function ImportDialog({ images, names, onClose, onChanged }: { images: LabImage[]; names: string[]; onClose: () => void; onChanged: () => void }) {
+  const { tx } = useI18n();
+  const [files, setFiles] = useState<LabExportFile[]>([]);
+  const [path, setPath] = useState("");
+  const [name, setName] = useState("");
+  const [newIdentity, setNewIdentity] = useState(false);
+  const [agent, setAgent] = useState(true);
+  const [start, setStart] = useState(true);
+  const [imageId, setImageId] = useState(images[0]?.id || "ubuntu-24.04");
+  const [cpus, setCpus] = useState(2);
+  const [memoryMb, setMemoryMb] = useState(2048);
+  const [labNetwork, setLabNetwork] = useState(false);
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState("");
+  const field = "h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm";
+  const foreign = /\.(vmdk|vhdx?|vdi|qcow2|img|raw|ova)"?\s*$/i.test(path.trim());
+  const choose = (file: LabExportFile) => {
+    setPath(file.path);
+    const taken = names.includes(file.name);
+    setName(taken ? `${file.name}-2`.slice(0, 31) : file.name);
+    setNewIdentity(taken);
+  };
+  useEffect(() => {
+    void lab<{ files: LabExportFile[] }>("imports").then((answer) => {
+      setFiles(answer.files || []);
+      const first = answer.files?.[0];
+      if (first) choose(first);
+    }, () => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setWorking(true);
+    setError("");
+    try {
+      const agentCommand = (foreign || newIdentity) && agent ? await agentInstallCommand() : "";
+      const disk = foreign ? { imageId, cpus, memoryMb, labNetwork } : {};
+      await lab("imports", { method: "POST", body: JSON.stringify({ path: path.trim(), name: name.trim(), newIdentity: foreign || newIdentity, agentCommand, start: start || Boolean(agentCommand), ...disk }) });
+      onChanged();
+      onClose();
+    } catch (failure) {
+      setError(labErrorText(failure instanceof Error ? failure.message : String(failure), tx));
+    } finally {
+      setWorking(false);
+    }
+  };
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent className="max-w-xl">
+        <DialogHeader>
+          <DialogTitle>{tx("导入虚拟机", "Import a machine")}</DialogTitle>
+          <DialogDescription>{tx("导入实验室导出的虚拟机文件（ServerPanel-VM-….zip），或其他软件的虚拟硬盘：VMware 的 vmdk / ova、Hyper-V 的 vhd / vhdx、VirtualBox 的 vdi、KVM 的 qcow2 / raw。", "Imports a machine file the lab exported (ServerPanel-VM-….zip), or another program's disk: VMware vmdk / ova, Hyper-V vhd / vhdx, VirtualBox vdi, KVM qcow2 / raw.")}</DialogDescription>
+        </DialogHeader>
+        <form className="space-y-3" onSubmit={(event) => void submit(event)}>
+          {files.length > 0 && (
+            <div className="space-y-1 text-sm">
+              <span className="text-muted-foreground">{tx("在「下载」和桌面里找到的文件", "Found in Downloads and on the desktop")}</span>
+              <div className="max-h-36 space-y-1 overflow-auto">
+                {files.map((file) => (
+                  <button type="button" key={file.path} onClick={() => choose(file)} className={cn("flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left text-xs", file.path === path ? "border-primary bg-primary/5" : "hover:bg-muted")}>
+                    <span className="min-w-0 truncate font-mono">{file.path}</span><span className="num shrink-0 text-muted-foreground">{file.name} · {gb(file.sizeMb)}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          <label className="block space-y-1 text-sm"><span className="text-muted-foreground">{tx("文件的完整路径", "Full path of the file")}</span>
+            <input className={cn(field, "font-mono")} value={path} onChange={(event) => setPath(event.target.value)} placeholder="D:\Downloads\ServerPanel-VM-web.zip" required /></label>
+          <label className="block space-y-1 text-sm"><span className="text-muted-foreground">{foreign ? tx("名称（留空则用文件名）", "Name (empty uses the file name)") : tx("名称（留空则用文件里的名称）", "Name (empty keeps the one in the file)")}</span>
+            <input className={cn(field, "font-mono")} value={name} onChange={(event) => setName(event.target.value)} pattern="[a-z][a-z0-9-]{1,30}" /></label>
+          {foreign && (
+            <>
+              <div className="grid grid-cols-3 gap-2">
+                <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("硬盘上的系统", "System on the disk")}</span>
+                  <select className={field} value={imageId} onChange={(event) => setImageId(event.target.value)}>
+                    {images.map((image) => <option key={image.id} value={image.id}>{image.family === "rhel" ? tx("{n} 系（RHEL）", "{n} family (RHEL)", { n: image.name }) : `${image.name} ${image.version}`}</option>)}
+                  </select></label>
+                <label className="space-y-1 text-sm"><span className="text-muted-foreground">CPU</span>
+                  <input className={field} type="number" min={1} value={cpus} onChange={(event) => setCpus(Number(event.target.value))} required /></label>
+                <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("内存 MB", "Memory MB")}</span>
+                  <input className={field} type="number" min={512} step={256} value={memoryMb} onChange={(event) => setMemoryMb(Number(event.target.value))} required /></label>
+              </div>
+              <p className="rounded-lg border bg-muted/40 p-2 text-xs text-muted-foreground">{tx("硬盘会转换成 qcow2 存进实验室，原文件不变。系统里装了 cloud-init（云镜像都有）时，实验室的登录密钥和面板 Agent 会自动生效；没有时可以用串口控制台和硬盘里原来的账号登录。", "The disk is converted to qcow2 in the lab; the original file is left as it is. With cloud-init inside (cloud images have it) the lab's login key and the panel Agent take effect; without it, sign in on the serial console with the disk's own accounts.")}</p>
+              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={agent} onChange={(event) => setAgent(event.target.checked)} />{tx("安装面板 Agent，加入主机列表（需要 cloud-init）", "Install the panel Agent and join the host list (needs cloud-init)")}</label>
+              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={labNetwork} onChange={(event) => setLabNetwork(event.target.checked)} />{tx("加入实验室内网", "Join the lab network")}</label>
+            </>
+          )}
+          {!foreign && <div className="space-y-1.5 text-sm">
+            <label className="flex items-start gap-2"><input type="radio" className="mt-1" checked={!newIdentity} onChange={() => setNewIdentity(false)} /><span>{tx("迁移过来：还是同一台主机，面板 Agent 保持不变（不要同时运行原来那台）", "Moved here: the same host, its panel Agent unchanged (do not run the original at the same time)")}</span></label>
+            <label className="flex items-start gap-2"><input type="radio" className="mt-1" checked={newIdentity} onChange={() => setNewIdentity(true)} /><span>{tx("作为新机器：重新生成机器标识，清除原来的 Agent 身份", "As a new machine: a new machine-id, the original's Agent identity removed")}</span></label>
+          </div>}
+          {!foreign && newIdentity && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={agent} onChange={(event) => setAgent(event.target.checked)} />{tx("安装面板 Agent，作为新主机加入主机列表", "Install the panel Agent and join the host list as a new host")}</label>}
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={start || ((foreign || newIdentity) && agent)} disabled={(foreign || newIdentity) && agent} onChange={(event) => setStart(event.target.checked)} />{tx("完成后开机", "Start it when done")}</label>
+          {error && <p className="rounded-lg border border-destructive/30 bg-destructive/5 p-2 text-sm text-destructive">{error}</p>}
+          <div className="flex justify-end gap-2 pt-1">
+            <Button type="button" variant="outline" onClick={onClose}>{tx("取消", "Cancel")}</Button>
+            <Button type="submit" disabled={working || !path.trim()}>{working && <Loader2 className="h-4 w-4 animate-spin" />}{tx("导入", "Import")}</Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
 // SettingsDialog changes a machine after it was made.
 function SettingsDialog({ machine, onClose, onChanged }: { machine: LabMachine; onClose: () => void; onChanged: () => void }) {
   const { tx } = useI18n();
@@ -540,20 +726,35 @@ function SettingsDialog({ machine, onClose, onChanged }: { machine: LabMachine; 
   const [cpus, setCpus] = useState(String(machine.cpus));
   const [memory, setMemory] = useState(String(machine.memoryMb));
   const [disk, setDisk] = useState(String(machine.diskGb));
+  const [autostart, setAutostart] = useState(Boolean(machine.autostart));
   const [password, setPassword] = useState("");
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
   const field = "h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm";
+  const toggleNetwork = async () => {
+    setWorking(true);
+    setError("");
+    try {
+      await lab(`vms/${machine.id}/labnet`, { method: "POST", body: JSON.stringify({ on: !machine.labIp }) });
+      onChanged();
+      onClose();
+    } catch (failure) {
+      setError(labErrorText(failure instanceof Error ? failure.message : String(failure), tx));
+    } finally {
+      setWorking(false);
+    }
+  };
   const save = async (event: FormEvent) => {
     event.preventDefault();
     setWorking(true);
     setError("");
     try {
-      const changes: Record<string, string | number> = {};
+      const changes: Record<string, string | number | boolean> = {};
       if (name.trim() !== machine.name) changes.name = name.trim();
       if (Number(cpus) !== machine.cpus) changes.cpus = Number(cpus);
       if (Number(memory) !== machine.memoryMb) changes.memoryMb = Number(memory);
       if (Number(disk) !== machine.diskGb) changes.diskGb = Number(disk);
+      if (autostart !== Boolean(machine.autostart)) changes.autostart = autostart;
       if (Object.keys(changes).length > 0) {
         const answer = await lab<{ notes?: string[] }>(`vms/${machine.id}/config`, { method: "POST", body: JSON.stringify(changes) });
         if (answer.notes?.length) toast(tx("已保存", "Saved"), answer.notes.join("; "));
@@ -588,6 +789,11 @@ function SettingsDialog({ machine, onClose, onChanged }: { machine: LabMachine; 
           </div>
           <label className="block space-y-1 text-sm"><span className="text-muted-foreground">{machine.password ? tx("新密码（留空则不改）", "New password (leave empty to keep)") : tx("设置登录密码（留空则只用密钥登录）", "Set a login password (leave empty to keep key-only logins)")}</span>
             <input className={field} type="text" autoComplete="new-password" minLength={8} maxLength={128} value={password} onChange={(event) => setPassword(event.target.value)} disabled={!running} placeholder={running ? "" : tx("开机后才能修改密码", "Start the machine to change it")} /></label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={autostart} onChange={(event) => setAutostart(event.target.checked)} />{tx("电脑开机后自动启动（需要客户端随 Windows 启动）", "Start when the computer starts (the client must start with Windows)")}</label>
+          <div className="flex items-center justify-between gap-3 rounded-lg border p-2.5 text-sm">
+            <span className="min-w-0"><span className="font-medium">{tx("实验室内网", "Lab network")}</span> <span className="text-muted-foreground">{machine.labIp ? tx("已加入，地址 {ip}", "joined at {ip}", { ip: machine.labIp }) : tx("未加入；加入后和其他虚拟机用固定地址互通", "not joined; joined machines reach each other at fixed addresses")}{running ? tx("（运行中会重启一次）", " (restarts it once)") : ""}</span></span>
+            <Button type="button" size="sm" variant="outline" disabled={working} onClick={() => void toggleNetwork()}>{machine.labIp ? tx("退出", "Leave") : tx("加入", "Join")}</Button>
+          </div>
           {error && <p className="rounded-lg border border-destructive/30 bg-destructive/5 p-2 text-sm text-destructive">{error}</p>}
           <div className="flex justify-end gap-2 pt-1">
             <Button type="button" variant="outline" onClick={onClose}>{tx("取消", "Cancel")}</Button>
@@ -659,11 +865,23 @@ function CreateDialog({ state, onClose, onCreated }: { state: LabState; onClose:
   const [password, setPassword] = useState(newPassword);
   const [agent, setAgent] = useState(true);
   const [start, setStart] = useState(true);
+  const [labNetwork, setLabNetwork] = useState(true);
+  const [autostart, setAutostart] = useState(false);
+  // Several machines at once are named name-1, name-2…; the K8s preset
+  // makes the three a highly available cluster needs.
+  const [count, setCount] = useState(1);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const image = state.images.find((item) => item.id === imageId);
   const maxMemory = Math.max(512, engine.memoryMb - 1024);
-  const memoryTight = memoryMb > engine.freeMb - 512;
+  const memoryTight = memoryMb * count > engine.freeMb - 512;
+  const machineNames = count === 1 ? [name.trim()] : Array.from({ length: count }, (_, index) => `${name.trim()}-${index + 1}`);
+  const clash = machineNames.find((item) => names.has(item));
+  const k8sPreset = () => {
+    let base = "k8s";
+    for (let index = 2; Array.from({ length: 3 }, (_, at) => `${base}-${at + 1}`).some((item) => names.has(item)); index++) base = `k8s${index}`;
+    setName(base); setCount(3); setCpus(Math.min(2, engine.cpus)); setMemoryMb(2048); setDiskGb(Math.max(20, image?.minDiskGb || 0)); setLabNetwork(true); setAgent(true); setStart(true);
+  };
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -671,8 +889,11 @@ function CreateDialog({ state, onClose, onCreated }: { state: LabState; onClose:
     setError("");
     try {
       const agentCommand = agent ? await agentInstallCommand() : "";
-      await lab("vms", { method: "POST", body: JSON.stringify({ name: name.trim(), imageId, cpus, memoryMb, diskGb, username: username.trim(), password, agentCommand, start }) });
-      toast(tx("已开始创建", "Creating"), tx("{name}：{what}", "{name}: {what}", { name, what: image?.cached ? tx("正在准备硬盘", "preparing the disk") : tx("先下载镜像", "downloading the image first") }));
+      for (const machineName of machineNames) {
+        await lab("vms", { method: "POST", body: JSON.stringify({ name: machineName, imageId, cpus, memoryMb, diskGb, username: username.trim(), password, agentCommand, start, labNetwork, autostart }) });
+      }
+      if (count === 3 && labNetwork && agent) toast(tx("K8s 实验集群的 3 台虚拟机正在创建", "Creating the 3 machines of a K8s lab cluster"), tx("它们出现在面板主机列表后：在面板 K8s 页给 {a} 安装 K3s 并接入，再到集群设置的「高可用」里填虚拟 IP 10.88.0.100，加入 {b} 和 {c}。", "Once they are in the panel's host list: on the panel's K8s page install K3s on {a} and add it, then under High availability in its settings use the virtual IP 10.88.0.100 and add {b} and {c}.", { a: machineNames[0], b: machineNames[1], c: machineNames[2] }));
+      else toast(tx("已开始创建", "Creating"), tx("{name}：{what}", "{name}: {what}", { name, what: image?.cached ? tx("正在准备硬盘", "preparing the disk") : tx("先下载镜像", "downloading the image first") }));
       onCreated();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
@@ -690,9 +911,18 @@ function CreateDialog({ state, onClose, onCreated }: { state: LabState; onClose:
           <DialogDescription>{tx("在这台电脑上运行，最小化安装、没有图形界面。硬盘保存在 {root}（剩余 {free}），可在「存放位置」里更改。", "Runs on this computer: a minimal install with no desktop. Its disk is kept in {root} ({free} free); change it under Stored in.", { root: state.root, free: gb(engine.diskFreeMb) })}</DialogDescription>
         </DialogHeader>
         <form className="space-y-3" onSubmit={(event) => void submit(event)}>
+          <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/50 px-3 py-2 text-xs">
+            <Server className="h-3.5 w-3.5 text-muted-foreground" />
+            <span className="text-muted-foreground">{tx("要练习 K8s 高可用？一次建 3 台加入内网、接入面板的虚拟机。", "Practising K8s high availability? Make three machines on the lab network, joined to the panel, at once.")}</span>
+            <Button type="button" size="sm" variant="outline" className="ml-auto h-7" onClick={k8sPreset}>{tx("K8s 实验集群（3 台）", "K8s lab cluster (3)")}</Button>
+          </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("名称（也是主机名）", "Name (also the host name)")}</span>
-              <input className={field} value={name} onChange={(event) => setName(event.target.value.toLowerCase())} pattern="[a-z][a-z0-9-]{1,30}" required /></label>
+              <span className="flex gap-1.5"><input className={field} value={name} onChange={(event) => setName(event.target.value.toLowerCase())} pattern="[a-z][a-z0-9-]{1,28}" required />
+                <select className={cn(field, "w-20 shrink-0")} value={count} onChange={(event) => setCount(Number(event.target.value))} aria-label={tx("数量", "How many")} title={tx("数量", "How many")}>
+                  {[1, 2, 3, 4, 5].map((value) => <option key={value} value={value}>× {value}</option>)}
+                </select></span>
+              {count > 1 && <span className={cn("block text-xs", clash ? "text-destructive" : "text-muted-foreground")}>{clash ? tx("已有名为 {name} 的虚拟机", "A machine named {name} exists", { name: clash }) : machineNames.join("、")}</span>}</label>
             <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("系统镜像", "Image")}</span>
               <select className={field} value={imageId} onChange={(event) => { setImageId(event.target.value); const next = state.images.find((item) => item.id === event.target.value); if (next && diskGb < next.minDiskGb) setDiskGb(next.minDiskGb); }}>
                 {state.images.map((item) => <option key={item.id} value={item.id}>{item.name} {item.version}{item.cached ? "" : tx("（需下载约 {s}）", " (download about {s})", { s: gb(item.sizeMb) })}</option>)}
@@ -714,13 +944,16 @@ function CreateDialog({ state, onClose, onCreated }: { state: LabState; onClose:
               <Button type="button" variant="outline" size="icon" className="h-9 w-9 shrink-0" title={tx("重新生成", "Generate another")} aria-label={tx("重新生成", "Generate another")} onClick={() => setPassword(newPassword())}><RefreshCw className="h-4 w-4" /></Button></span></label>
           <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={agent} onChange={(event) => setAgent(event.target.checked)} />
             <span>{tx("安装面板 Agent 并自动接入面板（推荐）：开机后出现在主机列表，监控、终端、文件、Docker、K8s 等模块都能直接用。", "Install the panel's Agent and join the panel (recommended): it appears in the host list, and monitoring, terminal, files, Docker, K8s and the rest work on it.")}</span></label>
+          <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={labNetwork} onChange={(event) => setLabNetwork(event.target.checked)} />
+            <span>{tx("加入实验室内网：虚拟机之间用固定地址 10.88.0.x 互通（搭集群需要）", "Join the lab network: machines reach each other at fixed 10.88.0.x addresses (needed for clusters)")}</span></label>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={start} onChange={(event) => setStart(event.target.checked)} />{tx("创建后立即开机", "Start once created")}</label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={autostart} onChange={(event) => setAutostart(event.target.checked)} />{tx("电脑开机后自动启动这台虚拟机（需要客户端随 Windows 启动）", "Start this machine when the computer starts (the client must start with Windows)")}</label>
           {memoryTight && <p className="flex items-center gap-1.5 text-xs text-warning"><AlertTriangle className="h-3.5 w-3.5" />{tx("这台电脑当前可用内存不多，开机后 Windows 可能变慢。", "This computer has little free memory now; Windows may slow down once it starts.")}</p>}
           {!engine.whpx && <p className="flex items-center gap-1.5 text-xs text-warning"><AlertTriangle className="h-3.5 w-3.5" />{tx("硬件加速未开启：首次开机可能需要 5 到 10 分钟。", "Without hardware acceleration the first boot can take 5 to 10 minutes.")}</p>}
           {error && <p className="rounded-lg border border-destructive/30 bg-destructive/5 p-2 text-sm text-destructive">{error}</p>}
           <div className="flex justify-end gap-2 pt-1">
             <Button type="button" variant="outline" onClick={onClose}>{tx("取消", "Cancel")}</Button>
-            <Button type="submit" disabled={submitting || !imageId}>{submitting && <Loader2 className="h-4 w-4 animate-spin" />}{tx("创建", "Create")}</Button>
+            <Button type="submit" disabled={submitting || !imageId || Boolean(clash)}>{submitting && <Loader2 className="h-4 w-4 animate-spin" />}{count > 1 ? tx("创建 {n} 台", "Create {n}", { n: count }) : tx("创建", "Create")}</Button>
           </div>
         </form>
       </DialogContent>
@@ -834,7 +1067,79 @@ function LogDialog({ machine, onClose }: { machine: LabMachine; onClose: () => v
 
 // Forwards lists and edits a machine's port forwards: a port on this
 // computer that reaches a port inside the machine, at once while it runs.
-function Forwards({ machine, onChanged }: { machine: LabMachine; onChanged: () => void }) {
+
+function rate(bytesPerSecond: number) {
+  if (bytesPerSecond >= 1 << 20) return `${(bytesPerSecond / (1 << 20)).toFixed(1)} MB/s`;
+  if (bytesPerSecond >= 1 << 10) return `${(bytesPerSecond / (1 << 10)).toFixed(0)} KB/s`;
+  return `${Math.round(bytesPerSecond)} B/s`;
+}
+
+function Meter({ label, value, percent, title }: { label: string; value: string; percent?: number; title?: string }) {
+  const level = percent === undefined ? "" : percent >= 90 ? "bg-destructive" : percent >= 75 ? "bg-warning" : "bg-primary";
+  return (
+    <div className="min-w-0 space-y-1" title={title}>
+      <div className="flex items-baseline justify-between gap-1 text-[11px]"><span className="text-muted-foreground">{label}</span><span className="num truncate font-medium">{value}</span></div>
+      <div className="h-1 rounded-full bg-muted">{percent !== undefined && <div className={cn("h-1 rounded-full", level)} style={{ width: `${Math.max(2, Math.min(100, percent))}%` }} />}</div>
+    </div>
+  );
+}
+
+// Sparkline draws one series over the last minutes; max fixes the top (100
+// for percentages) or follows the data.
+function Sparkline({ values, max, label, current }: { values: number[]; max?: number; label: string; current: string }) {
+  const width = 240;
+  const height = 40;
+  const top = max ?? Math.max(1, ...values) * 1.15;
+  const points = values.map((value, index) => `${values.length === 1 ? width : (index / (values.length - 1)) * width},${height - (Math.min(value, top) / top) * height}`).join(" ");
+  return (
+    <div className="space-y-0.5">
+      <div className="flex items-baseline justify-between text-[11px]"><span className="text-muted-foreground">{label}</span><span className="num font-medium">{current}</span></div>
+      <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" className="h-10 w-full rounded bg-muted/40" role="img" aria-label={label}>
+        {values.length > 1 && <polygon points={`0,${height} ${points} ${width},${height}`} className="fill-primary/15" />}
+        {values.length > 0 && <polyline points={points} fill="none" className="stroke-primary" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />}
+      </svg>
+    </div>
+  );
+}
+
+// Usage shows what a running machine uses now, and its last minutes on demand.
+function Usage({ machine }: { machine: LabMachine }) {
+  const { tx } = useI18n();
+  const [open, setOpen] = useState(false);
+  const [samples, setSamples] = useState<LabSample[]>([]);
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    const load = () => void lab<{ samples: LabSample[] }>(`vms/${machine.id}/stats`).then((answer) => { if (alive) setSamples(answer.samples || []); }, () => undefined);
+    load();
+    const timer = window.setInterval(load, 10_000);
+    return () => { alive = false; window.clearInterval(timer); };
+  }, [open, machine.id]);
+  const stats = machine.stats;
+  if (machine.status !== "running") return null;
+  if (!stats) return <p className="mt-2 text-[11px] text-muted-foreground">{tx("正在采集资源使用情况…", "Measuring its use…")}</p>;
+  const memory = stats.memTotalMb ? `${gb(stats.memUsedMb || 0)} / ${gb(stats.memTotalMb)}` : gb(stats.hostMb || 0);
+  return (
+    <div className="mt-2 rounded-lg border bg-muted/20 p-2">
+      <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 sm:grid-cols-4">
+        <Meter label="CPU" value={`${stats.cpu.toFixed(0)}%`} percent={stats.cpu} title={tx("占这台虚拟机全部 {n} 个 CPU 的比例", "Share of all {n} of its CPUs", { n: machine.cpus })} />
+        <Meter label={tx("内存", "Memory")} value={memory} percent={stats.memTotalMb ? ((stats.memUsedMb || 0) / stats.memTotalMb) * 100 : undefined}
+          title={stats.memTotalMb ? tx("虚拟机系统里已用的内存；占用这台电脑 {host}", "Used inside; takes {host} of this computer", { host: gb(stats.hostMb || 0) }) : tx("占用这台电脑的内存（重启虚拟机后可显示系统内的使用量）", "Taken from this computer (restart it to see the use inside)")} />
+        <Meter label={tx("硬盘", "Disk")} value={stats.diskTotalMb ? `${gb(stats.diskUsedMb || 0)} / ${gb(stats.diskTotalMb)}` : "—"} percent={stats.diskTotalMb ? ((stats.diskUsedMb || 0) / stats.diskTotalMb) * 100 : undefined} title={tx("根分区的使用量", "Use of the root filesystem")} />
+        <Meter label={tx("网络", "Network")} value={stats.hasNet ? `↓${rate(stats.rxBps)} ↑${rate(stats.txBps)}` : "—"} />
+      </div>
+      <button type="button" className="mt-1.5 text-[11px] text-primary hover:underline" onClick={() => setOpen(!open)}>{open ? tx("收起趋势", "Hide trends") : tx("查看最近 15 分钟趋势", "Last 15 minutes")}</button>
+      {open && (
+        <div className="mt-1.5 grid gap-2 sm:grid-cols-3">
+          <Sparkline label="CPU %" values={samples.map((sample) => sample.cpu)} max={100} current={`${stats.cpu.toFixed(0)}%`} />
+          <Sparkline label={tx("内存", "Memory")} values={samples.map((sample) => sample.memTotalMb ? sample.memUsedMb || 0 : sample.hostMb || 0)} max={stats.memTotalMb || undefined} current={memory} />
+          <Sparkline label={tx("网络（收+发）", "Network (in+out)")} values={samples.map((sample) => sample.rxBps + sample.txBps)} current={stats.hasNet ? rate(stats.rxBps + stats.txBps) : "—"} />
+        </div>
+      )}
+    </div>
+  );
+}
+function Forwards({ machine, lanAddresses, onChanged }: { machine: LabMachine; lanAddresses: string[]; onChanged: () => void }) {
   const { tx } = useI18n();
   const { toast } = useToast();
   const [adding, setAdding] = useState(false);
@@ -870,7 +1175,7 @@ function Forwards({ machine, onChanged }: { machine: LabMachine; onChanged: () =
     <div className="mt-2 space-y-1">
       {forwards.map((forward) => (
         <p key={`${forward.proto}:${forward.hostPort}`} className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <span className="num truncate">{forward.lan ? tx("局域网", "LAN") : "127.0.0.1"}:{forward.hostPort} → {tx("虚拟机", "machine")} {forward.guestPort}/{forward.proto}</span>
+          <span className="num truncate">{forward.lan ? (lanAddresses[0] || tx("局域网", "LAN")) : "127.0.0.1"}:{forward.hostPort} → {tx("虚拟机", "machine")} {forward.guestPort}/{forward.proto}</span>
           {forward.proto === "tcp" && machine.status === "running" && <a className="text-primary hover:underline" href={`http://127.0.0.1:${forward.hostPort}`} target="_blank" rel="noreferrer">{tx("打开", "Open")}</a>}
           <button type="button" className="ml-auto text-muted-foreground hover:text-destructive" title={tx("删除转发", "Remove forward")} aria-label={tx("删除转发", "Remove forward")} disabled={working}
             onClick={() => void act(() => lab(`vms/${machine.id}/forwards/${forward.proto}/${forward.hostPort}`, { method: "DELETE" }))}><X className="h-3.5 w-3.5" /></button>

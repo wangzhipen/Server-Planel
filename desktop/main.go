@@ -240,6 +240,24 @@ func (a *App) run(background bool, args []string) {
 		return nil
 	}
 	go theLab().watch()
+	go theLab().reportLoop(func() []*Gateway {
+		found := make(chan []*Gateway, 1)
+		ui(func() {
+			list := []*Gateway{}
+			for index := range a.config.Panels {
+				if gateway, err := a.gatewayFor(&a.config.Panels[index]); err == nil {
+					list = append(list, gateway)
+				}
+			}
+			found <- list
+		})
+		select {
+		case list := <-found:
+			return list
+		case <-time.After(10 * time.Second):
+			return nil
+		}
+	})
 	a.watchAway()
 	a.scheduleJumpList()
 	go cleanEdits()
