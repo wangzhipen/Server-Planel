@@ -1,5 +1,13 @@
 [
   {
+    "release": 367,
+    "date": "2026-11-11",
+    "items": [
+      {"area":"panel","zh":"修复：虚拟机实验室从面板下载 QEMU 时被拒绝，改用了需要管理员确认的官方安装包；现在直接从面板下载并解压","en":"Fixed: the VM lab's QEMU download from the panel was refused and it fell back to the official installer, which needs administrator approval; it now downloads from the panel and unpacks"},
+      {"area":"panel","zh":"场景对话框建议的名称前缀会避开面板里已有的主机名；新建场景时不会把面板里同名的旧主机当成新虚拟机","en":"The scenario dialog suggests a name prefix no panel host uses, and a new scenario never takes an older panel host with the same name for one of its machines"}
+    ]
+  },
+  {
     "release": 366,
     "date": "2026-11-11",
     "items": [
