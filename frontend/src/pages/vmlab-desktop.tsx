@@ -1393,7 +1393,7 @@ function EventsPanel({ machine }: { machine: LabMachine }) {
   const entries = [...(machine.history || [])].reverse();
   const actionWords: Record<string, [string, string]> = {
     start: ["开机", "Started"], shutdown: ["关机", "Shut down"], reboot: ["重启", "Restarted"], pause: ["暂停", "Paused"], resume: ["继续运行", "Resumed"], poweroff: ["强制断电", "Powered off"],
-    snapshot: ["拍快照", "Snapshot taken"], revert: ["回滚到快照", "Went back to a snapshot"],
+    snapshot: ["拍快照", "Snapshot taken"], revert: ["回滚到快照", "Went back to a snapshot"], settings: ["修改设置", "Settings changed"],
   };
   const eventWords: Record<string, [string, string]> = {
     restored: ["电脑重启后自动恢复运行", "Started again after the computer restarted"], "guest-shutdown": ["在系统内执行了关机", "Shut down from inside"],
@@ -1536,7 +1536,7 @@ function CreateWizard({ state, onClose, onCreated }: { state: LabState; onClose:
                 <button key={item.key} type="button" disabled={item.cpus > engine.cpus || item.memoryMb > maxMemory} onClick={() => set({ cpus: item.cpus, memoryMb: item.memoryMb, diskGb: Math.max(item.diskGb, image?.minDiskGb || 0) })}
                   className={cn("rounded-xl border p-3 text-left text-sm disabled:opacity-40", preset === item.key ? "border-primary bg-primary/5" : "hover:bg-muted")}>
                   <span className="block font-medium">{tx(item.zh, item.en)}</span>
-                  <span className="num block text-xs text-muted-foreground">{item.cpus}C · {gb(item.memoryMb)} · {item.diskGb} GB</span>
+                  <span className="num block text-xs text-muted-foreground [&>span]:whitespace-nowrap"><span>{item.cpus}C</span> · <span>{gb(item.memoryMb)}</span> · <span>{item.diskGb} GB</span></span>
                 </button>
               ))}
               <div className={cn("rounded-xl border p-3 text-sm", preset === "custom" && "border-primary bg-primary/5")}><span className="block font-medium">{tx("自定义", "Custom")}</span><span className="block text-xs text-muted-foreground">{tx("在下面修改", "Change below")}</span></div>

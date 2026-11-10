@@ -29,6 +29,10 @@ import (
 // createOverlay makes the machine's disk: a qcow2 file that reads the base
 // image and keeps only what the machine writes, grown to the chosen size.
 func createOverlay(ctx context.Context, system, base, disk string, sizeGB int) error {
+	// qemu reads a relative backing path from the disk's own folder.
+	if absolute, err := filepath.Abs(base); err == nil {
+		base = absolute
+	}
 	command := exec.CommandContext(ctx, qemuImgFor(system), "create", "-f", "qcow2", "-F", "qcow2", "-b", base, disk, strconv.Itoa(sizeGB)+"G")
 	command.SysProcAttr = hiddenProcess()
 	if output, err := command.CombinedOutput(); err != nil {

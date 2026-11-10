@@ -306,6 +306,7 @@ func (g *Gateway) serveLab(writer http.ResponseWriter, request *http.Request) {
 			labError(writer, err)
 			return
 		}
+		lab.rememberAction(parts[1], "settings", nil)
 		writeLabJSON(writer, http.StatusOK, map[string]any{"ok": true, "notes": notes})
 	case len(parts) == 3 && parts[0] == "vms" && parts[2] == "password" && method == http.MethodPost:
 		var body struct {

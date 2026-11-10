@@ -173,7 +173,9 @@ export function ConsoleDock({ tabs, active, onActive, onClose, onCloseAll, class
   const shown = tabs.find((tab) => tab.key === active) || tabs[0];
   const label = (value: ConsoleStatus | undefined) => ({ open: tx("已连接", "Connected"), closed: tx("已断开", "Closed"), failed: tx("连接失败", "Failed"), connecting: tx("连接中", "Connecting") })[value || "connecting"];
   return (
-    <section aria-label={tx("控制台", "Consoles")} className={cn("flex flex-col rounded-xl border bg-card p-2", expanded ? "fixed inset-2 z-50 shadow-elev3" : "h-[min(70vh,560px)]", className)}>
+    <section aria-label={tx("控制台", "Consoles")} className={cn("flex flex-col rounded-xl border bg-card p-2", expanded ? "fixed inset-x-2 bottom-2 z-50 bg-background shadow-elev3" : "h-[min(70vh,560px)]", className)}
+      // Below the client's title bar, which stays usable while expanded.
+      style={expanded ? { top: "calc(var(--panel-viewport-top, 0px) + 0.5rem)" } : undefined}>
       <div className="flex items-center gap-1 overflow-x-auto pb-2">
         {tabs.map((tab) => (
           <div key={tab.key} className={cn("flex shrink-0 items-center gap-1.5 rounded-lg border px-2 py-1 text-xs", tab.key === shown.key ? "border-primary/40 bg-primary/10" : "hover:bg-muted")}>

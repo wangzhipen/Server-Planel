@@ -358,8 +358,14 @@ func finishPart(partial, target string, digest hash.Hash, sum string, size int64
 }
 
 // imagePath is where a downloaded base image lives.
+// imagePath is absolute: disks name their base image by this path, and qemu
+// reads a relative one from the disk's own folder.
 func (l *Lab) imagePath(image labImage) string {
-	return filepath.Join(l.storage(), "images", image.File)
+	path := filepath.Join(l.storage(), "images", image.File)
+	if absolute, err := filepath.Abs(path); err == nil {
+		return absolute
+	}
+	return path
 }
 
 // publishedSum reads the image's checksum from its project.

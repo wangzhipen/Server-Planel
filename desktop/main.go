@@ -118,6 +118,13 @@ func main() {
 	debugPort := flag.Int("debug-port", 0, "expose the WebViews on this DevTools port")
 	flag.Parse()
 	dataDirVal = *dataFlag
+	if dataDirVal != "" {
+		// Absolute, so disks that name their base image by path still find
+		// it: qemu reads a relative backing path from the disk's own folder.
+		if folder, err := filepath.Abs(dataDirVal); err == nil {
+			dataDirVal = folder
+		}
+	}
 	debugPortVal = *debugPort
 
 	procSetProcessDpiContext.Call(^uintptr(3)) // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
