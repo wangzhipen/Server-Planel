@@ -14,6 +14,7 @@ import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { base, gb, lab, labErrorText, type LabDrive, type LabImage, type LabJob, type LabMachine, type LabSample, type LabSnapshot, type LabState, type LabTemplate, type LabWarning } from "@/pages/vmlab-desktop-shared";
 import { IdleSetting, LabNetworkOverview, ScenariosPanel } from "@/pages/vmlab-desktop-e3";
+import { LabGuide } from "@/pages/vmlab-desktop-guide";
 import { BootOrderCard, DisksPanel, FilesPanel, MakeTemplateDialog, ResourceDialog, ScriptView, SnapshotPlan, TemplatesCard, TrashCard, scriptExample } from "@/pages/vmlab-desktop-more";
 
 // Virtual machines on this computer, run by the client with QEMU. The client
@@ -275,7 +276,9 @@ export function DesktopVMLab({ onNavigate }: { onNavigate: (path: string) => voi
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/5 p-3 text-sm">
           <div className="space-y-1">
             <p className="font-medium">{tx("先安装虚拟化引擎 QEMU", "Install QEMU first")}</p>
-            <p className="text-muted-foreground">{tx("下载 QEMU 官方 Windows 版（{v}，约 {mb} MB，来自 qemu.weilnetz.de），校验官方 SHA-512 后安装，Windows 会弹出一次管理员确认。也可以自己安装到 C:\\Program Files\\qemu 后点「重新检测」。", "Downloads the official Windows build of QEMU ({v}, about {mb} MB, from qemu.weilnetz.de), checks its published SHA-512 and installs it; Windows asks once for administrator approval. Or install it yourself in C:\\Program Files\\qemu and press Check again.", { v: state.qemu.version, mb: state.qemu.sizeMb })}</p>
+            <p className="text-muted-foreground">{state.qemu.local
+              ? tx("离线安装包里已带 QEMU {v}，点「安装 QEMU」直接解压到客户端目录，不用下载，也不需要管理员确认。", "The offline package already has QEMU {v}: Install QEMU unpacks it into the client's folder, with no download and no administrator prompt.", { v: state.qemu.version })
+              : tx("从面板下载 QEMU {v}（约 {mb} MB），校验后解压到客户端目录，不需要管理员确认。面板没有提供时改用 QEMU 官方 Windows 安装包（约 {imb} MB，Windows 会弹出一次管理员确认）。也可以自己安装到 C:\Program Files\qemu 后点「重新检测」。", "Downloads QEMU {v} (about {mb} MB) from the panel, checks it and unpacks it into the client's folder, with no administrator prompt. If the panel does not offer it, the official QEMU installer for Windows is used instead (about {imb} MB; Windows asks once for administrator approval). Or install QEMU yourself in C:\Program Files\qemu and press Check again.", { v: state.qemu.version, mb: state.qemu.sizeMb, imb: state.qemu.installerMb ?? 0 })}</p>
             {engineJob && <JobBar job={engineJob} />}
           </div>
           <div className="flex gap-2">
@@ -295,6 +298,7 @@ export function DesktopVMLab({ onNavigate }: { onNavigate: (path: string) => voi
           <TabsTrigger value="network">{tx("网络", "Network")}</TabsTrigger>
           <TabsTrigger value="images">{tx("镜像与模板", "Images and templates")}</TabsTrigger>
           <TabsTrigger value="settings">{tx("设置", "Settings")}{(state.trash || []).length > 0 && <span className="num ml-1 text-xs text-muted-foreground">{tx("回收站 {n}", "bin {n}", { n: (state.trash || []).length })}</span>}{state.readiness && !readinessDone(state) && <span className="ml-1 h-1.5 w-1.5 rounded-full bg-warning" />}</TabsTrigger>
+          <TabsTrigger value="guide">{tx("使用说明", "Guide")}</TabsTrigger>
         </TabsList>
         <TabsContent value="machines" className="mt-3">
           <LabWorkspace rows={rows} selectedId={selected} onSelect={select} storageKey="server-panel-vmlab-desktop"
@@ -325,6 +329,9 @@ export function DesktopVMLab({ onNavigate }: { onNavigate: (path: string) => voi
         </TabsContent>
         <TabsContent value="scenarios" className="mt-3">
           <ScenariosPanel state={state} onChanged={() => void refresh()} onNavigate={onNavigate} onOpenMachine={(id) => { setTab("machines"); select(id); }} />
+        </TabsContent>
+        <TabsContent value="guide" className="mt-3">
+          <LabGuide />
         </TabsContent>
         <TabsContent value="network" className="mt-3">
           <LabNetworkOverview state={state} onOpenMachine={(id) => { setTab("machines"); select(id); }} />
@@ -1049,7 +1056,7 @@ function FirstSteps({ state, onTab, onCreate }: { state: LabState; onTab: (tab: 
   ];
   return (
     <div className="rounded-xl border bg-card p-5">
-      <p className="font-medium">{tx("三步开始使用虚拟机实验室", "Three steps to start")}</p>
+      <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-medium">{tx("三步开始使用虚拟机实验室", "Three steps to start")}</p><button type="button" className="text-xs text-primary hover:underline" onClick={() => onTab("guide")}>{tx("第一次用？看使用说明", "First time? Read the guide")}</button></div>
       <ol className="mt-3 space-y-3">
         {steps.map((step, index) => (
           <li key={index} className="flex flex-wrap items-center gap-3">
@@ -1439,13 +1446,6 @@ function CreateWizard({ state, template: initialTemplate, onClose, onCreated, on
   const diskNeed = (image && !image.cached && !template ? image.sizeMb * 2 : 0) + 2048;
   const minDisk = Math.max(image?.minDiskGb || 4, template?.diskGb || 0);
   const preset = sizePresets.find((item) => item.cpus === choice.cpus && item.memoryMb === choice.memoryMb && item.diskGb === choice.diskGb)?.key || "custom";
-  const k8sPreset = () => {
-    let prefix = "k8s";
-    for (let index = 2; Array.from({ length: 3 }, (_, at) => `${prefix}-${at + 1}`).some((item) => names.has(item)); index++) prefix = `k8s${index}`;
-    setName(prefix); setCount(3);
-    set({ cpus: Math.min(2, engine.cpus), memoryMb: 2048, diskGb: Math.max(20, image?.minDiskGb || 0), labNetwork: true, agent: true, start: true, group: prefix });
-    setStep(3);
-  };
   const submit = async () => {
     setSubmitting(true);
     setError("");
@@ -1455,8 +1455,7 @@ function CreateWizard({ state, template: initialTemplate, onClose, onCreated, on
         await lab("vms", { method: "POST", body: JSON.stringify({ name: machineName, imageId: choice.imageId, template: templateId || undefined, script: script.trim() || undefined, cpus: choice.cpus, memoryMb: choice.memoryMb, diskGb: choice.diskGb, username: choice.username.trim(), password, agentCommand, start: choice.start, labNetwork: choice.labNetwork, autostart: choice.autostart, group: choice.group.trim() }) });
       }
       try { window.localStorage.setItem(wizardKey, JSON.stringify(choice)); } catch { /* not kept */ }
-      if (count === 3 && choice.labNetwork && choice.agent) toast(tx("K8s 实验集群的 3 台虚拟机正在创建", "Creating the 3 machines of a K8s lab cluster"), tx("它们出现在面板主机列表后：在面板 K8s 页给 {a} 安装 K3s 并接入，再到集群设置的「高可用」里填虚拟 IP 10.88.0.100，加入 {b} 和 {c}。", "Once they are in the panel's host list: on the panel's K8s page install K3s on {a} and add it, then under High availability in its settings use the virtual IP 10.88.0.100 and add {b} and {c}.", { a: machineNames[0], b: machineNames[1], c: machineNames[2] }));
-      else toast(tx("已开始创建", "Creating"), tx("{name}：{what}", "{name}: {what}", { name: machineNames.join("、"), what: template ? tx("从模板「{t}」创建", "from template {t}", { t: template.name }) : image?.cached ? tx("正在准备硬盘", "preparing the disk") : tx("先下载镜像", "downloading the image first") }));
+      toast(tx("已开始创建", "Creating"), tx("{name}：{what}", "{name}: {what}", { name: machineNames.join("、"), what: template ? tx("从模板「{t}」创建", "from template {t}", { t: template.name }) : image?.cached ? tx("正在准备硬盘", "preparing the disk") : tx("先下载镜像", "downloading the image first") }));
       onCreated(machineNames[0]);
     } catch (failure) {
       setError(labErrorText(failure instanceof Error ? failure.message : String(failure), tx));
@@ -1515,8 +1514,8 @@ function CreateWizard({ state, template: initialTemplate, onClose, onCreated, on
             </div>
             <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/50 px-3 py-2 text-xs">
               <Server className="h-3.5 w-3.5 text-muted-foreground" />
-              <span className="text-muted-foreground">{tx("要练习 K8s 高可用？一次建 3 台加入内网、接入面板的虚拟机。", "Practising K8s high availability? Make three machines on the lab network, joined to the panel, at once.")}</span>
-              <Button type="button" size="sm" variant="outline" className="ml-auto h-7" onClick={k8sPreset}>{tx("K8s 实验集群（3 台）", "K8s lab cluster (3)")}</Button>
+              <span className="text-muted-foreground">{tx("要练习 K8s 高可用？「K8s 三节点高可用」场景一次建好 3 台服务器的集群并接入面板。", "Practising K8s high availability? The K8s HA scenario builds a three-server cluster joined to the panel in one go.")}</span>
+              <Button type="button" size="sm" variant="outline" className="ml-auto h-7" onClick={onScenarios}>{tx("去场景", "Open Scenarios")}</Button>
             </div>
           </>)}
 

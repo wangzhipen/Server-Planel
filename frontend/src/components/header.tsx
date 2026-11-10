@@ -151,6 +151,7 @@ export function Header({
               {language === "zh-CN" ? "English" : "中文"}
             </MenuItem>
             <MenuItem icon={<MonitorDown />} href="/desktop/ServerPanel.exe">{tx("下载 Windows 客户端", "Download Windows client")}</MenuItem>
+            <MenuItem icon={<MonitorDown />} href="/desktop/ServerPanel-offline.zip">{tx("下载离线安装包（含 QEMU）", "Download offline package (with QEMU)")}</MenuItem>
             <MenuSeparator />
             <MenuItem icon={<LogOut />} href="/logout" destructive>
               {t("header.logout")}

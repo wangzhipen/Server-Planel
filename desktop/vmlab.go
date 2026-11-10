@@ -334,8 +334,21 @@ func shortID() string {
 
 // ---- engine install ----
 
-func (l *Lab) installEngine() (*labJob, error) {
+// installEngine puts QEMU in place: the QEMU pack from beside the program or
+// from the panel (no administrator prompt), else the official installer.
+func (l *Lab) installEngine(origin string) (*labJob, error) {
 	return l.startJob("engine", "engine", "Downloading QEMU", func(ctx context.Context, job *labJob) error {
+		packErr := l.installQEMUPack(ctx, job, origin)
+		if packErr == nil {
+			if engine := l.refreshEngine(true); engine.Found {
+				return nil
+			}
+			packErr = errors.New("qemu-system-x86_64.exe was not found after unpacking")
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		logf("vmlab: QEMU pack: %v; using the official installer", packErr)
 		cache := filepath.Join(l.root, "cache")
 		if err := os.MkdirAll(cache, 0o700); err != nil {
 			return err

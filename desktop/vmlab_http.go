@@ -92,7 +92,7 @@ func (l *Lab) state() map[string]any {
 		"scenarios":       labScenarios,
 		"scenarioRuns":    l.scenarioRuns(),
 		"readiness":       l.readiness(),
-		"qemu":            map[string]any{"version": qemuInstallerVersion, "url": qemuInstallerURL, "sizeMb": qemuInstallerSizeMB},
+		"qemu":            map[string]any{"version": qemuPackVersion, "sizeMb": qemuPackSizeMB, "local": localQEMUPackPresent(), "installerVersion": qemuInstallerVersion, "installerUrl": qemuInstallerURL, "installerMb": qemuInstallerSizeMB},
 	}
 }
 
@@ -134,7 +134,7 @@ func (g *Gateway) serveLab(writer http.ResponseWriter, request *http.Request) {
 	case rest == "state" && method == http.MethodGet:
 		writeLabJSON(writer, http.StatusOK, lab.state())
 	case rest == "engine/install" && method == http.MethodPost:
-		answerJob(lab.installEngine())
+		answerJob(lab.installEngine(g.origin))
 	case rest == "storage" && method == http.MethodPost:
 		var body struct {
 			Path string `json:"path"`

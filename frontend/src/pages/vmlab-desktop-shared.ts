@@ -24,7 +24,7 @@ export type LabForward = { proto: "tcp" | "udp"; hostPort: number; guestPort: nu
 export type LabDrive = { root: string; label?: string; freeMb: number; totalMb: number };
 export type LabReadiness = { virtFirmware: boolean; platformPending: boolean; defenderExcluded: boolean; autostart: boolean; laptop: boolean; lidSleeps: boolean; storage: string };
 export type LabWarning = { kind: "disk-critical" | "disk-low" | "disk-overcommit" | "memory-low"; level: "critical" | "warning"; freeMb: number; needMb?: number };
-export type LabState = { engine: Engine; images: LabImage[]; machines: LabMachine[]; jobs: LabJob[]; root: string; dataRoot: string; keyPath: string; clientAutostart: boolean; drives: LabDrive[]; warnings?: LabWarning[]; readiness?: LabReadiness; lanAddresses?: string[]; templates?: LabTemplate[]; trash?: LabTrashItem[]; autostartDelay?: number; scenarios?: LabScenario[]; scenarioRuns?: LabScenarioRun[]; qemu: { version: string; url: string; sizeMb: number } };
+export type LabState = { engine: Engine; images: LabImage[]; machines: LabMachine[]; jobs: LabJob[]; root: string; dataRoot: string; keyPath: string; clientAutostart: boolean; drives: LabDrive[]; warnings?: LabWarning[]; readiness?: LabReadiness; lanAddresses?: string[]; templates?: LabTemplate[]; trash?: LabTrashItem[]; autostartDelay?: number; scenarios?: LabScenario[]; scenarioRuns?: LabScenarioRun[]; qemu: { version: string; sizeMb: number; local?: boolean; installerVersion?: string; installerMb?: number } };
 
 export const base = "/__local/vmlab/";
 

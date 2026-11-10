@@ -21,9 +21,10 @@ import (
 // every Windows edition, Home included, which Hyper-V does not. Without it
 // QEMU still runs machines in software, much more slowly, and the lab says so.
 //
-// QEMU is not bundled: the lab finds one already installed, or installs the
-// official Windows build (qemu.weilnetz.de, linked from qemu.org) at a pinned
-// version whose published SHA-512 is checked before it runs.
+// The lab uses QEMU from the QEMU pack (vmlab_qemupack.go) or one already
+// installed; failing both it installs the official Windows build
+// (qemu.weilnetz.de, linked from qemu.org) at a pinned version whose published
+// SHA-512 is checked before it runs.
 
 const (
 	qemuInstallerVersion = "20260811"
@@ -51,6 +52,7 @@ func qemuCandidates(configured string) []string {
 	if configured != "" {
 		out = append(out, configured)
 	}
+	out = append(out, filepath.Join(labQEMUDir(), "qemu-system-x86_64.exe"))
 	for _, base := range []string{os.Getenv("ProgramW6432"), os.Getenv("ProgramFiles"), `C:\Program Files`} {
 		if base != "" {
 			out = append(out, filepath.Join(base, "qemu", "qemu-system-x86_64.exe"))

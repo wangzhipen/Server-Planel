@@ -1,5 +1,16 @@
 [
   {
+    "release": 366,
+    "date": "2026-11-11",
+    "items": [
+      {"area":"panel","zh":"虚拟机实验室不用再单独装 QEMU：面板直接提供精简的 QEMU（约 52 MB），一键解压到客户端目录，不弹管理员确认；新增「离线安装包（含 QEMU）」下载，安装 QEMU 时不用再下载","en":"The VM lab no longer needs QEMU installed separately: the panel offers a trimmed QEMU (about 52 MB) that unpacks into the client's folder in one step, with no administrator prompt; a new offline package (client with QEMU) installs QEMU without downloading it"},
+      {"area":"panel","zh":"虚拟机实验室新增「使用说明」：30 分钟快速开始、场景说明、日常使用和常见问题","en":"VM lab Guide tab: a 30-minute quick start, the scenarios, everyday use and common questions"},
+      {"area":"panel","zh":"新建虚拟机向导里的「K8s 实验集群」改为指向全自动的「K8s 三节点高可用」场景","en":"The new-machine wizard's K8s lab cluster shortcut now points to the fully automatic Kubernetes HA scenario"},
+      {"area":"panel","zh":"修复：同时运行便携版和安装版客户端时，便携版的实验室内网不通（虚拟机之间连不上）","en":"Fixed: a portable client running beside an installed one left its lab network down, so its machines could not reach each other"},
+      {"area":"panel","zh":"修复：K8s 高可用场景在开启高可用后失败时，「重试」会被面板拒绝；现在会接着完成原来的任务","en":"Fixed: retrying a K8s HA scenario that failed after high availability was turned on was refused by the panel; it now finishes the original task"}
+    ]
+  },
+  {
     "release": 365,
     "date": "2026-11-11",
     "items": [

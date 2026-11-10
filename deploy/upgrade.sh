@@ -474,6 +474,7 @@ if [ -f ./desktop/ServerPanel.exe ] && [ -f ./desktop/update.json ]; then
   install -m 644 ./desktop/ServerPanel.exe "$STAGE_DIR/desktop/ServerPanel.exe"
   install -m 644 ./desktop/update.json "$STAGE_DIR/desktop/update.json"
   if [ -f ./desktop/update-beta.json ]; then install -m 644 ./desktop/ServerPanel-beta.exe ./desktop/update-beta.json "$STAGE_DIR/desktop/"; fi
+  for extra in qemu-win64.zip ServerPanel-offline.zip; do if [ -f "./desktop/$extra" ]; then install -m 644 "./desktop/$extra" "$STAGE_DIR/desktop/$extra"; fi; done
 fi
 if [ -f ./deploy/agent/install-windows.ps1 ]; then install -m 644 ./deploy/agent/install-windows.ps1 "$STAGE_DIR/deploy/agent/install-windows.ps1"; fi
 if [ -f "$V8_AGENT_INSTALLER" ]; then

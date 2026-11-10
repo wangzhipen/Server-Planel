@@ -68,6 +68,14 @@ func installIfNeeded(args []string, mutex windows.Handle, quiet bool) bool {
 			return false
 		}
 	}
+	// The offline package has the QEMU pack beside the program: it goes along,
+	// so the lab sets up QEMU without downloading it.
+	pack := filepath.Join(filepath.Dir(current), qemuPackName)
+	if _, err := os.Stat(pack); err == nil {
+		if err := copyFile(pack, filepath.Join(installDir(), qemuPackName)); err != nil {
+			logf("install QEMU pack: %v", err)
+		}
+	}
 	writeInstallEntries()
 	// The installed copy must find the single-instance mutex free, or it would
 	// take this process for a running client and leave without a window.

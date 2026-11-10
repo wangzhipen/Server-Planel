@@ -20,6 +20,10 @@ var desktopClientFiles = map[string]struct {
 	"update.json":          {"application/json; charset=utf-8", false},
 	"ServerPanel-beta.exe": {"application/vnd.microsoft.portable-executable", true},
 	"update-beta.json":     {"application/json; charset=utf-8", false},
+	// The QEMU pack the lab installs (its checksum is fixed in the client) and
+	// the offline package: the client with that pack beside it.
+	"qemu-win64.zip":          {"application/zip", true},
+	"ServerPanel-offline.zip": {"application/zip", true},
 }
 
 func (s *Server) desktopClientArtifact(writer http.ResponseWriter, request *http.Request) {
