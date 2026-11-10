@@ -97,6 +97,7 @@ func (l *Lab) sampleLoop() {
 				if l.status(vm) == "running" {
 					live[vm.ID] = true
 					l.sample(vm, time.Now())
+					l.checkIdle(vm, time.Now())
 				}
 			}
 		}
@@ -107,6 +108,7 @@ func (l *Lab) sampleLoop() {
 			}
 		}
 		labStats.mu.Unlock()
+		forgetIdle(live)
 		time.Sleep(labSampleEvery)
 	}
 }

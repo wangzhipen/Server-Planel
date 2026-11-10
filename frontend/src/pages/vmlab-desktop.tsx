@@ -13,6 +13,7 @@ import { useToast } from "@/components/ui/toast";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { base, gb, lab, labErrorText, type LabDrive, type LabImage, type LabJob, type LabMachine, type LabSample, type LabSnapshot, type LabState, type LabTemplate, type LabWarning } from "@/pages/vmlab-desktop-shared";
+import { IdleSetting, LabNetworkOverview, ScenariosPanel } from "@/pages/vmlab-desktop-e3";
 import { BootOrderCard, DisksPanel, FilesPanel, MakeTemplateDialog, ResourceDialog, ScriptView, SnapshotPlan, TemplatesCard, TrashCard, scriptExample } from "@/pages/vmlab-desktop-more";
 
 // Virtual machines on this computer, run by the client with QEMU. The client
@@ -58,7 +59,7 @@ function quickSnapshotName() {
 const jobTitles: Record<string, [string, string]> = {
   engine: ["安装 QEMU", "Install QEMU"], image: ["镜像", "Image"], create: ["新建", "Create"], clone: ["克隆", "Clone"], export: ["导出", "Export"],
   import: ["导入", "Import"], enroll: ["接入面板", "Join the panel"], network: ["实验室内网", "Lab network"], setup: ["准备工作", "Preparation"], storage: ["更换存放位置", "Move the lab"],
-  template: ["制作模板", "Make a template"], download: ["下载文件", "Download a file"],
+  template: ["制作模板", "Make a template"], download: ["下载文件", "Download a file"], scenario: ["创建场景", "Build a scenario"],
 };
 
 export function DesktopVMLab({ onNavigate }: { onNavigate: (path: string) => void }) {
@@ -290,6 +291,8 @@ export function DesktopVMLab({ onNavigate }: { onNavigate: (path: string) => voi
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
           <TabsTrigger value="machines">{tx("虚拟机", "Machines")} <span className="num ml-1 text-xs text-muted-foreground">{machines.length}</span></TabsTrigger>
+          <TabsTrigger value="scenarios">{tx("场景", "Scenarios")}{(state.scenarioRuns || []).some((run) => run.state === "running") && <Loader2 className="ml-1 h-3 w-3 animate-spin" />}</TabsTrigger>
+          <TabsTrigger value="network">{tx("网络", "Network")}</TabsTrigger>
           <TabsTrigger value="images">{tx("镜像与模板", "Images and templates")}</TabsTrigger>
           <TabsTrigger value="settings">{tx("设置", "Settings")}{(state.trash || []).length > 0 && <span className="num ml-1 text-xs text-muted-foreground">{tx("回收站 {n}", "bin {n}", { n: (state.trash || []).length })}</span>}{state.readiness && !readinessDone(state) && <span className="ml-1 h-1.5 w-1.5 rounded-full bg-warning" />}</TabsTrigger>
         </TabsList>
@@ -319,6 +322,12 @@ export function DesktopVMLab({ onNavigate }: { onNavigate: (path: string) => voi
           <div ref={dockRef} className="mt-4 scroll-mb-4">
             <ConsoleDock tabs={consoles.tabs} active={consoles.active} onActive={consoles.setActive} onClose={consoles.close} onCloseAll={consoles.closeAll} />
           </div>
+        </TabsContent>
+        <TabsContent value="scenarios" className="mt-3">
+          <ScenariosPanel state={state} onChanged={() => void refresh()} onNavigate={onNavigate} onOpenMachine={(id) => { setTab("machines"); select(id); }} />
+        </TabsContent>
+        <TabsContent value="network" className="mt-3">
+          <LabNetworkOverview state={state} onOpenMachine={(id) => { setTab("machines"); select(id); }} />
         </TabsContent>
         <TabsContent value="images" className="mt-3">
           <ImagesCard images={state.images} acting={acting} onDownload={(image) => void run(`image:${image.id}`, () => lab(`images/${image.id}/download`, { method: "POST" }))}
@@ -363,7 +372,7 @@ export function DesktopVMLab({ onNavigate }: { onNavigate: (path: string) => voi
 
       {importing && <ImportDialog images={state.images} names={names} onClose={() => setImporting(false)} onChanged={() => void refresh()} />}
       {moving && <StorageDialog state={state} onClose={() => setMoving(false)} onStarted={() => { setMoving(false); void refresh(); }} />}
-      {creating && <CreateWizard state={state} template={fromTemplate} onClose={() => { setCreating(false); setFromTemplate(null); }} onCreated={(first) => { setCreating(false); setFromTemplate(null); setTab("machines"); setPendingName(first); void refresh(); }} />}
+      {creating && <CreateWizard state={state} template={fromTemplate} onClose={() => { setCreating(false); setFromTemplate(null); }} onCreated={(first) => { setCreating(false); setFromTemplate(null); setTab("machines"); setPendingName(first); void refresh(); }} onScenarios={() => { setCreating(false); setFromTemplate(null); setTab("scenarios"); }} />}
       {templating && <MakeTemplateDialog machine={templating} onClose={() => setTemplating(null)} onStarted={() => void refresh()} />}
       {resources && <ResourceDialog state={state} onClose={() => setResources(false)} onMove={() => setMoving(true)} />}
       {cloning && <CloneDialog machine={cloning} names={names} onClose={() => setCloning(null)} onChanged={() => void refresh()} />}
@@ -585,6 +594,7 @@ function EventLine({ machine }: { machine: LabMachine }) {
     "hung-reset": [tx("{when} 虚拟机内的系统长时间没有响应，已自动重启", "{when}: the system inside stopped answering and was reset", { when }), machine.eventDetail || "", true],
     "forward-skipped": [tx("{when} 部分端口转发没有生效：端口被其他程序占用", "{when}: some port forwards were skipped because other programs use their ports", { when }), machine.eventDetail || "", true],
     "start-failed": [tx("{when} 自动开机没有成功", "{when}: could not be started again", { when }), machine.eventDetail || "", true],
+    idle: [machine.eventDetail?.startsWith("shut down") ? tx("{when} 空闲已久，已自动关机", "{when}: shut down after being idle", { when }) : tx("{when} 空闲已久，已自动暂停；点「继续」恢复", "{when}: paused after being idle; press Resume", { when }), "", false],
   };
   const [text, detail, warn] = words[machine.event] || [machine.event, machine.eventDetail || "", false];
   return <p title={detail || undefined} className={cn("mt-0.5 truncate text-xs", warn ? "text-warning" : "text-muted-foreground")}>{text}{detail ? ` — ${detail}` : ""}</p>;
@@ -1131,7 +1141,7 @@ function MachineDetail({ machine, actions, state, onChanged, onConsole, hasConso
         { key: "disks", label: tx("磁盘", "Disks"), content: <DisksPanel machine={machine} onChanged={onChanged} /> },
         { key: "files", label: tx("文件", "Files"), content: <FilesPanel machine={machine} onChanged={onChanged} /> },
         { key: "network", label: tx("网络", "Network"), content: <NetworkPanel machine={machine} lanAddresses={state.lanAddresses || []} onChanged={onChanged} /> },
-        { key: "settings", label: tx("设置", "Settings"), content: <div className="space-y-3"><SettingsPanel key={machine.id} machine={machine} onChanged={onChanged} /><ScriptView machine={machine} /></div> },
+        { key: "settings", label: tx("设置", "Settings"), content: <div className="space-y-3"><IdleSetting machine={machine} onChanged={onChanged} /><SettingsPanel key={machine.id} machine={machine} onChanged={onChanged} /><ScriptView machine={machine} /></div> },
         { key: "logs", label: tx("日志", "Logs"), content: <LogView machine={machine} /> },
         { key: "events", label: tx("事件", "Events"), badge: failures ? <span className="num ml-1 rounded-full bg-destructive/15 px-1.5 text-[10px] text-destructive">{failures}</span> : undefined, content: <EventsPanel machine={machine} /> },
       ]} />
@@ -1350,6 +1360,7 @@ function EventsPanel({ machine }: { machine: LabMachine }) {
     "script-failed": ["初始化脚本失败", "The first-boot script failed"], script: ["初始化脚本已完成", "The first-boot script finished"], template: ["存为模板", "Saved as a template"],
     "disk:add": ["添加数据盘", "Data disk added"], "disk:remove": ["移除数据盘", "Data disk removed"], "disk:mount": ["挂载数据盘", "Data disk mounted"],
     "file:upload": ["上传文件", "File uploaded"], "file:remove": ["删除文件", "File deleted"], "trash:restore": ["从回收站还原", "Restored from the recycle bin"],
+    idle: ["空闲省电自动处理", "Idle power saving acted"], "settings:idle": ["修改空闲省电", "Idle power saving changed"],
   };
   const words = (kind: string) => {
     if (kind.startsWith("action:")) { const [zh, en] = actionWords[kind.slice(7)] || [kind.slice(7), kind.slice(7)]; return tx(zh, en); }
@@ -1388,7 +1399,7 @@ const wizardKey = "server-panel-vmlab-wizard";
 // CreateWizard makes new machines in four steps: system, size, access,
 // summary. It remembers the last choices, so a returning user can go
 // straight to the summary.
-function CreateWizard({ state, template: initialTemplate, onClose, onCreated }: { state: LabState; template?: LabTemplate | null; onClose: () => void; onCreated: (firstName: string) => void }) {
+function CreateWizard({ state, template: initialTemplate, onClose, onCreated, onScenarios }: { state: LabState; template?: LabTemplate | null; onClose: () => void; onCreated: (firstName: string) => void; onScenarios: () => void }) {
   const { tx } = useI18n();
   const { toast } = useToast();
   const { engine } = state;
@@ -1474,6 +1485,12 @@ function CreateWizard({ state, template: initialTemplate, onClose, onCreated }: 
 
         <div className="min-h-[16rem] space-y-3">
           {step === 0 && (<>
+            {(state.scenarios || []).length > 0 && (
+              <button type="button" onClick={onScenarios} className="flex w-full items-center gap-2 rounded-xl border border-dashed p-3 text-left text-sm hover:bg-muted">
+                <Layers className="h-4 w-4 shrink-0 text-primary" />
+                <span className="min-w-0 flex-1"><span className="block font-medium">{tx("从场景创建一组虚拟机", "Build a set of machines from a scenario")}</span><span className="block text-xs text-muted-foreground">{tx("K8s 高可用、LNMP、MySQL 主从、Redis 哨兵：一键建好并接入面板", "K8s HA, LNMP, MySQL replica, Redis Sentinel: built and joined to the panel in one go")}</span></span>
+              </button>
+            )}
             {templates.length > 0 && <>
               <p className="text-xs font-medium text-muted-foreground">{tx("从模板创建（几秒钟，带着模板里装好的软件）", "From a template (seconds, with its software installed)")}</p>
               <div className="grid gap-2 sm:grid-cols-2">

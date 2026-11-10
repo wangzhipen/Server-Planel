@@ -44,6 +44,18 @@ func (l *Lab) serveMore(writer http.ResponseWriter, request *http.Request, parts
 	case is(http.MethodDelete, "templates", "*"):
 		labDone(writer, l.removeTemplate(parts[1]))
 
+	// ---- idle power saving ----
+	case is(http.MethodPost, "vms", "*", "idle"):
+		var body struct {
+			Minutes int    `json:"minutes"`
+			Action  string `json:"action"`
+		}
+		if err := read(&body); err != nil {
+			bad()
+			return true
+		}
+		labDone(writer, l.setIdle(parts[1], body.Minutes, body.Action))
+
 	// ---- recycle bin ----
 	case is(http.MethodPost, "trash", "*", "restore"):
 		name, err := l.restore(parts[1])

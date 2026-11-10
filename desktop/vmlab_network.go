@@ -53,7 +53,7 @@ func labNetArgs(vm labVM, port int) []string {
 
 // nextLabIP is the lowest address no other machine has.
 func (l *Lab) nextLabIP(except string) (string, error) {
-	taken := map[string]bool{}
+	taken := l.reservedLabIPs()
 	for _, vm := range l.machines() {
 		if vm.ID != except {
 			taken[vm.LabIP] = true

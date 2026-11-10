@@ -289,7 +289,9 @@ need_tool curl curl
 # (read without verifying, since that is what is in doubt) and turn on
 # time sync when it is off by more than ten minutes.
 WEB=$(curl -ksI -m 10 https://rancher-mirror.rancher.cn/ 2>/dev/null | tr -d '\r' | awk -F': ' 'tolower($1)=="date"{print $2; exit}')
-REAL=$(date -u -d "$WEB" +%s 2>/dev/null || echo 0)
+[ -n "$WEB" ] || WEB=$(curl -ksI -m 10 https://www.baidu.com/ 2>/dev/null | tr -d '\r' | awk -F': ' 'tolower($1)=="date"{print $2; exit}')
+# No answer: nothing to compare with (date -d "" would be midnight today).
+REAL=0; [ -z "$WEB" ] || REAL=$(date -u -d "$WEB" +%s 2>/dev/null || echo 0)
 skew() { S=$((REAL - $(date -u +%s))); [ "$S" -lt 0 ] && S=$((-S)); echo "$S"; }
 if [ "$REAL" -gt 0 ] && [ "$(skew)" -gt 600 ]; then
   info "the system clock is off by $(skew)s ($(date)); turning on time sync"

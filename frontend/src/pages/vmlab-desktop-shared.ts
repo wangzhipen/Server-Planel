@@ -9,7 +9,10 @@ export type LabMachine = {
   want?: string; event?: string; eventDetail?: string; eventAt?: string; forwards?: LabForward[]; autoSnapshots?: boolean; restartNeeded?: boolean; autostart?: boolean; stats?: LabSample; labIp?: string; labNetPending?: boolean;
   group?: string; note?: string; history?: LabHistory[];
   snapshotEvery?: "" | "daily" | "weekly"; snapshotKeep?: number; template?: string; script?: string; disks?: LabDataDisk[]; autostartOrder?: number;
+  idleMinutes?: number; idleAction?: "pause" | "shutdown";
 };
+export type LabScenario = { id: string; nameZh: string; nameEn: string; summaryZh: string; summaryEn: string; machines: number; cpus: number; memoryMb: number; diskGb: number; minMemoryMb: number; prefix: string; minutes: number };
+export type LabScenarioRun = { id: string; scenario: string; prefix: string; machines?: string[]; names: string[]; addresses: string[]; vip?: string; clusterId?: string; domain?: string; forward?: number; panelName?: string; state: "running" | "done" | "failed"; step?: string; error?: string; jobId?: string; createdAt: string; finished?: string };
 export type LabDataDisk = { id: number; sizeGb: number; mount?: string; createdAt: string; usedMb: number; device: string };
 export type LabTemplate = { id: string; name: string; note?: string; imageId: string; image: string; username: string; cpus: number; memoryMb: number; diskGb: number; standalone?: boolean; source: string; createdAt: string; sizeMb: number; users: string[] };
 export type LabTrashItem = { id: string; name: string; image: string; group?: string; note?: string; sizeMb: number; deletedAt: string; purgeAt: string };
@@ -21,7 +24,7 @@ export type LabForward = { proto: "tcp" | "udp"; hostPort: number; guestPort: nu
 export type LabDrive = { root: string; label?: string; freeMb: number; totalMb: number };
 export type LabReadiness = { virtFirmware: boolean; platformPending: boolean; defenderExcluded: boolean; autostart: boolean; laptop: boolean; lidSleeps: boolean; storage: string };
 export type LabWarning = { kind: "disk-critical" | "disk-low" | "disk-overcommit" | "memory-low"; level: "critical" | "warning"; freeMb: number; needMb?: number };
-export type LabState = { engine: Engine; images: LabImage[]; machines: LabMachine[]; jobs: LabJob[]; root: string; dataRoot: string; keyPath: string; clientAutostart: boolean; drives: LabDrive[]; warnings?: LabWarning[]; readiness?: LabReadiness; lanAddresses?: string[]; templates?: LabTemplate[]; trash?: LabTrashItem[]; autostartDelay?: number; qemu: { version: string; url: string; sizeMb: number } };
+export type LabState = { engine: Engine; images: LabImage[]; machines: LabMachine[]; jobs: LabJob[]; root: string; dataRoot: string; keyPath: string; clientAutostart: boolean; drives: LabDrive[]; warnings?: LabWarning[]; readiness?: LabReadiness; lanAddresses?: string[]; templates?: LabTemplate[]; trash?: LabTrashItem[]; autostartDelay?: number; scenarios?: LabScenario[]; scenarioRuns?: LabScenarioRun[]; qemu: { version: string; url: string; sizeMb: number } };
 
 export const base = "/__local/vmlab/";
 
@@ -119,6 +122,27 @@ const labErrors: { match: RegExp; zh: string; en: string }[] = [
   { match: /^wait 0 to (\d+) seconds between machines/, zh: "间隔为 0–$1 秒。", en: "$&" },
   { match: /^the first-boot script is at most (\d+) KB/, zh: "初始化脚本最多 $1 KB 文本。", en: "$&" },
   { match: /^unknown machine in the order/, zh: "顺序里有已不存在的虚拟机，刷新页面。", en: "$&" },
+  { match: /^this window is not connected to a panel/, zh: "这个窗口没有连接面板：从面板窗口打开实验室。", en: "$&" },
+  { match: /^the panel session has ended/, zh: "面板登录已过期：重新登录面板后再试。", en: "$&" },
+  { match: /^this needs a panel administrator/, zh: "需要面板管理员账号。", en: "$&" },
+  { match: /^the name prefix must start with a letter/, zh: "名称前缀以小写字母开头，2–22 个小写字母、数字或 -。", en: "$&" },
+  { match: /^a machine named (\S+) already exists; choose another prefix/, zh: "已有名为 $1 的虚拟机，换一个前缀。", en: "$&" },
+  { match: /^the panel already has a host named (\S+); choose another prefix/, zh: "面板里已有名为 $1 的主机，换一个前缀。", en: "$&" },
+  { match: /^a scenario with this prefix is being built/, zh: "这个前缀的场景正在创建。", en: "$&" },
+  { match: /^this scenario needs at least (\d+) MB of memory per machine/, zh: "这个场景每台虚拟机至少需要 $1 MB 内存。", en: "$&" },
+  { match: /^(\d+) machines with (\d+) MB each do not fit in this computer's memory \(at most (\d+) MB/, zh: "$1 台各 $2 MB 的虚拟机放不进这台电脑的内存（全部最多 $3 MB，需给 Windows 留 1 GB）。", en: "$&" },
+  { match: /^the site's domain must look like/, zh: "网站域名格式如 site.example 或 blog.lab。", en: "$&" },
+  { match: /^the scenario is still being built/, zh: "场景还在创建中。", en: "$&" },
+  { match: /^the machines' Agents did not appear in the panel's hosts/, zh: "5 分钟内面板主机列表里没有出现这些虚拟机的 Agent。", en: "$&" },
+  { match: /^the panel's software market has no K3s version/, zh: "面板软件市场里没有可安装的 K3s 版本。", en: "$&" },
+  { match: /^installing K3s on (\S+) (failed|cancelled|interrupted): ([\s\S]*)$/, zh: "在 $1 上安装 K3s 没有成功：$3", en: "$&" },
+  { match: /^installing K3s on (\S+) (failed|cancelled|interrupted)/, zh: "在 $1 上安装 K3s 没有成功：到面板任务中心查看日志。", en: "$&" },
+  { match: /^only a failed scenario can be retried/, zh: "只有失败的场景可以重试。", en: "$&" },
+  { match: /^not all of the scenario's machines were made/, zh: "场景的虚拟机没有全部建好：移除后重新创建。", en: "$&" },
+  { match: /^some of the scenario's machines are gone/, zh: "场景的部分虚拟机已不存在：移除后重新创建。", en: "$&" },
+  { match: /^turning on high availability (failed|rolledBack|cancelled): ([\s\S]*)$/, zh: "开启高可用没有成功：$2", en: "$&" },
+  { match: /^high availability is on, but only (\d+) of (\d+) servers are running K3s/, zh: "高可用已开启，但只有 $1 / $2 台服务器在运行 K3s。", en: "$&" },
+  { match: /^choose one of the idle times in the list/, zh: "从列表里选择空闲时间。", en: "$&" },
 ];
 
 export function labErrorText(message: string, tx: (zh: string, en: string) => string) {

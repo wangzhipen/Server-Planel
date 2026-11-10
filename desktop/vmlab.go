@@ -97,6 +97,10 @@ type labVM struct {
 	SnapshotKeep  int    `json:"snapshotKeep,omitempty"`
 	// SnapshotNotes are what the user wrote about each snapshot, by name.
 	SnapshotNotes map[string]string `json:"snapshotNotes,omitempty"`
+	// IdleMinutes > 0 pauses (IdleAction "pause") or shuts down ("shutdown")
+	// the machine after that long idle.
+	IdleMinutes int    `json:"idleMinutes,omitempty"`
+	IdleAction  string `json:"idleAction,omitempty"`
 	// Template is the template whose disk this one reads ("" for an image).
 	Template string `json:"template,omitempty"`
 	// Script runs once inside, as root, on the first boot.
@@ -134,6 +138,8 @@ type labSettings struct {
 	// AutostartDelaySec is the wait between machines starting with the
 	// computer (0: the default, labAutostartDelay).
 	AutostartDelaySec int `json:"autostartDelaySec,omitempty"`
+	// Scenarios are the scenarios built here.
+	Scenarios []labScenarioRun `json:"scenarios,omitempty"`
 }
 
 type labJob struct {
@@ -146,6 +152,8 @@ type labJob struct {
 	Error    string    `json:"error,omitempty"`
 	Started  time.Time `json:"started"`
 	Finished time.Time `json:"finished,omitempty"`
+	// quiet jobs are part of a larger one, which is told about instead.
+	quiet bool
 }
 
 type Lab struct {
@@ -285,6 +293,7 @@ func (l *Lab) startJob(kind, target, message string, run func(ctx context.Contex
 		}
 		l.mu.Unlock()
 		l.remember(target, entry)
+		l.notifyJob(*job)
 	}()
 	return job, nil
 }
@@ -517,6 +526,8 @@ type labCreateRequest struct {
 	Template string `json:"template,omitempty"`
 	// Script runs once inside, as root, on the first boot.
 	Script string `json:"script,omitempty"`
+	// labIP is an address a scenario chose for the machine.
+	labIP string
 }
 
 // labScriptLimit is the largest first-boot script, in bytes.
@@ -621,7 +632,9 @@ func (l *Lab) create(request labCreateRequest, panel Panel) (*labJob, labVM, err
 	if vm.Template != "" {
 		base = l.templateDisk(vm.Template)
 	}
-	if request.LabNetwork {
+	if request.LabNetwork && request.labIP != "" {
+		vm.LabIP = request.labIP
+	} else if request.LabNetwork {
 		if vm.LabIP, err = l.nextLabIP(""); err != nil {
 			return nil, labVM{}, err
 		}

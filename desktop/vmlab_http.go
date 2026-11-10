@@ -89,6 +89,8 @@ func (l *Lab) state() map[string]any {
 		"templates":       l.templateStates(),
 		"trash":           l.trashStates(),
 		"autostartDelay":  l.autostartDelaySec(),
+		"scenarios":       labScenarios,
+		"scenarioRuns":    l.scenarioRuns(),
 		"readiness":       l.readiness(),
 		"qemu":            map[string]any{"version": qemuInstallerVersion, "url": qemuInstallerURL, "sizeMb": qemuInstallerSizeMB},
 	}
@@ -108,6 +110,22 @@ func (g *Gateway) serveLab(writer http.ResponseWriter, request *http.Request) {
 			return
 		}
 		writeLabJSON(writer, http.StatusAccepted, map[string]any{"job": job})
+	}
+	switch {
+	case rest == "scenarios" && method == http.MethodPost:
+		var body labScenarioRequest
+		if err := read(&body); err != nil {
+			labError(writer, errors.New("the request is not valid JSON"))
+			return
+		}
+		answerJob(lab.startScenario(body, g))
+		return
+	case len(parts) == 3 && parts[0] == "scenarios" && parts[2] == "retry" && method == http.MethodPost:
+		answerJob(lab.retryScenario(parts[1], g))
+		return
+	case len(parts) == 2 && parts[0] == "scenarios" && method == http.MethodDelete:
+		labDone(writer, lab.removeScenario(parts[1], request.URL.Query().Get("machines") == "1"))
+		return
 	}
 	if lab.serveMore(writer, request, parts, read, answerJob) {
 		return
@@ -352,6 +370,10 @@ func (l *Lab) serveConsole(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	defer page.Close()
+	if err == nil {
+		labConsoles.enter(vm.ID)
+		defer labConsoles.leave(vm.ID)
+	}
 	if err == nil && !l.running(vm) {
 		err = errors.New("the machine is not running")
 	}

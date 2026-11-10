@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Maximize2, Minimize2, TerminalSquare, X } from "lucide-react";
+import { ClipboardPaste, Loader2, Maximize2, Minimize2, TerminalSquare, X } from "lucide-react";
 import { Terminal as XTerm } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { Badge } from "@/components/ui/badge";
@@ -77,8 +77,13 @@ export function binaryLink(url: string, intro?: string): ConsoleLink {
 }
 
 /** One terminal on one connection; reconnects when `generation` changes. */
-export function LabTerminal({ link, generation, onStatus, className }: { link: ConsoleLink; generation: number; onStatus: (status: ConsoleStatus) => void; className?: string }) {
+export function LabTerminal({ link, generation, onStatus, className, fontSize = 13, onInput }: { link: ConsoleLink; generation: number; onStatus: (status: ConsoleStatus) => void; className?: string; fontSize?: number; onInput?: (send: ((data: string) => void) | null) => void }) {
   const container = useRef<HTMLDivElement>(null);
+  const terminalRef = useRef<{ terminal: XTerm; resize: () => void } | null>(null);
+  const fontRef = useRef(fontSize);
+  fontRef.current = fontSize;
+  const inputRef = useRef(onInput);
+  inputRef.current = onInput;
   const linkRef = useRef(link);
   linkRef.current = link;
   const statusRef = useRef(onStatus);
@@ -88,7 +93,7 @@ export function LabTerminal({ link, generation, onStatus, className }: { link: C
     if (!element) return;
     let disposed = false;
     const prefs = loadTerminalPrefs();
-    const terminal = new XTerm({ cursorBlink: true, scrollback: 5000, fontSize: 13, fontFamily: terminalFonts[prefs.font]?.family || terminalFonts.default.family, theme: { background: "#0b1016", foreground: "#e2e8f0", cursor: "#93c5fd" } });
+    const terminal = new XTerm({ cursorBlink: true, scrollback: 5000, fontSize: fontRef.current, fontFamily: terminalFonts[prefs.font]?.family || terminalFonts.default.family, theme: { background: "#0b1016", foreground: "#e2e8f0", cursor: "#93c5fd" } });
     terminal.open(element);
     const current = linkRef.current;
     if (current.intro) terminal.writeln(`\x1b[90m${current.intro}\x1b[0m`);
@@ -105,6 +110,8 @@ export function LabTerminal({ link, generation, onStatus, className }: { link: C
       session.resize(terminal.cols, terminal.rows);
     };
     const input = terminal.onData((data) => session.input(data));
+    terminalRef.current = { terminal, resize };
+    inputRef.current?.((data) => session.input(data));
     void import("@xterm/addon-fit").then(({ FitAddon }) => {
       if (disposed) return;
       const addon = new FitAddon();
@@ -116,14 +123,24 @@ export function LabTerminal({ link, generation, onStatus, className }: { link: C
     observer.observe(element);
     return () => {
       disposed = true;
+      terminalRef.current = null;
+      inputRef.current?.(null);
       observer.disconnect();
       input.dispose();
       session.close();
       terminal.dispose();
     };
   }, [generation]);
+  useEffect(() => {
+    const current = terminalRef.current;
+    if (!current || current.terminal.options.fontSize === fontSize) return;
+    current.terminal.options.fontSize = fontSize;
+    current.resize();
+  }, [fontSize]);
   return <div ref={container} className={cn("min-h-0 overflow-hidden rounded-lg bg-[#0b1016] p-2", className)} />;
 }
+
+const fontKey = "server-panel-vmlab-console-font";
 
 export type ConsoleTab = { key: string; title: string; subtitle?: string; link: ConsoleLink };
 
@@ -163,6 +180,29 @@ export function ConsoleDock({ tabs, active, onActive, onClose, onCloseAll, class
   const [expanded, setExpanded] = useState(false);
   const [status, setStatus] = useState<Record<string, ConsoleStatus>>({});
   const [generation, setGeneration] = useState<Record<string, number>>({});
+  const [fontSize, setFontSize] = useState(() => { try { return Math.min(22, Math.max(10, Number(window.localStorage.getItem(fontKey)) || 13)); } catch { return 13; } });
+  const senders = useRef<Record<string, (data: string) => void>>({});
+  const [pasting, setPasting] = useState(false);
+  const zoom = (step: number) => setFontSize((value) => { const next = Math.min(22, Math.max(10, value + step)); try { window.localStorage.setItem(fontKey, String(next)); } catch { /* not kept */ } return next; });
+  // Pasting sends the text in pieces with short gaps: a serial console or a
+  // slow shell drops characters from one large write.
+  const paste = async (key: string) => {
+    const send = senders.current[key];
+    if (!send) return;
+    let text = "";
+    try { text = await navigator.clipboard.readText(); } catch { return; }
+    text = text.replace(/\r\n?/g, "\n").replace(/\n/g, "\r");
+    if (!text) return;
+    setPasting(true);
+    try {
+      for (let at = 0; at < text.length; at += 256) {
+        send(text.slice(at, at + 256));
+        if (text.length > 256) await new Promise((done) => setTimeout(done, 30));
+      }
+    } finally {
+      setPasting(false);
+    }
+  };
   useEffect(() => {
     if (!expanded) return;
     const key = (event: KeyboardEvent) => { if (event.key === "Escape" && event.shiftKey) setExpanded(false); };
@@ -191,6 +231,12 @@ export function ConsoleDock({ tabs, active, onActive, onClose, onCloseAll, class
           {(status[shown.key] === "closed" || status[shown.key] === "failed") && (
             <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => setGeneration((current) => ({ ...current, [shown.key]: (current[shown.key] || 0) + 1 }))}>{tx("重新连接", "Reconnect")}</Button>
           )}
+          <Button size="icon" variant="ghost" className="h-7 w-7 text-xs" title={tx("缩小字号", "Smaller text")} aria-label={tx("缩小字号", "Smaller text")} disabled={fontSize <= 10} onClick={() => zoom(-1)}>A-</Button>
+          <span className="num w-5 text-center text-[11px] text-muted-foreground">{fontSize}</span>
+          <Button size="icon" variant="ghost" className="h-7 w-7 text-xs" title={tx("放大字号", "Larger text")} aria-label={tx("放大字号", "Larger text")} disabled={fontSize >= 22} onClick={() => zoom(1)}>A+</Button>
+          <Button size="icon" variant="ghost" className="h-7 w-7" title={tx("粘贴剪贴板（大段文本分批发送，不丢字）", "Paste the clipboard (long text is sent in pieces so nothing is lost)")} aria-label={tx("粘贴", "Paste")} disabled={pasting || status[shown.key] !== "open"} onClick={() => void paste(shown.key)}>
+            {pasting ? <Loader2 className="h-4 w-4 animate-spin" /> : <ClipboardPaste className="h-4 w-4" />}
+          </Button>
           <Button size="icon" variant="ghost" className="h-7 w-7" title={expanded ? tx("还原（Shift+Esc）", "Restore (Shift+Esc)") : tx("铺满窗口", "Fill the window")} aria-label={expanded ? tx("还原", "Restore") : tx("铺满窗口", "Fill the window")} onClick={() => setExpanded((value) => !value)}>
             {expanded ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
           </Button>
@@ -199,7 +245,8 @@ export function ConsoleDock({ tabs, active, onActive, onClose, onCloseAll, class
       </div>
       <div className="relative min-h-0 flex-1">
         {tabs.map((tab) => (
-          <LabTerminal key={tab.key} link={tab.link} generation={generation[tab.key] || 0} className={cn("absolute inset-0", tab.key !== shown.key && "invisible")}
+          <LabTerminal key={tab.key} link={tab.link} generation={generation[tab.key] || 0} fontSize={fontSize}
+            onInput={(send) => { if (send) senders.current[tab.key] = send; else delete senders.current[tab.key]; }} className={cn("absolute inset-0", tab.key !== shown.key && "invisible")}
             onStatus={(next) => setStatus((current) => (current[tab.key] === next ? current : { ...current, [tab.key]: next }))} />
         ))}
       </div>

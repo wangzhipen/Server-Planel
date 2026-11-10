@@ -1,5 +1,18 @@
 [
   {
+    "release": 365,
+    "date": "2026-11-11",
+    "items": [
+      {"area":"panel","zh":"虚拟机实验室新增「场景」：一键建好 K8s 三节点高可用集群、LNMP 网站、MySQL 主从、Redis 哨兵，从下载镜像、装软件、组网到接入面板全部自动完成；K8s 集群直接出现在「Kubernetes」，LNMP 站点直接出现在「网站」","en":"VM lab Scenarios: one click builds a highly available three-server K8s cluster, a LNMP web server, MySQL with a replica or Redis with Sentinel, from the image and software to the network and joining the panel; the cluster appears under Kubernetes and the site under Websites"},
+      {"area":"panel","zh":"场景生成的数据库等密码随机生成，只保存在虚拟机内的 /root/lab-scenario.txt","en":"Passwords a scenario makes are random and kept only in /root/lab-scenario.txt inside the machines"},
+      {"area":"panel","zh":"新增「网络」页：实验室内网拓扑、地址表（含保留的虚拟 IP）和全部端口转发","en":"New Network tab: the lab network's topology, its addresses (with held virtual IPs) and every port forward"},
+      {"area":"panel","zh":"空闲省电：虚拟机可设置空闲 15 分钟到 4 小时后自动暂停或关机（没有打开的控制台、CPU 和网络都很空闲时）","en":"Idle power saving: a machine can pause or shut down by itself after 15 minutes to 4 hours idle (no console open, little CPU and network use)"},
+      {"area":"panel","zh":"失败的场景可以「重试」：保留已建好的虚拟机，从失败的步骤接着做","en":"A failed scenario can be retried: the machines already made are kept and it goes on from the step that failed"},
+      {"area":"panel","zh":"修复：国内镜像站连不上时，安装 K3s 会误报「系统时间相差数万秒」而中止；现在会改用官方源（GitHub、docker.io）继续安装","en":"Fixed: when the China mirrors could not be reached, installing K3s stopped with a false \"clock is off\" error; it now goes on with the official sources (GitHub, docker.io)"},
+      {"area":"panel","zh":"控制台可调字号，大段文本粘贴分批发送不丢字；场景和较长的后台任务完成时发桌面通知","en":"Consoles get a text size and paste long text in pieces so nothing is lost; scenarios and long jobs notify when they end"}
+    ]
+  },
+  {
     "release": 364,
     "date": "2026-11-10",
     "items": [
