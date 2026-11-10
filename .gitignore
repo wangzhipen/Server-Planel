@@ -51,3 +51,7 @@ acceptance/lab.local.yaml
 /frontend/web/
 frontend/dist-desktop
 desktop/ui/app.zip
+
+# Runtime folders tests and local runs create.
+/internal/web/vm-data/
+/*.exe
