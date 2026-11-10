@@ -34,6 +34,7 @@ func RegisterVMLabRoutes(group *gin.RouterGroup, handler *VMLabHandler) {
 	group.POST(generated.GinPath("vmlab.instance.reconcile"), handler.ReconcileInstance)
 	group.POST(generated.GinPath("vmlab.instance.delete"), handler.DeleteInstance)
 	group.POST(generated.GinPath("vmlab.instance.workspace-host"), handler.ManageWorkspaceHostRecord)
+	group.POST(generated.GinPath("vmlab.instance.label"), handler.SetLabel)
 }
 
 func (h *VMLabHandler) Images(c *gin.Context) {
@@ -224,6 +225,29 @@ func (h *VMLabHandler) ManageWorkspaceHostRecord(c *gin.Context) {
 		return
 	}
 	instance, err := h.service.ManageWorkspaceHostRecord(c.Request.Context(), actor, c.Param("instanceId"), input.Action, input.Confirm)
+	if err != nil {
+		writeVMLabError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "instance": instance})
+}
+
+// SetLabel saves the group and note a person gave a VM.
+func (h *VMLabHandler) SetLabel(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	if h == nil || h.service == nil {
+		writeVMLabOff(c)
+		return
+	}
+	var input vmlab.Label
+	if err := decodeVMLabJSON(c, &input); err != nil {
+		writeVMLabError(c, vmlab.ErrInvalidInput)
+		return
+	}
+	instance, err := h.service.SetLabel(c.Request.Context(), actor, c.Param("instanceId"), input)
 	if err != nil {
 		writeVMLabError(c, err)
 		return

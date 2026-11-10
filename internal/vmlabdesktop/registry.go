@@ -57,6 +57,7 @@ type Machine struct {
 	CPU        float64 `json:"cpu"`
 	MemUsedMB  int64   `json:"memUsedMb"`
 	MemTotalMB int64   `json:"memTotalMb"`
+	Group      string  `json:"group"`
 }
 
 type Action struct {

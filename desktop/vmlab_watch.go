@@ -79,6 +79,7 @@ func (l *Lab) updateMachine(id string, change func(*labVM)) error {
 func (l *Lab) recordEvent(id, event, detail string, change func(*labVM)) {
 	_ = l.updateMachine(id, func(vm *labVM) {
 		vm.Event, vm.EventDetail, vm.EventAt = event, detail, time.Now()
+		appendHistory(vm, labHistory{Kind: event, Detail: detail})
 		if change != nil {
 			change(vm)
 		}

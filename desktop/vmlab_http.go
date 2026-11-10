@@ -238,7 +238,9 @@ func (g *Gateway) serveLab(writer http.ResponseWriter, request *http.Request) {
 			labError(writer, errors.New("the request is not valid JSON"))
 			return
 		}
-		labDone(writer, lab.takeSnapshot(parts[1], body.Name))
+		err := lab.takeSnapshot(parts[1], body.Name)
+		lab.rememberAction(parts[1], "snapshot", err)
+		labDone(writer, err)
 	case len(parts) == 3 && parts[0] == "vms" && parts[2] == "autosnapshots" && method == http.MethodPost:
 		var body struct {
 			On bool `json:"on"`
@@ -249,7 +251,9 @@ func (g *Gateway) serveLab(writer http.ResponseWriter, request *http.Request) {
 		}
 		labDone(writer, lab.setAutoSnapshots(parts[1], body.On))
 	case len(parts) == 5 && parts[0] == "vms" && parts[2] == "snapshots" && parts[4] == "revert" && method == http.MethodPost:
-		labDone(writer, lab.revertSnapshot(parts[1], parts[3]))
+		err := lab.revertSnapshot(parts[1], parts[3])
+		lab.rememberAction(parts[1], "revert", err)
+		labDone(writer, err)
 	case len(parts) == 4 && parts[0] == "vms" && parts[2] == "snapshots" && method == http.MethodDelete:
 		labDone(writer, lab.deleteSnapshot(parts[1], parts[3]))
 	case len(parts) == 3 && parts[0] == "vms" && parts[2] == "labnet" && method == http.MethodPost:
@@ -314,7 +318,9 @@ func (g *Gateway) serveLab(writer http.ResponseWriter, request *http.Request) {
 		labDone(writer, lab.setPassword(parts[1], body.Password))
 	// Last of the vms/{id}/… posts: anything else there is a power action.
 	case len(parts) == 3 && parts[0] == "vms" && method == http.MethodPost:
-		labDone(writer, lab.power(parts[1], parts[2]))
+		err := lab.power(parts[1], parts[2])
+		lab.rememberAction(parts[1], parts[2], err)
+		labDone(writer, err)
 	case rest == "console" && method == http.MethodGet:
 		lab.serveConsole(writer, request)
 	default:

@@ -85,7 +85,7 @@ func portable(vm labVM) labVM {
 	return labVM{
 		Name: vm.Name, ImageID: vm.ImageID, CPUs: vm.CPUs, MemoryMB: vm.MemoryMB, DiskGB: vm.DiskGB,
 		Username: vm.Username, Password: vm.Password, PasswordHash: vm.PasswordHash, Agent: vm.Agent,
-		Note: vm.Note, Forwards: vm.Forwards, Standalone: vm.Standalone, LabIP: vm.LabIP,
+		Note: vm.Note, Group: vm.Group, Forwards: vm.Forwards, Standalone: vm.Standalone, LabIP: vm.LabIP,
 	}
 }
 

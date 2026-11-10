@@ -407,6 +407,7 @@ func (l *Lab) boot(id string) error {
 	}
 	if len(skipped) > 0 {
 		vm.Event, vm.EventDetail, vm.EventAt = labEventForwardSkipped, "ports "+strings.Join(skipped, ", ")+" are used by another program", time.Now()
+		appendHistory(&vm, labHistory{Kind: labEventForwardSkipped, Detail: vm.EventDetail})
 	}
 	l.mu.Lock()
 	remembered := l.settings.WHPXCPU

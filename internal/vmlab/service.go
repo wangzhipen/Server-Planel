@@ -174,6 +174,7 @@ func (s *Service) ListInstances(ctx context.Context, actor hosts.User) ([]Instan
 			items[index].ReconcileAvailable = taskErr == nil && task.Source == taskcenter.SourceVMLab && task.SourceID == "create:"+items[index].ID && (task.Status == taskcenter.Failed || task.Status == taskcenter.Interrupted || task.Status == taskcenter.Cancelled)
 		}
 	}
+	s.withLabels(ctx, items)
 	return items, nil
 }
 

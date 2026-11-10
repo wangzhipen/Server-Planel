@@ -462,6 +462,12 @@ BEGIN
    CHECK(state IN ('reserved','provisioning','running','ready','stopped','failed','deleting','orphaned','retained','deleted'));
  END IF;
 END $$;
+-- A person's group and note for a VM, apart from the lifecycle rows.
+CREATE TABLE IF NOT EXISTS vmlab_instance_labels (
+ instance_id text PRIMARY KEY,
+ group_name text NOT NULL DEFAULT '',
+ note text NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS vmlab_ip_leases (
  network_id text NOT NULL REFERENCES vmlab_networks(id), address text NOT NULL,
  instance_id text NOT NULL UNIQUE REFERENCES vmlab_instances(id), state text NOT NULL CHECK(state IN ('reserved','active','orphaned')),

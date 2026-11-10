@@ -35,6 +35,7 @@ type labReportMachine struct {
 	CPU        float64 `json:"cpu"`
 	MemUsedMB  int64   `json:"memUsedMb"`
 	MemTotalMB int64   `json:"memTotalMb"`
+	Group      string  `json:"group,omitempty"`
 }
 
 type labPanelAction struct {
@@ -70,7 +71,7 @@ func (l *Lab) computerID() string {
 func (l *Lab) reportMachines() []labReportMachine {
 	out := []labReportMachine{}
 	for _, vm := range l.machines() {
-		machine := labReportMachine{ID: vm.ID, Name: vm.Name, Status: l.status(vm), CPUs: vm.CPUs, MemoryMB: vm.MemoryMB, DiskGB: vm.DiskGB, LabIP: vm.LabIP, Agent: vm.Agent, Busy: l.isBusy(vm.ID)}
+		machine := labReportMachine{ID: vm.ID, Name: vm.Name, Status: l.status(vm), CPUs: vm.CPUs, MemoryMB: vm.MemoryMB, DiskGB: vm.DiskGB, LabIP: vm.LabIP, Agent: vm.Agent, Busy: l.isBusy(vm.ID), Group: vm.Group}
 		if image, ok := labImageByID(vm.ImageID); ok {
 			machine.Image = image.Name + " " + image.Version
 		}

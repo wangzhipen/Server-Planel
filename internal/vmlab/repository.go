@@ -48,6 +48,8 @@ type Instance struct {
 	State              InstanceState `json:"state"`
 	Reason             string        `json:"reason,omitempty"`
 	ReconcileAvailable bool          `json:"reconcileAvailable"`
+	Group              string        `json:"group,omitempty"`
+	Note               string        `json:"note,omitempty"`
 	CreatedAt          time.Time     `json:"createdAt"`
 	UpdatedAt          time.Time     `json:"updatedAt"`
 }

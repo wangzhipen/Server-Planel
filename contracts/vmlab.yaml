@@ -73,6 +73,12 @@ routes:
     request: V8VMLabWorkspaceHostRequest
     response: V8VMLabWorkspaceHostResult
     permission: authenticated
+  - name: vmlab.instance.label
+    method: POST
+    path: /api/v8/vmlab/instances/{instanceId}/label
+    request: V8VMLabLabelRequest
+    response: V8VMLabWorkspaceHostResult
+    permission: authenticated
   - name: vmlab.instance.console.websocket
     method: GET
     path: /ws/v8/vmlab/instances/{instanceId}/console
@@ -111,6 +117,7 @@ schema:
       cpu: number
       memUsedMb: integer
       memTotalMb: integer
+      group: string
   V8VMLabDesktopAction:
     fields:
       id: string
@@ -275,6 +282,10 @@ schema:
     fields:
       action: string
       confirm: boolean
+  V8VMLabLabelRequest:
+    fields:
+      group: string
+      note: string
   V8VMLabWorkspaceHostResult:
     fields:
       success: boolean
@@ -294,5 +305,7 @@ schema:
       state: string
       reason: string
       reconcileAvailable: boolean
+      group: string
+      note: string
       createdAt: string
       updatedAt: string

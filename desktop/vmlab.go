@@ -18,6 +18,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 )
 
 // The lab keeps virtual machines on this computer: their disks, CPUs and
@@ -57,6 +58,9 @@ type labVM struct {
 	Autostart     bool      `json:"autostart"`
 	CreatedAt     time.Time `json:"createdAt"`
 	Note          string    `json:"note,omitempty"`
+	// Group lists machines together on the page ("" is ungrouped).
+	Group   string       `json:"group,omitempty"`
+	History []labHistory `json:"history,omitempty"`
 	// Standalone: the disk holds the whole system and reads no base image
 	// (an imported machine).
 	Standalone bool `json:"standalone,omitempty"`
@@ -239,8 +243,8 @@ func (l *Lab) startJob(kind, target, message string, run func(ctx context.Contex
 	job := &labJob{ID: shortID(), Kind: kind, Target: target, State: "running", Message: message, Started: time.Now()}
 	l.busy[target] = message
 	l.jobs = append(l.jobs, job)
-	if len(l.jobs) > 30 {
-		l.jobs = l.jobs[len(l.jobs)-30:]
+	if len(l.jobs) > 100 {
+		l.jobs = l.jobs[len(l.jobs)-100:]
 	}
 	l.mu.Unlock()
 	go func() {
@@ -248,14 +252,17 @@ func (l *Lab) startJob(kind, target, message string, run func(ctx context.Contex
 		defer cancel()
 		err := run(ctx, job)
 		l.mu.Lock()
-		defer l.mu.Unlock()
 		delete(l.busy, target)
 		job.Finished = time.Now()
+		entry := labHistory{Kind: "job:" + kind, Detail: job.Message}
 		if err != nil {
 			job.State, job.Error = "failed", err.Error()
-			return
+			entry.Detail, entry.Failed = job.Error, true
+		} else {
+			job.State, job.Progress = "done", 1
 		}
-		job.State, job.Progress = "done", 1
+		l.mu.Unlock()
+		l.remember(target, entry)
 	}()
 	return job, nil
 }
@@ -473,6 +480,7 @@ type labCreateRequest struct {
 	Start        bool   `json:"start"`
 	Autostart    bool   `json:"autostart"`
 	LabNetwork   bool   `json:"labNetwork"`
+	Group        string `json:"group,omitempty"`
 }
 
 var (
@@ -520,6 +528,8 @@ func (l *Lab) validateCreate(request labCreateRequest, engine labEngine) (labIma
 		return image, errors.New("a password must have at least 8 characters")
 	case !validAgentCommand(request.AgentCommand):
 		return image, errors.New("the Agent install command is not the panel's own")
+	case utf8.RuneCountInString(request.Group) > 40 || strings.ContainsAny(request.Group, "\r\n\t"):
+		return image, errors.New("a group name is at most 40 characters on one line")
 	}
 	for _, vm := range l.machines() {
 		if vm.Name == request.Name {
@@ -554,7 +564,7 @@ func (l *Lab) create(request labCreateRequest, panel Panel) (*labJob, labVM, err
 	vm := labVM{
 		ID: shortID(), Name: request.Name, ImageID: image.ID, CPUs: request.CPUs, MemoryMB: request.MemoryMB, DiskGB: request.DiskGB,
 		Username: request.Username, Password: request.Password != "", PasswordHash: hashIfSet(request.Password), Agent: request.AgentCommand != "", PanelID: panel.ID, PanelName: panel.Name,
-		MAC: fmt.Sprintf("52:54:00:%02x:%02x:%02x", mac[0], mac[1], mac[2]), Autostart: request.Autostart, CreatedAt: time.Now(),
+		MAC: fmt.Sprintf("52:54:00:%02x:%02x:%02x", mac[0], mac[1], mac[2]), Autostart: request.Autostart, CreatedAt: time.Now(), Group: strings.TrimSpace(request.Group),
 	}
 	if request.LabNetwork {
 		if vm.LabIP, err = l.nextLabIP(""); err != nil {

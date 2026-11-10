@@ -8,6 +8,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -129,7 +131,15 @@ func main() {
 	}
 
 	// A second launch hands its link to the running client and leaves.
-	mutex, err := windows.CreateMutex(nil, false, utf16p(mutexName))
+	// A client with its own data folder (a test copy) is its own instance and
+	// never hands over to, or blocks, the installed one.
+	instance := mutexName
+	if dataDirVal != "" {
+		folder, _ := filepath.Abs(dataDirVal)
+		sum := sha256.Sum256([]byte(strings.ToLower(folder)))
+		instance += "-" + hex.EncodeToString(sum[:6])
+	}
+	mutex, err := windows.CreateMutex(nil, false, utf16p(instance))
 	if err == windows.ERROR_ALREADY_EXISTS {
 		forwardToRunning(flag.Args())
 		return

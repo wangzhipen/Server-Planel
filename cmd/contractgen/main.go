@@ -290,6 +290,7 @@ func generatedClient(hash string) string {
   function reconcileVMLabInstance(instanceID, options) { return request(pathWithID(path("vmlab.instance.reconcile"), "{instanceId}", instanceID), Object.assign({}, options, { method: "POST" })); }
   function deleteVMLabInstance(instanceID, payload, options) { return request(pathWithID(path("vmlab.instance.delete"), "{instanceId}", instanceID), jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function manageVMLabWorkspaceHost(instanceID, payload, options) { return request(pathWithID(path("vmlab.instance.workspace-host"), "{instanceId}", instanceID), jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function setVMLabLabel(instanceID, payload, options) { return request(pathWithID(path("vmlab.instance.label"), "{instanceId}", instanceID), jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function listAIProviders(options) { return request(%q, options); }
   function createAIProvider(payload, options) { return request(%q, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function updateAIProvider(providerID, payload, options) { return request(pathWithID(%q, "{providerId}", providerID), jsonOptions(Object.assign({}, options, { method: "PATCH" }), payload)); }
@@ -561,7 +562,7 @@ func generatedClient(hash string) string {
     getBackupOverview: getBackupOverview, listBackupArtifacts: listBackupArtifacts, getBackupArtifact: getBackupArtifact, downloadBackupArtifact: downloadBackupArtifact, createBackupArtifact: createBackupArtifact, verifyBackupArtifact: verifyBackupArtifact, deleteBackupArtifact: deleteBackupArtifact,
     preflightBackup: preflightBackup, planBackup: planBackup, planBackupRestore: planBackupRestore, executeBackupRestore: executeBackupRestore, getBackupRestore: getBackupRestore, cancelBackupTask: cancelBackupTask, retryBackupTask: retryBackupTask, cancelBackupRestore: cancelBackupRestore, retryBackupRestore: retryBackupRestore, rollbackBackupRestore: rollbackBackupRestore, listBackupPolicies: listBackupPolicies, createBackupPolicy: createBackupPolicy, updateBackupPolicy: updateBackupPolicy, deleteBackupPolicy: deleteBackupPolicy,
     enableBackupPolicy: enableBackupPolicy, disableBackupPolicy: disableBackupPolicy, listBackupStorage: listBackupStorage,
-    listVMLabImages: listVMLabImages, downloadVMLabImage: downloadVMLabImage, getVMLabCapacity: getVMLabCapacity, listVMLabNetworks: listVMLabNetworks, createVMLabNetwork: createVMLabNetwork, listVMLabInstances: listVMLabInstances, createVMLabInstance: createVMLabInstance, startVMLabInstance: startVMLabInstance, stopVMLabInstance: stopVMLabInstance, restartVMLabInstance: restartVMLabInstance, reconcileVMLabInstance: reconcileVMLabInstance, deleteVMLabInstance: deleteVMLabInstance, manageVMLabWorkspaceHost: manageVMLabWorkspaceHost,
+    listVMLabImages: listVMLabImages, downloadVMLabImage: downloadVMLabImage, getVMLabCapacity: getVMLabCapacity, listVMLabNetworks: listVMLabNetworks, createVMLabNetwork: createVMLabNetwork, listVMLabInstances: listVMLabInstances, createVMLabInstance: createVMLabInstance, startVMLabInstance: startVMLabInstance, stopVMLabInstance: stopVMLabInstance, restartVMLabInstance: restartVMLabInstance, reconcileVMLabInstance: reconcileVMLabInstance, deleteVMLabInstance: deleteVMLabInstance, manageVMLabWorkspaceHost: manageVMLabWorkspaceHost, setVMLabLabel: setVMLabLabel,
     contractHash: %q
   });
 })(globalThis);
@@ -705,6 +706,7 @@ func generatedTypes(source contractSource) string {
 	b.WriteString("  reconcileVMLabInstance(instanceID: string, options?: V8RequestOptions): Promise<V8VMLabReconcileResult>;\n")
 	b.WriteString("  deleteVMLabInstance(instanceID: string, payload: V8VMLabDeleteRequest, options?: V8RequestOptions): Promise<V8VMLabDeleteResult>;\n")
 	b.WriteString("  manageVMLabWorkspaceHost(instanceID: string, payload: V8VMLabWorkspaceHostRequest, options?: V8RequestOptions): Promise<V8VMLabWorkspaceHostResult>;\n")
+	b.WriteString("  setVMLabLabel(instanceID: string, payload: V8VMLabLabelRequest, options?: V8RequestOptions): Promise<V8VMLabWorkspaceHostResult>;\n")
 	b.WriteString("  listAIProviders(options?: V8RequestOptions): Promise<V8AIProviderList>;\n")
 	b.WriteString("  createAIProvider(payload: V8AIProviderInput, options?: V8RequestOptions): Promise<V8AIProviderResult>;\n")
 	b.WriteString("  updateAIProvider(providerID: string, payload: V8AIProviderInput, options?: V8RequestOptions): Promise<V8AIProviderResult>;\n")

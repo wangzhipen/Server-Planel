@@ -353,6 +353,16 @@ kbd {
     box-shadow: 0 0 0 3px hsl(var(--warning) / 0.16);
   }
 
+  /* Switched off on purpose (a stopped VM): not a fault. */
+  .status-dot[data-status="idle"] {
+    background: hsl(var(--muted-foreground) / 0.55);
+  }
+
+  .status-dot[data-status="busy"] {
+    background: hsl(var(--primary));
+    box-shadow: 0 0 0 3px hsl(var(--primary) / 0.16);
+  }
+
   .status-dot[data-status="online"]::after {
     content: "";
     position: absolute;

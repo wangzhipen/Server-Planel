@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // A machine's settings can change after it is made: its name, CPUs, memory,
@@ -27,6 +28,9 @@ type labConfigRequest struct {
 	DiskGB   int    `json:"diskGb,omitempty"`
 	// Autostart, when given, sets whether the machine starts with the computer.
 	Autostart *bool `json:"autostart,omitempty"`
+	// Group and Note, when given, replace the machine's group and note.
+	Group *string `json:"group,omitempty"`
+	Note  *string `json:"note,omitempty"`
 }
 
 func hashIfSet(password string) string {
@@ -100,6 +104,10 @@ func (l *Lab) reconfigure(id string, request labConfigRequest) ([]string, error)
 		return nil, errors.New("a disk can only grow: the system inside would lose what is past the new end")
 	case request.DiskGB > 2048:
 		return nil, errors.New("a disk can be at most 2048 GB")
+	case request.Group != nil && (utf8.RuneCountInString(*request.Group) > 40 || strings.ContainsAny(*request.Group, "\r\n\t")):
+		return nil, errors.New("a group name is at most 40 characters on one line")
+	case request.Note != nil && utf8.RuneCountInString(*request.Note) > 500:
+		return nil, errors.New("a note is at most 500 characters")
 	}
 	if request.Name != "" && request.Name != vm.Name {
 		for _, other := range l.machines() {
@@ -128,6 +136,12 @@ func (l *Lab) reconfigure(id string, request labConfigRequest) ([]string, error)
 		}
 		if request.Autostart != nil {
 			saved.Autostart = *request.Autostart
+		}
+		if request.Group != nil {
+			saved.Group = strings.TrimSpace(*request.Group)
+		}
+		if request.Note != nil {
+			saved.Note = strings.TrimSpace(*request.Note)
 		}
 		if request.CPUs != 0 && request.CPUs != saved.CPUs {
 			saved.CPUs, saved.RestartNeeded = request.CPUs, saved.RestartNeeded || running

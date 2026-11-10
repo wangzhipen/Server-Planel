@@ -1,5 +1,18 @@
 [
   {
+    "release": 363,
+    "date": "2026-11-10",
+    "items": [
+      {"area": "panel", "zh": "虚拟机实验室重新设计：左边是按分组折叠的虚拟机列表（可搜索、方向键选择、右键菜单、多选批量开机/关机/快照/分组/删除），右边是选中机器的详情（概览、控制台、快照、网络、设置、日志、事件）；常用操作两三下点完", "en": "The VM lab is redesigned: on the left, machines in collapsible groups (search, arrow keys, right-click menu, select several to start, shut down, snapshot, group or delete them); on the right, the chosen machine (overview, console, snapshots, network, settings, log, events); common actions take two or three clicks"},
+      {"area": "panel", "zh": "控制台嵌在页面里，可同时开多个标签并保持连接，可铺满窗口（Shift+Esc 还原），断开后一键重连；开机后自动打开串口控制台", "en": "Consoles sit in the page as tabs that all stay connected, can fill the window (Shift+Esc restores) and reconnect in one click; starting a machine opens its serial console"},
+      {"area": "panel", "zh": "新增任务中心：正在进行和最近完成的任务（创建、下载镜像、开关机、导出等）集中在一处，有进度和失败原因，有未看过的失败时按钮变红", "en": "New task center: running and recent jobs (create, image download, power, export…) in one place with progress and failure reasons; the button turns red while there are failures not yet seen"},
+      {"area": "panel", "zh": "虚拟机可以分组并写备注（客户端实验室和服务器 KVM 都支持），列表按分组折叠；客户端每台虚拟机记录最近的操作和事件", "en": "Machines can be grouped and given a note (both the client lab and server KVM), and the list folds by group; each client machine keeps its recent actions and events"},
+      {"area": "panel", "zh": "新建虚拟机改为分步向导，提供小 / 标准 / 集群节点预设，显示内存和硬盘占用估算，并记住上次的选择", "en": "Creating a machine is a step-by-step wizard with small / standard / cluster-node presets, memory and disk estimates, and it remembers the last choices"},
+      {"area": "panel", "zh": "服务器 KVM 和「我的电脑上的虚拟机」改用同一套列表和详情界面；手机宽度下列表和详情切换显示", "en": "Server KVM and \"Machines on my computers\" use the same list and detail; at phone width the list and the detail take turns"},
+      {"area": "client", "zh": "用 --data-dir 指定数据目录时可以和默认客户端同时运行", "en": "With --data-dir the client runs alongside the default one"}
+    ]
+  },
+  {
     "release": 362,
     "date": "2026-11-10",
     "items": [
