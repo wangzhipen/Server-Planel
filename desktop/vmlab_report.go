@@ -71,6 +71,9 @@ func (l *Lab) computerID() string {
 func (l *Lab) reportMachines() []labReportMachine {
 	out := []labReportMachine{}
 	for _, vm := range l.machines() {
+		if vm.Building {
+			continue
+		}
 		machine := labReportMachine{ID: vm.ID, Name: vm.Name, Status: l.status(vm), CPUs: vm.CPUs, MemoryMB: vm.MemoryMB, DiskGB: vm.DiskGB, LabIP: vm.LabIP, Agent: vm.Agent, Busy: l.isBusy(vm.ID), Group: vm.Group}
 		if image, ok := labImageByID(vm.ImageID); ok {
 			machine.Image = image.Name + " " + image.Version

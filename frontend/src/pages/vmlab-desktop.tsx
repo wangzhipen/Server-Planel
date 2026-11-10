@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { AlertTriangle, Camera, Check, Copy, Cpu, ShieldCheck, Download, FileArchive, FolderInput, HardDrive, Loader2, MemoryStick, Monitor, PackageOpen, Pause, Play, Plus, Power, RefreshCw, RotateCcw, RotateCw, Server, Square, TerminalSquare, Trash2, X } from "lucide-react";
+import { AlertTriangle, Camera, Layers, Check, Copy, Cpu, ShieldCheck, Download, FileArchive, FolderInput, HardDrive, Loader2, MemoryStick, Monitor, PackageOpen, Pause, Play, Plus, Power, RefreshCw, RotateCcw, RotateCw, Server, Square, TerminalSquare, Trash2, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -12,37 +12,13 @@ import { useConfirm } from "@/components/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { base, gb, lab, labErrorText, type LabDrive, type LabImage, type LabJob, type LabMachine, type LabSample, type LabSnapshot, type LabState, type LabTemplate, type LabWarning } from "@/pages/vmlab-desktop-shared";
+import { BootOrderCard, DisksPanel, FilesPanel, MakeTemplateDialog, ResourceDialog, ScriptView, SnapshotPlan, TemplatesCard, TrashCard, scriptExample } from "@/pages/vmlab-desktop-more";
 
 // Virtual machines on this computer, run by the client with QEMU. The client
 // serves this lab at /__local/vmlab/ on its own gateway; machines install the
 // panel's Agent on first boot and then show up as ordinary hosts.
 
-type Engine = { found: boolean; path?: string; version?: string; whpx: boolean; accel: string; cpus: number; memoryMb: number; freeMb: number; diskFreeMb: number; installerMb: number };
-type LabImage = { id: string; name: string; version: string; family: string; sizeMb: number; minDiskGb: number; login: string; homepage: string; file: string; cached: boolean; bytes?: number; busy: boolean; found?: string };
-type LabJob = { id: string; kind: string; target: string; state: "running" | "done" | "failed"; progress: number; message: string; error?: string; started: string };
-type LabMachine = {
-  id: string; name: string; imageId: string; image: string; cpus: number; memoryMb: number; diskGb: number; diskMb: number; username: string; password: boolean; agent: boolean;
-  panelName?: string; status: "running" | "stopped" | "paused"; busy: boolean; sshPort?: number; accel?: string; startedAt?: string; createdAt: string;
-  want?: string; event?: string; eventDetail?: string; eventAt?: string; forwards?: LabForward[]; autoSnapshots?: boolean; restartNeeded?: boolean; autostart?: boolean; stats?: LabSample; labIp?: string; labNetPending?: boolean;
-  group?: string; note?: string; history?: LabHistory[];
-};
-type LabHistory = { at: string; kind: string; detail?: string; failed?: boolean };
-type LabSample = { at: string; cpu: number; memUsedMb?: number; memTotalMb?: number; hostMb?: number; diskUsedMb?: number; diskTotalMb?: number; rxBps: number; txBps: number; hasNet?: boolean };
-type LabSnapshot = { name: string; at: string; auto: boolean };
-type LabForward = { proto: "tcp" | "udp"; hostPort: number; guestPort: number; lan?: boolean; note?: string };
-type LabDrive = { root: string; label?: string; freeMb: number; totalMb: number };
-type LabReadiness = { virtFirmware: boolean; platformPending: boolean; defenderExcluded: boolean; autostart: boolean; laptop: boolean; lidSleeps: boolean; storage: string };
-type LabWarning = { kind: "disk-critical" | "disk-low" | "disk-overcommit" | "memory-low"; level: "critical" | "warning"; freeMb: number; needMb?: number };
-type LabState = { engine: Engine; images: LabImage[]; machines: LabMachine[]; jobs: LabJob[]; root: string; dataRoot: string; keyPath: string; clientAutostart: boolean; drives: LabDrive[]; warnings?: LabWarning[]; readiness?: LabReadiness; lanAddresses?: string[]; qemu: { version: string; url: string; sizeMb: number } };
-
-const base = "/__local/vmlab/";
-
-async function lab<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(base + path, { ...init, headers: init?.body ? { "Content-Type": "application/json" } : undefined });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(typeof body.error === "string" ? body.error : `HTTP ${response.status}`);
-  return body as T;
-}
 
 // The panel's one-time Linux install one-liner for a new Agent.
 async function agentInstallCommand(): Promise<string> {
@@ -57,61 +33,6 @@ async function agentInstallCommand(): Promise<string> {
 }
 
 
-// The lab's errors are written in English; in Chinese the common ones read
-// in Chinese with what to do next. Others keep their text.
-const labErrors: { match: RegExp; zh: string; en: string }[] = [
-  { match: /^install QEMU first|^QEMU is not installed/, zh: "还没有安装 QEMU：在「准备工作」里点「安装 QEMU」。", en: "$&" },
-  { match: /^QEMU is needed/, zh: "需要先安装 QEMU。", en: "$&" },
-  { match: /^qemu-img cannot read that file as a disk/, zh: "这个文件不是能识别的虚拟硬盘，或者没有下载完整。", en: "$&" },
-  { match: /^disks in (\S+) format are not supported/, zh: "不支持 $1 格式的硬盘，请使用 vmdk、vhd、vhdx、vdi、qcow2 或 raw。", en: "$&" },
-  { match: /^the disk refers to other files/, zh: "这块硬盘依赖其他文件（快照链），请先在原软件里合并成一个硬盘。", en: "$&" },
-  { match: /^the vmdk is split into several files/, zh: "这个 vmdk 被拆成了多个文件，请先在 VMware 里合并成单个文件。", en: "$&" },
-  { match: /^the OVA holds no vmdk disk/, zh: "这个 OVA 里没有 vmdk 硬盘。", en: "$&" },
-  { match: /^the file is not a valid OVA/, zh: "这个文件不是有效的 OVA。", en: "$&" },
-  { match: /^that file does not exist/, zh: "找不到这个文件，请检查路径。", en: "$&" },
-  { match: /^choose which kind of system is on the disk/, zh: "请选择硬盘上装的是哪类系统。", en: "$&" },
-  { match: /^export as lab, qcow2 or vmdk/, zh: "导出格式只能是实验室导出包、qcow2 或 vmdk。", en: "$&" },
-  { match: /^(.*) A system without cloud-init does not take the lab's login key/, zh: "虚拟机已开机，但系统里没有 cloud-init，实验室的登录密钥没有生效：请用串口控制台和硬盘里原来的账号登录。", en: "$&" },
-  { match: /^Windows' OpenSSH client/, zh: "这台电脑没有 Windows 自带的 OpenSSH 客户端：在 设置 → 应用 → 可选功能 里添加「OpenSSH 客户端」。", en: "$&" },
-  { match: /^it was not allowed at the Windows administrator prompt/, zh: "Windows 管理员确认被取消了，没有做任何更改；需要时再点一次并选择「是」。", en: "$&" },
-  { match: /^this computer has (\d+) MB of memory free and (.+) needs (\d+) MB/, zh: "这台电脑只剩 $1 MB 可用内存，$2 需要 $3 MB：先关闭一些程序或其他虚拟机。", en: "$&" },
-  { match: /^the disk holding the lab has only (\d+) MB free/, zh: "存放实验室的磁盘只剩 $1 MB：先清理空间，或在「存放位置」里换到空间更大的盘。", en: "$&" },
-  { match: /^(.+) has (\d+) MB free; the lab needs (\d+) MB/, zh: "$1 只剩 $2 MB，实验室需要 $3 MB 再加 1 GB 余量：换一个空间更大的盘。", en: "$&" },
-  { match: /^another program on this computer already uses port (\d+)/, zh: "这台电脑上已有程序在用端口 $1：换一个端口。", en: "$&" },
-  { match: /^a machine with this name already exists/, zh: "已经有同名的虚拟机了：换一个名称。", en: "$&" },
-  { match: /^the name must start with a letter/, zh: "名称以字母开头，只用 2–31 个小写字母、数字或 -。", en: "$&" },
-  { match: /^a password must have at least 8 characters/, zh: "密码至少 8 个字符。", en: "$&" },
-  { match: /^the password must be one line/, zh: "密码只能是一行，最多 128 个字符。", en: "$&" },
-  { match: /^start the machine first: the password is set inside it/, zh: "先启动虚拟机：密码是在虚拟机里面修改的。", en: "$&" },
-  { match: /^start the machine first|^the machine is not running/, zh: "先启动这台虚拟机。", en: "$&" },
-  { match: /^the machine is busy|^(.+) is busy: /, zh: "这台虚拟机正在执行其他操作，等它完成后再试。", en: "$&" },
-  { match: /^a disk can only grow/, zh: "磁盘只能扩大，不能缩小：缩小会丢掉系统里超出新大小的数据。", en: "$&" },
-  { match: /^a disk can be at most 2048 GB/, zh: "磁盘最大 2048 GB。", en: "$&" },
-  { match: /^CPUs must be between 1 and (\d+)/, zh: "CPU 数量在 1 到 $1 之间（这台电脑的逻辑处理器数）。", en: "$&" },
-  { match: /^a machine keeps at most (\d+) snapshots/, zh: "每台虚拟机最多保留 $1 个快照：先删除一个。", en: "$&" },
-  { match: /^a snapshot with that name exists/, zh: "已有同名快照：换一个名称。", en: "$&" },
-  { match: /^names starting with auto- are kept/, zh: "auto- 开头的名称留给自动快照使用。", en: "$&" },
-  { match: /^name the snapshot in 1 to 40 characters/, zh: "快照名称为 1–40 个字符。", en: "$&" },
-  { match: /^the image is being downloaded/, zh: "镜像正在下载，等下载完成再试。", en: "$&" },
-  { match: /^the file does not match the published checksum|^the file matches no published checksum/, zh: "文件与官方发布的校验值不一致：可能没有下载完整，重新下载或换一个文件。", en: "$&" },
-  { match: /^that file is not a disk image/, zh: "这个文件不是磁盘镜像，或者没有下载完整。", en: "$&" },
-  { match: /^no source has a published checksum/, zh: "所有下载源都取不到官方校验值：检查网络或代理后再试。", en: "$&" },
-  { match: /^wait for the running downloads and tasks to finish first|^the lab is moving to another folder/, zh: "等正在进行的下载和任务完成后再试。", en: "$&" },
-  { match: /^Defender did not take the exclusion/, zh: "Defender 没有接受排除项：可能由其他安全软件或组策略管理，请在那里添加。", en: "$&" },
-  { match: /^the panel Agent is not running/, zh: "面板 Agent 没有运行：点「加入面板」重新安装。", en: "$&" },
-  { match: /^the machine was created but did not start: (.+)/, zh: "虚拟机已创建但没有启动：$1", en: "$&" },
-  { match: /^unknown machine/, zh: "这台虚拟机已不存在，刷新页面。", en: "$&" },
-];
-
-function labErrorText(message: string, tx: (zh: string, en: string) => string) {
-  for (const { match, zh, en } of labErrors) {
-    if (match.test(message)) return tx(message.replace(match, zh).replace(/^(.*?。)[\s\S]*$/, "$1"), message.replace(match, en));
-  }
-  return message;
-}
-function gb(mb: number) {
-  return mb >= 1024 ? `${(mb / 1024).toFixed(mb >= 10240 ? 0 : 1)} GB` : `${mb} MB`;
-}
 
 // newPassword is 14 characters without look-alikes (0/O, 1/l/I), easy to
 // type on a serial console.
@@ -137,6 +58,7 @@ function quickSnapshotName() {
 const jobTitles: Record<string, [string, string]> = {
   engine: ["安装 QEMU", "Install QEMU"], image: ["镜像", "Image"], create: ["新建", "Create"], clone: ["克隆", "Clone"], export: ["导出", "Export"],
   import: ["导入", "Import"], enroll: ["接入面板", "Join the panel"], network: ["实验室内网", "Lab network"], setup: ["准备工作", "Preparation"], storage: ["更换存放位置", "Move the lab"],
+  template: ["制作模板", "Make a template"], download: ["下载文件", "Download a file"],
 };
 
 export function DesktopVMLab({ onNavigate }: { onNavigate: (path: string) => void }) {
@@ -151,6 +73,9 @@ export function DesktopVMLab({ onNavigate }: { onNavigate: (path: string) => voi
   const [grouping, setGrouping] = useState<string[] | null>(null);
   const [acting, setActing] = useState("");
   const [cloning, setCloning] = useState<LabMachine | null>(null);
+  const [templating, setTemplating] = useState<LabMachine | null>(null);
+  const [resources, setResources] = useState(false);
+  const [fromTemplate, setFromTemplate] = useState<LabTemplate | null>(null);
   // A machine just created is chosen once it is in the list.
   const [pendingName, setPendingName] = useState("");
   const [tab, setTab] = useStoredTab("server-panel-vmlab-desktop-tab", "machines");
@@ -238,10 +163,10 @@ export function DesktopVMLab({ onNavigate }: { onNavigate: (path: string) => voi
   const power = (machine: LabMachine, action: string) => run(`${machine.id}:${action}`, () => lab(`vms/${machine.id}/${action}`, { method: "POST" }));
   const snapshot = (machine: LabMachine) => run(`${machine.id}:snapshot`, () => lab(`vms/${machine.id}/snapshots`, { method: "POST", body: JSON.stringify({ name: quickSnapshotName() }) }), tx("已拍快照", "Snapshot taken"));
   const remove = async (machine: LabMachine) => {
-    if (!await confirm(tx("删除虚拟机「{name}」？它的硬盘会一起删除，无法恢复。面板里对应的主机记录需要另外删除。", "Delete machine \"{name}\"? Its disk is deleted with it and cannot be recovered. Remove its host from the panel separately.", { name: machine.name }), { destructive: true, confirmLabel: tx("删除", "Delete"), requireText: machine.name })) return;
+    if (!await confirm(tx("删除虚拟机「{name}」？它会关机并移到回收站，7 天内可以在「设置 → 回收站」里还原，之后彻底删除。面板里对应的主机记录需要另外删除。", "Delete machine \"{name}\"? It is turned off and moved to the recycle bin, where it can be restored for 7 days (Settings → Recycle bin) before it is deleted for good. Remove its host from the panel separately.", { name: machine.name }), { destructive: true, confirmLabel: tx("删除", "Delete") })) return;
     consoles.close(`${machine.id}:ssh`);
     consoles.close(`${machine.id}:serial`);
-    void run(`${machine.id}:delete`, () => lab(`vms/${machine.id}`, { method: "DELETE" }), tx("已删除", "Deleted"));
+    void run(`${machine.id}:delete`, () => lab(`vms/${machine.id}`, { method: "DELETE" }), tx("已移到回收站", "Moved to the recycle bin"));
   };
   const exportAs = (machine: LabMachine, format: string) => void run(`${machine.id}:export`, () => lab(`vms/${machine.id}/export`, { method: "POST", body: JSON.stringify({ format }) }), tx("正在导出到「下载」文件夹", "Exporting to Downloads"));
   const enroll = (machine: LabMachine) => void run(`${machine.id}:enroll`, async () => lab(`vms/${machine.id}/enroll`, { method: "POST", body: JSON.stringify({ agentCommand: await agentInstallCommand() }) }), tx("正在安装 Agent", "Installing the Agent"));
@@ -283,6 +208,7 @@ export function DesktopVMLab({ onNavigate }: { onNavigate: (path: string) => voi
     for (const [format, label] of [["lab", tx("导出：实验室导出包", "Export: lab package")], ["qcow2", tx("导出：qcow2 硬盘", "Export: qcow2 disk")], ["vmdk", tx("导出：vmdk 硬盘", "Export: vmdk disk")]] as const) {
       more.push({ key: `export-${format}`, label, icon: <PackageOpen className="h-4 w-4" />, disabled: busy || !stopped, hint: stopped ? undefined : tx("先关机", "Shut down first"), run: () => exportAs(machine, format) });
     }
+    more.push({ key: "template", label: tx("存为模板", "Save as template"), icon: <Layers className="h-4 w-4" />, disabled: busy || !stopped, hint: stopped ? tx("以后用它快速新建虚拟机", "Make new machines from it quickly") : tx("先关机", "Shut down first"), run: () => setTemplating(machine) });
     more.push({ key: "group", label: tx("设置分组", "Set group"), icon: <FolderInput className="h-4 w-4" />, run: () => setGrouping([machine.id]) });
     if (!stopped) more.push({ key: "poweroff", label: tx("强制断电", "Power off"), icon: <Square className="h-4 w-4" />, tone: "danger", disabled: busy, hint: tx("像拔电源，可能丢数据", "Like pulling the plug"), run: () => void power(machine, "poweroff") });
     more.push({ key: "delete", label: tx("删除", "Delete"), icon: <Trash2 className="h-4 w-4" />, tone: "danger", disabled: busy, run: () => void remove(machine) });
@@ -331,11 +257,11 @@ export function DesktopVMLab({ onNavigate }: { onNavigate: (path: string) => voi
     <div className="space-y-4">
       {confirmDialog}
       <div className="flex flex-wrap items-center gap-3 rounded-xl border bg-card p-3">
-        <div className="grid min-w-0 flex-1 grid-cols-3 gap-3 sm:max-w-xl">
+        <button type="button" className="grid min-w-0 flex-1 grid-cols-3 gap-3 rounded-lg text-left hover:bg-muted/40 sm:max-w-xl" title={tx("点击查看资源总览", "Open the resource overview")} onClick={() => setResources(true)}>
           <Meter label="CPU" value={`${usedCpus} / ${engine.cpus}`} percent={engine.cpus ? (usedCpus / engine.cpus) * 100 : undefined} title={tx("运行中的虚拟机分到的 CPU / 这台电脑的逻辑处理器", "CPUs given to running machines / this computer's logical processors")} />
           <Meter label={tx("内存", "Memory")} value={`${gb(engine.memoryMb - engine.freeMb)} / ${gb(engine.memoryMb)}`} percent={engine.memoryMb ? ((engine.memoryMb - engine.freeMb) / engine.memoryMb) * 100 : undefined} title={tx("这台电脑已用内存；虚拟机占 {m}", "Used on this computer; machines take {m}", { m: gb(usedMemory) })} />
           <Meter label={tx("硬盘", "Disk")} value={tx("剩 {f}", "{f} free", { f: gb(engine.diskFreeMb) })} title={state.root} />
-        </div>
+        </button>
         <span className="text-xs text-muted-foreground">{tx("运行中 {n} / {all} 台", "{n} of {all} running", { n: live.length, all: machines.length })}</span>
         <div className="ml-auto flex flex-wrap gap-2">
           <TaskCenter tasks={tasks} scope="desktop" />
@@ -364,8 +290,8 @@ export function DesktopVMLab({ onNavigate }: { onNavigate: (path: string) => voi
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
           <TabsTrigger value="machines">{tx("虚拟机", "Machines")} <span className="num ml-1 text-xs text-muted-foreground">{machines.length}</span></TabsTrigger>
-          <TabsTrigger value="images">{tx("镜像", "Images")}</TabsTrigger>
-          <TabsTrigger value="settings">{tx("设置", "Settings")}{state.readiness && !readinessDone(state) && <span className="ml-1 h-1.5 w-1.5 rounded-full bg-warning" />}</TabsTrigger>
+          <TabsTrigger value="images">{tx("镜像与模板", "Images and templates")}</TabsTrigger>
+          <TabsTrigger value="settings">{tx("设置", "Settings")}{(state.trash || []).length > 0 && <span className="num ml-1 text-xs text-muted-foreground">{tx("回收站 {n}", "bin {n}", { n: (state.trash || []).length })}</span>}{state.readiness && !readinessDone(state) && <span className="ml-1 h-1.5 w-1.5 rounded-full bg-warning" />}</TabsTrigger>
         </TabsList>
         <TabsContent value="machines" className="mt-3">
           <LabWorkspace rows={rows} selectedId={selected} onSelect={select} storageKey="server-panel-vmlab-desktop"
@@ -379,7 +305,7 @@ export function DesktopVMLab({ onNavigate }: { onNavigate: (path: string) => voi
                 { key: "snapshot", label: tx("快照", "Snapshot"), icon: <Camera className="h-3.5 w-3.5" />, disabled: busy, run: () => { const name = quickSnapshotName(); void batch(ids, tx("快照", "Snapshot"), (machine) => lab(`vms/${machine.id}/snapshots`, { method: "POST", body: JSON.stringify({ name }) })); } },
                 { key: "group", label: tx("分组", "Group"), icon: <FolderInput className="h-3.5 w-3.5" />, disabled: busy, run: () => setGrouping(ids) },
                 { key: "delete", label: tx("删除", "Delete"), icon: <Trash2 className="h-3.5 w-3.5" />, tone: "danger", disabled: busy, run: async () => {
-                  if (!await confirm(tx("删除选中的 {n} 台虚拟机？它们的硬盘会一起删除，无法恢复：{names}", "Delete the {n} selected machines? Their disks are deleted with them and cannot be recovered: {names}", { n: chosen.length, names: chosen.map((machine) => machine.name).join("、") }), { destructive: true, confirmLabel: tx("删除 {n} 台", "Delete {n}", { n: chosen.length }), requireText: String(chosen.length) })) return;
+                  if (!await confirm(tx("删除选中的 {n} 台虚拟机？它们会关机并移到回收站，7 天内可以还原：{names}", "Delete the {n} selected machines? They are turned off and moved to the recycle bin, where they can be restored for 7 days: {names}", { n: chosen.length, names: chosen.map((machine) => machine.name).join("、") }), { destructive: true, confirmLabel: tx("删除 {n} 台", "Delete {n}", { n: chosen.length }), requireText: String(chosen.length) })) return;
                   for (const machine of chosen) { consoles.close(`${machine.id}:ssh`); consoles.close(`${machine.id}:serial`); }
                   void batch(ids, tx("删除", "Delete"), (machine) => lab(`vms/${machine.id}`, { method: "DELETE" }));
                 } },
@@ -402,6 +328,7 @@ export function DesktopVMLab({ onNavigate }: { onNavigate: (path: string) => voi
               void run(`image:${image.id}`, () => lab(`images/${image.id}`, { method: "DELETE" }));
             }} />
           {!anyImage && ready && <p className="mt-2 text-xs text-muted-foreground">{tx("新建虚拟机时会自动下载所选镜像，也可以先在这里下载好。", "Creating a machine downloads its image; you can also download it here first.")}</p>}
+          <div className="mt-4"><TemplatesCard templates={state.templates || []} onChanged={() => void refresh()} onCreateFrom={(template) => { setFromTemplate(template); setCreating(true); }} /></div>
         </TabsContent>
         <TabsContent value="settings" className="mt-3 space-y-4">
           <Card>
@@ -429,12 +356,16 @@ export function DesktopVMLab({ onNavigate }: { onNavigate: (path: string) => voi
             </CardContent>
           </Card>
           <GuardNote autostart={state.clientAutostart} />
+          <BootOrderCard machines={machines} delay={state.autostartDelay ?? 20} clientAutostart={state.clientAutostart} onChanged={() => void refresh()} />
+          <TrashCard trash={state.trash || []} onChanged={() => void refresh()} onRestored={(id) => { setTab("machines"); select(id); }} />
         </TabsContent>
       </Tabs>
 
       {importing && <ImportDialog images={state.images} names={names} onClose={() => setImporting(false)} onChanged={() => void refresh()} />}
       {moving && <StorageDialog state={state} onClose={() => setMoving(false)} onStarted={() => { setMoving(false); void refresh(); }} />}
-      {creating && <CreateWizard state={state} onClose={() => setCreating(false)} onCreated={(first) => { setCreating(false); setTab("machines"); setPendingName(first); void refresh(); }} />}
+      {creating && <CreateWizard state={state} template={fromTemplate} onClose={() => { setCreating(false); setFromTemplate(null); }} onCreated={(first) => { setCreating(false); setFromTemplate(null); setTab("machines"); setPendingName(first); void refresh(); }} />}
+      {templating && <MakeTemplateDialog machine={templating} onClose={() => setTemplating(null)} onStarted={() => void refresh()} />}
+      {resources && <ResourceDialog state={state} onClose={() => setResources(false)} onMove={() => setMoving(true)} />}
       {cloning && <CloneDialog machine={cloning} names={names} onClose={() => setCloning(null)} onChanged={() => void refresh()} />}
       {grouping && <GroupDialog machines={grouping.map((id) => byId.get(id)).filter((machine): machine is LabMachine => Boolean(machine))} groups={[...new Set(machines.map((machine) => machine.group || "").filter(Boolean))]} onClose={() => setGrouping(null)} onChanged={() => void refresh()} />}
     </div>
@@ -1002,6 +933,9 @@ function Snapshots({ machine, onChanged }: { machine: LabMachine; onChanged: () 
   const open = true;
   const [list, setList] = useState<LabSnapshot[] | null>(null);
   const [name, setName] = useState("");
+  const [note, setNote] = useState("");
+  const [editing, setEditing] = useState<string | null>(null);
+  const [editNote, setEditNote] = useState("");
   const [working, setWorking] = useState(false);
   const running = machine.status === "running";
   const load = useCallback(async () => {
@@ -1031,7 +965,7 @@ function Snapshots({ machine, onChanged }: { machine: LabMachine; onChanged: () 
   };
   const take = async (event: FormEvent) => {
     event.preventDefault();
-    if (await act(() => lab(`vms/${machine.id}/snapshots`, { method: "POST", body: JSON.stringify({ name: name.trim() }) }), tx("快照没有拍成", "The snapshot was not taken"))) setName("");
+    if (await act(() => lab(`vms/${machine.id}/snapshots`, { method: "POST", body: JSON.stringify({ name: name.trim(), note: note.trim() }) }), tx("快照没有拍成", "The snapshot was not taken"))) { setName(""); setNote(""); }
   };
   const revert = async (snapshot: LabSnapshot) => {
     const message = running
@@ -1044,34 +978,42 @@ function Snapshots({ machine, onChanged }: { machine: LabMachine; onChanged: () 
     if (!await confirm(tx("删除快照「{name}」？虚拟机当前的内容不受影响。", "Delete snapshot \"{name}\"? The machine as it is now is not affected.", { name: snapshot.name }), { destructive: true, confirmLabel: tx("删除", "Delete") })) return;
     await act(() => lab(`vms/${machine.id}/snapshots/${encodeURIComponent(snapshot.name)}`, { method: "DELETE" }), tx("快照没有删除", "The snapshot was not deleted"));
   };
-  const toggleAuto = (on: boolean) => void act(() => lab(`vms/${machine.id}/autosnapshots`, { method: "POST", body: JSON.stringify({ on }) }), tx("设置没有保存", "The setting was not saved"));
   const field = "h-8 rounded-lg border border-input bg-background px-2 text-sm";
   return (
     <div className="mt-1 space-y-1 text-xs">
       {confirmDialog}
       <div className="flex flex-wrap items-center gap-3">
         <p className="flex items-center gap-1 text-sm text-muted-foreground"><Camera className="h-4 w-4" />{tx("改动前保存一份，出问题可以回滚", "Keep a copy before a change; go back if it goes wrong")}</p>
-        <label className="flex items-center gap-1 text-muted-foreground" title={tx("运行期间每天自动拍一次，保留最近 3 个；快照会占用这台电脑的硬盘空间", "Taken once a day while running, newest 3 kept; snapshots use space on this computer's disk")}>
-          <input type="checkbox" checked={!!machine.autoSnapshots} disabled={working} onChange={(event) => toggleAuto(event.target.checked)} />{tx("每天自动快照", "Daily snapshot")}
-        </label>
+        <SnapshotPlan machine={machine} onChanged={onChanged} />
       </div>
       {open && (
         <div className="space-y-1 rounded-lg border p-2">
           {list === null && <p className="flex items-center gap-1.5 text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" />{tx("读取中", "Loading")}</p>}
           {list?.length === 0 && <p className="text-muted-foreground">{tx("还没有快照。", "No snapshots yet.")}</p>}
           {list?.map((snapshot) => (
-            <p key={snapshot.name} className="flex items-center gap-1.5">
+            <div key={snapshot.name} className="border-b pb-1 last:border-0">
+            <p className="flex items-center gap-1.5">
               <span className="truncate font-medium">{snapshot.name}</span>
               {snapshot.auto && <Badge variant="secondary">{tx("自动", "Auto")}</Badge>}
               <span className="num text-muted-foreground">{new Date(snapshot.at).toLocaleString()}</span>
               <span className="ml-auto flex items-center gap-1">
                 <Button type="button" size="sm" variant="ghost" className="h-6 px-1.5 text-xs" disabled={working || machine.busy} onClick={() => void revert(snapshot)}><RotateCcw className="h-3 w-3" />{tx("回滚", "Go back")}</Button>
+                <Button type="button" size="sm" variant="ghost" className="h-6 px-1.5 text-xs" disabled={working} onClick={() => { setEditing(snapshot.name); setEditNote(snapshot.note || ""); }}>{tx("备注", "Note")}</Button>
                 <button type="button" className="text-muted-foreground hover:text-destructive" title={tx("删除快照", "Delete snapshot")} aria-label={tx("删除快照", "Delete snapshot")} disabled={working || machine.busy} onClick={() => void remove(snapshot)}><X className="h-3.5 w-3.5" /></button>
               </span>
             </p>
+            {editing === snapshot.name ? (
+              <form className="mt-1 flex flex-wrap items-center gap-1.5" onSubmit={(event) => { event.preventDefault(); void act(() => lab(`vms/${machine.id}/snapshots/${encodeURIComponent(snapshot.name)}/note`, { method: "POST", body: JSON.stringify({ note: editNote.trim() }) }), tx("备注没有保存", "The note was not saved")).then((ok) => { if (ok) setEditing(null); }); }}>
+                <input className={cn(field, "min-w-[12rem] flex-1")} value={editNote} maxLength={200} autoFocus onChange={(event) => setEditNote(event.target.value)} placeholder={tx("这个快照是什么状态，如：装好 MySQL 8", "What state it keeps, e.g. MySQL 8 installed")} />
+                <Button type="submit" size="sm" className="h-7" disabled={working}>{tx("保存", "Save")}</Button>
+                <Button type="button" size="sm" variant="ghost" className="h-7" onClick={() => setEditing(null)}>{tx("取消", "Cancel")}</Button>
+              </form>
+            ) : snapshot.note ? <p className="whitespace-pre-wrap pl-0.5 text-muted-foreground">{snapshot.note}</p> : null}
+            </div>
           ))}
           <form className="flex flex-wrap items-center gap-1.5 pt-1" onSubmit={(event) => void take(event)}>
             <input className={cn(field, "w-48")} value={name} maxLength={40} onChange={(event) => setName(event.target.value)} placeholder={tx("快照名称，如：升级前", "Name, e.g. before upgrade")} required />
+            <input className={cn(field, "min-w-[10rem] flex-1")} value={note} maxLength={200} onChange={(event) => setNote(event.target.value)} placeholder={tx("备注（可选）", "Note (optional)")} />
             <Button type="submit" size="sm" className="h-7" disabled={working || machine.busy}>{working ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Camera className="h-3.5 w-3.5" />}{tx("拍快照", "Take snapshot")}</Button>
             {running && <span className="text-muted-foreground">{tx("运行中也可以拍，虚拟机不会停", "Works while running; the machine keeps going")}</span>}
           </form>
@@ -1186,8 +1128,10 @@ function MachineDetail({ machine, actions, state, onChanged, onConsole, hasConso
           </Section>
         ) },
         { key: "snapshots", label: tx("快照", "Snapshots"), content: <Section><Snapshots machine={machine} onChanged={onChanged} /></Section> },
+        { key: "disks", label: tx("磁盘", "Disks"), content: <DisksPanel machine={machine} onChanged={onChanged} /> },
+        { key: "files", label: tx("文件", "Files"), content: <FilesPanel machine={machine} onChanged={onChanged} /> },
         { key: "network", label: tx("网络", "Network"), content: <NetworkPanel machine={machine} lanAddresses={state.lanAddresses || []} onChanged={onChanged} /> },
-        { key: "settings", label: tx("设置", "Settings"), content: <SettingsPanel key={machine.id} machine={machine} onChanged={onChanged} /> },
+        { key: "settings", label: tx("设置", "Settings"), content: <div className="space-y-3"><SettingsPanel key={machine.id} machine={machine} onChanged={onChanged} /><ScriptView machine={machine} /></div> },
         { key: "logs", label: tx("日志", "Logs"), content: <LogView machine={machine} /> },
         { key: "events", label: tx("事件", "Events"), badge: failures ? <span className="num ml-1 rounded-full bg-destructive/15 px-1.5 text-[10px] text-destructive">{failures}</span> : undefined, content: <EventsPanel machine={machine} /> },
       ]} />
@@ -1208,7 +1152,8 @@ function Overview({ machine, state, onConsole }: { machine: LabMachine; state: L
         <Facts items={[
           { label: tx("系统", "System"), value: machine.image },
           { label: tx("CPU / 内存", "CPUs / memory"), value: `${machine.cpus} ${tx("核", "vCPU")} · ${gb(machine.memoryMb)}` },
-          { label: tx("硬盘", "Disk"), value: `${machine.diskGb} GB（${tx("已用", "used")} ${gb(machine.diskMb)}）` },
+          { label: tx("硬盘", "Disk"), value: `${machine.diskGb} GB（${tx("已用", "used")} ${gb(machine.diskMb)}）${(machine.disks || []).length ? tx(" + {n} 块数据盘", " + {n} data disks", { n: (machine.disks || []).length }) : ""}` },
+          ...(machine.template ? [{ label: tx("来自模板", "From template"), value: (state.templates || []).find((template) => template.id === machine.template)?.name || machine.template }] : []),
           { label: tx("运行方式", "Runs with"), value: machine.accel ? (machine.accel === "whpx" ? tx("硬件加速", "Hardware acceleration") : tx("软件模拟", "Emulation")) : "—" },
           { label: tx("创建时间", "Created"), value: new Date(machine.createdAt).toLocaleString() },
           { label: tx("面板 Agent", "Panel Agent"), value: machine.agent ? tx("已配置{panel}", "Configured{panel}", { panel: machine.panelName ? ` · ${machine.panelName}` : "" }) : tx("未安装", "Not installed") },
@@ -1355,7 +1300,7 @@ function SettingsPanel({ machine, onChanged }: { machine: LabMachine; onChanged:
 // while booting and running) or QEMU's own log, to see why something failed.
 function LogView({ machine }: { machine: LabMachine }) {
   const { tx } = useI18n();
-  const [kind, setKind] = useState<"serial" | "qemu">("serial");
+  const [kind, setKind] = useState<"serial" | "qemu" | "script">("serial");
   const [text, setText] = useState<string | null>(null);
   const [error, setError] = useState("");
   const box = useRef<HTMLDivElement>(null);
@@ -1375,9 +1320,10 @@ function LogView({ machine }: { machine: LabMachine }) {
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <Button size="sm" variant={kind === "serial" ? "default" : "outline"} onClick={() => setKind("serial")}>{tx("系统输出", "System output")}</Button>
         <Button size="sm" variant={kind === "qemu" ? "default" : "outline"} onClick={() => setKind("qemu")}>QEMU</Button>
+        {machine.script && <Button size="sm" variant={kind === "script" ? "default" : "outline"} onClick={() => setKind("script")}>{tx("初始化脚本", "First-boot script")}</Button>}
         <Button size="sm" variant="ghost" className="ml-auto" onClick={() => void load()}><RefreshCw className="h-3.5 w-3.5" />{tx("刷新", "Refresh")}</Button>
       </div>
-      <p className="mb-2 text-xs text-muted-foreground">{kind === "serial" ? tx("虚拟机串口输出的最后一段：开机过程、内核消息和登录提示。开机失败时从这里看原因。", "The end of the machine's serial output: booting, kernel messages and the login prompt. When a boot fails, the reason is here.") : tx("虚拟化引擎 QEMU 自己的输出，启动失败或意外退出时查看。", "QEMU's own output, for when the machine would not start or stopped unexpectedly.")}</p>
+      <p className="mb-2 text-xs text-muted-foreground">{kind === "script" ? tx("初始化脚本的输出（/var/log/server-panel-lab-init.log），需要虚拟机在运行。", "The first-boot script's output (/var/log/server-panel-lab-init.log); the machine must be running.") : kind === "serial" ? tx("虚拟机串口输出的最后一段：开机过程、内核消息和登录提示。开机失败时从这里看原因。", "The end of the machine's serial output: booting, kernel messages and the login prompt. When a boot fails, the reason is here.") : tx("虚拟化引擎 QEMU 自己的输出，启动失败或意外退出时查看。", "QEMU's own output, for when the machine would not start or stopped unexpectedly.")}</p>
       <div ref={box} className="h-[min(60vh,480px)] overflow-auto rounded-lg bg-[#0b1016] p-3">
         {error ? <p className="text-sm text-destructive">{error}</p>
           : text === null ? <Loader2 className="h-4 w-4 animate-spin text-slate-400" />
@@ -1401,6 +1347,9 @@ function EventsPanel({ machine }: { machine: LabMachine }) {
     "disk-full": ["电脑硬盘写满，已暂停", "This computer's disk filled; paused"], ready: ["首次启动完成", "First boot finished"], "first-boot": ["首次启动没有完成", "The first boot did not finish"],
     "agent-failed": ["面板 Agent 没有运行", "The panel Agent is not running"], "hung-reset": ["系统长时间无响应，已自动重启", "Stopped answering; reset"],
     "forward-skipped": ["部分端口转发没有生效", "Some port forwards were skipped"], "start-failed": ["自动开机没有成功", "Could not be started again"],
+    "script-failed": ["初始化脚本失败", "The first-boot script failed"], script: ["初始化脚本已完成", "The first-boot script finished"], template: ["存为模板", "Saved as a template"],
+    "disk:add": ["添加数据盘", "Data disk added"], "disk:remove": ["移除数据盘", "Data disk removed"], "disk:mount": ["挂载数据盘", "Data disk mounted"],
+    "file:upload": ["上传文件", "File uploaded"], "file:remove": ["删除文件", "File deleted"], "trash:restore": ["从回收站还原", "Restored from the recycle bin"],
   };
   const words = (kind: string) => {
     if (kind.startsWith("action:")) { const [zh, en] = actionWords[kind.slice(7)] || [kind.slice(7), kind.slice(7)]; return tx(zh, en); }
@@ -1439,7 +1388,7 @@ const wizardKey = "server-panel-vmlab-wizard";
 // CreateWizard makes new machines in four steps: system, size, access,
 // summary. It remembers the last choices, so a returning user can go
 // straight to the summary.
-function CreateWizard({ state, onClose, onCreated }: { state: LabState; onClose: () => void; onCreated: (firstName: string) => void }) {
+function CreateWizard({ state, template: initialTemplate, onClose, onCreated }: { state: LabState; template?: LabTemplate | null; onClose: () => void; onCreated: (firstName: string) => void }) {
   const { tx } = useI18n();
   const { toast } = useToast();
   const { engine } = state;
@@ -1452,7 +1401,17 @@ function CreateWizard({ state, onClose, onCreated }: { state: LabState; onClose:
     agent: remembered?.agent ?? true, labNetwork: remembered?.labNetwork ?? true, start: remembered?.start ?? true, autostart: remembered?.autostart ?? false, group: remembered?.group || "",
   }));
   const set = (patch: Partial<WizardChoice>) => setChoice((current) => ({ ...current, ...patch }));
-  const [step, setStep] = useState(remembered ? 3 : 0);
+  const templates = state.templates || [];
+  // A template, when one is chosen, fixes the system and sets the size.
+  const [templateId, setTemplateId] = useState(initialTemplate?.id || "");
+  const template = templates.find((item) => item.id === templateId);
+  const pickTemplate = (item: LabTemplate | null) => {
+    setTemplateId(item?.id || "");
+    if (item) set({ imageId: item.imageId, cpus: Math.min(item.cpus, engine.cpus), memoryMb: item.memoryMb, diskGb: item.diskGb, username: item.username });
+  };
+  useEffect(() => { if (initialTemplate) pickTemplate(initialTemplate); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const [script, setScript] = useState("");
+  const [step, setStep] = useState(remembered && !initialTemplate ? 3 : initialTemplate ? 1 : 0);
   let suggestion = "lab-1";
   for (let index = 1; names.has(suggestion); index++) suggestion = `lab-${index}`;
   const [name, setName] = useState(suggestion);
@@ -1466,7 +1425,8 @@ function CreateWizard({ state, onClose, onCreated }: { state: LabState; onClose:
   const clash = machineNames.find((item) => names.has(item));
   const nameOk = /^[a-z][a-z0-9-]{1,28}$/.test(name.trim()) && !clash;
   const memoryAfter = engine.freeMb - choice.memoryMb * count;
-  const diskNeed = (image && !image.cached ? image.sizeMb * 2 : 0) + 2048;
+  const diskNeed = (image && !image.cached && !template ? image.sizeMb * 2 : 0) + 2048;
+  const minDisk = Math.max(image?.minDiskGb || 4, template?.diskGb || 0);
   const preset = sizePresets.find((item) => item.cpus === choice.cpus && item.memoryMb === choice.memoryMb && item.diskGb === choice.diskGb)?.key || "custom";
   const k8sPreset = () => {
     let prefix = "k8s";
@@ -1481,11 +1441,11 @@ function CreateWizard({ state, onClose, onCreated }: { state: LabState; onClose:
     try {
       const agentCommand = choice.agent ? await agentInstallCommand() : "";
       for (const machineName of machineNames) {
-        await lab("vms", { method: "POST", body: JSON.stringify({ name: machineName, imageId: choice.imageId, cpus: choice.cpus, memoryMb: choice.memoryMb, diskGb: choice.diskGb, username: choice.username.trim(), password, agentCommand, start: choice.start, labNetwork: choice.labNetwork, autostart: choice.autostart, group: choice.group.trim() }) });
+        await lab("vms", { method: "POST", body: JSON.stringify({ name: machineName, imageId: choice.imageId, template: templateId || undefined, script: script.trim() || undefined, cpus: choice.cpus, memoryMb: choice.memoryMb, diskGb: choice.diskGb, username: choice.username.trim(), password, agentCommand, start: choice.start, labNetwork: choice.labNetwork, autostart: choice.autostart, group: choice.group.trim() }) });
       }
       try { window.localStorage.setItem(wizardKey, JSON.stringify(choice)); } catch { /* not kept */ }
       if (count === 3 && choice.labNetwork && choice.agent) toast(tx("K8s 实验集群的 3 台虚拟机正在创建", "Creating the 3 machines of a K8s lab cluster"), tx("它们出现在面板主机列表后：在面板 K8s 页给 {a} 安装 K3s 并接入，再到集群设置的「高可用」里填虚拟 IP 10.88.0.100，加入 {b} 和 {c}。", "Once they are in the panel's host list: on the panel's K8s page install K3s on {a} and add it, then under High availability in its settings use the virtual IP 10.88.0.100 and add {b} and {c}.", { a: machineNames[0], b: machineNames[1], c: machineNames[2] }));
-      else toast(tx("已开始创建", "Creating"), tx("{name}：{what}", "{name}: {what}", { name: machineNames.join("、"), what: image?.cached ? tx("正在准备硬盘", "preparing the disk") : tx("先下载镜像", "downloading the image first") }));
+      else toast(tx("已开始创建", "Creating"), tx("{name}：{what}", "{name}: {what}", { name: machineNames.join("、"), what: template ? tx("从模板「{t}」创建", "from template {t}", { t: template.name }) : image?.cached ? tx("正在准备硬盘", "preparing the disk") : tx("先下载镜像", "downloading the image first") }));
       onCreated(machineNames[0]);
     } catch (failure) {
       setError(labErrorText(failure instanceof Error ? failure.message : String(failure), tx));
@@ -1495,7 +1455,7 @@ function CreateWizard({ state, onClose, onCreated }: { state: LabState; onClose:
   };
   const field = "h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm";
   const steps = [tx("系统", "System"), tx("配置", "Size"), tx("登录与接入", "Access"), tx("确认", "Confirm")];
-  const canNext = [Boolean(choice.imageId), choice.cpus >= 1 && choice.diskGb >= (image?.minDiskGb || 4), /^[a-z_][a-z0-9_-]{0,31}$/.test(choice.username.trim()) && choice.username.trim() !== "root" && (password === "" || password.length >= 8), nameOk];
+  const canNext = [Boolean(choice.imageId), choice.cpus >= 1 && choice.diskGb >= minDisk, /^[a-z_][a-z0-9_-]{0,31}$/.test(choice.username.trim()) && choice.username.trim() !== "root" && (password === "" || password.length >= 8), nameOk];
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent className="max-w-2xl">
@@ -1514,10 +1474,23 @@ function CreateWizard({ state, onClose, onCreated }: { state: LabState; onClose:
 
         <div className="min-h-[16rem] space-y-3">
           {step === 0 && (<>
+            {templates.length > 0 && <>
+              <p className="text-xs font-medium text-muted-foreground">{tx("从模板创建（几秒钟，带着模板里装好的软件）", "From a template (seconds, with its software installed)")}</p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {templates.map((item) => (
+                  <button key={item.id} type="button" onClick={() => pickTemplate(item)}
+                    className={cn("rounded-xl border p-3 text-left text-sm transition-colors", item.id === templateId ? "border-primary bg-primary/5" : "hover:bg-muted")}>
+                    <span className="flex items-center gap-1.5 font-medium"><Layers className="h-3.5 w-3.5 text-primary" /><span className="truncate">{item.name}</span></span>
+                    <span className="block truncate text-xs text-muted-foreground">{item.image} · {item.cpus}C/{gb(item.memoryMb)} · {item.diskGb} GB{item.note ? ` · ${item.note}` : ""}</span>
+                  </button>
+                ))}
+              </div>
+              <p className="text-xs font-medium text-muted-foreground">{tx("或从全新的系统镜像创建", "Or from a fresh system image")}</p>
+            </>}
             <div className="grid gap-2 sm:grid-cols-2">
               {state.images.map((item) => (
-                <button key={item.id} type="button" onClick={() => set({ imageId: item.id, diskGb: Math.max(choice.diskGb, item.minDiskGb) })}
-                  className={cn("rounded-xl border p-3 text-left text-sm transition-colors", item.id === choice.imageId ? "border-primary bg-primary/5" : "hover:bg-muted")}>
+                <button key={item.id} type="button" onClick={() => { setTemplateId(""); set({ imageId: item.id, diskGb: Math.max(choice.diskGb, item.minDiskGb) }); }}
+                  className={cn("rounded-xl border p-3 text-left text-sm transition-colors", item.id === choice.imageId && !templateId ? "border-primary bg-primary/5" : "hover:bg-muted")}>
                   <span className="block font-medium">{item.name} {item.version}</span>
                   <span className="block text-xs text-muted-foreground">{item.cached ? tx("已下载，可立即创建", "Downloaded; ready now") : tx("首次使用需下载约 {s}", "Downloads about {s} the first time", { s: gb(item.sizeMb) })} · {tx("登录用户默认 {u}", "default user {u}", { u: item.login })}</span>
                 </button>
@@ -1533,7 +1506,7 @@ function CreateWizard({ state, onClose, onCreated }: { state: LabState; onClose:
           {step === 1 && (<>
             <div className="grid gap-2 sm:grid-cols-4">
               {sizePresets.map((item) => (
-                <button key={item.key} type="button" disabled={item.cpus > engine.cpus || item.memoryMb > maxMemory} onClick={() => set({ cpus: item.cpus, memoryMb: item.memoryMb, diskGb: Math.max(item.diskGb, image?.minDiskGb || 0) })}
+                <button key={item.key} type="button" disabled={item.cpus > engine.cpus || item.memoryMb > maxMemory} onClick={() => set({ cpus: item.cpus, memoryMb: item.memoryMb, diskGb: Math.max(item.diskGb, minDisk) })}
                   className={cn("rounded-xl border p-3 text-left text-sm disabled:opacity-40", preset === item.key ? "border-primary bg-primary/5" : "hover:bg-muted")}>
                   <span className="block font-medium">{tx(item.zh, item.en)}</span>
                   <span className="num block text-xs text-muted-foreground [&>span]:whitespace-nowrap"><span>{item.cpus}C</span> · <span>{gb(item.memoryMb)}</span> · <span>{item.diskGb} GB</span></span>
@@ -1549,7 +1522,7 @@ function CreateWizard({ state, onClose, onCreated }: { state: LabState; onClose:
                   {memoryChoices.filter((value) => value <= maxMemory).map((value) => <option key={value} value={value}>{gb(value)}</option>)}
                 </select></label>
               <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("硬盘 GB（按需占用）", "Disk GB (used as written)")}</span>
-                <input className={field} type="number" min={image?.minDiskGb || 4} max={2048} value={choice.diskGb} onChange={(event) => set({ diskGb: Number(event.target.value) })} /></label>
+                <input className={field} type="number" min={minDisk} max={2048} value={choice.diskGb} onChange={(event) => set({ diskGb: Number(event.target.value) })} /></label>
             </div>
             <div className="grid gap-2 rounded-lg border p-3 text-xs sm:grid-cols-2">
               <p className={cn(memoryAfter < 1024 ? "text-warning" : "text-muted-foreground")}>{tx("开机后这台电脑约剩 {m} 内存（现在可用 {f}）", "About {m} of memory left once running ({f} free now)", { m: gb(Math.max(0, memoryAfter)), f: gb(engine.freeMb) })}</p>
@@ -1570,6 +1543,13 @@ function CreateWizard({ state, onClose, onCreated }: { state: LabState; onClose:
               <span>{tx("安装面板 Agent 并自动接入面板（推荐）：开机后出现在主机列表，监控、终端、文件、Docker、K8s 等模块都能直接用。", "Install the panel's Agent and join the panel (recommended): it appears in the host list, and monitoring, terminal, files, Docker, K8s and the rest work on it.")}</span></label>
             <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={choice.labNetwork} onChange={(event) => set({ labNetwork: event.target.checked })} />
               <span>{tx("加入实验室内网：虚拟机之间用固定地址 10.88.0.x 互通（搭集群需要）", "Join the lab network: machines reach each other at fixed 10.88.0.x addresses (needed for clusters)")}</span></label>
+            <label className="block space-y-1 text-sm">
+              <span className="flex items-center gap-2 text-muted-foreground">{tx("初始化脚本（可选）：首次开机联网后以 root 运行一次", "First-boot script (optional): runs once as root once the network is up")}
+                {!script && <button type="button" className="text-xs text-primary hover:underline" onClick={() => setScript(scriptExample)}>{tx("填入示例", "Example")}</button>}</span>
+              <textarea className="min-h-[6rem] w-full rounded-lg border border-input bg-background px-2.5 py-1.5 font-mono text-xs" spellCheck={false} maxLength={32768} value={script} onChange={(event) => setScript(event.target.value)}
+                placeholder={tx("#!/bin/sh\n# 例如安装软件、拉取代码、改配置", "#!/bin/sh\n# e.g. install software, fetch code, change settings")} />
+              <span className="block text-xs text-muted-foreground">{tx("没有 #! 行时用 sh 运行。创建会等脚本跑完；失败时虚拟机照常可用，输出在「日志 → 初始化脚本」。", "Run with sh when there is no #! line. Creating waits for it; if it fails, the machine still works and the output is under Logs → First-boot script.")}</span>
+            </label>
           </>)}
 
           {step === 3 && (<>
@@ -1585,10 +1565,10 @@ function CreateWizard({ state, onClose, onCreated }: { state: LabState; onClose:
             </div>
             <dl className="grid gap-x-4 gap-y-1.5 rounded-lg border p-3 text-sm sm:grid-cols-2">
               {[
-                [tx("系统", "System"), image ? `${image.name} ${image.version}` : "—", 0],
+                [tx("系统", "System"), template ? tx("模板 {t}", "template {t}", { t: template.name }) : image ? `${image.name} ${image.version}` : "—", 0],
                 [tx("配置", "Size"), `${choice.cpus} ${tx("核", "vCPU")} · ${gb(choice.memoryMb)} · ${choice.diskGb} GB`, 1],
                 [tx("登录", "Login"), `${choice.username}${password ? tx(" · 密码或密钥", " · password or key") : tx(" · 仅密钥", " · key only")}`, 2],
-                [tx("接入", "Joins"), [choice.agent ? tx("面板", "the panel") : "", choice.labNetwork ? tx("内网", "lab network") : ""].filter(Boolean).join(" · ") || "—", 2],
+                [tx("接入", "Joins"), [choice.agent ? tx("面板", "the panel") : "", choice.labNetwork ? tx("内网", "lab network") : "", script.trim() ? tx("初始化脚本", "script") : ""].filter(Boolean).join(" · ") || "—", 2],
               ].map(([label, value, at]) => (
                 <div key={String(label)} className="flex items-baseline gap-2"><dt className="w-12 shrink-0 text-xs text-muted-foreground">{label}</dt><dd className="num min-w-0 flex-1 truncate">{value}</dd>
                   <button type="button" className="text-xs text-primary hover:underline" onClick={() => setStep(Number(at))}>{tx("修改", "Change")}</button></div>
@@ -1596,7 +1576,7 @@ function CreateWizard({ state, onClose, onCreated }: { state: LabState; onClose:
             </dl>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={choice.start} onChange={(event) => set({ start: event.target.checked })} />{tx("创建后立即开机", "Start once created")}</label>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={choice.autostart} onChange={(event) => set({ autostart: event.target.checked })} />{tx("电脑开机后自动启动（需要客户端随 Windows 启动）", "Start when the computer starts (the client must start with Windows)")}</label>
-            <p className="text-xs text-muted-foreground">{image?.cached ? tx("预计 1–3 分钟后可以登录。", "Ready to log in after about 1–3 minutes.") : tx("需要先下载镜像，预计 3–10 分钟（取决于网速）。", "The image is downloaded first: about 3–10 minutes, depending on the connection.")}{!engine.whpx ? tx(" 没有硬件加速，首次开机还要再多几分钟。", " Without acceleration the first boot takes a few minutes more.") : ""}</p>
+            <p className="text-xs text-muted-foreground">{template || image?.cached ? tx("预计 1–3 分钟后可以登录。", "Ready to log in after about 1–3 minutes.") : tx("需要先下载镜像，预计 3–10 分钟（取决于网速）。", "The image is downloaded first: about 3–10 minutes, depending on the connection.")}{!engine.whpx ? tx(" 没有硬件加速，首次开机还要再多几分钟。", " Without acceleration the first boot takes a few minutes more.") : ""}</p>
           </>)}
         </div>
 

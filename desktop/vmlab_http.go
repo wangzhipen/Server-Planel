@@ -30,6 +30,8 @@ type labMachineState struct {
 	DiskMB int64  `json:"diskMb"` // what the disk file takes now
 	// Stats is the latest measurement while it runs.
 	Stats *labSample `json:"stats,omitempty"`
+	// Disks are its data disks with what they take now.
+	Disks []labDataDiskState `json:"disks"`
 	// Hides labVM's hash from the page (the outer field wins and is empty).
 	PasswordHash string `json:"passwordHash,omitempty"`
 }
@@ -58,7 +60,10 @@ func (l *Lab) state() map[string]any {
 	engine := l.refreshEngine(false)
 	machines := []labMachineState{}
 	for _, vm := range l.machines() {
-		state := labMachineState{labVM: vm, Status: l.status(vm), Busy: l.isBusy(vm.ID)}
+		if vm.Building {
+			continue
+		}
+		state := labMachineState{labVM: vm, Status: l.status(vm), Busy: l.isBusy(vm.ID), Disks: l.dataDiskStates(vm)}
 		if image, ok := labImageByID(vm.ImageID); ok {
 			state.Image = image.Name + " " + image.Version
 		}
@@ -81,6 +86,9 @@ func (l *Lab) state() map[string]any {
 		"clientAutostart": autostartEnabled(),
 		"drives":          fixedDrives(),
 		"warnings":        l.warnings(engine.DiskFree, engine.FreeMB),
+		"templates":       l.templateStates(),
+		"trash":           l.trashStates(),
+		"autostartDelay":  l.autostartDelaySec(),
 		"readiness":       l.readiness(),
 		"qemu":            map[string]any{"version": qemuInstallerVersion, "url": qemuInstallerURL, "sizeMb": qemuInstallerSizeMB},
 	}
@@ -100,6 +108,9 @@ func (g *Gateway) serveLab(writer http.ResponseWriter, request *http.Request) {
 			return
 		}
 		writeLabJSON(writer, http.StatusAccepted, map[string]any{"job": job})
+	}
+	if lab.serveMore(writer, request, parts, read, answerJob) {
+		return
 	}
 	switch {
 	case rest == "state" && method == http.MethodGet:
@@ -233,12 +244,13 @@ func (g *Gateway) serveLab(writer http.ResponseWriter, request *http.Request) {
 	case len(parts) == 3 && parts[0] == "vms" && parts[2] == "snapshots" && method == http.MethodPost:
 		var body struct {
 			Name string `json:"name"`
+			Note string `json:"note"`
 		}
 		if err := read(&body); err != nil {
 			labError(writer, errors.New("the request is not valid JSON"))
 			return
 		}
-		err := lab.takeSnapshot(parts[1], body.Name)
+		err := lab.takeSnapshotNote(parts[1], body.Name, body.Note)
 		lab.rememberAction(parts[1], "snapshot", err)
 		labDone(writer, err)
 	case len(parts) == 3 && parts[0] == "vms" && parts[2] == "autosnapshots" && method == http.MethodPost:

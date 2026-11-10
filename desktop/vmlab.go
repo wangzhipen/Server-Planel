@@ -88,11 +88,30 @@ type labVM struct {
 	QMPPort    int `json:"qmpPort,omitempty"`
 	SerialPort int `json:"serialPort,omitempty"`
 	AgentPort  int `json:"agentPort,omitempty"` // qemu-guest-agent inside the machine
-	// One snapshot a day while it runs, the newest three kept.
-	AutoSnapshots bool      `json:"autoSnapshots,omitempty"`
-	SSHPort       int       `json:"sshPort,omitempty"`
-	Accel         string    `json:"accel,omitempty"`
-	StartedAt     time.Time `json:"startedAt,omitempty"`
+	// One snapshot a day while it runs, the newest three kept (the old
+	// switch; SnapshotEvery and SnapshotKeep replace it).
+	AutoSnapshots bool `json:"autoSnapshots,omitempty"`
+	// SnapshotEvery is "daily" or "weekly" for automatic snapshots while it
+	// runs, SnapshotKeep how many of them stay.
+	SnapshotEvery string `json:"snapshotEvery,omitempty"`
+	SnapshotKeep  int    `json:"snapshotKeep,omitempty"`
+	// SnapshotNotes are what the user wrote about each snapshot, by name.
+	SnapshotNotes map[string]string `json:"snapshotNotes,omitempty"`
+	// Template is the template whose disk this one reads ("" for an image).
+	Template string `json:"template,omitempty"`
+	// Script runs once inside, as root, on the first boot.
+	Script    string        `json:"script,omitempty"`
+	DataDisks []labDataDisk `json:"dataDisks,omitempty"`
+	// AutostartOrder: machines that start with the computer start in this
+	// order (lower first), the lab's delay apart.
+	AutostartOrder int `json:"autostartOrder,omitempty"`
+	// DeletedAt: in the recycle bin since then.
+	DeletedAt time.Time `json:"deletedAt,omitempty"`
+	// Building: a temporary copy a template is being made from; not listed.
+	Building  bool      `json:"building,omitempty"`
+	SSHPort   int       `json:"sshPort,omitempty"`
+	Accel     string    `json:"accel,omitempty"`
+	StartedAt time.Time `json:"startedAt,omitempty"`
 }
 
 type labSettings struct {
@@ -112,6 +131,9 @@ type labSettings struct {
 	// AutostartBoot is the Windows boot whose machines set to start with the
 	// computer were already started.
 	AutostartBoot time.Time `json:"autostartBoot,omitempty"`
+	// AutostartDelaySec is the wait between machines starting with the
+	// computer (0: the default, labAutostartDelay).
+	AutostartDelaySec int `json:"autostartDelaySec,omitempty"`
 }
 
 type labJob struct {
@@ -415,6 +437,16 @@ func (l *Lab) removeImage(id string) error {
 			return fmt.Errorf("machine %s is built on this image; delete it first", vm.Name)
 		}
 	}
+	for _, vm := range l.trashed() {
+		if vm.ImageID == id && !vm.Standalone {
+			return fmt.Errorf("machine %s in the recycle bin is built on this image; empty it from the recycle bin first", vm.Name)
+		}
+	}
+	for _, template := range l.templates() {
+		if template.ImageID == id && !template.Standalone {
+			return fmt.Errorf("template %s is built on this image; delete it first", template.Name)
+		}
+	}
 	err := os.Remove(l.imagePath(image))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -481,7 +513,14 @@ type labCreateRequest struct {
 	Autostart    bool   `json:"autostart"`
 	LabNetwork   bool   `json:"labNetwork"`
 	Group        string `json:"group,omitempty"`
+	// Template makes the machine from a template instead of an image.
+	Template string `json:"template,omitempty"`
+	// Script runs once inside, as root, on the first boot.
+	Script string `json:"script,omitempty"`
 }
+
+// labScriptLimit is the largest first-boot script, in bytes.
+const labScriptLimit = 32 << 10
 
 var (
 	labNamePattern = regexp.MustCompile(`^[a-z][a-z0-9-]{1,30}$`)
@@ -508,7 +547,16 @@ func guestAgentCommand(command string) string {
 	return labLoopbackURL.ReplaceAllString(command, "://10.0.2.2$2")
 }
 func (l *Lab) validateCreate(request labCreateRequest, engine labEngine) (labImage, error) {
+	minDisk := 0
+	if request.Template != "" {
+		template, err := l.template(request.Template)
+		if err != nil {
+			return labImage{}, err
+		}
+		request.ImageID, minDisk = template.ImageID, template.DiskGB
+	}
 	image, ok := labImageByID(request.ImageID)
+	minDisk = max(minDisk, image.MinDisk)
 	switch {
 	case !labNamePattern.MatchString(request.Name):
 		return image, errors.New("the name must start with a letter and use 2 to 31 lowercase letters, digits or -")
@@ -518,8 +566,8 @@ func (l *Lab) validateCreate(request labCreateRequest, engine labEngine) (labIma
 		return image, fmt.Errorf("CPUs must be between 1 and %d (this computer's logical processors)", engine.CPUs)
 	case request.MemoryMB < 512 || (engine.MemoryMB > 0 && int64(request.MemoryMB) > engine.MemoryMB-1024):
 		return image, fmt.Errorf("memory must be at least 512 MB and leave 1 GB to Windows (at most %d MB here)", engine.MemoryMB-1024)
-	case request.DiskGB < image.MinDisk || request.DiskGB > 2048:
-		return image, fmt.Errorf("%s needs a disk of %d to 2048 GB", image.Name, image.MinDisk)
+	case request.DiskGB < minDisk || request.DiskGB > 2048:
+		return image, fmt.Errorf("%s needs a disk of %d to 2048 GB", image.Name, minDisk)
 	case !labUserPattern.MatchString(request.Username) || request.Username == "root":
 		return image, errors.New("the user name must be a lowercase Linux user name other than root")
 	case len(request.Password) > 128 || strings.ContainsAny(request.Password, "\r\n\x00"):
@@ -530,6 +578,8 @@ func (l *Lab) validateCreate(request labCreateRequest, engine labEngine) (labIma
 		return image, errors.New("the Agent install command is not the panel's own")
 	case utf8.RuneCountInString(request.Group) > 40 || strings.ContainsAny(request.Group, "\r\n\t"):
 		return image, errors.New("a group name is at most 40 characters on one line")
+	case len(request.Script) > labScriptLimit || strings.ContainsRune(request.Script, 0) || !utf8.ValidString(request.Script):
+		return image, fmt.Errorf("the first-boot script is at most %d KB of text", labScriptLimit>>10)
 	}
 	for _, vm := range l.machines() {
 		if vm.Name == request.Name {
@@ -539,7 +589,7 @@ func (l *Lab) validateCreate(request labCreateRequest, engine labEngine) (labIma
 	// The disk grows as it is written; what must be free now is the base
 	// image (when it still has to be downloaded) and some room to start.
 	need := int64(2048)
-	if _, err := os.Stat(l.imagePath(image)); err != nil {
+	if _, err := os.Stat(l.imagePath(image)); err != nil && request.Template == "" {
 		need += int64(image.SizeMB) * 2
 	}
 	if engine.DiskFree > 0 && engine.DiskFree < need {
@@ -565,6 +615,11 @@ func (l *Lab) create(request labCreateRequest, panel Panel) (*labJob, labVM, err
 		ID: shortID(), Name: request.Name, ImageID: image.ID, CPUs: request.CPUs, MemoryMB: request.MemoryMB, DiskGB: request.DiskGB,
 		Username: request.Username, Password: request.Password != "", PasswordHash: hashIfSet(request.Password), Agent: request.AgentCommand != "", PanelID: panel.ID, PanelName: panel.Name,
 		MAC: fmt.Sprintf("52:54:00:%02x:%02x:%02x", mac[0], mac[1], mac[2]), Autostart: request.Autostart, CreatedAt: time.Now(), Group: strings.TrimSpace(request.Group),
+		Template: request.Template, Script: strings.TrimSpace(strings.ReplaceAll(request.Script, "\r\n", "\n")),
+	}
+	base := l.imagePath(image)
+	if vm.Template != "" {
+		base = l.templateDisk(vm.Template)
 	}
 	if request.LabNetwork {
 		if vm.LabIP, err = l.nextLabIP(""); err != nil {
@@ -572,8 +627,10 @@ func (l *Lab) create(request labCreateRequest, panel Panel) (*labJob, labVM, err
 		}
 	}
 	job, err := l.startJob("create", vm.ID, "Preparing "+vm.Name, func(ctx context.Context, job *labJob) error {
-		if err := l.ensureImage(ctx, image, job, 0.02, 0.8); err != nil {
-			return err
+		if vm.Template == "" {
+			if err := l.ensureImage(ctx, image, job, 0.02, 0.8); err != nil {
+				return err
+			}
 		}
 		l.report(job, 0.82, "Creating the disk")
 		if err := l.saveMachine(vm); err != nil {
@@ -583,7 +640,7 @@ func (l *Lab) create(request labCreateRequest, panel Panel) (*labJob, labVM, err
 			os.RemoveAll(l.vmDir(vm.ID))
 			return err
 		}
-		if err := createOverlay(ctx, engine.Path, l.imagePath(image), filepath.Join(l.vmDir(vm.ID), "disk.qcow2"), vm.DiskGB); err != nil {
+		if err := createOverlay(ctx, engine.Path, base, filepath.Join(l.vmDir(vm.ID), "disk.qcow2"), vm.DiskGB); err != nil {
 			return fail(err)
 		}
 		l.report(job, 0.9, "Writing first-boot settings")
@@ -597,6 +654,12 @@ func (l *Lab) create(request labCreateRequest, panel Panel) (*labJob, labVM, err
 			}
 			if err := l.waitReady(ctx, job, vm.ID, request.AgentCommand != ""); err != nil {
 				return fmt.Errorf("%s is running but not ready: %w", vm.Name, err)
+			}
+			if vm.Script != "" {
+				l.report(job, 0.995, "Checking the first-boot script of "+vm.Name)
+				if err := l.scriptResult(ctx, vm.ID); err != nil {
+					return err
+				}
 			}
 		}
 		l.report(job, 1, vm.Name+" is ready")

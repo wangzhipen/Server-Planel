@@ -20,9 +20,10 @@ import (
 const (
 	labAgentService = "server-panel-agent-v8.service"
 
-	labEventReady       = "ready"        // first boot finished and checked
-	labEventFirstBoot   = "first-boot"   // first boot did not finish cleanly
-	labEventAgentFailed = "agent-failed" // the panel's Agent is not running
+	labEventReady        = "ready"         // first boot finished and checked
+	labEventFirstBoot    = "first-boot"    // first boot did not finish cleanly
+	labEventAgentFailed  = "agent-failed"  // the panel's Agent is not running
+	labEventScriptFailed = "script-failed" // the first-boot script ended with an error
 )
 
 // runSSH runs one command on a machine with the lab key.

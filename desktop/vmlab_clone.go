@@ -86,6 +86,7 @@ func portable(vm labVM) labVM {
 		Name: vm.Name, ImageID: vm.ImageID, CPUs: vm.CPUs, MemoryMB: vm.MemoryMB, DiskGB: vm.DiskGB,
 		Username: vm.Username, Password: vm.Password, PasswordHash: vm.PasswordHash, Agent: vm.Agent,
 		Note: vm.Note, Group: vm.Group, Forwards: vm.Forwards, Standalone: vm.Standalone, LabIP: vm.LabIP,
+		DataDisks: append([]labDataDisk(nil), vm.DataDisks...),
 	}
 }
 
@@ -216,6 +217,9 @@ func (l *Lab) clone(sourceID string, request labCloneRequest) (*labJob, labVM, e
 		err := qemuImgProgress(ctx, qemuImgFor(engine.Path), args, func(done float64) {
 			l.report(job, 0.02+0.5*done, fmt.Sprintf("Copying %s's disk (%.0f%%)", source.Name, done*100))
 		})
+		if err == nil {
+			err = l.copyDataDisks(ctx, job, source, vm.ID, engine.Path, 0.52)
+		}
 		l.release(sourceID)
 		if err != nil {
 			os.RemoveAll(l.vmDir(vm.ID))
@@ -388,8 +392,19 @@ func (l *Lab) exportMachine(id, format string) (*labJob, string, error) {
 		if err != nil {
 			return err
 		}
+		var data []string
+		for _, disk := range vm.DataDisks {
+			part := path + "." + dataDiskFile(disk.ID) + ".part"
+			defer os.Remove(part)
+			if err := qemuImgProgress(ctx, qemuImgFor(engine.Path), []string{"convert", "-p", "-c", "-f", "qcow2", "-O", "qcow2", l.dataDiskPath(vm, disk.ID), part}, func(done float64) {
+				l.report(job, 0.8, fmt.Sprintf("Writing %s's %s (%.0f%%)", vm.Name, dataDiskSerial(disk.ID), done*100))
+			}); err != nil {
+				return err
+			}
+			data = append(data, part)
+		}
 		l.report(job, 0.8, "Packing "+filepath.Base(path))
-		if err := writeExport(ctx, path, vm, flat, func(done float64) {
+		if err := writeExport(ctx, path, vm, flat, data, func(done float64) {
 			l.report(job, 0.8+0.2*done, "")
 		}); err != nil {
 			os.Remove(path)
@@ -401,7 +416,7 @@ func (l *Lab) exportMachine(id, format string) (*labJob, string, error) {
 	return job, path, err
 }
 
-func writeExport(ctx context.Context, path string, vm labVM, disk string, progress func(float64)) error {
+func writeExport(ctx context.Context, path string, vm labVM, disk string, data []string, progress func(float64)) error {
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
@@ -431,6 +446,22 @@ func writeExport(ctx context.Context, path string, vm labVM, disk string, progre
 	info, _ := in.Stat()
 	if err := copyWithProgress(ctx, writer, in, info.Size(), progress); err != nil {
 		return err
+	}
+	// The data disks, as data-<n>.qcow2 in the order of machine.json.
+	for index, file := range data {
+		writer, err := archive.CreateHeader(&zip.FileHeader{Name: dataDiskFile(vm.DataDisks[index].ID), Method: zip.Store, Modified: time.Now()})
+		if err != nil {
+			return err
+		}
+		in, err := os.Open(file)
+		if err != nil {
+			return err
+		}
+		err = copyWithProgress(ctx, writer, in, 0, func(float64) {})
+		in.Close()
+		if err != nil {
+			return err
+		}
 	}
 	if err := archive.Close(); err != nil {
 		return err
@@ -584,6 +615,9 @@ func (l *Lab) importMachine(request labImportRequest) (*labJob, labVM, error) {
 	if !labUserPattern.MatchString(vm.Username) || vm.Username == "root" || vm.CPUs < 1 || vm.MemoryMB < 512 || vm.DiskGB < 1 || vm.DiskGB > 2048 {
 		return nil, labVM{}, errors.New("the machine's settings in the file are damaged")
 	}
+	if err := checkDataDisks(vm.DataDisks); err != nil {
+		return nil, labVM{}, err
+	}
 	if !request.NewIdentity {
 		request.AgentCommand = "" // the same host, moved: its Agent stays as it was
 	}
@@ -632,9 +666,49 @@ func (l *Lab) importMachine(request labImportRequest) (*labJob, labVM, error) {
 			os.RemoveAll(l.vmDir(vm.ID))
 			return err
 		}
+		for _, disk := range vm.DataDisks {
+			target := l.dataDiskPath(vm, disk.ID)
+			if err := extractEntry(ctx, path, dataDiskFile(disk.ID), target, func(float64) {}); err != nil {
+				os.RemoveAll(l.vmDir(vm.ID))
+				return fmt.Errorf("could not copy %s: %w", dataDiskSerial(disk.ID), err)
+			}
+			if err := checkImportedDisk(ctx, qemuImgFor(engine.Path), target); err != nil {
+				os.RemoveAll(l.vmDir(vm.ID))
+				return err
+			}
+		}
 		return l.firstStart(ctx, job, vm, request.NewIdentity, request.AgentCommand, request.Start)
 	})
 	return job, vm, err
+}
+
+// extractEntry copies one data disk out of an export.
+func extractEntry(ctx context.Context, path, name, target string, progress func(float64)) error {
+	archive, err := zip.OpenReader(path)
+	if err != nil {
+		return err
+	}
+	defer archive.Close()
+	for _, file := range archive.File {
+		if file.Name != name {
+			continue
+		}
+		in, err := file.Open()
+		if err != nil {
+			return err
+		}
+		defer in.Close()
+		out, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err != nil {
+			return err
+		}
+		if err := copyWithProgress(ctx, out, in, int64(file.UncompressedSize64), progress); err != nil {
+			out.Close()
+			return err
+		}
+		return out.Close()
+	}
+	return errors.New("the file lacks " + name)
 }
 
 func extractDisk(ctx context.Context, path, target string, progress func(float64)) error {

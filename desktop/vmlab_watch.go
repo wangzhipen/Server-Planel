@@ -117,6 +117,8 @@ func (l *Lab) watch() {
 		time.Sleep(labWatchEvery)
 	}
 	l.watching.Store(true)
+	l.cleanBuilds()
+	l.expireTrash(time.Now())
 	go l.sampleLoop()
 	for _, vm := range l.machines() {
 		if vm.LabIP != "" {
@@ -128,12 +130,17 @@ func (l *Lab) watch() {
 	handles := map[string]watchedProcess{}
 	awake := false
 	var autoChecked, pressureChecked time.Time
+	trashChecked := time.Now()
 	var pressure labPressure
 	for {
 		running := l.watchOnce(handles)
 		if time.Since(pressureChecked) >= time.Minute && !l.ending.Load() {
 			pressureChecked = time.Now()
 			l.checkPressure(&pressure, pressureChecked)
+		}
+		if time.Since(trashChecked) > time.Hour && !l.ending.Load() {
+			trashChecked = time.Now()
+			l.expireTrash(trashChecked)
 		}
 		if running && time.Since(autoChecked) > time.Hour && !l.ending.Load() {
 			autoChecked = time.Now()
@@ -390,6 +397,9 @@ func rotateLabLog(path string, limit int64) {
 func (l *Lab) machineLog(id, kind string) (string, error) {
 	if _, err := l.machine(id); err != nil {
 		return "", err
+	}
+	if kind == "script" {
+		return l.scriptLog(id)
 	}
 	name := "serial.log"
 	if kind == "qemu" {

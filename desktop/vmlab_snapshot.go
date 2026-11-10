@@ -12,29 +12,33 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 )
 
-// Snapshots keep a machine's disk as it was at a moment, to go back to. They
-// live inside the machine's disk file (qcow2 internal snapshots), so they
-// move and are removed with it. A running machine is snapshotted live: the
-// guest agent freezes its filesystems for the instant it takes, so what is
-// kept is consistent. Going back needs the machine off; the lab turns it off
-// for that, and on again if it was running.
+// Snapshots keep a machine's disks as they were at a moment, to go back to.
+// They live inside the disk files (qcow2 internal snapshots), one of the
+// same name in the system disk and in each data disk, so they move and are
+// removed with them. A running machine is snapshotted live: the guest agent
+// freezes its filesystems for the instant it takes, so what is kept is
+// consistent. Going back needs the machine off; the lab turns it off for
+// that, and on again if it was running. A data disk added after a snapshot
+// has no part in it and stays as it is.
 //
-// A machine can also keep automatic snapshots: one a day while it runs, the
-// newest three kept.
+// A machine can also keep automatic snapshots while it runs: daily or
+// weekly, the newest few kept.
 
 const (
 	labSnapshotLimit = 20
 	labAutoPrefix    = "auto-"
 	labAutoKeep      = 3
-	labAutoEvery     = 24 * time.Hour
+	labAutoKeepMax   = 10
 )
 
 type labSnapshot struct {
 	Name string    `json:"name"`
 	At   time.Time `json:"at"`
 	Auto bool      `json:"auto"`
+	Note string    `json:"note,omitempty"`
 }
 
 type labSnapshotInfo struct {
@@ -51,11 +55,28 @@ func snapshotsFrom(infos []labSnapshotInfo) []labSnapshot {
 	return out
 }
 
-// diskDevice is the QEMU block device of a running machine's disk.
-func diskDevice(vm labVM) (string, []labSnapshotInfo, error) {
+func hasSnapshot(infos []labSnapshotInfo, name string) bool {
+	for _, info := range infos {
+		if info.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+// labBlock is one of a running machine's disks as QEMU has it.
+type labBlock struct {
+	Device    string
+	File      string
+	Snapshots []labSnapshotInfo
+}
+
+// machineBlocks are a running machine's disk files as QEMU devices, the
+// system disk first.
+func machineBlocks(vm labVM) ([]labBlock, error) {
 	answer, err := qmp(vm.QMPPort, "query-block", nil)
 	if err != nil {
-		return "", nil, err
+		return nil, err
 	}
 	var blocks []struct {
 		Device   string `json:"device"`
@@ -67,23 +88,45 @@ func diskDevice(vm labVM) (string, []labSnapshotInfo, error) {
 		} `json:"inserted"`
 	}
 	if err := json.Unmarshal(answer, &blocks); err != nil {
-		return "", nil, err
+		return nil, err
 	}
+	var system *labBlock
+	var data []labBlock
 	for _, block := range blocks {
-		if block.Inserted != nil && strings.HasSuffix(strings.ToLower(block.Inserted.File), "disk.qcow2") {
-			return block.Device, block.Inserted.Image.Snapshots, nil
+		if block.Inserted == nil {
+			continue
+		}
+		file := strings.ToLower(filepath.Base(block.Inserted.File))
+		entry := labBlock{Device: block.Device, File: block.Inserted.File, Snapshots: block.Inserted.Image.Snapshots}
+		switch {
+		case file == "disk.qcow2":
+			system = &entry
+		case strings.HasPrefix(file, "data-") && strings.HasSuffix(file, ".qcow2"):
+			data = append(data, entry)
 		}
 	}
-	return "", nil, errors.New("QEMU did not report the machine's disk")
+	if system == nil {
+		return nil, errors.New("QEMU did not report the machine's disk")
+	}
+	return append([]labBlock{*system}, data...), nil
 }
 
-// qemuImgSnapshot runs qemu-img on a machine's disk; only while it is off.
-func (l *Lab) qemuImgSnapshot(vm labVM, args ...string) ([]byte, error) {
-	engine := l.refreshEngine(false)
-	if !engine.Found {
-		return nil, errors.New("QEMU is not installed")
+// diskDevice is the QEMU block device of a running machine's system disk.
+func diskDevice(vm labVM) (string, []labSnapshotInfo, error) {
+	blocks, err := machineBlocks(vm)
+	if err != nil {
+		return "", nil, err
 	}
-	command := exec.Command(qemuImgFor(engine.Path), append(args, filepath.Join(l.vmDir(vm.ID), "disk.qcow2"))...)
+	return blocks[0].Device, blocks[0].Snapshots, nil
+}
+
+// qemuImgOn runs qemu-img on a disk file of a machine that is off.
+func (l *Lab) qemuImgOn(file string, args ...string) ([]byte, error) {
+	program, err := l.qemuImg()
+	if err != nil {
+		return nil, err
+	}
+	command := exec.Command(program, append(args, file)...)
 	command.SysProcAttr = hiddenProcess()
 	output, err := command.CombinedOutput()
 	if err != nil {
@@ -92,17 +135,9 @@ func (l *Lab) qemuImgSnapshot(vm labVM, args ...string) ([]byte, error) {
 	return output, nil
 }
 
-func (l *Lab) snapshots(id string) ([]labSnapshot, error) {
-	vm, err := l.machine(id)
-	if err != nil {
-		return nil, err
-	}
-	if l.running(vm) {
-		_, infos, err := diskDevice(vm)
-		return snapshotsFrom(infos), err
-	}
-	// -U: reading the table must not wait on a lock.
-	output, err := l.qemuImgSnapshot(vm, "info", "--output=json", "-U")
+// fileSnapshots reads a disk file's snapshot table; -U: without waiting on a lock.
+func (l *Lab) fileSnapshots(file string) ([]labSnapshotInfo, error) {
+	output, err := l.qemuImgOn(file, "info", "--output=json", "-U")
 	if err != nil {
 		return nil, err
 	}
@@ -112,7 +147,28 @@ func (l *Lab) snapshots(id string) ([]labSnapshot, error) {
 	if err := json.Unmarshal(output, &info); err != nil {
 		return nil, err
 	}
-	return snapshotsFrom(info.Snapshots), nil
+	return info.Snapshots, nil
+}
+
+func (l *Lab) snapshots(id string) ([]labSnapshot, error) {
+	vm, err := l.machine(id)
+	if err != nil {
+		return nil, err
+	}
+	var infos []labSnapshotInfo
+	if l.running(vm) {
+		_, infos, err = diskDevice(vm)
+	} else {
+		infos, err = l.fileSnapshots(l.diskFiles(vm)[0])
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := snapshotsFrom(infos)
+	for index := range out {
+		out[index].Note = vm.SnapshotNotes[out[index].Name]
+	}
+	return out, nil
 }
 
 func checkSnapshotName(name string) error {
@@ -130,21 +186,59 @@ func checkSnapshotName(name string) error {
 	return nil
 }
 
+func checkSnapshotNote(note string) error {
+	if utf8.RuneCountInString(note) > 200 || strings.ContainsRune(note, 0) {
+		return errors.New("a snapshot note is at most 200 characters")
+	}
+	return nil
+}
+
 func (l *Lab) takeSnapshot(id, name string) error {
-	name = strings.TrimSpace(name)
+	return l.takeSnapshotNote(id, name, "")
+}
+
+func (l *Lab) takeSnapshotNote(id, name, note string) error {
+	name, note = strings.TrimSpace(name), strings.TrimSpace(note)
 	if err := checkSnapshotName(name); err != nil {
 		return err
 	}
-	return l.snapshotNow(id, name)
+	if err := checkSnapshotNote(note); err != nil {
+		return err
+	}
+	if err := l.snapshotNow(id, name); err != nil {
+		return err
+	}
+	if note != "" {
+		return l.setSnapshotNote(id, name, note)
+	}
+	return nil
 }
 
-// snapshotNow takes a snapshot under a name already checked.
+func (l *Lab) setSnapshotNote(id, name, note string) error {
+	note = strings.TrimSpace(note)
+	if err := checkSnapshotNote(note); err != nil {
+		return err
+	}
+	return l.updateMachine(id, func(vm *labVM) {
+		if note == "" {
+			delete(vm.SnapshotNotes, name)
+			return
+		}
+		if vm.SnapshotNotes == nil {
+			vm.SnapshotNotes = map[string]string{}
+		}
+		vm.SnapshotNotes[name] = note
+	})
+}
+
+// snapshotNow takes a snapshot of every disk under a name already checked;
+// when one disk refuses, the others' are taken back.
 func (l *Lab) snapshotNow(id, name string) error {
 	if !l.claim(id, "taking a snapshot") {
 		return errors.New("the machine is busy")
 	}
 	defer l.release(id)
-	// A snapshot keeps old blocks, so the disk file grows from here on.
+	// A snapshot keeps old blocks, so the disk files grow from here on.
 	if free := diskFreeMB(l.storage()); free > 0 && free < labSnapshotMinFreeMB {
 		return fmt.Errorf("the disk holding the lab has only %d MB free; free some space before taking a snapshot", free)
 	}
@@ -165,10 +259,19 @@ func (l *Lab) snapshotNow(id, name string) error {
 		return err
 	}
 	if !l.running(vm) {
-		_, err := l.qemuImgSnapshot(vm, "snapshot", "-c", name)
-		return err
+		var done []string
+		for _, file := range l.diskFiles(vm) {
+			if _, err := l.qemuImgOn(file, "snapshot", "-c", name); err != nil {
+				for _, made := range done {
+					_, _ = l.qemuImgOn(made, "snapshot", "-d", name)
+				}
+				return err
+			}
+			done = append(done, file)
+		}
+		return nil
 	}
-	device, _, err := diskDevice(vm)
+	blocks, err := machineBlocks(vm)
 	if err != nil {
 		return err
 	}
@@ -177,8 +280,17 @@ func (l *Lab) snapshotNow(id, name string) error {
 	if _, err := guestAgent(vm.AgentPort, "guest-fsfreeze-freeze", nil, 20*time.Second); err == nil {
 		defer func() { _, _ = guestAgent(vm.AgentPort, "guest-fsfreeze-thaw", nil, 20*time.Second) }()
 	}
-	_, err = qmp(vm.QMPPort, "blockdev-snapshot-internal-sync", map[string]any{"device": device, "name": name})
-	return err
+	var done []string
+	for _, block := range blocks {
+		if _, err := qmp(vm.QMPPort, "blockdev-snapshot-internal-sync", map[string]any{"device": block.Device, "name": name}); err != nil {
+			for _, device := range done {
+				_, _ = qmp(vm.QMPPort, "blockdev-snapshot-delete-internal-sync", map[string]any{"device": device, "name": name})
+			}
+			return err
+		}
+		done = append(done, block.Device)
+	}
+	return nil
 }
 
 func (l *Lab) deleteSnapshot(id, name string) error {
@@ -191,18 +303,38 @@ func (l *Lab) deleteSnapshot(id, name string) error {
 		return err
 	}
 	if !l.running(vm) {
-		_, err := l.qemuImgSnapshot(vm, "snapshot", "-d", name)
-		return err
+		for index, file := range l.diskFiles(vm) {
+			if index > 0 {
+				infos, err := l.fileSnapshots(file)
+				if err != nil || !hasSnapshot(infos, name) {
+					continue
+				}
+			}
+			if _, err := l.qemuImgOn(file, "snapshot", "-d", name); err != nil {
+				return err
+			}
+		}
+	} else {
+		blocks, err := machineBlocks(vm)
+		if err != nil {
+			return err
+		}
+		for index, block := range blocks {
+			if index > 0 && !hasSnapshot(block.Snapshots, name) {
+				continue
+			}
+			if _, err := qmp(vm.QMPPort, "blockdev-snapshot-delete-internal-sync", map[string]any{"device": block.Device, "name": name}); err != nil {
+				return err
+			}
+		}
 	}
-	device, _, err := diskDevice(vm)
-	if err != nil {
-		return err
+	if vm.SnapshotNotes[name] != "" {
+		_ = l.updateMachine(id, func(vm *labVM) { delete(vm.SnapshotNotes, name) })
 	}
-	_, err = qmp(vm.QMPPort, "blockdev-snapshot-delete-internal-sync", map[string]any{"device": device, "name": name})
-	return err
+	return nil
 }
 
-// revertSnapshot puts the disk back as it was in the snapshot. What the
+// revertSnapshot puts the disks back as they were in the snapshot. What the
 // machine wrote since is lost, so a running machine is simply turned off.
 func (l *Lab) revertSnapshot(id, name string) error {
 	if !l.claim(id, "going back to a snapshot") {
@@ -219,31 +351,81 @@ func (l *Lab) revertSnapshot(id, name string) error {
 			return err
 		}
 	}
-	if _, err := l.qemuImgSnapshot(vm, "snapshot", "-a", name); err != nil {
+	fail := func(err error) error {
 		if wasRunning {
 			_ = l.updateMachine(id, func(vm *labVM) { vm.Want = "stopped" })
 		}
 		return err
 	}
+	for index, file := range l.diskFiles(vm) {
+		if index > 0 {
+			infos, err := l.fileSnapshots(file)
+			if err != nil || !hasSnapshot(infos, name) {
+				continue // added after the snapshot: it stays as it is
+			}
+		}
+		if _, err := l.qemuImgOn(file, "snapshot", "-a", name); err != nil {
+			return fail(err)
+		}
+	}
 	if !wasRunning {
 		return nil
 	}
 	if err := l.boot(id); err != nil {
-		_ = l.updateMachine(id, func(vm *labVM) { vm.Want = "stopped" })
-		return err
+		return fail(err)
 	}
 	return nil
 }
 
 func (l *Lab) setAutoSnapshots(id string, on bool) error {
-	return l.updateMachine(id, func(vm *labVM) { vm.AutoSnapshots = on })
+	if on {
+		return l.setSnapshotPlan(id, "daily", labAutoKeep)
+	}
+	return l.setSnapshotPlan(id, "", 0)
 }
 
-// autoSnapshots takes the day's snapshot of running machines that keep them
-// and drops the oldest automatic ones. The watchdog calls it now and then.
+// setSnapshotPlan sets the automatic snapshots: every is "", "daily" or "weekly".
+func (l *Lab) setSnapshotPlan(id, every string, keep int) error {
+	switch every {
+	case "", "daily", "weekly":
+	default:
+		return errors.New("automatic snapshots are daily or weekly")
+	}
+	if every != "" && (keep < 1 || keep > labAutoKeepMax) {
+		return fmt.Errorf("keep 1 to %d automatic snapshots", labAutoKeepMax)
+	}
+	return l.updateMachine(id, func(vm *labVM) {
+		vm.AutoSnapshots, vm.SnapshotEvery, vm.SnapshotKeep = false, every, keep
+		if every == "" {
+			vm.SnapshotKeep = 0
+		}
+	})
+}
+
+// snapshotPlan is how often a machine is snapshotted on its own (0: never)
+// and how many of those snapshots stay.
+func snapshotPlan(vm labVM) (time.Duration, int) {
+	keep := vm.SnapshotKeep
+	if keep < 1 {
+		keep = labAutoKeep
+	}
+	switch {
+	case vm.SnapshotEvery == "daily":
+		return 24 * time.Hour, keep
+	case vm.SnapshotEvery == "weekly":
+		return 7 * 24 * time.Hour, keep
+	case vm.AutoSnapshots:
+		return 24 * time.Hour, labAutoKeep
+	}
+	return 0, 0
+}
+
+// autoSnapshots takes the snapshots that are due of running machines and
+// drops the oldest automatic ones. The watchdog calls it now and then.
 func (l *Lab) autoSnapshots(now time.Time) {
 	for _, vm := range l.machines() {
-		if !vm.AutoSnapshots || !l.running(vm) || l.isBusy(vm.ID) {
+		every, keep := snapshotPlan(vm)
+		if every == 0 || !l.running(vm) || l.isBusy(vm.ID) {
 			continue
 		}
 		existing, err := l.snapshots(vm.ID)
@@ -256,14 +438,15 @@ func (l *Lab) autoSnapshots(now time.Time) {
 				autos = append(autos, snapshot)
 			}
 		}
-		if len(autos) > 0 && now.Sub(autos[len(autos)-1].At) < labAutoEvery {
+		// An hour of slack: the watchdog looks once an hour.
+		if len(autos) > 0 && now.Sub(autos[len(autos)-1].At) < every-time.Hour {
 			continue
 		}
 		if err := l.snapshotNow(vm.ID, labAutoPrefix+now.Format("20060102-1504")); err != nil {
 			logf("vmlab: %s automatic snapshot: %v", vm.ID, err)
 			continue
 		}
-		for len(autos) >= labAutoKeep {
+		for len(autos) >= keep {
 			if err := l.deleteSnapshot(vm.ID, autos[0].Name); err != nil {
 				break
 			}

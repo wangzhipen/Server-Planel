@@ -101,6 +101,9 @@ func labUserData(vm labVM, image labImage, publicKey, passwordHash, agentCommand
 	if agentCommand != "" {
 		out.WriteString(logged(agentCommand))
 	}
+	if vm.Script != "" {
+		out.WriteString("  - [sh, -c, " + yamlString(labScriptRun(vm.Script)) + "]\n")
+	}
 	out.WriteString("final_message: \"Server Panel lab machine " + vm.Name + " is up after $UPTIME seconds\"\n")
 	return out.String()
 }
@@ -246,10 +249,14 @@ func qemuArgs(vm labVM, dir, accel, cpu string) []string {
 	args = append(args,
 		"-smp", strconv.Itoa(vm.CPUs),
 		"-m", strconv.Itoa(vm.MemoryMB),
-		"-drive", "file="+qemuPath(filepath.Join(dir, "disk.qcow2"))+",if=virtio,format=qcow2,discard=unmap",
+		// The system disk boots first (data disks are blank). Its drive keeps
+		// the name QEMU gave it before, virtio0, which snapshots use.
+		"-drive", "file="+qemuPath(filepath.Join(dir, "disk.qcow2"))+",if=none,id=virtio0,format=qcow2,discard=unmap",
+		"-device", "virtio-blk-pci,drive=virtio0,bootindex=0",
 		// The seed is a virtio disk, not a CD: the minimal images' kernel
 		// (linux-kvm) has no driver for q35's SATA CD-ROM.
-		"-drive", "file="+qemuPath(filepath.Join(dir, "seed.iso"))+",if=virtio,format=raw,readonly=on",
+		"-drive", "file="+qemuPath(filepath.Join(dir, "seed.iso"))+",if=none,id=virtio1,format=raw,readonly=on",
+		"-device", "virtio-blk-pci,drive=virtio1",
 		"-netdev", "user,id=n0,hostname="+vm.Name+restrictArg(vm)+forwardArgs(vm),
 		"-device", "virtio-net-pci,netdev=n0,mac="+vm.MAC,
 		"-device", "virtio-rng-pci",
@@ -270,7 +277,7 @@ func qemuArgs(vm labVM, dir, accel, cpu string) []string {
 		"-device", "virtserialport,chardev=qga0,name=org.qemu.guest_agent.0",
 		"-qmp", "tcp:127.0.0.1:"+strconv.Itoa(vm.QMPPort)+",server=on,wait=off",
 	)
-	return args
+	return append(args, dataDiskArgs(vm, dir)...)
 }
 
 // cpuModels are tried in order the first time a machine starts with an
@@ -661,8 +668,14 @@ func (l *Lab) remove(id string) error {
 		if err := l.kill(vm); err != nil {
 			return err
 		}
+		for wait := 0; wait < 20 && l.running(vm); wait++ {
+			time.Sleep(250 * time.Millisecond)
+		}
 	}
-	return os.RemoveAll(l.vmDir(id))
+	if vm.Building {
+		return os.RemoveAll(l.vmDir(id))
+	}
+	return l.toTrash(vm)
 }
 
 // sshProgram is Windows' own OpenSSH client.

@@ -138,7 +138,10 @@ func (l *Lab) moveStorage(target string) (*labJob, error) {
 	if entries, _ := os.ReadDir(filepath.Join(target, "vms")); len(entries) > 0 {
 		return nil, fmt.Errorf("%s already holds machines of another lab; choose an empty folder", target)
 	}
-	need := treeSize(filepath.Join(current, "images")) + treeSize(filepath.Join(current, "vms"))
+	var need int64
+	for _, part := range labStorageParts {
+		need += treeSize(filepath.Join(current, part))
+	}
 	if !sameVolume(current, target) {
 		volume := filepath.VolumeName(target) + `\`
 		if free := diskFreeMB(volume); free > 0 && need>>20+1024 > free {
@@ -163,8 +166,9 @@ func (l *Lab) moveStorage(target string) (*labJob, error) {
 		}
 		l.refreshEngine(true)
 		// The old folder is left only if something else was put in it.
-		_ = os.Remove(filepath.Join(current, "images"))
-		_ = os.Remove(filepath.Join(current, "vms"))
+		for _, part := range labStorageParts {
+			_ = os.Remove(filepath.Join(current, part))
+		}
 		if !strings.EqualFold(current, l.root) {
 			_ = os.Remove(current)
 		}
@@ -181,8 +185,9 @@ func (l *Lab) relocate(ctx context.Context, job *labJob, current, target string,
 		return errors.New("QEMU is needed to move machine disks")
 	}
 	qemuImg := qemuImgFor(engine.Path)
-	machines := l.machines()
-	parts := []string{"images", "vms"}
+	machines := append(l.machines(), l.trashed()...)
+	templates := l.templates()
+	parts := labStorageParts
 
 	if rename {
 		var moved []string
@@ -199,7 +204,7 @@ func (l *Lab) relocate(ctx context.Context, job *labJob, current, target string,
 			}
 			moved = append(moved, part)
 		}
-		return rebaseAll(ctx, qemuImg, machines, target)
+		return rebaseAll(ctx, qemuImg, machines, templates, target)
 	}
 
 	var copied int64
@@ -245,7 +250,7 @@ func (l *Lab) relocate(ctx context.Context, job *labJob, current, target string,
 		}
 	}
 	l.report(job, 0.96, "Pointing the disks at their images")
-	if err := rebaseAll(ctx, qemuImg, machines, target); err != nil {
+	if err := rebaseAll(ctx, qemuImg, machines, templates, target); err != nil {
 		undo()
 		return err
 	}
@@ -334,22 +339,49 @@ func copyLabFile(ctx context.Context, source, destination string, progress func(
 	return out.Close()
 }
 
-// rebaseAll points each machine's disk at its image under storage. Only the
-// disk's header changes (-u): the image's contents are the same file.
-func rebaseAll(ctx context.Context, qemuImg string, machines []labVM, storage string) error {
+// labStorageParts are the folders that move with the lab.
+var labStorageParts = []string{"images", "templates", "vms", "trash"}
+
+// rebaseAll points each disk at what it reads under storage: a template's
+// disk at its image, a machine's at its template or image (machines in the
+// recycle bin too). Only the disk's header changes (-u): the contents read
+// are the same file.
+func rebaseAll(ctx context.Context, qemuImg string, machines []labVM, templates []labTemplate, storage string) error {
+	rebase := func(name, disk, base string) error {
+		if _, err := os.Stat(disk); err != nil {
+			return nil
+		}
+		command := exec.CommandContext(ctx, qemuImg, "rebase", "-u", "-f", "qcow2", "-F", "qcow2", "-b", base, disk)
+		command.SysProcAttr = hiddenProcess()
+		if output, err := command.CombinedOutput(); err != nil {
+			return fmt.Errorf("could not repoint %s's disk: %v %s", name, err, strings.TrimSpace(string(output)))
+		}
+		return nil
+	}
+	for _, template := range templates {
+		image, ok := labImageByID(template.ImageID)
+		if !ok || template.Standalone {
+			continue
+		}
+		if err := rebase(template.Name, filepath.Join(storage, "templates", template.ID, "disk.qcow2"), filepath.Join(storage, "images", image.File)); err != nil {
+			return err
+		}
+	}
 	for _, vm := range machines {
 		image, ok := labImageByID(vm.ImageID)
 		if !ok || vm.Standalone {
 			continue
 		}
-		disk := filepath.Join(storage, "vms", vm.ID, "disk.qcow2")
-		if _, err := os.Stat(disk); err != nil {
-			continue
+		folder := "vms"
+		if !vm.DeletedAt.IsZero() {
+			folder = "trash"
 		}
-		command := exec.CommandContext(ctx, qemuImg, "rebase", "-u", "-f", "qcow2", "-F", "qcow2", "-b", filepath.Join(storage, "images", image.File), disk)
-		command.SysProcAttr = hiddenProcess()
-		if output, err := command.CombinedOutput(); err != nil {
-			return fmt.Errorf("could not repoint %s's disk: %v %s", vm.Name, err, strings.TrimSpace(string(output)))
+		base := filepath.Join(storage, "images", image.File)
+		if vm.Template != "" {
+			base = filepath.Join(storage, "templates", vm.Template, "disk.qcow2")
+		}
+		if err := rebase(vm.Name, filepath.Join(storage, folder, vm.ID, "disk.qcow2"), base); err != nil {
+			return err
 		}
 	}
 	return nil

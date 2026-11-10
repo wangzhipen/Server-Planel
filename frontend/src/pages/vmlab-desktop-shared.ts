@@ -1,0 +1,132 @@
+// Types and helpers shared by the client lab page and its parts.
+
+export type Engine = { found: boolean; path?: string; version?: string; whpx: boolean; accel: string; cpus: number; memoryMb: number; freeMb: number; diskFreeMb: number; installerMb: number };
+export type LabImage = { id: string; name: string; version: string; family: string; sizeMb: number; minDiskGb: number; login: string; homepage: string; file: string; cached: boolean; bytes?: number; busy: boolean; found?: string };
+export type LabJob = { id: string; kind: string; target: string; state: "running" | "done" | "failed"; progress: number; message: string; error?: string; started: string };
+export type LabMachine = {
+  id: string; name: string; imageId: string; image: string; cpus: number; memoryMb: number; diskGb: number; diskMb: number; username: string; password: boolean; agent: boolean;
+  panelName?: string; status: "running" | "stopped" | "paused"; busy: boolean; sshPort?: number; accel?: string; startedAt?: string; createdAt: string;
+  want?: string; event?: string; eventDetail?: string; eventAt?: string; forwards?: LabForward[]; autoSnapshots?: boolean; restartNeeded?: boolean; autostart?: boolean; stats?: LabSample; labIp?: string; labNetPending?: boolean;
+  group?: string; note?: string; history?: LabHistory[];
+  snapshotEvery?: "" | "daily" | "weekly"; snapshotKeep?: number; template?: string; script?: string; disks?: LabDataDisk[]; autostartOrder?: number;
+};
+export type LabDataDisk = { id: number; sizeGb: number; mount?: string; createdAt: string; usedMb: number; device: string };
+export type LabTemplate = { id: string; name: string; note?: string; imageId: string; image: string; username: string; cpus: number; memoryMb: number; diskGb: number; standalone?: boolean; source: string; createdAt: string; sizeMb: number; users: string[] };
+export type LabTrashItem = { id: string; name: string; image: string; group?: string; note?: string; sizeMb: number; deletedAt: string; purgeAt: string };
+export type LabFileEntry = { name: string; dir: boolean; link?: boolean; size: number; modified: string };
+export type LabHistory = { at: string; kind: string; detail?: string; failed?: boolean };
+export type LabSample = { at: string; cpu: number; memUsedMb?: number; memTotalMb?: number; hostMb?: number; diskUsedMb?: number; diskTotalMb?: number; rxBps: number; txBps: number; hasNet?: boolean };
+export type LabSnapshot = { name: string; at: string; auto: boolean; note?: string };
+export type LabForward = { proto: "tcp" | "udp"; hostPort: number; guestPort: number; lan?: boolean; note?: string };
+export type LabDrive = { root: string; label?: string; freeMb: number; totalMb: number };
+export type LabReadiness = { virtFirmware: boolean; platformPending: boolean; defenderExcluded: boolean; autostart: boolean; laptop: boolean; lidSleeps: boolean; storage: string };
+export type LabWarning = { kind: "disk-critical" | "disk-low" | "disk-overcommit" | "memory-low"; level: "critical" | "warning"; freeMb: number; needMb?: number };
+export type LabState = { engine: Engine; images: LabImage[]; machines: LabMachine[]; jobs: LabJob[]; root: string; dataRoot: string; keyPath: string; clientAutostart: boolean; drives: LabDrive[]; warnings?: LabWarning[]; readiness?: LabReadiness; lanAddresses?: string[]; templates?: LabTemplate[]; trash?: LabTrashItem[]; autostartDelay?: number; qemu: { version: string; url: string; sizeMb: number } };
+
+export const base = "/__local/vmlab/";
+
+export async function lab<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(base + path, { ...init, headers: init?.body ? { "Content-Type": "application/json" } : undefined });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(typeof body.error === "string" ? body.error : `HTTP ${response.status}`);
+  return body as T;
+}
+
+// The lab's errors are written in English; in Chinese the common ones read
+// in Chinese with what to do next. Others keep their text.
+const labErrors: { match: RegExp; zh: string; en: string }[] = [
+  { match: /^install QEMU first|^QEMU is not installed/, zh: "还没有安装 QEMU：在「准备工作」里点「安装 QEMU」。", en: "$&" },
+  { match: /^QEMU is needed/, zh: "需要先安装 QEMU。", en: "$&" },
+  { match: /^qemu-img cannot read that file as a disk/, zh: "这个文件不是能识别的虚拟硬盘，或者没有下载完整。", en: "$&" },
+  { match: /^disks in (\S+) format are not supported/, zh: "不支持 $1 格式的硬盘，请使用 vmdk、vhd、vhdx、vdi、qcow2 或 raw。", en: "$&" },
+  { match: /^the disk refers to other files/, zh: "这块硬盘依赖其他文件（快照链），请先在原软件里合并成一个硬盘。", en: "$&" },
+  { match: /^the vmdk is split into several files/, zh: "这个 vmdk 被拆成了多个文件，请先在 VMware 里合并成单个文件。", en: "$&" },
+  { match: /^the OVA holds no vmdk disk/, zh: "这个 OVA 里没有 vmdk 硬盘。", en: "$&" },
+  { match: /^the file is not a valid OVA/, zh: "这个文件不是有效的 OVA。", en: "$&" },
+  { match: /^that file does not exist/, zh: "找不到这个文件，请检查路径。", en: "$&" },
+  { match: /^choose which kind of system is on the disk/, zh: "请选择硬盘上装的是哪类系统。", en: "$&" },
+  { match: /^export as lab, qcow2 or vmdk/, zh: "导出格式只能是实验室导出包、qcow2 或 vmdk。", en: "$&" },
+  { match: /^(.*) A system without cloud-init does not take the lab's login key/, zh: "虚拟机已开机，但系统里没有 cloud-init，实验室的登录密钥没有生效：请用串口控制台和硬盘里原来的账号登录。", en: "$&" },
+  { match: /^Windows' OpenSSH client/, zh: "这台电脑没有 Windows 自带的 OpenSSH 客户端：在 设置 → 应用 → 可选功能 里添加「OpenSSH 客户端」。", en: "$&" },
+  { match: /^it was not allowed at the Windows administrator prompt/, zh: "Windows 管理员确认被取消了，没有做任何更改；需要时再点一次并选择「是」。", en: "$&" },
+  { match: /^this computer has (\d+) MB of memory free and (.+) needs (\d+) MB/, zh: "这台电脑只剩 $1 MB 可用内存，$2 需要 $3 MB：先关闭一些程序或其他虚拟机。", en: "$&" },
+  { match: /^the disk holding the lab has only (\d+) MB free/, zh: "存放实验室的磁盘只剩 $1 MB：先清理空间，或在「存放位置」里换到空间更大的盘。", en: "$&" },
+  { match: /^(.+) has (\d+) MB free; the lab needs (\d+) MB/, zh: "$1 只剩 $2 MB，实验室需要 $3 MB 再加 1 GB 余量：换一个空间更大的盘。", en: "$&" },
+  { match: /^another program on this computer already uses port (\d+)/, zh: "这台电脑上已有程序在用端口 $1：换一个端口。", en: "$&" },
+  { match: /^a machine with this name already exists/, zh: "已经有同名的虚拟机了：换一个名称。", en: "$&" },
+  { match: /^the name must start with a letter/, zh: "名称以字母开头，只用 2–31 个小写字母、数字或 -。", en: "$&" },
+  { match: /^a password must have at least 8 characters/, zh: "密码至少 8 个字符。", en: "$&" },
+  { match: /^the password must be one line/, zh: "密码只能是一行，最多 128 个字符。", en: "$&" },
+  { match: /^start the machine first: the password is set inside it/, zh: "先启动虚拟机：密码是在虚拟机里面修改的。", en: "$&" },
+  { match: /^start the machine first|^the machine is not running/, zh: "先启动这台虚拟机。", en: "$&" },
+  { match: /^the machine is busy|^(.+) is busy: /, zh: "这台虚拟机正在执行其他操作，等它完成后再试。", en: "$&" },
+  { match: /^a disk can only grow/, zh: "磁盘只能扩大，不能缩小：缩小会丢掉系统里超出新大小的数据。", en: "$&" },
+  { match: /^a disk can be at most 2048 GB/, zh: "磁盘最大 2048 GB。", en: "$&" },
+  { match: /^CPUs must be between 1 and (\d+)/, zh: "CPU 数量在 1 到 $1 之间（这台电脑的逻辑处理器数）。", en: "$&" },
+  { match: /^a machine keeps at most (\d+) snapshots/, zh: "每台虚拟机最多保留 $1 个快照：先删除一个。", en: "$&" },
+  { match: /^a snapshot with that name exists/, zh: "已有同名快照：换一个名称。", en: "$&" },
+  { match: /^names starting with auto- are kept/, zh: "auto- 开头的名称留给自动快照使用。", en: "$&" },
+  { match: /^name the snapshot in 1 to 40 characters/, zh: "快照名称为 1–40 个字符。", en: "$&" },
+  { match: /^the image is being downloaded/, zh: "镜像正在下载，等下载完成再试。", en: "$&" },
+  { match: /^the file does not match the published checksum|^the file matches no published checksum/, zh: "文件与官方发布的校验值不一致：可能没有下载完整，重新下载或换一个文件。", en: "$&" },
+  { match: /^that file is not a disk image/, zh: "这个文件不是磁盘镜像，或者没有下载完整。", en: "$&" },
+  { match: /^no source has a published checksum/, zh: "所有下载源都取不到官方校验值：检查网络或代理后再试。", en: "$&" },
+  { match: /^wait for the running downloads and tasks to finish first|^the lab is moving to another folder/, zh: "等正在进行的下载和任务完成后再试。", en: "$&" },
+  { match: /^Defender did not take the exclusion/, zh: "Defender 没有接受排除项：可能由其他安全软件或组策略管理，请在那里添加。", en: "$&" },
+  { match: /^the panel Agent is not running/, zh: "面板 Agent 没有运行：点「加入面板」重新安装。", en: "$&" },
+  { match: /^the machine was created but did not start: (.+)/, zh: "虚拟机已创建但没有启动：$1", en: "$&" },
+  { match: /^unknown machine/, zh: "这台虚拟机已不存在，刷新页面。", en: "$&" },
+  // SSH to a machine that is still booting.
+  { match: /^[\s\S]*(banner exchange|kex_exchange_identification|Connection refused|Connection timed out)[\s\S]*$/, zh: "虚拟机还在启动，暂时连不上 SSH：等一分钟再试。", en: "$&" },
+  // Templates, data disks, files, the recycle bin, start order.
+  { match: /^a template with this name exists/, zh: "已有同名模板：换一个名称。", en: "$&" },
+  { match: /^name the template in 1 to 40 characters|^the template's name is one line/, zh: "模板名称为 1–40 个字符，只能一行。", en: "$&" },
+  { match: /^a note is at most 500 characters/, zh: "备注最多 500 个字符。", en: "$&" },
+  { match: /^a snapshot note is at most 200 characters/, zh: "快照备注最多 200 个字符。", en: "$&" },
+  { match: /^could not seal the template/, zh: "模板封装没有完成：源虚拟机里的系统可能不支持（需要 cloud-init）。", en: "$&" },
+  { match: /^machines made from it read its disk: (.+); delete them/, zh: "这些虚拟机是用它建的，还在读取它的硬盘：$1。先删除它们（并从回收站清除）。", en: "$&" },
+  { match: /^unknown template|^the template's disk is missing|^the template's settings are damaged/, zh: "模板不存在或已损坏，刷新页面。", en: "$&" },
+  { match: /^the template it was made from is gone/, zh: "建它用的模板已经删除，无法还原。", en: "$&" },
+  { match: /^not in the recycle bin/, zh: "回收站里已经没有它了，刷新页面。", en: "$&" },
+  { match: /^a machine with the same id is in the lab/, zh: "实验室里已有同一台虚拟机。", en: "$&" },
+  { match: /^could not move it to the recycle bin/, zh: "没能移到回收站：文件可能被其他程序占用，稍后再试。", en: "$&" },
+  { match: /^a data disk is 1 to 2048 GB/, zh: "数据盘大小为 1–2048 GB。", en: "$&" },
+  { match: /^a machine has at most (\d+) data disks/, zh: "每台虚拟机最多 $1 块数据盘。", en: "$&" },
+  { match: /^shut the machine down first: data disks are (added|removed) while it is off/, zh: "先关机：数据盘只能在关机时添加或移除。", en: "$&" },
+  { match: /^a disk only grows: choose more than (\d+) GB/, zh: "磁盘只能扩大：填大于 $1 GB、最多 2048 GB。", en: "$&" },
+  { match: /^start the machine first: the disk is formatted from inside/, zh: "先开机：格式化和挂载在虚拟机里面进行。", en: "$&" },
+  { match: /^mount it at a folder like \/data/, zh: "挂载到 /data 这样的文件夹。", en: "$&" },
+  { match: /^(\/?\S+) belongs to the system; choose another folder/, zh: "$1 是系统目录，换一个文件夹。", en: "$&" },
+  { match: /^(\S+) already has a disk mounted/, zh: "$1 已经挂载了另一块盘。", en: "$&" },
+  { match: /^could not mount the disk/, zh: "挂载没有成功，详情见事件记录。", en: "$&" },
+  { match: /^no such data disk/, zh: "这块数据盘已不存在，刷新页面。", en: "$&" },
+  { match: /^start the machine first: files move while it runs/, zh: "先开机：文件传输需要虚拟机在运行。", en: "$&" },
+  { match: /^give an absolute path inside the machine/, zh: "填虚拟机里的完整路径，如 /home/lab。", en: "$&" },
+  { match: /^the file name is not valid inside the machine|^the name cannot contain/, zh: "文件名不能包含 / \\ , 或引号。", en: "$&" },
+  { match: /^(.+) does not exist inside the machine/, zh: "虚拟机里没有 $1。", en: "$&" },
+  { match: /^(.+) is not a file inside the machine/, zh: "$1 不是文件。", en: "$&" },
+  { match: /^(.+) has (\d+) MB free; the file is (\d+) MB/, zh: "$1 只剩 $2 MB，文件有 $3 MB。", en: "$&" },
+  { match: /^a file is at most (\d+) GB/, zh: "单个文件最大 $1 GB。", en: "$&" },
+  { match: /^the upload did not finish/, zh: "上传没有完成，连接中断了。", en: "$&" },
+  { match: /^that belongs to the system; remove it from the console/, zh: "这是系统文件或目录：确实要删除请在控制台里操作。", en: "$&" },
+  { match: /^the folder is not empty/, zh: "文件夹不是空的：先清空，或在控制台里删除。", en: "$&" },
+  { match: /^could not reach (\S+) over SSH/, zh: "无法通过 SSH 连接 $1：等它启动完成后再试。", en: "$&" },
+  { match: /^(\S+) is ready, but its first-boot script is still running after 30 minutes/, zh: "$1 已就绪，但初始化脚本 30 分钟后仍在运行：在「日志 → 初始化脚本」里查看输出。", en: "$&" },
+  { match: /^(\S+) is ready, but (.+)/, zh: "$1 已就绪，但初始化脚本失败：在「日志 → 初始化脚本」里查看输出。", en: "$&" },
+  { match: /^(\S+) has no first-boot script/, zh: "$1 没有初始化脚本。", en: "$&" },
+  { match: /^automatic snapshots are daily or weekly/, zh: "自动快照只能每天或每周。", en: "$&" },
+  { match: /^keep 1 to (\d+) automatic snapshots/, zh: "自动快照保留 1–$1 个。", en: "$&" },
+  { match: /^wait 0 to (\d+) seconds between machines/, zh: "间隔为 0–$1 秒。", en: "$&" },
+  { match: /^the first-boot script is at most (\d+) KB/, zh: "初始化脚本最多 $1 KB 文本。", en: "$&" },
+  { match: /^unknown machine in the order/, zh: "顺序里有已不存在的虚拟机，刷新页面。", en: "$&" },
+];
+
+export function labErrorText(message: string, tx: (zh: string, en: string) => string) {
+  for (const { match, zh, en } of labErrors) {
+    if (match.test(message)) return tx(message.replace(match, zh).replace(/^(.*?。)[\s\S]*$/, "$1"), message.replace(match, en));
+  }
+  return message;
+}
+export function gb(mb: number) {
+  return mb >= 1024 ? `${(mb / 1024).toFixed(mb >= 10240 ? 0 : 1)} GB` : `${mb} MB`;
+}

@@ -1,5 +1,20 @@
 [
   {
+    "release": 364,
+    "date": "2026-11-10",
+    "items": [
+      {"area":"panel","zh":"虚拟机模板：把装好软件的虚拟机「存为模板」（自动封装：卸载 Agent、清除 cloud-init 记录和机器 ID），之后从模板几秒钟建出新虚拟机，各自有新的主机名、SSH 密钥和机器 ID；「镜像与模板」页管理模板","en":"VM templates: Save as template keeps a machine with its software (sealed: Agent removed, cloud-init records and machine ID cleared); new machines are made from it in seconds, each with its own host name, SSH keys and machine ID; manage them under Images and templates"},
+      {"area":"panel","zh":"新建虚拟机可以填初始化脚本，首次开机联网后以 root 运行一次，输出在「日志 → 初始化脚本」","en":"New machines can take a first-boot script that runs once as root when the network is up; its output is under Logs → First-boot script"},
+      {"area":"panel","zh":"数据盘：每台虚拟机最多 8 块，关机时添加、移除，一键格式化并挂载（开机自动挂载），可扩容；快照、克隆、导出都带上数据盘","en":"Data disks: up to 8 per machine, added or removed while off, formatted and mounted in one click (and at every boot), grown later; snapshots, clones and exports include them"},
+      {"area":"panel","zh":"文件传输：详情里的「文件」页浏览虚拟机里的文件，上传（带进度、可拖放）、下载到「下载」文件夹、新建文件夹、删除","en":"File transfer: the Files tab browses a machine's files, uploads them (with progress, or by dropping), downloads them to Downloads, makes folders and deletes"},
+      {"area":"panel","zh":"删除的虚拟机先进回收站，7 天内可原样还原（硬盘、快照、数据盘、设置），到期自动清除","en":"Deleted machines go to a recycle bin for 7 days and can be restored as they were (disks, snapshots, data disks, settings) before they are removed"},
+      {"area":"panel","zh":"快照可写备注；自动快照可选每天或每周、保留 1–10 个","en":"Snapshots take notes; automatic snapshots run daily or weekly and keep 1 to 10"},
+      {"area":"panel","zh":"开机自启顺序：电脑开机后虚拟机按设定顺序依次启动，间隔可调","en":"Start order: machines that start with the computer start in a set order, a set number of seconds apart"},
+      {"area":"panel","zh":"点顶栏的 CPU、内存、硬盘打开资源总览：分配与实际资源对比，CPU、内存、硬盘超分时提示","en":"The CPU, memory and disk meters open a resource overview: what machines are given against what the computer has, with warnings when it is overcommitted"},
+      {"area":"panel","zh":"修复：加了第二块硬盘后虚拟机可能无法从系统盘启动；实验室数据目录用相对路径时无法新建虚拟机；全屏控制台被客户端标题栏遮住；手机宽度下的排版问题","en":"Fixed: a machine could fail to boot from its system disk once a second disk was added; machines could not be created with a relative data folder; the full-window console sat under the title bar; layout at phone width"}
+    ]
+  },
+  {
     "release": 363,
     "date": "2026-11-10",
     "items": [

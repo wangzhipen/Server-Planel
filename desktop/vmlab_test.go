@@ -144,9 +144,9 @@ func TestLabUserData(t *testing.T) {
 func TestQEMUArgs(t *testing.T) {
 	vm := labVM{ID: "0123456789ab", Name: "lab-1", CPUs: 2, MemoryMB: 2048, MAC: "52:54:00:01:02:03", SSHPort: 40022, SerialPort: 40023, QMPPort: 40024, AgentPort: 40025}
 	args := strings.Join(qemuArgs(vm, `D:\lab,one\vms\x`, "whpx", "host"), " ")
-	for _, want := range []string{"-accel whpx,kernel-irqchip=off", "-cpu host", "-smp 2", "-m 2048", `file=D:\lab,,one\vms\x\disk.qcow2,if=virtio`, "hostfwd=tcp:127.0.0.1:40022-:22",
+	for _, want := range []string{"-accel whpx,kernel-irqchip=off", "-cpu host", "-smp 2", "-m 2048", `file=D:\lab,,one\vms\x\disk.qcow2,if=none,id=virtio0`, "hostfwd=tcp:127.0.0.1:40022-:22",
 		`socket,id=serial0,host=127.0.0.1,port=40023,server=on,wait=off,logfile=D:\lab,,one\vms\x\serial.log,logappend=on -serial chardev:serial0`,
-		"port=40025,server=on,wait=off -device virtserialport,chardev=qga0,name=org.qemu.guest_agent.0", `seed.iso,if=virtio,format=raw,readonly=on`, "-device pvpanic-pci -action reboot=shutdown,panic=exit-failure", "-qmp tcp:127.0.0.1:40024,server=on,wait=off", "-display none"} {
+		"port=40025,server=on,wait=off -device virtserialport,chardev=qga0,name=org.qemu.guest_agent.0", `seed.iso,if=none,id=virtio1,format=raw,readonly=on`, "-device pvpanic-pci -action reboot=shutdown,panic=exit-failure", "-qmp tcp:127.0.0.1:40024,server=on,wait=off", "-display none"} {
 		if !strings.Contains(args, want) {
 			t.Fatalf("missing %q in %s", want, args)
 		}
@@ -542,7 +542,7 @@ func TestLabRoutes(t *testing.T) {
 	if code, body := call("POST", "vms/abc123def456/autosnapshots", `{"on":true}`); code != 200 {
 		t.Fatalf("auto snapshots: %d %s", code, body)
 	}
-	if vm, _ := labInstance.machine("abc123def456"); !vm.AutoSnapshots {
+	if vm, _ := labInstance.machine("abc123def456"); vm.SnapshotEvery != "daily" || vm.SnapshotKeep != labAutoKeep {
 		t.Fatal("auto snapshots not saved")
 	}
 	if _, body := call("POST", "vms/abc123def456/snapshots", `{"name":"auto-x"}`); !strings.Contains(body, "automatic") {
@@ -791,7 +791,7 @@ func TestLabExportFile(t *testing.T) {
 		PID: 42, SSHPort: 50000, QMPPort: 50001, Want: "running", Event: "ready", Forwards: []labForward{{Proto: "tcp", HostPort: 8080, GuestPort: 80}}}
 	path := filepath.Join(dir, labExportPrefix+"web.zip")
 	var last float64
-	if err := writeExport(context.Background(), path, vm, disk, func(done float64) { last = done }); err != nil {
+	if err := writeExport(context.Background(), path, vm, disk, nil, func(done float64) { last = done }); err != nil {
 		t.Fatal(err)
 	}
 	if last != 1 {
