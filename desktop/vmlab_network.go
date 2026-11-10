@@ -120,7 +120,15 @@ func (l *Lab) ensureSwitch() {
 		return // another client runs it
 	}
 	labSwitchRunning = port
-	go newLabSwitch().serve(listener)
+	go func() {
+		newLabSwitch().serve(listener)
+		// Let the next machine start or watchdog pass run it again.
+		labSwitchOnce.Lock()
+		if labSwitchRunning == port {
+			labSwitchRunning = 0
+		}
+		labSwitchOnce.Unlock()
+	}()
 }
 
 var (

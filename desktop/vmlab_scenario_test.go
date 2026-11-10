@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -171,5 +173,21 @@ func TestIdleSettings(t *testing.T) {
 	labIdleSince.Unlock()
 	if tracked {
 		t.Fatal("a machine with a console open is not idle")
+	}
+}
+
+func TestLabWatchMutexName(t *testing.T) {
+	base := os.Getenv("LOCALAPPDATA")
+	if base != "" {
+		if got := labWatchMutexName(filepath.Join(base, "ServerPanel", "vmlab")); got != `Local\ServerPanelVMLabWatch` {
+			t.Fatalf("usual folder: %s", got)
+		}
+	}
+	a, b := labWatchMutexName(`D:\one\vmlab`), labWatchMutexName(`D:\two\vmlab`)
+	if a == b || a == `Local\ServerPanelVMLabWatch` {
+		t.Fatalf("portable folders share a lock: %s %s", a, b)
+	}
+	if labWatchMutexName(`D:\One\VMLab`) != a {
+		t.Fatal("case should not matter")
 	}
 }

@@ -3,6 +3,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -87,6 +89,21 @@ func (l *Lab) recordEvent(id, event, detail string, change func(*labVM)) {
 	logf("vmlab: %s %s %s", id, event, detail)
 }
 
+// labWatchMutexName names the watchdog lock for one lab folder.
+func labWatchMutexName(root string) string {
+	if abs, err := filepath.Abs(root); err == nil {
+		root = abs
+	}
+	root = strings.ToLower(filepath.Clean(root))
+	// The usual folder keeps the name older versions use, so an old and a new
+	// client never both look after it while an update proves itself.
+	if base := os.Getenv("LOCALAPPDATA"); base != "" && root == strings.ToLower(filepath.Join(base, "ServerPanel", "vmlab")) {
+		return `Local\ServerPanelVMLabWatch`
+	}
+	sum := sha256.Sum256([]byte(root))
+	return `Local\ServerPanelVMLabWatch-` + hex.EncodeToString(sum[:8])
+}
+
 type watchedProcess struct {
 	pid    int
 	handle windows.Handle
@@ -104,10 +121,20 @@ func (l *Lab) watch() {
 	// One client looks after the machines: while an update proves itself the
 	// old version runs beside the new one, and two watchdogs could start the
 	// same machine twice. The mutex passes on when its owner ends.
-	mutex, err := windows.CreateMutex(nil, false, windows.StringToUTF16Ptr(`Local\ServerPanelVMLabWatch`))
+	// The lock is per lab folder: a portable client with its own folder looks
+	// after its own machines beside an installed client.
+	mutex, err := windows.CreateMutex(nil, false, windows.StringToUTF16Ptr(labWatchMutexName(l.root)))
 	if err != nil {
 		logf("vmlab: watchdog lock: %v", err)
 		return
+	}
+	// Running machines need the lab network even before this client holds
+	// the lock; the switch's port is shared, so only one client gets it.
+	for _, vm := range l.machines() {
+		if vm.LabIP != "" {
+			l.ensureSwitch()
+			break
+		}
 	}
 	for {
 		event, _ := windows.WaitForSingleObject(mutex, 0)

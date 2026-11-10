@@ -528,6 +528,7 @@ type panelTask struct {
 	State        string `json:"state"`
 	Error        string `json:"error"`
 	Title        string `json:"title"`
+	Kind         string `json:"kind"`
 	ErrorMessage string `json:"errorMessage"`
 }
 
@@ -588,6 +589,10 @@ func (l *Lab) installK3s(ctx context.Context, step func(float64, string), gatewa
 	if version == "" {
 		return errors.New("the panel's software market has no K3s version to install")
 	}
+	// The panel judges whether the host reaches the download sources from
+	// what it found out earlier (kept 30 minutes); look again first, since
+	// a machine that just joined may have been checked while still booting.
+	_ = panelCall(ctx, gateway, http.MethodGet, "/api/v8/hosts/"+url.PathEscape(hostID)+"/market/check?refresh=1", nil, nil)
 	var install struct {
 		Task panelTask `json:"task"`
 	}
@@ -629,17 +634,27 @@ func (l *Lab) enableHA(ctx context.Context, step func(float64, string), gateway 
 	}
 	step(0.76, "Turning on high availability (virtual IP "+run.VIP+") and joining "+strings.Join(run.Names[1:], ", "))
 	// A task left running by an earlier try is followed instead of starting
-	// another one.
-	waitFor := ""
+	// another one, and one that failed after high availability was turned on
+	// (the cluster then refuses a second start) is resumed.
+	waitFor, resume := "", ""
 	var tasks struct {
 		Tasks []panelTask `json:"tasks"`
 	}
 	if err := panelCall(ctx, gateway, http.MethodGet, base+"/tasks", nil, &tasks); err == nil {
 		for _, task := range tasks.Tasks {
-			if task.State == "running" {
+			switch {
+			case task.State == "running":
 				waitFor = task.ID
+			case task.State == "failed" && task.Kind == "ha-enable":
+				resume = task.ID
 			}
 		}
+	}
+	if waitFor == "" && resume != "" {
+		if err := panelCall(ctx, gateway, http.MethodPost, base+"/tasks/"+url.PathEscape(resume)+"/resume", nil, nil); err != nil {
+			return err
+		}
+		waitFor = resume
 	}
 	if waitFor == "" {
 		var enable struct {
