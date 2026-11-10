@@ -270,6 +270,9 @@ func fetchOne(ctx context.Context, source, sum, target string, progress func(don
 	if offset > 0 {
 		request.Header.Set("Range", fmt.Sprintf("bytes=%d-", offset))
 	}
+	if cookie, ok := ctx.Value(labFetchCookie{}).(*http.Cookie); ok {
+		request.AddCookie(cookie)
+	}
 	// No overall timeout: a large image over a slow line is fine as long as
 	// bytes keep arriving (the watchdog below).
 	response, err := labHTTP(0).Do(request)

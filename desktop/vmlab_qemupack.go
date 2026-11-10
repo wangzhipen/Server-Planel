@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -29,6 +30,11 @@ const (
 	qemuPackSizeMB  = 52
 	qemuPackLimit   = 400 << 20 // unpacked; the pack is about 140 MB
 )
+
+// labFetchCookie, in a download's context, is a cookie its requests carry:
+// the client's own gateway takes its session cookie before passing a request
+// on to the panel.
+type labFetchCookie struct{}
 
 // labQEMUDir is where the pack is unpacked.
 func labQEMUDir() string { return filepath.Join(dataDir(), "qemu") }
@@ -60,19 +66,20 @@ func fileSHA256(path string) (string, error) {
 }
 
 // installQEMUPack puts the pack in place from the copy beside the program or
-// from the panel at origin.
-func (l *Lab) installQEMUPack(ctx context.Context, job *labJob, origin string) error {
+// from the panel, through the client's gateway.
+func (l *Lab) installQEMUPack(ctx context.Context, job *labJob, gateway *Gateway) error {
 	pack := localQEMUPack()
 	if pack == "" {
-		if origin == "" {
+		if gateway == nil || gateway.origin == "" {
 			return errors.New("not connected to a panel")
 		}
+		ctx = context.WithValue(ctx, labFetchCookie{}, &http.Cookie{Name: gateway.cookieName, Value: gateway.secret})
 		cache := filepath.Join(l.root, "cache")
 		if err := os.MkdirAll(cache, 0o700); err != nil {
 			return err
 		}
 		pack = filepath.Join(cache, qemuPackName)
-		source := strings.TrimRight(origin, "/") + "/desktop/" + qemuPackName
+		source := strings.TrimRight(gateway.origin, "/") + "/desktop/" + qemuPackName
 		if err := fetchVerified(ctx, []string{source}, sameSum(qemuPackSHA256), pack, func(done, total int64, _ string) {
 			if total > 0 {
 				l.report(job, 0.85*float64(done)/float64(total), fmt.Sprintf("Downloading QEMU (%d / %d MB)", done>>20, total>>20))

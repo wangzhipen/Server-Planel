@@ -134,7 +134,7 @@ func (g *Gateway) serveLab(writer http.ResponseWriter, request *http.Request) {
 	case rest == "state" && method == http.MethodGet:
 		writeLabJSON(writer, http.StatusOK, lab.state())
 	case rest == "engine/install" && method == http.MethodPost:
-		answerJob(lab.installEngine(g.origin))
+		answerJob(lab.installEngine(g))
 	case rest == "storage" && method == http.MethodPost:
 		var body struct {
 			Path string `json:"path"`

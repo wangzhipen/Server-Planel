@@ -336,9 +336,9 @@ func shortID() string {
 
 // installEngine puts QEMU in place: the QEMU pack from beside the program or
 // from the panel (no administrator prompt), else the official installer.
-func (l *Lab) installEngine(origin string) (*labJob, error) {
+func (l *Lab) installEngine(gateway *Gateway) (*labJob, error) {
 	return l.startJob("engine", "engine", "Downloading QEMU", func(ctx context.Context, job *labJob) error {
-		packErr := l.installQEMUPack(ctx, job, origin)
+		packErr := l.installQEMUPack(ctx, job, gateway)
 		if packErr == nil {
 			if engine := l.refreshEngine(true); engine.Found {
 				return nil
