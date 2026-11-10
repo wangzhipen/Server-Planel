@@ -76,23 +76,28 @@ func labScenarioByID(id string) (labScenarioDef, bool) {
 
 // labScenarioRun is one scenario built (or being built) here.
 type labScenarioRun struct {
-	ID        string    `json:"id"`
-	Scenario  string    `json:"scenario"`
-	Prefix    string    `json:"prefix"`
-	Machines  []string  `json:"machines"`  // machine IDs, in order
-	Names     []string  `json:"names"`     // machine names, in order
-	Addresses []string  `json:"addresses"` // their lab network addresses
-	VIP       string    `json:"vip,omitempty"`
-	ClusterID string    `json:"clusterId,omitempty"`
-	Domain    string    `json:"domain,omitempty"`
-	Forward   int       `json:"forward,omitempty"`
-	PanelName string    `json:"panelName,omitempty"`
-	State     string    `json:"state"` // running, done, failed
-	Step      string    `json:"step,omitempty"`
-	Error     string    `json:"error,omitempty"`
-	JobID     string    `json:"jobId,omitempty"`
-	CreatedAt time.Time `json:"createdAt"`
-	Finished  time.Time `json:"finished,omitempty"`
+	ID        string   `json:"id"`
+	Scenario  string   `json:"scenario"`
+	Prefix    string   `json:"prefix"`
+	Machines  []string `json:"machines"`  // machine IDs, in order
+	Names     []string `json:"names"`     // machine names, in order
+	Addresses []string `json:"addresses"` // their lab network addresses
+	VIP       string   `json:"vip,omitempty"`
+	ClusterID string   `json:"clusterId,omitempty"`
+	Domain    string   `json:"domain,omitempty"`
+	Forward   int      `json:"forward,omitempty"`
+	PanelName string   `json:"panelName,omitempty"`
+	// KnownHosts are the panel hosts that existed before the machines joined:
+	// an old host with a machine's name is never taken for it. HostIDs are
+	// the machines' hosts once found, in order.
+	KnownHosts []string  `json:"knownHosts,omitempty"`
+	HostIDs    []string  `json:"hostIds,omitempty"`
+	State      string    `json:"state"` // running, done, failed
+	Step       string    `json:"step,omitempty"`
+	Error      string    `json:"error,omitempty"`
+	JobID      string    `json:"jobId,omitempty"`
+	CreatedAt  time.Time `json:"createdAt"`
+	Finished   time.Time `json:"finished,omitempty"`
 }
 
 type labScenarioRequest struct {
@@ -338,6 +343,14 @@ func (l *Lab) buildScenario(ctx context.Context, job *labJob, scenario labScenar
 	if err := l.ensureImage(ctx, image, job, 0.01, 0.1); err != nil {
 		return err
 	}
+	known, err := panelHosts(ctx, gateway)
+	if err != nil {
+		return err
+	}
+	for _, host := range known {
+		run.KnownHosts = append(run.KnownHosts, host.ID)
+	}
+	l.updateRun(run.ID, func(saved *labScenarioRun) { saved.KnownHosts = run.KnownHosts })
 	secret := labSecret()
 	var jobs []*labJob
 	for index, name := range run.Names {
@@ -402,9 +415,15 @@ func (l *Lab) buildScenario(ctx context.Context, job *labJob, scenario labScenar
 // are ready; a retry starts here.
 func (l *Lab) finishScenario(ctx context.Context, step func(float64, string), scenario labScenarioDef, run *labScenarioRun, gateway *Gateway) error {
 	step(0.6, "Finding the machines in the panel")
-	hostIDs, err := l.scenarioHosts(ctx, gateway, run.Names)
-	if err != nil {
-		return err
+	hostIDs := run.HostIDs
+	if len(hostIDs) != len(run.Names) {
+		found, err := l.scenarioHosts(ctx, gateway, run.Names, run.KnownHosts)
+		if err != nil {
+			return err
+		}
+		hostIDs = found
+		run.HostIDs = found
+		l.updateRun(run.ID, func(saved *labScenarioRun) { saved.HostIDs = found })
 	}
 	switch scenario.ID {
 	case "k8s-ha":
@@ -446,8 +465,13 @@ func (l *Lab) jobByID(id string) (labJob, bool) {
 	return labJob{}, false
 }
 
-// scenarioHosts finds the machines among the panel's hosts by name.
-func (l *Lab) scenarioHosts(ctx context.Context, gateway *Gateway, names []string) ([]string, error) {
+// scenarioHosts finds the machines among the panel's hosts by name, leaving
+// out the hosts in known (there before the machines joined).
+func (l *Lab) scenarioHosts(ctx context.Context, gateway *Gateway, names, known []string) ([]string, error) {
+	old := map[string]bool{}
+	for _, id := range known {
+		old[id] = true
+	}
 	deadline := time.Now().Add(5 * time.Minute)
 	for {
 		hosts, err := panelHosts(ctx, gateway)
@@ -456,7 +480,7 @@ func (l *Lab) scenarioHosts(ctx context.Context, gateway *Gateway, names []strin
 			found := 0
 			for index, name := range names {
 				for _, host := range hosts {
-					if host.Name == name {
+					if host.Name == name && !old[host.ID] {
 						ids[index] = host.ID
 					}
 				}
