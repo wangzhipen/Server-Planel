@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
-# Minimal CI: Go vet and tests, the frontend type check (tsc -b, which also
-# checks src/) and the frontend unit tests. Run from anywhere:
+# CI: Go vet and tests, the frontend type check (tsc -b, which also checks
+# src/), the UI rules and the frontend unit tests. GitHub Actions runs the same
+# script (.github/workflows/ci.yml), plus govulncheck, npm audit and the
+# PostgreSQL smoke (scripts/pg-smoke.sh). Run from anywhere:
 #
 #   bash scripts/ci.sh            # everything
 #   bash scripts/ci.sh go         # Go only
 #   bash scripts/ci.sh frontend   # frontend only
+#
+# A full local pass writes build/ci-pass with the commit it tested, and the
+# release script refuses to build a commit without one (main is "red" until
+# CI passes on it).
 #
 # The embedded React bundle (web/static/react) is rebuilt and its manifest
 # checked by deploy/build-release.sh, so the test comparing the checked-in
@@ -35,6 +41,8 @@ run_frontend() {
   fi
   echo "== tsc -b"
   npx tsc -b --pretty false
+  echo "== UI rules"
+  node scripts/ui-lint.mjs
   echo "== vitest"
   npx vitest run
 }
@@ -45,4 +53,8 @@ case "$PART" in
   all) run_go; run_frontend ;;
   *) echo "usage: $0 [all|go|frontend]" >&2; exit 2 ;;
 esac
+if [ "$PART" = all ] && [ -z "$(cd "$ROOT" && git status --porcelain -- . ':!web/static' ':!build')" ]; then
+  mkdir -p "$ROOT/build"
+  (cd "$ROOT" && git rev-parse HEAD) > "$ROOT/build/ci-pass"
+fi
 echo "CI passed ($PART)"

@@ -15,7 +15,8 @@
     "acceptance:terminal": "node ../acceptance/browser/run-terminal-echo.mjs",
     "preview": "vite preview",
     "typecheck": "tsc -b --pretty false",
-    "test": "vitest run"
+    "test": "vitest run",
+    "lint:ui": "node scripts/ui-lint.mjs"
   },
   "dependencies": {
     "@novnc/novnc": "^1.7.0",

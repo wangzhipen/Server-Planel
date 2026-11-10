@@ -1,0 +1,92 @@
+#!/usr/bin/env node
+// UI rules for new code (delivery plan 0.6). Pages must use the shared
+// components instead of:
+//   native-control  a native <select>, <input> or <button> outside components/ui
+//   font-size       an arbitrary font size such as text-[11px]
+//   hex-color       a hex colour (#1f2937); use the theme tokens
+//   window-confirm  window.confirm / confirm(); use useConfirm
+// Existing code is listed in ui-lint-baseline.json with its count per file
+// and rule. A file may go down but never up, and new files start at zero. The
+// baseline is the migration's progress list (stage 3 empties it).
+//
+//   node scripts/ui-lint.mjs            check
+//   node scripts/ui-lint.mjs --update   rewrite the baseline (only to lower it)
+import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const src = join(root, "src");
+const baselinePath = join(root, "scripts", "ui-lint-baseline.json");
+
+const rules = {
+  "native-control": { test: (file) => !file.startsWith("components/ui/"), pattern: /<(select|input|button)[\s>/]/g },
+  "font-size": { pattern: /\btext-\[\d+(\.\d+)?(px|rem|em)\]/g },
+  "hex-color": { pattern: /["'`(\s:,]#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3})(?![0-9a-zA-Z_-])/g },
+  // Only the browser dialog: useConfirm() also hands back a function named confirm.
+  "window-confirm": { pattern: /\b(?:window|globalThis)\.confirm\(/g },
+};
+
+function walk(dir, out = []) {
+  for (const name of readdirSync(dir)) {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) walk(path, out);
+    else if (/\.(tsx|ts)$/.test(name) && !/\.test\.tsx?$/.test(name) && !name.endsWith(".d.ts")) out.push(path);
+  }
+  return out;
+}
+
+// Comments are not code: drop them so a note about a rule does not trip it.
+function stripComments(text) {
+  return text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/.*$/gm, "$1");
+}
+
+export function countViolations(file, text) {
+  const counts = {};
+  const code = stripComments(text);
+  for (const [name, rule] of Object.entries(rules)) {
+    if (rule.test && !rule.test(file)) continue;
+    const found = code.match(rule.pattern)?.length ?? 0;
+    if (found) counts[name] = found;
+  }
+  return counts;
+}
+
+function scan() {
+  const result = {};
+  for (const path of walk(src)) {
+    const file = relative(src, path).replaceAll("\\", "/");
+    const counts = countViolations(file, readFileSync(path, "utf8"));
+    if (Object.keys(counts).length) result[file] = counts;
+  }
+  return Object.fromEntries(Object.entries(result).sort(([a], [b]) => a.localeCompare(b)));
+}
+
+function main() {
+  const current = scan();
+  if (process.argv.includes("--update")) {
+    writeFileSync(baselinePath, JSON.stringify(current, null, 1) + "\n");
+    const total = Object.values(current).reduce((sum, counts) => sum + Object.values(counts).reduce((a, b) => a + b, 0), 0);
+    console.log(`baseline: ${Object.keys(current).length} files, ${total} exemptions`);
+    return;
+  }
+  let baseline = {};
+  try { baseline = JSON.parse(readFileSync(baselinePath, "utf8")); } catch { /* no baseline: everything is new */ }
+  const problems = [];
+  let lower = 0;
+  for (const [file, counts] of Object.entries(current)) {
+    for (const [rule, count] of Object.entries(counts)) {
+      const allowed = baseline[file]?.[rule] ?? 0;
+      if (count > allowed) problems.push(`${file}: ${rule} ${count} (allowed ${allowed})`);
+      else if (count < allowed) lower++;
+    }
+  }
+  if (problems.length) {
+    console.error("UI rules broken (use the shared components and theme tokens; see scripts/ui-lint.mjs):");
+    for (const line of problems) console.error("  " + line);
+    process.exit(1);
+  }
+  console.log(`UI rules passed${lower ? `; ${lower} exemptions can be lowered with --update` : ""}`);
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main();
