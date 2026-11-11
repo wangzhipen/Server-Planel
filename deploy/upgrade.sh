@@ -648,6 +648,27 @@ fi
 # Panel HTTPS: reuse the installation certificate the Relay already serves so
 # Agents that trust it keep working, and open the HTTPS port when firewalld runs.
 PANEL_TLS_DIR="$DATA/tls"
+# A panel certificate brought along from another machine (a migration keeps
+# the data directory) names that machine's address: Agents check the name and
+# can never move to HTTPS with it. It is replaced when it names none of this
+# host's addresses; an administrator's certificate (custom.crt) is untouched.
+panel_cert_stale() {
+  [ -f "$PANEL_TLS_DIR/panel.crt" ] || return 1
+  cmp -s "$PANEL_TLS_DIR/panel.crt" /etc/server-panel/tls-cert.pem && return 1
+  command -v openssl >/dev/null 2>&1 || return 1
+  names=$(openssl x509 -in "$PANEL_TLS_DIR/panel.crt" -noout -ext subjectAltName 2>/dev/null | tr ',' '\n' | sed -n 's/.*IP Address://p')
+  [ -n "$names" ] || return 1
+  for address in $(hostname -I 2>/dev/null); do
+    printf '%s\n' "$names" | grep -qxF "$address" && return 1
+  done
+  return 0
+}
+if [ -f /etc/server-panel/tls-cert.pem ] && [ -f /etc/server-panel/tls-key.pem ] && panel_cert_stale; then
+  stale="$PANEL_TLS_DIR/stale-$(date -u +%Y%m%dT%H%M%SZ)"
+  install -d -o server-panel -g server-panel -m 700 "$stale"
+  mv -f "$PANEL_TLS_DIR/panel.crt" "$PANEL_TLS_DIR/panel.key" "$stale/" 2>/dev/null || true
+  echo "panel HTTPS certificate named another machine; kept in $stale and replaced with the installation certificate"
+fi
 if [ -f /etc/server-panel/tls-cert.pem ] && [ -f /etc/server-panel/tls-key.pem ] && [ ! -f "$PANEL_TLS_DIR/panel.crt" ]; then
   install -d -o server-panel -g server-panel -m 700 "$PANEL_TLS_DIR"
   install -o server-panel -g server-panel -m 644 /etc/server-panel/tls-cert.pem "$PANEL_TLS_DIR/panel.crt"
