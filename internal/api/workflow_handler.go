@@ -66,6 +66,8 @@ func RegisterWorkflowRoutes(group *gin.RouterGroup, handler *WorkflowHandler) {
 	group.GET(generated.GinPath("settings.panel"), handler.GetSettings)
 	group.PUT(generated.GinPath("settings.panel.update"), handler.SaveSettings)
 	group.GET(generated.GinPath("features.current"), handler.Features)
+	group.GET(generated.GinPath("onboarding.status"), handler.GetOnboarding)
+	group.PUT(generated.GinPath("onboarding.update"), handler.SaveOnboarding)
 }
 
 func (h *WorkflowHandler) actor(c *gin.Context) (server.Principal, hosts.User, bool) {

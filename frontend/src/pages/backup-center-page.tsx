@@ -132,7 +132,8 @@ export function BackupCenterPage({
     { passSignal: true, dedupKey: `v88-restore-job-${activeRestoreJobId || "none"}` },
   );
   const [selected, setSelected] = useState<V8BackupArtifact>();
-  const [sourceKind, setSourceKind] = useState(applicationInstanceId ? "application" : "files");
+  // ?source=panel (from the first-run wizard) starts a Panel data backup.
+  const [sourceKind, setSourceKind] = useState(() => applicationInstanceId ? "application" : new URLSearchParams(pathname.split("?", 2)[1] || "").get("source") === "panel" ? "panel" : "files");
   const [sourceName, setSourceName] = useState(() => tx("目录备份", "Directory backup"));
   const [sourcePath, setSourcePath] = useState("");
   const [sourceHostId, setSourceHostId] = useState(hostId);

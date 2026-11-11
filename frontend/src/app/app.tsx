@@ -42,6 +42,13 @@ import type { WorkbenchTab } from "@/layouts/main-layout";
 
 // Keep the first route shell small. Heavy editors, terminal and AI code are
 // fetched only when their route or floating assistant is actually opened.
+import { onboardingApi } from "@/pages/setup-reminder";
+
+const SetupWizardPage = lazyPage(() =>
+  import("@/pages/setup-wizard").then((module) => ({
+    default: module.SetupWizardPage,
+  })),
+);
 const AgentGuidePage = lazyPage(() =>
   import("@/pages/agent-guide-page").then((module) => ({
     default: module.AgentGuidePage,
@@ -282,7 +289,7 @@ function pageFor(
   if (route === "alerts") return <AlertCenterPage onNavigate={onNavigate} />;
   if (route === "users") return <UserManagementPage />;
   if (route === "settings")
-    return <SettingsPage section={settingsSectionFromPath(pathname)} />;
+    return appRelativePath(pathname).startsWith("/setup") ? <SetupWizardPage onNavigate={onNavigate} /> : <SettingsPage section={settingsSectionFromPath(pathname)} />;
   return <DashboardPage onNavigate={onNavigate} />;
 }
 
@@ -497,6 +504,19 @@ function AppContent() {
   // it brings the page back as one more tab each time.
   const navigateRef = useRef(navigate);
   navigateRef.current = navigate;
+
+  // A new panel opens the first-run wizard when an administrator lands on the
+  // overview (delivery plan 2.1); others get a 403 and nothing happens.
+  useEffect(() => {
+    if (appRelativePath(window.location.pathname) !== "/") return;
+    let live = true;
+    onboardingApi.get()
+      .then((response) => {
+        if (live && response.state === "pending" && appRelativePath(window.location.pathname) === "/") navigateRef.current("/setup");
+      })
+      .catch(() => undefined);
+    return () => { live = false; };
+  }, []);
   useEffect(() => {
     const base = appPath("/").replace(/\/$/, "");
     const follow = (event: MouseEvent) => {

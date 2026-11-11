@@ -6,6 +6,17 @@ routes:
     path: /api/v8/features
     response: V8Features
     permission: authenticated
+  - name: onboarding.status
+    method: GET
+    path: /api/v8/onboarding
+    response: V8Onboarding
+    permission: admin
+  - name: onboarding.update
+    method: PUT
+    path: /api/v8/onboarding
+    request: V8OnboardingInput
+    response: V8Onboarding
+    permission: admin
   - name: tasks.list
     method: GET
     path: /api/v8/tasks
@@ -187,6 +198,15 @@ routes:
     response: V8NotificationWebhookResult
     permission: admin
 schema:
+  V8Onboarding:
+    fields:
+      success: boolean
+      state: string
+      updatedAt: string?
+      updatedBy: string?
+  V8OnboardingInput:
+    fields:
+      state: string
   V8Features:
     fields:
       success: boolean

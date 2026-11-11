@@ -115,14 +115,14 @@ export function AISection({ isAdmin }: { isAdmin: boolean }) {
 
 /* ---------------- Notification channels ---------------- */
 
-interface Channel {
+export interface Channel {
   id: string; type: string; name: string; enabled: boolean; events: string[];
   url?: string; secret?: string; chatId?: string; minLevel?: string; smtpHost?: string; smtpPort?: number; smtpUser?: string; smtpPassword?: string; smtpSecurity?: string; from?: string; to?: string[];
   quietFrom?: string; quietTo?: string; quietZone?: string; template?: string;
   urlHint?: string; hasUrl?: boolean; hasSecret?: boolean; hasSmtpPassword?: boolean; lastStatus?: string; lastError?: string; lastAt?: string;
 }
 
-const channelApi = {
+export const channelApi = {
   list: () => v8Api.call<{ success: boolean; channels: Channel[]; events: string[] }>("GET", "/api/v8/notifications/channels"),
   save: (channels: Channel[]) => v8Api.call<{ success: boolean; channels: Channel[] }>("PUT", "/api/v8/notifications/channels", { channels }),
   test: (channelId: string) => v8Api.call<{ success: boolean }>("POST", "/api/v8/notifications/channels/test", { channelId }),
@@ -355,6 +355,10 @@ export function SystemSection() {
   return (
     <div className="space-y-6">
       {confirmDialog}
+      <div className="flex flex-wrap items-center gap-3 rounded-lg border p-3 text-sm">
+        <span className="min-w-0 flex-1 text-muted-foreground">{tx("首次设置向导：账号安全、面板地址与证书、第一台主机、通知渠道、面板备份。", "First-time setup wizard: account security, panel address and certificate, first host, notifications, panel backup.")}</span>
+        <a className="text-primary hover:underline" href={appPath("/setup")}>{tx("打开首次设置向导", "Open the setup wizard")}</a>
+      </div>
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2"><Server className="h-4 w-4" />{tx("运行信息", "Runtime")}</CardTitle>
@@ -608,9 +612,9 @@ export function UpgradeCheckCard() {
 
 /* ---------------- Panel data backup ---------------- */
 
-interface PanelBackupState { scheduled: boolean; pending: boolean; bundles: PanelBundle[]; last?: { ok: boolean; time: string; reason: string; file: string; message: string }; drill?: { ok: boolean; time: string; file: string; message: string } }
+export interface PanelBackupState { scheduled: boolean; pending: boolean; bundles: PanelBundle[]; last?: { ok: boolean; time: string; reason: string; file: string; message: string }; drill?: { ok: boolean; time: string; file: string; message: string } }
 
-const panelBackupApi = {
+export const panelBackupApi = {
   list: () => v8Api.call<PanelBackupState & { success: boolean }>("GET", "/api/v8/settings/panel-backups"),
   run: () => v8Api.call<{ success: boolean }>("POST", "/api/v8/settings/panel-backups"),
 };
@@ -705,14 +709,14 @@ export function PanelBackupCard() {
 
 /* ---------------- Panel HTTPS ---------------- */
 
-interface PanelCertificate { source: string; subject: string; names: string[]; notAfter: string; fingerprint: string; selfSigned: boolean }
-interface PanelHTTPS {
+export interface PanelCertificate { source: string; subject: string; names: string[]; notAfter: string; fingerprint: string; selfSigned: boolean }
+export interface PanelHTTPS {
   url: string; port: number; secure: boolean; needsPinning: boolean; plainAgents: number;
   certificate: PanelCertificate; settings: { redirectBrowsers: boolean; blockAgentHttp: boolean; acmeDomain?: string; acmeAccount?: string }; agents: Record<string, string>;
   acme?: { available: boolean; domain: string; dnsAccount: string; issuing: boolean; lastError: string; lastAttempt?: string };
 }
 
-const httpsApi = {
+export const httpsApi = {
   get: () => v8Api.call<{ success: boolean; https: PanelHTTPS }>("GET", "/api/v8/settings/https"),
   save: (body: { redirectBrowsers?: boolean; blockAgentHttp?: boolean; force?: boolean }) => v8Api.call<{ success: boolean; https: PanelHTTPS }>("PUT", "/api/v8/settings/https", body),
   setCertificate: (certificate: string, privateKey: string) => v8Api.call<{ success: boolean; https: PanelHTTPS }>("POST", "/api/v8/settings/https/certificate", { certificate, privateKey }),

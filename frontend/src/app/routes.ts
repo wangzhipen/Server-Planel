@@ -418,6 +418,8 @@ export function routeFromPath(pathname: string): RouteKey {
   if (pathname.startsWith("/probe")) return "probe";
   if (pathname.startsWith("/users")) return "users";
   if (pathname.startsWith("/settings")) return "settings";
+  // The first-run wizard belongs to the settings, where it can be reopened.
+  if (pathname.startsWith("/setup")) return "settings";
   if (pathname.startsWith("/ai")) return "ai";
   if (pathname.startsWith("/remote-desktop")) return "desktop";
   if (pathname.startsWith("/diagnostic")) return "diagnostic";
