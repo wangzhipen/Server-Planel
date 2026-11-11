@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -135,5 +136,45 @@ func TestBundleIsRedactedZip(t *testing.T) {
 	}
 	if !strings.Contains(files["hosts.json"], "web01") || !strings.Contains(files["hosts.json"], "8.130.x.x") {
 		t.Fatalf("hosts.json = %s", files["hosts.json"])
+	}
+}
+
+func TestTheProcessCheckNoticesALeak(t *testing.T) {
+	for _, item := range []struct {
+		goroutines int
+		sys        uint64
+		want       Status
+	}{
+		{300, 200 << 20, Healthy},
+		{6000, 200 << 20, Warning},
+		{300, 1500 << 20, Warning},
+		{25000, 200 << 20, Failed},
+		{300, 4 << 30, Failed},
+	} {
+		if got := processCheck(item.goroutines, item.sys); got.Status != item.want || (item.want != Healthy && got.Suggestion == "") {
+			t.Fatalf("%d goroutines, %d bytes: %+v", item.goroutines, item.sys, got)
+		}
+	}
+}
+
+func TestAHostBelowTheMinimumIsWarnedAbout(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "meminfo")
+	write := func(total, available int) {
+		if err := os.WriteFile(path, []byte(fmt.Sprintf("MemTotal: %d kB\nMemAvailable: %d kB\n", total, available)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(2*1024*1024, 1024*1024) // 2 GB, half free
+	if got := checkMemory(path); got.Status != Warning || !strings.Contains(got.Suggestion, "4 GB") {
+		t.Fatalf("2 GB host: %+v", got)
+	}
+	write(8*1024*1024, 4*1024*1024)
+	if got := checkMemory(path); got.Status != Healthy {
+		t.Fatalf("8 GB host: %+v", got)
+	}
+	// Running out of memory still outranks the minimum.
+	write(2*1024*1024, 50*1024)
+	if got := checkMemory(path); got.Status != Failed {
+		t.Fatalf("2 GB host nearly out: %+v", got)
 	}
 }

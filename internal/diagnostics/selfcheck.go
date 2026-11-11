@@ -216,9 +216,15 @@ func checkMemory(path string) Check {
 		check.Status, check.Suggestion = Failed, "the panel host is nearly out of memory"
 	case share < 15:
 		check.Status, check.Suggestion = Warning, "memory is tight on the panel host"
+	case total < minimumMemory:
+		check.Status, check.Suggestion = Warning, "the panel host has less than the 4 GB minimum; add memory before managing many hosts"
 	}
 	return check
 }
+
+// minimumMemory is the 4 GB minimum as the kernel reports it (a little
+// under what is installed).
+const minimumMemory = 3500 << 20
 
 func (s SelfCheck) agents(ctx context.Context) Check {
 	check := Check{Name: "agents"}
@@ -282,7 +288,21 @@ func (s SelfCheck) certificate() Check {
 func (s SelfCheck) process() Check {
 	var memory runtime.MemStats
 	runtime.ReadMemStats(&memory)
-	return Check{Name: "process", Status: Healthy, Detail: fmt.Sprintf("%d goroutines, %s in use by the panel", runtime.NumGoroutine(), humanBytes(int64(memory.Sys)))}
+	return processCheck(runtime.NumGoroutine(), memory.Sys)
+}
+
+// processCheck judges the panel process itself. A panel managing tens of
+// hosts runs a few hundred goroutines in well under 500 MB; thousands of
+// goroutines or gigabytes mean something is leaking (delivery plan 2.11).
+func processCheck(goroutines int, sys uint64) Check {
+	check := Check{Name: "process", Status: Healthy, Detail: fmt.Sprintf("%d goroutines, %s in use by the panel", goroutines, humanBytes(int64(sys)))}
+	switch {
+	case goroutines > 20000 || sys > 3<<30:
+		check.Status, check.Suggestion = Failed, "the panel process is using far more than usual; restart it (systemctl restart server-panel) and report the panel log"
+	case goroutines > 5000 || sys > 1<<30:
+		check.Status, check.Suggestion = Warning, "the panel process is using more than usual; watch whether it keeps growing"
+	}
+	return check
 }
 
 func humanBytes(value int64) string {

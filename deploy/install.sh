@@ -37,6 +37,24 @@ READY_URL=${READY_URL:-http://127.0.0.1:3000/ready}
 PG_DUMP_BIN=${PG_DUMP_BIN:-}
 
 [ "$(id -u)" -eq 0 ] || { echo "Run as root." >&2; exit 1; }
+
+# Minimum: 2 CPU cores and 4 GB of memory (the panel, PostgreSQL and
+# Prometheus together). Below it the panel installs, but warns: a 2 GB host
+# froze under package installs before (docs/delivery-optimization-plan 2.11).
+# The kernel reports a little under the installed memory, hence 3500 MB.
+below_minimum() {
+  cores=$(nproc 2>/dev/null || echo 0)
+  mem_mb=$(awk '/^MemTotal:/ {print int($2 / 1024)}' /proc/meminfo 2>/dev/null || echo 0)
+  case "$cores" in ''|*[!0-9]*) cores=0 ;; esac
+  case "$mem_mb" in ''|*[!0-9]*) mem_mb=0 ;; esac
+  if [ "$cores" -lt 2 ] || [ "$mem_mb" -lt 3500 ]; then
+    echo "WARNING: this machine has $cores CPU core(s) and $mem_mb MB of memory; the panel needs at least 2 cores and 4 GB." >&2
+    echo "WARNING: it will install, but may be slow or run out of memory under load. 警告：低于最低配置（2 核 4 GB）。" >&2
+    return 0
+  fi
+  return 1
+}
+below_minimum || true
 [ ! -e "$BASE/current" ] && [ ! -L "$BASE/current" ] || { echo "an installation already exists; use upgrade.sh instead of install.sh" >&2; exit 1; }
 [ -d "$WEB_DIR" ] || { echo "web directory not found: $WEB_DIR" >&2; exit 1; }
 [ -f "$WEB_DIR/static/react/index.html" ] || { echo "React frontend missing: $WEB_DIR/static/react/index.html" >&2; exit 1; }

@@ -47,6 +47,9 @@ services:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
       - --storage.tsdb.retention.time=${PANEL_PROMETHEUS_RETENTION:-15d}
+      # A disk cap as well, set by setup.sh from the disk's size, so a
+      # small disk never fills up with history.
+      - --storage.tsdb.retention.size=${PANEL_PROMETHEUS_RETENTION_SIZE:-2GB}
       - --web.listen-address=127.0.0.1:${PANEL_PROMETHEUS_PORT:-9090}
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro

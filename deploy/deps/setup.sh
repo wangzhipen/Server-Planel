@@ -85,6 +85,19 @@ else
 fi
 docker info >/dev/null 2>&1 || { systemctl start docker 2>/dev/null || true; docker info >/dev/null; }
 
+# prometheus_cap DIR prints a tenth of DIR's filesystem, between 1GB and
+# 20GB, as a Prometheus size ("4GB").
+prometheus_cap() {
+  dir=$1
+  while [ ! -d "$dir" ] && [ "$dir" != / ]; do dir=$(dirname "$dir"); done
+  total_kb=$(df -Pk "$dir" 2>/dev/null | awk 'NR==2 {print $2}')
+  case "$total_kb" in ''|*[!0-9]*) echo 2GB; return ;; esac
+  gb=$((total_kb / 1024 / 1024 / 10))
+  [ "$gb" -lt 1 ] && gb=1
+  [ "$gb" -gt 20 ] && gb=20
+  echo "${gb}GB"
+}
+
 # Secrets survive re-runs; a new password is generated only once.
 if [ ! -f "$SECRETS" ]; then
   umask 077
@@ -98,6 +111,11 @@ if [ ! -f "$SECRETS" ]; then
   } > "$SECRETS"
 fi
 if [ -n "$PG_PORT" ]; then sed -i "s/^PANEL_PG_PORT=.*/PANEL_PG_PORT=$PG_PORT/" "$SECRETS"; fi
+# Prometheus keeps at most a tenth of the disk its data lives on (1 to 20
+# GB), worked out once; edit PANEL_PROMETHEUS_RETENTION_SIZE to change it.
+if ! grep -q '^PANEL_PROMETHEUS_RETENTION_SIZE=' "$SECRETS"; then
+  echo "PANEL_PROMETHEUS_RETENTION_SIZE=$(prometheus_cap "$(docker info -f '{{.DockerRootDir}}' 2>/dev/null || echo /var/lib/docker)")" >> "$SECRETS"
+fi
 # shellcheck disable=SC1090
 . "$SECRETS"
 

@@ -52,6 +52,12 @@ Frequently used settings (`/etc/server-panel.env` on a server):
 
 ## Deploy and roll back
 
+Minimum for the panel server: **2 CPU cores, 4 GB of memory, 40 GB of disk**
+(the panel, PostgreSQL and Prometheus share it). `deploy/install.sh` warns
+below that, and the panel's self-check warns while running. Prometheus keeps
+15 days of history and at most a tenth of its disk (1–20 GB, set once by
+`deploy/deps/setup.sh` as `PANEL_PROMETHEUS_RETENTION_SIZE`).
+
 `deploy/build-release.sh` builds a verified release package; on the server run
 `RELEASE=<version> RUNTIME_VERSION=<version> bash deploy/upgrade.sh` from the
 extracted package. The upgrade takes a PostgreSQL dump first, rolls back on any
