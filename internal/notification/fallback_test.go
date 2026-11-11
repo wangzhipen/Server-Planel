@@ -17,7 +17,10 @@ import (
 // after its retries the message goes to the backup channel, with the reason.
 func TestAMessageTheMainChannelCannotDeliverGoesToTheBackupChannel(t *testing.T) {
 	var brokenHits atomic.Int32
-	broken := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { brokenHits.Add(1); http.Error(w, "robot not found", http.StatusNotFound) }))
+	broken := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		brokenHits.Add(1)
+		http.Error(w, "robot not found", http.StatusNotFound)
+	}))
 	t.Cleanup(broken.Close)
 	var mu sync.Mutex
 	var received []string
