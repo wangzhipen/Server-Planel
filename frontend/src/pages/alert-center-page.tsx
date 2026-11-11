@@ -1,4 +1,5 @@
 import { openContextMenu, type ContextMenuItem } from "@/lib/context-menu";
+import { NotifyHealthBanner } from "./notify-health";
 import { copyItem, hostMenuItems } from "@/lib/entity-menus";
 import { PageBarActions } from "@/components/page-bar-actions";
 import { useMemo, useState } from "react";
@@ -103,6 +104,7 @@ export function AlertCenterPage({ onNavigate }: { onNavigate: (path: string) => 
   const hostName = (id?: string) => { if (!id) return ""; const host = hostOptions.find((item) => item.id === id); return host ? host.name || host.address || id : id; };
   return (
     <div className="space-y-6">
+      {isAdmin && <NotifyHealthBanner onNavigate={onNavigate} />}
       <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
         <div>
           <p className="flex items-center gap-2 text-2xl font-semibold tracking-tight"><Siren className="h-6 w-6 text-primary" />{tx("告警中心", "Alert center")}</p>

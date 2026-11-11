@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ArchiveRestore, Bell, Bot, CheckCircle2, Download, Loader2, Lock, Plus, RefreshCw, Send, Server, ShieldAlert, Trash2, Upload } from "lucide-react";
 import { v8Api, selectAIProvider } from "@/api/v8";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -120,6 +121,7 @@ export interface Channel {
   url?: string; secret?: string; chatId?: string; minLevel?: string; smtpHost?: string; smtpPort?: number; smtpUser?: string; smtpPassword?: string; smtpSecurity?: string; from?: string; to?: string[];
   quietFrom?: string; quietTo?: string; quietZone?: string; template?: string;
   urlHint?: string; hasUrl?: boolean; hasSecret?: boolean; hasSmtpPassword?: boolean; lastStatus?: string; lastError?: string; lastAt?: string;
+  fallback?: boolean; failStreak?: number;
 }
 
 export const channelApi = {
@@ -168,6 +170,19 @@ export function ChannelsSection() {
       const result = await channelApi.save(channels || []);
       setChannels(result.channels);
       toast(tx("通知渠道已保存", "Channels saved"));
+      // A channel is only trusted once a test arrived: every new or
+      // re-addressed channel is tested right after saving (delivery plan 2.5).
+      const untested = (result.channels || []).filter((item) => item.enabled && !item.lastStatus);
+      if (untested.length) {
+        setBusy("test");
+        const failed: string[] = [];
+        for (const item of untested) {
+          try { await channelApi.test(item.id); } catch (e) { failed.push(`${item.name || item.type}: ${text(e)}`); }
+        }
+        if (failed.length) toast(tx("测试消息没有送达", "The test message did not arrive"), failed.join("；"));
+        else toast(tx("测试消息已发送", "Test message sent"), tx("请到对应的群或邮箱确认已经收到。", "Check that it arrived in the group or mailbox."));
+        await reload();
+      }
     } catch (e) {
       toast(tx("保存失败", "Save failed"), text(e));
     } finally {
@@ -189,7 +204,8 @@ export function ChannelsSection() {
               {Object.keys(typeLabel).map((key) => <option key={key} value={key}>{typeLabel[key]}</option>)}
             </select>
             <label className="flex items-center gap-1 text-sm"><input type="checkbox" checked={item.enabled} onChange={(e) => update(index, { enabled: e.target.checked })} />{tx("启用", "Enabled")}</label>
-            {item.lastStatus && <Badge variant={item.lastStatus === "success" ? "success" : "danger"} title={item.lastError}>{item.lastStatus === "success" ? tx("最近发送成功", "Last send OK") : tx("最近发送失败", "Last send failed")} · {formatTimestamp(item.lastAt)}</Badge>}
+            {item.lastStatus ? <Badge variant={item.lastStatus === "success" ? "success" : "danger"} title={item.lastError}>{item.lastStatus === "success" ? tx("最近发送成功", "Last send OK") : (item.failStreak || 0) > 1 ? tx("连续 {n} 次发送失败", "{n} sends failed in a row", { n: item.failStreak || 0 }) : tx("最近发送失败", "Last send failed")} · {formatTimestamp(item.lastAt)}</Badge> : item.id ? <Badge variant="warning">{tx("未测试", "Untested")}</Badge> : null}
+            {item.fallback && <Badge variant="secondary">{tx("备用渠道", "Backup channel")}</Badge>}
             <div className="ml-auto flex gap-1">
               <Button size="sm" variant="outline" disabled={!item.id || busy !== ""} title={!item.id ? tx("先保存再测试", "Save before testing") : undefined} onClick={async () => {
                 setBusy(item.id);
@@ -225,6 +241,7 @@ export function ChannelsSection() {
               <label key={kind} className="flex items-center gap-1"><input type="checkbox" checked={item.events.includes(kind)} onChange={() => update(index, { events: item.events.includes(kind) ? item.events.filter((e) => e !== kind) : [...item.events, kind] })} />{eventLabel[kind]}</label>
             ))}
           </div>
+          <label className="flex items-start gap-2 text-sm"><Checkbox className="mt-0.5" checked={Boolean(item.fallback)} onChange={(e) => update(index, { fallback: e.target.checked })} /><span>{tx("作为备用渠道", "Use as the backup channel")}<span className="block text-xs text-muted-foreground">{tx("其他渠道重试后仍发送失败时，消息连同失败原因转到这里。建议选一个和主渠道不同的方式（例如主渠道是钉钉，备用用邮件）。", "When another channel still fails after its retries, the message comes here with the reason. Pick a different kind than the main one (for example email behind a DingTalk robot).")}</span></span></label>
           <label className="flex flex-wrap items-center gap-2 text-sm">
             <span className="text-muted-foreground">{tx("最低级别：", "At least:")}</span>
             <select className="h-8 rounded-md border bg-background px-2 text-sm" value={item.minLevel || ""} onChange={(e) => update(index, { minLevel: e.target.value })}>
@@ -254,7 +271,7 @@ export function ChannelsSection() {
       ))}
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" onClick={() => setChannels((items) => [...(items || []), { id: "", type: "dingtalk", name: "", enabled: true, events: ["task.failed", "alert.firing", "alert.resolved", "security", "probe"], smtpPort: 587, smtpSecurity: "starttls", to: [] }])}><Plus className="h-4 w-4" />{tx("添加渠道", "Add channel")}</Button>
-        <Button onClick={() => void save()} disabled={busy !== ""}>{busy === "save" ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}{tx("保存渠道", "Save channels")}</Button>
+        <Button onClick={() => void save()} disabled={busy !== ""}>{busy === "save" || busy === "test" ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}{busy === "test" ? tx("正在发送测试消息", "Sending test messages") : tx("保存并测试", "Save and test")}</Button>
       </div>
       <DeliveryLog />
     </div>

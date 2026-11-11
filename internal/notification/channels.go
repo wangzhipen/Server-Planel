@@ -78,7 +78,13 @@ type Channel struct {
 	QuietTo   string `json:"quietTo,omitempty"`
 	QuietZone string `json:"quietZone,omitempty"`
 	// Template lays out the message text; see applyTemplate.
-	Template   string `json:"template,omitempty"`
+	Template string `json:"template,omitempty"`
+	// Fallback marks a backup channel: when another channel finally fails
+	// to deliver a message, the message comes here with the reason, so a
+	// mistyped robot address does not silence every alert.
+	Fallback bool `json:"fallback,omitempty"`
+	// FailStreak counts deliveries that failed in a row (0 after a success).
+	FailStreak int    `json:"failStreak,omitempty"`
 	LastStatus string `json:"lastStatus,omitempty"`
 	LastError  string `json:"lastError,omitempty"`
 	LastAt     string `json:"lastAt,omitempty"`
@@ -241,6 +247,9 @@ func (c *Channels) Replace(ctx context.Context, incoming []Channel) ([]PublicCha
 		if item.MinLevel != "warning" && item.MinLevel != "critical" {
 			item.MinLevel = ""
 		}
+		// A channel sent somewhere else is untested again: its old outcome
+		// says nothing about the new address.
+		moved := !known || item.Type != old.Type || item.ChatID != old.ChatID || item.SMTPHost != old.SMTPHost || item.SMTPPort != old.SMTPPort || item.SMTPUser != old.SMTPUser || item.SMTPSecurity != old.SMTPSecurity || item.From != old.From || strings.Join(item.To, ",") != strings.Join(old.To, ",")
 		for _, field := range []struct {
 			value *string
 			old   string
@@ -249,13 +258,17 @@ func (c *Channels) Replace(ctx context.Context, incoming []Channel) ([]PublicCha
 				*field.value = field.old
 				continue
 			}
+			moved = true
 			sealed, err := c.seal(strings.TrimSpace(*field.value))
 			if err != nil {
 				return nil, err
 			}
 			*field.value = sealed
 		}
-		item.LastStatus, item.LastError, item.LastAt = old.LastStatus, old.LastError, old.LastAt
+		item.LastStatus, item.LastError, item.LastAt, item.FailStreak = old.LastStatus, old.LastError, old.LastAt, old.FailStreak
+		if moved {
+			item.LastStatus, item.LastError, item.LastAt, item.FailStreak = "", "", "", 0
+		}
 		if err := c.validate(item); err != nil {
 			return nil, err
 		}
@@ -436,9 +449,10 @@ func (c *Channels) record(ctx context.Context, id string, sendErr error) {
 	for i := range items {
 		if items[i].ID == id {
 			items[i].LastAt = time.Now().UTC().Format(time.RFC3339)
-			items[i].LastStatus, items[i].LastError = "success", ""
+			streak := items[i].FailStreak
+			items[i].LastStatus, items[i].LastError, items[i].FailStreak = "success", "", 0
 			if sendErr != nil {
-				items[i].LastStatus, items[i].LastError = "failed", truncate(sendErr.Error(), 200)
+				items[i].LastStatus, items[i].LastError, items[i].FailStreak = "failed", truncate(sendErr.Error(), 200), streak+1
 			}
 		}
 	}

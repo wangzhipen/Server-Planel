@@ -19,6 +19,8 @@ type deliveryJob struct {
 	Attempt                int
 	Next                   time.Time
 	Explicit               bool
+	// Fallback marks a copy sent to a backup channel; it is never passed on.
+	Fallback bool `json:",omitempty"`
 }
 
 func (c *Channels) loadOutbox(ctx context.Context) ([]deliveryJob, error) {
@@ -244,6 +246,9 @@ func (c *Channels) deliver(parent context.Context, job deliveryJob) {
 	}
 	delete(c.active, job.ID)
 	c.mu.Unlock()
+	if err != nil && !terminal && job.Attempt >= 4 && !job.Fallback && message.Kind != "test" {
+		c.toFallback(finish, message, channel, job.Explicit, err)
+	}
 	if callback != nil {
 		callback(job.ChannelID, channel.Name, err)
 	}
