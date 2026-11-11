@@ -11,6 +11,7 @@ import (
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/logctx"
 )
 
 var (
@@ -104,7 +105,12 @@ func (m *Manager) Open(ctx context.Context, user hosts.User, hostID string, purp
 	m.mu.Lock()
 	key := host.ID + "\x00" + record.AgentID
 	m.generations[key]++
-	session := Session{ID: id, UserID: user.ID, HostID: host.ID, AgentID: record.AgentID, RequestID: id, Generation: m.generations[key], ChannelType: string(purpose), Purpose: purpose, CreatedAt: now, LastActivity: now}
+	// The request that opened the session names it in the Agent's log too.
+	requestID := logctx.RequestID(ctx)
+	if requestID == "" {
+		requestID = id
+	}
+	session := Session{ID: id, UserID: user.ID, HostID: host.ID, AgentID: record.AgentID, RequestID: requestID, Generation: m.generations[key], ChannelType: string(purpose), Purpose: purpose, CreatedAt: now, LastActivity: now}
 	m.sessions[id] = session
 	m.mu.Unlock()
 	return session, nil

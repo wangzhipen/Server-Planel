@@ -30,6 +30,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/directfile"
 	"github.com/dapenginfo/server-panel-v4/internal/hostprofile"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/logctx"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	"github.com/dapenginfo/server-panel-v4/internal/panelbackup"
 	"github.com/dapenginfo/server-panel-v4/internal/redisadmin"
@@ -46,7 +47,6 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/termrec"
 	"github.com/dapenginfo/server-panel-v4/internal/vmlab"
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 )
 
 func (s *Server) newV8Gateway() *v8server.Gateway {
@@ -559,10 +559,8 @@ func (s *Server) v8WebSocketGuard(next http.Handler) http.Handler {
 			writeAPIError(writer, http.StatusUpgradeRequired, "V8 WebSocket upgrade required")
 			return
 		}
-		requestID := strings.TrimSpace(request.Header.Get("X-Request-ID"))
-		if requestID == "" {
-			requestID = uuid.NewString()
-		}
+		requestID := logctx.AcceptID(request.Header.Get("X-Request-ID"))
+		request = request.WithContext(logctx.With(request.Context(), logctx.Fields{RequestID: requestID, Host: request.URL.Query().Get("hostId"), Module: logctx.ModuleOf(request.URL.Path)}))
 		writer.Header().Set("X-Request-ID", requestID)
 		writer.Header().Set("X-API-Version", "v8")
 		writer.Header().Set("X-API-Version-Hash", runtimecontract.APIVersionHash())
@@ -691,10 +689,8 @@ func (s *Server) v8AgentGuard(next http.Handler) http.Handler {
 			writeAPIError(writer, http.StatusMethodNotAllowed, "V8 Agent method not allowed")
 			return
 		}
-		requestID := strings.TrimSpace(request.Header.Get("X-Request-ID"))
-		if requestID == "" {
-			requestID = uuid.NewString()
-		}
+		requestID := logctx.AcceptID(request.Header.Get("X-Request-ID"))
+		request = request.WithContext(logctx.With(request.Context(), logctx.Fields{RequestID: requestID, Host: request.URL.Query().Get("hostId"), Module: logctx.ModuleOf(request.URL.Path)}))
 		writer.Header().Set("X-Request-ID", requestID)
 		writer.Header().Set("X-API-Version", "v8")
 		writer.Header().Set("X-API-Version-Hash", runtimecontract.APIVersionHash())

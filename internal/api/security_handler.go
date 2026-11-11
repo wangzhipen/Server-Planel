@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"github.com/dapenginfo/server-panel-v4/internal/logctx"
 	"net/http"
 	"strconv"
 	"strings"
@@ -94,7 +94,7 @@ func (h *SecurityHandler) record(c *gin.Context, principal server.Principal, act
 }
 
 func writeSecurityError(c *gin.Context, err error) {
-	log.Printf("security request failed: request_id=%s host=%s method=%s path=%s error=%v", c.GetString("X-Request-ID"), c.Param("hostId"), c.Request.Method, c.Request.URL.Path, err)
+	logctx.Warn(logctx.With(c.Request.Context(), logctx.Fields{Host: c.Param("hostId")}), "security request failed", "method", c.Request.Method, "path", c.Request.URL.Path, "error", err)
 	switch {
 	case errors.Is(err, security.ErrHostUnavailable):
 		c.Header("Retry-After", "2")

@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 	"github.com/dapenginfo/server-panel-v4/internal/inventory"
+	"github.com/dapenginfo/server-panel-v4/internal/logctx"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
-	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -170,7 +170,7 @@ func (h *AlertCenterHandler) Events(c *gin.Context) {
 		events = events[start:min(len(events), start+limit)]
 	}
 	if err != nil {
-		log.Printf("alert center list failed: %v", err)
+		logctx.Error(c.Request.Context(), "alert center list failed", "error", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "告警列表暂时不可用"})
 		return
 	}

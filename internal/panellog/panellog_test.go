@@ -35,3 +35,16 @@ func TestRingKeepsRecentLinesAndFilters(t *testing.T) {
 		t.Fatalf("json line %q", first)
 	}
 }
+
+func TestStructuredLinesKeepTheirRequestID(t *testing.T) {
+	ring := NewRing(10, nil, false)
+	_, _ = ring.Write([]byte("ERROR request failed request_id=client-req-0001 user=alice host=web-1 module=docker status=500\n"))
+	_, _ = ring.Write([]byte("WARN slow request request_id=0f8c2d1e-aaaa-bbbb-cccc-123456789abc\n"))
+	entries := ring.Entries(Filter{Level: "info"})
+	if len(entries) != 2 || entries[0].RequestID != "client-req-0001" || entries[0].Level != "error" || entries[1].Level != "warn" || entries[1].RequestID != "0f8c2d1e-aaaa-bbbb-cccc-123456789abc" {
+		t.Fatalf("entries: %+v", entries)
+	}
+	if found := ring.Entries(Filter{Query: "client-req-0001"}); len(found) != 1 {
+		t.Fatalf("search by request ID: %+v", found)
+	}
+}

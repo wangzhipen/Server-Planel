@@ -8,15 +8,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/dapenginfo/server-panel-v4/internal/logctx"
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 )
 
 const (
@@ -248,21 +247,63 @@ func CurrentPrincipal(c *gin.Context) (Principal, bool) {
 
 func RequestIDMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		requestID := strings.TrimSpace(c.GetHeader(requestIDHeader))
-		if requestID == "" {
-			requestID = uuid.NewString()
-		}
+		// A client's ID is kept only when it can't forge a log line.
+		requestID := logctx.AcceptID(c.GetHeader(requestIDHeader))
 		c.Set(requestIDHeader, requestID)
 		c.Header(requestIDHeader, requestID)
+		c.Request = c.Request.WithContext(logctx.With(c.Request.Context(), logctx.Fields{RequestID: requestID, Module: logctx.ModuleOf(c.Request.URL.Path)}))
 		c.Next()
 	}
 }
 
+// failureWriter keeps the start of a 5xx response body, so the log line
+// says what failed without every handler logging it.
+type failureWriter struct {
+	gin.ResponseWriter
+	body []byte
+}
+
+func (w *failureWriter) keep(p []byte) {
+	if w.Status() >= 500 && len(w.body) < 400 {
+		w.body = append(w.body, p[:min(len(p), 400-len(w.body))]...)
+	}
+}
+
+// Unwrap lets http.ResponseController reach the connection (write deadlines).
+func (w *failureWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func (w *failureWriter) Write(p []byte) (int, error) {
+	w.keep(p)
+	return w.ResponseWriter.Write(p)
+}
+
+func (w *failureWriter) WriteString(s string) (int, error) {
+	w.keep([]byte(s))
+	return w.ResponseWriter.WriteString(s)
+}
+
+// failureMessage is the "message" (or "error") of a JSON error body.
+func failureMessage(body []byte) string {
+	var parsed struct {
+		Message string `json:"message"`
+		Error   string `json:"error"`
+	}
+	if json.Unmarshal(body, &parsed) == nil {
+		if parsed.Message != "" {
+			return parsed.Message
+		}
+		return parsed.Error
+	}
+	return strings.TrimSpace(string(body))
+}
+
 // RequestLogMiddleware logs failed (5xx) and slow API requests with their
-// request ID, so a reported ID leads to the log line.
+// request ID, user, host and module, so a reported ID leads to the line.
 func RequestLogMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		started := time.Now()
+		writer := &failureWriter{ResponseWriter: c.Writer}
+		c.Writer = writer
 		c.Next()
 		status, elapsed := c.Writer.Status(), time.Since(started)
 		// Streams and WebSockets stay open by design.
@@ -270,12 +311,16 @@ func RequestLogMiddleware() gin.HandlerFunc {
 			return
 		}
 		if status >= 500 || elapsed > 5*time.Second {
-			id, _ := c.Get(requestIDHeader)
-			kind := "slow request"
-			if status >= 500 {
-				kind = "request failed"
+			ctx := logctx.With(c.Request.Context(), logctx.Fields{Host: c.Param("hostId")})
+			args := []any{"method", c.Request.Method, "path", c.Request.URL.Path, "status", status, "elapsed", elapsed.Round(time.Millisecond).String()}
+			if message := failureMessage(writer.body); message != "" {
+				args = append(args, "error", message)
 			}
-			log.Printf("%s: %s %s -> %d in %s request_id=%v", kind, c.Request.Method, c.Request.URL.Path, status, elapsed.Round(time.Millisecond), id)
+			if status >= 500 {
+				logctx.Error(ctx, "request failed", args...)
+			} else {
+				logctx.Warn(ctx, "slow request", args...)
+			}
 		}
 	}
 }
@@ -292,7 +337,8 @@ func AuthMiddleware(authenticate Authenticator) gin.HandlerFunc {
 			return
 		}
 		c.Set(principalKey, principal)
-		c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), principalContextKey{}, principal))
+		ctx := logctx.With(c.Request.Context(), logctx.Fields{User: principal.Username})
+		c.Request = c.Request.WithContext(context.WithValue(ctx, principalContextKey{}, principal))
 		c.Next()
 	}
 }

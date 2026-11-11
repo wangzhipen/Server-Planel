@@ -56,7 +56,7 @@ func Install() *Ring {
 var (
 	errorWords = regexp.MustCompile(`(?i)\b(error|failed|failure|fatal|panic|cannot|could not|unable)\b|失败|错误`)
 	warnWords  = regexp.MustCompile(`(?i)\b(warn|warning|retry|retrying|degraded|unavailable|timeout|timed out|slow)\b|超时|重试`)
-	requestID  = regexp.MustCompile(`(?i)\brequest[_ -]?id[=: ]+([0-9a-f-]{8,})`)
+	requestID  = regexp.MustCompile(`(?i)\brequest[_ -]?id[=: ]+"?([A-Za-z0-9._:-]{8,80})`)
 )
 
 // Level classifies a line by its words.

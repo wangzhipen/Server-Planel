@@ -44,6 +44,7 @@ func (o *Operations) Dispatch(parent context.Context, frame protocol.TunnelFrame
 	if parent == nil {
 		parent = context.Background()
 	}
+	send = trackRequests(frame, send)
 	if frame.Type != "data" {
 		o.Handle(parent, frame, send)
 		return

@@ -2,9 +2,9 @@ package api
 
 import (
 	"errors"
-	"log"
-	"strings"
+	"github.com/dapenginfo/server-panel-v4/internal/logctx"
 	"net/http"
+	"strings"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
@@ -103,7 +103,7 @@ func writeHostOperationError(c *gin.Context, err error) {
 	default:
 		// Keep the browser message generic but record why, so a failing
 		// Agent helper is diagnosable from the Panel log.
-		log.Printf("host operation %s on %s failed: %v", c.Param("area"), c.Param("hostId"), err)
+		logctx.Error(logctx.With(c.Request.Context(), logctx.Fields{Host: c.Param("hostId")}), "host operation failed", "area", c.Param("area"), "error", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": hostOperationFailure(err)})
 	}
 }

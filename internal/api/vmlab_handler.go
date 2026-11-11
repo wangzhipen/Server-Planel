@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/dapenginfo/server-panel-v4/internal/logctx"
 	"io"
-	"log"
 	"net/http"
 
 	"github.com/dapenginfo/server-panel-v4/internal/api/generated"
@@ -78,7 +78,7 @@ func (h *VMLabHandler) Capacity(c *gin.Context) {
 		// The client intentionally receives a bounded error message, while the
 		// server log keeps the typed cause needed to diagnose PostgreSQL,
 		// executor, and stale-capacity failures without exposing host details.
-		log.Printf("V8 VM Lab capacity refresh failed request_id=%q cause=%v", c.Writer.Header().Get("X-Request-ID"), err)
+		logctx.Error(c.Request.Context(), "VM lab capacity refresh failed", "error", err)
 		writeVMLabError(c, err)
 		return
 	}

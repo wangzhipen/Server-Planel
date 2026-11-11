@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"github.com/dapenginfo/server-panel-v4/internal/logctx"
 	"log"
 	"net/http"
 	"os"
@@ -43,10 +44,10 @@ type downloadTicket struct {
 
 	lastAsked time.Time
 	state     string // preparing, ready or failed
-	size     int64
-	checksum string
-	status   int
-	message  string
+	size      int64
+	checksum  string
+	status    int
+	message   string
 }
 
 type downloadTickets struct {
@@ -191,7 +192,7 @@ func (h *FileDownloadHandler) prepareTicket(ctx context.Context, actor hosts.Use
 		err = errors.New("file download result is invalid")
 	}
 	if err != nil && ctx.Err() == nil {
-		log.Printf("file download on %s failed: %v", ticket.hostID, err)
+		logctx.Error(logctx.With(ctx, logctx.Fields{Host: ticket.hostID}), "file download failed", "error", err)
 	}
 	h.tickets.mu.Lock()
 	defer h.tickets.mu.Unlock()

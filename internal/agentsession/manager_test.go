@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/dapenginfo/server-panel-v4/internal/agent"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/logctx"
 	"testing"
 	"time"
 )
@@ -65,5 +66,18 @@ func TestDesktopGenerationIncrementsPerHostAgent(t *testing.T) {
 	}
 	if first.Generation != 1 || second.Generation != 2 {
 		t.Fatalf("desktop generations=%d,%d", first.Generation, second.Generation)
+	}
+}
+
+func TestSessionCarriesTheRequestThatOpenedIt(t *testing.T) {
+	m := New(testHosts{host: hosts.Host{ID: "h", ConnectionMode: "agent", Enabled: true}}, testAgents{record: agent.Record{AgentID: "a", Status: "online"}})
+	ctx := logctx.With(context.Background(), logctx.Fields{RequestID: "req-0011aabb"})
+	s, err := m.Open(ctx, hosts.User{ID: "u"}, "h", Docker)
+	if err != nil || s.RequestID != "req-0011aabb" {
+		t.Fatalf("session %#v %v", s, err)
+	}
+	plain, err := m.Open(context.Background(), hosts.User{ID: "u"}, "h", Docker)
+	if err != nil || plain.RequestID != plain.ID {
+		t.Fatalf("without a request the session ID stands in: %#v %v", plain, err)
 	}
 }

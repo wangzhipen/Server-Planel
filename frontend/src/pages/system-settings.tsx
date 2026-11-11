@@ -13,6 +13,7 @@ import { useConfirm } from "@/components/confirm-dialog";
 import { useI18n } from "@/i18n";
 import { formatBytes, formatNumber, formatTimestamp } from "@/lib/formatters";
 import { downloadPanelBackup, type PanelBundle } from "@/lib/panel-backup";
+import { takePanelLogQuery } from "@/lib/panel-log-link";
 import { PanelMigrationCard } from "@/pages/panel-migration";
 import { PanelSelfCheckCard } from "@/pages/panel-selfcheck";
 
@@ -444,8 +445,14 @@ type PanelLogEntry = { seq: number; time: string; level: "error" | "warn" | "inf
 // carry their request ID), filtered by level and words, optionally followed.
 export function PanelLogCard() {
   const { tx } = useI18n();
-  const [level, setLevel] = useState("warn");
-  const [query, setQuery] = useState("");
+  // A request ID handed over from an error message: show every line of it.
+  const [handed] = useState(takePanelLogQuery);
+  const card = useRef<HTMLDivElement>(null);
+  const [level, setLevel] = useState(handed ? "info" : "warn");
+  const [query, setQuery] = useState(handed);
+  useEffect(() => {
+    if (handed) card.current?.scrollIntoView({ block: "start" });
+  }, [handed]);
   const [follow, setFollow] = useState(false);
   const [entries, setEntries] = useState<PanelLogEntry[] | null>(null);
   const [error, setError] = useState("");
@@ -469,10 +476,10 @@ export function PanelLogCard() {
   }, [follow, load]);
   const tone = { error: "text-destructive", warn: "text-warning", info: "text-muted-foreground" };
   return (
-    <Card>
+    <Card ref={card}>
       <CardHeader>
         <CardTitle>{tx("面板日志", "Panel log")}</CardTitle>
-        <CardDescription>{tx("面板进程最近 3000 行日志（重启后清空，完整历史见 journalctl -u server-panel）。失败和超过 5 秒的请求会带上请求 ID，可以用错误提示里的 ID 搜索。", "The panel process's last 3000 log lines (cleared on restart; the full history is in journalctl -u server-panel). Failed and slower-than-5-second requests carry their request ID, so the ID from an error message finds them.")}</CardDescription>
+        <CardDescription>{tx("面板进程最近 3000 行日志（重启后清空，完整历史见 journalctl -u server-panel）。失败和超过 5 秒的请求带有请求 ID、用户、主机和模块；用错误提示里的请求 ID 搜索，能看到这次请求的所有日志。主机上 Agent 的失败也带同一个 ID，可在主机上执行 journalctl -u server-panel-agent-v8 | grep 请求ID 查看。", "The panel process's last 3000 log lines (cleared on restart; the full history is in journalctl -u server-panel). Failed and slower-than-5-second requests carry their request ID, user, host and module; search for the ID from an error message to see every line of that request. The Agent logs its failures with the same ID: run journalctl -u server-panel-agent-v8 | grep <ID> on the host.")}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">

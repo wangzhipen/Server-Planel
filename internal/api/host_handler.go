@@ -4,7 +4,7 @@ package api
 
 import (
 	"errors"
-	"log"
+	"github.com/dapenginfo/server-panel-v4/internal/logctx"
 	"net/http"
 	"strings"
 	"time"
@@ -378,7 +378,7 @@ func writeHostError(c *gin.Context, err error) {
 	// operator troubleshooting. The request ID in the gateway log correlates
 	// this line without exposing secret values.
 	if err != nil {
-		log.Printf("v8 host mutation failed: %v", err)
+		logctx.Error(logctx.With(c.Request.Context(), logctx.Fields{Host: c.Param("hostId")}), "host change failed", "error", err)
 	}
 	if errors.Is(err, hosts.ErrDenied) {
 		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "host access denied"})

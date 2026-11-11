@@ -3,8 +3,8 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"github.com/dapenginfo/server-panel-v4/internal/logctx"
 	"io"
-	"log"
 	"net/http"
 
 	"github.com/dapenginfo/server-panel-v4/internal/api/generated"
@@ -77,7 +77,7 @@ func (h *VMLabDesktopHandler) Action(c *gin.Context) {
 		writeVMLabDesktopError(c, err)
 		return
 	}
-	log.Printf("vmlab desktop: user %s asked %s for %s on %s", actor.ID, body.Action, c.Param("machineId"), c.Param("computerId"))
+	logctx.Info(c.Request.Context(), "vmlab desktop action", "action", body.Action, "machine", c.Param("machineId"), "computer", c.Param("computerId"))
 	c.JSON(http.StatusAccepted, gin.H{"success": true, "action": action})
 }
 
