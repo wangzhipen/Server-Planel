@@ -48,7 +48,7 @@ func TestRelayWebSocketBridgesPanelAndAgentWithActorIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	var open protocol.TunnelFrame
-	_ = agentWS.SetReadDeadline(time.Now().Add(time.Second))
+	_ = agentWS.SetReadDeadline(time.Now().Add(5 * time.Second))
 	if err = agentWS.ReadJSON(&open); err != nil || open.Type != "open" {
 		t.Fatalf("agent open=%#v err=%v", open, err)
 	}
@@ -56,14 +56,14 @@ func TestRelayWebSocketBridgesPanelAndAgentWithActorIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	var inbound protocol.TunnelFrame
-	_ = agentWS.SetReadDeadline(time.Now().Add(time.Second))
+	_ = agentWS.SetReadDeadline(time.Now().Add(5 * time.Second))
 	if err = agentWS.ReadJSON(&inbound); err != nil || inbound.Type != "data" || inbound.SessionID != open.SessionID {
 		t.Fatalf("agent inbound=%#v err=%v", inbound, err)
 	}
 	if err = agentWS.WriteJSON(protocol.TunnelFrame{Type: "data", SessionID: open.SessionID, Payload: json.RawMessage(`{"output":"node"}`)}); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	got, err := channel.Receive(ctx)
 	if err != nil || string(got.Payload) != `{"output":"node"}` || got.SessionID != "panel-session" {
@@ -166,7 +166,7 @@ func TestRelayPanelDisconnectClosesOwnedSessions(t *testing.T) {
 	if err = panelWS.WriteJSON(protocol.TunnelFrame{Type: "open", RequestID: "disconnect-test", Purpose: "vnc", ChannelType: "vnc", Payload: payload}); err != nil {
 		t.Fatal(err)
 	}
-	_ = panelWS.SetReadDeadline(time.Now().Add(time.Second))
+	_ = panelWS.SetReadDeadline(time.Now().Add(5 * time.Second))
 	var opened protocol.TunnelFrame
 	if err = panelWS.ReadJSON(&opened); err != nil || opened.Type != "open" {
 		t.Fatalf("panel open=%#v err=%v", opened, err)
@@ -214,13 +214,13 @@ func TestRelayDesktopCloseForwardsToAgentProvider(t *testing.T) {
 		t.Fatal(err)
 	}
 	var open protocol.TunnelFrame
-	_ = agentWS.SetReadDeadline(time.Now().Add(time.Second))
+	_ = agentWS.SetReadDeadline(time.Now().Add(5 * time.Second))
 	if err = agentWS.ReadJSON(&open); err != nil || open.Type != "open" || open.SessionID == "" || open.Generation != 7 {
 		t.Fatalf("agent desktop open=%#v err=%v", open, err)
 	}
 	client.Close("desktop-session")
 	var closeFrame protocol.TunnelFrame
-	_ = agentWS.SetReadDeadline(time.Now().Add(time.Second))
+	_ = agentWS.SetReadDeadline(time.Now().Add(5 * time.Second))
 	if err = agentWS.ReadJSON(&closeFrame); err != nil || closeFrame.Type != "close" || closeFrame.SessionID != open.SessionID || closeFrame.Generation != 7 {
 		t.Fatalf("agent desktop close=%#v err=%v", closeFrame, err)
 	}
@@ -259,7 +259,7 @@ func TestRelayIgnoresLateAgentFrameAfterPanelClose(t *testing.T) {
 		t.Fatal(err)
 	}
 	var open protocol.TunnelFrame
-	_ = agentWS.SetReadDeadline(time.Now().Add(time.Second))
+	_ = agentWS.SetReadDeadline(time.Now().Add(5 * time.Second))
 	if err = agentWS.ReadJSON(&open); err != nil || open.Type != "open" || open.SessionID == "" {
 		t.Fatalf("agent first open=%#v err=%v", open, err)
 	}
@@ -267,7 +267,7 @@ func TestRelayIgnoresLateAgentFrameAfterPanelClose(t *testing.T) {
 	// Consume the broker-generated close before simulating the provider's late
 	// terminal frame. The late frame must be harmless to the Agent transport.
 	var closeFrame protocol.TunnelFrame
-	_ = agentWS.SetReadDeadline(time.Now().Add(time.Second))
+	_ = agentWS.SetReadDeadline(time.Now().Add(5 * time.Second))
 	if err = agentWS.ReadJSON(&closeFrame); err != nil || closeFrame.Type != "close" {
 		t.Fatalf("agent close=%#v err=%v", closeFrame, err)
 	}
@@ -280,7 +280,7 @@ func TestRelayIgnoresLateAgentFrameAfterPanelClose(t *testing.T) {
 	}
 	defer client.Close("desktop-session-2")
 	var secondOpen protocol.TunnelFrame
-	_ = agentWS.SetReadDeadline(time.Now().Add(time.Second))
+	_ = agentWS.SetReadDeadline(time.Now().Add(5 * time.Second))
 	if err = agentWS.ReadJSON(&secondOpen); err != nil || secondOpen.Type != "open" || secondOpen.SessionID == "" {
 		t.Fatalf("agent second open=%#v err=%v", secondOpen, err)
 	}

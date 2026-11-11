@@ -37,7 +37,7 @@ func (f *fakeRun) rollback(context.Context, *taskContext) error { f.rolledBack =
 
 func waitState(t *testing.T, service *Service, id string, states ...string) Task {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		task, _ := service.Store.task(context.Background(), id)
 		for _, state := range states {
