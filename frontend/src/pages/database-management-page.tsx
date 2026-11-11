@@ -16,10 +16,12 @@ import { RedisManager } from "@/pages/redis-manager";
 import { DatabaseDataBrowser } from "@/pages/database-data-browser";
 import { DatabaseSQL } from "@/pages/database-sql";
 import { GrantsEditor, PgGrantsEditor, PG_LEVELS, PRESETS } from "@/pages/database-grants";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { ensureDatabaseBackup } from "@/pages/backup-defaults";
 
 type Row = Record<string, unknown>;
 type EngineState = { state: "running" | "stopped" | "missing" | "unknown"; version: string };
@@ -200,6 +202,7 @@ export function DatabaseManagementPage({
   const session = useV8Query((signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true, dedupKey: "current-session" });
   const isAdmin = session.data?.user?.role === "admin";
   const [newDatabase, setNewDatabase] = useState("");
+  const [backupNew, setBackupNew] = useState(true);
   const [userDraft, setUserDraft] = useState({ name: "", password: "", database: "", permission: "ALL PRIVILEGES" });
   const [grantDraft, setGrantDraft] = useState({ database: "", permission: "ALL PRIVILEGES" });
   const [pending, setPending] = useState<Pending | null>(null);
@@ -329,7 +332,16 @@ export function DatabaseManagementPage({
   async function createDatabase() {
     const name = newDatabase.trim();
     if (!/^[A-Za-z0-9_]{1,64}$/.test(name)) { toast(tx("库名不合法", "Invalid name"), tx("只能用字母、数字和下划线", "Use letters, digits and underscores")); return; }
-    if (await run(() => v8Api.createDatabase(hostId, { ...base, database: name }), tx("数据库已创建", "Database created"))) setNewDatabase("");
+    if (!await run(() => v8Api.createDatabase(hostId, { ...base, database: name }), tx("数据库已创建", "Database created"))) return;
+    setNewDatabase("");
+    // The database exists now: a backup that cannot be set up is reported,
+    // never a reason to call the creation failed.
+    if (!backupNew) return;
+    try {
+      if (await ensureDatabaseBackup({ hostId, engine, port, credentialId, database: name }, tx) === "created") toast(tx("已开启每日备份", "Daily backup on"), tx("{name} 每天备份一次，保留 7 份；可在备份中心修改或推送到异地。", "{name} is backed up daily, 7 copies kept; change it or push it off-site in the backup center.", { name }));
+    } catch (error) {
+      toast(tx("数据库已创建，但每日备份没有开启", "Database created, but the daily backup is not on"), databaseErrorMessage(error, t, tx));
+    }
   }
   async function createUser() {
     const name = userDraft.name.trim();
@@ -442,6 +454,7 @@ export function DatabaseManagementPage({
                   <form className="flex flex-wrap items-center gap-2" onSubmit={(event) => { event.preventDefault(); void createDatabase(); }}>
                     <input className={`${inputClass} max-w-xs`} value={newDatabase} onChange={(event) => setNewDatabase(event.target.value)} placeholder={tx("新数据库名，例如 blog", "New database, e.g. blog")} />
                     <Button type="submit" className="h-10" disabled={acting || !newDatabase.trim()}><Plus className="h-4 w-4" />{tx("创建数据库", "Create database")}</Button>
+                    <label className="flex items-center gap-2 text-sm text-muted-foreground"><Checkbox checked={backupNew} onChange={(event) => setBackupNew(event.target.checked)} />{tx("每天备份新库（推荐）", "Back up the new database daily (recommended)")}</label>
                   </form>
                   {databases.loading ? <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin" /> : databases.error ? <p className="text-sm text-destructive">{databaseErrorMessage(databases.error, t, tx)}</p> : (
                     <div className="overflow-x-auto rounded-xl border">

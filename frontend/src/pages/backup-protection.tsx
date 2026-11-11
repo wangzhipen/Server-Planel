@@ -18,7 +18,7 @@ import { formatDuration, formatTimestamp } from "@/lib/formatters";
 
 export type DrillStep = { name: string; ok: boolean; detail?: string };
 export type Drill = { policyId: string; artifactId?: string; artifact?: string; at: string; durationMs: number; ok: boolean; trigger: string; steps: DrillStep[] };
-export type Protection = { policyId: string; name: string; source: { hostId?: string; kind?: string; path?: string }; schedule: string; enabled: boolean; intervalSeconds: number; state: string; lastSuccessAt?: string; lastArtifactId?: string; ageSeconds: number; lastFailed: boolean; verification?: string; lastDrill?: Drill };
+export type Protection = { policyId: string; name: string; source: { id?: string; hostId?: string; kind?: string; path?: string }; schedule: string; enabled: boolean; intervalSeconds: number; state: string; lastSuccessAt?: string; lastArtifactId?: string; ageSeconds: number; lastFailed: boolean; verification?: string; lastDrill?: Drill };
 type HostOption = { id: string; name?: string; address?: string };
 
 const API = "/api/v8/backups";
@@ -28,6 +28,12 @@ const API = "/api/v8/backups";
 export function uncoveredHosts(hosts: HostOption[], items: Protection[]): HostOption[] {
   const covered = new Set(items.filter((item) => item.enabled).map((item) => item.source?.hostId || ""));
   return hosts.filter((host) => !covered.has(host.id));
+}
+
+/** Hosts whose configuration backup was asked for when they were added and
+ * starts once the host reports in (see backup-defaults.ts). */
+export function waitingHosts(items: Protection[]): Set<string> {
+  return new Set(items.filter((item) => !item.enabled && item.source?.hostId && item.source.id === `host-config-${item.source.hostId}`).map((item) => item.source.hostId as string));
 }
 
 export const stateTone: Record<string, "success" | "warning" | "danger" | "secondary"> = { ok: "success", pending: "secondary", unscheduled: "secondary", overdue: "danger", never: "danger" };
@@ -94,7 +100,7 @@ export function BackupProtectionCard({ hosts, refresh }: { hosts: HostOption[]; 
             </div>
           </div>
         ))}
-        {missing.length > 0 && <div className="rounded-lg border border-dashed p-3 text-sm"><p className="font-medium text-warning">{tx("没有备份策略的主机", "Hosts without a backup policy")}</p><p className="mt-1 text-xs text-muted-foreground">{missing.map((host) => host.name || host.address || host.id).join("、")}</p></div>}
+        {missing.length > 0 && (() => { const waiting = waitingHosts(items); return <div className="rounded-lg border border-dashed p-3 text-sm"><p className="font-medium text-warning">{tx("没有备份策略的主机", "Hosts without a backup policy")}</p><p className="mt-1 text-xs text-muted-foreground">{missing.map((host) => (host.name || host.address || host.id) + (waiting.has(host.id) ? tx("（系统配置备份等主机上线后开启）", " (configuration backup starts once it is online)") : "")).join("、")}</p><p className="mt-1 text-xs text-muted-foreground">{tx("新建网站、数据库或添加主机时默认会勾选每日备份；已有的资源可以在上面「新建策略」里补上。", "New sites, databases and hosts get a daily backup ticked by default; add one for existing resources with a new policy above.")}</p></div>; })()}
       </CardContent>
       {history && <DrillHistory item={history} onClose={() => setHistory(null)} refresh={tick} />}
     </Card>

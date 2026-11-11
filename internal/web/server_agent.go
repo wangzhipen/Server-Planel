@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"github.com/dapenginfo/server-panel-v4/internal/shellquote"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -96,7 +97,31 @@ func (s *Server) persistInventory(ctx context.Context, hostID string, items []in
 	if s.services.LogCenter != nil {
 		_ = s.services.LogCenter.Record(ctx, logcenter.Entry{Source: "agent", Level: "info", HostID: hostID, Message: "agent inventory received"})
 	}
+	s.settleHostConfigBackup(ctx, hostID, items)
 	return nil
+}
+
+// settleHostConfigBackup turns on (Linux) or removes (Windows) the system
+// configuration backup the add-host form saved switched off, now that the
+// host has said what it runs.
+func (s *Server) settleHostConfigBackup(ctx context.Context, hostID string, items []inventory.Item) {
+	if s.services.BackupCenter == nil {
+		return
+	}
+	system := ""
+	for _, item := range items {
+		if item.Category == "system" && item.Key == "os" {
+			system = item.Value
+		}
+	}
+	did, err := s.services.BackupCenter.HostReported(ctx, hostID, system)
+	if err != nil {
+		log.Printf("host %s: configuration backup not settled: %v", hostID, err)
+		return
+	}
+	if did != "" && s.services.Audit != nil {
+		_ = s.services.Audit.Record(ctx, audit.Event{UserID: "agent", Username: "agent", Role: "agent", Action: "backup.policy.host_config", HostID: hostID, Target: did, Outcome: "success", Message: "system configuration backup " + did + " for " + system})
+	}
 }
 
 // credentialAPI is intentionally write-only from the browser's perspective:

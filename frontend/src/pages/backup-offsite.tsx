@@ -7,6 +7,7 @@ import { useV8Query } from "@/hooks/use-v8-query";
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/confirm-dialog";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -66,6 +67,12 @@ export function OffsiteTargets({ refresh, reload, policies }: { refresh: number;
   const [confirm, confirmDialog] = useConfirm();
   const { targets, copies } = useOffsite(refresh);
   const [draft, setDraft] = useState<V8BackupOffsiteTargetInput | undefined>();
+  // A new passphrase is only saved once the person says it is kept outside
+  // the panel: losing the panel server would otherwise lose every copy.
+  // The confirmation belongs to the passphrase it was given for.
+  const [keptPassphrase, setKeptPassphrase] = useState("");
+  const passphraseKept = Boolean(draft?.passphrase) && keptPassphrase === draft?.passphrase;
+  const passphraseUnconfirmed = Boolean(draft?.encrypt && draft.passphrase && !passphraseKept);
   const [saving, setSaving] = useState(false);
   const [acting, setActing] = useState("");
   const [recoveryCopy, setRecoveryCopy] = useState<V8BackupOffsiteCopy>();
@@ -240,7 +247,8 @@ export function OffsiteTargets({ refresh, reload, policies }: { refresh: number;
           <div className="space-y-2 rounded-lg border p-3">
             <label className="flex items-center gap-2"><input type="checkbox" checked={draft.encrypt} onChange={(event) => set({ encrypt: event.target.checked })} />{tx("加密副本（推荐）", "Encrypt copies (recommended)")}</label>
             {draft.encrypt && <><input className={inputClass} type="password" value={draft.passphrase || ""} onChange={(event) => set({ passphrase: event.target.value })} autoComplete="new-password" placeholder={editing && (draft as V8BackupOffsiteTarget).hasPassphrase ? tx("已设置口令，留空不修改", "Passphrase set; leave empty to keep") : tx("加密口令，至少 8 个字符", "Passphrase, at least 8 characters")} />
-            <p className="text-xs text-warning">{tx("请另外妥善保存口令：面板服务器丢失后，只能用它解密副本（server-panelctl backup decrypt 或 panel-restore.sh）。", "Keep the passphrase somewhere else: after losing the panel server it is the only way to decrypt the copies (server-panelctl backup decrypt or panel-restore.sh).")}</p></>}
+            <p className="text-xs text-warning">{tx("请另外妥善保存口令：面板服务器丢失后，只能用它解密副本（server-panelctl backup decrypt 或 panel-restore.sh）。", "Keep the passphrase somewhere else: after losing the panel server it is the only way to decrypt the copies (server-panelctl backup decrypt or panel-restore.sh).")}</p>
+            {draft.passphrase ? <label className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 p-2 text-xs"><Checkbox className="mt-0.5" checked={passphraseKept} onChange={(event) => setKeptPassphrase(event.target.checked ? draft.passphrase || "" : "")} /><span>{tx("我已把这个口令记在面板以外的地方（密码管理器或纸面）。面板找不回它，丢了口令，异地副本就无法恢复。", "I have stored this passphrase outside the panel (a password manager or on paper). The panel cannot recover it; without it the off-site copies cannot be restored.")}</span></label> : null}</>}
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="space-y-1"><span className="text-muted-foreground">{tx("自动复制", "Copy automatically")}</span><select className={inputClass} value={draft.scope || "all"} onChange={(event) => set({ scope: event.target.value })}><option value="all">{tx("所有新备份", "Every new backup")}</option><option value="policies">{tx("所选策略的备份", "Backups of chosen policies")}</option><option value="manual">{tx("不自动，仅手动", "Manual only")}</option></select></label>
@@ -261,7 +269,7 @@ export function OffsiteTargets({ refresh, reload, policies }: { refresh: number;
         </DialogBody>}
         <DialogFooter>
           <Button variant="outline" onClick={() => setDraft(undefined)} disabled={saving}>{tx("取消", "Cancel")}</Button>
-          <Button onClick={() => void save()} disabled={saving || !draft?.name}>{saving ? <RefreshCw className="h-4 w-4 animate-spin" /> : null}{tx("测试并保存", "Test and save")}</Button>
+          <Button onClick={() => void save()} disabled={saving || !draft?.name || passphraseUnconfirmed} title={passphraseUnconfirmed ? tx("请先确认口令已另外保存", "Confirm the passphrase is stored elsewhere first") : undefined}>{saving ? <RefreshCw className="h-4 w-4 animate-spin" /> : null}{tx("测试并保存", "Test and save")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

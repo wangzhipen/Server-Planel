@@ -39,6 +39,7 @@ import { hasCapability } from "@/api/capabilities";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useAppStore } from "@/stores/app-store";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -74,7 +75,7 @@ import { SiteSpeedDialog, SiteTamperDialog } from "@/pages/security-site";
 import { SiteCertBadge, SiteSslDialog, useSiteCerts, type SiteCert } from "@/pages/website-ssl";
 import { CertOverviewDialog } from "@/pages/website-ssl-extras";
 import { SiteSettingsDialog } from "@/pages/website-settings";
-import { SiteBackupDialog } from "@/pages/website-backup";
+import { SiteBackupDialog, ensureSiteBackup } from "@/pages/website-backup";
 import { MenuItem, MenuSeparator, Popover } from "@/components/ui/popover";
 import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
 import { DnsView, InterfacesView, RawOutput, RoutesView, TableFilter } from "@/pages/network-views";
@@ -1876,12 +1877,12 @@ export function parseExistingSites(output: string): ExistingSite[] {
 
 const domainPattern = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*$/;
 
-type SiteDraft = { domain: string; mode: "static" | "php" | "proxy"; root: string; rootTouched: boolean; proxy: string; port: string };
+type SiteDraft = { domain: string; mode: "static" | "php" | "proxy"; root: string; rootTouched: boolean; proxy: string; port: string; backup: boolean };
 
 /** base is where new sites go: /var/www/ on Linux, C:/www/ on Windows. */
 function draftFor(site?: ManagedSite, base = "/var/www/"): SiteDraft {
-  if (!site) return { domain: "", mode: "static", root: base, rootTouched: false, proxy: "http://127.0.0.1:3000", port: "80" };
-  return { domain: site.domain, mode: site.proxy ? "proxy" : site.kind === "php" ? "php" : "static", root: site.root || `${base}${site.domain}`, rootTouched: true, proxy: site.proxy || "http://127.0.0.1:3000", port: String(site.port || 80) };
+  if (!site) return { domain: "", mode: "static", root: base, rootTouched: false, proxy: "http://127.0.0.1:3000", port: "80", backup: true };
+  return { domain: site.domain, mode: site.proxy ? "proxy" : site.kind === "php" ? "php" : "static", root: site.root || `${base}${site.domain}`, rootTouched: true, proxy: site.proxy || "http://127.0.0.1:3000", port: String(site.port || 80), backup: false };
 }
 
 function draftError(draft: SiteDraft, tx: (zh: string, en: string) => string, windows = false) {
@@ -1959,6 +1960,16 @@ export function ProductWebsitePage({
               confirm: true,
             });
             toast(editing.site ? tx("网站已更新", "Site updated") : tx("网站已创建", "Site created"), draft.domain);
+            // The site exists now: a backup that cannot be set up is
+            // reported, never a reason to call the creation failed.
+            if (!editing.site && draft.backup && draft.mode !== "proxy") {
+              const domain = draft.domain.trim().toLowerCase();
+              try {
+                if (await ensureSiteBackup(state.hostId, domain, draft.root.trim(), tx) === "created") toast(tx("已开启每日备份", "Daily backup on"), tx("网站目录每天备份一次，保留 7 份；可在网站的「备份」里修改。", "The site folder is backed up daily, 7 copies kept; change it under the site's Backup."));
+              } catch (error) {
+                toast(tx("网站已创建，但每日备份没有开启", "Site created, but the daily backup is not on"), errorMessage(error, t));
+              }
+            }
             setEditing(null);
             void state.run("list");
           } catch (error) {
@@ -2156,6 +2167,10 @@ export function ProductWebsitePage({
                         <span className="block text-muted-foreground">{tx("监听端口", "Listen port")}</span>
                         <input type="number" min={1} max={65535} value={draft.port} onChange={(event) => update({ port: event.target.value })} className="h-10 w-32 rounded-lg border bg-background px-3 text-sm" />
                       </label>
+                      {!editing.site && draft.mode !== "proxy" && <label className="flex items-start gap-2 text-sm">
+                        <Checkbox className="mt-0.5" checked={draft.backup} onChange={(event) => update({ backup: event.target.checked })} />
+                        <span>{tx("每天备份网站目录（推荐）", "Back up the site folder daily (recommended)")}<span className="block text-xs text-muted-foreground">{tx("保存到备份中心，保留 7 份；可在备份中心推送到异地。", "Kept in the backup center, 7 copies; it can be pushed off-site from there.")}</span></span>
+                      </label>}
                       {draft.domain && error && <p className="text-xs text-destructive">{error}</p>}
                       <div className="flex justify-end gap-2 pt-1">
                         <Button variant="outline" onClick={() => setEditing(null)} disabled={saving}>{t("common.cancel")}</Button>

@@ -25,9 +25,11 @@ import {
 import { FolderTree, Upload } from "lucide-react";
 import { HostGroupsPanel, HostMetaChips, HostMetaDialog, useHostMeta } from "@/components/host-groups";
 import { v8Api, type V8HostCapabilities } from "@/api/v8";
+import { hostConfigPolicy } from "@/pages/backup-defaults";
 import { invalidateAsyncCache, useV8Query } from "@/hooks/use-v8-query";
 import { reconcileHostSelection, useAppStore } from "@/stores/app-store";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
 import { HostAvailabilityNotice } from "@/components/host-availability-notice";
 import {
@@ -116,6 +118,7 @@ export function HostsPage({
   const [showCredentialForm, setShowCredentialForm] = useState(false);
   const [credentialDraft, setCredentialDraft] = useState({ username: "", password: "", privateKey: "" });
   const [pendingAgentEnrollmentHostId, setPendingAgentEnrollmentHostId] = useState<string | null>(null);
+  const [backupConfig, setBackupConfig] = useState(true);
   const [agentEnrollment, setAgentEnrollment] = useState<AgentEnrollmentDisplay | null>(null);
   const [agentEnrollmentError, setAgentEnrollmentError] = useState<string | null>(null);
   const [showAgentEnrollmentToken, setShowAgentEnrollmentToken] = useState(false);
@@ -238,6 +241,8 @@ export function HostsPage({
       if (persisted.host.enabled !== draft.enabled) throw new Error(localize("已保存状态不一致，请刷新核对", "The saved state does not match; refresh and check"));
       const createdHostId = response.host.id;
       acceptedCreation.current = null;
+      const wantsBackup = backupConfig;
+      const hostLabel = draft.name.trim() || draft.address.trim();
       pendingSelection.current = createdHostId;
       setSelectedHostId(createdHostId, { syncUrl: false });
       setDraft({ name: "", address: "", connectionMode: "agent", credentialId: "", enabled: true });
@@ -253,6 +258,8 @@ export function HostsPage({
             throw new Error(result.agent?.status || t("hosts.testUnavailable"));
           }
           toast(t("core.hostAdded"), t("hosts.testPassed"));
+          const system = String(result.system?.os || "");
+          if (wantsBackup && system && !/windows/i.test(system)) await addConfigBackup(createdHostId, hostLabel, true);
           onNavigate(`/hosts/${encodeURIComponent(createdHostId)}/overview`);
         } catch (error) {
           toast(t("hosts.savedConnectionFailed"), errorMessage(error, t));
@@ -264,6 +271,7 @@ export function HostsPage({
         setAgentEnrollmentError(null);
         setPendingAgentEnrollmentHostId(createdHostId);
         toast(t("core.hostAdded"));
+        if (wantsBackup) await addConfigBackup(createdHostId, hostLabel, false);
         try {
           await loadAgentEnrollment(createdHostId);
         } catch (error) {
@@ -411,6 +419,16 @@ export function HostsPage({
     }
   }
 
+  // The host exists either way: a backup that cannot be saved is reported,
+  // never a reason to call the host's creation failed.
+  async function addConfigBackup(hostId: string, name: string, enabled: boolean) {
+    try {
+      await v8Api.createBackupPolicy(hostConfigPolicy(hostId, name, enabled, localize));
+    } catch (error) {
+      toast(localize("主机已添加，但系统配置备份没有保存", "Host added, but the configuration backup was not saved"), errorMessage(error, t));
+    }
+  }
+
   // Issues a one-time token and shows the install command for hostId.
   async function loadAgentEnrollment(hostId: string) {
     const response = requireSuccess(
@@ -476,7 +494,7 @@ export function HostsPage({
             {localize("Agent 接入指南", "Agent setup guide")}
           </Button>
           {isAdmin && (
-            <Button onClick={() => { setEditing(null); setDraft({ name: "", address: "", connectionMode: "agent", credentialId: "", enabled: true }); setFormOpen(true); }}>
+            <Button onClick={() => { setEditing(null); setDraft({ name: "", address: "", connectionMode: "agent", credentialId: "", enabled: true }); setBackupConfig(true); setFormOpen(true); }}>
               <Plus className="h-4 w-4" />
               {localize("添加主机", "Add host")}
             </Button>
@@ -613,6 +631,7 @@ export function HostsPage({
                 </div>
               )}
               <label className="space-y-1 text-sm sm:col-span-2"><span className="flex items-center gap-2"><input type="checkbox" checked={draft.enabled} disabled={hostActionBusy !== null} onChange={(event) => setDraft((value) => ({ ...value, enabled: event.target.checked }))} />{localize("启用面板管理与访问", "Enable panel management and access")}</span><span className="block text-xs text-muted-foreground">{localize("停用拒绝新业务访问，按5秒周期复核并关闭已撤销的会话，新输入前再次校验权限；不关机、不停止远程 Agent，也不改变网络。", "Disabling refuses new access, re-checks every 5 seconds and closes revoked sessions, and re-validates before new input. It does not shut down the server, stop the Agent or change networking.")}</span></label>
+              {!editing && <label className="space-y-1 text-sm sm:col-span-2"><span className="flex items-center gap-2"><Checkbox checked={backupConfig} disabled={hostActionBusy !== null} onChange={(event) => setBackupConfig(event.target.checked)} />{localize("每天备份系统配置 /etc（推荐）", "Back up the system configuration (/etc) daily (recommended)")}</span><span className="block text-xs text-muted-foreground">{localize("保留 7 份。Agent 主机上线后自动开启；Windows 主机没有 /etc，不会创建。", "Seven copies kept. An Agent host starts once it is online; Windows hosts have no /etc and get none.")}</span></label>}
               <div className="flex justify-end gap-2 sm:col-span-2">
                 <Button type="submit" disabled={hostActionBusy !== null}>
                   {hostActionBusy === "save" && <Loader2 className="h-4 w-4 animate-spin" />}

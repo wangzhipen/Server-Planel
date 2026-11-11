@@ -20,6 +20,23 @@ function siteSource(hostId: string, domain: string, root: string, label: string)
 // Archive listings omit the source path, so the stable source id counts too.
 const sameSource = (source: { id?: string; hostId?: string; path?: string; kind?: string } | undefined, hostId: string, root: string, domain: string) => source?.kind === "files" && source.hostId === hostId && (source.id === `site-${domain}` || (source.path || "").replace(/\/+$/, "") === root.replace(/\/+$/, ""));
 
+type Tx = (zh: string, en: string, values?: Record<string, string | number>) => string;
+
+/** sitePolicy is the daily backup a new site gets unless the box is
+ * unticked (delivery plan 2.4): the site folder, seven copies kept. */
+export function sitePolicy(hostId: string, domain: string, root: string, tx: Tx): V8BackupPolicy {
+  return { id: "", name: tx("网站 {d} 定时备份", "Site {d} backup", { d: domain }), source: siteSource(hostId, domain, root, tx("网站 {d}", "Site {d}", { d: domain })), storageId: "local", schedule: "daily", cron: "", retentionCount: 7, maxAgeDays: 7, enabled: true } as V8BackupPolicy;
+}
+
+/** ensureSiteBackup adds the daily backup of a site that was just created,
+ * unless a policy already covers its folder. */
+export async function ensureSiteBackup(hostId: string, domain: string, root: string, tx: Tx): Promise<"created" | "exists"> {
+  const policies = await v8Api.listBackupPolicies();
+  if ((policies.policies || []).some((item) => sameSource(item.source as V8BackupSource, hostId, root, domain))) return "exists";
+  await v8Api.createBackupPolicy(sitePolicy(hostId, domain, root, tx));
+  return "created";
+}
+
 /** Backs up a site's folder through the backup center: now, on a schedule,
  * and lists its archives for download. Restores stay in the backup center. */
 export function SiteBackupDialog({ hostId, domain, root, open, onOpenChange }: { hostId: string; domain: string; root: string; open: boolean; onOpenChange: (open: boolean) => void }) {
