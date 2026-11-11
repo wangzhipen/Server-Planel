@@ -65,10 +65,10 @@ exit 0
 				t.Fatal("missing actual pull stage")
 			}
 			prefix := "WORK='" + posix + "'; PREFIX=\"$WORK/project\"; ENVF=\"$WORK/config\"; DC=\"$WORK/bin/fake-compose\"; PROJ=fixture; SP_HUB=\"\"; SP_GHCR=ghcr.io/; CALL_LOG=\"$WORK/calls\"; export CALL_LOG; PATH=\"$WORK/bin:$PATH\"; export PATH\n" +
-				"stage(){ :; }; info(){ :; }; warn(){ :; }; fail(){ exit 1; }; sleep(){ :; }\n" + composeHelpers + "\n"
+				"stage(){ :; }; info(){ :; }; warn(){ :; }; fail(){ exit 1; }; sleep(){ command sleep 0.1; }\n" + composeHelpers + "\n"
 			prefix += "SP_HUB='" + tc.saved + "'\n"
 			write("pull.sh", prefix+script[start:start+end]+"\nif [ -f \"$WORK/slow.pid\" ] && kill -0 \"$(cat \"$WORK/slow.pid\")\" 2>/dev/null; then echo 'stalled pull child survived fallback'; exit 99; fi\n")
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
 			command := exec.CommandContext(ctx, bin, filepath.Join(dir, "pull.sh"))
 			command.Dir = dir
