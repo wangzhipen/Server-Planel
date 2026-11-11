@@ -8,6 +8,7 @@ import { APP_ROUTES, aiContextFromPath, appRelativePath, type RouteKey } from "@
 import { v8Api } from "@/api/v8";
 import { AIFloating } from "@/components/ai-floating";
 import { InboxBell } from "@/components/inbox-bell";
+import { HelpButton } from "@/components/help-drawer";
 import { PreferenceEffects, useFiringAlerts } from "@/components/preference-effects";
 import { PageBarSlotContext } from "@/components/page-bar-actions";
 import { NAV_GROUPS } from "@/components/sidebar";
@@ -570,7 +571,7 @@ export function MainLayout({
           : <button type="button" className="dt-search" title={tx("搜索页面和操作（Ctrl+K）", "Search pages and actions (Ctrl+K)")} onClick={() => window.dispatchEvent(new Event("server-panel:command-palette"))}>
               <Search className="h-3.5 w-3.5" /><span>{tx("搜索", "Search")}</span><kbd>Ctrl K</kbd>
             </button>}
-        <div className="dt-bar-tools"><InboxBell onNavigate={onNavigate} /></div>
+        <div className="dt-bar-tools"><HelpButton /><InboxBell onNavigate={onNavigate} /></div>
         <WindowControls />
       </header>
 
