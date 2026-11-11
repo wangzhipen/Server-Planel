@@ -1,0 +1,124 @@
+# Routes any signed-in account may call although they change something, or
+# that name a host without the gateway's host check. Each family checks
+# ownership or host access in its handler or service (named after "#").
+# TestRoutePermissionReview fails when this list and the API contract
+# disagree: review a new route's checks, then add it here.
+#
+# account, API tokens, MFA, sessions: the caller's own account only
+# AI conversations, memory, prompts, runs, actions, ops plans: owner-scoped in internal/ai and internal/aiops; host tools re-check host access and L2/L3 confirmation
+# alert center: events and rules filtered to hosts the caller can see (AlertCenterHandler.visible)
+# backups: policies and artifacts owner- and host-checked in internal/backupcenter
+# credentials: owner-scoped (credentials.Service)
+# desktop sessions: owner-scoped
+# k8s clusters: the cluster's host must be accessible to the caller (k8s.Service via AuthorizeHost)
+# notifications read state: the caller's own state
+# software tasks, tasks: owner or admin (taskcenter)
+# transfers: owner, and both hosts must be accessible (WorkflowHandler.transferAllowed)
+# vmlab: owner or admin (vmlab.Service)
+# GET /api/v8/hosts/{hostId} and alert-center host pages: AuthorizeHost / AccessibleHosts in the handler
+DELETE /api/v8/account/api-tokens/{tokenId}
+DELETE /api/v8/account/sessions
+DELETE /api/v8/account/sessions/{sessionId}
+DELETE /api/v8/ai/conversations/{conversationId}
+DELETE /api/v8/ai/memory/{memoryId}
+DELETE /api/v8/ai/prompts/{promptId}
+DELETE /api/v8/alert-center/rules/{ruleId}
+DELETE /api/v8/backups/artifacts/{artifactId}
+DELETE /api/v8/backups/policies/{policyId}
+DELETE /api/v8/credentials/{credentialId}
+DELETE /api/v8/desktop/sessions/{sessionId}
+DELETE /api/v8/notifications/read/{notificationId}
+GET /api/v8/alert-center/hosts/{hostId}/impact
+GET /api/v8/alert-center/hosts/{hostId}/timeline
+GET /api/v8/hosts/{hostId}
+PATCH /api/v8/ai/conversations/{conversationId}
+PATCH /api/v8/backups/policies/{policyId}
+POST /api/v8/account/api-tokens
+POST /api/v8/account/mfa/disable
+POST /api/v8/account/mfa/enable
+POST /api/v8/account/mfa/setup
+POST /api/v8/ai/actions/{actionToken}/confirm
+POST /api/v8/ai/actions/{actionToken}/reject
+POST /api/v8/ai/chat
+POST /api/v8/ai/conversations
+POST /api/v8/ai/conversations/{conversationId}/compression
+POST /api/v8/ai/conversations/{conversationId}/ratings
+POST /api/v8/ai/memory
+POST /api/v8/ai/ops/plans
+POST /api/v8/ai/ops/plans/{planId}/cancel
+POST /api/v8/ai/ops/plans/{planId}/execute
+POST /api/v8/ai/ops/plans/{planId}/observe
+POST /api/v8/ai/prompts
+POST /api/v8/ai/prompts/{promptId}/used
+POST /api/v8/ai/runs/{runId}/cancel
+POST /api/v8/ai/undo
+POST /api/v8/alert-center/events/ack-all
+POST /api/v8/alert-center/events/{eventId}/ack
+POST /api/v8/alert-center/events/{eventId}/close
+POST /api/v8/alert-center/rules
+POST /api/v8/apps/preflight
+POST /api/v8/backups/artifacts
+POST /api/v8/backups/artifacts/{artifactId}/offsite
+POST /api/v8/backups/artifacts/{artifactId}/restore
+POST /api/v8/backups/artifacts/{artifactId}/verify
+POST /api/v8/backups/offsite/copies/{copyId}/fetch
+POST /api/v8/backups/offsite/copies/{copyId}/retry
+POST /api/v8/backups/plans
+POST /api/v8/backups/policies
+POST /api/v8/backups/policies/{policyId}/disable
+POST /api/v8/backups/policies/{policyId}/drill
+POST /api/v8/backups/policies/{policyId}/enable
+POST /api/v8/backups/preflight
+POST /api/v8/backups/restore-plans
+POST /api/v8/backups/restores/{restoreJobId}/cancel
+POST /api/v8/backups/restores/{restoreJobId}/retry
+POST /api/v8/backups/restores/{restoreJobId}/rollback
+POST /api/v8/backups/tasks/{taskId}/cancel
+POST /api/v8/backups/tasks/{taskId}/retry
+POST /api/v8/credentials
+POST /api/v8/k8s/clusters/{clusterId}/action
+POST /api/v8/k8s/clusters/{clusterId}/apply
+POST /api/v8/k8s/clusters/{clusterId}/config/apply
+POST /api/v8/k8s/clusters/{clusterId}/config/plan
+POST /api/v8/k8s/clusters/{clusterId}/delete
+POST /api/v8/k8s/clusters/{clusterId}/expand
+POST /api/v8/k8s/clusters/{clusterId}/files/delete
+POST /api/v8/k8s/clusters/{clusterId}/files/upload
+POST /api/v8/k8s/clusters/{clusterId}/helm/apply
+POST /api/v8/k8s/clusters/{clusterId}/helm/chart
+POST /api/v8/k8s/clusters/{clusterId}/helm/plan
+POST /api/v8/k8s/clusters/{clusterId}/helm/rollback/apply
+POST /api/v8/k8s/clusters/{clusterId}/helm/rollback/plan
+POST /api/v8/k8s/clusters/{clusterId}/helm/uninstall
+POST /api/v8/k8s/clusters/{clusterId}/migrate
+POST /api/v8/k8s/clusters/{clusterId}/migrate/check
+POST /api/v8/k8s/clusters/{clusterId}/plan
+POST /api/v8/k8s/clusters/{clusterId}/registries/apply
+POST /api/v8/k8s/clusters/{clusterId}/registries/plan
+POST /api/v8/k8s/clusters/{clusterId}/secret-value
+POST /api/v8/k8s/clusters/{clusterId}/tasks/{taskId}/{action}
+POST /api/v8/k8s/convert
+POST /api/v8/k8s/yaml
+POST /api/v8/notifications/read
+POST /api/v8/notifications/read-all
+POST /api/v8/software/tasks/{taskId}/cancel
+POST /api/v8/software/tasks/{taskId}/start
+POST /api/v8/tasks/{taskId}/cancel
+POST /api/v8/tasks/{taskId}/retry
+POST /api/v8/transfers
+POST /api/v8/transfers/{transferId}/cancel
+POST /api/v8/transfers/{transferId}/resume
+POST /api/v8/transfers/{transferId}/start
+POST /api/v8/vmlab/desktops/{computerId}/machines/{machineId}/actions
+POST /api/v8/vmlab/desktops/{computerId}/report
+POST /api/v8/vmlab/images/{imageId}/download
+POST /api/v8/vmlab/instances
+POST /api/v8/vmlab/instances/{instanceId}/delete
+POST /api/v8/vmlab/instances/{instanceId}/label
+POST /api/v8/vmlab/instances/{instanceId}/reconcile
+POST /api/v8/vmlab/instances/{instanceId}/restart
+POST /api/v8/vmlab/instances/{instanceId}/start
+POST /api/v8/vmlab/instances/{instanceId}/stop
+POST /api/v8/vmlab/instances/{instanceId}/workspace-host
+PUT /api/v8/account
+PUT /api/v8/account/password
