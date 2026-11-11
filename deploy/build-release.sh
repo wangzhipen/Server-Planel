@@ -155,6 +155,11 @@ if [ -f "$DESKTOP_KEY" ] && [ -f "$SOURCE_POSIX/desktop/go.mod" ]; then
   (
     cd "$SOURCE_POSIX/desktop"
     CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w -H=windowsgui -X main.Version=$DESKTOP_VERSION" -o "$OUT_NATIVE/desktop/ServerPanel.exe" .
+    # Authenticode first: the update signature covers the final file.
+    if [ "${DESKTOP_CODESIGN:-1}" != 0 ] && command -v powershell.exe >/dev/null 2>&1; then
+      mkdir -p "$REPO_ROOT/build/desktop"
+      powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/codesign.ps1 -File "$OUT_NATIVE/desktop/ServerPanel.exe" -CertOut "$(cygpath -am "$REPO_ROOT/build/desktop")/ServerPanel-codesign.cer"
+    fi
     go run ./tools/signupdate sign "$DESKTOP_KEY" "$DESKTOP_VERSION" "$OUT_NATIVE/desktop/ServerPanel.exe" "$OUT_NATIVE/desktop/update.json"
   )
   # DESKTOP_CHANNEL=beta: this client goes to the beta channel only, and clients on

@@ -200,6 +200,7 @@ const (
 	mbOK              = 0x00
 	mbIconInfo        = 0x40
 	mbIconWarn        = 0x30
+	mbDefaultNo       = 0x100 // MB_DEFBUTTON2
 	mbYesNoCancel     = 0x03
 	idCancel          = 2
 	idYes             = 6

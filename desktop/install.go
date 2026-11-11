@@ -56,27 +56,10 @@ func installIfNeeded(args []string, mutex windows.Handle, quiet bool) bool {
 			return true
 		}
 	}
-	if err := os.MkdirAll(installDir(), 0o755); err != nil {
+	if err := installFiles(current); err != nil {
 		logf("install: %v", err)
 		return false
 	}
-	if err := copyFile(current, installedExe()); err != nil {
-		// The installed copy may be running an older version: move it aside.
-		_ = os.Rename(installedExe(), installedExe()+".old")
-		if err := copyFile(current, installedExe()); err != nil {
-			logf("install copy: %v", err)
-			return false
-		}
-	}
-	// The offline package has the QEMU pack beside the program: it goes along,
-	// so the lab sets up QEMU without downloading it.
-	pack := filepath.Join(filepath.Dir(current), qemuPackName)
-	if _, err := os.Stat(pack); err == nil {
-		if err := copyFile(pack, filepath.Join(installDir(), qemuPackName)); err != nil {
-			logf("install QEMU pack: %v", err)
-		}
-	}
-	writeInstallEntries()
 	// The installed copy must find the single-instance mutex free, or it would
 	// take this process for a running client and leave without a window.
 	_ = windows.CloseHandle(mutex)
@@ -88,6 +71,64 @@ func installIfNeeded(args []string, mutex windows.Handle, quiet bool) bool {
 		return false
 	}
 	return true
+}
+
+// installFiles copies the program (and the QEMU pack beside it) into the
+// install folder and writes the shortcuts and the uninstall entry.
+func installFiles(current string) error {
+	if err := os.MkdirAll(installDir(), 0o755); err != nil {
+		return err
+	}
+	if !strings.EqualFold(filepath.Clean(current), filepath.Clean(installedExe())) {
+		if err := copyFile(current, installedExe()); err != nil {
+			// The installed copy may be running an older version: move it aside.
+			_ = os.Rename(installedExe(), installedExe()+".old")
+			if err := copyFile(current, installedExe()); err != nil {
+				return fmt.Errorf("copy: %w", err)
+			}
+		}
+	}
+	// The offline package has the QEMU pack beside the program: it goes along,
+	// so the lab sets up QEMU without downloading it.
+	pack := filepath.Join(filepath.Dir(current), qemuPackName)
+	if _, err := os.Stat(pack); err == nil && !strings.EqualFold(filepath.Dir(current), installDir()) {
+		if err := copyFile(pack, filepath.Join(installDir(), qemuPackName)); err != nil {
+			logf("install QEMU pack: %v", err)
+		}
+	}
+	writeInstallEntries()
+	return nil
+}
+
+// runInstallOnly is `ServerPanel.exe --install [--quiet] [--autostart]`, for
+// software deployment tools: it installs for the current user and leaves
+// without starting the client. The exit code says whether it worked.
+func runInstallOnly(quiet, autostart bool) int {
+	current, err := os.Executable()
+	if err == nil {
+		err = installFiles(current)
+	}
+	if err == nil {
+		registerProtocol(installedExe())
+		if autostart {
+			var key registry.Key
+			if key, _, err = registry.CreateKey(registry.CURRENT_USER, runKey, registry.SET_VALUE); err == nil {
+				err = setAutostartFor(key, installedExe())
+				key.Close()
+			}
+		}
+	}
+	if err != nil {
+		logf("install: %v", err)
+		if !quiet {
+			messageBox(0, text(loadConfig().Lang, "安装失败："+err.Error(), "Install failed: "+err.Error()), "Server Panel", mbOK|mbIconWarn)
+		}
+		return 1
+	}
+	if !quiet {
+		messageBox(0, text(loadConfig().Lang, "Server Panel 已安装到 "+installDir(), "Server Panel is installed in "+installDir()), "Server Panel", mbOK|mbIconInfo)
+	}
+	return 0
 }
 
 func copyFile(from, to string) error {
@@ -224,20 +265,95 @@ func setAutostart(on bool) error {
 	if err != nil {
 		return err
 	}
+	return setAutostartFor(key, exe)
+}
+
+func setAutostartFor(key registry.Key, exe string) error {
 	return key.SetStringValue(runValue, fmt.Sprintf(`"%s" --background`, exe))
 }
 
-func runUninstall(quiet bool) {
+// labLeftovers is what the lab keeps on this computer: its machines and the
+// folders that hold machines, images and templates (in the data folder, or
+// where the lab was moved to).
+func labLeftovers(lab *Lab) (machines []labVM, folders []string) {
+	machines = lab.machines()
+	storage := lab.storage()
+	for _, part := range labStorageParts {
+		folder := filepath.Join(storage, part)
+		if entries, err := os.ReadDir(folder); err == nil && len(entries) > 0 {
+			folders = append(folders, folder)
+		}
+	}
+	return machines, folders
+}
+
+// labRemovalPaths: the lab's own folders, never the folder it was moved to
+// (that can be a whole drive the user also uses for other things).
+func labRemovalPaths(lab *Lab) []string {
+	paths := []string{}
+	for _, part := range labStorageParts {
+		paths = append(paths, filepath.Join(lab.storage(), part))
+	}
+	return append(paths, lab.root, labQEMUDir())
+}
+
+// uninstallPaths lists what an uninstall deletes. Settings without the lab
+// clear the data folder except the lab's folders (vmlab, qemu, and wherever
+// the machines are kept), so a reinstall finds the machines again.
+func uninstallPaths(install, data string, removeData, removeLab bool, storage string, labPaths []string) []string {
+	paths := []string{install}
+	switch {
+	case removeData && removeLab:
+		paths = append(paths, data)
+	case removeData:
+		entries, _ := os.ReadDir(data)
+		for _, entry := range entries {
+			path := filepath.Join(data, entry.Name())
+			if strings.EqualFold(entry.Name(), "vmlab") || strings.EqualFold(entry.Name(), "qemu") || within(path, storage) {
+				continue
+			}
+			paths = append(paths, path)
+		}
+	}
+	if removeLab {
+		for _, path := range labPaths {
+			if !within(data, path) || !removeData {
+				paths = append(paths, path)
+			}
+		}
+	}
+	return paths
+}
+
+func runUninstall(quiet, removeLabQuietly bool) {
 	lang := loadConfig().Lang
 	removeData := false
+	removeLab := quiet && removeLabQuietly
+	lab := newLab(filepath.Join(dataDir(), "vmlab"))
+	machines, labFolders := labLeftovers(lab)
 	if !quiet {
 		if messageBox(0, text(lang, "要卸载 Server Panel 客户端吗？服务器和面板上的数据不受影响。", "Uninstall the Server Panel client? Nothing on your servers or panels is affected."), "Server Panel", mbYesNo|mbIconWarn) != idYes {
 			return
 		}
 		removeData = messageBox(0, text(lang, "同时删除这台电脑上的客户端设置和登录状态吗？", "Also remove the client's settings and sign-ins from this computer?"), "Server Panel", mbYesNo|mbIconInfo) == idYes
+		// The lab is asked about on its own, and kept unless the user says
+		// otherwise: machines can hold work that exists nowhere else.
+		if len(machines) > 0 || len(labFolders) > 0 {
+			removeLab = messageBox(0, fmt.Sprintf(text(lang, "虚拟机实验室里有 %d 台虚拟机，数据在：\n%s\n\n选「否」保留它们，重新安装客户端后可以继续使用。\n选「是」会关闭并永久删除这些虚拟机、镜像和模板，无法恢复。\n\n要删除虚拟机数据吗？", "The virtual machine lab has %d machines, kept in:\n%s\n\nChoose No to keep them; reinstalling the client picks them up again.\nChoose Yes to stop and permanently delete these machines, images and templates. This cannot be undone.\n\nDelete the virtual machine data?"), len(machines), lab.storage()), "Server Panel", mbYesNo|mbIconWarn|mbDefaultNo) == idYes
+		}
 	}
 	// A client still running would keep its files, and its tray icon, in place.
 	closeRunning()
+	if removeLab {
+		// Running machines hold their disks open.
+		for _, vm := range machines {
+			if lab.running(vm) {
+				if err := lab.kill(vm); err != nil {
+					logf("uninstall: stop %s: %v", vm.Name, err)
+				}
+			}
+		}
+	}
 	_ = os.Remove(startMenuShortcut())
 	if path := desktopShortcut(); path != "" {
 		_ = os.Remove(path)
@@ -249,9 +365,9 @@ func runUninstall(quiet bool) {
 	_ = registry.DeleteKey(registry.CURRENT_USER, protocolKey)
 	_ = registry.DeleteKey(registry.CURRENT_USER, uninstallKey)
 	// A running exe cannot delete itself, so a detached cmd does it a moment later.
-	script := fmt.Sprintf(`ping -n 3 127.0.0.1 >nul & rmdir /s /q "%s"`, installDir())
-	if removeData {
-		script += fmt.Sprintf(` & rmdir /s /q "%s"`, dataDir())
+	script := `ping -n 3 127.0.0.1 >nul`
+	for _, path := range uninstallPaths(installDir(), dataDir(), removeData, removeLab, lab.storage(), labRemovalPaths(lab)) {
+		script += fmt.Sprintf(` & rmdir /s /q "%s" 2>nul & del /f /q "%s" 2>nul`, path, path)
 	}
 	command := exec.Command("cmd.exe")
 	command.SysProcAttr = hiddenProcess()

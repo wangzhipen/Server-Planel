@@ -114,7 +114,10 @@ func main() {
 	dataFlag := flag.String("data-dir", "", "keep settings and the browser profile here")
 	background := flag.Bool("background", false, "start in the tray")
 	uninstall := flag.Bool("uninstall", false, "remove the client")
-	quiet := flag.Bool("quiet", false, "install without asking; with --uninstall: ask nothing and keep the settings")
+	quiet := flag.Bool("quiet", false, "install without asking; with --uninstall: ask nothing and keep the settings and the lab")
+	installOnly := flag.Bool("install", false, "install for this user and leave without starting (exit code 0 when it worked)")
+	autostart := flag.Bool("autostart", false, "with --install: start in the tray when Windows starts")
+	removeLab := flag.Bool("remove-lab-data", false, "with --uninstall --quiet: also delete the lab virtual machines and images")
 	debugPort := flag.Int("debug-port", 0, "expose the WebViews on this DevTools port")
 	flag.Parse()
 	dataDirVal = *dataFlag
@@ -133,8 +136,11 @@ func main() {
 	openLogs()
 	cleanupAfterUpdate()
 	if *uninstall {
-		runUninstall(*quiet)
+		runUninstall(*quiet, *removeLab)
 		return
+	}
+	if *installOnly {
+		os.Exit(runInstallOnly(*quiet, *autostart))
 	}
 
 	// A second launch hands its link to the running client and leaves.
