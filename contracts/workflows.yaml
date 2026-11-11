@@ -83,6 +83,11 @@ routes:
     request: V8AuditRetentionRequest
     response: V8AuditRetentionResult
     permission: admin
+  - name: audit.verify
+    method: GET
+    path: /api/v8/audit/verify
+    response: V8AuditVerification
+    permission: admin
   - name: users.list
     method: GET
     path: /api/v8/users
@@ -242,6 +247,18 @@ schema:
       lastCandidates: integer
       lastDeleted: integer
       lastError: string?
+  V8AuditVerification:
+    fields:
+      success: boolean
+      intact: boolean
+      checked: integer
+      firstSeq: integer?
+      lastSeq: integer?
+      unchained: integer
+      brokenAt: integer?
+      brokenId: string?
+      reason: string?
+      checkedAt: string
   V8UserList:
     fields:
       success: boolean

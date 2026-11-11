@@ -6,6 +6,7 @@ import { useRemembered } from "@/lib/remembered";
 import { useEffect, useMemo, useState } from "react";
 import { Bot, Copy, Download, FileText, Globe, HardDrive, KeyRound, Loader2, Package, RefreshCw, Search, Settings, ShieldCheck, Terminal, X, Archive, Activity, Server, type LucideIcon } from "lucide-react";
 import { v8Api } from "@/api/v8";
+import type { V8AuditVerification } from "@/api/generated/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -87,6 +88,20 @@ export function ProductAuditPage() {
   const { tx, t } = useI18n();
   const { toast } = useToast();
   const [exporting, setExporting] = useState(false);
+  const session = useV8Query(() => v8Api.getCurrentSession(), [], { dedupKey: "current-session" });
+  const isAdmin = session.data?.user?.role === "admin";
+  const [integrity, setIntegrity] = useState<V8AuditVerification | null>(null);
+  const [verifying, setVerifying] = useState(false);
+  const verify = async () => {
+    setVerifying(true);
+    try {
+      setIntegrity(await v8Api.call<V8AuditVerification>("GET", "/api/v8/audit/verify"));
+    } catch (error) {
+      toast(tx("校验失败", "The check failed"), errorMessage(error, t));
+    } finally {
+      setVerifying(false);
+    }
+  };
   const [range, setRange] = useRemembered<string>("audit.range", "7d");
   const [category, setCategory] = useRemembered("audit.category", "");
   const [outcome, setOutcome] = useRemembered("audit.outcome", "");
@@ -173,10 +188,19 @@ export function ProductAuditPage() {
       <div className="flex flex-col justify-between gap-3 md:flex-row md:items-end">
         <p className="text-sm text-muted-foreground">{tx("只列出人和 AI 做的操作；点击任意一条查看完整详情。", "Only what people and the AI did; click any entry for the full details.")}</p>
         <PageBarActions className="flex gap-2">
+          {isAdmin && <Button variant="outline" size="sm" disabled={verifying} onClick={() => void verify()}>{verifying ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}{tx("校验完整性", "Check integrity")}</Button>}
           <Button variant="outline" size="sm" disabled={exporting || !events.length} onClick={() => void exportCsv()}>{exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}{tx("导出 CSV", "Export CSV")}</Button>
           <Button variant="outline" size="sm" onClick={() => audit.reload()}><RefreshCw className={cn("h-4 w-4", audit.loading && "animate-spin")} />{t("common.refresh")}</Button>
         </PageBarActions>
       </div>
+      {integrity && (integrity.intact ? (
+        <p role="status" className="flex items-center gap-2 text-sm text-success"><ShieldCheck className="h-4 w-4" />{tx("审计日志完整：{n} 条记录的哈希链没有断开。", "The audit log is intact: the hash chain over {n} entries is unbroken.", { n: integrity.checked })}{integrity.unchained ? " " + tx("另有 {m} 条早于完整性校验的记录不在链上。", "{m} older entries predate the check and are not chained.", { m: integrity.unchained }) : ""}</p>
+      ) : (
+        <div role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">
+          <p className="font-medium">{tx("审计日志完整性校验失败", "The audit log failed its integrity check")}</p>
+          <p>{tx("哈希链在第 {n} 条记录处断开：{reason}。这说明记录在写入后被修改或删除过，请检查数据库的访问记录。", "The hash chain breaks at entry {n}: {reason}. Entries were changed or deleted after they were written; check who had access to the database.", { n: integrity.brokenAt ?? 0, reason: integrity.reason || "" })}</p>
+        </div>
+      ))}
 
       <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(120px,1fr))]">
         {[

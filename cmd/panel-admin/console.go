@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -15,6 +16,19 @@ import (
 )
 
 const panelEnvFile = "/etc/server-panel.env"
+
+// newAuditService writes into the panel's audit hash chain, keyed like the
+// panel's own records (PANEL_CREDENTIAL_ENCRYPTION_KEY from the environment
+// or the env file); records with another key would break the chain.
+func newAuditService(db *sql.DB) *audit.Service {
+	service := audit.NewService(audit.NewPostgresStore(db))
+	key := strings.TrimSpace(os.Getenv("PANEL_CREDENTIAL_ENCRYPTION_KEY"))
+	if key == "" {
+		key = envFileValue(panelEnvFile, "PANEL_CREDENTIAL_ENCRYPTION_KEY")
+	}
+	service.SetChainKey(audit.ChainKey(key))
+	return service
+}
 
 const usage = `usage: server-panel-admin reset-password <user> | reset-mfa <user> | allow-all-addresses`
 
@@ -71,7 +85,7 @@ func allowAllAddresses(dsn string) {
 	if err != nil {
 		fatal(err)
 	}
-	auditService := audit.NewService(audit.NewPostgresStore(runtime.DB))
+	auditService := newAuditService(runtime.DB)
 	if err = auditService.Record(ctx, audit.Event{
 		UserID: "local-admin-recovery", Username: "local-operator", Role: "local-operator",
 		Action: "security.allowlist_cleared", Target: "sign-in", Outcome: "success",

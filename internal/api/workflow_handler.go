@@ -53,6 +53,7 @@ func RegisterWorkflowRoutes(group *gin.RouterGroup, handler *WorkflowHandler) {
 	group.GET(generated.GinPath("audit.list"), handler.ListAudit)
 	group.GET(generated.GinPath("audit.retention"), handler.GetAuditRetention)
 	group.POST(generated.GinPath("audit.retention.prune"), handler.PruneAuditRetention)
+	group.GET(generated.GinPath("audit.verify"), handler.VerifyAudit)
 	group.GET(generated.GinPath("users.list"), handler.ListUsers)
 	group.POST(generated.GinPath("users.create"), handler.CreateUser)
 	group.PUT(generated.GinPath("users.update"), handler.UpdateUser)
@@ -372,6 +373,31 @@ func (h *WorkflowHandler) PruneAuditRetention(c *gin.Context) {
 	}
 	h.record(c, principal, "audit.retention.prune", "", strconv.Itoa(report.Deleted), "success")
 	c.JSON(http.StatusOK, retentionResponse(true, report, value.AuditHistoryRetentionDays, h.audit.RetentionStatus()))
+}
+
+// VerifyAudit checks the audit hash chain. A broken chain is itself audited.
+func (h *WorkflowHandler) VerifyAudit(c *gin.Context) {
+	principal, actor, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	if actor.Role != "admin" {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "admin access required"})
+		return
+	}
+	if h.audit == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "audit log unavailable"})
+		return
+	}
+	result, err := h.audit.Verify(c.Request.Context())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "audit verification failed"})
+		return
+	}
+	if !result.Intact {
+		h.record(c, principal, "audit.verify", "", strconv.FormatInt(result.BrokenAt, 10), "failed")
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "intact": result.Intact, "checked": result.Checked, "firstSeq": result.FirstSeq, "lastSeq": result.LastSeq, "unchained": result.Unchained, "brokenAt": result.BrokenAt, "brokenId": result.BrokenID, "reason": result.Reason, "checkedAt": result.CheckedAt.Format(time.RFC3339)})
 }
 
 func retentionResponse(success bool, report audit.RetentionReport, retentionDays int, status audit.RetentionStatus) gin.H {

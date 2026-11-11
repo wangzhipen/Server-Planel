@@ -169,6 +169,9 @@ CREATE INDEX IF NOT EXISTS audit_events_user_created ON audit_events(user_id, cr
 	if err = s.ensureAuditMetadata(ctx); err != nil {
 		return err
 	}
+	if err = s.ensureAuditChain(ctx); err != nil {
+		return err
+	}
 	_, err = s.database.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS software_tasks (
 	id TEXT PRIMARY KEY,
 	user_id TEXT NOT NULL,
@@ -1218,6 +1221,23 @@ func (s *Service) ensureAuditMetadata(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// ensureAuditChain adds the audit hash chain (see internal/audit/chain.go).
+func (s *Service) ensureAuditChain(ctx context.Context) error {
+	for _, statement := range []string{
+		"ALTER TABLE audit_events ADD COLUMN chain_seq INTEGER",
+		"ALTER TABLE audit_events ADD COLUMN prev_hash TEXT",
+		"ALTER TABLE audit_events ADD COLUMN row_hash TEXT",
+	} {
+		if _, err := s.database.ExecContext(ctx, statement); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
+			return err
+		}
+	}
+	_, err := s.database.ExecContext(ctx, `CREATE UNIQUE INDEX IF NOT EXISTS audit_events_chain_seq ON audit_events(chain_seq) WHERE chain_seq IS NOT NULL;
+CREATE TABLE IF NOT EXISTS audit_chain (id INTEGER PRIMARY KEY CHECK (id = 1), seq INTEGER NOT NULL, hash TEXT NOT NULL, pruned_seq INTEGER NOT NULL DEFAULT 0, pruned_hash TEXT NOT NULL DEFAULT '');
+INSERT INTO audit_chain (id, seq, hash, pruned_seq, pruned_hash) VALUES (1, 0, '', 0, '') ON CONFLICT (id) DO NOTHING;`)
+	return err
 }
 
 func (s *Service) ensureLicenseEdition(ctx context.Context) error {

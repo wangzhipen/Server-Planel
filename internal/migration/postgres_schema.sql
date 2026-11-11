@@ -656,6 +656,15 @@ CREATE TABLE IF NOT EXISTS alert_hub_silences (
  updated_at timestamptz NOT NULL
 );
 ALTER TABLE ai_messages ADD COLUMN IF NOT EXISTS images_json text NOT NULL DEFAULT '[]';
+-- Audit hash chain (delivery plan 1.9): each record's place, the previous
+-- record's hash and its own; audit_chain holds the head and the retention
+-- anchor.
+ALTER TABLE audit_events ADD COLUMN IF NOT EXISTS chain_seq bigint;
+ALTER TABLE audit_events ADD COLUMN IF NOT EXISTS prev_hash text;
+ALTER TABLE audit_events ADD COLUMN IF NOT EXISTS row_hash text;
+CREATE UNIQUE INDEX IF NOT EXISTS audit_events_chain_seq ON audit_events(chain_seq) WHERE chain_seq IS NOT NULL;
+CREATE TABLE IF NOT EXISTS audit_chain (id integer PRIMARY KEY CHECK (id = 1), seq bigint NOT NULL, hash text NOT NULL, pruned_seq bigint NOT NULL DEFAULT 0, pruned_hash text NOT NULL DEFAULT '');
+INSERT INTO audit_chain (id, seq, hash, pruned_seq, pruned_hash) VALUES (1, 0, '', 0, '') ON CONFLICT (id) DO NOTHING;
 INSERT INTO schema_version(version, applied_at) VALUES (28, now())
 ON CONFLICT(version) DO UPDATE SET applied_at = EXCLUDED.applied_at;
 COMMIT;

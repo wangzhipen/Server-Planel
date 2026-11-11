@@ -307,6 +307,7 @@ func main() {
 		log.Printf("recover V4 transfers: %v", err)
 	}
 	auditService := audit.NewService(audit.NewPostgresStore(database))
+	auditService.SetChainKey(audit.ChainKey(os.Getenv("PANEL_CREDENTIAL_ENCRYPTION_KEY")))
 	operationService.Audit = auditService
 	softwareService.Audit = auditService
 	// Market installs compile from source or download large archives; allow

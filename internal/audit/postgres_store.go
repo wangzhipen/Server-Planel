@@ -7,22 +7,26 @@ import (
 	"time"
 )
 
-type postgresStore struct{ database *sql.DB }
+type postgresStore struct {
+	database *sql.DB
+	key      []byte
+}
 
 func NewPostgresStore(db *sql.DB) Store { return &postgresStore{database: db} }
+
+var postgresDialect = chainDialect{postgres: true}
+
+func (s *postgresStore) setChainKey(key []byte) { s.key = key }
 
 func (s *postgresStore) Record(ctx context.Context, event Event) error {
 	if s == nil || s.database == nil {
 		return errors.New("audit store is unavailable")
 	}
-	_, err := s.database.ExecContext(ctx, `INSERT INTO audit_events
-		(id,user_id,username,role,action,host_id,target,outcome,message,provider_id,model,started_at,completed_at,created_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
-		event.ID, event.UserID, event.Username, event.Role, event.Action,
-		nullIfEmpty(event.HostID), event.Target, event.Outcome, event.Message,
-		nullIfEmpty(event.ProviderID), nullIfEmpty(event.Model), nullableTimeValue(event.StartedAt),
-		nullableTimeValue(event.CompletedAt), event.CreatedAt.UTC())
-	return err
+	return recordChained(ctx, s.database, postgresDialect, s.key, event)
+}
+
+func (s *postgresStore) Verify(ctx context.Context) (Verification, error) {
+	return verifyChain(ctx, s.database, postgresDialect, s.key)
 }
 
 func (s *postgresStore) List(ctx context.Context, filter Filter) ([]Event, error) {
@@ -92,40 +96,9 @@ func (s *postgresStore) Prune(ctx context.Context, cutoff time.Time, batchSize i
 	if dryRun || candidates == 0 {
 		return report, nil
 	}
-	rows, err := s.database.QueryContext(ctx, `SELECT id FROM audit_events WHERE created_at < $1 ORDER BY created_at ASC,id ASC LIMIT $2`, cutoff, batchSize)
-	if err != nil {
-		return report, err
-	}
-	ids := make([]string, 0, batchSize)
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return report, err
-		}
-		ids = append(ids, id)
-	}
-	if err := rows.Close(); err != nil {
-		return report, err
-	}
-	tx, err := s.database.BeginTx(ctx, nil)
-	if err != nil {
-		return report, err
-	}
-	defer tx.Rollback()
-	for _, id := range ids {
-		result, err := tx.ExecContext(ctx, `DELETE FROM audit_events WHERE id=$1 AND created_at < $2`, id, cutoff)
-		if err != nil {
-			return report, err
-		}
-		if affected, _ := result.RowsAffected(); affected > 0 {
-			report.Deleted += int(affected)
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return report, err
-	}
-	return report, nil
+	deleted, err := pruneChained(ctx, s.database, postgresDialect, cutoff, batchSize)
+	report.Deleted = deleted
+	return report, err
 }
 
 func nullableTimeValue(value *time.Time) any {

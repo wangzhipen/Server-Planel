@@ -1663,4 +1663,5 @@ func (s *Server) StartNotificationDelivery(ctx context.Context) {
 	if s != nil && s.panelHTTPS != nil {
 		s.panelHTTPS.StartCertificateCheck(ctx)
 	}
+	s.startAuditChainCheck(ctx)
 }

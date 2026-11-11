@@ -97,6 +97,31 @@ type Service struct {
 
 func NewService(store Store) *Service { return &Service{store: store} }
 
+// SetChainKey keys the hash chain (see ChainKey); call it before the first
+// record.
+func (s *Service) SetChainKey(key []byte) {
+	if keyed, ok := s.store.(interface{ setChainKey([]byte) }); ok {
+		keyed.setChainKey(key)
+	}
+}
+
+// ErrNoChain means the store keeps no hash chain.
+var ErrNoChain = errors.New("this audit store keeps no hash chain")
+
+// Verify checks the audit hash chain from the retention anchor to the head.
+func (s *Service) Verify(ctx context.Context) (Verification, error) {
+	if s == nil || s.store == nil {
+		return Verification{}, errors.New("audit service is not configured")
+	}
+	verifier, ok := s.store.(interface {
+		Verify(context.Context) (Verification, error)
+	})
+	if !ok {
+		return Verification{}, ErrNoChain
+	}
+	return verifier.Verify(ctx)
+}
+
 func (s *Service) Record(ctx context.Context, event Event) error {
 	if s == nil || s.store == nil {
 		return errors.New("audit service is not configured")
@@ -179,13 +204,24 @@ func (s *Service) RetentionStatus() RetentionStatus {
 	return RetentionStatus{LastRunAt: s.lastRunAt, Candidates: s.lastReport.Candidates, Deleted: s.lastReport.Deleted, LastError: s.lastRunErr}
 }
 
-type sqliteStore struct{ database *sql.DB }
+type sqliteStore struct {
+	database *sql.DB
+	key      []byte
+	dialect  chainDialect
+}
 
-func NewSQLiteStore(database *sql.DB) Store { return &sqliteStore{database: database} }
+func NewSQLiteStore(database *sql.DB) Store {
+	return &sqliteStore{database: database, dialect: chainDialect{lock: &sync.Mutex{}}}
+}
+
+func (s *sqliteStore) setChainKey(key []byte) { s.key = key }
 
 func (s *sqliteStore) Record(ctx context.Context, event Event) error {
-	_, err := s.database.ExecContext(ctx, `INSERT INTO audit_events (id,user_id,username,role,action,host_id,target,outcome,message,provider_id,model,started_at,completed_at,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, event.ID, event.UserID, event.Username, event.Role, event.Action, nullIfEmpty(event.HostID), event.Target, event.Outcome, event.Message, nullIfEmpty(event.ProviderID), nullIfEmpty(event.Model), nullableTime(event.StartedAt), nullableTime(event.CompletedAt), event.CreatedAt.UTC().Format(time.RFC3339Nano))
-	return err
+	return recordChained(ctx, s.database, s.dialect, s.key, event)
+}
+
+func (s *sqliteStore) Verify(ctx context.Context) (Verification, error) {
+	return verifyChain(ctx, s.database, s.dialect, s.key)
 }
 
 func (s *sqliteStore) List(ctx context.Context, filter Filter) ([]Event, error) {
@@ -257,40 +293,9 @@ func (s *sqliteStore) Prune(ctx context.Context, cutoff time.Time, batchSize int
 	if dryRun || candidates == 0 {
 		return report, nil
 	}
-	rows, err := s.database.QueryContext(ctx, `SELECT id FROM audit_events WHERE created_at < ? ORDER BY created_at ASC,id ASC LIMIT ?`, cutoffValue, batchSize)
-	if err != nil {
-		return report, err
-	}
-	ids := []string{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return report, err
-		}
-		ids = append(ids, id)
-	}
-	if err := rows.Close(); err != nil {
-		return report, err
-	}
-	tx, err := s.database.BeginTx(ctx, nil)
-	if err != nil {
-		return report, err
-	}
-	defer tx.Rollback()
-	for _, id := range ids {
-		result, err := tx.ExecContext(ctx, `DELETE FROM audit_events WHERE id=? AND created_at < ?`, id, cutoffValue)
-		if err != nil {
-			return report, err
-		}
-		if affected, _ := result.RowsAffected(); affected > 0 {
-			report.Deleted += int(affected)
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return report, err
-	}
-	return report, nil
+	deleted, err := pruneChained(ctx, s.database, s.dialect, cutoff, batchSize)
+	report.Deleted = deleted
+	return report, err
 }
 
 func nullIfEmpty(value string) any {

@@ -56,6 +56,22 @@ All items below were checked against the running system, not assumed.
   sandboxed document without same-origin: it can run its own scripts but
   can't read the session or call the API.
 
+## Audit log integrity
+
+- Audit records form a hash chain: each stores its sequence number, the
+  previous record's hash and its own HMAC-SHA256 over every stored field. The
+  key is derived from `PANEL_CREDENTIAL_ENCRYPTION_KEY`, so write access to
+  the database alone is not enough to rebuild the chain after a change.
+- Editing, inserting or deleting a record, or deleting the newest ones,
+  breaks the chain. Retention removes the oldest records and moves a recorded
+  anchor, so what remains still verifies.
+- Administrators check it from the audit page ("Check integrity") or
+  `GET /api/v8/audit/verify`; the panel also checks once a day and raises a
+  critical alert when the chain is broken. A failed check is itself audited.
+- Records written before 1.0.0-rc.1 are not chained and are reported as such.
+- Changing `PANEL_CREDENTIAL_ENCRYPTION_KEY` makes the existing chain fail
+  verification; keep the key with the database backup.
+
 ## Systemd hardening
 
 Both `server-panel.service` and `linux-agent.service` set `NoNewPrivileges`,

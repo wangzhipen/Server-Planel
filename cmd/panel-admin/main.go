@@ -112,7 +112,7 @@ func resetAdminMFA(dsn, username string) {
 	if changed, _ := result.RowsAffected(); changed == 0 {
 		fatal(errors.New("no such user"))
 	}
-	auditService := audit.NewService(audit.NewPostgresStore(runtime.DB))
+	auditService := newAuditService(runtime.DB)
 	if err = auditService.Record(ctx, audit.Event{
 		UserID: "local-admin-recovery", Username: "local-operator", Role: "local-operator",
 		Action: "admin.mfa_reset", Target: username, Outcome: "success",
@@ -150,7 +150,7 @@ func resetAdminPassword(dsn, username string) {
 	if _, err = service.ResetAdminPassword(ctx, username, password, time.Now().UTC().Add(15*time.Minute)); err != nil {
 		fatal(errors.New("recovery credential verification passed but final reset failed"))
 	}
-	auditService := audit.NewService(audit.NewPostgresStore(runtime.DB))
+	auditService := newAuditService(runtime.DB)
 	if err = auditService.Record(ctx, audit.Event{
 		UserID: "local-admin-recovery", Username: "isolated-acceptance-operator", Role: "local-operator",
 		Action: "admin.password_reset", Target: username, Outcome: "success",
@@ -185,7 +185,7 @@ func issueAgentToken(dsn, hostID string) {
 	if err != nil {
 		fatal(err)
 	}
-	auditService := audit.NewService(audit.NewPostgresStore(runtime.DB))
+	auditService := newAuditService(runtime.DB)
 	if err = auditService.Record(ctx, audit.Event{
 		UserID: "local-operator", Username: "server-console", Role: "local-operator",
 		Action: "agent.enrollment_issued", HostID: host.ID, Target: host.Name, Outcome: "success",
