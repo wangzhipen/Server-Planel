@@ -141,3 +141,42 @@ export function pruneSelection(selected: ReadonlySet<string>, keys: readonly str
   });
   return changed ? next : selected;
 }
+
+/** A choice filter above a table: rows whose value (or one of their values)
+ * is among the chosen ones. An empty choice shows every row. */
+export type FilterState = Record<string, readonly string[]>;
+
+export function applyFilters<T>(rows: readonly T[], state: FilterState, valueOf: (row: T, key: string) => string | readonly string[] | null | undefined): T[] {
+  const active = Object.entries(state).filter(([, chosen]) => chosen.length > 0);
+  if (!active.length) return [...rows];
+  return rows.filter((row) => active.every(([key, chosen]) => {
+    const value = valueOf(row, key);
+    const values = value === null || value === undefined ? [] : typeof value === "string" ? [value] : value;
+    return values.some((item) => chosen.includes(item));
+  }));
+}
+
+/** How many rows have each value of a filter, for the counts in its menu. */
+export function filterCounts<T>(rows: readonly T[], valueOf: (row: T) => string | readonly string[] | null | undefined): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    const value = valueOf(row);
+    const values = value === null || value === undefined ? [] : typeof value === "string" ? [value] : value;
+    for (const item of new Set(values)) counts.set(item, (counts.get(item) ?? 0) + 1);
+  }
+  return counts;
+}
+
+/** Rows above this count are drawn as a window when a table is not paged. */
+export const VIRTUAL_THRESHOLD = 200;
+
+/** The rows to draw in a scrolled list of fixed-height rows, with a few extra
+ * above and below, and the empty space to leave before and after them. */
+export function virtualWindow(scrollTop: number, viewport: number, rowHeight: number, count: number, overscan = 8): { start: number; end: number; before: number; after: number } {
+  if (count <= 0 || rowHeight <= 0) return { start: 0, end: 0, before: 0, after: 0 };
+  const first = Math.floor(Math.max(0, scrollTop) / rowHeight);
+  const visible = Math.ceil(Math.max(0, viewport) / rowHeight) + 1;
+  const start = Math.max(0, Math.min(count - 1, first - overscan));
+  const end = Math.min(count, first + visible + overscan);
+  return { start, end, before: start * rowHeight, after: (count - end) * rowHeight };
+}

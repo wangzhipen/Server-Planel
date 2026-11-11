@@ -1,13 +1,19 @@
 import type {
+  CSSProperties,
   HTMLAttributes,
+  Ref,
+  UIEventHandler,
   TableHTMLAttributes,
   TdHTMLAttributes,
   ThHTMLAttributes,
 } from "react";
 import { cn } from "@/lib/utils";
 
-export function Table({ className, ...props }: TableHTMLAttributes<HTMLTableElement>) {
-  return <div className="w-full overflow-auto rounded-lg border border-border/70"><table className={cn("w-full caption-bottom border-collapse text-sm", className)} {...props} /></div>;
+/** The scrolling box around a table, for long lists drawn as a window. */
+export type TableWrapper = { className?: string; style?: CSSProperties; ref?: Ref<HTMLDivElement>; onScroll?: UIEventHandler<HTMLDivElement> };
+
+export function Table({ className, wrapper, ...props }: TableHTMLAttributes<HTMLTableElement> & { wrapper?: TableWrapper }) {
+  return <div ref={wrapper?.ref} style={wrapper?.style} onScroll={wrapper?.onScroll} className={cn("w-full overflow-auto rounded-lg border border-border/70", wrapper?.className)}><table className={cn("w-full caption-bottom border-collapse text-sm", className)} {...props} /></div>;
 }
 export function TableHeader({ className, ...props }: HTMLAttributes<HTMLTableSectionElement>) {
   return <thead className={cn("bg-muted/60 [&_tr]:border-b [&_tr]:hover:bg-transparent", className)} {...props} />;

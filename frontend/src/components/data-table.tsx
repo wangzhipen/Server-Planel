@@ -4,11 +4,19 @@ import { Button } from "@/components/ui/button";
 import { Popover } from "@/components/ui/popover";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Pager } from "@/components/ui/pager";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { QueryState } from "@/components/ui/states";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import {
   PAGE_SIZES,
+  VIRTUAL_THRESHOLD,
+  applyFilters,
+  filterCounts,
+  virtualWindow,
+  type FilterState,
   clampWidth,
   csvFileName,
   defaultPrefs,
@@ -40,6 +48,16 @@ export type DataColumn<T> = {
   className?: string;
 };
 
+/** A choice filter shown left of the search box: "All states", "Running"… */
+export type DataFilter<T> = {
+  key: string;
+  /** The filter's name, shown as "All {label}" when nothing is chosen. */
+  label: string;
+  /** Without options, the values found in the rows are offered. */
+  options?: Array<{ value: string; label: string }>;
+  value: (row: T) => string | readonly string[] | null | undefined;
+};
+
 export type DataTableProps<T> = {
   /** Remembers hidden columns, widths, sort and page size under this name. */
   id: string;
@@ -56,7 +74,9 @@ export type DataTableProps<T> = {
   searchable?: boolean;
   searchPlaceholder?: string;
   searchText?: (row: T) => string;
-  /** Filters and other controls left of the search box. */
+  /** Choice filters, left of the search box. */
+  filters?: DataFilter<T>[];
+  /** Other controls left of the search box. */
   toolbar?: ReactNode;
   /** Buttons at the right end of the toolbar. */
   actions?: ReactNode;
@@ -69,8 +89,11 @@ export type DataTableProps<T> = {
   /** Base name of the exported CSV; no export button without it. */
   exportName?: string;
   initialSort?: SortState;
-  /** Rows per page; false shows every row (for short lists). */
+  /** Rows per page; false shows every row in one scrolling list, drawn as a
+   * window when there are more than VIRTUAL_THRESHOLD rows. */
   paged?: boolean;
+  /** Row height in pixels for the windowed list (rows must not wrap). */
+  rowHeight?: number;
   className?: string;
 };
 
@@ -93,6 +116,7 @@ export function DataTable<T>({
   searchable = true,
   searchPlaceholder,
   searchText,
+  filters,
   toolbar,
   actions,
   bulkActions,
@@ -102,6 +126,7 @@ export function DataTable<T>({
   exportName,
   initialSort = null,
   paged = true,
+  rowHeight = 41,
   className,
 }: DataTableProps<T>) {
   const { tx } = useI18n();
@@ -117,6 +142,9 @@ export function DataTable<T>({
   }, [id]);
 
   const [query, setQuery] = useState("");
+  const [filterState, setFilterState] = useState<FilterState>({});
+  const filterByKey = useMemo(() => new Map((filters || []).map((filter) => [filter.key, filter])), [filters]);
+  const filtering = Object.values(filterState).some((chosen) => chosen.length > 0);
   const [offset, setOffset] = useState(0);
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const [columnsOpen, setColumnsOpen] = useState(false);
@@ -132,7 +160,8 @@ export function DataTable<T>({
       return value === null || value === undefined ? "" : String(value);
     }).join(" ");
   }, [columns, searchText]);
-  const filtered = useMemo(() => (query.trim() ? allRows.filter((row) => matchesQuery(textOf(row), query)) : [...allRows]), [allRows, query, textOf]);
+  const chosenRows = useMemo(() => applyFilters(allRows, filterState, (row, key) => filterByKey.get(key)?.value(row)), [allRows, filterState, filterByKey]);
+  const filtered = useMemo(() => (query.trim() ? chosenRows.filter((row) => matchesQuery(textOf(row), query)) : chosenRows), [chosenRows, query, textOf]);
   const sorted = useMemo(() => {
     const sortColumn = prefs.sort ? columnByKey.get(prefs.sort.key) : undefined;
     if (!sortColumn?.value) return filtered;
@@ -140,16 +169,22 @@ export function DataTable<T>({
   }, [filtered, prefs.sort, columnByKey]);
 
   // Back to the first page when the search changes; stay in range when rows go away.
-  useEffect(() => setOffset(0), [query]);
+  useEffect(() => setOffset(0), [query, filterState]);
   const pageSize = paged ? prefs.pageSize : Math.max(1, sorted.length);
   const start = offset >= sorted.length ? Math.max(0, Math.floor((sorted.length - 1) / pageSize) * pageSize) : offset;
-  const page = paged ? sorted.slice(start, start + pageSize) : sorted;
+  // A long unpaged list draws only the rows in view.
+  const [scroll, setScroll] = useState({ top: 0, height: 600 });
+  const windowed = !paged && sorted.length > VIRTUAL_THRESHOLD;
+  const slice = windowed ? virtualWindow(scroll.top, scroll.height, rowHeight, sorted.length) : null;
+  const page = paged ? sorted.slice(start, start + pageSize) : slice ? sorted.slice(slice.start, slice.end) : sorted;
+  const clearFilters = () => { setFilterState({}); setQuery(""); };
 
   // Selection only keeps rows that still exist.
   const keys = useMemo(() => allRows.map(rowKey), [allRows, rowKey]);
   useEffect(() => setSelected((current) => pruneSelection(current, keys)), [keys]);
   const selectedRows = useMemo(() => allRows.filter((row) => selected.has(rowKey(row))), [allRows, selected, rowKey]);
-  const pageKeys = page.map(rowKey);
+  // A windowed list has no pages: its header box selects every row.
+  const pageKeys = (windowed ? sorted : page).map(rowKey);
   const pageAllSelected = pageKeys.length > 0 && pageKeys.every((key) => selected.has(key));
   const pageSomeSelected = pageKeys.some((key) => selected.has(key));
   const clear = useCallback(() => setSelected(new Set()), []);
@@ -226,17 +261,36 @@ export function DataTable<T>({
   return (
     <div className={cn("space-y-3", className)} data-table={id}>
       <div className="flex flex-wrap items-center gap-2">
+        {filters?.map((filter) => {
+          // Counts follow the other filters, so they say what choosing gives.
+          const others = applyFilters(allRows, { ...filterState, [filter.key]: [] }, (row, key) => filterByKey.get(key)?.value(row));
+          const counts = filterCounts(others, filter.value);
+          const options = filter.options ?? [...counts.keys()].sort().map((value) => ({ value, label: value }));
+          const chosen = filterState[filter.key]?.[0] ?? "";
+          return (
+            <Select
+              key={filter.key}
+              aria-label={filter.label}
+              value={chosen}
+              onChange={(event) => setFilterState((current) => ({ ...current, [filter.key]: event.target.value ? [event.target.value] : [] }))}
+              className={cn("h-9 w-auto max-w-[12rem] bg-card", chosen && "border-primary/50")}
+            >
+              <option value="">{tx("全部{label}", "All {label}", { label: filter.label })}</option>
+              {options.map((option) => <option key={option.value} value={option.value}>{option.label} ({counts.get(option.value) ?? 0})</option>)}
+            </Select>
+          );
+        })}
         {toolbar}
         {searchable && (
           <label className="relative min-w-[12rem] flex-1 sm:max-w-xs">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <input
+            <Input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={(event) => { if (event.key === "Escape" && query) { event.stopPropagation(); setQuery(""); } }}
               placeholder={searchPlaceholder || tx("搜索", "Search")}
               aria-label={searchPlaceholder || tx("搜索", "Search")}
-              className="h-9 w-full rounded-md border border-input bg-card pl-9 pr-8 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="border-input bg-card pl-9 pr-8"
             />
             {query && <button type="button" aria-label={tx("清除搜索", "Clear search")} className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground" onClick={() => setQuery("")}><X className="h-3.5 w-3.5" /></button>}
           </label>
@@ -256,7 +310,7 @@ export function DataTable<T>({
                 const last = shown && visible.length <= 1;
                 return (
                   <label key={column.key} className={cn("flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent", last && "opacity-60")}>
-                    <input type="checkbox" checked={shown} disabled={last} onChange={() => update((current) => ({ ...current, hidden: shown ? [...current.hidden, column.key] : current.hidden.filter((key) => key !== column.key) }))} />
+                    <Checkbox checked={shown} disabled={last} onChange={() => update((current) => ({ ...current, hidden: shown ? [...current.hidden, column.key] : current.hidden.filter((key) => key !== column.key) }))} />
                     {column.header}
                   </label>
                 );
@@ -287,17 +341,19 @@ export function DataTable<T>({
         {sorted.length === 0 ? (
           <div className="rounded-lg border border-dashed py-8 text-center text-sm text-muted-foreground">
             {tx("没有符合条件的结果", "No matching rows")}
-            {query && <button type="button" className="ml-2 text-primary hover:underline" onClick={() => setQuery("")}>{tx("清除搜索", "Clear search")}</button>}
+            {(query || filtering) && <button type="button" className="ml-2 text-primary hover:underline" onClick={clearFilters}>{tx("清除筛选和搜索", "Clear filters and search")}</button>}
           </div>
         ) : (
-          <Table>
-            <TableHeader>
+          <Table wrapper={windowed ? {
+            className: "max-h-[70vh]",
+            onScroll: (event) => { const box = event.currentTarget; setScroll({ top: box.scrollTop, height: box.clientHeight }); },
+          } : undefined}>
+            <TableHeader className={windowed ? "sticky top-0 z-[1] bg-card" : undefined}>
               <TableRow>
                 {bulkActions && (
                   <TableHead className="w-10 px-3">
-                    <input
-                      type="checkbox"
-                      aria-label={tx("选择本页", "Select this page")}
+                    <Checkbox
+                      aria-label={windowed ? tx("全选", "Select all") : tx("选择本页", "Select this page")}
                       checked={pageAllSelected}
                       ref={(input) => { if (input) input.indeterminate = pageSomeSelected && !pageAllSelected; }}
                       onChange={togglePage}
@@ -338,6 +394,7 @@ export function DataTable<T>({
               </TableRow>
             </TableHeader>
             <TableBody>
+              {slice && slice.before > 0 && <tr aria-hidden style={{ height: slice.before }} />}
               {page.map((row) => {
                 const key = rowKey(row);
                 const checked = selected.has(key);
@@ -347,7 +404,8 @@ export function DataTable<T>({
                     tabIndex={onRowClick ? 0 : undefined}
                     aria-selected={bulkActions ? checked : undefined}
                     data-active={activeKey === key || undefined}
-                    className={cn(onRowClick && "cursor-pointer focus-visible:bg-accent/60 focus-visible:outline-none", activeKey === key && "bg-primary/5", checked && "bg-primary/5", rowClassName?.(row))}
+                    style={windowed ? { height: rowHeight } : undefined}
+                    className={cn(windowed && "whitespace-nowrap", onRowClick && "cursor-pointer focus-visible:bg-accent/60 focus-visible:outline-none", activeKey === key && "bg-primary/5", checked && "bg-primary/5", rowClassName?.(row))}
                     onClick={onRowClick ? (event) => {
                       // Clicks on the row's own buttons, links and inputs are theirs.
                       if ((event.target as HTMLElement).closest("a,button,input,select,textarea,label,[role=menuitem]")) return;
@@ -358,7 +416,7 @@ export function DataTable<T>({
                   >
                     {bulkActions && (
                       <TableCell className="w-10 px-3">
-                        <input type="checkbox" aria-label={tx("选择", "Select")} checked={checked} onChange={() => toggle(key)} />
+                        <Checkbox aria-label={tx("选择", "Select")} checked={checked} onChange={() => toggle(key)} />
                       </TableCell>
                     )}
                     {visible.map((column) => {
@@ -376,6 +434,7 @@ export function DataTable<T>({
                   </TableRow>
                 );
               })}
+              {slice && slice.after > 0 && <tr aria-hidden style={{ height: slice.after }} />}
             </TableBody>
           </Table>
         )}
@@ -384,9 +443,9 @@ export function DataTable<T>({
             {sorted.length > PAGE_SIZES[0] && (
               <label className="flex items-center gap-1.5 pt-3 text-xs text-muted-foreground">
                 {tx("每页", "Per page")}
-                <select value={prefs.pageSize} onChange={(event) => { const size = Number(event.target.value); update((current) => ({ ...current, pageSize: size })); setOffset(0); }} className="h-8 rounded-md border border-input bg-card px-2 text-xs">
+                <Select value={prefs.pageSize} onChange={(event) => { const size = Number(event.target.value); update((current) => ({ ...current, pageSize: size })); setOffset(0); }} className="h-8 w-auto bg-card text-xs">
                   {PAGE_SIZES.map((size) => <option key={size} value={size}>{size}</option>)}
-                </select>
+                </Select>
               </label>
             )}
             <Pager offset={start} limit={pageSize} total={sorted.length} onChange={setOffset} />

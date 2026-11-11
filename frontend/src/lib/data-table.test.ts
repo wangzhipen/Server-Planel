@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampWidth, compareValues, csvCell, csvFileName, defaultPrefs, matchesQuery, nextSort, pruneSelection, sanitizePrefs, sortRows, toCsv } from "./data-table";
+import { applyFilters, clampWidth, compareValues, csvCell, csvFileName, defaultPrefs, matchesQuery, nextSort, pruneSelection, sanitizePrefs, sortRows, toCsv, filterCounts, virtualWindow } from "./data-table";
 
 describe("sorting", () => {
   it("cycles ascending, descending, off", () => {
@@ -75,5 +75,45 @@ describe("selection", () => {
     const selected = new Set(["a", "b"]);
     expect([...pruneSelection(selected, ["a"])]).toEqual(["a"]);
     expect(pruneSelection(selected, ["a", "b", "c"])).toBe(selected);
+  });
+});
+
+describe("table filters", () => {
+  const rows = [
+    { name: "a", state: "running", tags: ["web", "prod"] },
+    { name: "b", state: "stopped", tags: ["db"] },
+    { name: "c", state: "running", tags: [] as string[] },
+  ];
+  const valueOf = (row: (typeof rows)[number], key: string) => (key === "state" ? row.state : row.tags);
+  it("keeps every row with no choice made", () => {
+    expect(applyFilters(rows, {}, valueOf)).toHaveLength(3);
+    expect(applyFilters(rows, { state: [] }, valueOf)).toHaveLength(3);
+  });
+  it("keeps rows matching any chosen value, and every filter", () => {
+    expect(applyFilters(rows, { state: ["running"] }, valueOf).map((row) => row.name)).toEqual(["a", "c"]);
+    expect(applyFilters(rows, { state: ["running", "stopped"] }, valueOf)).toHaveLength(3);
+    expect(applyFilters(rows, { state: ["running"], tags: ["prod"] }, valueOf).map((row) => row.name)).toEqual(["a"]);
+    expect(applyFilters(rows, { tags: ["nothing"] }, valueOf)).toEqual([]);
+  });
+  it("counts the rows for each value", () => {
+    expect(Object.fromEntries(filterCounts(rows, (row) => row.state))).toEqual({ running: 2, stopped: 1 });
+    expect(Object.fromEntries(filterCounts(rows, (row) => [...row.tags, ...row.tags]))).toEqual({ web: 1, prod: 1, db: 1 });
+  });
+});
+
+describe("virtual window", () => {
+  it("draws the visible rows plus the overscan", () => {
+    expect(virtualWindow(0, 400, 40, 1000, 5)).toEqual({ start: 0, end: 16, before: 0, after: 984 * 40 });
+    const middle = virtualWindow(4000, 400, 40, 1000, 5);
+    expect(middle.start).toBe(95);
+    expect(middle.end).toBe(116);
+    expect(middle.before + (middle.end - middle.start) * 40 + middle.after).toBe(40000);
+  });
+  it("stays in range at the end and for odd input", () => {
+    const end = virtualWindow(1_000_000, 400, 40, 100, 5);
+    expect(end.end).toBe(100);
+    expect(end.start).toBeLessThan(100);
+    expect(virtualWindow(0, 400, 40, 0)).toEqual({ start: 0, end: 0, before: 0, after: 0 });
+    expect(virtualWindow(-50, -1, 40, 10, 0)).toMatchObject({ start: 0 });
   });
 });

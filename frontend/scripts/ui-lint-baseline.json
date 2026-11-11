@@ -27,14 +27,11 @@
   "native-control": 3,
   "font-size": 2
  },
- "components/confirm-dialog.tsx": {
-  "native-control": 1
- },
  "components/connection-banner.tsx": {
   "native-control": 1
  },
  "components/data-table.tsx": {
-  "native-control": 10
+  "native-control": 5
  },
  "components/directory-picker.tsx": {
   "native-control": 7
