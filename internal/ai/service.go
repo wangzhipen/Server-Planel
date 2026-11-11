@@ -99,6 +99,7 @@ type Service struct {
 	memory           *MemoryStore
 	summary          *SummaryStore
 	hostPolicy       hostPolicyCache
+	privacy          privacyCache
 	mcp              MCPBridge
 	inspection       *InspectionEngine
 	local            LocalToolset

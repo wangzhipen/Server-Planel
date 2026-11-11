@@ -34,15 +34,16 @@ func isAnthropicEndpoint(raw string) bool {
 // Anthropic adapter when the base URL points at the native API.
 func (s *Service) providerClientFor(baseURL string) *http.Client {
 	client := s.providerClient()
-	if !isAnthropicEndpoint(baseURL) {
-		return client
-	}
 	wrapped := *client
 	inner := client.Transport
 	if inner == nil {
 		inner = http.DefaultTransport
 	}
-	wrapped.Transport = anthropicTransport{inner: inner}
+	if isAnthropicEndpoint(baseURL) {
+		inner = anthropicTransport{inner: inner}
+	}
+	// Every request to the model is masked first (see privacy.go).
+	wrapped.Transport = redactTransport{inner: inner, privacy: s.currentPrivacy}
 	return &wrapped
 }
 

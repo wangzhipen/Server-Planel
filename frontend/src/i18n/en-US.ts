@@ -609,7 +609,7 @@ export const enUS: TranslationTree = {
     server: "The server is temporarily unavailable.",
     hostOffline: "The host is offline. Check the host connection.",
     agent: "The host connection is unavailable. Check its status.",
-    ai: "The AI service is unavailable. Check the service configuration.",
+    ai: "No AI model is available right now. If none is set up, open the AI assistant and choose Set up a model; if one is, use Test connection there to see why.",
     providerAuth: "AI service authentication failed. Check the API key.",
     providerQuota: "The AI service quota is unavailable. Check the account balance.",
     providerModel: "The selected model is unavailable. Check the model name.",

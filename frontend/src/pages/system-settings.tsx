@@ -4,6 +4,7 @@ import { ArchiveRestore, Bell, Bot, CheckCircle2, Download, Loader2, Lock, Plus,
 import { v8Api, selectAIProvider } from "@/api/v8";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
+import { AIPrivacyCard } from "./ai-privacy";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -87,6 +88,7 @@ export function AISection({ isAdmin }: { isAdmin: boolean }) {
           </div>}
         </CardContent>
       </Card>
+      {isAdmin && <AIPrivacyCard />}
       {isAdmin && <Card>
         <CardHeader>
           <CardTitle>{tx("最近 30 天用量", "Usage, last 30 days")}</CardTitle>

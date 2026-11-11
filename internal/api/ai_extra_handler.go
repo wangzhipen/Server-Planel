@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"errors"
+	"fmt"
 	"mime"
 	"net/http"
 	"sort"
@@ -50,6 +51,8 @@ func RegisterAIExtraRoutes(group *gin.RouterGroup, h *AIExtraHandler) {
 	group.PUT(generated.GinPath("ai.host.policy.update"), h.SaveHostPolicy)
 	group.GET(generated.GinPath("ai.fallback"), h.Fallback)
 	group.PUT(generated.GinPath("ai.fallback.update"), h.SaveFallback)
+	group.GET(generated.GinPath("ai.privacy"), h.Privacy)
+	group.PUT(generated.GinPath("ai.privacy.update"), h.SavePrivacy)
 	group.GET(generated.GinPath("ai.tasks"), h.ScheduledTasks)
 	group.PUT(generated.GinPath("ai.tasks.update"), h.SaveScheduledTasks)
 	group.POST(generated.GinPath("ai.task.run"), h.RunScheduledTask)
@@ -772,6 +775,36 @@ func (h *AIExtraHandler) SaveFallback(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "fallback": saved})
+}
+
+// Privacy is what the panel masks before anything goes to the model.
+func (h *AIExtraHandler) Privacy(c *gin.Context) {
+	if _, ok := h.admin(c); !ok {
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "privacy": h.Core.Privacy(c.Request.Context()).View()})
+}
+
+func (h *AIExtraHandler) SavePrivacy(c *gin.Context) {
+	principal, ok := h.admin(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		Redact        *bool `json:"redact"`
+		MaskAddresses bool  `json:"maskAddresses"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil || input.Redact == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "redact must be true or false"})
+		return
+	}
+	saved, err := h.Core.SetPrivacy(c.Request.Context(), core.PrivacyView{Redact: *input.Redact, MaskAddresses: input.MaskAddresses})
+	h.record(c, principal, "ai.privacy.update", fmt.Sprintf("redact=%t maskAddresses=%t", *input.Redact, input.MaskAddresses), err)
+	if err != nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "could not save the privacy setting"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "privacy": saved})
 }
 
 func (h *AIExtraHandler) ScheduledTasks(c *gin.Context) {

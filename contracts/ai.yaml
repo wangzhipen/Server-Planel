@@ -261,6 +261,17 @@ routes:
     request: V8AIFallbackInput
     response: V8AIFallback
     permission: admin
+  - name: ai.privacy
+    method: GET
+    path: /api/v8/ai/privacy
+    response: V8AIPrivacy
+    permission: admin
+  - name: ai.privacy.update
+    method: PUT
+    path: /api/v8/ai/privacy
+    request: V8AIPrivacyInput
+    response: V8AIPrivacy
+    permission: admin
   - name: ai.tasks
     method: GET
     path: /api/v8/ai/tasks
@@ -632,6 +643,14 @@ schema:
     fields:
       providerId: string
       model: string
+  V8AIPrivacy:
+    fields:
+      success: boolean
+      privacy: V8AIPrivacyInput
+  V8AIPrivacyInput:
+    fields:
+      redact: boolean
+      maskAddresses: boolean
   V8AITasks:
     fields:
       success: boolean
