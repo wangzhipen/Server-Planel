@@ -56,8 +56,8 @@ type Info struct {
 	Names       []string  `json:"names"`
 	NotAfter    time.Time `json:"notAfter"`
 	Fingerprint string    `json:"fingerprint"` // SHA-256 of the certificate, hex with colons
-	SelfSigned  bool      `json:"selfSigned"`
-	PEM         string    `json:"pem"` // public certificate chain
+	SelfSigned  bool      `json:"selfSigned"`  // not trusted by browsers: self-signed, or made by the panel or its installer
+	PEM         string    `json:"pem"`         // public certificate chain
 }
 
 // Manager loads and serves the panel certificate.
@@ -203,7 +203,11 @@ func describe(pair tls.Certificate, source string) (Info, error) {
 	for _, der := range pair.Certificate {
 		_ = pem.Encode(&chain, &pem.Block{Type: "CERTIFICATE", Bytes: der})
 	}
-	selfSigned := leaf.Subject.String() == leaf.Issuer.String() && leaf.CheckSignatureFrom(leaf) == nil
+	// The panel's own certificates (the installation one, signed by the
+	// installer's private CA, and the generated one) are never trusted by
+	// browsers, whatever the shape of their chain: count them as self-signed
+	// so they get no HSTS and the settings page explains the warning.
+	selfSigned := source != "custom" || (leaf.Subject.String() == leaf.Issuer.String() && leaf.CheckSignatureFrom(leaf) == nil)
 	return Info{Source: source, Subject: leaf.Subject.CommonName, Names: names, NotAfter: leaf.NotAfter, Fingerprint: strings.Join(parts, ":"), SelfSigned: selfSigned, PEM: chain.String()}, nil
 }
 

@@ -141,3 +141,68 @@ func domainCertificate(t *testing.T, name string) (string, string) {
 	keyDER, _ := x509.MarshalECPrivateKey(key)
 	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})), string(pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}))
 }
+
+// caSignedPair returns a leaf for name signed by a fresh private CA, with the
+// CA in the chain, like the installer's certificate.
+func caSignedPair(t *testing.T, name string) (string, string) {
+	t.Helper()
+	caKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	caTemplate := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "Server Panel CA"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
+	caDER, err := x509.CreateCertificate(rand.Reader, caTemplate, caTemplate, &caKey.PublicKey, caKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ca, _ := x509.ParseCertificate(caDER)
+	leafKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	leafTemplate := &x509.Certificate{SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: name}, DNSNames: []string{name}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour), ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+	leafDER, err := x509.CreateCertificate(rand.Reader, leafTemplate, ca, &leafKey.PublicKey, caKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyDER, _ := x509.MarshalECPrivateKey(leafKey)
+	chain := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: leafDER})) + string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER}))
+	return chain, string(pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}))
+}
+
+// The installer's certificate is signed by its own CA, so it is not
+// self-signed in form, but no browser trusts it: it must never get HSTS,
+// which would take away the browser's "continue anyway".
+func TestInstallationCertificateGetsNoHSTS(t *testing.T) {
+	dir := t.TempDir()
+	certPEM, keyPEM := caSignedPair(t, "panel.example")
+	if err := os.WriteFile(filepath.Join(dir, "panel.crt"), []byte(certPEM), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "panel.key"), []byte(keyPEM), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m, err := New(dir, 8443)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info := m.Info(); info.Source != "installation" || !info.SelfSigned {
+		t.Fatalf("installation certificate: %+v", info)
+	}
+	_ = m.SaveSettings(Settings{RedirectBrowsers: true})
+	hsts := func() string {
+		request := httptest.NewRequest("GET", "https://panel.example:8443/", nil)
+		request.TLS = &tls.ConnectionState{}
+		recorder := httptest.NewRecorder()
+		m.Strict(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})).ServeHTTP(recorder, request)
+		return recorder.Header().Get("Strict-Transport-Security")
+	}
+	if got := hsts(); got != "" {
+		t.Fatalf("HSTS with the installation certificate: %q", got)
+	}
+	// The same CA-signed chain uploaded by an administrator is taken at its
+	// word: their browsers may trust their own CA.
+	if _, err := m.SetCustom(certPEM, keyPEM); err != nil {
+		t.Fatal(err)
+	}
+	if info := m.Info(); info.Source != "custom" || info.SelfSigned {
+		t.Fatalf("custom certificate: %+v", info)
+	}
+	if got := hsts(); got == "" {
+		t.Fatal("no HSTS with an administrator's certificate")
+	}
+}
