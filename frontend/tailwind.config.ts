@@ -9,6 +9,20 @@ export default {
       fontFamily: {
         mono: ['"JetBrains Mono"', '"Cascadia Mono"', '"Cascadia Code"', "Consolas", '"Sarasa Mono SC"', '"Microsoft YaHei UI"', '"Microsoft YaHei"', '"PingFang SC"', "ui-monospace", "SFMono-Regular", "Menlo", "monospace"],
       },
+      // The five text sizes of the type scale (styles/index.css, docs/ui-tokens.md).
+      fontSize: {
+        caption: ["var(--text-caption)", { lineHeight: "1rem" }],
+        "body-sm": ["var(--text-body-sm)", { lineHeight: "1.25rem" }],
+        body: ["var(--text-body)", { lineHeight: "1.25rem" }],
+        title: ["var(--text-title)", { lineHeight: "1.5rem" }],
+        heading: ["var(--text-heading)", { lineHeight: "1.75rem" }],
+      },
+      // Layout spaces that follow the density setting.
+      spacing: {
+        page: "var(--page-gap)",
+        card: "var(--card-pad)",
+        control: "var(--control-h)",
+      },
       colors: {
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",
@@ -31,6 +45,7 @@ export default {
         success: "hsl(var(--success))",
         warning: "hsl(var(--warning))",
         info: "hsl(var(--info))",
+        code: { DEFAULT: "var(--code-bg)", foreground: "var(--code-fg)", muted: "var(--code-muted)", error: "var(--code-error)" },
         rail: {
           DEFAULT: "hsl(var(--rail))",
           foreground: "hsl(var(--rail-foreground))",

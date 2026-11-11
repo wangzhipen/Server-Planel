@@ -1,5 +1,6 @@
 import { formatRate, formatTimestamp } from "@/lib/formatters";
 import { localize } from "@/i18n";
+import { metricColor } from "@/lib/chart-colors";
 
 type TrendPoint = Record<string, unknown>;
 
@@ -11,11 +12,11 @@ type Series = {
 };
 
 const series: Series[] = [
-  { key: "cpu", label: "CPU", color: "#5b7f6a", formatter: (value) => `${value.toFixed(1)}%` },
-  { key: "memory", label: "Memory", color: "#6b8cae", formatter: (value) => `${value.toFixed(1)}%` },
-  { key: "disk", label: "Disk", color: "#c08a4a", formatter: (value) => `${value.toFixed(1)}%` },
-  { key: "network_receive", label: "RX", color: "#8a9a5b", formatter: (value) => formatRate(value) },
-  { key: "network_transmit", label: "TX", color: "#7a9a8a", formatter: (value) => formatRate(value) },
+  { key: "cpu", label: "CPU", color: metricColor.cpu, formatter: (value) => `${value.toFixed(1)}%` },
+  { key: "memory", label: "Memory", color: metricColor.memory, formatter: (value) => `${value.toFixed(1)}%` },
+  { key: "disk", label: "Disk", color: metricColor.diskRead, formatter: (value) => `${value.toFixed(1)}%` },
+  { key: "network_receive", label: "RX", color: metricColor.netRx, formatter: (value) => formatRate(value) },
+  { key: "network_transmit", label: "TX", color: metricColor.netTx, formatter: (value) => formatRate(value) },
 ];
 
 function groupedRows(points: TrendPoint[]) {

@@ -88,12 +88,12 @@ export function K8sLogs({ cluster, namespace, pod, containers, initialContainer,
         <a href={download} className="inline-flex h-8 items-center gap-1 rounded-md px-2 hover:bg-muted" download><Download className="h-4 w-4" />{localize("下载", "Download")}</a>
       </div>
       <div ref={box} onScroll={(event) => { const el = event.currentTarget; pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}
-        className="h-[55vh] overflow-auto rounded-lg bg-[#0d1117] p-3 font-mono text-[11.5px] leading-5 text-[#c9d1d9]">
+        className="h-[55vh] overflow-auto rounded-lg bg-code p-3 font-mono text-[11.5px] leading-5 text-code-foreground">
         {shown.map((line, index) => <div key={index} className="whitespace-pre-wrap break-all">{line || " "}</div>)}
-        {state.status === "loading" && <p className="text-[#8b949e]">{localize("正在连接…", "Connecting…")}</p>}
-        {state.status === "live" && shown.length === 0 && <p className="text-[#8b949e]">{follow && !previous ? localize("已连接，容器暂时没有输出日志，有新内容会自动显示。", "Connected; the container has not logged anything yet. New lines appear here.") : localize("没有日志", "No log lines")}</p>}
-        {state.status === "error" && <p className="text-[#f85149]">{state.message}</p>}
-        {state.status === "ended" && <p className="text-[#8b949e]">{localize("—— 日志结束 ——", "— end of log —")}</p>}
+        {state.status === "loading" && <p className="text-code-muted">{localize("正在连接…", "Connecting…")}</p>}
+        {state.status === "live" && shown.length === 0 && <p className="text-code-muted">{follow && !previous ? localize("已连接，容器暂时没有输出日志，有新内容会自动显示。", "Connected; the container has not logged anything yet. New lines appear here.") : localize("没有日志", "No log lines")}</p>}
+        {state.status === "error" && <p className="text-code-error">{state.message}</p>}
+        {state.status === "ended" && <p className="text-code-muted">{localize("—— 日志结束 ——", "— end of log —")}</p>}
       </div>
       <p className="text-xs text-muted-foreground">
         {paused ? localize("已暂停显示（仍在接收）", "Display paused (still receiving)") : ""}
@@ -219,10 +219,10 @@ export function K8sMergedLogs({ cluster, namespace, pods, containers }: { cluste
         <input className={cn(control, "min-w-[8rem] flex-1")} value={filter} onChange={(event) => setFilter(event.target.value)} placeholder={localize("在所有 Pod 里搜索", "Search all pods")} />
         <Button size="sm" variant="ghost" disabled={loading} onClick={() => setRound((value) => value + 1)}>{localize("刷新", "Refresh")}</Button>
       </div>
-      <div className="h-[55vh] overflow-auto rounded-lg bg-[#0d1117] p-3 font-mono text-[11.5px] leading-5 text-[#c9d1d9]">
-        {shown.map((line, index) => <div key={index} className="whitespace-pre-wrap break-all"><span className={cn("mr-2", color(line.pod))}>{line.pod}</span>{line.time ? <span className="mr-2 text-[#8b949e]">{line.time.replace("T", " ").replace(/\.\d+/, "").replace("Z", "")}</span> : null}{line.text || " "}</div>)}
-        {loading && <p className="text-[#8b949e]">{localize("正在读取各 Pod 的日志…", "Reading each pod's log…")}</p>}
-        {!loading && !shown.length && <p className="text-[#8b949e]">{filter ? localize("没有匹配的行", "No matching lines") : localize("没有日志", "No log lines")}</p>}
+      <div className="h-[55vh] overflow-auto rounded-lg bg-code p-3 font-mono text-[11.5px] leading-5 text-code-foreground">
+        {shown.map((line, index) => <div key={index} className="whitespace-pre-wrap break-all"><span className={cn("mr-2", color(line.pod))}>{line.pod}</span>{line.time ? <span className="mr-2 text-code-muted">{line.time.replace("T", " ").replace(/\.\d+/, "").replace("Z", "")}</span> : null}{line.text || " "}</div>)}
+        {loading && <p className="text-code-muted">{localize("正在读取各 Pod 的日志…", "Reading each pod's log…")}</p>}
+        {!loading && !shown.length && <p className="text-code-muted">{filter ? localize("没有匹配的行", "No matching lines") : localize("没有日志", "No log lines")}</p>}
       </div>
       <p className="text-xs text-muted-foreground">
         {localize("按时间合并了 {n} 个 Pod 的日志。", "Merged by time from {n} pods.", { n: shownPods.length - failed.length })}

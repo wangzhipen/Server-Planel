@@ -9,6 +9,7 @@ import { useToast } from "@/components/ui/toast";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { cn } from "@/lib/utils";
+import { seriesColor } from "@/lib/chart-colors";
 
 type UsageDay = { day: string; requests: number; tokens: number; failures: number; estimated: number };
 export type UsageModel = { providerId: string; model: string; requests: number; tokens: number; failures: number; monthTokens: number; monthCost?: number; days: number[] };
@@ -16,7 +17,7 @@ export type ModelPrice = { providerId: string; model: string; input: number; out
 export type Usage = { budget: { monthlyTokens: number; warnPercent: number; currency?: string; prices?: ModelPrice[] }; monthCost?: number; currency?: string; unpricedModels?: number; monthTokens: number; monthCachedTokens?: number; requests: number; failures: number; days: UsageDay[]; models: UsageModel[] };
 
 // One colour per model, in ranking order; the rest share the last one.
-const palette = ["hsl(var(--primary))", "#f59e0b", "#10b981", "#8b5cf6", "#ef4444", "#06b6d4", "#ec4899", "#84cc16", "#64748b"];
+const palette = ["hsl(var(--primary))", ...Array.from({ length: 7 }, (_, index) => seriesColor(index + 1)), "hsl(var(--muted-foreground))"];
 
 export function formatTokens(value: number) {
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(2)}M`;

@@ -202,7 +202,7 @@ export function AppearancePreferences() {
         </div>
         <div className="grid gap-4 md:grid-cols-2">
           <Segmented label={tx("文字大小", "Text size")} value={prefs.fontScale} onChange={(value) => update({ fontScale: value })} options={[["sm", tx("小", "Small")], ["md", tx("标准", "Standard")], ["lg", tx("大", "Large")]]} />
-          <Segmented label={tx("界面密度", "Density")} value={prefs.density} onChange={(value) => update({ density: value })} options={[["comfortable", tx("舒适", "Comfortable")], ["compact", tx("紧凑", "Compact")]]} />
+          <Segmented label={tx("界面密度", "Density")} value={prefs.density} onChange={(value) => update({ density: value })} options={[["compact", tx("紧凑", "Compact")], ["comfortable", tx("舒适", "Comfortable")], ["spacious", tx("宽松", "Spacious")]]} />
         </div>
         <div className="space-y-2 text-sm">
           <span className="text-muted-foreground">{tx("AI 回答样式", "AI answer style")}</span>

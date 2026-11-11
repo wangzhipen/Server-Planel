@@ -20,7 +20,7 @@ export type Preferences = {
   /** How AI answers are set off from the page. */
   aiAnswer: AIAnswerStyle;
   fontScale: "sm" | "md" | "lg";
-  density: "comfortable" | "compact";
+  density: "comfortable" | "compact" | "spacious";
   reduceMotion: boolean;
   landing: string;
   hour12: boolean;
@@ -236,7 +236,7 @@ export function loadPreferences(): Preferences {
     if (typeof merged.photoDark !== "string" || (merged.photoDark && !photoURL(merged.photoDark))) merged.photoDark = "";
     if (!(merged.aiAnswer in aiAnswerStyles)) merged.aiAnswer = "tinted";
     if (!["sm", "md", "lg"].includes(merged.fontScale)) merged.fontScale = "md";
-    if (!["comfortable", "compact"].includes(merged.density)) merged.density = "comfortable";
+    if (!["comfortable", "compact", "spacious"].includes(merged.density)) merged.density = "comfortable";
     merged.idleLogoutMinutes = Math.max(0, Math.min(1440, Math.round(Number(merged.idleLogoutMinutes) || 0)));
     if (!clock.test(merged.quietStart)) merged.quietStart = defaultPreferences.quietStart;
     if (!clock.test(merged.quietEnd)) merged.quietEnd = defaultPreferences.quietEnd;
@@ -323,6 +323,7 @@ export function applyPreferences(value: Preferences = loadPreferences()) {
   style.textContent = rules.join("\n");
   root.style.fontSize = value.fontScale === "sm" ? "15px" : value.fontScale === "lg" ? "17.5px" : "";
   root.classList.toggle("density-compact", value.density === "compact");
+  root.classList.toggle("density-spacious", value.density === "spacious");
   root.classList.toggle("reduce-motion", value.reduceMotion);
 }
 

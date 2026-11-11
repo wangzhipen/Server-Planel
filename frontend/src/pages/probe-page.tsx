@@ -23,6 +23,7 @@ import { ChinaQuality } from "./probe-china";
 import { LoadFailed } from "@/components/load-failed";
 import { SLAReportView } from "./probe-api";
 import { BatchAdd, MaintenanceEditor, NodeStatsTable, StatusPages, windowText, type NodeStat, type Window } from "./probe-extras";
+import { seriesColor } from "@/lib/chart-colors";
 
 export { kindLabel, resultFacts, type ProbeResult, type ProbeSpec } from "./probe-parts";
 
@@ -33,8 +34,6 @@ type Incident = { id: string; checkId: string; kind: string; startedAt: string; 
 type Hourly = { node: string; hour: string; total: number; ok: number; avgMs: number; maxMs: number };
 type Detail = ProbeCheck & { range: string; results?: ProbeResult[]; hourly?: Hourly[]; latest: ProbeResult[]; incidents: Incident[]; nodeStats?: NodeStat[] };
 type Channel = { id: string; name: string; type: string; enabled: boolean; events?: string[] };
-
-const SERIES = ["var(--chart-1, #3b82f6)", "var(--chart-2, #10b981)", "var(--chart-3, #f59e0b)", "var(--chart-4, #8b5cf6)", "var(--chart-5, #ef4444)", "#0ea5e9", "#84cc16", "#ec4899"];
 
 function stateBadge(check: ProbeCheck, tx: Tx) {
   if (!check.enabled) return <Badge variant="secondary">{tx("已停用", "Paused")}</Badge>;
@@ -217,13 +216,13 @@ export function LatencyChart({ series, names }: { series: Record<string, Array<{
         {[0, 0.5, 1].map((f) => <g key={f}><line x1={pad} x2={width - 8} y1={y(vmax * f)} y2={y(vmax * f)} stroke="currentColor" className="text-border" strokeDasharray="3 3" /><text x={pad - 4} y={y(vmax * f) + 4} textAnchor="end" className="fill-muted-foreground text-[10px]">{fmtMs(vmax * f)}</text></g>)}
         {keys.map((key, index) => {
           const line = series[key].filter((p) => p.ok).map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join(" ");
-          return <g key={key}><path d={line} fill="none" stroke={SERIES[index % SERIES.length]} strokeWidth={1.5} />{series[key].filter((p) => !p.ok).map((p, i) => <line key={i} x1={x(p.t)} x2={x(p.t)} y1={y(vmax)} y2={y(0)} stroke="var(--destructive, #ef4444)" strokeOpacity={0.35} />)}</g>;
+          return <g key={key}><path d={line} fill="none" stroke={seriesColor(index)} strokeWidth={1.5} />{series[key].filter((p) => !p.ok).map((p, i) => <line key={i} x1={x(p.t)} x2={x(p.t)} y1={y(vmax)} y2={y(0)} stroke="var(--destructive, #ef4444)" strokeOpacity={0.35} />)}</g>;
         })}
         <text x={pad} y={height - 4} className="fill-muted-foreground text-[10px]">{new Date(t0).toLocaleString(uiLocale())}</text>
         <text x={width - 8} y={height - 4} textAnchor="end" className="fill-muted-foreground text-[10px]">{new Date(t1).toLocaleString(uiLocale())}</text>
       </svg>
       <div className="flex flex-wrap gap-3 text-xs text-muted-foreground">
-        {keys.map((key, index) => <span key={key} className="flex items-center gap-1.5"><span className="h-2 w-3 rounded-sm" style={{ background: SERIES[index % SERIES.length] }} />{names[key] || key}</span>)}
+        {keys.map((key, index) => <span key={key} className="flex items-center gap-1.5"><span className="h-2 w-3 rounded-sm" style={{ background: seriesColor(index) }} />{names[key] || key}</span>)}
         <span className="flex items-center gap-1.5"><span className="h-3 w-0.5 bg-destructive/50" />{tx("失败", "Failed")}</span>
       </div>
     </div>

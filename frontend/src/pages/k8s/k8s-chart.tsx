@@ -3,10 +3,9 @@ import { useMemo, useRef, useState } from "react";
 
 import { localize } from "@/i18n";
 import { formatBytes, formatCores } from "./k8s-format";
+import { seriesColor } from "@/lib/chart-colors";
 
 export type Series = { name: string; points: Array<[number, number]> };
-
-const palette = ["#2563eb", "#16a34a", "#d97706", "#dc2626", "#7c3aed", "#0891b2", "#db2777", "#65a30d", "#ea580c", "#4f46e5"];
 
 export function formatValue(value: number, unit: string) {
   if (!Number.isFinite(value)) return "—";
@@ -72,7 +71,7 @@ export function K8sChart({ title, unit, series, error }: { title: string; unit: 
             <text x={pad.left} y={height - 6} className="fill-muted-foreground text-[10px]">{timeLabel(minX, maxX - minX)}</text>
             <text x={width - pad.right} y={height - 6} textAnchor="end" className="fill-muted-foreground text-[10px]">{timeLabel(maxX, maxX - minX)}</text>
             {shown.map((item, index) => (
-              <polyline key={item.name} fill="none" stroke={palette[index % palette.length]} strokeWidth={1.5}
+              <polyline key={item.name} fill="none" stroke={seriesColor(index)} strokeWidth={1.5}
                 points={item.points.map(([x, y]) => `${sx(x).toFixed(1)},${sy(y).toFixed(1)}`).join(" ")} />
             ))}
             {hover !== null && <line x1={sx(hover)} x2={sx(hover)} y1={pad.top} y2={height - pad.bottom} stroke="currentColor" className="text-muted-foreground" />}
@@ -84,7 +83,7 @@ export function K8sChart({ title, unit, series, error }: { title: string; unit: 
                 const value = at(item, hover);
                 return value === undefined ? null : (
                   <p key={item.name} className="flex items-center gap-1.5">
-                    <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: palette[index % palette.length] }} />
+                    <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: seriesColor(index) }} />
                     <span className="max-w-[12rem] truncate">{item.name}</span>
                     <span className="ml-auto pl-2 tabular-nums">{formatValue(value, unit)}</span>
                   </p>
@@ -93,7 +92,7 @@ export function K8sChart({ title, unit, series, error }: { title: string; unit: 
             </div>
           )}
           <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground">
-            {shown.map((item, index) => <span key={item.name} className="flex items-center gap-1"><span className="h-2 w-2 rounded-full" style={{ background: palette[index % palette.length] }} />{item.name}</span>)}
+            {shown.map((item, index) => <span key={item.name} className="flex items-center gap-1"><span className="h-2 w-2 rounded-full" style={{ background: seriesColor(index) }} />{item.name}</span>)}
             {series.length > 10 && <span>{localize("另有 {n} 条未显示", "+{n} more", { n: series.length - 10 })}</span>}
           </div>
         </div>

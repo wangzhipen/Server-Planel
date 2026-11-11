@@ -48,6 +48,41 @@
   --series-6: #008300;
   --series-7: #6250d6;
   --series-8: #e34948;
+  /* Type scale (rem, so Appearance → text size scales it): 12/13/14/16/20 px. */
+  --text-caption: 0.75rem;
+  --text-body-sm: 0.8125rem;
+  --text-body: 0.875rem;
+  --text-title: 1rem;
+  --text-heading: 1.25rem;
+  /* Spacing ladder (4 px steps) and the density-dependent layout spaces. */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --page-gap: var(--space-6);
+  --card-pad: var(--space-4);
+  --control-h: 2.5rem;
+  /* Metric colours: the same metric has the same colour on every chart. */
+  --chart-cpu: #5b7f6a;
+  --chart-memory: #6b8cae;
+  --chart-iowait: #c9a24a;
+  --chart-disk-read: #c08a4a;
+  --chart-disk-write: #c46a5a;
+  --chart-net-rx: #8a9a5b;
+  --chart-net-tx: #7a9a8a;
+  --chart-load: #b8708f;
+  /* Gauge and bar tones for healthy, warning and critical values. */
+  --tone-ok: #8a9a5b;
+  --tone-warn: #c9a24a;
+  --tone-danger: #c46a5a;
+  /* Log and console surfaces stay dark in both themes. */
+  --code-bg: #0d1117;
+  --code-fg: #c9d1d9;
+  --code-muted: #8b949e;
+  --code-error: #f85149;
 }
 
 .dark {
@@ -60,6 +95,17 @@
   --series-6: #008300;
   --series-7: #9085e9;
   --series-8: #e66767;
+  --chart-cpu: #7fa48d;
+  --chart-memory: #8aa9c9;
+  --chart-iowait: #d6b263;
+  --chart-disk-read: #d19d5f;
+  --chart-disk-write: #d6806f;
+  --chart-net-rx: #a3b371;
+  --chart-net-tx: #94b3a3;
+  --chart-load: #cc8aa6;
+  --tone-ok: #a3b371;
+  --tone-warn: #d6b263;
+  --tone-danger: #d6806f;
   --background: 40 6% 10%;
   --foreground: 40 12% 88%;
   --card: 40 6% 13%;
@@ -671,7 +717,16 @@ html[data-backdrop-kind="glass"] [data-slot="card"] { border-color: hsl(var(--fo
   .mobile-page h1, .mobile-page .text-2xl { font-size: 1.25rem; line-height: 1.75rem; }
 }
 
-/* Settings → Appearance: compact layout and reduced motion. */
+/* Settings → Appearance: three densities (compact, comfortable, spacious) and reduced motion. */
+.density-compact { --page-gap: var(--space-4); --card-pad: var(--space-3); --control-h: 2.25rem; }
+.density-spacious { --page-gap: var(--space-8); --card-pad: var(--space-5); --control-h: 2.75rem; }
+.density-spacious .p-4 { padding: 1.25rem; }
+.density-spacious .space-y-6 > :not([hidden]) ~ :not([hidden]) { margin-top: 2rem; }
+.density-spacious .space-y-4 > :not([hidden]) ~ :not([hidden]) { margin-top: 1.25rem; }
+.density-spacious .gap-6 { gap: 2rem; }
+.density-spacious .gap-4 { gap: 1.25rem; }
+.density-spacious .h-10 { height: 2.75rem; }
+.density-spacious .py-2 { padding-top: 0.625rem; padding-bottom: 0.625rem; }
 .density-compact .p-4 { padding: 0.75rem; }
 .density-compact .pt-0 { padding-top: 0; }
 .density-compact .space-y-6 > :not([hidden]) ~ :not([hidden]) { margin-top: 1rem; }

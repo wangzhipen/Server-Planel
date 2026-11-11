@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type Pointe
 import { formatBytes, formatRate, formatTimestamp } from "@/lib/formatters";
 import { useI18n } from "@/i18n";
 import { downloadCsv, downloadPng, unusualStretches } from "@/lib/chart-export";
+import { seriesColor } from "@/lib/chart-colors";
 
 export type PanelUnit = "percent" | "bytes" | "bytesPerSecond" | "perSecond" | "count" | "ms";
 export interface ChartSeries { name: string; nameZh: string; negate?: boolean; points: number[][] }
@@ -136,7 +137,7 @@ function areaPath(values: Cell[], lower: Cell[] | null, x: (at: number) => numbe
 }
 
 // Past the eight hues a color repeats with a dashed line, never a made-up hue.
-const seriesColor = (index: number) => `var(--series-${index % 8 + 1})`;
+
 const seriesDash = (index: number) => index >= 8 ? "5 3" : undefined;
 
 // The hovered moment is shared by every chart on the board, outside React state
