@@ -8,7 +8,7 @@ class MatrixEvidenceTests(unittest.TestCase):
  @classmethod
  def setUpClass(cls):
   root=Path(__file__).resolve().parents[2]
-  with (root/'docs/product-maturity-matrix-2026-10-09.csv').open(encoding='utf-8-sig',newline='') as f:cls.rows=list(csv.DictReader(f))
+  with (root/'docs/archive/product-maturity-matrix-2026-10-09.csv').open(encoding='utf-8-sig',newline='') as f:cls.rows=list(csv.DictReader(f))
  def test_delivered_rows_are_structurally_valid(self):
   self.assertEqual(validate_rows(self.rows),[])
  def test_duplicate_id_is_rejected(self):

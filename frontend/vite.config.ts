@@ -123,10 +123,13 @@ export default defineConfig(({ mode }) => {
     resolve: {
       alias: {
         "@": path.resolve(__dirname, "src"),
+        // The user manual (docs/manual) is bundled for the in-page help.
+        "@docs": path.resolve(__dirname, "../docs"),
       },
     },
     server: {
       port: 5173,
+      fs: { allow: [__dirname, path.resolve(__dirname, "../docs/manual")] },
       proxy: {
         "/api": backendUrl,
         // The Panel's existing session form is server-rendered. Proxy it during

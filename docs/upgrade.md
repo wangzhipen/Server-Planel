@@ -1,55 +1,69 @@
-# Upgrade & Rollback (v4.0.0)
+# 升级与回滚
 
-Upgrades are release-based and preserve the database, `/etc/server-panel.env`,
-and Agent identities. A failed upgrade rolls back automatically.
+升级不会动业务数据：数据库、`/etc/server-panel.env` 和 Agent 的身份都保持原样。每次升级前自动备份数据库；新版本健康检查不通过会自动回到旧版本。
 
-## Layout
+## 方式一：在面板里一键升级（推荐）
 
-```
-/opt/server-panel/
-├── current -> releases/v4.0.0     # atomic symlink
-├── releases/                      # one dir per release
-├── backup/                        # per-upgrade snapshots
-└── config/
-```
+1. 打开「设置 → 系统 → 面板更新」。
+2. 第一次使用时选更新通道（**稳定版**或**测试版**），填发布方提供的**更新源地址**，保存。
+3. 点「检查更新」。有新版本时会显示版本号和更新内容。
+4. 点「升级到 …」并确认。
 
-## Upgrade
+之后发生的事：
 
-```sh
-sudo RELEASE=v4.0.0 ./deploy/upgrade.sh
-```
+- 面板下载发布包，核对大小、SHA-256 和发布方签名。三者有一个不对就停下，不会安装。
+- 系统服务（`server-panel-upgrade`，以 root 运行）用已安装版本自带的校验程序**再验一次签名**，并拒绝比当前旧的版本，然后执行发布包里的升级程序。
+- 升级程序先备份数据库，再切换版本、重启面板，做健康检查和升级自检（每台在线主机重新连接并执行只读操作）。失败就自动回滚。
+- 面板重启期间约一到两分钟不可用，页面会在面板恢复后自动刷新。卡片上会显示上次升级的结果。
 
-Steps performed:
-1. Snapshot the previous release pointer and a copy of `v4-panel.db` into
-   `/opt/server-panel/backup/<stamp>/`.
-2. Stage the new release under `releases/<RELEASE>`.
-3. Stop the panel, repoint `current`, start the panel.
-4. Poll `/health`; on failure, restore the previous `current` symlink and the
-   DB copy, then restart — leaving the system on the prior release.
+更新源可以用 HTTP：内容的可信与否只看签名，不看传输方式。
 
-The database, env file, and Agent config/identity are never modified.
+「这台服务器还没有安装升级服务」：这个功能需要的系统服务是升级时装上的。先按方式二手动升级一次，以后就能在面板里升级。
 
-## Rollback (manual)
+## 方式二：命令行升级
 
-```sh
-sudo ./deploy/rollback.sh            # latest backup
-sudo BACKUP=<stamp> ./deploy/rollback.sh   # specific backup
-sudo RESTORE_DB=1 ./deploy/rollback.sh     # also restore the DB copy
+把新的发布包传到服务器，解压后在包目录里执行：
+
+```bash
+mkdir -p /root/incoming/v1.0.1-xxxx-r370 && tar -xzf v1.0.1-xxxx-r370.tar.gz -C /root/incoming/v1.0.1-xxxx-r370
+cd /root/incoming/v1.0.1-xxxx-r370
+RELEASE=v1.0.1-xxxx-r370 RUNTIME_VERSION=v1.0.1-xxxx-r370 bash deploy/upgrade.sh
 ```
 
-## Agent upgrades
+- 升级在独立的 systemd 单元里运行，SSH 断开也会继续完成（或回滚）。完整日志在 `/var/log/server-panel/upgrade-<时间>.log`。
+- 同一时间只能有一个升级在跑。
+- 升级中途断电：下次开机时 `server-panel-upgrade-recover` 会把版本恢复到升级前。
+- 保留最近 2 个版本（`KEEP_RELEASES`）和 3 份升级前数据库备份（`KEEP_BACKUPS`）。
 
-Agents are upgraded by replacing the binary and restarting the service; the
-config (and therefore the Agent identity) is preserved. Linux:
-`deploy/agent/install-linux.sh` uses the owned V8 config without re-enrollment
-and restarts the dedicated V8 Agent and structured software helper. It does
-not overwrite legacy Agent services or weaken `NoNewPrivileges`. Existing
-sidecars require the explicit `IMPORT_CONFIG`/`REPLACE_SERVICE` migration
-described in the installation guide. Windows: re-run the install PS1.
+## 回滚
 
-## Uninstall
+### 在面板里
 
-```sh
-sudo ./deploy/uninstall.sh          # keep data
-sudo PURGE=1 ./deploy/uninstall.sh  # remove data + secrets
+「设置 → 系统 → 版本与回滚」列出服务器上保留的版本。点「回滚到 …」，面板切回上一个版本并重启，约一分钟。
+
+默认**不动数据库**：新版本的数据库结构对旧版本兼容。只有升级后数据出了问题，才勾选「同时恢复升级前的数据库」——升级之后产生的设置、告警记录等改动会丢失。
+
+### 命令行
+
+```bash
+bash /opt/server-panel/current/deploy/rollback.sh              # 切回上一个版本
+RESTORE_DB=1 bash /opt/server-panel/current/deploy/rollback.sh # 同时恢复升级前的数据库
 ```
+
+## 升级之后
+
+- 「设置 → 系统 → 升级自检」显示本次升级后每台主机的检查结果。
+- 面板本机的 Agent 随升级一起更新。其他主机的 Agent 不会自动升级：在「主机」页的「Agent 版本」里选择主机升级。升级从本面板下载同版本 Agent 并校验 SHA-256，新版本 150 秒内没连上面板会自动换回旧版本。
+- Windows 客户端会在下次启动或检查更新时自动更新到与面板一致的版本。
+
+## 发布方：发布更新源
+
+（面向发布面板的人，普通用户不需要。）
+
+发布脚本在构建完成后执行：
+
+```bash
+go run ./cmd/releasefeed -key <私钥文件> -package build/pkg/<版本>.tar.gz -version <版本> -channel stable -out build/feed
+```
+
+它把发布包复制到 `build/feed/packages/`，写出签名的 `stable.json`（或 `test.json`），并删除已没有通道引用的旧包。把 `build/feed` 整个目录放到任意 HTTP(S) 服务器上，这个目录的地址就是用户填的更新源。私钥与 Windows 客户端更新用的是同一把（Ed25519），只放在构建机上，面板内置对应的公钥。

@@ -22,8 +22,8 @@ def validate_rows(rows):
 
 def validate(root):
  evidence=root/'acceptance-results/product-maturity-audit-2026-10-09'
- report=root/'docs/product-maturity-audit-2026-10-09.md'
- with (root/'docs/product-maturity-matrix-2026-10-09.csv').open(encoding='utf-8-sig',newline='') as f:rows=list(csv.DictReader(f))
+ report=root/'docs/archive/product-maturity-audit-2026-10-09.md'
+ with (root/'docs/archive/product-maturity-matrix-2026-10-09.csv').open(encoding='utf-8-sig',newline='') as f:rows=list(csv.DictReader(f))
  errors=validate_rows(rows);summary=json.loads((evidence/'matrix-summary.json').read_text(encoding='utf-8'))
  if summary['subfeatures']!=len(rows) or summary['modules']!=len(set(r['模块'] for r in rows)):errors.append('Summary does not match matrix')
  if summary['statuses']!=dict(Counter(r['功能状态'] for r in rows)):errors.append('State totals differ')
@@ -44,7 +44,7 @@ def validate(root):
  scanned=[]
  # Look for likely secret values, not identifiers such as password/token fields in pinned code.
  patterns={'provider key':r'sk-[a-zA-Z0-9]{20,}', 'private key':r'-----BEGIN (?:RSA |OPENSSH |EC )?PRIVATE KEY-----', 'auth value':r'Bearer\s+[A-Za-z0-9_-]{24,}', 'credential value':r'(?i)(?:password|secret|api_key)\s*[=:]\s*[\x22\x27][A-Za-z0-9_-]{16,}[\x22\x27]'}
- for p in [report,root/'docs/product-maturity-matrix-2026-10-09.csv',*evidence.iterdir()]:
+ for p in [report,root/'docs/archive/product-maturity-matrix-2026-10-09.csv',*evidence.iterdir()]:
   if not p.is_file() or p.suffix=='.png':continue
   s=p.read_text(encoding='utf-8-sig');scanned.append(str(p.relative_to(root)))
   for rule,pattern in patterns.items():

@@ -69,9 +69,10 @@ git archive --format=tar "$COMMIT" \
 
 # Build React into the isolated source staging tree. This is deliberately done
 # before manifest generation because the manifest hashes the complete bundle.
-# The bundle depends only on frontend/, so a release whose frontend tree is
+# The bundle depends on frontend/ and the manual it shows as in-page help
+# (docs/manual), so a release whose frontend and manual trees are
 # unchanged reuses the bundle built (and typechecked) for that tree.
-FRONTEND_CACHE="$REPO_ROOT/build/cache/react/$(git rev-parse "$COMMIT:frontend")"
+FRONTEND_CACHE="$REPO_ROOT/build/cache/react/$(git rev-parse "$COMMIT:frontend")-$(git rev-parse "$COMMIT:docs/manual" 2>/dev/null | cut -c1-12)"
 if [ -f "$FRONTEND_CACHE/index.html" ]; then
   mkdir -p "$SOURCE_POSIX/web/static/react"
   cp -a "$FRONTEND_CACHE/." "$SOURCE_POSIX/web/static/react/"
@@ -139,7 +140,7 @@ if [ -f "$DESKTOP_KEY" ] && [ -f "$SOURCE_POSIX/desktop/go.mod" ]; then
   case "$DESKTOP_BUILD" in ''|*[!0-9]*) DESKTOP_BUILD=0 ;; esac
   DESKTOP_VERSION=$(tr -d '[:space:]' < "$SOURCE_POSIX/desktop/VERSION").$DESKTOP_BUILD
   mkdir -p "$OUT_POSIX/desktop"
-  DESKTOP_UI_CACHE="$REPO_ROOT/build/cache/desktop-ui/$(git rev-parse "$COMMIT:frontend")"
+  DESKTOP_UI_CACHE="$REPO_ROOT/build/cache/desktop-ui/$(git rev-parse "$COMMIT:frontend")-$(git rev-parse "$COMMIT:docs/manual" 2>/dev/null | cut -c1-12)"
   if [ ! -f "$DESKTOP_UI_CACHE/app.zip" ]; then
     (
       cd "$SOURCE_POSIX/frontend"

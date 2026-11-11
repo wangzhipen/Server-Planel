@@ -9,6 +9,12 @@ The Go module path remains `github.com/dapenginfo/server-panel-v4` for import
 compatibility. It does not identify a V4 runtime and is intentionally unchanged
 in this cleanup.
 
+## Documentation
+
+Installation, upgrades, backups, migration, troubleshooting and the user manual
+(in Chinese) start at [docs/README.md](docs/README.md). The panel opens the
+manual section for the current page from the help button in its header.
+
 ## Development standards
 
 Preserve the existing panel UI framework and visual style. Every feature or fix
@@ -104,5 +110,5 @@ automation is catalog-driven: all 29 published software entries have AI
 capability metadata and lifecycle postcondition verification.
 
 Deployment scripts stage only the React asset tree and generated V8 contract.
-See [V8 source audit](docs/v8-only-source-audit-2026-09-09.md) and
-[AI software acceptance](docs/v8-ai-software-automation-acceptance-2026-09-09.md).
+See [V8 source audit](docs/archive/v8-only-source-audit-2026-09-09.md) and
+[AI software acceptance](docs/archive/v8-ai-software-automation-acceptance-2026-09-09.md).

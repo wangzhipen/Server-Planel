@@ -9,6 +9,7 @@ import { useI18n } from "@/i18n";
 import { PageHeader } from "@/components/page-header";
 import { PreferenceEffects, useFiringAlerts } from "@/components/preference-effects";
 import { InboxBell } from "@/components/inbox-bell";
+import { HelpButton } from "@/components/help-drawer";
 
 export function Header({
   title,
@@ -98,6 +99,7 @@ export function Header({
         </button>
         <PreferenceEffects alerts={firingAlerts} onNavigate={onNavigate} />
         <InboxBell onNavigate={onNavigate} />
+        <HelpButton />
         {onToggleTasks && <Button data-testid="workbench-toggle-tasks" aria-pressed={tasksOpen} variant={tasksOpen ? "secondary" : "ghost"} size="icon" className="hidden sm:inline-flex" aria-label={t("nav.tasks.label")} title={t("nav.tasks.label")} onClick={onToggleTasks}><ListTodo className="h-4 w-4" /></Button>}
         <Button
           variant="ghost"
