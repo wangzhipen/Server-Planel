@@ -92,4 +92,48 @@ if grep -qiE 'SQLSTATE|syntax error at or near' "$WORK/panel.log"; then
   failed=$((failed + 1))
 fi
 [ "$failed" -eq 0 ] || exit 1
+
+# Startup must survive bad data (delivery plan 1.8): break every stored
+# setting and add a host with odd values, restart, and the panel must still
+# come up and show the sign-in page. A missing setting falls back to its
+# default; nothing in the data may stop the process.
+echo "== restarting on broken data"
+kill "$PANEL_PID" 2>/dev/null || true
+wait "$PANEL_PID" 2>/dev/null || true
+PANEL_PID=""
+go run ./scripts/pgexec \
+  "UPDATE settings SET value = '{broken json' || key" \
+  "INSERT INTO settings (key, value, updated_at) VALUES ('security.policy', 'null', now()), ('login.page', '[]', now()), ('notification.channels', '{\"x\":', now()) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value"
+cp "$WORK/panel.log" "$WORK/panel-first.log"
+PANEL_DATA_DIR="$WORK/data" PANEL_V4_BIND="127.0.0.1:$PORT" PANEL_CREDENTIAL_ENCRYPTION_KEY="$KEY" \
+  "$WORK/panel" >"$WORK/panel.log" 2>&1 &
+PANEL_PID=$!
+up=""
+for _ in $(seq 1 60); do
+  if curl -fsS --noproxy '*' "$BASE/health" >/dev/null 2>&1; then up=1; break; fi
+  if ! kill -0 "$PANEL_PID" 2>/dev/null; then break; fi
+  sleep 1
+done
+[ -n "$up" ] || { echo "the panel did not start on broken settings:" >&2; tail -40 "$WORK/panel.log" >&2; exit 1; }
+code=$(curl -sS --noproxy '*' -o /dev/null -w '%{http_code}' "$BASE/login")
+[ "$code" = 200 ] || { echo "the sign-in page answered $code on broken settings" >&2; exit 1; }
+if grep -q "panic:" "$WORK/panel.log"; then
+  echo "the panel panicked on broken settings:" >&2
+  grep -A 20 "panic:" "$WORK/panel.log" | head -40 >&2
+  exit 1
+fi
+echo "started on broken settings; sign-in page 200"
+
+# A configuration mistake must stop the panel with a clear message instead.
+echo "== missing configuration"
+kill "$PANEL_PID" 2>/dev/null || true
+wait "$PANEL_PID" 2>/dev/null || true
+PANEL_PID=""
+if PANEL_DATA_DIR="$WORK/data" PANEL_V4_BIND="127.0.0.1:$PORT" PANEL_CREDENTIAL_ENCRYPTION_KEY="not-a-key" \
+  "$WORK/panel" >"$WORK/panel-bad-key.log" 2>&1; then
+  echo "the panel started with an invalid encryption key" >&2
+  exit 1
+fi
+grep -q "PANEL_CREDENTIAL_ENCRYPTION_KEY must be" "$WORK/panel-bad-key.log" || { echo "an invalid key gave no clear message:" >&2; tail -5 "$WORK/panel-bad-key.log" >&2; exit 1; }
+echo "an invalid encryption key stops the panel with a clear message"
 echo "PostgreSQL smoke passed"
