@@ -3,6 +3,7 @@ package sitessl
 import (
 	"encoding/base64"
 	"fmt"
+	"github.com/dapenginfo/server-panel-v4/internal/shellquote"
 	"regexp"
 	"sort"
 	"strings"
@@ -30,7 +31,7 @@ func asRoot(script string) string {
 	return `S=""; [ "$(id -u)" = 0 ] || S="sudo -n"; printf '%s' '` + base64.StdEncoding.EncodeToString([]byte(script)) + `' | base64 -d | $S sh`
 }
 
-func shellQuote(value string) string { return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'" }
+var shellQuote = shellquote.Quote
 
 // validName accepts a public DNS name the panel may request a certificate
 // for: lowercase labels, at least one dot, no wildcard, no IP literal.

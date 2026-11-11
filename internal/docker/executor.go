@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/dapenginfo/server-panel-v4/internal/shellquote"
 	"io"
 	"net/url"
 	"strconv"
@@ -730,7 +731,7 @@ func (e *SSHDockerExecutor) resolveComposePath(ctx context.Context, composeFile 
 	return resolved, nil
 }
 
-func shellQuote(value string) string { return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'" }
+var shellQuote = shellquote.Quote
 
 func parseDockerVersion(value string) string {
 	value = strings.TrimSpace(strings.TrimPrefix(value, "Docker version "))

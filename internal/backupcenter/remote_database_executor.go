@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/dapenginfo/server-panel-v4/internal/shellquote"
 	"io"
 	"os"
 	"path"
@@ -813,7 +814,8 @@ func (e *RemoteDatabaseExecutor) removeRemote(ctx context.Context, actor hosts.U
 	return cleanupDatabaseStage(files, remotePath)
 }
 
-func shellQuote(value string) string { return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'" }
+var shellQuote = shellquote.Quote
+
 func safeSHA256(value string) bool {
 	if len(value) != 64 {
 		return false

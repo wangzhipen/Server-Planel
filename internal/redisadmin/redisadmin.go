@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/dapenginfo/server-panel-v4/internal/shellquote"
 	"sort"
 	"strconv"
 	"strings"
@@ -64,7 +65,7 @@ func validContainer(name string) bool {
 	return true
 }
 
-func quote(value string) string { return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'" }
+var quote = shellquote.Quote
 
 // command builds the shell command running redis-cli with args.
 func command(conn Conn, args ...string) string {

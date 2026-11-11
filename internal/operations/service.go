@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/dapenginfo/server-panel-v4/internal/shellquote"
 	"net"
 	"path"
 	"regexp"
@@ -941,8 +942,8 @@ func windowsCommand(request protocol.OperationRequest) (string, error) {
 	return command, nil
 }
 
-func shellQuote(value string) string      { return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'" }
-func powershellQuote(value string) string { return "'" + strings.ReplaceAll(value, "'", "''") + "'" }
+var shellQuote = shellquote.Quote
+var powershellQuote = shellquote.PowerShell
 
 // databaseSearchPath appends the usual off-PATH database install directories
 // (upstream tarballs, BaoTa, panel-installed packages) to PATH.

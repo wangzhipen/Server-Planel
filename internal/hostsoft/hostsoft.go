@@ -14,6 +14,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/dapenginfo/server-panel-v4/internal/shellquote"
 	"regexp"
 	"sort"
 	"strconv"
@@ -46,7 +47,7 @@ func invalid(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", ErrInvalid, fmt.Sprintf(format, args...))
 }
 
-func shellQuote(value string) string { return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'" }
+var shellQuote = shellquote.Quote
 
 func clip(value string, limit int) string {
 	value = strings.TrimSpace(value)

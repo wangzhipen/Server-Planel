@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"github.com/dapenginfo/server-panel-v4/internal/shellquote"
 	"regexp"
 	"strconv"
 	"strings"
@@ -38,7 +39,7 @@ func asRoot(script string) string {
 	return `S=""; [ "$(id -u)" = 0 ] || S="sudo -n"; printf '%s' '` + base64.StdEncoding.EncodeToString([]byte(script)) + `' | base64 -d | $S sh`
 }
 
-func shellQuote(value string) string { return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'" }
+var shellQuote = shellquote.Quote
 
 var jobIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{7,63}$`)
 

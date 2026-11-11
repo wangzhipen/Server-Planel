@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"github.com/dapenginfo/server-panel-v4/internal/hostlimit"
+	"github.com/dapenginfo/server-panel-v4/internal/shellquote"
 	"sort"
 	"strings"
 )
@@ -208,7 +209,7 @@ quiet(){ info "\$ $*"; ( "$@" ) >>"$WORK/build.log" 2>&1 & qp=$!; qs=0
 mkdir -p "$WORK" "$STATE/installed"; chmod 755 "$STATE" "$STATE/installed" 2>/dev/null
 `
 
-func quote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+var quote = shellquote.Quote
 
 func scriptHeader(e Entry, version, line, job, op string) string {
 	return "#!/bin/sh\nAPP=" + quote(e.ID) + "; V=" + quote(version) + "; LINE=" + quote(line) + "; JOB=" + quote(job) + "; OP=" + quote(op) + "; KIND=" + quote(string(e.Kind)) + "\n" + prelude

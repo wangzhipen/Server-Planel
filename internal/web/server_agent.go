@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/dapenginfo/server-panel-v4/internal/shellquote"
 	"io"
 	"net"
 	"net/http"
@@ -223,9 +224,7 @@ func (s *Server) windowsAgentArtifact(writer http.ResponseWriter, request *http.
 	http.ServeFile(writer, request, path)
 }
 
-func powerShellSingleQuote(value string) string {
-	return "'" + strings.ReplaceAll(value, "'", "''") + "'"
-}
+var powerShellSingleQuote = shellquote.PowerShell
 
 func validArtifactURL(raw string) bool {
 	value, err := url.Parse(raw)

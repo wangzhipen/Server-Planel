@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/dapenginfo/server-panel-v4/internal/shellquote"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -466,8 +467,8 @@ func runPowerShellScript(parent context.Context, script string, timeoutSeconds i
 	return output.String(), 0, nil
 }
 
-func shellQuote(value string) string      { return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'" }
-func powershellQuote(value string) string { return "'" + strings.ReplaceAll(value, "'", "''") + "'" }
+var shellQuote = shellquote.Quote
+var powershellQuote = shellquote.PowerShell
 
 type limitedOperationBuffer struct{ bytes.Buffer }
 

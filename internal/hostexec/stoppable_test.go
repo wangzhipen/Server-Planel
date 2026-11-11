@@ -11,7 +11,7 @@ func TestStoppableCommandTagsTheShell(t *testing.T) {
 	if !strings.HasPrefix(wrapped, "exec sh -c ") || !strings.HasSuffix(wrapped, " sp-run-abc") {
 		t.Fatalf("wrapped: %s", wrapped)
 	}
-	if !strings.Contains(wrapped, `echo '"'"'a'"'"'; sleep 5`) {
+	if !strings.Contains(wrapped, `echo '\''a'\''; sleep 5`) {
 		t.Fatalf("quoting: %s", wrapped)
 	}
 }

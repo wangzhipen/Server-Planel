@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"github.com/dapenginfo/server-panel-v4/internal/shellquote"
 	"net/netip"
 	"net/url"
 	"regexp"
@@ -387,7 +388,7 @@ func (s *Service) PublishRoute(ctx context.Context, user hosts.User, clusterID s
 
 func siteSlug(domain string) string { return strings.ReplaceAll(domain, ".", "-") }
 
-func shellQuote(value string) string { return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'" }
+var shellQuote = shellquote.Quote
 
 func publishScript(domain, clusterID, candidates, content string) string {
 	slug := siteSlug(domain)

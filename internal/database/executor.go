@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/dapenginfo/server-panel-v4/internal/shellquote"
 	"path"
 	"strings"
 
@@ -323,4 +324,5 @@ func quoteIdentifier(value string) string { return "`" + strings.ReplaceAll(valu
 func quoteString(value string) string {
 	return "'" + strings.NewReplacer("\\", "\\\\", "'", "''", "\x00", "").Replace(value) + "'"
 }
-func shellQuote(value string) string { return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'" }
+
+var shellQuote = shellquote.Quote

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/dapenginfo/server-panel-v4/internal/shellquote"
 	"path"
 	"regexp"
 	"strconv"
@@ -21,7 +22,7 @@ var (
 	ErrUnsupported = errors.New("this needs a Linux host with Docker")
 )
 
-func quote(value string) string { return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'" }
+var quote = shellquote.Quote
 
 // prelude picks plain docker, or sudo when the account is not in the
 // docker group.

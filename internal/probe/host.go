@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"github.com/dapenginfo/server-panel-v4/internal/shellquote"
 	"math"
 	"regexp"
 	"strconv"
@@ -21,7 +22,7 @@ import (
 
 const AgentBinary = "/usr/local/libexec/server-panel-v8/server-panel-agent"
 
-func shellQuote(value string) string { return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'" }
+var shellQuote = shellquote.Quote
 
 func hostScript(spec Spec) string {
 	encoded, _ := json.Marshal(spec)

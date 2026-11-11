@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/dapenginfo/server-panel-v4/internal/hostlimit"
+	"github.com/dapenginfo/server-panel-v4/internal/shellquote"
 	"path"
 	"regexp"
 	"strconv"
@@ -545,9 +546,7 @@ func ArtifactCommand(operation, softwareID, version string, artifact Artifact) (
 	return artifactCommand(operation, softwareID, version, artifact)
 }
 
-func shellQuote(value string) string {
-	return "'" + strings.ReplaceAll(value, "'", "'\"'\"'") + "'"
-}
+var shellQuote = shellquote.Quote
 
 func (e *AgentExecutor) Execute(ctx context.Context, user hosts.User, host hosts.Host, task Task, log func(string, string) error) error {
 	if e == nil || e.Sessions == nil || e.Tunnel == nil || host.ConnectionMode != "agent" {

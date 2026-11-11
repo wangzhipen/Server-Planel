@@ -1,9 +1,10 @@
 package web
 
 import (
-	"encoding/base64"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
+	"github.com/dapenginfo/server-panel-v4/internal/shellquote"
 	"io"
 	"net/http"
 	"os"
@@ -191,9 +192,7 @@ func (s *Server) linuxInstallCommand(request *http.Request, token, hostID, agent
 	return prefix + "curl -fsSL " + curlCA + shellSingleQuote(panelURL+"/agent/linux/install.sh") + " | sudo " + environment + " sh"
 }
 
-func shellSingleQuote(value string) string {
-	return "'" + strings.ReplaceAll(value, "'", `'"'"'`) + "'"
-}
+var shellSingleQuote = shellquote.Quote
 
 // selfSignedPanelPEM returns the panel certificate when panelURL is this
 // panel's HTTPS address and the certificate is not publicly trusted.

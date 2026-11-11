@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/dapenginfo/server-panel-v4/internal/shellquote"
 	"regexp"
 	"sort"
 	"strconv"
@@ -145,7 +146,7 @@ func newID() string {
 	return hex.EncodeToString(buffer)
 }
 
-func shellQuote(value string) string { return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'" }
+var shellQuote = shellquote.Quote
 
 func (s *Service) seal(value string) (string, error) {
 	if s.Sealer.Seal == nil {

@@ -9,6 +9,7 @@ package fileops
 import (
 	"errors"
 	"fmt"
+	"github.com/dapenginfo/server-panel-v4/internal/shellquote"
 	"path"
 	"regexp"
 	"strconv"
@@ -25,7 +26,7 @@ var (
 // deleted path is only renamed, never copied.
 const TrashDir = ".server-panel-trash"
 
-func quote(value string) string { return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'" }
+var quote = shellquote.Quote
 
 // CleanPath accepts an absolute POSIX path without control characters.
 func CleanPath(value string) (string, error) {

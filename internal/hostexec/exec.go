@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/dapenginfo/server-panel-v4/internal/shellquote"
 	"regexp"
 	"strconv"
 	"strings"
@@ -547,9 +548,7 @@ func privilegeNotice(result Result) string {
 	return ""
 }
 
-func shellQuote(value string) string {
-	return "'" + strings.ReplaceAll(value, "'", `'"'"'`) + "'"
-}
+var shellQuote = shellquote.Quote
 
 // Describe is a short human label for audit records.
 func Describe(result Result) string {
