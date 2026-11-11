@@ -44,6 +44,9 @@ import type { WorkbenchTab } from "@/layouts/main-layout";
 // fetched only when their route or floating assistant is actually opened.
 import { onboardingApi } from "@/pages/setup-reminder";
 
+// The component gallery (/dev/components) exists only in development builds;
+// production builds drop it and its chunk.
+const DevComponentsPage = import.meta.env.DEV ? lazyPage(() => import("@/pages/dev-components").then((module) => ({ default: module.DevComponentsPage }))) : null;
 const SetupWizardPage = lazyPage(() =>
   import("@/pages/setup-wizard").then((module) => ({
     default: module.SetupWizardPage,
@@ -243,6 +246,7 @@ function pageFor(
   onNavigate: (path: string) => void,
   pathname = "",
 ) {
+  if (DevComponentsPage && appRelativePath(pathname) === "/dev/components") return <DevComponentsPage />;
   if (route === "hosts")
     return appRelativePath(pathname).startsWith("/agent-guide") ? <AgentGuidePage onNavigate={onNavigate} /> : <HostsPage onNavigate={onNavigate} />;
   if (route === "search") return <GlobalSearchPage onNavigate={onNavigate} />;

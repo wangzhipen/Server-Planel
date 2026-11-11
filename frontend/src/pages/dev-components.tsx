@@ -1,0 +1,161 @@
+import { useState, type ReactNode } from "react";
+import { Copy, MoreHorizontal, Pencil, RefreshCw, Trash2 } from "lucide-react";
+import { Alert } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Combobox } from "@/components/ui/combobox";
+import { DateRangePicker, presetRange } from "@/components/ui/date-range-picker";
+import { DropdownMenu } from "@/components/ui/dropdown-menu";
+import { Field } from "@/components/ui/field";
+import { Form } from "@/components/ui/form";
+import { Input } from "@/components/ui/input";
+import { Progress } from "@/components/ui/progress";
+import { RadioGroup } from "@/components/ui/radio-group";
+import { Select } from "@/components/ui/select";
+import { Skeleton, SkeletonCard, SkeletonRows } from "@/components/ui/skeleton";
+import { EmptyState, LoadingState } from "@/components/ui/states";
+import { Stepper } from "@/components/ui/stepper";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
+import { Tooltip } from "@/components/ui/tooltip";
+import { metricColor, seriesColor, toneColor } from "@/lib/chart-colors";
+import { useTheme } from "@/themes/theme-provider";
+
+/** Every shared component in its states, for reviewing the interface
+ * (delivery plan 3.3). Only in development builds: /dev/components. */
+export function DevComponentsPage() {
+  const { theme, toggleTheme } = useTheme();
+  const [density, setDensity] = useState<"compact" | "comfortable" | "spacious">(() => document.documentElement.classList.contains("density-compact") ? "compact" : document.documentElement.classList.contains("density-spacious") ? "spacious" : "comfortable");
+  const applyDensity = (value: typeof density) => {
+    setDensity(value);
+    document.documentElement.classList.toggle("density-compact", value === "compact");
+    document.documentElement.classList.toggle("density-spacious", value === "spacious");
+  };
+  const [on, setOn] = useState(true);
+  const [plan, setPlan] = useState<"daily" | "weekly" | "never">("daily");
+  const [host, setHost] = useState("web-01");
+  const [range, setRange] = useState(() => presetRange("24h"));
+  const [name, setName] = useState("");
+  return (
+    <div className="space-y-page pb-12">
+      <Alert title="Component gallery (development only)" action={<div className="flex gap-2"><Button size="sm" variant="outline" onClick={toggleTheme}>{theme === "light" ? "Dark" : "Light"}</Button></div>}>
+        Every shared component and its states. Switch the theme and density to check all of them. Tokens: docs/ui-tokens.md.
+      </Alert>
+      <RadioGroup label="Density" orientation="horizontal" value={density} onValueChange={applyDensity} options={[{ value: "compact", label: "Compact" }, { value: "comfortable", label: "Comfortable" }, { value: "spacious", label: "Spacious" }]} />
+
+      <Section title="Type scale">
+        <p className="text-heading font-semibold">Heading 20 — page titles</p>
+        <p className="text-title font-medium">Title 16 — card titles</p>
+        <p className="text-body">Body 14 — text and forms</p>
+        <p className="text-body-sm">Body small 13 — tables and dense lists</p>
+        <p className="text-caption text-muted-foreground">Caption 12 — hints, times, badges</p>
+      </Section>
+
+      <Section title="Colours">
+        <div className="flex flex-wrap gap-3">
+          {["background", "card", "muted", "accent", "primary", "success", "warning", "destructive", "info", "rail"].map((name) => <Swatch key={name} name={name} color={`hsl(var(--${name}))`} />)}
+        </div>
+        <div className="flex flex-wrap gap-3">
+          {Array.from({ length: 8 }, (_, index) => <Swatch key={index} name={`series-${index + 1}`} color={seriesColor(index)} />)}
+        </div>
+        <div className="flex flex-wrap gap-3">
+          {Object.entries({ ...metricColor, ...Object.fromEntries(Object.entries(toneColor).map(([key, value]) => [`tone-${key}`, value])) }).map(([key, value]) => <Swatch key={key} name={key} color={value} />)}
+        </div>
+        <div className="rounded-lg bg-code p-3 font-mono text-xs text-code-foreground">console text <span className="text-code-muted">muted</span> <span className="text-code-error">error</span></div>
+      </Section>
+
+      <Section title="Buttons and badges">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button>Primary</Button>
+          <Button variant="outline">Outline</Button>
+          <Button variant="secondary">Secondary</Button>
+          <Button variant="ghost">Ghost</Button>
+          <Button variant="destructive">Destructive</Button>
+          <Button disabled>Disabled</Button>
+          <Button size="sm"><RefreshCw className="h-4 w-4" />Small</Button>
+          <Tooltip content="Copy the address"><Button size="icon" variant="ghost" aria-label="Copy"><Copy className="h-4 w-4" /></Button></Tooltip>
+          <DropdownMenu label="More actions" trigger={<MoreHorizontal className="h-4 w-4" />} items={[{ heading: "Container" }, { label: "Edit", icon: <Pencil /> }, { label: "Duplicate", icon: <Copy />, hint: "D" }, { label: "Disabled", disabled: true }, { separator: true }, { label: "Delete", icon: <Trash2 />, destructive: true }]} />
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Badge>Default</Badge>
+          <Badge variant="secondary">Secondary</Badge>
+          <Badge variant="outline">Outline</Badge>
+          <Badge variant="success">Success</Badge>
+          <Badge variant="warning">Warning</Badge>
+          <Badge variant="danger">Danger</Badge>
+        </div>
+      </Section>
+
+      <Section title="Form controls">
+        <div className="grid gap-4 md:grid-cols-2">
+          <Field label="Name" hint="Shown in lists." required><Input value={name} onChange={(event) => setName(event.target.value)} placeholder="web-01" /></Field>
+          <Field label="Port" error="Use a port between 1 and 65535."><Input defaultValue="70000" /></Field>
+          <Field label="Operating system" optional="(optional)"><Select defaultValue="ubuntu"><option value="ubuntu">Ubuntu</option><option value="rocky">Rocky Linux</option></Select></Field>
+          <Field label="Host" hint="Type to filter by name, address or system."><Combobox value={host} onValueChange={setHost} options={[{ value: "web-01", label: "web-01", description: "10.0.0.1 · Ubuntu" }, { value: "db-01", label: "db-01", description: "10.0.0.2 · Rocky" }, { value: "old", label: "old-box", description: "offline", disabled: true }]} /></Field>
+          <Field label="Notes" className="md:col-span-2"><Textarea rows={3} placeholder="Anything worth knowing" /></Field>
+          <Field label="Disabled"><Input disabled value="read only" /></Field>
+        </div>
+        <div className="flex flex-wrap items-center gap-6">
+          <label className="flex items-center gap-2 text-sm"><Checkbox defaultChecked />Checkbox</label>
+          <label className="flex items-center gap-2 text-sm"><Checkbox disabled />Disabled</label>
+          <span className="flex items-center gap-2 text-sm"><Switch checked={on} onCheckedChange={setOn} aria-label="Notifications" />Switch {on ? "on" : "off"}</span>
+          <span className="flex items-center gap-2 text-sm"><Switch size="sm" checked={!on} onCheckedChange={(value) => setOn(!value)} aria-label="Small" />Small</span>
+          <span className="flex items-center gap-2 text-sm"><Switch checked disabled onCheckedChange={() => {}} aria-label="Disabled" />Disabled</span>
+        </div>
+        <RadioGroup label="Backup schedule" value={plan} onValueChange={setPlan} options={[{ value: "daily", label: "Daily", description: "Seven copies are kept." }, { value: "weekly", label: "Weekly", description: "Four copies are kept." }, { value: "never", label: "Never", disabled: true, description: "Not allowed for this host." }]} />
+        <DateRangePicker value={range} onChange={setRange} maxDays={31} />
+      </Section>
+
+      <Section title="Form">
+        <Form submitLabel="Save" cancel={<Button type="button" variant="ghost">Cancel</Button>} onSubmit={async () => { await new Promise((resolve) => setTimeout(resolve, 800)); throw new Error("The panel could not reach the host."); }}>
+          <Field label="Address" required><Input placeholder="10.0.0.1" /></Field>
+        </Form>
+      </Section>
+
+      <Section title="Stepper">
+        <Stepper label="Setup" current={2} onStepClick={() => {}} steps={[{ id: "a", title: "Account", description: "Password and 2FA" }, { id: "b", title: "Address" }, { id: "c", title: "First host" }, { id: "d", title: "Notifications", status: "error", description: "Test failed" }, { id: "e", title: "Backup" }]} />
+        <Stepper orientation="vertical" current={1} steps={[{ id: "a", title: "Download" }, { id: "b", title: "Verify" }, { id: "c", title: "Install" }]} />
+      </Section>
+
+      <Section title="Alerts">
+        <Alert title="Information">The next backup runs at 03:00.</Alert>
+        <Alert tone="success" title="Saved">The channel received the test message.</Alert>
+        <Alert tone="warning" title="Certificate expires in 9 days" action={<Button size="sm" variant="outline">Renew</Button>}>Automatic renewal failed twice.</Alert>
+        <Alert tone="destructive" title="Agent offline">The host has not reported for 6 minutes.</Alert>
+      </Section>
+
+      <Section title="Loading and empty">
+        <div className="grid gap-4 md:grid-cols-3">
+          <SkeletonCard />
+          <div className="space-y-2"><Skeleton className="h-4 w-1/2" /><Skeleton className="h-24 w-full" /></div>
+          <Progress value={42} />
+        </div>
+        <SkeletonRows rows={3} />
+        <div className="grid gap-4 md:grid-cols-2">
+          <LoadingState />
+          <EmptyState title="No hosts yet" hint="Add a host to start monitoring it." action={<Button size="sm">Add host</Button>} />
+        </div>
+      </Section>
+    </div>
+  );
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <Card>
+      <CardHeader><CardTitle>{title}</CardTitle></CardHeader>
+      <CardContent className="space-y-4">{children}</CardContent>
+    </Card>
+  );
+}
+
+function Swatch({ name, color }: { name: string; color: string }) {
+  return (
+    <div className="w-24 text-caption">
+      <div className="h-10 rounded-md border" style={{ background: color }} />
+      <p className="mt-1 truncate text-muted-foreground">{name}</p>
+    </div>
+  );
+}
