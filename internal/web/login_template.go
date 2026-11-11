@@ -199,7 +199,7 @@ const v8LoginBody = `
             {{if .RememberOn}}<div class="row"><label><input type="checkbox" name="remember" value="1" id="remember-me" checked><span data-t="rememberMe">保持登录（关闭浏览器后仍然有效）</span></label></div>{{end}}
             <div class="help" id="forgot-help" hidden>
               <span data-t="forgotA">请联系面板管理员在「设置 → 成员」中为你重置密码</span>{{if .Contact}}：<b>{{.Contact}}</b>{{end}}。<br>
-              <span data-t="forgotB">管理员本人无法登录时，请在服务器上用面板管理工具重置：</span><br><code>server-panelctl admin reset-password --username 用户名</code><br>
+              <span data-t="forgotB">管理员本人无法登录时，请在服务器上用面板管理工具重置：</span><br><code>sudo /opt/server-panel/current/server-panel-admin reset-password 用户名</code><br>
               <span data-t="forgotC">连续输错会按安全策略临时锁定当前地址，锁定期间请勿反复尝试。</span>
             </div>
             <input type="hidden" name="fp" value="">

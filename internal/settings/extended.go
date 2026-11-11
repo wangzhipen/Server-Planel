@@ -55,6 +55,9 @@ func (s *Service) SaveSecurityPolicy(ctx context.Context, policy auth.Policy) (a
 	if err := auth.ValidateNetworks(policy.AllowedNetworks); err != nil {
 		return auth.Policy{}, fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
+	if err := auth.ValidateEntrance(policy.EntrancePath); err != nil {
+		return auth.Policy{}, fmt.Errorf("%w: %v", ErrInvalid, err)
+	}
 	policy = policy.Normalize()
 	if err := s.setJSON(ctx, securityKey, policy); err != nil {
 		return auth.Policy{}, err

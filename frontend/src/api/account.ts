@@ -88,6 +88,8 @@ export interface HostMeta {
 }
 
 export interface SecurityPolicy {
+  /** Hides the sign-in page until this path is opened ("/ops-7f3k2"); empty is off. */
+  entrancePath?: string;
   passwordMinLength: number;
   passwordRequireMixed: boolean;
   passwordExpiryDays: number;

@@ -265,7 +265,7 @@ function PasswordForm({ info, error, setError, onSubmit }: { info: PanelInfo; er
         <div className="mt-3 rounded-lg bg-muted/60 p-3 text-xs leading-5 text-muted-foreground">
           {tx("请联系面板管理员在「设置 → 成员」中为你重置密码", "Ask a panel administrator to reset your password under Settings → Members")}{info.contact && <>：<b>{info.contact}</b></>}。
           {tx("管理员本人无法登录时，在服务器上运行：", "If the administrator cannot sign in, run this on the server:")}
-          <code className="mt-1 block break-all">server-panelctl admin reset-password --username {tx("用户名", "username")}</code>
+          <code className="mt-1 block break-all">sudo /opt/server-panel/current/server-panel-admin reset-password {tx("用户名", "username")}</code>
         </div>
       )}
       <Button type="submit" className="mt-4 w-full" disabled={busy || !username.trim() || !password}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{busy ? tx("正在登录…", "Signing in…") : tx("登录", "Sign in")}</Button>

@@ -22,8 +22,34 @@ import (
 )
 
 func main() {
+	// Subcommands for the server console:
+	//   server-panel-admin reset-password <user>
+	//   server-panel-admin reset-mfa <user>
+	//   server-panel-admin allow-all-addresses
+	// They read the database address from /etc/server-panel.env, so an
+	// administrator locked out of the browser needs nothing else.
+	if action, user, ok := parseCommand(os.Args[1:]); ok {
+		_ = os.Setenv("PANEL_ADMIN_ACTION", action)
+		if user != "" {
+			_ = os.Setenv("PANEL_ADMIN_USER", user)
+		}
+		if strings.TrimSpace(os.Getenv("PANEL_DATABASE_URL")) == "" {
+			if dsn := envFileValue(panelEnvFile, "PANEL_DATABASE_URL"); dsn != "" {
+				_ = os.Setenv("PANEL_DATABASE_URL", dsn)
+			}
+		}
+	} else if len(os.Args) > 1 {
+		fatal(errors.New(usage))
+	}
 	dsn := strings.TrimSpace(os.Getenv("PANEL_DATABASE_URL"))
 	username := strings.TrimSpace(os.Getenv("PANEL_ADMIN_USER"))
+	if os.Getenv("PANEL_ADMIN_ACTION") == "allow-all-addresses" {
+		if dsn == "" {
+			fatal(errors.New("PANEL_DATABASE_URL is not set and " + panelEnvFile + " has none"))
+		}
+		allowAllAddresses(dsn)
+		return
+	}
 	if os.Getenv("PANEL_ADMIN_ACTION") == "issue-agent-token" {
 		hostID := strings.TrimSpace(os.Getenv("PANEL_AGENT_HOST_ID"))
 		if dsn == "" || hostID == "" {

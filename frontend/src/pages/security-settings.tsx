@@ -3,6 +3,7 @@ import { CheckCircle2, Loader2, ShieldCheck } from "lucide-react";
 import { securityApi, type SecurityPolicy } from "@/api/account";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { useToast } from "@/components/ui/toast";
 import { useI18n } from "@/i18n";
 
@@ -89,6 +90,17 @@ export function SecuritySection() {
         </CardHeader>
         <CardContent>
           <textarea className="min-h-28 w-full rounded-md border bg-background p-3 font-mono text-sm" value={networks} onChange={(e) => setNetworks(e.target.value)} placeholder={"10.0.0.0/8\n203.0.113.7"} aria-label={tx("允许的地址", "Allowed addresses")} />
+          <p className="mt-2 text-xs text-muted-foreground">{tx("白名单以外的地址打开登录页只会看到 404。把自己锁在外面时，在服务器上运行：", "Addresses outside the list get a 404 for the sign-in page. If you lock yourself out, run on the server:")} <code className="rounded bg-muted px-1">sudo /opt/server-panel/current/server-panel-admin allow-all-addresses</code></p>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>{tx("安全入口", "Secure entrance")}</CardTitle>
+          <CardDescription>{tx("设置后，必须先打开这个路径，登录页才会出现；直接打开登录页只会看到 404。已登录的浏览器不受影响。留空表示关闭。", "Once set, the sign-in page appears only after this path has been opened; opening the sign-in page directly gives a 404. Signed-in browsers are not affected. Leave empty to turn it off.")}</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-2">
+          <Input className="font-mono" value={policy.entrancePath || ""} onChange={(e) => set("entrancePath", e.target.value.trim())} placeholder="/ops-7f3k2" aria-label={tx("安全入口路径", "Secure entrance path")} />
+          <p className="text-xs text-muted-foreground">{tx("以 / 开头，6 到 64 个字母、数字、- 或 _。请记下完整地址：", "Starts with /, then 6 to 64 letters, digits, - or _. Keep the full address:")} <code className="rounded bg-muted px-1">{window.location.origin}{policy.entrancePath || "/…"}</code></p>
         </CardContent>
       </Card>
       <div className="flex justify-end"><Button onClick={() => void save()} disabled={busy}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}{tx("保存安全策略", "Save security policy")}</Button></div>

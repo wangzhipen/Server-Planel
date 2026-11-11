@@ -1245,6 +1245,9 @@ func (s *Server) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 			return
 		}
 	}
+	if s.openEntrance(writer, request) {
+		return
+	}
 	if s.services.V8Only && isDeprecatedPanelRoute(request.URL.Path) {
 		// V8 is the only supported runtime. Return an explicit Gone response so
 		// clients and operators can distinguish a retired transport from a
@@ -1342,11 +1345,11 @@ func (s *Server) routes() {
 	if s.services.Metrics != nil {
 		s.mux.Handle("/metrics", metricsAccessGuard(s.services.Metrics.Handler(), os.Getenv("PANEL_V8_METRICS_TOKEN")))
 	}
-	s.mux.HandleFunc("/login", s.login)
+	s.mux.HandleFunc("/login", s.signInGate(s.login))
 	s.mux.HandleFunc(backdropPhotoPath, s.backdropPhotos)
 	s.mux.HandleFunc("/login/qrcode.js", s.qrLoginScript)
-	s.mux.HandleFunc("/login/qr/start", s.qrLoginStart)
-	s.mux.HandleFunc("/login/qr/status", s.qrLoginStatus)
+	s.mux.HandleFunc("/login/qr/start", s.signInGate(s.qrLoginStart))
+	s.mux.HandleFunc("/login/qr/status", s.signInGate(s.qrLoginStatus))
 	s.mux.HandleFunc("/login/qr/approve", s.qrLoginApprove)
 	s.mux.HandleFunc("/logout", s.logout)
 	s.mux.HandleFunc("/api/v8/agent/enrollment-token", s.agentEnrollmentToken)

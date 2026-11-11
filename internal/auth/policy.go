@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -41,6 +42,9 @@ type Policy struct {
 	SessionTimeoutMinutes int      `json:"sessionTimeoutMinutes"`
 	AllowedNetworks       []string `json:"allowedNetworks"`
 	RequireMFAForAdmins   bool     `json:"requireMfaForAdmins"`
+	// EntrancePath, when set, hides the sign-in page: it answers 404 until the
+	// browser has opened this path once ("/ops-7f3k2").
+	EntrancePath string `json:"entrancePath,omitempty"`
 }
 
 func DefaultPolicy() Policy {
@@ -77,6 +81,7 @@ func (p Policy) Normalize() Policy {
 		}
 	}
 	p.AllowedNetworks = clean
+	p.EntrancePath = strings.TrimSpace(p.EntrancePath)
 	return p
 }
 
@@ -92,6 +97,31 @@ func ValidateNetworks(items []string) error {
 		}
 		if _, _, err := net.ParseCIDR(item); err != nil {
 			return fmt.Errorf("%w: %q is not an IP address or CIDR", ErrInvalidUserInput, item)
+		}
+	}
+	return nil
+}
+
+// entranceShape is a secure entrance path: one segment of 6 to 64 letters,
+// digits, "-" or "_".
+var entranceShape = regexp.MustCompile(`^/[A-Za-z0-9_-]{6,64}$`)
+
+// reservedEntrances are paths the panel itself serves.
+var reservedEntrances = []string{"/api", "/agent", "/login", "/logout", "/static", "/app", "/desktop", "/health", "/ready", "/metrics", "/ws", "/status"}
+
+// ValidateEntrance checks a secure entrance path; empty turns it off.
+func ValidateEntrance(path string) error {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return nil
+	}
+	if !entranceShape.MatchString(path) {
+		return fmt.Errorf("secure entrance %q must be \"/\" and 6 to 64 letters, digits, \"-\" or \"_\"", path)
+	}
+	lower := strings.ToLower(path)
+	for _, reserved := range reservedEntrances {
+		if lower == reserved || strings.HasPrefix(lower, reserved+"-") || strings.HasPrefix(lower, reserved+"_") {
+			return fmt.Errorf("secure entrance %q is a path the panel already uses", path)
 		}
 	}
 	return nil

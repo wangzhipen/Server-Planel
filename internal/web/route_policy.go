@@ -89,7 +89,7 @@ func handWrittenRoutePermission(path, method string) (string, bool) {
 	if path == "/api/v8/settings/panel-backups" && (method == http.MethodGet || method == http.MethodPost) || path == "/api/v8/settings/panel-backups/download" && method == http.MethodPost || path == "/api/v8/settings/upgrade-check" && method == http.MethodGet || path == "/api/v8/settings/panel-release" && method == http.MethodGet || path == "/api/v8/settings/panel-release/rollback" && method == http.MethodPost {
 		return "admin", true
 	}
-	if path == "/api/v8/settings/https" && (method == http.MethodGet || method == http.MethodPut) || path == "/api/v8/settings/https/certificate" && (method == http.MethodPost || method == http.MethodDelete) {
+	if path == "/api/v8/settings/https" && (method == http.MethodGet || method == http.MethodPut) || (path == "/api/v8/settings/https/certificate" || path == "/api/v8/settings/https/acme") && (method == http.MethodPost || method == http.MethodDelete) {
 		return "admin", true
 	}
 	// The probe map is outside the contract; the rest of probes is in it.

@@ -206,5 +206,18 @@ done
 [ -n "$ok" ] || { echo "install health/readiness check failed" >&2; exit 1; }
 
 echo "== install complete =="
+# HTTPS is on by default. Show the address and the certificate fingerprint,
+# so the first browser warning about the self-signed certificate can be
+# checked against it.
+HTTPS_PORT=$(sed -n 's/^PANEL_HTTPS_PORT=//p' "$ENV_FILE" 2>/dev/null | tail -n1)
+HTTPS_PORT=${HTTPS_PORT:-8443}
+if ! grep -q '^PANEL_HTTPS=off' "$ENV_FILE" 2>/dev/null && command -v openssl >/dev/null 2>&1; then
+  FINGERPRINT=$(openssl s_client -connect "127.0.0.1:$HTTPS_PORT" </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256 2>/dev/null | sed 's/^[^=]*=//')
+  if [ -n "$FINGERPRINT" ]; then
+    echo "open:   https://<this server's address>:$HTTPS_PORT"
+    echo "        certificate SHA-256 fingerprint (check it on the browser's warning page):"
+    echo "        $FINGERPRINT"
+  fi
+fi
 echo "panel:  systemctl status server-panel"
 echo "logs:   journalctl -u server-panel -f  (or $LOG)"
