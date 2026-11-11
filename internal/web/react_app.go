@@ -32,10 +32,11 @@ func (s *Server) reactApp(writer http.ResponseWriter, request *http.Request) {
 	}
 	writer.Header().Set("Content-Type", "text/html; charset=utf-8")
 	writer.Header().Set("Cache-Control", "no-cache")
+	nonce := setPagePolicy(writer, request)
 	if request.Method == http.MethodHead {
 		return
 	}
-	_, _ = writer.Write(s.versionReactIndex(content))
+	_, _ = writer.Write(withNonce(s.versionReactIndex(content), nonce))
 }
 
 func (s *Server) reactIndex() ([]byte, error) {

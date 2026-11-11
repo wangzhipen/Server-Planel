@@ -24,7 +24,7 @@ func loginHead(title string) string {
   <meta name="format-detection" content="telephone=no">
   <meta name="sp-theme" content="{{.Theme}}">
   <title>` + title + `</title>
-  <script>(()=>{let mode='system';try{const stored=localStorage.getItem('server-panel-theme');if(['light','dark','system'].includes(stored))mode=stored}catch{};const apply=()=>document.documentElement.classList.toggle('dark',mode==='dark'||mode==='system'&&matchMedia('(prefers-color-scheme: dark)').matches);apply();matchMedia('(prefers-color-scheme: dark)').addEventListener('change',apply);window.__spTheme=(next)=>{mode=next;try{localStorage.setItem('server-panel-theme',next)}catch{};apply()};window.__spThemeMode=()=>mode;
+  <script nonce="{{.Nonce}}">(()=>{let mode='system';try{const stored=localStorage.getItem('server-panel-theme');if(['light','dark','system'].includes(stored))mode=stored}catch{};const apply=()=>document.documentElement.classList.toggle('dark',mode==='dark'||mode==='system'&&matchMedia('(prefers-color-scheme: dark)').matches);apply();matchMedia('(prefers-color-scheme: dark)').addEventListener('change',apply);window.__spTheme=(next)=>{mode=next;try{localStorage.setItem('server-panel-theme',next)}catch{};apply()};window.__spThemeMode=()=>mode;
     // The theme and accent chosen under Settings → Appearance; without a
     // choice of its own this browser follows the panel default.
     try{const panelTheme=(document.querySelector('meta[name="sp-theme"]')||{}).content||'stone';try{localStorage.setItem('server-panel-panel-palette',panelTheme)}catch{};const prefs=JSON.parse(localStorage.getItem('server-panel-preferences')||'{}')||{};const palette=['stone','ocean','graphite','sakura','forest'].includes(prefs.palette)?prefs.palette:panelTheme;if(palette&&palette!=='stone')document.documentElement.dataset.palette=palette;const backdrops={shanshui:'style',ins:'style',nature:'style',aurora:'gradient',dusk:'gradient',frost:'glass',neon:'glass',mountains:'scenery',waves:'scenery',blueprint:'pattern',topo:'pattern'};if(backdrops[prefs.backdrop]){document.documentElement.dataset.backdrop=prefs.backdrop;document.documentElement.dataset.backdropKind=backdrops[prefs.backdrop];const own={shanshui:['s5','s7'],ins:['i1','id4'],nature:['n5','nd1']}[prefs.backdrop];if(own){const lib=/^(s([1-9]|1[0-2])|sd[1-4]|i([1-9]|1[0-2])|id[1-4]|n[1-9]|nd[1-8])$/;const url=(v,d)=>{const c=/^custom-([0-9a-f]{32})$/.exec(v||'');return c?'/backdrop-photos/'+c[1]:'/static/backdrops/'+(lib.test(v||'')?v:d)+'.webp'};const s=document.createElement('style');s.textContent=':root{--bd-photo:url("'+url(prefs.photo,own[0])+'")}:root.dark{--bd-photo:url("'+url(prefs.photoDark,own[1])+'")}';document.head.appendChild(s)}}
@@ -232,7 +232,7 @@ const v8LoginBody = `
     </footer>
   </main>
   <script src="/login/qrcode.js" defer></script>
-  <script>(()=>{
+  <script nonce="{{.Nonce}}">(()=>{
     // Browser fingerprint for the Security Center: a hash of stable browser
     // traits, so a login from a new device can be flagged. Nothing here
     // identifies the person; it only distinguishes one browser from another.
@@ -245,7 +245,7 @@ const v8LoginBody = `
       document.querySelectorAll('input[name="fp"]').forEach((input)=>{input.value=window.__spFP});
     }catch{}
   })();</script>
-  <script>
+  <script nonce="{{.Nonce}}">
   (()=>{
     const store={get:(k)=>{try{return localStorage.getItem(k)}catch{return null}},set:(k,v)=>{try{v===null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch{}}};
     // Language: the same switch the app uses.
@@ -326,7 +326,7 @@ const v8LoginBody = `
     tabPassword.addEventListener('click',()=>select(false));tabQR.addEventListener('click',()=>select(true));
   })();
   </script>
-  <script>(()=>{
+  <script nonce="{{.Nonce}}">(()=>{
     // A slow network of nodes, like hosts linked to the panel. Skipped on
     // phones (the form covers it) and when reduced motion is asked for.
     const canvas=document.getElementById('bg-net');

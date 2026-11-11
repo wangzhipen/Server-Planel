@@ -32,12 +32,29 @@ All items below were checked against the running system, not assumed.
 
 ## Transport
 
-- The Go listener is HTTP/WS only and loads no TLS material; TLS is terminated
-  by a trusted reverse proxy with allowlisted `X-Forwarded-Proto`.
+- The panel serves HTTPS itself (port 8443): a self-signed certificate made at
+  install, a Let's Encrypt certificate over DNS validation, or the
+  administrator's own. A reverse proxy in front is still supported with
+  allowlisted `X-Forwarded-Proto`.
 - Outbound destinations are admin-configured host addresses and env-configured
   AI base URLs only; there is no browser-supplied URL fetch path (SSRF reviewed).
 - SSH uses strict known-hosts or pinned SHA-256 fingerprints; no insecure
   host-key fallback exists.
+
+## Browser
+
+- Every response refuses framing (`frame-ancestors 'none'`, `X-Frame-Options: DENY`),
+  sets `nosniff` and `Referrer-Policy: same-origin`.
+- The sign-in page and the app carry a full Content Security Policy: scripts
+  only from the panel or with a per-response nonce, connections only back to
+  the panel, no plugins, no `<base>`, forms post only to the panel. Styles
+  allow inline values (they can't run code).
+- `PANEL_CSP` picks the mode: `report-only` (default in 1.0.0-rc.1;
+  violations go to `/csp-report` and appear once each in the panel log as
+  `csp violation: ...`), `enforce`, or `off`.
+- Pages written by the AI assistant are previewed in `/preview-frame`, a
+  sandboxed document without same-origin: it can run its own scripts but
+  can't read the session or call the API.
 
 ## Systemd hardening
 

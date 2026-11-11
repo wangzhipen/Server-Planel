@@ -257,6 +257,7 @@ type qrApprovePage struct {
 	Choices  []int
 	CSRF     string
 	Theme    string
+	Nonce    string
 }
 
 func qrCSRF(sessionToken, id string) string {
@@ -295,6 +296,7 @@ func (s *Server) qrLoginApprove(writer http.ResponseWriter, request *http.Reques
 		writer.Header().Set("Cache-Control", "no-store")
 		writer.Header().Set("X-Frame-Options", "DENY")
 		writer.Header().Set("Referrer-Policy", "no-referrer")
+		page.Nonce = setPagePolicy(writer, request)
 		writer.WriteHeader(status)
 		_ = qrApproveTemplate.Execute(writer, page)
 	}

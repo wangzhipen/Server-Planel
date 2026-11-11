@@ -11,20 +11,26 @@ type Project = { id: string; name: string; title: string; size: number; files: (
 
 // PreviewFrame shows model-written code with no access to the panel: without
 // allow-same-origin the frame gets an origin of its own, so it can't read the
-// session or call the panel's API.
+// session or call the panel's API. The frame is the panel's /preview-frame
+// page rather than srcdoc, because a srcdoc frame would inherit the panel's
+// content security policy and the preview's own scripts would not run. The
+// page says when it is ready and then gets the HTML; a new HTML reloads it.
 export function PreviewFrame({ html, title, onNavigate }: { html: string; title: string; onNavigate?: (href: string) => void }) {
   const frame = useRef<HTMLIFrameElement>(null);
+  const [load, setLoad] = useState(0);
+  useEffect(() => setLoad((value) => value + 1), [html]);
   useEffect(() => {
-    if (!onNavigate) return;
     const listen = (event: MessageEvent) => {
-      if (event.source !== frame.current?.contentWindow) return;
-      const href = (event.data as { spPreview?: unknown } | null)?.spPreview;
-      if (typeof href === "string") onNavigate(href);
+      const target = frame.current?.contentWindow;
+      if (!target || event.source !== target) return;
+      const data = event.data as { spPreview?: unknown; spPreviewReady?: unknown } | null;
+      if (data?.spPreviewReady === true) target.postMessage({ spPreviewHTML: html }, "*");
+      else if (typeof data?.spPreview === "string") onNavigate?.(data.spPreview);
     };
     window.addEventListener("message", listen);
     return () => window.removeEventListener("message", listen);
-  }, [onNavigate]);
-  return <iframe ref={frame} title={title} srcDoc={html} sandbox="allow-scripts allow-forms allow-modals allow-popups" className="h-full w-full border-0 bg-white" />;
+  }, [html, onNavigate]);
+  return <iframe key={load} ref={frame} title={title} src="/preview-frame" sandbox="allow-scripts allow-forms allow-modals allow-popups" className="h-full w-full border-0 bg-white" />;
 }
 
 // HtmlPreview is one page from a chat answer in a large window.

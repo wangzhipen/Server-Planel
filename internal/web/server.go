@@ -1328,6 +1328,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/app/", s.reactApp)
 	s.mux.HandleFunc("/", s.home)
 	s.mux.HandleFunc("/health", s.health)
+	s.mux.HandleFunc(cspReportPath, s.cspReport)
+	s.mux.HandleFunc("/preview-frame", s.previewFrame)
 	// Probe status pages are public by design: an unguessable token in the
 	// path, read-only, nothing but the checks the page was given.
 	s.mux.HandleFunc("/status/", s.probeStatusPage)

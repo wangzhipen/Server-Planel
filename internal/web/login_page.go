@@ -13,6 +13,7 @@ import (
 )
 
 type loginPageData struct {
+	Nonce           string
 	Username        string
 	CredentialError string
 	MFAToken        string
@@ -100,6 +101,7 @@ func (s *Server) renderLogin(writer http.ResponseWriter, request *http.Request, 
 	writer.Header().Set("X-Content-Type-Options", "nosniff")
 	writer.Header().Set("Referrer-Policy", "same-origin")
 	writer.Header().Set("X-Frame-Options", "DENY")
+	page.Nonce = setPagePolicy(writer, request)
 	writer.WriteHeader(status)
 	_ = loginTemplate.Execute(writer, s.loginPage(request, page))
 }
