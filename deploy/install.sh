@@ -209,6 +209,8 @@ install -o root -g root -m 755 "$AGENT_BIN" /usr/local/bin/server-panel-agent
 
 # --- atomic current symlink -------------------------------------------------
 ln -s "$REL_DIR" "$BASE/current"
+# The console recovery command (reset-password, reset-mfa, allow-all-addresses).
+if [ -x "$REL_DIR/server-panel-admin" ]; then ln -sfn "$BASE/current/server-panel-admin" /usr/local/sbin/server-panel-admin; fi
 
 # --- systemd ----------------------------------------------------------------
 install -m 644 deploy/systemd/server-panel.service /etc/systemd/system/server-panel.service
@@ -236,6 +238,17 @@ if ! grep -q '^PANEL_HTTPS=off' "$ENV_FILE" 2>/dev/null && command -v openssl >/
     echo "        certificate SHA-256 fingerprint (check it on the browser's warning page):"
     echo "        $FINGERPRINT"
   fi
+fi
+# The first administrator: a one-time password, shown only here, changed at
+# the first sign-in. A reused database that already has one is left alone.
+if [ -x "$REL_DIR/server-panel-admin" ]; then
+  FIRST_PASSWORD=$("$REL_DIR/server-panel-admin" create-first-admin admin 2>/dev/null || true)
+  if [ -n "$FIRST_PASSWORD" ]; then
+    echo "sign in: user admin, one-time password $FIRST_PASSWORD"
+    echo "         (valid for 24 hours, changed at the first sign-in; after that: server-panel-admin reset-password admin)"
+    echo "首次登录：用户名 admin，一次性密码见上一行，24 小时内有效，登录后立即修改。"
+  fi
+  unset FIRST_PASSWORD
 fi
 echo "panel:  systemctl status server-panel"
 echo "logs:   journalctl -u server-panel -f  (or $LOG)"

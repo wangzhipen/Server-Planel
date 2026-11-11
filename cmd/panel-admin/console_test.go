@@ -41,6 +41,10 @@ func TestParseCommand(t *testing.T) {
 		{[]string{"reset-password"}, "", "", false},
 		{[]string{"reset-password", " "}, "", "", false},
 		{[]string{"allow-all-addresses", "extra"}, "", "", false},
+		{[]string{"create-first-admin"}, "create-first-admin", "admin", true},
+		{[]string{"create-first-admin", "root"}, "create-first-admin", "root", true},
+		{[]string{"create-first-admin", " "}, "", "", false},
+		{[]string{"create-first-admin", "a", "b"}, "", "", false},
 		{[]string{"drop-database"}, "", "", false},
 		{nil, "", "", false},
 	}

@@ -58,6 +58,13 @@ func main() {
 		issueAgentToken(dsn, hostID)
 		return
 	}
+	if os.Getenv("PANEL_ADMIN_ACTION") == "create-first-admin" {
+		if dsn == "" || username == "" {
+			fatal(errors.New("PANEL_DATABASE_URL is not set and " + panelEnvFile + " has none"))
+		}
+		createFirstAdmin(dsn, username)
+		return
+	}
 	if os.Getenv("PANEL_ADMIN_ACTION") == "reset-password" {
 		if dsn == "" || username == "" {
 			fatal(errors.New("PANEL_DATABASE_URL and PANEL_ADMIN_USER are required for password recovery"))
@@ -121,6 +128,48 @@ func resetAdminMFA(dsn, username string) {
 		fatal(errors.New("two-factor authentication was reset but the audit write failed"))
 	}
 	fmt.Println("two-factor authentication is off for " + username)
+}
+
+// createFirstAdmin is run by install.sh: when the panel has no administrator
+// yet it creates one with a random one-time password, valid for a day and
+// changed at the first sign-in, and prints only that password on stdout.
+// With an administrator already present (a reused database) it changes
+// nothing and prints nothing.
+func createFirstAdmin(dsn, username string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	runtime, err := postgres.OpenRuntime(ctx, dsn, os.Getenv("PANEL_POSTGRES_SCHEMA_PATH"), false)
+	if err != nil {
+		fatal(err)
+	}
+	defer runtime.Close()
+	var exists bool
+	if err := runtime.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE role='admin' AND deleted_at IS NULL)`).Scan(&exists); err != nil {
+		fatal(err)
+	}
+	if exists {
+		fmt.Fprintln(os.Stderr, "an administrator already exists; nothing was created")
+		return
+	}
+	raw := make([]byte, 18)
+	if _, err := rand.Read(raw); err != nil {
+		fatal(errors.New("could not generate the initial password"))
+	}
+	password := base64.RawURLEncoding.EncodeToString(raw)
+	service := auth.NewService(auth.NewPostgresStore(runtime.DB), 2*time.Hour)
+	if _, err := service.BootstrapAdmin(ctx, username, password); err != nil {
+		fatal(err)
+	}
+	// One-time: the sign-in asks for a new password straight away.
+	if _, err := service.ResetAdminPassword(ctx, username, password, time.Now().UTC().Add(24*time.Hour)); err != nil {
+		fatal(errors.New("the administrator was created but the one-time password could not be set; run server-panel-admin reset-password " + username))
+	}
+	_ = newAuditService(runtime.DB).Record(ctx, audit.Event{
+		UserID: "local-install", Username: "install", Role: "local-operator",
+		Action: "admin.bootstrap", Target: username, Outcome: "success",
+		Message: "first administrator created by the installer", CreatedAt: time.Now().UTC(),
+	})
+	fmt.Fprintln(os.Stdout, password)
 }
 
 func resetAdminPassword(dsn, username string) {

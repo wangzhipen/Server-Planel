@@ -901,6 +901,9 @@ if [ -f ./deploy/panel-rollback.sh ] && [ -f ./deploy/rollback.sh ] && [ -f ./de
   systemctl enable --now server-panel-rollback.path >/dev/null 2>&1 || echo "warning: could not enable the rollback trigger" >&2
 fi
 
+# The console recovery command (reset-password, reset-mfa, allow-all-addresses).
+if [ -x "$BASE/current/server-panel-admin" ]; then ln -sfn "$BASE/current/server-panel-admin" /usr/local/sbin/server-panel-admin; fi
+
 # One-click upgrade from Settings → System: the panel downloads and checks a
 # signed release and writes a request file; the root unit checks it again
 # with the installed server-panelctl and runs that release's upgrade.sh.
