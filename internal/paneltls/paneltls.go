@@ -43,6 +43,10 @@ type Settings struct {
 	RedirectBrowsers bool `json:"redirectBrowsers"`
 	// BlockAgentHTTP rejects Agents that still report over plain HTTP.
 	BlockAgentHTTP bool `json:"blockAgentHttp"`
+	// ACMEDomain and ACMEAccount keep a Let's Encrypt certificate renewed:
+	// the panel's domain and the DNS account that proves it.
+	ACMEDomain  string `json:"acmeDomain,omitempty"`
+	ACMEAccount string `json:"acmeAccount,omitempty"`
 }
 
 // Info describes the certificate in use.

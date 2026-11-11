@@ -20,6 +20,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/agentsession"
 	"github.com/dapenginfo/server-panel-v4/internal/agenttunnel"
 	"github.com/dapenginfo/server-panel-v4/internal/ai"
+	"github.com/dapenginfo/server-panel-v4/internal/alerthub"
 	v8api "github.com/dapenginfo/server-panel-v4/internal/api"
 	"github.com/dapenginfo/server-panel-v4/internal/apitoken"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
@@ -329,7 +330,16 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterPortMapRoutes(gateway.API(), v8api.NewPortMapHandler(s.services.PortMap, s.services.Audit, s.services.ProxyPolicy.ClientAddress))
 	v8api.RegisterSecurityRoutes(gateway.API(), v8api.NewSecurityHandler(s.services.Security, s.services.Audit))
 	v8api.RegisterProbeRoutes(gateway.API(), v8api.NewProbeHandler(s.services.Probe, s.services.Audit))
-	v8api.RegisterPanelHTTPSRoutes(gateway.API(), &v8api.PanelHTTPSHandler{TLS: s.services.PanelTLS, Transports: s.services.AgentTransports, Audit: s.services.Audit})
+	s.panelHTTPS = &v8api.PanelHTTPSHandler{TLS: s.services.PanelTLS, Transports: s.services.AgentTransports, Audit: s.services.Audit}
+	if s.services.SiteSSL != nil {
+		s.panelHTTPS.Issue = s.services.SiteSSL.IssueLocal
+	}
+	if hub := s.services.AlertHub; hub != nil {
+		s.panelHTTPS.Notify = func(level, title, text string) {
+			hub.Fire(context.Background(), alerthub.Signal{Source: "panel", Key: "panel.certificate", Level: level, Title: title, Text: stamped(text), NoAI: true})
+		}
+	}
+	v8api.RegisterPanelHTTPSRoutes(gateway.API(), s.panelHTTPS)
 	v8api.RegisterPanelMigrationRoutes(gateway.API(), &v8api.PanelMigrationHandler{Service: s.services.PanelMigration, Audit: s.services.Audit})
 	v8api.RegisterPanelBackupRoutes(gateway.API(), &v8api.PanelBackupHandler{Store: panelbackup.Store{Dir: os.Getenv("PANEL_BACKUP_DIR")}, Smoke: s.services.Smoke, Audit: s.services.Audit, Logs: s.services.PanelLog})
 	v8api.RegisterPanelSelfCheckRoutes(gateway.API(), s.panelSelfCheck())

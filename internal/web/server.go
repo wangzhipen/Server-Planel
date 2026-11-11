@@ -33,6 +33,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/aiops"
 	"github.com/dapenginfo/server-panel-v4/internal/aireadiness"
 	"github.com/dapenginfo/server-panel-v4/internal/alerthub"
+	"github.com/dapenginfo/server-panel-v4/internal/api"
 	"github.com/dapenginfo/server-panel-v4/internal/alerts"
 	"github.com/dapenginfo/server-panel-v4/internal/apitoken"
 	"github.com/dapenginfo/server-panel-v4/internal/appcenter"
@@ -316,6 +317,8 @@ func (a *appCenterDockerAdapter) GetDockerTask(ctx context.Context, actor hosts.
 }
 
 type Server struct {
+	// panelHTTPS serves the HTTPS settings and checks the panel certificate.
+	panelHTTPS *api.PanelHTTPSHandler
 	services            Services
 	mux                 *http.ServeMux
 	staticFS            fs.FS
@@ -1651,5 +1654,8 @@ func certificateSHA1(pemText string) string {
 func (s *Server) StartNotificationDelivery(ctx context.Context) {
 	if s != nil && s.services.NotifyChannels != nil {
 		s.services.NotifyChannels.Start(ctx)
+	}
+	if s != nil && s.panelHTTPS != nil {
+		s.panelHTTPS.StartCertificateCheck(ctx)
 	}
 }

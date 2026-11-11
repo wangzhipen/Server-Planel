@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
@@ -16,6 +17,12 @@ type PanelHTTPSHandler struct {
 	TLS        *paneltls.Manager
 	Transports *paneltls.Transports
 	Audit      *audit.Service
+	// Issue gets a Let's Encrypt certificate for a domain through a DNS
+	// account (sitessl.Service.IssueLocal); Notify sends a warning.
+	Issue  func(ctx context.Context, domain, dnsAccount string) (string, string, error)
+	Notify func(level, title, text string)
+
+	acme acmeState
 }
 
 func RegisterPanelHTTPSRoutes(group *gin.RouterGroup, handler *PanelHTTPSHandler) {
@@ -23,6 +30,8 @@ func RegisterPanelHTTPSRoutes(group *gin.RouterGroup, handler *PanelHTTPSHandler
 	group.PUT("/settings/https", handler.Save)
 	group.POST("/settings/https/certificate", handler.SetCertificate)
 	group.DELETE("/settings/https/certificate", handler.ClearCertificate)
+	group.POST("/settings/https/acme", handler.RequestACME)
+	group.DELETE("/settings/https/acme", handler.StopACME)
 }
 
 func (h *PanelHTTPSHandler) ready(c *gin.Context) (server.Principal, bool) {
@@ -62,6 +71,7 @@ func (h *PanelHTTPSHandler) state(c *gin.Context) gin.H {
 		"settings":     h.TLS.Settings(),
 		"agents":       agents,
 		"plainAgents":  plain,
+		"acme":         h.acmeView(),
 	}
 }
 
