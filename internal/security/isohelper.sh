@@ -58,15 +58,19 @@ on() {
   iptables -A SP_ISOLATE -j DROP
   iptables -A SP_ISOLATE_OUT -j REJECT
   iptables -A SP_ISOLATE_FWD -j DROP
+  V6=""
   if command -v ip6tables >/dev/null 2>&1 && ip6tables -N SP_ISOLATE 2>/dev/null; then
+    V6=1
     ip6tables -N SP_ISOLATE_OUT; ip6tables -N SP_ISOLATE_FWD
     ip6tables -A SP_ISOLATE -i lo -j ACCEPT; ip6tables -A SP_ISOLATE -j DROP
     ip6tables -A SP_ISOLATE_OUT -o lo -j ACCEPT; ip6tables -A SP_ISOLATE_OUT -j REJECT
     ip6tables -A SP_ISOLATE_FWD -j DROP
+  fi
+  # The undo timer starts before the first drop rule (IPv4 or IPv6) takes effect.
+  nohup setsid sh -c "sleep 120; [ -f '$D/$T.ok' ] || sh '$D/iso.sh' off" >/dev/null 2>&1 &
+  if [ -n "$V6" ]; then
     ip6tables -I OUTPUT 1 -j SP_ISOLATE_OUT; ip6tables -I INPUT 1 -j SP_ISOLATE; ip6tables -I FORWARD 1 -j SP_ISOLATE_FWD
   fi
-  # The undo timer starts before the first drop rule takes effect.
-  nohup setsid sh -c "sleep 120; [ -f '$D/$T.ok' ] || sh '$D/iso.sh' off" >/dev/null 2>&1 &
   iptables -I OUTPUT 1 -j SP_ISOLATE_OUT && iptables -I INPUT 1 -j SP_ISOLATE && iptables -I FORWARD 1 -j SP_ISOLATE_FWD || { off; fail "could not insert the rules"; }
   echo "$(echo $IPS | tr ' ' ,) $(date +%s)" > "$D/iso.on"
   echo "__PENDING__ $(echo $IPS | tr ' ' ,)"
