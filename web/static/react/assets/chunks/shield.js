@@ -1,4 +1,4 @@
-import{a8 as a}from"../index.js";/**
+import{ae as a}from"../index.js";/**
  * @license lucide-react v0.468.0 - ISC
  *
  * This source code is licensed under the ISC license.
