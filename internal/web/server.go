@@ -1565,7 +1565,7 @@ func metricsAccessGuard(next http.Handler, token string) http.Handler {
 			return
 		}
 		writer.Header().Set("WWW-Authenticate", `Bearer realm="server-panel-metrics"`)
-		http.Error(writer, "metrics require a local scraper or PANEL_V8_METRICS_TOKEN", http.StatusUnauthorized)
+		http.Error(writer, "unauthorized", http.StatusUnauthorized)
 	})
 }
 
