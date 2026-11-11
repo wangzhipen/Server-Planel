@@ -692,6 +692,19 @@ func main() {
 			return nodes
 		}
 		probeService.Start(context.Background())
+		operationService.SiteCreated = func(ctx context.Context, user hosts.User, hostID string, request protocol.OperationRequest) {
+			ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+			defer cancel()
+			check, reason, err := probeService.WatchSite(ctx, request.Domain, request.Port)
+			switch {
+			case err != nil:
+				log.Printf("new site %s on %s: probe not added: %v", request.Domain, hostID, err)
+			case check.ID != "":
+				audit.RecordBestEffort(ctx, auditService, audit.Event{UserID: user.ID, Role: user.Role, Action: "probe.check.create", HostID: hostID, Target: check.Name + " " + check.Spec.Target, Outcome: "success", Message: "added for the new website"})
+			default:
+				log.Printf("new site %s on %s: no probe added (%s)", request.Domain, hostID, reason)
+			}
+		}
 	} else {
 		log.Printf("probe storage is unavailable: %v", err)
 	}

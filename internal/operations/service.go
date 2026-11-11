@@ -39,6 +39,10 @@ type Service struct {
 	Sessions *agentsession.Manager
 	Tunnel   *agenttunnel.Manager
 	Audit    audit.Recorder
+	// SiteCreated runs after a website was created on a host, in the
+	// background (it may resolve the domain): the panel starts watching
+	// the new site with a probe (delivery plan 2.3).
+	SiteCreated func(ctx context.Context, user hosts.User, hostID string, request protocol.OperationRequest)
 }
 
 type Result struct {
@@ -74,7 +78,17 @@ func (s *Service) Run(ctx context.Context, user hosts.User, hostID string, reque
 		result, err = s.runDirect(ctx, user, host, request)
 	}
 	s.recordMutation(ctx, user, hostID, request, err)
+	s.afterSiteCreate(ctx, user, hostID, request, err)
 	return result, err
+}
+
+// afterSiteCreate hands a website that was created to SiteCreated, in the
+// background: the operation's answer never waits for it.
+func (s *Service) afterSiteCreate(ctx context.Context, user hosts.User, hostID string, request protocol.OperationRequest, operationErr error) {
+	if operationErr != nil || s.SiteCreated == nil || !strings.EqualFold(strings.TrimSpace(request.Area), "website") || !strings.EqualFold(strings.TrimSpace(request.Action), "create") {
+		return
+	}
+	go s.SiteCreated(context.WithoutCancel(ctx), user, hostID, request)
 }
 
 func (s *Service) recordMutation(ctx context.Context, user hosts.User, hostID string, request protocol.OperationRequest, operationErr error) {

@@ -29,8 +29,19 @@ func TestBaselineRulesSeedOnceAndFireOnAWindowsDrive(t *testing.T) {
 	})
 	service.evaluateAll(context.Background(), collector)
 	rules, err := service.Store.ListRules(context.Background(), "win")
-	if err != nil || len(rules) != 5 {
+	if err != nil || len(rules) != 6 {
 		t.Fatalf("baseline rules = %d, %v", len(rules), err)
+	}
+	// Load has no fixed line that suits every core count: each host is
+	// measured against its own usual week.
+	load := false
+	for _, rule := range rules {
+		if rule.Metric == "load_1" {
+			load = rule.Operator == OperatorUnusual && rule.Threshold == 3 && rule.Enabled
+		}
+	}
+	if !load {
+		t.Fatalf("no unusual-load baseline rule: %+v", rules)
 	}
 	for _, rule := range rules {
 		if err := service.Store.DeleteRule(context.Background(), rule.ID); err != nil {
@@ -54,5 +65,13 @@ func TestBaselineAgentRuleTreatsZeroAsOffline(t *testing.T) {
 		if err := validateRule(rule); err != nil {
 			t.Fatalf("baseline rule %q invalid: %v", rule.Name, err)
 		}
+	}
+}
+
+// Without Prometheus history an unusual-load rule stays quiet instead of
+// comparing raw load with "3".
+func TestUnusualRuleNeverFiresOnARawSample(t *testing.T) {
+	if compare(OperatorUnusual, 50, 3) {
+		t.Fatal("unusual compared as a plain threshold")
 	}
 }

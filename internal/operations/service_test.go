@@ -39,6 +39,30 @@ func TestMutationAuditRecordsDomainActionWithoutSensitiveConfiguration(t *testin
 	}
 }
 
+// Only a website that was created is handed on to be watched: a failed
+// create, an update or a list is not.
+func TestOnlyACreatedWebsiteIsHandedOnToBeWatched(t *testing.T) {
+	seen := make(chan string, 4)
+	service := &Service{SiteCreated: func(_ context.Context, user hosts.User, hostID string, request protocol.OperationRequest) {
+		seen <- user.ID + " " + hostID + " " + request.Domain
+	}}
+	ctx, cancel := context.WithCancel(context.Background())
+	user := hosts.User{ID: "user-1", Role: "admin"}
+	service.afterSiteCreate(ctx, user, "host-1", protocol.OperationRequest{Area: "website", Action: "create", Domain: "failed.example.com"}, errors.New("nginx -t failed"))
+	service.afterSiteCreate(ctx, user, "host-1", protocol.OperationRequest{Area: "website", Action: "update", Domain: "updated.example.com"}, nil)
+	service.afterSiteCreate(ctx, user, "host-1", protocol.OperationRequest{Area: "cron", Action: "create", Domain: "cron.example.com"}, nil)
+	// The request that created the site may end at once: the hook still runs.
+	cancel()
+	service.afterSiteCreate(ctx, user, "host-1", protocol.OperationRequest{Area: "website", Action: "create", Domain: "new.example.com"}, nil)
+	if got := <-seen; got != "user-1 host-1 new.example.com" {
+		t.Fatalf("handed on: %q", got)
+	}
+	if len(seen) != 0 {
+		t.Fatalf("more than the created site was handed on")
+	}
+	(&Service{}).afterSiteCreate(context.Background(), user, "host-1", protocol.OperationRequest{Area: "website", Action: "create"}, nil)
+}
+
 func TestValidationRejectsArbitraryCommandsAndUnconfirmedMutations(t *testing.T) {
 	if err := validate(protocol.OperationRequest{Area: "services", Action: "status", Name: "nginx; rm -rf /"}); err != ErrInvalidRequest {
 		t.Fatalf("unsafe service name = %v", err)

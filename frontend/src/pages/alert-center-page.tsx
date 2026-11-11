@@ -73,15 +73,18 @@ function stateBadge(event: V8AlertCenterEvent, tx: Tx) {
   return <Badge variant="danger">{tx("告警中", "Firing")}</Badge>;
 }
 
-const metricLabels: Record<string, { zh: string; en: string; unit: string }> = {
-  cpu_percent: { unit: "%", zh: "CPU 使用率", en: "CPU usage" },
-  memory_percent: { unit: "%", zh: "内存使用率", en: "Memory usage" },
-  disk_percent: { unit: "%", zh: "磁盘使用率", en: "Disk usage" },
-  load_1: { unit: "", zh: "1 分钟负载", en: "1-minute load" },
-  failed_services: { unit: "", zh: "失败的服务数", en: "Failed services" },
-  collection_failed: { unit: "", zh: "指标采集失败", en: "Metrics collection failed" },
-  agent_offline: { unit: "", zh: "Agent 离线", en: "Agent offline" },
-  tunnel_disconnected: { unit: "", zh: "隧道断开", en: "Tunnel disconnected" },
+type MetricLabel = { zh: string; en: string; unit: string; meaning: [string, string]; advice: [string, string] };
+// What each metric means and what threshold suits most hosts (delivery plan
+// 2.3), shown next to the rule so nobody has to guess a number.
+export const metricLabels: Record<string, MetricLabel> = {
+  cpu_percent: { unit: "%", zh: "CPU 使用率", en: "CPU usage", meaning: ["所有核心的平均繁忙程度。短时冲高很常见，持续打满才会拖慢网站和任务。", "How busy all cores are on average. Short spikes are normal; staying pegged is what slows sites and jobs."], advice: [">= 90%，持续 10 分钟；业务忽高忽低的主机用「偏离常态 3σ」。", ">= 90% for 10 minutes; on hosts whose load follows the business, use unusual by 3σ."] },
+  memory_percent: { unit: "%", zh: "内存使用率", en: "Memory usage", meaning: ["已用内存（不含可回收的缓存）。长期接近 100% 会触发 OOM，进程被系统杀掉。", "Memory in use, not counting reclaimable cache. Near 100% the kernel starts killing processes (OOM)."], advice: [">= 95%，持续 10 分钟。", ">= 95% for 10 minutes."] },
+  disk_percent: { unit: "%", zh: "磁盘使用率", en: "Disk usage", meaning: ["最满的那个分区的使用率。写满后数据库、日志和备份都会失败。", "Usage of the fullest partition. Once full, databases, logs and backups fail."], advice: [">= 85% 警告（持续 5 分钟），>= 95% 严重（持续 2 分钟）。", ">= 85% warning for 5 minutes, >= 95% critical for 2 minutes."] },
+  load_1: { unit: "", zh: "1 分钟负载", en: "1-minute load", meaning: ["等待 CPU 和磁盘的任务数。合适的数值和核心数有关，没有统一的固定线。", "Tasks waiting for CPU or disk. A sensible value depends on the core count, so no fixed line suits every host."], advice: ["「偏离常态 3σ」，持续 15 分钟；要固定线就用核心数 × 2。", "Unusual by 3σ for 15 minutes; for a fixed line use cores × 2."] },
+  failed_services: { unit: "", zh: "失败的服务数", en: "Failed services", meaning: ["systemd 中处于 failed 状态的服务个数。", "Services systemd reports as failed."], advice: [">= 1，持续 10 分钟（避开重启中的短暂失败）。", ">= 1 for 10 minutes (rides out a restart)."] },
+  collection_failed: { unit: "", zh: "指标采集失败", en: "Metrics collection failed", meaning: ["Agent 在线但读不到指标，常见于权限或磁盘问题。", "The Agent is online but cannot read metrics, usually permissions or a disk problem."], advice: ["持续 5 分钟。", "For 5 minutes."] },
+  agent_offline: { unit: "", zh: "Agent 离线", en: "Agent offline", meaning: ["面板收不到主机心跳：主机宕机、断网或 Agent 停止。离线期间该主机的其他告警会被抑制。", "The panel gets no heartbeat: the host is down, cut off or the Agent stopped. Its other alerts are held while it is offline."], advice: ["持续 3 分钟，级别「严重」。", "For 3 minutes, critical."] },
+  tunnel_disconnected: { unit: "", zh: "隧道断开", en: "Tunnel disconnected", meaning: ["反向隧道断开，面板暂时无法操作这台主机。", "The reverse tunnel dropped; the panel cannot operate the host for now."], advice: ["持续 5 分钟。", "For 5 minutes."] },
 };
 const binaryMetrics = new Set(["collection_failed", "agent_offline", "tunnel_disconnected"]);
 // Metrics a rule can watch against the host's own usual range.
@@ -483,7 +486,7 @@ function RulesTab({ tx, refresh, reload, hosts, hostName }: { tx: Tx; refresh: n
   return <Card>
     {confirmDialog}
     <CardHeader className="flex flex-col gap-3 space-y-0 md:flex-row md:items-start md:justify-between">
-      <div className="min-w-0 flex-1"><CardTitle>{tx("主机告警规则", "Host alert rules")}</CardTitle><CardDescription>{tx("新加入的主机会自动获得磁盘、内存、服务失败和 Agent 离线的基础规则；这里可以调整阈值、持续时间和冷却时间，或新增规则。", "New hosts get baseline rules for disk, memory, failed services and Agent offline; adjust thresholds, durations and cooldowns here, or add rules.")}</CardDescription></div>
+      <div className="min-w-0 flex-1"><CardTitle>{tx("主机告警规则", "Host alert rules")}</CardTitle><CardDescription>{tx("新加入的主机会自动获得磁盘、内存、服务失败、负载异常和 Agent 离线的基础规则；这里可以调整阈值、持续时间和冷却时间，或新增规则。编辑规则时会显示每个指标的含义和建议阈值。", "New hosts get baseline rules for disk, memory, failed services, unusual load and Agent offline; adjust thresholds, durations and cooldowns here, or add rules. Editing a rule shows what its metric means and a suggested threshold.")}</CardDescription></div>
       <div className="flex shrink-0 gap-2"><select className={`${inputClass} w-40 shrink-0`} value={hostFilter} onChange={(event) => setHostFilter(event.target.value)} aria-label={tx("主机", "Host")}><option value="">{tx("所有主机", "All hosts")}</option>{hosts.map((host) => <option key={host.id} value={host.id}>{host.name || host.address}</option>)}</select><Button onClick={() => { setTarget("host"); setDraft({ ...emptyRule, hostId: hostFilter || hosts[0]?.id || "" }); }}><Plus className="h-4 w-4" />{tx("新增", "Add")}</Button></div>
     </CardHeader>
     <CardContent>
@@ -491,7 +494,7 @@ function RulesTab({ tx, refresh, reload, hosts, hostName }: { tx: Tx; refresh: n
       {items.length ? <ul className="divide-y rounded-xl border">{items.map((rule) => <li key={rule.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5">
         <div className="min-w-0 flex-1 basis-72">
           <div className="flex flex-wrap items-center gap-2">{levelBadge(rule.severity, tx)}<span className="truncate font-medium">{rule.name}</span>{!rule.enabled && <Badge variant="secondary">{tx("已停用", "Disabled")}</Badge>}</div>
-          <p className="mt-0.5 truncate text-xs text-muted-foreground">{hostName(rule.hostId)} · {metricName(rule.metric)}{binaryMetrics.has(rule.metric) ? "" : rule.operator === UNUSUAL ? ` ${tx("偏离常态 {n}σ", "unusual by {n}σ", { n: rule.threshold })}` : ` ${rule.operator} ${rule.threshold}${metricLabels[rule.metric]?.unit || ""}`} · {tx("持续 {n} 秒", "for {n}s", { n: rule.durationSeconds })} · {tx("冷却 {n} 分钟", "cooldown {n} min", { n: Math.round(rule.cooldownSeconds / 60) })}</p>
+          <p className="mt-0.5 truncate text-xs text-muted-foreground" title={metricLabels[rule.metric] ? tx(metricLabels[rule.metric].meaning[0], metricLabels[rule.metric].meaning[1]) : undefined}>{hostName(rule.hostId)} · {metricName(rule.metric)}{binaryMetrics.has(rule.metric) ? "" : rule.operator === UNUSUAL ? ` ${tx("偏离常态 {n}σ", "unusual by {n}σ", { n: rule.threshold })}` : ` ${rule.operator} ${rule.threshold}${metricLabels[rule.metric]?.unit || ""}`} · {tx("持续 {n} 秒", "for {n}s", { n: rule.durationSeconds })} · {tx("冷却 {n} 分钟", "cooldown {n} min", { n: Math.round(rule.cooldownSeconds / 60) })}</p>
         </div>
         <div className="flex gap-1">
           <Button size="sm" variant="ghost" onClick={() => void toggle(rule)}>{rule.enabled ? tx("停用", "Disable") : tx("启用", "Enable")}</Button>
@@ -513,6 +516,10 @@ function RulesTab({ tx, refresh, reload, hosts, hostName }: { tx: Tx; refresh: n
           </select></label>}
           {(draft.id || target === "host") && <label className="space-y-1"><span className="text-muted-foreground">{tx("主机", "Host")}</span><select className={inputClass} value={draft.hostId} onChange={(event) => set({ hostId: event.target.value })}>{hosts.map((host) => <option key={host.id} value={host.id}>{host.name || host.address}</option>)}</select></label>}
           <label className="space-y-1"><span className="text-muted-foreground">{tx("指标", "Metric")}</span><select className={inputClass} value={draft.metric} onChange={(event) => set({ metric: event.target.value, ...(draft.operator === UNUSUAL && !usualMetrics.has(event.target.value) ? { operator: ">=" } : {}) })}>{Object.keys(metricLabels).map((metric) => <option key={metric} value={metric}>{metricName(metric)}</option>)}</select></label>
+          {metricLabels[draft.metric] && <div className="space-y-1 rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground sm:col-span-2">
+            <p>{tx(metricLabels[draft.metric].meaning[0], metricLabels[draft.metric].meaning[1])}</p>
+            <p><span className="font-medium text-foreground">{tx("建议：", "Suggested: ")}</span>{tx(metricLabels[draft.metric].advice[0], metricLabels[draft.metric].advice[1])}</p>
+          </div>}
           {!binaryMetrics.has(draft.metric) && <>
             <label className="space-y-1"><span className="text-muted-foreground">{tx("比较", "Comparison")}</span><select className={inputClass} value={draft.operator} onChange={(event) => set({ operator: event.target.value, ...(event.target.value === UNUSUAL ? { threshold: 3 } : draft.operator === UNUSUAL ? { threshold: 90 } : {}) })}>{[">=", ">", "<=", "<", "=="].map((op) => <option key={op} value={op}>{op}</option>)}{usualMetrics.has(draft.metric) && <option value={UNUSUAL}>{tx("偏离常态（动态阈值）", "Unusual (dynamic threshold)")}</option>}</select></label>
             <label className="space-y-1"><span className="text-muted-foreground">{draft.operator === UNUSUAL ? tx("标准差倍数（1–10）", "Standard deviations (1–10)") : tx("阈值", "Threshold")}</span><input className={inputClass} type="number" min={draft.operator === UNUSUAL ? 1 : 0} max={draft.operator === UNUSUAL ? 10 : undefined} step="any" value={draft.threshold} onChange={(event) => set({ threshold: Number(event.target.value) })} /></label>

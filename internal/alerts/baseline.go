@@ -9,12 +9,15 @@ import (
 
 // baselineRules are the rules every host gets once, so a new host is watched
 // for a filling disk (every mount, Windows drives included), memory
-// exhaustion and a lost Agent without anyone writing rules first.
+// exhaustion, unusual load and a lost Agent without anyone writing rules first.
 func baselineRules(host hosts.Host) []RuleInput {
 	rules := []RuleInput{
 		{Name: "磁盘使用率超过 85%", Metric: "disk_percent", Operator: ">=", Threshold: 85, Severity: "warning", DurationSeconds: 300, RecoveryDurationSeconds: 300, CooldownSeconds: 3600},
 		{Name: "磁盘使用率超过 95%", Metric: "disk_percent", Operator: ">=", Threshold: 95, Severity: "critical", DurationSeconds: 120, RecoveryDurationSeconds: 300, CooldownSeconds: 1800},
 		{Name: "内存使用率超过 95%", Metric: "memory_percent", Operator: ">=", Threshold: 95, Severity: "warning", DurationSeconds: 600, RecoveryDurationSeconds: 300, CooldownSeconds: 3600},
+		// Load depends on the core count, so the line is each host's own: the
+		// past week's usual load plus three standard deviations, for 15 minutes.
+		{Name: "负载明显高于平时", Metric: "load_1", Operator: OperatorUnusual, Threshold: 3, Severity: "warning", DurationSeconds: 900, RecoveryDurationSeconds: 600, CooldownSeconds: 7200},
 	}
 	if host.ConnectionMode == "agent" {
 		rules = append(rules, RuleInput{Name: "有服务失败或反复重启", Metric: "failed_services", Operator: ">=", Threshold: 1, Severity: "warning", DurationSeconds: 600, RecoveryDurationSeconds: 300, CooldownSeconds: 21600})
