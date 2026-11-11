@@ -21,8 +21,7 @@
  },
  "components/ai-usage-panel.tsx": {
   "native-control": 9,
-  "font-size": 19,
-  "hex-color": 8
+  "font-size": 19
  },
  "components/command-palette.tsx": {
   "native-control": 3,
@@ -72,8 +71,7 @@
   "font-size": 7
  },
  "components/monitoring-trend-chart.tsx": {
-  "font-size": 1,
-  "hex-color": 5
+  "font-size": 1
  },
  "components/os-icon.tsx": {
   "hex-color": 14
@@ -383,8 +381,7 @@
   "font-size": 1
  },
  "pages/k8s/k8s-chart.tsx": {
-  "font-size": 4,
-  "hex-color": 10
+  "font-size": 4
  },
  "pages/k8s/k8s-config.tsx": {
   "native-control": 8
@@ -493,8 +490,7 @@
  },
  "pages/monitoring-live.tsx": {
   "native-control": 1,
-  "font-size": 3,
-  "hex-color": 16
+  "font-size": 3
  },
  "pages/network-depth.tsx": {
   "native-control": 7
@@ -551,7 +547,7 @@
  "pages/probe-page.tsx": {
   "native-control": 20,
   "font-size": 4,
-  "hex-color": 9
+  "hex-color": 1
  },
  "pages/probe-parts.tsx": {
   "native-control": 21
