@@ -1,0 +1,9 @@
+[Unit]
+Description=Server Panel upgrade to a downloaded, signed release
+
+[Service]
+Type=oneshot
+ExecStart=/opt/server-panel/libexec/panel-upgrade.sh
+TimeoutStartSec=60min
+# upgrade.sh restarts the panel; this unit must outlive that.
+KillMode=process

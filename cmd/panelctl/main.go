@@ -38,6 +38,9 @@ func run(args []string, input io.Reader, output io.Writer) error {
 		return err
 	}
 	args = flags.Args()
+	if len(args) > 0 && args[0] == "release-verify" {
+		return releaseVerify(args[1:], output)
+	}
 	if len(args) > 0 && args[0] == "backup" {
 		return backupCommand(args[1:], input, output)
 	}

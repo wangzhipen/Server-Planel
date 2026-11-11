@@ -14,6 +14,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/panelrelease"
 	"github.com/dapenginfo/server-panel-v4/internal/server"
 	"github.com/dapenginfo/server-panel-v4/internal/smoke"
+	"github.com/dapenginfo/server-panel-v4/internal/updates"
 	"github.com/gin-gonic/gin"
 )
 
@@ -29,6 +30,8 @@ type PanelBackupHandler struct {
 	Releases panelrelease.Store
 	// Logs: the panel's own recent log lines.
 	Logs *panellog.Ring
+	// Upgrades: newer signed releases and the one-click upgrade.
+	Upgrades *updates.Upgrader
 }
 
 func RegisterPanelBackupRoutes(group *gin.RouterGroup, handler *PanelBackupHandler) {
@@ -38,6 +41,10 @@ func RegisterPanelBackupRoutes(group *gin.RouterGroup, handler *PanelBackupHandl
 	group.GET("/settings/upgrade-check", handler.UpgradeCheck)
 	group.GET("/settings/panel-release", handler.ReleaseInfo)
 	group.POST("/settings/panel-release/rollback", handler.Rollback)
+	group.GET("/settings/panel-update", handler.UpdateInfo)
+	group.PUT("/settings/panel-update", handler.SaveUpdateConfig)
+	group.POST("/settings/panel-update/check", handler.CheckUpdate)
+	group.POST("/settings/panel-update/upgrade", handler.StartUpgrade)
 	group.GET(generated.GinPath("settings.panel.logs"), handler.PanelLogs)
 }
 

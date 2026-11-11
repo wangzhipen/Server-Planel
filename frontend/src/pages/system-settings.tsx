@@ -18,6 +18,7 @@ import { downloadPanelBackup, type PanelBundle } from "@/lib/panel-backup";
 import { takePanelLogQuery } from "@/lib/panel-log-link";
 import { PanelMigrationCard } from "@/pages/panel-migration";
 import { PanelSelfCheckCard } from "@/pages/panel-selfcheck";
+import { PanelUpdateCard } from "@/pages/panel-update";
 
 const field = "h-10 w-full rounded-md border bg-background px-3 text-sm";
 
@@ -396,6 +397,7 @@ export function SystemSection() {
       <PanelHTTPSCard />
       <PanelBackupCard />
       <PanelMigrationCard />
+      <PanelUpdateCard />
       <PanelReleaseCard />
       <PanelLogCard />
       <PanelSelfCheckCard />

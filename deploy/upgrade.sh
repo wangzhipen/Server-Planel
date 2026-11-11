@@ -463,7 +463,7 @@ install -m 755 "$PANEL_MIGRATE_BIN" "$STAGE_DIR/server-panel-migrate"
 # dedicated V8 Agent refresh never need files from a build machine.
 if [ -x "$PANEL_ADMIN_BIN" ]; then install -m 755 "$PANEL_ADMIN_BIN" "$STAGE_DIR/server-panel-admin"; fi
 if [ -f ./deploy/agent/enroll-local-agent.sh ]; then install -m 755 ./deploy/agent/enroll-local-agent.sh "$STAGE_DIR/deploy/agent/enroll-local-agent.sh"; fi
-for script in panel-backup.sh panel-restore.sh rollback.sh panel-rollback.sh; do
+for script in panel-backup.sh panel-restore.sh rollback.sh panel-rollback.sh panel-upgrade.sh; do
   if [ -f "./deploy/$script" ]; then install -m 755 "./deploy/$script" "$STAGE_DIR/deploy/$script"; fi
 done
 # The Windows Agent and its installer are served to Windows hosts by the panel.
@@ -899,6 +899,23 @@ if [ -f ./deploy/panel-rollback.sh ] && [ -f ./deploy/rollback.sh ] && [ -f ./de
   done
   systemctl daemon-reload
   systemctl enable --now server-panel-rollback.path >/dev/null 2>&1 || echo "warning: could not enable the rollback trigger" >&2
+fi
+
+# One-click upgrade from Settings → System: the panel downloads and checks a
+# signed release and writes a request file; the root unit checks it again
+# with the installed server-panelctl and runs that release's upgrade.sh.
+if [ -f ./deploy/panel-upgrade.sh ] && [ -f ./deploy/systemd/server-panel-upgrade.path ]; then
+  install -d -o root -g root -m 755 "$BASE/libexec"
+  install -o root -g root -m 755 ./deploy/panel-upgrade.sh "$BASE/libexec/panel-upgrade.sh"
+  install -d -o server-panel -g server-panel -m 750 "$DATA/upgrade"
+  for unit in server-panel-upgrade.service server-panel-upgrade.path; do
+    install -m 644 "./deploy/systemd/$unit" "/etc/systemd/system/$unit"
+  done
+  systemctl daemon-reload
+  systemctl enable server-panel-upgrade.path >/dev/null 2>&1 || echo "warning: could not enable the upgrade trigger" >&2
+  # Started, not restarted: when this upgrade itself runs from that unit, a
+  # running path unit is left alone.
+  systemctl start server-panel-upgrade.path >/dev/null 2>&1 || true
 fi
 
 rm -f -- "$UPGRADE_MARKER"

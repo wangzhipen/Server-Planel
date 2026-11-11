@@ -1,0 +1,133 @@
+package updates
+
+import (
+	"crypto/ed25519"
+	"crypto/sha256"
+	_ "embed"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/changelog"
+)
+
+// A release feed is one small JSON file per channel (stable.json, test.json)
+// next to the packages it names. The release machine signs it with the same
+// Ed25519 key as the Windows client's updates, under its own message prefix,
+// so a feed is trusted wherever it is hosted: the panel checks the signature
+// with the public key built into it, and the root upgrade unit checks it again
+// before anything is installed (delivery plan 2.2).
+
+//go:embed release_public_key.txt
+var releasePublicKey string
+
+// PublicKey is the key every feed must be signed with.
+func PublicKey() (ed25519.PublicKey, error) {
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(releasePublicKey))
+	if err != nil || len(raw) != ed25519.PublicKeySize {
+		return nil, errors.New("the built-in release key is unusable")
+	}
+	return ed25519.PublicKey(raw), nil
+}
+
+var (
+	ErrSignature = errors.New("the release feed is not signed by the release key")
+	ErrFeed      = errors.New("the release feed is not usable")
+	versionShape = regexp.MustCompile(`^v[0-9A-Za-z.+-]{1,80}$`)
+	packageShape = regexp.MustCompile(`^[A-Za-z0-9._/-]{1,200}\.tar\.gz$`)
+)
+
+// Channels a panel can follow.
+var Channels = map[string]bool{"stable": true, "test": true}
+
+// Feed is one channel's newest release.
+type Feed struct {
+	Version     string            `json:"version"`
+	Channel     string            `json:"channel"`
+	Package     string            `json:"package"` // path relative to the feed, or an absolute URL
+	Size        int64             `json:"size"`
+	SHA256      string            `json:"sha256"`
+	PublishedAt time.Time         `json:"publishedAt"`
+	Notes       []changelog.Entry `json:"notes,omitempty"`
+	Signature   string            `json:"signature"`
+}
+
+// SignedMessage is what the signature covers: everything that decides what
+// gets installed, and the release notes administrators read before
+// upgrading (as a hash, so a feed fetched over plain HTTP cannot put words
+// in the publisher's mouth).
+func (f Feed) SignedMessage() []byte {
+	notes := ""
+	if len(f.Notes) > 0 {
+		data, _ := json.Marshal(f.Notes)
+		sum := sha256.Sum256(data)
+		notes = hex.EncodeToString(sum[:])
+	}
+	return []byte(fmt.Sprintf("server-panel-release\n%s\n%s\n%s\n%s\n%d\n%s\n", f.Version, f.Channel, f.Package, strings.ToLower(f.SHA256), f.Size, notes))
+}
+
+// Verify checks the feed's shape and signature.
+func (f Feed) Verify(key ed25519.PublicKey) error {
+	if !versionShape.MatchString(f.Version) || !Channels[f.Channel] || f.Size <= 0 || f.Size > MaxPackage || len(f.SHA256) != 64 || strings.Trim(strings.ToLower(f.SHA256), "0123456789abcdef") != "" {
+		return ErrFeed
+	}
+	if !strings.HasPrefix(f.Package, "https://") && !strings.HasPrefix(f.Package, "http://") && (!packageShape.MatchString(f.Package) || strings.Contains(f.Package, "..") || strings.HasPrefix(f.Package, "/")) {
+		return ErrFeed
+	}
+	signature, err := base64.StdEncoding.DecodeString(f.Signature)
+	if err != nil || !ed25519.Verify(key, f.SignedMessage(), signature) {
+		return ErrSignature
+	}
+	return nil
+}
+
+// MaxPackage bounds a download (a release package is well under 200 MB).
+const MaxPackage = 1 << 30
+
+// Newer reports whether the feed's release comes after the running one, by
+// release number (v1.1.0-16fd5c87-r325 is release 325).
+func Newer(feed, current string) bool {
+	return changelog.ReleaseOf(feed) > changelog.ReleaseOf(current)
+}
+
+// VerifyPackage is the root unit's check (server-panelctl release-verify):
+// the feed must carry the release key's signature, the package must be the
+// one it signs, and, when current is known, it must be a newer release, so a
+// compromised panel cannot downgrade to an older signed release.
+func VerifyPackage(key ed25519.PublicKey, feedPath, packagePath, current string) (Feed, error) {
+	data, err := os.ReadFile(feedPath)
+	if err != nil {
+		return Feed{}, err
+	}
+	var feed Feed
+	if err := json.Unmarshal(data, &feed); err != nil {
+		return Feed{}, ErrFeed
+	}
+	if err := feed.Verify(key); err != nil {
+		return Feed{}, err
+	}
+	if current != "" && !Newer(feed.Version, current) {
+		return Feed{}, fmt.Errorf("%s is not newer than the running %s", feed.Version, current)
+	}
+	file, err := os.Open(packagePath)
+	if err != nil {
+		return Feed{}, err
+	}
+	defer file.Close()
+	hash := sha256.New()
+	size, err := io.Copy(hash, io.LimitReader(file, MaxPackage+1))
+	if err != nil {
+		return Feed{}, err
+	}
+	if size != feed.Size || !strings.EqualFold(hex.EncodeToString(hash.Sum(nil)), feed.SHA256) {
+		return Feed{}, errors.New("the package does not match the signed release")
+	}
+	return feed, nil
+}
