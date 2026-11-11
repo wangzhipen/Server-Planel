@@ -1,5 +1,18 @@
 [
   {
+    "release": 369,
+    "date": "2026-11-12",
+    "items": [
+      {"area":"panel","zh":"面板可以用 DNS 验证申请自己的 Let's Encrypt 证书，到期前 30 天自动续期；任何受信任证书临近到期都会告警","en":"The panel can get its own Let's Encrypt certificate over DNS validation and renews it 30 days before expiry; any trusted certificate close to expiry raises a warning"},
+      {"area":"panel","zh":"登录来源限制：白名单外打开登录页一律返回 404；可选安全入口路径；把自己锁在外面时，在服务器上用 server-panel-admin 重置密码、两步验证或放开地址限制","en":"Sign-in source limits: outside the address allowlist the sign-in page answers 404; an optional secure entrance path; if you lock yourself out, server-panel-admin on the server resets the password or two-factor sign-in, or lifts the address limit"},
+      {"area":"panel","zh":"内容安全策略：页面脚本只能来自面板本身，连接只能回到面板；本版先以仅报告模式运行并记录违规；AI 生成的网页预览改在隔离的框架里运行","en":"Content Security Policy: page scripts come only from the panel and connections only go back to it; this release runs it in report-only mode and logs violations; AI page previews run in an isolated frame"},
+      {"area":"panel","zh":"请求追踪：失败和慢请求在面板日志里写一行，带请求 ID、用户、主机和模块；Agent 端用同一个请求 ID 记录失败；管理员在报错提示上可直接跳到这条请求的日志","en":"Request tracing: failed and slow requests write one line to the panel log with the request ID, user, host and module; the Agent logs its failures with the same ID; administrators can jump from an error message to that request's log"},
+      {"area":"panel","zh":"操作审计防篡改：每条记录带有和上一条相连的签名哈希；审计页新增「校验完整性」，可以指出被修改、删除或调换的记录；面板每天自动校验，发现断点时发出严重告警","en":"Tamper-evident audit log: each record carries a signed hash linked to the one before it; the audit page gains an integrity check that points at a changed, removed or reordered record; the panel checks daily and raises a critical alert on a break"},
+      {"area":"panel","zh":"修复：一键隔离主机时，IPv6 的阻断规则比 2 分钟自动撤销的计时器先生效，面板通过 IPv6 连接主机时可能被永久切断；现在计时器总是先启动","en":"Fixed: when isolating a host, the IPv6 block rules took effect before the 2-minute undo timer started, so a panel reaching the host over IPv6 could be cut off for good; the timer now always starts first"},
+      {"area":"panel","zh":"产品版本统一为 1.0.0-rc.1，显示在登录页、设置和健康检查中；发版前必须通过完整的自动检查","en":"One product version, 1.0.0-rc.1, shown on the sign-in page, in settings and in the health check; every release must pass the full automated checks first"}
+    ]
+  },
+  {
     "release": 367,
     "date": "2026-11-11",
     "items": [
