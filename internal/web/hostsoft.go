@@ -2,12 +2,18 @@ package web
 
 import (
 	"context"
+	"strings"
 	"time"
 
+	v8api "github.com/dapenginfo/server-panel-v4/internal/api"
+	"github.com/dapenginfo/server-panel-v4/internal/backupcenter"
+	"github.com/dapenginfo/server-panel-v4/internal/credentials"
+	"github.com/dapenginfo/server-panel-v4/internal/settings"
+
+	"github.com/dapenginfo/server-panel-v4/internal/hostapps"
 	"github.com/dapenginfo/server-panel-v4/internal/hostexec"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/hostsoft"
-	"github.com/dapenginfo/server-panel-v4/internal/hostapps"
 	"github.com/dapenginfo/server-panel-v4/internal/hoststorage"
 )
 
@@ -71,4 +77,45 @@ func newHostApps(exec *hostexec.Executor) *hostapps.Service {
 		result, err := exec.RunRoot(ctx, user, hostID, script, timeout)
 		return result.Output, result.ExitCode, err
 	}}
+}
+
+// wireHostMoves gives the backup center what its move-to-a-new-host wizard
+// asks of hosts: a probe through the host command channel and the database
+// connections users saved on the Databases page.
+func wireHostMoves(center *backupcenter.Service, exec *hostexec.Executor, store settings.Store, resolver *credentials.Resolver) {
+	if center == nil {
+		return
+	}
+	if store != nil && resolver != nil {
+		center.DatabaseConnection = v8api.SavedDatabaseConnection(store, resolver)
+	}
+	if exec == nil {
+		return
+	}
+	center.ProbeHost = func(ctx context.Context, user hosts.User, hostID string, _ bool) (backupcenter.HostFacts, error) {
+		facts := backupcenter.HostFacts{Tools: []string{}}
+		if exec.Hosts != nil {
+			host, err := exec.Hosts.AuthorizeHost(user, hostID)
+			if err != nil {
+				return facts, hosts.ErrDenied
+			}
+			facts.Name, facts.OS = host.Name, host.OS
+			if strings.Contains(strings.ToLower(host.OS), "windows") {
+				facts.Family = "windows"
+				facts.Online = true
+				return facts, nil
+			}
+		}
+		result, err := exec.RunRoot(ctx, user, hostID, backupcenter.HostFactsScript, 30*time.Second)
+		if err != nil {
+			facts.Error = err.Error()
+			return facts, nil
+		}
+		probed := backupcenter.ParseHostFacts(result.Output)
+		probed.Name = facts.Name
+		if probed.OS == "" {
+			probed.OS = facts.OS
+		}
+		return probed, nil
+	}
 }

@@ -43,6 +43,11 @@ type Service struct {
 	Audit               audit.Recorder
 	// Offsite copies finished backups away from the panel host (optional).
 	Offsite *Offsite
+	// ProbeHost and DatabaseConnection feed the move-to-a-new-host wizard
+	// (optional): what a host runs and has room for, and the database
+	// connection the actor saved for a host.
+	ProbeHost          func(ctx context.Context, actor hosts.User, hostID string, deep bool) (HostFacts, error)
+	DatabaseConnection func(ctx context.Context, actor hosts.User, hostID, engine string) (credentialID string, port int, ok bool)
 	// Settings keeps restore drill reports (optional).
 	Settings        KV
 	Now             func() time.Time

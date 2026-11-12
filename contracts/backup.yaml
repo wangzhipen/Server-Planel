@@ -200,7 +200,34 @@ routes:
     request: V8BackupOffsiteCopyRequest
     response: V8BackupCoverageOffsiteResult
     permission: authenticated
+  - name: backups.migrate.plan
+    method: POST
+    path: /api/v8/backups/migrate/plan
+    request: V8BackupMigrationPlanRequest
+    response: V8BackupMigrationPlanResult
+    permission: authenticated
+  - name: backups.migrate.artifact
+    method: POST
+    path: /api/v8/backups/artifacts/{artifactId}/migrate
+    request: V8BackupMigrateArtifactRequest
+    response: V8BackupMigrateArtifactResult
+    permission: authenticated
 schema:
+  V8BackupMigrationPlanRequest:
+    fields:
+      sourceHostId: string
+      targetHostId: string
+  V8BackupMigrationPlanResult:
+    fields:
+      success: boolean
+      plan: object
+  V8BackupMigrateArtifactRequest:
+    fields:
+      targetHostId: string
+  V8BackupMigrateArtifactResult:
+    fields:
+      success: boolean
+      artifact: object
   V8BackupCoverage:
     fields:
       success: boolean

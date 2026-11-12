@@ -563,6 +563,8 @@ export const SERVER_MESSAGES: Array<[string, string]> = [
   ["运行环境路径或用户名含有特殊字符：%s %s", "The runtime path or user name has special characters: $1 $2"],
   ["systemd 无法读取服务文件：%s", "systemd cannot read the service file: $1"],
   ["请输入应用名称确认", "Type the app name to confirm"],
+  ["请选择旧主机和新主机", "Choose the old and the new host"],
+  ["请选择新主机", "Choose the new host"],
   ["主库只监听 127.0.0.1，从库连不上；请勾选「让主库监听所有地址」", "The primary listens on 127.0.0.1 only, so the replica cannot reach it; tick “Let the primary listen on all addresses”"],
   ["从库已经在复制 %s，请先解除", "The replica already replicates from $1; remove that first"],
   ["从库自己还有从库连着，不能改成从库", "The replica has replicas of its own and cannot become a replica"],

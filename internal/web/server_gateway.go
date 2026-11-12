@@ -43,6 +43,7 @@ import (
 	hostservice "github.com/dapenginfo/server-panel-v4/internal/service/host"
 	mcpv8service "github.com/dapenginfo/server-panel-v4/internal/service/mcp"
 	pluginv8service "github.com/dapenginfo/server-panel-v4/internal/service/plugin"
+	"github.com/dapenginfo/server-panel-v4/internal/settings"
 	"github.com/dapenginfo/server-panel-v4/internal/software"
 	"github.com/dapenginfo/server-panel-v4/internal/termrec"
 	"github.com/dapenginfo/server-panel-v4/internal/vmlab"
@@ -257,6 +258,11 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterPluginRoutes(gateway.API(), v8api.NewPluginHandler(pluginService))
 	v8api.RegisterDeploymentRoutes(gateway.API(), v8api.NewDeploymentHandler(s.services.Deployment))
 	v8api.RegisterAppCenterRoutes(gateway.API(), v8api.NewAppCenterHandler(s.services.AppCenter))
+	var settingsStore settings.Store
+	if s.services.Settings != nil {
+		settingsStore = s.services.Settings.Store
+	}
+	wireHostMoves(s.services.BackupCenter, s.services.HostExec, settingsStore, s.services.Credentials)
 	v8api.RegisterBackupRoutes(gateway.API(), v8api.NewBackupHandler(s.services.BackupCenter))
 	v8api.RegisterVMLabRoutes(gateway.API(), v8api.NewVMLabHandler(s.services.VMLab))
 	v8api.RegisterVMLabDesktopRoutes(gateway.API(), v8api.NewVMLabDesktopHandler(vmlabDesktops))

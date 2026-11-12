@@ -980,7 +980,9 @@ func (o *Offsite) passTarget(ctx context.Context, target OffsiteTarget, artifact
 		policies[id] = true
 	}
 	for _, item := range artifacts {
-		if item.State != ArtifactSucceeded || have[copyArtifact+"\x00"+item.ID] {
+		// A backup moved to another host shares the original's file, which
+		// is copied already.
+		if item.State != ArtifactSucceeded || have[copyArtifact+"\x00"+item.ID] || item.Metadata[metaMigratedFrom] != "" {
 			continue
 		}
 		if target.Scope == "manual" || (target.Scope == "policies" && !policies[item.PolicyID]) {
