@@ -51,6 +51,7 @@ import { copyText as copyToClipboard } from "@/lib/clipboard";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
+import { ManagedApps } from "@/pages/services/managed-apps";
 
 function statusVariant(status?: string) {
   if (status === "active" || status === "running") return "success" as const;
@@ -469,6 +470,7 @@ export function ServicesPage({
           )}
         </CardContent>
       </Card>
+      {isAdmin && linuxHost && activeHostId ? <ManagedApps hostId={activeHostId} disabled={!effectiveHostReady} /> : null}
       {unitService && activeHostId && <UnitDialog hostId={activeHostId} service={unitService} onClose={() => setUnitService(null)} onSaved={services.reload} />}
       {creating && activeHostId && <NewServiceDialog hostId={activeHostId} onClose={() => setCreating(false)} onSaved={services.reload} />}
       {batchService !== null && <BatchServiceDialog hosts={hosts.data?.hosts || []} service={batchService} onClose={() => setBatchService(null)} />}
