@@ -1,5 +1,25 @@
 [
   {
+    "release": 373,
+    "date": "2026-11-12",
+    "items": [
+      {"area":"panel","zh":"主机新增「存储」页：磁盘与分区、挂载（先备份并检查 fstab）、格式化需输入设备名确认，以及 SMART 磁盘健康","en":"A Storage page for hosts: disks and partitions, mounts (fstab backed up and checked first), formatting that asks you to type the device name, and SMART disk health"},
+      {"area":"panel","zh":"数据库新增「复制」页：查看 MySQL/MariaDB 或 PostgreSQL 的主从角色、延迟和错误，并能搭建复制","en":"A Replication tab for databases: the role, lag and last error of a MySQL/MariaDB or PostgreSQL server, and setting up replication"},
+      {"area":"panel","zh":"把 Java、Node、Python、Go 程序或任意命令作为托管应用运行（systemd 服务，失败自动重启），向导检查项目目录并可一步加反向代理","en":"Run Java, Node, Python, Go programs or any command as managed apps (systemd services that restart on failure); a wizard inspects the project folder and can add a reverse proxy"},
+      {"area":"panel","zh":"网站设置新增「伪静态」：WordPress、Laravel、ThinkPHP 等模板和路径重定向，保存前先用 nginx -t 检查","en":"Websites get rewrite templates (WordPress, Laravel, ThinkPHP and more) and path redirects, checked with nginx -t before saving"},
+      {"area":"panel","zh":"计划任务漏跑告警；告警三级升级（未确认时逐级通知不同渠道）和最吵规则检查","en":"Alerts for missed cron runs; three-level alert escalation to different channels until acknowledged, and a check for the noisiest rules"},
+      {"area":"panel","zh":"备份 3-2-1 检查和一键加异地副本；「迁移到新主机」向导按恢复顺序列出旧主机每个资源的最新备份并搬到新主机","en":"A 3-2-1 backup check with a one-click offsite copy; a move-to-a-new-host wizard lists the newest backup of every resource on the old host in restore order and brings them over"},
+      {"area":"panel","zh":"软件安装完成后列出下一步（打开地址、放行防火墙端口等）；公开软件兼容性矩阵","en":"A finished software install lists the next steps (open the address, open the firewall port and so on); a public compatibility matrix"},
+      {"area":"panel","zh":"文件管理：超过 300 项的目录流畅滚动，超过 256 KiB 的文件以只读预览打开开头或结尾，GBK 等非 UTF-8 编码正确显示","en":"Files: folders over 300 entries scroll smoothly, files over 256 KiB open as a read-only preview of the head or tail, and GBK and other non-UTF-8 text shows correctly"},
+      {"area":"panel","zh":"临时账号：给非管理员账号设置到期时间，到期后自动停用并退出登录","en":"Temporary accounts: set an expiry on a non-admin account; it is disabled and signed out when it expires"},
+      {"area":"panel","zh":"主机概览可修改主机名、时区和时间同步（chrony、timesyncd 或 ntpd），并显示时钟偏差","en":"The host overview changes the host name, time zone and time sync (chrony, timesyncd or ntpd) and shows the clock skew"},
+      {"area":"panel","zh":"状态页可绑定自己的域名，该域名只显示状态页，面板本身不可访问","en":"Status pages can have their own domain, which serves only the status page and never the panel"},
+      {"area":"panel","zh":"ClamAV 病毒库离线更新：查看病毒库版本，设置内网镜像，或从主机上的目录导入病毒库文件","en":"ClamAV signatures offline: see the database versions, set a private mirror, or import signature files from a folder on the host"},
+      {"area":"panel","zh":"插件签名：登记可信发布者的公钥，安装时校验签名，签名无效一律拒绝，可设置只允许安装已签名的插件","en":"Plugin signing: trust publishers by public key, signatures are checked on install, invalid ones are always refused, and you can require signed plugins"},
+      {"area":"client","zh":"客户端对本地终端、本地文件、启动程序和虚拟机实验室首次使用时弹出系统确认框，可在面板设置中撤销；端口转发、新增面板地址、代理和解锁设置每次都要确认","en":"The client asks in a system dialog the first time a panel uses the local terminal, local files, starting programs or the VM lab, revocable in the panel's settings; port forwards, new panel addresses, proxy changes and relaxing the lock ask every time"}
+    ]
+  },
+  {
     "release": 372,
     "date": "2026-11-12",
     "items": [
