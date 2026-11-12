@@ -4,7 +4,9 @@ import { localize } from "@/i18n";
 import { editLocally } from "@/desktop/local-edits";
 import { parentPath } from "@/lib/pending-files";
 import { keepVersion, moveToTrash } from "@/pages/file-tools";
-import { type Entry, type Frame, base64, object } from "@/pages/file-manager/shared";
+import { type Entry, type FileEditor, type Frame, base64, object } from "@/pages/file-manager/shared";
+import { base64Bytes, decodeText, dropPartialFirstLine, type Decoded } from "@/lib/file-encoding";
+import "@/i18n/pages/file-editor";
 import type { useFileManagerState } from "@/pages/file-manager/use-file-manager-state";
 import type { useFileSession } from "@/pages/file-manager/use-file-session";
 
@@ -36,13 +38,29 @@ export function useFileActions(ctx: ReturnType<typeof useFileManagerState> & Ret
       finishOperation(operation);
     }
   }
-  async function openFile(entry: Entry) {
+  // The text of a read: UTF-8 as sent, another encoding from the raw bytes
+  // newer executors send along (older ones keep the old refusal).
+  function decodeRead(item: Record<string, unknown>): Decoded {
+    const content = item.content;
+    if (typeof content !== "string") throw new Error(textReadError(content, undefined, true));
+    if (!content.includes("�") && !content.includes("\0")) return { text: content, encoding: "utf-8" };
+    if (typeof item.raw === "string") {
+      const decoded = decodeText(base64Bytes(item.raw), item.eof !== false);
+      if (!decoded) throw new Error(t("fileEditor.binary"));
+      return decoded;
+    }
+    throw new Error(textReadError(content, undefined, true) || t("fileEditor.binary"));
+  }
+  /** Opens a file to edit; one over 256 KiB opens as a read-only preview of
+   * its start or end. */
+  async function openFile(entry: Entry, part: "head" | "tail" = "head") {
     if (!entry.path || entry.directory || operationRef.current) return;
-    if (entry.size !== undefined && entry.size > MAX_TEXT_BYTES) { setError(localize("文件超过 256 KiB，请下载查看；不会打开截断编辑器", "The file is larger than 256 KiB; download it to view. A truncated editor is never opened")); return; }
+    const size = entry.size;
+    const large = size !== undefined && size > MAX_TEXT_BYTES;
     const operation = beginOperation(); if (!operation) return;
     const request = (value: Frame, timeout?: number) => requestFile(value, timeout, operation);
     setError("");
-    const nextEditor = {
+    const nextEditor: FileEditor = {
       path: entry.path,
       content: "",
       name: entry.name || entry.path, baseline: "", generation: socketGenerationRef.current,
@@ -53,14 +71,16 @@ export function useFileActions(ctx: ReturnType<typeof useFileManagerState> & Ret
       const frame = await request({
         action: "read",
         path: entry.path,
-        offset: 0,
-        length: 256 * 1024,
+        offset: large && part === "tail" ? size - MAX_TEXT_BYTES : 0,
+        length: MAX_TEXT_BYTES,
       });
       const item = object(frame.payload);
-      const invalid = textReadError(item.content, entry.size, item.eof);
-      if (invalid) throw new Error(invalid);
+      // A small file must arrive whole to be editable.
+      if (!large && item.eof === false) throw new Error(textReadError("", MAX_TEXT_BYTES + 1, false));
+      const decoded = decodeRead(item);
       if (nextEditor.generation !== socketGenerationRef.current) return;
-      const loaded = { ...nextEditor, content: item.content as string, baseline: item.content as string, revision: typeof item.revision === "string" ? item.revision : undefined };
+      const text = large && part === "tail" ? dropPartialFirstLine(decoded.text) : decoded.text;
+      const loaded: FileEditor = { ...nextEditor, content: text, baseline: text, revision: typeof item.revision === "string" ? item.revision : undefined, encoding: decoded.encoding, readOnly: large ? "large" : decoded.encoding !== "utf-8" ? "encoding" : undefined, preview: large ? { part, size } : undefined };
       editorRef.current = loaded;
       setEditor(loaded);
     } catch (value) {
@@ -166,6 +186,8 @@ export function useFileActions(ctx: ReturnType<typeof useFileManagerState> & Ret
   async function saveFile(overwrite = false) {
     if (!editor || operationRef.current) return false;
     const current = editor;
+    // A preview or text in another encoding is not written back as is.
+    if (current.readOnly) return false;
     if (current.generation !== socketGenerationRef.current) { setError(localize("连接已变化，需先重连并核对远端版本；草稿已保留", "The connection changed; reconnect and check the remote version first. Your draft is kept")); return false; }
     const bytes = new TextEncoder().encode(current.content);
     if (bytes.length >= MAX_TEXT_BYTES) { setError(localize("文本达到 256 KiB 边界，无法保证完整读回；草稿已保留", "The text reaches the 256 KiB limit and cannot be fully read back; your draft is kept")); return false; }
@@ -175,16 +197,24 @@ export function useFileActions(ctx: ReturnType<typeof useFileManagerState> & Ret
     retryRef.current = null;
     try {
       const beforeWrite = object((await request({ action: "read", path: current.path, offset: 0, length: MAX_TEXT_BYTES })).payload);
-      const invalid = textReadError(beforeWrite.content, undefined, beforeWrite.eof);
+      // A file converted from another encoding reads back garbled as UTF-8, so
+      // its version decides whether it changed.
+      const invalid = current.converted ? (typeof beforeWrite.content !== "string" || beforeWrite.eof === false ? textReadError(beforeWrite.content, MAX_TEXT_BYTES + 1, false) : "") : textReadError(beforeWrite.content, undefined, beforeWrite.eof);
       if (invalid) throw new Error(invalid + localize("；草稿已保留", "; your draft is kept"));
-      if (!overwrite && beforeWrite.content !== current.baseline) {
+      if (!overwrite && (current.converted ? beforeWrite.revision !== current.revision : beforeWrite.content !== current.baseline)) {
+        if (current.converted) {
+          setConflictContent(null);
+          setOverwriteNames([t("fileEditor.changedSinceOpen", { name: current.name })]);
+          setOverwriteAction(() => () => void saveFile(true));
+          return false;
+        }
         setConflictContent(beforeWrite.content as string);
         setOverwriteNames([current.name + localize("（远端内容已改变）", " (remote content changed)")]);
         setOverwriteAction(() => () => void saveFile(true));
         return false;
       }
       if (typeof beforeWrite.revision !== "string" || (!overwrite && !current.revision)) throw new Error(localize("当前执行器未提供版本保护，请更新 Agent 后保存；草稿已保留", "This executor has no version protection; update the Agent before saving. Your draft is kept"));
-      if (host.hostId && typeof beforeWrite.content === "string" && beforeWrite.content !== current.content) await keepVersion(host.hostId, current.path, beforeWrite.content);
+      if (host.hostId && !current.converted && typeof beforeWrite.content === "string" && beforeWrite.content !== current.content) await keepVersion(host.hostId, current.path, beforeWrite.content);
       await request({
         action: "write",
         expectedRevision: overwrite ? beforeWrite.revision : current.revision,
@@ -195,7 +225,7 @@ export function useFileActions(ctx: ReturnType<typeof useFileManagerState> & Ret
       const readback = object(verification.payload);
       if (readback.content !== current.content) throw new Error(localize("写入已返回，但内容核验不一致；草稿已保留，请重新读取确认", "The write returned but the content does not match; your draft is kept. Reload to check"));
       if (current.generation !== socketGenerationRef.current) return false;
-      setEditor((value) => value && value.path === current.path ? { ...value, baseline: current.content, revision: typeof readback.revision === "string" ? readback.revision : undefined } : value);
+      setEditor((value) => value && value.path === current.path ? { ...value, baseline: current.content, converted: false, encoding: "utf-8", revision: typeof readback.revision === "string" ? readback.revision : undefined } : value);
       toast(localize("文件已保存，读回内容核验一致", "File saved and verified"));
       retryRef.current = null;
       void loadPath(path);

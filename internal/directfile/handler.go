@@ -20,6 +20,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
@@ -408,7 +409,13 @@ func (s *session) handle(request protocol.FileRequest, write func(any) error) er
 		if readErr != nil && !errors.Is(readErr, io.EOF) {
 			return readErr
 		}
-		return write(map[string]any{"type": "data", "payload": map[string]any{"content": string(data[:count]), "offset": request.Offset, "length": count, "eof": count < int(request.Length), "revision": fileaccess.Revision(data[:count]), "concurrency": "panel-process", "externalWriterCAS": false}})
+		payload := map[string]any{"content": string(data[:count]), "offset": request.Offset, "length": count, "eof": count < int(request.Length), "revision": fileaccess.Revision(data[:count]), "concurrency": "panel-process", "externalWriterCAS": false}
+		// Text in another encoding (GBK, Big5...) loses its bytes as a string;
+		// the raw bytes let the editor detect and show it.
+		if !utf8.Valid(data[:count]) {
+			payload["raw"] = data[:count]
+		}
+		return write(map[string]any{"type": "data", "payload": payload})
 	case "write":
 		value, err := s.resolve(request.Path, true)
 		if err != nil {

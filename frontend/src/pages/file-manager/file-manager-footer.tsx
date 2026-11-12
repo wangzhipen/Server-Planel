@@ -13,9 +13,10 @@ import type { FileManagerController } from "@/pages/file-manager-page";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
+import { EditorNotice } from "@/pages/file-manager/editor-notice";
 
 export function FileManagerFooter({ fm }: { fm: FileManagerController }) {
-  const { archiveDraft, archiveError, archiveTask, bulkPermissions, busy, cancelDownload, changePermissions, closeEditor, confirmRemove, confirmRename, confirmServerCancel, conflictContent, connect, connecting, createEntry, creation, deleteResults, dirty, downloadProgress, downloadRef, editor, editorInputRef, editorRef, error, fileCapabilities, grepOpen, host, leaveAction, linuxTools, loadPath, moveMode, nameError, newName, openFile, overwriteAction, overwriteNames, path, pendingDelete, pendingRename, pendingServerCancel, permissionEntry, permissionError, permissionMode, ready, renameName, resultVerb, runArchive, saveFile, sendPaths, setArchiveDraft, setArchiveError, setArchiveTask, setBulkPermissions, setConflictContent, setCreation, setDeleteResults, setEditor, setGrepOpen, setLeaveAction, setNameError, setNewName, setOverwriteAction, setPendingDelete, setPendingRename, setPendingServerCancel, setPermissionEntry, setPermissionMode, setRenameName, setSendPaths, setTrashOpen, setUseTrash, setVersionsOpen, socket, t, trashOpen, useTrash, versionsOpen } = fm;
+  const { download, archiveDraft, archiveError, archiveTask, bulkPermissions, busy, cancelDownload, changePermissions, closeEditor, confirmRemove, confirmRename, confirmServerCancel, conflictContent, connect, connecting, createEntry, creation, deleteResults, dirty, downloadProgress, downloadRef, editor, editorInputRef, editorRef, error, fileCapabilities, grepOpen, host, leaveAction, linuxTools, loadPath, moveMode, nameError, newName, openFile, overwriteAction, overwriteNames, path, pendingDelete, pendingRename, pendingServerCancel, permissionEntry, permissionError, permissionMode, ready, renameName, resultVerb, runArchive, saveFile, sendPaths, setArchiveDraft, setArchiveError, setArchiveTask, setBulkPermissions, setConflictContent, setCreation, setDeleteResults, setEditor, setGrepOpen, setLeaveAction, setNameError, setNewName, setOverwriteAction, setPendingDelete, setPendingRename, setPendingServerCancel, setPermissionEntry, setPermissionMode, setRenameName, setSendPaths, setTrashOpen, setUseTrash, setVersionsOpen, socket, t, trashOpen, useTrash, versionsOpen } = fm;
   return (
     <>
       <p className="text-xs text-muted-foreground">{localize("文本编辑支持完整 UTF-8 文件（小于 256 KiB）；", "Text editing supports complete UTF-8 files (under 256 KiB); ")}{fileCapabilities.chmod === true ? localize("支持所选对象的三位普通权限修改，不递归、不改变所有权或特殊权限位。", "three-digit permission changes are supported for the selected item, without recursion, ownership or special bits.") : fileCapabilities.chmod === false ? localize("当前连接不支持受控权限修改。", "this connection does not support permission changes.") : localize("权限修改能力尚未确认。", "permission change support is not confirmed yet.")}{localize("重命名仅改同目录名称，移动使用完整目标路径；不会覆盖现有目标。下载上限为 256 MiB。", "Rename changes the name in place; move takes a full target path. Existing targets are never overwritten. Downloads are limited to 256 MiB.")}</p>
@@ -38,10 +39,12 @@ export function FileManagerFooter({ fm }: { fm: FileManagerController }) {
             </DialogTitle>
             <DialogDescription>{t("core.editorDescription")}</DialogDescription>
           </DialogHeader>
-          <DialogBody>
+          <DialogBody className="flex flex-col">
+          {editor && <EditorNotice editor={editor} busy={busy} onPart={(part) => { const current = editor; editorRef.current = null; setEditor(null); void openFile({ path: current.path, name: current.name, size: current.preview?.size }, part); }} onDownload={() => download({ path: editor.path, name: editor.name, size: editor.preview?.size })} onConvert={() => setEditor((value) => value ? { ...value, readOnly: undefined, converted: true } : value)} />}
           <Textarea
             ref={editorInputRef}
             disabled={busy}
+            readOnly={Boolean(editor?.readOnly)}
             aria-label={localize("文件内容", "File content")}
             onKeyDown={(event) => { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") { event.preventDefault(); event.stopPropagation(); void saveFile(); } }}
             value={editor?.content || ""}
@@ -68,7 +71,7 @@ export function FileManagerFooter({ fm }: { fm: FileManagerController }) {
               {t("common.cancel")}
             </Button>
             {!socket && <Button variant="outline" onClick={connect} loading={connecting} loadingLabel={localize("正在重新连接", "Reconnecting")} disabled={!ready}>{localize("重新连接并核对文件", "Reconnect and check the file")}</Button>}
-            <Button onClick={() => void saveFile()} loading={busy} loadingLabel={localize("正在核验保存", "Saving and verifying")} disabled={!dirty || !socket} disabledReason={!dirty ? localize("内容未改变", "No changes") : !socket ? localize("连接已断开，请重新连接后核对文件", "Disconnected; reconnect and check the file") : undefined}>
+            <Button onClick={() => void saveFile()} loading={busy} loadingLabel={localize("正在核验保存", "Saving and verifying")} disabled={!dirty || !socket || Boolean(editor?.readOnly)} disabledReason={editor?.readOnly ? t("fileEditor.readOnly") : !dirty ? localize("内容未改变", "No changes") : !socket ? localize("连接已断开，请重新连接后核对文件", "Disconnected; reconnect and check the file") : undefined}>
               {t("core.save")}
             </Button>
           </DialogFooter>

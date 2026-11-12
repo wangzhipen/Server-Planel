@@ -195,7 +195,7 @@ export function useFileManagerState(props: FileManagerProps) {
       serverTransfers.reload();
     },
   });
-  const dirty = Boolean(editor && editor.content !== editor.baseline);
+  const dirty = Boolean(editor && !editor.readOnly && (editor.content !== editor.baseline || editor.converted));
   // The recycle bin, content search, bulk permissions and background
   // archive jobs run through the panel's Linux tools.
   const linuxTools = Boolean(host.hostId && isLinuxHost(host.host?.os) && linuxPath(path));

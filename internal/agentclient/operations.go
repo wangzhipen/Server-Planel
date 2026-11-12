@@ -904,7 +904,13 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "file read failed"})
 			return
 		}
-		result = map[string]any{"content": string(data[:count]), "offset": request.Offset, "length": count, "eof": count < int(request.Length), "revision": fileaccess.Revision(data[:count]), "concurrency": "executor-process", "externalWriterCAS": false}
+		payload := map[string]any{"content": string(data[:count]), "offset": request.Offset, "length": count, "eof": count < int(request.Length), "revision": fileaccess.Revision(data[:count]), "concurrency": "executor-process", "externalWriterCAS": false}
+		// Text in another encoding loses its bytes as a string; the raw bytes
+		// let the panel's editor detect and show it.
+		if !utf8.Valid(data[:count]) {
+			payload["raw"] = data[:count]
+		}
+		result = payload
 	case "write":
 		var data []byte
 		if len(request.Data) == 0 || json.Unmarshal(request.Data, &data) != nil || len(data) > 256<<10 {

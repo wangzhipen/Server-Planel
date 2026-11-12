@@ -21,7 +21,9 @@ export type Entry = {
   type?: string;
 };
 
-export type FileEditor = { path: string; content: string; name: string; baseline: string; revision?: string; generation: number };
+/** readOnly: "large" previews a part of a big file, "encoding" shows text in
+ * another encoding until it is converted to UTF-8 (converted). */
+export type FileEditor = { path: string; content: string; name: string; baseline: string; revision?: string; generation: number; encoding?: string; readOnly?: "large" | "encoding"; converted?: boolean; preview?: { part: "head" | "tail"; size: number } };
 
 export type Frame = Record<string, unknown>;
 

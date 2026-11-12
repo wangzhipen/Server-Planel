@@ -1,3 +1,5 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { virtualWindow } from "@/lib/data-table";
 // The listing of a folder, beside the local pane when it is open.
 import { MAX_TEXT_BYTES } from "@/lib/file-experience";
 import { ClipboardPaste, Copy, FileArchive, FolderInput, CornerLeftUp, Download, File, FolderOpen, Loader2, Pencil, Plus, RefreshCw, Scissors, Search, Trash2, Upload, X, MonitorUp, HardDrive, KeyRound, Send, TextSearch, Recycle } from "lucide-react";
@@ -19,8 +21,29 @@ import type { FileManagerController } from "@/pages/file-manager-page";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 
+/** Folders longer than this draw only the rows in view. */
+export const FILE_WINDOW_THRESHOLD = 300;
+
 export function FileListPane({ fm }: { fm: FileManagerController }) {
   const { allSelected, askLeave, beginArchive, beginExtract, beginRename, busy, classify, clipboard, createDirectory, createFile, dirSizes, download, downloadToLocal, dropEnabled, editOnComputer, entries, favourites, fileCapabilities, fileUnavailable, goToPath, host, linuxTools, listing, loadPath, localOpen, measureFolders, openFile, parent, paste, path, pathDraft, pickClipboard, removeSelected, roots, runSearch, search, searchDraft, selected, setBulkPermissions, setClipboard, setFavourites, setGrepOpen, setPathDraft, setPendingDelete, setPermissionEntry, setPermissionError, setPermissionMode, setSearch, setSearchDraft, setSelected, setSendPaths, setTrashOpen, socket, t, toggleLocal, upload, uploadInputRef, uploadLocal, visibleEntries } = fm;
+  // A folder with thousands of entries draws only the rows in view.
+  const scroller = useRef<HTMLDivElement>(null);
+  const [scroll, setScroll] = useState({ top: 0, height: 600 });
+  const [rowHeight, setRowHeight] = useState(44);
+  const windowed = visibleEntries.length > FILE_WINDOW_THRESHOLD;
+  const slice = windowed ? virtualWindow(scroll.top, scroll.height, rowHeight, visibleEntries.length) : null;
+  const rows = slice ? visibleEntries.slice(slice.start, slice.end) : visibleEntries;
+  useLayoutEffect(() => {
+    if (!windowed) return;
+    const row = scroller.current?.querySelector<HTMLElement>("tbody tr[data-row]");
+    const height = row?.getBoundingClientRect().height;
+    if (height && Math.abs(height - rowHeight) > 0.5) setRowHeight(height);
+  });
+  // A new folder or search starts at the top.
+  useEffect(() => {
+    if (scroller.current) scroller.current.scrollTop = 0;
+    setScroll((value) => ({ ...value, top: 0 }));
+  }, [path, search]);
   return (
     <>
       <div className={localOpen ? "grid items-start gap-3 lg:grid-cols-[minmax(16rem,22rem)_minmax(0,1fr)]" : undefined}>
@@ -129,8 +152,8 @@ export function FileListPane({ fm }: { fm: FileManagerController }) {
               <Loader2 className="h-5 w-5 animate-spin" />
             </div>
           ) : visibleEntries.length ? (
-            <Table>
-              <TableHeader>
+            <Table wrapper={windowed ? { ref: scroller, className: "max-h-[70vh]", onScroll: (event) => { const box = event.currentTarget; setScroll({ top: box.scrollTop, height: box.clientHeight }); } } : undefined}>
+              <TableHeader className={windowed ? "sticky top-0 z-[1] bg-card" : undefined}>
                 <TableRow>
                   <TableHead className="w-10"><Checkbox aria-label={localize("全选", "Select all")} checked={allSelected} onChange={() => setSelected(allSelected ? [] : visibleEntries.map((entry) => entry.path || entry.name || "").filter(Boolean))} /></TableHead>
                   <TableHead className="min-w-[12rem]">{t("core.name")}</TableHead>
@@ -144,7 +167,8 @@ export function FileListPane({ fm }: { fm: FileManagerController }) {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {visibleEntries.map((entry) => {
+                {slice && slice.before > 0 && <tr aria-hidden style={{ height: slice.before }} />}
+                {rows.map((entry) => {
                   const key = entry.path || entry.name || "";
                   const checked = selected.includes(key);
                   const kind = classify(entry);
@@ -152,6 +176,8 @@ export function FileListPane({ fm }: { fm: FileManagerController }) {
                   return (
                     <TableRow
                       key={key}
+                      data-row
+                      style={windowed ? { height: rowHeight } : undefined}
                       draggable={isDesktop() && !entry.directory && Boolean(entry.path)}
                       onDragStart={(event) => {
                         // Every selected file goes along when a selected one is dragged.
@@ -202,7 +228,7 @@ export function FileListPane({ fm }: { fm: FileManagerController }) {
                         <Button
                           variant="link"
                           size="inline"
-                          className="flex max-w-[24rem] items-center justify-start gap-2 whitespace-normal break-all text-left font-medium text-foreground"
+                          className={windowed ? "flex max-w-[24rem] items-center justify-start gap-2 truncate text-left font-medium text-foreground" : "flex max-w-[24rem] items-center justify-start gap-2 whitespace-normal break-all text-left font-medium text-foreground"}
                           disabled={busy || listing}
                           onClick={() =>
                             entry.directory
@@ -215,7 +241,7 @@ export function FileListPane({ fm }: { fm: FileManagerController }) {
                           />
                           {entry.name}
                         </Button>
-                        {search && <p className="mt-0.5 break-all pl-6 font-mono text-xs text-muted-foreground">{entry.path}</p>}
+                        {search && <p className={windowed ? "mt-0.5 truncate pl-6 font-mono text-xs text-muted-foreground" : "mt-0.5 break-all pl-6 font-mono text-xs text-muted-foreground"} title={entry.path}>{entry.path}</p>}
                       </TableCell>
                       <TableCell className="whitespace-nowrap">{kind.label}</TableCell>
                       <TableCell className="whitespace-nowrap tabular-nums">
@@ -273,6 +299,7 @@ export function FileListPane({ fm }: { fm: FileManagerController }) {
                     </TableRow>
                   );
                 })}
+                {slice && slice.after > 0 && <tr aria-hidden style={{ height: slice.after }} />}
               </TableBody>
             </Table>
           ) : (
