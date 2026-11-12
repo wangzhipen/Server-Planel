@@ -369,8 +369,8 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
           </div>
         </CardContent>
       </Card>}
-      {currentSection === "appearance" && <ThemePicker isAdmin={isAdmin} />}
       {currentSection === "appearance" && <AppearancePreferences />}
+      {currentSection === "appearance" && <ThemePicker isAdmin={isAdmin} />}
       {currentSection === "members" && <Card>
         <CardHeader>
           <CardTitle>{t("settings.sections.members")}</CardTitle>

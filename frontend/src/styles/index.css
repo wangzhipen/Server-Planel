@@ -572,14 +572,10 @@ kbd {
 
 /* Backdrop themes (backdrops.css) take their colours from the palette. With
    one chosen, the shell's own surfaces turn translucent so it shows through;
-   cards stay mostly opaque so text keeps its contrast. Nothing here uses
+   cards are near-opaque whatever the backdrop (glass and pictures too), so
+   text never competes with what is behind it. Nothing here uses
    backdrop-filter on cards: it would trap menus positioned inside them. */
-:root { --bd-a: hsl(var(--primary)); --bd-p: hsl(var(--background)); --bd-card: 0.86; }
-html[data-backdrop-kind="glass"] { --bd-card: 0.66; }
-/* Pictures run behind the pages too; cards over them keep enough of their
-   own colour that the picture never competes with text. */
-html[data-backdrop-kind="scenery"], html[data-backdrop-kind="style"] { --bd-card: 0.84; }
-html.dark[data-backdrop-kind="scenery"], html.dark[data-backdrop-kind="style"] { --bd-card: 0.8; }
+:root { --bd-a: hsl(var(--primary)); --bd-p: hsl(var(--background)); --bd-card: 0.95; }
 html[data-backdrop] .workbench-frame { background: transparent; }
 html[data-backdrop] .surface-rail { background: hsl(var(--rail) / 0.68); }
 html[data-backdrop] .workbench-tree { background: hsl(var(--card) / 0.42); }

@@ -133,13 +133,21 @@ export function ThemePicker({ isAdmin }: { isAdmin: boolean }) {
     }
   };
   const active = prefs.palette || panelDefault;
+  const customised = Boolean(prefs.palette || prefs.backdrop || prefs.photo || prefs.photoDark) || prefs.accent !== "auto" || panelDefault !== "stone";
+  const [open, setOpen] = useState(customised);
+  const backToDefault = () => update({ palette: "", accent: "auto", backdrop: "", photo: "", photoDark: "" });
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="flex items-center gap-2"><Palette className="h-4 w-4" />{tx("面板主题", "Panel theme")}</CardTitle>
-        <CardDescription>{tx("整套配色、卡片与圆角风格，作用于所有页面和登录页，浅色与深色模式各有一套。", "A complete set of colours, surfaces and corners for every page and the sign-in page, in light and dark mode.")} {isAdmin ? tx("管理员可以把一套主题设为全员默认。", "Administrators can make one the default for everyone.") : ""}</CardDescription>
+        <CardTitle className="flex items-center gap-2"><Palette className="h-4 w-4" />{tx("个性化（实验性）", "Personalisation (experimental)")}</CardTitle>
+        <CardDescription>{tx("默认外观是暖石浅色和深色，每个页面都按这两套检查过。这里的配色主题、强调色、背景图案和照片还在打磨，个别页面可能没有逐一适配；有背景时卡片保持接近不透明，保证文字清楚。", "The default look is warm stone, light and dark, and every page is checked in both. The colour themes, accent colours, backdrops and photos here are still being refined and some pages may not be tuned for them; over a backdrop, cards stay nearly opaque so text stays clear.")} {isAdmin ? tx("管理员可以把一套主题设为全员默认。", "Administrators can make one the default for everyone.") : ""}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" size="sm" aria-expanded={open} onClick={() => setOpen((value) => !value)}>{open ? tx("收起", "Hide") : tx("显示实验性外观选项", "Show experimental options")}</Button>
+          {customised && <Button variant="ghost" size="sm" onClick={backToDefault}><RotateCcw className="h-4 w-4" />{tx("回到默认外观", "Back to the default look")}</Button>}
+        </div>
+        {open && <>
         <div role="radiogroup" aria-label={tx("面板主题", "Panel theme")} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {(Object.keys(palettes) as PaletteName[]).map((name) => {
             const [page, card, accent, ink] = theme === "dark" ? palettes[name].dark : palettes[name].light;
@@ -171,26 +179,6 @@ export function ThemePicker({ isAdmin }: { isAdmin: boolean }) {
           })}
         </div>
         <Toggle checked={!prefs.palette} onChange={(value) => update({ palette: value ? "" : active })} label={tx("跟随面板默认主题", "Follow the panel default")} hint={tx("当前面板默认：{name}。关闭后这台浏览器固定使用你选的主题。", "Panel default: {name}. Off: this browser keeps the theme you picked.", { name: label(panelDefault) })} />
-        <BackdropGallery prefs={prefs} update={update} />
-        <SaveBar dirty={dirty} onSave={save} onReset={reset} />
-      </CardContent>
-    </Card>
-  );
-}
-
-
-/** Settings → Appearance: accent colour, text size, density, motion. */
-export function AppearancePreferences() {
-  const { tx, language } = useI18n();
-  const { draft: prefs, set: update, dirty, save, reset } = usePreferenceDraft();
-  const en = language === "en-US";
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2"><Palette className="h-4 w-4" />{tx("个性化", "Personalisation")}</CardTitle>
-        <CardDescription>{tx("强调色、文字大小和界面密度。", "Accent colour, text size and density.")} {browserOnly(tx)}</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-5">
         <div className="space-y-2 text-sm">
           <span className="text-muted-foreground">{tx("强调色", "Accent colour")}</span>
           <div role="radiogroup" aria-label={tx("强调色", "Accent colour")} className="flex flex-wrap gap-2">
@@ -204,6 +192,27 @@ export function AppearancePreferences() {
             ))}
           </div>
         </div>
+        <BackdropGallery prefs={prefs} update={update} />
+        </>}
+        <SaveBar dirty={dirty} onSave={save} onReset={reset} />
+      </CardContent>
+    </Card>
+  );
+}
+
+
+/** Settings → Appearance: text size, density, AI answers and motion. */
+export function AppearancePreferences() {
+  const { tx, language } = useI18n();
+  const { draft: prefs, set: update, dirty, save, reset } = usePreferenceDraft();
+  const en = language === "en-US";
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2"><MonitorCog className="h-4 w-4" />{tx("显示", "Display")}</CardTitle>
+        <CardDescription>{tx("文字大小、界面密度、AI 回答样式和动画。", "Text size, density, AI answers and motion.")} {browserOnly(tx)}</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-5">
         <div className="grid gap-4 md:grid-cols-2">
           <Segmented label={tx("文字大小", "Text size")} value={prefs.fontScale} onChange={(value) => update({ fontScale: value })} options={[["sm", tx("小", "Small")], ["md", tx("标准", "Standard")], ["lg", tx("大", "Large")]]} />
           <Segmented label={tx("界面密度", "Density")} value={prefs.density} onChange={(value) => update({ density: value })} options={[["compact", tx("紧凑", "Compact")], ["comfortable", tx("舒适", "Comfortable")], ["spacious", tx("宽松", "Spacious")]]} />
@@ -221,7 +230,7 @@ export function AppearancePreferences() {
           </div>
         </div>
         <Toggle checked={prefs.reduceMotion} onChange={(value) => update({ reduceMotion: value })} label={tx("减少动画", "Reduce motion")} hint={tx("关闭过渡和动画效果（加载指示除外），适合远程桌面或低性能设备", "Turns off transitions and animations (except loading spinners); useful over remote desktop or on slow devices")} />
-        <div className="flex justify-end"><Button variant="ghost" size="sm" onClick={() => update({ accent: defaultPreferences.accent, aiAnswer: defaultPreferences.aiAnswer, fontScale: defaultPreferences.fontScale, density: defaultPreferences.density, reduceMotion: false })}><RotateCcw className="h-4 w-4" />{tx("填入默认外观", "Fill in defaults")}</Button></div>
+        <div className="flex justify-end"><Button variant="ghost" size="sm" onClick={() => update({ aiAnswer: defaultPreferences.aiAnswer, fontScale: defaultPreferences.fontScale, density: defaultPreferences.density, reduceMotion: false })}><RotateCcw className="h-4 w-4" />{tx("填入默认外观", "Fill in defaults")}</Button></div>
         <SaveBar dirty={dirty} onSave={save} onReset={reset} />
       </CardContent>
     </Card>
