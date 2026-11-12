@@ -21,6 +21,7 @@ import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { onPanelNavigate, prefillFor } from "@/lib/panel-links";
 
 type Run = { name: string; scope: Scope; started?: string; finished?: string; exitCode?: number; running: boolean; size: number };
 
@@ -117,6 +118,19 @@ function CronBody({ state }: { state: OperationState }) {
   const [viewerTab, setViewerTab] = useState<"log" | "history">("log");
   const [copying, setCopying] = useState<CronTask | null>(null);
   const [busyTask, setBusyTask] = useState("");
+  // A link from the assistant (plan I2) opens the new-task form filled in;
+  // the user checks it and saves it themselves.
+  useEffect(() => {
+    const apply = (search: string) => {
+      const values = prefillFor(search, "cron");
+      if (!values) return;
+      const base = newDraft(values.scope === "system" ? "system" : "user");
+      const command = values.command || "";
+      setDraft({ ...base, name: values.name || "", plan: values.schedule ? exprToPlan(values.schedule) : base.plan, command, fields: { ...base.fields, command } });
+    };
+    apply(window.location.search);
+    return onPanelNavigate(apply);
+  }, []);
   const hostId = state.hostId;
   // Windows Agents keep the same crontab format but run every task as SYSTEM
   // with cmd.exe and log each run themselves.

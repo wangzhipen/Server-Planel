@@ -1,6 +1,9 @@
 // Drawing markdown: inline text, lists and code blocks.
 import { useState } from "react";
-import { Check, Copy, Download, Eye } from "lucide-react";
+import { ArrowUpRight, Check, Copy, Download, Eye } from "lucide-react";
+import { PlainButton } from "@/components/ui/plain-button";
+import { panelLinkPath } from "@/lib/panel-links";
+import { openAppPath } from "@/lib/app-navigate";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
 import { copyText as copyToClipboard } from "@/lib/clipboard";
@@ -11,6 +14,17 @@ import { type MarkdownListBlock } from "@/components/ai-message/shared";
 export function inline(value: string) {
   return inlineTokens(value).map((token, index) => {
     const link = token.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
+    if (link && link[2].startsWith("panel:")) {
+      // A place in the panel (plan I2): a button that only opens it.
+      const path = panelLinkPath(link[2]);
+      return path ? (
+        <PlainButton key={index} type="button" title={path} onClick={() => openAppPath(path)} className="mx-0.5 inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary/5 px-1.5 py-0.5 align-baseline text-[.92em] font-medium text-primary hover:bg-primary/10">
+          {link[1]}<ArrowUpRight className="h-3 w-3" />
+        </PlainButton>
+      ) : (
+        <span key={index}>{link[1]}</span>
+      );
+    }
     if (link) {
       const href = safeHref(link[2]);
       return href ? (

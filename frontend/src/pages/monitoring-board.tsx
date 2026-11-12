@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, CircleHelp, Columns3, Download, RefreshCw, RotateCcw, Star, X } from "lucide-react";
 import { v8Api, type V8MonitoringCompare, type V8MonitoringPanel, type V8MonitoringPanelBaselines, type V8MonitoringPanelData, type V8MonitoringLongTerm, type V8MonitoringPanelSection, type V8MonitoringTop } from "@/api/v8";
 import { formatTimestamp } from "@/lib/formatters";
+import { onPanelNavigate } from "@/lib/panel-links";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/error-notice";
@@ -369,6 +370,21 @@ export function MonitoringBoard({ hostId, status }: { hostId: string; status?: R
   const [prefs, setPrefs] = useState(readPrefs);
   const update = (change: Partial<BoardPrefs>) => setPrefs((current) => { const next = { ...current, ...change }; writePrefs(next); return next; });
   const [zoom, setZoom] = useState<{ from: number; to: number } | null>(null);
+  // A link from the assistant (plan I2) picks the range, or an exact
+  // window with from/to in Unix seconds, without changing the saved choice.
+  useEffect(() => {
+    const apply = (search: string) => {
+      const params = new URLSearchParams(search);
+      const range = params.get("range");
+      const from = Number(params.get("from")), to = Number(params.get("to"));
+      if (range && RANGES.some((item) => item.id === range)) {
+        setPrefs((current) => ({ ...current, range }));
+        setZoom(null);
+      } else if (from > 0 && to > from) setZoom({ from, to });
+    };
+    apply(globalThis.location.search);
+    return onPanelNavigate(apply);
+  }, []);
   const [tick, setTick] = useState(() => ({ now: Math.floor(Date.now() / 1000), nonce: 0 }));
   const refresh = () => setTick((current) => ({ now: Math.floor(Date.now() / 1000), nonce: current.nonce + 1 }));
   useTaskPolling({ enabled: prefs.refresh > 0 && !zoom, intervalMs: prefs.refresh * 1000, onPoll: refresh });

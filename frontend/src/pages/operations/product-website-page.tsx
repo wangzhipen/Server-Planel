@@ -22,6 +22,7 @@ import { type ManagedSite, parseExistingSites, parseWebsiteList, websiteFailure 
 import { Busy, type JsonRecord, operationResponseSucceeded, Output, type ReadyProps, record, Shell } from "@/pages/operations/shared";
 import { Input } from "@/components/ui/input";
 import { draftFor, SiteForm, type SiteDraft } from "@/pages/operations/site-form";
+import { onPanelNavigate, prefillFor } from "@/lib/panel-links";
 
 export function ProductWebsitePage({
   hostId,
@@ -45,6 +46,19 @@ export function ProductWebsitePage({
   const [certOverview, setCertOverview] = useState(false);
   const [saving, setSaving] = useState(false);
   const [query, setQuery] = useRemembered("websites.query", "");
+  // A link from the assistant (plan I2) opens the new-site form filled in;
+  // the user checks it and saves it themselves.
+  useEffect(() => {
+    const apply = (search: string) => {
+      const values = prefillFor(search, "website");
+      if (!values) return;
+      const draft = draftFor(undefined);
+      const mode = values.mode === "proxy" || values.mode === "php" ? values.mode : values.proxy ? "proxy" : "static";
+      setEditing({ draft: { ...draft, domain: values.domain || "", mode, root: values.root || (values.domain ? `/var/www/${values.domain}` : draft.root), rootTouched: Boolean(values.root), proxy: values.proxy || draft.proxy, port: values.port || draft.port } });
+    };
+    apply(window.location.search);
+    return onPanelNavigate(apply);
+  }, []);
   return (
     <Shell
       area="website"

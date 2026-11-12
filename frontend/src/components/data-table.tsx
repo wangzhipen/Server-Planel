@@ -10,6 +10,7 @@ import { Select } from "@/components/ui/select";
 import { QueryState } from "@/components/ui/states";
 import { useI18n } from "@/i18n";
 import { usePageTable } from "@/lib/page-context";
+import { onPanelNavigate, tableLink } from "@/lib/panel-links";
 import { cn } from "@/lib/utils";
 import {
   PAGE_SIZES,
@@ -163,6 +164,30 @@ export function DataTable<T>({
   const columnByKey = useMemo(() => new Map(columns.map((column) => [column.key, column])), [columns]);
 
   const allRows = useMemo(() => rows || [], [rows]);
+  // A link from the assistant (plan I2) can set this table's search and
+  // filters and open one row, as if the user had.
+  const [linkedRow, setLinkedRow] = useState("");
+  useEffect(() => {
+    const apply = (search: string) => {
+      const link = tableLink(search, id);
+      if (!link) return;
+      if (link.search !== undefined) setQuery(link.search);
+      const known = Object.entries(link.filters).filter(([key]) => (filters || []).some((filter) => filter.key === key));
+      if (known.length) setFilterState((current) => ({ ...current, ...Object.fromEntries(known) }));
+      if (link.open) setLinkedRow(link.open);
+    };
+    apply(window.location.search);
+    return onPanelNavigate(apply);
+    // The filters are read when a link arrives.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+  useEffect(() => {
+    if (!linkedRow || !onRowClick) return;
+    const row = allRows.find((item) => rowKey(item) === linkedRow);
+    if (!row) return;
+    setLinkedRow("");
+    onRowClick(row);
+  }, [linkedRow, allRows, onRowClick, rowKey]);
   const textOf = useCallback((row: T) => {
     if (searchText) return searchText(row);
     return columns.map((column) => {
