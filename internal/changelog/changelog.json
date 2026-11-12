@@ -1,5 +1,16 @@
 [
   {
+    "release": 374,
+    "date": "2026-11-13",
+    "items": [
+      {"area":"panel","zh":"AI 的每次运行都会保存：刷新、换设备或面板重启后能看到同一个过程；运行可以暂停后从停下的地方继续；面板重启时只读的运行会自动续上，正在执行修改的运行会停下等人确认","en":"Every AI run is saved: after a reload, on another device or after a panel restart you see the same process; a run can be paused and continued where it stopped; after a restart, read-only runs continue by themselves and a run that was in the middle of a change stops for a person to check"},
+      {"area":"panel","zh":"AI 的每次修改执行后都会检查是否真的生效，卡片上显示「已验证」或「验证未通过」；确认前就说明能否撤销，能撤销的在卡片上或侧栏「AI 改动」里一键撤销，撤销前会再次检查主机权限","en":"Every AI change is checked after it runs and the card shows Verified or Check failed; before approval the card says whether it can be undone, and undoable changes are undone from the card or the new AI changes list, with host access checked again"},
+      {"area":"panel","zh":"助手知道你正在看什么：打开的详情对象和标签页、主机、表格筛选、时间范围显示为输入框上方的标签，问「它怎么了」就是问这个对象；不想带的标签可以去掉","en":"The assistant knows what you are looking at: the open object and tab, the host, table filters and the time range appear as chips above the composer, so \"what is wrong with it\" means that object; remove any chip you do not want sent"},
+      {"area":"panel","zh":"AI 运行出现在任务栏和任务中心：清单进度、正在做的一步、等你确认的操作和用量，可以暂停、继续或停止，点一下打开对应会话","en":"AI runs appear in the task tray and task center with checklist progress, the current step, operations waiting for confirmation and usage; pause, continue or stop them, and click to open the conversation"},
+      {"area":"panel","zh":"工具卡片统一：执行前看改动和能否撤销，执行后展开能看到改动内容、执行结果和改动后的检查","en":"Tool cards are unified: before running they show the change and whether it can be undone; afterwards they show the change, the result and the check made after it"}
+    ]
+  },
+  {
     "release": 373,
     "date": "2026-11-12",
     "items": [
