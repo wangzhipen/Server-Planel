@@ -12,7 +12,7 @@ import type { CaseTarget } from "@/pages/ai/messages";
 import type { useAIState } from "@/pages/ai/use-ai-state";
 
 export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
-  const { abortRef, activeMode, activeModel, activeModelRef, activeProviderId, activeReasoningEffort, asked, autonomy, caseState, confirm, conversationId, conversations, detachView, docked, images, initialContext, itemsRef, memories, memoryDraft, memoryOn, newConversation, openRef, overlay, prefs, providers, reasoningCapability, reasoningEfforts, reasoningKey, renaming, runRef, scopeChangeRef, scopeHost, sending, setAsked, setAtBottom, setCaseState, setCompressionVersion, setConversationId, setConversationTokens, setEditingQuestion, setImages, setInput, setItems, setMemoryDraft, setRatings, setRenaming, setScopeHost, setSending, setSidebarOpen, stickRef, t, toast, turnStartedRef, tx } = ctx;
+  const { pageChipState, abortRef, activeMode, activeModel, activeModelRef, activeProviderId, activeReasoningEffort, asked, autonomy, caseState, confirm, conversationId, conversations, detachView, docked, images, initialContext, itemsRef, memories, memoryDraft, memoryOn, newConversation, openRef, overlay, prefs, providers, reasoningCapability, reasoningEfforts, reasoningKey, renaming, runRef, scopeChangeRef, scopeHost, sending, setAsked, setAtBottom, setCaseState, setCompressionVersion, setConversationId, setConversationTokens, setEditingQuestion, setImages, setInput, setItems, setMemoryDraft, setRatings, setRenaming, setScopeHost, setSending, setSidebarOpen, stickRef, t, toast, turnStartedRef, tx } = ctx;
   useEffect(() => {
     if (!asked || sending || conversationId || scopeHost !== (asked.hostId || "") || providers.loading) return;
     setAsked(null);
@@ -407,7 +407,8 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
         if (!activeConversation) throw new Error(tx("无法创建会话", "Could not create a conversation"));
         setConversationId(activeConversation);
       }
-      const payload = { contextType: initialContext, conversationId: activeConversation, hostId: scopeHost || undefined, messages: outgoing, model: activeModel, providerId: activeProviderId, reasoning: activeMode === "deep", mode: activeMode, ...(activeReasoningEffort ? { reasoningEffort: activeReasoningEffort } : {}), memory: memoryOn, requestId, ...(autonomy === "auto" ? { autonomy } : {}), ...(confirming ? { confirmActions: confirming } : {}), ...(attached.length ? { images: attached } : {}), ...(options.regenerate ? { regenerate: true } : {}), ...(editing && options.replace ? { replaceQuestion: options.replace } : {}) } as V8AIChatRequest;
+      const page = pageChipState.payload();
+      const payload = { contextType: initialContext, conversationId: activeConversation, hostId: scopeHost || undefined, messages: outgoing, model: activeModel, providerId: activeProviderId, reasoning: activeMode === "deep", mode: activeMode, ...(activeReasoningEffort ? { reasoningEffort: activeReasoningEffort } : {}), memory: memoryOn, requestId, ...(autonomy === "auto" ? { autonomy } : {}), ...(confirming ? { confirmActions: confirming } : {}), ...(!confirming && page ? { page } : {}), ...(attached.length ? { images: attached } : {}), ...(options.regenerate ? { regenerate: true } : {}), ...(editing && options.replace ? { replaceQuestion: options.replace } : {}) } as V8AIChatRequest;
       // A gateway error before the answer starts is retried with the same
       // requestId: the panel attaches to the turn instead of starting another.
       let response: Response;

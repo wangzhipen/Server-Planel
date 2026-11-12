@@ -63,7 +63,22 @@ func (s *Service) StartChat(ctx context.Context, actor hosts.User, input core.Ch
 	if err := s.authorizeHost(actor, input.HostID); err != nil {
 		return nil, err
 	}
+	input.Page = s.checkedPage(actor, input.Page)
 	return s.startChat(ctx, engine, actor, input, false, failure)
+}
+
+// checkedPage keeps the page context only for a host the user can reach: a
+// page on another host loses its host and the object on it.
+func (s *Service) checkedPage(actor hosts.User, page *core.PageContext) *core.PageContext {
+	page = page.Clean()
+	if page == nil || page.HostID == "" {
+		return page
+	}
+	if err := s.authorizeHost(actor, page.HostID); err != nil {
+		page.HostID, page.Object = "", nil
+		return page.Clean()
+	}
+	return page
 }
 
 // startChat runs one turn as a recorded run; with resume it continues a

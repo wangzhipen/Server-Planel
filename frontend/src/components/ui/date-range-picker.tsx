@@ -1,6 +1,7 @@
 import { useId } from "react";
 import { localize as tx } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { usePageTimeRange } from "@/lib/page-context";
 
 export interface DateRange {
   /** Local date and time, as a datetime-local input gives it (YYYY-MM-DDTHH:mm). */
@@ -46,6 +47,7 @@ export function DateRangePicker({ value, onChange, presets = ["1h", "24h", "7d",
 }) {
   const id = useId();
   const problem = rangeProblem(value, maxDays);
+  usePageTimeRange(value.from && value.to ? `${value.from.replace("T", " ")} – ${value.to.replace("T", " ")}` : undefined);
   const names: Record<RangePreset, string> = { "1h": tx("1 小时", "1 hour"), "24h": tx("24 小时", "24 hours"), "7d": tx("7 天", "7 days"), "30d": tx("30 天", "30 days") };
   const message = problem === "order" ? tx("开始时间要早于结束时间。", "The start must be before the end.")
     : problem === "too-long" ? tx("时间范围最多 {days} 天。", "The range can be at most {days} days.", { days: maxDays ?? 0 })

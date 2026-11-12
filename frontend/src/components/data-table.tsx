@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { QueryState } from "@/components/ui/states";
 import { useI18n } from "@/i18n";
+import { usePageTable } from "@/lib/page-context";
 import { cn } from "@/lib/utils";
 import {
   PAGE_SIZES,
@@ -150,6 +151,8 @@ export function DataTable<T>({
 
   const [query, setQuery] = useState("");
   const [filterState, setFilterState] = useState<FilterState>({});
+  // The AI assistant reads the active filters and search (page context).
+  usePageTable(id, Object.fromEntries((filters || []).map((filter) => [filter.label, (filterState[filter.key] || []).map((value) => filter.options?.find((option) => option.value === value)?.label || value).join(", ")])), query);
   const filterByKey = useMemo(() => new Map((filters || []).map((filter) => [filter.key, filter])), [filters]);
   const filtering = Object.values(filterState).some((chosen) => chosen.length > 0);
   const [offset, setOffset] = useState(0);

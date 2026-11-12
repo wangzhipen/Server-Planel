@@ -4,6 +4,7 @@ import { X } from "lucide-react";
 import { Drawer, DrawerContent } from "@/components/ui/drawer";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useI18n } from "@/i18n";
+import { usePageObject } from "@/lib/page-context";
 import { cn } from "@/lib/utils";
 
 export type DetailTab = { key: string; label: ReactNode; content: ReactNode; badge?: ReactNode };
@@ -25,6 +26,7 @@ export function DetailDrawer({
   onTabChange,
   children,
   size = "lg",
+  context,
 }: {
   open: boolean;
   onClose: () => void;
@@ -37,8 +39,13 @@ export function DetailDrawer({
   onTabChange?: (key: string) => void;
   children?: ReactNode;
   size?: "md" | "lg" | "xl";
+  /** What this drawer shows, for the AI assistant: "what is wrong with it"
+   * then means this object. A plain-text title is used when it is left out. */
+  context?: { type?: string; id?: string; name?: string };
 }) {
   const { tx } = useI18n();
+  const tabLabel = tabs?.find((item) => item.key === (tab || tabs[0]?.key))?.label;
+  usePageObject(open ? { ...(context || {}), name: context?.name || (typeof title === "string" ? title : undefined), ...(typeof tabLabel === "string" ? { tab: tabLabel } : {}) } : undefined);
   const width = size === "md" ? "w-[min(32rem,calc(100%-1rem))]" : size === "xl" ? "w-[min(64rem,calc(100%-1rem))]" : "w-[min(46rem,calc(100%-1rem))]";
   return (
     <Drawer open={open} onOpenChange={(next) => { if (!next) onClose(); }}>

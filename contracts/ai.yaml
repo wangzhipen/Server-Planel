@@ -549,6 +549,7 @@ schema:
       memory: boolean?
       autonomy: string?
       confirmActions: object[]?
+      page: object?
   V8AIAnswerRatings:
     fields:
       success: boolean

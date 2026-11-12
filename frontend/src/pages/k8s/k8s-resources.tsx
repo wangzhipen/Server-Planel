@@ -34,6 +34,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
+import { usePageObject } from "@/lib/page-context";
 
 /** The log tab's choice that merges every pod of a workload. */
 const ALL_PODS = "__all-pods__";
@@ -233,6 +234,7 @@ function DetailDrawer({ cluster, resource, object, readOnly, nodes, onClose }: {
   const [previousLogs, setPreviousLogs] = useState(false);
   const name = meta(object).name || "";
   const namespace = meta(object).namespace || "";
+  usePageObject({ type: `k8s ${resource.name}`, id: `${cluster.id}/${namespace ? namespace + "/" : ""}${name}`, name: namespace ? `${namespace}/${name}` : name, tab });
   const detail = useV8Query(`k8s-detail:${cluster.id}:${resource.name}:${namespace}:${name}`, async (signal) => {
     const response = await v8Api.getK8sResource(cluster.id, resource.name, name, { signal, query: namespace ? { namespace } : {} });
     return response.detail as Detail;

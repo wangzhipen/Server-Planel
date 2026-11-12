@@ -2,7 +2,8 @@ import { lazyPage } from "@/lib/stale-bundle";
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Maximize2, Minus, Sparkles } from "lucide-react";
 import { localize } from "@/i18n";
-import type { RouteKey } from "@/app/routes";
+import { hostIdFromPath, type RouteKey } from "@/app/routes";
+import { setPageRoute } from "@/lib/page-context";
 import { WorkbenchVisibilityProvider } from "@/layouts/workbench-context";
 import { PlainButton } from "@/components/ui/plain-button";
 
@@ -113,6 +114,10 @@ export function AIFloating({ open, onOpenChange, context, source, onOpenPage, hi
   onOpenPage: () => void;
   hidden?: boolean;
 }) {
+  // The assistant reads which page and host a question comes from.
+  useEffect(() => {
+    setPageRoute({ route: source, title: context, hostId: hostIdFromPath(source) || source.match(/\/hosts\/([^/?]+)/)?.[1] || undefined });
+  }, [source, context]);
   const stored = useRef(readStored());
   const launcherRef = useRef<HTMLButtonElement | null>(null);
   const windowRef = useRef<HTMLDivElement | null>(null);

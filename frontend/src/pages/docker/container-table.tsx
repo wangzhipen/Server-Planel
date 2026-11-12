@@ -130,6 +130,7 @@ export function ContainerTable({ fm }: { fm: DockerController }) {
           open
           onClose={() => setOpenId("")}
           title={nameOf(open)}
+          context={{ type: "container", id: open.containerId, name: nameOf(open) }}
           status={<Badge variant={isUp(open) ? "success" : "warning"}>{statusLabel(open.status, t)}</Badge>}
           subtitle={open.image}
           actions={

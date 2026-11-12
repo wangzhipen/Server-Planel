@@ -98,6 +98,7 @@ export function HostList({ fm }: { fm: HostsController }) {
           size="xl"
           onClose={() => setOpen(false)}
           title={hostName(host)}
+          context={{ type: "host", id: host.id, name: hostName(host) }}
           subtitle={`${host.address} · ${host.os || t("hosts.systemUnknown")}`}
           status={
             <>

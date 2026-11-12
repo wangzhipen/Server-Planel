@@ -3,6 +3,9 @@ package ai
 import (
 	"strings"
 	"testing"
+
+	core "github.com/dapenginfo/server-panel-v4/internal/ai"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 )
 
 // The model hears what the check found and whether the user can undo, so
@@ -19,5 +22,18 @@ func TestChangeNoteTellsTheModelTheCheckAndUndo(t *testing.T) {
 	}
 	if changeNote(nil) != "" {
 		t.Fatal("a read had a change note")
+	}
+}
+
+// A page on a host the user cannot reach never reaches the model.
+func TestPageContextFromAnotherHostIsDropped(t *testing.T) {
+	service := NewService(nil, nil, onlyHosts{"h1": true})
+	actor := hosts.User{ID: "u1", Role: "operator"}
+	page := service.checkedPage(actor, &core.PageContext{Route: "/hosts/h2/docker", HostID: "h2", Object: &core.PageObject{Type: "container", Name: "db"}})
+	if page == nil || page.HostID != "" || page.Object != nil || page.Route == "" {
+		t.Fatalf("another host's page kept: %+v", page)
+	}
+	if page := service.checkedPage(actor, &core.PageContext{HostID: "h1", Object: &core.PageObject{Type: "container", Name: "web"}}); page == nil || page.Object == nil || page.HostID != "h1" {
+		t.Fatalf("own host's page dropped: %+v", page)
 	}
 }

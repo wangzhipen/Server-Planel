@@ -69,7 +69,9 @@ type ChatRequest struct {
 	Messages       []ChatMessage `json:"messages"`
 	HostID         string        `json:"hostId"`
 	ContextType    string        `json:"contextType"`
-	Reasoning      bool          `json:"reasoning"`
+	// Page is what the user was looking at when they asked (plan I1).
+	Page      *PageContext `json:"page,omitempty"`
+	Reasoning bool         `json:"reasoning"`
 	// Mode is "fast", "standard" or "deep"; empty falls back to Reasoning.
 	Mode            string `json:"mode,omitempty"`
 	ReasoningEffort string `json:"reasoningEffort,omitempty"`
