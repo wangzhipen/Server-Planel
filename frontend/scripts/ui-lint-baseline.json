@@ -231,7 +231,7 @@
   "native-control": 18
  },
  "pages/audit-page.tsx": {
-  "native-control": 10,
+  "native-control": 2,
   "font-size": 5
  },
  "pages/backup-center-page.tsx": {

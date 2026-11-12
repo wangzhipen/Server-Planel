@@ -85,7 +85,7 @@ export const Combobox = forwardRef<HTMLInputElement, Omit<InputHTMLAttributes<HT
           setOpen(true);
           setActive(next);
         }}
-        className={cn("flex h-9 w-full rounded-md border bg-background py-1 pl-3 pr-8 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50", className)}
+        className={cn("flex h-9 w-full rounded-md border bg-background py-1 pl-3 pr-8 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-destructive aria-[invalid=true]:focus-visible:ring-destructive/40", className)}
         {...props}
       />
       <ChevronsUpDown aria-hidden className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />

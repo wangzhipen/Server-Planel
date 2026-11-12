@@ -717,6 +717,14 @@ html[data-backdrop-kind="glass"] [data-slot="card"] { border-color: hsl(var(--fo
   .mobile-page h1, .mobile-page .text-2xl { font-size: 1.25rem; line-height: 1.75rem; }
 }
 
+/* Page shell (components/page-shell.tsx): a list's filters stay under the
+   title bar while it scrolls, on screens wide enough to spare the room. */
+@media (min-width: 768px) {
+  .page-filter-bar { position: sticky; top: var(--filter-bar-top, 0px); z-index: 20; padding-block: 0.5rem; margin-block: -0.5rem; }
+}
+/* Outside the workbench the window scrolls under the 3.5rem header. */
+body:not(:has(.workbench-page)) { --filter-bar-top: 3.5rem; }
+
 /* Settings → Appearance: three densities (compact, comfortable, spacious) and reduced motion. */
 .density-compact { --page-gap: var(--space-4); --card-pad: var(--space-3); --control-h: 2.25rem; }
 .density-spacious { --page-gap: var(--space-8); --card-pad: var(--space-5); --control-h: 2.75rem; }

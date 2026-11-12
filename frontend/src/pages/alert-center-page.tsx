@@ -1,10 +1,11 @@
 import { openContextMenu, type ContextMenuItem } from "@/lib/context-menu";
 import { NotifyHealthBanner } from "./notify-health";
 import { copyItem, hostMenuItems } from "@/lib/entity-menus";
-import { PageBarActions } from "@/components/page-bar-actions";
+import { PageActions } from "@/components/page-shell";
+import { Segmented } from "@/components/ui/segmented";
 import { useMemo, useState } from "react";
 import { useRemembered } from "@/lib/remembered";
-import { BellOff, Check, CheckCheck, Layers, Pencil, Plus, RefreshCw, Siren, Sparkles, Trash2 } from "lucide-react";
+import { BellOff, Check, CheckCheck, Layers, Pencil, Plus, RefreshCw, Sparkles, Trash2 } from "lucide-react";
 
 import { v8Api } from "@/api/v8";
 import type { V8AlertCenterEvent, V8AlertCenterEvents, V8AlertCenterRule, V8AlertCenterRuleInput, V8AlertCenterRules, V8AlertCenterSilence, V8AlertCenterSilences } from "@/api/generated/v8";
@@ -105,20 +106,26 @@ export function AlertCenterPage({ onNavigate }: { onNavigate: (path: string) => 
   return (
     <div className="space-y-6">
       {isAdmin && <NotifyHealthBanner onNavigate={onNavigate} />}
-      <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
-        <div>
-          <p className="flex items-center gap-2 text-2xl font-semibold tracking-tight"><Siren className="h-6 w-6 text-primary" />{tx("告警中心", "Alert center")}</p>
-          <p className="mt-1 text-sm text-muted-foreground">{tx("主机监控、拨测、安全、Kubernetes、定时任务、备份和证书的告警都在这里；重复的告警会合并，离线主机上的其他告警会被抑制，维护窗口内不打扰。", "Alerts from host monitoring, probes, security, Kubernetes, cron, backups and certificates in one place. Repeats are merged, alerts from offline hosts are held back and maintenance windows stay quiet.")}</p>
+      <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
+        <div className="max-w-3xl">
+          <p className="text-sm text-muted-foreground">{tx("主机监控、拨测、安全、Kubernetes、定时任务、备份和证书的告警都在这里；重复的告警会合并，离线主机上的其他告警会被抑制，维护窗口内不打扰。", "Alerts from host monitoring, probes, security, Kubernetes, cron, backups and certificates in one place. Repeats are merged, alerts from offline hosts are held back and maintenance windows stay quiet.")}</p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant={tab === "events" ? "default" : "outline"} onClick={() => setTab("events")}>{tx("告警", "Alerts")}</Button>
-          <Button variant={tab === "insights" ? "default" : "outline"} onClick={() => setTab("insights")}>{tx("趋势与异常", "Trends")}</Button>
-          <Button variant={tab === "stats" ? "default" : "outline"} onClick={() => setTab("stats")}>{tx("统计", "Statistics")}</Button>
-          <Button variant={tab === "rules" ? "default" : "outline"} onClick={() => setTab("rules")}>{tx("主机规则", "Host rules")}</Button>
-          <Button variant={tab === "silences" ? "default" : "outline"} onClick={() => setTab("silences")}>{tx("静默与维护窗口", "Silences & windows")}</Button>
-          {isAdmin && <Button variant={tab === "autopilot" ? "default" : "outline"} onClick={() => setTab("autopilot")}>{tx("简报与自动处置", "Brief & autopilot")}</Button>}
-          <PageBarActions className="contents"><Button variant="outline" onClick={reload}><RefreshCw className="h-4 w-4" />{tx("刷新", "Refresh")}</Button></PageBarActions>
-        </div>
+        <Segmented
+          label={tx("视图", "View")}
+          size="md"
+          className="flex-wrap"
+          value={tab}
+          onValueChange={setTab}
+          options={[
+            { value: "events", label: tx("告警", "Alerts") },
+            { value: "insights", label: tx("趋势与异常", "Trends") },
+            { value: "stats", label: tx("统计", "Statistics") },
+            { value: "rules", label: tx("主机规则", "Host rules") },
+            { value: "silences", label: tx("静默与维护窗口", "Silences & windows") },
+            ...(isAdmin ? [{ value: "autopilot" as const, label: tx("简报与自动处置", "Brief & autopilot") }] : []),
+          ]}
+        />
+        <PageActions><Button variant="outline" size="sm" onClick={reload}><RefreshCw className="h-4 w-4" />{tx("刷新", "Refresh")}</Button></PageActions>
       </div>
       {tab === "events" && <EventsTab tx={tx} refresh={refresh} reload={reload} hosts={hostOptions} hostName={hostName} onNavigate={onNavigate} onSilences={() => setTab("silences")} />}
       {tab === "insights" && <div className="space-y-4"><NoiseCard refresh={refresh} hostName={hostName} onRules={() => setTab("rules")} onChanged={reload} /><InsightsTab tx={tx} refresh={refresh} hostName={hostName} /><CapacityReport refresh={refresh} onNavigate={onNavigate} /></div>}

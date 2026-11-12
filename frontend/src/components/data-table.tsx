@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, Columns3, Download, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover } from "@/components/ui/popover";
@@ -175,7 +175,17 @@ export function DataTable<T>({
   // A long unpaged list draws only the rows in view.
   const [scroll, setScroll] = useState({ top: 0, height: 600 });
   const windowed = !paged && sorted.length > VIRTUAL_THRESHOLD;
-  const slice = windowed ? virtualWindow(scroll.top, scroll.height, rowHeight, sorted.length) : null;
+  // The real height of a drawn row wins over the given one (fonts, density
+  // and row content decide it), so the spacers and the window stay aligned.
+  const scroller = useRef<HTMLDivElement>(null);
+  const [measuredHeight, setMeasuredHeight] = useState(rowHeight);
+  const slice = windowed ? virtualWindow(scroll.top, scroll.height, measuredHeight, sorted.length) : null;
+  useLayoutEffect(() => {
+    if (!windowed) return;
+    const row = scroller.current?.querySelector<HTMLElement>("tbody tr[data-row]");
+    const height = row?.getBoundingClientRect().height;
+    if (height && Math.abs(height - measuredHeight) > 0.5) setMeasuredHeight(height);
+  });
   const page = paged ? sorted.slice(start, start + pageSize) : slice ? sorted.slice(slice.start, slice.end) : sorted;
   const clearFilters = () => { setFilterState({}); setQuery(""); };
 
@@ -345,6 +355,7 @@ export function DataTable<T>({
           </div>
         ) : (
           <Table wrapper={windowed ? {
+            ref: scroller,
             className: "max-h-[70vh]",
             onScroll: (event) => { const box = event.currentTarget; setScroll({ top: box.scrollTop, height: box.clientHeight }); },
           } : undefined}>
@@ -404,7 +415,8 @@ export function DataTable<T>({
                     tabIndex={onRowClick ? 0 : undefined}
                     aria-selected={bulkActions ? checked : undefined}
                     data-active={activeKey === key || undefined}
-                    style={windowed ? { height: rowHeight } : undefined}
+                    data-row=""
+                    style={windowed ? { height: measuredHeight } : undefined}
                     className={cn(windowed && "whitespace-nowrap", onRowClick && "cursor-pointer focus-visible:bg-accent/60 focus-visible:outline-none", activeKey === key && "bg-primary/5", checked && "bg-primary/5", rowClassName?.(row))}
                     onClick={onRowClick ? (event) => {
                       // Clicks on the row's own buttons, links and inputs are theirs.

@@ -1,5 +1,8 @@
 import { useState, type ReactNode } from "react";
-import { Copy, MoreHorizontal, Pencil, RefreshCw, Trash2 } from "lucide-react";
+import { Copy, MoreHorizontal, Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
+import { DataTable } from "@/components/data-table";
+import { FilterBar, PageActions } from "@/components/page-shell";
+import { Segmented } from "@/components/ui/segmented";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -44,6 +47,10 @@ export function DevComponentsPage() {
         Every shared component and its states. Switch the theme and density to check all of them. Tokens: docs/ui-tokens.md.
       </Alert>
       <RadioGroup label="Density" orientation="horizontal" value={density} onValueChange={applyDensity} options={[{ value: "compact", label: "Compact" }, { value: "comfortable", label: "Comfortable" }, { value: "spacious", label: "Spacious" }]} />
+
+      <Section title="List page (PageActions, FilterBar, DataTable)">
+        <ListPageDemo />
+      </Section>
 
       <Section title="Type scale">
         <p className="text-heading font-semibold">Heading 20 — page titles</p>
@@ -138,6 +145,53 @@ export function DevComponentsPage() {
           <EmptyState title="No hosts yet" hint="Add a host to start monitoring it." action={<Button size="sm">Add host</Button>} />
         </div>
       </Section>
+    </div>
+  );
+}
+
+type DemoHost = { id: string; name: string; address: string; state: string; system: string; cpu: number };
+const demoHosts: DemoHost[] = Array.from({ length: 500 }, (_, index) => ({
+  id: String(index),
+  name: `host-${String(index + 1).padStart(3, "0")}`,
+  address: `10.0.${Math.floor(index / 250)}.${(index % 250) + 1}`,
+  state: index % 7 === 0 ? "offline" : index % 5 === 0 ? "warning" : "online",
+  system: ["Ubuntu 22.04", "Rocky Linux 9", "Debian 12", "Windows Server 2022"][index % 4],
+  cpu: (index * 37) % 100,
+}));
+
+/** A list page as pages should build it: actions, filter bar, table. */
+function ListPageDemo() {
+  const [range, setRange] = useState("24h");
+  const [paged, setPaged] = useState(false);
+  return (
+    <div className="space-y-3">
+      <PageActions primary={<Button size="sm"><Plus className="h-4 w-4" />Add host</Button>}>
+        <Button size="sm" variant="outline"><RefreshCw className="h-4 w-4" />Refresh</Button>
+      </PageActions>
+      <FilterBar
+        label="Filters"
+        className="bg-card"
+        search={<label className="relative block"><Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" /><Input aria-label="Search" placeholder="Search…" className="pl-8" /></label>}
+        end={<label className="flex items-center gap-2 text-xs text-muted-foreground"><Switch size="sm" checked={paged} onCheckedChange={setPaged} aria-label="Paged" />Paged</label>}
+      >
+        <Segmented label="Time range" value={range} onValueChange={setRange} options={[{ value: "1h", label: "1 h" }, { value: "24h", label: "24 h" }, { value: "7d", label: "7 d" }]} />
+      </FilterBar>
+      <DataTable
+        id="dev-gallery-hosts"
+        rows={demoHosts}
+        rowKey={(row) => row.id}
+        paged={paged}
+        exportName="hosts"
+        filters={[{ key: "state", label: "states", value: (row) => row.state }, { key: "system", label: "systems", value: (row) => row.system }]}
+        bulkActions={(rows, clear) => <Button size="sm" variant="outline" onClick={clear}>Restart {rows.length}</Button>}
+        columns={[
+          { key: "name", header: "Name", cell: (row) => <span className="font-medium">{row.name}</span>, value: (row) => row.name, required: true },
+          { key: "address", header: "Address", cell: (row) => <span className="font-mono text-xs">{row.address}</span>, value: (row) => row.address },
+          { key: "state", header: "State", cell: (row) => <Badge variant={row.state === "online" ? "success" : row.state === "warning" ? "warning" : "danger"}>{row.state}</Badge>, value: (row) => row.state },
+          { key: "system", header: "System", cell: (row) => row.system, value: (row) => row.system },
+          { key: "cpu", header: "CPU", align: "right", cell: (row) => `${row.cpu}%`, value: (row) => row.cpu },
+        ]}
+      />
     </div>
   );
 }

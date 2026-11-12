@@ -1,6 +1,6 @@
 import { ErrorNotice } from "@/components/error-notice";
 import { HostLink } from "@/components/host-link";
-import { PageBarActions } from "@/components/page-bar-actions";
+import { FilterBar, PageActions } from "@/components/page-shell";
 import { uiLocale } from "@/lib/formatters";
 import { useRemembered } from "@/lib/remembered";
 import { useEffect, useMemo, useState } from "react";
@@ -10,6 +10,10 @@ import type { V8AuditVerification } from "@/api/generated/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Segmented } from "@/components/ui/segmented";
+import { Select } from "@/components/ui/select";
 import { Drawer, DrawerContent } from "@/components/ui/drawer";
 import { useToast } from "@/components/ui/toast";
 import { useI18n } from "@/i18n";
@@ -148,7 +152,7 @@ export function ProductAuditPage() {
     return out;
   }, [events]);
   const actor = (event: AuditEvent) => event.username || userNames.get(event.userId) || (event.userId && !event.userId.includes(":") && !/^(agent|alert-engine|security-engine|system)/.test(event.userId) ? event.userId : event.userId ? tx("系统", "System") : tx("系统", "System"));
-  const field = "h-9 rounded-lg border bg-background px-2.5 text-sm";
+  const field = "h-9 w-auto max-w-[12rem]";
   const exportCsv = async () => {
     setExporting(true);
     try {
@@ -187,11 +191,11 @@ export function ProductAuditPage() {
     <div className="space-y-5">
       <div className="flex flex-col justify-between gap-3 md:flex-row md:items-end">
         <p className="text-sm text-muted-foreground">{tx("只列出人和 AI 做的操作；点击任意一条查看完整详情。", "Only what people and the AI did; click any entry for the full details.")}</p>
-        <PageBarActions className="flex gap-2">
+        <PageActions>
           {isAdmin && <Button variant="outline" size="sm" disabled={verifying} onClick={() => void verify()}>{verifying ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}{tx("校验完整性", "Check integrity")}</Button>}
           <Button variant="outline" size="sm" disabled={exporting || !events.length} onClick={() => void exportCsv()}>{exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}{tx("导出 CSV", "Export CSV")}</Button>
           <Button variant="outline" size="sm" onClick={() => audit.reload()}><RefreshCw className={cn("h-4 w-4", audit.loading && "animate-spin")} />{t("common.refresh")}</Button>
-        </PageBarActions>
+        </PageActions>
       </div>
       {integrity && (integrity.intact ? (
         <p role="status" className="flex items-center gap-2 text-sm text-success"><ShieldCheck className="h-4 w-4" />{tx("审计日志完整：{n} 条记录的哈希链没有断开。", "The audit log is intact: the hash chain over {n} entries is unbroken.", { n: integrity.checked })}{integrity.unchained ? " " + tx("另有 {m} 条早于完整性校验的记录不在链上。", "{m} older entries predate the check and are not chained.", { m: integrity.unchained }) : ""}</p>
@@ -220,40 +224,47 @@ export function ProductAuditPage() {
 
       <Card>
         <CardContent className="space-y-4 pt-5">
-          <div className="flex flex-wrap items-center gap-2">
-            <div role="group" aria-label={tx("时间范围", "Time range")} className="flex gap-0.5 rounded-lg bg-muted p-0.5">
-              {ranges.map((item) => <button key={item.key} type="button" aria-pressed={range === item.key} onClick={() => setRange(item.key)} className={cn("h-8 rounded-md px-3 text-xs", range === item.key ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground")}>{tx(item.label[0], item.label[1])}</button>)}
-            </div>
-            <select className={field} value={category} onChange={(event) => setCategory(event.target.value)} aria-label={tx("类别", "Category")}>
+          <FilterBar
+            label={tx("筛选", "Filters")}
+            className="bg-card"
+            search={(
+              <label className="relative block">
+                <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+                <Input value={search} onChange={(event) => setSearch(event.target.value)} aria-label={tx("搜索", "Search")} placeholder={tx("搜索用户、服务名、命令、文件…", "Search user, service, command, file…")} className="pl-8" />
+              </label>
+            )}
+            end={(
+              <>
+                <label className="flex h-9 cursor-pointer items-center gap-2 whitespace-nowrap text-xs text-muted-foreground" title={tx("接口请求、资产刷新、目录浏览等自动产生的记录", "API requests, inventory refreshes, folder browsing and other automatic records")}>
+                  <Checkbox checked={system} onChange={(event) => setSystem(event.target.checked)} />{tx("包含系统事件", "Include system events")}
+                </label>
+                <label className="flex h-9 cursor-pointer items-center gap-2 whitespace-nowrap text-xs text-muted-foreground" title={tx("删除、账号与密码、安全与面板设置、恢复与回滚、在主机上执行命令等", "Deleting, accounts and passwords, security and panel settings, restores and rollbacks, commands run on hosts and the like")}>
+                  <Checkbox checked={sensitive} onChange={(event) => setSensitive(event.target.checked)} />{tx("只看敏感操作", "Sensitive only")}
+                </label>
+              </>
+            )}
+          >
+            <Segmented label={tx("时间范围", "Time range")} value={range} onValueChange={setRange} options={ranges.map((item) => ({ value: item.key, label: tx(item.label[0], item.label[1]) }))} />
+            <Select className={field} value={category} onChange={(event) => setCategory(event.target.value)} aria-label={tx("类别", "Category")}>
               <option value="">{tx("全部类别", "All categories")}</option>
               {auditCategories.map((item) => <option key={item.key} value={item.key}>{tx(item.label[0], item.label[1])}</option>)}
-            </select>
-            <select className={field} value={hostId} onChange={(event) => setHostId(event.target.value)} aria-label={tx("主机", "Host")}>
+            </Select>
+            <Select className={field} value={hostId} onChange={(event) => setHostId(event.target.value)} aria-label={tx("主机", "Host")}>
               <option value="">{tx("全部主机", "All hosts")}</option>
               {(hosts.data?.hosts || []).map((host) => <option key={host.id} value={host.id}>{host.name || host.address}</option>)}
-            </select>
+            </Select>
             {userNames.size > 0 && (
-              <select className={field} value={userId} onChange={(event) => setUserId(event.target.value)} aria-label={tx("操作人", "By")}>
+              <Select className={field} value={userId} onChange={(event) => setUserId(event.target.value)} aria-label={tx("操作人", "By")}>
                 <option value="">{tx("全部操作人", "Anyone")}</option>
                 {[...userNames].sort((a, b) => a[1].localeCompare(b[1])).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-              </select>
+              </Select>
             )}
-            <select className={field} value={outcome} onChange={(event) => setOutcome(event.target.value)} aria-label={tx("结果", "Outcome")}>
+            <Select className={field} value={outcome} onChange={(event) => setOutcome(event.target.value)} aria-label={tx("结果", "Outcome")}>
               <option value="">{tx("全部结果", "Any outcome")}</option>
               <option value="success">{tx("成功", "Succeeded")}</option>
               <option value="failed">{tx("失败或被拒绝", "Failed or denied")}</option>
-            </select>
-            <label className="relative min-w-[12rem] flex-1">
-              <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-              <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={tx("搜索用户、服务名、命令、文件…", "Search user, service, command, file…")} className={cn(field, "w-full pl-8")} />
-            </label>
-            <label className="flex h-9 cursor-pointer items-center gap-2 whitespace-nowrap text-xs text-muted-foreground" title={tx("接口请求、资产刷新、目录浏览等自动产生的记录", "API requests, inventory refreshes, folder browsing and other automatic records")}>
-              <input type="checkbox" checked={system} onChange={(event) => setSystem(event.target.checked)} />{tx("包含系统事件", "Include system events")}
-            </label>
-            <label className="flex h-9 cursor-pointer items-center gap-2 whitespace-nowrap text-xs text-muted-foreground" title={tx("删除、账号与密码、安全与面板设置、恢复与回滚、在主机上执行命令等", "Deleting, accounts and passwords, security and panel settings, restores and rollbacks, commands run on hosts and the like")}>
-              <input type="checkbox" checked={sensitive} onChange={(event) => setSensitive(event.target.checked)} />{tx("只看敏感操作", "Sensitive only")}
-            </label>
-          </div>
+            </Select>
+          </FilterBar>
 
           {audit.error ? <ErrorNotice error={audit.error} onRetry={audit.reload} compact />
             : audit.loading && !events.length ? <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin text-muted-foreground" />
