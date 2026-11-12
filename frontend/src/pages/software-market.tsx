@@ -1,3 +1,5 @@
+import "@/i18n/pages/market-next";
+import { ManualChapterButton } from "@/components/manual-chapter-button";
 import { useEffect, useMemo, useState } from "react";
 import { useRemembered } from "@/lib/remembered";
 import { Activity, Bot, CheckCircle2, Cloud, Code2, Container, Database, ExternalLink, FolderOpen, GitBranch, Globe, HardDrive, Layers, Loader2, MessageSquare, Network, Package, RefreshCw, Search, ShieldCheck, Terminal, Trash2, Wrench, Zap, type LucideIcon } from "lucide-react";
@@ -116,6 +118,7 @@ export function SoftwareMarket({ hostId, ready, isAdmin, scope = "all" }: { host
               <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={searchHint} aria-label={tx("搜索", "Search")} className="h-10 w-full rounded-lg border bg-background pl-9 pr-3 text-sm outline-none focus:ring-2 focus:ring-ring" />
             </div>
             <label className="flex items-center gap-2 text-sm"><Checkbox checked={onlyInstallable} onChange={(event) => setOnlyInstallable(event.target.checked)} />{tx("隐藏不满足条件的", "Hide blocked")}</label>
+            {scope !== "docker" && <ManualChapterButton doc="software-compat" label={t("marketNext.matrix")} />}
           </div>
           {categories.length > 1 && <div className="no-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 sm:flex-wrap" role="tablist" aria-label={tx("分类", "Categories")}>
             {[{ id: "all", zh: "全部", en: "All" }, ...categories].map((item) => {

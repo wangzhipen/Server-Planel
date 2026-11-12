@@ -14,3 +14,4 @@
 | [安全、审计与用户](security.md) | 安全中心、操作审计、用户 |
 | [虚拟机实验室与 Windows 客户端](vmlab.md) | 虚拟机实验室、Windows 客户端 |
 | [设置](settings.md) | 设置的各个分区 |
+| [软件兼容矩阵](software-compat.md) | 软件市场各版本在常见系统上的支持情况（自动生成） |

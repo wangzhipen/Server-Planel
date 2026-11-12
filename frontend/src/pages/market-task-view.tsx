@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import { AppAvatar } from "@/pages/market-avatar";
 import type { TaskRow } from "@/pages/market-types";
 import { PlainButton } from "@/components/ui/plain-button";
+import { NextSteps } from "@/pages/market-next-steps";
 
 const STAGES = ["preflight", "resolving_dependencies", "downloading", "verifying_artifact", "installing", "configuring", "starting", "health_check", "verifying_runtime"] as const;
 
@@ -223,6 +224,7 @@ export function MarketTaskView({ taskId, onDone }: { taskId: string; onDone?: ()
           </dl>
           {note && <p className="mt-2 text-xs text-muted-foreground">{note}</p>}
           {value.status === "success" && mainUrl && <a href={mainUrl} target="_blank" rel="noreferrer" className="mt-3 inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90"><ExternalLink className="h-3.5 w-3.5" />{tx("打开应用", "Open the app")}</a>}
+          {value.status === "success" && value.operation !== "uninstall" && <div className="mt-3"><NextSteps app={String(value.softwareId || "").slice(7)} results={visibleResults.filter((item) => item.key !== "url")} hostId={String(value.hostId || "")} /></div>}
         </div>}
         <div>
           <PlainButton type="button" className="text-xs text-muted-foreground underline-offset-2 hover:underline" onClick={() => setShowAll((value) => !value)}>{showAll ? tx("收起完整输出", "Hide full output") : tx("查看完整输出", "Show full output")}</PlainButton>

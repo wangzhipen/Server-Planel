@@ -289,6 +289,11 @@ export function ServicesPage({
   // One action at a time: confirm, running, then its result in the same dialog.
   const [pending, setPending] = useState<ServiceActionRun | null>(null);
   const [serviceQuery, setServiceQuery] = useRemembered("services.query", "");
+  // A link such as the software market's next steps can name a service.
+  useEffect(() => {
+    const named = new URLSearchParams(window.location.search).get("q");
+    if (named) setServiceQuery(named);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [serviceFilter, setServiceFilter] = useRemembered<"all" | "running" | "stopped" | "failed">("services.filter", "all");
   async function confirmAction() {
     if (!pending || !activeHostId || !effectiveHostReady) return;
