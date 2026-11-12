@@ -7,6 +7,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/hostexec"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/hostsoft"
+	"github.com/dapenginfo/server-panel-v4/internal/hostapps"
 	"github.com/dapenginfo/server-panel-v4/internal/hoststorage"
 )
 
@@ -58,4 +59,16 @@ func newHostStorage(exec *hostexec.Executor) *hoststorage.Service {
 		}
 	}
 	return service
+}
+
+// newHostApps runs projects and commands as systemd services through the
+// host command channel.
+func newHostApps(exec *hostexec.Executor) *hostapps.Service {
+	if exec == nil {
+		return nil
+	}
+	return &hostapps.Service{Run: func(ctx context.Context, user hosts.User, hostID, script string, timeout time.Duration) (string, int, error) {
+		result, err := exec.RunRoot(ctx, user, hostID, script, timeout)
+		return result.Output, result.ExitCode, err
+	}}
 }

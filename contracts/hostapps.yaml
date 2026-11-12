@@ -1,0 +1,93 @@
+version: v8
+name: hostapps
+routes:
+  - name: hostapps.list
+    method: GET
+    path: /api/v8/hosts/{hostId}/managed-apps
+    response: V8ManagedAppList
+    permission: admin
+  - name: hostapps.create
+    method: POST
+    path: /api/v8/hosts/{hostId}/managed-apps
+    request: V8ManagedAppSpec
+    response: V8ManagedAppResult
+    permission: admin
+  - name: hostapps.update
+    method: PUT
+    path: /api/v8/hosts/{hostId}/managed-apps/{name}
+    request: V8ManagedAppSpec
+    response: V8ManagedAppResult
+    permission: admin
+  - name: hostapps.control
+    method: POST
+    path: /api/v8/hosts/{hostId}/managed-apps/{name}/control
+    request: V8ManagedAppControl
+    response: V8ManagedAppResult
+    permission: admin
+  - name: hostapps.delete
+    method: POST
+    path: /api/v8/hosts/{hostId}/managed-apps/{name}/delete
+    request: V8ManagedAppDelete
+    response: V8ManagedAppResult
+    permission: admin
+  - name: hostapps.logs
+    method: GET
+    path: /api/v8/hosts/{hostId}/managed-apps/{name}/logs
+    response: V8ManagedAppLogs
+    permission: admin
+  - name: hostapps.env
+    method: GET
+    path: /api/v8/hosts/{hostId}/managed-apps/{name}/env
+    response: V8ManagedAppEnv
+    permission: admin
+  - name: hostapps.inspect
+    method: POST
+    path: /api/v8/hosts/{hostId}/managed-apps-inspect
+    request: V8ManagedAppInspect
+    response: V8ManagedAppProject
+    permission: admin
+schema:
+  V8ManagedAppList:
+    fields:
+      success: boolean
+      apps: object[]
+  V8ManagedAppResult:
+    fields:
+      success: boolean
+      message: string?
+      app: object?
+      log: string?
+  V8ManagedAppSpec:
+    fields:
+      name: string
+      kind: string
+      dir: string
+      entry: string?
+      args: string?
+      options: string?
+      command: string?
+      user: string?
+      env: string?
+      port: integer?
+      description: string?
+  V8ManagedAppControl:
+    fields:
+      action: string
+  V8ManagedAppDelete:
+    fields:
+      confirm: string
+  V8ManagedAppLogs:
+    fields:
+      success: boolean
+      log: string
+  V8ManagedAppEnv:
+    fields:
+      success: boolean
+      env: string
+  V8ManagedAppInspect:
+    fields:
+      dir: string
+  V8ManagedAppProject:
+    fields:
+      success: boolean
+      project: object
