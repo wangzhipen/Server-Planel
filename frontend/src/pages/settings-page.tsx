@@ -25,6 +25,7 @@ import { SettingsField, SettingsFieldsCard, SettingsInfoItem } from "@/pages/set
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { Field } from "@/components/ui/field";
 
 export type SettingsSection = "account" | "system" | "general" | "appearance" | "terminal" | "members" | "credentials" | "notifications" | "security" | "advanced" | "about" | "runtime" | "agent" | "ai";
 
@@ -340,9 +341,7 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
           <CardDescription>{t("settings.appearanceSettingsDescription")}</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4 md:grid-cols-2">
-          <label className="space-y-1 text-sm">
-            <span className="text-muted-foreground">{t("core.themeMode")}</span>
-            <Select
+          <Field label={t("core.themeMode")}><Select
               value={modeDraft}
               onChange={(event) => setModeDraft(event.target.value as ThemeMode)}
               className="h-10"
@@ -350,13 +349,8 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
               <option value="system">{t("core.themeSystem")}</option>
               <option value="light">{t("core.themeLight")}</option>
               <option value="dark">{t("core.themeDark")}</option>
-            </Select>
-          </label>
-          <label className="space-y-1 text-sm">
-            <span className="text-muted-foreground">
-              {t("core.interfaceLanguage")}
-            </span>
-            <Select
+            </Select></Field>
+          <Field label={t("core.interfaceLanguage")}><Select
               value={languageDraft}
               onChange={(event) =>
                 setLanguageDraft(event.target.value as "zh-CN" | "en-US")
@@ -365,8 +359,7 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
             >
               <option value="zh-CN">{t("core.languageZh")}</option>
               <option value="en-US">{t("core.languageEn")}</option>
-            </Select>
-          </label>
+            </Select></Field>
           <div className="md:col-span-2">
             <SaveBar
               dirty={modeDraft !== mode || languageDraft !== language}
@@ -409,10 +402,7 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
               <Checkbox checked={webhookEnabled} disabled={!webhookLoaded || webhookLoading || webhookBusy} onChange={(event) => setWebhookEnabled(event.target.checked)} />
               <span>{t("settings.webhookEnabled")}</span>
             </label>
-            <label className="block space-y-1 text-sm">
-              <span className="text-muted-foreground">{t("settings.webhookEndpoint")}</span>
-              <Input type="url" inputMode="url" autoComplete="off" value={webhookEndpoint} disabled={!webhookLoaded || webhookLoading || webhookBusy} onChange={(event) => setWebhookEndpoint(event.target.value)} placeholder="http://127.0.0.1:9009/events" className="h-10 font-mono" />
-            </label>
+            <Field label={t("settings.webhookEndpoint")}><Input type="url" inputMode="url" autoComplete="off" value={webhookEndpoint} disabled={!webhookLoaded || webhookLoading || webhookBusy} onChange={(event) => setWebhookEndpoint(event.target.value)} placeholder="http://127.0.0.1:9009/events" className="h-10 font-mono" /></Field>
             <div className="flex flex-wrap gap-2">
               <Button onClick={() => void saveWebhook()} disabled={!webhookLoaded || webhookLoading || webhookBusy || (webhookEnabled && !webhookEndpoint.trim())}>{webhookBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}{t("core.save")}</Button>
               <Button variant="outline" onClick={() => void testWebhook()} disabled={!webhookLoaded || webhookLoading || webhookBusy || !webhookEnabled}>{webhookBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}{t("settings.webhookSendTest")}</Button>

@@ -13,6 +13,7 @@ import { useI18n } from "@/i18n";
 import { formatTimestamp } from "@/lib/formatters";
 import { Textarea } from "@/components/ui/textarea";
 import { field, text } from "@/pages/system/shared";
+import { Field } from "@/components/ui/field";
 
 /* ---------------- Notification channels ---------------- */
 
@@ -117,22 +118,22 @@ export function ChannelsSection() {
           {item.lastStatus === "failed" && item.lastError && <p className="text-xs text-destructive">{item.lastError}</p>}
           {item.type !== "email" ? (
             <div className="grid gap-2 md:grid-cols-2">
-              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{item.type === "telegram" ? tx("API 地址（可选，默认官方；可填反代）", "API URL (optional; official by default, or a proxy)") : item.type === "serverchan" ? tx("服务器地址（可选，默认官方）", "Server URL (optional; official by default)") : item.type === "gotify" ? tx("Gotify 服务器地址", "Gotify server URL") : tx("地址", "URL")} {item.hasUrl && <span className="text-xs">（{tx("已保存", "saved")}: {item.urlHint}，{tx("留空保持不变", "leave empty to keep")}）</span>}</span><Input className={`w-auto ${field} font-mono`} type="url" autoComplete="off" value={item.url || ""} onChange={(e) => update(index, { url: e.target.value })} placeholder={urlHelp[item.type]} /></label>
+              <Field label={<>{item.type === "telegram" ? tx("API 地址（可选，默认官方；可填反代）", "API URL (optional; official by default, or a proxy)") : item.type === "serverchan" ? tx("服务器地址（可选，默认官方）", "Server URL (optional; official by default)") : item.type === "gotify" ? tx("Gotify 服务器地址", "Gotify server URL") : tx("地址", "URL")} {item.hasUrl && <span className="text-xs">（{tx("已保存", "saved")}: {item.urlHint}，{tx("留空保持不变", "leave empty to keep")}）</span>}</>}><Input className={`${field} font-mono`} type="url" autoComplete="off" value={item.url || ""} onChange={(e) => update(index, { url: e.target.value })} placeholder={urlHelp[item.type]} /></Field>
               {(() => {
                 const secret = secretField(item.type);
-                return secret && <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx(secret.zh, secret.en)} {item.hasSecret && <span className="text-xs">（{tx("已保存，留空保持不变", "saved; leave empty to keep")}）</span>}</span><Input className={`w-auto ${field} font-mono`} type="password" autoComplete="off" value={item.secret || ""} onChange={(e) => update(index, { secret: e.target.value })} placeholder={secret.placeholder} /></label>;
+                return secret && <Field label={<>{tx(secret.zh, secret.en)} {item.hasSecret && <span className="text-xs">（{tx("已保存，留空保持不变", "saved; leave empty to keep")}）</span>}</>}><Input className={`${field} font-mono`} type="password" autoComplete="off" value={item.secret || ""} onChange={(e) => update(index, { secret: e.target.value })} placeholder={secret.placeholder} /></Field>;
               })()}
-              {item.type === "telegram" && <label className="space-y-1 text-sm"><span className="text-muted-foreground">Chat ID</span><Input className={`w-auto ${field} font-mono`} autoComplete="off" value={item.chatId || ""} onChange={(e) => update(index, { chatId: e.target.value })} placeholder={tx("数字 ID 或 @频道名", "Numeric ID or @channel")} /></label>}
+              {item.type === "telegram" && <Field label="Chat ID"><Input className={`${field} font-mono`} autoComplete="off" value={item.chatId || ""} onChange={(e) => update(index, { chatId: e.target.value })} placeholder={tx("数字 ID 或 @频道名", "Numeric ID or @channel")} /></Field>}
             </div>
           ) : (
             <div className="grid gap-2 md:grid-cols-3">
-              <label className="space-y-1 text-sm"><span className="text-muted-foreground">SMTP {tx("服务器", "server")}</span><Input className={`w-auto ${field}`} value={item.smtpHost || ""} onChange={(e) => update(index, { smtpHost: e.target.value })} placeholder="smtp.example.com" /></label>
-              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("端口", "Port")}</span><Input className={`w-auto ${field}`} type="number" value={item.smtpPort || ""} onChange={(e) => update(index, { smtpPort: Number(e.target.value) })} placeholder="587" /></label>
-              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("加密", "Security")}</span><Select className={`w-auto ${field}`} value={item.smtpSecurity || "starttls"} onChange={(e) => update(index, { smtpSecurity: e.target.value })}><option value="starttls">STARTTLS (587)</option><option value="tls">SSL/TLS (465)</option><option value="none">{tx("不加密", "None")}</option></Select></label>
-              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("用户名", "Username")}</span><Input className={`w-auto ${field}`} autoComplete="off" value={item.smtpUser || ""} onChange={(e) => update(index, { smtpUser: e.target.value })} /></label>
-              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("密码/授权码", "Password")} {item.hasSmtpPassword && <span className="text-xs">（{tx("已保存", "saved")}）</span>}</span><Input className={`w-auto ${field}`} type="password" autoComplete="new-password" value={item.smtpPassword || ""} onChange={(e) => update(index, { smtpPassword: e.target.value })} /></label>
-              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("发件人", "From")}</span><Input className={`w-auto ${field}`} value={item.from || ""} onChange={(e) => update(index, { from: e.target.value })} placeholder="panel@example.com" /></label>
-              <label className="space-y-1 text-sm md:col-span-3"><span className="text-muted-foreground">{tx("收件人（逗号分隔）", "Recipients (comma separated)")}</span><Input className={`w-auto ${field}`} value={(item.to || []).join(", ")} onChange={(e) => update(index, { to: e.target.value.split(/[,，;\s]+/).filter(Boolean) })} /></label>
+              <Field label={<>SMTP {tx("服务器", "server")}</>}><Input className={`${field}`} value={item.smtpHost || ""} onChange={(e) => update(index, { smtpHost: e.target.value })} placeholder="smtp.example.com" /></Field>
+              <Field label={tx("端口", "Port")}><Input className={`${field}`} type="number" value={item.smtpPort || ""} onChange={(e) => update(index, { smtpPort: Number(e.target.value) })} placeholder="587" /></Field>
+              <Field label={tx("加密", "Security")}><Select className={`${field}`} value={item.smtpSecurity || "starttls"} onChange={(e) => update(index, { smtpSecurity: e.target.value })}><option value="starttls">STARTTLS (587)</option><option value="tls">SSL/TLS (465)</option><option value="none">{tx("不加密", "None")}</option></Select></Field>
+              <Field label={tx("用户名", "Username")}><Input className={`${field}`} autoComplete="off" value={item.smtpUser || ""} onChange={(e) => update(index, { smtpUser: e.target.value })} /></Field>
+              <Field label={<>{tx("密码/授权码", "Password")} {item.hasSmtpPassword && <span className="text-xs">（{tx("已保存", "saved")}）</span>}</>}><Input className={`${field}`} type="password" autoComplete="new-password" value={item.smtpPassword || ""} onChange={(e) => update(index, { smtpPassword: e.target.value })} /></Field>
+              <Field label={tx("发件人", "From")}><Input className={`${field}`} value={item.from || ""} onChange={(e) => update(index, { from: e.target.value })} placeholder="panel@example.com" /></Field>
+              <Field label={tx("收件人（逗号分隔）", "Recipients (comma separated)")} className="md:col-span-3"><Input className={`${field}`} value={(item.to || []).join(", ")} onChange={(e) => update(index, { to: e.target.value.split(/[,，;\s]+/).filter(Boolean) })} /></Field>
             </div>
           )}
           <div className="flex flex-wrap gap-3 text-sm">

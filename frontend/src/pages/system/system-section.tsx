@@ -20,6 +20,7 @@ import { PanelUpdateCard } from "@/pages/panel-update";
 import { field, productVersion, text } from "@/pages/system/shared";
 import { PanelHTTPSCard } from "@/pages/system/panel-https";
 import { PanelBackupCard } from "@/pages/system/panel-backup";
+import { Field } from "@/components/ui/field";
 
 /* ---------------- System ---------------- */
 
@@ -92,11 +93,11 @@ export function SystemSection() {
           <CardDescription>{tx("对外访问地址用于通知消息中的链接和 Agent 安装命令提示。端口映射范围只影响之后新建的映射。", "The public address is used in notification links and Agent install hints. The port range only affects mappings created afterwards.")}</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4 md:grid-cols-2">
-          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("面板名称", "Panel name")}</span><Input className={`w-auto ${field}`} maxLength={40} value={system.panelName} onChange={(e) => set("panelName", e.target.value)} placeholder="Server Panel" /></label>
-          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("对外访问地址", "Public address")}</span><Input className={`w-auto ${field}`} type="url" value={system.publicUrl} onChange={(e) => set("publicUrl", e.target.value)} placeholder="https://panel.example.com" /></label>
-          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("端口映射起始端口", "Port-mapping range start")}</span><Input className={`w-auto ${field}`} type="number" min={1024} max={65535} value={system.portRangeMin || ""} onChange={(e) => set("portRangeMin", Number(e.target.value))} placeholder={String(runtime.portRange?.min ?? 20000)} /></label>
-          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("端口映射结束端口", "Port-mapping range end")}</span><Input className={`w-auto ${field}`} type="number" min={1024} max={65535} value={system.portRangeMax || ""} onChange={(e) => set("portRangeMax", Number(e.target.value))} placeholder={String(runtime.portRange?.max ?? 20999)} /></label>
-          <label className="space-y-1 text-sm md:col-span-2"><span className="text-muted-foreground">{tx("更新源（返回 {\"version\":…} 的 HTTPS 地址）", "Update source (HTTPS URL returning {\"version\":…})")}</span><Input className={`w-auto ${field}`} type="url" value={system.updateManifestUrl} onChange={(e) => set("updateManifestUrl", e.target.value)} placeholder="https://example.com/server-panel/latest.json" /></label>
+          <Field label={tx("面板名称", "Panel name")}><Input className={`${field}`} maxLength={40} value={system.panelName} onChange={(e) => set("panelName", e.target.value)} placeholder="Server Panel" /></Field>
+          <Field label={tx("对外访问地址", "Public address")}><Input className={`${field}`} type="url" value={system.publicUrl} onChange={(e) => set("publicUrl", e.target.value)} placeholder="https://panel.example.com" /></Field>
+          <Field label={tx("端口映射起始端口", "Port-mapping range start")}><Input className={`${field}`} type="number" min={1024} max={65535} value={system.portRangeMin || ""} onChange={(e) => set("portRangeMin", Number(e.target.value))} placeholder={String(runtime.portRange?.min ?? 20000)} /></Field>
+          <Field label={tx("端口映射结束端口", "Port-mapping range end")}><Input className={`${field}`} type="number" min={1024} max={65535} value={system.portRangeMax || ""} onChange={(e) => set("portRangeMax", Number(e.target.value))} placeholder={String(runtime.portRange?.max ?? 20999)} /></Field>
+          <Field label={tx("更新源（返回 {\"version\":…} 的 HTTPS 地址）", "Update source (HTTPS URL returning {\"version\":…})")} className="md:col-span-2"><Input className={`${field}`} type="url" value={system.updateManifestUrl} onChange={(e) => set("updateManifestUrl", e.target.value)} placeholder="https://example.com/server-panel/latest.json" /></Field>
           <div className="flex flex-wrap gap-2 md:col-span-2">
             <Button disabled={busy !== ""} onClick={() => void act("save", async () => { const r = await systemApi.save(system); setSystem(r.system); setRuntime(r.runtime || {}); toast(tx("已保存", "Saved")); })}>{busy === "save" ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}{tx("保存", "Save")}</Button>
             <Button variant="outline" disabled={busy !== ""} onClick={() => void act("check", async () => setUpdate((await systemApi.check()).result))}>{busy === "check" ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}{tx("检查更新", "Check for updates")}</Button>

@@ -15,6 +15,7 @@ import { formatTimestamp } from "@/lib/formatters";
 import { Textarea } from "@/components/ui/textarea";
 import { text } from "@/pages/system/shared";
 import { Info } from "@/pages/system/system-section";
+import { Field } from "@/components/ui/field";
 
 /* ---------------- Panel HTTPS ---------------- */
 
@@ -98,8 +99,8 @@ export function PanelHTTPSCard() {
           <details className="rounded-lg border p-3">
             <summary className="cursor-pointer text-sm font-medium">{tx("使用自己的证书", "Use your own certificate")}</summary>
             <div className="mt-3 grid gap-3 md:grid-cols-2">
-              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("证书（PEM，含中间证书）", "Certificate (PEM, with chain)")}</span><Textarea className="h-32 w-full rounded-md border bg-background p-2 font-mono text-xs" value={certificate} onChange={(e) => setCertificate(e.target.value)} placeholder="-----BEGIN CERTIFICATE-----" /></label>
-              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("私钥（PEM）", "Private key (PEM)")}</span><Textarea className="h-32 w-full rounded-md border bg-background p-2 font-mono text-xs" value={privateKey} onChange={(e) => setPrivateKey(e.target.value)} placeholder="-----BEGIN PRIVATE KEY-----" autoComplete="off" spellCheck={false} /></label>
+              <Field label={tx("证书（PEM，含中间证书）", "Certificate (PEM, with chain)")}><Textarea className="h-32 w-full rounded-md border bg-background p-2 font-mono text-xs" value={certificate} onChange={(e) => setCertificate(e.target.value)} placeholder="-----BEGIN CERTIFICATE-----" /></Field>
+              <Field label={tx("私钥（PEM）", "Private key (PEM)")}><Textarea className="h-32 w-full rounded-md border bg-background p-2 font-mono text-xs" value={privateKey} onChange={(e) => setPrivateKey(e.target.value)} placeholder="-----BEGIN PRIVATE KEY-----" autoComplete="off" spellCheck={false} /></Field>
               <div className="flex flex-wrap gap-2 md:col-span-2">
                 <Button disabled={busy !== "" || !certificate.trim() || !privateKey.trim()} onClick={() => void act("cert", async () => { setState((await httpsApi.setCertificate(certificate, privateKey)).https); setCertificate(""); setPrivateKey(""); toast(tx("证书已生效", "Certificate in use")); })}>{busy === "cert" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}{tx("上传并启用", "Upload and use")}</Button>
                 {state.certificate.source === "custom" && <Button variant="outline" disabled={busy !== ""} onClick={() => void act("clear", async () => {
@@ -138,13 +139,11 @@ function PanelACME({ state, busy, act, setState }: { state: PanelHTTPS; busy: st
       <div className="mt-3 space-y-3">
         <p className="text-xs text-muted-foreground">{tx("面板域名需要解析到本机。证书用 DNS 验证申请（不需要开放 80 端口），到期前 30 天自动续期，续期失败会在告警中心提醒。", "The panel's domain must point to this server. The certificate is proved over DNS (port 80 is not needed) and renewed 30 days before it expires; a failed renewal raises an alert.")}</p>
         <div className="grid gap-3 md:grid-cols-2">
-          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("面板域名", "Panel domain")}</span><Input value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="panel.example.com" className="font-mono" disabled={issuing} /></label>
-          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("DNS 账号", "DNS account")}</span>
-            <Select value={account} onChange={(e) => setAccount(e.target.value)} disabled={issuing}>
+          <Field label={tx("面板域名", "Panel domain")}><Input value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="panel.example.com" className="font-mono" disabled={issuing} /></Field>
+          <Field label={tx("DNS 账号", "DNS account")}><Select value={account} onChange={(e) => setAccount(e.target.value)} disabled={issuing}>
               <option value="">{list.length ? tx("选择账号", "Choose an account") : tx("还没有 DNS 账号：在 网站 → SSL 证书 中添加", "No DNS account yet: add one under Websites → SSL")}</option>
               {list.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-            </Select>
-          </label>
+            </Select></Field>
         </div>
         {acme.lastError && !issuing && <p className="rounded-md border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive">{tx("上次申请失败：", "The last request failed: ")}{acme.lastError}</p>}
         <div className="flex flex-wrap items-center gap-2">

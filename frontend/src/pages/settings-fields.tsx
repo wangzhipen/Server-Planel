@@ -3,6 +3,7 @@ import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { type JsonRecord } from "@/pages/host-workspace/shared";
 import { Input } from "@/components/ui/input";
+import { Field } from "@/components/ui/field";
 
 type SettingsFieldDefinition = {
   key: string;
@@ -23,9 +24,7 @@ export function SettingsField({
   onChange: Dispatch<SetStateAction<JsonRecord>>;
 }) {
   return (
-    <label className="space-y-1 text-sm">
-      <span className="text-muted-foreground">{field.label}</span>
-      <Input
+    <Field label={field.label}><Input
         type={field.type}
         min={field.min}
         max={field.max}
@@ -35,8 +34,7 @@ export function SettingsField({
           onChange((current) => ({ ...current, [field.key]: event.target.value }))
         }
         className="h-10"
-      />
-    </label>
+      /></Field>
   );
 }
 

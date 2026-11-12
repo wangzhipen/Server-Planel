@@ -18,6 +18,7 @@ import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
 import { Textarea } from "@/components/ui/textarea";
+import { Field } from "@/components/ui/field";
 
 const field = "h-10 w-full rounded-md border bg-background px-3 text-sm";
 
@@ -92,10 +93,7 @@ export function GeneralPreferences() {
         <CardDescription>{browserOnly(tx)}</CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4 md:grid-cols-2">
-        <label className="space-y-1 text-sm">
-          <span className="text-muted-foreground">{tx("登录后打开", "After sign-in open")}</span>
-          <Select className={`w-auto ${field}`} value={prefs.landing} onChange={(event) => update({ landing: event.target.value })}>{pages.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</Select>
-        </label>
+        <Field label={tx("登录后打开", "After sign-in open")}><Select className={`${field}`} value={prefs.landing} onChange={(event) => update({ landing: event.target.value })}>{pages.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</Select></Field>
         <div className="space-y-1 text-sm">
           <span className="text-muted-foreground">{tx("时间显示示例", "Time format preview")}</span>
           <p className="flex h-10 items-center rounded-md border bg-muted/30 px-3 font-mono text-sm">{formatTimestamp(new Date().toISOString())}</p>
@@ -255,12 +253,12 @@ export function TerminalPreferences() {
           <div><span style={{ color: palette.red }}>error</span> {tx("中文等宽对齐", "CJK alignment")} ABC123 <span style={{ background: palette.cursor, color: palette.cursorAccent }}>{prefs.cursorStyle === "block" ? " " : ""}</span>{prefs.cursorStyle !== "block" && <span style={{ borderLeft: prefs.cursorStyle === "bar" ? `2px solid ${palette.cursor}` : undefined, borderBottom: prefs.cursorStyle === "underline" ? `2px solid ${palette.cursor}` : undefined }}>&nbsp;</span>}</div>
         </div>
         <div className="grid gap-4 md:grid-cols-3">
-          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("配色主题", "Theme")}</span><Select className={`w-auto ${field}`} value={prefs.theme} onChange={(event) => update({ theme: event.target.value })}>{Object.entries(terminalThemes).map(([key, value]) => <option key={key} value={key}>{language === "en-US" ? value.label[1] : value.label[0]}</option>)}</Select></label>
-          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("字体", "Font")}</span><Select className={`w-auto ${field}`} value={prefs.font} onChange={(event) => update({ font: event.target.value })}>{Object.entries(terminalFonts).map(([key, value]) => <option key={key} value={key}>{language === "en-US" ? value.label[1] : value.label[0]}</option>)}</Select></label>
+          <Field label={tx("配色主题", "Theme")}><Select className={`${field}`} value={prefs.theme} onChange={(event) => update({ theme: event.target.value })}>{Object.entries(terminalThemes).map(([key, value]) => <option key={key} value={key}>{language === "en-US" ? value.label[1] : value.label[0]}</option>)}</Select></Field>
+          <Field label={tx("字体", "Font")}><Select className={`${field}`} value={prefs.font} onChange={(event) => update({ font: event.target.value })}>{Object.entries(terminalFonts).map(([key, value]) => <option key={key} value={key}>{language === "en-US" ? value.label[1] : value.label[0]}</option>)}</Select></Field>
           <Segmented label={tx("光标样式", "Cursor")} value={prefs.cursorStyle} onChange={(value) => update({ cursorStyle: value })} options={[["block", tx("方块", "Block")], ["bar", tx("竖线", "Bar")], ["underline", tx("下划线", "Underline")]]} />
           <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("字号 {n}px", "Font size {n}px", { n: prefs.fontSize })}</span><Slider min={9} max={28} value={prefs.fontSize} onChange={(event) => update({ fontSize: Number(event.target.value) })} className="h-10 w-full" /></label>
           <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("行高 {n}", "Line height {n}", { n: prefs.lineHeight.toFixed(1) })}</span><Slider min={1} max={1.8} step={0.1} value={prefs.lineHeight} onChange={(event) => update({ lineHeight: Number(event.target.value) })} className="h-10 w-full" /></label>
-          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("回滚行数", "Scrollback lines")}</span><Select className={`w-auto ${field}`} value={prefs.scrollback} onChange={(event) => update({ scrollback: Number(event.target.value) })}>{[1000, 5000, 10000, 30000, 50000, 100000].map((value) => <option key={value} value={value}>{value.toLocaleString(uiLocale())}</option>)}</Select></label>
+          <Field label={tx("回滚行数", "Scrollback lines")}><Select className={`${field}`} value={prefs.scrollback} onChange={(event) => update({ scrollback: Number(event.target.value) })}>{[1000, 5000, 10000, 30000, 50000, 100000].map((value) => <option key={value} value={value}>{value.toLocaleString(uiLocale())}</option>)}</Select></Field>
         </div>
         <div className="grid gap-3 md:grid-cols-3">
           <Toggle checked={prefs.cursorBlink} onChange={(value) => update({ cursorBlink: value })} label={tx("光标闪烁", "Blinking cursor")} />
@@ -333,7 +331,7 @@ export function SessionPreferences() {
         <CardDescription>{tx("在公共或共享电脑上建议开启：一段时间没有操作（所有面板标签页都算）就自动退出登录，退出前 1 分钟提醒。", "Recommended on shared computers: after a period without activity (in any panel tab) you are signed out, with a warning a minute before.")} {browserOnly(tx)}</CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4 md:grid-cols-2">
-        <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("无操作多久后退出", "Sign out after")}</span><Select className={`w-auto ${field}`} value={prefs.idleLogoutMinutes} onChange={(event) => update({ idleLogoutMinutes: Number(event.target.value) })}>{choices.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</Select></label>
+        <Field label={tx("无操作多久后退出", "Sign out after")}><Select className={`${field}`} value={prefs.idleLogoutMinutes} onChange={(event) => update({ idleLogoutMinutes: Number(event.target.value) })}>{choices.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</Select></Field>
         <div className="md:col-span-2"><SaveBar dirty={dirty} onSave={save} onReset={reset} /></div>
       </CardContent>
     </Card>
@@ -373,7 +371,7 @@ export function LoginPageSettings() {
     }
   };
   const text = (key: "title" | "subtitle" | "contact" | "icp", label: string, placeholder: string, max: number) => (
-    <label className="space-y-1 text-sm"><span className="text-muted-foreground">{label}</span><Input className={`w-auto ${field}`} maxLength={max} value={value[key]} placeholder={placeholder} onChange={(event) => set({ [key]: event.target.value })} /></label>
+    <Field label={label}><Input className={`${field}`} maxLength={max} value={value[key]} placeholder={placeholder} onChange={(event) => set({ [key]: event.target.value })} /></Field>
   );
   return (
     <Card>
@@ -388,10 +386,7 @@ export function LoginPageSettings() {
           {text("contact", tx("管理员联系方式", "Administrator contact"), tx("如：运维值班 138-0000-0000 / ops@example.com", "e.g. on-call 138-0000-0000 / ops@example.com"), 120)}
           {text("icp", tx("ICP 备案号", "ICP filing number"), tx("如：京ICP备00000000号-1（显示在页脚并链接到工信部）", "e.g. 京ICP备00000000号-1 (footer, links to the MIIT site)"), 60)}
         </div>
-        <label className="block space-y-1 text-sm">
-          <span className="text-muted-foreground">{tx("公告（维护窗口、使用须知等，最多 500 字）", "Notice (maintenance windows, rules; up to 500 characters)")}</span>
-          <Textarea className="min-h-20 w-full rounded-md border bg-background p-3 text-sm" maxLength={500} value={value.notice} onChange={(event) => set({ notice: event.target.value })} />
-        </label>
+        <Field label={tx("公告（维护窗口、使用须知等，最多 500 字）", "Notice (maintenance windows, rules; up to 500 characters)")}><Textarea className="min-h-20 w-full rounded-md border bg-background p-3 text-sm" maxLength={500} value={value.notice} onChange={(event) => set({ notice: event.target.value })} /></Field>
         <Segmented label={tx("公告样式", "Notice style")} value={value.noticeLevel} onChange={(level) => set({ noticeLevel: level })} options={[["info", tx("普通", "Info")], ["warning", tx("醒目（警告色）", "Warning")]]} />
         <div className="grid gap-3 md:grid-cols-2">
           <Toggle checked={!value.qrLoginDisabled} onChange={(on) => set({ qrLoginDisabled: !on })} label={tx("允许扫码登录", "Allow QR sign-in")} hint={tx("用已登录的手机扫码并核对数字后登录电脑；关闭后只能用账号密码", "Sign in by scanning with a phone that is signed in and matching a number")} />

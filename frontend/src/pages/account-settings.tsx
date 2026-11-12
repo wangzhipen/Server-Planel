@@ -11,6 +11,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { useConfirm } from "@/components/confirm-dialog";
+import { Field } from "@/components/ui/field";
 
 const input = "h-10 w-full rounded-md border bg-background px-3 text-sm";
 
@@ -362,8 +363,8 @@ function ProfileCard({ profile, onSaved }: { profile: AccountProfile; onSaved: (
             setBusy(false);
           }
         }}>
-          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("显示名称", "Display name")}</span><Input className={`w-auto ${input}`} maxLength={64} value={displayName} onChange={(e) => setDisplayName(e.target.value)} /></label>
-          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("邮箱", "Email")}</span><Input className={`w-auto ${input}`} type="email" maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+          <Field label={tx("显示名称", "Display name")}><Input className={`${input}`} maxLength={64} value={displayName} onChange={(e) => setDisplayName(e.target.value)} /></Field>
+          <Field label={tx("邮箱", "Email")}><Input className={`${input}`} type="email" maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
           <div className="flex items-center gap-3 md:col-span-2">
             <Button type="submit" disabled={busy}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{tx("保存", "Save")}</Button>
             {profile.passwordExpiresAt && <span className="text-xs text-muted-foreground">{tx("密码到期：", "Password expires: ")}{formatDateTime(profile.passwordExpiresAt)}</span>}

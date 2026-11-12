@@ -12,6 +12,7 @@ import { useI18n } from "@/i18n";
 import { formatBytes, formatTimestamp } from "@/lib/formatters";
 import { downloadPanelBackup, type PanelBundle } from "@/lib/panel-backup";
 import { field, text } from "@/pages/system/shared";
+import { Field } from "@/components/ui/field";
 
 /* ---------------- Panel data backup ---------------- */
 
@@ -83,8 +84,8 @@ export function PanelBackupCard() {
             <p className="text-sm">{tx("备份包含解密全部已保存密码的密钥，下载前必须设置口令加密。恢复时需要这个口令，面板不保存它，请记好。", "The backup holds the key to every stored password, so it is encrypted with a passphrase before download. Restoring needs this passphrase; the panel does not keep it.")}</p>
             <p className="font-mono text-xs text-muted-foreground">{selected}</p>
             <div className="grid gap-3 md:grid-cols-2">
-              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("加密口令（至少 8 位）", "Passphrase (8+ characters)")}</span><Input className={`w-auto ${field}`} type="password" autoComplete="new-password" value={passphrase} onChange={(e) => setPassphrase(e.target.value)} /></label>
-              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("再输入一次", "Repeat")}</span><Input className={`w-auto ${field}`} type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} /></label>
+              <Field label={tx("加密口令（至少 8 位）", "Passphrase (8+ characters)")}><Input className={`${field}`} type="password" autoComplete="new-password" value={passphrase} onChange={(e) => setPassphrase(e.target.value)} /></Field>
+              <Field label={tx("再输入一次", "Repeat")}><Input className={`${field}`} type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} /></Field>
             </div>
             {(weak || mismatch) && <p className="text-xs text-destructive">{weak ? tx("口令至少 8 位", "At least 8 characters") : tx("两次输入不一致", "The two entries differ")}</p>}
             <div className="flex flex-wrap gap-2">

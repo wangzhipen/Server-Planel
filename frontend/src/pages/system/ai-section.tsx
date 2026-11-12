@@ -11,6 +11,7 @@ import { useToast } from "@/components/ui/toast";
 import { useI18n } from "@/i18n";
 import { formatNumber } from "@/lib/formatters";
 import { field, text } from "@/pages/system/shared";
+import { Field } from "@/components/ui/field";
 
 /* ---------------- AI ---------------- */
 
@@ -56,12 +57,10 @@ export function AISection({ isAdmin }: { isAdmin: boolean }) {
           <CardDescription>{tx("所有用户打开 AI 助手时默认使用的接入与模型；用户仍可在对话框中临时切换。接入的地址和密钥在本页下方管理。", "Provider and model every user starts with; users can still switch per conversation. Endpoints and keys are managed further down this page.")}</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4 md:grid-cols-3">
-          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("默认接入", "Default provider")}</span>
-            <Select className={`w-auto ${field}`} disabled={!isAdmin} value={value.defaultProviderId} onChange={(e) => setValue({ ...value, defaultProviderId: e.target.value, defaultModel: "" })}>
+          <Field label={tx("默认接入", "Default provider")}><Select className={`${field}`} disabled={!isAdmin} value={value.defaultProviderId} onChange={(e) => setValue({ ...value, defaultProviderId: e.target.value, defaultModel: "" })}>
               <option value="">{tx("自动（第一个可用接入）", "Automatic (first available)")}</option>
               {providers.map((item) => <option key={providerID(item)} value={providerID(item)}>{String(item.name || providerID(item))}</option>)}
-            </Select>
-          </label>
+            </Select></Field>
           <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("默认模型", "Default model")}</span>
             <Input className={`w-auto ${field}`} disabled={!isAdmin} list="ai-default-models" value={value.defaultModel} onChange={(e) => setValue({ ...value, defaultModel: e.target.value })} placeholder={tx("留空使用接入的默认模型", "Empty = provider default")} />
             <datalist id="ai-default-models">{providerModels(selected || selectAIProvider(undefined) as ProviderRecord | undefined).map((model) => <option key={model} value={model} />)}</datalist>

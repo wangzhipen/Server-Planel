@@ -14,6 +14,7 @@ import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Radio } from "@/components/ui/radio-group";
+import { Field } from "@/components/ui/field";
 
 type Redirect = { target: string; code: number; keepPath: boolean };
 type UpstreamServer = { address: string; weight?: number; backup?: boolean };
@@ -149,7 +150,7 @@ export function SiteSettingsDialog({ hostId, domain, open, onOpenChange, onSaved
               <div className="space-y-3">
                 <label className="flex items-center gap-2"><Checkbox checked={redirectOn} onChange={(event) => setRedirectOn(event.target.checked)} />{tx("把这个网站的所有访问跳转到另一个地址", "Redirect every request of this site to another address")}</label>
                 <div className={cn("space-y-3", !redirectOn && "pointer-events-none opacity-50")}>
-                  <label className="block space-y-1"><span className="text-xs text-muted-foreground">{tx("目标地址", "Target")}</span><Input value={redirect.target} onChange={(event) => setRedirect({ ...redirect, target: event.target.value.trim() })} placeholder="https://www.example.com" className={`w-auto ${cn(inputClass, "font-mono")}`} /></label>
+                  <Field label={tx("目标地址", "Target")}><Input value={redirect.target} onChange={(event) => setRedirect({ ...redirect, target: event.target.value.trim() })} placeholder="https://www.example.com" className={`${cn(inputClass, "font-mono")}`} /></Field>
                   <div className="flex flex-wrap gap-4">
                     <label className="flex items-center gap-2"><Radio checked={redirect.code === 301} onChange={() => setRedirect({ ...redirect, code: 301 })} />{tx("301 永久（换域名用）", "301 permanent (moved)")}</label>
                     <label className="flex items-center gap-2"><Radio checked={redirect.code === 302} onChange={() => setRedirect({ ...redirect, code: 302 })} />{tx("302 临时（维护页等）", "302 temporary")}</label>
@@ -163,8 +164,8 @@ export function SiteSettingsDialog({ hostId, domain, open, onOpenChange, onSaved
             {tab === "access" && (
               <div className="space-y-4">
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="space-y-1"><span className="text-xs text-muted-foreground">{tx("只允许这些 IP 访问（留空 = 不限制）", "Only allow these IPs (empty = everyone)")}</span><Textarea value={allow} onChange={(event) => setAllow(event.target.value)} rows={4} spellCheck={false} placeholder={"203.0.113.10\n10.0.0.0/8"} className="w-full rounded-lg border bg-background p-2 font-mono text-xs" /></label>
-                  <label className="space-y-1"><span className="text-xs text-muted-foreground">{tx("禁止这些 IP 访问", "Block these IPs")}</span><Textarea value={deny} onChange={(event) => setDeny(event.target.value)} rows={4} spellCheck={false} placeholder="198.51.100.7" className="w-full rounded-lg border bg-background p-2 font-mono text-xs" /></label>
+                  <Field label={tx("只允许这些 IP 访问（留空 = 不限制）", "Only allow these IPs (empty = everyone)")}><Textarea value={allow} onChange={(event) => setAllow(event.target.value)} rows={4} spellCheck={false} placeholder={"203.0.113.10\n10.0.0.0/8"} className="w-full rounded-lg border bg-background p-2 font-mono text-xs" /></Field>
+                  <Field label={tx("禁止这些 IP 访问", "Block these IPs")}><Textarea value={deny} onChange={(event) => setDeny(event.target.value)} rows={4} spellCheck={false} placeholder="198.51.100.7" className="w-full rounded-lg border bg-background p-2 font-mono text-xs" /></Field>
                 </div>
                 {allowCount > 0 && <p className="rounded-lg border border-warning/40 bg-warning/10 p-2 text-xs">{tx("开启白名单后，除名单内的 IP 外所有人都会看到 403；请确认包含你自己当前的出口 IP。", "With an allow list, everyone else gets 403; make sure your own public IP is on it.")}</p>}
                 <div className="space-y-2">
@@ -199,13 +200,11 @@ export function SiteSettingsDialog({ hostId, domain, open, onOpenChange, onSaved
               <div className="space-y-3">
                 <label className="flex items-center gap-2"><Checkbox checked={balanceOn} onChange={(event) => setBalanceOn(event.target.checked)} />{tx("把请求分到多个后端", "Spread requests over several backends")}</label>
                 <div className={cn("space-y-3", !balanceOn && "pointer-events-none opacity-50")}>
-                  <label className="flex items-center gap-2"><span className="text-xs text-muted-foreground">{tx("分配方式", "Method")}</span>
-                    <Select className={`w-auto ${cn(inputClass, "w-auto")}`} value={upstream.method} onChange={(event) => setUpstream({ ...upstream, method: event.target.value })}>
+                  <Field label={tx("分配方式", "Method")} className="flex items-center gap-2"><Select className={`${cn(inputClass, "w-auto")}`} value={upstream.method} onChange={(event) => setUpstream({ ...upstream, method: event.target.value })}>
                       <option value="">{tx("轮询（按权重）", "Round robin (by weight)")}</option>
                       <option value="least_conn">{tx("最少连接", "Fewest connections")}</option>
                       <option value="ip_hash">{tx("按来源 IP（同一访客固定到同一后端）", "By client IP (sticky)")}</option>
-                    </Select>
-                  </label>
+                    </Select></Field>
                   {upstream.servers.map((server, index) => {
                     const state = health?.find((item) => item.address === server.address.trim());
                     return <div key={index} className="flex flex-wrap items-center gap-2">
