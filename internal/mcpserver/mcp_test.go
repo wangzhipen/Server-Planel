@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -206,7 +207,9 @@ func TestTokenPolicyApprovalTasksResourcesPrompts(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if status["status"] != "done" || !strings.Contains(status["result"].(string), "ran systemctl restart nginx") {
+	// An approved change comes back with its check and undo facts (A6).
+	result, _ := status["result"].(map[string]any)
+	if status["status"] != "done" || !strings.Contains(fmt.Sprint(result["result"]), "ran systemctl restart nginx") || result["changeId"] == nil {
 		t.Fatalf("approved change: %v", status)
 	}
 	if _, err := service.MCPApprovalFor(ctx, "another-token", approvalID); err == nil {
