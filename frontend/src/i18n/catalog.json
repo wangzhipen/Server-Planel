@@ -27569,10 +27569,10 @@
    ]
   },
   {
-   "zh": "告警发出后一直没人确认，就再发一次到这里选的渠道（比如电话、短信或另一个人的群），每条告警只升级一次。免打扰时段内只升级严重告警。",
+   "zh": "告警发出后一直没人确认，就再发一次到这里选的渠道（比如电话、短信或另一个人的群），最多升级三级。免打扰时段内只升级严重告警。",
    "en": [
     {
-     "en": "An alert nobody acknowledges is sent once more to the channels picked here (a phone call, SMS or someone else's group). Each alert escalates once; in quiet hours only critical ones do.",
+     "en": "An alert nobody acknowledges is sent again to the channels picked here (a phone call, SMS or someone else's group), up to three levels. In quiet hours only critical ones escalate.",
      "files": [
       "pages/aiops-autopilot.tsx"
      ]

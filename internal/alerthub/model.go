@@ -106,6 +106,8 @@ type Event struct {
 	// EscalatedAt is when it went to the escalation channels for being
 	// left unacknowledged.
 	EscalatedAt *time.Time `json:"escalatedAt,omitempty"`
+	// EscalationLevel is how many escalation levels it has gone through.
+	EscalationLevel int `json:"escalationLevel,omitempty"`
 }
 
 // Remediation is a runbook run against an alert and what came of it.

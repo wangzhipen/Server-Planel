@@ -48,6 +48,15 @@ type EscalationSettings struct {
 	Minutes  int      `json:"minutes"`
 	Channels []string `json:"channels"`
 	Warnings bool     `json:"warnings"`
+	// More are the second and third levels: later, to other channels.
+	More []EscalationLevel `json:"more"`
+}
+
+// EscalationLevel is a further escalation level, Minutes after the alert
+// was first sent.
+type EscalationLevel struct {
+	Minutes  int      `json:"minutes"`
+	Channels []string `json:"channels"`
 }
 
 type Settings struct {
@@ -96,6 +105,18 @@ func (s Settings) normalized() Settings {
 	if s.Escalation.Channels == nil {
 		s.Escalation.Channels = []string{}
 	}
+	// Further levels come later than the one before, up to three in all;
+	// a level with no channel is dropped.
+	more := []EscalationLevel{}
+	previous := s.Escalation.Minutes
+	for _, level := range s.Escalation.More {
+		if len(more) == 2 || level.Minutes <= previous || level.Minutes > 2880 || len(level.Channels) == 0 {
+			continue
+		}
+		more = append(more, level)
+		previous = level.Minutes
+	}
+	s.Escalation.More = more
 	if !clockPattern.MatchString(s.Quiet.Start) {
 		s.Quiet.Start = "23:00"
 	}
@@ -229,7 +250,11 @@ func (s *Service) Escalation(ctx context.Context) alerthub.Escalation {
 	if !value.Enabled || len(value.Channels) == 0 {
 		return alerthub.Escalation{}
 	}
-	return alerthub.Escalation{After: time.Duration(value.Minutes) * time.Minute, Channels: value.Channels, Warnings: value.Warnings}
+	steps := []alerthub.EscalationStep{{After: time.Duration(value.Minutes) * time.Minute, Channels: value.Channels}}
+	for _, level := range value.More {
+		steps = append(steps, alerthub.EscalationStep{After: time.Duration(level.Minutes) * time.Minute, Channels: level.Channels})
+	}
+	return alerthub.Escalation{Steps: steps, Warnings: value.Warnings}
 }
 
 // Quiet reports whether an alert of this level waits for the brief now.

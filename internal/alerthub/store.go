@@ -187,9 +187,7 @@ func scanEvent(row interface{ Scan(...any) error }) (Event, error) {
 	if err := row.Scan(&event.ID, &event.Source, &event.Key, &event.Level, &event.Title, &event.Text, &event.HostID, &event.State, &event.Count, dbtime.Into{Target: &event.FirstAt}, dbtime.Into{Target: &event.LastAt}, &resolved, &notified, &event.Silenced, &event.Suppressed, &event.AckBy, &acked, &event.IncidentID, &remediation, &escalated); err != nil {
 		return Event{}, err
 	}
-	if at, err := time.Parse(time.RFC3339Nano, escalated); err == nil {
-		event.EscalatedAt = &at
-	}
+	event.EscalatedAt, event.EscalationLevel = parseEscalated(escalated)
 	if remediation != "" {
 		var value Remediation
 		if json.Unmarshal([]byte(remediation), &value) == nil {
@@ -200,11 +198,30 @@ func scanEvent(row interface{ Scan(...any) error }) (Event, error) {
 	return event, nil
 }
 
-func escalatedText(value *time.Time) string {
+// escalatedText stores the last escalation time, prefixed by the level from
+// the second level on ("2 <time>"); a bare time is level 1, as before.
+func escalatedText(value *time.Time, level int) string {
 	if value == nil {
 		return ""
 	}
+	if level > 1 {
+		return strconv.Itoa(level) + " " + value.UTC().Format(time.RFC3339Nano)
+	}
 	return value.UTC().Format(time.RFC3339Nano)
+}
+
+func parseEscalated(text string) (*time.Time, int) {
+	level := 1
+	if prefix, rest, ok := strings.Cut(text, " "); ok {
+		if n, err := strconv.Atoi(prefix); err == nil && n > 1 {
+			level, text = n, rest
+		}
+	}
+	at, err := time.Parse(time.RFC3339Nano, text)
+	if err != nil {
+		return nil, 0
+	}
+	return &at, level
 }
 
 func remediationText(value *Remediation) string {
@@ -241,7 +258,7 @@ func (s *sqlStore) Active(ctx context.Context, source, key string) (Event, bool,
 func (s *sqlStore) SaveEvent(ctx context.Context, e Event) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO alert_hub_events(`+eventColumns+`) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
 ON CONFLICT(id) DO UPDATE SET level=EXCLUDED.level, title=EXCLUDED.title, text=EXCLUDED.text, host_id=EXCLUDED.host_id, state=EXCLUDED.state, count=EXCLUDED.count, last_at=EXCLUDED.last_at, resolved_at=EXCLUDED.resolved_at, notified_at=EXCLUDED.notified_at, silenced=EXCLUDED.silenced, suppressed=EXCLUDED.suppressed, ack_by=EXCLUDED.ack_by, ack_at=EXCLUDED.ack_at, incident_id=EXCLUDED.incident_id, remediation=EXCLUDED.remediation, escalated=EXCLUDED.escalated`,
-		e.ID, e.Source, e.Key, e.Level, e.Title, e.Text, e.HostID, e.State, e.Count, e.FirstAt.UTC(), e.LastAt.UTC(), nullTime(e.ResolvedAt), nullTime(e.NotifiedAt), e.Silenced, e.Suppressed, e.AckBy, nullTime(e.AckAt), e.IncidentID, remediationText(e.Remediation), escalatedText(e.EscalatedAt))
+		e.ID, e.Source, e.Key, e.Level, e.Title, e.Text, e.HostID, e.State, e.Count, e.FirstAt.UTC(), e.LastAt.UTC(), nullTime(e.ResolvedAt), nullTime(e.NotifiedAt), e.Silenced, e.Suppressed, e.AckBy, nullTime(e.AckAt), e.IncidentID, remediationText(e.Remediation), escalatedText(e.EscalatedAt, e.EscalationLevel))
 	return err
 }
 

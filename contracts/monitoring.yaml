@@ -176,6 +176,17 @@ routes:
     path: /api/v8/alert-center/noise
     response: V8AlertCenterNoise
     permission: authenticated
+  - name: alerts.center.fatigue
+    method: GET
+    path: /api/v8/alert-center/fatigue
+    response: V8AlertCenterFatigue
+    permission: admin
+  - name: alerts.center.fatigue.apply
+    method: POST
+    path: /api/v8/alert-center/fatigue/apply
+    request: V8AlertCenterFatigueApply
+    response: V8AlertCenterFatigueApplied
+    permission: admin
   - name: alerts.center.host.timeline
     method: GET
     path: /api/v8/alert-center/hosts/{hostId}/timeline
@@ -427,6 +438,19 @@ schema:
     fields:
       success: boolean
       items: object[]
+  V8AlertCenterFatigue:
+    fields:
+      success: boolean
+      items: object[]
+      days: integer?
+  V8AlertCenterFatigueApply:
+    fields:
+      ruleId: string
+  V8AlertCenterFatigueApplied:
+    fields:
+      success: boolean
+      rule: object?
+      suggestion: object?
   V8AlertCenterHostTimeline:
     fields:
       success: boolean

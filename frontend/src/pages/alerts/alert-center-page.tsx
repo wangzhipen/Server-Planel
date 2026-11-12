@@ -12,6 +12,7 @@ import { NoiseCard } from "@/pages/alert-remedy";
 import { AutopilotSettings } from "@/pages/aiops-autopilot";
 import { CapacityReport } from "@/pages/capacity-report";
 import { AlertStats } from "@/pages/alert-stats";
+import { FatigueCard } from "@/pages/alert-tuning";
 import { type HostOption } from "@/pages/alerts/shared";
 import { EventsTab } from "@/pages/alerts/events-tab";
 import { InsightsTab } from "@/pages/alerts/insights-tab";
@@ -54,7 +55,7 @@ export function AlertCenterPage({ onNavigate }: { onNavigate: (path: string) => 
       </div>
       {tab === "events" && <EventsTab tx={tx} refresh={refresh} reload={reload} hosts={hostOptions} hostName={hostName} onNavigate={onNavigate} onSilences={() => setTab("silences")} />}
       {tab === "insights" && <div className="space-y-4"><NoiseCard refresh={refresh} hostName={hostName} onRules={() => setTab("rules")} onChanged={reload} /><InsightsTab tx={tx} refresh={refresh} hostName={hostName} /><CapacityReport refresh={refresh} onNavigate={onNavigate} /></div>}
-      {tab === "stats" && <AlertStats refresh={refresh} hostName={hostName} />}
+      {tab === "stats" && <div className="space-y-4"><AlertStats refresh={refresh} hostName={hostName} /><FatigueCard hostName={hostName} /></div>}
       {tab === "rules" && <RulesTab tx={tx} refresh={refresh} reload={reload} hosts={hostOptions} hostName={hostName} />}
       {tab === "silences" && <SilencesTab tx={tx} refresh={refresh} reload={reload} hosts={hostOptions} hostName={hostName} />}
       {tab === "autopilot" && isAdmin && <AutopilotSettings hosts={hostOptions} hostName={hostName} />}

@@ -12,6 +12,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/aiauto"
 	"github.com/dapenginfo/server-panel-v4/internal/alerthub"
 	"github.com/dapenginfo/server-panel-v4/internal/alerts"
+	v8api "github.com/dapenginfo/server-panel-v4/internal/api"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/batchexec"
 	"github.com/dapenginfo/server-panel-v4/internal/cronlog"
@@ -275,4 +276,30 @@ func newBatchExec(services Services) *batchexec.Service {
 		}
 		audit.RecordBestEffort(context.Background(), services.Audit, audit.Event{UserID: user.ID, Role: user.Role, Action: action, HostID: hostID, Target: command, Outcome: outcome, Message: hostexec.Describe(result)})
 	}}
+}
+
+// metricP95 reads a rule metric's 95th percentile on a host over the last
+// seven days at five-minute steps, for the noisiest-rules check.
+func metricP95(manager *monitoring.PrometheusManager) v8api.P95 {
+	if manager == nil || manager.Client == nil {
+		return nil
+	}
+	names := map[string]monitoring.MetricName{"cpu_percent": monitoring.MetricCPU, "memory_percent": monitoring.MetricMemory, "load_1": monitoring.MetricLoad}
+	return func(ctx context.Context, metric, hostID string) (float64, bool) {
+		name, ok := names[metric]
+		if !ok {
+			return 0, false
+		}
+		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		series, err := manager.Client.QueryWindow(ctx, name, hostID, monitoring.HistoryRange{Name: "7d", Duration: 7 * 24 * time.Hour, Bucket: 5 * time.Minute})
+		if err != nil || len(series.Points) < 100 {
+			return 0, false
+		}
+		values := make([]float64, 0, len(series.Points))
+		for _, point := range series.Points {
+			values = append(values, point.Value)
+		}
+		return alerts.Percentile(values, 0.95)
+	}
 }

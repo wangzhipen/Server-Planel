@@ -17,11 +17,12 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
+import { EscalationLevels, type EscalationLevel } from "@/pages/alert-tuning";
 
 type BriefItem = { kind: string; level: string; title: string; detail?: string; hostId?: string; eventId?: string };
 type Brief = { score: number; state: "calm" | "attention" | "trouble"; items: BriefItem[]; overnight: string[]; firing: number; generatedAt: string; ai?: { used: number; budget: number } };
 type Autonomy = { actions: Record<string, string>; hosts: string[] };
-type Settings = { brief: { enabled: boolean; hour: number; channels: string[] }; weekly?: WeeklySettings; quiet: { enabled: boolean; start: string; end: string }; escalation?: { enabled: boolean; minutes: number; channels: string[]; warnings: boolean }; autonomy: Autonomy; panelUrl: string; lastBriefAt?: string };
+type Settings = { brief: { enabled: boolean; hour: number; channels: string[] }; weekly?: WeeklySettings; quiet: { enabled: boolean; start: string; end: string }; escalation?: { enabled: boolean; minutes: number; channels: string[]; warnings: boolean; more?: EscalationLevel[] }; autonomy: Autonomy; panelUrl: string; lastBriefAt?: string };
 type Template = { id: string; name: string; description: string; category: string; steps: number };
 type Channel = { id: string; name: string; type?: string; enabled?: boolean };
 type HostOption = { id: string; name?: string; address?: string };
@@ -234,7 +235,7 @@ export function AutopilotSettings({ hosts, hostName }: { hosts: HostOption[]; ho
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2"><Siren className="h-4 w-4 text-primary" />{tx("超时升级", "Escalation")}</CardTitle>
-          <CardDescription>{tx("告警发出后一直没人确认，就再发一次到这里选的渠道（比如电话、短信或另一个人的群），每条告警只升级一次。免打扰时段内只升级严重告警。", "An alert nobody acknowledges is sent once more to the channels picked here (a phone call, SMS or someone else's group). Each alert escalates once; in quiet hours only critical ones do.")}</CardDescription>
+          <CardDescription>{tx("告警发出后一直没人确认，就再发一次到这里选的渠道（比如电话、短信或另一个人的群），最多升级三级。免打扰时段内只升级严重告警。", "An alert nobody acknowledges is sent again to the channels picked here (a phone call, SMS or someone else's group), up to three levels. In quiet hours only critical ones escalate.")}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           {(() => {
@@ -256,6 +257,7 @@ export function AutopilotSettings({ hosts, hostName }: { hosts: HostOption[]; ho
                 </div>
                 {escalation.enabled && !escalation.channels.length && <p className="text-xs text-amber-600 dark:text-amber-400">{tx("没有选择渠道，升级不会生效。", "No channel is picked, so nothing escalates.")}</p>}
               </div>
+              <EscalationLevels first={escalation.minutes} levels={escalation.more || []} channels={channels.data?.channels || []} disabled={!escalation.enabled} onChange={(more) => change({ more })} />
             </>;
           })()}
         </CardContent>

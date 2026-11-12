@@ -518,6 +518,8 @@ export const SERVER_MESSAGES: Array<[string, string]> = [
   ["主库和从库必须是同一种数据库", "The primary and the replica must run the same database"],
   ["主库或从库地址无效", "The primary or replica address is not valid"],
   ["主库本身是从库，不能再作为主库", "The primary is itself a replica and cannot be a primary"],
+  // Noisiest alert rules (api/alert_fatigue_handler.go).
+  ["这条规则现在没有调整建议，请刷新", "This rule has no suggested change now; refresh"],
   // Site rewrite rules and path redirects (internal/sitessl/rewrite.go).
   ["不支持的伪静态模板 %s", "Unsupported rewrite template $1"],
   ["反向代理网站的路径由后端处理，不能使用伪静态模板", "A reverse-proxy site's paths are handled by its backend, so rewrite templates do not apply"],

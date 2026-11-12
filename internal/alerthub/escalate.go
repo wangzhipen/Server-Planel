@@ -7,22 +7,56 @@ import (
 	"time"
 )
 
-// Escalation says where an alert goes when nobody acknowledges it in time.
+// Escalation says where an alert goes when nobody acknowledges it in time:
+// up to three levels, each After the alert was first sent and to its own
+// channels (a resend to the same people, then a second and a third channel).
+// After and Channels alone are a single level.
 type Escalation struct {
 	After    time.Duration
 	Channels []string
+	Steps    []EscalationStep
 	// Warnings escalates warnings too; otherwise only critical alerts.
 	Warnings bool
 }
 
-// escalate sends, once, the firing alerts left unacknowledged past the
-// escalation time to the escalation channels.
+// EscalationStep is one escalation level.
+type EscalationStep struct {
+	After    time.Duration
+	Channels []string
+}
+
+// MaxEscalationLevels is how many levels an alert can go through.
+const MaxEscalationLevels = 3
+
+// steps are the usable levels, in order, each later than the one before.
+func (rule Escalation) steps() []EscalationStep {
+	steps := rule.Steps
+	if len(steps) == 0 && rule.After > 0 {
+		steps = []EscalationStep{{After: rule.After, Channels: rule.Channels}}
+	}
+	out := []EscalationStep{}
+	for _, step := range steps {
+		if len(out) == MaxEscalationLevels || step.After <= 0 || len(step.Channels) == 0 {
+			break
+		}
+		if len(out) > 0 && step.After <= out[len(out)-1].After {
+			break
+		}
+		out = append(out, step)
+	}
+	return out
+}
+
+// escalate sends the firing alerts left unacknowledged to the next
+// escalation level once its time has come; acknowledging or resolving an
+// alert stops it, since only firing, unacknowledged alerts are looked at.
 func (h *Hub) escalate(ctx context.Context, now time.Time) int {
 	if h == nil || h.Store == nil || h.Escalation == nil {
 		return 0
 	}
 	rule := h.Escalation(ctx)
-	if rule.After <= 0 || len(rule.Channels) == 0 {
+	steps := rule.steps()
+	if len(steps) == 0 {
 		return 0
 	}
 	events, _, err := h.Store.ListEvents(ctx, Filter{State: Firing, TopLevel: true, Limit: 500})
@@ -31,25 +65,34 @@ func (h *Hub) escalate(ctx context.Context, now time.Time) int {
 	}
 	sent := 0
 	for _, event := range events {
-		if event.AckAt != nil || event.EscalatedAt != nil || event.NotifiedAt == nil || event.Silenced != "" || event.Suppressed != "" {
+		level := event.EscalationLevel
+		if event.EscalatedAt != nil && level == 0 {
+			level = 1
+		}
+		if event.AckAt != nil || level >= len(steps) || event.NotifiedAt == nil || event.Silenced != "" || event.Suppressed != "" {
 			continue
 		}
 		if event.Level != "critical" && !(rule.Warnings && event.Level == "warning") {
 			continue
 		}
-		if now.Sub(*event.NotifiedAt) < rule.After {
+		step := steps[level]
+		if now.Sub(*event.NotifiedAt) < step.After {
 			continue
 		}
 		if event.Level != "critical" && h.Quiet != nil && h.Quiet(event.Level, now) {
 			continue
 		}
 		minutes := int(now.Sub(event.FirstAt).Minutes())
+		title := "【升级 / Escalated】"
+		if len(steps) > 1 {
+			title = fmt.Sprintf("【升级 %d/%d / Escalated %d/%d】", level+1, len(steps), level+1, len(steps))
+		}
 		signal := Signal{
 			Source: event.Source, Key: event.Key, Level: event.Level, HostID: event.HostID,
-			Title:    "【升级 / Escalated】" + event.Title,
+			Title:    title + event.Title,
 			Text:     fmt.Sprintf("已触发 %d 分钟仍无人确认。\nUnacknowledged for %d minutes.\n\n%s", minutes, minutes, event.Text),
 			Kind:     "alert.escalated",
-			Channels: rule.Channels,
+			Channels: step.Channels,
 			Link:     h.link(event.ID),
 		}
 		if h.Send != nil && h.Send(messageOf(signal)) > 0 {
@@ -57,6 +100,7 @@ func (h *Hub) escalate(ctx context.Context, now time.Time) int {
 		}
 		at := now
 		event.EscalatedAt = &at
+		event.EscalationLevel = level + 1
 		h.save(ctx, event)
 	}
 	return sent

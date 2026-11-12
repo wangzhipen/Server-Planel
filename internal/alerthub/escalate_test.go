@@ -82,3 +82,78 @@ func TestStatsMeasureResponse(t *testing.T) {
 		t.Fatalf("visible stats = %+v", own)
 	}
 }
+
+func TestEscalateThroughLevelsUntilAcknowledged(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 11, 8, 10, 0, 0, 0, time.UTC)
+	hub, rec := newHub(&now)
+	hub.Escalation = func(context.Context) Escalation {
+		return Escalation{Steps: []EscalationStep{
+			{After: 10 * time.Minute, Channels: []string{"group"}},
+			{After: 30 * time.Minute, Channels: []string{"sms"}},
+			{After: 60 * time.Minute, Channels: []string{"phone"}},
+			{After: 90 * time.Minute, Channels: []string{"fourth"}}, // beyond three levels: ignored
+		}}
+	}
+	fired := hub.Fire(ctx, Signal{Source: "monitor", Key: "cpu", Level: "critical", Title: "CPU high", HostID: "h1"})
+	other := hub.Fire(ctx, Signal{Source: "monitor", Key: "mem", Level: "critical", Title: "Memory high", HostID: "h1"})
+	channels := func() []string {
+		out := []string{}
+		for _, message := range rec.messages {
+			if message.Kind == "alert.escalated" && strings.Contains(message.Title, "CPU") {
+				out = append(out, message.Channels[0])
+			}
+		}
+		return out
+	}
+	for _, minutes := range []int{5, 11, 12, 31, 61, 200} {
+		hub.escalate(ctx, now.Add(time.Duration(minutes)*time.Minute))
+		if minutes == 11 {
+			// The memory alert is acknowledged after the first level.
+			if _, err := hub.Acknowledge(ctx, other.EventID, "admin"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if got := strings.Join(channels(), ","); got != "group,sms,phone" {
+		t.Fatalf("levels sent %q", got)
+	}
+	event, _ := hub.Get(ctx, fired.EventID)
+	if event.EscalationLevel != 3 {
+		t.Fatalf("level %d", event.EscalationLevel)
+	}
+	memory := 0
+	for _, message := range rec.messages {
+		if message.Kind == "alert.escalated" && strings.Contains(message.Title, "Memory") {
+			memory++
+			if !strings.Contains(message.Title, "1/3") {
+				t.Fatalf("title %q", message.Title)
+			}
+		}
+	}
+	if memory != 1 {
+		t.Fatalf("acknowledged alert escalated %d times", memory)
+	}
+	// Levels out of order stop where the order breaks.
+	rule := Escalation{Steps: []EscalationStep{{After: 30 * time.Minute, Channels: []string{"a"}}, {After: 10 * time.Minute, Channels: []string{"b"}}}}
+	if len(rule.steps()) != 1 {
+		t.Fatalf("steps %+v", rule.steps())
+	}
+}
+
+func TestEscalationLevelIsStored(t *testing.T) {
+	at := time.Date(2026, 11, 8, 10, 0, 0, 0, time.UTC)
+	for _, level := range []int{1, 2, 3} {
+		back, got := parseEscalated(escalatedText(&at, level))
+		if back == nil || !back.Equal(at) || got != level {
+			t.Fatalf("level %d: %v %d", level, back, got)
+		}
+	}
+	// Rows written before levels existed read as level 1.
+	if back, got := parseEscalated(at.Format(time.RFC3339Nano)); back == nil || got != 1 {
+		t.Fatalf("old row: %v %d", back, got)
+	}
+	if back, got := parseEscalated(""); back != nil || got != 0 {
+		t.Fatalf("empty: %v %d", back, got)
+	}
+}

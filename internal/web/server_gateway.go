@@ -391,7 +391,10 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 		return s.services.Settings.Store.SetMany(c.Request.Context(), map[string]string{desktopRecSettingKey: map[bool]string{true: "on", false: "off"}[enabled]})
 	}})
 	v8api.RegisterAPITokenRoutes(gateway.API(), &v8api.APITokenHandler{Tokens: s.services.APITokens, Audit: s.services.Audit})
-	v8api.RegisterAlertCenterRoutes(gateway.API(), &v8api.AlertCenterHandler{Hub: s.services.AlertHub, Alerts: s.services.Alerts, Hosts: s.services.Hosts, Insight: s.services.Insight, Audit: s.services.Audit, Exec: s.hostExec(), ReadRoute: readOnlyAllowed, Remedies: s.services.Remedies, Impact: hostImpact(s.services), Inventory: s.services.Inventory, Rollup: s.services.Rollup, TopHistory: s.services.TopHistory})
+	alertCenter := &v8api.AlertCenterHandler{Hub: s.services.AlertHub, Alerts: s.services.Alerts, Hosts: s.services.Hosts, Insight: s.services.Insight, Audit: s.services.Audit, Exec: s.hostExec(), ReadRoute: readOnlyAllowed, Remedies: s.services.Remedies, Impact: hostImpact(s.services), Inventory: s.services.Inventory, Rollup: s.services.Rollup, TopHistory: s.services.TopHistory}
+	alertCenter.P95 = metricP95(s.services.Prometheus)
+	v8api.RegisterAlertCenterRoutes(gateway.API(), alertCenter)
+	v8api.RegisterAlertFatigueRoutes(gateway.API(), alertCenter)
 	v8api.RegisterAutopilotRoutes(gateway.API(), &v8api.AutopilotHandler{Autopilot: s.services.Autopilot, Audit: s.services.Audit})
 	v8api.RegisterAIExtraRoutes(gateway.API(), &v8api.AIExtraHandler{Core: s.services.AI, Diagnostics: aiv8service.NewService(s.services.AI, aiProviders, s.services.Hosts, s.services.Audit), Automation: s.services.AIAutomation, Knowledge: s.services.AIKnowledge, MCPClient: s.services.MCPClient, RunbookRunner: s.services.Runbooks, Audit: s.services.Audit})
 	databaseHandler := v8api.NewDatabaseHandler(s.services.DatabaseService, s.services.Credentials, s.services.DatabaseBackups, s.services.TaskCenter)

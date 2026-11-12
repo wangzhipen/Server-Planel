@@ -47,6 +47,8 @@ type AlertCenterHandler struct {
 	// around an alert for its root cause evidence.
 	Rollup     *monitoring.Rollup
 	TopHistory *monitoring.TopHistory
+	// P95 reads a metric's 95th percentile for the noisiest-rules check.
+	P95 P95
 }
 
 func RegisterAlertCenterRoutes(group *gin.RouterGroup, handler *AlertCenterHandler) {
