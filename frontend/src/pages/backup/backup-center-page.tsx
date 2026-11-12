@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { BackupProtectionCard } from "@/pages/backup-protection";
 import { BackupCoverageCard } from "@/pages/backup-coverage";
+import { HostMoveCard } from "@/pages/backup-migrate";
 import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
 import { createRequestId } from "@/lib/request-id";
@@ -553,7 +554,7 @@ export function BackupCenterPage({
       {section === "artifacts" && <Artifacts tx={tx} refresh={refresh} reload={reload} loading={artifacts.loading} failed={Boolean(artifacts.error)} items={items} selected={selected} setSelected={setSelected} acting={acting} verify={verify} download={download} remove={remove} onNavigate={onNavigate} setRestoreTarget={setRestoreTarget} hosts={hostOptions} />}
       {section === "policies" && <Policies tx={tx} policies={policies.data?.policies || []} draft={policyDraft} setDraft={setPolicyDraft} save={savePolicy} toggle={togglePolicy} remove={deletePolicy} acting={acting} hosts={hostOptions} />}
       {section === "storage" && <><Storage tx={tx} overview={overview.data} /><OffsiteTargets refresh={refresh} reload={reload} policies={policies.data?.policies || []} /></>}
-      {section === "restore" && <Restore tx={tx} selected={selected} remoteDirectory={remoteDirectory} target={restoreTarget} setTarget={setRestoreTarget} targetDatabase={restoreTargetDatabase} setTargetDatabase={setRestoreTargetDatabase} plan={restorePlan} overwrite={restoreOverwrite} setOverwrite={setRestoreOverwrite} planRestore={createRestorePlan} execute={quickRestore} acting={acting} />}
+      {section === "restore" && <><Restore tx={tx} selected={selected} remoteDirectory={remoteDirectory} target={restoreTarget} setTarget={setRestoreTarget} targetDatabase={restoreTargetDatabase} setTargetDatabase={setRestoreTargetDatabase} plan={restorePlan} overwrite={restoreOverwrite} setOverwrite={setRestoreOverwrite} planRestore={createRestorePlan} execute={quickRestore} acting={acting} /><HostMoveCard hosts={hostOptions} /></>}
 
       {sourceHostId && <DirectoryPicker hostId={sourceHostId} open={pickerOpen} initialPath={sourcePath || "/"} onPick={(value) => { setSourcePath(value); resetPlan(); }} onClose={() => setPickerOpen(false)} />}
     </div>
