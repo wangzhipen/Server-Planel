@@ -182,6 +182,7 @@ func (d *Deps) Toolset() ai.LocalToolset {
 		tools = append(tools, d.changeTools()...)
 		tools = append(tools, d.scheduleTools(admin)...)
 		tools = append(tools, d.k8sTools(admin)...)
+		tools = append(tools, d.moduleTools(operator, admin)...)
 		if d.Alerts != nil && d.Monitor != nil {
 			tools = append(tools, d.tuningTool())
 		}
@@ -205,6 +206,9 @@ func (d *Deps) Toolset() ai.LocalToolset {
 }
 
 func (d *Deps) supports(name string) bool {
+	if supported, known := d.moduleSupported(name); known {
+		return supported
+	}
 	switch name {
 	case "host_metrics", "host_metrics_history":
 		return d.Monitor != nil

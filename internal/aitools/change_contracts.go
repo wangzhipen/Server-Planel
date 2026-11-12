@@ -68,6 +68,9 @@ func (d *Deps) changeContracts() map[string]changeContract {
 // withChangeContracts attaches the declarations to the tools.
 func (d *Deps) withChangeContracts(tools []ai.LocalTool) []ai.LocalTool {
 	contracts := d.changeContracts()
+	for name, contract := range d.moduleChangeContracts() {
+		contracts[name] = contract
+	}
 	for index := range tools {
 		contract, ok := contracts[tools[index].Name]
 		if !ok || tools[index].ReadOnly {

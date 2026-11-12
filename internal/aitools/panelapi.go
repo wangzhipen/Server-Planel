@@ -157,7 +157,7 @@ func (d *Deps) panelAPITools(readOnlyRole bool) []ai.LocalTool {
 			Name:     "panel_api_catalog",
 			ReadOnly: true,
 			Description: "查询面板全部功能接口目录。不带参数时列出所有模块（文件、数据库、网站/SSL、计划任务、安全/防火墙、Docker/Compose、备份、软件、部署、应用、监控、探针、端口映射、远程桌面、虚拟机等）；" +
-				"带 module 或 query 时返回操作名、方法、路径参数和请求字段。没有专用工具的功能先用它找到操作，再用 panel_api_read 读取或 panel_api_call 执行。",
+				"带 module 或 query 时返回操作名、方法、路径参数和请求字段。网站、数据库、计划任务、防火墙、存储、证书、备份恢复、虚拟机和用户已有专用工具（site_*、db_*、cron_*、fw_*、storage_*、cert_*、backup_restore*、vm_*、user_list，用 find_tools 加载），优先用它们；没有专用工具的功能先用它找到操作，再用 panel_api_read 读取或 panel_api_call 执行。",
 			Parameters: object(map[string]any{
 				"module": str("可选，模块名，例如 hosts（文件、服务、进程、防火墙等主机功能）、database、sitessl、cron、docker、backup、software、security"),
 				"query":  str("可选，按操作名或路径关键字过滤，例如 firewall、cron、ssl、file"),
