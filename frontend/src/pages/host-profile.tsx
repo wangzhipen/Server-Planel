@@ -9,6 +9,7 @@ import { useV8Query } from "@/hooks/use-v8-query";
 import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { Input } from "@/components/ui/input";
 
 export type HostProfile = { hostId: string; expiresOn?: string; provider?: string; renewUrl?: string; owner?: string; note?: string; updatedAt?: string };
 
@@ -38,7 +39,7 @@ export function ExpiryChip({ profile }: { profile?: HostProfile }) {
   const urgent = days <= 7;
   const text = days < 0 ? tx("已到期 {n} 天", "Expired {n}d ago", { n: -days }) : days === 0 ? tx("今天到期", "Expires today") : tx("{n} 天后到期", "Expires in {n}d", { n: days });
   return (
-    <span title={tx("到期日 {day}", "Expires on {day}", { day: profile?.expiresOn || "" })} className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px]", urgent ? "bg-destructive/10 text-destructive" : "bg-warning/15 text-warning")}>
+    <span title={tx("到期日 {day}", "Expires on {day}", { day: profile?.expiresOn || "" })} className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-micro", urgent ? "bg-destructive/10 text-destructive" : "bg-warning/15 text-warning")}>
       <CalendarClock className="h-3 w-3" />{text}
     </span>
   );
@@ -87,10 +88,10 @@ export function HostProfileCard({ hostId, isAdmin }: { hostId: string; isAdmin: 
       </div>
       {editing ? (
         <form className="grid gap-3 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); void save(); }}>
-          <label className="space-y-1 text-sm"><span className="text-xs text-muted-foreground">{tx("到期日", "Expires on")}</span><input type="date" className={field} value={draft.expiresOn || ""} onChange={(event) => set({ expiresOn: event.target.value })} /></label>
-          <label className="space-y-1 text-sm"><span className="text-xs text-muted-foreground">{tx("服务商", "Provider")}</span><input className={field} maxLength={80} placeholder={tx("如 腾讯云、阿里云、自建机房", "e.g. AWS, Hetzner, on-premises")} value={draft.provider || ""} onChange={(event) => set({ provider: event.target.value })} /></label>
-          <label className="space-y-1 text-sm"><span className="text-xs text-muted-foreground">{tx("续费链接", "Renewal link")}</span><input type="url" className={field} maxLength={1000} placeholder="https://" value={draft.renewUrl || ""} onChange={(event) => set({ renewUrl: event.target.value })} /></label>
-          <label className="space-y-1 text-sm"><span className="text-xs text-muted-foreground">{tx("负责人", "Owner")}</span><input className={field} maxLength={80} value={draft.owner || ""} onChange={(event) => set({ owner: event.target.value })} /></label>
+          <label className="space-y-1 text-sm"><span className="text-xs text-muted-foreground">{tx("到期日", "Expires on")}</span><Input type="date" className={field} value={draft.expiresOn || ""} onChange={(event) => set({ expiresOn: event.target.value })} /></label>
+          <label className="space-y-1 text-sm"><span className="text-xs text-muted-foreground">{tx("服务商", "Provider")}</span><Input className={field} maxLength={80} placeholder={tx("如 腾讯云、阿里云、自建机房", "e.g. AWS, Hetzner, on-premises")} value={draft.provider || ""} onChange={(event) => set({ provider: event.target.value })} /></label>
+          <label className="space-y-1 text-sm"><span className="text-xs text-muted-foreground">{tx("续费链接", "Renewal link")}</span><Input type="url" className={field} maxLength={1000} placeholder="https://" value={draft.renewUrl || ""} onChange={(event) => set({ renewUrl: event.target.value })} /></label>
+          <label className="space-y-1 text-sm"><span className="text-xs text-muted-foreground">{tx("负责人", "Owner")}</span><Input className={field} maxLength={80} value={draft.owner || ""} onChange={(event) => set({ owner: event.target.value })} /></label>
           <label className="space-y-1 text-sm sm:col-span-2"><span className="text-xs text-muted-foreground">{tx("备注", "Note")}</span><Textarea rows={3} maxLength={2000} value={draft.note || ""} onChange={(event) => set({ note: event.target.value })} /></label>
           <div className="flex justify-end gap-2 sm:col-span-2">
             <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => setEditing(false)}><X className="h-4 w-4" />{t("common.cancel")}</Button>

@@ -12,6 +12,7 @@ import { formatTimestamp } from "@/lib/formatters";
 import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { PlainButton } from "@/components/ui/plain-button";
 
 type TimelineItem = { at: string; kind: "alert" | "resolved" | "fix" | "maintenance" | "change"; title: string; detail?: string; level?: string; id?: string };
 type ImpactItem = { kind: "site" | "probe" | "cluster" | "app" | "container"; name: string; detail?: string; state?: string; link?: string; availability?: number };
@@ -37,12 +38,12 @@ export function HostTimeline({ hostId, hostName, onNavigate }: { hostId: string;
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex overflow-hidden rounded-md border text-xs" role="radiogroup" aria-label={tx("时间范围", "Range")}>
-          {ranges.map((value) => <button key={value} type="button" role="radio" aria-checked={hours === value} className={cn("px-2.5 py-1", hours === value ? "bg-muted font-medium" : "hover:bg-muted/50")} onClick={() => setHours(value)}>{rangeLabel(value)}</button>)}
+          {ranges.map((value) => <PlainButton key={value} type="button" role="radio" aria-checked={hours === value} className={cn("px-2.5 py-1", hours === value ? "bg-muted font-medium" : "hover:bg-muted/50")} onClick={() => setHours(value)}>{rangeLabel(value)}</PlainButton>)}
         </div>
         {Object.keys(label).map((key) => counts[key] ? (
-          <button key={key} type="button" aria-pressed={kinds.has(key)} className={cn("rounded-full border px-2.5 py-0.5 text-xs", kinds.has(key) ? "border-primary bg-primary/10 text-primary" : "hover:bg-muted/50")} onClick={() => setKinds((value) => { const next = new Set(value); if (next.has(key)) next.delete(key); else next.add(key); return next; })}>
+          <PlainButton key={key} type="button" aria-pressed={kinds.has(key)} className={cn("rounded-full border px-2.5 py-0.5 text-xs", kinds.has(key) ? "border-primary bg-primary/10 text-primary" : "hover:bg-muted/50")} onClick={() => setKinds((value) => { const next = new Set(value); if (next.has(key)) next.delete(key); else next.add(key); return next; })}>
             {label[key]} <span className="num text-muted-foreground">{counts[key]}</span>
-          </button>
+          </PlainButton>
         ) : null)}
         {items.length > 0 && <AskAIButton className="ml-auto" hostId={hostId} label={tx("让 AI 解释这段时间", "Ask AI what happened")} prompt={prompt} />}
       </div>
@@ -82,7 +83,7 @@ function TimelineRow({ item, onNavigate }: { item: TimelineItem; onNavigate: (pa
   );
   return (
     <li className="relative">
-      {link ? <button type="button" className="flex w-full items-start gap-3 rounded-md px-2 py-2 text-left hover:bg-muted/40" onClick={() => onNavigate(`/alerts?event=${encodeURIComponent(item.id || "")}`)}>{body}</button>
+      {link ? <PlainButton type="button" className="flex w-full items-start gap-3 rounded-md px-2 py-2 text-left hover:bg-muted/40" onClick={() => onNavigate(`/alerts?event=${encodeURIComponent(item.id || "")}`)}>{body}</PlainButton>
         : <div className="flex items-start gap-3 px-2 py-2">{body}</div>}
     </li>
   );
@@ -173,11 +174,11 @@ export function HostImpact({ hostId, onNavigate, compact }: { hostId: string; on
                 <ul className="divide-y">
                   {rows.slice(0, 20).map((row, index) => (
                     <li key={`${row.name}-${index}`}>
-                      <button type="button" className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-muted/40" onClick={() => row.link && onNavigate(row.link)}>
+                      <PlainButton type="button" className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-muted/40" onClick={() => row.link && onNavigate(row.link)}>
                         <span className={cn("h-2 w-2 shrink-0 rounded-full", stateDot(row.state))} aria-hidden />
                         <span className="min-w-0 flex-1"><span className="block truncate text-sm">{row.name}</span>{row.detail && <span className="block truncate text-xs text-muted-foreground">{row.detail}</span>}</span>
                         {row.availability ? <span className="num shrink-0 text-xs text-muted-foreground">{row.availability.toFixed(2)}%</span> : null}
-                      </button>
+                      </PlainButton>
                     </li>
                   ))}
                   {rows.length > 20 && <li className="px-3 py-1.5 text-xs text-muted-foreground">{tx("另外 {n} 项", "{n} more", { n: rows.length - 20 })}</li>}

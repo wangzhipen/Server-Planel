@@ -5,6 +5,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { useToast } from "@/components/ui/toast";
 import { useI18n } from "@/i18n";
 import type { HostItem, HostPlan } from "./dashboard-host-card";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 
 const GIB = 1024 ** 3;
 const CYCLES = ["month", "quarter", "halfyear", "year", "2year", "3year", "5year", "once", "free"];
@@ -79,43 +81,43 @@ export function HostPlanDialog({ host, onClose, onSaved }: { host: HostItem; onC
         <div className="space-y-4">
           <div className="grid grid-cols-[5.5rem_minmax(0,1fr)_minmax(0,1fr)] gap-2">
             <label className="space-y-1 text-xs text-muted-foreground">{tx("币种", "Currency")}
-              <select className={inputClass} value={currency} onChange={(event) => setCurrency(event.target.value)}>
+              <Select className={inputClass} value={currency} onChange={(event) => setCurrency(event.target.value)}>
                 {[...new Set([...CURRENCIES, currency])].map((item) => <option key={item} value={item}>{item}</option>)}
-              </select>
+              </Select>
             </label>
             <label className="space-y-1 text-xs text-muted-foreground">{tx("价格", "Price")}
-              <input className={inputClass} inputMode="decimal" value={cycle === "free" ? "" : price} disabled={cycle === "free"} onChange={(event) => setPrice(event.target.value)} />
+              <Input className={inputClass} inputMode="decimal" value={cycle === "free" ? "" : price} disabled={cycle === "free"} onChange={(event) => setPrice(event.target.value)} />
             </label>
             <label className="space-y-1 text-xs text-muted-foreground">{tx("付费周期", "Billing")}
-              <select className={inputClass} value={cycle} onChange={(event) => setCycle(event.target.value)}>
+              <Select className={inputClass} value={cycle} onChange={(event) => setCycle(event.target.value)}>
                 {CYCLES.map((item) => <option key={item} value={item}>{cycleLabel[item]}</option>)}
-              </select>
+              </Select>
             </label>
           </div>
           <label className="block space-y-1 text-xs text-muted-foreground">{tx("到期日", "Expires on")}
             <div className="flex gap-2">
-              <input type="date" className={inputClass} value={expiresAt} onChange={(event) => setExpiresAt(event.target.value)} />
+              <Input type="date" className={inputClass} value={expiresAt} onChange={(event) => setExpiresAt(event.target.value)} />
               <Button type="button" variant="outline" size="sm" className="h-9 shrink-0" disabled={!expiresAt} onClick={() => setExpiresAt("")}>{tx("长期", "No expiry")}</Button>
             </div>
           </label>
           <div className="grid grid-cols-2 gap-2">
             <label className="space-y-1 text-xs text-muted-foreground">{tx("每期流量限额（GB）", "Traffic per period (GB)")}
-              <input className={inputClass} inputMode="decimal" value={limit} placeholder={tx("不填表示不限", "Empty for unlimited")} onChange={(event) => setLimit(event.target.value)} />
+              <Input className={inputClass} inputMode="decimal" value={limit} placeholder={tx("不填表示不限", "Empty for unlimited")} onChange={(event) => setLimit(event.target.value)} />
             </label>
             <label className="space-y-1 text-xs text-muted-foreground">{tx("每月重置日", "Resets on day")}
-              <select className={inputClass} value={resetDay} onChange={(event) => setResetDay(event.target.value)}>
+              <Select className={inputClass} value={resetDay} onChange={(event) => setResetDay(event.target.value)}>
                 {Array.from({ length: 31 }, (_, index) => <option key={index + 1} value={index + 1}>{index + 1}</option>)}
-              </select>
+              </Select>
             </label>
             <label className="space-y-1 text-xs text-muted-foreground">{tx("计费方式", "Counted as")}
-              <select className={inputClass} value={mode} onChange={(event) => setMode(event.target.value)}>
+              <Select className={inputClass} value={mode} onChange={(event) => setMode(event.target.value)}>
                 <option value="both">{tx("上下行合计", "Both directions")}</option>
                 <option value="out">{tx("仅上行", "Outbound only")}</option>
                 <option value="max">{tx("上下行取大", "The larger direction")}</option>
-              </select>
+              </Select>
             </label>
             <label className="space-y-1 text-xs text-muted-foreground">{tx("校正本期已用（GB）", "Correct used (GB)")}
-              <input className={inputClass} inputMode="decimal" value={used} placeholder={host.traffic ? bytesToGiB(host.traffic.usedBytes) || "0" : tx("服务商显示的数", "Provider's figure")} onChange={(event) => setUsed(event.target.value)} />
+              <Input className={inputClass} inputMode="decimal" value={used} placeholder={host.traffic ? bytesToGiB(host.traffic.usedBytes) || "0" : tx("服务商显示的数", "Provider's figure")} onChange={(event) => setUsed(event.target.value)} />
             </label>
           </div>
           <p className="text-xs text-muted-foreground">{tx("流量从面板收到这台主机的数据开始累计，重启不会清零。和服务商的数字有差距时，填一次已用量校正。", "Traffic adds up from the panel's first sample of this host and survives reboots. If it differs from your provider's figure, enter the used amount once to correct it.")}</p>

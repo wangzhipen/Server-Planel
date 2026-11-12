@@ -12,6 +12,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 
 type Update = { name: string; current: string; candidate: string; security: boolean };
 type Updates = { manager: string; items: Update[]; rebootRequired: boolean; warning?: string };
@@ -124,7 +129,7 @@ export function PackageUpdates({ hostId }: { hostId: string }) {
               <Button size="sm" disabled={Boolean(busy) || chosen.size === 0} onClick={() => void upgrade([...chosen])}>{busy === "upgrade" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowDownToLine className="h-4 w-4" />}{tx("升级选中的 ({n})", "Upgrade selected ({n})", { n: chosen.size })}</Button>
               <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => void upgrade("all")}>{tx("全部升级", "Upgrade all")}</Button>
               {securityCount > 0 && <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => setChosen(new Set(items.filter((item) => item.security).map((item) => item.name)))}>{tx("选中安全更新", "Select security")}</Button>}
-              <input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder={tx("筛选软件包", "Filter packages")} className="ml-auto h-8 w-44 rounded-md border bg-background px-2 text-xs" />
+              <Input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder={tx("筛选软件包", "Filter packages")} className="ml-auto h-8 w-44 rounded-md border bg-background px-2 text-xs" />
             </>}
           </div>
           {updates.data?.updates.warning && <p className="text-xs text-warning">{updates.data.updates.warning}</p>}
@@ -135,13 +140,13 @@ export function PackageUpdates({ hostId }: { hostId: string }) {
             <div className="max-h-96 overflow-auto rounded-md border">
               <table className="w-full text-xs">
                 <thead className="sticky top-0 bg-muted"><tr className="text-left">
-                  <th className="w-8 px-2 py-1.5"><input type="checkbox" aria-label={tx("全选", "Select all")} checked={shown.every((item) => chosen.has(item.name))} onChange={(event) => setChosen(event.target.checked ? new Set([...chosen, ...shown.map((item) => item.name)]) : new Set([...chosen].filter((name) => !shown.some((item) => item.name === name))))} /></th>
+                  <th className="w-8 px-2 py-1.5"><Checkbox aria-label={tx("全选", "Select all")} checked={shown.every((item) => chosen.has(item.name))} onChange={(event) => setChosen(event.target.checked ? new Set([...chosen, ...shown.map((item) => item.name)]) : new Set([...chosen].filter((name) => !shown.some((item) => item.name === name))))} /></th>
                   <th className="px-2 py-1.5">{tx("软件包", "Package")}</th><th className="px-2 py-1.5">{tx("当前版本", "Installed")}</th><th className="px-2 py-1.5">{tx("新版本", "Available")}</th><th className="px-2 py-1.5" />
                 </tr></thead>
                 <tbody>
                   {shown.map((item) => (
                     <tr key={item.name} className="border-t">
-                      <td className="px-2 py-1"><input type="checkbox" aria-label={item.name} checked={chosen.has(item.name)} onChange={(event) => { const next = new Set(chosen); if (event.target.checked) next.add(item.name); else next.delete(item.name); setChosen(next); }} /></td>
+                      <td className="px-2 py-1"><Checkbox aria-label={item.name} checked={chosen.has(item.name)} onChange={(event) => { const next = new Set(chosen); if (event.target.checked) next.add(item.name); else next.delete(item.name); setChosen(next); }} /></td>
                       <td className="px-2 py-1 font-mono">{item.name}{item.security && <Badge variant="danger" className="ml-2">{tx("安全", "security")}</Badge>}</td>
                       <td className="px-2 py-1 font-mono text-muted-foreground">{item.current === "-" ? tx("（新依赖）", "(new dependency)") : item.current}</td>
                       <td className="px-2 py-1 font-mono">{item.candidate}</td>
@@ -323,10 +328,10 @@ export function ConfigFiles({ hostId }: { hostId: string }) {
         {configs.loading && !configs.data ? <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin" /> : configs.error ? <ErrorNotice error={configs.error} onRetry={configs.reload} compact /> : (
           <div className="flex flex-wrap gap-2">
             {items.map((item) => (
-              <button key={item.id} type="button" disabled={!item.exists} onClick={() => void open(item.id)} title={item.exists ? item.path : tx("没有找到这个文件", "Not found on this host")} className={cn("rounded-lg border px-3 py-2 text-left text-sm disabled:opacity-40", selected === item.id && "border-primary bg-primary/10")}>
+              <PlainButton key={item.id} type="button" disabled={!item.exists} onClick={() => void open(item.id)} title={item.exists ? item.path : tx("没有找到这个文件", "Not found on this host")} className={cn("rounded-lg border px-3 py-2 text-left text-sm disabled:opacity-40", selected === item.id && "border-primary bg-primary/10")}>
                 <span className="block font-medium">{item.title}</span>
-                <span className="block font-mono text-[11px] text-muted-foreground">{item.exists ? item.path : tx("未安装", "not installed")}</span>
-              </button>
+                <span className="block font-mono text-micro text-muted-foreground">{item.exists ? item.path : tx("未安装", "not installed")}</span>
+              </PlainButton>
             ))}
           </div>
         )}
@@ -337,15 +342,15 @@ export function ConfigFiles({ hostId }: { hostId: string }) {
               <span className="font-mono">{file.path}</span>
               {!file.checkable && <Badge variant="outline">{tx("无检查命令", "no checker")}</Badge>}
               {file.backups.length > 0 && (
-                <select className="ml-auto h-8 rounded-md border bg-background px-2 text-xs" value="" onChange={(event) => { if (event.target.value) void open(file.id, event.target.value); }} aria-label={tx("载入备份", "Load a backup")}>
+                <Select className="w-auto ml-auto h-8 rounded-md border bg-background px-2 text-xs" value="" onChange={(event) => { if (event.target.value) void open(file.id, event.target.value); }} aria-label={tx("载入备份", "Load a backup")}>
                   <option value="">{tx("载入备份…", "Load a backup…")}</option>
                   {file.backups.map((backup) => <option key={backup} value={backup}>{backupTime(backup)}</option>)}
-                </select>
+                </Select>
               )}
             </div>
-            <textarea value={draft} onChange={(event) => setDraft(event.target.value)} spellCheck={false} rows={22} aria-label={file.title} className="w-full resize-y rounded-lg border bg-muted/30 p-3 font-mono text-xs leading-relaxed outline-none focus:ring-2 focus:ring-ring" />
+            <Textarea value={draft} onChange={(event) => setDraft(event.target.value)} spellCheck={false} rows={22} aria-label={file.title} className="w-full resize-y rounded-lg border bg-muted/30 p-3 font-mono text-xs leading-relaxed outline-none focus:ring-2 focus:ring-ring" />
             <div className="flex flex-wrap items-center gap-3">
-              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={apply} onChange={(event) => setApply(event.target.checked)} />{file.restart ? tx("保存后重启服务", "Restart the service after saving") : tx("保存后重新加载", "Reload after saving")}</label>
+              <label className="flex items-center gap-2 text-sm"><Checkbox checked={apply} onChange={(event) => setApply(event.target.checked)} />{file.restart ? tx("保存后重启服务", "Restart the service after saving") : tx("保存后重新加载", "Reload after saving")}</label>
               <div className="ml-auto flex gap-2">
                 <Button size="sm" variant="ghost" disabled={!changed || saving} onClick={() => setDraft(file.content || "")}>{tx("撤销修改", "Discard changes")}</Button>
                 <Button size="sm" disabled={!changed || saving} onClick={() => void save()}>{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}{tx("检查并保存", "Check and save")}</Button>

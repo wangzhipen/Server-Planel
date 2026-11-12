@@ -1,6 +1,9 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 
 export type CustomContainerSpec = {
   containerName: string;
@@ -67,17 +70,17 @@ export function CustomContainerForm({ disabled, busy, localImages, onSubmit }: {
   return (
     <div className="space-y-3">
       <div className="grid gap-2 md:grid-cols-[1fr_1.4fr_10rem_9rem]">
-        <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("容器名称", "Name")}</span><input value={name} onChange={(event) => setName(event.target.value)} placeholder="my-nginx" className={input} /></label>
-        <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("镜像", "Image")}</span><input value={image} onChange={(event) => setImage(event.target.value)} placeholder="nginx:1.27" list="docker-local-images" className={`${input} font-mono`} /><datalist id="docker-local-images">{localImages.map((item) => <option key={item} value={item} />)}</datalist></label>
-        <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("自动重启", "Restart")}</span><select value={restart} onChange={(event) => setRestart(event.target.value)} className={input}><option value="unless-stopped">{tx("除非手动停止", "Unless stopped")}</option><option value="always">{tx("总是", "Always")}</option><option value="on-failure">{tx("出错时", "On failure")}</option><option value="no">{tx("不重启", "Never")}</option></select></label>
-        <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("内存上限 MB（可空）", "Memory MB (optional)")}</span><input type="number" min={16} value={memory} onChange={(event) => setMemory(event.target.value)} placeholder={tx("不限制", "No limit")} className={input} /></label>
+        <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("容器名称", "Name")}</span><Input value={name} onChange={(event) => setName(event.target.value)} placeholder="my-nginx" className={input} /></label>
+        <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("镜像", "Image")}</span><Input value={image} onChange={(event) => setImage(event.target.value)} placeholder="nginx:1.27" list="docker-local-images" className={`w-auto ${input} font-mono`} /><datalist id="docker-local-images">{localImages.map((item) => <option key={item} value={item} />)}</datalist></label>
+        <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("自动重启", "Restart")}</span><Select value={restart} onChange={(event) => setRestart(event.target.value)} className={input}><option value="unless-stopped">{tx("除非手动停止", "Unless stopped")}</option><option value="always">{tx("总是", "Always")}</option><option value="on-failure">{tx("出错时", "On failure")}</option><option value="no">{tx("不重启", "Never")}</option></Select></label>
+        <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("内存上限 MB（可空）", "Memory MB (optional)")}</span><Input type="number" min={16} value={memory} onChange={(event) => setMemory(event.target.value)} placeholder={tx("不限制", "No limit")} className={input} /></label>
       </div>
       <div className="grid gap-3 md:grid-cols-3">
-        <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("端口映射（每行一个）", "Ports (one per line)")}</span><textarea value={ports} onChange={(event) => setPorts(event.target.value)} rows={3} placeholder={"8080:80\n127.0.0.1:3306:3306"} className={area} /></label>
-        <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("环境变量（每行 名称=值）", "Environment (NAME=value per line)")}</span><textarea value={env} onChange={(event) => setEnv(event.target.value)} rows={3} placeholder={"TZ=Asia/Shanghai\nMYSQL_ROOT_PASSWORD=..."} className={area} /></label>
-        <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("目录挂载（每行 宿主:容器[:ro]）", "Mounts (host:container[:ro] per line)")}</span><textarea value={binds} onChange={(event) => setBinds(event.target.value)} rows={3} placeholder={"/srv/www:/usr/share/nginx/html:ro\nmydata:/var/lib/mysql"} className={area} /></label>
+        <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("端口映射（每行一个）", "Ports (one per line)")}</span><Textarea value={ports} onChange={(event) => setPorts(event.target.value)} rows={3} placeholder={"8080:80\n127.0.0.1:3306:3306"} className={area} /></label>
+        <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("环境变量（每行 名称=值）", "Environment (NAME=value per line)")}</span><Textarea value={env} onChange={(event) => setEnv(event.target.value)} rows={3} placeholder={"TZ=Asia/Shanghai\nMYSQL_ROOT_PASSWORD=..."} className={area} /></label>
+        <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("目录挂载（每行 宿主:容器[:ro]）", "Mounts (host:container[:ro] per line)")}</span><Textarea value={binds} onChange={(event) => setBinds(event.target.value)} rows={3} placeholder={"/srv/www:/usr/share/nginx/html:ro\nmydata:/var/lib/mysql"} className={area} /></label>
       </div>
-      <label className="block space-y-1 text-sm"><span className="text-muted-foreground">{tx("启动命令（可空，留空用镜像默认命令）", "Command (optional; empty uses the image default)")}</span><input value={command} onChange={(event) => setCommand(event.target.value)} placeholder='redis-server --appendonly yes' className={`${input} font-mono`} /></label>
+      <label className="block space-y-1 text-sm"><span className="text-muted-foreground">{tx("启动命令（可空，留空用镜像默认命令）", "Command (optional; empty uses the image default)")}</span><Input value={command} onChange={(event) => setCommand(event.target.value)} placeholder='redis-server --appendonly yes' className={`w-auto ${input} font-mono`} /></label>
       <p className="text-xs text-muted-foreground">{tx("镜像不在本机时会先自动拉取。为了服务器安全，不支持特权模式，也不能挂载 /etc、/root、/usr 等系统目录和 Docker 自身。环境变量的值不会写入任务记录。", "Missing images are pulled first. For the server's safety, privileged mode is not offered and system directories (/etc, /root, /usr…) and Docker itself cannot be mounted. Environment values are not stored in task records.")}</p>
       {problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}
       <Button disabled={disabled || busy || !name.trim() || !image.trim()} onClick={() => void submit()}>{busy ? tx("正在执行…", "Running…") : tx("创建并启动", "Create and start")}</Button>

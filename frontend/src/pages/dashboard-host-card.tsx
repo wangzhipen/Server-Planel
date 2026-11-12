@@ -6,6 +6,7 @@ import { localize, useI18n } from "@/i18n";
 import { statusLabel } from "@/i18n/status";
 import { formatBytes, formatRate, formatTimestamp, uiLocale } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
+import { PlainButton } from "@/components/ui/plain-button";
 
 type MetricValue = { available?: boolean; value?: number };
 export type HostDetail = { os?: string; osVersion?: string; architecture?: string; agentVersion?: string; cpuCores?: number; uptimeSeconds?: number; load?: number[]; memoryUsedBytes?: number; memoryTotalBytes?: number; diskMount?: string; diskUsedBytes?: number; diskTotalBytes?: number; networkReceiveBytes?: number; networkTransmitBytes?: number };
@@ -173,19 +174,19 @@ function Resource({ icon, label, value, bar, percent, detail, title, onDetail }:
     <div className="min-w-0">
       <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
         {icon}<span className="truncate">{label}</span>
-        <span className={cn("num ml-auto shrink-0 text-[13px] font-medium text-foreground", tone === "warn" && "text-warning", tone === "bad" && "text-destructive")}>{value}</span>
+        <span className={cn("num ml-auto shrink-0 text-body-sm font-medium text-foreground", tone === "warn" && "text-warning", tone === "bad" && "text-destructive")}>{value}</span>
       </div>
       {bar && <div className="mt-1 h-1 overflow-hidden rounded-full bg-muted" aria-hidden="true"><div className={cn("h-full rounded-full transition-[width] duration-500", TONE_BG[tone])} style={{ width: `${Math.max(0, Math.min(100, percent ?? 0))}%` }} /></div>}
       {onDetail
-        ? <button type="button" title={title} onClick={onDetail} className="num mt-1 block !min-h-0 w-full truncate text-left text-[11px] text-muted-foreground hover:text-primary">{detail}</button>
-        : <p title={title} className="num mt-1 truncate text-[11px] text-muted-foreground">{detail}</p>}
+        ? <PlainButton type="button" title={title} onClick={onDetail} className="num mt-1 block !min-h-0 w-full truncate text-left text-micro text-muted-foreground hover:text-primary">{detail}</PlainButton>
+        : <p title={title} className="num mt-1 truncate text-micro text-muted-foreground">{detail}</p>}
     </div>
   );
 }
 
 function Flag({ code, title }: { code: string; title: string }) {
   // Taiwan is shown by its code: the flag artwork is not used on this panel.
-  if (code === "TW") return <span title={title} className="num shrink-0 rounded bg-muted px-1 text-[10px] leading-4 text-muted-foreground">TW</span>;
+  if (code === "TW") return <span title={title} className="num shrink-0 rounded bg-muted px-1 text-micro leading-4 text-muted-foreground">TW</span>;
   return <img src={`${import.meta.env.BASE_URL}flags/${code}.svg`} alt={title || code} title={title} loading="lazy" className="h-3 w-[1.125rem] shrink-0 rounded-[2px] object-cover ring-1 ring-border/60" onError={(event) => { event.currentTarget.style.display = "none"; }} />;
 }
 
@@ -212,7 +213,7 @@ function LineRow({ line, describe }: { line: HostLine; describe: (sample: LineSa
   const carrier = CARRIERS[carrierIndex(line)];
   const label = line.carrier && carrier ? carrier.label() : line.name;
   return (
-    <li className="flex min-w-0 items-center gap-1.5 text-[11px]">
+    <li className="flex min-w-0 items-center gap-1.5 text-micro">
       <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", carrier?.dot || "bg-muted-foreground/50")} />
       <span title={line.target ? `${line.name} · ${line.target}` : line.name} className="w-9 shrink-0 truncate">{label}</span>
       <Squares samples={line.samples} tone={worseTone} describe={describe} />
@@ -231,8 +232,8 @@ function HostLines({ lines, busy, onSetup, onConfigure, onOpenProbes }: { lines:
       <div className="mt-2 flex items-center gap-2 rounded-lg border border-dashed px-2 py-1 text-xs text-muted-foreground">
         <Radar className="h-3.5 w-3.5 shrink-0" />
         <span className="min-w-0 flex-1 truncate">{busy ? localize("正在测量三网节点，大约半分钟", "Measuring carrier targets, about half a minute") : localize("三网监测未开启", "Carrier lines are off")}</span>
-        <button type="button" onClick={onConfigure} className="shrink-0 hover:text-primary">{localize("自选目标", "Choose target")}</button>
-        <button type="button" disabled={busy} onClick={onSetup} className="inline-flex shrink-0 items-center gap-1 text-primary hover:underline disabled:text-muted-foreground disabled:no-underline">{busy && <Loader2 className="h-3 w-3 animate-spin" />}{localize("开启", "Turn on")}</button>
+        <PlainButton type="button" onClick={onConfigure} className="shrink-0 hover:text-primary">{localize("自选目标", "Choose target")}</PlainButton>
+        <PlainButton type="button" disabled={busy} onClick={onSetup} className="inline-flex shrink-0 items-center gap-1 text-primary hover:underline disabled:text-muted-foreground disabled:no-underline">{busy && <Loader2 className="h-3 w-3 animate-spin" />}{localize("开启", "Turn on")}</PlainButton>
       </div>
     );
   }
@@ -244,9 +245,9 @@ function HostLines({ lines, busy, onSetup, onConfigure, onOpenProbes }: { lines:
     <>
       <div className="mt-2 flex items-stretch gap-1 rounded-lg bg-muted/50 py-1.5 pl-2 pr-1">
         <ul className="min-w-0 flex-1 space-y-1">{shown.map((line) => <LineRow key={line.checkId} line={line} describe={describe} />)}</ul>
-        <button type="button" disabled={busy} onClick={onSetup} aria-label={localize("重新选点", "Pick targets again")} title={localize("重新测量并选择延迟和丢包最好的节点", "Measure again and keep the best targets")} className="grid w-5 shrink-0 place-items-center rounded text-muted-foreground hover:text-primary disabled:opacity-50"><RefreshCw className={cn("h-3 w-3", busy && "animate-spin")} /></button>
+        <PlainButton type="button" disabled={busy} onClick={onSetup} aria-label={localize("重新选点", "Pick targets again")} title={localize("重新测量并选择延迟和丢包最好的节点", "Measure again and keep the best targets")} className="grid w-5 shrink-0 place-items-center rounded text-muted-foreground hover:text-primary disabled:opacity-50"><RefreshCw className={cn("h-3 w-3", busy && "animate-spin")} /></PlainButton>
       </div>
-      {hidden > 0 && <button type="button" onClick={onOpenProbes} className="mt-1 self-start text-[11px] text-muted-foreground hover:text-primary">{localize("还有 {n} 条线路，去拨测查看", "{n} more lines in Probes", { n: hidden })}</button>}
+      {hidden > 0 && <PlainButton type="button" onClick={onOpenProbes} className="mt-1 self-start text-micro text-muted-foreground hover:text-primary">{localize("还有 {n} 条线路，去拨测查看", "{n} more lines in Probes", { n: hidden })}</PlainButton>}
     </>
   );
 }
@@ -300,7 +301,7 @@ export function HostStatusCard({ host, lines, linesBusy = false, canEdit = false
     <article className="flex min-w-0 flex-col rounded-xl border border-border/70 bg-card p-3 shadow-elev1 transition-shadow duration-200 hover:shadow-elev2">
       <div className="flex items-center gap-2.5">
         <span className="status-dot" data-status={isOnline ? "online" : host.status === "offline" || host.status === "stale" ? "offline" : "unknown"} />
-        <button type="button" onClick={() => onNavigate(path("overview"))} className="min-w-0 truncate text-left text-[15px] font-semibold hover:text-primary">{host.name || host.address}</button>
+        <PlainButton type="button" onClick={() => onNavigate(path("overview"))} className="min-w-0 truncate text-left text-title font-semibold hover:text-primary">{host.name || host.address}</PlainButton>
         <OSIcon os={detail?.os} title={system} />
         {flag && <Flag code={flag} title={place} />}
         {!isOnline && <Pill className="ml-auto shrink-0 bg-destructive/10 text-destructive">{host.status === "stale" ? localize("离线", "Offline") : statusLabel(host.status, t)}</Pill>}
@@ -324,16 +325,16 @@ export function HostStatusCard({ host, lines, linesBusy = false, canEdit = false
             <span title={rates} className="num flex min-w-0 items-center gap-1"><ArrowUp className="h-3 w-3 shrink-0 text-success" /><span className="truncate">{formatRate(transmit)}</span></span>
             <span title={rates} className="num flex min-w-0 items-center gap-1"><ArrowDown className="h-3 w-3 shrink-0 text-info" /><span className="truncate">{formatRate(receive)}</span></span>
             {canEdit
-              ? <button type="button" onClick={onEditPlan} title={[planLine, localize("点击编辑到期、价格和流量", "Click to edit expiry, price and traffic")].filter(Boolean).join(" · ")} className="ml-auto flex min-w-0 items-center gap-1 hover:text-primary"><CalendarClock className="h-3 w-3 shrink-0 text-muted-foreground" /><span className={cn("truncate", expiryClass, !expiry && "text-muted-foreground")}>{expiry?.text || localize("未设到期", "No expiry")}</span></button>
+              ? <PlainButton type="button" onClick={onEditPlan} title={[planLine, localize("点击编辑到期、价格和流量", "Click to edit expiry, price and traffic")].filter(Boolean).join(" · ")} className="ml-auto flex min-w-0 items-center gap-1 hover:text-primary"><CalendarClock className="h-3 w-3 shrink-0 text-muted-foreground" /><span className={cn("truncate", expiryClass, !expiry && "text-muted-foreground")}>{expiry?.text || localize("未设到期", "No expiry")}</span></PlainButton>
               : expiry && <span title={planLine} className={cn("ml-auto truncate", expiryClass)}>{expiry.text}</span>}
           </div>
           <HostLines lines={lines} busy={linesBusy} onSetup={() => onSetupLines?.()} onConfigure={() => onNavigate(`/probe?line=${encodeURIComponent(isPanelHost(host) ? "panel" : host.hostId)}`)} onOpenProbes={() => onNavigate("/probe")} />
         </>
       ) : (
         <div className="mt-2 flex-1 rounded-lg bg-muted/50 p-2.5">
-          <p className="text-[13px] font-medium">{reasonText(host.reason)}</p>
+          <p className="text-body-sm font-medium">{reasonText(host.reason)}</p>
           <p className="mt-1 text-xs text-muted-foreground">{localize("最后采样 {time}，请检查 Agent 或网络。", "Last sample {time}; check the Agent or network.", { time: host.lastSampleAt ? formatTimestamp(host.lastSampleAt) : "—" })}</p>
-          {canEdit && <button type="button" onClick={onEditPlan} className="mt-2 text-xs text-muted-foreground hover:text-primary">{price ? `${price} · ` : ""}{localize("编辑到期、价格和流量", "Edit expiry, price and traffic")}</button>}
+          {canEdit && <PlainButton type="button" onClick={onEditPlan} className="mt-2 text-xs text-muted-foreground hover:text-primary">{price ? `${price} · ` : ""}{localize("编辑到期、价格和流量", "Edit expiry, price and traffic")}</PlainButton>}
         </div>
       )}
     </article>

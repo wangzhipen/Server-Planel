@@ -21,6 +21,9 @@ import { Skeleton, SkeletonCard, SkeletonRows } from "@/components/ui/skeleton";
 import { EmptyState, LoadingState } from "@/components/ui/states";
 import { Stepper } from "@/components/ui/stepper";
 import { Switch } from "@/components/ui/switch";
+import { ColorInput, Slider } from "@/components/ui/slider";
+import { PlainButton } from "@/components/ui/plain-button";
+import { defaultTagColor } from "@/lib/color-values";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip } from "@/components/ui/tooltip";
 import { metricColor, seriesColor, toneColor } from "@/lib/chart-colors";
@@ -37,6 +40,8 @@ export function DevComponentsPage() {
     document.documentElement.classList.toggle("density-spacious", value === "spacious");
   };
   const [on, setOn] = useState(true);
+  const [size, setSize] = useState(13);
+  const [colour, setColour] = useState(defaultTagColor);
   const [plan, setPlan] = useState<"daily" | "weekly" | "never">("daily");
   const [host, setHost] = useState("web-01");
   const [range, setRange] = useState(() => presetRange("24h"));
@@ -58,6 +63,7 @@ export function DevComponentsPage() {
         <p className="text-body">Body 14 — text and forms</p>
         <p className="text-body-sm">Body small 13 — tables and dense lists</p>
         <p className="text-caption text-muted-foreground">Caption 12 — hints, times, badges</p>
+        <p className="text-micro text-muted-foreground">Micro 11 — badges and counts in dense tables</p>
       </Section>
 
       <Section title="Colours">
@@ -110,6 +116,11 @@ export function DevComponentsPage() {
           <span className="flex items-center gap-2 text-sm"><Switch checked={on} onCheckedChange={setOn} aria-label="Notifications" />Switch {on ? "on" : "off"}</span>
           <span className="flex items-center gap-2 text-sm"><Switch size="sm" checked={!on} onCheckedChange={(value) => setOn(!value)} aria-label="Small" />Small</span>
           <span className="flex items-center gap-2 text-sm"><Switch checked disabled onCheckedChange={() => {}} aria-label="Disabled" />Disabled</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-4 text-sm">
+          <label className="flex items-center gap-2">Font size <Slider className="w-40" min={9} max={28} value={size} onChange={(event) => setSize(Number(event.target.value))} /> <span className="num w-6">{size}</span></label>
+          <label className="flex items-center gap-2">Tag colour <ColorInput value={colour} onChange={(event) => setColour(event.target.value)} /></label>
+          <PlainButton className="rounded-md border border-dashed px-3 py-1.5 text-muted-foreground hover:bg-muted">PlainButton: a styled row or chip</PlainButton>
         </div>
         <RadioGroup label="Backup schedule" value={plan} onValueChange={setPlan} options={[{ value: "daily", label: "Daily", description: "Seven copies are kept." }, { value: "weekly", label: "Weekly", description: "Four copies are kept." }, { value: "never", label: "Never", disabled: true, description: "Not allowed for this host." }]} />
         <DateRangePicker value={range} onChange={setRange} maxDays={31} />

@@ -6,9 +6,14 @@ import { v8Api } from "@/api/v8";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
+import { useConfirm } from "@/components/confirm-dialog";
+import { loadTerminalPrefs, terminalThemes } from "@/lib/terminal-prefs";
 import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
 import { formatTimestamp } from "@/lib/formatters";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 
 export { BatchExecDialog } from "@/pages/batch-exec-dialog";
 
@@ -18,6 +23,7 @@ type Recording = { id: string; username: string; hostId: string; hostName: strin
 export function RecordingsDialog({ open, onOpenChange, hostId }: { open: boolean; onOpenChange: (open: boolean) => void; hostId?: string }) {
   const { tx, t } = useI18n();
   const { toast } = useToast();
+  const [confirm, confirmDialog] = useConfirm();
   const [items, setItems] = useState<Recording[] | null>(null);
   // null until the setting has loaded, so the box never shows a guess.
   const [enabled, setEnabled] = useState<boolean | null>(null);
@@ -60,7 +66,7 @@ export function RecordingsDialog({ open, onOpenChange, hostId }: { open: boolean
     }
   }
   async function remove(item: Recording) {
-    if (!window.confirm(tx("删除这段录像？", "Delete this recording?"))) return;
+    if (!(await confirm(tx("{host} 上 {user} 在 {time} 的这段录像会被永久删除。", "The recording of {user} on {host} at {time} is deleted for good.", { host: item.hostName, user: item.username, time: formatTimestamp(item.startedAt) }), { title: tx("删除这段录像？", "Delete this recording?"), confirmLabel: tx("删除", "Delete"), destructive: true }))) return;
     try {
       await v8Api.call("DELETE", `/api/v8/terminal/recordings/${item.id}`);
       if (playing?.recording.id === item.id) setPlaying(null);
@@ -72,6 +78,7 @@ export function RecordingsDialog({ open, onOpenChange, hostId }: { open: boolean
   }
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
+      {confirmDialog}
       <DialogContent className="max-w-4xl">
         <DialogHeader>
           <DialogTitle>{tx("终端录像", "Terminal recordings")}</DialogTitle>
@@ -79,11 +86,11 @@ export function RecordingsDialog({ open, onOpenChange, hostId }: { open: boolean
         </DialogHeader>
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-4 text-sm">
-            <label className="flex items-center gap-2"><input type="checkbox" checked={enabled === true} disabled={enabled === null} onChange={(event) => void toggle(event.target.checked)} />{tx("录制新的终端会话", "Record new terminal sessions")}</label>
-            {hostId && <label className="flex items-center gap-2"><input type="checkbox" checked={allHosts} onChange={(event) => setAllHosts(event.target.checked)} />{tx("显示所有主机", "All hosts")}</label>}
+            <label className="flex items-center gap-2"><Checkbox checked={enabled === true} disabled={enabled === null} onChange={(event) => void toggle(event.target.checked)} />{tx("录制新的终端会话", "Record new terminal sessions")}</label>
+            {hostId && <label className="flex items-center gap-2"><Checkbox checked={allHosts} onChange={(event) => setAllHosts(event.target.checked)} />{tx("显示所有主机", "All hosts")}</label>}
           </div>
           <form className="flex items-center gap-2" onSubmit={(event) => { event.preventDefault(); void search(); }}>
-            <input className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm" value={query} maxLength={200} onChange={(event) => { setQuery(event.target.value); if (!event.target.value.trim()) setMatches(null); }} placeholder={tx("按命令或输出内容搜索，如 rm -rf、systemctl restart", "Search commands or output, e.g. rm -rf, systemctl restart")} />
+            <Input className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm" value={query} maxLength={200} onChange={(event) => { setQuery(event.target.value); if (!event.target.value.trim()) setMatches(null); }} placeholder={tx("按命令或输出内容搜索，如 rm -rf、systemctl restart", "Search commands or output, e.g. rm -rf, systemctl restart")} />
             <Button size="sm" type="submit" variant="outline" disabled={searching || query.trim().length < 2}>{searching ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Search className="h-3.5 w-3.5" />}{tx("搜索", "Search")}</Button>
           </form>
           {playing && <CastPlayer key={`${playing.recording.id}:${playing.at ?? 0}`} recording={playing.recording} startAt={playing.at} />}
@@ -128,9 +135,10 @@ function CastPlayer({ recording, startAt }: { recording: Recording; startAt?: nu
   const [speed, setSpeed] = useState(2);
   const [progress, setProgress] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [palette] = useState(() => terminalThemes[loadTerminalPrefs().theme] ?? terminalThemes.stone);
 
   useEffect(() => {
-    const term = new XTerm({ fontSize: 13, convertEol: false, cols: 120, rows: 28, disableStdin: true, theme: { background: "#0b1220" } });
+    const term = new XTerm({ fontSize: 13, convertEol: false, cols: 120, rows: 28, disableStdin: true, theme: palette.theme });
     terminal.current = term;
     if (container.current) term.open(container.current);
     fetch(appPath(`/api/v8/terminal/recordings/${recording.id}/cast`), { credentials: "include" })
@@ -206,10 +214,10 @@ function CastPlayer({ recording, startAt }: { recording: Recording; startAt?: nu
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className="min-w-0 flex-1 truncate font-medium">{recording.hostName} · {recording.username} · {formatTimestamp(recording.startedAt)}</span>
         <Button size="sm" variant="outline" disabled={loading} onClick={() => (progress >= 1 ? restart() : setPaused((value) => !value))}>{paused || progress >= 1 ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}{progress >= 1 ? tx("重播", "Replay") : paused ? tx("继续", "Resume") : tx("暂停", "Pause")}</Button>
-        <select className="h-8 rounded-md border bg-background px-2 text-sm" value={speed} onChange={(event) => setSpeed(Number(event.target.value))} aria-label={tx("速度", "Speed")}><option value={1}>1×</option><option value={2}>2×</option><option value={4}>4×</option><option value={8}>8×</option></select>
+        <Select className="w-auto h-8 rounded-md border bg-background px-2 text-sm" value={speed} onChange={(event) => setSpeed(Number(event.target.value))} aria-label={tx("速度", "Speed")}><option value={1}>1×</option><option value={2}>2×</option><option value={4}>4×</option><option value={8}>8×</option></Select>
         <span className="text-xs tabular-nums text-muted-foreground">{Math.round(progress * 100)}%</span>
       </div>
-      <div ref={container} className="overflow-x-auto rounded-md border bg-[#0b1220] p-1" />
+      <div ref={container} className="overflow-x-auto rounded-md border p-1" style={{ background: palette.background }} />
       {loading && <p className="text-xs text-muted-foreground">{tx("正在读取录像…", "Loading the recording…")}</p>}
     </div>
   );

@@ -43,18 +43,6 @@
   "native-control": 3,
   "font-size": 1
  },
- "components/host-groups.tsx": {
-  "native-control": 7,
-  "font-size": 2,
-  "hex-color": 1
- },
- "components/host-import-dialog.tsx": {
-  "native-control": 4
- },
- "components/host-link.tsx": {
-  "native-control": 2,
-  "font-size": 2
- },
  "components/inbox-bell.tsx": {
   "native-control": 7,
   "font-size": 3
@@ -125,9 +113,6 @@
  "desktop/connect-view.tsx": {
   "native-control": 4,
   "font-size": 3
- },
- "desktop/drop-terminal.tsx": {
-  "native-control": 2
  },
  "desktop/forwards-dialog.tsx": {
   "native-control": 9
@@ -266,23 +251,6 @@
  "pages/cron-page.tsx": {
   "native-control": 24
  },
- "pages/dashboard-attention.tsx": {
-  "native-control": 2
- },
- "pages/dashboard-host-card.tsx": {
-  "native-control": 8,
-  "font-size": 8
- },
- "pages/dashboard-host-plan.tsx": {
-  "native-control": 8
- },
- "pages/dashboard-metrics.tsx": {
-  "native-control": 1
- },
- "pages/dashboard-page.tsx": {
-  "native-control": 10,
-  "font-size": 7
- },
  "pages/database-data-browser.tsx": {
   "native-control": 8,
   "font-size": 19
@@ -318,33 +286,11 @@
  "pages/diagnostic-page.tsx": {
   "native-control": 4
  },
- "pages/docker-custom-create.tsx": {
-  "native-control": 5
- },
- "pages/docker-registry.tsx": {
-  "native-control": 1
- },
- "pages/docker-tools.tsx": {
-  "native-control": 13
- },
- "pages/file-tools.tsx": {
-  "native-control": 13
- },
  "pages/git-deploy.tsx": {
   "native-control": 13
  },
  "pages/global-search-page.tsx": {
   "native-control": 2
- },
- "pages/host-assets.tsx": {
-  "native-control": 1
- },
- "pages/host-profile.tsx": {
-  "native-control": 4,
-  "font-size": 1
- },
- "pages/host-story.tsx": {
-  "native-control": 4
  },
  "pages/k8s/k8s-actions.tsx": {
   "native-control": 7
@@ -608,10 +554,6 @@
   "native-control": 17,
   "font-size": 2
  },
- "pages/software-host-tools.tsx": {
-  "native-control": 6,
-  "font-size": 1
- },
  "pages/software-management-page.tsx": {
   "native-control": 4
  },
@@ -624,19 +566,6 @@
  },
  "pages/system-settings.tsx": {
   "native-control": 36
- },
- "pages/terminal-extras.tsx": {
-  "native-control": 4,
-  "hex-color": 1,
-  "window-confirm": 1
- },
- "pages/terminal-page.tsx": {
-  "native-control": 15,
-  "font-size": 2
- },
- "pages/terminal-snippets.tsx": {
-  "native-control": 7,
-  "font-size": 7
  },
  "pages/user-management-page.tsx": {
   "native-control": 25

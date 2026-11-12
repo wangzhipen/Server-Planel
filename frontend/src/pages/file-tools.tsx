@@ -10,6 +10,10 @@ import { localize, useI18n } from "@/i18n";
 import { formatBytes, formatTimestamp } from "@/lib/formatters";
 import { diffStats, foldDiff, folderLabel, lineDiff, permissionsError } from "@/lib/file-tools";
 import { cn } from "@/lib/utils";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
 
 const hostPath = (hostId: string, rest: string) => `/api/v8/hosts/${encodeURIComponent(hostId)}${rest}`;
 
@@ -163,19 +167,19 @@ export function ContentSearchDialog({ hostId, dir, open, onOpenChange, onOpenFil
           <DialogDescription>{localize("在文件夹及子文件夹的文本文件里查找固定文字（跳过二进制文件、.git 和 node_modules；每个文件最多 3 处，共 300 处）。", "Finds the exact text in files under the folder (binary files, .git and node_modules are skipped; up to 3 matches per file, 300 in all).")}</DialogDescription>
         </DialogHeader>
         <form className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]" onSubmit={(event) => { event.preventDefault(); void run(); }}>
-          <input aria-label={localize("搜索的文件夹", "Folder to search")} value={folder} onChange={(event) => setFolder(event.target.value)} className="h-9 rounded-md border bg-background px-3 font-mono text-sm" />
-          <input aria-label={localize("要找的文字", "Text to find")} autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder={localize("例如 listen 443", "e.g. listen 443")} className="h-9 rounded-md border bg-background px-3 text-sm" />
+          <Input aria-label={localize("搜索的文件夹", "Folder to search")} value={folder} onChange={(event) => setFolder(event.target.value)} className="w-auto h-9 rounded-md border bg-background px-3 font-mono text-sm" />
+          <Input aria-label={localize("要找的文字", "Text to find")} autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder={localize("例如 listen 443", "e.g. listen 443")} className="w-auto h-9 rounded-md border bg-background px-3 text-sm" />
           <Button type="submit" size="sm" loading={running} disabled={!query.trim() || !folder.trim()}><Search className="h-4 w-4" />{localize("搜索", "Search")}</Button>
         </form>
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={ignoreCase} onChange={(event) => setIgnoreCase(event.target.checked)} />{localize("不区分大小写", "Ignore case")}</label>
+        <label className="flex items-center gap-2 text-sm"><Checkbox checked={ignoreCase} onChange={(event) => setIgnoreCase(event.target.checked)} />{localize("不区分大小写", "Ignore case")}</label>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <div className="min-h-0 flex-1 space-y-3 overflow-auto">
           {result && (result.hits.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">{localize("没有找到", "No matches")}</p> : <p className="text-xs text-muted-foreground">{localize("{n} 处匹配，{f} 个文件{more}", "{n} matches in {f} files{more}", { n: result.hits.length, f: grouped.length, more: result.truncated ? localize("（结果已截断，请缩小范围）", " (truncated; narrow the search)") : "" })}</p>)}
           {grouped.map(([file, hits]) => (
             <div key={file} className="rounded-lg border">
-              <button type="button" className="flex w-full items-center justify-between gap-2 border-b bg-muted/40 px-3 py-1.5 text-left font-mono text-xs hover:bg-muted" onClick={() => onOpenFile(file)} title={localize("打开编辑", "Open in the editor")}>
+              <PlainButton type="button" className="flex w-full items-center justify-between gap-2 border-b bg-muted/40 px-3 py-1.5 text-left font-mono text-xs hover:bg-muted" onClick={() => onOpenFile(file)} title={localize("打开编辑", "Open in the editor")}>
                 <span className="truncate">{file}</span><Badge variant="secondary">{hits.length}</Badge>
-              </button>
+              </PlainButton>
               <div className="divide-y">
                 {hits.slice(0, 20).map((hit) => <p key={hit.line} className="flex gap-3 px-3 py-1 font-mono text-xs"><span className="w-10 shrink-0 text-right text-muted-foreground">{hit.line}</span><span className="min-w-0 break-all">{hit.text}</span></p>)}
                 {hits.length > 20 && <p className="px-3 py-1 text-xs text-muted-foreground">{localize("还有 {n} 处", "{n} more", { n: hits.length - 20 })}</p>}
@@ -229,12 +233,12 @@ export function BulkPermissionsDialog({ hostId, paths, open, onOpenChange, onDon
         </DialogHeader>
         <DialogBody className="space-y-3 text-sm">
           <div className="max-h-24 overflow-auto rounded-md bg-muted/40 p-2 font-mono text-xs">{paths.map((item) => <p key={item} className="truncate">{item}</p>)}</div>
-          <label className="block space-y-1"><span className="text-muted-foreground">{localize("权限", "Mode")}</span><input value={mode} onChange={(event) => setMode(event.target.value)} placeholder="755 / u+x" className="h-9 w-full rounded-md border bg-background px-3 font-mono" /></label>
+          <label className="block space-y-1"><span className="text-muted-foreground">{localize("权限", "Mode")}</span><Input value={mode} onChange={(event) => setMode(event.target.value)} placeholder="755 / u+x" className="h-9 w-full rounded-md border bg-background px-3 font-mono" /></label>
           <div className="grid grid-cols-2 gap-2">
-            <label className="block space-y-1"><span className="text-muted-foreground">{localize("所有者", "Owner")}</span><input value={owner} onChange={(event) => setOwner(event.target.value)} placeholder="www-data" className="h-9 w-full rounded-md border bg-background px-3 font-mono" /></label>
-            <label className="block space-y-1"><span className="text-muted-foreground">{localize("用户组", "Group")}</span><input value={group} onChange={(event) => setGroup(event.target.value)} placeholder="www-data" className="h-9 w-full rounded-md border bg-background px-3 font-mono" /></label>
+            <label className="block space-y-1"><span className="text-muted-foreground">{localize("所有者", "Owner")}</span><Input value={owner} onChange={(event) => setOwner(event.target.value)} placeholder="www-data" className="h-9 w-full rounded-md border bg-background px-3 font-mono" /></label>
+            <label className="block space-y-1"><span className="text-muted-foreground">{localize("用户组", "Group")}</span><Input value={group} onChange={(event) => setGroup(event.target.value)} placeholder="www-data" className="h-9 w-full rounded-md border bg-background px-3 font-mono" /></label>
           </div>
-          <label className="flex items-center gap-2"><input type="checkbox" checked={recursive} onChange={(event) => setRecursive(event.target.checked)} />{localize("包含文件夹里的全部内容（-R）", "Include everything inside folders (-R)")}</label>
+          <label className="flex items-center gap-2"><Checkbox checked={recursive} onChange={(event) => setRecursive(event.target.checked)} />{localize("包含文件夹里的全部内容（-R）", "Include everything inside folders (-R)")}</label>
           {error && <p role="alert" className="text-destructive">{error}</p>}
         </DialogBody>
         <DialogFooter>
@@ -287,10 +291,10 @@ export function VersionsDialog({ hostId, path, current, open, onOpenChange, onRe
         <div className="grid min-h-0 flex-1 gap-3 md:grid-cols-[14rem_1fr]">
           <div className="min-h-0 space-y-1 overflow-auto">
             {versions === null ? <Loader2 className="mx-auto h-5 w-5 animate-spin" /> : versions.length === 0 ? <p className="text-sm text-muted-foreground">{localize("还没有历史版本", "No history yet")}</p> : versions.map((version) => (
-              <button key={version.id} type="button" onClick={() => void pick(version)} className={cn("w-full rounded-md border px-2 py-1.5 text-left text-xs hover:bg-muted", picked?.id === version.id && "border-primary bg-primary/10")}>
+              <PlainButton key={version.id} type="button" onClick={() => void pick(version)} className={cn("w-full rounded-md border px-2 py-1.5 text-left text-xs hover:bg-muted", picked?.id === version.id && "border-primary bg-primary/10")}>
                 <p className="font-medium">{formatTimestamp(version.createdAt)}</p>
                 <p className="text-muted-foreground">{formatBytes(version.size)}{version.username ? " · " + version.username : ""}</p>
-              </button>
+              </PlainButton>
             ))}
           </div>
           <div className="min-h-0 overflow-auto rounded-md border font-mono text-xs">
@@ -355,9 +359,9 @@ export function SendToHostDialog({ hostId, hosts, paths, open, onOpenChange }: {
           {targets.length === 0 ? <p className="text-muted-foreground">{localize("没有其他可用主机", "There is no other host")}</p> : (
             <>
               <label className="block space-y-1"><span className="text-muted-foreground">{localize("目标主机", "Destination host")}</span>
-                <select value={destination} onChange={(event) => setDestination(event.target.value)} className="h-9 w-full rounded-md border bg-background px-2">{targets.map((item) => <option key={item.id} value={item.id}>{item.name || item.address}</option>)}</select>
+                <Select value={destination} onChange={(event) => setDestination(event.target.value)} className="h-9 w-full rounded-md border bg-background px-2">{targets.map((item) => <option key={item.id} value={item.id}>{item.name || item.address}</option>)}</Select>
               </label>
-              <label className="block space-y-1"><span className="text-muted-foreground">{localize("目标文件夹", "Destination folder")}</span><input value={folder} onChange={(event) => setFolder(event.target.value)} className="h-9 w-full rounded-md border bg-background px-3 font-mono" /></label>
+              <label className="block space-y-1"><span className="text-muted-foreground">{localize("目标文件夹", "Destination folder")}</span><Input value={folder} onChange={(event) => setFolder(event.target.value)} className="h-9 w-full rounded-md border bg-background px-3 font-mono" /></label>
             </>
           )}
           {error && <p role="alert" className="whitespace-pre-wrap text-destructive">{error}</p>}
@@ -375,10 +379,10 @@ export function FavouriteFolders({ folders, current, onOpen, onToggle, disabled 
   const starred = folders.includes(current);
   return (
     <div className="mb-3 flex flex-wrap items-center gap-1 text-xs">
-      <button type="button" disabled={disabled || !current} onClick={onToggle} className={cn("inline-flex items-center gap-1 rounded-md border px-2 py-1", starred ? "border-amber-400 bg-amber-400/10 text-amber-700 dark:text-amber-300" : "text-muted-foreground hover:bg-muted")} title={starred ? localize("取消收藏当前文件夹", "Remove this folder from favourites") : localize("收藏当前文件夹", "Add this folder to favourites")}>
+      <PlainButton type="button" disabled={disabled || !current} onClick={onToggle} className={cn("inline-flex items-center gap-1 rounded-md border px-2 py-1", starred ? "border-amber-400 bg-amber-400/10 text-amber-700 dark:text-amber-300" : "text-muted-foreground hover:bg-muted")} title={starred ? localize("取消收藏当前文件夹", "Remove this folder from favourites") : localize("收藏当前文件夹", "Add this folder to favourites")}>
         <Star className={cn("h-3.5 w-3.5", starred && "fill-current")} />{starred ? localize("已收藏", "Starred") : localize("收藏", "Star")}
-      </button>
-      {folders.map((folder) => <button key={folder} type="button" disabled={disabled} onClick={() => onOpen(folder)} title={folder} className={cn("max-w-48 truncate rounded-md border px-2 py-1 font-mono", folder === current ? "border-primary bg-primary/10" : "text-muted-foreground hover:bg-muted")}>{folderLabel(folder)}</button>)}
+      </PlainButton>
+      {folders.map((folder) => <PlainButton key={folder} type="button" disabled={disabled} onClick={() => onOpen(folder)} title={folder} className={cn("max-w-48 truncate rounded-md border px-2 py-1 font-mono", folder === current ? "border-primary bg-primary/10" : "text-muted-foreground hover:bg-muted")}>{folderLabel(folder)}</PlainButton>)}
     </div>
   );
 }

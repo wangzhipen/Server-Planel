@@ -6,6 +6,8 @@ import { localize } from "@/i18n";
 import { WorkbenchVisibilityProvider } from "@/layouts/workbench-context";
 import { useNativeEvent } from "@/desktop/native";
 import { cn } from "@/lib/utils";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
 
 const TerminalPage = lazy(() => import("@/pages/terminal-page").then((module) => ({ default: module.TerminalPage })));
 
@@ -67,11 +69,11 @@ export function DropTerminal() {
     >
       <div className="flex h-9 shrink-0 items-center gap-2 border-b px-3 text-xs">
         <TerminalSquare className="h-4 w-4 text-primary" />
-        <select aria-label={localize("主机", "Host")} value={chosen} onChange={(event) => pick(event.target.value)} className="h-7 rounded-md border bg-background px-2">
+        <Select aria-label={localize("主机", "Host")} value={chosen} onChange={(event) => pick(event.target.value)} className="w-auto h-7 rounded-md border bg-background px-2">
           {list.map((host) => <option key={host.id} value={host.id}>{host.name || host.address}</option>)}
-        </select>
+        </Select>
         <span className="text-muted-foreground">{localize("F12 收起，会话保持连接", "F12 hides it; sessions stay connected")}</span>
-        <button type="button" className="ml-auto inline-flex h-7 items-center gap-1 rounded-md px-2 hover:bg-muted" onClick={() => setOpen(false)}><ChevronUp className="h-4 w-4" />{localize("收起", "Hide")}</button>
+        <PlainButton type="button" className="ml-auto inline-flex h-7 items-center gap-1 rounded-md px-2 hover:bg-muted" onClick={() => setOpen(false)}><ChevronUp className="h-4 w-4" />{localize("收起", "Hide")}</PlainButton>
       </div>
       <div className="min-h-0 flex-1 overflow-hidden p-2">
         {chosen ? (

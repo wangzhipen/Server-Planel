@@ -6,6 +6,7 @@ import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n } from "@/i18n";
 import { formatTimestamp } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
+import { Select } from "@/components/ui/select";
 
 export type AssetChange = {
   id: string;
@@ -108,10 +109,10 @@ export function HostAssetChanges({ hostId }: { hostId: string }) {
         emptyTitle={tx("还没有检测到变更", "No changes detected yet")}
         emptyHint={tx("Agent 首次上报作为基线；之后系统、硬件、网络或软件有变化会出现在这里。", "The Agent's first report is the baseline; later changes to the system, hardware, network or software appear here.")}
         toolbar={
-          <select aria-label={tx("分类", "Category")} value={category} onChange={(event) => setCategory(event.target.value)} className="h-9 rounded-md border border-input bg-card px-2 text-sm">
+          <Select aria-label={tx("分类", "Category")} value={category} onChange={(event) => setCategory(event.target.value)} className="w-auto h-9 rounded-md border border-input bg-card px-2 text-sm">
             <option value="">{tx("全部分类", "All categories")}</option>
             {CATEGORIES.filter((item) => present.has(item)).map((item) => <option key={item} value={item}>{categoryLabel(item, tx)}</option>)}
-          </select>
+          </Select>
         }
       />
     </div>

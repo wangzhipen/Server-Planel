@@ -5,6 +5,7 @@ import { useI18n } from "@/i18n";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { cn } from "@/lib/utils";
 import { daysLeft, trafficPercent, type HostItem } from "./dashboard-host-card";
+import { PlainButton } from "@/components/ui/plain-button";
 
 export type AttentionSummary = { count: number; worst?: { title: string; path: string; tone: "danger" | "warning" } };
 type Row = { key: string; tone: "danger" | "warning"; icon: typeof Radar; title: string; detail: string; path: string };
@@ -103,16 +104,16 @@ export function DashboardAttention({ onNavigate, onSummary }: { onNavigate: (pat
           const Icon = row.icon;
           return (
             <li key={row.key}>
-              <button type="button" onClick={() => onNavigate(row.path)} className="group flex w-full items-center gap-3 py-2.5 text-left">
+              <PlainButton type="button" onClick={() => onNavigate(row.path)} className="group flex w-full items-center gap-3 py-2.5 text-left">
                 <span className={cn("grid h-8 w-8 shrink-0 place-items-center rounded-lg", row.tone === "danger" ? "bg-destructive/10 text-destructive" : "bg-warning/10 text-warning")}><Icon className="h-4 w-4" /></span>
                 <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium group-hover:text-primary">{row.title}</span>{row.detail && <span className="block truncate text-xs text-muted-foreground">{row.detail}</span>}</span>
                 <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
-              </button>
+              </PlainButton>
             </li>
           );
         })}
       </ul>
-      {rows.length > VISIBLE_ROWS && <button type="button" className="pt-2 text-xs text-primary hover:underline" onClick={() => setShowAll((value) => !value)}>{showAll ? tx("收起", "Show fewer") : tx("还有 {n} 项", "{n} more", { n: rows.length - VISIBLE_ROWS })}</button>}
+      {rows.length > VISIBLE_ROWS && <PlainButton type="button" className="pt-2 text-xs text-primary hover:underline" onClick={() => setShowAll((value) => !value)}>{showAll ? tx("收起", "Show fewer") : tx("还有 {n} 项", "{n} more", { n: rows.length - VISIBLE_ROWS })}</PlainButton>}
     </section>
   );
 }

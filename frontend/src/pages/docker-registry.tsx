@@ -9,6 +9,8 @@ import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
 import { dockerFailure } from "@/pages/docker-failures";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 
 /** Commonly used public Docker Hub mirrors reachable from mainland China. Availability changes over time; every entry is editable. */
 export const MIRROR_PRESETS = [
@@ -151,7 +153,7 @@ export function DockerRegistryPanel({ hostId, enabled, onChanged }: { hostId: st
           </div>
           {state?.note ? <p className="text-xs text-amber-700 dark:text-amber-300">{state.note}</p> : null}
           {error ? <p className="text-xs text-red-600 dark:text-red-400">{error}</p> : null}
-          <textarea aria-label={tx("镜像加速地址", "Mirror URLs")} value={draft} onChange={(event) => setDraft(event.target.value)} rows={5} placeholder={"https://docker.m.daocloud.io\nhttps://docker.1ms.run"} className="w-full rounded-md border bg-background p-3 font-mono text-xs outline-none focus:ring-2 focus:ring-ring" disabled={!enabled} />
+          <Textarea aria-label={tx("镜像加速地址", "Mirror URLs")} value={draft} onChange={(event) => setDraft(event.target.value)} rows={5} placeholder={"https://docker.m.daocloud.io\nhttps://docker.1ms.run"} className="w-full rounded-md border bg-background p-3 font-mono text-xs outline-none focus:ring-2 focus:ring-ring" disabled={!enabled} />
           <div className="flex flex-wrap gap-1">
             {MIRROR_PRESETS.map((preset) => <Button key={preset} size="sm" variant="outline" disabled={!enabled || draftMirrors.includes(preset)} onClick={() => setDraft((value) => parseMirrorList(`${value}\n${preset}`).join("\n"))}>+ {preset.replace("https://", "")}</Button>)}
           </div>
@@ -164,7 +166,7 @@ export function DockerRegistryPanel({ hostId, enabled, onChanged }: { hostId: st
         </div>
         <div className="space-y-3">
           <label className="block space-y-1 text-sm"><span className="text-muted-foreground">{tx("镜像名称", "Image reference")}</span>
-            <input className={inputClass} value={imageRef} onChange={(event) => setImageRef(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void pull(); }} placeholder="nginx:1.25-alpine / redis:7 / ghcr.io/org/app:1.0" disabled={!enabled} />
+            <Input className={inputClass} value={imageRef} onChange={(event) => setImageRef(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void pull(); }} placeholder="nginx:1.25-alpine / redis:7 / ghcr.io/org/app:1.0" disabled={!enabled} />
           </label>
           <Button onClick={() => void pull()} disabled={!enabled || Boolean(busy) || !imageRef.trim()} loading={busy === "pull"}><CloudDownload className="h-4 w-4" />{tx("拉取镜像", "Pull image")}</Button>
           {pullLog ? <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-md bg-muted p-3 text-xs">{pullLog}</pre> : null}

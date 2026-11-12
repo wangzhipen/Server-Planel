@@ -3,6 +3,7 @@ import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { PlainButton } from "@/components/ui/plain-button";
 
 /* The overview's key numbers (administrators): site availability, backups,
    the certificate that expires first, the security score, and the health
@@ -70,11 +71,11 @@ export function DashboardMetrics({ isAdmin, onNavigate }: { isAdmin: boolean; on
   return (
     <section aria-label={tx("关键指标", "Key numbers")} className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))]">
       {tiles.map((tile) => (
-        <button key={tile.key} type="button" onClick={() => onNavigate(tile.path)} className="min-w-0 rounded-xl border bg-card px-3.5 py-2.5 text-left shadow-elev1 transition-colors hover:border-primary/40">
+        <PlainButton key={tile.key} type="button" onClick={() => onNavigate(tile.path)} className="min-w-0 rounded-xl border bg-card px-3.5 py-2.5 text-left shadow-elev1 transition-colors hover:border-primary/40">
           <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><tile.icon className="h-3.5 w-3.5" />{tile.label}</span>
           <span className={cn("num mt-0.5 block text-lg font-semibold", tone(tile.tone))}>{tile.value}</span>
           <span className="block truncate text-xs text-muted-foreground" title={tile.detail}>{tile.detail || " "}</span>
-        </button>
+        </PlainButton>
       ))}
       <div className="min-w-0 rounded-xl border bg-card px-3.5 py-2.5 shadow-elev1">
         <span className="block text-xs text-muted-foreground">{tx("健康分趋势（{n} 天）", "Health score ({n} days)", { n: history.length })}</span>

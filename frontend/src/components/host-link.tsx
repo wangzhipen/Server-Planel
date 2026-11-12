@@ -9,6 +9,7 @@ import { openContextMenu } from "@/lib/context-menu";
 import { hostMenuItems, startHostDrag } from "@/lib/entity-menus";
 import { formatTimestamp } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
+import { PlainButton } from "@/components/ui/plain-button";
 
 /* A host named anywhere in the panel: a link to its page, and on hover a
    small card with its state, address and load, plus terminal, files and
@@ -50,7 +51,7 @@ export function HostLink({ hostId, name, className, children }: { hostId: string
   };
   return (
     <>
-      <button
+      <PlainButton
         ref={trigger}
         type="button"
         className={cn("inline max-w-full truncate rounded-sm text-left underline-offset-2 hover:text-primary hover:underline focus-visible:underline", className)}
@@ -64,7 +65,7 @@ export function HostLink({ hostId, name, className, children }: { hostId: string
         onBlur={hide}
       >
         {children ?? name ?? hostId}
-      </button>
+      </PlainButton>
       {open && anchor && createPortal(<HostCard hostId={hostId} fallbackName={name} anchor={anchor} onEnter={() => window.clearTimeout(timer.current)} onLeave={hide} onPicked={() => setOpen(false)} />, document.body)}
     </>
   );
@@ -99,12 +100,12 @@ function HostCard({ hostId, fallbackName, anchor, onEnter, onLeave, onPicked }: 
               <span className="num w-10 text-right">{value === undefined ? "—" : `${Math.round(value)}%`}</span>
             </div>
           ))}
-          {glance.lastSampleAt ? <p className="text-[11px] text-muted-foreground">{tx("采样于 {t}", "Sampled {t}", { t: formatTimestamp(glance.lastSampleAt) })}</p> : null}
+          {glance.lastSampleAt ? <p className="text-micro text-muted-foreground">{tx("采样于 {t}", "Sampled {t}", { t: formatTimestamp(glance.lastSampleAt) })}</p> : null}
         </div>
       ) : !overview.loading ? <p className="mt-2 text-xs text-muted-foreground">{tx("没有这台主机的监控数据", "No monitoring data for this host")}</p> : null}
       <div className="mt-2 grid grid-cols-4 gap-1 border-t pt-2">
         {([["overview", Server, tx("详情", "Details")], ["terminal", SquareTerminal, tx("终端", "Terminal")], ["files", FolderOpen, tx("文件", "Files")], ["monitoring", Gauge, tx("监控", "Monitor")]] as const).map(([page, Icon, label]) => (
-          <button key={page} type="button" onClick={() => go(page)} className="flex flex-col items-center gap-0.5 rounded-md py-1 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"><Icon className="h-3.5 w-3.5" />{label}</button>
+          <PlainButton key={page} type="button" onClick={() => go(page)} className="flex flex-col items-center gap-0.5 rounded-md py-1 text-micro text-muted-foreground hover:bg-accent hover:text-foreground"><Icon className="h-3.5 w-3.5" />{label}</PlainButton>
         ))}
       </div>
     </div>

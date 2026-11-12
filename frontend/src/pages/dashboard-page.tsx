@@ -21,6 +21,8 @@ import { cn } from "@/lib/utils";
 import { useI18n, localize } from "@/i18n";
 import { statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -199,7 +201,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
       <header className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-3">
           <h1 className="!text-lg font-semibold tracking-tight">{greeting()}{localize("，", ", ")}{username}</h1>
-          <p className="text-[13px] text-muted-foreground">
+          <p className="text-body-sm text-muted-foreground">
             {/* No numbers before the first answer: "0 online, all clear" would be a false report. */}
             {!overview.data ? (overview.error ? <span className="text-warning">{localize("暂时没有拿到服务器状态", "Server status is not in yet")}</span> : <span className="inline-block h-4 w-40 animate-pulse rounded bg-muted align-middle" />) : <>
             {localize("{online} 台在线", "{online} online", { online })}
@@ -218,35 +220,35 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
       <MFAReminder onNavigate={onNavigate} />
       <DashboardMetrics isAdmin={canReadProbes} onNavigate={onNavigate} />
       {/* One line, so the servers are on the first screen; the details wait below them. */}
-      <div className="flex min-h-10 flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border bg-card px-3 py-1.5 text-[13px] shadow-elev1">
+      <div className="flex min-h-10 flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border bg-card px-3 py-1.5 text-body-sm shadow-elev1">
         <BriefStatus onClick={showDetails} />
         {!attention ? <span className="h-4 w-48 animate-pulse rounded bg-muted" />
-          : attention.worst ? <button type="button" onClick={() => onNavigate(attention.worst?.path || "/")} className="group flex min-w-0 flex-1 items-center gap-2 text-left">
+          : attention.worst ? <PlainButton type="button" onClick={() => onNavigate(attention.worst?.path || "/")} className="group flex min-w-0 flex-1 items-center gap-2 text-left">
             <span className={cn("h-2 w-2 shrink-0 rounded-full", attention.worst.tone === "danger" ? "bg-destructive" : "bg-warning")} />
             <span className="shrink-0 font-medium">{localize("需要关注 {n} 项", "{n} need attention", { n: attention.count })}</span>
             <span className={cn("min-w-0 truncate group-hover:underline", attention.worst.tone === "danger" ? "text-destructive" : "text-muted-foreground")}>{attention.worst.title}</span>
-          </button>
+          </PlainButton>
           : <span className="flex min-w-0 flex-1 items-center gap-1.5 text-muted-foreground"><CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-success" /><span className="truncate">{localize("没有需要处理的事项", "Nothing needs attention")}</span></span>}
-        <button type="button" onClick={showDetails} className="ml-auto inline-flex shrink-0 items-center gap-0.5 text-primary hover:underline">{localize("详情", "Details")}<ChevronDown className="h-3.5 w-3.5" /></button>
+        <PlainButton type="button" onClick={showDetails} className="ml-auto inline-flex shrink-0 items-center gap-0.5 text-primary hover:underline">{localize("详情", "Details")}<ChevronDown className="h-3.5 w-3.5" /></PlainButton>
       </div>
 
       {operations.error && <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{errorMessage(operations.error, t)}</p>}
 
       <section aria-label={localize("服务器", "Servers")}>
-        <div className="mb-3 flex items-center"><h2 className="!text-base font-semibold">{localize("服务器", "Servers")}</h2><div className="ml-auto flex items-center gap-3">{withoutLines.length > 1 && <button type="button" disabled={measuring.length > 0} className="text-[13px] text-primary hover:underline disabled:text-muted-foreground disabled:no-underline" onClick={setupAllLines}>{measuring.length ? localize("正在测量，还有 {n} 台", "Measuring, {n} left", { n: withoutLines.length }) : localize("为全部主机开启三网", "Turn on carrier lines for all")}</button>}<button type="button" className="text-[13px] text-primary hover:underline" onClick={() => onNavigate("/hosts")}>{localize("管理", "Manage")}</button></div></div>
+        <div className="mb-3 flex items-center"><h2 className="!text-base font-semibold">{localize("服务器", "Servers")}</h2><div className="ml-auto flex items-center gap-3">{withoutLines.length > 1 && <PlainButton type="button" disabled={measuring.length > 0} className="text-body-sm text-primary hover:underline disabled:text-muted-foreground disabled:no-underline" onClick={setupAllLines}>{measuring.length ? localize("正在测量，还有 {n} 台", "Measuring, {n} left", { n: withoutLines.length }) : localize("为全部主机开启三网", "Turn on carrier lines for all")}</PlainButton>}<PlainButton type="button" className="text-body-sm text-primary hover:underline" onClick={() => onNavigate("/hosts")}>{localize("管理", "Manage")}</PlainButton></div></div>
         <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))]">
           {overview.loading && !hostItems.length && [0, 1, 2].map((index) => <div key={index} className="h-44 animate-pulse rounded-xl bg-muted/60" />)}
           {sortedHosts.map((host) => <HostStatusCard key={host.hostId} host={host} lines={linesOf(host)} linesBusy={measuring.includes(host.hostId)} canEdit={canReadProbes} onSetupLines={() => void setupLines(host)} onEditPlan={() => setPlanHostId(host.hostId)} onNavigate={onNavigate} />)}
           {!overview.data && overview.loading && Array.from({ length: 2 }, (_, index) => <div key={index} className="min-h-44 animate-pulse rounded-xl border bg-muted/40" />)}
           {!overview.data && !overview.loading && overview.error && (
-            <button type="button" onClick={refresh} className="grid min-h-24 place-items-center rounded-xl border border-dashed border-warning/50 text-sm text-muted-foreground transition-colors hover:text-foreground">
+            <PlainButton type="button" onClick={refresh} className="grid min-h-24 place-items-center rounded-xl border border-dashed border-warning/50 text-sm text-muted-foreground transition-colors hover:text-foreground">
               <span className="flex flex-col items-center gap-2"><RefreshCw className="h-5 w-5" />{localize("服务器状态加载失败，点此重试", "Could not load server status; click to retry")}</span>
-            </button>
+            </PlainButton>
           )}
           {overview.data && (
-            <button type="button" onClick={() => onNavigate("/hosts")} className="grid min-h-24 place-items-center rounded-xl border border-dashed border-border text-sm text-muted-foreground transition-colors hover:border-primary/50 hover:text-primary">
+            <PlainButton type="button" onClick={() => onNavigate("/hosts")} className="grid min-h-24 place-items-center rounded-xl border border-dashed border-border text-sm text-muted-foreground transition-colors hover:border-primary/50 hover:text-primary">
               <span className="flex flex-col items-center gap-2">{hostItems.length ? <Plus className="h-5 w-5" /> : <Server className="h-6 w-6" />}{hostItems.length ? localize("添加服务器", "Add server") : localize("添加第一台服务器", "Add your first server")}</span>
-            </button>
+            </PlainButton>
           )}
         </div>
       </section>
@@ -255,13 +257,13 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
         <div className="mb-3 flex flex-wrap items-center gap-3">
           <h2 className="!text-base font-semibold">{localize("资源趋势", "Resource trends")}</h2>
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            {onlineHosts.length > 1 && <select aria-label={localize("趋势主机", "Trend host")} value={selectedTrendHost} onChange={(event) => setTrendHost(event.target.value)} className="h-8 max-w-44 rounded-lg border bg-background px-2 text-[13px]">
+            {onlineHosts.length > 1 && <Select aria-label={localize("趋势主机", "Trend host")} value={selectedTrendHost} onChange={(event) => setTrendHost(event.target.value)} className="h-8 max-w-44 rounded-lg border bg-background px-2 text-body-sm">
               {onlineHosts.map((host) => <option key={host.hostId} value={host.hostId}>{host.name || host.address}</option>)}
-            </select>}
+            </Select>}
             <div role="group" aria-label={localize("时间范围", "Time range")} className="flex gap-0.5 rounded-lg bg-muted p-0.5">
-              {RANGES.map((item) => <button key={item.value} type="button" aria-pressed={range === item.value} onClick={() => setRange(item.value)} className={cn("h-7 rounded-md px-2.5 text-xs", range === item.value ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground")}>{tx(item.label, item.en)}</button>)}
+              {RANGES.map((item) => <PlainButton key={item.value} type="button" aria-pressed={range === item.value} onClick={() => setRange(item.value)} className={cn("h-7 rounded-md px-2.5 text-xs", range === item.value ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground")}>{tx(item.label, item.en)}</PlainButton>)}
             </div>
-            {selectedTrendHost && <button type="button" className="text-[13px] text-primary hover:underline" onClick={() => onNavigate(`/hosts/${encodeURIComponent(selectedTrendHost)}/monitoring`)}>{localize("完整看板", "Full board")}</button>}
+            {selectedTrendHost && <PlainButton type="button" className="text-body-sm text-primary hover:underline" onClick={() => onNavigate(`/hosts/${encodeURIComponent(selectedTrendHost)}/monitoring`)}>{localize("完整看板", "Full board")}</PlainButton>}
           </div>
         </div>
         {!overview.data ? <div className="h-[260px] animate-pulse rounded-xl bg-muted/60" /> : !selectedTrendHost ? <div className="grid h-24 place-items-center rounded-xl border border-dashed text-sm text-muted-foreground">{localize("暂无在线服务器", "No server online")}</div> : <TrendPanels hostId={selectedTrendHost} seconds={RANGES.find((item) => item.value === range)?.seconds ?? 86400} />}
@@ -271,7 +273,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
         <DashboardAttention onNavigate={onNavigate} onSummary={setAttention} />
         <BriefCard onNavigate={onNavigate} />
         <Card className="min-w-0 rounded-2xl p-4">
-          <div className="flex items-center"><h2 className="!text-base font-semibold">{localize("最近动态", "Recent activity")}</h2><button type="button" className="ml-auto text-[13px] text-primary hover:underline" onClick={() => onNavigate("/tasks")}>{localize("全部", "All")}</button></div>
+          <div className="flex items-center"><h2 className="!text-base font-semibold">{localize("最近动态", "Recent activity")}</h2><PlainButton type="button" className="ml-auto text-body-sm text-primary hover:underline" onClick={() => onNavigate("/tasks")}>{localize("全部", "All")}</PlainButton></div>
           <ul className="mt-3 divide-y divide-border/60">
             {activity.map((item) => (
               <li key={item.key} className="flex items-start gap-3 py-2.5">

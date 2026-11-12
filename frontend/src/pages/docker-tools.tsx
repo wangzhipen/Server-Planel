@@ -10,6 +10,10 @@ import { errorMessage } from "@/errors";
 import { localize, useI18n } from "@/i18n";
 import { formatBytes, formatTimestamp } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
 
 const base = (hostId: string) => `/api/v8/hosts/${encodeURIComponent(hostId)}/docker`;
 
@@ -84,7 +88,7 @@ export function DockerVolumesCard({ hostId, ready, confirm }: { hostId: string; 
       </CardHeader>
       <CardContent className="space-y-3">
         <form className="flex flex-wrap gap-2" onSubmit={(event) => { event.preventDefault(); void create(); }}>
-          <input aria-label={localize("新卷名称", "New volume name")} value={name} onChange={(event) => setName(event.target.value)} placeholder="app-data" className="h-9 w-56 rounded-md border bg-background px-3 text-sm" />
+          <Input aria-label={localize("新卷名称", "New volume name")} value={name} onChange={(event) => setName(event.target.value)} placeholder="app-data" className="h-9 w-56 rounded-md border bg-background px-3 text-sm" />
           <Button type="submit" size="sm" variant="outline" loading={working === "create"} disabled={!ready || !name.trim() || Boolean(working)}><Plus className="h-4 w-4" />{localize("新建卷", "New volume")}</Button>
         </form>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
@@ -98,7 +102,7 @@ export function DockerVolumesCard({ hostId, ready, confirm }: { hostId: string; 
                     <td className="max-w-56 truncate py-1.5 pr-3 font-mono text-xs" title={volume.name}>{volume.name}{volume.driver !== "local" && <Badge variant="secondary" className="ml-1">{volume.driver}</Badge>}</td>
                     <td className="pr-3 text-muted-foreground">{volume.size || "—"}</td>
                     <td className="pr-3">{volume.usedBy.length ? volume.usedBy.join(", ") : <span className="text-muted-foreground">{localize("未使用", "Unused")}</span>}</td>
-                    <td className="max-w-64 truncate pr-3 font-mono text-xs text-muted-foreground" title={volume.mountpoint}>{volume.mountpoint ? <button type="button" className="hover:text-foreground hover:underline" onClick={() => openHostFolder(hostId, volume.mountpoint)}>{volume.mountpoint}</button> : "—"}</td>
+                    <td className="max-w-64 truncate pr-3 font-mono text-xs text-muted-foreground" title={volume.mountpoint}>{volume.mountpoint ? <PlainButton type="button" className="hover:text-foreground hover:underline" onClick={() => openHostFolder(hostId, volume.mountpoint)}>{volume.mountpoint}</PlainButton> : "—"}</td>
                     <td className="text-right"><Button size="sm" variant="ghost" disabled={Boolean(working) || volume.usedBy.length > 0} title={volume.usedBy.length ? localize("先删除使用它的容器", "Remove the containers using it first") : undefined} loading={working === volume.name} onClick={() => void remove(volume)}><Trash2 className="h-4 w-4" /></Button></td>
                   </tr>
                 ))}
@@ -172,11 +176,11 @@ export function DockerCleanupDialog({ hostId, open, onOpenChange, onDone }: { ho
               <div className="space-y-2">
                 {KINDS.map((kind) => (
                   <label key={kind.id} className="flex items-start gap-2">
-                    <input type="checkbox" className="mt-1" checked={kinds.includes(kind.id)} onChange={(event) => setKinds((value) => event.target.checked ? [...value, kind.id] : value.filter((item) => item !== kind.id))} />
+                    <Checkbox className="mt-1" checked={kinds.includes(kind.id)} onChange={(event) => setKinds((value) => event.target.checked ? [...value, kind.id] : value.filter((item) => item !== kind.id))} />
                     <span>{kind.label()}{kind.id in counts && <span className="text-muted-foreground"> · {counts[kind.id]}</span>}</span>
                   </label>
                 ))}
-                {kinds.includes("images") && <label className="ml-6 flex items-center gap-2 text-xs"><input type="checkbox" checked={allImages} onChange={(event) => setAllImages(event.target.checked)} />{localize("同时删除所有没有容器使用的镜像（下次创建要重新拉取）", "Also delete every image no container uses (they are pulled again when needed)")}</label>}
+                {kinds.includes("images") && <label className="ml-6 flex items-center gap-2 text-xs"><Checkbox checked={allImages} onChange={(event) => setAllImages(event.target.checked)} />{localize("同时删除所有没有容器使用的镜像（下次创建要重新拉取）", "Also delete every image no container uses (they are pulled again when needed)")}</label>}
               </div>
               {kinds.includes("containers") && preview.containers.length > 0 && <details><summary className="cursor-pointer text-xs text-muted-foreground">{localize("将删除的容器", "Containers to delete")}</summary><ul className="mt-1 space-y-0.5 text-xs">{preview.containers.map((item) => <li key={item.id} className="font-mono">{item.name} <span className="text-muted-foreground">· {item.status}</span></li>)}</ul></details>}
               {kinds.includes("volumes") && preview.volumes.length > 0 && <details open><summary className="cursor-pointer text-xs text-destructive">{localize("将删除的卷（其中数据不能恢复）", "Volumes to delete (their data cannot be recovered)")}</summary><ul className="mt-1 space-y-0.5 font-mono text-xs">{preview.volumes.map((item) => <li key={item.id} className="truncate">{item.name}</li>)}</ul></details>}
@@ -235,8 +239,8 @@ export function DockerEventsCard({ hostId, ready }: { hostId: string; ready: boo
             <CardDescription>{localize("最近 24 小时 Docker 引擎发生的事：容器启停、退出码、OOM、镜像拉取、网络连接等。", "What the Docker engine did in the last 24 hours: starts, stops, exit codes, OOM kills, pulls, network changes.")}</CardDescription>
           </div>
           <div className="flex items-center gap-2 text-xs">
-            <select aria-label={localize("事件类型", "Event type")} value={filter} onChange={(event) => setFilter(event.target.value)} className="h-8 rounded-md border bg-background px-2"><option value="all">{localize("全部", "All")}</option>{types.map((type) => <option key={type} value={type}>{type}</option>)}</select>
-            <label className="flex items-center gap-1"><input type="checkbox" checked={live} onChange={(event) => setLive(event.target.checked)} />{localize("自动刷新", "Live")}</label>
+            <Select aria-label={localize("事件类型", "Event type")} value={filter} onChange={(event) => setFilter(event.target.value)} className="w-auto h-8 rounded-md border bg-background px-2"><option value="all">{localize("全部", "All")}</option>{types.map((type) => <option key={type} value={type}>{type}</option>)}</Select>
+            <label className="flex items-center gap-1"><Checkbox checked={live} onChange={(event) => setLive(event.target.checked)} />{localize("自动刷新", "Live")}</label>
             <Button size="sm" variant="outline" disabled={!ready} onClick={() => void load(false)}><RefreshCw className="h-4 w-4" /></Button>
           </div>
         </div>
@@ -318,18 +322,18 @@ export function ContainerLimitsDialog({ hostId, container, onClose }: { hostId: 
           {!current && !error ? <Loader2 className="mx-auto h-5 w-5 animate-spin" /> : (
             <>
               <div className="grid grid-cols-2 gap-2">
-                <label className="space-y-1"><span className="text-muted-foreground">{localize("CPU（核）", "CPU (cores)")}</span><input inputMode="decimal" value={cpus} onChange={(event) => setCpus(event.target.value)} placeholder={localize("不限制", "No limit")} className="h-9 w-full rounded-md border bg-background px-3" /></label>
-                <label className="space-y-1"><span className="text-muted-foreground">{localize("内存（MiB）", "Memory (MiB)")}</span><input inputMode="numeric" value={memory} onChange={(event) => setMemory(event.target.value)} placeholder={localize("不限制", "No limit")} className="h-9 w-full rounded-md border bg-background px-3" /></label>
+                <label className="space-y-1"><span className="text-muted-foreground">{localize("CPU（核）", "CPU (cores)")}</span><Input inputMode="decimal" value={cpus} onChange={(event) => setCpus(event.target.value)} placeholder={localize("不限制", "No limit")} className="h-9 w-full rounded-md border bg-background px-3" /></label>
+                <label className="space-y-1"><span className="text-muted-foreground">{localize("内存（MiB）", "Memory (MiB)")}</span><Input inputMode="numeric" value={memory} onChange={(event) => setMemory(event.target.value)} placeholder={localize("不限制", "No limit")} className="h-9 w-full rounded-md border bg-background px-3" /></label>
               </div>
               <label className="block space-y-1"><span className="text-muted-foreground">{localize("重启策略", "Restart policy")}</span>
-                <select value={policy} onChange={(event) => setPolicy(event.target.value)} className="h-9 w-full rounded-md border bg-background px-2">
+                <Select value={policy} onChange={(event) => setPolicy(event.target.value)} className="h-9 w-full rounded-md border bg-background px-2">
                   <option value="no">{localize("不自动重启（no）", "Never (no)")}</option>
                   <option value="always">{localize("总是重启（always）", "Always")}</option>
                   <option value="unless-stopped">{localize("除非手动停止（unless-stopped）", "Unless stopped")}</option>
                   <option value="on-failure">{localize("出错时重启（on-failure）", "On failure")}</option>
-                </select>
+                </Select>
               </label>
-              {policy === "on-failure" && <label className="block space-y-1"><span className="text-muted-foreground">{localize("最多重试次数（0 为不限）", "Max retries (0 = unlimited)")}</span><input inputMode="numeric" value={retries} onChange={(event) => setRetries(event.target.value)} className="h-9 w-32 rounded-md border bg-background px-3" /></label>}
+              {policy === "on-failure" && <label className="block space-y-1"><span className="text-muted-foreground">{localize("最多重试次数（0 为不限）", "Max retries (0 = unlimited)")}</span><Input inputMode="numeric" value={retries} onChange={(event) => setRetries(event.target.value)} className="h-9 w-32 rounded-md border bg-background px-3" /></label>}
               <p className="text-xs text-muted-foreground">{localize("内存会同时把 swap 上限设为两倍。", "Memory also sets the swap limit to twice the value.")}</p>
             </>
           )}
@@ -406,7 +410,7 @@ export function ContainerFilesDialog({ hostId, container, onClose }: { hostId: s
         </DialogHeader>
         <form className="flex gap-2" onSubmit={(event) => { event.preventDefault(); void list(draft); }}>
           <Button type="button" size="sm" variant="outline" disabled={dir === "/"} onClick={() => void list(parent)}><ArrowLeft className="h-4 w-4" /></Button>
-          <input aria-label={localize("容器内路径", "Path in the container")} value={draft} onChange={(event) => setDraft(event.target.value)} className="h-9 min-w-0 flex-1 rounded-md border bg-background px-3 font-mono text-sm" />
+          <Input aria-label={localize("容器内路径", "Path in the container")} value={draft} onChange={(event) => setDraft(event.target.value)} className="h-9 min-w-0 flex-1 rounded-md border bg-background px-3 font-mono text-sm" />
           <Button type="submit" size="sm" variant="outline">{localize("前往", "Go")}</Button>
           <Button type="button" size="sm" variant="outline" disabled={Boolean(busy) || dir === "/"} loading={busy === dir} onClick={() => void copyOut(dir)} title={localize("把当前文件夹复制到主机", "Copy this folder to the host")}><Copy className="h-4 w-4" />{localize("复制到主机", "Copy to host")}</Button>
         </form>
@@ -423,11 +427,11 @@ export function ContainerFilesDialog({ hostId, container, onClose }: { hostId: s
                 {entries.map((entry) => (
                   <tr key={entry.path} className="hover:bg-muted/50">
                     <td className="py-1 pl-3">
-                      <button type="button" disabled={Boolean(busy)} className="flex min-w-0 items-center gap-2 text-left" onClick={() => entry.dir ? void list(entry.path) : void view(entry)}>
+                      <PlainButton type="button" disabled={Boolean(busy)} className="flex min-w-0 items-center gap-2 text-left" onClick={() => entry.dir ? void list(entry.path) : void view(entry)}>
                         {entry.dir ? <Folder className="h-4 w-4 shrink-0 text-primary" /> : <File className="h-4 w-4 shrink-0 text-muted-foreground" />}
                         <span className="truncate font-mono text-xs">{entry.name}{entry.link ? <span className="text-muted-foreground"> → {entry.link}</span> : null}</span>
                         {busy === entry.path && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                      </button>
+                      </PlainButton>
                     </td>
                     <td className="whitespace-nowrap px-2 text-right text-xs text-muted-foreground">{entry.dir ? "" : formatBytes(entry.size)}</td>
                     <td className="whitespace-nowrap px-2 font-mono text-xs text-muted-foreground">{entry.mode}</td>
@@ -473,7 +477,7 @@ export function ContainerNetworkDialog({ hostId, container, networks, onClose }:
           <DialogDescription>{localize("把容器接入或移出一个网络，同一网络里的容器可以用名字互相访问。", "Join or leave a network; containers on the same network reach each other by name.")}</DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-2 text-sm">
-          <select aria-label={localize("网络", "Network")} value={network} onChange={(event) => setNetwork(event.target.value)} className="h-9 w-full rounded-md border bg-background px-2">{networks.map((item) => <option key={item.id || item.name} value={item.name}>{item.name}</option>)}</select>
+          <Select aria-label={localize("网络", "Network")} value={network} onChange={(event) => setNetwork(event.target.value)} className="h-9 w-full rounded-md border bg-background px-2">{networks.map((item) => <option key={item.id || item.name} value={item.name}>{item.name}</option>)}</Select>
           {error && <p role="alert" className="text-destructive">{error}</p>}
         </DialogBody>
         <DialogFooter>

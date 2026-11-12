@@ -31,6 +31,12 @@ import "@xterm/xterm/css/xterm.css";
 import { readClipboard, requireSuccess, type RiskPrompt, tmuxSession, type ZmodemRequest } from "@/pages/terminal/terminal-shared";
 import { readScrollback, scrollbackKey, type TabState, touchKeys, writeScrollback } from "@/pages/terminal/terminal-tabs";
 import { type SessionHandle, TerminalSession } from "@/pages/terminal/terminal-session";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
+import { Slider } from "@/components/ui/slider";
+import { Textarea } from "@/components/ui/textarea";
 
 let tabSeed = 0;
 
@@ -367,7 +373,7 @@ export function TerminalPage({
             <div className="space-y-3 text-sm">
               <label className="block space-y-1">
                 <span className="text-xs text-muted-foreground">{zmodem.kind === "upload" ? tx("上传到目录", "Upload into") : tx("相对路径所在目录", "Directory for relative names")}</span>
-                <input className="h-9 w-full rounded-md border bg-background px-3 font-mono text-sm" value={zmodem.dir} placeholder={tx("例如 /root（终端没有报告当前目录）", "e.g. /root (the shell did not report its directory)")} onChange={(event) => setZmodem({ ...zmodem, dir: event.target.value })} />
+                <Input className="h-9 w-full rounded-md border bg-background px-3 font-mono text-sm" value={zmodem.dir} placeholder={tx("例如 /root（终端没有报告当前目录）", "e.g. /root (the shell did not report its directory)")} onChange={(event) => setZmodem({ ...zmodem, dir: event.target.value })} />
               </label>
               {zmodem.files && (
                 <ul className="max-h-40 space-y-1 overflow-auto">
@@ -404,10 +410,10 @@ export function TerminalPage({
           </div>
           <PageBarActions>
             {!preferredHostId && (
-              <select aria-label={t("common.selectHost")} value={hostId} onChange={(event) => setSelectedHostId(event.target.value)} className="h-10 rounded-md border bg-background px-3 text-sm">
+              <Select aria-label={t("common.selectHost")} value={hostId} onChange={(event) => setSelectedHostId(event.target.value)} className="w-auto h-10 rounded-md border bg-background px-3 text-sm">
                 <option value="">{t("common.selectHost")}</option>
                 {hosts.data?.hosts.map((item) => <option key={item.id} value={item.id}>{item.name || item.address}</option>)}
-              </select>
+              </Select>
             )}
           </PageBarActions>
         </div>
@@ -421,22 +427,22 @@ export function TerminalPage({
               const tabName = tab.hostId && isLocalShell(tab.hostId) ? `${tx("本机", "Local")} ${localShellName(tab.hostId)}` : tabHost?.name || tabHost?.address || tx("终端", "Terminal");
               return (
                 <div key={tab.id} className={`group flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-1 text-xs ${tab.id === activeTab ? "border-primary/40 bg-background shadow-sm" : panes?.includes(tab.id) ? "border-border bg-background/60" : "border-transparent text-muted-foreground hover:bg-background/60"}`}>
-                  <button type="button" className="flex items-center gap-1.5" onClick={() => selectTab(tab.id)}>
+                  <PlainButton type="button" className="flex items-center gap-1.5" onClick={() => selectTab(tab.id)}>
                     {tab.connecting ? <Loader2 className="h-3 w-3 animate-spin" /> : <span className={`h-1.5 w-1.5 rounded-full ${tab.connected ? "bg-emerald-500" : "bg-slate-400"}`} />}
                     <TerminalSquare className="h-3.5 w-3.5" />
                     <span>{tabName} #{tab.title}</span>
-                  </button>
-                  <button type="button" aria-label={tx("关闭标签", "Close tab")} className="rounded p-0.5 opacity-60 hover:bg-muted hover:opacity-100" onClick={() => closeTab(tab.id)}><X className="h-3 w-3" /></button>
+                  </PlainButton>
+                  <PlainButton type="button" aria-label={tx("关闭标签", "Close tab")} className="rounded p-0.5 opacity-60 hover:bg-muted hover:opacity-100" onClick={() => closeTab(tab.id)}><X className="h-3 w-3" /></PlainButton>
                 </div>
               );
             })}
             <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0" onClick={() => addTab()} disabled={!ready} title={tx("新建终端标签", "New terminal tab")} aria-label={tx("新建终端标签", "New terminal tab")}><Plus className="h-3.5 w-3.5" /></Button>
             {(otherHosts.length > 0 || localShells.length > 0) && (
-              <select aria-label={tx("在其他主机或本机打开终端", "Open a terminal on another host or this computer")} title={tx("在其他主机或本机打开终端（可分屏、广播输入）", "Open a terminal on another host or on this computer (for split view and broadcast)")} value="" onChange={(event) => { if (event.target.value) addTab(event.target.value); }} className="h-7 w-7 shrink-0 cursor-pointer appearance-none rounded-md bg-transparent text-center text-xs text-muted-foreground hover:bg-background/60">
+              <Select aria-label={tx("在其他主机或本机打开终端", "Open a terminal on another host or this computer")} title={tx("在其他主机或本机打开终端（可分屏、广播输入）", "Open a terminal on another host or on this computer (for split view and broadcast)")} value="" onChange={(event) => { if (event.target.value) addTab(event.target.value); }} className="h-7 w-7 shrink-0 cursor-pointer appearance-none rounded-md bg-transparent text-center text-xs text-muted-foreground hover:bg-background/60">
                 <option value="">⊕</option>
                 {otherHosts.length > 0 && <optgroup label={tx("其他主机", "Other hosts")}>{otherHosts.map((item) => <option key={item.id} value={item.id}>{item.name || item.address}</option>)}</optgroup>}
                 {localShells.length > 0 && <optgroup label={tx("本机终端", "This computer")}>{localShells.map((kind) => <option key={kind} value={LOCAL_SHELL_PREFIX + kind}>{localShellName(LOCAL_SHELL_PREFIX + kind)}</option>)}</optgroup>}
-              </select>
+              </Select>
             )}
           </div>
           <div className="flex flex-wrap items-center gap-0.5">
@@ -455,7 +461,7 @@ export function TerminalPage({
             <Button size="icon" variant={snippetsOpen ? "secondary" : "ghost"} className={iconButton} onClick={() => setSnippetsOpen((value) => !value)} title={tx("快捷命令", "Snippets")} aria-label={tx("快捷命令", "Snippets")}><Zap className="h-4 w-4" /></Button>
             <span className="mx-1 h-5 w-px bg-border" />
             <Button size="icon" variant="ghost" className={iconButton} onClick={() => setFont(-1)} title={tx("缩小字号", "Smaller font")} aria-label={tx("缩小字号", "Smaller font")}><Minus className="h-4 w-4" /></Button>
-            <button type="button" className="min-w-8 rounded px-1 text-center text-xs tabular-nums text-muted-foreground hover:bg-muted" onClick={() => setPrefs((value) => ({ ...value, fontSize: 13 }))} title={tx("恢复默认字号", "Reset font size")}>{prefs.fontSize}px</button>
+            <PlainButton type="button" className="min-w-8 rounded px-1 text-center text-xs tabular-nums text-muted-foreground hover:bg-muted" onClick={() => setPrefs((value) => ({ ...value, fontSize: 13 }))} title={tx("恢复默认字号", "Reset font size")}>{prefs.fontSize}px</PlainButton>
             <Button size="icon" variant="ghost" className={iconButton} onClick={() => setFont(1)} title={tx("放大字号", "Larger font")} aria-label={tx("放大字号", "Larger font")}><Plus className="h-4 w-4" /></Button>
             <span className="mx-1 h-5 w-px bg-border" />
             <Button size="icon" variant="ghost" className={iconButton} onClick={() => current?.clear()} title={tx("清屏", "Clear")} aria-label={tx("清屏", "Clear")}><Eraser className="h-4 w-4" /></Button>
@@ -471,7 +477,7 @@ export function TerminalPage({
         {searchOpen && (
           <div className="flex items-center gap-2 border-b px-3 py-1.5">
             <Search className="h-3.5 w-3.5 text-muted-foreground" />
-            <input autoFocus value={searchTerm} onChange={(event) => setSearchTerm(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") runSearch(!event.shiftKey); if (event.key === "Escape") { setSearchOpen(false); current?.clearSearch(); } }} placeholder={tx("在输出中搜索（Enter 下一个，Shift+Enter 上一个）", "Search output (Enter next, Shift+Enter previous)")} className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-xs" />
+            <Input autoFocus value={searchTerm} onChange={(event) => setSearchTerm(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") runSearch(!event.shiftKey); if (event.key === "Escape") { setSearchOpen(false); current?.clearSearch(); } }} placeholder={tx("在输出中搜索（Enter 下一个，Shift+Enter 上一个）", "Search output (Enter next, Shift+Enter previous)")} className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-xs" />
             <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => runSearch(false)} aria-label={tx("上一个", "Previous")}><ArrowUp className="h-3.5 w-3.5" /></Button>
             <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => runSearch(true)} aria-label={tx("下一个", "Next")}><ArrowDown className="h-3.5 w-3.5" /></Button>
             <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => { setSearchOpen(false); current?.clearSearch(); }} aria-label={tx("关闭搜索", "Close search")}><X className="h-3.5 w-3.5" /></Button>
@@ -479,19 +485,19 @@ export function TerminalPage({
         )}
         {settingsOpen && (
           <div className="grid gap-3 border-b px-3 py-2.5 text-xs sm:grid-cols-4">
-            <label className="space-y-1"><span className="text-muted-foreground">{tx("配色主题", "Theme")}</span><select value={prefs.theme} onChange={(event) => setPrefs((value) => ({ ...value, theme: event.target.value }))} className="h-8 w-full rounded-md border bg-background px-2">{Object.entries(terminalThemes).map(([key, value]) => <option key={key} value={key}>{tx(value.label[0], value.label[1])}</option>)}</select></label>
-            <label className="space-y-1"><span className="text-muted-foreground">{tx("字号", "Font size")}</span><input type="range" min={9} max={28} value={prefs.fontSize} onChange={(event) => setPrefs((value) => ({ ...value, fontSize: Number(event.target.value) }))} className="w-full" /></label>
-            <label className="flex items-center gap-2 pt-4"><input type="checkbox" checked={prefs.copyOnSelect} onChange={(event) => setPrefs((value) => ({ ...value, copyOnSelect: event.target.checked }))} />{tx("选中即复制", "Copy on select")}</label>
-            <label className="flex items-center gap-2 pt-4"><input type="checkbox" checked={prefs.autoReconnect} onChange={(event) => setPrefs((value) => ({ ...value, autoReconnect: event.target.checked }))} />{tx("断线自动重连", "Auto-reconnect")}</label>
-            <label className="flex items-start gap-2 sm:col-span-2" title={tx("Linux 主机需安装 tmux；同一编号的标签回到同一会话。关闭标签不会结束会话，在终端里输入 exit 结束。桌面客户端本身就会保留会话。", "Linux hosts need tmux; a tab with the same number returns to the same session. Closing a tab keeps the session; type exit to end it. The desktop client keeps its sessions anyway.")}><input type="checkbox" className="mt-0.5" checked={prefs.persistent} onChange={(event) => setPrefs((value) => ({ ...value, persistent: event.target.checked }))} /><span>{tx("持久会话（tmux）：断线或刷新后回到原来的会话", "Persistent sessions (tmux): come back to the same session after a disconnect or reload")}</span></label>
-            <label className="flex items-start gap-2 sm:col-span-2"><input type="checkbox" className="mt-0.5" checked={prefs.confirmRisky} onChange={(event) => setPrefs((value) => ({ ...value, confirmRisky: event.target.checked }))} /><span>{tx("执行高危命令前确认（rm -rf /、mkfs、reboot 等）", "Confirm high-risk commands first (rm -rf /, mkfs, reboot…)")}</span></label>
-            <p className="text-[11px] text-muted-foreground sm:col-span-4">{tx("快捷键：选中文字后 Ctrl+C（或 Ctrl+Shift+C）复制，没有选中时 Ctrl+C 仍是中断；Ctrl+V 粘贴；右键有选中则复制。通过 HTTP 访问时右键无法读取剪贴板，会弹出粘贴框，直接用 Ctrl+V 即可。", "Shortcuts: with a selection Ctrl+C (or Ctrl+Shift+C) copies, without one Ctrl+C still interrupts; Ctrl+V pastes; right-click copies a selection. Over plain HTTP right-click cannot read the clipboard and opens a paste box; just use Ctrl+V.")}</p>
+            <label className="space-y-1"><span className="text-muted-foreground">{tx("配色主题", "Theme")}</span><Select value={prefs.theme} onChange={(event) => setPrefs((value) => ({ ...value, theme: event.target.value }))} className="h-8 w-full rounded-md border bg-background px-2">{Object.entries(terminalThemes).map(([key, value]) => <option key={key} value={key}>{tx(value.label[0], value.label[1])}</option>)}</Select></label>
+            <label className="space-y-1"><span className="text-muted-foreground">{tx("字号", "Font size")}</span><Slider min={9} max={28} value={prefs.fontSize} onChange={(event) => setPrefs((value) => ({ ...value, fontSize: Number(event.target.value) }))} className="w-full" /></label>
+            <label className="flex items-center gap-2 pt-4"><Checkbox checked={prefs.copyOnSelect} onChange={(event) => setPrefs((value) => ({ ...value, copyOnSelect: event.target.checked }))} />{tx("选中即复制", "Copy on select")}</label>
+            <label className="flex items-center gap-2 pt-4"><Checkbox checked={prefs.autoReconnect} onChange={(event) => setPrefs((value) => ({ ...value, autoReconnect: event.target.checked }))} />{tx("断线自动重连", "Auto-reconnect")}</label>
+            <label className="flex items-start gap-2 sm:col-span-2" title={tx("Linux 主机需安装 tmux；同一编号的标签回到同一会话。关闭标签不会结束会话，在终端里输入 exit 结束。桌面客户端本身就会保留会话。", "Linux hosts need tmux; a tab with the same number returns to the same session. Closing a tab keeps the session; type exit to end it. The desktop client keeps its sessions anyway.")}><Checkbox className="mt-0.5" checked={prefs.persistent} onChange={(event) => setPrefs((value) => ({ ...value, persistent: event.target.checked }))} /><span>{tx("持久会话（tmux）：断线或刷新后回到原来的会话", "Persistent sessions (tmux): come back to the same session after a disconnect or reload")}</span></label>
+            <label className="flex items-start gap-2 sm:col-span-2"><Checkbox className="mt-0.5" checked={prefs.confirmRisky} onChange={(event) => setPrefs((value) => ({ ...value, confirmRisky: event.target.checked }))} /><span>{tx("执行高危命令前确认（rm -rf /、mkfs、reboot 等）", "Confirm high-risk commands first (rm -rf /, mkfs, reboot…)")}</span></label>
+            <p className="text-micro text-muted-foreground sm:col-span-4">{tx("快捷键：选中文字后 Ctrl+C（或 Ctrl+Shift+C）复制，没有选中时 Ctrl+C 仍是中断；Ctrl+V 粘贴；右键有选中则复制。通过 HTTP 访问时右键无法读取剪贴板，会弹出粘贴框，直接用 Ctrl+V 即可。", "Shortcuts: with a selection Ctrl+C (or Ctrl+Shift+C) copies, without one Ctrl+C still interrupts; Ctrl+V pastes; right-click copies a selection. Over plain HTTP right-click cannot read the clipboard and opens a paste box; just use Ctrl+V.")}</p>
           </div>
         )}
         {pasteOpen && (
           <div className="space-y-2 border-b px-3 py-2.5 text-xs">
             <p className="text-muted-foreground">{tx("浏览器不允许直接读取剪贴板，请把内容粘贴到下面（Ctrl+V），再点「发送」。", "The browser does not allow reading the clipboard here; paste below (Ctrl+V) and click Send.")}</p>
-            <textarea autoFocus value={pasteText} onChange={(event) => setPasteText(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) sendPaste(); }} rows={3} className="w-full rounded-md border bg-background p-2 font-mono" />
+            <Textarea autoFocus value={pasteText} onChange={(event) => setPasteText(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) sendPaste(); }} rows={3} className="w-full rounded-md border bg-background p-2 font-mono" />
             <div className="flex gap-2"><Button size="sm" onClick={sendPaste} disabled={!pasteText}>{tx("发送到终端", "Send")}</Button><Button size="sm" variant="outline" onClick={() => setPasteOpen(false)}>{t("common.cancel")}</Button></div>
           </div>
         )}
@@ -499,7 +505,7 @@ export function TerminalPage({
           <div className="flex items-center gap-2 border-b bg-amber-500/10 px-3 py-1 text-xs text-amber-700 dark:text-amber-300">
             <Radio className="h-3.5 w-3.5" />
             <span className="min-w-0 flex-1">{tx("广播输入已开启：在当前终端键入的内容会同时发送到其他 {n} 个已连接的终端。", "Broadcast is on: what you type here also goes to the {n} other connected terminals.", { n: tabs.filter((tab) => tab.id !== activeTab && tab.connected).length })}</span>
-            <button type="button" className="rounded px-1.5 hover:bg-amber-500/20" onClick={() => setBroadcast(false)}>{tx("关闭", "Turn off")}</button>
+            <PlainButton type="button" className="rounded px-1.5 hover:bg-amber-500/20" onClick={() => setBroadcast(false)}>{tx("关闭", "Turn off")}</PlainButton>
           </div>
         )}
         <div className="flex min-h-0 flex-1">
@@ -545,9 +551,9 @@ export function TerminalPage({
         {/* Phones have no Esc, Tab, Ctrl or arrow keys: tap them here. The
             buttons never take focus, so the soft keyboard stays open. */}
         <div className="no-scrollbar flex gap-1 overflow-x-auto border-t bg-muted/40 px-2 py-1.5 md:hidden" aria-label={tx("快捷按键", "Special keys")}>
-          {touchKeys.map(([label, sequence]) => <button key={label} type="button" disabled={!connected} onPointerDown={(event) => event.preventDefault()} onClick={() => current?.send(sequence)} className="h-9 min-w-[2.75rem] shrink-0 rounded-lg border bg-card px-2 font-mono text-xs active:bg-primary active:text-primary-foreground disabled:opacity-40">{label}</button>)}
+          {touchKeys.map(([label, sequence]) => <PlainButton key={label} type="button" disabled={!connected} onPointerDown={(event) => event.preventDefault()} onClick={() => current?.send(sequence)} className="h-9 min-w-[2.75rem] shrink-0 rounded-lg border bg-card px-2 font-mono text-xs active:bg-primary active:text-primary-foreground disabled:opacity-40">{label}</PlainButton>)}
         </div>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t bg-muted/30 px-3 py-1 text-[11px] text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t bg-muted/30 px-3 py-1 text-micro text-muted-foreground">
           <Badge data-testid="terminal-connection-status" variant={connected ? "success" : "secondary"}>{activeState?.label || tx("未连接", "Not connected")}</Badge>
           <span>{host?.name || host?.address || "—"}</span>
           <span>{mode === "direct" ? "SSH" : "Agent"}{activeState?.channel ? ` · ${activeState.channel}` : ""}</span>
