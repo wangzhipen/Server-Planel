@@ -66,4 +66,10 @@ describe("DataTable", () => {
     expect(html.match(/host-\d{3}/g)).toHaveLength(30);
     expect(html).not.toContain("max-h-[70vh]");
   });
+  it("gives rows their own attributes without losing the table's", () => {
+    const html = renderToStaticMarkup(<DataTable id="t-props" columns={columns} rows={rows.slice(0, 2)} rowKey={(row) => row.id} rowProps={(row) => ({ draggable: true, "data-host-record": row.id })} />);
+    expect(html.match(/draggable="true"/g)).toHaveLength(2);
+    expect(html).toContain('data-host-record="1"');
+    expect(html.match(/data-row=""/g)).toHaveLength(2);
+  });
 });

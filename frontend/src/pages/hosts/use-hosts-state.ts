@@ -32,7 +32,6 @@ export function useHostsState(props: HostsPageProps) {
   const mutationLock = useRef(false);
   const acceptedCreation = useRef<string | null>(null);
   const pendingSelection = useRef<string | null>(null);
-  const [statusFilter, setStatusFilter] = useState("all");
   const [pendingState, setPendingState] = useState<{ id: string; enabled: boolean } | null>(null);
   const [stateError, setStateError] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
@@ -67,7 +66,6 @@ export function useHostsState(props: HostsPageProps) {
   }, [isAdmin]);
   const hostMeta = useHostMeta();
   const hostProfiles = useHostProfiles();
-  const [groupFilter, setGroupFilter] = useState("all");
   const [metaHost, setMetaHost] = useState<{ id: string; name: string } | null>(null);
   const groupCounts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -397,5 +395,5 @@ export function useHostsState(props: HostsPageProps) {
       toast(t("hosts.agentEnrollmentCopyFailed"));
     }
   }
-  return { onNavigate, t, selectedHostId, setSelectedHostId, toast, draft, setDraft, mutationLock, acceptedCreation, pendingSelection, statusFilter, setStatusFilter, pendingState, setPendingState, stateError, setStateError, importOpen, setImportOpen, refreshHosts, editing, setEditing, formOpen, setFormOpen, pendingDelete, setPendingDelete, testing, setTesting, hostActionBusy, setHostActionBusy, showCredentialForm, setShowCredentialForm, credentialDraft, setCredentialDraft, pendingAgentEnrollmentHostId, setPendingAgentEnrollmentHostId, backupConfig, setBackupConfig, agentEnrollment, setAgentEnrollment, agentEnrollmentError, setAgentEnrollmentError, showAgentEnrollmentToken, setShowAgentEnrollmentToken, session, isAdmin, hostMeta, hostProfiles, groupFilter, setGroupFilter, metaHost, setMetaHost, groupCounts, hosts, credentials, selectedHost, duplicateAddressHosts, capabilities, system, availabilityState, createHost, createCredential, deleteHost, beginEdit, saveHost, changeManagementState, testHost, addConfigBackup, loadAgentEnrollment, issueAgentEnrollmentToken, copyAgentEnrollmentToken };
+  return { onNavigate, t, selectedHostId, setSelectedHostId, toast, draft, setDraft, mutationLock, acceptedCreation, pendingSelection, pendingState, setPendingState, stateError, setStateError, importOpen, setImportOpen, refreshHosts, editing, setEditing, formOpen, setFormOpen, pendingDelete, setPendingDelete, testing, setTesting, hostActionBusy, setHostActionBusy, showCredentialForm, setShowCredentialForm, credentialDraft, setCredentialDraft, pendingAgentEnrollmentHostId, setPendingAgentEnrollmentHostId, backupConfig, setBackupConfig, agentEnrollment, setAgentEnrollment, agentEnrollmentError, setAgentEnrollmentError, showAgentEnrollmentToken, setShowAgentEnrollmentToken, session, isAdmin, hostMeta, hostProfiles, metaHost, setMetaHost, groupCounts, hosts, credentials, selectedHost, duplicateAddressHosts, capabilities, system, availabilityState, createHost, createCredential, deleteHost, beginEdit, saveHost, changeManagementState, testHost, addConfigBackup, loadAgentEnrollment, issueAgentEnrollmentToken, copyAgentEnrollmentToken };
 }

@@ -321,9 +321,6 @@
  "pages/docker-custom-create.tsx": {
   "native-control": 5
  },
- "pages/docker-page.tsx": {
-  "native-control": 12
- },
  "pages/docker-registry.tsx": {
   "native-control": 1
  },

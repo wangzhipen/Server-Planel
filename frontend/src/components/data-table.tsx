@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type HTMLAttributes, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, Columns3, Download, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover } from "@/components/ui/popover";
@@ -83,6 +83,10 @@ export type DataTableProps<T> = {
   /** Makes rows selectable; the bar shows these actions for the selected rows. */
   bulkActions?: (selected: T[], clear: () => void) => ReactNode;
   onRowClick?: (row: T) => void;
+  /** A right click on a row: the row's context menu. */
+  onRowContextMenu?: (event: ReactMouseEvent, row: T) => void;
+  /** More attributes for a row: drag and drop, data-* hooks. */
+  rowProps?: (row: T) => HTMLAttributes<HTMLTableRowElement> & { [key: `data-${string}`]: string | undefined };
   /** The row whose details are open, highlighted. */
   activeKey?: string;
   rowClassName?: (row: T) => string | undefined;
@@ -121,6 +125,8 @@ export function DataTable<T>({
   actions,
   bulkActions,
   onRowClick,
+  onRowContextMenu,
+  rowProps,
   activeKey,
   rowClassName,
   exportName,
@@ -411,6 +417,7 @@ export function DataTable<T>({
                 const checked = selected.has(key);
                 return (
                   <TableRow
+                    {...rowProps?.(row)}
                     key={key}
                     tabIndex={onRowClick ? 0 : undefined}
                     aria-selected={bulkActions ? checked : undefined}
@@ -425,6 +432,7 @@ export function DataTable<T>({
                       onRowClick(row);
                     } : undefined}
                     onKeyDown={(event) => rowKeyDown(event, row)}
+                    onContextMenu={onRowContextMenu ? (event) => onRowContextMenu(event, row) : undefined}
                   >
                     {bulkActions && (
                       <TableCell className="w-10 px-3">
