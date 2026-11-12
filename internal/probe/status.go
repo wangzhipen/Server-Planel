@@ -21,13 +21,16 @@ import (
 // state, availability, 90 days of daily bars and recent incidents. It is
 // reached by an unguessable token and shows the targets only when asked.
 type StatusPage struct {
-	ID          string    `json:"id"`
-	Token       string    `json:"token"`
-	Title       string    `json:"title"`
-	Description string    `json:"description,omitempty"`
-	Checks      []string  `json:"checks"`
-	ShowTargets bool      `json:"showTargets"`
-	Enabled     bool      `json:"enabled"`
+	ID          string   `json:"id"`
+	Token       string   `json:"token"`
+	Title       string   `json:"title"`
+	Description string   `json:"description,omitempty"`
+	Checks      []string `json:"checks"`
+	ShowTargets bool     `json:"showTargets"`
+	Enabled     bool     `json:"enabled"`
+	// Domain is a custom host name that serves this page at its root
+	// (status.example.com), pointed at the panel or a proxy in front of it.
+	Domain string `json:"domain,omitempty"`
 	// Notices are announcements on the page: an incident being worked on,
 	// planned maintenance, or news.
 	Notices   []Notice  `json:"notices,omitempty"`
@@ -208,6 +211,11 @@ func (s *Service) SaveStatusPage(ctx context.Context, page StatusPage, rotate bo
 		checks = append(checks, id)
 	}
 	page.Checks = checks
+	domain, err := s.checkStatusDomain(ctx, page.ID, page.Domain)
+	if err != nil {
+		return StatusPage{}, err
+	}
+	page.Domain = domain
 	now := s.now()
 	var previous []Notice
 	if page.ID != "" {
@@ -242,6 +250,7 @@ func (s *Service) SaveStatusPage(ctx context.Context, page StatusPage, rotate bo
 		return StatusPage{}, err
 	}
 	statusCache.forget()
+	statusDomains.forget()
 	return page, nil
 }
 
@@ -252,6 +261,7 @@ func (s *Service) DeleteStatusPage(ctx context.Context, id string) error {
 	if _, err := s.Store.statusPage(ctx, "id", id); err != nil {
 		return err
 	}
+	statusDomains.forget()
 	statusCache.forget()
 	return s.Store.DeleteStatusPage(ctx, id)
 }
@@ -443,8 +453,10 @@ var statusTemplate = template.Must(template.New("status").Funcs(template.FuncMap
 		}
 		return fmt.Sprintf("%.1f 天", float64(minutes)/1440)
 	},
-	"kindText":   func(kind string) string { return map[string]string{"down": "故障", "slow": "响应变慢"}[kind] },
-	"noticeText": func(level string) string { return map[string]string{"incident": "故障处理中", "maintenance": "计划维护", "info": "公告"}[level] },
+	"kindText": func(kind string) string { return map[string]string{"down": "故障", "slow": "响应变慢"}[kind] },
+	"noticeText": func(level string) string {
+		return map[string]string{"incident": "故障处理中", "maintenance": "计划维护", "info": "公告"}[level]
+	},
 }).Parse(`<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
 <meta http-equiv="refresh" content="60"><title>{{.Title}}</title>

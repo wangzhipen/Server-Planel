@@ -2,8 +2,10 @@ package api
 
 import (
 	"errors"
+	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/api/generated"
@@ -428,4 +430,12 @@ func (h *ProbeHandler) DeleteStatusPage(c *gin.Context) {
 	}
 	h.record(c, principal, "probe.status_page.delete", c.Param("pageId"))
 	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+// requestHostName is a request's Host without its port.
+func requestHostName(host string) string {
+	if name, _, err := net.SplitHostPort(host); err == nil {
+		return strings.TrimSuffix(name, ".")
+	}
+	return strings.TrimSuffix(host, ".")
 }

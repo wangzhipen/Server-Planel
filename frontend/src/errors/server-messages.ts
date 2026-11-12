@@ -429,6 +429,7 @@ export const SERVER_MESSAGES: Array<[string, string]> = [
   ["预算参数无效", "Invalid budget settings"],
   // Storage (disks, mounts, swap).
   ["存储管理只支持 Linux 主机；Windows 请用磁盘管理", "Storage management covers Linux hosts; on Windows use Disk Management"],
+  ["这是你正在访问面板的地址，状态页请用另一个域名", "That is the address you are using the panel at; give the status page another domain"],
   // Host name, time zone and time synchronisation.
   ["主机名、时区和时间同步只支持 Linux 主机；Windows 请在系统设置里修改", "Host name, time zone and time sync cover Linux hosts; on Windows change them in Settings"],
   ["主机名只能由字母、数字和连字符组成，每段 1–63 个字符，不能以连字符开头或结尾", "A host name is letters, digits and hyphens, 1–63 characters per part, not starting or ending with a hyphen"],

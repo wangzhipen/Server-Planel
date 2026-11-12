@@ -1243,6 +1243,11 @@ func (s *Server) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	header.Set("Content-Security-Policy", "frame-ancestors 'none'")
 	header.Set("X-Content-Type-Options", "nosniff")
 	header.Set("Referrer-Policy", "same-origin")
+	// A status page on its own domain answers before anything else (aliases,
+	// the security entrance): that host shows the page and nothing of the panel.
+	if s.statusDomain(writer, request) {
+		return
+	}
 	if s.services.V8Only {
 		if target, ok := v8PageAlias(request.URL.Path); ok && (request.Method == http.MethodGet || request.Method == http.MethodHead) {
 			if request.URL.RawQuery != "" {
@@ -1594,7 +1599,31 @@ func (s *Server) probeStatusPage(writer http.ResponseWriter, request *http.Reque
 		http.NotFound(writer, request)
 		return
 	}
-	token := strings.TrimSuffix(strings.TrimPrefix(request.URL.Path, "/status/"), "/")
+	s.renderStatusPage(writer, request, strings.TrimSuffix(strings.TrimPrefix(request.URL.Path, "/status/"), "/"))
+}
+
+// statusDomain serves a status page on its own domain at "/"; any other path
+// on that host is not found, so the domain never reaches the panel.
+func (s *Server) statusDomain(writer http.ResponseWriter, request *http.Request) bool {
+	if s.services.Probe == nil {
+		return false
+	}
+	token, ok := s.services.Probe.TokenForHost(request.Context(), request.Host)
+	if !ok {
+		return false
+	}
+	switch {
+	case request.URL.Path != "/" && request.URL.Path != "/index.html":
+		http.NotFound(writer, request)
+	case request.Method != http.MethodGet && request.Method != http.MethodHead:
+		http.Error(writer, "method not allowed", http.StatusMethodNotAllowed)
+	default:
+		s.renderStatusPage(writer, request, token)
+	}
+	return true
+}
+
+func (s *Server) renderStatusPage(writer http.ResponseWriter, request *http.Request, token string) {
 	page, err := s.services.Probe.RenderStatus(request.Context(), token)
 	if err != nil {
 		if errors.Is(err, probe.ErrNotFound) {
