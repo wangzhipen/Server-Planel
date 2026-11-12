@@ -12,12 +12,16 @@ const buttonVariants = cva(
         outline: "border border-input bg-card shadow-elev1 hover:border-primary/40 hover:bg-accent/60 hover:text-accent-foreground",
         ghost: "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
         destructive: "bg-destructive text-destructive-foreground shadow-[0_6px_16px_-8px_hsl(var(--destructive)/0.7)] hover:brightness-110",
+        // Text that acts: inside a sentence, a table cell or a message.
+        link: "font-normal text-primary underline-offset-4 hover:underline active:scale-100 disabled:text-muted-foreground disabled:no-underline",
       },
       size: {
         default: "h-10 px-4 py-2",
         sm: "h-9 rounded-md px-3",
         lg: "h-11 rounded-lg px-7",
         icon: "h-10 w-10",
+        // No box of its own: sized by the text around it.
+        inline: "h-auto min-h-0 rounded-sm p-0",
       },
     },
     defaultVariants: { variant: "default", size: "default" },

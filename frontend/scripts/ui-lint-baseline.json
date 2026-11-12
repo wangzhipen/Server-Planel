@@ -333,9 +333,6 @@
  "pages/docker-tools.tsx": {
   "native-control": 13
  },
- "pages/file-manager-page.tsx": {
-  "native-control": 17
- },
  "pages/file-tools.tsx": {
   "native-control": 13
  },
