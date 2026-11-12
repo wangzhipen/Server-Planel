@@ -9,6 +9,7 @@ import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { formatBytes, formatDuration, formatPercent, formatRate } from "@/lib/formatters";
 import { metricColor, toneColor } from "@/lib/chart-colors";
+import { PlainButton } from "@/components/ui/plain-button";
 
 type JsonRecord = Record<string, unknown>;
 type Tone = "ok" | "warn" | "danger" | undefined;
@@ -193,7 +194,7 @@ function FocusChart({ points, view }: { points: LivePoint[]; view: ChartView }) 
         }) : null}
         {!points.length ? <div className="absolute inset-0 flex items-center justify-center text-sm text-muted-foreground">{tx("等待样本…", "Waiting for samples…")}</div> : null}
       </div>
-      <div className="flex justify-between text-[11px] text-muted-foreground tabular-nums">
+      <div className="flex justify-between text-micro text-muted-foreground tabular-nums">
         <span>{points.length ? clock(points[0].at) : ""}</span>
         <span>{tx("近 {n} 个样本", "Last {n} samples", { n: points.length })}</span>
         <span>{points.length ? clock(points[points.length - 1].at) : ""}</span>
@@ -365,7 +366,7 @@ export function LiveMonitor({ hostId, enabled }: { hostId: string; enabled: bool
                 <CardTitle className="text-base">{tx("实时趋势", "Live trend")}</CardTitle>
                 <div className="inline-flex rounded-lg border bg-muted/40 p-0.5">
                   {shownViews.map((item) => (
-                    <button key={item.id} type="button" onClick={() => setView(item.id)} className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${item.id === activeView.id ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>{item.label}</button>
+                    <PlainButton key={item.id} type="button" onClick={() => setView(item.id)} className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${item.id === activeView.id ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>{item.label}</PlainButton>
                   ))}
                 </div>
               </CardHeader>
@@ -458,9 +459,9 @@ export function LiveMonitor({ hostId, enabled }: { hostId: string; enabled: bool
                       <div key={String(item.interface)} className={`rounded-md border px-3 py-2 ${virtual ? "opacity-60" : ""}`}>
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-mono text-xs font-medium">{String(item.interface)}</span>
-                          {faults ? <Badge variant="warning">{tx("错误/丢包 {n}", "{n} errors/drops", { n: faults })}</Badge> : virtual ? <span className="text-[11px] text-muted-foreground">{tx("虚拟", "virtual")}</span> : null}
+                          {faults ? <Badge variant="warning">{tx("错误/丢包 {n}", "{n} errors/drops", { n: faults })}</Badge> : virtual ? <span className="text-micro text-muted-foreground">{tx("虚拟", "virtual")}</span> : null}
                         </div>
-                        <p className="mt-0.5 truncate text-[11px] text-muted-foreground" title={Array.isArray(item.addresses) ? item.addresses.join(", ") : ""}>{Array.isArray(item.addresses) && item.addresses.length ? item.addresses.join(", ") : "—"}</p>
+                        <p className="mt-0.5 truncate text-micro text-muted-foreground" title={Array.isArray(item.addresses) ? item.addresses.join(", ") : ""}>{Array.isArray(item.addresses) && item.addresses.length ? item.addresses.join(", ") : "—"}</p>
                         <p className="mt-1 text-xs tabular-nums">↓ {formatRate(item.receiveRateBytes)} <span className="mx-1 text-muted-foreground">·</span> ↑ {formatRate(item.transmitRateBytes)}</p>
                       </div>
                     );

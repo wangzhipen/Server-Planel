@@ -41,7 +41,7 @@ function Meter({ label, used, total, format, hint }: { label: string; used: numb
       <div className="h-2 overflow-hidden rounded-full bg-muted" role="meter" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} aria-label={label}>
         <div className={cn("h-full rounded-full transition-[width]", tone)} style={{ width: `${percent}%` }} />
       </div>
-      {hint && <p className="text-[11px] text-muted-foreground">{hint}</p>}
+      {hint && <p className="text-micro text-muted-foreground">{hint}</p>}
     </div>
   );
 }
@@ -92,7 +92,7 @@ export function NodeSummary({ node, pods, usage }: { node: K8sObject; pods?: K8s
         <div className="grid grid-cols-[6rem_1fr] gap-2 py-1.5">
           <span className="text-muted-foreground">{localize("污点", "Taints")}</span>
           <span className="flex min-w-0 flex-wrap gap-1">
-            {taints.length ? taints.map((taint, index) => <span key={index} className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px]" title={localize("没有对应容忍的 Pod 不会被调度到这里", "Pods without a matching toleration are not scheduled here")}>{taint.key}{taint.value ? `=${taint.value}` : ""}:{taint.effect}</span>) : <span className="text-muted-foreground">{localize("无（所有 Pod 都可以调度到这里）", "None (any pod may be scheduled here)")}</span>}
+            {taints.length ? taints.map((taint, index) => <span key={index} className="rounded bg-muted px-1.5 py-0.5 font-mono text-micro" title={localize("没有对应容忍的 Pod 不会被调度到这里", "Pods without a matching toleration are not scheduled here")}>{taint.key}{taint.value ? `=${taint.value}` : ""}:{taint.effect}</span>) : <span className="text-muted-foreground">{localize("无（所有 Pod 都可以调度到这里）", "None (any pod may be scheduled here)")}</span>}
           </span>
         </div>
       </div>

@@ -31,6 +31,9 @@ import {
   age, columnsFor, images, meta, podStatus, readyCount, restarts, searchText, sortObjects,
   type Column, type K8sCluster, type K8sObject, type K8sResource, type Status,
 } from "./k8s-format";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
 
 /** The log tab's choice that merges every pod of a workload. */
 const ALL_PODS = "__all-pods__";
@@ -80,22 +83,22 @@ export function K8sResources({ cluster, category, resources, resource, onResourc
     <div className="space-y-3">
       <div className="flex flex-wrap gap-1.5">
         {lead && (
-          <button type="button" onClick={() => onResource(lead.id)}
+          <PlainButton type="button" onClick={() => onResource(lead.id)}
             className={cn("h-8 shrink-0 rounded-full border px-3 text-xs", view === lead.id ? "border-primary bg-primary/10 font-medium text-foreground" : "text-muted-foreground hover:text-foreground")}>
             {localize(lead.zh, lead.en)}
-          </button>
+          </PlainButton>
         )}
         {kinds.map((kind) => (
-          <button key={kind.name} type="button" onClick={() => onResource(kind.name)}
+          <PlainButton key={kind.name} type="button" onClick={() => onResource(kind.name)}
             className={cn("h-8 shrink-0 rounded-full border px-3 text-xs", !view && kind.name === active.name ? "border-primary bg-primary/10 font-medium text-foreground" : "text-muted-foreground hover:text-foreground")}>
             {localize(kind.zh, kind.en)}
-          </button>
+          </PlainButton>
         ))}
         {trail && (
-          <button type="button" onClick={() => onResource(trail.id)}
+          <PlainButton type="button" onClick={() => onResource(trail.id)}
             className={cn("h-8 shrink-0 rounded-full border px-3 text-xs", view === trail.id ? "border-primary bg-primary/10 font-medium text-foreground" : "text-muted-foreground hover:text-foreground")}>
             {localize(trail.zh, trail.en)}
-          </button>
+          </PlainButton>
         )}
       </div>
       {view === "overview" ? <NetworkOverview cluster={cluster} admin={session.data?.user?.role === "admin"} readOnly={readOnly} />
@@ -103,15 +106,15 @@ export function K8sResources({ cluster, category, resources, resource, onResourc
         : showTasks ? <TaskList cluster={cluster} kinds={["migrate"]} /> : showMap ? <StorageMap cluster={cluster} onOpenClaim={(claimNamespace, name) => { setNamespace(claimNamespace); pendingQuery.current = name; onResource("persistentvolumeclaims"); }} /> : <>
       <div className="flex flex-wrap items-center gap-2">
         {active.namespaced && (
-          <select className={cn(control, "max-w-[14rem]")} value={namespace} onChange={(event) => setNamespace(event.target.value)} aria-label={localize("命名空间", "Namespace")}>
+          <Select className={`w-auto ${cn(control, "max-w-[14rem]")}`} value={namespace} onChange={(event) => setNamespace(event.target.value)} aria-label={localize("命名空间", "Namespace")}>
             <option value="">{localize("全部命名空间", "All namespaces")}</option>
             {sortObjects(namespaces.items).map((item) => <option key={meta(item).name} value={meta(item).name}>{meta(item).name}</option>)}
             {namespace && !namespaces.items.some((item) => meta(item).name === namespace) && <option value={namespace}>{namespace}</option>}
-          </select>
+          </Select>
         )}
         <label className="relative min-w-[12rem] flex-1 max-md:basis-full">
           <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-          <input className={cn(control, "w-full pl-8")} value={query} onChange={(event) => setQuery(event.target.value)} placeholder={localize("按名称、标签或镜像搜索", "Search by name, label or image")} />
+          <Input className={`w-auto ${cn(control, "w-full pl-8")}`} value={query} onChange={(event) => setQuery(event.target.value)} placeholder={localize("按名称、标签或镜像搜索", "Search by name, label or image")} />
         </label>
         <div className="flex flex-wrap gap-2 max-md:grid max-md:w-full max-md:grid-cols-2 [&>button]:max-md:w-full">
         {!readOnly && category === "workloads" && <Button size="sm" onClick={() => setCreating("app")}><Plus className="h-4 w-4" />{localize("创建应用", "Create app")}</Button>}
@@ -206,7 +209,7 @@ function MobileRow({ item, columns, now, onClick }: { item: K8sObject; columns: 
   const primary = columns.filter((column) => column.mobile && column.key !== "name");
   return (
     <li>
-      <button type="button" onClick={onClick} className="w-full rounded-lg border bg-card p-3 text-left active:bg-muted/50">
+      <PlainButton type="button" onClick={onClick} className="w-full rounded-lg border bg-card p-3 text-left active:bg-muted/50">
         <div className="flex items-center justify-between gap-2">
           <p className="min-w-0 truncate text-sm font-medium">{meta(item).name}</p>
           <span className="shrink-0 text-xs text-muted-foreground">{age(meta(item).creationTimestamp, now)}</span>
@@ -215,7 +218,7 @@ function MobileRow({ item, columns, now, onClick }: { item: K8sObject; columns: 
           {meta(item).namespace && <span>{meta(item).namespace}</span>}
           {primary.map((column) => <span key={column.key}><Cell value={column.value(item, now)} /></span>)}
         </div>
-      </button>
+      </PlainButton>
     </li>
   );
 }
@@ -256,7 +259,7 @@ function DetailDrawer({ cluster, resource, object, readOnly, nodes, onClose }: {
     try { await navigator.clipboard.writeText(detail.data?.yaml || ""); toast(localize("已复制", "Copied")); } catch { /* clipboard unavailable */ }
   };
   const tabButton = (key: typeof tab, label: string) => (
-    <button type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)} className={cn("h-8 rounded-md px-3 text-sm", tab === key ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{label}</button>
+    <PlainButton type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)} className={cn("h-8 rounded-md px-3 text-sm", tab === key ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{label}</PlainButton>
   );
   return (
     <Drawer open onOpenChange={(open) => !open && onClose()}>
@@ -298,10 +301,10 @@ function DetailDrawer({ cluster, resource, object, readOnly, nodes, onClose }: {
         {(tab === "logs" || tab === "terminal" || tab === "files") && selectedPod && (
           <div className="space-y-2">
             {logPods.length > 1 && (
-              <select className="h-8 rounded-md border bg-background px-2 text-xs" value={tab === "logs" && logPod === ALL_PODS ? ALL_PODS : meta(selectedPod).name} onChange={(event) => setLogPod(event.target.value)} aria-label="Pod">
+              <Select className="w-auto h-8 rounded-md border bg-background px-2 text-xs" value={tab === "logs" && logPod === ALL_PODS ? ALL_PODS : meta(selectedPod).name} onChange={(event) => setLogPod(event.target.value)} aria-label="Pod">
                 {tab === "logs" && <option value={ALL_PODS}>{localize("所有 Pod（按时间合并）", "All pods (merged by time)")}</option>}
                 {logPods.map((pod) => <option key={meta(pod).name} value={meta(pod).name}>{meta(pod).name}</option>)}
-              </select>
+              </Select>
             )}
             {tab === "logs" && logPod === ALL_PODS && logPods.length > 1
               ? <K8sMergedLogs cluster={cluster} namespace={namespace} pods={logPods.map((pod) => meta(pod).name || "").filter(Boolean)} containers={containersOf(logPods[0])} />
@@ -340,7 +343,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 function Chips({ values }: { values?: Record<string, string> }) {
   const entries = Object.entries(values || {});
   if (!entries.length) return <span className="text-muted-foreground">—</span>;
-  return <span className="flex flex-wrap gap-1">{entries.map(([key, value]) => <span key={key} className="max-w-full truncate rounded bg-muted px-1.5 py-0.5 font-mono text-[11px]" title={`${key}=${value}`}>{key}={value}</span>)}</span>;
+  return <span className="flex flex-wrap gap-1">{entries.map(([key, value]) => <span key={key} className="max-w-full truncate rounded bg-muted px-1.5 py-0.5 font-mono text-micro" title={`${key}=${value}`}>{key}={value}</span>)}</span>;
 }
 
 function Summary({ object, pods }: { object: K8sObject; pods?: K8sObject[] }) {

@@ -21,6 +21,10 @@ import { createRequestId } from "@/lib/request-id";
 import { cn } from "@/lib/utils";
 import { VMPowerRequests } from "@/lib/vm-power-request";
 import { useAppStore } from "@/stores/app-store";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 
 // The panel server's own KVM lab, on the same list and detail as the lab on
 // this computer. Machines run on the panel server through libvirt; every
@@ -70,7 +74,7 @@ function Meter({ label, value, percent, title }: { label: string; value: string;
   const level = percent === undefined ? "" : percent >= 90 ? "bg-destructive" : percent >= 75 ? "bg-warning" : "bg-primary";
   return (
     <div className="min-w-0 space-y-1" title={title}>
-      <div className="flex items-baseline justify-between gap-1 text-[11px]"><span className="text-muted-foreground">{label}</span><span className="num truncate font-medium">{value}</span></div>
+      <div className="flex items-baseline justify-between gap-1 text-micro"><span className="text-muted-foreground">{label}</span><span className="num truncate font-medium">{value}</span></div>
       <div className="h-1 rounded-full bg-muted">{percent !== undefined && <div className={cn("h-1 rounded-full", level)} style={{ width: `${Math.max(2, Math.min(100, percent))}%` }} />}</div>
     </div>
   );
@@ -291,7 +295,7 @@ export function ServerVMLab({ onNavigate }: { onNavigate: (path: string) => void
         </div>
       </div>
       {capacity.data && !executorReady && <p className="flex gap-2 rounded-lg border border-warning/40 p-3 text-xs text-warning"><AlertTriangle className="h-4 w-4 shrink-0" />{capacity.data.executorReason || t("vmlab.executorUnavailable")}</p>}
-      {error && <p role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"><span className="flex-1">{error}</span><button type="button" aria-label={tx("关闭", "Dismiss")} onClick={() => setError("")}><X className="h-4 w-4" /></button></p>}
+      {error && <p role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"><span className="flex-1">{error}</span><PlainButton type="button" aria-label={tx("关闭", "Dismiss")} onClick={() => setError("")}><X className="h-4 w-4" /></PlainButton></p>}
       {instances.error && <p role="alert" className="text-sm text-destructive">{errorMessage(instances.error, t)}</p>}
 
       <Tabs value={tab} onValueChange={setTab}>
@@ -338,7 +342,7 @@ export function ServerVMLab({ onNavigate }: { onNavigate: (path: string) => void
                             { label: tx("CPU / 内存", "CPUs / memory"), value: `${item.vCpu} vCPU · ${gib(item.memoryBytes)}` },
                             { label: tx("系统盘", "System disk"), value: gib(item.diskBytes) },
                             { label: tx("网络", "Network"), value: `${item.networkId}${item.ipv4 ? ` · ${item.ipv4}` : ""}` },
-                            { label: tx("主机工作区", "Host workspace"), value: item.hostId ? <button type="button" className="text-primary hover:underline" onClick={() => { setSelectedHostId(item.hostId); onNavigate(`/hosts/${encodeURIComponent(item.hostId)}/overview`); }}>{t("vmlab.openWorkspace")}</button> : tx("没有", "None") },
+                            { label: tx("主机工作区", "Host workspace"), value: item.hostId ? <PlainButton type="button" className="text-primary hover:underline" onClick={() => { setSelectedHostId(item.hostId); onNavigate(`/hosts/${encodeURIComponent(item.hostId)}/overview`); }}>{t("vmlab.openWorkspace")}</PlainButton> : tx("没有", "None") },
                             { label: tx("创建时间", "Created"), value: new Date(item.createdAt).toLocaleString() },
                           ]} />
                           {item.note && <p className="mt-3 whitespace-pre-wrap rounded-lg bg-muted/40 p-2 text-sm">{item.note}</p>}
@@ -440,9 +444,9 @@ function LabelForm({ item, onSaved }: { item: V8VMLabInstance; onSaved: () => vo
       <Section title={tx("分组与备注", "Group and note")}>
         <div className="grid gap-2 sm:grid-cols-[14rem_1fr]">
           <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("分组", "Group")}</span>
-            <input className={field} maxLength={40} value={group} onChange={(event) => setGroup(event.target.value)} placeholder={tx("如：k8s、网站", "e.g. k8s, web")} /></label>
+            <Input className={`w-auto ${field}`} maxLength={40} value={group} onChange={(event) => setGroup(event.target.value)} placeholder={tx("如：k8s、网站", "e.g. k8s, web")} /></label>
           <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("备注（用途、账号提示等）", "Note (what it is for, hints)")}</span>
-            <textarea className="min-h-[4.5rem] w-full rounded-lg border border-input bg-background px-2.5 py-1.5 text-sm" maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} /></label>
+            <Textarea className="min-h-[4.5rem] w-full rounded-lg border border-input bg-background px-2.5 py-1.5 text-sm" maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} /></label>
         </div>
         <div className="mt-3 flex justify-end"><Button type="submit" disabled={!dirty || working}>{working && <Loader2 className="h-4 w-4 animate-spin" />}{tx("保存", "Save")}</Button></div>
       </Section>
@@ -479,8 +483,8 @@ function GroupDialog({ items, groups, onClose, onChanged }: { items: V8VMLabInst
           <DialogDescription>{items.map((item) => item.name).join("、")}</DialogDescription>
         </DialogHeader>
         <form className="space-y-3" onSubmit={(event) => void save(event)}>
-          <input className="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm" maxLength={40} value={group} autoFocus onChange={(event) => setGroup(event.target.value)} placeholder={tx("分组名称；留空表示不分组", "Group name; empty for none")} />
-          {groups.length > 0 && <div className="flex flex-wrap gap-1.5">{groups.map((item) => <button key={item} type="button" className={cn("rounded-full border px-2 py-0.5 text-xs", item === group ? "border-primary bg-primary/10" : "hover:bg-muted")} onClick={() => setGroup(item)}>{item}</button>)}</div>}
+          <Input className="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm" maxLength={40} value={group} autoFocus onChange={(event) => setGroup(event.target.value)} placeholder={tx("分组名称；留空表示不分组", "Group name; empty for none")} />
+          {groups.length > 0 && <div className="flex flex-wrap gap-1.5">{groups.map((item) => <PlainButton key={item} type="button" className={cn("rounded-full border px-2 py-0.5 text-xs", item === group ? "border-primary bg-primary/10" : "hover:bg-muted")} onClick={() => setGroup(item)}>{item}</PlainButton>)}</div>}
           {error && <p className="rounded-lg border border-destructive/30 bg-destructive/5 p-2 text-sm text-destructive">{error}</p>}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={onClose}>{tx("取消", "Cancel")}</Button>
@@ -517,7 +521,7 @@ function NetworksSection({ networks, isAdmin, onChanged }: { networks: V8VMLabNe
       )}
       {isAdmin && (
         <form onSubmit={(event) => void submit(event)} className="mt-3 grid gap-2 border-t pt-3 sm:grid-cols-3 xl:grid-cols-6">
-          {(["id", "cidr", "gateway", "poolStart", "poolEnd"] as const).map((field) => <label key={field} className="space-y-1 text-xs"><span className="text-muted-foreground">{t(`vmlab.networkField.${field}`)}</span><input required value={form[field]} onChange={(event) => setForm((current) => ({ ...current, [field]: event.target.value }))} className="h-9 w-full rounded-lg border bg-background px-2.5 text-sm" /></label>)}
+          {(["id", "cidr", "gateway", "poolStart", "poolEnd"] as const).map((field) => <label key={field} className="space-y-1 text-xs"><span className="text-muted-foreground">{t(`vmlab.networkField.${field}`)}</span><Input required value={form[field]} onChange={(event) => setForm((current) => ({ ...current, [field]: event.target.value }))} className="h-9 w-full rounded-lg border bg-background px-2.5 text-sm" /></label>)}
           <div className="flex items-end"><Button type="submit" variant="outline" disabled={working}>{working ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}{t("vmlab.addNetwork")}</Button></div>
           <p className="text-xs text-muted-foreground sm:col-span-3 xl:col-span-6">{t("vmlab.networkSafetyNote")}</p>
         </form>
@@ -552,8 +556,8 @@ function CredentialSection({ credentials, canCreate, onChanged }: { credentials:
       {usable.length === 0 ? <p className="text-sm text-muted-foreground">{t("vmlab.sshKeyRequired")}</p> : <ul className="space-y-1 text-sm">{usable.map((credential) => <li key={credential.id}>{credential.displayName}</li>)}</ul>}
       {canCreate && (
         <form onSubmit={(event) => void submit(event)} className="mt-3 grid gap-2 border-t pt-3">
-          <label className="space-y-1 text-xs"><span className="text-muted-foreground">{t("vmlab.loginUsername")}</span><input required pattern="[A-Za-z_][A-Za-z0-9_-]{0,31}" maxLength={32} value={form.username} onChange={(event) => setForm((current) => ({ ...current, username: event.target.value }))} className="h-9 w-full max-w-xs rounded-lg border bg-background px-2.5 text-sm" /></label>
-          <label className="space-y-1 text-xs"><span className="text-muted-foreground">{t("vmlab.privateKey")}</span><textarea required rows={4} autoComplete="off" spellCheck={false} value={form.privateKey} onChange={(event) => setForm((current) => ({ ...current, privateKey: event.target.value }))} className="w-full rounded-lg border bg-background px-2.5 py-2 font-mono text-xs" /></label>
+          <label className="space-y-1 text-xs"><span className="text-muted-foreground">{t("vmlab.loginUsername")}</span><Input required pattern="[A-Za-z_][A-Za-z0-9_-]{0,31}" maxLength={32} value={form.username} onChange={(event) => setForm((current) => ({ ...current, username: event.target.value }))} className="h-9 w-full max-w-xs rounded-lg border bg-background px-2.5 text-sm" /></label>
+          <label className="space-y-1 text-xs"><span className="text-muted-foreground">{t("vmlab.privateKey")}</span><Textarea required rows={4} autoComplete="off" spellCheck={false} value={form.privateKey} onChange={(event) => setForm((current) => ({ ...current, privateKey: event.target.value }))} className="w-full rounded-lg border bg-background px-2.5 py-2 font-mono text-xs" /></label>
           <p className="text-xs text-muted-foreground">{t("vmlab.credentialOwnershipNote")}</p>
           <div><Button type="submit" variant="outline" disabled={working || !form.privateKey.trim()}>{working ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}{t("vmlab.saveCredential")}</Button></div>
         </form>
@@ -616,37 +620,37 @@ function CreateWizard({ images, networks, credentials, names, onOpenAccess, onCl
         </DialogHeader>
         <ol className="flex flex-wrap gap-1">
           {steps.map((label, index) => (
-            <li key={label}><button type="button" disabled={index > step && !canNext.slice(0, index).every(Boolean)} onClick={() => setStep(index)}
+            <li key={label}><PlainButton type="button" disabled={index > step && !canNext.slice(0, index).every(Boolean)} onClick={() => setStep(index)}
               className={cn("flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs disabled:opacity-50", index === step ? "border-primary bg-primary/10 font-medium" : "hover:bg-muted")}>
-              <span className={cn("grid h-4 w-4 place-items-center rounded-full text-[10px]", index < step ? "bg-success text-white" : index === step ? "bg-primary text-primary-foreground" : "bg-muted")}>{index < step ? <Check className="h-3 w-3" /> : index + 1}</span>{label}
-            </button></li>
+              <span className={cn("grid h-4 w-4 place-items-center rounded-full text-micro", index < step ? "bg-success text-white" : index === step ? "bg-primary text-primary-foreground" : "bg-muted")}>{index < step ? <Check className="h-3 w-3" /> : index + 1}</span>{label}
+            </PlainButton></li>
           ))}
         </ol>
         <div className="min-h-[14rem] space-y-3">
           {step === 0 && (usableImages.length === 0 ? <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">{tx("还没有可用的镜像：先在「镜像」里下载并导入一个官方镜像。", "No image is ready: download and import an official image under Images first.")}</p> : (
             <div className="grid gap-2 sm:grid-cols-2">
               {usableImages.map((item) => (
-                <button key={item.id} type="button" onClick={() => set({ imageId: item.id, systemDiskGiB: String(Math.max(Number(form.systemDiskGiB), item.minimumDiskGb)) })}
+                <PlainButton key={item.id} type="button" onClick={() => set({ imageId: item.id, systemDiskGiB: String(Math.max(Number(form.systemDiskGiB), item.minimumDiskGb)) })}
                   className={cn("rounded-xl border p-3 text-left text-sm", item.id === form.imageId ? "border-primary bg-primary/5" : "hover:bg-muted")}>
                   <span className="block font-medium">{item.distribution} {item.version}</span>
                   <span className="block text-xs text-muted-foreground">{item.architecture} · {t("vmlab.minimumDisk")} {item.minimumDiskGb} GiB</span>
-                </button>
+                </PlainButton>
               ))}
             </div>
           ))}
           {step === 1 && (<>
             <div className="grid gap-3 sm:grid-cols-3">
-              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("vmlab.vcpu")}</span><input type="number" min={1} max={64} value={form.vCpu} onChange={(event) => set({ vCpu: event.target.value })} className={field} /></label>
-              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("vmlab.memoryGiB")}</span><input type="number" min={1} value={form.memoryGiB} onChange={(event) => set({ memoryGiB: event.target.value })} className={field} /></label>
-              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("vmlab.systemDiskGiB")}</span><input type="number" min={image?.minimumDiskGb || 4} value={form.systemDiskGiB} onChange={(event) => set({ systemDiskGiB: event.target.value })} className={field} /></label>
+              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("vmlab.vcpu")}</span><Input type="number" min={1} max={64} value={form.vCpu} onChange={(event) => set({ vCpu: event.target.value })} className={`w-auto ${field}`} /></label>
+              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("vmlab.memoryGiB")}</span><Input type="number" min={1} value={form.memoryGiB} onChange={(event) => set({ memoryGiB: event.target.value })} className={`w-auto ${field}`} /></label>
+              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("vmlab.systemDiskGiB")}</span><Input type="number" min={image?.minimumDiskGb || 4} value={form.systemDiskGiB} onChange={(event) => set({ systemDiskGiB: event.target.value })} className={`w-auto ${field}`} /></label>
             </div>
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2"><span className="text-sm font-medium">{t("vmlab.dataDisks")}</span><Button type="button" size="sm" variant="outline" disabled={dataDisks.length >= 8} onClick={() => setDataDisks((current) => [...current, { sizeGiB: "10", filesystem: "ext4", mountPoint: `/srv/data${current.length ? current.length + 1 : ""}` }])}><Plus className="h-4 w-4" />{t("vmlab.addDataDisk")}</Button></div>
               {dataDisks.map((disk, index) => (
                 <div key={index} className="grid gap-2 rounded-lg border p-2 sm:grid-cols-[1fr_1fr_1fr_auto]">
-                  <input type="number" min={1} max={16384} value={disk.sizeGiB} aria-label={t("vmlab.diskSizeGiB")} onChange={(event) => setDataDisks((current) => current.map((item, at) => at === index ? { ...item, sizeGiB: event.target.value } : item))} className={field} />
-                  <select value={disk.filesystem} aria-label={t("vmlab.filesystem")} onChange={(event) => setDataDisks((current) => current.map((item, at) => at === index ? { ...item, filesystem: event.target.value as "ext4" | "xfs" } : item))} className={field}><option value="ext4">ext4</option><option value="xfs">XFS</option></select>
-                  <input value={disk.mountPoint} aria-label={t("vmlab.mountPoint")} onChange={(event) => setDataDisks((current) => current.map((item, at) => at === index ? { ...item, mountPoint: event.target.value } : item))} className={field} />
+                  <Input type="number" min={1} max={16384} value={disk.sizeGiB} aria-label={t("vmlab.diskSizeGiB")} onChange={(event) => setDataDisks((current) => current.map((item, at) => at === index ? { ...item, sizeGiB: event.target.value } : item))} className={`w-auto ${field}`} />
+                  <Select value={disk.filesystem} aria-label={t("vmlab.filesystem")} onChange={(event) => setDataDisks((current) => current.map((item, at) => at === index ? { ...item, filesystem: event.target.value as "ext4" | "xfs" } : item))} className={`w-auto ${field}`}><option value="ext4">ext4</option><option value="xfs">XFS</option></Select>
+                  <Input value={disk.mountPoint} aria-label={t("vmlab.mountPoint")} onChange={(event) => setDataDisks((current) => current.map((item, at) => at === index ? { ...item, mountPoint: event.target.value } : item))} className={`w-auto ${field}`} />
                   <Button type="button" size="sm" variant="ghost" onClick={() => setDataDisks((current) => current.filter((_, at) => at !== index))}><X className="h-4 w-4" /></Button>
                 </div>
               ))}
@@ -655,18 +659,18 @@ function CreateWizard({ images, networks, credentials, names, onOpenAccess, onCl
           </>)}
           {step === 2 && (<>
             <div className="grid gap-3 sm:grid-cols-2">
-              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("vmlab.network")}</span><select value={form.networkId} onChange={(event) => set({ networkId: event.target.value })} className={field}><option value="">{t("vmlab.selectNetwork")}</option>{networks.map((network) => <option key={network.id} value={network.id}>{network.id} · {network.cidr}</option>)}</select></label>
-              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("vmlab.addressOptional")}</span><input value={form.ipv4} onChange={(event) => set({ ipv4: event.target.value })} placeholder={t("vmlab.addressAutoPlaceholder")} className={field} /></label>
-              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("vmlab.loginUsername")}</span><input value={form.username} onChange={(event) => set({ username: event.target.value })} className={field} /></label>
-              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("vmlab.sshKeyCredential")}</span><select value={form.credentialId} onChange={(event) => set({ credentialId: event.target.value })} className={field}><option value="">{t("vmlab.selectCredential")}</option>{credentials.map((credential) => <option key={credential.id} value={credential.id}>{credential.displayName}</option>)}</select></label>
+              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("vmlab.network")}</span><Select value={form.networkId} onChange={(event) => set({ networkId: event.target.value })} className={`w-auto ${field}`}><option value="">{t("vmlab.selectNetwork")}</option>{networks.map((network) => <option key={network.id} value={network.id}>{network.id} · {network.cidr}</option>)}</Select></label>
+              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("vmlab.addressOptional")}</span><Input value={form.ipv4} onChange={(event) => set({ ipv4: event.target.value })} placeholder={t("vmlab.addressAutoPlaceholder")} className={`w-auto ${field}`} /></label>
+              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("vmlab.loginUsername")}</span><Input value={form.username} onChange={(event) => set({ username: event.target.value })} className={`w-auto ${field}`} /></label>
+              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("vmlab.sshKeyCredential")}</span><Select value={form.credentialId} onChange={(event) => set({ credentialId: event.target.value })} className={`w-auto ${field}`}><option value="">{t("vmlab.selectCredential")}</option>{credentials.map((credential) => <option key={credential.id} value={credential.id}>{credential.displayName}</option>)}</Select></label>
             </div>
-            {(networks.length === 0 || credentials.length === 0) && <p className="text-xs text-muted-foreground">{tx("还缺网络或 SSH 密钥：", "A network or an SSH key is missing: ")}<button type="button" className="text-primary hover:underline" onClick={onOpenAccess}>{tx("去「网络与密钥」添加", "add it under Networks and keys")}</button></p>}
+            {(networks.length === 0 || credentials.length === 0) && <p className="text-xs text-muted-foreground">{tx("还缺网络或 SSH 密钥：", "A network or an SSH key is missing: ")}<PlainButton type="button" className="text-primary hover:underline" onClick={onOpenAccess}>{tx("去「网络与密钥」添加", "add it under Networks and keys")}</PlainButton></p>}
           </>)}
           {step === 3 && (<>
             <div className="grid gap-3 sm:grid-cols-2">
-              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("vmlab.vmName")}</span><input value={form.name} autoFocus onChange={(event) => set({ name: event.target.value.toLowerCase() })} className={field} />
+              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("vmlab.vmName")}</span><Input value={form.name} autoFocus onChange={(event) => set({ name: event.target.value.toLowerCase() })} className={`w-auto ${field}`} />
                 {!canNext[3] && <span className="block text-xs text-destructive">{names.includes(form.name.trim()) ? tx("已有同名虚拟机", "A machine with this name exists") : tx("小写字母开头，2–40 位小写字母、数字或 -", "Starts with a letter; 2–40 lowercase letters, digits or -")}</span>}</label>
-              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("分组（可选）", "Group (optional)")}</span><input maxLength={40} value={form.group} onChange={(event) => set({ group: event.target.value })} className={field} /></label>
+              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("分组（可选）", "Group (optional)")}</span><Input maxLength={40} value={form.group} onChange={(event) => set({ group: event.target.value })} className={`w-auto ${field}`} /></label>
             </div>
             <dl className="grid gap-x-4 gap-y-1.5 rounded-lg border p-3 text-sm sm:grid-cols-2">
               {[
@@ -676,7 +680,7 @@ function CreateWizard({ images, networks, credentials, names, onOpenAccess, onCl
                 [tx("登录", "Login"), form.username, 2],
               ].map(([label, value, at]) => (
                 <div key={String(label)} className="flex items-baseline gap-2"><dt className="w-12 shrink-0 text-xs text-muted-foreground">{label}</dt><dd className="num min-w-0 flex-1 truncate">{value}</dd>
-                  <button type="button" className="text-xs text-primary hover:underline" onClick={() => setStep(Number(at))}>{tx("修改", "Change")}</button></div>
+                  <PlainButton type="button" className="text-xs text-primary hover:underline" onClick={() => setStep(Number(at))}>{tx("修改", "Change")}</PlainButton></div>
               ))}
             </dl>
           </>)}

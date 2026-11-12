@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useI18n } from "@/i18n";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
 
 type Tx = (zh: string, en: string) => string;
 
@@ -198,9 +200,9 @@ export function ShortcutGroups() {
         <h3 className="mb-1.5 text-xs font-medium text-muted-foreground">{group.title}</h3>
         <dl className="divide-y rounded-lg border">
           {group.keys.map(([keys, action]) => (
-            <div key={keys} className="flex items-center justify-between gap-4 px-3 py-1.5 text-[13px]">
+            <div key={keys} className="flex items-center justify-between gap-4 px-3 py-1.5 text-body-sm">
               <dt>{action}</dt>
-              <dd><kbd className="rounded border bg-muted px-1.5 py-0.5 font-mono text-[11px]">{keys}</kbd></dd>
+              <dd><kbd className="rounded border bg-muted px-1.5 py-0.5 font-mono text-micro">{keys}</kbd></dd>
             </div>
           ))}
         </dl>
@@ -231,20 +233,20 @@ function GoKeys() {
       <div className="mb-1.5 flex items-center justify-between gap-2">
         <h3 className="text-xs font-medium text-muted-foreground">{tx("跳转（先按 g 再按字母）", "Go to (g, then a letter)")}</h3>
         <div className="flex items-center gap-3 text-xs">
-          {editing && Object.keys(overrides).length > 0 && <button type="button" className="text-muted-foreground hover:text-foreground" onClick={reset}>{tx("恢复默认", "Reset")}</button>}
-          <button type="button" className="text-primary hover:underline" onClick={() => setEditing((value) => !value)}>{editing ? tx("完成", "Done") : tx("自定义", "Customize")}</button>
+          {editing && Object.keys(overrides).length > 0 && <PlainButton type="button" className="text-muted-foreground hover:text-foreground" onClick={reset}>{tx("恢复默认", "Reset")}</PlainButton>}
+          <PlainButton type="button" className="text-primary hover:underline" onClick={() => setEditing((value) => !value)}>{editing ? tx("完成", "Done") : tx("自定义", "Customize")}</PlainButton>
         </div>
       </div>
       {editing && <p className="mb-1.5 text-xs text-muted-foreground">{tx("只保存在这台电脑上。留空表示不用快捷键。", "Kept on this computer only. Leave a letter empty to turn it off.")}</p>}
       {conflicts.length > 0 && <p className="mb-1.5 text-xs text-warning">{tx("字母 {list} 用了不止一次，只有第一个生效。", "Letters {list} are used more than once; only the first works.").replace("{list}", conflicts.join(", "))}</p>}
       <dl className="divide-y rounded-lg border">
         {keys.map(([letter, path, label]) => (
-          <div key={path} className="flex items-center justify-between gap-4 px-3 py-1.5 text-[13px]">
+          <div key={path} className="flex items-center justify-between gap-4 px-3 py-1.5 text-body-sm">
             <dt>{label(tx)}</dt>
             <dd>
               {editing
-                ? <span className="inline-flex items-center gap-1 font-mono text-[11px]">g <input aria-label={tx("{name} 的字母", "Letter for {name}").replace("{name}", label(tx))} value={letter} maxLength={1} onChange={(event) => change(path, event.target.value.toLowerCase().replace(/[^a-z]/g, ""))} className={`h-6 w-7 rounded border bg-background text-center ${letter && conflicts.includes(letter) ? "border-warning" : ""}`} /></span>
-                : letter ? <kbd className="rounded border bg-muted px-1.5 py-0.5 font-mono text-[11px]">{`g ${letter}`}</kbd> : <span className="text-xs text-muted-foreground">{tx("未设置", "Off")}</span>}
+                ? <span className="inline-flex items-center gap-1 font-mono text-micro">g <Input aria-label={tx("{name} 的字母", "Letter for {name}").replace("{name}", label(tx))} value={letter} maxLength={1} onChange={(event) => change(path, event.target.value.toLowerCase().replace(/[^a-z]/g, ""))} className={`h-6 w-7 rounded border bg-background text-center ${letter && conflicts.includes(letter) ? "border-warning" : ""}`} /></span>
+                : letter ? <kbd className="rounded border bg-muted px-1.5 py-0.5 font-mono text-micro">{`g ${letter}`}</kbd> : <span className="text-xs text-muted-foreground">{tx("未设置", "Off")}</span>}
             </dd>
           </div>
         ))}

@@ -10,6 +10,7 @@ import { useNativeState } from "@/desktop/native";
 import { dragHandlers } from "@/desktop/window-controls";
 import { moveTabToWindow } from "@/desktop/tab-transfer";
 import { WorkspaceButton } from "@/desktop/workspace-menu";
+import { PlainButton } from "@/components/ui/plain-button";
 
 export type StripTab = { path: string; title: string; host?: string; offline?: boolean };
 
@@ -144,16 +145,16 @@ export function TabStrip({ tabs, active, split, actions }: { tabs: StripTab[]; a
             {tab.offline && <span className="dt-tab-dot" aria-hidden="true" />}
             <span className="dt-tab-label">{tab.title}{tab.host && <span className="dt-tab-host">{tab.host}</span>}</span>
             {tabs.length > 1 && (
-              <button type="button" tabIndex={-1} className="dt-tab-close" title={tx("关闭（Ctrl+W）", "Close (Ctrl+W)")} aria-label={tx("关闭 {title}", "Close {title}", { title: tab.title })} onClick={() => actions.close(tab.path)}>
+              <PlainButton type="button" tabIndex={-1} className="dt-tab-close" title={tx("关闭（Ctrl+W）", "Close (Ctrl+W)")} aria-label={tx("关闭 {title}", "Close {title}", { title: tab.title })} onClick={() => actions.close(tab.path)}>
                 <X className="h-3 w-3" />
-              </button>
+              </PlainButton>
             )}
           </div>
         ))}
       </div>
       {!isDetachedWindow() && <WorkspaceButton tabs={tabs.map(({ path, title }) => ({ path, title }))} active={active} actions={actions} />}
-      <button type="button" className="dt-bar-button" title={tx("打开页面（Ctrl+T）", "Open a page (Ctrl+T)")} aria-label={tx("打开页面", "Open a page")} onClick={() => actions.newTab()}><Plus className="h-4 w-4" /></button>
-      {tabs.length > 1 && <button type="button" className={cn("dt-bar-button", split && "dt-bar-button-on")} aria-pressed={Boolean(split)} title={split ? tx("取消并排显示", "Stop side by side") : tx("并排显示两个标签", "Show two tabs side by side")} aria-label={tx("并排显示", "Side by side")} onClick={() => actions.toggleSplit()}><Columns2 className="h-4 w-4" /></button>}
+      <PlainButton type="button" className="dt-bar-button" title={tx("打开页面（Ctrl+T）", "Open a page (Ctrl+T)")} aria-label={tx("打开页面", "Open a page")} onClick={() => actions.newTab()}><Plus className="h-4 w-4" /></PlainButton>
+      {tabs.length > 1 && <PlainButton type="button" className={cn("dt-bar-button", split && "dt-bar-button-on")} aria-pressed={Boolean(split)} title={split ? tx("取消并排显示", "Stop side by side") : tx("并排显示两个标签", "Show two tabs side by side")} aria-label={tx("并排显示", "Side by side")} onClick={() => actions.toggleSplit()}><Columns2 className="h-4 w-4" /></PlainButton>}
       {menu && <Menu x={menu.x} y={menu.y} entries={menuEntries(menu.path)} onClose={() => setMenu(null)} />}
     </div>
   );

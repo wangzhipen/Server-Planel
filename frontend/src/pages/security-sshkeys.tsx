@@ -15,6 +15,9 @@ import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { TaskProgress } from "@/pages/security-fleet";
 import { HostLink } from "@/components/host-link";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
 
 /* SSH key audit: every login key across the hosts, which accounts accept
    it, and when it was last used, from each host's latest SSH check. */
@@ -78,14 +81,14 @@ export function SSHKeyAuditPanel({ onOpenHost }: { onOpenHost: (hostId: string) 
         </CardHeader>
         <CardContent className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
-            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tx("搜索指纹、备注、主机或账号", "Search fingerprint, comment, host or account")} className="h-9 min-w-[220px] flex-1 rounded-lg border bg-background px-3 text-sm" />
-            <select className={select} value={only} onChange={(event) => setOnly(event.target.value as typeof only)} aria-label={tx("筛选", "Filter")}>
+            <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tx("搜索指纹、备注、主机或账号", "Search fingerprint, comment, host or account")} className="h-9 min-w-[220px] flex-1 rounded-lg border bg-background px-3 text-sm" />
+            <Select className={`w-auto ${select}`} value={only} onChange={(event) => setOnly(event.target.value as typeof only)} aria-label={tx("筛选", "Filter")}>
               <option value="">{tx("全部公钥", "All keys")}</option>
               <option value="weak">{tx("弱密钥", "Weak keys")}</option>
               <option value="root">{tx("root 可用", "Accepted by root")}</option>
               <option value="wide">{tx("出现在 3 处及以上", "In 3 or more places")}</option>
               <option value="unused">{tx("24 小时内未使用", "Not used in 24h")}</option>
-            </select>
+            </Select>
             <Button size="sm" variant="outline" onClick={() => setTick((value) => value + 1)}><RefreshCw className="h-4 w-4" />{tx("刷新", "Refresh")}</Button>
             <Button size="sm" variant="outline" disabled={busy || !hosts.length} onClick={() => void check(hosts.map((host) => host.hostId))}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}{tx("重新检查全部主机", "Check all hosts again")}</Button>
           </div>
@@ -112,13 +115,13 @@ export function SSHKeyAuditPanel({ onOpenHost }: { onOpenHost: (hostId: string) 
                     </div>
                     <div className="flex items-center gap-1 font-mono text-xs text-muted-foreground">
                       <span className="truncate">{key.fingerprint}</span>
-                      <button type="button" className="shrink-0 rounded p-0.5 hover:bg-muted" title={tx("复制指纹", "Copy fingerprint")} aria-label={tx("复制指纹", "Copy fingerprint")} onClick={() => void copyText(key.fingerprint)}><Copy className="h-3 w-3" /></button>
+                      <PlainButton type="button" className="shrink-0 rounded p-0.5 hover:bg-muted" title={tx("复制指纹", "Copy fingerprint")} aria-label={tx("复制指纹", "Copy fingerprint")} onClick={() => void copyText(key.fingerprint)}><Copy className="h-3 w-3" /></PlainButton>
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {key.placements.map((item) => (
-                        <button key={`${item.hostId}|${item.user}`} type="button" onClick={() => onOpenHost(item.hostId)} title={item.lastUsed ? tx("最近使用：{t}，来自 {ip}", "Last used {t} from {ip}", { t: item.lastUsed, ip: item.from || "?" }) : tx("24 小时内没有用这把公钥登录", "Not used to log in during the last 24 hours")} className="rounded-md border px-2 py-0.5 text-xs hover:bg-muted">
+                        <PlainButton key={`${item.hostId}|${item.user}`} type="button" onClick={() => onOpenHost(item.hostId)} title={item.lastUsed ? tx("最近使用：{t}，来自 {ip}", "Last used {t} from {ip}", { t: item.lastUsed, ip: item.from || "?" }) : tx("24 小时内没有用这把公钥登录", "Not used to log in during the last 24 hours")} className="rounded-md border px-2 py-0.5 text-xs hover:bg-muted">
                           {item.user}@{item.hostName}{item.lastUsed ? <span className="ml-1 text-success">●</span> : null}
-                        </button>
+                        </PlainButton>
                       ))}
                     </div>
                   </div>

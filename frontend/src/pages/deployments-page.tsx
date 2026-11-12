@@ -46,6 +46,8 @@ import { Progress } from "@/components/ui/progress";
 import { formatTimestamp } from "@/lib/formatters";
 import { normalizeTaskProgress } from "@/lib/task-progress";
 import { GitDeploySection } from "@/pages/git-deploy";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
 
 export function deploymentResponseSucceeded(response: Record<string, unknown>) {
   return (
@@ -504,7 +506,7 @@ export function DeploymentsPage() {
                 <span className="text-muted-foreground">
                   {t("deployments.chooseApplication")}
                 </span>
-                <select
+                <Select
                   value={deploymentId}
                   onChange={(event) => {
                     setDeploymentId(event.target.value);
@@ -517,13 +519,13 @@ export function DeploymentsPage() {
                       {item.name} · {item.version}
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
               <label className="space-y-2 text-sm">
                 <span className="text-muted-foreground">
                   {t("deployments.chooseHost")}
                 </span>
-                <select
+                <Select
                   value={selectedHostId || ""}
                   onChange={(event) => setSelectedHostId(event.target.value)}
                   className="h-10 w-full rounded-md border bg-background px-3"
@@ -534,7 +536,7 @@ export function DeploymentsPage() {
                       {host.name || host.address}
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
             </div>
             <div className="rounded-lg border bg-muted/30 p-4 text-sm text-muted-foreground">
@@ -859,7 +861,7 @@ function TaskCard({
           <p className="text-sm text-red-600">{errorMessage(error, t)}</p>
         ) : (
           tasks.map((task) => (
-            <button
+            <PlainButton
               type="button"
               key={task.id}
               onClick={() => onSelect(task.id)}
@@ -884,7 +886,7 @@ function TaskCard({
                   {deploymentError(task.error, t)}
                 </span>
               </div>
-            </button>
+            </PlainButton>
           ))
         )}
         {!loading && !error && !tasks.length && (

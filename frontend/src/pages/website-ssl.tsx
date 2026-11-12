@@ -13,6 +13,11 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { CopyCertDialog, DnsAccountsDialog, kindLabel, useDnsAccounts } from "@/pages/website-ssl-extras";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 
 export type SiteCert = {
   id: string;
@@ -92,7 +97,7 @@ export function SiteCertBadge({ cert }: { cert?: SiteCert }) {
 function Toggle({ checked, onChange, label, hint, disabled }: { checked: boolean; onChange: (value: boolean) => void; label: string; hint: string; disabled?: boolean }) {
   return (
     <label className={cn("flex items-start gap-3 rounded-lg border p-3 text-sm", disabled ? "opacity-60" : "cursor-pointer hover:bg-muted/40")}>
-      <input type="checkbox" className="mt-0.5" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
+      <Checkbox className="mt-0.5" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
       <span><span className="font-medium">{label}</span><span className="mt-0.5 block text-xs text-muted-foreground">{hint}</span></span>
     </label>
   );
@@ -260,10 +265,10 @@ export function SiteSslDialog({ hostId, domain, open, onOpenChange, onChanged }:
 
             <div className="grid grid-cols-2 gap-2">
               {(["acme", "upload"] as const).map((item) => (
-                <button key={item} type="button" onClick={() => setMode(item)} disabled={issuing} className={cn("rounded-xl border p-3 text-left text-sm transition-colors", mode === item ? "border-primary bg-primary/5" : "hover:bg-muted/50")}>
+                <PlainButton key={item} type="button" onClick={() => setMode(item)} disabled={issuing} className={cn("rounded-xl border p-3 text-left text-sm transition-colors", mode === item ? "border-primary bg-primary/5" : "hover:bg-muted/50")}>
                   <p className="font-medium">{item === "acme" ? tx("Let's Encrypt 免费证书", "Free Let's Encrypt") : tx("上传已有证书", "Upload a certificate")}</p>
                   <p className="mt-0.5 text-xs text-muted-foreground">{item === "acme" ? tx("90 天有效，自动续期", "90 days, renewed automatically") : tx("商业证书或其他来源，PEM 格式", "Commercial or other source, PEM format")}</p>
-                </button>
+                </PlainButton>
               ))}
             </div>
 
@@ -271,11 +276,11 @@ export function SiteSslDialog({ hostId, domain, open, onOpenChange, onChanged }:
               <div className="space-y-3 rounded-xl border p-4 text-sm">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-xs text-muted-foreground">{tx("验证方式", "Validation")}</span>
-                  <select className="h-8 rounded-md border bg-background px-2 text-xs" value={validation} onChange={(event) => setValidation(event.target.value)} disabled={Boolean(busy) || issuing} aria-label={tx("验证方式", "Validation")}>
+                  <Select className="w-auto h-8 rounded-md border bg-background px-2 text-xs" value={validation} onChange={(event) => setValidation(event.target.value)} disabled={Boolean(busy) || issuing} aria-label={tx("验证方式", "Validation")}>
                     <option value="">{tx("HTTP（网站 80 端口）", "HTTP (site on port 80)")}</option>
                     {(accounts.data ?? []).map((account) => <option key={account.id} value={account.id}>{tx("DNS：", "DNS: ")}{account.name}（{kindLabel(account.kind)}）</option>)}
-                  </select>
-                  {validation && <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={wildcard} onChange={(event) => setWildcard(event.target.checked)} disabled={Boolean(busy) || issuing} />{tx("同时申请通配符 *.{d}", "Also cover *.{d}", { d: domain.replace(/^www\./, "") })}</label>}
+                  </Select>
+                  {validation && <label className="flex items-center gap-1.5 text-xs"><Checkbox checked={wildcard} onChange={(event) => setWildcard(event.target.checked)} disabled={Boolean(busy) || issuing} />{tx("同时申请通配符 *.{d}", "Also cover *.{d}", { d: domain.replace(/^www\./, "") })}</label>}
                   <Button size="sm" variant="ghost" className="h-8 px-2 text-xs" onClick={() => setDnsOpen(true)}><Globe className="h-3.5 w-3.5" />{tx("管理 DNS 账号", "DNS accounts")}</Button>
                 </div>
                 <ul className="list-disc space-y-1 pl-5 text-xs text-muted-foreground">
@@ -303,9 +308,9 @@ export function SiteSslDialog({ hostId, domain, open, onOpenChange, onChanged }:
                 {([["cert", tx("证书（含中间证书链）", "Certificate (with chain)"), "-----BEGIN CERTIFICATE-----", ".pem,.crt,.cer"], ["key", tx("私钥", "Private key"), "-----BEGIN PRIVATE KEY-----", ".key,.pem"]] as const).map(([field, label, placeholder, accept]) => (
                   <label key={field} className="block space-y-1.5">
                     <span className="flex items-center justify-between text-muted-foreground">{label}
-                      <span className="inline-flex cursor-pointer items-center gap-1 text-xs text-primary hover:underline"><FileUp className="h-3.5 w-3.5" />{tx("从文件读取", "From file")}<input type="file" accept={accept} className="hidden" onChange={async (event) => { try { const text = await readFileText(event.target.files?.[0]); setUpload((current) => ({ ...current, [field]: text })); } catch { toast(tx("文件无法读取", "Cannot read the file"), tx("请选择 64KB 以内的 PEM 文件", "Choose a PEM file under 64KB")); } event.target.value = ""; }} /></span>
+                      <span className="inline-flex cursor-pointer items-center gap-1 text-xs text-primary hover:underline"><FileUp className="h-3.5 w-3.5" />{tx("从文件读取", "From file")}<Input type="file" accept={accept} className="hidden" onChange={async (event) => { try { const text = await readFileText(event.target.files?.[0]); setUpload((current) => ({ ...current, [field]: text })); } catch { toast(tx("文件无法读取", "Cannot read the file"), tx("请选择 64KB 以内的 PEM 文件", "Choose a PEM file under 64KB")); } event.target.value = ""; }} /></span>
                     </span>
-                    <textarea value={upload[field]} onChange={(event) => setUpload({ ...upload, [field]: event.target.value })} placeholder={placeholder} spellCheck={false} autoComplete="off" className="h-28 w-full resize-y rounded-lg border bg-background p-2 font-mono text-xs" />
+                    <Textarea value={upload[field]} onChange={(event) => setUpload({ ...upload, [field]: event.target.value })} placeholder={placeholder} spellCheck={false} autoComplete="off" className="h-28 w-full resize-y rounded-lg border bg-background p-2 font-mono text-xs" />
                   </label>
                 ))}
                 <p className="text-xs text-muted-foreground">{tx("上传前会校验证书与私钥是否匹配、是否包含本域名、是否过期；私钥只写入这台服务器，面板不保存。到期前 14 天会提醒你更换。", "The pair, the domain and the expiry are checked before installing; the key is written to this server only and not kept by the panel. You are reminded 14 days before expiry.")}</p>

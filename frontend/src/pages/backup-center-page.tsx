@@ -46,6 +46,10 @@ import { createRequestId } from "@/lib/request-id";
 import { backupArtifactIDFromPath } from "./backup-artifact-route";
 import { useConfirm } from "@/components/confirm-dialog";
 import { ArtifactOffsite, OffsiteHint, OffsiteTargets } from "@/pages/backup-offsite";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
 
 const inputClass = "h-10 w-full rounded-md border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring";
 type Tx = (zh: string, en: string, values?: Record<string, string | number>) => string;
@@ -526,17 +530,17 @@ export function BackupCenterPage({
           {!applicationInstanceId && (
             <div role="tablist" className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5">
               {([["files", tx("目录 / 文件", "Directory / files")], ["database", tx("数据库", "Database")], ["panel", tx("面板数据", "Panel data")]] as const).map(([value, label]) => (
-                <button key={value} type="button" role="tab" aria-selected={sourceKind === value} onClick={() => { setSourceKind(value); resetPlan(); }} className={`h-8 rounded-md px-4 text-sm ${sourceKind === value ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground"}`}>{label}</button>
+                <PlainButton key={value} type="button" role="tab" aria-selected={sourceKind === value} onClick={() => { setSourceKind(value); resetPlan(); }} className={`h-8 rounded-md px-4 text-sm ${sourceKind === value ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground"}`}>{label}</PlainButton>
               ))}
             </div>
           )}
           {sourceKind === "files" && (
             <>
               <div className="grid items-end gap-3 md:grid-cols-[minmax(0,240px)_minmax(0,1fr)]">
-                <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("主机", "Host")}</span><select className={inputClass} value={sourceHostId} onChange={(event) => { setSourceHostId(event.target.value); setSourcePath(""); resetPlan(); }}><option value="">{tx("面板服务器本机", "The panel server")}</option>{hostOptions.map((item) => <option key={item.id} value={item.id}>{item.name || item.address}</option>)}</select></label>
+                <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("主机", "Host")}</span><Select className={`w-auto ${inputClass}`} value={sourceHostId} onChange={(event) => { setSourceHostId(event.target.value); setSourcePath(""); resetPlan(); }}><option value="">{tx("面板服务器本机", "The panel server")}</option>{hostOptions.map((item) => <option key={item.id} value={item.id}>{item.name || item.address}</option>)}</Select></label>
                 <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("要备份的目录", "Directory to back up")}</span>
                   <span className="flex gap-2">
-                    <input className={`${inputClass} font-mono`} value={sourcePath} placeholder="/var/www/site · Windows: C:/www/site" onChange={(event) => { setSourcePath(event.target.value); resetPlan(); }} />
+                    <Input className={`w-auto ${inputClass} font-mono`} value={sourcePath} placeholder="/var/www/site · Windows: C:/www/site" onChange={(event) => { setSourcePath(event.target.value); resetPlan(); }} />
                     {sourceHostId && <Button type="button" variant="outline" className="h-10 shrink-0" onClick={() => setPickerOpen(true)}><FolderOpen className="h-4 w-4" />{tx("浏览", "Browse")}</Button>}
                   </span>
                 </label>
@@ -544,19 +548,19 @@ export function BackupCenterPage({
               {sourceHostId && (
                 <div className="grid gap-2 sm:grid-cols-2">
                   {([["all", tx("整个目录打包", "Pack the whole directory"), tx("目录里所有文件和子目录打成一个压缩包", "Every file and subdirectory in one archive")], ["pattern", tx("按通配符挑选文件", "Pick files by pattern"), tx("只备份匹配的文件，例如 *.conf、*.sql、logs/*", "Only matching files, e.g. *.conf, *.sql, logs/*")]] as const).map(([value, title, hint]) => (
-                    <button key={value} type="button" onClick={() => { setBackupMode(value); resetPlan(); }} className={`rounded-xl border p-3 text-left text-sm transition-colors ${backupMode === value ? "border-primary bg-primary/5" : "hover:bg-muted/50"}`}>
+                    <PlainButton key={value} type="button" onClick={() => { setBackupMode(value); resetPlan(); }} className={`rounded-xl border p-3 text-left text-sm transition-colors ${backupMode === value ? "border-primary bg-primary/5" : "hover:bg-muted/50"}`}>
                       <p className="font-medium">{title}</p>
                       <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>
-                    </button>
+                    </PlainButton>
                   ))}
                 </div>
               )}
               {sourceHostId && backupMode === "pattern" && (
                 <div className="space-y-2">
-                  <input className={`${inputClass} font-mono`} value={includes} placeholder="*.conf, *.sql" onChange={(event) => { setIncludes(event.target.value); resetPlan(); }} />
+                  <Input className={`w-auto ${inputClass} font-mono`} value={includes} placeholder="*.conf, *.sql" onChange={(event) => { setIncludes(event.target.value); resetPlan(); }} />
                   <div className="flex flex-wrap gap-1.5">
                     {["*.conf", "*.sql", "*.log", "*.php", "*.html", "*.json", "*.yml"].map((pattern) => (
-                      <button key={pattern} type="button" onClick={() => { const current = parseRules(includes); if (!current.includes(pattern)) setIncludes([...current, pattern].join(", ")); resetPlan(); }} className="rounded-full border border-border/80 px-2.5 py-0.5 font-mono text-xs text-muted-foreground hover:border-primary/50 hover:text-primary">+ {pattern}</button>
+                      <PlainButton key={pattern} type="button" onClick={() => { const current = parseRules(includes); if (!current.includes(pattern)) setIncludes([...current, pattern].join(", ")); resetPlan(); }} className="rounded-full border border-border/80 px-2.5 py-0.5 font-mono text-xs text-muted-foreground hover:border-primary/50 hover:text-primary">+ {pattern}</PlainButton>
                     ))}
                   </div>
                   <p className="text-xs text-muted-foreground">{tx("多个规则用逗号分隔；* 可匹配任意层级，例如 *.conf 会包含所有子目录中的 .conf 文件。", "Separate rules with commas; * matches across folders, so *.conf includes .conf files in every subfolder.")}</p>
@@ -565,7 +569,7 @@ export function BackupCenterPage({
               {sourceHostId && (
                 <details className="text-sm">
                   <summary className="cursor-pointer text-muted-foreground">{tx("排除规则（可选）", "Exclusions (optional)")}</summary>
-                  <input className={`${inputClass} mt-2 font-mono`} value={excludes} placeholder="node_modules, *.log, cache" onChange={(event) => { setExcludes(event.target.value); resetPlan(); }} />
+                  <Input className={`w-auto ${inputClass} mt-2 font-mono`} value={excludes} placeholder="node_modules, *.log, cache" onChange={(event) => { setExcludes(event.target.value); resetPlan(); }} />
                 </details>
               )}
               {sourceHostId && <DedupToggle tx={tx} checked={dedup} onChange={(value) => { setDedup(value); resetPlan(); }} />}
@@ -573,16 +577,16 @@ export function BackupCenterPage({
           )}
           {sourceKind === "database" && (
             <div className="grid items-end gap-3 md:grid-cols-2 xl:grid-cols-4">
-              <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("主机", "Host")}</span><select className={inputClass} value={sourceHostId} onChange={(event) => { setSourceHostId(event.target.value); resetPlan(); }}><option value="">{tx("请选择主机", "Choose a host")}</option>{hostOptions.map((item) => <option key={item.id} value={item.id}>{item.name || item.address}</option>)}</select></label>
-              <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("引擎 / 端口", "Engine / port")}</span><span className="flex gap-2"><select className={inputClass} value={databaseEngine} onChange={(event) => { const value = event.target.value; setDatabaseEngine(value); setDatabasePort(value === "postgresql" ? 5432 : 3306); resetPlan(); }}><option value="mysql">MySQL</option><option value="mariadb">MariaDB</option><option value="postgresql">PostgreSQL</option></select><input className={`${inputClass} w-24`} type="number" min={1} max={65535} value={databasePort} onChange={(event) => setDatabasePort(Number(event.target.value))} /></span></label>
-              <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("数据库名", "Database")}</span><input className={inputClass} value={databaseName} placeholder="app" onChange={(event) => { setDatabaseName(event.target.value); resetPlan(); }} /></label>
-              <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("数据库账号", "Account")}</span><select className={inputClass} value={databaseCredentialId} onChange={(event) => { setDatabaseCredentialId(event.target.value); resetPlan(); }}><option value="">{tx("选择已保存的账号", "Choose a saved account")}</option>{credentials.data?.credentials.map((item) => <option key={item.id} value={item.id}>{item.displayName || item.id}</option>)}</select></label>
+              <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("主机", "Host")}</span><Select className={`w-auto ${inputClass}`} value={sourceHostId} onChange={(event) => { setSourceHostId(event.target.value); resetPlan(); }}><option value="">{tx("请选择主机", "Choose a host")}</option>{hostOptions.map((item) => <option key={item.id} value={item.id}>{item.name || item.address}</option>)}</Select></label>
+              <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("引擎 / 端口", "Engine / port")}</span><span className="flex gap-2"><Select className={`w-auto ${inputClass}`} value={databaseEngine} onChange={(event) => { const value = event.target.value; setDatabaseEngine(value); setDatabasePort(value === "postgresql" ? 5432 : 3306); resetPlan(); }}><option value="mysql">MySQL</option><option value="mariadb">MariaDB</option><option value="postgresql">PostgreSQL</option></Select><Input className={`${inputClass} w-24`} type="number" min={1} max={65535} value={databasePort} onChange={(event) => setDatabasePort(Number(event.target.value))} /></span></label>
+              <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("数据库名", "Database")}</span><Input className={`w-auto ${inputClass}`} value={databaseName} placeholder="app" onChange={(event) => { setDatabaseName(event.target.value); resetPlan(); }} /></label>
+              <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("数据库账号", "Account")}</span><Select className={`w-auto ${inputClass}`} value={databaseCredentialId} onChange={(event) => { setDatabaseCredentialId(event.target.value); resetPlan(); }}><option value="">{tx("选择已保存的账号", "Choose a saved account")}</option>{credentials.data?.credentials.map((item) => <option key={item.id} value={item.id}>{item.displayName || item.id}</option>)}</Select></label>
               <p className="text-xs text-muted-foreground md:col-span-2 xl:col-span-4">{tx("在「数据库」页面连接过的账号会出现在这里。", "Accounts connected on the Database page appear here.")}</p>
             </div>
           )}
           {sourceKind === "panel" && <p className="text-sm text-muted-foreground">{tx("面板每天已在本机自动备份（见", "The panel already backs itself up locally every night (see ")}<a className="text-primary hover:underline" href={appPath("/settings/system")}>{tx("设置 › 系统 › 面板数据备份", "Settings › System › Panel data backup")}</a>{tx("）。这里用于把面板数据另存一份到其他服务器或存储，防止本机整体损坏。", "). Use this to keep another copy on a different server or storage in case this machine is lost.")}</p>}
           <div className="flex flex-wrap items-center gap-3 border-t pt-4">
-            <label className="flex min-w-0 flex-1 items-center gap-2 text-sm"><span className="shrink-0 text-muted-foreground">{tx("名称", "Name")}</span><input className={`${inputClass} max-w-sm`} value={sourceName} onChange={(event) => { setSourceName(event.target.value); setNameTouched(true); }} /></label>
+            <label className="flex min-w-0 flex-1 items-center gap-2 text-sm"><span className="shrink-0 text-muted-foreground">{tx("名称", "Name")}</span><Input className={`${inputClass} max-w-sm`} value={sourceName} onChange={(event) => { setSourceName(event.target.value); setNameTouched(true); }} /></label>
             <Button onClick={() => void quickBackup()} disabled={acting}>{acting ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArchiveRestore className="h-4 w-4" />}{tx("开始备份", "Start backup")}</Button>
           </div>
           {preflight.status === "BLOCKED" && (
@@ -649,7 +653,7 @@ function Artifacts({ loading, failed, tx, refresh, reload, items, selected, setS
 
 function DedupToggle({ tx, checked, onChange }: { tx: Tx; checked: boolean; onChange: (value: boolean) => void }) {
   return <label className="flex items-start gap-2 text-sm">
-    <input type="checkbox" className="mt-1" checked={checked} onChange={(event) => onChange(event.target.checked)} />
+    <Checkbox className="mt-1" checked={checked} onChange={(event) => onChange(event.target.checked)} />
     <span><span className="font-medium">{tx("去重存储", "Deduplicated storage")}</span><span className="block text-xs text-muted-foreground">{tx("按数据块保存，和之前备份相同的部分不再重复占用空间；恢复、下载和异地副本仍是完整归档。", "Kept as chunks, so parts unchanged since earlier backups take no extra space; restores, downloads and offsite copies are still whole archives.")}</span></span>
   </label>;
 }
@@ -664,16 +668,16 @@ function Policies({ tx, policies, draft, setDraft, save, toggle, remove, acting,
   return <section className="grid gap-6 xl:grid-cols-[1.2fr_.8fr]">
     <Card><CardHeader><CardTitle className="flex items-center gap-2"><Clock3 className="h-4 w-4 text-primary" />{tx("备份策略", "Backup policies")}</CardTitle><CardDescription>{tx("每日、每周在面板主机时间 02:00 运行（每周为周一），Cron 也按面板主机时间计算；错过的会在面板恢复后补跑，失败最多重试 3 次。保留数量与最大保存天数同时生效。", "Daily and weekly run at 02:00 panel-host time (weekly on Monday); cron also uses panel-host time. Missed runs are made up when the panel is back, and a failure is retried up to 3 times. Retention count and maximum age both apply.")}</CardDescription></CardHeader><CardContent className="space-y-3">{policies.map((policy) => { const policySource = (policy.source || {}) as Record<string, unknown>; return <div key={String(policy.id)} className="flex flex-col gap-2 rounded-lg border p-3 md:flex-row md:items-center md:justify-between"><div className="min-w-0"><p className="text-sm font-medium">{String(policy.name)}</p><p className="truncate text-xs text-muted-foreground">{[`${scheduleLabel(policy.schedule)}${policy.cron ? ` (${String(policy.cron)})` : ""}`, tx("保留 {n} 份", "keep {n}", { n: String(policy.retentionCount) }), policySource.dedup ? tx("去重", "deduplicated") : "", String(policySource.path || policySource.database || "")].filter(Boolean).join(" · ")}</p><p className="text-xs text-muted-foreground">{tx("上次运行", "Last run")}：{formatTimestamp(policy.lastRunAt)}{policy.lastResult ? ` · ${statusText(String(policy.lastResult), tx)}` : ""} · {tx("下次", "Next")}：{formatTimestamp(policy.nextRunAt)}</p></div><div className="flex items-center gap-2"><StatusBadge status={policy.enabled ? "enabled" : "disabled"} /><Button size="sm" variant="outline" onClick={() => void toggle(policy)} disabled={acting}><Power className="h-3.5 w-3.5" />{policy.enabled ? tx("停用", "Disable") : tx("启用", "Enable")}</Button><Button size="sm" variant="ghost" aria-label={tx("删除", "Delete")} onClick={() => void remove(policy)} disabled={acting}><Trash2 className="h-3.5 w-3.5" /></Button></div></div>; })}{!policies.length && <p className="py-8 text-center text-sm text-muted-foreground">{tx("暂无策略", "No policies yet")}</p>}</CardContent></Card>
     <Card><CardHeader><CardTitle>{tx("新建策略", "New policy")}</CardTitle><CardDescription>{tx("保存时后端会再次校验源、存储和保留边界。", "The server validates the source, storage and retention when saving.")}</CardDescription></CardHeader><CardContent className="space-y-3">
-      <input className={inputClass} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder={tx("策略名称", "Policy name")} />
-      <select className={inputClass} value={source.hostId} onChange={(event) => setDraft({ ...draft, source: { ...source, hostId: event.target.value } })}><option value="">{tx("面板服务器本机", "The panel server")}</option>{hosts.map((item) => <option key={item.id} value={item.id}>{item.name || item.address} · {item.connectionMode === "agent" ? "Agent" : "SSH"}</option>)}</select>
-      <input className={inputClass} value={source.path} onChange={(event) => setDraft({ ...draft, source: { ...source, path: event.target.value } })} placeholder={tx("源路径，例如 /var/www/site", "Source path, e.g. /var/www/site")} />
-      {source.hostId ? <input className={inputClass} value={source.excludes.join(", ")} onChange={(event) => setDraft({ ...draft, source: { ...source, excludes: parseRules(event.target.value) } })} placeholder={tx("排除（可选）：node_modules, *.log", "Exclude (optional): node_modules, *.log")} /> : null}
+      <Input className={`w-auto ${inputClass}`} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder={tx("策略名称", "Policy name")} />
+      <Select className={`w-auto ${inputClass}`} value={source.hostId} onChange={(event) => setDraft({ ...draft, source: { ...source, hostId: event.target.value } })}><option value="">{tx("面板服务器本机", "The panel server")}</option>{hosts.map((item) => <option key={item.id} value={item.id}>{item.name || item.address} · {item.connectionMode === "agent" ? "Agent" : "SSH"}</option>)}</Select>
+      <Input className={`w-auto ${inputClass}`} value={source.path} onChange={(event) => setDraft({ ...draft, source: { ...source, path: event.target.value } })} placeholder={tx("源路径，例如 /var/www/site", "Source path, e.g. /var/www/site")} />
+      {source.hostId ? <Input className={`w-auto ${inputClass}`} value={source.excludes.join(", ")} onChange={(event) => setDraft({ ...draft, source: { ...source, excludes: parseRules(event.target.value) } })} placeholder={tx("排除（可选）：node_modules, *.log", "Exclude (optional): node_modules, *.log")} /> : null}
       {source.hostId ? <DedupToggle tx={tx} checked={Boolean(source.dedup)} onChange={(value) => setDraft({ ...draft, source: { ...source, dedup: value } })} /> : null}
       <div className="grid grid-cols-2 gap-3">
-        <select className={inputClass} value={draft.schedule} onChange={(event) => setDraft({ ...draft, schedule: event.target.value })}><option value="daily">{tx("每日", "Daily")}</option><option value="weekly">{tx("每周", "Weekly")}</option><option value="cron">Cron</option></select>
-        {draft.schedule === "cron" ? <input className={inputClass} value={draft.cron} onChange={(event) => setDraft({ ...draft, cron: event.target.value })} placeholder="0 3 * * *" /> : <span />}
-        <label className="space-y-1 text-xs text-muted-foreground"><span>{tx("保留份数", "Keep copies")}</span><input className={inputClass} type="number" min={1} max={365} value={draft.retentionCount} onChange={(event) => setDraft({ ...draft, retentionCount: Number(event.target.value) })} /></label>
-        <label className="space-y-1 text-xs text-muted-foreground"><span>{tx("最长保存天数", "Max age (days)")}</span><input className={inputClass} type="number" min={1} max={3650} value={draft.maxAgeDays} onChange={(event) => setDraft({ ...draft, maxAgeDays: Number(event.target.value) })} /></label>
+        <Select className={`w-auto ${inputClass}`} value={draft.schedule} onChange={(event) => setDraft({ ...draft, schedule: event.target.value })}><option value="daily">{tx("每日", "Daily")}</option><option value="weekly">{tx("每周", "Weekly")}</option><option value="cron">Cron</option></Select>
+        {draft.schedule === "cron" ? <Input className={`w-auto ${inputClass}`} value={draft.cron} onChange={(event) => setDraft({ ...draft, cron: event.target.value })} placeholder="0 3 * * *" /> : <span />}
+        <label className="space-y-1 text-xs text-muted-foreground"><span>{tx("保留份数", "Keep copies")}</span><Input className={`w-auto ${inputClass}`} type="number" min={1} max={365} value={draft.retentionCount} onChange={(event) => setDraft({ ...draft, retentionCount: Number(event.target.value) })} /></label>
+        <label className="space-y-1 text-xs text-muted-foreground"><span>{tx("最长保存天数", "Max age (days)")}</span><Input className={`w-auto ${inputClass}`} type="number" min={1} max={3650} value={draft.maxAgeDays} onChange={(event) => setDraft({ ...draft, maxAgeDays: Number(event.target.value) })} /></label>
       </div>
       <Button onClick={() => void save()} disabled={acting}>{tx("保存策略", "Save policy")}</Button>
     </CardContent></Card>
@@ -735,12 +739,12 @@ function Restore({ tx, selected, remoteDirectory, target, setTarget, targetDatab
   const parent = selected?.source.path ? selected.source.path.replace(/\\/g, "/").replace(/\/+$/, "").replace(/\/[^/]*$/, "").replace(/^([A-Za-z]:)$/, "$1/") || "/" : "";
   return <Card><CardHeader><CardTitle className="flex items-center gap-2"><ArchiveRestore className="h-4 w-4 text-primary" />{tx("恢复", "Restore")}</CardTitle><CardDescription>{tx("默认恢复到原位置；也可以填写其他目录。", "Restores to the original location by default, or to another directory.")}</CardDescription></CardHeader><CardContent className="space-y-4">{selected ? <>
     <div className="rounded-lg border p-3 text-sm"><p className="font-medium">{selected.name}</p><p className="mt-1 break-all text-xs text-muted-foreground">{sourceLabel(selected.source.kind, tx)}{selected.source.path ? ` · ${selected.source.path}` : ""} · {selected.checksum}</p></div>
-    {database ? <input className={inputClass} value={targetDatabase} onChange={(event) => setTargetDatabase(event.target.value)} placeholder={tx("目标数据库名，例如 app_restore", "Target database, e.g. app_restore")} />
+    {database ? <Input className={`w-auto ${inputClass}`} value={targetDatabase} onChange={(event) => setTargetDatabase(event.target.value)} placeholder={tx("目标数据库名，例如 app_restore", "Target database, e.g. app_restore")} />
       : application ? <p className="text-sm text-muted-foreground">{tx("应用实例归档会恢复到原实例。", "Application archives restore into their instance.")}</p>
-      : <div className="space-y-1"><input className={inputClass} value={target} onChange={(event) => setTarget(event.target.value)} placeholder={remoteDirectory ? tx("恢复到的目录（留空=原位置 {parent}）", "Restore into directory (empty = original location {parent})", { parent }) : tx("允许根目录内的绝对恢复目标", "Absolute target inside the allowed roots")} />{remoteDirectory ? <p className="text-xs text-muted-foreground">{tx("归档内的顶层目录会在该目录下重建；留空即原位恢复，覆盖前会自动做安全备份。", "The archived top-level directory is recreated inside this directory. Leave empty to restore in place; a safety backup is taken before overwriting.")}</p> : null}</div>}
+      : <div className="space-y-1"><Input className={`w-auto ${inputClass}`} value={target} onChange={(event) => setTarget(event.target.value)} placeholder={remoteDirectory ? tx("恢复到的目录（留空=原位置 {parent}）", "Restore into directory (empty = original location {parent})", { parent }) : tx("允许根目录内的绝对恢复目标", "Absolute target inside the allowed roots")} />{remoteDirectory ? <p className="text-xs text-muted-foreground">{tx("归档内的顶层目录会在该目录下重建；留空即原位恢复，覆盖前会自动做安全备份。", "The archived top-level directory is recreated inside this directory. Leave empty to restore in place; a safety backup is taken before overwriting.")}</p> : null}</div>}
     <div className="flex flex-wrap items-center gap-2"><Button onClick={() => void execute()} disabled={acting}>{acting ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArchiveRestore className="h-4 w-4" />}{tx("开始恢复", "Start restore")}</Button><span className="text-xs text-muted-foreground">{tx("未校验的归档会先自动校验；覆盖前自动做安全备份。", "Unverified archives are verified first; a safety backup is taken before overwriting.")}</span></div>
     {plan && <div className="space-y-2 rounded-lg bg-muted/50 p-4 text-sm"><p className="font-medium">{tx("计划预览", "Plan")}{plan.targetPath ? ` · ${String(plan.targetPath)}` : ""}</p><p>{Array.isArray(plan.steps) ? plan.steps.map(String).join(" → ") : ""}</p>
-      {conflicts.length > 0 && <div className="rounded-md border border-warning/40 p-2 text-warning"><p>{tx("冲突", "Conflicts")}：{conflicts.join("；")}</p><label className="mt-2 flex items-center gap-2"><input type="checkbox" checked={overwrite} onChange={(event) => setOverwrite(event.target.checked)} />{tx("允许覆盖", "Allow overwrite")}{plan.requiresSafetyBackup ? ` · ${tx("会先创建安全备份", "a safety backup is taken first")}` : ""}</label></div>}
+      {conflicts.length > 0 && <div className="rounded-md border border-warning/40 p-2 text-warning"><p>{tx("冲突", "Conflicts")}：{conflicts.join("；")}</p><label className="mt-2 flex items-center gap-2"><Checkbox checked={overwrite} onChange={(event) => setOverwrite(event.target.checked)} />{tx("允许覆盖", "Allow overwrite")}{plan.requiresSafetyBackup ? ` · ${tx("会先创建安全备份", "a safety backup is taken first")}` : ""}</label></div>}
       {warnings.length > 0 && <p className="text-warning">{warnings.join("；")}</p>}
     </div>}
   </> : <p className="py-8 text-center text-sm text-muted-foreground">{tx("请先在「归档」列表中点「恢复」选择要恢复的归档。", "Click Restore on an archive in the Archives list first.")}</p>}</CardContent></Card>;

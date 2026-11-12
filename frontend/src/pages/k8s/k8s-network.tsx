@@ -19,6 +19,10 @@ import { useK8sLive } from "./k8s-data";
 import { SYSTEM_NAMESPACES } from "./k8s-unlock";
 import { meta, sortObjects, type K8sCluster, type K8sObject } from "./k8s-format";
 import { TaskView } from "./k8s-storage-ops";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
 
 const field = "h-9 w-full rounded-md border bg-background px-2.5 text-sm outline-none focus:ring-2 focus:ring-ring";
 
@@ -259,11 +263,11 @@ function AddonDialog({ cluster, addon, remove, upgrade = false, onClose }: { clu
             {!remove && !upgrade && addon.id === "cert-manager" && (
               <label className="block space-y-1">
                 <span className="font-medium">{localize("证书联系邮箱（可选）", "Contact email (optional)")}</span>
-                <input className={field} type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" />
+                <Input className={`w-auto ${field}`} type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" />
                 <span className="text-xs text-muted-foreground">{localize("Let's Encrypt 用它发送到期提醒；会同时创建签发方 {issuer}。", "Let's Encrypt sends expiry notices to it; the {issuer} issuer is created too.", { issuer: ISSUER })}</span>
               </label>
             )}
-            <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={agreed} onChange={(event) => setAgreed(event.target.checked)} />{upgrade ? localize("我确认升级", "I confirm the upgrade") : remove ? localize("我确认卸载", "I confirm the removal") : localize("我确认在集群里创建这些集群级对象", "I confirm creating these cluster-wide objects")}</label>
+            <label className="flex items-start gap-2"><Checkbox className="mt-1" checked={agreed} onChange={(event) => setAgreed(event.target.checked)} />{upgrade ? localize("我确认升级", "I confirm the upgrade") : remove ? localize("我确认卸载", "I confirm the removal") : localize("我确认在集群里创建这些集群级对象", "I confirm creating these cluster-wide objects")}</label>
           </>}
         </DialogBody>
         <DialogFooter>
@@ -323,8 +327,8 @@ function PublishDialog({ cluster, ingress, host, onClose, onDone }: { cluster: K
           <DialogDescription>{localize("在网站模块里创建一个站点（标注“来自 K8s”），把 {host} 转发到 Ingress 控制器。请先把域名解析到这台服务器。", "Creates a website-module site (marked \"From K8s\") forwarding {host} to the ingress controller. Point the domain at this server first.", { host })}</DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-2 text-sm">
-          <label className="flex items-center gap-2"><input type="checkbox" checked={https} onChange={(event) => setHttps(event.target.checked)} />{localize("同时申请 HTTPS 证书（Let's Encrypt，自动续期）", "Also request an HTTPS certificate (Let's Encrypt, auto-renewed)")}</label>
-          {https && <label className="flex items-center gap-2 pl-6"><input type="checkbox" checked={force} onChange={(event) => setForce(event.target.checked)} />{localize("HTTP 自动跳转到 HTTPS", "Redirect HTTP to HTTPS")}</label>}
+          <label className="flex items-center gap-2"><Checkbox checked={https} onChange={(event) => setHttps(event.target.checked)} />{localize("同时申请 HTTPS 证书（Let's Encrypt，自动续期）", "Also request an HTTPS certificate (Let's Encrypt, auto-renewed)")}</label>
+          {https && <label className="flex items-center gap-2 pl-6"><Checkbox checked={force} onChange={(event) => setForce(event.target.checked)} />{localize("HTTP 自动跳转到 HTTPS", "Redirect HTTP to HTTPS")}</label>}
         </DialogBody>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{localize("取消", "Cancel")}</Button>
@@ -436,25 +440,25 @@ function SiteDialog({ cluster, network, services, onClose, onPublished }: { clus
         </DialogHeader>
         <DialogBody className="grid gap-3 text-sm sm:grid-cols-2">
           <label className="block space-y-1 sm:col-span-2"><span className="font-medium">{localize("服务", "Service")}</span>
-            <select className={field} value={target} onChange={(event) => { setTarget(event.target.value); setPort(0); }}>
+            <Select className={`w-auto ${field}`} value={target} onChange={(event) => { setTarget(event.target.value); setPort(0); }}>
               <option value="" disabled>{candidates.length ? localize("选择要发布的服务", "Choose the service to publish") : localize("没有可发布的服务（先创建应用）", "No service to publish (create an app first)")}</option>
               {candidates.map((item) => <option key={`${meta(item).namespace}/${meta(item).name}`} value={`${meta(item).namespace}/${meta(item).name}`}>{meta(item).namespace}/{meta(item).name}</option>)}
-            </select>
+            </Select>
           </label>
           <label className="block space-y-1"><span className="font-medium">{localize("端口", "Port")}</span>
-            <select className={field} value={chosenPort} onChange={(event) => setPort(Number(event.target.value))}>
+            <Select className={`w-auto ${field}`} value={chosenPort} onChange={(event) => setPort(Number(event.target.value))}>
               {ports.map((item) => <option key={item.port} value={item.port}>{item.port}{item.name ? ` (${item.name})` : ""}</option>)}
-            </select>
+            </Select>
           </label>
           <label className="block space-y-1"><span className="font-medium">{localize("Ingress 类型", "Ingress class")}</span>
-            <select className={field} value={ingressClass} onChange={(event) => setIngressClass(event.target.value)}>
+            <Select className={`w-auto ${field}`} value={ingressClass} onChange={(event) => setIngressClass(event.target.value)}>
               {network.classes.length === 0 && <option value="">{localize("（默认）", "(default)")}</option>}
               {network.classes.map((item) => <option key={item} value={item}>{item}</option>)}
-            </select>
+            </Select>
           </label>
-          <label className="block space-y-1"><span className="font-medium">{localize("域名", "Domain")}</span><input className={field} value={host} onChange={(event) => setHost(event.target.value.trim().toLowerCase())} placeholder="app.example.com" /></label>
-          <label className="block space-y-1"><span className="font-medium">{localize("路径", "Path")}</span><input className={field} value={path} onChange={(event) => setPath(event.target.value.trim())} /></label>
-          <label className="flex items-center gap-2 sm:col-span-2"><input type="checkbox" checked={https} onChange={(event) => setHttps(event.target.checked)} />
+          <label className="block space-y-1"><span className="font-medium">{localize("域名", "Domain")}</span><Input className={`w-auto ${field}`} value={host} onChange={(event) => setHost(event.target.value.trim().toLowerCase())} placeholder="app.example.com" /></label>
+          <label className="block space-y-1"><span className="font-medium">{localize("路径", "Path")}</span><Input className={`w-auto ${field}`} value={path} onChange={(event) => setPath(event.target.value.trim())} /></label>
+          <label className="flex items-center gap-2 sm:col-span-2"><Checkbox checked={https} onChange={(event) => setHttps(event.target.checked)} />
             {network.path === "B" ? localize("申请 HTTPS 证书（网站模块，自动续期）", "Request an HTTPS certificate (website module, auto-renewed)")
               : network.issuers.some((issuer) => issuer.name === ISSUER) ? localize("通过 cert-manager 启用 HTTPS", "Enable HTTPS through cert-manager")
               : localize("启用 HTTPS（需要先安装 cert-manager）", "Enable HTTPS (install cert-manager first)")}
@@ -500,13 +504,13 @@ function ServicePortsDialog({ cluster, service, onClose }: { cluster: K8sCluster
         <DialogBody className="space-y-3 text-sm">
           <div className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5">
             {[["ClusterIP", localize("仅集群内", "Cluster only")], ["NodePort", localize("节点端口", "NodePort")], ["LoadBalancer", localize("负载均衡", "LoadBalancer")]].map(([value, label]) => (
-              <button key={value} type="button" onClick={() => setType(value)} className={cn("h-8 rounded-md px-3 text-sm", type === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{label}</button>
+              <PlainButton key={value} type="button" onClick={() => setType(value)} className={cn("h-8 rounded-md px-3 text-sm", type === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{label}</PlainButton>
             ))}
           </div>
           {type !== "ClusterIP" && original.map((port, index) => (
             <label key={index} className="flex items-center gap-2">
               <span className="num w-28 shrink-0">{port.port}{port.name ? ` (${port.name})` : ""} →</span>
-              <input className={field} inputMode="numeric" value={nodePorts[index]} placeholder={localize("自动分配", "auto")} onChange={(event) => setNodePorts(nodePorts.map((value, i) => i === index ? event.target.value.replace(/\D/g, "") : value))} />
+              <Input className={`w-auto ${field}`} inputMode="numeric" value={nodePorts[index]} placeholder={localize("自动分配", "auto")} onChange={(event) => setNodePorts(nodePorts.map((value, i) => i === index ? event.target.value.replace(/\D/g, "") : value))} />
             </label>
           ))}
         </DialogBody>
@@ -587,16 +591,16 @@ function RegistryDialog({ cluster, existing, onClose }: { cluster: K8sCluster; e
           <DialogDescription>{localize("会在选中的每个命名空间里创建同名的拉取密钥。", "Creates a pull secret with this name in each selected namespace.")}</DialogDescription>
         </DialogHeader>
         <DialogBody className="grid gap-3 text-sm sm:grid-cols-2">
-          <label className="block space-y-1"><span className="font-medium">{localize("名称", "Name")}</span><input className={field} value={name} disabled={Boolean(existing)} onChange={(event) => setName(event.target.value.toLowerCase())} /></label>
-          <label className="block space-y-1"><span className="font-medium">{localize("仓库地址", "Registry")}</span><input className={field} value={server} onChange={(event) => setServer(event.target.value)} placeholder="registry.example.com" /></label>
-          <label className="block space-y-1"><span className="font-medium">{localize("用户名", "Username")}</span><input className={field} value={username} autoComplete="off" onChange={(event) => setUsername(event.target.value)} /></label>
-          <label className="block space-y-1"><span className="font-medium">{localize("密码或访问令牌", "Password or token")}</span><input className={field} type="password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder={existing ? localize("需要重新输入", "enter it again") : ""} /></label>
+          <label className="block space-y-1"><span className="font-medium">{localize("名称", "Name")}</span><Input className={`w-auto ${field}`} value={name} disabled={Boolean(existing)} onChange={(event) => setName(event.target.value.toLowerCase())} /></label>
+          <label className="block space-y-1"><span className="font-medium">{localize("仓库地址", "Registry")}</span><Input className={`w-auto ${field}`} value={server} onChange={(event) => setServer(event.target.value)} placeholder="registry.example.com" /></label>
+          <label className="block space-y-1"><span className="font-medium">{localize("用户名", "Username")}</span><Input className={`w-auto ${field}`} value={username} autoComplete="off" onChange={(event) => setUsername(event.target.value)} /></label>
+          <label className="block space-y-1"><span className="font-medium">{localize("密码或访问令牌", "Password or token")}</span><Input className={`w-auto ${field}`} type="password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder={existing ? localize("需要重新输入", "enter it again") : ""} /></label>
           <div className="space-y-1 sm:col-span-2">
             <span className="font-medium">{localize("命名空间", "Namespaces")}</span>
             <div className="flex flex-wrap gap-1.5">
               {names.map((item) => (
-                <button key={item} type="button" onClick={() => setSelected(selected.includes(item) ? selected.filter((value) => value !== item) : [...selected, item])}
-                  className={cn("h-8 rounded-full border px-3 text-xs", selected.includes(item) ? "border-primary bg-primary/10 font-medium" : "text-muted-foreground")}>{item}</button>
+                <PlainButton key={item} type="button" onClick={() => setSelected(selected.includes(item) ? selected.filter((value) => value !== item) : [...selected, item])}
+                  className={cn("h-8 rounded-full border px-3 text-xs", selected.includes(item) ? "border-primary bg-primary/10 font-medium" : "text-muted-foreground")}>{item}</PlainButton>
               ))}
             </div>
           </div>

@@ -7,6 +7,7 @@ import { desktopPost } from "@/lib/desktop";
 import { cn } from "@/lib/utils";
 import { PanelAddresses } from "@/desktop/panel-address";
 import type { NativePanel } from "@/desktop/native";
+import { Input } from "@/components/ui/input";
 
 /** A panel's own picture, or the client's mark when it has none. */
 export function PanelMark({ icon, size = 24, className }: { icon?: string; size?: number; className?: string }) {
@@ -88,12 +89,12 @@ export function PanelIdentityDialog({ panel, onClose }: { panel: NativePanel | n
               <Button type="button" size="sm" variant="outline" onClick={() => picker.current?.click()}><ImagePlus className="h-3.5 w-3.5" />{tx("选择图片", "Choose picture")}</Button>
               {icon && <Button type="button" size="sm" variant="ghost" onClick={() => { setIcon(""); setError(""); }}><Trash2 className="h-3.5 w-3.5" />{tx("恢复默认", "Use default")}</Button>}
             </div>
-            <input ref={picker} type="file" accept="image/*" className="hidden" onChange={(event) => { void choose(event.target.files?.[0]); event.target.value = ""; }} />
+            <Input ref={picker} type="file" accept="image/*" className="hidden" onChange={(event) => { void choose(event.target.files?.[0]); event.target.value = ""; }} />
           </div>
           {error && <p role="alert" className="dt-form-error">{error}</p>}
           <label className="dt-field">
             <span>{tx("名称", "Name")}</span>
-            <input autoFocus value={name} maxLength={40} placeholder={panel ? panel.url.replace(/^https?:\/\//, "") : ""} onChange={(event) => setName(event.target.value)} />
+            <Input className="w-auto" autoFocus value={name} maxLength={40} placeholder={panel ? panel.url.replace(/^https?:\/\//, "") : ""} onChange={(event) => setName(event.target.value)} />
           </label>
           <p className="text-xs text-muted-foreground">{tx("名称留空时显示地址。", "Leave the name empty to show the address.")}</p>
         </form>
@@ -129,7 +130,7 @@ export function AuthLayout({ children, panel }: { children: ReactNode; panel?: {
         <div className="dt-auth-brand">
           <PanelMark icon={panel?.icon} size={panel ? 40 : 34} />
           <div className="min-w-0">
-            <p className="truncate text-[15px] font-semibold">{panel ? panelTitle(panel) : "Server Panel"}</p>
+            <p className="truncate text-title font-semibold">{panel ? panelTitle(panel) : "Server Panel"}</p>
             {panel && panelTitle(panel) !== panel.url.replace(/^https?:\/\//, "") ? <p className="flex items-center gap-1 truncate text-xs text-muted-foreground"><Globe className="h-3 w-3 shrink-0" />{panel.url.replace(/^https?:\/\//, "")}</p> : <p className="text-xs text-muted-foreground">{tx("轻量的个人服务器面板", "A light personal server panel")}</p>}
           </div>
         </div>

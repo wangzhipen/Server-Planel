@@ -35,6 +35,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { PlainButton } from "@/components/ui/plain-button";
 
 export type NotificationItem = {
   id: string;
@@ -327,7 +328,7 @@ export function NotificationsPage({
                     key={alert.id}
                     className={`flex min-h-14 items-center gap-1 rounded-lg border p-2 sm:gap-2 ${isRead ? "opacity-70" : ""}`}
                   >
-                    <button
+                    <PlainButton
                       type="button"
                       onClick={() => {
                         void (async () => {
@@ -365,7 +366,7 @@ export function NotificationsPage({
                       >
                         {t("notifications.view")}
                       </Badge>
-                    </button>
+                    </PlainButton>
                     <AskAIButton compact prompt={() => askPrompts.alert(`${alert.title}\n${alert.detail}`)} />
                     <Button
                       type="button"

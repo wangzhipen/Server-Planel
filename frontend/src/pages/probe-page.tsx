@@ -24,6 +24,10 @@ import { LoadFailed } from "@/components/load-failed";
 import { SLAReportView } from "./probe-api";
 import { BatchAdd, MaintenanceEditor, NodeStatsTable, StatusPages, windowText, type NodeStat, type Window } from "./probe-extras";
 import { seriesColor } from "@/lib/chart-colors";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
 
 export { kindLabel, resultFacts, type ProbeResult, type ProbeSpec } from "./probe-parts";
 
@@ -113,65 +117,65 @@ function CheckEditor({ draft, setDraft, nodes, onClose, onSaved }: { draft: Draf
           <DialogDescription>{tx("按频率从选中的节点检测；连续失败、变慢、证书快到期或可用率下降时，通过通知渠道告警。", "Probes from the chosen nodes on a schedule and alerts through your notification channels on failures, slowness, expiring certificates or low availability.")}</DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
-          <input className={inputClass} value={draft.name} placeholder={tx("名称，例如 官网首页", "Name, e.g. Home page")} onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
+          <Input className={`w-auto ${inputClass}`} value={draft.name} placeholder={tx("名称，例如 官网首页", "Name, e.g. Home page")} onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
           <SpecFields scheduled spec={draft.spec} setSpec={(spec) => setDraft({ ...draft, spec })} />
           <div className="space-y-1.5"><p className="text-xs text-muted-foreground">{tx("检测节点", "Nodes")}</p><NodePicker nodes={nodes} kind={draft.spec.kind} value={draft.nodes} onChange={(value) => setDraft({ ...draft, nodes: value.length ? value : ["panel"] })} /></div>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="space-y-1 text-xs text-muted-foreground">{tx("检测频率", "Every")}
-              <select className={inputClass} value={Math.max(draft.interval, minimum)} onChange={(event) => setDraft({ ...draft, interval: Number(event.target.value) })}>
+              <Select className={`w-auto ${inputClass}`} value={Math.max(draft.interval, minimum)} onChange={(event) => setDraft({ ...draft, interval: Number(event.target.value) })}>
                 {INTERVALS.filter((value) => value >= minimum).map((value) => <option key={value} value={value}>{intervalLabel(value, tx)}</option>)}
-              </select>
+              </Select>
             </label>
             <label className="space-y-1 text-xs text-muted-foreground">{tx("连续失败几次告警", "Alert after failures")}
-              <select className={inputClass} value={draft.rules.failCount} onChange={(event) => rule({ failCount: Number(event.target.value) })}>{[1, 2, 3, 5].map((value) => <option key={value} value={value}>{tx("{n} 次", "{n}", { n: value })}</option>)}</select>
+              <Select className={`w-auto ${inputClass}`} value={draft.rules.failCount} onChange={(event) => rule({ failCount: Number(event.target.value) })}>{[1, 2, 3, 5].map((value) => <option key={value} value={value}>{tx("{n} 次", "{n}", { n: value })}</option>)}</Select>
             </label>
             {draft.nodes.length > 1 && (
               <label className="space-y-1 text-xs text-muted-foreground">{tx("几个节点失败算一次失败", "A run fails when")}
-                <select className={inputClass} value={draft.rules.quorum} onChange={(event) => rule({ quorum: event.target.value })}>
+                <Select className={`w-auto ${inputClass}`} value={draft.rules.quorum} onChange={(event) => rule({ quorum: event.target.value })}>
                   <option value="majority">{tx("多数节点失败（推荐，避免单点误报）", "Most nodes fail (recommended)")}</option>
                   <option value="any">{tx("任一节点失败", "Any node fails")}</option>
                   <option value="all">{tx("全部节点失败", "All nodes fail")}</option>
-                </select>
+                </Select>
               </label>
             )}
             {draft.spec.kind !== "dns" && draft.spec.kind !== "pollution" && (
               <label className="space-y-1 text-xs text-muted-foreground">{tx("响应超过（毫秒）视为变慢，留空不检查", "Slow above (ms), empty = off")}
-                <input className={inputClass} inputMode="numeric" value={draft.rules.latencyMs || ""} onChange={(event) => rule({ latencyMs: Number(event.target.value) || 0 })} />
+                <Input className={`w-auto ${inputClass}`} inputMode="numeric" value={draft.rules.latencyMs || ""} onChange={(event) => rule({ latencyMs: Number(event.target.value) || 0 })} />
               </label>
             )}
             {(draft.spec.kind === "ssl" || draft.spec.kind === "http" && draft.spec.target.startsWith("https://")) && (
               <label className="space-y-1 text-xs text-muted-foreground">{tx("证书剩余天数少于时提醒", "Warn when the certificate expires within (days)")}
-                <input className={inputClass} inputMode="numeric" value={draft.rules.certDays || ""} onChange={(event) => rule({ certDays: Number(event.target.value) || 0 })} />
+                <Input className={`w-auto ${inputClass}`} inputMode="numeric" value={draft.rules.certDays || ""} onChange={(event) => rule({ certDays: Number(event.target.value) || 0 })} />
               </label>
             )}
             <label className="space-y-1 text-xs text-muted-foreground">{tx("24 小时可用率低于（%）时告警，留空不检查", "Alert when 24h availability drops below (%), empty = off")}
-              <input className={inputClass} inputMode="decimal" value={draft.rules.availability || ""} placeholder="99.5" onChange={(event) => rule({ availability: Math.min(100, Number(event.target.value) || 0) })} />
+              <Input className={`w-auto ${inputClass}`} inputMode="decimal" value={draft.rules.availability || ""} placeholder="99.5" onChange={(event) => rule({ availability: Math.min(100, Number(event.target.value) || 0) })} />
             </label>
             <label className="space-y-1 text-xs text-muted-foreground">{tx("可用率目标 SLO（30 天，%），留空不设", "Availability target, SLO (30 days, %), empty = none")}
-              <input className={inputClass} inputMode="decimal" value={draft.rules.slo || ""} placeholder="99.9" onChange={(event) => rule({ slo: Math.min(99.999, Number(event.target.value) || 0) })} />
-              <span className="block text-[11px]">{tx("设定后会算出 30 天内还允许故障多少分钟（错误预算），快用完时写进每日简报。", "The panel then works out how many minutes of downtime 30 days still allow (the error budget) and says so in the daily brief when it runs low.")}</span>
+              <Input className={`w-auto ${inputClass}`} inputMode="decimal" value={draft.rules.slo || ""} placeholder="99.9" onChange={(event) => rule({ slo: Math.min(99.999, Number(event.target.value) || 0) })} />
+              <span className="block text-micro">{tx("设定后会算出 30 天内还允许故障多少分钟（错误预算），快用完时写进每日简报。", "The panel then works out how many minutes of downtime 30 days still allow (the error budget) and says so in the daily brief when it runs low.")}</span>
             </label>
             <label className="space-y-1 text-xs text-muted-foreground">{tx("监控期限", "Watch until")}
               <div className="flex gap-2">
-                <select className={cn(inputClass, "w-28 shrink-0")} value={draft.endAt ? "until" : "forever"} onChange={(event) => setDraft({ ...draft, endAt: event.target.value === "until" ? new Date(Date.now() + 7 * 86400000).toISOString() : undefined })}>
+                <Select className={`w-auto ${cn(inputClass, "w-28 shrink-0")}`} value={draft.endAt ? "until" : "forever"} onChange={(event) => setDraft({ ...draft, endAt: event.target.value === "until" ? new Date(Date.now() + 7 * 86400000).toISOString() : undefined })}>
                   <option value="forever">{tx("长期", "Always")}</option>
                   <option value="until">{tx("截止到", "Until")}</option>
-                </select>
-                {draft.endAt && <input type="datetime-local" className={inputClass} value={localInput(draft.endAt)} onChange={(event) => setDraft({ ...draft, endAt: event.target.value ? new Date(event.target.value).toISOString() : undefined })} />}
+                </Select>
+                {draft.endAt && <Input type="datetime-local" className={`w-auto ${inputClass}`} value={localInput(draft.endAt)} onChange={(event) => setDraft({ ...draft, endAt: event.target.value ? new Date(event.target.value).toISOString() : undefined })} />}
               </div>
             </label>
           </div>
           <MaintenanceEditor value={draft.maintenance || []} onChange={(maintenance) => setDraft({ ...draft, maintenance })} />
           {draft.line ? <p className="rounded-lg border p-3 text-xs text-muted-foreground">{tx("这是概览卡片上的三网线路，只记录延迟和丢包，不发告警。", "This carrier line on the overview cards only records latency and loss; it never alerts.")}</p> : <div className="space-y-2 rounded-lg border p-3">
             <p className="text-sm font-medium">{tx("告警通知", "Alerts")}</p>
-            <div className="flex flex-wrap gap-x-4 gap-y-1.5">{ALERT_TYPES.map((kind) => <label key={kind} className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={alertTypes.includes(kind)} onChange={() => toggleAlert(kind)} />{typeLabels[kind]}</label>)}</div>
+            <div className="flex flex-wrap gap-x-4 gap-y-1.5">{ALERT_TYPES.map((kind) => <label key={kind} className="flex items-center gap-1.5 text-xs"><Checkbox checked={alertTypes.includes(kind)} onChange={() => toggleAlert(kind)} />{typeLabels[kind]}</label>)}</div>
             <p className="pt-1 text-xs text-muted-foreground">{tx("发送到", "Send to")}</p>
             {channels.length ? (
               <div className="flex flex-wrap gap-1.5">
-                <button type="button" onClick={() => rule({ channels: [] })} className={cn("h-7 rounded-full border px-3 text-xs", !chosen.length ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground")}>{tx("所有订阅「拨测告警」的渠道", "Every channel subscribed to probe alerts")}</button>
+                <PlainButton type="button" onClick={() => rule({ channels: [] })} className={cn("h-7 rounded-full border px-3 text-xs", !chosen.length ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground")}>{tx("所有订阅「拨测告警」的渠道", "Every channel subscribed to probe alerts")}</PlainButton>
                 {channels.map((channel) => {
                   const on = chosen.includes(channel.id);
-                  return <button key={channel.id} type="button" disabled={!channel.enabled} onClick={() => rule({ channels: on ? chosen.filter((id) => id !== channel.id) : [...chosen, channel.id] })} className={cn("h-7 rounded-full border px-3 text-xs disabled:opacity-50", on ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground")}>{channel.name}{channel.enabled ? "" : tx("（已停用）", " (off)")}</button>;
+                  return <PlainButton key={channel.id} type="button" disabled={!channel.enabled} onClick={() => rule({ channels: on ? chosen.filter((id) => id !== channel.id) : [...chosen, channel.id] })} className={cn("h-7 rounded-full border px-3 text-xs disabled:opacity-50", on ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground")}>{channel.name}{channel.enabled ? "" : tx("（已停用）", " (off)")}</PlainButton>;
                 })}
               </div>
             ) : <p className="text-xs text-warning">{tx("还没有通知渠道，告警只会记录在「告警记录」里。可在「设置 → 通知」添加钉钉、企业微信、飞书、邮件等渠道。", "No notification channels yet; alerts are only recorded. Add DingTalk, WeCom, Feishu, email and more in Settings → Notifications.")}</p>}
@@ -213,13 +217,13 @@ export function LatencyChart({ series, names }: { series: Record<string, Array<{
   return (
     <div className="space-y-2">
       <svg viewBox={`0 0 ${width} ${height}`} className="h-52 w-full" role="img" aria-label={tx("响应时间", "Response time")}>
-        {[0, 0.5, 1].map((f) => <g key={f}><line x1={pad} x2={width - 8} y1={y(vmax * f)} y2={y(vmax * f)} stroke="currentColor" className="text-border" strokeDasharray="3 3" /><text x={pad - 4} y={y(vmax * f) + 4} textAnchor="end" className="fill-muted-foreground text-[10px]">{fmtMs(vmax * f)}</text></g>)}
+        {[0, 0.5, 1].map((f) => <g key={f}><line x1={pad} x2={width - 8} y1={y(vmax * f)} y2={y(vmax * f)} stroke="currentColor" className="text-border" strokeDasharray="3 3" /><text x={pad - 4} y={y(vmax * f) + 4} textAnchor="end" className="fill-muted-foreground text-micro">{fmtMs(vmax * f)}</text></g>)}
         {keys.map((key, index) => {
           const line = series[key].filter((p) => p.ok).map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join(" ");
           return <g key={key}><path d={line} fill="none" stroke={seriesColor(index)} strokeWidth={1.5} />{series[key].filter((p) => !p.ok).map((p, i) => <line key={i} x1={x(p.t)} x2={x(p.t)} y1={y(vmax)} y2={y(0)} stroke="var(--destructive, #ef4444)" strokeOpacity={0.35} />)}</g>;
         })}
-        <text x={pad} y={height - 4} className="fill-muted-foreground text-[10px]">{new Date(t0).toLocaleString(uiLocale())}</text>
-        <text x={width - 8} y={height - 4} textAnchor="end" className="fill-muted-foreground text-[10px]">{new Date(t1).toLocaleString(uiLocale())}</text>
+        <text x={pad} y={height - 4} className="fill-muted-foreground text-micro">{new Date(t0).toLocaleString(uiLocale())}</text>
+        <text x={width - 8} y={height - 4} textAnchor="end" className="fill-muted-foreground text-micro">{new Date(t1).toLocaleString(uiLocale())}</text>
       </svg>
       <div className="flex flex-wrap gap-3 text-xs text-muted-foreground">
         {keys.map((key, index) => <span key={key} className="flex items-center gap-1.5"><span className="h-2 w-3 rounded-sm" style={{ background: seriesColor(index) }} />{names[key] || key}</span>)}
@@ -280,7 +284,7 @@ function CheckDetail({ checkId, nodes, onClose, onRun, onEdit }: { checkId: stri
             <div className="space-y-2">
               <div className="flex items-center gap-2">
                 <p className="text-sm font-medium">{tx("响应时间", "Response time")}</p>
-                <div className="ml-auto inline-flex gap-0.5 rounded-lg bg-muted p-0.5">{(["24h", "7d", "30d"] as const).map((value) => <button key={value} type="button" onClick={() => setRange(value)} className={cn("h-7 rounded-md px-2.5 text-xs", range === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{value}</button>)}</div>
+                <div className="ml-auto inline-flex gap-0.5 rounded-lg bg-muted p-0.5">{(["24h", "7d", "30d"] as const).map((value) => <PlainButton key={value} type="button" onClick={() => setRange(value)} className={cn("h-7 rounded-md px-2.5 text-xs", range === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{value}</PlainButton>)}</div>
               </div>
               <LatencyChart series={series} names={names} />
               {range !== "24h" && <p className="text-xs text-muted-foreground">{tx("7 天和 30 天按小时汇总，显示每小时平均值。", "7 and 30 days show hourly averages.")}</p>}
@@ -421,7 +425,7 @@ export function ProbePage() {
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <div role="tablist" className="inline-flex flex-wrap gap-0.5 rounded-lg bg-muted p-0.5">
-          {tabs.map(([value, label]) => <button key={value} type="button" role="tab" aria-selected={view === value} onClick={() => setView(value)} className={cn("h-8 rounded-md px-4 text-sm", view === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground hover:text-foreground")}>{label}</button>)}
+          {tabs.map(([value, label]) => <PlainButton key={value} type="button" role="tab" aria-selected={view === value} onClick={() => setView(value)} className={cn("h-8 rounded-md px-4 text-sm", view === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground hover:text-foreground")}>{label}</PlainButton>)}
         </div>
       </div>
 
@@ -449,10 +453,10 @@ export function ProbePage() {
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
               {(["down", "schedule", "slow", "up", "paused"] as const).map((key) => (
-                <button key={key} type="button" onClick={() => setFilter(filter === key ? "" : key)} className={cn("rounded-xl border bg-card p-3 text-left transition-colors hover:bg-muted/40", filter === key && "border-primary ring-1 ring-primary/30")}>
+                <PlainButton key={key} type="button" onClick={() => setFilter(filter === key ? "" : key)} className={cn("rounded-xl border bg-card p-3 text-left transition-colors hover:bg-muted/40", filter === key && "border-primary ring-1 ring-primary/30")}>
                   <p className="text-xs text-muted-foreground">{standingLabel[key]}</p>
                   <p className={cn("mt-1 text-2xl font-semibold tabular-nums", (counts[key] || 0) > 0 && (key === "down" ? "text-destructive" : key === "schedule" || key === "slow" ? "text-warning" : key === "up" ? "text-success" : ""))}>{counts[key] || 0}</p>
-                </button>
+                </PlainButton>
               ))}
               <div className="rounded-xl border bg-card p-3">
                 <p className="text-xs text-muted-foreground">{tx("平均 24 小时可用率", "Average 24h availability")}</p>
@@ -462,12 +466,12 @@ export function ProbePage() {
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative min-w-[14rem] flex-1">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                <input className={cn(inputClass, "pl-9")} value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tx("搜索名称或目标", "Search name or target")} aria-label={tx("搜索", "Search")} />
+                <Input className={`w-auto ${cn(inputClass, "pl-9")}`} value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tx("搜索名称或目标", "Search name or target")} aria-label={tx("搜索", "Search")} />
               </div>
-              <select className={cn(inputClass, "w-40")} value={filter} onChange={(event) => setFilter(event.target.value)} aria-label={tx("状态", "State")}>
+              <Select className={`w-auto ${cn(inputClass, "w-40")}`} value={filter} onChange={(event) => setFilter(event.target.value)} aria-label={tx("状态", "State")}>
                 <option value="">{tx("全部状态", "All states")}</option>
                 {Object.keys(STANDING_ORDER).map((key) => <option key={key} value={key}>{standingLabel[key]}{counts[key] ? ` (${counts[key]})` : ""}</option>)}
-              </select>
+              </Select>
             </div>
             {!shown.length ? <p className="rounded-xl border p-8 text-center text-sm text-muted-foreground">{tx("没有符合条件的拨测", "No matching probes")}</p> : (
           <div className="divide-y rounded-xl border bg-card">
@@ -475,11 +479,11 @@ export function ProbePage() {
               const muted = check.mutedUntil && new Date(check.mutedUntil).getTime() > Date.now();
               return (
                 <div key={check.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
-                  <button type="button" className="min-w-[14rem] flex-1 text-left" onClick={() => setDetailId(check.id)}>
+                  <PlainButton type="button" className="min-w-[14rem] flex-1 text-left" onClick={() => setDetailId(check.id)}>
                     <p className="flex flex-wrap items-center gap-2 text-sm font-medium">{stateBadge(check, tx)}<span className="truncate">{check.name}</span>{check.line && <Badge variant="outline" title={tx("概览卡片上的三网线路，只记录不告警；删除后可在概览重新开启", "A carrier line on the overview cards: recorded, never alerted on. Turn it on again from the overview after deleting")}>{tx("三网", "Carrier line")}</Badge>}{muted && <span className="inline-flex items-center gap-1 text-xs font-normal text-muted-foreground" title={tx("告警静默至 {t}", "Muted until {t}", { t: formatTimestamp(check.mutedUntil) })}><BellOff className="h-3.5 w-3.5" />{tx("静默中", "Muted")}</span>}</p>
                     <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">{kindLabel(check.spec.kind, tx)} · {check.spec.target}{check.spec.port ? `:${check.spec.port}` : ""} · {tx("{n} 个节点", "{n} nodes", { n: check.nodes.length })} · {intervalLabel(check.interval, tx)}</p>
                     {check.lastSummary && <p className={cn("mt-0.5 truncate text-xs", check.state === "down" ? "text-destructive" : "text-muted-foreground")} title={check.lastSummary}>{localize(check.lastSummary, englishServerMessage(check.lastSummary) || check.lastSummary)}{check.certNotice ? ` · ${check.certNotice}` : ""}{check.availNotice ? ` · ${check.availNotice}` : ""}</p>}
-                  </button>
+                  </PlainButton>
                   <div className="w-52 max-w-full overflow-hidden" title={tx("最近 48 次：高度为响应时间，红色失败，灰色未执行", "Last 48 runs: height = response time, red = failed, grey = not run")}><RunBars recent={check.recent} /></div>
                   <div className="w-24 text-right text-xs tabular-nums"><p className="font-medium">{pct(check.availability24h)}</p><p className="text-muted-foreground">{fmtMs(check.avgMs24h)}</p>{check.budget && <p className={cn(budgetTone(check.budget.remaining))} title={tx("SLO {t}% 的错误预算剩余", "Error budget left under the {t}% SLO", { t: check.budget.target })}>{tx("预算 {n}%", "budget {n}%", { n: Math.round(check.budget.remaining) })}</p>}</div>
                   {muting === check.id ? (
@@ -542,7 +546,7 @@ function MapViews({ nodes, tick, onRefresh, onSave, tx }: { nodes: ProbeNode[]; 
   return (
     <div className="space-y-3">
       <div className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5 text-sm" role="tablist">
-        {(["china", "world"] as const).map((value) => <button key={value} type="button" role="tab" aria-selected={scope === value} onClick={() => setScope(value)} className={cn("h-8 rounded-md px-4", scope === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground hover:text-foreground")}>{value === "china" ? tx("访问质量", "Reachability") : tx("全球地图", "World map")}</button>)}
+        {(["china", "world"] as const).map((value) => <PlainButton key={value} type="button" role="tab" aria-selected={scope === value} onClick={() => setScope(value)} className={cn("h-8 rounded-md px-4", scope === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground hover:text-foreground")}>{value === "china" ? tx("访问质量", "Reachability") : tx("全球地图", "World map")}</PlainButton>)}
       </div>
       {scope === "china" ? <ChinaQuality tick={tick} nodes={nodes} onRefresh={onRefresh} onSave={onSave} onPlaceNodes={() => setScope("world")} /> : <ProbeMap nodes={nodes} tick={tick} onRefresh={onRefresh} />}
     </div>

@@ -11,6 +11,8 @@ import { localize, useI18n } from "@/i18n";
 import type { K8sCluster } from "./k8s-format";
 import { useK8sClusters } from "./k8s-data";
 import { TaskView } from "./k8s-storage-ops";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Select } from "@/components/ui/select";
 
 const input = "h-9 w-full rounded-md border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring";
 
@@ -110,10 +112,10 @@ export function ClusterNodes({ cluster }: { cluster: K8sCluster }) {
           </ul>
           <div className="space-y-2 rounded-md bg-muted/40 p-3">
             <p className="text-xs font-medium">{localize("添加节点", "Add a node")}</p>
-            <select className={input} value={hostId} onChange={(event) => setHostId(event.target.value)}>
+            <Select className={`w-auto ${input}`} value={hostId} onChange={(event) => setHostId(event.target.value)}>
               <option value="">{localize("选择要加入的主机", "Choose a host to join")}</option>
               {candidates.map((host) => <option key={host.id} value={host.id}>{host.name} · {host.address}</option>)}
-            </select>
+            </Select>
             {data.ha && (
               <div className="flex gap-3 text-xs" role="radiogroup" aria-label={localize("节点角色", "Node role")}>
                 <label className="flex items-center gap-1"><input type="radio" name="k8s-join-role" checked={role === ""} onChange={() => setRole("")} />{localize("工作节点", "Worker")}</label>
@@ -122,13 +124,13 @@ export function ClusterNodes({ cluster }: { cluster: K8sCluster }) {
               </div>
             )}
             {!data.ha && data.addresses.length > 1 && (
-              <select className={input} value={chosenAddress} onChange={(event) => setAddress(event.target.value)} aria-label={localize("主节点地址", "Server address")}>
+              <Select className={`w-auto ${input}`} value={chosenAddress} onChange={(event) => setAddress(event.target.value)} aria-label={localize("主节点地址", "Server address")}>
                 {data.addresses.map((item) => <option key={item} value={item}>{localize("经 {address}:6443 连接主节点", "Reach the server at {address}:6443", { address: item })}</option>)}
-              </select>
+              </Select>
             )}
             {existing && (
               <label className="flex items-start gap-2 text-xs">
-                <input type="checkbox" className="mt-0.5" checked={replace} onChange={(event) => setReplace(event.target.checked)} />
+                <Checkbox className="mt-0.5" checked={replace} onChange={(event) => setReplace(event.target.checked)} />
                 <span>{localize("这台主机上已有 K3s 集群「{name}」：先卸载它再加入（其中的工作负载和数据会丢失）", "This host already runs the K3s cluster “{name}”: uninstall it before joining (its workloads and data are lost)", { name: existing.name })}</span>
               </label>
             )}

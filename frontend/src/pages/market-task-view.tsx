@@ -9,6 +9,7 @@ import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { AppAvatar } from "@/pages/market-avatar";
 import type { TaskRow } from "@/pages/market-types";
+import { PlainButton } from "@/components/ui/plain-button";
 
 const STAGES = ["preflight", "resolving_dependencies", "downloading", "verifying_artifact", "installing", "configuring", "starting", "health_check", "verifying_runtime"] as const;
 
@@ -138,15 +139,15 @@ function TaskSteps({ steps, intro, operation }: { steps: TaskStep[]; intro: Task
                 {index < steps.length - 1 && <span className={cn("my-1 w-px flex-1", step.state === "done" ? "bg-success/40" : "bg-border")} />}
               </div>
               <div className="min-w-0 flex-1 pb-4">
-                <button type="button" disabled={!step.lines.length} onClick={() => setOpen((value) => ({ ...value, [step.id]: !expanded }))} className="flex w-full items-start justify-between gap-3 text-left disabled:cursor-default">
+                <PlainButton type="button" disabled={!step.lines.length} onClick={() => setOpen((value) => ({ ...value, [step.id]: !expanded }))} className="flex w-full items-start justify-between gap-3 text-left disabled:cursor-default">
                   <span className="min-w-0">
                     <span className={cn("block text-sm font-medium", quiet && "text-muted-foreground")}>{en ? title[1] : title[0]}{step.state === "skipped" && <span className="ml-2 text-xs font-normal">{tx("（无需此步骤）", "(not needed)")}</span>}</span>
                     <span className="block text-xs text-muted-foreground">{en ? detail[1] : detail[0]}</span>
                   </span>
                   {step.lines.length > 0 && <span className="shrink-0 pt-0.5 text-xs text-muted-foreground">{expanded ? tx("收起", "Hide") : tx("{count} 行输出", "{count} lines", { count: step.lines.length })}</span>}
-                </button>
+                </PlainButton>
                 {expanded && step.lines.length > 0 && (
-                  <div ref={(node) => { if (node && step.state === "current") node.scrollTop = node.scrollHeight; }} className="mt-2 max-h-56 overflow-auto rounded-md border bg-muted/40 p-2 font-mono text-[12px] leading-5">
+                  <div ref={(node) => { if (node && step.state === "current") node.scrollTop = node.scrollHeight; }} className="mt-2 max-h-56 overflow-auto rounded-md border bg-muted/40 p-2 font-mono text-xs leading-5">
                     {step.lines.map((entry, line) => <LogLine key={line} entry={entry} />)}
                   </div>
                 )}
@@ -224,8 +225,8 @@ export function MarketTaskView({ taskId, onDone }: { taskId: string; onDone?: ()
           {value.status === "success" && mainUrl && <a href={mainUrl} target="_blank" rel="noreferrer" className="mt-3 inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90"><ExternalLink className="h-3.5 w-3.5" />{tx("打开应用", "Open the app")}</a>}
         </div>}
         <div>
-          <button type="button" className="text-xs text-muted-foreground underline-offset-2 hover:underline" onClick={() => setShowAll((value) => !value)}>{showAll ? tx("收起完整输出", "Hide full output") : tx("查看完整输出", "Show full output")}</button>
-          {showAll && <div ref={consoleRef} tabIndex={0} aria-label={tx("完整输出", "Full output")} className="mt-2 max-h-[420px] overflow-auto rounded-lg border bg-muted/40 p-3 font-mono text-[12px] leading-5">
+          <PlainButton type="button" className="text-xs text-muted-foreground underline-offset-2 hover:underline" onClick={() => setShowAll((value) => !value)}>{showAll ? tx("收起完整输出", "Hide full output") : tx("查看完整输出", "Show full output")}</PlainButton>
+          {showAll && <div ref={consoleRef} tabIndex={0} aria-label={tx("完整输出", "Full output")} className="mt-2 max-h-[420px] overflow-auto rounded-lg border bg-muted/40 p-3 font-mono text-xs leading-5">
             {logs.filter((entry) => entry.stream !== "result" && entry.stream !== "progress" && entry.stream !== "stage").map((entry, index) => <LogLine key={index} entry={entry} />)}
           </div>}
         </div>

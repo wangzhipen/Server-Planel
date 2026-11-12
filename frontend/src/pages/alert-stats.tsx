@@ -6,6 +6,7 @@ import { errorMessage } from "@/errors";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n } from "@/i18n";
 import { spanText } from "@/pages/alert-postmortem";
+import { PlainButton } from "@/components/ui/plain-button";
 
 type StatDay = { day: string; critical: number; warning: number; other: number };
 type StatAlert = { source: string; title: string; hostId?: string; events: number; repeats: number; mttr: number };
@@ -30,8 +31,8 @@ export function AlertStats({ refresh, hostName }: { refresh: number; hostName: (
     <CardHeader className="flex flex-col gap-3 space-y-0 md:flex-row md:items-start md:justify-between">
       <div><CardTitle>{tx("告警统计", "Alert statistics")}</CardTitle><CardDescription>{tx("平均确认时间（MTTA）和平均恢复时间（MTTR）从告警开始算起；反复出现的告警通常值得调整规则或彻底修复。", "Mean time to acknowledge (MTTA) and to resolve (MTTR) count from when an alert started; alerts that keep coming back are usually worth a rule change or a real fix.")}</CardDescription></div>
       <div className="inline-flex shrink-0 rounded-md border p-0.5" role="group" aria-label={tx("时间范围", "Time range")}>
-        {[7, 30, 90].map((value) => <button key={value} type="button" aria-pressed={days === value} onClick={() => setDays(value)}
-          className={`rounded px-2.5 py-1 text-xs font-medium ${days === value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}>{tx("{n} 天", "{n} days", { n: value })}</button>)}
+        {[7, 30, 90].map((value) => <PlainButton key={value} type="button" aria-pressed={days === value} onClick={() => setDays(value)}
+          className={`rounded px-2.5 py-1 text-xs font-medium ${days === value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}>{tx("{n} 天", "{n} days", { n: value })}</PlainButton>)}
       </div>
     </CardHeader>
     <CardContent className="space-y-4">
@@ -59,7 +60,7 @@ export function AlertStats({ refresh, hostName }: { refresh: number; hostName: (
               </div>;
             })}
           </div>
-          <div className="mt-1 flex justify-between text-[11px] text-muted-foreground"><span>{stats.daily[0]?.day}</span><span>{stats.daily[stats.daily.length - 1]?.day}</span></div>
+          <div className="mt-1 flex justify-between text-micro text-muted-foreground"><span>{stats.daily[0]?.day}</span><span>{stats.daily[stats.daily.length - 1]?.day}</span></div>
         </div>
         <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
           <div>

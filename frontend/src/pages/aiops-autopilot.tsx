@@ -13,6 +13,10 @@ import { formatTokens } from "@/components/ai-usage-panel";
 import { useHostMeta } from "@/components/host-groups";
 import { cn } from "@/lib/utils";
 import { DEFAULT_WEEKLY, WeeklyReportCard, type WeeklySettings } from "@/pages/aiops-weekly";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
 
 type BriefItem = { kind: string; level: string; title: string; detail?: string; hostId?: string; eventId?: string };
 type Brief = { score: number; state: "calm" | "attention" | "trouble"; items: BriefItem[]; overnight: string[]; firing: number; generatedAt: string; ai?: { used: number; budget: number } };
@@ -56,10 +60,10 @@ export function BriefStatus({ onClick }: { onClick: () => void }) {
   const result = useV8Query<{ brief?: Brief }>((signal) => v8Api.call("GET", "/api/v8/aiops/brief", undefined, { signal }), [], { passSignal: true, enabled: session.data?.user?.role === "admin", staleWhileRevalidate: true, dedupKey: "aiops-brief" });
   const brief = result.data?.brief;
   if (session.data?.user?.role !== "admin" || !brief) return null;
-  return <button type="button" onClick={onClick} title={tx("查看今日简报", "See today's brief")} className="flex shrink-0 items-center gap-1.5 hover:text-primary">
+  return <PlainButton type="button" onClick={onClick} title={tx("查看今日简报", "See today's brief")} className="flex shrink-0 items-center gap-1.5 hover:text-primary">
     <Sunrise className="h-3.5 w-3.5 text-primary" />{tx("今日简报", "Today's brief")}
     <span className={cn("num font-semibold", stateTone[brief.state])}>{tx("{n} 分", "{n}/100", { n: brief.score })}</span>
-  </button>;
+  </PlainButton>;
 }
 
 /** BriefCard: the panel in one look — health score, the few things worth a look today and what happened without you. Administrators only. */
@@ -106,14 +110,14 @@ export function BriefCard({ onNavigate }: { onNavigate: (path: string) => void }
         <ul className="mt-3 divide-y rounded-xl border">
           {items.map((item, index) => (
             <li key={`${item.kind}-${index}`}>
-              <button type="button" className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-muted/40" onClick={() => onNavigate(itemPath(item))}>
+              <PlainButton type="button" className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-muted/40" onClick={() => onNavigate(itemPath(item))}>
                 <span className={cn("h-2 w-2 shrink-0 rounded-full", levelDot[item.level] || levelDot.info)} aria-hidden />
                 <span className="min-w-0 flex-1"><span className="block truncate text-sm">{item.title}</span>{item.detail && <span className="block truncate text-xs text-muted-foreground">{item.detail}</span>}</span>
                 <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
-              </button>
+              </PlainButton>
             </li>
           ))}
-          {brief.items.length > 3 && <li><button type="button" className="w-full px-3 py-1.5 text-xs text-primary hover:underline" onClick={() => setShowAll((value) => !value)}>{showAll ? tx("收起", "Show fewer") : tx("另外 {n} 项", "{n} more", { n: brief.items.length - 3 })}</button></li>}
+          {brief.items.length > 3 && <li><PlainButton type="button" className="w-full px-3 py-1.5 text-xs text-primary hover:underline" onClick={() => setShowAll((value) => !value)}>{showAll ? tx("收起", "Show fewer") : tx("另外 {n} 项", "{n} more", { n: brief.items.length - 3 })}</PlainButton></li>}
         </ul>
       ) : <p className="mt-3 text-sm text-muted-foreground">{tx("今天没有需要你处理的事。", "Nothing needs you today.")}</p>}
       {brief.ai && brief.ai.used > 0 && <AIUsageLine used={brief.ai.used} budget={brief.ai.budget} />}
@@ -183,15 +187,15 @@ export function AutopilotSettings({ hosts, hostName }: { hosts: HostOption[]; ho
           <CardDescription>{tx("每天固定时间推送一份简报：健康分、今天要注意的事、过去 24 小时面板替你做了什么。首页始终显示最新的简报。", "Once a day: the health score, what is worth a look today and what the panel did in the last 24 hours. The dashboard always shows the latest.")}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
-          <label className="flex flex-wrap items-center gap-2 text-sm"><input type="checkbox" checked={draft.brief.enabled} onChange={(event) => set((value) => { value.brief.enabled = event.target.checked; return value; })} />{tx("每天", "Every day at")}
-            <select className={field} value={draft.brief.hour} disabled={!draft.brief.enabled} onChange={(event) => set((value) => { value.brief.hour = Number(event.target.value); return value; })}>{hours.map((hour) => <option key={hour} value={hour}>{String(hour).padStart(2, "0")}:00</option>)}</select>
+          <label className="flex flex-wrap items-center gap-2 text-sm"><Checkbox checked={draft.brief.enabled} onChange={(event) => set((value) => { value.brief.enabled = event.target.checked; return value; })} />{tx("每天", "Every day at")}
+            <Select className={`w-auto ${field}`} value={draft.brief.hour} disabled={!draft.brief.enabled} onChange={(event) => set((value) => { value.brief.hour = Number(event.target.value); return value; })}>{hours.map((hour) => <option key={hour} value={hour}>{String(hour).padStart(2, "0")}:00</option>)}</Select>
             {tx("推送简报", "send the brief")}
           </label>
           <div className="space-y-1.5">
             <p className="text-xs text-muted-foreground">{tx("推送到（不选则发到所有订阅了 AI 消息的渠道）", "Send to (none picked: every channel subscribed to AI messages)")}</p>
             <div className="flex flex-wrap gap-2">
               {(channels.data?.channels || []).map((channel) => (
-                <label key={channel.id} className="flex items-center gap-1.5 rounded-md border px-2 py-1 text-sm"><input type="checkbox" checked={draft.brief.channels.includes(channel.id)} onChange={(event) => set((value) => { value.brief.channels = event.target.checked ? [...value.brief.channels, channel.id] : value.brief.channels.filter((id) => id !== channel.id); return value; })} />{channel.name}</label>
+                <label key={channel.id} className="flex items-center gap-1.5 rounded-md border px-2 py-1 text-sm"><Checkbox checked={draft.brief.channels.includes(channel.id)} onChange={(event) => set((value) => { value.brief.channels = event.target.checked ? [...value.brief.channels, channel.id] : value.brief.channels.filter((id) => id !== channel.id); return value; })} />{channel.name}</label>
               ))}
               {!channels.data?.channels?.length && <p className="text-sm text-muted-foreground">{tx("还没有通知渠道，在「系统设置 → 通知」里添加。", "No channels yet; add one under Settings → Notifications.")}</p>}
             </div>
@@ -207,7 +211,7 @@ export function AutopilotSettings({ hosts, hostName }: { hosts: HostOption[]; ho
           <CardDescription>{tx("告警通知末尾会带一个“打开处理”链接，在手机上点开就是这条告警和它的处置建议（需要先登录）。填你平时打开面板用的地址。", "Alert messages end with an Open link to the alert and what to do about it (after signing in). Use the address you open the panel at.")}</CardDescription>
         </CardHeader>
         <CardContent>
-          <input className="h-9 w-full max-w-md rounded-md border bg-background px-3 text-sm font-mono" value={draft.panelUrl} onChange={(event) => set((value) => { value.panelUrl = event.target.value; return value; })} placeholder="https://panel.example.com" />
+          <Input className="h-9 w-full max-w-md rounded-md border bg-background px-3 text-sm font-mono" value={draft.panelUrl} onChange={(event) => set((value) => { value.panelUrl = event.target.value; return value; })} placeholder="https://panel.example.com" />
           <p className="mt-1 text-xs text-muted-foreground">{tx("留空则通知里不带链接。", "Leave empty for no links.")}</p>
         </CardContent>
       </Card>
@@ -218,10 +222,10 @@ export function AutopilotSettings({ hosts, hostName }: { hosts: HostOption[]; ho
           <CardDescription>{tx("这段时间只推送严重告警；其他告警照常记录，写进第二天的简报。", "Only critical alerts are sent in this window; the rest are recorded and go into the next brief.")}</CardDescription>
         </CardHeader>
         <CardContent>
-          <label className="flex flex-wrap items-center gap-2 text-sm"><input type="checkbox" checked={draft.quiet.enabled} onChange={(event) => set((value) => { value.quiet.enabled = event.target.checked; return value; })} />{tx("从", "From")}
-            <input type="time" className={field} value={draft.quiet.start} disabled={!draft.quiet.enabled} onChange={(event) => set((value) => { value.quiet.start = event.target.value; return value; })} />
+          <label className="flex flex-wrap items-center gap-2 text-sm"><Checkbox checked={draft.quiet.enabled} onChange={(event) => set((value) => { value.quiet.enabled = event.target.checked; return value; })} />{tx("从", "From")}
+            <Input type="time" className={`w-auto ${field}`} value={draft.quiet.start} disabled={!draft.quiet.enabled} onChange={(event) => set((value) => { value.quiet.start = event.target.value; return value; })} />
             {tx("到", "to")}
-            <input type="time" className={field} value={draft.quiet.end} disabled={!draft.quiet.enabled} onChange={(event) => set((value) => { value.quiet.end = event.target.value; return value; })} />
+            <Input type="time" className={`w-auto ${field}`} value={draft.quiet.end} disabled={!draft.quiet.enabled} onChange={(event) => set((value) => { value.quiet.end = event.target.value; return value; })} />
             <span className="text-xs text-muted-foreground">{tx("（结束早于开始表示到第二天）", "(an end before the start means the next day)")}</span>
           </label>
         </CardContent>
@@ -237,16 +241,16 @@ export function AutopilotSettings({ hosts, hostName }: { hosts: HostOption[]; ho
             const escalation = draft.escalation || { enabled: false, minutes: 15, channels: [], warnings: false };
             const change = (patch: Partial<typeof escalation>) => set((value) => { value.escalation = { ...escalation, ...patch }; return value; });
             return <>
-              <label className="flex flex-wrap items-center gap-2 text-sm"><input type="checkbox" checked={escalation.enabled} onChange={(event) => change({ enabled: event.target.checked })} />{tx("发出", "Escalate when unacknowledged")}
-                <input type="number" min={5} max={1440} className={`${field} w-20`} value={escalation.minutes} disabled={!escalation.enabled} onChange={(event) => change({ minutes: Number(event.target.value) })} />
+              <label className="flex flex-wrap items-center gap-2 text-sm"><Checkbox checked={escalation.enabled} onChange={(event) => change({ enabled: event.target.checked })} />{tx("发出", "Escalate when unacknowledged")}
+                <Input type="number" min={5} max={1440} className={`${field} w-20`} value={escalation.minutes} disabled={!escalation.enabled} onChange={(event) => change({ minutes: Number(event.target.value) })} />
                 {tx("分钟后仍未确认就升级", "minutes after it was sent")}
               </label>
-              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={escalation.warnings} disabled={!escalation.enabled} onChange={(event) => change({ warnings: event.target.checked })} />{tx("警告级别也升级（默认只升级严重告警）", "Escalate warnings too (critical only by default)")}</label>
+              <label className="flex items-center gap-2 text-sm"><Checkbox checked={escalation.warnings} disabled={!escalation.enabled} onChange={(event) => change({ warnings: event.target.checked })} />{tx("警告级别也升级（默认只升级严重告警）", "Escalate warnings too (critical only by default)")}</label>
               <div className="space-y-1.5">
                 <p className="text-xs text-muted-foreground">{tx("升级到（至少选一个）", "Escalate to (pick at least one)")}</p>
                 <div className="flex flex-wrap gap-2">
                   {(channels.data?.channels || []).map((channel) => (
-                    <label key={channel.id} className="flex items-center gap-1.5 rounded-md border px-2 py-1 text-sm"><input type="checkbox" disabled={!escalation.enabled} checked={escalation.channels.includes(channel.id)} onChange={(event) => change({ channels: event.target.checked ? [...escalation.channels, channel.id] : escalation.channels.filter((id) => id !== channel.id) })} />{channel.name}</label>
+                    <label key={channel.id} className="flex items-center gap-1.5 rounded-md border px-2 py-1 text-sm"><Checkbox disabled={!escalation.enabled} checked={escalation.channels.includes(channel.id)} onChange={(event) => change({ channels: event.target.checked ? [...escalation.channels, channel.id] : escalation.channels.filter((id) => id !== channel.id) })} />{channel.name}</label>
                   ))}
                   {!channels.data?.channels?.length && <p className="text-sm text-muted-foreground">{tx("还没有通知渠道，在「系统设置 → 通知」里添加。", "No channels yet; add one under Settings → Notifications.")}</p>}
                 </div>
@@ -272,9 +276,9 @@ export function AutopilotSettings({ hosts, hostName }: { hosts: HostOption[]; ho
                 </div>
                 <div className="flex overflow-hidden rounded-md border text-xs" role="radiogroup" aria-label={template.name}>
                   {(["suggest", "auto"] as const).map((mode) => (
-                    <button key={mode} type="button" role="radio" aria-checked={draft.autonomy.actions[template.category] === mode} className={cn("px-3 py-1.5", draft.autonomy.actions[template.category] === mode ? (mode === "auto" ? "bg-warning/20 font-medium" : "bg-muted font-medium") : "hover:bg-muted/50")} onClick={() => set((value) => { value.autonomy.actions[template.category] = mode; return value; })}>
+                    <PlainButton key={mode} type="button" role="radio" aria-checked={draft.autonomy.actions[template.category] === mode} className={cn("px-3 py-1.5", draft.autonomy.actions[template.category] === mode ? (mode === "auto" ? "bg-warning/20 font-medium" : "bg-muted font-medium") : "hover:bg-muted/50")} onClick={() => set((value) => { value.autonomy.actions[template.category] = mode; return value; })}>
                       {mode === "auto" ? tx("自动执行并通知", "Run and tell me") : tx("只建议", "Suggest only")}
-                    </button>
+                    </PlainButton>
                   ))}
                 </div>
               </li>
@@ -292,16 +296,16 @@ export function AutopilotSettings({ hosts, hostName }: { hosts: HostOption[]; ho
                   const all = members.every((id) => draft.autonomy.hosts.includes(id));
                   const some = !all && members.some((id) => draft.autonomy.hosts.includes(id));
                   return (
-                    <button key={group.id} type="button" aria-pressed={all} title={all ? tx("取消这个分组的全部主机", "Untick every host in this group") : tx("勾选这个分组的全部主机", "Tick every host in this group")} className={cn("rounded-full border px-2.5 py-0.5 text-xs", all ? "border-primary bg-primary/10 text-primary" : some ? "border-primary/40" : "hover:bg-muted/50")} onClick={() => set((value) => { value.autonomy.hosts = all ? value.autonomy.hosts.filter((id) => !members.includes(id)) : [...new Set([...value.autonomy.hosts, ...members])]; return value; })}>
+                    <PlainButton key={group.id} type="button" aria-pressed={all} title={all ? tx("取消这个分组的全部主机", "Untick every host in this group") : tx("勾选这个分组的全部主机", "Tick every host in this group")} className={cn("rounded-full border px-2.5 py-0.5 text-xs", all ? "border-primary bg-primary/10 text-primary" : some ? "border-primary/40" : "hover:bg-muted/50")} onClick={() => set((value) => { value.autonomy.hosts = all ? value.autonomy.hosts.filter((id) => !members.includes(id)) : [...new Set([...value.autonomy.hosts, ...members])]; return value; })}>
                       {group.name} <span className="num text-muted-foreground">{members.filter((id) => draft.autonomy.hosts.includes(id)).length}/{members.length}</span>
-                    </button>
+                    </PlainButton>
                   );
                 })}
               </div>
             )}
             <div className="flex flex-wrap gap-2">
               {hosts.map((host) => (
-                <label key={host.id} className="flex items-center gap-1.5 rounded-md border px-2 py-1 text-sm"><input type="checkbox" checked={draft.autonomy.hosts.includes(host.id)} onChange={(event) => set((value) => { value.autonomy.hosts = event.target.checked ? [...value.autonomy.hosts, host.id] : value.autonomy.hosts.filter((id) => id !== host.id); return value; })} />{hostName(host.id)}</label>
+                <label key={host.id} className="flex items-center gap-1.5 rounded-md border px-2 py-1 text-sm"><Checkbox checked={draft.autonomy.hosts.includes(host.id)} onChange={(event) => set((value) => { value.autonomy.hosts = event.target.checked ? [...value.autonomy.hosts, host.id] : value.autonomy.hosts.filter((id) => id !== host.id); return value; })} />{hostName(host.id)}</label>
               ))}
             </div>
           </div>

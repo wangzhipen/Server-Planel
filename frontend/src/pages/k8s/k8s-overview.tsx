@@ -9,6 +9,7 @@ import { useV8Query } from "@/hooks/use-v8-query";
 import { localize } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { age, bytes, cores, formatBytes, formatCores, type K8sCluster, type K8sObject } from "./k8s-format";
+import { PlainButton } from "@/components/ui/plain-button";
 
 type Node = { name: string; ready: boolean; unschedulable: boolean; roles: string[]; internalIp?: string; kubeletVersion: string; osImage: string; runtime: string; cpu: string; memory: string; pods: string; cpuUsage?: string; memoryUsage?: string; pressure?: string[] };
 type Diagnosis = { code: string; severity: "error" | "warning"; zh: string; en: string; fixZh: string; fixEn: string; detail?: string };
@@ -24,11 +25,11 @@ type Overview = {
 
 function Stat({ label, value, detail, tone, onClick }: { label: string; value: string; detail?: string; tone?: "warning" | "danger"; onClick?: () => void }) {
   return (
-    <button type="button" onClick={onClick} disabled={!onClick} className="rounded-xl border bg-card p-4 text-left shadow-elev1 transition-shadow enabled:hover:shadow-elev2">
+    <PlainButton type="button" onClick={onClick} disabled={!onClick} className="rounded-xl border bg-card p-4 text-left shadow-elev1 transition-shadow enabled:hover:shadow-elev2">
       <p className="text-xs text-muted-foreground">{label}</p>
       <p className={cn("mt-1 text-2xl font-semibold tabular-nums", tone === "danger" && "text-destructive", tone === "warning" && "text-warning")}>{value}</p>
       {detail && <p className="mt-0.5 truncate text-xs text-muted-foreground">{detail}</p>}
-    </button>
+    </PlainButton>
   );
 }
 
@@ -166,7 +167,7 @@ function ProblemList({ problems, onOpen }: { problems: Problem[]; onOpen: (path:
                 <>
                   <p className="text-xs">{localize(first.zh, first.en)}</p>
                   <p className="text-xs text-muted-foreground">{localize("处理：", "Fix: ")}{localize(first.fixZh, first.fixEn)}</p>
-                  {first.detail && <p className="break-words rounded bg-muted/60 px-2 py-1 font-mono text-[11px] text-muted-foreground">{first.detail}</p>}
+                  {first.detail && <p className="break-words rounded bg-muted/60 px-2 py-1 font-mono text-micro text-muted-foreground">{first.detail}</p>}
                 </>
               ) : item.message ? <p className="break-words text-xs text-muted-foreground">{item.message}</p> : <p className="text-xs text-muted-foreground">{localize("容器还没有就绪，打开 Pod 查看事件和日志。", "Not ready yet; open the pod for events and logs.")}</p>}
             </li>

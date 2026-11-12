@@ -26,6 +26,11 @@ import { guardAction } from "@/pages/security-guard";
 import { useMethodLabel } from "@/pages/security-vuln";
 import { ReportPanel } from "@/pages/security-report";
 import { FixCenter } from "@/pages/security-fixes";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -134,9 +139,9 @@ export function SecurityCenterPage() {
       <OverviewCards overview={overview.data} loading={overview.loading} error={overview.error} hostLabel={hostLabel} onOpenHost={(id) => { setTab("fleet"); setOpenHost(id); }} />
       <div className="-mx-1 flex gap-1 overflow-x-auto border-b px-1 [scrollbar-width:none]" role="tablist">
         {([["fixes", tx("待修复", "To fix")], ["fleet", tx("主机安全", "Hosts")], ["events", tx("安全事件", "Events")], ["keys", tx("SSH 公钥", "SSH keys")], ["cis", tx("合规基线", "CIS baseline")], ["report", tx("安全报告", "Reports")], ["policies", tx("策略管理", "Policies")], ["components", tx("组件管理", "Components")], ["whitelist", tx("白名单", "Whitelist")], ["settings", tx("防护设置", "Settings")]] as const).map(([key, label]) => (
-          <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => { setTab(key); setOpenHost(""); }} className={cn("-mb-px shrink-0 whitespace-nowrap border-b-2 px-3 py-2 text-sm sm:px-4", tab === key ? "border-primary font-semibold text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>
-            {label}{key === "fixes" && overview.data?.open ? <span className="ml-1.5 rounded-full bg-destructive/15 px-1.5 text-[11px] font-semibold tabular-nums text-destructive">{overview.data.open}</span> : null}
-          </button>
+          <PlainButton key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => { setTab(key); setOpenHost(""); }} className={cn("-mb-px shrink-0 whitespace-nowrap border-b-2 px-3 py-2 text-sm sm:px-4", tab === key ? "border-primary font-semibold text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>
+            {label}{key === "fixes" && overview.data?.open ? <span className="ml-1.5 rounded-full bg-destructive/15 px-1.5 text-micro font-semibold tabular-nums text-destructive">{overview.data.open}</span> : null}
+          </PlainButton>
         ))}
       </div>
       <EventDrawer key={drawerEvent?.id || "closed"} event={drawerEvent} hostLabel={hostLabel} onClose={() => setDrawerEvent(null)} onChanged={(next) => { setDrawerEvent(next); refresh(); }} onOpenHost={(id) => { setDrawerEvent(null); setTab("fleet"); setOpenHost(id); }} />
@@ -186,7 +191,7 @@ function OverviewCards({ overview, loading, error, hostLabel, onOpenHost }: { ov
         <CardContent className="space-y-2">
           {overview.hosts.length === 0 ? <p className="text-sm text-muted-foreground">{tx("没有待处理事件（未检测的主机不在此列）。", "No open events (unchecked hosts are not listed).")}</p> : overview.hosts.slice(0, 5).map((host) => (
             <div key={host.hostId} className="flex items-center justify-between text-sm">
-              {host.hostId === "panel" ? <span className="truncate">{hostLabel(host.hostId)}</span> : <button type="button" className="truncate text-left text-primary hover:underline" onClick={() => onOpenHost(host.hostId)}>{hostLabel(host.hostId)}</button>}
+              {host.hostId === "panel" ? <span className="truncate">{hostLabel(host.hostId)}</span> : <PlainButton type="button" className="truncate text-left text-primary hover:underline" onClick={() => onOpenHost(host.hostId)}>{hostLabel(host.hostId)}</PlainButton>}
               <span className="flex items-center gap-3"><span className="text-xs text-muted-foreground">{tx("{n} 个事件", "{n} events", { n: host.open })}</span><span className={cn("w-8 text-right font-semibold tabular-nums", scoreTone(host.score))}>{host.score}</span></span>
             </div>
           ))}
@@ -271,26 +276,26 @@ function EventsPanel({ hostLabel, hostIds, refreshKey, onChanged, onOpenHost }: 
       <CardContent className="space-y-4 pt-5">
         {confirmDialog}
         <div className="flex flex-wrap gap-2">
-          <select className={select} value={status} onChange={(event) => setStatus(event.target.value)} aria-label={tx("状态", "Status")}>
+          <Select className={`w-auto ${select}`} value={status} onChange={(event) => setStatus(event.target.value)} aria-label={tx("状态", "Status")}>
             <option value="open">{labels.status("open")}</option><option value="resolved">{labels.status("resolved")}</option><option value="ignored">{labels.status("ignored")}</option><option value="">{tx("全部状态", "All statuses")}</option>
-          </select>
-          <select className={select} value={severity} onChange={(event) => setSeverity(event.target.value)} aria-label={tx("级别", "Severity")}>
+          </Select>
+          <Select className={`w-auto ${select}`} value={severity} onChange={(event) => setSeverity(event.target.value)} aria-label={tx("级别", "Severity")}>
             <option value="">{tx("全部级别", "All severities")}</option>{SEVERITIES.map((key) => <option key={key} value={key}>{labels.severity(key)}</option>)}
-          </select>
-          <select className={select} value={category} onChange={(event) => setCategory(event.target.value)} aria-label={tx("类型", "Type")}>
+          </Select>
+          <Select className={`w-auto ${select}`} value={category} onChange={(event) => setCategory(event.target.value)} aria-label={tx("类型", "Type")}>
             <option value="">{tx("全部类型", "All types")}</option>{["login", "baseline", "exposure", "intrusion", "malware", "vulnerability", "system"].map((key) => <option key={key} value={key}>{labels.category(key)}</option>)}
-          </select>
-          <select className={select} value={hostId} onChange={(event) => setHostId(event.target.value)} aria-label={tx("主机", "Host")}>
+          </Select>
+          <Select className={`w-auto ${select}`} value={hostId} onChange={(event) => setHostId(event.target.value)} aria-label={tx("主机", "Host")}>
             <option value="">{tx("全部来源", "All sources")}</option><option value="panel">{tx("面板", "Panel")}</option>{hostIds.map((id) => <option key={id} value={id}>{hostLabel(id)}</option>)}
-          </select>
-          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tx("搜索标题、IP、账号…", "Search title, IP, account…")} aria-label={tx("搜索", "Search")} className="h-9 min-w-[12rem] flex-1 rounded-lg border bg-card px-3 text-sm" />
+          </Select>
+          <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tx("搜索标题、IP、账号…", "Search title, IP, account…")} aria-label={tx("搜索", "Search")} className="h-9 min-w-[12rem] flex-1 rounded-lg border bg-card px-3 text-sm" />
         </div>
         {events.loading && !events.data ? <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" /> : events.error ? <ErrorNotice error={events.error} onRetry={events.reload} compact /> : events.data && events.data.events.length === 0 ? (
           <p className="py-10 text-center text-sm text-muted-foreground">{status === "open" ? tx("没有待处理的安全事件。", "No open security events.") : tx("没有符合条件的事件。", "No matching events.")}</p>
         ) : (
           <div className="divide-y rounded-xl border">
             <div className="flex min-h-11 flex-wrap items-center gap-2 bg-muted/40 px-4 py-2 text-xs text-muted-foreground">
-              <input type="checkbox" checked={allChecked} onChange={() => setChecked(allChecked ? new Set() : new Set(shown.map((event) => event.id)))} aria-label={tx("全选", "Select all")} />
+              <Checkbox checked={allChecked} onChange={() => setChecked(allChecked ? new Set() : new Set(shown.map((event) => event.id)))} aria-label={tx("全选", "Select all")} />
               <span>{checked.size ? tx("已选 {n} 个", "{n} selected", { n: checked.size }) : tx("全选当前列表", "Select all listed")}</span>
               {checked.size ? <span className="ml-auto flex flex-wrap gap-2">
                 {status !== "resolved" ? <Button size="sm" variant="outline" className="h-7" disabled={Boolean(bulk)} onClick={() => void setMany("resolved")}>{bulk === "resolved" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}{tx("标记已处理", "Mark resolved")}</Button> : null}
@@ -301,8 +306,8 @@ function EventsPanel({ hostLabel, hostIds, refreshKey, onChanged, onOpenHost }: 
             </div>
             {shown.map((event) => (
               <div key={event.id} className="flex items-center gap-3 px-4 hover:bg-muted/40">
-                <input type="checkbox" checked={checked.has(event.id)} onChange={() => toggle(event.id)} aria-label={event.title} />
-                <button type="button" onClick={() => setSelected(event)} className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1 py-3 text-left" data-security-event={event.rule}>
+                <Checkbox checked={checked.has(event.id)} onChange={() => toggle(event.id)} aria-label={event.title} />
+                <PlainButton type="button" onClick={() => setSelected(event)} className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1 py-3 text-left" data-security-event={event.rule}>
                   <Badge variant={severityVariant(event.severity)} className="shrink-0">{labels.severity(event.severity)}</Badge>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium">{event.title}</span>
@@ -310,7 +315,7 @@ function EventsPanel({ hostLabel, hostIds, refreshKey, onChanged, onOpenHost }: 
                   </span>
                   <span className="text-xs text-muted-foreground">{event.count > 1 ? tx("{n} 次", "×{n}", { n: event.count }) : ""}</span>
                   <span className="w-36 text-right text-xs text-muted-foreground">{formatTimestamp(event.lastSeen)}</span>
-                </button>
+                </PlainButton>
               </div>
             ))}
           </div>
@@ -423,7 +428,7 @@ function EventDrawer({ event, hostLabel, onClose, onChanged: notifyChanged, onOp
         <div className="divide-y rounded-xl border px-4 py-1">
           <Field label={tx("威胁类型", "Type")}>{labels.category(event.category)}</Field>
           <Field label={tx("检测规则", "Rule")} mono>{event.rule}</Field>
-          <Field label={tx("所在位置", "Where")}>{hostLabel(event.hostId)}{event.hostId ? <button type="button" className="ml-2 text-xs text-primary hover:underline" onClick={() => onOpenHost(event.hostId!)}>{tx("查看主机安全并处理", "Open host security")}</button> : null}</Field>
+          <Field label={tx("所在位置", "Where")}>{hostLabel(event.hostId)}{event.hostId ? <PlainButton type="button" className="ml-2 text-xs text-primary hover:underline" onClick={() => onOpenHost(event.hostId!)}>{tx("查看主机安全并处理", "Open host security")}</PlainButton> : null}</Field>
           {event.sourceIp ? <Field label={tx("来源 IP", "Source IP")} mono>{event.sourceIp}</Field> : null}
           {event.username ? <Field label={tx("账号", "Account")}>{event.username}</Field> : null}
           {event.evidence?.browser ? <Field label={tx("浏览器", "Browser")}>{event.evidence.browser}</Field> : null}
@@ -437,15 +442,15 @@ function EventDrawer({ event, hostLabel, onClose, onChanged: notifyChanged, onOp
         </div>
         <div className="space-y-3">
           {event.status === "open" ? <>
-            <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} rows={2} placeholder={tx("处理备注（可选）", "Note (optional)")} className="w-full rounded-lg border bg-background px-3 py-2 text-sm" />
+            <Textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} rows={2} placeholder={tx("处理备注（可选）", "Note (optional)")} className="w-full rounded-lg border bg-background px-3 py-2 text-sm" />
             <div className="flex flex-wrap gap-2">
               <Button onClick={() => void setStatus("resolved")} disabled={!!busy}>{busy === "resolved" ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}{tx("标记已处理", "Mark resolved")}</Button>
               <span className="inline-flex">
                 <Button variant="outline" className="rounded-r-none" onClick={() => void setStatus("ignored")} disabled={!!busy}><EyeOff className="h-4 w-4" />{ignoreDays ? tx("接受 {d} 天", "Accept for {d} days", { d: ignoreDays }) : tx("忽略", "Ignore")}</Button>
-                <select aria-label={tx("忽略期限", "Ignore for")} value={ignoreDays} onChange={(e) => setIgnoreDays(Number(e.target.value))} disabled={!!busy} className="h-9 rounded-r-lg border border-l-0 bg-background px-2 text-sm">
+                <Select aria-label={tx("忽略期限", "Ignore for")} value={ignoreDays} onChange={(e) => setIgnoreDays(Number(e.target.value))} disabled={!!busy} className="w-auto h-9 rounded-r-lg border border-l-0 bg-background px-2 text-sm">
                   <option value={0}>{tx("仅本次", "This time only")}</option>
                   {[7, 30, 90, 180].map((d) => <option key={d} value={d}>{tx("{d} 天内不再上报", "Quiet for {d} days", { d })}</option>)}
-                </select>
+                </Select>
               </span>
             </div>
             {ignoreDays ? <p className="text-xs text-muted-foreground">{tx("作为例外接受：期限内同一问题不再上报，到期后重新检测，仍存在就重新打开。建议在备注里写明原因。可在「白名单」页提前结束。", "Accepted as an exception: the same finding is not reported until then; afterwards it is checked again and reopens if still there. Note the reason. End it early on the Whitelist tab.")}</p> : null}
@@ -521,14 +526,14 @@ function WhitelistPanel({ hostLabel, hostIds, refreshKey, onChanged }: { hostLab
       <Card>
         <CardHeader><CardTitle className="text-base">{tx("添加白名单", "Add to whitelist")}</CardTitle><CardDescription>{tx("白名单内的 IP 不会被封禁，匹配的事件不再上报。", "Whitelisted IPs are never blocked and matching events are not reported.")}</CardDescription></CardHeader>
         <CardContent className="flex flex-wrap gap-2">
-          <select className={input} value={form.kind} onChange={(event) => setForm({ ...form, kind: event.target.value })} aria-label={tx("类型", "Kind")}>
+          <Select className={`w-auto ${input}`} value={form.kind} onChange={(event) => setForm({ ...form, kind: event.target.value })} aria-label={tx("类型", "Kind")}>
             {["ip", "device", "rule", "user", "path", "hash", "process"].map((kind) => <option key={kind} value={kind}>{labels.whitelist(kind)}</option>)}
-          </select>
-          <input className={cn(input, "min-w-[14rem] flex-1 font-mono")} value={form.value} onChange={(event) => setForm({ ...form, value: event.target.value })} placeholder={placeholder} aria-label={tx("值", "Value")} />
-          <select className={input} value={form.hostId} onChange={(event) => setForm({ ...form, hostId: event.target.value })} aria-label={tx("范围", "Scope")}>
+          </Select>
+          <Input className={cn(input, "min-w-[14rem] flex-1 font-mono")} value={form.value} onChange={(event) => setForm({ ...form, value: event.target.value })} placeholder={placeholder} aria-label={tx("值", "Value")} />
+          <Select className={`w-auto ${input}`} value={form.hostId} onChange={(event) => setForm({ ...form, hostId: event.target.value })} aria-label={tx("范围", "Scope")}>
             <option value="">{tx("全部主机", "All hosts")}</option>{hostIds.map((id) => <option key={id} value={id}>{hostLabel(id)}</option>)}
-          </select>
-          <input className={cn(input, "min-w-[10rem]")} value={form.note} onChange={(event) => setForm({ ...form, note: event.target.value })} placeholder={tx("备注", "Note")} maxLength={300} aria-label={tx("备注", "Note")} />
+          </Select>
+          <Input className={`w-auto ${cn(input, "min-w-[10rem]")}`} value={form.note} onChange={(event) => setForm({ ...form, note: event.target.value })} placeholder={tx("备注", "Note")} maxLength={300} aria-label={tx("备注", "Note")} />
           <Button onClick={() => void add()} disabled={saving || !form.value.trim()}>{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}{tx("添加", "Add")}</Button>
         </CardContent>
       </Card>

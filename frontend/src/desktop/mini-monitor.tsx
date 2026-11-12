@@ -7,6 +7,8 @@ import { desktopPost } from "@/lib/desktop";
 import { cn } from "@/lib/utils";
 import { useNativeEvent, useNativeState } from "@/desktop/native";
 import { dragHandlers } from "@/desktop/window-controls";
+import { Checkbox } from "@/components/ui/checkbox";
+import { PlainButton } from "@/components/ui/plain-button";
 
 // The mini monitor's page: the chosen hosts' load and the alerts firing, in a
 // window small enough to keep beside other work. A click goes back to the
@@ -24,7 +26,7 @@ function percent(value: unknown) {
 function Meter({ label, value }: { label: string; value?: number }) {
   return (
     <div className="min-w-0 flex-1">
-      <div className="flex justify-between text-[10px] text-muted-foreground"><span>{label}</span><span className="num">{value === undefined ? "—" : `${Math.round(value)}%`}</span></div>
+      <div className="flex justify-between text-micro text-muted-foreground"><span>{label}</span><span className="num">{value === undefined ? "—" : `${Math.round(value)}%`}</span></div>
       <div className="mt-0.5 h-1 overflow-hidden rounded-full bg-muted" aria-hidden="true">
         <div className={cn("h-full rounded-full", value === undefined ? "" : value >= 90 ? "bg-destructive" : value >= 75 ? "bg-amber-500" : "bg-primary")} style={{ width: `${Math.min(100, value ?? 0)}%` }} />
       </div>
@@ -75,25 +77,25 @@ export function MiniMonitor() {
     <div className="flex h-screen flex-col overflow-hidden bg-background text-foreground">
       <header className="flex h-8 shrink-0 select-none items-center gap-1 border-b pl-2.5 pr-1" {...dragHandlers()}>
         <span className="pointer-events-none flex-1 truncate text-xs font-medium">{tx("迷你监控", "Mini monitor")}</span>
-        <button type="button" className={cn("rounded p-1 hover:bg-muted", choosing && "bg-muted")} title={tx("选择主机", "Choose hosts")} aria-label={tx("选择主机", "Choose hosts")} aria-pressed={choosing} onClick={() => setChoosing((value) => !value)}><ListFilter className="h-3.5 w-3.5" /></button>
-        <button type="button" className="rounded p-1 hover:bg-muted" title={native.pinned ? tx("取消置顶", "Stop keeping on top") : tx("保持在其他窗口之上", "Keep on top")} aria-label={tx("窗口置顶", "Keep on top")} aria-pressed={native.pinned} onClick={() => desktopPost({ t: "pin", on: !native.pinned })}>{native.pinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}</button>
-        <button type="button" className="rounded p-1 hover:bg-destructive hover:text-destructive-foreground" title={tx("关闭", "Close")} aria-label={tx("关闭", "Close")} onClick={() => desktopPost({ t: "close" })}><X className="h-3.5 w-3.5" /></button>
+        <PlainButton type="button" className={cn("rounded p-1 hover:bg-muted", choosing && "bg-muted")} title={tx("选择主机", "Choose hosts")} aria-label={tx("选择主机", "Choose hosts")} aria-pressed={choosing} onClick={() => setChoosing((value) => !value)}><ListFilter className="h-3.5 w-3.5" /></PlainButton>
+        <PlainButton type="button" className="rounded p-1 hover:bg-muted" title={native.pinned ? tx("取消置顶", "Stop keeping on top") : tx("保持在其他窗口之上", "Keep on top")} aria-label={tx("窗口置顶", "Keep on top")} aria-pressed={native.pinned} onClick={() => desktopPost({ t: "pin", on: !native.pinned })}>{native.pinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}</PlainButton>
+        <PlainButton type="button" className="rounded p-1 hover:bg-destructive hover:text-destructive-foreground" title={tx("关闭", "Close")} aria-label={tx("关闭", "Close")} onClick={() => desktopPost({ t: "close" })}><X className="h-3.5 w-3.5" /></PlainButton>
       </header>
       {native.locked ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 text-xs text-muted-foreground"><Lock className="h-5 w-5" />{tx("客户端已锁定", "The client is locked")}</div>
       ) : (
         <>
-          <button type="button" className={cn("flex shrink-0 items-center gap-1.5 border-b px-2.5 py-1.5 text-left text-xs hover:bg-muted", firing.length > 0 && "text-destructive")} onClick={() => open("/alerts")}>
+          <PlainButton type="button" className={cn("flex shrink-0 items-center gap-1.5 border-b px-2.5 py-1.5 text-left text-xs hover:bg-muted", firing.length > 0 && "text-destructive")} onClick={() => open("/alerts")}>
             <Bell className="h-3 w-3" />{firing.length ? tx("{n} 条告警正在触发", "{n} alerts firing", { n: firing.length }) : tx("没有告警", "No alerts firing")}
             <span className="ml-auto text-muted-foreground">{tx("主机 {online}/{total} 在线", "{online}/{total} online", { online: all.filter((host) => host.status !== "offline").length, total: all.length })}</span>
-          </button>
+          </PlainButton>
           <div className="min-h-0 flex-1 overflow-y-auto">
             {choosing ? (
               <div className="p-1.5">
-                <p className="px-1 pb-1 text-[11px] text-muted-foreground">{tx("勾选要显示的主机（全不选即显示全部）", "Tick the hosts to show (none ticked shows all)")}</p>
+                <p className="px-1 pb-1 text-micro text-muted-foreground">{tx("勾选要显示的主机（全不选即显示全部）", "Tick the hosts to show (none ticked shows all)")}</p>
                 {all.map((host) => (
                   <label key={host.id} className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-xs hover:bg-muted">
-                    <input type="checkbox" checked={Boolean(chosen?.includes(host.id))} onChange={() => toggleHost(host.id)} />
+                    <Checkbox checked={Boolean(chosen?.includes(host.id))} onChange={() => toggleHost(host.id)} />
                     <span className="truncate">{host.name}</span>
                   </label>
                 ))}
@@ -108,15 +110,15 @@ export function MiniMonitor() {
               const count = alertsOf(host);
               const offline = host.status === "offline";
               return (
-                <button key={host.id} type="button" className="block w-full border-b px-2.5 py-2 text-left hover:bg-muted" title={tx("在主窗口打开", "Open in the main window")} onClick={() => open(`/hosts/${encodeURIComponent(host.id)}`)}>
+                <PlainButton key={host.id} type="button" className="block w-full border-b px-2.5 py-2 text-left hover:bg-muted" title={tx("在主窗口打开", "Open in the main window")} onClick={() => open(`/hosts/${encodeURIComponent(host.id)}`)}>
                   <div className="flex items-center gap-1.5 text-xs">
                     <span className="status-dot" data-status={offline ? "offline" : "online"} />
                     <span className="min-w-0 flex-1 truncate font-medium">{host.name}</span>
-                    {count > 0 && <span className="rounded bg-destructive/10 px-1 text-[10px] text-destructive">{tx("{n} 告警", "{n} alerts", { n: count })}</span>}
-                    {offline && <span className="text-[10px] text-muted-foreground">{tx("离线", "offline")}</span>}
+                    {count > 0 && <span className="rounded bg-destructive/10 px-1 text-micro text-destructive">{tx("{n} 告警", "{n} alerts", { n: count })}</span>}
+                    {offline && <span className="text-micro text-muted-foreground">{tx("离线", "offline")}</span>}
                   </div>
                   {!offline && <div className="mt-1.5 flex gap-2"><Meter label="CPU" value={host.cpu} /><Meter label={tx("内存", "Mem")} value={host.memory} /><Meter label={tx("磁盘", "Disk")} value={host.disk} /></div>}
-                </button>
+                </PlainButton>
               );
             })}
           </div>

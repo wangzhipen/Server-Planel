@@ -3,6 +3,7 @@ import { BellOff, X } from "lucide-react";
 import { desktopPost } from "@/lib/desktop";
 import { cn } from "@/lib/utils";
 import { onNativeEvent } from "@/desktop/native";
+import { PlainButton } from "@/components/ui/plain-button";
 
 // The notification card's page. It runs in its own small window in the corner
 // of the screen, with no panel and no session: everything it shows arrives
@@ -62,24 +63,24 @@ export function NotificationCard() {
           <div className="py-2.5 pl-4 pr-2.5">
             <div className="flex items-start gap-2">
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[13px] font-semibold">{notice.title}</p>
-                {notice.panel && <p className="truncate text-[11px] text-muted-foreground">{notice.panel}</p>}
+                <p className="truncate text-body-sm font-semibold">{notice.title}</p>
+                {notice.panel && <p className="truncate text-micro text-muted-foreground">{notice.panel}</p>}
               </div>
-              <button type="button" className="rounded p-1 text-muted-foreground hover:bg-muted" title={tx("关闭", "Dismiss")} aria-label={tx("关闭", "Dismiss")} onClick={() => dismiss(notice.id)}><X className="h-3.5 w-3.5" /></button>
+              <PlainButton type="button" className="rounded p-1 text-muted-foreground hover:bg-muted" title={tx("关闭", "Dismiss")} aria-label={tx("关闭", "Dismiss")} onClick={() => dismiss(notice.id)}><X className="h-3.5 w-3.5" /></PlainButton>
             </div>
             {notice.body && <p className="mt-1 line-clamp-3 text-xs text-muted-foreground">{notice.body}</p>}
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
-              {notice.canOpen && <button type="button" className="rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground hover:opacity-90" onClick={() => { desktopPost({ t: "cardOpen", id: notice.id }); dismiss(notice.id); }}>{tx("查看", "View")}</button>}
-              {notice.canAck && <button type="button" className="rounded-md border px-2.5 py-1 text-xs hover:bg-muted" onClick={() => { desktopPost({ t: "cardAck", id: notice.id }); dismiss(notice.id); }}>{tx("确认", "Acknowledge")}</button>}
-              {notice.canSnooze && <button type="button" className="rounded-md border px-2.5 py-1 text-xs hover:bg-muted" onClick={() => { desktopPost({ t: "cardSnooze", id: notice.id }); dismiss(notice.id); }}>{tx("1 小时内不再提醒", "Not again for an hour")}</button>}
+              {notice.canOpen && <PlainButton type="button" className="rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground hover:opacity-90" onClick={() => { desktopPost({ t: "cardOpen", id: notice.id }); dismiss(notice.id); }}>{tx("查看", "View")}</PlainButton>}
+              {notice.canAck && <PlainButton type="button" className="rounded-md border px-2.5 py-1 text-xs hover:bg-muted" onClick={() => { desktopPost({ t: "cardAck", id: notice.id }); dismiss(notice.id); }}>{tx("确认", "Acknowledge")}</PlainButton>}
+              {notice.canSnooze && <PlainButton type="button" className="rounded-md border px-2.5 py-1 text-xs hover:bg-muted" onClick={() => { desktopPost({ t: "cardSnooze", id: notice.id }); dismiss(notice.id); }}>{tx("1 小时内不再提醒", "Not again for an hour")}</PlainButton>}
             </div>
           </div>
         </div>
       ))}
       {notices.length > 0 && (
-        <button type="button" className="ml-auto flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground hover:text-foreground" onClick={() => { desktopPost({ t: "cardMute", minutes: 60 }); setNotices([]); }}>
+        <PlainButton type="button" className="ml-auto flex items-center gap-1 rounded px-1.5 py-0.5 text-micro text-muted-foreground hover:text-foreground" onClick={() => { desktopPost({ t: "cardMute", minutes: 60 }); setNotices([]); }}>
           <BellOff className="h-3 w-3" />{tx("暂停所有通知 1 小时", "Pause all notifications for an hour")}
-        </button>
+        </PlainButton>
       )}
     </div>
   );

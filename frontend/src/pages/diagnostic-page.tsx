@@ -48,6 +48,10 @@ import { cn } from "@/lib/utils";
 import { toolLabel } from "@/pages/ai-assistant-page";
 import { useHostContextReset } from "@/stores/app-store";
 import { formatTimestamp } from "@/lib/formatters";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
 
 export interface DiagnosticSections {
   problem: string;
@@ -367,10 +371,10 @@ export function DiagnosticPage({
       {!locked && (
         <label className="block text-sm">
           <span className="font-medium">{t("common.selectHost")}</span>
-          <select aria-label={t("common.selectHost")} value={activeHostId} onChange={(event) => setSelectedHostId(event.target.value)} className="mt-2 h-10 w-full rounded-md border bg-background px-3">
+          <Select aria-label={t("common.selectHost")} value={activeHostId} onChange={(event) => setSelectedHostId(event.target.value)} className="mt-2 h-10 w-full rounded-md border bg-background px-3">
             <option value="">{t("common.selectHost")}</option>
             {hosts.data?.hosts.map((host) => <option key={host.id} value={host.id}>{host.name || host.address}</option>)}
-          </select>
+          </Select>
         </label>
       )}
       <Card>
@@ -383,20 +387,20 @@ export function DiagnosticPage({
             {kinds.map((item) => {
               const Icon = item.icon;
               return (
-                <button key={item.id} type="button" disabled={running} onClick={() => { setKind(item.id); setTarget(""); }} className={cn("rounded-xl border p-3 text-left transition", kind === item.id ? "border-primary/60 bg-primary/5 ring-2 ring-primary/10" : "hover:border-primary/30 hover:bg-muted/40")}>
+                <PlainButton key={item.id} type="button" disabled={running} onClick={() => { setKind(item.id); setTarget(""); }} className={cn("rounded-xl border p-3 text-left transition", kind === item.id ? "border-primary/60 bg-primary/5 ring-2 ring-primary/10" : "hover:border-primary/30 hover:bg-muted/40")}>
                   <span className="flex items-center gap-2 text-sm font-medium"><Icon className="h-4 w-4 text-primary" />{tx(item.zh, item.en)}</span>
                   <span className="mt-1 block text-xs text-muted-foreground">{tx(item.hintZh, item.hintEn)}</span>
-                </button>
+                </PlainButton>
               );
             })}
           </div>
           {meta.target && (
-            <input value={target} onChange={(event) => setTarget(event.target.value)} disabled={running} className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+            <Input value={target} onChange={(event) => setTarget(event.target.value)} disabled={running} className="h-10 w-full rounded-md border bg-background px-3 text-sm"
               placeholder={meta.target === "domain" ? tx("网址或域名，例如 https://example.com", "Site or domain, e.g. https://example.com") : meta.target === "service" ? tx("服务名，例如 nginx、mysqld", "Service name, e.g. nginx, mysqld") : kind === "network" ? tx("可选：要验证的目标地址，例如 api.example.com:443", "Optional: a target to verify, e.g. api.example.com:443") : tx("可选：重点关注的数据库或现象", "Optional: database or symptom to focus on")} />
           )}
           <Textarea value={question} onChange={(event) => setQuestion(event.target.value)} disabled={running} className="min-h-20" placeholder={kind === "workflow" ? tx("描述现象，例如：今天上午 10 点后网站经常 502", "Describe the symptom, e.g. the site returns 502 since 10am") : tx("可选：补充说明或你最关心的问题", "Optional: extra context or what matters most")} />
           <div className="flex flex-wrap items-center gap-3">
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={deep} onChange={(event) => setDeep(event.target.checked)} disabled={running} />{tx("深度分析（更慢，推理更充分）", "Deep analysis (slower, more thorough)")}</label>
+            <label className="flex items-center gap-2 text-sm"><Checkbox checked={deep} onChange={(event) => setDeep(event.target.checked)} disabled={running} />{tx("深度分析（更慢，推理更充分）", "Deep analysis (slower, more thorough)")}</label>
             <div className="ml-auto flex gap-2">
               {running && <Button variant="outline" onClick={stop}><Square className="h-3.5 w-3.5 fill-current" />{tx("停止", "Stop")}</Button>}
               <Button onClick={() => void run()} disabled={!activeHostId || !hostReady || running || (providers.loading && !providers.data)}>{running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}{t("diagnostic.start")}</Button>

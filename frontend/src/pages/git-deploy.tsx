@@ -13,6 +13,10 @@ import { useConfirm } from "@/components/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
 import { formatTimestamp } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 
 /* Deploy from Git: clone → build → switch "current" → deploy → health
    check, rolling back on failure; push webhooks; versioned variables. */
@@ -206,16 +210,16 @@ function AppDialog({ app, hosts, onClose, onSaved }: { app: DeployApp; hosts: V8
           <DialogDescription>{tx("构建和部署命令在主机上以 root 运行，工作目录是本次发布的版本目录，环境变量来自“变量”。", "Build and deploy commands run as root on the host, inside the release directory, with the app's variables set.")}</DialogDescription>
         </DialogHeader>
         <div className="grid gap-3 sm:grid-cols-2">
-          <label className="space-y-1">{label(tx("名称", "Name"))}<input className={field} value={draft.name} disabled={Boolean(app.id)} onChange={(event) => set({ name: event.target.value })} placeholder="web" /></label>
-          <label className="space-y-1">{label(tx("主机", "Host"))}<select className={field} value={draft.hostId} onChange={(event) => set({ hostId: event.target.value })}>{hosts.map((host) => <option key={host.id} value={host.id}>{host.name}</option>)}</select></label>
-          <label className="space-y-1 sm:col-span-2">{label(tx("仓库地址", "Repository"))}<input className={mono} value={draft.repo} onChange={(event) => set({ repo: event.target.value })} placeholder="https://github.com/team/web.git" /></label>
-          <label className="space-y-1">{label(tx("分支", "Branch"))}<input className={mono} value={draft.branch} onChange={(event) => set({ branch: event.target.value })} /></label>
-          <label className="space-y-1">{label(tx("部署目录", "Directory"), tx("留空为 /opt/apps/名称", "blank: /opt/apps/<name>"))}<input className={mono} value={draft.dir} onChange={(event) => set({ dir: event.target.value })} placeholder="/opt/apps/web" /></label>
-          <label className="space-y-1 sm:col-span-2">{label(tx("构建命令", "Build command"), tx("可选", "optional"))}<textarea className="min-h-16 w-full rounded-md border bg-background p-2 font-mono text-xs" value={draft.build} onChange={(event) => set({ build: event.target.value })} placeholder="npm ci && npm run build" /></label>
-          <label className="space-y-1 sm:col-span-2">{label(tx("部署命令", "Deploy command"))}<textarea className="min-h-16 w-full rounded-md border bg-background p-2 font-mono text-xs" value={draft.deploy} onChange={(event) => set({ deploy: event.target.value })} placeholder="docker compose up -d --build   # systemctl restart web" /></label>
-          <label className="space-y-1 sm:col-span-2">{label(tx("健康检查地址", "Health check URL"), tx("可选，在主机上访问，返回 2xx 即健康", "optional; fetched on the host, 2xx is healthy"))}<input className={mono} value={draft.healthUrl} onChange={(event) => set({ healthUrl: event.target.value })} placeholder="http://127.0.0.1:3000/health" /></label>
-          <label className="space-y-1">{label(tx("健康检查等待（秒）", "Health check wait (s)"))}<input className={field} type="number" min={5} max={600} value={draft.healthSeconds} onChange={(event) => set({ healthSeconds: Number(event.target.value) })} /></label>
-          <label className="space-y-1">{label(tx("保留版本数", "Releases kept"))}<input className={field} type="number" min={1} max={20} value={draft.keep} onChange={(event) => set({ keep: Number(event.target.value) })} /></label>
+          <label className="space-y-1">{label(tx("名称", "Name"))}<Input className={`w-auto ${field}`} value={draft.name} disabled={Boolean(app.id)} onChange={(event) => set({ name: event.target.value })} placeholder="web" /></label>
+          <label className="space-y-1">{label(tx("主机", "Host"))}<Select className={`w-auto ${field}`} value={draft.hostId} onChange={(event) => set({ hostId: event.target.value })}>{hosts.map((host) => <option key={host.id} value={host.id}>{host.name}</option>)}</Select></label>
+          <label className="space-y-1 sm:col-span-2">{label(tx("仓库地址", "Repository"))}<Input className={`w-auto ${mono}`} value={draft.repo} onChange={(event) => set({ repo: event.target.value })} placeholder="https://github.com/team/web.git" /></label>
+          <label className="space-y-1">{label(tx("分支", "Branch"))}<Input className={`w-auto ${mono}`} value={draft.branch} onChange={(event) => set({ branch: event.target.value })} /></label>
+          <label className="space-y-1">{label(tx("部署目录", "Directory"), tx("留空为 /opt/apps/名称", "blank: /opt/apps/<name>"))}<Input className={`w-auto ${mono}`} value={draft.dir} onChange={(event) => set({ dir: event.target.value })} placeholder="/opt/apps/web" /></label>
+          <label className="space-y-1 sm:col-span-2">{label(tx("构建命令", "Build command"), tx("可选", "optional"))}<Textarea className="min-h-16 w-full rounded-md border bg-background p-2 font-mono text-xs" value={draft.build} onChange={(event) => set({ build: event.target.value })} placeholder="npm ci && npm run build" /></label>
+          <label className="space-y-1 sm:col-span-2">{label(tx("部署命令", "Deploy command"))}<Textarea className="min-h-16 w-full rounded-md border bg-background p-2 font-mono text-xs" value={draft.deploy} onChange={(event) => set({ deploy: event.target.value })} placeholder="docker compose up -d --build   # systemctl restart web" /></label>
+          <label className="space-y-1 sm:col-span-2">{label(tx("健康检查地址", "Health check URL"), tx("可选，在主机上访问，返回 2xx 即健康", "optional; fetched on the host, 2xx is healthy"))}<Input className={`w-auto ${mono}`} value={draft.healthUrl} onChange={(event) => set({ healthUrl: event.target.value })} placeholder="http://127.0.0.1:3000/health" /></label>
+          <label className="space-y-1">{label(tx("健康检查等待（秒）", "Health check wait (s)"))}<Input className={`w-auto ${field}`} type="number" min={5} max={600} value={draft.healthSeconds} onChange={(event) => set({ healthSeconds: Number(event.target.value) })} /></label>
+          <label className="space-y-1">{label(tx("保留版本数", "Releases kept"))}<Input className={`w-auto ${field}`} type="number" min={1} max={20} value={draft.keep} onChange={(event) => set({ keep: Number(event.target.value) })} /></label>
         </div>
         <div className="flex justify-end gap-2">
           <Button variant="outline" onClick={onClose}>{t("common.cancel")}</Button>
@@ -298,11 +302,11 @@ function RunsDialog({ app, message, onClose }: { app: DeployApp; message: (text?
             <div className="space-y-1">
               {runs.data?.length === 0 && <p className="text-sm text-muted-foreground">{tx("还没有部署过。", "Not deployed yet.")}</p>}
               {runs.data?.map((run) => (
-                <button key={run.id} type="button" onClick={() => setSelected(run.id)} className={cn("w-full rounded-md border p-2 text-left text-xs hover:bg-muted/60", current?.id === run.id && "border-primary bg-primary/5")}>
+                <PlainButton key={run.id} type="button" onClick={() => setSelected(run.id)} className={cn("w-full rounded-md border p-2 text-left text-xs hover:bg-muted/60", current?.id === run.id && "border-primary bg-primary/5")}>
                   <div className="flex items-center justify-between gap-2"><Badge variant="outline" className={runTone(run.status)}>{statusText(run.status, tx)}</Badge><span className="text-muted-foreground">{run.trigger === "webhook" ? "Webhook" : run.trigger === "rollback" ? tx("回滚", "Rollback") : run.user}</span></div>
                   <p className="mt-1 text-muted-foreground">{when(run.started)}{run.finished ? ` · ${run.finished - run.started}s` : ""}</p>
                   {run.commit && <p className="truncate font-mono">{run.commit} {run.message}</p>}
-                </button>
+                </PlainButton>
               ))}
             </div>
             <div className="space-y-1">
@@ -382,16 +386,16 @@ function EnvDialog({ app, onClose }: { app: DeployApp; onClose: () => void }) {
         <div className="space-y-1.5">
           {rows.map((row, index) => (
             <div key={index} className="flex items-center gap-2">
-              <input className="h-8 w-56 rounded-md border bg-background px-2 font-mono text-xs" value={row.key} onChange={(event) => setRow(index, { key: event.target.value })} placeholder="KEY" aria-label={tx("变量名", "Name")} />
-              {row.keep ? <button type="button" className="h-8 flex-1 rounded-md border border-dashed px-2 text-left font-mono text-xs text-muted-foreground" onClick={() => setRow(index, { keep: false, value: "" })}>{MASK} <span className="ml-2 font-sans">{tx("（已隐藏，点此修改）", "(hidden; click to change)")}</span></button>
-                : <input className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 font-mono text-xs" type={row.secret ? "password" : "text"} autoComplete="off" value={row.value} onChange={(event) => setRow(index, { value: event.target.value })} placeholder="value" aria-label={tx("值", "Value")} />}
+              <Input className="h-8 w-56 rounded-md border bg-background px-2 font-mono text-xs" value={row.key} onChange={(event) => setRow(index, { key: event.target.value })} placeholder="KEY" aria-label={tx("变量名", "Name")} />
+              {row.keep ? <PlainButton type="button" className="h-8 flex-1 rounded-md border border-dashed px-2 text-left font-mono text-xs text-muted-foreground" onClick={() => setRow(index, { keep: false, value: "" })}>{MASK} <span className="ml-2 font-sans">{tx("（已隐藏，点此修改）", "(hidden; click to change)")}</span></PlainButton>
+                : <Input className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 font-mono text-xs" type={row.secret ? "password" : "text"} autoComplete="off" value={row.value} onChange={(event) => setRow(index, { value: event.target.value })} placeholder="value" aria-label={tx("值", "Value")} />}
               <Button size="sm" variant="ghost" onClick={() => setRows((current) => current.filter((_, i) => i !== index))} aria-label={tx("删除", "Delete")}><Trash2 className="h-4 w-4" /></Button>
             </div>
           ))}
           <Button size="sm" variant="outline" onClick={() => setRows((current) => [...current, { key: "", value: "", secret: false, keep: false }])}><Plus className="h-4 w-4" />{tx("添加变量", "Add variable")}</Button>
         </div>
         <div className="flex items-center gap-2">
-          <input className={field} value={note} onChange={(event) => setNote(event.target.value)} placeholder={tx("这次改了什么（可选）", "What changed (optional)")} />
+          <Input className={`w-auto ${field}`} value={note} onChange={(event) => setNote(event.target.value)} placeholder={tx("这次改了什么（可选）", "What changed (optional)")} />
           <Button onClick={() => void save()} disabled={busy}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}{tx("保存为新版本", "Save as new version")}</Button>
         </div>
         {(env.data?.versions.length ?? 0) > 0 && <div className="space-y-1">

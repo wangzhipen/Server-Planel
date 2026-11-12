@@ -8,6 +8,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 
 /* systemd units: edit or create a unit, the restart policy and resource
    limits, dependencies, and one action on a service across many hosts. */
@@ -126,7 +131,7 @@ export function UnitDialog({ hostId, service, onClose, onSaved }: { hostId: stri
           <div className="space-y-3">
             <div role="tablist" className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5">
               {([["policy", tx("重启与资源限制", "Restart and limits")], ["file", tx("单元文件", "Unit file")], ["deps", tx("依赖关系", "Dependencies")]] as const).map(([value, label]) => (
-                <button key={value} type="button" role="tab" aria-selected={tab === value} onClick={() => setTab(value)} className={cn("h-8 rounded-md px-3 text-sm", tab === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{label}</button>
+                <PlainButton key={value} type="button" role="tab" aria-selected={tab === value} onClick={() => setTab(value)} className={cn("h-8 rounded-md px-3 text-sm", tab === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{label}</PlainButton>
               ))}
             </div>
             {tab === "policy" && (
@@ -134,27 +139,27 @@ export function UnitDialog({ hostId, service, onClose, onSaved }: { hostId: stri
                 <p className="text-xs text-muted-foreground">{tx("当前生效：重启 {r}，间隔 {s}，内存上限 {m}，CPU 上限 {c}。这里的设置写进面板自己的 drop-in（{p}），不改原单元文件；全部留空即删除。", "In effect: restart {r}, delay {s}, memory {m}, CPU {c}. These settings go into the panel's own drop-in ({p}) and leave the unit file alone; clear them all to remove it.", { r: unit.restart || "no", s: unit.restartSec || "—", m: unit.memoryMax || tx("不限", "unlimited"), c: unit.cpuQuota || tx("不限", "unlimited"), p: "50-server-panel.conf" })}</p>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("失败自动重启", "Restart automatically")}</span>
-                    <select className={field} value={policy.restart} onChange={(event) => setPolicy({ ...policy, restart: event.target.value })}>
+                    <Select className={`w-auto ${field}`} value={policy.restart} onChange={(event) => setPolicy({ ...policy, restart: event.target.value })}>
                       <option value="">{tx("沿用单元文件", "As in the unit")}</option>
                       <option value="on-failure">{tx("失败时重启（推荐）", "On failure (recommended)")}</option>
                       <option value="always">{tx("总是重启", "Always")}</option>
                       <option value="on-abnormal">{tx("异常退出时", "On abnormal exit")}</option>
                       <option value="no">{tx("不重启", "Never")}</option>
-                    </select>
+                    </Select>
                   </label>
-                  <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("重启间隔", "Restart delay")}</span><input className={field} value={policy.restartSec} placeholder="5s" onChange={(event) => setPolicy({ ...policy, restartSec: event.target.value })} /></label>
-                  <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("内存上限", "Memory limit")}</span><input className={field} value={policy.memoryMax} placeholder="512M / 2G / 50%" onChange={(event) => setPolicy({ ...policy, memoryMax: event.target.value })} /></label>
-                  <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("CPU 上限", "CPU limit")}</span><input className={field} value={policy.cpuQuota} placeholder={tx("50%（半个核）/ 200%（两个核）", "50% (half a core) / 200% (two cores)")} onChange={(event) => setPolicy({ ...policy, cpuQuota: event.target.value })} /></label>
+                  <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("重启间隔", "Restart delay")}</span><Input className={`w-auto ${field}`} value={policy.restartSec} placeholder="5s" onChange={(event) => setPolicy({ ...policy, restartSec: event.target.value })} /></label>
+                  <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("内存上限", "Memory limit")}</span><Input className={`w-auto ${field}`} value={policy.memoryMax} placeholder="512M / 2G / 50%" onChange={(event) => setPolicy({ ...policy, memoryMax: event.target.value })} /></label>
+                  <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("CPU 上限", "CPU limit")}</span><Input className={`w-auto ${field}`} value={policy.cpuQuota} placeholder={tx("50%（半个核）/ 200%（两个核）", "50% (half a core) / 200% (two cores)")} onChange={(event) => setPolicy({ ...policy, cpuQuota: event.target.value })} /></label>
                 </div>
-                <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={restartNow} onChange={(event) => setRestartNow(event.target.checked)} />{tx("保存后立即重启服务，让设置马上生效", "Restart the service after saving so it takes effect now")}</label>
+                <label className="flex items-center gap-2 text-sm"><Checkbox checked={restartNow} onChange={(event) => setRestartNow(event.target.checked)} />{tx("保存后立即重启服务，让设置马上生效", "Restart the service after saving so it takes effect now")}</label>
                 <div className="flex justify-end"><Button disabled={busy} onClick={() => void savePolicy()}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{tx("保存策略", "Save policy")}</Button></div>
               </div>
             )}
             {tab === "file" && (
               <div className="space-y-2">
                 <p className="text-xs text-muted-foreground">{unit.override ? tx("这个单元文件在 /etc/systemd/system，保存会直接修改它（先备份）。", "This unit lives in /etc/systemd/system; saving edits it in place (after a backup).") : tx("这个单元来自软件包，保存会在 /etc/systemd/system 写一份完整覆盖，原文件不动；以后删掉覆盖文件即可恢复。", "This unit comes from a package; saving writes a full override in /etc/systemd/system and leaves the original alone. Delete the override to go back.")} {tx("保存前由 systemd-analyze 检查，不通过会自动恢复。", "systemd-analyze checks it first; a failing file is put back.")}</p>
-                <textarea className="min-h-[320px] w-full rounded-lg border bg-background p-3 font-mono text-xs" spellCheck={false} value={content} onChange={(event) => setContent(event.target.value)} />
-                <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={start} onChange={(event) => setStart(event.target.checked)} />{tx("保存后设为开机自启并重启服务", "Enable at boot and restart after saving")}</label>
+                <Textarea className="min-h-[320px] w-full rounded-lg border bg-background p-3 font-mono text-xs" spellCheck={false} value={content} onChange={(event) => setContent(event.target.value)} />
+                <label className="flex items-center gap-2 text-sm"><Checkbox checked={start} onChange={(event) => setStart(event.target.checked)} />{tx("保存后设为开机自启并重启服务", "Enable at boot and restart after saving")}</label>
                 <div className="flex justify-end gap-2">
                   <Button variant="outline" disabled={busy} onClick={() => setContent(mainUnitText(unit.content))}>{tx("还原", "Revert")}</Button>
                   <Button disabled={busy || !content.includes("[Service]")} onClick={() => void saveFile()}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{tx("检查并保存", "Check and save")}</Button>
@@ -212,15 +217,15 @@ export function NewServiceDialog({ hostId, onClose, onSaved, initial }: { hostId
         <DialogHeader><DialogTitle>{tx("新建守护服务", "New service")}</DialogTitle><DialogDescription>{tx("生成 systemd 单元，检查通过后设为开机自启并启动；进程退出会自动重启。", "Writes a systemd unit, checks it, enables it at boot and starts it; it restarts when it exits.")}</DialogDescription></DialogHeader>
         <div className="space-y-3">
           <div className="grid gap-2 sm:grid-cols-2">
-            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("服务名", "Name")}</span><input className={cn(field, "font-mono")} value={name} placeholder="my-app" onChange={(event) => setName(event.target.value.trim())} /></label>
-            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("类型", "Kind")}</span><select className={field} value={kind} onChange={(event) => setKind(event.target.value as Template)}>{templates.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-            <label className="space-y-1 text-sm sm:col-span-2"><span className="text-muted-foreground">{tx("启动命令", "Command")}</span><input className={cn(field, "font-mono")} value={values.command} placeholder={unitTemplate(kind, { ...values, command: "" }).match(/ExecStart=(.*)/)?.[1]} onChange={(event) => setValues({ ...values, command: event.target.value })} /></label>
-            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("工作目录", "Working directory")}</span><input className={cn(field, "font-mono")} value={values.directory} placeholder="/opt/app" onChange={(event) => setValues({ ...values, directory: event.target.value })} /></label>
-            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("运行用户（可选）", "Run as (optional)")}</span><input className={cn(field, "font-mono")} value={values.user} placeholder="www" onChange={(event) => setValues({ ...values, user: event.target.value })} /></label>
-            <label className="space-y-1 text-sm sm:col-span-2"><span className="text-muted-foreground">{tx("说明", "Description")}</span><input className={field} value={values.description} onChange={(event) => setValues({ ...values, description: event.target.value })} /></label>
+            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("服务名", "Name")}</span><Input className={`w-auto ${cn(field, "font-mono")}`} value={name} placeholder="my-app" onChange={(event) => setName(event.target.value.trim())} /></label>
+            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("类型", "Kind")}</span><Select className={`w-auto ${field}`} value={kind} onChange={(event) => setKind(event.target.value as Template)}>{templates.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</Select></label>
+            <label className="space-y-1 text-sm sm:col-span-2"><span className="text-muted-foreground">{tx("启动命令", "Command")}</span><Input className={`w-auto ${cn(field, "font-mono")}`} value={values.command} placeholder={unitTemplate(kind, { ...values, command: "" }).match(/ExecStart=(.*)/)?.[1]} onChange={(event) => setValues({ ...values, command: event.target.value })} /></label>
+            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("工作目录", "Working directory")}</span><Input className={`w-auto ${cn(field, "font-mono")}`} value={values.directory} placeholder="/opt/app" onChange={(event) => setValues({ ...values, directory: event.target.value })} /></label>
+            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("运行用户（可选）", "Run as (optional)")}</span><Input className={`w-auto ${cn(field, "font-mono")}`} value={values.user} placeholder="www" onChange={(event) => setValues({ ...values, user: event.target.value })} /></label>
+            <label className="space-y-1 text-sm sm:col-span-2"><span className="text-muted-foreground">{tx("说明", "Description")}</span><Input className={`w-auto ${field}`} value={values.description} onChange={(event) => setValues({ ...values, description: event.target.value })} /></label>
           </div>
-          <textarea className="min-h-[220px] w-full rounded-lg border bg-background p-3 font-mono text-xs" spellCheck={false} value={content} onChange={(event) => { setContent(event.target.value); setEdited(true); }} />
-          {edited && <button type="button" className="text-xs text-primary hover:underline" onClick={() => setEdited(false)}>{tx("按上面的选项重新生成", "Regenerate from the options")}</button>}
+          <Textarea className="min-h-[220px] w-full rounded-lg border bg-background p-3 font-mono text-xs" spellCheck={false} value={content} onChange={(event) => { setContent(event.target.value); setEdited(true); }} />
+          {edited && <PlainButton type="button" className="text-xs text-primary hover:underline" onClick={() => setEdited(false)}>{tx("按上面的选项重新生成", "Regenerate from the options")}</PlainButton>}
           <ResultNote result={result} />
           <div className="flex justify-end gap-2">
             <Button variant="outline" disabled={busy} onClick={onClose}>{t("common.close")}</Button>
@@ -269,16 +274,16 @@ export function BatchServiceDialog({ hosts, service, onClose }: { hosts: HostRow
         <DialogHeader><DialogTitle>{tx("多主机批量操作", "Act on many hosts")}</DialogTitle><DialogDescription>{tx("对多台主机上的同名服务执行同一操作，每次两台并行。", "Run one action on the same service across hosts, two at a time.")}</DialogDescription></DialogHeader>
         <div className="space-y-3">
           <div className="flex gap-2">
-            <input className={cn(field, "font-mono")} value={name} onChange={(event) => setName(event.target.value.trim())} aria-label={tx("服务名", "Service")} />
-            <select className={cn(field, "w-40")} value={action} onChange={(event) => setAction(event.target.value as typeof action)}>{(Object.keys(labels) as Array<keyof typeof labels>).map((key) => <option key={key} value={key}>{labels[key]}</option>)}</select>
+            <Input className={`w-auto ${cn(field, "font-mono")}`} value={name} onChange={(event) => setName(event.target.value.trim())} aria-label={tx("服务名", "Service")} />
+            <Select className={`w-auto ${cn(field, "w-40")}`} value={action} onChange={(event) => setAction(event.target.value as typeof action)}>{(Object.keys(labels) as Array<keyof typeof labels>).map((key) => <option key={key} value={key}>{labels[key]}</option>)}</Select>
           </div>
           <div className="max-h-64 space-y-1 overflow-y-auto rounded-lg border p-2">
-            <label className="flex items-center gap-2 border-b pb-1 text-xs text-muted-foreground"><input type="checkbox" checked={chosen.length === linux.length && linux.length > 0} onChange={(event) => setChosen(event.target.checked ? linux.map((host) => host.id) : [])} />{tx("全选（Linux 主机）", "All Linux hosts")}</label>
+            <label className="flex items-center gap-2 border-b pb-1 text-xs text-muted-foreground"><Checkbox checked={chosen.length === linux.length && linux.length > 0} onChange={(event) => setChosen(event.target.checked ? linux.map((host) => host.id) : [])} />{tx("全选（Linux 主机）", "All Linux hosts")}</label>
             {linux.map((host) => {
               const item = state[host.id];
               return (
                 <label key={host.id} className="flex items-center gap-2 text-sm">
-                  <input type="checkbox" checked={chosen.includes(host.id)} disabled={running} onChange={() => setChosen((current) => (current.includes(host.id) ? current.filter((id) => id !== host.id) : [...current, host.id]))} />
+                  <Checkbox checked={chosen.includes(host.id)} disabled={running} onChange={() => setChosen((current) => (current.includes(host.id) ? current.filter((id) => id !== host.id) : [...current, host.id]))} />
                   <span className="min-w-0 flex-1 truncate">{host.name || host.address}</span>
                   {item?.status === "running" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                   {item?.status === "ok" && <CheckCircle2 className="h-3.5 w-3.5 text-success" />}

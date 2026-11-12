@@ -11,6 +11,9 @@ import { useConfirm } from "@/components/confirm-dialog";
 import { formatTimestamp } from "@/lib/formatters";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -90,13 +93,13 @@ export function SiteSpeedDialog({ hostId, site, open, onOpenChange }: { hostId: 
         <DialogHeader><DialogTitle>{tx("网站体检 · 测速与优化", "Site check · speed and optimisation")} — {site.domain}</DialogTitle><DialogDescription>{tx("从面板服务器与所选主机分别访问，每个节点 3 次取中位数。", "Measured from the panel server and the chosen hosts, three runs each, median shown.")}</DialogDescription></DialogHeader>
         <DialogBody className="space-y-4 text-sm">
           <div className="grid gap-2 sm:grid-cols-[1fr_12rem]">
-            <input className="h-9 rounded-lg border bg-background px-3 font-mono text-sm" value={url} onChange={(event) => setUrl(event.target.value)} aria-label={tx("网址", "URL")} />
-            <input className="h-9 rounded-lg border bg-background px-3 font-mono text-sm" value={resolve} onChange={(event) => setResolve(event.target.value.trim())} placeholder={tx("解析到（可选 IP）", "Resolve to (optional IP)")} aria-label={tx("解析到", "Resolve to")} />
+            <Input className="w-auto h-9 rounded-lg border bg-background px-3 font-mono text-sm" value={url} onChange={(event) => setUrl(event.target.value)} aria-label={tx("网址", "URL")} />
+            <Input className="w-auto h-9 rounded-lg border bg-background px-3 font-mono text-sm" value={resolve} onChange={(event) => setResolve(event.target.value.trim())} placeholder={tx("解析到（可选 IP）", "Resolve to (optional IP)")} aria-label={tx("解析到", "Resolve to")} />
           </div>
           <div className="flex flex-wrap items-center gap-3 text-xs">
             <span className="text-muted-foreground">{tx("测速节点：", "Probes:")}</span>
-            <label className="flex items-center gap-1"><input type="checkbox" checked disabled />{tx("面板服务器", "Panel server")}</label>
-            {hostList.filter((item) => item.enabled).map((item) => <label key={item.id} className="flex items-center gap-1"><input type="checkbox" checked={probes.has(item.id)} onChange={() => setProbes((current) => { const next = new Set(current); if (next.has(item.id)) next.delete(item.id); else next.add(item.id); return next; })} />{item.name}{item.id === hostId ? tx("（本机，经 127.0.0.1）", " (local, via 127.0.0.1)") : ""}</label>)}
+            <label className="flex items-center gap-1"><Checkbox checked disabled />{tx("面板服务器", "Panel server")}</label>
+            {hostList.filter((item) => item.enabled).map((item) => <label key={item.id} className="flex items-center gap-1"><Checkbox checked={probes.has(item.id)} onChange={() => setProbes((current) => { const next = new Set(current); if (next.has(item.id)) next.delete(item.id); else next.add(item.id); return next; })} />{item.name}{item.id === hostId ? tx("（本机，经 127.0.0.1）", " (local, via 127.0.0.1)") : ""}</label>)}
             <Button size="sm" className="ml-auto" onClick={() => void test()} disabled={running || applying}>{running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Gauge className="h-4 w-4" />}{tx("开始测速", "Run test")}</Button>
           </div>
           {report ? <>
@@ -105,7 +108,7 @@ export function SiteSpeedDialog({ hostId, site, open, onOpenChange }: { hostId: 
               <table className="w-full min-w-[42rem] text-sm">
                 <thead className="bg-muted/40"><tr><th className={head}>{tx("节点", "Probe")}</th><th className={head}>{tx("状态", "Status")}</th><th className={head}>DNS</th><th className={head}>{tx("连接", "Connect")}</th><th className={head}>TLS</th><th className={head}>{tx("首字节", "TTFB")}</th><th className={head}>{tx("总耗时", "Total")}</th><th className={head}>{tx("大小", "Size")}</th><th className={head}>{tx("协议", "Protocol")}</th></tr></thead>
                 <tbody>{report.probes.map((probe) => <tr key={probe.probe} className="border-t">
-                  <td className="px-2 py-1.5">{probe.name}{probe.median.remoteIp ? <span className="block font-mono text-[10px] text-muted-foreground">{probe.median.remoteIp}</span> : null}</td>
+                  <td className="px-2 py-1.5">{probe.name}{probe.median.remoteIp ? <span className="block font-mono text-micro text-muted-foreground">{probe.median.remoteIp}</span> : null}</td>
                   {probe.error ? <td colSpan={8} className="px-2 py-1.5 text-xs text-destructive">{probe.error}</td> : <>
                     <td className="px-2 py-1.5"><Badge variant={probe.median.status < 400 ? "outline" : "danger"}>{probe.median.status}</Badge></td>
                     <td className="px-2 py-1.5 text-xs">{fmtMs(probe.median.dnsMs)}</td><td className="px-2 py-1.5 text-xs">{fmtMs(probe.median.connectMs)}</td><td className="px-2 py-1.5 text-xs">{probe.median.tlsMs ? fmtMs(probe.median.tlsMs) : "—"}</td>
@@ -120,7 +123,7 @@ export function SiteSpeedDialog({ hostId, site, open, onOpenChange }: { hostId: 
               {report.advice.map((item) => <div key={item.key} className="flex items-start gap-2 rounded-lg border p-2 text-xs">
                 <Badge variant={levelVariant(item.level)}>{{ good: tx("良好", "Good"), warn: tx("建议", "Advice"), bad: tx("问题", "Problem"), info: tx("提示", "Info") }[item.level] || item.level}</Badge>
                 <span className="min-w-0 flex-1"><span className="block font-medium">{item.title}</span>{item.detail ? <span className="block break-all text-muted-foreground">{item.detail}</span> : null}</span>
-                {item.optimize ? <label className="flex shrink-0 items-center gap-1"><input type="checkbox" checked={options.has(item.optimize)} onChange={() => setOptions((current) => { const next = new Set(current); if (next.has(item.optimize!)) next.delete(item.optimize!); else next.add(item.optimize!); return next; })} />{tx("一键修复", "Fix")}</label> : null}
+                {item.optimize ? <label className="flex shrink-0 items-center gap-1"><Checkbox checked={options.has(item.optimize)} onChange={() => setOptions((current) => { const next = new Set(current); if (next.has(item.optimize!)) next.delete(item.optimize!); else next.add(item.optimize!); return next; })} />{tx("一键修复", "Fix")}</label> : null}
               </div>)}
             </div>
           </> : <p className="text-muted-foreground">{tx("还没有测速结果。", "No results yet.")}</p>}
@@ -187,13 +190,13 @@ export function SiteTamperDialog({ hostId, site, open, onOpenChange }: { hostId:
           <div className="space-y-2">
             {modes.map(([key, label, detail]) => <label key={key} className="flex items-start gap-2 rounded-lg border p-2"><input type="radio" name="tamper-mode" className="mt-1" checked={mode === key} onChange={() => setMode(key)} /><span><span className="block font-medium">{label}</span><span className="text-xs text-muted-foreground">{detail}</span></span></label>)}
           </div>
-          <label className="block text-xs"><span className="text-muted-foreground">{tx("受保护目录", "Protected directory")}</span><input className="mt-1 h-9 w-full rounded-lg border bg-background px-3 font-mono text-sm" value={root} onChange={(event) => setRoot(event.target.value.trim())} /></label>
-          <label className="block text-xs"><span className="text-muted-foreground">{tx("排除（每行一个目录名或 *.扩展名；上传、缓存、日志目录应排除）", "Exclude (one directory name or *.ext per line; exclude upload, cache and log directories)")}</span><textarea className="mt-1 h-24 w-full rounded-lg border bg-background px-3 py-2 font-mono text-xs" value={excludes} onChange={(event) => setExcludes(event.target.value)} /></label>
+          <label className="block text-xs"><span className="text-muted-foreground">{tx("受保护目录", "Protected directory")}</span><Input className="mt-1 h-9 w-full rounded-lg border bg-background px-3 font-mono text-sm" value={root} onChange={(event) => setRoot(event.target.value.trim())} /></label>
+          <label className="block text-xs"><span className="text-muted-foreground">{tx("排除（每行一个目录名或 *.扩展名；上传、缓存、日志目录应排除）", "Exclude (one directory name or *.ext per line; exclude upload, cache and log directories)")}</span><Textarea className="mt-1 h-24 w-full rounded-lg border bg-background px-3 py-2 font-mono text-xs" value={excludes} onChange={(event) => setExcludes(event.target.value)} /></label>
         </DialogBody>
         <DialogFooter>
           {current ? <>
             <Button variant="ghost" className="text-destructive" disabled={Boolean(busy)} onClick={() => void act("disable", {}, tx("关闭后不再检测该目录；锁定模式会先解除不可修改标记。快照与隔离区一并删除。", "Stops protecting the directory; lock mode is released first. The snapshot and quarantine are removed."), tx("关闭防篡改", "Turn off"))}>{tx("关闭", "Turn off")}</Button>
-            {current.mode === "lock" ? <span className="flex items-center gap-1"><input type="number" min={1} max={1440} className="h-9 w-20 rounded-lg border bg-background px-2 text-sm" value={minutes} onChange={(event) => setMinutes(Number(event.target.value))} aria-label={tx("分钟", "Minutes")} /><Button variant="outline" disabled={Boolean(busy)} onClick={() => void act("unlock", { minutes }, tx("临时解锁 {m} 分钟，期间可以发布；到期后自动以当时的文件为新基线重新锁定。", "Unlock for {m} minutes to release; afterwards the files at that moment become the new baseline and are locked again.", { m: minutes }), tx("临时解锁", "Unlock"))}>{tx("临时解锁", "Unlock")}</Button></span> : null}
+            {current.mode === "lock" ? <span className="flex items-center gap-1"><Input type="number" min={1} max={1440} className="h-9 w-20 rounded-lg border bg-background px-2 text-sm" value={minutes} onChange={(event) => setMinutes(Number(event.target.value))} aria-label={tx("分钟", "Minutes")} /><Button variant="outline" disabled={Boolean(busy)} onClick={() => void act("unlock", { minutes }, tx("临时解锁 {m} 分钟，期间可以发布；到期后自动以当时的文件为新基线重新锁定。", "Unlock for {m} minutes to release; afterwards the files at that moment become the new baseline and are locked again.", { m: minutes }), tx("临时解锁", "Unlock"))}>{tx("临时解锁", "Unlock")}</Button></span> : null}
             <Button variant="outline" disabled={Boolean(busy)} onClick={() => void act("accept", {}, tx("把当前文件作为新的基线（正常发布后使用）。之前的篡改事件会被关闭。", "Takes the current files as the new baseline (after a legitimate release). Earlier tamper events are closed."), tx("更新基线", "Update baseline"))}>{tx("更新基线", "Update baseline")}</Button>
           </> : null}
           <Button disabled={Boolean(busy) || !root} onClick={() => void act("enable", { root, mode, excludes: excludes.split("\n").map((item) => item.trim()).filter(Boolean) }, tx("以当前文件为基线开启保护（{mode}）。首次需要计算所有文件的哈希，大网站可能需要几分钟。主机上会安装每分钟运行一次的检查（server-panel-tamper.timer）。", "Starts protection ({mode}) with the current files as the baseline. Hashing every file may take minutes for large sites. A once-a-minute check (server-panel-tamper.timer) is installed on the host.", { mode: modes.find((item) => item[0] === mode)?.[1] || mode }), current ? tx("更新防篡改设置", "Update protection") : tx("开启防篡改", "Turn on"))}>{busy === "enable" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}{current ? tx("保存并重建基线", "Save and rebuild baseline") : tx("开启保护", "Turn on")}</Button>

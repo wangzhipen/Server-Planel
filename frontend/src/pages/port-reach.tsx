@@ -6,6 +6,7 @@ import { errorMessage, responseError } from "@/errors";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n } from "@/i18n";
 import { NodePicker, ResultTable, type ProbeNode, type ProbeResult } from "./probe-parts";
+import { Input } from "@/components/ui/input";
 
 /** Addresses only reachable inside a network: a probe from outside cannot test them. */
 export function isPrivateAddress(address: string) {
@@ -70,7 +71,7 @@ export function PortReach({ hostId, address, port, localOnly }: { hostId?: strin
     <div className="space-y-2 rounded-lg border border-border/70 p-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-medium">{tx("外网能否连上 {port}", "Reachable from outside on {port}", { port: String(port) })}</span>
-        <input value={target} onChange={(event) => setTarget(event.target.value.trim())} aria-label={tx("对外地址", "Public address")} placeholder={tx("公网 IP 或域名", "Public IP or domain")} className="h-8 w-48 rounded-md border bg-background px-2 font-mono text-sm" />
+        <Input value={target} onChange={(event) => setTarget(event.target.value.trim())} aria-label={tx("对外地址", "Public address")} placeholder={tx("公网 IP 或域名", "Public IP or domain")} className="h-8 w-48 rounded-md border bg-background px-2 font-mono text-sm" />
         <Button size="sm" variant="outline" disabled={busy || !target || !selected.length} onClick={() => void run()}><Radar className="mr-1 h-3.5 w-3.5" />{busy ? tx("检测中…", "Checking…") : tx("从拨测节点检测", "Check from probe nodes")}</Button>
       </div>
       {localOnly && <p className="text-xs text-warning">{tx("这个端口只监听本机地址，外部本来就连不上；要对外提供服务，需要让程序监听 0.0.0.0 或网卡地址。", "This port listens on a local address only, so nothing outside can reach it; listen on 0.0.0.0 or an interface address to serve outside.")}</p>}

@@ -53,9 +53,9 @@ export function ShortcutSheet({ open, onOpenChange }: { open: boolean; onOpenCha
               <h3 className="dt-section-title">{group.title}</h3>
               <dl className="divide-y rounded-lg border">
                 {group.keys.map(([keys, action]) => (
-                  <div key={keys} className="flex items-center justify-between gap-4 px-3 py-1.5 text-[13px]">
+                  <div key={keys} className="flex items-center justify-between gap-4 px-3 py-1.5 text-body-sm">
                     <dt>{action}</dt>
-                    <dd><kbd className="rounded border bg-muted px-1.5 py-0.5 font-mono text-[11px]">{keys}</kbd></dd>
+                    <dd><kbd className="rounded border bg-muted px-1.5 py-0.5 font-mono text-micro">{keys}</kbd></dd>
                   </div>
                 ))}
               </dl>

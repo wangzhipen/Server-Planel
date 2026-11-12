@@ -16,5 +16,5 @@ export function appInitials(name: string) {
 
 
 export function AppAvatar({ id, name, small }: { id: string; name: string; small?: boolean }) {
-  return <span aria-hidden className={cn("grid shrink-0 place-items-center rounded-xl font-semibold", small ? "h-8 w-8 text-[11px]" : "h-11 w-11 text-sm", appTone(id))}>{appInitials(name)}</span>;
+  return <span aria-hidden className={cn("grid shrink-0 place-items-center rounded-xl font-semibold", small ? "h-8 w-8 text-micro" : "h-11 w-11 text-sm", appTone(id))}>{appInitials(name)}</span>;
 }

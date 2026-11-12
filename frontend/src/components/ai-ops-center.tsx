@@ -15,6 +15,11 @@ import { formatTimestamp } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 import { askAI, askPrompts } from "@/lib/ask-ai";
 import { LoadFailed } from "@/components/load-failed";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 
 type Settings = {
   alertAnalysis: boolean;
@@ -52,7 +57,7 @@ function formatTokens(value: number) {
 function Toggle({ checked, onChange, label, hint }: { checked: boolean; onChange: (value: boolean) => void; label: string; hint?: string }) {
   return (
     <label className="flex cursor-pointer items-start gap-2.5 text-sm">
-      <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[hsl(var(--primary))]" checked={checked} onChange={(event) => onChange(event.target.checked)} />
+      <Checkbox className="mt-0.5 h-4 w-4 accent-[hsl(var(--primary))]" checked={checked} onChange={(event) => onChange(event.target.checked)} />
       <span>
         <span className="font-medium">{label}</span>
         {hint && <span className="block text-xs text-muted-foreground">{hint}</span>}
@@ -113,20 +118,20 @@ function AutomationTab({ providers, onAsk }: { providers: Array<Record<string, u
         <div className="flex flex-wrap items-center gap-3 text-sm">
           {Object.entries(sourceLabels).map(([key, label]) => (
             <label key={key} className="flex items-center gap-1.5">
-              <input type="checkbox" checked={settings.alertSources.includes(key)} onChange={(event) => patch({ alertSources: event.target.checked ? [...settings.alertSources, key] : settings.alertSources.filter((item) => item !== key) })} />
+              <Checkbox checked={settings.alertSources.includes(key)} onChange={(event) => patch({ alertSources: event.target.checked ? [...settings.alertSources, key] : settings.alertSources.filter((item) => item !== key) })} />
               {tx(label[0], label[1])}
             </label>
           ))}
         </div>
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <label className="flex items-center gap-2">{tx("最低级别", "Minimum level")}
-            <select className={field} value={settings.alertMinLevel} onChange={(event) => patch({ alertMinLevel: event.target.value })}>
+            <Select className={`w-auto ${field}`} value={settings.alertMinLevel} onChange={(event) => patch({ alertMinLevel: event.target.value })}>
               <option value="warning">{tx("警告及以上", "Warning and above")}</option>
               <option value="critical">{tx("仅严重", "Critical only")}</option>
-            </select>
+            </Select>
           </label>
           <label className="flex items-center gap-2">{tx("冷却（分钟）", "Cooldown (min)")}
-            <input type="number" min={1} max={1440} className={cn(field, "w-24")} value={settings.cooldownMinutes} onChange={(event) => patch({ cooldownMinutes: Number(event.target.value) })} />
+            <Input type="number" min={1} max={1440} className={`w-auto ${cn(field, "w-24")}`} value={settings.cooldownMinutes} onChange={(event) => patch({ cooldownMinutes: Number(event.target.value) })} />
           </label>
         </div>
         <Toggle checked={settings.learnKnowledge} onChange={(value) => patch({ learnKnowledge: value })} label={tx("把分析结论沉淀到知识库", "Save conclusions to the knowledge base")} hint={tx("标记为“AI 告警分析，待验证”，以后排查相似问题时会被检索到。", "Marked as unverified AI analysis; found again for similar problems.")} />
@@ -135,18 +140,18 @@ function AutomationTab({ providers, onAsk }: { providers: Array<Record<string, u
         <p className="font-medium">{tx("定时 AI 巡检", "Scheduled AI inspection")}</p>
         <Toggle checked={settings.inspection} onChange={(value) => patch({ inspection: value })} label={tx("定期生成主机健康报告", "Write a health report on a schedule")} hint={tx("覆盖主机资源、告警、安全、拨测、备份、Agent 版本与失败任务，只读不改动。", "Covers resources, alerts, security, probes, backups, Agent versions and failed tasks; read-only.")} />
         <div className="flex flex-wrap items-center gap-3 text-sm">
-          <select className={field} value={settings.schedule} onChange={(event) => patch({ schedule: event.target.value })}>
+          <Select className={`w-auto ${field}`} value={settings.schedule} onChange={(event) => patch({ schedule: event.target.value })}>
             <option value="daily">{tx("每天", "Daily")}</option>
             <option value="weekly">{tx("每周", "Weekly")}</option>
-          </select>
+          </Select>
           {settings.schedule === "weekly" && (
-            <select className={field} value={settings.weekday} onChange={(event) => patch({ weekday: Number(event.target.value) })}>
+            <Select className={`w-auto ${field}`} value={settings.weekday} onChange={(event) => patch({ weekday: Number(event.target.value) })}>
               {weekdays.map((label, index) => <option key={index} value={index}>{label}</option>)}
-            </select>
+            </Select>
           )}
-          <select className={field} value={settings.hour} onChange={(event) => patch({ hour: Number(event.target.value) })}>
+          <Select className={`w-auto ${field}`} value={settings.hour} onChange={(event) => patch({ hour: Number(event.target.value) })}>
             {Array.from({ length: 24 }, (_, hour) => <option key={hour} value={hour}>{String(hour).padStart(2, "0")}:00</option>)}
-          </select>
+          </Select>
           <Button size="sm" variant="outline" onClick={() => void runNow()} disabled={running || !settings.runAs}>{running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}{running ? tx("巡检中（约 1-3 分钟）…", "Inspecting (1-3 min)…") : tx("立即巡检", "Inspect now")}</Button>
         </div>
         {settings.lastInspectionAt && <p className="text-xs text-muted-foreground">{tx("上次巡检：", "Last inspection: ")}{formatTimestamp(settings.lastInspectionAt)}</p>}
@@ -161,18 +166,18 @@ function AutomationTab({ providers, onAsk }: { providers: Array<Record<string, u
       <section className="space-y-3 rounded-xl border p-4">
         <p className="font-medium">{tx("模型与通知", "Model and notifications")}</p>
         <div className="flex flex-wrap items-center gap-3 text-sm">
-          <select className={field} value={settings.providerId} onChange={(event) => { const next = providers.find((item) => providerID(item) === event.target.value); patch({ providerId: event.target.value, model: providerModel(next) }); }}>
+          <Select className={`w-auto ${field}`} value={settings.providerId} onChange={(event) => { const next = providers.find((item) => providerID(item) === event.target.value); patch({ providerId: event.target.value, model: providerModel(next) }); }}>
             <option value="">{tx("默认模型", "Default model")}</option>
             {providers.map((item) => <option key={providerID(item)} value={providerID(item)}>{String(item.name || providerID(item))}</option>)}
-          </select>
-          <input className={cn(field, "w-56")} placeholder={tx("模型（留空用接入默认）", "Model (blank = provider default)")} value={settings.model} onChange={(event) => patch({ model: event.target.value })} />
+          </Select>
+          <Input className={`w-auto ${cn(field, "w-56")}`} placeholder={tx("模型（留空用接入默认）", "Model (blank = provider default)")} value={settings.model} onChange={(event) => patch({ model: event.target.value })} />
         </div>
         <Toggle checked={settings.notifyAnalysis} onChange={(value) => patch({ notifyAnalysis: value })} label={tx("把告警分析结论发送到通知渠道", "Send alert analyses to channels")} />
         <Toggle checked={settings.notifyInspection} onChange={(value) => patch({ notifyInspection: value })} label={tx("把巡检报告摘要发送到通知渠道", "Send inspection summaries to channels")} />
         <div className="flex flex-wrap gap-3 text-sm">
           {channels.length === 0 ? <span className="text-xs text-muted-foreground">{tx("还没有通知渠道，可在 系统设置 → 通知 中添加。", "No channels yet; add one under Settings → Notifications.")}</span> : channels.map((channel) => (
             <label key={channel.id} className={cn("flex items-center gap-1.5", !channel.enabled && "opacity-50")}>
-              <input type="checkbox" checked={(settings.channels || []).includes(channel.id)} onChange={(event) => patch({ channels: event.target.checked ? [...(settings.channels || []), channel.id] : (settings.channels || []).filter((item) => item !== channel.id) })} />
+              <Checkbox checked={(settings.channels || []).includes(channel.id)} onChange={(event) => patch({ channels: event.target.checked ? [...(settings.channels || []), channel.id] : (settings.channels || []).filter((item) => item !== channel.id) })} />
               {channel.name || channel.type}
             </label>
           ))}
@@ -236,12 +241,12 @@ function ReportsTab({ initialKind = "" }: { initialKind?: string }) {
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
         <div role="tablist" aria-label={tx("报告类型", "Report type")} className="no-scrollbar flex min-w-0 gap-1 overflow-x-auto rounded-xl border bg-muted p-1">
           {reportKinds(tx).map(([value, label]) => (
-            <button key={value} type="button" role="tab" aria-selected={kind === value} onClick={() => { setKind(value); setSelectedId(""); setReading(false); }} className={cn("h-8 shrink-0 rounded-lg px-3 text-xs font-medium transition-colors", kind === value ? "bg-card text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground")}>{label}</button>
+            <PlainButton key={value} type="button" role="tab" aria-selected={kind === value} onClick={() => { setKind(value); setSelectedId(""); setReading(false); }} className={cn("h-8 shrink-0 rounded-lg px-3 text-xs font-medium transition-colors", kind === value ? "bg-card text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground")}>{label}</PlainButton>
           ))}
         </div>
         <label className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-xl border bg-card px-3 text-sm sm:max-w-xs">
           <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
-          <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={tx("搜索标题或摘要", "Search titles and summaries")} aria-label={tx("搜索报告", "Search reports")} className="min-w-0 flex-1 bg-transparent outline-none" />
+          <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={tx("搜索标题或摘要", "Search titles and summaries")} aria-label={tx("搜索报告", "Search reports")} className="min-w-0 flex-1 bg-transparent outline-none" />
         </label>
         <Button size="icon" variant="outline" className="h-10 w-10 shrink-0 self-end sm:self-auto" onClick={() => reports.reload()} aria-label={tx("刷新", "Refresh")}><RefreshCw className={cn("h-4 w-4", reports.refreshing && "animate-spin")} /></Button>
       </div>
@@ -255,14 +260,14 @@ function ReportsTab({ initialKind = "" }: { initialKind?: string }) {
             {rows.map((report) => {
               const active = selected?.id === report.id;
               return (
-                <button key={report.id} type="button" onClick={() => { setSelectedId(report.id); setReading(true); }} aria-current={active ? "true" : undefined} className={cn("block w-full rounded-lg border px-3 py-2.5 text-left transition-colors", active ? "border-primary/60 bg-accent text-accent-foreground" : "border-transparent bg-card hover:border-border hover:bg-muted")}>
+                <PlainButton key={report.id} type="button" onClick={() => { setSelectedId(report.id); setReading(true); }} aria-current={active ? "true" : undefined} className={cn("block w-full rounded-lg border px-3 py-2.5 text-left transition-colors", active ? "border-primary/60 bg-accent text-accent-foreground" : "border-transparent bg-card hover:border-border hover:bg-muted")}>
                   <span className="flex min-w-0 items-center gap-2">
                     <Badge variant={reportKindVariant(report)} className="shrink-0">{reportKindLabel(report.kind, tx)}</Badge>
                     <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{reportTitle(report, tx)}</span>
                   </span>
                   <span className="mt-1 block truncate text-xs text-muted-foreground">{formatTimestamp(report.createdAt)}{report.tokens ? ` · ${formatTokens(report.tokens)} tokens` : ""}</span>
                   {report.summary && <span className="mt-1 line-clamp-2 block text-xs leading-relaxed text-muted-foreground">{report.summary}</span>}
-                </button>
+                </PlainButton>
               );
             })}
           </div>
@@ -285,7 +290,7 @@ function ReportsTab({ initialKind = "" }: { initialKind?: string }) {
                   </div>
                   <Button size="sm" variant="ghost" className="shrink-0 text-destructive hover:bg-destructive/10" onClick={() => void remove(selected)}><Trash2 className="h-3.5 w-3.5" />{tx("删除", "Delete")}</Button>
                 </div>
-                {selected.tools?.length ? <div className="flex flex-wrap gap-1">{selected.tools.map((tool) => <span key={tool} className="rounded-md border bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">{tool}</span>)}</div> : null}
+                {selected.tools?.length ? <div className="flex flex-wrap gap-1">{selected.tools.map((tool) => <span key={tool} className="rounded-md border bg-muted px-1.5 py-0.5 font-mono text-micro text-muted-foreground">{tool}</span>)}</div> : null}
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-card px-4 py-3">
                 {selected.error && <p className="mb-3 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{selected.error}</p>}
@@ -328,7 +333,7 @@ function ReportFeedback({ report, onSaved }: { report: Report; onSaved: () => vo
         {report.feedback && <Button size="sm" variant="ghost" disabled={busy} onClick={() => void save("")}>{tx("清除", "Clear")}</Button>}
         {report.feedbackBy && <span className="text-muted-foreground">{tx("评价人", "by")} {report.feedbackBy}</span>}
       </div>
-      <input className="h-9 w-full rounded-md border bg-background px-3 text-xs" value={note} maxLength={500} placeholder={tx("说明（可选）：实际原因是什么，下次分析会参考", "Note (optional): what the real cause was; later analyses take it into account")} onChange={(event) => setNote(event.target.value)} />
+      <Input className="h-9 w-full rounded-md border bg-background px-3 text-xs" value={note} maxLength={500} placeholder={tx("说明（可选）：实际原因是什么，下次分析会参考", "Note (optional): what the real cause was; later analyses take it into account")} onChange={(event) => setNote(event.target.value)} />
     </div>
   );
 }
@@ -370,16 +375,16 @@ function KnowledgeTab() {
       <div className="flex gap-2">
         <label className="relative flex-1">
           <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-          <input className={cn(field, "w-full pl-8")} placeholder={tx("检索，例如：nginx 502、磁盘写满", "Search, e.g. nginx 502, disk full")} value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") setSearch(query.trim()); }} />
+          <Input className={`w-auto ${cn(field, "w-full pl-8")}`} placeholder={tx("检索，例如：nginx 502、磁盘写满", "Search, e.g. nginx 502, disk full")} value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") setSearch(query.trim()); }} />
         </label>
         <Button variant="outline" onClick={() => setSearch(query.trim())}>{tx("检索", "Search")}</Button>
         <Button onClick={() => setAdding((value) => !value)}><Plus className="h-4 w-4" />{tx("新增", "Add")}</Button>
       </div>
       {adding && (
         <div className="space-y-2 rounded-xl border p-3">
-          <input className={cn(field, "w-full")} placeholder={tx("故障现象", "Symptom")} value={draft.problem} onChange={(event) => setDraft({ ...draft, problem: event.target.value })} />
-          <textarea className="min-h-16 w-full rounded-lg border bg-background p-2.5 text-sm" placeholder={tx("原因分析", "Cause")} value={draft.analysis} onChange={(event) => setDraft({ ...draft, analysis: event.target.value })} />
-          <textarea className="min-h-16 w-full rounded-lg border bg-background p-2.5 text-sm" placeholder={tx("解决办法与验证方式", "Fix and how it was verified")} value={draft.solution} onChange={(event) => setDraft({ ...draft, solution: event.target.value })} />
+          <Input className={`w-auto ${cn(field, "w-full")}`} placeholder={tx("故障现象", "Symptom")} value={draft.problem} onChange={(event) => setDraft({ ...draft, problem: event.target.value })} />
+          <Textarea className="min-h-16 w-full rounded-lg border bg-background p-2.5 text-sm" placeholder={tx("原因分析", "Cause")} value={draft.analysis} onChange={(event) => setDraft({ ...draft, analysis: event.target.value })} />
+          <Textarea className="min-h-16 w-full rounded-lg border bg-background p-2.5 text-sm" placeholder={tx("解决办法与验证方式", "Fix and how it was verified")} value={draft.solution} onChange={(event) => setDraft({ ...draft, solution: event.target.value })} />
           <div className="flex justify-end"><Button size="sm" onClick={() => void add()} disabled={!draft.problem.trim() || !draft.solution.trim()}><Save className="h-3.5 w-3.5" />{tx("保存", "Save")}</Button></div>
         </div>
       )}
@@ -393,16 +398,16 @@ function KnowledgeTab() {
               <p className="flex-1 font-medium">{item.problem}</p>
               {item.confirmed ? <Badge variant="success" title={tx("已由人工核对，检索时优先", "Checked by a person; ranked first in searches")}>{tx("已确认", "Confirmed")}</Badge> : <Badge variant="warning" title={tx("由 AI 总结，尚未人工核对", "Written by the AI and not yet checked")}>{tx("待确认", "Unconfirmed")}</Badge>}
               {item.score !== undefined && <Badge variant="secondary">{Math.round(item.score * 100)}%</Badge>}
-              <button type="button" className="rounded p-1 text-destructive opacity-50 hover:bg-destructive/10 group-hover:opacity-100" onClick={() => void remove(item)} aria-label={tx("删除", "Delete")}><Trash2 className="h-3.5 w-3.5" /></button>
+              <PlainButton type="button" className="rounded p-1 text-destructive opacity-50 hover:bg-destructive/10 group-hover:opacity-100" onClick={() => void remove(item)} aria-label={tx("删除", "Delete")}><Trash2 className="h-3.5 w-3.5" /></PlainButton>
             </div>
             {/* Case write-ups carry background, steps and conclusions; long
                 entries fold to a few lines until opened. */}
             {item.analysis && <p className={cn("mt-1 whitespace-pre-wrap text-xs text-muted-foreground", !expanded[item.id] && "line-clamp-3")}>{tx("分析：", "Analysis: ")}{item.analysis}</p>}
             <p className={cn("mt-1 whitespace-pre-wrap text-xs", !expanded[item.id] && "line-clamp-4")}>{tx("解决：", "Fix: ")}{item.solution}</p>
-            {(item.solution.length + (item.analysis || "").length > 280 || item.solution.split("\n").length > 4) && <button type="button" className="mt-1 text-[11px] text-primary hover:underline" onClick={() => setExpanded((value) => ({ ...value, [item.id]: !value[item.id] }))}>{expanded[item.id] ? tx("收起", "Less") : tx("展开全部", "Show all")}</button>}
-            <div className="mt-1 flex items-center gap-2 text-[11px] text-muted-foreground">
+            {(item.solution.length + (item.analysis || "").length > 280 || item.solution.split("\n").length > 4) && <PlainButton type="button" className="mt-1 text-micro text-primary hover:underline" onClick={() => setExpanded((value) => ({ ...value, [item.id]: !value[item.id] }))}>{expanded[item.id] ? tx("收起", "Less") : tx("展开全部", "Show all")}</PlainButton>}
+            <div className="mt-1 flex items-center gap-2 text-micro text-muted-foreground">
               <span>{formatTimestamp(item.createdAt)}</span>
-              <button type="button" className="ml-auto text-primary hover:underline" onClick={() => void setConfirmed(item, !item.confirmed)}>{item.confirmed ? tx("撤销确认", "Unconfirm") : tx("核对无误，标记为已确认", "Checked, mark as confirmed")}</button>
+              <PlainButton type="button" className="ml-auto text-primary hover:underline" onClick={() => void setConfirmed(item, !item.confirmed)}>{item.confirmed ? tx("撤销确认", "Unconfirm") : tx("核对无误，标记为已确认", "Checked, mark as confirmed")}</PlainButton>
             </div>
           </div>
         ))}
@@ -462,9 +467,9 @@ function HostAccessTab() {
               </div>
               <div role="radiogroup" aria-label={tx("AI 权限", "AI access")} className="inline-flex rounded-lg border bg-muted/40 p-0.5">
                 {accessLevels.map((level) => (
-                  <button key={level.value} type="button" role="radio" aria-checked={current === level.value} disabled={saving === host.id} title={tx(level.hint[0], level.hint[1])} onClick={() => current !== level.value && void change(host.id, level.value)} className={cn("h-7 rounded-md px-2.5 text-xs transition-colors", current === level.value ? (level.value === "off" ? "bg-destructive text-destructive-foreground" : level.value === "readonly" ? "bg-warning/90 text-background" : "bg-card text-foreground shadow-elev1") : "text-muted-foreground hover:text-foreground")}>
+                  <PlainButton key={level.value} type="button" role="radio" aria-checked={current === level.value} disabled={saving === host.id} title={tx(level.hint[0], level.hint[1])} onClick={() => current !== level.value && void change(host.id, level.value)} className={cn("h-7 rounded-md px-2.5 text-xs transition-colors", current === level.value ? (level.value === "off" ? "bg-destructive text-destructive-foreground" : level.value === "readonly" ? "bg-warning/90 text-background" : "bg-card text-foreground shadow-elev1") : "text-muted-foreground hover:text-foreground")}>
                     {tx(level.zh, level.en)}
-                  </button>
+                  </PlainButton>
                 ))}
               </div>
             </div>
@@ -575,41 +580,41 @@ function TasksTab() {
         <div className="space-y-2 rounded-xl border border-dashed p-3">
           <p className="text-xs text-muted-foreground">{tx("从模板开始：", "Start from a template:")}</p>
           <div className="flex flex-wrap gap-1.5">
-            {taskTemplates(tx).map((template) => <button key={template.name} type="button" onClick={() => setDraft({ ...template, index: -1 })} className="rounded-full bg-muted px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-primary/10 hover:text-foreground">{template.name}</button>)}
+            {taskTemplates(tx).map((template) => <PlainButton key={template.name} type="button" onClick={() => setDraft({ ...template, index: -1 })} className="rounded-full bg-muted px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-primary/10 hover:text-foreground">{template.name}</PlainButton>)}
           </div>
         </div>
       )}
       {draft && (
         <div className="space-y-2 rounded-xl border p-3">
           <div className="grid gap-2 sm:grid-cols-2">
-            <input className={field} value={draft.name} maxLength={80} placeholder={tx("任务名称", "Task name")} onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
-            <select aria-label={tx("检查范围", "Scope")} className={field} value={draft.hostId || ""} onChange={(event) => setDraft({ ...draft, hostId: event.target.value })}>
+            <Input className={`w-auto ${field}`} value={draft.name} maxLength={80} placeholder={tx("任务名称", "Task name")} onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
+            <Select aria-label={tx("检查范围", "Scope")} className={`w-auto ${field}`} value={draft.hostId || ""} onChange={(event) => setDraft({ ...draft, hostId: event.target.value })}>
               <option value="">{tx("全部主机", "All hosts")}</option>
               {hosts.map((host) => <option key={host.id} value={host.id}>{host.name || host.address || host.id}</option>)}
-            </select>
+            </Select>
           </div>
-          <textarea className={cn(field, "h-auto min-h-24 py-2")} value={draft.prompt} maxLength={2000} placeholder={tx("要检查什么、什么情况算问题", "What to check and what counts as a problem")} onChange={(event) => setDraft({ ...draft, prompt: event.target.value })} />
+          <Textarea className={cn(field, "h-auto min-h-24 py-2")} value={draft.prompt} maxLength={2000} placeholder={tx("要检查什么、什么情况算问题", "What to check and what counts as a problem")} onChange={(event) => setDraft({ ...draft, prompt: event.target.value })} />
           <div className="flex flex-wrap items-center gap-2 text-sm">
-            <select aria-label={tx("频率", "Frequency")} className={cn(field, "w-auto")} value={draft.every} onChange={(event) => setDraft({ ...draft, every: event.target.value as ScheduledTask["every"] })}>
+            <Select aria-label={tx("频率", "Frequency")} className={`w-auto ${cn(field, "w-auto")}`} value={draft.every} onChange={(event) => setDraft({ ...draft, every: event.target.value as ScheduledTask["every"] })}>
               <option value="daily">{tx("每天", "Daily")}</option>
               <option value="weekly">{tx("每周", "Weekly")}</option>
               <option value="hours">{tx("每隔几小时", "Every few hours")}</option>
-            </select>
+            </Select>
             {draft.every === "weekly" && (
-              <select aria-label={tx("星期", "Weekday")} className={cn(field, "w-auto")} value={draft.weekday} onChange={(event) => setDraft({ ...draft, weekday: Number(event.target.value) })}>
+              <Select aria-label={tx("星期", "Weekday")} className={`w-auto ${cn(field, "w-auto")}`} value={draft.weekday} onChange={(event) => setDraft({ ...draft, weekday: Number(event.target.value) })}>
                 {weekdays.map((day, index) => <option key={day} value={index}>{day}</option>)}
-              </select>
+              </Select>
             )}
             {draft.every === "hours" ? (
-              <label className="inline-flex items-center gap-1.5">{tx("每", "Every")}<input type="number" min={1} max={168} className={cn(field, "w-20")} value={draft.everyHours || 6} onChange={(event) => setDraft({ ...draft, everyHours: Number(event.target.value) })} />{tx("小时", "hours")}</label>
+              <label className="inline-flex items-center gap-1.5">{tx("每", "Every")}<Input type="number" min={1} max={168} className={`w-auto ${cn(field, "w-20")}`} value={draft.everyHours || 6} onChange={(event) => setDraft({ ...draft, everyHours: Number(event.target.value) })} />{tx("小时", "hours")}</label>
             ) : (
-              <input type="time" aria-label={tx("时间", "Time")} className={cn(field, "w-32")} value={`${pad(draft.hour)}:${pad(draft.minute)}`} onChange={(event) => { const [hour, minute] = event.target.value.split(":").map(Number); setDraft({ ...draft, hour: hour || 0, minute: minute || 0 }); }} />
+              <Input type="time" aria-label={tx("时间", "Time")} className={`w-auto ${cn(field, "w-32")}`} value={`${pad(draft.hour)}:${pad(draft.minute)}`} onChange={(event) => { const [hour, minute] = event.target.value.split(":").map(Number); setDraft({ ...draft, hour: hour || 0, minute: minute || 0 }); }} />
             )}
-            <select aria-label={tx("推送", "Notify")} className={cn(field, "w-auto")} value={draft.notify} onChange={(event) => setDraft({ ...draft, notify: event.target.value as ScheduledTask["notify"] })}>
+            <Select aria-label={tx("推送", "Notify")} className={`w-auto ${cn(field, "w-auto")}`} value={draft.notify} onChange={(event) => setDraft({ ...draft, notify: event.target.value as ScheduledTask["notify"] })}>
               <option value="issues">{tx("发现问题时推送", "Notify on problems")}</option>
               <option value="always">{tx("每次都推送", "Always notify")}</option>
               <option value="never">{tx("不推送", "Don't notify")}</option>
-            </select>
+            </Select>
           </div>
           <div className="flex justify-end gap-2">
             <Button size="sm" variant="outline" onClick={() => setDraft(null)}>{tx("取消", "Cancel")}</Button>
@@ -719,9 +724,9 @@ function RunbooksTab({ onRun }: { onRun: () => void }) {
       </div>
       {draft && (
         <div className="space-y-2 rounded-xl border p-3">
-          <input className={field} value={draft.name} maxLength={80} placeholder={tx("名称，例如：磁盘空间不足", "Name, e.g. Disk almost full")} onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
-          <input className={field} value={draft.description || ""} maxLength={300} placeholder={tx("适用场景（可选）", "When to use it (optional)")} onChange={(event) => setDraft({ ...draft, description: event.target.value })} />
-          <textarea className={cn(field, "min-h-32 font-mono text-xs")} value={draft.steps} maxLength={8000} placeholder={tx("给 AI 的说明（可选）：编号的步骤，检查什么、改什么、怎么验证", "Instructions for the AI (optional): numbered steps, what to check, change and verify")} onChange={(event) => setDraft({ ...draft, steps: event.target.value })} />
+          <Input className={`w-auto ${field}`} value={draft.name} maxLength={80} placeholder={tx("名称，例如：磁盘空间不足", "Name, e.g. Disk almost full")} onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
+          <Input className={`w-auto ${field}`} value={draft.description || ""} maxLength={300} placeholder={tx("适用场景（可选）", "When to use it (optional)")} onChange={(event) => setDraft({ ...draft, description: event.target.value })} />
+          <Textarea className={cn(field, "min-h-32 font-mono text-xs")} value={draft.steps} maxLength={8000} placeholder={tx("给 AI 的说明（可选）：编号的步骤，检查什么、改什么、怎么验证", "Instructions for the AI (optional): numbered steps, what to check, change and verify")} onChange={(event) => setDraft({ ...draft, steps: event.target.value })} />
           <div className="space-y-2">
             <p className="text-xs font-medium">{tx("可执行步骤（按顺序执行，审批后运行；某步失败时按倒序执行已完成步骤的回滚命令）", "Executable steps (run in order after approval; when one fails, the rollback commands of the steps already run are executed newest first)")}</p>
             {(draft.actions || []).map((action, position) => {
@@ -730,14 +735,14 @@ function RunbooksTab({ onRun }: { onRun: () => void }) {
                 <div key={position} className="space-y-1.5 rounded-lg border bg-muted/20 p-2">
                   <div className="flex items-center gap-2">
                     <span className="num text-xs text-muted-foreground">{position + 1}</span>
-                    <input className={cn(field, "h-8 py-1")} value={action.title} maxLength={120} placeholder={tx("步骤名称", "Step name")} onChange={(event) => update({ title: event.target.value })} />
-                    <input className={cn(field, "h-8 w-24 py-1")} type="number" min={0} max={1800} value={action.timeoutSeconds || ""} placeholder={tx("超时秒", "Timeout s")} aria-label={tx("超时秒数", "Timeout in seconds")} onChange={(event) => update({ timeoutSeconds: Number(event.target.value) || 0 })} />
+                    <Input className={`w-auto ${cn(field, "h-8 py-1")}`} value={action.title} maxLength={120} placeholder={tx("步骤名称", "Step name")} onChange={(event) => update({ title: event.target.value })} />
+                    <Input className={cn(field, "h-8 w-24 py-1")} type="number" min={0} max={1800} value={action.timeoutSeconds || ""} placeholder={tx("超时秒", "Timeout s")} aria-label={tx("超时秒数", "Timeout in seconds")} onChange={(event) => update({ timeoutSeconds: Number(event.target.value) || 0 })} />
                     <Button size="icon" variant="ghost" className="h-8 w-8 shrink-0" aria-label={tx("删除步骤", "Remove step")} onClick={() => setDraft({ ...draft, actions: (draft.actions || []).filter((_, at) => at !== position) })}><Trash2 className="h-3.5 w-3.5" /></Button>
                   </div>
-                  <input className={cn(field, "h-8 py-1 font-mono text-xs")} value={action.command} maxLength={4000} placeholder={tx("命令，例如 systemctl restart nginx", "Command, e.g. systemctl restart nginx")} onChange={(event) => update({ command: event.target.value })} />
+                  <Input className={`w-auto ${cn(field, "h-8 py-1 font-mono text-xs")}`} value={action.command} maxLength={4000} placeholder={tx("命令，例如 systemctl restart nginx", "Command, e.g. systemctl restart nginx")} onChange={(event) => update({ command: event.target.value })} />
                   <div className="grid gap-1.5 sm:grid-cols-2">
-                    <input className={cn(field, "h-8 py-1 font-mono text-xs")} value={action.check || ""} maxLength={4000} placeholder={tx("检查命令（可选，非 0 退出算失败）", "Check (optional; non-zero exit fails)")} onChange={(event) => update({ check: event.target.value })} />
-                    <input className={cn(field, "h-8 py-1 font-mono text-xs")} value={action.rollback || ""} maxLength={4000} placeholder={tx("回滚命令（可选）", "Rollback (optional)")} onChange={(event) => update({ rollback: event.target.value })} />
+                    <Input className={`w-auto ${cn(field, "h-8 py-1 font-mono text-xs")}`} value={action.check || ""} maxLength={4000} placeholder={tx("检查命令（可选，非 0 退出算失败）", "Check (optional; non-zero exit fails)")} onChange={(event) => update({ check: event.target.value })} />
+                    <Input className={`w-auto ${cn(field, "h-8 py-1 font-mono text-xs")}`} value={action.rollback || ""} maxLength={4000} placeholder={tx("回滚命令（可选）", "Rollback (optional)")} onChange={(event) => update({ rollback: event.target.value })} />
                   </div>
                 </div>
               );
@@ -759,9 +764,9 @@ function RunbooksTab({ onRun }: { onRun: () => void }) {
                 <p className="text-sm font-medium">{item.name}</p>
                 {item.description && <p className="text-xs text-muted-foreground">{item.description}</p>}
               </div>
-              <select aria-label={tx("在哪台主机执行", "Host to run on")} className="h-8 max-w-44 rounded-md border bg-background px-2 text-xs" value={runHost[index] || hosts[0]?.id || ""} onChange={(event) => setRunHost({ ...runHost, [index]: event.target.value })}>
+              <Select aria-label={tx("在哪台主机执行", "Host to run on")} className="h-8 max-w-44 rounded-md border bg-background px-2 text-xs" value={runHost[index] || hosts[0]?.id || ""} onChange={(event) => setRunHost({ ...runHost, [index]: event.target.value })}>
                 {hosts.map((host) => <option key={host.id} value={host.id}>{host.name || host.address || host.id}</option>)}
-              </select>
+              </Select>
               {!!item.actions?.length && <Button size="sm" disabled={!hosts.length || !item.id} onClick={() => setReview({ index, approved: false, busy: false })}><ListChecks className="h-3.5 w-3.5" />{tx("执行步骤", "Run steps")}</Button>}
               {!!item.steps && <Button size="sm" variant={item.actions?.length ? "outline" : "default"} disabled={!hosts.length} onClick={() => run(index)}><Play className="h-3.5 w-3.5" />{tx("交给 AI 执行", "Run with AI")}</Button>}
               <Button size="sm" variant="outline" onClick={() => setDraft({ ...item, index })}>{tx("编辑", "Edit")}</Button>
@@ -782,7 +787,7 @@ function RunbooksTab({ onRun }: { onRun: () => void }) {
                     </li>
                   ))}
                 </ol>
-                <label className="flex items-start gap-2 text-xs"><input type="checkbox" className="mt-0.5" checked={review.approved} onChange={(event) => setReview({ ...review, approved: event.target.checked })} />{tx("我已逐条检查以上命令，确认在这台主机上执行", "I have reviewed every command above and approve running them on this host")}</label>
+                <label className="flex items-start gap-2 text-xs"><Checkbox className="mt-0.5" checked={review.approved} onChange={(event) => setReview({ ...review, approved: event.target.checked })} />{tx("我已逐条检查以上命令，确认在这台主机上执行", "I have reviewed every command above and approve running them on this host")}</label>
                 <div className="flex justify-end gap-2">
                   <Button size="sm" variant="outline" onClick={() => setReview(null)}>{tx("取消", "Cancel")}</Button>
                   <Button size="sm" disabled={!review.approved || review.busy} onClick={() => void execute(index)}>{review.busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}{tx("批准并执行", "Approve and run")}</Button>
@@ -848,22 +853,22 @@ function TracesTab({ initialQuery = "" }: { initialQuery?: string }) {
         <div className="flex gap-1">
           <label className="relative flex-1">
             <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-            <input className={cn(field, "w-full pl-8 font-mono text-xs")} placeholder={tx("请求编号（报错里的 8 位即可）", "Request ID (the 8 characters an error shows)")} value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") run(); }} />
+            <Input className={`w-auto ${cn(field, "w-full pl-8 font-mono text-xs")}`} placeholder={tx("请求编号（报错里的 8 位即可）", "Request ID (the 8 characters an error shows)")} value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") run(); }} />
           </label>
           <Button size="icon" variant="ghost" className="h-9 w-9" onClick={run} aria-label={tx("查询", "Search")}><RefreshCw className="h-3.5 w-3.5" /></Button>
         </div>
-        <p className="text-[11px] text-muted-foreground"><span className="mr-1 inline-block h-2 w-2 rounded-full bg-violet-500/70" />{tx("思考", "Thinking")}<span className="mx-1 ml-3 inline-block h-2 w-2 rounded-full bg-amber-500/70" />{tx("工具", "Tools")}<span className="mx-1 ml-3 inline-block h-2 w-2 rounded-full bg-sky-500/70" />{tx("等待模型", "Waiting for the model")}</p>
+        <p className="text-micro text-muted-foreground"><span className="mr-1 inline-block h-2 w-2 rounded-full bg-violet-500/70" />{tx("思考", "Thinking")}<span className="mx-1 ml-3 inline-block h-2 w-2 rounded-full bg-amber-500/70" />{tx("工具", "Tools")}<span className="mx-1 ml-3 inline-block h-2 w-2 rounded-full bg-sky-500/70" />{tx("等待模型", "Waiting for the model")}</p>
         <div className="max-h-[480px] space-y-1 overflow-y-auto">
           {traces.loading && !rows.length ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
           {traces.error && !rows.length ? <LoadFailed onRetry={traces.reload} /> : null}
           {!traces.loading && !traces.error && !rows.length ? <p className="p-2 text-xs text-muted-foreground">{search ? tx("没有找到这个请求（只保留最近 300 个）", "Not found (the last 300 are kept)") : tx("还没有请求记录", "No requests yet")}</p> : null}
           {rows.map((item) => (
-            <button key={item.requestId} type="button" onClick={() => setSelected(item.requestId)} className={cn("w-full rounded-lg border px-2.5 py-2 text-left text-xs transition", selected === item.requestId ? "border-primary/50 bg-primary/5" : "border-transparent hover:bg-muted")}>
+            <PlainButton key={item.requestId} type="button" onClick={() => setSelected(item.requestId)} className={cn("w-full rounded-lg border px-2.5 py-2 text-left text-xs transition", selected === item.requestId ? "border-primary/50 bg-primary/5" : "border-transparent hover:bg-muted")}>
               <span className="flex items-center gap-1.5">{outcomeBadge(item.outcome)}<code className="font-mono">{item.requestId.slice(0, 8)}</code><span className="ml-auto tabular-nums text-muted-foreground">{seconds(item.totalMs)}</span></span>
               <span className="mt-1 block truncate text-muted-foreground">{formatTimestamp(item.startedAt)}{item.model ? ` · ${item.model}` : ""}{item.tools ? ` · ${tx("{n} 次工具", "{n} tools", { n: item.tools }).replace(/^1 tools$/, "1 tool")}` : ""}</span>
               {item.detail && <span className="mt-0.5 block truncate text-destructive">{item.detail}</span>}
               {bar(item)}
-            </button>
+            </PlainButton>
           ))}
         </div>
       </div>

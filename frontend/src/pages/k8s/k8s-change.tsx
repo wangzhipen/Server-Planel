@@ -7,6 +7,7 @@ import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, Dia
 import { errorMessage } from "@/errors";
 import { localize, useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { Checkbox } from "@/components/ui/checkbox";
 
 export type Finding = { index: number; kind: string; namespace?: string; name: string; code: string; zh: string; en: string };
 export type ObjectPlan = { kind: string; namespace?: string; name: string; action: "create" | "update" | "unchanged"; diff?: string; changedSecretKeys?: string[]; conflicts?: string[] };
@@ -20,7 +21,7 @@ const actionLabel = (action: string) => action === "create" ? localize("新建",
 /** A colored unified diff. */
 export function DiffView({ diff }: { diff: string }) {
   return (
-    <pre className="max-h-[45vh] overflow-auto rounded-md bg-muted/50 p-2 font-mono text-[11.5px] leading-5">
+    <pre className="max-h-[45vh] overflow-auto rounded-md bg-muted/50 p-2 font-mono text-micro leading-5">
       {diff.split("\n").filter((line, index, all) => line || index < all.length - 1).map((line, index) => (
         <div key={index} className={cn("whitespace-pre px-1", line.startsWith("+ ") && "bg-success/10 text-success", line.startsWith("- ") && "bg-destructive/10 text-destructive", line === "@@" && "text-muted-foreground")}>{line === "@@" ? "⋯" : line}</div>
       ))}
@@ -121,7 +122,7 @@ export function ChangeReview({ title, description, preview, initialPlan, apply, 
                     const key = `${item.index}:${item.code}`;
                     return (
                       <label key={key} className="flex items-start gap-2 text-xs">
-                        <input type="checkbox" className="mt-0.5" checked={Boolean(confirmed[key])} onChange={(event) => setConfirmed((current) => ({ ...current, [key]: event.target.checked }))} />
+                        <Checkbox className="mt-0.5" checked={Boolean(confirmed[key])} onChange={(event) => setConfirmed((current) => ({ ...current, [key]: event.target.checked }))} />
                         <span>{item.kind} {item.name}：{localize(item.zh, item.en)}</span>
                       </label>
                     );
@@ -141,7 +142,7 @@ export function ChangeReview({ title, description, preview, initialPlan, apply, 
               ))}
               {conflicts && (
                 <label className="flex items-start gap-2 rounded-md bg-warning/10 p-2 text-xs">
-                  <input type="checkbox" className="mt-0.5" checked={takeOver} onChange={(event) => setTakeOver(event.target.checked)} />
+                  <Checkbox className="mt-0.5" checked={takeOver} onChange={(event) => setTakeOver(event.target.checked)} />
                   <span>{localize("接管这些字段：之后由面板管理，其他工具再改会产生冲突提示", "Take over these fields: the panel manages them from now on")}</span>
                 </label>
               )}

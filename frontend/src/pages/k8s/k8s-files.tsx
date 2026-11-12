@@ -9,6 +9,9 @@ import { useV8Query } from "@/hooks/use-v8-query";
 import { localize } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { formatBytes, type K8sCluster, type K8sObject } from "./k8s-format";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
 
 export type FileEntry = { name: string; type: "dir" | "file" | "link" | "other"; size: number; modified: number; mode: string };
 
@@ -135,28 +138,28 @@ export function K8sFiles({ cluster, namespace, pod, containers, object }: { clus
       {confirmDialog}
       <div className="flex flex-wrap items-center gap-2">
         {containers.length > 1 && (
-          <select className="h-8 rounded-md border bg-background px-2 text-xs" value={container} onChange={(event) => { setContainer(event.target.value); go("/"); }} aria-label={localize("容器", "Container")}>
+          <Select className="w-auto h-8 rounded-md border bg-background px-2 text-xs" value={container} onChange={(event) => { setContainer(event.target.value); go("/"); }} aria-label={localize("容器", "Container")}>
             {containers.map((name) => <option key={name} value={name}>{name}</option>)}
-          </select>
+          </Select>
         )}
         <form className="flex min-w-0 flex-1 gap-1 max-md:basis-full" onSubmit={(event) => { event.preventDefault(); go(typed); }}>
-          <input className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 font-mono text-xs outline-none focus:ring-2 focus:ring-ring" value={typed} onChange={(event) => setTyped(event.target.value)} aria-label={localize("路径", "Path")} />
+          <Input className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 font-mono text-xs outline-none focus:ring-2 focus:ring-ring" value={typed} onChange={(event) => setTyped(event.target.value)} aria-label={localize("路径", "Path")} />
           <Button type="submit" size="sm" variant="outline" className="h-8">{localize("前往", "Go")}</Button>
         </form>
         <Button size="sm" variant="ghost" className="h-8" disabled={path === "/"} onClick={() => go(parentPath(path))} aria-label={localize("上一级", "Up")}><ArrowUp className="h-4 w-4" /></Button>
         <Button size="sm" variant="ghost" className="h-8" onClick={() => setTick((value) => value + 1)} aria-label={localize("刷新", "Refresh")}><RefreshCw className={cn("h-4 w-4", listing.loading && "animate-spin")} /></Button>
         <Button size="sm" variant="outline" className="h-8" disabled={Boolean(progress)} onClick={() => input.current?.click()}><Upload className="h-4 w-4" />{localize("上传", "Upload")}</Button>
-        <input ref={input} type="file" multiple className="hidden" onChange={(event) => void upload(event.target.files)} />
+        <Input ref={input} type="file" multiple className="hidden" onChange={(event) => void upload(event.target.files)} />
       </div>
       <nav className="flex flex-wrap items-center gap-0.5 text-xs" aria-label={localize("当前位置", "Location")}>
         {crumbs(path).map(([label, at], index) => (
           <span key={at} className="flex items-center gap-0.5">
             {index > 1 && <span className="text-muted-foreground">/</span>}
-            <button type="button" className={cn("rounded px-1 py-0.5 font-mono hover:bg-muted", at === path && "font-semibold")} onClick={() => go(at)}>{label}</button>
+            <PlainButton type="button" className={cn("rounded px-1 py-0.5 font-mono hover:bg-muted", at === path && "font-semibold")} onClick={() => go(at)}>{label}</PlainButton>
           </span>
         ))}
         {mounts.length > 0 && <span className="ml-2 text-muted-foreground">{localize("挂载的卷：", "Volumes: ")}</span>}
-        {mounts.map((mount) => <button key={mount} type="button" className="rounded bg-muted px-1.5 py-0.5 font-mono hover:bg-accent" onClick={() => go(mount)}>{mount}</button>)}
+        {mounts.map((mount) => <PlainButton key={mount} type="button" className="rounded bg-muted px-1.5 py-0.5 font-mono hover:bg-accent" onClick={() => go(mount)}>{mount}</PlainButton>)}
       </nav>
       {progress && (
         <div className="space-y-1 rounded-md border p-2 text-xs">
@@ -175,7 +178,7 @@ export function K8sFiles({ cluster, namespace, pod, containers, object }: { clus
               <li key={entry.name} className="group flex items-center gap-2 px-3 py-1.5 text-sm">
                 <Icon className={cn("h-4 w-4 shrink-0", entry.type === "dir" ? "text-primary" : "text-muted-foreground")} />
                 {open
-                  ? <button type="button" className="min-w-0 flex-1 truncate text-left hover:underline" onClick={() => go(joinPath(path, entry.name))}>{entry.name}</button>
+                  ? <PlainButton type="button" className="min-w-0 flex-1 truncate text-left hover:underline" onClick={() => go(joinPath(path, entry.name))}>{entry.name}</PlainButton>
                   : <span className="min-w-0 flex-1 truncate">{entry.name}</span>}
                 <span className="w-20 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{entry.type === "file" ? formatBytes(entry.size) : ""}</span>
                 <span className="w-36 shrink-0 text-right text-xs tabular-nums text-muted-foreground max-sm:hidden">{entry.modified ? new Date(entry.modified * 1000).toLocaleString(uiLocale()) : ""}</span>
@@ -190,7 +193,7 @@ export function K8sFiles({ cluster, namespace, pod, containers, object }: { clus
           {!listing.data && listing.loading && <li className="px-3 py-6 text-center text-xs text-muted-foreground">{localize("读取中…", "Loading…")}</li>}
         </ul>
       )}
-      <p className="text-[11px] text-muted-foreground">{localize("容器重建后，没有挂载存储卷的目录里的改动会丢失。", "Changes outside mounted volumes are lost when the container is recreated.")}</p>
+      <p className="text-micro text-muted-foreground">{localize("容器重建后，没有挂载存储卷的目录里的改动会丢失。", "Changes outside mounted volumes are lost when the container is recreated.")}</p>
     </div>
   );
 }

@@ -11,6 +11,9 @@ import { AuthLayout, panelTitle } from "@/desktop/panel-identity";
 import { useNativeState } from "@/desktop/native";
 import { CertificateChangeDialog, PlainHttpNotice } from "@/desktop/panel-address";
 import { PanelIdentityDialog } from "@/desktop/panel-identity";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
 
 // The client's own sign-in. The account checks stay the panel's: this posts the
 // same form its login page does and reads the answer from the page it renders,
@@ -153,7 +156,7 @@ export function LoginView({ panel }: { panel: { name: string; url: string } }) {
             <div className="py-4 text-center">
               <WifiOff className="mx-auto h-7 w-7 text-muted-foreground" />
               <h1 className="mt-3 text-base font-semibold">{stage.certificate ? tx("面板的证书变了", "The panel's certificate changed") : tx("连不上面板", "Cannot reach the panel")}</h1>
-              <p className="mt-1 text-[13px] text-muted-foreground">{stage.certificate ? tx("为了安全已拒绝连接。如果证书是你自己换的，核对后可以继续使用。", "The connection was refused for safety. If you replaced it yourself, check it and carry on.") : tx("{address} 没有响应。恢复后这里会自动继续。", "{address} is not answering. This continues by itself when it is back.", { address })}</p>
+              <p className="mt-1 text-body-sm text-muted-foreground">{stage.certificate ? tx("为了安全已拒绝连接。如果证书是你自己换的，核对后可以继续使用。", "The connection was refused for safety. If you replaced it yourself, check it and carry on.") : tx("{address} 没有响应。恢复后这里会自动继续。", "{address} is not answering. This continues by itself when it is back.", { address })}</p>
               <div className="mt-4 flex justify-center gap-2">
                 {stage.certificate
                   ? <Button onClick={() => setCheckingCert(true)}>{tx("核对新证书", "Check the new certificate")}</Button>
@@ -164,7 +167,7 @@ export function LoginView({ panel }: { panel: { name: string; url: string } }) {
               {!stage.certificate && lastKnown?.hosts && lastKnown.hosts.length > 0 && (
                 <div className="mt-4 border-t pt-3 text-left">
                   <p className="text-xs text-muted-foreground">{tx("{time} 时的主机状态", "Hosts as of {time}", { time: new Date(lastKnown.at * 1000).toLocaleString() })}</p>
-                  <ul className="mt-1.5 max-h-40 space-y-1 overflow-y-auto text-[13px]">
+                  <ul className="mt-1.5 max-h-40 space-y-1 overflow-y-auto text-body-sm">
                     {lastKnown.hosts.map((host) => <li key={host.id} className="flex items-center gap-2"><span className="status-dot" data-status={host.online ? "online" : "offline"} /><span className="truncate">{host.name}</span></li>)}
                   </ul>
                 </div>
@@ -177,8 +180,8 @@ export function LoginView({ panel }: { panel: { name: string; url: string } }) {
           {info.notice && (stage.kind === "password" || stage.kind === "qr") && <p role="note" className={cn("dt-notice", info.noticeWarn && "dt-notice-warn")}>{info.notice}</p>}
           {(stage.kind === "password" || stage.kind === "qr") && info.qr && (
             <div className="dt-segments mb-4 w-full" role="tablist">
-              <button type="button" role="tab" aria-selected={stage.kind === "password"} className={cn("flex-1", stage.kind === "password" && "dt-segment-on")} onClick={() => setStage({ kind: "password" })}>{tx("账号登录", "Password")}</button>
-              <button type="button" role="tab" aria-selected={stage.kind === "qr"} className={cn("flex-1", stage.kind === "qr" && "dt-segment-on")} onClick={() => { setError(""); setStage({ kind: "qr" }); }}><QrCode className="mr-1 inline h-3.5 w-3.5" />{tx("扫码登录", "QR code")}</button>
+              <PlainButton type="button" role="tab" aria-selected={stage.kind === "password"} className={cn("flex-1", stage.kind === "password" && "dt-segment-on")} onClick={() => setStage({ kind: "password" })}>{tx("账号登录", "Password")}</PlainButton>
+              <PlainButton type="button" role="tab" aria-selected={stage.kind === "qr"} className={cn("flex-1", stage.kind === "qr" && "dt-segment-on")} onClick={() => { setError(""); setStage({ kind: "qr" }); }}><QrCode className="mr-1 inline h-3.5 w-3.5" />{tx("扫码登录", "QR code")}</PlainButton>
             </div>
           )}
           {stage.kind === "password" && <PasswordForm info={info} error={error} setError={setError} onSubmit={submit} />}
@@ -186,12 +189,12 @@ export function LoginView({ panel }: { panel: { name: string; url: string } }) {
           {stage.kind === "mfa" && <MfaForm stage={stage} error={error} setError={setError} onSubmit={submit} onBack={() => { setError(""); setStage({ kind: "password" }); }} />}
         </div>
         <footer className="dt-login-footer">
-          <button type="button" onClick={() => desktopPost({ t: "showConnect" })} title={otherPanels ? tx("切换或移除面板", "Switch or remove panels") : tx("连接其他面板", "Connect to another panel")}>{address}{otherPanels && <ChevronsUpDown className="ml-1 inline h-3 w-3" />}</button>
+          <PlainButton type="button" onClick={() => desktopPost({ t: "showConnect" })} title={otherPanels ? tx("切换或移除面板", "Switch or remove panels") : tx("连接其他面板", "Connect to another panel")}>{address}{otherPanels && <ChevronsUpDown className="ml-1 inline h-3 w-3" />}</PlainButton>
           {info.contact && <span>{tx("联系管理员：{contact}", "Contact: {contact}", { contact: info.contact })}</span>}
           {info.icp && <span>{info.icp}</span>}
           <span className="flex-1" />
-          <button type="button" aria-label={tx("切换语言", "Change language")} onClick={() => setLanguage(language === "zh-CN" ? "en-US" : "zh-CN")}><Languages className="mr-1 inline h-3.5 w-3.5" />{tx("English", "中文")}</button>
-          <button type="button" aria-label={theme === "light" ? tx("切换到深色", "Switch to dark") : tx("切换到浅色", "Switch to light")} onClick={toggleTheme}>{theme === "light" ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}</button>
+          <PlainButton type="button" aria-label={tx("切换语言", "Change language")} onClick={() => setLanguage(language === "zh-CN" ? "en-US" : "zh-CN")}><Languages className="mr-1 inline h-3.5 w-3.5" />{tx("English", "中文")}</PlainButton>
+          <PlainButton type="button" aria-label={theme === "light" ? tx("切换到深色", "Switch to dark") : tx("切换到浅色", "Switch to light")} onClick={toggleTheme}>{theme === "light" ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}</PlainButton>
         </footer>
         <CertificateChangeDialog panel={own} open={checkingCert} onClose={() => setCheckingCert(false)} onTrusted={() => void load()} />
         <PanelIdentityDialog panel={editing && own ? own : null} onClose={() => setEditing(false)} />
@@ -242,25 +245,25 @@ function PasswordForm({ info, error, setError, onSubmit }: { info: PanelInfo; er
   return (
     <form onSubmit={submit} autoComplete="on">
       <h1 className="text-lg font-semibold tracking-tight">{tx("登录", "Sign in")}</h1>
-      <p className="mt-1 text-[13px] text-muted-foreground">{tx("登录到 {name}", "Sign in to {name}", { name: info.name })}</p>
+      <p className="mt-1 text-body-sm text-muted-foreground">{tx("登录到 {name}", "Sign in to {name}", { name: info.name })}</p>
       {error && <p role="alert" className="dt-form-error mt-3">{error}</p>}
       <label className="dt-field mt-4">
         <span>{tx("用户名", "Username")}</span>
-        <input ref={userInput} name="username" value={username} autoComplete="username" autoCapitalize="none" spellCheck={false} onChange={(event) => setUsername(event.target.value)} />
+        <Input className="w-auto" ref={userInput} name="username" value={username} autoComplete="username" autoCapitalize="none" spellCheck={false} onChange={(event) => setUsername(event.target.value)} />
       </label>
       <label className="dt-field mt-3">
         <span>{tx("密码", "Password")}</span>
         <span className="relative block">
-          <input ref={passwordInput} name="password" type={show ? "text" : "password"} value={password} autoComplete="current-password" className="pr-14" onChange={(event) => setPassword(event.target.value)} onKeyUp={(event) => setCaps(event.getModifierState("CapsLock"))} onKeyDown={(event) => setCaps(event.getModifierState("CapsLock"))} />
-          <button type="button" tabIndex={-1} className="dt-link absolute right-2.5 top-1/2 -translate-y-1/2" aria-pressed={show} onClick={() => setShow((value) => !value)}>{show ? tx("隐藏", "Hide") : tx("显示", "Show")}</button>
+          <Input ref={passwordInput} name="password" type={show ? "text" : "password"} value={password} autoComplete="current-password" className="w-auto pr-14" onChange={(event) => setPassword(event.target.value)} onKeyUp={(event) => setCaps(event.getModifierState("CapsLock"))} onKeyDown={(event) => setCaps(event.getModifierState("CapsLock"))} />
+          <PlainButton type="button" tabIndex={-1} className="dt-link absolute right-2.5 top-1/2 -translate-y-1/2" aria-pressed={show} onClick={() => setShow((value) => !value)}>{show ? tx("隐藏", "Hide") : tx("显示", "Show")}</PlainButton>
         </span>
       </label>
       {caps && <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">{tx("大写锁定已开启", "Caps Lock is on")}</p>}
-      <div className="mt-3 flex items-center justify-between text-[13px]">
-        <label className="flex items-center gap-2"><input type="checkbox" checked={rememberUser} onChange={(event) => setRememberUser(event.target.checked)} />{tx("记住用户名", "Remember username")}</label>
-        <button type="button" className="dt-link" aria-expanded={forgot} onClick={() => setForgot((value) => !value)}>{tx("忘记密码？", "Forgot password?")}</button>
+      <div className="mt-3 flex items-center justify-between text-body-sm">
+        <label className="flex items-center gap-2"><Checkbox checked={rememberUser} onChange={(event) => setRememberUser(event.target.checked)} />{tx("记住用户名", "Remember username")}</label>
+        <PlainButton type="button" className="dt-link" aria-expanded={forgot} onClick={() => setForgot((value) => !value)}>{tx("忘记密码？", "Forgot password?")}</PlainButton>
       </div>
-      {info.remember && <label className="mt-2 flex items-center gap-2 text-[13px]"><input type="checkbox" checked={keep} onChange={(event) => setKeep(event.target.checked)} />{tx("保持登录（登录信息加密保存在这台电脑上）", "Keep me signed in (encrypted on this computer)")}</label>}
+      {info.remember && <label className="mt-2 flex items-center gap-2 text-body-sm"><Checkbox checked={keep} onChange={(event) => setKeep(event.target.checked)} />{tx("保持登录（登录信息加密保存在这台电脑上）", "Keep me signed in (encrypted on this computer)")}</label>}
       {forgot && (
         <div className="mt-3 rounded-lg bg-muted/60 p-3 text-xs leading-5 text-muted-foreground">
           {tx("请联系面板管理员在「设置 → 成员」中为你重置密码", "Ask a panel administrator to reset your password under Settings → Members")}{info.contact && <>：<b>{info.contact}</b></>}。
@@ -284,18 +287,18 @@ function MfaForm({ stage, error, setError, onSubmit, onBack }: { stage: Extract<
   return (
     <form onSubmit={(event) => { event.preventDefault(); if (code.trim()) send(code); }} autoComplete="off">
       <h1 className="text-lg font-semibold tracking-tight">{tx("输入验证码", "Enter the code")}</h1>
-      <p className="mt-1 text-[13px] text-muted-foreground">{tx("账号 {name} 已开启两步验证，请输入身份验证器应用中的 6 位数字。", "{name} uses two-factor authentication. Enter the 6 digits from your authenticator app.", { name: stage.username })}</p>
+      <p className="mt-1 text-body-sm text-muted-foreground">{tx("账号 {name} 已开启两步验证，请输入身份验证器应用中的 6 位数字。", "{name} uses two-factor authentication. Enter the 6 digits from your authenticator app.", { name: stage.username })}</p>
       {error && <p role="alert" className="dt-form-error mt-3">{error}</p>}
       <label className="dt-field mt-4">
         <span>{tx("验证码", "Code")}</span>
-        <input
+        <Input
           ref={input}
           value={code}
           inputMode="numeric"
           maxLength={7}
           autoComplete="one-time-code"
           placeholder="123456"
-          className="text-center text-lg tracking-[0.3em]"
+          className="w-auto text-center text-lg tracking-[0.3em]"
           onChange={(event) => {
             const next = event.target.value.replace(/[^0-9 ]/g, "");
             setCode(next);
@@ -305,7 +308,7 @@ function MfaForm({ stage, error, setError, onSubmit, onBack }: { stage: Extract<
         />
       </label>
       <Button type="submit" className="mt-4 w-full" disabled={busy || !code.trim()}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{busy ? tx("正在验证…", "Verifying…") : tx("验证并登录", "Verify and sign in")}</Button>
-      <button type="button" className="dt-link mt-3 inline-flex items-center gap-1" onClick={onBack}><ArrowLeft className="h-3.5 w-3.5" />{tx("返回重新输入账号密码", "Back to username and password")}</button>
+      <PlainButton type="button" className="dt-link mt-3 inline-flex items-center gap-1" onClick={onBack}><ArrowLeft className="h-3.5 w-3.5" />{tx("返回重新输入账号密码", "Back to username and password")}</PlainButton>
     </form>
   );
 }
@@ -394,7 +397,7 @@ function QrPane({ remember }: { remember: boolean }) {
       <h1 className="text-base font-semibold">{tx("用已登录的手机扫码", "Scan with a phone that is signed in")}</h1>
       <div className="dt-qr mx-auto mt-4">
         <div className="dt-qr-code" dangerouslySetInnerHTML={{ __html: svg }} />
-        {mask && <div className="dt-qr-mask"><span>{mask.text}</span>{mask.refresh && <button type="button" className="dt-link" onClick={() => setRun((value) => value + 1)}>{tx("刷新二维码", "Refresh QR code")}</button>}</div>}
+        {mask && <div className="dt-qr-mask"><span>{mask.text}</span>{mask.refresh && <PlainButton type="button" className="dt-link" onClick={() => setRun((value) => value + 1)}>{tx("刷新二维码", "Refresh QR code")}</PlainButton>}</div>}
       </div>
       <p className="mt-3 text-xs text-muted-foreground">{tx("手机上请选择这个数字", "On the phone, pick this number")}</p>
       <p className="text-2xl font-semibold tracking-widest">{number}</p>

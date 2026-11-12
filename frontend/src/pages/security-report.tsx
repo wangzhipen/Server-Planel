@@ -9,6 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { formatTimestamp } from "@/lib/formatters";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { Select } from "@/components/ui/select";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -68,10 +69,10 @@ export function ReportPanel({ hostLabel, severityLabel, categoryLabel, stateLabe
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <select className={select} value={days} onChange={(event) => setDays(Number(event.target.value))} aria-label={tx("时间范围", "Period")}>
+        <Select className={`w-auto ${select}`} value={days} onChange={(event) => setDays(Number(event.target.value))} aria-label={tx("时间范围", "Period")}>
           <option value={7}>{tx("最近 7 天", "Last 7 days")}</option>
           <option value={30}>{tx("最近 30 天", "Last 30 days")}</option>
-        </select>
+        </Select>
         {data ? <span className="text-xs text-muted-foreground">{formatTimestamp(data.from)} — {formatTimestamp(data.to)}</span> : null}
         <Button size="sm" variant="outline" className="ml-auto" onClick={download} disabled={!data}><Download className="h-4 w-4" />{tx("下载报告（HTML，可打印为 PDF）", "Download (HTML, printable to PDF)")}</Button>
       </div>

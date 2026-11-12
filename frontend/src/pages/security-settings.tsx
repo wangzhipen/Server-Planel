@@ -6,6 +6,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/components/ui/toast";
 import { useI18n } from "@/i18n";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Textarea } from "@/components/ui/textarea";
 
 const field = "h-10 w-full rounded-md border bg-background px-3 text-sm";
 
@@ -13,7 +15,7 @@ function NumberField({ label, hint, value, min, max, onChange }: { label: string
   return (
     <label className="space-y-1 text-sm">
       <span className="text-muted-foreground">{label}</span>
-      <input className={field} type="number" min={min} max={max} value={Number.isFinite(value) ? value : ""} onChange={(event) => onChange(Number(event.target.value))} />
+      <Input className={`w-auto ${field}`} type="number" min={min} max={max} value={Number.isFinite(value) ? value : ""} onChange={(event) => onChange(Number(event.target.value))} />
       <span className="block text-xs text-muted-foreground">{hint}</span>
     </label>
   );
@@ -65,7 +67,7 @@ export function SecuritySection() {
         <CardContent className="grid gap-4 md:grid-cols-2">
           <NumberField label={tx("最短长度", "Minimum length")} hint={tx("8–128 个字符", "8–128 characters")} value={policy.passwordMinLength} min={8} max={128} onChange={(v) => set("passwordMinLength", v)} />
           <NumberField label={tx("密码有效期（天）", "Password lifetime (days)")} hint={tx("0 表示永不过期；过期后登录会要求修改", "0 = never; after expiry sign-in requires a change")} value={policy.passwordExpiryDays} min={0} max={3650} onChange={(v) => set("passwordExpiryDays", v)} />
-          <label className="flex items-center gap-2 text-sm md:col-span-2"><input type="checkbox" checked={policy.passwordRequireMixed} onChange={(e) => set("passwordRequireMixed", e.target.checked)} />{tx("必须同时包含字母和数字", "Require both letters and digits")}</label>
+          <label className="flex items-center gap-2 text-sm md:col-span-2"><Checkbox checked={policy.passwordRequireMixed} onChange={(e) => set("passwordRequireMixed", e.target.checked)} />{tx("必须同时包含字母和数字", "Require both letters and digits")}</label>
         </CardContent>
       </Card>
       <Card>
@@ -77,7 +79,7 @@ export function SecuritySection() {
           <NumberField label={tx("失败多少次后锁定", "Lock after failures")} hint={tx("0 表示不锁定", "0 = never lock")} value={policy.maxFailedLogins} min={0} max={100} onChange={(v) => set("maxFailedLogins", v)} />
           <NumberField label={tx("锁定时长（分钟）", "Lock duration (minutes)")} hint="1–1440" value={policy.lockoutMinutes} min={1} max={1440} onChange={(v) => set("lockoutMinutes", v)} />
           <NumberField label={tx("会话有效期（分钟）", "Session lifetime (minutes)")} hint={tx("多久没有操作后需要重新登录，5–43200", "How long without activity before signing in again, 5–43200")} value={policy.sessionTimeoutMinutes} min={5} max={43200} onChange={(v) => set("sessionTimeoutMinutes", v)} />
-          <label className="flex items-center gap-2 text-sm md:col-span-3"><input type="checkbox" checked={policy.requireMfaForAdmins} onChange={(e) => set("requireMfaForAdmins", e.target.checked)} />{tx("管理员必须开启两步验证（未开启的管理员登录后会先被引导完成设置）", "Administrators must use two-factor authentication (those without it are guided through setup after sign-in)")}</label>
+          <label className="flex items-center gap-2 text-sm md:col-span-3"><Checkbox checked={policy.requireMfaForAdmins} onChange={(e) => set("requireMfaForAdmins", e.target.checked)} />{tx("管理员必须开启两步验证（未开启的管理员登录后会先被引导完成设置）", "Administrators must use two-factor authentication (those without it are guided through setup after sign-in)")}</label>
         </CardContent>
       </Card>
       <Card>
@@ -89,7 +91,7 @@ export function SecuritySection() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <textarea className="min-h-28 w-full rounded-md border bg-background p-3 font-mono text-sm" value={networks} onChange={(e) => setNetworks(e.target.value)} placeholder={"10.0.0.0/8\n203.0.113.7"} aria-label={tx("允许的地址", "Allowed addresses")} />
+          <Textarea className="min-h-28 w-full rounded-md border bg-background p-3 font-mono text-sm" value={networks} onChange={(e) => setNetworks(e.target.value)} placeholder={"10.0.0.0/8\n203.0.113.7"} aria-label={tx("允许的地址", "Allowed addresses")} />
           <p className="mt-2 text-xs text-muted-foreground">{tx("白名单以外的地址打开登录页只会看到 404。把自己锁在外面时，在服务器上运行：", "Addresses outside the list get a 404 for the sign-in page. If you lock yourself out, run on the server:")} <code className="rounded bg-muted px-1">sudo /opt/server-panel/current/server-panel-admin allow-all-addresses</code></p>
         </CardContent>
       </Card>

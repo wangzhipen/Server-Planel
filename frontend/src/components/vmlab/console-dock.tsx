@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
 import { loadTerminalPrefs, terminalFonts } from "@/lib/terminal-prefs";
 import { cn } from "@/lib/utils";
+import { PlainButton } from "@/components/ui/plain-button";
 
 // Consoles of the VM lab: embedded in the page, several open at once as
 // tabs, each kept connected while another tab is shown.
@@ -219,11 +220,11 @@ export function ConsoleDock({ tabs, active, onActive, onClose, onCloseAll, class
       <div className="flex items-center gap-1 overflow-x-auto pb-2">
         {tabs.map((tab) => (
           <div key={tab.key} className={cn("flex shrink-0 items-center gap-1.5 rounded-lg border px-2 py-1 text-xs", tab.key === shown.key ? "border-primary/40 bg-primary/10" : "hover:bg-muted")}>
-            <button type="button" className="flex items-center gap-1.5" onClick={() => onActive(tab.key)}>
+            <PlainButton type="button" className="flex items-center gap-1.5" onClick={() => onActive(tab.key)}>
               <span className="status-dot" data-status={({ open: "online", connecting: "busy", failed: "offline", closed: "idle" } as const)[status[tab.key] || "connecting"]} />
               <span className="font-medium">{tab.title}</span>{tab.subtitle && <span className="text-muted-foreground">{tab.subtitle}</span>}
-            </button>
-            <button type="button" aria-label={tx("关闭", "Close")} className="text-muted-foreground hover:text-foreground" onClick={() => onClose(tab.key)}><X className="h-3 w-3" /></button>
+            </PlainButton>
+            <PlainButton type="button" aria-label={tx("关闭", "Close")} className="text-muted-foreground hover:text-foreground" onClick={() => onClose(tab.key)}><X className="h-3 w-3" /></PlainButton>
           </div>
         ))}
         <span className="ml-auto flex shrink-0 items-center gap-1 pl-2">
@@ -232,7 +233,7 @@ export function ConsoleDock({ tabs, active, onActive, onClose, onCloseAll, class
             <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => setGeneration((current) => ({ ...current, [shown.key]: (current[shown.key] || 0) + 1 }))}>{tx("重新连接", "Reconnect")}</Button>
           )}
           <Button size="icon" variant="ghost" className="h-7 w-7 text-xs" title={tx("缩小字号", "Smaller text")} aria-label={tx("缩小字号", "Smaller text")} disabled={fontSize <= 10} onClick={() => zoom(-1)}>A-</Button>
-          <span className="num w-5 text-center text-[11px] text-muted-foreground">{fontSize}</span>
+          <span className="num w-5 text-center text-micro text-muted-foreground">{fontSize}</span>
           <Button size="icon" variant="ghost" className="h-7 w-7 text-xs" title={tx("放大字号", "Larger text")} aria-label={tx("放大字号", "Larger text")} disabled={fontSize >= 22} onClick={() => zoom(1)}>A+</Button>
           <Button size="icon" variant="ghost" className="h-7 w-7" title={tx("粘贴剪贴板（大段文本分批发送，不丢字）", "Paste the clipboard (long text is sent in pieces so nothing is lost)")} aria-label={tx("粘贴", "Paste")} disabled={pasting || status[shown.key] !== "open"} onClick={() => void paste(shown.key)}>
             {pasting ? <Loader2 className="h-4 w-4 animate-spin" /> : <ClipboardPaste className="h-4 w-4" />}

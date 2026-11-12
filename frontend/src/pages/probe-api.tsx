@@ -12,6 +12,10 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { inputClass, type Tx } from "./probe-parts";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 
 /* Assertions, multi-step API checks, the monthly SLA report and status
    page notices. */
@@ -41,16 +45,16 @@ export function AssertionEditor({ value, onChange }: { value: Assertion[]; onCha
         const problem = assertionProblem(item, tx);
         return (
           <div key={index} className="flex flex-wrap items-center gap-1.5">
-            <select className={cn(inputClass, "w-28")} value={item.source} onChange={(event) => update(index, { source: event.target.value as Assertion["source"], op: event.target.value === "time" ? "lt" : item.op })} aria-label={tx("检查对象", "What to check")}>
+            <Select className={`w-auto ${cn(inputClass, "w-28")}`} value={item.source} onChange={(event) => update(index, { source: event.target.value as Assertion["source"], op: event.target.value === "time" ? "lt" : item.op })} aria-label={tx("检查对象", "What to check")}>
               <option value="json">JSON</option><option value="header">{tx("响应头", "Header")}</option><option value="body">{tx("响应内容", "Body")}</option><option value="time">{tx("响应时间", "Time")}</option>
-            </select>
-            {(item.source === "json" || item.source === "header") && <input className={cn(inputClass, "w-48 font-mono")} value={item.path || ""} placeholder={item.source === "json" ? "data.items[0].status" : "Content-Type"} onChange={(event) => update(index, { path: event.target.value })} aria-label={tx("路径", "Path")} />}
+            </Select>
+            {(item.source === "json" || item.source === "header") && <Input className={`w-auto ${cn(inputClass, "w-48 font-mono")}`} value={item.path || ""} placeholder={item.source === "json" ? "data.items[0].status" : "Content-Type"} onChange={(event) => update(index, { path: event.target.value })} aria-label={tx("路径", "Path")} />}
             {item.source === "time" ? <span className="text-sm text-muted-foreground">{tx("小于（毫秒）", "under (ms)")}</span> : (
-              <select className={cn(inputClass, "w-32")} value={item.op} onChange={(event) => update(index, { op: event.target.value })} aria-label={tx("条件", "Condition")}>
+              <Select className={`w-auto ${cn(inputClass, "w-32")}`} value={item.op} onChange={(event) => update(index, { op: event.target.value })} aria-label={tx("条件", "Condition")}>
                 {OPS.map(({ op, zh, en }) => <option key={op} value={op}>{tx(zh, en)}</option>)}
-              </select>
+              </Select>
             )}
-            {!NO_VALUE.includes(item.op) && <input className={cn(inputClass, "w-40 font-mono")} value={item.value || ""} placeholder={item.source === "time" ? "800" : tx("值", "Value")} onChange={(event) => update(index, { value: event.target.value })} aria-label={tx("值", "Value")} />}
+            {!NO_VALUE.includes(item.op) && <Input className={`w-auto ${cn(inputClass, "w-40 font-mono")}`} value={item.value || ""} placeholder={item.source === "time" ? "800" : tx("值", "Value")} onChange={(event) => update(index, { value: event.target.value })} aria-label={tx("值", "Value")} />}
             <Button size="sm" variant="ghost" aria-label={tx("删除断言", "Remove assertion")} onClick={() => onChange(value.filter((_, i) => i !== index))}><Trash2 className="h-3.5 w-3.5" /></Button>
             {problem && <span className="text-xs text-destructive">{problem}</span>}
           </div>
@@ -75,23 +79,23 @@ export function StepsEditor({ value, onChange }: { value: Step[]; onChange: (val
         <div key={index} className="space-y-2 rounded-lg border p-2.5">
           <div className="flex flex-wrap items-center gap-1.5">
             <Badge variant="secondary">{tx("步骤 {n}", "Step {n}", { n: index + 1 })}</Badge>
-            <input className={cn(inputClass, "w-36")} value={step.name || ""} placeholder={tx("名称，如 登录", "Name, e.g. login")} onChange={(event) => update(index, { name: event.target.value })} />
-            <select className={cn(inputClass, "w-24")} value={step.method || "GET"} onChange={(event) => update(index, { method: event.target.value })}><option>GET</option><option>POST</option><option>HEAD</option></select>
-            <input className={cn(inputClass, "min-w-[14rem] flex-1 font-mono")} value={step.url} placeholder="https://api.example.com/login" onChange={(event) => update(index, { url: event.target.value.trim() })} />
-            <input className={cn(inputClass, "w-28")} value={step.expectStatus || ""} placeholder="2xx" onChange={(event) => update(index, { expectStatus: event.target.value })} aria-label={tx("预期状态码", "Expected status")} />
+            <Input className={`w-auto ${cn(inputClass, "w-36")}`} value={step.name || ""} placeholder={tx("名称，如 登录", "Name, e.g. login")} onChange={(event) => update(index, { name: event.target.value })} />
+            <Select className={`w-auto ${cn(inputClass, "w-24")}`} value={step.method || "GET"} onChange={(event) => update(index, { method: event.target.value })}><option>GET</option><option>POST</option><option>HEAD</option></Select>
+            <Input className={cn(inputClass, "min-w-[14rem] flex-1 font-mono")} value={step.url} placeholder="https://api.example.com/login" onChange={(event) => update(index, { url: event.target.value.trim() })} />
+            <Input className={`w-auto ${cn(inputClass, "w-28")}`} value={step.expectStatus || ""} placeholder="2xx" onChange={(event) => update(index, { expectStatus: event.target.value })} aria-label={tx("预期状态码", "Expected status")} />
             <Button size="sm" variant="ghost" aria-label={tx("删除步骤", "Remove step")} onClick={() => onChange(value.filter((_, i) => i !== index))}><Trash2 className="h-3.5 w-3.5" /></Button>
           </div>
-          <textarea className="min-h-[48px] w-full rounded-lg border bg-background px-3 py-2 font-mono text-xs" value={(step.headers || []).join("\n")} placeholder={tx("请求头，每行一个", "Headers, one per line")} onChange={(event) => update(index, { headers: event.target.value.split("\n") })} />
-          {step.method === "POST" && <textarea className="min-h-[48px] w-full rounded-lg border bg-background px-3 py-2 font-mono text-xs" value={step.body || ""} placeholder='{"username":"probe","password":"…"}' onChange={(event) => update(index, { body: event.target.value })} />}
+          <Textarea className="min-h-[48px] w-full rounded-lg border bg-background px-3 py-2 font-mono text-xs" value={(step.headers || []).join("\n")} placeholder={tx("请求头，每行一个", "Headers, one per line")} onChange={(event) => update(index, { headers: event.target.value.split("\n") })} />
+          {step.method === "POST" && <Textarea className="min-h-[48px] w-full rounded-lg border bg-background px-3 py-2 font-mono text-xs" value={step.body || ""} placeholder='{"username":"probe","password":"…"}' onChange={(event) => update(index, { body: event.target.value })} />}
           <AssertionEditor value={step.assertions || []} onChange={(assertions) => update(index, { assertions })} />
           <div className="space-y-1.5">
             {(step.extract || []).map((item, at) => (
               <div key={at} className="flex flex-wrap items-center gap-1.5 text-sm">
                 <span className="text-muted-foreground">{tx("提取", "Keep")}</span>
-                <input className={cn(inputClass, "w-32 font-mono")} value={item.name} placeholder="token" onChange={(event) => update(index, { extract: (step.extract || []).map((e, i) => (i === at ? { ...e, name: event.target.value.trim() } : e)) })} />
+                <Input className={`w-auto ${cn(inputClass, "w-32 font-mono")}`} value={item.name} placeholder="token" onChange={(event) => update(index, { extract: (step.extract || []).map((e, i) => (i === at ? { ...e, name: event.target.value.trim() } : e)) })} />
                 <span className="text-muted-foreground">=</span>
-                <select className={cn(inputClass, "w-28")} value={item.source} onChange={(event) => update(index, { extract: (step.extract || []).map((e, i) => (i === at ? { ...e, source: event.target.value as Extract["source"] } : e)) })}><option value="json">JSON</option><option value="header">{tx("响应头", "Header")}</option></select>
-                <input className={cn(inputClass, "w-48 font-mono")} value={item.path} placeholder={item.source === "json" ? "data.token" : "Set-Cookie"} onChange={(event) => update(index, { extract: (step.extract || []).map((e, i) => (i === at ? { ...e, path: event.target.value } : e)) })} />
+                <Select className={`w-auto ${cn(inputClass, "w-28")}`} value={item.source} onChange={(event) => update(index, { extract: (step.extract || []).map((e, i) => (i === at ? { ...e, source: event.target.value as Extract["source"] } : e)) })}><option value="json">JSON</option><option value="header">{tx("响应头", "Header")}</option></Select>
+                <Input className={`w-auto ${cn(inputClass, "w-48 font-mono")}`} value={item.path} placeholder={item.source === "json" ? "data.token" : "Set-Cookie"} onChange={(event) => update(index, { extract: (step.extract || []).map((e, i) => (i === at ? { ...e, path: event.target.value } : e)) })} />
                 <Button size="sm" variant="ghost" aria-label={tx("删除", "Remove")} onClick={() => update(index, { extract: (step.extract || []).filter((_, i) => i !== at) })}><Trash2 className="h-3.5 w-3.5" /></Button>
               </div>
             ))}
@@ -160,7 +164,7 @@ export function SLAReportView() {
           <CardDescription>{tx("每个定时拨测当月的可用率、对照 SLO 的达标情况、允许和实际的停机时间。SLO 在拨测的告警规则里设置。", "Each scheduled probe's availability for the month, whether it kept its SLO, and the downtime allowed and taken. Set the SLO in the probe's alert rules.")}</CardDescription>
         </div>
         <div data-print-hide className="flex flex-wrap gap-2">
-          <select className={cn(inputClass, "w-32")} value={month} onChange={(event) => setMonth(event.target.value)} aria-label={tx("月份", "Month")}>{months.map((item) => <option key={item} value={item}>{item}</option>)}</select>
+          <Select className={`w-auto ${cn(inputClass, "w-32")}`} value={month} onChange={(event) => setMonth(event.target.value)} aria-label={tx("月份", "Month")}>{months.map((item) => <option key={item} value={item}>{item}</option>)}</Select>
           <Button size="sm" variant="outline" onClick={report.reload}><RefreshCw className="h-3.5 w-3.5" />{tx("刷新", "Refresh")}</Button>
           <Button size="sm" variant="outline" disabled={!data?.rows.length} onClick={() => data && save(new Blob([slaCsv(data, tx)], { type: "text/csv;charset=utf-8" }), `sla-${data.month}.csv`)}><Download className="h-3.5 w-3.5" />CSV</Button>
           <Button size="sm" variant="outline" disabled={!data?.rows.length} onClick={() => printElement(root.current, tx("SLA 月报 {m}", "SLA report {m}", { m: month }))}>{tx("打印 / PDF", "Print / PDF")}</Button>
@@ -216,12 +220,12 @@ export function NoticeEditor({ value, onChange }: { value: Notice[]; onChange: (
       {value.map((item, index) => (
         <div key={item.id || index} className="space-y-1.5 rounded-lg border p-2">
           <div className="flex flex-wrap items-center gap-1.5">
-            <select className={cn(inputClass, "w-32")} value={item.level} onChange={(event) => update(index, { level: event.target.value as Notice["level"] })}>{(Object.keys(level) as Notice["level"][]).map((key) => <option key={key} value={key}>{level[key]}</option>)}</select>
-            <input className={cn(inputClass, "min-w-[10rem] flex-1")} value={item.title} maxLength={120} placeholder={tx("标题，如 数据库升级", "Title, e.g. Database upgrade")} onChange={(event) => update(index, { title: event.target.value })} />
-            <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={Boolean(item.resolved)} onChange={(event) => update(index, { resolved: event.target.checked })} />{tx("已结束", "Ended")}</label>
+            <Select className={`w-auto ${cn(inputClass, "w-32")}`} value={item.level} onChange={(event) => update(index, { level: event.target.value as Notice["level"] })}>{(Object.keys(level) as Notice["level"][]).map((key) => <option key={key} value={key}>{level[key]}</option>)}</Select>
+            <Input className={cn(inputClass, "min-w-[10rem] flex-1")} value={item.title} maxLength={120} placeholder={tx("标题，如 数据库升级", "Title, e.g. Database upgrade")} onChange={(event) => update(index, { title: event.target.value })} />
+            <label className="flex items-center gap-1 text-xs"><Checkbox checked={Boolean(item.resolved)} onChange={(event) => update(index, { resolved: event.target.checked })} />{tx("已结束", "Ended")}</label>
             <Button size="sm" variant="ghost" aria-label={tx("删除公告", "Remove notice")} onClick={() => onChange(value.filter((_, i) => i !== index))}><Trash2 className="h-3.5 w-3.5" /></Button>
           </div>
-          <textarea className="min-h-[48px] w-full rounded-lg border bg-background px-3 py-2 text-sm" value={item.text || ""} maxLength={2000} placeholder={tx("详情（可选）：影响范围、进展、预计恢复时间", "Details (optional): impact, progress, expected recovery")} onChange={(event) => update(index, { text: event.target.value })} />
+          <Textarea className="min-h-[48px] w-full rounded-lg border bg-background px-3 py-2 text-sm" value={item.text || ""} maxLength={2000} placeholder={tx("详情（可选）：影响范围、进展、预计恢复时间", "Details (optional): impact, progress, expected recovery")} onChange={(event) => update(index, { text: event.target.value })} />
           {item.at && <p className="text-xs text-muted-foreground">{tx("发布于 {t}", "Posted {t}", { t: formatTimestamp(item.at) })}</p>}
         </div>
       ))}

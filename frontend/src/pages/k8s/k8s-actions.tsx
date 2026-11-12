@@ -19,6 +19,9 @@ import { useSession } from "./k8s-data";
 import { age, meta, type K8sCluster, type K8sObject, type K8sResource } from "./k8s-format";
 import { ExpandDialog, MigrateDialog } from "./k8s-storage-ops";
 import { isSystemLockError, SystemNamespaceLock, unlockNamespace } from "./k8s-unlock";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
 
 const field = "h-9 w-full rounded-md border bg-background px-2.5 text-sm outline-none focus:ring-2 focus:ring-ring";
 
@@ -212,7 +215,7 @@ function ScaleDialog({ cluster, resource, object, onClose }: { cluster: K8sClust
     <SmallDialog title={localize("调整副本数", "Scale")} onClose={onClose} onNext={() => setReview(true)} disabled={replicas === (object.spec?.replicas ?? 1)}>
       <label className="block space-y-1 text-sm">
         <span className="font-medium">{localize("副本数", "Replicas")}</span>
-        <input type="number" min={0} max={1000} className={field} value={replicas} onChange={(event) => setReplicas(Math.max(0, Number(event.target.value) || 0))} />
+        <Input type="number" min={0} max={1000} className={`w-auto ${field}`} value={replicas} onChange={(event) => setReplicas(Math.max(0, Number(event.target.value) || 0))} />
       </label>
       {resource.kind === "StatefulSet" && <p className="text-xs text-muted-foreground">{localize("有状态负载缩容后，多出来的副本的存储申请会保留，可以在存储页清理。", "Claims of removed StatefulSet replicas are kept; clean them up on the storage page.")}</p>}
     </SmallDialog>
@@ -261,7 +264,7 @@ function AutoscalerDialog({ cluster, autoscaler, onClose }: { cluster: K8sCluste
   const target = (label: string, value: number, set: (value: number) => void, name: "cpu" | "memory") => (
     <label className="block space-y-1 text-sm">
       <span className="font-medium">{label}</span>
-      <input type="number" min={0} max={100} className={field} value={value} onChange={(event) => set(Math.min(100, Math.max(0, Math.round(Number(event.target.value) || 0))))} />
+      <Input type="number" min={0} max={100} className={`w-auto ${field}`} value={value} onChange={(event) => set(Math.min(100, Math.max(0, Math.round(Number(event.target.value) || 0))))} />
       <span className="block text-xs text-muted-foreground">{[value > 0 ? localize("平均超过 {n}% 时扩容", "Scale out above {n}% on average", { n: value }) : localize("不按它伸缩", "Not used"), usage(name)].filter(Boolean).join(" · ")}</span>
     </label>
   );
@@ -269,8 +272,8 @@ function AutoscalerDialog({ cluster, autoscaler, onClose }: { cluster: K8sCluste
     <SmallDialog title={localize("调整自动伸缩", "Autoscaling")} onClose={onClose} onNext={() => setReview(true)} disabled={!valid || unchanged}>
       <p className="text-xs text-muted-foreground">{localize("副本数由自动伸缩 {name} 控制{current}，手动修改会被改回，这里改它的上下限。", "Replicas are controlled by autoscaler {name}{current}; change its range here.", { name: meta(autoscaler).name || "", current: current !== undefined ? localize("（当前 {n} 个）", " (now {n})", { n: current }) : "" })}</p>
       <div className="grid grid-cols-2 gap-3">
-        <label className="block space-y-1 text-sm"><span className="font-medium">{localize("最少副本", "Minimum")}</span><input type="number" min={1} className={field} value={min} onChange={(event) => setMin(Math.max(1, Number(event.target.value) || 1))} /></label>
-        <label className="block space-y-1 text-sm"><span className="font-medium">{localize("最多副本", "Maximum")}</span><input type="number" min={1} className={field} value={max} onChange={(event) => setMax(Math.max(1, Number(event.target.value) || 1))} /></label>
+        <label className="block space-y-1 text-sm"><span className="font-medium">{localize("最少副本", "Minimum")}</span><Input type="number" min={1} className={`w-auto ${field}`} value={min} onChange={(event) => setMin(Math.max(1, Number(event.target.value) || 1))} /></label>
+        <label className="block space-y-1 text-sm"><span className="font-medium">{localize("最多副本", "Maximum")}</span><Input type="number" min={1} className={`w-auto ${field}`} value={max} onChange={(event) => setMax(Math.max(1, Number(event.target.value) || 1))} /></label>
         {target(localize("CPU 目标使用率 %", "CPU target %"), cpu, setCpu, "cpu")}
         {target(localize("内存目标使用率 %", "Memory target %"), memory, setMemory, "memory")}
       </div>
@@ -293,14 +296,14 @@ function ImageDialog({ cluster, resource, object, onClose }: { cluster: K8sClust
       {containers.length > 1 && (
         <label className="block space-y-1 text-sm">
           <span className="font-medium">{localize("容器", "Container")}</span>
-          <select className={field} value={container} onChange={(event) => { setContainer(event.target.value); setImage(containers.find((item) => item.name === event.target.value)?.image || ""); }}>
+          <Select className={`w-auto ${field}`} value={container} onChange={(event) => { setContainer(event.target.value); setImage(containers.find((item) => item.name === event.target.value)?.image || ""); }}>
             {containers.map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}
-          </select>
+          </Select>
         </label>
       )}
       <label className="block space-y-1 text-sm">
         <span className="font-medium">{localize("新镜像", "New image")}</span>
-        <input className={field} value={image} onChange={(event) => setImage(event.target.value)} />
+        <Input className={`w-auto ${field}`} value={image} onChange={(event) => setImage(event.target.value)} />
         <span className="block text-xs text-muted-foreground">{localize("当前：", "Current: ")}{current}</span>
       </label>
     </SmallDialog>
@@ -346,14 +349,14 @@ function HistoryDialog({ cluster, resource, object, onClose }: { cluster: K8sClu
               <ul className="divide-y rounded-lg border">
                 {history.data!.changes.map((change) => (
                   <li key={change.id} className="px-3 py-2 text-sm">
-                    <button type="button" className="flex w-full items-center justify-between gap-3 text-left" onClick={() => setOpened(opened === change.id ? "" : change.id)} disabled={!change.diff}>
+                    <PlainButton type="button" className="flex w-full items-center justify-between gap-3 text-left" onClick={() => setOpened(opened === change.id ? "" : change.id)} disabled={!change.diff}>
                       <span className="min-w-0">
                         <span className="font-medium">{change.user}</span>
                         <span className="text-muted-foreground"> · {change.verb === "create" ? localize("创建", "created") : localize("修改", "changed")} · {change.action.replace(/^k8s\./, "")}</span>
                         {change.summary && <span className="block truncate font-mono text-xs text-muted-foreground">{change.summary}</span>}
                       </span>
                       <span className="shrink-0 text-xs text-muted-foreground">{age(change.at)}</span>
-                    </button>
+                    </PlainButton>
                     {opened === change.id && change.diff && <pre className="mt-2 max-h-64 overflow-auto rounded bg-muted p-2 font-mono text-xs">{change.diff}</pre>}
                   </li>
                 ))}

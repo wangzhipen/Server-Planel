@@ -9,6 +9,9 @@ import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { NodePicker, fmtMs, kindLabel, type Kind, type ProbeNode, type ProbeResult, type ProbeSpec } from "./probe-parts";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
 
 type GeoPoint = { lat: number; lon: number; place?: string };
 type MapNode = { id: string; name: string; kind: string; online: boolean; geo?: GeoPoint };
@@ -316,20 +319,20 @@ export function ChinaQuality({ tick, nodes: pickerNodes, onRefresh, onSave, onPl
         </div>
         <div className="flex gap-1 overflow-x-auto" role="tablist" aria-label={tx("检测类型", "Probe type")}>
           {KINDS.map((item) => (
-            <button key={item.kind} type="button" role="tab" aria-selected={kind === item.kind} onClick={() => { setKind(item.kind); if (item.kind === "tcp" && !port) setPort(443); inputRef.current?.focus(); }} className={cn("h-8 shrink-0 rounded-full px-3 text-xs transition-colors", kind === item.kind ? "bg-success text-white shadow-sm" : "bg-background/70 text-muted-foreground hover:text-foreground")}>{tx(item.zh, item.en)}</button>
+            <PlainButton key={item.kind} type="button" role="tab" aria-selected={kind === item.kind} onClick={() => { setKind(item.kind); if (item.kind === "tcp" && !port) setPort(443); inputRef.current?.focus(); }} className={cn("h-8 shrink-0 rounded-full px-3 text-xs transition-colors", kind === item.kind ? "bg-success text-white shadow-sm" : "bg-background/70 text-muted-foreground hover:text-foreground")}>{tx(item.zh, item.en)}</PlainButton>
           ))}
         </div>
         <div className="flex flex-wrap gap-2">
           <label className="relative min-w-[12rem] flex-1">
             <span className="sr-only">{tx("检测目标", "Target")}</span>
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <input ref={inputRef} value={input} onChange={(event) => setInput(event.target.value)} placeholder={current.placeholder} inputMode="url" autoComplete="off" spellCheck={false} className="h-10 w-full rounded-lg border bg-background pl-9 pr-8 text-sm outline-none ring-success/30 focus:border-success focus:ring-2" />
-            {input && <button type="button" aria-label={tx("清空", "Clear")} onClick={() => { setInput(""); inputRef.current?.focus(); }} className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground"><X className="h-3.5 w-3.5" /></button>}
+            <Input ref={inputRef} value={input} onChange={(event) => setInput(event.target.value)} placeholder={current.placeholder} inputMode="url" autoComplete="off" spellCheck={false} className="h-10 w-full rounded-lg border bg-background pl-9 pr-8 text-sm outline-none ring-success/30 focus:border-success focus:ring-2" />
+            {input && <PlainButton type="button" aria-label={tx("清空", "Clear")} onClick={() => { setInput(""); inputRef.current?.focus(); }} className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground"><X className="h-3.5 w-3.5" /></PlainButton>}
           </label>
-          {kind === "tcp" && <input aria-label={tx("端口", "Port")} type="number" min={1} max={65535} value={port} onChange={(event) => setPort(Number(event.target.value) || 0)} className="h-10 w-24 rounded-lg border bg-background px-3 text-sm tabular-nums" />}
-          <button type="button" onClick={() => setPicking((value) => !value)} aria-expanded={picking} className="inline-flex h-10 items-center gap-1.5 rounded-lg border bg-background px-3 text-sm text-muted-foreground hover:text-foreground">
+          {kind === "tcp" && <Input aria-label={tx("端口", "Port")} type="number" min={1} max={65535} value={port} onChange={(event) => setPort(Number(event.target.value) || 0)} className="h-10 w-24 rounded-lg border bg-background px-3 text-sm tabular-nums" />}
+          <PlainButton type="button" onClick={() => setPicking((value) => !value)} aria-expanded={picking} className="inline-flex h-10 items-center gap-1.5 rounded-lg border bg-background px-3 text-sm text-muted-foreground hover:text-foreground">
             <Server className="h-4 w-4" />{tx("{n} 个节点", "{n} nodes", { n: nodeIds.length })}<ChevronDown className={cn("h-3.5 w-3.5 transition-transform", picking && "rotate-180")} />
-          </button>
+          </PlainButton>
           {running
             ? <Button type="button" variant="outline" className="h-10" onClick={stop}><Square className="h-3.5 w-3.5" />{tx("停止", "Stop")}</Button>
             : <Button type="submit" className="h-10 bg-success px-5 text-white hover:bg-success/90" disabled={!input.trim()}><Play className="h-4 w-4" />{tx("检测", "Probe")}</Button>}
@@ -343,15 +346,15 @@ export function ChinaQuality({ tick, nodes: pickerNodes, onRefresh, onSave, onPl
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
           {history.length > 0 && <History className="h-3.5 w-3.5 text-muted-foreground" aria-hidden />}
           {history.map((item) => (
-            <button key={`${item.kind}-${item.target}`} type="button" onClick={() => { setKind(item.kind); setInput(item.target); if (item.port) setPort(item.port); }} className="max-w-[14rem] truncate rounded-full border bg-background/70 px-2.5 py-0.5 text-muted-foreground hover:text-foreground">{item.target}</button>
+            <PlainButton key={`${item.kind}-${item.target}`} type="button" onClick={() => { setKind(item.kind); setInput(item.target); if (item.port) setPort(item.port); }} className="max-w-[14rem] truncate rounded-full border bg-background/70 px-2.5 py-0.5 text-muted-foreground hover:text-foreground">{item.target}</PlainButton>
           ))}
           {checks.length > 0 && (
             <label className="ml-auto inline-flex items-center gap-1.5 text-muted-foreground">
               {tx("查看", "Show")}
-              <select aria-label={tx("查看哪次结果", "Which result to show")} className="h-7 max-w-[12rem] rounded-md border bg-background px-1.5 text-xs text-foreground" value={showingTest ? "test" : check?.id || ""} onChange={(event) => setSource(event.target.value)}>
+              <Select aria-label={tx("查看哪次结果", "Which result to show")} className="h-7 max-w-[12rem] rounded-md border bg-background px-1.5 text-xs text-foreground" value={showingTest ? "test" : check?.id || ""} onChange={(event) => setSource(event.target.value)}>
                 {test && <option value="test">{tx("本次检测", "This test")}</option>}
                 <optgroup label={tx("定时拨测", "Scheduled probes")}>{checks.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</optgroup>
-              </select>
+              </Select>
             </label>
           )}
         </div>
@@ -364,7 +367,7 @@ export function ChinaQuality({ tick, nodes: pickerNodes, onRefresh, onSave, onPl
           <div key={stat.label} className={cn("px-4 py-3.5 sm:px-5", index % 2 === 1 && "border-l", index >= 2 && "border-t lg:border-t-0", index >= 1 && "lg:border-l")}>
             <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><stat.icon className="h-3.5 w-3.5" />{stat.label}</p>
             <p className={cn("mt-1 flex items-baseline gap-1 text-2xl font-semibold tabular-nums transition-colors", stat.tone)}>{stat.value}{stat.unit && <span className="text-xs font-normal text-muted-foreground">{stat.unit}</span>}</p>
-            <p className="truncate text-[11px] text-success">{stat.note}</p>
+            <p className="truncate text-micro text-success">{stat.note}</p>
           </div>
         ))}
       </div>
@@ -417,7 +420,7 @@ export function ChinaQuality({ tick, nodes: pickerNodes, onRefresh, onSave, onPl
               </div>
             );
           })()}
-          <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
+          <div className="mt-2 flex flex-wrap items-center gap-3 text-micro text-muted-foreground">
             {[[shade(50), "< 60 ms"], [shade(120), "< 150 ms"], [shade(300), "< 400 ms"], [shade(800), tx("较慢", "Slow")], [FAIL, tx("失败", "Failed")], ["hsl(var(--muted))", tx("无节点", "No node")]].map(([color, label]) => <span key={label} className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: color }} />{label}</span>)}
           </div>
         </div>
@@ -426,7 +429,7 @@ export function ChinaQuality({ tick, nodes: pickerNodes, onRefresh, onSave, onPl
           <div className="mb-2 flex items-center justify-between gap-2">
             <p className="text-sm font-medium">{tx("地区响应", "By region")}</p>
             <div className="inline-flex rounded-md bg-muted p-0.5 text-xs" role="tablist">
-              {([["regions", tx("中国地区", "China")], ["nodes", tx("全部节点", "All nodes")], ["abroad", tx("海外 / 未定位", "Abroad")]] as const).map(([value, label]) => <button key={value} type="button" role="tab" aria-selected={table === value} onClick={() => setTable(value)} className={cn("rounded px-2 py-0.5", table === value ? "bg-card font-medium shadow-sm" : "text-muted-foreground")}>{label}{value === "abroad" && abroad.length ? ` ${abroad.length}` : ""}</button>)}
+              {([["regions", tx("中国地区", "China")], ["nodes", tx("全部节点", "All nodes")], ["abroad", tx("海外 / 未定位", "Abroad")]] as const).map(([value, label]) => <PlainButton key={value} type="button" role="tab" aria-selected={table === value} onClick={() => setTable(value)} className={cn("rounded px-2 py-0.5", table === value ? "bg-card font-medium shadow-sm" : "text-muted-foreground")}>{label}{value === "abroad" && abroad.length ? ` ${abroad.length}` : ""}</PlainButton>)}
             </div>
           </div>
           {!answers.length ? (
@@ -440,7 +443,7 @@ export function ChinaQuality({ tick, nodes: pickerNodes, onRefresh, onSave, onPl
               <tbody className="divide-y">
                 {regionRows.map((row) => (
                   <tr key={row.region.id} className={cn(!row.count && !row.waiting && "text-muted-foreground/60")}>
-                    <td className="py-2">{tx(row.region.zh, row.region.en)}{row.count > 0 && <span className="ml-1.5 text-[11px] text-muted-foreground">{tx("{n} 个节点", "{n} nodes", { n: row.count })}</span>}</td>
+                    <td className="py-2">{tx(row.region.zh, row.region.en)}{row.count > 0 && <span className="ml-1.5 text-micro text-muted-foreground">{tx("{n} 个节点", "{n} nodes", { n: row.count })}</span>}</td>
                     <td className={cn("text-right tabular-nums", row.fastest !== undefined && "text-success")}>{row.waiting && row.fastest === undefined ? <Loader2 className="ml-auto h-3.5 w-3.5 animate-spin text-primary" /> : row.failed && row.fastest === undefined ? <span className="text-destructive">{tx("失败", "failed")}</span> : seconds(row.fastest)}</td>
                     <td className={cn("text-right tabular-nums", row.average !== undefined && "text-success")}>{seconds(row.average)}</td>
                   </tr>

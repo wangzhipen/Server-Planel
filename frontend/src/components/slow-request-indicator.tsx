@@ -86,7 +86,7 @@ export function UnsentNotice() {
               ? tx("下面的操作没有收到面板的回应，可能没有执行，也可能已经执行。请到对应页面确认后再决定是否重做，面板不会自动重发。", "These changes got no answer: they may or may not have run. Check on their pages before redoing them; nothing is resent on its own.")
               : tx("这些操作没有排队，面板恢复后不会自动重发，以免重复执行。恢复后这里会提示。", "They are not queued or resent on their own, so nothing runs twice. This notice says when the panel is back.")}
           </p>
-          <ul className="max-h-32 space-y-0.5 overflow-y-auto font-mono text-[11px]">
+          <ul className="max-h-32 space-y-0.5 overflow-y-auto font-mono text-micro">
             {requests.map((request) => <li key={request.id} className="truncate" title={request.method + " " + request.path}>{formatTimestamp(new Date(request.at).toISOString())} · {describeUnsent(request)}</li>)}
           </ul>
         </div>

@@ -9,6 +9,9 @@ import { useToast } from "@/components/ui/toast";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { gb, lab, labErrorText, type LabJob, type LabMachine, type LabScenario, type LabScenarioRun, type LabState } from "@/pages/vmlab-desktop-shared";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
 
 // The client lab's E3 parts: scenarios, the network overview and idle power
 // saving.
@@ -106,7 +109,7 @@ export function ScenariosPanel({ state, onChanged, onNavigate, onOpenMachine }: 
                   <div key={run.id} className="space-y-2 rounded-lg border p-3">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-medium">{name(scenario) || run.scenario}</span>
-                      <Badge variant="outline" className="font-mono text-[11px]">{run.prefix}</Badge>
+                      <Badge variant="outline" className="font-mono text-micro">{run.prefix}</Badge>
                       <Badge variant={run.state === "failed" ? "danger" : run.state === "done" ? "success" : "secondary"}>
                         {running ? tx("创建中", "Building") : run.state === "done" ? tx("已就绪", "Ready") : tx("失败", "Failed")}
                       </Badge>
@@ -131,11 +134,11 @@ export function ScenariosPanel({ state, onChanged, onNavigate, onOpenMachine }: 
                       {run.names.map((machineName, index) => {
                         const machine = state.machines.find((item) => item.name === machineName && (run.machines || []).includes(item.id));
                         return (
-                          <button key={machineName} type="button" disabled={!machine} onClick={() => machine && onOpenMachine(machine.id)}
+                          <PlainButton key={machineName} type="button" disabled={!machine} onClick={() => machine && onOpenMachine(machine.id)}
                             className="flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs hover:bg-muted disabled:opacity-60">
                             <span className={cn("h-1.5 w-1.5 rounded-full", machine?.status === "running" ? "bg-success" : machine?.status === "paused" ? "bg-warning" : "bg-muted-foreground/40")} />
                             {machineName}<span className="num text-muted-foreground">{run.addresses[index]}</span>
-                          </button>
+                          </PlainButton>
                         );
                       })}
                     </div>
@@ -261,26 +264,26 @@ function ScenarioDialog({ scenario, state, onClose, onStarted }: { scenario: Lab
           <DialogBody className="space-y-3">
             <label className="block space-y-1 text-sm">
               <span className="font-medium">{tx("名称前缀", "Name prefix")}</span>
-              <input className={field} value={prefix} onChange={(event) => { setPrefixEdited(true); setPrefix(event.target.value.toLowerCase()); }} maxLength={22} required />
+              <Input className={`w-auto ${field}`} value={prefix} onChange={(event) => { setPrefixEdited(true); setPrefix(event.target.value.toLowerCase()); }} maxLength={22} required />
               <span className="block text-xs text-muted-foreground">{tx("虚拟机和面板主机名：{names}", "Machines and panel hosts: {names}", { names: Array.from({ length: scenario.machines }, (_, n) => `${prefix || "…"}-${n + 1}`).join("、") })}</span>
             </label>
             <div className="grid grid-cols-3 gap-2">
               <label className="space-y-1 text-sm"><span className="font-medium">CPU</span>
-                <select className={field} value={cpus} onChange={(event) => setCpus(event.target.value)}>{[1, 2, 4, 8].filter((value) => value <= state.engine.cpus).map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
+                <Select className={`w-auto ${field}`} value={cpus} onChange={(event) => setCpus(event.target.value)}>{[1, 2, 4, 8].filter((value) => value <= state.engine.cpus).map((value) => <option key={value} value={value}>{value}</option>)}</Select></label>
               <label className="space-y-1 text-sm"><span className="font-medium">{tx("内存", "Memory")}</span>
-                <select className={field} value={memory} onChange={(event) => setMemory(event.target.value)}>{[768, 1024, 1536, 2048, 3072, 4096, 8192].filter((value) => value >= scenario.minMemoryMb).map((value) => <option key={value} value={value}>{gb(value)}</option>)}</select></label>
+                <Select className={`w-auto ${field}`} value={memory} onChange={(event) => setMemory(event.target.value)}>{[768, 1024, 1536, 2048, 3072, 4096, 8192].filter((value) => value >= scenario.minMemoryMb).map((value) => <option key={value} value={value}>{gb(value)}</option>)}</Select></label>
               <label className="space-y-1 text-sm"><span className="font-medium">{tx("硬盘", "Disk")}</span>
-                <select className={field} value={disk} onChange={(event) => setDisk(event.target.value)}>{[10, 12, 20, 40, 80].map((value) => <option key={value} value={value}>{value} GB</option>)}</select></label>
+                <Select className={`w-auto ${field}`} value={disk} onChange={(event) => setDisk(event.target.value)}>{[10, 12, 20, 40, 80].map((value) => <option key={value} value={value}>{value} GB</option>)}</Select></label>
             </div>
             <p className={cn("text-xs", tight ? "text-warning" : "text-muted-foreground")}>{tx("共 {n} 台，内存合计 {m}；这台电脑共 {t}。", "{n} machines with {m} of memory in all; this computer has {t}.", { n: scenario.machines, m: gb(totalMemory), t: gb(state.engine.memoryMb) })}</p>
             {lnmp && <>
               <label className="block space-y-1 text-sm">
                 <span className="font-medium">{tx("网站域名", "Site domain")}</span>
-                <input className={field} value={domain} onChange={(event) => setDomain(event.target.value.toLowerCase())} placeholder={`${prefix || "web"}.lab`} maxLength={100} />
+                <Input className={`w-auto ${field}`} value={domain} onChange={(event) => setDomain(event.target.value.toLowerCase())} placeholder={`${prefix || "web"}.lab`} maxLength={100} />
               </label>
               <label className="block space-y-1 text-sm">
                 <span className="font-medium">{tx("这台电脑上的访问端口", "Port on this computer")}</span>
-                <input className={field} value={forward} onChange={(event) => setForward(event.target.value.replace(/\D/g, ""))} placeholder={tx("留空不转发", "empty: none")} inputMode="numeric" />
+                <Input className={`w-auto ${field}`} value={forward} onChange={(event) => setForward(event.target.value.replace(/\D/g, ""))} placeholder={tx("留空不转发", "empty: none")} inputMode="numeric" />
                 <span className="block text-xs text-muted-foreground">{tx("转发到虚拟机的 80 端口，只有这台电脑能访问。", "Forwarded to port 80 in the machine; only this computer can use it.")}</span>
               </label>
             </>}
@@ -323,7 +326,7 @@ export function LabNetworkOverview({ state, onOpenMachine }: { state: LabState; 
                   {members.map((machine) => (
                     <tr key={machine.id} className="border-t">
                       <td className="num py-1.5 font-mono text-xs">{machine.labIp}{machine.labNetPending && <span className="ml-1 text-warning">{tx("（重启后生效）", "(after a restart)")}</span>}</td>
-                      <td><button type="button" className="flex items-center gap-1.5 hover:underline" onClick={() => onOpenMachine(machine.id)}>{dot(machine)}{machine.name}</button></td>
+                      <td><PlainButton type="button" className="flex items-center gap-1.5 hover:underline" onClick={() => onOpenMachine(machine.id)}>{dot(machine)}{machine.name}</PlainButton></td>
                       <td className="text-xs text-muted-foreground">{machine.status === "running" ? tx("运行中", "Running") : machine.status === "paused" ? tx("已暂停", "Paused") : tx("已关机", "Off")}</td>
                       <td className="text-xs text-muted-foreground">{machine.group || "—"}</td>
                     </tr>
@@ -354,7 +357,7 @@ export function LabNetworkOverview({ state, onOpenMachine }: { state: LabState; 
                   {forwards.sort((a, b) => a.forward.hostPort - b.forward.hostPort).map(({ machine, forward }) => (
                     <tr key={`${machine.id}-${forward.proto}-${forward.hostPort}`} className="border-t">
                       <td className="num py-1.5 font-mono text-xs">{forward.proto.toUpperCase()} {forward.hostPort}</td>
-                      <td><button type="button" className="flex items-center gap-1.5 text-left hover:underline" onClick={() => onOpenMachine(machine.id)}>{dot(machine)}{machine.name}<span className="num font-mono text-xs text-muted-foreground">:{forward.guestPort}</span></button></td>
+                      <td><PlainButton type="button" className="flex items-center gap-1.5 text-left hover:underline" onClick={() => onOpenMachine(machine.id)}>{dot(machine)}{machine.name}<span className="num font-mono text-xs text-muted-foreground">:{forward.guestPort}</span></PlainButton></td>
                       <td className="text-xs text-muted-foreground">{forward.lan ? tx("局域网", "Local network") : tx("仅本机", "This computer")}</td>
                       <td className="max-w-0 truncate text-xs text-muted-foreground">{forward.note || "—"}</td>
                     </tr>
@@ -389,7 +392,7 @@ function Topology({ members, outside, vips }: { members: LabMachine[]; outside: 
       {nodes.length > 0 && (
         <svg viewBox={`0 0 ${width} ${height}`} className="w-full max-w-3xl" role="img" aria-label={tx("实验室内网拓扑", "Lab network topology")}>
           <rect x={width / 2 - 90} y={8} width={180} height={34} rx={8} className="fill-primary/10 stroke-primary" strokeWidth={1} />
-          <text x={width / 2} y={30} textAnchor="middle" className="fill-foreground text-[13px] font-medium">{tx("内网交换机 10.88.0.0/24", "Lab switch 10.88.0.0/24")}</text>
+          <text x={width / 2} y={30} textAnchor="middle" className="fill-foreground text-body-sm font-medium">{tx("内网交换机 10.88.0.0/24", "Lab switch 10.88.0.0/24")}</text>
           {/* A trunk down from the switch, a bus above each row and a drop to each node, and a rail on the left between rows, so no line crosses a box. */}
           <line x1={width / 2} y1={42} x2={width / 2} y2={58} className="stroke-border" strokeWidth={1} />
           {rows > 1 && <line x1={2} y1={58} x2={2} y2={70 + (rows - 1) * 64 - 12} className="stroke-border" strokeWidth={1} />}
@@ -408,8 +411,8 @@ function Topology({ members, outside, vips }: { members: LabMachine[]; outside: 
               <g key={node.key}>
                 <line x1={x} y1={y - 12} x2={x} y2={y} className="stroke-border" strokeWidth={1} strokeDasharray={node.status === "vip" ? "3 2" : undefined} />
                 <rect x={x - Math.min(54, cell / 2 - 6)} y={y} width={Math.min(108, cell - 12)} height={42} rx={7} className={cn("fill-card", color)} strokeWidth={1.5} />
-                <text x={x} y={y + 18} textAnchor="middle" className="fill-foreground text-[12px]">{node.label.length > 14 ? `${node.label.slice(0, 13)}…` : node.label}</text>
-                <text x={x} y={y + 33} textAnchor="middle" className="fill-muted-foreground font-mono text-[11px]">{node.sub}</text>
+                <text x={x} y={y + 18} textAnchor="middle" className="fill-foreground text-xs">{node.label.length > 14 ? `${node.label.slice(0, 13)}…` : node.label}</text>
+                <text x={x} y={y + 33} textAnchor="middle" className="fill-muted-foreground font-mono text-micro">{node.sub}</text>
               </g>
             );
           })}
@@ -443,15 +446,15 @@ export function IdleSetting({ machine, onChanged }: { machine: LabMachine; onCha
   return (
     <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground" title={tx("没有打开的控制台、CPU 低于 5%、网络流量很小，持续设定时间后自动处理；暂停的虚拟机点「继续」即可恢复", "After this long with no console open, under 5% CPU and little network traffic; a paused machine continues with Resume")}>
       <span>{tx("空闲省电", "Idle power saving")}</span>
-      <select className={select} value={minutes} disabled={working} onChange={(event) => void save(Number(event.target.value), action)}>
+      <Select className={`w-auto ${select}`} value={minutes} disabled={working} onChange={(event) => void save(Number(event.target.value), action)}>
         <option value={0}>{tx("关闭", "Off")}</option>
         {[15, 30, 60, 120, 240].map((value) => <option key={value} value={value}>{value < 60 ? tx("空闲 {n} 分钟", "idle {n} min", { n: value }) : tx("空闲 {n} 小时", "idle {n} h", { n: value / 60 })}</option>)}
-      </select>
+      </Select>
       {minutes > 0 && (
-        <select className={select} value={action} disabled={working} onChange={(event) => void save(minutes, event.target.value)}>
+        <Select className={`w-auto ${select}`} value={action} disabled={working} onChange={(event) => void save(minutes, event.target.value)}>
           <option value="pause">{tx("后暂停", "then pause")}</option>
           <option value="shutdown">{tx("后关机", "then shut down")}</option>
-        </select>
+        </Select>
       )}
       {working && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
     </div>

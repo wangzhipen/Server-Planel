@@ -53,6 +53,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
 
 type Row = Record<string, any>;
 function rows(value: unknown, key: string) {
@@ -256,11 +259,11 @@ export function ProductTransfersPage({ compact = false }: { compact?: boolean } 
           </p>
         </div>}
         <PageBarActions>
-          <select
+          <Select
             aria-label={t("core.transferStatusFilter")}
             value={statusFilter}
             onChange={(event) => setStatusFilter(event.target.value)}
-            className="h-10 rounded-md border bg-background px-3 text-sm"
+            className="w-auto h-10 rounded-md border bg-background px-3 text-sm"
           >
             <option value="all">{t("core.allStatuses")}</option>
             <option value="queued">{t("core.queued")}</option>
@@ -270,7 +273,7 @@ export function ProductTransfersPage({ compact = false }: { compact?: boolean } 
             <option value="success">{t("core.succeeded")}</option>
             <option value="failed">{t("core.failed")}</option>
             <option value="cancelled">{t("core.cancelledStatus")}</option>
-          </select>
+          </Select>
           <Button variant="outline" onClick={transfers.reload}>
             <RefreshCw className="h-4 w-4" />
             {t("common.refresh")}
@@ -289,12 +292,12 @@ export function ProductTransfersPage({ compact = false }: { compact?: boolean } 
         </CardHeader>
         <CardContent>
           <form className="grid gap-3 md:grid-cols-2" onSubmit={create}>
-            <select
+            <Select
               required
               aria-label={t("core.sourceHost")}
               value={sourceHostId}
               onChange={(event) => setSourceHostId(event.target.value)}
-              className="h-10 rounded-md border bg-background px-3 text-sm"
+              className="w-auto h-10 rounded-md border bg-background px-3 text-sm"
             >
               <option value="">{t("core.sourceHost")}</option>
               {hosts.data?.hosts.map((host) => (
@@ -302,13 +305,13 @@ export function ProductTransfersPage({ compact = false }: { compact?: boolean } 
                   {host.name || host.address}
                 </option>
               ))}
-            </select>
-            <select
+            </Select>
+            <Select
               required
               aria-label={t("core.destinationHost")}
               value={destinationHostId}
               onChange={(event) => setDestinationHostId(event.target.value)}
-              className="h-10 rounded-md border bg-background px-3 text-sm"
+              className="w-auto h-10 rounded-md border bg-background px-3 text-sm"
             >
               <option value="">{t("core.destinationHost")}</option>
               {hosts.data?.hosts.map((host) => (
@@ -316,20 +319,20 @@ export function ProductTransfersPage({ compact = false }: { compact?: boolean } 
                   {host.name || host.address}
                 </option>
               ))}
-            </select>
-            <input
+            </Select>
+            <Input
               required
               value={sourcePath}
               onChange={(event) => setSourcePath(event.target.value)}
               placeholder={t("core.sourcePath")}
-              className="h-10 rounded-md border bg-background px-3 text-sm"
+              className="w-auto h-10 rounded-md border bg-background px-3 text-sm"
             />
-            <input
+            <Input
               required
               value={destinationPath}
               onChange={(event) => setDestinationPath(event.target.value)}
               placeholder={t("core.destinationPath")}
-              className="h-10 rounded-md border bg-background px-3 text-sm"
+              className="w-auto h-10 rounded-md border bg-background px-3 text-sm"
             />
             <Button
               type="submit"
@@ -693,13 +696,13 @@ export function ProductTasksPage({ compact = false }: { compact?: boolean } = {}
         <Card>
           <CardHeader className="space-y-3">
             <div className="flex flex-wrap items-center gap-2">
-              <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={localize("搜索任务名、主机、结果…", "Search name, host, result…")} aria-label={t("core.search")} className="h-9 min-w-[160px] flex-1 rounded-lg border bg-background px-3 text-sm" />
-              <select value={source} onChange={(event) => { setSource(event.target.value); setLimit(50); }} aria-label={localize("类别", "Category")} className="h-9 rounded-lg border bg-background px-2 text-sm">
+              <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={localize("搜索任务名、主机、结果…", "Search name, host, result…")} aria-label={t("core.search")} className="h-9 min-w-[160px] flex-1 rounded-lg border bg-background px-3 text-sm" />
+              <Select value={source} onChange={(event) => { setSource(event.target.value); setLimit(50); }} aria-label={localize("类别", "Category")} className="w-auto h-9 rounded-lg border bg-background px-2 text-sm">
                 <option value="">{localize("全部类别", "All categories")}</option>
                 {TASK_SOURCES.map((key) => <option key={key} value={key}>{taskSourceLabel(key)}</option>)}
-              </select>
+              </Select>
               <div className="flex flex-wrap gap-1">
-                {statuses.map(([key, [zh, en]]) => <button key={key || "all"} type="button" onClick={() => { setStatus(key); setLimit(50); }} className={`h-8 rounded-full border px-3 text-xs ${status === key ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-muted"}`}>{localize(zh, en)}</button>)}
+                {statuses.map(([key, [zh, en]]) => <PlainButton key={key || "all"} type="button" onClick={() => { setStatus(key); setLimit(50); }} className={`h-8 rounded-full border px-3 text-xs ${status === key ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-muted"}`}>{localize(zh, en)}</PlainButton>)}
               </div>
             </div>
           </CardHeader>
@@ -717,7 +720,7 @@ export function ProductTasksPage({ compact = false }: { compact?: boolean } = {}
                   const itemStatus = value(item, "status");
                   const host = hostNames.get(String(item.hostId));
                   return (
-                    <button
+                    <PlainButton
                       key={id === "—" ? index : id}
                       type="button"
                       className={`flex w-full items-start gap-3 px-2 py-2.5 text-left text-sm hover:bg-muted/50 ${id === selectedId ? "bg-muted/60" : ""}`}
@@ -730,7 +733,7 @@ export function ProductTasksPage({ compact = false }: { compact?: boolean } = {}
                         </p>
                       </div>
                       <Badge variant={variant(itemStatus)}>{statusLabel(itemStatus, t)}</Badge>
-                    </button>
+                    </PlainButton>
                   );
                 })}
                 {total > rows(tasks.data, "tasks").length && (
@@ -944,30 +947,30 @@ export function ProductUsersPage() {
         </CardHeader>
         <CardContent>
           <form className="grid gap-3 md:grid-cols-4" onSubmit={create}>
-            <input
+            <Input
               required
               value={username}
               onChange={(event) => setUsername(event.target.value)}
               placeholder={t("core.user")}
-              className="h-10 rounded-md border bg-background px-3 text-sm"
+              className="w-auto h-10 rounded-md border bg-background px-3 text-sm"
             />
-            <input
+            <Input
               required
               type="password"
               autoComplete="new-password"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
               placeholder="••••••••"
-              className="h-10 rounded-md border bg-background px-3 text-sm"
+              className="w-auto h-10 rounded-md border bg-background px-3 text-sm"
             />
-            <select
+            <Select
               value={role}
               onChange={(event) => setRole(event.target.value)}
-              className="h-10 rounded-md border bg-background px-3 text-sm"
+              className="w-auto h-10 rounded-md border bg-background px-3 text-sm"
             >
               <option value="member">{t("core.member")}</option>
               <option value="admin">{t("core.admin")}</option>
-            </select>
+            </Select>
             <Button type="submit">{t("core.create")}</Button>
           </form>
           {message && (
@@ -1025,7 +1028,7 @@ export function ProductUsersPage() {
           </DialogHeader>
           <div className="space-y-2">
             {hosts.data?.hosts.map((host) => (
-              <button
+              <PlainButton
                 type="button"
                 key={host.id}
                 onClick={() => void toggleHost(host.id)}
@@ -1039,7 +1042,7 @@ export function ProductUsersPage() {
                     {t("core.unauthorized")}
                   </span>
                 )}
-              </button>
+              </PlainButton>
             ))}
           </div>
         </DialogContent>

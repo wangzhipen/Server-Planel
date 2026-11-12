@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Menu, type MenuEntry } from "@/desktop/menu";
 import { WORKSPACE_LIMIT, loadWorkspaces, moveWorkspace, renameWorkspace, saveWorkspace, storeWorkspaces, type Workspace, type WorkspaceTab } from "@/desktop/workspaces";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
 
 function useWorkspaces() {
   const [list, setList] = useState<Workspace[]>(loadWorkspaces);
@@ -37,7 +39,7 @@ export function WorkspaceButton({ tabs, active, actions }: { tabs: WorkspaceTab[
   ];
   return (
     <>
-      <button
+      <PlainButton
         ref={button}
         type="button"
         className="dt-bar-button"
@@ -50,7 +52,7 @@ export function WorkspaceButton({ tabs, active, actions }: { tabs: WorkspaceTab[
         }}
       >
         <Layers className="h-4 w-4" />
-      </button>
+      </PlainButton>
       {menu && <Menu x={menu.x} y={menu.y} width={260} entries={entries} onClose={() => setMenu(null)} />}
       <SaveWorkspaceDialog open={saving} onOpenChange={setSaving} list={list} tabs={tabs} active={active} />
       <ManageWorkspacesDialog open={managing} onOpenChange={setManaging} list={list} tabs={tabs} active={active} />
@@ -81,7 +83,7 @@ function SaveWorkspaceDialog({ open, onOpenChange, list, tabs, active }: { open:
           <DialogDescription>{tx("记住现在打开的 {n} 个标签和当前页，之后一步恢复。只保存在这台电脑上。", "Remembers the {n} open tabs and the current page so they come back in one step. Kept on this computer only.", { n: tabs.length })}</DialogDescription>
         </DialogHeader>
         <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); save(); }}>
-          <input autoFocus value={name} maxLength={40} placeholder={tx("例如：web01 排障", "For example: web01 troubleshooting")} onChange={(event) => { setName(event.target.value); setProblem(""); }} className="h-9 w-full rounded-md border bg-background px-3 text-sm" />
+          <Input autoFocus value={name} maxLength={40} placeholder={tx("例如：web01 排障", "For example: web01 troubleshooting")} onChange={(event) => { setName(event.target.value); setProblem(""); }} className="h-9 w-full rounded-md border bg-background px-3 text-sm" />
           <ul className="max-h-40 space-y-0.5 overflow-auto text-xs text-muted-foreground">
             {tabs.map((tab) => <li key={tab.path} className="truncate">{tab.path === active ? "● " : "○ "}{tab.title || tab.path}</li>)}
           </ul>
@@ -123,7 +125,7 @@ function ManageWorkspacesDialog({ open, onOpenChange, list, tabs, active }: { op
             <div key={item.id} className="flex items-center gap-2 px-3 py-2 text-sm">
               {editing?.id === item.id ? (
                 <form className="flex min-w-0 flex-1 gap-2" onSubmit={(event) => { event.preventDefault(); rename(); }}>
-                  <input autoFocus value={editing.name} maxLength={40} onChange={(event) => { setEditing({ ...editing, name: event.target.value }); setProblem(""); }} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setEditing(null); } }} className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm" />
+                  <Input autoFocus value={editing.name} maxLength={40} onChange={(event) => { setEditing({ ...editing, name: event.target.value }); setProblem(""); }} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setEditing(null); } }} className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm" />
                   <Button type="submit" size="sm">{tx("确定", "OK")}</Button>
                 </form>
               ) : (

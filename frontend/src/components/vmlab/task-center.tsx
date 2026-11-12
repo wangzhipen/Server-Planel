@@ -6,6 +6,7 @@ import { Drawer, DrawerClose, DrawerContent } from "@/components/ui/drawer";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { PlainButton } from "@/components/ui/plain-button";
 
 // Every background job of the VM lab (downloads, creating, cloning, exports,
 // imports) in one drawer: running ones with progress, then the history with
@@ -51,18 +52,18 @@ function TaskRow({ task }: { task: LabTask }) {
     : <CheckCircle2 className="h-4 w-4 text-success" />;
   return (
     <li className={cn("rounded-lg border p-2.5 text-sm", task.state === "failed" && "border-destructive/40")}>
-      <button type="button" className="flex w-full items-start gap-2 text-left" onClick={() => setOpen((value) => !value)}>
+      <PlainButton type="button" className="flex w-full items-start gap-2 text-left" onClick={() => setOpen((value) => !value)}>
         <span className="mt-0.5">{icon}</span>
         <span className="min-w-0 flex-1">
           <span className="block truncate font-medium">{task.title}</span>
           <span className={cn("block text-xs", task.state === "failed" ? "text-destructive" : "text-muted-foreground", !open && "truncate")}>{task.state === "failed" ? task.error || task.message : task.message}</span>
         </span>
-        <span className="shrink-0 text-[11px] text-muted-foreground">{ago(task.started, tx)}</span>
-      </button>
+        <span className="shrink-0 text-micro text-muted-foreground">{ago(task.started, tx)}</span>
+      </PlainButton>
       {task.state === "running" && task.progress !== undefined && (
         <div className="mt-2 flex items-center gap-2">
           <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary transition-[width] duration-500" style={{ width: `${Math.max(2, task.progress * 100)}%` }} /></div>
-          <span className="num w-9 text-right text-[11px] text-muted-foreground">{Math.round(task.progress * 100)}%</span>
+          <span className="num w-9 text-right text-micro text-muted-foreground">{Math.round(task.progress * 100)}%</span>
         </div>
       )}
       {open && task.stages && task.stages.length > 0 && (
@@ -107,8 +108,8 @@ export function TaskCenter({ tasks, scope, footer }: { tasks: LabTask[]; scope: 
       <Button variant={unseenFailures ? "destructive" : "outline"} size="sm" onClick={() => setOpen(true)} aria-label={tx("任务中心", "Tasks")}>
         {running.length ? <Loader2 className="h-4 w-4 animate-spin" /> : <ListChecks className="h-4 w-4" />}
         {tx("任务", "Tasks")}
-        {running.length > 0 && <span className="num rounded-full bg-primary/15 px-1.5 text-[11px]">{running.length}</span>}
-        {unseenFailures > 0 && <span className="num rounded-full bg-background/30 px-1.5 text-[11px]">{tx("{n} 失败", "{n} failed", { n: unseenFailures })}</span>}
+        {running.length > 0 && <span className="num rounded-full bg-primary/15 px-1.5 text-micro">{running.length}</span>}
+        {unseenFailures > 0 && <span className="num rounded-full bg-background/30 px-1.5 text-micro">{tx("{n} 失败", "{n} failed", { n: unseenFailures })}</span>}
       </Button>
       <DrawerContent aria-describedby={undefined} className="space-y-4">
         <div className="flex items-center gap-2">

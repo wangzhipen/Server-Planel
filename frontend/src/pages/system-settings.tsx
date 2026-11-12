@@ -19,6 +19,7 @@ import { takePanelLogQuery } from "@/lib/panel-log-link";
 import { PanelMigrationCard } from "@/pages/panel-migration";
 import { PanelSelfCheckCard } from "@/pages/panel-selfcheck";
 import { PanelUpdateCard } from "@/pages/panel-update";
+import { Textarea } from "@/components/ui/textarea";
 
 const field = "h-10 w-full rounded-md border bg-background px-3 text-sm";
 
@@ -68,17 +69,17 @@ export function AISection({ isAdmin }: { isAdmin: boolean }) {
         </CardHeader>
         <CardContent className="grid gap-4 md:grid-cols-3">
           <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("默认接入", "Default provider")}</span>
-            <select className={field} disabled={!isAdmin} value={value.defaultProviderId} onChange={(e) => setValue({ ...value, defaultProviderId: e.target.value, defaultModel: "" })}>
+            <Select className={`w-auto ${field}`} disabled={!isAdmin} value={value.defaultProviderId} onChange={(e) => setValue({ ...value, defaultProviderId: e.target.value, defaultModel: "" })}>
               <option value="">{tx("自动（第一个可用接入）", "Automatic (first available)")}</option>
               {providers.map((item) => <option key={providerID(item)} value={providerID(item)}>{String(item.name || providerID(item))}</option>)}
-            </select>
+            </Select>
           </label>
           <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("默认模型", "Default model")}</span>
-            <input className={field} disabled={!isAdmin} list="ai-default-models" value={value.defaultModel} onChange={(e) => setValue({ ...value, defaultModel: e.target.value })} placeholder={tx("留空使用接入的默认模型", "Empty = provider default")} />
+            <Input className={`w-auto ${field}`} disabled={!isAdmin} list="ai-default-models" value={value.defaultModel} onChange={(e) => setValue({ ...value, defaultModel: e.target.value })} placeholder={tx("留空使用接入的默认模型", "Empty = provider default")} />
             <datalist id="ai-default-models">{providerModels(selected || selectAIProvider(undefined) as ProviderRecord | undefined).map((model) => <option key={model} value={model} />)}</datalist>
           </label>
           <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("每次回答最多工具步数", "Max tool steps per reply")}</span>
-            <input className={field} disabled={!isAdmin} type="number" min={1} max={20} value={value.toolRounds} onChange={(e) => setValue({ ...value, toolRounds: Number(e.target.value) })} />
+            <Input className={`w-auto ${field}`} disabled={!isAdmin} type="number" min={1} max={20} value={value.toolRounds} onChange={(e) => setValue({ ...value, toolRounds: Number(e.target.value) })} />
             <span className="block text-xs text-muted-foreground">{tx("普通问答和排障最多用这么多步（1–20）。有任务清单的长任务（如开发并部署网站）会按这个步数分段自动续上，最多 120 步", "Questions and troubleshooting stop at this many steps (1–20). A long task with a checklist (such as building and deploying a site) carries on in stages of this size, up to 120 steps")}</span>
           </label>
           {isAdmin && <div className="flex gap-2 md:col-span-3">
@@ -202,11 +203,11 @@ export function ChannelsSection() {
       {channels.map((item, index) => (
         <div key={item.id || index} className="space-y-3 rounded-md border p-3">
           <div className="flex flex-wrap items-center gap-2">
-            <input className={`${field} max-w-[14rem]`} value={item.name} maxLength={64} onChange={(e) => update(index, { name: e.target.value })} placeholder={tx("渠道名称", "Channel name")} aria-label={tx("渠道名称", "Channel name")} />
-            <select className={`${field} max-w-[12rem]`} value={item.type} onChange={(e) => update(index, { type: e.target.value })} aria-label={tx("类型", "Type")}>
+            <Input className={`${field} max-w-[14rem]`} value={item.name} maxLength={64} onChange={(e) => update(index, { name: e.target.value })} placeholder={tx("渠道名称", "Channel name")} aria-label={tx("渠道名称", "Channel name")} />
+            <Select className={`${field} max-w-[12rem]`} value={item.type} onChange={(e) => update(index, { type: e.target.value })} aria-label={tx("类型", "Type")}>
               {Object.keys(typeLabel).map((key) => <option key={key} value={key}>{typeLabel[key]}</option>)}
-            </select>
-            <label className="flex items-center gap-1 text-sm"><input type="checkbox" checked={item.enabled} onChange={(e) => update(index, { enabled: e.target.checked })} />{tx("启用", "Enabled")}</label>
+            </Select>
+            <label className="flex items-center gap-1 text-sm"><Checkbox checked={item.enabled} onChange={(e) => update(index, { enabled: e.target.checked })} />{tx("启用", "Enabled")}</label>
             {item.lastStatus ? <Badge variant={item.lastStatus === "success" ? "success" : "danger"} title={item.lastError}>{item.lastStatus === "success" ? tx("最近发送成功", "Last send OK") : (item.failStreak || 0) > 1 ? tx("连续 {n} 次发送失败", "{n} sends failed in a row", { n: item.failStreak || 0 }) : tx("最近发送失败", "Last send failed")} · {formatTimestamp(item.lastAt)}</Badge> : item.id ? <Badge variant="warning">{tx("未测试", "Untested")}</Badge> : null}
             {item.fallback && <Badge variant="secondary">{tx("备用渠道", "Backup channel")}</Badge>}
             <div className="ml-auto flex gap-1">
@@ -220,45 +221,45 @@ export function ChannelsSection() {
           {item.lastStatus === "failed" && item.lastError && <p className="text-xs text-destructive">{item.lastError}</p>}
           {item.type !== "email" ? (
             <div className="grid gap-2 md:grid-cols-2">
-              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{item.type === "telegram" ? tx("API 地址（可选，默认官方；可填反代）", "API URL (optional; official by default, or a proxy)") : item.type === "serverchan" ? tx("服务器地址（可选，默认官方）", "Server URL (optional; official by default)") : item.type === "gotify" ? tx("Gotify 服务器地址", "Gotify server URL") : tx("地址", "URL")} {item.hasUrl && <span className="text-xs">（{tx("已保存", "saved")}: {item.urlHint}，{tx("留空保持不变", "leave empty to keep")}）</span>}</span><input className={`${field} font-mono`} type="url" autoComplete="off" value={item.url || ""} onChange={(e) => update(index, { url: e.target.value })} placeholder={urlHelp[item.type]} /></label>
+              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{item.type === "telegram" ? tx("API 地址（可选，默认官方；可填反代）", "API URL (optional; official by default, or a proxy)") : item.type === "serverchan" ? tx("服务器地址（可选，默认官方）", "Server URL (optional; official by default)") : item.type === "gotify" ? tx("Gotify 服务器地址", "Gotify server URL") : tx("地址", "URL")} {item.hasUrl && <span className="text-xs">（{tx("已保存", "saved")}: {item.urlHint}，{tx("留空保持不变", "leave empty to keep")}）</span>}</span><Input className={`w-auto ${field} font-mono`} type="url" autoComplete="off" value={item.url || ""} onChange={(e) => update(index, { url: e.target.value })} placeholder={urlHelp[item.type]} /></label>
               {(() => {
                 const secret = secretField(item.type);
-                return secret && <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx(secret.zh, secret.en)} {item.hasSecret && <span className="text-xs">（{tx("已保存，留空保持不变", "saved; leave empty to keep")}）</span>}</span><input className={`${field} font-mono`} type="password" autoComplete="off" value={item.secret || ""} onChange={(e) => update(index, { secret: e.target.value })} placeholder={secret.placeholder} /></label>;
+                return secret && <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx(secret.zh, secret.en)} {item.hasSecret && <span className="text-xs">（{tx("已保存，留空保持不变", "saved; leave empty to keep")}）</span>}</span><Input className={`w-auto ${field} font-mono`} type="password" autoComplete="off" value={item.secret || ""} onChange={(e) => update(index, { secret: e.target.value })} placeholder={secret.placeholder} /></label>;
               })()}
-              {item.type === "telegram" && <label className="space-y-1 text-sm"><span className="text-muted-foreground">Chat ID</span><input className={`${field} font-mono`} autoComplete="off" value={item.chatId || ""} onChange={(e) => update(index, { chatId: e.target.value })} placeholder={tx("数字 ID 或 @频道名", "Numeric ID or @channel")} /></label>}
+              {item.type === "telegram" && <label className="space-y-1 text-sm"><span className="text-muted-foreground">Chat ID</span><Input className={`w-auto ${field} font-mono`} autoComplete="off" value={item.chatId || ""} onChange={(e) => update(index, { chatId: e.target.value })} placeholder={tx("数字 ID 或 @频道名", "Numeric ID or @channel")} /></label>}
             </div>
           ) : (
             <div className="grid gap-2 md:grid-cols-3">
-              <label className="space-y-1 text-sm"><span className="text-muted-foreground">SMTP {tx("服务器", "server")}</span><input className={field} value={item.smtpHost || ""} onChange={(e) => update(index, { smtpHost: e.target.value })} placeholder="smtp.example.com" /></label>
-              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("端口", "Port")}</span><input className={field} type="number" value={item.smtpPort || ""} onChange={(e) => update(index, { smtpPort: Number(e.target.value) })} placeholder="587" /></label>
-              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("加密", "Security")}</span><select className={field} value={item.smtpSecurity || "starttls"} onChange={(e) => update(index, { smtpSecurity: e.target.value })}><option value="starttls">STARTTLS (587)</option><option value="tls">SSL/TLS (465)</option><option value="none">{tx("不加密", "None")}</option></select></label>
-              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("用户名", "Username")}</span><input className={field} autoComplete="off" value={item.smtpUser || ""} onChange={(e) => update(index, { smtpUser: e.target.value })} /></label>
-              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("密码/授权码", "Password")} {item.hasSmtpPassword && <span className="text-xs">（{tx("已保存", "saved")}）</span>}</span><input className={field} type="password" autoComplete="new-password" value={item.smtpPassword || ""} onChange={(e) => update(index, { smtpPassword: e.target.value })} /></label>
-              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("发件人", "From")}</span><input className={field} value={item.from || ""} onChange={(e) => update(index, { from: e.target.value })} placeholder="panel@example.com" /></label>
-              <label className="space-y-1 text-sm md:col-span-3"><span className="text-muted-foreground">{tx("收件人（逗号分隔）", "Recipients (comma separated)")}</span><input className={field} value={(item.to || []).join(", ")} onChange={(e) => update(index, { to: e.target.value.split(/[,，;\s]+/).filter(Boolean) })} /></label>
+              <label className="space-y-1 text-sm"><span className="text-muted-foreground">SMTP {tx("服务器", "server")}</span><Input className={`w-auto ${field}`} value={item.smtpHost || ""} onChange={(e) => update(index, { smtpHost: e.target.value })} placeholder="smtp.example.com" /></label>
+              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("端口", "Port")}</span><Input className={`w-auto ${field}`} type="number" value={item.smtpPort || ""} onChange={(e) => update(index, { smtpPort: Number(e.target.value) })} placeholder="587" /></label>
+              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("加密", "Security")}</span><Select className={`w-auto ${field}`} value={item.smtpSecurity || "starttls"} onChange={(e) => update(index, { smtpSecurity: e.target.value })}><option value="starttls">STARTTLS (587)</option><option value="tls">SSL/TLS (465)</option><option value="none">{tx("不加密", "None")}</option></Select></label>
+              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("用户名", "Username")}</span><Input className={`w-auto ${field}`} autoComplete="off" value={item.smtpUser || ""} onChange={(e) => update(index, { smtpUser: e.target.value })} /></label>
+              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("密码/授权码", "Password")} {item.hasSmtpPassword && <span className="text-xs">（{tx("已保存", "saved")}）</span>}</span><Input className={`w-auto ${field}`} type="password" autoComplete="new-password" value={item.smtpPassword || ""} onChange={(e) => update(index, { smtpPassword: e.target.value })} /></label>
+              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("发件人", "From")}</span><Input className={`w-auto ${field}`} value={item.from || ""} onChange={(e) => update(index, { from: e.target.value })} placeholder="panel@example.com" /></label>
+              <label className="space-y-1 text-sm md:col-span-3"><span className="text-muted-foreground">{tx("收件人（逗号分隔）", "Recipients (comma separated)")}</span><Input className={`w-auto ${field}`} value={(item.to || []).join(", ")} onChange={(e) => update(index, { to: e.target.value.split(/[,，;\s]+/).filter(Boolean) })} /></label>
             </div>
           )}
           <div className="flex flex-wrap gap-3 text-sm">
             <span className="text-muted-foreground">{tx("推送事件：", "Events:")}</span>
             {Object.keys(eventLabel).map((kind) => (
-              <label key={kind} className="flex items-center gap-1"><input type="checkbox" checked={item.events.includes(kind)} onChange={() => update(index, { events: item.events.includes(kind) ? item.events.filter((e) => e !== kind) : [...item.events, kind] })} />{eventLabel[kind]}</label>
+              <label key={kind} className="flex items-center gap-1"><Checkbox checked={item.events.includes(kind)} onChange={() => update(index, { events: item.events.includes(kind) ? item.events.filter((e) => e !== kind) : [...item.events, kind] })} />{eventLabel[kind]}</label>
             ))}
           </div>
           <label className="flex items-start gap-2 text-sm"><Checkbox className="mt-0.5" checked={Boolean(item.fallback)} onChange={(e) => update(index, { fallback: e.target.checked })} /><span>{tx("作为备用渠道", "Use as the backup channel")}<span className="block text-xs text-muted-foreground">{tx("其他渠道重试后仍发送失败时，消息连同失败原因转到这里。建议选一个和主渠道不同的方式（例如主渠道是钉钉，备用用邮件）。", "When another channel still fails after its retries, the message comes here with the reason. Pick a different kind than the main one (for example email behind a DingTalk robot).")}</span></span></label>
           <label className="flex flex-wrap items-center gap-2 text-sm">
             <span className="text-muted-foreground">{tx("最低级别：", "At least:")}</span>
-            <select className="h-8 rounded-md border bg-background px-2 text-sm" value={item.minLevel || ""} onChange={(e) => update(index, { minLevel: e.target.value })}>
+            <Select className="w-auto h-8 rounded-md border bg-background px-2 text-sm" value={item.minLevel || ""} onChange={(e) => update(index, { minLevel: e.target.value })}>
               <option value="">{tx("全部消息", "Everything")}</option>
               <option value="warning">{tx("警告及以上", "Warnings and up")}</option>
               <option value="critical">{tx("只收严重告警", "Critical only")}</option>
-            </select>
+            </Select>
             <span className="text-xs text-muted-foreground">{tx("短信、电话这类强提醒渠道建议只收严重告警；恢复通知总会送达。", "For loud channels such as SMS, critical only is a good choice; recoveries always get through.")}</span>
           </label>
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <span className="text-muted-foreground">{tx("免打扰：", "Quiet hours:")}</span>
-            <input type="time" className="h-8 rounded-md border bg-background px-2 text-sm" aria-label={tx("免打扰开始", "Quiet from")} value={item.quietFrom || ""} onChange={(e) => update(index, { quietFrom: e.target.value, quietZone: item.quietZone || browserZone() })} />
+            <Input type="time" className="w-auto h-8 rounded-md border bg-background px-2 text-sm" aria-label={tx("免打扰开始", "Quiet from")} value={item.quietFrom || ""} onChange={(e) => update(index, { quietFrom: e.target.value, quietZone: item.quietZone || browserZone() })} />
             <span>—</span>
-            <input type="time" className="h-8 rounded-md border bg-background px-2 text-sm" aria-label={tx("免打扰结束", "Quiet until")} value={item.quietTo || ""} onChange={(e) => update(index, { quietTo: e.target.value, quietZone: item.quietZone || browserZone() })} />
+            <Input type="time" className="w-auto h-8 rounded-md border bg-background px-2 text-sm" aria-label={tx("免打扰结束", "Quiet until")} value={item.quietTo || ""} onChange={(e) => update(index, { quietTo: e.target.value, quietZone: item.quietZone || browserZone() })} />
             {(item.quietFrom || item.quietTo) && <>
               <span className="text-xs text-muted-foreground">{item.quietZone || browserZone()}</span>
               <Button size="sm" variant="ghost" onClick={() => update(index, { quietFrom: "", quietTo: "", quietZone: "" })}>{tx("清除", "Clear")}</Button>
@@ -267,7 +268,7 @@ export function ChannelsSection() {
           </div>
           <details className="text-sm" open={Boolean(item.template)}>
             <summary className="cursor-pointer text-muted-foreground">{tx("消息模板（可选）", "Message template (optional)")}</summary>
-            <textarea className="mt-2 min-h-[5rem] w-full rounded-md border bg-background p-2 font-mono text-xs" maxLength={2000} value={item.template || ""} onChange={(e) => update(index, { template: e.target.value })} placeholder={TEMPLATE_EXAMPLE} />
+            <Textarea className="mt-2 min-h-[5rem] w-full rounded-md border bg-background p-2 font-mono text-xs" maxLength={2000} value={item.template || ""} onChange={(e) => update(index, { template: e.target.value })} placeholder={TEMPLATE_EXAMPLE} />
             <p className="text-xs text-muted-foreground">{tx("可用占位符：{title} 标题、{text} 内容、{level} 级别、{kind} 事件类型、{time} 时间。留空使用默认格式。", "Placeholders: {title}, {text}, {level}, {kind} and {time}. Leave empty for the default layout.", { title: "{title}", text: "{text}", level: "{level}", kind: "{kind}", time: "{time}" })}</p>
           </details>
         </div>
@@ -306,10 +307,10 @@ function DeliveryLog() {
       <div className="flex flex-wrap items-center gap-2">
         <h4 className="text-sm font-medium">{tx("发送记录", "Delivery log")}</h4>
         {failed > 0 && <Badge variant="danger">{tx("{n} 条失败", "{n} failed", { n: failed })}</Badge>}
-        <select className="ml-auto h-8 rounded-md border bg-background px-2 text-sm" value={filter} onChange={(e) => setFilter(e.target.value as typeof filter)} aria-label={tx("按状态筛选", "Filter by status")}>
+        <Select className="w-auto ml-auto h-8 rounded-md border bg-background px-2 text-sm" value={filter} onChange={(e) => setFilter(e.target.value as typeof filter)} aria-label={tx("按状态筛选", "Filter by status")}>
           <option value="">{tx("全部", "All")}</option>
           {(Object.keys(DELIVERY_STATUS) as Delivery["status"][]).map((key) => <option key={key} value={key}>{tx(DELIVERY_STATUS[key].zh, DELIVERY_STATUS[key].en)}</option>)}
-        </select>
+        </Select>
         <Button size="sm" variant="outline" onClick={() => void load()}><RefreshCw className="h-3.5 w-3.5" />{tx("刷新", "Refresh")}</Button>
       </div>
       {!items ? <Loader2 className="mx-auto h-4 w-4 animate-spin" /> : shown.length === 0 ? <p className="text-xs text-muted-foreground">{tx("还没有发送记录。", "Nothing sent yet.")}</p> : (
@@ -408,11 +409,11 @@ export function SystemSection() {
           <CardDescription>{tx("对外访问地址用于通知消息中的链接和 Agent 安装命令提示。端口映射范围只影响之后新建的映射。", "The public address is used in notification links and Agent install hints. The port range only affects mappings created afterwards.")}</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4 md:grid-cols-2">
-          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("面板名称", "Panel name")}</span><input className={field} maxLength={40} value={system.panelName} onChange={(e) => set("panelName", e.target.value)} placeholder="Server Panel" /></label>
-          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("对外访问地址", "Public address")}</span><input className={field} type="url" value={system.publicUrl} onChange={(e) => set("publicUrl", e.target.value)} placeholder="https://panel.example.com" /></label>
-          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("端口映射起始端口", "Port-mapping range start")}</span><input className={field} type="number" min={1024} max={65535} value={system.portRangeMin || ""} onChange={(e) => set("portRangeMin", Number(e.target.value))} placeholder={String(runtime.portRange?.min ?? 20000)} /></label>
-          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("端口映射结束端口", "Port-mapping range end")}</span><input className={field} type="number" min={1024} max={65535} value={system.portRangeMax || ""} onChange={(e) => set("portRangeMax", Number(e.target.value))} placeholder={String(runtime.portRange?.max ?? 20999)} /></label>
-          <label className="space-y-1 text-sm md:col-span-2"><span className="text-muted-foreground">{tx("更新源（返回 {\"version\":…} 的 HTTPS 地址）", "Update source (HTTPS URL returning {\"version\":…})")}</span><input className={field} type="url" value={system.updateManifestUrl} onChange={(e) => set("updateManifestUrl", e.target.value)} placeholder="https://example.com/server-panel/latest.json" /></label>
+          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("面板名称", "Panel name")}</span><Input className={`w-auto ${field}`} maxLength={40} value={system.panelName} onChange={(e) => set("panelName", e.target.value)} placeholder="Server Panel" /></label>
+          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("对外访问地址", "Public address")}</span><Input className={`w-auto ${field}`} type="url" value={system.publicUrl} onChange={(e) => set("publicUrl", e.target.value)} placeholder="https://panel.example.com" /></label>
+          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("端口映射起始端口", "Port-mapping range start")}</span><Input className={`w-auto ${field}`} type="number" min={1024} max={65535} value={system.portRangeMin || ""} onChange={(e) => set("portRangeMin", Number(e.target.value))} placeholder={String(runtime.portRange?.min ?? 20000)} /></label>
+          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("端口映射结束端口", "Port-mapping range end")}</span><Input className={`w-auto ${field}`} type="number" min={1024} max={65535} value={system.portRangeMax || ""} onChange={(e) => set("portRangeMax", Number(e.target.value))} placeholder={String(runtime.portRange?.max ?? 20999)} /></label>
+          <label className="space-y-1 text-sm md:col-span-2"><span className="text-muted-foreground">{tx("更新源（返回 {\"version\":…} 的 HTTPS 地址）", "Update source (HTTPS URL returning {\"version\":…})")}</span><Input className={`w-auto ${field}`} type="url" value={system.updateManifestUrl} onChange={(e) => set("updateManifestUrl", e.target.value)} placeholder="https://example.com/server-panel/latest.json" /></label>
           <div className="flex flex-wrap gap-2 md:col-span-2">
             <Button disabled={busy !== ""} onClick={() => void act("save", async () => { const r = await systemApi.save(system); setSystem(r.system); setRuntime(r.runtime || {}); toast(tx("已保存", "Saved")); })}>{busy === "save" ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}{tx("保存", "Save")}</Button>
             <Button variant="outline" disabled={busy !== ""} onClick={() => void act("check", async () => setUpdate((await systemApi.check()).result))}>{busy === "check" ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}{tx("检查更新", "Check for updates")}</Button>
@@ -438,7 +439,7 @@ export function SystemSection() {
             link.click();
             URL.revokeObjectURL(link.href);
           })}><Download className="h-4 w-4" />{tx("导出配置", "Export")}</Button>
-          <input ref={fileRef} type="file" accept="application/json,.json" className="hidden" onChange={(event) => {
+          <Input ref={fileRef} type="file" accept="application/json,.json" className="hidden" onChange={(event) => {
             const file = event.target.files?.[0];
             event.target.value = "";
             if (!file) return;
@@ -451,7 +452,7 @@ export function SystemSection() {
             });
           }} />
           <Button variant="outline" disabled={busy !== ""} onClick={() => fileRef.current?.click()}>{busy === "import" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}{tx("导入配置", "Import")}</Button>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={includeSecurity} onChange={(e) => setIncludeSecurity(e.target.checked)} />{tx("同时导入安全策略（注意登录白名单可能把你挡在外面）", "Also import the security policy (an allowlist could lock you out)")}</label>
+          <label className="flex items-center gap-2 text-sm"><Checkbox checked={includeSecurity} onChange={(e) => setIncludeSecurity(e.target.checked)} />{tx("同时导入安全策略（注意登录白名单可能把你挡在外面）", "Also import the security policy (an allowlist could lock you out)")}</label>
         </CardContent>
       </Card>
     </div>
@@ -508,11 +509,11 @@ export function PanelLogCard() {
       </CardHeader>
       <CardContent className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
-          <select className="h-9 rounded-md border bg-background px-2 text-sm" value={level} onChange={(event) => setLevel(event.target.value)} aria-label={tx("级别", "Level")}>
+          <Select className="w-auto h-9 rounded-md border bg-background px-2 text-sm" value={level} onChange={(event) => setLevel(event.target.value)} aria-label={tx("级别", "Level")}>
             <option value="error">{tx("只看错误", "Errors")}</option><option value="warn">{tx("警告及以上", "Warnings and errors")}</option><option value="info">{tx("全部", "All")}</option>
-          </select>
-          <input className="h-9 min-w-0 flex-1 rounded-md border bg-background px-3 text-sm" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tx("搜索文字或请求 ID", "Search text or a request ID")} />
-          <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={follow} onChange={(event) => setFollow(event.target.checked)} />{tx("自动刷新", "Follow")}</label>
+          </Select>
+          <Input className="h-9 min-w-0 flex-1 rounded-md border bg-background px-3 text-sm" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tx("搜索文字或请求 ID", "Search text or a request ID")} />
+          <label className="flex items-center gap-1.5 text-sm"><Checkbox checked={follow} onChange={(event) => setFollow(event.target.checked)} />{tx("自动刷新", "Follow")}</label>
           <Button size="sm" variant="outline" onClick={() => void load()}><RefreshCw className="h-3.5 w-3.5" />{tx("刷新", "Refresh")}</Button>
         </div>
         {error && <p className="text-sm text-destructive">{error}</p>}
@@ -591,7 +592,7 @@ export function PanelReleaseCard() {
         ) : (
           <div className="flex flex-wrap items-center gap-3">
             <Button variant="outline" disabled={waiting || info.pending} onClick={() => void rollback()}><ArchiveRestore className="h-4 w-4" />{tx("回滚到 {to}", "Roll back to {to}", { to: info.previous })}</Button>
-            <label className="flex items-center gap-2 text-xs text-muted-foreground"><input type="checkbox" checked={restoreDb} onChange={(event) => setRestoreDb(event.target.checked)} />{tx("同时恢复升级前的数据库（一般不需要）", "Also restore the database from before the upgrade (rarely needed)")}</label>
+            <label className="flex items-center gap-2 text-xs text-muted-foreground"><Checkbox checked={restoreDb} onChange={(event) => setRestoreDb(event.target.checked)} />{tx("同时恢复升级前的数据库（一般不需要）", "Also restore the database from before the upgrade (rarely needed)")}</label>
           </div>
         )}
       </CardContent>
@@ -701,8 +702,8 @@ export function PanelBackupCard() {
             <p className="text-sm">{tx("备份包含解密全部已保存密码的密钥，下载前必须设置口令加密。恢复时需要这个口令，面板不保存它，请记好。", "The backup holds the key to every stored password, so it is encrypted with a passphrase before download. Restoring needs this passphrase; the panel does not keep it.")}</p>
             <p className="font-mono text-xs text-muted-foreground">{selected}</p>
             <div className="grid gap-3 md:grid-cols-2">
-              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("加密口令（至少 8 位）", "Passphrase (8+ characters)")}</span><input className={field} type="password" autoComplete="new-password" value={passphrase} onChange={(e) => setPassphrase(e.target.value)} /></label>
-              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("再输入一次", "Repeat")}</span><input className={field} type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} /></label>
+              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("加密口令（至少 8 位）", "Passphrase (8+ characters)")}</span><Input className={`w-auto ${field}`} type="password" autoComplete="new-password" value={passphrase} onChange={(e) => setPassphrase(e.target.value)} /></label>
+              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("再输入一次", "Repeat")}</span><Input className={`w-auto ${field}`} type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} /></label>
             </div>
             {(weak || mismatch) && <p className="text-xs text-destructive">{weak ? tx("口令至少 8 位", "At least 8 characters") : tx("两次输入不一致", "The two entries differ")}</p>}
             <div className="flex flex-wrap gap-2">
@@ -789,11 +790,11 @@ export function PanelHTTPSCard() {
           </div>
           {state.certificate.selfSigned && <p className="text-xs text-muted-foreground">{tx("自签名证书首次打开时浏览器会提示“不安全”，核对上面的指纹一致后继续即可；新的 Agent 安装命令会自动带上此证书。要去掉提示，请在下方上传受信任的证书（例如为域名申请的 Let's Encrypt 证书）。", "Browsers warn about a self-signed certificate the first time; continue after checking the fingerprint above. New Agent install commands carry this certificate automatically. Upload a trusted certificate below (e.g. Let's Encrypt for your domain) to remove the warning.")}</p>}
           <div className="space-y-2">
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={state.settings.redirectBrowsers} disabled={busy !== ""} onChange={(e) => {
+            <label className="flex items-center gap-2 text-sm"><Checkbox checked={state.settings.redirectBrowsers} disabled={busy !== ""} onChange={(e) => {
               const redirect = e.target.checked;
               void act("redirect", async () => setState((await httpsApi.save({ redirectBrowsers: redirect })).https));
             }} />{tx("浏览器通过 HTTP 访问时自动跳转到 HTTPS（推荐）", "Redirect browsers from HTTP to HTTPS (recommended)")}</label>
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={state.settings.blockAgentHttp} disabled={busy !== ""} onChange={(e) => {
+            <label className="flex items-center gap-2 text-sm"><Checkbox checked={state.settings.blockAgentHttp} disabled={busy !== ""} onChange={(e) => {
               const block = e.target.checked;
               void act("block", async () => {
                 if (block && state.plainAgents > 0) {
@@ -809,8 +810,8 @@ export function PanelHTTPSCard() {
           <details className="rounded-lg border p-3">
             <summary className="cursor-pointer text-sm font-medium">{tx("使用自己的证书", "Use your own certificate")}</summary>
             <div className="mt-3 grid gap-3 md:grid-cols-2">
-              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("证书（PEM，含中间证书）", "Certificate (PEM, with chain)")}</span><textarea className="h-32 w-full rounded-md border bg-background p-2 font-mono text-xs" value={certificate} onChange={(e) => setCertificate(e.target.value)} placeholder="-----BEGIN CERTIFICATE-----" /></label>
-              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("私钥（PEM）", "Private key (PEM)")}</span><textarea className="h-32 w-full rounded-md border bg-background p-2 font-mono text-xs" value={privateKey} onChange={(e) => setPrivateKey(e.target.value)} placeholder="-----BEGIN PRIVATE KEY-----" autoComplete="off" spellCheck={false} /></label>
+              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("证书（PEM，含中间证书）", "Certificate (PEM, with chain)")}</span><Textarea className="h-32 w-full rounded-md border bg-background p-2 font-mono text-xs" value={certificate} onChange={(e) => setCertificate(e.target.value)} placeholder="-----BEGIN CERTIFICATE-----" /></label>
+              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("私钥（PEM）", "Private key (PEM)")}</span><Textarea className="h-32 w-full rounded-md border bg-background p-2 font-mono text-xs" value={privateKey} onChange={(e) => setPrivateKey(e.target.value)} placeholder="-----BEGIN PRIVATE KEY-----" autoComplete="off" spellCheck={false} /></label>
               <div className="flex flex-wrap gap-2 md:col-span-2">
                 <Button disabled={busy !== "" || !certificate.trim() || !privateKey.trim()} onClick={() => void act("cert", async () => { setState((await httpsApi.setCertificate(certificate, privateKey)).https); setCertificate(""); setPrivateKey(""); toast(tx("证书已生效", "Certificate in use")); })}>{busy === "cert" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}{tx("上传并启用", "Upload and use")}</Button>
                 {state.certificate.source === "custom" && <Button variant="outline" disabled={busy !== ""} onClick={() => void act("clear", async () => {

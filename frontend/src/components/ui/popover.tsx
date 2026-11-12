@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { PlainButton } from "@/components/ui/plain-button";
 
 /** A small anchored panel: closes on an outside click or Escape. Used for the
  * user menu, the AI model picker and other lightweight menus so they share one
@@ -122,7 +123,7 @@ export function MenuItem({
   return href ? (
     <a role="menuitem" href={href} className={classes}>{body}</a>
   ) : (
-    <button role="menuitem" type="button" disabled={disabled} onClick={onSelect} className={classes}>{body}</button>
+    <PlainButton role="menuitem" type="button" disabled={disabled} onClick={onSelect} className={classes}>{body}</PlainButton>
   );
 }
 
@@ -131,5 +132,5 @@ export function MenuSeparator() {
 }
 
 export function MenuLabel({ children }: { children: ReactNode }) {
-  return <p className="px-2.5 pb-1 pt-1.5 text-[11px] font-medium text-muted-foreground">{children}</p>;
+  return <p className="px-2.5 pb-1 pt-1.5 text-micro font-medium text-muted-foreground">{children}</p>;
 }

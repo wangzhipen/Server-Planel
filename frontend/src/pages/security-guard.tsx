@@ -11,6 +11,8 @@ import { useConfirm } from "@/components/confirm-dialog";
 import { formatTimestamp } from "@/lib/formatters";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -110,17 +112,17 @@ export function GuardCard({ hostId, tick, onChanged }: { hostId: string; tick: n
                 </div>
               ) : <p className="text-xs text-muted-foreground">{tx("没有封禁的地址。Web 攻击事件和 SSH 新地址登录事件里也可以一键封禁。", "Nothing blocked. Web attack and new-address login events also offer a one-click block.")}</p>}
               <div className="flex flex-wrap gap-2">
-                <input value={ip} onChange={(event) => setIp(event.target.value)} placeholder={tx("IP 或网段，如 203.0.113.7", "IP or range, e.g. 203.0.113.7")} className="h-9 min-w-0 flex-1 rounded-lg border bg-background px-3 font-mono text-sm" aria-label={tx("要封禁的地址", "Address to block")} />
-                <select value={ports} onChange={(event) => setPorts(event.target.value)} className="h-9 rounded-lg border bg-background px-2 text-sm" aria-label={tx("范围", "Scope")}>
+                <Input value={ip} onChange={(event) => setIp(event.target.value)} placeholder={tx("IP 或网段，如 203.0.113.7", "IP or range, e.g. 203.0.113.7")} className="h-9 min-w-0 flex-1 rounded-lg border bg-background px-3 font-mono text-sm" aria-label={tx("要封禁的地址", "Address to block")} />
+                <Select value={ports} onChange={(event) => setPorts(event.target.value)} className="w-auto h-9 rounded-lg border bg-background px-2 text-sm" aria-label={tx("范围", "Scope")}>
                   <option value="all">{tx("全部端口", "All ports")}</option>
                   <option value="web">{tx("仅网站 80/443", "Web 80/443 only")}</option>
-                </select>
-                <select value={hours} onChange={(event) => setHours(event.target.value)} className="h-9 rounded-lg border bg-background px-2 text-sm" aria-label={tx("时长", "Duration")}>
+                </Select>
+                <Select value={hours} onChange={(event) => setHours(event.target.value)} className="w-auto h-9 rounded-lg border bg-background px-2 text-sm" aria-label={tx("时长", "Duration")}>
                   <option value="1">{tx("1 小时", "1 hour")}</option>
                   <option value="24">{tx("24 小时", "24 hours")}</option>
                   <option value="168">{tx("7 天", "7 days")}</option>
                   <option value="0">{tx("永久", "Permanent")}</option>
-                </select>
+                </Select>
                 <Button size="sm" className="h-9" disabled={!ip.trim() || Boolean(busy) || !data.iptables} onClick={() => void block()}>{busy === "block" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Ban className="h-3.5 w-3.5" />}{tx("封禁", "Block")}</Button>
               </div>
             </div>
@@ -139,11 +141,11 @@ export function GuardCard({ hostId, tick, onChanged }: { hostId: string; tick: n
                 </div>
               ) : <p className="text-xs text-muted-foreground">{tx("没有被面板关闭的端口。没开防火墙的主机也可以在这里关闭不该对外的端口（如 Redis、Memcached、MySQL）。", "No ports closed by the panel. Hosts without a firewall can close ports that should not be public here (Redis, Memcached, MySQL …).")}</p>}
               <div className="flex flex-wrap gap-2">
-                <input value={port} onChange={(event) => setPort(event.target.value.replace(/\D/g, "").slice(0, 5))} placeholder={tx("端口", "Port")} inputMode="numeric" className="h-9 w-28 rounded-lg border bg-background px-3 font-mono text-sm" aria-label={tx("端口", "Port")} />
-                <select value={proto} onChange={(event) => setProto(event.target.value)} className="h-9 rounded-lg border bg-background px-2 text-sm" aria-label={tx("协议", "Protocol")}>
+                <Input value={port} onChange={(event) => setPort(event.target.value.replace(/\D/g, "").slice(0, 5))} placeholder={tx("端口", "Port")} inputMode="numeric" className="h-9 w-28 rounded-lg border bg-background px-3 font-mono text-sm" aria-label={tx("端口", "Port")} />
+                <Select value={proto} onChange={(event) => setProto(event.target.value)} className="w-auto h-9 rounded-lg border bg-background px-2 text-sm" aria-label={tx("协议", "Protocol")}>
                   <option value="tcp">TCP</option>
                   <option value="udp">UDP</option>
-                </select>
+                </Select>
                 <Button size="sm" variant="outline" className="h-9" disabled={!port || Boolean(busy) || !data.iptables} onClick={() => void close()}>{busy === "close" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Lock className="h-3.5 w-3.5" />}{tx("关闭端口", "Close port")}</Button>
               </div>
             </div>

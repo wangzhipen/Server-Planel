@@ -43,6 +43,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { PlainButton } from "@/components/ui/plain-button";
 
 export function PluginsPage() {
   const { t, tx } = useI18n();
@@ -189,7 +190,7 @@ export function PluginsPage() {
               </div>
             ) : plugins.data?.plugins.length ? (
               plugins.data.plugins.map((item) => (
-                <button
+                <PlainButton
                   type="button"
                   key={item.id}
                   onClick={() => setSelectedId(item.id)}
@@ -206,7 +207,7 @@ export function PluginsPage() {
                     </div>
                     <StatusBadge status={item.status} t={t} />
                   </div>
-                </button>
+                </PlainButton>
               ))
             ) : (
               <p className="py-10 text-center text-sm text-muted-foreground">

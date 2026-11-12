@@ -48,6 +48,9 @@ import { errorMessage, responseError } from "@/errors";
 import { hasCapability } from "@/api/capabilities";
 import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
 import { copyText as copyToClipboard } from "@/lib/clipboard";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
 
 function statusVariant(status?: string) {
   if (status === "active" || status === "running") return "success" as const;
@@ -319,11 +322,11 @@ export function ServicesPage({
   return (
     <div className="space-y-4">
       {!locked && (
-        <select
+        <Select
           aria-label={t("common.selectHost")}
           value={activeHostId}
           onChange={(event) => setSelectedHostId(event.target.value)}
-          className="h-9 rounded-lg border bg-background px-3 text-sm"
+          className="w-auto h-9 rounded-lg border bg-background px-3 text-sm"
         >
           <option value="">{t("common.selectHost")}</option>
           {hosts.data?.hosts.map((host) => (
@@ -331,7 +334,7 @@ export function ServicesPage({
               {host.name || host.address}
             </option>
           ))}
-        </select>
+        </Select>
       )}
       {!effectiveHostReady && (
         <HostAvailabilityNotice state={availabilityState} message={effectiveHostReadyMessage} />
@@ -341,7 +344,7 @@ export function ServicesPage({
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative min-w-40 flex-1 sm:max-w-xs">
               <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-              <input
+              <Input
                 aria-label={localize("搜索服务", "Search services")}
                 value={serviceQuery}
                 onChange={(event) => setServiceQuery(event.target.value)}
@@ -356,7 +359,7 @@ export function ServicesPage({
                 ["stopped", localize("未运行", "Stopped"), serviceList.length - runningCount - failedCount],
                 ["failed", localize("失败", "Failed"), failedCount],
               ] as const).map(([value, label, count]) => (
-                <button
+                <PlainButton
                   key={value}
                   type="button"
                   role="tab"
@@ -365,7 +368,7 @@ export function ServicesPage({
                   className={`shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 ${serviceFilter === value ? "bg-primary/10 font-medium text-primary" : "text-muted-foreground hover:text-foreground"}`}
                 >
                   {label} <span className="num">{count}</span>
-                </button>
+                </PlainButton>
               ))}
             </div>
             {isAdmin && linuxHost && (
@@ -445,7 +448,7 @@ export function ServicesPage({
                         </Button>
                       )}
                       {(service.canReload || service.canEnable || service.canDisable) && (
-                        <select
+                        <Select
                           aria-label={localize("更多操作：{name}", "More actions: {name}", { name })}
                           value=""
                           disabled={busy}
@@ -456,7 +459,7 @@ export function ServicesPage({
                           {running && service.canReload && <option value="reload">{localize("重新加载配置", "Reload config")}</option>}
                           {service.canEnable && <option value="enable">{localize("开机自启", "Start on boot")}</option>}
                           {service.canDisable && <option value="disable">{localize("取消开机自启", "Don't start on boot")}</option>}
-                        </select>
+                        </Select>
                       )}
                     </div>
                   </li>
@@ -495,7 +498,7 @@ export function ServicesPage({
           <div className="mt-5 flex flex-wrap items-center gap-2">
             <div className="relative min-w-48 flex-1">
               <Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
-              <input
+              <Input
                 aria-label={t("common.search")}
                 value={logQuery}
                 onChange={(event) => setLogQuery(event.target.value)}

@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { cn } from "@/lib/utils";
 import { operationResponseSucceeded } from "./operations-pages";
 import { TIMEOUT_EXIT, runStats, type CronRun, type CronTask, type Scope } from "./cron-schedule";
+import { Checkbox } from "@/components/ui/checkbox";
 
 /* Run history of one cron task, and copying a task to other hosts. */
 
@@ -55,7 +56,7 @@ export function CronHistory({ hostId, scope, name }: { hostId: string; scope: Sc
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
-        {figures.map(([label, value, tone]) => <div key={label} className="rounded-lg border p-2"><p className="text-[11px] text-muted-foreground">{label}</p><p className={cn("text-sm font-semibold tabular-nums", tone)}>{value}</p></div>)}
+        {figures.map(([label, value, tone]) => <div key={label} className="rounded-lg border p-2"><p className="text-micro text-muted-foreground">{label}</p><p className={cn("text-sm font-semibold tabular-nums", tone)}>{value}</p></div>)}
       </div>
       <div className="flex h-28 items-end gap-px rounded-lg border bg-muted/20 p-2" role="img" aria-label={tx("最近执行的耗时", "Duration of recent runs")}>
         {recent.map((run, index) => {
@@ -125,12 +126,12 @@ export function CopyTaskDialog({ hosts, currentHostId, task, scope, onClose }: {
         <div className="space-y-3 text-sm">
           {targets.length ? (
             <div className="max-h-64 space-y-1 overflow-y-auto rounded-lg border p-2">
-              <label className="flex items-center gap-2 border-b pb-1 text-xs text-muted-foreground"><input type="checkbox" disabled={running} checked={chosen.length === targets.length} onChange={(event) => setChosen(event.target.checked ? targets.map((host) => host.id) : [])} />{tx("全选（其他 Linux 主机）", "All other Linux hosts")}</label>
+              <label className="flex items-center gap-2 border-b pb-1 text-xs text-muted-foreground"><Checkbox disabled={running} checked={chosen.length === targets.length} onChange={(event) => setChosen(event.target.checked ? targets.map((host) => host.id) : [])} />{tx("全选（其他 Linux 主机）", "All other Linux hosts")}</label>
               {targets.map((host) => {
                 const item = state[host.id];
                 return (
                   <label key={host.id} className="flex items-center gap-2">
-                    <input type="checkbox" checked={chosen.includes(host.id)} disabled={running} onChange={() => setChosen((current) => (current.includes(host.id) ? current.filter((id) => id !== host.id) : [...current, host.id]))} />
+                    <Checkbox checked={chosen.includes(host.id)} disabled={running} onChange={() => setChosen((current) => (current.includes(host.id) ? current.filter((id) => id !== host.id) : [...current, host.id]))} />
                     <span className="min-w-0 flex-1 truncate">{host.name || host.address}</span>
                     {item?.status === "running" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                     {item?.status === "ok" && <CheckCircle2 className="h-3.5 w-3.5 text-success" />}
@@ -140,7 +141,7 @@ export function CopyTaskDialog({ hosts, currentHostId, task, scope, onClose }: {
               })}
             </div>
           ) : <p className="text-muted-foreground">{tx("没有其他 Linux 主机", "No other Linux hosts")}</p>}
-          <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={disabled} disabled={running} onChange={(event) => setDisabled(event.target.checked)} />{tx("下发后先停用，确认无误再启用", "Copy it disabled, enable it after checking")}</label>
+          <label className="flex items-center gap-2 text-xs"><Checkbox checked={disabled} disabled={running} onChange={(event) => setDisabled(event.target.checked)} />{tx("下发后先停用，确认无误再启用", "Copy it disabled, enable it after checking")}</label>
           <div className="flex justify-end gap-2">
             <Button variant="outline" disabled={running} onClick={onClose}>{t("common.close")}</Button>
             <Button disabled={running || !chosen.length} onClick={() => void run()}>{running && <Loader2 className="h-4 w-4 animate-spin" />}{tx("下发到 {n} 台主机", "Copy to {n} hosts", { n: chosen.length })}</Button>

@@ -31,6 +31,7 @@ import {
   type SortValue,
   type TablePrefs,
 } from "@/lib/data-table";
+import { PlainButton } from "@/components/ui/plain-button";
 
 export type DataColumn<T> = {
   key: string;
@@ -308,7 +309,7 @@ export function DataTable<T>({
               aria-label={searchPlaceholder || tx("搜索", "Search")}
               className="border-input bg-card pl-9 pr-8"
             />
-            {query && <button type="button" aria-label={tx("清除搜索", "Clear search")} className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground" onClick={() => setQuery("")}><X className="h-3.5 w-3.5" /></button>}
+            {query && <PlainButton type="button" aria-label={tx("清除搜索", "Clear search")} className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground" onClick={() => setQuery("")}><X className="h-3.5 w-3.5" /></PlainButton>}
           </label>
         )}
         <div className="ml-auto flex flex-wrap items-center gap-2">
@@ -331,7 +332,7 @@ export function DataTable<T>({
                   </label>
                 );
               })}
-              <button type="button" className="mt-1 w-full rounded-md px-2 py-1.5 text-left text-xs text-muted-foreground hover:bg-accent hover:text-foreground" onClick={() => update(() => fallback)}>{tx("恢复默认列、宽度和排序", "Reset columns, widths and sort")}</button>
+              <PlainButton type="button" className="mt-1 w-full rounded-md px-2 py-1.5 text-left text-xs text-muted-foreground hover:bg-accent hover:text-foreground" onClick={() => update(() => fallback)}>{tx("恢复默认列、宽度和排序", "Reset columns, widths and sort")}</PlainButton>
             </Popover>
           )}
           {exportName !== undefined && (
@@ -345,7 +346,7 @@ export function DataTable<T>({
       {bulkActions && selectedRows.length > 0 && (
         <div role="region" aria-label={tx("批量操作", "Batch actions")} className="flex flex-wrap items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
           <span className="font-medium">{tx("已选 {count} 项", "{count} selected", { count: selectedRows.length })}</span>
-          {selectedRows.length < sorted.length && <button type="button" className="text-xs text-primary hover:underline" onClick={() => setSelected(new Set(sorted.map(rowKey)))}>{tx("选择全部 {count} 项", "Select all {count}", { count: sorted.length })}</button>}
+          {selectedRows.length < sorted.length && <PlainButton type="button" className="text-xs text-primary hover:underline" onClick={() => setSelected(new Set(sorted.map(rowKey)))}>{tx("选择全部 {count} 项", "Select all {count}", { count: sorted.length })}</PlainButton>}
           <div className="ml-auto flex flex-wrap items-center gap-2">
             {bulkActions(selectedRows, clear)}
             <Button type="button" size="sm" variant="ghost" onClick={clear}>{tx("取消选择", "Clear")}</Button>
@@ -357,7 +358,7 @@ export function DataTable<T>({
         {sorted.length === 0 ? (
           <div className="rounded-lg border border-dashed py-8 text-center text-sm text-muted-foreground">
             {tx("没有符合条件的结果", "No matching rows")}
-            {(query || filtering) && <button type="button" className="ml-2 text-primary hover:underline" onClick={clearFilters}>{tx("清除筛选和搜索", "Clear filters and search")}</button>}
+            {(query || filtering) && <PlainButton type="button" className="ml-2 text-primary hover:underline" onClick={clearFilters}>{tx("清除筛选和搜索", "Clear filters and search")}</PlainButton>}
           </div>
         ) : (
           <Table wrapper={windowed ? {
@@ -389,10 +390,10 @@ export function DataTable<T>({
                       aria-sort={direction ? (direction === "asc" ? "ascending" : "descending") : undefined}
                     >
                       {sortable ? (
-                        <button type="button" className={cn("inline-flex max-w-full items-center gap-1 hover:text-foreground", direction && "text-foreground")} onClick={() => update((current) => ({ ...current, sort: nextSort(current.sort, column.key) }))}>
+                        <PlainButton type="button" className={cn("inline-flex max-w-full items-center gap-1 hover:text-foreground", direction && "text-foreground")} onClick={() => update((current) => ({ ...current, sort: nextSort(current.sort, column.key) }))}>
                           <span className="truncate">{column.header}</span>
                           {direction === "asc" ? <ArrowUp className="h-3 w-3 shrink-0" /> : direction === "desc" ? <ArrowDown className="h-3 w-3 shrink-0" /> : <ArrowUpDown className="h-3 w-3 shrink-0 opacity-40" />}
-                        </button>
+                        </PlainButton>
                       ) : <span className="truncate">{column.header}</span>}
                       <span
                         role="separator"

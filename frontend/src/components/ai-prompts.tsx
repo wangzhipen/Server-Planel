@@ -9,6 +9,10 @@ import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Textarea } from "@/components/ui/textarea";
 
 /* Saved prompts for the assistant: the user's own and shared ones kept by
    administrators. Typing "/" in the composer lists them; {{names}} in a
@@ -53,14 +57,14 @@ export function PromptMenu({ prompts, active, onPick, onManage, below }: { promp
     <div role="listbox" aria-label={tx("提示词", "Prompts")} className={cn("absolute left-0 right-0 z-20 max-h-72 overflow-y-auto rounded-xl border bg-popover text-popover-foreground shadow-elev2", below ? "top-full mt-2" : "bottom-full mb-2")}>
       {prompts.length === 0 && <p className="px-3 py-2.5 text-xs text-muted-foreground">{tx("没有匹配的提示词", "No matching prompt")}</p>}
       {prompts.map((prompt, index) => (
-        <button key={prompt.id} type="button" role="option" aria-selected={index === active} onMouseDown={(event) => event.preventDefault()} onClick={() => onPick(prompt)} className={cn("flex w-full items-start gap-2 px-3 py-2 text-left text-sm", index === active ? "bg-primary/10" : "hover:bg-muted")}>
+        <PlainButton key={prompt.id} type="button" role="option" aria-selected={index === active} onMouseDown={(event) => event.preventDefault()} onClick={() => onPick(prompt)} className={cn("flex w-full items-start gap-2 px-3 py-2 text-left text-sm", index === active ? "bg-primary/10" : "hover:bg-muted")}>
           <span className="min-w-0 flex-1">
             <span className="flex items-center gap-1.5 font-medium">{prompt.shared && <Users className="h-3 w-3 text-muted-foreground" aria-label={tx("共享", "Shared")} />}{prompt.title}</span>
             <span className="block truncate text-xs text-muted-foreground">{prompt.body}</span>
           </span>
-        </button>
+        </PlainButton>
       ))}
-      <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={onManage} className="flex w-full items-center gap-1.5 border-t px-3 py-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"><BookMarked className="h-3.5 w-3.5" />{tx("管理提示词库", "Manage prompts")}<span className="ml-auto">{tx("↑↓ 选择 · Enter 使用 · Esc 关闭", "↑↓ choose · Enter use · Esc close")}</span></button>
+      <PlainButton type="button" onMouseDown={(event) => event.preventDefault()} onClick={onManage} className="flex w-full items-center gap-1.5 border-t px-3 py-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"><BookMarked className="h-3.5 w-3.5" />{tx("管理提示词库", "Manage prompts")}<span className="ml-auto">{tx("↑↓ 选择 · Enter 使用 · Esc 关闭", "↑↓ choose · Enter use · Esc close")}</span></PlainButton>
     </div>
   );
 }
@@ -81,7 +85,7 @@ export function PromptFillDialog({ prompt, onDone, onClose }: { prompt: SavedPro
           {prompt.variables.map((name, index) => (
             <label key={name} className="block space-y-1 text-sm">
               <span className="text-muted-foreground">{name}</span>
-              <input autoFocus={index === 0} value={values[name] || ""} onChange={(event) => setValues((current) => ({ ...current, [name]: event.target.value }))} className="h-9 w-full rounded-md border bg-background px-3 text-sm" />
+              <Input autoFocus={index === 0} value={values[name] || ""} onChange={(event) => setValues((current) => ({ ...current, [name]: event.target.value }))} className="h-9 w-full rounded-md border bg-background px-3 text-sm" />
             </label>
           ))}
           <div className="flex justify-end gap-2">
@@ -136,9 +140,9 @@ export function PromptLibraryDialog({ open, onOpenChange, isAdmin, initialBody, 
         </DialogHeader>
         {draft ? (
           <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void save(); }}>
-            <input autoFocus value={draft.title} maxLength={80} onChange={(event) => setDraft({ ...draft, title: event.target.value })} placeholder={tx("标题", "Title")} className="h-9 w-full rounded-md border bg-background px-3 text-sm" />
-            <textarea value={draft.body} maxLength={8000} rows={8} onChange={(event) => setDraft({ ...draft, body: event.target.value })} placeholder={tx("提示词内容", "Prompt text")} className="w-full rounded-md border bg-background px-3 py-2 text-sm" />
-            {isAdmin && !draft.id && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={draft.shared} onChange={(event) => setDraft({ ...draft, shared: event.target.checked })} />{tx("共享给所有用户", "Share with every user")}</label>}
+            <Input autoFocus value={draft.title} maxLength={80} onChange={(event) => setDraft({ ...draft, title: event.target.value })} placeholder={tx("标题", "Title")} className="h-9 w-full rounded-md border bg-background px-3 text-sm" />
+            <Textarea value={draft.body} maxLength={8000} rows={8} onChange={(event) => setDraft({ ...draft, body: event.target.value })} placeholder={tx("提示词内容", "Prompt text")} className="w-full rounded-md border bg-background px-3 py-2 text-sm" />
+            {isAdmin && !draft.id && <label className="flex items-center gap-2 text-sm"><Checkbox checked={draft.shared} onChange={(event) => setDraft({ ...draft, shared: event.target.checked })} />{tx("共享给所有用户", "Share with every user")}</label>}
             <div className="flex justify-end gap-2">
               <Button type="button" variant="outline" onClick={() => setDraft(null)}>{tx("取消", "Cancel")}</Button>
               <Button type="submit" disabled={saving || !draft.title.trim() || !draft.body.trim()}>{saving && <Loader2 className="h-4 w-4 animate-spin" />}{tx("保存", "Save")}</Button>
@@ -157,10 +161,10 @@ export function PromptLibraryDialog({ open, onOpenChange, isAdmin, initialBody, 
                 const editable = !prompt.shared || isAdmin;
                 return (
                   <div key={prompt.id} className="flex items-start gap-2 px-3 py-2">
-                    <button type="button" className="min-w-0 flex-1 text-left" onClick={() => onUse(prompt)}>
-                      <span className="flex items-center gap-1.5 text-sm font-medium">{prompt.shared && <Users className="h-3 w-3 text-muted-foreground" />}{prompt.title}{prompt.uses > 0 && <span className="text-[11px] font-normal text-muted-foreground">{tx("用过 {n} 次", "used {n}×", { n: prompt.uses })}</span>}</span>
+                    <PlainButton type="button" className="min-w-0 flex-1 text-left" onClick={() => onUse(prompt)}>
+                      <span className="flex items-center gap-1.5 text-sm font-medium">{prompt.shared && <Users className="h-3 w-3 text-muted-foreground" />}{prompt.title}{prompt.uses > 0 && <span className="text-micro font-normal text-muted-foreground">{tx("用过 {n} 次", "used {n}×", { n: prompt.uses })}</span>}</span>
                       <span className="line-clamp-2 text-xs text-muted-foreground">{prompt.body}</span>
-                    </button>
+                    </PlainButton>
                     {editable && <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={tx("编辑", "Edit")} onClick={() => setDraft({ id: prompt.id, title: prompt.title, body: prompt.body, shared: prompt.shared })}><Pencil className="h-3.5 w-3.5" /></Button>}
                     {editable && <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={tx("删除", "Delete")} onClick={() => void remove(prompt)}><Trash2 className="h-3.5 w-3.5" /></Button>}
                   </div>

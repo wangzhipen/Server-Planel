@@ -13,6 +13,8 @@ import { useConfirm } from "@/components/confirm-dialog";
 import { formatBytes, formatTimestamp } from "@/lib/formatters";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Slider } from "@/components/ui/slider";
 
 /* Remote desktop recordings: what an RDP session showed, kept by the panel
    while recording is on, listed and replayed here (administrators). */
@@ -91,8 +93,8 @@ function DesktopRecordingsDialog({ hostId, onClose }: { hostId?: string; onClose
         </DialogHeader>
         <DialogBody className="space-y-3 text-sm">
           <div className="flex flex-wrap items-center gap-3">
-            <label className="flex items-center gap-2"><input type="checkbox" disabled={busy || !list.data} checked={Boolean(list.data?.enabled)} onChange={(event) => void toggle(event.target.checked)} />{tx("录制新的远程桌面会话", "Record new desktop sessions")}</label>
-            {hostId ? <label className="flex items-center gap-2 text-muted-foreground"><input type="checkbox" checked={allHosts} onChange={(event) => setAllHosts(event.target.checked)} />{tx("全部主机", "All hosts")}</label> : null}
+            <label className="flex items-center gap-2"><Checkbox disabled={busy || !list.data} checked={Boolean(list.data?.enabled)} onChange={(event) => void toggle(event.target.checked)} />{tx("录制新的远程桌面会话", "Record new desktop sessions")}</label>
+            {hostId ? <label className="flex items-center gap-2 text-muted-foreground"><Checkbox checked={allHosts} onChange={(event) => setAllHosts(event.target.checked)} />{tx("全部主机", "All hosts")}</label> : null}
           </div>
           {playing && <RecordingPlayer key={playing.id} recording={playing} />}
           {list.error && !list.data ? <ErrorNotice error={list.error} onRetry={list.reload} compact />
@@ -166,7 +168,7 @@ function RecordingPlayer({ recording }: { recording: DesktopRecording }) {
         <div className="flex items-center gap-2 px-1 text-xs text-white/80">
           <Button size="sm" variant="secondary" className="h-7 w-7 p-0" aria-label={playingNow ? tx("暂停", "Pause") : tx("播放", "Play")} onClick={() => (playingNow ? player.current?.pause() : player.current?.play())}>{playingNow ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}</Button>
           <span className="num w-12 text-right">{clock(position)}</span>
-          <input type="range" className="flex-1" min={0} max={Math.max(duration, 1)} value={Math.min(position, duration)} aria-label={tx("进度", "Position")} onChange={(event) => player.current?.seek(Number(event.target.value))} />
+          <Slider className="flex-1" min={0} max={Math.max(duration, 1)} value={Math.min(position, duration)} aria-label={tx("进度", "Position")} onChange={(event) => player.current?.seek(Number(event.target.value))} />
           <span className="num w-12">{clock(duration)}</span>
         </div>
       )}

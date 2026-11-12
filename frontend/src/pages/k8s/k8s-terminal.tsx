@@ -7,6 +7,7 @@ import { Bug, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { localize } from "@/i18n";
 import type { K8sCluster } from "./k8s-format";
+import { Select } from "@/components/ui/select";
 
 function terminalURL(clusterId: string, params: Record<string, string>) {
   const scheme = window.location.protocol === "https:" ? "wss:" : "ws:";
@@ -75,9 +76,9 @@ export function K8sTerminal({ cluster, namespace, pod, containers, canDebug }: {
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2 text-xs">
         {containers.length > 1 && (
-          <select className="h-8 rounded-md border bg-background px-2 text-xs" value={container} onChange={(event) => setContainer(event.target.value)} aria-label={localize("容器", "Container")}>
+          <Select className="w-auto h-8 rounded-md border bg-background px-2 text-xs" value={container} onChange={(event) => setContainer(event.target.value)} aria-label={localize("容器", "Container")}>
             {containers.map((name) => <option key={name} value={name}>{name}</option>)}
-          </select>
+          </Select>
         )}
         <span className="text-muted-foreground">{debug ? localize("临时调试容器（共享目标容器的进程，可以看到它的文件：/proc/1/root）", "Debug container (shares the target's processes; its files are under /proc/1/root)") : localize("容器内的 shell", "Shell in the container")}</span>
         <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setSession((n) => n + 1)}><RefreshCw className="h-4 w-4" />{localize("重新连接", "Reconnect")}</Button>

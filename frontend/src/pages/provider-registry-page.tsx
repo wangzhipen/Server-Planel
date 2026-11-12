@@ -40,6 +40,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 
 interface ProviderForm {
   name: string;
@@ -169,7 +172,7 @@ function ProviderFormCard({
         <form className="grid gap-4 md:grid-cols-2" onSubmit={onSubmit}>
           <label className="space-y-1 text-sm">
             <span>{t("provider.name")}</span>
-            <input
+            <Input
               required
               value={form.name}
               onChange={(event) => onChange({ name: event.target.value })}
@@ -179,7 +182,7 @@ function ProviderFormCard({
           </label>
           <label className="space-y-1 text-sm">
             <span>{t("provider.kind")}</span>
-            <select
+            <Select
               value={form.kind}
               onChange={(event) => onChange({ kind: event.target.value })}
               className="h-10 w-full rounded-md border bg-background px-3"
@@ -187,11 +190,11 @@ function ProviderFormCard({
               <option value="openai">OpenAI Compatible</option>
               <option value="dashscope">DashScope</option>
               <option value="custom">{t("provider.custom")}</option>
-            </select>
+            </Select>
           </label>
           <label className="space-y-1 text-sm md:col-span-2">
             <span>{t("provider.baseUrl")}</span>
-            <input
+            <Input
               required
               type="url"
               value={form.baseUrl}
@@ -203,7 +206,7 @@ function ProviderFormCard({
           </label>
           <label className="space-y-1 text-sm">
             <span>{t("provider.model")}</span>
-            <input
+            <Input
               required
               value={form.model}
               onChange={(event) => onChange({ model: event.target.value })}
@@ -213,7 +216,7 @@ function ProviderFormCard({
           </label>
           <label className="space-y-1 text-sm">
             <span>{t("provider.credential")}</span>
-            <input
+            <Input
               type="password"
               value={form.apiKey}
               onChange={(event) => onChange({ apiKey: event.target.value })}
@@ -231,8 +234,7 @@ function ProviderFormCard({
             </span>
           </label>
           <label className="flex items-center gap-3 text-sm md:col-span-2">
-            <input
-              type="checkbox"
+            <Checkbox
               checked={form.enabled}
               onChange={(event) => onChange({ enabled: event.target.checked })}
               className="h-4 w-4 rounded border"

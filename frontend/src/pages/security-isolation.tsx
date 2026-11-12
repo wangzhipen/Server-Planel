@@ -12,6 +12,8 @@ import { formatTimestamp } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 
 /* Host isolation: cut a host off the network except for the panel while a
    compromise is investigated, and lift it again. */
@@ -103,16 +105,16 @@ export function IsolationCard({ hostId, hostName, onChanged }: { hostId: string;
           <DialogBody className="space-y-3 text-sm">
             <label className="block space-y-1">
               <span className="text-xs text-muted-foreground">{tx("额外保留的 IPv4 地址（如你自己的出口 IP，可选，最多 10 个）", "Extra IPv4 addresses to keep (your own, for example; optional, up to 10)")}</span>
-              <textarea value={keepText} onChange={(event) => setKeepText(event.target.value)} rows={2} className="w-full rounded-lg border bg-background px-3 py-2 font-mono text-sm" placeholder="203.0.113.10" />
+              <Textarea value={keepText} onChange={(event) => setKeepText(event.target.value)} rows={2} className="w-full rounded-lg border bg-background px-3 py-2 font-mono text-sm" placeholder="203.0.113.10" />
               {invalid.length ? <span className="text-xs text-destructive">{tx("无效：{v}", "Invalid: {v}", { v: invalid.join(", ") })}</span> : null}
             </label>
             <label className="block space-y-1">
               <span className="text-xs text-muted-foreground">{tx("原因（记入审计）", "Reason (goes to the audit log)")}</span>
-              <input value={note} onChange={(event) => setNote(event.target.value)} maxLength={300} className="h-9 w-full rounded-lg border bg-background px-3" />
+              <Input value={note} onChange={(event) => setNote(event.target.value)} maxLength={300} className="h-9 w-full rounded-lg border bg-background px-3" />
             </label>
             <label className="block space-y-1">
               <span className="text-xs text-muted-foreground">{tx("输入主机名 {n} 确认", "Type the host name {n} to confirm", { n: name })}</span>
-              <input value={typed} onChange={(event) => setTyped(event.target.value)} className="h-9 w-full rounded-lg border bg-background px-3" autoComplete="off" />
+              <Input value={typed} onChange={(event) => setTyped(event.target.value)} className="h-9 w-full rounded-lg border bg-background px-3" autoComplete="off" />
             </label>
           </DialogBody>
           <DialogFooter>

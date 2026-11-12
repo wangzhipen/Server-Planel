@@ -14,6 +14,10 @@ import { bilingualText } from "@/pages/task-format";
 import { useI18n } from "@/i18n";
 import { askAI, askPrompts } from "@/lib/ask-ai";
 import { cn } from "@/lib/utils";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
 
 type Tx = (zh: string, en: string, values?: Record<string, string | number>) => string;
 type HostOption = { id: string; name?: string; address?: string };
@@ -121,9 +125,9 @@ export function RemedyPanel({ event, isAdmin, hosts, hostName, onNavigate, onCha
         <p className="text-xs text-muted-foreground">{tx("AI 判断", "AI verdict")}</p>
         {analysis ? <>
           <p className="text-sm">{analysis.summary || tx("（分析没有给出一句话结论）", "(no one-line verdict)")}</p>
-          <button type="button" className="flex items-center gap-1 text-xs text-primary hover:underline" onClick={() => setShowAnalysis((value) => !value)} aria-expanded={showAnalysis}>
+          <PlainButton type="button" className="flex items-center gap-1 text-xs text-primary hover:underline" onClick={() => setShowAnalysis((value) => !value)} aria-expanded={showAnalysis}>
             <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", showAnalysis && "rotate-180")} />{showAnalysis ? tx("收起分析过程", "Hide the analysis") : tx("查看证据和分析过程", "Show evidence and analysis")}
-          </button>
+          </PlainButton>
           {showAnalysis && <pre className="max-h-80 overflow-y-auto whitespace-pre-wrap break-words rounded bg-muted/40 p-2 font-sans text-xs leading-relaxed">{analysis.content}</pre>}
         </> : (
           <div className="flex flex-wrap items-center gap-2">
@@ -198,10 +202,10 @@ function RemediateDialog({ runbook, event, hosts, hostName, defaultHost, onClose
         </DialogHeader>
         <DialogBody className="space-y-3">
           <label className="flex flex-wrap items-center gap-2 text-sm">{tx("在哪台主机上执行", "Run on")}
-            <select className="h-9 min-w-48 rounded-md border bg-background px-2 text-sm" value={hostId} onChange={(event) => { setHostId(event.target.value); setApproved(false); }}>
+            <Select className="h-9 min-w-48 rounded-md border bg-background px-2 text-sm" value={hostId} onChange={(event) => { setHostId(event.target.value); setApproved(false); }}>
               <option value="">{tx("选择主机", "Pick a host")}</option>
               {choices.map((host) => <option key={host.id} value={host.id}>{host.name || host.address || host.id}{own.has(host.id) ? tx("（告警主机）", " (alerting)") : ""}</option>)}
-            </select>
+            </Select>
           </label>
           <ol className="max-h-[45vh] space-y-2 overflow-y-auto">
             {runbook.steps.map((step, index) => (
@@ -214,7 +218,7 @@ function RemediateDialog({ runbook, event, hosts, hostName, defaultHost, onClose
             ))}
           </ol>
           <p className="rounded-md bg-warning/10 px-3 py-2 text-xs">{tx("这些命令会以 root 身份依次执行；任一步失败，已执行的步骤会按相反顺序回滚。执行完后面板会在 10 分钟内确认告警是否恢复，恢复了就把这次处置记进知识库。", "These commands run in order as root; if a step fails, the steps already run are rolled back in reverse. Afterwards the panel checks for up to 10 minutes that the alert clears, and records the fix in the knowledge base if it does.")}</p>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={approved} disabled={!hostId} onChange={(event) => setApproved(event.target.checked)} />{tx("我已核对以上 {n} 个步骤，在 {host} 上执行", "I reviewed these {n} steps; run them on {host}", { n: runbook.steps.length, host: hostId ? hostName(hostId) : "…" })}</label>
+          <label className="flex items-center gap-2 text-sm"><Checkbox checked={approved} disabled={!hostId} onChange={(event) => setApproved(event.target.checked)} />{tx("我已核对以上 {n} 个步骤，在 {host} 上执行", "I reviewed these {n} steps; run them on {host}", { n: runbook.steps.length, host: hostId ? hostName(hostId) : "…" })}</label>
         </DialogBody>
         <DialogFooter>
           <Button variant="outline" onClick={onClose} disabled={busy}>{tx("取消", "Cancel")}</Button>
@@ -313,7 +317,7 @@ export function HostMaintenance({ hostId }: { hostId: string }) {
           <div className="flex flex-wrap gap-2">{durations.map((value) => (
             <Button key={value} size="sm" variant={minutes === value ? "default" : "outline"} onClick={() => setMinutes(value)}>{value < 60 ? tx("{n} 分钟", "{n} min", { n: value }) : tx("{n} 小时", "{n} h", { n: value / 60 })}</Button>
           ))}</div>
-          <input className="h-10 w-full rounded-md border bg-background px-3 text-sm" maxLength={60} value={note} onChange={(event) => setNote(event.target.value)} placeholder={tx("做什么（可选），例如：升级内核", "What for (optional), e.g. kernel upgrade")} />
+          <Input className="h-10 w-full rounded-md border bg-background px-3 text-sm" maxLength={60} value={note} onChange={(event) => setNote(event.target.value)} placeholder={tx("做什么（可选），例如：升级内核", "What for (optional), e.g. kernel upgrade")} />
         </DialogBody>
         <DialogFooter>
           <Button variant="outline" onClick={() => setOpen(false)} disabled={busy}>{tx("取消", "Cancel")}</Button>

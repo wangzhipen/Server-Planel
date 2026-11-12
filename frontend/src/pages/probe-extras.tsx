@@ -15,6 +15,11 @@ import { NoticeEditor, type Notice } from "./probe-api";
 import { parseWebsiteList } from "@/pages/operations-pages";
 import { NodePicker, fmtMs, inputClass, pct, type ProbeNode, type Tx } from "./probe-parts";
 import { panelOrigin } from "@/lib/desktop";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 
 export type Window = { days?: number[]; start: string; end: string };
 export type NodeStat = { node: string; name: string; runs: number; ok: number; availability: number; avgMs: number; p50Ms: number; p95Ms: number; p99Ms: number; maxMs: number };
@@ -49,18 +54,18 @@ export function MaintenanceEditor({ value, onChange }: { value: Window[]; onChan
           <div className="flex flex-wrap items-center gap-1.5">
             {presets.map(([label, days]) => {
               const on = JSON.stringify(window.days || []) === JSON.stringify(days || []);
-              return <button key={label} type="button" onClick={() => set(index, { days })} className={cn("h-7 rounded-full border px-3 text-xs", on ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground")}>{label}</button>;
+              return <PlainButton key={label} type="button" onClick={() => set(index, { days })} className={cn("h-7 rounded-full border px-3 text-xs", on ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground")}>{label}</PlainButton>;
             })}
             <span className="mx-1 h-4 w-px bg-border" />
             {WEEKDAYS.map((day) => {
               const on = (window.days || []).includes(day);
-              return <button key={day} type="button" aria-pressed={on} onClick={() => { const days = on ? (window.days || []).filter((item) => item !== day) : [...(window.days || []), day]; set(index, { days: days.length ? days : undefined }); }} className={cn("h-7 w-7 rounded-full border text-xs", on ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground")}>{dayName(day, tx)}</button>;
+              return <PlainButton key={day} type="button" aria-pressed={on} onClick={() => { const days = on ? (window.days || []).filter((item) => item !== day) : [...(window.days || []), day]; set(index, { days: days.length ? days : undefined }); }} className={cn("h-7 w-7 rounded-full border text-xs", on ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground")}>{dayName(day, tx)}</PlainButton>;
             })}
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <input type="time" className={cn(inputClass, "h-8 w-28")} value={window.start} onChange={(event) => set(index, { start: event.target.value })} aria-label={tx("开始", "Start")} />
+            <Input type="time" className={cn(inputClass, "h-8 w-28")} value={window.start} onChange={(event) => set(index, { start: event.target.value })} aria-label={tx("开始", "Start")} />
             <span>—</span>
-            <input type="time" className={cn(inputClass, "h-8 w-28")} value={window.end} onChange={(event) => set(index, { end: event.target.value })} aria-label={tx("结束", "End")} />
+            <Input type="time" className={cn(inputClass, "h-8 w-28")} value={window.end} onChange={(event) => set(index, { end: event.target.value })} aria-label={tx("结束", "End")} />
             <span className="text-muted-foreground">{windowText(window, tx)}</span>
             <Button type="button" size="sm" variant="ghost" className="ml-auto h-7 text-destructive hover:text-destructive" onClick={() => onChange(value.filter((_, at) => at !== index))} aria-label={tx("删除窗口", "Remove window")}><Trash2 className="h-3.5 w-3.5" /></Button>
           </div>
@@ -193,27 +198,27 @@ export function BatchAdd({ nodes, onClose, onDone }: { nodes: ProbeNode[]; onClo
         </DialogHeader>
         <div className="space-y-4">
           <div role="tablist" className="inline-flex flex-wrap gap-0.5 rounded-lg bg-muted p-0.5">
-            {kinds.map(([value, label]) => <button key={value} type="button" role="tab" aria-selected={kind === value} onClick={() => { setKind(value); if (value === "ssl") setPort(443); }} className={cn("h-8 rounded-md px-3 text-sm", kind === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground hover:text-foreground")}>{label}</button>)}
+            {kinds.map(([value, label]) => <PlainButton key={value} type="button" role="tab" aria-selected={kind === value} onClick={() => { setKind(value); if (value === "ssl") setPort(443); }} className={cn("h-8 rounded-md px-3 text-sm", kind === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground hover:text-foreground")}>{label}</PlainButton>)}
           </div>
-          <textarea className="min-h-[140px] w-full rounded-lg border bg-background px-3 py-2 font-mono text-sm" value={text} disabled={busy} onChange={(event) => setText(event.target.value)} placeholder={kind === "http" ? tx("官网 https://www.example.com/\nhttps://api.example.com/health", "Site https://www.example.com/\nhttps://api.example.com/health") : kind === "dns" ? "example.com\nmail.example.com" : "db.example.com\n203.0.113.10"} />
+          <Textarea className="min-h-[140px] w-full rounded-lg border bg-background px-3 py-2 font-mono text-sm" value={text} disabled={busy} onChange={(event) => setText(event.target.value)} placeholder={kind === "http" ? tx("官网 https://www.example.com/\nhttps://api.example.com/health", "Site https://www.example.com/\nhttps://api.example.com/health") : kind === "dns" ? "example.com\nmail.example.com" : "db.example.com\n203.0.113.10"} />
           {hostNodes.length > 0 && kind === "http" && (
             <div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed p-2 text-xs">
               <Globe2 className="h-4 w-4 text-muted-foreground" />
               <span className="text-muted-foreground">{tx("从面板管理的网站导入：", "Import the panel's websites:")}</span>
-              <select className={cn(inputClass, "h-8 w-40")} value={importHost} onChange={(event) => setImportHost(event.target.value)} aria-label={tx("主机", "Host")}>
+              <Select className={cn(inputClass, "h-8 w-40")} value={importHost} onChange={(event) => setImportHost(event.target.value)} aria-label={tx("主机", "Host")}>
                 <option value="">{tx("选择主机", "Choose a host")}</option>
                 {hostNodes.map((node) => <option key={node.id} value={node.id}>{node.name}</option>)}
-              </select>
+              </Select>
               <Button type="button" size="sm" variant="outline" className="h-8" disabled={!importHost || importing || busy} onClick={() => void importSites()}>{importing ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Import className="h-3.5 w-3.5" />}{tx("导入", "Import")}</Button>
             </div>
           )}
           <div className="grid gap-3 sm:grid-cols-2">
-            {(kind === "tcp" || kind === "ssl") && <label className="space-y-1 text-xs text-muted-foreground">{tx("端口", "Port")}<input className={inputClass} inputMode="numeric" value={port || ""} onChange={(event) => setPort(Number(event.target.value) || 0)} /></label>}
+            {(kind === "tcp" || kind === "ssl") && <label className="space-y-1 text-xs text-muted-foreground">{tx("端口", "Port")}<Input className={`w-auto ${inputClass}`} inputMode="numeric" value={port || ""} onChange={(event) => setPort(Number(event.target.value) || 0)} /></label>}
             <label className="space-y-1 text-xs text-muted-foreground">{tx("检测频率", "Every")}
-              <select className={inputClass} value={interval} onChange={(event) => setInterval(Number(event.target.value))}>{[60, 300, 600, 1800, 3600].map((value) => <option key={value} value={value}>{value < 3600 ? tx("{n} 分钟", "{n} min", { n: value / 60 }) : tx("1 小时", "1 hour")}</option>)}</select>
+              <Select className={`w-auto ${inputClass}`} value={interval} onChange={(event) => setInterval(Number(event.target.value))}>{[60, 300, 600, 1800, 3600].map((value) => <option key={value} value={value}>{value < 3600 ? tx("{n} 分钟", "{n} min", { n: value / 60 }) : tx("1 小时", "1 hour")}</option>)}</Select>
             </label>
           </div>
-          {kind === "http" && <label className="flex items-center gap-2 text-xs text-muted-foreground"><input type="checkbox" checked={withCert} onChange={(event) => setWithCert(event.target.checked)} />{tx("https 网址同时添加证书检测（剩余 14 天时提醒）", "Also add a certificate check for https URLs (warn at 14 days)")}</label>}
+          {kind === "http" && <label className="flex items-center gap-2 text-xs text-muted-foreground"><Checkbox checked={withCert} onChange={(event) => setWithCert(event.target.checked)} />{tx("https 网址同时添加证书检测（剩余 14 天时提醒）", "Also add a certificate check for https URLs (warn at 14 days)")}</label>}
           <div className="space-y-1.5"><p className="text-xs text-muted-foreground">{tx("检测节点", "Nodes")}</p><NodePicker nodes={nodes} value={selected} onChange={(value) => setSelected(value.length ? value : ["panel"])} kind={kind} /></div>
           {lines.length > 0 && (
             <div className="max-h-56 divide-y overflow-y-auto rounded-lg border text-xs">
@@ -323,20 +328,20 @@ export function StatusPages({ checks }: { checks: Array<{ id: string; name: stri
           <DialogContent className="max-h-[90vh] max-w-lg grid-cols-[minmax(0,1fr)] overflow-y-auto">
             <DialogHeader><DialogTitle>{editing.id ? tx("编辑状态页", "Edit status page") : tx("新建状态页", "New status page")}</DialogTitle><DialogDescription>{tx("页面每分钟自动刷新；默认不显示目标地址。", "The page refreshes every minute; targets are hidden unless you choose to show them.")}</DialogDescription></DialogHeader>
             <div className="space-y-3">
-              <input className={inputClass} value={editing.title || ""} maxLength={80} placeholder={tx("标题，例如 服务状态", "Title, e.g. Service status")} onChange={(event) => setEditing({ ...editing, title: event.target.value })} />
-              <textarea className="min-h-[60px] w-full rounded-lg border bg-background px-3 py-2 text-sm" value={editing.description || ""} maxLength={500} placeholder={tx("说明（可选）", "Description (optional)")} onChange={(event) => setEditing({ ...editing, description: event.target.value })} />
+              <Input className={`w-auto ${inputClass}`} value={editing.title || ""} maxLength={80} placeholder={tx("标题，例如 服务状态", "Title, e.g. Service status")} onChange={(event) => setEditing({ ...editing, title: event.target.value })} />
+              <Textarea className="min-h-[60px] w-full rounded-lg border bg-background px-3 py-2 text-sm" value={editing.description || ""} maxLength={500} placeholder={tx("说明（可选）", "Description (optional)")} onChange={(event) => setEditing({ ...editing, description: event.target.value })} />
               <div className="space-y-1.5">
                 <p className="text-xs text-muted-foreground">{tx("包含的拨测", "Probes on the page")}</p>
                 <div className="max-h-56 space-y-1 overflow-y-auto rounded-lg border p-2">
                   {checks.map((check) => {
                     const on = (editing.checks || []).includes(check.id);
-                    return <label key={check.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={on} onChange={() => setEditing({ ...editing, checks: on ? (editing.checks || []).filter((id) => id !== check.id) : [...(editing.checks || []), check.id] })} /><span className="font-medium">{check.name}</span><span className="truncate font-mono text-xs text-muted-foreground">{check.spec.target}</span></label>;
+                    return <label key={check.id} className="flex items-center gap-2 text-sm"><Checkbox checked={on} onChange={() => setEditing({ ...editing, checks: on ? (editing.checks || []).filter((id) => id !== check.id) : [...(editing.checks || []), check.id] })} /><span className="font-medium">{check.name}</span><span className="truncate font-mono text-xs text-muted-foreground">{check.spec.target}</span></label>;
                   })}
                 </div>
               </div>
               <div className="space-y-1.5"><p className="text-xs text-muted-foreground">{tx("公告", "Notices")}</p><NoticeEditor value={editing.notices || []} onChange={(notices) => setEditing({ ...editing, notices })} /></div>
-              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={Boolean(editing.showTargets)} onChange={(event) => setEditing({ ...editing, showTargets: event.target.checked })} />{tx("在页面上显示目标地址", "Show targets on the page")}</label>
-              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={editing.enabled !== false} onChange={(event) => setEditing({ ...editing, enabled: event.target.checked })} />{tx("公开（关闭后链接暂时打不开）", "Public (when off, the link does not open)")}</label>
+              <label className="flex items-center gap-2 text-sm"><Checkbox checked={Boolean(editing.showTargets)} onChange={(event) => setEditing({ ...editing, showTargets: event.target.checked })} />{tx("在页面上显示目标地址", "Show targets on the page")}</label>
+              <label className="flex items-center gap-2 text-sm"><Checkbox checked={editing.enabled !== false} onChange={(event) => setEditing({ ...editing, enabled: event.target.checked })} />{tx("公开（关闭后链接暂时打不开）", "Public (when off, the link does not open)")}</label>
               <div className="flex justify-end gap-2">
                 <Button variant="outline" onClick={() => setEditing(null)} disabled={Boolean(busy)}>{t("common.cancel")}</Button>
                 <Button onClick={() => void save(editing)} disabled={Boolean(busy) || !editing.title?.trim() || !(editing.checks || []).length}>{busy && <RefreshCw className="h-4 w-4 animate-spin" />}{tx("保存", "Save")}</Button>

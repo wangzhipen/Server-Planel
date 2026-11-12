@@ -3,6 +3,7 @@ import { ChevronDown, Layers, PanelLeftClose, PanelLeftOpen } from "lucide-react
 import { APP_ROUTES, type RouteKey } from "@/app/routes";
 import { cn } from "@/lib/utils";
 import { useI18n, localize } from "@/i18n";
+import { PlainButton } from "@/components/ui/plain-button";
 
 /** A personal panel keeps six everyday entries in view; the rest sit under a
  * folded "More" group. Pages left out of both (deployments, plugins,
@@ -27,21 +28,21 @@ function NavItem({ routeKey, active, compact, onNavigate }: { routeKey: RouteKey
   const Icon = item.icon;
   const label = t(item.labelKey);
   return (
-    <button
+    <PlainButton
       type="button"
       title={compact ? label : undefined}
       aria-label={label}
       aria-current={active ? "page" : undefined}
       onClick={() => onNavigate(item.path)}
       className={cn(
-        "group relative flex h-9 w-full items-center rounded-[10px] text-left text-[13.5px] transition-colors duration-150",
+        "group relative flex h-9 w-full items-center rounded-[10px] text-left text-body-sm transition-colors duration-150",
         compact ? "justify-center px-0" : "gap-3 px-3",
         active ? "bg-card font-semibold text-foreground shadow-elev1" : "text-rail-foreground hover:bg-foreground/[0.05] hover:text-foreground",
       )}
     >
       <Icon className={cn("h-[17px] w-[17px] shrink-0", active ? "text-primary" : "opacity-80")} />
       {!compact && <span className="truncate">{label}</span>}
-    </button>
+    </PlainButton>
   );
 }
 
@@ -71,10 +72,10 @@ export function Sidebar({ activeRoute, onNavigate, compact = false, onToggleComp
           return (
             <div key={group.en || "main"} className={group.folded ? (compact ? "mt-3 border-t pt-3" : "mt-5") : ""}>
               {group.folded && !compact && (
-                <button type="button" onClick={toggleMore} aria-expanded={open} className="mb-1 flex w-full items-center gap-1 px-3 text-[12px] text-rail-foreground transition-colors hover:text-foreground">
+                <PlainButton type="button" onClick={toggleMore} aria-expanded={open} className="mb-1 flex w-full items-center gap-1 px-3 text-xs text-rail-foreground transition-colors hover:text-foreground">
                   {tx(group.title, group.en)}
                   <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", open ? "rotate-0" : "-rotate-90")} />
-                </button>
+                </PlainButton>
               )}
               {open && <div className="space-y-0.5">
                 {group.keys.map((key) => <NavItem key={key} routeKey={key} active={activeRoute === key} compact={compact} onNavigate={onNavigate} />)}
@@ -85,15 +86,15 @@ export function Sidebar({ activeRoute, onNavigate, compact = false, onToggleComp
       </nav>
 
       {onToggleCompact && (
-        <button
+        <PlainButton
           type="button"
           onClick={onToggleCompact}
           aria-label={compact ? localize("展开导航", "Expand navigation") : localize("收起导航", "Collapse navigation")}
           title={compact ? localize("展开导航", "Expand navigation") : localize("收起导航", "Collapse navigation")}
-          className={cn("mt-3 flex h-9 items-center rounded-[10px] text-[13px] text-rail-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground", compact ? "w-full justify-center" : "gap-3 px-3")}
+          className={cn("mt-3 flex h-9 items-center rounded-[10px] text-body-sm text-rail-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground", compact ? "w-full justify-center" : "gap-3 px-3")}
         >
           {compact ? <PanelLeftOpen className="h-[17px] w-[17px]" /> : <><PanelLeftClose className="h-[17px] w-[17px]" />{localize("收起导航", "Collapse navigation")}</>}
-        </button>
+        </PlainButton>
       )}
     </aside>
   );

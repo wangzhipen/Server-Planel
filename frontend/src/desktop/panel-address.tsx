@@ -10,15 +10,17 @@ import { desktopPost } from "@/lib/desktop";
 import { useNativeEvent, useNativeState, type NativePanel } from "@/desktop/native";
 import { openUpdateDialog } from "@/desktop/update-dialog";
 import { comparePanel, formatFingerprint, isPlainHttp, isPrivateAddress } from "@/desktop/panel-connection";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
 
 /** A certificate this computer doesn't trust, to compare with the server before accepting it. */
 export function CertificatePrompt({ fingerprint, onTrust }: { fingerprint?: string; onTrust: (fingerprint: string) => void }) {
   const { tx } = useI18n();
   return (
-    <div role="alert" className="mt-3 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3 text-[13px]">
+    <div role="alert" className="mt-3 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3 text-body-sm">
       <p className="flex items-center gap-2 font-medium"><ShieldAlert className="h-4 w-4 text-amber-600" />{tx("这台电脑不信任它的证书", "This computer does not trust its certificate")}</p>
       <p className="mt-1 text-xs text-muted-foreground">{tx("只有当下面的指纹和面板服务器上的一致时才继续。之后证书一旦变化，客户端会拒绝连接。", "Continue only if this fingerprint matches the one on the panel server. If the certificate later changes, the client refuses to connect.")}</p>
-      <code className="mt-2 block break-all rounded bg-muted p-2 text-[11px]">{fingerprint ? formatFingerprint(fingerprint) : tx("无法读取证书", "Could not read the certificate")}</code>
+      <code className="mt-2 block break-all rounded bg-muted p-2 text-micro">{fingerprint ? formatFingerprint(fingerprint) : tx("无法读取证书", "Could not read the certificate")}</code>
       <FingerprintHint />
       {fingerprint && <Button type="button" size="sm" variant="outline" className="mt-2" onClick={() => onTrust(fingerprint)}>{tx("我已核对，信任这个证书", "I checked it; trust this certificate")}</Button>}
     </div>
@@ -61,9 +63,9 @@ export function CertificateChangeDialog({ panel, open, onClose, onTrusted }: { p
         </DialogHeader>
         {!seen
           ? <div className="grid h-24 place-items-center"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
-          : <div className="space-y-3 text-[13px]">
-              <div><p className="text-xs text-muted-foreground">{tx("之前接受的", "Accepted before")}</p><code className="mt-1 block break-all rounded bg-muted p-2 text-[11px]">{seen.old ? formatFingerprint(seen.old) : tx("由系统信任的证书", "A certificate the system trusted")}</code></div>
-              <div><p className="text-xs text-muted-foreground">{tx("面板现在出示的", "Presented now")}</p><code className="mt-1 block break-all rounded bg-muted p-2 text-[11px]">{seen.fingerprint ? formatFingerprint(seen.fingerprint) : tx("无法读取证书", "Could not read the certificate")}</code></div>
+          : <div className="space-y-3 text-body-sm">
+              <div><p className="text-xs text-muted-foreground">{tx("之前接受的", "Accepted before")}</p><code className="mt-1 block break-all rounded bg-muted p-2 text-micro">{seen.old ? formatFingerprint(seen.old) : tx("由系统信任的证书", "A certificate the system trusted")}</code></div>
+              <div><p className="text-xs text-muted-foreground">{tx("面板现在出示的", "Presented now")}</p><code className="mt-1 block break-all rounded bg-muted p-2 text-micro">{seen.fingerprint ? formatFingerprint(seen.fingerprint) : tx("无法读取证书", "Could not read the certificate")}</code></div>
               <FingerprintHint />
               {failed && <p role="alert" className="dt-form-error">{tx("证书又变了，或者面板连不上了。请关闭后重新核对。", "The certificate changed again, or the panel can't be reached. Close this and check again.")}</p>}
             </div>}
@@ -105,14 +107,14 @@ export function PanelAddresses({ panel }: { panel: NativePanel }) {
     : "" : "";
   return (
     <div>
-      <p className="text-[13px] font-medium">{tx("地址", "Addresses")}</p>
+      <p className="text-body-sm font-medium">{tx("地址", "Addresses")}</p>
       <ul className="mt-1.5 divide-y rounded-lg border">
         {addresses.map((address) => (
-          <li key={address} className="flex items-center gap-2 px-3 py-1.5 text-[13px]">
+          <li key={address} className="flex items-center gap-2 px-3 py-1.5 text-body-sm">
             <span className="min-w-0 flex-1 truncate" title={address}>{address.replace(/^https?:\/\//, "")}</span>
-            {isPlainHttp(address) && <span className="shrink-0 text-[11px] text-amber-600 dark:text-amber-400">{tx("未加密", "Not encrypted")}</span>}
+            {isPlainHttp(address) && <span className="shrink-0 text-micro text-amber-600 dark:text-amber-400">{tx("未加密", "Not encrypted")}</span>}
             {address === panel.url
-              ? <span className="shrink-0 rounded bg-accent px-1.5 py-0.5 text-[11px] text-accent-foreground">{tx("使用中", "In use")}</span>
+              ? <span className="shrink-0 rounded bg-accent px-1.5 py-0.5 text-micro text-accent-foreground">{tx("使用中", "In use")}</span>
               : <Button type="button" size="sm" variant="ghost" className="h-7" disabled={busy} onClick={() => { setBusy(true); setResult(null); desktopPost({ t: "addressUse", id: panel.id, url: address }); }}>{tx("使用", "Use")}</Button>}
             {addresses.length > 1 && <Button type="button" size="icon" variant="ghost" className="h-7 w-7" aria-label={tx("移除地址 {url}", "Remove address {url}", { url: address })} title={tx("移除", "Remove")} onClick={() => desktopPost({ t: "addressRemove", id: panel.id, url: address })}><Trash2 className="h-3.5 w-3.5" /></Button>}
           </li>
@@ -121,13 +123,13 @@ export function PanelAddresses({ panel }: { panel: NativePanel }) {
       <div className="mt-2 flex gap-2">
         <label className="dt-field min-w-0 flex-1">
           <span className="sr-only">{tx("添加地址", "Add an address")}</span>
-          <input value={input} spellCheck={false} autoCapitalize="none" placeholder={tx("添加地址，例如内网或 VPN 地址", "Add an address, such as a LAN or VPN one")} onChange={(event) => { setInput(event.target.value); setResult(null); }} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); if (input.trim() && !busy) add(); } }} />
+          <Input className="w-auto" value={input} spellCheck={false} autoCapitalize="none" placeholder={tx("添加地址，例如内网或 VPN 地址", "Add an address, such as a LAN or VPN one")} onChange={(event) => { setInput(event.target.value); setResult(null); }} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); if (input.trim() && !busy) add(); } }} />
         </label>
         <Button type="button" variant="outline" disabled={busy || !input.trim()} onClick={() => add()}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}{tx("添加", "Add")}</Button>
       </div>
       {message && <p role="alert" className="dt-form-error mt-2">{message}</p>}
       {result?.code === "certificate" && <CertificatePrompt fingerprint={result.fingerprint} onTrust={(pin) => add({ url: result.url, pin })} />}
-      {result?.plain && <button type="button" className="dt-link mt-2" onClick={() => add({ url: result.plain })}>{tx("改用未加密的 {url}", "Use unencrypted {url} instead", { url: result.plain })}</button>}
+      {result?.plain && <PlainButton type="button" className="dt-link mt-2" onClick={() => add({ url: result.plain })}>{tx("改用未加密的 {url}", "Use unencrypted {url} instead", { url: result.plain })}</PlainButton>}
       <p className="mt-2 text-xs text-muted-foreground">{tx("当前地址连不上时，客户端会自动改用其他能连上的地址，登录和打开的页面都保留。不会自动从 HTTPS 换到未加密的 HTTP。", "When the address in use stops answering, the client moves to another that answers, keeping your login and open pages. It never moves from HTTPS to unencrypted HTTP by itself.")}</p>
     </div>
   );
@@ -166,11 +168,11 @@ export function PanelCompatNotice() {
       <TriangleAlert className="h-3.5 w-3.5 shrink-0 text-amber-600" />
       <span className="min-w-0 flex-1">{text}</span>
       {compat.kind === "clientOlder" && (update.state === "ready"
-        ? <button type="button" className="dt-link" onClick={() => desktopPost({ t: "applyUpdate" })}>{tx("重启以更新", "Restart to update")}</button>
+        ? <PlainButton type="button" className="dt-link" onClick={() => desktopPost({ t: "applyUpdate" })}>{tx("重启以更新", "Restart to update")}</PlainButton>
         : update.state === "available" || update.state === "downloading" || (update.state === "failed" && update.downloadFailed)
-          ? <button type="button" className="dt-link" onClick={openUpdateDialog}>{update.state === "downloading" ? tx("正在下载更新…", "Downloading the update…") : tx("查看并更新到 {version}", "See and update to {version}", { version: update.version || "" })}</button>
-          : <button type="button" className="dt-link" disabled={update.state === "checking"} onClick={() => desktopPost({ t: "checkUpdate" })}>{tx("检查更新", "Check for updates")}</button>)}
-      <button type="button" aria-label={tx("不再提示", "Don't show again")} title={tx("这两个版本之间不再提示", "Don't show again for these versions")} className="shrink-0 opacity-70 hover:opacity-100" onClick={() => { try { window.localStorage.setItem(DISMISSED, key); } catch { /* optional */ } setDismissed(key); }}><X className="h-3.5 w-3.5" /></button>
+          ? <PlainButton type="button" className="dt-link" onClick={openUpdateDialog}>{update.state === "downloading" ? tx("正在下载更新…", "Downloading the update…") : tx("查看并更新到 {version}", "See and update to {version}", { version: update.version || "" })}</PlainButton>
+          : <PlainButton type="button" className="dt-link" disabled={update.state === "checking"} onClick={() => desktopPost({ t: "checkUpdate" })}>{tx("检查更新", "Check for updates")}</PlainButton>)}
+      <PlainButton type="button" aria-label={tx("不再提示", "Don't show again")} title={tx("这两个版本之间不再提示", "Don't show again for these versions")} className="shrink-0 opacity-70 hover:opacity-100" onClick={() => { try { window.localStorage.setItem(DISMISSED, key); } catch { /* optional */ } setDismissed(key); }}><X className="h-3.5 w-3.5" /></PlainButton>
     </div>
   );
 }

@@ -5,6 +5,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { localize } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { Checkbox } from "@/components/ui/checkbox";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
 
 /** MySQL database-level privileges in the order the editor shows them. */
 export const PRIVILEGE_GROUPS: Array<{ zh: string; en: string; items: Array<{ key: string; zh: string; en: string }> }> = [
@@ -91,11 +94,11 @@ export function GrantsEditor({ user, lines, loading, databases, busy, onApply }:
             )}
             {perDatabase.map((grant) => (
               <li key={grant.scope}>
-                <button type="button" onClick={() => setDatabase(grant.database)} className={cn("flex w-full flex-wrap items-center gap-1.5 rounded-lg border px-3 py-2 text-left text-xs hover:bg-muted/40", database === grant.database && "border-primary/50 bg-primary/5")}>
+                <PlainButton type="button" onClick={() => setDatabase(grant.database)} className={cn("flex w-full flex-wrap items-center gap-1.5 rounded-lg border px-3 py-2 text-left text-xs hover:bg-muted/40", database === grant.database && "border-primary/50 bg-primary/5")}>
                   <span className="font-mono font-medium">{grant.database}</span>
                   {grant.all ? <Badge variant="success">{localize("全部权限", "All")}</Badge> : grant.privileges.map((item) => <Badge key={item} variant="secondary">{item}</Badge>)}
                   {grant.grantOption && <Badge variant="warning">GRANT OPTION</Badge>}
-                </button>
+                </PlainButton>
               </li>
             ))}
             {!global?.privileges.length && !perDatabase.length && <li className="text-xs text-muted-foreground">{localize("{user} 还没有任何库的权限，只能登录。", "{user} can sign in but has no database privileges.", { user })}</li>}
@@ -105,9 +108,9 @@ export function GrantsEditor({ user, lines, loading, databases, busy, onApply }:
       <div className="space-y-3 rounded-xl border p-3">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-medium">{localize("编辑库权限", "Edit privileges on")}</span>
-          <select className="h-9 min-w-0 flex-1 rounded-lg border bg-background px-2 text-sm" value={database} onChange={(event) => setDatabase(event.target.value)} aria-label={localize("数据库", "Database")}>
+          <Select className="h-9 min-w-0 flex-1 rounded-lg border bg-background px-2 text-sm" value={database} onChange={(event) => setDatabase(event.target.value)} aria-label={localize("数据库", "Database")}>
             {databases.map((name) => <option key={name} value={name}>{name}</option>)}
-          </select>
+          </Select>
         </div>
         <div className="flex flex-wrap gap-1.5">
           {PRESETS.map((preset) => (
@@ -122,7 +125,7 @@ export function GrantsEditor({ user, lines, loading, databases, busy, onApply }:
               <div className="flex flex-wrap gap-1.5">
                 {group.items.map((item) => (
                   <label key={item.key} title={item.key} className={cn("flex cursor-pointer items-center gap-1.5 rounded-md border px-2 py-1 text-xs", chosen.has(item.key) ? "border-primary/50 bg-primary/10 text-primary" : "text-muted-foreground")}>
-                    <input type="checkbox" className="h-3.5 w-3.5" checked={chosen.has(item.key)} onChange={() => toggle(item.key)} />
+                    <Checkbox className="h-3.5 w-3.5" checked={chosen.has(item.key)} onChange={() => toggle(item.key)} />
                     {localize(item.zh, item.en)}
                   </label>
                 ))}
@@ -174,20 +177,20 @@ export function PgGrantsEditor({ lines, loading, error, databases, busy, onApply
           {loading ? <span className="text-xs text-muted-foreground">{localize("加载中…", "Loading…")}</span>
             : error ? <span className="text-xs text-destructive">{error}</span>
             : current.length === 0 ? <span className="text-xs text-muted-foreground">{localize("还没有任何库的授权", "No database grants yet")}</span>
-            : current.map((item) => <Badge key={item.kind + item.database} variant={item.kind === "OWNER" ? "success" : "secondary"} className="font-mono">{item.database}<span className="ml-1 font-sans text-[10px] opacity-75">{item.kind === "OWNER" ? localize("所有者", "owner") : localize("已授权", "granted")}</span></Badge>)}
+            : current.map((item) => <Badge key={item.kind + item.database} variant={item.kind === "OWNER" ? "success" : "secondary"} className="font-mono">{item.database}<span className="ml-1 font-sans text-micro opacity-75">{item.kind === "OWNER" ? localize("所有者", "owner") : localize("已授权", "granted")}</span></Badge>)}
         </div>
       </div>
       <label className="block space-y-1.5 text-sm">
         <span className="text-muted-foreground">{localize("数据库", "Database")}</span>
-        <select className="h-9 w-full rounded-md border bg-background px-3 text-sm" value={database} onChange={(event) => setDatabase(event.target.value)}>{databases.map((name) => <option key={name}>{name}</option>)}</select>
+        <Select className="h-9 w-full rounded-md border bg-background px-3 text-sm" value={database} onChange={(event) => setDatabase(event.target.value)}>{databases.map((name) => <option key={name}>{name}</option>)}</Select>
       </label>
       <div className="grid gap-2 sm:grid-cols-2" role="radiogroup">
         {PG_LEVELS.map((item) => (
-          <button key={item.id} type="button" role="radio" aria-checked={level === item.id} onClick={() => setLevel(item.id)}
+          <PlainButton key={item.id} type="button" role="radio" aria-checked={level === item.id} onClick={() => setLevel(item.id)}
             className={cn("rounded-lg border p-3 text-left transition-colors", level === item.id ? "border-primary bg-primary/5 ring-1 ring-primary/40" : "hover:bg-muted/50")}>
             <p className="flex items-center gap-1.5 text-sm font-medium">{level === item.id && <ShieldCheck className="h-3.5 w-3.5 text-primary" />}{localize(item.zh, item.en)}</p>
             <p className="mt-1 text-xs leading-5 text-muted-foreground">{localize(item.desc.zh, item.desc.en)}</p>
-          </button>
+          </PlainButton>
         ))}
       </div>
       {owned && <p className="rounded-md bg-warning/10 px-3 py-2 text-xs text-warning">{localize("该用户是这个库的所有者，所有者始终拥有全部权限；要降级请先把库转给其他用户。", "This user owns the database and always has every privilege; transfer ownership first to lower it.")}</p>}

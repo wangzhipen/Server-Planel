@@ -16,7 +16,7 @@ export function FailureReasonCard({ sources, className }: { sources: Array<strin
       <div className="min-w-0 space-y-1">
         <p className="font-medium text-destructive">{localize("失败原因：{title}", "Cause: {title}", { title: reason.title })}</p>
         <p className="text-xs text-muted-foreground">{reason.hint}</p>
-        <p className="break-all rounded bg-muted/60 px-2 py-1 font-mono text-[11px] leading-relaxed text-foreground/80">{reason.line}</p>
+        <p className="break-all rounded bg-muted/60 px-2 py-1 font-mono text-micro leading-relaxed text-foreground/80">{reason.line}</p>
       </div>
     </div>
   );

@@ -69,6 +69,9 @@ import { appPath, hostIdFromPath, routeFromPath, type RouteKey } from "@/app/rou
 import { copyText as copyToClipboard } from "@/lib/clipboard";
 import { askPrompts, onAskAI, takeAskAI, type AskAIRequest } from "@/lib/ask-ai";
 import { PromptFillDialog, PromptLibraryDialog, PromptMenu, filterPrompts, markUsed, slashQuery, usePrompts, type SavedPrompt } from "@/components/ai-prompts";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Textarea } from "@/components/ui/textarea";
 
 type Role = "user" | "assistant" | "tool" | "note";
 
@@ -621,13 +624,13 @@ function ToolCard({ tool, hostName, tx, now, onConfirm, onReject, onUndo, onAsk,
     // Cards sit at the left like the answer text: as wide as their title
     // while folded, at most a readable column when opened or awaiting approval.
     <div className={cn("min-w-0 rounded-xl border text-xs", open || pending ? "w-full max-w-2xl" : "w-fit min-w-[16rem] max-w-[min(100%,36rem)]", pending ? (destructive ? "border-destructive/60 bg-destructive/5" : "border-warning/50 bg-warning/5") : failed ? "border-destructive/40 bg-destructive/5" : "border-border/70 bg-muted/30")}>
-      <button type="button" className="flex w-full items-center gap-2 px-3 py-2 text-left" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
+      <PlainButton type="button" className="flex w-full items-center gap-2 px-3 py-2 text-left" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
         {pending ? <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-warning" /> : running ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-primary" /> : failed ? <X className="h-3.5 w-3.5 shrink-0 text-destructive" /> : <Wrench className="h-3.5 w-3.5 shrink-0 text-primary" />}
         <span className="font-medium">{toolLabel(tool.toolName, tx)}</span>
         {hostLabel && <span className="truncate text-muted-foreground">· {hostLabel}</span>}
         {/* A long command is cut here (full text when opened) so it never
             widens the card past its column. */}
-        {command && !pending && <code className="min-w-0 max-w-[18rem] truncate rounded bg-background/70 px-1.5 py-0.5 font-mono text-[11px]" title={command}>{command}</code>}
+        {command && !pending && <code className="min-w-0 max-w-[18rem] truncate rounded bg-background/70 px-1.5 py-0.5 font-mono text-micro" title={command}>{command}</code>}
         <span className="ml-auto flex shrink-0 items-center gap-2">
           {exitCode !== undefined && <Badge variant={exitCode === 0 ? "success" : "warning"}>exit {exitCode}</Badge>}
           {data.autoApproved === true && <Badge variant="secondary">{tx("自动执行", "Ran automatically")}</Badge>}
@@ -635,11 +638,11 @@ function ToolCard({ tool, hostName, tx, now, onConfirm, onReject, onUndo, onAsk,
           {pending ? <Badge variant="warning">{tx("待确认", "Needs approval")}</Badge> : running ? <Badge variant="secondary">{tx("执行中 {time}", "Running {time}", { time: formatElapsed(Math.max(0, now - (tool.since || now))) })}</Badge> : tool.undone ? <Badge variant="secondary">{tx("已撤销", "Undone")}</Badge> : tool.resolution === "expired" ? <Badge variant="secondary">{tx("已失效", "Expired")}</Badge> : tool.resolution === "rejected" ? <Badge variant="secondary">{tx("已拒绝", "Rejected")}</Badge> : failed ? (stopped ? <Badge variant="secondary">{tx("已停止", "Stopped")}</Badge> : <Badge variant="danger">{tx("失败", "Failed")}</Badge>) : tool.toolName === "host_job_start" ? <Badge variant="secondary">{tx("已在后台启动", "Started")}</Badge> : <Badge variant="success">{tx("完成", "Done")}</Badge>}
           {!pending && !running && (open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />)}
         </span>
-      </button>
+      </PlainButton>
       {!pending && firstLine && (running || tool.resolution) && <p className="truncate border-t border-border/50 px-3 py-1.5 text-muted-foreground" title={firstLine}>{firstLine}</p>}
       {pending && (
         <div className="space-y-2 border-t border-warning/30 px-3 py-2.5">
-          <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-background/80 p-2 font-mono text-[11px] leading-5"><DiffText text={summary || tool.toolName} /></pre>
+          <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-background/80 p-2 font-mono text-micro leading-5"><DiffText text={summary || tool.toolName} /></pre>
           {destructive && <p className="font-medium text-destructive">{tx("高危操作：可能删除数据、中断服务或断开连接，且难以恢复。请逐字核对，确认时还需二次确认。", "High-risk action: it can delete data, stop services or cut access and is hard to undo. Check it carefully; approving asks a second time.")}</p>}
           <div className="flex gap-2">
             <Button size="sm" onClick={() => onConfirm(tool)} disabled={busy}><Check className="h-3.5 w-3.5" />{tx("确认执行", "Approve and run")}</Button>
@@ -647,7 +650,7 @@ function ToolCard({ tool, hostName, tx, now, onConfirm, onReject, onUndo, onAsk,
           </div>
         </div>
       )}
-      {open && !pending && !running && <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words border-t px-3 py-2 font-mono text-[11px] leading-5 text-muted-foreground">{text || "—"}</pre>}
+      {open && !pending && !running && <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words border-t px-3 py-2 font-mono text-micro leading-5 text-muted-foreground">{text || "—"}</pre>}
       {!pending && !running && !failed && (tool.toolName === "project_write" || tool.toolName === "project_deploy") && <ProjectActions result={record(data.result).projectId ? record(data.result) : data} onAsk={onAsk} busy={busy} />}
       {undo.length > 0 && onUndo && (
         <div className="flex items-center gap-2 border-t border-border/60 px-3 py-1.5">
@@ -671,11 +674,11 @@ function ToolGroup({ tools, tx, render }: { tools: ChatItem[]; tx: Tx; render: (
   const names = Array.from(new Set(tools.map((item) => toolLabel(item.tool?.toolName || "", tx))));
   return (
     <div className="min-w-0 max-w-2xl">
-      <button type="button" onClick={() => setOpen((value) => !value)} aria-expanded={open} className="inline-flex max-w-full items-center gap-1.5 rounded-md py-1 text-left text-xs text-muted-foreground hover:text-foreground">
+      <PlainButton type="button" onClick={() => setOpen((value) => !value)} aria-expanded={open} className="inline-flex max-w-full items-center gap-1.5 rounded-md py-1 text-left text-xs text-muted-foreground hover:text-foreground">
         <Wrench className="h-3.5 w-3.5 shrink-0 text-primary" />
         <span className="truncate">{tx("已查询 {count} 项：{names}", "Checked {count} items: {names}", { count: tools.length, names: names.slice(0, 4).join(tx("、", ", ")) + (names.length > 4 ? tx(" 等", " and more") : "") })}</span>
         {open ? <ChevronDown className="h-3.5 w-3.5 shrink-0" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0" />}
-      </button>
+      </PlainButton>
       {open && <div className="mt-1.5 space-y-2">{tools.map((item) => <div key={item.key}>{render(item)}</div>)}</div>}
     </div>
   );
@@ -726,11 +729,11 @@ function ThinkingBlock({ item, tx, now }: { item: ChatItem; tx: Tx; now: number 
     // Like the tool cards: at the left, as wide as its title while folded,
     // a readable column when open.
     <div className={cn("mb-3 rounded-xl border border-border/70 bg-muted/30", expanded ? "w-full max-w-2xl" : "w-fit min-w-[12rem] max-w-[min(100%,36rem)]")}>
-      <button type="button" onClick={() => setOpen(!expanded)} aria-expanded={expanded} className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-muted-foreground hover:text-foreground">
+      <PlainButton type="button" onClick={() => setOpen(!expanded)} aria-expanded={expanded} className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-muted-foreground hover:text-foreground">
         <Brain className={cn("h-3.5 w-3.5", active ? "animate-pulse text-primary" : "")} />
         <span className="font-medium">{active ? tx("思考中… {time}", "Thinking… {time}", { time: seconds }) : tx("已思考 {time}", "Thought for {time}", { time: seconds })}</span>
         <ChevronDown className={cn("ml-auto h-3.5 w-3.5 transition-transform", expanded ? "" : "-rotate-90")} />
-      </button>
+      </PlainButton>
       {expanded && (
         <div ref={bodyRef} className="max-h-72 overflow-y-auto whitespace-pre-wrap break-words border-t border-border/60 px-3 py-2.5 text-xs leading-6 text-muted-foreground">
           {item.reasoning}
@@ -901,10 +904,10 @@ function CompressionControl({ conversationId, version, busy, tx, onCompressed }:
       open={open}
       onOpenChange={setOpen}
       trigger={
-        <button type="button" className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md px-2 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground" title={tx("上下文压缩", "Context compression")} aria-label={tx("上下文压缩", "Context compression")}>
+        <PlainButton type="button" className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md px-2 text-micro text-muted-foreground hover:bg-muted hover:text-foreground" title={tx("上下文压缩", "Context compression")} aria-label={tx("上下文压缩", "Context compression")}>
           <Shrink className="h-4 w-4" />
           {stats && stats.savedTokens > 0 && <span className="tabular-nums">{tx("省 ≈{n}", "saved ≈{n}", { n: tokenLabel(stats.savedTokens) })}</span>}
-        </button>
+        </PlainButton>
       }
     >
       <div className="w-80 space-y-2 p-3 text-xs">
@@ -924,15 +927,15 @@ function CompressionControl({ conversationId, version, busy, tx, onCompressed }:
         )}
         {stats?.summary && (
           <div>
-            <button type="button" className="text-primary hover:underline" onClick={() => setShowSummary((value) => !value)}>{showSummary ? tx("收起摘要", "Hide summary") : tx("查看当前摘要", "Show the summary")}</button>
-            {showSummary && <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-muted/50 p-2 text-[11px] leading-5">{stats.summary}</pre>}
+            <PlainButton type="button" className="text-primary hover:underline" onClick={() => setShowSummary((value) => !value)}>{showSummary ? tx("收起摘要", "Hide summary") : tx("查看当前摘要", "Show the summary")}</PlainButton>
+            {showSummary && <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-muted/50 p-2 text-micro leading-5">{stats.summary}</pre>}
           </div>
         )}
         <Button size="sm" className="w-full" disabled={running || busy || !stats || stats.messages <= 5} onClick={() => void compress()}>
           {running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Shrink className="h-3.5 w-3.5" />}
           {running ? tx("正在压缩…", "Compressing…") : tx("立即压缩", "Compress now")}
         </Button>
-        {stats && stats.messages <= 5 && <p className="text-center text-[11px] text-muted-foreground">{tx("对话还很短，暂不需要压缩", "This chat is still too short to compress")}</p>}
+        {stats && stats.messages <= 5 && <p className="text-center text-micro text-muted-foreground">{tx("对话还很短，暂不需要压缩", "This chat is still too short to compress")}</p>}
       </div>
     </Popover>
   );
@@ -960,12 +963,12 @@ function AnswerRating({ rating, tx, onRate }: { rating?: string; tx: Tx; onRate:
   const button = "inline-flex h-7 w-7 items-center justify-center rounded-md hover:bg-muted hover:text-foreground disabled:opacity-50";
   return (
     <>
-      <button type="button" disabled={saving} aria-pressed={rating === "up"} onClick={() => void rate(rating === "up" ? "" : "up")} className={cn(button, rating === "up" && "text-primary")} title={rating === "up" ? tx("取消评价", "Take back rating") : tx("有帮助", "Helpful")}><ThumbsUp className={cn("h-3.5 w-3.5", rating === "up" && "fill-current")} /></button>
-      <button type="button" disabled={saving} aria-pressed={rating === "down"} onClick={() => void rate(rating === "down" ? "" : "down")} className={cn(button, rating === "down" && "text-destructive")} title={rating === "down" ? tx("取消评价", "Take back rating") : tx("没帮助", "Not helpful")}><ThumbsDown className={cn("h-3.5 w-3.5", rating === "down" && "fill-current")} /></button>
+      <PlainButton type="button" disabled={saving} aria-pressed={rating === "up"} onClick={() => void rate(rating === "up" ? "" : "up")} className={cn(button, rating === "up" && "text-primary")} title={rating === "up" ? tx("取消评价", "Take back rating") : tx("有帮助", "Helpful")}><ThumbsUp className={cn("h-3.5 w-3.5", rating === "up" && "fill-current")} /></PlainButton>
+      <PlainButton type="button" disabled={saving} aria-pressed={rating === "down"} onClick={() => void rate(rating === "down" ? "" : "down")} className={cn(button, rating === "down" && "text-destructive")} title={rating === "down" ? tx("取消评价", "Take back rating") : tx("没帮助", "Not helpful")}><ThumbsDown className={cn("h-3.5 w-3.5", rating === "down" && "fill-current")} /></PlainButton>
       {noting && rating === "down" && (
         <form className="flex w-full items-center gap-1.5 pt-1 sm:w-auto sm:pt-0" onSubmit={(event) => { event.preventDefault(); void rate("down", note.trim()); }}>
-          <input autoFocus value={note} maxLength={500} onChange={(event) => setNote(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") setNoting(false); }} placeholder={tx("哪里不对？（可选，回车提交）", "What was wrong? (optional, Enter to send)")} className="h-7 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-[12px] text-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring sm:w-64" />
-          <button type="button" onClick={() => setNoting(false)} className="h-7 rounded-md px-1.5 hover:bg-muted hover:text-foreground">{tx("跳过", "Skip")}</button>
+          <Input autoFocus value={note} maxLength={500} onChange={(event) => setNote(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") setNoting(false); }} placeholder={tx("哪里不对？（可选，回车提交）", "What was wrong? (optional, Enter to send)")} className="h-7 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-xs text-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring sm:w-64" />
+          <PlainButton type="button" onClick={() => setNoting(false)} className="h-7 rounded-md px-1.5 hover:bg-muted hover:text-foreground">{tx("跳过", "Skip")}</PlainButton>
         </form>
       )}
     </>
@@ -985,24 +988,24 @@ function AssistantMessage({ item, tx, now, last, busy, continued, turnEnd, turnT
         {waiting ? (
           <WaitingLine item={item} tx={tx} now={now} />
         ) : shown ? (
-          <div className={cn("ai-answer text-[15px] leading-7", item.pending ? "ai-streaming" : "")}>
+          <div className={cn("ai-answer text-title leading-7", item.pending ? "ai-streaming" : "")}>
             <AIMessageContent content={shown} bare />
           </div>
         ) : item.pending ? (
           <p className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />{statusLabel(item.status || "reasoning", tx)}</p>
         ) : null}
         {item.pending && item.content && item.status && !["first_delta", "generating", "reasoning"].includes(item.status) && (
-          <p className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground"><Loader2 className="h-3 w-3 animate-spin" />{statusLabel(item.status, tx)}</p>
+          <p className="mt-1 flex items-center gap-1.5 text-micro text-muted-foreground"><Loader2 className="h-3 w-3 animate-spin" />{statusLabel(item.status, tx)}</p>
         )}
         {!item.pending && item.traceId && onTrace && (
-          <button type="button" onClick={() => onTrace(item.traceId as string)} className="mt-1 inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-[11px] text-primary hover:bg-muted">{tx("查看请求追踪（{id}）", "View request trace ({id})", { id: item.traceId.slice(0, 8) })}</button>
+          <PlainButton type="button" onClick={() => onTrace(item.traceId as string)} className="mt-1 inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-micro text-primary hover:bg-muted">{tx("查看请求追踪（{id}）", "View request trace ({id})", { id: item.traceId.slice(0, 8) })}</PlainButton>
         )}
         {!item.pending && item.content && turnEnd && (
-          <div className={cn("mt-1.5 flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground transition-opacity", last ? "opacity-100" : "opacity-60 group-hover:opacity-100 focus-within:opacity-100")}>
-            {displayText(turnText) && <button type="button" onClick={() => onCopy(displayText(turnText))} className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 hover:bg-muted hover:text-foreground" title={tx("复制回答", "Copy answer")}><Copy className="h-3.5 w-3.5" />{tx("复制", "Copy")}</button>}
-            {displayText(turnText) && question && <button type="button" onClick={() => onCopy(`${tx("提问", "Question")}：\n${question}\n\n${tx("回答", "Answer")}：\n${displayText(turnText)}`)} className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 hover:bg-muted hover:text-foreground" title={tx("复制这一轮的提问和回答", "Copy this question and its answer")}><Copy className="h-3.5 w-3.5" />{tx("复制问答", "Copy Q&A")}</button>}
+          <div className={cn("mt-1.5 flex flex-wrap items-center gap-1 text-micro text-muted-foreground transition-opacity", last ? "opacity-100" : "opacity-60 group-hover:opacity-100 focus-within:opacity-100")}>
+            {displayText(turnText) && <PlainButton type="button" onClick={() => onCopy(displayText(turnText))} className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 hover:bg-muted hover:text-foreground" title={tx("复制回答", "Copy answer")}><Copy className="h-3.5 w-3.5" />{tx("复制", "Copy")}</PlainButton>}
+            {displayText(turnText) && question && <PlainButton type="button" onClick={() => onCopy(`${tx("提问", "Question")}：\n${question}\n\n${tx("回答", "Answer")}：\n${displayText(turnText)}`)} className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 hover:bg-muted hover:text-foreground" title={tx("复制这一轮的提问和回答", "Copy this question and its answer")}><Copy className="h-3.5 w-3.5" />{tx("复制问答", "Copy Q&A")}</PlainButton>}
             {onRate && !item.failed && <AnswerRating rating={rating} tx={tx} onRate={onRate} />}
-            {last && <button type="button" disabled={busy} onClick={onRegenerate} className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 hover:bg-muted hover:text-foreground disabled:opacity-50" title={tx("重新生成", "Regenerate")}><RotateCcw className="h-3.5 w-3.5" />{tx("重新生成", "Regenerate")}</button>}
+            {last && <PlainButton type="button" disabled={busy} onClick={onRegenerate} className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 hover:bg-muted hover:text-foreground disabled:opacity-50" title={tx("重新生成", "Regenerate")}><RotateCcw className="h-3.5 w-3.5" />{tx("重新生成", "Regenerate")}</PlainButton>}
             {(firstToken !== undefined || total !== undefined || item.model || item.tokens) && (
               <span className="ml-1 truncate">
                 {[item.model, firstToken !== undefined ? tx("首字 {time}", "first token {time}", { time: formatElapsed(firstToken) }) : "", total !== undefined ? tx("用时 {time}", "total {time}", { time: formatElapsed(total) }) : "", item.tokens ? `${item.estimatedTokens ? "≈" : ""}${tokenLabel(item.tokens)} tokens` : "", item.savedContext ? tx("上下文压缩省 ≈{n} tokens", "context compression saved ≈{n} tokens", { n: tokenLabel(item.savedContext) }) : ""].filter(Boolean).join(" · ")}
@@ -1043,7 +1046,7 @@ function ModeSwitch({ mode, traits, onChange, tx, compact }: { mode: ChatMode; t
         const available = traits.modes.includes(option.mode);
         const active = mode === option.mode;
         return (
-          <button
+          <PlainButton
             key={option.mode}
             type="button"
             role="radio"
@@ -1055,7 +1058,7 @@ function ModeSwitch({ mode, traits, onChange, tx, compact }: { mode: ChatMode; t
           >
             {option.icon}
             {(!compact || active) && <span>{tx(option.zh, option.en)}</span>}
-          </button>
+          </PlainButton>
         );
       })}
     </div>
@@ -1095,11 +1098,11 @@ function ModelPicker({ providers, providerId, model, models, roster = [], traits
       align="start"
       className="w-80"
       trigger={
-        <button type="button" disabled={disabled} onClick={() => setOpen((value) => !value)} aria-expanded={open} className="inline-flex h-8 max-w-[14rem] items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50">
+        <PlainButton type="button" disabled={disabled} onClick={() => setOpen((value) => !value)} aria-expanded={open} className="inline-flex h-8 max-w-[14rem] items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50">
           <Sparkles className="h-3.5 w-3.5 shrink-0 text-primary" />
           <span className="truncate">{model || tx("选择模型", "Choose a model")}</span>
           <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-        </button>
+        </PlainButton>
       }
     >
       {providers.length > 1 && (
@@ -1109,9 +1112,9 @@ function ModelPicker({ providers, providerId, model, models, roster = [], traits
             {providers.map((item) => {
               const id = providerID(item);
               return (
-                <button key={id} type="button" disabled={!providerIsEnabled(item)} onClick={() => onPick(id, "")} className={cn("rounded-md border px-2 py-1 text-xs disabled:opacity-40", id === providerId ? "border-primary/40 bg-primary/10 text-foreground" : "border-border/70 text-muted-foreground hover:text-foreground")}>
+                <PlainButton key={id} type="button" disabled={!providerIsEnabled(item)} onClick={() => onPick(id, "")} className={cn("rounded-md border px-2 py-1 text-xs disabled:opacity-40", id === providerId ? "border-primary/40 bg-primary/10 text-foreground" : "border-border/70 text-muted-foreground hover:text-foreground")}>
                   {String(item.name || id)}
-                </button>
+                </PlainButton>
               );
             })}
           </div>
@@ -1121,11 +1124,11 @@ function ModelPicker({ providers, providerId, model, models, roster = [], traits
       <div className="flex items-center gap-1 px-1.5 pb-1.5 pt-1">
         <label className="relative min-w-0 flex-1">
           <Search className="pointer-events-none absolute left-2 top-2 h-3.5 w-3.5 text-muted-foreground" />
-          <input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tx("搜索 {name} 的模型", "Search {name} models", { name: String(current?.name || "") })} className="h-8 w-full rounded-md border bg-background pl-7 pr-2 text-xs" />
+          <Input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tx("搜索 {name} 的模型", "Search {name} models", { name: String(current?.name || "") })} className="h-8 w-full rounded-md border bg-background pl-7 pr-2 text-xs" />
         </label>
-        <button type="button" onClick={onRefresh} title={tx("刷新模型列表", "Refresh models")} aria-label={tx("刷新模型列表", "Refresh models")} className="grid h-8 w-8 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground">
+        <PlainButton type="button" onClick={onRefresh} title={tx("刷新模型列表", "Refresh models")} aria-label={tx("刷新模型列表", "Refresh models")} className="grid h-8 w-8 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground">
           {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
-        </button>
+        </PlainButton>
       </div>
       <div className="max-h-80 overflow-y-auto">
         {configured.length > 0 && (
@@ -1135,14 +1138,14 @@ function ModelPicker({ providers, providerId, model, models, roster = [], traits
               const active = item.providerId === providerId && item.model === model;
               const owner = providers.find((entry) => providerID(entry) === item.providerId);
               return (
-                <button key={item.providerId + item.model} type="button" role="menuitem" onClick={() => { onPick(item.providerId, item.model); setOpen(false); }} className={cn("flex min-h-9 w-full items-center gap-2 rounded-lg px-2.5 text-left text-sm transition-colors", active ? "bg-primary/10" : "hover:bg-muted")}>
+                <PlainButton key={item.providerId + item.model} type="button" role="menuitem" onClick={() => { onPick(item.providerId, item.model); setOpen(false); }} className={cn("flex min-h-9 w-full items-center gap-2 rounded-lg px-2.5 text-left text-sm transition-colors", active ? "bg-primary/10" : "hover:bg-muted")}>
                   <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", item.testedAt ? (item.testOk ? "bg-success" : "bg-destructive") : "bg-muted-foreground/40")} title={item.testedAt ? (item.testOk ? tx("测试通过", "Tested OK") : item.testMessage || tx("测试失败", "Test failed")) : tx("未测试", "Untested")} />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate font-mono text-[13px]">{item.label || item.model}</span>
-                    {providers.length > 1 && <span className="block truncate text-[10px] text-muted-foreground">{String(owner?.name || item.providerId)}</span>}
+                    <span className="block truncate font-mono text-body-sm">{item.label || item.model}</span>
+                    {providers.length > 1 && <span className="block truncate text-micro text-muted-foreground">{String(owner?.name || item.providerId)}</span>}
                   </span>
                   {active && <Check className="h-3.5 w-3.5 shrink-0 text-primary" />}
-                </button>
+                </PlainButton>
               );
             })}
             <MenuSeparator />
@@ -1153,11 +1156,11 @@ function ModelPicker({ providers, providerId, model, models, roster = [], traits
         {visible.map((value) => {
           const label = traitLabel(traitsFor(value, traits), tx);
           return (
-            <button key={value} type="button" role="menuitem" onClick={() => { onPick(providerId, value); setOpen(false); }} className={cn("flex min-h-9 w-full items-center gap-2 rounded-lg px-2.5 text-left text-sm transition-colors", value === model ? "bg-primary/10" : "hover:bg-muted")}>
-              <span className="min-w-0 flex-1 truncate font-mono text-[13px]">{value}</span>
-              {label && <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">{label}</span>}
+            <PlainButton key={value} type="button" role="menuitem" onClick={() => { onPick(providerId, value); setOpen(false); }} className={cn("flex min-h-9 w-full items-center gap-2 rounded-lg px-2.5 text-left text-sm transition-colors", value === model ? "bg-primary/10" : "hover:bg-muted")}>
+              <span className="min-w-0 flex-1 truncate font-mono text-body-sm">{value}</span>
+              {label && <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-micro text-muted-foreground">{label}</span>}
               {value === model && <Check className="h-3.5 w-3.5 shrink-0 text-primary" />}
-            </button>
+            </PlainButton>
           );
         })}
       </div>
@@ -1196,32 +1199,32 @@ function ScopePicker({ hosts, value, onChange, disabled, compact, tx }: {
       align="start"
       className="w-64"
       trigger={
-        <button type="button" disabled={disabled} onClick={() => setOpen((next) => !next)} aria-expanded={open} aria-haspopup="menu" title={tx("对话范围", "Scope")} className="inline-flex h-8 min-w-0 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50">
+        <PlainButton type="button" disabled={disabled} onClick={() => setOpen((next) => !next)} aria-expanded={open} aria-haspopup="menu" title={tx("对话范围", "Scope")} className="inline-flex h-8 min-w-0 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50">
           {value ? <Server className="h-3.5 w-3.5 shrink-0 text-primary" /> : <Globe2 className="h-3.5 w-3.5 shrink-0" />}
           <span className={cn("truncate", compact ? "max-w-[5rem]" : "max-w-[9rem]", value && "text-foreground")}>{label}</span>
           <ChevronDown className="h-3.5 w-3.5 shrink-0" />
-        </button>
+        </PlainButton>
       }
     >
       <MenuLabel>{tx("对话范围", "Scope")}</MenuLabel>
       <div className="max-h-72 overflow-y-auto">
-        <button type="button" role="menuitem" onClick={() => pick("")} className={cn("flex min-h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm transition-colors", !value ? "bg-primary/10" : "hover:bg-muted")}>
+        <PlainButton type="button" role="menuitem" onClick={() => pick("")} className={cn("flex min-h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm transition-colors", !value ? "bg-primary/10" : "hover:bg-muted")}>
           <Globe2 className="h-4 w-4 shrink-0 text-muted-foreground" />
           <span className="min-w-0 flex-1">
             <span className="block">{tx("全部主机", "All hosts")}</span>
-            <span className="block text-[11px] text-muted-foreground">{tx("跨主机提问，AI 按需选择主机", "Ask across hosts; the AI picks hosts as needed")}</span>
+            <span className="block text-micro text-muted-foreground">{tx("跨主机提问，AI 按需选择主机", "Ask across hosts; the AI picks hosts as needed")}</span>
           </span>
           {!value && <Check className="h-3.5 w-3.5 shrink-0 text-primary" />}
-        </button>
+        </PlainButton>
         {hosts.map((host) => (
-          <button key={host.id} type="button" role="menuitem" onClick={() => pick(host.id)} className={cn("flex min-h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm transition-colors", host.id === value ? "bg-primary/10" : "hover:bg-muted")}>
+          <PlainButton key={host.id} type="button" role="menuitem" onClick={() => pick(host.id)} className={cn("flex min-h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm transition-colors", host.id === value ? "bg-primary/10" : "hover:bg-muted")}>
             <Server className="h-4 w-4 shrink-0 text-muted-foreground" />
             <span className="min-w-0 flex-1">
               <span className="block truncate">{host.name || host.address || host.id}</span>
-              {host.address && host.name && <span className="block truncate font-mono text-[11px] text-muted-foreground">{host.address}</span>}
+              {host.address && host.name && <span className="block truncate font-mono text-micro text-muted-foreground">{host.address}</span>}
             </span>
             {host.id === value && <Check className="h-3.5 w-3.5 shrink-0 text-primary" />}
-          </button>
+          </PlainButton>
         ))}
       </div>
     </Popover>
@@ -2181,32 +2184,32 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
       </div>
       <label className="relative mx-2 mb-2 block">
         <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
-        <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={tx("搜索会话", "Search chats")} className="h-9 w-full rounded-lg border border-border/70 bg-background pl-8 pr-2 text-sm" />
+        <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={tx("搜索会话", "Search chats")} className="h-9 w-full rounded-lg border border-border/70 bg-background pl-8 pr-2 text-sm" />
       </label>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
         {conversations.loading && !conversationGroups.length ? <p className="px-2 py-1 text-xs text-muted-foreground">{tx("加载中…", "Loading…")}</p> : null}
         {!conversations.loading && !conversationGroups.length ? <p className="px-2 py-1 text-xs text-muted-foreground">{search ? tx("没有匹配的会话", "No matching chats") : tx("还没有会话", "No conversations yet")}</p> : null}
         {conversationGroups.map((group) => (
           <div key={group.bucket} className="mb-2">
-            <p className="px-2 pb-1 pt-2 text-[11px] font-medium text-muted-foreground">{bucketTitle[group.bucket]}</p>
+            <p className="px-2 pb-1 pt-2 text-micro font-medium text-muted-foreground">{bucketTitle[group.bucket]}</p>
             {group.rows.map((row) => {
               const id = String(row.id || "");
               const active = id === conversationId;
               return renaming?.id === id ? (
                 <div key={id} className="flex gap-1 py-0.5">
-                  <input autoFocus value={renaming.title} onChange={(event) => setRenaming({ id, title: event.target.value })} onKeyDown={(event) => { if (event.key === "Enter") void saveRename(); if (event.key === "Escape") setRenaming(null); }} className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-xs" />
+                  <Input autoFocus value={renaming.title} onChange={(event) => setRenaming({ id, title: event.target.value })} onKeyDown={(event) => { if (event.key === "Enter") void saveRename(); if (event.key === "Escape") setRenaming(null); }} className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-xs" />
                   <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => void saveRename()} aria-label={tx("保存", "Save")}><Check className="h-3.5 w-3.5" /></Button>
                 </div>
               ) : (
-                <div key={id} className={cn("group flex items-center gap-1 rounded-lg px-2 py-1.5 text-[13px] transition-colors", active ? "bg-card font-medium text-foreground shadow-elev1" : "text-foreground/80 hover:bg-foreground/[0.05]")}>
-                  <button type="button" className="min-w-0 flex-1 text-left" onClick={() => void openConversation(row)} title={`${String(row.title || "")} · ${formatTimestamp(row.updatedAt)}`}>
+                <div key={id} className={cn("group flex items-center gap-1 rounded-lg px-2 py-1.5 text-body-sm transition-colors", active ? "bg-card font-medium text-foreground shadow-elev1" : "text-foreground/80 hover:bg-foreground/[0.05]")}>
+                  <PlainButton type="button" className="min-w-0 flex-1 text-left" onClick={() => void openConversation(row)} title={`${String(row.title || "")} · ${formatTimestamp(row.updatedAt)}`}>
                     <span className="flex items-center gap-1.5">
                       {row.defaultHostId ? <Server className="h-3 w-3 shrink-0 text-muted-foreground" /> : null}
                       <span className="truncate">{String(row.title || tx("未命名会话", "Untitled"))}</span>
                     </span>
-                  </button>
-                  <button type="button" className="rounded p-1 text-muted-foreground opacity-0 transition hover:bg-background hover:text-foreground group-hover:opacity-100" aria-label={tx("重命名", "Rename")} onClick={() => setRenaming({ id, title: String(row.title || "") })}><Pencil className="h-3 w-3" /></button>
-                  <button type="button" className="rounded p-1 text-destructive opacity-0 transition hover:bg-background group-hover:opacity-100" aria-label={tx("删除", "Delete")} onClick={() => void removeConversation(id)}><Trash2 className="h-3 w-3" /></button>
+                  </PlainButton>
+                  <PlainButton type="button" className="rounded p-1 text-muted-foreground opacity-0 transition hover:bg-background hover:text-foreground group-hover:opacity-100" aria-label={tx("重命名", "Rename")} onClick={() => setRenaming({ id, title: String(row.title || "") })}><Pencil className="h-3 w-3" /></PlainButton>
+                  <PlainButton type="button" className="rounded p-1 text-destructive opacity-0 transition hover:bg-background group-hover:opacity-100" aria-label={tx("删除", "Delete")} onClick={() => void removeConversation(id)}><Trash2 className="h-3 w-3" /></PlainButton>
                 </div>
               );
             })}
@@ -2215,25 +2218,25 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
       </div>
       <div className="space-y-0.5 border-t border-border/70 p-2">
         {isAdmin && (
-          <button type="button" onClick={() => setConfigOpen(true)} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] text-foreground/80 hover:bg-foreground/[0.05]">
+          <PlainButton type="button" onClick={() => setConfigOpen(true)} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-body-sm text-foreground/80 hover:bg-foreground/[0.05]">
             <SlidersHorizontal className="h-4 w-4 text-primary" />
             <span className="flex-1">{tx("模型配置", "Model settings")}</span>
             <span className="max-w-[6rem] truncate text-xs text-muted-foreground">{activeModel}</span>
-          </button>
+          </PlainButton>
         )}
         {/* A short page keeps the chat list readable: usage shrinks to its total. */}
         {isAdmin && <div className="px-0.5 pb-1"><AIUsageSidebar refreshKey={compressionVersion} compact={overlay || (height > 0 && height < 860)} /></div>}
         {isAdmin && (
-          <button type="button" onClick={() => { setOpsTab(undefined); setTraceQuery(undefined); setOpsOpen(true); }} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] text-foreground/80 hover:bg-foreground/[0.05]">
+          <PlainButton type="button" onClick={() => { setOpsTab(undefined); setTraceQuery(undefined); setOpsOpen(true); }} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-body-sm text-foreground/80 hover:bg-foreground/[0.05]">
             <Bot className="h-4 w-4 text-primary" />
             <span className="flex-1">{tx("AI 运维中心", "AI operations")}</span>
-          </button>
+          </PlainButton>
         )}
-        <button type="button" onClick={() => setMemoryOpen(true)} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] text-foreground/80 hover:bg-foreground/[0.05]">
+        <PlainButton type="button" onClick={() => setMemoryOpen(true)} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-body-sm text-foreground/80 hover:bg-foreground/[0.05]">
           <Brain className="h-4 w-4 text-primary" />
           <span className="flex-1">{tx("长期记忆", "Memory")}</span>
           <span className="text-xs text-muted-foreground">{memoryRows.length}</span>
-        </button>
+        </PlainButton>
       </div>
     </aside>
   );
@@ -2247,12 +2250,12 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
             {images.map((src, index) => (
               <span key={index} className="relative">
                 <img src={src} alt="" className="h-14 w-20 rounded-lg border object-cover" />
-                <button type="button" onClick={() => setImages((current) => current.filter((_, other) => other !== index))} className="absolute -right-1.5 -top-1.5 grid h-5 w-5 place-items-center rounded-full bg-foreground text-background" aria-label={tx("移除图片", "Remove image")}><X className="h-3 w-3" /></button>
+                <PlainButton type="button" onClick={() => setImages((current) => current.filter((_, other) => other !== index))} className="absolute -right-1.5 -top-1.5 grid h-5 w-5 place-items-center rounded-full bg-foreground text-background" aria-label={tx("移除图片", "Remove image")}><X className="h-3 w-3" /></PlainButton>
               </span>
             ))}
           </div>
         )}
-        <textarea
+        <Textarea
           ref={inputRef}
           data-ai-composer
           value={input}
@@ -2268,28 +2271,28 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
           rows={1}
           disabled={noProvider}
           placeholder={scopeHost ? tx("描述问题，例如：nginx 访问很慢，帮我查一下", "Describe the problem, e.g. nginx is slow, please check") : tx("问我任何问题，或者让我做点什么…", "Ask me anything, or ask me to make something…")}
-          className="field-bare block max-h-[220px] min-h-[52px] w-full resize-none bg-transparent px-4 pb-1 pt-3.5 text-[15px] leading-6 placeholder:text-muted-foreground/70 max-md:max-h-[140px] max-md:min-h-[44px] max-md:pt-2.5"
+          className="field-bare block max-h-[220px] min-h-[52px] w-full resize-none bg-transparent px-4 pb-1 pt-3.5 text-title leading-6 placeholder:text-muted-foreground/70 max-md:max-h-[140px] max-md:min-h-[44px] max-md:pt-2.5"
         />
         <div className="flex flex-wrap items-center gap-1 px-2 pb-2">
           <ModelPicker providers={providerOptions} providerId={activeProviderId} model={activeModel} models={modelOptions} roster={roster.data?.models || []} traits={models.data?.traits as Record<string, unknown> | undefined} loading={models.loading} onPick={pickModel} onRefresh={() => models.reload()} onConfigure={isAdmin ? () => setConfigOpen(true) : undefined} tx={tx} disabled={!provider} />
           <ModeSwitch mode={activeMode} traits={modelTraits} onChange={pickMode} tx={tx} compact={overlay} />
           <ReasoningEffortPicker key={reasoningKey} providerId={activeProviderId} model={activeModel} value={activeReasoningEffort} capability={currentReasoningCapability} admin={isAdmin} disabled={sending || scopeChanging || !provider} tx={tx} onTested={() => reasoningCapability.reload()} onChange={(value) => { const next = { ...reasoningEfforts, [reasoningKey]: value }; setReasoningEfforts(next); writePrefs({ reasoningEfforts: next }); }} />
-          <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden onChange={(event) => { void addImages(event.target.files); event.target.value = ""; }} />
-          <button type="button" onClick={() => fileRef.current?.click()} disabled={images.length >= 4} title={tx("附上截图（也可直接粘贴）。需要模型支持图片识别。", "Attach a screenshot (or paste one). The model must support images.")} className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground transition-colors hover:bg-muted disabled:opacity-50">
+          <Input className="w-auto" ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden onChange={(event) => { void addImages(event.target.files); event.target.value = ""; }} />
+          <PlainButton type="button" onClick={() => fileRef.current?.click()} disabled={images.length >= 4} title={tx("附上截图（也可直接粘贴）。需要模型支持图片识别。", "Attach a screenshot (or paste one). The model must support images.")} className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground transition-colors hover:bg-muted disabled:opacity-50">
             <ImagePlus className="h-3.5 w-3.5" />{!overlay && tx("截图", "Image")}
-          </button>
-          <button type="button" onClick={toggleMemory} aria-pressed={memoryOn} title={memoryOn ? tx("记忆已开启：会参考你保存的长期记忆，并记住你说「记住…」的内容", "Memory on: uses saved memories and keeps what you ask it to remember") : tx("记忆已关闭：本次对话不读取也不保存长期记忆", "Memory off: this chat neither reads nor saves memories")} className={cn("inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs transition-colors", memoryOn ? "text-primary hover:bg-primary/10" : "text-muted-foreground line-through decoration-muted-foreground/60 hover:bg-muted")}>
+          </PlainButton>
+          <PlainButton type="button" onClick={toggleMemory} aria-pressed={memoryOn} title={memoryOn ? tx("记忆已开启：会参考你保存的长期记忆，并记住你说「记住…」的内容", "Memory on: uses saved memories and keeps what you ask it to remember") : tx("记忆已关闭：本次对话不读取也不保存长期记忆", "Memory off: this chat neither reads nor saves memories")} className={cn("inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs transition-colors", memoryOn ? "text-primary hover:bg-primary/10" : "text-muted-foreground line-through decoration-muted-foreground/60 hover:bg-muted")}>
             <Brain className="h-3.5 w-3.5" />{!overlay && tx("记忆", "Memory")}
-          </button>
-          {typeof navigator !== "undefined" && typeof navigator.clipboard?.readText === "function" && <button type="button" disabled={sending || noProvider} onClick={() => void analyseClipboard()} title={tx("分析剪贴板里的日志、报错或配置", "Analyse a log, error or configuration on the clipboard")} className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground transition-colors hover:bg-muted disabled:opacity-50">
+          </PlainButton>
+          {typeof navigator !== "undefined" && typeof navigator.clipboard?.readText === "function" && <PlainButton type="button" disabled={sending || noProvider} onClick={() => void analyseClipboard()} title={tx("分析剪贴板里的日志、报错或配置", "Analyse a log, error or configuration on the clipboard")} className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground transition-colors hover:bg-muted disabled:opacity-50">
             <ClipboardPaste className="h-3.5 w-3.5" />{!overlay && tx("剪贴板", "Clipboard")}
-          </button>}
-          <button type="button" onClick={() => setLibraryOpen(true)} title={tx("提示词库：常用的提问存起来，输入 / 就能调出", "Prompt library: keep questions you ask often and bring them up with /")} className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground transition-colors hover:bg-muted">
+          </PlainButton>}
+          <PlainButton type="button" onClick={() => setLibraryOpen(true)} title={tx("提示词库：常用的提问存起来，输入 / 就能调出", "Prompt library: keep questions you ask often and bring them up with /")} className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground transition-colors hover:bg-muted">
             <BookMarked className="h-3.5 w-3.5" />{!overlay && tx("提示词", "Prompts")}
-          </button>
-          <button type="button" onClick={toggleAutonomy} aria-pressed={autonomy === "auto"} title={autonomy === "auto" ? tx("自动执行：修改操作不再逐个确认，全部记入审计；高危操作（L3）仍然需要你确认。点击改回逐个确认", "Automatic: changes run without asking and are audited; high-risk (L3) actions still ask you. Click to approve each change") : tx("逐个确认：每个修改操作都等你确认。点击改为自动执行（高危操作仍会确认）", "Approve each: every change waits for you. Click to run changes automatically (high-risk actions still ask)")} className={cn("inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs transition-colors", autonomy === "auto" ? "bg-warning/10 text-warning hover:bg-warning/15" : "text-muted-foreground hover:bg-muted")}>
+          </PlainButton>
+          <PlainButton type="button" onClick={toggleAutonomy} aria-pressed={autonomy === "auto"} title={autonomy === "auto" ? tx("自动执行：修改操作不再逐个确认，全部记入审计；高危操作（L3）仍然需要你确认。点击改回逐个确认", "Automatic: changes run without asking and are audited; high-risk (L3) actions still ask you. Click to approve each change") : tx("逐个确认：每个修改操作都等你确认。点击改为自动执行（高危操作仍会确认）", "Approve each: every change waits for you. Click to run changes automatically (high-risk actions still ask)")} className={cn("inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs transition-colors", autonomy === "auto" ? "bg-warning/10 text-warning hover:bg-warning/15" : "text-muted-foreground hover:bg-muted")}>
             {autonomy === "auto" ? <FastForward className="h-3.5 w-3.5" /> : <ShieldCheck className="h-3.5 w-3.5" />}{!overlay && (autonomy === "auto" ? tx("自动执行", "Automatic") : tx("逐个确认", "Approve each"))}
-          </button>
+          </PlainButton>
           <ScopePicker hosts={hostList} value={scopeHost} onChange={changeScope} disabled={sending || scopeChanging} compact={overlay} tx={tx} />
           <div className="ml-auto">
             {sending ? (
@@ -2300,7 +2303,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
           </div>
         </div>
       </div>
-      {!docked && <p className="mt-2 text-center text-[11px] text-muted-foreground max-md:hidden">{autonomy === "auto" ? tx("修改操作会自动执行并记入审计日志，高危操作仍需你确认。AI 也可能出错，请核对关键信息。", "Changes run automatically and are audited; high-risk actions still ask you. AI can be wrong; double-check what matters.") : tx("只读检查会自动执行；修改主机的操作需要你确认，并全部记入审计日志。AI 也可能出错，请核对关键信息。", "Read-only checks run automatically; changes need your approval and are audited. AI can be wrong; double-check what matters.")}</p>}
+      {!docked && <p className="mt-2 text-center text-micro text-muted-foreground max-md:hidden">{autonomy === "auto" ? tx("修改操作会自动执行并记入审计日志，高危操作仍需你确认。AI 也可能出错，请核对关键信息。", "Changes run automatically and are audited; high-risk actions still ask you. AI can be wrong; double-check what matters.") : tx("只读检查会自动执行；修改主机的操作需要你确认，并全部记入审计日志。AI 也可能出错，请核对关键信息。", "Read-only checks run automatically; changes need your approval and are audited. AI can be wrong; double-check what matters.")}</p>}
     </form>
   );
 
@@ -2320,11 +2323,11 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
         }
         if (item.role === "tool" && item.tool) return <div key={item.key} className={cn("flex min-w-0 justify-start pl-10", tight)}>{renderCard(item)}</div>;
         if (item.silent) return null;
-        if (item.role === "note") return <div key={item.key} className="flex min-w-0 justify-center"><span title={item.content} className="min-w-0 max-w-[90%] truncate rounded-full border border-border/70 bg-muted/50 px-3 py-1 text-[11px] text-muted-foreground">{item.content}</span></div>;
+        if (item.role === "note") return <div key={item.key} className="flex min-w-0 justify-center"><span title={item.content} className="min-w-0 max-w-[90%] truncate rounded-full border border-border/70 bg-muted/50 px-3 py-1 text-micro text-muted-foreground">{item.content}</span></div>;
         if (item.role === "user" && editingQuestion?.key === item.key) return (
           <form key={item.key} className="flex flex-col items-end gap-1.5" onSubmit={(event) => { event.preventDefault(); resendEdited(item.content, editingQuestion.text); }}>
-            <textarea autoFocus value={editingQuestion.text} rows={Math.min(8, Math.max(2, editingQuestion.text.split("\n").length))} onChange={(event) => setEditingQuestion({ key: item.key, text: event.target.value })} onKeyDown={(event) => { if (event.key === "Escape") setEditingQuestion(null); if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); resendEdited(item.content, editingQuestion.text); } }} className="w-full max-w-[85%] resize-y rounded-2xl rounded-br-md border border-primary/40 bg-background px-4 py-2.5 text-[15px] leading-7 outline-none focus-visible:ring-2 focus-visible:ring-ring/40" />
-            <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+            <Textarea autoFocus value={editingQuestion.text} rows={Math.min(8, Math.max(2, editingQuestion.text.split("\n").length))} onChange={(event) => setEditingQuestion({ key: item.key, text: event.target.value })} onKeyDown={(event) => { if (event.key === "Escape") setEditingQuestion(null); if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); resendEdited(item.content, editingQuestion.text); } }} className="w-full max-w-[85%] resize-y rounded-2xl rounded-br-md border border-primary/40 bg-background px-4 py-2.5 text-title leading-7 outline-none focus-visible:ring-2 focus-visible:ring-ring/40" />
+            <div className="flex items-center gap-1.5 text-micro text-muted-foreground">
               <span className="hidden sm:inline">{tx("改好后会替换原来的提问和回答", "Replaces the original question and its answer")}</span>
               <Button type="button" size="sm" variant="ghost" className="h-7" onClick={() => setEditingQuestion(null)}>{tx("取消", "Cancel")}</Button>
               <Button type="submit" size="sm" className="h-7" disabled={!editingQuestion.text.trim() || editingQuestion.text.trim() === item.content.trim()}>{tx("重新发送", "Resend")}</Button>
@@ -2333,13 +2336,13 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
         );
         if (item.role === "user") return (
           <div key={item.key} className="group flex flex-col items-end">
-            <div className="min-w-0 max-w-[85%] whitespace-pre-wrap rounded-2xl [overflow-wrap:anywhere] rounded-br-md bg-muted px-4 py-2.5 text-[15px] leading-7">
+            <div className="min-w-0 max-w-[85%] whitespace-pre-wrap rounded-2xl [overflow-wrap:anywhere] rounded-br-md bg-muted px-4 py-2.5 text-title leading-7">
               {item.images?.length ? <div className="mb-2 flex flex-wrap gap-1.5">{item.images.map((src, index) => <img key={index} src={src} alt="" className="h-20 max-w-[10rem] rounded-lg border object-cover" />)}</div> : null}
               {item.content}
             </div>
-            <div className="mt-1 flex items-center gap-0.5 text-[11px] text-muted-foreground opacity-60 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
-              <button type="button" onClick={() => void copyText(item.content)} className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 hover:bg-muted hover:text-foreground" title={tx("复制提问", "Copy question")}><Copy className="h-3 w-3" />{tx("复制", "Copy")}</button>
-              {item.key === lastUserKey && !item.images?.length && conversationId && !sending && <button type="button" onClick={() => setEditingQuestion({ key: item.key, text: item.content })} className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 hover:bg-muted hover:text-foreground" title={tx("修改这个提问并重新发送", "Edit this question and send it again")}><Pencil className="h-3 w-3" />{tx("编辑", "Edit")}</button>}
+            <div className="mt-1 flex items-center gap-0.5 text-micro text-muted-foreground opacity-60 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+              <PlainButton type="button" onClick={() => void copyText(item.content)} className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 hover:bg-muted hover:text-foreground" title={tx("复制提问", "Copy question")}><Copy className="h-3 w-3" />{tx("复制", "Copy")}</PlainButton>
+              {item.key === lastUserKey && !item.images?.length && conversationId && !sending && <PlainButton type="button" onClick={() => setEditingQuestion({ key: item.key, text: item.content })} className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 hover:bg-muted hover:text-foreground" title={tx("修改这个提问并重新发送", "Edit this question and send it again")}><Pencil className="h-3 w-3" />{tx("编辑", "Edit")}</PlainButton>}
             </div>
           </div>
         );
@@ -2367,7 +2370,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
     <div className={cn("mx-auto flex w-full max-w-3xl flex-col items-center text-center", docked ? "gap-4 px-3 py-8" : "gap-6 px-4 pb-6 pt-[12vh]")}>
       <div className="flex items-center gap-3">
         <span className="grid h-10 w-10 place-items-center rounded-2xl bg-primary/10 text-primary"><Sparkles className="h-5 w-5" /></span>
-        <p className={cn("font-semibold tracking-tight", docked ? "text-lg" : "text-[28px]")}>{scopeHost ? tx("一起看看 {name}", "Let's look at {name}", { name: hostName(scopeHost) }) : tx("{greeting}，有什么可以帮你？", "{greeting}, how can I help?", { greeting })}</p>
+        <p className={cn("font-semibold tracking-tight", docked ? "text-lg" : "text-3xl")}>{scopeHost ? tx("一起看看 {name}", "Let's look at {name}", { name: hostName(scopeHost) }) : tx("{greeting}，有什么可以帮你？", "{greeting}, how can I help?", { greeting })}</p>
       </div>
       {noProvider ? (
         <div className="w-full max-w-xl rounded-2xl border border-warning/40 bg-warning/5 p-4 text-left text-sm">
@@ -2379,7 +2382,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
       {!docked && composer}
       {!noProvider && (
         <div className={cn("grid w-full gap-2", docked ? "" : "sm:grid-cols-2")}>
-          {suggestions.map((value) => <button key={value} type="button" onClick={() => void send(value)} className="rounded-xl border border-border/70 bg-card/60 px-3.5 py-2.5 text-left text-[13px] text-foreground/80 transition hover:border-primary/40 hover:bg-primary/5 hover:text-foreground">{value}</button>)}
+          {suggestions.map((value) => <PlainButton key={value} type="button" onClick={() => void send(value)} className="rounded-xl border border-border/70 bg-card/60 px-3.5 py-2.5 text-left text-body-sm text-foreground/80 transition hover:border-primary/40 hover:bg-primary/5 hover:text-foreground">{value}</PlainButton>)}
         </div>
       )}
     </div>
@@ -2391,7 +2394,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
       <PromptLibraryDialog open={libraryOpen} onOpenChange={setLibraryOpen} isAdmin={isAdmin} initialBody={input} onUse={applyPrompt} />
       <PromptFillDialog prompt={filling} onClose={() => setFilling(null)} onDone={(text) => { setFilling(null); placePrompt(text); }} />
       {sidebarShown && sidebar}
-      {overlay && sidebarShown && <button type="button" aria-label={tx("关闭会话列表", "Close chats")} className="absolute inset-0 z-10 bg-foreground/10" onClick={() => setSidebarOpen(false)} />}
+      {overlay && sidebarShown && <PlainButton type="button" aria-label={tx("关闭会话列表", "Close chats")} className="absolute inset-0 z-10 bg-foreground/10" onClick={() => setSidebarOpen(false)} />}
       <section className="relative flex min-h-0 min-w-0 flex-1 flex-col">
         <header className="flex h-12 shrink-0 items-center gap-1 px-2">
           {!sidebarShown && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={toggleSidebar} aria-label={tx("显示会话列表", "Show chats")} title={tx("会话列表", "Chats")}><PanelLeftOpen className="h-4 w-4" /></Button>}
@@ -2402,7 +2405,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
           {isAdmin && conversationId && !empty && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => setCaseState({ conversationId, status: "ask" })} disabled={sending || caseState?.status === "running"} aria-label={tx("整理成处理记录", "Write up as a process record")} title={tx("整理成处理记录（报告 / 知识库）", "Write up as a process record (reports / knowledge)")}><FileText className="h-4 w-4" /></Button>}
           {!empty && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={exportConversation} disabled={sending} aria-label={tx("导出对话", "Export chat")} title={tx("导出为 Markdown", "Export as Markdown")}><FileDown className="h-4 w-4" /></Button>}
           {conversationId && <CompressionControl conversationId={conversationId} version={compressionVersion} busy={sending} tx={tx} onCompressed={(stats) => setItems((current) => [...current, { key: nextKey(), role: "note", content: tx("已压缩上下文：前 {n} 条消息改用摘要发送，≈{before} → ≈{after} tokens", "Context compressed: the first {n} messages are now sent as a summary, ≈{before} → ≈{after} tokens", { n: stats.coveredMessages, before: tokenLabel(stats.lastBeforeTokens), after: tokenLabel(stats.lastAfterTokens) }) }])} />}
-          {conversationId && conversationTokens > 0 && <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] tabular-nums text-muted-foreground" title={tx("本对话累计消耗的 token", "Tokens used by this conversation")}>{tokenLabel(conversationTokens)} tokens</span>}
+          {conversationId && conversationTokens > 0 && <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-micro tabular-nums text-muted-foreground" title={tx("本对话累计消耗的 token", "Tokens used by this conversation")}>{tokenLabel(conversationTokens)} tokens</span>}
           {isAdmin && !sidebarShown && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => setConfigOpen(true)} aria-label={tx("模型配置", "Model settings")} title={tx("模型配置", "Model settings")}><SlidersHorizontal className="h-4 w-4" /></Button>}
           {docked && onClose && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={onClose} aria-label={tx("关闭", "Close")}><X className="h-4 w-4" /></Button>}
         </header>
@@ -2413,7 +2416,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
             {empty ? emptyState : transcript}
           </div>
           {!atBottom && !empty && (
-            <button type="button" onClick={scrollToBottom} aria-label={tx("回到底部", "Scroll to bottom")} title={tx("回到底部", "Scroll to bottom")} className="absolute bottom-3 left-1/2 z-10 grid h-8 w-8 -translate-x-1/2 max-md:left-auto max-md:right-3 max-md:translate-x-0 place-items-center rounded-full border border-border/80 bg-card text-muted-foreground shadow-elev2 transition-colors hover:bg-muted hover:text-foreground"><ArrowDown className="h-4 w-4" /></button>
+            <PlainButton type="button" onClick={scrollToBottom} aria-label={tx("回到底部", "Scroll to bottom")} title={tx("回到底部", "Scroll to bottom")} className="absolute bottom-3 left-1/2 z-10 grid h-8 w-8 -translate-x-1/2 max-md:left-auto max-md:right-3 max-md:translate-x-0 place-items-center rounded-full border border-border/80 bg-card text-muted-foreground shadow-elev2 transition-colors hover:bg-muted hover:text-foreground"><ArrowDown className="h-4 w-4" /></PlainButton>
           )}
         </div>
         {(!empty || docked) && composer}
@@ -2428,14 +2431,14 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
             <DialogDescription>{tx("AI 会在回答时参考这些内容。也可以在对话里直接说「记住……」。输入框旁的「记忆」开关可以为单次对话关闭记忆。", "The assistant uses these when answering. You can also say \"remember …\" in chat. The Memory switch by the input turns it off for a chat.")}</DialogDescription>
           </DialogHeader>
           <div className="flex gap-2">
-            <input value={memoryDraft} onChange={(event) => setMemoryDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void addMemory(); }} placeholder={tx("例如：web01 是生产数据库服务器", "e.g. web01 runs the production database")} className="h-9 min-w-0 flex-1 rounded-lg border bg-background px-3 text-sm" />
+            <Input value={memoryDraft} onChange={(event) => setMemoryDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void addMemory(); }} placeholder={tx("例如：web01 是生产数据库服务器", "e.g. web01 runs the production database")} className="h-9 min-w-0 flex-1 rounded-lg border bg-background px-3 text-sm" />
             <Button onClick={() => void addMemory()} disabled={!memoryDraft.trim()}><Plus className="h-4 w-4" />{tx("添加", "Add")}</Button>
           </div>
           <div className="max-h-80 space-y-1 overflow-y-auto">
             {memoryRows.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">{tx("还没有记忆", "No memories yet")}</p> : memoryRows.map((row) => (
               <div key={String(row.id)} className="group flex items-start gap-2 rounded-lg px-2.5 py-2 text-sm hover:bg-muted">
                 <span className="min-w-0 flex-1 break-words">{String(row.key || "").startsWith("explicit_") ? String(row.value || "") : <><span className="font-medium">{String(row.key || "")}</span>{row.value && row.value !== row.key ? <span className="text-muted-foreground"> — {String(row.value)}</span> : null}</>}</span>
-                <button type="button" className="rounded p-1 text-destructive opacity-60 hover:bg-destructive/10 group-hover:opacity-100" aria-label={tx("删除记忆", "Delete memory")} onClick={() => void removeMemory(String(row.id))}><Trash2 className="h-3.5 w-3.5" /></button>
+                <PlainButton type="button" className="rounded p-1 text-destructive opacity-60 hover:bg-destructive/10 group-hover:opacity-100" aria-label={tx("删除记忆", "Delete memory")} onClick={() => void removeMemory(String(row.id))}><Trash2 className="h-3.5 w-3.5" /></PlainButton>
               </div>
             ))}
           </div>

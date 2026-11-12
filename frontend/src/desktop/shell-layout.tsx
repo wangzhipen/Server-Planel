@@ -46,6 +46,7 @@ import { UpdateDialog, openUpdateDialog } from "@/desktop/update-dialog";
 import { DropTerminal } from "@/desktop/drop-terminal";
 import { ShellExtras } from "@/desktop/shell-extras";
 import { installColumnResize } from "@/desktop/table-columns";
+import { PlainButton } from "@/components/ui/plain-button";
 
 export type { WorkbenchTab } from "@/layouts/workbench-layout";
 
@@ -121,7 +122,7 @@ function ActivityRail({ activeRoute, username, role, wide, width, onToggle, onNa
     const route = routeByKey.get(key)!;
     const Icon = route.icon;
     const label = t(route.labelKey);
-    return <button key={key} type="button" className={cn("dt-rail-item", activeRoute === key && "dt-rail-item-active")} title={label} aria-label={label} aria-current={activeRoute === key ? "page" : undefined} onClick={() => onNavigate(route.path)}><Icon className="h-[18px] w-[18px] shrink-0" />{wide && <span className="dt-rail-label">{label}</span>}</button>;
+    return <PlainButton key={key} type="button" className={cn("dt-rail-item", activeRoute === key && "dt-rail-item-active")} title={label} aria-label={label} aria-current={activeRoute === key ? "page" : undefined} onClick={() => onNavigate(route.path)}><Icon className="h-[18px] w-[18px] shrink-0" />{wide && <span className="dt-rail-label">{label}</span>}</PlainButton>;
   };
   const moreEntries: MenuEntry[] = moreKeys.map((key) => {
     const route = routeByKey.get(key)!;
@@ -146,12 +147,12 @@ function ActivityRail({ activeRoute, username, role, wide, width, onToggle, onNa
       <div className="dt-rail-group">{primary.map(item)}
         {wide
           ? <><p className="dt-rail-heading">{tx(more.title, more.en)}</p>{moreKeys.map(item)}</>
-          : <button type="button" className={cn("dt-rail-item", moreActive && "dt-rail-item-active")} title={tx("更多", "More")} aria-label={tx("更多", "More")} aria-haspopup="menu" onClick={open("more")}><MoreHorizontal className="h-[18px] w-[18px]" /></button>}
+          : <PlainButton type="button" className={cn("dt-rail-item", moreActive && "dt-rail-item-active")} title={tx("更多", "More")} aria-label={tx("更多", "More")} aria-haspopup="menu" onClick={open("more")}><MoreHorizontal className="h-[18px] w-[18px]" /></PlainButton>}
       </div>
       <div className="dt-rail-group">
         {routeByKey.has("settings") && item("settings")}
-        <button type="button" className="dt-rail-item" title={wide ? tx("收起侧栏（Ctrl+B）", "Collapse sidebar (Ctrl+B)") : tx("展开侧栏（Ctrl+B）", "Expand sidebar (Ctrl+B)")} aria-label={wide ? tx("收起侧栏", "Collapse sidebar") : tx("展开侧栏", "Expand sidebar")} aria-expanded={wide} onClick={onToggle}>{wide ? <PanelLeftClose className="h-[18px] w-[18px] shrink-0" /> : <PanelLeftOpen className="h-[18px] w-[18px] shrink-0" />}{wide && <span className="dt-rail-label">{tx("收起侧栏", "Collapse sidebar")}</span>}</button>
-        <button type="button" className="dt-rail-user" title={`${username} · ${role}`} aria-label={t("header.userMenu")} aria-haspopup="menu" onClick={open("user")}><span className="dt-rail-avatar">{initials(username)}</span>{wide && <span className="dt-rail-who"><span className="dt-rail-label">{username}</span><small>{role}</small></span>}</button>
+        <PlainButton type="button" className="dt-rail-item" title={wide ? tx("收起侧栏（Ctrl+B）", "Collapse sidebar (Ctrl+B)") : tx("展开侧栏（Ctrl+B）", "Expand sidebar (Ctrl+B)")} aria-label={wide ? tx("收起侧栏", "Collapse sidebar") : tx("展开侧栏", "Expand sidebar")} aria-expanded={wide} onClick={onToggle}>{wide ? <PanelLeftClose className="h-[18px] w-[18px] shrink-0" /> : <PanelLeftOpen className="h-[18px] w-[18px] shrink-0" />}{wide && <span className="dt-rail-label">{tx("收起侧栏", "Collapse sidebar")}</span>}</PlainButton>
+        <PlainButton type="button" className="dt-rail-user" title={`${username} · ${role}`} aria-label={t("header.userMenu")} aria-haspopup="menu" onClick={open("user")}><span className="dt-rail-avatar">{initials(username)}</span>{wide && <span className="dt-rail-who"><span className="dt-rail-label">{username}</span><small>{role}</small></span>}</PlainButton>
       </div>
       {menu?.kind === "more" && <Menu x={menu.x} y={menu.y} width={200} entries={moreEntries} onClose={() => setMenu(null)} />}
       {menu?.kind === "user" && (
@@ -161,7 +162,7 @@ function ActivityRail({ activeRoute, username, role, wide, width, onToggle, onNa
           width={248}
           entries={userEntries}
           onClose={() => setMenu(null)}
-          header={<div className="flex items-center gap-2.5 px-2.5 pb-2 pt-1.5"><CircleUser className="h-7 w-7 shrink-0 text-muted-foreground" /><div className="min-w-0"><p className="truncate text-[13px] font-medium">{username}</p><p className="truncate text-xs text-muted-foreground">{role}</p></div></div>}
+          header={<div className="flex items-center gap-2.5 px-2.5 pb-2 pt-1.5"><CircleUser className="h-7 w-7 shrink-0 text-muted-foreground" /><div className="min-w-0"><p className="truncate text-body-sm font-medium">{username}</p><p className="truncate text-xs text-muted-foreground">{role}</p></div></div>}
         />
       )}
     </nav>
@@ -194,10 +195,10 @@ function PanelSwitcher({ panelName, onOpenSettings, onOpenShortcuts }: { panelNa
   ];
   return (
     <>
-      <button type="button" className="dt-brand" title={tx("切换面板、新建窗口和客户端设置", "Switch panel, new window and client settings")} aria-haspopup="menu" onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); setMenu({ x: box.left + 4, y: box.bottom + 2 }); }}>
+      <PlainButton type="button" className="dt-brand" title={tx("切换面板、新建窗口和客户端设置", "Switch panel, new window and client settings")} aria-haspopup="menu" onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); setMenu({ x: box.left + 4, y: box.bottom + 2 }); }}>
         <PanelMark icon={current?.icon} />
         <span className="dt-brand-name">{current ? panelTitle(current) : panelName}</span>
-      </button>
+      </PlainButton>
       <PanelIdentityDialog panel={editing && current ? current : null} onClose={() => setEditing(false)} />
       {menu && <Menu x={menu.x} y={menu.y} width={280} entries={entries} onClose={() => setMenu(null)} />}
     </>
@@ -565,12 +566,12 @@ export function MainLayout({
         <TabStrip tabs={stripTabs} active={activePath} split={splitPath} actions={actions} />
         {native.detached
           ? <>
-              <button type="button" className={cn("dt-bar-button", native.pinned && "dt-bar-button-on")} aria-pressed={native.pinned} title={native.pinned ? tx("取消置顶", "Stop keeping on top") : tx("保持在其他窗口之上", "Keep on top of other windows")} aria-label={tx("窗口置顶", "Keep on top")} onClick={() => desktopPost({ t: "pin", on: !native.pinned })}>{native.pinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />}</button>
-              {native.canAdopt && <button type="button" className="dt-bar-button" title={tx("移回主窗口", "Move back to main window")} aria-label={tx("移回主窗口", "Move back to main window")} onClick={() => returnTab(activePath, tabs.length < 2, actions, native.adoptTo)}><PanelTopClose className="h-4 w-4" /></button>}
+              <PlainButton type="button" className={cn("dt-bar-button", native.pinned && "dt-bar-button-on")} aria-pressed={native.pinned} title={native.pinned ? tx("取消置顶", "Stop keeping on top") : tx("保持在其他窗口之上", "Keep on top of other windows")} aria-label={tx("窗口置顶", "Keep on top")} onClick={() => desktopPost({ t: "pin", on: !native.pinned })}>{native.pinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />}</PlainButton>
+              {native.canAdopt && <PlainButton type="button" className="dt-bar-button" title={tx("移回主窗口", "Move back to main window")} aria-label={tx("移回主窗口", "Move back to main window")} onClick={() => returnTab(activePath, tabs.length < 2, actions, native.adoptTo)}><PanelTopClose className="h-4 w-4" /></PlainButton>}
             </>
-          : <button type="button" className="dt-search" title={tx("搜索页面和操作（Ctrl+K）", "Search pages and actions (Ctrl+K)")} onClick={() => window.dispatchEvent(new Event("server-panel:command-palette"))}>
+          : <PlainButton type="button" className="dt-search" title={tx("搜索页面和操作（Ctrl+K）", "Search pages and actions (Ctrl+K)")} onClick={() => window.dispatchEvent(new Event("server-panel:command-palette"))}>
               <Search className="h-3.5 w-3.5" /><span>{tx("搜索", "Search")}</span><kbd>Ctrl K</kbd>
-            </button>}
+            </PlainButton>}
         <div className="dt-bar-tools"><HelpButton /><InboxBell onNavigate={onNavigate} /></div>
         <WindowControls />
       </header>
@@ -588,16 +589,16 @@ export function MainLayout({
         )}
         <main className="dt-main">
           <div className="dt-pagebar">
-            {showTree && treeCollapsed && <button type="button" className="dt-bar-button" title={tx("展开主机资源树", "Expand host tree")} aria-label={tx("展开主机资源树", "Expand host tree")} onClick={() => setTreeCollapsed(false)}><PanelLeftOpen className="h-4 w-4" /></button>}
-            <button type="button" className="dt-bar-button" title={tx("后退", "Back")} aria-label={tx("后退", "Back")} onClick={() => window.history.back()}><ArrowLeft className="h-4 w-4" /></button>
-            <button type="button" className="dt-bar-button" title={tx("前进", "Forward")} aria-label={tx("前进", "Forward")} onClick={() => window.history.forward()}><ArrowRight className="h-4 w-4" /></button>
+            {showTree && treeCollapsed && <PlainButton type="button" className="dt-bar-button" title={tx("展开主机资源树", "Expand host tree")} aria-label={tx("展开主机资源树", "Expand host tree")} onClick={() => setTreeCollapsed(false)}><PanelLeftOpen className="h-4 w-4" /></PlainButton>}
+            <PlainButton type="button" className="dt-bar-button" title={tx("后退", "Back")} aria-label={tx("后退", "Back")} onClick={() => window.history.back()}><ArrowLeft className="h-4 w-4" /></PlainButton>
+            <PlainButton type="button" className="dt-bar-button" title={tx("前进", "Forward")} aria-label={tx("前进", "Forward")} onClick={() => window.history.forward()}><ArrowRight className="h-4 w-4" /></PlainButton>
             <h1 className="dt-page-title">{pageTitle}</h1>
             {pageDetail && <p className="dt-page-detail" title={pageDetail}>{pageDetail}</p>}
             <span className="flex-1" />
             <div ref={setBarSlot} className="page-bar-slot dt-bar-slot" />
-            {splitPath && <button type="button" className="dt-bar-button" title={splitDirection === "columns" ? tx("改为上下并排", "Stack top and bottom") : tx("改为左右并排", "Place side by side")} aria-label={tx("切换并排方向", "Change split direction")} onClick={() => onSplitDirectionChange(splitDirection === "columns" ? "rows" : "columns")}><ArrowDownUp className="h-4 w-4" /></button>}
-            {!native.detached && <button type="button" className="dt-bar-button" title={tx("移到独立窗口（Ctrl+Shift+D）", "Move to its own window (Ctrl+Shift+D)")} aria-label={tx("移到独立窗口", "Move to its own window")} disabled={!canPopOut(activePath, tabs.length)} onClick={() => popOutTab(activePath, actions)}><ExternalLink className="h-3.5 w-3.5" /></button>}
-            <button type="button" className="dt-bar-button" title={tx("重新载入（F5）", "Reload (F5)")} aria-label={tx("重新载入", "Reload")} onClick={() => window.location.reload()}><RefreshCw className="h-3.5 w-3.5" /></button>
+            {splitPath && <PlainButton type="button" className="dt-bar-button" title={splitDirection === "columns" ? tx("改为上下并排", "Stack top and bottom") : tx("改为左右并排", "Place side by side")} aria-label={tx("切换并排方向", "Change split direction")} onClick={() => onSplitDirectionChange(splitDirection === "columns" ? "rows" : "columns")}><ArrowDownUp className="h-4 w-4" /></PlainButton>}
+            {!native.detached && <PlainButton type="button" className="dt-bar-button" title={tx("移到独立窗口（Ctrl+Shift+D）", "Move to its own window (Ctrl+Shift+D)")} aria-label={tx("移到独立窗口", "Move to its own window")} disabled={!canPopOut(activePath, tabs.length)} onClick={() => popOutTab(activePath, actions)}><ExternalLink className="h-3.5 w-3.5" /></PlainButton>}
+            <PlainButton type="button" className="dt-bar-button" title={tx("重新载入（F5）", "Reload (F5)")} aria-label={tx("重新载入", "Reload")} onClick={() => window.location.reload()}><RefreshCw className="h-3.5 w-3.5" /></PlainButton>
           </div>
           {health.known && !health.online && (
             <div role="alert" className="dt-offline">
@@ -611,10 +612,10 @@ export function MainLayout({
                     : tx("面板暂时连不上，打开的页面和标签都保留着，恢复后继续。", "The panel cannot be reached right now. Your pages and tabs stay as they are and carry on when it is back.")}
                 {health.code !== "certificate" && native.settings.proxy && tx(" 客户端正经过代理连接，代理不通时也会这样。", " The client connects through a proxy; this also happens when the proxy is down.")}</span>
               {health.code === "certificate"
-                ? <button type="button" className="dt-link shrink-0" onClick={() => setCheckingCert(true)}>{tx("核对新证书", "Check the new certificate")}</button>
-                : <button type="button" className="dt-link shrink-0" onClick={() => void health.check()}>{tx("立即重试", "Try now")}</button>}
-              {currentPanel && <button type="button" className="dt-link shrink-0" onClick={() => setEditingAddress(true)}>{tx("更改地址", "Change address")}</button>}
-              {health.code !== "certificate" && native.settings.proxy && <button type="button" className="dt-link shrink-0" onClick={() => setSettingsOpen(true)}>{tx("代理设置", "Proxy settings")}</button>}
+                ? <PlainButton type="button" className="dt-link shrink-0" onClick={() => setCheckingCert(true)}>{tx("核对新证书", "Check the new certificate")}</PlainButton>
+                : <PlainButton type="button" className="dt-link shrink-0" onClick={() => void health.check()}>{tx("立即重试", "Try now")}</PlainButton>}
+              {currentPanel && <PlainButton type="button" className="dt-link shrink-0" onClick={() => setEditingAddress(true)}>{tx("更改地址", "Change address")}</PlainButton>}
+              {health.code !== "certificate" && native.settings.proxy && <PlainButton type="button" className="dt-link shrink-0" onClick={() => setSettingsOpen(true)}>{tx("代理设置", "Proxy settings")}</PlainButton>}
             </div>
           )}
           <PanelCompatNotice />
@@ -639,7 +640,7 @@ export function MainLayout({
                   onFocusCapture={() => { if (visible && tab.path !== activePath) onActivateTab(tab.path); }}
                   onPointerDown={() => { if (visible && tab.path !== activePath) onActivateTab(tab.path); }}
                 >
-                  {disabledHost && <div role="status" className="mb-2 rounded border border-amber-500/40 bg-card p-2 text-sm">{tx("主机已停用，业务访问被拒绝。当前标签草稿保留。", "The host is disabled and access is refused. Drafts in this tab are kept.")}<button type="button" className="ml-2 underline" onClick={() => onNavigate("/hosts")}>{tx("前往主机管理", "Go to Hosts")}</button></div>}
+                  {disabledHost && <div role="status" className="mb-2 rounded border border-amber-500/40 bg-card p-2 text-sm">{tx("主机已停用，业务访问被拒绝。当前标签草稿保留。", "The host is disabled and access is refused. Drafts in this tab are kept.")}<PlainButton type="button" className="ml-2 underline" onClick={() => onNavigate("/hosts")}>{tx("前往主机管理", "Go to Hosts")}</PlainButton></div>}
                   <PageBarSlotContext.Provider value={visible && tab.path === activePath && !disabledHost ? barSlot : null}>
                     <WorkbenchVisibilityProvider path={tab.path} active={visible && !disabledHost && windowShown} focused={visible && !disabledHost && tab.path === activePath}><div className="h-full min-h-0" ref={(node) => { if (node) node.inert = disabledHost; }} aria-disabled={disabledHost}>{tab.content}</div></WorkbenchVisibilityProvider>
                   </PageBarSlotContext.Provider>
@@ -652,10 +653,10 @@ export function MainLayout({
             <section className="dt-dock" style={{ height: dockHeight }} aria-label={tx("任务与传输", "Tasks and transfers")}>
               <div role="separator" aria-orientation="horizontal" aria-label={tx("调整任务面板高度", "Resize task panel")} tabIndex={0} className="dt-sash-h" onPointerDown={beginDrag("dock", dockHeight)} onKeyDown={(event) => { if (event.key === "ArrowUp" || event.key === "ArrowDown") { event.preventDefault(); setDockHeight((value) => Math.min(480, Math.max(160, value + (event.key === "ArrowUp" ? 16 : -16)))); } }} />
               <div className="dt-dock-tabs">
-                <button type="button" className={cn(dockTab === "tasks" && "dt-dock-tab-on")} onClick={() => setDockTab("tasks")}>{t("nav.tasks.label")}</button>
-                <button type="button" className={cn(dockTab === "transfers" && "dt-dock-tab-on")} onClick={() => setDockTab("transfers")}>{t("nav.transfers.label")}</button>
+                <PlainButton type="button" className={cn(dockTab === "tasks" && "dt-dock-tab-on")} onClick={() => setDockTab("tasks")}>{t("nav.tasks.label")}</PlainButton>
+                <PlainButton type="button" className={cn(dockTab === "transfers" && "dt-dock-tab-on")} onClick={() => setDockTab("transfers")}>{t("nav.transfers.label")}</PlainButton>
                 <span className="flex-1" />
-                <button type="button" className="dt-bar-button" aria-label={tx("收起任务与传输", "Collapse tasks and transfers")} onClick={() => setDockOpen(false)}><X className="h-3.5 w-3.5" /></button>
+                <PlainButton type="button" className="dt-bar-button" aria-label={tx("收起任务与传输", "Collapse tasks and transfers")} onClick={() => setDockOpen(false)}><X className="h-3.5 w-3.5" /></PlainButton>
               </div>
               <div className="workbench-bottom-content min-h-0 flex-1 overflow-auto px-3 pb-3"><Suspense fallback={null}>{dockTab === "tasks" ? <ProductTasksPage compact /> : <div className="space-y-3"><ClientDownloads /><ProductTransfersPage compact /></div>}</Suspense></div>
             </section>
@@ -673,20 +674,20 @@ export function MainLayout({
           {(currentPanel?.addresses?.length ?? 0) > 1 && <span className="opacity-70">{currentPanel?.url.replace(/^https?:\/\//, "")}</span>}
         </span>
         {currentPanel && isPlainHttp(currentPanel.url) && <span className="dt-status-item text-amber-600 dark:text-amber-400" title={isPrivateAddress(currentPanel.url) ? tx("连接没有加密，操作内容在内网中以明文传输。", "The connection isn't encrypted: what you do travels in plain text on the local network.") : tx("连接没有加密且经过公网，操作内容可能被中途看到。建议给面板配置 HTTPS。", "The connection isn't encrypted and crosses the public internet, so what you do could be read on the way. Set up HTTPS for the panel.")}>{tx("未加密", "Not encrypted")}</span>}
-        <button type="button" className="dt-status-item" title={tx("打开主机列表", "Open hosts")} onClick={() => onNavigate("/hosts")}>{hosts.length === 0 && !health.online && native.lastKnown?.hosts?.length
+        <PlainButton type="button" className="dt-status-item" title={tx("打开主机列表", "Open hosts")} onClick={() => onNavigate("/hosts")}>{hosts.length === 0 && !health.online && native.lastKnown?.hosts?.length
           ? tx("上次主机 {online}/{total} 在线", "Last known: {online}/{total} hosts online", { online: native.lastKnown.hosts.filter((host) => host.online).length, total: native.lastKnown.hosts.length })
-          : tx("主机 {online}/{total} 在线", "Hosts {online}/{total} online", { online: onlineCount, total: hosts.length })}</button>
-        <button type="button" className={cn("dt-status-item", alertCount > 0 && "dt-status-alert")} title={tx("打开告警", "Open alerts")} onClick={() => onNavigate("/alerts")}><Bell className="h-3 w-3" />{alertCount > 0 ? tx("{count} 条告警", "{count} alerts", { count: alertCount }) : tx("无告警", "No alerts")}</button>
+          : tx("主机 {online}/{total} 在线", "Hosts {online}/{total} online", { online: onlineCount, total: hosts.length })}</PlainButton>
+        <PlainButton type="button" className={cn("dt-status-item", alertCount > 0 && "dt-status-alert")} title={tx("打开告警", "Open alerts")} onClick={() => onNavigate("/alerts")}><Bell className="h-3 w-3" />{alertCount > 0 ? tx("{count} 条告警", "{count} alerts", { count: alertCount }) : tx("无告警", "No alerts")}</PlainButton>
         <span className="flex-1" />
         {native.update.state === "ready"
-          ? <button type="button" className="dt-status-item dt-status-update" onClick={() => desktopPost({ t: "applyUpdate" })}><Download className="h-3 w-3" />{tx("重启以更新到 {version}", "Restart to update to {version}", { version: native.update.version || "" })}</button>
+          ? <PlainButton type="button" className="dt-status-item dt-status-update" onClick={() => desktopPost({ t: "applyUpdate" })}><Download className="h-3 w-3" />{tx("重启以更新到 {version}", "Restart to update to {version}", { version: native.update.version || "" })}</PlainButton>
           : native.update.state === "available" || (native.update.state === "failed" && native.update.downloadFailed)
-          ? <button type="button" className="dt-status-item dt-status-update" onClick={openUpdateDialog}><Download className="h-3 w-3" />{tx("新版本 {version}", "New version {version}", { version: native.update.version || "" })}</button>
-          : native.update.state === "downloading" && <button type="button" className="dt-status-item" onClick={openUpdateDialog}>{updateText(native.update, tx)}</button>}
-        {downloading.length > 0 && <button type="button" className="dt-status-item" title={downloading.map((item) => item.name).join(", ")} onClick={() => { setDockTab("transfers"); setDockOpen(true); }}><Download className="h-3 w-3" />{tx("下载 {n} 个 · {p}", "{n} downloading · {p}", { n: downloading.length, p: downloadPercent(downloading) })}</button>}
-        <button type="button" className={cn("dt-status-item", dockOpen && "dt-status-on")} aria-pressed={dockOpen} data-testid="workbench-toggle-tasks" onClick={() => setDockOpen((value) => !value)}><ListTodo className="h-3 w-3" />{tx("任务与传输", "Tasks and transfers")}</button>
-        <button type="button" className={cn("dt-status-item", aiOpen && "dt-status-on")} aria-pressed={aiOpen} onClick={() => setAiOpen((value) => !value)}><Sparkles className="h-3 w-3" />{tx("AI 助手", "AI assistant")}</button>
-        <button type="button" className="dt-status-item" title={tx("客户端设置", "Client settings")} onClick={() => setSettingsOpen(true)}>v{boot?.version}</button>
+          ? <PlainButton type="button" className="dt-status-item dt-status-update" onClick={openUpdateDialog}><Download className="h-3 w-3" />{tx("新版本 {version}", "New version {version}", { version: native.update.version || "" })}</PlainButton>
+          : native.update.state === "downloading" && <PlainButton type="button" className="dt-status-item" onClick={openUpdateDialog}>{updateText(native.update, tx)}</PlainButton>}
+        {downloading.length > 0 && <PlainButton type="button" className="dt-status-item" title={downloading.map((item) => item.name).join(", ")} onClick={() => { setDockTab("transfers"); setDockOpen(true); }}><Download className="h-3 w-3" />{tx("下载 {n} 个 · {p}", "{n} downloading · {p}", { n: downloading.length, p: downloadPercent(downloading) })}</PlainButton>}
+        <PlainButton type="button" className={cn("dt-status-item", dockOpen && "dt-status-on")} aria-pressed={dockOpen} data-testid="workbench-toggle-tasks" onClick={() => setDockOpen((value) => !value)}><ListTodo className="h-3 w-3" />{tx("任务与传输", "Tasks and transfers")}</PlainButton>
+        <PlainButton type="button" className={cn("dt-status-item", aiOpen && "dt-status-on")} aria-pressed={aiOpen} onClick={() => setAiOpen((value) => !value)}><Sparkles className="h-3 w-3" />{tx("AI 助手", "AI assistant")}</PlainButton>
+        <PlainButton type="button" className="dt-status-item" title={tx("客户端设置", "Client settings")} onClick={() => setSettingsOpen(true)}>v{boot?.version}</PlainButton>
       </footer>
 
       <PreferenceEffects alerts={firingAlerts} onNavigate={onNavigate} />

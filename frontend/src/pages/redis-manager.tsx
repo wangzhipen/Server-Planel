@@ -11,6 +11,10 @@ import { useI18n } from "@/i18n";
 import { formatBytes, formatTimestamp } from "@/lib/formatters";
 import { useSession } from "@/pages/k8s/k8s-data";
 import { RedisBigKeys } from "@/pages/redis-bigkeys";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 
 // password is only set for read-only accounts, which cannot store
 // credentials; it stays in this page's memory and is never saved.
@@ -237,10 +241,10 @@ export function RedisManager({ hostId }: { hostId: string }) {
         {header}
         <CardContent>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
-            <input className={field} value={form.host} onChange={(event) => setForm({ ...form, host: event.target.value })} placeholder="127.0.0.1" aria-label={tx("地址", "Address")} />
-            <input className={field} value={form.port} onChange={(event) => setForm({ ...form, port: event.target.value })} placeholder="6379" aria-label={tx("端口", "Port")} />
-            <input className={field} value={form.container} onChange={(event) => setForm({ ...form, container: event.target.value })} placeholder={tx("容器名（可选）", "Container (optional)")} />
-            <input className={field} type="password" autoComplete="off" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} placeholder={tx("密码（没有可留空）", "Password (if any)")} />
+            <Input className={`w-auto ${field}`} value={form.host} onChange={(event) => setForm({ ...form, host: event.target.value })} placeholder="127.0.0.1" aria-label={tx("地址", "Address")} />
+            <Input className={`w-auto ${field}`} value={form.port} onChange={(event) => setForm({ ...form, port: event.target.value })} placeholder="6379" aria-label={tx("端口", "Port")} />
+            <Input className={`w-auto ${field}`} value={form.container} onChange={(event) => setForm({ ...form, container: event.target.value })} placeholder={tx("容器名（可选）", "Container (optional)")} />
+            <Input className={`w-auto ${field}`} type="password" autoComplete="off" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} placeholder={tx("密码（没有可留空）", "Password (if any)")} />
             <Button disabled={connecting} onClick={() => void connect()}>{connecting && <Loader2 className="h-4 w-4 animate-spin" />}{tx("连接", "Connect")}</Button>
           </div>
         </CardContent>
@@ -269,13 +273,13 @@ export function RedisManager({ hostId }: { hostId: string }) {
         )}
         <div className="flex flex-wrap items-center gap-2">
           <span role="tablist" className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5 text-sm">
-            {(["keys", "big", "slow"] as const).map((value) => <button key={value} type="button" role="tab" aria-selected={tab === value} onClick={() => { setTab(value); if (value === "slow") void loadSlow(); }} className={`h-7 rounded-md px-3 ${tab === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground"}`}>{value === "keys" ? tx("键", "Keys") : value === "big" ? tx("大键分析", "Big keys") : tx("慢查询", "Slow log")}</button>)}
+            {(["keys", "big", "slow"] as const).map((value) => <PlainButton key={value} type="button" role="tab" aria-selected={tab === value} onClick={() => { setTab(value); if (value === "slow") void loadSlow(); }} className={`h-7 rounded-md px-3 ${tab === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground"}`}>{value === "keys" ? tx("键", "Keys") : value === "big" ? tx("大键分析", "Big keys") : tx("慢查询", "Slow log")}</PlainButton>)}
           </span>
           {tab === "keys" && <>
-            <select className={field} value={conn.db} onChange={(event) => { const next = { ...conn, db: Number(event.target.value) }; scope.current = { hostId, conn: next }; readSequence.current++; valueTarget.current = null; setSelected(""); setValue(null); setDraft(null); setConn(next); }} aria-label={tx("数据库", "Database")}>
+            <Select className={`w-auto ${field}`} value={conn.db} onChange={(event) => { const next = { ...conn, db: Number(event.target.value) }; scope.current = { hostId, conn: next }; readSequence.current++; valueTarget.current = null; setSelected(""); setValue(null); setDraft(null); setConn(next); }} aria-label={tx("数据库", "Database")}>
               {Array.from(new Set([0, conn.db, ...databases.map((name) => Number(name.slice(2)))])).sort((a, b) => a - b).map((db) => <option key={db} value={db}>db{db}{info?.keyspace[`db${db}`] !== undefined ? ` (${info.keyspace[`db${db}`]})` : ""}</option>)}
-            </select>
-            <input className={`${field} min-w-0 flex-1 font-mono`} value={pattern} onChange={(event) => setPattern(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void scan(true); }} placeholder="user:*" aria-label={tx("匹配模式", "Pattern")} />
+            </Select>
+            <Input className={`${field} min-w-0 flex-1 font-mono`} value={pattern} onChange={(event) => setPattern(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void scan(true); }} placeholder="user:*" aria-label={tx("匹配模式", "Pattern")} />
             <Button size="sm" variant="outline" disabled={scanning} onClick={() => void scan(true)}><Search className="h-3.5 w-3.5" />{tx("查找", "Find")}</Button>
           </>}
         </div>
@@ -285,11 +289,11 @@ export function RedisManager({ hostId }: { hostId: string }) {
               <ul className="max-h-[28rem] divide-y overflow-y-auto rounded-md border text-sm">
                 {keys.map((key) => (
                   <li key={key.name}>
-                    <button type="button" className={`flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-muted ${selected === key.name ? "bg-accent" : ""}`} onClick={() => void open(key.name)}>
-                      <Badge variant="secondary" className="shrink-0 font-mono text-[10px]">{key.type}</Badge>
+                    <PlainButton type="button" className={`flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-muted ${selected === key.name ? "bg-accent" : ""}`} onClick={() => void open(key.name)}>
+                      <Badge variant="secondary" className="shrink-0 font-mono text-micro">{key.type}</Badge>
                       <span className="min-w-0 flex-1 truncate font-mono text-xs" title={key.name}>{key.name}</span>
-                      <span className="shrink-0 text-[11px] text-muted-foreground">{ttlText(key.ttlMs, tx)}</span>
-                    </button>
+                      <span className="shrink-0 text-micro text-muted-foreground">{ttlText(key.ttlMs, tx)}</span>
+                    </PlainButton>
                   </li>
                 ))}
                 {!keys.length && !scanning && <li className="px-3 py-6 text-center text-xs text-muted-foreground">{tx("没有匹配的键", "No matching keys")}</li>}
@@ -314,7 +318,7 @@ export function RedisManager({ hostId }: { hostId: string }) {
                   </div>
                   {draft !== null ? (
                     <div className="space-y-2">
-                      <textarea className="min-h-40 w-full rounded-md border bg-background p-2 font-mono text-xs" value={draft} maxLength={4096} onChange={(event) => setDraft(event.target.value)} />
+                      <Textarea className="min-h-40 w-full rounded-md border bg-background p-2 font-mono text-xs" value={draft} maxLength={4096} onChange={(event) => setDraft(event.target.value)} />
                       <div className="flex justify-end gap-2"><Button size="sm" variant="outline" onClick={() => setDraft(null)}>{tx("取消", "Cancel")}</Button><Button size="sm" onClick={() => void edit("set", { value: draft }, tx("已保存", "Saved"))}>{tx("保存", "Save")}</Button></div>
                     </div>
                   ) : value.type === "string" ? (

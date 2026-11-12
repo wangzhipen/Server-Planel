@@ -3,6 +3,7 @@ import { formatBytes, formatRate, formatTimestamp } from "@/lib/formatters";
 import { useI18n } from "@/i18n";
 import { downloadCsv, downloadPng, unusualStretches } from "@/lib/chart-export";
 import { seriesColor } from "@/lib/chart-colors";
+import { PlainButton } from "@/components/ui/plain-button";
 
 export type PanelUnit = "percent" | "bytes" | "bytesPerSecond" | "perSecond" | "count" | "ms";
 export interface ChartSeries { name: string; nameZh: string; negate?: boolean; points: number[][] }
@@ -262,15 +263,15 @@ export function TimeSeriesChart({ title, series, unit, stack, max, from, to, onZ
         <Crosshair layout={layout} xTime={xTime} y={y} from={from} to={to} active={active} />
       </svg> : null}
       {exportName && width > 0 ? <div className="absolute right-0 top-0 z-10 flex gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/chart:opacity-100" onPointerDown={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}>
-        <button type="button" className="rounded border bg-card/90 px-1.5 py-0.5 text-[10px] text-muted-foreground hover:text-foreground" title={tx("下载数据（CSV）", "Download the data (CSV)")} onClick={() => downloadCsv(series.map((item) => ({ name: seriesName(item), points: item.points })), exportName)}>CSV</button>
-        <button type="button" className="rounded border bg-card/90 px-1.5 py-0.5 text-[10px] text-muted-foreground hover:text-foreground" title={tx("下载图片（PNG）", "Download the picture (PNG)")} onClick={() => { if (svgRef.current) void downloadPng(svgRef.current, exportName, title).catch(() => undefined); }}>PNG</button>
+        <PlainButton type="button" className="rounded border bg-card/90 px-1.5 py-0.5 text-micro text-muted-foreground hover:text-foreground" title={tx("下载数据（CSV）", "Download the data (CSV)")} onClick={() => downloadCsv(series.map((item) => ({ name: seriesName(item), points: item.points })), exportName)}>CSV</PlainButton>
+        <PlainButton type="button" className="rounded border bg-card/90 px-1.5 py-0.5 text-micro text-muted-foreground hover:text-foreground" title={tx("下载图片（PNG）", "Download the picture (PNG)")} onClick={() => { if (svgRef.current) void downloadPng(svgRef.current, exportName, title).catch(() => undefined); }}>PNG</PlainButton>
       </div> : null}
       {active && !drag ? <HoverCard layout={layout} series={series} unit={unit} seriesName={seriesName} xTime={xTime} width={width} /> : null}
     </div>
-    {usual.some((item) => item.stretches.length) ? <p className="mt-1 text-[11px] text-destructive">{tx("红色区域：偏离过去一周常态（均值 ±3 倍标准差）", "Red: outside the past week's usual range (mean ± 3 standard deviations)")}</p> : null}
+    {usual.some((item) => item.stretches.length) ? <p className="mt-1 text-micro text-destructive">{tx("红色区域：偏离过去一周常态（均值 ±3 倍标准差）", "Red: outside the past week's usual range (mean ± 3 standard deviations)")}</p> : null}
     <div className="mt-1 max-h-32 overflow-y-auto text-xs">
       <table className="w-full tabular-nums">
-        <thead className="sticky top-0 bg-card text-[11px] text-muted-foreground"><tr>
+        <thead className="sticky top-0 bg-card text-micro text-muted-foreground"><tr>
           <th className="py-0.5 pl-1 text-left font-normal" title={tx("点击隐藏", "Click to hide")}>{tx("序列", "Series")}</th>
           <th className="w-16 whitespace-nowrap text-right font-normal">{tx("当前", "Last")}</th>
           <th className="w-16 whitespace-nowrap text-right font-normal">{tx("平均", "Avg")}</th>
@@ -280,7 +281,7 @@ export function TimeSeriesChart({ title, series, unit, stack, max, from, to, onZ
           onClick={() => setHidden((current) => { const next = new Set(current); if (next.has(index)) next.delete(index); else next.add(index); return next; })}>
           <td className="max-w-0 truncate py-0.5 pl-1" title={seriesName(item)}>
             <svg width={16} height={8} className="mr-1.5 inline-block align-middle" aria-hidden="true"><line x1={0} x2={16} y1={4} y2={4} stroke={hidden.has(index) ? "hsl(var(--muted-foreground))" : seriesColor(index)} strokeWidth={3} strokeLinecap="round" strokeDasharray={seriesDash(index)} /></svg>
-            <button type="button" className="align-middle" aria-pressed={!hidden.has(index)}>{seriesName(item)}</button>
+            <PlainButton type="button" className="align-middle" aria-pressed={!hidden.has(index)}>{seriesName(item)}</PlainButton>
           </td>
           <td className="whitespace-nowrap text-right">{formatPanelValue(stats[index].last, unit)}</td>
           <td className="whitespace-nowrap text-right">{formatPanelValue(stats[index].avg, unit)}</td>

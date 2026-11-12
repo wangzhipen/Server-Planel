@@ -13,6 +13,9 @@ import { useConfirm } from "@/components/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
 import { VersionsDialog, keepVersion } from "@/pages/file-tools";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Textarea } from "@/components/ui/textarea";
 
 /* One Compose project in depth: service health, the compose file with its
    history, the .env with secrets masked, and pull-and-recreate. */
@@ -146,7 +149,7 @@ export function ComposeManageDialog({ hostId, file, name, onClose }: { hostId: s
         {project.error && !data ? <ErrorNotice error={project.error} onRetry={project.reload} compact /> : !data ? <Loader2 className="mx-auto my-8 h-5 w-5 animate-spin" /> : (
           <div className="space-y-3">
             <div role="tablist" className="flex flex-wrap gap-0.5 rounded-lg bg-muted p-0.5">
-              {tabs.map(([value, label]) => <button key={value} type="button" role="tab" aria-selected={tab === value} onClick={() => setTab(value)} className={cn("h-8 rounded-md px-3 text-sm", tab === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{label}</button>)}
+              {tabs.map(([value, label]) => <PlainButton key={value} type="button" role="tab" aria-selected={tab === value} onClick={() => setTab(value)} className={cn("h-8 rounded-md px-3 text-sm", tab === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{label}</PlainButton>)}
             </div>
 
             {tab === "services" && (
@@ -183,7 +186,7 @@ export function ComposeManageDialog({ hostId, file, name, onClose }: { hostId: s
 
             {tab === "file" && (
               <div className="space-y-2">
-                <textarea value={content ?? ""} onChange={(event) => setContent(event.target.value)} spellCheck={false} rows={20} className="w-full rounded-lg border bg-background p-3 font-mono text-xs leading-5" aria-label={tx("Compose 文件内容", "Compose file content")} />
+                <Textarea value={content ?? ""} onChange={(event) => setContent(event.target.value)} spellCheck={false} rows={20} className="w-full rounded-lg border bg-background p-3 font-mono text-xs leading-5" aria-label={tx("Compose 文件内容", "Compose file content")} />
                 <div className="flex flex-wrap items-center gap-2">
                   <Button size="sm" variant="outline" onClick={() => setHistory(true)}><History className="h-4 w-4" />{tx("历史版本与对比", "History and diff")}</Button>
                   {fileDirty && <Button size="sm" variant="ghost" onClick={() => setContent(data.content)}>{tx("放弃修改", "Discard changes")}</Button>}
@@ -201,10 +204,10 @@ export function ComposeManageDialog({ hostId, file, name, onClose }: { hostId: s
                 <div className="space-y-1.5">
                   {env.map((entry, index) => (
                     <div key={index} className="flex items-center gap-1.5">
-                      <input className="h-8 w-56 rounded-md border bg-background px-2 font-mono text-xs" value={entry.key} onChange={(event) => setEntry(index, { key: event.target.value })} placeholder="KEY" aria-label={tx("变量名", "Name")} />
+                      <Input className="h-8 w-56 rounded-md border bg-background px-2 font-mono text-xs" value={entry.key} onChange={(event) => setEntry(index, { key: event.target.value })} placeholder="KEY" aria-label={tx("变量名", "Name")} />
                       {entry.keep ? (
-                        <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md border bg-muted/30 px-2 text-xs"><span className="font-mono">{MASK}</span><span className="text-muted-foreground">{tx("已隐藏，保持不变", "Hidden, unchanged")}</span><button type="button" className="ml-auto text-primary hover:underline" onClick={() => setEntry(index, { keep: false, value: "" })}>{tx("修改", "Change")}</button></div>
-                      ) : <input className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 font-mono text-xs" type={entry.secret ? "password" : "text"} autoComplete="off" value={entry.value} onChange={(event) => setEntry(index, { value: event.target.value })} placeholder={entry.secret ? tx("输入新值", "New value") : "value"} aria-label={tx("值", "Value")} />}
+                        <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md border bg-muted/30 px-2 text-xs"><span className="font-mono">{MASK}</span><span className="text-muted-foreground">{tx("已隐藏，保持不变", "Hidden, unchanged")}</span><PlainButton type="button" className="ml-auto text-primary hover:underline" onClick={() => setEntry(index, { keep: false, value: "" })}>{tx("修改", "Change")}</PlainButton></div>
+                      ) : <Input className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 font-mono text-xs" type={entry.secret ? "password" : "text"} autoComplete="off" value={entry.value} onChange={(event) => setEntry(index, { value: event.target.value })} placeholder={entry.secret ? tx("输入新值", "New value") : "value"} aria-label={tx("值", "Value")} />}
                       <Button size="icon" variant="ghost" onClick={() => setEnv(env.filter((_, at) => at !== index))} aria-label={tx("删除变量", "Delete variable")}><Trash2 className="h-4 w-4" /></Button>
                     </div>
                   ))}

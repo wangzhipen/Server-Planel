@@ -11,6 +11,9 @@ import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { Sparkline, TimeSeriesChart, formatPanelValue, type ChartBaseline } from "@/pages/monitoring-chart";
+import { Checkbox } from "@/components/ui/checkbox";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
 
 const RANGES = [
   { id: "5m", seconds: 300, zh: "5 分钟", en: "5m" },
@@ -101,16 +104,16 @@ function FavoriteButton({ panel, options }: { panel: string; options?: BoardOpti
   if (!options) return null;
   const on = options.favorites.includes(panel);
   const label = on ? tx("从我的看板移除", "Remove from my board") : tx("加入我的看板", "Add to my board");
-  return <button type="button" aria-pressed={on} aria-label={label} title={label} onClick={() => options.onFavorite(panel)}
+  return <PlainButton type="button" aria-pressed={on} aria-label={label} title={label} onClick={() => options.onFavorite(panel)}
     className={`shrink-0 rounded p-0.5 ${on ? "text-amber-500" : "text-muted-foreground/50 hover:text-foreground"}`}>
     <Star className="h-3.5 w-3.5" fill={on ? "currentColor" : "none"} />
-  </button>;
+  </PlainButton>;
 }
 
 function PanelFrame({ title, help, busy, actions, children }: { title: string; help?: string; busy?: boolean; actions?: ReactNode; children: ReactNode }) {
   return <div className="min-w-0 rounded-lg border bg-card p-3 shadow-elev1">
     <div className="mb-1.5 flex min-w-0 items-center gap-1.5">
-      <h3 className="min-w-0 truncate text-[13px] font-medium" title={title}>{title}</h3>
+      <h3 className="min-w-0 truncate text-body-sm font-medium" title={title}>{title}</h3>
       {help ? <span title={help} className="text-muted-foreground"><CircleHelp className="h-3.5 w-3.5" aria-label={help} /></span> : null}
       <span className="ml-auto flex shrink-0 items-center gap-1">
         {busy ? <RefreshCw className="h-3 w-3 animate-spin text-muted-foreground" aria-hidden="true" /> : null}
@@ -187,12 +190,12 @@ function TopHistoryPanel({ hostId, window }: { hostId: string; window: BoardWind
     <div className="mb-2 flex flex-wrap items-center gap-2">
       <h3 className="text-sm font-semibold">{tx("资源占用排行", "Busiest over this period")}</h3>
       <div className="inline-flex rounded-md border p-0.5" role="group" aria-label={tx("类型", "Kind")}>
-        <button type="button" aria-pressed={kind === "process"} className={tab(kind === "process")} onClick={() => setKind("process")}>{tx("进程", "Processes")}</button>
-        <button type="button" aria-pressed={kind === "container"} className={tab(kind === "container")} onClick={() => setKind("container")}>{tx("容器", "Containers")}</button>
+        <PlainButton type="button" aria-pressed={kind === "process"} className={tab(kind === "process")} onClick={() => setKind("process")}>{tx("进程", "Processes")}</PlainButton>
+        <PlainButton type="button" aria-pressed={kind === "container"} className={tab(kind === "container")} onClick={() => setKind("container")}>{tx("容器", "Containers")}</PlainButton>
       </div>
       <div className="inline-flex rounded-md border p-0.5" role="group" aria-label={tx("排序", "Sort by")}>
-        <button type="button" aria-pressed={by === "cpu"} className={tab(by === "cpu")} onClick={() => setBy("cpu")}>CPU</button>
-        <button type="button" aria-pressed={by === "memory"} className={tab(by === "memory")} onClick={() => setBy("memory")}>{tx("内存", "Memory")}</button>
+        <PlainButton type="button" aria-pressed={by === "cpu"} className={tab(by === "cpu")} onClick={() => setBy("cpu")}>CPU</PlainButton>
+        <PlainButton type="button" aria-pressed={by === "memory"} className={tab(by === "memory")} onClick={() => setBy("memory")}>{tx("内存", "Memory")}</PlainButton>
       </div>
       <span className="ml-auto text-xs text-muted-foreground">{kind === "process"
         ? tx("每分钟记录一次，保留 7 天；缩放图表可查看某一时段", "Recorded every minute, kept 7 days; zoom a chart to look at a moment")
@@ -228,7 +231,7 @@ function TopHistoryPanel({ hostId, window }: { hostId: string; window: BoardWind
             </tr>)}
           </tbody>
         </table>
-        <p className="mt-1 text-[11px] text-muted-foreground">{tx("基于 {count} 次记录；同名进程合并计算", "From {count} records; processes with the same name are added up", { count: data.samples })}{result.error ? ` · ${errorMessage(result.error, t)}` : ""}</p>
+        <p className="mt-1 text-micro text-muted-foreground">{tx("基于 {count} 次记录；同名进程合并计算", "From {count} records; processes with the same name are added up", { count: data.samples })}{result.error ? ` · ${errorMessage(result.error, t)}` : ""}</p>
       </div>}
   </section>;
 }
@@ -295,9 +298,9 @@ function ComparePanel({ panels, hostId, window, onZoom, onReset, onClose }: { pa
   return <section className="rounded-lg border bg-card p-3 shadow-elev1">
     <div className="mb-2 flex flex-wrap items-center gap-2">
       <h3 className="text-sm font-semibold">{tx("多主机对比", "Compare hosts")}</h3>
-      <select className="h-8 max-w-[16rem] rounded-md border bg-card px-2 text-xs" aria-label={tx("面板", "Panel")} value={panelId} onChange={(event) => setPanelId(event.target.value)}>
+      <Select className="h-8 max-w-[16rem] rounded-md border bg-card px-2 text-xs" aria-label={tx("面板", "Panel")} value={panelId} onChange={(event) => setPanelId(event.target.value)}>
         {panels.map((item) => <option key={item.id} value={item.id}>{tx(item.titleZh, item.title)}</option>)}
-      </select>
+      </Select>
       <span className="text-xs text-muted-foreground">{tx("已选 {count}/{limit} 台", "{count} of {limit} hosts", { count: chosen.length, limit: COMPARE_LIMIT })}</span>
       <Button size="sm" variant="ghost" className="ml-auto" onClick={onClose} aria-label={tx("关闭对比", "Close comparison")}><X className="h-3.5 w-3.5" /></Button>
     </div>
@@ -305,8 +308,8 @@ function ComparePanel({ panels, hostId, window, onZoom, onReset, onClose }: { pa
       {hosts.error && !hosts.data ? <span className="text-xs text-destructive">{errorMessage(hosts.error, t)}</span> : null}
       {list.map((host) => {
         const on = chosen.includes(host.id);
-        return <button key={host.id} type="button" aria-pressed={on} disabled={!on && chosen.length >= COMPARE_LIMIT} onClick={() => toggle(host.id)}
-          className={`rounded-full border px-2.5 py-0.5 text-xs transition-colors disabled:opacity-40 ${on ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground hover:text-foreground"}`}>{host.name || host.id}</button>;
+        return <PlainButton key={host.id} type="button" aria-pressed={on} disabled={!on && chosen.length >= COMPARE_LIMIT} onClick={() => toggle(host.id)}
+          className={`rounded-full border px-2.5 py-0.5 text-xs transition-colors disabled:opacity-40 ${on ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground hover:text-foreground"}`}>{host.name || host.id}</PlainButton>;
       })}
     </div>
     {!chosen.length ? <p className="grid h-[200px] place-items-center text-xs text-muted-foreground">{tx("选择要对比的主机", "Choose hosts to compare")}</p>
@@ -346,11 +349,11 @@ function Section({ section, hostId, window, collapsed, onToggle, onZoom, onReset
   if (!panels.length) return null;
   const stats = panels.every((panel) => panel.kind === "stat");
   return <section>
-    <button type="button" aria-expanded={!collapsed} onClick={onToggle} className="mb-2 flex items-center gap-1 text-sm font-semibold hover:text-primary">
+    <PlainButton type="button" aria-expanded={!collapsed} onClick={onToggle} className="mb-2 flex items-center gap-1 text-sm font-semibold hover:text-primary">
       {collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
       {tx(section.titleZh, section.title)}
       {collapsed ? <span className="ml-1 text-xs font-normal text-muted-foreground">{tx("{count} 个面板", "{count} panels", { count: panels.length })}</span> : null}
-    </button>
+    </PlainButton>
     {/* Stats wrap and grow, so a short last row fills the width instead of leaving one card alone. */}
     {collapsed ? null : <div className={stats ? "flex flex-wrap gap-3 [&>*]:min-w-0 [&>*]:flex-[1_1_140px]" : "grid gap-3"} style={stats ? undefined : { gridTemplateColumns: "repeat(auto-fit, minmax(min(440px, 100%), 1fr))" }}>
       {panels.map((panel) => panel.kind === "stat"
@@ -422,21 +425,21 @@ export function MonitoringBoard({ hostId, status }: { hostId: string; status?: R
   return <div className="space-y-4">
     <div ref={bar} className="sticky top-0 z-20 -mx-1 flex flex-wrap items-center gap-2 bg-background/95 px-1 py-1.5 backdrop-blur">
       <div className="inline-flex flex-wrap rounded-md border bg-card p-0.5" role="group" aria-label={tx("时间范围", "Time range")}>
-        {RANGES.map(({ id, zh, en }) => <button key={id} type="button" aria-pressed={!zoom && prefs.range === id}
+        {RANGES.map(({ id, zh, en }) => <PlainButton key={id} type="button" aria-pressed={!zoom && prefs.range === id}
           className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${!zoom && prefs.range === id ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}
-          onClick={() => { setZoom(null); update({ range: id }); refresh(); }}>{tx(zh, en)}</button>)}
+          onClick={() => { setZoom(null); update({ range: id }); refresh(); }}>{tx(zh, en)}</PlainButton>)}
       </div>
       {zoom ? <Button size="sm" variant="outline" onClick={resetZoom}><RotateCcw className="h-3.5 w-3.5" />{tx("退出缩放", "Reset zoom")}</Button> : null}
       <label className="flex items-center gap-1.5 text-xs text-muted-foreground" title={tx("和过去一周对比，标出偏离常态的时段", "Compare with the week before and mark stretches outside the usual range")}>
-        <input type="checkbox" className="h-3.5 w-3.5" checked={prefs.baseline} onChange={(event) => update({ baseline: event.target.checked })} />{tx("标出异常", "Mark unusual")}
+        <Checkbox className="h-3.5 w-3.5" checked={prefs.baseline} onChange={(event) => update({ baseline: event.target.checked })} />{tx("标出异常", "Mark unusual")}
       </label>
       <Button size="sm" variant={comparing ? "secondary" : "outline"} onClick={() => setComparing((current) => !current)} aria-pressed={comparing}><Columns3 className="h-3.5 w-3.5" />{tx("对比主机", "Compare hosts")}</Button>
       <div className="ml-auto flex flex-wrap items-center gap-2">
         {status}
         <label className="flex items-center gap-1.5 text-xs text-muted-foreground">{tx("自动刷新", "Auto refresh")}
-          <select className="h-8 rounded-md border bg-card px-2 text-xs text-foreground" value={prefs.refresh} onChange={(event) => update({ refresh: Number(event.target.value) })}>
+          <Select className="w-auto h-8 rounded-md border bg-card px-2 text-xs text-foreground" value={prefs.refresh} onChange={(event) => update({ refresh: Number(event.target.value) })}>
             {REFRESH.map(({ seconds, zh, en }) => <option key={seconds} value={seconds}>{tx(zh, en)}</option>)}
-          </select>
+          </Select>
         </label>
         <Button size="sm" variant="outline" onClick={refresh} aria-label={tx("刷新", "Refresh")} title={tx("刷新", "Refresh")}><RefreshCw className="h-3.5 w-3.5" /></Button>
         <Button size="sm" variant="outline" onClick={() => void exportGrafana()} title={tx("下载后可导入 Grafana，数据源选面板的 Prometheus", "Import into Grafana with the panel's Prometheus as the data source")}><Download className="h-3.5 w-3.5" />{tx("导出 Grafana", "Export for Grafana")}</Button>

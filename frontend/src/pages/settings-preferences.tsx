@@ -12,13 +12,19 @@ import { BackdropGallery } from "@/pages/settings-backdrops";
 import { accents, aiAnswerStyles, defaultPreferences, inQuietHours, palettes, panelPalette, setPanelPalette, usePreferences, type AccentName, type AIAnswerStyle, type PaletteName, type Preferences } from "@/lib/preferences";
 import { useTheme } from "@/themes/theme-provider";
 import { defaultTerminalPrefs, loadTerminalPrefs, saveTerminalPrefs, terminalFonts, terminalThemes, type TerminalPrefs } from "@/lib/terminal-prefs";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
+import { Slider } from "@/components/ui/slider";
+import { Textarea } from "@/components/ui/textarea";
 
 const field = "h-10 w-full rounded-md border bg-background px-3 text-sm";
 
 function Toggle({ checked, onChange, label, hint, disabled }: { checked: boolean; onChange: (value: boolean) => void; label: string; hint?: string; disabled?: boolean }) {
   return (
     <label className={`flex items-start gap-3 rounded-lg border p-3 text-sm ${disabled ? "opacity-60" : "cursor-pointer hover:bg-muted/40"}`}>
-      <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[hsl(var(--primary))]" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
+      <Checkbox className="mt-0.5 h-4 w-4 accent-[hsl(var(--primary))]" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
       <span className="space-y-0.5"><span className="block font-medium">{label}</span>{hint && <span className="block text-xs text-muted-foreground">{hint}</span>}</span>
     </label>
   );
@@ -30,7 +36,7 @@ function Segmented<T extends string>({ value, options, onChange, label }: { valu
       <span className="text-muted-foreground">{label}</span>
       <div role="radiogroup" aria-label={label} className="flex gap-1 rounded-lg bg-muted p-1">
         {options.map(([key, text]) => (
-          <button key={key} type="button" role="radio" aria-checked={value === key} onClick={() => onChange(key)} className={`h-8 flex-1 rounded-md px-2 text-xs font-medium ${value === key ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>{text}</button>
+          <PlainButton key={key} type="button" role="radio" aria-checked={value === key} onClick={() => onChange(key)} className={`h-8 flex-1 rounded-md px-2 text-xs font-medium ${value === key ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>{text}</PlainButton>
         ))}
       </div>
     </div>
@@ -88,7 +94,7 @@ export function GeneralPreferences() {
       <CardContent className="grid gap-4 md:grid-cols-2">
         <label className="space-y-1 text-sm">
           <span className="text-muted-foreground">{tx("登录后打开", "After sign-in open")}</span>
-          <select className={field} value={prefs.landing} onChange={(event) => update({ landing: event.target.value })}>{pages.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
+          <Select className={`w-auto ${field}`} value={prefs.landing} onChange={(event) => update({ landing: event.target.value })}>{pages.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</Select>
         </label>
         <div className="space-y-1 text-sm">
           <span className="text-muted-foreground">{tx("时间显示示例", "Time format preview")}</span>
@@ -142,7 +148,7 @@ export function ThemePicker({ isAdmin }: { isAdmin: boolean }) {
             const selected = active === name;
             return (
               <div key={name} className={`overflow-hidden rounded-xl border transition-shadow ${selected ? "border-primary ring-2 ring-primary/30" : "hover:shadow-elev2"}`}>
-                <button type="button" role="radio" aria-checked={selected} onClick={() => update({ palette: name })} className="block w-full text-left">
+                <PlainButton type="button" role="radio" aria-checked={selected} onClick={() => update({ palette: name })} className="block w-full text-left">
                   <span className="flex h-24 gap-2 p-2.5" style={{ background: page }} aria-hidden>
                     <span className="flex w-8 flex-col items-center gap-1.5 rounded-md py-2" style={{ background: card }}>
                       <span className="h-3 w-3 rounded" style={{ background: accent }} />
@@ -157,11 +163,11 @@ export function ThemePicker({ isAdmin }: { isAdmin: boolean }) {
                     </span>
                   </span>
                   <span className="block border-t px-3 py-2">
-                    <span className="flex items-center gap-1.5 text-sm font-medium">{label(name)}{selected && <CheckCircle2 className="h-3.5 w-3.5 text-primary" />}{panelDefault === name && <span className="ml-auto rounded bg-muted px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground">{tx("面板默认", "Panel default")}</span>}</span>
+                    <span className="flex items-center gap-1.5 text-sm font-medium">{label(name)}{selected && <CheckCircle2 className="h-3.5 w-3.5 text-primary" />}{panelDefault === name && <span className="ml-auto rounded bg-muted px-1.5 py-0.5 text-micro font-normal text-muted-foreground">{tx("面板默认", "Panel default")}</span>}</span>
                     <span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">{en ? palettes[name].description[1] : palettes[name].description[0]}</span>
                   </span>
-                </button>
-                {isAdmin && panelDefault !== name && <div className="border-t px-3 py-1.5"><button type="button" disabled={busy} onClick={() => void makeDefault(name)} className="text-xs font-medium text-primary hover:underline disabled:opacity-50">{tx("设为面板默认", "Make panel default")}</button></div>}
+                </PlainButton>
+                {isAdmin && panelDefault !== name && <div className="border-t px-3 py-1.5"><PlainButton type="button" disabled={busy} onClick={() => void makeDefault(name)} className="text-xs font-medium text-primary hover:underline disabled:opacity-50">{tx("设为面板默认", "Make panel default")}</PlainButton></div>}
               </div>
             );
           })}
@@ -190,13 +196,13 @@ export function AppearancePreferences() {
         <div className="space-y-2 text-sm">
           <span className="text-muted-foreground">{tx("强调色", "Accent colour")}</span>
           <div role="radiogroup" aria-label={tx("强调色", "Accent colour")} className="flex flex-wrap gap-2">
-            <button type="button" role="radio" aria-checked={prefs.accent === "auto"} onClick={() => update({ accent: "auto" })} className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium ${prefs.accent === "auto" ? "border-primary ring-2 ring-primary/30" : "hover:bg-muted"}`}>
+            <PlainButton type="button" role="radio" aria-checked={prefs.accent === "auto"} onClick={() => update({ accent: "auto" })} className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium ${prefs.accent === "auto" ? "border-primary ring-2 ring-primary/30" : "hover:bg-muted"}`}>
               <span className="h-4 w-4 rounded-full bg-primary" />{tx("跟随主题", "From the theme")}
-            </button>
+            </PlainButton>
             {(Object.keys(accents) as AccentName[]).map((key) => (
-              <button key={key} type="button" role="radio" aria-checked={prefs.accent === key} onClick={() => update({ accent: key })} className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium ${prefs.accent === key ? "border-primary ring-2 ring-primary/30" : "hover:bg-muted"}`}>
+              <PlainButton key={key} type="button" role="radio" aria-checked={prefs.accent === key} onClick={() => update({ accent: key })} className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium ${prefs.accent === key ? "border-primary ring-2 ring-primary/30" : "hover:bg-muted"}`}>
                 <span className="h-4 w-4 rounded-full" style={{ background: accents[key].swatch }} />{en ? accents[key].label[1] : accents[key].label[0]}
-              </button>
+              </PlainButton>
             ))}
           </div>
         </div>
@@ -208,11 +214,11 @@ export function AppearancePreferences() {
           <span className="text-muted-foreground">{tx("AI 回答样式", "AI answer style")}</span>
           <div role="radiogroup" aria-label={tx("AI 回答样式", "AI answer style")} className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
             {(Object.keys(aiAnswerStyles) as AIAnswerStyle[]).map((key) => (
-              <button key={key} type="button" role="radio" aria-checked={prefs.aiAnswer === key} onClick={() => update({ aiAnswer: key })} className={`rounded-xl border p-2.5 text-left transition-shadow ${prefs.aiAnswer === key ? "border-primary ring-2 ring-primary/30" : "hover:shadow-elev2"}`}>
+              <PlainButton key={key} type="button" role="radio" aria-checked={prefs.aiAnswer === key} onClick={() => update({ aiAnswer: key })} className={`rounded-xl border p-2.5 text-left transition-shadow ${prefs.aiAnswer === key ? "border-primary ring-2 ring-primary/30" : "hover:shadow-elev2"}`}>
                 <span data-style={key} className="ai-answer block text-xs leading-5">{tx("Nginx 正常运行，最近 1 小时无错误。", "Nginx is running; no errors in the last hour.")}</span>
                 <span className="mt-2 flex items-center gap-1.5 font-medium">{en ? aiAnswerStyles[key].label[1] : aiAnswerStyles[key].label[0]}{prefs.aiAnswer === key && <CheckCircle2 className="h-3.5 w-3.5 text-primary" />}</span>
                 <span className="block text-xs text-muted-foreground">{en ? aiAnswerStyles[key].description[1] : aiAnswerStyles[key].description[0]}</span>
-              </button>
+              </PlainButton>
             ))}
           </div>
         </div>
@@ -242,19 +248,19 @@ export function TerminalPreferences() {
         <CardDescription>{tx("Web 终端的字体、配色、光标和滚动缓冲。保存后已打开的终端会立即更新。", "Font, colours, cursor and scrollback of the web terminal. Open terminals update once saved.")} {browserOnly(tx)}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
-        <div className="rounded-lg border p-4 font-mono text-[13px]" style={{ background: theme.background, color: palette.foreground, fontFamily: terminalFonts[prefs.font]?.family, fontSize: prefs.fontSize, lineHeight: prefs.lineHeight }} aria-label={tx("预览", "Preview")}>
+        <div className="rounded-lg border p-4 font-mono text-body-sm" style={{ background: theme.background, color: palette.foreground, fontFamily: terminalFonts[prefs.font]?.family, fontSize: prefs.fontSize, lineHeight: prefs.lineHeight }} aria-label={tx("预览", "Preview")}>
           <div><span style={{ color: palette.green }}>root@web01</span>:<span style={{ color: palette.blue }}>~</span># systemctl status nginx</div>
           <div><span style={{ color: palette.green }}>●</span> nginx.service - A high performance web server</div>
           <div>   Active: <span style={{ color: palette.green }}>active (running)</span> <span style={{ color: palette.yellow }}>since 08:00</span></div>
           <div><span style={{ color: palette.red }}>error</span> {tx("中文等宽对齐", "CJK alignment")} ABC123 <span style={{ background: palette.cursor, color: palette.cursorAccent }}>{prefs.cursorStyle === "block" ? " " : ""}</span>{prefs.cursorStyle !== "block" && <span style={{ borderLeft: prefs.cursorStyle === "bar" ? `2px solid ${palette.cursor}` : undefined, borderBottom: prefs.cursorStyle === "underline" ? `2px solid ${palette.cursor}` : undefined }}>&nbsp;</span>}</div>
         </div>
         <div className="grid gap-4 md:grid-cols-3">
-          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("配色主题", "Theme")}</span><select className={field} value={prefs.theme} onChange={(event) => update({ theme: event.target.value })}>{Object.entries(terminalThemes).map(([key, value]) => <option key={key} value={key}>{language === "en-US" ? value.label[1] : value.label[0]}</option>)}</select></label>
-          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("字体", "Font")}</span><select className={field} value={prefs.font} onChange={(event) => update({ font: event.target.value })}>{Object.entries(terminalFonts).map(([key, value]) => <option key={key} value={key}>{language === "en-US" ? value.label[1] : value.label[0]}</option>)}</select></label>
+          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("配色主题", "Theme")}</span><Select className={`w-auto ${field}`} value={prefs.theme} onChange={(event) => update({ theme: event.target.value })}>{Object.entries(terminalThemes).map(([key, value]) => <option key={key} value={key}>{language === "en-US" ? value.label[1] : value.label[0]}</option>)}</Select></label>
+          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("字体", "Font")}</span><Select className={`w-auto ${field}`} value={prefs.font} onChange={(event) => update({ font: event.target.value })}>{Object.entries(terminalFonts).map(([key, value]) => <option key={key} value={key}>{language === "en-US" ? value.label[1] : value.label[0]}</option>)}</Select></label>
           <Segmented label={tx("光标样式", "Cursor")} value={prefs.cursorStyle} onChange={(value) => update({ cursorStyle: value })} options={[["block", tx("方块", "Block")], ["bar", tx("竖线", "Bar")], ["underline", tx("下划线", "Underline")]]} />
-          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("字号 {n}px", "Font size {n}px", { n: prefs.fontSize })}</span><input type="range" min={9} max={28} value={prefs.fontSize} onChange={(event) => update({ fontSize: Number(event.target.value) })} className="h-10 w-full" /></label>
-          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("行高 {n}", "Line height {n}", { n: prefs.lineHeight.toFixed(1) })}</span><input type="range" min={1} max={1.8} step={0.1} value={prefs.lineHeight} onChange={(event) => update({ lineHeight: Number(event.target.value) })} className="h-10 w-full" /></label>
-          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("回滚行数", "Scrollback lines")}</span><select className={field} value={prefs.scrollback} onChange={(event) => update({ scrollback: Number(event.target.value) })}>{[1000, 5000, 10000, 30000, 50000, 100000].map((value) => <option key={value} value={value}>{value.toLocaleString(uiLocale())}</option>)}</select></label>
+          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("字号 {n}px", "Font size {n}px", { n: prefs.fontSize })}</span><Slider min={9} max={28} value={prefs.fontSize} onChange={(event) => update({ fontSize: Number(event.target.value) })} className="h-10 w-full" /></label>
+          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("行高 {n}", "Line height {n}", { n: prefs.lineHeight.toFixed(1) })}</span><Slider min={1} max={1.8} step={0.1} value={prefs.lineHeight} onChange={(event) => update({ lineHeight: Number(event.target.value) })} className="h-10 w-full" /></label>
+          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("回滚行数", "Scrollback lines")}</span><Select className={`w-auto ${field}`} value={prefs.scrollback} onChange={(event) => update({ scrollback: Number(event.target.value) })}>{[1000, 5000, 10000, 30000, 50000, 100000].map((value) => <option key={value} value={value}>{value.toLocaleString(uiLocale())}</option>)}</Select></label>
         </div>
         <div className="grid gap-3 md:grid-cols-3">
           <Toggle checked={prefs.cursorBlink} onChange={(value) => update({ cursorBlink: value })} label={tx("光标闪烁", "Blinking cursor")} />
@@ -303,9 +309,9 @@ export function NotificationPreferences() {
         <Toggle checked={prefs.alertSound} onChange={(value) => update({ alertSound: value })} label={tx("同时播放提示音", "Play a sound")} />
         <Toggle checked={prefs.quietHours} onChange={(value) => update({ quietHours: value })} label={tx("免打扰时段", "Quiet hours")} hint={inQuietHours(prefs) ? tx("现在处于免打扰时段", "Quiet hours are on now") : tx("时段内不弹通知、不响铃", "No pop-ups or sound during these hours")} />
         <div className="flex items-center gap-2 rounded-lg border p-3 text-sm">
-          <input type="time" aria-label={tx("开始", "From")} className="h-9 rounded-md border bg-background px-2" value={prefs.quietStart} disabled={!prefs.quietHours} onChange={(event) => event.target.value && update({ quietStart: event.target.value })} />
+          <Input type="time" aria-label={tx("开始", "From")} className="w-auto h-9 rounded-md border bg-background px-2" value={prefs.quietStart} disabled={!prefs.quietHours} onChange={(event) => event.target.value && update({ quietStart: event.target.value })} />
           <span className="text-muted-foreground">—</span>
-          <input type="time" aria-label={tx("结束", "To")} className="h-9 rounded-md border bg-background px-2" value={prefs.quietEnd} disabled={!prefs.quietHours} onChange={(event) => event.target.value && update({ quietEnd: event.target.value })} />
+          <Input type="time" aria-label={tx("结束", "To")} className="w-auto h-9 rounded-md border bg-background px-2" value={prefs.quietEnd} disabled={!prefs.quietHours} onChange={(event) => event.target.value && update({ quietEnd: event.target.value })} />
         </div>
         <Toggle checked={prefs.quietLetCritical} disabled={!prefs.quietHours} onChange={(value) => update({ quietLetCritical: value })} label={tx("严重告警仍然提醒", "Critical alerts still come through")} hint={tx("免打扰时段内，严重级别的告警照常弹出", "During quiet hours, critical alerts pop up as usual")} />
       </div>
@@ -327,7 +333,7 @@ export function SessionPreferences() {
         <CardDescription>{tx("在公共或共享电脑上建议开启：一段时间没有操作（所有面板标签页都算）就自动退出登录，退出前 1 分钟提醒。", "Recommended on shared computers: after a period without activity (in any panel tab) you are signed out, with a warning a minute before.")} {browserOnly(tx)}</CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4 md:grid-cols-2">
-        <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("无操作多久后退出", "Sign out after")}</span><select className={field} value={prefs.idleLogoutMinutes} onChange={(event) => update({ idleLogoutMinutes: Number(event.target.value) })}>{choices.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+        <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("无操作多久后退出", "Sign out after")}</span><Select className={`w-auto ${field}`} value={prefs.idleLogoutMinutes} onChange={(event) => update({ idleLogoutMinutes: Number(event.target.value) })}>{choices.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</Select></label>
         <div className="md:col-span-2"><SaveBar dirty={dirty} onSave={save} onReset={reset} /></div>
       </CardContent>
     </Card>
@@ -367,7 +373,7 @@ export function LoginPageSettings() {
     }
   };
   const text = (key: "title" | "subtitle" | "contact" | "icp", label: string, placeholder: string, max: number) => (
-    <label className="space-y-1 text-sm"><span className="text-muted-foreground">{label}</span><input className={field} maxLength={max} value={value[key]} placeholder={placeholder} onChange={(event) => set({ [key]: event.target.value })} /></label>
+    <label className="space-y-1 text-sm"><span className="text-muted-foreground">{label}</span><Input className={`w-auto ${field}`} maxLength={max} value={value[key]} placeholder={placeholder} onChange={(event) => set({ [key]: event.target.value })} /></label>
   );
   return (
     <Card>
@@ -384,7 +390,7 @@ export function LoginPageSettings() {
         </div>
         <label className="block space-y-1 text-sm">
           <span className="text-muted-foreground">{tx("公告（维护窗口、使用须知等，最多 500 字）", "Notice (maintenance windows, rules; up to 500 characters)")}</span>
-          <textarea className="min-h-20 w-full rounded-md border bg-background p-3 text-sm" maxLength={500} value={value.notice} onChange={(event) => set({ notice: event.target.value })} />
+          <Textarea className="min-h-20 w-full rounded-md border bg-background p-3 text-sm" maxLength={500} value={value.notice} onChange={(event) => set({ notice: event.target.value })} />
         </label>
         <Segmented label={tx("公告样式", "Notice style")} value={value.noticeLevel} onChange={(level) => set({ noticeLevel: level })} options={[["info", tx("普通", "Info")], ["warning", tx("醒目（警告色）", "Warning")]]} />
         <div className="grid gap-3 md:grid-cols-2">

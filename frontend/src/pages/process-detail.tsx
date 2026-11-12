@@ -11,6 +11,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { NewServiceDialog } from "./services-unit";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
 
 /* One process in depth, its resource history, the process tree, and
    turning a process into a systemd service. */
@@ -65,7 +67,7 @@ export function ProcessTree({ hostId, onOpen }: { hostId: string; onOpen: (pid: 
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap gap-2">
-        <input className="h-9 w-64 rounded-md border bg-background px-3 text-sm" value={query} placeholder={tx("搜索（保留上级进程）", "Search (keeps the parents)")} onChange={(event) => setQuery(event.target.value)} />
+        <Input className="h-9 w-64 rounded-md border bg-background px-3 text-sm" value={query} placeholder={tx("搜索（保留上级进程）", "Search (keeps the parents)")} onChange={(event) => setQuery(event.target.value)} />
         <Button size="sm" variant="outline" onClick={() => setCollapsed(new Set((tree.data || []).map((item) => item.pid)))}>{tx("全部折叠", "Collapse all")}</Button>
         <Button size="sm" variant="outline" onClick={() => setCollapsed(new Set())}>{tx("全部展开", "Expand all")}</Button>
         <Button size="sm" variant="outline" onClick={tree.reload}>{t("common.refresh")}</Button>
@@ -74,8 +76,8 @@ export function ProcessTree({ hostId, onOpen }: { hostId: string; onOpen: (pid: 
         {rows.map((row) => (
           <div key={row.pid} className="flex items-center gap-2 border-b px-2 py-1 hover:bg-muted/40">
             <span style={{ paddingLeft: row.depth * 14 }} className="flex min-w-0 flex-1 items-center gap-1">
-              {row.children ? <button type="button" aria-label={collapsed.has(row.pid) ? tx("展开", "Expand") : tx("折叠", "Collapse")} onClick={() => toggle(row.pid)} className="text-muted-foreground">{collapsed.has(row.pid) && !query ? <ChevronRight className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}</button> : <span className="w-3.5" />}
-              <button type="button" className="truncate text-left hover:text-primary" title={row.command} onClick={() => onOpen(row.pid)}><span className="font-semibold">{row.name}</span> <span className="text-muted-foreground">{row.pid}</span>{row.children ? <span className="text-muted-foreground"> ({row.children})</span> : null}</button>
+              {row.children ? <PlainButton type="button" aria-label={collapsed.has(row.pid) ? tx("展开", "Expand") : tx("折叠", "Collapse")} onClick={() => toggle(row.pid)} className="text-muted-foreground">{collapsed.has(row.pid) && !query ? <ChevronRight className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}</PlainButton> : <span className="w-3.5" />}
+              <PlainButton type="button" className="truncate text-left hover:text-primary" title={row.command} onClick={() => onOpen(row.pid)}><span className="font-semibold">{row.name}</span> <span className="text-muted-foreground">{row.pid}</span>{row.children ? <span className="text-muted-foreground"> ({row.children})</span> : null}</PlainButton>
             </span>
             <span className="w-20 truncate text-muted-foreground">{row.user}</span>
             <span className={cn("w-14 text-right", row.cpu >= 50 && "text-destructive")}>{row.cpu.toFixed(1)}%</span>
@@ -138,14 +140,14 @@ export function ProcessDetailDialog({ hostId, pid, onClose, onOpen }: { hostId: 
           {detail.error && !data ? <ErrorNotice error={detail.error} onRetry={detail.reload} compact /> : !data ? <Loader2 className="mx-auto my-8 h-5 w-5 animate-spin" /> : (
             <div className="space-y-3">
               <div role="tablist" className="flex flex-wrap gap-0.5 rounded-lg bg-muted p-0.5">
-                {tabs.map(([value, label]) => <button key={value} type="button" role="tab" aria-selected={tab === value} onClick={() => setTab(value)} className={cn("h-8 rounded-md px-3 text-sm", tab === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{label}</button>)}
+                {tabs.map(([value, label]) => <PlainButton key={value} type="button" role="tab" aria-selected={tab === value} onClick={() => setTab(value)} className={cn("h-8 rounded-md px-3 text-sm", tab === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{label}</PlainButton>)}
               </div>
               {tab === "overview" && (
                 <div className="space-y-3">
                   <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[10rem_minmax(0,1fr)]">
                     {facts.map(([label, value]) => <div key={label} className="contents"><dt className="text-muted-foreground">{label}</dt><dd className="break-all font-mono text-xs">{value || "—"}</dd></div>)}
                   </dl>
-                  {data.children.length > 0 && <div><p className="text-xs text-muted-foreground">{tx("子进程", "Children")}</p><div className="mt-1 flex flex-wrap gap-1">{data.children.map((child) => <button key={child.pid} type="button" onClick={() => onOpen(child.pid)} className="rounded-md border px-2 py-0.5 font-mono text-xs hover:border-primary">{child.name} {child.pid}</button>)}</div></div>}
+                  {data.children.length > 0 && <div><p className="text-xs text-muted-foreground">{tx("子进程", "Children")}</p><div className="mt-1 flex flex-wrap gap-1">{data.children.map((child) => <PlainButton key={child.pid} type="button" onClick={() => onOpen(child.pid)} className="rounded-md border px-2 py-0.5 font-mono text-xs hover:border-primary">{child.name} {child.pid}</PlainButton>)}</div></div>}
                   {!data.unit && <div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed p-2 text-sm"><span className="text-muted-foreground">{tx("这个进程不受 systemd 管理，崩溃或重启后不会自动拉起。", "systemd does not manage this process; it will not come back after a crash or reboot.")}</span><Button size="sm" onClick={() => setDaemon(true)}><ShieldPlus className="h-4 w-4" />{tx("设为守护服务", "Make it a service")}</Button></div>}
                 </div>
               )}

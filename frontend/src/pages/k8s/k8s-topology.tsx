@@ -14,6 +14,9 @@ import { useK8sLive, useSession } from "./k8s-data";
 import { age, images, meta, nodeReady, podStatus, restarts, type K8sCluster, type K8sObject, type Tone } from "./k8s-format";
 import { K8sLogs } from "./k8s-logs";
 import { isSystemLockError, SYSTEM_NAMESPACES, unlockNamespace } from "./k8s-unlock";
+import { Checkbox } from "@/components/ui/checkbox";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
 
 const toneClass: Record<Tone, string> = {
   success: "bg-success/80 hover:bg-success",
@@ -63,11 +66,11 @@ export function ClusterMap({ cluster }: { cluster: K8sCluster }) {
         <p className="flex items-center gap-1.5 font-medium"><Network className="h-4 w-4" />{localize("集群地图", "Cluster map")}</p>
         <span className="text-xs text-muted-foreground">{localize("每个色块是一个 Pod，点击查看日志、重建或删除", "Each tile is a pod; click it for logs, recreate or delete")}</span>
         <div className="ml-auto flex flex-wrap items-center gap-2 text-xs">
-          <select className="h-8 rounded-md border bg-background px-2" value={namespace} onChange={(event) => setNamespace(event.target.value)} aria-label={localize("命名空间", "Namespace")}>
+          <Select className="w-auto h-8 rounded-md border bg-background px-2" value={namespace} onChange={(event) => setNamespace(event.target.value)} aria-label={localize("命名空间", "Namespace")}>
             <option value="">{localize("全部命名空间", "All namespaces")}</option>
             {namespaces.map((item) => <option key={item} value={item}>{item}</option>)}
-          </select>
-          <label className="flex items-center gap-1.5"><input type="checkbox" checked={hideSystem} onChange={(event) => setHideSystem(event.target.checked)} />{localize("隐藏系统组件", "Hide system")}</label>
+          </Select>
+          <label className="flex items-center gap-1.5"><Checkbox checked={hideSystem} onChange={(event) => setHideSystem(event.target.checked)} />{localize("隐藏系统组件", "Hide system")}</label>
         </div>
       </div>
       <div className="flex flex-wrap gap-3 text-xs text-muted-foreground">
@@ -115,12 +118,12 @@ function PodTiles({ pods, onSelect }: { pods: K8sObject[]; onSelect: (pod: K8sOb
     <div className="flex flex-wrap gap-x-4 gap-y-2">
       {[...groups.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([owner, items]) => (
         <div key={owner} className="min-w-0">
-          <p className="mb-1 max-w-[12rem] truncate text-[11px] text-muted-foreground" title={owner}>{owner}</p>
+          <p className="mb-1 max-w-[12rem] truncate text-micro text-muted-foreground" title={owner}>{owner}</p>
           <div className="flex flex-wrap gap-1">
             {items.map((pod) => {
               const status = podStatus(pod);
               return (
-                <button key={meta(pod).uid || meta(pod).name} type="button" onClick={() => onSelect(pod)}
+                <PlainButton key={meta(pod).uid || meta(pod).name} type="button" onClick={() => onSelect(pod)}
                   title={`${meta(pod).namespace}/${meta(pod).name} · ${status.text}`}
                   aria-label={`${meta(pod).name} ${status.text}`}
                   className={cn("h-6 w-6 rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", toneClass[status.tone], restarts(pod) > 2 && "ring-2 ring-destructive/60 ring-offset-1 ring-offset-background")} />

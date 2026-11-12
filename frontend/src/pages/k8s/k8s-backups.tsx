@@ -16,6 +16,9 @@ import { localize, useI18n } from "@/i18n";
 import { useK8sLive, useSession } from "./k8s-data";
 import { formatBytes, meta, sortObjects, type K8sCluster } from "./k8s-format";
 import { TaskView } from "./k8s-storage-ops";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 
 const field = "h-9 w-full rounded-md border bg-background px-2.5 text-sm outline-none focus:ring-2 focus:ring-ring";
 
@@ -154,19 +157,19 @@ function NamespaceSelect({ cluster, value, onChange }: { cluster: K8sCluster; va
   const namespaces = useK8sLive(cluster.id, "namespaces", "");
   const names = sortObjects(namespaces.items).map((item) => meta(item).name || "").filter((name) => !["kube-system", "kube-public", "kube-node-lease"].includes(name));
   return (
-    <select className={field} value={value} onChange={(event) => onChange(event.target.value)}>
+    <Select className={`w-auto ${field}`} value={value} onChange={(event) => onChange(event.target.value)}>
       <option value="">{localize("选择命名空间", "Choose a namespace")}</option>
       {names.map((name) => <option key={name} value={name}>{name}</option>)}
-    </select>
+    </Select>
   );
 }
 
 function TargetSelect({ targets, value, onChange }: { targets: Target[]; value: string; onChange: (value: string) => void }) {
   return (
-    <select className={field} value={value} onChange={(event) => onChange(event.target.value)}>
+    <Select className={`w-auto ${field}`} value={value} onChange={(event) => onChange(event.target.value)}>
       <option value="local">{localize("面板备份目录", "Panel backup folder")}</option>
       {targets.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-    </select>
+    </Select>
   );
 }
 
@@ -200,9 +203,9 @@ function StartDialog({ cluster, targets, onClose, onStarted }: { cluster: K8sClu
         <DialogBody className="space-y-3 text-sm">
           <label className="block space-y-1"><span className="font-medium">{localize("命名空间", "Namespace")}</span><NamespaceSelect cluster={cluster} value={namespace} onChange={setNamespace} /></label>
           <label className="block space-y-1"><span className="font-medium">{localize("保存到", "Save to")}</span><TargetSelect targets={targets} value={target} onChange={setTarget} /></label>
-          <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={quiesce} onChange={(event) => setQuiesce(event.target.checked)} />
+          <label className="flex items-start gap-2"><Checkbox className="mt-1" checked={quiesce} onChange={(event) => setQuiesce(event.target.checked)} />
             <span>{localize("备份时暂停负载（短暂停机，数据最一致；数据库也按文件备份）", "Stop the workloads during the backup (short downtime, most consistent; databases are backed up as files)")}</span></label>
-          <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={snapshot} onChange={(event) => setSnapshot(event.target.checked)} />
+          <label className="flex items-start gap-2"><Checkbox className="mt-1" checked={snapshot} onChange={(event) => setSnapshot(event.target.checked)} />
             <span>{localize("同时创建存储快照（存储驱动支持时；快照留在集群里，原位恢复更快，文件备份照常进行）", "Also take volume snapshots (where the storage driver supports them; they stay in the cluster for a fast in-place restore, the files are still backed up)")}</span></label>
         </DialogBody>
         <DialogFooter>
@@ -255,7 +258,7 @@ function RestoreDialog({ cluster, backup, onClose, onStarted }: { cluster: K8sCl
           <DialogDescription>{localize("先创建存储申请并写回文件，再恢复对象，最后导入数据库。已存在的同名对象会被覆盖。", "Claims are created and filled first, then the objects are restored and the databases imported. Objects with the same names are overwritten.")}</DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-3 text-sm">
-          <label className="block space-y-1"><span className="font-medium">{localize("恢复到命名空间", "Target namespace")}</span><input className={field} value={namespace} onChange={(event) => { setEdited(true); setNamespace(event.target.value.trim().toLowerCase()); }} /></label>
+          <label className="block space-y-1"><span className="font-medium">{localize("恢复到命名空间", "Target namespace")}</span><Input className={`w-auto ${field}`} value={namespace} onChange={(event) => { setEdited(true); setNamespace(event.target.value.trim().toLowerCase()); }} /></label>
           {namespaces.synced && !exists(namespace) && <p className="text-xs text-muted-foreground">{localize("命名空间 {ns} 不存在，恢复时会新建。", "Namespace {ns} does not exist; the restore creates it.", { ns: namespace })}</p>}
           {used.length > 0 && (
             <div className="space-y-1.5">
@@ -263,10 +266,10 @@ function RestoreDialog({ cluster, backup, onClose, onStarted }: { cluster: K8sCl
               {used.map((name) => (
                 <label key={name} className="flex items-center gap-2">
                   <span className="w-36 shrink-0 truncate font-mono text-xs">{name || localize("（默认）", "(default)")}</span>→
-                  <select className={field} value={mapping[name] ?? ""} onChange={(event) => setMapping({ ...mapping, [name]: event.target.value })}>
+                  <Select className={`w-auto ${field}`} value={mapping[name] ?? ""} onChange={(event) => setMapping({ ...mapping, [name]: event.target.value })}>
                     <option value="">{localize("这个集群的默认类型", "This cluster's default")}</option>
                     {classNames.map((item) => <option key={item} value={item}>{item}</option>)}
-                  </select>
+                  </Select>
                 </label>
               ))}
             </div>
@@ -274,7 +277,7 @@ function RestoreDialog({ cluster, backup, onClose, onStarted }: { cluster: K8sCl
           {overwrite && (
             <label className="block space-y-1 rounded-md bg-warning/10 px-3 py-2 text-warning">
               <span>{localize("将覆盖正在使用的命名空间 {ns}。输入命名空间名称确认：", "This overwrites the namespace {ns} in use. Type its name to confirm:", { ns: namespace })}</span>
-              <input className={field} value={typed} onChange={(event) => setTyped(event.target.value)} />
+              <Input className={`w-auto ${field}`} value={typed} onChange={(event) => setTyped(event.target.value)} />
             </label>
           )}
         </DialogBody>
@@ -344,16 +347,16 @@ function ScheduleDialog({ cluster, schedule, targets, onClose }: { cluster: K8sC
         <DialogBody className="grid gap-3 text-sm sm:grid-cols-2">
           <label className="block space-y-1 sm:col-span-2"><span className="font-medium">{localize("命名空间", "Namespace")}</span><NamespaceSelect cluster={cluster} value={namespace} onChange={setNamespace} /></label>
           <label className="block space-y-1"><span className="font-medium">{localize("频率", "Every")}</span>
-            <select className={field} value={everyHours} onChange={(event) => setEveryHours(Number(event.target.value))}>
+            <Select className={`w-auto ${field}`} value={everyHours} onChange={(event) => setEveryHours(Number(event.target.value))}>
               {[[6, localize("6 小时", "6 hours")], [12, localize("12 小时", "12 hours")], [24, localize("每天", "Day")], [168, localize("每周", "Week")]].map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select>
+            </Select>
           </label>
-          {everyHours >= 24 && <label className="block space-y-1"><span className="font-medium">{localize("时间", "At")}</span><input className={field} type="time" value={at} onChange={(event) => setAt(event.target.value)} /></label>}
-          <label className="block space-y-1"><span className="font-medium">{localize("保留份数", "Keep")}</span><input className={field} type="number" min={1} max={365} value={keep} onChange={(event) => setKeep(Number(event.target.value) || 1)} /></label>
+          {everyHours >= 24 && <label className="block space-y-1"><span className="font-medium">{localize("时间", "At")}</span><Input className={`w-auto ${field}`} type="time" value={at} onChange={(event) => setAt(event.target.value)} /></label>}
+          <label className="block space-y-1"><span className="font-medium">{localize("保留份数", "Keep")}</span><Input className={`w-auto ${field}`} type="number" min={1} max={365} value={keep} onChange={(event) => setKeep(Number(event.target.value) || 1)} /></label>
           <label className="block space-y-1"><span className="font-medium">{localize("保存到", "Save to")}</span><TargetSelect targets={targets} value={target} onChange={setTarget} /></label>
-          <label className="flex items-center gap-2 sm:col-span-2"><input type="checkbox" checked={quiesce} onChange={(event) => setQuiesce(event.target.checked)} />{localize("备份时暂停负载", "Stop the workloads during the backup")}</label>
-          <label className="flex items-center gap-2 sm:col-span-2"><input type="checkbox" checked={snapshot} onChange={(event) => setSnapshot(event.target.checked)} />{localize("同时创建存储快照（存储驱动支持时）", "Also take volume snapshots (where supported)")}</label>
-          <label className="flex items-center gap-2 sm:col-span-2"><input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />{localize("启用", "Enabled")}</label>
+          <label className="flex items-center gap-2 sm:col-span-2"><Checkbox checked={quiesce} onChange={(event) => setQuiesce(event.target.checked)} />{localize("备份时暂停负载", "Stop the workloads during the backup")}</label>
+          <label className="flex items-center gap-2 sm:col-span-2"><Checkbox checked={snapshot} onChange={(event) => setSnapshot(event.target.checked)} />{localize("同时创建存储快照（存储驱动支持时）", "Also take volume snapshots (where supported)")}</label>
+          <label className="flex items-center gap-2 sm:col-span-2"><Checkbox checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />{localize("启用", "Enabled")}</label>
         </DialogBody>
         <DialogFooter>
           {schedule && <Button variant="ghost" className="mr-auto text-destructive" onClick={remove}>{localize("删除计划", "Delete")}</Button>}
@@ -401,14 +404,14 @@ function TargetDialog({ target, onClose }: { target?: Target; onClose: () => voi
           <DialogDescription>{localize("保存时会写入并删除一个测试文件。密钥加密保存，之后不再显示。", "Saving writes and deletes a test object. The secret is stored encrypted and not shown again.")}</DialogDescription>
         </DialogHeader>
         <DialogBody className="grid gap-3 text-sm sm:grid-cols-2">
-          <label className="block space-y-1"><span className="font-medium">{localize("名称", "Name")}</span><input className={field} value={form.name} onChange={(event) => set({ name: event.target.value })} /></label>
-          <label className="block space-y-1"><span className="font-medium">{localize("地址", "Endpoint")}</span><input className={field} value={form.endpoint} onChange={(event) => set({ endpoint: event.target.value.trim() })} placeholder="https://minio.example.com" /></label>
-          <label className="block space-y-1"><span className="font-medium">{localize("存储桶", "Bucket")}</span><input className={field} value={form.bucket} onChange={(event) => set({ bucket: event.target.value.trim() })} /></label>
-          <label className="block space-y-1"><span className="font-medium">{localize("区域（可选）", "Region (optional)")}</span><input className={field} value={form.region} onChange={(event) => set({ region: event.target.value.trim() })} placeholder="us-east-1" /></label>
-          <label className="block space-y-1"><span className="font-medium">{localize("路径前缀", "Prefix")}</span><input className={field} value={form.prefix} onChange={(event) => set({ prefix: event.target.value.trim() })} /></label>
-          <label className="block space-y-1"><span className="font-medium">Access Key</span><input className={field} autoComplete="off" value={form.accessKey} onChange={(event) => set({ accessKey: event.target.value.trim() })} /></label>
-          <label className="block space-y-1 sm:col-span-2"><span className="font-medium">Secret Key</span><input className={field} type="password" autoComplete="new-password" value={form.secretKey} onChange={(event) => set({ secretKey: event.target.value })} placeholder={target ? localize("不修改请留空", "leave empty to keep") : ""} /></label>
-          <label className="flex items-center gap-2 sm:col-span-2"><input type="checkbox" checked={form.pathStyle} onChange={(event) => set({ pathStyle: event.target.checked })} />{localize("路径方式访问（MinIO 选这个；阿里云 OSS、腾讯云 COS 取消）", "Path-style addressing (MinIO: on; Aliyun OSS / Tencent COS: off)")}</label>
+          <label className="block space-y-1"><span className="font-medium">{localize("名称", "Name")}</span><Input className={`w-auto ${field}`} value={form.name} onChange={(event) => set({ name: event.target.value })} /></label>
+          <label className="block space-y-1"><span className="font-medium">{localize("地址", "Endpoint")}</span><Input className={`w-auto ${field}`} value={form.endpoint} onChange={(event) => set({ endpoint: event.target.value.trim() })} placeholder="https://minio.example.com" /></label>
+          <label className="block space-y-1"><span className="font-medium">{localize("存储桶", "Bucket")}</span><Input className={`w-auto ${field}`} value={form.bucket} onChange={(event) => set({ bucket: event.target.value.trim() })} /></label>
+          <label className="block space-y-1"><span className="font-medium">{localize("区域（可选）", "Region (optional)")}</span><Input className={`w-auto ${field}`} value={form.region} onChange={(event) => set({ region: event.target.value.trim() })} placeholder="us-east-1" /></label>
+          <label className="block space-y-1"><span className="font-medium">{localize("路径前缀", "Prefix")}</span><Input className={`w-auto ${field}`} value={form.prefix} onChange={(event) => set({ prefix: event.target.value.trim() })} /></label>
+          <label className="block space-y-1"><span className="font-medium">Access Key</span><Input className={`w-auto ${field}`} autoComplete="off" value={form.accessKey} onChange={(event) => set({ accessKey: event.target.value.trim() })} /></label>
+          <label className="block space-y-1 sm:col-span-2"><span className="font-medium">Secret Key</span><Input className={`w-auto ${field}`} type="password" autoComplete="new-password" value={form.secretKey} onChange={(event) => set({ secretKey: event.target.value })} placeholder={target ? localize("不修改请留空", "leave empty to keep") : ""} /></label>
+          <label className="flex items-center gap-2 sm:col-span-2"><Checkbox checked={form.pathStyle} onChange={(event) => set({ pathStyle: event.target.checked })} />{localize("路径方式访问（MinIO 选这个；阿里云 OSS、腾讯云 COS 取消）", "Path-style addressing (MinIO: on; Aliyun OSS / Tencent COS: off)")}</label>
         </DialogBody>
         <DialogFooter>
           {target && <Button variant="ghost" className="mr-auto text-destructive" onClick={remove}>{localize("删除", "Delete")}</Button>}

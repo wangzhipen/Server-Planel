@@ -5,6 +5,9 @@ import { Button } from "@/components/ui/button";
 import { localize } from "@/i18n";
 import { cn } from "@/lib/utils";
 import type { K8sCluster } from "./k8s-format";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 
 const MAX_LINES = 5000;
 const control = "h-8 rounded-md border bg-background px-2 text-xs outline-none focus:ring-2 focus:ring-ring";
@@ -72,23 +75,23 @@ export function K8sLogs({ cluster, namespace, pod, containers, initialContainer,
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2 text-xs">
         {containers.length > 1 && (
-          <select className={control} value={container} onChange={(event) => setContainer(event.target.value)} aria-label={localize("容器", "Container")}>
+          <Select className={`w-auto ${control}`} value={container} onChange={(event) => setContainer(event.target.value)} aria-label={localize("容器", "Container")}>
             {containers.map((name) => <option key={name} value={name}>{name}</option>)}
-          </select>
+          </Select>
         )}
-        <select className={control} value={tail} onChange={(event) => setTail(event.target.value)} aria-label={localize("行数", "Lines")}>
+        <Select className={`w-auto ${control}`} value={tail} onChange={(event) => setTail(event.target.value)} aria-label={localize("行数", "Lines")}>
           {["100", "500", "2000", "10000"].map((value) => <option key={value} value={value}>{localize("最近 {n} 行", "last {n}", { n: value })}</option>)}
-        </select>
-        <label className="flex items-center gap-1"><input type="checkbox" checked={previous} onChange={(event) => setPrevious(event.target.checked)} />{localize("上次崩溃时", "Previous run")}</label>
-        <label className="flex items-center gap-1"><input type="checkbox" checked={follow && !previous} disabled={previous} onChange={(event) => setFollow(event.target.checked)} />{localize("实时跟随", "Follow")}</label>
-        <label className="flex items-center gap-1"><input type="checkbox" checked={timestamps} onChange={(event) => setTimestamps(event.target.checked)} />{localize("时间", "Timestamps")}</label>
-        <input className={cn(control, "min-w-[8rem] flex-1")} value={filter} onChange={(event) => setFilter(event.target.value)} placeholder={localize("过滤关键词", "Filter")} />
+        </Select>
+        <label className="flex items-center gap-1"><Checkbox checked={previous} onChange={(event) => setPrevious(event.target.checked)} />{localize("上次崩溃时", "Previous run")}</label>
+        <label className="flex items-center gap-1"><Checkbox checked={follow && !previous} disabled={previous} onChange={(event) => setFollow(event.target.checked)} />{localize("实时跟随", "Follow")}</label>
+        <label className="flex items-center gap-1"><Checkbox checked={timestamps} onChange={(event) => setTimestamps(event.target.checked)} />{localize("时间", "Timestamps")}</label>
+        <Input className={cn(control, "min-w-[8rem] flex-1")} value={filter} onChange={(event) => setFilter(event.target.value)} placeholder={localize("过滤关键词", "Filter")} />
         <Button size="sm" variant="ghost" onClick={() => setPaused(!paused)} aria-label={paused ? localize("继续", "Resume") : localize("暂停", "Pause")}>{paused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}</Button>
         <Button size="sm" variant="ghost" onClick={() => { buffer.current = []; setLines([]); }} aria-label={localize("清屏", "Clear")}><Trash2 className="h-4 w-4" /></Button>
         <a href={download} className="inline-flex h-8 items-center gap-1 rounded-md px-2 hover:bg-muted" download><Download className="h-4 w-4" />{localize("下载", "Download")}</a>
       </div>
       <div ref={box} onScroll={(event) => { const el = event.currentTarget; pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}
-        className="h-[55vh] overflow-auto rounded-lg bg-code p-3 font-mono text-[11.5px] leading-5 text-code-foreground">
+        className="h-[55vh] overflow-auto rounded-lg bg-code p-3 font-mono text-micro leading-5 text-code-foreground">
         {shown.map((line, index) => <div key={index} className="whitespace-pre-wrap break-all">{line || " "}</div>)}
         {state.status === "loading" && <p className="text-code-muted">{localize("正在连接…", "Connecting…")}</p>}
         {state.status === "live" && shown.length === 0 && <p className="text-code-muted">{follow && !previous ? localize("已连接，容器暂时没有输出日志，有新内容会自动显示。", "Connected; the container has not logged anything yet. New lines appear here.") : localize("没有日志", "No log lines")}</p>}
@@ -208,18 +211,18 @@ export function K8sMergedLogs({ cluster, namespace, pods, containers }: { cluste
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2 text-xs">
         {containers.length > 1 && (
-          <select className={control} value={container} onChange={(event) => setContainer(event.target.value)} aria-label={localize("容器", "Container")}>
+          <Select className={`w-auto ${control}`} value={container} onChange={(event) => setContainer(event.target.value)} aria-label={localize("容器", "Container")}>
             {containers.map((name) => <option key={name} value={name}>{name}</option>)}
-          </select>
+          </Select>
         )}
-        <select className={control} value={tail} onChange={(event) => setTail(event.target.value)} aria-label={localize("行数", "Lines")}>
+        <Select className={`w-auto ${control}`} value={tail} onChange={(event) => setTail(event.target.value)} aria-label={localize("行数", "Lines")}>
           {["100", "200", "1000"].map((value) => <option key={value} value={value}>{localize("每个 Pod 最近 {n} 行", "last {n} per pod", { n: value })}</option>)}
-        </select>
-        <label className="flex items-center gap-1"><input type="checkbox" checked={auto} onChange={(event) => setAuto(event.target.checked)} />{localize("每 15 秒刷新", "Refresh every 15 s")}</label>
-        <input className={cn(control, "min-w-[8rem] flex-1")} value={filter} onChange={(event) => setFilter(event.target.value)} placeholder={localize("在所有 Pod 里搜索", "Search all pods")} />
+        </Select>
+        <label className="flex items-center gap-1"><Checkbox checked={auto} onChange={(event) => setAuto(event.target.checked)} />{localize("每 15 秒刷新", "Refresh every 15 s")}</label>
+        <Input className={cn(control, "min-w-[8rem] flex-1")} value={filter} onChange={(event) => setFilter(event.target.value)} placeholder={localize("在所有 Pod 里搜索", "Search all pods")} />
         <Button size="sm" variant="ghost" disabled={loading} onClick={() => setRound((value) => value + 1)}>{localize("刷新", "Refresh")}</Button>
       </div>
-      <div className="h-[55vh] overflow-auto rounded-lg bg-code p-3 font-mono text-[11.5px] leading-5 text-code-foreground">
+      <div className="h-[55vh] overflow-auto rounded-lg bg-code p-3 font-mono text-micro leading-5 text-code-foreground">
         {shown.map((line, index) => <div key={index} className="whitespace-pre-wrap break-all"><span className={cn("mr-2", color(line.pod))}>{line.pod}</span>{line.time ? <span className="mr-2 text-code-muted">{line.time.replace("T", " ").replace(/\.\d+/, "").replace("Z", "")}</span> : null}{line.text || " "}</div>)}
         {loading && <p className="text-code-muted">{localize("正在读取各 Pod 的日志…", "Reading each pod's log…")}</p>}
         {!loading && !shown.length && <p className="text-code-muted">{filter ? localize("没有匹配的行", "No matching lines") : localize("没有日志", "No log lines")}</p>}

@@ -7,6 +7,7 @@ import { desktopPost } from "@/lib/desktop";
 import { formatBytes } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 import { LOCAL_DRAG, REMOTE_DRAG, localParent, type LocalEntry, type LocalRoot, type RemoteDrag } from "@/lib/local-files";
+import { PlainButton } from "@/components/ui/plain-button";
 
 /**
  * This computer's side of the file manager, in the Windows client. It opens
@@ -105,8 +106,8 @@ export function LocalPane({ onUpload, onDownload, uploadDisabled }: { onUpload: 
         <div className="flex flex-wrap gap-1 border-b px-2 py-1.5">
           {roots.map((item) => (
             <span key={item.id} className={cn("group inline-flex max-w-full items-center gap-1 rounded-md border px-2 py-0.5 text-xs", item.id === root ? "border-primary bg-primary/10" : "text-muted-foreground hover:bg-muted")}>
-              <button type="button" className="truncate" title={item.path} onClick={() => { setRoot(item.id); setDir(""); }}>{item.name || item.path}</button>
-              <button type="button" className="opacity-0 group-hover:opacity-100" aria-label={localize("移除 {name}", "Remove {name}", { name: item.name })} title={localize("不再在本机栏中显示（不会删除文件）", "Stop showing it here (no files are deleted)")} onClick={() => desktopPost({ t: "localRootRemove", id: item.id })}><X className="h-3 w-3" /></button>
+              <PlainButton type="button" className="truncate" title={item.path} onClick={() => { setRoot(item.id); setDir(""); }}>{item.name || item.path}</PlainButton>
+              <PlainButton type="button" className="opacity-0 group-hover:opacity-100" aria-label={localize("移除 {name}", "Remove {name}", { name: item.name })} title={localize("不再在本机栏中显示（不会删除文件）", "Stop showing it here (no files are deleted)")} onClick={() => desktopPost({ t: "localRootRemove", id: item.id })}><X className="h-3 w-3" /></PlainButton>
             </span>
           ))}
         </div>
@@ -114,8 +115,8 @@ export function LocalPane({ onUpload, onDownload, uploadDisabled }: { onUpload: 
       {current && (
         <nav aria-label={localize("本机路径", "Local path")} className="flex flex-wrap items-center gap-1 px-3 py-1.5 font-mono text-xs text-muted-foreground">
           <Button size="icon" variant="ghost" className="h-6 w-6" aria-label={localize("上一级", "Up")} disabled={!dir} onClick={() => setDir(localParent(dir))}><ArrowUp className="h-3.5 w-3.5" /></Button>
-          <button type="button" className="hover:text-foreground" onClick={() => setDir("")}>{current.name || current.path}</button>
-          {crumbs.map((part, index) => <span key={index}>/ <button type="button" className="hover:text-foreground" onClick={() => setDir(crumbs.slice(0, index + 1).join("/"))}>{part}</button></span>)}
+          <PlainButton type="button" className="hover:text-foreground" onClick={() => setDir("")}>{current.name || current.path}</PlainButton>
+          {crumbs.map((part, index) => <span key={index}>/ <PlainButton type="button" className="hover:text-foreground" onClick={() => setDir(crumbs.slice(0, index + 1).join("/"))}>{part}</PlainButton></span>)}
         </nav>
       )}
       <div className="min-h-0 flex-1 overflow-auto px-1 pb-2">
@@ -148,10 +149,10 @@ export function LocalPane({ onUpload, onDownload, uploadDisabled }: { onUpload: 
               >
                 {entry.dir ? <Folder className="h-4 w-4 shrink-0 text-amber-500" /> : <FileIcon className="h-4 w-4 shrink-0 text-muted-foreground" />}
                 {entry.dir
-                  ? <button type="button" className="min-w-0 flex-1 truncate text-left" onClick={() => setDir(entry.path)}>{entry.name}</button>
+                  ? <PlainButton type="button" className="min-w-0 flex-1 truncate text-left" onClick={() => setDir(entry.path)}>{entry.name}</PlainButton>
                   : <span className="min-w-0 flex-1 truncate">{entry.name}</span>}
                 {!entry.dir && <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{formatBytes(entry.size)}</span>}
-                {!entry.dir && <button type="button" className="grid h-6 w-6 shrink-0 place-items-center rounded opacity-0 hover:bg-background group-hover:opacity-100 disabled:opacity-30" disabled={Boolean(uploadDisabled)} title={uploadDisabled || localize("上传到服务器当前目录", "Upload to the server's current folder")} aria-label={localize("上传 {name}", "Upload {name}", { name: entry.name })} onClick={() => onUpload(root, entry)}><Upload className="h-3.5 w-3.5" /></button>}
+                {!entry.dir && <PlainButton type="button" className="grid h-6 w-6 shrink-0 place-items-center rounded opacity-0 hover:bg-background group-hover:opacity-100 disabled:opacity-30" disabled={Boolean(uploadDisabled)} title={uploadDisabled || localize("上传到服务器当前目录", "Upload to the server's current folder")} aria-label={localize("上传 {name}", "Upload {name}", { name: entry.name })} onClick={() => onUpload(root, entry)}><Upload className="h-3.5 w-3.5" /></PlainButton>}
               </li>
             ))}
           </ul>

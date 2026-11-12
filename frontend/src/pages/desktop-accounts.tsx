@@ -8,6 +8,7 @@ import { useConfirm } from "@/components/confirm-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { Input } from "@/components/ui/input";
 
 type Account = { name: string; enabled: boolean; managed: boolean; remoteGroup?: boolean };
 type Desktop = { session: string; xrdp: boolean; install?: "running" | "done" | "failed" | ""; installTail?: string; fullDesktop: boolean; installAvailable: boolean };
@@ -133,11 +134,11 @@ function HostDesktopAccounts({ hostId, protocol, onUse }: { hostId: string; prot
 
       {draft && (
         <div className="grid gap-2 rounded-lg border bg-muted/20 p-3 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end">
-          <label className="space-y-1 text-xs"><span className="text-muted-foreground">{tx("用户名", "User name")}</span><input autoFocus className={field} autoComplete="off" value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value.trim() })} placeholder={windows ? "remote01" : "desktop01"} /></label>
-          <label className="space-y-1 text-xs"><span className="text-muted-foreground">{tx("密码", "Password")}</span><input className={field} type="password" autoComplete="new-password" value={draft.password} onChange={(event) => setDraft({ ...draft, password: event.target.value })} /></label>
-          <label className="space-y-1 text-xs"><span className="text-muted-foreground">{tx("确认密码", "Confirm")}</span><input className={field} type="password" autoComplete="new-password" value={draft.again} onChange={(event) => setDraft({ ...draft, again: event.target.value })} onKeyDown={(event) => { if (event.key === "Enter") void create(); }} /></label>
+          <label className="space-y-1 text-xs"><span className="text-muted-foreground">{tx("用户名", "User name")}</span><Input autoFocus className={`w-auto ${field}`} autoComplete="off" value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value.trim() })} placeholder={windows ? "remote01" : "desktop01"} /></label>
+          <label className="space-y-1 text-xs"><span className="text-muted-foreground">{tx("密码", "Password")}</span><Input className={`w-auto ${field}`} type="password" autoComplete="new-password" value={draft.password} onChange={(event) => setDraft({ ...draft, password: event.target.value })} /></label>
+          <label className="space-y-1 text-xs"><span className="text-muted-foreground">{tx("确认密码", "Confirm")}</span><Input className={`w-auto ${field}`} type="password" autoComplete="new-password" value={draft.again} onChange={(event) => setDraft({ ...draft, again: event.target.value })} onKeyDown={(event) => { if (event.key === "Enter") void create(); }} /></label>
           <div className="flex gap-1.5"><Button size="sm" onClick={() => void create()} disabled={Boolean(busy) || !draft.name || draft.password.length < 8}>{busy === "create" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}{tx("创建", "Create")}</Button><Button size="sm" variant="ghost" onClick={() => setDraft(null)}>{tx("取消", "Cancel")}</Button></div>
-          <p className="text-[11px] text-muted-foreground sm:col-span-4">{tx("密码要求：{r}。", "Password: {r}.", { r: passwordRule })}{windows ? tx("账号会加入“远程桌面用户”组。", " The account joins Remote Desktop Users.") : tx("面板只把密码的哈希写入主机。", " Only a hash of the password is written to the host.")}</p>
+          <p className="text-micro text-muted-foreground sm:col-span-4">{tx("密码要求：{r}。", "Password: {r}.", { r: passwordRule })}{windows ? tx("账号会加入“远程桌面用户”组。", " The account joins Remote Desktop Users.") : tx("面板只把密码的哈希写入主机。", " Only a hash of the password is written to the host.")}</p>
         </div>
       )}
 
@@ -156,7 +157,7 @@ function HostDesktopAccounts({ hostId, protocol, onUse }: { hostId: string; prot
               </span>
               {reset?.name === account.name && (
                 <div className="flex w-full flex-wrap items-center gap-2 pt-1">
-                  <input autoFocus className={cn(field, "max-w-xs")} type="password" autoComplete="new-password" placeholder={tx("新密码（{r}）", "New password ({r})", { r: passwordRule })} value={reset.password} onChange={(event) => setReset({ ...reset, password: event.target.value })} />
+                  <Input autoFocus className={`w-auto ${cn(field, "max-w-xs")}`} type="password" autoComplete="new-password" placeholder={tx("新密码（{r}）", "New password ({r})", { r: passwordRule })} value={reset.password} onChange={(event) => setReset({ ...reset, password: event.target.value })} />
                   <Button size="sm" disabled={reset.password.length < 8 || Boolean(busy)} onClick={async () => { if (await run(account.name, () => v8Api.call("POST", "/api/v8/desktop/accounts/password", { hostId, name: account.name, password: reset.password }), tx("密码已修改", "Password changed"))) { setTest({ name: account.name, password: reset.password }); setReset(null); } }}>{tx("保存", "Save")}</Button>
                   <Button size="sm" variant="ghost" onClick={() => setReset(null)}>{tx("取消", "Cancel")}</Button>
                 </div>
@@ -164,7 +165,7 @@ function HostDesktopAccounts({ hostId, protocol, onUse }: { hostId: string; prot
               {test?.name === account.name && (
                 <div className="w-full space-y-2 pt-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <input autoFocus className={cn(field, "max-w-xs")} type="password" autoComplete="current-password" placeholder={tx("输入 {n} 的密码", "Password of {n}", { n: account.name })} value={test.password} onChange={(event) => setTest({ name: test.name, password: event.target.value })} onKeyDown={(event) => { if (event.key === "Enter" && test.password) void runTest(); }} />
+                    <Input autoFocus className={`w-auto ${cn(field, "max-w-xs")}`} type="password" autoComplete="current-password" placeholder={tx("输入 {n} 的密码", "Password of {n}", { n: account.name })} value={test.password} onChange={(event) => setTest({ name: test.name, password: event.target.value })} onKeyDown={(event) => { if (event.key === "Enter" && test.password) void runTest(); }} />
                     <Button size="sm" variant="outline" disabled={!test.password || test.busy} onClick={() => void runTest()}>{test.busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}{tx("测试", "Test")}</Button>
                     {test.result?.valid && <Button size="sm" onClick={() => { onUse(test.name, test.password, windows); setTest(null); }}>{tx("用此账号连接", "Connect with it")}</Button>}
                     <Button size="sm" variant="ghost" onClick={() => setTest(null)}>{tx("取消", "Cancel")}</Button>

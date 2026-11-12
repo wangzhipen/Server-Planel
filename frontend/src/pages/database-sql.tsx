@@ -9,6 +9,10 @@ import { AskAIButton } from "@/components/ask-ai-button";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 
 type Engine = "mysql" | "postgresql";
 type Column = { name: string };
@@ -190,12 +194,12 @@ export function DatabaseSQL({ hostId, engine, port, credentialId, databases }: {
         <div className="flex flex-wrap items-center gap-2">
           <label className="flex items-center gap-2 text-sm">
             <span className="text-muted-foreground">{tx("数据库", "Database")}</span>
-            <select className="h-9 rounded-lg border bg-background px-2 text-sm" value={database} onChange={(event) => setDatabase(event.target.value)}>
+            <Select className="w-auto h-9 rounded-lg border bg-background px-2 text-sm" value={database} onChange={(event) => setDatabase(event.target.value)}>
               <option value="">{engine === "postgresql" ? "postgres" : tx("（不指定）", "(none)")}</option>
               {databases.map((name) => <option key={name} value={name}>{name}</option>)}
-            </select>
+            </Select>
           </label>
-          <button
+          <PlainButton
             type="button"
             onClick={() => setReadOnly(!readOnly)}
             aria-pressed={readOnly}
@@ -204,7 +208,7 @@ export function DatabaseSQL({ hostId, engine, port, credentialId, databases }: {
           >
             {readOnly ? <Lock className="h-4 w-4" /> : <LockOpen className="h-4 w-4" />}
             {readOnly ? tx("只读模式", "Read-only") : tx("可写模式", "Writable")}
-          </button>
+          </PlainButton>
           <div className="ml-auto flex flex-wrap gap-2">
             <Button size="sm" variant="outline" disabled={running || !sql.trim()} onClick={explain} title={tx("查看执行计划，不会执行语句", "Show the plan without running the statement")}><Search className="h-4 w-4" />EXPLAIN</Button>
             <Button size="sm" disabled={running || !sql.trim()} onClick={() => void run(current(), { readOnly })}>
@@ -212,7 +216,7 @@ export function DatabaseSQL({ hostId, engine, port, credentialId, databases }: {
             </Button>
           </div>
         </div>
-        <textarea
+        <Textarea
           ref={editor}
           value={sql}
           onChange={(event) => setSql(event.target.value)}
@@ -249,7 +253,7 @@ export function DatabaseSQL({ hostId, engine, port, credentialId, databases }: {
               {elapsed !== null && <span>· {elapsed} ms</span>}
               {result.columns.length > 0 && (
                 <>
-                  <input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder={tx("在结果里筛选", "Filter results")} className="ml-auto h-7 w-40 rounded-md border bg-background px-2 text-xs" />
+                  <Input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder={tx("在结果里筛选", "Filter results")} className="ml-auto h-7 w-40 rounded-md border bg-background px-2 text-xs" />
                   <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => save(new Blob(["﻿" + resultCsv(result)], { type: "text/csv;charset=utf-8" }), `${exportName}.csv`)}><Download className="h-3.5 w-3.5" />CSV</Button>
                   <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => save(new Blob([JSON.stringify(result.records.map((row) => Object.fromEntries(result.columns.map((column, index) => [column.name, row[index] ?? null]))), null, 2)], { type: "application/json" }), `${exportName}.json`)}><Download className="h-3.5 w-3.5" />JSON</Button>
                   <AskAIButton compact hostId={hostId} prompt={() => tx("请分析这条 {engine} 语句和它的结果（{n} 行），指出值得注意的地方和优化建议：\n\n```sql\n{sql}\n```\n\n结果（CSV，可能已截断）：\n```\n{csv}\n```", "Look at this {engine} statement and its result ({n} rows); point out anything notable and how to improve it:\n\n```sql\n{sql}\n```\n\nResult (CSV, may be truncated):\n```\n{csv}\n```", { engine, n: result.records.length, sql: clip(current(), 2000), csv: clip(resultCsv({ ...result, records: result.records.slice(0, 60) }), 5000) })} />
@@ -283,17 +287,17 @@ export function DatabaseSQL({ hostId, engine, port, credentialId, databases }: {
 
       <aside className="min-w-0 space-y-2">
         <div role="tablist" className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5 text-sm">
-          <button type="button" role="tab" aria-selected={panel === "templates"} onClick={() => setPanel("templates")} className={cn("h-7 rounded-md px-3", panel === "templates" ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{tx("常用", "Common")}</button>
-          <button type="button" role="tab" aria-selected={panel === "history"} onClick={() => setPanel("history")} className={cn("h-7 rounded-md px-3", panel === "history" ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{tx("历史 ({n})", "History ({n})", { n: history.length })}</button>
+          <PlainButton type="button" role="tab" aria-selected={panel === "templates"} onClick={() => setPanel("templates")} className={cn("h-7 rounded-md px-3", panel === "templates" ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{tx("常用", "Common")}</PlainButton>
+          <PlainButton type="button" role="tab" aria-selected={panel === "history"} onClick={() => setPanel("history")} className={cn("h-7 rounded-md px-3", panel === "history" ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{tx("历史 ({n})", "History ({n})", { n: history.length })}</PlainButton>
         </div>
         {panel === "templates" ? (
           <ul className="space-y-1">
             {TEMPLATES[engine].map((template) => (
               <li key={template.sql}>
-                <button type="button" className="w-full rounded-lg border p-2 text-left hover:bg-muted/50" onClick={() => { setSql(template.sql); void run(template.sql, { readOnly: true }); }}>
+                <PlainButton type="button" className="w-full rounded-lg border p-2 text-left hover:bg-muted/50" onClick={() => { setSql(template.sql); void run(template.sql, { readOnly: true }); }}>
                   <span className="block text-sm font-medium">{tx(...template.label)}</span>
                   <span className="block text-xs text-muted-foreground">{tx(...template.hint)}</span>
-                </button>
+                </PlainButton>
               </li>
             ))}
           </ul>
@@ -301,14 +305,14 @@ export function DatabaseSQL({ hostId, engine, port, credentialId, databases }: {
           <div className="space-y-1">
             {history.length === 0 && <p className="p-2 text-xs text-muted-foreground"><History className="mr-1 inline h-3.5 w-3.5" />{tx("执行过的语句会记在这台电脑的浏览器里。", "Statements you run are kept in this browser.")}</p>}
             {history.map((entry) => (
-              <button key={`${entry.at}-${entry.sql}`} type="button" title={entry.sql} className="block w-full rounded-lg border p-2 text-left hover:bg-muted/50" onClick={() => { setSql(entry.sql); setDatabase(databases.includes(entry.database) ? entry.database : ""); }}>
+              <PlainButton key={`${entry.at}-${entry.sql}`} type="button" title={entry.sql} className="block w-full rounded-lg border p-2 text-left hover:bg-muted/50" onClick={() => { setSql(entry.sql); setDatabase(databases.includes(entry.database) ? entry.database : ""); }}>
                 <span className="line-clamp-2 break-all font-mono text-xs">{entry.sql}</span>
-                <span className={cn("mt-0.5 block text-[11px]", entry.error ? "text-destructive" : "text-muted-foreground")}>
+                <span className={cn("mt-0.5 block text-micro", entry.error ? "text-destructive" : "text-muted-foreground")}>
                   {new Date(entry.at).toLocaleString()}{entry.database ? ` · ${entry.database}` : ""}
                   {entry.error ? ` · ${tx("失败", "failed")}` : entry.ms !== undefined ? ` · ${entry.ms} ms` : ""}
                   {!entry.readOnly ? ` · ${tx("可写", "write")}` : ""}
                 </span>
-              </button>
+              </PlainButton>
             ))}
             {history.length > 0 && <Button size="sm" variant="ghost" onClick={() => { setHistory([]); writeHistory(hostId, engine, []); }}><Trash2 className="h-4 w-4" />{tx("清空历史", "Clear history")}</Button>}
           </div>

@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Select } from "@/components/ui/select";
 
 /* The weekly report: the last seven days of alerts, security, backups,
    certificates, capacity and failed tasks, pushed on a chosen weekday. */
@@ -49,16 +51,16 @@ export function WeeklyReportCard({ value, channels, onChange }: { value: WeeklyS
       </CardHeader>
       <CardContent className="space-y-3">
         <label className="flex flex-wrap items-center gap-2 text-sm">
-          <input type="checkbox" checked={value.enabled} onChange={(event) => onChange({ ...value, enabled: event.target.checked })} />{tx("每", "Every")}
-          <select className={field} value={value.weekday} disabled={!value.enabled} aria-label={tx("星期", "Day")} onChange={(event) => onChange({ ...value, weekday: Number(event.target.value) })}>{days.map((day, index) => <option key={index} value={index}>{day}</option>)}</select>
-          <select className={field} value={value.hour} disabled={!value.enabled} aria-label={tx("时间", "Time")} onChange={(event) => onChange({ ...value, hour: Number(event.target.value) })}>{hours.map((hour) => <option key={hour} value={hour}>{String(hour).padStart(2, "0")}:00</option>)}</select>
+          <Checkbox checked={value.enabled} onChange={(event) => onChange({ ...value, enabled: event.target.checked })} />{tx("每", "Every")}
+          <Select className={`w-auto ${field}`} value={value.weekday} disabled={!value.enabled} aria-label={tx("星期", "Day")} onChange={(event) => onChange({ ...value, weekday: Number(event.target.value) })}>{days.map((day, index) => <option key={index} value={index}>{day}</option>)}</Select>
+          <Select className={`w-auto ${field}`} value={value.hour} disabled={!value.enabled} aria-label={tx("时间", "Time")} onChange={(event) => onChange({ ...value, hour: Number(event.target.value) })}>{hours.map((hour) => <option key={hour} value={hour}>{String(hour).padStart(2, "0")}:00</option>)}</Select>
           {tx("推送周报", "send the weekly report")}
         </label>
         <div className="space-y-1.5">
           <p className="text-xs text-muted-foreground">{tx("推送到（不选则用每日简报的渠道）", "Send to (none picked: the daily brief's channels)")}</p>
           <div className="flex flex-wrap gap-2">
             {channels.map((channel) => (
-              <label key={channel.id} className="flex items-center gap-1.5 rounded-md border px-2 py-1 text-sm"><input type="checkbox" checked={value.channels.includes(channel.id)} onChange={(event) => onChange({ ...value, channels: event.target.checked ? [...value.channels, channel.id] : value.channels.filter((id) => id !== channel.id) })} />{channel.name}</label>
+              <label key={channel.id} className="flex items-center gap-1.5 rounded-md border px-2 py-1 text-sm"><Checkbox checked={value.channels.includes(channel.id)} onChange={(event) => onChange({ ...value, channels: event.target.checked ? [...value.channels, channel.id] : value.channels.filter((id) => id !== channel.id) })} />{channel.name}</label>
             ))}
             {!channels.length && <p className="text-sm text-muted-foreground">{tx("还没有通知渠道，在「系统设置 → 通知」里添加。", "No channels yet; add one under Settings → Notifications.")}</p>}
           </div>

@@ -9,6 +9,8 @@ import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 
 type Tx = (zh: string, en: string, values?: Record<string, string>) => string;
 
@@ -136,9 +138,9 @@ export function PluginInstallDialog({ open, onOpenChange, onInstalled }: { open:
           <DialogDescription>{tx("粘贴插件清单（JSON），先检查它要哪些权限、是不是更新已安装的插件，再决定是否安装。插件只是声明，不会在面板上运行任何代码。", "Paste a plugin manifest (JSON) and check which permissions it asks for and whether it updates an installed plugin before you install. Plugins are declarations; no code from them runs on the panel.")}</DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
-          <textarea aria-label={tx("插件清单", "Plugin manifest")} rows={8} spellCheck={false} value={text} onChange={(event) => { setText(event.target.value); setPreview(undefined); setProblem(""); }} placeholder={'{\n  "id": "my-plugin",\n  "name": "My plugin",\n  "version": "1.0.0",\n  "type": "monitoring",\n  "permissions": ["host.read"]\n}'} className="w-full rounded-md border bg-background p-2 font-mono text-xs" />
+          <Textarea aria-label={tx("插件清单", "Plugin manifest")} rows={8} spellCheck={false} value={text} onChange={(event) => { setText(event.target.value); setPreview(undefined); setProblem(""); }} placeholder={'{\n  "id": "my-plugin",\n  "name": "My plugin",\n  "version": "1.0.0",\n  "type": "monitoring",\n  "permissions": ["host.read"]\n}'} className="w-full rounded-md border bg-background p-2 font-mono text-xs" />
           <div className="flex flex-wrap items-center gap-2">
-            <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border px-3 text-xs hover:bg-muted"><FileUp className="h-3.5 w-3.5" />{tx("打开文件", "Open a file")}<input type="file" accept=".json,application/json" className="sr-only" onChange={(event) => { void openFile(event.target.files?.[0]); event.target.value = ""; }} /></label>
+            <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border px-3 text-xs hover:bg-muted"><FileUp className="h-3.5 w-3.5" />{tx("打开文件", "Open a file")}<Input type="file" accept=".json,application/json" className="sr-only" onChange={(event) => { void openFile(event.target.files?.[0]); event.target.value = ""; }} /></label>
             <Button size="sm" variant="outline" disabled={busy || !text.trim()} onClick={() => void check()}>{busy && !preview ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}{tx("检查", "Check")}</Button>
           </div>
           {problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}

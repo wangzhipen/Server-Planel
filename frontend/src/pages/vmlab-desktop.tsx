@@ -16,6 +16,11 @@ import { base, gb, lab, labErrorText, type LabDrive, type LabImage, type LabJob,
 import { IdleSetting, LabNetworkOverview, ScenariosPanel } from "@/pages/vmlab-desktop-e3";
 import { LabGuide } from "@/pages/vmlab-desktop-guide";
 import { BootOrderCard, DisksPanel, FilesPanel, MakeTemplateDialog, ResourceDialog, ScriptView, SnapshotPlan, TemplatesCard, TrashCard, scriptExample } from "@/pages/vmlab-desktop-more";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 
 // Virtual machines on this computer, run by the client with QEMU. The client
 // serves this lab at /__local/vmlab/ on its own gateway; machines install the
@@ -259,11 +264,11 @@ export function DesktopVMLab({ onNavigate }: { onNavigate: (path: string) => voi
     <div className="space-y-4">
       {confirmDialog}
       <div className="flex flex-wrap items-center gap-3 rounded-xl border bg-card p-3">
-        <button type="button" className="grid min-w-0 flex-1 grid-cols-3 gap-3 rounded-lg text-left hover:bg-muted/40 sm:max-w-xl" title={tx("点击查看资源总览", "Open the resource overview")} onClick={() => setResources(true)}>
+        <PlainButton type="button" className="grid min-w-0 flex-1 grid-cols-3 gap-3 rounded-lg text-left hover:bg-muted/40 sm:max-w-xl" title={tx("点击查看资源总览", "Open the resource overview")} onClick={() => setResources(true)}>
           <Meter label="CPU" value={`${usedCpus} / ${engine.cpus}`} percent={engine.cpus ? (usedCpus / engine.cpus) * 100 : undefined} title={tx("运行中的虚拟机分到的 CPU / 这台电脑的逻辑处理器", "CPUs given to running machines / this computer's logical processors")} />
           <Meter label={tx("内存", "Memory")} value={`${gb(engine.memoryMb - engine.freeMb)} / ${gb(engine.memoryMb)}`} percent={engine.memoryMb ? ((engine.memoryMb - engine.freeMb) / engine.memoryMb) * 100 : undefined} title={tx("这台电脑已用内存；虚拟机占 {m}", "Used on this computer; machines take {m}", { m: gb(usedMemory) })} />
           <Meter label={tx("硬盘", "Disk")} value={tx("剩 {f}", "{f} free", { f: gb(engine.diskFreeMb) })} title={state.root} />
-        </button>
+        </PlainButton>
         <span className="text-xs text-muted-foreground">{tx("运行中 {n} / {all} 台", "{n} of {all} running", { n: live.length, all: machines.length })}</span>
         <div className="ml-auto flex flex-wrap gap-2">
           <TaskCenter tasks={tasks} scope="desktop" />
@@ -439,17 +444,17 @@ function StorageDialog({ state, onClose, onStarted }: { state: LabState; onClose
             {state.drives.map((drive) => {
               const selected = chosenDrive === drive.root.slice(0, 2).toUpperCase();
               return (
-                <button key={drive.root} type="button" onClick={() => setPath(drive.root.slice(0, 2).toUpperCase() === currentDrive ? state.dataRoot : suggested(drive))}
+                <PlainButton key={drive.root} type="button" onClick={() => setPath(drive.root.slice(0, 2).toUpperCase() === currentDrive ? state.dataRoot : suggested(drive))}
                   className={cn("rounded-lg border bg-card p-3 text-left text-sm transition-colors hover:bg-muted", selected && "border-primary ring-1 ring-primary")}>
                   <span className="flex items-center gap-1.5 font-medium"><HardDrive className="h-4 w-4" />{drive.root.slice(0, 2)} {drive.label}</span>
                   <span className="mt-1 block text-xs text-muted-foreground">{tx("剩余 {free} / 共 {total}", "{free} free of {total}", { free: gb(drive.freeMb), total: gb(drive.totalMb) })}</span>
                   <span className="mt-1.5 block h-1 overflow-hidden rounded-full bg-muted"><span className="block h-full rounded-full bg-primary" style={{ width: `${Math.min(100, Math.round(100 * (1 - drive.freeMb / Math.max(1, drive.totalMb))))}%` }} /></span>
-                </button>
+                </PlainButton>
               );
             })}
           </div>
           <label className="block space-y-1 text-sm"><span className="text-muted-foreground">{tx("文件夹（可以改成任意本地硬盘上的文件夹）", "Folder (any folder on a local hard disk)")}</span>
-            <input className="h-9 w-full rounded-lg border border-input bg-background px-2.5 font-mono text-sm" value={path} onChange={(event) => setPath(event.target.value)} spellCheck={false} required /></label>
+            <Input className="h-9 w-full rounded-lg border border-input bg-background px-2.5 font-mono text-sm" value={path} onChange={(event) => setPath(event.target.value)} spellCheck={false} required /></label>
           <p className="text-xs text-muted-foreground">{tx("现在：{root}，占用约 {used}。换到其他硬盘时会复制后再删除原文件，复制期间不能开机或新建。", "Now: {root}, about {used}. Moving to another drive copies first and removes the originals afterwards; machines cannot start or be created meanwhile.", { root: state.root, used: gb(usedMb) })}</p>
           {running.length > 0 && <p className="flex items-center gap-1.5 text-xs text-warning"><AlertTriangle className="h-3.5 w-3.5" />{tx("先关闭这些虚拟机：{names}", "Shut these machines down first: {names}", { names: running.map((machine) => machine.name).join(", ") })}</p>}
           {error && <p className="rounded-lg border border-destructive/30 bg-destructive/5 p-2 text-sm text-destructive">{error}</p>}
@@ -515,12 +520,12 @@ function Readiness({ state, acting, onRun }: { state: LabState; acting: string; 
   const done = items.filter((item) => item.ok).length;
   return (
     <div className="rounded-lg border">
-      <button type="button" className="flex w-full items-center gap-2 p-3 text-left text-sm" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <PlainButton type="button" className="flex w-full items-center gap-2 p-3 text-left text-sm" aria-expanded={open} onClick={() => setOpen(!open)}>
         {missing > 0 ? <AlertTriangle className="h-4 w-4 text-warning" /> : <ShieldCheck className="h-4 w-4 text-success" />}
         <span className="font-medium">{missing > 0 ? tx("准备清单：还有 {n} 项需要处理", "Preparation: {n} to do", { n: missing }) : tx("准备就绪", "Ready")}</span>
         <span className="num text-xs text-muted-foreground">{done}/{items.length}</span>
         <span className="ml-auto text-xs text-primary">{open ? tx("收起", "Hide") : tx("查看", "Show")}</span>
-      </button>
+      </PlainButton>
       {open && (
         <ul className="space-y-2 border-t p-3">
           {items.map((item) => (
@@ -642,9 +647,9 @@ function CloneDialog({ machine, names, onClose, onChanged }: { machine: LabMachi
         </DialogHeader>
         <form className="space-y-3" onSubmit={(event) => void submit(event)}>
           <label className="block space-y-1 text-sm"><span className="text-muted-foreground">{tx("新名称（也是主机名）", "New name (also the hostname)")}</span>
-            <input className={cn(field, "font-mono")} value={name} onChange={(event) => setName(event.target.value)} pattern="[a-z][a-z0-9-]{1,30}" required /></label>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={agent} onChange={(event) => setAgent(event.target.checked)} />{tx("安装面板 Agent，作为新主机加入主机列表", "Install the panel Agent and join the host list as a new host")}</label>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={start || agent} disabled={agent} onChange={(event) => setStart(event.target.checked)} />{tx("完成后开机", "Start it when done")}</label>
+            <Input className={`w-auto ${cn(field, "font-mono")}`} value={name} onChange={(event) => setName(event.target.value)} pattern="[a-z][a-z0-9-]{1,30}" required /></label>
+          <label className="flex items-center gap-2 text-sm"><Checkbox checked={agent} onChange={(event) => setAgent(event.target.checked)} />{tx("安装面板 Agent，作为新主机加入主机列表", "Install the panel Agent and join the host list as a new host")}</label>
+          <label className="flex items-center gap-2 text-sm"><Checkbox checked={start || agent} disabled={agent} onChange={(event) => setStart(event.target.checked)} />{tx("完成后开机", "Start it when done")}</label>
           {error && <p className="rounded-lg border border-destructive/30 bg-destructive/5 p-2 text-sm text-destructive">{error}</p>}
           <div className="flex justify-end gap-2 pt-1">
             <Button type="button" variant="outline" onClick={onClose}>{tx("取消", "Cancel")}</Button>
@@ -719,40 +724,40 @@ function ImportDialog({ images, names, onClose, onChanged }: { images: LabImage[
               <span className="text-muted-foreground">{tx("在「下载」和桌面里找到的文件", "Found in Downloads and on the desktop")}</span>
               <div className="max-h-36 space-y-1 overflow-auto">
                 {files.map((file) => (
-                  <button type="button" key={file.path} onClick={() => choose(file)} className={cn("flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left text-xs", file.path === path ? "border-primary bg-primary/5" : "hover:bg-muted")}>
+                  <PlainButton type="button" key={file.path} onClick={() => choose(file)} className={cn("flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left text-xs", file.path === path ? "border-primary bg-primary/5" : "hover:bg-muted")}>
                     <span className="min-w-0 truncate font-mono">{file.path}</span><span className="num shrink-0 text-muted-foreground">{file.name} · {gb(file.sizeMb)}</span>
-                  </button>
+                  </PlainButton>
                 ))}
               </div>
             </div>
           )}
           <label className="block space-y-1 text-sm"><span className="text-muted-foreground">{tx("文件的完整路径", "Full path of the file")}</span>
-            <input className={cn(field, "font-mono")} value={path} onChange={(event) => setPath(event.target.value)} placeholder="D:\Downloads\ServerPanel-VM-web.zip" required /></label>
+            <Input className={`w-auto ${cn(field, "font-mono")}`} value={path} onChange={(event) => setPath(event.target.value)} placeholder="D:\Downloads\ServerPanel-VM-web.zip" required /></label>
           <label className="block space-y-1 text-sm"><span className="text-muted-foreground">{foreign ? tx("名称（留空则用文件名）", "Name (empty uses the file name)") : tx("名称（留空则用文件里的名称）", "Name (empty keeps the one in the file)")}</span>
-            <input className={cn(field, "font-mono")} value={name} onChange={(event) => setName(event.target.value)} pattern="[a-z][a-z0-9-]{1,30}" /></label>
+            <Input className={`w-auto ${cn(field, "font-mono")}`} value={name} onChange={(event) => setName(event.target.value)} pattern="[a-z][a-z0-9-]{1,30}" /></label>
           {foreign && (
             <>
               <div className="grid grid-cols-3 gap-2">
                 <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("硬盘上的系统", "System on the disk")}</span>
-                  <select className={field} value={imageId} onChange={(event) => setImageId(event.target.value)}>
+                  <Select className={`w-auto ${field}`} value={imageId} onChange={(event) => setImageId(event.target.value)}>
                     {images.map((image) => <option key={image.id} value={image.id}>{image.family === "rhel" ? tx("{n} 系（RHEL）", "{n} family (RHEL)", { n: image.name }) : `${image.name} ${image.version}`}</option>)}
-                  </select></label>
+                  </Select></label>
                 <label className="space-y-1 text-sm"><span className="text-muted-foreground">CPU</span>
-                  <input className={field} type="number" min={1} value={cpus} onChange={(event) => setCpus(Number(event.target.value))} required /></label>
+                  <Input className={`w-auto ${field}`} type="number" min={1} value={cpus} onChange={(event) => setCpus(Number(event.target.value))} required /></label>
                 <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("内存 MB", "Memory MB")}</span>
-                  <input className={field} type="number" min={512} step={256} value={memoryMb} onChange={(event) => setMemoryMb(Number(event.target.value))} required /></label>
+                  <Input className={`w-auto ${field}`} type="number" min={512} step={256} value={memoryMb} onChange={(event) => setMemoryMb(Number(event.target.value))} required /></label>
               </div>
               <p className="rounded-lg border bg-muted/40 p-2 text-xs text-muted-foreground">{tx("硬盘会转换成 qcow2 存进实验室，原文件不变。系统里装了 cloud-init（云镜像都有）时，实验室的登录密钥和面板 Agent 会自动生效；没有时可以用串口控制台和硬盘里原来的账号登录。", "The disk is converted to qcow2 in the lab; the original file is left as it is. With cloud-init inside (cloud images have it) the lab's login key and the panel Agent take effect; without it, sign in on the serial console with the disk's own accounts.")}</p>
-              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={agent} onChange={(event) => setAgent(event.target.checked)} />{tx("安装面板 Agent，加入主机列表（需要 cloud-init）", "Install the panel Agent and join the host list (needs cloud-init)")}</label>
-              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={labNetwork} onChange={(event) => setLabNetwork(event.target.checked)} />{tx("加入实验室内网", "Join the lab network")}</label>
+              <label className="flex items-center gap-2 text-sm"><Checkbox checked={agent} onChange={(event) => setAgent(event.target.checked)} />{tx("安装面板 Agent，加入主机列表（需要 cloud-init）", "Install the panel Agent and join the host list (needs cloud-init)")}</label>
+              <label className="flex items-center gap-2 text-sm"><Checkbox checked={labNetwork} onChange={(event) => setLabNetwork(event.target.checked)} />{tx("加入实验室内网", "Join the lab network")}</label>
             </>
           )}
           {!foreign && <div className="space-y-1.5 text-sm">
             <label className="flex items-start gap-2"><input type="radio" className="mt-1" checked={!newIdentity} onChange={() => setNewIdentity(false)} /><span>{tx("迁移过来：还是同一台主机，面板 Agent 保持不变（不要同时运行原来那台）", "Moved here: the same host, its panel Agent unchanged (do not run the original at the same time)")}</span></label>
             <label className="flex items-start gap-2"><input type="radio" className="mt-1" checked={newIdentity} onChange={() => setNewIdentity(true)} /><span>{tx("作为新机器：重新生成机器标识，清除原来的 Agent 身份", "As a new machine: a new machine-id, the original's Agent identity removed")}</span></label>
           </div>}
-          {!foreign && newIdentity && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={agent} onChange={(event) => setAgent(event.target.checked)} />{tx("安装面板 Agent，作为新主机加入主机列表", "Install the panel Agent and join the host list as a new host")}</label>}
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={start || ((foreign || newIdentity) && agent)} disabled={(foreign || newIdentity) && agent} onChange={(event) => setStart(event.target.checked)} />{tx("完成后开机", "Start it when done")}</label>
+          {!foreign && newIdentity && <label className="flex items-center gap-2 text-sm"><Checkbox checked={agent} onChange={(event) => setAgent(event.target.checked)} />{tx("安装面板 Agent，作为新主机加入主机列表", "Install the panel Agent and join the host list as a new host")}</label>}
+          <label className="flex items-center gap-2 text-sm"><Checkbox checked={start || ((foreign || newIdentity) && agent)} disabled={(foreign || newIdentity) && agent} onChange={(event) => setStart(event.target.checked)} />{tx("完成后开机", "Start it when done")}</label>
           {error && <p className="rounded-lg border border-destructive/30 bg-destructive/5 p-2 text-sm text-destructive">{error}</p>}
           <div className="flex justify-end gap-2 pt-1">
             <Button type="button" variant="outline" onClick={onClose}>{tx("取消", "Cancel")}</Button>
@@ -793,12 +798,12 @@ function ImagesCard({ images, acting, onDownload, onImport, onRemove }: { images
               {!image.cached && image.found && <p className="mt-1 truncate text-xs text-success" title={image.found}>{tx("已在这台电脑上找到：{path}", "Found on this computer: {path}", { path: image.found })}</p>}
               {!image.cached && !busy && (importing === image.id ? (
                 <form className="mt-2 flex items-center gap-1.5" onSubmit={(event) => { event.preventDefault(); onImport(image, path); setImporting(""); }}>
-                  <input className="h-8 min-w-0 flex-1 rounded-lg border border-input bg-background px-2 text-xs" value={path} onChange={(event) => setPath(event.target.value)} placeholder={tx("文件或所在文件夹的完整路径，如 D:\\Downloads", "Full path of the file or its folder, e.g. D:\\Downloads")} required autoFocus />
+                  <Input className="h-8 min-w-0 flex-1 rounded-lg border border-input bg-background px-2 text-xs" value={path} onChange={(event) => setPath(event.target.value)} placeholder={tx("文件或所在文件夹的完整路径，如 D:\\Downloads", "Full path of the file or its folder, e.g. D:\\Downloads")} required autoFocus />
                   <Button type="submit" size="sm" className="h-8">{tx("导入", "Import")}</Button>
                   <Button type="button" size="sm" variant="ghost" className="h-8" onClick={() => setImporting("")}>{tx("取消", "Cancel")}</Button>
                 </form>
               ) : (
-                <button type="button" className="mt-1 text-xs text-primary hover:underline" title={tx("文件名需为 {file}；在资源管理器里按住 Shift 右键文件可「复制为路径」", "The file must be named {file}; in Explorer, Shift+right-click it and choose Copy as path", { file: image.file })} onClick={() => { setImporting(image.id); setPath(""); }}>{tx("已经下载好了？从本地导入", "Already downloaded? Import it")}</button>
+                <PlainButton type="button" className="mt-1 text-xs text-primary hover:underline" title={tx("文件名需为 {file}；在资源管理器里按住 Shift 右键文件可「复制为路径」", "The file must be named {file}; in Explorer, Shift+right-click it and choose Copy as path", { file: image.file })} onClick={() => { setImporting(image.id); setPath(""); }}>{tx("已经下载好了？从本地导入", "Already downloaded? Import it")}</PlainButton>
               ))}
             </div>
           );
@@ -821,7 +826,7 @@ function Meter({ label, value, percent, title }: { label: string; value: string;
   const level = percent === undefined ? "" : percent >= 90 ? "bg-destructive" : percent >= 75 ? "bg-warning" : "bg-primary";
   return (
     <div className="min-w-0 space-y-1" title={title}>
-      <div className="flex items-baseline justify-between gap-1 text-[11px]"><span className="shrink-0 whitespace-nowrap text-muted-foreground">{label}</span><span className="num truncate font-medium">{value}</span></div>
+      <div className="flex items-baseline justify-between gap-1 text-micro"><span className="shrink-0 whitespace-nowrap text-muted-foreground">{label}</span><span className="num truncate font-medium">{value}</span></div>
       <div className="h-1 rounded-full bg-muted">{percent !== undefined && <div className={cn("h-1 rounded-full", level)} style={{ width: `${Math.max(2, Math.min(100, percent))}%` }} />}</div>
     </div>
   );
@@ -836,7 +841,7 @@ function Sparkline({ values, max, label, current }: { values: number[]; max?: nu
   const points = values.map((value, index) => `${values.length === 1 ? width : (index / (values.length - 1)) * width},${height - (Math.min(value, top) / top) * height}`).join(" ");
   return (
     <div className="space-y-0.5">
-      <div className="flex items-baseline justify-between text-[11px]"><span className="text-muted-foreground">{label}</span><span className="num font-medium">{current}</span></div>
+      <div className="flex items-baseline justify-between text-micro"><span className="text-muted-foreground">{label}</span><span className="num font-medium">{current}</span></div>
       <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" className="h-10 w-full rounded bg-muted/40" role="img" aria-label={label}>
         {values.length > 1 && <polygon points={`0,${height} ${points} ${width},${height}`} className="fill-primary/15" />}
         {values.length > 0 && <polyline points={points} fill="none" className="stroke-primary" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />}
@@ -860,7 +865,7 @@ function Usage({ machine }: { machine: LabMachine }) {
   }, [open, machine.id]);
   const stats = machine.stats;
   if (machine.status !== "running") return null;
-  if (!stats) return <p className="mt-2 text-[11px] text-muted-foreground">{tx("正在采集资源使用情况…", "Measuring its use…")}</p>;
+  if (!stats) return <p className="mt-2 text-micro text-muted-foreground">{tx("正在采集资源使用情况…", "Measuring its use…")}</p>;
   const memory = stats.memTotalMb ? `${gb(stats.memUsedMb || 0)} / ${gb(stats.memTotalMb)}` : gb(stats.hostMb || 0);
   return (
     <div className="mt-2 rounded-lg border bg-muted/20 p-2">
@@ -871,7 +876,7 @@ function Usage({ machine }: { machine: LabMachine }) {
         <Meter label={tx("硬盘", "Disk")} value={stats.diskTotalMb ? `${gb(stats.diskUsedMb || 0)} / ${gb(stats.diskTotalMb)}` : "—"} percent={stats.diskTotalMb ? ((stats.diskUsedMb || 0) / stats.diskTotalMb) * 100 : undefined} title={tx("根分区的使用量", "Use of the root filesystem")} />
         <Meter label={tx("网络", "Network")} value={stats.hasNet ? `↓${rate(stats.rxBps)} ↑${rate(stats.txBps)}` : "—"} />
       </div>
-      <button type="button" className="mt-1.5 text-[11px] text-primary hover:underline" onClick={() => setOpen(!open)}>{open ? tx("收起趋势", "Hide trends") : tx("查看最近 15 分钟趋势", "Last 15 minutes")}</button>
+      <PlainButton type="button" className="mt-1.5 text-micro text-primary hover:underline" onClick={() => setOpen(!open)}>{open ? tx("收起趋势", "Hide trends") : tx("查看最近 15 分钟趋势", "Last 15 minutes")}</PlainButton>
       {open && (
         <div className="mt-1.5 grid gap-2 sm:grid-cols-3">
           <Sparkline label="CPU %" values={samples.map((sample) => sample.cpu)} max={100} current={`${stats.cpu.toFixed(0)}%`} />
@@ -920,23 +925,23 @@ function Forwards({ machine, lanAddresses, onChanged }: { machine: LabMachine; l
         <p key={`${forward.proto}:${forward.hostPort}`} className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <span className="num truncate">{forward.lan ? (lanAddresses[0] || tx("局域网", "LAN")) : "127.0.0.1"}:{forward.hostPort} → {tx("虚拟机", "machine")} {forward.guestPort}/{forward.proto}</span>
           {forward.proto === "tcp" && machine.status === "running" && <a className="text-primary hover:underline" href={`http://127.0.0.1:${forward.hostPort}`} target="_blank" rel="noreferrer">{tx("打开", "Open")}</a>}
-          <button type="button" className="ml-auto text-muted-foreground hover:text-destructive" title={tx("删除转发", "Remove forward")} aria-label={tx("删除转发", "Remove forward")} disabled={working}
-            onClick={() => void act(() => lab(`vms/${machine.id}/forwards/${forward.proto}/${forward.hostPort}`, { method: "DELETE" }))}><X className="h-3.5 w-3.5" /></button>
+          <PlainButton type="button" className="ml-auto text-muted-foreground hover:text-destructive" title={tx("删除转发", "Remove forward")} aria-label={tx("删除转发", "Remove forward")} disabled={working}
+            onClick={() => void act(() => lab(`vms/${machine.id}/forwards/${forward.proto}/${forward.hostPort}`, { method: "DELETE" }))}><X className="h-3.5 w-3.5" /></PlainButton>
         </p>
       ))}
       {adding ? (
         <form className="flex flex-wrap items-center gap-1.5 text-xs" onSubmit={(event) => void add(event)}>
           <span className="text-muted-foreground">{tx("本机端口", "This computer")}</span>
-          <input className={cn(field, "w-20")} type="number" min={1024} max={65535} value={hostPort} onChange={(event) => setHostPort(event.target.value)} placeholder="8080" required autoFocus />
+          <Input className={`w-auto ${cn(field, "w-20")}`} type="number" min={1024} max={65535} value={hostPort} onChange={(event) => setHostPort(event.target.value)} placeholder="8080" required autoFocus />
           <span className="text-muted-foreground">→ {tx("虚拟机端口", "machine")}</span>
-          <input className={cn(field, "w-16")} type="number" min={1} max={65535} value={guestPort} onChange={(event) => setGuestPort(event.target.value)} required />
-          <select className={field} value={proto} onChange={(event) => setProto(event.target.value as "tcp" | "udp")}><option value="tcp">TCP</option><option value="udp">UDP</option></select>
-          <label className="flex items-center gap-1" title={tx("局域网里的其他设备也能访问；第一次使用时 Windows 防火墙会询问是否允许 QEMU", "Other devices on the network can reach it too; Windows' firewall asks once whether to allow QEMU")}><input type="checkbox" checked={lan} onChange={(event) => setLan(event.target.checked)} />{tx("允许局域网访问", "Allow the LAN")}</label>
+          <Input className={`w-auto ${cn(field, "w-16")}`} type="number" min={1} max={65535} value={guestPort} onChange={(event) => setGuestPort(event.target.value)} required />
+          <Select className={`w-auto ${field}`} value={proto} onChange={(event) => setProto(event.target.value as "tcp" | "udp")}><option value="tcp">TCP</option><option value="udp">UDP</option></Select>
+          <label className="flex items-center gap-1" title={tx("局域网里的其他设备也能访问；第一次使用时 Windows 防火墙会询问是否允许 QEMU", "Other devices on the network can reach it too; Windows' firewall asks once whether to allow QEMU")}><Checkbox checked={lan} onChange={(event) => setLan(event.target.checked)} />{tx("允许局域网访问", "Allow the LAN")}</label>
           <Button type="submit" size="sm" className="h-7" disabled={working}>{tx("添加", "Add")}</Button>
           <Button type="button" size="sm" variant="ghost" className="h-7" onClick={() => setAdding(false)}>{tx("取消", "Cancel")}</Button>
         </form>
       ) : (
-        <button type="button" className="text-xs text-primary hover:underline" onClick={() => setAdding(true)}>{tx("+ 端口转发：从这台电脑访问虚拟机里的网站或服务", "+ Port forward: reach a site or service in the machine from this computer")}</button>
+        <PlainButton type="button" className="text-xs text-primary hover:underline" onClick={() => setAdding(true)}>{tx("+ 端口转发：从这台电脑访问虚拟机里的网站或服务", "+ Port forward: reach a site or service in the machine from this computer")}</PlainButton>
       )}
     </div>
   );
@@ -1016,12 +1021,12 @@ function Snapshots({ machine, onChanged }: { machine: LabMachine; onChanged: () 
               <span className="ml-auto flex items-center gap-1">
                 <Button type="button" size="sm" variant="ghost" className="h-6 px-1.5 text-xs" disabled={working || machine.busy} onClick={() => void revert(snapshot)}><RotateCcw className="h-3 w-3" />{tx("回滚", "Go back")}</Button>
                 <Button type="button" size="sm" variant="ghost" className="h-6 px-1.5 text-xs" disabled={working} onClick={() => { setEditing(snapshot.name); setEditNote(snapshot.note || ""); }}>{tx("备注", "Note")}</Button>
-                <button type="button" className="text-muted-foreground hover:text-destructive" title={tx("删除快照", "Delete snapshot")} aria-label={tx("删除快照", "Delete snapshot")} disabled={working || machine.busy} onClick={() => void remove(snapshot)}><X className="h-3.5 w-3.5" /></button>
+                <PlainButton type="button" className="text-muted-foreground hover:text-destructive" title={tx("删除快照", "Delete snapshot")} aria-label={tx("删除快照", "Delete snapshot")} disabled={working || machine.busy} onClick={() => void remove(snapshot)}><X className="h-3.5 w-3.5" /></PlainButton>
               </span>
             </p>
             {editing === snapshot.name ? (
               <form className="mt-1 flex flex-wrap items-center gap-1.5" onSubmit={(event) => { event.preventDefault(); void act(() => lab(`vms/${machine.id}/snapshots/${encodeURIComponent(snapshot.name)}/note`, { method: "POST", body: JSON.stringify({ note: editNote.trim() }) }), tx("备注没有保存", "The note was not saved")).then((ok) => { if (ok) setEditing(null); }); }}>
-                <input className={cn(field, "min-w-[12rem] flex-1")} value={editNote} maxLength={200} autoFocus onChange={(event) => setEditNote(event.target.value)} placeholder={tx("这个快照是什么状态，如：装好 MySQL 8", "What state it keeps, e.g. MySQL 8 installed")} />
+                <Input className={cn(field, "min-w-[12rem] flex-1")} value={editNote} maxLength={200} autoFocus onChange={(event) => setEditNote(event.target.value)} placeholder={tx("这个快照是什么状态，如：装好 MySQL 8", "What state it keeps, e.g. MySQL 8 installed")} />
                 <Button type="submit" size="sm" className="h-7" disabled={working}>{tx("保存", "Save")}</Button>
                 <Button type="button" size="sm" variant="ghost" className="h-7" onClick={() => setEditing(null)}>{tx("取消", "Cancel")}</Button>
               </form>
@@ -1029,8 +1034,8 @@ function Snapshots({ machine, onChanged }: { machine: LabMachine; onChanged: () 
             </div>
           ))}
           <form className="flex flex-wrap items-center gap-1.5 pt-1" onSubmit={(event) => void take(event)}>
-            <input className={cn(field, "w-48")} value={name} maxLength={40} onChange={(event) => setName(event.target.value)} placeholder={tx("快照名称，如：升级前", "Name, e.g. before upgrade")} required />
-            <input className={cn(field, "min-w-[10rem] flex-1")} value={note} maxLength={200} onChange={(event) => setNote(event.target.value)} placeholder={tx("备注（可选）", "Note (optional)")} />
+            <Input className={`w-auto ${cn(field, "w-48")}`} value={name} maxLength={40} onChange={(event) => setName(event.target.value)} placeholder={tx("快照名称，如：升级前", "Name, e.g. before upgrade")} required />
+            <Input className={cn(field, "min-w-[10rem] flex-1")} value={note} maxLength={200} onChange={(event) => setNote(event.target.value)} placeholder={tx("备注（可选）", "Note (optional)")} />
             <Button type="submit" size="sm" className="h-7" disabled={working || machine.busy}>{working ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Camera className="h-3.5 w-3.5" />}{tx("拍快照", "Take snapshot")}</Button>
             {running && <span className="text-muted-foreground">{tx("运行中也可以拍，虚拟机不会停", "Works while running; the machine keeps going")}</span>}
           </form>
@@ -1056,7 +1061,7 @@ function FirstSteps({ state, onTab, onCreate }: { state: LabState; onTab: (tab: 
   ];
   return (
     <div className="rounded-xl border bg-card p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-medium">{tx("三步开始使用虚拟机实验室", "Three steps to start")}</p><button type="button" className="text-xs text-primary hover:underline" onClick={() => onTab("guide")}>{tx("第一次用？看使用说明", "First time? Read the guide")}</button></div>
+      <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-medium">{tx("三步开始使用虚拟机实验室", "Three steps to start")}</p><PlainButton type="button" className="text-xs text-primary hover:underline" onClick={() => onTab("guide")}>{tx("第一次用？看使用说明", "First time? Read the guide")}</PlainButton></div>
       <ol className="mt-3 space-y-3">
         {steps.map((step, index) => (
           <li key={index} className="flex flex-wrap items-center gap-3">
@@ -1100,9 +1105,9 @@ function GroupDialog({ machines, groups, onClose, onChanged }: { machines: LabMa
           <DialogDescription>{machines.length === 1 ? machines[0].name : tx("{n} 台虚拟机：{names}", "{n} machines: {names}", { n: machines.length, names: machines.map((machine) => machine.name).join("、") })}</DialogDescription>
         </DialogHeader>
         <form className="space-y-3" onSubmit={(event) => void save(event)}>
-          <input className="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm" list="vmlab-groups" maxLength={40} value={group} autoFocus onChange={(event) => setGroup(event.target.value)} placeholder={tx("分组名称，如：k8s、网站；留空表示不分组", "Group name, e.g. k8s or web; empty for none")} />
+          <Input className="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm" list="vmlab-groups" maxLength={40} value={group} autoFocus onChange={(event) => setGroup(event.target.value)} placeholder={tx("分组名称，如：k8s、网站；留空表示不分组", "Group name, e.g. k8s or web; empty for none")} />
           <datalist id="vmlab-groups">{groups.map((item) => <option key={item} value={item} />)}</datalist>
-          {groups.length > 0 && <div className="flex flex-wrap gap-1.5">{groups.map((item) => <button key={item} type="button" className={cn("rounded-full border px-2 py-0.5 text-xs", item === group ? "border-primary bg-primary/10" : "hover:bg-muted")} onClick={() => setGroup(item)}>{item}</button>)}</div>}
+          {groups.length > 0 && <div className="flex flex-wrap gap-1.5">{groups.map((item) => <PlainButton key={item} type="button" className={cn("rounded-full border px-2 py-0.5 text-xs", item === group ? "border-primary bg-primary/10" : "hover:bg-muted")} onClick={() => setGroup(item)}>{item}</PlainButton>)}</div>}
           {error && <p className="rounded-lg border border-destructive/30 bg-destructive/5 p-2 text-sm text-destructive">{error}</p>}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={onClose}>{tx("取消", "Cancel")}</Button>
@@ -1150,7 +1155,7 @@ function MachineDetail({ machine, actions, state, onChanged, onConsole, hasConso
         { key: "network", label: tx("网络", "Network"), content: <NetworkPanel machine={machine} lanAddresses={state.lanAddresses || []} onChanged={onChanged} /> },
         { key: "settings", label: tx("设置", "Settings"), content: <div className="space-y-3"><IdleSetting machine={machine} onChanged={onChanged} /><SettingsPanel key={machine.id} machine={machine} onChanged={onChanged} /><ScriptView machine={machine} /></div> },
         { key: "logs", label: tx("日志", "Logs"), content: <LogView machine={machine} /> },
-        { key: "events", label: tx("事件", "Events"), badge: failures ? <span className="num ml-1 rounded-full bg-destructive/15 px-1.5 text-[10px] text-destructive">{failures}</span> : undefined, content: <EventsPanel machine={machine} /> },
+        { key: "events", label: tx("事件", "Events"), badge: failures ? <span className="num ml-1 rounded-full bg-destructive/15 px-1.5 text-micro text-destructive">{failures}</span> : undefined, content: <EventsPanel machine={machine} /> },
       ]} />
     </div>
   );
@@ -1280,28 +1285,28 @@ function SettingsPanel({ machine, onChanged }: { machine: LabMachine; onChanged:
         <p className="mb-2 text-xs text-muted-foreground">{tx("CPU 和内存在下次开机时生效；硬盘扩容立即生效（只能增大）；改名和改密码会同步到虚拟机系统里。", "CPUs and memory apply at the next start; a disk grows at once (it can only grow); a new name and password reach the system inside.")}</p>
         <div className="grid gap-2 sm:grid-cols-2">
           <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("名称（也是主机名）", "Name (also the hostname)")}</span>
-            <input className={cn(field, "font-mono")} value={name} onChange={(event) => setName(event.target.value)} pattern="[a-z][a-z0-9-]{1,30}" required disabled={machine.busy} /></label>
+            <Input className={`w-auto ${cn(field, "font-mono")}`} value={name} onChange={(event) => setName(event.target.value)} pattern="[a-z][a-z0-9-]{1,30}" required disabled={machine.busy} /></label>
           <div className="grid grid-cols-3 gap-2">
             <label className="space-y-1 text-sm"><span className="text-muted-foreground">CPU</span>
-              <input className={field} type="number" min={1} value={cpus} onChange={(event) => setCpus(event.target.value)} required disabled={machine.busy} /></label>
+              <Input className={`w-auto ${field}`} type="number" min={1} value={cpus} onChange={(event) => setCpus(event.target.value)} required disabled={machine.busy} /></label>
             <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("内存 MB", "Mem MB")}</span>
-              <input className={field} type="number" min={512} step={256} value={memory} onChange={(event) => setMemory(event.target.value)} required disabled={machine.busy} /></label>
+              <Input className={`w-auto ${field}`} type="number" min={512} step={256} value={memory} onChange={(event) => setMemory(event.target.value)} required disabled={machine.busy} /></label>
             <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("硬盘 GB", "Disk GB")}</span>
-              <input className={field} type="number" min={machine.diskGb} max={2048} value={disk} onChange={(event) => setDisk(event.target.value)} required disabled={machine.busy} /></label>
+              <Input className={`w-auto ${field}`} type="number" min={machine.diskGb} max={2048} value={disk} onChange={(event) => setDisk(event.target.value)} required disabled={machine.busy} /></label>
           </div>
         </div>
-        <label className="mt-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={autostart} onChange={(event) => setAutostart(event.target.checked)} />{tx("电脑开机后自动启动（需要客户端随 Windows 启动）", "Start when the computer starts (the client must start with Windows)")}</label>
+        <label className="mt-2 flex items-center gap-2 text-sm"><Checkbox checked={autostart} onChange={(event) => setAutostart(event.target.checked)} />{tx("电脑开机后自动启动（需要客户端随 Windows 启动）", "Start when the computer starts (the client must start with Windows)")}</label>
       </Section>
       <Section title={tx("分组与备注", "Group and note")}>
         <div className="grid gap-2 sm:grid-cols-[14rem_1fr]">
           <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("分组", "Group")}</span>
-            <input className={field} maxLength={40} value={group} onChange={(event) => setGroup(event.target.value)} placeholder={tx("如：k8s、网站", "e.g. k8s, web")} /></label>
+            <Input className={`w-auto ${field}`} maxLength={40} value={group} onChange={(event) => setGroup(event.target.value)} placeholder={tx("如：k8s、网站", "e.g. k8s, web")} /></label>
           <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("备注（用途、账号提示等）", "Note (what it is for, hints)")}</span>
-            <textarea className="min-h-[4.5rem] w-full rounded-lg border border-input bg-background px-2.5 py-1.5 text-sm" maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} /></label>
+            <Textarea className="min-h-[4.5rem] w-full rounded-lg border border-input bg-background px-2.5 py-1.5 text-sm" maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} /></label>
         </div>
       </Section>
       <Section title={tx("登录密码", "Login password")}>
-        <input className={field} type="text" autoComplete="new-password" minLength={8} maxLength={128} value={password} onChange={(event) => setPassword(event.target.value)} disabled={!running}
+        <Input className={`w-auto ${field}`} type="text" autoComplete="new-password" minLength={8} maxLength={128} value={password} onChange={(event) => setPassword(event.target.value)} disabled={!running}
           placeholder={running ? (machine.password ? tx("新密码（留空则不改）", "New password (leave empty to keep)") : tx("设置登录密码（留空则只用密钥登录）", "Set a login password (leave empty for key-only logins)")) : tx("开机后才能修改密码", "Start the machine to change it")} />
       </Section>
       {error && <p className="rounded-lg border border-destructive/30 bg-destructive/5 p-2 text-sm text-destructive">{error}</p>}
@@ -1475,41 +1480,41 @@ function CreateWizard({ state, template: initialTemplate, onClose, onCreated, on
         </DialogHeader>
         <ol className="flex flex-wrap gap-1">
           {steps.map((label, index) => (
-            <li key={label}><button type="button" disabled={index > step && !canNext.slice(0, index).every(Boolean)} onClick={() => setStep(index)}
+            <li key={label}><PlainButton type="button" disabled={index > step && !canNext.slice(0, index).every(Boolean)} onClick={() => setStep(index)}
               className={cn("flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs disabled:opacity-50", index === step ? "border-primary bg-primary/10 font-medium" : "hover:bg-muted")}>
-              <span className={cn("grid h-4 w-4 place-items-center rounded-full text-[10px]", index < step ? "bg-success text-white" : index === step ? "bg-primary text-primary-foreground" : "bg-muted")}>{index < step ? <Check className="h-3 w-3" /> : index + 1}</span>{label}
-            </button></li>
+              <span className={cn("grid h-4 w-4 place-items-center rounded-full text-micro", index < step ? "bg-success text-white" : index === step ? "bg-primary text-primary-foreground" : "bg-muted")}>{index < step ? <Check className="h-3 w-3" /> : index + 1}</span>{label}
+            </PlainButton></li>
           ))}
         </ol>
 
         <div className="min-h-[16rem] space-y-3">
           {step === 0 && (<>
             {(state.scenarios || []).length > 0 && (
-              <button type="button" onClick={onScenarios} className="flex w-full items-center gap-2 rounded-xl border border-dashed p-3 text-left text-sm hover:bg-muted">
+              <PlainButton type="button" onClick={onScenarios} className="flex w-full items-center gap-2 rounded-xl border border-dashed p-3 text-left text-sm hover:bg-muted">
                 <Layers className="h-4 w-4 shrink-0 text-primary" />
                 <span className="min-w-0 flex-1"><span className="block font-medium">{tx("从场景创建一组虚拟机", "Build a set of machines from a scenario")}</span><span className="block text-xs text-muted-foreground">{tx("K8s 高可用、LNMP、MySQL 主从、Redis 哨兵：一键建好并接入面板", "K8s HA, LNMP, MySQL replica, Redis Sentinel: built and joined to the panel in one go")}</span></span>
-              </button>
+              </PlainButton>
             )}
             {templates.length > 0 && <>
               <p className="text-xs font-medium text-muted-foreground">{tx("从模板创建（几秒钟，带着模板里装好的软件）", "From a template (seconds, with its software installed)")}</p>
               <div className="grid gap-2 sm:grid-cols-2">
                 {templates.map((item) => (
-                  <button key={item.id} type="button" onClick={() => pickTemplate(item)}
+                  <PlainButton key={item.id} type="button" onClick={() => pickTemplate(item)}
                     className={cn("rounded-xl border p-3 text-left text-sm transition-colors", item.id === templateId ? "border-primary bg-primary/5" : "hover:bg-muted")}>
                     <span className="flex items-center gap-1.5 font-medium"><Layers className="h-3.5 w-3.5 text-primary" /><span className="truncate">{item.name}</span></span>
                     <span className="block truncate text-xs text-muted-foreground">{item.image} · {item.cpus}C/{gb(item.memoryMb)} · {item.diskGb} GB{item.note ? ` · ${item.note}` : ""}</span>
-                  </button>
+                  </PlainButton>
                 ))}
               </div>
               <p className="text-xs font-medium text-muted-foreground">{tx("或从全新的系统镜像创建", "Or from a fresh system image")}</p>
             </>}
             <div className="grid gap-2 sm:grid-cols-2">
               {state.images.map((item) => (
-                <button key={item.id} type="button" onClick={() => { setTemplateId(""); set({ imageId: item.id, diskGb: Math.max(choice.diskGb, item.minDiskGb) }); }}
+                <PlainButton key={item.id} type="button" onClick={() => { setTemplateId(""); set({ imageId: item.id, diskGb: Math.max(choice.diskGb, item.minDiskGb) }); }}
                   className={cn("rounded-xl border p-3 text-left text-sm transition-colors", item.id === choice.imageId && !templateId ? "border-primary bg-primary/5" : "hover:bg-muted")}>
                   <span className="block font-medium">{item.name} {item.version}</span>
                   <span className="block text-xs text-muted-foreground">{item.cached ? tx("已下载，可立即创建", "Downloaded; ready now") : tx("首次使用需下载约 {s}", "Downloads about {s} the first time", { s: gb(item.sizeMb) })} · {tx("登录用户默认 {u}", "default user {u}", { u: item.login })}</span>
-                </button>
+                </PlainButton>
               ))}
             </div>
             <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/50 px-3 py-2 text-xs">
@@ -1522,23 +1527,23 @@ function CreateWizard({ state, template: initialTemplate, onClose, onCreated, on
           {step === 1 && (<>
             <div className="grid gap-2 sm:grid-cols-4">
               {sizePresets.map((item) => (
-                <button key={item.key} type="button" disabled={item.cpus > engine.cpus || item.memoryMb > maxMemory} onClick={() => set({ cpus: item.cpus, memoryMb: item.memoryMb, diskGb: Math.max(item.diskGb, minDisk) })}
+                <PlainButton key={item.key} type="button" disabled={item.cpus > engine.cpus || item.memoryMb > maxMemory} onClick={() => set({ cpus: item.cpus, memoryMb: item.memoryMb, diskGb: Math.max(item.diskGb, minDisk) })}
                   className={cn("rounded-xl border p-3 text-left text-sm disabled:opacity-40", preset === item.key ? "border-primary bg-primary/5" : "hover:bg-muted")}>
                   <span className="block font-medium">{tx(item.zh, item.en)}</span>
                   <span className="num block text-xs text-muted-foreground [&>span]:whitespace-nowrap"><span>{item.cpus}C</span> · <span>{gb(item.memoryMb)}</span> · <span>{item.diskGb} GB</span></span>
-                </button>
+                </PlainButton>
               ))}
               <div className={cn("rounded-xl border p-3 text-sm", preset === "custom" && "border-primary bg-primary/5")}><span className="block font-medium">{tx("自定义", "Custom")}</span><span className="block text-xs text-muted-foreground">{tx("在下面修改", "Change below")}</span></div>
             </div>
             <div className="grid gap-3 sm:grid-cols-3">
               <label className="space-y-1 text-sm"><span className="text-muted-foreground">CPU（{tx("最多 {n} 核", "up to {n}", { n: engine.cpus })}）</span>
-                <input className={field} type="number" min={1} max={engine.cpus} value={choice.cpus} onChange={(event) => set({ cpus: Number(event.target.value) })} /></label>
+                <Input className={`w-auto ${field}`} type="number" min={1} max={engine.cpus} value={choice.cpus} onChange={(event) => set({ cpus: Number(event.target.value) })} /></label>
               <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("内存", "Memory")}</span>
-                <select className={field} value={choice.memoryMb} onChange={(event) => set({ memoryMb: Number(event.target.value) })}>
+                <Select className={`w-auto ${field}`} value={choice.memoryMb} onChange={(event) => set({ memoryMb: Number(event.target.value) })}>
                   {memoryChoices.filter((value) => value <= maxMemory).map((value) => <option key={value} value={value}>{gb(value)}</option>)}
-                </select></label>
+                </Select></label>
               <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("硬盘 GB（按需占用）", "Disk GB (used as written)")}</span>
-                <input className={field} type="number" min={minDisk} max={2048} value={choice.diskGb} onChange={(event) => set({ diskGb: Number(event.target.value) })} /></label>
+                <Input className={`w-auto ${field}`} type="number" min={minDisk} max={2048} value={choice.diskGb} onChange={(event) => set({ diskGb: Number(event.target.value) })} /></label>
             </div>
             <div className="grid gap-2 rounded-lg border p-3 text-xs sm:grid-cols-2">
               <p className={cn(memoryAfter < 1024 ? "text-warning" : "text-muted-foreground")}>{tx("开机后这台电脑约剩 {m} 内存（现在可用 {f}）", "About {m} of memory left once running ({f} free now)", { m: gb(Math.max(0, memoryAfter)), f: gb(engine.freeMb) })}</p>
@@ -1549,20 +1554,20 @@ function CreateWizard({ state, template: initialTemplate, onClose, onCreated, on
 
           {step === 2 && (<>
             <label className="block space-y-1 text-sm"><span className="text-muted-foreground">{tx("登录用户（有 sudo 权限）", "User (with sudo)")}</span>
-              <input className={field} value={choice.username} onChange={(event) => set({ username: event.target.value })} /></label>
+              <Input className={`w-auto ${field}`} value={choice.username} onChange={(event) => set({ username: event.target.value })} /></label>
             <label className="block space-y-1 text-sm"><span className="text-muted-foreground">{tx("密码（已随机生成，可改；串口控制台和其他 SSH 工具登录用它。清空则只能用实验室密钥登录）", "Password (generated; change it if you like. The serial console and other SSH tools log in with it; clear it to allow the lab key only)")}</span>
-              <span className="flex gap-1.5"><input className={cn(field, "font-mono")} type="text" autoComplete="off" spellCheck={false} value={password} onChange={(event) => setPassword(event.target.value)} />
+              <span className="flex gap-1.5"><Input className={`w-auto ${cn(field, "font-mono")}`} type="text" autoComplete="off" spellCheck={false} value={password} onChange={(event) => setPassword(event.target.value)} />
                 <Button type="button" variant="outline" size="icon" className="h-9 w-9 shrink-0" title={tx("复制密码", "Copy password")} aria-label={tx("复制密码", "Copy password")} disabled={!password} onClick={() => void navigator.clipboard.writeText(password).then(() => toast(tx("已复制密码", "Password copied"), ""), () => undefined)}><Copy className="h-4 w-4" /></Button>
                 <Button type="button" variant="outline" size="icon" className="h-9 w-9 shrink-0" title={tx("重新生成", "Generate another")} aria-label={tx("重新生成", "Generate another")} onClick={() => setPassword(newPassword())}><RefreshCw className="h-4 w-4" /></Button></span>
               {password !== "" && password.length < 8 && <span className="block text-xs text-destructive">{tx("密码至少 8 位", "At least 8 characters")}</span>}</label>
-            <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={choice.agent} onChange={(event) => set({ agent: event.target.checked })} />
+            <label className="flex items-start gap-2 text-sm"><Checkbox className="mt-1" checked={choice.agent} onChange={(event) => set({ agent: event.target.checked })} />
               <span>{tx("安装面板 Agent 并自动接入面板（推荐）：开机后出现在主机列表，监控、终端、文件、Docker、K8s 等模块都能直接用。", "Install the panel's Agent and join the panel (recommended): it appears in the host list, and monitoring, terminal, files, Docker, K8s and the rest work on it.")}</span></label>
-            <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={choice.labNetwork} onChange={(event) => set({ labNetwork: event.target.checked })} />
+            <label className="flex items-start gap-2 text-sm"><Checkbox className="mt-1" checked={choice.labNetwork} onChange={(event) => set({ labNetwork: event.target.checked })} />
               <span>{tx("加入实验室内网：虚拟机之间用固定地址 10.88.0.x 互通（搭集群需要）", "Join the lab network: machines reach each other at fixed 10.88.0.x addresses (needed for clusters)")}</span></label>
             <label className="block space-y-1 text-sm">
               <span className="flex items-center gap-2 text-muted-foreground">{tx("初始化脚本（可选）：首次开机联网后以 root 运行一次", "First-boot script (optional): runs once as root once the network is up")}
-                {!script && <button type="button" className="text-xs text-primary hover:underline" onClick={() => setScript(scriptExample)}>{tx("填入示例", "Example")}</button>}</span>
-              <textarea className="min-h-[6rem] w-full rounded-lg border border-input bg-background px-2.5 py-1.5 font-mono text-xs" spellCheck={false} maxLength={32768} value={script} onChange={(event) => setScript(event.target.value)}
+                {!script && <PlainButton type="button" className="text-xs text-primary hover:underline" onClick={() => setScript(scriptExample)}>{tx("填入示例", "Example")}</PlainButton>}</span>
+              <Textarea className="min-h-[6rem] w-full rounded-lg border border-input bg-background px-2.5 py-1.5 font-mono text-xs" spellCheck={false} maxLength={32768} value={script} onChange={(event) => setScript(event.target.value)}
                 placeholder={tx("#!/bin/sh\n# 例如安装软件、拉取代码、改配置", "#!/bin/sh\n# e.g. install software, fetch code, change settings")} />
               <span className="block text-xs text-muted-foreground">{tx("没有 #! 行时用 sh 运行。创建会等脚本跑完；失败时虚拟机照常可用，输出在「日志 → 初始化脚本」。", "Run with sh when there is no #! line. Creating waits for it; if it fails, the machine still works and the output is under Logs → First-boot script.")}</span>
             </label>
@@ -1571,13 +1576,13 @@ function CreateWizard({ state, template: initialTemplate, onClose, onCreated, on
           {step === 3 && (<>
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("名称（也是主机名）", "Name (also the host name)")}</span>
-                <span className="flex gap-1.5"><input className={field} value={name} autoFocus onChange={(event) => setName(event.target.value.toLowerCase())} />
-                  <select className={cn(field, "w-20 shrink-0")} value={count} onChange={(event) => setCount(Number(event.target.value))} aria-label={tx("数量", "How many")} title={tx("数量", "How many")}>
+                <span className="flex gap-1.5"><Input className={`w-auto ${field}`} value={name} autoFocus onChange={(event) => setName(event.target.value.toLowerCase())} />
+                  <Select className={`w-auto ${cn(field, "w-20 shrink-0")}`} value={count} onChange={(event) => setCount(Number(event.target.value))} aria-label={tx("数量", "How many")} title={tx("数量", "How many")}>
                     {[1, 2, 3, 4, 5].map((value) => <option key={value} value={value}>× {value}</option>)}
-                  </select></span>
+                  </Select></span>
                 <span className={cn("block text-xs", clash || !nameOk ? "text-destructive" : "text-muted-foreground")}>{clash ? tx("已有名为 {name} 的虚拟机", "A machine named {name} exists", { name: clash }) : !nameOk ? tx("小写字母开头，2–29 位小写字母、数字或 -", "Starts with a letter; 2–29 lowercase letters, digits or -") : machineNames.join("、")}</span></label>
               <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("分组（可选）", "Group (optional)")}</span>
-                <input className={field} maxLength={40} value={choice.group} onChange={(event) => set({ group: event.target.value })} placeholder={tx("如：k8s、网站", "e.g. k8s, web")} /></label>
+                <Input className={`w-auto ${field}`} maxLength={40} value={choice.group} onChange={(event) => set({ group: event.target.value })} placeholder={tx("如：k8s、网站", "e.g. k8s, web")} /></label>
             </div>
             <dl className="grid gap-x-4 gap-y-1.5 rounded-lg border p-3 text-sm sm:grid-cols-2">
               {[
@@ -1587,11 +1592,11 @@ function CreateWizard({ state, template: initialTemplate, onClose, onCreated, on
                 [tx("接入", "Joins"), [choice.agent ? tx("面板", "the panel") : "", choice.labNetwork ? tx("内网", "lab network") : "", script.trim() ? tx("初始化脚本", "script") : ""].filter(Boolean).join(" · ") || "—", 2],
               ].map(([label, value, at]) => (
                 <div key={String(label)} className="flex items-baseline gap-2"><dt className="w-12 shrink-0 text-xs text-muted-foreground">{label}</dt><dd className="num min-w-0 flex-1 truncate">{value}</dd>
-                  <button type="button" className="text-xs text-primary hover:underline" onClick={() => setStep(Number(at))}>{tx("修改", "Change")}</button></div>
+                  <PlainButton type="button" className="text-xs text-primary hover:underline" onClick={() => setStep(Number(at))}>{tx("修改", "Change")}</PlainButton></div>
               ))}
             </dl>
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={choice.start} onChange={(event) => set({ start: event.target.checked })} />{tx("创建后立即开机", "Start once created")}</label>
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={choice.autostart} onChange={(event) => set({ autostart: event.target.checked })} />{tx("电脑开机后自动启动（需要客户端随 Windows 启动）", "Start when the computer starts (the client must start with Windows)")}</label>
+            <label className="flex items-center gap-2 text-sm"><Checkbox checked={choice.start} onChange={(event) => set({ start: event.target.checked })} />{tx("创建后立即开机", "Start once created")}</label>
+            <label className="flex items-center gap-2 text-sm"><Checkbox checked={choice.autostart} onChange={(event) => set({ autostart: event.target.checked })} />{tx("电脑开机后自动启动（需要客户端随 Windows 启动）", "Start when the computer starts (the client must start with Windows)")}</label>
             <p className="text-xs text-muted-foreground">{template || image?.cached ? tx("预计 1–3 分钟后可以登录。", "Ready to log in after about 1–3 minutes.") : tx("需要先下载镜像，预计 3–10 分钟（取决于网速）。", "The image is downloaded first: about 3–10 minutes, depending on the connection.")}{!engine.whpx ? tx(" 没有硬件加速，首次开机还要再多几分钟。", " Without acceleration the first boot takes a few minutes more.") : ""}</p>
           </>)}
         </div>

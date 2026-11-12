@@ -15,6 +15,10 @@ import { useToast } from "@/components/ui/toast";
 import { useI18n } from "@/i18n";
 import { formatTimestamp } from "@/lib/formatters";
 import { SessionsTable } from "@/pages/account-settings";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
 
 const field = "h-10 w-full rounded-md border bg-background px-3 text-sm";
 const PAGE_SIZE = 20;
@@ -154,10 +158,10 @@ export function UserManagementPage() {
           { label: tx("已禁用", "Disabled"), value: counts.disabled, key: "disabled" as Filter },
           { label: tx("已锁定", "Locked"), value: counts.locked, key: "locked" as Filter },
         ].map((item, index) => (
-          <button key={index} type="button" onClick={() => { setFilter(item.key); if (index === 1) setRole("admin"); }} className="rounded-xl border bg-card p-3 text-left hover:border-primary/40">
+          <PlainButton key={index} type="button" onClick={() => { setFilter(item.key); if (index === 1) setRole("admin"); }} className="rounded-xl border bg-card p-3 text-left hover:border-primary/40">
             <p className="text-xs text-muted-foreground">{item.label}</p>
             <p className="mt-1 text-xl font-semibold">{item.value}</p>
-          </button>
+          </PlainButton>
         ))}
       </div>
 
@@ -166,23 +170,23 @@ export function UserManagementPage() {
           <div className="flex flex-col gap-2 md:flex-row">
             <label className="relative flex-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <input className={`${field} pl-9`} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={tx("搜索用户名、显示名、邮箱、备注", "Search username, name, email, note")} aria-label={tx("搜索用户", "Search users")} />
+              <Input className={`w-auto ${field} pl-9`} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={tx("搜索用户名、显示名、邮箱、备注", "Search username, name, email, note")} aria-label={tx("搜索用户", "Search users")} />
             </label>
-            <select className={`${field} md:w-40`} value={role} onChange={(e) => setRole(e.target.value as "all" | Role)} aria-label={tx("角色", "Role")}>
+            <Select className={`${field} md:w-40`} value={role} onChange={(e) => setRole(e.target.value as "all" | Role)} aria-label={tx("角色", "Role")}>
               <option value="all">{tx("全部角色", "All roles")}</option>
               <option value="admin">{roleLabel("admin")}</option>
               <option value="member">{roleLabel("member")}</option>
               <option value="user">{roleLabel("user")}</option>
               <option value="readonly">{roleLabel("readonly")}</option>
-            </select>
-            <select className={`${field} md:w-44`} value={filter} onChange={(e) => setFilter(e.target.value as Filter)} aria-label={tx("状态", "Status")}>
+            </Select>
+            <Select className={`${field} md:w-44`} value={filter} onChange={(e) => setFilter(e.target.value as Filter)} aria-label={tx("状态", "Status")}>
               <option value="all">{tx("全部状态", "All states")}</option>
               <option value="active">{tx("正常", "Active")}</option>
               <option value="disabled">{tx("已禁用", "Disabled")}</option>
               <option value="locked">{tx("已锁定", "Locked")}</option>
               <option value="mustChange">{tx("需改密码", "Must change password")}</option>
               <option value="noMfa">{tx("未开两步验证", "No two-factor")}</option>
-            </select>
+            </Select>
           </div>
 
           {selected.size > 0 && (
@@ -204,7 +208,7 @@ export function UserManagementPage() {
               <table className="w-full min-w-[620px] text-sm">
                 <thead className="text-left text-xs text-muted-foreground">
                   <tr>
-                    <th className="w-8 py-2"><input type="checkbox" aria-label={tx("全选本页", "Select page")} checked={allVisibleSelected} onChange={() => setSelected((items) => {
+                    <th className="w-8 py-2"><Checkbox aria-label={tx("全选本页", "Select page")} checked={allVisibleSelected} onChange={() => setSelected((items) => {
                       const next = new Set(items);
                       visible.forEach((u) => (allVisibleSelected ? next.delete(u.id) : u.id !== selfId && next.add(u.id)));
                       return next;
@@ -220,21 +224,21 @@ export function UserManagementPage() {
                 <tbody>
                   {visible.map((user) => (
                     <tr key={user.id} className="border-t align-top">
-                      <td className="py-3"><input type="checkbox" disabled={user.id === selfId} aria-label={user.username} checked={selected.has(user.id)} onChange={() => toggle(user.id)} /></td>
+                      <td className="py-3"><Checkbox disabled={user.id === selfId} aria-label={user.username} checked={selected.has(user.id)} onChange={() => toggle(user.id)} /></td>
                       <td className="py-3 pr-3">
-                        <button type="button" className="text-left" onClick={() => setDetail(user)}>
+                        <PlainButton type="button" className="text-left" onClick={() => setDetail(user)}>
                           <span className="font-medium hover:underline">{user.username}</span>
                           {user.id === selfId && <Badge className="ml-2" variant="outline">{tx("你", "You")}</Badge>}
                           {(user.displayName || user.email) && <span className="block text-xs text-muted-foreground">{[user.displayName, user.email].filter(Boolean).join(" · ")}</span>}
-                        </button>
+                        </PlainButton>
                       </td>
                       <td className="py-3 pr-3">
-                        <select className="h-8 rounded-md border bg-background px-2 text-xs" value={user.role} disabled={user.id === selfId} onChange={(e) => void changeRole(user, e.target.value as Role)} aria-label={tx("角色", "Role")}>
+                        <Select className="w-auto h-8 rounded-md border bg-background px-2 text-xs" value={user.role} disabled={user.id === selfId} onChange={(e) => void changeRole(user, e.target.value as Role)} aria-label={tx("角色", "Role")}>
                           <option value="admin">{roleLabel("admin")}</option>
                           <option value="member">{roleLabel("member")}</option>
                           <option value="user">{roleLabel("user")}</option>
                           <option value="readonly">{roleLabel("readonly")}</option>
-                        </select>
+                        </Select>
                       </td>
                       <td className="py-3 pr-3">
                         <div className="flex flex-wrap gap-1">
@@ -308,20 +312,20 @@ function CreateUserDialog({ open, onOpenChange, onCreated, roleLabel }: { open: 
             <DialogDescription>{tx("密码需符合「设置 → 安全」中的密码策略。建议勾选首次登录修改密码。", "The password must satisfy Settings → Security. Requiring a change at first sign-in is recommended.")}</DialogDescription>
           </DialogHeader>
           <DialogBody className="grid gap-3 sm:grid-cols-2">
-            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("用户名", "Username")}</span><input className={field} required maxLength={64} autoComplete="off" value={form.username} onChange={set("username")} /></label>
-            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("初始密码", "Initial password")}</span><input className={field} required type="password" autoComplete="new-password" value={form.password} onChange={set("password")} aria-invalid={Boolean(problem)} /></label>
+            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("用户名", "Username")}</span><Input className={`w-auto ${field}`} required maxLength={64} autoComplete="off" value={form.username} onChange={set("username")} /></label>
+            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("初始密码", "Initial password")}</span><Input className={`w-auto ${field}`} required type="password" autoComplete="new-password" value={form.password} onChange={set("password")} aria-invalid={Boolean(problem)} /></label>
             <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("角色", "Role")}</span>
-              <select className={field} value={form.role} onChange={set("role")}>
+              <Select className={`w-auto ${field}`} value={form.role} onChange={set("role")}>
                 <option value="member">{roleLabel("member")}</option>
                 <option value="user">{roleLabel("user")}</option>
                 <option value="readonly">{roleLabel("readonly")}</option>
                 <option value="admin">{roleLabel("admin")}</option>
-              </select>
+              </Select>
             </label>
-            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("显示名称", "Display name")}</span><input className={field} maxLength={64} value={form.displayName} onChange={set("displayName")} /></label>
-            <label className="space-y-1 text-sm sm:col-span-2"><span className="text-muted-foreground">{tx("邮箱", "Email")}</span><input className={field} type="email" maxLength={254} value={form.email} onChange={set("email")} /></label>
-            <label className="space-y-1 text-sm sm:col-span-2"><span className="text-muted-foreground">{tx("备注", "Note")}</span><input className={field} maxLength={500} value={form.note} onChange={set("note")} /></label>
-            <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={form.mustChangePassword} onChange={(e) => setForm((v) => ({ ...v, mustChangePassword: e.target.checked }))} />{tx("首次登录必须修改密码", "Require a new password at first sign-in")}</label>
+            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("显示名称", "Display name")}</span><Input className={`w-auto ${field}`} maxLength={64} value={form.displayName} onChange={set("displayName")} /></label>
+            <label className="space-y-1 text-sm sm:col-span-2"><span className="text-muted-foreground">{tx("邮箱", "Email")}</span><Input className={`w-auto ${field}`} type="email" maxLength={254} value={form.email} onChange={set("email")} /></label>
+            <label className="space-y-1 text-sm sm:col-span-2"><span className="text-muted-foreground">{tx("备注", "Note")}</span><Input className={`w-auto ${field}`} maxLength={500} value={form.note} onChange={set("note")} /></label>
+            <label className="flex items-center gap-2 text-sm sm:col-span-2"><Checkbox checked={form.mustChangePassword} onChange={(e) => setForm((v) => ({ ...v, mustChangePassword: e.target.checked }))} />{tx("首次登录必须修改密码", "Require a new password at first sign-in")}</label>
             <p className="text-xs text-muted-foreground sm:col-span-2">
               {form.role === "admin" ? tx("管理员可访问全部主机和全部管理功能。", "Admins can reach every host and every admin function.") : form.role === "readonly" ? tx("只读用户只能查看被授权主机的数据，不能打开终端、文件、远程桌面，也不能执行任何变更。", "Read-only users can view granted hosts but cannot open terminals, files or desktops, or change anything.") : form.role === "user" ? tx("普通用户在被授权主机上最多「操作」级：可启停服务、改文件和配置，不能删除、卸载、打开终端。", "Users can at most operate granted hosts: start services, edit files and settings, but not delete, uninstall or open a terminal.") : tx("运维人员可在被授权的主机上操作（按主机或主机组授予 查看 / 操作 / 管理 级别）。", "Operators work on granted hosts at the level granted per host or group: view, operate or manage.")}
             </p>
@@ -416,9 +420,9 @@ function UserDetail({ user, self, groups, roleLabel, onChanged, onClosed }: { us
   const toggleGroup = (groupId: string) =>
     void saveGroups(groupAccess.includes(groupId) ? groupGrants.filter((g) => g.groupId !== groupId) : [...groupGrants, { groupId, level: defaultLevel }]);
   const levelSelect = (value: GrantLevel, onChange: (level: GrantLevel) => void, label: string) => (
-    <select className="h-7 rounded-md border bg-background px-1.5 text-xs" value={value} onChange={(e) => onChange(e.target.value as GrantLevel)} onClick={(e) => e.stopPropagation()} aria-label={label} title={levels.find((l) => l.value === value)?.hint}>
+    <Select className="w-auto h-7 rounded-md border bg-background px-1.5 text-xs" value={value} onChange={(e) => onChange(e.target.value as GrantLevel)} onClick={(e) => e.stopPropagation()} aria-label={label} title={levels.find((l) => l.value === value)?.hint}>
       {levels.map((l) => <option key={l.value} value={l.value} disabled={rank(l.value) > rank(cap)}>{l.label}</option>)}
-    </select>
+    </Select>
   );
   const expiryLabel = (grant: { expiresAt?: string; expired?: boolean }) =>
     grant.expiresAt ? <span className={grant.expired ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>{grant.expired ? tx("已过期", "Expired") : tx("至 {t}", "until {t}", { t: formatTimestamp(grant.expiresAt) })}</span> : null;
@@ -441,17 +445,17 @@ function UserDetail({ user, self, groups, roleLabel, onChanged, onClosed }: { us
 
         <TabsContent value="profile" className="space-y-5 pt-4">
           <form className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); void run(() => userAdminApi.profile(user.id, profile), tx("资料已保存", "Profile saved")); }}>
-            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("显示名称", "Display name")}</span><input className={field} maxLength={64} value={profile.displayName} onChange={(e) => setProfile((v) => ({ ...v, displayName: e.target.value }))} /></label>
-            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("邮箱", "Email")}</span><input className={field} type="email" maxLength={254} value={profile.email} onChange={(e) => setProfile((v) => ({ ...v, email: e.target.value }))} /></label>
-            <label className="space-y-1 text-sm sm:col-span-2"><span className="text-muted-foreground">{tx("备注（仅管理员可见）", "Note (admins only)")}</span><input className={field} maxLength={500} value={profile.note} onChange={(e) => setProfile((v) => ({ ...v, note: e.target.value }))} /></label>
+            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("显示名称", "Display name")}</span><Input className={`w-auto ${field}`} maxLength={64} value={profile.displayName} onChange={(e) => setProfile((v) => ({ ...v, displayName: e.target.value }))} /></label>
+            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("邮箱", "Email")}</span><Input className={`w-auto ${field}`} type="email" maxLength={254} value={profile.email} onChange={(e) => setProfile((v) => ({ ...v, email: e.target.value }))} /></label>
+            <label className="space-y-1 text-sm sm:col-span-2"><span className="text-muted-foreground">{tx("备注（仅管理员可见）", "Note (admins only)")}</span><Input className={`w-auto ${field}`} maxLength={500} value={profile.note} onChange={(e) => setProfile((v) => ({ ...v, note: e.target.value }))} /></label>
             <div className="sm:col-span-2"><Button type="submit" disabled={busy}>{tx("保存资料", "Save profile")}</Button></div>
           </form>
 
           <div className="space-y-2 rounded-lg border p-4">
             <p className="flex items-center gap-2 font-medium"><KeyRound className="h-4 w-4" />{tx("重置密码", "Reset password")}</p>
             <div className="flex flex-wrap items-center gap-2">
-              <input className={`${field} max-w-xs`} type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={tx("新密码", "New password")} aria-label={tx("新密码", "New password")} />
-              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={mustChange} onChange={(e) => setMustChange(e.target.checked)} />{tx("下次登录必须修改", "Must change at next sign-in")}</label>
+              <Input className={`${field} max-w-xs`} type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={tx("新密码", "New password")} aria-label={tx("新密码", "New password")} />
+              <label className="flex items-center gap-2 text-sm"><Checkbox checked={mustChange} onChange={(e) => setMustChange(e.target.checked)} />{tx("下次登录必须修改", "Must change at next sign-in")}</label>
               <Button variant="outline" disabled={busy || !password} onClick={async () => {
                 if (await confirm(tx("重置 {user} 的密码？该用户的所有登录会话会立即退出。", "Reset {user}'s password? All their sessions end now.", { user: user.username }))) {
                   await run(() => userAdminApi.resetPassword(user.id, password, mustChange), tx("密码已重置", "Password reset"), () => { setPassword(""); void loadSessions(); });
@@ -494,7 +498,7 @@ function UserDetail({ user, self, groups, roleLabel, onChanged, onClosed }: { us
                       const grant = groupGrants.find((g) => g.groupId === group.id);
                       return (
                         <div key={group.id} className={`flex items-center gap-2 rounded-full border px-3 py-1 text-sm ${grant ? "border-primary bg-primary/10" : ""}`}>
-                          <label className="flex cursor-pointer items-center gap-2"><input type="checkbox" checked={Boolean(grant)} onChange={() => toggleGroup(group.id)} />{group.name}</label>
+                          <label className="flex cursor-pointer items-center gap-2"><Checkbox checked={Boolean(grant)} onChange={() => toggleGroup(group.id)} />{group.name}</label>
                           {grant && levelSelect(grant.level, (level) => void saveGroups(groupGrants.map((g) => (g.groupId === group.id ? { ...g, level } : g))), tx("{g} 的权限级别", "Level for {g}", { g: group.name }))}
                           {grant && expiryLabel(grant)}
                         </div>
@@ -505,19 +509,19 @@ function UserDetail({ user, self, groups, roleLabel, onChanged, onClosed }: { us
               </div>
               <div className="space-y-2">
                 <p className="font-medium">{tx("单台主机授权", "Individual hosts")} <span className="text-xs font-normal text-muted-foreground">({hostAccess.length})</span></p>
-                <input className={field} value={hostFilter} onChange={(e) => setHostFilter(e.target.value)} placeholder={tx("筛选主机", "Filter hosts")} aria-label={tx("筛选主机", "Filter hosts")} />
+                <Input className={`w-auto ${field}`} value={hostFilter} onChange={(e) => setHostFilter(e.target.value)} placeholder={tx("筛选主机", "Filter hosts")} aria-label={tx("筛选主机", "Filter hosts")} />
                 <div className="max-h-80 space-y-1 overflow-y-auto rounded-md border p-2">
                   {shownHosts.map((host) => {
                     const grant = hostGrants.find((g) => g.hostId === host.id);
                     return (
                       <div key={host.id} className="flex flex-wrap items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-muted">
                         <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
-                          <input type="checkbox" checked={Boolean(grant)} onChange={() => void toggleHost(host.id)} />
+                          <Checkbox checked={Boolean(grant)} onChange={() => void toggleHost(host.id)} />
                           <span className="truncate font-medium">{host.name}</span><span className="truncate text-xs text-muted-foreground">{host.address}</span>
                         </label>
                         {grant && expiryLabel(grant)}
                         {grant && (
-                          <select className="h-7 rounded-md border bg-background px-1.5 text-xs" value="" onChange={(e) => {
+                          <Select className="w-auto h-7 rounded-md border bg-background px-1.5 text-xs" value="" onChange={(e) => {
                             const days = Number(e.target.value);
                             void setHostLevel(grant, grant.level, days ? new Date(Date.now() + days * 86400000).toISOString() : "");
                           }} aria-label={tx("有效期", "Expiry")}>
@@ -526,7 +530,7 @@ function UserDetail({ user, self, groups, roleLabel, onChanged, onClosed }: { us
                             <option value="1">{tx("1 天", "1 day")}</option>
                             <option value="7">{tx("7 天", "7 days")}</option>
                             <option value="30">{tx("30 天", "30 days")}</option>
-                          </select>
+                          </Select>
                         )}
                         {grant && levelSelect(grant.level, (level) => void setHostLevel(grant, level), tx("{h} 的权限级别", "Level for {h}", { h: host.name }))}
                       </div>

@@ -18,6 +18,10 @@ import { K8sChart, type Series } from "./k8s-chart";
 import { useK8sLive, useSession } from "./k8s-data";
 import { age, meta, sortObjects, type K8sCluster } from "./k8s-format";
 import { TaskView } from "./k8s-storage-ops";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
 
 type Tier = { id: string; zh: string; en: string; totalMb: number; diskMb: number };
 type Check = { code: string; ok: boolean; warn?: boolean; zh: string; en: string };
@@ -138,24 +142,24 @@ function MonitoringSetup({ cluster, onDone }: { cluster: K8sCluster; onDone: () 
         </ul>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           {data.tiers.map((item) => (
-            <button key={item.id} type="button" disabled={!fits(item)} onClick={() => setTier(item.id)}
+            <PlainButton key={item.id} type="button" disabled={!fits(item)} onClick={() => setTier(item.id)}
               className={cn("rounded-lg border p-3 text-left text-sm disabled:opacity-50", chosen === item.id ? "border-primary bg-primary/5" : "hover:bg-muted/50")}>
               <span className="font-medium">{localize(item.zh, item.en)}</span>
               {data.recommended === item.id && <Badge className="ml-2">{localize("推荐", "recommended")}</Badge>}
               {!fits(item) && <span className="block text-xs text-destructive">{localize("资源不够", "not enough resources")}</span>}
-            </button>
+            </PlainButton>
           ))}
-          <button type="button" onClick={() => setTier("custom")}
+          <PlainButton type="button" onClick={() => setTier("custom")}
             className={cn("rounded-lg border p-3 text-left text-sm", tier === "custom" ? "border-primary bg-primary/5" : "hover:bg-muted/50")}>
             <span className="font-medium">{localize("自定义", "Custom")}</span>
             <span className="block text-xs text-muted-foreground">{localize("自己设定保留天数、内存和存储", "Set retention, memory and storage yourself")}</span>
-          </button>
+          </PlainButton>
         </div>
         {tier === "custom" && (
           <div className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-3">
-            <label className="space-y-1"><span className="block">{localize("保留天数（1–90）", "Days kept (1–90)")}</span><input type="number" className={field} value={custom.days} onChange={(event) => setCustom({ ...custom, days: Number(event.target.value) || 0 })} /></label>
-            <label className="space-y-1"><span className="block">{localize("内存 MB（256–8192）", "Memory MB (256–8192)")}</span><input type="number" className={field} value={custom.memory} onChange={(event) => setCustom({ ...custom, memory: Number(event.target.value) || 0 })} /></label>
-            <label className="space-y-1"><span className="block">{localize("存储 GB（1–500）", "Storage GB (1–500)")}</span><input type="number" className={field} value={custom.storage} onChange={(event) => setCustom({ ...custom, storage: Number(event.target.value) || 0 })} /></label>
+            <label className="space-y-1"><span className="block">{localize("保留天数（1–90）", "Days kept (1–90)")}</span><Input type="number" className={`w-auto ${field}`} value={custom.days} onChange={(event) => setCustom({ ...custom, days: Number(event.target.value) || 0 })} /></label>
+            <label className="space-y-1"><span className="block">{localize("内存 MB（256–8192）", "Memory MB (256–8192)")}</span><Input type="number" className={`w-auto ${field}`} value={custom.memory} onChange={(event) => setCustom({ ...custom, memory: Number(event.target.value) || 0 })} /></label>
+            <label className="space-y-1"><span className="block">{localize("存储 GB（1–500）", "Storage GB (1–500)")}</span><Input type="number" className={`w-auto ${field}`} value={custom.storage} onChange={(event) => setCustom({ ...custom, storage: Number(event.target.value) || 0 })} /></label>
             {customValid && !fits(customTier) && <p className="text-xs text-destructive sm:col-span-3">{localize("集群剩余资源放不下这个大小", "The cluster has no room for this size")}</p>}
           </div>
         )}
@@ -165,9 +169,9 @@ function MonitoringSetup({ cluster, onDone }: { cluster: K8sCluster; onDone: () 
         <p className="font-medium">{localize("或者接入集群里已有的 Prometheus", "Or connect an existing Prometheus")}</p>
         <p className="text-sm text-muted-foreground">{localize("不会部署任何东西，只授权面板账号通过集群接口查询这一个服务。", "Nothing is deployed; the panel account may query this one service through the API server.")}</p>
         <div className="flex flex-wrap gap-2">
-          <input className={field} placeholder={localize("命名空间", "namespace")} value={existing?.namespace || ""} onChange={(event) => setTarget({ ...(existing || { service: "", port: 9090 }), namespace: event.target.value.trim() })} />
-          <input className={field} placeholder={localize("服务名", "service")} value={existing?.service || ""} onChange={(event) => setTarget({ ...(existing || { namespace: "", port: 9090 }), service: event.target.value.trim() })} />
-          <input className={cn(field, "w-24")} type="number" value={existing?.port || 9090} onChange={(event) => setTarget({ ...(existing || { namespace: "", service: "" }), port: Number(event.target.value) || 9090 })} />
+          <Input className={`w-auto ${field}`} placeholder={localize("命名空间", "namespace")} value={existing?.namespace || ""} onChange={(event) => setTarget({ ...(existing || { service: "", port: 9090 }), namespace: event.target.value.trim() })} />
+          <Input className={`w-auto ${field}`} placeholder={localize("服务名", "service")} value={existing?.service || ""} onChange={(event) => setTarget({ ...(existing || { namespace: "", port: 9090 }), service: event.target.value.trim() })} />
+          <Input className={`w-auto ${cn(field, "w-24")}`} type="number" value={existing?.port || 9090} onChange={(event) => setTarget({ ...(existing || { namespace: "", service: "" }), port: Number(event.target.value) || 9090 })} />
           <Button size="sm" variant="outline" disabled={busy || !existing?.namespace || !existing?.service} onClick={connect}>{busy ? localize("正在连接…", "Connecting…") : localize("接入", "Connect")}</Button>
         </div>
         {error && <p className="text-xs text-destructive">{error}</p>}
@@ -258,10 +262,10 @@ function MonitoringView({ cluster, status, admin, onRefresh }: { cluster: K8sClu
   };
   const param = (name: string) => {
     const set = (value: string) => setParams((current) => ({ ...current, [name]: value }));
-    if (name === "node") return <select key={name} className={field} value={params.node || ""} onChange={(event) => set(event.target.value)}><option value="">{localize("选择节点", "Node")}</option>{sortObjects(nodes.items).map((item) => <option key={meta(item).name}>{meta(item).name}</option>)}</select>;
-    if (name === "namespace") return <select key={name} className={field} value={params.namespace || ""} onChange={(event) => set(event.target.value)}><option value="">{localize("选择命名空间", "Namespace")}</option>{sortObjects(namespaces.items).map((item) => <option key={meta(item).name}>{meta(item).name}</option>)}</select>;
+    if (name === "node") return <Select key={name} className={`w-auto ${field}`} value={params.node || ""} onChange={(event) => set(event.target.value)}><option value="">{localize("选择节点", "Node")}</option>{sortObjects(nodes.items).map((item) => <option key={meta(item).name}>{meta(item).name}</option>)}</Select>;
+    if (name === "namespace") return <Select key={name} className={`w-auto ${field}`} value={params.namespace || ""} onChange={(event) => set(event.target.value)}><option value="">{localize("选择命名空间", "Namespace")}</option>{sortObjects(namespaces.items).map((item) => <option key={meta(item).name}>{meta(item).name}</option>)}</Select>;
     const label = name === "workload" ? localize("负载名称", "Workload") : name === "pod" ? localize("Pod 名称", "Pod") : localize("存储申请名称", "Claim");
-    return <input key={name} className={field} placeholder={label} value={params[name] || ""} onChange={(event) => set(event.target.value.trim())} />;
+    return <Input key={name} className={`w-auto ${field}`} placeholder={label} value={params[name] || ""} onChange={(event) => set(event.target.value.trim())} />;
   };
   const active = status.alerts.filter((item) => item.state !== "resolved");
   return (
@@ -301,12 +305,12 @@ function MonitoringView({ cluster, status, admin, onRefresh }: { cluster: K8sClu
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex flex-wrap gap-1">
             {status.templates.map((item) => (
-              <button key={item.id} type="button" onClick={() => setTemplate(item.id)} className={cn("h-8 shrink-0 rounded-full border px-3 text-xs", shown === item.id ? "border-primary bg-primary/10 font-medium" : "text-muted-foreground")}>{localize(item.zh, item.en)}</button>
+              <PlainButton key={item.id} type="button" onClick={() => setTemplate(item.id)} className={cn("h-8 shrink-0 rounded-full border px-3 text-xs", shown === item.id ? "border-primary bg-primary/10 font-medium" : "text-muted-foreground")}>{localize(item.zh, item.en)}</PlainButton>
             ))}
           </div>
           {(current?.params || []).map(param)}
           <div className="ml-auto flex gap-0.5 rounded-md bg-muted p-0.5">
-            {RANGES.map((value) => <button key={value} type="button" onClick={() => setRange(value)} className={cn("h-7 rounded px-2 text-xs", range === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{value}</button>)}
+            {RANGES.map((value) => <PlainButton key={value} type="button" onClick={() => setRange(value)} className={cn("h-7 rounded px-2 text-xs", range === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{value}</PlainButton>)}
           </div>
           <Button size="sm" variant="ghost" onClick={exportGrafana} title={localize("导出为 Grafana 面板", "Export as Grafana dashboard")}><Download className="h-4 w-4" />Grafana</Button>
         </div>
@@ -336,11 +340,11 @@ function MonitoringView({ cluster, status, admin, onRefresh }: { cluster: K8sClu
             <ul className="mt-2 divide-y rounded-lg border">
               {status.rules.map((rule) => (
                 <li key={rule.code} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
-                  <label className="flex items-center gap-2"><input type="checkbox" checked={rule.enabled} onChange={(event) => setRule(rule, { enabled: event.target.checked })} />{localize(rule.zh, rule.en)}</label>
+                  <label className="flex items-center gap-2"><Checkbox checked={rule.enabled} onChange={(event) => setRule(rule, { enabled: event.target.checked })} />{localize(rule.zh, rule.en)}</label>
                   {rule.unit && (
                     <span className="ml-auto flex items-center gap-1 text-xs text-muted-foreground">
                       {localize("阈值", "threshold")}
-                      <input type="number" className={cn(field, "w-20")} defaultValue={rule.threshold} onBlur={(event) => Number(event.target.value) !== rule.threshold && setRule(rule, { threshold: Number(event.target.value) })} />
+                      <Input type="number" className={`w-auto ${cn(field, "w-20")}`} defaultValue={rule.threshold} onBlur={(event) => Number(event.target.value) !== rule.threshold && setRule(rule, { threshold: Number(event.target.value) })} />
                       {rule.unit}
                     </span>
                   )}

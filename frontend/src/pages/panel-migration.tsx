@@ -14,6 +14,7 @@ import { errorMessage } from "@/errors";
 import { formatTimestamp } from "@/lib/formatters";
 import { downloadPanelBackup, type PanelBundle } from "@/lib/panel-backup";
 import { cn } from "@/lib/utils";
+import { Input } from "@/components/ui/input";
 
 /* Moving the panel to another server: a backup that carries a secret, the
    restore on the new server, and every Agent handed over to it once the new
@@ -120,7 +121,7 @@ export function PanelMigrationCard() {
           : !current ? <Loader2 className="mx-auto h-5 w-5 animate-spin" />
           : !current.active ? (
             <div className="flex flex-wrap items-end gap-2">
-              <label className="min-w-64 flex-1 space-y-1"><span className="text-muted-foreground">{tx("新面板的地址（Agent 能访问到的）", "The new panel's address (reachable by the Agents)")}</span><input className="h-9 w-full rounded-lg border bg-background px-3 font-mono" value={address} onChange={(event) => setAddress(event.target.value)} placeholder="http://203.0.113.10:8080" /></label>
+              <label className="min-w-64 flex-1 space-y-1"><span className="text-muted-foreground">{tx("新面板的地址（Agent 能访问到的）", "The new panel's address (reachable by the Agents)")}</span><Input className="h-9 w-full rounded-lg border bg-background px-3 font-mono" value={address} onChange={(event) => setAddress(event.target.value)} placeholder="http://203.0.113.10:8080" /></label>
               <Button disabled={busy !== "" || !address.trim()} onClick={() => void start()}>{busy === "start" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowRightLeft className="h-4 w-4" />}{tx("开始迁移", "Start")}</Button>
             </div>
           ) : !current.onSource ? (
@@ -144,7 +145,7 @@ export function PanelMigrationCard() {
 function Step({ index, title, done, children }: { index: number; title: string; done?: boolean; children: React.ReactNode }) {
   return (
     <section className="space-y-2 rounded-lg border p-3">
-      <h4 className="flex items-center gap-2 font-medium"><span className={cn("flex h-5 w-5 items-center justify-center rounded-full text-[11px]", done ? "bg-success text-white" : "bg-muted text-muted-foreground")}>{done ? "✓" : index}</span>{title}</h4>
+      <h4 className="flex items-center gap-2 font-medium"><span className={cn("flex h-5 w-5 items-center justify-center rounded-full text-micro", done ? "bg-success text-white" : "bg-muted text-muted-foreground")}>{done ? "✓" : index}</span>{title}</h4>
       {children}
     </section>
   );
@@ -182,8 +183,8 @@ function MigrationSteps({ migration, busy, check, onCheck, onHandover, onRefresh
           : <>
             <p>{tx("迁移备份：", "Migration backup: ")}<span className="font-mono text-xs">{bundle.name}</span>{tx("（{t}）。下载前设置加密口令，恢复时要用。", " ({t}). Set a passphrase to encrypt it; the restore asks for it.", { t: formatTimestamp(bundle.createdAt) })}</p>
             <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
-              <input className="h-9 rounded-lg border bg-background px-3" type="password" autoComplete="new-password" placeholder={tx("加密口令（至少 8 位）", "Passphrase (8+ characters)")} value={passphrase} onChange={(event) => setPassphrase(event.target.value)} />
-              <input className="h-9 rounded-lg border bg-background px-3" type="password" autoComplete="new-password" placeholder={tx("再输入一次", "Repeat")} value={again} onChange={(event) => setAgain(event.target.value)} />
+              <Input className="w-auto h-9 rounded-lg border bg-background px-3" type="password" autoComplete="new-password" placeholder={tx("加密口令（至少 8 位）", "Passphrase (8+ characters)")} value={passphrase} onChange={(event) => setPassphrase(event.target.value)} />
+              <Input className="w-auto h-9 rounded-lg border bg-background px-3" type="password" autoComplete="new-password" placeholder={tx("再输入一次", "Repeat")} value={again} onChange={(event) => setAgain(event.target.value)} />
               <Button size="sm" className="h-9" disabled={downloading || passphrase.length < 8 || passphrase !== again} onClick={() => {
                 setDownloading(true);
                 downloadPanelBackup(bundle.name, passphrase).then(() => { setDownloaded(true); setPassphrase(""); setAgain(""); toast(tx("已下载加密的迁移备份", "Encrypted migration backup downloaded")); }).catch((error) => toast(tx("下载失败", "Download failed"), errorMessage(error, t))).finally(() => setDownloading(false));

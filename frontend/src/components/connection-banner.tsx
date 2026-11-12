@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshCw, WifiOff } from "lucide-react";
 import { useI18n } from "@/i18n";
 import { formatTimestamp } from "@/lib/formatters";
+import { PlainButton } from "@/components/ui/plain-button";
 
 /** How long to wait between checks: quick while down, then backing off. */
 export function retryDelay(failures: number) {
@@ -82,7 +83,7 @@ export function ConnectionBanner() {
       {down ? <>
         <WifiOff className="h-3.5 w-3.5 shrink-0" />
         <span>{navigator.onLine === false ? tx("这台电脑断网了。", "This computer is offline.") : tx("面板暂时连不上。", "The panel cannot be reached right now.")}{tx("页面显示的是 {time} 之前的数据，正在自动重试（第 {n} 次）。", "What you see is from before {time}; retrying on its own (attempt {n}).", { time: formatTimestamp(new Date(down.since).toISOString()), n: String(down.failures) })}</span>
-        <button type="button" className="inline-flex items-center gap-1 rounded border border-border bg-background px-1.5 py-0.5 hover:bg-muted" onClick={() => void check()}><RefreshCw className="h-3 w-3" />{tx("立即重试", "Retry now")}</button>
+        <PlainButton type="button" className="inline-flex items-center gap-1 rounded border border-border bg-background px-1.5 py-0.5 hover:bg-muted" onClick={() => void check()}><RefreshCw className="h-3 w-3" />{tx("立即重试", "Retry now")}</PlainButton>
       </> : <span>{tx("已重新连上面板", "Reconnected to the panel")}</span>}
     </div>
   );

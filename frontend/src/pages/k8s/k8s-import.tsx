@@ -11,6 +11,9 @@ import { localize, useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { YamlEdit } from "./k8s-actions";
 import { type K8sCluster } from "./k8s-format";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
 
 const field = "h-9 w-full rounded-md border bg-background px-2.5 text-sm outline-none focus:ring-2 focus:ring-ring";
 
@@ -62,18 +65,18 @@ export function ImportApp({ cluster, initial, onClose }: { cluster: K8sCluster; 
           ) : (<>
             <div className="grid max-h-72 gap-1.5 overflow-auto sm:grid-cols-3">
               {(apps.data || []).map((item) => (
-                <button key={item.id} type="button" disabled={item.problems.length > 0} onClick={() => { setPicked(item.id); setNamespace(item.id); }}
+                <PlainButton key={item.id} type="button" disabled={item.problems.length > 0} onClick={() => { setPicked(item.id); setNamespace(item.id); }}
                   title={item.problems.map((problem) => localize(problem.zh, problem.en)).join("\n") || undefined}
                   className={cn("rounded-md border px-2.5 py-2 text-left", picked === item.id ? "border-primary bg-primary/5" : "hover:bg-muted/50", item.problems.length > 0 && "cursor-not-allowed opacity-50")}>
                   <p className="truncate font-medium">{item.name}</p>
                   {item.problems.length > 0 && <p className="truncate text-xs text-muted-foreground">{localize("不能转换", "Not convertible")}</p>}
-                </button>
+                </PlainButton>
               ))}
             </div>
             {app?.problems.length ? <div className="rounded-md bg-destructive/10 px-3 py-2 text-destructive">{app.problems.map((item, index) => <p key={index}>{localize(item.zh, item.en)}</p>)}</div> : null}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <label className="block space-y-1"><span className="font-medium">{localize("命名空间", "Namespace")}</span><input className={field} value={namespace} onChange={(event) => setNamespace(event.target.value.trim().toLowerCase())} /></label>
-              <label className="flex items-end gap-2 pb-2"><input type="checkbox" checked={mirror} onChange={(event) => setMirror(event.target.checked)} />{localize("镜像从国内镜像源拉取", "Pull images through a mirror")}</label>
+              <label className="block space-y-1"><span className="font-medium">{localize("命名空间", "Namespace")}</span><Input className={`w-auto ${field}`} value={namespace} onChange={(event) => setNamespace(event.target.value.trim().toLowerCase())} /></label>
+              <label className="flex items-end gap-2 pb-2"><Checkbox checked={mirror} onChange={(event) => setMirror(event.target.checked)} />{localize("镜像从国内镜像源拉取", "Pull images through a mirror")}</label>
             </div>
           </>)}
         </DialogBody>

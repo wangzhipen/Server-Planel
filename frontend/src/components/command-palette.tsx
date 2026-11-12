@@ -13,6 +13,8 @@ import { cn } from "@/lib/utils";
 import { askAI } from "@/lib/ask-ai";
 import { recentFirst, readRecentChoices, rememberChoice } from "@/lib/palette-recent";
 import { hostTarget, readFavouriteHosts, toggleFavouriteHost, type HostOpen } from "@/lib/quick-connect";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
 
 export type PaletteKind = "all" | "page" | "host" | "action";
 export const paletteKinds: PaletteKind[] = ["all", "page", "host", "action"];
@@ -234,7 +236,7 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
         <DialogTitle className="sr-only">{tx("快速跳转", "Quick jump")}</DialogTitle>
         <div className="flex items-center gap-2 border-b pl-4 pr-12">
           <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
-          <input
+          <Input
             autoFocus
             value={query}
             onChange={(event) => setQuery(event.target.value)}
@@ -249,8 +251,8 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
           />
         </div>
         <div className="flex gap-1 border-b px-3 py-1.5" role="tablist" aria-label={tx("类型", "Kind")}>
-          {paletteKinds.map((value) => <button key={value} type="button" role="tab" aria-selected={kind === value} tabIndex={-1} onClick={() => setKind(value)} className={cn("rounded-md px-2 py-0.5 text-xs", kind === value ? "bg-primary/10 font-medium text-foreground" : "text-muted-foreground hover:bg-muted")}>{kindLabel(value)}</button>)}
-          <span className="ml-auto self-center text-[11px] text-muted-foreground">Tab {tx("切换", "switch")}</span>
+          {paletteKinds.map((value) => <PlainButton key={value} type="button" role="tab" aria-selected={kind === value} tabIndex={-1} onClick={() => setKind(value)} className={cn("rounded-md px-2 py-0.5 text-xs", kind === value ? "bg-primary/10 font-medium text-foreground" : "text-muted-foreground hover:bg-muted")}>{kindLabel(value)}</PlainButton>)}
+          <span className="ml-auto self-center text-micro text-muted-foreground">Tab {tx("切换", "switch")}</span>
         </div>
         <ul ref={listRef} className="max-h-[60vh] overflow-y-auto p-1.5" role="listbox">
           {filtered.map((item, position) => {
@@ -259,7 +261,7 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
             return (
               <li key={`${item.group}:${item.id}`}>
                 {header && <p className="px-2.5 pb-1 pt-2 text-xs font-medium text-muted-foreground">{header}</p>}
-                <button
+                <PlainButton
                   type="button"
                   role="option"
                   aria-selected={position === index}
@@ -284,13 +286,13 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
                     </span>
                   )}
                   {position === index && <CornerDownLeft className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
-                </button>
+                </PlainButton>
               </li>
             );
           })}
           {!filtered.length && <li className="py-10 text-center text-sm text-muted-foreground">{tx("没有匹配的结果", "No matches")}</li>}
         </ul>
-        <div className="flex items-center gap-3 border-t px-4 py-2 text-[11px] text-muted-foreground">
+        <div className="flex items-center gap-3 border-t px-4 py-2 text-micro text-muted-foreground">
           <span>↑↓ {tx("选择", "move")}</span><span>Enter {tx("打开", "open")}</span>{filtered[index]?.hostId && <span>{tx("服务器：回车终端 · Shift 文件 · Alt 远程桌面 · Ctrl 概览", "Server: Enter terminal · Shift files · Alt remote desktop · Ctrl overview")}</span>}<span className="ml-auto">Ctrl / ⌘ + K</span>
         </div>
       </DialogContent>

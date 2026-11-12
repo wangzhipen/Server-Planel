@@ -14,6 +14,10 @@ import { formatTimestamp } from "@/lib/formatters";
 import { copyText } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 import { panelOrigin } from "@/lib/desktop";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
 
 type Policy = { hosts?: string[]; clusters?: string[]; projects?: string[]; tools?: string[]; allowedIps?: string[]; ratePerMinute?: number; approval?: boolean };
 type Token = Policy & { id: string; name: string; username?: string; scope: string; prefix: string; createdAt: string; expiresAt?: string; lastUsedAt?: string };
@@ -45,7 +49,7 @@ function CallStatsView({ stats }: { stats: CallStats }) {
         <div className="rounded-lg border p-2"><p className="text-muted-foreground">{tx("失败", "Failed")}</p><p className={cn("text-base font-semibold tabular-nums", stats.failed && "text-destructive")}>{stats.failed}</p></div>
         <div className="rounded-lg border p-2"><p className="text-muted-foreground">{tx("被限速 / 来源被拒", "Rate-limited / refused")}</p><p className={cn("text-base font-semibold tabular-nums", (stats.limited || stats.denied) && "text-warning")}>{stats.limited} / {stats.denied}</p></div>
       </div>
-      {stats.since && <p className="text-[11px] text-muted-foreground">{tx("统计范围：{since} 以来最近的调用（限速每个令牌每分钟最多记一次）", "Covers recent calls since {since} (rate limiting is logged at most once a minute per token)", { since: formatTimestamp(stats.since) })}</p>}
+      {stats.since && <p className="text-micro text-muted-foreground">{tx("统计范围：{since} 以来最近的调用（限速每个令牌每分钟最多记一次）", "Covers recent calls since {since} (rate limiting is logged at most once a minute per token)", { since: formatTimestamp(stats.since) })}</p>}
       <div className="grid gap-3 lg:grid-cols-2">
         {stats.tools.length > 0 && <div className="overflow-x-auto rounded-lg border">
           <table className="w-full text-xs">
@@ -99,7 +103,7 @@ function PolicyEditor({ value, onChange, hosts, clusters, operate }: { value: Po
         <div className="mt-1.5 flex flex-wrap gap-1.5">
           {hosts.map((host) => (
             <label key={host.id} className={cn("inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-1 text-xs", chosen.has(host.id) ? "border-primary/40 bg-primary/10" : "border-border/70 text-muted-foreground")}>
-              <input type="checkbox" className="h-3 w-3" checked={chosen.has(host.id)} onChange={() => { const next = new Set(chosen); if (next.has(host.id)) next.delete(host.id); else next.add(host.id); onChange({ ...value, hosts: [...next] }); }} />
+              <Checkbox className="h-3 w-3" checked={chosen.has(host.id)} onChange={() => { const next = new Set(chosen); if (next.has(host.id)) next.delete(host.id); else next.add(host.id); onChange({ ...value, hosts: [...next] }); }} />
               {host.name || host.address || host.id}
             </label>
           ))}
@@ -112,33 +116,33 @@ function PolicyEditor({ value, onChange, hosts, clusters, operate }: { value: Po
           <div className="mt-1.5 flex flex-wrap gap-1.5">
             {clusters.map((cluster) => (
               <label key={cluster.id} className={cn("inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-1 text-xs", chosenClusters.has(cluster.id) ? "border-primary/40 bg-primary/10" : "border-border/70 text-muted-foreground")}>
-                <input type="checkbox" className="h-3 w-3" checked={chosenClusters.has(cluster.id)} onChange={() => { const next = new Set(chosenClusters); if (next.has(cluster.id)) next.delete(cluster.id); else next.add(cluster.id); onChange({ ...value, clusters: [...next] }); }} />
+                <Checkbox className="h-3 w-3" checked={chosenClusters.has(cluster.id)} onChange={() => { const next = new Set(chosenClusters); if (next.has(cluster.id)) next.delete(cluster.id); else next.add(cluster.id); onChange({ ...value, clusters: [...next] }); }} />
                 {cluster.name || cluster.id}
               </label>
             ))}
           </div>
-          <input className={cn(field, "mt-1.5 w-full font-mono text-xs")} value={projects} onChange={(event) => { setProjects(event.target.value); onChange({ ...value, projects: splitList(event.target.value) }); }} placeholder={tx("项目（命名空间），逗号分隔，留空表示全部", "Projects (namespaces), comma-separated; empty means all")} />
+          <Input className={cn(field, "mt-1.5 w-full font-mono text-xs")} value={projects} onChange={(event) => { setProjects(event.target.value); onChange({ ...value, projects: splitList(event.target.value) }); }} placeholder={tx("项目（命名空间），逗号分隔，留空表示全部", "Projects (namespaces), comma-separated; empty means all")} />
         </div>
       )}
       <label className="block">
         <span className="font-medium">{tx("可用的工具", "Tools")}</span>
         <span className="block text-xs text-muted-foreground">{tx("工具名，用逗号或空格分隔；留空表示全部（例如只给 host_metrics, host_service_logs）。", "Tool names separated by commas or spaces; empty means all (e.g. host_metrics, host_service_logs).")}</span>
-        <input className={cn(field, "mt-1 w-full font-mono text-xs")} value={tools} onChange={(event) => { setTools(event.target.value); onChange({ ...value, tools: splitList(event.target.value) }); }} placeholder="host_metrics, host_service_logs" />
+        <Input className={cn(field, "mt-1 w-full font-mono text-xs")} value={tools} onChange={(event) => { setTools(event.target.value); onChange({ ...value, tools: splitList(event.target.value) }); }} placeholder="host_metrics, host_service_logs" />
       </label>
       <label className="block">
         <span className="font-medium">{tx("允许的来源地址", "Allowed addresses")}</span>
         <span className="block text-xs text-muted-foreground">{tx("IP 或网段（CIDR），留空表示不限制，例如 203.0.113.5, 10.0.0.0/8。", "IPs or CIDR ranges; empty means any, e.g. 203.0.113.5, 10.0.0.0/8.")}</span>
-        <input className={cn(field, "mt-1 w-full font-mono text-xs")} value={ips} onChange={(event) => { setIps(event.target.value); onChange({ ...value, allowedIps: splitList(event.target.value) }); }} placeholder="203.0.113.5, 10.0.0.0/8" />
+        <Input className={cn(field, "mt-1 w-full font-mono text-xs")} value={ips} onChange={(event) => { setIps(event.target.value); onChange({ ...value, allowedIps: splitList(event.target.value) }); }} placeholder="203.0.113.5, 10.0.0.0/8" />
       </label>
       <div className="flex flex-wrap items-center gap-4">
         <label className="flex items-center gap-2">
           <span className="font-medium">{tx("频率上限", "Rate limit")}</span>
-          <input type="number" min={1} max={1000} className={cn(field, "h-8 w-20")} value={value.ratePerMinute || ""} placeholder="60" onChange={(event) => onChange({ ...value, ratePerMinute: Number(event.target.value) || 0 })} />
+          <Input type="number" min={1} max={1000} className={cn(field, "h-8 w-20")} value={value.ratePerMinute || ""} placeholder="60" onChange={(event) => onChange({ ...value, ratePerMinute: Number(event.target.value) || 0 })} />
           <span className="text-xs text-muted-foreground">{tx("次/分钟", "per minute")}</span>
         </label>
         {operate && (
           <label className="flex items-center gap-2">
-            <input type="checkbox" checked={Boolean(value.approval)} onChange={(event) => onChange({ ...value, approval: event.target.checked })} />
+            <Checkbox checked={Boolean(value.approval)} onChange={(event) => onChange({ ...value, approval: event.target.checked })} />
             <span className="font-medium">{tx("修改需在面板批准", "Changes need approval in the panel")}</span>
           </label>
         )}
@@ -214,9 +218,9 @@ export function MCPApprovals() {
                     </span>
                   )}
                 </div>
-                <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded bg-muted/40 p-2 font-mono text-[11px]">{item.summary || JSON.stringify(item.arguments, null, 2)}</pre>
+                <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded bg-muted/40 p-2 font-mono text-micro">{item.summary || JSON.stringify(item.arguments, null, 2)}</pre>
                 {item.error && <p className="text-xs text-destructive">{item.error}</p>}
-                {item.status === "done" && item.result !== undefined && <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-words rounded bg-success/5 p-2 font-mono text-[11px] text-muted-foreground">{typeof item.result === "string" ? item.result : JSON.stringify(item.result, null, 2)}</pre>}
+                {item.status === "done" && item.result !== undefined && <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-words rounded bg-success/5 p-2 font-mono text-micro text-muted-foreground">{typeof item.result === "string" ? item.result : JSON.stringify(item.result, null, 2)}</pre>}
               </div>
             );
           })}
@@ -382,17 +386,17 @@ export function MCPAccessTokens({ onShowCalls }: { onShowCalls?: (token: { id: s
         )}
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2">
-            <input className={cn(field, "min-w-0 flex-1")} placeholder={tx("令牌名称，例如 cursor-笔记本", "Token name, e.g. cursor-laptop")} value={name} onChange={(event) => setName(event.target.value)} />
-            <select className={field} value={scope} onChange={(event) => setScope(event.target.value)}>
+            <Input className={cn(field, "min-w-0 flex-1")} placeholder={tx("令牌名称，例如 cursor-笔记本", "Token name, e.g. cursor-laptop")} value={name} onChange={(event) => setName(event.target.value)} />
+            <Select className={`w-auto ${field}`} value={scope} onChange={(event) => setScope(event.target.value)}>
               <option value="read">{tx("只读", "Read only")}</option>
               <option value="operate">{tx("可操作（L2）", "Operate (L2)")}</option>
-            </select>
-            <select className={field} value={days} onChange={(event) => setDays(event.target.value)}>
+            </Select>
+            <Select className={`w-auto ${field}`} value={days} onChange={(event) => setDays(event.target.value)}>
               <option value="30">{tx("30 天", "30 days")}</option>
               <option value="90">{tx("90 天", "90 days")}</option>
               <option value="365">{tx("1 年", "1 year")}</option>
               <option value="0">{tx("不过期", "No expiry")}</option>
-            </select>
+            </Select>
             <Button variant="outline" onClick={() => setAdvanced((value) => !value)}><SlidersHorizontal className="h-4 w-4" />{tx("限制", "Restrictions")}<ChevronDown className={cn("h-3.5 w-3.5 transition-transform", advanced && "rotate-180")} /></Button>
             <Button onClick={() => void create()} disabled={!name.trim()}><Plus className="h-4 w-4" />{tx("创建令牌", "Create token")}</Button>
           </div>
@@ -416,13 +420,13 @@ export function MCPAccessTokens({ onShowCalls }: { onShowCalls?: (token: { id: s
           <div className="flex flex-wrap items-center gap-1">
             <span className="mr-1 text-xs text-muted-foreground">{tx("客户端配置", "Client setup")}</span>
             {clients.map(([key, label]) => (
-              <button key={key} type="button" aria-pressed={client === key} onClick={() => setClient(key)} className={cn("rounded-md px-2 py-1 text-xs transition-colors", client === key ? "bg-primary/10 font-medium text-primary" : "text-muted-foreground hover:bg-muted")}>{label}</button>
+              <PlainButton key={key} type="button" aria-pressed={client === key} onClick={() => setClient(key)} className={cn("rounded-md px-2 py-1 text-xs transition-colors", client === key ? "bg-primary/10 font-medium text-primary" : "text-muted-foreground hover:bg-muted")}>{label}</PlainButton>
             ))}
             <Button size="sm" variant="ghost" className="ml-auto h-7 px-2 text-xs" onClick={() => void copy(config.text, "config")}>{copied === "config" ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}{tx("复制", "Copy")}</Button>
           </div>
-          {config.where && <p className="text-[11px] text-muted-foreground">{tx("写入 {file}", "Goes in {file}", { file: config.where })}</p>}
-          <pre className="max-h-56 overflow-auto rounded bg-muted/40 p-2 font-mono text-[11px] leading-5">{config.text}</pre>
-          {!secret && <p className="text-[11px] text-muted-foreground">{tx("创建令牌后，这里会自动填入令牌。", "The token is filled in here once you create one.")}</p>}
+          {config.where && <p className="text-micro text-muted-foreground">{tx("写入 {file}", "Goes in {file}", { file: config.where })}</p>}
+          <pre className="max-h-56 overflow-auto rounded bg-muted/40 p-2 font-mono text-micro leading-5">{config.text}</pre>
+          {!secret && <p className="text-micro text-muted-foreground">{tx("创建令牌后，这里会自动填入令牌。", "The token is filled in here once you create one.")}</p>}
         </div>
         <div className="divide-y rounded-lg border">
           {tokens.loading && !tokens.data ? <div className="p-3"><Loader2 className="h-4 w-4 animate-spin" /></div> : null}
@@ -437,7 +441,7 @@ export function MCPAccessTokens({ onShowCalls }: { onShowCalls?: (token: { id: s
                   <Badge variant={token.scope === "operate" ? "warning" : "secondary"}>{token.scope === "operate" ? tx("可操作", "Operate") : tx("只读", "Read")}</Badge>
                   {left !== null && left <= 0 && <Badge variant="danger">{tx("已过期", "Expired")}</Badge>}
                   {left !== null && left > 0 && left <= 7 && <Badge variant="warning">{tx("{n} 天后到期", "Expires in {n} days", { n: left })}</Badge>}
-                  {policyBadges(token, tx).map((badge) => <span key={badge} className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">{badge}</span>)}
+                  {policyBadges(token, tx).map((badge) => <span key={badge} className="rounded-full bg-muted px-2 py-0.5 text-micro text-muted-foreground">{badge}</span>)}
                   <code className="font-mono text-xs text-muted-foreground">{token.prefix}…</code>
                   <span className="ml-auto flex gap-1">
                     <Button size="sm" variant="ghost" onClick={() => onShowCalls?.({ id: token.id, name: token.name })}><History className="h-3.5 w-3.5" />{tx("调用记录", "Calls")}</Button>
@@ -532,20 +536,20 @@ export function MCPExternalServers() {
         {draft && (
           <div className="space-y-2 rounded-xl border p-3">
             <div className="flex flex-wrap gap-2">
-              <input className={cn(field, "w-40")} placeholder={tx("名称", "Name")} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
-              <input className={cn(field, "min-w-0 flex-1")} placeholder="https://example.com/mcp" value={draft.url} onChange={(event) => setDraft({ ...draft, url: event.target.value })} />
+              <Input className={`w-auto ${cn(field, "w-40")}`} placeholder={tx("名称", "Name")} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
+              <Input className={cn(field, "min-w-0 flex-1")} placeholder="https://example.com/mcp" value={draft.url} onChange={(event) => setDraft({ ...draft, url: event.target.value })} />
             </div>
             {draft.headers.map((header, index) => (
               <div key={index} className="flex gap-2">
-                <input className={cn(field, "w-44")} placeholder={tx("请求头", "Header")} value={header.name} onChange={(event) => setDraft({ ...draft, headers: draft.headers.map((item, other) => (other === index ? { ...item, name: event.target.value } : item)) })} />
-                <input type="password" autoComplete="off" className={cn(field, "min-w-0 flex-1")} placeholder={header.stored ? tx("已保存（留空不修改）", "Saved (leave blank to keep)") : tx("值，例如 Bearer xxx", "Value, e.g. Bearer xxx")} value={header.value} onChange={(event) => setDraft({ ...draft, headers: draft.headers.map((item, other) => (other === index ? { ...item, value: event.target.value } : item)) })} />
+                <Input className={`w-auto ${cn(field, "w-44")}`} placeholder={tx("请求头", "Header")} value={header.name} onChange={(event) => setDraft({ ...draft, headers: draft.headers.map((item, other) => (other === index ? { ...item, name: event.target.value } : item)) })} />
+                <Input type="password" autoComplete="off" className={cn(field, "min-w-0 flex-1")} placeholder={header.stored ? tx("已保存（留空不修改）", "Saved (leave blank to keep)") : tx("值，例如 Bearer xxx", "Value, e.g. Bearer xxx")} value={header.value} onChange={(event) => setDraft({ ...draft, headers: draft.headers.map((item, other) => (other === index ? { ...item, value: event.target.value } : item)) })} />
                 <Button size="icon" variant="ghost" className="h-9 w-9" onClick={() => setDraft({ ...draft, headers: draft.headers.filter((_, other) => other !== index) })} aria-label={tx("移除", "Remove")}><Trash2 className="h-3.5 w-3.5" /></Button>
               </div>
             ))}
             <div className="flex flex-wrap items-center gap-4 text-sm">
               <Button size="sm" variant="ghost" onClick={() => setDraft({ ...draft, headers: [...draft.headers, { name: "", value: "", stored: false }] })}><Plus className="h-3.5 w-3.5" />{tx("请求头", "Header")}</Button>
-              <label className="flex items-center gap-1.5"><input type="checkbox" checked={draft.enabled} onChange={(event) => setDraft({ ...draft, enabled: event.target.checked })} />{tx("启用", "Enabled")}</label>
-              <label className="flex items-center gap-1.5"><input type="checkbox" checked={draft.allowChanges} onChange={(event) => setDraft({ ...draft, allowChanges: event.target.checked })} />{tx("允许非只读工具（需确认）", "Allow non-read-only tools (with approval)")}</label>
+              <label className="flex items-center gap-1.5"><Checkbox checked={draft.enabled} onChange={(event) => setDraft({ ...draft, enabled: event.target.checked })} />{tx("启用", "Enabled")}</label>
+              <label className="flex items-center gap-1.5"><Checkbox checked={draft.allowChanges} onChange={(event) => setDraft({ ...draft, allowChanges: event.target.checked })} />{tx("允许非只读工具（需确认）", "Allow non-read-only tools (with approval)")}</label>
               <span className="ml-auto flex gap-2">
                 <Button size="sm" variant="outline" onClick={() => setDraft(null)}>{tx("取消", "Cancel")}</Button>
                 <Button size="sm" onClick={() => void save()} disabled={busy === "save" || !draft.name.trim() || !draft.url.trim()}>{busy === "save" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}{tx("保存并测试", "Save and test")}</Button>

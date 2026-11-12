@@ -7,6 +7,8 @@ import { useNativeEvent, useNativeState } from "@/desktop/native";
 import { ResizeGrips, WindowControls, dragHandlers } from "@/desktop/window-controls";
 import { AuthLayout, PanelIdentityDialog, PanelMark, panelTitle } from "@/desktop/panel-identity";
 import { CertificatePrompt } from "@/desktop/panel-address";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
 
 /** The bar of a window that has no workspace yet: sign-in and connect. */
 export function PlainTitleBar({ title }: { title: string }) {
@@ -33,7 +35,7 @@ export function PanelList({ children }: { children?: ReactNode }) {
         <li key={panel.id} className="flex items-center gap-3 px-3 py-2">
           <PanelMark icon={panel.icon} size={28} />
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[13px] font-medium">{panelTitle(panel)}{panel.current && <span className="ml-2 rounded bg-accent px-1.5 py-0.5 text-[11px] font-normal text-accent-foreground">{tx("当前", "Current")}</span>}</p>
+            <p className="truncate text-body-sm font-medium">{panelTitle(panel)}{panel.current && <span className="ml-2 rounded bg-accent px-1.5 py-0.5 text-micro font-normal text-accent-foreground">{tx("当前", "Current")}</span>}</p>
             {panel.name && <p className="truncate text-xs text-muted-foreground">{panel.url}</p>}
           </div>
           {!panel.current && <Button type="button" size="sm" variant="ghost" onClick={() => desktopPost({ t: "switchPanel", id: panel.id })}>{tx("切换", "Switch")}</Button>}
@@ -83,20 +85,20 @@ export function ConnectView() {
       <AuthLayout>
         <form className="dt-card" onSubmit={submit}>
           <h1 className="text-lg font-semibold tracking-tight">{tx("连接面板", "Connect to a panel")}</h1>
-          <p className="mt-1 text-[13px] text-muted-foreground">{tx("输入服务器面板的地址，之后在这里登录和管理你的服务器。", "Enter your Server Panel's address. You sign in and manage your servers from here.")}</p>
+          <p className="mt-1 text-body-sm text-muted-foreground">{tx("输入服务器面板的地址，之后在这里登录和管理你的服务器。", "Enter your Server Panel's address. You sign in and manage your servers from here.")}</p>
           {panels.length > 0 && <div className="mt-4 max-h-44 overflow-y-auto"><PanelList /></div>}
           <label className="dt-field mt-5">
             <span>{tx("面板地址", "Panel address")}</span>
-            <input ref={input} value={address} spellCheck={false} autoCapitalize="none" placeholder="1.2.3.4:8080" onChange={(event) => { setAddress(event.target.value); setResult(null); }} />
+            <Input className="w-auto" ref={input} value={address} spellCheck={false} autoCapitalize="none" placeholder="1.2.3.4:8080" onChange={(event) => { setAddress(event.target.value); setResult(null); }} />
           </label>
           <label className="dt-field mt-3">
             <span>{tx("名称（可选）", "Name (optional)")}</span>
-            <input value={name} placeholder={tx("例如：家里的服务器", "For example: home servers")} onChange={(event) => setName(event.target.value)} />
+            <Input className="w-auto" value={name} placeholder={tx("例如：家里的服务器", "For example: home servers")} onChange={(event) => setName(event.target.value)} />
           </label>
           {message && <p role="alert" className="dt-form-error mt-3">{message}</p>}
-          {result && !result.ok && result.code === "notPanel" && <button type="button" className="dt-link mt-2" onClick={() => connect({ force: true })}>{tx("仍然连接", "Connect anyway")}</button>}
+          {result && !result.ok && result.code === "notPanel" && <PlainButton type="button" className="dt-link mt-2" onClick={() => connect({ force: true })}>{tx("仍然连接", "Connect anyway")}</PlainButton>}
           {result?.code === "certificate" && <CertificatePrompt fingerprint={result.fingerprint} onTrust={(pin) => connect({ url: result.url, pin })} />}
-          {result?.plain && <button type="button" className="dt-link mt-2" onClick={() => connect({ url: result.plain })}>{tx("改用未加密的 {url}", "Use unencrypted {url} instead", { url: result.plain })}</button>}
+          {result?.plain && <PlainButton type="button" className="dt-link mt-2" onClick={() => connect({ url: result.plain })}>{tx("改用未加密的 {url}", "Use unencrypted {url} instead", { url: result.plain })}</PlainButton>}
           <div className="mt-5 flex justify-end gap-2">
             {panels.length > 0 && <Button type="button" variant="ghost" onClick={() => desktopPost({ t: "cancelConnect" })}>{tx("返回", "Back")}</Button>}
             <Button type="submit" disabled={busy || !address.trim()}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{busy ? tx("正在连接…", "Connecting…") : tx("连接", "Connect")}</Button>

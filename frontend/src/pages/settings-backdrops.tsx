@@ -4,6 +4,8 @@ import { useToast } from "@/components/ui/toast";
 import { useI18n } from "@/i18n";
 import { backdropKinds, backdropPhotos, backdrops, photosFor, photoURL, setPhotos, type BackdropKind, type BackdropName, type Preferences, type ThemeSet } from "@/lib/preferences";
 import { useTheme } from "@/themes/theme-provider";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
 
 type Patch = (patch: Partial<Preferences>) => void;
 type Uploaded = { id: string; url: string };
@@ -93,10 +95,10 @@ function PhotoPicker({ prefs, update }: { prefs: Preferences; update: Patch }) {
     const selected = current === value || (!current && value === "");
     return (
       <div key={value || "own"} className="group relative">
-        <button type="button" role="radio" aria-checked={selected} title={label} onClick={() => update({ [key]: value })} className={`block w-full overflow-hidden rounded-lg border text-left transition-shadow ${selected ? "border-primary ring-2 ring-primary/40" : "hover:shadow-elev2"}`}>
+        <PlainButton type="button" role="radio" aria-checked={selected} title={label} onClick={() => update({ [key]: value })} className={`block w-full overflow-hidden rounded-lg border text-left transition-shadow ${selected ? "border-primary ring-2 ring-primary/40" : "hover:shadow-elev2"}`}>
           <img src={url} alt="" loading="lazy" className="aspect-[16/10] w-full object-cover" />
           <span className="flex items-center gap-1 truncate px-2 py-1 text-xs">{label}{selected && <CheckCircle2 className="h-3 w-3 shrink-0 text-primary" />}</span>
-        </button>
+        </PlainButton>
         {extra}
       </div>
     );
@@ -112,9 +114,9 @@ function PhotoPicker({ prefs, update }: { prefs: Preferences; update: Patch }) {
         </div>
         <div role="radiogroup" aria-label={tx("为哪种模式选择", "Choose for")} className="flex gap-1 rounded-lg bg-muted p-1 text-xs">
           {(["light", "dark"] as const).map((value) => (
-            <button key={value} type="button" role="radio" aria-checked={mode === value} onClick={() => setMode(value)} className={`flex items-center gap-1 rounded-md px-2.5 py-1 font-medium ${mode === value ? "bg-card shadow-elev1" : "text-muted-foreground"}`}>
+            <PlainButton key={value} type="button" role="radio" aria-checked={mode === value} onClick={() => setMode(value)} className={`flex items-center gap-1 rounded-md px-2.5 py-1 font-medium ${mode === value ? "bg-card shadow-elev1" : "text-muted-foreground"}`}>
               {value === "light" ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}{value === "light" ? tx("浅色模式", "Light mode") : tx("深色模式", "Dark mode")}
-            </button>
+            </PlainButton>
           ))}
         </div>
       </div>
@@ -126,15 +128,15 @@ function PhotoPicker({ prefs, update }: { prefs: Preferences; update: Patch }) {
         <div>
           <div className="mb-1.5 flex items-center justify-between">
             <p className="text-xs font-medium">{tx("我上传的", "My uploads")}</p>
-            <input ref={input} type="file" accept="image/jpeg,image/png,image/webp,image/avif" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (file) void upload(file); }} />
-            <button type="button" disabled={busy} onClick={() => input.current?.click()} className="flex items-center gap-1 text-xs font-medium text-primary hover:underline disabled:opacity-50">
+            <Input ref={input} type="file" accept="image/jpeg,image/png,image/webp,image/avif" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (file) void upload(file); }} />
+            <PlainButton type="button" disabled={busy} onClick={() => input.current?.click()} className="flex items-center gap-1 text-xs font-medium text-primary hover:underline disabled:opacity-50">
               {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ImagePlus className="h-3.5 w-3.5" />}{tx("上传照片", "Upload a photo")}
-            </button>
+            </PlainButton>
           </div>
           {uploaded.length ? (
             <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 xl:grid-cols-6">
               {uploaded.map((item) => tile(`custom-${item.id}`, item.url, tx("我的照片", "My photo"), (
-                <button type="button" aria-label={tx("删除这张照片", "Remove this photo")} onClick={() => void remove(item.id)} className="absolute right-1 top-1 hidden rounded-md bg-background/90 p-1 text-destructive shadow group-hover:block focus:block"><Trash2 className="h-3.5 w-3.5" /></button>
+                <PlainButton type="button" aria-label={tx("删除这张照片", "Remove this photo")} onClick={() => void remove(item.id)} className="absolute right-1 top-1 hidden rounded-md bg-background/90 p-1 text-destructive shadow group-hover:block focus:block"><Trash2 className="h-3.5 w-3.5" /></PlainButton>
               )))}
             </div>
           ) : (
@@ -153,7 +155,7 @@ function PhotoPicker({ prefs, update }: { prefs: Preferences; update: Patch }) {
             </div>
           );
         }))}
-        <p className="text-[11px] text-muted-foreground">{tx("照片来自 Unsplash，按 Unsplash 许可免费使用。", "Photos from Unsplash, used under the Unsplash License.")}</p>
+        <p className="text-micro text-muted-foreground">{tx("照片来自 Unsplash，按 Unsplash 许可免费使用。", "Photos from Unsplash, used under the Unsplash License.")}</p>
       </div>
     </div>
   );
@@ -170,13 +172,13 @@ export function BackdropGallery({ prefs, update }: { prefs: Preferences; update:
     const set = name && backdrops[name].kind === "style" ? (name as ThemeSet) : null;
     const photos = set ? photosFor({ backdrop: set, photo: value === set ? prefs.photo : "", photoDark: value === set ? prefs.photoDark : "" }) : null;
     return (
-      <button key={name || "none"} type="button" role="radio" aria-checked={value === name} onClick={() => update({ backdrop: name })} className={`overflow-hidden rounded-xl border text-left transition-shadow ${value === name ? "border-primary ring-2 ring-primary/30" : "hover:shadow-elev2"}`}>
+      <PlainButton key={name || "none"} type="button" role="radio" aria-checked={value === name} onClick={() => update({ backdrop: name })} className={`overflow-hidden rounded-xl border text-left transition-shadow ${value === name ? "border-primary ring-2 ring-primary/30" : "hover:shadow-elev2"}`}>
         <BackdropSample name={name} photo={photos ? photos[theme === "dark" ? 1 : 0] : undefined} tall={!!set} />
         <span className="block border-t px-3 py-1.5">
           <span className="flex items-center gap-1.5 text-sm font-medium">{text}{value === name && <CheckCircle2 className="h-3.5 w-3.5 text-primary" />}</span>
           {description && <span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">{description}</span>}
         </span>
-      </button>
+      </PlainButton>
     );
   };
   const kinds = Object.keys(backdropKinds) as BackdropKind[];

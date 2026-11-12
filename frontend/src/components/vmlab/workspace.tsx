@@ -7,6 +7,8 @@ import { MenuItem, MenuSeparator, Popover } from "@/components/ui/popover";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
 
 // The VM lab's shared layout: a list of machines on the left and the chosen
 // machine on the right. The lab on this computer, the panel server's KVM lab
@@ -153,7 +155,7 @@ function MiniBar({ value, label }: { value: number; label: string }) {
   const level = value >= 90 ? "bg-destructive" : value >= 75 ? "bg-warning" : "bg-primary";
   return (
     <span className="flex min-w-0 flex-1 items-center gap-1" title={`${label} ${Math.round(value)}%`}>
-      <span className="w-6 shrink-0 text-[10px] text-muted-foreground">{label}</span>
+      <span className="w-6 shrink-0 text-micro text-muted-foreground">{label}</span>
       <span className="h-1 flex-1 rounded-full bg-muted"><span className={cn("block h-1 rounded-full", level)} style={{ width: `${Math.max(2, Math.min(100, value))}%` }} /></span>
     </span>
   );
@@ -168,20 +170,20 @@ function Row({ row, selected, checked, selecting, onSelect, onCheck, onMenu }: {
     <div role="option" aria-selected={selected} tabIndex={-1}
       onClick={onSelect} onContextMenu={(event) => { event.preventDefault(); onMenu(event.clientX, event.clientY); }}
       className={cn("group flex cursor-pointer items-start gap-2 rounded-lg px-2 py-1.5 text-sm transition-colors", selected ? "bg-primary/10" : "hover:bg-muted")}>
-      <button type="button" aria-label={checked ? tx("取消选择", "Unselect") : tx("选择", "Select")}
+      <PlainButton type="button" aria-label={checked ? tx("取消选择", "Unselect") : tx("选择", "Select")}
         className={cn("mt-0.5 shrink-0 text-muted-foreground hover:text-foreground", !selecting && !checked && "opacity-0 group-hover:opacity-100 max-md:opacity-100")}
         onClick={(event) => { event.stopPropagation(); onCheck(); }}>
         {checked ? <CheckSquare className="h-4 w-4 text-primary" /> : <Square className="h-4 w-4" />}
-      </button>
+      </PlainButton>
       <span className="status-dot mt-1.5" data-status={dot[row.status]} />
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-1.5">
           <span className="truncate font-medium">{row.name}</span>
           {row.busy && <Loader2 className="h-3 w-3 shrink-0 animate-spin text-muted-foreground" />}
           {row.attention && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-warning" title={row.attention} />}
-          <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">{row.statusText}</span>
+          <span className="ml-auto shrink-0 text-micro text-muted-foreground">{row.statusText}</span>
         </span>
-        {(row.subtitle || row.address) && <span className="num block truncate text-[11px] text-muted-foreground">{[row.address, row.subtitle].filter(Boolean).join(" · ")}</span>}
+        {(row.subtitle || row.address) && <span className="num block truncate text-micro text-muted-foreground">{[row.address, row.subtitle].filter(Boolean).join(" · ")}</span>}
         {row.status === "running" && (row.cpu !== undefined || row.memory !== undefined) && (
           <span className="mt-1 flex gap-2">
             {row.cpu !== undefined && <MiniBar value={row.cpu} label="CPU" />}
@@ -237,15 +239,15 @@ function MachineList({ rows, selectedId, onSelect, rowActions, batchActions, hea
       {header}
       <label className="relative block">
         <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-        <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tx("搜索名称、分组、地址", "Search name, group, address")}
+        <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tx("搜索名称、分组、地址", "Search name, group, address")}
           onKeyDown={(event) => { if (event.key === "ArrowDown") { event.preventDefault(); move(1); } else if (event.key === "ArrowUp") { event.preventDefault(); move(-1); } }}
           className="h-9 w-full rounded-lg border border-input bg-background pl-8 pr-2 text-sm" />
       </label>
       {live.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/5 p-2 text-xs">
           <span className="font-medium">{tx("已选 {n} 台", "{n} selected", { n: live.length })}</span>
-          <button type="button" className="text-primary hover:underline" onClick={() => setChecked(filtered.map((row) => row.id))}>{tx("全选", "All")}</button>
-          <button type="button" className="ml-auto text-muted-foreground hover:text-foreground" aria-label={tx("取消选择", "Clear selection")} onClick={() => setChecked([])}><X className="h-3.5 w-3.5" /></button>
+          <PlainButton type="button" className="text-primary hover:underline" onClick={() => setChecked(filtered.map((row) => row.id))}>{tx("全选", "All")}</PlainButton>
+          <PlainButton type="button" className="ml-auto text-muted-foreground hover:text-foreground" aria-label={tx("取消选择", "Clear selection")} onClick={() => setChecked([])}><X className="h-3.5 w-3.5" /></PlainButton>
           <span className="flex w-full flex-wrap gap-1">
             {batch.map((action) => (
               <Button key={action.key} size="sm" variant={action.tone === "danger" ? "destructive" : "outline"} className="h-7 px-2 text-xs" disabled={action.disabled} title={action.hint}
@@ -258,10 +260,10 @@ function MachineList({ rows, selectedId, onSelect, rowActions, batchActions, hea
         {groups.map(([group, items]) => (
           <div key={group || "-"}>
             {showGroups && (
-              <button type="button" className="flex w-full items-center gap-1 px-1 pb-0.5 pt-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground hover:text-foreground" onClick={() => toggleGroup(group)}>
+              <PlainButton type="button" className="flex w-full items-center gap-1 px-1 pb-0.5 pt-2 text-micro font-medium uppercase tracking-wide text-muted-foreground hover:text-foreground" onClick={() => toggleGroup(group)}>
                 {collapsed.includes(group) && !query ? <ChevronRight className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
                 {group || tx("未分组", "Ungrouped")}<span className="num ml-1 font-normal">{items.length}</span>
-              </button>
+              </PlainButton>
             )}
             {!(collapsed.includes(group) && !query) && items.map((row) => (
               <Row key={row.id} row={row} selected={row.id === selectedId} checked={live.includes(row.id)} selecting={live.length > 0}

@@ -12,6 +12,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { daysLeft, type SiteCert } from "@/pages/website-ssl";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 
 /* DNS accounts for DNS-01 validation, every certificate across hosts by
    expiry, and copying one certificate to other sites. */
@@ -108,11 +110,11 @@ export function DnsAccountsDialog({ open, onOpenChange, onChanged }: { open: boo
         <div className="space-y-2 rounded-xl border p-3">
           <p className="text-sm font-medium">{tx("添加账号", "Add an account")}</p>
           <div className="grid gap-2 sm:grid-cols-2">
-            <input className={field} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder={tx("名称，例如：阿里云主账号", "Name, e.g. Main Alibaba Cloud")} />
-            <select className={field} value={draft.kind} onChange={(event) => setDraft({ ...draft, kind: event.target.value })}>{DNS_KINDS.map((item) => <option key={item.kind} value={item.kind}>{tx(item.zh, item.en)}</option>)}</select>
-            {cloudflare ? <input className={cn(field, "font-mono sm:col-span-2")} type="password" autoComplete="off" value={draft.token} onChange={(event) => setDraft({ ...draft, token: event.target.value })} placeholder={tx("API Token（需要 Zone:Read 和 DNS:Edit 权限）", "API token (Zone:Read and DNS:Edit)")} /> : <>
-              <input className={cn(field, "font-mono")} autoComplete="off" value={draft.id} onChange={(event) => setDraft({ ...draft, id: event.target.value })} placeholder={draft.kind === "tencent" ? "SecretId" : "AccessKey ID"} />
-              <input className={cn(field, "font-mono")} type="password" autoComplete="off" value={draft.secret} onChange={(event) => setDraft({ ...draft, secret: event.target.value })} placeholder={draft.kind === "tencent" ? "SecretKey" : "AccessKey Secret"} />
+            <Input className={`w-auto ${field}`} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder={tx("名称，例如：阿里云主账号", "Name, e.g. Main Alibaba Cloud")} />
+            <Select className={`w-auto ${field}`} value={draft.kind} onChange={(event) => setDraft({ ...draft, kind: event.target.value })}>{DNS_KINDS.map((item) => <option key={item.kind} value={item.kind}>{tx(item.zh, item.en)}</option>)}</Select>
+            {cloudflare ? <Input className={cn(field, "font-mono sm:col-span-2")} type="password" autoComplete="off" value={draft.token} onChange={(event) => setDraft({ ...draft, token: event.target.value })} placeholder={tx("API Token（需要 Zone:Read 和 DNS:Edit 权限）", "API token (Zone:Read and DNS:Edit)")} /> : <>
+              <Input className={`w-auto ${cn(field, "font-mono")}`} autoComplete="off" value={draft.id} onChange={(event) => setDraft({ ...draft, id: event.target.value })} placeholder={draft.kind === "tencent" ? "SecretId" : "AccessKey ID"} />
+              <Input className={`w-auto ${cn(field, "font-mono")}`} type="password" autoComplete="off" value={draft.secret} onChange={(event) => setDraft({ ...draft, secret: event.target.value })} placeholder={draft.kind === "tencent" ? "SecretKey" : "AccessKey Secret"} />
             </>}
           </div>
           <div className="flex items-center justify-between gap-2">
@@ -161,8 +163,8 @@ export function CopyCertDialog({ cert, open, onOpenChange, onDone }: { cert: Sit
         <div className="space-y-1.5">
           {rows.map((row, index) => (
             <div key={index} className="flex items-center gap-2">
-              <select className={cn(field, "w-48")} value={row.hostId || hostList[0]?.id || ""} onChange={(event) => setRow(index, { hostId: event.target.value })} aria-label={tx("主机", "Host")}>{hostList.map((host) => <option key={host.id} value={host.id}>{host.name}</option>)}</select>
-              <input className={cn(field, "font-mono")} value={row.domain} onChange={(event) => setRow(index, { domain: event.target.value })} placeholder="app.example.com" aria-label={tx("网站域名", "Site domain")} />
+              <Select className={`w-auto ${cn(field, "w-48")}`} value={row.hostId || hostList[0]?.id || ""} onChange={(event) => setRow(index, { hostId: event.target.value })} aria-label={tx("主机", "Host")}>{hostList.map((host) => <option key={host.id} value={host.id}>{host.name}</option>)}</Select>
+              <Input className={`w-auto ${cn(field, "font-mono")}`} value={row.domain} onChange={(event) => setRow(index, { domain: event.target.value })} placeholder="app.example.com" aria-label={tx("网站域名", "Site domain")} />
               <Button size="sm" variant="ghost" onClick={() => setRows((current) => current.filter((_, i) => i !== index))} disabled={rows.length === 1} aria-label={tx("删除", "Delete")}><Trash2 className="h-4 w-4" /></Button>
             </div>
           ))}

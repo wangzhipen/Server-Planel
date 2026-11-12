@@ -12,6 +12,8 @@ import { cn } from "@/lib/utils";
 import type { K8sCluster } from "./k8s-format";
 import { TaskView } from "./k8s-storage-ops";
 import { guessHost } from "./k8s-upgrade";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 
 const input = "h-8 w-full rounded-md border bg-background px-2 text-xs outline-none focus:ring-2 focus:ring-ring";
 
@@ -121,10 +123,10 @@ export function ClusterHA({ cluster }: { cluster: K8sCluster }) {
 
   const hostName = (id: string) => hosts.find((host) => host.id === id)?.name || id.slice(0, 8);
   const select = (value: string, onChange: (value: string) => void, label: string) => (
-    <select className={input} value={value} onChange={(event) => onChange(event.target.value)} aria-label={label}>
+    <Select className={`w-auto ${input}`} value={value} onChange={(event) => onChange(event.target.value)} aria-label={label}>
       <option value="">{label}</option>
       {others.map((host) => <option key={host.id} value={host.id}>{host.name} · {host.address}</option>)}
-    </select>
+    </Select>
   );
 
   return (
@@ -144,11 +146,11 @@ export function ClusterHA({ cluster }: { cluster: K8sCluster }) {
           <p>{localize("当前是单台服务器（数据存储：{store}）。启用后改用内置 etcd，至少再加入 2 台控制节点（共 3 台）才能在关掉一台时不中断。", "One server now (datastore: {store}). Enabling moves it to embedded etcd; add at least 2 more servers (3 in all) to survive one being off.", { store: data.datastore || "?" })}</p>
           <label className="block space-y-1">
             <span>{localize("虚拟 IP（与节点同网段、没有被使用的地址）", "Virtual IP (an unused address on the nodes' network)")}</span>
-            <input className={cn(input, "font-mono")} value={vip} onChange={(event) => setVip(event.target.value)} placeholder="10.88.0.100" />
+            <Input className={`w-auto ${cn(input, "font-mono")}`} value={vip} onChange={(event) => setVip(event.target.value)} placeholder="10.88.0.100" />
           </label>
           <label className="block space-y-1">
             <span>{localize("网卡（留空则按虚拟 IP 的路由自动选择）", "Interface (empty: chosen by the route to the virtual IP)")}</span>
-            <input className={cn(input, "font-mono")} value={iface} onChange={(event) => setIface(event.target.value)} placeholder="eth1" />
+            <Input className={`w-auto ${cn(input, "font-mono")}`} value={iface} onChange={(event) => setIface(event.target.value)} placeholder="eth1" />
           </label>
           <p className="font-medium">{localize("再加入的控制节点（2 台，可稍后在「节点」里加）", "More servers (2; can also be added later under Nodes)")}</p>
           {servers.map((value, index) => <div key={`s${index}`}>{select(value, (next) => setServers((current) => current.map((item, at) => (at === index ? next : item))), localize("第 {n} 台控制节点", "Server {n}", { n: index + 2 }))}</div>)}
@@ -204,8 +206,8 @@ export function ClusterHA({ cluster }: { cluster: K8sCluster }) {
               </ul>
             )}
             <div className="grid grid-cols-[1fr_5rem_auto] items-center gap-2 pt-1">
-              <input className={cn(input, "font-mono")} value={cron} onChange={(event) => setCron(event.target.value)} placeholder={data.cron || "0 */6 * * *"} aria-label={localize("快照计划（cron）", "Schedule (cron)")} />
-              <input className={input} type="number" min={1} max={100} value={retention} onChange={(event) => setRetention(event.target.value)} placeholder={String(data.retention || 12)} aria-label={localize("保留份数", "Keep")} />
+              <Input className={`w-auto ${cn(input, "font-mono")}`} value={cron} onChange={(event) => setCron(event.target.value)} placeholder={data.cron || "0 */6 * * *"} aria-label={localize("快照计划（cron）", "Schedule (cron)")} />
+              <Input className={`w-auto ${input}`} type="number" min={1} max={100} value={retention} onChange={(event) => setRetention(event.target.value)} placeholder={String(data.retention || 12)} aria-label={localize("保留份数", "Keep")} />
               <Button size="sm" variant="outline" className="h-8" disabled={busy || (!cron.trim() && !retention)} onClick={() => void schedule()}>{localize("修改计划", "Change")}</Button>
             </div>
           </div>
@@ -268,10 +270,10 @@ export function ClusterTuning({ cluster }: { cluster: K8sCluster }) {
             {data.nodes.map((node) => (
               <div key={node.name} className="grid grid-cols-[minmax(0,9rem)_1fr] items-center gap-2">
                 <span className="truncate">{node.name} <span className="text-muted-foreground">· {node.maxPods || "?"}</span></span>
-                <select className={input} value={hostFor(node)} onChange={(event) => setMapping((current) => ({ ...current, [node.name]: event.target.value }))}>
+                <Select className={`w-auto ${input}`} value={hostFor(node)} onChange={(event) => setMapping((current) => ({ ...current, [node.name]: event.target.value }))}>
                   <option value="">{localize("不调整这个节点", "Leave it as is")}</option>
                   {hosts.map((host) => <option key={host.id} value={host.id}>{host.name} · {host.address}</option>)}
-                </select>
+                </Select>
               </div>
             ))}
           </div>
@@ -326,10 +328,10 @@ export function ClusterTeardown({ cluster }: { cluster: K8sCluster }) {
           {workers.map((node) => (
             <div key={node.name} className="grid grid-cols-[minmax(0,8rem)_1fr] items-center gap-2">
               <span className="truncate">{node.name}</span>
-              <select className={input} value={hostFor(node)} onChange={(event) => setMapping((current) => ({ ...current, [node.name]: event.target.value }))}>
+              <Select className={`w-auto ${input}`} value={hostFor(node)} onChange={(event) => setMapping((current) => ({ ...current, [node.name]: event.target.value }))}>
                 <option value="">{localize("不卸载（自行处理）", "Leave it (handle it yourself)")}</option>
                 {candidates.map((host) => <option key={host.id} value={host.id}>{host.name} · {host.address}</option>)}
-              </select>
+              </Select>
             </div>
           ))}
           <Button size="sm" variant="outline" className="border-destructive/40 text-destructive" disabled={busy || Boolean(taskId)} onClick={() => void teardown()}>{localize("拆除集群", "Tear down")}</Button>

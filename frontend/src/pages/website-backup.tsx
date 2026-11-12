@@ -11,6 +11,8 @@ import { useConfirm } from "@/components/confirm-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 
 /** The backup-center source for one site's root folder. */
 function siteSource(hostId: string, domain: string, root: string, label: string): V8BackupSource {
@@ -159,12 +161,12 @@ export function SiteBackupDialog({ hostId, domain, root, open, onOpenChange }: {
               {policy ? <Badge variant={policy.enabled ? "success" : "secondary"}>{policy.enabled ? tx("已开启", "On") : tx("已停用", "Off")}</Badge> : <Badge variant="secondary">{tx("未开启", "Off")}</Badge>}
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <select value={schedule} onChange={(event) => setSchedule(event.target.value as "daily" | "weekly")} className="h-9 rounded-lg border bg-background px-3">
+              <Select value={schedule} onChange={(event) => setSchedule(event.target.value as "daily" | "weekly")} className="w-auto h-9 rounded-lg border bg-background px-3">
                 <option value="daily">{tx("每天", "Daily")}</option>
                 <option value="weekly">{tx("每周", "Weekly")}</option>
-              </select>
+              </Select>
               <span>{tx("保留最近", "Keep the last")}</span>
-              <input type="number" min={1} max={365} value={keep} onChange={(event) => setKeep(Math.max(1, Math.min(365, Number(event.target.value) || 1)))} className="h-9 w-20 rounded-lg border bg-background px-3" />
+              <Input type="number" min={1} max={365} value={keep} onChange={(event) => setKeep(Math.max(1, Math.min(365, Number(event.target.value) || 1)))} className="h-9 w-20 rounded-lg border bg-background px-3" />
               <span>{tx("份", "copies")}</span>
               <div className="ml-auto flex gap-2">
                 {policy && <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => void saveSchedule(false)} disabled={Boolean(busy)}>{tx("停止", "Stop")}</Button>}

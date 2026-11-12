@@ -2,6 +2,7 @@ import { useEffect, useRef, type HTMLAttributes, type MouseEvent as ReactMouseEv
 import { desktopPost } from "@/lib/desktop";
 import { useI18n } from "@/i18n";
 import { useNativeState } from "@/desktop/native";
+import { PlainButton } from "@/components/ui/plain-button";
 
 /** Mouse handling that makes an element behave as the window's title bar. */
 export function dragHandlers(): Pick<HTMLAttributes<HTMLElement>, "onMouseDown" | "onContextMenu"> {
@@ -43,17 +44,17 @@ export function WindowControls() {
   useEffect(() => { closeRef.current?.setAttribute("tabindex", "-1"); }, []);
   return (
     <div className="dt-controls" role="group" aria-label={tx("窗口", "Window")}>
-      <button type="button" tabIndex={-1} title={tx("最小化", "Minimize")} aria-label={tx("最小化", "Minimize")} onClick={() => desktopPost({ t: "min" })}>
+      <PlainButton type="button" tabIndex={-1} title={tx("最小化", "Minimize")} aria-label={tx("最小化", "Minimize")} onClick={() => desktopPost({ t: "min" })}>
         <svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><path d="M0 5h10" stroke="currentColor" /></svg>
-      </button>
-      <button type="button" tabIndex={-1} title={maximized ? tx("还原", "Restore") : tx("最大化", "Maximize")} aria-label={maximized ? tx("还原", "Restore") : tx("最大化", "Maximize")} onClick={() => desktopPost({ t: "max" })}>
+      </PlainButton>
+      <PlainButton type="button" tabIndex={-1} title={maximized ? tx("还原", "Restore") : tx("最大化", "Maximize")} aria-label={maximized ? tx("还原", "Restore") : tx("最大化", "Maximize")} onClick={() => desktopPost({ t: "max" })}>
         {maximized
           ? <svg viewBox="0 0 10 10" width="10" height="10" fill="none" stroke="currentColor" aria-hidden="true"><path d="M.5 2.5h7v7h-7zM2.5 2.5v-2h7v7h-2" /></svg>
           : <svg viewBox="0 0 10 10" width="10" height="10" fill="none" stroke="currentColor" aria-hidden="true"><path d="M.5.5h9v9h-9z" /></svg>}
-      </button>
-      <button ref={closeRef} type="button" className="dt-close" title={tx("关闭", "Close")} aria-label={tx("关闭", "Close")} onClick={() => desktopPost({ t: "close" })}>
+      </PlainButton>
+      <PlainButton ref={closeRef} type="button" className="dt-close" title={tx("关闭", "Close")} aria-label={tx("关闭", "Close")} onClick={() => desktopPost({ t: "close" })}>
         <svg viewBox="0 0 10 10" width="10" height="10" stroke="currentColor" aria-hidden="true"><path d="M.5.5l9 9M9.5.5l-9 9" /></svg>
-      </button>
+      </PlainButton>
     </div>
   );
 }

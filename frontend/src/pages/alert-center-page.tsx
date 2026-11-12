@@ -35,6 +35,10 @@ import { ErrorNotice } from "@/components/error-notice";
 import { AlertStats } from "@/pages/alert-stats";
 import { PostmortemDialog } from "@/pages/alert-postmortem";
 import { releaseBefore, type DeployRun } from "@/pages/git-deploy";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
 
 type Tx = (zh: string, en: string, values?: Record<string, string | number>) => string;
 type HostOption = { id: string; name?: string; address?: string };
@@ -235,20 +239,20 @@ function EventsTab({ tx, refresh, reload, hosts, hostName, onNavigate, onSilence
     <Card>
       <CardHeader className="space-y-3">
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-          <select className={inputClass} value={state} onChange={(event) => { setState(event.target.value); setOffset(0); }} aria-label={tx("状态", "State")}><option value="firing">{tx("告警中", "Firing")}</option><option value="resolved">{tx("已恢复", "Resolved")}</option><option value="info">{tx("通知", "Notices")}</option><option value="">{tx("全部", "All")}</option></select>
-          <select className={inputClass} value={source} onChange={(event) => { setSource(event.target.value); setOffset(0); }} aria-label={tx("来源", "Source")}><option value="">{tx("所有来源", "All sources")}</option>{sources.map((item) => <option key={item} value={item}>{sourceLabel(item, tx)}</option>)}</select>
-          <select className={inputClass} value={level} onChange={(event) => { setLevel(event.target.value); setOffset(0); }} aria-label={tx("级别", "Level")}><option value="">{tx("所有级别", "All levels")}</option><option value="critical">{tx("严重", "Critical")}</option><option value="warning">{tx("警告", "Warning")}</option><option value="info">{tx("通知", "Notice")}</option></select>
-          <input className={inputClass} value={query} onChange={(event) => { setQuery(event.target.value); setOffset(0); }} placeholder={tx("搜索标题或内容", "Search title or text")} />
+          <Select className={`w-auto ${inputClass}`} value={state} onChange={(event) => { setState(event.target.value); setOffset(0); }} aria-label={tx("状态", "State")}><option value="firing">{tx("告警中", "Firing")}</option><option value="resolved">{tx("已恢复", "Resolved")}</option><option value="info">{tx("通知", "Notices")}</option><option value="">{tx("全部", "All")}</option></Select>
+          <Select className={`w-auto ${inputClass}`} value={source} onChange={(event) => { setSource(event.target.value); setOffset(0); }} aria-label={tx("来源", "Source")}><option value="">{tx("所有来源", "All sources")}</option>{sources.map((item) => <option key={item} value={item}>{sourceLabel(item, tx)}</option>)}</Select>
+          <Select className={`w-auto ${inputClass}`} value={level} onChange={(event) => { setLevel(event.target.value); setOffset(0); }} aria-label={tx("级别", "Level")}><option value="">{tx("所有级别", "All levels")}</option><option value="critical">{tx("严重", "Critical")}</option><option value="warning">{tx("警告", "Warning")}</option><option value="info">{tx("通知", "Notice")}</option></Select>
+          <Input className={`w-auto ${inputClass}`} value={query} onChange={(event) => { setQuery(event.target.value); setOffset(0); }} placeholder={tx("搜索标题或内容", "Search title or text")} />
         </div>
       </CardHeader>
       <CardContent>
         {events.error && <div className="mb-3"><ErrorNotice error={events.error} onRetry={events.reload} compact /></div>}
         {items.length ? <ul className="divide-y rounded-xl border">{items.map((event) => <li key={event.id} className="px-3 py-2.5" onContextMenu={(menuEvent) => openContextMenu(menuEvent, eventMenu(event, tx, busy === event.id, hostName, { open: () => setOpen(event.id), act: (action) => void act(event, action), silence: (hours) => void silenceLike(event, hours), manageSilences: onSilences }), bilingualText(event.title))}>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <button type="button" className="min-w-0 flex-1 basis-72 text-left" onClick={() => setOpen(open === event.id ? "" : event.id)} aria-expanded={open === event.id}>
+            <PlainButton type="button" className="min-w-0 flex-1 basis-72 text-left" onClick={() => setOpen(open === event.id ? "" : event.id)} aria-expanded={open === event.id}>
               <div className="flex flex-wrap items-center gap-2">{levelBadge(event.level, tx)}{stateBadge(event, tx)}{event.source === "incident" && <Layers className="h-4 w-4 shrink-0 text-primary" aria-hidden />}<span className="truncate font-medium">{bilingualText(event.title)}</span>{event.count > 1 && event.source !== "incident" && <Badge variant="secondary">×{event.count}</Badge>}{remediationBadge(event.remediation, tx)}{event.escalatedAt && <Badge variant="danger" title={formatTimestamp(event.escalatedAt)}>{tx("已升级", "Escalated")}</Badge>}{(() => { const release = releaseBefore(event, deploys.data || []); return release ? <Badge variant="outline" className="border-amber-500/40 text-amber-600 dark:text-amber-400" title={`${release.appName || ""} ${release.commit || ""} ${release.message || ""} · ${formatTimestamp(new Date((release.finished || 0) * 1000).toISOString())}`}>{tx("可能由发布引起", "May follow a release")}</Badge> : null; })()}</div>
               <p className="mt-0.5 truncate text-xs text-muted-foreground">{event.source === "incident" ? tx("关联事件 · {n} 条告警合并通知", "Incident · {n} alerts notified as one", { n: event.members?.length || event.count }) : sourceLabel(event.source, tx)}{event.hostId ? ` · ${hostName(event.hostId)}` : ""} · {tx("首次", "first")} {formatTimestamp(event.firstAt)} · {tx("最近", "last")} {formatTimestamp(event.lastAt)}{event.silenced ? ` · ${tx("静默", "silence")}: ${event.silenced}` : ""}</p>
-            </button>
+            </PlainButton>
             <div className="flex flex-wrap gap-1">
               {event.state === "firing" && !event.ackAt && <Button size="sm" variant="ghost" onClick={() => void act(event, "ack")} disabled={busy === event.id}><Check className="h-3.5 w-3.5" />{tx("确认", "Acknowledge")}</Button>}
               {event.state !== "resolved" && <Button size="sm" variant="ghost" onClick={() => void silenceLike(event, 2)} disabled={busy === event.id} title={tx("同来源、同主机、同类告警 2 小时内不再通知", "Quiet similar alerts from this source and host for 2 hours")}><BellOff className="h-3.5 w-3.5" />{tx("静默 2 小时", "Silence 2h")}</Button>}
@@ -338,9 +342,9 @@ function LogClusters({ hostId, tx, hostName }: { hostId: string; tx: Tx; hostNam
   return (
     <div className="mt-2 space-y-2 rounded-md border bg-muted/20 p-2.5">
       <div className="flex flex-wrap items-center gap-2">
-        <select className="h-8 rounded-md border bg-background px-2 text-xs" value={hours} onChange={(event) => setHours(Number(event.target.value))} aria-label={tx("时间范围", "Time range")}>
+        <Select className="w-auto h-8 rounded-md border bg-background px-2 text-xs" value={hours} onChange={(event) => setHours(Number(event.target.value))} aria-label={tx("时间范围", "Time range")}>
           <option value={6}>{tx("最近 6 小时", "Last 6 hours")}</option><option value={24}>{tx("最近 24 小时", "Last 24 hours")}</option><option value={72}>{tx("最近 3 天", "Last 3 days")}</option><option value={168}>{tx("最近 7 天", "Last 7 days")}</option>
-        </select>
+        </Select>
         <p className="min-w-0 flex-1 text-xs text-muted-foreground">{result.loading ? tx("正在读取错误日志…", "Reading error logs…") : tx("{n} 行错误日志，归为 {c} 类", "{n} error lines in {c} groups", { n: result.data?.lines ?? 0, c: clusters.length })}</p>
         {clusters.length > 0 && <Button size="sm" variant="outline" onClick={analyse}>{tx("交给 AI 分析", "Analyse with AI")}</Button>}
       </div>
@@ -351,7 +355,7 @@ function LogClusters({ hostId, tx, hostName }: { hostId: string; tx: Tx; hostNam
         {clusters.map((cluster) => (
           <li key={cluster.pattern} className="rounded bg-background p-1.5">
             <p><span className="num font-semibold">×{cluster.count}</span>{cluster.last ? <span className="text-muted-foreground"> · {tx("最近", "last")} {cluster.last}</span> : null}</p>
-            <p className="break-all font-mono text-[11px] text-muted-foreground">{cluster.sample}</p>
+            <p className="break-all font-mono text-micro text-muted-foreground">{cluster.sample}</p>
           </li>
         ))}
       </ul>
@@ -496,7 +500,7 @@ function RulesTab({ tx, refresh, reload, hosts, hostName }: { tx: Tx; refresh: n
     {confirmDialog}
     <CardHeader className="flex flex-col gap-3 space-y-0 md:flex-row md:items-start md:justify-between">
       <div className="min-w-0 flex-1"><CardTitle>{tx("主机告警规则", "Host alert rules")}</CardTitle><CardDescription>{tx("新加入的主机会自动获得磁盘、内存、服务失败、负载异常和 Agent 离线的基础规则；这里可以调整阈值、持续时间和冷却时间，或新增规则。编辑规则时会显示每个指标的含义和建议阈值。", "New hosts get baseline rules for disk, memory, failed services, unusual load and Agent offline; adjust thresholds, durations and cooldowns here, or add rules. Editing a rule shows what its metric means and a suggested threshold.")}</CardDescription></div>
-      <div className="flex shrink-0 gap-2"><select className={`${inputClass} w-40 shrink-0`} value={hostFilter} onChange={(event) => setHostFilter(event.target.value)} aria-label={tx("主机", "Host")}><option value="">{tx("所有主机", "All hosts")}</option>{hosts.map((host) => <option key={host.id} value={host.id}>{host.name || host.address}</option>)}</select><Button onClick={() => { setTarget("host"); setDraft({ ...emptyRule, hostId: hostFilter || hosts[0]?.id || "" }); }}><Plus className="h-4 w-4" />{tx("新增", "Add")}</Button></div>
+      <div className="flex shrink-0 gap-2"><Select className={`${inputClass} w-40 shrink-0`} value={hostFilter} onChange={(event) => setHostFilter(event.target.value)} aria-label={tx("主机", "Host")}><option value="">{tx("所有主机", "All hosts")}</option>{hosts.map((host) => <option key={host.id} value={host.id}>{host.name || host.address}</option>)}</Select><Button onClick={() => { setTarget("host"); setDraft({ ...emptyRule, hostId: hostFilter || hosts[0]?.id || "" }); }}><Plus className="h-4 w-4" />{tx("新增", "Add")}</Button></div>
     </CardHeader>
     <CardContent>
       {rules.error && <p role="alert" className="mb-3 text-sm text-destructive">{errorMessage(rules.error, t)}</p>}
@@ -516,29 +520,29 @@ function RulesTab({ tx, refresh, reload, hosts, hostName }: { tx: Tx; refresh: n
       <DialogContent className="max-w-lg">
         <DialogHeader><DialogTitle>{draft?.id ? tx("编辑规则", "Edit rule") : tx("新增规则", "New rule")}</DialogTitle><DialogDescription>{tx("指标持续超过阈值达到「持续时间」才告警；恢复同理。冷却时间内同一规则不重复告警。", "An alert fires once the metric stays past the threshold for the duration, and recovers the same way. The cooldown stops repeats of one rule.")}</DialogDescription></DialogHeader>
         {draft && <DialogBody className="grid gap-3 text-sm sm:grid-cols-2">
-          <label className="space-y-1 sm:col-span-2"><span className="text-muted-foreground">{tx("名称", "Name")}</span><input className={inputClass} value={draft.name} onChange={(event) => set({ name: event.target.value })} /></label>
-          {!draft.id && <label className="space-y-1"><span className="text-muted-foreground">{tx("应用到", "Apply to")}</span><select className={inputClass} value={target} onChange={(event) => setTarget(event.target.value)}>
+          <label className="space-y-1 sm:col-span-2"><span className="text-muted-foreground">{tx("名称", "Name")}</span><Input className={`w-auto ${inputClass}`} value={draft.name} onChange={(event) => set({ name: event.target.value })} /></label>
+          {!draft.id && <label className="space-y-1"><span className="text-muted-foreground">{tx("应用到", "Apply to")}</span><Select className={`w-auto ${inputClass}`} value={target} onChange={(event) => setTarget(event.target.value)}>
             <option value="host">{tx("一台主机", "One host")}</option>
             {meta.groups.map((group) => <option key={group.id} value={`group:${group.id}`}>{tx("分组：{name}（{n} 台）", "Group: {name} ({n})", { name: group.name, n: targetHosts(`group:${group.id}`, "").length })}</option>)}
             {meta.tags.map((tag) => <option key={tag.id} value={`tag:${tag.id}`}>{tx("标签：{name}（{n} 台）", "Tag: {name} ({n})", { name: tag.name, n: targetHosts(`tag:${tag.id}`, "").length })}</option>)}
             <option value="all">{tx("全部主机（{n} 台）", "All hosts ({n})", { n: hosts.length })}</option>
-          </select></label>}
-          {(draft.id || target === "host") && <label className="space-y-1"><span className="text-muted-foreground">{tx("主机", "Host")}</span><select className={inputClass} value={draft.hostId} onChange={(event) => set({ hostId: event.target.value })}>{hosts.map((host) => <option key={host.id} value={host.id}>{host.name || host.address}</option>)}</select></label>}
-          <label className="space-y-1"><span className="text-muted-foreground">{tx("指标", "Metric")}</span><select className={inputClass} value={draft.metric} onChange={(event) => set({ metric: event.target.value, ...(draft.operator === UNUSUAL && !usualMetrics.has(event.target.value) ? { operator: ">=" } : {}) })}>{Object.keys(metricLabels).map((metric) => <option key={metric} value={metric}>{metricName(metric)}</option>)}</select></label>
+          </Select></label>}
+          {(draft.id || target === "host") && <label className="space-y-1"><span className="text-muted-foreground">{tx("主机", "Host")}</span><Select className={`w-auto ${inputClass}`} value={draft.hostId} onChange={(event) => set({ hostId: event.target.value })}>{hosts.map((host) => <option key={host.id} value={host.id}>{host.name || host.address}</option>)}</Select></label>}
+          <label className="space-y-1"><span className="text-muted-foreground">{tx("指标", "Metric")}</span><Select className={`w-auto ${inputClass}`} value={draft.metric} onChange={(event) => set({ metric: event.target.value, ...(draft.operator === UNUSUAL && !usualMetrics.has(event.target.value) ? { operator: ">=" } : {}) })}>{Object.keys(metricLabels).map((metric) => <option key={metric} value={metric}>{metricName(metric)}</option>)}</Select></label>
           {metricLabels[draft.metric] && <div className="space-y-1 rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground sm:col-span-2">
             <p>{tx(metricLabels[draft.metric].meaning[0], metricLabels[draft.metric].meaning[1])}</p>
             <p><span className="font-medium text-foreground">{tx("建议：", "Suggested: ")}</span>{tx(metricLabels[draft.metric].advice[0], metricLabels[draft.metric].advice[1])}</p>
           </div>}
           {!binaryMetrics.has(draft.metric) && <>
-            <label className="space-y-1"><span className="text-muted-foreground">{tx("比较", "Comparison")}</span><select className={inputClass} value={draft.operator} onChange={(event) => set({ operator: event.target.value, ...(event.target.value === UNUSUAL ? { threshold: 3 } : draft.operator === UNUSUAL ? { threshold: 90 } : {}) })}>{[">=", ">", "<=", "<", "=="].map((op) => <option key={op} value={op}>{op}</option>)}{usualMetrics.has(draft.metric) && <option value={UNUSUAL}>{tx("偏离常态（动态阈值）", "Unusual (dynamic threshold)")}</option>}</select></label>
-            <label className="space-y-1"><span className="text-muted-foreground">{draft.operator === UNUSUAL ? tx("标准差倍数（1–10）", "Standard deviations (1–10)") : tx("阈值", "Threshold")}</span><input className={inputClass} type="number" min={draft.operator === UNUSUAL ? 1 : 0} max={draft.operator === UNUSUAL ? 10 : undefined} step="any" value={draft.threshold} onChange={(event) => set({ threshold: Number(event.target.value) })} /></label>
+            <label className="space-y-1"><span className="text-muted-foreground">{tx("比较", "Comparison")}</span><Select className={`w-auto ${inputClass}`} value={draft.operator} onChange={(event) => set({ operator: event.target.value, ...(event.target.value === UNUSUAL ? { threshold: 3 } : draft.operator === UNUSUAL ? { threshold: 90 } : {}) })}>{[">=", ">", "<=", "<", "=="].map((op) => <option key={op} value={op}>{op}</option>)}{usualMetrics.has(draft.metric) && <option value={UNUSUAL}>{tx("偏离常态（动态阈值）", "Unusual (dynamic threshold)")}</option>}</Select></label>
+            <label className="space-y-1"><span className="text-muted-foreground">{draft.operator === UNUSUAL ? tx("标准差倍数（1–10）", "Standard deviations (1–10)") : tx("阈值", "Threshold")}</span><Input className={`w-auto ${inputClass}`} type="number" min={draft.operator === UNUSUAL ? 1 : 0} max={draft.operator === UNUSUAL ? 10 : undefined} step="any" value={draft.threshold} onChange={(event) => set({ threshold: Number(event.target.value) })} /></label>
             {draft.operator === UNUSUAL && <p className="text-xs text-muted-foreground sm:col-span-2">{tx("阈值跟着主机自己走：过去 7 天的平均值加上这么多倍标准差，每小时更新一次。适合负载随业务变化、难定固定阈值的主机。", "The line follows the host: the past 7 days' mean plus this many standard deviations, updated hourly. Useful where load follows the business and a fixed line is hard to pick.")}</p>}
           </>}
-          <label className="space-y-1"><span className="text-muted-foreground">{tx("级别", "Severity")}</span><select className={inputClass} value={draft.severity} onChange={(event) => set({ severity: event.target.value })}><option value="warning">{tx("警告", "Warning")}</option><option value="critical">{tx("严重", "Critical")}</option></select></label>
-          <label className="space-y-1"><span className="text-muted-foreground">{tx("持续时间（秒）", "Duration (s)")}</span><input className={inputClass} type="number" min={0} max={86400} value={draft.durationSeconds} onChange={(event) => set({ durationSeconds: Number(event.target.value) })} /></label>
-          <label className="space-y-1"><span className="text-muted-foreground">{tx("恢复确认（秒）", "Recovery (s)")}</span><input className={inputClass} type="number" min={0} max={86400} value={draft.recoveryDurationSeconds} onChange={(event) => set({ recoveryDurationSeconds: Number(event.target.value) })} /></label>
-          <label className="space-y-1"><span className="text-muted-foreground">{tx("冷却（秒）", "Cooldown (s)")}</span><input className={inputClass} type="number" min={0} max={86400} value={draft.cooldownSeconds} onChange={(event) => set({ cooldownSeconds: Number(event.target.value) })} /></label>
-          <label className="flex items-center gap-2 sm:col-span-2"><input type="checkbox" checked={draft.enabled} onChange={(event) => set({ enabled: event.target.checked })} />{tx("启用", "Enabled")}</label>
+          <label className="space-y-1"><span className="text-muted-foreground">{tx("级别", "Severity")}</span><Select className={`w-auto ${inputClass}`} value={draft.severity} onChange={(event) => set({ severity: event.target.value })}><option value="warning">{tx("警告", "Warning")}</option><option value="critical">{tx("严重", "Critical")}</option></Select></label>
+          <label className="space-y-1"><span className="text-muted-foreground">{tx("持续时间（秒）", "Duration (s)")}</span><Input className={`w-auto ${inputClass}`} type="number" min={0} max={86400} value={draft.durationSeconds} onChange={(event) => set({ durationSeconds: Number(event.target.value) })} /></label>
+          <label className="space-y-1"><span className="text-muted-foreground">{tx("恢复确认（秒）", "Recovery (s)")}</span><Input className={`w-auto ${inputClass}`} type="number" min={0} max={86400} value={draft.recoveryDurationSeconds} onChange={(event) => set({ recoveryDurationSeconds: Number(event.target.value) })} /></label>
+          <label className="space-y-1"><span className="text-muted-foreground">{tx("冷却（秒）", "Cooldown (s)")}</span><Input className={`w-auto ${inputClass}`} type="number" min={0} max={86400} value={draft.cooldownSeconds} onChange={(event) => set({ cooldownSeconds: Number(event.target.value) })} /></label>
+          <label className="flex items-center gap-2 sm:col-span-2"><Checkbox checked={draft.enabled} onChange={(event) => set({ enabled: event.target.checked })} />{tx("启用", "Enabled")}</label>
         </DialogBody>}
         <DialogFooter><Button variant="outline" onClick={() => setDraft(undefined)} disabled={saving}>{tx("取消", "Cancel")}</Button><Button onClick={() => void save()} disabled={saving || !draft?.name || (draft?.id || target === "host" ? !draft?.hostId : !targetHosts(target, "").length)}>{tx("保存", "Save")}</Button></DialogFooter>
       </DialogContent>
@@ -627,22 +631,22 @@ function SilencesTab({ tx, refresh, reload, hosts, hostName }: { tx: Tx; refresh
       <DialogContent className="max-w-lg">
         <DialogHeader><DialogTitle>{draft?.mode === "window" ? tx("维护窗口", "Maintenance window") : tx("临时静默", "Silence")}</DialogTitle><DialogDescription>{tx("不选来源或主机表示全部；「包含文字」匹配告警标题或标识。", "No source or host means all; the text matches an alert's title or key.")}</DialogDescription></DialogHeader>
         {draft && <DialogBody className="space-y-3 text-sm">
-          <label className="block space-y-1"><span className="text-muted-foreground">{tx("名称", "Name")}</span><input className={inputClass} value={draft.name} onChange={(event) => set({ name: event.target.value })} placeholder={draft.mode === "window" ? tx("例如 每晚备份", "e.g. Nightly backup") : tx("例如 升级 web01", "e.g. Upgrading web01")} /></label>
+          <label className="block space-y-1"><span className="text-muted-foreground">{tx("名称", "Name")}</span><Input className={`w-auto ${inputClass}`} value={draft.name} onChange={(event) => set({ name: event.target.value })} placeholder={draft.mode === "window" ? tx("例如 每晚备份", "e.g. Nightly backup") : tx("例如 升级 web01", "e.g. Upgrading web01")} /></label>
           {draft.mode === "once" ? <div className="grid gap-3 sm:grid-cols-2">
-            <label className="space-y-1"><span className="text-muted-foreground">{tx("开始（留空为现在）", "Start (empty = now)")}</span><input className={inputClass} type="datetime-local" value={draft.startsAt || ""} onChange={(event) => set({ startsAt: event.target.value })} /></label>
-            <label className="space-y-1"><span className="text-muted-foreground">{tx("结束", "End")}</span><input className={inputClass} type="datetime-local" value={draft.endsAt || ""} onChange={(event) => set({ endsAt: event.target.value })} /></label>
+            <label className="space-y-1"><span className="text-muted-foreground">{tx("开始（留空为现在）", "Start (empty = now)")}</span><Input className={`w-auto ${inputClass}`} type="datetime-local" value={draft.startsAt || ""} onChange={(event) => set({ startsAt: event.target.value })} /></label>
+            <label className="space-y-1"><span className="text-muted-foreground">{tx("结束", "End")}</span><Input className={`w-auto ${inputClass}`} type="datetime-local" value={draft.endsAt || ""} onChange={(event) => set({ endsAt: event.target.value })} /></label>
           </div> : <div className="space-y-2">
-            <div className="flex flex-wrap gap-2">{weekdays.map(([day, [zh, en]]) => { const on = (window0.days || []).includes(day); return <button key={day} type="button" className={`h-8 w-10 rounded-md border text-xs ${on ? "border-primary bg-primary/10 text-primary" : ""}`} onClick={() => set({ windows: [{ ...window0, days: on ? (window0.days || []).filter((d) => d !== day) : [...(window0.days || []), day] }] })}>{tx(zh, en)}</button>; })}</div>
+            <div className="flex flex-wrap gap-2">{weekdays.map(([day, [zh, en]]) => { const on = (window0.days || []).includes(day); return <PlainButton key={day} type="button" className={`h-8 w-10 rounded-md border text-xs ${on ? "border-primary bg-primary/10 text-primary" : ""}`} onClick={() => set({ windows: [{ ...window0, days: on ? (window0.days || []).filter((d) => d !== day) : [...(window0.days || []), day] }] })}>{tx(zh, en)}</PlainButton>; })}</div>
             <p className="text-xs text-muted-foreground">{tx("不选星期表示每天。", "No day selected means every day.")}</p>
             <div className="grid gap-3 sm:grid-cols-2">
-              <label className="space-y-1"><span className="text-muted-foreground">{tx("开始时间", "From")}</span><input className={inputClass} type="time" value={window0.start} onChange={(event) => set({ windows: [{ ...window0, start: event.target.value }] })} /></label>
-              <label className="space-y-1"><span className="text-muted-foreground">{tx("结束时间（早于开始表示次日）", "To (earlier = next day)")}</span><input className={inputClass} type="time" value={window0.end} onChange={(event) => set({ windows: [{ ...window0, end: event.target.value }] })} /></label>
+              <label className="space-y-1"><span className="text-muted-foreground">{tx("开始时间", "From")}</span><Input className={`w-auto ${inputClass}`} type="time" value={window0.start} onChange={(event) => set({ windows: [{ ...window0, start: event.target.value }] })} /></label>
+              <label className="space-y-1"><span className="text-muted-foreground">{tx("结束时间（早于开始表示次日）", "To (earlier = next day)")}</span><Input className={`w-auto ${inputClass}`} type="time" value={window0.end} onChange={(event) => set({ windows: [{ ...window0, end: event.target.value }] })} /></label>
             </div>
           </div>}
-          <div className="space-y-1"><span className="text-muted-foreground">{tx("来源", "Sources")}</span><div className="flex flex-wrap gap-3">{sources.map((item) => <label key={item} className="flex items-center gap-1.5"><input type="checkbox" checked={(draft.sources || []).includes(item)} onChange={(event) => set({ sources: event.target.checked ? [...(draft.sources || []), item] : (draft.sources || []).filter((value) => value !== item) })} />{sourceLabel(item, tx)}</label>)}</div></div>
-          <label className="block space-y-1"><span className="text-muted-foreground">{tx("主机", "Hosts")}</span><select multiple className="min-h-24 w-full rounded-md border bg-background px-2 py-1 text-sm" value={draft.hostIds || []} onChange={(event) => set({ hostIds: Array.from(event.target.selectedOptions).map((option) => option.value) })}>{hosts.map((host) => <option key={host.id} value={host.id}>{host.name || host.address}</option>)}</select></label>
-          <label className="block space-y-1"><span className="text-muted-foreground">{tx("包含文字（可选）", "Containing text (optional)")}</span><input className={inputClass} value={draft.match || ""} onChange={(event) => set({ match: event.target.value })} /></label>
-          <label className="flex items-center gap-2"><input type="checkbox" checked={draft.enabled} onChange={(event) => set({ enabled: event.target.checked })} />{tx("启用", "Enabled")}</label>
+          <div className="space-y-1"><span className="text-muted-foreground">{tx("来源", "Sources")}</span><div className="flex flex-wrap gap-3">{sources.map((item) => <label key={item} className="flex items-center gap-1.5"><Checkbox checked={(draft.sources || []).includes(item)} onChange={(event) => set({ sources: event.target.checked ? [...(draft.sources || []), item] : (draft.sources || []).filter((value) => value !== item) })} />{sourceLabel(item, tx)}</label>)}</div></div>
+          <label className="block space-y-1"><span className="text-muted-foreground">{tx("主机", "Hosts")}</span><Select multiple className="min-h-24 w-full rounded-md border bg-background px-2 py-1 text-sm" value={draft.hostIds || []} onChange={(event) => set({ hostIds: Array.from(event.target.selectedOptions).map((option) => option.value) })}>{hosts.map((host) => <option key={host.id} value={host.id}>{host.name || host.address}</option>)}</Select></label>
+          <label className="block space-y-1"><span className="text-muted-foreground">{tx("包含文字（可选）", "Containing text (optional)")}</span><Input className={`w-auto ${inputClass}`} value={draft.match || ""} onChange={(event) => set({ match: event.target.value })} /></label>
+          <label className="flex items-center gap-2"><Checkbox checked={draft.enabled} onChange={(event) => set({ enabled: event.target.checked })} />{tx("启用", "Enabled")}</label>
         </DialogBody>}
         <DialogFooter><Button variant="outline" onClick={() => setDraft(undefined)} disabled={saving}>{tx("取消", "Cancel")}</Button><Button onClick={() => void save()} disabled={saving || !draft?.name}>{tx("保存", "Save")}</Button></DialogFooter>
       </DialogContent>

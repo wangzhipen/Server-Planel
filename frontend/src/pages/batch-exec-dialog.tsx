@@ -11,6 +11,11 @@ import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
 import { groupResults, missingParams, placeholders, renderCommand, waveCount } from "@/lib/batch-jobs";
 import { cn } from "@/lib/utils";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 
 type HostRow = { id: string; name?: string; address?: string; enabled?: boolean; os?: string };
 type BatchResult = { hostId: string; hostName: string; state: "queued" | "running" | "success" | "failed" | "cancelled"; exitCode: number; output?: string; error?: string; durationMs: number };
@@ -148,13 +153,13 @@ export function BatchExecDialog({ open, onOpenChange, hosts, initialHostId }: { 
         </DialogHeader>
         <div className="space-y-3">
           <div className="max-h-40 overflow-y-auto rounded-md border p-2">
-            <label className="mb-1 flex items-center gap-2 text-xs font-medium"><input type="checkbox" checked={selected.length === usable.length && usable.length > 0} onChange={(event) => setSelected(event.target.checked ? usable.map((host) => host.id) : [])} />{tx("全选", "All")} ({selected.length}/{usable.length})</label>
+            <label className="mb-1 flex items-center gap-2 text-xs font-medium"><Checkbox checked={selected.length === usable.length && usable.length > 0} onChange={(event) => setSelected(event.target.checked ? usable.map((host) => host.id) : [])} />{tx("全选", "All")} ({selected.length}/{usable.length})</label>
             <div className="grid gap-1 sm:grid-cols-2">
               {usable.map((host) => (
                 <label key={host.id} className="flex min-w-0 items-center gap-2 text-sm">
-                  <input type="checkbox" checked={selected.includes(host.id)} onChange={(event) => setSelected((current) => event.target.checked ? [...current, host.id] : current.filter((id) => id !== host.id))} />
+                  <Checkbox checked={selected.includes(host.id)} onChange={(event) => setSelected((current) => event.target.checked ? [...current, host.id] : current.filter((id) => id !== host.id))} />
                   <span className="truncate">{host.name || host.address || host.id}</span>
-                  {/windows/i.test(host.os || "") && <Badge variant="secondary" className="h-4 text-[10px]">PowerShell</Badge>}
+                  {/windows/i.test(host.os || "") && <Badge variant="secondary" className="h-4 text-micro">PowerShell</Badge>}
                 </label>
               ))}
             </div>
@@ -162,10 +167,10 @@ export function BatchExecDialog({ open, onOpenChange, hosts, initialHostId }: { 
 
           <div className="flex flex-wrap items-center gap-2">
             <BookMarked className="h-4 w-4 text-muted-foreground" />
-            <select className={cn(select, "min-w-0 flex-1 sm:max-w-xs")} value={scriptId} onChange={(event) => pickScript(event.target.value)} aria-label={tx("脚本库", "Script library")}>
+            <Select className={cn(select, "min-w-0 flex-1 sm:max-w-xs")} value={scriptId} onChange={(event) => pickScript(event.target.value)} aria-label={tx("脚本库", "Script library")}>
               <option value="">{scripts === null ? tx("正在读取脚本库…", "Loading the library…") : scripts.length ? tx("从脚本库选择…", "Pick from the library…") : tx("脚本库为空", "The library is empty")}</option>
               {scripts?.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-            </select>
+            </Select>
             {script && script.body.trim() !== command.trim() && command.trim() && <Button size="sm" variant="outline" onClick={() => void saveScript(script.name, script.description || "", script.hostTags || [])}><Save className="h-3.5 w-3.5" />{tx("更新脚本", "Update script")}</Button>}
             <Button size="sm" variant="ghost" disabled={!command.trim()} onClick={() => setSaving({ name: "", description: "", hostTags: [] })}><Save className="h-3.5 w-3.5" />{tx("另存为脚本", "Save as script")}</Button>
             {script && <Button size="sm" variant="ghost" onClick={() => void deleteScript()} aria-label={tx("删除脚本", "Delete script")}><Trash2 className="h-3.5 w-3.5" /></Button>}
@@ -173,14 +178,14 @@ export function BatchExecDialog({ open, onOpenChange, hosts, initialHostId }: { 
           {script?.description && <p className="text-xs text-muted-foreground">{script.description}</p>}
           {saving && (
             <form className="grid gap-2 rounded-md border p-2 sm:grid-cols-[1fr_2fr_auto]" onSubmit={(event) => { event.preventDefault(); if (saving.name.trim()) void saveScript(saving.name.trim(), saving.description.trim(), saving.hostTags); }}>
-              <input className={input} autoFocus maxLength={120} placeholder={tx("脚本名称", "Script name")} value={saving.name} onChange={(event) => setSaving({ ...saving, name: event.target.value })} />
-              <input className={input} maxLength={1000} placeholder={tx("说明（可选）", "Description (optional)")} value={saving.description} onChange={(event) => setSaving({ ...saving, description: event.target.value })} />
+              <Input className={`w-auto ${input}`} autoFocus maxLength={120} placeholder={tx("脚本名称", "Script name")} value={saving.name} onChange={(event) => setSaving({ ...saving, name: event.target.value })} />
+              <Input className={`w-auto ${input}`} maxLength={1000} placeholder={tx("说明（可选）", "Description (optional)")} value={saving.description} onChange={(event) => setSaving({ ...saving, description: event.target.value })} />
               {tags && tags.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1 text-xs sm:col-span-3">
                   <span className="text-muted-foreground">{tx("只在这些标签的主机上显示于终端快捷栏（不选则全部）：", "Offer in the terminal only on hosts tagged (none = everywhere):")}</span>
                   {tags.map((tag) => {
                     const on = saving.hostTags.includes(tag.id);
-                    return <button key={tag.id} type="button" aria-pressed={on} className={cn("rounded-full border px-2 py-0.5", on ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted")} onClick={() => setSaving({ ...saving, hostTags: on ? saving.hostTags.filter((id) => id !== tag.id) : [...saving.hostTags, tag.id] })}>{tag.name}</button>;
+                    return <PlainButton key={tag.id} type="button" aria-pressed={on} className={cn("rounded-full border px-2 py-0.5", on ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted")} onClick={() => setSaving({ ...saving, hostTags: on ? saving.hostTags.filter((id) => id !== tag.id) : [...saving.hostTags, tag.id] })}>{tag.name}</PlainButton>;
                   })}
                 </div>
               )}
@@ -188,7 +193,7 @@ export function BatchExecDialog({ open, onOpenChange, hosts, initialHostId }: { 
             </form>
           )}
 
-          <textarea className="min-h-20 w-full rounded-md border bg-background p-2 font-mono text-sm" value={command} maxLength={8000} onChange={(event) => { setCommand(event.target.value); setApproved(false); }} placeholder={tx("例如：systemctl restart {{service}}  （{{名称}} 是执行时填写的参数；Windows 主机用 PowerShell 语法）", "e.g. systemctl restart {{service}}  ({{name}} is a parameter filled in per run; PowerShell syntax on Windows hosts)")} />
+          <Textarea className="min-h-20 w-full rounded-md border bg-background p-2 font-mono text-sm" value={command} maxLength={8000} onChange={(event) => { setCommand(event.target.value); setApproved(false); }} placeholder={tx("例如：systemctl restart {{service}}  （{{名称}} 是执行时填写的参数；Windows 主机用 PowerShell 语法）", "e.g. systemctl restart {{service}}  ({{name}} is a parameter filled in per run; PowerShell syntax on Windows hosts)")} />
           {names.length > 0 && (
             <div className="space-y-2 rounded-md border p-2">
               <div className="grid gap-2 sm:grid-cols-2">
@@ -196,8 +201,8 @@ export function BatchExecDialog({ open, onOpenChange, hosts, initialHostId }: { 
                   const param = script?.params.find((item) => item.name === name);
                   return (
                     <label key={name} className="space-y-1 text-xs">
-                      <span className="text-muted-foreground">{param?.label || name} <code className="text-[10px]">{`{{${name}}}`}</code></span>
-                      <input className={cn(input, missing.includes(name) && "border-warning")} value={values[name] || ""} maxLength={1000} onChange={(event) => { setValues((current) => ({ ...current, [name]: event.target.value })); setApproved(false); }} />
+                      <span className="text-muted-foreground">{param?.label || name} <code className="text-micro">{`{{${name}}}`}</code></span>
+                      <Input className={`w-auto ${cn(input, missing.includes(name) && "border-warning")}`} value={values[name] || ""} maxLength={1000} onChange={(event) => { setValues((current) => ({ ...current, [name]: event.target.value })); setApproved(false); }} />
                     </label>
                   );
                 })}
@@ -207,15 +212,15 @@ export function BatchExecDialog({ open, onOpenChange, hosts, initialHostId }: { 
           )}
 
           <div className="flex flex-wrap items-center gap-3">
-            <label className="flex items-center gap-2 text-sm">{tx("单台超时", "Timeout per host")}<select className={select} value={timeout} onChange={(event) => setTimeoutSeconds(Number(event.target.value))}><option value={30}>30s</option><option value={120}>2 min</option><option value={600}>10 min</option><option value={1800}>30 min</option></select></label>
-            <label className="flex items-center gap-2 text-sm"><Layers className="h-4 w-4 text-muted-foreground" />{tx("分批", "Waves")}<select className={select} value={waveSize} onChange={(event) => setWaveSize(Number(event.target.value))}><option value={0}>{tx("全部同时", "All at once")}</option>{[1, 2, 5, 10, 20].map((size) => <option key={size} value={size}>{tx("每批 {n} 台", "{n} per wave", { n: size })}</option>)}</select></label>
+            <label className="flex items-center gap-2 text-sm">{tx("单台超时", "Timeout per host")}<Select className={`w-auto ${select}`} value={timeout} onChange={(event) => setTimeoutSeconds(Number(event.target.value))}><option value={30}>30s</option><option value={120}>2 min</option><option value={600}>10 min</option><option value={1800}>30 min</option></Select></label>
+            <label className="flex items-center gap-2 text-sm"><Layers className="h-4 w-4 text-muted-foreground" />{tx("分批", "Waves")}<Select className={`w-auto ${select}`} value={waveSize} onChange={(event) => setWaveSize(Number(event.target.value))}><option value={0}>{tx("全部同时", "All at once")}</option>{[1, 2, 5, 10, 20].map((size) => <option key={size} value={size}>{tx("每批 {n} 台", "{n} per wave", { n: size })}</option>)}</Select></label>
             {waves > 1 && <span className="text-xs text-muted-foreground">{tx("共 {n} 批", "{n} waves", { n: waves })}</span>}
-            {waves > 1 && <label className="flex items-center gap-2 text-sm" title={tx("第一批完成后暂停，确认结果再继续", "Pause after the first wave until you confirm")}><input type="checkbox" checked={canary} onChange={(event) => setCanary(event.target.checked)} />{tx("首批后确认", "Confirm after first wave")}</label>}
-            {waves > 1 && <label className="flex items-center gap-2 text-sm">{tx("失败率暂停", "Pause at failure rate")}<select className={select} value={failurePercent} onChange={(event) => setFailurePercent(Number(event.target.value))}><option value={0}>{tx("关闭", "Off")}</option>{[10, 25, 50].map((percent) => <option key={percent} value={percent}>≥ {percent}%</option>)}</select></label>}
+            {waves > 1 && <label className="flex items-center gap-2 text-sm" title={tx("第一批完成后暂停，确认结果再继续", "Pause after the first wave until you confirm")}><Checkbox checked={canary} onChange={(event) => setCanary(event.target.checked)} />{tx("首批后确认", "Confirm after first wave")}</label>}
+            {waves > 1 && <label className="flex items-center gap-2 text-sm">{tx("失败率暂停", "Pause at failure rate")}<Select className={`w-auto ${select}`} value={failurePercent} onChange={(event) => setFailurePercent(Number(event.target.value))}><option value={0}>{tx("关闭", "Off")}</option>{[10, 25, 50].map((percent) => <option key={percent} value={percent}>≥ {percent}%</option>)}</Select></label>}
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            <label className="flex items-center gap-2 text-sm" title={tx("专用 Agent 平时以普通用户执行命令；勾选后经 root 通道执行，每台主机的执行都记入审计", "Dedicated Agents run commands as their own user; this runs them as root, and every host's run is audited")}><input type="checkbox" checked={asRoot} onChange={(event) => { setAsRoot(event.target.checked); setApproved(false); }} />{tx("以 root 运行", "Run as root")}</label>
-            <label className={`flex items-center gap-2 text-sm ${asRoot ? "text-amber-600 dark:text-amber-400" : ""}`}><input type="checkbox" checked={approved} onChange={(event) => setApproved(event.target.checked)} />{asRoot ? tx("我确认以 root 身份在 {n} 台主机上执行这条命令", "I confirm running this command as root on {n} hosts", { n: selected.length }) : tx("我确认在 {n} 台主机上执行这条命令", "I confirm running this command on {n} hosts", { n: selected.length })}</label>
+            <label className="flex items-center gap-2 text-sm" title={tx("专用 Agent 平时以普通用户执行命令；勾选后经 root 通道执行，每台主机的执行都记入审计", "Dedicated Agents run commands as their own user; this runs them as root, and every host's run is audited")}><Checkbox checked={asRoot} onChange={(event) => { setAsRoot(event.target.checked); setApproved(false); }} />{tx("以 root 运行", "Run as root")}</label>
+            <label className={`flex items-center gap-2 text-sm ${asRoot ? "text-amber-600 dark:text-amber-400" : ""}`}><Checkbox checked={approved} onChange={(event) => setApproved(event.target.checked)} />{asRoot ? tx("我确认以 root 身份在 {n} 台主机上执行这条命令", "I confirm running this command as root on {n} hosts", { n: selected.length }) : tx("我确认在 {n} 台主机上执行这条命令", "I confirm running this command on {n} hosts", { n: selected.length })}</label>
             <Button className="ml-auto" disabled={busy || !approved || !selected.length || !command.trim() || missing.length > 0 || running} title={missing.length ? tx("请填写参数：{names}", "Fill in: {names}", { names: missing.join(", ") }) : undefined} onClick={() => void run()}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}{tx("执行", "Run")}</Button>
           </div>
 
@@ -234,8 +239,8 @@ export function BatchExecDialog({ open, onOpenChange, hosts, initialHostId }: { 
                   {(batch.waves || 0) > 1 && !batch.done && ` · ${tx("第 {w}/{n} 批", "wave {w} of {n}", { w: batch.wave || 1, n: batch.waves || 1 })}`}
                 </p>
                 <div className="flex rounded-md border p-0.5 text-xs">
-                  <button type="button" className={cn("rounded px-2 py-0.5", view === "hosts" && "bg-muted font-medium")} onClick={() => setView("hosts")}>{tx("按主机", "By host")}</button>
-                  <button type="button" className={cn("inline-flex items-center gap-1 rounded px-2 py-0.5", view === "compare" && "bg-muted font-medium")} onClick={() => setView("compare")}><ListTree className="h-3 w-3" />{tx("对比输出", "Compare")}</button>
+                  <PlainButton type="button" className={cn("rounded px-2 py-0.5", view === "hosts" && "bg-muted font-medium")} onClick={() => setView("hosts")}>{tx("按主机", "By host")}</PlainButton>
+                  <PlainButton type="button" className={cn("inline-flex items-center gap-1 rounded px-2 py-0.5", view === "compare" && "bg-muted font-medium")} onClick={() => setView("compare")}><ListTree className="h-3 w-3" />{tx("对比输出", "Compare")}</PlainButton>
                 </div>
                 {running && !batch.paused && <Button size="sm" variant="outline" onClick={() => void stop()}>{tx("取消", "Cancel")}</Button>}
                 <a className="text-xs text-primary hover:underline" href={appPath(`/tasks?task=${encodeURIComponent(batch.id)}`)}>{tx("在任务中心查看", "Open in Task Center")}</a>
@@ -244,13 +249,13 @@ export function BatchExecDialog({ open, onOpenChange, hosts, initialHostId }: { 
                 <ul className="max-h-80 divide-y overflow-y-auto rounded-md border text-sm">
                   {batch.results.map((item, index) => (
                     <li key={item.hostId || index}>
-                      <button type="button" className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-muted" onClick={() => setExpanded(expanded === item.hostId ? "" : item.hostId)}>
+                      <PlainButton type="button" className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-muted" onClick={() => setExpanded(expanded === item.hostId ? "" : item.hostId)}>
                         {item.state === "running" || (item.state === "queued" && !batch.paused) ? <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" /> : <span className={`h-2 w-2 rounded-full ${item.state === "success" ? "bg-emerald-500" : item.state === "cancelled" || item.state === "queued" ? "bg-muted-foreground" : "bg-destructive"}`} />}
                         <span className="min-w-0 flex-1 truncate">{item.hostName}</span>
                         {(item.state === "success" || item.state === "failed") && <span className="text-xs text-muted-foreground">exit {item.exitCode} · {(item.durationMs / 1000).toFixed(1)}s</span>}
                         {item.state === "queued" && batch.paused && <span className="text-xs text-muted-foreground">{tx("等待中", "Waiting")}</span>}
                         {item.state === "cancelled" && <span className="text-xs text-muted-foreground">{tx("已取消", "Cancelled")}</span>}
-                      </button>
+                      </PlainButton>
                       {expanded === item.hostId && <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all bg-muted/40 px-3 py-2 font-mono text-xs">{item.error ? `${item.error}\n` : ""}{item.output || tx("（无输出）", "(no output)")}</pre>}
                     </li>
                   ))}

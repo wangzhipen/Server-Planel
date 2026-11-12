@@ -4,6 +4,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { isWindowsOutput, parseLinuxDns, parseLinuxInterfaces, parseLinuxRoutes, parseWindowsDns, parseWindowsInterfaces, parseWindowsRoutes, type NetInterface, type NetRoute } from "@/pages/network-parse";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
 
 type Tx = (zh: string, en: string, values?: Record<string, string | number>) => string;
 
@@ -18,7 +20,7 @@ export function RawOutput({ output }: { output: string }) {
   return (
     <details className="group rounded-lg border border-border/70 text-sm">
       <summary className="cursor-pointer select-none px-3 py-2 text-xs text-muted-foreground hover:text-foreground">{tx("查看原始命令输出", "Raw command output")}</summary>
-      <pre className="max-h-80 overflow-auto border-t border-border/70 bg-muted/30 p-3 font-mono text-[12px] leading-relaxed">{output}</pre>
+      <pre className="max-h-80 overflow-auto border-t border-border/70 bg-muted/30 p-3 font-mono text-xs leading-relaxed">{output}</pre>
     </details>
   );
 }
@@ -28,7 +30,7 @@ function Stat({ label, value, hint }: { label: string; value: string | number; h
     <div className="rounded-xl border border-border/70 bg-muted/30 px-3 py-2.5">
       <p className="text-xs text-muted-foreground">{label}</p>
       <p className="mt-0.5 truncate text-sm font-semibold tabular-nums" title={String(value)}>{value}</p>
-      {hint ? <p className="truncate text-[11px] text-muted-foreground">{hint}</p> : null}
+      {hint ? <p className="truncate text-micro text-muted-foreground">{hint}</p> : null}
     </div>
   );
 }
@@ -75,7 +77,7 @@ export function InterfacesView({ output }: { output: string }) {
               <div className="flex items-start gap-2.5">
                 <span className={cn("grid h-8 w-8 shrink-0 place-items-center rounded-lg", item.state === "up" ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground")}><KindIcon kind={item.kind} /></span>
                 <div className="min-w-0 flex-1">
-                  <p className="flex items-center gap-2"><span className="truncate font-mono text-sm font-semibold">{item.name}</span><span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">{tx(kind[0], kind[1])}</span></p>
+                  <p className="flex items-center gap-2"><span className="truncate font-mono text-sm font-semibold">{item.name}</span><span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-micro text-muted-foreground">{tx(kind[0], kind[1])}</span></p>
                   {item.description ? <p className="truncate text-xs text-muted-foreground" title={item.description}>{item.description}</p> : item.altNames.length ? <p className="truncate text-xs text-muted-foreground">{tx("别名", "Also")} {item.altNames.join("、")}</p> : null}
                 </div>
                 <StateDot state={item.state} tx={tx} />
@@ -83,14 +85,14 @@ export function InterfacesView({ output }: { output: string }) {
               <div className="mt-3 space-y-1">
                 {item.addresses.length ? item.addresses.map((address) => (
                   <div key={`${address.address}/${address.prefix}`} className="flex items-center gap-2 text-xs">
-                    <span className={cn("w-9 shrink-0 rounded px-1 py-0.5 text-center text-[10px] font-medium", address.family === "ipv4" ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground")}>{address.family === "ipv4" ? "IPv4" : "IPv6"}</span>
+                    <span className={cn("w-9 shrink-0 rounded px-1 py-0.5 text-center text-micro font-medium", address.family === "ipv4" ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground")}>{address.family === "ipv4" ? "IPv4" : "IPv6"}</span>
                     <span className="min-w-0 truncate font-mono" title={`${address.address}/${address.prefix}`}>{address.address}<span className="text-muted-foreground">/{address.prefix}</span></span>
-                    <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">{address.scope === "link" ? tx("链路本地", "Link-local") : address.scope === "host" ? tx("仅本机", "Host") : address.dynamic ? tx("DHCP 分配", "DHCP") : tx("静态", "Static")}</span>
+                    <span className="ml-auto shrink-0 text-micro text-muted-foreground">{address.scope === "link" ? tx("链路本地", "Link-local") : address.scope === "host" ? tx("仅本机", "Host") : address.dynamic ? tx("DHCP 分配", "DHCP") : tx("静态", "Static")}</span>
                   </div>
                 )) : <p className="text-xs text-muted-foreground">{tx("没有分配 IP 地址", "No IP address")}</p>}
               </div>
               {(item.mac || item.mtu || item.speed) ? (
-                <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 border-t border-border/60 pt-2 text-[11px] text-muted-foreground">
+                <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 border-t border-border/60 pt-2 text-micro text-muted-foreground">
                   {item.mac ? <span>MAC <span className="font-mono text-foreground/80">{item.mac}</span></span> : null}
                   {item.mtu ? <span>MTU <span className="tabular-nums text-foreground/80">{item.mtu}</span></span> : null}
                   {item.speed ? <span>{tx("速率", "Speed")} <span className="text-foreground/80">{item.speed}</span></span> : null}
@@ -100,7 +102,7 @@ export function InterfacesView({ output }: { output: string }) {
           );
         })}
       </div>
-      {hidden > 0 || showAll ? <button type="button" className="text-xs text-primary hover:underline" onClick={() => setShowAll((value) => !value)}>{showAll ? tx("收起回环和容器虚拟网卡", "Hide loopback and container links") : tx("显示另外 {n} 个回环 / 容器虚拟网卡", "Show {n} more loopback / container links", { n: hidden })}</button> : null}
+      {hidden > 0 || showAll ? <PlainButton type="button" className="text-xs text-primary hover:underline" onClick={() => setShowAll((value) => !value)}>{showAll ? tx("收起回环和容器虚拟网卡", "Hide loopback and container links") : tx("显示另外 {n} 个回环 / 容器虚拟网卡", "Show {n} more loopback / container links", { n: hidden })}</PlainButton> : null}
       <RawOutput output={output} />
     </div>
   );
@@ -145,7 +147,7 @@ export function RoutesView({ output }: { output: string }) {
         <p className="text-xs text-muted-foreground">{tx("共 {n} 条路由；数据包按“目标网段”匹配，越具体的网段越优先，相同时跃点数小的优先。", "{n} routes; packets match the most specific destination first, then the lowest metric.", { n: routes.length })}</p>
         {hasV6 ? (
           <div role="group" className="flex shrink-0 gap-0.5 rounded-lg bg-muted p-0.5 text-xs">
-            {(["all", "ipv4", "ipv6"] as const).map((value) => <button key={value} type="button" aria-pressed={family === value} onClick={() => setFamily(value)} className={cn("h-7 rounded-md px-2.5", family === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground hover:text-foreground")}>{value === "all" ? tx("全部", "All") : value === "ipv4" ? "IPv4" : "IPv6"}</button>)}
+            {(["all", "ipv4", "ipv6"] as const).map((value) => <PlainButton key={value} type="button" aria-pressed={family === value} onClick={() => setFamily(value)} className={cn("h-7 rounded-md px-2.5", family === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground hover:text-foreground")}>{value === "all" ? tx("全部", "All") : value === "ipv4" ? "IPv4" : "IPv6"}</PlainButton>)}
           </div>
         ) : null}
       </div>
@@ -165,9 +167,9 @@ export function RoutesView({ output }: { output: string }) {
             const protocol = protocolLabels[route.protocol];
             return (
               <TableRow key={`${route.destination}-${route.device}-${route.gateway}-${index}`} className={route.linkDown ? "opacity-60" : undefined}>
-                <TableCell className="font-mono text-[13px]">{route.isDefault ? <span className="font-semibold">{route.destination}<span className="ml-1.5 rounded-full bg-primary/10 px-1.5 py-0.5 font-sans text-[10px] text-primary">{tx("默认", "Default")}</span></span> : route.destination}</TableCell>
-                <TableCell className="font-mono text-[13px]">{route.gateway || <span className="font-sans text-xs text-muted-foreground">{tx("直连", "Direct")}</span>}</TableCell>
-                <TableCell className="font-mono text-[13px]">{route.device || "—"}{route.linkDown ? <span className="ml-1.5 font-sans text-[11px] text-muted-foreground">{tx("网卡未连接", "link down")}</span> : null}</TableCell>
+                <TableCell className="font-mono text-body-sm">{route.isDefault ? <span className="font-semibold">{route.destination}<span className="ml-1.5 rounded-full bg-primary/10 px-1.5 py-0.5 font-sans text-micro text-primary">{tx("默认", "Default")}</span></span> : route.destination}</TableCell>
+                <TableCell className="font-mono text-body-sm">{route.gateway || <span className="font-sans text-xs text-muted-foreground">{tx("直连", "Direct")}</span>}</TableCell>
+                <TableCell className="font-mono text-body-sm">{route.device || "—"}{route.linkDown ? <span className="ml-1.5 font-sans text-micro text-muted-foreground">{tx("网卡未连接", "link down")}</span> : null}</TableCell>
                 <TableCell className="font-mono text-xs text-muted-foreground">{route.source || "—"}</TableCell>
                 <TableCell className="text-right text-xs tabular-nums">{route.metric || "—"}</TableCell>
                 <TableCell className="text-xs text-muted-foreground">{routeMeaning(route, tx)}{protocol ? ` · ${tx(protocol[0], protocol[1])}` : ""}</TableCell>
@@ -213,7 +215,7 @@ export function DnsView({ output }: { output: string }) {
             <ol className="divide-y divide-border/60">
               {info.servers.filter((server) => server.link === link).map((server, index) => (
                 <li key={server.address} className="flex items-center gap-3 px-3.5 py-2.5 text-sm">
-                  <span className={cn("grid h-6 w-6 shrink-0 place-items-center rounded-full text-[11px] font-semibold tabular-nums", index === 0 ? "bg-primary/15 text-primary" : "bg-muted text-muted-foreground")}>{index + 1}</span>
+                  <span className={cn("grid h-6 w-6 shrink-0 place-items-center rounded-full text-micro font-semibold tabular-nums", index === 0 ? "bg-primary/15 text-primary" : "bg-muted text-muted-foreground")}>{index + 1}</span>
                   <span className="font-mono font-medium">{server.address}</span>
                   {publicResolvers[server.address] ? <span className="text-xs text-muted-foreground">{tx(publicResolvers[server.address][0], publicResolvers[server.address][1])}</span> : null}
                   <span className="ml-auto text-xs text-muted-foreground">{server.current ? <span className="text-success">{tx("正在使用", "In use")}</span> : index === 0 ? tx("首选", "Preferred") : tx("备用", "Fallback")}</span>
@@ -234,7 +236,7 @@ export function TableFilter({ value, onChange, placeholder }: { value: string; o
   return (
     <label className="relative block">
       <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-      <input value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} className="h-9 w-56 rounded-lg border bg-background pl-8 pr-2 text-sm" />
+      <Input value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} className="h-9 w-56 rounded-lg border bg-background pl-8 pr-2 text-sm" />
     </label>
   );
 }

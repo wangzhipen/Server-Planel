@@ -12,6 +12,9 @@ import { cn } from "@/lib/utils";
 import { MarketTaskView } from "@/pages/market-task-view";
 import { AppAvatar } from "@/pages/market-avatar";
 import { kindLabel, requirementRows, statusText, statusVariant, type AppCheck, type Facts, type MarketApp, type Need, type Reason, type TaskRow } from "@/pages/market-types";
+import { Checkbox } from "@/components/ui/checkbox";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
 
 export function ReasonIcon({ level }: { level: string }) {
   if (level === "block") return <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-destructive" />;
@@ -179,15 +182,15 @@ export function MarketInstallDialog({ app, apps, check, facts, hostId, hostName,
             <div className="grid gap-2 sm:grid-cols-3">
               {lines.map((item) => {
                 const lc = check?.lines.find((entry) => entry.line === item.id);
-                return <button key={item.id} type="button" onClick={() => setLineId(item.id)} className={cn("flex items-center gap-2 rounded-lg border p-2.5 text-left text-sm transition-colors", item.id === line?.id ? "border-primary bg-primary/5 ring-1 ring-primary/40" : "hover:bg-muted/50")}>
+                return <PlainButton key={item.id} type="button" onClick={() => setLineId(item.id)} className={cn("flex items-center gap-2 rounded-lg border p-2.5 text-left text-sm transition-colors", item.id === line?.id ? "border-primary bg-primary/5 ring-1 ring-primary/40" : "hover:bg-muted/50")}>
                   <span className={cn("h-2 w-2 shrink-0 rounded-full", lc?.status === "ok" ? "bg-success" : lc?.status === "warn" || lc?.status === "deps" ? "bg-warning" : lc?.status === "blocked" ? "bg-destructive" : "bg-muted-foreground/40")} />
                   <span className="font-medium">{item.label && !/[一-鿿]/.test(item.label) ? item.label : item.id}</span>
                   <span className="truncate text-xs text-muted-foreground">{item.versions[0]}</span>
                   <span className="ml-auto flex gap-1">{item.lts && <Badge variant="secondary">LTS</Badge>}{item.eol && <Badge variant="warning">EOL</Badge>}{lc?.recommended && <Badge variant="success">{tx("推荐", "Pick")}</Badge>}</span>
-                </button>;
+                </PlainButton>;
               })}
             </div>
-            {line && line.versions.length > 1 && <select aria-label={tx("具体版本", "Exact version")} value={version} onChange={(event) => setVersion(event.target.value)} className="mt-2 h-9 w-full rounded-md border bg-background px-2 text-sm">{line.versions.map((v) => <option key={v} value={v}>{v}</option>)}</select>}
+            {line && line.versions.length > 1 && <Select aria-label={tx("具体版本", "Exact version")} value={version} onChange={(event) => setVersion(event.target.value)} className="mt-2 h-9 w-full rounded-md border bg-background px-2 text-sm">{line.versions.map((v) => <option key={v} value={v}>{v}</option>)}</Select>}
           </section>}
 
           <section>
@@ -231,7 +234,7 @@ export function MarketInstallDialog({ app, apps, check, facts, hostId, hostName,
             </ul>
             <div className="mt-3 flex flex-wrap items-center gap-3">
               <Button onClick={() => void installDependencies()} loading={depsRunning} disabled={!isAdmin || !ready || depsRunning} disabledReason={!isAdmin ? tx("仅管理员可以安装软件", "Only admins can install software") : undefined}><PackagePlus className="h-4 w-4" />{tx("一键安装依赖", "Install dependencies")}</Button>
-              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={autoContinue} onChange={(event) => setAutoContinue(event.target.checked)} />{tx("依赖装好后自动继续安装 {name}", "Then install {name} automatically", { name: app.name })}</label>
+              <label className="flex items-center gap-2 text-sm"><Checkbox checked={autoContinue} onChange={(event) => setAutoContinue(event.target.checked)} />{tx("依赖装好后自动继续安装 {name}", "Then install {name} automatically", { name: app.name })}</label>
             </div>
             {waitingRecheck && <p className="mt-2 flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="h-3 w-3 animate-spin" />{tx("依赖已就绪，正在重新检测主机…", "Dependencies ready; re-checking the host…")}</p>}
           </section>}

@@ -12,6 +12,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { TaskProgress } from "@/pages/security-fleet";
+import { Checkbox } from "@/components/ui/checkbox";
+import { PlainButton } from "@/components/ui/plain-button";
 
 export type AgentRow = { hostId: string; name: string; mode: string; version: string; status: string; upgradable: boolean; reason?: string; job?: { id: string; status: string }; lastFailure?: UpgradeFailure; clockSkewSeconds?: number };
 
@@ -174,11 +176,11 @@ export function AgentUpgradePanel() {
   return (
     <Card>
       <CardHeader className={open ? undefined : "py-3"}>
-        <button type="button" className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-left" aria-expanded={open} onClick={() => setUnfolded(!open)}>
+        <PlainButton type="button" className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-left" aria-expanded={open} onClick={() => setUnfolded(!open)}>
           <CardTitle className="flex items-center gap-2"><ArrowUpCircle className="h-4 w-4 text-primary" />{tx("Agent 版本", "Agent versions")}</CardTitle>
           <CardDescription className="min-w-0 flex-1">{tx("面板版本 {v}；{n} 台主机的 Agent 可以升级。", "Panel version {v}; {n} hosts can be upgraded.", { v: friendlyVersion(release.version), n: upgradable.length })}{failed.length > 0 && <span className="text-destructive"> {tx("其中 {n} 台上次升级失败。", "The last upgrade failed on {n}.", { n: failed.length })}</span>}</CardDescription>
           <ChevronDown className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`} />
-        </button>
+        </PlainButton>
         {!open && !taskId && <div className="pt-2"><UpgradeCallout from={upgradable.map((row) => row.version)} to={release.version} count={upgradable.length} onReview={() => { setUnfolded(true); setSelected(upgradable.filter((row) => !row.job).map((row) => row.hostId)); }} /></div>}
       </CardHeader>
       {open && <CardContent className="space-y-3">
@@ -187,7 +189,7 @@ export function AgentUpgradePanel() {
         <div className="divide-y rounded-lg border text-sm">
           {agentRows.map((row) => (
             <label key={row.hostId} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
-              <input type="checkbox" disabled={!row.upgradable || Boolean(row.job)} checked={selected.includes(row.hostId)} onChange={(event) => setSelected((value) => event.target.checked ? [...value, row.hostId] : value.filter((id) => id !== row.hostId))} />
+              <Checkbox disabled={!row.upgradable || Boolean(row.job)} checked={selected.includes(row.hostId)} onChange={(event) => setSelected((value) => event.target.checked ? [...value, row.hostId] : value.filter((id) => id !== row.hostId))} />
               <span className="w-32 truncate font-medium">{row.name || row.hostId}</span>
               <span className="font-mono text-xs text-muted-foreground" title={row.version}>{friendlyVersion(row.version)}</span>
               {clockSkewText(row.clockSkewSeconds, tx) && <span className="text-xs text-warning">{clockSkewText(row.clockSkewSeconds, tx)}</span>}

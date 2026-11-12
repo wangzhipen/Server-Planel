@@ -10,6 +10,10 @@ import { useToast } from "@/components/ui/toast";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { base, gb, lab, labErrorText, type LabFileEntry, type LabMachine, type LabState, type LabTemplate, type LabTrashItem } from "@/pages/vmlab-desktop-shared";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 
 // The client lab's E2 parts: templates, data disks, files, the recycle bin,
 // the start order and the resource overview.
@@ -81,7 +85,7 @@ export function TemplatesCard({ templates, onChanged, onCreateFrom }: { template
                     aria-label={tx("删除模板", "Delete template")} onClick={() => void remove(template)}><Trash2 className="h-3.5 w-3.5" /></Button>
                 </div>
                 {template.note && <p className="line-clamp-3 whitespace-pre-wrap text-xs">{template.note}</p>}
-                <p className="text-[11px] text-muted-foreground">{tx("由 {source} 于 {at} 制作", "From {source}, {at}", { source: template.source, at: new Date(template.createdAt).toLocaleString() })}{template.users.length ? tx(" · {n} 台虚拟机在用", " · used by {n}", { n: template.users.length }) : ""}</p>
+                <p className="text-micro text-muted-foreground">{tx("由 {source} 于 {at} 制作", "From {source}, {at}", { source: template.source, at: new Date(template.createdAt).toLocaleString() })}{template.users.length ? tx(" · {n} 台虚拟机在用", " · used by {n}", { n: template.users.length }) : ""}</p>
                 <Button size="sm" variant="outline" className="h-7" onClick={() => onCreateFrom(template)}><Plus className="h-3.5 w-3.5" />{tx("用它新建", "New machine from it")}</Button>
               </div>
             ))}
@@ -122,9 +126,9 @@ function TemplateTextDialog({ title, description, initialName, initialNote, save
         </DialogHeader>
         <form className="space-y-3" onSubmit={(event) => void save(event)}>
           <label className="block space-y-1 text-sm"><span className="text-muted-foreground">{tx("名称", "Name")}</span>
-            <input className={cn(field, "h-9 w-full")} value={name} maxLength={40} required autoFocus onChange={(event) => setName(event.target.value)} placeholder={tx("如：ubuntu-docker", "e.g. ubuntu-docker")} /></label>
+            <Input className={cn(field, "h-9 w-full")} value={name} maxLength={40} required autoFocus onChange={(event) => setName(event.target.value)} placeholder={tx("如：ubuntu-docker", "e.g. ubuntu-docker")} /></label>
           <label className="block space-y-1 text-sm"><span className="text-muted-foreground">{tx("备注（装了什么、怎么用）", "Note (what is installed, how to use it)")}</span>
-            <textarea className="min-h-[5rem] w-full rounded-lg border border-input bg-background px-2.5 py-1.5 text-sm" maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} /></label>
+            <Textarea className="min-h-[5rem] w-full rounded-lg border border-input bg-background px-2.5 py-1.5 text-sm" maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} /></label>
           {error && <p className="rounded-lg border border-destructive/30 bg-destructive/5 p-2 text-sm text-destructive">{error}</p>}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={onClose}>{tx("取消", "Cancel")}</Button>
@@ -190,11 +194,11 @@ export function DisksPanel({ machine, onChanged }: { machine: LabMachine; onChan
                   <Button size="sm" variant="ghost" className="h-7 text-destructive" disabled={busy || !stopped} title={stopped ? undefined : tx("先关机", "Shut down first")} onClick={() => void remove(disk.id)}>{tx("移除", "Remove")}</Button>
                 </span>
               </div>
-              <p className="mt-1 break-all font-mono text-[11px] text-muted-foreground">{disk.device}</p>
+              <p className="mt-1 break-all font-mono text-micro text-muted-foreground">{disk.device}</p>
               {mounting === disk.id && (
                 <form className="mt-2 flex flex-wrap items-center gap-1.5 text-xs" onSubmit={(event) => { event.preventDefault(); void act(`mount:${disk.id}`, () => lab(`vms/${machine.id}/disks/${disk.id}/mount`, { method: "POST", body: JSON.stringify({ mount: mount.trim() }) }), tx("已挂载", "Mounted")).then((ok) => { if (ok) setMounting(null); }); }}>
                   <span className="text-muted-foreground">{tx("挂载到", "Mount at")}</span>
-                  <input className={cn(field, "w-40 font-mono")} value={mount} onChange={(event) => setMount(event.target.value)} required autoFocus />
+                  <Input className={`w-auto ${cn(field, "w-40 font-mono")}`} value={mount} onChange={(event) => setMount(event.target.value)} required autoFocus />
                   <Button type="submit" size="sm" className="h-7" disabled={busy}>{working === `mount:${disk.id}` && <Loader2 className="h-3.5 w-3.5 animate-spin" />}{tx("格式化并挂载", "Format and mount")}</Button>
                   <Button type="button" size="sm" variant="ghost" className="h-7" onClick={() => setMounting(null)}>{tx("取消", "Cancel")}</Button>
                   <span className="basis-full text-muted-foreground">{tx("新盘格式化为 ext4；已有文件系统的盘保留数据直接挂载。开机自动挂载。", "A new disk is formatted as ext4; one with a filesystem keeps its data. It is mounted at every boot.")}</span>
@@ -203,7 +207,7 @@ export function DisksPanel({ machine, onChanged }: { machine: LabMachine; onChan
               {growing === disk.id && (
                 <form className="mt-2 flex flex-wrap items-center gap-1.5 text-xs" onSubmit={(event) => { event.preventDefault(); void act(`grow:${disk.id}`, () => lab(`vms/${machine.id}/disks/${disk.id}/grow`, { method: "POST", body: JSON.stringify({ sizeGb: Number(grow) }) }), tx("已扩容", "Grown")).then((ok) => { if (ok) setGrowing(null); }); }}>
                   <span className="text-muted-foreground">{tx("新大小 GB", "New size GB")}</span>
-                  <input className={cn(field, "w-24")} type="number" min={disk.sizeGb + 1} max={2048} value={grow} onChange={(event) => setGrow(event.target.value)} required autoFocus />
+                  <Input className={`w-auto ${cn(field, "w-24")}`} type="number" min={disk.sizeGb + 1} max={2048} value={grow} onChange={(event) => setGrow(event.target.value)} required autoFocus />
                   <Button type="submit" size="sm" className="h-7" disabled={busy}>{tx("扩容", "Grow")}</Button>
                   <Button type="button" size="sm" variant="ghost" className="h-7" onClick={() => setGrowing(null)}>{tx("取消", "Cancel")}</Button>
                   <span className="basis-full text-muted-foreground">{tx("只能扩大。运行中扩容时，已挂载的文件系统会一起扩大。", "It only grows. While running, a mounted filesystem grows with it.")}</span>
@@ -214,7 +218,7 @@ export function DisksPanel({ machine, onChanged }: { machine: LabMachine; onChan
         </div>
         <form className="mt-3 flex flex-wrap items-center gap-1.5 text-xs" onSubmit={(event) => { event.preventDefault(); void act("add", () => lab(`vms/${machine.id}/disks`, { method: "POST", body: JSON.stringify({ sizeGb: Number(size) }) }), tx("已添加数据盘", "Data disk added")); }}>
           <span className="text-muted-foreground">{tx("新数据盘", "New data disk")}</span>
-          <input className={cn(field, "w-20")} type="number" min={1} max={2048} value={size} onChange={(event) => setSize(event.target.value)} required />
+          <Input className={`w-auto ${cn(field, "w-20")}`} type="number" min={1} max={2048} value={size} onChange={(event) => setSize(event.target.value)} required />
           <span className="text-muted-foreground">GB</span>
           <Button type="submit" size="sm" className="h-7" disabled={busy || !stopped || disks.length >= 8}>{working === "add" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}{tx("添加", "Add")}</Button>
           {!stopped && <span className="text-muted-foreground">{tx("关机后才能添加", "Shut it down to add one")}</span>}
@@ -315,17 +319,17 @@ export function FilesPanel({ machine, onChanged }: { machine: LabMachine; onChan
       <div className="flex flex-wrap items-center gap-1.5">
         <Button size="icon" variant="outline" className="h-8 w-8" title={tx("上一级", "Up")} aria-label={tx("上一级", "Up")} disabled={path === "/" || !path} onClick={() => void load(parent)}><ChevronUp className="h-4 w-4" /></Button>
         <form className="min-w-[10rem] flex-1" onSubmit={(event) => { event.preventDefault(); void load(typed.trim()); }}>
-          <input className={cn(field, "w-full font-mono")} value={typed} onChange={(event) => setTyped(event.target.value)} aria-label={tx("路径", "Path")} spellCheck={false} />
+          <Input className={`w-auto ${cn(field, "w-full font-mono")}`} value={typed} onChange={(event) => setTyped(event.target.value)} aria-label={tx("路径", "Path")} spellCheck={false} />
         </form>
         <Button size="icon" variant="ghost" className="h-8 w-8" title={tx("刷新", "Refresh")} aria-label={tx("刷新", "Refresh")} onClick={() => void load(path)}><RefreshCw className="h-4 w-4" /></Button>
         <Button size="sm" variant="outline" className="h-8" onClick={() => setFolder("")}><FolderPlus className="h-4 w-4" />{tx("新建文件夹", "New folder")}</Button>
         <Button size="sm" className="h-8" disabled={uploads.length > 0} onClick={() => picker.current?.click()}><Upload className="h-4 w-4" />{tx("上传", "Upload")}</Button>
-        <input ref={picker} type="file" multiple className="hidden" onChange={(event) => void upload(event.target.files)} />
+        <Input ref={picker} type="file" multiple className="hidden" onChange={(event) => void upload(event.target.files)} />
       </div>
       {folder !== null && (
         <form className="mt-2 flex flex-wrap items-center gap-1.5 text-xs" onSubmit={(event) => void makeFolder(event)}>
           <span className="font-mono text-muted-foreground">{path === "/" ? "/" : `${path}/`}</span>
-          <input className={cn(field, "w-48")} value={folder} onChange={(event) => setFolder(event.target.value)} required autoFocus placeholder={tx("文件夹名称", "Folder name")} />
+          <Input className={`w-auto ${cn(field, "w-48")}`} value={folder} onChange={(event) => setFolder(event.target.value)} required autoFocus placeholder={tx("文件夹名称", "Folder name")} />
           <Button type="submit" size="sm" className="h-7" disabled={working === "folder"}>{tx("创建", "Create")}</Button>
           <Button type="button" size="sm" variant="ghost" className="h-7" onClick={() => setFolder(null)}>{tx("取消", "Cancel")}</Button>
         </form>
@@ -352,7 +356,7 @@ export function FilesPanel({ machine, onChanged }: { machine: LabMachine; onChan
                   <tr key={entry.name} className="border-b last:border-0 hover:bg-muted/40">
                     <td className="max-w-0 px-2 py-1.5">
                       {entry.dir
-                        ? <button type="button" className="flex min-w-0 items-center gap-1.5 text-left hover:underline" onClick={() => void load(join(entry.name))}><Folder className="h-4 w-4 shrink-0 text-primary" /><span className="truncate">{entry.name}</span></button>
+                        ? <PlainButton type="button" className="flex min-w-0 items-center gap-1.5 text-left hover:underline" onClick={() => void load(join(entry.name))}><Folder className="h-4 w-4 shrink-0 text-primary" /><span className="truncate">{entry.name}</span></PlainButton>
                         : <span className="flex min-w-0 items-center gap-1.5"><File className="h-4 w-4 shrink-0 text-muted-foreground" /><span className="truncate">{entry.name}</span>{entry.link && <span className="text-xs text-muted-foreground">↪</span>}</span>}
                     </td>
                     <td className="num hidden w-24 whitespace-nowrap px-2 text-right text-xs text-muted-foreground sm:table-cell">{entry.dir ? "" : bytes(entry.size)}</td>
@@ -383,16 +387,16 @@ export function SnapshotPlan({ machine, onChanged }: { machine: LabMachine; onCh
   return (
     <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground" title={tx("运行期间按计划自动拍快照，超出数量时删除最旧的自动快照；快照占用这台电脑的硬盘", "Taken on schedule while running; the oldest automatic ones go beyond the count. Snapshots use this computer's disk")}>
       <span>{tx("自动快照", "Automatic")}</span>
-      <select className={cn(field, "h-7 text-xs")} value={every} disabled={working !== ""} onChange={(event) => save(event.target.value, keep)}>
+      <Select className={`w-auto ${cn(field, "h-7 text-xs")}`} value={every} disabled={working !== ""} onChange={(event) => save(event.target.value, keep)}>
         <option value="">{tx("关闭", "Off")}</option>
         <option value="daily">{tx("每天", "Daily")}</option>
         <option value="weekly">{tx("每周", "Weekly")}</option>
-      </select>
+      </Select>
       {every && <>
         <span>{tx("保留", "keep")}</span>
-        <select className={cn(field, "h-7 text-xs")} value={keep} disabled={working !== ""} onChange={(event) => save(every, Number(event.target.value))}>
+        <Select className={`w-auto ${cn(field, "h-7 text-xs")}`} value={keep} disabled={working !== ""} onChange={(event) => save(every, Number(event.target.value))}>
           {Array.from({ length: 10 }, (_, index) => index + 1).map((value) => <option key={value} value={value}>{value}</option>)}
-        </select>
+        </Select>
         <span>{tx("个", "")}</span>
       </>}
       {working && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
@@ -497,7 +501,7 @@ export function BootOrderCard({ machines, delay, clientAutostart, onChanged }: {
         )}
         <div className="flex flex-wrap items-center gap-1.5 text-sm">
           <span className="text-muted-foreground">{tx("每台间隔", "Wait between machines")}</span>
-          <input className={cn(field, "w-20")} type="number" min={0} max={600} value={seconds} onChange={(event) => setSeconds(event.target.value)} />
+          <Input className={`w-auto ${cn(field, "w-20")}`} type="number" min={0} max={600} value={seconds} onChange={(event) => setSeconds(event.target.value)} />
           <span className="text-muted-foreground">{tx("秒", "seconds")}</span>
           <Button size="sm" className="ml-auto h-8" disabled={!dirty || working !== ""} onClick={() => void act("order", () => lab("autostart-order", { method: "POST", body: JSON.stringify({ ids: order, delaySec: Number(seconds) }) }), tx("已保存", "Saved"))}>{working && <Loader2 className="h-3.5 w-3.5 animate-spin" />}{tx("保存", "Save")}</Button>
         </div>
@@ -567,8 +571,8 @@ export function ResourceDialog({ state, onClose, onMove }: { state: LabState; on
             <div className="grid grid-cols-2 gap-x-4 gap-y-0.5 text-xs sm:grid-cols-3">
               {parts.map(([label, value], index) => <span key={label} className="flex items-center gap-1.5"><span className={cn("h-2 w-2 rounded-full", ["bg-primary", "bg-primary/70", "bg-primary/45", "bg-success", "bg-warning"][index])} />{label}<span className="num ml-auto text-muted-foreground">{gb(value)}</span></span>)}
             </div>
-            <p className="text-xs text-muted-foreground">{tx("虚拟硬盘共 {p}，按需占用；位置：", "Virtual disks total {p}, used as written; kept in ", { p: gb(provisioned) })}<span className="break-all font-mono text-[11px]">{state.root}</span>
-              <button type="button" className="ml-1 text-primary hover:underline" onClick={() => { onClose(); onMove(); }}>{tx("更换位置", "Move")}</button></p>
+            <p className="text-xs text-muted-foreground">{tx("虚拟硬盘共 {p}，按需占用；位置：", "Virtual disks total {p}, used as written; kept in ", { p: gb(provisioned) })}<span className="break-all font-mono text-micro">{state.root}</span>
+              <PlainButton type="button" className="ml-1 text-primary hover:underline" onClick={() => { onClose(); onMove(); }}>{tx("更换位置", "Move")}</PlainButton></p>
           </div>
           {machines.length > 0 && (
             <table className="w-full text-xs">

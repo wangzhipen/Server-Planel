@@ -65,11 +65,11 @@ export function K8sChart({ title, unit, series, error }: { title: string; unit: 
             {[0, 0.5, 1].map((f) => (
               <g key={f}>
                 <line x1={pad.left} x2={width - pad.right} y1={sy(maxY * f)} y2={sy(maxY * f)} stroke="currentColor" className="text-border" strokeDasharray="3 3" />
-                <text x={pad.left - 4} y={sy(maxY * f) + 4} textAnchor="end" className="fill-muted-foreground text-[10px]">{formatValue(maxY * f, unit)}</text>
+                <text x={pad.left - 4} y={sy(maxY * f) + 4} textAnchor="end" className="fill-muted-foreground text-micro">{formatValue(maxY * f, unit)}</text>
               </g>
             ))}
-            <text x={pad.left} y={height - 6} className="fill-muted-foreground text-[10px]">{timeLabel(minX, maxX - minX)}</text>
-            <text x={width - pad.right} y={height - 6} textAnchor="end" className="fill-muted-foreground text-[10px]">{timeLabel(maxX, maxX - minX)}</text>
+            <text x={pad.left} y={height - 6} className="fill-muted-foreground text-micro">{timeLabel(minX, maxX - minX)}</text>
+            <text x={width - pad.right} y={height - 6} textAnchor="end" className="fill-muted-foreground text-micro">{timeLabel(maxX, maxX - minX)}</text>
             {shown.map((item, index) => (
               <polyline key={item.name} fill="none" stroke={seriesColor(index)} strokeWidth={1.5}
                 points={item.points.map(([x, y]) => `${sx(x).toFixed(1)},${sy(y).toFixed(1)}`).join(" ")} />
@@ -91,7 +91,7 @@ export function K8sChart({ title, unit, series, error }: { title: string; unit: 
               })}
             </div>
           )}
-          <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground">
+          <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-micro text-muted-foreground">
             {shown.map((item, index) => <span key={item.name} className="flex items-center gap-1"><span className="h-2 w-2 rounded-full" style={{ background: seriesColor(index) }} />{item.name}</span>)}
             {series.length > 10 && <span>{localize("另有 {n} 条未显示", "+{n} more", { n: series.length - 10 })}</span>}
           </div>

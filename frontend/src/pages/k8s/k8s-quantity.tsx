@@ -2,6 +2,8 @@ import { useState } from "react";
 
 import { localize } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 
 const field = "h-9 w-full rounded-md border bg-background px-2.5 text-sm outline-none focus:ring-2 focus:ring-ring";
 
@@ -24,18 +26,18 @@ export function QuantityInput({ kind, value, onChange }: { kind: "cpu" | "memory
   const known = !value || (match && options.some((unit) => unit.id === match[2]));
   const [unit, setUnit] = useState(match && known ? match[2] : options[0].id);
   if (!known) {
-    return <input className={field} value={value} onChange={(event) => onChange(event.target.value.trim())} />;
+    return <Input className={`w-auto ${field}`} value={value} onChange={(event) => onChange(event.target.value.trim())} />;
   }
   const number = match?.[1] ?? "";
   const current = match ? match[2] : unit;
   return (
     <div className="flex gap-1">
-      <input type="number" min={0} step="any" inputMode="decimal" className={field} value={number}
+      <Input type="number" min={0} step="any" inputMode="decimal" className={`w-auto ${field}`} value={number}
         onChange={(event) => onChange(event.target.value ? `${event.target.value}${current}` : "")} />
-      <select className={cn(field, "w-auto shrink-0 px-1.5")} aria-label={localize("单位", "Unit")} value={current}
+      <Select className={`w-auto ${cn(field, "w-auto shrink-0 px-1.5")}`} aria-label={localize("单位", "Unit")} value={current}
         onChange={(event) => { setUnit(event.target.value); onChange(number ? `${number}${event.target.value}` : ""); }}>
         {options.map((option) => <option key={option.id} value={option.id}>{localize(option.zh, option.en)}</option>)}
-      </select>
+      </Select>
     </div>
   );
 }

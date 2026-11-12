@@ -4,6 +4,7 @@ import { Maximize2, Minus, Sparkles } from "lucide-react";
 import { localize } from "@/i18n";
 import type { RouteKey } from "@/app/routes";
 import { WorkbenchVisibilityProvider } from "@/layouts/workbench-context";
+import { PlainButton } from "@/components/ui/plain-button";
 
 const AIAssistantPage = lazyPage(() => import("@/pages/ai-assistant-page").then((module) => ({ default: module.AIAssistantPage })));
 
@@ -201,7 +202,7 @@ export function AIFloating({ open, onOpenChange, context, source, onOpenPage, hi
   }, [open, onOpenChange]);
 
   return <>
-    <button
+    <PlainButton
       ref={launcherRef}
       type="button"
       data-testid="ai-floating-launcher"
@@ -214,7 +215,7 @@ export function AIFloating({ open, onOpenChange, context, source, onOpenPage, hi
       className={`fixed left-0 top-0 z-[60] grid touch-none select-none place-items-center rounded-full bg-primary text-primary-foreground shadow-elev3 ring-4 ring-primary/15 will-change-transform hover:brightness-110 active:scale-95 ${open ? "opacity-80" : ""}`}
     >
       <Sparkles className="h-6 w-6" />
-    </button>
+    </PlainButton>
     <div
       ref={windowRef}
       role="dialog"
@@ -228,9 +229,9 @@ export function AIFloating({ open, onOpenChange, context, source, onOpenPage, hi
       <div onPointerDown={windowDrag.start} className="flex h-10 shrink-0 cursor-grab touch-none select-none items-center gap-2 border-b border-border/70 bg-muted/50 px-3 active:cursor-grabbing">
         <span className="grid h-6 w-6 place-items-center rounded-md bg-primary text-primary-foreground"><Sparkles className="h-3.5 w-3.5" /></span>
         <span className="text-sm font-semibold">{localize("AI 助手", "AI assistant")}</span>
-        <span className="text-[11px] text-muted-foreground">{localize("拖动标题栏移动", "drag the title bar")}</span>
-        <button type="button" onPointerDown={(event) => event.stopPropagation()} onClick={() => { onOpenChange(false); onOpenPage(); }} className="ml-auto grid h-7 w-7 place-items-center rounded text-muted-foreground hover:bg-muted hover:text-foreground" title={localize("在页面中打开", "Open as a page")} aria-label={localize("在页面中打开", "Open as a page")}><Maximize2 className="h-3.5 w-3.5" /></button>
-        <button type="button" onPointerDown={(event) => event.stopPropagation()} onClick={() => onOpenChange(false)} className="grid h-7 w-7 place-items-center rounded text-muted-foreground hover:bg-muted hover:text-foreground" title={localize("收起", "Minimize")} aria-label={localize("收起", "Minimize")}><Minus className="h-4 w-4" /></button>
+        <span className="text-micro text-muted-foreground">{localize("拖动标题栏移动", "drag the title bar")}</span>
+        <PlainButton type="button" onPointerDown={(event) => event.stopPropagation()} onClick={() => { onOpenChange(false); onOpenPage(); }} className="ml-auto grid h-7 w-7 place-items-center rounded text-muted-foreground hover:bg-muted hover:text-foreground" title={localize("在页面中打开", "Open as a page")} aria-label={localize("在页面中打开", "Open as a page")}><Maximize2 className="h-3.5 w-3.5" /></PlainButton>
+        <PlainButton type="button" onPointerDown={(event) => event.stopPropagation()} onClick={() => onOpenChange(false)} className="grid h-7 w-7 place-items-center rounded text-muted-foreground hover:bg-muted hover:text-foreground" title={localize("收起", "Minimize")} aria-label={localize("收起", "Minimize")}><Minus className="h-4 w-4" /></PlainButton>
       </div>
       <div className="min-h-0 flex-1">
         {mounted && <WorkbenchVisibilityProvider active={open && !hidden}><Suspense fallback={<div className="p-4 text-xs text-muted-foreground">{localize("加载中…", "Loading…")}</div>}><AIAssistantPage mode="docked" initialContext={context} initialSource={source} /></Suspense></WorkbenchVisibilityProvider>}

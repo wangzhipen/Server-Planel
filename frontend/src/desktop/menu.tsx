@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { createPortal } from "react-dom";
 import { Check } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { PlainButton } from "@/components/ui/plain-button";
 
 export type MenuEntry =
   | { separator: true }
@@ -50,7 +51,7 @@ export function Menu({ x, y, width = 232, entries, onClose, header }: { x: numbe
       {entries.map((entry, index) => "separator" in entry
         ? <div key={index} role="separator" className="dt-menu-separator" />
         : (
-          <button
+          <PlainButton
             key={index}
             type="button"
             role="menuitem"
@@ -64,7 +65,7 @@ export function Menu({ x, y, width = 232, entries, onClose, header }: { x: numbe
               {entry.sub && <span className="dt-menu-sub">{entry.sub}</span>}
             </span>
             {entry.hint && <span className="dt-menu-hint">{entry.hint}</span>}
-          </button>
+          </PlainButton>
         ))}
     </div>,
     document.body,

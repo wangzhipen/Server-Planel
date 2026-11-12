@@ -7,6 +7,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useI18n } from "@/i18n";
 import { formatTimestamp as formatDateTime } from "@/lib/formatters";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 
 const input = "h-10 w-full rounded-md border bg-background px-3 text-sm";
 
@@ -79,9 +82,9 @@ export function PasswordChangeCard({ policy, forced, onChanged }: { policy?: Pas
       </CardHeader>
       <CardContent>
         <form className="grid gap-3 md:max-w-md" onSubmit={submit}>
-          <input className={input} type="password" autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} placeholder={tx("当前密码", "Current password")} aria-label={tx("当前密码", "Current password")} />
-          <input className={input} type="password" autoComplete="new-password" required value={next} onChange={(e) => setNext(e.target.value)} placeholder={tx("新密码", "New password")} aria-label={tx("新密码", "New password")} aria-invalid={Boolean(problem)} />
-          <input className={input} type="password" autoComplete="new-password" required value={confirm} onChange={(e) => setConfirm(e.target.value)} placeholder={tx("再次输入新密码", "Repeat new password")} aria-label={tx("再次输入新密码", "Repeat new password")} />
+          <Input className={`w-auto ${input}`} type="password" autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} placeholder={tx("当前密码", "Current password")} aria-label={tx("当前密码", "Current password")} />
+          <Input className={`w-auto ${input}`} type="password" autoComplete="new-password" required value={next} onChange={(e) => setNext(e.target.value)} placeholder={tx("新密码", "New password")} aria-label={tx("新密码", "New password")} aria-invalid={Boolean(problem)} />
+          <Input className={`w-auto ${input}`} type="password" autoComplete="new-password" required value={confirm} onChange={(e) => setConfirm(e.target.value)} placeholder={tx("再次输入新密码", "Repeat new password")} aria-label={tx("再次输入新密码", "Repeat new password")} />
           <p className="text-xs text-muted-foreground">
             {tx("要求：至少 {n} 位", "Rules: at least {n} characters", { n: Math.max(8, rules.passwordMinLength) })}
             {rules.passwordRequireMixed ? tx("，包含字母和数字", ", letters and digits") : ""}
@@ -150,7 +153,7 @@ export function MFACard({ profile, onChanged, forced }: { profile: AccountProfil
       <CardContent className="space-y-4">
         {!profile.mfaEnabled && !setup && (
           <div className="flex flex-wrap items-center gap-2">
-          <input type="password" autoComplete="current-password" aria-label={tx("当前密码", "Current password")} placeholder={tx("输入当前密码后开始", "Enter your current password first")} value={password} onChange={(event) => setPassword(event.target.value)} className="h-9 w-full max-w-xs rounded-md border bg-background px-3 text-sm" />
+          <Input type="password" autoComplete="current-password" aria-label={tx("当前密码", "Current password")} placeholder={tx("输入当前密码后开始", "Enter your current password first")} value={password} onChange={(event) => setPassword(event.target.value)} className="h-9 w-full max-w-xs rounded-md border bg-background px-3 text-sm" />
           <Button disabled={busy || !password} onClick={async () => {
             setBusy(true);
             setMessage(null);
@@ -174,7 +177,7 @@ export function MFACard({ profile, onChanged, forced }: { profile: AccountProfil
               <code className="block break-all rounded-md bg-muted px-3 py-2 font-mono text-xs">{setup.secret.replace(/(.{4})/g, "$1 ").trim()}</code>
               <p>{tx("2. 输入应用中显示的 6 位数字完成绑定：", "2. Enter the 6-digit code shown in the app:")}</p>
               <div className="flex flex-wrap gap-2">
-                <input className={`${input} w-40 font-mono`} inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code} onChange={(e) => setCode(e.target.value)} placeholder="123456" aria-label={tx("验证码", "Code")} />
+                <Input className={`${input} w-40 font-mono`} inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code} onChange={(e) => setCode(e.target.value)} placeholder="123456" aria-label={tx("验证码", "Code")} />
                 <Button disabled={busy || code.replace(/\s/g, "").length !== 6} onClick={async () => {
                   if (await run(() => accountApi.mfaEnable(code), tx("两步验证已开启，下次登录生效。", "Two-factor authentication is on from the next sign-in."))) {
                     setSetup(null);
@@ -188,7 +191,7 @@ export function MFACard({ profile, onChanged, forced }: { profile: AccountProfil
         )}
         {profile.mfaEnabled && (
           <div className="flex flex-wrap items-center gap-2">
-            <input className={`${input} w-56`} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={tx("输入密码以关闭", "Password to turn off")} aria-label={tx("密码", "Password")} />
+            <Input className={`${input} w-56`} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={tx("输入密码以关闭", "Password to turn off")} aria-label={tx("密码", "Password")} />
             <Button variant="outline" disabled={busy || !password} onClick={async () => {
               if (await run(() => accountApi.mfaDisable(password), tx("两步验证已关闭。", "Two-factor authentication is off."))) {
                 setPassword("");
@@ -302,11 +305,11 @@ function APITokensCard() {
           </div>
         )}
         <form className="flex flex-wrap items-center gap-2" onSubmit={(event) => void create(event)}>
-          <input className={`${input} min-w-0 flex-1 basis-48`} value={name} maxLength={64} placeholder={tx("用途，例如：备份脚本", "Purpose, e.g. backup script")} onChange={(event) => setName(event.target.value)} />
-          <select className="h-10 rounded-md border bg-background px-2 text-sm" value={days} onChange={(event) => setDays(Number(event.target.value))} aria-label={tx("有效期", "Expires")}>
+          <Input className={`${input} min-w-0 flex-1 basis-48`} value={name} maxLength={64} placeholder={tx("用途，例如：备份脚本", "Purpose, e.g. backup script")} onChange={(event) => setName(event.target.value)} />
+          <Select className="w-auto h-10 rounded-md border bg-background px-2 text-sm" value={days} onChange={(event) => setDays(Number(event.target.value))} aria-label={tx("有效期", "Expires")}>
             <option value={30}>{tx("30 天", "30 days")}</option><option value={90}>{tx("90 天", "90 days")}</option><option value={365}>{tx("1 年", "1 year")}</option><option value={0}>{tx("永不过期", "Never")}</option>
-          </select>
-          <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={readOnly} onChange={(event) => setReadOnly(event.target.checked)} />{tx("只读", "Read-only")}</label>
+          </Select>
+          <label className="flex items-center gap-1.5 text-sm"><Checkbox checked={readOnly} onChange={(event) => setReadOnly(event.target.checked)} />{tx("只读", "Read-only")}</label>
           <Button type="submit" disabled={busy || !name.trim()}>{tx("创建令牌", "Create token")}</Button>
         </form>
         {tokens.length > 0 && (
@@ -356,8 +359,8 @@ function ProfileCard({ profile, onSaved }: { profile: AccountProfile; onSaved: (
             setBusy(false);
           }
         }}>
-          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("显示名称", "Display name")}</span><input className={input} maxLength={64} value={displayName} onChange={(e) => setDisplayName(e.target.value)} /></label>
-          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("邮箱", "Email")}</span><input className={input} type="email" maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("显示名称", "Display name")}</span><Input className={`w-auto ${input}`} maxLength={64} value={displayName} onChange={(e) => setDisplayName(e.target.value)} /></label>
+          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("邮箱", "Email")}</span><Input className={`w-auto ${input}`} type="email" maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} /></label>
           <div className="flex items-center gap-3 md:col-span-2">
             <Button type="submit" disabled={busy}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{tx("保存", "Save")}</Button>
             {profile.passwordExpiresAt && <span className="text-xs text-muted-foreground">{tx("密码到期：", "Password expires: ")}{formatDateTime(profile.passwordExpiresAt)}</span>}

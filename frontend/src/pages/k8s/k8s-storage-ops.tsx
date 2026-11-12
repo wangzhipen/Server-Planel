@@ -15,6 +15,10 @@ import { ChangeReview, type ApplyResult, type Plan } from "./k8s-change";
 import { useK8sLive, useSession } from "./k8s-data";
 import { age, meta, sortObjects, type K8sCluster, type K8sObject } from "./k8s-format";
 import { ObjectsReview } from "./k8s-network";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
 
 const field = "h-9 w-full rounded-md border bg-background px-2.5 text-sm outline-none focus:ring-2 focus:ring-ring";
 
@@ -56,7 +60,7 @@ export function ExpandDialog({ cluster, claim, onClose }: { cluster: K8sCluster;
           {expandable === false ? (
             <p className="rounded-md bg-warning/10 px-3 py-2 text-sm">{localize("存储类型 {name} 不支持扩容。要更大的空间，请在使用它的负载上用「更换存储」迁移到一块更大的存储。", "Storage class {name} cannot expand volumes. For more space, use “Move storage” on the workload that uses it to migrate to a larger volume.", { name: className })}</p>
           ) : (
-            <label className="block space-y-1 text-sm"><span className="font-medium">{localize("新容量", "New size")}</span><input className={field} value={size} onChange={(event) => setSize(event.target.value.trim())} placeholder="20Gi" /></label>
+            <label className="block space-y-1 text-sm"><span className="font-medium">{localize("新容量", "New size")}</span><Input className={`w-auto ${field}`} value={size} onChange={(event) => setSize(event.target.value.trim())} placeholder="20Gi" /></label>
           )}
         </DialogBody>
         <DialogFooter>
@@ -146,25 +150,25 @@ export function MigrateDialog({ cluster, workload, onClose }: { cluster: K8sClus
               {volumes.length === 0 ? <p className="text-muted-foreground">{localize("这个负载没有挂载存储申请。", "This workload mounts no claims.")}</p> : (
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <label className="block space-y-1"><span className="font-medium">{statefulSet ? localize("存储模板", "Claim template") : localize("卷", "Volume")}</span>
-                    <select className={field} value={volume} onChange={(event) => setVolume(event.target.value)}>{volumes.map((name) => <option key={name}>{name}</option>)}</select></label>
+                    <Select className={`w-auto ${field}`} value={volume} onChange={(event) => setVolume(event.target.value)}>{volumes.map((name) => <option key={name}>{name}</option>)}</Select></label>
                   <label className="block space-y-1"><span className="font-medium">{localize("目标存储类型", "Target class")}</span>
-                    <select className={field} value={targetClass} onChange={(event) => setTargetClass(event.target.value)}>
+                    <Select className={`w-auto ${field}`} value={targetClass} onChange={(event) => setTargetClass(event.target.value)}>
                       <option value="">{localize("默认", "Default")}</option>
                       {(storage.data?.classes || []).map((item) => <option key={item.name} value={item.name}>{item.name} · {item.provisioner}</option>)}
-                    </select></label>
-                  <label className="block space-y-1"><span className="font-medium">{localize("新容量", "New size")}</span><input className={field} value={size} onChange={(event) => setSize(event.target.value.trim())} /></label>
+                    </Select></label>
+                  <label className="block space-y-1"><span className="font-medium">{localize("新容量", "New size")}</span><Input className={`w-auto ${field}`} value={size} onChange={(event) => setSize(event.target.value.trim())} /></label>
                   <label className="block space-y-1"><span className="font-medium">{localize("目标节点", "Target node")}</span>
-                    <select className={field} value={targetNode} onChange={(event) => setTargetNode(event.target.value)}>
+                    <Select className={`w-auto ${field}`} value={targetNode} onChange={(event) => setTargetNode(event.target.value)}>
                       <option value="">{localize("不指定", "Any")}</option>
                       {(check?.nodes || []).map((node) => <option key={node} value={node}>{node}</option>)}
-                    </select></label>
+                    </Select></label>
                   <label className="block space-y-1 sm:col-span-2"><span className="font-medium">{localize("开始时间（留空立即开始）", "Start at (empty: now)")}</span>
-                    <input type="datetime-local" className={field} value={startAt} onChange={(event) => setStartAt(event.target.value)} /></label>
+                    <Input type="datetime-local" className={`w-auto ${field}`} value={startAt} onChange={(event) => setStartAt(event.target.value)} /></label>
                 </div>
               )}
               <div className="space-y-1.5">
-                <label className="flex items-center gap-2"><input type="checkbox" checked={copyData} onChange={(event) => setCopyData(event.target.checked)} />{localize("复制现有数据（取消则换成一块空存储）", "Copy the existing data (otherwise the new storage starts empty)")}</label>
-                {copyData && <label className="flex items-center gap-2"><input type="checkbox" checked={checksum} onChange={(event) => setChecksum(event.target.checked)} />{localize("逐文件校验和（更慢，更可靠；默认核对文件数和大小）", "Compare file checksums (slower; file count and size are always checked)")}</label>}
+                <label className="flex items-center gap-2"><Checkbox checked={copyData} onChange={(event) => setCopyData(event.target.checked)} />{localize("复制现有数据（取消则换成一块空存储）", "Copy the existing data (otherwise the new storage starts empty)")}</label>
+                {copyData && <label className="flex items-center gap-2"><Checkbox checked={checksum} onChange={(event) => setChecksum(event.target.checked)} />{localize("逐文件校验和（更慢，更可靠；默认核对文件数和大小）", "Compare file checksums (slower; file count and size are always checked)")}</label>}
               </div>
               <div className="space-y-1 rounded-md bg-muted px-3 py-2 text-xs">
                 {check && check.sourceBytes > 0
@@ -244,7 +248,7 @@ export function TaskView({ cluster, taskId }: { cluster: K8sCluster; taskId: str
         })}
       </ol>
       {task.error && <p className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">{task.error}</p>}
-      <pre className="max-h-48 overflow-auto rounded-md bg-muted/60 p-2 font-mono text-[11px] leading-5">{task.log.join("\n")}</pre>
+      <pre className="max-h-48 overflow-auto rounded-md bg-muted/60 p-2 font-mono text-micro leading-5">{task.log.join("\n")}</pre>
     </div>
   );
 }
@@ -262,11 +266,11 @@ export function TaskList({ cluster, kinds }: { cluster: K8sCluster; kinds?: stri
         const badge = stateBadge(task.state);
         return (
           <li key={task.id} className="rounded-lg border p-3 text-sm">
-            <button type="button" className="flex w-full flex-wrap items-center gap-2 text-left" onClick={() => setOpen(open === task.id ? null : task.id)}>
+            <PlainButton type="button" className="flex w-full flex-wrap items-center gap-2 text-left" onClick={() => setOpen(open === task.id ? null : task.id)}>
               <Badge variant={badge.variant}>{localize(badge.zh, badge.en)}</Badge>
               <span className="font-medium">{task.title}</span>
               <span className="ml-auto text-xs text-muted-foreground">{Math.min(task.step + 1, task.steps.length)}/{task.steps.length} · {age(task.updatedAt)}</span>
-            </button>
+            </PlainButton>
             {open === task.id && <div className="mt-3"><TaskView cluster={cluster} taskId={task.id} /></div>}
           </li>
         );
@@ -304,26 +308,26 @@ export function NewClaimDialog({ cluster, namespace: initialNamespace, onClose }
           <DialogDescription>{localize("创建后在负载的存储设置里挂载它。", "Mount it from a workload's storage settings afterwards.")}</DialogDescription>
         </DialogHeader>
         <DialogBody className="grid gap-3 text-sm sm:grid-cols-2">
-          <label className="block space-y-1"><span className="font-medium">{localize("名称", "Name")}</span><input className={field} value={name} onChange={(event) => setName(event.target.value.trim().toLowerCase())} placeholder="data" /></label>
+          <label className="block space-y-1"><span className="font-medium">{localize("名称", "Name")}</span><Input className={`w-auto ${field}`} value={name} onChange={(event) => setName(event.target.value.trim().toLowerCase())} placeholder="data" /></label>
           <label className="block space-y-1"><span className="font-medium">{localize("命名空间", "Namespace")}</span>
-            <select className={field} value={namespace} onChange={(event) => setNamespace(event.target.value)}>
+            <Select className={`w-auto ${field}`} value={namespace} onChange={(event) => setNamespace(event.target.value)}>
               {sortObjects(namespaces.items).map((item) => <option key={meta(item).name} value={meta(item).name}>{meta(item).name}</option>)}
               {!namespaces.items.some((item) => meta(item).name === namespace) && <option value={namespace}>{namespace}</option>}
-            </select>
+            </Select>
           </label>
-          <label className="block space-y-1"><span className="font-medium">{localize("容量", "Size")}</span><input className={field} value={size} onChange={(event) => setSize(event.target.value.trim())} placeholder="10Gi" /></label>
+          <label className="block space-y-1"><span className="font-medium">{localize("容量", "Size")}</span><Input className={`w-auto ${field}`} value={size} onChange={(event) => setSize(event.target.value.trim())} placeholder="10Gi" /></label>
           <label className="block space-y-1"><span className="font-medium">{localize("存储类型", "Storage class")}</span>
-            <select className={field} value={storageClass} onChange={(event) => setStorageClass(event.target.value)}>
+            <Select className={`w-auto ${field}`} value={storageClass} onChange={(event) => setStorageClass(event.target.value)}>
               <option value="">{defaultClass ? localize("默认（{name}）", "Default ({name})", { name: meta(defaultClass).name || "" }) : localize("集群默认", "Cluster default")}</option>
               {sortObjects(classes.items).map((item) => <option key={meta(item).name} value={meta(item).name}>{meta(item).name}</option>)}
-            </select>
+            </Select>
           </label>
           <label className="block space-y-1 sm:col-span-2"><span className="font-medium">{localize("访问模式", "Access mode")}</span>
-            <select className={field} value={mode} onChange={(event) => setMode(event.target.value)}>
+            <Select className={`w-auto ${field}`} value={mode} onChange={(event) => setMode(event.target.value)}>
               <option value="ReadWriteOnce">{localize("单节点读写（最常用）", "One node read-write (most common)")}</option>
               <option value="ReadWriteMany">{localize("多节点读写（需要 NFS 等共享存储）", "Many nodes read-write (needs shared storage such as NFS)")}</option>
               <option value="ReadOnlyMany">{localize("多节点只读", "Many nodes read-only")}</option>
-            </select>
+            </Select>
           </label>
           {singleNode && mode !== "ReadWriteOnce" && <p className="rounded-md bg-warning/10 px-3 py-2 text-xs sm:col-span-2">{localize("所选存储类型只能挂在一个节点上，不支持多节点访问，创建后会一直等待。", "The chosen storage class mounts on one node only; a many-node claim would wait forever.")}</p>}
         </DialogBody>
@@ -393,10 +397,10 @@ export function NfsStorageDialog({ cluster, onClose }: { cluster: K8sCluster; on
           <DialogDescription>{localize("每个存储申请在 NFS 共享目录里得到一个子目录，可以挂在任何节点上（local-path 的数据只在一个节点上）。NFS 服务可以用软件市场在面板主机上安装。", "Each claim gets a folder on the NFS export and mounts on any node (local-path data lives on one node). The software market can install an NFS server on a panel host.")}</DialogDescription>
         </DialogHeader>
         <DialogBody className="grid gap-3 text-sm sm:grid-cols-2">
-          <label className="block space-y-1"><span className="font-medium">{localize("NFS 服务器地址", "NFS server")}</span><input className={field} value={server} onChange={(event) => setServer(event.target.value.trim())} placeholder="192.168.1.10" /></label>
-          <label className="block space-y-1"><span className="font-medium">{localize("共享目录", "Export path")}</span><input className={field} value={path} onChange={(event) => setPath(event.target.value.trim())} /></label>
-          <label className="block space-y-1"><span className="font-medium">{localize("存储类型名称", "Storage class name")}</span><input className={field} value={name} onChange={(event) => setName(event.target.value.trim().toLowerCase())} /></label>
-          <label className="flex items-center gap-2 self-end pb-2"><input type="checkbox" checked={makeDefault} onChange={(event) => setMakeDefault(event.target.checked)} />{localize("设为默认存储类型", "Make it the default class")}</label>
+          <label className="block space-y-1"><span className="font-medium">{localize("NFS 服务器地址", "NFS server")}</span><Input className={`w-auto ${field}`} value={server} onChange={(event) => setServer(event.target.value.trim())} placeholder="192.168.1.10" /></label>
+          <label className="block space-y-1"><span className="font-medium">{localize("共享目录", "Export path")}</span><Input className={`w-auto ${field}`} value={path} onChange={(event) => setPath(event.target.value.trim())} /></label>
+          <label className="block space-y-1"><span className="font-medium">{localize("存储类型名称", "Storage class name")}</span><Input className={`w-auto ${field}`} value={name} onChange={(event) => setName(event.target.value.trim().toLowerCase())} /></label>
+          <label className="flex items-center gap-2 self-end pb-2"><Checkbox checked={makeDefault} onChange={(event) => setMakeDefault(event.target.checked)} />{localize("设为默认存储类型", "Make it the default class")}</label>
           <p className="rounded-md bg-muted px-3 py-2 text-xs sm:col-span-2">{localize("每个节点都要装 NFS 客户端（RHEL/Rocky：nfs-utils；Debian/Ubuntu：nfs-common），NFS 服务要允许各节点地址读写（如 /etc/exports 里 rw,no_root_squash）。", "Every node needs the NFS client (RHEL/Rocky: nfs-utils; Debian/Ubuntu: nfs-common), and the export must allow the nodes read-write (e.g. rw,no_root_squash in /etc/exports).")}</p>
         </DialogBody>
         <DialogFooter>

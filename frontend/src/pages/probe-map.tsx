@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { NodePicker, PANEL_ONLY, ONE_OFF, SpecFields, fmtMs, kindLabel, type ProbeNode, type ProbeResult, type ProbeSpec } from "./probe-parts";
+import { PlainButton } from "@/components/ui/plain-button";
 
 type GeoPoint = { lat: number; lon: number; place?: string; ip?: string; source: string };
 type MapNode = ProbeNode & { address?: string; geo?: GeoPoint };
@@ -260,7 +261,7 @@ export function ProbeMap({ nodes: pickerNodes, tick, onRefresh }: { nodes: Probe
           <div className="flex flex-wrap items-center gap-2">
             <CardTitle className="mr-auto flex items-center gap-2"><MapPin className="h-4 w-4 text-primary" />{tx("全局拨测地图", "Global probe map")}</CardTitle>
             <div className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5">
-              {REGIONS.map((region) => <button key={region.id} type="button" onClick={() => zoomTo(region.id)} className="h-7 rounded-md px-2.5 text-xs text-muted-foreground hover:bg-card hover:text-foreground">{tx(region.zh, region.en)}</button>)}
+              {REGIONS.map((region) => <PlainButton key={region.id} type="button" onClick={() => zoomTo(region.id)} className="h-7 rounded-md px-2.5 text-xs text-muted-foreground hover:bg-card hover:text-foreground">{tx(region.zh, region.en)}</PlainButton>)}
             </div>
             <Button variant="outline" size="sm" onClick={() => { void load(adhoc?.target || ""); onRefresh(); }}><RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />{t("common.refresh")}</Button>
           </div>
@@ -269,20 +270,20 @@ export function ProbeMap({ nodes: pickerNodes, tick, onRefresh }: { nodes: Probe
         <CardContent className="space-y-3">
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
             <span className="text-muted-foreground">{tx("按节点查看：", "Nodes:")}</span>
-            <button type="button" onClick={() => setFocusNode("")} className={cn("rounded-full border px-2.5 py-0.5", !focusNode ? "border-primary bg-primary/10 text-foreground" : "text-muted-foreground hover:text-foreground")}>{tx("全部", "All")}</button>
+            <PlainButton type="button" onClick={() => setFocusNode("")} className={cn("rounded-full border px-2.5 py-0.5", !focusNode ? "border-primary bg-primary/10 text-foreground" : "text-muted-foreground hover:text-foreground")}>{tx("全部", "All")}</PlainButton>
             {nodes.filter((node) => node.kind !== "public").map((node) => {
               const health = nodeHealth(node.id);
               return (
-                <button key={node.id} type="button" onClick={() => { setFocusNode(focusNode === node.id ? "" : node.id); setSelected({ type: "node", id: node.id }); }} className={cn("inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5", focusNode === node.id ? "border-primary bg-primary/10 text-foreground" : "text-muted-foreground hover:text-foreground")}>
+                <PlainButton key={node.id} type="button" onClick={() => { setFocusNode(focusNode === node.id ? "" : node.id); setSelected({ type: "node", id: node.id }); }} className={cn("inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5", focusNode === node.id ? "border-primary bg-primary/10 text-foreground" : "text-muted-foreground hover:text-foreground")}>
                   <span className="h-1.5 w-1.5 rounded-full" style={{ background: health.fail ? TONE.fail : health.ok ? TONE.ok : TONE.idle }} />
                   {node.name}
-                </button>
+                </PlainButton>
               );
             })}
           </div>
           <div className={cn("relative overflow-hidden rounded-xl border bg-[hsl(var(--muted)/0.35)]", placing && "ring-2 ring-primary")}>
             {error && <p className="absolute left-3 top-3 z-10 rounded bg-card px-2 py-1 text-xs text-destructive shadow">{error}</p>}
-            {placing && <p className="absolute left-1/2 top-3 z-10 -translate-x-1/2 rounded-full bg-primary px-3 py-1 text-xs text-primary-foreground shadow">{tx("在地图上点击 {name} 所在的位置", "Click where {name} is", { name: nodeById[placing]?.name || placing })} · <button type="button" className="underline" onClick={() => setPlacing("")}>{tx("取消", "Cancel")}</button></p>}
+            {placing && <p className="absolute left-1/2 top-3 z-10 -translate-x-1/2 rounded-full bg-primary px-3 py-1 text-xs text-primary-foreground shadow">{tx("在地图上点击 {name} 所在的位置", "Click where {name} is", { name: nodeById[placing]?.name || placing })} · <PlainButton type="button" className="underline" onClick={() => setPlacing("")}>{tx("取消", "Cancel")}</PlainButton></p>}
             <svg
               ref={svgRef}
               viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
@@ -356,7 +357,7 @@ export function ProbeMap({ nodes: pickerNodes, tick, onRefresh }: { nodes: Probe
               <Button variant="outline" size="icon" className="h-7 w-7 bg-card" onClick={() => zoomBy(1 / 1.5)} aria-label={tx("缩小", "Zoom out")}><Minus className="h-3.5 w-3.5" /></Button>
               <Button variant="outline" size="icon" className="h-7 w-7 bg-card" onClick={() => setView({ k: 1, x: 0, y: 0 })} aria-label={tx("全图", "Whole map")}><Locate className="h-3.5 w-3.5" /></Button>
             </div>
-            <div className="absolute bottom-3 left-3 flex flex-wrap items-center gap-3 rounded-lg bg-card/90 px-3 py-1.5 text-[11px] text-muted-foreground shadow-sm">
+            <div className="absolute bottom-3 left-3 flex flex-wrap items-center gap-3 rounded-lg bg-card/90 px-3 py-1.5 text-micro text-muted-foreground shadow-sm">
               <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm border-2 border-primary" />{tx("节点", "Node")}</span>
               <span className="inline-flex items-center gap-1"><CheckCircle2 className="h-3 w-3 text-success" />{tx("成功 {n}", "OK {n}", { n: totals.ok || 0 })}</span>
               <span className="inline-flex items-center gap-1"><XCircle className="h-3 w-3 text-destructive" />{tx("失败 {n}", "Failed {n}", { n: totals.fail || 0 })}</span>

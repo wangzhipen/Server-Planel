@@ -11,6 +11,7 @@ import { localize, useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import type { K8sCluster } from "./k8s-format";
 import { TaskView } from "./k8s-storage-ops";
+import { Select } from "@/components/ui/select";
 
 const input = "h-8 w-full rounded-md border bg-background px-2 text-xs outline-none focus:ring-2 focus:ring-ring";
 
@@ -127,10 +128,10 @@ export function ClusterUpgrade({ cluster }: { cluster: K8sCluster }) {
               {agents.map((node) => (
                 <div key={node.name} className="grid grid-cols-[minmax(0,8rem)_1fr] items-center gap-2 text-xs">
                   <span className="truncate">{node.name}</span>
-                  <select className={input} value={hostFor(node)} onChange={(event) => setMapping((current) => ({ ...current, [node.name]: event.target.value }))}>
+                  <Select className={`w-auto ${input}`} value={hostFor(node)} onChange={(event) => setMapping((current) => ({ ...current, [node.name]: event.target.value }))}>
                     <option value="">{localize("不升级这个节点", "Leave it as is")}</option>
                     {candidates.map((host) => <option key={host.id} value={host.id}>{host.name} · {host.address}</option>)}
-                  </select>
+                  </Select>
                 </div>
               ))}
             </div>

@@ -11,12 +11,16 @@ import { useNativeEvent, useNativeState, type ClientSettings, type LockSettings 
 import { isProxyAddress } from "@/desktop/panel-connection";
 import { openUpdateDialog } from "@/desktop/update-dialog";
 import { ForwardsDialog } from "@/desktop/forwards-dialog";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
 
 function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-6 py-2.5">
       <div className="min-w-0">
-        <p className="text-[13px] font-medium">{label}</p>
+        <p className="text-body-sm font-medium">{label}</p>
         {hint && <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>}
       </div>
       <div className="shrink-0">{children}</div>
@@ -26,9 +30,9 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
 
 function Toggle({ on, label, onChange }: { on: boolean; label: string; onChange: (on: boolean) => void }) {
   return (
-    <button type="button" role="switch" aria-checked={on} aria-label={label} className={cn("dt-switch", on && "dt-switch-on")} onClick={() => onChange(!on)}>
+    <PlainButton type="button" role="switch" aria-checked={on} aria-label={label} className={cn("dt-switch", on && "dt-switch-on")} onClick={() => onChange(!on)}>
       <span />
-    </button>
+    </PlainButton>
   );
 }
 
@@ -44,7 +48,7 @@ function HotkeyInput({ value, other, label, failed, onChange }: { value: string;
     desktopPost({ t: "hotkeyRecording", on });
   };
   return (
-    <button
+    <PlainButton
       type="button"
       aria-label={label}
       className={cn("h-8 min-w-36 rounded-md border bg-background px-2.5 text-xs", recording && "border-primary", failed && !recording && "border-destructive text-destructive")}
@@ -63,7 +67,7 @@ function HotkeyInput({ value, other, label, failed, onChange }: { value: string;
       }}
     >
       {!recording ? value : refused ? tx("换一个组合键", "Try another") : tx("按下组合键…", "Press keys…")}
-    </button>
+    </PlainButton>
   );
 }
 
@@ -90,12 +94,12 @@ function ProxyRow({ value }: { value: string }) {
     <div>
       <Row label={tx("代理", "Proxy")} hint={tx("只影响客户端连接面板（页面、终端、更新），不支持 PAC 脚本和需要密码的代理", "Only for the client's connections to panels (pages, terminals, updates); PAC scripts and proxies needing a password are not supported")}>
         <div className="dt-segments" role="radiogroup" aria-label={tx("代理", "Proxy")}>
-          {choices.map(([key, label]) => <button key={key} type="button" role="radio" aria-checked={mode === key} className={cn(mode === key && "dt-segment-on")} onClick={() => choose(key)}>{label}</button>)}
+          {choices.map(([key, label]) => <PlainButton key={key} type="button" role="radio" aria-checked={mode === key} className={cn(mode === key && "dt-segment-on")} onClick={() => choose(key)}>{label}</PlainButton>)}
         </div>
       </Row>
       {mode === "manual" && (
         <form className="flex items-center gap-2 pb-2.5" onSubmit={(event) => { event.preventDefault(); save(); }}>
-          <input aria-label={tx("代理地址", "Proxy address")} value={address} spellCheck={false} placeholder="http://10.0.0.1:3128" className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 font-mono text-[13px]" onChange={(event) => { setAddress(event.target.value); setWrong(false); }} />
+          <Input aria-label={tx("代理地址", "Proxy address")} value={address} spellCheck={false} placeholder="http://10.0.0.1:3128" className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 font-mono text-body-sm" onChange={(event) => { setAddress(event.target.value); setWrong(false); }} />
           <Button size="sm" variant="outline" type="submit" disabled={address.trim() === value}>{address.trim() === value && value ? tx("已保存", "Saved") : tx("保存", "Save")}</Button>
         </form>
       )}
@@ -146,9 +150,9 @@ function LockRows({ lock }: { lock: LockSettings }) {
       {checking && <p className="py-2 text-xs text-muted-foreground">{tx("请在 Windows 安全中心窗口中确认身份…", "Confirm it's you in the Windows Security window…")}</p>}
       {lock.enabled && <>
         <Row label={tx("无操作多久后锁定", "Lock after being idle for")}>
-          <select aria-label={tx("无操作多久后锁定", "Lock after being idle for")} value={lock.idleMinutes} className="h-8 min-h-0 rounded-md border bg-background px-2 text-[13px]" onChange={(event) => save({ idleMinutes: Number(event.target.value) })}>
+          <Select aria-label={tx("无操作多久后锁定", "Lock after being idle for")} value={lock.idleMinutes} className="w-auto h-8 min-h-0 rounded-md border bg-background px-2 text-body-sm" onChange={(event) => save({ idleMinutes: Number(event.target.value) })}>
             {[[0, tx("不自动锁定", "Never")], [5, tx("5 分钟", "5 minutes")], [15, tx("15 分钟", "15 minutes")], [30, tx("30 分钟", "30 minutes")], [60, tx("1 小时", "1 hour")]].map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
+          </Select>
         </Row>
         <Row label={tx("Windows 锁屏时一起锁定", "Lock when Windows locks")}><Toggle on={lock.withWindows} label={tx("Windows 锁屏时一起锁定", "Lock when Windows locks")} onChange={(on) => save({ withWindows: on })} /></Row>
         <Row label={tx("现在锁定", "Lock now")} hint={tx("也可以在托盘菜单或任务栏跳转列表里锁定", "Also in the tray menu and the taskbar jump list")}><Button size="sm" variant="outline" onClick={() => desktopPost({ t: "lockNow" })}>{tx("锁定", "Lock")}</Button></Row>
@@ -215,33 +219,33 @@ export function ClientSettingsDialog({ open, onOpenChange }: { open: boolean; on
         <div className="mt-2 min-h-0 flex-1 overflow-y-auto pr-1">
           <h3 className="dt-section-title">{tx("面板", "Panels")}</h3>
           <PanelList>
-            <li><button type="button" className="flex w-full items-center gap-2 px-3 py-2 text-[13px] text-muted-foreground hover:text-foreground" onClick={() => desktopPost({ t: "showConnect" })}><Plus className="h-4 w-4" />{tx("连接其他面板", "Connect to another panel")}</button></li>
+            <li><PlainButton type="button" className="flex w-full items-center gap-2 px-3 py-2 text-body-sm text-muted-foreground hover:text-foreground" onClick={() => desktopPost({ t: "showConnect" })}><Plus className="h-4 w-4" />{tx("连接其他面板", "Connect to another panel")}</PlainButton></li>
           </PanelList>
 
           <h3 className="dt-section-title">{tx("窗口", "Window")}</h3>
           <div className="divide-y">
             <Row label={tx("关闭窗口时", "When closing the window")}>
               <div className="dt-segments" role="radiogroup" aria-label={tx("关闭窗口时", "When closing the window")}>
-                {closeChoices.map(([value, label]) => <button key={value} type="button" role="radio" aria-checked={settings.closeAction === value} className={cn(settings.closeAction === value && "dt-segment-on")} onClick={() => set("closeAction", value)}>{label}</button>)}
+                {closeChoices.map(([value, label]) => <PlainButton key={value} type="button" role="radio" aria-checked={settings.closeAction === value} className={cn(settings.closeAction === value && "dt-segment-on")} onClick={() => set("closeAction", value)}>{label}</PlainButton>)}
               </div>
             </Row>
             <Row label={tx("界面缩放", "Interface zoom")}>
-              <select aria-label={tx("界面缩放", "Interface zoom")} value={settings.zoom} className="h-8 min-h-0 rounded-md border bg-background px-2 text-[13px]" onChange={(event) => set("zoom", Number(event.target.value))}>
+              <Select aria-label={tx("界面缩放", "Interface zoom")} value={settings.zoom} className="w-auto h-8 min-h-0 rounded-md border bg-background px-2 text-body-sm" onChange={(event) => set("zoom", Number(event.target.value))}>
                 {[0.75, 0.9, 1, 1.1, 1.25, 1.5].map((zoom) => <option key={zoom} value={zoom}>{Math.round(zoom * 100)}%</option>)}
-              </select>
+              </Select>
             </Row>
             <Row label={tx("开机时启动", "Start with Windows")} hint={tx("在托盘中运行，继续接收告警", "Runs in the tray and keeps receiving alerts")}><Toggle on={settings.autostart} label={tx("开机时启动", "Start with Windows")} onChange={(on) => set("autostart", on)} /></Row>
             <Row label={tx("告警系统通知", "System notifications for alerts")} hint={tx("在屏幕角落弹出，可直接查看或 1 小时内不再提醒", "Pop up in the corner of the screen, to look at or put off for an hour")}><Toggle on={settings.notify} label={tx("告警系统通知", "System notifications for alerts")} onChange={(on) => set("notify", on)} /></Row>
             {settings.notify && <MuteRow mutedUntil={settings.mutedUntil} />}
             <Row label={tx("同时下载", "Downloads at once")} hint={tx("更多的下载排队等候", "More downloads wait their turn")}>
-              <select aria-label={tx("同时下载", "Downloads at once")} value={settings.downloadConcurrency} className="h-8 min-h-0 rounded-md border bg-background px-2 text-[13px]" onChange={(event) => set("downloadConcurrency", Number(event.target.value))}>
+              <Select aria-label={tx("同时下载", "Downloads at once")} value={settings.downloadConcurrency} className="w-auto h-8 min-h-0 rounded-md border bg-background px-2 text-body-sm" onChange={(event) => set("downloadConcurrency", Number(event.target.value))}>
                 {[1, 2, 3, 4, 6, 8, 10].map((count) => <option key={count} value={count}>{count}</option>)}
-              </select>
+              </Select>
             </Row>
             <Row label={tx("下载限速", "Download speed limit")} hint={tx("所有下载共用，避免占满带宽", "Shared by all downloads, to leave room on the line")}>
-              <select aria-label={tx("下载限速", "Download speed limit")} value={settings.downloadRateKB} className="h-8 min-h-0 rounded-md border bg-background px-2 text-[13px]" onChange={(event) => set("downloadRateKB", Number(event.target.value))}>
+              <Select aria-label={tx("下载限速", "Download speed limit")} value={settings.downloadRateKB} className="w-auto h-8 min-h-0 rounded-md border bg-background px-2 text-body-sm" onChange={(event) => set("downloadRateKB", Number(event.target.value))}>
                 {[0, 256, 512, 1024, 2048, 5120, 10240, 20480].map((rate) => <option key={rate} value={rate}>{rate === 0 ? tx("不限速", "No limit") : rate >= 1024 ? `${rate / 1024} MB/s` : `${rate} KB/s`}</option>)}
-              </select>
+              </Select>
             </Row>
             <Row label={tx("迷你监控", "Mini monitor")} hint={tx("一个置顶的小窗口，显示主机负载和告警", "A small window on top, with your hosts' load and alerts")}><Button size="sm" variant="outline" onClick={() => desktopPost({ t: "openMini" })}>{tx("打开", "Open")}</Button></Row>
             <Row label={tx("全局快捷键", "Global shortcuts")} hint={tx("在任何程序里都能使用", "Work from any program")}><Toggle on={settings.hotkey} label={tx("全局快捷键", "Global shortcuts")} onChange={(on) => set("hotkey", on)} /></Row>
@@ -274,7 +278,7 @@ export function ClientSettingsDialog({ open, onOpenChange }: { open: boolean; on
           </Row>
           <Row label={tx("更新通道", "Update channel")} hint={tx("测试版先拿到新功能，可能不够稳定", "Beta gets new features first and may be less stable")}>
             <div className="dt-segments" role="radiogroup" aria-label={tx("更新通道", "Update channel")}>
-              {([["stable", tx("稳定版", "Stable")], ["beta", tx("测试版", "Beta")]] as const).map(([value, label]) => <button key={value} type="button" role="radio" aria-checked={settings.updateChannel === value} className={cn(settings.updateChannel === value && "dt-segment-on")} onClick={() => set("updateChannel", value)}>{label}</button>)}
+              {([["stable", tx("稳定版", "Stable")], ["beta", tx("测试版", "Beta")]] as const).map(([value, label]) => <PlainButton key={value} type="button" role="radio" aria-checked={settings.updateChannel === value} className={cn(settings.updateChannel === value && "dt-segment-on")} onClick={() => set("updateChannel", value)}>{label}</PlainButton>)}
             </div>
           </Row>
           {settings.prevVersion && (
@@ -306,7 +310,7 @@ export function CloseAskDialog({ open, onOpenChange }: { open: boolean; onOpenCh
           <DialogTitle>{tx("关闭 Server Panel", "Close Server Panel")}</DialogTitle>
           <DialogDescription>{tx("隐藏到托盘后会继续运行并提醒告警；退出后不再接收。", "In the tray it keeps running and alerting you; after quitting it does not.")}</DialogDescription>
         </DialogHeader>
-        <label className="mt-3 flex items-center gap-2 text-[13px]"><input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} />{tx("记住我的选择（可在客户端设置中修改）", "Remember my choice (change it in client settings)")}</label>
+        <label className="mt-3 flex items-center gap-2 text-body-sm"><Checkbox checked={remember} onChange={(event) => setRemember(event.target.checked)} />{tx("记住我的选择（可在客户端设置中修改）", "Remember my choice (change it in client settings)")}</label>
         <div className="mt-4 flex justify-end gap-2">
           <Button variant="outline" onClick={() => choose("quit")}>{tx("退出程序", "Quit")}</Button>
           <Button autoFocus onClick={() => choose("tray")}>{tx("隐藏到托盘", "Hide to tray")}</Button>

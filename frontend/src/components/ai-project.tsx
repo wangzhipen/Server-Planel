@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { buildPreview, formatSize, previewEntry, resolvePath, type PreviewFile } from "@/lib/project-preview";
 import { v8Api } from "@/api/v8";
 import { localize as tx } from "@/i18n";
+import { PlainButton } from "@/components/ui/plain-button";
 
 type Project = { id: string; name: string; title: string; size: number; files: (PreviewFile & { size: number })[] };
 
@@ -107,7 +108,7 @@ function ProjectWindow({ id, open, onClose, onDeploy }: { id: string; open: bool
           <div className="flex min-h-0 flex-1 gap-2">
             <nav className="hidden w-52 shrink-0 overflow-auto rounded-lg border p-1 sm:block" aria-label={tx("文件", "Files")}>
               {project.files.map((item) => (
-                <button key={item.path} type="button" title={item.path} onClick={() => { setFile(item.path); if (!/\.html?$/i.test(item.path)) setView("code"); }} className={cn("block w-full truncate rounded px-2 py-1 text-left font-mono text-xs hover:bg-muted", item.path === file && "bg-muted font-medium")}>{item.path}</button>
+                <PlainButton key={item.path} type="button" title={item.path} onClick={() => { setFile(item.path); if (!/\.html?$/i.test(item.path)) setView("code"); }} className={cn("block w-full truncate rounded px-2 py-1 text-left font-mono text-xs hover:bg-muted", item.path === file && "bg-muted font-medium")}>{item.path}</PlainButton>
               ))}
             </nav>
             <div className="min-h-0 min-w-0 flex-1 overflow-hidden rounded-lg border">
@@ -115,7 +116,7 @@ function ProjectWindow({ id, open, onClose, onDeploy }: { id: string; open: bool
             </div>
           </div>
         )}
-        {showPreview && <p className="text-[11px] text-muted-foreground">{tx("预览运行在隔离环境里，只显示页面本身；需要后端接口的功能要部署后才能用。", "The preview runs in isolation and shows the pages only. Anything that needs a backend works once deployed.")}</p>}
+        {showPreview && <p className="text-micro text-muted-foreground">{tx("预览运行在隔离环境里，只显示页面本身；需要后端接口的功能要部署后才能用。", "The preview runs in isolation and shows the pages only. Anything that needs a backend works once deployed.")}</p>}
       </DialogContent>
     </Dialog>
   );

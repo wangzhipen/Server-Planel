@@ -11,6 +11,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { AssertionEditor, StepResults, StepsEditor, type Assertion, type Step } from "./probe-api";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 
 export type Tx = ReturnType<typeof useI18n>["tx"];
 export type Kind = "http" | "ping" | "tcp" | "dns" | "ssl" | "trace" | "pollution" | "icp" | "ip";
@@ -67,9 +72,9 @@ export function NodePicker({ nodes, value, onChange, kind }: { nodes: ProbeNode[
   const chip = (node: ProbeNode) => {
     const on = value.includes(node.id);
     return (
-      <button key={node.id} type="button" title={node.detail} onClick={() => onChange(on ? value.filter((id) => id !== node.id) : [...value, node.id])} className={cn("h-8 rounded-full border px-3 text-xs transition-colors", on ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground hover:text-foreground")}>
+      <PlainButton key={node.id} type="button" title={node.detail} onClick={() => onChange(on ? value.filter((id) => id !== node.id) : [...value, node.id])} className={cn("h-8 rounded-full border px-3 text-xs transition-colors", on ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground hover:text-foreground")}>
         {node.name}{node.kind === "host" && node.group ? ` · ${node.group}` : ""}{node.kind === "public" && node.limit ? ` ×${node.limit}` : ""}
-      </button>
+      </PlainButton>
     );
   };
   const allOwn = own.every((node) => value.includes(node.id));
@@ -77,7 +82,7 @@ export function NodePicker({ nodes, value, onChange, kind }: { nodes: ProbeNode[
     <div className="space-y-1.5">
       <div className="flex flex-wrap items-center gap-1.5">
         {own.map(chip)}
-        <button type="button" className="text-xs text-primary hover:underline" onClick={() => onChange(allOwn ? ["panel"] : [...new Set([...value, ...own.map((node) => node.id)])])}>{allOwn ? tx("只用面板", "Panel only") : tx("全选我的节点", "All my nodes")}</button>
+        <PlainButton type="button" className="text-xs text-primary hover:underline" onClick={() => onChange(allOwn ? ["panel"] : [...new Set([...value, ...own.map((node) => node.id)])])}>{allOwn ? tx("只用面板", "Panel only") : tx("全选我的节点", "All my nodes")}</PlainButton>
       </div>
       {shared.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5">
@@ -100,37 +105,37 @@ export function SpecFields({ spec, setSpec, scheduled }: { spec: ProbeSpec; setS
     <div className="space-y-3">
       <div role="tablist" className="inline-flex flex-wrap gap-0.5 rounded-lg bg-muted p-0.5">
         {kinds.map((kind) => (
-          <button key={kind} type="button" role="tab" aria-selected={spec.kind === kind} onClick={() => setSpec({ ...spec, kind, port: kind === "tcp" ? spec.port || 443 : kind === "ssl" ? 443 : undefined })} className={cn("h-8 rounded-md px-3 text-sm", spec.kind === kind ? "bg-card font-medium shadow-elev1" : "text-muted-foreground hover:text-foreground")}>{kindLabel(kind, tx)}</button>
+          <PlainButton key={kind} type="button" role="tab" aria-selected={spec.kind === kind} onClick={() => setSpec({ ...spec, kind, port: kind === "tcp" ? spec.port || 443 : kind === "ssl" ? 443 : undefined })} className={cn("h-8 rounded-md px-3 text-sm", spec.kind === kind ? "bg-card font-medium shadow-elev1" : "text-muted-foreground hover:text-foreground")}>{kindLabel(kind, tx)}</PlainButton>
         ))}
       </div>
       {hint[spec.kind] && <p className="text-xs text-muted-foreground">{hint[spec.kind]}</p>}
       <div className="flex flex-wrap gap-2">
-        <input className={cn(inputClass, "min-w-[240px] flex-1 font-mono")} value={spec.target} placeholder={placeholder} onChange={(event) => setSpec({ ...spec, target: event.target.value.trim() })} />
-        {(spec.kind === "tcp" || spec.kind === "ssl") && <input className={cn(inputClass, "w-24")} inputMode="numeric" value={spec.port || ""} placeholder={tx("端口", "Port")} onChange={(event) => setSpec({ ...spec, port: Number(event.target.value) || undefined })} />}
+        <Input className={cn(inputClass, "min-w-[240px] flex-1 font-mono")} value={spec.target} placeholder={placeholder} onChange={(event) => setSpec({ ...spec, target: event.target.value.trim() })} />
+        {(spec.kind === "tcp" || spec.kind === "ssl") && <Input className={`w-auto ${cn(inputClass, "w-24")}`} inputMode="numeric" value={spec.port || ""} placeholder={tx("端口", "Port")} onChange={(event) => setSpec({ ...spec, port: Number(event.target.value) || undefined })} />}
         {spec.kind === "dns" && (
           <>
-            <select className={cn(inputClass, "w-24")} value={spec.recordType || "A"} onChange={(event) => setSpec({ ...spec, recordType: event.target.value })}>{["A", "AAAA", "CNAME", "MX", "TXT", "NS"].map((type) => <option key={type}>{type}</option>)}</select>
-            <input className={cn(inputClass, "w-40 font-mono")} value={spec.dnsServer || ""} placeholder={tx("DNS 服务器（可选）", "DNS server (optional)")} onChange={(event) => setSpec({ ...spec, dnsServer: event.target.value.trim() })} />
+            <Select className={`w-auto ${cn(inputClass, "w-24")}`} value={spec.recordType || "A"} onChange={(event) => setSpec({ ...spec, recordType: event.target.value })}>{["A", "AAAA", "CNAME", "MX", "TXT", "NS"].map((type) => <option key={type}>{type}</option>)}</Select>
+            <Input className={`w-auto ${cn(inputClass, "w-40 font-mono")}`} value={spec.dnsServer || ""} placeholder={tx("DNS 服务器（可选）", "DNS server (optional)")} onChange={(event) => setSpec({ ...spec, dnsServer: event.target.value.trim() })} />
           </>
         )}
       </div>
       {spec.kind === "http" && (
         <div className="space-y-2">
           <div className="grid gap-2 sm:grid-cols-3">
-            <select className={inputClass} value={spec.method || "GET"} onChange={(event) => setSpec({ ...spec, method: event.target.value })}><option value="GET">GET</option><option value="HEAD">HEAD</option><option value="POST">POST</option></select>
-            <input className={inputClass} value={spec.expectStatus || ""} placeholder={tx("预期状态码，默认 2xx,3xx", "Expected status, default 2xx,3xx")} onChange={(event) => setSpec({ ...spec, expectStatus: event.target.value })} />
-            <input className={inputClass} value={spec.keyword || ""} placeholder={tx("页面关键字（可选）", "Page keyword (optional)")} onChange={(event) => setSpec({ ...spec, keyword: event.target.value })} />
+            <Select className={`w-auto ${inputClass}`} value={spec.method || "GET"} onChange={(event) => setSpec({ ...spec, method: event.target.value })}><option value="GET">GET</option><option value="HEAD">HEAD</option><option value="POST">POST</option></Select>
+            <Input className={`w-auto ${inputClass}`} value={spec.expectStatus || ""} placeholder={tx("预期状态码，默认 2xx,3xx", "Expected status, default 2xx,3xx")} onChange={(event) => setSpec({ ...spec, expectStatus: event.target.value })} />
+            <Input className={`w-auto ${inputClass}`} value={spec.keyword || ""} placeholder={tx("页面关键字（可选）", "Page keyword (optional)")} onChange={(event) => setSpec({ ...spec, keyword: event.target.value })} />
           </div>
-          {spec.keyword ? <label className="flex items-center gap-2 text-xs text-muted-foreground"><input type="checkbox" checked={Boolean(spec.keywordAbsent)} onChange={(event) => setSpec({ ...spec, keywordAbsent: event.target.checked })} />{tx("出现该关键字视为异常（用于检测挂马、错误页）", "Fail when the keyword appears (defacement, error pages)")}</label> : null}
-          <button type="button" className="text-xs text-primary hover:underline" onClick={() => setAdvanced(!advanced)}>{advanced ? tx("收起高级选项", "Hide advanced") : tx("高级选项：请求头、POST 内容、跳转", "Advanced: headers, POST body, redirects")}</button>
+          {spec.keyword ? <label className="flex items-center gap-2 text-xs text-muted-foreground"><Checkbox checked={Boolean(spec.keywordAbsent)} onChange={(event) => setSpec({ ...spec, keywordAbsent: event.target.checked })} />{tx("出现该关键字视为异常（用于检测挂马、错误页）", "Fail when the keyword appears (defacement, error pages)")}</label> : null}
+          <PlainButton type="button" className="text-xs text-primary hover:underline" onClick={() => setAdvanced(!advanced)}>{advanced ? tx("收起高级选项", "Hide advanced") : tx("高级选项：请求头、POST 内容、跳转", "Advanced: headers, POST body, redirects")}</PlainButton>
           {advanced && (
             <div className="space-y-2 rounded-lg border p-3">
-              <textarea className="min-h-[64px] w-full rounded-lg border bg-background px-3 py-2 font-mono text-xs" value={(spec.headers || []).join("\n")} placeholder={tx("请求头，每行一个，例如\nAuthorization: Bearer xxx\nHost: www.example.com", "Headers, one per line, e.g.\nAuthorization: Bearer xxx\nHost: www.example.com")} onChange={(event) => setSpec({ ...spec, headers: event.target.value.split("\n") })} />
-              {spec.method === "POST" && <textarea className="min-h-[64px] w-full rounded-lg border bg-background px-3 py-2 font-mono text-xs" value={spec.body || ""} placeholder={tx("POST 内容（默认按 JSON 发送，可在请求头里改 Content-Type）", "POST body (sent as JSON unless a Content-Type header says otherwise)")} onChange={(event) => setSpec({ ...spec, body: event.target.value })} />}
-              <label className="flex items-center gap-2 text-xs text-muted-foreground"><input type="checkbox" checked={Boolean(spec.noRedirect)} onChange={(event) => setSpec({ ...spec, noRedirect: event.target.checked })} />{tx("不跟随跳转（检查第一个响应，例如确认 301 跳转是否正确）", "Do not follow redirects (judge the first response, e.g. a 301)")}</label>
+              <Textarea className="min-h-[64px] w-full rounded-lg border bg-background px-3 py-2 font-mono text-xs" value={(spec.headers || []).join("\n")} placeholder={tx("请求头，每行一个，例如\nAuthorization: Bearer xxx\nHost: www.example.com", "Headers, one per line, e.g.\nAuthorization: Bearer xxx\nHost: www.example.com")} onChange={(event) => setSpec({ ...spec, headers: event.target.value.split("\n") })} />
+              {spec.method === "POST" && <Textarea className="min-h-[64px] w-full rounded-lg border bg-background px-3 py-2 font-mono text-xs" value={spec.body || ""} placeholder={tx("POST 内容（默认按 JSON 发送，可在请求头里改 Content-Type）", "POST body (sent as JSON unless a Content-Type header says otherwise)")} onChange={(event) => setSpec({ ...spec, body: event.target.value })} />}
+              <label className="flex items-center gap-2 text-xs text-muted-foreground"><Checkbox checked={Boolean(spec.noRedirect)} onChange={(event) => setSpec({ ...spec, noRedirect: event.target.checked })} />{tx("不跟随跳转（检查第一个响应，例如确认 301 跳转是否正确）", "Do not follow redirects (judge the first response, e.g. a 301)")}</label>
             </div>
           )}
-          <button type="button" className="ml-3 text-xs text-primary hover:underline" onClick={() => setChecks(!checks)}>{checks ? tx("收起 API 检查", "Hide API checks") : tx("API 检查：JSON 断言、多步骤（登录→取 token→调用）", "API checks: JSON assertions, multi-step (log in → token → call)")}{spec.assertions?.length || spec.steps?.length ? ` (${(spec.assertions?.length || 0) + (spec.steps?.length || 0)})` : ""}</button>
+          <PlainButton type="button" className="ml-3 text-xs text-primary hover:underline" onClick={() => setChecks(!checks)}>{checks ? tx("收起 API 检查", "Hide API checks") : tx("API 检查：JSON 断言、多步骤（登录→取 token→调用）", "API checks: JSON assertions, multi-step (log in → token → call)")}{spec.assertions?.length || spec.steps?.length ? ` (${(spec.assertions?.length || 0) + (spec.steps?.length || 0)})` : ""}</PlainButton>
           {checks && (
             <div className="space-y-3 rounded-lg border p-3">
               <div className="space-y-1.5"><p className="text-xs font-medium">{tx("断言（对主请求的响应）", "Assertions on the main response")}</p><AssertionEditor value={spec.assertions || []} onChange={(assertions) => setSpec({ ...spec, assertions })} /></div>
@@ -139,8 +144,8 @@ export function SpecFields({ spec, setSpec, scheduled }: { spec: ProbeSpec; setS
           )}
         </div>
       )}
-      {spec.kind === "dns" && <input className={inputClass} value={(spec.expect || []).join(", ")} placeholder={tx("预期解析值（可选，逗号分隔；不一致视为异常，可发现劫持或解析未生效）", "Expected answers (optional, comma separated; a mismatch reveals hijacking or stale records)")} onChange={(event) => setSpec({ ...spec, expect: event.target.value.split(",").map((value) => value.trim()).filter(Boolean) })} />}
-      {!PANEL_ONLY.includes(spec.kind) && spec.kind !== "pollution" && <label className="flex items-center gap-2 text-xs text-muted-foreground"><input type="checkbox" checked={Boolean(spec.allowPrivate)} onChange={(event) => setSpec({ ...spec, allowPrivate: event.target.checked })} />{tx("允许面板访问内网 / 本机地址（默认禁止，防止被用来探测内网）", "Let the panel reach private / loopback addresses (off by default)")}</label>}
+      {spec.kind === "dns" && <Input className={`w-auto ${inputClass}`} value={(spec.expect || []).join(", ")} placeholder={tx("预期解析值（可选，逗号分隔；不一致视为异常，可发现劫持或解析未生效）", "Expected answers (optional, comma separated; a mismatch reveals hijacking or stale records)")} onChange={(event) => setSpec({ ...spec, expect: event.target.value.split(",").map((value) => value.trim()).filter(Boolean) })} />}
+      {!PANEL_ONLY.includes(spec.kind) && spec.kind !== "pollution" && <label className="flex items-center gap-2 text-xs text-muted-foreground"><Checkbox checked={Boolean(spec.allowPrivate)} onChange={(event) => setSpec({ ...spec, allowPrivate: event.target.checked })} />{tx("允许面板访问内网 / 本机地址（默认禁止，防止被用来探测内网）", "Let the panel reach private / loopback addresses (off by default)")}</label>}
     </div>
   );
 }
@@ -154,7 +159,7 @@ function HopTable({ hops }: { hops: Hop[] }) {
   const labels = { all: tx("全部", "All"), ok: tx("正常", "OK"), loss: tx("丢包", "Loss"), timeout: tx("超时", "Timeout") };
   return (
     <div className="mt-2 space-y-2">
-      <div className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5">{HOP_FILTERS.map((value) => <button key={value} type="button" onClick={() => setFilter(value)} className={cn("h-6 rounded-md px-2 text-xs", filter === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{labels[value]}</button>)}</div>
+      <div className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5">{HOP_FILTERS.map((value) => <PlainButton key={value} type="button" onClick={() => setFilter(value)} className={cn("h-6 rounded-md px-2 text-xs", filter === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{labels[value]}</PlainButton>)}</div>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[560px] text-xs">
           <thead className="text-muted-foreground"><tr className="text-left"><th className="py-1 pr-2 font-normal">#</th><th className="pr-2 font-normal">IP</th><th className="pr-2 font-normal">{tx("归属", "Location")}</th><th className="pr-2 text-right font-normal">{tx("丢包", "Loss")}</th><th className="pr-2 text-right font-normal">{tx("发/收", "Sent/recv")}</th><th className="pr-2 text-right font-normal">{tx("最快", "Min")}</th><th className="pr-2 text-right font-normal">{tx("平均", "Avg")}</th><th className="text-right font-normal">{tx("最慢", "Max")}</th></tr></thead>
@@ -216,7 +221,7 @@ export function ResultTable({ kind, results }: { kind: string; results: ProbeRes
               <span className="w-20 tabular-nums">{kind === "trace" || kind === "icp" || kind === "ip" || result.skipped ? "" : result.ok || result.latencyMs ? fmtMs(result.latencyMs) : "—"}</span>
               <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={facts}>{facts}</span>
               {kind === "icp" && typeof result.detail?.verifyUrl === "string" && <a className="inline-flex items-center gap-1 text-xs text-primary hover:underline" href={result.detail.verifyUrl} target="_blank" rel="noreferrer">{tx("工信部核实", "Verify at MIIT")}<ExternalLink className="h-3 w-3" /></a>}
-              {expandable && <button type="button" className="text-xs text-primary hover:underline" onClick={() => setOpen(open === key ? "" : key)}>{open === key ? tx("收起", "Hide") : kind === "trace" ? tx("查看路由", "Hops") : tx("查看详情", "Details")}</button>}
+              {expandable && <PlainButton type="button" className="text-xs text-primary hover:underline" onClick={() => setOpen(open === key ? "" : key)}>{open === key ? tx("收起", "Hide") : kind === "trace" ? tx("查看路由", "Hops") : tx("查看详情", "Details")}</PlainButton>}
             </div>
             {result.error ? <p className={cn("mt-1 pl-5 text-xs", result.skipped ? "text-muted-foreground" : "text-destructive")}>{result.skipped ? tx("未执行：", "Not run: ") : ""}{result.error}</p> : null}
             {kind === "http" && Array.isArray(result.detail?.steps) && <div className="mt-1 pl-5"><StepResults steps={result.detail.steps as Array<{ name: string; code?: number; latencyMs: number; error?: string }>} /></div>}
@@ -318,7 +323,7 @@ export function DomainCheck() {
       </CardHeader>
       <CardContent className="space-y-4">
         <form className="flex flex-wrap gap-2" onSubmit={(event) => { event.preventDefault(); void run(); }}>
-          <input className={cn(inputClass, "min-w-[240px] flex-1 font-mono")} value={target} placeholder="www.example.com" onChange={(event) => setTarget(event.target.value.trim())} />
+          <Input className={cn(inputClass, "min-w-[240px] flex-1 font-mono")} value={target} placeholder="www.example.com" onChange={(event) => setTarget(event.target.value.trim())} />
           <Button type="submit" disabled={busy || !target}>{busy ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Globe2 className="h-4 w-4" />}{busy ? tx("检测中…", "Checking…") : tx("开始检测", "Check")}</Button>
         </form>
         {report && (
@@ -413,7 +418,7 @@ export function ProbeSettings({ onClose, onSaved }: { onClose: () => void; onSav
         {!settings ? <RefreshCw className="mx-auto my-6 h-5 w-5 animate-spin" /> : (
           <div className="space-y-4 text-sm">
             <label className="flex items-start gap-3">
-              <input type="checkbox" className="mt-1" checked={settings.publicNodes} disabled={busy} onChange={(event) => void save({ publicNodes: event.target.checked })} />
+              <Checkbox className="mt-1" checked={settings.publicNodes} disabled={busy} onChange={(event) => void save({ publicNodes: event.target.checked })} />
               <span><span className="font-medium">{tx("使用公共节点", "Use public nodes")}</span><span className="block text-xs text-muted-foreground">{tx("开启后，选中公共节点的检测会把目标地址发送给 Globalping。不需要账号；匿名每小时 250 次检测（每个探针算一次）。", "When on, probes that use public nodes send the target to Globalping. No account needed; 250 probe results an hour anonymously.")}</span></span>
             </label>
             {settings.publicNodes && quotaUnknown && <p className="rounded-lg bg-muted px-3 py-2 text-xs">{tx("公共节点服务暂时无法访问，读不到剩余额度；使用公共节点的检测会显示未执行。", "The public probe service cannot be reached, so the quota is unknown; checks using public nodes show as not run.")}</p>}
@@ -422,7 +427,7 @@ export function ProbeSettings({ onClose, onSaved }: { onClose: () => void; onSav
               <p className="font-medium">{tx("Globalping Token（可选）", "Globalping token (optional)")}</p>
               <p className="text-xs text-muted-foreground">{tx("在 globalping.io 免费注册后创建 Token，可提高每小时额度。Token 加密保存，不会显示出来。", "Create a free token at globalping.io for a higher hourly quota. It is stored encrypted and never shown.")} {settings.tokenConfigured ? tx("当前已配置。", "A token is set.") : ""}</p>
               <div className="flex gap-2">
-                <input type="password" autoComplete="off" className={inputClass} value={token} placeholder={settings.tokenConfigured ? tx("输入新 Token 以替换", "Enter a new token to replace it") : tx("粘贴 Token", "Paste the token")} onChange={(event) => setToken(event.target.value.trim())} />
+                <Input type="password" autoComplete="off" className={`w-auto ${inputClass}`} value={token} placeholder={settings.tokenConfigured ? tx("输入新 Token 以替换", "Enter a new token to replace it") : tx("粘贴 Token", "Paste the token")} onChange={(event) => setToken(event.target.value.trim())} />
                 <Button disabled={busy || !token} onClick={() => void save({ token })}>{tx("保存", "Save")}</Button>
                 {settings.tokenConfigured && <Button variant="outline" disabled={busy} onClick={() => void save({ token: "" })}>{tx("清除", "Clear")}</Button>}
               </div>

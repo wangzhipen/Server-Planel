@@ -12,6 +12,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
 import { TrendPanels } from "@/pages/monitoring-board";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
 
 /* Network page depth: traffic and connection trends, firewall rule hits,
    DNS answers from several resolvers, and bandwidth tests with history. */
@@ -33,7 +37,7 @@ export function NetworkTrends({ hostId }: { hostId: string }) {
             <CardDescription>{tx("按网卡的收发流量、TCP 连接数（含 TIME_WAIT）、重传率和错误丢包，来自监控数据，可框选放大。", "Traffic per interface, TCP connections (with TIME_WAIT), retransmits and errors, from monitoring; drag to zoom.")}</CardDescription>
           </div>
           <div className="inline-flex rounded-lg border p-0.5 text-sm">
-            {RANGES.map(({ value, zh, en }) => <button key={value} type="button" onClick={() => setSeconds(value)} className={cn("rounded-md px-2.5 py-1", seconds === value ? "bg-primary/15 font-medium" : "text-muted-foreground")}>{tx(zh, en)}</button>)}
+            {RANGES.map(({ value, zh, en }) => <PlainButton key={value} type="button" onClick={() => setSeconds(value)} className={cn("rounded-md px-2.5 py-1", seconds === value ? "bg-primary/15 font-medium" : "text-muted-foreground")}>{tx(zh, en)}</PlainButton>)}
           </div>
         </div>
       </CardHeader>
@@ -64,8 +68,8 @@ export function FirewallHits({ hostId }: { hostId: string }) {
         {!enabled ? <Button size="sm" variant="outline" onClick={() => setEnabled(true)}>{tx("读取规则计数", "Read rule counters")}</Button> : hits.error && !hits.data ? <ErrorNotice error={hits.error} onRetry={hits.reload} compact /> : !hits.data ? <Loader2 className="h-5 w-5 animate-spin" /> : (
           <>
             <div className="flex flex-wrap items-center gap-2 text-sm">
-              <select className={inputClass} value={chain} onChange={(event) => setChain(event.target.value)} aria-label={tx("链", "Chain")}><option value="">{tx("全部链（{n}）", "All chains ({n})", { n: chains.length })}</option>{chains.map((item) => <option key={item} value={item}>{item}</option>)}</select>
-              <label className="flex items-center gap-1.5"><input type="checkbox" checked={unused} onChange={(event) => setUnused(event.target.checked)} />{tx("只看从未命中（{n}）", "Never hit only ({n})", { n: zero })}</label>
+              <Select className={`w-auto ${inputClass}`} value={chain} onChange={(event) => setChain(event.target.value)} aria-label={tx("链", "Chain")}><option value="">{tx("全部链（{n}）", "All chains ({n})", { n: chains.length })}</option>{chains.map((item) => <option key={item} value={item}>{item}</option>)}</Select>
+              <label className="flex items-center gap-1.5"><Checkbox checked={unused} onChange={(event) => setUnused(event.target.checked)} />{tx("只看从未命中（{n}）", "Never hit only ({n})", { n: zero })}</label>
               <Button size="sm" variant="outline" className="ml-auto" onClick={hits.reload}>{t("common.refresh")}</Button>
             </div>
             {hits.data.policies.length > 0 && <div className="flex flex-wrap gap-2 text-xs">{hits.data.policies.filter((item) => ["INPUT", "FORWARD", "OUTPUT"].includes(item.chain)).map((item) => <span key={`${item.source}-${item.chain}`} className="rounded-md border px-2 py-1"><span className="text-muted-foreground">{item.source} {item.chain}</span> {tx("默认", "default")} <Badge variant={item.policy === "ACCEPT" ? "secondary" : "warning"}>{item.policy}</Badge> {tx("落到默认 {n} 包", "{n} packets fell through", { n: formatNumber(item.packets) })}</span>)}</div>}
@@ -137,8 +141,8 @@ export function DnsCompare({ hostId }: { hostId: string }) {
       </CardHeader>
       <CardContent className="space-y-3">
         <form className="flex flex-wrap gap-2" onSubmit={(event) => { event.preventDefault(); if (name.trim()) void run(); }}>
-          <input className={cn(inputClass, "w-64")} value={name} onChange={(event) => setName(event.target.value)} placeholder="example.com" aria-label={tx("域名", "Name")} />
-          <select className={inputClass} value={type} onChange={(event) => setType(event.target.value)} aria-label={tx("记录类型", "Record type")}>{["A", "AAAA", "CNAME", "MX", "TXT", "NS"].map((item) => <option key={item}>{item}</option>)}</select>
+          <Input className={`w-auto ${cn(inputClass, "w-64")}`} value={name} onChange={(event) => setName(event.target.value)} placeholder="example.com" aria-label={tx("域名", "Name")} />
+          <Select className={`w-auto ${inputClass}`} value={type} onChange={(event) => setType(event.target.value)} aria-label={tx("记录类型", "Record type")}>{["A", "AAAA", "CNAME", "MX", "TXT", "NS"].map((item) => <option key={item}>{item}</option>)}</Select>
           <Button size="sm" type="submit" disabled={busy || !name.trim()}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{tx("对比", "Compare")}</Button>
         </form>
         {error && <p className="text-sm text-destructive">{error}</p>}
@@ -218,11 +222,11 @@ export function SpeedTest({ hostId }: { hostId: string }) {
       </CardHeader>
       <CardContent className="space-y-3">
         <div className="flex flex-wrap gap-2">
-          <select className={inputClass} value={source} onChange={(event) => setSource(event.target.value)} aria-label={tx("测速源", "Source")}>
+          <Select className={`w-auto ${inputClass}`} value={source} onChange={(event) => setSource(event.target.value)} aria-label={tx("测速源", "Source")}>
             {SPEED_SOURCES.map((item) => <option key={item.url} value={item.url}>{tx(item.zh, item.en)}</option>)}
             <option value="custom">{tx("自定义网址…", "Custom URL…")}</option>
-          </select>
-          {source === "custom" && <input className={cn(inputClass, "w-80 font-mono")} value={custom} onChange={(event) => setCustom(event.target.value)} placeholder="https://example.com/100mb.bin" aria-label={tx("测速网址", "Test URL")} />}
+          </Select>
+          {source === "custom" && <Input className={`w-auto ${cn(inputClass, "w-80 font-mono")}`} value={custom} onChange={(event) => setCustom(event.target.value)} placeholder="https://example.com/100mb.bin" aria-label={tx("测速网址", "Test URL")} />}
           <Button size="sm" onClick={() => void run()} disabled={busy || !/^https?:\/\/\S+$/.test(url)}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{busy ? tx("测速中（约 20 秒）", "Testing (about 20s)") : tx("开始测速", "Run test")}</Button>
         </div>
         {history.error && !history.data ? <ErrorNotice error={history.error} onRetry={history.reload} compact /> : !results.length ? <p className="text-sm text-muted-foreground">{history.data ? tx("还没有测速记录", "No tests yet") : t("common.loading")}</p> : (

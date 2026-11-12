@@ -8,6 +8,11 @@ import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 
 type Redirect = { target: string; code: number; keepPath: boolean };
 type UpstreamServer = { address: string; weight?: number; backup?: boolean };
@@ -128,26 +133,26 @@ export function SiteSettingsDialog({ hostId, domain, open, onOpenChange, onSaved
         {loadError ? <p className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">{loadError}</p> : !loaded ? <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />{tx("正在读取…", "Loading…")}</div> : (
           <div className="space-y-4 text-sm">
             <div className="inline-flex rounded-lg border p-0.5">
-              {tabs.map(([key, [zh, en], count]) => <button key={key} type="button" onClick={() => setTab(key)} className={cn("rounded-md px-3 py-1", tab === key ? "bg-primary/15 font-medium" : "text-muted-foreground hover:text-foreground")}>{tx(zh, en)}{count ? <span className="ml-1 text-xs text-muted-foreground">{count}</span> : null}</button>)}
+              {tabs.map(([key, [zh, en], count]) => <PlainButton key={key} type="button" onClick={() => setTab(key)} className={cn("rounded-md px-3 py-1", tab === key ? "bg-primary/15 font-medium" : "text-muted-foreground hover:text-foreground")}>{tx(zh, en)}{count ? <span className="ml-1 text-xs text-muted-foreground">{count}</span> : null}</PlainButton>)}
             </div>
 
             {tab === "aliases" && (
               <div className="space-y-2">
                 <p className="text-muted-foreground">{tx("让其他域名也打开这个网站，例如 www.{d}。每行一个；域名需要解析到这台服务器。", "Serve this site on other names too, e.g. www.{d}. One per line; they must resolve to this server.", { d: domain })}</p>
-                <textarea value={aliases} onChange={(event) => setAliases(event.target.value)} rows={5} spellCheck={false} placeholder={`www.${domain}`} className="w-full rounded-lg border bg-background p-2 font-mono text-sm" />
+                <Textarea value={aliases} onChange={(event) => setAliases(event.target.value)} rows={5} spellCheck={false} placeholder={`www.${domain}`} className="w-full rounded-lg border bg-background p-2 font-mono text-sm" />
                 <p className="text-xs text-muted-foreground">{tx("已启用 HTTPS 时，添加别名后到「HTTPS」里点「立即续期」，新证书会包含这些别名。", "With HTTPS on, use \"Renew now\" in HTTPS afterwards so the certificate covers the aliases.")}</p>
               </div>
             )}
 
             {tab === "redirect" && (
               <div className="space-y-3">
-                <label className="flex items-center gap-2"><input type="checkbox" checked={redirectOn} onChange={(event) => setRedirectOn(event.target.checked)} />{tx("把这个网站的所有访问跳转到另一个地址", "Redirect every request of this site to another address")}</label>
+                <label className="flex items-center gap-2"><Checkbox checked={redirectOn} onChange={(event) => setRedirectOn(event.target.checked)} />{tx("把这个网站的所有访问跳转到另一个地址", "Redirect every request of this site to another address")}</label>
                 <div className={cn("space-y-3", !redirectOn && "pointer-events-none opacity-50")}>
-                  <label className="block space-y-1"><span className="text-xs text-muted-foreground">{tx("目标地址", "Target")}</span><input value={redirect.target} onChange={(event) => setRedirect({ ...redirect, target: event.target.value.trim() })} placeholder="https://www.example.com" className={cn(inputClass, "font-mono")} /></label>
+                  <label className="block space-y-1"><span className="text-xs text-muted-foreground">{tx("目标地址", "Target")}</span><Input value={redirect.target} onChange={(event) => setRedirect({ ...redirect, target: event.target.value.trim() })} placeholder="https://www.example.com" className={`w-auto ${cn(inputClass, "font-mono")}`} /></label>
                   <div className="flex flex-wrap gap-4">
                     <label className="flex items-center gap-2"><input type="radio" checked={redirect.code === 301} onChange={() => setRedirect({ ...redirect, code: 301 })} />{tx("301 永久（换域名用）", "301 permanent (moved)")}</label>
                     <label className="flex items-center gap-2"><input type="radio" checked={redirect.code === 302} onChange={() => setRedirect({ ...redirect, code: 302 })} />{tx("302 临时（维护页等）", "302 temporary")}</label>
-                    <label className="flex items-center gap-2"><input type="checkbox" checked={redirect.keepPath} onChange={(event) => setRedirect({ ...redirect, keepPath: event.target.checked })} />{tx("保留路径和参数", "Keep path and query")}</label>
+                    <label className="flex items-center gap-2"><Checkbox checked={redirect.keepPath} onChange={(event) => setRedirect({ ...redirect, keepPath: event.target.checked })} />{tx("保留路径和参数", "Keep path and query")}</label>
                   </div>
                   <p className="text-xs text-muted-foreground">{redirect.keepPath ? tx("例：{d}/a?b=1 → {t}/a?b=1", "e.g. {d}/a?b=1 → {t}/a?b=1", { d: domain, t: redirect.target.replace(/\/$/, "") || "https://…" }) : tx("所有页面都跳到目标地址首页。", "Every page goes to the target address itself.")}{tx(" 证书续期的验证请求不受影响。", " Certificate renewal checks are not redirected.")}</p>
                 </div>
@@ -157,16 +162,16 @@ export function SiteSettingsDialog({ hostId, domain, open, onOpenChange, onSaved
             {tab === "access" && (
               <div className="space-y-4">
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="space-y-1"><span className="text-xs text-muted-foreground">{tx("只允许这些 IP 访问（留空 = 不限制）", "Only allow these IPs (empty = everyone)")}</span><textarea value={allow} onChange={(event) => setAllow(event.target.value)} rows={4} spellCheck={false} placeholder={"203.0.113.10\n10.0.0.0/8"} className="w-full rounded-lg border bg-background p-2 font-mono text-xs" /></label>
-                  <label className="space-y-1"><span className="text-xs text-muted-foreground">{tx("禁止这些 IP 访问", "Block these IPs")}</span><textarea value={deny} onChange={(event) => setDeny(event.target.value)} rows={4} spellCheck={false} placeholder="198.51.100.7" className="w-full rounded-lg border bg-background p-2 font-mono text-xs" /></label>
+                  <label className="space-y-1"><span className="text-xs text-muted-foreground">{tx("只允许这些 IP 访问（留空 = 不限制）", "Only allow these IPs (empty = everyone)")}</span><Textarea value={allow} onChange={(event) => setAllow(event.target.value)} rows={4} spellCheck={false} placeholder={"203.0.113.10\n10.0.0.0/8"} className="w-full rounded-lg border bg-background p-2 font-mono text-xs" /></label>
+                  <label className="space-y-1"><span className="text-xs text-muted-foreground">{tx("禁止这些 IP 访问", "Block these IPs")}</span><Textarea value={deny} onChange={(event) => setDeny(event.target.value)} rows={4} spellCheck={false} placeholder="198.51.100.7" className="w-full rounded-lg border bg-background p-2 font-mono text-xs" /></label>
                 </div>
                 {allowCount > 0 && <p className="rounded-lg border border-warning/40 bg-warning/10 p-2 text-xs">{tx("开启白名单后，除名单内的 IP 外所有人都会看到 403；请确认包含你自己当前的出口 IP。", "With an allow list, everyone else gets 403; make sure your own public IP is on it.")}</p>}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between"><p className="font-medium">{tx("访问密码", "Password protection")}</p><Button size="sm" variant="outline" onClick={() => setAuth([...auth, { user: "", password: "", stored: false }])}><Plus className="h-4 w-4" />{tx("添加账号", "Add account")}</Button></div>
                   {auth.length === 0 ? <p className="text-xs text-muted-foreground">{tx("未开启。添加账号后，打开网站会先弹出浏览器的用户名密码框。", "Off. With accounts, browsers ask for a user name and password first.")}</p> : auth.map((row, index) => (
                     <div key={index} className="flex items-center gap-2">
-                      <input value={row.user} disabled={row.stored} onChange={(event) => setAuth(auth.map((item, i) => (i === index ? { ...item, user: event.target.value } : item)))} placeholder={tx("用户名", "User")} className={cn(inputClass, "w-40 disabled:opacity-60")} />
-                      <input type="password" autoComplete="new-password" value={row.password} onChange={(event) => setAuth(auth.map((item, i) => (i === index ? { ...item, password: event.target.value } : item)))} placeholder={row.stored ? tx("留空则不修改密码", "Leave empty to keep") : tx("密码（至少 6 位）", "Password (6+ chars)")} className={inputClass} />
+                      <Input value={row.user} disabled={row.stored} onChange={(event) => setAuth(auth.map((item, i) => (i === index ? { ...item, user: event.target.value } : item)))} placeholder={tx("用户名", "User")} className={`w-auto ${cn(inputClass, "w-40 disabled:opacity-60")}`} />
+                      <Input type="password" autoComplete="new-password" value={row.password} onChange={(event) => setAuth(auth.map((item, i) => (i === index ? { ...item, password: event.target.value } : item)))} placeholder={row.stored ? tx("留空则不修改密码", "Leave empty to keep") : tx("密码（至少 6 位）", "Password (6+ chars)")} className={`w-auto ${inputClass}`} />
                       <Button size="sm" variant="ghost" aria-label={tx("删除账号", "Remove account")} onClick={() => setAuth(auth.filter((_, i) => i !== index))}><Trash2 className="h-4 w-4" /></Button>
                     </div>
                   ))}
@@ -180,7 +185,7 @@ export function SiteSettingsDialog({ hostId, domain, open, onOpenChange, onSaved
                 <p className="text-muted-foreground">{tx("在 nginx 层拦截常见攻击请求，命中时返回 403。正常网站一般不受影响；如果某个功能被误拦，关掉对应的一项即可。", "Common attack requests are stopped in nginx with 403. Ordinary sites are not affected; if a feature gets blocked, switch off that rule.")}</p>
                 {WAF_RULES.map(([key, [zh, en], [hintZh, hintEn]]) => (
                   <label key={key} className="flex items-start gap-2 rounded-lg border p-2.5">
-                    <input type="checkbox" className="mt-0.5" checked={waf.includes(key)} onChange={(event) => setWaf(event.target.checked ? [...waf, key] : waf.filter((item) => item !== key))} />
+                    <Checkbox className="mt-0.5" checked={waf.includes(key)} onChange={(event) => setWaf(event.target.checked ? [...waf, key] : waf.filter((item) => item !== key))} />
                     <span><span className="font-medium">{tx(zh, en)}</span><span className="block text-xs text-muted-foreground">{tx(hintZh, hintEn)}</span></span>
                   </label>
                 ))}
@@ -191,21 +196,21 @@ export function SiteSettingsDialog({ hostId, domain, open, onOpenChange, onSaved
 
             {tab === "balance" && proxy && (
               <div className="space-y-3">
-                <label className="flex items-center gap-2"><input type="checkbox" checked={balanceOn} onChange={(event) => setBalanceOn(event.target.checked)} />{tx("把请求分到多个后端", "Spread requests over several backends")}</label>
+                <label className="flex items-center gap-2"><Checkbox checked={balanceOn} onChange={(event) => setBalanceOn(event.target.checked)} />{tx("把请求分到多个后端", "Spread requests over several backends")}</label>
                 <div className={cn("space-y-3", !balanceOn && "pointer-events-none opacity-50")}>
                   <label className="flex items-center gap-2"><span className="text-xs text-muted-foreground">{tx("分配方式", "Method")}</span>
-                    <select className={cn(inputClass, "w-auto")} value={upstream.method} onChange={(event) => setUpstream({ ...upstream, method: event.target.value })}>
+                    <Select className={`w-auto ${cn(inputClass, "w-auto")}`} value={upstream.method} onChange={(event) => setUpstream({ ...upstream, method: event.target.value })}>
                       <option value="">{tx("轮询（按权重）", "Round robin (by weight)")}</option>
                       <option value="least_conn">{tx("最少连接", "Fewest connections")}</option>
                       <option value="ip_hash">{tx("按来源 IP（同一访客固定到同一后端）", "By client IP (sticky)")}</option>
-                    </select>
+                    </Select>
                   </label>
                   {upstream.servers.map((server, index) => {
                     const state = health?.find((item) => item.address === server.address.trim());
                     return <div key={index} className="flex flex-wrap items-center gap-2">
-                      <input value={server.address} onChange={(event) => setServer(index, { address: event.target.value })} placeholder="10.0.0.2:8080" className={cn(inputClass, "w-48 font-mono")} aria-label={tx("后端地址", "Backend address")} />
-                      <label className="flex items-center gap-1 text-xs text-muted-foreground">{tx("权重", "Weight")}<input type="number" min={1} max={100} value={server.weight || 1} onChange={(event) => setServer(index, { weight: Number(event.target.value) })} className={cn(inputClass, "w-16")} /></label>
-                      <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={Boolean(server.backup)} disabled={upstream.method === "ip_hash"} onChange={(event) => setServer(index, { backup: event.target.checked })} />{tx("备用", "Backup")}</label>
+                      <Input value={server.address} onChange={(event) => setServer(index, { address: event.target.value })} placeholder="10.0.0.2:8080" className={`w-auto ${cn(inputClass, "w-48 font-mono")}`} aria-label={tx("后端地址", "Backend address")} />
+                      <label className="flex items-center gap-1 text-xs text-muted-foreground">{tx("权重", "Weight")}<Input type="number" min={1} max={100} value={server.weight || 1} onChange={(event) => setServer(index, { weight: Number(event.target.value) })} className={`w-auto ${cn(inputClass, "w-16")}`} /></label>
+                      <label className="flex items-center gap-1 text-xs"><Checkbox checked={Boolean(server.backup)} disabled={upstream.method === "ip_hash"} onChange={(event) => setServer(index, { backup: event.target.checked })} />{tx("备用", "Backup")}</label>
                       {state ? <span className={cn("text-xs", state.status >= 200 && state.status < 500 ? "text-success" : "text-destructive")}>{state.status ? `${state.status} · ${Math.round(state.seconds * 1000)} ms` : tx("无响应", "No answer")}</span> : null}
                       <Button size="sm" variant="ghost" aria-label={tx("删除后端", "Remove backend")} onClick={() => setUpstream({ ...upstream, servers: upstream.servers.filter((_, i) => i !== index) })}><Trash2 className="h-4 w-4" /></Button>
                     </div>;

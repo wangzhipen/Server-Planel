@@ -10,6 +10,8 @@ import { PageHeader } from "@/components/page-header";
 import { PreferenceEffects, useFiringAlerts } from "@/components/preference-effects";
 import { InboxBell } from "@/components/inbox-bell";
 import { HelpButton } from "@/components/help-drawer";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
 
 export function Header({
   title,
@@ -74,7 +76,7 @@ export function Header({
       </div>
       <div className="flex items-center gap-1.5">
         {actionsSlot && <div ref={actionsSlot} className="page-bar-slot" />}
-        {!hideHostSelector && <select
+        {!hideHostSelector && <Select
           aria-label={t("common.selectHost")}
           value={selectedHostId}
           onChange={(event) => setSelectedHostId(event.target.value)}
@@ -86,8 +88,8 @@ export function Header({
               {host.name || host.address}
             </option>
           ))}
-        </select>}
-        <button
+        </Select>}
+        <PlainButton
           type="button"
           aria-label={t("header.search")}
           onClick={() => onNavigate("/search")}
@@ -95,8 +97,8 @@ export function Header({
         >
           <Search className="h-4 w-4 shrink-0" />
           <span className="hidden flex-1 text-left lg:inline">{t("header.search")}…</span>
-          <kbd className="hidden rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground lg:inline">/</kbd>
-        </button>
+          <kbd className="hidden rounded border border-border bg-muted px-1.5 py-0.5 text-micro font-medium text-muted-foreground lg:inline">/</kbd>
+        </PlainButton>
         <PreferenceEffects alerts={firingAlerts} onNavigate={onNavigate} />
         <InboxBell onNavigate={onNavigate} />
         <HelpButton />
@@ -124,7 +126,7 @@ export function Header({
             onOpenChange={setUserMenuOpen}
             className="w-64"
             trigger={
-              <button
+              <PlainButton
                 type="button"
                 aria-label={t("header.userMenu")}
                 aria-expanded={userMenuOpen}
@@ -132,7 +134,7 @@ export function Header({
                 className="grid h-9 w-9 place-items-center rounded-full bg-primary text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90"
               >
                 {initials(username)}
-              </button>
+              </PlainButton>
             }
           >
             <div className="flex items-center gap-3 px-2.5 pb-2.5 pt-2">

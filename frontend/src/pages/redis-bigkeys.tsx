@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
 import { formatBytes } from "@/lib/formatters";
+import { Input } from "@/components/ui/input";
 
 export type BigKey = { name: string; type: string; length: number; bytes: number };
 type TypeTotal = { keys: number; bytes: number };
@@ -76,7 +77,7 @@ export function RedisBigKeys({ call, scopeKey, onOpen }: { call: <T>(action: str
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <input value={pattern} onChange={(event) => setPattern(event.target.value)} disabled={running} className="h-8 w-48 rounded-md border bg-background px-2 font-mono text-xs" aria-label={tx("键名匹配", "Key pattern")} placeholder="user:*" />
+        <Input value={pattern} onChange={(event) => setPattern(event.target.value)} disabled={running} className="h-8 w-48 rounded-md border bg-background px-2 font-mono text-xs" aria-label={tx("键名匹配", "Key pattern")} placeholder="user:*" />
         {running
           ? <Button size="sm" variant="outline" onClick={() => { run.current++; setRunning(false); }}><Square className="h-4 w-4" />{tx("停止", "Stop")}</Button>
           : <Button size="sm" onClick={() => void start(true)}><Play className="h-4 w-4" />{tx("开始扫描", "Scan")}</Button>}

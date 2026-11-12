@@ -57,6 +57,8 @@ import {
   readHostStatus,
   resolveHostAvailability,
 } from "@/lib/host-availability";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 
 type Row = Record<string, any>;
 function requireSuccess<T extends { success?: boolean }>(
@@ -377,11 +379,11 @@ export function SoftwareManagementPage({
         </div>
         <PageBarActions>
           {!preferredHostId && (
-            <select
+            <Select
               aria-label={t("common.selectHost")}
               value={host.hostId}
               onChange={(event) => host.setSelectedHostId(event.target.value)}
-              className="h-10 rounded-md border bg-background px-3 text-sm"
+              className="w-auto h-10 rounded-md border bg-background px-3 text-sm"
             >
               <option value="">{t("common.selectHost")}</option>
               {host.hosts.data?.hosts.map((item) => (
@@ -389,7 +391,7 @@ export function SoftwareManagementPage({
                   {item.name || item.address}
                 </option>
               ))}
-            </select>
+            </Select>
           )}
           <Button
             variant="outline"
@@ -441,18 +443,18 @@ export function SoftwareManagementPage({
         <CardContent className="space-y-4">
           {catalog.error && <ErrorNotice error={catalog.error} onRetry={catalog.reload} compact />}
           <div className="grid gap-3 md:grid-cols-[1fr_1fr_auto_auto]">
-            <input
+            <Input
               aria-label={localize("搜索软件", "Search software")}
               value={catalogQuery}
               onChange={(event) => setCatalogQuery(event.target.value)}
               placeholder={localize("搜索名称、ID或描述", "Search name, ID or description")}
               className="h-10 rounded-md border bg-background px-3 text-sm md:col-span-2"
             />
-            <select
+            <Select
               aria-label={t("core.selectSoftware")}
               value={selectedId}
               onChange={(event) => setSelectedId(event.target.value)}
-              className="h-10 rounded-md border bg-background px-3"
+              className="w-auto h-10 rounded-md border bg-background px-3"
             >
               <option value="">{t("core.selectSoftware")}</option>
               {rows(catalog.data, "software").map((item) => (
@@ -460,12 +462,12 @@ export function SoftwareManagementPage({
                   {display(item.name || item.id)}
                 </option>
               ))}
-            </select>
-            <select
+            </Select>
+            <Select
               aria-label={t("core.selectVersion")}
               value={version}
               onChange={(event) => setVersion(event.target.value)}
-              className="h-10 rounded-md border bg-background px-3"
+              className="w-auto h-10 rounded-md border bg-background px-3"
             >
               <option value="">{t("core.selectVersion")}</option>
               {versions.map((item) => (
@@ -473,7 +475,7 @@ export function SoftwareManagementPage({
                   {display(item) === "system" ? localize("系统软件源的版本", "From the system repositories") : display(item)}
                 </option>
               ))}
-            </select>
+            </Select>
             <Button
               onClick={() => {
                 setOperation("install");

@@ -11,6 +11,7 @@ import { invalidateAsyncCache, useV8Query } from "@/hooks/use-v8-query";
 import { localize } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { formatBytes, type K8sCluster } from "./k8s-format";
+import { PlainButton } from "@/components/ui/plain-button";
 
 type Claim = { namespace: string; name: string; phase: string; requested: string; capacity?: string; class?: string; accessModes: string[]; volume?: string; pods: string[]; owner?: string; leftover?: boolean; usedBytes?: number; usageSource?: string; usagePercent?: number; expandable: boolean };
 type Volume = { name: string; phase: string; capacity: string; class?: string; reclaimPolicy: string; claim?: string; driver: string; node?: string; path?: string };
@@ -115,7 +116,7 @@ function ClaimRow({ claim, volume, onOpen }: { claim: Claim; volume?: Volume; on
   return (
     <li className="rounded-lg border p-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className="font-medium hover:underline" onClick={() => onOpen?.(claim.namespace, claim.name)}>{claim.namespace}/{claim.name}</button>
+        <PlainButton type="button" className="font-medium hover:underline" onClick={() => onOpen?.(claim.namespace, claim.name)}>{claim.namespace}/{claim.name}</PlainButton>
         <Badge variant={claim.phase === "Bound" ? "success" : claim.phase === "Lost" ? "danger" : "warning"}>{claim.phase}</Badge>
         {claim.leftover && <Badge variant="warning">{localize("缩容遗留", "leftover")}</Badge>}
         <span className="text-xs text-muted-foreground">{claim.capacity || claim.requested} · {claim.accessModes.map(accessLabel).join("/")}</span>

@@ -9,6 +9,7 @@ import { ErrorNotice } from "@/components/error-notice";
 import { useToast } from "@/components/ui/toast";
 import { useI18n } from "@/i18n";
 import { formatTimestamp } from "@/lib/formatters";
+import { Checkbox } from "@/components/ui/checkbox";
 
 type Tx = (zh: string, en: string, values?: Record<string, string>) => string;
 
@@ -106,7 +107,7 @@ export function PanelSelfCheckCard() {
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" onClick={() => void run()} disabled={running}>{running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Stethoscope className="h-3.5 w-3.5" />}{report ? tx("重新自检", "Check again") : tx("立即自检", "Run self-check")}</Button>
           <Button size="sm" variant="outline" onClick={() => void download()} disabled={downloading}>{downloading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}{tx("下载诊断包", "Download diagnostics")}</Button>
-          <label className="flex items-center gap-1.5 text-xs text-muted-foreground"><input type="checkbox" checked={mask} onChange={(event) => setMask(event.target.checked)} />{tx("隐藏公网 IP 和邮箱名", "Hide public IPs and e-mail names")}</label>
+          <label className="flex items-center gap-1.5 text-xs text-muted-foreground"><Checkbox checked={mask} onChange={(event) => setMask(event.target.checked)} />{tx("隐藏公网 IP 和邮箱名", "Hide public IPs and e-mail names")}</label>
         </div>
         {error ? <ErrorNotice error={error} onRetry={() => void run()} compact /> : null}
         {report ? <>

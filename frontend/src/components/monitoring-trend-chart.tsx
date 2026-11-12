@@ -83,7 +83,7 @@ export function MonitoringTrendChart({
               return <path key={item.key} d={pathFor(values, min, max, 600, 140)} fill="none" stroke={item.color} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />;
             })}
           </svg>
-          <div className="flex justify-between text-[11px] text-muted-foreground">
+          <div className="flex justify-between text-micro text-muted-foreground">
             <span>{formatTimestamp(rows[0]?.capturedAt)}</span>
             <span>{formatTimestamp(rows[rows.length - 1]?.capturedAt)}</span>
           </div>

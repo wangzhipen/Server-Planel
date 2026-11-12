@@ -9,6 +9,8 @@ import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Checkbox } from "@/components/ui/checkbox";
+import { PlainButton } from "@/components/ui/plain-button";
 
 type Advice = { level: "good" | "warn" | "info"; title: string; detail: string };
 export type TableRowInfo = { schema: string; name: string; engine: string; rows: number; data: number; index: number; free: number };
@@ -144,7 +146,7 @@ export function DatabaseOps({ hostId, query, base }: { hostId: string; query: st
       <div className="flex flex-wrap items-center gap-2">
         <div role="tablist" className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5">
           {([["overview", tx("性能与建议", "Performance")], ["processes", tx("连接与进程", "Processes")], ["tables", tx("表空间", "Tables")]] as const).map(([value, label]) => (
-            <button key={value} type="button" role="tab" aria-selected={view === value} onClick={() => setView(value)} className={`h-8 rounded-md px-3 text-sm ${view === value ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground"}`}>{label}</button>
+            <PlainButton key={value} type="button" role="tab" aria-selected={view === value} onClick={() => setView(value)} className={`h-8 rounded-md px-3 text-sm ${view === value ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground"}`}>{label}</PlainButton>
           ))}
         </div>
         <Button variant="ghost" size="sm" className="ml-auto" onClick={() => { overview.reload(); tables.reload(); if (view === "processes") processes.reload(); }}><RefreshCw className={`h-4 w-4 ${overview.loading || tables.loading || processes.loading ? "animate-spin" : ""}`} />{t("common.refresh")}</Button>
@@ -179,7 +181,7 @@ export function DatabaseOps({ hostId, query, base }: { hostId: string; query: st
       ) : view === "processes" ? (
         processes.loading && !processes.data ? <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin" /> : processes.error ? <p className="text-sm text-destructive">{opsError(processes.error, t, tx)}</p> : (
           <div className="space-y-2">
-            <label className="flex items-center gap-2 text-xs text-muted-foreground"><input type="checkbox" checked={showSleep} onChange={(event) => setShowSleep(event.target.checked)} />{tx("显示空闲连接（Sleep）", "Show idle (Sleep) connections")}</label>
+            <label className="flex items-center gap-2 text-xs text-muted-foreground"><Checkbox checked={showSleep} onChange={(event) => setShowSleep(event.target.checked)} />{tx("显示空闲连接（Sleep）", "Show idle (Sleep) connections")}</label>
             <Table>
               <TableHeader><TableRow><TableHead>ID</TableHead><TableHead>{tx("用户", "User")}</TableHead><TableHead>{tx("来源", "Host")}</TableHead><TableHead>{tx("库", "DB")}</TableHead><TableHead>{tx("状态", "State")}</TableHead><TableHead>{tx("耗时", "Time")}</TableHead><TableHead>SQL</TableHead><TableHead /></TableRow></TableHeader>
               <TableBody>
@@ -240,7 +242,7 @@ export function DatabaseOps({ hostId, query, base }: { hostId: string; query: st
                 </DialogDescription>
               </DialogHeader>
               <p className="rounded-lg bg-muted/40 p-3 font-mono text-xs break-all">{pending.kind === "kill" ? pending.info : `${pending.table.schema}.${pending.table.name} · ${formatBytes(pending.table.data + pending.table.index)}`}</p>
-              {pending.kind === "optimize" && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={backupFirst} onChange={(event) => setBackupFirst(event.target.checked)} />{tx("先备份数据库 {db}（推荐，备份失败则不执行）", "Back up {db} first (recommended; cancels on failure)", { db: pending.table.schema })}</label>}
+              {pending.kind === "optimize" && <label className="flex items-center gap-2 text-sm"><Checkbox checked={backupFirst} onChange={(event) => setBackupFirst(event.target.checked)} />{tx("先备份数据库 {db}（推荐，备份失败则不执行）", "Back up {db} first (recommended; cancels on failure)", { db: pending.table.schema })}</label>}
               <div className="flex justify-end gap-2">
                 <Button variant="outline" onClick={() => setPending(null)} disabled={acting}>{t("common.cancel")}</Button>
                 <Button variant={pending.kind === "kill" ? "destructive" : "default"} onClick={() => void confirm()} disabled={acting}>{acting && <Loader2 className="h-4 w-4 animate-spin" />}{t("common.confirm")}</Button>

@@ -25,6 +25,10 @@ import { cn } from "@/lib/utils";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { MCPAccessTokens, MCPApprovals, MCPCalls, MCPExternalServers } from "@/components/mcp-access";
 import { toolLabel } from "@/pages/ai-assistant-page";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 
 function value(record: Record<string, unknown>, keys: string[]) {
   for (const key of keys)
@@ -324,7 +328,7 @@ export function MCPPage() {
         <CardContent className="space-y-3">
           <label className="relative block">
             <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
-            <input value={toolSearch} onChange={(event) => setToolSearch(event.target.value)} placeholder={tx("搜索工具", "Search tools")} className="h-9 w-full rounded-lg border bg-background pl-8 pr-2 text-sm" />
+            <Input value={toolSearch} onChange={(event) => setToolSearch(event.target.value)} placeholder={tx("搜索工具", "Search tools")} className="h-9 w-full rounded-lg border bg-background pl-8 pr-2 text-sm" />
           </label>
           {tools.loading && !toolViews.length && <p className="text-sm text-muted-foreground">{t("common.loading")}</p>}
           {!tools.loading && !toolGroups.length && <p className="text-sm text-muted-foreground">{t("mcp.noTools")}</p>}
@@ -340,12 +344,12 @@ export function MCPPage() {
                   </summary>
                   <div className="space-y-px px-1.5 pb-2">
                     {rows.map((tool) => (
-                      <button key={tool.id} type="button" disabled={!tool.available} onClick={() => setSelectedTool(tool.id)} className={cn("flex w-full flex-wrap items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors disabled:opacity-50", selectedTool === tool.id ? "bg-primary/10" : "hover:bg-muted")}>
+                      <PlainButton key={tool.id} type="button" disabled={!tool.available} onClick={() => setSelectedTool(tool.id)} className={cn("flex w-full flex-wrap items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors disabled:opacity-50", selectedTool === tool.id ? "bg-primary/10" : "hover:bg-muted")}>
                         <span className="font-medium">{tool.label}</span>
-                        <code className="font-mono text-[11px] text-muted-foreground">{tool.id}</code>
+                        <code className="font-mono text-micro text-muted-foreground">{tool.id}</code>
                         <span className="min-w-0 flex-1 truncate text-muted-foreground" title={tool.description}>{tool.description}</span>
                         <Badge variant={tool.readOnly === false ? "warning" : tool.readOnly === true ? "success" : "outline"}>{tool.readOnly === false ? t("mcp.write") : tool.readOnly === true ? t("mcp.readOnly") : t("mcp.unknown")}</Badge>
-                      </button>
+                      </PlainButton>
                     ))}
                   </div>
                 </details>
@@ -363,21 +367,21 @@ export function MCPPage() {
           <div className="grid gap-4 lg:grid-cols-2">
             <label className="space-y-2 text-sm">
               <span>{t("common.selectHost")}</span>
-              <select aria-label={t("common.selectHost")} value={selectedHostId} onChange={(event) => setSelectedHostId(event.target.value)} className="h-10 w-full rounded-md border bg-background px-3">
+              <Select aria-label={t("common.selectHost")} value={selectedHostId} onChange={(event) => setSelectedHostId(event.target.value)} className="h-10 w-full rounded-md border bg-background px-3">
                 <option value="">{t("common.selectHost")}</option>
                 {hosts.data?.hosts.map((host) => (
                   <option key={host.id} value={host.id}>{host.name || host.address}</option>
                 ))}
-              </select>
+              </Select>
             </label>
             <label className="space-y-2 text-sm">
               <span>{t("mcp.capabilityName")}</span>
-              <select aria-label={t("mcp.capabilityName")} value={selectedTool} onChange={(event) => setSelectedTool(event.target.value)} className="h-10 w-full rounded-md border bg-background px-3">
+              <Select aria-label={t("mcp.capabilityName")} value={selectedTool} onChange={(event) => setSelectedTool(event.target.value)} className="h-10 w-full rounded-md border bg-background px-3">
                 <option value="">{t("mcp.noTools")}</option>
                 {toolViews.map((item) => (
                   <option key={item.id} value={item.id} disabled={!item.available}>{(item.baseName === item.id ? toolLabel(item.id, tx) : item.baseName)} · {item.id}</option>
                 ))}
-              </select>
+              </Select>
             </label>
           </div>
           {fields.length > 0 && (
@@ -385,7 +389,7 @@ export function MCPPage() {
               {fields.map(({ name, schema, required }) => (
                 <label key={name} className="space-y-2 text-sm">
                   <span>{name}{required ? " *" : ""}</span>
-                  <input
+                  <Input
                     aria-label={name}
                     value={schemaValues[name] || ""}
                     type={schema.format === "password" ? "password" : schema.type === "number" || schema.type === "integer" ? "number" : "text"}
@@ -402,7 +406,7 @@ export function MCPPage() {
           )}
           <label className="space-y-2 text-sm">
             <span>{t("mcp.argumentsJson")}</span>
-            <textarea aria-label={t("mcp.argumentsJson")} value={argumentsText} onChange={(event) => setArgumentsText(event.target.value)} className="min-h-24 w-full rounded-md border bg-background px-3 py-2 font-mono text-xs" />
+            <Textarea aria-label={t("mcp.argumentsJson")} value={argumentsText} onChange={(event) => setArgumentsText(event.target.value)} className="min-h-24 w-full rounded-md border bg-background px-3 py-2 font-mono text-xs" />
           </label>
           <Button onClick={() => void invoke()} disabled={!selectedHostId || !selectedTool || invoking}>
             {invoking && <Loader2 className="h-4 w-4 animate-spin" />}

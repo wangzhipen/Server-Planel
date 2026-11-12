@@ -17,6 +17,10 @@ import { cn } from "@/lib/utils";
 import { ChangeReview, type ApplyResult, type Plan } from "./k8s-change";
 import { useK8sLive, useSession } from "./k8s-data";
 import { meta, sortObjects, type K8sCluster } from "./k8s-format";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
 
 const field = "h-9 w-full rounded-md border bg-background px-2.5 text-sm outline-none focus:ring-2 focus:ring-ring";
 
@@ -130,13 +134,13 @@ export function HelmApps({ cluster }: { cluster: K8sCluster }) {
         <ul className="divide-y rounded-lg border">
           {releases.data.map((release) => (
             <li key={`${release.namespace}/${release.name}`}>
-              <button type="button" onClick={() => setOpen(release)} className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5 text-left text-sm hover:bg-muted/50">
+              <PlainButton type="button" onClick={() => setOpen(release)} className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5 text-left text-sm hover:bg-muted/50">
                 <Package className="h-4 w-4 text-muted-foreground" />
                 <span className="font-medium">{release.name}</span>
                 <span className="text-xs text-muted-foreground">{release.namespace}</span>
                 {statusBadge(release.status)}
                 <span className="ml-auto text-xs text-muted-foreground">{release.chart} {release.version}{release.appVersion ? ` · ${release.appVersion}` : ""} · {localize("第 {n} 版", "rev {n}", { n: release.revision })}</span>
-              </button>
+              </PlainButton>
             </li>
           ))}
         </ul>
@@ -246,44 +250,44 @@ function InstallDialog({ cluster, upgrade, onClose, onDone }: { cluster: K8sClus
             {!upgrade && (
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                 {CATALOG.map((item) => (
-                  <button key={item.id} type="button" onClick={() => choose(item)} className={cn("rounded-lg border p-3 text-left", catalog?.id === item.id ? "border-primary bg-primary/5" : "hover:bg-muted/50")}>
+                  <PlainButton key={item.id} type="button" onClick={() => choose(item)} className={cn("rounded-lg border p-3 text-left", catalog?.id === item.id ? "border-primary bg-primary/5" : "hover:bg-muted/50")}>
                     <p className="font-medium">{item.name}</p><p className="text-xs text-muted-foreground">{localize(item.zh, item.en)}</p>
-                  </button>
+                  </PlainButton>
                 ))}
-                <button type="button" onClick={() => { setPicked("custom"); setSource({ repo: "", chart: "", version: "" }); setValuesTouched(true); }} className={cn("rounded-lg border p-3 text-left", picked === "custom" ? "border-primary bg-primary/5" : "hover:bg-muted/50")}>
+                <PlainButton type="button" onClick={() => { setPicked("custom"); setSource({ repo: "", chart: "", version: "" }); setValuesTouched(true); }} className={cn("rounded-lg border p-3 text-left", picked === "custom" ? "border-primary bg-primary/5" : "hover:bg-muted/50")}>
                   <p className="font-medium">{localize("其他 Chart", "Another chart")}</p><p className="text-xs text-muted-foreground">{localize("Chart 仓库地址或 OCI 地址", "A chart repository or OCI address")}</p>
-                </button>
-                <button type="button" onClick={() => { setPicked("upload"); setValuesTouched(true); }} className={cn("rounded-lg border p-3 text-left", picked === "upload" ? "border-primary bg-primary/5" : "hover:bg-muted/50")}>
+                </PlainButton>
+                <PlainButton type="button" onClick={() => { setPicked("upload"); setValuesTouched(true); }} className={cn("rounded-lg border p-3 text-left", picked === "upload" ? "border-primary bg-primary/5" : "hover:bg-muted/50")}>
                   <p className="font-medium">{localize("上传 Chart 包", "Upload a chart")}</p><p className="text-xs text-muted-foreground">{localize(".tgz，适合离线环境", ".tgz, for offline clusters")}</p>
-                </button>
+                </PlainButton>
               </div>
             )}
             {picked === "custom" && (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <label className="block space-y-1 sm:col-span-2"><span className="font-medium">{localize("仓库地址", "Repository")}</span><input className={field} value={source.repo} disabled={Boolean(upgrade?.source.repo)} onChange={(event) => setSource({ ...source, repo: event.target.value.trim() })} placeholder={localize("https://charts.example.com 或 oci://registry/path/chart", "https://charts.example.com or oci://registry/path/chart")} /></label>
-                <label className="block space-y-1"><span className="font-medium">{localize("Chart 名称", "Chart")}</span><input className={field} value={source.chart} disabled={Boolean(upgrade?.source.repo) || source.repo.startsWith("oci://")} onChange={(event) => setSource({ ...source, chart: event.target.value.trim() })} placeholder={source.repo.startsWith("oci://") ? localize("（OCI 地址已包含）", "(in the OCI address)") : "minio"} /></label>
+                <label className="block space-y-1 sm:col-span-2"><span className="font-medium">{localize("仓库地址", "Repository")}</span><Input className={`w-auto ${field}`} value={source.repo} disabled={Boolean(upgrade?.source.repo)} onChange={(event) => setSource({ ...source, repo: event.target.value.trim() })} placeholder={localize("https://charts.example.com 或 oci://registry/path/chart", "https://charts.example.com or oci://registry/path/chart")} /></label>
+                <label className="block space-y-1"><span className="font-medium">{localize("Chart 名称", "Chart")}</span><Input className={`w-auto ${field}`} value={source.chart} disabled={Boolean(upgrade?.source.repo) || source.repo.startsWith("oci://")} onChange={(event) => setSource({ ...source, chart: event.target.value.trim() })} placeholder={source.repo.startsWith("oci://") ? localize("（OCI 地址已包含）", "(in the OCI address)") : "minio"} /></label>
               </div>
             )}
             {picked === "upload" && (
               <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-dashed px-3 py-3">
                 <Upload className="h-4 w-4" />{source.uploadName || localize("选择 .tgz 文件", "Choose a .tgz file")}
-                <input type="file" accept=".tgz,.tar.gz,application/gzip" className="hidden" onChange={(event) => upload(event.target.files?.[0])} />
+                <Input type="file" accept=".tgz,.tar.gz,application/gzip" className="hidden" onChange={(event) => upload(event.target.files?.[0])} />
               </label>
             )}
             {picked && (<>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <label className="block space-y-1"><span className="font-medium">{localize("应用名称", "Release name")}</span><input className={field} value={name} disabled={Boolean(upgrade)} onChange={(event) => setName(event.target.value.toLowerCase())} /></label>
+                <label className="block space-y-1"><span className="font-medium">{localize("应用名称", "Release name")}</span><Input className={`w-auto ${field}`} value={name} disabled={Boolean(upgrade)} onChange={(event) => setName(event.target.value.toLowerCase())} /></label>
                 <label className="block space-y-1"><span className="font-medium">{localize("命名空间", "Namespace")}</span>
-                  <input className={field} list="helm-namespaces" value={namespace} disabled={Boolean(upgrade)} onChange={(event) => setNamespace(event.target.value.trim())} />
+                  <Input className={`w-auto ${field}`} list="helm-namespaces" value={namespace} disabled={Boolean(upgrade)} onChange={(event) => setNamespace(event.target.value.trim())} />
                   <datalist id="helm-namespaces">{namesList.map((item) => <option key={item} value={item} />)}</datalist>
                 </label>
                 {!source.upload && (
                   <label className="block space-y-1"><span className="font-medium">{localize("版本", "Version")}</span>
                     {info?.versions?.length ? (
-                      <select className={field} value={source.version} onChange={(event) => setSource({ ...source, version: event.target.value })}>
+                      <Select className={`w-auto ${field}`} value={source.version} onChange={(event) => setSource({ ...source, version: event.target.value })}>
                         <option value="">{localize("最新稳定版", "Latest stable")}</option>
                         {info.versions.map((version) => <option key={version} value={version}>{version}</option>)}
-                      </select>
+                      </Select>
                     ) : <Button size="sm" variant="outline" className="w-full" disabled={busy || !ready} onClick={loadInfo}>{localize("读取版本和默认参数", "Load versions and defaults")}</Button>}
                   </label>
                 )}
@@ -293,21 +297,21 @@ function InstallDialog({ cluster, upgrade, onClose, onDone }: { cluster: K8sClus
                   {catalog.fields.map((item) => (
                     <label key={item.path} className="block space-y-1"><span className="font-medium">{localize(item.zh, item.en)}</span>
                       {item.kind === "select"
-                        ? <select className={field} value={form[item.path] ?? item.initial} onChange={(event) => setForm({ ...form, [item.path]: event.target.value })}>{item.options?.map((option) => <option key={option.value} value={option.value}>{localize(option.label[0], option.label[1])}</option>)}</select>
-                        : <input className={cn(field, "font-mono")} value={form[item.path] ?? item.initial} onChange={(event) => setForm({ ...form, [item.path]: event.target.value })} />}
+                        ? <Select className={`w-auto ${field}`} value={form[item.path] ?? item.initial} onChange={(event) => setForm({ ...form, [item.path]: event.target.value })}>{item.options?.map((option) => <option key={option.value} value={option.value}>{localize(option.label[0], option.label[1])}</option>)}</Select>
+                        : <Input className={`w-auto ${cn(field, "font-mono")}`} value={form[item.path] ?? item.initial} onChange={(event) => setForm({ ...form, [item.path]: event.target.value })} />}
                     </label>
                   ))}
-                  <label className="flex items-center gap-2 sm:col-span-2"><input type="checkbox" checked={mirror} onChange={(event) => setMirror(event.target.checked)} />{localize("镜像从国内镜像源拉取（docker.m.daocloud.io）", "Pull images through a mirror (docker.m.daocloud.io)")}</label>
+                  <label className="flex items-center gap-2 sm:col-span-2"><Checkbox checked={mirror} onChange={(event) => setMirror(event.target.checked)} />{localize("镜像从国内镜像源拉取（docker.m.daocloud.io）", "Pull images through a mirror (docker.m.daocloud.io)")}</label>
                 </div>
               )}
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium">{localize("参数（values）", "Values")}</span>
-                  {catalog && !valuesTouched && <button type="button" className="text-xs text-primary" onClick={() => { setValues(formYAML); setValuesTouched(true); }}>{localize("直接编辑 YAML", "Edit as YAML")}</button>}
-                  {info?.values && <button type="button" className="ml-auto text-xs text-primary" onClick={() => setShowDefaults(!showDefaults)}>{showDefaults ? localize("收起默认参数", "Hide defaults") : localize("查看 Chart 的默认参数", "Show the chart's defaults")}</button>}
+                  {catalog && !valuesTouched && <PlainButton type="button" className="text-xs text-primary" onClick={() => { setValues(formYAML); setValuesTouched(true); }}>{localize("直接编辑 YAML", "Edit as YAML")}</PlainButton>}
+                  {info?.values && <PlainButton type="button" className="ml-auto text-xs text-primary" onClick={() => setShowDefaults(!showDefaults)}>{showDefaults ? localize("收起默认参数", "Hide defaults") : localize("查看 Chart 的默认参数", "Show the chart's defaults")}</PlainButton>}
                 </div>
                 <Textarea rows={10} className="font-mono text-xs" value={effectiveValues} readOnly={Boolean(catalog && !valuesTouched)} onChange={(event) => setValues(event.target.value)} placeholder={localize("只写需要改动的参数，例如：\nreplicaCount: 2", "Only what differs from the defaults, e.g.\nreplicaCount: 2")} />
-                {showDefaults && info?.values && <pre className="max-h-64 overflow-auto rounded-md bg-muted/60 p-2 font-mono text-[11px]">{info.values}</pre>}
+                {showDefaults && info?.values && <pre className="max-h-64 overflow-auto rounded-md bg-muted/60 p-2 font-mono text-micro">{info.values}</pre>}
               </div>
             </>)}
           </>)}
@@ -334,7 +338,7 @@ function ReleaseDrawer({ cluster, release, readOnly, onClose, onChanged }: { clu
   const data = detail.data;
   const changed = () => { detail.reload(); onChanged(); };
   const tabButton = (key: typeof tab, label: string) => (
-    <button type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)} className={cn("h-8 rounded-md px-3 text-sm", tab === key ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{label}</button>
+    <PlainButton type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)} className={cn("h-8 rounded-md px-3 text-sm", tab === key ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{label}</PlainButton>
   );
   return (
     <Drawer open onOpenChange={(open) => !open && onClose()}>
@@ -441,7 +445,7 @@ function UninstallDialog({ cluster, release, onClose, onDone }: { cluster: K8sCl
         </DialogHeader>
         <DialogBody className="space-y-1 text-sm">
           <span>{localize("输入应用名称 {name} 确认", "Type {name} to confirm", { name: release.name })}</span>
-          <input className={field} value={typed} onChange={(event) => setTyped(event.target.value)} />
+          <Input className={`w-auto ${field}`} value={typed} onChange={(event) => setTyped(event.target.value)} />
         </DialogBody>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{localize("取消", "Cancel")}</Button>

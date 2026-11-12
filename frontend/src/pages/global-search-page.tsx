@@ -15,6 +15,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
 
 type SearchItem = {
   id: string;
@@ -292,7 +294,7 @@ export function GlobalSearchPage({
           </label>
           <div className="relative">
             <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-            <input
+            <Input
               id="global-search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
@@ -351,7 +353,7 @@ export function GlobalSearchPage({
                 </p>
               ) : null}
               {group.items.map((entry) => (
-                <button
+                <PlainButton
                   key={`${entry.type}:${entry.id}`}
                   type="button"
                   onClick={() => onNavigate(entry.path)}
@@ -366,7 +368,7 @@ export function GlobalSearchPage({
                     </span>
                   </span>
                   <ArrowUpRight className="h-4 w-4 shrink-0 text-muted-foreground" />
-                </button>
+                </PlainButton>
               ))}
               {!group.error && group.items.length === 0 && (
                 <p className="text-sm text-muted-foreground">

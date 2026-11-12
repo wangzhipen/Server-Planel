@@ -12,6 +12,7 @@ import { formatTimestamp } from "@/lib/formatters";
 import { useI18n } from "@/i18n";
 import { guardAction } from "@/pages/security-guard";
 import { useSeverityLabel } from "@/pages/security-vuln";
+import { Checkbox } from "@/components/ui/checkbox";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -42,7 +43,7 @@ export function HardeningEditor({ value, onChange, catalog }: { value: Hardening
           <div className="space-y-1">
             {catalog.filter((item) => item.kind === kind).map((item) => (
               <label key={item.id} className="flex items-start gap-2 rounded-md px-1 py-1 text-sm hover:bg-muted/40">
-                <input type="checkbox" className="mt-1" checked={selected.has(item.id)} onChange={() => toggle(item.id)} />
+                <Checkbox className="mt-1" checked={selected.has(item.id)} onChange={() => toggle(item.id)} />
                 <span className="min-w-0"><span className="block">{item.title} <span className="font-mono text-xs text-muted-foreground">{item.target} → {item.want}</span></span><span className="block text-xs text-muted-foreground">{item.why}</span></span>
               </label>
             ))}

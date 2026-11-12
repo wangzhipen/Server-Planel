@@ -9,6 +9,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 type Entry = { name?: string; path?: string; directory?: boolean };
 
 import { absoluteDirectory, directoryCanonical, directoryJoin, directoryParent as parentOf, directoryWithin as within } from "@/lib/directory-path";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
 
 /** Browses a managed host's directories over the file WebSocket and returns
  * the chosen absolute path. Lists directories only, inside the roots the
@@ -116,27 +118,27 @@ export function DirectoryPicker({
           <DialogDescription>{tx("点进文件夹浏览，确认后使用当前所在目录。", "Open folders to browse; confirm to use the current one.")}</DialogDescription>
         </DialogHeader>
         <form className="flex gap-2" onSubmit={(event) => { event.preventDefault(); if (!loading && absoluteDirectory(typed.trim()) && roots.some(value => within(typed.trim(), value))) list(typed.trim()); else if (!loading) setError(tx("请输入允许范围内的绝对路径", "Enter an absolute path within an allowed root")); }}>
-          <input value={typed} onChange={(event) => setTyped(event.target.value)} placeholder={roots.some(value => /^[a-z]:/i.test(value)) ? "C:\\Backups" : "/var/www"} className="h-9 flex-1 rounded-lg border bg-background px-3 font-mono text-sm" />
+          <Input value={typed} onChange={(event) => setTyped(event.target.value)} placeholder={roots.some(value => /^[a-z]:/i.test(value)) ? "C:\\Backups" : "/var/www"} className="h-9 flex-1 rounded-lg border bg-background px-3 font-mono text-sm" />
           <Button type="submit" size="sm" variant="outline" disabled={loading}>{tx("前往", "Go")}</Button>
         </form>
         <div className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
-          {roots.length > 1 && <button type="button" className="rounded px-1.5 py-0.5 hover:bg-muted hover:text-foreground" onClick={() => list("")}>{tx("全部位置", "All locations")}</button>}
-          {root && <span className="flex items-center gap-1">{roots.length > 1 && <ChevronRight className="h-3 w-3" />}<button type="button" className="rounded px-1.5 py-0.5 font-mono hover:bg-muted hover:text-foreground" onClick={() => list(root)}>{root}</button></span>}
+          {roots.length > 1 && <PlainButton type="button" className="rounded px-1.5 py-0.5 hover:bg-muted hover:text-foreground" onClick={() => list("")}>{tx("全部位置", "All locations")}</PlainButton>}
+          {root && <span className="flex items-center gap-1">{roots.length > 1 && <ChevronRight className="h-3 w-3" />}<PlainButton type="button" className="rounded px-1.5 py-0.5 font-mono hover:bg-muted hover:text-foreground" onClick={() => list(root)}>{root}</PlainButton></span>}
           {crumbs.map((part, index) => {
             const target = directoryJoin(root, crumbs.slice(0, index + 1));
-            return <span key={target} className="flex items-center gap-1"><ChevronRight className="h-3 w-3" /><button type="button" className="rounded px-1.5 py-0.5 hover:bg-muted hover:text-foreground" onClick={() => list(target)}>{part}</button></span>;
+            return <span key={target} className="flex items-center gap-1"><ChevronRight className="h-3 w-3" /><PlainButton type="button" className="rounded px-1.5 py-0.5 hover:bg-muted hover:text-foreground" onClick={() => list(target)}>{part}</PlainButton></span>;
           })}
         </div>
         <div className="h-72 overflow-y-auto rounded-xl border border-border/70">
-          {path && !(atRoot && roots.length === 1) && <button type="button" onClick={up} className="flex w-full items-center gap-2 border-b border-border/50 px-3 py-2 text-left text-sm text-muted-foreground hover:bg-muted/60"><CornerLeftUp className="h-4 w-4" />{tx("上一级", "Up")}</button>}
+          {path && !(atRoot && roots.length === 1) && <PlainButton type="button" onClick={up} className="flex w-full items-center gap-2 border-b border-border/50 px-3 py-2 text-left text-sm text-muted-foreground hover:bg-muted/60"><CornerLeftUp className="h-4 w-4" />{tx("上一级", "Up")}</PlainButton>}
           {loading ? <div className="grid h-40 place-items-center"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
             : error ? <p className="p-4 text-sm text-destructive">{error}</p>
             : !path ? roots.map((value) => (
-              <button key={value} type="button" onClick={() => list(value)} className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-muted/60"><HardDrive className="h-4 w-4 text-primary" /><span className="truncate font-mono">{value}</span></button>
+              <PlainButton key={value} type="button" onClick={() => list(value)} className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-muted/60"><HardDrive className="h-4 w-4 text-primary" /><span className="truncate font-mono">{value}</span></PlainButton>
             ))
             : entries.length ? entries.map((item) => {
               const target = item.path || directoryJoin(path, [String(item.name)]);
-              return <button key={target} type="button" onClick={() => list(target)} className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-muted/60"><Folder className="h-4 w-4 text-primary" /><span className="truncate">{item.name}</span></button>;
+              return <PlainButton key={target} type="button" onClick={() => list(target)} className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-muted/60"><Folder className="h-4 w-4 text-primary" /><span className="truncate">{item.name}</span></PlainButton>;
             })
             : <p className="p-4 text-sm text-muted-foreground">{tx("没有子目录", "No subdirectories")}</p>}
         </div>

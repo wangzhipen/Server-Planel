@@ -13,6 +13,10 @@ import { useConfirm } from "@/components/confirm-dialog";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { formatTimestamp } from "@/lib/formatters";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 
 type Tx = (zh: string, en: string, values?: Record<string, string>) => string;
 
@@ -108,7 +112,7 @@ export function CredentialsCard() {
         {list.error ? <ErrorNotice error={list.error} onRetry={list.reload} compact /> : null}
         <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
           <span>{tx("共 {n} 个", "{n} in all", { n: String(items.length) })}{stale ? tx("，{n} 个超过 {days} 天未更换", ", {n} unchanged for over {days} days", { n: String(stale), days: String(credentialRotationDays) }) : ""}</span>
-          <label className="flex items-center gap-1.5"><input type="checkbox" checked={onlyStale} onChange={(event) => setOnlyStale(event.target.checked)} />{tx("只看需要更换的", "Only those due for a change")}</label>
+          <label className="flex items-center gap-1.5"><Checkbox checked={onlyStale} onChange={(event) => setOnlyStale(event.target.checked)} />{tx("只看需要更换的", "Only those due for a change")}</label>
         </div>
         {list.loading && !items.length ? <div className="flex justify-center py-6"><Loader2 className="h-4 w-4 animate-spin text-muted-foreground" /></div> : null}
         {!list.loading && !shown.length ? <p className="py-4 text-center text-muted-foreground">{onlyStale ? tx("没有需要更换的凭据", "No credential is due for a change") : tx("还没有凭据，添加主机或数据库连接时会创建", "No credentials yet; they are created when you add a host or database connection")}</p> : null}
@@ -132,9 +136,9 @@ export function CredentialsCard() {
                 {uses.length ? uses.map((use, index) => <span key={`${use.kind}:${use.id}`}>{index ? "、" : ""}{credentialUseLabel(use, tx)} {use.kind === "host" ? <HostLink hostId={use.id} name={use.name} /> : use.name}</span>) : tx("未被使用", "Not used")}
               </p>
               {editing?.id === item.id ? <div className="grid gap-2 rounded-md border bg-muted/20 p-3 sm:grid-cols-2">
-                <label className="space-y-1 text-xs"><span>{tx("用户名", "Username")}</span><input className={inputClass} autoComplete="off" value={editing.username} onChange={(event) => setEditing({ ...editing, username: event.target.value })} /></label>
-                <label className="space-y-1 text-xs"><span>{tx("新密码", "New password")}</span><input className={inputClass} type="password" autoComplete="new-password" value={editing.password} onChange={(event) => setEditing({ ...editing, password: event.target.value })} /></label>
-                <label className="space-y-1 text-xs sm:col-span-2"><span>{tx("新私钥（可选）", "New private key (optional)")}</span><textarea rows={3} autoComplete="off" className="w-full rounded-md border bg-background px-3 py-2 font-mono text-xs" value={editing.privateKey} onChange={(event) => setEditing({ ...editing, privateKey: event.target.value })} /></label>
+                <label className="space-y-1 text-xs"><span>{tx("用户名", "Username")}</span><Input className={`w-auto ${inputClass}`} autoComplete="off" value={editing.username} onChange={(event) => setEditing({ ...editing, username: event.target.value })} /></label>
+                <label className="space-y-1 text-xs"><span>{tx("新密码", "New password")}</span><Input className={`w-auto ${inputClass}`} type="password" autoComplete="new-password" value={editing.password} onChange={(event) => setEditing({ ...editing, password: event.target.value })} /></label>
+                <label className="space-y-1 text-xs sm:col-span-2"><span>{tx("新私钥（可选）", "New private key (optional)")}</span><Textarea rows={3} autoComplete="off" className="w-full rounded-md border bg-background px-3 py-2 font-mono text-xs" value={editing.privateKey} onChange={(event) => setEditing({ ...editing, privateKey: event.target.value })} /></label>
                 <p className="text-xs text-muted-foreground sm:col-span-2">{tx("保存后原密码和私钥都会被替换为这里填写的内容。", "Saving replaces both the old password and private key with what you enter here.")}</p>
                 <div className="flex gap-2 sm:col-span-2">
                   <Button size="sm" disabled={busy === item.id || !editing.username.trim() || (!editing.password && !editing.privateKey.trim())} onClick={() => void saveSecret()}>{busy === item.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}{tx("保存", "Save")}</Button>
@@ -143,10 +147,10 @@ export function CredentialsCard() {
               </div> : null}
               {replacing?.id === item.id ? <div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/20 p-3">
                 <span className="text-xs">{tx("改为使用", "Switch to")}</span>
-                <select className={`${inputClass} w-auto min-w-48`} value={replacing.target} onChange={(event) => setReplacing({ ...replacing, target: event.target.value })}>
+                <Select className={`${inputClass} w-auto min-w-48`} value={replacing.target} onChange={(event) => setReplacing({ ...replacing, target: event.target.value })}>
                   <option value="">{tx("选择凭据", "Choose a credential")}</option>
                   {items.filter((entry) => entry.id !== item.id && entry.configured).map((entry) => <option key={entry.id} value={entry.id}>{entry.displayName} · {entry.id}</option>)}
-                </select>
+                </Select>
                 <Button size="sm" disabled={!replacing.target || busy === item.id} onClick={() => void replace()}>{busy === item.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}{tx("替换", "Replace")}</Button>
                 <Button size="sm" variant="ghost" onClick={() => setReplacing(undefined)}>{tx("取消", "Cancel")}</Button>
               </div> : null}

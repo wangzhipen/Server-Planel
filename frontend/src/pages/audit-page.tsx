@@ -22,6 +22,7 @@ import { copyText } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 import { auditCategories, auditCategory, auditChannel, auditTitle, failed, isCommand, messageFields, outcomeLabel, usefulMessage, type AuditCategory, type AuditEvent } from "@/pages/audit-describe";
 import { isSensitiveAction } from "@/pages/audit-format";
+import { PlainButton } from "@/components/ui/plain-button";
 
 type Summary = { total: number; failed: number; logins: number; users: number; hosts: number; changes: number; sensitive?: number };
 
@@ -282,23 +283,23 @@ export function ProductAuditPage() {
                         const message = usefulMessage(event);
                         return (
                           <li key={event.id}>
-                            <button type="button" onClick={() => setSelected(event)} className="flex w-full items-start gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-muted/50">
+                            <PlainButton type="button" onClick={() => setSelected(event)} className="flex w-full items-start gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-muted/50">
                               <span className={cn("mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg", style.tone)}><Icon className="h-3.5 w-3.5" /></span>
                               <span className="min-w-0 flex-1">
                                 <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                                   <span className="truncate text-sm font-medium">{auditTitle(event)}</span>
-                                  {failed(event) ? <span className="rounded-full bg-destructive/10 px-2 py-0.5 text-[11px] text-destructive">{outcomeLabel(event.outcome)}</span> : null}
-                                  {isSensitiveAction(event.action) ? <span className="rounded-full bg-warning/15 px-2 py-0.5 text-[11px] text-warning">{tx("敏感", "Sensitive")}</span> : null}
+                                  {failed(event) ? <span className="rounded-full bg-destructive/10 px-2 py-0.5 text-micro text-destructive">{outcomeLabel(event.outcome)}</span> : null}
+                                  {isSensitiveAction(event.action) ? <span className="rounded-full bg-warning/15 px-2 py-0.5 text-micro text-warning">{tx("敏感", "Sensitive")}</span> : null}
                                 </span>
                                 <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
                                   <span>{actor(event)}</span>
                                   {host ? <><span aria-hidden>·</span><span className="inline-flex items-center gap-1"><HardDrive className="h-3 w-3" />{host}</span></> : null}
-                                  {isCommand(event) && event.target ? <><span aria-hidden>·</span><code className="max-w-[28rem] truncate rounded bg-muted px-1.5 font-mono text-[11px] text-foreground/80">{event.target}</code></> : null}
+                                  {isCommand(event) && event.target ? <><span aria-hidden>·</span><code className="max-w-[28rem] truncate rounded bg-muted px-1.5 font-mono text-micro text-foreground/80">{event.target}</code></> : null}
                                   {message ? <><span aria-hidden>·</span><span className="max-w-[28rem] truncate">{message}</span></> : null}
                                 </span>
                               </span>
                               <span className="shrink-0 pt-0.5 text-xs tabular-nums text-muted-foreground">{clock(event.createdAt)}</span>
-                            </button>
+                            </PlainButton>
                           </li>
                         );
                       })}
@@ -328,7 +329,7 @@ function AuditDetail({ event, actor, host, onClose }: { event: AuditEvent | null
   const rows: Array<[string, React.ReactNode]> = [
     [tx("操作人", "By"), <span key="who">{actor}{event.role ? <span className="ml-1.5 text-xs text-muted-foreground">{event.role === "admin" ? tx("管理员", "Administrator") : event.role}</span> : null}</span>],
     [tx("时间", "When"), fullTime(event.createdAt)],
-    [tx("主机", "Host"), event.hostId ? <span key="host"><HostLink hostId={event.hostId} name={host || "—"} /><span className="ml-1.5 font-mono text-[11px] text-muted-foreground">{event.hostId}</span></span> : tx("面板本身", "The panel itself")],
+    [tx("主机", "Host"), event.hostId ? <span key="host"><HostLink hostId={event.hostId} name={host || "—"} /><span className="ml-1.5 font-mono text-micro text-muted-foreground">{event.hostId}</span></span> : tx("面板本身", "The panel itself")],
     [tx("操作对象", "Target"), !command && event.target ? <span key="target" className="break-all font-mono text-xs">{event.target}</span> : "—"],
     [tx("执行方式", "Through"), auditChannel(event)],
     [tx("结果", "Outcome"), <span key="outcome" className={failed(event) ? "text-destructive" : "text-success"}>{outcomeLabel(event.outcome)}{fields.exit !== undefined ? ` · ${tx("退出码 {c}", "exit code {c}", { c: fields.exit })}` : ""}</span>],
@@ -345,7 +346,7 @@ function AuditDetail({ event, actor, host, onClose }: { event: AuditEvent | null
             <p className="text-base font-semibold leading-snug">{auditTitle(event)}</p>
             <p className="mt-0.5 text-xs text-muted-foreground">{actor} · {fullTime(event.createdAt)}</p>
           </div>
-          <button type="button" onClick={onClose} className="rounded p-1 text-muted-foreground hover:bg-muted" aria-label={tx("关闭", "Close")}><X className="h-4 w-4" /></button>
+          <PlainButton type="button" onClick={onClose} className="rounded p-1 text-muted-foreground hover:bg-muted" aria-label={tx("关闭", "Close")}><X className="h-4 w-4" /></PlainButton>
         </div>
         <dl className="mt-5 divide-y divide-border/60 rounded-xl border border-border/70 text-sm">
           {rows.map(([label, value]) => (
@@ -358,7 +359,7 @@ function AuditDetail({ event, actor, host, onClose }: { event: AuditEvent | null
         {command ? (
           <div className="mt-4">
             <p className="mb-1.5 text-xs font-medium text-muted-foreground">{tx("执行的命令", "Command")}</p>
-            <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-muted/50 p-3 font-mono text-[12px] leading-relaxed">{command}</pre>
+            <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-muted/50 p-3 font-mono text-xs leading-relaxed">{command}</pre>
           </div>
         ) : null}
         {message ? (

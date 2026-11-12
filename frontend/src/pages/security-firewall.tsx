@@ -12,6 +12,9 @@ import { formatTimestamp } from "@/lib/formatters";
 import { useI18n } from "@/i18n";
 import { guardAction } from "@/pages/security-guard";
 import { useMethodLabel, useSeverityLabel } from "@/pages/security-vuln";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -76,25 +79,25 @@ export function FirewallRulesEditor({ value, onChange }: { value: FirewallPolicy
       {!rules.length ? <p className="text-sm text-muted-foreground">{tx("还没有规则。策略只管理这里列出的端口，主机上的其他规则保持不变。", "No rules yet. A policy only manages the ports listed here; other rules on the host stay as they are.")}</p> : null}
       {rules.map((rule, index) => (
         <div key={index} className={`flex flex-wrap items-center gap-1.5 rounded-lg border p-2 ${rule.enabled ? "" : "opacity-60"}`}>
-          <select className={input} value={rule.action} onChange={(event) => set(index, { action: event.target.value as "allow" | "close" })} aria-label={tx("动作", "Action")}>
+          <Select className={`w-auto ${input}`} value={rule.action} onChange={(event) => set(index, { action: event.target.value as "allow" | "close" })} aria-label={tx("动作", "Action")}>
             <option value="allow">{tx("放行", "Allow")}</option><option value="close">{tx("关闭", "Close")}</option>
-          </select>
-          <input className={input + " w-28"} value={rule.port} onChange={(event) => set(index, { port: event.target.value.trim() })} placeholder="8080 / 8000-8100" aria-label={tx("端口", "Port")} />
-          <select className={input} value={rule.proto} onChange={(event) => set(index, { proto: event.target.value as "tcp" | "udp" })} aria-label={tx("协议", "Protocol")}>
+          </Select>
+          <Input className={input + " w-28"} value={rule.port} onChange={(event) => set(index, { port: event.target.value.trim() })} placeholder="8080 / 8000-8100" aria-label={tx("端口", "Port")} />
+          <Select className={`w-auto ${input}`} value={rule.proto} onChange={(event) => set(index, { proto: event.target.value as "tcp" | "udp" })} aria-label={tx("协议", "Protocol")}>
             <option value="tcp">TCP</option><option value="udp">UDP</option>
-          </select>
-          <input className={input + " w-40"} value={rule.source} onChange={(event) => set(index, { source: event.target.value.trim() })} placeholder={tx("来源（空 = 任意）", "Source (empty = any)")} aria-label={tx("来源", "Source")} />
-          <input className={input + " min-w-0 flex-1"} value={rule.note} maxLength={200} onChange={(event) => set(index, { note: event.target.value })} placeholder={tx("备注", "Note")} aria-label={tx("备注", "Note")} />
-          <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={rule.enabled} onChange={(event) => set(index, { enabled: event.target.checked })} />{tx("启用", "On")}</label>
+          </Select>
+          <Input className={input + " w-40"} value={rule.source} onChange={(event) => set(index, { source: event.target.value.trim() })} placeholder={tx("来源（空 = 任意）", "Source (empty = any)")} aria-label={tx("来源", "Source")} />
+          <Input className={input + " min-w-0 flex-1"} value={rule.note} maxLength={200} onChange={(event) => set(index, { note: event.target.value })} placeholder={tx("备注", "Note")} aria-label={tx("备注", "Note")} />
+          <label className="flex items-center gap-1 text-xs"><Checkbox checked={rule.enabled} onChange={(event) => set(index, { enabled: event.target.checked })} />{tx("启用", "On")}</label>
           <Button size="icon" variant="ghost" onClick={() => onChange({ rules: rules.filter((_, at) => at !== index) })} aria-label={tx("删除规则", "Delete rule")}><Trash2 className="h-4 w-4" /></Button>
         </div>
       ))}
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" variant="outline" onClick={() => onChange({ rules: [...rules, { port: "", proto: "tcp", source: "", action: "allow", enabled: true, note: "" }] })} disabled={rules.length >= 100}><Plus className="h-4 w-4" />{tx("添加规则", "Add rule")}</Button>
-        <select className={input} value="" aria-label={tx("从模板添加", "Add from a template")} disabled={rules.length >= 100} onChange={(event) => { const template = FIREWALL_TEMPLATES.find((item) => item.id === event.target.value); if (template) onChange({ rules: addTemplate(rules, template, tx) }); }}>
+        <Select className={`w-auto ${input}`} value="" aria-label={tx("从模板添加", "Add from a template")} disabled={rules.length >= 100} onChange={(event) => { const template = FIREWALL_TEMPLATES.find((item) => item.id === event.target.value); if (template) onChange({ rules: addTemplate(rules, template, tx) }); }}>
           <option value="">{tx("从模板添加…", "Add from a template…")}</option>
           {FIREWALL_TEMPLATES.map((item) => <option key={item.id} value={item.id}>{tx(item.zh, item.en)}</option>)}
-        </select>
+        </Select>
       </div>
       <p className="text-xs text-muted-foreground">{tx("「关闭」只撤销对应的放行规则，不会添加拒绝规则；停用的规则保留在版本中但不下发。关闭 SSH 端口且没有其他放行时，SSH 直连主机会被阻止下发。", "\"Close\" removes the matching allow rule; it does not add a deny rule. Disabled rules stay in the version but are not applied. Closing the SSH port without another allowance is refused on hosts the panel reaches over SSH.")}</p>
     </div>

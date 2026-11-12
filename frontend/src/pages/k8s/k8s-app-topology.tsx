@@ -10,6 +10,8 @@ import { localize } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { meta, podStatus, workloadStatus, type K8sCluster, type K8sObject, type Tone } from "./k8s-format";
 import { PodSheet } from "./k8s-topology";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
 
 const tile: Record<Tone, string> = {
   success: "bg-success/80",
@@ -84,9 +86,9 @@ export function AppTopology({ cluster }: { cluster: K8sCluster }) {
         <p className="flex items-center gap-1.5 font-medium"><Boxes className="h-4 w-4" />{localize("应用拓扑", "Application topology")}</p>
         <span className="text-xs text-muted-foreground">{localize("访问入口 → 服务 → 负载 → Pod 的连接关系", "How entry points, Services, workloads and pods connect")}</span>
         <div className="ml-auto flex items-center gap-2">
-          <select className="h-8 rounded-md border bg-background px-2 text-xs" value={namespace} onChange={(event) => setNamespace(event.target.value)} aria-label={localize("命名空间", "Namespace")}>
+          <Select className="w-auto h-8 rounded-md border bg-background px-2 text-xs" value={namespace} onChange={(event) => setNamespace(event.target.value)} aria-label={localize("命名空间", "Namespace")}>
             {(namespaces.data?.length ? namespaces.data.map((item) => meta(item).name || "") : ["default"]).map((name) => <option key={name} value={name}>{name}</option>)}
-          </select>
+          </Select>
           <Button size="sm" variant="ghost" onClick={() => setTick((value) => value + 1)} aria-label={localize("刷新", "Refresh")}><RefreshCw className={cn("h-4 w-4", data.refreshing && "animate-spin")} /></Button>
         </div>
       </div>
@@ -127,7 +129,7 @@ function Diagram({ ingresses, services, workloads, edges, podsOf, onPod }: { ing
     <div key={id} data-node={id} onMouseEnter={() => setFocus(id)} onMouseLeave={() => setFocus("")} onFocus={() => setFocus(id)} onBlur={() => setFocus("")} tabIndex={0}
       className={cn("rounded-lg border bg-background p-2.5 text-xs outline-none transition-opacity focus-visible:ring-2 focus-visible:ring-ring", !related(id) && "opacity-30", warn && "border-dashed border-warning/70")}>
       {children}
-      {warn && <p className="mt-1 text-[11px] text-warning">{warn}</p>}
+      {warn && <p className="mt-1 text-micro text-warning">{warn}</p>}
     </div>
   );
   const column = (title: string, icon: React.ReactNode, items: React.ReactNode[], empty: string) => (
@@ -163,7 +165,7 @@ function Diagram({ ingresses, services, workloads, edges, podsOf, onPod }: { ing
           const workloadsLinked = edges.some((edge) => edge.from === id);
           const external = !service.spec?.selector;
           return card(id, <>
-            <div className="flex items-center gap-1.5"><span className="min-w-0 truncate font-medium">{meta(service).name}</span><Badge variant="secondary" className="ml-auto shrink-0 text-[10px]">{service.spec?.type || "ClusterIP"}</Badge></div>
+            <div className="flex items-center gap-1.5"><span className="min-w-0 truncate font-medium">{meta(service).name}</span><Badge variant="secondary" className="ml-auto shrink-0 text-micro">{service.spec?.type || "ClusterIP"}</Badge></div>
             <p className="truncate text-muted-foreground">{ports || localize("无端口", "no ports")}</p>
             <p className="truncate text-muted-foreground md:hidden">→ {target(id).join(", ") || "—"}</p>
           </>, workloadsLinked || external ? undefined : localize("选择器没有匹配任何负载，访问会失败", "Its selector matches no workload; requests fail"));
@@ -173,13 +175,13 @@ function Diagram({ ingresses, services, workloads, edges, podsOf, onPod }: { ing
           const status = workloadStatus(workload);
           const pods = podsOf.get(id) || [];
           return card(id, <>
-            <div className="flex items-center gap-1.5"><span className="min-w-0 truncate font-medium">{meta(workload).name}</span><span className="shrink-0 text-[10px] text-muted-foreground">{workload.kind}</span><Badge variant={status.tone} className="ml-auto shrink-0">{status.text}</Badge></div>
+            <div className="flex items-center gap-1.5"><span className="min-w-0 truncate font-medium">{meta(workload).name}</span><span className="shrink-0 text-micro text-muted-foreground">{workload.kind}</span><Badge variant={status.tone} className="ml-auto shrink-0">{status.text}</Badge></div>
             <div className="mt-1.5 flex flex-wrap gap-1">
               {pods.map((item) => {
                 const podState = podStatus(item);
-                return <button key={meta(item).uid || meta(item).name} type="button" onClick={(event) => { event.stopPropagation(); onPod(item); }} title={`${meta(item).name} · ${podState.text}`} aria-label={`${meta(item).name} ${podState.text}`} className={cn("h-5 w-5 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", tile[podState.tone])} />;
+                return <PlainButton key={meta(item).uid || meta(item).name} type="button" onClick={(event) => { event.stopPropagation(); onPod(item); }} title={`${meta(item).name} · ${podState.text}`} aria-label={`${meta(item).name} ${podState.text}`} className={cn("h-5 w-5 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", tile[podState.tone])} />;
               })}
-              {pods.length === 0 && <span className="text-[11px] text-muted-foreground">{localize("没有 Pod", "No pods")}</span>}
+              {pods.length === 0 && <span className="text-micro text-muted-foreground">{localize("没有 Pod", "No pods")}</span>}
             </div>
           </>, linked(id) || workload.kind === "DaemonSet" ? undefined : localize("没有服务指向它，集群内外都访问不到（后台任务可以忽略）", "No Service points to it, so nothing can reach it (fine for background jobs)"));
         }), localize("没有负载", "No workloads"))}

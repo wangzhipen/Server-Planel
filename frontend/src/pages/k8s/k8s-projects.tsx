@@ -16,6 +16,9 @@ import { cn } from "@/lib/utils";
 import { ChangeReview, type ApplyResult, type Plan } from "./k8s-change";
 import { useSession } from "./k8s-data";
 import { bytes, cores, formatBytes, formatCores, type K8sCluster } from "./k8s-format";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 
 type Quota = { cpu: string; memory: string; pods: string; storage: string };
 type Defaults = { cpuRequest: string; memoryRequest: string; cpuLimit: string; memoryLimit: string };
@@ -113,7 +116,7 @@ function ProjectDialog({ cluster, project, onClose, onSaved }: { cluster: K8sClu
       }}
       onClose={() => setReview(false)} onApplied={() => { onSaved(); window.setTimeout(onClose, 1200); }} />
   );
-  const input = (value: string, onChange: (value: string) => void, placeholder: string) => <input className={field} value={value} placeholder={placeholder} onChange={(event) => onChange(event.target.value.trim())} />;
+  const input = (value: string, onChange: (value: string) => void, placeholder: string) => <Input className={`w-auto ${field}`} value={value} placeholder={placeholder} onChange={(event) => onChange(event.target.value.trim())} />;
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-2xl [&>*]:min-w-0">
@@ -122,7 +125,7 @@ function ProjectDialog({ cluster, project, onClose, onSaved }: { cluster: K8sClu
           <DialogDescription>{localize("留空表示不限制。容器没写资源限制时使用默认值，这样配额才能统计；只填上限时，预留默认取上限的 1/10。", "Empty means unlimited. Defaults apply to containers without their own limits, so the quota can count them; with only a limit, the request defaults to a tenth of it.")}</DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-4 text-sm">
-          <label className="block space-y-1"><span className="font-medium">{localize("名称", "Name")}</span><input className={field} value={name} disabled={Boolean(project)} onChange={(event) => setName(event.target.value.toLowerCase())} placeholder="dev" /></label>
+          <label className="block space-y-1"><span className="font-medium">{localize("名称", "Name")}</span><Input className={`w-auto ${field}`} value={name} disabled={Boolean(project)} onChange={(event) => setName(event.target.value.toLowerCase())} placeholder="dev" /></label>
           <section className="space-y-2">
             <p className="font-medium">{localize("资源上限（整个项目）", "Quota (whole project)")}</p>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -146,13 +149,13 @@ function ProjectDialog({ cluster, project, onClose, onSaved }: { cluster: K8sClu
             {members.map((member, index) => (
               <div key={member.username} className="flex items-center gap-2">
                 <span className="min-w-0 flex-1 truncate">{member.username}</span>
-                <select className={cn(field, "w-36")} value={member.role} onChange={(event) => setMembers(members.map((item, i) => i === index ? { ...item, role: event.target.value as Member["role"], secrets: event.target.value === "operator" && item.secrets } : item))}>
+                <Select className={`w-auto ${cn(field, "w-36")}`} value={member.role} onChange={(event) => setMembers(members.map((item, i) => i === index ? { ...item, role: event.target.value as Member["role"], secrets: event.target.value === "operator" && item.secrets } : item))}>
                   <option value="operator">{localize("运维（可修改）", "Operator")}</option>
                   <option value="viewer">{localize("查看（只读）", "Viewer")}</option>
-                </select>
+                </Select>
                 {member.role === "operator" && (
                   <label className="flex shrink-0 items-center gap-1 text-xs" title={localize("可以逐个显示本项目密钥的原值（记入审计）", "May reveal this project's secret values one at a time (audited)")}>
-                    <input type="checkbox" checked={Boolean(member.secrets)} onChange={(event) => setMembers(members.map((item, i) => i === index ? { ...item, secrets: event.target.checked } : item))} />
+                    <Checkbox checked={Boolean(member.secrets)} onChange={(event) => setMembers(members.map((item, i) => i === index ? { ...item, secrets: event.target.checked } : item))} />
                     {localize("可看密钥", "Secrets")}
                   </label>
                 )}
@@ -160,10 +163,10 @@ function ProjectDialog({ cluster, project, onClose, onSaved }: { cluster: K8sClu
               </div>
             ))}
             {candidates.length > 0 && (
-              <select className={field} value="" onChange={(event) => event.target.value && setMembers([...members, { username: event.target.value, role: "operator" }])}>
+              <Select className={`w-auto ${field}`} value="" onChange={(event) => event.target.value && setMembers([...members, { username: event.target.value, role: "operator" }])}>
                 <option value="">{localize("添加面板用户…", "Add a panel user…")}</option>
                 {candidates.map((user) => <option key={user.id} value={user.username}>{user.username}{user.displayName ? ` · ${user.displayName}` : ""}（{user.role === "readonly" ? localize("只读用户", "read-only") : localize("运维成员", "member")}）</option>)}
-              </select>
+              </Select>
             )}
             <p className="text-xs text-muted-foreground">{localize("面板的只读用户即使设为运维，集群里也只能查看（面板策略层先拦下修改）。", "Read-only panel users stay read-only here even as operators (the panel policy blocks changes first).")}</p>
           </section>
@@ -204,7 +207,7 @@ function DeleteProject({ cluster, project, onClose, onDeleted }: { cluster: K8sC
           <DialogDescription>{localize("项目里的所有负载、配置、密钥和存储申请都会被删除；回收策略为 Delete 的存储数据也会一起删除，无法恢复。", "Every workload, config, secret and claim in it is deleted; volumes reclaimed with Delete lose their data. This cannot be undone.")}</DialogDescription>
         </DialogHeader>
         <DialogBody>
-          <label className="block space-y-1 text-sm"><span>{localize("输入项目名确认", "Type the project name to confirm")}</span><input className={field} value={confirmName} onChange={(event) => setConfirmName(event.target.value)} /></label>
+          <label className="block space-y-1 text-sm"><span>{localize("输入项目名确认", "Type the project name to confirm")}</span><Input className={`w-auto ${field}`} value={confirmName} onChange={(event) => setConfirmName(event.target.value)} /></label>
         </DialogBody>
         <DialogFooter>
           <Button variant="outline" onClick={onClose} disabled={busy}>{localize("取消", "Cancel")}</Button>

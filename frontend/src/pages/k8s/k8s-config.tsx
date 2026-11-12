@@ -14,6 +14,10 @@ import { ChangeReview, type ApplyResult, type Plan } from "./k8s-change";
 import { meta, sortObjects, type K8sCluster, type K8sObject } from "./k8s-format";
 import { useK8sLive, useSession } from "./k8s-data";
 import { SYSTEM_NAMESPACES } from "./k8s-unlock";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
 
 const field = "h-9 w-full rounded-md border bg-background px-2.5 text-sm outline-none focus:ring-2 focus:ring-ring";
 
@@ -88,22 +92,22 @@ export function ConfigEditor({ cluster, kind, object, namespace: initialNamespac
         </DialogHeader>
         <DialogBody className="space-y-3 text-sm">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <label className="block space-y-1"><span className="font-medium">{localize("名称", "Name")}</span><input className={field} value={name} disabled={Boolean(object)} onChange={(event) => setName(event.target.value.toLowerCase())} /></label>
+            <label className="block space-y-1"><span className="font-medium">{localize("名称", "Name")}</span><Input className={`w-auto ${field}`} value={name} disabled={Boolean(object)} onChange={(event) => setName(event.target.value.toLowerCase())} /></label>
             {!object && (
               <label className="block space-y-1"><span className="font-medium">{localize("命名空间", "Namespace")}</span>
-                <select className={field} value={namespace} onChange={(event) => setNamespace(event.target.value)}>
+                <Select className={`w-auto ${field}`} value={namespace} onChange={(event) => setNamespace(event.target.value)}>
                   {[...sortObjects(namespaces.items)].sort((a, b) => Number(SYSTEM_NAMESPACES.has(meta(a).name || "")) - Number(SYSTEM_NAMESPACES.has(meta(b).name || ""))).map((item) => <option key={meta(item).name} value={meta(item).name}>{meta(item).name}{SYSTEM_NAMESPACES.has(meta(item).name || "") ? localize("（系统）", " (system)") : ""}</option>)}
                   {!namespaces.items.some((item) => meta(item).name === namespace) && <option value={namespace}>{namespace}</option>}
-                </select>
+                </Select>
               </label>
             )}
             {secret && !object && (
               <label className="block space-y-1"><span className="font-medium">{localize("类型", "Type")}</span>
-                <select className={field} value={type} onChange={(event) => setType(event.target.value)}>
+                <Select className={`w-auto ${field}`} value={type} onChange={(event) => setType(event.target.value)}>
                   <option value="Opaque">{localize("普通（Opaque）", "Opaque")}</option>
                   <option value="kubernetes.io/tls">{localize("证书（TLS）", "TLS")}</option>
                   <option value="kubernetes.io/dockerconfigjson">{localize("镜像仓库凭据", "Registry credentials")}</option>
-                </select>
+                </Select>
               </label>
             )}
           </div>
@@ -111,16 +115,16 @@ export function ConfigEditor({ cluster, kind, object, namespace: initialNamespac
             {rows.map((row, index) => (
               <div key={index} className={cn("space-y-1.5 rounded-lg border p-2", row.removed && "opacity-50")}>
                 <div className="flex gap-2">
-                  <input className={cn(field, "font-mono")} value={row.key} disabled={!row.isNew} onChange={(event) => update(index, { key: event.target.value })} placeholder="KEY" />
+                  <Input className={`w-auto ${cn(field, "font-mono")}`} value={row.key} disabled={!row.isNew} onChange={(event) => update(index, { key: event.target.value })} placeholder="KEY" />
                   {secret && !row.known && !row.isNew && canReveal && <Button size="sm" variant="ghost" onClick={() => reveal(index)} aria-label={localize("显示原值", "Reveal")}><Eye className="h-4 w-4" /></Button>}
                   <Button size="sm" variant="ghost" onClick={() => row.isNew ? setRows(rows.filter((_, i) => i !== index)) : update(index, { removed: !row.removed })} aria-label={row.removed ? localize("撤销删除", "Undo") : localize("删除", "Delete")}>{row.removed ? <Undo2 className="h-4 w-4" /> : <Trash2 className="h-4 w-4" />}</Button>
                 </div>
                 {!row.removed && (row.multiline
                   ? <Textarea rows={5} className="font-mono text-xs" value={row.value} placeholder={secret && !row.known && !row.isNew ? localize("不改动则保持原值", "leave empty to keep the stored value") : ""} onChange={(event) => update(index, { value: event.target.value, changed: event.target.value !== row.original || row.isNew })} />
                   : <div className="flex gap-2">
-                      <input className={cn(field, "font-mono")} type={secret && !row.shown ? "password" : "text"} autoComplete="off" value={row.value} placeholder={secret && !row.known && !row.isNew ? localize("不改动则保持原值", "leave empty to keep the stored value") : ""} onChange={(event) => update(index, { value: event.target.value, changed: secret && !row.known ? event.target.value !== "" : event.target.value !== row.original })} />
-                      {secret && row.known && <button type="button" className="shrink-0 text-xs text-primary" onClick={() => update(index, { shown: !row.shown })}>{row.shown ? localize("隐藏", "Hide") : localize("显示", "Show")}</button>}
-                      <button type="button" className="shrink-0 text-xs text-primary" onClick={() => update(index, { multiline: true })}>{localize("多行", "Multiline")}</button>
+                      <Input className={`w-auto ${cn(field, "font-mono")}`} type={secret && !row.shown ? "password" : "text"} autoComplete="off" value={row.value} placeholder={secret && !row.known && !row.isNew ? localize("不改动则保持原值", "leave empty to keep the stored value") : ""} onChange={(event) => update(index, { value: event.target.value, changed: secret && !row.known ? event.target.value !== "" : event.target.value !== row.original })} />
+                      {secret && row.known && <PlainButton type="button" className="shrink-0 text-xs text-primary" onClick={() => update(index, { shown: !row.shown })}>{row.shown ? localize("隐藏", "Hide") : localize("显示", "Show")}</PlainButton>}
+                      <PlainButton type="button" className="shrink-0 text-xs text-primary" onClick={() => update(index, { multiline: true })}>{localize("多行", "Multiline")}</PlainButton>
                     </div>)}
               </div>
             ))}
@@ -129,7 +133,7 @@ export function ConfigEditor({ cluster, kind, object, namespace: initialNamespac
           {object && (
             <div className="space-y-1 rounded-md bg-muted px-3 py-2 text-xs">
               <p>{users.data?.length ? localize("使用它的负载：{list}", "Used by: {list}", { list: users.data.map((item) => `${item.kind}/${item.name}`).join(", ") }) : localize("没有负载在使用它", "No workload uses it")}</p>
-              {users.data?.length ? <label className="flex items-center gap-2"><input type="checkbox" checked={redeploy} onChange={(event) => setRedeploy(event.target.checked)} />{localize("保存后让这些负载滚动重启，读取新值", "Restart them after saving to read the new values")}</label> : null}
+              {users.data?.length ? <label className="flex items-center gap-2"><Checkbox checked={redeploy} onChange={(event) => setRedeploy(event.target.checked)} />{localize("保存后让这些负载滚动重启，读取新值", "Restart them after saving to read the new values")}</label> : null}
             </div>
           )}
         </DialogBody>

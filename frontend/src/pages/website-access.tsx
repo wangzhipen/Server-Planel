@@ -8,6 +8,9 @@ import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
 import { formatBytes } from "@/lib/formatters";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 
 /** The access rules of a site, as the website list reports them. */
 export type SiteAccess = { authUser?: string; allow?: string[]; rateLimit?: number };
@@ -70,19 +73,19 @@ export function WebsiteAccessDialog({ hostId, domain, access, onClose, onSaved }
             <label className="block space-y-1.5">
               <span className="font-medium">{tx("IP 白名单", "IP allowlist")}</span>
               <span className="block text-xs text-muted-foreground">{tx("每行一个 IP 或网段（如 203.0.113.7、10.0.0.0/8）。留空表示不限制来源。", "One address or network per line (e.g. 203.0.113.7, 10.0.0.0/8). Empty means anyone.")}</span>
-              <textarea value={allowText} onChange={(event) => setAllowText(event.target.value)} rows={4} className="w-full rounded-lg border bg-background px-3 py-2 font-mono text-xs" />
+              <Textarea value={allowText} onChange={(event) => setAllowText(event.target.value)} rows={4} className="w-full rounded-lg border bg-background px-3 py-2 font-mono text-xs" />
             </label>
             <div className="space-y-2">
-              <label className="flex items-center gap-2 font-medium"><input type="checkbox" checked={authOn} onChange={(event) => setAuthOn(event.target.checked)} />{tx("密码保护（Basic Auth）", "Password protection (Basic Auth)")}</label>
+              <label className="flex items-center gap-2 font-medium"><Checkbox checked={authOn} onChange={(event) => setAuthOn(event.target.checked)} />{tx("密码保护（Basic Auth）", "Password protection (Basic Auth)")}</label>
               {authOn && <div className="grid gap-2 sm:grid-cols-2">
-                <input value={authUser} onChange={(event) => setAuthUser(event.target.value.trim())} placeholder={tx("用户名", "User name")} aria-label={tx("用户名", "User name")} className={field} />
-                <input type="password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder={access.authUser ? tx("留空则保留原密码", "Leave empty to keep it") : tx("密码", "Password")} aria-label={tx("密码", "Password")} className={field} />
+                <Input value={authUser} onChange={(event) => setAuthUser(event.target.value.trim())} placeholder={tx("用户名", "User name")} aria-label={tx("用户名", "User name")} className={`w-auto ${field}`} />
+                <Input type="password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder={access.authUser ? tx("留空则保留原密码", "Leave empty to keep it") : tx("密码", "Password")} aria-label={tx("密码", "Password")} className={`w-auto ${field}`} />
               </div>}
               {authOn && <p className="text-xs text-muted-foreground">{tx("密码在面板里加密成哈希后才写到服务器。没有 HTTPS 时浏览器会明文发送密码，建议先开启 HTTPS。", "The panel stores only a hash on the server. Without HTTPS the browser sends the password in clear, so turn HTTPS on first.")}</p>}
             </div>
             <label className="block space-y-1.5">
               <span className="font-medium">{tx("限流（每个 IP 每秒请求数）", "Rate limit (requests per second per address)")}</span>
-              <input type="number" min={1} max={10000} value={rate} onChange={(event) => setRate(event.target.value)} placeholder={tx("不限", "No limit")} className={`${field} w-40`} />
+              <Input type="number" min={1} max={10000} value={rate} onChange={(event) => setRate(event.target.value)} placeholder={tx("不限", "No limit")} className={`${field} w-40`} />
               <span className="block text-xs text-muted-foreground">{tx("允许短时突发到两倍，超出返回 429。", "Short bursts up to twice the rate pass; beyond that the answer is 429.")}</span>
             </label>
             {problem && <p className="text-xs text-destructive">{problem}</p>}

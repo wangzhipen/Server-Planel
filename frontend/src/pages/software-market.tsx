@@ -18,6 +18,9 @@ import { AppAvatar } from "@/pages/market-avatar";
 import { MarketInstallDialog } from "@/pages/market-install-dialog";
 import { MarketTaskView } from "@/pages/market-task-view";
 import { appUrl, inScope, kindLabel, statusText, statusVariant, type AppCheck, type Category, type Check, type Installed, type MarketApp, type MarketScope, type TaskRow } from "@/pages/market-types";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
 
 export { appInitials, appTone } from "@/pages/market-avatar";
 export { groupTaskSteps, MarketTaskView, parseResults, type TaskStep } from "@/pages/market-task-view";
@@ -110,17 +113,17 @@ export function SoftwareMarket({ hostId, ready, isAdmin, scope = "all" }: { host
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative min-w-[200px] flex-1">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={searchHint} aria-label={tx("搜索", "Search")} className="h-10 w-full rounded-lg border bg-background pl-9 pr-3 text-sm outline-none focus:ring-2 focus:ring-ring" />
+              <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={searchHint} aria-label={tx("搜索", "Search")} className="h-10 w-full rounded-lg border bg-background pl-9 pr-3 text-sm outline-none focus:ring-2 focus:ring-ring" />
             </div>
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={onlyInstallable} onChange={(event) => setOnlyInstallable(event.target.checked)} />{tx("隐藏不满足条件的", "Hide blocked")}</label>
+            <label className="flex items-center gap-2 text-sm"><Checkbox checked={onlyInstallable} onChange={(event) => setOnlyInstallable(event.target.checked)} />{tx("隐藏不满足条件的", "Hide blocked")}</label>
           </div>
           {categories.length > 1 && <div className="no-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 sm:flex-wrap" role="tablist" aria-label={tx("分类", "Categories")}>
             {[{ id: "all", zh: "全部", en: "All" }, ...categories].map((item) => {
               const Icon = icons[item.id] || Package;
               const active = category === item.id;
-              return <button key={item.id} type="button" role="tab" aria-selected={active} onClick={() => setCategory(item.id)} className={cn("inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs transition-colors", active ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-muted")}>
-                {item.id !== "all" && <Icon className="h-3.5 w-3.5" />}{en ? item.en : item.zh}<span className={cn("text-[10px]", active ? "opacity-80" : "text-muted-foreground")}>{item.id === "all" ? apps.length : counts.get(item.id) || 0}</span>
-              </button>;
+              return <PlainButton key={item.id} type="button" role="tab" aria-selected={active} onClick={() => setCategory(item.id)} className={cn("inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs transition-colors", active ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-muted")}>
+                {item.id !== "all" && <Icon className="h-3.5 w-3.5" />}{en ? item.en : item.zh}<span className={cn("text-micro", active ? "opacity-80" : "text-muted-foreground")}>{item.id === "all" ? apps.length : counts.get(item.id) || 0}</span>
+              </PlainButton>;
             })}
           </div>}
           {catalog.error && <p role="alert" className="text-sm text-destructive">{errorMessage(catalog.error, t)}</p>}
@@ -144,12 +147,12 @@ export function SoftwareMarket({ hostId, ready, isAdmin, scope = "all" }: { host
             {marketTasks.map((item) => {
               const id = String(item.id);
               const app = allApps.find((entry) => `market:${entry.id}` === item.softwareId);
-              return <button key={id} type="button" onClick={() => setWatchTask(id)} className={cn("flex w-full items-center gap-3 px-4 py-3 text-left text-sm hover:bg-muted/50", watchTask === id && "bg-muted/60")}>
+              return <PlainButton key={id} type="button" onClick={() => setWatchTask(id)} className={cn("flex w-full items-center gap-3 px-4 py-3 text-left text-sm hover:bg-muted/50", watchTask === id && "bg-muted/60")}>
                 <AppAvatar id={String(item.softwareId).slice(7)} name={app?.name || String(item.softwareId).slice(7)} small />
                 <span className="min-w-0 flex-1"><span className="font-medium">{app?.name || String(item.softwareId).slice(7)} {String(item.version)}</span><span className="block truncate text-xs text-muted-foreground">{String(item.message || item.errorMessage || item.phase || "")}</span></span>
                 <Badge variant={item.status === "success" ? "success" : item.status === "failed" ? "danger" : item.status === "running" ? "default" : "secondary"}>{item.operation === "uninstall" ? tx("卸载", "Uninstall") : tx("安装", "Install")} · {statusLabel(String(item.status), t)}</Badge>
                 <span className="hidden text-xs text-muted-foreground sm:block">{formatTimestamp(item.createdAt)}</span>
-              </button>;
+              </PlainButton>;
             })}
             {!marketTasks.length && <p className="p-6 text-center text-sm text-muted-foreground">{tx("还没有安装任务", "No jobs yet")}</p>}
           </CardContent></Card>
@@ -209,27 +212,27 @@ function AppCard({ app, apps, check, checking, onOpen }: { app: MarketApp; apps:
   const text = status ? statusText(status) : checking ? tx("检测中", "Checking") : "";
   const blockedReason = status === "blocked" ? check?.lines.flatMap((line) => line.reasons).find((reason) => reason.level === "block") : undefined;
   return (
-    <button type="button" onClick={onOpen} className="group flex h-full flex-col gap-3 rounded-xl border bg-card p-4 text-left transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-elev2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+    <PlainButton type="button" onClick={onOpen} className="group flex h-full flex-col gap-3 rounded-xl border bg-card p-4 text-left transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-elev2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
       <div className="flex items-start gap-3">
         <AppAvatar id={app.id} name={app.name} />
         <div className="min-w-0 flex-1">
           <p className="truncate font-semibold">{app.name}</p>
-          <p className="truncate text-[11px] text-muted-foreground">{kindLabel(app.kind)}{app.kind === "compose" ? ` · ${app.lines[0]?.id}` : app.kind !== "package" && app.kind !== "stack" ? ` · ${tx("{n} 个版本", "{n} versions", { n: lines.length })}` : ""}</p>
+          <p className="truncate text-micro text-muted-foreground">{kindLabel(app.kind)}{app.kind === "compose" ? ` · ${app.lines[0]?.id}` : app.kind !== "package" && app.kind !== "stack" ? ` · ${tx("{n} 个版本", "{n} versions", { n: lines.length })}` : ""}</p>
         </div>
         {check?.installed?.length ? <Badge variant="success" title={check.installed.join(", ")}><CheckCircle2 className="h-3 w-3" />{tx("已装", "Installed")}</Badge> : null}
       </div>
       <p className="line-clamp-2 min-h-[2.5rem] text-xs text-muted-foreground">{language === "en-US" ? app.summaryEn : app.summary}</p>
-      {app.components?.length ? <div className="flex flex-wrap gap-1">{app.components.map((item) => <span key={item.app} className="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium">{apps.find((entry) => entry.id === item.app)?.name || item.app} {item.line}</span>)}</div> : null}
-      {blockedReason && <p className="line-clamp-1 text-[11px] text-destructive/90" title={language === "en-US" ? blockedReason.en : blockedReason.zh}>{language === "en-US" ? blockedReason.en : blockedReason.zh}</p>}
+      {app.components?.length ? <div className="flex flex-wrap gap-1">{app.components.map((item) => <span key={item.app} className="rounded-md bg-muted px-1.5 py-0.5 text-micro font-medium">{apps.find((entry) => entry.id === item.app)?.name || item.app} {item.line}</span>)}</div> : null}
+      {blockedReason && <p className="line-clamp-1 text-micro text-destructive/90" title={language === "en-US" ? blockedReason.en : blockedReason.zh}>{language === "en-US" ? blockedReason.en : blockedReason.zh}</p>}
       <div className="mt-auto flex flex-wrap items-center gap-1">
         {app.kind !== "package" && app.kind !== "compose" && app.kind !== "stack" && lines.slice(-4).map((line) => {
           const lineStatus = check?.lines.find((item) => item.line === line.id)?.status;
-          return <span key={line.id} className={cn("rounded-md border px-1.5 py-0.5 text-[10px] font-medium", lineStatus === "ok" ? "border-success/30 text-success" : lineStatus === "warn" || lineStatus === "deps" ? "border-warning/40 text-warning" : lineStatus === "blocked" ? "border-destructive/30 text-destructive/80 line-through decoration-1" : "text-muted-foreground")}>{line.label && !/[一-鿿]/.test(line.label) ? line.label : line.id}</span>;
+          return <span key={line.id} className={cn("rounded-md border px-1.5 py-0.5 text-micro font-medium", lineStatus === "ok" ? "border-success/30 text-success" : lineStatus === "warn" || lineStatus === "deps" ? "border-warning/40 text-warning" : lineStatus === "blocked" ? "border-destructive/30 text-destructive/80 line-through decoration-1" : "text-muted-foreground")}>{line.label && !/[一-鿿]/.test(line.label) ? line.label : line.id}</span>;
         })}
-        {app.kind === "compose" && app.ports?.length ? <span className="rounded-md border px-1.5 py-0.5 text-[10px] text-muted-foreground">{tx("端口 {p}", "port {p}", { p: app.ports[0] })}</span> : null}
+        {app.kind === "compose" && app.ports?.length ? <span className="rounded-md border px-1.5 py-0.5 text-micro text-muted-foreground">{tx("端口 {p}", "port {p}", { p: app.ports[0] })}</span> : null}
         {text && <Badge className="ml-auto" variant={statusVariant(status)}>{text}</Badge>}
       </div>
-    </button>
+    </PlainButton>
   );
 }
 

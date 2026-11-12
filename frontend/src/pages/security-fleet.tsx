@@ -13,6 +13,9 @@ import { formatTimestamp } from "@/lib/formatters";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { cn } from "@/lib/utils";
+import { Checkbox } from "@/components/ui/checkbox";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -193,20 +196,20 @@ export function FleetPanel({ postures, onOpenHost, onChanged }: { postures: Host
         </CardHeader>
         <CardContent className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
-            <select className={select} value={stateFilter} onChange={(event) => setStateFilter(event.target.value)} aria-label={tx("状态", "State")}>
+            <Select className={`w-auto ${select}`} value={stateFilter} onChange={(event) => setStateFilter(event.target.value)} aria-label={tx("状态", "State")}>
               <option value="">{tx("全部状态", "All states")}</option>{["risk", "warning", "failed", "unreachable", "unchecked", "ok"].map((key) => <option key={key} value={key}>{states.label(key)}</option>)}
-            </select>
-            <select className={select} value={osFilter} onChange={(event) => setOsFilter(event.target.value)} aria-label={tx("系统", "System")}>
+            </Select>
+            <Select className={`w-auto ${select}`} value={osFilter} onChange={(event) => setOsFilter(event.target.value)} aria-label={tx("系统", "System")}>
               <option value="">{tx("全部系统", "All systems")}</option>{systems.map((os) => <option key={os} value={os}>{os}</option>)}
-            </select>
-            {groups.length ? <select className={select} value={groupFilter} onChange={(event) => setGroupFilter(event.target.value)} aria-label={tx("分组", "Group")}>
+            </Select>
+            {groups.length ? <Select className={`w-auto ${select}`} value={groupFilter} onChange={(event) => setGroupFilter(event.target.value)} aria-label={tx("分组", "Group")}>
               <option value="">{tx("全部分组", "All groups")}</option>{groups.map((group) => <option key={group} value={group}>{group}</option>)}
-            </select> : null}
+            </Select> : null}
             <span className="ml-auto flex flex-wrap items-center gap-2">
               <span className="text-sm text-muted-foreground">{tx("已选 {n} 台", "{n} selected", { n: selected.size })}</span>
-              <select className={select} value={action} onChange={(event) => setAction(event.target.value)} aria-label={tx("批量操作", "Batch action")}>
+              <Select className={`w-auto ${select}`} value={action} onChange={(event) => setAction(event.target.value)} aria-label={tx("批量操作", "Batch action")}>
                 {ACTION_GROUPS.map((group) => <optgroup key={group.zh} label={language === "en-US" ? group.en : group.zh}>{group.actions.map((key) => <option key={key} value={key}>{actionLabel(key)}</option>)}</optgroup>)}
-              </select>
+              </Select>
               <Button size="sm" onClick={() => void run()} disabled={!selected.size || busy}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}{tx("执行", "Run")}</Button>
             </span>
           </div>
@@ -214,7 +217,7 @@ export function FleetPanel({ postures, onOpenHost, onChanged }: { postures: Host
             <table className="w-full min-w-[46rem] text-sm">
               <thead className="whitespace-nowrap bg-muted/40 text-left text-xs text-muted-foreground">
                 <tr>
-                  <th className="w-10 px-3 py-2"><input type="checkbox" aria-label={tx("全选", "Select all")} checked={allSelected} onChange={() => setSelected(allSelected ? new Set() : new Set(visible.map((item) => item.hostId)))} /></th>
+                  <th className="w-10 px-3 py-2"><Checkbox aria-label={tx("全选", "Select all")} checked={allSelected} onChange={() => setSelected(allSelected ? new Set() : new Set(visible.map((item) => item.hostId)))} /></th>
                   <th className="px-3 py-2">{tx("主机", "Host")}</th>
                   <th className="px-3 py-2">{tx("状态", "State")}</th>
                   <th className="px-3 py-2">{tx("评分", "Score")}</th>
@@ -228,8 +231,8 @@ export function FleetPanel({ postures, onOpenHost, onChanged }: { postures: Host
                   const last = Object.values(item.lastChecks || {}).sort().pop();
                   return (
                     <tr key={item.hostId} className="hover:bg-muted/30">
-                      <td className="px-3 py-2"><input type="checkbox" aria-label={item.name} checked={selected.has(item.hostId)} onChange={() => toggle(item.hostId)} /></td>
-                      <td className="px-3 py-2"><button type="button" className="font-medium text-primary hover:underline" onClick={() => onOpenHost(item.hostId)}>{item.name || item.hostId}</button><span className="block text-xs text-muted-foreground">{item.os && item.os !== "unknown" ? item.os : tx("系统未知（运行漏洞检查后识别）", "Unknown OS (identified by the vulnerability check)")}{item.group ? ` · ${item.group}` : ""}</span></td>
+                      <td className="px-3 py-2"><Checkbox aria-label={item.name} checked={selected.has(item.hostId)} onChange={() => toggle(item.hostId)} /></td>
+                      <td className="px-3 py-2"><PlainButton type="button" className="font-medium text-primary hover:underline" onClick={() => onOpenHost(item.hostId)}>{item.name || item.hostId}</PlainButton><span className="block text-xs text-muted-foreground">{item.os && item.os !== "unknown" ? item.os : tx("系统未知（运行漏洞检查后识别）", "Unknown OS (identified by the vulnerability check)")}{item.group ? ` · ${item.group}` : ""}</span></td>
                       <td className="px-3 py-2"><Badge variant={states.variant(item.state)}>{states.label(item.state)}</Badge>{item.stateReason ? <span className="block max-w-[14rem] truncate text-xs text-muted-foreground" title={item.stateReason}>{item.stateReason}</span> : null}</td>
                       <td className="px-3 py-2 tabular-nums">{item.score === null || item.score === undefined ? <span className="text-muted-foreground">—</span> : item.score}</td>
                       <td className="px-3 py-2">{item.open ? <span className="text-destructive">{item.open}</span> : 0}</td>

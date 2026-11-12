@@ -19,6 +19,10 @@ import { ChangeReview, type Plan } from "./k8s-change";
 import { useK8sLive } from "./k8s-data";
 import { meta, sortObjects, type K8sCluster, type K8sObject } from "./k8s-format";
 import { SYSTEM_NAMESPACES } from "./k8s-unlock";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
 
 const field = "h-9 w-full rounded-md border bg-background px-2.5 text-sm outline-none focus:ring-2 focus:ring-ring";
 
@@ -167,8 +171,8 @@ export function CreateWorkload({ cluster, namespace, from, mode = "create", node
           <DialogBody>
             <div className="mb-3 flex items-center gap-2">
               <div role="tablist" className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5">
-                <button type="button" role="tab" aria-selected={view === "form"} onClick={() => view === "yaml" ? toForm() : undefined} className={cn("h-8 rounded-md px-3 text-sm", view === "form" ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{localize("表单", "Form")}</button>
-                <button type="button" role="tab" aria-selected={view === "yaml"} onClick={() => view === "form" ? toYaml() : undefined} className={cn("h-8 rounded-md px-3 text-sm", view === "yaml" ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>YAML</button>
+                <PlainButton type="button" role="tab" aria-selected={view === "form"} onClick={() => view === "yaml" ? toForm() : undefined} className={cn("h-8 rounded-md px-3 text-sm", view === "form" ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{localize("表单", "Form")}</PlainButton>
+                <PlainButton type="button" role="tab" aria-selected={view === "yaml"} onClick={() => view === "form" ? toYaml() : undefined} className={cn("h-8 rounded-md px-3 text-sm", view === "yaml" ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>YAML</PlainButton>
               </div>
               {view === "yaml" && <span className="text-xs text-muted-foreground">{localize("可以直接编辑或粘贴多个对象（用 --- 分隔）", "Edit or paste several objects separated by ---")}</span>}
             </div>
@@ -187,37 +191,37 @@ export function CreateWorkload({ cluster, namespace, from, mode = "create", node
                       <Section title={localize("1. 运行方式", "1. How it runs")}>
                         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                           {kinds.map((item) => (
-                            <button key={item.kind} type="button" onClick={() => set({ kind: item.kind })} className={cn("rounded-lg border p-2 text-left", form.kind === item.kind ? "border-primary bg-primary/5" : "hover:bg-muted/50")}>
+                            <PlainButton key={item.kind} type="button" onClick={() => set({ kind: item.kind })} className={cn("rounded-lg border p-2 text-left", form.kind === item.kind ? "border-primary bg-primary/5" : "hover:bg-muted/50")}>
                               <span className="block text-sm font-medium">{localize(item.zh, item.en)}</span>
-                              <span className="block text-[11px] leading-4 text-muted-foreground">{localize(item.hint[0], item.hint[1])}</span>
-                            </button>
+                              <span className="block text-micro leading-4 text-muted-foreground">{localize(item.hint[0], item.hint[1])}</span>
+                            </PlainButton>
                           ))}
                         </div>
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                          <Label text={localize("名称", "Name")} hint={localize("小写字母、数字和 -", "lowercase letters, digits and -")}><input className={field} value={form.name} onChange={(event) => set({ name: event.target.value.toLowerCase() })} placeholder="my-app" /></Label>
+                          <Label text={localize("名称", "Name")} hint={localize("小写字母、数字和 -", "lowercase letters, digits and -")}><Input className={`w-auto ${field}`} value={form.name} onChange={(event) => set({ name: event.target.value.toLowerCase() })} placeholder="my-app" /></Label>
                           <Label text={localize("命名空间", "Namespace")}>
-                            <select className={field} value={form.namespace} onChange={(event) => set({ namespace: event.target.value })}>
+                            <Select className={`w-auto ${field}`} value={form.namespace} onChange={(event) => set({ namespace: event.target.value })}>
                               {/* System namespaces last, marked: apps rarely belong there. */}
                               {[...sortObjects(namespaces.items)].sort((a, b) => Number(SYSTEM_NAMESPACES.has(meta(a).name || "")) - Number(SYSTEM_NAMESPACES.has(meta(b).name || ""))).map((item) => <option key={meta(item).name} value={meta(item).name}>{meta(item).name}{SYSTEM_NAMESPACES.has(meta(item).name || "") ? localize("（系统）", " (system)") : ""}</option>)}
                               {!namespaces.items.some((item) => meta(item).name === form.namespace) && <option value={form.namespace}>{form.namespace}</option>}
-                            </select>
+                            </Select>
                           </Label>
                         </div>
                         {form.kind === "CronJob" && <>
                           <Label text={localize("执行计划（cron）", "Schedule (cron)")} hint={localize("分 时 日 月 周；按集群时区（通常是 UTC，比北京时间晚 8 小时）", "minute hour day month weekday, in the cluster time zone (usually UTC)")}>
                             <div className="space-y-1.5">
-                              <input className={field} value={form.schedule} onChange={(event) => set({ schedule: event.target.value })} />
+                              <Input className={`w-auto ${field}`} value={form.schedule} onChange={(event) => set({ schedule: event.target.value })} />
                               <div className="flex flex-wrap gap-1">
                                 {CRON_PRESETS.map((preset) => <Button key={preset.value} type="button" size="sm" variant={form.schedule.trim() === preset.value ? "default" : "outline"} className="h-7 text-xs" onClick={() => set({ schedule: preset.value })}>{localize(preset.zh, preset.en)}</Button>)}
                               </div>
                             </div>
                           </Label>
                           <Label text={localize("上一次还没跑完时", "If the last run is still going")}>
-                            <select className={field} value={form.concurrency || "Forbid"} onChange={(event) => set({ concurrency: event.target.value as "Allow" | "Forbid" | "Replace" })}>
+                            <Select className={`w-auto ${field}`} value={form.concurrency || "Forbid"} onChange={(event) => set({ concurrency: event.target.value as "Allow" | "Forbid" | "Replace" })}>
                               <option value="Forbid">{localize("跳过这一次（推荐，避免重复执行）", "Skip this run (recommended)")}</option>
                               <option value="Replace">{localize("停掉上一次，开始新的", "Stop the last run and start anew")}</option>
                               <option value="Allow">{localize("同时运行", "Run both")}</option>
-                            </select>
+                            </Select>
                           </Label>
                         </>}
                       </Section>
@@ -234,18 +238,18 @@ export function CreateWorkload({ cluster, namespace, from, mode = "create", node
                         <Section title={localize("3. 副本数", "3. Replicas")}>
                           {autoscalable(form.kind) && (
                             <label className="flex items-center gap-2 text-sm">
-                              <input type="checkbox" checked={form.autoscale.enabled} onChange={(event) => set({ autoscale: { ...form.autoscale, enabled: event.target.checked } })} />
+                              <Checkbox checked={form.autoscale.enabled} onChange={(event) => set({ autoscale: { ...form.autoscale, enabled: event.target.checked } })} />
                               {localize("按 CPU 使用率自动伸缩", "Scale automatically by CPU usage")}
                             </label>
                           )}
                           {form.autoscale.enabled && autoscalable(form.kind) ? (
                             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                              <Label text={localize("最少副本", "Minimum")}><input type="number" min={1} className={field} value={form.autoscale.min} onChange={(event) => set({ autoscale: { ...form.autoscale, min: Math.max(1, Number(event.target.value) || 1) } })} /></Label>
-                              <Label text={localize("最多副本", "Maximum")}><input type="number" min={1} className={field} value={form.autoscale.max} onChange={(event) => set({ autoscale: { ...form.autoscale, max: Math.max(1, Number(event.target.value) || 1) } })} /></Label>
-                              <Label text={localize("目标 CPU 使用率 %", "Target CPU %")} hint={localize("按容器的 CPU 预留计算，需要填写 CPU 预留", "of the CPU request; set a CPU request")}><input type="number" min={1} max={100} className={field} value={form.autoscale.cpu} onChange={(event) => set({ autoscale: { ...form.autoscale, cpu: Math.min(100, Math.max(1, Number(event.target.value) || 80)) } })} /></Label>
+                              <Label text={localize("最少副本", "Minimum")}><Input type="number" min={1} className={`w-auto ${field}`} value={form.autoscale.min} onChange={(event) => set({ autoscale: { ...form.autoscale, min: Math.max(1, Number(event.target.value) || 1) } })} /></Label>
+                              <Label text={localize("最多副本", "Maximum")}><Input type="number" min={1} className={`w-auto ${field}`} value={form.autoscale.max} onChange={(event) => set({ autoscale: { ...form.autoscale, max: Math.max(1, Number(event.target.value) || 1) } })} /></Label>
+                              <Label text={localize("目标 CPU 使用率 %", "Target CPU %")} hint={localize("按容器的 CPU 预留计算，需要填写 CPU 预留", "of the CPU request; set a CPU request")}><Input type="number" min={1} max={100} className={`w-auto ${field}`} value={form.autoscale.cpu} onChange={(event) => set({ autoscale: { ...form.autoscale, cpu: Math.min(100, Math.max(1, Number(event.target.value) || 80)) } })} /></Label>
                             </div>
                           ) : (
-                            <input type="number" min={0} max={1000} className={cn(field, "w-32")} value={form.replicas} onChange={(event) => set({ replicas: Math.max(0, Number(event.target.value) || 0) })} />
+                            <Input type="number" min={0} max={1000} className={`w-auto ${cn(field, "w-32")}`} value={form.replicas} onChange={(event) => set({ replicas: Math.max(0, Number(event.target.value) || 0) })} />
                           )}
                           {form.autoscale.enabled && autoscalable(form.kind) && form.containers.some((container) => !container.cpuRequest) && <p className="text-xs text-warning">{localize("有容器没有填 CPU 预留，自动伸缩算不出使用率。", "A container has no CPU request; the autoscaler cannot compute usage.")}</p>}
                         </Section>
@@ -263,18 +267,18 @@ export function CreateWorkload({ cluster, namespace, from, mode = "create", node
                         <Section title={localize("5. 访问方式", "5. Access")}>
                           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                             <Label text={localize("方式", "Type")}>
-                              <select className={field} value={form.access.type} onChange={(event) => set({ access: { ...form.access, type: event.target.value as AppForm["access"]["type"] } })}>
+                              <Select className={`w-auto ${field}`} value={form.access.type} onChange={(event) => set({ access: { ...form.access, type: event.target.value as AppForm["access"]["type"] } })}>
                                 <option value="none">{localize("不对外提供", "None")}</option>
                                 <option value="ClusterIP">{localize("集群内访问", "Inside the cluster")}</option>
                                 <option value="NodePort">{localize("节点端口", "Node port")}</option>
                                 <option value="Ingress">{localize("域名（Ingress）", "Domain (Ingress)")}</option>
-                              </select>
+                              </Select>
                             </Label>
-                            {form.access.type !== "none" && <Label text={localize("服务端口", "Service port")}><input type="number" className={field} value={form.access.port} onChange={(event) => set({ access: { ...form.access, port: Number(event.target.value) || 80 } })} /></Label>}
-                            {form.access.type === "NodePort" && <Label text={localize("节点端口（可选）", "Node port (optional)")} hint="30000–32767"><input type="number" className={field} value={form.access.nodePort || ""} onChange={(event) => set({ access: { ...form.access, nodePort: Number(event.target.value) || 0 } })} /></Label>}
+                            {form.access.type !== "none" && <Label text={localize("服务端口", "Service port")}><Input type="number" className={`w-auto ${field}`} value={form.access.port} onChange={(event) => set({ access: { ...form.access, port: Number(event.target.value) || 80 } })} /></Label>}
+                            {form.access.type === "NodePort" && <Label text={localize("节点端口（可选）", "Node port (optional)")} hint="30000–32767"><Input type="number" className={`w-auto ${field}`} value={form.access.nodePort || ""} onChange={(event) => set({ access: { ...form.access, nodePort: Number(event.target.value) || 0 } })} /></Label>}
                             {form.access.type === "Ingress" && <>
-                              <Label text={localize("域名", "Host")}><input className={field} value={form.access.host} onChange={(event) => set({ access: { ...form.access, host: event.target.value.trim().toLowerCase() } })} placeholder="app.example.com" /></Label>
-                              <Label text={localize("路径", "Path")}><input className={field} value={form.access.path} onChange={(event) => set({ access: { ...form.access, path: event.target.value } })} /></Label>
+                              <Label text={localize("域名", "Host")}><Input className={`w-auto ${field}`} value={form.access.host} onChange={(event) => set({ access: { ...form.access, host: event.target.value.trim().toLowerCase() } })} placeholder="app.example.com" /></Label>
+                              <Label text={localize("路径", "Path")}><Input className={`w-auto ${field}`} value={form.access.path} onChange={(event) => set({ access: { ...form.access, path: event.target.value } })} /></Label>
                             </>}
                           </div>
                         </Section>
@@ -283,25 +287,25 @@ export function CreateWorkload({ cluster, namespace, from, mode = "create", node
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                           {form.kind === "Deployment" && (
                             <Label text={localize("更新方式", "Update strategy")}>
-                              <select className={field} value={form.strategy} onChange={(event) => set({ strategy: event.target.value as AppForm["strategy"] })}>
+                              <Select className={`w-auto ${field}`} value={form.strategy} onChange={(event) => set({ strategy: event.target.value as AppForm["strategy"] })}>
                                 <option value="auto">{localize("自动选择", "Automatic")}</option>
                                 <option value="RollingUpdate">{localize("滚动更新（不停机）", "Rolling update")}</option>
                                 <option value="Recreate">{localize("先停旧的再起新的", "Recreate")}</option>
-                              </select>
+                              </Select>
                             </Label>
                           )}
                           {(form.kind === "Job" || form.kind === "CronJob" || form.kind === "Pod") && (
                             <Label text={localize("失败后", "On failure")}>
-                              <select className={field} value={form.restartPolicy} onChange={(event) => set({ restartPolicy: event.target.value as AppForm["restartPolicy"] })}>
+                              <Select className={`w-auto ${field}`} value={form.restartPolicy} onChange={(event) => set({ restartPolicy: event.target.value as AppForm["restartPolicy"] })}>
                                 {form.kind === "Pod" && <option value="Always">{localize("总是重启", "Always restart")}</option>}
                                 <option value="OnFailure">{localize("失败时重试", "Retry on failure")}</option>
                                 <option value="Never">{localize("不重试", "Never")}</option>
-                              </select>
+                              </Select>
                             </Label>
                           )}
                           <SchedulingEditor nodes={sortObjects(nodeList.items).map((item) => meta(item).name || "")} value={form} onChange={set} />
                           <Label text={localize("镜像拉取凭据（可选）", "Image pull secret (optional)")} hint={localize("私有仓库时选择或填写凭据名（在“配置 → 镜像仓库凭据”里管理）", "pick or type credentials for a private registry (managed under Config → Registry credentials)")}>
-                            <input className={field} list="k8s-pull-secrets" value={form.imagePullSecret} onChange={(event) => set({ imagePullSecret: event.target.value.trim() })} />
+                            <Input className={`w-auto ${field}`} list="k8s-pull-secrets" value={form.imagePullSecret} onChange={(event) => set({ imagePullSecret: event.target.value.trim() })} />
                             <datalist id="k8s-pull-secrets">{(pullSecrets.data || []).map((item) => <option key={item.name} value={item.name}>{item.servers.join(", ")}</option>)}</datalist>
                           </Label>
                         </div>
@@ -312,7 +316,7 @@ export function CreateWorkload({ cluster, namespace, from, mode = "create", node
                 <div className="hidden min-w-0 lg:block">
                   <div className="sticky top-0 space-y-1">
                     <p className="text-xs text-muted-foreground">{localize("生成的 YAML（切到 YAML 标签可直接编辑）", "Generated YAML (switch to YAML to edit)")}</p>
-                    <pre className="max-h-[62vh] overflow-auto rounded-lg bg-muted/60 p-3 font-mono text-[11px] leading-5">{preview}</pre>
+                    <pre className="max-h-[62vh] overflow-auto rounded-lg bg-muted/60 p-3 font-mono text-micro leading-5">{preview}</pre>
                   </div>
                 </div>
               </div>
@@ -356,18 +360,18 @@ function SchedulingEditor({ nodes, value, onChange }: { nodes: string[]; value: 
   return (
     <div className="space-y-3 sm:col-span-2">
       <Label text={localize("运行在哪个节点", "Node")} hint={localize("一般交给集群自动安排；挂了节点目录的应用可以固定到那个节点", "usually left to the cluster; pin apps that use a node directory")}>
-        <select className={field} value={pinned} onChange={(event) => setSelector(event.target.value, others)}>
+        <Select className={`w-auto ${field}`} value={pinned} onChange={(event) => setSelector(event.target.value, others)}>
           <option value="">{localize("自动安排", "Automatic")}</option>
           {nodes.map((node) => <option key={node} value={node}>{node}</option>)}
           {pinned && !nodes.includes(pinned) && <option value={pinned}>{pinned}</option>}
-        </select>
+        </Select>
       </Label>
       <div className="space-y-1.5">
         <p className="text-sm font-medium">{localize("节点标签要求（可选）", "Node labels (optional)")}</p>
         {others.map((entry, index) => (
           <div key={index} className="flex gap-2">
-            <input className={field} value={entry.key} placeholder="disktype" onChange={(event) => setSelector(pinned, others.map((item, i) => i === index ? { ...item, key: event.target.value.trim() } : item))} />
-            <input className={field} value={entry.value} placeholder="ssd" onChange={(event) => setSelector(pinned, others.map((item, i) => i === index ? { ...item, value: event.target.value.trim() } : item))} />
+            <Input className={`w-auto ${field}`} value={entry.key} placeholder="disktype" onChange={(event) => setSelector(pinned, others.map((item, i) => i === index ? { ...item, key: event.target.value.trim() } : item))} />
+            <Input className={`w-auto ${field}`} value={entry.value} placeholder="ssd" onChange={(event) => setSelector(pinned, others.map((item, i) => i === index ? { ...item, value: event.target.value.trim() } : item))} />
             <Button size="sm" variant="ghost" aria-label={localize("删除", "Remove")} onClick={() => setSelector(pinned, others.filter((_, i) => i !== index))}><Trash2 className="h-4 w-4" /></Button>
           </div>
         ))}
@@ -377,14 +381,14 @@ function SchedulingEditor({ nodes, value, onChange }: { nodes: string[]; value: 
         <p className="text-sm font-medium">{localize("容忍的节点污点（可选）", "Tolerated taints (optional)")}</p>
         {value.tolerations.map((entry, index) => (
           <div key={index} className="flex gap-2">
-            <input className={field} value={entry.key} placeholder="dedicated" onChange={(event) => setTolerations(value.tolerations.map((item, i) => i === index ? { ...item, key: event.target.value.trim() } : item))} />
-            <input className={field} value={entry.value} placeholder={localize("值（空表示任意）", "value (any if empty)")} onChange={(event) => setTolerations(value.tolerations.map((item, i) => i === index ? { ...item, value: event.target.value.trim() } : item))} />
-            <select className={cn(field, "w-40")} value={entry.effect} onChange={(event) => setTolerations(value.tolerations.map((item, i) => i === index ? { ...item, effect: event.target.value as Toleration["effect"] } : item))}>
+            <Input className={`w-auto ${field}`} value={entry.key} placeholder="dedicated" onChange={(event) => setTolerations(value.tolerations.map((item, i) => i === index ? { ...item, key: event.target.value.trim() } : item))} />
+            <Input className={`w-auto ${field}`} value={entry.value} placeholder={localize("值（空表示任意）", "value (any if empty)")} onChange={(event) => setTolerations(value.tolerations.map((item, i) => i === index ? { ...item, value: event.target.value.trim() } : item))} />
+            <Select className={`w-auto ${cn(field, "w-40")}`} value={entry.effect} onChange={(event) => setTolerations(value.tolerations.map((item, i) => i === index ? { ...item, effect: event.target.value as Toleration["effect"] } : item))}>
               <option value="">{localize("任意效果", "Any effect")}</option>
               <option value="NoSchedule">NoSchedule</option>
               <option value="PreferNoSchedule">PreferNoSchedule</option>
               <option value="NoExecute">NoExecute</option>
-            </select>
+            </Select>
             <Button size="sm" variant="ghost" aria-label={localize("删除", "Remove")} onClick={() => setTolerations(value.tolerations.filter((_, i) => i !== index))}><Trash2 className="h-4 w-4" /></Button>
           </div>
         ))}
@@ -400,23 +404,23 @@ function ContainerEditor({ cluster, namespace, pullSecret, value, onChange }: { 
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-[10rem_1fr]">
-        <Label text={localize("容器名", "Container")}><input className={field} value={value.name} onChange={(event) => set({ name: event.target.value.toLowerCase() })} /></Label>
+        <Label text={localize("容器名", "Container")}><Input className={`w-auto ${field}`} value={value.name} onChange={(event) => set({ name: event.target.value.toLowerCase() })} /></Label>
         <ImageInput cluster={cluster} namespace={namespace} pullSecret={pullSecret} value={value.image} onChange={(image) => set({ image })} />
       </div>
       <Label text={localize("容器端口（多个用逗号分隔）", "Ports (comma separated)")}>
-        <input className={field} value={value.ports.join(", ")} onChange={(event) => set({ ports: event.target.value.split(/[ ,，]+/).map(Number).filter((port) => port > 0) })} placeholder="80" />
+        <Input className={`w-auto ${field}`} value={value.ports.join(", ")} onChange={(event) => set({ ports: event.target.value.split(/[ ,，]+/).map(Number).filter((port) => port > 0) })} placeholder="80" />
       </Label>
-      <button type="button" className="text-xs text-primary" onClick={() => setOpen(!open)}>{open ? localize("收起更多设置", "Fewer settings") : localize("环境变量、命令、资源限制、健康检查…", "Env, command, limits, health check…")}</button>
+      <PlainButton type="button" className="text-xs text-primary" onClick={() => setOpen(!open)}>{open ? localize("收起更多设置", "Fewer settings") : localize("环境变量、命令、资源限制、健康检查…", "Env, command, limits, health check…")}</PlainButton>
       {open && (
         <div className="space-y-3">
           <div className="space-y-1.5">
             <p className="text-sm font-medium">{localize("环境变量", "Environment")}</p>
             {value.env.map((item, index) => (
               <div key={index} className="flex gap-2">
-                <input className={field} value={item.name} placeholder="NAME" onChange={(event) => set({ env: value.env.map((e, i) => i === index ? { ...e, name: event.target.value } : e) })} />
+                <Input className={`w-auto ${field}`} value={item.name} placeholder="NAME" onChange={(event) => set({ env: value.env.map((e, i) => i === index ? { ...e, name: event.target.value } : e) })} />
                 {item.secret
                   ? <span className="flex h-9 w-full items-center rounded-md bg-muted px-2 text-xs">{localize("来自密钥", "from secret")} {item.secret.name}/{item.secret.key}</span>
-                  : <input className={field} value={item.value} placeholder="value" onChange={(event) => set({ env: value.env.map((e, i) => i === index ? { ...e, value: event.target.value } : e) })} />}
+                  : <Input className={`w-auto ${field}`} value={item.value} placeholder="value" onChange={(event) => set({ env: value.env.map((e, i) => i === index ? { ...e, value: event.target.value } : e) })} />}
                 <Button size="sm" variant="ghost" aria-label={localize("删除", "Remove")} onClick={() => set({ env: value.env.filter((_, i) => i !== index) })}><Trash2 className="h-4 w-4" /></Button>
               </div>
             ))}
@@ -429,11 +433,11 @@ function ContainerEditor({ cluster, namespace, pullSecret, value, onChange }: { 
             </div>
             {(value.envFrom || []).map((item, index) => (
               <div key={index} className="flex gap-2">
-                <select className={cn(field, "w-36 shrink-0")} value={item.kind} onChange={(event) => set({ envFrom: (value.envFrom || []).map((e, i) => i === index ? { ...e, kind: event.target.value as "configMap" | "secret" } : e) })} aria-label={localize("来源", "Source")}>
+                <Select className={`w-auto ${cn(field, "w-36 shrink-0")}`} value={item.kind} onChange={(event) => set({ envFrom: (value.envFrom || []).map((e, i) => i === index ? { ...e, kind: event.target.value as "configMap" | "secret" } : e) })} aria-label={localize("来源", "Source")}>
                   <option value="configMap">{localize("整个配置", "Whole ConfigMap")}</option>
                   <option value="secret">{localize("整个密钥", "Whole Secret")}</option>
-                </select>
-                <input className={field} value={item.name} placeholder={localize("名称", "name")} onChange={(event) => set({ envFrom: (value.envFrom || []).map((e, i) => i === index ? { ...e, name: event.target.value } : e) })} />
+                </Select>
+                <Input className={`w-auto ${field}`} value={item.name} placeholder={localize("名称", "name")} onChange={(event) => set({ envFrom: (value.envFrom || []).map((e, i) => i === index ? { ...e, name: event.target.value } : e) })} />
                 <Button size="sm" variant="ghost" aria-label={localize("删除", "Remove")} onClick={() => set({ envFrom: (value.envFrom || []).filter((_, i) => i !== index) })}><Trash2 className="h-4 w-4" /></Button>
               </div>
             ))}
@@ -441,8 +445,8 @@ function ContainerEditor({ cluster, namespace, pullSecret, value, onChange }: { 
             <p className="text-xs text-muted-foreground">{localize("密码一类的值请放进「配置 → 密钥」，再在 YAML 里用 secretKeyRef 引用，不要明文写在这里。", "Put passwords in a Secret and reference it with secretKeyRef instead of plain values.")}</p>
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Label text={localize("启动命令（可选）", "Command (optional)")}><input className={field} value={value.command} onChange={(event) => set({ command: event.target.value })} /></Label>
-            <Label text={localize("参数（可选）", "Args (optional)")}><input className={field} value={value.args} onChange={(event) => set({ args: event.target.value })} /></Label>
+            <Label text={localize("启动命令（可选）", "Command (optional)")}><Input className={`w-auto ${field}`} value={value.command} onChange={(event) => set({ command: event.target.value })} /></Label>
+            <Label text={localize("参数（可选）", "Args (optional)")}><Input className={`w-auto ${field}`} value={value.args} onChange={(event) => set({ args: event.target.value })} /></Label>
           </div>
           <div className="flex flex-wrap items-center gap-1 text-xs">
             <span className="text-muted-foreground">{localize("资源规格：", "Size: ")}</span>
@@ -459,22 +463,22 @@ function ContainerEditor({ cluster, namespace, pullSecret, value, onChange }: { 
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <Label text={localize("健康检查", "Health check")}>
-              <select className={field} value={value.probe.type} onChange={(event) => set({ probe: { ...value.probe, type: event.target.value as ContainerForm["probe"]["type"], port: value.ports[0] || value.probe.port } })}>
+              <Select className={`w-auto ${field}`} value={value.probe.type} onChange={(event) => set({ probe: { ...value.probe, type: event.target.value as ContainerForm["probe"]["type"], port: value.ports[0] || value.probe.port } })}>
                 <option value="none">{localize("不检查", "None")}</option>
                 <option value="http">HTTP</option>
                 <option value="tcp">TCP</option>
                 <option value="exec">{localize("执行命令", "Command")}</option>
-              </select>
+              </Select>
             </Label>
-            {value.probe.type === "exec" && <div className="sm:col-span-2"><Label text={localize("检查命令（退出码 0 表示健康）", "Command (exit code 0 = healthy)")}><input className={field} value={value.probe.command || ""} placeholder="pg_isready -U postgres" onChange={(event) => set({ probe: { ...value.probe, command: event.target.value } })} /></Label></div>}
-            {value.probe.type !== "none" && value.probe.type !== "exec" && <Label text={localize("端口", "Port")}><input type="number" className={field} value={value.probe.port} onChange={(event) => set({ probe: { ...value.probe, port: Number(event.target.value) || 80 } })} /></Label>}
-            {value.probe.type === "http" && <Label text={localize("路径", "Path")}><input className={field} value={value.probe.path} onChange={(event) => set({ probe: { ...value.probe, path: event.target.value } })} /></Label>}
+            {value.probe.type === "exec" && <div className="sm:col-span-2"><Label text={localize("检查命令（退出码 0 表示健康）", "Command (exit code 0 = healthy)")}><Input className={`w-auto ${field}`} value={value.probe.command || ""} placeholder="pg_isready -U postgres" onChange={(event) => set({ probe: { ...value.probe, command: event.target.value } })} /></Label></div>}
+            {value.probe.type !== "none" && value.probe.type !== "exec" && <Label text={localize("端口", "Port")}><Input type="number" className={`w-auto ${field}`} value={value.probe.port} onChange={(event) => set({ probe: { ...value.probe, port: Number(event.target.value) || 80 } })} /></Label>}
+            {value.probe.type === "http" && <Label text={localize("路径", "Path")}><Input className={`w-auto ${field}`} value={value.probe.path} onChange={(event) => set({ probe: { ...value.probe, path: event.target.value } })} /></Label>}
           </div>
           {value.probe.type !== "none" && (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <Label text={localize("启动后多久开始检查（秒）", "First check after (s)")} hint={localize("启动慢的应用（如 Java）调大，避免还没启动完就被重启", "Raise it for slow starters (e.g. Java) so they are not restarted while starting")}><input type="number" min={1} className={field} value={value.probe.delay || 15} onChange={(event) => set({ probe: { ...value.probe, delay: Number(event.target.value) || 15 } })} /></Label>
-              <Label text={localize("检查间隔（秒）", "Every (s)")}><input type="number" min={1} className={field} value={value.probe.period || 10} onChange={(event) => set({ probe: { ...value.probe, period: Number(event.target.value) || 10 } })} /></Label>
-              <Label text={localize("连续失败几次重启", "Restart after failures")}><input type="number" min={1} className={field} value={value.probe.failures || 3} onChange={(event) => set({ probe: { ...value.probe, failures: Number(event.target.value) || 3 } })} /></Label>
+              <Label text={localize("启动后多久开始检查（秒）", "First check after (s)")} hint={localize("启动慢的应用（如 Java）调大，避免还没启动完就被重启", "Raise it for slow starters (e.g. Java) so they are not restarted while starting")}><Input type="number" min={1} className={`w-auto ${field}`} value={value.probe.delay || 15} onChange={(event) => set({ probe: { ...value.probe, delay: Number(event.target.value) || 15 } })} /></Label>
+              <Label text={localize("检查间隔（秒）", "Every (s)")}><Input type="number" min={1} className={`w-auto ${field}`} value={value.probe.period || 10} onChange={(event) => set({ probe: { ...value.probe, period: Number(event.target.value) || 10 } })} /></Label>
+              <Label text={localize("连续失败几次重启", "Restart after failures")}><Input type="number" min={1} className={`w-auto ${field}`} value={value.probe.failures || 3} onChange={(event) => set({ probe: { ...value.probe, failures: Number(event.target.value) || 3 } })} /></Label>
             </div>
           )}
         </div>
@@ -502,48 +506,48 @@ function VolumeEditor({ value, kind, replicas, multiNode, claims, classes, onCha
     <div className="space-y-3 rounded-lg border p-3">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <Label text={localize("来源", "Source")}>
-          <select className={field} value={value.source} onChange={(event) => set({ source: event.target.value as VolumeForm["source"] })}>
+          <Select className={`w-auto ${field}`} value={value.source} onChange={(event) => set({ source: event.target.value as VolumeForm["source"] })}>
             <option value="newClaim">{kind === "StatefulSet" ? localize("每个副本一块新存储", "New storage per replica") : localize("新建存储", "New storage")}</option>
             {kind !== "StatefulSet" && <option value="claim">{localize("已有的存储申请", "Existing claim")}</option>}
             <option value="emptyDir">{localize("临时目录（Pod 删除即清空）", "Temporary (emptyDir)")}</option>
             <option value="configMap">{localize("配置文件（ConfigMap）", "Config (ConfigMap)")}</option>
             <option value="secret">{localize("密钥文件（Secret）", "Secret")}</option>
             <option value="hostPath">{localize("节点目录（仅管理员）", "Node directory (admin)")}</option>
-          </select>
+          </Select>
         </Label>
-        <Label text={localize("挂载到", "Mount path")}><input className={field} value={value.mountPath} onChange={(event) => set({ mountPath: event.target.value })} /></Label>
-        <Label text={localize("卷名", "Volume name")}><input className={field} value={value.name} onChange={(event) => set({ name: event.target.value.toLowerCase() })} /></Label>
+        <Label text={localize("挂载到", "Mount path")}><Input className={`w-auto ${field}`} value={value.mountPath} onChange={(event) => set({ mountPath: event.target.value })} /></Label>
+        <Label text={localize("卷名", "Volume name")}><Input className={`w-auto ${field}`} value={value.name} onChange={(event) => set({ name: event.target.value.toLowerCase() })} /></Label>
       </div>
       {value.source === "claim" && (
         <Label text={localize("存储申请", "Claim")}>
-          <select className={field} value={value.claimName} onChange={(event) => { const claim = claims.find((item) => item.name === event.target.value); set({ claimName: event.target.value, accessMode: (claim?.accessModes[0] as VolumeForm["accessMode"]) || "ReadWriteOnce" }); }}>
+          <Select className={`w-auto ${field}`} value={value.claimName} onChange={(event) => { const claim = claims.find((item) => item.name === event.target.value); set({ claimName: event.target.value, accessMode: (claim?.accessModes[0] as VolumeForm["accessMode"]) || "ReadWriteOnce" }); }}>
             <option value="">{localize("选择…", "Choose…")}</option>
             {claims.map((claim) => {
               const reason = usable(claim);
               return <option key={claim.name} value={claim.name} disabled={Boolean(reason) && reason.includes(localize("多副本", "single"))}>{claim.name} · {claim.requested} · {claim.accessModes.join("/")}{reason ? ` · ${reason}` : ""}</option>;
             })}
-          </select>
+          </Select>
         </Label>
       )}
       {value.source === "newClaim" && (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <Label text={localize("存储类型", "Storage class")}>
-            <select className={field} value={value.storageClass} onChange={(event) => set({ storageClass: event.target.value })}>
+            <Select className={`w-auto ${field}`} value={value.storageClass} onChange={(event) => set({ storageClass: event.target.value })}>
               <option value="">{localize("默认", "Default")}{classes.find((item) => item.default) ? `（${classes.find((item) => item.default)!.name}）` : ""}</option>
               {classes.map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}
-            </select>
+            </Select>
           </Label>
           <Label text={localize("大小", "Size")}><QuantityInput kind="memory" value={value.size} onChange={(size) => set({ size })} /></Label>
           <Label text={localize("访问模式", "Access mode")}>
-            <select className={field} value={value.accessMode} onChange={(event) => set({ accessMode: event.target.value as VolumeForm["accessMode"] })}>
+            <Select className={`w-auto ${field}`} value={value.accessMode} onChange={(event) => set({ accessMode: event.target.value as VolumeForm["accessMode"] })}>
               <option value="ReadWriteOnce">{localize("单节点读写", "Single node")}</option>
               <option value="ReadWriteMany">{localize("多节点读写（需要存储支持）", "Many nodes (if supported)")}</option>
-            </select>
+            </Select>
           </Label>
         </div>
       )}
-      {(value.source === "configMap" || value.source === "secret") && <Label text={localize("名称", "Name")}><input className={field} value={value.ref} onChange={(event) => set({ ref: event.target.value.trim() })} /></Label>}
-      {value.source === "hostPath" && <Label text={localize("节点上的目录", "Directory on the node")} hint={localize("挂载节点目录需要管理员逐项确认", "requires administrator confirmation")}><input className={field} value={value.hostPath} onChange={(event) => set({ hostPath: event.target.value.trim() })} placeholder="/data/app" /></Label>}
+      {(value.source === "configMap" || value.source === "secret") && <Label text={localize("名称", "Name")}><Input className={`w-auto ${field}`} value={value.ref} onChange={(event) => set({ ref: event.target.value.trim() })} /></Label>}
+      {value.source === "hostPath" && <Label text={localize("节点上的目录", "Directory on the node")} hint={localize("挂载节点目录需要管理员逐项确认", "requires administrator confirmation")}><Input className={`w-auto ${field}`} value={value.hostPath} onChange={(event) => set({ hostPath: event.target.value.trim() })} placeholder="/data/app" /></Label>}
       {value.source === "newClaim" && kind === "Deployment" && replicas > 1 && value.accessMode !== "ReadWriteMany" && (
         <p className="text-xs text-warning">{multiNode ? localize("多节点集群里，多个副本不能共用单节点存储：请改用有状态负载或多节点存储。", "On several nodes, replicas cannot share single-node storage: use a StatefulSet or shared storage.") : localize("单节点集群：所有副本会在同一节点上共用这块存储。", "Single node: all replicas share this storage on one node.")}</p>
       )}

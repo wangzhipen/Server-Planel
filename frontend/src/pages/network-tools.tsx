@@ -8,6 +8,8 @@ import { useConfirm } from "@/components/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 
 const inputClass = "h-10 w-full rounded-md border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring";
 
@@ -70,9 +72,9 @@ export function NetworkToolsPanel({ hostId, enabled }: { hostId?: string; enable
       </CardHeader>
       <CardContent className="space-y-3">
         <div className="grid gap-2 md:grid-cols-[2fr_1fr_1fr]">
-          <input aria-label={tx("目标", "Target")} className={inputClass} value={target} onChange={(event) => setTarget(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void run("ping"); }} placeholder="example.com / 10.0.0.5" disabled={!enabled} />
-          <input aria-label={tx("端口", "Port")} className={inputClass} value={port} onChange={(event) => setPort(event.target.value)} placeholder="443" disabled={!enabled} />
-          <select aria-label={tx("协议", "Scheme")} className={inputClass} value={scheme} onChange={(event) => setScheme(event.target.value)} disabled={!enabled}><option value="https">HTTPS</option><option value="http">HTTP</option></select>
+          <Input aria-label={tx("目标", "Target")} className={`w-auto ${inputClass}`} value={target} onChange={(event) => setTarget(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void run("ping"); }} placeholder="example.com / 10.0.0.5" disabled={!enabled} />
+          <Input aria-label={tx("端口", "Port")} className={`w-auto ${inputClass}`} value={port} onChange={(event) => setPort(event.target.value)} placeholder="443" disabled={!enabled} />
+          <Select aria-label={tx("协议", "Scheme")} className={`w-auto ${inputClass}`} value={scheme} onChange={(event) => setScheme(event.target.value)} disabled={!enabled}><option value="https">HTTPS</option><option value="http">HTTP</option></Select>
         </div>
         <div className="flex flex-wrap gap-2">
           {tools.map(([action, label]) => <Button key={action} size="sm" variant="outline" onClick={() => void run(action)} disabled={!enabled || Boolean(busy)} loading={busy === action}>{label}</Button>)}
@@ -129,8 +131,8 @@ export function FirewallPanel({ hostId, enabled }: { hostId?: string; enabled: b
       <CardContent className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="outline" onClick={() => void call("status")} disabled={!enabled || Boolean(busy)} loading={busy === "status"}>{tx("查看规则", "Show rules")}</Button>
-          <input aria-label={tx("端口", "Port")} className={`${inputClass} w-40`} value={spec} onChange={(event) => setSpec(event.target.value)} placeholder="8080 / 8000-8100" disabled={!enabled} />
-          <select aria-label={tx("协议", "Protocol")} className={`${inputClass} w-24`} value={proto} onChange={(event) => setProto(event.target.value)} disabled={!enabled}><option value="tcp">TCP</option><option value="udp">UDP</option></select>
+          <Input aria-label={tx("端口", "Port")} className={`${inputClass} w-40`} value={spec} onChange={(event) => setSpec(event.target.value)} placeholder="8080 / 8000-8100" disabled={!enabled} />
+          <Select aria-label={tx("协议", "Protocol")} className={`${inputClass} w-24`} value={proto} onChange={(event) => setProto(event.target.value)} disabled={!enabled}><option value="tcp">TCP</option><option value="udp">UDP</option></Select>
           <Button size="sm" onClick={() => void call("open")} disabled={!enabled || Boolean(busy) || !spec.trim()} loading={busy === "open"}>{tx("放行", "Open")}</Button>
           <Button size="sm" variant="outline" onClick={() => void call("close")} disabled={!enabled || Boolean(busy) || !spec.trim()} loading={busy === "close"}>{tx("关闭", "Close")}</Button>
         </div>

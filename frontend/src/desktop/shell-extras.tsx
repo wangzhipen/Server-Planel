@@ -12,6 +12,8 @@ import { LocalEdits } from "@/desktop/local-edits";
 import { useNativeEvent, useNativeState } from "@/desktop/native";
 import { PanelMark } from "@/desktop/panel-identity";
 import { WindowControls } from "@/desktop/window-controls";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
 
 // What the client adds around the workbench: the lock screen, every panel at a
 // glance, files dropped anywhere on a host's page, and local editing.
@@ -47,7 +49,7 @@ function LockScreen() {
       {problem && <p role="alert" className="max-w-sm text-center text-sm text-destructive">{problem}</p>}
       {signingOut
         ? <div className="flex items-center gap-2 text-sm"><span>{tx("退出所有面板的登录并解锁？", "Sign out of every panel and unlock?")}</span><Button size="sm" variant="destructive" onClick={() => desktopPost({ t: "lockSignOut" })}>{tx("退出登录", "Sign out")}</Button><Button size="sm" variant="outline" onClick={() => setSigningOut(false)}>{tx("取消", "Cancel")}</Button></div>
-        : <button type="button" className="text-xs text-muted-foreground underline-offset-2 hover:underline" onClick={() => setSigningOut(true)}>{tx("无法使用 Windows Hello？退出登录后重新登录", "Can't use Windows Hello? Sign out and sign in again")}</button>}
+        : <PlainButton type="button" className="text-xs text-muted-foreground underline-offset-2 hover:underline" onClick={() => setSigningOut(true)}>{tx("无法使用 Windows Hello？退出登录后重新登录", "Can't use Windows Hello? Sign out and sign in again")}</PlainButton>}
     </div>,
     document.body,
   );
@@ -81,7 +83,7 @@ function Overview() {
             <li key={panel.id} className="flex items-center gap-3 p-3">
               <PanelMark icon={panel.icon} size={20} />
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[13px] font-medium">{panel.name}{panel.current && <span className="ml-1.5 text-xs font-normal text-muted-foreground">{tx("（当前）", "(this one)")}</span>}</p>
+                <p className="truncate text-body-sm font-medium">{panel.name}{panel.current && <span className="ml-1.5 text-xs font-normal text-muted-foreground">{tx("（当前）", "(this one)")}</span>}</p>
                 <p className="truncate text-xs text-muted-foreground">
                   {panel.status === "ok" ? tx("主机 {online}/{total} 在线", "{online}/{total} hosts online", { online: panel.online, total: panel.hosts })
                     : panel.status === "signedOut" ? tx("未登录", "Not signed in") : tx("连不上", "Can't be reached")}
@@ -202,9 +204,9 @@ function DropUpload({ hostId, hostName }: { hostId?: string; hostName?: string }
             <DialogDescription>{files?.length === 1 ? files[0].name : tx("{n} 个文件", "{n} files", { n: files?.length || 0 })} · {tx("同名文件会被覆盖", "Files with the same name are replaced")}</DialogDescription>
           </DialogHeader>
           <form className="mt-3 space-y-3" onSubmit={(event) => { event.preventDefault(); void send(); }}>
-            <label className="block text-[13px]">
+            <label className="block text-body-sm">
               <span className="text-muted-foreground">{tx("目标文件夹", "Folder")}</span>
-              <input autoFocus value={folder} spellCheck={false} disabled={progress !== null} className="mt-1 h-9 w-full rounded-md border bg-background px-2 font-mono text-[13px]" onChange={(event) => setFolder(event.target.value)} />
+              <Input autoFocus value={folder} spellCheck={false} disabled={progress !== null} className="mt-1 h-9 w-full rounded-md border bg-background px-2 font-mono text-body-sm" onChange={(event) => setFolder(event.target.value)} />
             </label>
             {progress !== null && <div className="h-1.5 overflow-hidden rounded-full bg-muted"><div className="h-full bg-primary transition-[width]" style={{ width: `${Math.round(progress * 100)}%` }} /></div>}
             {problem && <p role="alert" className="text-xs text-destructive">{problem}</p>}

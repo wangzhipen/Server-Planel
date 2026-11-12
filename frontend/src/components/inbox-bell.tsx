@@ -11,6 +11,7 @@ import { inboxChanged, onInboxChanged } from "@/lib/inbox";
 import { cn } from "@/lib/utils";
 import { bilingualText } from "@/pages/task-format";
 import { loadNotificationFeed, readDismissed, type NotificationItem } from "@/pages/notifications-page";
+import { PlainButton } from "@/components/ui/plain-button";
 
 type InboxAlert = { id: string; state: string; title: string; level: string; source: string; hostId?: string; lastAt: string; count?: number; ackBy?: string };
 
@@ -141,7 +142,7 @@ export function InboxBell({ onNavigate }: { onNavigate: (path: string) => void }
         onClick={toggle}
       >
         {unacked.length ? <BellRing className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
-        {total > 0 && <span className={cn("absolute right-1 top-1 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[10px] font-semibold leading-none", unacked.some((alert) => alert.level === "critical") || unread.length ? "bg-destructive text-destructive-foreground" : "bg-warning text-white")}>{total > 99 ? "99+" : total}</span>}
+        {total > 0 && <span className={cn("absolute right-1 top-1 grid h-4 min-w-4 place-items-center rounded-full px-1 text-micro font-semibold leading-none", unacked.some((alert) => alert.level === "critical") || unread.length ? "bg-destructive text-destructive-foreground" : "bg-warning text-white")}>{total > 99 ? "99+" : total}</span>}
       </Button>
       {open && (
         <div role="dialog" aria-label={tx("通知", "Notifications")} className="fixed inset-x-2 top-14 z-50 overflow-hidden rounded-2xl border bg-card shadow-xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-[24rem]">
@@ -157,43 +158,43 @@ export function InboxBell({ onNavigate }: { onNavigate: (path: string) => void }
             ) : (
               <>
                 {waitingApprovals > 0 && (
-                  <button type="button" className="flex w-full items-center gap-3 border-b px-4 py-2.5 text-left text-sm hover:bg-muted/40" onClick={() => go("/mcp")}>
+                  <PlainButton type="button" className="flex w-full items-center gap-3 border-b px-4 py-2.5 text-left text-sm hover:bg-muted/40" onClick={() => go("/mcp")}>
                     <span className="h-2 w-2 shrink-0 rounded-full bg-warning" aria-hidden />
                     <span className="min-w-0 flex-1">{tx("{n} 个外部 AI 操作等你批准", "{n} external AI actions need your approval", { n: waitingApprovals })}</span>
                     <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
-                  </button>
+                  </PlainButton>
                 )}
                 {unacked.length > 0 && (
                   <section>
-                    <p className="bg-muted/30 px-4 py-1.5 text-[11px] font-medium text-muted-foreground">{tx("告警 · {n}", "Alerts · {n}", { n: unacked.length })}</p>
+                    <p className="bg-muted/30 px-4 py-1.5 text-micro font-medium text-muted-foreground">{tx("告警 · {n}", "Alerts · {n}", { n: unacked.length })}</p>
                     <ul className="divide-y">
                       {unacked.slice(0, 8).map((alert) => (
                         <li key={alert.id}>
-                          <button type="button" className="flex w-full items-start gap-3 px-4 py-2.5 text-left hover:bg-muted/40" onClick={() => go(`/alerts?event=${encodeURIComponent(alert.id)}`)}>
+                          <PlainButton type="button" className="flex w-full items-start gap-3 px-4 py-2.5 text-left hover:bg-muted/40" onClick={() => go(`/alerts?event=${encodeURIComponent(alert.id)}`)}>
                             <span className={cn("mt-1.5 h-2 w-2 shrink-0 rounded-full", levelDot[alert.level] || levelDot.info)} aria-hidden />
                             <span className="min-w-0 flex-1"><span className="line-clamp-2 text-sm">{bilingualText(alert.title)}</span><span className="block text-xs text-muted-foreground">{ago(alert.lastAt)}{alert.count && alert.count > 1 ? tx(" · {n} 次", " · {n} times", { n: alert.count }) : ""}</span></span>
                             <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-muted-foreground" />
-                          </button>
+                          </PlainButton>
                         </li>
                       ))}
-                      {unacked.length > 8 && <li><button type="button" className="w-full px-4 py-2 text-left text-xs text-primary hover:underline" onClick={() => go("/alerts")}>{tx("另外 {n} 条告警", "{n} more alerts", { n: unacked.length - 8 })}</button></li>}
+                      {unacked.length > 8 && <li><PlainButton type="button" className="w-full px-4 py-2 text-left text-xs text-primary hover:underline" onClick={() => go("/alerts")}>{tx("另外 {n} 条告警", "{n} more alerts", { n: unacked.length - 8 })}</PlainButton></li>}
                     </ul>
                   </section>
                 )}
                 {unread.length > 0 && (
                   <section>
-                    <p className="bg-muted/30 px-4 py-1.5 text-[11px] font-medium text-muted-foreground">{tx("通知 · {n}", "Notifications · {n}", { n: unread.length })}</p>
+                    <p className="bg-muted/30 px-4 py-1.5 text-micro font-medium text-muted-foreground">{tx("通知 · {n}", "Notifications · {n}", { n: unread.length })}</p>
                     <ul className="divide-y">
                       {unread.slice(0, 8).map((item) => (
                         <li key={item.id}>
-                          <button type="button" className="flex w-full items-start gap-3 px-4 py-2.5 text-left hover:bg-muted/40" onClick={() => void openNotification(item)}>
+                          <PlainButton type="button" className="flex w-full items-start gap-3 px-4 py-2.5 text-left hover:bg-muted/40" onClick={() => void openNotification(item)}>
                             <span className={cn("mt-1.5 h-2 w-2 shrink-0 rounded-full", item.severity === "danger" ? "bg-destructive" : item.severity === "warning" ? "bg-warning" : "bg-muted-foreground/50")} aria-hidden />
                             <span className="min-w-0 flex-1"><span className="block truncate text-sm">{item.title}</span><span className="block truncate text-xs text-muted-foreground">{item.detail}</span></span>
                             <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-muted-foreground" />
-                          </button>
+                          </PlainButton>
                         </li>
                       ))}
-                      {unread.length > 8 && <li><button type="button" className="w-full px-4 py-2 text-left text-xs text-primary hover:underline" onClick={() => go("/notifications")}>{tx("另外 {n} 条通知", "{n} more notifications", { n: unread.length - 8 })}</button></li>}
+                      {unread.length > 8 && <li><PlainButton type="button" className="w-full px-4 py-2 text-left text-xs text-primary hover:underline" onClick={() => go("/notifications")}>{tx("另外 {n} 条通知", "{n} more notifications", { n: unread.length - 8 })}</PlainButton></li>}
                     </ul>
                   </section>
                 )}
@@ -201,8 +202,8 @@ export function InboxBell({ onNavigate }: { onNavigate: (path: string) => void }
             )}
           </div>
           <div className="grid grid-cols-2 border-t text-xs">
-            <button type="button" className="px-4 py-2.5 text-muted-foreground hover:bg-muted/40 hover:text-foreground" onClick={() => go("/alerts")}>{tx("告警中心", "Alert center")}</button>
-            <button type="button" className="border-l px-4 py-2.5 text-muted-foreground hover:bg-muted/40 hover:text-foreground" onClick={() => go("/notifications")}>{tx("全部通知", "All notifications")}</button>
+            <PlainButton type="button" className="px-4 py-2.5 text-muted-foreground hover:bg-muted/40 hover:text-foreground" onClick={() => go("/alerts")}>{tx("告警中心", "Alert center")}</PlainButton>
+            <PlainButton type="button" className="border-l px-4 py-2.5 text-muted-foreground hover:bg-muted/40 hover:text-foreground" onClick={() => go("/notifications")}>{tx("全部通知", "All notifications")}</PlainButton>
           </div>
         </div>
       )}

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Sparkles } from "lucide-react";
 import { useI18n } from "@/i18n";
 import { askAI, clip } from "@/lib/ask-ai";
+import { PlainButton } from "@/components/ui/plain-button";
 
 const MIN = 2;
 const MAX = 8000;
@@ -58,7 +59,7 @@ export function SelectionAskAI({ hostId, page }: { hostId?: string; page: string
 
   if (!spot) return null;
   return (
-    <button
+    <PlainButton
       ref={button}
       type="button"
       data-no-ask-ai
@@ -72,6 +73,6 @@ export function SelectionAskAI({ hostId, page }: { hostId?: string; page: string
       }}
     >
       <Sparkles className="h-3.5 w-3.5" />{tx("问 AI", "Ask AI")}
-    </button>
+    </PlainButton>
   );
 }

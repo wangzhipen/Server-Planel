@@ -7,6 +7,9 @@ import { useV8Query } from "@/hooks/use-v8-query";
 import { localize } from "@/i18n";
 import { useK8sLive } from "./k8s-data";
 import type { K8sCluster, K8sObject } from "./k8s-format";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
 
 const field = "h-9 w-full rounded-md border bg-background px-2.5 text-sm outline-none focus:ring-2 focus:ring-ring";
 const HISTORY_KEY = "k8s-image-history";
@@ -110,14 +113,14 @@ export function ImageInput({ cluster, namespace, pullSecret, value, onChange }: 
     <div className="block space-y-1 text-sm">
       <span className="font-medium">{localize("镜像", "Image")}</span>
       <div className="flex gap-1">
-        <input className={field} list={listID} value={value} placeholder="nginx:1.27" onBlur={complete} onChange={(event) => { setCompletedFrom(""); onChange(event.target.value); }} />
+        <Input className={`w-auto ${field}`} list={listID} value={value} placeholder="nginx:1.27" onBlur={complete} onChange={(event) => { setCompletedFrom(""); onChange(event.target.value); }} />
         <Button type="button" size="sm" variant="outline" className="h-9 shrink-0" onClick={() => { setSearching(!searching); setQuery(withoutTag(image)); }} aria-label={localize("搜索镜像", "Search images")}><Search className="h-4 w-4" /></Button>
       </div>
       <datalist id={listID}>{suggestions.map((item) => <option key={item} value={item} />)}</datalist>
       {completedFrom && (
         <span className="block text-xs text-muted-foreground">
           {localize("集群没有为 Docker Hub 配置加速，已补全为加速地址。", "The cluster has no Docker Hub mirror; the image now uses one.")}{" "}
-          <button type="button" className="text-primary" onClick={() => { onChange(completedFrom); setCompletedFrom(""); }}>{localize("改回原样", "Undo")}</button>
+          <PlainButton type="button" className="text-primary" onClick={() => { onChange(completedFrom); setCompletedFrom(""); }}>{localize("改回原样", "Undo")}</PlainButton>
         </span>
       )}
       {!completedFrom && fromHub && hubMirror && <span className="block text-xs text-muted-foreground">{localize("从 Docker Hub 拉取，集群已配置加速（{mirror}）。", "From Docker Hub through the cluster's mirror ({mirror}).", { mirror: hubMirror })}</span>}
@@ -125,31 +128,31 @@ export function ImageInput({ cluster, namespace, pullSecret, value, onChange }: 
       {searching && (
         <div className="space-y-2 rounded-lg border p-2">
           <div className="flex gap-1">
-            <input className={field} value={query} placeholder={localize("镜像名称，例如 redis", "Image name, e.g. redis")} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void search(); } }} />
+            <Input className={`w-auto ${field}`} value={query} placeholder={localize("镜像名称，例如 redis", "Image name, e.g. redis")} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void search(); } }} />
             <Button type="button" size="sm" className="h-9 shrink-0" disabled={busy} onClick={search}>{localize("搜索", "Search")}</Button>
           </div>
           <p className="text-xs text-muted-foreground">{pullSecret ? localize("在凭据 {secret} 的仓库和 Docker Hub 里搜索。", "Searching the registries of {secret} and Docker Hub.", { secret: pullSecret }) : localize("在 Docker Hub 里搜索；选择了镜像拉取凭据时也会搜索私有仓库。", "Searching Docker Hub; pick a pull secret to search a private registry too.")}</p>
           {found && (
             <div className="max-h-56 space-y-1 overflow-auto">
               {found.images.map((item) => (
-                <button key={`${item.source}:${item.name}`} type="button" onClick={() => pick(item.name)} className="block w-full rounded-md px-2 py-1 text-left hover:bg-muted">
+                <PlainButton key={`${item.source}:${item.name}`} type="button" onClick={() => pick(item.name)} className="block w-full rounded-md px-2 py-1 text-left hover:bg-muted">
                   <span className="font-mono text-xs">{item.name}</span>
-                  {item.official && <span className="ml-1 text-[11px] text-success">{localize("官方", "official")}</span>}
-                  <span className="ml-1 text-[11px] text-muted-foreground">{item.source}</span>
-                  {item.description && <span className="block truncate text-[11px] text-muted-foreground">{item.description}</span>}
-                </button>
+                  {item.official && <span className="ml-1 text-micro text-success">{localize("官方", "official")}</span>}
+                  <span className="ml-1 text-micro text-muted-foreground">{item.source}</span>
+                  {item.description && <span className="block truncate text-micro text-muted-foreground">{item.description}</span>}
+                </PlainButton>
               ))}
               {found.images.length === 0 && <p className="text-xs text-muted-foreground">{localize("没有找到", "Nothing found")}</p>}
-              {found.notes.map((note) => <p key={note} className="text-[11px] text-warning">{note}</p>)}
+              {found.notes.map((note) => <p key={note} className="text-micro text-warning">{note}</p>)}
             </div>
           )}
           {tags && (
             <label className="block space-y-1">
               <span className="text-xs">{localize("选择版本（标签）", "Pick a tag")}</span>
-              <select className={field} value="" onChange={(event) => { if (event.target.value) { onChange(`${withoutTag(image)}:${event.target.value}`); setSearching(false); setTags(null); } }}>
+              <Select className={`w-auto ${field}`} value="" onChange={(event) => { if (event.target.value) { onChange(`${withoutTag(image)}:${event.target.value}`); setSearching(false); setTags(null); } }}>
                 <option value="">{tags.length ? localize("选择…", "Choose…") : localize("读不到标签，请手动填写", "No tags found; type one")}</option>
                 {tags.map((tag) => <option key={tag} value={tag}>{tag}</option>)}
-              </select>
+              </Select>
             </label>
           )}
         </div>

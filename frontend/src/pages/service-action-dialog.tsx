@@ -38,7 +38,7 @@ function Section({ title, children, open }: { title: string; children: React.Rea
 }
 
 function Mono({ text }: { text: string }) {
-  return <pre className="max-h-56 overflow-auto whitespace-pre-wrap break-all bg-muted/30 p-3 font-mono text-[11.5px] leading-relaxed">{text}</pre>;
+  return <pre className="max-h-56 overflow-auto whitespace-pre-wrap break-all bg-muted/30 p-3 font-mono text-micro leading-relaxed">{text}</pre>;
 }
 
 /** Seconds since the action started, so a slow start reads as progress. */
@@ -101,11 +101,11 @@ export function ServiceActionDialog({ run, onConfirm, onClose, onViewLogs }: { r
             {report ? (
               <div className="grid grid-cols-2 gap-2 text-sm max-[360px]:grid-cols-1">
                 <div className="rounded-lg border border-border/70 px-3 py-2">
-                  <p className="text-[11px] text-muted-foreground">{tx("当前状态", "State now")}</p>
+                  <p className="text-micro text-muted-foreground">{tx("当前状态", "State now")}</p>
                   <p className="mt-0.5 flex items-center gap-1.5 font-medium"><span className={cn("h-2 w-2 rounded-full", report.state === "active" ? "bg-success" : report.state === "failed" ? "bg-destructive" : "bg-muted-foreground/50")} />{stateLabel(report.state, report.subState, tx)}</p>
                 </div>
                 <div className="rounded-lg border border-border/70 px-3 py-2">
-                  <p className="text-[11px] text-muted-foreground">{tx("耗时", "Took")}</p>
+                  <p className="text-micro text-muted-foreground">{tx("耗时", "Took")}</p>
                   <p className="mt-0.5 flex items-center gap-1.5 font-medium tabular-nums"><Clock className="h-3.5 w-3.5 text-muted-foreground" />{((report.durationMs || 0) / 1000).toFixed(1)} s</p>
                 </div>
               </div>

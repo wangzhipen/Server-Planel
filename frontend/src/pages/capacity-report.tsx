@@ -11,6 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { clip } from "@/lib/ask-ai";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { PlainButton } from "@/components/ui/plain-button";
 
 type Capacity = { needDays?: number; readFailed?: boolean; hostId: string; name: string; cpuAvg: number; cpuPeak: number; memoryAvg: number; memoryPeak: number; disk: number; diskPerMonth: number; diskFullDays?: number; days: number; verdict: "grow" | "spare" | "ok" | "nodata"; reasons: string[] };
 
@@ -71,7 +72,7 @@ export function CapacityReport({ refresh, onNavigate }: { refresh: number; onNav
                 <tbody className="divide-y">
                   {items.map((item) => (
                     <tr key={item.hostId}>
-                      <td className="py-2"><button type="button" className="text-left hover:text-primary hover:underline" onClick={() => onNavigate(`/hosts/${encodeURIComponent(item.hostId)}`)}>{item.name}</button><p className="text-[11px] text-muted-foreground">{tx("{n} 天数据", "{n} days of data", { n: Math.round(item.days) })}</p></td>
+                      <td className="py-2"><PlainButton type="button" className="text-left hover:text-primary hover:underline" onClick={() => onNavigate(`/hosts/${encodeURIComponent(item.hostId)}`)}>{item.name}</PlainButton><p className="text-micro text-muted-foreground">{tx("{n} 天数据", "{n} days of data", { n: Math.round(item.days) })}</p></td>
                       <td><Usage avg={item.cpuAvg} peak={item.cpuPeak} /></td>
                       <td><Usage avg={item.memoryAvg} peak={item.memoryPeak} /></td>
                       <td className="num text-xs"><span className={cn(item.disk >= 90 && "text-destructive")}>{item.disk.toFixed(0)}%</span> <span className="text-muted-foreground">· {diskText(item)}</span></td>

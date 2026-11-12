@@ -14,6 +14,9 @@ import { errorMessage } from "@/errors";
 import { copyText as copyToClipboard } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 import { panelOrigin } from "@/lib/desktop";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
 
 type JsonRecord = Record<string, unknown>;
 type Tx = (zh: string, en: string, values?: Record<string, string | number>) => string;
@@ -83,9 +86,9 @@ function CopyLine({ value }: { value: string }) {
   const { tx } = useI18n();
   const { toast } = useToast();
   return (
-    <div className="flex items-center gap-2 rounded-lg bg-muted/60 px-3 py-1.5 font-mono text-[13px]">
+    <div className="flex items-center gap-2 rounded-lg bg-muted/60 px-3 py-1.5 font-mono text-body-sm">
       <span className="min-w-0 flex-1 truncate">{value}</span>
-      <button type="button" className="rounded p-1 text-muted-foreground hover:bg-background hover:text-foreground" onClick={() => { void copyToClipboard(value); toast(tx("已复制", "Copied")); }} aria-label={tx("复制", "Copy")}><Copy className="h-3.5 w-3.5" /></button>
+      <PlainButton type="button" className="rounded p-1 text-muted-foreground hover:bg-background hover:text-foreground" onClick={() => { void copyToClipboard(value); toast(tx("已复制", "Copied")); }} aria-label={tx("复制", "Copy")}><Copy className="h-3.5 w-3.5" /></PlainButton>
     </div>
   );
 }
@@ -100,7 +103,7 @@ function ConnectGuide({ mapping, address }: { mapping: Pick<Mapping, "targetPort
           {step.command ? <CopyLine value={step.command} /> : null}
         </div>
       ))}
-      <p className="flex items-start gap-1.5 text-[11px] text-muted-foreground"><HelpCircle className="mt-0.5 h-3 w-3 shrink-0" />{tx("连不上时：确认云服务器安全组（防火墙）放行了 {p} 端口 {proto}，并且你当前的公网 IP 在允许的来源里。", "Cannot connect? Make sure the cloud security group allows {proto} port {p}, and that your public IP is among the allowed clients.", { p: mapping.listenPort, proto: (mapping.protocol || "tcp").toUpperCase() })}</p>
+      <p className="flex items-start gap-1.5 text-micro text-muted-foreground"><HelpCircle className="mt-0.5 h-3 w-3 shrink-0" />{tx("连不上时：确认云服务器安全组（防火墙）放行了 {p} 端口 {proto}，并且你当前的公网 IP 在允许的来源里。", "Cannot connect? Make sure the cloud security group allows {proto} port {p}, and that your public IP is among the allowed clients.", { p: mapping.listenPort, proto: (mapping.protocol || "tcp").toUpperCase() })}</p>
     </div>
   );
 }
@@ -145,11 +148,11 @@ function MappingCard({ mapping, address, isAdmin, onChanged }: { mapping: Mappin
           <span className="ml-auto text-xs text-muted-foreground">{state === "off" ? tx("已停用", "Disabled") : state === "on" ? tx("可以使用", "Ready") : tx("监听失败", "Listen failed")}</span>
         </div>
         <div className="grid items-center gap-2 rounded-xl border border-border/70 bg-muted/30 p-3 text-xs sm:grid-cols-[1fr_auto_1fr_auto_1fr]">
-          <div className="min-w-0"><p className="text-muted-foreground">{tx("你连接这里", "You connect to")}</p><p className="truncate font-mono text-[13px] font-semibold">{endpoint}</p></div>
+          <div className="min-w-0"><p className="text-muted-foreground">{tx("你连接这里", "You connect to")}</p><p className="truncate font-mono text-body-sm font-semibold">{endpoint}</p></div>
           <ArrowRight className="hidden h-4 w-4 text-muted-foreground sm:block" />
-          <div className="min-w-0"><p className="text-muted-foreground">{tx("经过主机", "Through host")}</p><p className="truncate text-[13px] font-medium">{mapping.hostName || mapping.hostId}<span className="ml-1 text-[11px] font-normal text-muted-foreground">{mapping.connectionMode === "agent" ? tx("Agent 隧道", "Agent tunnel") : "SSH"}</span></p></div>
+          <div className="min-w-0"><p className="text-muted-foreground">{tx("经过主机", "Through host")}</p><p className="truncate text-body-sm font-medium">{mapping.hostName || mapping.hostId}<span className="ml-1 text-micro font-normal text-muted-foreground">{mapping.connectionMode === "agent" ? tx("Agent 隧道", "Agent tunnel") : "SSH"}</span></p></div>
           <ArrowRight className="hidden h-4 w-4 text-muted-foreground sm:block" />
-          <div className="min-w-0"><p className="text-muted-foreground">{tx("到达服务", "Reaches")}</p><p className="truncate font-mono text-[13px] font-semibold">{mapping.targetHost}:{mapping.targetPort}</p></div>
+          <div className="min-w-0"><p className="text-muted-foreground">{tx("到达服务", "Reaches")}</p><p className="truncate font-mono text-body-sm font-semibold">{mapping.targetHost}:{mapping.targetPort}</p></div>
         </div>
         <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
           <div><p className="text-muted-foreground">{tx("活动 / 累计连接", "Active / total")}</p><p className="font-medium tabular-nums">{mapping.active} / {mapping.total}</p></div>
@@ -284,7 +287,7 @@ function MappingWizard({ hosts, hostStatuses, clientAddress, address, range, onC
             <CardTitle className="flex items-center gap-2 text-base"><Plus className="h-4 w-4" />{tx("新建端口映射", "New port mapping")}</CardTitle>
             <CardDescription className="mt-1">{tx("例：家里或公司内网的电脑没有公网 IP，但装了 Agent。映射后，你在任何地方连接“面板地址:端口”，就等于直接连到那台电脑上的服务；主机上不用开放任何端口。", "Example: a machine on a home or office network has no public IP but runs the Agent. Once mapped, connecting to panel-address:port from anywhere reaches its service directly; nothing is opened on the host.")}</CardDescription>
           </div>
-          <button type="button" onClick={onClose} className="rounded p-1 text-muted-foreground hover:bg-muted" aria-label={tx("关闭", "Close")}><X className="h-4 w-4" /></button>
+          <PlainButton type="button" onClick={onClose} className="rounded p-1 text-muted-foreground hover:bg-muted" aria-label={tx("关闭", "Close")}><X className="h-4 w-4" /></PlainButton>
         </div>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -293,11 +296,11 @@ function MappingWizard({ hosts, hostStatuses, clientAddress, address, range, onC
             {hosts.filter((item) => item.enabled !== false).map((item) => {
               const online = hostStatuses[item.id] === "online";
               return (
-                <button key={item.id} type="button" onClick={() => setHostId(item.id)} className={cn("flex items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors", hostId === item.id ? "border-primary bg-primary/10" : "hover:bg-muted/60")}>
+                <PlainButton key={item.id} type="button" onClick={() => setHostId(item.id)} className={cn("flex items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors", hostId === item.id ? "border-primary bg-primary/10" : "hover:bg-muted/60")}>
                   <Server className="h-4 w-4 shrink-0 text-muted-foreground" />
-                  <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{item.name || item.address}</span><span className="block text-[11px] text-muted-foreground">{item.connectionMode === "agent" ? tx("Agent 隧道", "Agent tunnel") : tx("SSH 转发", "SSH forwarding")} · {/windows/i.test(item.os || "") ? "Windows" : "Linux"}</span></span>
+                  <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{item.name || item.address}</span><span className="block text-micro text-muted-foreground">{item.connectionMode === "agent" ? tx("Agent 隧道", "Agent tunnel") : tx("SSH 转发", "SSH forwarding")} · {/windows/i.test(item.os || "") ? "Windows" : "Linux"}</span></span>
                   <span className={cn("h-2 w-2 shrink-0 rounded-full", online ? "bg-success" : hostStatuses[item.id] ? "bg-muted-foreground/40" : "bg-warning")} title={online ? tx("在线", "Online") : tx("离线或未知", "Offline or unknown")} />
-                </button>
+                </PlainButton>
               );
             })}
           </div>
@@ -307,27 +310,27 @@ function MappingWizard({ hosts, hostStatuses, clientAddress, address, range, onC
           <div className="space-y-3">
             <div className="grid gap-2 [grid-template-columns:repeat(auto-fill,minmax(150px,1fr))]">
               {SERVICES.map((service) => (
-                <button key={service.key} type="button" disabled={!step1} onClick={() => chooseService(service)} className={cn("rounded-lg border px-3 py-2 text-left transition-colors disabled:opacity-50", serviceKey === service.key ? "border-primary bg-primary/10" : "hover:bg-muted/60")}>
+                <PlainButton key={service.key} type="button" disabled={!step1} onClick={() => chooseService(service)} className={cn("rounded-lg border px-3 py-2 text-left transition-colors disabled:opacity-50", serviceKey === service.key ? "border-primary bg-primary/10" : "hover:bg-muted/60")}>
                   <span className="block text-sm font-medium">{service.label} <span className="font-mono text-xs text-muted-foreground">{service.port}</span></span>
-                  <span className="block text-[11px] text-muted-foreground">{tx(service.hint[0], service.hint[1])}</span>
-                </button>
+                  <span className="block text-micro text-muted-foreground">{tx(service.hint[0], service.hint[1])}</span>
+                </PlainButton>
               ))}
-              <button type="button" disabled={!step1} onClick={() => chooseService(null)} className={cn("rounded-lg border border-dashed px-3 py-2 text-left transition-colors disabled:opacity-50", serviceKey === "custom" ? "border-primary bg-primary/10" : "hover:bg-muted/60")}>
+              <PlainButton type="button" disabled={!step1} onClick={() => chooseService(null)} className={cn("rounded-lg border border-dashed px-3 py-2 text-left transition-colors disabled:opacity-50", serviceKey === "custom" ? "border-primary bg-primary/10" : "hover:bg-muted/60")}>
                 <span className="block text-sm font-medium">{tx("其他端口", "Other port")}</span>
-                <span className="block text-[11px] text-muted-foreground">{tx("自己填写端口号", "Enter the port yourself")}</span>
-              </button>
+                <span className="block text-micro text-muted-foreground">{tx("自己填写端口号", "Enter the port yourself")}</span>
+              </PlainButton>
             </div>
             {serviceKey ? (
               <div className="grid gap-3 md:grid-cols-2">
-                <label className="space-y-1 text-xs"><span className="font-medium text-muted-foreground">{tx("服务端口", "Service port")}</span><input className={field} inputMode="numeric" value={targetPort} onChange={(event) => setTargetPort(event.target.value.replace(/\D/g, ""))} placeholder="22" /></label>
+                <label className="space-y-1 text-xs"><span className="font-medium text-muted-foreground">{tx("服务端口", "Service port")}</span><Input className={`w-auto ${field}`} inputMode="numeric" value={targetPort} onChange={(event) => setTargetPort(event.target.value.replace(/\D/g, ""))} placeholder="22" /></label>
                 <div className="space-y-1 text-xs">
                   <span className="font-medium text-muted-foreground">{tx("服务运行在", "The service runs on")}</span>
                   <div className="flex gap-0.5 rounded-lg bg-muted p-0.5">
-                    <button type="button" onClick={() => setLocation("local")} className={cn("h-8 flex-1 rounded-md text-xs", location === "local" ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{tx("这台主机本身", "This host itself")}</button>
-                    <button type="button" onClick={() => setLocation("lan")} className={cn("h-8 flex-1 rounded-md text-xs", location === "lan" ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{tx("它内网里的另一台设备", "Another device on its network")}</button>
+                    <PlainButton type="button" onClick={() => setLocation("local")} className={cn("h-8 flex-1 rounded-md text-xs", location === "local" ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{tx("这台主机本身", "This host itself")}</PlainButton>
+                    <PlainButton type="button" onClick={() => setLocation("lan")} className={cn("h-8 flex-1 rounded-md text-xs", location === "lan" ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{tx("它内网里的另一台设备", "Another device on its network")}</PlainButton>
                   </div>
                 </div>
-                {location === "lan" ? <label className="space-y-1 text-xs md:col-span-2"><span className="font-medium text-muted-foreground">{tx("那台设备的内网 IP（例如 192.168.1.20）", "That device's private IP (e.g. 192.168.1.20)")}</span><input className={field} value={lanAddress} onChange={(event) => setLanAddress(event.target.value)} placeholder="192.168.1.20" /></label> : null}
+                {location === "lan" ? <label className="space-y-1 text-xs md:col-span-2"><span className="font-medium text-muted-foreground">{tx("那台设备的内网 IP（例如 192.168.1.20）", "That device's private IP (e.g. 192.168.1.20)")}</span><Input className={`w-auto ${field}`} value={lanAddress} onChange={(event) => setLanAddress(event.target.value)} placeholder="192.168.1.20" /></label> : null}
               </div>
             ) : null}
           </div>
@@ -341,19 +344,19 @@ function MappingWizard({ hosts, hostStatuses, clientAddress, address, range, onC
                 ["custom", tx("指定的 IP", "Specific IPs"), tx("填写允许的 IP 或网段，多个用逗号分隔。", "Allowed IPs or ranges, comma separated.")],
                 ["anyone", tx("任何人", "Anyone"), tx("知道地址就能连，只在服务自身有密码时使用。", "Anyone with the address; only when the service has its own password.")],
               ] as const).map(([key, label, hint]) => (
-                <button key={key} type="button" disabled={!step2} onClick={() => setAccess(key)} className={cn("rounded-lg border px-3 py-2 text-left transition-colors disabled:opacity-50", access === key ? key === "anyone" ? "border-warning bg-warning/10" : "border-primary bg-primary/10" : "hover:bg-muted/60")}>
+                <PlainButton key={key} type="button" disabled={!step2} onClick={() => setAccess(key)} className={cn("rounded-lg border px-3 py-2 text-left transition-colors disabled:opacity-50", access === key ? key === "anyone" ? "border-warning bg-warning/10" : "border-primary bg-primary/10" : "hover:bg-muted/60")}>
                   <span className="block text-sm font-medium">{label}</span>
-                  <span className="block text-[11px] text-muted-foreground">{hint}</span>
-                </button>
+                  <span className="block text-micro text-muted-foreground">{hint}</span>
+                </PlainButton>
               ))}
             </div>
-            {access === "custom" ? <input className={field} value={custom} onChange={(event) => setCustom(event.target.value)} placeholder="1.2.3.4, 10.0.0.0/8" /> : null}
-            <button type="button" className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground" onClick={() => setAdvanced((value) => !value)}><ChevronDown className={cn("h-3.5 w-3.5 transition-transform", advanced ? "" : "-rotate-90")} />{tx("高级选项（名称、监听端口、协议）", "Advanced (name, listen port, protocol)")}</button>
+            {access === "custom" ? <Input className={`w-auto ${field}`} value={custom} onChange={(event) => setCustom(event.target.value)} placeholder="1.2.3.4, 10.0.0.0/8" /> : null}
+            <PlainButton type="button" className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground" onClick={() => setAdvanced((value) => !value)}><ChevronDown className={cn("h-3.5 w-3.5 transition-transform", advanced ? "" : "-rotate-90")} />{tx("高级选项（名称、监听端口、协议）", "Advanced (name, listen port, protocol)")}</PlainButton>
             {advanced ? (
               <div className="grid gap-3 md:grid-cols-3">
-                <label className="space-y-1 text-xs"><span className="font-medium text-muted-foreground">{tx("名称", "Name")}</span><input className={field} value={name} onChange={(event) => setName(event.target.value)} placeholder={tx("例如：家里 NAS 的 SSH", "e.g. Home NAS SSH")} /></label>
-                <label className="space-y-1 text-xs"><span className="font-medium text-muted-foreground">{tx("面板监听端口（{min}–{max}）", "Panel port ({min}–{max})", { min: String(range.min ?? "—"), max: String(range.max ?? "—") })}</span><input className={field} inputMode="numeric" placeholder={tx("留空自动分配", "Empty = automatic")} value={listenPort} onChange={(event) => setListenPort(event.target.value.replace(/\D/g, ""))} /></label>
-                <label className="space-y-1 text-xs"><span className="font-medium text-muted-foreground">{tx("协议", "Protocol")}</span><select className={field} value={protocol} onChange={(event) => setProtocol(event.target.value)}><option value="tcp">{tx("TCP（绝大多数服务）", "TCP (most services)")}</option><option value="udp" disabled={host?.connectionMode !== "agent"}>{tx("UDP（仅 Agent 主机）", "UDP (Agent hosts only)")}</option></select></label>
+                <label className="space-y-1 text-xs"><span className="font-medium text-muted-foreground">{tx("名称", "Name")}</span><Input className={`w-auto ${field}`} value={name} onChange={(event) => setName(event.target.value)} placeholder={tx("例如：家里 NAS 的 SSH", "e.g. Home NAS SSH")} /></label>
+                <label className="space-y-1 text-xs"><span className="font-medium text-muted-foreground">{tx("面板监听端口（{min}–{max}）", "Panel port ({min}–{max})", { min: String(range.min ?? "—"), max: String(range.max ?? "—") })}</span><Input className={`w-auto ${field}`} inputMode="numeric" placeholder={tx("留空自动分配", "Empty = automatic")} value={listenPort} onChange={(event) => setListenPort(event.target.value.replace(/\D/g, ""))} /></label>
+                <label className="space-y-1 text-xs"><span className="font-medium text-muted-foreground">{tx("协议", "Protocol")}</span><Select className={`w-auto ${field}`} value={protocol} onChange={(event) => setProtocol(event.target.value)}><option value="tcp">{tx("TCP（绝大多数服务）", "TCP (most services)")}</option><option value="udp" disabled={host?.connectionMode !== "agent"}>{tx("UDP（仅 Agent 主机）", "UDP (Agent hosts only)")}</option></Select></label>
               </div>
             ) : null}
           </div>

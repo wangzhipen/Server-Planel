@@ -13,6 +13,10 @@ import { errorMessage } from "@/errors";
 import { TaskProgress, type HostPosture } from "@/pages/security-fleet";
 import { FirewallRulesEditor, type FirewallPolicy } from "@/pages/security-firewall";
 import { HardeningEditor, type HardeningCatalogItem, type HardeningPolicy } from "@/pages/security-hardening";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -35,7 +39,7 @@ export function PolicyPanel({ postures, onChanged }: { postures: HostPosture[]; 
     <div className="space-y-4">
       <div className="flex w-fit gap-1 rounded-lg border p-1 text-sm" role="tablist">
         {([["ssh", tx("SSH 安全策略", "SSH policy")], ["firewall", tx("防火墙策略", "Firewall policy")], ["hardening", tx("系统加固", "Hardening")]] as Array<[PolicyKind, string]>).map(([key, label]) => (
-          <button key={key} type="button" role="tab" aria-selected={kind === key} className={`rounded-md px-3 py-1.5 ${kind === key ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`} onClick={() => setKind(key)}>{label}</button>
+          <PlainButton key={key} type="button" role="tab" aria-selected={kind === key} className={`rounded-md px-3 py-1.5 ${kind === key ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`} onClick={() => setKind(key)}>{label}</PlainButton>
         ))}
       </div>
       <KindPolicy key={kind} kind={kind} postures={postures} onChanged={onChanged} />
@@ -122,7 +126,7 @@ function KindPolicy({ kind, postures, onChanged }: { kind: PolicyKind; postures:
             {!form ? <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin" /> : <>
               {kind === "firewall" ? <FirewallRulesEditor value={form as FirewallPolicy} onChange={setForm} /> : kind === "hardening" ? <HardeningEditor value={form as HardeningPolicy} onChange={setForm} catalog={(data.data?.catalog || []) as HardeningCatalogItem[]} /> : <SSHEditor form={form as SSHPolicy} setForm={setForm} />}
               <div className="flex flex-wrap gap-2 pt-3">
-                <input className={input + " min-w-0 flex-1"} value={note} onChange={(event) => setNote(event.target.value)} maxLength={300} placeholder={tx("版本说明（可选）", "Version note (optional)")} aria-label={tx("版本说明", "Version note")} />
+                <Input className={input + " min-w-0 flex-1"} value={note} onChange={(event) => setNote(event.target.value)} maxLength={300} placeholder={tx("版本说明（可选）", "Version note (optional)")} aria-label={tx("版本说明", "Version note")} />
                 <Button onClick={() => void save()} disabled={saving}>{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}{tx("保存为新版本", "Save as new version")}</Button>
               </div>
             </>}
@@ -131,12 +135,12 @@ function KindPolicy({ kind, postures, onChanged }: { kind: PolicyKind; postures:
         <Card>
           <CardHeader><CardTitle className="text-base">{tx("下发", "Apply")}</CardTitle><CardDescription>{tx("先逐台预览变更与风险，确认后批量执行并逐台验证。", "Each host is previewed for changes and risks, then applied and verified.")}</CardDescription></CardHeader>
           <CardContent className="space-y-3">
-            <select className={input + " w-full"} value={version} onChange={(event) => setVersion(Number(event.target.value))} aria-label={tx("版本", "Version")}>
+            <Select className={input + " w-full"} value={version} onChange={(event) => setVersion(Number(event.target.value))} aria-label={tx("版本", "Version")}>
               <option value={0}>{tx("选择版本", "Choose a version")}</option>
               {versions.map((item) => <option key={item.version} value={item.version}>v{item.version} · {item.createdBy} · {formatTimestamp(item.createdAt)}{item.note ? ` · ${item.note}` : ""}</option>)}
-            </select>
+            </Select>
             <div className="max-h-56 space-y-1 overflow-y-auto rounded-lg border p-2">
-              {postures.map((item) => <label key={item.hostId} className="flex items-center gap-2 text-sm"><input type="checkbox" aria-label={item.name || item.hostId} checked={selected.has(item.hostId)} onChange={() => setSelected((current) => { const next = new Set(current); if (next.has(item.hostId)) next.delete(item.hostId); else next.add(item.hostId); return next; })} />{item.name || item.hostId}</label>)}
+              {postures.map((item) => <label key={item.hostId} className="flex items-center gap-2 text-sm"><Checkbox aria-label={item.name || item.hostId} checked={selected.has(item.hostId)} onChange={() => setSelected((current) => { const next = new Set(current); if (next.has(item.hostId)) next.delete(item.hostId); else next.add(item.hostId); return next; })} />{item.name || item.hostId}</label>)}
             </div>
             <Button onClick={() => void apply()} disabled={!version || !selected.size || applying}>{applying ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}{tx("预览并下发", "Preview and apply")}</Button>
           </CardContent>
@@ -174,11 +178,11 @@ function SSHEditor({ form, setForm }: { form: SSHPolicy; setForm: (next: SSHPoli
   const row = "flex flex-wrap items-center justify-between gap-3 py-2.5";
   return (
     <>
-              <label className={row}><span className="text-sm">{tx("root 登录", "Root login")}</span><select className={input} value={form.permitRootLogin} onChange={(event) => setForm({ ...form, permitRootLogin: event.target.value })}><option value="yes">{tx("允许（密码或密钥）", "Allowed (password or key)")}</option><option value="prohibit-password">{tx("仅允许密钥", "Keys only")}</option><option value="no">{tx("禁止", "Denied")}</option></select></label>
-              <label className={row}><span><span className="block text-sm">{tx("允许密码登录", "Password login")}</span><span className="text-xs text-muted-foreground">{tx("关闭前请确认已配置登录密钥", "Make sure login keys exist before turning this off")}</span></span><input type="checkbox" checked={form.passwordAuthentication} onChange={(event) => setForm({ ...form, passwordAuthentication: event.target.checked })} /></label>
-              <label className={row}><span className="text-sm">{tx("单次连接最多认证次数", "Max auth tries")}</span><input type="number" min={1} max={10} className={input + " w-24"} value={form.maxAuthTries} onChange={(event) => setForm({ ...form, maxAuthTries: Number(event.target.value) })} /></label>
-              <label className={row}><span className="text-sm">{tx("允许 X11 转发", "X11 forwarding")}</span><input type="checkbox" checked={form.x11Forwarding} onChange={(event) => setForm({ ...form, x11Forwarding: event.target.checked })} /></label>
-              <label className={row}><span className="text-sm">{tx("空闲探测间隔（秒，0 关闭）", "Keep-alive interval (s, 0 = off)")}</span><input type="number" min={0} max={3600} className={input + " w-24"} value={form.clientAliveInterval} onChange={(event) => setForm({ ...form, clientAliveInterval: Number(event.target.value) })} /></label>
+              <label className={row}><span className="text-sm">{tx("root 登录", "Root login")}</span><Select className={`w-auto ${input}`} value={form.permitRootLogin} onChange={(event) => setForm({ ...form, permitRootLogin: event.target.value })}><option value="yes">{tx("允许（密码或密钥）", "Allowed (password or key)")}</option><option value="prohibit-password">{tx("仅允许密钥", "Keys only")}</option><option value="no">{tx("禁止", "Denied")}</option></Select></label>
+              <label className={row}><span><span className="block text-sm">{tx("允许密码登录", "Password login")}</span><span className="text-xs text-muted-foreground">{tx("关闭前请确认已配置登录密钥", "Make sure login keys exist before turning this off")}</span></span><Checkbox checked={form.passwordAuthentication} onChange={(event) => setForm({ ...form, passwordAuthentication: event.target.checked })} /></label>
+              <label className={row}><span className="text-sm">{tx("单次连接最多认证次数", "Max auth tries")}</span><Input type="number" min={1} max={10} className={input + " w-24"} value={form.maxAuthTries} onChange={(event) => setForm({ ...form, maxAuthTries: Number(event.target.value) })} /></label>
+              <label className={row}><span className="text-sm">{tx("允许 X11 转发", "X11 forwarding")}</span><Checkbox checked={form.x11Forwarding} onChange={(event) => setForm({ ...form, x11Forwarding: event.target.checked })} /></label>
+              <label className={row}><span className="text-sm">{tx("空闲探测间隔（秒，0 关闭）", "Keep-alive interval (s, 0 = off)")}</span><Input type="number" min={0} max={3600} className={input + " w-24"} value={form.clientAliveInterval} onChange={(event) => setForm({ ...form, clientAliveInterval: Number(event.target.value) })} /></label>
     </>
   );
 }

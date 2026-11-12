@@ -34,6 +34,10 @@ import { ClusterMap } from "./k8s-topology";
 import { AppTopology } from "./k8s-app-topology";
 import { waitTask } from "@/pages/market-install-dialog";
 import { MarketTaskView } from "@/pages/market-task-view";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
 
 const input = "h-9 w-full rounded-md border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring";
 
@@ -94,10 +98,10 @@ function ClusterList({ onNavigate }: { onNavigate: (path: string) => void }) {
             <Card key={cluster.id} className="transition-shadow hover:shadow-elev2">
               <CardContent className="space-y-3 pt-5">
                 <div className="flex items-start justify-between gap-2">
-                  <button type="button" className="min-w-0 text-left" onClick={() => onNavigate(target(cluster.id))}>
+                  <PlainButton type="button" className="min-w-0 text-left" onClick={() => onNavigate(target(cluster.id))}>
                     <p className="truncate font-semibold">{cluster.name}</p>
                     <p className="truncate text-xs text-muted-foreground">{[cluster.platform, cluster.version].filter(Boolean).join(" · ") || cluster.server}</p>
-                  </button>
+                  </PlainButton>
                   <Badge variant={status.tone}>{status.text}</Badge>
                 </div>
                 <div className="flex flex-wrap gap-1.5 text-xs text-muted-foreground">
@@ -127,10 +131,10 @@ function HostSelect({ value, onChange, optional }: { value: string; onChange: (v
   const hosts = useV8Query((signal) => v8Api.listHosts({ signal }), [], { passSignal: true, dedupKey: "hosts-list" });
   const linux = (hosts.data?.hosts || []).filter((host) => host.enabled && !/windows/i.test(host.os));
   return (
-    <select className={input} value={value} onChange={(event) => onChange(event.target.value)}>
+    <Select className={`w-auto ${input}`} value={value} onChange={(event) => onChange(event.target.value)}>
       <option value="">{optional ? localize("不经过 Agent，面板直接连接", "Connect directly from the panel") : localize("选择主机", "Choose a host")}</option>
       {linux.map((host) => <option key={host.id} value={host.id}>{host.name} · {host.address}{host.connectionMode === "agent" ? " · Agent" : ""}</option>)}
-    </select>
+    </Select>
   );
 }
 
@@ -182,7 +186,7 @@ function AddClusterDialog({ onClose, onAdded }: { onClose: () => void; onAdded: 
     }
   };
   const tab = (key: "install" | "agent" | "direct", label: string) => (
-    <button type="button" role="tab" aria-selected={mode === key} onClick={() => setMode(key)} className={cn("h-8 flex-1 rounded-md px-3 text-sm", mode === key ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{label}</button>
+    <PlainButton type="button" role="tab" aria-selected={mode === key} onClick={() => setMode(key)} className={cn("h-8 flex-1 rounded-md px-3 text-sm", mode === key ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{label}</PlainButton>
   );
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
@@ -199,7 +203,7 @@ function AddClusterDialog({ onClose, onAdded }: { onClose: () => void; onAdded: 
           </div>
           <label className="block space-y-1.5 text-sm">
             <span className="font-medium">{localize("名称（可选）", "Name (optional)")}</span>
-            <input className={input} value={name} maxLength={64} onChange={(event) => setName(event.target.value)} placeholder={mode === "agent" ? localize("默认使用主机名", "defaults to the host name") : localize("默认使用上下文名", "defaults to the context name")} />
+            <Input className={`w-auto ${input}`} value={name} maxLength={64} onChange={(event) => setName(event.target.value)} placeholder={mode === "agent" ? localize("默认使用主机名", "defaults to the host name") : localize("默认使用上下文名", "defaults to the context name")} />
           </label>
           {mode === "install" ? (
             <div className="space-y-2 text-sm">
@@ -223,7 +227,7 @@ function AddClusterDialog({ onClose, onAdded }: { onClose: () => void; onAdded: 
               </label>
               <label className="block space-y-1.5">
                 <span className="font-medium">{localize("上下文（可选）", "Context (optional)")}</span>
-                <input className={input} value={context} onChange={(event) => setContext(event.target.value)} placeholder={localize("默认使用 current-context", "defaults to current-context")} />
+                <Input className={`w-auto ${input}`} value={context} onChange={(event) => setContext(event.target.value)} placeholder={localize("默认使用 current-context", "defaults to current-context")} />
               </label>
               <div className="space-y-1.5">
                 <span className="font-medium">{localize("经哪台主机连接（可选）", "Relay host (optional)")}</span>
@@ -301,7 +305,7 @@ function ClusterSettingsDialog({ cluster, onClose, onChanged }: { cluster: K8sCl
           <section className="space-y-2">
             <p className="font-medium">{localize("名称", "Name")}</p>
             <div className="flex gap-2">
-              <input className={input} value={name} maxLength={64} onChange={(event) => setName(event.target.value)} />
+              <Input className={`w-auto ${input}`} value={name} maxLength={64} onChange={(event) => setName(event.target.value)} />
               <Button variant="outline" disabled={!name.trim() || name === cluster.name || Boolean(busy)} onClick={() => run("rename", () => v8Api.renameK8sCluster(cluster.id, { name }), localize("已保存", "Saved"))}>{localize("保存", "Save")}</Button>
             </div>
           </section>
@@ -347,7 +351,7 @@ function ClusterSettingsDialog({ cluster, onClose, onChanged }: { cluster: K8sCl
           <section className="space-y-2 rounded-md border border-destructive/30 p-3">
             <p className="font-medium text-destructive">{localize("移除集群", "Remove cluster")}</p>
             <label className="flex items-start gap-2 text-xs">
-              <input type="checkbox" className="mt-0.5" checked={cleanup} onChange={(event) => setCleanup(event.target.checked)} />
+              <Checkbox className="mt-0.5" checked={cleanup} onChange={(event) => setCleanup(event.target.checked)} />
               <span>{localize("同时清理面板在集群里创建的账号、角色和命名空间", "Also delete the account, roles and namespace the panel created in the cluster")}</span>
             </label>
             <Button variant="outline" className="border-destructive/40 text-destructive" disabled={Boolean(busy)} onClick={remove}>{localize("移除", "Remove")}</Button>
@@ -365,7 +369,7 @@ function ClusterSettingsDialog({ cluster, onClose, onChanged }: { cluster: K8sCl
 function MapViews({ cluster }: { cluster: K8sCluster }) {
   const [view, setView] = useState<"apps" | "nodes">("apps");
   const option = (key: "apps" | "nodes", label: string) => (
-    <button type="button" role="tab" aria-selected={view === key} onClick={() => setView(key)} className={cn("h-8 rounded-md px-3 text-sm", view === key ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{label}</button>
+    <PlainButton type="button" role="tab" aria-selected={view === key} onClick={() => setView(key)} className={cn("h-8 rounded-md px-3 text-sm", view === key ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{label}</PlainButton>
   );
   return (
     <div className="space-y-3">
@@ -401,10 +405,10 @@ function ClusterWorkspace({ clusterId, category, resource, onNavigate }: { clust
       <SectionPicker sections={tabs} current={category} onSelect={(id) => onNavigate(id === "overview" ? base : `${base}/${id}`)} />
       <div role="tablist" className="hidden max-w-full flex-wrap gap-0.5 rounded-lg bg-muted p-0.5 md:inline-flex">
         {tabs.map((tab) => (
-          <button key={tab.id} type="button" role="tab" aria-selected={category === tab.id} onClick={() => onNavigate(tab.id === "overview" ? base : `${base}/${tab.id}`)}
+          <PlainButton key={tab.id} type="button" role="tab" aria-selected={category === tab.id} onClick={() => onNavigate(tab.id === "overview" ? base : `${base}/${tab.id}`)}
             className={cn("h-9 shrink-0 rounded-md px-3 text-sm sm:px-4", category === tab.id ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground")}>
             {localize(tab.zh, tab.en)}
-          </button>
+          </PlainButton>
         ))}
       </div>
       {category === "map" ? <MapViews cluster={cluster} /> : category === "monitoring" ? <K8sMonitoring cluster={cluster} /> : category === "projects" ? <K8sProjects cluster={cluster} /> : category === "helm" ? <HelmApps cluster={cluster} /> : category === "backups" ? <K8sBackups cluster={cluster} /> : category === "overview"

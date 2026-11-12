@@ -77,7 +77,7 @@ export function UpdateDialog() {
             <section key={note.release}>
               <h4 className="text-xs font-medium text-muted-foreground">r{note.release} · {note.date}</h4>
               <ul className="mt-1 list-disc space-y-1 pl-5">
-                {sortNoteItems(note).map((item, index) => <li key={index}>{item.area === "client" && <span className="mr-1 rounded bg-primary/10 px-1 text-[11px] text-primary">{tx("客户端", "Client")}</span>}{localize(item.zh, item.en)}</li>)}
+                {sortNoteItems(note).map((item, index) => <li key={index}>{item.area === "client" && <span className="mr-1 rounded bg-primary/10 px-1 text-micro text-primary">{tx("客户端", "Client")}</span>}{localize(item.zh, item.en)}</li>)}
               </ul>
             </section>
           ))}
