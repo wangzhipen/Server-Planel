@@ -20,6 +20,9 @@ describe("central host context reconciliation", () => {
     expect(preservesGlobalHostContextRoute("/app/remote-desktop")).toBe(true);
     expect(preservesGlobalHostContextRoute("/app/settings/ai")).toBe(true);
     expect(preservesGlobalHostContextRoute("/app/settings/security")).toBe(true);
+    expect(preservesGlobalHostContextRoute("/app/apps/containers")).toBe(true);
+    expect(preservesGlobalHostContextRoute("/app/apps/compose")).toBe(true);
+    expect(preservesGlobalHostContextRoute("/app/docker")).toBe(false);
     expect(preservesGlobalHostContextRoute("/app/settings")).toBe(true);
     expect(preservesGlobalHostContextRoute("/app/apps")).toBe(true);
     expect(preservesGlobalHostContextRoute("/app/ai")).toBe(true);

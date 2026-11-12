@@ -64,6 +64,10 @@ function dateText(value?: string) {
 }
 
 /** Certificates of one host, refreshed on demand and while any is issuing. */
+// One empty list for "nothing yet", so callers that sync the list in an
+// effect do not see a new array on every render (and loop).
+const noCerts: SiteCert[] = [];
+
 export function useSiteCerts(hostId?: string) {
   const visible = useWorkbenchVisible();
   const query = useV8Query(`site-certs:${hostId || "none"}`, async (signal) => {
@@ -72,7 +76,7 @@ export function useSiteCerts(hostId?: string) {
     if (!response.success) throw new Error("certificate list request failed");
     return response.certs || [];
   }, [hostId], { enabled: Boolean(hostId), passSignal: true, retry: 0 });
-  const certs = query.data || [];
+  const certs = query.data ?? noCerts;
   const issuing = certs.some((cert) => cert.state === "issuing");
   useEffect(() => {
     if (!issuing || !visible) return;

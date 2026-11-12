@@ -135,5 +135,6 @@ function syncHostUrl(hostId: string) {
 export function preservesGlobalHostContextRoute(pathname: string) {
   const relative = appRelativePath(pathname);
   const globalSection = relative.match(/^\/([^/]+)$/);
-  return relative.startsWith("/settings/") || Boolean(globalSection && GLOBAL_HOST_CONTEXT_ROUTES.has(globalSection[1]));
+  // The application centre keeps its tab (/apps/containers, /apps/compose…).
+  return relative.startsWith("/settings/") || relative.startsWith("/apps/") || Boolean(globalSection && GLOBAL_HOST_CONTEXT_ROUTES.has(globalSection[1]));
 }

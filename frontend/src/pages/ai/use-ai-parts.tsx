@@ -1,6 +1,8 @@
 // The composer and the conversation list, built from the state above.
 import type { FormEvent } from "react";
-import { ArrowUp, Brain, FastForward, Check, Copy, ImagePlus, Pencil, SlidersHorizontal, ShieldCheck, Sparkles, Square, X, BookMarked, ClipboardPaste } from "lucide-react";
+import { ArrowUp, Brain, FastForward, Check, Copy, ImagePlus, Pencil, Plus, SlidersHorizontal, ShieldCheck, Sparkles, Square, X, BookMarked, ClipboardPaste } from "lucide-react";
+import { DropdownMenu } from "@/components/ui/dropdown-menu";
+import { useI18n } from "@/i18n";
 import { Button } from "@/components/ui/button";
 import { ReasoningEffortPicker } from "@/components/reasoning-effort-picker";
 import { cn } from "@/lib/utils";
@@ -18,6 +20,7 @@ import type { useAIConversation } from "@/pages/ai/use-ai-conversation";
 import type { useAIActions } from "@/pages/ai/use-ai-actions";
 
 export function useAIParts(ctx: ReturnType<typeof useAIState> & ReturnType<typeof useAIConversation> & ReturnType<typeof useAIActions>) {
+  const { t } = useI18n();
   const { activeMode, activeModel, activeProviderId, activeReasoningEffort, addImages, analyseClipboard, applyPrompt, autonomy, caseState, changeScope, closeCase, confirmTools, conversationId, copyText, currentReasoningCapability, docked, editingQuestion, empty, fileRef, greeting, hostList, hostName, images, input, inputRef, isAdmin, items, lastAssistantKey, lastUserKey, memoryOn, modelOptions, modelTraits, models, noProvider, now, onKeyDown, overlay, pickMode, pickModel, promptIndex, promptMatches, promptMenuOpen, provider, providerOptions, rateAnswer, ratings, reasoningCapability, reasoningEfforts, reasoningKey, regenerate, renderCard, resendEdited, roster, runCase, scopeChanging, scopeHost, send, sending, setConfigOpen, setEditingQuestion, setImages, setInput, setLibraryOpen, setOpsOpen, setOpsTab, setPromptIndex, setReasoningEfforts, setTraceQuery, stopTurn, suggestions, supersededChecklists, toggleAutonomy, toggleMemory, tx, waitingCards } = ctx;
   const composer = (
     <form className={cn("mx-auto w-full max-w-3xl", docked ? "px-2 pb-2" : "px-4 pb-4")} onSubmit={(event: FormEvent) => { event.preventDefault(); void send(input); }}>
@@ -51,28 +54,36 @@ export function useAIParts(ctx: ReturnType<typeof useAIState> & ReturnType<typeo
           placeholder={scopeHost ? tx("描述问题，例如：nginx 访问很慢，帮我查一下", "Describe the problem, e.g. nginx is slow, please check") : tx("问我任何问题，或者让我做点什么…", "Ask me anything, or ask me to make something…")}
           className="field-bare block max-h-[220px] min-h-[52px] w-full resize-none bg-transparent px-4 pb-1 pt-3.5 text-title leading-6 placeholder:text-muted-foreground/70 max-md:max-h-[140px] max-md:min-h-[44px] max-md:pt-2.5"
         />
-        <div className="flex flex-wrap items-center gap-1 px-2 pb-2">
+        {/* One row: the tools used now and then sit behind 「+」, each with a
+            full label; the model, mode, reasoning and host scope stay in view;
+            send is always on the right. A switch that is off its usual state
+            shows as a chip so it is never hidden. */}
+        <div className="flex items-center gap-1 px-2 pb-2">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+          <Input className="hidden" ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple onChange={(event) => { void addImages(event.target.files); event.target.value = ""; }} />
+          <DropdownMenu
+            label={t("ai.composer.tools")}
+            side={empty ? "bottom" : "top"}
+            align="start"
+            className="w-64"
+            trigger={<Plus className="h-4 w-4 text-muted-foreground" />}
+            items={[
+              { label: tx("截图", "Image"), icon: <ImagePlus />, disabled: images.length >= 4, onSelect: () => fileRef.current?.click() },
+              ...(typeof navigator !== "undefined" && typeof navigator.clipboard?.readText === "function" ? [{ label: tx("剪贴板", "Clipboard"), icon: <ClipboardPaste />, disabled: sending || noProvider, onSelect: () => void analyseClipboard() }] : []),
+              { label: tx("提示词", "Prompts"), icon: <BookMarked />, hint: "/", onSelect: () => setLibraryOpen(true) },
+              { separator: true },
+              { label: tx("记忆", "Memory"), icon: <Brain />, hint: memoryOn ? t("ai.composer.on") : t("ai.composer.off"), onSelect: toggleMemory },
+              { label: t("ai.composer.runMode"), icon: autonomy === "auto" ? <FastForward /> : <ShieldCheck />, hint: autonomy === "auto" ? tx("自动执行", "Automatic") : tx("逐个确认", "Approve each"), onSelect: toggleAutonomy },
+            ]}
+          />
           <ModelPicker providers={providerOptions} providerId={activeProviderId} model={activeModel} models={modelOptions} roster={roster.data?.models || []} traits={models.data?.traits as Record<string, unknown> | undefined} loading={models.loading} onPick={pickModel} onRefresh={() => models.reload()} onConfigure={isAdmin ? () => setConfigOpen(true) : undefined} tx={tx} disabled={!provider} />
           <ModeSwitch mode={activeMode} traits={modelTraits} onChange={pickMode} tx={tx} compact={overlay} />
           <ReasoningEffortPicker key={reasoningKey} providerId={activeProviderId} model={activeModel} value={activeReasoningEffort} capability={currentReasoningCapability} admin={isAdmin} disabled={sending || scopeChanging || !provider} tx={tx} onTested={() => reasoningCapability.reload()} onChange={(value) => { const next = { ...reasoningEfforts, [reasoningKey]: value }; setReasoningEfforts(next); writePrefs({ reasoningEfforts: next }); }} />
-          <Input className="w-auto" ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden onChange={(event) => { void addImages(event.target.files); event.target.value = ""; }} />
-          <PlainButton type="button" onClick={() => fileRef.current?.click()} disabled={images.length >= 4} title={tx("附上截图（也可直接粘贴）。需要模型支持图片识别。", "Attach a screenshot (or paste one). The model must support images.")} className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground transition-colors hover:bg-muted disabled:opacity-50">
-            <ImagePlus className="h-3.5 w-3.5" />{!overlay && tx("截图", "Image")}
-          </PlainButton>
-          <PlainButton type="button" onClick={toggleMemory} aria-pressed={memoryOn} title={memoryOn ? tx("记忆已开启：会参考你保存的长期记忆，并记住你说「记住…」的内容", "Memory on: uses saved memories and keeps what you ask it to remember") : tx("记忆已关闭：本次对话不读取也不保存长期记忆", "Memory off: this chat neither reads nor saves memories")} className={cn("inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs transition-colors", memoryOn ? "text-primary hover:bg-primary/10" : "text-muted-foreground line-through decoration-muted-foreground/60 hover:bg-muted")}>
-            <Brain className="h-3.5 w-3.5" />{!overlay && tx("记忆", "Memory")}
-          </PlainButton>
-          {typeof navigator !== "undefined" && typeof navigator.clipboard?.readText === "function" && <PlainButton type="button" disabled={sending || noProvider} onClick={() => void analyseClipboard()} title={tx("分析剪贴板里的日志、报错或配置", "Analyse a log, error or configuration on the clipboard")} className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground transition-colors hover:bg-muted disabled:opacity-50">
-            <ClipboardPaste className="h-3.5 w-3.5" />{!overlay && tx("剪贴板", "Clipboard")}
-          </PlainButton>}
-          <PlainButton type="button" onClick={() => setLibraryOpen(true)} title={tx("提示词库：常用的提问存起来，输入 / 就能调出", "Prompt library: keep questions you ask often and bring them up with /")} className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground transition-colors hover:bg-muted">
-            <BookMarked className="h-3.5 w-3.5" />{!overlay && tx("提示词", "Prompts")}
-          </PlainButton>
-          <PlainButton type="button" onClick={toggleAutonomy} aria-pressed={autonomy === "auto"} title={autonomy === "auto" ? tx("自动执行：修改操作不再逐个确认，全部记入审计；高危操作（L3）仍然需要你确认。点击改回逐个确认", "Automatic: changes run without asking and are audited; high-risk (L3) actions still ask you. Click to approve each change") : tx("逐个确认：每个修改操作都等你确认。点击改为自动执行（高危操作仍会确认）", "Approve each: every change waits for you. Click to run changes automatically (high-risk actions still ask)")} className={cn("inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs transition-colors", autonomy === "auto" ? "bg-warning/10 text-warning hover:bg-warning/15" : "text-muted-foreground hover:bg-muted")}>
-            {autonomy === "auto" ? <FastForward className="h-3.5 w-3.5" /> : <ShieldCheck className="h-3.5 w-3.5" />}{!overlay && (autonomy === "auto" ? tx("自动执行", "Automatic") : tx("逐个确认", "Approve each"))}
-          </PlainButton>
           <ScopePicker hosts={hostList} value={scopeHost} onChange={changeScope} disabled={sending || scopeChanging} compact={overlay} tx={tx} />
-          <div className="ml-auto">
+          {!memoryOn && <PlainButton type="button" onClick={toggleMemory} title={t("ai.composer.memoryOffHint")} className="inline-flex h-7 items-center gap-1 rounded-full bg-muted px-2 text-micro text-muted-foreground hover:text-foreground"><Brain className="h-3 w-3" />{t("ai.composer.memoryOff")}</PlainButton>}
+          {autonomy === "auto" && <PlainButton type="button" onClick={toggleAutonomy} title={t("ai.composer.autoHint")} className="inline-flex h-7 items-center gap-1 rounded-full bg-warning/10 px-2 text-micro text-warning hover:bg-warning/15"><FastForward className="h-3 w-3" />{t("ai.composer.auto")}</PlainButton>}
+          </div>
+          <div className="shrink-0 self-end">
             {sending ? (
               <Button type="button" size="icon" variant="outline" className="h-8 w-8 rounded-lg" onClick={stopTurn} aria-label={tx("停止", "Stop")} title={tx("停止，包括正在执行的命令", "Stop, including any running command")}><Square className="h-3.5 w-3.5 fill-current" /></Button>
             ) : (

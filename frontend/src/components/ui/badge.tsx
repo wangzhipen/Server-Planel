@@ -16,8 +16,9 @@ const badgeVariants = cva("inline-flex items-center gap-1 rounded-full border px
   defaultVariants: { variant: "default" },
 });
 
-export interface BadgeProps extends HTMLAttributes<HTMLDivElement>, VariantProps<typeof badgeVariants> {}
+/** Inline (a span), so it can sit in a sentence or a paragraph. */
+export interface BadgeProps extends HTMLAttributes<HTMLSpanElement>, VariantProps<typeof badgeVariants> {}
 
 export function Badge({ className, variant, ...props }: BadgeProps) {
-  return <div className={cn(badgeVariants({ variant }), className)} {...props} />;
+  return <span className={cn(badgeVariants({ variant }), className)} {...props} />;
 }

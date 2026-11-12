@@ -107,7 +107,7 @@ export default defineConfig(({ mode }) => {
       noDiscovery: true,
       // Keep React's CommonJS-backed client entry on Vite's optimized ESM
       // path even when automatic dependency discovery is disabled.
-      include: ["react", "react-dom/client", "@xterm/xterm", "@xterm/addon-fit"],
+      include: ["react", "react-dom/client", "@xterm/xterm", "@xterm/addon-fit", "@xterm/addon-search", "@xterm/addon-web-links"],
       // Vite 6 resolves the dependency target separately from
       // optimizeDeps.esbuildOptions. Keep that resolved target at ESNext so
       // noVNC's native top-level await is accepted by the scanner.

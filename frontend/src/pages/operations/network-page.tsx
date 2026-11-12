@@ -107,7 +107,7 @@ function NetworkOutputPage({
                     {tx("网卡、地址、路由与 DNS", "Interfaces, addresses, routes and DNS")}
                   </CardDescription>
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   {actions.map((action) => (
                     <Button
                       key={action}
