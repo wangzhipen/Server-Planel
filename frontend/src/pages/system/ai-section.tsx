@@ -1,0 +1,107 @@
+// AI settings: providers, models and usage.
+import { useEffect, useMemo, useState } from "react";
+import { Bot, CheckCircle2, Loader2 } from "lucide-react";
+import { v8Api, selectAIProvider } from "@/api/v8";
+import { AIPrivacyCard } from "@/pages/ai-privacy";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
+import { useToast } from "@/components/ui/toast";
+import { useI18n } from "@/i18n";
+import { formatNumber } from "@/lib/formatters";
+import { field, text } from "@/pages/system/shared";
+
+/* ---------------- AI ---------------- */
+
+interface AISettings { defaultProviderId: string; defaultModel: string; toolRounds: number }
+
+interface UsageRow { providerId: string; model: string; requests: number; failures: number; tokens: number; avgLatencyMs: number; users: number }
+
+export const aiSettingsApi = {
+  get: () => v8Api.call<{ success: boolean; ai: AISettings; usage: UsageRow[] }>("GET", "/api/v8/settings/ai"),
+  save: (ai: AISettings) => v8Api.call<{ success: boolean; ai: AISettings }>("PUT", "/api/v8/settings/ai", { ai }),
+};
+
+type ProviderRecord = Record<string, unknown>;
+
+const providerID = (item: ProviderRecord) => String(item.id || item.providerId || "");
+
+const providerModels = (item?: ProviderRecord) => {
+  const models = (item?.models as unknown[]) || [];
+  const list = models.map((model) => (typeof model === "string" ? model : String((model as { id?: string; name?: string })?.id || (model as { name?: string })?.name || ""))).filter(Boolean);
+  const single = String(item?.model || item?.defaultModel || "");
+  return single && !list.includes(single) ? [single, ...list] : list;
+};
+
+export function AISection({ isAdmin }: { isAdmin: boolean }) {
+  const { tx } = useI18n();
+  const { toast } = useToast();
+  const [value, setValue] = useState<AISettings | null>(null);
+  const [usage, setUsage] = useState<UsageRow[]>([]);
+  const [providers, setProviders] = useState<ProviderRecord[]>([]);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    aiSettingsApi.get().then((r) => { setValue(r.ai); setUsage(r.usage || []); }).catch((e) => toast(tx("读取失败", "Load failed"), text(e)));
+    v8Api.listAIProviders().then((r) => setProviders([...((r as { providers?: ProviderRecord[] }).providers || []), ...((r as { managed?: ProviderRecord[] }).managed || [])])).catch(() => undefined);
+  }, []);
+  const selected = providers.find((item) => providerID(item) === value?.defaultProviderId);
+  const totals = useMemo(() => usage.reduce((sum, row) => ({ requests: sum.requests + row.requests, failures: sum.failures + row.failures, tokens: sum.tokens + row.tokens }), { requests: 0, failures: 0, tokens: 0 }), [usage]);
+  if (!value) return <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" />;
+  return (
+    <div className="space-y-6">
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2"><Bot className="h-4 w-4" />{tx("助手默认设置", "Assistant defaults")}</CardTitle>
+          <CardDescription>{tx("所有用户打开 AI 助手时默认使用的接入与模型；用户仍可在对话框中临时切换。接入的地址和密钥在本页下方管理。", "Provider and model every user starts with; users can still switch per conversation. Endpoints and keys are managed further down this page.")}</CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-4 md:grid-cols-3">
+          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("默认接入", "Default provider")}</span>
+            <Select className={`w-auto ${field}`} disabled={!isAdmin} value={value.defaultProviderId} onChange={(e) => setValue({ ...value, defaultProviderId: e.target.value, defaultModel: "" })}>
+              <option value="">{tx("自动（第一个可用接入）", "Automatic (first available)")}</option>
+              {providers.map((item) => <option key={providerID(item)} value={providerID(item)}>{String(item.name || providerID(item))}</option>)}
+            </Select>
+          </label>
+          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("默认模型", "Default model")}</span>
+            <Input className={`w-auto ${field}`} disabled={!isAdmin} list="ai-default-models" value={value.defaultModel} onChange={(e) => setValue({ ...value, defaultModel: e.target.value })} placeholder={tx("留空使用接入的默认模型", "Empty = provider default")} />
+            <datalist id="ai-default-models">{providerModels(selected || selectAIProvider(undefined) as ProviderRecord | undefined).map((model) => <option key={model} value={model} />)}</datalist>
+          </label>
+          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("每次回答最多工具步数", "Max tool steps per reply")}</span>
+            <Input className={`w-auto ${field}`} disabled={!isAdmin} type="number" min={1} max={20} value={value.toolRounds} onChange={(e) => setValue({ ...value, toolRounds: Number(e.target.value) })} />
+            <span className="block text-xs text-muted-foreground">{tx("普通问答和排障最多用这么多步（1–20）。有任务清单的长任务（如开发并部署网站）会按这个步数分段自动续上，最多 120 步", "Questions and troubleshooting stop at this many steps (1–20). A long task with a checklist (such as building and deploying a site) carries on in stages of this size, up to 120 steps")}</span>
+          </label>
+          {isAdmin && <div className="flex gap-2 md:col-span-3">
+            <Button disabled={busy} onClick={async () => {
+              setBusy(true);
+              try { const r = await aiSettingsApi.save(value); setValue(r.ai); toast(tx("已保存", "Saved")); } catch (e) { toast(tx("保存失败", "Save failed"), text(e)); } finally { setBusy(false); }
+            }}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}{tx("保存", "Save")}</Button>
+          </div>}
+        </CardContent>
+      </Card>
+      {isAdmin && <AIPrivacyCard />}
+      {isAdmin && <Card>
+        <CardHeader>
+          <CardTitle>{tx("最近 30 天用量", "Usage, last 30 days")}</CardTitle>
+          <CardDescription>{tx("共 {r} 次请求，失败 {f} 次，约 {t} tokens。", "{r} requests, {f} failed, about {t} tokens.", { r: formatNumber(totals.requests), f: formatNumber(totals.failures), t: formatNumber(totals.tokens) })}</CardDescription>
+        </CardHeader>
+        <CardContent className="overflow-x-auto">
+          {usage.length ? (
+            <table className="w-full text-sm">
+              <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-2 pr-3">{tx("接入", "Provider")}</th><th className="py-2 pr-3">{tx("模型", "Model")}</th><th className="py-2 pr-3 text-right">{tx("请求", "Requests")}</th><th className="py-2 pr-3 text-right">{tx("失败", "Failed")}</th><th className="py-2 pr-3 text-right">Tokens</th><th className="py-2 pr-3 text-right">{tx("平均耗时", "Avg latency")}</th><th className="py-2 text-right">{tx("用户数", "Users")}</th></tr></thead>
+              <tbody>{usage.map((row) => (
+                <tr key={`${row.providerId}/${row.model}`} className="border-t">
+                  <td className="py-2 pr-3">{row.providerId || "—"}</td><td className="py-2 pr-3 font-mono text-xs">{row.model || "—"}</td>
+                  <td className="py-2 pr-3 text-right">{formatNumber(row.requests)}</td>
+                  <td className={`py-2 pr-3 text-right ${row.failures ? "text-destructive" : ""}`}>{formatNumber(row.failures)}</td>
+                  <td className="py-2 pr-3 text-right">{formatNumber(row.tokens)}</td>
+                  <td className="py-2 pr-3 text-right">{(row.avgLatencyMs / 1000).toFixed(1)} s</td>
+                  <td className="py-2 text-right">{row.users}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          ) : <p className="text-sm text-muted-foreground">{tx("最近 30 天没有使用记录。", "No usage in the last 30 days.")}</p>}
+        </CardContent>
+      </Card>}
+    </div>
+  );
+}

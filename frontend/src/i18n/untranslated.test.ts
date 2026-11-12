@@ -10,7 +10,7 @@ const ALLOWED: Record<string, RegExp> = {
   "lib/host-import.ts": /./,
   // Notes the assistant sends the model, not UI copy.
   "pages/ai/transcript.ts": /^\[操作结果\]$|^已生成待确认的操作|^\[已获取 /,
-  "pages/deployments-page.tsx": /^恢复失败$/,
+  "pages/deployments/shared.tsx": /^恢复失败$/,
   "pages/diagnostic-page.tsx": /./,
 };
 

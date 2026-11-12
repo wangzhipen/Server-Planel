@@ -1,0 +1,143 @@
+// Drawing markdown: inline text, lists and code blocks.
+import { useState } from "react";
+import { Check, Copy, Download, Eye } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { useI18n } from "@/i18n";
+import { copyText as copyToClipboard } from "@/lib/clipboard";
+import { HtmlPreview } from "@/components/ai-project";
+import { inlineTokens, safeHref } from "@/components/ai-message/parse";
+import { type MarkdownListBlock } from "@/components/ai-message/shared";
+
+export function inline(value: string) {
+  return inlineTokens(value).map((token, index) => {
+    const link = token.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
+    if (link) {
+      const href = safeHref(link[2]);
+      return href ? (
+        <a
+          key={index}
+          href={href}
+          target="_blank"
+          rel="noreferrer noopener"
+          className="underline"
+        >
+          {link[1]}
+        </a>
+      ) : (
+        <span key={index}>{link[1]}</span>
+      );
+    }
+    if (token.startsWith("`") && token.endsWith("`"))
+      return (
+        <code
+          key={index}
+          className="rounded bg-muted px-1.5 py-0.5 font-mono text-[.9em] [overflow-wrap:anywhere]"
+        >
+          {token.slice(1, -1)}
+        </code>
+      );
+    if (token.startsWith("**") || token.startsWith("__"))
+      return <strong key={index}>{token.slice(2, -2)}</strong>;
+    if (token.startsWith("*") || token.startsWith("_"))
+      return <em key={index}>{token.slice(1, -1)}</em>;
+    return <span key={index}>{token}</span>;
+  });
+}
+
+export function MarkdownList({ block }: { block: MarkdownListBlock }) {
+  const List = block.ordered ? "ol" : "ul";
+  return (
+    <List
+      start={block.start}
+      className={
+        block.ordered
+          ? "my-2 list-decimal space-y-1 pl-5"
+          : "my-2 list-disc space-y-1 pl-5"
+      }
+    >
+      {block.items.map((item, index) => (
+        <li key={index}>
+          {inline(item.text)}
+          {item.children?.map((child, childIndex) => (
+            <MarkdownList key={childIndex} block={child} />
+          ))}
+        </li>
+      ))}
+    </List>
+  );
+}
+
+export function CodeBlock({ language, text }: { language: string; text: string }) {
+  const { t } = useI18n();
+  const [copied, setCopied] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
+  const canPreview = /^(html?|svg)$/i.test(language.trim());
+  function save() {
+    const extension = /^[a-z0-9+#-]{1,12}$/i.test(language.trim()) ? language.trim().toLowerCase() : "txt";
+    const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `code.${extension}`;
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+  async function copy() {
+    try {
+      await copyToClipboard(text);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1200);
+    } catch {
+      setCopied(false);
+    }
+  }
+  return (
+    <div className="my-3 overflow-hidden rounded-lg border bg-slate-950 text-slate-100">
+      <div className="flex items-center justify-between border-b border-slate-800 px-3 py-1.5 text-xs text-slate-400">
+        <span>{language}</span>
+        <span className="flex items-center gap-1">
+          {canPreview && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-7 text-slate-300 hover:text-white"
+              onClick={() => setPreviewing(true)}
+            >
+              <Eye className="h-3.5 w-3.5" />
+              {t("ai.previewCode")}
+            </Button>
+          )}
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-7 text-slate-300 hover:text-white"
+            onClick={save}
+          >
+            <Download className="h-3.5 w-3.5" />
+            {t("ai.downloadCode")}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-7 text-slate-300 hover:text-white"
+            aria-label={t("ai.copyCode")}
+            onClick={() => void copy()}
+          >
+            {copied ? (
+              <Check className="h-3.5 w-3.5" />
+            ) : (
+              <Copy className="h-3.5 w-3.5" />
+            )}
+            {copied ? t("ai.copied") : t("ai.copyCode")}
+          </Button>
+        </span>
+      </div>
+      {canPreview && <HtmlPreview html={text} open={previewing} onClose={() => setPreviewing(false)} />}
+      <pre className="max-h-96 overflow-auto p-4 text-xs leading-6">
+        <code>{text}</code>
+      </pre>
+    </div>
+  );
+}
