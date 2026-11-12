@@ -57,3 +57,18 @@ describe("route metadata and compatibility paths", () => {
     expect(hostIdFromPath("/app/monitor")).toBeUndefined();
   });
 });
+
+describe("merged 应用 tabs", () => {
+  it("sends old container, Compose, deployment and software addresses to their tabs", async () => {
+    const { mergedAppsPath } = await import("./routes");
+    expect(mergedAppsPath("/docker")).toBe("/apps/containers");
+    expect(mergedAppsPath("/docker?hostId=h1")).toBe("/apps/containers?hostId=h1");
+    expect(mergedAppsPath("/compose/web")).toBe("/apps/compose/web");
+    expect(mergedAppsPath("/deployments")).toBe("/apps/deployments");
+    expect(mergedAppsPath("/software?hostId=h2")).toBe("/apps/software?hostId=h2");
+    // Only whole segments: other pages and host workspaces are untouched.
+    expect(mergedAppsPath("/dockerfile")).toBeUndefined();
+    expect(mergedAppsPath("/apps/compose")).toBeUndefined();
+    expect(mergedAppsPath("/hosts/h1/docker")).toBeUndefined();
+  });
+});

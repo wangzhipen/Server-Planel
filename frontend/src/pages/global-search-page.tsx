@@ -180,7 +180,7 @@ export function GlobalSearchPage({
                 data.id ?? data.ID,
                 data.name ?? data.project ?? data.id ?? data.ID,
                 data.status ?? data.phase,
-                "/deployments",
+                "/apps/deployments",
               );
             })
           : [];

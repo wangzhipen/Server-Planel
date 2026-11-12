@@ -15,6 +15,8 @@ import { PlainButton } from "@/components/ui/plain-button";
 // load only when opened.
 const ComposePage = lazy(() => import("@/pages/compose-page").then((module) => ({ default: module.ComposePage })));
 
+const DockerPage = lazy(() => import("@/pages/docker-page").then((module) => ({ default: module.DockerPage })));
+
 const DeploymentsPage = lazy(() => import("@/pages/deployments-page").then((module) => ({ default: module.DeploymentsPage })));
 
 export function ApplicationCenterPage({
@@ -47,6 +49,13 @@ export function ApplicationCenterPage({
       <main className="space-y-5">
         <AppsSwitch active="stacks" onNavigate={onNavigate} />
         <SoftwareManagementPage scope="stacks" />
+      </main>
+    );
+  if (relative.startsWith("/apps/containers"))
+    return (
+      <main className="space-y-5">
+        <AppsSwitch active="containers" onNavigate={onNavigate} />
+        <Suspense fallback={<Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" />}><DockerPage /></Suspense>
       </main>
     );
   if (relative.startsWith("/apps/compose"))
@@ -86,7 +95,7 @@ export function ApplicationCenterPage({
 }
 
 /** One place to install things: Docker apps or software directly on a server. */
-type AppsTab = "apps" | "stacks" | "software" | "compose" | "deployments";
+type AppsTab = "apps" | "stacks" | "software" | "containers" | "compose" | "deployments";
 
 export function AppsSwitch({ active, onNavigate }: { active: AppsTab; onNavigate: (path: string) => void }) {
   const tab = (key: AppsTab, path: string, label: string) => (
@@ -96,6 +105,8 @@ export function AppsSwitch({ active, onNavigate }: { active: AppsTab; onNavigate
     ? localize("以 Docker 容器一键部署：建站、数据库、开发运维、AI 等应用，互不影响、删除干净。", "One-click Docker apps for sites, databases, dev-ops and AI: isolated and removed cleanly.")
     : active === "stacks"
       ? localize("一键部署整套运行环境（LNMP、LNTP、LNMG 等）和单节点 Kubernetes，装好即可访问。", "Deploy whole stacks (LNMP, LNTP, LNMG…) and single-node Kubernetes, ready to open.")
+      : active === "containers"
+        ? localize("服务器上正在运行的全部容器：启停、日志、终端、镜像、网络和卷。", "Every container on the server: start and stop, logs, shell, images, networks and volumes.")
       : active === "compose"
         ? localize("用自己的 docker-compose.yml 管理多容器项目：启动、停止、查看日志。", "Run multi-container projects from your own docker-compose.yml: start, stop, logs.")
         : active === "deployments"
@@ -107,6 +118,7 @@ export function AppsSwitch({ active, onNavigate }: { active: AppsTab; onNavigate
         {tab("apps", "/apps", localize("Docker 应用", "Docker apps"))}
         {tab("stacks", "/apps/stacks", localize("一键部署环境", "Stacks & K8s"))}
         {tab("software", "/apps/software", localize("服务器软件", "Server software"))}
+        {tab("containers", "/apps/containers", localize("容器", "Containers"))}
         {tab("compose", "/apps/compose", "Compose")}
         {tab("deployments", "/apps/deployments", localize("清单部署", "Manifests"))}
       </div>

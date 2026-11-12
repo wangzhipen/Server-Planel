@@ -188,6 +188,7 @@ export const APP_ROUTES: AppRoute[] = [
     descriptionKey: "nav.software.description",
     path: "/software",
     icon: PackageCheck,
+    navHidden: true,
   },
   {
     key: "cron",
@@ -217,6 +218,7 @@ export const APP_ROUTES: AppRoute[] = [
     descriptionKey: "nav.docker.description",
     path: "/docker",
     icon: Boxes,
+    navHidden: true,
   },
   {
     key: "compose",
@@ -224,6 +226,7 @@ export const APP_ROUTES: AppRoute[] = [
     descriptionKey: "nav.compose.description",
     path: "/compose",
     icon: Workflow,
+    navHidden: true,
   },
   {
     key: "websites",
@@ -252,6 +255,7 @@ export const APP_ROUTES: AppRoute[] = [
     descriptionKey: "nav.deployments.description",
     path: "/deployments",
     icon: PackageCheck,
+    navHidden: true,
   },
   {
     key: "apps",
@@ -381,6 +385,16 @@ export function appRelativePath(pathname: string): string {
   if (pathname.startsWith(`${APP_BASE_PATH}/`))
     return pathname.slice(APP_BASE_PATH.length) || "/";
   return pathname || "/";
+}
+
+/** Containers, Compose, deployments and server software are tabs of 应用;
+ * their old addresses (with anything after them) open the tab. Returns the
+ * new app-relative address, or undefined when the address is not an old one. */
+export function mergedAppsPath(relative: string): string | undefined {
+  const match = relative.match(/^\/(docker|compose|deployments|software)(?=$|[/?#])(.*)$/);
+  if (!match) return undefined;
+  const tab = match[1] === "docker" ? "containers" : match[1];
+  return `/apps/${tab}${match[2]}`;
 }
 
 export function hostIdFromPath(pathname: string): string | undefined {

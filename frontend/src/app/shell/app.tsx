@@ -9,7 +9,7 @@ import { WorkspaceRouteContext, requestWorkspaceLeave } from "@/lib/workspace-le
 import { useVisualViewport } from "@/hooks/use-visual-viewport";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { MainLayout, type WorkbenchTab } from "@/layouts/main-layout";
-import { APP_ROUTES, appPath, appRelativePath, hostIdFromPath, routeFromPath, routeMetadata, settingsSectionFromPath, type RouteKey } from "@/app/routes";
+import { APP_ROUTES, appPath, appRelativePath, hostIdFromPath, mergedAppsPath, routeFromPath, routeMetadata, settingsSectionFromPath, type RouteKey } from "@/app/routes";
 import { AppErrorBoundary, RouteErrorBoundary } from "@/components/route-error-boundary";
 import { AppStoreProvider } from "@/stores/app-store";
 import { ThemeProvider } from "@/themes/theme-provider";
@@ -21,9 +21,13 @@ import { onboardingApi } from "@/pages/setup-reminder";
 import { HostWorkspacePage, pageFor } from "@/app/shell/pages";
 import { DesktopTabLimitNotice, HostAccessNotice, HostContextReconciler } from "@/app/shell/notices";
 
-/** AI model settings moved into the assistant (its "Model settings" dialog), so old links land there. */
+/** AI model settings moved into the assistant (its "Model settings" dialog),
+ * and containers, Compose, deployments and software into 应用's tabs, so old
+ * links land there. */
 function currentPagePath(path: string) {
-  return settingsSectionFromPath(path) === "ai" ? appPath("/ai") : path;
+  if (settingsSectionFromPath(path) === "ai") return appPath("/ai");
+  const merged = mergedAppsPath(appRelativePath(path));
+  return merged ? appPath(merged) : path;
 }
 
 function browserPath() {
@@ -101,6 +105,11 @@ function AppContent() {
   // Restored tabs only load once they are looked at.
   const [visitedPaths, setVisitedPaths] = useState<ReadonlySet<string>>(() => new Set([restored?.active || browserPath()]));
   const lastPathname = useRef(pathname);
+  // An old address that now opens somewhere else shows the new one.
+  useEffect(() => {
+    const actual = window.location.pathname + window.location.search;
+    if (browserPath() !== actual) window.history.replaceState(window.history.state, "", browserPath() + window.location.hash);
+  }, []);
   const newTabIntent = useRef(false);
   const pendingNewTab = useRef(false);
   const closedPaths = useRef<string[]>([]);
