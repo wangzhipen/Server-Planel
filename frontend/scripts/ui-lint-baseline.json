@@ -195,9 +195,6 @@
  "lib/print.ts": {
   "hex-color": 1
  },
- "lib/terminal-prefs.ts": {
-  "hex-color": 116
- },
  "pages/account-settings.tsx": {
   "native-control": 11,
   "window-confirm": 1
@@ -641,9 +638,8 @@
   "window-confirm": 1
  },
  "pages/terminal-page.tsx": {
-  "native-control": 18,
-  "font-size": 2,
-  "hex-color": 8
+  "native-control": 15,
+  "font-size": 2
  },
  "pages/terminal-snippets.tsx": {
   "native-control": 7,

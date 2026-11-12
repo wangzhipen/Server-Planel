@@ -37,6 +37,9 @@ export const terminalThemes: Record<string, { label: [string, string]; theme: IT
   },
 };
 
+/** How search matches are marked in the terminal (amber, the current one orange). */
+export const terminalSearchDecorations = { decorations: { matchOverviewRuler: "#fbbf24", activeMatchColorOverviewRuler: "#f97316", matchBackground: "#fbbf2455", activeMatchBackground: "#f9731688" } };
+
 export type CursorStyle = "block" | "bar" | "underline";
 
 export interface TerminalPrefs {

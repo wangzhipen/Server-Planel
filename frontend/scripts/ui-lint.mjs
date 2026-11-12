@@ -3,7 +3,8 @@
 // components instead of:
 //   native-control  a native <select>, <input> or <button> outside components/ui
 //   font-size       an arbitrary font size such as text-[11px]
-//   hex-color       a hex colour (#1f2937); use the theme tokens
+//   hex-color       a hex colour (#1f2937); use the theme tokens (the terminal's
+//                   palettes in lib/terminal-prefs.ts are the exception)
 //   window-confirm  window.confirm / confirm(); use useConfirm
 // Existing code is listed in ui-lint-baseline.json with its count per file
 // and rule. A file may go down but never up, and new files start at zero. The
@@ -22,7 +23,9 @@ const baselinePath = join(root, "scripts", "ui-lint-baseline.json");
 const rules = {
   "native-control": { test: (file) => !file.startsWith("components/ui/"), pattern: /<(select|input|button)[\s>/]/g },
   "font-size": { pattern: /\btext-\[\d+(\.\d+)?(px|rem|em)\]/g },
-  "hex-color": { pattern: /["'`(\s:,]#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3})(?![0-9a-zA-Z_-])/g },
+  // The terminal's palettes are the one place colours are literal: xterm.js
+  // paints on a canvas and takes hex values, not CSS variables.
+  "hex-color": { test: (file) => file !== "lib/terminal-prefs.ts", pattern: /["'`(\s:,]#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3})(?![0-9a-zA-Z_-])/g },
   // Only the browser dialog: useConfirm() also hands back a function named confirm.
   "window-confirm": { pattern: /\b(?:window|globalThis)\.confirm\(/g },
 };
