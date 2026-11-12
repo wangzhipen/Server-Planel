@@ -242,7 +242,9 @@ func TestUnmountProtectsSystemMountsAndReportsBusy(t *testing.T) {
 	if _, err := host.service().Unmount(context.Background(), admin, "h1", UnmountRequest{Mountpoint: "/mnt/none"}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("nothing mounted: %v", err)
 	}
-	busy := &fakeHost{answer: func(string) (string, int, error) { return "__FAILED__ /data 正在被使用，无法卸载。占用的程序：nginx\n", 0, nil }}
+	busy := &fakeHost{answer: func(string) (string, int, error) {
+		return "__FAILED__ /data 正在被使用，无法卸载。占用的程序：nginx\n", 0, nil
+	}}
 	if _, err := busy.service().Unmount(context.Background(), admin, "h1", UnmountRequest{Mountpoint: "/data"}); !errors.Is(err, ErrFailed) || !strings.Contains(err.Error(), "正在被使用") {
 		t.Fatalf("busy: %v", err)
 	}
