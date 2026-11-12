@@ -104,3 +104,21 @@ export function onPanelNavigate(listener: (search: string) => void) {
   window.addEventListener("server-panel:navigate", handler);
   return () => window.removeEventListener("server-panel:navigate", handler);
 }
+
+/** An object named in an answer (plan I3): "entity:host/<id>",
+ * "entity:container/<hostId>/<id>", "entity:site/<hostId>/<domain>" or
+ * "entity:alert/<id>", with the page that shows it. */
+export type EntityTarget = { kind: "host" | "container" | "site" | "alert"; id: string; hostId?: string; path: string };
+
+export function entityTarget(href: string): EntityTarget | undefined {
+  if (!href.startsWith("entity:")) return undefined;
+  const parts = href.slice("entity:".length).split("/");
+  if (parts.some((part) => !SEGMENT.test(part))) return undefined;
+  const [kind, first, second] = parts;
+  const host = encodeURIComponent(first || "");
+  if (kind === "host" && parts.length === 2) return { kind, id: first, path: `/hosts/${host}/overview` };
+  if (kind === "container" && parts.length === 3) return { kind, id: second, hostId: first, path: `/hosts/${host}/docker?open=${encodeURIComponent(second)}` };
+  if (kind === "site" && parts.length === 3) return { kind, id: second, hostId: first, path: `/hosts/${host}/websites?q=${encodeURIComponent(second)}` };
+  if (kind === "alert" && parts.length === 2) return { kind, id: first, path: `/alerts?event=${encodeURIComponent(first)}` };
+  return undefined;
+}

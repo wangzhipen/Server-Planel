@@ -2,7 +2,8 @@
 import { useState } from "react";
 import { ArrowUpRight, Check, Copy, Download, Eye } from "lucide-react";
 import { PlainButton } from "@/components/ui/plain-button";
-import { panelLinkPath } from "@/lib/panel-links";
+import { entityTarget, panelLinkPath } from "@/lib/panel-links";
+import { EntityTag } from "@/components/ai-message/entity-tag";
 import { openAppPath } from "@/lib/app-navigate";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
@@ -14,6 +15,11 @@ import { type MarkdownListBlock } from "@/components/ai-message/shared";
 export function inline(value: string) {
   return inlineTokens(value).map((token, index) => {
     const link = token.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
+    if (link && link[2].startsWith("entity:")) {
+      // An object named in the answer (plan I3).
+      const target = entityTarget(link[2]);
+      return target ? <EntityTag key={index} target={target}>{link[1]}</EntityTag> : <span key={index}>{link[1]}</span>;
+    }
     if (link && link[2].startsWith("panel:")) {
       // A place in the panel (plan I2): a button that only opens it.
       const path = panelLinkPath(link[2]);

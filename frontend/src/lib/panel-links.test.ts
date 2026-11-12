@@ -43,3 +43,14 @@ describe("panel links in answers", () => {
     expect(prefillFor(`?prefill=${encode({ form: "cron", values: { name: "清理" } })}`, "cron")).toEqual({ name: "清理" });
   });
 });
+
+describe("entity links in answers", () => {
+  it("names hosts, containers, sites and alerts with the page that shows them", async () => {
+    const { entityTarget } = await import("@/lib/panel-links");
+    expect(entityTarget("entity:host/h1")).toEqual({ kind: "host", id: "h1", path: "/hosts/h1/overview" });
+    expect(entityTarget("entity:container/h1/abc123")).toEqual({ kind: "container", id: "abc123", hostId: "h1", path: "/hosts/h1/docker?open=abc123" });
+    expect(entityTarget("entity:site/h1/example.com")).toEqual({ kind: "site", id: "example.com", hostId: "h1", path: "/hosts/h1/websites?q=example.com" });
+    expect(entityTarget("entity:alert/e9")).toEqual({ kind: "alert", id: "e9", path: "/alerts?event=e9" });
+    for (const href of ["entity:user/u1", "entity:host/../x", "entity:host/h1/extra", "entity:container/h1", "entity:host/a b", "host:h1"]) expect(entityTarget(href), href).toBeUndefined();
+  });
+});

@@ -183,7 +183,8 @@ export function DataTable<T>({
   }, [id]);
   useEffect(() => {
     if (!linkedRow || !onRowClick) return;
-    const row = allRows.find((item) => rowKey(item) === linkedRow);
+    // A short ID (the first 12 characters of a container ID) finds its row too.
+    const row = allRows.find((item) => rowKey(item) === linkedRow) || (linkedRow.length >= 12 ? allRows.find((item) => rowKey(item).startsWith(linkedRow)) : undefined);
     if (!row) return;
     setLinkedRow("");
     onRowClick(row);
