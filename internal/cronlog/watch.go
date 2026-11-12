@@ -21,7 +21,19 @@ type Watcher struct {
 
 	mu   sync.Mutex
 	seen map[string]string // key -> finish time of the last run handled
+	// schedules remembers when each schedule was first seen, so a task
+	// created or edited a moment ago is not late for a time before that.
+	schedules map[string]seenSchedule
+	missed    map[string]bool // key -> a missed-run alert is open
 }
+
+type seenSchedule struct {
+	expr  string
+	since time.Time
+}
+
+// MissedKey is the alert key of a task's missed runs.
+func MissedKey(key string) string { return key + ":missed" }
 
 // Key identifies one task on one host.
 func Key(hostID string, run Run) string { return hostID + ":" + run.Scope + ":" + run.Name }
@@ -84,6 +96,7 @@ func (w *Watcher) Check(ctx context.Context, hostID string) error {
 		changes = append(changes, change{run: run, key: key})
 	}
 	w.mu.Unlock()
+	w.checkMissed(ctx, hostID, runs)
 	for _, item := range changes {
 		code := *item.run.ExitCode
 		scope := "用户任务 / user task"
@@ -100,4 +113,70 @@ func (w *Watcher) Check(ctx context.Context, hostID string) error {
 		w.Fire(ctx, hostID, item.key, title, fmt.Sprintf("%s，最近一次执行成功（%s）/ the latest run succeeded (%s)", scope, item.run.Finished, item.run.Finished), true)
 	}
 	return nil
+}
+
+// checkMissed raises an alert for each logged task that cron did not start
+// when it was due, and resolves it once the task starts again. Without the
+// schedules (an old host, a failed read) nothing is decided either way.
+func (w *Watcher) checkMissed(ctx context.Context, hostID string, runs []Run) {
+	schedules, now, err := w.Service.Schedules(ctx, hostID)
+	if err != nil || now.IsZero() {
+		return
+	}
+	type alert struct {
+		key, title, text string
+		resolved         bool
+	}
+	var alerts []alert
+	w.mu.Lock()
+	if w.schedules == nil {
+		w.schedules, w.missed = map[string]seenSchedule{}, map[string]bool{}
+	}
+	for _, run := range runs {
+		key := Key(hostID, run)
+		expr, ok := schedules[run.Scope+":"+run.Name]
+		schedule, err := ParseSchedule(expr)
+		fired, hasFired := lastFired(run)
+		if !ok || err != nil || !hasFired {
+			// Deleted, disabled or @reboot: whatever was open is over.
+			if w.missed[key] {
+				delete(w.missed, key)
+				alerts = append(alerts, alert{key: MissedKey(key), title: missedTitle(run, true), text: "任务已停用或删除 / the task was disabled or removed", resolved: true})
+			}
+			delete(w.schedules, key)
+			continue
+		}
+		seen := w.schedules[key]
+		if seen.expr != expr {
+			seen = seenSchedule{expr: expr, since: now}
+			w.schedules[key] = seen
+		}
+		due, late := missedRun(schedule, fired, seen.since, now)
+		switch {
+		case late && !w.missed[key]:
+			w.missed[key] = true
+			alerts = append(alerts, alert{key: MissedKey(key), title: missedTitle(run, false), text: fmt.Sprintf("%s：应在 %s 执行（%s），最近一次开始于 %s（主机时间）。请检查 cron 服务是否在运行、主机是否关过机。/ %s: due at %s (%s); last started at %s (host time). Check that the cron service is running and whether the host was off.", scopeLabel(run), due.Format("2006-01-02 15:04"), expr, fired.Format("2006-01-02 15:04"), scopeLabel(run), due.Format("2006-01-02 15:04"), expr, fired.Format("2006-01-02 15:04"))})
+		case !late && w.missed[key]:
+			delete(w.missed, key)
+			alerts = append(alerts, alert{key: MissedKey(key), title: missedTitle(run, true), text: fmt.Sprintf("最近一次开始于 %s / last started at %s", fired.Format("2006-01-02 15:04"), fired.Format("2006-01-02 15:04")), resolved: true})
+		}
+	}
+	w.mu.Unlock()
+	for _, item := range alerts {
+		w.Fire(ctx, hostID, item.key, item.title, item.text, item.resolved)
+	}
+}
+
+func missedTitle(run Run, resolved bool) string {
+	if resolved {
+		return fmt.Sprintf("定时任务已按时执行：%s / Cron task on schedule again: %s", run.Name, run.Name)
+	}
+	return fmt.Sprintf("定时任务没有按时执行：%s / Cron task did not run on time: %s", run.Name, run.Name)
+}
+
+func scopeLabel(run Run) string {
+	if run.Scope == "system" {
+		return "系统任务 / system task"
+	}
+	return "用户任务 / user task"
 }

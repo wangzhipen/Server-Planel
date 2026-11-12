@@ -37,6 +37,8 @@ type Run struct {
 	Finished string `json:"finished,omitempty"`
 	ExitCode *int   `json:"exitCode,omitempty"`
 	Running  bool   `json:"running"`
+	// LastSkip is the last run a lock skipped because the previous was going.
+	LastSkip string `json:"lastSkip,omitempty"`
 	Size     int64  `json:"size"`
 }
 
@@ -57,7 +59,8 @@ const statusBody = `for scope in user system; do
     s=$(grep -a '^==sp start ' "$f" | tail -n 1 | cut -d' ' -f3)
     e=$(grep -a '^==sp exit ' "$f" | tail -n 1 | cut -d' ' -f3,4)
     z=$(wc -c < "$f" | tr -d ' ')
-    printf 'run\t%s\t%s\t%s\t%s\t%s\n' "$scope" "$n" "$s" "$e" "$z"
+    k=$(grep -a '^==sp skip ' "$f" | tail -n 1 | cut -d' ' -f3)
+    printf 'run\t%s\t%s\t%s\t%s\t%s\t%s\n' "$scope" "$n" "$s" "$e" "$z" "$k"
   done
 done`
 
@@ -77,11 +80,14 @@ func parseStatus(output string) []Run {
 	runs := []Run{}
 	for _, line := range strings.Split(strings.ReplaceAll(output, "\r", ""), "\n") {
 		fields := strings.Split(line, "\t")
-		if len(fields) != 6 || fields[0] != "run" || !namePattern.MatchString(fields[2]) {
+		if (len(fields) != 6 && len(fields) != 7) || fields[0] != "run" || !namePattern.MatchString(fields[2]) {
 			continue
 		}
 		run := Run{Scope: fields[1], Name: fields[2], Started: fields[3]}
 		run.Size, _ = strconv.ParseInt(fields[5], 10, 64)
+		if len(fields) == 7 {
+			run.LastSkip = fields[6]
+		}
 		if code, finished, ok := strings.Cut(fields[4], " "); ok {
 			if value, err := strconv.Atoi(code); err == nil {
 				run.ExitCode, run.Finished = &value, finished
