@@ -43,6 +43,8 @@ POST /api/v8/ai/chat
 POST /api/v8/ai/conversations
 POST /api/v8/ai/conversations/{conversationId}/compression
 POST /api/v8/ai/conversations/{conversationId}/ratings
+POST /api/v8/ai/runs/{runId}/pause
+POST /api/v8/ai/runs/{runId}/resume
 POST /api/v8/ai/memory
 POST /api/v8/ai/ops/plans
 POST /api/v8/ai/ops/plans/{planId}/cancel
