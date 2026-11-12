@@ -61,7 +61,7 @@ func (w *Window) pushState() {
 		for _, address := range panel.addressList() {
 			addresses = append(addresses, address.URL)
 		}
-		panels = append(panels, map[string]any{"id": panel.ID, "name": panel.Name, "url": panel.URL, "icon": panel.Icon, "addresses": addresses, "pinned": panel.CertPin != "", "current": w.panel != nil && w.panel.ID == panel.ID})
+		panels = append(panels, map[string]any{"id": panel.ID, "name": panel.Name, "url": panel.URL, "icon": panel.Icon, "addresses": addresses, "pinned": panel.CertPin != "", "grants": grantsFor(panel), "current": w.panel != nil && w.panel.ID == panel.ID})
 	}
 	foreground, _, _ := procGetForegroundWindow.Call()
 	home := a.panelHome(w.panelID)
@@ -158,6 +158,10 @@ func (w *Window) onMessage(message, source string) {
 	if json.Unmarshal([]byte(message), &m) != nil {
 		return
 	}
+	if _, known := bridgeTiers[m.T]; !known {
+		logf("bridge: unknown message %q refused", m.T)
+		return
+	}
 	a := w.app
 	switch m.T {
 	case "ready":
@@ -237,6 +241,18 @@ func (w *Window) onMessage(message, source string) {
 			a.tray.setAlerts(w.panelID, m.Count, m.Critical)
 		}
 	case "saveFile":
+		if m.Root != "" && !a.granted(w.panelID, "files") {
+			// Saving into a folder given to the client writes into it.
+			save := m
+			ui(func() {
+				if !a.consent(w.panelID, "files", "") {
+					w.emit(map[string]any{"t": "saveFile", "id": save.ID, "state": "failed", "name": save.Name, "error": a.t("已在这台电脑上拒绝", "Refused on this computer")})
+					return
+				}
+				a.saveFile(w, save.ID, save.Host, save.Path, save.Name, save.Size, save.Root, save.Dir, save.Retry)
+			})
+			break
+		}
 		a.saveFile(w, m.ID, m.Host, m.Path, m.Name, m.Size, m.Root, m.Dir, m.Retry)
 	case "localRootAdd":
 		ui(func() { a.addLocalRoot(w) })
@@ -320,11 +336,18 @@ func (w *Window) onMessage(message, source string) {
 		panel := w.panel
 		ui(func() { a.openWindow(panel, "", newWindowID(), true) })
 	case "mstsc":
-		if mstscTarget.MatchString(m.Address) {
-			args := []string{"/v:" + m.Address}
-			if m.Multimon || m.Drives {
+		address, multimon, drives, panelID := m.Address, m.Multimon, m.Drives, w.panelID
+		if !mstscTarget.MatchString(address) {
+			break
+		}
+		ui(func() {
+			if !a.consent(panelID, "launch", a.t("远程桌面：", "Remote Desktop: ")+address) {
+				return
+			}
+			args := []string{"/v:" + address}
+			if multimon || drives {
 				// Monitors and drives are only settable in a connection file.
-				if path, err := writeRDPFile(m.Address, m.Multimon, m.Drives); err == nil {
+				if path, err := writeRDPFile(address, multimon, drives); err == nil {
 					args = []string{path}
 				} else {
 					logf("mstsc file: %v", err)
@@ -333,7 +356,7 @@ func (w *Window) onMessage(message, source string) {
 			if err := exec.Command("mstsc.exe", args...).Start(); err != nil {
 				logf("mstsc: %v", err)
 			}
-		}
+		})
 	case "connect":
 		a.tryAddPanel(m.URL, m.Name, m.Pin, m.Force, func(result map[string]any) {
 			result["t"] = "connectResult"
@@ -370,7 +393,18 @@ func (w *Window) onMessage(message, source string) {
 			a.panelsChanged()
 		}
 	case "addressAdd":
-		a.addAddress(w, m.ID, m.URL, m.Pin, m.Force)
+		id, input, pin, force := m.ID, m.URL, m.Pin, m.Force
+		ui(func() {
+			target := id
+			if panel := a.config.panel(id); panel != nil {
+				target = panel.URL
+			}
+			if !a.consent(w.panelID, "address", target+" → "+input) {
+				w.emit(map[string]any{"t": "addressResult", "ok": false, "code": "refused"})
+				return
+			}
+			a.addAddress(w, id, input, pin, force)
+		})
 	case "addressUse":
 		a.useAddress(w, m.ID, m.URL)
 	case "addressRemove":
@@ -380,11 +414,29 @@ func (w *Window) onMessage(message, source string) {
 	case "certTrust":
 		a.trustCertificate(w, m.ID, m.Pin)
 	case "set":
+		if capability := a.settingCapability(m.Key, m.Value); capability != "" {
+			key, value := m.Key, m.Value
+			ui(func() {
+				if a.consent(w.panelID, capability, settingDetail(key, value)) {
+					a.onSetting(key, value)
+				}
+				w.pushState()
+			})
+			break
+		}
 		a.onSetting(m.Key, m.Value)
 		w.pushState()
+	case "grantRevoke":
+		if a.setGrant(m.ID, m.Key, false) {
+			a.panelsChanged()
+		}
 	case "editLocal":
 		id, name, content, choose := m.ID, m.Name, m.Content, m.On
 		ui(func() {
+			if !a.consent(w.panelID, "launch", a.t("用本机程序编辑：", "Edit with a program on this computer: ")+name) {
+				w.emit(map[string]any{"t": "localEditOpened", "id": id, "error": "refused"})
+				return
+			}
 			problem := a.openLocalEdit(w, id, name, content, choose)
 			w.emit(map[string]any{"t": "localEditOpened", "id": id, "error": problem})
 		})
@@ -428,6 +480,10 @@ func (w *Window) onMessage(message, source string) {
 		if m.Forward != nil {
 			item, panel := *m.Forward, w.panelID
 			ui(func() {
+				if !a.consent(panel, "forward", forwardDetail(item)) {
+					w.emit(map[string]any{"t": "forwardRejected", "code": "refused"})
+					return
+				}
 				if !a.saveForward(panel, item) {
 					w.emit(map[string]any{"t": "forwardRejected"})
 				}
@@ -438,7 +494,16 @@ func (w *Window) onMessage(message, source string) {
 		ui(func() { a.deleteForward(panel, id) })
 	case "forwardToggle":
 		panel, id, on := w.panelID, m.ID, m.On
-		ui(func() { a.toggleForward(panel, id, on) })
+		ui(func() {
+			if on {
+				item := a.config.forward(panel, id)
+				if item == nil || !a.consent(panel, "forward", forwardDetail(*item)) {
+					w.pushState()
+					return
+				}
+			}
+			a.toggleForward(panel, id, on)
+		})
 	case "openMini":
 		panel := w.panel
 		ui(func() { a.openMini(panel) })
@@ -925,6 +990,7 @@ func peerFingerprint(origin string) string {
 var errFingerprintRead = errors.New("certificate read")
 
 func (a *App) removePanel(id string) {
+	forgetGrants(id)
 	next := a.config.Panels[:0:0]
 	for _, panel := range a.config.Panels {
 		if panel.ID != id {

@@ -68,7 +68,10 @@ type Gateway struct {
 	onDown func()
 	// onBack is told when the panel answers again after missing a check:
 	// often a panel release, which brings a new client version with it.
-	onBack   func()
+	onBack func()
+	// allow asks the user before a page uses a sensitive local ability (see
+	// consent.go); nil on the client's own connect screen, which may.
+	allow    func(capability, detail string) bool
 	missed   atomic.Int32
 	server   *http.Server
 	listener net.Listener
@@ -267,13 +270,27 @@ func (g *Gateway) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		_, _ = io.WriteString(writer, `{"frontendHash":"development"}`)
 	case requestPath == "/__local/shells":
 		g.serveLocalShells(writer)
-	case requestPath == "/__local/files":
-		g.serveLocalFiles(writer, request)
+	case requestPath == "/__local/files" || requestPath == "/__local/file":
+		if len(listGrantedRoots()) > 0 && !g.allowed("files", "") {
+			http.Error(writer, "refused on this computer", http.StatusForbidden)
+			return
+		}
+		if requestPath == "/__local/files" {
+			g.serveLocalFiles(writer, request)
+		} else {
+			g.serveLocalFile(writer, request)
+		}
 	case strings.HasPrefix(requestPath, labPrefix):
+		if !g.allowed("lab", "") {
+			http.Error(writer, "refused on this computer", http.StatusForbidden)
+			return
+		}
 		g.serveLab(writer, request)
-	case requestPath == "/__local/file":
-		g.serveLocalFile(writer, request)
 	case requestPath == "/ws/v8/terminal" && strings.HasPrefix(request.URL.Query().Get("hostId"), localShellPrefix):
+		if !g.allowed("shell", strings.TrimPrefix(request.URL.Query().Get("hostId"), localShellPrefix)) {
+			http.Error(writer, "refused on this computer", http.StatusForbidden)
+			return
+		}
 		g.serveLocalShell(writer, request)
 	case !g.hasPanel:
 		g.proxyError(writer, request, errors.New("no panel"))
@@ -742,4 +759,12 @@ func takeBlob(blob *windows.DataBlob) []byte {
 		return nil
 	}
 	return append([]byte(nil), unsafe.Slice(blob.Data, blob.Size)...)
+}
+
+// allowed asks before a sensitive local ability is used from a panel's page.
+func (g *Gateway) allowed(capability, detail string) bool {
+	if !g.hasPanel || g.allow == nil {
+		return !g.hasPanel
+	}
+	return g.allow(capability, detail)
 }

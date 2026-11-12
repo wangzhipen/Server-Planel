@@ -39,6 +39,9 @@ type Panel struct {
 	// What the panel last said about its hosts, for when it can't be asked.
 	LastHosts []trayHost `json:"lastHosts,omitempty"`
 	LastSeen  int64      `json:"lastSeen,omitempty"`
+	// Grants are the sensitive abilities this panel's pages may use without
+	// asking again (see consent.go).
+	Grants []string `json:"grants,omitempty"`
 }
 
 // Theme is what the interface last showed, so the window's first paint matches.
@@ -132,7 +135,7 @@ type Config struct {
 	Snoozed       map[string]int64 `json:"snoozed,omitempty"`    // one notification's key, quiet until then
 	Recent        []RecentPage     `json:"recent,omitempty"`     // for the taskbar's jump list
 	Lock          LockSettings     `json:"lock"`
-	MiniHosts     []string         `json:"miniHosts,omitempty"` // the hosts the mini monitor shows; empty is all
+	MiniHosts     []string         `json:"miniHosts,omitempty"`  // the hosts the mini monitor shows; empty is all
 	LocalRoots    []LocalRoot      `json:"localRoots,omitempty"` // folders the file manager's local pane may open
 	// Downloads at once, and their shared speed limit in KB/s (0 is none).
 	DownloadConcurrency int `json:"downloadConcurrency,omitempty"`

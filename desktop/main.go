@@ -479,6 +479,7 @@ func (a *App) gatewayFor(panel *Panel) (*Gateway, error) {
 	id := panel.ID
 	gateway.onDown = func() { ui(func() { a.failOver(id) }) }
 	gateway.onBack = func() { a.updater.checkSoon() }
+	gateway.allow = func(capability, detail string) bool { return a.consentWait(id, capability, detail) }
 	a.gateways[panel.ID] = gateway
 	if panel.Port != gateway.port {
 		panel.Port = gateway.port

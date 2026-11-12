@@ -5,7 +5,7 @@ import { loadPreferences, lookOf } from "@/lib/preferences";
 // The line to the program around the interface: what it does for the page goes
 // out through desktopPost, what it knows and tells comes in through __spNative.
 
-export type NativePanel = { id: string; name: string; url: string; icon?: string; addresses?: string[]; pinned?: boolean; current: boolean };
+export type NativePanel = { id: string; name: string; url: string; icon?: string; addresses?: string[]; pinned?: boolean; grants?: string[]; current: boolean };
 /** One release in the panel's changelog; area is panel, agent or client. */
 export type ReleaseNote = { release: number; date: string; items: Array<{ area: string; zh: string; en: string }> };
 /** available: a newer version is on offer with its notes, waiting for the person to take it. */

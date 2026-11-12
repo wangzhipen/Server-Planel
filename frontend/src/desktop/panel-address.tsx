@@ -1,3 +1,4 @@
+import "@/i18n/pages/desktop-grants";
 import { useEffect, useState } from "react";
 import { Loader2, Plus, ShieldAlert, Trash2, TriangleAlert, X } from "lucide-react";
 import { getRuntimeManifest } from "@/api/runtime";
@@ -82,7 +83,7 @@ type AddressResult = { ok: boolean; code?: string; url?: string; fingerprint?: s
 
 /** Every address a panel can be reached at; the client moves between them by itself. */
 export function PanelAddresses({ panel }: { panel: NativePanel }) {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<AddressResult | null>(null);
@@ -104,6 +105,7 @@ export function PanelAddresses({ panel }: { panel: NativePanel }) {
     : result.code === "notPanel" ? tx("{url} 有响应，但看起来不是服务器面板。", "{url} answered, but does not look like a Server Panel.", { url: result.url || "" })
     : result.code === "exists" ? tx("这个地址已经在列表里了。", "That address is already on the list.")
     : result.code === "otherPanel" ? tx("{url} 已经属于另一个面板。", "{url} already belongs to another panel.", { url: result.url || "" })
+    : result.code === "refused" ? t("desktopGrants.refused")
     : "" : "";
   return (
     <div>

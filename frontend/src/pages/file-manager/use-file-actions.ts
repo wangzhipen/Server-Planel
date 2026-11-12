@@ -7,6 +7,7 @@ import { keepVersion, moveToTrash } from "@/pages/file-tools";
 import { type Entry, type FileEditor, type Frame, base64, object } from "@/pages/file-manager/shared";
 import { base64Bytes, decodeText, dropPartialFirstLine, type Decoded } from "@/lib/file-encoding";
 import "@/i18n/pages/file-editor";
+import "@/i18n/pages/desktop-grants";
 import type { useFileManagerState } from "@/pages/file-manager/use-file-manager-state";
 import type { useFileSession } from "@/pages/file-manager/use-file-session";
 
@@ -19,7 +20,7 @@ export function useFileActions(ctx: ReturnType<typeof useFileManagerState> & Ret
     setError("");
     const problem = await editLocally(host.hostId, entry.path, entry.name || entry.path, choose);
     if (!problem) toast(localize("已在本机打开 {name}", "Opened {name} on this computer").replace("{name}", entry.name || entry.path), localize("保存后会自动传回服务器并核验", "Each save goes back to the server and is verified"));
-    else setError(problem === "too large" ? localize("文件超过可编辑范围或不是完整文本", "The file is too large or isn't complete text") : localize("没能在本机打开：{p}", "Couldn't open it on this computer: {p}").replace("{p}", problem));
+    else setError(problem === "refused" ? t("desktopGrants.refused") : problem === "too large" ? localize("文件超过可编辑范围或不是完整文本", "The file is too large or isn't complete text") : localize("没能在本机打开：{p}", "Couldn't open it on this computer: {p}").replace("{p}", problem));
   }
   async function measureFolders(targets: Entry[]) {
     const folders = targets.filter((entry) => entry.directory && entry.path);

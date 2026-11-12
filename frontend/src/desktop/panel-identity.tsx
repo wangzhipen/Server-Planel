@@ -6,6 +6,7 @@ import { useI18n } from "@/i18n";
 import { desktopPost } from "@/lib/desktop";
 import { cn } from "@/lib/utils";
 import { PanelAddresses } from "@/desktop/panel-address";
+import { PanelGrants } from "@/desktop/panel-grants";
 import type { NativePanel } from "@/desktop/native";
 import { Input } from "@/components/ui/input";
 
@@ -99,6 +100,7 @@ export function PanelIdentityDialog({ panel, onClose }: { panel: NativePanel | n
           <p className="text-xs text-muted-foreground">{tx("名称留空时显示地址。", "Leave the name empty to show the address.")}</p>
         </form>
         {panel && <PanelAddresses panel={panel} />}
+        {panel && <PanelGrants panel={panel} />}
         <DialogFooter>
           <Button type="button" variant="ghost" onClick={onClose}>{tx("取消", "Cancel")}</Button>
           <Button type="submit" form="panel-identity">{tx("保存", "Save")}</Button>
