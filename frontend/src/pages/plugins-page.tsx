@@ -2,6 +2,7 @@ import { ErrorNotice } from "@/components/error-notice";
 import { PageBarActions } from "@/components/page-bar-actions";
 import { useEffect, useState, type ReactNode } from "react";
 import {
+  KeyRound,
   CheckCircle2,
   Code2,
   Loader2,
@@ -23,6 +24,8 @@ import {
 } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { PermissionList, PluginInstallDialog } from "@/pages/plugin-install";
+import { SignerBadge, TrustedPublishersDialog } from "@/pages/plugin-signing";
+import type { V8PluginTrust } from "@/api/generated/v8";
 import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
 import { statusLabel } from "@/i18n/status";
@@ -56,6 +59,10 @@ export function PluginsPage() {
   const [selectedId, setSelectedId] = useState("");
   const [acting, setActing] = useState(false);
   const [installing, setInstalling] = useState(false);
+  const [trusting, setTrusting] = useState(false);
+  const session = useV8Query((signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true, dedupKey: "current-session" });
+  const isAdmin = session.data?.user?.role === "admin";
+  const trust = useV8Query<V8PluginTrust>((signal) => v8Api.call("GET", "/api/v8/plugin-trust", undefined, { signal }), [], { passSignal: true, enabled: isAdmin, dedupKey: "plugin-trust" });
   const [pendingUninstall, setPendingUninstall] = useState<V8Plugin | null>(
     null,
   );
@@ -165,6 +172,12 @@ export function PluginsPage() {
             <Package className="h-4 w-4" />
             {t("plugins.installExample")}
           </Button>
+          {isAdmin && (
+            <Button variant="outline" onClick={() => setTrusting(true)} disabled={acting}>
+              <KeyRound className="h-4 w-4" />
+              {t("pluginSigning.manage")}
+            </Button>
+          )}
           <Button onClick={() => setInstalling(true)} disabled={acting}>
             <Package className="h-4 w-4" />
             {tx("安装或更新…", "Install or update…")}
@@ -250,7 +263,8 @@ export function PluginsPage() {
           </CardContent>
         </Card>
       </section>
-      <PluginInstallDialog open={installing} onOpenChange={setInstalling} onInstalled={(item) => { setSelectedId(item.id); plugins.reload(); }} />
+      <PluginInstallDialog open={installing} onOpenChange={setInstalling} onInstalled={(item) => { setSelectedId(item.id); plugins.reload(); }} requireSigned={Boolean(trust.data?.requireSigned)} />
+      <TrustedPublishersDialog open={trusting} onOpenChange={setTrusting} trust={trust.data} onSaved={() => trust.reload()} />
       <Dialog
         open={Boolean(pendingUninstall)}
         onOpenChange={(open) => !open && setPendingUninstall(null)}
@@ -308,6 +322,7 @@ function PluginDetail({
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant="outline">{item.version}</Badge>
+        <SignerBadge signer={item.signer} />
         <Badge variant="secondary">
           {item.builtIn ? t("plugins.builtIn") : t("plugins.declarative")}
         </Badge>

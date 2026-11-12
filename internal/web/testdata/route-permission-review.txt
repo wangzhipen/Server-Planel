@@ -58,9 +58,11 @@ POST /api/v8/alert-center/events/{eventId}/close
 POST /api/v8/alert-center/rules
 POST /api/v8/apps/preflight
 POST /api/v8/backups/artifacts
+POST /api/v8/backups/artifacts/{artifactId}/migrate
 POST /api/v8/backups/artifacts/{artifactId}/offsite
 POST /api/v8/backups/artifacts/{artifactId}/restore
 POST /api/v8/backups/artifacts/{artifactId}/verify
+POST /api/v8/backups/migrate/plan
 POST /api/v8/backups/offsite/copies/{copyId}/fetch
 POST /api/v8/backups/offsite/copies/{copyId}/retry
 POST /api/v8/backups/plans
@@ -68,6 +70,7 @@ POST /api/v8/backups/policies
 POST /api/v8/backups/policies/{policyId}/disable
 POST /api/v8/backups/policies/{policyId}/drill
 POST /api/v8/backups/policies/{policyId}/enable
+POST /api/v8/backups/policies/{policyId}/offsite
 POST /api/v8/backups/preflight
 POST /api/v8/backups/restore-plans
 POST /api/v8/backups/restores/{restoreJobId}/cancel

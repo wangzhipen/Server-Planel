@@ -430,6 +430,13 @@ export const SERVER_MESSAGES: Array<[string, string]> = [
   // Storage (disks, mounts, swap).
   ["存储管理只支持 Linux 主机；Windows 请用磁盘管理", "Storage management covers Linux hosts; on Windows use Disk Management"],
   ["这是你正在访问面板的地址，状态页请用另一个域名", "That is the address you are using the panel at; give the status page another domain"],
+  // Plugin source signing.
+  ["读取插件签名策略失败", "Could not read the plugin signing policy"],
+  ["保存插件签名策略失败", "Could not save the plugin signing policy"],
+  ["签名校验失败：插件内容与发布者 %s 的签名不符，可能被篡改，已拒绝安装", "Signature check failed: the plugin does not match the signature of publisher $1 and may have been tampered with, so it was not installed"],
+  ["当前策略只允许安装受信任发布者签名的插件", "The policy only allows plugins signed by a trusted publisher"],
+  ["发布者 %s 不在受信任列表中，当前策略只允许安装受信任发布者签名的插件", "Publisher $1 is not trusted, and the policy only allows plugins signed by a trusted publisher"],
+  ["发布者名称只能用小写字母、数字、点、横线和下划线，公钥必须是 Base64 编码的 32 字节 Ed25519 公钥，且不能重复", "Publisher names may only use lowercase letters, digits, dots, dashes and underscores; each public key must be a 32-byte Ed25519 key in Base64; neither may repeat"],
   // ClamAV signatures without the internet.
   ["镜像地址只能是域名或 http(s) 地址，例如 http://10.0.0.5:8000", "The mirror must be a host name or an http(s) address, such as http://10.0.0.5:8000"],
   ["主机上没有 freshclam，请先在软件市场安装 ClamAV", "The host has no freshclam; install ClamAV from the software market first"],

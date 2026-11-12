@@ -255,7 +255,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 		}
 		return "", nil
 	}
-	v8api.RegisterPluginRoutes(gateway.API(), v8api.NewPluginHandler(pluginService))
+	v8api.RegisterPluginRoutes(gateway.API(), v8api.NewPluginHandler(pluginService).WithTrust(s.services.Settings, s.services.Audit))
 	v8api.RegisterDeploymentRoutes(gateway.API(), v8api.NewDeploymentHandler(s.services.Deployment))
 	v8api.RegisterAppCenterRoutes(gateway.API(), v8api.NewAppCenterHandler(s.services.AppCenter))
 	var settingsStore settings.Store

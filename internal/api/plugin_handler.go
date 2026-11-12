@@ -1,23 +1,31 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
 
 	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
+	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	pluginregistry "github.com/dapenginfo/server-panel-v4/internal/plugin"
 	pluginservice "github.com/dapenginfo/server-panel-v4/internal/service/plugin"
+	"github.com/dapenginfo/server-panel-v4/internal/settings"
 	"github.com/gin-gonic/gin"
 )
 
 type PluginHandler struct {
 	service *pluginservice.Service
+	trust   *pluginTrust
 }
 
 func NewPluginHandler(service *pluginservice.Service) *PluginHandler {
 	return &PluginHandler{service: service}
+}
+
+// WithTrust turns on plugin source signing, kept in settings.
+func (h *PluginHandler) WithTrust(store *settings.Service, recorder audit.Recorder) *PluginHandler {
+	h.trust = &pluginTrust{settings: store, audit: recorder}
+	return h
 }
 
 func RegisterPluginRoutes(group *gin.RouterGroup, handler *PluginHandler) {
@@ -28,6 +36,8 @@ func RegisterPluginRoutes(group *gin.RouterGroup, handler *PluginHandler) {
 	group.POST(generated.GinPath("plugins.preview"), handler.Preview)
 	group.PATCH(generated.GinPath("plugins.state"), handler.State)
 	group.DELETE(generated.GinPath("plugins.uninstall"), handler.Uninstall)
+	group.GET(generated.GinPath("plugins.trust"), handler.Trust)
+	group.PUT(generated.GinPath("plugins.trustUpdate"), handler.UpdateTrust)
 }
 
 func (h *PluginHandler) List(c *gin.Context) {
@@ -36,9 +46,10 @@ func (h *PluginHandler) List(c *gin.Context) {
 		writePluginServiceError(c, err)
 		return
 	}
+	signers := h.trust.signers(c.Request.Context())
 	result := make([]gin.H, 0, len(items))
 	for _, item := range items {
-		result = append(result, mapPlugin(item))
+		result = append(result, withSigner(mapPlugin(item), item, signers))
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "plugins": result})
 }
@@ -49,7 +60,7 @@ func (h *PluginHandler) Detail(c *gin.Context) {
 		writePluginServiceError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "plugin": mapPlugin(item)})
+	c.JSON(http.StatusOK, gin.H{"success": true, "plugin": withSigner(mapPlugin(item), item, h.trust.signers(c.Request.Context()))})
 }
 
 func (h *PluginHandler) Contract(c *gin.Context) {
@@ -66,19 +77,8 @@ func (h *PluginHandler) Install(c *gin.Context) {
 	if !ok {
 		return
 	}
-	var input generated.V8PluginInstallRequest
-	if err := c.ShouldBindJSON(&input); err != nil || len(input.Manifest) == 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid plugin manifest"})
-		return
-	}
-	data, err := json.Marshal(input.Manifest)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid plugin manifest"})
-		return
-	}
-	manifest, err := pluginregistry.ParseManifest(data)
-	if err != nil {
-		writePluginServiceError(c, err)
+	input, manifest, check, ok := h.readPackage(c, true)
+	if !ok {
 		return
 	}
 	if input.Replace {
@@ -87,7 +87,8 @@ func (h *PluginHandler) Install(c *gin.Context) {
 			writePluginServiceError(c, err)
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{"success": true, "plugin": mapPlugin(item), "held": held})
+		h.trust.recordSigner(c.Request.Context(), item.ID, item.Version, check)
+		c.JSON(http.StatusOK, gin.H{"success": true, "plugin": withSigner(mapPlugin(item), item, h.trust.signers(c.Request.Context())), "held": held, "signature": check})
 		return
 	}
 	item, err := h.service.Install(c.Request.Context(), actor, manifest)
@@ -95,7 +96,8 @@ func (h *PluginHandler) Install(c *gin.Context) {
 		writePluginServiceError(c, err)
 		return
 	}
-	c.JSON(http.StatusCreated, gin.H{"success": true, "plugin": mapPlugin(item)})
+	h.trust.recordSigner(c.Request.Context(), item.ID, item.Version, check)
+	c.JSON(http.StatusCreated, gin.H{"success": true, "plugin": withSigner(mapPlugin(item), item, h.trust.signers(c.Request.Context())), "signature": check})
 }
 
 // Preview says what installing a manifest would do: a new plugin, or an
@@ -105,19 +107,8 @@ func (h *PluginHandler) Preview(c *gin.Context) {
 	if !ok {
 		return
 	}
-	var input generated.V8PluginInstallRequest
-	if err := c.ShouldBindJSON(&input); err != nil || len(input.Manifest) == 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid plugin manifest"})
-		return
-	}
-	data, err := json.Marshal(input.Manifest)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid plugin manifest"})
-		return
-	}
-	manifest, err := pluginregistry.ParseManifest(data)
-	if err != nil {
-		writePluginServiceError(c, err)
+	_, manifest, check, ok := h.readPackage(c, false)
+	if !ok {
 		return
 	}
 	preview, err := h.service.Preview(c.Request.Context(), actor, manifest)
@@ -125,7 +116,7 @@ func (h *PluginHandler) Preview(c *gin.Context) {
 		writePluginServiceError(c, err)
 		return
 	}
-	result := gin.H{"success": true, "plugin": mapPlugin(preview.Plugin), "change": preview.Change, "addedPermissions": preview.AddedPermissions, "removedPermissions": preview.RemovedPermissions, "addedTools": preview.AddedTools, "removedTools": preview.RemovedTools}
+	result := gin.H{"success": true, "plugin": mapPlugin(preview.Plugin), "change": preview.Change, "addedPermissions": preview.AddedPermissions, "removedPermissions": preview.RemovedPermissions, "addedTools": preview.AddedTools, "removedTools": preview.RemovedTools, "signature": check}
 	if preview.Existing != nil {
 		result["existing"] = mapPlugin(*preview.Existing)
 	}

@@ -39,6 +39,17 @@ routes:
     path: /api/v8/plugins/{pluginId}
     response: V8PluginResult
     permission: admin
+  - name: plugins.trust
+    method: GET
+    path: /api/v8/plugin-trust
+    response: V8PluginTrust
+    permission: admin
+  - name: plugins.trustUpdate
+    method: PUT
+    path: /api/v8/plugin-trust
+    request: V8PluginTrustUpdate
+    response: V8PluginTrust
+    permission: admin
 schema:
   V8PluginTool:
     fields:
@@ -63,6 +74,7 @@ schema:
       installed: boolean
       builtIn: boolean
       updatedAt: string
+      signer: string?
   V8PluginList:
     fields:
       success: boolean
@@ -77,7 +89,8 @@ schema:
       tools: V8PluginTool[]
   V8PluginInstallRequest:
     fields:
-      manifest: object
+      manifest: object?
+      manifestText: string?
       replace: boolean?
   V8PluginPreview:
     fields:
@@ -89,6 +102,7 @@ schema:
       removedPermissions: string[]
       addedTools: string[]
       removedTools: string[]
+      signature: V8PluginSignature
   V8PluginStateRequest:
     fields:
       enabled: boolean
@@ -97,3 +111,26 @@ schema:
       success: boolean
       plugin: V8Plugin
       held: boolean?
+  V8PluginSignature:
+    fields:
+      state: string
+      publisher: string?
+  V8PluginPublisher:
+    fields:
+      name: string
+      publicKey: string
+      fingerprint: string
+      addedAt: string
+  V8PluginPublisherInput:
+    fields:
+      name: string
+      publicKey: string
+  V8PluginTrust:
+    fields:
+      success: boolean
+      requireSigned: boolean
+      publishers: V8PluginPublisher[]
+  V8PluginTrustUpdate:
+    fields:
+      requireSigned: boolean
+      publishers: V8PluginPublisherInput[]
