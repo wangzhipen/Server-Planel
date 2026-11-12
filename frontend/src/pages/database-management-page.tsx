@@ -22,6 +22,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ensureDatabaseBackup } from "@/pages/backup-defaults";
+import { DatabaseCreateWizard, type DatabaseDraft } from "@/pages/database-create-wizard";
 
 type Row = Record<string, unknown>;
 type EngineState = { state: "running" | "stopped" | "missing" | "unknown"; version: string };
@@ -201,8 +202,7 @@ export function DatabaseManagementPage({
   const [tab, setTab] = useState<"databases" | "users" | "ops" | "sql">("databases");
   const session = useV8Query((signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true, dedupKey: "current-session" });
   const isAdmin = session.data?.user?.role === "admin";
-  const [newDatabase, setNewDatabase] = useState("");
-  const [backupNew, setBackupNew] = useState(true);
+  const [creatingDatabase, setCreatingDatabase] = useState(false);
   const [userDraft, setUserDraft] = useState({ name: "", password: "", database: "", permission: "ALL PRIVILEGES" });
   const [grantDraft, setGrantDraft] = useState({ database: "", permission: "ALL PRIVILEGES" });
   const [pending, setPending] = useState<Pending | null>(null);
@@ -312,31 +312,43 @@ export function DatabaseManagementPage({
     setSaved(undefined);
   }
 
-  async function run(action: () => Promise<{ success: boolean }>, done: string) {
+  /** Runs one action, says it is done and reloads; throws a readable error when it fails. */
+  async function act(action: () => Promise<{ success: boolean }>, done: string) {
     setActing(true);
     try {
       requireSuccess(await action(), t("core.operationFailed"));
       toast(done);
       databases.reload();
       users.reload();
-      return true;
     } catch (error) {
-      toast(tx("操作失败", "Action failed"), databaseErrorMessage(error, t, tx));
-      return false;
+      throw new Error(databaseErrorMessage(error, t, tx));
     } finally {
       setActing(false);
     }
   }
+  async function run(action: () => Promise<{ success: boolean }>, done: string) {
+    try {
+      await act(action, done);
+      return true;
+    } catch (error) {
+      toast(tx("操作失败", "Action failed"), errorMessage(error, t));
+      return false;
+    }
+  }
 
   const base = { engine, port, credentialId, confirm: true };
-  async function createDatabase() {
-    const name = newDatabase.trim();
-    if (!/^[A-Za-z0-9_]{1,64}$/.test(name)) { toast(tx("库名不合法", "Invalid name"), tx("只能用字母、数字和下划线", "Use letters, digits and underscores")); return; }
-    if (!await run(() => v8Api.createDatabase(hostId, { ...base, database: name }), tx("数据库已创建", "Database created"))) return;
-    setNewDatabase("");
-    // The database exists now: a backup that cannot be set up is reported,
-    // never a reason to call the creation failed.
-    if (!backupNew) return;
+  /** The wizard's last step. Once the database exists, a user or backup that
+   * cannot be set up is reported, never a reason to call the creation failed. */
+  async function createDatabaseFrom(draft: DatabaseDraft) {
+    const name = draft.name;
+    await act(() => v8Api.createDatabase(hostId, { ...base, database: name }), tx("数据库已创建", "Database created"));
+    setCreatingDatabase(false);
+    if (draft.user.name) {
+      const user = draft.user.name;
+      if (await run(() => v8Api.createDatabaseUser(hostId, { ...base, database: "", user, password: draft.user.password }), tx("用户已创建", "User created")))
+        await run(() => v8Api.updateDatabaseUserPermissions(hostId, user, { ...base, database: name, user, permission: draft.user.permission, action: "grant" }), tx("已授权 {user} 使用 {name}", "{user} can use {name}", { user, name }));
+    }
+    if (!draft.backup) return;
     try {
       if (await ensureDatabaseBackup({ hostId, engine, port, credentialId, database: name }, tx) === "created") toast(tx("已开启每日备份", "Daily backup on"), tx("{name} 每天备份一次，保留 7 份；可在备份中心修改或推送到异地。", "{name} is backed up daily, 7 copies kept; change it or push it off-site in the backup center.", { name }));
     } catch (error) {
@@ -451,11 +463,9 @@ export function DatabaseManagementPage({
               </div>
               {tab === "sql" && isAdmin ? <DatabaseSQL hostId={hostId} engine={engine} port={port} credentialId={credentialId} databases={userDatabases} /> : tab === "ops" && engine === "mysql" ? <DatabaseOps hostId={hostId} query={query} base={{ engine: "mysql", port, credentialId }} /> : tab === "databases" ? (
                 <>
-                  <form className="flex flex-wrap items-center gap-2" onSubmit={(event) => { event.preventDefault(); void createDatabase(); }}>
-                    <input className={`${inputClass} max-w-xs`} value={newDatabase} onChange={(event) => setNewDatabase(event.target.value)} placeholder={tx("新数据库名，例如 blog", "New database, e.g. blog")} />
-                    <Button type="submit" className="h-10" disabled={acting || !newDatabase.trim()}><Plus className="h-4 w-4" />{tx("创建数据库", "Create database")}</Button>
-                    <label className="flex items-center gap-2 text-sm text-muted-foreground"><Checkbox checked={backupNew} onChange={(event) => setBackupNew(event.target.checked)} />{tx("每天备份新库（推荐）", "Back up the new database daily (recommended)")}</label>
-                  </form>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button disabled={acting} onClick={() => setCreatingDatabase(true)}><Plus className="h-4 w-4" />{tx("新建数据库", "New database")}</Button>
+                  </div>
                   {databases.loading ? <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin" /> : databases.error ? <p className="text-sm text-destructive">{databaseErrorMessage(databases.error, t, tx)}</p> : (
                     <div className="overflow-x-auto rounded-xl border">
                     <Table>
@@ -527,6 +537,13 @@ export function DatabaseManagementPage({
       </Card>
 
       {hostId && ready && !/windows/i.test(String((host as { os?: string } | undefined)?.os || "")) && <RedisManager hostId={hostId} />}
+
+      <Dialog open={creatingDatabase} onOpenChange={(open) => !open && !acting && setCreatingDatabase(false)}>
+        <DialogContent className="max-w-xl">
+          <DialogHeader><DialogTitle>{tx("新建数据库", "New database")}</DialogTitle><DialogDescription>{tx("三步：库名、访问用户（可跳过）、备份与确认。", "Three steps: name, a user (optional), backup and review.")}</DialogDescription></DialogHeader>
+          {creatingDatabase && (engine === "mysql" || engine === "postgresql") && <DatabaseCreateWizard engine={engine} existing={databaseRows} onCancel={() => setCreatingDatabase(false)} onCreate={createDatabaseFrom} />}
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={Boolean(pending)} onOpenChange={(open) => !open && !acting && setPending(null)}>
         <DialogContent className={pending?.kind === "grants" && engine === "mysql" ? "max-w-2xl" : undefined}>

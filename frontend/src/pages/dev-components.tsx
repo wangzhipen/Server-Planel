@@ -21,6 +21,8 @@ import { Skeleton, SkeletonCard, SkeletonRows } from "@/components/ui/skeleton";
 import { EmptyState, LoadingState } from "@/components/ui/states";
 import { Stepper } from "@/components/ui/stepper";
 import { Switch } from "@/components/ui/switch";
+import { DatabaseCreateWizard } from "@/pages/database-create-wizard";
+import { draftFor, SiteForm } from "@/pages/operations/site-form";
 import { ColorInput, Slider } from "@/components/ui/slider";
 import { PlainButton } from "@/components/ui/plain-button";
 import { defaultTagColor } from "@/lib/color-values";
@@ -41,6 +43,7 @@ export function DevComponentsPage() {
   };
   const [on, setOn] = useState(true);
   const [size, setSize] = useState(13);
+  const [site, setSite] = useState(() => draftFor());
   const [colour, setColour] = useState(defaultTagColor);
   const [plan, setPlan] = useState<"daily" | "weekly" | "never">("daily");
   const [host, setHost] = useState("web-01");
@@ -135,6 +138,13 @@ export function DevComponentsPage() {
       <Section title="Stepper">
         <Stepper label="Setup" current={2} onStepClick={() => {}} steps={[{ id: "a", title: "Account", description: "Password and 2FA" }, { id: "b", title: "Address" }, { id: "c", title: "First host" }, { id: "d", title: "Notifications", status: "error", description: "Test failed" }, { id: "e", title: "Backup" }]} />
         <Stepper orientation="vertical" current={1} steps={[{ id: "a", title: "Download" }, { id: "b", title: "Verify" }, { id: "c", title: "Install" }]} />
+      </Section>
+
+      <Section title="Create wizards (site, database)">
+        <div className="grid gap-6 lg:grid-cols-2">
+          <div className="rounded-xl border p-4"><SiteForm draft={site} onChange={setSite} windowsHost={false} rootBase="/var/www/" saving={false} onCancel={() => setSite(draftFor())} onSave={async () => { throw new Error("Gallery: nothing is created here."); }} /></div>
+          <div className="rounded-xl border p-4"><DatabaseCreateWizard engine="mysql" existing={["blog"]} onCancel={() => {}} onCreate={async () => { throw new Error("Gallery: nothing is created here."); }} /></div>
+        </div>
       </Section>
 
       <Section title="Alerts">

@@ -260,7 +260,7 @@
   "font-size": 1
  },
  "pages/database-management-page.tsx": {
-  "native-control": 14,
+  "native-control": 13,
   "font-size": 4
  },
  "pages/database-ops.tsx": {
@@ -430,10 +430,6 @@
  },
  "pages/notifications-page.tsx": {
   "native-control": 1
- },
- "pages/operations-pages.tsx": {
-  "native-control": 23,
-  "font-size": 10
  },
  "pages/panel-migration.tsx": {
   "native-control": 3,

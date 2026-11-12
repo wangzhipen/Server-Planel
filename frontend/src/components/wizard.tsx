@@ -15,6 +15,8 @@ export interface WizardStep {
   validate?: () => string | undefined | Promise<string | undefined>;
   /** May be skipped with "Skip" (the step is marked as not done). */
   optional?: boolean;
+  /** Runs when the step is skipped: forget what was entered in it. */
+  onSkip?: () => void;
 }
 
 /** Where Next, Back or a click on the stepper leads: only to finished steps
@@ -65,6 +67,7 @@ export function Wizard({ steps, onFinish, finishLabel, onCancel, className }: {
         if (reason) { setProblem(reason); return; }
       }
       setSkipped((value) => { const copy = new Set(value); if (skip) copy.add(step.id); else copy.delete(step.id); return copy; });
+      if (skip) step.onSkip?.();
       if (last) await onFinish();
       else go(current + 1);
     } catch (error) {
