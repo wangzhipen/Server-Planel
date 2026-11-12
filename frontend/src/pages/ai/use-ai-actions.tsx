@@ -4,6 +4,7 @@ import { Bot, Brain, Check, MessageSquarePlus, PanelLeftClose, Pencil, Search, S
 import { v8Api } from "@/api/v8";
 import { Button } from "@/components/ui/button";
 import { AIUsageSidebar } from "@/components/ai-usage-panel";
+import { AIChangesButton } from "@/components/ai-changes";
 import { errorMessage } from "@/errors";
 import { formatTimestamp } from "@/lib/formatters";
 import { greetingPart } from "@/lib/ai-chat";
@@ -66,7 +67,11 @@ export function useAIActions(ctx: ReturnType<typeof useAIState> & ReturnType<typ
     setActionBusy(true);
     try {
       for (const target of targets) {
-        const result = await v8Api.call<{ success?: boolean; message?: string }>("POST", "/api/v8/ai/undo", { hostId: target.hostId, path: target.path, ...(target.backup ? { backup: target.backup } : {}), ...(target.created ? { remove: true } : {}), conversationId, note: `${tx("已撤销", "Undone")}：${target.path}` });
+        const note = `${tx("已撤销", "Undone")}：${target.path}`;
+        // A recorded change is undone on the server from its own record.
+        const result = target.changeId
+          ? await v8Api.call<{ success?: boolean; message?: string }>("POST", `/api/v8/ai/changes/${encodeURIComponent(target.changeId)}/undo`, { conversationId, note })
+          : await v8Api.call<{ success?: boolean; message?: string }>("POST", "/api/v8/ai/undo", { hostId: target.hostId, path: target.path, ...(target.backup ? { backup: target.backup } : {}), ...(target.created ? { remove: true } : {}), conversationId, note });
         if (!result.success) throw new Error(result.message || tx("撤销失败", "Undo failed"));
       }
       markTool(tool, tool.resolution, { undone: true });
@@ -211,6 +216,7 @@ export function useAIActions(ctx: ReturnType<typeof useAIState> & ReturnType<typ
             <span className="flex-1">{tx("AI 运维中心", "AI operations")}</span>
           </PlainButton>
         )}
+        <AIChangesButton hostName={hostName} />
         <PlainButton type="button" onClick={() => setMemoryOpen(true)} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-body-sm text-foreground/80 hover:bg-foreground/[0.05]">
           <Brain className="h-4 w-4 text-primary" />
           <span className="flex-1">{tx("长期记忆", "Memory")}</span>

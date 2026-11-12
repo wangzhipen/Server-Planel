@@ -34,6 +34,9 @@ type RunEngine interface {
 	RunLocalTool(ctx context.Context, userID, role, hostID, name string, arguments map[string]any) (any, error)
 	AppendNote(ctx context.Context, userID, conversationID, hostID, content string) error
 	SaveReport(ctx context.Context, report core.Report) (core.Report, error)
+	Changes(ctx context.Context, userID, hostID string, limit int) ([]core.ChangeRecord, error)
+	UndoChangeByID(ctx context.Context, userID, role, id string) (core.ChangeRecord, any, error)
+	Change(ctx context.Context, userID, id string) (core.ChangeRecord, error)
 }
 
 func (s *Service) runEngine() (RunEngine, error) {
@@ -108,8 +111,11 @@ func (s *Service) runConfirmed(ctx context.Context, engine RunEngine, actor host
 		if err := writeRunEvent(output, map[string]any{"type": "action_started", "token": confirm.Token}); err != nil {
 			return false, err
 		}
-		status, value, failure := s.runOneConfirmed(ctx, engine, actor, confirm, input.HostID)
+		status, value, failure, change := s.runOneConfirmed(ctx, engine, actor, confirm, input.HostID)
 		event := map[string]any{"type": "action_result", "token": confirm.Token, "status": status, "result": value}
+		if len(change) > 0 {
+			event["change"] = change
+		}
 		if failure != "" {
 			event["error"] = failure
 		}
@@ -118,7 +124,7 @@ func (s *Service) runConfirmed(ctx context.Context, engine RunEngine, actor host
 		}
 		switch status {
 		case "success":
-			blocks = append(blocks, fmt.Sprintf("%s%s\n执行成功。输出：\n```\n%s\n```", actionNotePrefix, confirm.NoteOK, boundedResultText(value)))
+			blocks = append(blocks, fmt.Sprintf("%s%s\n执行成功。输出：\n```\n%s\n```%s", actionNotePrefix, confirm.NoteOK, boundedResultText(value), changeNote(change)))
 		case "failed":
 			failed = true
 			blocks = append(blocks, fmt.Sprintf("%s%s\n执行失败。错误：%s", actionNotePrefix, confirm.NoteFailed, failure))
@@ -147,26 +153,65 @@ func (s *Service) runConfirmed(ctx context.Context, engine RunEngine, actor host
 
 // runOneConfirmed runs one approved card: success, failed, or expired when it
 // already ran, ran out of time or is not this user's.
-func (s *Service) runOneConfirmed(ctx context.Context, engine RunEngine, actor hosts.User, confirm core.ChatConfirm, hostID string) (string, any, string) {
+func (s *Service) runOneConfirmed(ctx context.Context, engine RunEngine, actor hosts.User, confirm core.ChatConfirm, hostID string) (string, any, string, map[string]any) {
 	if confirm.Source == "" || confirm.Source == "ai" {
 		result, err := s.ConfirmAction(ctx, actor, confirm.Token)
 		if err != nil {
 			if errors.Is(err, core.ErrActionNotFound) || errors.Is(err, core.ErrActionDenied) {
-				return "expired", nil, ""
+				return "expired", nil, "", nil
 			}
-			return "failed", nil, err.Error()
+			return "failed", nil, err.Error(), nil
 		}
 		if result["status"] != "success" {
 			failure, _ := result["error"].(string)
-			return "failed", result["result"], failure
+			return "failed", result["result"], failure, nil
 		}
-		return "success", result["result"], ""
+		change := map[string]any{}
+		for _, key := range []string{"changeId", "verified", "verification", "undo", "hint"} {
+			if value, ok := result[key]; ok {
+				change[key] = value
+			}
+		}
+		return "success", result["result"], "", change
 	}
 	result, err := engine.ConfirmMCPAction(ctx, actor.ID, actor.Role, firstText(confirm.HostID, hostID), confirm.Tool, confirm.Token)
 	if err != nil {
-		return "failed", nil, err.Error()
+		return "failed", nil, err.Error(), nil
 	}
-	return "success", result, ""
+	return "success", result, "", nil
+}
+
+// changeNote tells the model what the check after a confirmed change found
+// and whether it can be undone, so its answer says so.
+func changeNote(change map[string]any) string {
+	if len(change) == 0 {
+		return ""
+	}
+	lines := []string{}
+	if verified, ok := change["verified"].(bool); ok {
+		state := "通过"
+		if !verified {
+			state = "没有通过"
+		}
+		detail, _ := change["verification"].(string)
+		lines = append(lines, strings.TrimSpace("改动后的检查："+state+" "+detail))
+	}
+	if undo, ok := change["undo"].(map[string]any); ok {
+		if undo["available"] == true {
+			summary, _ := undo["summary"].(string)
+			id, _ := change["changeId"].(string)
+			lines = append(lines, "用户可以在卡片上一键撤销（"+strings.NewReplacer("（", "(", "）", ")").Replace(summary)+"）。变更编号："+id)
+		} else if reason, _ := undo["reason"].(string); reason != "" {
+			lines = append(lines, "这次修改不能一键撤销："+reason)
+		}
+	}
+	if hint, _ := change["hint"].(string); hint != "" {
+		lines = append(lines, hint)
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return "\n" + strings.Join(lines, "\n")
 }
 
 func firstText(values ...string) string {

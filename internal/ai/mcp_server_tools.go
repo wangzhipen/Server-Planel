@@ -117,7 +117,8 @@ func (s *Service) CallServerToolFor(ctx context.Context, token MCPToken, usernam
 			risk = tool.RiskFor(arguments)
 		}
 		if risk != "L3" && !token.Approval {
-			return tool.Run(ctx, call)
+			value, err, change := s.applyChange(ctx, tool, call, "", risk, "mcp")
+			return withChange(value, change), err
 		}
 		summary := ""
 		if tool.Prepare != nil {
@@ -352,7 +353,8 @@ func (s *Service) runMCPApproval(approval MCPApproval) {
 		if approval.K8sScope != nil {
 			ctx = WithK8sScope(ctx, *approval.K8sScope)
 		}
-		finish(tool.Run(ctx, LocalCall{UserID: approval.UserID, Role: approval.Role, HostID: stringArgument(approval.Arguments, "hostId"), Arguments: approval.Arguments}))
+		value, err, change := s.applyChange(ctx, tool, LocalCall{UserID: approval.UserID, Role: approval.Role, HostID: stringArgument(approval.Arguments, "hostId"), Arguments: approval.Arguments}, approval.Summary, approval.Risk, "mcp")
+		finish(withChange(value, change), err)
 		return
 	}
 	finish(nil, ErrToolNotExposed)

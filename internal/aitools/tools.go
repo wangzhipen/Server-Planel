@@ -200,7 +200,7 @@ func (d *Deps) Toolset() ai.LocalToolset {
 				available = append(available, tool)
 			}
 		}
-		return available
+		return d.withChangeContracts(available)
 	}
 }
 

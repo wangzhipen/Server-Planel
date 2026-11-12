@@ -135,6 +135,13 @@ func (s *Service) runbookTools(admin bool) []LocalTool {
 	if admin {
 		tools = append(tools, LocalTool{
 			Name: "runbook_save", ReadOnly: false,
+			Verify: func(_ context.Context, _ LocalCall, result any) Verification {
+				if object, ok := result.(map[string]any); ok && object["saved"] == true {
+					return Verification{OK: true, Detail: "预案已保存"}
+				}
+				return Verification{OK: false, Detail: "预案没有保存"}
+			},
+			NoUndo:       "预案只保存在面板里，可在 AI 运维中心编辑或删除",
 			Description:  "把一套验证有效的操作步骤保存为预案（同名则更新），以后可一键在任意主机上执行。只在用户要求，或问题已确认解决且步骤可复用时使用。",
 			Parameters:   map[string]any{"type": "object", "properties": map[string]any{"name": map[string]any{"type": "string", "description": "预案名称"}, "description": map[string]any{"type": "string", "description": "适用场景"}, "steps": map[string]any{"type": "string", "description": "编号的步骤，写清检查什么、改什么、怎么验证"}}, "required": []string{"name", "steps"}},
 			NeedsConfirm: func(map[string]any) bool { return false },

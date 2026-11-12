@@ -38,6 +38,15 @@ func (e *stubRunEngine) RecoverRuns(context.Context) ([]core.RunRecord, []core.R
 	return nil, nil, nil
 }
 func (e *stubRunEngine) CurrentRole(context.Context, string) (string, error) { return "", nil }
+func (e *stubRunEngine) Changes(context.Context, string, string, int) ([]core.ChangeRecord, error) {
+	return nil, nil
+}
+func (e *stubRunEngine) UndoChangeByID(context.Context, string, string, string) (core.ChangeRecord, any, error) {
+	return core.ChangeRecord{}, nil, nil
+}
+func (e *stubRunEngine) Change(context.Context, string, string) (core.ChangeRecord, error) {
+	return core.ChangeRecord{}, nil
+}
 func (e *stubRunEngine) ConfirmMCPAction(_ context.Context, _, _, _, _, token string) (any, error) {
 	return e.confirm(token)
 }

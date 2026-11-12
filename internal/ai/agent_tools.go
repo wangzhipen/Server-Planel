@@ -41,6 +41,15 @@ type LocalTool struct {
 	// render a precise summary such as a diff.
 	Prepare func(ctx context.Context, call LocalCall) (summary string, arguments map[string]any, err error)
 	Run     func(context.Context, LocalCall) (any, error)
+	// Every tool that changes something declares how it checks its own
+	// work after running (Verify) or why it cannot (NoVerify), and how one
+	// call is undone (Undo, which may name another tool or rely on Revert)
+	// or why it cannot be (NoUndo). See change.go.
+	Verify   func(ctx context.Context, call LocalCall, result any) Verification
+	NoVerify string
+	Undo     func(call LocalCall, result any) UndoPlan
+	NoUndo   string
+	Revert   func(context.Context, LocalCall) (any, error)
 }
 
 type LocalCall struct {
@@ -261,15 +270,15 @@ func (s *Service) invokeLocal(ctx context.Context, input ChatRequest, tool Local
 		risk = tool.RiskFor(arguments)
 	}
 	if autoApproved(input, risk) {
-		value, err := tool.Run(ctx, LocalCall{UserID: input.UserID, Role: input.UserRole, HostID: hostID, Arguments: arguments})
+		value, err, change := s.applyChange(ctx, tool, LocalCall{UserID: input.UserID, Role: input.UserRole, HostID: hostID, Arguments: arguments}, summary, risk, "auto")
 		if input.OnAutoAction != nil {
 			input.OnAutoAction(tool.Name, hostID, summary, err)
 		}
-		return markAutoApproved(value), err, MCPConfirmation{}
+		return withChange(markAutoApproved(value), change), err, MCPConfirmation{}
 	}
 	expires := time.Now().Add(actionTTL)
 	token := s.storeAction(ctx, pendingAction{userID: input.UserID, role: input.UserRole, hostID: hostID, tool: tool, arguments: arguments, summary: summary, risk: risk, expires: expires})
-	return nil, nil, MCPConfirmation{Token: token, Tool: tool.Name, HostID: hostID, Risk: risk, ExpiresAt: expires.UTC(), Source: "ai", Summary: summary}
+	return nil, nil, MCPConfirmation{Token: token, Tool: tool.Name, HostID: hostID, Risk: risk, ExpiresAt: expires.UTC(), Source: "ai", Summary: summary, Undo: undoPreview(tool, LocalCall{UserID: input.UserID, Role: input.UserRole, HostID: hostID, Arguments: arguments})}
 }
 
 // autoApproved says whether this change may run without a card: the user
@@ -346,8 +355,11 @@ func (s *Service) ConfirmAction(ctx context.Context, userID, role, token string)
 	if err := s.CheckHostAccess(ctx, toolHosts(action.arguments, action.hostID, true), true); err != nil {
 		return nil, err
 	}
-	value, runErr := action.tool.Run(ctx, LocalCall{UserID: userID, Role: role, HostID: action.hostID, Arguments: action.arguments})
+	value, runErr, change := s.applyChange(ctx, action.tool, LocalCall{UserID: userID, Role: role, HostID: action.hostID, Arguments: action.arguments}, action.summary, action.risk, "confirmed")
 	result := map[string]any{"tool": action.tool.Name, "hostId": action.hostID, "result": value}
+	for key, item := range change {
+		result[key] = item
+	}
 	if action.summary != "" {
 		result["summary"] = action.summary
 	} else if action.tool.Summary != nil {

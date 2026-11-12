@@ -374,7 +374,7 @@ function resolveFromNote(items: ChatItem[], note: string, block = ""): boolean {
   target.tool = {
     ...target.tool,
     resolution: rejected ? "rejected" : failed ? "failed" : "confirmed",
-    result: rejected ? previous : { hostId: previous.hostId, summary: previous.summary, status: failed ? "failed" : "success", result: storedResult(block), ...(error ? { error } : {}) },
+    result: rejected ? previous : { hostId: previous.hostId, summary: previous.summary, status: failed ? "failed" : "success", result: storedResult(block), ...(error ? { error } : {}), ...(failed || rejected ? {} : storedChange(block)) },
   };
   return true;
 }
@@ -432,15 +432,55 @@ export function resultText(value: unknown): string {
 
 /* ---------- message parts ---------- */
 
-/** Files a confirmed config_edit (alone or inside a plan) changed, with what
- * is needed to put each one back. */
-export interface UndoTarget { hostId: string; path: string; backup?: string; created?: boolean }
+/** What the server said after a confirmed change ran (plan A6): the check
+ * and whether it can be undone. It travels in the result note as plain
+ * lines, so a reloaded chat still knows. */
+export function storedChange(block: string): { change?: Record<string, unknown> } {
+  const check = block.match(/改动后的检查：(没有)?通过\s*(.*)/);
+  const undoable = block.match(/一键撤销（(.*)）。变更编号：([0-9a-f]+(?:-[0-9a-f]+)+)/);
+  const reason = block.match(/这次修改不能一键撤销：(.+)/);
+  if (!check && !undoable && !reason) return {};
+  const change: Record<string, unknown> = {};
+  if (check) Object.assign(change, { verified: !check[1], ...((check[2] || "").trim() ? { verification: (check[2] || "").trim() } : {}) });
+  if (undoable) Object.assign(change, { changeId: undoable[2], undo: { available: true, summary: undoable[1] } });
+  else if (reason) change.undo = { available: false, reason: reason[1].trim() };
+  return { change };
+}
+
+/** The check and undo facts of a change, wherever the result carries them:
+ * on the card for an approved change, on the result for an automatic one. */
+export function changeFacts(tool: ToolCall): { verified?: boolean; verification?: string; undoReason?: string } {
+  const outcome = record(tool.result);
+  const facts = outcome.change ? record(outcome.change) : outcome;
+  const undo = record(facts.undo);
+  return {
+    ...(typeof facts.verified === "boolean" ? { verified: facts.verified } : {}),
+    ...(typeof facts.verification === "string" && facts.verification ? { verification: facts.verification } : {}),
+    ...(undo.available === false && typeof undo.reason === "string" ? { undoReason: undo.reason } : {}),
+  };
+}
+
+/** What a finished change can put back: a change the server recorded (by
+ * its id), or, in older chats, the files a config_edit changed with what is
+ * needed to put each one back. */
+export interface UndoTarget { hostId: string; path: string; backup?: string; created?: boolean; changeId?: string }
 
 export function undoTargets(tool: ToolCall): UndoTarget[] {
   const outcome = record(tool.result);
   const auto = outcome.autoApproved === true && tool.status === "success";
   if (tool.undone || (tool.resolution !== "confirmed" && !auto)) return [];
+  const recorded = (value: Record<string, unknown>): UndoTarget | null => {
+    const undo = record(value.undo);
+    return typeof value.changeId === "string" && undo.available === true ? { changeId: value.changeId, hostId: String(value.hostId || outcome.hostId || ""), path: String(undo.summary || tool.toolName) } : null;
+  };
+  const own = recorded(outcome.change ? record(outcome.change) : outcome);
+  if (own) return [own];
   const inner = auto && !outcome.result ? outcome : record(outcome.result);
+  if (tool.toolName === "plan_submit" && Array.isArray(inner.steps)) {
+    const steps = (inner.steps as unknown[]).map(record).map(recorded).filter((item): item is UndoTarget => item !== null);
+    if (steps.length) return steps;
+  }
+  if (outcome.change || typeof outcome.changeId === "string") return [];
   const fromEdit = (value: Record<string, unknown>): UndoTarget | null => {
     if (value.verified !== true || typeof value.path !== "string") return null;
     if (typeof value.backup === "string" && value.backup) return { hostId: String(value.hostId || outcome.hostId || ""), path: value.path, backup: value.backup };

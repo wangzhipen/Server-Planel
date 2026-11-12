@@ -226,6 +226,17 @@ routes:
     request: V8AIUndoRequest
     response: V8AIUndoResult
     permission: authenticated
+  - name: ai.changes.list
+    method: GET
+    path: /api/v8/ai/changes
+    response: V8AIChangeList
+    permission: authenticated
+  - name: ai.changes.undo
+    method: POST
+    path: /api/v8/ai/changes/{changeId}/undo
+    request: V8AIChangeUndoRequest
+    response: V8AIChangeUndoResult
+    permission: authenticated
   - name: ai.action.reject
     method: POST
     path: /api/v8/ai/actions/{actionToken}/reject
@@ -734,6 +745,20 @@ schema:
     fields:
       success: boolean
       capability: object
+  V8AIChangeList:
+    fields:
+      success: boolean
+      changes: object[]
+  V8AIChangeUndoRequest:
+    fields:
+      conversationId: string?
+      note: string?
+  V8AIChangeUndoResult:
+    fields:
+      success: boolean
+      message: string?
+      change: object?
+      result: object?
   V8AIRunHistory:
     fields:
       success: boolean

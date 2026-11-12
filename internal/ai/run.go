@@ -470,6 +470,7 @@ func (s *Service) PauseRun(userID, runID string) error {
 	run.cancel()
 	return nil
 }
+
 // ActiveRuns lists the user's unfinished runs, for one conversation or all.
 func (s *Service) ActiveRuns(userID, conversationID string) []RunView {
 	if s == nil {

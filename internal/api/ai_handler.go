@@ -76,6 +76,8 @@ func RegisterAIRoutes(group *gin.RouterGroup, handler *AIHandler) {
 	group.POST(generated.GinPath("ai.run.pause"), handler.PauseRun)
 	group.POST(generated.GinPath("ai.run.resume"), handler.ResumeRun)
 	group.POST(generated.GinPath("ai.undo"), handler.Undo)
+	group.GET(generated.GinPath("ai.changes.list"), handler.ChangeList)
+	group.POST(generated.GinPath("ai.changes.undo"), handler.UndoChange)
 }
 
 func (h *AIHandler) PlanOps(c *gin.Context) {
@@ -1093,5 +1095,49 @@ func writeRunError(c *gin.Context, err error) {
 		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "这次 AI 运行正在进行，或同时进行的运行太多"})
 	default:
 		writeAIServiceError(c, err)
+	}
+}
+
+// ChangeList is the changes the assistant made for this user.
+func (h *AIHandler) ChangeList(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	limit, _ := strconv.Atoi(c.Query("limit"))
+	changes, err := h.service.Changes(c.Request.Context(), actor, c.Query("hostId"), limit)
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "changes": changes})
+}
+
+// UndoChange reverses one recorded change from its stored plan; the browser
+// names the change and nothing else.
+func (h *AIHandler) UndoChange(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		ConversationID string `json:"conversationId"`
+		Note           string `json:"note"`
+	}
+	_ = c.ShouldBindJSON(&input)
+	record, result, err := h.service.UndoRecordedChange(c.Request.Context(), actor, c.Param("changeId"), input.ConversationID, input.Note)
+	switch {
+	case errors.Is(err, core.ErrChangeNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "找不到这次 AI 修改"})
+	case errors.Is(err, core.ErrChangeUndone):
+		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "这次修改已经撤销过了"})
+	case errors.Is(err, core.ErrChangeNotUndoable):
+		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "这次修改不能撤销", "change": record})
+	case errors.Is(err, hosts.ErrDenied), errors.Is(err, core.ErrUnavailable):
+		writeAIServiceError(c, err)
+	case err != nil:
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": aiToolFailure(err), "change": record})
+	default:
+		c.JSON(http.StatusOK, gin.H{"success": true, "change": record, "result": result})
 	}
 }

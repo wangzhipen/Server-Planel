@@ -42,6 +42,7 @@ POST /api/v8/ai/actions/{actionToken}/reject
 POST /api/v8/ai/chat
 POST /api/v8/ai/conversations
 POST /api/v8/ai/conversations/{conversationId}/compression
+POST /api/v8/ai/changes/{changeId}/undo
 POST /api/v8/ai/conversations/{conversationId}/ratings
 POST /api/v8/ai/runs/{runId}/pause
 POST /api/v8/ai/runs/{runId}/resume

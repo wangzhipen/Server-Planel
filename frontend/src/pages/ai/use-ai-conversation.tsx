@@ -228,7 +228,7 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
         updateCard(String(event.token || ""), (tool) => {
           const previous = record(tool.result);
           if (status === "expired") return { ...tool, resolution: "expired", since: undefined };
-          return { ...tool, resolution: status === "success" ? "confirmed" : "failed", since: undefined, result: { hostId: previous.hostId, summary: previous.summary, status, result: event.result, ...(event.error ? { error: event.error } : {}) } };
+          return { ...tool, resolution: status === "success" ? "confirmed" : "failed", since: undefined, result: { hostId: previous.hostId, summary: previous.summary, status, result: event.result, ...(event.error ? { error: event.error } : {}), ...(event.change ? { change: event.change } : {}) } };
         });
         return;
       }

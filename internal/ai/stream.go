@@ -1175,6 +1175,9 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 					return err
 				}
 				result = map[string]any{"confirmationToken": confirmation.Token, "tool": confirmation.Tool, "hostId": confirmation.HostID, "risk": confirmation.Risk, "expiresAt": confirmation.ExpiresAt, "status": "confirmation_required", "source": confirmation.Source, "summary": confirmation.Summary}
+				if confirmation.Undo != nil {
+					result.(map[string]any)["undo"] = confirmation.Undo
+				}
 				invokeErr = nil
 				awaitingConfirmation = true
 			}
@@ -1357,6 +1360,9 @@ func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, inpu
 				return err
 			}
 			result = map[string]any{"confirmationToken": confirmation.Token, "tool": confirmation.Tool, "hostId": confirmation.HostID, "risk": confirmation.Risk, "expiresAt": confirmation.ExpiresAt, "status": "confirmation_required", "source": confirmation.Source, "summary": confirmation.Summary}
+			if confirmation.Undo != nil {
+				result.(map[string]any)["undo"] = confirmation.Undo
+			}
 			invokeErr = nil
 			awaitingConfirmation = true
 		}
@@ -1512,7 +1518,7 @@ func (s *Service) persistTool(ctx context.Context, userID string, input ChatRequ
 		if token, _ := object["confirmationToken"].(string); token != "" {
 			if view, ok := safe.(map[string]any); ok {
 				view["actionToken"] = token
-				for _, key := range []string{"source", "tool", "hostId", "risk", "summary", "expiresAt"} {
+				for _, key := range []string{"source", "tool", "hostId", "risk", "summary", "expiresAt", "undo"} {
 					if _, has := view[key]; !has && object[key] != nil {
 						view[key] = object[key]
 					}

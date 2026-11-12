@@ -118,6 +118,8 @@ func (s *Service) planTool(items []LocalTool) LocalTool {
 	}
 	return LocalTool{
 		Name:        planToolName,
+		NoVerify:    "计划的每一步单独检查并单独记录",
+		NoUndo:      "计划的每一步单独记录，可以逐步撤销",
 		Description: "把同一任务需要确认的多个变更步骤合成一个计划，用户只确认一次，系统按顺序执行，任一步失败即停止后续步骤。适合「修改配置 → 重启服务 → 验证」或在多台主机上做同样的变更。每一步填写要调用的工具名和它的参数。变更之后应追加只读的验证步骤（如 host_exec 执行 systemctl is-active、curl -I、ss -lntp），它们在同一次确认里于变更后自动运行；变更之前的只读查询不要放进计划，先直接调用。最多 8 步。",
 		Parameters: map[string]any{"type": "object", "properties": map[string]any{
 			"title": map[string]any{"type": "string", "description": "计划要达成的目标，一句话"},
@@ -208,11 +210,14 @@ func (s *Service) planTool(items []LocalTool) LocalTool {
 				}
 				if err := s.CheckHostAccess(ctx, []string{hostID}, !step.check); err != nil {
 					failed = fmt.Errorf("step %d: %w", index+1, err)
-				} else if value, err := step.tool.Run(ctx, LocalCall{UserID: call.UserID, Role: call.Role, HostID: hostID, Arguments: step.arguments}); err != nil {
+				} else if value, err, change := s.runPlanStep(ctx, step.tool, step.check, LocalCall{UserID: call.UserID, Role: call.Role, HostID: hostID, Arguments: step.arguments}); err != nil {
 					failed = fmt.Errorf("step %d (%s): %w", index+1, step.tool.Name, err)
 				} else {
 					entry["status"] = "success"
 					entry["result"] = boundedToolResult(compactStepResult(value), 3000)
+					for key, item := range change {
+						entry[key] = item
+					}
 				}
 				if failed != nil {
 					entry["status"] = "failed"
@@ -240,4 +245,18 @@ func compactStepResult(value any) any {
 		}
 	}
 	return out
+}
+
+// runPlanStep runs one approved step. A step that changes something is
+// checked and recorded like any other change, so it can be undone alone.
+func (s *Service) runPlanStep(ctx context.Context, tool LocalTool, check bool, call LocalCall) (any, error, map[string]any) {
+	if check || tool.ReadOnly || (tool.NeedsConfirm != nil && !tool.NeedsConfirm(call.Arguments)) {
+		value, err := tool.Run(ctx, call)
+		return value, err, nil
+	}
+	risk := tool.Risk
+	if tool.RiskFor != nil {
+		risk = tool.RiskFor(call.Arguments)
+	}
+	return s.applyChange(ctx, tool, call, "", risk, "plan")
 }

@@ -80,6 +80,9 @@ type MCPConfirmation struct {
 	// endpoint) and "mcp" for MCP plans (confirmed through MCP invoke).
 	Source  string `json:"source,omitempty"`
 	Summary string `json:"summary,omitempty"`
+	// Undo says before the change runs whether it can be undone afterwards
+	// ({available, reason}); absent for MCP plans.
+	Undo map[string]any `json:"undo,omitempty"`
 }
 
 type MCPBridge struct {
