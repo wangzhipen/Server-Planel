@@ -11,6 +11,7 @@ export default {
       },
       // The five text sizes of the type scale (styles/index.css, docs/ui-tokens.md).
       fontSize: {
+        micro: ["var(--text-micro)", { lineHeight: "1rem" }],
         caption: ["var(--text-caption)", { lineHeight: "1rem" }],
         "body-sm": ["var(--text-body-sm)", { lineHeight: "1.25rem" }],
         body: ["var(--text-body)", { lineHeight: "1.25rem" }],

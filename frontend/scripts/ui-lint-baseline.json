@@ -349,10 +349,6 @@
  "pages/host-story.tsx": {
   "native-control": 4
  },
- "pages/hosts-page.tsx": {
-  "native-control": 12,
-  "font-size": 2
- },
  "pages/k8s/k8s-actions.tsx": {
   "native-control": 7
  },

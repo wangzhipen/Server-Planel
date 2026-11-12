@@ -49,6 +49,7 @@
   --series-7: #6250d6;
   --series-8: #e34948;
   /* Type scale (rem, so Appearance → text size scales it): 12/13/14/16/20 px. */
+  --text-micro: 0.6875rem;
   --text-caption: 0.75rem;
   --text-body-sm: 0.8125rem;
   --text-body: 0.875rem;

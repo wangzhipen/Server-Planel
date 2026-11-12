@@ -31,17 +31,20 @@
 
 ## 字号
 
-五档，单位是 rem，所以「设置 → 外观 → 文字大小」会一起缩放。
+六档，单位是 rem，所以「设置 → 外观 → 文字大小」会一起缩放。
 
 | Tailwind | 令牌 | 默认大小 | 用在 |
 |---|---|---|---|
+| `text-micro` | `--text-micro` | 11 px | 密集表格里的徽标、计数、图例 |
 | `text-caption` | `--text-caption` | 12 px | 表格辅助信息、徽标、时间 |
 | `text-body-sm` | `--text-body-sm` | 13 px | 表格正文、紧凑列表 |
 | `text-body` | `--text-body` | 14 px | 正文、表单 |
 | `text-title` | `--text-title` | 16 px | 卡片标题 |
 | `text-heading` | `--text-heading` | 20 px | 页面标题 |
 
-现有页面里的 `text-xs`（12）、`text-sm`（14）、`text-base`（16）、`text-xl`（20）与上表一致，可以继续用；13 px 只能用 `text-body-sm`，不要写 `text-[13px]`。
+现有页面里的 `text-xs`（12）、`text-sm`（14）、`text-base`（16）、`text-xl`（20）与上表一致，可以继续用；13 px 只能用 `text-body-sm`，不要写 `text-[13px]`；10–11 px 用 `text-micro`。
+
+`cn()` 知道这几个名字是字号（`lib/utils.ts`），所以 `text-caption text-muted-foreground` 两个都保留。
 
 ## 间距
 
