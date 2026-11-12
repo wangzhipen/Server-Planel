@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { displayText, tokenLabel, transcriptFromMessages, transcriptMarkdown, undoTargets, type ToolCall } from "@/pages/ai-assistant-page";
+import { displayText, tokenLabel, transcriptFromMessages, transcriptMarkdown, undoTargets, type ToolCall } from "@/pages/ai/transcript";
 
 const tx = (zh: string) => zh;
 

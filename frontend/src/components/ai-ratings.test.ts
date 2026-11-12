@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { helpfulShare } from "./ai-usage-panel";
-import { ratingKey } from "@/pages/ai-assistant-page";
+import { ratingKey } from "@/pages/ai/transcript";
 
 describe("answer ratings", () => {
   it("shares helpful answers as a whole percentage", () => {

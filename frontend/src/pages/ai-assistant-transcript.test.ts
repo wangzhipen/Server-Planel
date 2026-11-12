@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { displayText, historyForModel, transcriptFromMessages, undoTargets, type ToolCall } from "@/pages/ai-assistant-page";
+import { displayText, historyForModel, transcriptFromMessages, undoTargets, type ToolCall } from "@/pages/ai/transcript";
 
 const card = (summary: string) => ({ role: "tool", content: JSON.stringify({ toolName: "config_edit", status: "confirmation_required", result: { summary, actionToken: "t1", hostId: "h1" } }) });
 

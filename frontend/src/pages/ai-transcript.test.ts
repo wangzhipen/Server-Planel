@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { historyForModel, transcriptFromMessages } from "@/pages/ai-assistant-page";
+import { historyForModel, transcriptFromMessages } from "@/pages/ai/transcript";
 
 const tool = (name: string, offset?: number) => ({ role: "tool", content: JSON.stringify({ toolName: name, status: "success", offset, result: {} }) });
 

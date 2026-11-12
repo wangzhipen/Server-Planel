@@ -24,7 +24,7 @@ import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { MCPAccessTokens, MCPApprovals, MCPCalls, MCPExternalServers } from "@/components/mcp-access";
-import { toolLabel } from "@/pages/ai-assistant-page";
+import { toolLabel } from "@/pages/ai/transcript";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";

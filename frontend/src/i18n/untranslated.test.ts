@@ -8,7 +8,8 @@ const ALLOWED: Record<string, RegExp> = {
   "components/header.tsx": /^中文$/,
   "lib/ai-retry.ts": /./,
   "lib/host-import.ts": /./,
-  "pages/ai-assistant-page.tsx": /^\[操作结果\]$|^错误：|^执行\$\{ok|^执行失败。错误：|^已生成待确认的操作|^\[已获取 /,
+  // Notes the assistant sends the model, not UI copy.
+  "pages/ai/transcript.ts": /^\[操作结果\]$|^已生成待确认的操作|^\[已获取 /,
   "pages/deployments-page.tsx": /^恢复失败$/,
   "pages/diagnostic-page.tsx": /./,
 };

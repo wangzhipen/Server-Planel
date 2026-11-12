@@ -1,0 +1,324 @@
+// The assistant's state: providers and models, scope, memory, the open
+// conversation, the composer and the panels.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { providerID, providerModel, selectAIProvider, v8Api } from "@/api/v8";
+import { useV8Query } from "@/hooks/use-v8-query";
+import { useToast } from "@/components/ui/toast";
+import { useConfirm } from "@/components/confirm-dialog";
+import type { RosterModel } from "@/components/ai-model-config";
+import { supportedReasoningEffort, type ReasoningCapability } from "@/components/reasoning-effort-picker";
+import { useI18n } from "@/i18n";
+import { errorMessage } from "@/errors";
+import { effectiveMode, groupByDate, traitsFor, type ChatMode, type DateBucket } from "@/lib/ai-chat";
+import { hostIdFromPath, routeFromPath } from "@/app/routes";
+import { onAskAI, takeAskAI, type AskAIRequest } from "@/lib/ask-ai";
+import { filterPrompts, markUsed, slashQuery, usePrompts, type SavedPrompt } from "@/components/ai-prompts";
+import { configEvent, loadAllConversations, readPrefs, useElementSize, useNow, writePrefs } from "@/pages/ai/shared";
+import { type ChatItem, nextKey, tokenLabel } from "@/pages/ai/transcript";
+import type { CaseState } from "@/pages/ai/messages";
+import type { AIAssistantPageProps } from "@/pages/ai/page-props";
+
+export function useAIState(props: AIAssistantPageProps) {
+  const { mode = "page", initialContext = "ai", initialSource = "", onClose } = props;
+  const { t, tx } = useI18n();
+  const { toast } = useToast();
+  const [confirm, confirmDialog] = useConfirm();
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const { width, height } = useElementSize(rootRef);
+  // The floating window and narrow screens show the chat list as an overlay.
+  const overlay = mode === "docked" || (width > 0 && width < 820);
+  const docked = mode === "docked";
+  const prefs = useMemo(readPrefs, []);
+  const sourceHost = initialSource ? hostIdFromPath(initialSource) || initialSource.match(/\/hosts\/([^/?]+)/)?.[1] || "" : "";
+  const providers = useV8Query("ai-providers", (signal) => v8Api.listAIProviders({ signal }), [], { passSignal: true });
+  const hosts = useV8Query("hosts-list", (signal) => v8Api.listHosts({ signal }), [], { passSignal: true });
+  const conversations = useV8Query("ai-conversations", (signal) => loadAllConversations(signal), [], { passSignal: true });
+  const [scopeHost, setScopeHost] = useState(sourceHost);
+  const [scopeChanging, setScopeChanging] = useState(false);
+  const scopeChangeRef = useRef(false);
+  const memories = useV8Query(`ai-memory:${scopeHost || "all"}`, (signal) => v8Api.listAIMemory({ signal, query: { hostId: scopeHost || undefined, limit: 50 } }), [scopeHost], { passSignal: true, cacheTtlMs: 5000 });
+  const providerOptions = useMemo(() => {
+    const items = [...(providers.data?.providers || []), ...(providers.data?.managed || [])] as Array<Record<string, unknown>>;
+    return items.filter((item, index) => providerID(item) && items.findIndex((other) => providerID(other) === providerID(item)) === index);
+  }, [providers.data]);
+  const [providerId, setProviderId] = useState(prefs.providerId || "");
+  const provider = useMemo(() => (providerId ? providerOptions.find((item) => providerID(item) === providerId) : undefined) || (selectAIProvider(providers.data) as Record<string, unknown> | undefined), [providerId, providerOptions, providers.data]);
+  const activeProviderId = providerID(provider);
+  const models = useV8Query(`ai-models:${activeProviderId}`, (signal) => (activeProviderId ? v8Api.listAIProviderModels(activeProviderId, { signal }) : Promise.resolve(undefined)), [activeProviderId], { enabled: Boolean(activeProviderId), passSignal: true, retry: 0, cacheTtlMs: 300000, timeoutMs: 25000 });
+  // Models an administrator added and tested in Model settings.
+  const roster = useV8Query("ai-roster", () => v8Api.call<{ models?: RosterModel[] }>("GET", "/api/v8/ai/models"), [], { retry: 0, cacheTtlMs: 60_000 });
+  const [model, setModel] = useState(prefs.model || "");
+  const activeModel = model || providerModel(provider) || "";
+  // A turn picked up after a reload starts before the providers have loaded.
+  const activeModelRef = useRef(activeModel);
+  activeModelRef.current = activeModel;
+  const modelOptions = useMemo(() => Array.from(new Set([providerModel(provider), activeModel, ...(models.data?.models || [])].filter(Boolean) as string[])), [provider, activeModel, models.data]);
+  const modelTraits = traitsFor(activeModel, models.data?.traits as Record<string, unknown> | undefined);
+  const [chatMode, setChatMode] = useState<ChatMode>(prefs.mode || "standard");
+  const activeMode = effectiveMode(chatMode, modelTraits);
+  const reasoningKey = `${activeProviderId}:${activeModel}`;
+  const [reasoningEfforts, setReasoningEfforts] = useState(prefs.reasoningEfforts || {});
+  const reasoningCapability = useV8Query(`ai-reasoning:${reasoningKey}`, (signal) => v8Api.call<{ capability: ReasoningCapability }>("GET", `/api/v8/ai/providers/${encodeURIComponent(activeProviderId)}/reasoning?model=${encodeURIComponent(activeModel)}`, undefined, { signal }), [activeProviderId, activeModel], { enabled: Boolean(activeProviderId && activeModel), passSignal: true, retry: 0, cacheTtlMs: 60_000 });
+  const currentReasoningCapability = reasoningCapability.data?.capability?.providerId === activeProviderId && reasoningCapability.data.capability.model === activeModel ? reasoningCapability.data.capability : undefined;
+  const activeReasoningEffort = supportedReasoningEffort(reasoningEfforts[reasoningKey], currentReasoningCapability);
+  const [memoryOn, setMemoryOn] = useState(prefs.memory !== false);
+  const [autonomy, setAutonomy] = useState<"confirm" | "auto">(prefs.autonomy === "auto" ? "auto" : "confirm");
+  const [items, setItems] = useState<ChatItem[]>([]);
+  const [conversationId, setConversationId] = useState("");
+  const [conversationTokens, setConversationTokens] = useState(0);
+  const [compressionVersion, setCompressionVersion] = useState(0);
+  const [caseState, setCaseState] = useState<CaseState | null>(null);
+  const [input, setInput] = useState("");
+  const [editingQuestion, setEditingQuestion] = useState<{ key: string; text: string } | null>(null);
+  const [ratings, setRatings] = useState<Record<string, string>>({});
+  const [images, setImages] = useState<string[]>([]);
+  const fileRef = useRef<HTMLInputElement | null>(null);
+  // ?ops=knowledge (from the daily brief) opens that part of the AI ops center.
+  const linkedOps = useMemo(() => docked ? null : new URLSearchParams(window.location.search).get("ops"), [docked]);
+  const [opsOpen, setOpsOpen] = useState(Boolean(linkedOps));
+  const [opsTab, setOpsTab] = useState<string | undefined>(linkedOps || undefined);
+  const [traceQuery, setTraceQuery] = useState<string | undefined>(undefined);
+  const [sending, setSending] = useState(false);
+  const [actionBusy, setActionBusy] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(docked ? false : prefs.sidebar !== false);
+  const sidebarShown = sidebarOpen && !(overlay && !docked && width === 0);
+  useEffect(() => {
+    if (overlay) setSidebarOpen(false);
+  }, [overlay]);
+  const [search, setSearch] = useState("");
+  const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
+  const [memoryOpen, setMemoryOpen] = useState(false);
+  const [configOpen, setConfigOpen] = useState(false);
+  const session = useV8Query("current-session", (signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true });
+  const isAdmin = session.data?.user?.role === "admin";
+  // Saved prompts: "/" in the composer lists them.
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [filling, setFilling] = useState<SavedPrompt | null>(null);
+  const [promptIndex, setPromptIndex] = useState(0);
+  const [promptMenuClosed, setPromptMenuClosed] = useState("");
+  const promptQuery = slashQuery(input);
+  const savedPrompts = usePrompts(promptQuery !== null || libraryOpen);
+  const promptMatches = promptQuery === null ? [] : filterPrompts(savedPrompts.data || [], promptQuery);
+  const promptMenuOpen = promptQuery !== null && input !== promptMenuClosed;
+  const placePrompt = (text: string) => {
+    setInput(text);
+    window.setTimeout(() => { const element = inputRef.current; if (element) { element.focus(); element.setSelectionRange(text.length, text.length); } }, 0);
+  };
+  const applyPrompt = (prompt: SavedPrompt) => {
+    markUsed(prompt);
+    setPromptIndex(0);
+    setLibraryOpen(false);
+    if (prompt.variables.length) {
+      setInput("");
+      setFilling(prompt);
+    } else placePrompt(prompt.body);
+  };
+  // "managed" holds the full stored records (address included) and only those
+  // can be edited; the public list may add the read-only environment default.
+  const managedProviders = useMemo(() => ((providers.data?.managed || []) as Array<Record<string, unknown>>), [providers.data]);
+  const editableIds = useMemo(() => new Set(managedProviders.map((item) => providerID(item)).filter(Boolean)), [managedProviders]);
+  const configProviders = useMemo(() => providerOptions.map((item) => ({ ...item, ...(managedProviders.find((full) => providerID(full) === providerID(item)) || {}) })), [providerOptions, managedProviders]);
+  const [memoryDraft, setMemoryDraft] = useState("");
+  const [atBottom, setAtBottom] = useState(true);
+  // Watching the current turn. Aborting only stops watching: the turn runs on
+  // the panel until it ends or the user presses stop.
+  const abortRef = useRef<AbortController | null>(null);
+  // Bumped whenever the view moves on, so a slow conversation load can tell it is stale.
+  const openRef = useRef(0);
+  const runRef = useRef("");
+  const turnStartedRef = useRef(0);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const stickRef = useRef(true);
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  const now = useNow(sending);
+  const hostList = hosts.data?.hosts || [];
+  const hostName = useCallback((id?: string) => {
+    if (!id) return "";
+    const host = hostList.find((item) => item.id === id);
+    return host?.name || host?.address || id;
+  }, [hostList]);
+  // Administrator defaults (Settings → AI) apply until the user picks a model.
+  const defaults = useV8Query("ai-defaults", () => v8Api.call<{ ai?: { defaultProviderId?: string; defaultModel?: string } }>("GET", "/api/v8/settings/ai"), [], { retry: 0, cacheTtlMs: 60000 });
+  // A provider saved a moment ago may not be in the reloaded list yet.
+  const awaitedProvider = useRef("");
+  useEffect(() => {
+    if (!providerOptions.length || defaults.loading) return;
+    if (providerId && providerOptions.some((item) => providerID(item) === providerId)) {
+      awaitedProvider.current = "";
+      return;
+    }
+    if (providerId && providerId === awaitedProvider.current) return;
+    const preferred = defaults.data?.ai?.defaultProviderId;
+    const match = preferred ? providerOptions.find((item) => providerID(item) === preferred) : undefined;
+    setProviderId(providerID(match || selectAIProvider(providers.data) || providerOptions[0]));
+    setModel(match && defaults.data?.ai?.defaultModel ? defaults.data.ai.defaultModel : "");
+  }, [providerId, providerOptions, providers.data, defaults.loading, defaults.data]);
+  // Follow the stream unless the reader scrolled up.
+  useEffect(() => {
+    const node = scrollRef.current;
+    if (node && stickRef.current) node.scrollTop = node.scrollHeight;
+  }, [items]);
+  useEffect(() => () => abortRef.current?.abort(), []);
+  useEffect(() => {
+    const node = inputRef.current;
+    if (!node) return;
+    node.style.height = "auto";
+    node.style.height = `${Math.min(node.scrollHeight, 220)}px`;
+    // Re-measure on resize too: measured while the layout was still narrow,
+    // the wrapped placeholder would otherwise leave the box several lines tall.
+  }, [input, width, items.length === 0]);
+  function onScroll() {
+    const node = scrollRef.current;
+    if (!node) return;
+    const bottom = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
+    stickRef.current = bottom;
+    setAtBottom(bottom);
+  }
+  function scrollToBottom() {
+    const node = scrollRef.current;
+    stickRef.current = true;
+    setAtBottom(true);
+    node?.scrollTo({ top: node.scrollHeight, behavior: "smooth" });
+  }
+  const conversationGroups = useMemo(() => {
+    const rows = (conversations.data?.conversations || []) as Array<Record<string, unknown>>;
+    const needle = search.trim().toLowerCase();
+    return groupByDate(rows.filter((row) => !needle || String(row.title || "").toLowerCase().includes(needle)));
+  }, [conversations.data, search]);
+  const bucketTitle: Record<DateBucket, string> = {
+    today: tx("今天", "Today"),
+    yesterday: tx("昨天", "Yesterday"),
+    week: tx("最近 7 天", "Previous 7 days"),
+    month: tx("最近 30 天", "Previous 30 days"),
+    older: tx("更早", "Older"),
+  };
+  function pickModel(nextProvider: string, nextModel: string) {
+    const owner = providerOptions.find((item) => providerID(item) === nextProvider);
+    const target = nextModel || providerModel(owner) || "";
+    const changed = nextProvider !== activeProviderId || target !== activeModel;
+    setProviderId(nextProvider);
+    setModel(nextModel);
+    writePrefs({ providerId: nextProvider, model: nextModel });
+    // Switching model inside a conversation: say so where it happens, since
+    // models differ in price and speed, and hand a long history to the new
+    // model as a summary (written by that model) instead of in full.
+    const chat = itemsRef.current.filter((item) => item.role === "user" || item.role === "assistant");
+    if (!changed || !conversationId || !chat.length || !target) return;
+    const providerName = String(owner?.name || nextProvider);
+    setItems((current) => [...current, { key: nextKey(), role: "note", content: tx("已切换到 {model}（{provider}），之后的回答由它生成。不同模型的计费和速度不同，请留意用量。", "Switched to {model} ({provider}); it writes the answers from here. Models differ in price and speed, so keep an eye on usage.", { model: target, provider: providerName }) }]);
+    if (chat.length < 8) return;
+    const id = conversationId;
+    void v8Api
+      .call<{ compression: { coveredMessages: number; lastBeforeTokens: number; lastAfterTokens: number } }>("POST", `/api/v8/ai/conversations/${encodeURIComponent(id)}/compression`, { providerId: nextProvider, model: target })
+      .then((response) => {
+        const stats = response.compression;
+        setItems((current) => [...current, { key: nextKey(), role: "note", content: tx("已用 {model} 压缩上下文：前 {n} 条消息改用摘要，≈{before} → ≈{after} tokens", "Context compressed with {model}: the first {n} messages now go as a summary, ≈{before} → ≈{after} tokens", { model: target, n: stats.coveredMessages, before: tokenLabel(stats.lastBeforeTokens), after: tokenLabel(stats.lastAfterTokens) }) }]);
+        setCompressionVersion((value) => value + 1);
+      })
+      .catch(() => undefined);
+  }
+  // A save in either instance reloads both and switches them to the saved model.
+  const reloadRef = useRef<() => void>(() => undefined);
+  reloadRef.current = () => {
+    providers.reload();
+    defaults.reload();
+    models.reload();
+  };
+  useEffect(() => {
+    const onChange = (event: Event) => {
+      const detail = (event as CustomEvent<{ providerId: string; model: string }>).detail;
+      awaitedProvider.current = detail?.providerId || "";
+      setProviderId(detail?.providerId || "");
+      setModel(detail?.model || "");
+      reloadRef.current();
+    };
+    window.addEventListener(configEvent, onChange);
+    return () => window.removeEventListener(configEvent, onChange);
+  }, []);
+  function configSaved(nextProvider: string, nextModel: string) {
+    writePrefs({ providerId: nextProvider, model: nextModel });
+    window.dispatchEvent(new CustomEvent(configEvent, { detail: { providerId: nextProvider, model: nextModel } }));
+  }
+  function pickMode(value: ChatMode) {
+    setChatMode(value);
+    writePrefs({ mode: value });
+  }
+  function toggleMemory() {
+    setMemoryOn((value) => {
+      writePrefs({ memory: !value });
+      return !value;
+    });
+  }
+  function toggleAutonomy() {
+    const next = autonomy === "auto" ? "confirm" : "auto";
+    setAutonomy(next);
+    writePrefs({ autonomy: next });
+  }
+  function toggleSidebar() {
+    setSidebarOpen((value) => {
+      if (!overlay) writePrefs({ sidebar: !value });
+      return !value;
+    });
+  }
+  /** Stops watching; the turn carries on and can be opened again. */
+  function detachView() {
+    openRef.current += 1;
+    const controller = abortRef.current;
+    abortRef.current = null;
+    controller?.abort();
+  }
+  function newConversation() {
+    detachView();
+    setCaseState(null);
+    setItems([]);
+    setConversationId("");
+    setConversationTokens(0);
+    setSending(false);
+    if (overlay) setSidebarOpen(false);
+    window.setTimeout(() => inputRef.current?.focus(), 0);
+  }
+  async function changeScope(hostId: string) {
+    if (hostId === scopeHost || sending || scopeChangeRef.current) return;
+    if (!conversationId) { setScopeHost(hostId); return; }
+    scopeChangeRef.current = true;
+    setScopeChanging(true);
+    const id = conversationId;
+    const opening = openRef.current;
+    try {
+      await v8Api.call("PATCH", `/api/v8/ai/conversations/${encodeURIComponent(id)}`, { hostId });
+      if (opening !== openRef.current) return;
+      // Keep the transcript, draft and attachments. Historical confirmations
+      // remain pinned to their original targets and are not offered again.
+      setScopeHost(hostId);
+      setCaseState(null);
+      setItems((current) => [...current.map((item) => item.tool?.status === "confirmation_required" && !item.tool.resolution ? { ...item, tool: { ...item.tool, resolution: "expired" as const } } : item), { key: nextKey(), role: "note", content: tx("已切换到 {name}", "Switched to {name}", { name: hostId ? hostName(hostId) : tx("全部主机", "All hosts") }) }]);
+      conversations.reload();
+    } catch (error) {
+      if (opening === openRef.current) toast(tx("切换主机失败", "Could not switch host"), errorMessage(error, t));
+    } finally {
+      scopeChangeRef.current = false;
+      setScopeChanging(false);
+    }
+  }
+  // "Ask AI" from another page: start a fresh conversation on that host,
+  // then send once the new scope has rendered and a provider is known.
+  const [asked, setAsked] = useState<AskAIRequest | null>(null);
+  useEffect(() => {
+    const take = () => {
+      // On the AI page the hidden floating copy leaves the request to the page.
+      if (docked && routeFromPath(window.location.pathname) === "ai") return;
+      const request = takeAskAI();
+      if (!request) return;
+      newConversation();
+      setScopeHost(request.hostId || "");
+      setAsked(request);
+    };
+    take();
+    return onAskAI(take);
+    // newConversation only touches refs and setters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return { mode, initialContext, initialSource, onClose, t, tx, toast, confirm, confirmDialog, rootRef, width, height, overlay, docked, prefs, sourceHost, providers, hosts, conversations, scopeHost, setScopeHost, scopeChanging, setScopeChanging, scopeChangeRef, memories, providerOptions, providerId, setProviderId, provider, activeProviderId, models, roster, model, setModel, activeModel, activeModelRef, modelOptions, modelTraits, chatMode, setChatMode, activeMode, reasoningKey, reasoningEfforts, setReasoningEfforts, reasoningCapability, currentReasoningCapability, activeReasoningEffort, memoryOn, setMemoryOn, autonomy, setAutonomy, items, setItems, conversationId, setConversationId, conversationTokens, setConversationTokens, compressionVersion, setCompressionVersion, caseState, setCaseState, input, setInput, editingQuestion, setEditingQuestion, ratings, setRatings, images, setImages, fileRef, linkedOps, opsOpen, setOpsOpen, opsTab, setOpsTab, traceQuery, setTraceQuery, sending, setSending, actionBusy, setActionBusy, sidebarOpen, setSidebarOpen, sidebarShown, search, setSearch, renaming, setRenaming, memoryOpen, setMemoryOpen, configOpen, setConfigOpen, session, isAdmin, libraryOpen, setLibraryOpen, filling, setFilling, promptIndex, setPromptIndex, promptMenuClosed, setPromptMenuClosed, promptQuery, savedPrompts, promptMatches, promptMenuOpen, placePrompt, applyPrompt, managedProviders, editableIds, configProviders, memoryDraft, setMemoryDraft, atBottom, setAtBottom, abortRef, openRef, runRef, turnStartedRef, scrollRef, inputRef, stickRef, itemsRef, now, hostList, hostName, defaults, awaitedProvider, onScroll, scrollToBottom, conversationGroups, bucketTitle, pickModel, reloadRef, configSaved, pickMode, toggleMemory, toggleAutonomy, toggleSidebar, detachView, newConversation, changeScope, asked, setAsked };
+}

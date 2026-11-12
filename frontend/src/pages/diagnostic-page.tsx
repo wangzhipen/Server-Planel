@@ -45,7 +45,7 @@ import { AIMessageContent } from "@/components/ai-message";
 import { cancelRun, followRun, newRunId } from "@/lib/ai-run";
 import { askAI, clip } from "@/lib/ask-ai";
 import { cn } from "@/lib/utils";
-import { toolLabel } from "@/pages/ai-assistant-page";
+import { toolLabel } from "@/pages/ai/transcript";
 import { useHostContextReset } from "@/stores/app-store";
 import { formatTimestamp } from "@/lib/formatters";
 import { Checkbox } from "@/components/ui/checkbox";

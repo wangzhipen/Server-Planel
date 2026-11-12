@@ -1,0 +1,223 @@
+// Ratings, confirming and rejecting tool calls, and what the transcript shows.
+import type { KeyboardEvent } from "react";
+import { Bot, Brain, Check, MessageSquarePlus, PanelLeftClose, Pencil, Search, Server, SlidersHorizontal, Trash2 } from "lucide-react";
+import { v8Api } from "@/api/v8";
+import { Button } from "@/components/ui/button";
+import { AIUsageSidebar } from "@/components/ai-usage-panel";
+import { errorMessage } from "@/errors";
+import { formatTimestamp } from "@/lib/formatters";
+import { greetingPart } from "@/lib/ai-chat";
+import { cn } from "@/lib/utils";
+import { askPrompts } from "@/lib/ask-ai";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { cardToken, type ChatItem, nextKey, ratingKey, record, type ToolCall, toolLabel, transcriptMarkdown, type UndoTarget, type V8AIConfirm } from "@/pages/ai/transcript";
+import { TaskChecklist, ToolCard } from "@/pages/ai/tool-cards";
+import type { useAIState } from "@/pages/ai/use-ai-state";
+import type { useAIConversation } from "@/pages/ai/use-ai-conversation";
+
+export function useAIActions(ctx: ReturnType<typeof useAIState> & ReturnType<typeof useAIConversation>) {
+  const { actionBusy, activeModel, applyPrompt, bucketTitle, compressionVersion, confirm, conversationGroups, conversationId, conversations, height, hostName, initialSource, input, isAdmin, items, itemsRef, memories, newConversation, now, openConversation, overlay, promptIndex, promptMatches, promptMenuOpen, providerOptions, providers, removeConversation, renaming, saveRename, scopeHost, search, send, sending, setActionBusy, setConfigOpen, setItems, setMemoryOpen, setOpsOpen, setOpsTab, setPromptIndex, setPromptMenuClosed, setRatings, setRenaming, setSearch, setTraceQuery, t, toast, toggleSidebar, tx } = ctx;
+  async function rateAnswer(item: ChatItem, rating: string, note?: string): Promise<boolean> {
+    const key = ratingKey(item);
+    if (!conversationId || !key) return false;
+    try {
+      await v8Api.call("POST", `/api/v8/ai/conversations/${encodeURIComponent(conversationId)}/ratings`, { ...(item.messageId ? { messageId: item.messageId } : { requestId: item.requestId }), rating, ...(note ? { note } : {}) });
+      setRatings((current) => ({ ...current, [key]: rating }));
+      if (note) toast(tx("已记下，谢谢", "Noted, thanks"), tx("可在 AI 用量 中查看评价统计。", "Rating totals are under AI usage."));
+      return true;
+    } catch (error) {
+      toast(tx("评价未保存", "Rating not saved"), errorMessage(error, t));
+      return false;
+    }
+  }
+  function markTool(target: ToolCall, resolution: ToolCall["resolution"], patch: Partial<ToolCall> = {}) {
+    // The ref is updated at once: the follow-up send() reads it in the same tick.
+    const next = itemsRef.current.map((item) => (item.tool === target ? { ...item, tool: { ...target, resolution, ...patch } } : item));
+    itemsRef.current = next;
+    setItems(next);
+  }
+  /** Approves cards and continues the turn with their results, as one run the
+   * user can watch and stop. */
+  async function confirmTools(tools: ToolCall[]) {
+    const list = tools.filter((tool) => cardToken(tool));
+    if (!list.length || sending) return;
+    if (list.some((tool) => String(record(tool.result).risk || "").toUpperCase() === "L3") && !(await confirm(tx("这是高风险操作，确认继续？", "This is a high-risk action. Continue?"), { title: tx("高风险操作", "High-risk action"), confirmLabel: tx("确认执行", "Run"), destructive: true }))) return;
+    const since = Date.now();
+    const actions: V8AIConfirm[] = list.map((tool) => {
+      const data = record(tool.result);
+      const label = String(data.summary || toolLabel(tool.toolName, tx)).split("\n", 1)[0];
+      markTool(tool, "running", { since });
+      return { token: cardToken(tool), source: data.source === "ai" ? "ai" : "mcp", tool: String(data.tool || tool.toolName), hostId: String(data.hostId || scopeHost || ""), noteOk: `${tx("已执行", "Ran")}：${label}`, noteFailed: `${tx("执行失败", "Failed")}：${label}` };
+    });
+    await send("", { confirm: actions });
+  }
+  function exportConversation() {
+    const title = conversationId ? String(((conversations.data?.conversations || []) as Array<Record<string, unknown>>).find((row) => String(row.id) === conversationId)?.title || "") : "";
+    const markdown = transcriptMarkdown(title, itemsRef.current, tx, hostName);
+    const url = URL.createObjectURL(new Blob([markdown], { type: "text/markdown;charset=utf-8" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `${(title || "ai-chat").replace(/[\\/:*?"<>|\s]+/g, "-").slice(0, 60)}-${new Date().toISOString().slice(0, 10)}.md`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  }
+  async function undoChanges(tool: ToolCall, targets: UndoTarget[]) {
+    setActionBusy(true);
+    try {
+      for (const target of targets) {
+        const result = await v8Api.call<{ success?: boolean; message?: string }>("POST", "/api/v8/ai/undo", { hostId: target.hostId, path: target.path, ...(target.backup ? { backup: target.backup } : {}), ...(target.created ? { remove: true } : {}), conversationId, note: `${tx("已撤销", "Undone")}：${target.path}` });
+        if (!result.success) throw new Error(result.message || tx("撤销失败", "Undo failed"));
+      }
+      markTool(tool, tool.resolution, { undone: true });
+      const undone = targets.length === 1 ? targets[0].path : tx("{count} 个文件", "{count} files", { count: targets.length });
+      setItems((current) => [...current, { key: nextKey(), role: "note", content: `${tx("已撤销", "Undone")}：${undone}` }]);
+    } catch (error) {
+      toast(tx("撤销失败", "Undo failed"), errorMessage(error, t));
+    } finally {
+      setActionBusy(false);
+    }
+  }
+  async function rejectTool(tool: ToolCall) {
+    const data = record(tool.result);
+    const token = cardToken(tool);
+    const label = String(data.summary || toolLabel(tool.toolName, tx)).split("\n", 1)[0];
+    markTool(tool, "rejected");
+    if (token) await v8Api.call("POST", `/api/v8/ai/actions/${encodeURIComponent(token)}/reject`, { conversationId, hostId: String(data.hostId || scopeHost || ""), note: `${tx("已拒绝", "Rejected")}：${label}` }).catch(() => undefined);
+  }
+  // A log or an error someone copied, analysed without pasting it by hand.
+  async function analyseClipboard() {
+    let text = "";
+    try {
+      text = (await navigator.clipboard.readText()).trim();
+    } catch {
+      // Reading was refused; said below like an empty clipboard.
+    }
+    if (!text) {
+      toast(tx("剪贴板里没有文字", "There is no text on the clipboard"), tx("先复制要分析的日志或报错。截图可以直接粘贴到输入框。", "Copy the log or error first. A screenshot can be pasted into the composer."));
+      return;
+    }
+    void send(askPrompts.clipboard(text));
+  }
+  function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (promptMenuOpen && !event.nativeEvent.isComposing) {
+      const count = promptMatches.length;
+      if (event.key === "ArrowDown" && count) { event.preventDefault(); setPromptIndex((index) => (index + 1) % count); return; }
+      if (event.key === "ArrowUp" && count) { event.preventDefault(); setPromptIndex((index) => (index - 1 + count) % count); return; }
+      if ((event.key === "Enter" || event.key === "Tab") && count) { event.preventDefault(); applyPrompt(promptMatches[Math.min(promptIndex, count - 1)]); return; }
+      if (event.key === "Escape") { event.preventDefault(); setPromptMenuClosed(input); return; }
+    }
+    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      void send(input);
+    }
+  }
+  // Opened from the Kubernetes pages: questions about the clusters.
+  const suggestions = !scopeHost && initialSource.includes("/k8s")
+    ? [
+        tx("检查集群的健康状况，列出未就绪或反复重启的 Pod 和原因", "Check the clusters and list pods that are not ready or keep restarting, with causes"),
+        tx("有哪些负载的副本没有全部就绪？为什么？", "Which workloads are not fully ready, and why?"),
+        tx("集群的节点资源还够吗？哪些项目用得最多？", "Do the nodes have enough resources? Which projects use the most?"),
+        tx("最近的 Warning 事件说明了什么问题？", "What do the recent warning events point to?"),
+      ]
+    : scopeHost
+    ? [
+        tx("这台主机现在有问题吗？", "Is anything wrong with this host right now?"),
+        tx("CPU 或内存为什么偏高？找出原因", "Why is CPU or memory high? Find the cause"),
+        tx("最近一小时有哪些错误日志？", "What errors were logged in the last hour?"),
+        tx("磁盘空间被什么占了？哪些可以清理", "What is using the disk, and what can be cleaned up?"),
+      ]
+    : [
+        tx("做一个咖啡店官网，并部署到我的服务器上", "Build a coffee shop website and deploy it to my server"),
+        tx("搜一下今天的科技新闻，挑三条讲讲", "Search today's tech news and walk me through three stories"),
+        tx("检查所有服务器的健康状况，列出需要关注的问题", "Check every server and list what needs attention"),
+        tx("用 Python 写一个批量重命名文件的脚本", "Write a Python script that renames files in bulk"),
+      ];
+  const memoryRows = (memories.data?.memories || []) as Array<Record<string, unknown>>;
+  // Only claim "no provider" after the list actually loaded (a hidden dock does not fetch).
+  const noProvider = providers.data !== undefined && !providers.loading && !providerOptions.length;
+  const greeting = { morning: tx("早上好", "Good morning"), noon: tx("中午好", "Good afternoon"), afternoon: tx("下午好", "Good afternoon"), evening: tx("晚上好", "Good evening") }[greetingPart()];
+  const lastAssistantKey = [...items].reverse().find((item) => item.role === "assistant")?.key;
+  const lastUserKey = [...items].reverse().find((item) => item.role === "user")?.key;
+  const waitingCards = items.filter((item) => item.tool?.status === "confirmation_required" && !item.tool.resolution && cardToken(item.tool)).map((item) => item.tool as ToolCall);
+  const renderCard = (item: ChatItem) => item.tool?.toolName === "todo_update" ? <TaskChecklist tool={item.tool} tx={tx} live={sending && item.key === lastChecklistKey} /> : item.tool ? <ToolCard tool={item.tool} hostName={hostName} tx={tx} now={now} onConfirm={(tool) => void confirmTools([tool])} onReject={(tool) => void rejectTool(tool)} onUndo={(tool, targets) => void undoChanges(tool, targets)} onAsk={(text) => void send(text)} busy={actionBusy || sending} /> : null;
+  const empty = !items.length;
+  // A task updates its checklist many times; each turn shows only the latest.
+  const supersededChecklists = new Set<string>();
+  const lastChecklistKey = [...items].reverse().find((item) => item.tool?.toolName === "todo_update")?.key;
+  {
+    let latest = "";
+    for (const item of items) {
+      if (item.role === "user") latest = "";
+      else if (item.tool?.toolName === "todo_update") {
+        if (latest) supersededChecklists.add(latest);
+        latest = item.key;
+      }
+    }
+  }
+  const sidebar = (
+    <aside className={cn("flex min-h-0 w-64 shrink-0 flex-col border-r border-border/70", overlay ? "absolute inset-y-0 left-0 z-20 max-w-[85%] bg-card shadow-elev3" : "bg-muted/20")}>
+      <div className="flex items-center gap-1 p-2">
+        <Button variant="ghost" className="h-9 flex-1 justify-start gap-2 px-2.5" onClick={newConversation}><MessageSquarePlus className="h-4 w-4 text-primary" />{tx("新对话", "New chat")}</Button>
+        <Button variant="ghost" size="icon" className="h-9 w-9" onClick={toggleSidebar} aria-label={tx("收起会话列表", "Hide chats")}><PanelLeftClose className="h-4 w-4" /></Button>
+      </div>
+      <label className="relative mx-2 mb-2 block">
+        <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+        <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={tx("搜索会话", "Search chats")} className="h-9 w-full rounded-lg border border-border/70 bg-background pl-8 pr-2 text-sm" />
+      </label>
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+        {conversations.loading && !conversationGroups.length ? <p className="px-2 py-1 text-xs text-muted-foreground">{tx("加载中…", "Loading…")}</p> : null}
+        {!conversations.loading && !conversationGroups.length ? <p className="px-2 py-1 text-xs text-muted-foreground">{search ? tx("没有匹配的会话", "No matching chats") : tx("还没有会话", "No conversations yet")}</p> : null}
+        {conversationGroups.map((group) => (
+          <div key={group.bucket} className="mb-2">
+            <p className="px-2 pb-1 pt-2 text-micro font-medium text-muted-foreground">{bucketTitle[group.bucket]}</p>
+            {group.rows.map((row) => {
+              const id = String(row.id || "");
+              const active = id === conversationId;
+              return renaming?.id === id ? (
+                <div key={id} className="flex gap-1 py-0.5">
+                  <Input autoFocus value={renaming.title} onChange={(event) => setRenaming({ id, title: event.target.value })} onKeyDown={(event) => { if (event.key === "Enter") void saveRename(); if (event.key === "Escape") setRenaming(null); }} className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-xs" />
+                  <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => void saveRename()} aria-label={tx("保存", "Save")}><Check className="h-3.5 w-3.5" /></Button>
+                </div>
+              ) : (
+                <div key={id} className={cn("group flex items-center gap-1 rounded-lg px-2 py-1.5 text-body-sm transition-colors", active ? "bg-card font-medium text-foreground shadow-elev1" : "text-foreground/80 hover:bg-foreground/[0.05]")}>
+                  <PlainButton type="button" className="min-w-0 flex-1 text-left" onClick={() => void openConversation(row)} title={`${String(row.title || "")} · ${formatTimestamp(row.updatedAt)}`}>
+                    <span className="flex items-center gap-1.5">
+                      {row.defaultHostId ? <Server className="h-3 w-3 shrink-0 text-muted-foreground" /> : null}
+                      <span className="truncate">{String(row.title || tx("未命名会话", "Untitled"))}</span>
+                    </span>
+                  </PlainButton>
+                  <PlainButton type="button" className="rounded p-1 text-muted-foreground opacity-0 transition hover:bg-background hover:text-foreground group-hover:opacity-100" aria-label={tx("重命名", "Rename")} onClick={() => setRenaming({ id, title: String(row.title || "") })}><Pencil className="h-3 w-3" /></PlainButton>
+                  <PlainButton type="button" className="rounded p-1 text-destructive opacity-0 transition hover:bg-background group-hover:opacity-100" aria-label={tx("删除", "Delete")} onClick={() => void removeConversation(id)}><Trash2 className="h-3 w-3" /></PlainButton>
+                </div>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+      <div className="space-y-0.5 border-t border-border/70 p-2">
+        {isAdmin && (
+          <PlainButton type="button" onClick={() => setConfigOpen(true)} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-body-sm text-foreground/80 hover:bg-foreground/[0.05]">
+            <SlidersHorizontal className="h-4 w-4 text-primary" />
+            <span className="flex-1">{tx("模型配置", "Model settings")}</span>
+            <span className="max-w-[6rem] truncate text-xs text-muted-foreground">{activeModel}</span>
+          </PlainButton>
+        )}
+        {/* A short page keeps the chat list readable: usage shrinks to its total. */}
+        {isAdmin && <div className="px-0.5 pb-1"><AIUsageSidebar refreshKey={compressionVersion} compact={overlay || (height > 0 && height < 860)} /></div>}
+        {isAdmin && (
+          <PlainButton type="button" onClick={() => { setOpsTab(undefined); setTraceQuery(undefined); setOpsOpen(true); }} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-body-sm text-foreground/80 hover:bg-foreground/[0.05]">
+            <Bot className="h-4 w-4 text-primary" />
+            <span className="flex-1">{tx("AI 运维中心", "AI operations")}</span>
+          </PlainButton>
+        )}
+        <PlainButton type="button" onClick={() => setMemoryOpen(true)} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-body-sm text-foreground/80 hover:bg-foreground/[0.05]">
+          <Brain className="h-4 w-4 text-primary" />
+          <span className="flex-1">{tx("长期记忆", "Memory")}</span>
+          <span className="text-xs text-muted-foreground">{memoryRows.length}</span>
+        </PlainButton>
+      </div>
+    </aside>
+  );
+  return { rateAnswer, markTool, confirmTools, exportConversation, undoChanges, rejectTool, analyseClipboard, onKeyDown, suggestions, memoryRows, noProvider, greeting, lastAssistantKey, lastUserKey, waitingCards, renderCard, empty, supersededChecklists, lastChecklistKey, sidebar };
+}
