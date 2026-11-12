@@ -1,0 +1,34 @@
+// First-load budget: the entry script and the chunks index.html preloads are
+// what every visit downloads before any page; pages load on demand. Run after
+// a build:
+//
+//   node scripts/bundle-budget.mjs [dist-dir]
+//
+// Fails when the entry script is over 300 KB or everything loaded first is
+// over 520 KB (raw, minified).
+import { readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+
+export const bundleBudget = Object.freeze({ entryBytes: 300 * 1024, firstLoadBytes: 520 * 1024 });
+
+const dist = process.argv[2] || join(process.cwd(), "..", "web", "static", "react");
+const html = readFileSync(join(dist, "index.html"), "utf8");
+const files = [...html.matchAll(/(?:src|href)="([^"]+\.js)"/g)].map((match) => match[1]);
+if (!files.length) {
+  console.error(`bundle budget: no scripts found in ${join(dist, "index.html")}`);
+  process.exit(1);
+}
+const local = (url) => join(dist, url.replace(/^.*?\/assets\//, "assets/"));
+const sizes = files.map((url) => ({ url, bytes: statSync(local(url)).size }));
+const entry = sizes.find((item) => /\/index[^/]*\.js$/.test(item.url)) ?? sizes[0];
+const firstLoad = sizes.reduce((sum, item) => sum + item.bytes, 0);
+const kb = (bytes) => `${(bytes / 1024).toFixed(0)} KB`;
+for (const item of sizes) console.log(`${kb(item.bytes).padStart(8)}  ${item.url}`);
+console.log(`entry ${kb(entry.bytes)} (budget ${kb(bundleBudget.entryBytes)}), first load ${kb(firstLoad)} (budget ${kb(bundleBudget.firstLoadBytes)})`);
+const problems = [];
+if (entry.bytes > bundleBudget.entryBytes) problems.push(`entry script ${kb(entry.bytes)} is over ${kb(bundleBudget.entryBytes)}`);
+if (firstLoad > bundleBudget.firstLoadBytes) problems.push(`first load ${kb(firstLoad)} is over ${kb(bundleBudget.firstLoadBytes)}`);
+if (problems.length) {
+  console.error(`bundle budget exceeded: ${problems.join("; ")}`);
+  process.exit(1);
+}

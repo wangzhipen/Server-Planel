@@ -1,5 +1,6 @@
 import { createContext, createElement, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { zhCN, type ZhCN } from "./zh-CN";
+import { loadServerMessages } from "@/errors/server-message-lookup";
 
 export type Language = "zh-CN" | "en-US";
 export type DeepString<T> = T extends string ? string : { [K in keyof T]: DeepString<T[K]> };
@@ -18,7 +19,9 @@ export const LANGUAGE_MANIFEST = Object.freeze({
 const translations: Partial<Record<Language, TranslationTree>> = { "zh-CN": zhCN };
 
 export async function loadLanguage(language: Language) {
-  if (language === "en-US" && !translations["en-US"]) translations["en-US"] = (await import("./en-US")).enUS;
+  if (language !== "en-US") return;
+  const [english] = await Promise.all([translations["en-US"] ? null : import("./en-US"), loadServerMessages()]);
+  if (english) translations["en-US"] = english.enUS;
 }
 
 export function storedLanguage(): Language {

@@ -12974,7 +12974,7 @@
     {
      "en": "Task interrupted",
      "files": [
-      "pages/notifications-page.tsx"
+      "pages/notifications/feed.ts"
      ]
     }
    ]
@@ -20174,7 +20174,7 @@
      "en": "Remove",
      "files": [
       "pages/k8s/k8s-create.tsx",
-      "pages/notifications-page.tsx",
+      "pages/notifications/notifications-page.tsx",
       "pages/probe-api.tsx",
       "pages/security-center-page.tsx"
      ]
@@ -21374,7 +21374,7 @@
     {
      "en": "Remove this notification",
      "files": [
-      "pages/notifications-page.tsx"
+      "pages/notifications/notifications-page.tsx"
      ]
     }
    ]
@@ -43424,7 +43424,7 @@
     {
      "en": "Restore {count} removed",
      "files": [
-      "pages/notifications-page.tsx"
+      "pages/notifications/notifications-page.tsx"
      ]
     }
    ]
@@ -65497,7 +65497,7 @@
     {
      "en": "Clear read",
      "files": [
-      "pages/notifications-page.tsx"
+      "pages/notifications/notifications-page.tsx"
      ]
     }
    ]

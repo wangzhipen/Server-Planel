@@ -47,6 +47,10 @@ run_frontend() {
   node scripts/i18n-catalog.mjs --check
   echo "== vitest"
   npx vitest run
+  echo "== first-load budget"
+  rm -rf "$ROOT/build/tmp/budget"
+  npx vite build --config vite.config.ts --outDir "$ROOT/build/tmp/budget" --emptyOutDir --logLevel warn
+  node scripts/bundle-budget.mjs "$ROOT/build/tmp/budget"
 }
 
 case "$PART" in

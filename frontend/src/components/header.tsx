@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Suspense, lazy, useState } from "react";
 import { Bell, ChevronLeft, Languages, ListTodo, LogOut, Menu, MonitorDown, Moon, Search, Sun, UserRound } from "lucide-react";
 import { MenuItem, MenuSeparator, Popover } from "@/components/ui/popover";
 import { initials, useShellSession } from "@/hooks/use-shell-session";
@@ -8,7 +8,8 @@ import { useTheme } from "@/themes/theme-provider";
 import { useI18n } from "@/i18n";
 import { PageHeader } from "@/components/page-header";
 import { PreferenceEffects, useFiringAlerts } from "@/components/preference-effects";
-import { InboxBell } from "@/components/inbox-bell";
+// The inbox loads its feed right after the first page; its place is kept meanwhile.
+const InboxBell = lazy(() => import("@/components/inbox-bell").then((module) => ({ default: module.InboxBell })));
 import { HelpButton } from "@/components/help-drawer";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
@@ -100,7 +101,7 @@ export function Header({
           <kbd className="hidden rounded border border-border bg-muted px-1.5 py-0.5 text-micro font-medium text-muted-foreground lg:inline">/</kbd>
         </PlainButton>
         <PreferenceEffects alerts={firingAlerts} onNavigate={onNavigate} />
-        <InboxBell onNavigate={onNavigate} />
+        <Suspense fallback={<span aria-hidden className="inline-block h-9 w-9" />}><InboxBell onNavigate={onNavigate} /></Suspense>
         <HelpButton />
         {onToggleTasks && <Button data-testid="workbench-toggle-tasks" aria-pressed={tasksOpen} variant={tasksOpen ? "secondary" : "ghost"} size="icon" className="hidden sm:inline-flex" aria-label={t("nav.tasks.label")} title={t("nav.tasks.label")} onClick={onToggleTasks}><ListTodo className="h-4 w-4" /></Button>}
         <Button

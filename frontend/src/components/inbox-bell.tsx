@@ -10,7 +10,8 @@ import { Button } from "@/components/ui/button";
 import { inboxChanged, onInboxChanged } from "@/lib/inbox";
 import { cn } from "@/lib/utils";
 import { bilingualText } from "@/pages/task-format";
-import { loadNotificationFeed, readDismissed, type NotificationItem } from "@/pages/notifications-page";
+import { loadNotificationFeed, type NotificationItem } from "@/pages/notifications/feed";
+import { readDismissed } from "@/lib/notification-storage";
 import { PlainButton } from "@/components/ui/plain-button";
 
 type InboxAlert = { id: string; state: string; title: string; level: string; source: string; hostId?: string; lastAt: string; count?: number; ackBy?: string };

@@ -1,5 +1,5 @@
 import type { Translator } from "@/i18n";
-import { englishServerMessage } from "./server-messages";
+import { englishServerMessage } from "./server-message-lookup";
 
 export type AppErrorCode =
   | "NETWORK_ERROR"

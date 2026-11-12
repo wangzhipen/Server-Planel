@@ -2,13 +2,10 @@ import { Suspense, lazy, useEffect, useMemo, useRef, useState, type PointerEvent
 import { ChevronDown, ChevronLeft, ChevronRight, FolderTree, Plus, Search } from "lucide-react";
 import { APP_ROUTES, PRIMARY_NAV_KEYS, aiContextFromPath, appRelativePath, hostIdFromPath, type RouteKey } from "@/app/routes";
 import { Header } from "@/components/header";
-import { AIFloating } from "@/components/ai-floating";
 import { NAV_GROUPS, Sidebar } from "@/components/sidebar";
 import { RuntimeContractBanner } from "@/components/runtime-contract-banner";
-import { SlowRequestIndicator, UnsentNotice } from "@/components/slow-request-indicator";
 import { ContextMenuHost } from "@/components/context-menu";
 import { HostDropBar } from "@/components/host-drop-bar";
-import { TaskTray } from "@/components/task-tray";
 import { Button } from "@/components/ui/button";
 import { useI18n, localize } from "@/i18n";
 import { useAppStore } from "@/stores/app-store";
@@ -20,12 +17,18 @@ import { clampWorkbenchSplitRatio } from "@/layouts/workbench-state";
 import { readHostStatus } from "@/lib/host-availability";
 import { statusLabel } from "@/i18n/status";
 import { onAskAI } from "@/lib/ask-ai";
-import { SelectionAskAI } from "@/components/selection-ask-ai";
-import { MobileShell } from "@/layouts/mobile-shell";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 
 // The task and transfer lists open on demand in the bottom panel.
+// The floating assistant and the mobile shell load on demand, not with the
+// first page: the assistant brings its whole message renderer with it.
+const AIFloating = lazy(() => import("@/components/ai-floating").then((module) => ({ default: module.AIFloating })));
+const MobileShell = lazy(() => import("@/layouts/mobile-shell").then((module) => ({ default: module.MobileShell })));
+const TaskTray = lazy(() => import("@/components/task-tray").then((module) => ({ default: module.TaskTray })));
+const SlowRequestIndicator = lazy(() => import("@/components/slow-request-indicator").then((module) => ({ default: module.SlowRequestIndicator })));
+const UnsentNotice = lazy(() => import("@/components/slow-request-indicator").then((module) => ({ default: module.UnsentNotice })));
+const SelectionAskAI = lazy(() => import("@/components/selection-ask-ai").then((module) => ({ default: module.SelectionAskAI })));
 const ProductTasksPage = lazy(() => import("@/pages/control-pages").then((module) => ({ default: module.ProductTasksPage })));
 const ProductTransfersPage = lazy(() => import("@/pages/control-pages").then((module) => ({ default: module.ProductTransfersPage })));
 
@@ -361,7 +364,7 @@ export function WorkbenchLayout({
       if (position > 0) window.history.back();
       else onNavigate(hostScoped ? "/hosts" : /^\/apps\//.test(mobilePath) ? "/apps" : "/dashboard");
     };
-    return <MobileShell
+    return <Suspense fallback={null}><MobileShell
       header={<Header title={hostScoped ? activeTab?.title || title : activeLabel} description="" onNavigate={onNavigate} onBack={mobileBack} hideHostSelector onToggleAI={() => setAiOpen((value) => !value)} aiOpen={aiOpen} />}
       tabs={tabs}
       activePath={activePath}
@@ -373,8 +376,8 @@ export function WorkbenchLayout({
       hostScoped={hostScoped}
       modules={workspaceModules}
       onNavigate={onNavigate}
-      floating={<><AIFloating open={aiOpen} onOpenChange={setAiOpen} context={aiContextFromPath(activePath, activeRoute)} source={activePath} onOpenPage={() => onNavigate("/ai")} hidden={activeRoute === "ai"} /><SlowRequestIndicator /><UnsentNotice /><ContextMenuHost /><TaskTray onNavigate={onNavigate} />{activeRoute !== "ai" && <SelectionAskAI hostId={pathHostId(activePath) || undefined} page={activeLabel} />}</>}
-    />;
+      floating={<><Suspense fallback={null}><AIFloating open={aiOpen} onOpenChange={setAiOpen} context={aiContextFromPath(activePath, activeRoute)} source={activePath} onOpenPage={() => onNavigate("/ai")} hidden={activeRoute === "ai"} /></Suspense><ContextMenuHost /><Suspense fallback={null}><SlowRequestIndicator /><UnsentNotice /><TaskTray onNavigate={onNavigate} />{activeRoute !== "ai" && <SelectionAskAI hostId={pathHostId(activePath) || undefined} page={activeLabel} />}</Suspense></>}
+    /></Suspense>;
   }
 
   return (
@@ -430,10 +433,10 @@ export function WorkbenchLayout({
           </div>
         </div>
       </div>
-      <AIFloating open={aiOpen} onOpenChange={setAiOpen} context={aiContextFromPath(activePath, activeRoute)} source={activePath} onOpenPage={() => onNavigate("/ai")} hidden={activeRoute === "ai"} />
-      {activeRoute !== "ai" && <SelectionAskAI hostId={pathHostId(activePath) || undefined} page={activeLabel} />}
-      <SlowRequestIndicator /><UnsentNotice /><ContextMenuHost /><HostDropBar />
-      <TaskTray onNavigate={onNavigate} />
+      <Suspense fallback={null}><AIFloating open={aiOpen} onOpenChange={setAiOpen} context={aiContextFromPath(activePath, activeRoute)} source={activePath} onOpenPage={() => onNavigate("/ai")} hidden={activeRoute === "ai"} /></Suspense>
+      <Suspense fallback={null}>{activeRoute !== "ai" && <SelectionAskAI hostId={pathHostId(activePath) || undefined} page={activeLabel} />}<SlowRequestIndicator /><UnsentNotice /></Suspense>
+      <ContextMenuHost /><HostDropBar />
+      <Suspense fallback={null}><TaskTray onNavigate={onNavigate} /></Suspense>
       <div className="sr-only" aria-live="polite">{activeHost ? localize("当前主机 {name}", "Current host {name}", { name: activeHost.name || activeHost.address }) : localize("未选择主机", "No host selected")}</div>
     </div>
   );

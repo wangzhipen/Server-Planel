@@ -1,4 +1,4 @@
-import { englishServerMessage } from "@/errors/server-messages";
+import { englishServerMessage } from "@/errors/server-message-lookup";
 import { localize } from "@/i18n";
 
 const dockerVerbs: Record<string, [string, string]> = {

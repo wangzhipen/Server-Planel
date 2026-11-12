@@ -1,11 +1,13 @@
-import { useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import { BookOpen, CircleHelp, Loader2 } from "lucide-react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { AIMessageContent } from "@/components/ai-message";
 import { Button } from "@/components/ui/button";
 import { Drawer, DrawerContent } from "@/components/ui/drawer";
 import { useI18n } from "@/i18n";
 import { helpSection, helpTopicFor, type HelpTopic } from "@/lib/help-topics";
+
+// The markdown renderer comes with the first opened chapter, not the header.
+const AIMessageContent = lazy(() => import("@/components/ai-message").then((module) => ({ default: module.AIMessageContent })));
 
 // The manual chapters, loaded only when the help is opened.
 const chapters = import.meta.glob("@docs/manual/*.md", { query: "?raw", import: "default" }) as Record<string, () => Promise<string>>;
@@ -54,7 +56,7 @@ export function HelpButton() {
             <p className="text-sm text-destructive">{tx("帮助内容打不开：{error}", "The help could not be opened: {error}", { error: loaded.error })}</p>
           ) : (
             <div className="space-y-4 text-sm">
-              <AIMessageContent content={showWhole || !loaded.body ? loaded.whole : loaded.body} bare />
+              <Suspense fallback={<Loader2 className="h-4 w-4 animate-spin" />}><AIMessageContent content={showWhole || !loaded.body ? loaded.whole : loaded.body} bare /></Suspense>
               {!showWhole && loaded.body && <Button variant="outline" size="sm" onClick={() => setShowWhole(true)}>{tx("查看整章", "Show the whole chapter")}</Button>}
             </div>
           )}

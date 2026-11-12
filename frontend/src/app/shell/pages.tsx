@@ -1,7 +1,9 @@
 // The app's pages, loaded on demand, and which one a route shows.
 import { lazyPage } from "@/lib/stale-bundle";
 import { appRelativePath, hostIdFromPath, settingsSectionFromPath, type RouteKey } from "@/app/routes";
-import { DashboardPage } from "@/pages/dashboard-page";
+// The overview is a page like the others: it loads on demand, so the shell
+// (navigation, header, tabs) is all the first download carries.
+const DashboardPage = lazyPage(() => import("@/pages/dashboard-page").then((module) => ({ default: module.DashboardPage })));
 
 // The component gallery (/dev/components) exists only in development builds;
 // production builds drop it and its chunk.

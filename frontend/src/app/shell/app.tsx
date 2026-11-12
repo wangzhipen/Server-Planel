@@ -1,13 +1,11 @@
 // The app: sign-in, the frame and the page the address names.
-import { CommandPalette } from "@/components/command-palette";
-import { KeyboardShortcuts } from "@/components/keyboard-shortcuts";
 import { ConnectionBanner } from "@/components/connection-banner";
 import { copyText } from "@/lib/clipboard";
 import { DESKTOP_TAB_LIMIT, desktopPost, isDesktop, loadDesktopTabs, openDesktopTab, panelOrigin, saveDesktopTabs, type DesktopActions } from "@/lib/desktop";
 import { AccountGate } from "@/components/account-gate";
 import { WorkspaceRouteContext, requestWorkspaceLeave } from "@/lib/workspace-leave";
 import { useVisualViewport } from "@/hooks/use-visual-viewport";
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { MainLayout, type WorkbenchTab } from "@/layouts/main-layout";
 import { APP_ROUTES, appPath, appRelativePath, hostIdFromPath, mergedAppsPath, routeFromPath, routeMetadata, settingsSectionFromPath, type RouteKey } from "@/app/routes";
 import { AppErrorBoundary, RouteErrorBoundary } from "@/components/route-error-boundary";
@@ -20,6 +18,10 @@ import { recentWorkbenchPaths, clampWorkbenchSplitRatio, closeWorkbenchPath, foc
 import { onboardingApi } from "@/pages/setup-reminder";
 import { HostWorkspacePage, pageFor } from "@/app/shell/pages";
 import { DesktopTabLimitNotice, HostAccessNotice, HostContextReconciler } from "@/app/shell/notices";
+
+// The command palette loads after the first page; its shortcut works once it has.
+const CommandPalette = lazy(() => import("@/components/command-palette").then((module) => ({ default: module.CommandPalette })));
+const KeyboardShortcuts = lazy(() => import("@/components/keyboard-shortcuts").then((module) => ({ default: module.KeyboardShortcuts })));
 
 /** AI model settings moved into the assistant (its "Model settings" dialog),
  * and containers, Compose, deployments and software into 应用's tabs, so old
@@ -471,8 +473,8 @@ function AppContent() {
             onSplitPathChange={setSplitPath}
             desktopActions={desktopActions}
           />
-          <CommandPalette onNavigate={navigate} />
-          <KeyboardShortcuts onNavigate={navigate} />
+          <Suspense fallback={null}><CommandPalette onNavigate={navigate} /></Suspense>
+          <Suspense fallback={null}><KeyboardShortcuts onNavigate={navigate} /></Suspense>
           {!desktop && <ConnectionBanner />}
         </ToastProvider>
       </AppStoreProvider>
