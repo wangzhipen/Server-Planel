@@ -43,6 +43,8 @@ run_frontend() {
   npx tsc -b --pretty false
   echo "== UI rules"
   node scripts/ui-lint.mjs
+  echo "== copy catalog"
+  node scripts/i18n-catalog.mjs --check
   echo "== vitest"
   npx vitest run
 }

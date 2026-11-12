@@ -83,3 +83,7 @@ if (!(await confirm(tx("删除站点 {name}？", "Delete site {name}?", { name }
 
 页面里不写原生 `<input>`、`<select>`、`<button>`，不写 `text-[11px]` 这类任意字号，不写十六进制颜色，不用 `window.confirm`。2026-11-12 起例外清单为空，新代码一律按规则写。十六进制颜色只出现在四个文件：`lib/preferences.ts`（配色主题）、`lib/terminal-prefs.ts`（终端配色）、`lib/os-brands.ts`（系统品牌色）、`lib/color-values.ts`（作为数据的颜色和导出文件用的纸面颜色）。
 
+
+## 文案（`scripts/i18n-catalog.mjs`）
+
+新文案写进字典（`src/i18n/zh-CN.ts`、`en-US.ts`），页面里用 `t("key")` 读。现有的行内 `tx("中文", "English")` 和 `localize(...)` 全部被脚本抽到 `src/i18n/catalog.json`：每条中文、它的英文、用在哪些文件，以及同一句中文在不同地方英文不一致的清单（`differing`），审校文案看这一个文件即可。改文案仍在使用处改，然后运行 `node scripts/i18n-catalog.mjs` 重新生成。CI 检查目录是最新的，并且行内调用的数量只能减少（`scripts/i18n-baseline.json`）。目录不被应用加载：把全部页面的文案放进字典会进主包，超出首屏预算。
