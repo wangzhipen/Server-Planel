@@ -1,6 +1,8 @@
 // Tool calls in the conversation: cards to confirm, reject or undo them,
 // grouped quiet reads, diffs, thinking and waiting lines.
 import "@/i18n/pages/ai-changes";
+import "@/i18n/pages/ai-tool-card";
+import { toolCardView } from "@/pages/ai/tool-card-view";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Brain, Check, ChevronDown, Circle, CircleCheck, ListChecks, ChevronRight, Loader2, ShieldAlert, Wrench, Undo2, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -11,7 +13,7 @@ import { cn } from "@/lib/utils";
 import { PlainButton } from "@/components/ui/plain-button";
 import { useServerText } from "@/components/ai-changes";
 import { useI18n } from "@/i18n";
-import { changeFacts, type ChatItem, record, resultText, statusLabel, type ToolCall, toolLabel, type Tx, type UndoTarget, undoTargets } from "@/pages/ai/transcript";
+import { type ChatItem, record, statusLabel, type ToolCall, toolLabel, type Tx, type UndoTarget, undoTargets } from "@/pages/ai/transcript";
 
 /** The long-task checklist the model keeps (todo_update). */
 export function TaskChecklist({ tool, tx, live }: { tool: ToolCall; tx: Tx; live: boolean }) {
@@ -45,20 +47,13 @@ export function ToolCard({ tool, hostName, tx, now, onConfirm, onReject, onUndo,
   const { t } = useI18n();
   const serverText = useServerText();
   const undo = onUndo ? undoTargets(tool) : [];
-  const facts = changeFacts(tool);
   const [open, setOpen] = useState(false);
   const data = record(tool.result);
-  const pending = tool.status === "confirmation_required" && !tool.resolution;
-  const running = tool.resolution === "running";
-  const failed = tool.status === "failed" || tool.resolution === "failed";
+  const view = toolCardView(tool);
+  const { pending, running, failed, summary, command, exitCode, destructive, firstLine, check } = view;
   const stopped = failed && /^(已停止|Stopped)$|用户中止/.test(String(data.error || ""));
-  const summary = typeof data.summary === "string" ? data.summary : "";
-  const command = typeof data.command === "string" ? data.command : "";
-  const exitCode = typeof data.exitCode === "number" ? data.exitCode : undefined;
-  const text = pending || running ? "" : (failed && typeof data.detail === "string" && data.detail) || resultText(tool.result);
-  const hostLabel = hostName(String(data.hostId || tool.host || ""));
-  const destructive = String(data.risk || "").toUpperCase() === "L3";
-  const firstLine = summary.split("\n", 1)[0];
+  const hostLabel = hostName(view.hostId);
+  const done = !pending && !running && !failed;
   return (
     // Cards sit at the left like the answer text: as wide as their title
     // while folded, at most a readable column when opened or awaiting approval.
@@ -72,35 +67,53 @@ export function ToolCard({ tool, hostName, tx, now, onConfirm, onReject, onUndo,
         {command && !pending && <code className="min-w-0 max-w-[18rem] truncate rounded bg-background/70 px-1.5 py-0.5 font-mono text-micro" title={command}>{command}</code>}
         <span className="ml-auto flex shrink-0 items-center gap-2">
           {exitCode !== undefined && <Badge variant={exitCode === 0 ? "success" : "warning"}>exit {exitCode}</Badge>}
-          {data.autoApproved === true && <Badge variant="secondary">{tx("自动执行", "Ran automatically")}</Badge>}
-          {!pending && !running && !failed && facts.verified !== undefined && <Badge variant={facts.verified ? "success" : "warning"} title={facts.verification ? t("aiChanges.verifiedTitle", { detail: serverText(facts.verification) }) : undefined}>{facts.verified ? t("aiChanges.verified") : t("aiChanges.verifyFailed")}</Badge>}
-          {pending && destructive && <Badge variant="danger">{tx("高危 L3", "High risk L3")}</Badge>}
-          {pending ? <Badge variant="warning">{tx("待确认", "Needs approval")}</Badge> : running ? <Badge variant="secondary">{tx("执行中 {time}", "Running {time}", { time: formatElapsed(Math.max(0, now - (tool.since || now))) })}</Badge> : tool.undone ? <Badge variant="secondary">{tx("已撤销", "Undone")}</Badge> : tool.resolution === "expired" ? <Badge variant="secondary">{tx("已失效", "Expired")}</Badge> : tool.resolution === "rejected" ? <Badge variant="secondary">{tx("已拒绝", "Rejected")}</Badge> : failed ? (stopped ? <Badge variant="secondary">{tx("已停止", "Stopped")}</Badge> : <Badge variant="danger">{tx("失败", "Failed")}</Badge>) : tool.toolName === "host_job_start" ? <Badge variant="secondary">{tx("已在后台启动", "Started")}</Badge> : <Badge variant="success">{tx("完成", "Done")}</Badge>}
+          {view.autoApproved && <Badge variant="secondary">{t("aiToolCard.autoRan")}</Badge>}
+          {check && <Badge variant={check.ok ? "success" : "warning"} title={check.detail ? t("aiChanges.verifiedTitle", { detail: serverText(check.detail) }) : undefined}>{check.ok ? t("aiChanges.verified") : t("aiChanges.verifyFailed")}</Badge>}
+          {pending && destructive && <Badge variant="danger">{t("aiToolCard.l3")}</Badge>}
+          {pending ? <Badge variant="warning">{t("aiToolCard.needsApproval")}</Badge> : running ? <Badge variant="secondary">{t("aiToolCard.running", { time: formatElapsed(Math.max(0, now - (tool.since || now))) })}</Badge> : tool.undone ? <Badge variant="secondary">{t("aiToolCard.undone")}</Badge> : tool.resolution === "expired" ? <Badge variant="secondary">{t("aiToolCard.expired")}</Badge> : tool.resolution === "rejected" ? <Badge variant="secondary">{t("aiToolCard.rejected")}</Badge> : failed ? (stopped ? <Badge variant="secondary">{t("aiToolCard.stopped")}</Badge> : <Badge variant="danger">{t("aiToolCard.failed")}</Badge>) : tool.toolName === "host_job_start" ? <Badge variant="secondary">{t("aiToolCard.started")}</Badge> : <Badge variant="success">{t("aiToolCard.done")}</Badge>}
           {!pending && !running && (open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />)}
         </span>
       </PlainButton>
-      {!pending && firstLine && (running || tool.resolution) && <p className="truncate border-t border-border/50 px-3 py-1.5 text-muted-foreground" title={firstLine}>{firstLine}</p>}
+      {!pending && firstLine && (running || tool.resolution || view.autoApproved) && <p className="truncate border-t border-border/50 px-3 py-1.5 text-muted-foreground" title={firstLine}>{firstLine}</p>}
       {pending && (
         <div className="space-y-2 border-t border-warning/30 px-3 py-2.5">
           <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-background/80 p-2 font-mono text-micro leading-5"><DiffText text={summary || tool.toolName} /></pre>
-          {record(data.undo).available === false && typeof record(data.undo).reason === "string" ? <p className="text-warning">{t("aiChanges.notUndoable", { reason: serverText(String(record(data.undo).reason)) })}</p> : record(data.undo).available === true ? <p className="text-muted-foreground">{t("aiChanges.undoAfter")}</p> : null}
-          {destructive && <p className="font-medium text-destructive">{tx("高危操作：可能删除数据、中断服务或断开连接，且难以恢复。请逐字核对，确认时还需二次确认。", "High-risk action: it can delete data, stop services or cut access and is hard to undo. Check it carefully; approving asks a second time.")}</p>}
+          {view.undoPreview?.available === false && view.undoPreview.reason ? <p className="text-warning">{t("aiChanges.notUndoable", { reason: serverText(view.undoPreview.reason) })}</p> : view.undoPreview?.available ? <p className="text-muted-foreground">{t("aiChanges.undoAfter")}</p> : null}
+          {destructive && <p className="font-medium text-destructive">{t("aiToolCard.l3Warning")}</p>}
           <div className="flex gap-2">
-            <Button size="sm" onClick={() => onConfirm(tool)} disabled={busy}><Check className="h-3.5 w-3.5" />{tx("确认执行", "Approve and run")}</Button>
-            <Button size="sm" variant="outline" onClick={() => onReject(tool)} disabled={busy}>{tx("拒绝", "Reject")}</Button>
+            <Button size="sm" onClick={() => onConfirm(tool)} disabled={busy}><Check className="h-3.5 w-3.5" />{t("aiToolCard.approve")}</Button>
+            <Button size="sm" variant="outline" onClick={() => onReject(tool)} disabled={busy}>{t("aiToolCard.reject")}</Button>
           </div>
         </div>
       )}
-      {open && !pending && !running && <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words border-t px-3 py-2 font-mono text-micro leading-5 text-muted-foreground">{text || "—"}</pre>}
-      {!pending && !running && !failed && (tool.toolName === "project_write" || tool.toolName === "project_deploy") && <ProjectActions result={record(data.result).projectId ? record(data.result) : data} onAsk={onAsk} busy={busy} />}
-      {!pending && !running && !failed && facts.verified === false && facts.verification && <p className="border-t border-warning/30 px-3 py-1.5 text-warning">{t("aiChanges.verifiedTitle", { detail: serverText(facts.verification) })}</p>}
+      {/* Opened, every card has the same parts: what changed, what came
+          back, and the check made afterwards. */}
+      {open && !pending && !running && (
+        <div className="space-y-2 border-t px-3 py-2">
+          {view.changes && <CardPart label={t("aiToolCard.changes")}><pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words font-mono text-micro leading-5"><DiffText text={view.changes} /></pre></CardPart>}
+          <CardPart label={t("aiToolCard.result")}><pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words font-mono text-micro leading-5 text-muted-foreground">{view.result || "—"}</pre></CardPart>
+          {check && <CardPart label={t("aiToolCard.check")}><p className={check.ok ? "text-success" : "text-warning"}>{check.ok ? t("aiToolCard.checkOk") : t("aiToolCard.checkFailed")}{check.detail ? ` · ${serverText(check.detail)}` : ""}</p></CardPart>}
+          {view.changeId && <p className="font-mono text-micro text-muted-foreground">{t("aiToolCard.changeId", { id: view.changeId.slice(0, 8) })}</p>}
+        </div>
+      )}
+      {done && (tool.toolName === "project_write" || tool.toolName === "project_deploy") && <ProjectActions result={record(data.result).projectId ? record(data.result) : data} onAsk={onAsk} busy={busy} />}
+      {!open && check && !check.ok && check.detail && <p className="border-t border-warning/30 px-3 py-1.5 text-warning">{t("aiChanges.verifiedTitle", { detail: serverText(check.detail) })}</p>}
       {undo.length > 0 && onUndo && (
         <div className="flex items-center gap-2 border-t border-border/60 px-3 py-1.5">
           <span className="min-w-0 flex-1 truncate text-muted-foreground" title={undo.map((item) => serverText(item.path)).join("\n")}>{undo.length === 1 ? t("aiChanges.undoable", { summary: serverText(undo[0].path) }) : t("aiChanges.undoFiles", { count: undo.length })}</span>
           <Button size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={busy} onClick={() => onUndo(tool, undo)}><Undo2 className="h-3.5 w-3.5" />{t("aiChanges.undo")}</Button>
         </div>
       )}
-      {!pending && !running && !failed && !tool.undone && undo.length === 0 && facts.undoReason && <p className="truncate border-t border-border/60 px-3 py-1.5 text-muted-foreground" title={serverText(facts.undoReason)}>{t("aiChanges.notUndoable", { reason: serverText(facts.undoReason) })}</p>}
+      {undo.length === 0 && view.notUndoable && <p className="truncate border-t border-border/60 px-3 py-1.5 text-muted-foreground" title={serverText(view.notUndoable)}>{t("aiChanges.notUndoable", { reason: serverText(view.notUndoable) })}</p>}
+    </div>
+  );
+}
+
+function CardPart({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <p className="mb-0.5 text-micro font-medium uppercase tracking-wide text-muted-foreground/80">{label}</p>
+      {children}
     </div>
   );
 }
