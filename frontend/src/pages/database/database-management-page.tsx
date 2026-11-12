@@ -16,6 +16,7 @@ import { DatabaseOps } from "@/pages/database-ops";
 import { RedisManager } from "@/pages/redis-manager";
 import { DatabaseDataBrowser } from "@/pages/database-data-browser";
 import { DatabaseSQL } from "@/pages/database-sql";
+import { DatabaseReplication } from "@/pages/database/replication";
 import { GrantsEditor, PgGrantsEditor, PG_LEVELS, PRESETS } from "@/pages/database-grants";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
@@ -110,7 +111,7 @@ export function DatabaseManagementPage({
     setConnecting(false);
     return () => { connectionAttempt.current?.abort(); };
   }, [hostId, engine]);
-  const [tab, setTab] = useState<"databases" | "users" | "ops" | "sql">("databases");
+  const [tab, setTab] = useState<"databases" | "users" | "ops" | "sql" | "replication">("databases");
   const session = useV8Query((signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true, dedupKey: "current-session" });
   const isAdmin = session.data?.user?.role === "admin";
   const [creatingDatabase, setCreatingDatabase] = useState(false);
@@ -366,13 +367,13 @@ export function DatabaseManagementPage({
           ) : (
             <div className="space-y-4">
               <div role="tablist" className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5">
-                {(["databases", "users", ...(engine === "mysql" ? ["ops"] : []), ...(isAdmin ? ["sql"] : [])] as Array<typeof tab>).map((value) => (
+                {(["databases", "users", ...(engine === "mysql" ? ["ops"] : []), ...(isAdmin ? ["sql", "replication"] : [])] as Array<typeof tab>).map((value) => (
                   <PlainButton key={value} type="button" role="tab" aria-selected={tab === value} onClick={() => setTab(value)} className={`h-8 rounded-md px-4 text-sm ${tab === value ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground"}`}>
-                    {value === "databases" ? tx("数据库 ({n})", "Databases ({n})", { n: userDatabases.length }) : value === "users" ? tx("用户 ({n})", "Users ({n})", { n: userRows.length }) : value === "sql" ? tx("SQL 查询", "SQL") : tx("运维与性能", "Operations")}
+                    {value === "databases" ? tx("数据库 ({n})", "Databases ({n})", { n: userDatabases.length }) : value === "users" ? tx("用户 ({n})", "Users ({n})", { n: userRows.length }) : value === "sql" ? tx("SQL 查询", "SQL") : value === "replication" ? t("dbreplica.tab") : tx("运维与性能", "Operations")}
                   </PlainButton>
                 ))}
               </div>
-              {tab === "sql" && isAdmin ? <DatabaseSQL hostId={hostId} engine={engine} port={port} credentialId={credentialId} databases={userDatabases} /> : tab === "ops" && engine === "mysql" ? <DatabaseOps hostId={hostId} query={query} base={{ engine: "mysql", port, credentialId }} /> : tab === "databases" ? (
+              {tab === "replication" && isAdmin ? <DatabaseReplication hostId={hostId} hostName={host?.name || hostId} engine={engine} /> : tab === "sql" && isAdmin ? <DatabaseSQL hostId={hostId} engine={engine} port={port} credentialId={credentialId} databases={userDatabases} /> : tab === "ops" && engine === "mysql" ? <DatabaseOps hostId={hostId} query={query} base={{ engine: "mysql", port, credentialId }} /> : tab === "databases" ? (
                 <>
                   <div className="flex flex-wrap items-center gap-2">
                     <Button disabled={acting} onClick={() => setCreatingDatabase(true)}><Plus className="h-4 w-4" />{tx("新建数据库", "New database")}</Button>

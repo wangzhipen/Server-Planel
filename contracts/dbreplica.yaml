@@ -1,0 +1,64 @@
+version: v8
+name: dbreplica
+routes:
+  - name: dbreplica.status
+    method: GET
+    path: /api/v8/hosts/{hostId}/database-replication
+    response: V8ReplicationStatus
+    permission: admin
+  - name: dbreplica.copy
+    method: GET
+    path: /api/v8/hosts/{hostId}/database-replication/copy
+    response: V8ReplicationCopy
+    permission: admin
+  - name: dbreplica.stop
+    method: POST
+    path: /api/v8/hosts/{hostId}/database-replication/stop
+    request: V8ReplicationStop
+    response: V8ReplicationResult
+    permission: admin
+  - name: dbreplica.watch
+    method: PUT
+    path: /api/v8/hosts/{hostId}/database-replication/watch
+    request: V8ReplicationWatch
+    response: V8ReplicationResult
+    permission: admin
+  - name: dbreplica.setup
+    method: POST
+    path: /api/v8/database-replication/setup
+    request: V8ReplicationSetup
+    response: V8ReplicationResult
+    permission: admin
+schema:
+  V8ReplicationStatus:
+    fields:
+      success: boolean
+      replication: object
+      watch: object?
+  V8ReplicationCopy:
+    fields:
+      success: boolean
+      copy: object
+  V8ReplicationResult:
+    fields:
+      success: boolean
+      message: string
+      steps: object[]?
+  V8ReplicationStop:
+    fields:
+      engine: string
+      confirm: string
+  V8ReplicationWatch:
+    fields:
+      engine: string
+      enabled: boolean
+      maxLagSeconds: integer?
+  V8ReplicationSetup:
+    fields:
+      engine: string
+      primaryHostId: string
+      replicaHostId: string
+      primaryAddress: string
+      replicaAddress: string
+      listen: boolean?
+      confirm: string
