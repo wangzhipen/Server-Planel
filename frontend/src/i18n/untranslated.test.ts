@@ -11,7 +11,6 @@ const ALLOWED: Record<string, RegExp> = {
   "pages/ai-assistant-page.tsx": /^\[操作结果\]$|^错误：|^执行\$\{ok|^执行失败。错误：|^已生成待确认的操作|^\[已获取 /,
   "pages/deployments-page.tsx": /^恢复失败$/,
   "pages/diagnostic-page.tsx": /./,
-  "pages/operations-pages.tsx": /^每天 |^每分钟$|^无法解析，仍可编辑$/,
 };
 
 const CJK = /[\u4e00-\u9fff]/;
