@@ -13,6 +13,7 @@ import {
   Database,
   Files,
   Gauge,
+  HardDrive,
   Globe2,
   LayoutDashboard,
   ListTodo,
@@ -49,6 +50,7 @@ export type RouteKey =
   | "software"
   | "cron"
   | "network"
+  | "storage"
   | "penetration"
   | "docker"
   | "compose"
@@ -203,6 +205,14 @@ export const APP_ROUTES: AppRoute[] = [
     descriptionKey: "nav.network.description",
     path: "/network",
     icon: Network,
+  },
+  {
+    key: "storage",
+    labelKey: "nav.storage.label",
+    descriptionKey: "nav.storage.description",
+    path: "/storage",
+    icon: HardDrive,
+    navHidden: true,
   },
   {
     key: "penetration",
@@ -420,6 +430,7 @@ export function routeFromPath(pathname: string): RouteKey {
   if (pathname.startsWith("/ports")) return "ports";
   if (pathname.startsWith("/cron")) return "cron";
   if (pathname.startsWith("/network")) return "network";
+  if (pathname.startsWith("/storage")) return "storage";
   if (pathname.startsWith("/penetration")) return "penetration";
   if (pathname.startsWith("/docker")) return "docker";
   if (pathname.startsWith("/compose")) return "compose";
@@ -457,7 +468,7 @@ export function aiContextFromPath(pathname: string, fallback: RouteKey): RouteKe
   const normalized = section === "overview" ? "dashboard" : section === "monitoring" ? "monitor" : section;
   const valid: RouteKey[] = [
     "dashboard", "monitor", "terminal", "files", "transfers", "services",
-    "processes", "ports", "software", "cron", "network", "docker", "compose",
+    "processes", "ports", "software", "cron", "network", "storage", "docker", "compose",
     "websites", "database", "backups", "apps", "diagnostic", "penetration", "desktop",
   ];
   return valid.includes(normalized as RouteKey) ? normalized as RouteKey : fallback;
@@ -478,7 +489,7 @@ export function routeMetadata(route: AppRoute, pathname = "") {
     ...route,
     titleKey: route.titleKey || route.labelKey,
     navGroup: route.navGroup || (route.key === "settings" ? "settings" : "workspace"),
-    requiresHost: route.requiresHost ?? ["monitor", "terminal", "files", "services", "processes", "ports", "software", "cron", "network", "docker", "compose", "websites", "database", "backups", "diagnostic", "desktop"].includes(route.key),
+    requiresHost: route.requiresHost ?? ["monitor", "terminal", "files", "services", "processes", "ports", "software", "cron", "network", "storage", "docker", "compose", "websites", "database", "backups", "diagnostic", "desktop"].includes(route.key),
     requiresCapability: route.requiresCapability || capabilityByRoute[route.key],
     settingsSection: route.key === "settings" ? settingsSectionFromPath(pathname) : undefined,
   };

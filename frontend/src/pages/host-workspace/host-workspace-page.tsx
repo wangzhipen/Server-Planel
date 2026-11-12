@@ -2,7 +2,7 @@
 import { ProductTransfersPage } from "@/pages/control-pages";
 import { isDetachedWindow } from "@/lib/desktop";
 import { useEffect, useRef } from "react";
-import { Activity, Boxes, ChevronRight, Clock3, Database, Globe2, Network, PackageCheck, Files, ShieldAlert, Settings2, TerminalSquare, Workflow } from "lucide-react";
+import { Activity, Boxes, HardDrive, ChevronRight, Clock3, Database, Globe2, Network, PackageCheck, Files, ShieldAlert, Settings2, TerminalSquare, Workflow } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useAppStore } from "@/stores/app-store";
@@ -19,7 +19,7 @@ import { HostAvailabilityNotice } from "@/components/host-availability-notice";
 import { type JsonRecord, record, requireSuccess, stringValue } from "@/pages/host-workspace/shared";
 import { WorkspaceOverview } from "@/pages/host-workspace/overview";
 import { MonitoringPage } from "@/pages/monitoring-page";
-import { BackupCenterPage, ComposePage, DatabaseManagementPage, FileManagerPage, NetworkPage, PortsPage, ProcessesPage, ProductCronPage, ProductTerminalPage, ProductWebsitePage, RemoteDesktopPage, SoftwareManagementPage } from "@/pages/host-workspace/lazy-pages";
+import { BackupCenterPage, ComposePage, DatabaseManagementPage, FileManagerPage, NetworkPage, PortsPage, ProcessesPage, ProductCronPage, ProductTerminalPage, ProductWebsitePage, RemoteDesktopPage, SoftwareManagementPage, StoragePage } from "@/pages/host-workspace/lazy-pages";
 import { DiagnosticPageAdapter, DockerPageAdapter, ServicesPageAdapter } from "@/pages/host-workspace/adapters";
 import { NavTab, TileButton } from "@/components/ui/nav-tabs";
 
@@ -35,6 +35,7 @@ const workspaceSections = [
   "software",
   "cron",
   "network",
+  "storage",
   "docker",
   "compose",
   "websites",
@@ -74,6 +75,7 @@ const hostModuleTabs: Array<[string, string]> = [
   ["cron", "nav.cron.label"],
   ["ports", "nav.ports.label"],
   ["network", "nav.network.label"],
+  ["storage", "nav.storage.label"],
   ["software", "nav.software.label"],
   ["docker", "nav.docker.label"],
   ["compose", "nav.compose.label"],
@@ -403,6 +405,13 @@ export function HostWorkspacePage({
           hostReadyMessage={readinessMessage(current)}
         />
       )}
+      {current === "storage" && (
+        <StoragePage
+          hostId={hostId}
+          hostReady={sectionReady(current) && !/windows/i.test(stringValue(system.os || host?.os, ""))}
+          hostReadyMessage={readinessMessage(current) || t("hostAvailability.storageLinuxOnly")}
+        />
+      )}
       {current === "websites" && (
         <ProductWebsitePage
           hostId={hostId}
@@ -447,6 +456,7 @@ function WorkspaceGroupPage({
         { path: "processes", label: t("core.processes"), description: t("core.processesDescription"), icon: Activity },
         { path: "ports", label: t("core.ports"), description: t("core.portsDescription"), icon: Network },
         { path: "network", label: t("core.network"), description: t("core.networkDescription"), icon: Network },
+        { path: "storage", label: t("nav.storage.label"), description: t("core.storageDescription"), icon: HardDrive },
         { path: "software", label: t("core.software"), description: t("core.softwareDescription"), icon: PackageCheck },
         { path: "cron", label: t("core.cron"), description: t("core.cronDescription"), icon: Clock3 },
       ],

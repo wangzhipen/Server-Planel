@@ -25,6 +25,7 @@ type LinuxCollector struct {
 	// sample is sent far more often.
 	failedServices   []string
 	failedServicesAt time.Time
+	diskHealth       diskHealthProbe
 }
 type cpuTimes struct{ user, system, idle, iowait, total uint64 }
 type netCounters struct{ rx, tx int64 }
@@ -166,6 +167,7 @@ func (c *LinuxCollector) Collect(now time.Time) (monitoring.Sample, error) {
 	s.TCPConnections = countTCPConnections()
 	s.ProcessTop = topProcesses()
 	s.FailedServices = c.failedSystemdServices(now)
+	s.DiskHealth = c.diskHealth.get(now)
 	s.Node = nodeCounters(mem, s.Disk)
 	c.at = now
 	return s, nil

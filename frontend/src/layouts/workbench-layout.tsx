@@ -44,6 +44,7 @@ export const workspaceModules: Array<{ section: string; route: RouteKey }> = [
   { section: "cron", route: "cron" },
   { section: "ports", route: "ports" },
   { section: "network", route: "network" },
+  { section: "storage", route: "storage" },
   // Server software, Compose and manifest deployments are tabs of 应用.
   { section: "apps", route: "apps" },
   { section: "docker", route: "docker" },

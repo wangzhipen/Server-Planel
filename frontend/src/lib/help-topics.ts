@@ -22,6 +22,7 @@ const topics: Record<RouteKey, HelpTopic> = {
   processes: { doc: "system", anchor: "processes" },
   ports: { doc: "system", anchor: "ports" },
   network: { doc: "system", anchor: "network" },
+  storage: { doc: "system", anchor: "storage" },
   cron: { doc: "system", anchor: "cron" },
   software: { doc: "system", anchor: "software" },
   monitor: { doc: "monitoring", anchor: "monitor" },

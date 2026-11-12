@@ -69,6 +69,8 @@ func prometheusMetric(metric string) (monitoring.MetricName, bool) {
 		return monitoring.MetricDisk, true
 	case "failed_services":
 		return monitoring.MetricFailedServices, true
+	case "disk_health_problems":
+		return monitoring.MetricDiskHealth, true
 	case "host_up", "agent_offline":
 		return monitoring.MetricHostUp, true
 	default:

@@ -39,6 +39,11 @@ var diagnosisRules = []diagnosisRule{
 		Type:  "资源告警 · 内存不足 / Low memory",
 		Cause: "内存使用率持续超过阈值。可能是某个服务内存泄漏、缓存配置过大、容器没有设置内存上限，严重时系统会触发 OOM 杀进程。",
 		Fixes: []string{"在主机的 进程 页按内存排序，找出占用最多的进程", "运行 dmesg -T | grep -i oom 查看是否已有进程被 OOM 杀掉", "为数据库、Java 等服务设置合理的内存上限，给容器加上 memory limit", "小内存主机可以添加 swap 作为缓冲，长期不足需要升级内存"}}},
+	// Before the disk-space entry: "磁盘健康" would match that one too.
+	{match: regexp.MustCompile(`(?i)disk_health|smart`), diag: Diagnosis{
+		Type:  "磁盘健康 · SMART 预警 / Disk health (SMART)",
+		Cause: "磁盘自己报告了故障前兆：自检未通过、出现坏扇区或待重映射扇区、NVMe 介质错误或寿命用尽。这些通常不会自己好转，磁盘可能在几天到几周内失效。",
+		Fixes: []string{"先确认最近的备份可用，必要时立即做一次整机或数据备份", "在主机的 存储 页查看是哪块盘、哪项指标异常", "运行 smartctl -a /dev/<盘> 查看完整报告，可用 smartctl -t short 做一次短自检", "安排更换磁盘；RAID 中的盘尽快替换并等待重建完成"}}},
 	{match: regexp.MustCompile(`(?i)disk_percent|inode|磁盘|\bdisk\b|no space left`), diag: Diagnosis{
 		Type:  "资源告警 · 磁盘空间不足 / Low disk space",
 		Cause: "磁盘（或 inode）使用率超过阈值。最常见的是日志不断增长、Docker 镜像和容器日志堆积、备份文件留在本机，写满后服务会无法写入并报错。",

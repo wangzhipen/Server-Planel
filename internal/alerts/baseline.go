@@ -10,6 +10,10 @@ import (
 // baselineRules are the rules every host gets once, so a new host is watched
 // for a filling disk (every mount, Windows drives included), memory
 // exhaustion, unusual load and a lost Agent without anyone writing rules first.
+// diskHealthRule fires as soon as a disk's SMART report shows the signs that
+// come before a failure; those do not go away by waiting.
+var diskHealthRule = RuleInput{Name: "磁盘健康（SMART）有问题", Metric: "disk_health_problems", Operator: ">=", Threshold: 1, Severity: "critical", DurationSeconds: 0, RecoveryDurationSeconds: 3600, CooldownSeconds: 86400}
+
 func baselineRules(host hosts.Host) []RuleInput {
 	rules := []RuleInput{
 		{Name: "磁盘使用率超过 85%", Metric: "disk_percent", Operator: ">=", Threshold: 85, Severity: "warning", DurationSeconds: 300, RecoveryDurationSeconds: 300, CooldownSeconds: 3600},
@@ -21,6 +25,7 @@ func baselineRules(host hosts.Host) []RuleInput {
 	}
 	if host.ConnectionMode == "agent" {
 		rules = append(rules, RuleInput{Name: "有服务失败或反复重启", Metric: "failed_services", Operator: ">=", Threshold: 1, Severity: "warning", DurationSeconds: 600, RecoveryDurationSeconds: 300, CooldownSeconds: 21600})
+		rules = append(rules, diskHealthRule)
 		rules = append(rules, RuleInput{Name: "Agent 离线", Metric: "agent_offline", Operator: "<", Threshold: 1, Severity: "critical", DurationSeconds: 180, RecoveryDurationSeconds: 60, CooldownSeconds: 1800})
 	}
 	for index := range rules {
@@ -43,7 +48,19 @@ func (s *Service) seedBaseline(ctx context.Context, host hosts.Host) {
 	done := s.baselineDone[host.ID]
 	s.baselineDone[host.ID] = true
 	s.baselineMu.Unlock()
-	if done || !s.FirstSeen(ctx, host.ID) {
+	if done {
+		return
+	}
+	first := s.FirstSeen(ctx, host.ID)
+	// The disk health rule came later: every host records it, and a host
+	// seeded before it existed gets it now, unless it has one already.
+	diskHealthNew := host.ConnectionMode == "agent" && s.FirstSeen(ctx, host.ID+".disk_health")
+	if !first {
+		if diskHealthNew && !s.hasRule(ctx, host.ID, diskHealthRule.Metric) {
+			input := diskHealthRule
+			input.HostID, input.Enabled = host.ID, true
+			_, _ = s.CreateRule(ctx, hosts.User{ID: "alert-engine", Role: "admin"}, input)
+		}
 		return
 	}
 	if existing, err := s.Store.ListRules(ctx, host.ID); err != nil || len(existing) > 0 {
@@ -57,4 +74,17 @@ func (s *Service) seedBaseline(ctx context.Context, host hosts.Host) {
 type baselineState struct {
 	baselineMu   sync.Mutex
 	baselineDone map[string]bool
+}
+
+func (s *Service) hasRule(ctx context.Context, hostID, metric string) bool {
+	existing, err := s.Store.ListRules(ctx, hostID)
+	if err != nil {
+		return true
+	}
+	for _, rule := range existing {
+		if rule.Metric == metric {
+			return true
+		}
+	}
+	return false
 }

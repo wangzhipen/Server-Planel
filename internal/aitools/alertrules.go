@@ -15,7 +15,7 @@ import (
 // in the panel, not on the host, so the argument is targetHost rather than
 // hostId: a host whose AI access is read-only can still get better alerts.
 
-var metricNames = map[string]string{"cpu_percent": "CPU 使用率", "memory_percent": "内存使用率", "disk_percent": "磁盘使用率", "load_1": "1 分钟负载", "failed_services": "失败或反复重启的服务数", "agent_offline": "Agent 离线", "collection_failed": "采集失败", "tunnel_disconnected": "隧道断开"}
+var metricNames = map[string]string{"cpu_percent": "CPU 使用率", "memory_percent": "内存使用率", "disk_percent": "磁盘使用率", "load_1": "1 分钟负载", "failed_services": "失败或反复重启的服务数", "disk_health_problems": "SMART 报告有问题的磁盘数", "agent_offline": "Agent 离线", "collection_failed": "采集失败", "tunnel_disconnected": "隧道断开"}
 
 func ruleInput(arguments map[string]any) alerts.RuleInput {
 	enabled := true
@@ -57,7 +57,7 @@ func (d *Deps) alertRuleTool() ai.LocalTool {
 			"ruleId":          str("要修改或删除的规则 ID"),
 			"targetHost":      str("规则所属主机的 hostId（create 必填）"),
 			"name":            str("规则名称，例如：web01 CPU 过高"),
-			"metric":          enum("指标", "cpu_percent", "memory_percent", "disk_percent", "load_1", "failed_services", "agent_offline"),
+			"metric":          enum("指标", "cpu_percent", "memory_percent", "disk_percent", "load_1", "failed_services", "disk_health_problems", "agent_offline"),
 			"operator":        enum("比较方式，默认 >", ">", ">=", "<", "<="),
 			"threshold":       map[string]any{"type": "number", "description": "阈值（百分比指标填 0-100）"},
 			"durationSeconds": integer("持续多少秒才触发，默认 300"),

@@ -68,6 +68,7 @@ export const enUS: TranslationTree = {
       label: "Network",
       description: "Interfaces, routes and connections",
     },
+    storage: { label: "Storage", description: "Disks, partitions, mounts and swap" },
     penetration: { label: "Private access", description: "Reach services on a host or its private network through a panel port" },
     websites: { label: "Websites", description: "Websites and Nginx" },
     database: {
@@ -469,6 +470,7 @@ export const enUS: TranslationTree = {
     hostOfflineAgent: "The host is offline. Check the host connection or server network.",
     agentOffline: "The host connection is unavailable. Check its status.",
     directSSHUnavailable: "The direct connection is unavailable. Check the address, port and credentials.",
+    storageLinuxOnly: "Storage management covers Linux hosts; on Windows use Disk Management.",
     dockerMissingWindows: "Docker was not found on this Windows host. Install Docker Desktop (with WSL 2) on Home / Pro, or Docker Engine (Mirantis Container Runtime or the official dockerd zip) on Windows Server; the Agent detects it automatically, then refresh this page to manage containers and Compose.",
     capabilityUnavailable: "The selected host does not provide the “{capability}” capability.",
     permissionDenied: "This host is no longer accessible. The host context was cleared.",
@@ -1855,6 +1857,7 @@ export const enUS: TranslationTree = {
     deleteDatabase: "Delete",
     databaseActionConfirm: "This operation changes host database state and is checked and audited by the panel.",
     networkDescription: "View network interfaces, routes, DNS, ports and connection status.",
+    storageDescription: "Disks and partitions, mounts, growing cloud disks and swap.",
     cronLegacyDescription: "Manage controlled scheduled tasks; the server accepts only safe Cron fields and commands.",
     cronBackendValidation: "The panel validates the task again when it is created.",
     cronOutputDescription: "The current host's real crontab / cron.d output.",

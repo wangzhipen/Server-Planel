@@ -78,3 +78,9 @@ export const DockerPage = lazyPage(() =>
     default: module.DockerPage,
   })),
 );
+
+export const StoragePage = lazyPage(() =>
+  import("@/pages/storage/storage-page").then((module) => ({
+    default: module.StoragePage,
+  })),
+);

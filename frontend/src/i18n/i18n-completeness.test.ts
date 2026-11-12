@@ -3,6 +3,9 @@ import { join, relative } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createTranslator, loadLanguage } from "@/i18n";
 
+// Page dictionaries register themselves when their page loads; load them all.
+import.meta.glob("./pages/*.ts", { eager: true });
+
 beforeAll(() => loadLanguage("en-US"));
 
 function sourceFiles(root: string): string[] {

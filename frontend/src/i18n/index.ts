@@ -18,6 +18,17 @@ export const LANGUAGE_MANIFEST = Object.freeze({
 // the first time it is needed (loadLanguage), which keeps ~85 KB out of it.
 const translations: Partial<Record<Language, TranslationTree>> = { "zh-CN": zhCN };
 
+// A page's own copy (src/i18n/pages/*.ts) loads with the page, not with the
+// first bundle: both languages of one page are small, and the main
+// dictionary would otherwise grow with every module.
+const pageTranslations: Record<Language, Record<string, unknown>> = { "zh-CN": {}, "en-US": {} };
+
+/** Registers a page dictionary under namespace; English must have the same keys as Chinese. */
+export function definePageMessages<T extends object>(namespace: string, zh: T, en: DeepString<T>) {
+  pageTranslations["zh-CN"][namespace] = zh;
+  pageTranslations["en-US"][namespace] = en;
+}
+
 export async function loadLanguage(language: Language) {
   if (language !== "en-US") return;
   const [english] = await Promise.all([translations["en-US"] ? null : import("./en-US"), loadServerMessages()]);
@@ -42,7 +53,7 @@ interface I18nContextValue {
   tx: (zh: string, en: string, values?: Record<string, string | number>) => string;
 }
 
-function readPath(tree: TranslationTree | undefined, key: string): unknown {
+function readPath(tree: object | undefined, key: string): unknown {
   return key.split(".").reduce<unknown>((value, part) => (value && typeof value === "object" ? (value as Record<string, unknown>)[part] : undefined), tree);
 }
 
@@ -52,7 +63,8 @@ function interpolate(value: string, values?: Record<string, string | number>) {
 
 export function createTranslator(language: Language = LANGUAGE_MANIFEST.defaultLanguage) {
   return (key: TranslationKey, values?: Record<string, string | number>) => {
-    const value = readPath(translations[language], key) ?? readPath(translations[LANGUAGE_MANIFEST.defaultLanguage], key) ?? key;
+    const fallback = LANGUAGE_MANIFEST.defaultLanguage;
+    const value = readPath(translations[language], key) ?? readPath(pageTranslations[language], key) ?? readPath(translations[fallback], key) ?? readPath(pageTranslations[fallback], key) ?? key;
     return interpolate(typeof value === "string" ? value : key, values);
   };
 }

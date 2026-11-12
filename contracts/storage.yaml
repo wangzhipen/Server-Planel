@@ -1,0 +1,94 @@
+version: v8
+name: storage
+routes:
+  - name: storage.overview
+    method: GET
+    path: /api/v8/hosts/{hostId}/storage
+    response: V8StorageOverview
+    permission: admin
+  - name: storage.mount
+    method: POST
+    path: /api/v8/hosts/{hostId}/storage/mount
+    request: V8StorageMount
+    response: V8StorageResult
+    permission: admin
+  - name: storage.unmount
+    method: POST
+    path: /api/v8/hosts/{hostId}/storage/unmount
+    request: V8StorageUnmount
+    response: V8StorageResult
+    permission: admin
+  - name: storage.format
+    method: POST
+    path: /api/v8/hosts/{hostId}/storage/format
+    request: V8StorageFormat
+    response: V8StorageResult
+    permission: admin
+  - name: storage.grow
+    method: POST
+    path: /api/v8/hosts/{hostId}/storage/grow
+    request: V8StorageGrow
+    response: V8StorageResult
+    permission: admin
+  - name: storage.swap.create
+    method: POST
+    path: /api/v8/hosts/{hostId}/storage/swap
+    request: V8StorageSwap
+    response: V8StorageResult
+    permission: admin
+  - name: storage.swap.resize
+    method: PUT
+    path: /api/v8/hosts/{hostId}/storage/swap
+    request: V8StorageSwap
+    response: V8StorageResult
+    permission: admin
+  - name: storage.swap.remove
+    method: POST
+    path: /api/v8/hosts/{hostId}/storage/swap/remove
+    request: V8StorageSwap
+    response: V8StorageResult
+    permission: admin
+  - name: storage.swappiness
+    method: PUT
+    path: /api/v8/hosts/{hostId}/storage/swappiness
+    request: V8StorageSwappiness
+    response: V8StorageResult
+    permission: admin
+schema:
+  V8StorageOverview:
+    fields:
+      success: boolean
+      storage: object
+  V8StorageResult:
+    fields:
+      success: boolean
+      result: object
+  V8StorageMount:
+    fields:
+      device: string
+      mountpoint: string
+      options: string?
+      persist: boolean?
+  V8StorageUnmount:
+    fields:
+      mountpoint: string
+      removeFstab: boolean?
+  V8StorageFormat:
+    fields:
+      device: string
+      fstype: string
+      label: string?
+      confirm: string
+      mountpoint: string?
+      persist: boolean?
+  V8StorageGrow:
+    fields:
+      mountpoint: string
+  V8StorageSwap:
+    fields:
+      path: string?
+      sizeMB: integer?
+      deleteFile: boolean?
+  V8StorageSwappiness:
+    fields:
+      value: integer

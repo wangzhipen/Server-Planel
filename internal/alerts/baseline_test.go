@@ -29,7 +29,7 @@ func TestBaselineRulesSeedOnceAndFireOnAWindowsDrive(t *testing.T) {
 	})
 	service.evaluateAll(context.Background(), collector)
 	rules, err := service.Store.ListRules(context.Background(), "win")
-	if err != nil || len(rules) != 6 {
+	if err != nil || len(rules) != 7 {
 		t.Fatalf("baseline rules = %d, %v", len(rules), err)
 	}
 	// Load has no fixed line that suits every core count: each host is
@@ -73,5 +73,72 @@ func TestBaselineAgentRuleTreatsZeroAsOffline(t *testing.T) {
 func TestUnusualRuleNeverFiresOnARawSample(t *testing.T) {
 	if compare(OperatorUnusual, 50, 3) {
 		t.Fatal("unusual compared as a plain threshold")
+	}
+}
+
+// A host seeded before the disk health rule existed gets it once; deleting
+// it afterwards sticks, and a host with its own such rule is left alone.
+func TestDiskHealthRuleIsAddedOnceToOlderHosts(t *testing.T) {
+	repository := hosts.NewMemoryRepository(
+		hosts.Host{ID: "old", Name: "Old", Address: "192.0.2.21", OS: "linux", ConnectionMode: "agent", Enabled: true},
+		hosts.Host{ID: "own", Name: "Own", Address: "192.0.2.22", OS: "linux", ConnectionMode: "agent", Enabled: true},
+	)
+	migrations, err := migration.Open(filepath.Join(t.TempDir(), "alerts.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer migrations.Close()
+	service := NewService(hosts.NewAccessResolver(repository, nil), NewSQLiteRepository(migrations.Database()))
+	// Both hosts were seen by an older panel.
+	seen := map[string]bool{"old": true, "own": true}
+	service.FirstSeen = func(_ context.Context, key string) bool {
+		first := !seen[key]
+		seen[key] = true
+		return first
+	}
+	ctx := context.Background()
+	admin := hosts.User{ID: "a", Role: "admin"}
+	if _, err := service.CreateRule(ctx, admin, RuleInput{HostID: "own", Name: "我的 SMART", Metric: "disk_health_problems", Operator: ">=", Threshold: 2, Severity: "warning", Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	collector := collectorFunc(func(context.Context, hosts.User, string) (monitoring.Sample, error) {
+		return monitoring.Sample{ConnectionStatus: "online"}, nil
+	})
+	service.evaluateAll(ctx, collector)
+	count := func(hostID string) int {
+		rules, _ := service.Store.ListRules(ctx, hostID)
+		n := 0
+		for _, rule := range rules {
+			if rule.Metric == "disk_health_problems" {
+				n++
+			}
+		}
+		return n
+	}
+	if count("old") != 1 || count("own") != 1 {
+		t.Fatalf("disk health rules old=%d own=%d", count("old"), count("own"))
+	}
+	rules, _ := service.Store.ListRules(ctx, "old")
+	for _, rule := range rules {
+		_ = service.Store.DeleteRule(ctx, rule.ID)
+	}
+	service.baselineDone = nil
+	service.evaluateAll(ctx, collector)
+	if count("old") != 0 {
+		t.Fatal("deleted disk health rule came back")
+	}
+}
+
+func TestDiskHealthAlertsPerFailingDisk(t *testing.T) {
+	sample := monitoring.Sample{DiskHealth: []monitoring.DiskHealth{{Device: "/dev/sda", Passed: true}, {Device: "/dev/sdb", Passed: true, Pending: 8}}}
+	values := metricValues("disk_health_problems", sample)
+	if values["/dev/sda"] != 0 || values["/dev/sdb"] != 1 || len(values) != 2 {
+		t.Fatalf("values = %v", values)
+	}
+	if !compare(diskHealthRule.Operator, values["/dev/sdb"], diskHealthRule.Threshold) || compare(diskHealthRule.Operator, values["/dev/sda"], diskHealthRule.Threshold) {
+		t.Fatal("rule does not separate the failing disk")
+	}
+	if err := validateRule(RuleInput{HostID: "h", Name: diskHealthRule.Name, Metric: diskHealthRule.Metric, Operator: diskHealthRule.Operator, Threshold: 1, Severity: diskHealthRule.Severity}); err != nil {
+		t.Fatal(err)
 	}
 }
