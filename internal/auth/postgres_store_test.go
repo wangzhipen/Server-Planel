@@ -14,6 +14,7 @@ import (
 type postgresBoolFixture struct {
 	salt, hash string
 	consumed   bool
+	expired    bool
 }
 
 var (
@@ -41,9 +42,12 @@ func (c *postgresBoolConn) QueryContext(_ context.Context, query string, _ []dri
 		if !strings.Contains(query, "password_reset_expires_at > CURRENT_TIMESTAMP") {
 			return nil, errors.New("recovery validity must be calculated by PostgreSQL")
 		}
+		if !strings.Contains(query, "expires_at <= CURRENT_TIMESTAMP") {
+			return nil, errors.New("account expiry must be checked by PostgreSQL")
+		}
 		return &postgresBoolRows{
-			columns: []string{"id", "username", "role", "password_salt", "password_hash", "enabled", "status", "password_reset_required", "reset_valid"},
-			values:  []driver.Value{"admin-id", "recovery-admin", "admin", c.state.salt, c.state.hash, true, "active", true, !c.state.consumed},
+			columns: []string{"id", "username", "role", "password_salt", "password_hash", "enabled", "status", "password_reset_required", "reset_valid", "expired"},
+			values:  []driver.Value{"admin-id", "recovery-admin", "admin", c.state.salt, c.state.hash, true, "active", true, !c.state.consumed, c.state.expired},
 		}, nil
 	}
 	if strings.Contains(query, "SELECT id,username,role,enabled") {
@@ -97,5 +101,22 @@ func TestPostgresRecoveryUsesBooleanFieldsAndConsumesTemporaryCredential(t *test
 	}
 	if user, err := store.User(ctx, "admin-id"); err != nil || !user.Enabled {
 		t.Fatalf("PostgreSQL boolean enabled scan failed: user=%+v err=%v", user, err)
+	}
+}
+
+func TestPostgresExpiredTemporaryAccountCannotSignIn(t *testing.T) {
+	registerPostgresBoolFixture.Do(func() { sql.Register("panel-auth-postgres-bool-fixture", postgresBoolDriver{}) })
+	salt, hash, err := hashPassword("temporary")
+	if err != nil {
+		t.Fatal(err)
+	}
+	postgresBoolFixtureState = &postgresBoolFixture{salt: salt, hash: hash, expired: true}
+	db, err := sql.Open("panel-auth-postgres-bool-fixture", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := NewPostgresStore(db).Authenticate(context.Background(), "recovery-admin", "temporary"); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("expired account signed in: %v", err)
 	}
 }

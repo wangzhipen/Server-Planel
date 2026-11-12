@@ -64,6 +64,9 @@ type LoginEvent struct {
 // UserProfileUpdate carries optional admin edits; nil means unchanged.
 type UserProfileUpdate struct {
 	DisplayName, Email, Note *string
+	// ExpiresAt makes a temporary account: RFC 3339, or empty to clear.
+	// Only administrators set it, and never on an administrator.
+	ExpiresAt *string
 }
 
 type accountFlags struct {
@@ -91,6 +94,7 @@ type accountStore interface {
 	setMustChangePassword(ctx context.Context, id string, value bool) error
 	setPasswordChecked(ctx context.Context, id, password string, mustChange bool) error
 	updateProfile(ctx context.Context, id string, update UserProfileUpdate) error
+	expireUsers(ctx context.Context) ([]string, error)
 	setTOTP(ctx context.Context, id, sealed string, enabled bool) error
 	createSessionWithMeta(ctx context.Context, session Session, clientIP, userAgent string) error
 	listSessions(ctx context.Context, userID string) ([]sessionRow, error)
@@ -463,6 +467,27 @@ func (s *Service) UpdateProfile(ctx context.Context, userID string, update UserP
 	if update.Note, err = cleanProfileField(update.Note, 500, false); err != nil {
 		return err
 	}
+	if update.ExpiresAt != nil {
+		value := strings.TrimSpace(*update.ExpiresAt)
+		if value != "" {
+			at, parseErr := time.Parse(time.RFC3339, value)
+			if parseErr != nil {
+				return fmt.Errorf("%w: expiry must be a date and time", ErrInvalidUserInput)
+			}
+			if !at.After(time.Now()) {
+				return fmt.Errorf("%w: expiry must be in the future", ErrInvalidUserInput)
+			}
+			flags, flagsErr := accounts.accountFlags(ctx, userID)
+			if flagsErr != nil {
+				return ErrUserNotFound
+			}
+			if flags.Role == "admin" {
+				return fmt.Errorf("%w: administrators cannot be temporary", ErrInvalidUserInput)
+			}
+			value = at.UTC().Format(time.RFC3339)
+		}
+		update.ExpiresAt = &value
+	}
 	return accounts.updateProfile(ctx, userID, update)
 }
 
@@ -782,4 +807,14 @@ func (s *Service) SignInApproved(ctx context.Context, userID, clientAddress, use
 	}
 	session, err := s.issueSession(ctx, user, policy, clientAddress, userAgent)
 	return session, user, err
+}
+
+// ExpireTemporaryUsers disables temporary accounts past their expiry and
+// ends their sessions; it returns the user names it disabled.
+func (s *Service) ExpireTemporaryUsers(ctx context.Context) ([]string, error) {
+	accounts, err := s.accounts()
+	if err != nil {
+		return nil, err
+	}
+	return accounts.expireUsers(ctx)
 }

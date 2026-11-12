@@ -56,6 +56,8 @@ export interface ManagedUser {
   mfaEnabled: boolean;
   mustChangePassword: boolean;
   lockedUntil?: string;
+  /** When a temporary account stops working (RFC 3339). */
+  expiresAt?: string;
   hostCount: number;
   groupIds: string[];
   sessionCount: number;
@@ -126,7 +128,7 @@ export const userAdminApi = {
     v8Api.call<{ success: boolean; user: ManagedUser }>("POST", "/api/v8/users", payload),
   update: (userId: string, payload: { role?: Role; status?: string }) =>
     v8Api.call<{ success: boolean }>("PUT", `/api/v8/users/${id(userId)}`, payload),
-  profile: (userId: string, payload: { displayName?: string; email?: string; note?: string }) =>
+  profile: (userId: string, payload: { displayName?: string; email?: string; note?: string; expiresAt?: string }) =>
     v8Api.call<{ success: boolean }>("PUT", `/api/v8/users/${id(userId)}/profile`, payload),
   resetPassword: (userId: string, password: string, mustChangePassword: boolean) =>
     v8Api.call<{ success: boolean }>("PUT", `/api/v8/users/${id(userId)}/password`, { password, mustChangePassword }),

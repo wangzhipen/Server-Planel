@@ -34,15 +34,15 @@ func (s *postgresStore) PurgeExpiredSessions(ctx context.Context) (int64, error)
 func (s *postgresStore) Authenticate(ctx context.Context, username, password string) (User, error) {
 	var user User
 	var salt, hash, status string
-	var enabled, resetRequired, resetValid bool
-	err := s.database.QueryRowContext(ctx, `SELECT id,username,role,password_salt,password_hash,enabled,status,password_reset_required,COALESCE(password_reset_expires_at > CURRENT_TIMESTAMP,false) FROM users WHERE LOWER(username)=LOWER($1) AND deleted_at IS NULL`, username).Scan(&user.ID, &user.Username, &user.Role, &salt, &hash, &enabled, &status, &resetRequired, &resetValid)
+	var enabled, resetRequired, resetValid, expired bool
+	err := s.database.QueryRowContext(ctx, `SELECT id,username,role,password_salt,password_hash,enabled,status,password_reset_required,COALESCE(password_reset_expires_at > CURRENT_TIMESTAMP,false),COALESCE(expires_at <= CURRENT_TIMESTAMP,false) FROM users WHERE LOWER(username)=LOWER($1) AND deleted_at IS NULL`, username).Scan(&user.ID, &user.Username, &user.Role, &salt, &hash, &enabled, &status, &resetRequired, &resetValid, &expired)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, ErrUnauthorized
 	}
 	if err != nil {
 		return User{}, err
 	}
-	if !enabled || status != "active" {
+	if !enabled || status != "active" || expired {
 		return User{}, ErrUnauthorized
 	}
 	if resetRequired && !resetValid {
@@ -126,7 +126,8 @@ func (s *postgresStore) listUsers(ctx context.Context) ([]ManagedUser, error) {
  u.display_name,u.email,u.note,u.totp_enabled,u.must_change_password,CASE WHEN u.locked_until > CURRENT_TIMESTAMP THEN u.locked_until::text ELSE '' END,
  (SELECT COUNT(*) FROM user_host_permissions p WHERE p.user_id=u.id),
  COALESCE((SELECT string_agg(g.group_id, ',' ORDER BY g.created_at) FROM user_host_group_permissions g WHERE g.user_id=u.id),''),
- (SELECT COUNT(*) FROM sessions x WHERE x.user_id=u.id AND x.expires_at > CURRENT_TIMESTAMP)
+ (SELECT COUNT(*) FROM sessions x WHERE x.user_id=u.id AND x.expires_at > CURRENT_TIMESTAMP),
+ u.expires_at
  FROM users u WHERE u.deleted_at IS NULL ORDER BY u.created_at`)
 	if err != nil {
 		return nil, err
@@ -136,8 +137,12 @@ func (s *postgresStore) listUsers(ctx context.Context) ([]ManagedUser, error) {
 	for rows.Next() {
 		var user ManagedUser
 		var groups string
-		if err := rows.Scan(&user.ID, &user.Username, &user.Role, &user.Status, &user.LastLoginAt, &user.CreatedAt, &user.DisplayName, &user.Email, &user.Note, &user.MFAEnabled, &user.MustChangePassword, &user.LockedUntil, &user.HostCount, &groups, &user.SessionCount); err != nil {
+		var expires sql.NullTime
+		if err := rows.Scan(&user.ID, &user.Username, &user.Role, &user.Status, &user.LastLoginAt, &user.CreatedAt, &user.DisplayName, &user.Email, &user.Note, &user.MFAEnabled, &user.MustChangePassword, &user.LockedUntil, &user.HostCount, &groups, &user.SessionCount, &expires); err != nil {
 			return nil, err
+		}
+		if expires.Valid {
+			user.ExpiresAt = expires.Time.UTC().Format(time.RFC3339)
 		}
 		user.GroupIDs = []string{}
 		if groups != "" {
@@ -212,7 +217,7 @@ func (s *postgresStore) updateUser(ctx context.Context, id, role, status string)
 			return ManagedUser{}, ErrLastAdmin
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE users SET role=$1,status=$2,enabled=$3,updated_at=$4 WHERE id=$5 AND deleted_at IS NULL`, newRole, newStatus, newStatus == "active", time.Now().UTC(), id); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET role=$1,status=$2,enabled=$3,updated_at=$4,expires_at=CASE WHEN $1='admin' THEN NULL ELSE expires_at END WHERE id=$5 AND deleted_at IS NULL`, newRole, newStatus, newStatus == "active", time.Now().UTC(), id); err != nil {
 		return ManagedUser{}, err
 	}
 	if err := tx.Commit(); err != nil {

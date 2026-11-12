@@ -266,3 +266,33 @@ func parseStamp(value sql.NullString) time.Time {
 	}
 	return time.Time{}
 }
+
+// expireUsers disables temporary accounts whose time has come and signs
+// them out; administrators are never temporary.
+func (s *postgresStore) expireUsers(ctx context.Context) ([]string, error) {
+	rows, err := s.database.QueryContext(ctx, `UPDATE users SET status='disabled',enabled=false,updated_at=$1 WHERE expires_at IS NOT NULL AND expires_at <= $1 AND status='active' AND role<>'admin' AND deleted_at IS NULL RETURNING id,username`, time.Now().UTC())
+	if err != nil {
+		return nil, err
+	}
+	expired := []string{}
+	ids := []string{}
+	for rows.Next() {
+		var id, username string
+		if err := rows.Scan(&id, &username); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		ids = append(ids, id)
+		expired = append(expired, username)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		if _, err := s.database.ExecContext(ctx, `DELETE FROM sessions WHERE user_id=$1`, id); err != nil {
+			return expired, err
+		}
+	}
+	return expired, nil
+}

@@ -15,6 +15,7 @@ import { useToast } from "@/components/ui/toast";
 import { useI18n } from "@/i18n";
 import { formatTimestamp } from "@/lib/formatters";
 import { SessionsTable } from "@/pages/account-settings";
+import { ExpiryBadge, TemporaryAccount } from "@/pages/user-expiry";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
@@ -244,6 +245,7 @@ export function UserManagementPage() {
                         <div className="flex flex-wrap gap-1">
                           <Badge variant={user.status === "active" ? "success" : "secondary"}>{user.status === "active" ? tx("正常", "Active") : tx("已禁用", "Disabled")}</Badge>
                           {isLocked(user) && <Badge variant="danger"><Lock className="mr-1 h-3 w-3" />{tx("锁定中", "Locked")}</Badge>}
+                          <ExpiryBadge user={user} />
                           {user.mustChangePassword && <Badge variant="warning">{tx("需改密码", "Must change")}</Badge>}
                           {user.mfaEnabled ? <Badge variant="outline"><ShieldCheck className="mr-1 h-3 w-3" />2FA</Badge> : null}
                         </div>
@@ -450,6 +452,7 @@ function UserDetail({ user, self, groups, roleLabel, onChanged, onClosed }: { us
             <label className="space-y-1 text-sm sm:col-span-2"><span className="text-muted-foreground">{tx("备注（仅管理员可见）", "Note (admins only)")}</span><Input className={`w-auto ${field}`} maxLength={500} value={profile.note} onChange={(e) => setProfile((v) => ({ ...v, note: e.target.value }))} /></label>
             <div className="sm:col-span-2"><Button type="submit" disabled={busy}>{tx("保存资料", "Save profile")}</Button></div>
           </form>
+          <TemporaryAccount user={user} busy={busy} run={run} />
 
           <div className="space-y-2 rounded-lg border p-4">
             <p className="flex items-center gap-2 font-medium"><KeyRound className="h-4 w-4" />{tx("重置密码", "Reset password")}</p>

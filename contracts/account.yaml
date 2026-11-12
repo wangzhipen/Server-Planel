@@ -216,6 +216,7 @@ schema:
       displayName: string?
       email: string?
       note: string?
+      expiresAt: string?
   V8LoginHistory:
     fields:
       success: boolean

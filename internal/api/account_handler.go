@@ -128,6 +128,7 @@ type profileInput struct {
 	DisplayName *string `json:"displayName"`
 	Email       *string `json:"email"`
 	Note        *string `json:"note"`
+	ExpiresAt   *string `json:"expiresAt"`
 }
 
 func (h *AccountHandler) UpdateProfile(c *gin.Context) {
@@ -302,7 +303,7 @@ func (h *AccountHandler) AdminProfile(c *gin.Context) {
 		return
 	}
 	userID := c.Param("userId")
-	if err := h.auth.UpdateProfile(c.Request.Context(), userID, auth.UserProfileUpdate{DisplayName: input.DisplayName, Email: input.Email, Note: input.Note}); err != nil {
+	if err := h.auth.UpdateProfile(c.Request.Context(), userID, auth.UserProfileUpdate{DisplayName: input.DisplayName, Email: input.Email, Note: input.Note, ExpiresAt: input.ExpiresAt}); err != nil {
 		writeAccountError(c, err)
 		return
 	}

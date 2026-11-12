@@ -42,6 +42,8 @@ type ManagedUser struct {
 	HostCount          int      `json:"hostCount"`
 	GroupIDs           []string `json:"groupIds"`
 	SessionCount       int      `json:"sessionCount"`
+	// ExpiresAt is when a temporary account stops working (RFC 3339).
+	ExpiresAt string `json:"expiresAt,omitempty"`
 }
 
 // userManager is implemented by the durable store. The in-memory store used by

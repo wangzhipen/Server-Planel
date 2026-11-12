@@ -850,6 +850,13 @@ func NewServer(services Services) *Server {
 			go runTrashPurge(services.Files, services.Hosts)
 		}
 	}
+	if services.Auth != nil && services.Database != nil {
+		var recorder audit.Recorder
+		if services.Audit != nil {
+			recorder = services.Audit
+		}
+		go runUserExpiry(services.Auth, recorder)
+	}
 	if services.HostExec != nil && services.DockerOps == nil {
 		services.DockerOps = newDockerOps(services)
 	}
