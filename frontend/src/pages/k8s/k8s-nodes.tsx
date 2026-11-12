@@ -13,6 +13,7 @@ import { useK8sClusters } from "./k8s-data";
 import { TaskView } from "./k8s-storage-ops";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select } from "@/components/ui/select";
+import { Radio } from "@/components/ui/radio-group";
 
 const input = "h-9 w-full rounded-md border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring";
 
@@ -118,8 +119,8 @@ export function ClusterNodes({ cluster }: { cluster: K8sCluster }) {
             </Select>
             {data.ha && (
               <div className="flex gap-3 text-xs" role="radiogroup" aria-label={localize("节点角色", "Node role")}>
-                <label className="flex items-center gap-1"><input type="radio" name="k8s-join-role" checked={role === ""} onChange={() => setRole("")} />{localize("工作节点", "Worker")}</label>
-                <label className="flex items-center gap-1"><input type="radio" name="k8s-join-role" checked={role === "server"} onChange={() => setRole("server")} />{localize("控制节点（etcd）", "Server (etcd)")}</label>
+                <label className="flex items-center gap-1"><Radio name="k8s-join-role" checked={role === ""} onChange={() => setRole("")} />{localize("工作节点", "Worker")}</label>
+                <label className="flex items-center gap-1"><Radio name="k8s-join-role" checked={role === "server"} onChange={() => setRole("server")} />{localize("控制节点（etcd）", "Server (etcd)")}</label>
                 <span className="text-muted-foreground">{localize("经虚拟 IP {vip} 加入", "Joins through the virtual IP {vip}", { vip: data.vip || "?" })}</span>
               </div>
             )}

@@ -20,13 +20,16 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const src = join(root, "src");
 const baselinePath = join(root, "scripts", "ui-lint-baseline.json");
 
+const hexFiles = new Set(["lib/preferences.ts", "lib/terminal-prefs.ts", "lib/os-brands.ts", "lib/color-values.ts"]);
+
 const rules = {
   "native-control": { test: (file) => !file.startsWith("components/ui/"), pattern: /<(select|input|button)[\s>/]/g },
   "font-size": { pattern: /\btext-\[\d+(\.\d+)?(px|rem|em)\]/g },
-  // Colours are literal in two places only: the terminal's palettes (xterm.js
-  // paints on a canvas and takes hex values, not CSS variables) and colours
-  // that are data, such as a tag's colour.
-  "hex-color": { test: (file) => !["lib/terminal-prefs.ts", "lib/color-values.ts"].includes(file), pattern: /["'`(\s:,]#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3})(?![0-9a-zA-Z_-])/g },
+  // Colours are literal in these files only: the colour themes (they make the
+  // CSS variables), the terminal's palettes (xterm.js paints on a canvas and
+  // takes hex values), operating systems' brand colours, and colours that are
+  // data or leave the app (a tag's colour, exported images and reports).
+  "hex-color": { test: (file) => !hexFiles.has(file), pattern: /["'`(\s:,]#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3})(?![0-9a-zA-Z_-])/g },
   // Only the browser dialog: useConfirm() also hands back a function named confirm.
   "window-confirm": { pattern: /\b(?:window|globalThis)\.confirm\(/g },
 };

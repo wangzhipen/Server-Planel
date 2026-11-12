@@ -14,6 +14,7 @@ import { TaskView } from "./k8s-storage-ops";
 import { guessHost } from "./k8s-upgrade";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { Radio } from "@/components/ui/radio-group";
 
 const input = "h-8 w-full rounded-md border bg-background px-2 text-xs outline-none focus:ring-2 focus:ring-ring";
 
@@ -260,7 +261,7 @@ export function ClusterTuning({ cluster }: { cluster: K8sCluster }) {
           <div className="space-y-1.5" role="radiogroup" aria-label={localize("调优方案", "Profile")}>
             {data.profiles.map((item) => (
               <label key={item.name} className={cn("flex cursor-pointer items-start gap-2 rounded-md border px-3 py-2", profile === item.name && "border-primary bg-primary/5")}>
-                <input type="radio" name="k8s-tuning" className="mt-0.5" checked={profile === item.name} onChange={() => setProfile(item.name)} />
+                <Radio name="k8s-tuning" className="mt-0.5" checked={profile === item.name} onChange={() => setProfile(item.name)} />
                 <span><span className="font-medium">{words(profileText[item.name]?.title, item.name)}</span><span className="block text-muted-foreground">{words(profileText[item.name]?.note)}</span></span>
               </label>
             ))}

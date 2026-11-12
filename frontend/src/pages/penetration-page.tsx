@@ -17,6 +17,7 @@ import { panelOrigin } from "@/lib/desktop";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
+import { useConfirm } from "@/components/confirm-dialog";
 
 type JsonRecord = Record<string, unknown>;
 type Tx = (zh: string, en: string, values?: Record<string, string | number>) => string;
@@ -123,6 +124,7 @@ function TestOutcome({ result, tx }: { result: TestResult; tx: Tx }) {
 function MappingCard({ mapping, address, isAdmin, onChanged }: { mapping: Mapping; address: string; isAdmin: boolean; onChanged: () => void }) {
   const { t, tx } = useI18n();
   const { toast } = useToast();
+  const [confirm, confirmDialog] = useConfirm();
   const [busy, setBusy] = useState("");
   const [result, setResult] = useState<TestResult | null>(null);
   const [guide, setGuide] = useState(false);
@@ -139,6 +141,7 @@ function MappingCard({ mapping, address, isAdmin, onChanged }: { mapping: Mappin
   });
   return (
     <Card data-mapping-id={mapping.id}>
+      {confirmDialog}
       <CardContent className="space-y-3 p-4">
         <div className="flex flex-wrap items-center gap-2">
           <span className={cn("h-2.5 w-2.5 rounded-full", state === "on" ? "bg-success" : state === "error" ? "bg-destructive" : "bg-muted-foreground/40")} />
@@ -171,7 +174,7 @@ function MappingCard({ mapping, address, isAdmin, onChanged }: { mapping: Mappin
           {isAdmin ? <>
             <Button size="sm" variant="outline" loading={busy === "test"} onClick={() => void test()}><Zap className="h-4 w-4" />{tx("检测是否可用", "Check it works")}</Button>
             <Button size="sm" variant="outline" loading={busy === "toggle"} onClick={() => void run("toggle", () => v8Api.updatePortMapping(mapping.id, { enabled: !mapping.enabled }))}>{mapping.enabled ? tx("停用", "Disable") : tx("启用", "Enable")}</Button>
-            <Button size="sm" variant="outline" className="ml-auto text-destructive" loading={busy === "delete"} onClick={() => { if (window.confirm(tx("删除映射 {n}？正在进行的连接会被断开。", "Delete mapping {n}? Open connections will be closed.", { n: mapping.name }))) void run("delete", () => v8Api.deletePortMapping(mapping.id)); }}><Trash2 className="h-4 w-4" />{tx("删除", "Delete")}</Button>
+            <Button size="sm" variant="outline" className="ml-auto text-destructive" loading={busy === "delete"} onClick={() => void confirm(tx("映射 {n} 会被删除，正在进行的连接会被断开。", "The mapping {n} is deleted and open connections are closed.", { n: mapping.name }), { title: tx("删除映射？", "Delete the mapping?"), confirmLabel: tx("删除", "Delete"), destructive: true }).then((yes) => { if (yes) void run("delete", () => v8Api.deletePortMapping(mapping.id)); })}><Trash2 className="h-4 w-4" />{tx("删除", "Delete")}</Button>
           </> : null}
         </div>
       </CardContent>

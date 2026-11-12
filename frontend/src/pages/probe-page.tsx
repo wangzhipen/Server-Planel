@@ -23,7 +23,7 @@ import { ChinaQuality } from "./probe-china";
 import { LoadFailed } from "@/components/load-failed";
 import { SLAReportView } from "./probe-api";
 import { BatchAdd, MaintenanceEditor, NodeStatsTable, StatusPages, windowText, type NodeStat, type Window } from "./probe-extras";
-import { seriesColor } from "@/lib/chart-colors";
+import { seriesColor, toneColor } from "@/lib/chart-colors";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
@@ -220,7 +220,7 @@ export function LatencyChart({ series, names }: { series: Record<string, Array<{
         {[0, 0.5, 1].map((f) => <g key={f}><line x1={pad} x2={width - 8} y1={y(vmax * f)} y2={y(vmax * f)} stroke="currentColor" className="text-border" strokeDasharray="3 3" /><text x={pad - 4} y={y(vmax * f) + 4} textAnchor="end" className="fill-muted-foreground text-micro">{fmtMs(vmax * f)}</text></g>)}
         {keys.map((key, index) => {
           const line = series[key].filter((p) => p.ok).map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join(" ");
-          return <g key={key}><path d={line} fill="none" stroke={seriesColor(index)} strokeWidth={1.5} />{series[key].filter((p) => !p.ok).map((p, i) => <line key={i} x1={x(p.t)} x2={x(p.t)} y1={y(vmax)} y2={y(0)} stroke="var(--destructive, #ef4444)" strokeOpacity={0.35} />)}</g>;
+          return <g key={key}><path d={line} fill="none" stroke={seriesColor(index)} strokeWidth={1.5} />{series[key].filter((p) => !p.ok).map((p, i) => <line key={i} x1={x(p.t)} x2={x(p.t)} y1={y(vmax)} y2={y(0)} stroke={toneColor.danger} strokeOpacity={0.35} />)}</g>;
         })}
         <text x={pad} y={height - 4} className="fill-muted-foreground text-micro">{new Date(t0).toLocaleString(uiLocale())}</text>
         <text x={width - 8} y={height - 4} textAnchor="end" className="fill-muted-foreground text-micro">{new Date(t1).toLocaleString(uiLocale())}</text>

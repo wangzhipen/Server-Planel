@@ -10,6 +10,7 @@ import { formatTimestamp } from "@/lib/formatters";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { Select } from "@/components/ui/select";
+import { paperColors } from "@/lib/color-values";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -43,7 +44,7 @@ export function ReportPanel({ hostLabel, severityLabel, categoryLabel, stateLabe
     if (!data) return;
     const rows = (cells: string[][]) => cells.map((row) => `<tr>${row.map((cell) => `<td>${escapeHtml(cell)}</td>`).join("")}</tr>`).join("");
     const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>${escapeHtml(tx("安全报告", "Security report"))}</title>
-<style>body{font:14px/1.6 system-ui,-apple-system,"Microsoft YaHei",sans-serif;max-width:860px;margin:32px auto;padding:0 16px;color:#222}h1{font-size:22px}h2{font-size:16px;margin-top:28px;border-bottom:1px solid #ddd;padding-bottom:4px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ddd;padding:6px 8px;text-align:left;vertical-align:top}th{background:#f5f5f5}.big{font-size:32px;font-weight:600}.muted{color:#777}</style></head><body>
+<style>body{font:14px/1.6 system-ui,-apple-system,"Microsoft YaHei",sans-serif;max-width:860px;margin:32px auto;padding:0 16px;color:${paperColors.text}}h1{font-size:22px}h2{font-size:16px;margin-top:28px;border-bottom:1px solid ${paperColors.rule};padding-bottom:4px}table{border-collapse:collapse;width:100%}td,th{border:1px solid ${paperColors.rule};padding:6px 8px;text-align:left;vertical-align:top}th{background:${paperColors.shade}}.big{font-size:32px;font-weight:600}.muted{color:${paperColors.muted}}</style></head><body>
 <h1>${escapeHtml(tx("安全中心报告", "Security Center report"))}</h1>
 <p class="muted">${escapeHtml(`${formatTimestamp(data.from)} — ${formatTimestamp(data.to)}`)}</p>
 <p><span class="big">${data.score}</span> / 100 ${escapeHtml(tx("（以最弱的主机为主）", "(weighted to the weakest host)"))}</p>

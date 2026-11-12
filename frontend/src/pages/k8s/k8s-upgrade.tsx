@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 import type { K8sCluster } from "./k8s-format";
 import { TaskView } from "./k8s-storage-ops";
 import { Select } from "@/components/ui/select";
+import { Radio } from "@/components/ui/radio-group";
 
 const input = "h-8 w-full rounded-md border bg-background px-2 text-xs outline-none focus:ring-2 focus:ring-ring";
 
@@ -114,7 +115,7 @@ export function ClusterUpgrade({ cluster }: { cluster: K8sCluster }) {
             <div className="space-y-1.5" role="radiogroup" aria-label={localize("目标版本", "Target version")}>
               {data.channels.map((channel) => (
                 <label key={channel.name} className={cn("flex items-center gap-2 rounded-md border px-3 py-2 text-xs", channel.allowed ? "cursor-pointer" : "opacity-60", target === channel.version && channel.allowed && "border-primary bg-primary/5")}>
-                  <input type="radio" name="k3s-version" disabled={!channel.allowed} checked={target === channel.version && channel.allowed} onChange={() => setVersion(channel.version)} />
+                  <Radio name="k3s-version" disabled={!channel.allowed} checked={target === channel.version && channel.allowed} onChange={() => setVersion(channel.version)} />
                   <span className="font-mono">{channel.version}</span>
                   <Badge variant="outline">{channelLabel(channel.name, data.current)}</Badge>
                   {!channel.allowed && <span className="ml-auto text-muted-foreground">{channel.reason}</span>}

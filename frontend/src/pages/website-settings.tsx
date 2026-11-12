@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { Radio } from "@/components/ui/radio-group";
 
 type Redirect = { target: string; code: number; keepPath: boolean };
 type UpstreamServer = { address: string; weight?: number; backup?: boolean };
@@ -150,8 +151,8 @@ export function SiteSettingsDialog({ hostId, domain, open, onOpenChange, onSaved
                 <div className={cn("space-y-3", !redirectOn && "pointer-events-none opacity-50")}>
                   <label className="block space-y-1"><span className="text-xs text-muted-foreground">{tx("目标地址", "Target")}</span><Input value={redirect.target} onChange={(event) => setRedirect({ ...redirect, target: event.target.value.trim() })} placeholder="https://www.example.com" className={`w-auto ${cn(inputClass, "font-mono")}`} /></label>
                   <div className="flex flex-wrap gap-4">
-                    <label className="flex items-center gap-2"><input type="radio" checked={redirect.code === 301} onChange={() => setRedirect({ ...redirect, code: 301 })} />{tx("301 永久（换域名用）", "301 permanent (moved)")}</label>
-                    <label className="flex items-center gap-2"><input type="radio" checked={redirect.code === 302} onChange={() => setRedirect({ ...redirect, code: 302 })} />{tx("302 临时（维护页等）", "302 temporary")}</label>
+                    <label className="flex items-center gap-2"><Radio checked={redirect.code === 301} onChange={() => setRedirect({ ...redirect, code: 301 })} />{tx("301 永久（换域名用）", "301 permanent (moved)")}</label>
+                    <label className="flex items-center gap-2"><Radio checked={redirect.code === 302} onChange={() => setRedirect({ ...redirect, code: 302 })} />{tx("302 临时（维护页等）", "302 temporary")}</label>
                     <label className="flex items-center gap-2"><Checkbox checked={redirect.keepPath} onChange={(event) => setRedirect({ ...redirect, keepPath: event.target.checked })} />{tx("保留路径和参数", "Keep path and query")}</label>
                   </div>
                   <p className="text-xs text-muted-foreground">{redirect.keepPath ? tx("例：{d}/a?b=1 → {t}/a?b=1", "e.g. {d}/a?b=1 → {t}/a?b=1", { d: domain, t: redirect.target.replace(/\/$/, "") || "https://…" }) : tx("所有页面都跳到目标地址首页。", "Every page goes to the target address itself.")}{tx(" 证书续期的验证请求不受影响。", " Certificate renewal checks are not redirected.")}</p>

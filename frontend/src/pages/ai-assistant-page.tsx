@@ -72,6 +72,7 @@ import { PromptFillDialog, PromptLibraryDialog, PromptMenu, filterPrompts, markU
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Textarea } from "@/components/ui/textarea";
+import { paperColors } from "@/lib/color-values";
 
 type Role = "user" | "assistant" | "tool" | "note";
 
@@ -144,7 +145,7 @@ async function imageDataURL(file: File): Promise<string> {
   canvas.height = Math.max(1, Math.round(image.height * scale));
   const context = canvas.getContext("2d");
   if (!context) return source;
-  context.fillStyle = "#fff";
+  context.fillStyle = paperColors.paper;
   context.fillRect(0, 0, canvas.width, canvas.height);
   context.drawImage(image, 0, 0, canvas.width, canvas.height);
   return canvas.toDataURL("image/jpeg", 0.85);

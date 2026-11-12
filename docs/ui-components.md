@@ -6,10 +6,12 @@
 
 | 组件 | 用途 |
 |---|---|
-| `Button` | 按钮：`default`、`outline`、`secondary`、`ghost`、`destructive`；`loading`、`disabledReason` |
-| `Input`、`Textarea`、`Select`、`Checkbox` | 原生控件加统一外观，键盘和读屏行为不变 |
+| `Button` | 按钮：`default`、`outline`、`secondary`、`ghost`、`destructive`、`link`；尺寸含 `inline`（文字里的按钮）；`loading`、`disabledReason` |
+| `PlainButton` | 不带外观的按钮，给就地定样式的行、标签、卡片用；默认 `type="button"`，有键盘焦点环。操作按钮用 `Button` |
+| `Input`、`Textarea`、`Select`、`Checkbox`、`Radio`、`Slider`、`ColorInput` | 原生控件加统一外观，键盘和读屏行为不变；`Input`、`Select` 默认占满一行，要原生宽度加 `w-auto` |
 | `Switch` | 立即生效的开关 |
-| `RadioGroup` | 少量选项全部摆出来让用户选一个；方向键移动 |
+| `RadioGroup` | 少量选项全部摆出来让用户选一个；方向键移动。选项要摆在表格行或卡片里时用单个 `Radio` |
+| `NavTabs`、`NavTab`、`TileButton`、`Segmented` | 模块页签、入口卡片、视图或时间范围切换 |
 | `Combobox` | 从很多选项里挑一个，可以输入筛选；`allowCustom` 允许输入列表外的值 |
 | `Field` | 标签、提示、错误和控件绑在一起，不用手写 id |
 | `Form`、`FormActions` | 提交时按钮转圈并禁用，失败时在按钮上方显示错误；主按钮在最右 |
@@ -76,3 +78,8 @@ if (!(await confirm(tx("删除站点 {name}？", "Delete site {name}?", { name }
 试点页面：审计日志（筛选条、标题栏操作）、告警中心（视图切换、标题栏操作，去掉页内重复的标题）。阶段三的各批迁移按这个结构改。
 
 开发时不连后端也能查看组件：`cd frontend && npx vite`，打开 `/tests/browser/ui-gallery.html`。
+
+## 规则（`scripts/ui-lint.mjs`）
+
+页面里不写原生 `<input>`、`<select>`、`<button>`，不写 `text-[11px]` 这类任意字号，不写十六进制颜色，不用 `window.confirm`。2026-11-12 起例外清单为空，新代码一律按规则写。十六进制颜色只出现在四个文件：`lib/preferences.ts`（配色主题）、`lib/terminal-prefs.ts`（终端配色）、`lib/os-brands.ts`（系统品牌色）、`lib/color-values.ts`（作为数据的颜色和导出文件用的纸面颜色）。
+

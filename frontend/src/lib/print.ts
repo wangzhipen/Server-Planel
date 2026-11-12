@@ -2,6 +2,7 @@
    scroll containers around it: a hidden frame gets the page's styles, the
    theme and a copy of the element, and prints that. Controls marked
    data-print-hide are left out. */
+import { paperColors } from "@/lib/color-values";
 
 export function printElement(element: HTMLElement | null, title: string) {
   if (!element) return;
@@ -29,7 +30,7 @@ export function printElement(element: HTMLElement | null, title: string) {
   const styles = Array.from(document.querySelectorAll<HTMLElement>("link[rel=stylesheet], style"));
   for (const node of styles) doc.head.appendChild(doc.importNode(node, true));
   const style = doc.createElement("style");
-  style.textContent = "@page{margin:14mm}body{background:#fff;padding:0;margin:0}[data-print-hide]{display:none!important}*{overflow:visible!important}";
+  style.textContent = `@page{margin:14mm}body{background:${paperColors.paper};padding:0;margin:0}[data-print-hide]{display:none!important}*{overflow:visible!important}`;
   doc.head.appendChild(style);
   const copy = doc.importNode(element, true) as HTMLElement;
   doc.body.appendChild(copy);

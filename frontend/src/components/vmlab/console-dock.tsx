@@ -5,7 +5,7 @@ import "@xterm/xterm/css/xterm.css";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
-import { loadTerminalPrefs, terminalFonts } from "@/lib/terminal-prefs";
+import { loadTerminalPrefs, terminalFonts, terminalThemes } from "@/lib/terminal-prefs";
 import { cn } from "@/lib/utils";
 import { PlainButton } from "@/components/ui/plain-button";
 
@@ -94,7 +94,7 @@ export function LabTerminal({ link, generation, onStatus, className, fontSize = 
     if (!element) return;
     let disposed = false;
     const prefs = loadTerminalPrefs();
-    const terminal = new XTerm({ cursorBlink: true, scrollback: 5000, fontSize: fontRef.current, fontFamily: terminalFonts[prefs.font]?.family || terminalFonts.default.family, theme: { background: "#0b1016", foreground: "#e2e8f0", cursor: "#93c5fd" } });
+    const terminal = new XTerm({ cursorBlink: true, scrollback: 5000, fontSize: fontRef.current, fontFamily: terminalFonts[prefs.font]?.family || terminalFonts.default.family, theme: (terminalThemes[prefs.theme] ?? terminalThemes.stone).theme });
     terminal.open(element);
     const current = linkRef.current;
     if (current.intro) terminal.writeln(`\x1b[90m${current.intro}\x1b[0m`);
@@ -138,7 +138,7 @@ export function LabTerminal({ link, generation, onStatus, className, fontSize = 
     current.terminal.options.fontSize = fontSize;
     current.resize();
   }, [fontSize]);
-  return <div ref={container} className={cn("min-h-0 overflow-hidden rounded-lg bg-[#0b1016] p-2", className)} />;
+  return <div ref={container} className={cn("min-h-0 overflow-hidden rounded-lg p-2", className)} style={{ background: (terminalThemes[loadTerminalPrefs().theme] ?? terminalThemes.stone).background }} />;
 }
 
 const fontKey = "server-panel-vmlab-console-font";

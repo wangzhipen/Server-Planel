@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Terminal as XTerm } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import { loadTerminalPrefs, terminalFonts } from "@/lib/terminal-prefs";
+import { loadTerminalPrefs, terminalFonts, terminalThemes } from "@/lib/terminal-prefs";
 import { Bug, RefreshCw } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -24,9 +24,10 @@ export function K8sTerminal({ cluster, namespace, pod, containers, canDebug }: {
   const [session, setSession] = useState(0);
   const [status, setStatus] = useState<{ state: "connecting" | "open" | "closed"; message?: string; noShell?: boolean }>({ state: "connecting" });
   const host = useRef<HTMLDivElement>(null);
+  const [palette] = useState(() => terminalThemes[loadTerminalPrefs().theme] ?? terminalThemes.stone);
   useEffect(() => {
     if (!host.current) return;
-    const term = new XTerm({ cursorBlink: true, fontSize: 13, fontFamily: terminalFonts[loadTerminalPrefs().font]?.family || terminalFonts.default.family, theme: { background: "#0d1117", foreground: "#c9d1d9" }, scrollback: 5000 });
+    const term = new XTerm({ cursorBlink: true, fontSize: 13, fontFamily: terminalFonts[loadTerminalPrefs().font]?.family || terminalFonts.default.family, theme: palette.theme, scrollback: 5000 });
     term.open(host.current);
     let fit: { fit: () => void; proposeDimensions: () => { cols: number; rows: number } | undefined } | null = null;
     const params: Record<string, string> = { namespace, pod, container };
@@ -84,7 +85,7 @@ export function K8sTerminal({ cluster, namespace, pod, containers, canDebug }: {
         <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setSession((n) => n + 1)}><RefreshCw className="h-4 w-4" />{localize("重新连接", "Reconnect")}</Button>
         {canDebug && !debug && <Button size="sm" variant="outline" onClick={() => setDebug(true)}><Bug className="h-4 w-4" />{localize("用调试容器进入", "Debug container")}</Button>}
       </div>
-      <div ref={host} className="h-[55vh] overflow-hidden rounded-lg bg-[#0d1117] p-2" />
+      <div ref={host} className="h-[55vh] overflow-hidden rounded-lg p-2" style={{ background: palette.background }} />
       {status.state === "closed" && status.noShell && !debug && canDebug && (
         <p className="rounded-md bg-warning/10 px-3 py-2 text-xs">
           {localize("这个镜像里没有 shell。可以改用临时调试容器：它和目标容器共享进程，用完 Pod 重建时会消失。", "This image has no shell. Use a debug container: it shares the target's processes and disappears when the pod is recreated.")}

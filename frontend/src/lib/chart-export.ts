@@ -1,4 +1,5 @@
 // Saving a chart: its numbers as CSV, or the picture as PNG. The picture's
+import { paperColors } from "@/lib/color-values";
 // colors come from CSS variables, which a standalone image cannot read, so
 // they are written into a copy of the drawing first.
 
@@ -78,10 +79,10 @@ export async function downloadPng(svg: SVGSVGElement, name: string, title?: stri
     if (!context) throw new Error("the chart could not be drawn");
     context.scale(scale, scale);
     const page = getComputedStyle(document.body);
-    context.fillStyle = page.backgroundColor || "#ffffff";
+    context.fillStyle = page.backgroundColor || paperColors.paper;
     context.fillRect(0, 0, width, height);
     if (title) {
-      context.fillStyle = page.color || "#111111";
+      context.fillStyle = page.color || paperColors.ink;
       context.font = `600 13px ${page.fontFamily}`;
       context.fillText(title, 8, 18);
     }

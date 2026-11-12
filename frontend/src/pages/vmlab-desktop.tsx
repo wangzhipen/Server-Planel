@@ -21,6 +21,7 @@ import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { Radio } from "@/components/ui/radio-group";
 
 // Virtual machines on this computer, run by the client with QEMU. The client
 // serves this lab at /__local/vmlab/ on its own gateway; machines install the
@@ -753,8 +754,8 @@ function ImportDialog({ images, names, onClose, onChanged }: { images: LabImage[
             </>
           )}
           {!foreign && <div className="space-y-1.5 text-sm">
-            <label className="flex items-start gap-2"><input type="radio" className="mt-1" checked={!newIdentity} onChange={() => setNewIdentity(false)} /><span>{tx("迁移过来：还是同一台主机，面板 Agent 保持不变（不要同时运行原来那台）", "Moved here: the same host, its panel Agent unchanged (do not run the original at the same time)")}</span></label>
-            <label className="flex items-start gap-2"><input type="radio" className="mt-1" checked={newIdentity} onChange={() => setNewIdentity(true)} /><span>{tx("作为新机器：重新生成机器标识，清除原来的 Agent 身份", "As a new machine: a new machine-id, the original's Agent identity removed")}</span></label>
+            <label className="flex items-start gap-2"><Radio className="mt-1" checked={!newIdentity} onChange={() => setNewIdentity(false)} /><span>{tx("迁移过来：还是同一台主机，面板 Agent 保持不变（不要同时运行原来那台）", "Moved here: the same host, its panel Agent unchanged (do not run the original at the same time)")}</span></label>
+            <label className="flex items-start gap-2"><Radio className="mt-1" checked={newIdentity} onChange={() => setNewIdentity(true)} /><span>{tx("作为新机器：重新生成机器标识，清除原来的 Agent 身份", "As a new machine: a new machine-id, the original's Agent identity removed")}</span></label>
           </div>}
           {!foreign && newIdentity && <label className="flex items-center gap-2 text-sm"><Checkbox checked={agent} onChange={(event) => setAgent(event.target.checked)} />{tx("安装面板 Agent，作为新主机加入主机列表", "Install the panel Agent and join the host list as a new host")}</label>}
           <label className="flex items-center gap-2 text-sm"><Checkbox checked={start || ((foreign || newIdentity) && agent)} disabled={(foreign || newIdentity) && agent} onChange={(event) => setStart(event.target.checked)} />{tx("完成后开机", "Start it when done")}</label>

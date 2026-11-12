@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from "react";
+import { forwardRef, useRef, type InputHTMLAttributes, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { moveIndex } from "./keyboard";
 
@@ -64,3 +64,10 @@ export function RadioGroup<T extends string>({ value, onValueChange, options, la
     </div>
   );
 }
+
+/** One radio button, for a choice whose options are laid out by the page
+ * (a table row, a card). Group them with the same name; prefer RadioGroup. */
+export const Radio = forwardRef<HTMLInputElement, Omit<InputHTMLAttributes<HTMLInputElement>, "type">>(({ className, ...props }, ref) => (
+  <input ref={ref} type="radio" className={cn("h-4 w-4 shrink-0 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50", className)} {...props} />
+));
+Radio.displayName = "Radio";

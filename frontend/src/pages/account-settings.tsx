@@ -10,6 +10,7 @@ import { formatTimestamp as formatDateTime } from "@/lib/formatters";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { useConfirm } from "@/components/confirm-dialog";
 
 const input = "h-10 w-full rounded-md border bg-background px-3 text-sm";
 
@@ -264,6 +265,7 @@ type APIToken = { id: string; name: string; username: string; readOnly: boolean;
 // acting as this account, optionally read-only.
 function APITokensCard() {
   const { tx } = useI18n();
+  const [confirm, confirmDialog] = useConfirm();
   const [tokens, setTokens] = useState<APIToken[]>([]);
   const [name, setName] = useState("");
   const [readOnly, setReadOnly] = useState(true);
@@ -285,12 +287,13 @@ function APITokensCard() {
     } catch (e) { setMessage(errorText(e)); } finally { setBusy(false); }
   }
   async function revoke(token: APIToken) {
-    if (!window.confirm(tx("吊销令牌「{name}」？使用它的脚本会立即失效。", "Revoke the token \"{name}\"? Scripts using it stop working at once.", { name: token.name }))) return;
+    if (!(await confirm(tx("使用令牌「{name}」的脚本会立即失效，吊销后不能恢复。", "Scripts using the token \"{name}\" stop working at once; a revoked token cannot be restored.", { name: token.name }), { title: tx("吊销令牌？", "Revoke the token?"), confirmLabel: tx("吊销", "Revoke"), destructive: true }))) return;
     setBusy(true);
     try { await v8Api.call("DELETE", `/api/v8/account/api-tokens/${encodeURIComponent(token.id)}`); reload(); } catch (e) { setMessage(errorText(e)); } finally { setBusy(false); }
   }
   return (
     <Card>
+      {confirmDialog}
       <CardHeader>
         <CardTitle className="flex items-center gap-2"><KeyRound className="h-4 w-4" />{tx("API 令牌", "API tokens")}</CardTitle>
         <p className="text-xs text-muted-foreground">{tx("修改密码不会让已有令牌失效；怀疑泄露时请在这里单独撤销。", "Changing your password does not revoke existing tokens; revoke them here if you suspect a leak.")}</p>

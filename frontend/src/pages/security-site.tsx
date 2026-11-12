@@ -14,6 +14,7 @@ import { errorMessage } from "@/errors";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { Radio } from "@/components/ui/radio-group";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -188,7 +189,7 @@ export function SiteTamperDialog({ hostId, site, open, onOpenChange }: { hostId:
             </div>
           ) : <p className="text-muted-foreground">{tx("该网站尚未开启防篡改。", "Tamper protection is off for this site.")}</p>}
           <div className="space-y-2">
-            {modes.map(([key, label, detail]) => <label key={key} className="flex items-start gap-2 rounded-lg border p-2"><input type="radio" name="tamper-mode" className="mt-1" checked={mode === key} onChange={() => setMode(key)} /><span><span className="block font-medium">{label}</span><span className="text-xs text-muted-foreground">{detail}</span></span></label>)}
+            {modes.map(([key, label, detail]) => <label key={key} className="flex items-start gap-2 rounded-lg border p-2"><Radio name="tamper-mode" className="mt-1" checked={mode === key} onChange={() => setMode(key)} /><span><span className="block font-medium">{label}</span><span className="text-xs text-muted-foreground">{detail}</span></span></label>)}
           </div>
           <label className="block text-xs"><span className="text-muted-foreground">{tx("受保护目录", "Protected directory")}</span><Input className="mt-1 h-9 w-full rounded-lg border bg-background px-3 font-mono text-sm" value={root} onChange={(event) => setRoot(event.target.value.trim())} /></label>
           <label className="block text-xs"><span className="text-muted-foreground">{tx("排除（每行一个目录名或 *.扩展名；上传、缓存、日志目录应排除）", "Exclude (one directory name or *.ext per line; exclude upload, cache and log directories)")}</span><Textarea className="mt-1 h-24 w-full rounded-lg border bg-background px-3 py-2 font-mono text-xs" value={excludes} onChange={(event) => setExcludes(event.target.value)} /></label>

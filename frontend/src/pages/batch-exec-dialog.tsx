@@ -16,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { useConfirm } from "@/components/confirm-dialog";
 
 type HostRow = { id: string; name?: string; address?: string; enabled?: boolean; os?: string };
 type BatchResult = { hostId: string; hostName: string; state: "queued" | "running" | "success" | "failed" | "cancelled"; exitCode: number; output?: string; error?: string; durationMs: number };
@@ -30,6 +31,7 @@ const input = "h-8 w-full rounded-md border bg-background px-2 text-sm";
 export function BatchExecDialog({ open, onOpenChange, hosts, initialHostId }: { open: boolean; onOpenChange: (open: boolean) => void; hosts: HostRow[]; initialHostId?: string }) {
   const { tx, t } = useI18n();
   const { toast } = useToast();
+  const [confirm, confirmDialog] = useConfirm();
   const [selected, setSelected] = useState<string[]>(initialHostId ? [initialHostId] : []);
   const [command, setCommand] = useState("");
   const [timeout, setTimeoutSeconds] = useState(120);
@@ -96,7 +98,7 @@ export function BatchExecDialog({ open, onOpenChange, hosts, initialHostId }: { 
   }
 
   async function deleteScript() {
-    if (!script || !window.confirm(tx("删除脚本“{name}”？", "Delete the script \"{name}\"?", { name: script.name }))) return;
+    if (!script || !(await confirm(tx("保存的脚本「{name}」会被删除，已经跑过的任务不受影响。", "The saved script \"{name}\" is deleted; tasks it already ran are not affected.", { name: script.name }), { title: tx("删除脚本？", "Delete the script?"), confirmLabel: tx("删除", "Delete"), destructive: true }))) return;
     try {
       await v8Api.call("DELETE", `/api/v8/batch-scripts/${encodeURIComponent(script.id)}`);
       setScripts((current) => (current || []).filter((item) => item.id !== script.id));
@@ -146,6 +148,7 @@ export function BatchExecDialog({ open, onOpenChange, hosts, initialHostId }: { 
   const running = batch !== null && !batch.done;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
+      {confirmDialog}
       <DialogContent className="max-h-[92vh] max-w-3xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{tx("在多台主机上执行", "Run on several hosts")}</DialogTitle>
