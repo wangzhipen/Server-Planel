@@ -193,3 +193,54 @@ func (h *BackupHandler) FetchOffsiteCopy(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "artifact": mapBackupArtifact(item)})
 }
+
+// Coverage is the 3-2-1 check: for each policy, how many copies of its newest
+// backup exist, on which kinds of storage and whether one is offsite.
+func (h *BackupHandler) Coverage(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	report, err := h.service.CoverageForActor(c.Request.Context(), actor)
+	if err != nil {
+		writeBackupError(c, err)
+		return
+	}
+	items := make([]gin.H, 0, len(report.Items))
+	for _, item := range report.Items {
+		entry := gin.H{"policyId": item.PolicyID, "name": item.Name, "source": mapBackupSource(item.Source), "artifactId": item.ArtifactID, "copies": item.Copies, "media": item.Media, "offsite": item.Offsite, "pending": item.Pending, "targets": item.Targets, "state": item.State}
+		if item.OffsiteAt != nil {
+			entry["offsiteAt"] = item.OffsiteAt.UTC().Format(timeFormat)
+		}
+		items = append(items, entry)
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "items": items, "targets": report.Targets, "ok": report.OK, "local": report.Local})
+}
+
+// AddPolicyOffsite makes a target copy the policy and sends its newest backup.
+func (h *BackupHandler) AddPolicyOffsite(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	if _, ok := h.offsite(c); !ok {
+		return
+	}
+	var input struct {
+		TargetID string `json:"targetId"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil || input.TargetID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "请选择异地存储"})
+		return
+	}
+	target, copied, err := h.service.AddPolicyOffsite(c.Request.Context(), actor, input.TargetID, c.Param("policyId"))
+	if err != nil {
+		writeOffsiteError(c, err)
+		return
+	}
+	payload := gin.H{"success": true, "target": target}
+	if copied != nil {
+		payload["copy"] = copied
+	}
+	c.JSON(http.StatusOK, payload)
+}

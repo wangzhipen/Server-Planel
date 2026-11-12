@@ -189,7 +189,30 @@ routes:
     path: /api/v8/backups/drills
     response: V8BackupDrillList
     permission: authenticated
+  - name: backups.coverage
+    method: GET
+    path: /api/v8/backups/coverage
+    response: V8BackupCoverage
+    permission: authenticated
+  - name: backups.coverage.offsite
+    method: POST
+    path: /api/v8/backups/policies/{policyId}/offsite
+    request: V8BackupOffsiteCopyRequest
+    response: V8BackupCoverageOffsiteResult
+    permission: authenticated
 schema:
+  V8BackupCoverage:
+    fields:
+      success: boolean
+      items: object[]
+      targets: V8BackupOffsiteTarget[]
+      ok: integer
+      local: integer
+  V8BackupCoverageOffsiteResult:
+    fields:
+      success: boolean
+      target: V8BackupOffsiteTarget
+      copy: V8BackupOffsiteCopy?
   V8BackupProtectionList:
     fields:
       success: boolean

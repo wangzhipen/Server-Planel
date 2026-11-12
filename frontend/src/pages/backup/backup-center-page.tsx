@@ -11,6 +11,7 @@ import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { BackupProtectionCard } from "@/pages/backup-protection";
+import { BackupCoverageCard } from "@/pages/backup-coverage";
 import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
 import { createRequestId } from "@/lib/request-id";
@@ -547,6 +548,7 @@ export function BackupCenterPage({
       </Card>
       <Overview tx={tx} overview={hostId ? undefined : overview.data} artifacts={items} onNavigate={onNavigate} />
       {!hostId && <BackupProtectionCard hosts={hostOptions} refresh={refresh} />}
+      {!hostId && <BackupCoverageCard refresh={refresh} onStorage={() => onNavigate("/backups/storage")} />}
       </>}
       {section === "artifacts" && <Artifacts tx={tx} refresh={refresh} reload={reload} loading={artifacts.loading} failed={Boolean(artifacts.error)} items={items} selected={selected} setSelected={setSelected} acting={acting} verify={verify} download={download} remove={remove} onNavigate={onNavigate} setRestoreTarget={setRestoreTarget} hosts={hostOptions} />}
       {section === "policies" && <Policies tx={tx} policies={policies.data?.policies || []} draft={policyDraft} setDraft={setPolicyDraft} save={savePolicy} toggle={togglePolicy} remove={deletePolicy} acting={acting} hosts={hostOptions} />}

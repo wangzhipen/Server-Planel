@@ -57,6 +57,8 @@ func RegisterBackupRoutes(group *gin.RouterGroup, handler *BackupHandler) {
 	group.GET(generated.GinPath("backups.protection"), handler.Protection)
 	group.POST(generated.GinPath("backups.drill"), handler.RunDrill)
 	group.GET(generated.GinPath("backups.drills"), handler.Drills)
+	group.GET(generated.GinPath("backups.coverage"), handler.Coverage)
+	group.POST(generated.GinPath("backups.coverage.offsite"), handler.AddPolicyOffsite)
 }
 
 // Protection reports each policy's recovery point: when the last good backup
