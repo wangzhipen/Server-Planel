@@ -103,17 +103,17 @@ const K8sPage = lazyPage(() =>
   })),
 );
 const HostWorkspacePage = lazyPage(() =>
-  import("@/pages/core-pages").then((module) => ({
+  import("@/pages/host-workspace/host-workspace-page").then((module) => ({
     default: module.HostWorkspacePage,
   })),
 );
 const MonitoringPage = lazyPage(() =>
-  import("@/pages/core-pages").then((module) => ({
+  import("@/pages/monitoring-page").then((module) => ({
     default: module.MonitoringPage,
   })),
 );
 const SettingsPage = lazyPage(() =>
-  import("@/pages/core-pages").then((module) => ({
+  import("@/pages/settings-page").then((module) => ({
     default: module.SettingsPage,
   })),
 );

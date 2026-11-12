@@ -259,10 +259,6 @@
  "pages/control-pages.tsx": {
   "native-control": 13
  },
- "pages/core-pages.tsx": {
-  "native-control": 17,
-  "font-size": 1
- },
  "pages/credentials-card.tsx": {
   "native-control": 4
  },

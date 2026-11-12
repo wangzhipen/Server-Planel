@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { taskDetailView } from "@/pages/control-pages";
-import { operationResponseSucceeded } from "@/pages/core-pages";
+import { operationResponseSucceeded } from "@/pages/operations-pages";
 
 describe("React task detail state", () => {
   it("shows selection guidance instead of an unknown error for an empty task list", () => {
