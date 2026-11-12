@@ -208,6 +208,7 @@ func (s *Service) localTools(ctx context.Context, input ChatRequest) []MCPTool {
 		}
 		result = append(result, MCPTool{Name: item.Name, Description: item.Description, Parameters: item.Parameters, ReadOnly: item.ReadOnly, Risk: risk, Status: "AVAILABLE", local: &item})
 	}
+	s.rememberToolKinds(result)
 	return result
 }
 

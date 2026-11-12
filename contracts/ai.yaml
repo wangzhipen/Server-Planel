@@ -200,6 +200,26 @@ routes:
     path: /api/v8/ai/runs/{runId}/cancel
     response: V8AIResult
     permission: authenticated
+  - name: ai.run.history
+    method: GET
+    path: /api/v8/ai/run-history
+    response: V8AIRunHistory
+    permission: authenticated
+  - name: ai.run.detail
+    method: GET
+    path: /api/v8/ai/runs/{runId}/detail
+    response: V8AIRunDetail
+    permission: authenticated
+  - name: ai.run.pause
+    method: POST
+    path: /api/v8/ai/runs/{runId}/pause
+    response: V8AIResult
+    permission: authenticated
+  - name: ai.run.resume
+    method: POST
+    path: /api/v8/ai/runs/{runId}/resume
+    response: V8AIRunStarted
+    permission: authenticated
   - name: ai.undo
     method: POST
     path: /api/v8/ai/undo
@@ -714,3 +734,16 @@ schema:
     fields:
       success: boolean
       capability: object
+  V8AIRunHistory:
+    fields:
+      success: boolean
+      runs: object[]
+  V8AIRunDetail:
+    fields:
+      success: boolean
+      run: object
+      steps: object[]
+  V8AIRunStarted:
+    fields:
+      success: boolean
+      run: object

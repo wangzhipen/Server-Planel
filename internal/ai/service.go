@@ -114,6 +114,7 @@ type Service struct {
 	// request paths must never issue DDL.
 	schemaBootstrap bool
 	runs            runRegistry
+	toolKinds       sync.Map
 	requestMu       sync.Mutex
 	activeReqs      map[string]time.Time
 }

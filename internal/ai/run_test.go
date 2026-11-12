@@ -105,8 +105,8 @@ func TestRunStoresEventsWithoutTransportPadding(t *testing.T) {
 	run := &Run{changed: make(chan struct{})}
 	_ = writeEvent(run, streamEvent{Type: "delta", Content: "x"})
 	_, _ = io.WriteString(run, ": v8-ping\n\n")
-	if len(run.frames) != 1 || strings.Contains(string(run.frames[0]), "v8-flush") {
-		t.Fatalf("frames: %q", run.frames)
+	if len(run.entries) != 1 || strings.Contains(string(run.entries[0].data), "v8-flush") {
+		t.Fatalf("frames: %v", run.entries)
 	}
 }
 

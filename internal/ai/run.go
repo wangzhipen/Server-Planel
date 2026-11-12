@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -49,9 +50,11 @@ type Run struct {
 	cancel         context.CancelFunc
 
 	mu         sync.Mutex
-	frames     [][]byte
-	base       int // events dropped from the front to stay under runMaxBytes
+	entries    []runFrame // events still held; older ones dropped past runMaxBytes
+	last       int        // sequence number of the newest event
 	bytes      int
+	paused     bool
+	observer   runObserver
 	done       bool
 	finishedAt time.Time
 	changed    chan struct{}
@@ -67,7 +70,7 @@ func (r *Run) ID() string { return r.id }
 func (r *Run) View() RunView {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return RunView{ID: r.id, ConversationID: r.conversationID, StartedAt: r.startedAt, Done: r.done, Events: r.base + len(r.frames)}
+	return RunView{ID: r.id, ConversationID: r.conversationID, StartedAt: r.startedAt, Done: r.done, Events: r.last}
 }
 
 // Write records one SSE event. Keepalive comments and flush padding exist for
@@ -84,17 +87,28 @@ func (r *Run) Write(p []byte) (int, error) {
 		return 0, errors.New("AI event exceeds run buffer capacity")
 	}
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.frames = append(r.frames, []byte(frame))
-	r.bytes += len(frame)
-	for r.bytes > runMaxBytes && len(r.frames) > 1 {
-		r.bytes -= len(r.frames[0])
-		r.frames[0] = nil
-		r.frames = r.frames[1:]
-		r.base++
-	}
+	r.last++
+	seq := r.last
+	r.append(runFrame{seq: seq, data: []byte(frame)})
+	observer := r.observer
 	r.wake()
+	r.mu.Unlock()
+	if observer != nil {
+		observer.observe(seq, []byte(frame))
+	}
 	return len(p), nil
+}
+
+// append keeps one event, dropping the oldest past runMaxBytes. Called with
+// the lock held.
+func (r *Run) append(frame runFrame) {
+	r.entries = append(r.entries, frame)
+	r.bytes += len(frame.data)
+	for r.bytes > runMaxBytes && len(r.entries) > 1 {
+		r.bytes -= len(r.entries[0].data)
+		r.entries[0] = runFrame{}
+		r.entries = r.entries[1:]
+	}
 }
 
 func (r *Run) wake() {
@@ -110,15 +124,16 @@ func (r *Run) finish() {
 	r.wake()
 }
 
-func (r *Run) read(from int) (frames [][]byte, next int, done bool, changed <-chan struct{}) {
+// read returns the events after sequence number from.
+func (r *Run) read(from int) (frames []runFrame, next int, done bool, changed <-chan struct{}) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if from < r.base {
-		from = r.base
+	start := sort.Search(len(r.entries), func(i int) bool { return r.entries[i].seq > from })
+	if start < len(r.entries) {
+		frames = append(frames, r.entries[start:]...)
 	}
-	if index := from - r.base; index < len(r.frames) {
-		frames = append(frames, r.frames[index:]...)
-		from = r.base + len(r.frames)
+	if r.last > from {
+		from = r.last
 	}
 	return frames, from, r.done, r.changed
 }
@@ -173,11 +188,11 @@ func (r *Run) Pump(ctx context.Context, output io.Writer, from int) error {
 	defer ping.Stop()
 	for {
 		frames, next, done, changed := r.read(from)
-		for index, frame := range frames {
+		for _, frame := range frames {
 			if err := prepareWrite(); err != nil {
 				return err
 			}
-			if _, err := fmt.Fprintf(output, "id: %d\n%s", next-len(frames)+index+1, frame); err != nil {
+			if _, err := fmt.Fprintf(output, "id: %d\n%s", frame.seq, frame.data); err != nil {
 				return err
 			}
 		}
@@ -250,8 +265,7 @@ func (g *runRegistry) remove(id string, run *Run) bool {
 		run.expiry.Stop()
 	}
 	run.retired = true
-	run.base += len(run.frames)
-	run.frames = nil
+	run.entries = nil
 	run.bytes = 0
 	return true
 
@@ -261,12 +275,30 @@ func (g *runRegistry) remove(id string, run *Run) bool {
 // this id so a retried request attaches instead of starting a second one.
 // failure turns the work's error into the run's last event.
 func (s *Service) StartRun(ctx context.Context, userID, runID, conversationID string, failure func(error) []byte, work func(context.Context, io.Writer) error) (*Run, error) {
+	return s.StartRecordedRun(ctx, RunMeta{RunID: runID, UserID: userID, ConversationID: conversationID}, false, failure, work)
+}
+
+// StartRecordedRun is StartRun with what is recorded about the run. With
+// resume, the run continues a stored one under the same id and its stored
+// events are shown before the new ones.
+func (s *Service) StartRecordedRun(ctx context.Context, meta RunMeta, resume bool, failure func(error) []byte, work func(context.Context, io.Writer) error) (*Run, error) {
 	if s == nil {
 		return nil, ErrUnavailable
 	}
-	runID, userID = strings.TrimSpace(runID), strings.TrimSpace(userID)
+	runID, userID, conversationID := strings.TrimSpace(meta.RunID), strings.TrimSpace(meta.UserID), meta.ConversationID
+	meta.RunID, meta.UserID = runID, userID
 	if runID == "" || userID == "" {
 		return nil, ErrInvalid
+	}
+	var stored []runFrame
+	if resume && s.runsStored() {
+		loadCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		frames, err := s.storedFrames(loadCtx, runID)
+		cancel()
+		if err != nil {
+			return nil, err
+		}
+		stored = frames
 	}
 	s.runs.mu.Lock()
 	defer s.runs.mu.Unlock()
@@ -277,11 +309,17 @@ func (s *Service) StartRun(ctx context.Context, userID, runID, conversationID st
 	if existing, ok := s.runs.items[runID]; ok {
 		existing.mu.Lock()
 		expired := existing.done && time.Since(existing.finishedAt) > runRetention
+		finished := existing.done
 		existing.mu.Unlock()
 		if existing.userID != userID || expired {
 			return nil, ErrRunNotFound
 		}
-		return existing, nil
+		if !resume || !finished {
+			return existing, nil
+		}
+		if !s.runs.remove(runID, existing) {
+			return nil, ErrRunBusy
+		}
 	}
 	active := 0
 	for _, run := range s.runs.items {
@@ -318,11 +356,33 @@ func (s *Service) StartRun(ctx context.Context, userID, runID, conversationID st
 	}
 	runCtx, cancel := context.WithTimeout(WithRequestID(context.WithoutCancel(ctx), runID), runMaxDuration)
 	run := &Run{id: runID, userID: userID, conversationID: conversationID, startedAt: time.Now().UTC(), cancel: cancel, changed: make(chan struct{})}
+	for _, frame := range stored {
+		run.append(frame)
+		if frame.seq > run.last {
+			run.last = frame.seq
+		}
+	}
+	recorder := newRunRecorder(s, runID)
+	recorder.stored = len(stored)
+	run.observer = recorder
+	if resume {
+		s.setRunStatus(ctx, runID, RunRunning, "", false)
+	} else {
+		s.insertRun(ctx, meta, run.startedAt)
+	}
 	run.afterView = func() { s.runs.mu.Lock(); defer s.runs.mu.Unlock(); s.runs.prune(time.Now()) }
 	s.runs.items[runID] = run
 	go func() {
 		defer cancel()
+		var workErr error
 		defer func() {
+			recorder.close()
+			recorder.flush(context.Background())
+			run.mu.Lock()
+			paused := run.paused
+			run.mu.Unlock()
+			status, failureText := recorder.finishStatus(workErr, errors.Is(runCtx.Err(), context.Canceled), paused)
+			s.setRunStatus(context.Background(), runID, status, failureText, true)
 			s.runs.mu.Lock()
 			defer s.runs.mu.Unlock()
 			run.finish()
@@ -336,36 +396,51 @@ func (s *Service) StartRun(ctx context.Context, userID, runID, conversationID st
 			})
 		}()
 		defer func() {
-			if recovered := recover(); recovered != nil && failure != nil {
-				_, _ = run.Write(failure(fmt.Errorf("AI run failed: %v", recovered)))
+			if recovered := recover(); recovered != nil {
+				workErr = fmt.Errorf("AI run failed: %v", recovered)
+				if failure != nil {
+					_, _ = run.Write(failure(workErr))
+				}
 			}
 		}()
-		if err := work(runCtx, run); err != nil && failure != nil && !errors.Is(err, context.Canceled) {
-			_, _ = run.Write(failure(err))
+		if err := work(runCtx, run); err != nil && !errors.Is(err, context.Canceled) {
+			workErr = err
+			if failure != nil {
+				_, _ = run.Write(failure(err))
+			}
 		}
 	}()
 	return run, nil
 }
 
-// FindRun returns the user's run.
+// FindRun returns the user's run. A run no longer in memory (finished long
+// ago, or from before a restart) is read back from storage, finished.
 func (s *Service) FindRun(userID, runID string) (*Run, error) {
 	if s == nil {
 		return nil, ErrUnavailable
 	}
+	runID = strings.TrimSpace(runID)
 	s.runs.mu.Lock()
-	defer s.runs.mu.Unlock()
 	s.runs.prune(time.Now())
-	run, ok := s.runs.items[strings.TrimSpace(runID)]
-	if !ok || run.userID != userID {
+	run, ok := s.runs.items[runID]
+	s.runs.mu.Unlock()
+	if ok && run.userID == userID {
+		run.mu.Lock()
+		expired := run.done && time.Since(run.finishedAt) > runRetention
+		run.mu.Unlock()
+		if !expired {
+			return run, nil
+		}
+	}
+	if ok && run.userID != userID {
 		return nil, ErrRunNotFound
 	}
-	run.mu.Lock()
-	expired := run.done && time.Since(run.finishedAt) > runRetention
-	run.mu.Unlock()
-	if expired {
+	if !s.runsStored() {
 		return nil, ErrRunNotFound
 	}
-	return run, nil
+	loadCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return s.replayRun(loadCtx, userID, runID)
 }
 
 // CancelRun stops a run, including the tool it is waiting for.
@@ -378,6 +453,23 @@ func (s *Service) CancelRun(userID, runID string) error {
 	return nil
 }
 
+// PauseRun stops a run so it can be continued later; it is recorded as
+// paused instead of cancelled.
+func (s *Service) PauseRun(userID, runID string) error {
+	run, err := s.FindRun(userID, runID)
+	if err != nil {
+		return err
+	}
+	run.mu.Lock()
+	done := run.done
+	run.paused = true
+	run.mu.Unlock()
+	if done {
+		return ErrRunNotResumable
+	}
+	run.cancel()
+	return nil
+}
 // ActiveRuns lists the user's unfinished runs, for one conversation or all.
 func (s *Service) ActiveRuns(userID, conversationID string) []RunView {
 	if s == nil {

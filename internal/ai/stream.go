@@ -562,6 +562,7 @@ func (s *Service) availableTools(ctx context.Context, userID string, input ChatR
 		}
 		filtered = append(filtered, tool)
 	}
+	s.rememberToolKinds(filtered)
 	return filtered
 }
 

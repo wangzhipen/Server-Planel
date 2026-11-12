@@ -236,7 +236,7 @@ func TestRepairApprovalConsumedOnceAndAuthorized(t *testing.T) {
 }
 func TestRepairRunExpiresOnReadAndGlobalAdmissionIsBounded(t *testing.T) {
 	s := &Service{}
-	old := &Run{id: "old", userID: "u", done: true, finishedAt: time.Now().Add(-2 * runRetention), frames: [][]byte{make([]byte, 1024)}, bytes: 1024}
+	old := &Run{id: "old", userID: "u", done: true, finishedAt: time.Now().Add(-2 * runRetention), entries: []runFrame{{seq: 1, data: make([]byte, 1024)}}, bytes: 1024}
 	s.runs.items = map[string]*Run{"old": old}
 	if _, err := s.FindRun("u", "old"); err != ErrRunNotFound {
 		t.Fatal("expired run still readable")

@@ -23,6 +23,21 @@ func (e *stubRunEngine) StartRun(context.Context, string, string, string, func(e
 func (e *stubRunEngine) FindRun(string, string) (*core.Run, error) { return nil, nil }
 func (e *stubRunEngine) CancelRun(string, string) error            { return nil }
 func (e *stubRunEngine) ActiveRuns(string, string) []core.RunView  { return nil }
+func (e *stubRunEngine) StartRecordedRun(context.Context, core.RunMeta, bool, func(error) []byte, func(context.Context, io.Writer) error) (*core.Run, error) {
+	return nil, nil
+}
+func (e *stubRunEngine) PauseRun(string, string) error { return nil }
+func (e *stubRunEngine) StoredRun(context.Context, string, string) (core.RunRecord, []core.RunStep, error) {
+	return core.RunRecord{}, nil, nil
+}
+func (e *stubRunEngine) RunHistory(context.Context, string, int) ([]core.RunRecord, error) { return nil, nil }
+func (e *stubRunEngine) ResumeRequest(context.Context, string, string) (core.RunRecord, core.ChatRequest, error) {
+	return core.RunRecord{}, core.ChatRequest{}, nil
+}
+func (e *stubRunEngine) RecoverRuns(context.Context) ([]core.RunRecord, []core.RunRecord, error) {
+	return nil, nil, nil
+}
+func (e *stubRunEngine) CurrentRole(context.Context, string) (string, error) { return "", nil }
 func (e *stubRunEngine) ConfirmMCPAction(_ context.Context, _, _, _, _, token string) (any, error) {
 	return e.confirm(token)
 }

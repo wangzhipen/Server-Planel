@@ -277,7 +277,23 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	if s.services.AI != nil {
 		aiProviders = s.services.AI.ProviderStore()
 	}
-	v8api.RegisterAIRoutes(gateway.API(), v8api.NewAIHandler(aiv8service.NewService(s.services.AI, aiProviders, s.services.Hosts, s.services.Audit), s.services.AIOps))
+	aiRuns := aiv8service.NewService(s.services.AI, aiProviders, s.services.Hosts, s.services.Audit)
+	v8api.RegisterAIRoutes(gateway.API(), v8api.NewAIHandler(aiRuns, s.services.AIOps))
+	if s.services.AI != nil {
+		// Runs a restart interrupted continue once Agents have reconnected.
+		go func() {
+			select {
+			case <-time.After(30 * time.Second):
+			case <-s.runtimeShutdown:
+				return
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			go func() { <-s.runtimeShutdown; cancel() }()
+			aiRuns.ResumeInterrupted(ctx, func(err error) []byte {
+				return []byte("data: {\"type\":\"error\",\"status\":\"failed\"}\n\n")
+			})
+		}()
+	}
 	sessionHandler := v8api.NewSessionHandler()
 	sessionHandler.Theme = func(ctx context.Context) string {
 		if s.services.Settings == nil {

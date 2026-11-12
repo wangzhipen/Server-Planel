@@ -20,6 +20,13 @@ var ErrRunsUnsupported = errors.New("AI runs are not supported by this engine")
 // RunEngine runs assistant turns on the panel, apart from any connection.
 type RunEngine interface {
 	StartRun(ctx context.Context, userID, runID, conversationID string, failure func(error) []byte, work func(context.Context, io.Writer) error) (*core.Run, error)
+	StartRecordedRun(ctx context.Context, meta core.RunMeta, resume bool, failure func(error) []byte, work func(context.Context, io.Writer) error) (*core.Run, error)
+	PauseRun(userID, runID string) error
+	StoredRun(ctx context.Context, userID, runID string) (core.RunRecord, []core.RunStep, error)
+	RunHistory(ctx context.Context, userID string, limit int) ([]core.RunRecord, error)
+	ResumeRequest(ctx context.Context, userID, runID string) (core.RunRecord, core.ChatRequest, error)
+	RecoverRuns(ctx context.Context) ([]core.RunRecord, []core.RunRecord, error)
+	CurrentRole(ctx context.Context, userID string) (string, error)
 	FindRun(userID, runID string) (*core.Run, error)
 	CancelRun(userID, runID string) error
 	ActiveRuns(userID, conversationID string) []core.RunView
@@ -53,6 +60,12 @@ func (s *Service) StartChat(ctx context.Context, actor hosts.User, input core.Ch
 	if err := s.authorizeHost(actor, input.HostID); err != nil {
 		return nil, err
 	}
+	return s.startChat(ctx, engine, actor, input, false, failure)
+}
+
+// startChat runs one turn as a recorded run; with resume it continues a
+// stored run under the same id.
+func (s *Service) startChat(ctx context.Context, engine RunEngine, actor hosts.User, input core.ChatRequest, resume bool, failure func(error) []byte) (*core.Run, error) {
 	input.UserID, input.UserRole = actor.ID, actor.Role
 	input.OnAutoAction = func(tool, hostID, summary string, runErr error) {
 		outcome := "success"
@@ -61,7 +74,9 @@ func (s *Service) StartChat(ctx context.Context, actor hosts.User, input core.Ch
 		}
 		audit.RecordBestEffort(context.WithoutCancel(ctx), s.audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: "ai.action.auto", HostID: hostID, Target: tool, Outcome: outcome, Message: truncateSummary(summary)})
 	}
-	return engine.StartRun(ctx, actor.ID, input.RequestID, input.ConversationID, failure, func(runCtx context.Context, output io.Writer) error {
+	recorded := input
+	meta := core.RunMeta{RunID: input.RequestID, UserID: actor.ID, Role: actor.Role, ConversationID: input.ConversationID, HostID: input.HostID, Kind: "chat", Request: &recorded}
+	return engine.StartRecordedRun(ctx, meta, resume, failure, func(runCtx context.Context, output io.Writer) error {
 		if len(input.ConfirmActions) > 0 {
 			proceed, err := s.runConfirmed(runCtx, engine, actor, &input, output)
 			if err != nil || !proceed {

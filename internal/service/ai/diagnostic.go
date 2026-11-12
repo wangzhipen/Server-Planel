@@ -305,7 +305,7 @@ func (s *Service) StartDiagnostic(ctx context.Context, actor hosts.User, runID s
 	if err := s.authorizeHost(actor, input.HostID); err != nil {
 		return nil, err
 	}
-	return engine.StartRun(ctx, actor.ID, runID, diagnosticPrefix+input.HostID+":"+kind, failure, func(runCtx context.Context, output io.Writer) error {
+	return engine.StartRecordedRun(ctx, core.RunMeta{RunID: runID, UserID: actor.ID, Role: actor.Role, ConversationID: diagnosticPrefix + input.HostID + ":" + kind, HostID: input.HostID, Kind: "diagnostic", Title: "AI 诊断 · " + kind}, false, failure, func(runCtx context.Context, output io.Writer) error {
 		startedAt := time.Now()
 		capture := &reportCapture{output: output}
 		if err := s.DiagnoseStream(runCtx, actor, input, capture); err != nil {

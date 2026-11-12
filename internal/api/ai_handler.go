@@ -71,6 +71,10 @@ func RegisterAIRoutes(group *gin.RouterGroup, handler *AIHandler) {
 	group.GET(generated.GinPath("ai.runs"), handler.Runs)
 	group.GET(generated.GinPath("ai.run.events"), handler.RunEvents)
 	group.POST(generated.GinPath("ai.run.cancel"), handler.CancelRun)
+	group.GET(generated.GinPath("ai.run.history"), handler.RunHistory)
+	group.GET(generated.GinPath("ai.run.detail"), handler.RunDetail)
+	group.POST(generated.GinPath("ai.run.pause"), handler.PauseRun)
+	group.POST(generated.GinPath("ai.run.resume"), handler.ResumeRun)
 	group.POST(generated.GinPath("ai.undo"), handler.Undo)
 }
 
@@ -1019,4 +1023,75 @@ func (h *AIHandler) TestReasoningCapability(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "capability": report})
+}
+
+// RunHistory lists the actor's recent recorded runs for the task center.
+func (h *AIHandler) RunHistory(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	limit, _ := strconv.Atoi(c.Query("limit"))
+	runs, err := h.service.RunHistory(c.Request.Context(), actor, limit)
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "runs": runs})
+}
+
+// RunDetail is one recorded run with its steps.
+func (h *AIHandler) RunDetail(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	run, steps, err := h.service.RunDetail(c.Request.Context(), actor, c.Param("runId"))
+	if err != nil {
+		writeRunError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "run": run, "steps": steps})
+}
+
+// PauseRun stops a run so it can be continued later.
+func (h *AIHandler) PauseRun(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	if err := h.service.PauseRun(actor, c.Param("runId")); err != nil {
+		writeRunError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+// ResumeRun continues a paused or interrupted run under the same id; the
+// browser then reads its events as usual.
+func (h *AIHandler) ResumeRun(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	runID := c.Param("runId")
+	run, err := h.service.ResumeRun(core.WithRequestID(c.Request.Context(), runID), actor, runID, func(err error) []byte { return aiErrorFrame(runID, err) })
+	if err != nil {
+		writeRunError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "run": run.View()})
+}
+
+func writeRunError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, core.ErrRunNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "找不到这次 AI 运行"})
+	case errors.Is(err, core.ErrRunNotResumable):
+		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "这次 AI 运行已经结束，不能暂停或继续"})
+	case errors.Is(err, core.ErrRunBusy):
+		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "这次 AI 运行正在进行，或同时进行的运行太多"})
+	default:
+		writeAIServiceError(c, err)
+	}
 }
