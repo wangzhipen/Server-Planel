@@ -380,21 +380,23 @@ func (h *SiteSSLHandler) SaveSettings(c *gin.Context) {
 		return
 	}
 	var input struct {
-		HostID   string             `json:"hostId"`
-		Domain   string             `json:"domain"`
-		Aliases  []string           `json:"aliases"`
-		Redirect *sitessl.Redirect  `json:"redirect"`
-		Allow    []string           `json:"allow"`
-		Deny     []string           `json:"deny"`
-		Auth     []sitessl.AuthUser `json:"auth"`
-		Waf      []string           `json:"waf"`
-		Upstream *sitessl.Upstream  `json:"upstream"`
+		HostID   string                 `json:"hostId"`
+		Domain   string                 `json:"domain"`
+		Aliases  []string               `json:"aliases"`
+		Redirect *sitessl.Redirect      `json:"redirect"`
+		Allow    []string               `json:"allow"`
+		Deny     []string               `json:"deny"`
+		Auth     []sitessl.AuthUser     `json:"auth"`
+		Waf      []string               `json:"waf"`
+		Upstream *sitessl.Upstream      `json:"upstream"`
+		Rewrite  *sitessl.Rewrite       `json:"rewrite"`
+		Paths    []sitessl.PathRedirect `json:"paths"`
 	}
 	if c.ShouldBindJSON(&input) != nil || input.HostID == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
 		return
 	}
-	settings, err := h.service.SaveSiteSettings(c.Request.Context(), input.HostID, input.Domain, sitessl.Settings{Aliases: input.Aliases, Redirect: input.Redirect, Allow: input.Allow, Deny: input.Deny, Waf: input.Waf, Upstream: input.Upstream}, input.Auth)
+	settings, err := h.service.SaveSiteSettings(c.Request.Context(), input.HostID, input.Domain, sitessl.Settings{Aliases: input.Aliases, Redirect: input.Redirect, Allow: input.Allow, Deny: input.Deny, Waf: input.Waf, Upstream: input.Upstream, Rewrite: input.Rewrite, Paths: input.Paths}, input.Auth)
 	if err != nil {
 		writeSiteSSLError(c, err)
 		return

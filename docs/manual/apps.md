@@ -37,6 +37,12 @@ Agent 主机上，Docker 操作经受限的 Docker 代理（docker-broker）执�
 
 **访问控制**：IP 白名单（名单外返回 403，记得包含自己的出口 IP）、密码保护（Basic Auth）、每个 IP 的限流、整站跳转。
 
+**伪静态和路径重定向**（网站设置 →「伪静态」）：
+
+- 模板：WordPress、Laravel、ThinkPHP、Typecho、前端单页应用（Vue/React history 路由）。只在请求的文件不存在时交给入口文件，已有文件和证书验证路径不受影响；反向代理网站不需要模板。
+- 自定义规则：nginx 的 `rewrite`、`return`、`set`、`if`、`break`，每行一条；其他指令（如 `root`、`include`、`proxy_pass`）不允许写在这里。
+- 路径重定向：旧路径 → 新路径或完整地址，301/302 可选，可以包含子路径（/old/a → /new/a），最多 30 条；查询参数会带过去。路径重定向优先于整站跳转。
+
 每次修改 Nginx 配置前都会用 `nginx -t` 校验，不通过就保持原样。
 
 ## 数据库 {#database}

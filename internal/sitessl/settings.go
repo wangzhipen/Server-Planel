@@ -36,13 +36,15 @@ type Redirect struct {
 
 // Settings are the extra behaviours of one site.
 type Settings struct {
-	Aliases   []string  `json:"aliases"`
-	Redirect  *Redirect `json:"redirect,omitempty"`
-	Allow     []string  `json:"allow"`
-	Deny      []string  `json:"deny"`
-	AuthUsers []string  `json:"authUsers"`
-	Waf       []string  `json:"waf"`
-	Upstream  *Upstream `json:"upstream,omitempty"`
+	Aliases   []string       `json:"aliases"`
+	Redirect  *Redirect      `json:"redirect,omitempty"`
+	Allow     []string       `json:"allow"`
+	Deny      []string       `json:"deny"`
+	AuthUsers []string       `json:"authUsers"`
+	Waf       []string       `json:"waf"`
+	Upstream  *Upstream      `json:"upstream,omitempty"`
+	Rewrite   *Rewrite       `json:"rewrite,omitempty"`
+	Paths     []PathRedirect `json:"paths"`
 	// Proxy: the site is a reverse proxy, so it can balance backends.
 	Proxy bool `json:"proxy"`
 }
@@ -66,7 +68,7 @@ const (
 	maxAuthUsers  = 20
 	settingsMark  = "# server-panel "
 	acmeLocation  = "location ^~ " + challengePath + " {\n    root " + acmeRoot + ";\n    default_type text/plain;\n    allow all;\n    auth_basic off;\n    try_files $uri =404;\n}\n"
-	settingsFiles = "aliases redirect access waf balance"
+	settingsFiles = "aliases redirect access waf balance paths rewrite"
 )
 
 func normalizeAddresses(values []string) ([]string, error) {
@@ -103,6 +105,12 @@ func normalizeSettings(domain string, settings Settings, users []AuthUser) (Sett
 		return Settings{}, nil, err
 	}
 	if out.Upstream, err = normalizeUpstream(settings.Upstream); err != nil {
+		return Settings{}, nil, err
+	}
+	if out.Rewrite, err = normalizeRewrite(settings.Rewrite, false); err != nil {
+		return Settings{}, nil, err
+	}
+	if out.Paths, err = normalizePaths(settings.Paths); err != nil {
 		return Settings{}, nil, err
 	}
 	seen := map[string]bool{domain: true}
@@ -183,7 +191,7 @@ func markLine(value any) string {
 
 // renderSettings returns the three include files ("" removes one).
 func renderSettings(slug string, settings Settings) map[string]string {
-	files := map[string]string{"aliases": "", "redirect": "", "access": "", "waf": renderWaf(settings.Waf), "balance": ""}
+	files := map[string]string{"aliases": "", "redirect": "", "access": "", "waf": renderWaf(settings.Waf), "balance": "", "paths": renderPaths(settings.Paths), "rewrite": renderRewrite(settings.Rewrite)}
 	if settings.Upstream != nil {
 		files["balance"] = balanceInclude
 	}
@@ -227,7 +235,7 @@ true`, includeRoot, slug, settingsFiles, authRoot, siteFile(slug), upstreamMark)
 }
 
 func parseSettings(output string) Settings {
-	settings := Settings{Aliases: []string{}, Allow: []string{}, Deny: []string{}, AuthUsers: []string{}, Waf: []string{}}
+	settings := Settings{Aliases: []string{}, Allow: []string{}, Deny: []string{}, AuthUsers: []string{}, Waf: []string{}, Paths: []PathRedirect{}}
 	for _, line := range strings.Split(strings.ReplaceAll(output, "\r", ""), "\n") {
 		if line == "proxy" {
 			settings.Proxy = true
@@ -257,6 +265,16 @@ func parseSettings(output string) Settings {
 			var redirect Redirect
 			if json.Unmarshal([]byte(data), &redirect) == nil && redirect.Target != "" {
 				settings.Redirect = &redirect
+			}
+		case "paths":
+			var rules []PathRedirect
+			if json.Unmarshal([]byte(data), &rules) == nil {
+				settings.Paths = rules
+			}
+		case "rewrite":
+			var rewrite Rewrite
+			if json.Unmarshal([]byte(data), &rewrite) == nil && rewrite.Template != "" {
+				settings.Rewrite = &rewrite
 			}
 		case "waf":
 			var rules []string
@@ -372,7 +390,14 @@ func (s *Service) SaveSiteSettings(ctx context.Context, hostID, domain string, s
 	if clean.Upstream != nil && !current.Proxy {
 		return Settings{}, invalid("只有反向代理网站可以配置负载均衡")
 	}
-	output, err := s.run(ctx, hostID, settingsWriteScript(slug, renderSettings(slug, clean), users, clean.Upstream), 60*time.Second)
+	if clean.Rewrite != nil && clean.Rewrite.Template != "custom" && current.Proxy {
+		return Settings{}, invalid("反向代理网站的路径由后端处理，不能使用伪静态模板")
+	}
+	script := settingsWriteScript(slug, renderSettings(slug, clean), users, clean.Upstream)
+	if len(asRoot(script)) > maxSettingsScript {
+		return Settings{}, invalid("规则太多，超出了一次能写入的长度：请减少重定向、自定义规则或防护规则")
+	}
+	output, err := s.run(ctx, hostID, script, 60*time.Second)
 	if err != nil {
 		return Settings{}, err
 	}

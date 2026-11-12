@@ -107,6 +107,8 @@ schema:
       auth: object[]?
       waf: string[]?
       upstream: object?
+      rewrite: object?
+      paths: object[]?
   V8SiteSslCerts:
     fields:
       success: boolean

@@ -1,6 +1,8 @@
 package sitessl
 
 import (
+	"bytes"
+	"compress/gzip"
 	"encoding/base64"
 	"fmt"
 	"github.com/dapenginfo/server-panel-v4/internal/shellquote"
@@ -27,9 +29,21 @@ var (
 )
 
 // asRoot runs a script as root: directly for root, through sudo -n otherwise.
+// A long script (site settings with many rules) travels gzip-compressed so it
+// stays under the host command limit; short ones need nothing but base64.
 func asRoot(script string) string {
-	return `S=""; [ "$(id -u)" = 0 ] || S="sudo -n"; printf '%s' '` + base64.StdEncoding.EncodeToString([]byte(script)) + `' | base64 -d | $S sh`
+	plain := `S=""; [ "$(id -u)" = 0 ] || S="sudo -n"; printf '%s' '` + base64.StdEncoding.EncodeToString([]byte(script)) + `' | base64 -d | $S sh`
+	if len(plain) <= compressAbove {
+		return plain
+	}
+	var packed bytes.Buffer
+	zw, _ := gzip.NewWriterLevel(&packed, gzip.BestCompression)
+	_, _ = zw.Write([]byte(script))
+	_ = zw.Close()
+	return `S=""; [ "$(id -u)" = 0 ] || S="sudo -n"; printf '%s' '` + base64.StdEncoding.EncodeToString(packed.Bytes()) + `' | base64 -d | gzip -dc | $S sh`
 }
+
+const compressAbove = 6000
 
 var shellQuote = shellquote.Quote
 
