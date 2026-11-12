@@ -209,9 +209,6 @@
   "native-control": 1,
   "font-size": 1
  },
- "pages/application-center-page.tsx": {
-  "native-control": 18
- },
  "pages/audit-page.tsx": {
   "native-control": 2,
   "font-size": 5
@@ -258,10 +255,6 @@
  "pages/database-grants.tsx": {
   "native-control": 5,
   "font-size": 1
- },
- "pages/database-management-page.tsx": {
-  "native-control": 13,
-  "font-size": 4
  },
  "pages/database-ops.tsx": {
   "native-control": 3

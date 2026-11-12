@@ -23,6 +23,9 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ensureDatabaseBackup } from "@/pages/backup-defaults";
 import { DatabaseCreateWizard, type DatabaseDraft } from "@/pages/database-create-wizard";
+import { Input } from "@/components/ui/input";
+import { PlainButton } from "@/components/ui/plain-button";
+import { Select } from "@/components/ui/select";
 
 type Row = Record<string, unknown>;
 type EngineState = { state: "running" | "stopped" | "missing" | "unknown"; version: string };
@@ -393,10 +396,10 @@ export function DatabaseManagementPage({
         <PageBarActions className="ml-auto flex flex-wrap gap-2">
           {onBack && <Button variant="outline" size="sm" onClick={onBack}><ArrowLeft className="h-4 w-4" />{tx("返回", "Back")}</Button>}
           {!preferredHostId && (
-            <select aria-label={t("common.selectHost")} value={hostId} onChange={(event) => setSelectedHostId(event.target.value)} className="h-9 rounded-lg border bg-background px-3 text-sm">
+            <Select aria-label={t("common.selectHost")} value={hostId} onChange={(event) => setSelectedHostId(event.target.value)} className="w-auto h-9 rounded-lg border bg-background px-3 text-sm">
               <option value="">{t("common.selectHost")}</option>
               {hosts.data?.hosts.map((item) => <option key={item.id} value={item.id}>{item.name || item.address}</option>)}
-            </select>
+            </Select>
           )}
           <Button variant="outline" size="sm" onClick={() => { status.reload(); databases.reload(); users.reload(); }}><RefreshCw className={`h-4 w-4 ${status.loading ? "animate-spin" : ""}`} />{t("common.refresh")}</Button>
         </PageBarActions>
@@ -416,7 +419,7 @@ export function DatabaseManagementPage({
               <CardTitle className="flex flex-wrap items-center gap-2"><KeyRound className="h-4 w-4 text-primary" />
                 {postgresAvailable || engine === "postgresql" ? (
                   <span role="tablist" className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5 text-sm font-normal">
-                    {(["mysql", "postgresql"] as const).map((value) => <button key={value} type="button" role="tab" aria-selected={engine === value} onClick={() => setEngine(value)} className={`h-7 rounded-md px-3 ${engine === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground"}`}>{engineDefaults[value].label}</button>)}
+                    {(["mysql", "postgresql"] as const).map((value) => <PlainButton key={value} type="button" role="tab" aria-selected={engine === value} onClick={() => setEngine(value)} className={`h-7 rounded-md px-3 ${engine === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground"}`}>{engineDefaults[value].label}</PlainButton>)}
                   </span>
                 ) : engineDefaults[engine].label}
               </CardTitle>
@@ -445,9 +448,9 @@ export function DatabaseManagementPage({
                   </ul>
                 </div>
                 <form className="grid content-start gap-3 sm:grid-cols-[minmax(0,1fr)_7rem]" onSubmit={(event) => { event.preventDefault(); void connect(); }}>
-                  <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("管理员用户名", "Admin user")}</span><input className={inputClass} value={login.username} autoComplete="username" onChange={(event) => setLogin({ ...login, username: event.target.value })} /></label>
-                  <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("端口", "Port")}</span><input className={inputClass} inputMode="numeric" value={login.port} onChange={(event) => setLogin({ ...login, port: event.target.value })} /></label>
-                  <label className="space-y-1.5 text-sm sm:col-span-2"><span className="text-muted-foreground">{tx("密码", "Password")}</span><input className={inputClass} type="password" autoComplete="current-password" value={login.password} onChange={(event) => setLogin({ ...login, password: event.target.value })} placeholder={engine === "mysql" ? tx("安装时设置的 root 密码", "The root password set at install") : tx("postgres 用户的密码", "Password of the postgres user")} /></label>
+                  <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("管理员用户名", "Admin user")}</span><Input className={inputClass} value={login.username} autoComplete="username" onChange={(event) => setLogin({ ...login, username: event.target.value })} /></label>
+                  <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("端口", "Port")}</span><Input className={inputClass} inputMode="numeric" value={login.port} onChange={(event) => setLogin({ ...login, port: event.target.value })} /></label>
+                  <label className="space-y-1.5 text-sm sm:col-span-2"><span className="text-muted-foreground">{tx("密码", "Password")}</span><Input className={inputClass} type="password" autoComplete="current-password" value={login.password} onChange={(event) => setLogin({ ...login, password: event.target.value })} placeholder={engine === "mysql" ? tx("安装时设置的 root 密码", "The root password set at install") : tx("postgres 用户的密码", "Password of the postgres user")} /></label>
                   <Button type="submit" className="h-10 sm:col-span-2" disabled={!ready || connecting}>{connecting && <Loader2 className="h-4 w-4 animate-spin" />}{connecting ? tx("正在验证…", "Checking…") : tx("连接", "Connect")}</Button>
                 </form>
               </div>
@@ -456,9 +459,9 @@ export function DatabaseManagementPage({
             <div className="space-y-4">
               <div role="tablist" className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5">
                 {(["databases", "users", ...(engine === "mysql" ? ["ops"] : []), ...(isAdmin ? ["sql"] : [])] as Array<typeof tab>).map((value) => (
-                  <button key={value} type="button" role="tab" aria-selected={tab === value} onClick={() => setTab(value)} className={`h-8 rounded-md px-4 text-sm ${tab === value ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground"}`}>
+                  <PlainButton key={value} type="button" role="tab" aria-selected={tab === value} onClick={() => setTab(value)} className={`h-8 rounded-md px-4 text-sm ${tab === value ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground"}`}>
                     {value === "databases" ? tx("数据库 ({n})", "Databases ({n})", { n: userDatabases.length }) : value === "users" ? tx("用户 ({n})", "Users ({n})", { n: userRows.length }) : value === "sql" ? tx("SQL 查询", "SQL") : tx("运维与性能", "Operations")}
-                  </button>
+                  </PlainButton>
                 ))}
               </div>
               {tab === "sql" && isAdmin ? <DatabaseSQL hostId={hostId} engine={engine} port={port} credentialId={credentialId} databases={userDatabases} /> : tab === "ops" && engine === "mysql" ? <DatabaseOps hostId={hostId} query={query} base={{ engine: "mysql", port, credentialId }} /> : tab === "databases" ? (
@@ -480,8 +483,8 @@ export function DatabaseManagementPage({
                               <TableCell>
                                 <div className="flex items-center gap-2">
                                   <Database className={`h-4 w-4 shrink-0 ${system ? "text-muted-foreground/60" : "text-primary"}`} />
-                                  {browsable ? <button type="button" className="truncate text-left font-mono text-[13px] font-medium text-primary hover:underline" onClick={() => setDataDatabase(name)}>{name}</button> : <span className="truncate font-mono text-[13px] font-medium">{name}</span>}
-                                  {system && <span className="shrink-0 rounded bg-muted px-1.5 text-[10px]">{tx("系统库", "System")}</span>}
+                                  {browsable ? <PlainButton type="button" className="truncate text-left font-mono text-body-sm font-medium text-primary hover:underline" onClick={() => setDataDatabase(name)}>{name}</PlainButton> : <span className="truncate font-mono text-body-sm font-medium">{name}</span>}
+                                  {system && <span className="shrink-0 rounded bg-muted px-1.5 text-micro">{tx("系统库", "System")}</span>}
                                 </div>
                               </TableCell>
                               {engine === "mysql" && <>
@@ -514,7 +517,7 @@ export function DatabaseManagementPage({
                       <TableBody>
                         {userRows.map((item) => (
                           <TableRow key={`${item.name}@${item.host}`}>
-                            <TableCell className="font-mono text-[13px] font-medium">{item.name}</TableCell>
+                            <TableCell className="font-mono text-body-sm font-medium">{item.name}</TableCell>
                             <TableCell className="font-mono text-xs text-muted-foreground">{engine === "postgresql" ? (item.host === "superuser" ? tx("超级用户", "Superuser") : tx("普通用户", "Login role")) : item.host}</TableCell>
                             <TableCell>
                               <div className="flex justify-end gap-1">
@@ -551,11 +554,11 @@ export function DatabaseManagementPage({
             <>
               <DialogHeader><DialogTitle>{tx("创建数据库用户", "Create database user")}</DialogTitle><DialogDescription>{tx("可以顺便授予某个库的权限。", "Optionally grant access to one database.")}</DialogDescription></DialogHeader>
               <div className="space-y-3">
-                <label className="block space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("用户名", "Username")}</span><input className={inputClass} value={userDraft.name} onChange={(event) => setUserDraft({ ...userDraft, name: event.target.value })} /></label>
-                <label className="block space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("密码", "Password")}</span><input className={inputClass} type="password" autoComplete="new-password" value={userDraft.password} onChange={(event) => setUserDraft({ ...userDraft, password: event.target.value })} /></label>
+                <label className="block space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("用户名", "Username")}</span><Input className={inputClass} value={userDraft.name} onChange={(event) => setUserDraft({ ...userDraft, name: event.target.value })} /></label>
+                <label className="block space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("密码", "Password")}</span><Input className={inputClass} type="password" autoComplete="new-password" value={userDraft.password} onChange={(event) => setUserDraft({ ...userDraft, password: event.target.value })} /></label>
                 <div className="grid grid-cols-2 gap-3">
-                  <label className="block space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("授权数据库", "Database")}</span><select className={inputClass} value={userDraft.database} onChange={(event) => setUserDraft({ ...userDraft, database: event.target.value })}><option value="">{tx("暂不授权", "None")}</option>{userDatabases.map((name) => <option key={name}>{name}</option>)}</select></label>
-                  <label className="block space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("权限", "Privilege")}</span><select className={inputClass} disabled={!userDraft.database} value={userDraft.permission} onChange={(event) => setUserDraft({ ...userDraft, permission: event.target.value })}>{engine === "mysql" ? <option value="ALL PRIVILEGES">{tx("全部权限", "All")}</option> : PG_LEVELS.map((level) => <option key={level.id} value={level.id}>{tx(level.zh, level.en)}</option>)}{engine === "mysql" && PRESETS.filter((preset) => preset.id !== "all").map((preset) => <option key={preset.id} value={preset.keys.join(",")}>{tx(preset.zh, preset.en)}</option>)}</select></label>
+                  <label className="block space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("授权数据库", "Database")}</span><Select className={inputClass} value={userDraft.database} onChange={(event) => setUserDraft({ ...userDraft, database: event.target.value })}><option value="">{tx("暂不授权", "None")}</option>{userDatabases.map((name) => <option key={name}>{name}</option>)}</Select></label>
+                  <label className="block space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("权限", "Privilege")}</span><Select className={inputClass} disabled={!userDraft.database} value={userDraft.permission} onChange={(event) => setUserDraft({ ...userDraft, permission: event.target.value })}>{engine === "mysql" ? <option value="ALL PRIVILEGES">{tx("全部权限", "All")}</option> : PG_LEVELS.map((level) => <option key={level.id} value={level.id}>{tx(level.zh, level.en)}</option>)}{engine === "mysql" && PRESETS.filter((preset) => preset.id !== "all").map((preset) => <option key={preset.id} value={preset.keys.join(",")}>{tx(preset.zh, preset.en)}</option>)}</Select></label>
                 </div>
                 <div className="flex justify-end gap-2 pt-1"><Button variant="outline" onClick={() => setPending(null)} disabled={acting}>{t("common.cancel")}</Button><Button onClick={() => void createUser()} disabled={acting}>{acting && <Loader2 className="h-4 w-4 animate-spin" />}{tx("创建", "Create")}</Button></div>
               </div>
@@ -598,14 +601,14 @@ export function DatabaseManagementPage({
           {pending?.kind === "password" && (
             <>
               <DialogHeader><DialogTitle>{tx("修改 {name} 的密码", "Change password for {name}", { name: pending.name })}</DialogTitle><DialogDescription>{tx("新密码立即生效。", "Takes effect immediately.")}</DialogDescription></DialogHeader>
-              <input className={inputClass} type="password" autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} placeholder={tx("新密码（至少 6 位）", "New password (6+ chars)")} />
+              <Input className={inputClass} type="password" autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} placeholder={tx("新密码（至少 6 位）", "New password (6+ chars)")} />
               <div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setPending(null)} disabled={acting}>{t("common.cancel")}</Button><Button onClick={() => void confirmPending()} disabled={acting}>{t("common.confirm")}</Button></div>
             </>
           )}
           {(pending?.kind === "dropDatabase" || pending?.kind === "dropUser") && (
             <>
               <DialogHeader><DialogTitle>{pending.kind === "dropDatabase" ? tx("删除数据库", "Delete database") : tx("删除用户", "Delete user")}</DialogTitle><DialogDescription>{pending.kind === "dropDatabase" ? tx("将永久删除数据库 {name} 及其全部数据，建议先到「备份」中备份。", "Permanently deletes {name} and all its data; back it up first.", { name: pending.name }) : tx("将删除数据库用户 {name}。", "Deletes the database user {name}.", { name: pending.name })}</DialogDescription></DialogHeader>
-              {pending.kind === "dropDatabase" && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={backupBeforeDrop} onChange={(event) => setBackupBeforeDrop(event.target.checked)} />{tx("删除前先备份（备份失败则不删除，可在备份中恢复）", "Back up before deleting (cancels on failure; restorable from backups)")}</label>}
+              {pending.kind === "dropDatabase" && <label className="flex items-center gap-2 text-sm"><Checkbox checked={backupBeforeDrop} onChange={(event) => setBackupBeforeDrop(event.target.checked)} />{tx("删除前先备份（备份失败则不删除，可在备份中恢复）", "Back up before deleting (cancels on failure; restorable from backups)")}</label>}
               <div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setPending(null)} disabled={acting}>{t("common.cancel")}</Button><Button variant="destructive" onClick={() => void confirmPending()} disabled={acting}>{acting && <Loader2 className="h-4 w-4 animate-spin" />}{tx("删除", "Delete")}</Button></div>
             </>
           )}
