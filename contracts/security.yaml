@@ -224,6 +224,17 @@ routes:
     request: V8SecurityCenterSettingsInput
     response: V8SecurityCenterSettings
     permission: admin
+  - name: security.clamav
+    method: GET
+    path: /api/v8/security/hosts/{hostId}/clamav
+    response: V8SecurityClamAV
+    permission: admin
+  - name: security.clamavAction
+    method: POST
+    path: /api/v8/security/hosts/{hostId}/clamav
+    request: V8SecurityClamAVInput
+    response: V8SecurityClamAVResult
+    permission: admin
 schema:
   V8SecurityGuard:
     fields:
@@ -423,3 +434,16 @@ schema:
       success: boolean
       hosts: object[]
       release: object
+  V8SecurityClamAV:
+    fields:
+      success: boolean
+      clamav: object
+  V8SecurityClamAVInput:
+    fields:
+      action: string
+      mirror: string?
+      dir: string?
+  V8SecurityClamAVResult:
+    fields:
+      success: boolean
+      result: object

@@ -430,6 +430,23 @@ export const SERVER_MESSAGES: Array<[string, string]> = [
   // Storage (disks, mounts, swap).
   ["存储管理只支持 Linux 主机；Windows 请用磁盘管理", "Storage management covers Linux hosts; on Windows use Disk Management"],
   ["这是你正在访问面板的地址，状态页请用另一个域名", "That is the address you are using the panel at; give the status page another domain"],
+  // ClamAV signatures without the internet.
+  ["镜像地址只能是域名或 http(s) 地址，例如 http://10.0.0.5:8000", "The mirror must be a host name or an http(s) address, such as http://10.0.0.5:8000"],
+  ["主机上没有 freshclam，请先在软件市场安装 ClamAV", "The host has no freshclam; install ClamAV from the software market first"],
+  ["找不到 freshclam.conf", "freshclam.conf was not found"],
+  ["已改回官方更新源，病毒库已更新", "Back on the official update servers; the signatures are up to date"],
+  ["已改回官方更新源，但这次更新没有成功", "Back on the official update servers, but this update did not succeed"],
+  ["已改用镜像 %s，病毒库已更新", "Now using the mirror $1; the signatures are up to date"],
+  ["已改用镜像 %s，但这次更新没有成功，请检查镜像地址", "Now using the mirror $1, but this update did not succeed; check the mirror address"],
+  ["病毒库已更新", "The signatures are up to date"],
+  ["病毒库更新失败；没有外网时可以设置内网镜像，或导入离线病毒库文件", "The signature update failed; without internet access set a private mirror or import signature files"],
+  ["请填写主机上存放病毒库文件的绝对路径，例如 /root/clamav-offline", "Enter the absolute path of the folder on the host holding the signature files, such as /root/clamav-offline"],
+  ["主机上没有安装 ClamAV", "ClamAV is not installed on the host"],
+  ["主机上没有这个目录", "The host has no such folder"],
+  ["找不到 ClamAV 的病毒库目录", "ClamAV's signature folder was not found"],
+  ["目录里没有 .cvd、.cld 或 .cud 病毒库文件", "The folder has no .cvd, .cld or .cud signature files"],
+  ["已导入 %d 个病毒库文件", "Imported $1 signature files"],
+  ["没有导入任何文件：文件不是有效的 ClamAV 病毒库", "Nothing was imported: the files are not valid ClamAV databases"],
   // Host name, time zone and time synchronisation.
   ["主机名、时区和时间同步只支持 Linux 主机；Windows 请在系统设置里修改", "Host name, time zone and time sync cover Linux hosts; on Windows change them in Settings"],
   ["主机名只能由字母、数字和连字符组成，每段 1–63 个字符，不能以连字符开头或结尾", "A host name is letters, digits and hyphens, 1–63 characters per part, not starting or ending with a hyphen"],

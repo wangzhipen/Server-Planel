@@ -51,6 +51,8 @@ func RegisterSecurityRoutes(group *gin.RouterGroup, handler *SecurityHandler) {
 	group.POST(generated.GinPath("security.siteOptimize"), handler.OptimizeSite)
 	group.GET(generated.GinPath("security.tamper"), handler.Tamper)
 	group.POST(generated.GinPath("security.tamperAction"), handler.TamperAction)
+	group.GET(generated.GinPath("security.clamav"), handler.ClamAV)
+	group.POST(generated.GinPath("security.clamavAction"), handler.ClamAVAction)
 	group.GET(generated.GinPath("security.isolations"), handler.Isolations)
 	group.GET(generated.GinPath("security.isolation"), handler.IsolationStatus)
 	group.POST(generated.GinPath("security.isolate"), handler.Isolate)
@@ -105,6 +107,12 @@ func writeSecurityError(c *gin.Context, err error) {
 		c.JSON(http.StatusBadGateway, gin.H{"success": false, "message": "host check returned an incomplete or failed result"})
 	case errors.Is(err, security.ErrNotFound):
 		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": err.Error()})
+	case errors.Is(err, security.ErrClamAVInput):
+		message := err.Error()
+		if _, reason, ok := strings.Cut(message, ": "); ok {
+			message = reason
+		}
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": message})
 	case errors.Is(err, security.ErrInvalid):
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
 	case errors.Is(err, security.ErrIsolation):

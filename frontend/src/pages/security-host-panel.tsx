@@ -1,3 +1,4 @@
+import { ClamSignatures } from "@/pages/security-clam-signatures";
 import { ErrorNotice } from "@/components/error-notice";
 import { useEffect, useMemo, useState } from "react";
 import { Ban, Download, Loader2, Play, RefreshCw, ShieldCheck, Unlock } from "lucide-react";
@@ -356,6 +357,7 @@ function ClamCard({ hostId, tick, installed, version, ready, running, onScan, on
           <Button size="sm" variant="outline" onClick={() => onScan("quick")} disabled={!installed || running}>{running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}{running ? tx("扫描中…", "Scanning…") : tx("快速扫描", "Quick scan")}</Button>
           <Button size="sm" variant="ghost" onClick={() => onScan("full")} disabled={!installed || running}>{tx("全盘扫描", "Full scan")}</Button>
         </div>
+        {installed && <ClamSignatures hostId={hostId} />}
       </CardContent>
     </Card>
   );
