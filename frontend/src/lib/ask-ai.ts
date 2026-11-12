@@ -7,6 +7,8 @@ import { localize } from "@/i18n";
 export interface AskAIRequest {
   prompt: string;
   hostId?: string;
+  /** Open this conversation instead of asking (a run in the task tray). */
+  conversationId?: string;
 }
 
 const EVENT = "panel:ask-ai";
@@ -16,6 +18,13 @@ export function askAI(request: AskAIRequest) {
   const prompt = request.prompt.trim();
   if (!prompt) return;
   pending = { prompt, hostId: request.hostId || undefined };
+  window.dispatchEvent(new CustomEvent(EVENT));
+}
+
+/** Opens the assistant on an existing conversation. */
+export function openAIConversation(conversationId: string) {
+  if (!conversationId) return;
+  pending = { prompt: "", conversationId };
   window.dispatchEvent(new CustomEvent(EVENT));
 }
 

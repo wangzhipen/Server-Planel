@@ -443,14 +443,36 @@ func (s *Service) FindRun(userID, runID string) (*Run, error) {
 	return s.replayRun(loadCtx, userID, runID)
 }
 
-// CancelRun stops a run, including the tool it is waiting for.
+// CancelRun stops a run, including the tool it is waiting for. A run that
+// is no longer working but still open (paused, waiting on a card nobody
+// answered, or interrupted and not continued) is closed as cancelled, so it
+// leaves the task tray.
 func (s *Service) CancelRun(userID, runID string) error {
 	run, err := s.FindRun(userID, runID)
 	if err != nil {
 		return err
 	}
+	run.mu.Lock()
+	done := run.done
+	run.mu.Unlock()
+	if done {
+		s.closeStoredRun(userID, run.id)
+		return nil
+	}
 	run.cancel()
 	return nil
+}
+
+// closeStoredRun marks one of the user's open runs cancelled. A run that
+// already finished keeps its status.
+func (s *Service) closeStoredRun(userID, runID string) {
+	if !s.runsStored() {
+		return
+	}
+	writeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	now := formatTime(time.Now())
+	_, _ = s.db.ExecContext(writeCtx, `UPDATE ai_runs SET status=?, updated_at=?, finished_at=? WHERE id=? AND user_id=? AND status IN (?,?,?)`, RunCancelled, now, now, runID, userID, RunPaused, RunWaiting, RunInterrupted)
 }
 
 // PauseRun stops a run so it can be continued later; it is recorded as

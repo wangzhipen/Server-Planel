@@ -315,6 +315,10 @@ export function useAIState(props: AIAssistantPageProps) {
       if (docked && routeFromPath(window.location.pathname) === "ai") return;
       const request = takeAskAI();
       if (!request) return;
+      if (request.conversationId) {
+        setAsked(request);
+        return;
+      }
       newConversation();
       setScopeHost(request.hostId || "");
       setAsked(request);

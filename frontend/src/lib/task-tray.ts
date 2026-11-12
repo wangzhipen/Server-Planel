@@ -15,7 +15,7 @@ export type TrayTask = {
   updatedAt?: string;
 };
 
-const ACTIVE = new Set(["queued", "pending", "running", "paused", "cancelling"]);
+const ACTIVE = new Set(["queued", "pending", "running", "paused", "cancelling", "waiting"]);
 const FAILED = new Set(["failed", "interrupted", "error"]);
 
 /** Finished work stays in the tray this long. */

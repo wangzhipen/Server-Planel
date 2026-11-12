@@ -14,7 +14,14 @@ import type { useAIState } from "@/pages/ai/use-ai-state";
 export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
   const { pageChipState, abortRef, activeMode, activeModel, activeModelRef, activeProviderId, activeReasoningEffort, asked, autonomy, caseState, confirm, conversationId, conversations, detachView, docked, images, initialContext, itemsRef, memories, memoryDraft, memoryOn, newConversation, openRef, overlay, prefs, providers, reasoningCapability, reasoningEfforts, reasoningKey, renaming, runRef, scopeChangeRef, scopeHost, sending, setAsked, setAtBottom, setCaseState, setCompressionVersion, setConversationId, setConversationTokens, setEditingQuestion, setImages, setInput, setItems, setMemoryDraft, setRatings, setRenaming, setScopeHost, setSending, setSidebarOpen, stickRef, t, toast, turnStartedRef, tx } = ctx;
   useEffect(() => {
-    if (!asked || sending || conversationId || scopeHost !== (asked.hostId || "") || providers.loading) return;
+    if (!asked?.conversationId) return;
+    setAsked(null);
+    if (asked.conversationId !== conversationId) void openConversation({ id: asked.conversationId });
+    // openConversation only needs the setters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asked]);
+  useEffect(() => {
+    if (!asked || asked.conversationId || sending || conversationId || scopeHost !== (asked.hostId || "") || providers.loading) return;
     setAsked(null);
     void send(asked.prompt);
     // send reads the current render's state, which is what the guard checks.

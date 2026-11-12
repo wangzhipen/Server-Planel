@@ -66,6 +66,7 @@ export function taskSourceLabel(source: string) {
     vmlab: ["虚拟机", "VM lab"],
     runbook: ["预案", "Runbooks"],
     k8s: ["K8s 集群", "K8s clusters"],
+    ai: ["AI 助手", "AI assistant"],
   };
   const label = labels[String(source || "").toLowerCase()];
   return label ? localize(label[0], label[1]) : source;

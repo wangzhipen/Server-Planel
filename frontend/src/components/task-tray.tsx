@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CheckCircle2, ChevronDown, ListChecks, Loader2, Square, X, XCircle } from "lucide-react";
+import "@/i18n/pages/ai-runs";
+import { CheckCircle2, ChevronDown, Hand, ListChecks, Loader2, Pause, Play, Square, X, XCircle } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useToast } from "@/components/ui/toast";
 import { Progress } from "@/components/ui/progress";
@@ -8,10 +9,16 @@ import { statusLabel } from "@/i18n/status";
 import { desktopPost, isDesktop } from "@/lib/desktop";
 import { isActiveStatus, isFailedStatus, newlyFinished, toTrayTask, trayView, type TrayTask } from "@/lib/task-tray";
 import { cn } from "@/lib/utils";
+import { openAIConversation } from "@/lib/ask-ai";
+import { parseRuns, runActions, runToTray, type AIRunTask } from "@/lib/ai-runs";
 import { bilingualText, taskSourceLabel, taskTitle } from "@/pages/task-format";
 import { PlainButton } from "@/components/ui/plain-button";
 
 const POLL_MS = 5000;
+
+function aiRun(task: TrayTask) {
+  return (task as Partial<AIRunTask>).run;
+}
 
 /**
  * Bottom-right summary of long-running work from every module: what is still
@@ -35,7 +42,9 @@ export function TaskTray({ onNavigate, className }: { onNavigate: (path: string)
     const title = failed ? tx("任务失败：{name}", "Task failed: {name}", { name: taskTitle(task.name) }) : cancelled ? tx("任务已取消：{name}", "Task cancelled: {name}", { name: taskTitle(task.name) }) : tx("任务完成：{name}", "Task done: {name}", { name: taskTitle(task.name) });
     const body = bilingualText(failed ? task.errorMessage || task.message || "" : task.message || "");
     const background = typeof document !== "undefined" && (document.hidden || !document.hasFocus());
-    if (isDesktop() && background) desktopPost({ t: "notify", title, body, severity: failed ? "critical" : "info", path: `/tasks?task=${encodeURIComponent(task.id)}`, tag: `task:${task.id}` });
+    // An AI run that ends in front of the user ends in the chat they watch.
+    if (aiRun(task) && !background) return;
+    if (isDesktop() && background) desktopPost({ t: "notify", title, body, severity: failed ? "critical" : "info", path: aiRun(task) ? "/tasks" : `/tasks?task=${encodeURIComponent(task.id)}`, tag: `task:${task.id}` });
     else toast(title, body || undefined);
   }, [toast, tx]);
 
@@ -44,9 +53,14 @@ export function TaskTray({ onNavigate, className }: { onNavigate: (path: string)
     const controller = new AbortController();
     inFlight.current = controller;
     try {
-      const response = await v8Api.listTasks({ signal: controller.signal, query: { limit: 30 } } as Parameters<typeof v8Api.listTasks>[0]);
+      // AI runs (plan I6) sit next to the tasks; the tray works without them.
+      const [response, runs] = await Promise.all([
+        v8Api.listTasks({ signal: controller.signal, query: { limit: 30 } } as Parameters<typeof v8Api.listTasks>[0]),
+        v8Api.call<unknown>("GET", "/api/v8/ai/run-history?limit=10").then(parseRuns).catch(() => []),
+      ]);
       if (controller.signal.aborted || !response?.success) return;
-      const next = (response.tasks || []).map((item) => toTrayTask(item as Record<string, unknown>)).filter((item): item is TrayTask => Boolean(item));
+      const at = Date.now();
+      const next = [...(response.tasks || []).map((item) => toTrayTask(item as Record<string, unknown>)).filter((item): item is TrayTask => Boolean(item)), ...runs.map((run) => runToTray(run, at))];
       // The first load only learns what is running; nothing is announced.
       if (seenActive.current) newlyFinished(seenActive.current, next).forEach(announce);
       seenActive.current = new Set(next.filter((item) => isActiveStatus(item.status)).map((item) => item.id));
@@ -95,10 +109,15 @@ export function TaskTray({ onNavigate, className }: { onNavigate: (path: string)
     return () => window.removeEventListener("keydown", onKey);
   }, [open]);
 
-  async function cancel(task: TrayTask) {
+  async function cancel(task: TrayTask, action: "cancel" | "pause" | "resume" = "cancel") {
     setCancelling(task.id);
     try {
-      await v8Api.cancelTask(task.id);
+      const run = aiRun(task);
+      if (run) {
+        const result = await v8Api.call<{ success?: boolean; message?: string }>("POST", `/api/v8/ai/runs/${encodeURIComponent(run.id)}/${action}`, {});
+        if (result && result.success === false) throw new Error(result.message || "");
+        if (action === "resume" && run.conversationId) openAIConversation(run.conversationId);
+      } else await v8Api.cancelTask(task.id);
       await load();
     } catch {
       toast(tx("取消失败", "Could not cancel"), tx("任务可能已经结束，请到任务中心查看", "It may have finished already; see the task center"));
@@ -111,6 +130,9 @@ export function TaskTray({ onNavigate, className }: { onNavigate: (path: string)
   const failures = view.recent.filter((task) => isFailedStatus(task.status)).length;
   const openTask = (task: TrayTask) => {
     setOpen(false);
+    const run = aiRun(task);
+    if (run?.conversationId) return openAIConversation(run.conversationId);
+    if (run) return onNavigate("/tasks");
     onNavigate(`/tasks?task=${encodeURIComponent(task.id)}`);
   };
   const dismissAll = () => {
@@ -130,15 +152,25 @@ export function TaskTray({ onNavigate, className }: { onNavigate: (path: string)
             </div>
           </div>
           <ul className="max-h-[min(60vh,28rem)] divide-y overflow-y-auto">
-            {view.active.map((task) => (
+            {view.active.map((task) => {
+              const run = aiRun(task);
+              const actions = run ? runActions(run) : undefined;
+              const note = run && task.status === "waiting" && run.waiting > 0 ? t("aiRuns.waiting", { n: run.waiting }) : task.message ? bilingualText(task.message) : "";
+              return (
               <li key={task.id} className="space-y-1.5 px-4 py-3">
                 <div className="flex items-start gap-2">
-                  <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-primary" />
+                  {task.status === "waiting" ? <Hand className="mt-0.5 h-4 w-4 shrink-0 text-warning" /> : task.status === "paused" ? <Pause className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" /> : <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-primary" />}
                   <PlainButton type="button" className="min-w-0 flex-1 text-left" onClick={() => openTask(task)}>
                     <p className="truncate text-sm font-medium hover:underline">{taskTitle(task.name)}</p>
-                    <p className="truncate text-xs text-muted-foreground">{taskSourceLabel(task.source)} · {statusLabel(task.status, t)}{task.message ? ` · ${bilingualText(task.message)}` : ""}</p>
+                    <p className="truncate text-xs text-muted-foreground">{taskSourceLabel(task.source)} · {statusLabel(task.status, t)}{note ? ` · ${note}` : ""}</p>
                   </PlainButton>
-                  {task.status !== "cancelling" && (
+                  {actions?.pause && (
+                    <PlainButton type="button" aria-label={t("aiRuns.pause")} title={t("aiRuns.pause")} disabled={cancelling === task.id} className="rounded-md p-1 text-muted-foreground hover:bg-accent disabled:opacity-50" onClick={() => void cancel(task, "pause")}><Pause className="h-3.5 w-3.5" /></PlainButton>
+                  )}
+                  {actions?.resume && (
+                    <PlainButton type="button" aria-label={t("aiRuns.resume")} title={t("aiRuns.resume")} disabled={cancelling === task.id} className="rounded-md p-1 text-primary hover:bg-accent disabled:opacity-50" onClick={() => void cancel(task, "resume")}><Play className="h-3.5 w-3.5" /></PlainButton>
+                  )}
+                  {task.status !== "cancelling" && (!actions || actions.cancel) && (
                     <PlainButton type="button" aria-label={tx("取消任务", "Cancel task")} title={tx("取消任务", "Cancel task")} disabled={cancelling === task.id} className="rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-destructive disabled:opacity-50" onClick={() => void cancel(task)}>
                       {cancelling === task.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Square className="h-3.5 w-3.5" />}
                     </PlainButton>
@@ -146,7 +178,8 @@ export function TaskTray({ onNavigate, className }: { onNavigate: (path: string)
                 </div>
                 {task.progress !== undefined && <div className="flex items-center gap-2 pl-6"><Progress value={task.progress} className="h-1.5 flex-1" /><span className="num w-9 text-right text-xs text-muted-foreground">{task.progress}%</span></div>}
               </li>
-            ))}
+              );
+            })}
             {view.recent.map((task) => {
               const failed = isFailedStatus(task.status);
               return (

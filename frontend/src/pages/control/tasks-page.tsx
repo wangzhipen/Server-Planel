@@ -23,6 +23,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
+import { AIRunsCard } from "@/components/ai-runs";
 import { requireSuccess, type Row, rows, taskDetailView, taskIsActive, value, variant } from "@/pages/control/shared";
 
 export function ProductTasksPage({ compact = false }: { compact?: boolean } = {}) {
@@ -139,6 +140,7 @@ export function ProductTasksPage({ compact = false }: { compact?: boolean } = {}
           </Button>
         </PageBarActions>
       </div>}
+      {!compact && <AIRunsCard hostName={(id) => (id ? hostNames.get(id) : undefined)} />}
       <div className="grid gap-4 lg:grid-cols-[1fr_1.2fr]">
         <Card>
           <CardHeader className="space-y-3">

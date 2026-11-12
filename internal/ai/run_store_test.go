@@ -251,3 +251,33 @@ func TestMergeFramesKeepsRichEventsApart(t *testing.T) {
 		t.Fatalf("merged text %q", event.Content)
 	}
 }
+
+func TestCancellingAnOpenStoredRunClosesItForItsOwnerOnly(t *testing.T) {
+	s := storedRunService(t)
+	ctx := context.Background()
+	now := time.Now()
+	for id, status := range map[string]string{"paused": RunPaused, "waiting": RunWaiting, "interrupted": RunInterrupted, "done": RunDone, "attention": RunAttention} {
+		s.insertRun(ctx, RunMeta{RunID: id, UserID: "u1", Role: "admin", Request: &ChatRequest{Messages: []ChatMessage{{Role: "user", Content: id}}}}, now)
+		s.setRunStatus(ctx, id, status, "", status != RunInterrupted)
+	}
+	// Another user cannot close it, and it stays open.
+	if err := s.CancelRun("u2", "paused"); err == nil {
+		t.Fatal("another user cancelled the run")
+	}
+	if record, _, _ := s.StoredRun(ctx, "u1", "paused"); record.Status != RunPaused {
+		t.Fatalf("status after foreign cancel %s", record.Status)
+	}
+	for id, want := range map[string]string{"paused": RunCancelled, "waiting": RunCancelled, "interrupted": RunCancelled, "done": RunDone, "attention": RunAttention} {
+		if err := s.CancelRun("u1", id); err != nil {
+			t.Fatalf("cancel %s: %v", id, err)
+		}
+		record, _, _ := s.StoredRun(ctx, "u1", id)
+		if record.Status != want || (want == RunCancelled && record.FinishedAt == nil) {
+			t.Fatalf("%s status %s, want %s", id, record.Status, want)
+		}
+	}
+	// A cancelled run cannot be continued.
+	if _, _, err := s.ResumeRequest(ctx, "u1", "paused"); err == nil {
+		t.Fatal("cancelled run resumed")
+	}
+}
