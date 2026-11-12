@@ -54,6 +54,34 @@ routes:
     request: V8StorageSwappiness
     response: V8StorageResult
     permission: admin
+  - name: storage.clock
+    method: GET
+    path: /api/v8/hosts/{hostId}/clock
+    response: V8StorageClock
+    permission: admin
+  - name: storage.clock.hostname
+    method: PUT
+    path: /api/v8/hosts/{hostId}/clock/hostname
+    request: V8ClockHostname
+    response: V8StorageResult
+    permission: admin
+  - name: storage.clock.timezone
+    method: PUT
+    path: /api/v8/hosts/{hostId}/clock/timezone
+    request: V8ClockTimezone
+    response: V8StorageResult
+    permission: admin
+  - name: storage.clock.ntp
+    method: PUT
+    path: /api/v8/hosts/{hostId}/clock/ntp
+    request: V8ClockNTP
+    response: V8StorageResult
+    permission: admin
+  - name: storage.clock.sync
+    method: POST
+    path: /api/v8/hosts/{hostId}/clock/sync
+    response: V8StorageResult
+    permission: admin
 schema:
   V8StorageOverview:
     fields:
@@ -92,3 +120,17 @@ schema:
   V8StorageSwappiness:
     fields:
       value: integer
+  V8StorageClock:
+    fields:
+      success: boolean
+      clock: object
+  V8ClockHostname:
+    fields:
+      hostname: string
+  V8ClockTimezone:
+    fields:
+      timezone: string
+  V8ClockNTP:
+    fields:
+      enabled: boolean
+      servers: string[]?

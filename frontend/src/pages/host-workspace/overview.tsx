@@ -9,6 +9,7 @@ import { useI18n, localize } from "@/i18n";
 import { formatBytes, formatRate, formatTimestamp } from "@/lib/formatters";
 import { interfaceKind } from "@/lib/host-network";
 import { type JsonRecord, record, stringValue } from "@/pages/host-workspace/shared";
+import { HostClockCard } from "@/pages/host-workspace/host-clock";
 
 type OverviewMetric = { available?: boolean; value?: number };
 
@@ -41,6 +42,8 @@ export function WorkspaceOverview({
 }) {
   const { t } = useI18n();
   const hostId = host?.id || "";
+  const session = useV8Query((signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true, dedupKey: "current-session" });
+  const isAdmin = session.data?.user?.role === "admin";
   const monitoring = useV8Query(
     (signal) => v8Api.getMonitoringOverview({ signal }),
     [],
@@ -142,6 +145,7 @@ export function WorkspaceOverview({
           </div>
         </CardContent>
       </Card>
+      {isAdmin && hostId && !/windows/i.test(String(system.os || host?.os || "")) && <HostClockCard hostId={hostId} />}
     </div>
   );
 }

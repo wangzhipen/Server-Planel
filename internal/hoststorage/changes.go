@@ -17,6 +17,8 @@ type Result struct {
 	After       int64  `json:"after,omitempty"`
 	Output      string `json:"output,omitempty"`
 	FstabBackup string `json:"fstabBackup,omitempty"`
+	// Backup is a configuration file saved before it was changed.
+	Backup string `json:"backup,omitempty"`
 }
 
 func result(message, output string) Result {

@@ -37,6 +37,11 @@ func RegisterStorageRoutes(group *gin.RouterGroup, handler *StorageHandler) {
 	group.PUT(generated.GinPath("storage.swap.resize"), handler.ResizeSwap)
 	group.POST(generated.GinPath("storage.swap.remove"), handler.RemoveSwap)
 	group.PUT(generated.GinPath("storage.swappiness"), handler.Swappiness)
+	group.GET(generated.GinPath("storage.clock"), handler.Clock)
+	group.PUT(generated.GinPath("storage.clock.hostname"), handler.Hostname)
+	group.PUT(generated.GinPath("storage.clock.timezone"), handler.Timezone)
+	group.PUT(generated.GinPath("storage.clock.ntp"), handler.NTP)
+	group.POST(generated.GinPath("storage.clock.sync"), handler.SyncClock)
 }
 
 func (h *StorageHandler) ready(c *gin.Context) (server.Principal, hosts.User, bool) {
@@ -192,4 +197,62 @@ func (h *StorageHandler) serviceOrNil() *hoststorage.Service {
 		return &hoststorage.Service{}
 	}
 	return h.service
+}
+
+// ---- host name, time zone and time synchronisation ----
+
+func (h *StorageHandler) Clock(c *gin.Context) {
+	if _, user, ok := h.ready(c); ok {
+		clock, err := h.service.Clock(c.Request.Context(), user, c.Param("hostId"))
+		if err != nil {
+			writeStorageError(c, err)
+			return
+		}
+		c.Header("Cache-Control", "no-store")
+		c.JSON(http.StatusOK, gin.H{"success": true, "clock": clock})
+	}
+}
+
+type hostnameRequest struct {
+	Hostname string `json:"hostname"`
+}
+
+type timezoneRequest struct {
+	Timezone string `json:"timezone"`
+}
+
+func (h *StorageHandler) Hostname(c *gin.Context) {
+	storageChange(h, c, "hostname", func(r hostnameRequest) string { return r.Hostname }, func(ctx context.Context, user hosts.User, hostID string, r hostnameRequest) (hoststorage.Result, error) {
+		return h.service.SetHostname(ctx, user, hostID, r.Hostname)
+	})
+}
+
+func (h *StorageHandler) Timezone(c *gin.Context) {
+	storageChange(h, c, "timezone", func(r timezoneRequest) string { return r.Timezone }, func(ctx context.Context, user hosts.User, hostID string, r timezoneRequest) (hoststorage.Result, error) {
+		return h.service.SetTimezone(ctx, user, hostID, r.Timezone)
+	})
+}
+
+func (h *StorageHandler) NTP(c *gin.Context) {
+	storageChange(h, c, "ntp", func(r hoststorage.NTPChange) string {
+		state := "off"
+		if r.Enabled {
+			state = "on"
+		}
+		return strings.TrimSpace(state + " " + strings.Join(r.Servers, " "))
+	}, h.serviceOrNil().SetNTP)
+}
+
+func (h *StorageHandler) SyncClock(c *gin.Context) {
+	principal, user, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	result, err := h.service.SyncNow(c.Request.Context(), user, c.Param("hostId"))
+	h.record(c, principal, "ntp.sync", "", err)
+	if err != nil {
+		writeStorageError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "result": result})
 }
