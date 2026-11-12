@@ -1,5 +1,36 @@
 [
   {
+    "release": 372,
+    "date": "2026-11-12",
+    "items": [
+      {"area":"panel","zh":"AI 助手的输入框改成一行，发送键在右侧；截图、剪贴板、提示词、记忆和「修改操作如何执行」收进带说明的「+」菜单，记忆关闭或自动执行时输入框旁有提示","en":"The AI assistant's input is one row with send on the right; screenshot, clipboard, prompts, memory and how changes run move into a labelled + menu, with a chip when memory is off or changes run automatically"},
+      {"area":"panel","zh":"在「应用」的某个标签页切换主机时停在原标签页；没有选主机时网站页不再反复加载；手机上网络页的操作按钮会换行","en":"Switching host on an Apps tab stays on that tab; the websites page no longer reloads in a loop with no host chosen; network actions wrap on phones"}
+    ]
+  },
+  {
+    "release": 371,
+    "date": "2026-11-12",
+    "items": [
+      {"area":"panel","zh":"界面统一：全部页面使用同一套输入框、下拉框、按钮、表格和字号；暖石色浅色和深色为默认外观，颜色主题、背景和照片移到外观设置的「个性化（实验性）」","en":"One look everywhere: every page uses the same inputs, selects, buttons, tables and type scale; warm stone light and dark is the default, with colour themes, backdrops and photos moved to Appearance → Personalise (experimental)"},
+      {"area":"panel","zh":"「应用」合并为一个入口：容器、Compose、部署和服务器软件成为它的标签页，旧地址自动跳到对应标签","en":"One Apps entry: containers, Compose, deployments and server software are its tabs; old addresses open the matching tab"},
+      {"area":"panel","zh":"主机和容器列表可排序、搜索、筛选、导出 CSV，点一行打开详情抽屉；新建网站和数据库改为分步向导","en":"Host and container lists sort, search, filter and export CSV, and a row opens a details drawer; creating a site or a database is a step-by-step wizard"},
+      {"area":"panel","zh":"首次打开更快：首屏脚本从 648 KB 降到 296 KB，助手、命令面板、通知等在首页显示后再加载","en":"Faster first load: the first script drops from 648 KB to 296 KB; the assistant, command palette and inbox load after the first page"},
+      {"area":"client","zh":"客户端内的面板页面随面板一起更新为新界面","en":"The panel pages inside the client get the new look with the panel"}
+    ]
+  },
+  {
+    "release": 370,
+    "date": "2026-11-12",
+    "items": [
+      {"area":"panel","zh":"首次使用向导：账号安全、面板地址和证书、第一台主机、必须收到测试消息的通知渠道、面板自身备份；安装后管理员 admin 使用 24 小时有效的一次性密码","en":"First-run wizard: account security, panel address and certificate, the first host, a notification channel whose test must arrive, and the panel's own backup; after install the admin account has a one-time password valid for 24 hours"},
+      {"area":"panel","zh":"面板内升级：设置 → 系统 → 面板更新，可选稳定或测试通道，更新包经发布密钥签名校验，失败自动回滚","en":"In-panel upgrades: Settings → System → Panel updates follows a stable or test channel; packages are checked against the release key and a failed upgrade rolls back"},
+      {"area":"panel","zh":"默认告警和备份：新主机自带负载异常规则，新网站自带可用性拨测；新建网站、数据库默认每天备份，新主机默认每天备份 /etc","en":"Default alerts and backups: new hosts get an unusual-load rule and new sites an availability probe; new sites and databases are backed up daily, and new hosts back up /etc daily"},
+      {"area":"panel","zh":"通知更可靠：可设备用渠道，其他渠道重试后仍发不出的消息会转到备用渠道并说明原因","en":"More reliable notifications: a backup channel receives, with the reason, any message another channel still could not deliver after retrying"},
+      {"area":"panel","zh":"AI 数据隐私：发给模型的内容默认隐藏密码、密钥、令牌和私钥","en":"AI data privacy: passwords, keys, tokens and private keys are hidden from what is sent to the model by default"},
+      {"area":"client","zh":"客户端安装包和更新包带数字签名；标题栏加了帮助按钮","en":"The client's installer and updates are digitally signed; the title bar has a help button"}
+    ]
+  },
+  {
     "release": 369,
     "date": "2026-11-12",
     "items": [
