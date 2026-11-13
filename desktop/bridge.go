@@ -240,6 +240,12 @@ func (w *Window) onMessage(message, source string) {
 		if a.reporter(w) {
 			a.tray.setAlerts(w.panelID, m.Count, m.Critical)
 		}
+	case "trayWaiting":
+		// AI changes waiting for this user's confirmation (plan CA4): a
+		// number for the tray, never what they are.
+		if a.reporter(w) {
+			a.tray.setWaiting(w.panelID, m.Count)
+		}
 	case "saveFile":
 		if m.Root != "" && !a.granted(w.panelID, "files") {
 			// Saving into a folder given to the client writes into it.

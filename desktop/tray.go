@@ -22,6 +22,7 @@ type Tray struct {
 	critical       int
 	hosts          []trayHost
 	panelDown      bool
+	waiting        int // AI changes waiting for confirmation, all panels
 	taskbarCreated uint32
 	added          bool
 	hinted         bool
@@ -92,6 +93,8 @@ type trayReport struct {
 	down     bool
 	alerts   int
 	critical int
+	// waiting is how many AI changes wait for the user's confirmation.
+	waiting int
 }
 
 const (
@@ -108,6 +111,7 @@ const (
 	trayUnmute
 	trayLock
 	trayUpdate
+	trayAIWaiting
 )
 
 // Each host in the menu has a run of command IDs, one per action.
@@ -177,6 +181,9 @@ func (t *Tray) tip() string {
 	if t.alerts > 0 {
 		tip += fmt.Sprintf(app.t(" · %d 条告警", " · %d alerts"), t.alerts)
 	}
+	if t.waiting > 0 {
+		tip += fmt.Sprintf(app.t(" · %d 项 AI 修改待确认", " · %d AI changes to confirm"), t.waiting)
+	}
 	if app.muted() {
 		tip += app.t(" · 通知已暂停", " · notifications paused")
 	}
@@ -188,7 +195,7 @@ func (t *Tray) health() string {
 	switch {
 	case t.panelDown || t.critical > 0:
 		return "critical"
-	case t.alerts > 0 || t.onlineHosts() < len(t.hosts):
+	case t.alerts > 0 || t.waiting > 0 || t.onlineHosts() < len(t.hosts):
 		return "warning"
 	}
 	return "ok"
@@ -259,9 +266,10 @@ func (t *Tray) report(panel string) *trayReport {
 // sum adds the panels up. Each panel reports for itself, so one panel's numbers
 // never replace another's.
 func (t *Tray) sum() {
-	t.hosts, t.alerts, t.critical, t.panelDown = nil, 0, 0, false
+	t.hosts, t.alerts, t.critical, t.panelDown, t.waiting = nil, 0, 0, false, 0
 	for _, report := range t.reports {
 		t.alerts += report.alerts
+		t.waiting += report.waiting
 		t.critical += report.critical
 		t.panelDown = t.panelDown || report.down
 		for _, host := range report.hosts {
@@ -276,6 +284,24 @@ func (t *Tray) setAlerts(panel string, count, critical int) {
 	report.alerts, report.critical = count, min(critical, count)
 	t.sum()
 	t.refresh()
+}
+
+// setWaiting is one panel's count of AI changes waiting for confirmation.
+func (t *Tray) setWaiting(panel string, count int) {
+	report := t.report(panel)
+	report.waiting = min(max(count, 0), 999)
+	t.sum()
+	t.refresh()
+}
+
+// firstWithWaiting is the panel "AI changes waiting" should open.
+func (t *Tray) firstWithWaiting() string {
+	for _, report := range t.reports {
+		if report.waiting > 0 {
+			return report.panel
+		}
+	}
+	return ""
 }
 
 func (t *Tray) setStatus(panel string, hosts []trayHost, panelDown bool) {
@@ -422,6 +448,9 @@ func (t *Tray) showMenu() {
 	if t.alerts > 0 {
 		add(trayAlerts, fmt.Sprintf(app.t("查看 %d 条告警", "View %d alerts"), t.alerts))
 	}
+	if t.waiting > 0 {
+		add(trayAIWaiting, fmt.Sprintf(app.t("%d 项 AI 修改等你确认…", "%d AI changes waiting for you…"), t.waiting))
+	}
 	// The menu runs its own message loop and reports can arrive during it.
 	hosts := sortForMenu(t.hosts)
 	if len(hosts) > trayHostLimit {
@@ -509,6 +538,11 @@ func (t *Tray) showMenu() {
 	case trayAlerts:
 		if window := app.showPanel(t.firstWithAlerts()); window != nil {
 			window.navigate("/alerts")
+		}
+	case trayAIWaiting:
+		// The inbox lists them; confirming happens there, in the signed-in page.
+		if window := app.showPanel(t.firstWithWaiting()); window != nil && window.ready {
+			window.emit(map[string]any{"t": "showWaiting"})
 		}
 	case trayNewWindow:
 		app.openWindow(app.config.currentPanel(), "", newWindowID(), true)

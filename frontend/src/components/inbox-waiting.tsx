@@ -30,6 +30,9 @@ export type WaitingAction = {
   expiresAt: string;
 };
 
+/** Opens the inbox on its waiting changes (the client's tray menu). */
+export const OPEN_INBOX_EVENT = "server-panel:open-inbox";
+
 export function loadWaiting(signal?: AbortSignal) {
   return v8Api.call<{ items?: WaitingAction[] }>("GET", "/api/v8/ai/waiting", undefined, { signal }).then((response) => response.items || []);
 }

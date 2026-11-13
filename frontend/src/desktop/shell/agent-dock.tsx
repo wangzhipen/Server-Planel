@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import { desktopPost } from "@/lib/desktop";
 import { PlainButton } from "@/components/ui/plain-button";
 import { WorkbenchVisibilityProvider } from "@/layouts/workbench-context";
+import { AgentRuns } from "@/desktop/shell/agent-runs";
 import { hostIdFromPath, type RouteKey } from "@/app/routes";
 import { livePageContext, pageChips, pinPageContext, setPageRoute, usePageContext, usePinnedPageContext, type PageContext } from "@/lib/page-context";
 
@@ -114,6 +115,7 @@ export function AgentDock({ open, onOpenChange, context, source, hidden, hostNam
         <PlainButton type="button" className="dt-bar-button" title={t("agentDock.detach")} aria-label={t("agentDock.detach")} onClick={detach}><ExternalLink className="h-3.5 w-3.5" /></PlainButton>
         <PlainButton type="button" className="dt-bar-button" title={t("agentDock.close")} aria-label={t("agentDock.close")} onClick={() => onOpenChange(false)}><X className="h-3.5 w-3.5" /></PlainButton>
       </div>
+      <AgentRuns active={shown} />
       <div className="dt-agent-dock-sheet min-h-0 flex-1">
         <WorkbenchVisibilityProvider active={shown}>
           <Suspense fallback={<div className="p-4 text-xs text-muted-foreground">{t("agentDock.loading")}</div>}>

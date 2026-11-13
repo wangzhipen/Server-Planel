@@ -61,3 +61,28 @@ func TestTrayHealthColor(t *testing.T) {
 		t.Fatalf("health %q", got)
 	}
 }
+
+// AI changes waiting for confirmation (plan CA4) count per panel, turn the
+// tray dot amber and lead to the first panel that has some.
+func TestTrayCountsWaitingAIChangesPerPanel(t *testing.T) {
+	tray := &Tray{}
+	tray.report("p").hosts = []trayHost{{ID: "a", Online: true}}
+	tray.report("q").waiting = 2
+	tray.report("r").waiting = 1
+	tray.sum()
+	if tray.waiting != 3 {
+		t.Fatalf("waiting %d, want 3", tray.waiting)
+	}
+	if got := tray.health(); got != "warning" {
+		t.Fatalf("health %q, want warning", got)
+	}
+	if got := tray.firstWithWaiting(); got != "q" {
+		t.Fatalf("first panel with waiting changes %q, want q", got)
+	}
+	// One panel's report never replaces another's.
+	tray.report("q").waiting = 0
+	tray.sum()
+	if tray.waiting != 1 || tray.firstWithWaiting() != "r" {
+		t.Fatalf("after q cleared: waiting %d, first %q", tray.waiting, tray.firstWithWaiting())
+	}
+}

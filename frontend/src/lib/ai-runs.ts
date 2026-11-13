@@ -62,6 +62,21 @@ export function runState(run: Pick<AIRun, "status" | "updatedAt">, now: number):
   }
 }
 
+export type RunGroup = "active" | "waiting" | "done";
+
+/** The Agent panel's run list (plan CA4): running or paused, waiting for a
+ * confirmation, and finished; newest first, as the history comes. */
+export function groupRuns(runs: AIRun[], now: number): Record<RunGroup, AIRun[]> {
+  const groups: Record<RunGroup, AIRun[]> = { active: [], waiting: [], done: [] };
+  for (const run of runs) {
+    const state = runState(run, now);
+    if (state === "waiting") groups.waiting.push(run);
+    else if (state === "running" || state === "paused") groups.active.push(run);
+    else groups.done.push(run);
+  }
+  return groups;
+}
+
 /** Whether pause, continue and stop apply. */
 export function runActions(run: Pick<AIRun, "status" | "live">) {
   const status = String(run.status || "").toLowerCase();

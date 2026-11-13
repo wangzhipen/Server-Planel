@@ -6,6 +6,7 @@ import { ExternalLink, PanelTopClose, Pin, PinOff, ArrowDownUp, ArrowLeft, Arrow
 import { aiContextFromPath, appRelativePath, type RouteKey } from "@/app/routes";
 import { v8Api } from "@/api/v8";
 import { AgentDock } from "@/desktop/shell/agent-dock";
+import { useTrayWaiting } from "@/desktop/shell/tray-waiting";
 import { InboxBell } from "@/components/inbox-bell";
 import { HelpButton } from "@/components/help-drawer";
 import { PreferenceEffects, useFiringAlerts } from "@/components/preference-effects";
@@ -177,6 +178,7 @@ export function MainLayout({
     desktopPost({ t: "trayStatus", hosts: JSON.parse(trayHosts), panelDown: health.known && !health.online });
   }, [trayHosts, health.known, health.online]);
   useEffect(() => () => desktopPost({ t: "trayStatus", hosts: [], panelDown: false }), []);
+  useTrayWaiting(!native.detached);
 
   // A host changing state is news when the window is out of sight.
   const hostStreaks = useRef(new Map<string, HealthStreak>());

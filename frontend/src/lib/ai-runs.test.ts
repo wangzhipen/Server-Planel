@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseRuns, runActions, runChecklist, runState, runToTray, type AIRun } from "@/lib/ai-runs";
+import { groupRuns, parseRuns, runActions, runChecklist, runState, runToTray, type AIRun } from "@/lib/ai-runs";
 import { isActiveStatus, isFailedStatus, newlyFinished, trayView } from "@/lib/task-tray";
 
 const now = Date.parse("2026-11-13T10:00:00Z");
@@ -53,5 +53,21 @@ describe("AI runs in the task tray", () => {
     expect(runs.map((item) => item.id)).toEqual(["b", "a"]);
     expect(parseRuns({})).toEqual([]);
     expect(parseRuns(null)).toEqual([]);
+  });
+});
+
+describe("the Agent panel run list", () => {
+  const at = (status: string, id: string, updatedAt = "2026-11-13T09:59:00Z"): AIRun => ({ id, title: id, status, steps: 0, waiting: 0, tokens: 0, startedAt: updatedAt, updatedAt });
+  it("groups runs into running, waiting for confirmation and finished", () => {
+    const groups = groupRuns([at("running", "r"), at("paused", "p"), at("interrupted", "i"), at("waiting", "w"), at("done", "d"), at("failed", "f"), at("attention", "a"), at("cancelled", "c")], now);
+    expect(groups.active.map((run) => run.id)).toEqual(["r", "p", "i"]);
+    expect(groups.waiting.map((run) => run.id)).toEqual(["w"]);
+    expect(groups.done.map((run) => run.id)).toEqual(["d", "f", "a", "c"]);
+  });
+  it("a confirmation nobody answered for a day no longer counts as waiting", () => {
+    const groups = groupRuns([at("waiting", "old", "2026-11-12T08:00:00Z"), at("paused", "stale", "2026-11-12T08:00:00Z")], now);
+    expect(groups.waiting).toEqual([]);
+    expect(groups.active).toEqual([]);
+    expect(groups.done.map((run) => run.id)).toEqual(["old", "stale"]);
   });
 });

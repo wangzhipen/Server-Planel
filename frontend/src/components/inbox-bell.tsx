@@ -13,7 +13,7 @@ import { bilingualText } from "@/pages/task-format";
 import { loadNotificationFeed, type NotificationItem } from "@/pages/notifications/feed";
 import { readDismissed } from "@/lib/notification-storage";
 import { PlainButton } from "@/components/ui/plain-button";
-import { InboxWaiting, loadWaiting, type WaitingAction } from "@/components/inbox-waiting";
+import { InboxWaiting, loadWaiting, OPEN_INBOX_EVENT, type WaitingAction } from "@/components/inbox-waiting";
 
 type InboxAlert = { id: string; state: string; title: string; level: string; source: string; hostId?: string; lastAt: string; count?: number; ackBy?: string };
 
@@ -40,6 +40,11 @@ export function InboxBell({ onNavigate }: { onNavigate: (path: string) => void }
   // bell opens on it, wherever the link lands.
   const [linked] = useState(() => { try { return new URLSearchParams(window.location.search).get("waiting") || ""; } catch { return ""; } });
   const [open, setOpen] = useState(Boolean(linked));
+  useEffect(() => {
+    const show = () => setOpen(true);
+    window.addEventListener(OPEN_INBOX_EVENT, show);
+    return () => window.removeEventListener(OPEN_INBOX_EVENT, show);
+  }, []);
   const [tick, setTick] = useState(0);
   const [clearing, setClearing] = useState(false);
   const session = useV8Query("current-session", (signal) => v8Api.getCurrentSession({ signal }), []);
