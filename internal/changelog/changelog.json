@@ -1,5 +1,19 @@
 [
   {
+    "release": 375,
+    "date": "2026-11-13",
+    "items": [
+      {"area":"panel","zh":"助手有了网站、数据库、计划任务、防火墙、存储、证书、备份恢复、虚拟机和用户的专用工具：数据库查询在只读会话里执行，计划任务保存前列出接下来 5 次运行时间，防火墙不会关闭 SSH 和面板端口，改 Nginx 前先给差异，恢复先给计划并做安全备份","en":"The assistant has dedicated tools for websites, databases, cron, firewall, storage, certificates, restores, VMs and users: database queries run in a read-only session, a cron task shows its next five runs before saving, the firewall never closes SSH or the panel ports, Nginx changes are shown as a diff first, and a restore shows its plan and takes a safety backup"},
+      {"area":"panel","zh":"回答里的按钮直达面板：打开页面、对象详情、带筛选的列表、某段时间的监控，或打开已填好的新建计划任务和新建网站表单；按钮只打开或填写，提交仍由你自己点","en":"Buttons in answers open the right place: a page, an object's details, a filtered list, a monitoring time range, or the new cron task or website form filled in; they only open or fill, and you submit yourself"},
+      {"area":"panel","zh":"回答提到的主机、容器、网站、告警显示为标签：点击打开，右键可以打开、让 AI 查看或复制名称和 ID","en":"Hosts, containers, websites and alerts named in answers are tags: click to open, right-click to open, ask the AI about it or copy its name or ID"},
+      {"area":"panel","zh":"AI 入口进了各个页面：详情抽屉的「AI」标签、错误提示上的「问 AI」、容器/主机/镜像列表的「让 AI 处理所选」，以及计划任务时间、网站规则、SQL、防火墙规则、Compose 文件、告警阈值旁的「AI 填写」（先看结果再填入）","en":"AI is in the pages: an AI tab in detail drawers, Ask AI on errors, Let AI handle these for selected containers, hosts and images, and AI fill (preview first) next to the cron schedule, website rules, SQL, firewall rules, Compose file and alert thresholds"},
+      {"area":"panel","zh":"主机的 AI 访问关闭或你没有这台主机的权限时，相关 AI 入口显示为不可用，悬停可以看到原因","en":"Where a host's AI access is off or you cannot reach the host, its AI entries are disabled with the reason on hover"},
+      {"area":"panel","zh":"终端的 AI 协作侧栏：解释最近的输出、建议下一条命令（只插入不执行）、报错时提示可以问 AI；终端内容只在你点按钮时才发给 AI","en":"The terminal has an AI sidebar: explain the recent output, suggest the next command (inserted, never run), and a hint to ask about errors; terminal text is sent only when you press a button"},
+      {"area":"panel","zh":"问面板怎么用时，助手按手册回答并附上打开手册对应章节的按钮；处理主机前先看主机档案（用途、备注、最近告警和变更）；关键数据注明来自哪个工具","en":"For how-to questions the assistant answers from the manual with a button to that section; before working on a host it reads the host profile (purpose, notes, recent alerts and changes); key facts name the tool they came from"},
+      {"area":"panel","zh":"帮助抽屉改为第一次打开时才加载，首次打开面板更快","en":"The help drawer loads the first time it is opened, so the panel opens faster"}
+    ]
+  },
+  {
     "release": 374,
     "date": "2026-11-13",
     "items": [
