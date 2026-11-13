@@ -48,6 +48,8 @@ type cardNotice struct {
 	path   string
 	key    string
 	ack    string // the alert it is about, to acknowledge from the card
+	ai     string // the waiting AI change it is about (plan CA7)
+	high   bool   // that change is high risk: the card never approves it
 }
 
 const mbIconHand = 0x10
@@ -198,13 +200,17 @@ func (c *Card) onMessage(message, source string) {
 		ui(func() {
 			if notice.window != nil && a.windows[notice.window.hwnd] == notice.window {
 				notice.window.bringToFront()
-				if notice.path != "" {
+				if notice.ai != "" {
+					notice.window.emit(map[string]any{"t": "showWaiting"})
+				} else if notice.path != "" {
 					notice.window.navigate(notice.path)
 				}
 			} else {
 				a.showMain()
 			}
 		})
+	case "cardApprove", "cardReject":
+		c.decide(m.ID, m.T == "cardApprove")
 	case "cardAck":
 		notice, ok := c.notices[m.ID]
 		if !ok || notice.ack == "" {

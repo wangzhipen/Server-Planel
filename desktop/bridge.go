@@ -157,6 +157,7 @@ func (w *Window) onMessage(message, source string) {
 		Critical  int            `json:"critical"`
 		Tool      string         `json:"tool"`
 		Args      map[string]any `json:"args"`
+		Risk      string         `json:"risk"`
 	}
 	if json.Unmarshal([]byte(message), &m) != nil {
 		return
@@ -238,6 +239,15 @@ func (w *Window) onMessage(message, source string) {
 	case "notify":
 		if a.reporter(w) {
 			a.notifyAlert(w, m.Title, m.Body, m.Severity, m.Path, m.Tag, m.Ack)
+		}
+	case "aiNotice":
+		// A waiting AI change for the notification card (plan CA7).
+		if a.reporter(w) {
+			a.notifyAI(w, m.ID, m.Title, m.Body, m.Risk)
+		}
+	case "aiDecided":
+		if a.cardWindow != nil {
+			a.cardWindow.decided(w, m.ID, m.On, m.Content)
 		}
 	case "alerts":
 		if a.reporter(w) {

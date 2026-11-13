@@ -181,7 +181,7 @@ export function MainLayout({
     desktopPost({ t: "trayStatus", hosts: JSON.parse(trayHosts), panelDown: health.known && !health.online });
   }, [trayHosts, health.known, health.online]);
   useEffect(() => () => desktopPost({ t: "trayStatus", hosts: [], panelDown: false }), []);
-  useTrayWaiting(!native.detached);
+  useTrayWaiting(!native.detached, hostLabel);
   useClientToolHost(actions, native, true);
 
   // A host changing state is news when the window is out of sight.

@@ -33,7 +33,7 @@ var bridgeTiers = map[string]string{
 	"ready": tierWindow, "title": tierWindow, "drag": tierWindow, "resize": tierWindow, "min": tierWindow,
 	"max": tierWindow, "close": tierWindow, "sysmenu": tierWindow, "fullscreen": tierWindow, "quit": tierWindow,
 	"closeChoice": tierWindow, "closeAck": tierWindow, "closeOK": tierWindow, "closeCancel": tierWindow,
-	"theme": tierWindow, "lang": tierWindow, "notify": tierWindow, "alerts": tierWindow,
+	"theme": tierWindow, "lang": tierWindow, "notify": tierWindow, "aiNotice": tierWindow, "aiDecided": tierWindow, "alerts": tierWindow,
 	"uploadProgress": tierWindow, "trayStatus": tierWindow, "trayWaiting": tierWindow, "quickContinue": tierWindow, "panelPage": tierWindow, "window": tierWindow,
 	"windowPrepare": tierWindow, "windowCommit": tierWindow, "pin": tierWindow, "paletteClosed": tierWindow,
 	"hotkeyRecording": tierWindow, "adopt": tierWindow, "newWindow": tierWindow, "showConnect": tierWindow,

@@ -1,27 +1,92 @@
-// The tray's count of AI changes waiting for confirmation (plan CA4). The
-// window reports a number only; the tray menu opens the inbox, where they
-// are confirmed in the signed-in page.
-import { useEffect, useState } from "react";
-import { loadWaiting, OPEN_INBOX_EVENT } from "@/components/inbox-waiting";
+// AI changes waiting for this user's confirmation, in the client (plans CA4,
+// CA7). The tray gets a number; each new change is announced in the native
+// notification card with what it does and to which host. The card's Approve
+// and Decline come back here and are carried out by this signed-in page, the
+// same way as in the inbox: never for a high-risk (L3) change, which is
+// confirmed twice in the main window.
+import "@/i18n/pages/ai-notice";
+import { useEffect, useRef, useState } from "react";
+import { v8Api } from "@/api/v8";
+import { isHighRisk, loadWaiting, OPEN_INBOX_EVENT, type WaitingAction } from "@/components/inbox-waiting";
+import { inboxChanged } from "@/lib/inbox";
 import { desktopPost } from "@/lib/desktop";
+import { useI18n, type Translator } from "@/i18n";
 import { useNativeEvent } from "@/desktop/native";
 
 const POLL_MS = 30_000;
+/** Changes older than this when the window starts were already there; the tray counts them. */
+const FRESH_MS = 10 * 60_000;
 
-export function useTrayWaiting(enabled: boolean) {
-  const [count, setCount] = useState(0);
+/** The changes to announce: not seen before, and new when first seen. */
+export function freshWaiting(items: readonly WaitingAction[], seen: Set<string>, first: boolean, now: number) {
+  const fresh = items.filter((item) => !seen.has(item.id) && (!first || now - Date.parse(item.createdAt) < FRESH_MS));
+  for (const item of items) seen.add(item.id);
+  return fresh;
+}
+
+/** What the card says about one change: the action, the host, a little detail. */
+export function waitingNotice(item: WaitingAction, t: Translator, hostName: (id?: string) => string) {
+  const high = isHighRisk(item);
+  const host = item.hostId ? hostName(item.hostId) : "";
+  const [action = item.tool, ...rest] = item.summary.split("\n").filter((line) => line.trim());
+  const detail = rest.slice(0, 2).join("\n").slice(0, 240);
+  return {
+    t: "aiNotice",
+    id: item.id,
+    risk: high ? "L3" : item.risk,
+    title: t(high ? "aiNotice.titleHigh" : "aiNotice.title", { tool: action.slice(0, 80) }),
+    body: [host ? t("aiNotice.onHost", { host }) : "", detail].filter(Boolean).join("\n"),
+  };
+}
+
+export function useTrayWaiting(enabled: boolean, hostName: (id?: string) => string = (id) => id || "") {
+  const { t } = useI18n();
+  const [items, setItems] = useState<WaitingAction[]>([]);
   const [tick, setTick] = useState(0);
+  const seen = useRef(new Set<string>());
+  const first = useRef(true);
+  const latest = useRef(items);
+  latest.current = items;
+  const words = useRef({ t, hostName });
+  words.current = { t, hostName };
   useNativeEvent("resume", () => setTick((value) => value + 1));
   useNativeEvent("showWaiting", () => window.dispatchEvent(new CustomEvent(OPEN_INBOX_EVENT, { detail: { section: "waiting" } })));
+  // The card's Approve or Decline, carried out in this signed-in page.
+  useNativeEvent("aiDecide", (event) => {
+    const card = String(event.card || "");
+    const item = latest.current.find((entry) => entry.id === event.id);
+    const answer = (ok: boolean, text: string) => desktopPost({ t: "aiDecided", id: card, on: ok, content: text });
+    if (!item) return answer(false, words.current.t("aiNotice.gone"));
+    if (event.approve === true && isHighRisk(item)) {
+      // Never from the card: the main window asks twice.
+      window.dispatchEvent(new CustomEvent(OPEN_INBOX_EVENT, { detail: { section: "waiting" } }));
+      return answer(false, words.current.t("aiNotice.highHint"));
+    }
+    const approve = event.approve === true;
+    const path = `/api/v8/ai/waiting/${encodeURIComponent(item.id)}/${approve ? "confirm" : "reject"}`;
+    void v8Api.call<{ action?: { status?: string; error?: string } }>("POST", path, approve ? { highRisk: false } : undefined)
+      .then((response) => {
+        if (!approve) return answer(true, words.current.t("aiNotice.rejected"));
+        const action = response.action || {};
+        return action.status === "success" ? answer(true, words.current.t("aiNotice.done")) : answer(false, words.current.t("aiNotice.failed", { error: String(action.error || "").slice(0, 160) }));
+      })
+      .catch(() => answer(false, words.current.t("aiNotice.gone")))
+      .finally(() => { inboxChanged(); setTick((value) => value + 1); });
+  });
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
-    const read = () => loadWaiting(controller.signal).then((items) => setCount(items.length)).catch(() => undefined);
+    const read = () => loadWaiting(controller.signal).then((list) => {
+      setItems(list);
+      const fresh = freshWaiting(list, seen.current, first.current, Date.now());
+      first.current = false;
+      for (const item of fresh) desktopPost(waitingNotice(item, words.current.t, words.current.hostName));
+    }).catch(() => undefined);
     void read();
     const timer = window.setInterval(read, POLL_MS);
     return () => { controller.abort(); window.clearInterval(timer); };
   }, [enabled, tick]);
-  useEffect(() => { desktopPost({ t: "trayWaiting", count: enabled ? count : 0 }); }, [enabled, count]);
+  useEffect(() => { desktopPost({ t: "trayWaiting", count: enabled ? items.length : 0 }); }, [enabled, items.length]);
   // A closed window stops counting for its panel.
   useEffect(() => () => desktopPost({ t: "trayWaiting", count: 0 }), []);
 }

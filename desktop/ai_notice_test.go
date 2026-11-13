@@ -1,0 +1,69 @@
+//go:build windows
+
+package main
+
+import "testing"
+
+// The card never approves a high-risk change; it can decline one, and it can
+// approve or decline an L1/L2 change. A plain notice decides nothing.
+func TestCardDecidesOnlyWhatItMay(t *testing.T) {
+	cases := []struct {
+		notice  cardNotice
+		approve bool
+		want    bool
+	}{
+		{cardNotice{ai: "act_1"}, true, true},
+		{cardNotice{ai: "act_1"}, false, true},
+		{cardNotice{ai: "act_1", high: true}, true, false},
+		{cardNotice{ai: "act_1", high: true}, false, true},
+		{cardNotice{ack: "alert-1"}, true, false},
+		{cardNotice{}, false, false},
+	}
+	for _, item := range cases {
+		if got := cardDecision(item.notice, item.approve); got != item.want {
+			t.Errorf("%+v approve=%v: %v", item.notice, item.approve, got)
+		}
+	}
+}
+
+// Only the window that announced a change can answer for its card notice,
+// and a locked client's notice cannot be decided at all.
+func TestCardAnswersComeOnlyFromTheAnnouncingWindow(t *testing.T) {
+	a, _ := consentFixture(t, true)
+	prod := &Window{app: a, id: "main", panelID: "p1"}
+	other := &Window{app: a, id: "p2x", panelID: "p2"}
+	card := &Card{app: a, notices: map[string]cardNotice{}}
+	card.showAI(prod, "act_0123", "AI 等你确认：重启服务 nginx", "主机：web01", false, false)
+	card.showAI(prod, "act_4567", "AI 有修改等你确认", "", false, true)
+	if card.notices["2"].ai != "" {
+		t.Fatal("a locked client's notice can be decided")
+	}
+	card.decided(other, "1", true, "已执行")
+	card.decided(prod, "9", true, "已执行")
+	before := len(card.waiting)
+	card.decided(prod, "1", true, "已执行")
+	if len(card.waiting) != before+1 || card.waiting[len(card.waiting)-1]["t"] != "noticeResult" {
+		t.Fatalf("answers %v", card.waiting)
+	}
+	if before != 2 {
+		t.Fatalf("another window's answer reached the card: %d events before", before)
+	}
+	shown := card.waiting[0]
+	if shown["canDecide"] != true || shown["high"] != false || shown["pinned"] != true {
+		t.Fatalf("notice %v", shown)
+	}
+	if card.waiting[1]["canDecide"] != false {
+		t.Fatal("a locked client's card offered a decision")
+	}
+}
+
+func TestAINoticeIDsAreChecked(t *testing.T) {
+	for _, bad := range []string{"", "../x", "a b", "act_1;rm", string(make([]byte, 81))} {
+		if waitingActionID.MatchString(bad) {
+			t.Fatalf("accepted %q", bad)
+		}
+	}
+	if !waitingActionID.MatchString("act_0a1b2c3d4e5f60718") {
+		t.Fatal("refused a real id")
+	}
+}

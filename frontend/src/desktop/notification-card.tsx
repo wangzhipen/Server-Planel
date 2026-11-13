@@ -1,4 +1,6 @@
+import "@/i18n/pages/ai-notice";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createTranslator } from "@/i18n";
 import { BellOff, X } from "lucide-react";
 import { desktopPost } from "@/lib/desktop";
 import { cn } from "@/lib/utils";
@@ -9,7 +11,9 @@ import { PlainButton } from "@/components/ui/plain-button";
 // of the screen, with no panel and no session: everything it shows arrives
 // with the notice, and its buttons only tell the program what was chosen.
 
-type Notice = { id: string; title: string; body: string; severity: string; panel: string; canOpen: boolean; canSnooze: boolean; canAck?: boolean; pinned?: boolean; lang: string };
+type Notice = { id: string; title: string; body: string; severity: string; panel: string; canOpen: boolean; canSnooze: boolean; canAck?: boolean; pinned?: boolean; lang: string; ai?: boolean; canDecide?: boolean; high?: boolean };
+/** An AI change being decided from the card (plan CA7): working, or what came of it. */
+type Outcome = { working: true } | { working: false; ok: boolean; text: string };
 
 const shownFor = 8_000;
 const stackLimit = 3;
@@ -25,6 +29,8 @@ export function NotificationCard() {
   const [notices, setNotices] = useState<Notice[]>([]);
   const [hovered, setHovered] = useState(false);
   const [english, setEnglish] = useState(false);
+  const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({});
+  const t = createTranslator(english ? "en-US" : "zh-CN");
   const box = useRef<HTMLDivElement>(null);
   const tx = (zh: string, en: string) => english ? en : zh;
 
@@ -35,12 +41,23 @@ export function NotificationCard() {
     setEnglish(String(notice.lang || "").startsWith("en"));
     setNotices((list) => [notice, ...list.filter((item) => item.id !== notice.id)].slice(0, stackLimit));
   }), []);
+  useEffect(() => onNativeEvent((event) => {
+    if (event.t !== "noticeResult") return;
+    const id = String(event.id || "");
+    setOutcomes((current) => ({ ...current, [id]: { working: false, ok: event.ok === true, text: String(event.text || "") } }));
+    // The answer is read, then the notice goes.
+    window.setTimeout(() => setNotices((list) => list.filter((item) => item.id !== id)), event.ok === true ? 4_000 : 8_000);
+  }), []);
+  const decide = (id: string, approve: boolean) => {
+    setOutcomes((current) => ({ ...current, [id]: { working: true } }));
+    desktopPost({ t: approve ? "cardApprove" : "cardReject", id });
+  };
 
   // The window is as tall as what it shows, and hidden when nothing is left.
   useLayoutEffect(() => {
     const height = notices.length && box.current ? Math.ceil(box.current.getBoundingClientRect().height) : 0;
     desktopPost({ t: "cardSize", height });
-  }, [notices, english]);
+  }, [notices, english, outcomes]);
 
   // Notices leave by themselves unless the pointer is resting on them; a
   // critical one stays until it is dealt with.
@@ -68,12 +85,13 @@ export function NotificationCard() {
               </div>
               <PlainButton type="button" className="rounded p-1 text-muted-foreground hover:bg-muted" title={tx("关闭", "Dismiss")} aria-label={tx("关闭", "Dismiss")} onClick={() => dismiss(notice.id)}><X className="h-3.5 w-3.5" /></PlainButton>
             </div>
-            {notice.body && <p className="mt-1 line-clamp-3 text-xs text-muted-foreground">{notice.body}</p>}
-            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            {notice.body && <p className="mt-1 line-clamp-3 whitespace-pre-line text-xs text-muted-foreground">{notice.body}</p>}
+            {notice.ai && <AIDecision notice={notice} outcome={outcomes[notice.id]} t={t} onDecide={(approve) => decide(notice.id, approve)} onOpen={() => { desktopPost({ t: "cardOpen", id: notice.id }); dismiss(notice.id); }} />}
+            {!notice.ai && <div className="mt-2 flex flex-wrap items-center gap-1.5">
               {notice.canOpen && <PlainButton type="button" className="rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground hover:opacity-90" onClick={() => { desktopPost({ t: "cardOpen", id: notice.id }); dismiss(notice.id); }}>{tx("查看", "View")}</PlainButton>}
               {notice.canAck && <PlainButton type="button" className="rounded-md border px-2.5 py-1 text-xs hover:bg-muted" onClick={() => { desktopPost({ t: "cardAck", id: notice.id }); dismiss(notice.id); }}>{tx("确认", "Acknowledge")}</PlainButton>}
               {notice.canSnooze && <PlainButton type="button" className="rounded-md border px-2.5 py-1 text-xs hover:bg-muted" onClick={() => { desktopPost({ t: "cardSnooze", id: notice.id }); dismiss(notice.id); }}>{tx("1 小时内不再提醒", "Not again for an hour")}</PlainButton>}
-            </div>
+            </div>}
           </div>
         </div>
       ))}
@@ -82,6 +100,22 @@ export function NotificationCard() {
           <BellOff className="h-3 w-3" />{tx("暂停所有通知 1 小时", "Pause all notifications for an hour")}
         </PlainButton>
       )}
+    </div>
+  );
+}
+
+/** An AI change on the card: Approve and Decline for L1/L2, the main window for L3. */
+function AIDecision({ notice, outcome, t, onDecide, onOpen }: { notice: Notice; outcome?: Outcome; t: ReturnType<typeof createTranslator>; onDecide: (approve: boolean) => void; onOpen: () => void }) {
+  if (outcome && !outcome.working) return <p role="status" className={cn("mt-2 text-xs font-medium", outcome.ok ? "text-success" : "text-destructive")}>{outcome.text}</p>;
+  const working = outcome?.working === true;
+  return (
+    <div className="mt-2 space-y-1.5">
+      {notice.high && <p className="text-xs text-warning">{t("aiNotice.highHint")}</p>}
+      <div className="flex flex-wrap items-center gap-1.5">
+        {notice.canDecide && !notice.high && <PlainButton type="button" disabled={working} className="rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60" onClick={() => onDecide(true)}>{working ? t("aiNotice.working") : t("aiNotice.approve")}</PlainButton>}
+        {notice.canDecide && !notice.high && <PlainButton type="button" disabled={working} className="rounded-md border px-2.5 py-1 text-xs hover:bg-muted disabled:opacity-60" onClick={() => onDecide(false)}>{t("aiNotice.reject")}</PlainButton>}
+        {notice.canOpen && <PlainButton type="button" disabled={working} className={cn("rounded-md px-2.5 py-1 text-xs", notice.high ? "bg-primary font-medium text-primary-foreground hover:opacity-90" : "border hover:bg-muted")} onClick={onOpen}>{notice.high ? t("aiNotice.openMain") : t("aiNotice.view")}</PlainButton>}
+      </div>
     </div>
   );
 }
