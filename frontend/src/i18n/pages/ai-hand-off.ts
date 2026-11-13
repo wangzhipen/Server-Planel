@@ -9,6 +9,7 @@ const zh = {
   files: "文件管理器",
   filesOn: "{host} 的文件管理器",
   dropHere: "松开，交给 Agent",
+  foreign: "这些文件属于另一个面板，不能交给这个面板的 Agent",
 };
 
 const en = {
@@ -19,6 +20,7 @@ const en = {
   files: "the file manager",
   filesOn: "the file manager on {host}",
   dropHere: "Drop to hand it to the Agent",
+  foreign: "These files belong to another panel and can't be handed to this panel's Agent",
 };
 
 definePageMessages("aiHandOff", zh, en);

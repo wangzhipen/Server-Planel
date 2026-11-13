@@ -16,7 +16,8 @@ import { AgentRuns } from "@/desktop/shell/agent-runs";
 import { AgentOffline } from "@/desktop/shell/agent-offline";
 import { hostIdFromPath, type RouteKey } from "@/app/routes";
 import { handToAgent } from "@/lib/ask-ai";
-import { REMOTE_DRAG, type RemoteDrag } from "@/lib/local-files";
+import { REMOTE_DRAG, fromThisPanel, type RemoteDrag } from "@/lib/local-files";
+import { useToast } from "@/components/ui/toast";
 import { handedFiles } from "@/pages/file-manager/hand-off";
 import { livePageContext, pageChips, pinPageContext, setPageRoute, usePageContext, usePinnedPageContext, type PageContext } from "@/lib/page-context";
 
@@ -48,8 +49,10 @@ export function contextLabel(page: PageContext, hostName: (id?: string) => strin
 /** What a drop on the panel hands to the Agent (plan CA5): files dragged from
  * the file manager, or dragged text. Files from this computer are left to the
  * composer, which takes pictures. */
-export function droppedForAgent(data: { types: readonly string[]; getData(type: string): string }): { kind: "files" | "text"; text: string } | null {
+export function droppedForAgent(data: { types: readonly string[]; getData(type: string): string }, origin = window.location.origin): { kind: "files" | "text" | "foreign"; text: string } | null {
   if (data.types.includes(REMOTE_DRAG)) {
+    // Files of another panel never go into this panel's conversation (plan CA9).
+    if (!fromThisPanel(data, origin)) return { kind: "foreign", text: "" };
     try {
       const files = JSON.parse(data.getData(REMOTE_DRAG)) as RemoteDrag[];
       const text = handedFiles(Array.isArray(files) ? files.map((file) => ({ path: String(file.path || ""), size: typeof file.size === "number" ? file.size : undefined })) : []);
@@ -82,6 +85,7 @@ export function AgentDock({ open, onOpenChange, context, source, hidden, hostNam
   user?: string;
 }) {
   const { t } = useI18n();
+  const { toast } = useToast();
   // The assistant reads which page and host a question comes from.
   useEffect(() => {
     setPageRoute({ route: source, title: context, hostId: hostIdFromPath(source) || source.match(/\/hosts\/([^/?]+)/)?.[1] || undefined });
@@ -137,6 +141,10 @@ export function AgentDock({ open, onOpenChange, context, source, hidden, hostNam
     if (!handed) return;
     event.preventDefault();
     event.stopPropagation();
+    if (handed.kind === "foreign") {
+      toast(t("aiHandOff.foreign"));
+      return;
+    }
     const host = hostName(hostIdFromPath(source) || undefined);
     handToAgent(handed.kind === "files" ? (host ? t("aiHandOff.filesOn", { host }) : t("aiHandOff.files")) : label || t("agentDock.title"), handed.text);
   }

@@ -7,6 +7,18 @@ export type RemoteDrag = { path: string; name: string; size?: number };
 
 export const LOCAL_DRAG = "application/x-server-panel-local";
 export const REMOTE_DRAG = "application/x-server-panel-remote";
+/** The panel a remote drag came from: each panel the client connects to has
+ * its own origin, and files of one panel never go to another's (plan CA9). */
+export const DRAG_ORIGIN = "application/x-server-panel-origin";
+
+export function markDragOrigin(data: { setData(type: string, value: string): void }, origin = window.location.origin) {
+  data.setData(DRAG_ORIGIN, origin);
+}
+
+/** A remote drag from this panel; one with no origin or another panel's is not. */
+export function fromThisPanel(data: { getData(type: string): string }, origin = window.location.origin) {
+  return data.getData(DRAG_ORIGIN) === origin;
+}
 
 export function localParent(dir: string): string {
   const cut = dir.lastIndexOf("/");

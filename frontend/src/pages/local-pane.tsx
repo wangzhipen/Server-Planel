@@ -6,7 +6,7 @@ import { localize } from "@/i18n";
 import { desktopPost } from "@/lib/desktop";
 import { formatBytes } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
-import { LOCAL_DRAG, REMOTE_DRAG, localParent, type LocalEntry, type LocalRoot, type RemoteDrag } from "@/lib/local-files";
+import { LOCAL_DRAG, REMOTE_DRAG, fromThisPanel, localParent, type LocalEntry, type LocalRoot, type RemoteDrag } from "@/lib/local-files";
 import { PlainButton } from "@/components/ui/plain-button";
 
 /**
@@ -79,6 +79,8 @@ export function LocalPane({ onUpload, onDownload, uploadDisabled }: { onUpload: 
     const raw = event.dataTransfer.getData(REMOTE_DRAG);
     if (!raw || !root) return;
     event.preventDefault();
+    // Another panel's files are not this panel's to download.
+    if (!fromThisPanel(event.dataTransfer)) return;
     try {
       const items = JSON.parse(raw) as RemoteDrag[];
       for (const item of items) onDownload(item, root, dir);

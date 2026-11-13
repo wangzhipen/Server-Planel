@@ -14,7 +14,7 @@ import { localize } from "@/i18n";
 import { formatBytes, formatTimestamp } from "@/lib/formatters";
 import { isDesktop } from "@/lib/desktop";
 import { isLinuxHost, toggleFavourite } from "@/lib/file-tools";
-import { REMOTE_DRAG, type RemoteDrag } from "@/lib/local-files";
+import { REMOTE_DRAG, markDragOrigin, type RemoteDrag } from "@/lib/local-files";
 import { LocalPane } from "@/pages/local-pane";
 import { FavouriteFolders } from "@/pages/file-tools";
 import { stringValue } from "@/pages/file-manager/shared";
@@ -185,6 +185,7 @@ export function FileListPane({ fm }: { fm: FileManagerController }) {
                         const group = checked ? visibleEntries.filter((item) => !item.directory && item.path && selected.includes(item.path)) : [entry];
                         const payload: RemoteDrag[] = group.map((item) => ({ path: item.path as string, name: item.name || "download", size: item.size }));
                         event.dataTransfer.setData(REMOTE_DRAG, JSON.stringify(payload));
+                        markDragOrigin(event.dataTransfer);
                         // Dropped on the desktop or in Explorer, one file downloads there.
                         if (payload.length === 1 && host.hostId && (payload[0].size ?? 0) <= 256 * 1024 * 1024) {
                           const url = `${window.location.origin}/api/v8/hosts/${encodeURIComponent(host.hostId)}/files/download?path=${encodeURIComponent(payload[0].path)}`;

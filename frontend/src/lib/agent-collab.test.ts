@@ -5,7 +5,7 @@ import { fileProposals, proposalDiff, proposalFromCard, proposalsFor, publishFil
 import { handedFiles } from "@/pages/file-manager/hand-off";
 import { droppedForAgent } from "@/desktop/shell/agent-dock";
 import { handToAgent, takeAskAI } from "@/lib/ask-ai";
-import { REMOTE_DRAG } from "@/lib/local-files";
+import { DRAG_ORIGIN, REMOTE_DRAG, fromThisPanel } from "@/lib/local-files";
 
 const fakeTerminal = (bracketed: boolean) => ({ paste: vi.fn(), focus: vi.fn(), modes: { bracketedPasteMode: bracketed } as never });
 
@@ -67,10 +67,22 @@ describe("handing over to the Agent (CA5)", () => {
 
   it("takes file manager drags and text dropped on the panel, not local files", () => {
     const data = (types: string[], values: Record<string, string>) => ({ types, getData: (type: string) => values[type] || "" });
-    expect(droppedForAgent(data([REMOTE_DRAG], { [REMOTE_DRAG]: JSON.stringify([{ path: "/var/log/syslog", name: "syslog" }]) }))).toEqual({ kind: "files", text: "/var/log/syslog" });
-    expect(droppedForAgent(data([REMOTE_DRAG], { [REMOTE_DRAG]: "not json" }))).toBeNull();
-    expect(droppedForAgent(data(["text/plain"], { "text/plain": " 502 Bad Gateway " }))).toEqual({ kind: "text", text: "502 Bad Gateway" });
-    expect(droppedForAgent(data(["Files", "text/plain"], { "text/plain": "x" }))).toBeNull();
+    const here = "https://127.0.0.1:52001";
+    const files = JSON.stringify([{ path: "/var/log/syslog", name: "syslog" }]);
+    expect(droppedForAgent(data([REMOTE_DRAG, DRAG_ORIGIN], { [REMOTE_DRAG]: files, [DRAG_ORIGIN]: here }), here)).toEqual({ kind: "files", text: "/var/log/syslog" });
+    expect(droppedForAgent(data([REMOTE_DRAG, DRAG_ORIGIN], { [REMOTE_DRAG]: "not json", [DRAG_ORIGIN]: here }), here)).toBeNull();
+    expect(droppedForAgent(data(["text/plain"], { "text/plain": " 502 Bad Gateway " }), here)).toEqual({ kind: "text", text: "502 Bad Gateway" });
+    expect(droppedForAgent(data(["Files", "text/plain"], { "text/plain": "x" }), here)).toBeNull();
+  });
+
+  it("refuses files dragged from another panel's window (CA9)", () => {
+    const data = (values: Record<string, string>) => ({ types: Object.keys(values), getData: (type: string) => values[type] || "" });
+    const files = JSON.stringify([{ path: "/etc/shadow", name: "shadow" }]);
+    const here = "https://127.0.0.1:52001";
+    expect(droppedForAgent(data({ [REMOTE_DRAG]: files, [DRAG_ORIGIN]: "https://127.0.0.1:52002" }), here)).toEqual({ kind: "foreign", text: "" });
+    expect(droppedForAgent(data({ [REMOTE_DRAG]: files }), here)).toEqual({ kind: "foreign", text: "" });
+    expect(fromThisPanel(data({ [DRAG_ORIGIN]: here }), here)).toBe(true);
+    expect(fromThisPanel(data({ [DRAG_ORIGIN]: "https://127.0.0.1:52002" }), here)).toBe(false);
   });
 });
 

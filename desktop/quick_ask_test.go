@@ -36,3 +36,22 @@ func TestOnlyTheQuickWindowContinuesInMain(t *testing.T) {
 		}
 	}
 }
+
+// A quick-ask window hands its conversation to its own panel's main window
+// only: never another panel's, a detached window or the mini monitor (CA9).
+func TestQuickAskContinuesInItsOwnPanel(t *testing.T) {
+	a := &App{}
+	prodMain := &Window{app: a, id: "main", panelID: "p1"}
+	stagingDetached := &Window{app: a, id: "d1", panelID: "p2"}
+	stagingMini := &Window{app: a, id: "m1", panelID: "p2"}
+	stagingQuick := &Window{app: a, id: "q1", panelID: "p2"}
+	stagingMain := &Window{app: a, id: "w2", panelID: "p2"}
+	a.order = []*Window{prodMain, stagingDetached, stagingMini, stagingQuick, stagingMain}
+	if home := a.panelHome(stagingQuick.panelID); home != stagingMain {
+		t.Fatalf("staging's quick ask went to %+v", home)
+	}
+	a.order = []*Window{prodMain, stagingDetached, stagingMini, stagingQuick}
+	if home := a.panelHome(stagingQuick.panelID); home != nil {
+		t.Fatalf("with no staging main window, the hand-over went to %s", home.id)
+	}
+}
