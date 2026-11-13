@@ -2,6 +2,8 @@
 // it, then the daily backup and a last look before anything is created.
 import { useState, type ReactNode } from "react";
 import { Wizard } from "@/components/wizard";
+import { WizardAssist } from "@/components/ai-entry/wizard-assist";
+import { fillDatabase } from "@/lib/wizard-fill";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -55,7 +57,10 @@ export function DatabaseCreateWizard({ engine, existing, onCancel, onCreate }: {
     ? [{ value: "ALL PRIVILEGES", label: tx("全部权限", "All") }, ...PRESETS.filter((preset) => preset.id !== "all").map((preset) => ({ value: preset.keys.join(","), label: tx(preset.zh, preset.en) }))]
     : PG_LEVELS.map((level) => ({ value: level.id, label: tx(level.zh, level.en) }));
   const levelLabel = levels.find((level) => level.value === draft.user.permission)?.label ?? draft.user.permission;
+  const hint = `Engine: ${engine}. Privilege choices: ${levels.map((level) => `${level.value} (${level.label})`).join("; ")}. Existing databases: ${existing.slice(0, 50).join(", ") || "none"}.`;
   return (
+    <div className="space-y-3">
+    <WizardAssist kind="database" hint={hint} onFill={(fields) => setDraft((value) => fillDatabase(value, fields, levels.map((level) => level.value)))} />
     <Wizard
       onCancel={onCancel}
       onFinish={() => onCreate({ ...draft, name: draft.name.trim(), user: { ...draft.user, name: draft.user.name.trim() } })}
@@ -100,5 +105,6 @@ export function DatabaseCreateWizard({ engine, existing, onCancel, onCreate }: {
         },
       ]}
     />
+    </div>
   );
 }

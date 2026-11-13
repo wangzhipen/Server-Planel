@@ -17,6 +17,8 @@ import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { WizardAssist } from "@/components/ai-entry/wizard-assist";
+import { fillDeploy } from "@/lib/wizard-fill";
 
 /* Deploy from Git: clone → build → switch "current" → deploy → health
    check, rolling back on failure; push webhooks; versioned variables. */
@@ -209,6 +211,7 @@ function AppDialog({ app, hosts, onClose, onSaved }: { app: DeployApp; hosts: V8
           <DialogTitle>{app.id ? tx("编辑应用", "Edit app") : tx("添加应用", "Add app")}</DialogTitle>
           <DialogDescription>{tx("构建和部署命令在主机上以 root 运行，工作目录是本次发布的版本目录，环境变量来自“变量”。", "Build and deploy commands run as root on the host, inside the release directory, with the app's variables set.")}</DialogDescription>
         </DialogHeader>
+        <WizardAssist kind="deploy" hostId={draft.hostId} hint={`Host: ${hosts.find((host) => host.id === draft.hostId)?.name || draft.hostId}. Commands run as root in the release directory.`} onFill={(fields) => setDraft((current) => fillDeploy(current, fields, Boolean(app.id)))} />
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="space-y-1">{label(tx("名称", "Name"))}<Input className={`w-auto ${field}`} value={draft.name} disabled={Boolean(app.id)} onChange={(event) => set({ name: event.target.value })} placeholder="web" /></label>
           <label className="space-y-1">{label(tx("主机", "Host"))}<Select className={`w-auto ${field}`} value={draft.hostId} onChange={(event) => set({ hostId: event.target.value })}>{hosts.map((host) => <option key={host.id} value={host.id}>{host.name}</option>)}</Select></label>

@@ -3,6 +3,8 @@
 import type { ReactNode } from "react";
 import { Loader2 } from "lucide-react";
 import { Wizard } from "@/components/wizard";
+import { WizardAssist } from "@/components/ai-entry/wizard-assist";
+import { fillSite } from "@/lib/wizard-fill";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -110,6 +112,8 @@ export function SiteForm({ draft, onChange, site, windowsHost, rootBase, saving,
     );
   }
   return (
+    <div className="space-y-3">
+    <WizardAssist kind="site" hint={`Host OS: ${windowsHost ? "Windows (no PHP; roots like C:/www/<domain>)" : "Linux (roots like /var/www/<domain>)"}. Allowed kinds: ${modes.join(", ")}.`} onFill={(fields) => onChange(fillSite(draft, fields, modes, rootBase))} />
     <Wizard
       onCancel={onCancel}
       onFinish={onSave}
@@ -139,5 +143,6 @@ export function SiteForm({ draft, onChange, site, windowsHost, rootBase, saving,
         },
       ]}
     />
+    </div>
   );
 }

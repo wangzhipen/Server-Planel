@@ -14,6 +14,8 @@ import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { agentInstallCommand, memoryChoices, newPassword } from "@/pages/vmlab/desktop/shared";
+import { WizardAssist, type WizardFields } from "@/components/ai-entry/wizard-assist";
+import { fillVM } from "@/lib/wizard-fill";
 
 const sizePresets = [
   { key: "small", cpus: 1, memoryMb: 1024, diskGb: 20, zh: "小", en: "Small" },
@@ -86,6 +88,16 @@ export function CreateWizard({ state, template: initialTemplate, onClose, onCrea
     }
   };
   const field = "h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm";
+  const assist = (fields: WizardFields) => {
+    const filled = fillVM(fields, state.images.map((item) => item.id), { cpus: engine.cpus, memoryMb: maxMemory });
+    if (filled.imageId) pickTemplate(null);
+    const { name: filledName, count: filledCount, script: filledScript, ...rest } = filled;
+    set(rest);
+    if (filledName) setName(filledName);
+    if (filledCount) setCount(filledCount);
+    if (filledScript) setScript(filledScript);
+  };
+  const assistHint = `Images (use the id): ${state.images.map((item) => `${item.id} = ${item.name} ${item.version}`).join("; ")}. This computer: ${engine.cpus} CPUs, ${maxMemory} MB memory free for machines. Names in use: ${[...names].slice(0, 40).join(", ") || "none"}. Linux guests only.`;
   const steps = [tx("系统", "System"), tx("配置", "Size"), tx("登录与接入", "Access"), tx("确认", "Confirm")];
   const canNext = [Boolean(choice.imageId), choice.cpus >= 1 && choice.diskGb >= minDisk, /^[a-z_][a-z0-9_-]{0,31}$/.test(choice.username.trim()) && choice.username.trim() !== "root" && (password === "" || password.length >= 8), nameOk];
   return (
@@ -95,6 +107,7 @@ export function CreateWizard({ state, template: initialTemplate, onClose, onCrea
           <DialogTitle>{tx("新建虚拟机", "New machine")}</DialogTitle>
           <DialogDescription>{tx("在这台电脑上运行，最小化安装、没有图形界面。硬盘保存在 {root}（剩余 {free}）。", "Runs on this computer: a minimal install with no desktop. Its disk is kept in {root} ({free} free).", { root: state.root, free: gb(engine.diskFreeMb) })}</DialogDescription>
         </DialogHeader>
+        <WizardAssist kind="vm" hint={assistHint} onFill={assist} />
         <ol className="flex flex-wrap gap-1">
           {steps.map((label, index) => (
             <li key={label}><PlainButton type="button" disabled={index > step && !canNext.slice(0, index).every(Boolean)} onClick={() => setStep(index)}

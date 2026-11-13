@@ -130,6 +130,9 @@ func draftInput(description, current string) string {
 // it, and checks the value has the shape of its field.
 func parseDraft(kind, content string) (DraftResult, error) {
 	text := strings.TrimSpace(content)
+	if strings.HasPrefix(kind, "wizard.") {
+		return parseWizardDraft(kind, text)
+	}
 	start, end := strings.Index(text, "{"), strings.LastIndex(text, "}")
 	if start < 0 || end <= start {
 		return DraftResult{}, ErrDraftUnreadable
