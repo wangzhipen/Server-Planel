@@ -668,6 +668,7 @@ func NewServer(services Services) *Server {
 		if value, err := services.Settings.AISettings(ctx); err == nil {
 			ai.SetToolRounds(value.ToolRounds)
 			ai.SetLightModel(value.LightProviderID, value.LightModel)
+			ai.SetDefaultModel(value.DefaultProviderID, value.DefaultModel)
 		}
 		if value, err := services.Settings.SystemSettings(ctx); err == nil && services.PortMap != nil && value.PortRangeMin > 0 && value.PortRangeMax >= value.PortRangeMin {
 			services.PortMap.SetPortRange(value.PortRangeMin, value.PortRangeMax)

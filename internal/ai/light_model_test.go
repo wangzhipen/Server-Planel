@@ -146,3 +146,60 @@ func TestTurnPurposes(t *testing.T) {
 		}
 	}
 }
+
+// A panel whose provider was added in the UI has none in its environment:
+// drafts and other work naming no provider use the default from system
+// settings, and fail as unavailable when that default is gone.
+func TestWorkNamingNoProviderUsesTheSettingsDefault(t *testing.T) {
+	var mu sync.Mutex
+	models := []string{}
+	upstream := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		var payload struct {
+			Model string `json:"model"`
+		}
+		_ = json.NewDecoder(request.Body).Decode(&payload)
+		mu.Lock()
+		models = append(models, payload.Model)
+		mu.Unlock()
+		encoded, _ := json.Marshal(map[string]any{
+			"choices": []any{map[string]any{"message": map[string]any{"content": `{"value":"0 3 * * *","note":"x"}`}}},
+			"usage":   map[string]any{"prompt_tokens": 10, "completion_tokens": 2, "total_tokens": 12},
+		})
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write(encoded)
+	}))
+	defer upstream.Close()
+	t.Cleanup(func() { SetDefaultModel("", ""); SetLightModel("", "") })
+	db := streamTestDB(t)
+	service := NewService(db, Config{AllowHTTP: true, AllowPrivate: true})
+	box, _ := NewSecretBox(testKey())
+	store := NewProviderStoreWithPolicy(db, box, true, true)
+	saved, err := store.Save(context.Background(), "", ProviderInput{Name: "ui", Kind: "openai", BaseURL: upstream.URL, Model: "ui-model", APIKey: "ui-key"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.SetProviderStore(store)
+	ctx := context.Background()
+	request := DraftRequest{Kind: "cron", Description: "每天三点", UserID: "alice"}
+	if _, err := service.Draft(ctx, request); !errors.Is(err, ErrProviderUnavailable) {
+		t.Fatalf("no default and no environment provider: %v", err)
+	}
+	SetDefaultModel(saved.ID, "chosen-model")
+	if _, err := service.Draft(ctx, request); err != nil {
+		t.Fatalf("draft with the settings default: %v", err)
+	}
+	SetDefaultModel(saved.ID, "")
+	if _, err := service.Draft(ctx, request); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	got := append([]string(nil), models...)
+	mu.Unlock()
+	if len(got) != 2 || got[0] != "chosen-model" || got[1] != "ui-model" {
+		t.Fatalf("models asked %v, want chosen-model then the provider's ui-model", got)
+	}
+	SetDefaultModel("deleted-provider", "x")
+	if _, err := service.Draft(ctx, request); !errors.Is(err, ErrProviderUnavailable) {
+		t.Fatalf("a default that no longer exists: %v", err)
+	}
+}

@@ -67,6 +67,29 @@ func SetLightModel(provider, model string) {
 	lightModel.Store(&lightChoice{provider: provider, model: model})
 }
 
+var defaultModel atomic.Pointer[lightChoice]
+
+// SetDefaultModel sets the provider and model that work naming no provider
+// goes to (system settings → AI). Wizard drafts, terminal suggestions and
+// other one-shot calls name none; without this they only saw the provider
+// from the environment, which a panel set up in the UI does not have.
+func SetDefaultModel(provider, model string) {
+	provider, model = strings.TrimSpace(provider), strings.TrimSpace(model)
+	if provider == "" {
+		defaultModel.Store(nil)
+		return
+	}
+	defaultModel.Store(&lightChoice{provider: provider, model: model})
+}
+
+// DefaultModel is the provider and model set in system settings, if any.
+func DefaultModel() (provider, model string) {
+	if choice := defaultModel.Load(); choice != nil {
+		return choice.provider, choice.model
+	}
+	return "", ""
+}
+
 // LightModel is the model set for light work, if any.
 func LightModel() (provider, model string) {
 	if choice := lightModel.Load(); choice != nil {
@@ -79,6 +102,18 @@ func LightModel() (provider, model string) {
 // when one is set and its provider answers, else the ones given. The model
 // returned is never empty when the provider has a default.
 func (s *Service) lightTarget(ctx context.Context, providerID, model string) (string, string) {
+	if providerID == "" {
+		// Work naming no provider goes to the settings' default, so usage
+		// is recorded against it rather than an empty provider.
+		if wantProvider, wantModel := DefaultModel(); wantProvider != "" {
+			if _, key, _, _, err := s.resolveProvider(ctx, wantProvider); err == nil && strings.TrimSpace(key) != "" {
+				providerID = wantProvider
+				if model == "" {
+					model = wantModel
+				}
+			}
+		}
+	}
 	if wantProvider, wantModel := LightModel(); wantProvider != "" || wantModel != "" {
 		if wantProvider == "" {
 			wantProvider = providerID

@@ -450,6 +450,18 @@ func (s *Service) Providers() []Provider {
 // preferring the registry and falling back to the env default. The returned key
 // is plaintext for internal use only and must never be logged or returned.
 func (s *Service) resolveProvider(ctx context.Context, providerID string) (baseURL, apiKey, model string, reasoning bool, err error) {
+	// No provider named: the default from system settings, when it is a
+	// stored provider that still answers; else the environment's.
+	if providerID == "" && s != nil && s.store != nil {
+		if wantProvider, wantModel := DefaultModel(); wantProvider != "" {
+			if stored, decErr := s.store.Decrypted(ctx, wantProvider); decErr == nil {
+				if wantModel == "" {
+					wantModel = stored.Model
+				}
+				return anthropicBase(stored.Kind, stored.BaseURL), stored.APIKeyEnc, wantModel, stored.Reasoning, nil
+			}
+		}
+	}
 	if s != nil && s.store != nil && providerID != "" {
 		if stored, decErr := s.store.Decrypted(ctx, providerID); decErr == nil {
 			return anthropicBase(stored.Kind, stored.BaseURL), stored.APIKeyEnc, stored.Model, stored.Reasoning, nil
