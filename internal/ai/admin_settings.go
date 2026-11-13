@@ -2,6 +2,9 @@ package ai
 
 import (
 	"context"
+	"database/sql"
+	"errors"
+	"strings"
 	"sync/atomic"
 	"time"
 )
@@ -26,10 +29,120 @@ func ToolRounds() int {
 	return maxToolRounds
 }
 
+// What a model call was for (plan A10). Light work (summaries, wizard drafts)
+// can go to a cheaper model; the rest stays on the conversation's model.
+const (
+	PurposeChat    = "chat"
+	PurposeTask    = "task"
+	PurposeFanout  = "fanout"
+	PurposeSummary = "summary"
+	PurposeDraft   = "draft"
+	PurposeCase    = "case"
+	PurposeProbe   = "probe"
+)
+
+// turnPurpose is what a chat turn is for: automation, a fan-out sub-task, or chat.
+func turnPurpose(input ChatRequest) string {
+	switch {
+	case input.ContextType == "ai-fanout":
+		return PurposeFanout
+	case input.Headless:
+		return PurposeTask
+	}
+	return PurposeChat
+}
+
+type lightChoice struct{ provider, model string }
+
+var lightModel atomic.Pointer[lightChoice]
+
+// SetLightModel sets the model light work goes to; both empty turns it off.
+// An empty provider means the provider of the work in hand.
+func SetLightModel(provider, model string) {
+	provider, model = strings.TrimSpace(provider), strings.TrimSpace(model)
+	if provider == "" && model == "" {
+		lightModel.Store(nil)
+		return
+	}
+	lightModel.Store(&lightChoice{provider: provider, model: model})
+}
+
+// LightModel is the model set for light work, if any.
+func LightModel() (provider, model string) {
+	if choice := lightModel.Load(); choice != nil {
+		return choice.provider, choice.model
+	}
+	return "", ""
+}
+
+// lightTarget picks the provider and model for light work: the light model
+// when one is set and its provider answers, else the ones given. The model
+// returned is never empty when the provider has a default.
+func (s *Service) lightTarget(ctx context.Context, providerID, model string) (string, string) {
+	if wantProvider, wantModel := LightModel(); wantProvider != "" || wantModel != "" {
+		if wantProvider == "" {
+			wantProvider = providerID
+		}
+		if _, key, fallback, _, err := s.resolveProvider(ctx, wantProvider); err == nil && strings.TrimSpace(key) != "" {
+			if wantModel == "" {
+				wantModel = fallback
+			}
+			return wantProvider, wantModel
+		}
+	}
+	if model == "" {
+		if _, _, fallback, _, err := s.resolveProvider(ctx, providerID); err == nil {
+			model = fallback
+		}
+	}
+	return providerID, model
+}
+
+// ModelUsage is one model's share of a conversation's calls, by purpose.
+type ModelUsage struct {
+	ProviderID string `json:"providerId"`
+	Model      string `json:"model"`
+	Purpose    string `json:"purpose"`
+	Requests   int    `json:"requests"`
+	Tokens     int64  `json:"tokens"`
+}
+
+// ConversationUsage is what each model spent on one of the user's
+// conversations, so a long task shows the strong and the light model apart.
+func (s *Service) ConversationUsage(ctx context.Context, userID, conversationID string) ([]ModelUsage, error) {
+	if err := s.ready(); err != nil {
+		return nil, err
+	}
+	if _, err := getConversation(ctx, s.db, userID, conversationID); errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	} else if err != nil {
+		return nil, err
+	}
+	purpose := "'" + PurposeChat + "'"
+	if usagePurposeReady.Load() {
+		purpose = "purpose"
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT provider_id,model,`+purpose+`,COUNT(*),COALESCE(SUM(CASE WHEN total_tokens IS NULL THEN 0 ELSE total_tokens END),0) FROM ai_usage_records WHERE user_id=? AND conversation_id=? GROUP BY provider_id,model,`+purpose+` ORDER BY 5 DESC LIMIT 50`, userID, conversationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ModelUsage{}
+	for rows.Next() {
+		var item ModelUsage
+		if err := rows.Scan(&item.ProviderID, &item.Model, &item.Purpose, &item.Requests, &item.Tokens); err != nil {
+			return nil, err
+		}
+		out = append(out, item)
+	}
+	return out, rows.Err()
+}
+
 // UsageBreakdown is assistant usage per provider and model.
 type UsageBreakdown struct {
 	ProviderID   string  `json:"providerId"`
 	Model        string  `json:"model"`
+	Purpose      string  `json:"purpose"`
 	Requests     int     `json:"requests"`
 	Failures     int     `json:"failures"`
 	Tokens       int64   `json:"tokens"`
@@ -42,7 +155,11 @@ func (s *Service) UsageBreakdown(ctx context.Context, from time.Time) ([]UsageBr
 	if err := s.ready(); err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT provider_id,model,COUNT(*),COALESCE(SUM(CASE WHEN success=1 THEN 0 ELSE 1 END),0),COALESCE(SUM(CASE WHEN total_tokens IS NULL THEN 0 ELSE total_tokens END),0),COALESCE(AVG(latency_ms),0),COUNT(DISTINCT user_id) FROM ai_usage_records WHERE created_at>=? GROUP BY provider_id,model ORDER BY COUNT(*) DESC LIMIT 50`, formatTime(from))
+	purpose := "'" + PurposeChat + "'"
+	if usagePurposeReady.Load() {
+		purpose = "purpose"
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT provider_id,model,`+purpose+`,COUNT(*),COALESCE(SUM(CASE WHEN success=1 THEN 0 ELSE 1 END),0),COALESCE(SUM(CASE WHEN total_tokens IS NULL THEN 0 ELSE total_tokens END),0),COALESCE(AVG(latency_ms),0),COUNT(DISTINCT user_id) FROM ai_usage_records WHERE created_at>=? GROUP BY provider_id,model,`+purpose+` ORDER BY COUNT(*) DESC LIMIT 50`, formatTime(from))
 	if err != nil {
 		return nil, err
 	}
@@ -50,7 +167,7 @@ func (s *Service) UsageBreakdown(ctx context.Context, from time.Time) ([]UsageBr
 	out := []UsageBreakdown{}
 	for rows.Next() {
 		var item UsageBreakdown
-		if err := rows.Scan(&item.ProviderID, &item.Model, &item.Requests, &item.Failures, &item.Tokens, &item.AvgLatencyMS, &item.Users); err != nil {
+		if err := rows.Scan(&item.ProviderID, &item.Model, &item.Purpose, &item.Requests, &item.Failures, &item.Tokens, &item.AvgLatencyMS, &item.Users); err != nil {
 			return nil, err
 		}
 		out = append(out, item)

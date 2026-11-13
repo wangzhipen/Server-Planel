@@ -227,7 +227,7 @@ func (s *Service) BuildCase(ctx context.Context, userID, conversationID, provide
 		}
 	}
 	_, _, total, _ := meter.Totals()
-	_ = s.recordTurnUsage(ctx, usageRecord{UserID: userID, ConversationID: conversationID, ProviderID: providerID, Model: model, Success: err == nil, ErrorCode: map[bool]string{true: "", false: "AI_CASE_FAILED"}[err == nil]})
+	_ = s.recordTurnUsage(ctx, usageRecord{UserID: userID, ConversationID: conversationID, ProviderID: providerID, Model: model, Success: err == nil, ErrorCode: map[bool]string{true: "", false: "AI_CASE_FAILED"}[err == nil], Purpose: PurposeCase})
 	if err != nil {
 		return CaseResult{}, err
 	}

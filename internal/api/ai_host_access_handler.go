@@ -75,6 +75,7 @@ func (h *AIExtraHandler) Draft(c *gin.Context) {
 			return
 		}
 	}
+	input.UserID = principal.ID
 	result, err := h.Core.Draft(c.Request.Context(), input)
 	if core.IsDraftInputError(err) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})

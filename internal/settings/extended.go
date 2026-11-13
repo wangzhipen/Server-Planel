@@ -84,6 +84,10 @@ type AI struct {
 	DefaultProviderID string `json:"defaultProviderId"`
 	DefaultModel      string `json:"defaultModel"`
 	ToolRounds        int    `json:"toolRounds"`
+	// LightProviderID and LightModel take light work (conversation summaries,
+	// wizard and field drafts) when set; empty means the work's own model (plan A10).
+	LightProviderID string `json:"lightProviderId"`
+	LightModel      string `json:"lightModel"`
 }
 
 func validHTTPURL(raw string, requireHTTPS bool) bool {
@@ -156,7 +160,9 @@ func (s *Service) SaveAISettings(ctx context.Context, value AI) (AI, error) {
 func normalizeAI(value AI) (AI, error) {
 	value.DefaultProviderID = strings.TrimSpace(value.DefaultProviderID)
 	value.DefaultModel = strings.TrimSpace(value.DefaultModel)
-	if len(value.DefaultProviderID) > 128 || len(value.DefaultModel) > 128 {
+	value.LightProviderID = strings.TrimSpace(value.LightProviderID)
+	value.LightModel = strings.TrimSpace(value.LightModel)
+	if len(value.DefaultProviderID) > 128 || len(value.DefaultModel) > 128 || len(value.LightProviderID) > 128 || len(value.LightModel) > 128 {
 		return AI{}, fmt.Errorf("%w: provider or model too long", ErrInvalid)
 	}
 	if value.ToolRounds != 0 && (value.ToolRounds < 1 || value.ToolRounds > 20) {

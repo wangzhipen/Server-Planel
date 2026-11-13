@@ -43,6 +43,8 @@ func EnsureExtensionSchema(ctx context.Context, db *sql.DB) error {
 			return err
 		}
 	}
+	// The panel on PostgreSQL gets the usage purpose column here.
+	ensureUsagePurpose(ctx, db)
 	return nil
 }
 

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -59,7 +60,29 @@ CREATE INDEX IF NOT EXISTS ai_usage_user_created ON ai_usage_records(user_id, cr
 	if _, err := db.ExecContext(ctx, `ALTER TABLE ai_messages ADD COLUMN images_json TEXT NOT NULL DEFAULT '[]'`); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
 		return err
 	}
+	ensureUsagePurpose(ctx, db)
 	return ensureCapabilitySchema(ctx, db)
+}
+
+// usagePurposeReady is set once ai_usage_records has its purpose column;
+// until then usage is recorded without it, so a database that could not be
+// changed keeps recording usage and answering.
+var usagePurposeReady atomic.Bool
+
+// ensureUsagePurpose adds the column that says what a call was for (plan
+// A10): chat, task, fanout, summary, draft, case, probe. It never fails the
+// caller.
+func ensureUsagePurpose(ctx context.Context, db *sql.DB) {
+	if db == nil {
+		return
+	}
+	if _, err := db.ExecContext(ctx, `ALTER TABLE ai_usage_records ADD COLUMN purpose TEXT NOT NULL DEFAULT ''`); err != nil {
+		lower := strings.ToLower(err.Error())
+		if !strings.Contains(lower, "duplicate column") && !strings.Contains(lower, "already exists") {
+			return
+		}
+	}
+	usagePurposeReady.Store(true)
 }
 
 func createConversation(ctx context.Context, db *sql.DB, item Conversation) error {
@@ -313,13 +336,23 @@ func chatMessages(ctx context.Context, db *sql.DB, userID, conversationID string
 
 type usageRecord struct {
 	UserID, ConversationID, MessageID, ProviderID, Model, ErrorCode string
-	PromptTokens, CompletionTokens, TotalTokens, LatencyMS          sql.NullInt64
-	Streaming, Success                                              bool
-	CreatedAt                                                       time.Time
+	// Purpose is what the call was for; empty is a chat turn.
+	Purpose                                                string
+	PromptTokens, CompletionTokens, TotalTokens, LatencyMS sql.NullInt64
+	Streaming, Success                                     bool
+	CreatedAt                                              time.Time
 }
 
 func recordUsage(ctx context.Context, db *sql.DB, item usageRecord) error {
-	_, err := db.ExecContext(ctx, `INSERT INTO ai_usage_records (id,conversation_id,message_id,provider_id,model,prompt_tokens,completion_tokens,total_tokens,latency_ms,streaming,success,error_code,user_id,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, uuid.NewString(), nullable(item.ConversationID), nullable(item.MessageID), item.ProviderID, item.Model, item.PromptTokens, item.CompletionTokens, item.TotalTokens, item.LatencyMS, boolInt(item.Streaming), boolInt(item.Success), item.ErrorCode, item.UserID, formatTime(item.CreatedAt))
+	purpose := item.Purpose
+	if purpose == "" {
+		purpose = PurposeChat
+	}
+	if !usagePurposeReady.Load() {
+		_, err := db.ExecContext(ctx, `INSERT INTO ai_usage_records (id,conversation_id,message_id,provider_id,model,prompt_tokens,completion_tokens,total_tokens,latency_ms,streaming,success,error_code,user_id,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, uuid.NewString(), nullable(item.ConversationID), nullable(item.MessageID), item.ProviderID, item.Model, item.PromptTokens, item.CompletionTokens, item.TotalTokens, item.LatencyMS, boolInt(item.Streaming), boolInt(item.Success), item.ErrorCode, item.UserID, formatTime(item.CreatedAt))
+		return err
+	}
+	_, err := db.ExecContext(ctx, `INSERT INTO ai_usage_records (id,conversation_id,message_id,provider_id,model,prompt_tokens,completion_tokens,total_tokens,latency_ms,streaming,success,error_code,user_id,created_at,purpose) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, uuid.NewString(), nullable(item.ConversationID), nullable(item.MessageID), item.ProviderID, item.Model, item.PromptTokens, item.CompletionTokens, item.TotalTokens, item.LatencyMS, boolInt(item.Streaming), boolInt(item.Success), item.ErrorCode, item.UserID, formatTime(item.CreatedAt), purpose)
 	return err
 }
 

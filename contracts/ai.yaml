@@ -71,6 +71,11 @@ routes:
     path: /api/v8/ai/conversations/{conversationId}/ratings
     response: V8AIAnswerRatings
     permission: authenticated
+  - name: ai.conversation.usage
+    method: GET
+    path: /api/v8/ai/conversations/{conversationId}/usage
+    response: V8AIConversationUsage
+    permission: authenticated
   - name: ai.conversation.rate
     method: POST
     path: /api/v8/ai/conversations/{conversationId}/ratings
@@ -588,6 +593,10 @@ schema:
     fields:
       success: boolean
       ratings: object
+  V8AIConversationUsage:
+    fields:
+      success: boolean
+      usage: object[]
   V8AIRateAnswer:
     fields:
       messageId: string?

@@ -46,6 +46,7 @@ func RegisterAIRoutes(group *gin.RouterGroup, handler *AIHandler) {
 	group.GET(generated.GinPath("ai.conversation.compression"), handler.Compression)
 	group.POST(generated.GinPath("ai.conversation.compress"), handler.Compression)
 	group.GET(generated.GinPath("ai.conversation.ratings"), handler.Ratings)
+	group.GET(generated.GinPath("ai.conversation.usage"), handler.Usage)
 	group.POST(generated.GinPath("ai.conversation.rate"), handler.Rate)
 	group.GET(generated.GinPath("ai.ratings.stats"), handler.RatingStats)
 	group.GET(generated.GinPath("ai.memory.list"), handler.Memory)
@@ -325,6 +326,20 @@ func (h *AIHandler) Ratings(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "ratings": ratings})
+}
+
+// Usage is what each model spent on one of the caller's conversations.
+func (h *AIHandler) Usage(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	usage, err := h.service.ConversationUsage(c.Request.Context(), actor, c.Param("conversationId"))
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "usage": usage})
 }
 
 // Rate marks one of the caller's answers helpful or not.

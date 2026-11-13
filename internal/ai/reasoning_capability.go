@@ -135,7 +135,7 @@ func (s *Service) TestReasoningCapabilities(ctx context.Context, provider, model
 	started := s.cfg.Now()
 	defer func() {
 		if meter.calls > 0 {
-			_ = s.recordTurnUsage(ctx, usageRecord{UserID: userID, ProviderID: provider, Model: model, LatencyMS: sqlInt64(time.Since(started).Milliseconds()), Success: len(report.Supported) > 0})
+			_ = s.recordTurnUsage(ctx, usageRecord{UserID: userID, ProviderID: provider, Model: model, LatencyMS: sqlInt64(time.Since(started).Milliseconds()), Success: len(report.Supported) > 0, Purpose: PurposeProbe})
 		}
 	}()
 	client := s.providerClientFor(base)

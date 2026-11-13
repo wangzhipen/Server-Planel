@@ -453,6 +453,21 @@ func (s *Service) RateAnswer(ctx context.Context, actor hosts.User, conversation
 	return engine.SetAnswerFeedback(ctx, actor.ID, conversationID, messageID, requestID, rating, note)
 }
 
+// usageEngine is the engine's per-model usage, when it has it.
+type usageEngine interface {
+	ConversationUsage(ctx context.Context, userID, conversationID string) ([]core.ModelUsage, error)
+}
+
+// ConversationUsage is what each model spent on one of the actor's
+// conversations, by purpose (plan A10).
+func (s *Service) ConversationUsage(ctx context.Context, actor hosts.User, conversationID string) ([]core.ModelUsage, error) {
+	engine, ok := s.engine.(usageEngine)
+	if s == nil || !ok {
+		return []core.ModelUsage{}, nil
+	}
+	return engine.ConversationUsage(ctx, actor.ID, conversationID)
+}
+
 // AnswerRatings is the actor's ratings in one conversation, by message.
 func (s *Service) AnswerRatings(ctx context.Context, actor hosts.User, conversationID string) (map[string]string, error) {
 	engine, ok := s.engine.(feedbackEngine)

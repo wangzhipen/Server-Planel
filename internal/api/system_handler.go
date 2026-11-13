@@ -259,6 +259,7 @@ func (h *SystemHandler) SaveAI(c *gin.Context) {
 		return
 	}
 	ai.SetToolRounds(value.ToolRounds)
+	ai.SetLightModel(value.LightProviderID, value.LightModel)
 	h.record(c, p, "settings.ai.update", "assistant settings saved")
 	c.JSON(http.StatusOK, gin.H{"success": true, "ai": value, "usage": []ai.UsageBreakdown{}})
 }
@@ -305,6 +306,7 @@ func (h *SystemHandler) Import(c *gin.Context) {
 	if !input.DryRun {
 		h.ApplySystem(input.Document.System)
 		ai.SetToolRounds(input.Document.AI.ToolRounds)
+		ai.SetLightModel(input.Document.AI.LightProviderID, input.Document.AI.LightModel)
 		if h.auth != nil {
 			h.auth.InvalidatePolicy()
 		}

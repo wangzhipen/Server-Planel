@@ -23,6 +23,8 @@ type DraftRequest struct {
 	Current     string `json:"current"`
 	HostID      string `json:"hostId"`
 	Language    string `json:"language"`
+	// UserID is whose usage the draft is; set by the server, never read from the request.
+	UserID string `json:"-"`
 }
 
 // DraftResult is the proposed value and a short note on what it does.
@@ -83,9 +85,14 @@ func (s *Service) Draft(ctx context.Context, request DraftRequest) (DraftResult,
 	if err := s.checkBudget(ctx); err != nil {
 		return DraftResult{}, err
 	}
-	baseURL, apiKey, model, _, err := s.resolveProvider(ctx, "")
+	// A draft is light work: the light model takes it when one is set (plan A10).
+	providerID, model := s.lightTarget(ctx, "", "")
+	baseURL, apiKey, fallback, _, err := s.resolveProvider(ctx, providerID)
 	if err != nil || strings.TrimSpace(apiKey) == "" {
 		return DraftResult{}, ErrProviderUnavailable
+	}
+	if model == "" {
+		model = fallback
 	}
 	endpoint, err := providerEndpoint(baseURL, s.cfg.AllowHTTP, s.cfg.AllowPrivate)
 	if err != nil {
@@ -99,7 +106,14 @@ func (s *Service) Draft(ctx context.Context, request DraftRequest) (DraftResult,
 	scaleOutputLimit(payload, 4)
 	runCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
+	runCtx, _ = withUsageMeter(context.WithValue(runCtx, usageMeterKey{}, nil))
 	content, err := requestProviderContent(runCtx, s.providerClientFor(baseURL), endpoint, apiKey, payload, nil)
+	if providerID == "" {
+		providerID = s.cfg.ProviderID
+	}
+	if request.UserID != "" {
+		_ = s.recordTurnUsage(runCtx, usageRecord{UserID: request.UserID, ProviderID: providerID, Model: model, Success: err == nil, ErrorCode: map[bool]string{true: "", false: "AI_DRAFT_FAILED"}[err == nil], Purpose: PurposeDraft})
+	}
 	if err != nil {
 		return DraftResult{}, err
 	}

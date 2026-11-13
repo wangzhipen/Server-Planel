@@ -58,8 +58,10 @@ func (s *Service) writeModelSummary(ctx context.Context, userID, conversationID,
 		}
 	}
 	ctx, _ = withUsageMeter(context.WithValue(ctx, usageMeterKey{}, nil))
+	// A summary is light work: the light model takes it when one is set (plan A10).
+	providerID, model = s.lightTarget(ctx, providerID, model)
 	summary, err := s.summarizeTranscript(ctx, providerID, model, summaryTranscript(chat))
-	_ = s.recordTurnUsage(ctx, usageRecord{UserID: userID, ConversationID: conversationID, ProviderID: providerID, Model: model, Success: err == nil, ErrorCode: map[bool]string{true: "", false: "AI_SUMMARY_FAILED"}[err == nil]})
+	_ = s.recordTurnUsage(ctx, usageRecord{UserID: userID, ConversationID: conversationID, ProviderID: providerID, Model: model, Success: err == nil, ErrorCode: map[bool]string{true: "", false: "AI_SUMMARY_FAILED"}[err == nil], Purpose: PurposeSummary})
 	if err == nil && strings.TrimSpace(summary) == "" {
 		err = ErrEmptyAnswer
 	}

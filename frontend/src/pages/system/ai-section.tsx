@@ -12,12 +12,13 @@ import { useI18n } from "@/i18n";
 import { formatNumber } from "@/lib/formatters";
 import { field, text } from "@/pages/system/shared";
 import { Field } from "@/components/ui/field";
+import "@/i18n/pages/ai-model-usage";
 
 /* ---------------- AI ---------------- */
 
-interface AISettings { defaultProviderId: string; defaultModel: string; toolRounds: number }
+interface AISettings { defaultProviderId: string; defaultModel: string; toolRounds: number; lightProviderId?: string; lightModel?: string }
 
-interface UsageRow { providerId: string; model: string; requests: number; failures: number; tokens: number; avgLatencyMs: number; users: number }
+interface UsageRow { providerId: string; model: string; purpose?: string; requests: number; failures: number; tokens: number; avgLatencyMs: number; users: number }
 
 export const aiSettingsApi = {
   get: () => v8Api.call<{ success: boolean; ai: AISettings; usage: UsageRow[] }>("GET", "/api/v8/settings/ai"),
@@ -36,7 +37,7 @@ const providerModels = (item?: ProviderRecord) => {
 };
 
 export function AISection({ isAdmin }: { isAdmin: boolean }) {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const { toast } = useToast();
   const [value, setValue] = useState<AISettings | null>(null);
   const [usage, setUsage] = useState<UsageRow[]>([]);
@@ -47,6 +48,7 @@ export function AISection({ isAdmin }: { isAdmin: boolean }) {
     v8Api.listAIProviders().then((r) => setProviders([...((r as { providers?: ProviderRecord[] }).providers || []), ...((r as { managed?: ProviderRecord[] }).managed || [])])).catch(() => undefined);
   }, []);
   const selected = providers.find((item) => providerID(item) === value?.defaultProviderId);
+  const lightProvider = providers.find((item) => providerID(item) === value?.lightProviderId) || selected;
   const totals = useMemo(() => usage.reduce((sum, row) => ({ requests: sum.requests + row.requests, failures: sum.failures + row.failures, tokens: sum.tokens + row.tokens }), { requests: 0, failures: 0, tokens: 0 }), [usage]);
   if (!value) return <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" />;
   return (
@@ -69,6 +71,20 @@ export function AISection({ isAdmin }: { isAdmin: boolean }) {
             <Input className={`w-auto ${field}`} disabled={!isAdmin} type="number" min={1} max={20} value={value.toolRounds} onChange={(e) => setValue({ ...value, toolRounds: Number(e.target.value) })} />
             <span className="block text-xs text-muted-foreground">{tx("普通问答和排障最多用这么多步（1–20）。有任务清单的长任务（如开发并部署网站）会按这个步数分段自动续上，最多 120 步", "Questions and troubleshooting stop at this many steps (1–20). A long task with a checklist (such as building and deploying a site) carries on in stages of this size, up to 120 steps")}</span>
           </label>
+          <div className="space-y-2 rounded-lg border border-dashed p-3 md:col-span-3">
+            <p className="text-sm font-medium">{t("aiModelUsage.light.title")}</p>
+            <p className="text-xs text-muted-foreground">{t("aiModelUsage.light.hint")}</p>
+            <div className="grid gap-4 md:grid-cols-3">
+              <Field label={t("aiModelUsage.light.provider")}><Select className={field} disabled={!isAdmin} value={value.lightProviderId || ""} onChange={(e) => setValue({ ...value, lightProviderId: e.target.value })}>
+                <option value="">{t("aiModelUsage.light.sameProvider")}</option>
+                {providers.map((item) => <option key={providerID(item)} value={providerID(item)}>{String(item.name || providerID(item))}</option>)}
+              </Select></Field>
+              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("aiModelUsage.light.model")}</span>
+                <Input className={`w-auto ${field}`} disabled={!isAdmin} list="ai-light-models" value={value.lightModel || ""} onChange={(e) => setValue({ ...value, lightModel: e.target.value })} placeholder={t("aiModelUsage.light.modelPlaceholder")} />
+                <datalist id="ai-light-models">{providerModels(lightProvider || selectAIProvider(undefined) as ProviderRecord | undefined).map((model) => <option key={model} value={model} />)}</datalist>
+              </label>
+            </div>
+          </div>
           {isAdmin && <div className="flex gap-2 md:col-span-3">
             <Button disabled={busy} onClick={async () => {
               setBusy(true);
@@ -86,10 +102,10 @@ export function AISection({ isAdmin }: { isAdmin: boolean }) {
         <CardContent className="overflow-x-auto">
           {usage.length ? (
             <table className="w-full text-sm">
-              <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-2 pr-3">{tx("接入", "Provider")}</th><th className="py-2 pr-3">{tx("模型", "Model")}</th><th className="py-2 pr-3 text-right">{tx("请求", "Requests")}</th><th className="py-2 pr-3 text-right">{tx("失败", "Failed")}</th><th className="py-2 pr-3 text-right">Tokens</th><th className="py-2 pr-3 text-right">{tx("平均耗时", "Avg latency")}</th><th className="py-2 text-right">{tx("用户数", "Users")}</th></tr></thead>
+              <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-2 pr-3">{tx("接入", "Provider")}</th><th className="py-2 pr-3">{tx("模型", "Model")}</th><th className="py-2 pr-3">{t("aiModelUsage.purpose.title")}</th><th className="py-2 pr-3 text-right">{tx("请求", "Requests")}</th><th className="py-2 pr-3 text-right">{tx("失败", "Failed")}</th><th className="py-2 pr-3 text-right">Tokens</th><th className="py-2 pr-3 text-right">{tx("平均耗时", "Avg latency")}</th><th className="py-2 text-right">{tx("用户数", "Users")}</th></tr></thead>
               <tbody>{usage.map((row) => (
-                <tr key={`${row.providerId}/${row.model}`} className="border-t">
-                  <td className="py-2 pr-3">{row.providerId || "—"}</td><td className="py-2 pr-3 font-mono text-xs">{row.model || "—"}</td>
+                <tr key={`${row.providerId}/${row.model}/${row.purpose || ""}`} className="border-t">
+                  <td className="py-2 pr-3">{row.providerId || "—"}</td><td className="py-2 pr-3 font-mono text-xs">{row.model || "—"}</td><td className="py-2 pr-3 text-xs">{t(`aiModelUsage.purpose.${row.purpose || "chat"}`)}</td>
                   <td className="py-2 pr-3 text-right">{formatNumber(row.requests)}</td>
                   <td className={`py-2 pr-3 text-right ${row.failures ? "text-destructive" : ""}`}>{formatNumber(row.failures)}</td>
                   <td className="py-2 pr-3 text-right">{formatNumber(row.tokens)}</td>

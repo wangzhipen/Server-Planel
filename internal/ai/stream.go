@@ -304,7 +304,7 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 			if errors.Is(err, context.Canceled) {
 				code = "AI_REQUEST_CANCELED"
 			}
-			_ = s.recordTurnUsage(ctx, usageRecord{UserID: userID, ConversationID: input.ConversationID, ProviderID: providerID, Model: model, LatencyMS: sqlInt64(time.Since(started).Milliseconds()), Streaming: true, Success: false, ErrorCode: code})
+			_ = s.recordTurnUsage(ctx, usageRecord{UserID: userID, ConversationID: input.ConversationID, ProviderID: providerID, Model: model, LatencyMS: sqlInt64(time.Since(started).Milliseconds()), Streaming: true, Success: false, ErrorCode: code, Purpose: turnPurpose(input)})
 		}
 	}()
 	_ = providerReasoning
@@ -1485,7 +1485,7 @@ func (s *Service) persistAssistant(ctx context.Context, userID string, input Cha
 		// Headless runs (automation, diagnostics) keep no transcript, and a
 		// turn that only proposed a card has no words to keep, but their
 		// tokens still count.
-		return s.recordTurnUsage(ctx, usageRecord{UserID: userID, ProviderID: providerID, Model: model, LatencyMS: sqlInt64(time.Since(started).Milliseconds()), Streaming: true, Success: true})
+		return s.recordTurnUsage(ctx, usageRecord{UserID: userID, ProviderID: providerID, Model: model, LatencyMS: sqlInt64(time.Since(started).Milliseconds()), Streaming: true, Success: true, Purpose: turnPurpose(input)})
 	}
 	persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
@@ -1496,7 +1496,7 @@ func (s *Service) persistAssistant(ctx context.Context, userID string, input Cha
 	if !inserted {
 		return nil
 	}
-	if err := s.recordTurnUsage(persistCtx, usageRecord{UserID: userID, ConversationID: input.ConversationID, MessageID: message.ID, ProviderID: providerID, Model: model, LatencyMS: sqlInt64(time.Since(started).Milliseconds()), Streaming: true, Success: true}); err != nil {
+	if err := s.recordTurnUsage(persistCtx, usageRecord{UserID: userID, ConversationID: input.ConversationID, MessageID: message.ID, ProviderID: providerID, Model: model, LatencyMS: sqlInt64(time.Since(started).Milliseconds()), Streaming: true, Success: true, Purpose: turnPurpose(input)}); err != nil {
 		return fmt.Errorf("persist AI usage: %w", err)
 	}
 	// Summaries are an optimization layer. A summary failure is traced as
