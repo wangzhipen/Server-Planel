@@ -75,7 +75,7 @@ func (a *App) openMini(panel *Panel) {
 func (a *App) fullWindows() []*Window {
 	windows := make([]*Window, 0, len(a.order))
 	for _, window := range a.order {
-		if !window.mini() {
+		if !window.small() {
 			windows = append(windows, window)
 		}
 	}

@@ -19,6 +19,7 @@ html[data-desktop] {
 }
 html[data-desktop][data-desktop-fullscreen],
 html[data-desktop][data-mini],
+html[data-desktop][data-quick],
 html[data-desktop][data-card] { --panel-frame-top: 0px; }
 
 html[data-desktop] ::-webkit-scrollbar { width: 10px; height: 10px; }
@@ -732,7 +733,8 @@ html[data-card],
 html[data-card] body { background: transparent; overflow: hidden; }
 
 /* The mini monitor is narrower than the page's usual minimum. */
-html[data-mini] body { min-width: 0; }
+html[data-mini] body,
+html[data-quick] body { min-width: 0; }
 
 /* ---- narrow sheets and windows (1024 px at 125–150 % zoom, host tree open) ---- */
 

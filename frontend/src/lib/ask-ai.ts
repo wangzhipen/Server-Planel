@@ -11,6 +11,8 @@ export interface AskAIRequest {
   conversationId?: string;
   /** Put the prompt in the composer of the open conversation, unsent (plan CA5). */
   draft?: boolean;
+  /** Pictures for the composer (a screenshot from the quick-ask window). */
+  images?: string[];
 }
 
 const EVENT = "panel:ask-ai";
@@ -30,6 +32,13 @@ export function handToAgent(source: string, text: string) {
   const value = text.trim();
   if (!value) return;
   pending = { prompt: askPrompts.handed(source, value), draft: true };
+  window.dispatchEvent(new CustomEvent(EVENT));
+}
+
+/** Puts a picture in the composer of the open conversation, unsent. */
+export function attachToAgent(image: string) {
+  if (!/^data:image\/(png|jpeg);base64,/.test(image)) return;
+  pending = { prompt: "", draft: true, images: [image] };
   window.dispatchEvent(new CustomEvent(EVENT));
 }
 

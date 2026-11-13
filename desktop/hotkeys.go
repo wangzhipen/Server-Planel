@@ -162,16 +162,6 @@ func (a *App) dropTerminal() {
 	main.emit(map[string]any{"t": "dropTerminal", "toggle": false})
 }
 
-// quickAI brings the client forward with the assistant open on the current
-// page, from any program.
-func (a *App) quickAI() {
-	main := a.primary()
-	a.showMain()
-	if main != nil && main.ready {
-		main.emit(map[string]any{"t": "askAI"})
-	}
-}
-
 func (a *App) paletteClosed(chosen bool) {
 	back := a.paletteBack
 	a.paletteBack = nil

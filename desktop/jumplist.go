@@ -116,7 +116,7 @@ func collectionOf(exe string, entries [][2]string) uintptr {
 
 // rememberPage puts a page at the front of the recent list.
 func (a *App) rememberPage(w *Window, path, title string) {
-	if w.panel == nil || w.mini() || !validPanelPath(path) || path == "/" || title == "" {
+	if w.panel == nil || w.small() || !validPanelPath(path) || path == "/" || title == "" {
 		return
 	}
 	entry := RecentPage{Panel: w.panel.ID, Path: path, Title: title}

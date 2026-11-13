@@ -59,6 +59,8 @@ func newWindow(a *App, panel *Panel, path, id string, show bool) *Window {
 		if entry := a.detachedEntry(id); entry != nil && entry.Place != nil && entry.Place.W >= 120 && entry.Place.H >= 80 {
 			x, y, width, height = entry.Place.X, entry.Place.Y, entry.Place.W, entry.Place.H
 		}
+	} else if quickID.MatchString(id) {
+		x, y, width, height = quickBounds()
 	} else if keptWindowID.MatchString(id) {
 		x, y, width, height = detachedBounds(a.detachedEntry(id))
 	} else if id != "main" {
@@ -187,6 +189,8 @@ func (w *Window) start() {
 func (w *Window) load(path string) {
 	if w.mini() {
 		path = miniPath
+	} else if w.quick() {
+		path = quickPath
 	}
 	if w.panel == nil {
 		w.showConnect()
@@ -448,7 +452,7 @@ func windowProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 		dpi := dpiOf(hwnd)
 		info.MinTrackSize.X = int32(minWidthDIP * dpi / 96)
 		info.MinTrackSize.Y = int32(minHeightDIP * dpi / 96)
-		if w != nil && w.mini() {
+		if w != nil && w.small() {
 			info.MinTrackSize.X = int32(miniMinW * dpi / 96)
 			info.MinTrackSize.Y = int32(miniMinH * dpi / 96)
 		}

@@ -1,4 +1,4 @@
-import { StrictMode, type ReactNode } from "react";
+import { lazy, StrictMode, Suspense, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "@/app/app";
 import { I18nProvider, loadLanguage, storedLanguage } from "@/i18n";
@@ -13,6 +13,10 @@ import { LoginView } from "@/desktop/login-view";
 import { connectNative, reportTheme } from "@/desktop/native";
 import { NotificationCard } from "@/desktop/notification-card";
 import { MiniMonitor } from "@/desktop/mini-monitor";
+import { AppStoreProvider } from "@/stores/app-store";
+import { ToastProvider } from "@/components/ui/toast";
+
+const QuickAsk = lazy(() => import("@/desktop/quick-ask").then((module) => ({ default: module.QuickAsk })));
 
 adoptLook(window.__SP_DESKTOP__?.look);
 applyPreferences();
@@ -50,6 +54,9 @@ function start() {
   } else if (window.location.pathname === "/app/__mini") {
     document.documentElement.dataset.mini = "";
     renderRoot(standalone(<MiniMonitor />));
+  } else if (window.location.pathname === "/app/__ask") {
+    document.documentElement.dataset.quick = "";
+    renderRoot(standalone(<AppStoreProvider><ToastProvider><Suspense fallback={null}><QuickAsk /></Suspense></ToastProvider></AppStoreProvider>));
   } else {
     renderRoot(<App />);
   }

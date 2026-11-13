@@ -313,7 +313,7 @@ func (a *App) openWindow(panel *Panel, path, id string, show bool) *Window {
 	a.order = append(a.order, window)
 	// While it was being created the window was nobody's, and got the full
 	// window's minimum size; the mini monitor is smaller than that.
-	if window.mini() {
+	if window.small() {
 		b := window.wanted
 		procSetWindowPos.Call(window.hwnd, 0, uintptr(b[0]), uintptr(b[1]), uintptr(b[2]), uintptr(b[3]), swpNoZOrder|swpNoActivate)
 	}
@@ -538,7 +538,7 @@ func (a *App) handleLink(link string) {
 		return
 	}
 	window := a.focused()
-	if window == nil || window.mini() || window.panel == nil || window.panel.ID != panel.ID {
+	if window == nil || window.small() || window.panel == nil || window.panel.ID != panel.ID {
 		window = nil
 		for _, candidate := range a.fullWindows() {
 			if candidate.panel != nil && candidate.panel.ID == panel.ID {
@@ -609,7 +609,7 @@ func (a *App) prepareDetach(w *Window, id string) bool {
 // panelHome is the panel's full window: where its moved-out pages go back to.
 func (a *App) panelHome(id string) *Window {
 	for _, window := range a.order {
-		if window.panelID == id && !window.detached() && !window.mini() {
+		if window.panelID == id && !window.detached() && !window.small() {
 			return window
 		}
 	}
@@ -754,7 +754,7 @@ func agentProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 			} else if wp == hotkeyDropID {
 				app.dropTerminal()
 			} else if wp == hotkeyAIID {
-				app.quickAI()
+				app.openQuickAsk()
 			} else {
 				app.toggleMain()
 			}

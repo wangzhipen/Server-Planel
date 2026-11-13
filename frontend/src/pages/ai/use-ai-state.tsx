@@ -322,7 +322,8 @@ export function useAIState(props: AIAssistantPageProps) {
       if (!request) return;
       if (request.draft) {
         // Handed over, not asked: it waits in the composer of this conversation.
-        setInput((current) => (current.trim() ? `${current.trimEnd()}\n\n${request.prompt}` : request.prompt));
+        if (request.images?.length) setImages((current) => [...current, ...request.images!].slice(0, 4));
+        if (request.prompt) setInput((current) => (current.trim() ? `${current.trimEnd()}\n\n${request.prompt}` : request.prompt));
         window.setTimeout(() => inputRef.current?.focus(), 0);
         return;
       }

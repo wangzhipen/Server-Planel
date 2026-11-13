@@ -23,7 +23,7 @@ import { useI18n } from "@/i18n";
 import { WorkbenchVisibilityProvider } from "@/layouts/workbench-context";
 import { HostResourceTree, connectionLabel, hostStatus, pathHostId, type WorkbenchTab } from "@/layouts/workbench-layout";
 import { clampWorkbenchSplitRatio } from "@/layouts/workbench-state";
-import { onAskAI } from "@/lib/ask-ai";
+import { onAskAI, openAIConversation } from "@/lib/ask-ai";
 import { SelectionAskAI } from "@/components/selection-ask-ai";
 import { desktopPost, forgetDesktopTabs, type DesktopActions } from "@/lib/desktop";
 import { cn } from "@/lib/utils";
@@ -141,7 +141,9 @@ export function MainLayout({
   }, [railWidth, railWide, treeWidth, treeCollapsed, aiOpen, dockHeight, dockOpen]);
   useEffect(() => onAskAI(() => setAiOpen(true)), []);
   // The quick AI shortcut: the assistant opens on this page, ready to type.
-  useNativeEvent("askAI", () => {
+  useNativeEvent("askAI", (event) => {
+    // From the quick-ask window: its conversation continues here (plan CA6).
+    if (typeof event.conversation === "string" && event.conversation) openAIConversation(event.conversation);
     setAiOpen(true);
     window.setTimeout(() => document.querySelector<HTMLTextAreaElement>("textarea[data-ai-composer]")?.focus(), 150);
   });

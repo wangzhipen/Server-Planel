@@ -84,6 +84,7 @@ func (w *Window) pushState() {
 		"update":     a.updater.status(),
 		"locked":     a.locked,
 		"mini":       w.mini(),
+		"quick":      w.quick(),
 		"forwards":   a.forwardsState(w.panelID),
 		"settings": map[string]any{
 			"closeAction": a.config.CloseAction, "autostart": autostartEnabled(), "notify": a.config.Notify,
@@ -113,47 +114,47 @@ func (w *Window) onMessage(message, source string) {
 		return
 	}
 	var m struct {
-		T         string     `json:"t"`
-		Path      string     `json:"path"`
-		URL       string     `json:"url"`
-		Name      string     `json:"name"`
-		Icon      string     `json:"icon"`
-		ID        string     `json:"id"`
-		Title     string     `json:"title"`
-		Body      string     `json:"body"`
-		Severity  string     `json:"severity"`
-		Lang      string     `json:"lang"`
-		Count     int        `json:"count"`
-		Address   string     `json:"address"`
-		Edge      string     `json:"edge"`
-		Choice    string     `json:"choice"`
-		Key       string     `json:"key"`
-		Pin       string     `json:"pin"`
-		Value     any        `json:"value"`
-		Force     bool       `json:"force"`
-		On        bool       `json:"on"`
-		Remember  bool       `json:"remember"`
-		Dark      bool       `json:"dark"`
-		RGB       []uint8    `json:"rgb"`
-		Look      *Look      `json:"look"`
-		X         float64    `json:"x"`
-		Y         float64    `json:"y"`
-		Hosts     []trayHost `json:"hosts"`
-		PanelDown bool       `json:"panelDown"`
-		Progress  *float64   `json:"progress"`
-		Host      string     `json:"host"`
-		Size      int64      `json:"size"`
-		Tag       string     `json:"tag"`
-		Content   string     `json:"content"`
-		Minutes   int        `json:"minutes"`
-		Root      string     `json:"root"`
-		Dir       string     `json:"dir"`
-		Retry     string     `json:"retry"`
-		Ack       string     `json:"ack"`
-		Forward   *Forward   `json:"forward"`
-		Multimon  bool       `json:"multimon"`
-		Drives    bool       `json:"drives"`
-		Critical  int        `json:"critical"`
+		T         string         `json:"t"`
+		Path      string         `json:"path"`
+		URL       string         `json:"url"`
+		Name      string         `json:"name"`
+		Icon      string         `json:"icon"`
+		ID        string         `json:"id"`
+		Title     string         `json:"title"`
+		Body      string         `json:"body"`
+		Severity  string         `json:"severity"`
+		Lang      string         `json:"lang"`
+		Count     int            `json:"count"`
+		Address   string         `json:"address"`
+		Edge      string         `json:"edge"`
+		Choice    string         `json:"choice"`
+		Key       string         `json:"key"`
+		Pin       string         `json:"pin"`
+		Value     any            `json:"value"`
+		Force     bool           `json:"force"`
+		On        bool           `json:"on"`
+		Remember  bool           `json:"remember"`
+		Dark      bool           `json:"dark"`
+		RGB       []uint8        `json:"rgb"`
+		Look      *Look          `json:"look"`
+		X         float64        `json:"x"`
+		Y         float64        `json:"y"`
+		Hosts     []trayHost     `json:"hosts"`
+		PanelDown bool           `json:"panelDown"`
+		Progress  *float64       `json:"progress"`
+		Host      string         `json:"host"`
+		Size      int64          `json:"size"`
+		Tag       string         `json:"tag"`
+		Content   string         `json:"content"`
+		Minutes   int            `json:"minutes"`
+		Root      string         `json:"root"`
+		Dir       string         `json:"dir"`
+		Retry     string         `json:"retry"`
+		Ack       string         `json:"ack"`
+		Forward   *Forward       `json:"forward"`
+		Multimon  bool           `json:"multimon"`
+		Drives    bool           `json:"drives"`
+		Critical  int            `json:"critical"`
 		Tool      string         `json:"tool"`
 		Args      map[string]any `json:"args"`
 	}
@@ -249,6 +250,9 @@ func (w *Window) onMessage(message, source string) {
 			id, tool, args := m.ID, m.Tool, m.Args
 			go w.runClientTool(id, tool, args)
 		}
+	case "quickContinue":
+		// The quick-ask window hands its conversation to the main window (plan CA6).
+		w.continueInMain(m.ID)
 	case "trayWaiting":
 		// AI changes waiting for this user's confirmation (plan CA4): a
 		// number for the tray, never what they are.
