@@ -26,6 +26,7 @@ var requestToolTopics = []toolTopic{
 	{[]string{"服务", "重启", "启动", "停止", "systemd", "service", "restart"}, []string{"host_service_logs", "host_service_action", "plan_submit"}},
 	{[]string{"docker", "容器", "container"}, []string{"host_docker"}},
 	{[]string{"告警", "alert"}, []string{"list_alerts"}},
+	{[]string{"所有主机", "全部主机", "每台", "各主机", "批量", "all hosts", "every host", "each host", "fleet"}, []string{"task_fanout", "list_hosts", "plan_submit"}},
 	{[]string{"任务", "task", "job", "进度"}, []string{"list_tasks", "host_job_start", "host_job_status"}},
 	{[]string{"记住", "记忆", "remember", "memory"}, []string{"memory_save", "knowledge_search"}},
 	{[]string{"知识", "knowledge"}, []string{"knowledge_search"}},

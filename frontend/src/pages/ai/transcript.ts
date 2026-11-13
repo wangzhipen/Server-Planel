@@ -117,6 +117,7 @@ export function toolLabel(name: string, tx: Tx) {
     config_read: ["读取配置", "Read config"],
     config_edit: ["修改配置", "Edit config"],
     plan_submit: ["执行计划", "Run plan"],
+    task_fanout: ["多台主机并行检查", "Check hosts in parallel"],
     host_job_start: ["后台任务", "Background job"],
     host_job_status: ["后台任务进度", "Job status"],
     host_job_stop: ["停止后台任务", "Stop job"],
