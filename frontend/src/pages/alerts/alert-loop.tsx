@@ -73,7 +73,7 @@ function PostmortemStep({ event, isAdmin, language }: { event: AlertEvent; isAdm
   async function write() {
     setWriting(true);
     try {
-      await v8Api.call("POST", `/api/v8/alert-center/events/${encodeURIComponent(event.id)}/postmortem?lang=${encodeURIComponent(language)}`);
+      await v8Api.call("POST", `/api/v8/alert-center/events/${encodeURIComponent(event.id)}/postmortem?lang=${encodeURIComponent(language)}&tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone || "")}`);
       toast(t("alertLoop.review.saved"));
     } catch (error) {
       toast(t("alertLoop.review.failed"), errorMessage(error, t));

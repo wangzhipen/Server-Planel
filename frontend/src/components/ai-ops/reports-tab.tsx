@@ -27,7 +27,7 @@ export const reportTitle = (report: Report, tx: (zh: string, en: string) => stri
   return tx(report.title, rest ? `${name} · ${rest}` : name);
 };
 
-const reportKinds = (tx: (zh: string, en: string) => string): Array<[string, string]> => [["", tx("全部", "All")], ["case", tx("处理记录", "Cases")], ["diagnostic", tx("诊断", "Diagnostics")], ["incident", tx("故障分析", "Incidents")], ["inspection", tx("巡检", "Inspections")], ["task", tx("定时任务", "Scheduled")]];
+const reportKinds = (tx: (zh: string, en: string) => string, t: (key: string) => string): Array<[string, string]> => [["", tx("全部", "All")], ["case", tx("处理记录", "Cases")], ["diagnostic", tx("诊断", "Diagnostics")], ["incident", tx("故障分析", "Incidents")], ["inspection", tx("巡检", "Inspections")], ["postmortem", t("aiReports.postmortem")], ["task", tx("定时任务", "Scheduled")]];
 
 function reportKindLabel(kind: string, tx: (zh: string, en: string) => string, t: (key: string) => string) {
   if (kind === "postmortem") return t("aiReports.postmortem");
@@ -68,7 +68,7 @@ export function ReportsTab({ initialKind = "" }: { initialKind?: string }) {
       {confirmDialog}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
         <div role="tablist" aria-label={tx("报告类型", "Report type")} className="no-scrollbar flex min-w-0 gap-1 overflow-x-auto rounded-xl border bg-muted p-1">
-          {reportKinds(tx).map(([value, label]) => (
+          {reportKinds(tx, t).map(([value, label]) => (
             <PlainButton key={value} type="button" role="tab" aria-selected={kind === value} onClick={() => { setKind(value); setSelectedId(""); setReading(false); }} className={cn("h-8 shrink-0 rounded-lg px-3 text-xs font-medium transition-colors", kind === value ? "bg-card text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground")}>{label}</PlainButton>
           ))}
         </div>

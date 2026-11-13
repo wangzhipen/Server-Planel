@@ -52,7 +52,7 @@ func (h *AlertCenterHandler) WritePostmortem(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "alert not found"})
 		return
 	}
-	material := postmortemMaterial(event, h.timeline(c.Request.Context(), actor, event))
+	material := postmortemMaterial(event, h.timeline(c.Request.Context(), actor, event), viewerZone(c.Query("tz")))
 	result, err := h.Postmortems.Postmortem(c.Request.Context(), aiauto.PostmortemRequest{EventID: event.ID, UserID: actor.ID, Role: actor.Role, HostID: event.HostID, Title: event.Title, Material: material, Language: c.Query("lang")})
 	switch {
 	case errors.Is(err, aiauto.ErrPostmortemInvalid):
@@ -65,15 +65,35 @@ func (h *AlertCenterHandler) WritePostmortem(c *gin.Context) {
 	}
 }
 
+// viewerZone is the time zone the browser reported, or the panel's own.
+func viewerZone(name string) *time.Location {
+	if name = strings.TrimSpace(name); name != "" && len(name) <= 64 {
+		if zone, err := time.LoadLocation(name); err == nil {
+			return zone
+		}
+	}
+	return time.Local
+}
+
 // postmortemMaterial is the panel's own record of an alert, as plain text.
-func postmortemMaterial(event alerthub.Event, timeline []TimelineItem) string {
-	stamp := func(at time.Time) string { return at.Format("2006-01-02 15:04:05") }
+// Times are written in the viewer's zone, as the alert list shows them; in
+// UTC the report described "18:30 on the 13th" for an alert the list showed
+// at 02:30 on the 14th.
+func postmortemMaterial(event alerthub.Event, timeline []TimelineItem, zone *time.Location) string {
+	if zone == nil {
+		zone = time.Local
+	}
+	stamp := func(at time.Time) string { return at.In(zone).Format("2006-01-02 15:04:05") }
 	var out strings.Builder
+	fmt.Fprintf(&out, "（以下时间均为 %s，UTC%s）\n", zone.String(), event.LastAt.In(zone).Format("-07:00"))
 	fmt.Fprintf(&out, "告警：%s\n来源：%s　级别：%s　状态：%s　次数：%d\n", event.Title, event.Source, event.Level, event.State, event.Count)
 	if event.HostID != "" {
 		fmt.Fprintf(&out, "主机 ID：%s\n", event.HostID)
 	}
 	fmt.Fprintf(&out, "首次：%s　最近：%s\n", stamp(event.FirstAt), stamp(event.LastAt))
+	if event.Count > 1 {
+		fmt.Fprintf(&out, "这条告警共触发 %d 次，复盘以最近一次（%s）为主。\n", event.Count, stamp(event.LastAt))
+	}
 	if event.ResolvedAt != nil {
 		fmt.Fprintf(&out, "恢复：%s（持续 %s）\n", stamp(*event.ResolvedAt), event.ResolvedAt.Sub(event.FirstAt).Round(time.Second))
 	}
