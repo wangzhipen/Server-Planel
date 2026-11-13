@@ -72,3 +72,34 @@ describe("historyForModel", () => {
     expect(items.filter((item) => item.role === "user")).toHaveLength(2);
   });
 });
+
+describe("waiting-list decisions in a conversation", () => {
+  const card = (summary: string) => ({ role: "tool", content: JSON.stringify({ toolName: "fw_change", status: "confirmation_required", result: { summary, hostId: "h1" } }) });
+
+  it("shows an approval as a note, not as the user's message, and settles its card", () => {
+    const items = transcriptFromMessages([
+      { role: "user", content: "开放 8081" },
+      card("开放端口 8081/tcp"),
+      { role: "assistant", content: "需要你确认。" },
+      { role: "user", content: "（用户在「待我确认」里批准了：开放端口 8081/tcp。已执行）" },
+    ]);
+    expect(items.filter((item) => item.role === "user").map((item) => item.content)).toEqual(["开放 8081"]);
+    expect(items.find((item) => item.role === "note")?.content).toBe("在「待我确认」里批准了：开放端口 8081/tcp。已执行");
+    expect(items.find((item) => item.tool)?.tool?.resolution).toBe("confirmed");
+  });
+
+  it("marks the card failed with the host's error when the approved change failed", () => {
+    const items = transcriptFromMessages([card("开放端口 8081/tcp"), { role: "assistant", content: "x" }, { role: "user", content: "（用户在「待我确认」里批准了：开放端口 8081/tcp。执行失败：firewalld is not running）" }]);
+    const tool = items.find((item) => item.tool)?.tool;
+    expect(tool?.resolution).toBe("failed");
+    expect((tool?.result as Record<string, unknown>).error).toBe("firewalld is not running");
+  });
+
+  it("marks declined and expired cards, and leaves an unrelated card open when several wait", () => {
+    const declined = transcriptFromMessages([card("A"), { role: "assistant", content: "x" }, { role: "user", content: "（用户在「待我确认」里拒绝了：A）" }]);
+    expect(declined.find((item) => item.tool)?.tool?.resolution).toBe("rejected");
+    const expired = transcriptFromMessages([card("A"), card("B"), { role: "assistant", content: "x" }, { role: "user", content: "（这项修改等待确认超过 24 小时，已自动取消，没有执行：C）" }]);
+    expect(expired.filter((item) => item.tool?.resolution)).toHaveLength(0);
+    expect(expired.some((item) => item.role === "user")).toBe(false);
+  });
+});

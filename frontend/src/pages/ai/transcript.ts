@@ -319,6 +319,41 @@ function resolveClientResults(items: ChatItem[], content: string) {
   }
 }
 
+// What the panel writes into a conversation when one of its changes is
+// approved, declined or expired from the waiting list (internal/ai/confirmations.go).
+// It is stored as a user row for the model, but the user did not type it.
+const waitingNotePattern = /^（(?:用户在「待我确认」里(?:批准|拒绝)了：|这项修改等待确认超过 24 小时，已自动取消，没有执行：)[\s\S]*）$/;
+
+/** Settles the card a waiting-list decision answered and returns the note to
+ * show in its place. */
+export function resolveWaitingNote(items: ChatItem[], content: string): string {
+  const body = content.slice(1, -1);
+  const approved = body.startsWith("用户在「待我确认」里批准了：");
+  const rejected = body.startsWith("用户在「待我确认」里拒绝了：");
+  let detail = body.slice(body.indexOf("：") + 1);
+  let error: string | undefined;
+  if (approved) {
+    const failedAt = detail.lastIndexOf("。执行失败：");
+    const doneAt = detail.lastIndexOf("。已执行");
+    if (failedAt >= 0) {
+      error = detail.slice(failedAt + "。执行失败：".length);
+      detail = detail.slice(0, failedAt);
+    } else if (doneAt >= 0) detail = detail.slice(0, doneAt);
+  }
+  const open = items.filter((item) => item.tool?.status === "confirmation_required" && !item.tool.resolution);
+  const target = [...open].reverse().find((item) => {
+    const summary = String(record(item.tool?.result).summary || "").split("\n", 1)[0];
+    return summary && detail.startsWith(summary.slice(0, 60));
+  }) || (open.length === 1 ? open[0] : undefined);
+  if (target?.tool) {
+    const previous = record(target.tool.result);
+    target.tool = approved
+      ? { ...target.tool, resolution: error ? "failed" : "confirmed", result: { hostId: previous.hostId, summary: previous.summary, status: error ? "failed" : "success", ...(error ? { error } : {}) } }
+      : { ...target.tool, resolution: rejected ? "rejected" : "expired" };
+  }
+  return body.replace(/^用户/, "");
+}
+
 /** Rebuilds the visible transcript from persisted conversation rows. A
  * regenerated answer replaces its turn on the server, so a question asked
  * twice is shown twice, with both answers. */
@@ -338,6 +373,8 @@ export function transcriptFromMessages(rows: Array<Record<string, unknown>>): Ch
     } else if (role === "user" && content.startsWith("[scope-change] ")) {
       for (const item of items) if (item.tool?.status === "confirmation_required" && !item.tool.resolution) item.tool = { ...item.tool, resolution: "expired" };
       items.push({ key: nextKey(), role: "note", content: content.slice("[scope-change] ".length) });
+    } else if (role === "user" && waitingNotePattern.test(content)) {
+      items.push({ key: nextKey(), role: "note", content: resolveWaitingNote(items, content) });
     } else if (role === "user" && content.startsWith(clientResultsPrefix)) {
       resolveClientResults(items, content);
     } else if (role === "user" && content.startsWith(autoNotePrefix)) {
