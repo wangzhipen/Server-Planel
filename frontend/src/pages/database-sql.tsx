@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { AIFillButton } from "@/components/ai-entry/lazy";
 
 type Engine = "mysql" | "postgresql";
 type Column = { name: string };
@@ -210,6 +211,7 @@ export function DatabaseSQL({ hostId, engine, port, credentialId, databases }: {
             {readOnly ? tx("只读模式", "Read-only") : tx("可写模式", "Writable")}
           </PlainButton>
           <div className="ml-auto flex flex-wrap gap-2">
+            <AIFillButton kind="sql" value={sql} onFill={setSql} hostId={hostId} hint={`engine: ${engine}${database ? `, database: ${database}` : ""}`} />
             <Button size="sm" variant="outline" disabled={running || !sql.trim()} onClick={explain} title={tx("查看执行计划，不会执行语句", "Show the plan without running the statement")}><Search className="h-4 w-4" />EXPLAIN</Button>
             <Button size="sm" disabled={running || !sql.trim()} onClick={() => void run(current(), { readOnly })}>
               {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}{tx("执行", "Run")}

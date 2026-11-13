@@ -34,6 +34,7 @@ import {
   type TablePrefs,
 } from "@/lib/data-table";
 import { PlainButton } from "@/components/ui/plain-button";
+import { LazyBatchAIButton } from "@/components/ai-entry/lazy";
 
 export type DataColumn<T> = {
   key: string;
@@ -85,6 +86,8 @@ export type DataTableProps<T> = {
   actions?: ReactNode;
   /** Makes rows selectable; the bar shows these actions for the selected rows. */
   bulkActions?: (selected: T[], clear: () => void) => ReactNode;
+  /** Makes rows selectable for "Let AI handle these" even without other batch actions. */
+  aiBatch?: boolean;
   onRowClick?: (row: T) => void;
   /** A right click on a row: the row's context menu. */
   onRowContextMenu?: (event: ReactMouseEvent, row: T) => void;
@@ -127,6 +130,7 @@ export function DataTable<T>({
   toolbar,
   actions,
   bulkActions,
+  aiBatch,
   onRowClick,
   onRowContextMenu,
   rowProps,
@@ -157,6 +161,7 @@ export function DataTable<T>({
   const filterByKey = useMemo(() => new Map((filters || []).map((filter) => [filter.key, filter])), [filters]);
   const filtering = Object.values(filterState).some((chosen) => chosen.length > 0);
   const [offset, setOffset] = useState(0);
+  const selectable = Boolean(bulkActions || aiBatch);
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const [columnsOpen, setColumnsOpen] = useState(false);
 
@@ -228,6 +233,11 @@ export function DataTable<T>({
   // Selection only keeps rows that still exist.
   const keys = useMemo(() => allRows.map(rowKey), [allRows, rowKey]);
   useEffect(() => setSelected((current) => pruneSelection(current, keys)), [keys]);
+  // A selected row as text for the assistant: its key and column values.
+  const describeRow = useCallback((row: T) => [`id: ${rowKey(row)}`, ...columns.filter((column) => column.value || column.csv).map((column) => {
+    const value = column.csv ? column.csv(row) : column.value?.(row);
+    return value === null || value === undefined || value === "" ? "" : `${column.header}: ${String(value).slice(0, 120)}`;
+  }).filter(Boolean)].join("; "), [columns, rowKey]);
   const selectedRows = useMemo(() => allRows.filter((row) => selected.has(rowKey(row))), [allRows, selected, rowKey]);
   // A windowed list has no pages: its header box selects every row.
   const pageKeys = (windowed ? sorted : page).map(rowKey);
@@ -295,7 +305,7 @@ export function DataTable<T>({
       event.preventDefault();
       const sibling = event.key === "ArrowDown" ? event.currentTarget.nextElementSibling : event.currentTarget.previousElementSibling;
       (sibling as HTMLElement | null)?.focus();
-    } else if (event.key === " " && bulkActions) {
+    } else if (event.key === " " && selectable) {
       event.preventDefault();
       toggle(rowKey(row));
     }
@@ -372,12 +382,13 @@ export function DataTable<T>({
         </div>
       </div>
 
-      {bulkActions && selectedRows.length > 0 && (
+      {selectable && selectedRows.length > 0 && (
         <div role="region" aria-label={tx("批量操作", "Batch actions")} className="flex flex-wrap items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
           <span className="font-medium">{tx("已选 {count} 项", "{count} selected", { count: selectedRows.length })}</span>
           {selectedRows.length < sorted.length && <PlainButton type="button" className="text-xs text-primary hover:underline" onClick={() => setSelected(new Set(sorted.map(rowKey)))}>{tx("选择全部 {count} 项", "Select all {count}", { count: sorted.length })}</PlainButton>}
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            {bulkActions(selectedRows, clear)}
+            {bulkActions?.(selectedRows, clear)}
+            <LazyBatchAIButton rows={selectedRows.map(describeRow)} table={id} />
             <Button type="button" size="sm" variant="ghost" onClick={clear}>{tx("取消选择", "Clear")}</Button>
           </div>
         </div>
@@ -397,7 +408,7 @@ export function DataTable<T>({
           } : undefined}>
             <TableHeader className={windowed ? "sticky top-0 z-[1] bg-card" : undefined}>
               <TableRow>
-                {bulkActions && (
+                {selectable && (
                   <TableHead className="w-10 px-3">
                     <Checkbox
                       aria-label={windowed ? tx("全选", "Select all") : tx("选择本页", "Select this page")}
@@ -450,7 +461,7 @@ export function DataTable<T>({
                     {...rowProps?.(row)}
                     key={key}
                     tabIndex={onRowClick ? 0 : undefined}
-                    aria-selected={bulkActions ? checked : undefined}
+                    aria-selected={selectable ? checked : undefined}
                     data-active={activeKey === key || undefined}
                     data-row=""
                     style={windowed ? { height: measuredHeight } : undefined}
@@ -464,7 +475,7 @@ export function DataTable<T>({
                     onKeyDown={(event) => rowKeyDown(event, row)}
                     onContextMenu={onRowContextMenu ? (event) => onRowContextMenu(event, row) : undefined}
                   >
-                    {bulkActions && (
+                    {selectable && (
                       <TableCell className="w-10 px-3">
                         <Checkbox aria-label={tx("选择", "Select")} checked={checked} onChange={() => toggle(key)} />
                       </TableCell>

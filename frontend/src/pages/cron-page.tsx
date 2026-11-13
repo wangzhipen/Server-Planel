@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 import { Shell, operationResponseSucceeded, parseCronList, type OperationState, type ReadyProps } from "./operations-pages";
 import type { V8HostOperationRequest } from "@/api/v8";
 import { CopyTaskDialog, CronHistory } from "./cron-extras";
+import { AIFillButton } from "@/components/ai-entry/lazy";
 import { DEFAULT_PLAN, TIMEOUT_EXIT, adoptName, describeExpr, exprToPlan, nextRuns, parseExpr, parseExternalCron, parseSystemCron, parseSystemExternalCron, planToExpr, unwrapCommand, weekdayName, wrapCommand, type CronTask, type ExternalCron, type Freq, type Plan, type Scope } from "./cron-schedule";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -466,7 +467,7 @@ function TaskDialog({ draft, onChange, onClose, onSave, saving, taken, windows =
           </div>
 
           <div className="space-y-2 rounded-xl border p-3">
-            <p className="font-medium">{tx("执行周期", "Schedule")}</p>
+            <div className="flex items-center justify-between gap-2"><p className="font-medium">{tx("执行周期", "Schedule")}</p>{!windows && <AIFillButton kind="cron" value={planToExpr(plan)} onFill={(expr) => onChange({ ...draft, plan: exprToPlan(expr) })} />}</div>
             <div className="flex flex-wrap gap-1">
               {FREQS.map(([freq, [zh, en]]) => <PlainButton key={freq} type="button" onClick={() => setPlan(freq === "custom" ? { freq, expr } : { freq })} className={cn("rounded-md border px-2.5 py-1 text-xs", plan.freq === freq ? "border-primary bg-primary/10 font-medium" : "text-muted-foreground hover:bg-muted")}>{tx(zh, en)}</PlainButton>)}
             </div>

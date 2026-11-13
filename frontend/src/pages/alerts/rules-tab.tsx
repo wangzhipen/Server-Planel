@@ -16,7 +16,12 @@ import { useHostMeta } from "@/components/host-groups";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { AIFillButton } from "@/components/ai-entry/lazy";
+import { parseThresholdLine } from "@/lib/ai-fill";
 import { binaryMetrics, type HostOption, inputClass, levelBadge, metricLabels, type Tx, UNUSUAL, usualMetrics } from "@/pages/alerts/shared";
+
+// Metrics an "AI fill" draft may name: the ones with a threshold.
+const thresholdMetrics = Object.keys(metricLabels).filter((metric) => !binaryMetrics.has(metric));
 
 const emptyRule: V8AlertCenterRuleInput = { name: "", hostId: "", metric: "cpu_percent", operator: ">=", threshold: 90, severity: "warning", durationSeconds: 300, recoveryDurationSeconds: 300, cooldownSeconds: 3600, enabled: true };
 
@@ -113,6 +118,7 @@ export function RulesTab({ tx, refresh, reload, hosts, hostName }: { tx: Tx; ref
       <DialogContent className="max-w-lg">
         <DialogHeader><DialogTitle>{draft?.id ? tx("编辑规则", "Edit rule") : tx("新增规则", "New rule")}</DialogTitle><DialogDescription>{tx("指标持续超过阈值达到「持续时间」才告警；恢复同理。冷却时间内同一规则不重复告警。", "An alert fires once the metric stays past the threshold for the duration, and recovers the same way. The cooldown stops repeats of one rule.")}</DialogDescription></DialogHeader>
         {draft && <DialogBody className="grid gap-3 text-sm sm:grid-cols-2">
+          <div className="flex justify-end sm:col-span-2"><AIFillButton kind="alert" hostId={draft.hostId || undefined} hint={`metric names: ${thresholdMetrics.join(", ")}. Write one line for one rule using one of these names.`} accept={(text) => Boolean(parseThresholdLine(text, thresholdMetrics))} onFill={(text) => { const rule = parseThresholdLine(text, thresholdMetrics); if (rule) set(rule); }} /></div>
           <label className="space-y-1 sm:col-span-2"><span className="text-muted-foreground">{tx("名称", "Name")}</span><Input className={`w-auto ${inputClass}`} value={draft.name} onChange={(event) => set({ name: event.target.value })} /></label>
           {!draft.id && <label className="space-y-1"><span className="text-muted-foreground">{tx("应用到", "Apply to")}</span><Select className={`w-auto ${inputClass}`} value={target} onChange={(event) => setTarget(event.target.value)}>
             <option value="host">{tx("一台主机", "One host")}</option>

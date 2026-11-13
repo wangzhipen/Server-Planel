@@ -38,6 +38,8 @@ type AIExtraHandler struct {
 	// Runbooks runs a runbook's executable steps on a host.
 	RunbookRunner *runbook.Runner
 	Audit         *audit.Service
+	// Hosts answers whether the user may reach a host (AI access per host).
+	Hosts aiservice.HostAccess
 }
 
 func RegisterAIExtraRoutes(group *gin.RouterGroup, h *AIExtraHandler) {
@@ -47,6 +49,8 @@ func RegisterAIExtraRoutes(group *gin.RouterGroup, h *AIExtraHandler) {
 	group.GET(generated.GinPath("ai.automation"), h.AutomationSettings)
 	group.PUT(generated.GinPath("ai.automation.update"), h.SaveAutomation)
 	group.POST(generated.GinPath("ai.automation.inspect"), h.Inspect)
+	group.GET(generated.GinPath("ai.host.access"), h.HostAIAccess)
+	group.POST(generated.GinPath("ai.draft"), h.Draft)
 	group.GET(generated.GinPath("ai.host.policy"), h.HostPolicy)
 	group.PUT(generated.GinPath("ai.host.policy.update"), h.SaveHostPolicy)
 	group.GET(generated.GinPath("ai.fallback"), h.Fallback)

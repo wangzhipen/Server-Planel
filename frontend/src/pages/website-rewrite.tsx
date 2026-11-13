@@ -10,6 +10,7 @@ import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { AIFillButton } from "@/components/ai-entry/lazy";
 
 export type RewriteTemplate = "none" | "wordpress" | "laravel" | "thinkphp" | "typecho" | "spa";
 export type PathRule = { from: string; to: string; code: number; prefix: boolean };
@@ -61,6 +62,7 @@ export function RewriteTab({ value, onChange, proxy }: { value: RewriteState; on
       {!proxy && value.template !== "none" ? (
         <pre className="overflow-x-auto rounded-lg border bg-muted/40 p-3 text-xs leading-5">{`if (!-e $request_filename) {\n    ${rules[value.template]}\n}`}</pre>
       ) : null}
+      <div className="-mb-2 flex justify-end"><AIFillButton kind="nginx" field={t("siteRewrite.custom")} hint="rewrite / location directives for this website, at most 1500 characters" value={value.custom} onFill={(custom) => onChange({ ...value, custom: custom.slice(0, 1500) })} /></div>
       <Field label={t("siteRewrite.custom")} hint={t("siteRewrite.customHint")}>
         <Textarea value={value.custom} onChange={(event) => onChange({ ...value, custom: event.target.value })} rows={4} maxLength={1500} className="font-mono text-xs" placeholder={"rewrite ^/old-blog/(.*)$ /blog/$1 last;"} spellCheck={false} />
       </Field>

@@ -40202,6 +40202,7 @@
     {
      "en": "Help",
      "files": [
+      "components/help-drawer-panel.tsx",
       "components/help-drawer.tsx"
      ]
     }
@@ -40213,7 +40214,7 @@
     {
      "en": "The help could not be opened: {error}",
      "files": [
-      "components/help-drawer.tsx"
+      "components/help-drawer-panel.tsx"
      ]
     }
    ]
@@ -57845,7 +57846,7 @@
     {
      "en": "Show the whole chapter",
      "files": [
-      "components/help-drawer.tsx"
+      "components/help-drawer-panel.tsx"
      ]
     }
    ]
@@ -60258,7 +60259,7 @@
     {
      "en": "Opening…",
      "files": [
-      "components/help-drawer.tsx"
+      "components/help-drawer-panel.tsx"
      ]
     }
    ]

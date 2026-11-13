@@ -110,6 +110,7 @@ export function ContainerTable({ fm }: { fm: DockerController }) {
     <>
       <DataTable
         id="docker-containers"
+        aiBatch
         columns={columns}
         rows={containers}
         rowKey={(container) => container.containerId}

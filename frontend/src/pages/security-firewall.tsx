@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { AIFillButton } from "@/components/ai-entry/lazy";
+import { parseFirewallLines } from "@/lib/ai-fill";
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/confirm-dialog";
 import { errorMessage } from "@/errors";
@@ -94,6 +96,7 @@ export function FirewallRulesEditor({ value, onChange }: { value: FirewallPolicy
       ))}
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" variant="outline" onClick={() => onChange({ rules: [...rules, { port: "", proto: "tcp", source: "", action: "allow", enabled: true, note: "" }] })} disabled={rules.length >= 100}><Plus className="h-4 w-4" />{tx("添加规则", "Add rule")}</Button>
+        <AIFillButton kind="firewall" accept={(text) => Boolean(parseFirewallLines(text))} onFill={(text) => { const added = parseFirewallLines(text) || []; onChange({ rules: [...rules, ...added.map((rule) => ({ ...rule, enabled: true, note: "AI" }))].slice(0, 100) }); }} />
         <Select className={`w-auto ${input}`} value="" aria-label={tx("从模板添加", "Add from a template")} disabled={rules.length >= 100} onChange={(event) => { const template = FIREWALL_TEMPLATES.find((item) => item.id === event.target.value); if (template) onChange({ rules: addTemplate(rules, template, tx) }); }}>
           <option value="">{tx("从模板添加…", "Add from a template…")}</option>
           {FIREWALL_TEMPLATES.map((item) => <option key={item.id} value={item.id}>{tx(item.zh, item.en)}</option>)}

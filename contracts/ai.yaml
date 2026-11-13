@@ -270,6 +270,17 @@ routes:
     request: V8AIAutomationInput
     response: V8AIAutomation
     permission: admin
+  - name: ai.draft
+    method: POST
+    path: /api/v8/ai/draft
+    request: V8AIDraftRequest
+    response: V8AIDraftResult
+    permission: authenticated
+  - name: ai.host.access
+    method: GET
+    path: /api/v8/ai/hosts/{hostId}/access
+    response: V8AIHostAccess
+    permission: authenticated
   - name: ai.host.policy
     method: GET
     path: /api/v8/ai/host-policy
@@ -660,6 +671,24 @@ schema:
     fields:
       success: boolean
       settings: object
+  V8AIDraftRequest:
+    fields:
+      kind: string
+      description: string
+      current: string
+      hostId: string
+      language: string
+  V8AIDraftResult:
+    fields:
+      success: boolean
+      value: string
+      note: string
+  V8AIHostAccess:
+    fields:
+      success: boolean
+      access: string
+      canChange: boolean
+      reason: string
   V8AIHostPolicy:
     fields:
       success: boolean

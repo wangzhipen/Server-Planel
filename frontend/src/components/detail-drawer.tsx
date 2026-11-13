@@ -4,6 +4,7 @@ import { X } from "lucide-react";
 import { Drawer, DrawerContent } from "@/components/ui/drawer";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useI18n } from "@/i18n";
+import { LazyDrawerAIPanel } from "@/components/ai-entry/lazy";
 import { usePageObject } from "@/lib/page-context";
 import { cn } from "@/lib/utils";
 
@@ -44,6 +45,9 @@ export function DetailDrawer({
   context?: { type?: string; id?: string; name?: string };
 }) {
   const { tx } = useI18n();
+  const objectName = context?.name || (typeof title === "string" ? title : undefined);
+  // Every drawer has the assistant (plan I4): an AI tab, or a row of quick asks.
+  const allTabs: DetailTab[] | undefined = tabs && tabs.length > 0 && !tabs.some((item) => item.key === "ai") ? [...tabs, { key: "ai", label: "AI", content: <LazyDrawerAIPanel name={objectName} /> }] : tabs;
   const tabLabel = tabs?.find((item) => item.key === (tab || tabs[0]?.key))?.label;
   usePageObject(open ? { ...(context || {}), name: context?.name || (typeof title === "string" ? title : undefined), ...(typeof tabLabel === "string" ? { tab: tabLabel } : {}) } : undefined);
   const width = size === "md" ? "w-[min(32rem,calc(100%-1rem))]" : size === "xl" ? "w-[min(64rem,calc(100%-1rem))]" : "w-[min(46rem,calc(100%-1rem))]";
@@ -66,14 +70,14 @@ export function DetailDrawer({
           {actions && <div className="mt-3 flex flex-wrap items-center gap-2">{actions}</div>}
         </div>
         <div className="flex-1 px-6 py-4">
-          {tabs && tabs.length > 0 ? (
-            <Tabs value={tab || tabs[0].key} onValueChange={onTabChange} defaultValue={tabs[0].key}>
+          {allTabs && allTabs.length > 0 ? (
+            <Tabs value={tab || allTabs[0].key} onValueChange={onTabChange} defaultValue={allTabs[0].key}>
               <TabsList className="max-w-full justify-start overflow-x-auto">
-                {tabs.map((item) => <TabsTrigger key={item.key} value={item.key}>{item.label}{item.badge}</TabsTrigger>)}
+                {allTabs.map((item) => <TabsTrigger key={item.key} value={item.key}>{item.label}{item.badge}</TabsTrigger>)}
               </TabsList>
-              {tabs.map((item) => <TabsContent key={item.key} value={item.key}>{item.content}</TabsContent>)}
+              {allTabs.map((item) => <TabsContent key={item.key} value={item.key}>{item.content}</TabsContent>)}
             </Tabs>
-          ) : children}
+          ) : <>{children}{open && <LazyDrawerAIPanel name={objectName} compact />}</>}
         </div>
       </DrawerContent>
     </Drawer>

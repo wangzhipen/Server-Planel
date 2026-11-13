@@ -2,6 +2,7 @@ import { useState } from "react";
 import { AlertCircle, Copy, RefreshCw, ScrollText, Stethoscope } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
+import { LazyErrorAskAI } from "@/components/ai-entry/lazy";
 import { errorDetails } from "@/errors";
 import { useI18n } from "@/i18n";
 import { Button } from "@/components/ui/button";
@@ -26,10 +27,14 @@ export function ErrorNotice({ error, onRetry, compact = false, className }: { er
   // Administrators can follow a failed request through the panel log.
   const session = useV8Query(() => v8Api.getCurrentSession(), [], { dedupKey: "current-session" });
   const traceable = Boolean(details.requestId) && (details.status === undefined || details.status >= 500) && session.data?.user?.role === "admin";
-  const actions = (onRetry || diagnose || details.requestId) ? (
+  // The assistant can explain any failure except a sign-in that ran out.
+  const askable = details.code !== "UNAUTHORIZED";
+  const summary = [details.reason, details.suggestion, details.code && "code: " + details.code, details.status ? "HTTP " + details.status : "", details.requestId ? "request: " + details.requestId : ""].filter(Boolean).join("\n");
+  const actions = (onRetry || diagnose || details.requestId || askable) ? (
     <div className="flex flex-wrap items-center gap-2">
       {onRetry && <Button size="sm" variant="outline" onClick={onRetry}><RefreshCw className="h-4 w-4" />{t("actions.reload")}</Button>}
       {diagnose && <Button size="sm" variant="ghost" onClick={() => openAppPath("/diagnostic")}><Stethoscope className="h-4 w-4" />{tx("打开诊断", "Open diagnostics")}</Button>}
+      {askable && <LazyErrorAskAI summary={summary} />}
       {details.requestId && <Button size="sm" variant="ghost" title={details.requestId} onClick={() => void copyText(details.requestId || "").then(() => setCopied(true), () => undefined)}><Copy className="h-4 w-4" />{copied ? tx("已复制请求 ID", "Request ID copied") : tx("复制请求 ID", "Copy request ID")}</Button>}
       {traceable && <Button size="sm" variant="ghost" onClick={() => openPanelLog(details.requestId || "")}><ScrollText className="h-4 w-4" />{tx("在面板日志中查找", "Find in panel log")}</Button>}
     </div>

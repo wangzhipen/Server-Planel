@@ -1,6 +1,7 @@
 import { Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
+import { aiEntryBlock, useHostAIAccess } from "@/lib/ai-access";
 import { askAI } from "@/lib/ask-ai";
 import { cn } from "@/lib/utils";
 
@@ -12,14 +13,17 @@ export function AskAIButton({ prompt, hostId, label, compact, className }: {
   compact?: boolean;
   className?: string;
 }) {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const text = label || tx("问 AI", "Ask AI");
+  // Unavailable on a host the AI may not use, with the reason (plan I12).
+  const block = aiEntryBlock(useHostAIAccess(hostId), "read");
   return (
     <Button
       type="button"
       size="sm"
       variant="outline"
-      title={tx("让 AI 助手分析这里的内容", "Let the AI assistant look at this")}
+      title={block ? t(block) : tx("让 AI 助手分析这里的内容", "Let the AI assistant look at this")}
+      disabled={Boolean(block)}
       aria-label={text}
       className={cn(compact && "h-7 px-2 text-xs", className)}
       onClick={(event) => {

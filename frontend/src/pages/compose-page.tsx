@@ -38,6 +38,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { AIFillButton } from "@/components/ai-entry/lazy";
 
 function requireSuccess<T extends { success?: boolean }>(
   response: T,
@@ -353,6 +354,7 @@ export function ComposePage({
           <label className="flex items-center gap-2 text-sm"><Checkbox checked={managedProject} onChange={(event) => { const next = event.target.checked; askDiscard(() => {setManagedProject(next); setSavedSource(undefined);}); }} disabled={acting || Boolean(acceptedTask.current)} />{t("compose.managedProject")}</label>
           {managedProject && <div className="space-y-3">
             <Input aria-label={t("compose.projectName")} disabled={acting || Boolean(acceptedTask.current)} value={projectName} onChange={(event) => setProjectName(event.target.value)} className="h-10 w-full rounded-md border bg-background px-3" />
+            <div className="flex justify-end"><AIFillButton kind="compose" field={t("compose.projectSource")} hostId={activeHostId || undefined} value={composeContent} onFill={setComposeContent} /></div>
             <Textarea aria-label={t("compose.projectSource")} disabled={acting || Boolean(acceptedTask.current)} value={composeContent} onChange={(event) => setComposeContent(event.target.value)} rows={10} className="w-full rounded-md border bg-background p-3 font-mono text-xs" />
             <Textarea aria-label={t("compose.projectFiles")} disabled={acting || Boolean(acceptedTask.current)} value={projectFiles} onChange={(event) => setProjectFiles(event.target.value)} rows={3} className="w-full rounded-md border bg-background p-3 font-mono text-xs" />
             <p className="text-xs text-muted-foreground">{t("compose.projectBoundary")}</p>

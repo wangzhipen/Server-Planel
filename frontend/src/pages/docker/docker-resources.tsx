@@ -30,6 +30,7 @@ export function DockerResources({ fm }: { fm: DockerController }) {
         <CardContent>
           <DataTable
             id="docker-images"
+            aiBatch
             columns={[
               { key: "repository", header: t("docker.repository"), required: true, value: (image: DockerImageRow) => image.repository, cell: (image: DockerImageRow) => <span className="font-medium">{image.repository}{updateFor(`${image.repository}:${image.tag}`)?.update ? <Badge variant="warning" className="ml-1.5">{localize("有新版本", "Update")}</Badge> : null}</span> },
               { key: "tag", header: t("docker.tag"), width: 140, value: (image: DockerImageRow) => image.tag, cell: (image: DockerImageRow) => image.tag },

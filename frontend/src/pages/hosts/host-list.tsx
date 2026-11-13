@@ -75,6 +75,7 @@ export function HostList({ fm }: { fm: HostsController }) {
     <>
       <DataTable
         id="hosts"
+        aiBatch
         columns={columns}
         rows={hosts.data?.hosts}
         rowKey={(row) => row.id}
