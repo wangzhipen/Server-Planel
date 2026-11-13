@@ -111,6 +111,19 @@ type Report struct {
 	Feedback     string `json:"feedback,omitempty"`
 	FeedbackNote string `json:"feedbackNote,omitempty"`
 	FeedbackBy   string `json:"feedbackBy,omitempty"`
+	// Findings are the problems the run found, one row each (plan I10).
+	Findings []Finding `json:"findings,omitempty"`
+}
+
+// Finding is one problem in a report: what, how bad, on which host, the
+// evidence, the fix and where in the panel to look.
+type Finding struct {
+	Title    string `json:"title"`
+	Severity string `json:"severity"`
+	HostID   string `json:"hostId,omitempty"`
+	Evidence string `json:"evidence,omitempty"`
+	Fix      string `json:"fix,omitempty"`
+	Link     string `json:"link,omitempty"`
 }
 
 const reportRetention = 90 * 24 * time.Hour

@@ -22,7 +22,7 @@ export type Settings = {
   lastInspectionAt?: string;
 };
 
-export type Report = { id: string; kind: string; title: string; hostId?: string; source?: string; status: string; summary?: string; content: string; error?: string; tokens?: number; tools?: string[]; createdAt: string; elapsedMs?: number; feedback?: "useful" | "wrong"; feedbackNote?: string; feedbackBy?: string };
+export type Report = { id: string; kind: string; title: string; hostId?: string; source?: string; status: string; summary?: string; content: string; error?: string; tokens?: number; tools?: string[]; createdAt: string; elapsedMs?: number; feedback?: "useful" | "wrong"; feedbackNote?: string; feedbackBy?: string; findings?: { title: string; severity: string; hostId?: string; evidence?: string; fix?: string; link?: string }[] };
 
 export type Knowledge = { id: string; problem: string; solution: string; analysis: string; confirmed?: boolean; createdAt: string; score?: number };
 

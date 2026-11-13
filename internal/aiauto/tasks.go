@@ -197,7 +197,7 @@ func (s *Service) updateTask(ctx context.Context, id string, change func(*Task))
 
 const taskSuffix = `
 
-（这是一个定时任务，只能使用只读工具，不做任何修改。用 Markdown 简洁地回答：先给一句话结论，再列出有证据的问题和具体处理办法；没有问题就明确说"一切正常"并结束，不写泛泛的优化或监控建议。最后单独输出一个 json 代码块：{"summary":"一句话结论","issues":true 或 false}，issues 表示是否发现需要人处理的问题。）`
+（这是一个定时任务，只能使用只读工具，不做任何修改。用 Markdown 简洁地回答：先给一句话结论，再列出有证据的问题和具体处理办法；没有问题就明确说"一切正常"并结束，不写泛泛的优化或监控建议。最后单独输出一个 json 代码块：{"summary":"一句话结论","issues":true 或 false,"findings":[]}，issues 表示是否发现需要人处理的问题。` + findingsRule + `）`
 
 // RunTask runs one task now and stores its report.
 func (s *Service) RunTask(ctx context.Context, id string) (ai.Report, error) {
@@ -233,6 +233,7 @@ func (s *Service) runTask(ctx context.Context, task Task, event *Event) (ai.Repo
 	report := ai.Report{Kind: "task", Title: task.Name + " · " + now.In(s.location()).Format("2006-01-02 15:04"), HostID: hostID, Tools: result.Tools, Tokens: result.Tokens, ElapsedMS: result.ElapsedMS}
 	content, facts := splitFacts(result.Content)
 	report.Content, report.Summary = content, facts["summary"]
+	report.Findings = findingsFrom(result.Content)
 	issues := facts["issues"] == "true"
 	if err != nil {
 		report.Status, report.Error = "failed", err.Error()

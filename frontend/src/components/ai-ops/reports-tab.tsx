@@ -17,6 +17,7 @@ import { LoadFailed } from "@/components/load-failed";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { formatTokens, type Report } from "@/components/ai-ops/shared";
+import { ReportActions } from "@/components/ai-ops/report-findings";
 
 // The panel names these reports itself; the part after the dot is a time or a kind.
 export const reportTitle = (report: Report, tx: (zh: string, en: string) => string) => {
@@ -122,6 +123,7 @@ export function ReportsTab({ initialKind = "" }: { initialKind?: string }) {
               <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-card px-4 py-3">
                 {selected.error && <p className="mb-3 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{selected.error}</p>}
                 <div className="ai-answer"><AIMessageContent content={selected.content || ""} /></div>
+                <ReportActions report={selected} />
                 <ReportFeedback key={selected.id} report={selected} onSaved={() => reports.reload()} />
               </div>
             </>

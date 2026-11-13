@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { AIMessageContent } from "@/components/ai-message";
+import { ReportActions } from "@/components/ai-ops/report-findings";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { formatTimestamp } from "@/lib/formatters";
@@ -109,6 +110,7 @@ export function AutomationTab({ providers, onAsk }: { providers: Array<Record<st
             <p className="mb-2 text-sm font-medium">{reportTitle(lastReport, tx)} {lastReport.status === "failed" && <Badge variant="danger">{tx("失败", "Failed")}</Badge>}</p>
             {lastReport.error ? <p className="text-sm text-destructive">{lastReport.error}</p> : null}
             <div className="ai-answer"><AIMessageContent content={lastReport.content || ""} /></div>
+            <ReportActions report={lastReport} />
           </div>
         )}
       </section>
