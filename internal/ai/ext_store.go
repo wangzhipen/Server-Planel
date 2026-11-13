@@ -17,7 +17,10 @@ import (
 // servers. Like the probe and security stores they are created once at
 // startup, never on a request path.
 var extensionTables = []string{
-	`CREATE TABLE IF NOT EXISTS ai_pending_actions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, role TEXT NOT NULL, host_id TEXT NOT NULL, tool TEXT NOT NULL, arguments TEXT NOT NULL, summary TEXT NOT NULL, risk TEXT NOT NULL, expires_at TEXT NOT NULL)`,
+	// ai_waiting_actions replaced ai_pending_actions (plan A2): a change waits
+	// up to a day, is listed by id in "waiting for me" and is announced once.
+	`CREATE TABLE IF NOT EXISTS ai_waiting_actions (id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, user_id TEXT NOT NULL, role TEXT NOT NULL, host_id TEXT NOT NULL, tool TEXT NOT NULL, arguments TEXT NOT NULL, summary TEXT NOT NULL, risk TEXT NOT NULL, undo TEXT NOT NULL, conversation_id TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, notified_at TEXT NOT NULL)`,
+	`CREATE INDEX IF NOT EXISTS ai_waiting_actions_user ON ai_waiting_actions (user_id, created_at)`,
 	`CREATE TABLE IF NOT EXISTS ai_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
 	`CREATE TABLE IF NOT EXISTS ai_reports (id TEXT PRIMARY KEY, kind TEXT NOT NULL, created_at TEXT NOT NULL, data TEXT NOT NULL)`,
 	`CREATE INDEX IF NOT EXISTS ai_reports_created ON ai_reports (created_at)`,

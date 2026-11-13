@@ -107,6 +107,7 @@ type Service struct {
 	inspection       *InspectionEngine
 	local            LocalToolset
 	actions          actionStore
+	confirmHooks     ConfirmationHooks
 	extReady         bool
 	usageOpt         sync.Map // provider ID -> false when stream_options is rejected
 	thinkOff         sync.Map // provider|model -> *thinkSwitch learned for that model

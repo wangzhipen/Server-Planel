@@ -67,17 +67,23 @@ var (
 	ErrActionDenied   = errorText("AI action belongs to another user")
 )
 
-const actionTTL = 10 * time.Minute
+// actionTTL is how long a change waits for the user (plan A2): long enough
+// to answer from a phone the next morning, after which it is cancelled and
+// recorded, and can never be approved.
+const actionTTL = 24 * time.Hour
 
 type pendingAction struct {
-	userID    string
-	role      string
-	hostID    string
-	tool      LocalTool
-	arguments map[string]any
-	summary   string
-	risk      string
-	expires   time.Time
+	id             string
+	conversationID string
+	created        time.Time
+	userID         string
+	role           string
+	hostID         string
+	tool           LocalTool
+	arguments      map[string]any
+	summary        string
+	risk           string
+	expires        time.Time
 }
 
 // actionStore keeps confirmations in memory and, once the extension tables
@@ -92,6 +98,12 @@ func newActionToken() string {
 	buffer := make([]byte, 18)
 	_, _ = rand.Read(buffer)
 	return "aia_" + hex.EncodeToString(buffer)
+}
+
+func newActionID() string {
+	buffer := make([]byte, 9)
+	_, _ = rand.Read(buffer)
+	return "act_" + hex.EncodeToString(buffer)
 }
 
 func (s *actionStore) put(token string, action pendingAction) {
@@ -137,13 +149,19 @@ func (s *actionStore) drop(token, userID string) {
 
 func (s *Service) storeAction(ctx context.Context, action pendingAction) string {
 	token := newActionToken()
+	if action.id == "" {
+		action.id = newActionID()
+	}
+	if action.created.IsZero() {
+		action.created = time.Now()
+	}
 	s.actions.put(token, action)
 	if s.extensions() {
 		arguments, _ := json.Marshal(action.arguments)
+		undo, _ := json.Marshal(undoPreview(action.tool, LocalCall{UserID: action.userID, Role: action.role, HostID: action.hostID, Arguments: action.arguments}))
 		storeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 		defer cancel()
-		_, _ = s.db.ExecContext(storeCtx, `DELETE FROM ai_pending_actions WHERE expires_at < ?`, formatTime(time.Now()))
-		_, _ = s.db.ExecContext(storeCtx, `INSERT INTO ai_pending_actions (token_hash,user_id,role,host_id,tool,arguments,summary,risk,expires_at) VALUES (?,?,?,?,?,?,?,?,?)`, hashToken(token), action.userID, action.role, action.hostID, action.tool.Name, string(arguments), action.summary, action.risk, formatTime(action.expires))
+		_, _ = s.db.ExecContext(storeCtx, `INSERT INTO ai_waiting_actions (id,token_hash,user_id,role,host_id,tool,arguments,summary,risk,undo,conversation_id,created_at,expires_at,notified_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'')`, action.id, hashToken(token), action.userID, action.role, action.hostID, action.tool.Name, string(arguments), action.summary, action.risk, string(undo), action.conversationID, formatTime(action.created), formatTime(action.expires))
 	}
 	return token
 }
@@ -159,14 +177,23 @@ func (s *Service) takeAction(ctx context.Context, token, userID, role string) (p
 		}
 		return item, err
 	}
-	// DELETE RETURNING is one atomic consumption on both SQLite and PostgreSQL.
-	// A warm memory entry must never bypass this claim.
 	s.actions.drop(token, userID)
-	var owner, storedRole, hostID, toolName, arguments, summary, risk, expires string
-	if err := s.db.QueryRowContext(ctx, `DELETE FROM ai_pending_actions WHERE token_hash=? AND user_id=? RETURNING user_id,role,host_id,tool,arguments,summary,risk,expires_at`, hashToken(token), userID).Scan(&owner, &storedRole, &hostID, &toolName, &arguments, &summary, &risk, &expires); err != nil {
+	return s.claimAction(ctx, "token_hash", hashToken(token), userID, role)
+}
+
+// claimAction consumes one stored action by its token hash or its id.
+// DELETE RETURNING is one atomic consumption on both SQLite and PostgreSQL,
+// so a card and the "waiting for me" list can never both run it; a warm
+// memory entry must never bypass this claim.
+func (s *Service) claimAction(ctx context.Context, column, value, userID, role string) (pendingAction, error) {
+	if column != "token_hash" && column != "id" {
+		return pendingAction{}, ErrActionNotFound
+	}
+	var id, owner, storedRole, hostID, toolName, arguments, summary, risk, conversationID, expires string
+	if err := s.db.QueryRowContext(ctx, `DELETE FROM ai_waiting_actions WHERE `+column+`=? AND user_id=? RETURNING id,user_id,role,host_id,tool,arguments,summary,risk,conversation_id,expires_at`, value, userID).Scan(&id, &owner, &storedRole, &hostID, &toolName, &arguments, &summary, &risk, &conversationID, &expires); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			var other string
-			if s.db.QueryRowContext(ctx, `SELECT user_id FROM ai_pending_actions WHERE token_hash=?`, hashToken(token)).Scan(&other) == nil && other != userID {
+			if s.db.QueryRowContext(ctx, `SELECT user_id FROM ai_waiting_actions WHERE `+column+`=?`, value).Scan(&other) == nil && other != userID {
 				return pendingAction{}, ErrActionDenied
 			}
 		}
@@ -176,9 +203,10 @@ func (s *Service) takeAction(ctx context.Context, token, userID, role string) (p
 		return pendingAction{}, ErrActionDenied
 	}
 	if at, _ := time.Parse(time.RFC3339Nano, expires); time.Now().After(at) {
+		s.recordExpired(ctx, []expiredAction{{id: id, userID: owner, hostID: hostID, tool: toolName, summary: summary, conversationID: conversationID}})
 		return pendingAction{}, ErrActionNotFound
 	}
-	action := pendingAction{userID: owner, role: role, hostID: hostID, summary: summary, risk: risk}
+	action := pendingAction{id: id, conversationID: conversationID, userID: owner, role: role, hostID: hostID, summary: summary, risk: risk}
 	_ = json.Unmarshal([]byte(arguments), &action.arguments)
 	if s.local == nil {
 		return pendingAction{}, ErrActionNotFound
@@ -277,7 +305,7 @@ func (s *Service) invokeLocal(ctx context.Context, input ChatRequest, tool Local
 		return withChange(markAutoApproved(value), change), err, MCPConfirmation{}
 	}
 	expires := time.Now().Add(actionTTL)
-	token := s.storeAction(ctx, pendingAction{userID: input.UserID, role: input.UserRole, hostID: hostID, tool: tool, arguments: arguments, summary: summary, risk: risk, expires: expires})
+	token := s.storeAction(ctx, pendingAction{conversationID: input.ConversationID, userID: input.UserID, role: input.UserRole, hostID: hostID, tool: tool, arguments: arguments, summary: summary, risk: risk, expires: expires})
 	return nil, nil, MCPConfirmation{Token: token, Tool: tool.Name, HostID: hostID, Risk: risk, ExpiresAt: expires.UTC(), Source: "ai", Summary: summary, Undo: undoPreview(tool, LocalCall{UserID: input.UserID, Role: input.UserRole, HostID: hostID, Arguments: arguments})}
 }
 
@@ -350,6 +378,11 @@ func (s *Service) ConfirmAction(ctx context.Context, userID, role, token string)
 	if err != nil {
 		return nil, err
 	}
+	return s.runAction(ctx, action, userID, role)
+}
+
+// runAction runs one claimed action as the user confirming it.
+func (s *Service) runAction(ctx context.Context, action pendingAction, userID, role string) (map[string]any, error) {
 	// The host may have been switched to read-only or off since the card
 	// was created.
 	if err := s.CheckHostAccess(ctx, toolHosts(action.arguments, action.hostID, true), true); err != nil {
@@ -379,7 +412,7 @@ func (s *Service) RejectAction(userID, token string) {
 	if s != nil {
 		s.actions.drop(strings.TrimSpace(token), userID)
 		if s.extensions() {
-			_, _ = s.db.ExecContext(context.Background(), `DELETE FROM ai_pending_actions WHERE token_hash=? AND user_id=?`, hashToken(token), userID)
+			_, _ = s.db.ExecContext(context.Background(), `DELETE FROM ai_waiting_actions WHERE token_hash=? AND user_id=?`, hashToken(token), userID)
 		}
 	}
 }

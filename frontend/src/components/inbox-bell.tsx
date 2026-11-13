@@ -13,6 +13,7 @@ import { bilingualText } from "@/pages/task-format";
 import { loadNotificationFeed, type NotificationItem } from "@/pages/notifications/feed";
 import { readDismissed } from "@/lib/notification-storage";
 import { PlainButton } from "@/components/ui/plain-button";
+import { InboxWaiting, loadWaiting, type WaitingAction } from "@/components/inbox-waiting";
 
 type InboxAlert = { id: string; state: string; title: string; level: string; source: string; hostId?: string; lastAt: string; count?: number; ackBy?: string };
 
@@ -35,7 +36,10 @@ function lastUnreadCount(userId: string) {
 export function InboxBell({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { t, tx } = useI18n();
   const { toast } = useToast();
-  const [open, setOpen] = useState(false);
+  // A notification about a waiting AI change links to ?waiting=<id>: the
+  // bell opens on it, wherever the link lands.
+  const [linked] = useState(() => { try { return new URLSearchParams(window.location.search).get("waiting") || ""; } catch { return ""; } });
+  const [open, setOpen] = useState(Boolean(linked));
   const [tick, setTick] = useState(0);
   const [clearing, setClearing] = useState(false);
   const session = useV8Query("current-session", (signal) => v8Api.getCurrentSession({ signal }), []);
@@ -69,6 +73,10 @@ export function InboxBell({ onNavigate }: { onNavigate: (path: string) => void }
     { passSignal: true, refresh: tick, dedupKey: "inbox-mcp-approvals", retry: 0, enabled: settled || open },
   );
   const waitingApprovals = approvals.data || 0;
+  const waiting = useV8Query<WaitingAction[]>((signal) => loadWaiting(signal).catch(() => []), [], { passSignal: true, refresh: tick, dedupKey: "inbox-ai-waiting", retry: 0, enabled: settled || open });
+  const hosts = useV8Query((signal) => v8Api.listHosts({ signal }), [], { passSignal: true, dedupKey: "hosts-list", enabled: Boolean(waiting.data?.length) });
+  const hostName = (id?: string) => (id && (hosts.data?.hosts || []).find((host) => host.id === id)?.name) || id || "";
+  const waitingItems = waiting.data || [];
   const unacked = alerts.data || [];
   const unread = useMemo(() => {
     const read = new Set(feed.data?.readIds || []);
@@ -84,7 +92,7 @@ export function InboxBell({ onNavigate }: { onNavigate: (path: string) => void }
       /* the badge only starts from zero */
     }
   }, [feed.data, unread.length, userId]);
-  const total = unacked.length + waitingApprovals + (feed.data ? unread.length : lastUnreadCount(userId));
+  const total = waitingItems.length + unacked.length + waitingApprovals + (feed.data ? unread.length : lastUnreadCount(userId));
 
   // Close on a click outside or Escape; open again loads the latest.
   useEffect(() => {
@@ -158,6 +166,7 @@ export function InboxBell({ onNavigate }: { onNavigate: (path: string) => void }
               <div className="flex flex-col items-center gap-2 px-4 py-10 text-center text-sm text-muted-foreground"><Inbox className="h-7 w-7 opacity-40" />{tx("都处理完了，没有需要你看的。", "All done. Nothing needs you.")}</div>
             ) : (
               <>
+                <InboxWaiting items={waitingItems} hostName={hostName} highlight={linked} onChanged={() => setTick((value) => value + 1)} onOpen={() => setOpen(false)} />
                 {waitingApprovals > 0 && (
                   <PlainButton type="button" className="flex w-full items-center gap-3 border-b px-4 py-2.5 text-left text-sm hover:bg-muted/40" onClick={() => go("/mcp")}>
                     <span className="h-2 w-2 shrink-0 rounded-full bg-warning" aria-hidden />

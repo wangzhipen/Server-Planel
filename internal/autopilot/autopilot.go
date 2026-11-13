@@ -244,6 +244,16 @@ func (s *Service) Link(eventID string) string {
 	return base + "/alerts?event=" + url.QueryEscape(eventID)
 }
 
+// PanelLink is the full address of a panel path ("/ai?waiting=…") for a
+// message read on a phone; empty until the panel address is set.
+func (s *Service) PanelLink(path string) string {
+	base := s.Settings(context.Background()).PanelURL
+	if base == "" || path == "" {
+		return ""
+	}
+	return base + path
+}
+
 // Escalation is the rule for unacknowledged alerts; none when it is off.
 func (s *Service) Escalation(ctx context.Context) alerthub.Escalation {
 	value := s.Settings(ctx).Escalation

@@ -276,6 +276,22 @@ routes:
     request: V8AIDraftRequest
     response: V8AIDraftResult
     permission: authenticated
+  - name: ai.waiting.list
+    method: GET
+    path: /api/v8/ai/waiting
+    response: V8AIWaitingList
+    permission: authenticated
+  - name: ai.waiting.confirm
+    method: POST
+    path: /api/v8/ai/waiting/{actionId}/confirm
+    request: V8AIWaitingConfirm
+    response: V8AIActionResult
+    permission: authenticated
+  - name: ai.waiting.reject
+    method: POST
+    path: /api/v8/ai/waiting/{actionId}/reject
+    response: V8AIResult
+    permission: authenticated
   - name: ai.host.access
     method: GET
     path: /api/v8/ai/hosts/{hostId}/access
@@ -683,6 +699,13 @@ schema:
       success: boolean
       value: string
       note: string
+  V8AIWaitingList:
+    fields:
+      success: boolean
+      items: object[]
+  V8AIWaitingConfirm:
+    fields:
+      highRisk: boolean
   V8AIHostAccess:
     fields:
       success: boolean

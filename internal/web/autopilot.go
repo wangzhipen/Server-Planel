@@ -4,7 +4,9 @@ import (
 	"context"
 	"time"
 
+	"github.com/dapenginfo/server-panel-v4/internal/ai"
 	"github.com/dapenginfo/server-panel-v4/internal/alerthub"
+	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/autopilot"
 	"github.com/dapenginfo/server-panel-v4/internal/notification"
 	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
@@ -214,5 +216,40 @@ func wireAutopilot(services *Services, hub *alerthub.Hub) {
 	}
 	if services.Database != nil {
 		services.Autopilot.Start(context.Background())
+	}
+	wireAIConfirmations(services)
+}
+
+// wireAIConfirmations announces AI changes that wait for their user and
+// records the ones that expire (plan A2). The message links to the panel
+// and never carries a way to approve.
+func wireAIConfirmations(services *Services) {
+	if services.AI == nil {
+		return
+	}
+	hooks := ai.ConfirmationHooks{}
+	if channels := services.NotifyChannels; channels != nil {
+		pilot := services.Autopilot
+		hooks.Notify = func(userID, title, text, path string) {
+			link := ""
+			if pilot != nil {
+				link = pilot.PanelLink(path)
+			}
+			if link != "" {
+				text += "\n" + link
+			} else {
+				text += "\n面板 → 顶栏通知 → 待我确认 / Panel → bell → Waiting for me"
+			}
+			channels.Notify(notification.Message{Kind: notification.EventAI, Level: "warning", Title: title, Text: text, Link: link})
+		}
+	}
+	if recorder := services.Audit; recorder != nil {
+		hooks.Record = func(ctx context.Context, userID, action, hostID, target, message string) {
+			audit.RecordBestEffort(ctx, recorder, audit.Event{UserID: userID, Action: action, HostID: hostID, Target: target, Outcome: "cancelled", Message: message})
+		}
+	}
+	services.AI.SetConfirmationHooks(hooks)
+	if services.Database != nil {
+		services.AI.StartConfirmationSweeper(context.Background())
 	}
 }
