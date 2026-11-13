@@ -1,3 +1,4 @@
+import "@/i18n/pages/autonomy";
 import { uiLocale } from "@/lib/formatters";
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, BookOpen, CheckCircle2, ChevronDown, Loader2, Play, Sparkles, Wrench, XCircle } from "lucide-react";
@@ -26,7 +27,7 @@ type RemedyRunbook = { id: string; name: string; description?: string; procedure
 type Analysis = { id: string; summary?: string; content: string; status: string; createdAt: string };
 type KnowledgeHit = { id: string; problem: string; solution: string; confirmed: boolean };
 type Suggestions = { analysis?: Analysis; knowledge?: KnowledgeHit[]; runbooks?: RemedyRunbook[] };
-export type Remediation = { taskId: string; runbookId: string; runbookName: string; hostId: string; status: string; startedAt: string; learned?: boolean; auto?: boolean };
+export type Remediation = { taskId: string; runbookId: string; runbookName: string; hostId: string; status: string; startedAt: string; learned?: boolean; auto?: boolean; note?: string };
 export type AlertEvent = Omit<V8AlertCenterEvent, "members" | "remediation"> & { members?: AlertEvent[]; remediation?: Remediation };
 
 /** Short "until" time: today's as HH:mm, a later day's with its date. */
@@ -38,9 +39,13 @@ export function untilText(value?: string) {
 }
 
 /** The badge on an alert's row while or after a fix ran for it. */
-export function remediationBadge(remediation: Remediation | undefined, tx: Tx) {
+export function remediationBadge(remediation: Remediation | undefined, tx: Tx, t?: (key: string) => string) {
   if (!remediation) return null;
   switch (remediation.status) {
+    case "dryrun":
+      return t ? <Badge variant="secondary">{t("autonomy.dryRunBadge")}</Badge> : null;
+    case "skipped":
+      return t ? <Badge variant="secondary">{t("autonomy.skippedBadge")}</Badge> : null;
     case "running":
     case "verifying":
       return <Badge variant="secondary"><Loader2 className="h-3 w-3 animate-spin" />{tx("处置中", "Fixing")}</Badge>;
@@ -56,13 +61,17 @@ export function remediationBadge(remediation: Remediation | undefined, tx: Tx) {
 }
 
 function RemediationStatus({ remediation, event, hostName, onNavigate }: { remediation: Remediation; event: AlertEvent; hostName: (id?: string) => string; onNavigate: (path: string) => void }) {
-  const { tx } = useI18n();
+  const { tx, t } = useI18n();
   const name = remediation.runbookName;
   const tasks = <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => onNavigate("/tasks")}>{tx("任务中心", "Tasks")}</Button>;
   const line = (icon: React.ReactNode, text: string, tone: string, extra?: React.ReactNode) => (
     <div className={cn("flex flex-wrap items-center gap-2 rounded-md px-2.5 py-2 text-sm", tone)}>{icon}<span className="min-w-0 flex-1">{text}</span>{extra}</div>
   );
   switch (remediation.status) {
+    case "dryrun":
+      return line(<Wrench className="h-4 w-4 text-muted-foreground" />, t("autonomy.dryRunLine", { note: bilingualText(remediation.note || "") }), "bg-muted/60");
+    case "skipped":
+      return line(<AlertTriangle className="h-4 w-4 text-warning" />, t("autonomy.skippedLine", { name: bilingualText(name), reason: bilingualText(remediation.note || "") }), "bg-warning/10");
     case "running":
       return line(<Loader2 className="h-4 w-4 animate-spin text-primary" />, tx("正在 {host} 上执行预案「{name}」…", "Running \"{name}\" on {host}…", { name, host: hostName(remediation.hostId) }), "bg-primary/5", tasks);
     case "verifying":

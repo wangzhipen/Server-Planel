@@ -2,6 +2,7 @@ package remedy
 
 import (
 	"context"
+	"fmt"
 	"os/exec"
 	"strings"
 	"testing"
@@ -75,18 +76,104 @@ func TestAutoFixesOnlyWhatTheSettingsAllow(t *testing.T) {
 	tasks.status = "failed"
 	tasks.mu.Unlock()
 	waitStatus(t, hub, event.ID, "failed")
-	// Within the cooldown the same fix is not tried again.
+	// After an automatic fix failed, the next alert is recorded as skipped
+	// with the reason, not tried again.
 	hub.Fire(ctx, alerthub.Signal{Source: "monitor", Key: "disk-percent:h1", Resolved: true})
 	again := fire("h1")
 	service.Auto(again)
-	if got, _ := hub.Get(ctx, again.ID); got.Remediation != nil {
-		t.Fatal("same fix retried within the cooldown")
+	if got, _ := hub.Get(ctx, again.ID); got.Remediation == nil || got.Remediation.Status != "skipped" || !strings.Contains(got.Remediation.Note, "24") {
+		t.Fatalf("same fix retried after a failure: %+v", got.Remediation)
+	}
+	if len(service.Runner.(*fakeRunner).started) != 1 {
+		t.Fatalf("runs: %v", service.Runner.(*fakeRunner).started)
 	}
 	settings.Actions[CategoryDisk] = "suggest"
-	service.auto = nil
-	service.Now = func() time.Time { return time.Now().Add(7 * time.Hour) }
-	service.Auto(again)
-	if got, _ := hub.Get(ctx, again.ID); got.Remediation != nil {
+	service.auto, service.failed = nil, nil
+	service.Now = func() time.Time { return time.Now().Add(25 * time.Hour) }
+	hub.Fire(ctx, alerthub.Signal{Source: "monitor", Key: "disk-percent:h1", Resolved: true})
+	third := fire("h1")
+	service.Auto(third)
+	if got, _ := hub.Get(ctx, third.ID); got.Remediation != nil {
 		t.Fatal("fixed although the category is suggest-only")
+	}
+}
+
+func TestAutoFixHardLimits(t *testing.T) {
+	service, hub, _, _ := setup(t)
+	ctx := context.Background()
+	settings := Autonomy{Actions: map[string]string{CategoryDisk: ModeAuto}, Hosts: []string{"h1", "h2"}, MaxPerHour: 1}
+	service.Autonomy = func(context.Context) Autonomy { return settings }
+	held := map[string]string{"h2": "主机已隔离"}
+	service.Hold = func(_ context.Context, hostID string) string { return held[hostID] }
+	n := 0
+	fire := func(host, title string) alerthub.Event {
+		n++
+		decision := hub.Fire(ctx, alerthub.Signal{Source: "monitor", Key: fmt.Sprintf("k%d:%s", n, host), Level: "warning", Title: title, HostID: host})
+		event, _ := hub.Get(ctx, decision.EventID)
+		return event
+	}
+	runner := service.Runner.(*fakeRunner)
+
+	// An isolated host (or one whose AI access is not full) is skipped.
+	isolated := fire("h2", "磁盘使用率 · h2")
+	service.Auto(isolated)
+	if got, _ := hub.Get(ctx, isolated.ID); got.Remediation == nil || got.Remediation.Status != "skipped" || got.Remediation.Note != "主机已隔离" || len(runner.started) != 0 {
+		t.Fatalf("held host: %+v %v", got.Remediation, runner.started)
+	}
+	// One fix an hour on h1: the second alert of another kind is skipped.
+	first := fire("h1", "磁盘使用率 · h1")
+	service.Auto(first)
+	if len(runner.started) != 1 {
+		t.Fatalf("first fix: %v", runner.started)
+	}
+	settings.Actions[CategoryServices] = ModeAuto
+	second := fire("h1", "失败的服务 · h1")
+	service.Auto(second)
+	if got, _ := hub.Get(ctx, second.ID); got.Remediation == nil || got.Remediation.Status != "skipped" || !strings.Contains(got.Remediation.Note, "上限") || len(runner.started) != 1 {
+		t.Fatalf("hourly limit: %+v %v", got.Remediation, runner.started)
+	}
+	// The same alert is never fixed twice by itself.
+	current, _ := hub.Get(ctx, first.ID)
+	service.auto, service.starts = nil, nil
+	service.Auto(current)
+	if len(runner.started) != 1 {
+		t.Fatalf("the same alert ran twice: %v", runner.started)
+	}
+}
+
+func TestAutoFixDryRunRunsNothing(t *testing.T) {
+	service, hub, _, _ := setup(t)
+	ctx := context.Background()
+	service.Autonomy = func(context.Context) Autonomy {
+		return Autonomy{Actions: map[string]string{CategoryDisk: ModeDryRun}, Hosts: []string{"h1"}}
+	}
+	decision := hub.Fire(ctx, alerthub.Signal{Source: "monitor", Key: "dry:h1", Level: "warning", Title: "磁盘使用率 · h1", HostID: "h1"})
+	event, _ := hub.Get(ctx, decision.EventID)
+	service.Auto(event)
+	got, _ := hub.Get(ctx, event.ID)
+	if got.Remediation == nil || got.Remediation.Status != "dryrun" || !strings.Contains(got.Remediation.Note, "清理") || len(service.Runner.(*fakeRunner).started) != 0 {
+		t.Fatalf("dry run: %+v %v", got.Remediation, service.Runner.(*fakeRunner).started)
+	}
+}
+
+func TestOnlyL2RunbooksRunByThemselves(t *testing.T) {
+	for _, item := range Templates() {
+		if item.Risk != "L2" {
+			t.Fatalf("%s: built-in runbooks that may run by themselves must be L2, got %q", item.ID, item.Risk)
+		}
+	}
+	service, hub, _, _ := setup(t)
+	ctx := context.Background()
+	service.Autonomy = func(context.Context) Autonomy {
+		return Autonomy{Actions: map[string]string{CategoryDisk: ModeAuto}, Hosts: []string{"h1"}}
+	}
+	saved := templates[0].Risk
+	templates[0].Risk = "L3"
+	defer func() { templates[0].Risk = saved }()
+	decision := hub.Fire(ctx, alerthub.Signal{Source: "monitor", Key: "l3:h1", Level: "warning", Title: "磁盘使用率 · h1", HostID: "h1"})
+	event, _ := hub.Get(ctx, decision.EventID)
+	service.Auto(event)
+	if got, _ := hub.Get(ctx, event.ID); got.Remediation != nil || len(service.Runner.(*fakeRunner).started) != 0 {
+		t.Fatalf("an L3 runbook ran by itself: %+v", got.Remediation)
 	}
 }

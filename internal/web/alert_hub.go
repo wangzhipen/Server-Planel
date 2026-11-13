@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dapenginfo/server-panel-v4/internal/ai"
 	"github.com/dapenginfo/server-panel-v4/internal/aiauto"
 	"github.com/dapenginfo/server-panel-v4/internal/alerthub"
 	"github.com/dapenginfo/server-panel-v4/internal/alerts"
@@ -128,6 +129,24 @@ func newRemedies(services Services) *remedy.Service {
 	}
 	if services.Runbooks != nil && services.TaskCenter != nil {
 		service.Runner, service.Tasks = services.Runbooks, services.TaskCenter
+	}
+	// Automatic fixes leave alone a host the AI may not change and a host
+	// that is isolated (plan A3).
+	aiService, securityService := services.AI, services.Security
+	service.Hold = func(ctx context.Context, hostID string) string {
+		if aiService != nil {
+			if access := aiService.HostAIAccess(ctx, hostID); access != ai.HostAIFull {
+				return "这台主机的 AI 访问不是「完全」/ AI access to this host is not full"
+			}
+		}
+		if securityService != nil {
+			for _, item := range securityService.Isolations(ctx) {
+				if item.HostID == hostID && item.Active {
+					return "主机处于隔离状态 / The host is isolated"
+				}
+			}
+		}
+		return ""
 	}
 	return service
 }

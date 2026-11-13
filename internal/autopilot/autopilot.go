@@ -64,7 +64,7 @@ type Settings struct {
 	Weekly     WeeklySettings     `json:"weekly"`
 	Quiet      QuietSettings      `json:"quiet"`
 	Escalation EscalationSettings `json:"escalation"`
-	Autonomy remedy.Autonomy `json:"autonomy"`
+	Autonomy   remedy.Autonomy    `json:"autonomy"`
 	// PanelURL is the address the panel is opened at ("https://panel.example
 	// .com"); messages link to it so an alert opens from a phone.
 	PanelURL string `json:"panelUrl"`
@@ -125,12 +125,15 @@ func (s Settings) normalized() Settings {
 	}
 	actions := map[string]string{}
 	for _, category := range remedy.Categories {
-		actions[category] = "suggest"
-		if s.Autonomy.Actions[category] == "auto" {
-			actions[category] = "auto"
+		actions[category] = remedy.ModeSuggest
+		if mode := s.Autonomy.Actions[category]; mode == remedy.ModeAuto || mode == remedy.ModeDryRun {
+			actions[category] = mode
 		}
 	}
 	s.Autonomy.Actions = actions
+	if s.Autonomy.MaxPerHour < 1 || s.Autonomy.MaxPerHour > 10 {
+		s.Autonomy.MaxPerHour = remedy.DefaultMaxPerHour
+	}
 	if s.Autonomy.Hosts == nil {
 		s.Autonomy.Hosts = []string{}
 	}

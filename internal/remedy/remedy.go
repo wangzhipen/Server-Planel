@@ -74,6 +74,9 @@ type Service struct {
 	}
 	// Autonomy reads which fixes the panel may run by itself, and where.
 	Autonomy func(ctx context.Context) Autonomy
+	// Hold says why the panel must not fix a host by itself right now
+	// (isolated, AI access not "full"); empty when it may.
+	Hold func(ctx context.Context, hostID string) string
 	// Poll is how often a run and then the alert are checked (default 15s);
 	// VerifyFor how long the alert may take to clear after the run
 	// (default 10 minutes).
@@ -81,16 +84,37 @@ type Service struct {
 	VerifyFor time.Duration
 	Now       func() time.Time
 
-	mu   sync.Mutex
-	auto map[string]time.Time
+	mu     sync.Mutex
+	auto   map[string]time.Time
+	failed map[string]time.Time
+	starts map[string][]time.Time
 }
 
 // Autonomy is what the panel may fix by itself: per category "auto" (run
-// and tell) or anything else (suggest only), and only on the listed hosts.
+// and tell), "dryrun" (only record what it would have run) or anything else
+// (suggest only), and only on the listed hosts. Nothing is on until the
+// administrator turns a category on.
 type Autonomy struct {
 	Actions map[string]string `json:"actions"`
 	Hosts   []string          `json:"hosts"`
+	// MaxPerHour bounds the automatic fixes on one host in an hour
+	// (default 3).
+	MaxPerHour int `json:"maxPerHour,omitempty"`
 }
+
+// Modes of a category.
+const (
+	ModeSuggest = "suggest"
+	ModeDryRun  = "dryrun"
+	ModeAuto    = "auto"
+)
+
+// DefaultMaxPerHour is the automatic fixes one host gets in an hour.
+const DefaultMaxPerHour = 3
+
+// failCooldown keeps a fix that did not work from running by itself again:
+// after a failure the alert is the administrator's.
+const failCooldown = 24 * time.Hour
 
 func (s *Service) now() time.Time {
 	if s.Now != nil {
@@ -302,6 +326,9 @@ func (s *Service) follow(user hosts.User, event alerthub.Event, remediation aler
 			status = "cancelled"
 		}
 		record(status)
+		if remediation.Auto {
+			s.markFailed(remediation.HostID, book.ID)
+		}
 		if status == "failed" {
 			s.Hub.Notice("warning", "处置失败：「"+book.Name+"」/ Fix failed", fmt.Sprintf("告警「%s」的预案没有执行成功，已回滚执行过的步骤。详情见任务中心。\nThe runbook for this alert failed and its steps were rolled back; see the Task Center.", event.Title))
 		}
@@ -319,6 +346,9 @@ func (s *Service) follow(user hosts.User, event alerthub.Event, remediation aler
 		time.Sleep(s.poll())
 	}
 	record("unresolved")
+	if remediation.Auto {
+		s.markFailed(remediation.HostID, book.ID)
+	}
 	s.Hub.Notice("warning", "处置后告警仍未恢复 / Alert still firing after the fix", fmt.Sprintf("预案「%s」执行完成，但告警「%s」在 %d 分钟内没有恢复，需要人工查看。\nThe runbook finished but the alert has not cleared; please take a look.", book.Name, event.Title, int(s.verifyFor().Minutes())))
 }
 
@@ -330,37 +360,118 @@ var autoUser = hosts.User{ID: "aiops-auto", Role: "admin"}
 const autoCooldown = 6 * time.Hour
 
 // Auto runs the built-in fix for a new alert when the autonomy settings let
-// the panel do it by itself on that host, and says so.
+// the panel do it by itself on that host, and says so (plan A3). The hard
+// limits hold whatever the settings say: only L2 runbooks, each alert at
+// most once, at most MaxPerHour fixes per host an hour, nothing after a
+// failed automatic fix of the same kind for a day, and nothing on a host
+// that is isolated or whose AI access is not "full". In dry-run mode only
+// what would have run is recorded on the alert.
 func (s *Service) Auto(event alerthub.Event) {
-	if s == nil || s.Autonomy == nil || s.Hub == nil || event.State != alerthub.Firing || event.HostID == "" || event.Source == alerthub.SourceIncident {
+	if s == nil || s.Autonomy == nil || s.Hub == nil || event.State != alerthub.Firing || event.HostID == "" || event.Source == alerthub.SourceIncident || event.Remediation != nil {
 		return
 	}
 	builtin, ok := strongMatch(event.Source, event.Title)
-	if !ok {
+	if !ok || builtin.Risk != "L2" {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	settings := s.Autonomy(ctx)
-	if settings.Actions[builtin.Category] != "auto" || !contains(settings.Hosts, event.HostID) {
+	mode := settings.Actions[builtin.Category]
+	if (mode != ModeAuto && mode != ModeDryRun) || !contains(settings.Hosts, event.HostID) {
 		return
+	}
+	if mode == ModeDryRun {
+		s.rehearse(ctx, event, builtin)
+		return
+	}
+	if s.Hold != nil {
+		if reason := s.Hold(ctx, event.HostID); reason != "" {
+			s.skip(ctx, event, builtin, reason)
+			return
+		}
 	}
 	key := event.HostID + "\x00" + builtin.ID
-	s.mu.Lock()
-	if s.auto == nil {
-		s.auto = map[string]time.Time{}
-	}
-	if at, ok := s.auto[key]; ok && s.now().Sub(at) < autoCooldown {
-		s.mu.Unlock()
+	if reason := s.claimAuto(key, event.HostID, settings.MaxPerHour); reason != "" {
+		s.skip(ctx, event, builtin, reason)
 		return
 	}
-	s.auto[key] = s.now()
-	s.mu.Unlock()
 	if _, _, err := s.Remediate(ctx, autoUser, event, builtin.ID, event.HostID, len(builtin.Actions)); err != nil {
 		log.Printf("remedy: automatic fix for %s: %v", event.ID, err)
 		return
 	}
 	s.Hub.Notice("info", "AI 已自动处置 / Fixing automatically · "+event.Title, fmt.Sprintf("按你的自动处置设置，正在执行「%s」，执行完会确认告警是否恢复；没恢复会再通知你。\nRunning \"%s\" as your autonomy settings allow; you will hear if the alert does not clear.", builtin.Name, builtin.Name))
+}
+
+// claimAuto applies the cooldowns and the hourly limit; it returns why the
+// fix may not run, or "" after counting it.
+func (s *Service) claimAuto(key, hostID string, maxPerHour int) string {
+	if maxPerHour <= 0 {
+		maxPerHour = DefaultMaxPerHour
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	if s.auto == nil {
+		s.auto = map[string]time.Time{}
+	}
+	if s.starts == nil {
+		s.starts = map[string][]time.Time{}
+	}
+	if at, ok := s.failed[key]; ok && now.Sub(at) < failCooldown {
+		return "上次自动处置没有解决问题，24 小时内不再自动执行 / The last automatic fix did not work; it is not retried for 24 hours"
+	}
+	if at, ok := s.auto[key]; ok && now.Sub(at) < autoCooldown {
+		return "同一处置 6 小时内只自动执行一次 / The same fix runs by itself once in 6 hours"
+	}
+	recent := []time.Time{}
+	for _, at := range s.starts[hostID] {
+		if now.Sub(at) < time.Hour {
+			recent = append(recent, at)
+		}
+	}
+	if len(recent) >= maxPerHour {
+		s.starts[hostID] = recent
+		return fmt.Sprintf("这台主机 1 小时内已自动处置 %d 次，达到上限 / This host reached its limit of %d automatic fixes an hour", len(recent), maxPerHour)
+	}
+	s.starts[hostID] = append(recent, now)
+	s.auto[key] = now
+	return ""
+}
+
+func (s *Service) markFailed(hostID, runbookID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.failed == nil {
+		s.failed = map[string]time.Time{}
+	}
+	s.failed[hostID+"\x00"+runbookID] = s.now()
+}
+
+// rehearse records what an automatic fix would have run, and runs nothing.
+func (s *Service) rehearse(ctx context.Context, event alerthub.Event, builtin Template) {
+	titles := []string{}
+	for _, step := range builtin.Actions {
+		titles = append(titles, step.Title)
+	}
+	note := "演练：本来会执行 " + strings.Join(titles, "；") + " / Dry run: would have run " + builtin.Name
+	if s.Hold != nil {
+		if reason := s.Hold(ctx, event.HostID); reason != "" {
+			note = "演练：这台主机现在不会自动处置（" + reason + "）/ Dry run: this host would be skipped"
+		}
+	}
+	remediation := alerthub.Remediation{RunbookID: builtin.ID, RunbookName: builtin.Name, HostID: event.HostID, By: autoUser.ID, Status: "dryrun", StartedAt: s.now(), Auto: true, Note: note}
+	if _, err := s.Hub.SetRemediation(ctx, event.ID, remediation); err != nil {
+		log.Printf("remedy: dry run for %s: %v", event.ID, err)
+	}
+}
+
+// skip records on the alert why the panel did not fix it by itself.
+func (s *Service) skip(ctx context.Context, event alerthub.Event, builtin Template, reason string) {
+	remediation := alerthub.Remediation{RunbookID: builtin.ID, RunbookName: builtin.Name, HostID: event.HostID, By: autoUser.ID, Status: "skipped", StartedAt: s.now(), Auto: true, Note: reason}
+	if _, err := s.Hub.SetRemediation(ctx, event.ID, remediation); err != nil {
+		log.Printf("remedy: skip for %s: %v", event.ID, err)
+	}
 }
 
 // maxRun bounds how long a run is followed (the runner's step timeouts end

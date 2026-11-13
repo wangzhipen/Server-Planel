@@ -1,3 +1,4 @@
+import "@/i18n/pages/autonomy";
 import { useEffect, useState } from "react";
 import { BellRing, ChevronRight, Link2, Loader2, Moon, Save, Send, ShieldCheck, Sparkles, Sunrise, Siren } from "lucide-react";
 
@@ -21,7 +22,7 @@ import { EscalationLevels, type EscalationLevel } from "@/pages/alert-tuning";
 
 type BriefItem = { kind: string; level: string; title: string; detail?: string; hostId?: string; eventId?: string };
 type Brief = { score: number; state: "calm" | "attention" | "trouble"; items: BriefItem[]; overnight: string[]; firing: number; generatedAt: string; ai?: { used: number; budget: number } };
-type Autonomy = { actions: Record<string, string>; hosts: string[] };
+type Autonomy = { actions: Record<string, string>; hosts: string[]; maxPerHour?: number };
 type Settings = { brief: { enabled: boolean; hour: number; channels: string[] }; weekly?: WeeklySettings; quiet: { enabled: boolean; start: string; end: string }; escalation?: { enabled: boolean; minutes: number; channels: string[]; warnings: boolean; more?: EscalationLevel[] }; autonomy: Autonomy; panelUrl: string; lastBriefAt?: string };
 type Template = { id: string; name: string; description: string; category: string; steps: number };
 type Channel = { id: string; name: string; type?: string; enabled?: boolean };
@@ -166,6 +167,7 @@ export function AutopilotSettings({ hosts, hostName }: { hosts: HostOption[]; ho
   if (!draft) return <div className="flex justify-center py-10"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>;
   const set = (change: (value: Settings) => Settings) => setDraft((value) => value ? change(structuredClone(value)) : value);
   const autoCount = Object.values(draft.autonomy.actions).filter((value) => value === "auto").length;
+  const dryCount = Object.values(draft.autonomy.actions).filter((value) => value === "dryrun").length;
   async function save() {
     if (!draft) return;
     setBusy(true);
@@ -265,7 +267,7 @@ export function AutopilotSettings({ hosts, hostName }: { hosts: HostOption[]; ho
 
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2"><ShieldCheck className="h-4 w-4 text-primary" />{tx("自动处置", "Automatic fixes")}{autoCount > 0 && <Badge variant="warning">{tx("{n} 类已开启", "{n} on", { n: autoCount })}</Badge>}</CardTitle>
+          <CardTitle className="flex items-center gap-2"><ShieldCheck className="h-4 w-4 text-primary" />{tx("自动处置", "Automatic fixes")}{autoCount > 0 && <Badge variant="warning">{tx("{n} 类已开启", "{n} on", { n: autoCount })}</Badge>}{dryCount > 0 && <Badge variant="secondary">{t("autonomy.dryRunCount", { n: dryCount })}</Badge>}</CardTitle>
           <CardDescription>{tx("告警触发时，面板可以自己运行对应的内置预案，做完确认告警是否恢复，并通知你结果。只对下面勾选的主机生效；同一台主机上的同一种处置 6 小时内只自动做一次。", "When an alert fires, the panel can run the matching built-in runbook itself, check that the alert clears and tell you. Only on the hosts ticked below, and the same fix runs by itself at most once in 6 hours per host.")}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -277,15 +279,21 @@ export function AutopilotSettings({ hosts, hostName }: { hosts: HostOption[]; ho
                   <p className="text-xs text-muted-foreground">{template.description} · {tx("{n} 步", "{n} steps", { n: template.steps })}</p>
                 </div>
                 <div className="flex overflow-hidden rounded-md border text-xs" role="radiogroup" aria-label={template.name}>
-                  {(["suggest", "auto"] as const).map((mode) => (
-                    <PlainButton key={mode} type="button" role="radio" aria-checked={draft.autonomy.actions[template.category] === mode} className={cn("px-3 py-1.5", draft.autonomy.actions[template.category] === mode ? (mode === "auto" ? "bg-warning/20 font-medium" : "bg-muted font-medium") : "hover:bg-muted/50")} onClick={() => set((value) => { value.autonomy.actions[template.category] = mode; return value; })}>
-                      {mode === "auto" ? tx("自动执行并通知", "Run and tell me") : tx("只建议", "Suggest only")}
+                  {(["suggest", "dryrun", "auto"] as const).map((mode) => (
+                    <PlainButton key={mode} type="button" role="radio" title={mode === "dryrun" ? t("autonomy.dryRunTitle") : undefined} aria-checked={draft.autonomy.actions[template.category] === mode} className={cn("px-3 py-1.5", draft.autonomy.actions[template.category] === mode ? (mode === "auto" ? "bg-warning/20 font-medium" : "bg-muted font-medium") : "hover:bg-muted/50")} onClick={() => set((value) => { value.autonomy.actions[template.category] = mode; return value; })}>
+                      {mode === "auto" ? tx("自动执行并通知", "Run and tell me") : mode === "dryrun" ? t("autonomy.dryRun") : tx("只建议", "Suggest only")}
                     </PlainButton>
                   ))}
                 </div>
               </li>
             ))}
           </ul>
+          <p className="rounded-lg bg-muted/40 px-3 py-2 text-xs text-muted-foreground">{t("autonomy.limits")}</p>
+          <label className="flex flex-wrap items-center gap-2 text-sm">
+            {t("autonomy.maxPerHour")}
+            <Input type="number" min={1} max={10} className="h-8 w-20" value={draft.autonomy.maxPerHour || 3} onChange={(event) => set((value) => { value.autonomy.maxPerHour = Math.min(10, Math.max(1, Number(event.target.value) || 3)); return value; })} />
+            {t("autonomy.times")}
+          </label>
           <div className="space-y-1.5">
             <p className="flex items-center gap-1.5 text-sm font-medium"><BellRing className="h-4 w-4 text-muted-foreground" />{tx("允许自动处置的主机", "Hosts the panel may fix by itself")}</p>
             <p className="text-xs text-muted-foreground">{tx("生产机建议不勾选，让它们始终先问你。", "Leave production hosts unticked so they always ask first.")}</p>

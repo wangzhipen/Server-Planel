@@ -47,8 +47,10 @@ func setup(t *testing.T) (*Service, *alerthub.Hub, alerthub.Event, *fakeTasks) {
 	}
 	tasks := &fakeTasks{status: taskcenter.Running}
 	service := &Service{
-		Hub:       hub,
-		Runbooks:  func(context.Context) []ai.Runbook { return []ai.Runbook{diskBook, {ID: "rb-cert", Name: "证书续期", Description: "renew certificates"}} },
+		Hub: hub,
+		Runbooks: func(context.Context) []ai.Runbook {
+			return []ai.Runbook{diskBook, {ID: "rb-cert", Name: "证书续期", Description: "renew certificates"}}
+		},
 		Reports: func(context.Context, string, int) ([]ai.Report, error) {
 			return []ai.Report{{ID: "r1", Kind: "incident", Title: event.Title, HostID: "h1", Summary: "Docker 镜像占满了磁盘", Status: "success", CreatedAt: event.FirstAt.Add(time.Minute)}}, nil
 		},

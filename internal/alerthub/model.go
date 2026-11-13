@@ -117,7 +117,7 @@ type Remediation struct {
 	RunbookName string `json:"runbookName"`
 	HostID      string `json:"hostId"`
 	By          string `json:"by"`
-	// Status: running (the runbook), verifying (waiting for the alert to
+	// Status: dryrun or skipped (automatic fixes that did not run), running (the runbook), verifying (waiting for the alert to
 	// clear), verified (it cleared), unresolved (it did not), failed or
 	// cancelled (the runbook did not finish; its steps were rolled back).
 	Status    string     `json:"status"`
@@ -127,6 +127,9 @@ type Remediation struct {
 	Learned bool `json:"learned,omitempty"`
 	// Auto: the panel ran it by itself (autonomy settings).
 	Auto bool `json:"auto,omitempty"`
+	// Note says what a dry run would have done ("dryrun") or why the panel
+	// did not fix it by itself ("skipped").
+	Note string `json:"note,omitempty"`
 }
 
 // Window is a recurring period in the panel server's local time.
