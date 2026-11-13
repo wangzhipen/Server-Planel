@@ -1,5 +1,20 @@
 [
   {
+    "release": 379,
+    "date": "2026-11-13",
+    "items": [
+      {"area":"client","zh":"Agent 常驻在客户端右侧：跟随当前页面的主机和上下文，可以固定、调整宽度、移到独立窗口；多个 Agent 运行同时进行时在面板顶部列出进度，可以停止或打开","en":"The Agent lives on the right of the client: it follows the current page's host and context, and can be pinned, resized or moved to its own window; several Agent runs at once are listed with their progress at its top, where each can be stopped or opened"},
+      {"area":"client","zh":"AI 可以请客户端在你的电脑上做几件事：从这台电脑检查到某台主机的网络（解析、端口、可选路由）、截取你框选的屏幕区域、附加你选的文本文件、读取剪贴板文字；每次都弹 Windows 原生确认、从不记住，拒绝或超时都会告诉 AI 换别的办法；没有通用命令执行","en":"The AI can ask the client to do a few things on your computer: check the network from here to a host (lookup, ports, optional route), take a screenshot of a region you frame, attach a text file you pick, and read the clipboard's text; each asks in a native Windows dialog every time and is never remembered, and a refusal or timeout tells the AI to go another way; there is no general command execution"},
+      {"area":"client","zh":"AI 可以帮你摆好工作现场：一次最多打开 4 个页面、终端、文件管理器或监控（标签、分屏或新窗口），打开已保存的端口转发时仍单独确认；从不提交表单，也不往终端里输入","en":"The AI can set up your workspace: up to four pages, terminals, file managers or monitors at once (tab, split or window), with a saved port forward still asking on its own; it never submits a form or types into a terminal"},
+      {"area":"client","zh":"终端和文件管理器可以把选中的文字或文件「交给 Agent」（右键或拖到 Agent 面板），先放在输入框里等你补问题；回答里的命令有「插入终端」按钮，只放到提示符后不按回车；AI 提议修改的文件在文件管理器和编辑器里显示差异和去确认的入口","en":"The terminal and file manager can hand a selection or files to the Agent (right-click or drag onto the Agent panel); they wait in its composer for your question. A command in an answer has an \"Insert into terminal\" button that places it at the prompt without pressing Enter, and files the AI proposes to change show their diff in the file manager and editor with a link to confirm"},
+      {"area":"client","zh":"全局快捷键 Ctrl+Alt+I 在任何地方唤出 AI 小窗：可以截图、带上剪贴板，问一个问题；「在主窗口继续」把对话交给当前面板的主窗口","en":"The Ctrl+Alt+I hotkey brings up a small AI window from anywhere: take a screenshot, bring in the clipboard and ask one question; \"Continue in the main window\" hands the conversation to the current panel's main window"},
+      {"area":"client","zh":"AI 等你确认的修改以 Windows 通知卡片弹出：L1/L2 可以在卡片上直接批准或拒绝并看到结果；L3 只能打开主窗口确认两次；客户端锁定时卡片只提示有事等你","en":"Changes the AI is waiting on pop up as notification cards: an L1/L2 change can be approved or declined right on the card, with the outcome shown; an L3 change only opens the main window, where it is confirmed twice; while the client is locked the card only says something is waiting"},
+      {"area":"client","zh":"面板连不上时 Agent 面板不再空白：显示本机保存的最近对话和运行（只读），并可从这台电脑检查到面板的网络；退出登录时清除","en":"When the panel cannot be reached the Agent panel is no longer blank: it shows the recent conversations and runs kept on this computer (read-only) and can check the network from here to the panel; signing out clears them"},
+      {"area":"client","zh":"连接多个面板时各自的 Agent 互不相通：从一个面板拖出的文件不能交给另一个面板，工具结果、卡片决定和小窗交接都只回到同一个面板","en":"With several panels connected, each keeps its Agent to itself: files dragged from one panel are refused by another, and tool results, card decisions and quick-ask hand-overs only go back to the same panel"},
+      {"area":"panel","zh":"AI 助手在网页里遇到需要客户端的工具时显示卡片说明，可以跳过让 AI 换别的办法","en":"In the browser, when the assistant reaches a tool that needs the client, a card says so and can be skipped so the AI goes another way"}
+    ]
+  },
+  {
     "release": 378,
     "date": "2026-11-13",
     "items": [
