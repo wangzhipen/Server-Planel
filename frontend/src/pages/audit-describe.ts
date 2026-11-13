@@ -95,6 +95,8 @@ const phrases: Record<string, Pair> = {
   "restore.success": ["完成恢复 {t}", "Restore {t} finished"],
   "ai.host_exec": ["AI 助手在主机上执行命令", "The AI ran a command"],
   "ai.action.confirm": ["确认 AI 的操作计划", "Approved an AI action"],
+  "ai.action.reject": ["拒绝 AI 的操作计划", "Declined an AI action"],
+  "ai.action.expired": ["AI 的操作计划超时未确认，已取消", "An AI action expired unconfirmed"],
   "ai.config_edit": ["AI 修改配置文件 {t}", "The AI edited {t}"],
   "ai.config_restore": ["AI 恢复配置文件 {t}", "The AI restored {t}"],
   "ai.host_job_start": ["AI 启动后台任务", "The AI started a job"],

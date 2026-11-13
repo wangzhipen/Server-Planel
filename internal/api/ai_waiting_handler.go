@@ -2,7 +2,9 @@ package api
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
+	"strings"
 
 	core "github.com/dapenginfo/server-panel-v4/internal/ai"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
@@ -53,9 +55,15 @@ func (h *AIExtraHandler) WaitingConfirm(c *gin.Context) {
 		outcome = "failed"
 	}
 	target, _ := result["tool"].(string)
+	message := "AI action confirmed from the waiting list"
+	if outcome == "failed" {
+		if detail := waitingFailure(result, err); detail != "" {
+			message += ": " + detail
+		}
+	}
 	hostID, _ := result["hostId"].(string)
 	if err == nil || !errors.Is(err, core.ErrWaitingL3) {
-		audit.RecordBestEffort(c.Request.Context(), h.Audit, audit.Event{UserID: principal.ID, Role: principal.Role, Action: "ai.action.confirm", HostID: hostID, Target: target, Outcome: outcome, Message: "AI action confirmed from the waiting list"})
+		audit.RecordBestEffort(c.Request.Context(), h.Audit, audit.Event{UserID: principal.ID, Role: principal.Role, Action: "ai.action.confirm", HostID: hostID, Target: target, Outcome: outcome, Message: message})
 	}
 	if err != nil {
 		writeWaitingError(c, err)
@@ -80,6 +88,21 @@ func (h *AIExtraHandler) WaitingReject(c *gin.Context) {
 	}
 	audit.RecordBestEffort(c.Request.Context(), h.Audit, audit.Event{UserID: principal.ID, Role: principal.Role, Action: "ai.action.reject", Outcome: "success", Message: "AI action declined from the waiting list"})
 	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+// waitingFailure is why a change confirmed from the waiting list did not run,
+// for the audit entry: the host's error, or the refusal.
+func waitingFailure(result map[string]any, err error) string {
+	if err != nil {
+		return err.Error()
+	}
+	if detail, ok := result["error"].(string); ok {
+		return strings.TrimSpace(detail)
+	}
+	if detail := result["error"]; detail != nil {
+		return fmt.Sprint(detail)
+	}
+	return ""
 }
 
 func writeWaitingError(c *gin.Context, err error) {
