@@ -75,6 +75,10 @@ function defaultTimeoutMs(key?: string) {
   // script on the host: 10 seconds aborted them and the retry started over,
   // so pages such as the monitoring preflight never loaded.
   if (value.startsWith("k8s-") || value.startsWith("security-")) return 45_000;
+  // Storage runs lsblk and df on the host, which the server allows 45 seconds
+  // (a slow Agent link or a network mount makes df slow); waiting only 10
+  // seconds left the page failing on such hosts.
+  if (value.startsWith("storage:")) return 50_000;
   if (value.startsWith("services-list") || value.startsWith("software-installed")) return 25_000;
   if (/(runtime|permission|catalog|compatibility|hosts-list)/.test(value))
     return 4_000;

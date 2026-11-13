@@ -476,6 +476,20 @@ func parseOverview(parts map[string][]string) Overview {
 		overview.Swap.Used += entry.Used
 		overview.Swap.Entries[index].InFstab = inFstab["swap:"+entry.Path]
 	}
+	// Empty lists go out as [] rather than null: a host without swap or
+	// fstab entries crashed the storage page, which reads them as arrays.
+	if overview.Devices == nil {
+		overview.Devices = []Device{}
+	}
+	if overview.Filesystems == nil {
+		overview.Filesystems = []Filesystem{}
+	}
+	if overview.Fstab == nil {
+		overview.Fstab = []FstabEntry{}
+	}
+	if overview.Swap.Entries == nil {
+		overview.Swap.Entries = []SwapEntry{}
+	}
 	return overview
 }
 

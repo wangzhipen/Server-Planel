@@ -21,7 +21,7 @@ import { useToast } from "@/components/ui/toast";
 import { useAppStore } from "@/stores/app-store";
 import { FormatDialog, MountDialog, SwapDialog, SwappinessForm, UnmountDialog, type SwapDialogState } from "@/pages/storage/storage-dialogs";
 import { DiskHealthCard } from "@/pages/storage/disk-health";
-import { storageBase, type StorageDevice, type StorageFilesystem, type StorageOverview, type StorageResult, type SwapEntry } from "@/pages/storage/types";
+import { normalizeOverview, storageBase, type StorageDevice, type StorageFilesystem, type StorageOverview, type StorageResult, type SwapEntry } from "@/pages/storage/types";
 
 type DeviceRow = StorageDevice & { depth: number; children: number };
 
@@ -69,7 +69,7 @@ export function StoragePage({ hostId, hostReady = true, hostReadyMessage = "" }:
   const [growing, setGrowing] = useState("");
   const query = useV8Query(
     `storage:${hostId}`,
-    (signal) => v8Api.call<{ storage: StorageOverview }>("GET", storageBase(hostId), undefined, { signal }).then((response) => response.storage),
+    (signal) => v8Api.call<{ storage?: unknown }>("GET", storageBase(hostId), undefined, { signal }).then((response) => normalizeOverview(response.storage)),
     [hostId],
     { enabled: Boolean(hostId) && hostReady, passSignal: true },
   );

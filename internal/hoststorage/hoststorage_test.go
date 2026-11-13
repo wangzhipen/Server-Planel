@@ -2,6 +2,7 @@ package hoststorage
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -377,5 +378,17 @@ func TestScriptsHaveNoTabs(t *testing.T) {
 		if strings.Contains(script, "\t") {
 			t.Fatalf("script has a tab:\n%s", script)
 		}
+	}
+}
+
+func TestOverviewSendsEmptyListsNotNull(t *testing.T) {
+	// A host without swap or fstab entries: the page reads these as arrays.
+	overview := parseOverview(sections("__LSBLK__\n__DF__\n__DFI__\n__FSTAB__\n__SWAPS__\nFilename\tType\tSize\tUsed\tPriority\n__SWAPPINESS__\n60\n__MEM__\n__TOOLS__\n__END__\n"))
+	encoded, err := json.Marshal(overview)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), "null") {
+		t.Fatalf("null in %s", encoded)
 	}
 }
