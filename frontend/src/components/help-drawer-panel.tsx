@@ -23,13 +23,13 @@ type Loaded = { topic: HelpTopic; title: string; body: string; whole: string } |
 
 /** Help for the page being shown: the manual's section for it, in a drawer
  * (delivery plan 2.8). The manual is written in Chinese. */
-export function HelpDrawer({ open, onOpenChange: setOpen }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+export function HelpDrawer({ open, onOpenChange: setOpen, topic: asked }: { open: boolean; onOpenChange: (open: boolean) => void; topic?: HelpTopic }) {
   const { tx } = useI18n();
   const [loaded, setLoaded] = useState<Loaded>(null);
   const [showWhole, setShowWhole] = useState(false);
   useEffect(() => {
     if (!open) return;
-    const topic = helpTopicFor(window.location.pathname);
+    const topic = asked || helpTopicFor(window.location.pathname);
     let live = true;
     setLoaded(null);
     setShowWhole(false);
@@ -41,7 +41,7 @@ export function HelpDrawer({ open, onOpenChange: setOpen }: { open: boolean; onO
       })
       .catch((error) => live && setLoaded({ error: error instanceof Error ? error.message : String(error) }));
     return () => { live = false; };
-  }, [open]);
+  }, [open, asked]);
   return (
     <>
       <Drawer open={open} onOpenChange={setOpen}>

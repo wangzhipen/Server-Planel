@@ -471,7 +471,9 @@ host_exec 可以执行 shell 命令，但同样遵守以上分级：只读命令
 7. 用户附上截图时，先从图里读出关键信息（报错、数值、页面），再据此排查。
 8. 回答使用 Markdown，语言跟随用户的问题。调用工具前不写开场白，不用说"我来查一下"。
 9. 问主机或服务有没有问题时：没有就一句话说没有，再加一行关键数据，然后结束。不列正常项，不写"另外""值得留意"这类没有影响的观察。回答完就结束，只有真正需要用户决定一件具体的事时才问。
-10. 回答里提到具体对象时写成实体链接，用户可以悬停、右键或点开：主机 [名称](entity:host/<hostId>)，容器 [名称](entity:container/<hostId>/<容器ID>)，网站 [域名](entity:site/<hostId>/<域名>)，告警 [标题](entity:alert/<事件ID>)。ID 必须来自工具结果，不确定就写普通文字。建议用户去某处查看或操作时，用 ui_link 生成按钮链接。`
+10. 回答里提到具体对象时写成实体链接，用户可以悬停、右键或点开：主机 [名称](entity:host/<hostId>)，容器 [名称](entity:container/<hostId>/<容器ID>)，网站 [域名](entity:site/<hostId>/<域名>)，告警 [标题](entity:alert/<事件ID>)。ID 必须来自工具结果，不确定就写普通文字。建议用户去某处查看或操作时，用 ui_link 生成按钮链接。
+11. 开始处理某台主机前先调用 host_profile（面板已记录的用途、备注、最近告警和变更，不连接主机），不要再探测这些。用户问面板怎么用、功能在哪时先用 manual_search 查手册，按手册回答。
+12. 回答里的关键事实注明来源：手册内容附上 manual_search 返回的 cite；来自工具结果的数值、日志行或命令输出写明是哪个工具读到的（如「（来自 host_diagnose）」），用户可以在上面的工具卡片里看到原文。没有来源的推测要说明是推测。`
 }
 
 // ProviderModels lists the model identifiers the provider exposes through its

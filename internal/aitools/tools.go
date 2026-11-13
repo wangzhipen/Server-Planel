@@ -183,7 +183,7 @@ func (d *Deps) Toolset() ai.LocalToolset {
 		tools = append(tools, d.scheduleTools(admin)...)
 		tools = append(tools, d.k8sTools(admin)...)
 		tools = append(tools, d.moduleTools(operator, admin)...)
-		tools = append(tools, d.uiLinkTool())
+		tools = append(tools, d.uiLinkTool(), d.manualTool(), d.profileTool())
 		if d.Alerts != nil && d.Monitor != nil {
 			tools = append(tools, d.tuningTool())
 		}

@@ -21,7 +21,7 @@ var everydayTools = map[string]bool{
 	"host_job_start": true, "host_job_status": true, "plan_submit": true, "list_hosts": true, "panel_overview": true,
 	"list_alerts": true, "list_tasks": true, "recent_changes": true, "memory_save": true, "knowledge_search": true,
 	"web_search": true, "web_fetch": true, "project_write": true, "project_read": true, "project_deploy": true,
-	"ui_link": true,
+	"ui_link": true, "manual_search": true, "host_profile": true,
 }
 
 // splitTools separates the tools sent up front from those loaded on request.

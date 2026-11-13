@@ -408,6 +408,8 @@ export const SERVER_MESSAGES: Array<[string, string]> = [
   ["这个网站正在处理证书，请稍候", "This site's certificate is being processed; wait a moment"],
   ["这台主机上没有 K3s 服务", "There is no K3s service on this host"],
   ["这台主机已关闭 AI 访问", "AI access is turned off for this host"],
+  ["主机服务不可用", "The host service is unavailable"],
+  ["请给出 1–200 字的检索词", "Give a search of 1–200 characters"],
   ["找不到这次 AI 运行", "This AI run was not found"],
   ["找不到这次 AI 修改", "This AI change was not found"],
   ["这次修改已经撤销过了", "This change was already undone"],

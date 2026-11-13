@@ -1,10 +1,11 @@
 // Drawing markdown: inline text, lists and code blocks.
 import { useState } from "react";
-import { ArrowUpRight, Check, Copy, Download, Eye } from "lucide-react";
+import { ArrowUpRight, BookOpen, Check, Copy, Download, Eye } from "lucide-react";
 import { PlainButton } from "@/components/ui/plain-button";
 import { entityTarget, panelLinkPath } from "@/lib/panel-links";
 import { EntityTag } from "@/components/ai-message/entity-tag";
 import { openAppPath } from "@/lib/app-navigate";
+import { manualTopic, openHelp } from "@/lib/help-open";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
 import { copyText as copyToClipboard } from "@/lib/clipboard";
@@ -19,6 +20,15 @@ export function inline(value: string) {
       // An object named in the answer (plan I3).
       const target = entityTarget(link[2]);
       return target ? <EntityTag key={index} target={target}>{link[1]}</EntityTag> : <span key={index}>{link[1]}</span>;
+    }
+    if (link && link[2].startsWith("manual:")) {
+      // A source in the manual (plan A9): opens the help drawer at that section.
+      const topic = manualTopic(link[2]);
+      return topic ? (
+        <PlainButton key={index} type="button" title={`${topic.doc}#${topic.anchor}`} onClick={() => openHelp(topic)} className="mx-0.5 inline-flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 align-baseline text-[.92em] text-muted-foreground hover:bg-accent hover:text-primary">
+          <BookOpen className="h-3 w-3" />{link[1]}
+        </PlainButton>
+      ) : <span key={index}>{link[1]}</span>;
     }
     if (link && link[2].startsWith("panel:")) {
       // A place in the panel (plan I2): a button that only opens it.
