@@ -47,6 +47,34 @@ function currentHostId() {
 }
 
 /** Ctrl/⌘+K: ask the AI anything, or jump to any page, host workspace or common action. */
+// Words people search for that the page names leave out.
+const PAGE_KEYWORDS: Partial<Record<string, string>> = {
+  docker: "容器 镜像 container image",
+  compose: "编排 compose stack",
+  software: "软件 安装 package",
+  storage: "磁盘 分区 挂载 disk mount swap",
+  plugins: "插件 扩展 plugin extension",
+  desktop: "远程桌面 rdp vnc remote desktop",
+  deployments: "部署 发布 deploy release",
+  ai: "AI 助手 对话 assistant chat",
+  mcp: "MCP 令牌 token",
+  penetration: "穿透 隧道 tunnel frp",
+};
+
+// Settings sections the palette offers, with words that find them.
+const SETTINGS_SECTIONS: Array<[string, string]> = [
+  ["general", "常规 默认目录 general"],
+  ["appearance", "外观 主题 语言 theme language"],
+  ["members", "成员 用户 权限 members users"],
+  ["credentials", "凭据 密钥 credentials"],
+  ["notifications", "通知 渠道 webhook notifications"],
+  ["security", "安全 登录 密码 security login"],
+  ["ai", "AI 设置 模型 轻量模型 用量 预算 模型评测 评测 model light usage budget evaluation"],
+  ["advanced", "高级 advanced"],
+  ["about", "关于 版本 更新 about version"],
+];
+
+
 export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { t, tx } = useI18n();
   const [open, setOpen] = useState(false);
@@ -118,10 +146,17 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
   }, [open]);
 
   const items = useMemo<Item[]>(() => {
-    const pages: Item[] = APP_ROUTES.filter((route) => !route.navHidden && !route.requiresHost).map((route) => {
+    // Every page, also those reached through another page's tabs (containers,
+    // plugins, remote desktop…) and the settings sections: the palette used
+    // to find only the top-level navigation.
+    const pagesGroup = tx("页面", "Pages");
+    const pages: Item[] = APP_ROUTES.map((route) => {
       const Icon = route.icon;
-      return { id: `page:${route.key}`, group: tx("页面", "Pages"), label: t(route.labelKey), hint: t(route.descriptionKey), keywords: `${route.key} ${route.path}`, icon: <Icon />, path: route.path };
+      return { id: `page:${route.key}`, group: pagesGroup, label: t(route.labelKey), hint: t(route.descriptionKey), keywords: `${route.key} ${route.path} ${PAGE_KEYWORDS[route.key] || ""}`, icon: <Icon />, path: route.path };
     });
+    const SettingsIcon = APP_ROUTES.find((route) => route.key === "settings")?.icon || Search;
+    const settingsLabel = t("nav.settings.label");
+    const settingsItems: Item[] = SETTINGS_SECTIONS.map(([section, keywords]) => ({ id: `settings:${section}`, group: pagesGroup, label: `${settingsLabel} · ${t(`settings.sections.${section}`)}`, keywords: `settings ${section} ${keywords}`, icon: <SettingsIcon />, path: `/settings/${section}` }));
     const actions: Item[] = [
       { id: "new:site", group: tx("快捷操作", "Actions"), label: tx("创建网站", "New website"), keywords: "site website nginx new", icon: <Plus />, path: "/websites" },
       { id: "new:cron", group: tx("快捷操作", "Actions"), label: tx("新建定时任务", "New scheduled task"), keywords: "cron task schedule", icon: <Plus />, path: "/cron" },
@@ -165,7 +200,7 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
           run: () => setPending({ hostId: host.id, hostName, service: service.name, action: verb }),
         };
       }));
-    return [...serviceItems, ...pages, ...actions, ...client, ...hostItems];
+    return [...serviceItems, ...pages, ...settingsItems, ...actions, ...client, ...hostItems];
   }, [hosts.data, t, tx, desktop, native.settings.mutedUntil, native.settings.lock.enabled, native.panels.length, verb, services]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const filtered = useMemo(() => paletteResults().filter((item) => paletteKindMatches(item.id, kind)), [items, query, recent, favourites, tx, verb, services, kind]); // eslint-disable-line react-hooks/exhaustive-deps
