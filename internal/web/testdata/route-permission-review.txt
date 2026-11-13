@@ -6,6 +6,7 @@
 #
 # account, API tokens, MFA, sessions: the caller's own account only
 # AI conversations, memory, prompts, runs, actions, ops plans: owner-scoped in internal/ai and internal/aiops; host tools re-check host access and L2/L3 confirmation
+# AI host access and drafts: the handler authorizes the named host for the caller (AIExtraHandler.HostAIAccess, Draft); drafts return text only
 # alert center: events and rules filtered to hosts the caller can see (AlertCenterHandler.visible)
 # backups: policies and artifacts owner- and host-checked in internal/backupcenter
 # credentials: owner-scoped (credentials.Service)
@@ -28,6 +29,7 @@ DELETE /api/v8/backups/policies/{policyId}
 DELETE /api/v8/credentials/{credentialId}
 DELETE /api/v8/desktop/sessions/{sessionId}
 DELETE /api/v8/notifications/read/{notificationId}
+GET /api/v8/ai/hosts/{hostId}/access
 GET /api/v8/alert-center/hosts/{hostId}/impact
 GET /api/v8/alert-center/hosts/{hostId}/timeline
 GET /api/v8/hosts/{hostId}
@@ -40,6 +42,7 @@ POST /api/v8/account/mfa/setup
 POST /api/v8/ai/actions/{actionToken}/confirm
 POST /api/v8/ai/actions/{actionToken}/reject
 POST /api/v8/ai/chat
+POST /api/v8/ai/draft
 POST /api/v8/ai/conversations
 POST /api/v8/ai/conversations/{conversationId}/compression
 POST /api/v8/ai/changes/{changeId}/undo
