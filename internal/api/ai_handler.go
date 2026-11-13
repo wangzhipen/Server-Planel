@@ -730,7 +730,9 @@ func writeAIServiceError(c *gin.Context, err error) {
 	case errors.Is(err, hosts.ErrDenied):
 		status, message = http.StatusForbidden, "host access denied"
 	case errors.Is(err, core.ErrProviderAuth):
-		status, message = http.StatusUnauthorized, "AI provider authentication failed"
+		// The provider refused the panel's key: a failure upstream, not the
+		// user's session. 401 here sent pages to sign-in in a loop.
+		status, message = http.StatusBadGateway, "AI provider authentication failed"
 	case errors.Is(err, core.ErrProviderQuota):
 		status, message = http.StatusTooManyRequests, "AI provider quota exceeded"
 	case errors.Is(err, core.ErrBudgetExceeded):

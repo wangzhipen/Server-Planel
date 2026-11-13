@@ -126,12 +126,17 @@ func generatedClient(hash string) string {
     return response.json();
   }
   async function requestError(response, prefix) {
+    var payload = null;
+    try {
+      payload = await response.clone().json();
+    } catch (_) {}
     // A 401 means the sign-in session ended; let the app send the user to
-    // the sign-in page instead of leaving every module half-broken.
-    if (response.status === 401 && typeof window !== "undefined") window.dispatchEvent(new CustomEvent("server-panel:session-expired"));
+    // the sign-in page instead of leaving every module half-broken. An AI
+    // provider refusing its own key is not the panel session: older panels
+    // answered that with 401 too, and the page looped through sign-in.
+    if (response.status === 401 && typeof window !== "undefined" && !(payload && payload.code === "AI_PROVIDER_AUTH")) window.dispatchEvent(new CustomEvent("server-panel:session-expired"));
     var detail = "";
     try {
-      var payload = await response.clone().json();
       if (payload && typeof payload.message === "string" && payload.message.length <= 180 && !/(password|token|secret|credential|api[_-]?key|authorization|private[_-]?key)/i.test(payload.message)) detail = payload.message;
     } catch (_) {}
     // Preserve the server's safe, actionable message. The previous prefix
