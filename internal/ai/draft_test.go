@@ -92,6 +92,13 @@ func TestParseDraft(t *testing.T) {
 		{"sql", `no json here`, "", false},
 		{"sql", `{"value":""}`, "", false},
 		{"sql", `{"value":"SELECT 1"} trailing`, "SELECT 1", true},
+		{"command", `{"value":"systemctl status nginx --no-pager"}`, "systemctl status nginx --no-pager", true},
+		{"command", "{\"value\":\"```bash\\ndf -h\\n```\"}", "df -h", true},
+		// A command is typed at the prompt: a line break would run it.
+		{"command", `{"value":"cd /tmp\nrm -rf x"}`, "", false},
+		{"command", `{"value":"echo ok\r"}`, "echo ok", true},
+		{"command", `{"value":"echo a\rrm -rf x"}`, "", false},
+		{"explain", `{"value":"**nginx** failed: port 80 is in use.","note":""}`, "**nginx** failed: port 80 is in use.", true},
 	} {
 		result, err := parseDraft(item.kind, item.content)
 		if (err == nil) != item.ok || result.Value != item.value {

@@ -1,10 +1,12 @@
 // The terminal page: tabs and splits of terminal sessions on one host.
 import { PageBarActions } from "@/components/page-bar-actions";
-import { askAI, askPrompts } from "@/lib/ask-ai";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ClipboardCopy, ClipboardPaste, Download, Eraser, Loader2, Maximize2, Minus, Plus, Search, Settings2, TerminalSquare, Wifi, X, XCircle, Zap, Sparkles, Film, Layers, Columns2, Radio, ShieldAlert, FolderOpen } from "lucide-react";
 import { BatchExecDialog, RecordingsDialog } from "@/pages/terminal-extras";
 import { SnippetSidebar } from "@/pages/terminal-snippets";
+
+// Loaded when the AI sidebar is first opened (plan I8).
+const TerminalAISidebar = lazy(() => import("@/pages/terminal/terminal-ai").then((module) => ({ default: module.TerminalAISidebar })));
 import { isDesktop } from "@/lib/desktop";
 import { queueFiles } from "@/lib/pending-files";
 import { formatBytes } from "@/lib/formatters";
@@ -103,6 +105,7 @@ export function TerminalPage({
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [snippetsOpen, setSnippetsOpen] = useState(false);
+  const [aiOpen, setAIOpen] = useState(false);
   const [batchOpen, setBatchOpen] = useState(false);
   const [recordingsOpen, setRecordingsOpen] = useState(false);
   const session = useV8Query("current-session", (signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true });
@@ -238,6 +241,7 @@ export function TerminalPage({
   }, [hostId, setSelectedHostId]);
 
   const current = handles.current.get(activeTab) || null;
+  const snapshot = useCallback(() => handles.current.get(activeTab)?.snapshot() || "", [activeTab]);
   const activeState = tabs.find((tab) => tab.id === activeTab);
   const updateTab = useCallback((id: string, state: Partial<TabState>) => setTabs((items) => items.map((tab) => (tab.id === id ? { ...tab, ...state } : tab))), []);
   // Two tabs side by side; the active one of them gets the keyboard.
@@ -466,7 +470,7 @@ export function TerminalPage({
             <span className="mx-1 h-5 w-px bg-border" />
             <Button size="icon" variant="ghost" className={iconButton} onClick={() => current?.clear()} title={tx("清屏", "Clear")} aria-label={tx("清屏", "Clear")}><Eraser className="h-4 w-4" /></Button>
             <Button size="sm" variant="ghost" className="h-8 px-2 text-xs font-mono" onClick={() => current?.interrupt()} disabled={!connected} title={tx("发送中断信号", "Send interrupt")}>^C</Button>
-            <Button size="icon" variant="ghost" className={iconButton} onClick={() => { const text = current?.snapshot() || ""; if (text.trim()) askAI({ prompt: askPrompts.terminal(text), hostId: hostId || undefined }); else toast(tx("终端里还没有输出", "No terminal output yet")); }} title={tx("问 AI：解释选中内容或最近的输出", "Ask AI about the selection or recent output")} aria-label={tx("问 AI", "Ask AI")}><Sparkles className="h-4 w-4" /></Button>
+            <Button size="icon" variant={aiOpen ? "secondary" : "ghost"} className={iconButton} onClick={() => setAIOpen((value) => !value)} title={tx("问 AI：解释选中内容或最近的输出", "Ask AI about the selection or recent output")} aria-label={tx("问 AI", "Ask AI")}><Sparkles className="h-4 w-4" /></Button>
             <Button size="icon" variant="ghost" className={iconButton} onClick={() => current?.download()} title={tx("导出会话日志", "Export session log")} aria-label={tx("导出日志", "Export log")}><Download className="h-4 w-4" /></Button>
             {isAdmin && <Button size="icon" variant="ghost" className={iconButton} onClick={() => setBatchOpen(true)} title={tx("在多台主机上执行", "Run on several hosts")} aria-label={tx("在多台主机上执行", "Run on several hosts")}><Layers className="h-4 w-4" /></Button>}
             {isAdmin && <Button size="icon" variant="ghost" className={iconButton} onClick={() => setRecordingsOpen(true)} title={tx("终端录像", "Terminal recordings")} aria-label={tx("终端录像", "Terminal recordings")}><Film className="h-4 w-4" /></Button>}
@@ -546,6 +550,7 @@ export function TerminalPage({
               );
             }) : <div className="grid h-full place-items-center text-sm text-muted-foreground">{t("core.chooseHost")}</div>}
           </div>
+          {aiOpen && <Suspense fallback={null}><TerminalAISidebar hostId={isLocalShell(activeState?.hostId) ? undefined : activeState?.hostId || hostId || undefined} connected={connected} snapshot={snapshot} onInsert={(command) => current?.paste(command)} /></Suspense>}
           {snippetsOpen && <SnippetSidebar hostId={isLocalShell(activeState?.hostId) ? undefined : activeState?.hostId || hostId || undefined} isAdmin={isAdmin} connected={connected} onSend={(text) => current?.send(text)} />}
         </div>
         {/* Phones have no Esc, Tab, Ctrl or arrow keys: tap them here. The

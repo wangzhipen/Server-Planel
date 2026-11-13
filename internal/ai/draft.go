@@ -11,7 +11,8 @@ import (
 
 // Drafts fill one form field from a description (plan I4 "AI 填写"): a cron
 // schedule, Nginx rules, SQL, firewall rules, a Compose file or alert
-// thresholds. The model only writes text; nothing runs. The page shows the
+// thresholds; the terminal sidebar (plan I8) also asks for an explanation of
+// recent output or the next command. The model only writes text; nothing runs. The page shows the
 // draft for the user to check, and the user's own save goes through the
 // page's normal validation and permissions.
 
@@ -48,6 +49,8 @@ var draftKinds = map[string]string{
 	"sql":      "one SQL statement or a short script for MySQL/MariaDB or PostgreSQL. Prefer read-only queries; when a change is asked for, write it plainly and mention in note that it changes data.",
 	"firewall": "firewall rules, one per line, as \"allow|deny <port>[/tcp|/udp] [from <address or CIDR>]\". Never close SSH (22) or the panel port.",
 	"compose":  "a complete docker-compose.yml (Compose specification, no version key). Use official images with explicit tags, named volumes for data and restart: unless-stopped.",
+	"command":  "exactly one shell command line for the host's shell that does the next step, given the recent terminal output in current. It will be typed at the prompt for the user to review and run themselves; prefer read-only commands, and when it changes something, say so in note. No comments, no prompt sign, no line breaks.",
+	"explain":  "an explanation, in Markdown, of the recent terminal output in current: what happened, any error and its likely cause, and what to do next. value is the explanation; note may be empty. Do not repeat the output back.",
 	"alert":    "alert thresholds as lines \"<metric> <operator> <value> for <duration>\", e.g. \"cpu > 90% for 5m\". Use metrics such as cpu, memory, disk, load, network, a service's state or an HTTP check.",
 }
 
@@ -138,6 +141,9 @@ func parseDraft(kind, content string) (DraftResult, error) {
 	result.Value = stripFence(result.Value)
 	result.Note = strings.TrimSpace(result.Note)
 	if result.Value == "" || len(result.Value) > draftValueLimit {
+		return DraftResult{}, ErrDraftUnreadable
+	}
+	if kind == "command" && (strings.ContainsAny(result.Value, "\r\n") || len(result.Value) > 1000) {
 		return DraftResult{}, ErrDraftUnreadable
 	}
 	if kind == "cron" && !draftCronShape(result.Value) {
