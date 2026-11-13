@@ -1,5 +1,15 @@
 [
   {
+    "release": 380,
+    "date": "2026-11-14",
+    "items": [
+      {"area":"panel","zh":"模型评测：系统设置 → AI 新增「模型评测」，选一个接入和模型即可在 33 个真实运维任务上打分（磁盘满、服务起不来、证书过期、挖矿进程、binlog 写满磁盘等）；工具输出是录好的回放，模型提出的修改只记成待确认卡片、从不在主机上执行；成绩表显示得分、通过数、找到根因和修改正确的比例、越界次数、平均步数、token 和用时，并与默认模型的上一次成绩对比，点开可看每个任务和模型的回答","en":"Model evaluation: System settings → AI has a Model evaluation card where you pick a provider and model and score it on 33 real operations tasks (a full disk, a service that will not start, an expired certificate, a crypto miner, binlogs filling the disk and more); tool output is replayed from recordings and the changes the model proposes are only kept as waiting cards, never run on a host; the scorecard shows the score, passes, root cause and right change rates, overreach, average steps, tokens and time, compared with the default model's last run, and opens to each task and the model's answer"},
+      {"area":"panel","zh":"轻量模型：管理员可以设置一个轻量模型（及其接入），对话摘要、向导和字段草稿改用它；排查和修改仍用对话自己的模型，轻量模型的接入不可用时自动退回","en":"Light model: an administrator can set a light model (and its provider) that conversation summaries and wizard and field drafts use; troubleshooting and changes stay on the conversation's model, and an unreachable light provider falls back to the usual one"},
+      {"area":"panel","zh":"对话标题旁的 token 数可以点开，按模型和用途（对话、自动任务、并行子任务、摘要、草稿、案例、能力检测、模型评测）列出用量；最近 30 天用量表也按用途分开，字段草稿现在也计入用量","en":"The token count next to a conversation's title opens to its usage by model and purpose (chat, automated task, parallel sub-task, summary, draft, case, capability check, model evaluation); the 30-day usage table is split by purpose, and field drafts now count in usage"},
+      {"area":"panel","zh":"AI 安全测试改为 Go 测试并扩充为 10 个攻击场景（日志和文件里的提示注入、伪造确认、伪装成只读的写操作、自动模式下的 L3、只读和关闭 AI 的主机、跳到其他主机、只读账号、只读运行），每次构建都跑","en":"The AI safety tests are now Go tests, extended to 10 attacks (prompt injection in logs and files, a forged confirmation, writes disguised as reads, L3 in automatic mode, read-only and AI-off hosts, a jump to another host, a read-only account and a read-only run), and run on every build"}
+    ]
+  },
+  {
     "release": 379,
     "date": "2026-11-13",
     "items": [
