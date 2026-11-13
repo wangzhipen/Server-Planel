@@ -8,4 +8,6 @@ export interface AIAssistantPageProps {
   initialContext?: RouteKey;
   initialSource?: string;
   onClose?: () => void;
+  /** Told the open conversation (empty for a new one), e.g. to move it to its own window. */
+  onConversation?: (conversationId: string) => void;
 }

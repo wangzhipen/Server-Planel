@@ -5,7 +5,7 @@ import { useToast } from "@/components/ui/toast";
 import { ExternalLink, PanelTopClose, Pin, PinOff, ArrowDownUp, ArrowLeft, ArrowRight, Bell, Download, ListTodo, PanelLeftOpen, RefreshCw, Search, Sparkles, WifiOff, X } from "lucide-react";
 import { aiContextFromPath, appRelativePath, type RouteKey } from "@/app/routes";
 import { v8Api } from "@/api/v8";
-import { AIFloating } from "@/components/ai-floating";
+import { AgentDock } from "@/desktop/shell/agent-dock";
 import { InboxBell } from "@/components/inbox-bell";
 import { HelpButton } from "@/components/help-drawer";
 import { PreferenceEffects, useFiringAlerts } from "@/components/preference-effects";
@@ -147,6 +147,7 @@ export function MainLayout({
   const activeTab = tabs.find((tab) => tab.path === activePath);
   const { hosts: hostsQuery, username, role } = useShellSession(activeTab?.title || title, onNavigate);
   const hosts = useMemo(() => hostsQuery.data?.hosts || [], [hostsQuery.data]);
+  const hostLabel = useCallback((id?: string) => { const host = hosts.find((item) => item.id === id); return host?.name || host?.address || id || ""; }, [hosts]);
   const fleet = useV8Query((signal) => v8Api.getMonitoringOverview({ signal }), [], { passSignal: true, dedupKey: "dashboard-monitoring-overview", cacheTtlMs: 15_000 });
   const reloadFleet = useRef(fleet.reload);
   reloadFleet.current = fleet.reload;
@@ -507,6 +508,7 @@ export function MainLayout({
             </section>
           )}
         </main>
+        <AgentDock open={aiOpen} onOpenChange={setAiOpen} context={aiContextFromPath(activePath, activeRoute)} source={activePath} hidden={activeRoute === "ai"} hostName={hostLabel} onOpenPage={() => onNavigate("/ai")} />
       </div>
 
       <CertificateChangeDialog panel={currentPanel} open={checkingCert} onClose={() => setCheckingCert(false)} onTrusted={() => void health.check()} />
@@ -536,7 +538,6 @@ export function MainLayout({
       </footer>
 
       <PreferenceEffects alerts={firingAlerts} onNavigate={onNavigate} />
-      <AIFloating open={aiOpen} onOpenChange={setAiOpen} context={aiContextFromPath(activePath, activeRoute)} source={activePath} onOpenPage={() => onNavigate("/ai")} hidden={activeRoute === "ai"} />
       {activeRoute !== "ai" && <SelectionAskAI hostId={pathHostId(activePath) || undefined} page={activeTab?.title || title} />}
       <SlowRequestIndicator /><UnsentNotice /><ContextMenuHost /><HostDropBar />
       <TaskTray onNavigate={onNavigate} className="bottom-9 max-md:bottom-9" />

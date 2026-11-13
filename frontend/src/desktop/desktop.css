@@ -674,6 +674,18 @@ button.dt-status-update:hover { background: hsl(var(--primary)); color: hsl(var(
   background: hsl(var(--background));
   box-shadow: 0 6px 24px color-mix(in srgb, hsl(var(--primary)) 10%, rgba(0, 0, 0, 0.1));
 }
+/* The Agent panel is a sheet of its own beside the page (plan CA1). */
+.workbench-frame .dt-agent-dock {
+  margin-right: 8px;
+  border: 1px solid hsl(var(--border) / 0.75);
+  border-radius: 14px;
+  background: hsl(var(--background));
+  box-shadow: 0 6px 24px color-mix(in srgb, hsl(var(--primary)) 10%, rgba(0, 0, 0, 0.1));
+}
+.dt-agent-dock > .dt-sash-v { left: -7px; right: auto; }
+.dt-agent-dock-sheet { overflow: hidden; border-radius: inherit; }
+html[data-backdrop] .workbench-frame .dt-agent-dock { background: hsl(var(--background) / var(--dt-veil)); box-shadow: none; }
+.dt-fullscreen.workbench-frame .dt-agent-dock { margin: 0; border-radius: 0; box-shadow: none; }
 /* The host tree belongs to the frame too. */
 .workbench-frame .dt-tree {
   margin-right: 8px;

@@ -49,13 +49,36 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener);
 }
 
-/** The page context now. */
+// A context the user pinned in the client's Agent panel: questions keep
+// referring to it while other tabs are shown.
+let pinned: PageContext | null = null;
+
+/** The page context now: the pinned one when there is one. */
 export function pageContext(): PageContext {
-  return snapshot;
+  return pinned ?? snapshot;
 }
 
 export function usePageContext(): PageContext {
   return useSyncExternalStore(subscribe, pageContext, pageContext);
+}
+
+/** What the shown page reports, ignoring a pin. */
+export function livePageContext(): PageContext {
+  return snapshot;
+}
+
+export function pinnedPageContext(): PageContext | null {
+  return pinned;
+}
+
+export function usePinnedPageContext(): PageContext | null {
+  return useSyncExternalStore(subscribe, pinnedPageContext, pinnedPageContext);
+}
+
+/** Pins a copy of the context (null unpins). */
+export function pinPageContext(next: PageContext | null) {
+  pinned = next ? JSON.parse(JSON.stringify(next)) as PageContext : null;
+  listeners.forEach((listener) => listener());
 }
 
 /** The shell reports the route on every navigation. */

@@ -309,11 +309,16 @@ export function useAIState(props: AIAssistantPageProps) {
   // "Ask AI" from another page: start a fresh conversation on that host,
   // then send once the new scope has rendered and a provider is known.
   const [asked, setAsked] = useState<AskAIRequest | null>(null);
+  // /ai?conversation=<id> opens that conversation (the client's Agent panel
+  // moved to its own window).
+  const linkedConversation = useRef(docked ? "" : new URLSearchParams(window.location.search).get("conversation") || "");
   useEffect(() => {
     const take = () => {
       // On the AI page the hidden floating copy leaves the request to the page.
       if (docked && routeFromPath(window.location.pathname) === "ai") return;
-      const request = takeAskAI();
+      const linked = linkedConversation.current;
+      linkedConversation.current = "";
+      const request = takeAskAI() || (linked ? { prompt: "", conversationId: linked } : null);
       if (!request) return;
       if (request.conversationId) {
         setAsked(request);
@@ -328,5 +333,7 @@ export function useAIState(props: AIAssistantPageProps) {
     // newConversation only touches refs and setters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const { onConversation } = props;
+  useEffect(() => { onConversation?.(conversationId); }, [conversationId, onConversation]);
   return { pageChipState, mode, initialContext, initialSource, onClose, t, tx, toast, confirm, confirmDialog, rootRef, width, height, overlay, docked, prefs, sourceHost, providers, hosts, conversations, scopeHost, setScopeHost, scopeChanging, setScopeChanging, scopeChangeRef, memories, providerOptions, providerId, setProviderId, provider, activeProviderId, models, roster, model, setModel, activeModel, activeModelRef, modelOptions, modelTraits, chatMode, setChatMode, activeMode, reasoningKey, reasoningEfforts, setReasoningEfforts, reasoningCapability, currentReasoningCapability, activeReasoningEffort, memoryOn, setMemoryOn, autonomy, setAutonomy, items, setItems, conversationId, setConversationId, conversationTokens, setConversationTokens, compressionVersion, setCompressionVersion, caseState, setCaseState, input, setInput, editingQuestion, setEditingQuestion, ratings, setRatings, images, setImages, fileRef, linkedOps, opsOpen, setOpsOpen, opsTab, setOpsTab, traceQuery, setTraceQuery, sending, setSending, actionBusy, setActionBusy, sidebarOpen, setSidebarOpen, sidebarShown, search, setSearch, renaming, setRenaming, memoryOpen, setMemoryOpen, configOpen, setConfigOpen, session, isAdmin, libraryOpen, setLibraryOpen, filling, setFilling, promptIndex, setPromptIndex, promptMenuClosed, setPromptMenuClosed, promptQuery, savedPrompts, promptMatches, promptMenuOpen, placePrompt, applyPrompt, managedProviders, editableIds, configProviders, memoryDraft, setMemoryDraft, atBottom, setAtBottom, abortRef, openRef, runRef, turnStartedRef, scrollRef, inputRef, stickRef, itemsRef, now, hostList, hostName, defaults, awaitedProvider, onScroll, scrollToBottom, conversationGroups, bucketTitle, pickModel, reloadRef, configSaved, pickMode, toggleMemory, toggleAutonomy, toggleSidebar, detachView, newConversation, changeScope, asked, setAsked };
 }
