@@ -494,3 +494,12 @@ export function routeMetadata(route: AppRoute, pathname = "") {
     settingsSection: route.key === "settings" ? settingsSectionFromPath(pathname) : undefined,
   };
 }
+
+/** Where an address opens today. Containers, Compose, deployments and
+ * software moved into 应用's tabs, so old links land there. Settings → AI
+ * (light model, usage by purpose, model evaluation) stays a settings tab: it
+ * used to send people to the assistant, where none of that is. */
+export function currentPagePath(path: string) {
+  const merged = mergedAppsPath(appRelativePath(path));
+  return merged ? appPath(merged) : path;
+}

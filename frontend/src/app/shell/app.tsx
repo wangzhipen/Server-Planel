@@ -7,7 +7,7 @@ import { WorkspaceRouteContext, requestWorkspaceLeave } from "@/lib/workspace-le
 import { useVisualViewport } from "@/hooks/use-visual-viewport";
 import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { MainLayout, type WorkbenchTab } from "@/layouts/main-layout";
-import { APP_ROUTES, appPath, appRelativePath, hostIdFromPath, mergedAppsPath, routeFromPath, routeMetadata, settingsSectionFromPath, type RouteKey } from "@/app/routes";
+import { APP_ROUTES, appPath, appRelativePath, currentPagePath, hostIdFromPath, routeFromPath, routeMetadata, type RouteKey } from "@/app/routes";
 import { AppErrorBoundary, RouteErrorBoundary } from "@/components/route-error-boundary";
 import { AppStoreProvider } from "@/stores/app-store";
 import { ThemeProvider } from "@/themes/theme-provider";
@@ -22,15 +22,6 @@ import { DesktopTabLimitNotice, HostAccessNotice, HostContextReconciler } from "
 // The command palette loads after the first page; its shortcut works once it has.
 const CommandPalette = lazy(() => import("@/components/command-palette").then((module) => ({ default: module.CommandPalette })));
 const KeyboardShortcuts = lazy(() => import("@/components/keyboard-shortcuts").then((module) => ({ default: module.KeyboardShortcuts })));
-
-/** AI model settings moved into the assistant (its "Model settings" dialog),
- * and containers, Compose, deployments and software into 应用's tabs, so old
- * links land there. */
-function currentPagePath(path: string) {
-  if (settingsSectionFromPath(path) === "ai") return appPath("/ai");
-  const merged = mergedAppsPath(appRelativePath(path));
-  return merged ? appPath(merged) : path;
-}
 
 function browserPath() {
   return currentPagePath(`${window.location.pathname}${window.location.search}`);

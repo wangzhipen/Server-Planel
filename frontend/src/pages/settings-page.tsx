@@ -218,7 +218,7 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
     { key: "credentials", label: t("settings.sections.credentials") },
     { key: "notifications", label: t("settings.sections.notifications") },
     { key: "security", label: t("settings.sections.security") },
-    ...(isAdmin ? [{ key: "system" as const, label: tx("系统", "System") }, { key: "advanced" as const, label: t("settings.sections.advanced") }] : []),
+    ...(isAdmin ? [{ key: "system" as const, label: tx("系统", "System") }, { key: "ai" as const, label: t("settings.sections.ai") }, { key: "advanced" as const, label: t("settings.sections.advanced") }] : []),
     { key: "about", label: t("settings.sections.about") },
   ];
   const runtimeState = runtime.data ? compareRuntimeContract(runtime.data) : undefined;

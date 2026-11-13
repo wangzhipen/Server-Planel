@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { APP_BASE_PATH, APP_ROUTES, PRIMARY_NAV_KEYS, aiContextFromPath, appPath, hostIdFromPath, routeFromPath, routeMetadata, settingsSectionFromPath } from "./routes";
+import { APP_BASE_PATH, APP_ROUTES, PRIMARY_NAV_KEYS, aiContextFromPath, appPath, currentPagePath, hostIdFromPath, routeFromPath, routeMetadata, settingsSectionFromPath } from "./routes";
 
 describe("route metadata and compatibility paths", () => {
   it("keeps V8 navigation under the React application base path", () => {
@@ -70,5 +70,13 @@ describe("merged 应用 tabs", () => {
     expect(mergedAppsPath("/dockerfile")).toBeUndefined();
     expect(mergedAppsPath("/apps/compose")).toBeUndefined();
     expect(mergedAppsPath("/hosts/h1/docker")).toBeUndefined();
+  });
+});
+
+describe("where an address opens", () => {
+  it("keeps the AI settings tab and moves old app addresses into 应用", () => {
+    expect(currentPagePath(appPath("/settings/ai"))).toBe(appPath("/settings/ai"));
+    expect(currentPagePath(appPath("/settings/ai?hostId=h1"))).toBe(appPath("/settings/ai?hostId=h1"));
+    expect(currentPagePath(appPath("/docker"))).not.toBe(appPath("/docker"));
   });
 });
