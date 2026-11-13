@@ -65,6 +65,8 @@ type MCPTool struct {
 	Confirmation string
 	Status       string
 	local        *LocalTool
+	// client tools run in the user's Windows client (plan CA2).
+	client bool
 }
 
 // MCPConfirmation is the browser-safe result of a server-side action plan.
@@ -121,6 +123,8 @@ type Service struct {
 	toolKinds       sync.Map
 	requestMu       sync.Mutex
 	activeReqs      map[string]time.Time
+	clientOnce      sync.Once
+	clientCallStore *clientCalls
 }
 
 func (s *Service) SetMCPBridge(bridge MCPBridge) {

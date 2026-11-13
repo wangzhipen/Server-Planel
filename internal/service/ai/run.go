@@ -33,6 +33,7 @@ type RunEngine interface {
 	ConfirmMCPAction(ctx context.Context, userID, role, hostID, tool, token string) (any, error)
 	RunLocalTool(ctx context.Context, userID, role, hostID, name string, arguments map[string]any) (any, error)
 	AppendNote(ctx context.Context, userID, conversationID, hostID, content string) error
+	ClientResults(userID, conversationID string, results []core.ClientToolResult) (string, []string, int)
 	SaveReport(ctx context.Context, report core.Report) (core.Report, error)
 	Changes(ctx context.Context, userID, hostID string, limit int) ([]core.ChangeRecord, error)
 	UndoChangeByID(ctx context.Context, userID, role, id string) (core.ChangeRecord, any, error)
@@ -101,8 +102,32 @@ func (s *Service) startChat(ctx context.Context, engine RunEngine, actor hosts.U
 				return err
 			}
 		}
+		if len(input.ClientResults) > 0 {
+			if proceed, err := runClientResults(engine, actor, &input, output); err != nil || !proceed {
+				return err
+			}
+		}
 		return s.engine.Stream(runCtx, actor.ID, input, output)
 	})
+}
+
+// runClientResults puts what the user's client sent back (plan CA2) on the
+// end of the conversation for the model. Only cards this user's turn issued
+// in this conversation count, each once.
+func runClientResults(engine RunEngine, actor hosts.User, input *core.ChatRequest, output io.Writer) (bool, error) {
+	results := input.ClientResults
+	input.ClientResults = nil
+	message, images, accepted := engine.ClientResults(actor.ID, input.ConversationID, results)
+	if err := writeRunEvent(output, map[string]any{"type": "client_results", "accepted": accepted, "sent": len(results)}); err != nil {
+		return false, err
+	}
+	if message == "" {
+		_ = writeRunEvent(output, map[string]any{"type": "done"})
+		return false, nil
+	}
+	input.Messages = append(input.Messages, core.ChatMessage{Role: "user", Content: message})
+	input.Images = images
+	return true, nil
 }
 
 func truncateSummary(summary string) string {

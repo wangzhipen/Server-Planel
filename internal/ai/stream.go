@@ -1165,6 +1165,22 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			if err := s.emitStatus(ctx, output, started, "tool_execute"); err != nil {
 				return err
 			}
+			if isClientTool(tools, call.Name) {
+				// Runs on the user's computer: the turn rests on the card
+				// until the client sends the result back (plan CA2).
+				card := s.clientPendingCard(userID, input, call.Name, call.Arguments)
+				if err := writeLifecycleEvent(output, ctx, started, call.Name, "confirmation_required", "L1"); err != nil {
+					return err
+				}
+				if err := writeToolResultEvent(output, s.cfg.Now(), input, call.Name, clientToolPending, card); err != nil {
+					return err
+				}
+				s.persistTool(ctx, userID, input, call.ID, call.Name, clientToolPending, card, utf16Len(streamed.String()))
+				encoded, _ := marshalPlain(providerSafeToolContent(card))
+				providerMessages = append(providerMessages, map[string]any{"role": "tool", "tool_call_id": call.ID, "content": string(encoded)})
+				awaitingConfirmation = true
+				continue
+			}
 			var result any
 			var invokeErr error
 			var confirmation MCPConfirmation

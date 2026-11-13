@@ -228,8 +228,11 @@ func (s *Service) SetLocalTools(toolset LocalToolset) {
 }
 
 func (s *Service) localTools(ctx context.Context, input ChatRequest) []MCPTool {
-	if s == nil || s.local == nil {
+	if s == nil {
 		return nil
+	}
+	if s.local == nil {
+		return clientToolsFor(input)
 	}
 	items := s.toolset(ctx, input.UserID, input.UserRole, input.HostID, input.ContextType)
 	result := make([]MCPTool, 0, len(items))
@@ -245,6 +248,7 @@ func (s *Service) localTools(ctx context.Context, input ChatRequest) []MCPTool {
 		}
 		result = append(result, MCPTool{Name: item.Name, Description: item.Description, Parameters: item.Parameters, ReadOnly: item.ReadOnly, Risk: risk, Status: "AVAILABLE", local: &item})
 	}
+	result = append(result, clientToolsFor(input)...)
 	s.rememberToolKinds(result)
 	return result
 }

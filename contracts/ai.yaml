@@ -581,6 +581,8 @@ schema:
       memory: boolean?
       autonomy: string?
       confirmActions: object[]?
+      client: object?
+      clientResults: object[]?
       page: object?
   V8AIAnswerRatings:
     fields:

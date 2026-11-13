@@ -91,6 +91,10 @@ type ChatRequest struct {
 	// ConfirmActions approves waiting cards and continues the turn with their
 	// results, all inside one run.
 	ConfirmActions []ChatConfirm `json:"confirmActions,omitempty"`
+	// Client is what the Windows client offers in this turn (plan CA2).
+	Client *ClientInfo `json:"client,omitempty"`
+	// ClientResults answer client_pending cards and continue the turn.
+	ClientResults []ClientToolResult `json:"clientResults,omitempty"`
 	// OnAutoAction records a change that ran without a card.
 	OnAutoAction func(tool, hostID, summary string, err error) `json:"-"`
 	// Headless runs (automation) only get read-only tools and never wait for

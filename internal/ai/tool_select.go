@@ -127,7 +127,8 @@ func (s *Service) prefetchReads(ctx context.Context, userID string, input ChatRe
 		}
 		// A later read may be a verification of this mutation. Do not move it
 		// ahead of the action/confirmation boundary, even when another read follows.
-		if !readsOnly(tools, call.Name, call.Arguments) || call.Name == "memory_save" || call.Name == "knowledge_save" {
+		// A client tool waits for the user's own computer: never run ahead.
+		if isClientTool(tools, call.Name) || !readsOnly(tools, call.Name, call.Arguments) || call.Name == "memory_save" || call.Name == "knowledge_save" {
 			break
 		}
 		reads = append(reads, index)

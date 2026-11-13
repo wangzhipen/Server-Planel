@@ -15,6 +15,14 @@ import (
 type stubRunEngine struct {
 	notes   []string
 	confirm func(token string) (any, error)
+	client  func(userID, conversationID string, results []core.ClientToolResult) (string, []string, int)
+}
+
+func (e *stubRunEngine) ClientResults(userID, conversationID string, results []core.ClientToolResult) (string, []string, int) {
+	if e.client == nil {
+		return "", nil, 0
+	}
+	return e.client(userID, conversationID, results)
 }
 
 func (e *stubRunEngine) StartRun(context.Context, string, string, string, func(error) []byte, func(context.Context, io.Writer) error) (*core.Run, error) {
