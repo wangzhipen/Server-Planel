@@ -306,24 +306,41 @@ C=$(systemd-analyze verify "$F" 2>&1)
 # Other units' complaints are not this unit's problem.
 E=$(printf '%s\n' "$C" | grep -F -e "$F" -e ` + shellQuote(name) + `)
 printf '%s\n' "$E" | tail -n 30
-if printf '%s' "$E" | grep -q -e 'Failed to' -e 'Invalid' -e 'Missing' -e 'not executable' -e 'No such file' -e 'is not absolute' -e 'bad-setting' -e 'Unknown lvalue' -e 'Unknown section' -e 'fatal error'; then` + restore + `; systemctl daemon-reload; echo __INVALID__; exit 0; fi
+if printf '%s' "$E" | grep -q -e 'Failed to' -e 'Invalid' -e 'Missing' -e 'not executable' -e 'No such file' -e 'is not absolute' -e 'bad-setting' -e 'Unknown lvalue' -e 'Unknown section' -e 'fatal error'; then
+` + restore + `
+systemctl daemon-reload
+echo __INVALID__
+exit 0
+fi
 fi
 ls -1t "$F".sp-bak-* 2>/dev/null | tail -n +6 | xargs -r rm -f
 systemctl daemon-reload
+echo __SAVED__
 `
 	if start {
 		script += `echo __START__; O=$(mktemp); systemctl enable ` + shellQuote(name) + ` >"$O" 2>&1; systemctl restart ` + shellQuote(name) + ` >>"$O" 2>&1; R=$?; tail -n 20 "$O"; rm -f "$O"; echo "__STARTED__ $R $(systemctl is-active ` + shellQuote(name) + ` 2>/dev/null)"
 `
 	}
-	output, _, err = s.Run(ctx, user, hostID, script, 2*time.Minute)
+	output, code, err := s.Run(ctx, user, hostID, script, 2*time.Minute)
 	if err != nil {
+		s.restoreUnit(ctx, user, hostID, F, restore)
 		return result, err
 	}
 	check, started, _ := strings.Cut(output, "__START__")
-	if strings.Contains(check, "__INVALID__") {
+	// Markers count only as whole lines: a shell that cannot parse the
+	// script quotes the line it failed on, markers and all.
+	if hasLine(check, "__INVALID__") {
 		result.Check = strings.TrimSpace(strings.Replace(check, "__INVALID__", "", 1))
-		return result, fmt.Errorf("%w: systemd 检查没通过，已恢复原文件：%s", ErrInvalid, clip(result.Check, 800))
+		// The browser shows a server message only up to 180 characters.
+		return result, fmt.Errorf("%w: systemd 检查没通过，已恢复原文件：%s", ErrInvalid, clipRunes(result.Check, 100))
 	}
+	if !hasLine(check, "__SAVED__") {
+		// The script stopped before the end: the new file is on disk but
+		// unchecked and not loaded. Put back what was there.
+		s.restoreUnit(ctx, user, hostID, F, restore)
+		return result, fmt.Errorf("保存单元文件没有完成（退出码 %d），已恢复原文件：%s", code, clipRunes(check, 100))
+	}
+	check = strings.Replace(check, "__SAVED__", "", 1)
 	result.Check = strings.TrimSpace(check)
 	if started != "" {
 		body, status, _ := strings.Cut(started, "__STARTED__")
@@ -381,4 +398,31 @@ systemctl cat ` + shellQuote(name) + ` >/dev/null 2>&1 || { echo "__FAILED__ 找
 		}
 	}
 	return result, nil
+}
+
+// restoreUnit puts the unit file back as it was before a save that did not
+// finish: the backup, or no file for a new unit.
+func (s *Service) restoreUnit(ctx context.Context, user hosts.User, hostID, quotedPath, restore string) {
+	restoreCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	_, _, _ = s.Run(restoreCtx, user, hostID, "F="+quotedPath+"\n"+restore+"\nsystemctl daemon-reload\n", 30*time.Second)
+}
+
+// hasLine reports whether the output has a line that is exactly want.
+func hasLine(output, want string) bool {
+	for _, line := range strings.Split(output, "\n") {
+		if strings.TrimSpace(line) == want {
+			return true
+		}
+	}
+	return false
+}
+
+// clipRunes keeps the last limit characters of value.
+func clipRunes(value string, limit int) string {
+	runes := []rune(strings.TrimSpace(value))
+	if len(runes) > limit {
+		return "…" + string(runes[len(runes)-limit:])
+	}
+	return string(runes)
 }

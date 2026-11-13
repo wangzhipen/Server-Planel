@@ -2,6 +2,8 @@ package hostsoft
 
 import (
 	"context"
+	"errors"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -67,5 +69,78 @@ func TestSaveUnitRejectsBadContent(t *testing.T) {
 	}
 	if _, err := service.SavePolicy(context.Background(), hosts.User{}, "h", "app", Policy{Restart: "maybe"}, false); err == nil {
 		t.Fatal("bad policy accepted")
+	}
+}
+
+type memFiles struct{ written map[string]string }
+
+func (m *memFiles) Read(context.Context, hosts.User, string, string) ([]byte, bool, error) {
+	return nil, false, nil
+}
+
+func (m *memFiles) Write(_ context.Context, _ hosts.User, _ string, path string, data []byte) error {
+	m.written[path] = string(data)
+	return nil
+}
+
+// unitHost answers the backup step with NEW and the save step with reply,
+// and keeps every script it was given.
+func unitHost(reply func(script string) (string, int)) (*Service, *[]string) {
+	scripts := []string{}
+	service := &Service{Files: &memFiles{written: map[string]string{}}, Run: func(_ context.Context, _ hosts.User, _ string, script string, _ time.Duration) (string, int, error) {
+		scripts = append(scripts, script)
+		if strings.Contains(script, "sp-bak-$(date") {
+			return "NEW\n", 0, nil
+		}
+		output, code := reply(script)
+		return output, code, nil
+	}}
+	return service, &scripts
+}
+
+func TestSaveUnitScriptParsesAndFailuresPutTheFileBack(t *testing.T) {
+	const unit = "[Service]\nExecStart=/usr/bin/python3 -m http.server 8099\n"
+	// The script the host runs must be valid shell: a missing space before
+	// the restore once made every save fail and left the new file behind.
+	service, scripts := unitHost(func(string) (string, int) { return "__SAVED__\n__START__\n__STARTED__ 0 active\n", 0 })
+	result, err := service.SaveUnit(context.Background(), hosts.User{}, "h", "acc-test", unit, true)
+	if err != nil || !result.Started || result.State != "active" || strings.Contains(result.Check, "__SAVED__") {
+		t.Fatalf("save: %+v %v", result, err)
+	}
+	if bash, lookErr := exec.LookPath("bash"); lookErr == nil {
+		check := exec.Command(bash, "-n")
+		check.Stdin = strings.NewReader((*scripts)[1])
+		if output, err := check.CombinedOutput(); err != nil {
+			t.Fatalf("save script does not parse: %v %s\n%s", err, output, (*scripts)[1])
+		}
+	}
+
+	// A shell that cannot parse the script quotes the line, markers and all:
+	// that is not systemd refusing the unit, and the file must go.
+	service, scripts = unitHost(func(script string) (string, int) {
+		if strings.HasPrefix(script, "F=") && strings.Contains(script, "rm -f") && !strings.Contains(script, "systemd-analyze") {
+			return "", 0
+		}
+		return "sh: line 9: syntax error near unexpected token `fi'\nsh: line 9: `then rm -f \"$F\"; echo __INVALID__; exit 0; fi'\n", 2
+	})
+	_, err = service.SaveUnit(context.Background(), hosts.User{}, "h", "acc-test", unit, true)
+	if err == nil || errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "退出码 2") {
+		t.Fatalf("unfinished script: %v", err)
+	}
+	last := (*scripts)[len(*scripts)-1]
+	if !strings.Contains(last, `rm -f "$F"`) || !strings.Contains(last, "daemon-reload") || strings.Contains(last, "systemd-analyze") {
+		t.Fatalf("the new unit was not removed: %q", last)
+	}
+
+	// systemd refusing the unit is a short message the browser can show.
+	service, _ = unitHost(func(string) (string, int) {
+		return strings.Repeat("/etc/systemd/system/acc-test.service:3: Unknown lvalue 'Foo' in section 'Service'\n", 6) + "__INVALID__\n", 0
+	})
+	_, err = service.SaveUnit(context.Background(), hosts.User{}, "h", "acc-test", unit, false)
+	if !errors.Is(err, ErrInvalid) {
+		t.Fatalf("refused unit: %v", err)
+	}
+	if _, message, _ := strings.Cut(err.Error(), ": "); len([]rune(message)) > 180 {
+		t.Fatalf("message too long for the browser (%d): %s", len([]rune(message)), message)
 	}
 }
