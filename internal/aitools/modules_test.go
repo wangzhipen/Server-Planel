@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/dapenginfo/server-panel-v4/internal/ai"
+	"github.com/dapenginfo/server-panel-v4/internal/operations"
 )
 
 type apiRequest struct {
@@ -192,8 +193,15 @@ func TestFirewallChangeRefusesLockoutAndUndoesByInverse(t *testing.T) {
 	}
 	// The call reaches host_change's firewall action with the port as name.
 	mapped := hostOpRequest(fwCall(ai.LocalCall{Arguments: map[string]any{"action": "open", "port": "443/tcp"}}).Arguments)
-	if mapped.Area != "firewall" || mapped.Action != "open" || mapped.Name != "443/tcp" {
+	if mapped.Area != "firewall" || mapped.Action != "open" || mapped.Name != "443:tcp" {
 		t.Fatalf("mapped %+v", mapped)
+	}
+	// The name is what the firewall operation accepts, for a range and udp too.
+	for in, want := range map[string]string{"8000-8010/udp": "8000-8010:udp", "53": "53"} {
+		name := hostOpRequest(fwCall(ai.LocalCall{Arguments: map[string]any{"action": "open", "port": in}}).Arguments).Name
+		if _, _, _, ok := operations.ParsePortSpec(name); name != want || !ok {
+			t.Fatalf("%s mapped to %q", in, name)
+		}
 	}
 }
 

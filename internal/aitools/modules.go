@@ -410,8 +410,15 @@ func firewallPort(name string) (int, string, error) {
 	return port, protocol, nil
 }
 
+// fwCall maps fw_change onto host_change's firewall action. The tool speaks
+// "8081/tcp"; the firewall operation takes "8081:tcp" and refuses a slash, so
+// without the conversion every AI firewall change failed on the host.
 func fwCall(call ai.LocalCall) ai.LocalCall {
-	return asHostChange(call, "firewall", strings.ToLower(arg(call.Arguments, "action")), map[string]string{"port": "name", "action": "_action"})
+	mapped := asHostChange(call, "firewall", strings.ToLower(arg(call.Arguments, "action")), map[string]string{"port": "name", "action": "_action"})
+	if name, ok := mapped.Arguments["name"].(string); ok {
+		mapped.Arguments["name"] = strings.Replace(strings.TrimSpace(name), "/", ":", 1)
+	}
+	return mapped
 }
 
 func (d *Deps) prepareFirewall(ctx context.Context, call ai.LocalCall) (string, map[string]any, error) {
