@@ -57,6 +57,7 @@
 | address 面板地址 | `addressAdd` | **每次**确认，显示 面板 → 新地址 |
 | proxy 代理 | `set proxy`（值有变化时） | **每次**确认，显示新代理 |
 | lock 锁定 | `set lock`（只在放宽时：关闭锁定、关闭随 Windows 锁定、空闲时间变为不锁或变长） | **每次**确认；收紧锁定不询问 |
+| agent 客户端工具 | `clientTool`：AI 请求的网络检查、截图、附加文件、读剪贴板（CA2） | **每次**确认，显示面板、工具和参数，**从不记住**；不能运行任意命令 |
 
 确认框会显示：
 
@@ -74,6 +75,38 @@
 - **客户端自己的连接页**不属于任何面板，页面内嵌在 exe 里，不询问。
 - **网关缺少确认钩子时**一律拒绝，不会默认放行。
 
+### 消息清单
+
+下表是 `bridgeTiers`（`desktop/consent.go`）的完整内容，加上通知卡片窗口（`desktop/card.go`）收的消息。`TestThreatModelListsTheCodeTiers` 逐条比对：代码里加、删或改了级别而这里没跟着改，测试就失败。
+
+| 级别 | 消息 |
+|---|---|
+| window | `adopt` `aiDecided` `aiNotice` `alerts` `cancelConnect` `checkUpdate` `close` `closeAck` `closeCancel` `closeChoice` `closeOK` `drag` `forwardDelete` `fullscreen` `grantRevoke` `hotkeyRecording` `lang` `localEditSaved` `localEditStop` `localRootRemove` `lockNow` `lockSignOut` `max` `min` `mute` `newWindow` `notify` `openMini` `openPanel` `overview` `paletteClosed` `panelPage` `pin` `quickContinue` `quit` `ready` `recent` `resize` `saveCancel` `saveCopy` `showConnect` `switchPanel` `sysmenu` `testHello` `theme` `title` `trayStatus` `trayWaiting` `unlock` `uploadProgress` `window` `windowCommit` `windowPrepare` |
+| bounded | `addressRemove` `addressUse` `applyUpdate` `certLook` `certTrust` `connect` `downloadUpdate` `exportDiagnostics` `external` `localRootAdd` `openLogs` `panelEdit` `removePanel` `revealDiagnostics` `rollbackUpdate` `saveFile` `saveReveal` `set` |
+| sensitive | `addressAdd` `clientTool` `editLocal` `forwardSave` `forwardToggle` `mstsc` |
+| card | `cardAck` `cardApprove` `cardMute` `cardOpen` `cardReject` `cardSize` `cardSnooze` `ready` |
+
+通知卡片是独立的小窗口，页面在 exe 里，没有面板会话，只收上面 card 一行的消息；它显示的内容都随通知一起送来。
+
+### 客户端内的 Agent（批次 4）
+
+| 消息 | 级别 | 边界 |
+|---|---|---|
+| `clientTool` | sensitive | 只接受面板签发的一次性令牌（`ct_` 加 32 位十六进制，服务器端绑定用户和会话，15 分钟内有效）；工具名在固定清单内，没有通用命令执行；每次原生确认且不记住，拒绝后 1 分钟静默；2 分钟不完成答「超时」；没有面板的窗口（客户端离线、连接页）答「不可用」且不询问；结果只回给发起请求的窗口 |
+| `trayWaiting` | window | 只更新托盘上的等待数 |
+| `aiNotice` | window | 只接受每个面板的「报告窗口」发来的；标题和正文截断；客户端锁定时卡片只说「有事等你」，不带任何可批准的内容 |
+| `aiDecided` | window | 只接受发出这条通知的窗口的回答 |
+| `cardApprove` / `cardReject` | card | 只对 L1/L2 且允许在卡片上决定的通知有效；实际批准由发出通知的面板页面以已登录用户身份调用审批接口完成，和收件箱一样；L3 在卡片、页面和服务器三处都拒绝，只能去主窗口确认两次 |
+| `quickContinue` | window | 只有小窗（`q` 加数字）能发，只带会话 ID（字母、数字、`_`、`-`，最长 80）；只交给同一面板的主窗口，不会交给其他面板、独立窗口或迷你监控 |
+| `window`（摆现场，CA3） | window | 只打开面板内路径：不能有 `//`、反斜杠、`..`、空白，不能是 `/login`、`/logout`、`/setup`；一次最多 4 个；端口转发仍走 `forwardToggle` 的每次确认；从不提交表单、不往终端输入 |
+
+**多面板隔离（CA9）：**
+
+- 每个面板有自己的网关端口，也就是自己的源，所以页面存储（含 Agent 离线副本）、Cookie、会话彼此分开。
+- 客户端工具的结果、卡片上的决定、小窗的交接都只回到同一面板的窗口（见上表）。
+- 从文件管理器拖出的文件带上来源面板；拖到另一个面板的 Agent 或本机文件栏会被拒绝。终端选中的文字按普通文本处理，和复制粘贴一样。
+- 离线副本（CA8）只有最近 8 个会话的文字，按用户分开，退出登录即清除，只读。
+
 ## 4. 剩余风险（接受）
 
 - **已授权后的滥用**：面板一旦获得 shell、files、launch 或 lab 的记忆授权，之后注入的脚本也能用。缓解办法：
@@ -82,6 +115,7 @@
   - 本机终端、虚拟机实验室的操作都写本机日志。
 - **bounded 级的骚扰**：脚本可以发 `removePanel` 删掉保存的面板、改面板名称或图标，或者发起下载，但下载要么弹原生「另存为」，要么只能写进已授权的文件夹（这一步本身受 files 确认约束）。这些都可以恢复，也不会让本机执行任何东西。
 - **跨面板消息**：`certTrust`、`addressUse`、`panelEdit` 可以带其他面板的 ID。`certTrust` 只接受对方真实出示的证书；`addressUse` 只能切到用户已经添加过的地址；`addressAdd` 每次都要原生确认。
+- **AI 请求的本机工具**：被注入的提示词可能让 AI 请求读剪贴板或截图。缓解办法：每次都原生确认并显示参数，不记住；结果作为数据标注给模型，不当指令；只回到发起请求的面板。
 - **原生确认的社会工程**：用户可能看都不看就点「是」。所以确认框写明了来源面板和具体参数，默认选「否」，每次型的能力每次都问。
 
 ## 5. 验证
@@ -93,4 +127,8 @@
   - 拒绝后静默，未知能力被拒绝；
   - 模拟注入脚本：拒绝时端口转发、代理、放宽锁定、添加地址都不生效，未知消息被丢弃；收紧锁定不询问；
   - 网关：没有确认时本机终端、虚拟机实验室返回 403；没有确认钩子时也拒绝。
+  - 本文的消息清单与代码分级一致（`TestThreatModelListsTheCodeTiers`）。
+- **客户端工具**（`desktop/agent_tools_test.go`）：每个工具都测了拒绝、超时、客户端离线和越面板四种情况；没有面板令牌的注入请求被丢弃。
+- **通知卡片与小窗**（`ai_notice_test.go`、`quick_ask_test.go`）：L3 不能在卡片上批准，回答只认发出通知的窗口；小窗只交给同一面板的主窗口。
+- **前端**：拖放来源检查（`agent-collab.test.ts`）、离线副本的上限和按用户隔离（`ai-offline-cache.test.ts`）。
 - **未测**：在真实客户端里的原生确认框（外观、置顶、挂在哪个窗口）、撤销入口，以及每种能力在真实页面上的首次使用流程，等用户统一实测。

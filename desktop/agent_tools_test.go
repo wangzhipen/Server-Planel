@@ -253,3 +253,74 @@ func TestSnipBitmapsDecode(t *testing.T) {
 		t.Fatalf("encoded %q %v", encoded[:min(len(encoded), 30)], err)
 	}
 }
+
+// Every client tool, four ways (plan CA10): refused runs nothing, a tool that
+// hangs answers "timeout", a window with no panel (the client offline) answers
+// "unavailable" without asking, and the answer goes only to the panel that
+// asked, whose name the question carries.
+func TestEveryClientToolRefusalTimeoutOfflineAndPanel(t *testing.T) {
+	argsFor := map[string]map[string]any{
+		"local_net_check":      {"target": "web01.example.com", "ports": []any{443.0}},
+		"local_screenshot":     nil,
+		"local_file_attach":    nil,
+		"local_clipboard_read": nil,
+	}
+	tools := []string{}
+	for tool := range clientToolRunners {
+		tools = append(tools, tool)
+	}
+	if len(tools) != len(argsFor) {
+		t.Fatalf("client tools %v; this test covers %d", tools, len(argsFor))
+	}
+	for _, tool := range tools {
+		args, covered := argsFor[tool]
+		if !covered {
+			t.Fatalf("%s has no case here", tool)
+		}
+		t.Run(tool, func(t *testing.T) {
+			hang := false
+			ran := 0
+			fake := func(ctx context.Context, _ *Window, _ map[string]any) (string, string, error) {
+				ran++
+				if hang {
+					<-ctx.Done()
+					return "", "", ctx.Err()
+				}
+				return "done", "", nil
+			}
+			// Refused.
+			f := clientToolHarness(t, false)
+			clientToolRunners = map[string]func(context.Context, *Window, map[string]any) (string, string, error){tool: fake}
+			if result := f.run(t, clientWindow(f.app, "p1"), tool, args); result["error"] != "refused" || ran != 0 {
+				t.Fatalf("refused: %v, ran %d", result, ran)
+			}
+			// Timeout.
+			f = clientToolHarness(t, true)
+			clientToolRunners = map[string]func(context.Context, *Window, map[string]any) (string, string, error){tool: fake}
+			clientToolTimeout, hang = 50*time.Millisecond, true
+			if result := f.run(t, clientWindow(f.app, "p1"), tool, args); result["error"] != "timeout" {
+				t.Fatalf("timeout: %v", result)
+			}
+			hang, ran = false, 0
+			// The client offline: no panel behind the window.
+			if result := f.run(t, &Window{app: f.app}, tool, args); result["error"] != "unavailable" || ran != 0 {
+				t.Fatalf("offline: %v, ran %d", result, ran)
+			}
+			// Across panels.
+			bodies := []string{}
+			askConsent = func(_ uintptr, body, _ string) bool { bodies = append(bodies, body); return true }
+			staging, prod := clientWindow(f.app, "p2"), clientWindow(f.app, "p1")
+			f.app.order = []*Window{prod, staging}
+			before := len(f.windows)
+			if result := f.run(t, staging, tool, args); result["ok"] != true {
+				t.Fatalf("allowed: %v", result)
+			}
+			if f.windows[before] != staging || len(f.windows) != before+1 {
+				t.Fatal("the answer went to another panel's window")
+			}
+			if len(bodies) != 1 || !strings.Contains(bodies[0], "Staging") {
+				t.Fatalf("question %q does not name the asking panel", bodies)
+			}
+		})
+	}
+}

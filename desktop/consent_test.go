@@ -219,3 +219,54 @@ func TestLockRelaxed(t *testing.T) {
 		}
 	}
 }
+
+// The threat model's message list is the code's (plan CA10): every bridge
+// message under its tier, and every message the notification card takes.
+func TestThreatModelListsTheCodeTiers(t *testing.T) {
+	raw, err := os.ReadFile("../docs/desktop-threat-model.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := string(raw)
+	start := strings.Index(doc, "### 消息清单")
+	if start < 0 {
+		t.Fatal("docs/desktop-threat-model.md has no message list")
+	}
+	section := doc[start:]
+	section = section[:strings.Index(section, "\n### ")+1]
+	documented := map[string][]string{}
+	for _, row := range regexp.MustCompile(`(?m)^\| (window|bounded|sensitive|card) \| (.+) \|$`).FindAllStringSubmatch(section, -1) {
+		for _, name := range regexp.MustCompile("`([A-Za-z]+)`").FindAllStringSubmatch(row[2], -1) {
+			documented[row[1]] = append(documented[row[1]], name[1])
+		}
+	}
+	code := map[string][]string{}
+	for name, tier := range bridgeTiers {
+		code[tier] = append(code[tier], name)
+	}
+	source, err := os.ReadFile("card.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(source)
+	body = body[strings.Index(body, "case \"cardSize\":")-200 : strings.Index(body, "\nfunc cardProc")]
+	seen := map[string]bool{}
+	for _, match := range regexp.MustCompile(`(?m)^\tcase ((?:"[A-Za-z]+"(?:, )?)+):`).FindAllStringSubmatch(body, -1) {
+		for _, name := range regexp.MustCompile(`"([A-Za-z]+)"`).FindAllStringSubmatch(match[1], -1) {
+			if !seen[name[1]] {
+				seen[name[1]] = true
+				code["card"] = append(code["card"], name[1])
+			}
+		}
+	}
+	if len(code["card"]) < 7 {
+		t.Fatalf("read only %v from the card's handler", code["card"])
+	}
+	for _, tier := range []string{"window", "bounded", "sensitive", "card"} {
+		sort.Strings(documented[tier])
+		sort.Strings(code[tier])
+		if got, want := strings.Join(documented[tier], " "), strings.Join(code[tier], " "); got != want {
+			t.Errorf("%s messages in the threat model:\n  %s\nin the code:\n  %s", tier, got, want)
+		}
+	}
+}
