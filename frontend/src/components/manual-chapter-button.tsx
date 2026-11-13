@@ -5,7 +5,7 @@ import { BookOpen, Loader2 } from "lucide-react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Button } from "@/components/ui/button";
 import { Drawer, DrawerContent } from "@/components/ui/drawer";
-import { loadChapter } from "@/components/help-drawer";
+import { loadChapter } from "@/components/help-drawer-panel";
 import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
 
