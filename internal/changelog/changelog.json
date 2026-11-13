@@ -1,5 +1,12 @@
 [
   {
+    "release": 378,
+    "date": "2026-11-13",
+    "items": [
+      {"area":"panel","zh":"AI 助手选中一个密钥失效的模型服务时，页面不再在登录页和助手之间反复跳动；改为显示该服务的认证错误","en":"The AI assistant no longer jumps back and forth between the sign-in page and itself when the selected model's provider rejects its key; it shows the provider's authentication error instead"}
+    ]
+  },
+  {
     "release": 377,
     "date": "2026-11-13",
     "items": [
