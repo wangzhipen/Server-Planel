@@ -14,6 +14,7 @@ import (
 
 	core "github.com/dapenginfo/server-panel-v4/internal/ai"
 	"github.com/dapenginfo/server-panel-v4/internal/aiauto"
+	"github.com/dapenginfo/server-panel-v4/internal/aieval"
 	"github.com/dapenginfo/server-panel-v4/internal/aiops"
 	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
@@ -40,6 +41,8 @@ type AIExtraHandler struct {
 	Audit         *audit.Service
 	// Hosts answers whether the user may reach a host (AI access per host).
 	Hosts aiservice.HostAccess
+	// Evals runs model evaluations (plan A8).
+	Evals *aieval.Runner
 }
 
 func RegisterAIExtraRoutes(group *gin.RouterGroup, h *AIExtraHandler) {
@@ -82,6 +85,9 @@ func RegisterAIExtraRoutes(group *gin.RouterGroup, h *AIExtraHandler) {
 	group.GET(generated.GinPath("ai.trace.detail"), h.TraceDetail)
 	group.PUT(generated.GinPath("ai.models.update"), h.SaveModels)
 	group.POST(generated.GinPath("ai.conversation.case"), h.Case)
+	group.GET(generated.GinPath("ai.evals"), h.ListEvals)
+	group.POST(generated.GinPath("ai.eval.start"), h.StartEval)
+	group.GET(generated.GinPath("ai.eval.detail"), h.Eval)
 	group.GET(generated.GinPath("mcp.tokens"), h.Tokens)
 	group.POST(generated.GinPath("mcp.token.create"), h.CreateToken)
 	group.DELETE(generated.GinPath("mcp.token.delete"), h.DeleteToken)

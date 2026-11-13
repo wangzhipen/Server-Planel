@@ -19,6 +19,7 @@ const zh = {
     draft: "草稿",
     case: "案例",
     probe: "能力检测",
+    eval: "模型评测",
   },
   chip: {
     title: "本对话累计消耗的 token，点开按模型查看",
@@ -48,6 +49,7 @@ const en = {
     draft: "Draft",
     case: "Case",
     probe: "Capability check",
+    eval: "Model evaluation",
   },
   chip: {
     title: "Tokens used by this conversation; open to see them by model",

@@ -76,6 +76,22 @@ routes:
     path: /api/v8/ai/conversations/{conversationId}/usage
     response: V8AIConversationUsage
     permission: authenticated
+  - name: ai.evals
+    method: GET
+    path: /api/v8/ai/evals
+    response: V8AIEvalList
+    permission: admin
+  - name: ai.eval.start
+    method: POST
+    path: /api/v8/ai/evals
+    request: V8AIEvalStart
+    response: V8AIEvalResult
+    permission: admin
+  - name: ai.eval.detail
+    method: GET
+    path: /api/v8/ai/evals/{evalId}
+    response: V8AIEvalResult
+    permission: admin
   - name: ai.conversation.rate
     method: POST
     path: /api/v8/ai/conversations/{conversationId}/ratings
@@ -597,6 +613,19 @@ schema:
     fields:
       success: boolean
       usage: object[]
+  V8AIEvalList:
+    fields:
+      success: boolean
+      runs: object[]
+      tasks: integer
+  V8AIEvalStart:
+    fields:
+      providerId: string?
+      model: string?
+  V8AIEvalResult:
+    fields:
+      success: boolean
+      run: object
   V8AIRateAnswer:
     fields:
       messageId: string?

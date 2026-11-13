@@ -40,7 +40,7 @@ func jobArg(arguments map[string]any) (string, error) {
 }
 
 func (d *Deps) jobTools(admin bool) []ai.LocalTool {
-	if d.Exec == nil {
+	if !d.definitions && (d.Exec == nil) {
 		return nil
 	}
 	start := ai.LocalTool{

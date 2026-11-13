@@ -128,7 +128,7 @@ func hostOpSummary(arguments map[string]any) string {
 }
 
 func (d *Deps) hostOpTools(admin bool) []ai.LocalTool {
-	if d.Operations == nil {
+	if !d.definitions && (d.Operations == nil) {
 		return nil
 	}
 	tools := []ai.LocalTool{{

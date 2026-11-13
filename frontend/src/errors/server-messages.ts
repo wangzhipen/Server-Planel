@@ -272,6 +272,8 @@ export const SERVER_MESSAGES: Array<[string, string]> = [
   ["15 分钟内监控组件没有就绪：%s", "The monitoring components were not ready within 15 minutes: $1"],
   ["K3s 安装脚本失败：\n%s", "The K3s install script failed:\n$1"],
   ["MCP 服务器参数无效", "Invalid MCP server settings"],
+  ["已有一次评测在进行，请等它结束", "An evaluation is already running; wait for it to finish"],
+  ["评测参数无效", "Invalid evaluation settings"],
   ["MCP 服务器地址或名称无效", "Invalid MCP server address or name"],
   ["下载的 K3s 无法在这台主机上运行", "The downloaded K3s does not run on this host"],
   ["下载的 K3s 校验和不匹配，已放弃（可能是网络问题，重试即可）", "The downloaded K3s checksum did not match and it was discarded (likely a network problem; try again)"],

@@ -103,7 +103,7 @@ func (d *Deps) fileHost(call ai.LocalCall) (string, bool, error) {
 }
 
 func (d *Deps) fileTools(admin bool) []ai.LocalTool {
-	if d.Exec == nil {
+	if !d.definitions && (d.Exec == nil) {
 		return nil
 	}
 	tools := []ai.LocalTool{{

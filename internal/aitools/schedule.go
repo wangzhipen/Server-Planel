@@ -36,7 +36,7 @@ func ScheduleText(task aiauto.Task) string {
 }
 
 func (d *Deps) scheduleTools(admin bool) []ai.LocalTool {
-	if d.Scheduled == nil || !admin {
+	if !admin || (d.Scheduled == nil && !d.definitions) {
 		return nil
 	}
 	tools := []ai.LocalTool{{

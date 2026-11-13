@@ -67,6 +67,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/logcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/marketrun"
 	"github.com/dapenginfo/server-panel-v4/internal/mcp"
+	"github.com/dapenginfo/server-panel-v4/internal/aieval"
 	"github.com/dapenginfo/server-panel-v4/internal/mcpserver"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	"github.com/dapenginfo/server-panel-v4/internal/notification"
@@ -158,6 +159,8 @@ type Services struct {
 	DesktopAccounts *desktopaccounts.Service
 	AIAutomation    *aiauto.Service
 	MCPClient       *mcpserver.Client
+	// AIEvals runs model evaluations (plan A8).
+	AIEvals *aieval.Runner
 	MCPServer       *mcpserver.Server
 	Alerts          *alerts.Service
 	// AlertHub is the one path every alert takes to the channels and the AI.

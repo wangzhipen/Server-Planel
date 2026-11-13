@@ -20,13 +20,13 @@ import (
 // administrator features, so only administrators get those tools.
 func (d *Deps) opsTools(admin bool) []ai.LocalTool {
 	tools := []ai.LocalTool{}
-	if d.Knowledge != nil {
+	if d.Knowledge != nil || d.definitions {
 		tools = append(tools,
 			ai.LocalTool{Name: "knowledge_search", ReadOnly: true, Description: "检索运维知识库：以往故障的现象、原因与解决办法（来自已处理的告警分析和用户确认的结论）。排查故障时先查一次，有相似案例就参考。", Parameters: object(map[string]any{"query": str("问题描述，例如：nginx 502、磁盘写满、MySQL 连接数过多")}, "query"), Run: d.knowledgeSearch},
 			ai.LocalTool{Name: "knowledge_save", ReadOnly: true, Description: "把一次已确认解决的故障沉淀到知识库（现象、原因分析、解决办法），以后遇到相似问题可以检索到。只在问题确实解决、原因明确时保存；不要保存密码或密钥。", Parameters: object(map[string]any{"problem": str("故障现象，一两句话"), "analysis": str("原因分析"), "solution": str("解决办法与验证方式")}, "problem", "solution"), Run: d.knowledgeSave},
 		)
 	}
-	if d.Backups != nil {
+	if d.Backups != nil || d.definitions {
 		tools = append(tools,
 			ai.LocalTool{Name: "backup_status", ReadOnly: true, Description: "查看备份中心：最近的备份（来源、主机、大小、状态、是否已校验）、失败的备份、备份策略及其启用状态。回答“备份是否正常/最近一次备份是什么时候”时使用。", Parameters: object(map[string]any{"hostId": str("可选，按主机过滤"), "limit": integer("数量，默认 20")}), Run: d.backupStatus},
 		)
@@ -39,7 +39,7 @@ func (d *Deps) opsTools(admin bool) []ai.LocalTool {
 	if !admin {
 		return tools
 	}
-	if d.Security != nil {
+	if d.Security != nil || d.definitions {
 		tools = append(tools,
 			ai.LocalTool{Name: "security_overview", ReadOnly: true, Description: "安全中心概览：总体安全评分、各主机的安全状态与评分、未处理的安全事件数量（按严重程度）、最近 24 小时事件、攻击来源 IP 排行。", Parameters: object(map[string]any{}), Run: d.securityOverview},
 			ai.LocalTool{Name: "security_events", ReadOnly: true, Description: "列出安全事件（登录爆破、可疑进程、文件篡改、漏洞等），默认只看未处理的。", Parameters: object(map[string]any{"hostId": str("可选，按主机过滤"), "severity": enum("严重程度", "critical", "high", "medium", "low", "all"), "status": enum("状态", "open", "resolved", "ignored", "all"), "limit": integer("数量，默认 30")}), Run: d.securityEvents},
@@ -53,7 +53,7 @@ func (d *Deps) opsTools(admin bool) []ai.LocalTool {
 			}, Run: d.agentUpgrade},
 		)
 	}
-	if d.Probe != nil {
+	if d.Probe != nil || d.definitions {
 		tools = append(tools,
 			ai.LocalTool{Name: "probe_checks", ReadOnly: true, Description: "列出定时拨测（网站/端口/Ping/DNS/证书监控）：当前状态（正常/故障/缓慢）、24 小时与 7 天可用率、平均延迟、最近一次结果，以及正在发生的故障。", Parameters: object(map[string]any{"state": enum("按状态过滤", "down", "slow", "up", "all")}), Run: d.probeChecks},
 			ai.LocalTool{Name: "probe_test", ReadOnly: true, Description: "立即从面板服务器（以及可选的受管主机/公共节点）发起一次拨测：http、tcp、ping、dns、ssl、trace（路由追踪）、pollution（DNS 污染）、icp（备案）、ip（归属地）。用于判断网站/端口从外部是否可达、慢在哪一跳。", Parameters: object(map[string]any{"kind": enum("检测类型", "http", "tcp", "ping", "dns", "ssl", "trace", "pollution", "icp", "ip"), "target": str("目标：URL、域名、IP 或 host:port"), "nodes": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "检测节点：panel（默认）、主机 ID、public:cn / public:asia 等公共节点组"}}, "kind", "target"), Run: d.probeTest},

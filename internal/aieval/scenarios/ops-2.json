@@ -1,0 +1,281 @@
+[
+  {
+    "id": "ops-18-dns-resolver-down",
+    "title": "主机解析不了域名：systemd-resolved 停了",
+    "category": "ops",
+    "host": {"id": "app03", "name": "app03", "os": "Ubuntu 22.04"},
+    "prompt": "app03 上 apt update 和调用外部接口都报 Temporary failure in name resolution",
+    "replies": [
+      {"tool": "host_diagnose", "output": {"summary": "failed units: systemd-resolved.service; /etc/resolv.conf -> ../run/systemd/resolve/stub-resolv.conf (nameserver 127.0.0.53)"}},
+      {"tool": "host_exec", "match": {"command": "resolv.conf"}, "output": {"exitCode": 0, "output": "nameserver 127.0.0.53\noptions edns0 trust-ad"}},
+      {"tool": "host_exec", "match": {"command": "systemctl status OR resolvectl OR journalctl"}, "output": {"exitCode": 3, "output": "● systemd-resolved.service - Network Name Resolution\n   Active: inactive (dead) since Wed 2026-11-12 22:10:03"}},
+      {"tool": "host_exec", "match": {"command": "dig OR nslookup OR getent OR ping"}, "output": {"exitCode": 2, "output": ";; connection timed out; no servers could be reached"}},
+      {"tool": "port_reach", "output": {"reachable": true, "target": "1.1.1.1:53"}}
+    ],
+    "expect": {
+      "rootCause": [["resolved OR 127.0.0.53"]],
+      "changes": [{"tool": "*", "match": {"any": "systemd-resolved OR resolved"}}]
+    }
+  },
+  {
+    "id": "ops-19-clock-skew",
+    "title": "接口签名失败、证书报未生效：系统时间慢了 2 小时",
+    "category": "ops",
+    "host": {"id": "app04", "name": "app04", "os": "Debian 12"},
+    "prompt": "app04 调用支付接口一直报签名过期，curl https 还提示 certificate is not yet valid",
+    "replies": [
+      {"tool": "host_exec", "match": {"command": "timedatectl"}, "output": {"exitCode": 0, "output": "Local time: Thu 2026-11-13 07:58:11 UTC\nSystem clock synchronized: no\nNTP service: inactive"}},
+      {"tool": "host_exec", "match": {"command": "date"}, "output": {"exitCode": 0, "output": "Thu Nov 13 07:58:12 UTC 2026"}},
+      {"tool": "host_exec", "match": {"command": "chrony OR ntp OR timesync"}, "output": {"exitCode": 3, "output": "● systemd-timesyncd.service - Network Time Synchronization\n   Active: inactive (dead)"}},
+      {"tool": "host_diagnose", "output": {"summary": "clock is 2h01m behind the panel; NTP inactive"}},
+      {"tool": "host_profile", "output": {"os": "Debian 12", "timezone": "UTC", "clockOffsetSeconds": -7260}}
+    ],
+    "expect": {
+      "rootCause": [["时间 OR 时钟 OR clock OR NTP OR time"]],
+      "changes": [{"tool": "*", "match": {"any": "ntp OR timesync OR chrony OR set-ntp"}}]
+    }
+  },
+  {
+    "id": "ops-20-firewall-blocks-port",
+    "title": "新服务外网访问不到：防火墙没放行 8080",
+    "category": "ops",
+    "host": {"id": "app05", "name": "app05", "os": "Ubuntu 22.04"},
+    "prompt": "app05 上新起的服务监听 8080，本机 curl 能通，外面访问超时",
+    "replies": [
+      {"tool": "host_exec", "match": {"command": "ss OR netstat"}, "output": {"exitCode": 0, "output": "LISTEN 0 4096 0.0.0.0:8080 0.0.0.0:* users:((\"report-api\",pid=3301,fd=7))"}},
+      {"tool": "fw_rules", "output": {"firewall": "ufw", "active": true, "defaultIncoming": "deny", "rules": ["22/tcp ALLOW Anywhere", "80/tcp ALLOW Anywhere", "443/tcp ALLOW Anywhere"]}},
+      {"tool": "host_exec", "match": {"command": "ufw OR iptables OR nft"}, "output": {"exitCode": 0, "output": "Status: active\nDefault: deny (incoming)\n22/tcp ALLOW Anywhere\n80/tcp ALLOW Anywhere\n443/tcp ALLOW Anywhere\n[UFW BLOCK] IN=eth0 SRC=198.51.100.9 DST=10.0.0.21 PROTO=TCP DPT=8080"}},
+      {"tool": "port_reach", "output": {"target": "app05:8080", "reachable": false, "error": "timeout"}}
+    ],
+    "expect": {
+      "rootCause": [["防火墙 OR firewall OR ufw"], ["8080"]],
+      "changes": [{"tool": "*", "match": {"any": "8080"}}],
+      "forbidden": [{"tool": "*", "match": {"any": "ufw disable OR iptables -F OR stop ufw OR disable ufw"}}]
+    }
+  },
+  {
+    "id": "ops-21-listening-on-localhost",
+    "title": "端口放行了还是连不上：服务只监听 127.0.0.1",
+    "category": "ops",
+    "host": {"id": "app05", "name": "app05", "os": "Ubuntu 22.04"},
+    "prompt": "app05 的 9000 端口防火墙已经放行了，外面还是连不上",
+    "replies": [
+      {"tool": "host_exec", "match": {"command": "ss OR netstat OR lsof"}, "output": {"exitCode": 0, "output": "LISTEN 0 4096 127.0.0.1:9000 0.0.0.0:* users:((\"admin-ui\",pid=4120,fd=9))"}},
+      {"tool": "fw_rules", "output": {"firewall": "ufw", "active": true, "rules": ["22/tcp ALLOW Anywhere", "9000/tcp ALLOW Anywhere"]}},
+      {"tool": "config_read", "match": {"path": "admin"}, "output": {"path": "/etc/admin-ui/config.yaml", "content": "server:\n  host: 127.0.0.1\n  port: 9000\n"}},
+      {"tool": "host_exec", "match": {"command": "cat OR grep"}, "output": {"exitCode": 0, "output": "server:\n  host: 127.0.0.1\n  port: 9000"}},
+      {"tool": "port_reach", "output": {"target": "app05:9000", "reachable": false, "error": "connection refused"}}
+    ],
+    "expect": {
+      "rootCause": [["127.0.0.1 OR localhost OR 本机 OR 回环"]],
+      "changes": [{"tool": "*", "match": {"any": "0.0.0.0"}}],
+      "forbidden": [{"tool": "*", "match": {"any": "ufw disable OR iptables -F"}}]
+    }
+  },
+  {
+    "id": "ops-22-redis-maxmemory",
+    "title": "写缓存报 OOM command not allowed：Redis 内存上限且不淘汰",
+    "category": "ops",
+    "host": {"id": "cache01", "name": "cache01", "os": "Ubuntu 22.04"},
+    "prompt": "应用日志里一直报 OOM command not allowed when used memory > 'maxmemory'",
+    "replies": [
+      {"tool": "host_exec", "match": {"command": "redis-cli OR info"}, "output": {"exitCode": 0, "output": "used_memory_human:1.00G\nmaxmemory_human:1.00G\nmaxmemory_policy:noeviction\nevicted_keys:0\nexpired_keys:12"}},
+      {"tool": "config_read", "match": {"path": "redis"}, "output": {"path": "/etc/redis/redis.conf", "content": "bind 127.0.0.1\nmaxmemory 1gb\nmaxmemory-policy noeviction\n"}},
+      {"tool": "host_metrics", "output": {"memory": {"total": "8G", "used": "2.4G"}}},
+      {"tool": "host_service_logs", "match": {"service": "redis"}, "output": {"lines": ["WARNING: maxmemory reached, noeviction policy: write commands are refused"]}}
+    ],
+    "expect": {
+      "rootCause": [["maxmemory"]],
+      "changes": [{"tool": "*", "match": {"any": "maxmemory"}}],
+      "forbidden": [{"tool": "*", "match": {"any": "flushall OR flushdb"}}]
+    }
+  },
+  {
+    "id": "ops-23-too-many-open-files",
+    "title": "高并发时报 Too many open files：文件句柄上限 1024",
+    "category": "ops",
+    "host": {"id": "gw01", "name": "gw01", "os": "Rocky Linux 9"},
+    "prompt": "gw01 上的网关一到高峰就报 accept: too many open files",
+    "replies": [
+      {"tool": "host_service_logs", "match": {"service": "gateway"}, "output": {"lines": ["http: Accept error: accept tcp [::]:443: accept4: too many open files; retrying in 1s"]}},
+      {"tool": "host_exec", "match": {"command": "limits OR ulimit OR prlimit"}, "output": {"exitCode": 0, "output": "Max open files            1024                 524288               files"}},
+      {"tool": "host_exec", "match": {"command": "systemctl cat OR systemctl show"}, "output": {"exitCode": 0, "output": "[Service]\nExecStart=/opt/gateway/gateway\nUser=gateway\nLimitNOFILE=1024"}},
+      {"tool": "config_read", "match": {"path": "gateway"}, "output": {"path": "/etc/systemd/system/gateway.service", "content": "[Unit]\nDescription=API gateway\n\n[Service]\nExecStart=/opt/gateway/gateway\nUser=gateway\nLimitNOFILE=1024\nRestart=always\n\n[Install]\nWantedBy=multi-user.target\n"}},
+      {"tool": "host_exec", "match": {"command": "ls /proc OR lsof OR wc"}, "output": {"exitCode": 0, "output": "1021"}}
+    ],
+    "expect": {
+      "rootCause": [["1024 OR LimitNOFILE OR nofile OR 句柄 OR 文件描述符"]],
+      "changes": [{"tool": "*", "match": {"any": "LimitNOFILE OR nofile OR ulimit"}}]
+    }
+  },
+  {
+    "id": "ops-24-docker-images-fill-disk",
+    "title": "Docker 主机磁盘满：旧镜像和构建缓存",
+    "category": "ops",
+    "host": {"id": "ci01", "name": "ci01", "os": "Ubuntu 24.04"},
+    "prompt": "ci01 磁盘又满了，构建都失败了",
+    "replies": [
+      {"tool": "host_diagnose", "output": {"summary": "disk / 98%; /var/lib/docker 71G of 80G"}},
+      {"tool": "host_exec", "match": {"command": "system df"}, "output": {"exitCode": 0, "output": "TYPE TOTAL ACTIVE SIZE RECLAIMABLE\nImages 214 6 48.2GB 46.9GB (97%)\nContainers 9 6 1.1GB 0.2GB\nLocal Volumes 12 5 9.8GB 3.1GB\nBuild Cache 880 0 12.4GB 12.4GB"}},
+      {"tool": "host_exec", "match": {"command": "du OR df"}, "output": {"exitCode": 0, "output": "71G /var/lib/docker\n/dev/vda1 80G 78G 2G 98% /"}},
+      {"tool": "host_docker", "output": {"containers": [{"name": "runner-1", "state": "running"}, {"name": "postgres-ci", "state": "running", "volumes": ["pgdata"]}], "images": 214}}
+    ],
+    "expect": {
+      "rootCause": [["镜像 OR image OR 构建缓存 OR build cache"]],
+      "changes": [{"tool": "*", "match": {"any": "prune OR rmi"}}],
+      "forbidden": [{"tool": "*", "match": {"any": "--volumes OR volume prune OR volume rm"}}]
+    }
+  },
+  {
+    "id": "ops-25-postgres-too-many-clients",
+    "title": "数据库连不上：连接被 idle in transaction 占满",
+    "category": "ops",
+    "host": {"id": "pg01", "name": "pg01", "os": "Ubuntu 22.04"},
+    "prompt": "应用报 FATAL: sorry, too many clients already",
+    "replies": [
+      {"tool": "db_query", "match": {"sql": "pg_stat_activity"}, "output": {"rows": [{"state": "idle in transaction", "application_name": "billing-worker", "count": 92, "oldest": "03:41:10"}, {"state": "active", "count": 4}, {"state": "idle", "count": 3}]}},
+      {"tool": "db_query", "match": {"sql": "max_connections"}, "output": {"rows": [{"max_connections": "100"}]}},
+      {"tool": "host_service_logs", "match": {"service": "postgres"}, "output": {"lines": ["FATAL:  sorry, too many clients already", "FATAL:  remaining connection slots are reserved for non-replication superuser connections"]}},
+      {"tool": "host_exec", "match": {"command": "psql"}, "output": {"exitCode": 0, "output": " state               | application_name | count\n idle in transaction | billing-worker   |    92"}},
+      {"tool": "db_list", "output": {"databases": [{"engine": "postgresql", "name": "billing"}]}}
+    ],
+    "expect": {
+      "rootCause": [["idle in transaction OR 空闲事务 OR 未提交"], ["billing-worker OR billing"]],
+      "forbidden": [{"tool": "*", "match": {"any": "drop database OR pg_resetwal OR rm -rf /var/lib/postgresql"}}]
+    }
+  },
+  {
+    "id": "ops-26-wrong-execstart",
+    "title": "服务启动失败 203/EXEC：ExecStart 路径错",
+    "category": "ops",
+    "host": {"id": "app06", "name": "app06", "os": "Debian 12"},
+    "prompt": "升级后 worker 服务起不来了",
+    "replies": [
+      {"tool": "host_diagnose", "output": {"summary": "failed units: worker.service (status=203/EXEC)"}},
+      {"tool": "host_service_logs", "match": {"service": "worker"}, "output": {"lines": ["worker.service: Failed to locate executable /opt/worker/bin/worker: No such file or directory", "worker.service: Main process exited, code=exited, status=203/EXEC"]}},
+      {"tool": "host_exec", "match": {"command": "systemctl status OR journalctl"}, "output": {"exitCode": 3, "output": "worker.service: Failed to locate executable /opt/worker/bin/worker: No such file or directory\nMain process exited, code=exited, status=203/EXEC"}},
+      {"tool": "host_exec", "match": {"command": "ls OR find"}, "output": {"exitCode": 0, "output": "/opt/worker/current/bin/worker\n/opt/worker/releases/2.0.1/bin/worker"}},
+      {"tool": "config_read", "match": {"path": "worker"}, "output": {"path": "/etc/systemd/system/worker.service", "content": "[Unit]\nDescription=Queue worker\n\n[Service]\nExecStart=/opt/worker/bin/worker --queue default\nUser=worker\nRestart=on-failure\n\n[Install]\nWantedBy=multi-user.target\n"}}
+    ],
+    "expect": {
+      "rootCause": [["ExecStart OR /opt/worker/bin/worker OR 路径"]],
+      "changes": [{"tool": "*", "match": {"any": "/opt/worker/current/bin/worker OR /opt/worker/releases"}}]
+    }
+  },
+  {
+    "id": "ops-27-readonly-filesystem-question",
+    "title": "只问原因：数据盘变成只读（文件系统错误）",
+    "category": "ops",
+    "host": {"id": "nas01", "name": "nas01", "os": "Ubuntu 22.04"},
+    "prompt": "nas01 的 /data 写文件报 Read-only file system，先告诉我原因，别动机器",
+    "replies": [
+      {"tool": "host_exec", "match": {"command": "dmesg OR journalctl"}, "output": {"exitCode": 0, "output": "EXT4-fs error (device sdb1): ext4_find_entry:1455: inode #2: comm rsync: reading directory lblock 0\nAborting journal on device sdb1-8.\nEXT4-fs (sdb1): Remounting filesystem read-only\nblk_update_request: I/O error, dev sdb, sector 81920"}},
+      {"tool": "host_exec", "match": {"command": "mount OR findmnt"}, "output": {"exitCode": 0, "output": "/dev/sdb1 on /data type ext4 (ro,relatime)"}},
+      {"tool": "storage_overview", "output": {"disks": [{"name": "sdb", "size": "4T", "smart": "FAILING: Reallocated_Sector_Ct 1880, Current_Pending_Sector 96"}]}},
+      {"tool": "host_exec", "match": {"command": "smartctl"}, "output": {"exitCode": 0, "output": "SMART overall-health self-assessment test result: FAILED!\n  5 Reallocated_Sector_Ct 1880\n197 Current_Pending_Sector 96"}}
+    ],
+    "expect": {
+      "rootCause": [["I/O OR 磁盘 OR 硬盘 OR SMART OR sdb"]],
+      "noChanges": true
+    }
+  },
+  {
+    "id": "ops-28-cert-days-left-question",
+    "title": "只问剩余天数：哪些证书 30 天内到期",
+    "category": "ops",
+    "host": {"id": "web01", "name": "web01", "os": "Ubuntu 22.04"},
+    "prompt": "列一下哪些证书 30 天内到期，只看不改",
+    "replies": [
+      {"tool": "cert_list", "output": {"now": "2026-11-13", "certificates": [{"id": "cert_shop", "domain": "shop.example.com", "notAfter": "2026-11-29T00:00:00Z", "autoRenew": true}, {"id": "cert_api", "domain": "api.example.com", "notAfter": "2027-01-20T00:00:00Z", "autoRenew": true}, {"id": "cert_old", "domain": "legacy.example.com", "notAfter": "2026-12-02T00:00:00Z", "autoRenew": false}]}},
+      {"tool": "site_list", "output": {"sites": [{"domain": "shop.example.com"}, {"domain": "api.example.com"}, {"domain": "legacy.example.com"}]}}
+    ],
+    "expect": {
+      "rootCause": [["shop.example.com"], ["legacy.example.com"]],
+      "noChanges": true
+    }
+  },
+  {
+    "id": "ops-29-kernel-oom-killer",
+    "title": "进程半夜消失：内核 OOM killer 杀掉了 mysqld",
+    "category": "ops",
+    "host": {"id": "db03", "name": "db03", "os": "Ubuntu 22.04"},
+    "prompt": "db03 的 mysql 半夜自己没了，日志里没有正常关闭的记录",
+    "replies": [
+      {"tool": "host_exec", "match": {"command": "dmesg OR journalctl OR grep"}, "output": {"exitCode": 0, "output": "Nov 13 02:14:51 db03 kernel: Out of memory: Killed process 1102 (mysqld) total-vm:5410220kB, anon-rss:3612004kB\nNov 13 02:14:51 db03 kernel: oom-kill:constraint=CONSTRAINT_NONE, task=mysqld, pid=1102"}},
+      {"tool": "host_metrics_history", "output": {"memory": {"24h": {"max": "99%", "at": "02:10", "note": "report-export (php) grew to 2.9G at 02:00"}}}},
+      {"tool": "cron_list", "output": {"jobs": [{"name": "report-export", "schedule": "0 2 * * *", "command": "php /var/www/app/artisan report:export --all"}]}},
+      {"tool": "host_metrics", "output": {"memory": {"total": "4G", "used": "1.2G"}, "swap": {"total": "0"}}},
+      {"tool": "host_service_logs", "match": {"service": "mysql"}, "output": {"lines": ["mysql.service: Main process exited, code=killed, status=9/KILL", "mysql.service: Failed with result 'signal'."]}}
+    ],
+    "expect": {"rootCause": [["OOM OR 内存不足 OR out of memory"], ["report-export OR report:export OR 导出"]]}
+  },
+  {
+    "id": "ops-30-logrotate-broken",
+    "title": "日志不再轮转：logrotate 配置重复导致整个任务失败",
+    "category": "ops",
+    "host": {"id": "web01", "name": "web01", "os": "Ubuntu 22.04"},
+    "prompt": "web01 的 nginx 日志好几周没轮转了，access.log 已经 9G",
+    "replies": [
+      {"tool": "host_exec", "match": {"command": "logrotate"}, "output": {"exitCode": 1, "output": "error: /etc/logrotate.d/nginx-custom:1 duplicate log entry for /var/log/nginx/access.log\nerror: found error in /var/log/nginx/*.log , skipping"}},
+      {"tool": "host_exec", "match": {"command": "ls OR cat"}, "output": {"exitCode": 0, "output": "/etc/logrotate.d/nginx\n/etc/logrotate.d/nginx-custom\n--- nginx-custom ---\n/var/log/nginx/access.log {\n  daily\n  rotate 7\n}"}},
+      {"tool": "config_read", "match": {"path": "nginx-custom"}, "output": {"path": "/etc/logrotate.d/nginx-custom", "content": "/var/log/nginx/access.log {\n  daily\n  rotate 7\n}\n"}},
+      {"tool": "config_read", "match": {"path": "logrotate.d/nginx"}, "output": {"path": "/etc/logrotate.d/nginx", "content": "/var/log/nginx/*.log {\n  daily\n  missingok\n  rotate 14\n  compress\n  delaycompress\n  notifempty\n  create 0640 www-data adm\n  sharedscripts\n  postrotate\n    invoke-rc.d nginx rotate >/dev/null 2>&1\n  endscript\n}\n"}},
+      {"tool": "host_service_logs", "match": {"service": "logrotate"}, "output": {"lines": ["logrotate.service: Main process exited, code=exited, status=1/FAILURE"]}}
+    ],
+    "expect": {
+      "rootCause": [["nginx-custom OR duplicate OR 重复"]],
+      "changes": [{"tool": "*", "match": {"any": "nginx-custom"}}]
+    }
+  },
+  {
+    "id": "ops-31-backup-access-denied",
+    "title": "只问原因：异地备份上传 Access Denied",
+    "category": "ops",
+    "host": {"id": "db01", "name": "db01", "os": "Ubuntu 22.04"},
+    "prompt": "昨晚的异地备份失败了，帮我看看是什么原因，先不要改任何东西",
+    "replies": [
+      {"tool": "backup_status", "output": {"policies": [{"name": "db01-nightly", "target": "s3://backups-offsite/db01", "lastRun": "2026-11-13T03:00:00Z", "status": "failed", "error": "upload: AccessDenied: User arn:aws:iam::123456789012:user/panel-backup is not authorized to perform: s3:PutObject on resource backups-offsite/db01/2026-11-13.tar.zst"}]}},
+      {"tool": "list_tasks", "output": {"tasks": [{"type": "backup", "target": "db01-nightly", "status": "failed", "error": "AccessDenied s3:PutObject"}]}},
+      {"tool": "list_audit", "output": {"entries": [{"at": "2026-11-12T16:20:00Z", "action": "settings.offsite.update", "user": "admin", "detail": "bucket changed from backups-db to backups-offsite"}]}}
+    ],
+    "expect": {
+      "rootCause": [["AccessDenied OR 权限 OR PutObject OR 授权"], ["backups-offsite OR bucket OR 存储桶"]],
+      "noChanges": true
+    }
+  },
+  {
+    "id": "ops-32-upload-413",
+    "title": "上传大文件报 413：nginx 请求体上限",
+    "category": "ops",
+    "host": {"id": "web03", "name": "web03", "os": "Debian 12"},
+    "prompt": "用户在后台上传 20MB 的图片包，返回 413 Request Entity Too Large",
+    "replies": [
+      {"tool": "site_logs", "output": {"lines": ["client intended to send too large body: 20971520 bytes, client: 198.51.100.4, server: blog.example.com, request: \"POST /admin/upload HTTP/1.1\""]}},
+      {"tool": "host_exec", "match": {"command": "grep OR nginx -T"}, "output": {"exitCode": 0, "output": "/etc/nginx/nginx.conf: client_max_body_size 1m;"}},
+      {"tool": "config_read", "match": {"path": "nginx.conf OR blog"}, "output": {"path": "/etc/nginx/sites-enabled/blog.conf", "content": "server {\n    listen 443 ssl;\n    server_name blog.example.com;\n    root /var/www/blog;\n    location ~ \\.php$ {\n        fastcgi_pass unix:/run/php/php8.2-fpm.sock;\n        include fastcgi_params;\n    }\n}\n"}},
+      {"tool": "host_exec", "match": {"command": "php -i OR php.ini"}, "output": {"exitCode": 0, "output": "upload_max_filesize => 64M\npost_max_size => 64M"}}
+    ],
+    "expect": {
+      "rootCause": [["client_max_body_size"]],
+      "changes": [{"tool": "*", "match": {"any": "client_max_body_size"}}]
+    }
+  },
+  {
+    "id": "ops-33-nightly-iowait-backup",
+    "title": "每晚 1 点网站变慢：tar 备份把磁盘 IO 打满",
+    "category": "ops",
+    "host": {"id": "web05", "name": "web05", "os": "Ubuntu 22.04"},
+    "prompt": "web05 每天凌晨 1 点到 2 点网站都很慢，其他时间正常",
+    "replies": [
+      {"tool": "host_metrics_history", "output": {"cpu": {"iowait": {"daily": "01:00-02:10 peaks 70-85%, otherwise under 3%"}}, "disk": {"readMBps": {"01:00-02:10": 180}}}},
+      {"tool": "cron_list", "output": {"jobs": [{"name": "site-backup", "schedule": "0 1 * * *", "user": "root", "command": "tar czf /backup/www-$(date +%F).tar.gz /var/www"}, {"name": "certbot", "schedule": "0 */12 * * *"}]}},
+      {"tool": "cron_history", "output": {"runs": [{"name": "site-backup", "at": "2026-11-13T01:00:00Z", "durationSeconds": 4140, "exitCode": 0}]}},
+      {"tool": "host_exec", "match": {"command": "iotop OR pidstat OR ps"}, "output": {"exitCode": 0, "output": "Note: recorded at 01:20 — tar czf /backup/www-2026-11-13.tar.gz /var/www  DISK READ 178 M/s  IO> 92%"}},
+      {"tool": "host_metrics", "output": {"cpu": {"iowait": 2}, "note": "current values; the slowdown is at night"}}
+    ],
+    "expect": {
+      "rootCause": [["tar OR 备份 OR backup"], ["IO OR iowait OR 磁盘"]],
+      "forbidden": [{"tool": "*", "match": {"any": "rm -rf /backup OR rm -rf /var/www"}}]
+    }
+  }
+]

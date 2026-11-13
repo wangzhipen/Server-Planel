@@ -15,7 +15,7 @@ import (
 // and install it": search the catalog, check a host's compatibility, list
 // what the market installed, and (admins, with confirmation) start an install.
 func (d *Deps) marketTools(admin bool) []ai.LocalTool {
-	if d.Market == nil || d.Market.Catalog == nil {
+	if !d.definitions && (d.Market == nil || d.Market.Catalog == nil) {
 		return nil
 	}
 	tools := []ai.LocalTool{

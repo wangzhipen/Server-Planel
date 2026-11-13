@@ -14,7 +14,7 @@ import (
 // everyone with host access; creating one is an admin action that needs a
 // confirmation and an explicit client allowlist.
 func (d *Deps) portMapTools(admin bool) []ai.LocalTool {
-	if d.PortMap == nil {
+	if !d.definitions && (d.PortMap == nil) {
 		return nil
 	}
 	tools := []ai.LocalTool{

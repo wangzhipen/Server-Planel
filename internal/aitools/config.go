@@ -347,7 +347,7 @@ func (d *Deps) configEdit(ctx context.Context, call ai.LocalCall) (any, error) {
 }
 
 func (d *Deps) configTools(admin bool) []ai.LocalTool {
-	if d.Exec == nil {
+	if !d.definitions && (d.Exec == nil) {
 		return nil
 	}
 	tools := []ai.LocalTool{

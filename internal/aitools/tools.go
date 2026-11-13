@@ -74,6 +74,26 @@ type Deps struct {
 	AI *ai.Service
 	// WebGuard replaces the public-address check of web_fetch in tests.
 	WebGuard func(net.IP) bool
+	// definitions builds the tools without anything behind them (Definitions).
+	definitions bool
+}
+
+// Definitions is every tool the assistant can be offered to a user of role,
+// exactly as the model sees it (name, description, parameters, which calls
+// need a confirmation and how risky they are), for evaluating models (plan
+// A8). Nothing behind them is reachable: Run, Prepare, Verify, Undo and
+// Revert are cleared, and the caller supplies its own Run.
+func Definitions(role, hostID string) []ai.LocalTool {
+	d := &Deps{definitions: true}
+	tools := d.Toolset()(context.Background(), "eval", role, hostID, "ai-eval")
+	for index := range tools {
+		tools[index].Run, tools[index].Prepare, tools[index].Verify = nil, nil, nil
+		tools[index].Undo, tools[index].Revert = nil, nil
+		if !tools[index].ReadOnly {
+			tools[index].NoVerify, tools[index].NoUndo = "evaluation", "evaluation"
+		}
+	}
+	return tools
 }
 
 var (
@@ -207,6 +227,9 @@ func (d *Deps) Toolset() ai.LocalToolset {
 }
 
 func (d *Deps) supports(name string) bool {
+	if d.definitions {
+		return true
+	}
 	if supported, known := d.moduleSupported(name); known {
 		return supported
 	}

@@ -56,7 +56,7 @@ func projectView(project ai.Project) map[string]any {
 }
 
 func (d *Deps) projectWrite(ctx context.Context, call ai.LocalCall) (any, error) {
-	if d.AI == nil {
+	if !d.definitions && (d.AI == nil) {
 		return nil, ai.ErrUnavailable
 	}
 	changes, err := projectChanges(call.Arguments)

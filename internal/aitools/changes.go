@@ -30,7 +30,7 @@ last -n 15 -F 2>/dev/null | grep -v '^$' | head -n 15
 true`
 
 func (d *Deps) changeTools() []ai.LocalTool {
-	if d.Exec == nil {
+	if !d.definitions && (d.Exec == nil) {
 		return nil
 	}
 	return []ai.LocalTool{{

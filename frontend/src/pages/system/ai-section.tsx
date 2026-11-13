@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Bot, CheckCircle2, Loader2 } from "lucide-react";
 import { v8Api, selectAIProvider } from "@/api/v8";
 import { AIPrivacyCard } from "@/pages/ai-privacy";
+import { AIEvalCard } from "@/pages/system/ai-eval-card";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -94,6 +95,7 @@ export function AISection({ isAdmin }: { isAdmin: boolean }) {
         </CardContent>
       </Card>
       {isAdmin && <AIPrivacyCard />}
+      {isAdmin && <AIEvalCard providers={providers.map((item) => ({ id: providerID(item), name: String(item.name || providerID(item)) }))} defaults={{ providerId: value.defaultProviderId, model: value.defaultModel }} />}
       {isAdmin && <Card>
         <CardHeader>
           <CardTitle>{tx("最近 30 天用量", "Usage, last 30 days")}</CardTitle>

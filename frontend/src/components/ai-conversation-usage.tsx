@@ -11,7 +11,7 @@ import { tokenLabel } from "@/pages/ai/transcript";
 
 export type ModelUsage = { providerId: string; model: string; purpose: string; requests: number; tokens: number };
 
-const purposes = ["chat", "task", "fanout", "summary", "draft", "case", "probe"] as const;
+const purposes = ["chat", "task", "fanout", "summary", "draft", "case", "probe", "eval"] as const;
 
 /** Rows from the server, cleaned: known purposes only, the most tokens first. */
 export function usageRows(raw: unknown): ModelUsage[] {
