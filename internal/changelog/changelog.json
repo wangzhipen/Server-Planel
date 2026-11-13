@@ -1,5 +1,12 @@
 [
   {
+    "release": 376,
+    "date": "2026-11-13",
+    "items": [
+      {"area":"panel","zh":"主机的存储页在没有 swap 的主机上不再崩溃（之前显示「页面出现异常」）；读取较慢的主机也不会因为等待时间太短而失败","en":"The host storage page no longer crashes on hosts without swap (it showed \"page error\"), and slow hosts no longer fail because the page gave up too early"}
+    ]
+  },
+  {
     "release": 375,
     "date": "2026-11-13",
     "items": [
