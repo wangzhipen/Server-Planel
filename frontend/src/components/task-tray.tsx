@@ -162,7 +162,7 @@ export function TaskTray({ onNavigate, className }: { onNavigate: (path: string)
                   {task.status === "waiting" ? <Hand className="mt-0.5 h-4 w-4 shrink-0 text-warning" /> : task.status === "paused" ? <Pause className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" /> : <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-primary" />}
                   <PlainButton type="button" className="min-w-0 flex-1 text-left" onClick={() => openTask(task)}>
                     <p className="truncate text-sm font-medium hover:underline">{taskTitle(task.name)}</p>
-                    <p className="truncate text-xs text-muted-foreground">{taskSourceLabel(task.source)} · {statusLabel(task.status, t)}{note ? ` · ${note}` : ""}</p>
+                    <p className="truncate text-xs text-muted-foreground">{taskSourceLabel(task.source)} · {task.status === "waiting" ? t("aiRuns.awaitingConfirm") : statusLabel(task.status, t)}{note ? ` · ${note}` : ""}</p>
                   </PlainButton>
                   {actions?.pause && (
                     <PlainButton type="button" aria-label={t("aiRuns.pause")} title={t("aiRuns.pause")} disabled={cancelling === task.id} className="rounded-md p-1 text-muted-foreground hover:bg-accent disabled:opacity-50" onClick={() => void cancel(task, "pause")}><Pause className="h-3.5 w-3.5" /></PlainButton>

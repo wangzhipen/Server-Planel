@@ -253,3 +253,58 @@ func TestRunTokenCap(t *testing.T) {
 		t.Fatal("a run past its cap must stop")
 	}
 }
+
+func TestWaitingAnswerSettlesTheRunThatEndedOnTheCard(t *testing.T) {
+	f := newConfirmFixture(t)
+	ctx := context.Background()
+	db := f.service.db
+	now := formatTime(time.Now())
+	for _, run := range []struct{ id, user string }{{"r1", "u1"}, {"r2", "u2"}} {
+		if _, err := db.ExecContext(ctx, `INSERT INTO ai_runs (id,user_id,role,conversation_id,host_id,kind,title,status,steps,waiting,todo,tokens,error,request,started_at,updated_at,finished_at) VALUES (?,?,'admin','c1','h1','chat','t',?,2,2,'',0,'','',?,?,'')`, run.id, run.user, RunWaiting, now, now); err != nil {
+			t.Fatal(err)
+		}
+		for seq := 1; seq <= 2; seq++ {
+			if _, err := db.ExecContext(ctx, `INSERT INTO ai_run_steps (run_id,seq,tool,status,mutating,verified,risk,summary,started_at,duration_ms) VALUES (?,?,'service_restart','waiting',0,'','L2','',?,0)`, run.id, seq, now); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for range 2 {
+		if _, err, plan := f.service.invokeLocal(ctx, ChatRequest{UserID: "u1", UserRole: "admin", HostID: "h1", ConversationID: "c1"}, f.tool, map[string]any{"action": "restart"}); err != nil || plan.Token == "" {
+			t.Fatalf("propose: %v", err)
+		}
+	}
+	items, _ := f.service.Waiting(ctx, "u1")
+	if len(items) != 2 {
+		t.Fatalf("waiting: %+v", items)
+	}
+	state := func(runID string) (string, int, string) {
+		var status, steps string
+		var waiting int
+		_ = db.QueryRowContext(ctx, `SELECT status,waiting FROM ai_runs WHERE id=?`, runID).Scan(&status, &waiting)
+		rows, _ := db.QueryContext(ctx, `SELECT status FROM ai_run_steps WHERE run_id=? ORDER BY seq`, runID)
+		defer rows.Close()
+		for rows.Next() {
+			var step string
+			_ = rows.Scan(&step)
+			steps += step + ","
+		}
+		return status, waiting, steps
+	}
+	if _, err := f.service.ConfirmWaiting(ctx, "u1", "admin", items[0].ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if status, waiting, steps := state("r1"); status != RunWaiting || waiting != 1 || steps != "completed,waiting," {
+		t.Fatalf("after one confirm: %s %d %s", status, waiting, steps)
+	}
+	if err := f.service.RejectWaiting(ctx, "u1", items[1].ID); err != nil {
+		t.Fatal(err)
+	}
+	if status, waiting, steps := state("r1"); status != RunDone || waiting != 0 || steps != "completed,cancelled," {
+		t.Fatalf("after the last card: %s %d %s", status, waiting, steps)
+	}
+	// Another user's run in a conversation with the same id is not touched.
+	if status, waiting, steps := state("r2"); status != RunWaiting || waiting != 2 || steps != "waiting,waiting," {
+		t.Fatalf("u2's run changed: %s %d %s", status, waiting, steps)
+	}
+}

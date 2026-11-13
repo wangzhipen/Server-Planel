@@ -128,6 +128,11 @@ func (s *Service) ConfirmWaiting(ctx context.Context, userID, role, id string, h
 		return nil, err
 	}
 	result, err := s.runAction(ctx, action, userID, role)
+	stepStatus := "completed"
+	if err != nil || result["status"] != "success" {
+		stepStatus = "failed"
+	}
+	s.settleWaitingRun(ctx, userID, action.conversationID, action.tool.Name, stepStatus)
 	if err == nil {
 		outcome := "已执行"
 		if result["status"] != "success" {
@@ -152,11 +157,12 @@ func (s *Service) RejectWaiting(ctx context.Context, userID, id string) error {
 		if !found {
 			return ErrActionNotFound
 		}
+		s.settleWaitingRun(ctx, userID, action.conversationID, action.tool.Name, "cancelled")
 		s.noteConversation(ctx, userID, action.conversationID, action.hostID, "（用户在「待我确认」里拒绝了："+action.summary+"）")
 		return nil
 	}
-	var owner, conversationID, hostID, summary string
-	err := s.db.QueryRowContext(ctx, `DELETE FROM ai_waiting_actions WHERE id=? AND user_id=? RETURNING user_id,conversation_id,host_id,summary`, id, userID).Scan(&owner, &conversationID, &hostID, &summary)
+	var owner, conversationID, hostID, summary, tool string
+	err := s.db.QueryRowContext(ctx, `DELETE FROM ai_waiting_actions WHERE id=? AND user_id=? RETURNING user_id,conversation_id,host_id,summary,tool`, id, userID).Scan(&owner, &conversationID, &hostID, &summary, &tool)
 	if err != nil {
 		var other string
 		if s.db.QueryRowContext(ctx, `SELECT user_id FROM ai_waiting_actions WHERE id=?`, id).Scan(&other) == nil && other != userID {
@@ -164,6 +170,7 @@ func (s *Service) RejectWaiting(ctx context.Context, userID, id string) error {
 		}
 		return ErrActionNotFound
 	}
+	s.settleWaitingRun(ctx, userID, conversationID, tool, "cancelled")
 	s.noteConversation(ctx, userID, conversationID, hostID, "（用户在「待我确认」里拒绝了："+summary+"）")
 	return nil
 }
@@ -206,6 +213,7 @@ func (s *Service) recordExpired(ctx context.Context, items []expiredAction) {
 		if s.confirmHooks.Record != nil {
 			s.confirmHooks.Record(ctx, item.userID, "ai.action.expired", item.hostID, item.tool, "AI change expired unconfirmed and was cancelled: "+item.summary)
 		}
+		s.settleWaitingRun(ctx, item.userID, item.conversationID, item.tool, "cancelled")
 		s.noteConversation(ctx, item.userID, item.conversationID, item.hostID, "（这项修改等待确认超过 24 小时，已自动取消，没有执行："+item.summary+"）")
 	}
 }
@@ -341,4 +349,42 @@ func (s *actionStore) expire(now time.Time) []pendingAction {
 		}
 	}
 	return out
+}
+
+// settleWaitingRun updates the run that ended on a card once the card is
+// answered from the waiting list: its step becomes completed, failed or
+// cancelled, and a run with no card left stops waiting. Without it the run
+// stayed "waiting for your confirmation" until stopped by hand.
+func (s *Service) settleWaitingRun(ctx context.Context, userID, conversationID, tool, stepStatus string) {
+	if !s.runsStored() || conversationID == "" {
+		return
+	}
+	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	var runID string
+	var waiting int
+	if err := s.db.QueryRowContext(writeCtx, `SELECT id,waiting FROM ai_runs WHERE user_id=? AND conversation_id=? AND status=? ORDER BY started_at DESC LIMIT 1`, userID, conversationID, RunWaiting).Scan(&runID, &waiting); err != nil {
+		return
+	}
+	var seq int
+	err := s.db.QueryRowContext(writeCtx, `SELECT seq FROM ai_run_steps WHERE run_id=? AND status='waiting' AND tool=? ORDER BY seq LIMIT 1`, runID, tool).Scan(&seq)
+	if err != nil {
+		err = s.db.QueryRowContext(writeCtx, `SELECT seq FROM ai_run_steps WHERE run_id=? AND status='waiting' ORDER BY seq LIMIT 1`, runID).Scan(&seq)
+	}
+	if err == nil {
+		_, _ = s.db.ExecContext(writeCtx, `UPDATE ai_run_steps SET status=? WHERE run_id=? AND seq=?`, stepStatus, runID, seq)
+	}
+	if waiting > 0 {
+		waiting--
+	}
+	now := formatTime(time.Now())
+	if waiting > 0 {
+		_, _ = s.db.ExecContext(writeCtx, `UPDATE ai_runs SET waiting=?, updated_at=? WHERE id=?`, waiting, now, runID)
+		return
+	}
+	status := RunDone
+	if stepStatus == "failed" {
+		status = RunFailed
+	}
+	_, _ = s.db.ExecContext(writeCtx, `UPDATE ai_runs SET waiting=0, status=?, updated_at=?, finished_at=? WHERE id=? AND status=?`, status, now, now, runID, RunWaiting)
 }

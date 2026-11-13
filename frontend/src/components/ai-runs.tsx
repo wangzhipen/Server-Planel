@@ -18,6 +18,7 @@ import { errorMessage } from "@/errors";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n } from "@/i18n";
 import { statusLabel } from "@/i18n/status";
+import type { Translator } from "@/i18n";
 import { openAIConversation } from "@/lib/ask-ai";
 import { parseRuns, runActions, runChecklist, runState, type AIRun, type AIRunStep } from "@/lib/ai-runs";
 import { formatNumber, formatTimestamp } from "@/lib/formatters";
@@ -53,10 +54,16 @@ export function useAIRunAction(onDone: () => void) {
   return { act, busy, confirmDialog };
 }
 
+// A run or step that is "waiting" waits for the user to confirm a change; the
+// shared status word for it reads "waiting for a connection".
+export function runStatusWord(status: string, t: Translator) {
+  return String(status).toLowerCase() === "waiting" ? t("aiRuns.awaitingConfirm") : statusLabel(status, t);
+}
+
 /** The status word of a run; "attention" has its own. */
 export function useRunStatusText() {
   const { t } = useI18n();
-  return (run: AIRun, now: number) => (String(run.status).toLowerCase() === "attention" ? t("aiRuns.attention") : statusLabel(runState(run, now), t));
+  return (run: AIRun, now: number) => (String(run.status).toLowerCase() === "attention" ? t("aiRuns.attention") : runStatusWord(runState(run, now), t));
 }
 
 function RunSteps({ run }: { run: AIRun }) {
@@ -83,11 +90,11 @@ function RunSteps({ run }: { run: AIRun }) {
             {detail.data.map((step) => (
               <li key={step.seq} className="flex min-w-0 items-center gap-2">
                 <span className="num w-6 shrink-0 text-right text-muted-foreground">{step.seq}</span>
-                <span className="truncate font-mono">{step.tool}</span>
+                <span className={step.tool === "confirmed_action" ? "truncate" : "truncate font-mono"}>{step.tool === "confirmed_action" ? t("aiRuns.confirmedAction") : step.tool}</span>
                 {step.mutating && <Badge variant="outline">{t("aiRuns.change")}</Badge>}
                 {step.verified === "completed" && <Badge variant="success">{t("aiChanges.verified")}</Badge>}
                 {step.verified === "failed" && <Badge variant="warning">{t("aiChanges.verifyFailed")}</Badge>}
-                <span className={isFailedStatus(step.status) ? "text-destructive" : "text-muted-foreground"}>{statusLabel(step.status, t)}</span>
+                <span className={isFailedStatus(step.status) ? "text-destructive" : "text-muted-foreground"}>{runStatusWord(step.status, t)}</span>
                 {step.summary && <span className="min-w-0 truncate text-muted-foreground" title={serverText(step.summary)}>{serverText(step.summary)}</span>}
               </li>
             ))}
