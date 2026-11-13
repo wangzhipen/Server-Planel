@@ -632,7 +632,31 @@ func inUse(overview Overview, device Device) string {
 			}
 		}
 	}
+	if disk, mount := systemDisk(overview.Devices, device); mount != "" {
+		return fmt.Sprintf("%s 在系统盘 %s 上（%s 挂载在这块盘上），系统盘上的分区不能格式化", device.Path, disk.Path, mount)
+	}
 	return ""
+}
+
+// systemDisk finds the disk under device and, when the system runs from
+// that disk, a system mountpoint on it. A small unmounted partition next to
+// the root filesystem is usually the boot loader's (BIOS boot, EFI), and
+// formatting it leaves the host unable to start.
+func systemDisk(devices []Device, device Device) (Device, string) {
+	disk := device
+	for range devices {
+		parent, ok := findKName(devices, disk.Parent)
+		if disk.Parent == "" || !ok {
+			break
+		}
+		disk = parent
+	}
+	for _, item := range subtree(devices, disk) {
+		if item.Mountpoint != "" && (systemMounts[item.Mountpoint] || item.Mountpoint == "[SWAP]") {
+			return disk, item.Mountpoint
+		}
+	}
+	return disk, ""
 }
 
 // fstabGuard backs up /etc/fstab before $1 changes it and puts it back when

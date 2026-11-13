@@ -64,3 +64,22 @@ describe("disk health", () => {
     expect(diskProblems({ device: "/dev/nvme0", passed: false, mediaErrors: 1, criticalWarning: 4, percentUsed: 100 })).toEqual(["failed", "mediaErrors", "criticalWarning", "wornOut"]);
   });
 });
+
+describe("the system disk", () => {
+  it("does not offer to format an unmounted partition next to the root filesystem", () => {
+    const list: StorageDevice[] = [
+      device("vda", "disk"),
+      device("vda1", "part", { parent: "vda" }),
+      device("vda2", "part", { parent: "vda", fstype: "LVM2_member" }),
+      device("root", "lvm", { kname: "dm-0", parent: "vda2", fstype: "xfs", mountpoint: "/" }),
+      device("vdb", "disk"),
+      device("vdb1", "part", { parent: "vdb", mountpoint: "/data", fstype: "ext4" }),
+      device("vdb2", "part", { parent: "vdb" }),
+    ];
+    const rows = deviceTree(list);
+    const row = (name: string) => rows.find((item) => item.name === name)!;
+    const view = { ...overview, devices: list, fstab: [] };
+    expect(canFormat(row("vda1"), view)).toBe(false);
+    expect(canFormat(row("vdb2"), view)).toBe(true);
+  });
+});

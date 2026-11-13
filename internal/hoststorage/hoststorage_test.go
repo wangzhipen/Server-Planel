@@ -392,3 +392,33 @@ func TestOverviewSendsEmptyListsNotNull(t *testing.T) {
 		t.Fatalf("null in %s", encoded)
 	}
 }
+
+func TestFormatRefusesAPartitionOnTheSystemDisk(t *testing.T) {
+	// web02: vda1 is the 1 MB BIOS boot partition, unmounted, next to /.
+	devices := []Device{
+		{Name: "vda", KName: "vda", Path: "/dev/vda", Type: "disk"},
+		{Name: "vda1", KName: "vda1", Path: "/dev/vda1", Parent: "vda", Type: "part"},
+		{Name: "vda2", KName: "vda2", Path: "/dev/vda2", Parent: "vda", Type: "part", FSType: "LVM2_member"},
+		{Name: "vg-root", KName: "dm-0", Path: "/dev/mapper/vg-root", Parent: "vda2", Type: "lvm", FSType: "xfs", Mountpoint: "/"},
+		{Name: "vdb", KName: "vdb", Path: "/dev/vdb", Type: "disk"},
+		{Name: "vdb1", KName: "vdb1", Path: "/dev/vdb1", Parent: "vdb", Type: "part", Mountpoint: "/data"},
+		{Name: "vdb2", KName: "vdb2", Path: "/dev/vdb2", Parent: "vdb", Type: "part"},
+	}
+	overview := Overview{Devices: devices}
+	find := func(name string) Device {
+		for _, device := range devices {
+			if device.Name == name {
+				return device
+			}
+		}
+		t.Fatalf("no %s", name)
+		return Device{}
+	}
+	if reason := inUse(overview, find("vda1")); !strings.Contains(reason, "系统盘 /dev/vda") || !strings.Contains(reason, "挂载在这块盘上") {
+		t.Fatalf("vda1: %q", reason)
+	}
+	// A free partition on a data disk can still be formatted.
+	if reason := inUse(overview, find("vdb2")); reason != "" {
+		t.Fatalf("vdb2: %q", reason)
+	}
+}

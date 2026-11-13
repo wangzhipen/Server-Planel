@@ -46,11 +46,27 @@ export function deviceTree(devices: StorageDevice[]): DeviceRow[] {
 
 const unusable = new Set(["swap", "LVM2_member", "linux_raid_member", "crypto_LUKS"]);
 
+const systemMounts = new Set(["/", "/boot", "/boot/efi", "/usr", "/var", "/etc", "/home", "/root", "/tmp", "/bin", "/sbin", "/lib", "/lib64", "[SWAP]"]);
+
+/** Whether the device sits on the disk the system runs from (internal/hoststorage systemDisk). */
+export function onSystemDisk(row: StorageDevice, devices: StorageDevice[]) {
+  let disk = row;
+  for (let step = 0; disk.parent && step < devices.length; step += 1) {
+    const parent = devices.find((device) => device.kname === disk.parent);
+    if (!parent) break;
+    disk = parent;
+  }
+  const tree = [disk];
+  for (let index = 0; index < tree.length; index += 1) for (const device of devices) if (device.parent && device.parent === tree[index].kname) tree.push(device);
+  return tree.some((device) => Boolean(device.mountpoint) && systemMounts.has(device.mountpoint || ""));
+}
+
 /** Whether the panel would offer to format a device (the server decides). */
 export function canFormat(row: DeviceRow, overview: StorageOverview) {
   if (row.readOnly || row.mountpoint || row.children > 0 || !["disk", "part", "lvm"].includes(row.type)) return false;
   if (row.fstype && unusable.has(row.fstype)) return false;
   if (overview.swap.entries.some((entry) => entry.path === row.path)) return false;
+  if (onSystemDisk(row, overview.devices)) return false;
   return !overview.fstab.some((entry) => entry.spec === row.path || (row.uuid && entry.spec === `UUID=${row.uuid}`));
 }
 
