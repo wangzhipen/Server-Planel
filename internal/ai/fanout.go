@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // task_fanout (plan A4): one sub-task on many hosts at once. Each host gets
@@ -127,7 +129,9 @@ func (s *Service) runFanout(ctx context.Context, call LocalCall, run fanoutRunne
 			}
 			defer func() { <-slots }()
 			// Each sub-run has a meter of its own, so its cap is its own.
-			subCtx, cancel := context.WithTimeout(context.WithValue(ctx, usageMeterKey{}, nil), fanoutTimeout)
+			// ... and a request id of its own: sharing the parent's made every sub-run
+			// fail with "AI request is already in progress".
+			subCtx, cancel := context.WithTimeout(WithRequestID(context.WithValue(ctx, usageMeterKey{}, nil), fanoutRequestID(requestID(ctx), hostID)), fanoutTimeout)
 			defer cancel()
 			started := time.Now()
 			result, err := run(subCtx, TaskRequest{UserID: call.UserID, Role: call.Role, HostID: hostID, Mode: ModeStandard, ContextType: "ai-fanout", Prompt: task + fmt.Sprintf(fanoutSuffix, hostID), MaxTokens: budget})
@@ -213,4 +217,14 @@ func fanoutRow(hostID string, result TaskResult, err error) FanoutResult {
 		row.Status = "issues"
 	}
 	return row
+}
+
+// fanoutRequestID is a sub-run's request id: unique, and traceable to the
+// request that started the fan-out.
+func fanoutRequestID(parent, hostID string) string {
+	id := "fanout-" + hostID + "-" + uuid.NewString()[:8]
+	if parent != "" {
+		id = parent + "/" + id
+	}
+	return id
 }

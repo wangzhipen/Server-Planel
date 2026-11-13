@@ -18,6 +18,7 @@ func TestFanoutRunsEachHostApartAndSkipsHostsWithAIOff(t *testing.T) {
 	var running, peak int32
 	var mu sync.Mutex
 	prompts := map[string]string{}
+	ids := map[string]int{}
 	run := func(ctx context.Context, request TaskRequest) (TaskResult, error) {
 		now := atomic.AddInt32(&running, 1)
 		for {
@@ -36,6 +37,7 @@ func TestFanoutRunsEachHostApartAndSkipsHostsWithAIOff(t *testing.T) {
 		}
 		mu.Lock()
 		prompts[request.HostID] = request.Prompt
+		ids[requestID(ctx)]++
 		mu.Unlock()
 		switch request.HostID {
 		case "h2":
@@ -48,11 +50,18 @@ func TestFanoutRunsEachHostApartAndSkipsHostsWithAIOff(t *testing.T) {
 		}
 		return TaskResult{Content: "```json\n{\"summary\":\"一切正常\",\"issues\":false,\"changes\":[]}\n```", Tokens: 500}, nil
 	}
-	ctx, parent := withUsageMeter(context.Background())
+	ctx, parent := withUsageMeter(WithRequestID(context.Background(), "req-parent"))
 	parent.setCap(100000)
 	out, err := service.runFanout(ctx, LocalCall{UserID: "u1", Role: "admin", Arguments: map[string]any{"task": "看磁盘", "concurrency": float64(2), "hostIds": []any{"h1", "h2", "h3", "h4", "h-off", "h1", "h5"}}}, run)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// Each sub-run has a request id of its own; a shared one made them all fail
+	// as a duplicate request.
+	for id, count := range ids {
+		if count != 1 || id == "" || id == "req-parent" || !strings.HasPrefix(id, "req-parent/fanout-") {
+			t.Fatalf("sub-run request ids: %v", ids)
+		}
 	}
 	result := out.(map[string]any)
 	rows := result["hosts"].([]FanoutResult)
