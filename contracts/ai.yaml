@@ -346,6 +346,11 @@ routes:
     path: /api/v8/ai/tasks/{taskId}/run
     response: V8AIReportResult
     permission: admin
+  - name: ai.task.webhook
+    method: POST
+    path: /api/v8/ai/tasks/{taskId}/webhook
+    response: V8AITaskWebhook
+    permission: admin
   - name: ai.runbooks
     method: GET
     path: /api/v8/ai/runbooks
@@ -699,6 +704,11 @@ schema:
       success: boolean
       value: string
       note: string
+  V8AITaskWebhook:
+    fields:
+      success: boolean
+      secret: string
+      path: string
   V8AIWaitingList:
     fields:
       success: boolean

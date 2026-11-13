@@ -328,7 +328,7 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	}
 	spent("tools_listed")
 	if input.Headless {
-		toolsForContext = headlessTools(toolsForContext)
+		toolsForContext = headlessTools(toolsForContext, input.Autonomy == HeadlessConfirm || input.Autonomy == HeadlessAuto)
 	}
 	useMCP := len(toolsForContext) > 0
 	if useMCP {
@@ -801,6 +801,9 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 	limitRetries := 4
 	toolsRan := false
 	for round, limit := 0, ToolRounds(); round < limit; round++ {
+		if meterFrom(ctx).overCap() {
+			return ErrRunBudget
+		}
 		// A task with open steps gets more rounds instead of stopping half
 		// way. Without a checklist the model is asked once whether it needs
 		// one; a plain investigation still ends at the configured rounds.

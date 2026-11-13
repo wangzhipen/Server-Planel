@@ -266,7 +266,7 @@ func (s *Service) invokeLocal(ctx context.Context, input ChatRequest, tool Local
 		value, err := tool.Run(ctx, call)
 		return value, err, MCPConfirmation{}
 	}
-	if input.Headless {
+	if input.Headless && input.Autonomy != HeadlessConfirm && input.Autonomy != HeadlessAuto {
 		return nil, errHeadlessChange, MCPConfirmation{}
 	}
 	// Each tool checks the user's level on the host; read-only accounts
@@ -297,7 +297,7 @@ func (s *Service) invokeLocal(ctx context.Context, input ChatRequest, tool Local
 	if tool.RiskFor != nil {
 		risk = tool.RiskFor(arguments)
 	}
-	if autoApproved(input, risk) {
+	if autoApproved(input, risk) || input.Headless && input.Autonomy == HeadlessAuto && !strings.EqualFold(strings.TrimSpace(risk), "L3") {
 		value, err, change := s.applyChange(ctx, tool, LocalCall{UserID: input.UserID, Role: input.UserRole, HostID: hostID, Arguments: arguments}, summary, risk, "auto")
 		if input.OnAutoAction != nil {
 			input.OnAutoAction(tool.Name, hostID, summary, err)
@@ -305,6 +305,13 @@ func (s *Service) invokeLocal(ctx context.Context, input ChatRequest, tool Local
 		return withChange(markAutoApproved(value), change), err, MCPConfirmation{}
 	}
 	expires := time.Now().Add(actionTTL)
+	if input.Headless {
+		// Nobody watches an automatic run: the change goes to its owner's
+		// "waiting for me" list and the run carries on (plan A7).
+		id := newActionID()
+		s.storeAction(ctx, pendingAction{id: id, userID: input.UserID, role: input.UserRole, hostID: hostID, tool: tool, arguments: arguments, summary: summary, risk: risk, expires: expires})
+		return map[string]any{"status": "waiting_confirmation", "waitingId": id, "risk": risk, "message": "这项修改已放进用户的「待我确认」，没有执行；在报告里说明它等待确认。"}, nil, MCPConfirmation{}
+	}
 	token := s.storeAction(ctx, pendingAction{conversationID: input.ConversationID, userID: input.UserID, role: input.UserRole, hostID: hostID, tool: tool, arguments: arguments, summary: summary, risk: risk, expires: expires})
 	return nil, nil, MCPConfirmation{Token: token, Tool: tool.Name, HostID: hostID, Risk: risk, ExpiresAt: expires.UTC(), Source: "ai", Summary: summary, Undo: undoPreview(tool, LocalCall{UserID: input.UserID, Role: input.UserRole, HostID: hostID, Arguments: arguments})}
 }

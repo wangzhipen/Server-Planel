@@ -103,6 +103,9 @@ type Service struct {
 	HostName func(string) string
 	// Location is the time zone schedules are read in.
 	Location *time.Location
+	// Seal and Open protect webhook secrets at rest (plain when unset).
+	Seal func(string) (string, error)
+	Open func(string) (string, error)
 
 	mu      sync.Mutex
 	recent  map[string]time.Time

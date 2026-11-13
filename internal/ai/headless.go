@@ -23,7 +23,24 @@ type TaskRequest struct {
 	Mode        string
 	ContextType string
 	Prompt      string
+	// Autonomy lets the run go beyond reading (plan A7): HeadlessConfirm
+	// puts each change on the owner's "waiting for me" list, HeadlessAuto
+	// runs L2 changes and puts L3 ones there. Empty: read-only.
+	Autonomy string
+	// MaxTokens stops the run once it has spent this many tokens (0: only
+	// the monthly budget applies).
+	MaxTokens int64
 }
+
+// Autonomy of a headless run.
+const (
+	HeadlessReadOnly = ""
+	HeadlessConfirm  = "confirm"
+	HeadlessAuto     = "auto"
+)
+
+// ErrRunBudget ends a run that spent its own token budget.
+var ErrRunBudget = errorText("this run used up its token budget")
 
 // ReportLanguageRule is added to the prompt of a report read later, when the
 // model has no question of the reader's to take the language from.
@@ -50,7 +67,12 @@ func (s *Service) RunTask(ctx context.Context, request TaskRequest) (TaskResult,
 	started := time.Now()
 	memory := false
 	ctx, meter := withUsageMeter(ctx)
+	meter.setCap(request.MaxTokens)
 	collector := &eventCollector{}
+	autonomy := request.Autonomy
+	if autonomy != HeadlessConfirm && autonomy != HeadlessAuto {
+		autonomy = HeadlessReadOnly
+	}
 	err := s.Stream(ctx, request.UserID, ChatRequest{
 		ProviderID:  request.ProviderID,
 		Model:       request.Model,
@@ -59,6 +81,7 @@ func (s *Service) RunTask(ctx context.Context, request TaskRequest) (TaskResult,
 		Mode:        firstNonEmpty(request.Mode, ModeStandard),
 		Memory:      &memory,
 		Headless:    true,
+		Autonomy:    autonomy,
 		UserRole:    request.Role,
 		Messages:    []ChatMessage{{Role: "user", Content: request.Prompt}},
 	}, collector)
@@ -186,10 +209,13 @@ func (c *eventCollector) failure() string {
 
 // headlessTools keeps what a run without a person may use: read-only tools,
 // and host_exec-style tools whose read-only calls need no confirmation.
-func headlessTools(tools []MCPTool) []MCPTool {
+func headlessTools(tools []MCPTool, changes bool) []MCPTool {
 	kept := make([]MCPTool, 0, len(tools))
 	for _, tool := range tools {
-		if tool.ReadOnly || (tool.local != nil && tool.local.NeedsConfirm != nil) {
+		// A run allowed to change things also gets the panel's own changing
+		// tools (they wait for a confirmation or run under the rules above);
+		// external MCP tools stay read-only.
+		if tool.ReadOnly || (tool.local != nil && (changes || tool.local.NeedsConfirm != nil)) {
 			kept = append(kept, tool)
 		}
 	}

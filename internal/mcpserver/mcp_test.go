@@ -80,7 +80,7 @@ func TestServerScopesAndClientRoundTrip(t *testing.T) {
 	for _, tool := range tools {
 		names = append(names, tool.(map[string]any)["name"].(string))
 	}
-	if strings.Join(names, ",") != "host_metrics,host_exec,mcp_task_status,mcp_task_cancel,mcp_approval_status" {
+	if strings.Join(names, ",") != "host_metrics,host_exec,ai_agent_run,mcp_task_status,mcp_task_cancel,mcp_approval_status" {
 		t.Fatalf("read scope lists %v", names)
 	}
 	denied := rpcCall(t, server.URL, readToken, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"host_exec","arguments":{"command":"systemctl restart nginx"}}}`)
@@ -106,13 +106,13 @@ func TestServerScopesAndClientRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	tested, err := client.Test(context.Background(), view.ID)
-	if err != nil || tested.ServerName != "server-panel" || len(tested.ToolNames) != 5 {
+	if err != nil || tested.ServerName != "server-panel" || len(tested.ToolNames) != 6 {
 		t.Fatalf("test = %+v err=%v", tested, err)
 	}
 	external := client.Tools(context.Background(), "admin")
 	if len(external) != 0 {
-		// host_metrics and the three task/approval helpers are read-only.
-		if len(external) != 4 || !external[0].ReadOnly {
+		// host_metrics, ai_agent_run and the three task/approval helpers are read-only.
+		if len(external) != 5 || !external[0].ReadOnly {
 			t.Fatalf("external tools = %+v", external)
 		}
 		result, err := external[0].Run(context.Background(), ai.LocalCall{Arguments: map[string]any{"hostId": "h1"}})

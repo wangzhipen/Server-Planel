@@ -35,6 +35,19 @@ type Task struct {
 	// "never".
 	Notify  string `json:"notify"`
 	Enabled bool   `json:"enabled"`
+	// Trigger is what starts the task: its schedule (default), a person
+	// ("manual"), a panel event or a signed webhook; see triggers.go.
+	Trigger string `json:"trigger,omitempty"`
+	// Autonomy is what a run may do: "readonly" (default), "confirm"
+	// (changes wait in the owner's "waiting for me") or "auto" (L2 changes
+	// run, L3 ones wait). A webhook task is at most "confirm".
+	Autonomy string `json:"autonomy,omitempty"`
+	// MaxTokens stops one run after this many tokens (0: monthly budget only).
+	MaxTokens int64 `json:"maxTokens,omitempty"`
+	// Knowledge also stores a successful result in the knowledge base.
+	Knowledge bool `json:"knowledge,omitempty"`
+	// HasWebhook says a webhook secret exists (filled when listed).
+	HasWebhook bool `json:"hasWebhook,omitempty"`
 	// RunAs is the administrator whose host access the runs use.
 	RunAs       string     `json:"runAs,omitempty"`
 	LastRunAt   *time.Time `json:"lastRunAt,omitempty"`
@@ -62,6 +75,16 @@ func (s *Service) Tasks(ctx context.Context) []Task {
 	items := []Task{}
 	if s != nil && s.AI != nil {
 		_ = s.AI.Setting(ctx, tasksKey, &items)
+		secrets := s.webhookSecrets(ctx)
+		for index := range items {
+			if items[index].Trigger == "" {
+				items[index].Trigger = TriggerSchedule
+			}
+			if items[index].Autonomy == "" {
+				items[index].Autonomy = AutonomyReadOnly
+			}
+			items[index].HasWebhook = items[index].Trigger == TriggerWebhook && secrets[items[index].ID] != ""
+		}
 	}
 	return items
 }
@@ -94,6 +117,26 @@ func (t Task) normalized() (Task, error) {
 	if t.Notify != "always" && t.Notify != "never" {
 		t.Notify = "issues"
 	}
+	if !validTrigger(t.Trigger) {
+		t.Trigger = TriggerSchedule
+	}
+	if t.Autonomy != AutonomyConfirm && t.Autonomy != AutonomyAuto {
+		t.Autonomy = AutonomyReadOnly
+	}
+	// What a stranger sends must never run changes by itself.
+	if t.Trigger == TriggerWebhook && t.Autonomy == AutonomyAuto {
+		t.Autonomy = AutonomyConfirm
+	}
+	if t.MaxTokens < 0 {
+		t.MaxTokens = 0
+	}
+	if t.MaxTokens > 0 && t.MaxTokens < 5000 {
+		t.MaxTokens = 5000
+	}
+	if t.MaxTokens > 5_000_000 {
+		t.MaxTokens = 5_000_000
+	}
+	t.HasWebhook = false
 	return t, nil
 }
 
@@ -171,14 +214,23 @@ func (s *Service) RunTask(ctx context.Context, id string) (ai.Report, error) {
 	if !found {
 		return ai.Report{}, ErrTaskNotFound
 	}
+	return s.runTask(ctx, task, nil)
+}
+
+// runTask runs a task, for its schedule, a person or an event.
+func (s *Service) runTask(ctx context.Context, task Task, event *Event) (ai.Report, error) {
 	if task.RunAs == "" {
 		return ai.Report{}, ErrNoRunAs
 	}
 	settings := s.Settings(ctx)
 	now := time.Now()
+	hostID := task.HostID
+	if hostID == "" && event != nil {
+		hostID = event.HostID
+	}
 	s.updateTask(ctx, task.ID, func(item *Task) { item.LastRunAt, item.LastStatus = &now, "running" })
-	result, err := s.AI.RunTask(ctx, ai.TaskRequest{UserID: task.RunAs, Role: "admin", HostID: task.HostID, ProviderID: settings.ProviderID, Model: settings.Model, Mode: ai.ModeStandard, ContextType: "ai-automation.task", Prompt: task.Prompt + taskSuffix})
-	report := ai.Report{Kind: "task", Title: task.Name + " · " + now.In(s.location()).Format("2006-01-02 15:04"), HostID: task.HostID, Tools: result.Tools, Tokens: result.Tokens, ElapsedMS: result.ElapsedMS}
+	result, err := s.AI.RunTask(ctx, ai.TaskRequest{UserID: task.RunAs, Role: "admin", HostID: hostID, ProviderID: settings.ProviderID, Model: settings.Model, Mode: ai.ModeStandard, ContextType: "ai-automation.task", Prompt: task.Prompt + eventBlock(event) + taskSuffixFor(task.Autonomy), Autonomy: headlessAutonomy(task.Autonomy), MaxTokens: task.MaxTokens})
+	report := ai.Report{Kind: "task", Title: task.Name + " · " + now.In(s.location()).Format("2006-01-02 15:04"), HostID: hostID, Tools: result.Tools, Tokens: result.Tokens, ElapsedMS: result.ElapsedMS}
 	content, facts := splitFacts(result.Content)
 	report.Content, report.Summary = content, facts["summary"]
 	issues := facts["issues"] == "true"
@@ -198,6 +250,11 @@ func (s *Service) RunTask(ctx context.Context, id string) (ai.Report, error) {
 	if saveErr != nil {
 		return report, saveErr
 	}
+	if err == nil && task.Knowledge && s.Knowledge != nil && report.Content != "" {
+		if _, kerr := s.Knowledge.Add(task.Name+"："+firstNonEmpty(report.Summary, report.Title), clip(report.Content, 4000), "（AI Agent 任务结果，待验证）"); kerr != nil {
+			log.Printf("AI task %q: knowledge: %v", task.Name, kerr)
+		}
+	}
 	if s.Notify != nil && (task.Notify == "always" || task.Notify == "issues" && (issues || err != nil)) {
 		level := "info"
 		if issues || err != nil {
@@ -210,7 +267,7 @@ func (s *Service) RunTask(ctx context.Context, id string) (ai.Report, error) {
 
 // taskDue reports whether a task's slot has come and it has not run in it.
 func taskDue(task Task, now time.Time) bool {
-	if !task.Enabled || task.RunAs == "" {
+	if !task.Enabled || task.RunAs == "" || task.Trigger != "" && task.Trigger != TriggerSchedule {
 		return false
 	}
 	var slot time.Time

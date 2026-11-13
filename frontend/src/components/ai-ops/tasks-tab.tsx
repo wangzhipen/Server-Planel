@@ -16,10 +16,11 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { type HostRow } from "@/components/ai-ops/host-access-tab";
 import { field } from "@/components/ai-ops/shared";
+import { type AgentFields, TaskAgentFields, TaskWebhook } from "@/components/ai-ops/task-agent-fields";
 
-type ScheduledTask = { id?: string; name: string; prompt: string; hostId?: string; every: "daily" | "weekly" | "hours"; everyHours?: number; hour: number; minute: number; weekday: number; notify: "always" | "issues" | "never"; enabled: boolean; lastRunAt?: string; lastStatus?: string; lastSummary?: string };
+type ScheduledTask = { id?: string; name: string; prompt: string; hostId?: string; every: "daily" | "weekly" | "hours"; everyHours?: number; hour: number; minute: number; weekday: number; notify: "always" | "issues" | "never"; enabled: boolean; lastRunAt?: string; lastStatus?: string; lastSummary?: string } & AgentFields;
 
-const blankTask: ScheduledTask = { name: "", prompt: "", hostId: "", every: "daily", everyHours: 6, hour: 9, minute: 0, weekday: 1, notify: "issues", enabled: true };
+const blankTask: ScheduledTask = { name: "", prompt: "", hostId: "", every: "daily", everyHours: 6, hour: 9, minute: 0, weekday: 1, notify: "issues", enabled: true, trigger: "schedule", autonomy: "readonly", maxTokens: 0, knowledge: false };
 
 function taskTemplates(tx: (zh: string, en: string) => string): ScheduledTask[] {
   return [
@@ -120,8 +121,10 @@ export function TasksTab() {
             </Select>
           </div>
           <Textarea className={cn(field, "h-auto min-h-24 py-2")} value={draft.prompt} maxLength={2000} placeholder={tx("要检查什么、什么情况算问题", "What to check and what counts as a problem")} onChange={(event) => setDraft({ ...draft, prompt: event.target.value })} />
+          <TaskAgentFields draft={draft} onChange={(next) => setDraft(next)} />
+          {(draft.trigger || "schedule") === "webhook" && <TaskWebhook taskId={draft.id} hasWebhook={draft.hasWebhook} onCreated={() => { setDraft({ ...draft, hasWebhook: true }); void load(); }} />}
           <div className="flex flex-wrap items-center gap-2 text-sm">
-            <Select aria-label={tx("频率", "Frequency")} className={`w-auto ${cn(field, "w-auto")}`} value={draft.every} onChange={(event) => setDraft({ ...draft, every: event.target.value as ScheduledTask["every"] })}>
+            {(draft.trigger || "schedule") === "schedule" && <><Select aria-label={tx("频率", "Frequency")} className={`w-auto ${cn(field, "w-auto")}`} value={draft.every} onChange={(event) => setDraft({ ...draft, every: event.target.value as ScheduledTask["every"] })}>
               <option value="daily">{tx("每天", "Daily")}</option>
               <option value="weekly">{tx("每周", "Weekly")}</option>
               <option value="hours">{tx("每隔几小时", "Every few hours")}</option>
@@ -135,7 +138,7 @@ export function TasksTab() {
               <label className="inline-flex items-center gap-1.5">{tx("每", "Every")}<Input type="number" min={1} max={168} className={`w-auto ${cn(field, "w-20")}`} value={draft.everyHours || 6} onChange={(event) => setDraft({ ...draft, everyHours: Number(event.target.value) })} />{tx("小时", "hours")}</label>
             ) : (
               <Input type="time" aria-label={tx("时间", "Time")} className={`w-auto ${cn(field, "w-32")}`} value={`${pad(draft.hour)}:${pad(draft.minute)}`} onChange={(event) => { const [hour, minute] = event.target.value.split(":").map(Number); setDraft({ ...draft, hour: hour || 0, minute: minute || 0 }); }} />
-            )}
+            )}</>}
             <Select aria-label={tx("推送", "Notify")} className={`w-auto ${cn(field, "w-auto")}`} value={draft.notify} onChange={(event) => setDraft({ ...draft, notify: event.target.value as ScheduledTask["notify"] })}>
               <option value="issues">{tx("发现问题时推送", "Notify on problems")}</option>
               <option value="always">{tx("每次都推送", "Always notify")}</option>
@@ -154,7 +157,7 @@ export function TasksTab() {
             <div className="flex flex-wrap items-start gap-2">
               <div className="min-w-0 flex-1">
                 <p className="flex flex-wrap items-center gap-2 text-sm font-medium">{task.name}{statusBadge(task)}</p>
-                <p className="text-xs text-muted-foreground">{when(task)} · {hostLabel(task.hostId)} · {task.notify === "always" ? tx("每次推送", "always notifies") : task.notify === "never" ? tx("不推送", "no notifications") : tx("有问题时推送", "notifies on problems")}{task.lastRunAt ? ` · ${tx("上次", "last")} ${formatTimestamp(task.lastRunAt)}` : ""}</p>
+                <p className="text-xs text-muted-foreground">{(task.trigger || "schedule") === "schedule" ? when(task) : t(`agentTasks.triggers.${task.trigger}`)}{task.autonomy && task.autonomy !== "readonly" ? ` · ${t(`agentTasks.autonomies.${task.autonomy}`)}` : ""} · {hostLabel(task.hostId)} · {task.notify === "always" ? tx("每次推送", "always notifies") : task.notify === "never" ? tx("不推送", "no notifications") : tx("有问题时推送", "notifies on problems")}{task.lastRunAt ? ` · ${tx("上次", "last")} ${formatTimestamp(task.lastRunAt)}` : ""}</p>
                 {task.lastSummary && <p className="mt-1 line-clamp-2 text-xs">{task.lastSummary}</p>}
               </div>
               <Button size="sm" variant="outline" disabled={Boolean(running) || !task.id} onClick={() => void runNow(task)}>{running === task.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}{tx("立即运行", "Run now")}</Button>

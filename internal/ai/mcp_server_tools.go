@@ -62,6 +62,9 @@ func (s *Service) ServerToolsFor(ctx context.Context, token MCPToken, role strin
 		}
 		out = append(out, ExposedTool{Name: tool.Name, Description: tool.Description, Parameters: tool.Parameters, ReadOnly: readOnly, Risk: risk})
 	}
+	if agentRunExposed(token) {
+		out = append(out, agentRunDefinition())
+	}
 	return out
 }
 
@@ -84,6 +87,9 @@ func (s *Service) CallServerToolFor(ctx context.Context, token MCPToken, usernam
 	}
 	if !token.allowsTool(name) {
 		return nil, ErrToolNotExposed
+	}
+	if name == agentRunTool {
+		return s.runAgentForToken(ctx, token, role, arguments)
 	}
 	for _, tool := range s.local(ctx, token.UserID, role, "", "mcp-server") {
 		if tool.Name != name || strings.HasPrefix(tool.Name, ExternalToolPrefix) || tool.Name == "memory_save" {

@@ -20,6 +20,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/agentsession"
 	"github.com/dapenginfo/server-panel-v4/internal/agenttunnel"
 	"github.com/dapenginfo/server-panel-v4/internal/ai"
+	"github.com/dapenginfo/server-panel-v4/internal/aiauto"
 	"github.com/dapenginfo/server-panel-v4/internal/alerthub"
 	v8api "github.com/dapenginfo/server-panel-v4/internal/api"
 	"github.com/dapenginfo/server-panel-v4/internal/apitoken"
@@ -201,6 +202,11 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	service.SetAudit(func(ctx context.Context, actor hosts.User, action, target, outcome, message string) {
 		s.recordAudit(ctx, auth.User{ID: actor.ID, Role: actor.Role}, action, target, target, outcome, message)
 	})
+	if automation := s.services.AIAutomation; automation != nil {
+		service.SetCreated(func(host hosts.Host) {
+			automation.OnEvent(aiauto.Event{Kind: aiauto.TriggerHostAdded, Title: "新主机接入 / Host added: " + host.Name, Text: "主机 " + host.Name + "（" + host.Address + "）已加入面板", HostID: host.ID})
+		})
+	}
 	hostHandler := v8api.NewHostHandler(service, s.agentCapabilities)
 	hostHandler.SetTunnelObserver(s.services.AgentTunnel)
 	hostHandler.SetPlatformSnapshotStore(software.NewPostgresPlatformSnapshotStore(s.services.Database))

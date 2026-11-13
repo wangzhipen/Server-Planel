@@ -195,3 +195,61 @@ func TestWaitingExpiredAtConfirmTimeIsRecorded(t *testing.T) {
 		t.Fatalf("an expiry found at confirm time is recorded too: %v", f.records)
 	}
 }
+
+// Automatic runs (plan A7): read-only by default; "confirm" puts every change
+// on the owner's waiting list and runs nothing; "auto" runs L2 but L3 still
+// waits for a person.
+func TestHeadlessRunsChangeOnlyAsAllowed(t *testing.T) {
+	f := newConfirmFixture(t)
+	ctx := context.Background()
+	restart := map[string]any{"action": "restart"}
+	if _, err, plan := f.service.invokeLocal(ctx, ChatRequest{UserID: "u1", UserRole: "admin", HostID: "h1", Headless: true}, f.tool, restart); err != errHeadlessChange || plan.Token != "" || *f.ran != 0 {
+		t.Fatalf("read-only run: err=%v plan=%+v ran=%d", err, plan, *f.ran)
+	}
+	value, err, plan := f.service.invokeLocal(ctx, ChatRequest{UserID: "u1", UserRole: "admin", HostID: "h1", Headless: true, Autonomy: HeadlessConfirm}, f.tool, restart)
+	result, _ := value.(map[string]any)
+	if err != nil || plan.Token != "" || result["status"] != "waiting_confirmation" || *f.ran != 0 {
+		t.Fatalf("confirm run: value=%v err=%v plan=%+v ran=%d", value, err, plan, *f.ran)
+	}
+	items, _ := f.service.Waiting(ctx, "u1")
+	if len(items) != 1 || items[0].ID != result["waitingId"] {
+		t.Fatalf("the change waits on the owner's list: %+v %v", items, result)
+	}
+	if _, err, _ := f.service.invokeLocal(ctx, ChatRequest{UserID: "u1", UserRole: "admin", HostID: "h1", Headless: true, Autonomy: HeadlessAuto}, f.tool, restart); err != nil || *f.ran != 1 {
+		t.Fatalf("auto run of an L2 change: err=%v ran=%d", err, *f.ran)
+	}
+	value, err, _ = f.service.invokeLocal(ctx, ChatRequest{UserID: "u1", UserRole: "admin", HostID: "h1", Headless: true, Autonomy: HeadlessAuto}, f.tool, map[string]any{"action": "delete"})
+	result, _ = value.(map[string]any)
+	if err != nil || result["status"] != "waiting_confirmation" || result["risk"] != "L3" || *f.ran != 1 {
+		t.Fatalf("an L3 change never runs by itself: value=%v err=%v ran=%d", value, err, *f.ran)
+	}
+	// A read-only account's automatic run changes nothing at all.
+	if _, err, _ := f.service.invokeLocal(ctx, ChatRequest{UserID: "u3", UserRole: "readonly", HostID: "h1", Headless: true, Autonomy: HeadlessAuto}, f.tool, restart); err == nil || *f.ran != 1 {
+		t.Fatalf("read-only account: err=%v ran=%d", err, *f.ran)
+	}
+	// A host whose AI access is read-only refuses before anything waits.
+	if _, err := f.service.SetHostPolicies(ctx, map[string]string{"h1": HostAIReadOnly}); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := f.service.Waiting(ctx, "u1")
+	if err := f.service.CheckHostAccess(ctx, []string{"h1"}, true); err == nil {
+		t.Fatal("read-only host accepted a change")
+	}
+	if after, _ := f.service.Waiting(ctx, "u1"); len(after) != len(before) {
+		t.Fatal("waiting list changed")
+	}
+}
+
+func TestRunTokenCap(t *testing.T) {
+	ctx, meter := withUsageMeter(context.Background())
+	if meterFrom(ctx).overCap() {
+		t.Fatal("no cap set")
+	}
+	meter.setCap(100)
+	meter.mu.Lock()
+	meter.total, meter.reported = 150, true
+	meter.mu.Unlock()
+	if !meterFrom(ctx).overCap() {
+		t.Fatal("a run past its cap must stop")
+	}
+}

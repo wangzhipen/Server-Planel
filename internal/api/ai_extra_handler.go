@@ -62,6 +62,7 @@ func RegisterAIExtraRoutes(group *gin.RouterGroup, h *AIExtraHandler) {
 	group.PUT(generated.GinPath("ai.privacy.update"), h.SavePrivacy)
 	group.GET(generated.GinPath("ai.tasks"), h.ScheduledTasks)
 	group.PUT(generated.GinPath("ai.tasks.update"), h.SaveScheduledTasks)
+	group.POST(generated.GinPath("ai.task.webhook"), h.RotateTaskWebhook)
 	group.POST(generated.GinPath("ai.task.run"), h.RunScheduledTask)
 	group.GET(generated.GinPath("ai.runbooks"), h.Runbooks)
 	group.PUT(generated.GinPath("ai.runbooks.update"), h.SaveRunbooks)
@@ -862,6 +863,27 @@ func (h *AIExtraHandler) RunScheduledTask(c *gin.Context) {
 		writeAIServiceError(c, err)
 	default:
 		c.JSON(http.StatusOK, gin.H{"success": true, "report": report})
+	}
+}
+
+// RotateTaskWebhook issues a new webhook secret for a task (plan A7); it is
+// shown once and the old one stops working.
+func (h *AIExtraHandler) RotateTaskWebhook(c *gin.Context) {
+	principal, ok := h.automation(c)
+	if !ok {
+		return
+	}
+	secret, err := h.Automation.RotateWebhook(c.Request.Context(), c.Param("taskId"))
+	h.record(c, principal, "ai.task.webhook", c.Param("taskId"), err)
+	switch {
+	case errors.Is(err, aiauto.ErrTaskNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": err.Error()})
+	case errors.Is(err, aiauto.ErrNotWebhook):
+		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "这个任务不是由 Webhook 触发的"})
+	case err != nil:
+		writeAIServiceError(c, err)
+	default:
+		c.JSON(http.StatusOK, gin.H{"success": true, "secret": secret, "path": "/hooks/ai/" + c.Param("taskId")})
 	}
 }
 

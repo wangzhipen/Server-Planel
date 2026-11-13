@@ -519,8 +519,13 @@ func NewServer(services Services) *Server {
 		}
 	}
 	if services.SiteSSL != nil && services.SiteSSL.Notify == nil {
+		automation := services.AIAutomation
 		services.SiteSSL.Notify = func(level, title, text string) {
 			hub.Fire(context.Background(), alerthub.Signal{Source: "site", Key: title, Kind: notification.EventSecurity, Level: level, Title: title, Text: stamped(text), NoAI: true, Repeat: true})
+			// Expiring or failed renewals start the AI tasks waiting for them.
+			if automation != nil && level != "info" && strings.Contains(title, "证书") {
+				automation.OnEvent(aiauto.Event{Kind: aiauto.TriggerCertExpiring, Title: title, Text: text})
+			}
 		}
 	}
 	if services.Probe != nil && services.Credentials != nil && services.Probe.Seal == nil {
@@ -645,6 +650,9 @@ func NewServer(services Services) *Server {
 			decision := hub.Fire(context.Background(), alerthub.Signal{Source: "probe", Key: alert.Key, Kind: notification.EventProbe, Level: alert.Level, Title: alert.Title, Text: stamped(alert.Text), Channels: alert.Channels, Done: alert.Done, Resolved: alert.Resolved, Repeat: true})
 			return decision.Sent
 		}
+	}
+	if services.AIAutomation != nil && services.Credentials != nil && services.AIAutomation.Seal == nil {
+		services.AIAutomation.Seal, services.AIAutomation.Open = services.Credentials.EncryptSecret, services.Credentials.DecryptSecret
 	}
 	if services.AIAutomation != nil && services.NotifyChannels != nil && services.AIAutomation.Notify == nil {
 		channels := services.NotifyChannels
@@ -810,6 +818,9 @@ func NewServer(services Services) *Server {
 		if services.Database != nil {
 			offsite.Start(context.Background())
 			services.BackupCenter.StartPolicyScheduler(context.Background(), func(ctx context.Context, policy backupcenter.Policy, message string, resolved bool) {
+				if automation := services.AIAutomation; automation != nil && !resolved {
+					automation.OnEvent(aiauto.Event{Kind: aiauto.TriggerBackupFailed, Title: "备份没有按计划完成 / A scheduled backup did not finish: " + policy.Name, Text: message, HostID: policy.Source.HostID})
+				}
 				if hub := services.AlertHub; hub != nil {
 					hub.Fire(ctx, alerthub.Signal{Source: "backup", Key: "policy:" + policy.ID, Kind: notification.EventTaskFailed, Level: "warning", Title: "备份没有按计划完成 / A scheduled backup did not finish", Text: stamped(message), NoAI: true, Resolved: resolved})
 				}
@@ -1078,6 +1089,7 @@ func NewServer(services Services) *Server {
 			if !event.Created && server.services.NotifyChannels != nil && (event.Status == taskcenter.Success || event.Status == taskcenter.Failed || event.Status == taskcenter.Interrupted) {
 				server.services.NotifyChannels.Notify(server.taskMessage(event))
 			}
+			server.taskTriggers(event)
 			if !event.Created && (event.Status == taskcenter.Success || event.Status == taskcenter.Failed || event.Status == taskcenter.Cancelled || event.Status == taskcenter.Interrupted) && server.services.Notifications != nil {
 				select {
 				case server.notificationSlots <- struct{}{}:
@@ -1348,6 +1360,7 @@ func (s *Server) routes() {
 	// Push webhooks for Git deploys are public too: each request must carry
 	// the app's secret (a signature or a token) before anything runs.
 	s.mux.HandleFunc("/hooks/deploy/", s.deployWebhook)
+	s.mux.HandleFunc("/hooks/ai/", s.aiTaskWebhook)
 	s.mux.HandleFunc("/ready", s.ready)
 	s.mux.HandleFunc("/migration-proof", s.migrationProof)
 	if s.services.Smoke != nil {

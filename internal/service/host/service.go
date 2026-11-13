@@ -13,6 +13,7 @@ type HostService struct {
 	repository         hostrepository.Repository
 	writer             HostWriter
 	audit              func(context.Context, hosts.User, string, string, string, string)
+	created            func(hosts.Host)
 	credentialResolver interface {
 		Resolve(string) (credentials.Secret, error)
 	}
@@ -25,6 +26,14 @@ type HostService struct {
 func (s *HostService) SetAudit(audit func(context.Context, hosts.User, string, string, string, string)) {
 	if s != nil {
 		s.audit = audit
+	}
+}
+
+// SetCreated hears every host added through this service (AI tasks can
+// start on it).
+func (s *HostService) SetCreated(created func(hosts.Host)) {
+	if s != nil {
+		s.created = created
 	}
 }
 
@@ -87,7 +96,11 @@ func (s *HostService) Create(ctx context.Context, actor hosts.User, host hosts.H
 	if len(enabled) > 0 {
 		state = enabled[0]
 	}
-	return s.writer.CreateConfigured(ctx, host, state)
+	created, err := s.writer.CreateConfigured(ctx, host, state)
+	if err == nil && s.created != nil {
+		s.created(created)
+	}
+	return created, err
 }
 
 func (s *HostService) Update(ctx context.Context, actor hosts.User, id string, host hosts.Host, enabled ...*bool) (hosts.Host, error) {

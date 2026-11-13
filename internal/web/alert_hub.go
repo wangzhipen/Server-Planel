@@ -51,6 +51,9 @@ func newAlertHub(services Services) *alerthub.Hub {
 				source = "monitor"
 			}
 			automation.OnAlert(aiauto.Alert{Source: source, Key: signal.Key, Level: signal.Level, Title: signal.Title, Text: signal.Text, HostID: signal.HostID})
+			if !signal.Resolved {
+				automation.OnEvent(aiauto.Event{Kind: aiauto.TriggerAlert, Title: signal.Title, Text: signal.Text, HostID: signal.HostID})
+			}
 		}
 	}
 	if services.Alerts != nil {

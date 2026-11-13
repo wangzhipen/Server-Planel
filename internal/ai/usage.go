@@ -28,6 +28,31 @@ type usageMeter struct {
 	responseBytes int64
 	calls         int
 	recorded      bool
+	// tokenCap ends a run that spent this many tokens (0: no cap).
+	tokenCap int64
+}
+
+func (m *usageMeter) setCap(limit int64) {
+	if m != nil && limit > 0 {
+		m.mu.Lock()
+		m.tokenCap = limit
+		m.mu.Unlock()
+	}
+}
+
+// overCap says whether the run spent its own budget.
+func (m *usageMeter) overCap() bool {
+	if m == nil {
+		return false
+	}
+	m.mu.Lock()
+	limit := m.tokenCap
+	m.mu.Unlock()
+	if limit <= 0 {
+		return false
+	}
+	_, _, total, _ := m.Totals()
+	return total >= limit
 }
 
 type usageMeterKey struct{}

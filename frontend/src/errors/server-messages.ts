@@ -410,6 +410,8 @@ export const SERVER_MESSAGES: Array<[string, string]> = [
   ["这台主机已关闭 AI 访问", "AI access is turned off for this host"],
   ["主机服务不可用", "The host service is unavailable"],
   ["请给出 1–200 字的检索词", "Give a search of 1–200 characters"],
+  ["这个任务不是由 Webhook 触发的", "This task does not start on a webhook"],
+  ["这项修改已放进用户的「待我确认」，没有执行；在报告里说明它等待确认。", "This change was put on the user's waiting list and has not run; say in the report that it waits for confirmation."],
   ["这项修改不存在、已处理或已过期", "This change does not exist, was already handled or has expired"],
   ["这是高危修改，需要再确认一次", "This is a high-risk change: confirm it a second time"],
   ["找不到这次 AI 运行", "This AI run was not found"],
