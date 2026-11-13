@@ -1,5 +1,6 @@
 // Ratings, confirming and rejecting tool calls, and what the transcript shows.
-import type { KeyboardEvent } from "react";
+import { useEffect, useId, type KeyboardEvent } from "react";
+import { proposalFromCard, publishFileProposals, type FileProposal } from "@/lib/ai-file-proposals";
 import { Bot, Brain, Check, MessageSquarePlus, PanelLeftClose, Pencil, Search, Server, SlidersHorizontal, Trash2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { Button } from "@/components/ui/button";
@@ -146,6 +147,12 @@ export function useAIActions(ctx: ReturnType<typeof useAIState> & ReturnType<typ
   const greeting = { morning: tx("早上好", "Good morning"), noon: tx("中午好", "Good afternoon"), afternoon: tx("下午好", "Good afternoon"), evening: tx("晚上好", "Good evening") }[greetingPart()];
   const lastAssistantKey = [...items].reverse().find((item) => item.role === "assistant")?.key;
   const lastUserKey = [...items].reverse().find((item) => item.role === "user")?.key;
+  // Waiting file changes are shown in the file manager too (plan CA5).
+  const owner = useId();
+  const proposals = items.map((item) => proposalFromCard(item.tool, conversationId)).filter((item): item is FileProposal => item !== null);
+  const proposalKey = proposals.map((item) => item.token).join(",");
+  useEffect(() => { publishFileProposals(owner, proposals); }, [owner, proposalKey, conversationId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => publishFileProposals(owner, []), [owner]);
   const waitingCards = items.filter((item) => item.tool?.status === "confirmation_required" && !item.tool.resolution && cardToken(item.tool)).map((item) => item.tool as ToolCall);
   const renderCard = (item: ChatItem) => item.tool?.status === CLIENT_PENDING ? <ClientToolCard tool={item.tool} tx={tx} busy={actionBusy || sending} onRun={(call) => void answerClientCalls([call], conversationId)} onSkip={(call, reason) => void answerClientCalls([call], conversationId, reason)} /> : item.tool?.toolName === "todo_update" ? <TaskChecklist tool={item.tool} tx={tx} live={sending && item.key === lastChecklistKey} /> : item.tool ? <ToolCard tool={item.tool} hostName={hostName} tx={tx} now={now} onConfirm={(tool) => void confirmTools([tool])} onReject={(tool) => void rejectTool(tool)} onUndo={(tool, targets) => void undoChanges(tool, targets)} onAsk={(text) => void send(text)} busy={actionBusy || sending} /> : null;
   const empty = !items.length;

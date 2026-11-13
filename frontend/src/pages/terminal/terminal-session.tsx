@@ -548,7 +548,7 @@ export const TerminalSession = forwardRef<SessionHandle, SessionProps>(function 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useSessionHandle(ref, { terminalRef, searchRef, inputReadyRef, guardedSendRef, retryRef, sendFrame, connect, disconnect, hostId, hostName, onNeedPaste, toast, tx });
+  useSessionHandle(ref, { terminalRef, searchRef, inputReadyRef, guardedSendRef, retryRef, sendFrame, connect, disconnect, hostId, hostName, onNeedPaste, toast, tx, live: active && visible && focused });
 
   const menuPath = menu && onOpenPath ? findPaths(menu.text)[0]?.path : undefined;
   const closeMenu = () => {

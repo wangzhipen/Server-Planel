@@ -9,6 +9,8 @@ export interface AskAIRequest {
   hostId?: string;
   /** Open this conversation instead of asking (a run in the task tray). */
   conversationId?: string;
+  /** Put the prompt in the composer of the open conversation, unsent (plan CA5). */
+  draft?: boolean;
 }
 
 const EVENT = "panel:ask-ai";
@@ -18,6 +20,16 @@ export function askAI(request: AskAIRequest) {
   const prompt = request.prompt.trim();
   if (!prompt) return;
   pending = { prompt, hostId: request.hostId || undefined };
+  window.dispatchEvent(new CustomEvent(EVENT));
+}
+
+/** "Hand to Agent" (plan CA5): what the user selected in a terminal or the
+ * file manager goes into the composer of the open conversation, quoted, for
+ * them to ask about; nothing is sent until they do. */
+export function handToAgent(source: string, text: string) {
+  const value = text.trim();
+  if (!value) return;
+  pending = { prompt: askPrompts.handed(source, value), draft: true };
   window.dispatchEvent(new CustomEvent(EVENT));
 }
 
@@ -51,6 +63,8 @@ function block(text: string, limit?: number) {
 }
 
 export const askPrompts = {
+  handed: (source: string, text: string) =>
+    `${source}:` + block(text, 8000) + "\n",
   task: (name: string, detail: string) =>
     localize("这个任务失败了：{name}。请找出失败原因，并给出修复办法（需要改动主机时直接生成待确认操作）。任务详情与日志：", "This task failed: {name}. Find the cause and how to fix it (propose confirmed actions if the host needs changes). Task details and logs:", { name }) + block(detail, 6000),
   alert: (summary: string) =>

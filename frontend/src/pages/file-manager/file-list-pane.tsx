@@ -4,6 +4,7 @@ import { virtualWindow } from "@/lib/data-table";
 import { MAX_TEXT_BYTES } from "@/lib/file-experience";
 import { ClipboardPaste, Copy, FileArchive, FolderInput, CornerLeftUp, Download, File, FolderOpen, Loader2, Pencil, Plus, RefreshCw, Scissors, Search, Trash2, Upload, X, MonitorUp, HardDrive, KeyRound, Send, TextSearch, Recycle } from "lucide-react";
 import { openContextMenu } from "@/lib/context-menu";
+import { handFilesToAgent } from "@/pages/file-manager/hand-off";
 import { copyItem } from "@/lib/entity-menus";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -206,6 +207,7 @@ export function FileListPane({ fm }: { fm: FileManagerController }) {
                           { label: localize("修改权限", "Permissions"), disabled: busy || fileCapabilities.chmod !== true, onSelect: () => { setPermissionEntry(entry); setPermissionMode(entry.mode || ""); setPermissionError(""); } },
                           { label: localize("删除", "Delete"), destructive: true, disabled: !idle || !entry.path, onSelect: () => setPendingDelete([entry]) },
                           "separator",
+                          handFilesToAgent(checked ? visibleEntries.filter((item) => item.path && selected.includes(item.path)) : [entry], host.host?.name || host.hostId || "", t),
                           copyItem(localize("复制路径", "Copy path"), entry.path),
                           copyItem(localize("复制名称", "Copy name"), entry.name),
                         ], entry.name);

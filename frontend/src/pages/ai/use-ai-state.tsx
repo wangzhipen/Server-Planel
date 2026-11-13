@@ -320,6 +320,12 @@ export function useAIState(props: AIAssistantPageProps) {
       linkedConversation.current = "";
       const request = takeAskAI() || (linked ? { prompt: "", conversationId: linked } : null);
       if (!request) return;
+      if (request.draft) {
+        // Handed over, not asked: it waits in the composer of this conversation.
+        setInput((current) => (current.trim() ? `${current.trimEnd()}\n\n${request.prompt}` : request.prompt));
+        window.setTimeout(() => inputRef.current?.focus(), 0);
+        return;
+      }
       if (request.conversationId) {
         setAsked(request);
         return;

@@ -14,6 +14,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
 import { EditorNotice } from "@/pages/file-manager/editor-notice";
+import { AIProposalNotice } from "@/pages/file-manager/ai-proposal-notice";
 
 export function FileManagerFooter({ fm }: { fm: FileManagerController }) {
   const { download, archiveDraft, archiveError, archiveTask, bulkPermissions, busy, cancelDownload, changePermissions, closeEditor, confirmRemove, confirmRename, confirmServerCancel, conflictContent, connect, connecting, createEntry, creation, deleteResults, dirty, downloadProgress, downloadRef, editor, editorInputRef, editorRef, error, fileCapabilities, grepOpen, host, leaveAction, linuxTools, loadPath, moveMode, nameError, newName, openFile, overwriteAction, overwriteNames, path, pendingDelete, pendingRename, pendingServerCancel, permissionEntry, permissionError, permissionMode, ready, renameName, resultVerb, runArchive, saveFile, sendPaths, setArchiveDraft, setArchiveError, setArchiveTask, setBulkPermissions, setConflictContent, setCreation, setDeleteResults, setEditor, setGrepOpen, setLeaveAction, setNameError, setNewName, setOverwriteAction, setPendingDelete, setPendingRename, setPendingServerCancel, setPermissionEntry, setPermissionMode, setRenameName, setSendPaths, setTrashOpen, setUseTrash, setVersionsOpen, socket, t, trashOpen, useTrash, versionsOpen } = fm;
@@ -40,6 +41,7 @@ export function FileManagerFooter({ fm }: { fm: FileManagerController }) {
             <DialogDescription>{t("core.editorDescription")}</DialogDescription>
           </DialogHeader>
           <DialogBody className="flex flex-col">
+          {editor && <AIProposalNotice hostId={host.hostId} folder="" file={editor.path} className="mb-2" />}
           {editor && <EditorNotice editor={editor} busy={busy} onPart={(part) => { const current = editor; editorRef.current = null; setEditor(null); void openFile({ path: current.path, name: current.name, size: current.preview?.size }, part); }} onDownload={() => download({ path: editor.path, name: editor.name, size: editor.preview?.size })} onConvert={() => setEditor((value) => value ? { ...value, readOnly: undefined, converted: true } : value)} />}
           <Textarea
             ref={editorInputRef}

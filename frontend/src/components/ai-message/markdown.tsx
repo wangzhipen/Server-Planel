@@ -1,6 +1,9 @@
 // Drawing markdown: inline text, lists and code blocks.
 import { useState } from "react";
-import { ArrowUpRight, BookOpen, Check, Copy, Download, Eye } from "lucide-react";
+import "@/i18n/pages/ai-terminal-insert";
+import { ArrowUpRight, BookOpen, Check, Copy, Download, Eye, SquareTerminal } from "lucide-react";
+import { useToast } from "@/components/ui/toast";
+import { isShellBlock, useTerminalTarget } from "@/lib/terminal-target";
 import { PlainButton } from "@/components/ui/plain-button";
 import { entityTarget, panelLinkPath } from "@/lib/panel-links";
 import { EntityTag } from "@/components/ai-message/entity-tag";
@@ -97,6 +100,31 @@ export function MarkdownList({ block }: { block: MarkdownListBlock }) {
   );
 }
 
+/** "Insert into terminal" (plan CA5): the command goes to the prompt of the
+ * terminal the user last worked in, and is not run. */
+function InsertIntoTerminal({ text }: { text: string }) {
+  const { t } = useI18n();
+  const { toast } = useToast();
+  const target = useTerminalTarget();
+  if (!target) return null;
+  return (
+    <Button
+      type="button"
+      size="sm"
+      variant="ghost"
+      className="h-7 text-slate-300 hover:text-white"
+      title={t("aiTerminalInsert.insertTitle", { label: target.label })}
+      onClick={() => {
+        const outcome = target.insert(text);
+        toast(outcome === "inserted" ? t("aiTerminalInsert.inserted", { label: target.label }) : t(outcome === "multiline" ? "aiTerminalInsert.multiline" : "aiTerminalInsert.offline"));
+      }}
+    >
+      <SquareTerminal className="h-3.5 w-3.5" />
+      {t("aiTerminalInsert.insert")}
+    </Button>
+  );
+}
+
 export function CodeBlock({ language, text }: { language: string; text: string }) {
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
@@ -125,6 +153,7 @@ export function CodeBlock({ language, text }: { language: string; text: string }
       <div className="flex items-center justify-between border-b border-slate-800 px-3 py-1.5 text-xs text-slate-400">
         <span>{language}</span>
         <span className="flex items-center gap-1">
+          {isShellBlock(language, text) && <InsertIntoTerminal text={text} />}
           {canPreview && (
             <Button
               type="button"

@@ -3,6 +3,7 @@
 // conversation. It follows the active tab's page context, can pin one, can be
 // resized, and can move to its own window.
 import "@/i18n/pages/agent-dock";
+import "@/i18n/pages/ai-hand-off";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { ExternalLink, Maximize2, Pin, PinOff, Sparkles, X } from "lucide-react";
 import { lazyPage } from "@/lib/stale-bundle";
@@ -13,6 +14,9 @@ import { PlainButton } from "@/components/ui/plain-button";
 import { WorkbenchVisibilityProvider } from "@/layouts/workbench-context";
 import { AgentRuns } from "@/desktop/shell/agent-runs";
 import { hostIdFromPath, type RouteKey } from "@/app/routes";
+import { handToAgent } from "@/lib/ask-ai";
+import { REMOTE_DRAG, type RemoteDrag } from "@/lib/local-files";
+import { handedFiles } from "@/pages/file-manager/hand-off";
 import { livePageContext, pageChips, pinPageContext, setPageRoute, usePageContext, usePinnedPageContext, type PageContext } from "@/lib/page-context";
 
 const AIAssistantPage = lazyPage(() => import("@/pages/ai-assistant-page").then((module) => ({ default: module.AIAssistantPage })));
@@ -40,6 +44,24 @@ export function contextLabel(page: PageContext, hostName: (id?: string) => strin
   return pageChips(page, hostName).map((chip) => chip.label).filter(Boolean).slice(0, 2).join(" · ");
 }
 
+/** What a drop on the panel hands to the Agent (plan CA5): files dragged from
+ * the file manager, or dragged text. Files from this computer are left to the
+ * composer, which takes pictures. */
+export function droppedForAgent(data: { types: readonly string[]; getData(type: string): string }): { kind: "files" | "text"; text: string } | null {
+  if (data.types.includes(REMOTE_DRAG)) {
+    try {
+      const files = JSON.parse(data.getData(REMOTE_DRAG)) as RemoteDrag[];
+      const text = handedFiles(Array.isArray(files) ? files.map((file) => ({ path: String(file.path || ""), size: typeof file.size === "number" ? file.size : undefined })) : []);
+      return text ? { kind: "files", text } : null;
+    } catch {
+      return null;
+    }
+  }
+  if (data.types.includes("Files")) return null;
+  const text = data.types.includes("text/plain") ? data.getData("text/plain").trim() : "";
+  return text ? { kind: "text", text } : null;
+}
+
 /** Where the panel goes when it moves to its own window. */
 export function detachedPath(conversationId: string) {
   return conversationId ? `/ai?conversation=${encodeURIComponent(conversationId)}` : "/ai";
@@ -64,6 +86,7 @@ export function AgentDock({ open, onOpenChange, context, source, hidden, hostNam
   const pinned = usePinnedPageContext();
   const [width, setWidth] = useState(storedWidth);
   const [dragging, setDragging] = useState(false);
+  const [dropping, setDropping] = useState(false);
   // Mounted on first open and kept, so closing or switching tabs keeps the
   // conversation and an answer still streaming.
   const [mounted, setMounted] = useState(open);
@@ -100,9 +123,20 @@ export function AgentDock({ open, onOpenChange, context, source, hidden, hostNam
     desktopPost({ t: "window", path: detachedPath(conversation.current) });
     onOpenChange(false);
   }
+  const takes = (types: readonly string[]) => types.includes(REMOTE_DRAG) || (types.includes("text/plain") && !types.includes("Files"));
+  function drop(event: React.DragEvent<HTMLElement>) {
+    setDropping(false);
+    const handed = droppedForAgent(event.dataTransfer);
+    if (!handed) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const host = hostName(hostIdFromPath(source) || undefined);
+    handToAgent(handed.kind === "files" ? (host ? t("aiHandOff.filesOn", { host }) : t("aiHandOff.files")) : label || t("agentDock.title"), handed.text);
+  }
   if (!mounted) return null;
   return (
-    <aside data-testid="agent-dock" aria-label={t("agentDock.label")} aria-hidden={!shown} className={cn("dt-agent-dock relative flex min-h-0 shrink-0 flex-col", !shown && "hidden", dragging && "select-none")} style={{ width }}>
+    <aside data-testid="agent-dock" aria-label={t("agentDock.label")} aria-hidden={!shown} className={cn("dt-agent-dock relative flex min-h-0 shrink-0 flex-col", !shown && "hidden", dragging && "select-none")} style={{ width }} onDragOver={(event) => { if (!takes(event.dataTransfer.types)) return; event.preventDefault(); event.dataTransfer.dropEffect = "copy"; setDropping(true); }} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropping(false); }} onDrop={drop}>
+      {dropping && <div className="pointer-events-none absolute inset-1 z-20 grid place-items-center rounded-[14px] border-2 border-dashed border-primary bg-primary/10 text-sm font-medium text-primary">{t("aiHandOff.dropHere")}</div>}
       <div role="separator" aria-orientation="vertical" aria-label={t("agentDock.resize")} aria-valuenow={width} aria-valuemin={DOCK_MIN} aria-valuemax={DOCK_MAX} tabIndex={0} className="dt-sash-v" onPointerDown={beginDrag} onKeyDown={(event) => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); setWidth((value) => clampDockWidth(value + (event.key === "ArrowLeft" ? 24 : -24))); } }} />
       <div className="flex h-10 shrink-0 items-center gap-2 rounded-t-[14px] border-b border-border/70 bg-muted/40 px-2.5">
         <span className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground"><Sparkles className="h-3.5 w-3.5" /></span>

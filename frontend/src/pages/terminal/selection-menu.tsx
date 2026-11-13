@@ -1,10 +1,11 @@
 // The menu over a terminal selection: copy it, ask the AI about it, or open a
 // path in it in the file manager.
-import { Copy, FolderOpen, Sparkles } from "lucide-react";
+import "@/i18n/pages/ai-hand-off";
+import { Copy, FolderOpen, Sparkles, SquareArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { useI18n } from "@/i18n";
-import { askAI, askPrompts } from "@/lib/ask-ai";
+import { askAI, askPrompts, handToAgent } from "@/lib/ask-ai";
 import { copyText } from "@/lib/clipboard";
 import { isLocalShell } from "@/lib/local-shell";
 
@@ -22,7 +23,7 @@ export function SelectionMenu({ menu, path, hostId, onDismiss, onClose, onClearS
   onClearSelection: () => void;
   onOpenPath?: (path: string) => void;
 }) {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const { toast } = useToast();
   return (
     <div className="fixed inset-0 z-[70]" onMouseDown={onDismiss} onContextMenu={(event) => { event.preventDefault(); onDismiss(); }} onKeyDown={(event) => { if (event.key === "Escape") onClose(); }}>
@@ -30,11 +31,12 @@ export function SelectionMenu({ menu, path, hostId, onDismiss, onClose, onClearS
         role="menu"
         aria-label={tx("选中内容", "Selection")}
         className="fixed min-w-44 rounded-lg border bg-popover p-1 text-sm text-popover-foreground shadow-lg"
-        style={{ left: Math.min(menu.x, window.innerWidth - 200), top: Math.min(menu.y, window.innerHeight - 160) }}
+        style={{ left: Math.min(menu.x, window.innerWidth - 200), top: Math.min(menu.y, window.innerHeight - 200) }}
         onMouseDown={(event) => event.stopPropagation()}
       >
         <Button variant="ghost" role="menuitem" autoFocus className={itemClass} onClick={() => { const text = menu.text; onClose(); onClearSelection(); void copyText(text).then(() => toast(tx("已复制选中内容", "Selection copied")), () => toast(tx("复制失败，请用 Ctrl+C", "Copy failed; use Ctrl+C"))); }}><Copy className="h-4 w-4" />{tx("复制", "Copy")}</Button>
         <Button variant="ghost" role="menuitem" className={itemClass} onClick={() => { const text = menu.text; onClose(); askAI({ prompt: askPrompts.terminal(text), hostId: isLocalShell(hostId) ? undefined : hostId || undefined }); }}><Sparkles className="h-4 w-4" />{tx("问 AI", "Ask AI")}</Button>
+        <Button variant="ghost" role="menuitem" className={itemClass} title={t("aiHandOff.title")} onClick={() => { const text = menu.text; onClose(); handToAgent(t("aiHandOff.terminal"), text); }}><SquareArrowRight className="h-4 w-4" />{t("aiHandOff.action")}</Button>
         {path && <Button variant="ghost" role="menuitem" className={itemClass} onClick={() => { onClose(); onOpenPath?.(path); }}><FolderOpen className="h-4 w-4" /><span className="min-w-0 truncate">{tx("在文件管理中打开", "Open in file manager")} <code className="text-xs text-muted-foreground">{path}</code></span></Button>}
       </div>
     </div>

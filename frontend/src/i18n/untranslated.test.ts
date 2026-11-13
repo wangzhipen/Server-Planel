@@ -7,6 +7,8 @@ import { describe, expect, it } from "vitest";
 const ALLOWED: Record<string, RegExp> = {
   "components/header.tsx": /^中文$/,
   "lib/ai-retry.ts": /./,
+  // The server's own summary line for a file change (internal/aitools/config.go).
+  "lib/ai-file-proposals.ts": /^新建文件$/,
   "lib/host-import.ts": /./,
   // Notes the assistant sends the model, not UI copy.
   "pages/ai/transcript.ts": /^\[操作结果\]$|^已生成待确认的操作|^\[已获取 |^（客户端工具结果：$|^工具$|用户框选的截图/,
