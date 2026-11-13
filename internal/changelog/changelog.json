@@ -1,5 +1,19 @@
 [
   {
+    "release": 377,
+    "date": "2026-11-13",
+    "items": [
+      {"area":"panel","zh":"「待我确认」：AI 等你确认的修改集中在顶栏通知里，关掉对话也能确认或拒绝；等 3 分钟会提醒（只带链接），24 小时没处理自动取消并记入审计","en":"\"Waiting for me\": changes the AI wants you to confirm gather in the top-bar inbox, where you can confirm or reject them even after closing the chat; a reminder (link only) goes out after 3 minutes, and after 24 hours they are cancelled and audited"},
+      {"area":"panel","zh":"自动处置增加「演练」模式和不能关闭的硬性限制：只运行 L2 预案、每台主机每小时次数上限、失败后 24 小时不再自动执行、隔离或 AI 访问受限的主机不自动处置；没执行的原因写在告警上","en":"Automatic fixes gain a dry-run mode and hard limits that cannot be turned off: only L2 runbooks, an hourly cap per host, no automatic retry for 24 hours after a failure, and no automatic fixes on isolated hosts or hosts with limited AI access; the reason a fix did not run is shown on the alert"},
+      {"area":"panel","zh":"AI 任务可以在事件上运行（任务失败、部署完成、备份失败、证书即将到期、新主机接入、告警）或由签名的 Webhook 触发；可以设置只读、修改需确认或自动执行 L2 修改，单次 Token 上限，以及把结果存入知识库","en":"AI tasks can start on events (a failed task, a finished deployment, a failed backup, an expiring certificate, a new host, an alert) or a signed webhook; each can be read-only, propose changes for confirmation or run L2 changes, with a token cap per run and results saved to the knowledge base"},
+      {"area":"panel","zh":"外部 AI 客户端可以通过 MCP 工具 ai_agent_run 把任务交给面板 AI，修改进入令牌所属用户的「待我确认」","en":"External AI clients can hand the panel AI a task through the ai_agent_run MCP tool; its changes wait in the token owner's \"Waiting for me\""},
+      {"area":"panel","zh":"助手可以把同一项检查并行分发到多台主机（最多 30 台），对话里只出现一张汇总表；需要的修改合成一张确认卡片","en":"The assistant can run the same check on up to 30 hosts in parallel and shows one summary table; the changes they suggest come as one confirmation"},
+      {"area":"panel","zh":"告警展开后固定四步：分析、建议处置、验证、复盘；管理员一键让 AI 写复盘，保存到报告并存入知识库","en":"An open alert shows four steps: analyse, suggested fix, verify and postmortem; administrators can have the AI write the postmortem in one click, kept in reports and the knowledge base"},
+      {"area":"panel","zh":"新建网站、数据库、虚拟机和部署应用的向导顶部可以「描述你要什么」，AI 填好各步字段（不填密码），你检查后再提交","en":"The new-site, database, machine and deployment wizards start with \"describe what you want\": the AI fills the fields (never passwords) and you check them before submitting"},
+      {"area":"panel","zh":"巡检和任务报告逐条列出发现的问题，每条有「前往」和「让 AI 处理」；任何报告都可以追问","en":"Inspection and task reports list each problem with \"Go there\" and \"Let AI handle it\"; any report can be followed up in the chat"}
+    ]
+  },
+  {
     "release": 376,
     "date": "2026-11-13",
     "items": [
