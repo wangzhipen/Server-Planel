@@ -17,8 +17,8 @@ import { useI18n } from "@/i18n";
 import { auditActionLabel } from "@/pages/audit-format";
 import { formatTimestamp } from "@/lib/formatters";
 import { askAI, askPrompts } from "@/lib/ask-ai";
-import { RootCausePanel } from "@/pages/alert-root-cause";
-import { MaintenanceBar, RemedyPanel, remediationBadge, type AlertEvent } from "@/pages/alert-remedy";
+import { MaintenanceBar, remediationBadge, type AlertEvent } from "@/pages/alert-remedy";
+import { AlertLoop } from "@/pages/alerts/alert-loop";
 import { HostImpact } from "@/pages/host-story";
 import { inboxChanged } from "@/lib/inbox";
 import { bilingualText } from "@/pages/task-format";
@@ -156,8 +156,7 @@ export function EventsTab({ tx, refresh, reload, hosts, hostName, onNavigate, on
               {event.members.map((member) => <li key={member.id} className="flex flex-wrap items-center gap-2">{stateBadge(member, tx)}<span className="min-w-0 flex-1 truncate">{bilingualText(member.title)}</span>{member.hostId && <HostLink hostId={member.hostId} name={hostName(member.hostId)} className="text-primary" />}</li>)}
             </ul>}
             {event.state === "firing" && impactHosts(event).map((hostId) => <div key={hostId} className="space-y-0.5">{impactHosts(event).length > 1 && <p className="text-xs font-medium">{hostName(hostId)}</p>}<HostImpact hostId={hostId} onNavigate={onNavigate} compact /></div>)}
-            {(event.state === "firing" || event.remediation) && <RemedyPanel event={event} isAdmin={isAdmin} hosts={hosts} hostName={hostName} onNavigate={onNavigate} onChanged={reload} />}
-            <RootCausePanel event={event} host={event.hostId ? hostName(event.hostId) : ""} />
+            <AlertLoop event={event} isAdmin={isAdmin} hosts={hosts} hostName={hostName} onNavigate={onNavigate} onChanged={reload} />
             <EventTimeline event={event} tx={tx} hostName={hostName} />
             <p className="text-xs text-muted-foreground">{event.notifiedAt ? tx("已通知于 {time}", "Notified at {time}", { time: formatTimestamp(event.notifiedAt) }) : tx("没有发出通知（静默、抑制或合并）", "No notification was sent (silenced, held back or merged)")}{event.ackBy ? ` · ${tx("确认人", "acknowledged by")} ${event.ackBy}` : ""}{event.resolvedAt ? ` · ${tx("恢复于", "resolved")} ${formatTimestamp(event.resolvedAt)}` : ""}</p>
             <div className="flex flex-wrap gap-2">

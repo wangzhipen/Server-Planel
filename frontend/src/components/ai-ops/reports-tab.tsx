@@ -1,4 +1,5 @@
 // Reports the assistant wrote, with feedback.
+import "@/i18n/pages/ai-reports";
 import { useMemo, useState } from "react";
 import { Loader2, RefreshCw, Search, Trash2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -27,7 +28,8 @@ export const reportTitle = (report: Report, tx: (zh: string, en: string) => stri
 
 const reportKinds = (tx: (zh: string, en: string) => string): Array<[string, string]> => [["", tx("全部", "All")], ["case", tx("处理记录", "Cases")], ["diagnostic", tx("诊断", "Diagnostics")], ["incident", tx("故障分析", "Incidents")], ["inspection", tx("巡检", "Inspections")], ["task", tx("定时任务", "Scheduled")]];
 
-function reportKindLabel(kind: string, tx: (zh: string, en: string) => string) {
+function reportKindLabel(kind: string, tx: (zh: string, en: string) => string, t: (key: string) => string) {
+  if (kind === "postmortem") return t("aiReports.postmortem");
   return kind === "case" ? tx("处理记录", "Case") : kind === "diagnostic" ? tx("诊断", "Diagnostic") : kind === "incident" ? tx("故障", "Incident") : kind === "task" ? tx("定时任务", "Scheduled") : tx("巡检", "Inspection");
 }
 
@@ -87,7 +89,7 @@ export function ReportsTab({ initialKind = "" }: { initialKind?: string }) {
               return (
                 <PlainButton key={report.id} type="button" onClick={() => { setSelectedId(report.id); setReading(true); }} aria-current={active ? "true" : undefined} className={cn("block w-full rounded-lg border px-3 py-2.5 text-left transition-colors", active ? "border-primary/60 bg-accent text-accent-foreground" : "border-transparent bg-card hover:border-border hover:bg-muted")}>
                   <span className="flex min-w-0 items-center gap-2">
-                    <Badge variant={reportKindVariant(report)} className="shrink-0">{reportKindLabel(report.kind, tx)}</Badge>
+                    <Badge variant={reportKindVariant(report)} className="shrink-0">{reportKindLabel(report.kind, tx, t)}</Badge>
                     <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{reportTitle(report, tx)}</span>
                   </span>
                   <span className="mt-1 block truncate text-xs text-muted-foreground">{formatTimestamp(report.createdAt)}{report.tokens ? ` · ${formatTokens(report.tokens)} tokens` : ""}</span>
@@ -106,7 +108,7 @@ export function ReportsTab({ initialKind = "" }: { initialKind?: string }) {
                   <div className="min-w-0 flex-1">
                     <p className="break-words text-base font-semibold leading-snug">{reportTitle(selected, tx)}</p>
                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                      <Badge variant={reportKindVariant(selected)}>{reportKindLabel(selected.kind, tx)}</Badge>
+                      <Badge variant={reportKindVariant(selected)}>{reportKindLabel(selected.kind, tx, t)}</Badge>
                       {selected.status === "failed" && <Badge variant="danger">{tx("失败", "Failed")}</Badge>}
                       <span>{formatTimestamp(selected.createdAt)}</span>
                       {selected.elapsedMs ? <span>· {tx("耗时 {n} 秒", "{n}s", { n: Math.round(selected.elapsedMs / 1000) })}</span> : null}

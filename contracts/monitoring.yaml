@@ -149,6 +149,16 @@ routes:
     path: /api/v8/alert-center/events/{eventId}/remedy
     response: V8AlertCenterRemedy
     permission: authenticated
+  - name: alerts.center.event.postmortem
+    method: GET
+    path: /api/v8/alert-center/events/{eventId}/postmortem
+    response: V8AlertCenterPostmortem
+    permission: authenticated
+  - name: alerts.center.event.postmortem.write
+    method: POST
+    path: /api/v8/alert-center/events/{eventId}/postmortem
+    response: V8AlertCenterPostmortem
+    permission: admin
   - name: alerts.center.event.remediate
     method: POST
     path: /api/v8/alert-center/events/{eventId}/remediate
@@ -495,6 +505,11 @@ schema:
       hostId: string
       minutes: integer
       note: string?
+  V8AlertCenterPostmortem:
+    fields:
+      success: boolean
+      report: object
+      knowledgeId: string
   V8AlertCenterRemediateResult:
     fields:
       success: boolean

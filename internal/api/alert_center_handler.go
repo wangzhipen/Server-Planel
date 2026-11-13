@@ -18,6 +18,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/hostexec"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/insight"
+	"github.com/dapenginfo/server-panel-v4/internal/aiauto"
 	"github.com/dapenginfo/server-panel-v4/internal/remedy"
 	"github.com/gin-gonic/gin"
 )
@@ -49,6 +50,8 @@ type AlertCenterHandler struct {
 	TopHistory *monitoring.TopHistory
 	// P95 reads a metric's 95th percentile for the noisiest-rules check.
 	P95 P95
+	// Postmortems writes and keeps the AI postmortem of an alert.
+	Postmortems *aiauto.Service
 }
 
 func RegisterAlertCenterRoutes(group *gin.RouterGroup, handler *AlertCenterHandler) {
@@ -67,6 +70,8 @@ func RegisterAlertCenterRoutes(group *gin.RouterGroup, handler *AlertCenterHandl
 	group.GET(generated.GinPath("alerts.center.log.clusters"), handler.LogClusters)
 	group.GET(generated.GinPath("alerts.center.event.remedy"), handler.Remedy)
 	group.POST(generated.GinPath("alerts.center.event.remediate"), handler.Remediate)
+	group.GET(generated.GinPath("alerts.center.event.postmortem"), handler.Postmortem)
+	group.POST(generated.GinPath("alerts.center.event.postmortem.write"), handler.WritePostmortem)
 	group.POST(generated.GinPath("alerts.center.maintenance.start"), handler.StartMaintenance)
 	group.GET(generated.GinPath("alerts.center.noise"), handler.Noise)
 	group.GET(generated.GinPath("alerts.center.stats"), handler.Stats)
