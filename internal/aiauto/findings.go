@@ -26,10 +26,12 @@ var (
 // ones that are well formed; a link that is not a plain panel path is
 // dropped, and so is a host the run did not report on.
 func findingsFrom(content string) []ai.Finding {
-	match := factsBlock.FindStringSubmatch(strings.TrimSpace(content))
-	if match == nil {
+	content = strings.TrimSpace(content)
+	index := lastFacts(content)
+	if index == nil {
 		return nil
 	}
+	match := []string{content[index[0]:index[1]], content[index[2]:index[3]]}
 	var raw struct {
 		Findings []ai.Finding `json:"findings"`
 	}

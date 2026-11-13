@@ -223,7 +223,12 @@ const analysisPrompt = `以下告警刚刚触发，请立即做一次只读的�
 要求：
 1. 先用 knowledge_search 查有没有相似的历史案例，再用只读工具（指标、体检、日志、拨测等）收集证据；不要执行任何修改操作。
 2. 输出 Markdown，包含：**结论**（一句话，能确定是误报或已恢复就直接说）、**证据**、**原因**、**处理办法**（具体命令或配置项，最多 3 条，需要人工确认的变更要标明）、**是否需要立即人工介入**。只写证据支持的内容，不写泛泛的优化或监控建议。
-3. 最后单独输出一个 json 代码块，格式：{"summary":"一句话结论","cause":"最可能的原因","solution":"建议的处理办法"}。`
+3. 最后单独输出一个 json 代码块，格式：{"summary":"一句话结论","cause":"最可能的原因","solution":"建议的处理办法"}。` + reportTail
+
+// reportTail keeps a stored report readable: in Chinese, starting with the
+// conclusion, and ending on the json block (a model once opened in English
+// with its working notes and asked a question after the block).
+const reportTail = "\n全文用中文，直接从结论写起，不写「我已经拿到所需信息」这类过程说明；json 代码块是回答的最后一部分，之后不要再写任何内容。"
 
 const inspectionPrompt = `请对面板管理的全部主机做一次例行巡检（只读，不做任何修改）。
 
@@ -231,7 +236,7 @@ const inspectionPrompt = `请对面板管理的全部主机做一次例行巡检
 1. panel_overview 了解全局；对资源异常、告警中或离线的主机用 host_metrics / host_diagnose 深入查看。
 2. 如果可用：security_overview 看安全状态，probe_checks 看拨测可用率，backup_status 看备份是否按时成功，agent_versions 看是否有需要升级的 Agent，list_tasks 看最近失败的任务。
 3. 输出 Markdown 巡检报告：**总体结论**（一句话 + 健康评分 0-100）；有问题时再加**需要处理的问题**（表格：主机/问题/证据/怎么处理）。只写工具结果能证明的问题，处理办法要具体；不写"建议定期检查""建议优化"这类没有证据的内容，不列正常的模块，使用率没到告警线、已经结束的历史失败不算问题。全部正常就写"一切正常"并结束。
-4. 最后单独输出一个 json 代码块：{"summary":"一句话总体结论","score":0-100,"findings":[]}。` + findingsRule
+4. 最后单独输出一个 json 代码块：{"summary":"一句话总体结论","score":0-100,"findings":[]}。` + findingsRule + reportTail
 
 // lastInspectionHint keeps a known problem from being reported as new every
 // time.
@@ -413,14 +418,26 @@ func due(settings Settings, now time.Time) bool {
 	return last.Before(slot)
 }
 
-var factsBlock = regexp.MustCompile("(?s)```json\\s*(\\{.*?\\})\\s*```\\s*$")
+// factsBlock is the json block the prompts ask for at the end. Models
+// sometimes add a sentence after it, so the last block counts wherever it is.
+var factsBlock = regexp.MustCompile("(?s)```json\\s*(\\{.*?\\})\\s*```")
 
-// splitFacts removes the trailing json block the prompts ask for and
-// returns its fields as text.
+// lastFacts is the submatch index of the last json block in content, or nil.
+func lastFacts(content string) []int {
+	all := factsBlock.FindAllStringSubmatchIndex(content, -1)
+	if len(all) == 0 {
+		return nil
+	}
+	return all[len(all)-1]
+}
+
+// splitFacts removes the json block the prompts ask for and returns its
+// fields as text. A line the model wrote after the block is dropped: it is
+// usually an offer to help, which a stored report cannot take up.
 func splitFacts(content string) (string, map[string]string) {
 	facts := map[string]string{}
 	content = strings.TrimSpace(content)
-	match := factsBlock.FindStringSubmatchIndex(content)
+	match := lastFacts(content)
 	if match == nil {
 		return content, facts
 	}
