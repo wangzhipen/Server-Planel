@@ -13,6 +13,7 @@ import { desktopPost } from "@/lib/desktop";
 import { PlainButton } from "@/components/ui/plain-button";
 import { WorkbenchVisibilityProvider } from "@/layouts/workbench-context";
 import { AgentRuns } from "@/desktop/shell/agent-runs";
+import { AgentOffline } from "@/desktop/shell/agent-offline";
 import { hostIdFromPath, type RouteKey } from "@/app/routes";
 import { handToAgent } from "@/lib/ask-ai";
 import { REMOTE_DRAG, type RemoteDrag } from "@/lib/local-files";
@@ -67,7 +68,7 @@ export function detachedPath(conversationId: string) {
   return conversationId ? `/ai?conversation=${encodeURIComponent(conversationId)}` : "/ai";
 }
 
-export function AgentDock({ open, onOpenChange, context, source, hidden, hostName, onOpenPage }: {
+export function AgentDock({ open, onOpenChange, context, source, hidden, hostName, onOpenPage, offline = false, user = "" }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   context: RouteKey;
@@ -76,6 +77,9 @@ export function AgentDock({ open, onOpenChange, context, source, hidden, hostNam
   hidden?: boolean;
   hostName: (id?: string) => string;
   onOpenPage: () => void;
+  /** The panel server cannot be reached (plan CA8). */
+  offline?: boolean;
+  user?: string;
 }) {
   const { t } = useI18n();
   // The assistant reads which page and host a question comes from.
@@ -91,6 +95,9 @@ export function AgentDock({ open, onOpenChange, context, source, hidden, hostNam
   // conversation and an answer still streaming.
   const [mounted, setMounted] = useState(open);
   useEffect(() => { if (open) setMounted(true); }, [open]);
+  // The assistant's code comes from the panel: it is first loaded only while the panel answers.
+  const [loadable, setLoadable] = useState(!offline);
+  useEffect(() => { if (!offline) setLoadable(true); }, [offline]);
   useEffect(() => {
     try { window.localStorage.setItem(widthKey, String(width)); } catch { /* Layout is a convenience. */ }
   }, [width]);
@@ -149,11 +156,12 @@ export function AgentDock({ open, onOpenChange, context, source, hidden, hostNam
         <PlainButton type="button" className="dt-bar-button" title={t("agentDock.detach")} aria-label={t("agentDock.detach")} onClick={detach}><ExternalLink className="h-3.5 w-3.5" /></PlainButton>
         <PlainButton type="button" className="dt-bar-button" title={t("agentDock.close")} aria-label={t("agentDock.close")} onClick={() => onOpenChange(false)}><X className="h-3.5 w-3.5" /></PlainButton>
       </div>
-      <AgentRuns active={shown} />
-      <div className="dt-agent-dock-sheet min-h-0 flex-1">
+      {offline && <AgentOffline user={user} />}
+      {!offline && <AgentRuns active={shown} user={user} />}
+      <div className={cn("dt-agent-dock-sheet min-h-0 flex-1", offline && "hidden")}>
         <WorkbenchVisibilityProvider active={shown}>
           <Suspense fallback={<div className="p-4 text-xs text-muted-foreground">{t("agentDock.loading")}</div>}>
-            <AIAssistantPage mode="docked" initialContext={context} initialSource={source} onConversation={onConversation} />
+            {loadable && <AIAssistantPage mode="docked" initialContext={context} initialSource={source} onConversation={onConversation} />}
           </Suspense>
         </WorkbenchVisibilityProvider>
       </div>

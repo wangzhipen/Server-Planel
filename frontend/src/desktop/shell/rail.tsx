@@ -1,5 +1,6 @@
 // The shell's rail, panel switcher, saved layout and gateway health.
 import { useCallback, useEffect, useRef, useState } from "react";
+import { forgetOffline } from "@/lib/ai-offline-cache";
 import { CircleUser, Languages, LogOut, MonitorCog, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Plus, Sun, UserRound } from "lucide-react";
 import { APP_ROUTES, type RouteKey } from "@/app/routes";
 import { NAV_GROUPS } from "@/components/sidebar";
@@ -101,7 +102,7 @@ export function ActivityRail({ activeRoute, username, role, wide, width, onToggl
     { label: tx("English", "中文"), icon: <Languages className="h-3.5 w-3.5" />, onSelect: () => setLanguage(language === "zh-CN" ? "en-US" : "zh-CN") },
     { label: tx("客户端设置", "Client settings"), icon: <MonitorCog className="h-3.5 w-3.5" />, hint: "Ctrl+,", onSelect: onOpenSettings },
     { separator: true },
-    { label: t("header.logout"), icon: <LogOut className="h-3.5 w-3.5" />, danger: true, onSelect: () => window.location.assign("/logout") },
+    { label: t("header.logout"), icon: <LogOut className="h-3.5 w-3.5" />, danger: true, onSelect: () => { forgetOffline(); window.location.assign("/logout"); } },
   ];
   const open = (kind: "more" | "user") => (event: React.MouseEvent) => {
     const box = event.currentTarget.getBoundingClientRect();

@@ -13,6 +13,7 @@ import { useI18n } from "@/i18n";
 import { openAIConversation } from "@/lib/ask-ai";
 import { groupRuns, parseRuns, runChecklist, type RunGroup } from "@/lib/ai-runs";
 import { cn } from "@/lib/utils";
+import { rememberRuns } from "@/lib/ai-offline-cache";
 
 const shownKey = "server-panel:agent-runs-open";
 const POLL_MS = 15_000;
@@ -22,7 +23,7 @@ function storedOpen() {
   try { return window.localStorage.getItem(shownKey) !== "0"; } catch { return true; }
 }
 
-export function AgentRuns({ active }: { active: boolean }) {
+export function AgentRuns({ active, user }: { active: boolean; user: string }) {
   const { t } = useI18n();
   const statusText = useRunStatusText();
   const [open, setOpen] = useState(storedOpen);
@@ -38,6 +39,10 @@ export function AgentRuns({ active }: { active: boolean }) {
   }, [active]);
   // The same list as the task center's AI card, so the two share one request.
   const runs = useV8Query("ai-run-history", () => v8Api.call<unknown>("GET", "/api/v8/ai/run-history?limit=30").then(parseRuns), [], { refresh: tick, enabled: active, retry: 0 });
+  // Kept for when the panel cannot be reached (plan CA8).
+  useEffect(() => {
+    if (runs.data) rememberRuns(user, runs.data.map((run) => ({ id: run.id, title: run.title, status: run.status, at: run.updatedAt || run.startedAt, conversationId: run.conversationId })));
+  }, [runs.data, user]);
   const now = Date.now();
   const groups = groupRuns(runs.data || [], now);
   // Something waiting for the user comes first.

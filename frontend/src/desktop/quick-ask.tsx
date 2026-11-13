@@ -14,17 +14,12 @@ import { PlainButton } from "@/components/ui/plain-button";
 import { useToast } from "@/components/ui/toast";
 import { dragHandlers } from "@/desktop/window-controls";
 import { useNativeEvent, useNativeState } from "@/desktop/native";
-import { runNativeTool, useClientToolHost } from "@/desktop/shell/client-tool-host";
+import { localToken, runNativeTool, useClientToolHost } from "@/desktop/shell/client-tool-host";
 import type { DesktopActions } from "@/lib/desktop";
 
 const AIAssistantPage = lazyPage(() => import("@/pages/ai-assistant-page").then((module) => ({ default: module.AIAssistantPage })));
 
-/** A token for a screenshot the user asked for here, in the form the program takes. */
-export function localToken() {
-  const bytes = new Uint8Array(16);
-  crypto.getRandomValues(bytes);
-  return `ct_${Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
-}
+export { localToken } from "@/desktop/shell/client-tool-host";
 
 /** The quick window opens pages in the main window, not in itself. */
 const adopt = (path: string) => desktopPost({ t: "adopt", path });

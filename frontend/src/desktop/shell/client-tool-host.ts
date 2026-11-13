@@ -90,6 +90,13 @@ export function runOpen(plan: OpenPlan, actions: Pick<DesktopActions, "openTab" 
   return plan.steps.length ? { ok: true, content: lines.join("\n") } : { ok: false, error: lines.join("; ").slice(0, 200) || "nothing to open" };
 }
 
+/** A token for a tool the user asked for in the client itself (not the model), in the form the program takes. */
+export function localToken() {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return `ct_${Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+}
+
 /** Asks the program to run one native tool and waits for its answer. */
 export function runNativeTool(tool: string, token: string, args: Record<string, unknown>, wait = NATIVE_TOOL_WAIT_MS): Promise<ClientToolOutcome> {
   return new Promise((resolve) => {

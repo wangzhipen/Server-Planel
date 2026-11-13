@@ -514,7 +514,7 @@ export function MainLayout({
             </section>
           )}
         </main>
-        <AgentDock open={aiOpen} onOpenChange={setAiOpen} context={aiContextFromPath(activePath, activeRoute)} source={activePath} hidden={activeRoute === "ai"} hostName={hostLabel} onOpenPage={() => onNavigate("/ai")} />
+        <AgentDock open={aiOpen} onOpenChange={setAiOpen} context={aiContextFromPath(activePath, activeRoute)} source={activePath} hidden={activeRoute === "ai"} hostName={hostLabel} onOpenPage={() => onNavigate("/ai")} offline={health.known && !health.online} user={username} />
       </div>
 
       <CertificateChangeDialog panel={currentPanel} open={checkingCert} onClose={() => setCheckingCert(false)} onTrusted={() => void health.check()} />
