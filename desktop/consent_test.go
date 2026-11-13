@@ -63,7 +63,7 @@ func TestSensitiveAbilitiesAreTheDocumentedOnes(t *testing.T) {
 		}
 	}
 	sort.Strings(sensitive)
-	want := "addressAdd editLocal forwardSave forwardToggle mstsc"
+	want := "addressAdd clientTool editLocal forwardSave forwardToggle mstsc"
 	if strings.Join(sensitive, " ") != want {
 		t.Fatalf("sensitive bridge messages %v, want %s (update docs/desktop-threat-model.md too)", sensitive, want)
 	}

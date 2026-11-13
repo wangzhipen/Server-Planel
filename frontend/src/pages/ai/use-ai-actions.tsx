@@ -14,11 +14,13 @@ import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { cardToken, type ChatItem, nextKey, ratingKey, record, type ToolCall, toolLabel, transcriptMarkdown, type UndoTarget, type V8AIConfirm } from "@/pages/ai/transcript";
 import { TaskChecklist, ToolCard } from "@/pages/ai/tool-cards";
+import { ClientToolCard } from "@/pages/ai/client-tool-card";
+import { CLIENT_PENDING } from "@/lib/client-tools";
 import type { useAIState } from "@/pages/ai/use-ai-state";
 import type { useAIConversation } from "@/pages/ai/use-ai-conversation";
 
 export function useAIActions(ctx: ReturnType<typeof useAIState> & ReturnType<typeof useAIConversation>) {
-  const { actionBusy, activeModel, applyPrompt, bucketTitle, compressionVersion, confirm, conversationGroups, conversationId, conversations, height, hostName, initialSource, input, isAdmin, items, itemsRef, memories, newConversation, now, openConversation, overlay, promptIndex, promptMatches, promptMenuOpen, providerOptions, providers, removeConversation, renaming, saveRename, scopeHost, search, send, sending, setActionBusy, setConfigOpen, setItems, setMemoryOpen, setOpsOpen, setOpsTab, setPromptIndex, setPromptMenuClosed, setRatings, setRenaming, setSearch, setTraceQuery, t, toast, toggleSidebar, tx } = ctx;
+  const { answerClientCalls, actionBusy, activeModel, applyPrompt, bucketTitle, compressionVersion, confirm, conversationGroups, conversationId, conversations, height, hostName, initialSource, input, isAdmin, items, itemsRef, memories, newConversation, now, openConversation, overlay, promptIndex, promptMatches, promptMenuOpen, providerOptions, providers, removeConversation, renaming, saveRename, scopeHost, search, send, sending, setActionBusy, setConfigOpen, setItems, setMemoryOpen, setOpsOpen, setOpsTab, setPromptIndex, setPromptMenuClosed, setRatings, setRenaming, setSearch, setTraceQuery, t, toast, toggleSidebar, tx } = ctx;
   async function rateAnswer(item: ChatItem, rating: string, note?: string): Promise<boolean> {
     const key = ratingKey(item);
     if (!conversationId || !key) return false;
@@ -145,7 +147,7 @@ export function useAIActions(ctx: ReturnType<typeof useAIState> & ReturnType<typ
   const lastAssistantKey = [...items].reverse().find((item) => item.role === "assistant")?.key;
   const lastUserKey = [...items].reverse().find((item) => item.role === "user")?.key;
   const waitingCards = items.filter((item) => item.tool?.status === "confirmation_required" && !item.tool.resolution && cardToken(item.tool)).map((item) => item.tool as ToolCall);
-  const renderCard = (item: ChatItem) => item.tool?.toolName === "todo_update" ? <TaskChecklist tool={item.tool} tx={tx} live={sending && item.key === lastChecklistKey} /> : item.tool ? <ToolCard tool={item.tool} hostName={hostName} tx={tx} now={now} onConfirm={(tool) => void confirmTools([tool])} onReject={(tool) => void rejectTool(tool)} onUndo={(tool, targets) => void undoChanges(tool, targets)} onAsk={(text) => void send(text)} busy={actionBusy || sending} /> : null;
+  const renderCard = (item: ChatItem) => item.tool?.status === CLIENT_PENDING ? <ClientToolCard tool={item.tool} tx={tx} busy={actionBusy || sending} onRun={(call) => void answerClientCalls([call], conversationId)} onSkip={(call, reason) => void answerClientCalls([call], conversationId, reason)} /> : item.tool?.toolName === "todo_update" ? <TaskChecklist tool={item.tool} tx={tx} live={sending && item.key === lastChecklistKey} /> : item.tool ? <ToolCard tool={item.tool} hostName={hostName} tx={tx} now={now} onConfirm={(tool) => void confirmTools([tool])} onReject={(tool) => void rejectTool(tool)} onUndo={(tool, targets) => void undoChanges(tool, targets)} onAsk={(text) => void send(text)} busy={actionBusy || sending} /> : null;
   const empty = !items.length;
   // A task updates its checklist many times; each turn shows only the latest.
   const supersededChecklists = new Set<string>();

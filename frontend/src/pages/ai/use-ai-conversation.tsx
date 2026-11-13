@@ -1,17 +1,21 @@
 // Conversations: opening, renaming, sending a turn, following its run as it
 // streams, stopping and regenerating.
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { v8Api, type V8AIChatRequest } from "@/api/v8";
 import { errorMessage } from "@/errors";
 import type { SSEMessage } from "@/lib/sse";
 import { cancelRun, followRun as watchRun, newRunId, RunUnreachable } from "@/lib/ai-run";
 import { routeFromPath } from "@/app/routes";
 import { copyText as copyToClipboard } from "@/lib/clipboard";
-import { cardToken, ChatEventError, type ChatItem, historyForModel, imageDataURL, nextKey, record, type ToolCall, transcriptFromMessages, type V8AIConfirm } from "@/pages/ai/transcript";
+import { clientOffer, clientToolHost, pendingClientCall, runClientCall, type ClientToolResult, type PendingClientCall } from "@/lib/client-tools";
+import { cardToken, ChatEventError, settleClientCard, type ChatItem, historyForModel, imageDataURL, nextKey, record, type ToolCall, transcriptFromMessages, type V8AIConfirm } from "@/pages/ai/transcript";
 import type { CaseTarget } from "@/pages/ai/messages";
 import type { useAIState } from "@/pages/ai/use-ai-state";
 
 export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
+  // Client tools a turn asked for, and the cards last answered (plan CA2).
+  const liveClientCalls = useRef<PendingClientCall[]>([]);
+  const answeredClient = useRef<string[]>([]);
   const { pageChipState, abortRef, activeMode, activeModel, activeModelRef, activeProviderId, activeReasoningEffort, asked, autonomy, caseState, confirm, conversationId, conversations, detachView, docked, images, initialContext, itemsRef, memories, memoryDraft, memoryOn, newConversation, openRef, overlay, prefs, providers, reasoningCapability, reasoningEfforts, reasoningKey, renaming, runRef, scopeChangeRef, scopeHost, sending, setAsked, setAtBottom, setCaseState, setCompressionVersion, setConversationId, setConversationTokens, setEditingQuestion, setImages, setInput, setItems, setMemoryDraft, setRatings, setRenaming, setScopeHost, setSending, setSidebarOpen, stickRef, t, toast, turnStartedRef, tx } = ctx;
   useEffect(() => {
     if (!asked?.conversationId) return;
@@ -163,6 +167,21 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
     if (!token) return;
     setItems((current) => current.map((item) => (item.tool && cardToken(item.tool) === token ? { ...item, tool: update(item.tool) } : item)));
   }
+  /** Runs the client tools a turn asked for on this computer (each behind
+   * the client's own question) and sends what they found back; a skipped
+   * one tells the model it did not run, so it goes another way. */
+  async function answerClientCalls(calls: PendingClientCall[], conversation: string, skip?: "refused" | "unavailable") {
+    if (!calls.length) return;
+    const since = Date.now();
+    for (const call of calls) updateCard(call.token, (tool) => ({ ...tool, resolution: "running", since }));
+    const results: ClientToolResult[] = [];
+    for (const call of calls) results.push(skip ? { token: call.token, ok: false, error: skip } : await runClientCall(call));
+    for (const result of results) updateCard(result.token, (tool) => settleClientCard(tool, result));
+    answeredClient.current = results.map((result) => result.token);
+    // The page catches up with the finished turn before the next one starts.
+    await new Promise((resolve) => window.setTimeout(resolve, 30));
+    await sendRef.current("", { clientResults: results, conversation });
+  }
   /** Reads a turn to its end. The turn runs on the panel, so a dropped
    * connection only loses the view: it attaches again and reads on from the
    * last event seen. "gone" means the panel no longer holds the turn. */
@@ -239,6 +258,11 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
         });
         return;
       }
+      if (type === "client_results") {
+        // None counted: the cards had already been answered or ran out of time.
+        if (Number(event.accepted) === 0) for (const token of answeredClient.current) updateCard(token, (tool) => ({ ...tool, resolution: "expired", since: undefined }));
+        return;
+      }
       if (type === "usage") {
         const usage = record(event.result);
         const used = Number(usage.totalTokens || 0);
@@ -250,6 +274,8 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
       }
       if (type === "tool_result") {
         const tool: ToolCall = { toolName: String(event.toolName || "tool"), status: String(event.status || "success"), host: String(event.host || ""), result: event.result };
+        const clientCall = pendingClientCall(tool);
+        if (clientCall) liveClientCalls.current.push(clientCall);
         // The answer reads top to bottom: text written before the tool stays
         // above its card, and what the model writes next continues below it.
         setItems((current) => {
@@ -364,13 +390,16 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
       endTurn(controller);
     }
   }
-  async function send(text: string, options: { regenerate?: boolean; replace?: string; confirm?: V8AIConfirm[] } = {}) {
+  async function send(text: string, options: { regenerate?: boolean; replace?: string; confirm?: V8AIConfirm[]; clientResults?: ClientToolResult[]; conversation?: string } = {}) {
+    const answering = options.clientResults?.length ? options.clientResults : undefined;
+    // Approving a card or answering a client tool adds no question.
     const confirming = options.confirm?.length ? options.confirm : undefined;
-    const editing = !confirming && !options.regenerate && options.replace !== undefined;
-    const content = text.trim() || (images.length && !confirming && !options.regenerate && !editing ? tx("请看这张截图", "Please look at this screenshot") : "");
-    if ((!content && !confirming) || sending || scopeChangeRef.current) return;
+    const quiet = Boolean(confirming || answering);
+    const editing = !quiet && !options.regenerate && options.replace !== undefined;
+    const content = text.trim() || (images.length && !quiet && !options.regenerate && !editing ? tx("请看这张截图", "Please look at this screenshot") : "");
+    if ((!content && !quiet) || (sending && abortRef.current) || scopeChangeRef.current) return;
     if (reasoningEfforts[reasoningKey] && reasoningCapability.loading) { toast(tx("正在读取推理能力，请稍候", "Loading reasoning support; please wait")); return; }
-    const attached = confirming || options.regenerate || editing ? [] : images;
+    const attached = quiet || options.regenerate || editing ? [] : images;
     if (!activeProviderId) {
       toast(tx("尚未配置 AI 接入", "No AI provider configured"), tx("请先在 系统设置 → AI 接入 中填写接口地址和 API Key。", "Add an endpoint and API key under Settings → AI."));
       return;
@@ -397,15 +426,16 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
     }
     const history = historyForModel(options.regenerate ? base.slice(0, -1) : base);
     // Approving a card adds no question: the panel adds the result to the turn.
-    const outgoing = confirming ? history : [...history, { role: "user", content }];
+    const outgoing = quiet ? history : [...history, { role: "user", content }];
     const requestId = newRunId();
-    const assistant: ChatItem = { key: nextKey(), role: "assistant", content: "", reasoning: "", pending: true, status: confirming ? "tool_execute" : "accepted", startedAt, model: activeModel, requestId };
-    const userItems: ChatItem[] = options.regenerate || confirming ? [] : [{ key: nextKey(), role: "user", content, images: attached.length ? attached : undefined }];
+    const assistant: ChatItem = { key: nextKey(), role: "assistant", content: "", reasoning: "", pending: true, status: quiet ? "tool_execute" : "accepted", startedAt, model: activeModel, requestId };
+    const userItems: ChatItem[] = options.regenerate || quiet ? [] : [{ key: nextKey(), role: "user", content, images: attached.length ? attached : undefined }];
     setItems([...base, ...userItems, assistant]);
-    if (!options.regenerate && !confirming && !editing) setInput("");
+    if (!options.regenerate && !quiet && !editing) setInput("");
     if (attached.length) setImages([]);
-    let activeConversation = conversationId;
+    let activeConversation = options.conversation || conversationId;
     runRef.current = requestId;
+    liveClientCalls.current = [];
     turnStartedRef.current = startedAt;
     try {
       if (!activeConversation) {
@@ -415,7 +445,7 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
         setConversationId(activeConversation);
       }
       const page = pageChipState.payload();
-      const payload = { contextType: initialContext, conversationId: activeConversation, hostId: scopeHost || undefined, messages: outgoing, model: activeModel, providerId: activeProviderId, reasoning: activeMode === "deep", mode: activeMode, ...(activeReasoningEffort ? { reasoningEffort: activeReasoningEffort } : {}), memory: memoryOn, requestId, ...(autonomy === "auto" ? { autonomy } : {}), ...(confirming ? { confirmActions: confirming } : {}), ...(!confirming && page ? { page } : {}), ...(attached.length ? { images: attached } : {}), ...(options.regenerate ? { regenerate: true } : {}), ...(editing && options.replace ? { replaceQuestion: options.replace } : {}) } as V8AIChatRequest;
+      const payload = { contextType: initialContext, conversationId: activeConversation, hostId: scopeHost || undefined, messages: outgoing, model: activeModel, providerId: activeProviderId, reasoning: activeMode === "deep", mode: activeMode, ...(activeReasoningEffort ? { reasoningEffort: activeReasoningEffort } : {}), memory: memoryOn, requestId, ...(autonomy === "auto" ? { autonomy } : {}), ...(confirming ? { confirmActions: confirming } : {}), ...(answering ? { clientResults: answering } : {}), ...(clientOffer() ? { client: clientOffer() } : {}), ...(!quiet && page ? { page } : {}), ...(attached.length ? { images: attached } : {}), ...(options.regenerate ? { regenerate: true } : {}), ...(editing && options.replace ? { replaceQuestion: options.replace } : {}) } as V8AIChatRequest;
       // A gateway error before the answer starts is retried with the same
       // requestId: the panel attaches to the turn instead of starting another.
       let response: Response;
@@ -438,6 +468,9 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
     } finally {
       endTurn(controller);
     }
+    // The client runs what the turn asked of it; a stopped turn asks nothing.
+    const calls = liveClientCalls.current.splice(0);
+    if (calls.length && clientToolHost() && !controller.signal.aborted && activeConversation) void answerClientCalls(calls, activeConversation);
   }
   /** Stops the turn on the panel, including the command it is waiting for. */
   async function stopTurn() {
@@ -473,5 +506,7 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
       /* ratings are an extra: the conversation reads the same without them */
     }
   }
-  return { openConversation, removeConversation, saveRename, addMemory, removeMemory, updatePending, runCase, closeCase, copyText, addImages, updateCard, followRun, settleTurn, failTurn, endTurn, attachRun, send, stopTurn, regenerate, resendEdited, loadRatings };
+  const sendRef = useRef(send);
+  sendRef.current = send;
+  return { answerClientCalls, openConversation, removeConversation, saveRename, addMemory, removeMemory, updatePending, runCase, closeCase, copyText, addImages, updateCard, followRun, settleTurn, failTurn, endTurn, attachRun, send, stopTurn, regenerate, resendEdited, loadRatings };
 }

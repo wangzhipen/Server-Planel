@@ -51,7 +51,7 @@ var bridgeTiers = map[string]string{
 	"panelEdit": tierBounded, "addressUse": tierBounded, "addressRemove": tierBounded, "set": tierBounded,
 
 	"mstsc": tierSensitive, "editLocal": tierSensitive, "forwardSave": tierSensitive,
-	"forwardToggle": tierSensitive, "addressAdd": tierSensitive,
+	"forwardToggle": tierSensitive, "addressAdd": tierSensitive, "clientTool": tierSensitive,
 }
 
 // Capability is one sensitive ability. Remembered ones are asked once per
@@ -71,6 +71,7 @@ var capabilities = map[string]Capability{
 	"address": {ID: "address", Zh: "改变客户端连接这个面板所用的地址", En: "change the address the client reaches this panel at"},
 	"proxy":   {ID: "proxy", Zh: "改变客户端连接面板所用的代理", En: "change the proxy the client reaches panels through"},
 	"lock":    {ID: "lock", Zh: "放宽客户端的锁定设置", En: "relax the client's lock settings"},
+	"agent":   {ID: "agent", Zh: "让面板的 AI 在这台电脑上做一件事（不能运行任意命令）", En: "let the panel's AI do one thing on this computer (it cannot run arbitrary commands)"},
 }
 
 // askConsent shows the native question; tests replace it.

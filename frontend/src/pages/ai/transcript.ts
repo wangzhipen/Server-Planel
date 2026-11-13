@@ -93,6 +93,11 @@ export function record(value: unknown): Record<string, unknown> {
 export function toolLabel(name: string, tx: Tx) {
   const labels: Record<string, [string, string]> = {
     panel_overview: ["全局概览", "Fleet overview"],
+    local_net_check: ["本机网络检查", "Network check from this computer"],
+    local_screenshot: ["框选截图", "Screenshot of a region"],
+    local_file_attach: ["本机文件", "File from this computer"],
+    local_clipboard_read: ["读取剪贴板", "Read the clipboard"],
+    local_open: ["打开工作现场", "Set up the workspace"],
     list_hosts: ["主机列表", "Host list"],
     host_metrics: ["实时指标", "Live metrics"],
     host_metrics_history: ["历史趋势", "Metric history"],
@@ -277,7 +282,41 @@ export interface V8AIConfirm { token: string; source: string; tool: string; host
  * keeps it under another name. */
 export function cardToken(tool: ToolCall) {
   const data = record(tool.result);
-  return String(data.confirmationToken || data.actionToken || "");
+  return String(data.confirmationToken || data.actionToken || data.clientToken || "");
+}
+
+/** The start of the message that carries client tool results to the model
+ * (internal/ai/client_tools.go clientResultsPrefix). */
+export const clientResultsPrefix = "（客户端工具结果：";
+
+/** A client tool card once the client answered it: ran, skipped or failed. */
+export function settleClientCard(tool: ToolCall, result: { ok: boolean; content?: string; error?: string; image?: string }): ToolCall {
+  const previous = record(tool.result);
+  const skipped = result.error === "refused" || result.error === "unavailable";
+  const output = result.content || (result.image ? "[screenshot]" : "");
+  return {
+    ...tool,
+    resolution: result.ok ? "confirmed" : skipped ? "rejected" : "failed",
+    since: undefined,
+    result: { ...previous, ...(result.ok ? { output } : { error: result.error || "failed" }) },
+  };
+}
+
+/** Read back from a stored client results message: each block settles the
+ * oldest open card of its tool. */
+function resolveClientResults(items: ChatItem[], content: string) {
+  const blocks = content.split(/\n\n(?=工具 )/).filter((block) => block.startsWith("工具 "));
+  for (const block of blocks) {
+    const match = block.match(/^工具 ([a-z_]+)(?: 的结果：|：)([\s\S]*)$/);
+    if (!match) continue;
+    const target = items.find((item) => item.tool?.status === "client_pending" && !item.tool.resolution && item.tool.toolName === match[1]);
+    if (!target?.tool) continue;
+    const body = match[2];
+    const fenced = body.match(/```\n([\s\S]*?)\n```/);
+    if (fenced) target.tool = settleClientCard(target.tool, { ok: true, content: fenced[1] });
+    else if (/^用户框选的截图/.test(body)) target.tool = settleClientCard(target.tool, { ok: true, image: "stored" });
+    else target.tool = settleClientCard(target.tool, { ok: false, error: /^用户拒绝了|^客户端不在线/.test(body) ? "refused" : body.split("。", 1)[0].slice(0, 200) });
+  }
 }
 
 /** Rebuilds the visible transcript from persisted conversation rows. A
@@ -299,6 +338,8 @@ export function transcriptFromMessages(rows: Array<Record<string, unknown>>): Ch
     } else if (role === "user" && content.startsWith("[scope-change] ")) {
       for (const item of items) if (item.tool?.status === "confirmation_required" && !item.tool.resolution) item.tool = { ...item.tool, resolution: "expired" };
       items.push({ key: nextKey(), role: "note", content: content.slice("[scope-change] ".length) });
+    } else if (role === "user" && content.startsWith(clientResultsPrefix)) {
+      resolveClientResults(items, content);
     } else if (role === "user" && content.startsWith(autoNotePrefix)) {
       for (const block of content.split(/\n\n(?=\[操作结果\] )/)) {
         const note = block.slice(autoNotePrefix.length).split("\n", 1)[0];
@@ -396,7 +437,7 @@ export function historyForModel(items: ChatItem[], limit = 30) {
       else turns.push({ role: "assistant", content: note });
       continue;
     }
-    if (item.role === "tool" && item.tool?.status === "confirmation_required" && item.tool.resolution && item.tool.resolution !== "running") {
+    if (item.role === "tool" && (item.tool?.status === "confirmation_required" || item.tool?.status === "client_pending") && item.tool.resolution && item.tool.resolution !== "running") {
       // What became of a card: the model must not take it as still waiting.
       const label = String(record(item.tool.result).summary || item.tool.toolName).split("\n", 1)[0].slice(0, 120);
       const outcome = item.tool.resolution === "confirmed" ? "ran" : item.tool.resolution === "failed" ? "failed" : item.tool.resolution === "rejected" ? "rejected by the user, not run" : "expired, not run";

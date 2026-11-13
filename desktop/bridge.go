@@ -154,6 +154,8 @@ func (w *Window) onMessage(message, source string) {
 		Multimon  bool       `json:"multimon"`
 		Drives    bool       `json:"drives"`
 		Critical  int        `json:"critical"`
+		Tool      string         `json:"tool"`
+		Args      map[string]any `json:"args"`
 	}
 	if json.Unmarshal([]byte(message), &m) != nil {
 		return
@@ -239,6 +241,13 @@ func (w *Window) onMessage(message, source string) {
 	case "alerts":
 		if a.reporter(w) {
 			a.tray.setAlerts(w.panelID, m.Count, m.Critical)
+		}
+	case "clientTool":
+		// A tool the panel's AI runs on this computer (plan CA2), asked
+		// natively per call; the answer goes back to this window only.
+		if clientToolToken.MatchString(m.ID) {
+			id, tool, args := m.ID, m.Tool, m.Args
+			go w.runClientTool(id, tool, args)
 		}
 	case "trayWaiting":
 		// AI changes waiting for this user's confirmation (plan CA4): a

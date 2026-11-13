@@ -9,7 +9,7 @@ const ALLOWED: Record<string, RegExp> = {
   "lib/ai-retry.ts": /./,
   "lib/host-import.ts": /./,
   // Notes the assistant sends the model, not UI copy.
-  "pages/ai/transcript.ts": /^\[操作结果\]$|^已生成待确认的操作|^\[已获取 /,
+  "pages/ai/transcript.ts": /^\[操作结果\]$|^已生成待确认的操作|^\[已获取 |^（客户端工具结果：$|^工具$|用户框选的截图/,
   "pages/deployments/shared.tsx": /^恢复失败$/,
   "pages/diagnostic-page.tsx": /./,
 };
