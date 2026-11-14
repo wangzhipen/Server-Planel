@@ -19,6 +19,8 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { useI18n, localize } from "@/i18n";
+import "@/i18n/pages/greeting";
+import { greetingPart } from "@/lib/ai-chat";
 import { statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
 import { PlainButton } from "@/components/ui/plain-button";
@@ -56,13 +58,6 @@ function clock(value: unknown) {
   return date.toDateString() === today.toDateString() ? hm : `${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")} ${hm}`;
 }
 
-function greeting() {
-  const hour = new Date().getHours();
-  if (hour < 6) return localize("夜深了", "Good evening");
-  if (hour < 12) return localize("早上好", "Good morning");
-  if (hour < 18) return localize("下午好", "Good afternoon");
-  return localize("晚上好", "Good evening");
-}
 
 type Activity = { key: string; tone: "danger" | "warning" | "info" | "success" | "muted"; title: string; detail: string; time?: string; at?: string };
 
@@ -203,7 +198,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
     <div className="mx-auto max-w-[1400px] space-y-4">
       <header className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-3">
-          <h1 className="!text-lg font-semibold tracking-tight">{greeting()}{localize("，", ", ")}{username}</h1>
+          <h1 className="!text-lg font-semibold tracking-tight">{t(`greeting.${greetingPart()}`)}{localize("，", ", ")}{username}</h1>
           <p className="text-body-sm text-muted-foreground">
             {/* No numbers before the first answer: "0 online, all clear" would be a false report. */}
             {!overview.data ? (overview.error ? <span className="text-warning">{localize("暂时没有拿到服务器状态", "Server status is not in yet")}</span> : <span className="inline-block h-4 w-40 animate-pulse rounded bg-muted align-middle" />) : <>

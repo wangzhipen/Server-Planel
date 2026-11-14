@@ -11,6 +11,7 @@ import { AIChangesButton } from "@/components/ai-changes";
 import { errorMessage } from "@/errors";
 import { formatTimestamp } from "@/lib/formatters";
 import { greetingPart } from "@/lib/ai-chat";
+import "@/i18n/pages/greeting";
 import { cn } from "@/lib/utils";
 import { askPrompts } from "@/lib/ask-ai";
 import { Input } from "@/components/ui/input";
@@ -146,7 +147,7 @@ export function useAIActions(ctx: ReturnType<typeof useAIState> & ReturnType<typ
   const memoryRows = (memories.data?.memories || []) as Array<Record<string, unknown>>;
   // Only claim "no provider" after the list actually loaded (a hidden dock does not fetch).
   const noProvider = providers.data !== undefined && !providers.loading && !providerOptions.length;
-  const greeting = { morning: tx("早上好", "Good morning"), noon: tx("中午好", "Good afternoon"), afternoon: tx("下午好", "Good afternoon"), evening: tx("晚上好", "Good evening") }[greetingPart()];
+  const greeting = t(`greeting.${greetingPart()}`);
   const lastAssistantKey = [...items].reverse().find((item) => item.role === "assistant")?.key;
   const lastUserKey = [...items].reverse().find((item) => item.role === "user")?.key;
   // Waiting file changes are shown in the file manager too (plan CA5).

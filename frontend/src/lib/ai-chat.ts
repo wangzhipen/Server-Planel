@@ -73,8 +73,9 @@ export function groupByDate<T extends { updatedAt?: unknown; createdAt?: unknown
 }
 
 /** Morning / afternoon / evening greeting key. */
-export function greetingPart(now = new Date()): "morning" | "noon" | "afternoon" | "evening" {
+export function greetingPart(now = new Date()): "night" | "morning" | "noon" | "afternoon" | "evening" {
   const hour = now.getHours();
+  if (hour < 5) return "night";
   if (hour < 11) return "morning";
   if (hour < 13) return "noon";
   if (hour < 18) return "afternoon";

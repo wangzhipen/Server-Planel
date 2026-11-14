@@ -30,6 +30,11 @@ describe("ai chat helpers", () => {
     expect(groups.map((group) => [group.bucket, group.rows.length])).toEqual([["today", 2], ["older", 1]]);
     expect(greetingPart(now)).toBe("afternoon");
   });
+
+  it("greets by the same hours everywhere, with late night before five", () => {
+    const at = (hour: number, minute = 0) => greetingPart(new Date(2026, 10, 15, hour, minute));
+    expect([at(0), at(4, 59), at(5), at(5, 33), at(10, 59), at(11), at(13), at(18), at(23)]).toEqual(["night", "night", "morning", "morning", "morning", "noon", "afternoon", "evening", "evening"]);
+  });
 });
 
 
