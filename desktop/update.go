@@ -80,6 +80,32 @@ type Updater struct {
 	// the tray said was available, so each is announced once.
 	lastCheck time.Time
 	announced string
+	// waitingFor is how many downloads a ready update waits on before it
+	// restarts the client.
+	waitingFor int
+	// minVersion is the oldest client the panel works with; below it the
+	// update is taken without asking.
+	minVersion string
+	required   bool
+}
+
+// resumeAfterDownloads switches to a ready update once the last download
+// it was waiting on has ended.
+func (u *Updater) resumeAfterDownloads(remaining int) {
+	u.mu.Lock()
+	waiting := u.state == "ready" && u.waitingFor > 0
+	if waiting {
+		u.waitingFor = remaining
+	}
+	u.mu.Unlock()
+	if !waiting {
+		return
+	}
+	if remaining == 0 {
+		u.apply()
+		return
+	}
+	u.set("ready", "")
 }
 
 func newUpdater() *Updater { return &Updater{state: "idle", kick: make(chan struct{}, 1)} }
@@ -107,7 +133,7 @@ func (u *Updater) status() map[string]any {
 	if notes == nil {
 		notes = []ReleaseNote{}
 	}
-	return map[string]any{"state": u.state, "version": u.target, "notes": notes, "downloadFailed": u.failedDownload}
+	return map[string]any{"state": u.state, "version": u.target, "notes": notes, "downloadFailed": u.failedDownload, "waitingFor": u.waitingFor, "required": u.required, "minVersion": u.minVersion}
 }
 
 func (u *Updater) set(state, target string) {
@@ -201,6 +227,14 @@ func (u *Updater) check() {
 	if !offered {
 		u.set("checking", "")
 	}
+	compat, err := fetchPanelCompat(origin, pin)
+	if err != nil {
+		logf("update compat: %v", err)
+	}
+	required := belowMinimum(Version, compat.MinClient)
+	u.mu.Lock()
+	u.minVersion, u.required = compat.MinClient, required
+	u.mu.Unlock()
 	info, err := fetchChannelInfo(origin, pin, channel)
 	if err != nil {
 		logf("update check: %v", err)
@@ -209,7 +243,9 @@ func (u *Updater) check() {
 		}
 		return
 	}
-	if !newerVersion(info.Version, Version) || info.Version == skip {
+	// A version gone back from is skipped, unless the panel no longer works
+	// with this one.
+	if !newerVersion(info.Version, Version) || (info.Version == skip && !required) {
 		u.mu.Lock()
 		u.info, u.notes, u.failedDownload = nil, nil, false
 		u.mu.Unlock()
@@ -224,6 +260,12 @@ func (u *Updater) check() {
 	u.info, u.notes, u.failedDownload = info, notes, false
 	u.mu.Unlock()
 	u.set("available", info.Version)
+	if required {
+		// The panel no longer works with this client: take the update now.
+		logf("update %s required: this client %s is older than the panel's minimum %s", info.Version, Version, compat.MinClient)
+		go u.download()
+		return
+	}
 	if u.shouldAnnounce(info.Version) {
 		ui(func() {
 			if app != nil && app.tray != nil {
@@ -409,28 +451,19 @@ func downloadUpdate(origin, pin string, info *UpdateInfo) (string, error) {
 	if digest, err := fileDigest(path); err == nil && verifyUpdate(info, digest) == nil {
 		return path, nil
 	}
-	client := http.Client{Timeout: 10 * time.Minute, Transport: newPanelTransport(pin)}
-	response, err := client.Get(origin + "/desktop/" + info.file)
+	// An interrupted download (network, sleep, power) carries on from where
+	// it stopped the next time.
+	part := path + ".part"
+	client := &http.Client{Timeout: 10 * time.Minute, Transport: newPanelTransport(pin)}
+	digest, err := fetchResumable(client, origin+"/desktop/"+info.file, part, info.Size)
 	if err != nil {
 		return "", err
 	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return "", errStatus(response.StatusCode)
-	}
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o700)
-	if err != nil {
+	if err := verifyUpdate(info, digest); err != nil {
+		os.Remove(part)
 		return "", err
 	}
-	hash := sha256.New()
-	_, err = io.Copy(io.MultiWriter(file, hash), io.LimitReader(response.Body, maxUpdateSize))
-	file.Close()
-	if err != nil {
-		os.Remove(path)
-		return "", err
-	}
-	if err := verifyUpdate(info, hex.EncodeToString(hash.Sum(nil))); err != nil {
-		os.Remove(path)
+	if err := os.Rename(part, path); err != nil {
 		return "", err
 	}
 	return path, nil
@@ -463,20 +496,31 @@ func (u *Updater) apply() {
 	if path == "" {
 		return
 	}
+	// A restart now would cut the downloads under way: switch once they end.
+	if count := len(app.downloads); count > 0 {
+		u.mu.Lock()
+		u.waitingFor = count
+		u.mu.Unlock()
+		logf("update %s waits for %d downloads", target, count)
+		u.set("ready", target)
+		return
+	}
+	u.mu.Lock()
+	u.waitingFor = 0
+	u.mu.Unlock()
 	current, err := os.Executable()
 	if err != nil {
 		return
 	}
-	old := current + ".old"
-	_ = os.Remove(old)
-	if err := os.Rename(current, old); err != nil {
-		logf("update rename: %v", err)
+	staged, err := stageExecutable(path, current)
+	if err != nil {
+		logf("update copy: %v", err)
 		u.set("failed", "")
 		return
 	}
-	if err := copyFile(path, current); err != nil {
-		logf("update copy: %v", err)
-		_ = os.Rename(old, current)
+	if err := switchExecutable(current, staged); err != nil {
+		logf("update rename: %v", err)
+		_ = os.Remove(staged)
 		u.set("failed", "")
 		return
 	}
@@ -594,8 +638,9 @@ func cleanupAfterUpdate() {
 // removeOldDownloads drops fetched updates this version has already passed.
 func removeOldDownloads() {
 	files, _ := filepath.Glob(filepath.Join(dataDir(), "update-*.exe"))
-	for _, file := range files {
-		version := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(file), "update-"), ".exe")
+	parts, _ := filepath.Glob(filepath.Join(dataDir(), "update-*.exe.part"))
+	for _, file := range append(files, parts...) {
+		version := strings.TrimSuffix(strings.TrimSuffix(strings.TrimPrefix(filepath.Base(file), "update-"), ".part"), ".exe")
 		if !newerVersion(version, Version) {
 			_ = os.Remove(file)
 		}

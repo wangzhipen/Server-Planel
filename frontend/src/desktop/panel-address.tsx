@@ -1,4 +1,5 @@
 import "@/i18n/pages/desktop-grants";
+import "@/i18n/pages/client-update";
 import { useEffect, useState } from "react";
 import { Loader2, Plus, ShieldAlert, Trash2, TriangleAlert, X } from "lucide-react";
 import { getRuntimeManifest } from "@/api/runtime";
@@ -153,7 +154,7 @@ const readDismissed = () => { try { return window.localStorage.getItem(DISMISSED
 
 /** Says plainly which side to upgrade when the client and the panel don't agree on the API. */
 export function PanelCompatNotice() {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const { update } = useNativeState();
   const runtime = useV8Query("desktop-panel-compat", (signal) => getRuntimeManifest(signal), [], { cacheTtlMs: 60_000, staleWhileRevalidate: false, retry: 1, timeoutMs: 15_000 });
   const [dismissed, setDismissed] = useState(readDismissed);
@@ -162,7 +163,8 @@ export function PanelCompatNotice() {
   const compat = comparePanel({ version: runtime.data?.version, contract }, { version, contract: V8_CONTRACT_HASH });
   const key = `${contract}|${version}`;
   if (runtime.loading || runtime.error || compat.kind === "same" || dismissed === key) return null;
-  const text = compat.kind === "panelOlder" ? tx("这个面板（{panel}）比客户端（{client}）旧，部分功能可能报错。把面板升级后就好了。", "This panel ({panel}) is older than the client ({client}), so some features may fail. Upgrading the panel fixes it.", { panel: compat.panel, client: compat.client })
+  const text = update.required ? t("clientUpdate.required", { min: update.minVersion || "", current: version })
+    : compat.kind === "panelOlder" ? tx("这个面板（{panel}）比客户端（{client}）旧，部分功能可能报错。把面板升级后就好了。", "This panel ({panel}) is older than the client ({client}), so some features may fail. Upgrading the panel fixes it.", { panel: compat.panel, client: compat.client })
     : compat.kind === "clientOlder" ? tx("客户端（{client}）比这个面板（{panel}）旧，部分功能可能报错。", "The client ({client}) is older than this panel ({panel}), so some features may fail.", { panel: compat.panel, client: compat.client })
     : tx("客户端和这个面板的版本不一致，部分功能可能报错。建议升级到同一版本。", "The client and this panel are on different versions, so some features may fail. Upgrading both to the same version fixes it.");
   return (

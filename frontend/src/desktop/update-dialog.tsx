@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { Download, Loader2 } from "lucide-react";
+import "@/i18n/pages/client-update";
 import { localize, useI18n } from "@/i18n";
 import { desktopPost } from "@/lib/desktop";
 import { Button } from "@/components/ui/button";
@@ -53,11 +54,12 @@ export function sortNoteItems(note: ReleaseNote) {
 }
 
 export function UpdateDialog() {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const shown = useSyncExternalStore((listener) => { listeners.add(listener); return () => listeners.delete(listener); }, () => open);
   const { update } = useNativeState();
   const notes = update.notes || [];
-  const busy = update.state === "downloading" || update.state === "ready";
+  // Waiting on downloads is not busy: the dialog can be closed meanwhile.
+  const busy = update.state === "downloading" || (update.state === "ready" && !update.waitingFor);
   const canTake = update.state === "available" || (update.state === "failed" && update.downloadFailed);
   useEffect(() => {
     if (!shouldPromptUpdate(update.state, update.version, readPrompted())) return;
@@ -82,6 +84,7 @@ export function UpdateDialog() {
             </section>
           ))}
         </div>
+        {update.state === "ready" && Boolean(update.waitingFor) && <p role="status" className="text-xs text-muted-foreground">{t("clientUpdate.waiting", { count: update.waitingFor ?? 0 })}</p>}
         {update.state === "failed" && update.downloadFailed && <p role="alert" className="text-xs text-destructive">{tx("下载或校验没有成功，可以重试。", "The download or its verification failed; you can retry.")}</p>}
         <div className="flex justify-end gap-2">
           <Button variant="outline" disabled={busy} onClick={() => setOpen(false)}>{tx("稍后", "Later")}</Button>

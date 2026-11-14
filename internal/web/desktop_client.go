@@ -1,6 +1,8 @@
 package web
 
 import (
+	"encoding/json"
+
 	"github.com/dapenginfo/server-panel-v4/internal/changelog"
 	"net/http"
 	"os"
@@ -26,12 +28,23 @@ var desktopClientFiles = map[string]struct {
 	"ServerPanel-offline.zip": {"application/zip", true},
 }
 
+// MinDesktopClient is the oldest Windows client this panel works with
+// (/desktop/compat.json). A client older than this updates without asking
+// first. Raise it when the panel changes in a way older clients break on.
+const MinDesktopClient = "2.0.380"
+
 func (s *Server) desktopClientArtifact(writer http.ResponseWriter, request *http.Request) {
 	if request.Method != http.MethodGet && request.Method != http.MethodHead {
 		writer.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
 	name := strings.TrimPrefix(request.URL.Path, "/desktop/")
+	if name == "compat.json" {
+		writer.Header().Set("Content-Type", "application/json; charset=utf-8")
+		writer.Header().Set("Cache-Control", "no-cache")
+		_ = json.NewEncoder(writer).Encode(map[string]string{"minClient": MinDesktopClient})
+		return
+	}
 	if name == "changelog.json" {
 		// Built in, so it always matches the panel that serves it.
 		writer.Header().Set("Content-Type", "application/json; charset=utf-8")

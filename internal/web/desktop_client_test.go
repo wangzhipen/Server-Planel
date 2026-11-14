@@ -24,6 +24,15 @@ func TestDesktopClientArtifactServesOnlyItsOwnFiles(t *testing.T) {
 	if recorder := get("/desktop/changelog.json"); recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `"release"`) {
 		t.Fatalf("the built-in changelog must be served even without the client: %d", recorder.Code)
 	}
+	if recorder := get("/desktop/compat.json"); recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `"minClient":"`+MinDesktopClient+`"`) {
+		t.Fatalf("the oldest supported client must be declared even without the client files: %d %s", recorder.Code, recorder.Body.String())
+	}
+	if recorder := httptest.NewRecorder(); true {
+		server.desktopClientArtifact(recorder, httptest.NewRequest(http.MethodPost, "/desktop/compat.json", nil))
+		if recorder.Code != http.StatusMethodNotAllowed {
+			t.Fatalf("compat.json is read-only, got %d", recorder.Code)
+		}
+	}
 	if err := os.MkdirAll(filepath.Join(root, "desktop"), 0o755); err != nil {
 		t.Fatal(err)
 	}

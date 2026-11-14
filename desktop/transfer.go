@@ -515,6 +515,9 @@ func (s *ticketSource) save(ctx context.Context, remote, dest string, preparing,
 func (a *App) finishDownload(d *download, err error, cancelled bool) {
 	delete(a.downloads, d.id)
 	defer a.startQueuedDownloads()
+	if a.updater != nil {
+		defer a.updater.resumeAfterDownloads(len(a.downloads))
+	}
 	if err != nil && !cancelled {
 		if len(a.retryable) >= 64 {
 			for id := range a.retryable {
