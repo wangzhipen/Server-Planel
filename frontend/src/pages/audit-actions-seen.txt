@@ -1,4 +1,6 @@
 account.api_token.create
+account.client-settings.delete
+account.client-settings.save
 account.password.change
 agent.enrollment_issued
 ai.action.auto
@@ -61,6 +63,9 @@ deployment.start
 desktop.account.create
 desktop.account.password
 desktop.account.test
+desktop.diagnostics.delete
+desktop.diagnostics.download
+desktop.diagnostics.upload
 desktop.environment.install
 docker.container_update
 docker.create

@@ -6,6 +6,11 @@ type Pair = [string, string];
 export const namedActions: Record<string, Pair> = {
   "account.api_token.create": ["创建 API 令牌", "Create API token"],
   "account.password.change": ["修改自己的密码", "Change own password"],
+  "account.client-settings.save": ["同步客户端设置到面板", "Sync client settings to the panel"],
+  "account.client-settings.delete": ["从面板删除客户端设置", "Remove client settings from the panel"],
+  "desktop.diagnostics.upload": ["上传客户端诊断", "Upload client diagnostics"],
+  "desktop.diagnostics.download": ["下载客户端诊断", "Download client diagnostics"],
+  "desktop.diagnostics.delete": ["删除客户端诊断", "Delete client diagnostics"],
   "auth.qr.approve": ["扫码批准登录", "Approve QR sign-in"],
   "user.password.change": ["修改用户密码", "Change user password"],
   "user.profile.update": ["修改个人资料", "Update profile"],
