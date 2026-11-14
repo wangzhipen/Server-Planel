@@ -181,7 +181,9 @@ func TestWorkNamingNoProviderUsesTheSettingsDefault(t *testing.T) {
 	service.SetProviderStore(store)
 	ctx := context.Background()
 	request := DraftRequest{Kind: "cron", Description: "每天三点", UserID: "alice"}
-	if _, err := service.Draft(ctx, request); !errors.Is(err, ErrProviderUnavailable) {
+	// No default in settings and none from the environment: the provider
+	// saved in the UI, rather than "AI provider is unavailable".
+	if _, err := service.Draft(ctx, request); err != nil {
 		t.Fatalf("no default and no environment provider: %v", err)
 	}
 	SetDefaultModel(saved.ID, "chosen-model")
@@ -195,11 +197,21 @@ func TestWorkNamingNoProviderUsesTheSettingsDefault(t *testing.T) {
 	mu.Lock()
 	got := append([]string(nil), models...)
 	mu.Unlock()
-	if len(got) != 2 || got[0] != "chosen-model" || got[1] != "ui-model" {
-		t.Fatalf("models asked %v, want chosen-model then the provider's ui-model", got)
+	if len(got) != 3 || got[0] != "ui-model" || got[1] != "chosen-model" || got[2] != "ui-model" {
+		t.Fatalf("models asked %v, want the saved provider's ui-model, chosen-model, then ui-model", got)
 	}
+	// A default that no longer exists falls back to the saved provider too.
 	SetDefaultModel("deleted-provider", "x")
-	if _, err := service.Draft(ctx, request); !errors.Is(err, ErrProviderUnavailable) {
+	if _, err := service.Draft(ctx, request); err != nil {
 		t.Fatalf("a default that no longer exists: %v", err)
+	}
+	// With the only provider switched off there is nothing to run on.
+	off := false
+	if _, err := store.Save(ctx, saved.ID, ProviderInput{Name: "ui", Kind: "openai", BaseURL: upstream.URL, Model: "ui-model", Enabled: &off}); err != nil {
+		t.Fatal(err)
+	}
+	SetDefaultModel("", "")
+	if _, err := service.Draft(ctx, request); !errors.Is(err, ErrProviderUnavailable) {
+		t.Fatalf("only a disabled provider: %v", err)
 	}
 }

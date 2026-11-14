@@ -467,6 +467,20 @@ func (s *Service) resolveProvider(ctx context.Context, providerID string) (baseU
 			return anthropicBase(stored.Kind, stored.BaseURL), stored.APIKeyEnc, stored.Model, stored.Reasoning, nil
 		}
 	}
+	if providerID == "" && s != nil && s.store != nil && (strings.TrimSpace(s.cfg.APIKey) == "" || strings.TrimSpace(s.cfg.BaseURL) == "") {
+		// No default in settings and none from the environment: the first
+		// enabled provider saved with a key, so one-shot work (drafts,
+		// suggestions, fan-out) runs on what the person set up in the UI
+		// instead of failing with "AI provider is unavailable".
+		for _, provider := range s.store.List(ctx) {
+			if !provider.Enabled || !provider.HasKey {
+				continue
+			}
+			if stored, decErr := s.store.Decrypted(ctx, provider.ID); decErr == nil && strings.TrimSpace(stored.APIKeyEnc) != "" {
+				return anthropicBase(stored.Kind, stored.BaseURL), stored.APIKeyEnc, stored.Model, stored.Reasoning, nil
+			}
+		}
+	}
 	if providerID == "" || providerID == s.cfg.ProviderID {
 		return s.cfg.BaseURL, s.cfg.APIKey, s.cfg.Model, s.cfg.Reasoning, nil
 	}
