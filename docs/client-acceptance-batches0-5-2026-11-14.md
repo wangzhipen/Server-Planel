@@ -178,4 +178,13 @@
 
 ## 8. 最后一次发布（r386）
 
-（发布后补充。）
+- **部署：** r386 已部署，版本 v1.0.0-e00541c9-r386，用时 533 秒。`/login` 健康检查返回 200，已推送 main 和 feature/v1.1-development。
+- **windows-10 的 Agent 升级失败：** 已查明原因，按你的要求暂不修复。
+  - 升级脚本（`internal/operations/agent_upgrade.go`）用 `Invoke-WebRequest` 从面板下载新的 Agent。
+  - 在这台主机上分别打开和关闭两个开关试了四种组合：一是绕过系统代理，二是 `ServerCertificateValidationCallback = { $true }`。
+  - **走代理时**：请求经过 Clash，连接在 TLS 握手时被关闭，开不开证书回调都失败。
+  - **绕过代理、不设回调时**：面板的自签证书被拒（「远程证书无效」）。
+  - **绕过代理、设回调时**：回调是 PowerShell 脚本块，下载在没有 PowerShell 运行空间的线程上执行，所以报「没有可用的运行空间（no Runspace）」。
+  - 修复方向：下载时绕过系统代理；证书校验改用编译好的 C# 回调，只认面板证书的指纹，不用脚本块。
+
+后续批次 6 的发布和全面验收见 `docs/ai-batch6-report-2026-11-15.md`。
