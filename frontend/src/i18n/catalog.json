@@ -65478,10 +65478,10 @@
    ]
   },
   {
-   "zh": "点「恢复」即可还原；未校验的归档会在恢复前自动校验。",
+   "zh": "点「恢复」即可还原；未校验的归档会在恢复或下载前自动校验。",
    "en": [
     {
-     "en": "Click Restore; unverified archives are verified automatically first.",
+     "en": "Click Restore; unverified archives are verified automatically before a restore or download.",
      "files": [
       "pages/backup/panels.tsx"
      ]

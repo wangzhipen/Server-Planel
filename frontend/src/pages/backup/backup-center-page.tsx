@@ -4,6 +4,7 @@ import { appPath } from "@/app/routes";
 import { DirectoryPicker } from "@/components/directory-picker";
 import { useEffect, useMemo, useState } from "react";
 import { ArchiveRestore, FileArchive, FolderOpen, Loader2, RefreshCw } from "lucide-react";
+import { fetchArchive } from "@/lib/backup-download";
 import { v8Api, type V8BackupArtifact, type V8BackupArtifactResult, type V8BackupCreateRequest, type V8BackupJob, type V8BackupOverview, type V8BackupPolicy, type V8BackupRestoreResult, type V8BackupSource } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useTaskPolling } from "@/hooks/use-task-polling";
@@ -292,7 +293,8 @@ export function BackupCenterPage({
   async function download(item: V8BackupArtifact) {
     setActing(true);
     try {
-      const response = await v8Api.downloadBackupArtifact(item.id);
+      const response = await fetchArchive(item, v8Api);
+      if (item.verification !== "verified") reload();
       const url = URL.createObjectURL(await response.blob());
       const anchor = document.createElement("a");
       anchor.href = url;

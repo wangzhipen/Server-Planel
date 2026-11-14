@@ -2,6 +2,7 @@ import { uiLocale } from "@/lib/formatters";
 import { useCallback, useEffect, useState } from "react";
 import { Archive, CalendarClock, Download, ExternalLink, Loader2, RefreshCw } from "lucide-react";
 import { v8Api, type V8BackupArtifact, type V8BackupPolicy, type V8BackupSource } from "@/api/v8";
+import { fetchArchive } from "@/lib/backup-download";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { formatBytes } from "@/lib/formatters";
@@ -123,7 +124,7 @@ export function SiteBackupDialog({ hostId, domain, root, open, onOpenChange }: {
   async function download(item: V8BackupArtifact) {
     setBusy(item.id);
     try {
-      const response = await v8Api.downloadBackupArtifact(item.id);
+      const response = await fetchArchive(item, v8Api);
       const url = URL.createObjectURL(await response.blob());
       const anchor = document.createElement("a");
       anchor.href = url;
