@@ -1,5 +1,14 @@
 [
   {
+    "release": 388,
+    "date": "2026-11-15",
+    "items": [
+      {"area":"client","zh":"在客户端里拒绝某项本机操作后的 1 分钟内，再次请求会直接拒绝、不再弹窗；页面现在会说明这一点和还要等几秒，不再显示成刚刚被你拒绝","en":"In the minute after you refuse a local action in the client, asking again is refused without a question; the page now says so and how many seconds are left, instead of reporting it as your refusal"},
+      {"area":"client","zh":"「从本机导入」的确认框写明来源（SSH 配置、PuTTY 会话、Xshell 会话文件夹或所选的导出文件），不再只显示 ssh 之类的代号","en":"The import question names its source (SSH config, PuTTY sessions, the Xshell sessions folder or the chosen export file) instead of a code word such as ssh"},
+      {"area":"client","zh":"客户端里「设置 → 关于」的运行时状态显示「客户端内置界面，接口一致」，不再显示「开发模式」；下方说明改为写明版本来自哪里","en":"Settings → About inside the client shows its built-in interface with the API aligned instead of development mode, and the note below says where the version comes from"}
+    ]
+  },
+  {
     "release": 387,
     "date": "2026-11-15",
     "items": [
