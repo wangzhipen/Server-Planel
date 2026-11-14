@@ -34,7 +34,8 @@ export function stageLabel(stage: string): [string, string] | undefined {
   const known = stageNames[stage];
   if (known) return known;
   const status = /^provider_http_(\d{3})$/.exec(stage);
-  return status ? [`模型返回 HTTP ${status[1]}`, `Model returned HTTP ${status[1]}`] : undefined;
+  const http: [string, string] = ["模型返回 HTTP {code}", "Model returned HTTP {code}"];
+  return status ? [http[0].replace("{code}", status[1]), http[1].replace("{code}", status[1])] : undefined;
 }
 
 function seconds(ms: number) {

@@ -14,6 +14,8 @@ const ALLOWED: Record<string, RegExp> = {
   "pages/ai/transcript.ts": /^\[操作结果\]$|^已生成待确认的操作|^\[已获取 |^（客户端工具结果：$|^工具$|用户框选的截图|待我确认|^。执行失败：$|^。已执行$/,
   "pages/deployments/shared.tsx": /^恢复失败$/,
   "pages/diagnostic-page.tsx": /./,
+  // Matching the Chinese half of stored server text (runbook step errors, "中文 / English" names).
+  "pages/task-format.ts": /^检查未通过$|^退出码$|^const embeddedPair = /,
 };
 
 const CJK = /[\u4e00-\u9fff]/;
