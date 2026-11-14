@@ -32,6 +32,11 @@ func TestFanoutRunsEachHostApartAndSkipsHostsWithAIOff(t *testing.T) {
 		if meterFrom(ctx) != nil {
 			t.Error("a sub-run must not share the parent's meter")
 		}
+		// Sub-runs use the conversation's provider and model; without them
+		// they fell back to a default that may not exist.
+		if request.ProviderID != "prov-chat" || request.Model != "model-chat" {
+			t.Errorf("sub-run did not get the conversation's model: %q %q", request.ProviderID, request.Model)
+		}
 		if request.Autonomy != HeadlessReadOnly || request.ContextType != "ai-fanout" {
 			t.Errorf("sub-run may change things: %+v", request)
 		}
@@ -50,7 +55,7 @@ func TestFanoutRunsEachHostApartAndSkipsHostsWithAIOff(t *testing.T) {
 		}
 		return TaskResult{Content: "```json\n{\"summary\":\"一切正常\",\"issues\":false,\"changes\":[]}\n```", Tokens: 500}, nil
 	}
-	ctx, parent := withUsageMeter(WithRequestID(context.Background(), "req-parent"))
+	ctx, parent := withUsageMeter(withModelChoice(WithRequestID(context.Background(), "req-parent"), "prov-chat", "model-chat"))
 	parent.setCap(100000)
 	out, err := service.runFanout(ctx, LocalCall{UserID: "u1", Role: "admin", Arguments: map[string]any{"task": "看磁盘", "concurrency": float64(2), "hostIds": []any{"h1", "h2", "h3", "h4", "h-off", "h1", "h5"}}}, run)
 	if err != nil {

@@ -288,6 +288,9 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	if model == "" || len(model) > 160 {
 		return ErrInvalid
 	}
+	// Tools that start runs of their own (task_fanout) use the same provider
+	// and model as the conversation that called them.
+	ctx = withModelChoice(ctx, providerID, model)
 	if err := s.ValidateReasoningEffort(ctx, providerID, model, input.ReasoningEffort); err != nil {
 		return err
 	}

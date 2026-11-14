@@ -134,7 +134,8 @@ func (s *Service) runFanout(ctx context.Context, call LocalCall, run fanoutRunne
 			subCtx, cancel := context.WithTimeout(WithRequestID(context.WithValue(ctx, usageMeterKey{}, nil), fanoutRequestID(requestID(ctx), hostID)), fanoutTimeout)
 			defer cancel()
 			started := time.Now()
-			result, err := run(subCtx, TaskRequest{UserID: call.UserID, Role: call.Role, HostID: hostID, Mode: ModeStandard, ContextType: "ai-fanout", Prompt: task + fmt.Sprintf(fanoutSuffix, hostID), MaxTokens: budget})
+			chosen := modelChoiceFrom(ctx)
+			result, err := run(subCtx, TaskRequest{UserID: call.UserID, Role: call.Role, HostID: hostID, ProviderID: chosen.providerID, Model: chosen.model, Mode: ModeStandard, ContextType: "ai-fanout", Prompt: task + fmt.Sprintf(fanoutSuffix, hostID), MaxTokens: budget})
 			results[index] = fanoutRow(hostID, result, err)
 			if results[index].ElapsedMS == 0 {
 				results[index].ElapsedMS = time.Since(started).Milliseconds()
@@ -221,6 +222,22 @@ func fanoutRow(hostID string, result TaskResult, err error) FanoutResult {
 
 // fanoutRequestID is a sub-run's request id: unique, and traceable to the
 // request that started the fan-out.
+type modelChoiceKey struct{}
+
+type modelChoice struct{ providerID, model string }
+
+// withModelChoice records the provider and model a conversation runs on, for
+// runs it starts (fan-out sub-runs); without it they fell back to a default
+// that may not exist and failed with "AI provider is unavailable".
+func withModelChoice(ctx context.Context, providerID, model string) context.Context {
+	return context.WithValue(ctx, modelChoiceKey{}, modelChoice{providerID: providerID, model: model})
+}
+
+func modelChoiceFrom(ctx context.Context) modelChoice {
+	choice, _ := ctx.Value(modelChoiceKey{}).(modelChoice)
+	return choice
+}
+
 func fanoutRequestID(parent, hostID string) string {
 	id := "fanout-" + hostID + "-" + uuid.NewString()[:8]
 	if parent != "" {
