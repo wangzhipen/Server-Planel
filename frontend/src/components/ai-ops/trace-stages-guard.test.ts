@@ -13,6 +13,8 @@ function serverStages() {
     const source = readFileSync(join(dir, name), "utf8");
     for (const match of source.matchAll(/Stage:\s*"([a-z_]+)"/g)) stages.add(match[1]);
     for (const match of source.matchAll(/emitProviderTrace\(ctx, started, "([a-z_]+)"\)/g)) stages.add(match[1]);
+    // Local helpers that record a step by name (stream.go's spent, the HTTP trace's emit).
+    for (const match of source.matchAll(/\b(?:spent|emit)\("([a-z_]+)"\)/g)) stages.add(match[1]);
   }
   return [...stages];
 }
