@@ -7,6 +7,7 @@ import { v8Api, type V8Host, type V8HostOperationRequest } from "@/api/v8";
 import { hasCapability } from "@/api/capabilities";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useAppStore } from "@/stores/app-store";
+import { useWorkbenchFocused } from "@/layouts/workbench-context";
 import { Card, CardContent } from "@/components/ui/card";
 import { useI18n } from "@/i18n";
 import { actionLabel, statusLabel } from "@/i18n/status";
@@ -88,6 +89,9 @@ function useOperationHost(
 ) {
   const { t } = useI18n();
   const { selectedHostId, setSelectedHostId } = useAppStore();
+  // A page in a background tab keeps its own host to itself: it used to pull
+  // the selection back to that host whenever another page changed it.
+  const focused = useWorkbenchFocused();
   const hosts = useV8Query(
     (signal) =>
       v8Api
@@ -100,11 +104,12 @@ function useOperationHost(
   );
   const hostId = preferredHostId || selectedHostId;
   useEffect(() => {
+    if (!focused) return;
     if (preferredHostId && preferredHostId !== selectedHostId)
       setSelectedHostId(preferredHostId, { syncUrl: false });
     else if (!hostId && hosts.data?.hosts[0])
       setSelectedHostId(hosts.data.hosts[0].id, { syncUrl: false });
-  }, [hostId, hosts.data, preferredHostId, selectedHostId, setSelectedHostId]);
+  }, [focused, hostId, hosts.data, preferredHostId, selectedHostId, setSelectedHostId]);
   const host = hosts.data?.hosts.find((item) => item.id === hostId);
   const capabilities = useV8Query(
     (signal) =>
