@@ -262,7 +262,7 @@ html[data-backdrop] .dt-card { background: hsl(var(--card) / var(--bd-card)); }
   border-right: 1px solid hsl(var(--border) / 0.8);
   color: hsl(var(--rail-foreground));
 }
-.dt-rail-group { display: flex; flex-shrink: 0; flex-direction: column; align-items: center; gap: 4px; }
+.dt-rail-group { position: relative; display: flex; flex-shrink: 0; flex-direction: column; align-items: center; gap: 4px; }
 /* The pages scroll; settings and the account stay at the bottom. */
 .dt-rail-group:first-child { flex: 1 1 0; min-height: 0; overflow: hidden auto; }
 .dt-rail-group:first-child::-webkit-scrollbar { width: 6px; }
@@ -274,13 +274,29 @@ html[data-backdrop] .dt-card { background: hsl(var(--card) / var(--bd-card)); }
   flex-shrink: 0;
   width: 40px;
   height: 40px;
+  z-index: 1;
   border-radius: 10px;
   font-size: 13.5px;
-  transition: background-color 0.12s, color 0.12s;
+  transition: background-color 0.2s ease-out, color 0.2s ease-out;
 }
 .dt-rail-item:hover { background: hsl(var(--foreground) / 0.07); color: hsl(var(--foreground)); }
-.dt-rail-item-active { background: hsl(var(--card)); color: hsl(var(--primary)); box-shadow: var(--shadow-elev1, 0 1px 2px rgba(0, 0, 0, 0.06)); }
-.dt-rail-item-active::before {
+/* The chosen page's highlight is one shared slider (rail.tsx) that glides to
+   the page you open; the item itself only takes the colour. */
+.dt-rail-item-active,
+.dt-rail-item-active:hover { background: transparent; color: hsl(var(--primary)); }
+.dt-rail-slider {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  border-radius: 10px;
+  background: hsl(var(--card));
+  box-shadow: var(--shadow-elev1, 0 1px 2px rgba(0, 0, 0, 0.06));
+  pointer-events: none;
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), width 0.32s cubic-bezier(0.22, 1, 0.36, 1), height 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.15s ease-out;
+  will-change: transform;
+}
+.dt-rail-slider::before {
   content: "";
   position: absolute;
   left: -8px;
@@ -310,7 +326,7 @@ html[data-backdrop] .dt-card { background: hsl(var(--card) / var(--bd-card)); }
 .dt-rail-who small { overflow: hidden; color: hsl(var(--muted-foreground)); font-size: 11.5px; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 .dt-rail-wide .dt-rail-group { align-items: stretch; padding: 0 10px; }
 .dt-rail-wide .dt-rail-item { display: flex; justify-content: flex-start; gap: 11px; width: auto; padding: 0 12px; }
-.dt-rail-wide .dt-rail-item-active::before { left: -10px; }
+.dt-rail-wide .dt-rail-slider::before { left: -10px; }
 .dt-rail-wide .dt-rail-user { justify-content: flex-start; padding: 6px 8px; }
 .dt-rail-wide .dt-rail-heading { padding: 0 12px; }
 
@@ -416,7 +432,6 @@ html.dark .dt-offline { color: hsl(40 90% 70%); }
 .dt-page th:hover::after { box-shadow: inset -2px 0 hsl(var(--primary) / 0.35); }
 .dt-page table[data-dt-sized] th, .dt-page table[data-dt-sized] td { overflow: hidden; text-overflow: ellipsis; }
 .dt-page-focused { box-shadow: inset 0 0 0 1px hsl(var(--primary) / 0.4); }
-.dt-page[data-active-pane="true"] > * { animation-duration: 0.12s; }
 
 .dt-dock {
   position: relative;
@@ -669,17 +684,17 @@ button.dt-status-update:hover { background: hsl(var(--primary)); color: hsl(var(
 
 .workbench-frame .dt-main {
   overflow: hidden;
-  margin-right: 8px;
+  margin: 0 8px 8px 0;
   border: 1px solid hsl(var(--border) / 0.75);
-  border-radius: 14px;
+  border-radius: 16px;
   background: hsl(var(--background));
   box-shadow: 0 6px 24px color-mix(in srgb, hsl(var(--primary)) 10%, rgba(0, 0, 0, 0.1));
 }
 /* The Agent panel is a sheet of its own beside the page (plan CA1). */
 .workbench-frame .dt-agent-dock {
-  margin-right: 8px;
+  margin: 0 8px 8px 0;
   border: 1px solid hsl(var(--border) / 0.75);
-  border-radius: 14px;
+  border-radius: 16px;
   background: hsl(var(--background));
   box-shadow: 0 6px 24px color-mix(in srgb, hsl(var(--primary)) 10%, rgba(0, 0, 0, 0.1));
 }
@@ -689,9 +704,9 @@ html[data-backdrop] .workbench-frame .dt-agent-dock { background: hsl(var(--back
 .dt-fullscreen.workbench-frame .dt-agent-dock { margin: 0; border-radius: 0; box-shadow: none; }
 /* The host tree belongs to the frame too. */
 .workbench-frame .dt-tree {
-  margin-right: 8px;
+  margin: 0 8px 8px 0;
   border: 1px solid hsl(var(--border) / 0.6);
-  border-radius: 14px;
+  border-radius: 16px;
   background: hsl(var(--background) / 0.6);
 }
 .workbench-frame .dt-tree > :first-child { overflow: hidden; border-radius: inherit; }
@@ -702,7 +717,7 @@ html[data-backdrop] .workbench-frame .dt-agent-dock { background: hsl(var(--back
 .workbench-frame .dt-search { background: hsl(var(--background) / 0.7); border-color: hsl(var(--border) / 0.7); }
 .workbench-frame .dt-pagebar { background: color-mix(in srgb, hsl(var(--primary)) 3%, hsl(var(--background))); }
 
-.workbench-frame .dt-rail-item-active { background: hsl(var(--background)); box-shadow: 0 2px 10px color-mix(in srgb, hsl(var(--primary)) 16%, transparent); }
+.workbench-frame .dt-rail-slider { background: hsl(var(--background)); box-shadow: 0 2px 10px color-mix(in srgb, hsl(var(--primary)) 16%, transparent); }
 .workbench-frame .dt-rail-heading { opacity: 0.8; }
 .workbench-frame .dt-rail-avatar { box-shadow: 0 0 0 2px hsl(var(--background) / 0.7); }
 
@@ -716,9 +731,9 @@ html[data-desktop] .dt-page [class*="rounded-2xl"].border { box-shadow: 0 1px 3p
    so no lighter band or grey corner shows where they meet. */
 html[data-backdrop] { --dt-veil: 0.4; }
 html:is([data-backdrop-kind="scenery"], [data-backdrop-kind="style"]) { --dt-veil: 0.26; }
-/* The veil fills the whole working area up to the window's right edge, so no
-   strip of bare picture is left at the side or in the top-left corner. */
-html[data-backdrop] .workbench-frame .dt-main { margin-right: 0; border: 0; border-radius: 0; background: hsl(var(--background) / var(--dt-veil)); box-shadow: none; }
+/* With a picture behind, the sheet is a rounded veil floating on it like the
+   other themes, with a hairline edge instead of a shadow. */
+html[data-backdrop] .workbench-frame .dt-main { border-color: hsl(var(--foreground) / 0.08); background: hsl(var(--background) / var(--dt-veil)); box-shadow: none; }
 /* The dock (tasks and transfers, terminals) is part of the same sheet. */
 html[data-backdrop] .dt-dock { border-top-color: hsl(var(--foreground) / 0.1); background: hsl(var(--background) / 0.2); }
 html[data-backdrop] .workbench-frame .dt-pagebar { border-bottom-color: hsl(var(--foreground) / 0.08); background: transparent; }
@@ -726,6 +741,9 @@ html[data-backdrop] .workbench-frame .dt-tab-active,
 html[data-backdrop] .workbench-frame .dt-tab-active:hover { background: hsl(var(--background) / var(--dt-veil)); box-shadow: none; }
 
 .dt-fullscreen.workbench-frame .dt-main { margin: 0; border: 0; border-radius: 0; box-shadow: none; }
+@media (prefers-reduced-motion: reduce) {
+  .dt-rail-slider { transition: none; }
+}
 .dt-fullscreen.workbench-frame::before { display: none; }
 
 /* The notification card's window is only as big as its notices. */

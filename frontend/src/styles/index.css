@@ -430,6 +430,54 @@ kbd {
   to { opacity: 1; transform: none; }
 }
 
+@keyframes page-switch {
+  from { opacity: 0.35; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+
+@keyframes content-in {
+  from { opacity: 0.4; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Tab lists (components/ui/tabs): one highlight slides to the selected tab. */
+.tabs-slider {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  border-radius: calc(var(--radius) - 0.4rem);
+  background: hsl(var(--card));
+  box-shadow: var(--shadow-elev1, 0 1px 2px rgb(0 0 0 / 0.05));
+  pointer-events: none;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), width 0.28s cubic-bezier(0.22, 1, 0.36, 1), height 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.15s ease-out;
+  will-change: transform;
+}
+.tabs-sliding > [role="tab"][data-state="active"] { background: transparent; box-shadow: none; }
+/* Underlined tab rows (components/ui/nav-tabs): the underline slides. */
+.nav-underline {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  pointer-events: none;
+  transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), width 0.3s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.15s ease-out;
+  will-change: transform;
+}
+.nav-underline::after {
+  position: absolute;
+  right: 0;
+  bottom: 1px;
+  left: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: hsl(var(--primary));
+  content: "";
+}
+.nav-sliding > [aria-current="page"] { border-bottom-color: transparent; }
+
 /* ------------------------------------------------------------------ */
 /* Workbench shell                                                     */
 /* ------------------------------------------------------------------ */
@@ -448,8 +496,11 @@ kbd {
   font-size: 0.875rem;
 }
 
-.workbench-page[data-active-pane="true"] > * {
-  animation: fade-up 0.18s ease-out;
+/* Opening a page eases it in from just below where it settles. It starts
+   part-visible rather than from nothing, so a switch reads as motion, not as
+   the screen blanking. Moving focus between split panes does not replay it. */
+.workbench-page[data-active-pane="true"]:not(.dt-page-focused) > * {
+  animation: page-switch 0.26s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .workbench-page > * {
@@ -544,9 +595,11 @@ kbd {
 
 @media (prefers-reduced-motion: reduce) {
   .status-dot::after,
-  .workbench-page[data-active-pane="true"] > * {
+  .workbench-page[data-active-pane="true"] > *,
+  [data-state="active"][role="tabpanel"] {
     animation: none !important;
   }
+  .tabs-slider, .nav-underline { transition: none !important; }
 }
 
 /* The workbench header already shows the page title and description (and

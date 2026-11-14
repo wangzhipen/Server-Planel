@@ -15,6 +15,8 @@ import { settleHealth, type HealthStreak } from "@/desktop/health-streak";
 import { Menu, type MenuEntry } from "@/desktop/menu";
 import { useNativeState } from "@/desktop/native";
 import { PlainButton } from "@/components/ui/plain-button";
+import { useSlidingIndicator } from "@/lib/use-sliding-indicator";
+import { preloadPage } from "@/app/shell/pages";
 
 export const layoutKey = "server-panel-desktop-layout-v1";
 
@@ -89,7 +91,7 @@ export function ActivityRail({ activeRoute, username, role, wide, width, onToggl
     const route = routeByKey.get(key)!;
     const Icon = route.icon;
     const label = t(route.labelKey);
-    return <PlainButton key={key} type="button" className={cn("dt-rail-item", activeRoute === key && "dt-rail-item-active")} title={label} aria-label={label} aria-current={activeRoute === key ? "page" : undefined} onClick={() => onNavigate(route.path)}><Icon className="h-[18px] w-[18px] shrink-0" />{wide && <span className="dt-rail-label">{label}</span>}</PlainButton>;
+    return <PlainButton key={key} type="button" className={cn("dt-rail-item", activeRoute === key && "dt-rail-item-active")} title={label} aria-label={label} aria-current={activeRoute === key ? "page" : undefined} onPointerEnter={() => preloadPage(key, route.path)} onClick={() => onNavigate(route.path)}><Icon className="h-[18px] w-[18px] shrink-0" />{wide && <span className="dt-rail-label">{label}</span>}</PlainButton>;
   };
   const moreEntries: MenuEntry[] = moreKeys.map((key) => {
     const route = routeByKey.get(key)!;
@@ -109,14 +111,39 @@ export function ActivityRail({ activeRoute, username, role, wide, width, onToggl
     setMenu({ kind, x: box.right + 6, y: kind === "more" ? box.top : box.bottom - 8 });
   };
   const moreActive = moreKeys.includes(activeRoute);
+  // The sidebar's pages load their code while the client is idle, a few at a
+  // time, so the first click on each opens it without a loading line.
+  useEffect(() => {
+    const queue = [...primary, ...moreKeys, "settings" as RouteKey];
+    let handle = 0;
+    const idle = (next: () => void): number => (typeof window.requestIdleCallback === "function" ? window.requestIdleCallback(next, { timeout: 4000 }) : window.setTimeout(next, 400));
+    const step = () => {
+      const key = queue.shift();
+      if (!key) return;
+      const route = routeByKey.get(key);
+      if (route) preloadPage(key, route.path);
+      handle = idle(step);
+    };
+    handle = window.setTimeout(() => { handle = idle(step); }, 2500);
+    return () => { window.clearTimeout(handle); if (typeof window.cancelIdleCallback === "function") window.cancelIdleCallback(handle); };
+    // Once per sidebar: the keys only change with permissions.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [primary.join(","), moreKeys.join(",")]);
+  // One highlight per group slides to the page you open instead of jumping.
+  const topGroup = useRef<HTMLDivElement | null>(null);
+  const bottomGroup = useRef<HTMLDivElement | null>(null);
+  const slide = `${activeRoute}:${wide}:${width}`;
+  const topSlider = useSlidingIndicator(topGroup, ".dt-rail-item-active", slide);
+  const bottomSlider = useSlidingIndicator(bottomGroup, ".dt-rail-item-active", slide);
   return (
     <nav className={cn("dt-rail", wide && "dt-rail-wide")} style={{ width }} aria-label={t("app.workspace")}>
-      <div className="dt-rail-group">{primary.map(item)}
+      <div ref={topGroup} className="dt-rail-group"><span className="dt-rail-slider" style={topSlider} aria-hidden="true" />{primary.map(item)}
         {wide
           ? <><p className="dt-rail-heading">{tx(more.title, more.en)}</p>{moreKeys.map(item)}</>
           : <PlainButton type="button" className={cn("dt-rail-item", moreActive && "dt-rail-item-active")} title={tx("更多", "More")} aria-label={tx("更多", "More")} aria-haspopup="menu" onClick={open("more")}><MoreHorizontal className="h-[18px] w-[18px]" /></PlainButton>}
       </div>
-      <div className="dt-rail-group">
+      <div ref={bottomGroup} className="dt-rail-group">
+        <span className="dt-rail-slider" style={bottomSlider} aria-hidden="true" />
         {routeByKey.has("settings") && item("settings")}
         <PlainButton type="button" className="dt-rail-item" title={wide ? tx("收起侧栏（Ctrl+B）", "Collapse sidebar (Ctrl+B)") : tx("展开侧栏（Ctrl+B）", "Expand sidebar (Ctrl+B)")} aria-label={wide ? tx("收起侧栏", "Collapse sidebar") : tx("展开侧栏", "Expand sidebar")} aria-expanded={wide} onClick={onToggle}>{wide ? <PanelLeftClose className="h-[18px] w-[18px] shrink-0" /> : <PanelLeftOpen className="h-[18px] w-[18px] shrink-0" />}{wide && <span className="dt-rail-label">{tx("收起侧栏", "Collapse sidebar")}</span>}</PlainButton>
         <PlainButton type="button" className="dt-rail-user" title={`${username} · ${role}`} aria-label={t("header.userMenu")} aria-haspopup="menu" onClick={open("user")}><span className="dt-rail-avatar">{initials(username)}</span>{wide && <span className="dt-rail-who"><span className="dt-rail-label">{username}</span><small>{role}</small></span>}</PlainButton>

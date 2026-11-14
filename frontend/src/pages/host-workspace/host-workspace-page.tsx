@@ -21,7 +21,7 @@ import { WorkspaceOverview } from "@/pages/host-workspace/overview";
 import { MonitoringPage } from "@/pages/monitoring-page";
 import { BackupCenterPage, ComposePage, DatabaseManagementPage, FileManagerPage, NetworkPage, PortsPage, ProcessesPage, ProductCronPage, ProductTerminalPage, ProductWebsitePage, RemoteDesktopPage, SoftwareManagementPage, StoragePage } from "@/pages/host-workspace/lazy-pages";
 import { DiagnosticPageAdapter, DockerPageAdapter, ServicesPageAdapter } from "@/pages/host-workspace/adapters";
-import { NavTab, TileButton } from "@/components/ui/nav-tabs";
+import { NavTab, NavUnderline, TileButton } from "@/components/ui/nav-tabs";
 
 const workspaceSections = [
   "overview",
@@ -244,7 +244,8 @@ export function HostWorkspacePage({
           only the module switcher plus the two everyday shortcuts. */}
       {/* A terminal in a window of its own is only that terminal. */}
       <section className={`flex shrink-0 items-center gap-3 max-md:hidden rounded-2xl border border-border/70 bg-card pl-4 pr-2 shadow-elev1 ${current === "terminal" && isDetachedWindow() ? "hidden" : ""}`} title={hostSummary}>
-        <nav ref={moduleNavRef} aria-label={localize("主机模块", "Host modules")} className="relative flex min-w-0 flex-1 gap-5 overflow-x-auto [scrollbar-width:none]">
+        <nav ref={moduleNavRef} aria-label={localize("主机模块", "Host modules")} className="nav-sliding relative flex min-w-0 flex-1 gap-5 overflow-x-auto [scrollbar-width:none]">
+          <NavUnderline list={moduleNavRef} />
           {hostModuleTabs.map(([key, label]) => {
             const active = key === current || (key === "overview" && !hostModuleTabs.some(([value]) => value === current));
             return (
