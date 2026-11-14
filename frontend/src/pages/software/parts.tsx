@@ -12,6 +12,7 @@ import { formatBytes, formatTimestamp } from "@/lib/formatters";
 import { useWorkbenchFocused } from "@/layouts/workbench-context";
 import { Button } from "@/components/ui/button";
 import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
+import { useDefaultHost } from "@/lib/use-default-host";
 
 type Row = Record<string, any>;
 
@@ -61,13 +62,14 @@ export function useSoftwareHost(preferredHostId?: string) {
     { passSignal: true, dedupKey: "hosts-list" },
   );
   const hostId = preferredHostId || selectedHostId;
+  const fallbackHost = useDefaultHost(hosts.data?.hosts);
   useEffect(() => {
     if (!focused) return;
     if (preferredHostId && preferredHostId !== selectedHostId)
       setSelectedHostId(preferredHostId, { syncUrl: false });
-    else if (!hostId && hosts.data?.hosts[0])
-      setSelectedHostId(hosts.data.hosts[0].id, { syncUrl: false });
-  }, [focused, hostId, hosts.data, preferredHostId, selectedHostId, setSelectedHostId]);
+    else if (!hostId && fallbackHost)
+      setSelectedHostId(fallbackHost.id, { syncUrl: false });
+  }, [fallbackHost, focused, hostId, hosts.data, preferredHostId, selectedHostId, setSelectedHostId]);
   const workspace = useV8Query(
     `software-workspace:${hostId || "none"}`,
     (signal) =>

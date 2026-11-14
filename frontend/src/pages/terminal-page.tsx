@@ -39,6 +39,7 @@ import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
 import { Textarea } from "@/components/ui/textarea";
+import { useDefaultHost } from "@/lib/use-default-host";
 
 let tabSeed = 0;
 
@@ -187,9 +188,10 @@ export function TerminalPage({
     };
   }, [desktop, hostId, pagePath]);
 
+  const fallbackHost = useDefaultHost(hosts.data?.hosts);
   useEffect(() => {
-    if (!preferredHostId && !selectedHostId && hosts.data?.hosts[0]) setSelectedHostId(hosts.data.hosts[0].id, { syncUrl: false });
-  }, [hosts.data, preferredHostId, selectedHostId, setSelectedHostId]);
+    if (!preferredHostId && !selectedHostId && fallbackHost) setSelectedHostId(fallbackHost.id, { syncUrl: false });
+  }, [fallbackHost, hosts.data, preferredHostId, selectedHostId, setSelectedHostId]);
   useEffect(() => {
     try {
       window.localStorage.setItem("server-panel-terminal-prefs-v1", JSON.stringify(prefs));

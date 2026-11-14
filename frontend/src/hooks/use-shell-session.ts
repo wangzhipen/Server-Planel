@@ -4,6 +4,7 @@ import { setAsyncCacheNamespace, useV8Query } from "@/hooks/use-v8-query";
 import { useI18n } from "@/i18n";
 import { setPanelPalette } from "@/lib/preferences";
 import { useAppStore } from "@/stores/app-store";
+import { useDefaultHost } from "@/lib/use-default-host";
 
 function requireSuccess<T extends { success?: boolean }>(response: T, message: string) {
   if (response.success !== true) throw new Error(message);
@@ -60,10 +61,11 @@ export function useShellSession(title: string, onNavigate: (path: string) => voi
       ? `${title} · ${hostLabel} · ${t("app.brand")}`
       : `${title} · ${t("app.brand")}`;
   }, [hosts.data, t, title]);
+  const fallbackHost = useDefaultHost(hosts.data?.hosts);
   useEffect(() => {
-    if (!selectedHostId && hosts.data?.hosts[0])
-      setSelectedHostId(hosts.data.hosts[0].id, { syncUrl: false });
-  }, [hosts.data, selectedHostId, setSelectedHostId]);
+    if (!selectedHostId && fallbackHost)
+      setSelectedHostId(fallbackHost.id, { syncUrl: false });
+  }, [fallbackHost, hosts.data, selectedHostId, setSelectedHostId]);
   useEffect(() => {
     // "/" opens global search unless the user is typing somewhere.
     const openSearch = (event: KeyboardEvent) => {

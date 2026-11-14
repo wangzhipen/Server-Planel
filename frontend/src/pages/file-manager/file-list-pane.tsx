@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import "@/i18n/pages/file-session";
 import { localize } from "@/i18n";
 import { formatBytes, formatTimestamp } from "@/lib/formatters";
 import { isDesktop } from "@/lib/desktop";
@@ -17,7 +18,7 @@ import { isLinuxHost, toggleFavourite } from "@/lib/file-tools";
 import { REMOTE_DRAG, markDragOrigin, type RemoteDrag } from "@/lib/local-files";
 import { LocalPane } from "@/pages/local-pane";
 import { FavouriteFolders } from "@/pages/file-tools";
-import { stringValue } from "@/pages/file-manager/shared";
+import { emptyListState, stringValue } from "@/pages/file-manager/shared";
 import type { FileManagerController } from "@/pages/file-manager-page";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -311,7 +312,11 @@ export function FileListPane({ fm }: { fm: FileManagerController }) {
             </Table>
           ) : (
             <p className="py-12 text-center text-sm text-muted-foreground">
-              {search ? localize("没有找到名称包含「{q}」的文件", "No names contain \"{q}\"", { q: search.query }) : path ? t("core.emptyDirectory") : t("core.connect")}
+              {(() => {
+                const state = emptyListState({ search: Boolean(search), path, socket: Boolean(socket), connecting: fm.connecting });
+                if (state === "noMatch") return localize("没有找到名称包含「{q}」的文件", "No names contain \"{q}\"", { q: search?.query ?? "" });
+                return t(state === "emptyDirectory" ? "core.emptyDirectory" : state === "loading" ? "core.loading" : `fileSession.${state}`);
+              })()}
             </p>
           )}
         </CardContent>

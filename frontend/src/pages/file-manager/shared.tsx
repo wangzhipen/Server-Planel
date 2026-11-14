@@ -8,6 +8,7 @@ import { useAppStore } from "@/stores/app-store";
 import { useI18n, localize } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { hostAvailabilityMessage, resolveHostAvailability, readHostStatus } from "@/lib/host-availability";
+import { useDefaultHost } from "@/lib/use-default-host";
 import { v8WebSocketURL } from "@/lib/network";
 
 export type Entry = {
@@ -136,13 +137,14 @@ export function useFileHost(preferredHostId?: string) {
     { passSignal: true, dedupKey: "hosts-list" },
   );
   const hostId = preferredHostId || selectedHostId;
+  const fallbackHost = useDefaultHost(hosts.data?.hosts);
   useEffect(() => {
     if (!visible) return;
     if (preferredHostId && preferredHostId !== selectedHostId)
       setSelectedHostId(preferredHostId, { syncUrl: false });
-    else if (!hostId && hosts.data?.hosts[0])
-      setSelectedHostId(hosts.data.hosts[0].id, { syncUrl: false });
-  }, [hostId, hosts.data, preferredHostId, selectedHostId, setSelectedHostId, visible]);
+    else if (!hostId && fallbackHost)
+      setSelectedHostId(fallbackHost.id, { syncUrl: false });
+  }, [fallbackHost, hostId, hosts.data, preferredHostId, selectedHostId, setSelectedHostId, visible]);
   const host = hosts.data?.hosts.find((item) => item.id === hostId);
   const capabilities = useV8Query(
     (signal) =>
@@ -225,4 +227,26 @@ export function archiveErrorText(message: string) {
 
 export function FileManagerHostSummary({ host }: { host?: V8Host }) {
   return <span>{host?.name || host?.address || "—"}</span>;
+}
+
+/** Opens a host's file session once when it becomes ready; reset() on
+ * unmount, because the unmount closed that session. */
+export function autoConnectGate() {
+  let connected = "";
+  return {
+    shouldConnect(ready: boolean, hostId?: string) {
+      if (!ready || !hostId || connected === hostId) return false;
+      connected = hostId;
+      return true;
+    },
+    reset() { connected = ""; },
+  };
+}
+
+/** What the empty file list says, by how far the session got. */
+export function emptyListState(state: { search: boolean; path: string; socket: boolean; connecting: boolean }): "noMatch" | "emptyDirectory" | "loading" | "connecting" | "notConnected" {
+  if (state.search) return "noMatch";
+  if (state.path) return "emptyDirectory";
+  if (state.socket) return "loading";
+  return state.connecting ? "connecting" : "notConnected";
 }

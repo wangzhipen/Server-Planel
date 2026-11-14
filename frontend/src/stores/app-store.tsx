@@ -9,8 +9,11 @@ const GLOBAL_HOST_CONTEXT_ROUTES = new Set(["remote-desktop", "vmlab", "apps", "
 export interface HostContextResetDetail { previousHostId: string; currentHostId: string; status?: number; }
 export interface SetHostOptions { syncUrl?: boolean; }
 export interface InvalidateHostOptions { status?: number; }
-export function reconcileHostSelection(selectedHostId: string, accessibleHostIds: readonly string[]) {
+/** Keeps a selection the user can still reach; otherwise the preferred host
+ * (an online one) or the first. */
+export function reconcileHostSelection(selectedHostId: string, accessibleHostIds: readonly string[], preferredHostId = "") {
   if (selectedHostId && accessibleHostIds.includes(selectedHostId)) return selectedHostId;
+  if (preferredHostId && accessibleHostIds.includes(preferredHostId)) return preferredHostId;
   return accessibleHostIds[0] || "";
 }
 export function resolveRequestedHostRoute(

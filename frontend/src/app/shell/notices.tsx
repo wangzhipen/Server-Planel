@@ -6,6 +6,7 @@ import { useToast } from "@/components/ui/toast";
 import { useI18n } from "@/i18n";
 import { v8Api } from "@/api/v8";
 import { useAsync } from "@/hooks/use-async";
+import { useDefaultHost } from "@/lib/use-default-host";
 
 export function HostContextReconciler({ pathname }: { pathname: string }) {
   const { selectedHostId, setSelectedHostId, invalidateSelectedHost } =
@@ -18,6 +19,7 @@ export function HostContextReconciler({ pathname }: { pathname: string }) {
     passSignal: true,
     dedupKey: "hosts-list",
   });
+  const fallbackHost = useDefaultHost(hosts.data?.hosts);
   const requestedHostAccessible = Boolean(
     requestedHostId &&
     hosts.data?.hosts.some((host) => host.id === requestedHostId),
@@ -60,12 +62,13 @@ export function HostContextReconciler({ pathname }: { pathname: string }) {
       });
       return;
     }
-    const next = reconcileHostSelection(
-      selectedHostId,
-      hosts.data.hosts.map((host) => host.id),
-    );
+    const ids = hosts.data.hosts.map((host) => host.id);
+    // A new choice waits until it is known which hosts are online.
+    if (!(selectedHostId && ids.includes(selectedHostId)) && ids.length && !fallbackHost) return;
+    const next = reconcileHostSelection(selectedHostId, ids, fallbackHost?.id);
     if (next !== selectedHostId) setSelectedHostId(next, { syncUrl: false });
   }, [
+    fallbackHost,
     invalidateSelectedHost,
     requestedHostRoute,
     requestedHostId,

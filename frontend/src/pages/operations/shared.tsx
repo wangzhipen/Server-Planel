@@ -14,6 +14,7 @@ import { actionLabel, statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
 import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
 import { Select } from "@/components/ui/select";
+import { useDefaultHost } from "@/lib/use-default-host";
 
 export type JsonRecord = Record<string, unknown>;
 
@@ -103,13 +104,14 @@ function useOperationHost(
     { passSignal: true, dedupKey: "hosts-list" },
   );
   const hostId = preferredHostId || selectedHostId;
+  const fallbackHost = useDefaultHost(hosts.data?.hosts);
   useEffect(() => {
     if (!focused) return;
     if (preferredHostId && preferredHostId !== selectedHostId)
       setSelectedHostId(preferredHostId, { syncUrl: false });
-    else if (!hostId && hosts.data?.hosts[0])
-      setSelectedHostId(hosts.data.hosts[0].id, { syncUrl: false });
-  }, [focused, hostId, hosts.data, preferredHostId, selectedHostId, setSelectedHostId]);
+    else if (!hostId && fallbackHost)
+      setSelectedHostId(fallbackHost.id, { syncUrl: false });
+  }, [fallbackHost, focused, hostId, hosts.data, preferredHostId, selectedHostId, setSelectedHostId]);
   const host = hosts.data?.hosts.find((item) => item.id === hostId);
   const capabilities = useV8Query(
     (signal) =>

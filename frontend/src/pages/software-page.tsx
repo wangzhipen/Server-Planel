@@ -15,13 +15,15 @@ import { errorMessage } from "@/errors";
 import { hasCapability } from "@/api/capabilities";
 import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
 import { Select } from "@/components/ui/select";
+import { useDefaultHost } from "@/lib/use-default-host";
 
 export function SoftwarePage({ hostId: preferredHostId, locked = false, hostReady: requestedHostReady, hostReadyMessage: requestedHostReadyMessage }: { hostId?: string; locked?: boolean; hostReady?: boolean; hostReadyMessage?: string } = {}) {
   const { t } = useI18n();
   const { selectedHostId, setSelectedHostId } = useAppStore();
   const activeHostId = preferredHostId || selectedHostId;
   const hosts = useV8Query(v8Api.listHosts, []);
-  useEffect(() => { if (!preferredHostId && !selectedHostId && hosts.data?.hosts[0]) setSelectedHostId(hosts.data.hosts[0].id, { syncUrl: false }); }, [hosts.data, preferredHostId, selectedHostId, setSelectedHostId]);
+  const fallbackHost = useDefaultHost(hosts.data?.hosts);
+  useEffect(() => { if (!preferredHostId && !selectedHostId && fallbackHost) setSelectedHostId(fallbackHost.id, { syncUrl: false }); }, [fallbackHost, hosts.data, preferredHostId, selectedHostId, setSelectedHostId]);
   const selectedHost = hosts.data?.hosts.find((host) => host.id === activeHostId);
   const capabilities = useV8Query((signal) => activeHostId && selectedHost ? v8Api.getHostCapabilities(activeHostId, { signal }) : Promise.resolve(undefined), [activeHostId, Boolean(selectedHost), t], { enabled: Boolean(activeHostId && hosts.data && selectedHost), passSignal: true, dedupKey: activeHostId ? `host-capabilities:${activeHostId}` : undefined, cacheTtlMs: 5000 });
   const connectionMode = String(selectedHost?.connectionMode || "agent").toLowerCase();

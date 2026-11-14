@@ -41,6 +41,7 @@ import { createTranslator, useI18n, type Translator } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { hasCapabilityMatrix } from "@/api/capabilities";
 import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
+import { useDefaultHost } from "@/lib/use-default-host";
 import { AIMessageContent } from "@/components/ai-message";
 import { cancelRun, followRun, newRunId } from "@/lib/ai-run";
 import { askAI, clip } from "@/lib/ask-ai";
@@ -187,9 +188,10 @@ export function DiagnosticPage({
   }, []);
   useHostContextReset(reset);
   useEffect(() => () => abortRef.current?.abort(), []);
+  const fallbackHost = useDefaultHost(hosts.data?.hosts);
   useEffect(() => {
-    if (!preferredHostId && !selectedHostId && hosts.data?.hosts[0]) setSelectedHostId(hosts.data.hosts[0].id, { syncUrl: false });
-  }, [hosts.data, preferredHostId, selectedHostId, setSelectedHostId]);
+    if (!preferredHostId && !selectedHostId && fallbackHost) setSelectedHostId(fallbackHost.id, { syncUrl: false });
+  }, [fallbackHost, hosts.data, preferredHostId, selectedHostId, setSelectedHostId]);
 
   const needsTarget = meta.target === "service" || meta.target === "domain";
   async function run(overrides: { providerId?: string; model?: string } = {}) {

@@ -5,6 +5,7 @@ import { ArrowLeft, Database, KeyRound, Loader2, Plus, RefreshCw, Trash2 } from 
 import { v8Api } from "@/api/v8";
 import { hasCapabilityMatrix } from "@/api/capabilities";
 import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
+import { useDefaultHost } from "@/lib/use-default-host";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useAppStore } from "@/stores/app-store";
 import { useI18n } from "@/i18n";
@@ -64,9 +65,11 @@ export function DatabaseManagementPage({
   });
   const message = requestedMessage || (capabilities.loading ? t("core.loading") : hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "database", connectionMode: mode }) || (capabilities.error ? errorMessage(capabilities.error, t) : ""));
 
+  const fallbackHost = useDefaultHost(hosts.data?.hosts);
+
   useEffect(() => {
-    if (!preferredHostId && !selectedHostId && hosts.data?.hosts[0]) setSelectedHostId(hosts.data.hosts[0].id, { syncUrl: false });
-  }, [hosts.data, preferredHostId, selectedHostId, setSelectedHostId]);
+    if (!preferredHostId && !selectedHostId && fallbackHost) setSelectedHostId(fallbackHost.id, { syncUrl: false });
+  }, [fallbackHost, hosts.data, preferredHostId, selectedHostId, setSelectedHostId]);
 
   const status = useV8Query(
     (signal) => hostId && ready ? v8Api.runHostOperation(hostId, "database", { area: "database", action: "status" }, { signal }).then((response) => requireSuccess(response, t("core.operationFailed"))) : Promise.resolve(undefined),

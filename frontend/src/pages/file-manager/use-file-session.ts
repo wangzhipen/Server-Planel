@@ -6,7 +6,7 @@ import { useEffect, useRef } from "react";
 import { v8FileURL } from "@/api/v8";
 import { localize } from "@/i18n";
 import { errorMessage } from "@/errors";
-import { type Entry, type Frame, type PendingFileRequest, type UploadItem, fileFrameError, fromBase64, object, stringValue, successfulFileResponse, wsURL } from "@/pages/file-manager/shared";
+import { type Entry, type Frame, type PendingFileRequest, type UploadItem, autoConnectGate, fileFrameError, fromBase64, object, stringValue, successfulFileResponse, wsURL } from "@/pages/file-manager/shared";
 import type { useFileManagerState } from "@/pages/file-manager/use-file-manager-state";
 
 export function useFileSession(ctx: ReturnType<typeof useFileManagerState>) {
@@ -228,12 +228,12 @@ export function useFileSession(ctx: ReturnType<typeof useFileManagerState>) {
   );
   // Open the file session once per host as soon as it is ready; the
   // connect button stays for reconnecting after a drop.
-  const autoConnectedHost = useRef("");
+  const autoConnect = useRef(autoConnectGate()).current;
   useEffect(() => {
-    if (!ready || !host.hostId || autoConnectedHost.current === host.hostId) return;
-    autoConnectedHost.current = host.hostId;
-    connect();
+    if (autoConnect.shouldConnect(ready, host.hostId)) connect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, host.hostId]);
-  return { recordError, beginOperation, finishOperation, askLeave, closeEditor, send, requestFile, settleFileRequest, rejectPendingFileRequests, updateUpload, loadPath, connect, autoConnectedHost };
+  // An unmount closes the session, so a remount connects again.
+  useEffect(() => () => autoConnect.reset(), [autoConnect]);
+  return { recordError, beginOperation, finishOperation, askLeave, closeEditor, send, requestFile, settleFileRequest, rejectPendingFileRequests, updateUpload, loadPath, connect };
 }

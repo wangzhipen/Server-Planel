@@ -16,6 +16,7 @@ import { GitDeploySection } from "@/pages/git-deploy";
 import { Select } from "@/components/ui/select";
 import { normalizePlan, normalizeTaskList, normalizeTaskResult, statusValue } from "@/pages/deployments/normalize";
 import { CatalogCard, LogCard, PlanCard, TaskCard } from "@/pages/deployments/cards";
+import { useDefaultHost } from "@/lib/use-default-host";
 
 export function DeploymentsPage() {
   const { t } = useI18n();
@@ -104,10 +105,11 @@ export function DeploymentsPage() {
     if (!deploymentId && catalog.data?.deployments[0])
       setDeploymentId(catalog.data.deployments[0].id);
   }, [catalog.data, deploymentId]);
+  const fallbackHost = useDefaultHost(hosts.data?.hosts);
   useEffect(() => {
-    if (!selectedHostId && hosts.data?.hosts[0])
-      setSelectedHostId(hosts.data.hosts[0].id, { syncUrl: false });
-  }, [hosts.data, selectedHostId, setSelectedHostId]);
+    if (!selectedHostId && fallbackHost)
+      setSelectedHostId(fallbackHost.id, { syncUrl: false });
+  }, [fallbackHost, hosts.data, selectedHostId, setSelectedHostId]);
   useEffect(() => {
     if (!selectedTaskId && tasks.data?.tasks[0])
       setSelectedTaskId(tasks.data.tasks[0].id);

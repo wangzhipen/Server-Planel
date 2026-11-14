@@ -141,3 +141,12 @@ export function hostAvailabilityMessage(
       return "";
   }
 }
+
+/** The host a page opens on when none is chosen: the first enabled one
+ * that is online (statuses by host id, from the monitoring overview), so a
+ * page does not start on a host it cannot reach. */
+export function defaultHost<T extends { id: string; enabled?: boolean }>(hosts: readonly T[] | undefined, statuses: Record<string, string> = {}): T | undefined {
+  if (!hosts?.length) return undefined;
+  const online = (host: T) => host.enabled !== false && ["online", "ready", "connected"].includes(String(statuses[host.id] || readHostStatus(host) || "").toLowerCase());
+  return hosts.find(online) ?? hosts[0];
+}

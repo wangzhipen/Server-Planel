@@ -15,6 +15,12 @@ describe("central host context reconciliation", () => {
     expect(reconcileHostSelection("revoked", [])).toBe("");
   });
 
+  it("chooses the preferred online host instead of an offline one listed first", () => {
+    expect(reconcileHostSelection("", ["web01", "web02"], "web02")).toBe("web02");
+    expect(reconcileHostSelection("web01", ["web01", "web02"], "web02")).toBe("web01");
+    expect(reconcileHostSelection("", ["web01"], "gone")).toBe("web01");
+  });
+
   it("keeps global VM Lab and remote desktop pages mounted when host context initializes", () => {
     expect(preservesGlobalHostContextRoute("/app/vmlab")).toBe(true);
     expect(preservesGlobalHostContextRoute("/app/remote-desktop")).toBe(true);

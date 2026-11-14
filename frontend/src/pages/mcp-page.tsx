@@ -29,6 +29,7 @@ import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { useDefaultHost } from "@/lib/use-default-host";
 
 function value(record: Record<string, unknown>, keys: string[]) {
   for (const key of keys)
@@ -211,10 +212,11 @@ export function MCPPage() {
     return [...groups.entries()];
     // categoryNames is constant.
   }, [toolViews, toolSearch, tx]);
+  const fallbackHost = useDefaultHost(hosts.data?.hosts);
   useEffect(() => {
-    if (!selectedHostId && hosts.data?.hosts[0])
-      setSelectedHostId(hosts.data.hosts[0].id, { syncUrl: false });
-  }, [hosts.data, selectedHostId, setSelectedHostId]);
+    if (!selectedHostId && fallbackHost)
+      setSelectedHostId(fallbackHost.id, { syncUrl: false });
+  }, [fallbackHost, hosts.data, selectedHostId, setSelectedHostId]);
   useEffect(() => {
     if (!selectedTool && tools.data?.tools[0])
       setSelectedTool(

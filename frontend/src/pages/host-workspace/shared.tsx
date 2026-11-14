@@ -12,6 +12,7 @@ import { ErrorNotice } from "@/components/error-notice";
 import { hostAvailabilityMessage, resolveHostAvailability, readHostStatus } from "@/lib/host-availability";
 import { capabilityUnavailableMessage } from "@/lib/host-capability";
 import { Select } from "@/components/ui/select";
+import { useDefaultHost } from "@/lib/use-default-host";
 
 export type JsonRecord = Record<string, unknown>;
 
@@ -92,13 +93,15 @@ export function useV8Hosts(preferredHostId?: string) {
   );
   const isAdmin = isAdminRole(session.data?.user?.role);
   const activeHostId = preferredHostId || selectedHostId;
+  const fallbackHost = useDefaultHost(hosts.data?.hosts);
   useEffect(() => {
     if (!focused) return;
     if (preferredHostId && preferredHostId !== selectedHostId)
       setSelectedHostId(preferredHostId, { syncUrl: false });
-    else if (!activeHostId && hosts.data?.hosts[0])
-      setSelectedHostId(hosts.data.hosts[0].id, { syncUrl: false });
+    else if (!activeHostId && fallbackHost)
+      setSelectedHostId(fallbackHost.id, { syncUrl: false });
   }, [
+    fallbackHost,
     focused,
     activeHostId,
     hosts.data,

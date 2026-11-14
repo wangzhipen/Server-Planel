@@ -10,6 +10,7 @@ import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
 import { hasCapability } from "@/api/capabilities";
 import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
+import { useDefaultHost } from "@/lib/use-default-host";
 import { type ContainerStat, requireSuccess } from "@/pages/docker/shared";
 import type { DockerPageProps } from "@/pages/docker-page";
 
@@ -46,10 +47,11 @@ export function useDockerState(props: DockerPageProps) {
       dedupKey: "hosts-list",
     },
   );
+  const fallbackHost = useDefaultHost(hosts.data?.hosts);
   useEffect(() => {
-    if (!preferredHostId && !selectedHostId && hosts.data?.hosts[0])
-      setSelectedHostId(hosts.data.hosts[0].id, { syncUrl: false });
-  }, [hosts.data, preferredHostId, selectedHostId, setSelectedHostId]);
+    if (!preferredHostId && !selectedHostId && fallbackHost)
+      setSelectedHostId(fallbackHost.id, { syncUrl: false });
+  }, [fallbackHost, hosts.data, preferredHostId, selectedHostId, setSelectedHostId]);
   const [logsContainer, setLogsContainer] = useState<string | null>(null);
   const [pendingAction, setPendingAction] = useState<{
     action: string;

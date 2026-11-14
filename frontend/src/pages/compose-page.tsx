@@ -25,6 +25,7 @@ import { HostAvailabilityNotice } from "@/components/host-availability-notice";
 import { useToast } from "@/components/ui/toast";
 import { ToolResultRenderer } from "@/components/tool-result";
 import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
+import { useDefaultHost } from "@/lib/use-default-host";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -185,10 +186,11 @@ export function ComposePage({
   const lastActionRef = useRef<{ action: string; confirm: boolean }>();
   const updatedAt = (snapshot.data?.host as { updatedAt?: unknown } | undefined)
     ?.updatedAt;
+  const fallbackHost = useDefaultHost(hosts.data?.hosts);
   useEffect(() => {
-    if (!preferredHostId && !selectedHostId && hosts.data?.hosts[0])
-      setSelectedHostId(hosts.data.hosts[0].id, { syncUrl: false });
-  }, [hosts.data, preferredHostId, selectedHostId, setSelectedHostId]);
+    if (!preferredHostId && !selectedHostId && fallbackHost)
+      setSelectedHostId(fallbackHost.id, { syncUrl: false });
+  }, [fallbackHost, hosts.data, preferredHostId, selectedHostId, setSelectedHostId]);
 
   async function run(action: string, confirm = false) {
     if (!activeHostId || !hostReady || !(managedProject ? projectName : composeFile).trim() || submitLock.current) return;
