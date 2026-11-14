@@ -44,6 +44,7 @@ import { ShortcutSheet } from "@/desktop/shortcut-sheet";
 import { UpdateDialog, openUpdateDialog } from "@/desktop/update-dialog";
 import { DropTerminal } from "@/desktop/drop-terminal";
 import { ShellExtras } from "@/desktop/shell-extras";
+import { useSuspendedTabs } from "@/desktop/shell/tab-suspend";
 import { installColumnResize } from "@/desktop/table-columns";
 import { PlainButton } from "@/components/ui/plain-button";
 import { ActivityRail, clampRail, layoutKey, PanelSwitcher, RAIL_NARROW, readLayout, useGatewayHealth } from "@/desktop/shell/rail";
@@ -398,6 +399,7 @@ export function MainLayout({
   };
 
   const visiblePaths = splitPath && splitPath !== activePath ? [activePath, splitPath] : [activePath];
+  const suspended = useSuspendedTabs(tabs.map((tab) => tab.path), visiblePaths);
   // A host's terminal and files pages light up the matching entry.
   const hostModule = appRelativePath(activePath).split(/[?#]/, 1)[0].match(/^\/hosts\/[^/]+\/(terminal|files)\/?$/)?.[1] as RouteKey | undefined;
   const railKeys = NAV_GROUPS.flatMap((group) => group.keys);
@@ -496,7 +498,7 @@ export function MainLayout({
                 >
                   {disabledHost && <div role="status" className="mb-2 rounded border border-amber-500/40 bg-card p-2 text-sm">{tx("主机已停用，业务访问被拒绝。当前标签草稿保留。", "The host is disabled and access is refused. Drafts in this tab are kept.")}<PlainButton type="button" className="ml-2 underline" onClick={() => onNavigate("/hosts")}>{tx("前往主机管理", "Go to Hosts")}</PlainButton></div>}
                   <PageBarSlotContext.Provider value={visible && tab.path === activePath && !disabledHost ? barSlot : null}>
-                    <WorkbenchVisibilityProvider path={tab.path} active={visible && !disabledHost && windowShown} focused={visible && !disabledHost && tab.path === activePath}><div className="h-full min-h-0" ref={(node) => { if (node) node.inert = disabledHost; }} aria-disabled={disabledHost}>{tab.content}</div></WorkbenchVisibilityProvider>
+                    <WorkbenchVisibilityProvider path={tab.path} active={visible && !disabledHost && windowShown} focused={visible && !disabledHost && tab.path === activePath}><div className="h-full min-h-0" ref={(node) => { if (node) node.inert = disabledHost; }} aria-disabled={disabledHost}>{suspended.has(tab.path) ? null : tab.content}</div></WorkbenchVisibilityProvider>
                   </PageBarSlotContext.Provider>
                 </div>
               );
