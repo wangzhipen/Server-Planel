@@ -297,3 +297,9 @@ export function pageFor(
     return appRelativePath(pathname).startsWith("/setup") ? <SetupWizardPage onNavigate={onNavigate} /> : <SettingsPage section={settingsSectionFromPath(pathname)} />;
   return <DashboardPage onNavigate={onNavigate} />;
 }
+
+/** Fetches a page's code before it is opened (see lazyPage). */
+export function preloadPage(route: RouteKey, pathname = "") {
+  const element = pageFor(route, () => undefined, pathname);
+  (element.type as { preload?: () => void }).preload?.();
+}

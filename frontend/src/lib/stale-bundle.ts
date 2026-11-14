@@ -60,10 +60,22 @@ export function reloadForNewVersion(): boolean {
 
 const never = () => new Promise<never>(() => undefined);
 
-/** React.lazy that reloads the app instead of mixing two releases. */
+/** React.lazy that reloads the app instead of mixing two releases. Its
+ * `preload` fetches the page's code ahead of a click (a pointer resting on the
+ * sidebar, or idle time), so opening it shows the page at once instead of a
+ * loading line first. A failed preload is forgotten; the click then loads it
+ * the usual way. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function lazyPage<T extends ComponentType<any>>(loader: () => Promise<{ default: T }>) {
-  return lazy(async () => {
+  let preloaded: Promise<{ default: T }> | null = null;
+  const component = lazy(async () => {
+    if (preloaded) {
+      try {
+        return await preloaded;
+      } catch {
+        /* Load it the usual way below. */
+      }
+    }
     if ((await bundleIsStale()) && reloadForNewVersion()) return never();
     try {
       return await loader();
@@ -71,5 +83,12 @@ export function lazyPage<T extends ComponentType<any>>(loader: () => Promise<{ d
       if ((await bundleIsStale(true)) && reloadForNewVersion()) return never();
       throw error;
     }
+  });
+  return Object.assign(component, {
+    preload() {
+      if (preloaded) return;
+      preloaded = loader();
+      preloaded.catch(() => { preloaded = null; });
+    },
   });
 }

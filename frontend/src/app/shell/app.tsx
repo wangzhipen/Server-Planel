@@ -13,6 +13,7 @@ import { AppStoreProvider } from "@/stores/app-store";
 import { ThemeProvider } from "@/themes/theme-provider";
 import { ToastProvider } from "@/components/ui/toast";
 import { I18nProvider, useI18n } from "@/i18n";
+import { PageLoading } from "@/components/page-loading";
 import { useRuntimeEvents } from "@/hooks/use-runtime-events";
 import { recentWorkbenchPaths, clampWorkbenchSplitRatio, closeWorkbenchPath, focusWorkbenchPath, reorderWorkbenchPaths } from "@/layouts/workbench-state";
 import { onboardingApi } from "@/pages/setup-reminder";
@@ -431,7 +432,7 @@ function AppContent() {
           homeLabel={t("nav.dashboard.label")}
           onHome={() => navigate("/")}
         >
-          <Suspense fallback={<div className="flex min-h-32 items-center justify-center text-sm text-muted-foreground">{t("core.loading")}</div>}>
+          <Suspense fallback={<PageLoading />}>
             {content}
           </Suspense>
         </RouteErrorBoundary></WorkspaceRouteContext.Provider>
