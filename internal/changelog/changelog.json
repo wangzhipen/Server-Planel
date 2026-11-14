@@ -1,5 +1,13 @@
 [
   {
+    "release": 386,
+    "date": "2026-11-14",
+    "items": [
+      {"area":"panel","zh":"告警中心里主机异常告警（CPU 明显高于平常、磁盘预计写满、已恢复正常）只显示一种语言","en":"Host insight alerts (CPU far above normal, disk full forecast, back to normal) read in one language in the alert center"},
+      {"area":"client","zh":"安全中心的标签栏改用统一的滑动下划线，客户端里选中的标签清楚可见","en":"The security center's tabs use the shared sliding underline, so the selected tab is clearly marked in the client"}
+    ]
+  },
+  {
     "release": 385,
     "date": "2026-11-14",
     "items": [
