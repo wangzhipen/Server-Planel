@@ -1,5 +1,20 @@
 [
   {
+    "release": 385,
+    "date": "2026-11-14",
+    "items": [
+      {"area":"panel","zh":"审计日志和最近动态里每个操作都显示成文字（如「同步主机时间」），不再出现 storage.ntp.sync 这类代码","en":"Every action in the audit log and recent activity reads as words (for example Sync host time) instead of codes such as storage.ntp.sync"},
+      {"area":"panel","zh":"内置预案名称只显示一种语言；通知中心、拨测、并行检查和每日简报里存下来的英文错误（Agent 离线、AI 服务出错、镜像拉取失败等）显示为中文","en":"Built-in runbook names show in one language, and stored English errors read in Chinese in the notification center, probes, parallel checks and the daily brief"},
+      {"area":"panel","zh":"每日简报不再把 Kubernetes 集群 ID 当作主机名显示","en":"The daily brief no longer shows a Kubernetes cluster ID as a host name"},
+      {"area":"panel","zh":"状态栏和总览显示告警中心的告警数；监控页的「监控告警」显示真实数量；主机表的连接和监控状态显示为文字","en":"The status bar and overview show the alert center's firing count, the monitoring page counts firing alerts, and its host table shows states in words"},
+      {"area":"panel","zh":"进入文件、终端、Docker 等页面时默认选中在线主机，不再落到排在第一的离线主机；文件页面自动连接，列表为空时说明原因","en":"Files, Terminal, Docker and other pages open on an online host instead of an offline one listed first; Files connects on its own and says why its list is empty"},
+      {"area":"panel","zh":"文件列表里符号链接显示为「链接」并标出目标（需升级 Agent），普通文件显示为「文件」，批量删除按钮选中后才出现","en":"Symbolic links show as links with their target (needs the new Agent), plain files read as files, and batch delete appears only once something is selected"},
+      {"area":"panel","zh":"拨测没有成功样本时平均响应显示「—」而不是 0.0 ms；预案步骤错误不再中英混排","en":"A probe with no successful sample shows its average as a dash instead of 0.0 ms, and runbook step errors read in one language"},
+      {"area":"panel","zh":"AI 请求追踪的每个步骤都有中文名称；推理强度菜单说明为什么暂时不可选","en":"Every step in AI request traces has a name, and the reasoning level menu says why levels are greyed out"},
+      {"area":"client","zh":"侧边栏模块较多时底部渐隐提示还有更多，不再截断最后一项；应用页检查主机时卡片不再跳动","en":"The sidebar fades at the bottom when more modules are below, and the apps page no longer jumps while checking the host"}
+    ]
+  },
+  {
     "release": 384,
     "date": "2026-11-14",
     "items": [
