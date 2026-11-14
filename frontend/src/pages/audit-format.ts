@@ -1,4 +1,5 @@
 import { localize } from "@/i18n";
+import { namedActions } from "@/pages/audit-named";
 
 type Pair = [string, string];
 
@@ -72,7 +73,7 @@ const securityJobs: Record<string, Pair> = {
   "agent-upgrade": ["升级 Agent", "upgrade Agent"], container: ["容器安全检查", "container check"], firewall: ["防火墙检查", "firewall check"], fullscan: ["全面扫描", "full scan"],
   hardening: ["系统加固", "hardening"], "hardening-rollback": ["撤销加固", "undo hardening"], "install-rkhunter": ["安装 Rootkit Hunter", "install Rootkit Hunter"], integrity: ["文件完整性检查", "integrity check"],
   "policy-hardening": ["应用加固策略", "apply hardening policy"], "policy-ssh": ["应用 SSH 策略", "apply SSH policy"], precheck: ["检查前预检", "precheck"], "repair-rkhunter": ["修复 Rootkit Hunter", "repair Rootkit Hunter"],
-  rkhunter: ["Rootkit 检查", "Rootkit check"], ssh: ["SSH 安全检查", "SSH check"], tools: ["检测组件状态", "tool status"], vuln: ["漏洞检查", "vulnerability check"], weblog: ["访问日志入侵检测", "web log check"], webshell: ["Webshell 扫描", "webshell scan"],
+  rkhunter: ["Rootkit 检查", "Rootkit check"], "fw-rollback": ["撤销防火墙变更", "undo firewall change"], "install-clamav": ["安装 ClamAV", "install ClamAV"], "install-fail2ban": ["安装 fail2ban", "install fail2ban"], "install-lynis": ["安装 Lynis", "install Lynis"], lynis: ["Lynis 基线检查", "Lynis baseline check"], patch: ["安装安全更新", "install security updates"], "policy-firewall": ["应用防火墙策略", "apply firewall policy"], windows: ["Windows 安全检查", "Windows check"], "windows-fix": ["Windows 安全修复", "Windows fix"], ssh: ["SSH 安全检查", "SSH check"], tools: ["检测组件状态", "tool status"], vuln: ["漏洞检查", "vulnerability check"], weblog: ["访问日志入侵检测", "web log check"], webshell: ["Webshell 扫描", "webshell scan"],
 };
 
 /** "file.agent.list" → "文件 · 浏览目录"; unknown codes are returned as is. */
@@ -98,6 +99,8 @@ export function isSensitiveAction(action: string) {
 
 export function auditActionLabel(action: string) {
   const code = String(action || "");
+  const named = namedActions[code];
+  if (named) return localize(named[0], named[1]);
   let parts = code.split(".");
   if (parts[0] === "host_operation" && parts.length >= 3) parts = parts.slice(1);
   else if (parts[0] === "security" && parts[1] === "batch") {
