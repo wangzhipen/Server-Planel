@@ -16,7 +16,8 @@ type providerRetryBudget struct {
 const maxProviderRetries = 3
 
 func withProviderRetryBudget(ctx context.Context) context.Context {
-	if _, ok := ctx.Value(providerRetryBudgetKey{}).(*providerRetryBudget); ok {
+	// A cleared (nil) budget, as a fan-out sub-run has, starts a fresh one.
+	if budget, ok := ctx.Value(providerRetryBudgetKey{}).(*providerRetryBudget); ok && budget != nil {
 		return ctx
 	}
 	budget := &providerRetryBudget{}

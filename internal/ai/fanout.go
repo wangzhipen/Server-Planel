@@ -131,7 +131,11 @@ func (s *Service) runFanout(ctx context.Context, call LocalCall, run fanoutRunne
 			// Each sub-run has a meter of its own, so its cap is its own.
 			// ... and a request id of its own: sharing the parent's made every sub-run
 			// fail with "AI request is already in progress".
-			subCtx, cancel := context.WithTimeout(WithRequestID(context.WithValue(ctx, usageMeterKey{}, nil), fanoutRequestID(requestID(ctx), hostID)), fanoutTimeout)
+			// Each host's run has its own meter and its own provider retry budget:
+			// sharing the conversation's three retries let a few transient
+			// provider errors under parallel load fail every host.
+			detached := context.WithValue(context.WithValue(ctx, usageMeterKey{}, nil), providerRetryBudgetKey{}, (*providerRetryBudget)(nil))
+			subCtx, cancel := context.WithTimeout(WithRequestID(detached, fanoutRequestID(requestID(ctx), hostID)), fanoutTimeout)
 			defer cancel()
 			started := time.Now()
 			chosen := modelChoiceFrom(ctx)

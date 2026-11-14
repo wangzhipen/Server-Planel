@@ -32,6 +32,16 @@ func TestFanoutRunsEachHostApartAndSkipsHostsWithAIOff(t *testing.T) {
 		if meterFrom(ctx) != nil {
 			t.Error("a sub-run must not share the parent's meter")
 		}
+		// The parent's retries are spent; each host still gets its own.
+		own := withProviderRetryBudget(ctx)
+		for try := 0; try < maxProviderRetries; try++ {
+			if err := requireProviderRetry(own); err != nil {
+				t.Errorf("sub-run retry %d: %v", try+1, err)
+			}
+		}
+		if err := requireProviderRetry(own); !errors.Is(err, ErrProviderRetryBudget) {
+			t.Errorf("a sub-run's own budget is still bounded: %v", err)
+		}
 		// Sub-runs use the conversation's provider and model; without them
 		// they fell back to a default that may not exist.
 		if request.ProviderID != "prov-chat" || request.Model != "model-chat" {
@@ -57,6 +67,10 @@ func TestFanoutRunsEachHostApartAndSkipsHostsWithAIOff(t *testing.T) {
 	}
 	ctx, parent := withUsageMeter(withModelChoice(WithRequestID(context.Background(), "req-parent"), "prov-chat", "model-chat"))
 	parent.setCap(100000)
+	ctx = withProviderRetryBudget(ctx)
+	for try := 0; try < maxProviderRetries; try++ {
+		_ = requireProviderRetry(ctx)
+	}
 	out, err := service.runFanout(ctx, LocalCall{UserID: "u1", Role: "admin", Arguments: map[string]any{"task": "看磁盘", "concurrency": float64(2), "hostIds": []any{"h1", "h2", "h3", "h4", "h-off", "h1", "h5"}}}, run)
 	if err != nil {
 		t.Fatal(err)
