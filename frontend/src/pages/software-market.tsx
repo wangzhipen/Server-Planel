@@ -23,6 +23,7 @@ import { appUrl, inScope, kindLabel, statusText, statusVariant, type AppCheck, t
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
+import { Skeleton } from "@/components/ui/skeleton";
 
 export { appInitials, appTone } from "@/pages/market-avatar";
 export { groupTaskSteps, MarketTaskView, parseResults, type TaskStep } from "@/pages/market-task-view";
@@ -197,6 +198,9 @@ function HostFactsCard({ check, loading, error, onRefresh, statusCounts, scope }
           </span>
         </div>
         {Boolean(error) && <p role="alert" className="text-sm text-destructive">{errorMessage(error, t)}</p>}
+        {/* While the first check runs, hold the space its result takes, so the
+            app list below does not jump down when it arrives. */}
+        {!check && !error && loading && <div aria-hidden="true" className="grid grid-cols-2 gap-x-6 gap-y-2 lg:grid-cols-4">{Array.from({ length: 6 }, (_, index) => <div key={index} className="space-y-1"><Skeleton className="h-3 w-12" /><Skeleton className="h-4 w-28" /></div>)}</div>}
         {!check && !error && <p className="text-sm text-muted-foreground">{loading ? tx("正在检测主机的系统、资源、Docker 与网络…", "Checking the host's OS, resources, Docker and network…") : tx("选择主机后自动检测", "Pick a host to check it")}</p>}
         {f && <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-xs lg:grid-cols-4">
           {items.map(([label, value]) => <div key={label} className="min-w-0"><dt className="text-muted-foreground">{label}</dt><dd className="truncate font-medium" title={value}>{value}</dd></div>)}
