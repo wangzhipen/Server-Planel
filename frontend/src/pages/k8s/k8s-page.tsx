@@ -17,6 +17,7 @@ import { errorMessage, responseError } from "@/errors";
 import { invalidateAsyncCache } from "@/hooks/use-v8-query";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { localize, useI18n } from "@/i18n";
+import { clusterProblem } from "@/pages/k8s/cluster-problem";
 import { cn } from "@/lib/utils";
 import { useK8sClusters, useSession } from "./k8s-data";
 import { CATEGORIES, age, clusterStatus, type K8sCluster } from "./k8s-format";
@@ -47,6 +48,21 @@ export function K8sPage({ pathname, onNavigate }: { pathname: string; onNavigate
   const [clusterId, category, resource] = parts;
   if (!clusterId) return <ClusterList onNavigate={onNavigate} />;
   return <ClusterWorkspace clusterId={clusterId} category={category || "overview"} resource={resource} onNavigate={onNavigate} />;
+}
+
+/** A connection error in words, the error itself as a tooltip (and, in the
+ * workspace, underneath). */
+function ClusterProblemText({ message, detail = false, className }: { message: string; detail?: boolean; className: string }) {
+  const { t } = useI18n();
+  const problem = clusterProblem(message, t);
+  if (!problem) return <p className={className}>{message}</p>;
+  if (!detail) return <p className={className} title={t("k8sProblems.detail", { message })}>{problem}</p>;
+  return (
+    <div className={className} title={t("k8sProblems.detail", { message })}>
+      <p>{problem}</p>
+      <p className="mt-1 break-all text-xs opacity-75">{t("k8sProblems.detail", { message })}</p>
+    </div>
+  );
 }
 
 function modeLabel(cluster: K8sCluster) {
@@ -108,7 +124,7 @@ function ClusterList({ onNavigate }: { onNavigate: (path: string) => void }) {
                   <span className="rounded bg-muted px-1.5 py-0.5">{modeLabel(cluster)}</span>
                   <span className="truncate rounded bg-muted px-1.5 py-0.5">{cluster.server}</span>
                 </div>
-                {cluster.message && cluster.status !== "online" && <p className="line-clamp-2 text-xs text-destructive">{cluster.message}</p>}
+                {cluster.message && cluster.status !== "online" && <ClusterProblemText message={cluster.message} className="line-clamp-2 text-xs text-destructive" />}
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs text-muted-foreground">{cluster.checkedAt ? localize("{age} 前检查", "checked {age} ago", { age: age(cluster.checkedAt) }) : ""}</span>
                   <div className="flex gap-1.5">
@@ -401,7 +417,7 @@ function ClusterWorkspace({ clusterId, category, resource, onNavigate }: { clust
         <Badge variant={status.tone}>{status.text}</Badge>
         <span className="text-xs text-muted-foreground">{[cluster.platform, cluster.version, modeLabel(cluster)].filter(Boolean).join(" · ")}</span>
       </div>
-      {cluster.status !== "online" && cluster.message && <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{cluster.message}</p>}
+      {cluster.status !== "online" && cluster.message && <ClusterProblemText message={cluster.message} detail className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive" />}
       <SectionPicker sections={tabs} current={category} onSelect={(id) => onNavigate(id === "overview" ? base : `${base}/${id}`)} />
       <div role="tablist" className="hidden max-w-full flex-wrap gap-0.5 rounded-lg bg-muted p-0.5 md:inline-flex">
         {tabs.map((tab) => (
