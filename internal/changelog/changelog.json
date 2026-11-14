@@ -1,5 +1,14 @@
 [
   {
+    "release": 383,
+    "date": "2026-11-14",
+    "items": [
+      {"area":"panel","zh":"AI 输入框合成一整块圆角卡片，聚焦时只亮一圈外框，不再出现框中框","en":"The AI composer is one rounded card with a single focus outline instead of a box inside a box"},
+      {"area":"panel","zh":"AI 首页输入区加高，工具栏按「附件｜模型与思考｜主机范围」分组","en":"The AI start page has a taller input, and the composer's controls are grouped as tools, model and thinking, and host scope"},
+      {"area":"panel","zh":"快速、标准、深度思考的选中块滑动切换；推理强度只在深度思考或已手动设置时显示","en":"The Fast, Standard and Deep thinking switch slides between choices; the reasoning level shows with Deep thinking or when one is set"}
+    ]
+  },
+  {
     "release": 382,
     "date": "2026-11-14",
     "items": [
