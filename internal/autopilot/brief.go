@@ -152,8 +152,10 @@ func (s *Service) Brief(ctx context.Context) Brief {
 			}
 			out.Firing++
 			detail := ""
-			if event.HostID != "" {
-				detail = s.hostName(event.HostID)
+			// Some alerts (a Kubernetes cluster's) carry an ID that is not a
+			// host's; an unresolved ID means nothing to a reader, so leave it out.
+			if name := s.hostName(event.HostID); event.HostID != "" && name != event.HostID {
+				detail = name
 			}
 			if event.Remediation != nil && (event.Remediation.Status == "running" || event.Remediation.Status == "verifying") {
 				detail = strings.TrimPrefix(detail+" · 正在处置", " · ")

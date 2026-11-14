@@ -98,6 +98,17 @@ func TestBriefScoresAndOrdersWhatMatters(t *testing.T) {
 	if service.Brief(ctx).State != "trouble" {
 		t.Fatal("a critical alert is trouble")
 	}
+	// A cluster alert carries the cluster's ID, which is no host: the item
+	// shows no raw ID under its title.
+	hub.Fire(ctx, alerthub.Signal{Source: "k8s", Key: "lost", Level: "critical", Title: "[K8s k8s2] 集群失联", HostID: "pGWejBg5L8wOSTKh"})
+	for _, item := range service.Brief(ctx).Items {
+		if item.Title == "[K8s k8s2] 集群失联" && item.Detail != "" {
+			t.Fatalf("cluster alert detail %q", item.Detail)
+		}
+		if item.Title == "Agent 离线" && item.Detail != "web01" {
+			t.Fatalf("host alert detail %q", item.Detail)
+		}
+	}
 	title, text := brief.Text()
 	if !strings.Contains(title, "健康分 73") || !strings.Contains(text, "1. web03 磁盘约 2 天后写满") {
 		t.Fatalf("%s\n%s", title, text)
