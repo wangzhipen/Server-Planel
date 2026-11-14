@@ -860,7 +860,16 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 			if info != nil {
 				modified = info.ModTime().UTC().Format(time.RFC3339Nano)
 			}
-			values = append(values, protocol.FileEntry{Name: entry.Name(), Path: filepath.Join(path, entry.Name()), Directory: entry.IsDir(), Size: size, ModifiedAt: modified, Mode: agentEntryMode(info)})
+			full := filepath.Join(path, entry.Name())
+			item := protocol.FileEntry{Name: entry.Name(), Path: full, Directory: entry.IsDir(), Size: size, ModifiedAt: modified, Mode: agentEntryMode(info)}
+			if entry.Type()&os.ModeSymlink != 0 {
+				item.Symlink = true
+				item.Target, _ = os.Readlink(full)
+				if resolved, statErr := os.Stat(full); statErr == nil && resolved.IsDir() {
+					item.Directory = true
+				}
+			}
+			values = append(values, item)
 		}
 		result = values
 	case "search":

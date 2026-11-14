@@ -85,6 +85,10 @@ type FileEntry struct {
 	Size       int64  `json:"size"`
 	ModifiedAt string `json:"modifiedAt,omitempty"`
 	Mode       string `json:"mode,omitempty"`
+	// Symlink marks a symbolic link; Target is what it points to. A link to a
+	// directory is also Directory, so it opens like one.
+	Symlink bool   `json:"symlink,omitempty"`
+	Target  string `json:"target,omitempty"`
 }
 
 // OperationRequest is a closed command vocabulary for Host Operations. It is

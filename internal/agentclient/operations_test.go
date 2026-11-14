@@ -614,3 +614,52 @@ func TestOperationsDirSizeCountsTheFolderTree(t *testing.T) {
 		t.Fatalf("frame=%+v result=%+v err=%v", last, result, err)
 	}
 }
+
+// A symbolic link is marked as one with its target, and a link to a
+// directory opens like a directory (/bin -> usr/bin was listed as a 7-byte
+// "other" file that offered edit and download).
+func TestOperationsFileListMarksSymlinks(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need privileges on Windows")
+	}
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "usr", "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "file.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("usr/bin", filepath.Join(root, "bin")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("missing", filepath.Join(root, "dangling")); err != nil {
+		t.Fatal(err)
+	}
+	op := NewOperations(fileaccess.Policy{AllowedRoots: []string{root}})
+	frames := make(chan protocol.TunnelFrame, 8)
+	send := func(frame protocol.TunnelFrame) error { frames <- frame; return nil }
+	ctx := context.Background()
+	op.Handle(ctx, protocol.TunnelFrame{Type: "open", SessionID: "file-l", Purpose: "file"}, send)
+	op.Handle(ctx, protocol.TunnelFrame{Type: "data", SessionID: "file-l", Payload: payload(protocol.FileRequest{Action: "list", Path: root})}, send)
+	var listed protocol.TunnelFrame
+	for len(frames) > 0 {
+		listed = <-frames
+	}
+	var entries []protocol.FileEntry
+	if err := json.Unmarshal(listed.Payload, &entries); err != nil {
+		t.Fatal(err)
+	}
+	byName := map[string]protocol.FileEntry{}
+	for _, entry := range entries {
+		byName[entry.Name] = entry
+	}
+	if link := byName["bin"]; !link.Symlink || !link.Directory || link.Target != "usr/bin" {
+		t.Fatalf("directory link %+v", link)
+	}
+	if link := byName["dangling"]; !link.Symlink || link.Directory || link.Target != "missing" {
+		t.Fatalf("dangling link %+v", link)
+	}
+	if file := byName["file.txt"]; file.Symlink || file.Directory {
+		t.Fatalf("plain file %+v", file)
+	}
+}
