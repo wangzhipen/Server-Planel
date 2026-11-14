@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useI18n } from "@/i18n";
 import "@/i18n/pages/host-import-sources";
+import { quietRefusalSeconds } from "@/lib/desktop";
 import { importedHostsToCsv, type ImportedHost } from "@/lib/host-import";
 
 type Source = "ssh" | "putty" | "xshell" | "xts";
@@ -27,7 +28,8 @@ export function HostImportSources({ onHosts }: { onHosts: (csv: string) => void 
       const query = new URLSearchParams({ source, ...(name ? { name } : {}) });
       const response = await fetch(`/__local/import?${query}`, { credentials: "same-origin", ...init });
       if (response.status === 403) {
-        setNote(t("hostImportSources.refused"));
+        const seconds = quietRefusalSeconds(response);
+        setNote(seconds ? t("hostImportSources.refusedRecently", { seconds }) : t("hostImportSources.refused"));
         return;
       }
       const body = (await response.json().catch(() => ({}))) as { hosts?: ImportedHost[]; error?: string };

@@ -213,6 +213,19 @@ func (a *App) consent(panelID, capability, detail string) bool {
 	return true
 }
 
+// refusedLately is how much longer a panel's page is refused an ability
+// without asking, after the user said "No" to it.
+func refusedLately(panelID, capability string) time.Duration {
+	consents.mu.Lock()
+	defer consents.mu.Unlock()
+	if until, ok := consents.refused[consentKey{panelID, capability}]; ok {
+		if left := time.Until(until); left > 0 {
+			return left
+		}
+	}
+	return 0
+}
+
 // consentWait asks on the UI thread and waits for the answer; questions
 // about the same panel and ability asked meanwhile share one dialog.
 func (a *App) consentWait(panelID, capability, detail string) bool {

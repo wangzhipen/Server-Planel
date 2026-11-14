@@ -159,6 +159,17 @@ export function saveDesktopTabs(paths: readonly string[], active: string) {
   }
 }
 
+/**
+ * Seconds until the client asks again, when a local ability was refused
+ * without asking because the user said No to it moments ago; 0 when the
+ * refusal was the user's answer just now (or the answer was not a refusal).
+ */
+export function quietRefusalSeconds(response: Pick<Response, "status" | "headers">) {
+  if (response.status !== 403 || response.headers.get("X-Gateway-Refusal") !== "recent") return 0;
+  const seconds = Number(response.headers.get("Retry-After"));
+  return Number.isFinite(seconds) && seconds > 0 ? Math.ceil(seconds) : 1;
+}
+
 /** The client's public version; the internal build number stays in About (C12). */
 export function clientProductVersion() {
   const boot = typeof window === "undefined" ? undefined : window.__SP_DESKTOP__;

@@ -71,7 +71,9 @@ type Gateway struct {
 	onBack func()
 	// allow asks the user before a page uses a sensitive local ability (see
 	// consent.go); nil on the client's own connect screen, which may.
-	allow    func(capability, detail string) bool
+	allow func(capability, detail string) bool
+	// quiet is how long a refused ability is still refused without asking.
+	quiet    func(capability string) time.Duration
 	missed   atomic.Int32
 	server   *http.Server
 	listener net.Listener
@@ -279,8 +281,7 @@ func (g *Gateway) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	case requestPath == "/__local/shells":
 		g.serveLocalShells(writer)
 	case requestPath == "/__local/files" || requestPath == "/__local/file":
-		if len(listGrantedRoots()) > 0 && !g.allowed("files", "") {
-			http.Error(writer, "refused on this computer", http.StatusForbidden)
+		if len(listGrantedRoots()) > 0 && !g.permit(writer, "files", "") {
 			return
 		}
 		if requestPath == "/__local/files" {
@@ -290,27 +291,27 @@ func (g *Gateway) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		}
 	case requestPath == "/__local/diagnostics":
 		// Asked every time: the logs leave this computer, for this panel only.
-		if g.diagnostics == nil || !g.allowed("diagnostics", "") {
+		if g.diagnostics == nil {
 			http.Error(writer, "refused on this computer", http.StatusForbidden)
+			return
+		}
+		if !g.permit(writer, "diagnostics", "") {
 			return
 		}
 		g.serveDiagnostics(writer)
 	case requestPath == "/__local/import":
 		// Asked every time: it reads other programs' settings on this computer.
-		if !g.allowed("import", request.URL.Query().Get("source")) {
-			http.Error(writer, "refused on this computer", http.StatusForbidden)
+		if !g.permit(writer, "import", request.URL.Query().Get("source")) {
 			return
 		}
 		g.serveHostImport(writer, request)
 	case strings.HasPrefix(requestPath, labPrefix):
-		if !g.allowed("lab", "") {
-			http.Error(writer, "refused on this computer", http.StatusForbidden)
+		if !g.permit(writer, "lab", "") {
 			return
 		}
 		g.serveLab(writer, request)
 	case requestPath == "/ws/v8/terminal" && strings.HasPrefix(request.URL.Query().Get("hostId"), localShellPrefix):
-		if !g.allowed("shell", strings.TrimPrefix(request.URL.Query().Get("hostId"), localShellPrefix)) {
-			http.Error(writer, "refused on this computer", http.StatusForbidden)
+		if !g.permit(writer, "shell", strings.TrimPrefix(request.URL.Query().Get("hostId"), localShellPrefix)) {
 			return
 		}
 		g.serveLocalShell(writer, request)
@@ -797,6 +798,26 @@ func takeBlob(blob *windows.DataBlob) []byte {
 		return nil
 	}
 	return append([]byte(nil), unsafe.Slice(blob.Data, blob.Size)...)
+}
+
+// permit asks for a local ability and answers the page itself when it is
+// refused. A refusal inside the quiet period after a "No" was decided without
+// asking anyone, so the answer says so (X-Gateway-Refusal: recent with
+// Retry-After) and the page does not claim the user just refused.
+func (g *Gateway) permit(writer http.ResponseWriter, capability, detail string) bool {
+	var quiet time.Duration
+	if g.hasPanel && g.quiet != nil {
+		quiet = g.quiet(capability)
+	}
+	if g.allowed(capability, detail) {
+		return true
+	}
+	if quiet > 0 {
+		writer.Header().Set("X-Gateway-Refusal", "recent")
+		writer.Header().Set("Retry-After", strconv.Itoa(int((quiet+time.Second-1)/time.Second)))
+	}
+	http.Error(writer, "refused on this computer", http.StatusForbidden)
+	return false
 }
 
 // allowed asks before a sensitive local ability is used from a panel's page.

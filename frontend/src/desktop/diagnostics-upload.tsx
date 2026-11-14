@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
 import "@/i18n/pages/client-diagnostics";
+import { quietRefusalSeconds } from "@/lib/desktop";
 
 /**
  * Uploads the client's redacted diagnostics to the panel it is connected to
@@ -15,7 +16,8 @@ export function useDiagnosticsUpload() {
     try {
       const local = await fetch("/__local/diagnostics", { credentials: "same-origin", cache: "no-store" });
       if (local.status === 403) {
-        setState({ busy: false, note: t("clientDiagnostics.refused") });
+        const seconds = quietRefusalSeconds(local);
+        setState({ busy: false, note: seconds ? t("clientDiagnostics.refusedRecently", { seconds }) : t("clientDiagnostics.refused") });
         return;
       }
       if (!local.ok) throw new Error(await local.text());

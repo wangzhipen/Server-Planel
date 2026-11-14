@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DESKTOP_TAB_LIMIT, desktopLoginTarget, isStickyPath, openDesktopTab } from "./desktop";
+import { DESKTOP_TAB_LIMIT, desktopLoginTarget, isStickyPath, openDesktopTab, quietRefusalSeconds } from "./desktop";
 
 describe("openDesktopTab", () => {
   it("refuses a thirteenth live tab without evicting work", () => {
@@ -58,5 +58,20 @@ describe("isStickyPath", () => {
   });
   it("lets settings sections replace each other in one tab", () => {
     expect(openDesktopTab(["/app/settings/terminal"], "/app/settings/terminal", "/app/settings/appearance", false)).toEqual(["/app/settings/appearance"]);
+  });
+});
+
+describe("quietRefusalSeconds", () => {
+  const answer = (status: number, headers: Record<string, string> = {}) => ({ status, headers: new Headers(headers) });
+  it("is 0 for the user's own No and for answers that are not refusals", () => {
+    expect(quietRefusalSeconds(answer(403))).toBe(0);
+    expect(quietRefusalSeconds(answer(200, { "X-Gateway-Refusal": "recent", "Retry-After": "30" }))).toBe(0);
+  });
+  it("gives the wait when the client refused without asking", () => {
+    expect(quietRefusalSeconds(answer(403, { "X-Gateway-Refusal": "recent", "Retry-After": "42" }))).toBe(42);
+  });
+  it("still reports a wait when Retry-After is missing or broken", () => {
+    expect(quietRefusalSeconds(answer(403, { "X-Gateway-Refusal": "recent" }))).toBe(1);
+    expect(quietRefusalSeconds(answer(403, { "X-Gateway-Refusal": "recent", "Retry-After": "soon" }))).toBe(1);
   });
 });
