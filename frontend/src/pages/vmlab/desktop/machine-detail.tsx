@@ -297,7 +297,7 @@ function EventsPanel({ machine }: { machine: LabMachine }) {
     restarted: ["意外退出，已自动重新开机", "Stopped unexpectedly; started again"], "crash-loop": ["10 分钟内意外退出 3 次，停止自动重启", "Failed 3 times in 10 minutes; no longer restarted"],
     "disk-full": ["电脑硬盘写满，已暂停", "This computer's disk filled; paused"], ready: ["首次启动完成", "First boot finished"], "first-boot": ["首次启动没有完成", "The first boot did not finish"],
     "agent-failed": ["面板 Agent 没有运行", "The panel Agent is not running"], "hung-reset": ["系统长时间无响应，已自动重启", "Stopped answering; reset"],
-    "forward-skipped": ["部分端口转发没有生效", "Some port forwards were skipped"], "start-failed": ["自动开机没有成功", "Could not be started again"],
+    "forward-skipped": ["部分端口转发没有生效", "Some port forwards were skipped"], "disk-repaired": ["异常停止后检查并修复了硬盘", "Disks checked and repaired after an unclean stop"], "disk-damaged": ["硬盘已损坏，未开机", "Disk damaged; not started"], "start-failed": ["自动开机没有成功", "Could not be started again"],
     "script-failed": ["初始化脚本失败", "The first-boot script failed"], script: ["初始化脚本已完成", "The first-boot script finished"], template: ["存为模板", "Saved as a template"],
     "disk:add": ["添加数据盘", "Data disk added"], "disk:remove": ["移除数据盘", "Data disk removed"], "disk:mount": ["挂载数据盘", "Data disk mounted"],
     "file:upload": ["上传文件", "File uploaded"], "file:remove": ["删除文件", "File deleted"], "trash:restore": ["从回收站还原", "Restored from the recycle bin"],

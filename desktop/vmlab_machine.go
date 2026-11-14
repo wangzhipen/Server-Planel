@@ -392,6 +392,10 @@ func (l *Lab) boot(id string) error {
 	if engine.DiskFree > 0 && engine.DiskFree < labBootMinFreeMB {
 		return fmt.Errorf("the disk holding the lab has only %d MB free; free some space first", engine.DiskFree)
 	}
+	// Its QEMU went away while it was meant to run: check the disks first.
+	if err := l.prepareAfterUncleanStop(&vm, engine); err != nil {
+		return err
+	}
 	taken := map[int]bool{}
 	for _, port := range []*int{&vm.SSHPort, &vm.SerialPort, &vm.QMPPort, &vm.AgentPort} {
 		if *port == 0 || taken[*port] || !portFree(*port) {
@@ -474,6 +478,7 @@ func launchQEMU(program string, args []string, logPath string) (int, string, err
 		command.Stdout, command.Stderr = logFile, logFile
 		command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow | createNewProcessGroup}
 		if err := command.Start(); err != nil {
+			err = explainLaunchError(err, program)
 			return 0, err.Error(), err
 		}
 	}

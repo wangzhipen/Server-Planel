@@ -39,6 +39,9 @@ export async function lab<T>(path: string, init?: RequestInit): Promise<T> {
 // in Chinese with what to do next. Others keep their text.
 const labErrors: { match: RegExp; zh: string; en: string }[] = [
   { match: /^install QEMU first|^QEMU is not installed/, zh: "还没有安装 QEMU：在「准备工作」里点「安装 QEMU」。", en: "$&" },
+  { match: /^security software blocked or removed (S+)/, zh: "$1 被杀毒软件拦截或删除了：在「准备工作」里添加 Defender 排除，或在你的杀毒软件里放行实验室的 QEMU 文件夹，然后重试。", en: "$&" },
+  { match: /^(S+): the disk was damaged/, zh: "$1 在上次没有正常关机时损坏了：从快照恢复，或用 qemu-img check -r all 修复。", en: "$&" },
+  { match: /^(S+): the disk check did not complete/, zh: "$1 的硬盘检查没有完成：确认没有其他程序打开这块硬盘，然后重试。", en: "$&" },
   { match: /^QEMU is needed/, zh: "需要先安装 QEMU。", en: "$&" },
   { match: /^qemu-img cannot read that file as a disk/, zh: "这个文件不是能识别的虚拟硬盘，或者没有下载完整。", en: "$&" },
   { match: /^disks in (\S+) format are not supported/, zh: "不支持 $1 格式的硬盘，请使用 vmdk、vhd、vhdx、vdi、qcow2 或 raw。", en: "$&" },

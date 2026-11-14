@@ -1,4 +1,5 @@
 // Readiness, warnings, events and images: the lab's status cards.
+import "@/i18n/pages/lab-disk-check";
 import { useState } from "react";
 import { AlertTriangle, ShieldCheck, Download, HardDrive, Loader2, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -138,7 +139,7 @@ export function Warnings({ warnings, onMove }: { warnings: LabWarning[]; onMove:
 
 // EventLine shows the last thing the lab did to a machine on its own.
 export function EventLine({ machine }: { machine: LabMachine }) {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   if (!machine.event || !machine.eventAt) return null;
   const at = new Date(machine.eventAt);
   if (Date.now() - at.getTime() > 7 * 86400_000) return null;
@@ -154,6 +155,8 @@ export function EventLine({ machine }: { machine: LabMachine }) {
     "agent-failed": [tx("{when} 面板 Agent 没有运行，可点「重新接入面板」", "{when}: the panel Agent is not running; press Re-enroll", { when }), machine.eventDetail || "", true],
     "hung-reset": [tx("{when} 虚拟机内的系统长时间没有响应，已自动重启", "{when}: the system inside stopped answering and was reset", { when }), machine.eventDetail || "", true],
     "forward-skipped": [tx("{when} 部分端口转发没有生效：端口被其他程序占用", "{when}: some port forwards were skipped because other programs use their ports", { when }), machine.eventDetail || "", true],
+    "disk-repaired": [t("labDiskCheck.repaired", { when }), machine.eventDetail || "", false],
+    "disk-damaged": [t("labDiskCheck.damaged", { when }), machine.eventDetail || "", true],
     "start-failed": [tx("{when} 自动开机没有成功", "{when}: could not be started again", { when }), machine.eventDetail || "", true],
     idle: [machine.eventDetail?.startsWith("shut down") ? tx("{when} 空闲已久，已自动关机", "{when}: shut down after being idle", { when }) : tx("{when} 空闲已久，已自动暂停；点「继续」恢复", "{when}: paused after being idle; press Resume", { when }), "", false],
   };
