@@ -1,5 +1,14 @@
 [
   {
+    "release": 384,
+    "date": "2026-11-14",
+    "items": [
+      {"area":"panel","zh":"并行检查多台主机时每台主机有各自的重试次数，不再因共用对话的 3 次重试而全部报「retry budget exhausted」","en":"Each host in a parallel check gets its own provider retries instead of sharing the conversation's three, which failed every host under load"},
+      {"area":"panel","zh":"主机工作台模块栏的下划线正常显示并滑动切换","en":"The host workspace module bar shows its sliding underline"},
+      {"area":"panel","zh":"AI 改动表格完整放进对话框，撤销列不再被右边截断","en":"The AI changes table fits its dialog; the undo column is no longer cut off"}
+    ]
+  },
+  {
     "release": 383,
     "date": "2026-11-14",
     "items": [
