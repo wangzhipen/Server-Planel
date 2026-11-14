@@ -192,7 +192,7 @@ func (a *App) consent(panelID, capability, detail string) bool {
 		}
 	}
 	body := fmt.Sprintf(a.t("面板「%s」（%s）请求：\n%s", "The panel \"%s\" (%s) asks to:\n%s"), name, address, a.t(ability.Zh, ability.En))
-	if detail != "" {
+	if detail = a.consentDetail(capability, detail); detail != "" {
 		body += "\n\n" + detail
 	}
 	if ability.Remembered {
@@ -211,6 +211,25 @@ func (a *App) consent(panelID, capability, detail string) bool {
 		a.setGrant(panelID, capability, true)
 	}
 	return true
+}
+
+// consentDetail is the detail as the question shows it: the import's source
+// by its name rather than the word the page sent.
+func (a *App) consentDetail(capability, detail string) string {
+	if capability != "import" {
+		return detail
+	}
+	switch detail {
+	case "ssh":
+		return a.t(`来源：本机的 SSH 配置（.ssh\config）`, `Source: this computer's SSH config (.ssh\config)`)
+	case "putty":
+		return a.t("来源：PuTTY 保存的会话", "Source: the sessions saved in PuTTY")
+	case "xshell":
+		return a.t("来源：Xshell 的会话文件夹", "Source: Xshell's sessions folder")
+	case "xts":
+		return a.t("来源：你选择的 Xshell 导出文件", "Source: the Xshell export file you chose")
+	}
+	return detail
 }
 
 // refusedLately is how much longer a panel's page is refused an ability

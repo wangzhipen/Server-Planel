@@ -4,6 +4,7 @@ package main
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 )
@@ -60,5 +61,20 @@ func TestRefusedLatelyCountsDownAndForgets(t *testing.T) {
 	consents.mu.Unlock()
 	if refusedLately("p-quiet-test", "import") != 0 {
 		t.Fatal("an expired refusal still counts")
+	}
+}
+
+func TestImportQuestionNamesTheSource(t *testing.T) {
+	app := &App{config: &Config{Lang: "zh"}}
+	for source, want := range map[string]string{"ssh": `.ssh\config`, "putty": "PuTTY", "xshell": "Xshell", "xts": "导出文件"} {
+		if got := app.consentDetail("import", source); !strings.Contains(got, want) || got == source {
+			t.Fatalf("%s: %q", source, got)
+		}
+	}
+	if got := app.consentDetail("import", "other"); got != "other" {
+		t.Fatalf("an unknown source is shown as sent: %q", got)
+	}
+	if got := app.consentDetail("shell", "pwsh"); got != "pwsh" {
+		t.Fatalf("other abilities keep their detail: %q", got)
 	}
 }
