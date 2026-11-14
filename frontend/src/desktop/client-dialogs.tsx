@@ -1,3 +1,4 @@
+import "@/i18n/pages/client-version";
 import { DiagnosticsUploadButton, useDiagnosticsUpload } from "@/desktop/diagnostics-upload";
 import { ClientSyncRow } from "@/desktop/client-sync";
 import { useState } from "react";
@@ -6,7 +7,7 @@ import { PanelList } from "@/desktop/connect-view";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useI18n } from "@/i18n";
-import { desktopPost } from "@/lib/desktop";
+import { clientProductVersion, desktopPost } from "@/lib/desktop";
 import { hotkeyFromEvent } from "@/lib/hotkey";
 import { cn } from "@/lib/utils";
 import { useNativeEvent, useNativeState, type ClientSettings, type LockSettings } from "@/desktop/native";
@@ -214,6 +215,7 @@ export function ClientSettingsDialog({ open, onOpenChange }: { open: boolean; on
   const { settings, update, forwards } = useNativeState();
   const [forwardsOpen, setForwardsOpen] = useState(false);
   const version = window.__SP_DESKTOP__?.version || "";
+  const product = clientProductVersion();
   const closeChoices: Array<[ClientSettings["closeAction"], string]> = [["ask", tx("每次询问", "Ask each time")], ["tray", tx("隐藏到托盘", "Hide to tray")], ["quit", tx("退出程序", "Quit")]];
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -278,7 +280,7 @@ export function ClientSettingsDialog({ open, onOpenChange }: { open: boolean; on
           <ForwardsDialog open={forwardsOpen} onOpenChange={setForwardsOpen} />
 
           <h3 className="dt-section-title">{tx("关于", "About")}</h3>
-          <Row label={`Server Panel ${version}`} hint={updateText(update, tx)}>
+          <Row label={`Server Panel ${product}`} hint={[product !== version ? t("clientVersion.build", { build: version }) : "", updateText(update, tx)].filter(Boolean).join(" · ")}>
             {update.state === "ready"
               ? <Button size="sm" onClick={() => desktopPost({ t: "applyUpdate" })}>{tx("立即重启", "Restart now")}</Button>
               : update.state === "available" || update.state === "downloading" || (update.state === "failed" && update.downloadFailed)

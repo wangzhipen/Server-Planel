@@ -511,7 +511,7 @@ func (t *Tray) showMenu() {
 	case "checking":
 		procAppendMenuW.Call(menu, mfString|mfGrayed, trayUpdate, up(app.t("正在检查更新…", "Checking for updates…")))
 	default:
-		add(trayUpdate, fmt.Sprintf(app.t("检查更新（当前 %s）", "Check for updates (now %s)"), Version))
+		add(trayUpdate, fmt.Sprintf(app.t("检查更新（当前 %s）", "Check for updates (now %s)"), displayVersion()))
 	}
 	add(traySettings, app.t("客户端设置", "Client settings"))
 	add(trayQuit, app.t("退出", "Quit"))

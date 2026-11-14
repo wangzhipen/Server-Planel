@@ -155,7 +155,7 @@ if [ -f "$DESKTOP_KEY" ] && [ -f "$SOURCE_POSIX/desktop/go.mod" ]; then
   fi
   (
     cd "$SOURCE_POSIX/desktop"
-    CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w -H=windowsgui -X main.Version=$DESKTOP_VERSION" -o "$OUT_NATIVE/desktop/ServerPanel.exe" .
+    CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w -H=windowsgui -X main.Version=$DESKTOP_VERSION -X main.ProductVersion=$PRODUCT_VERSION" -o "$OUT_NATIVE/desktop/ServerPanel.exe" .
     # Authenticode first: the update signature covers the final file.
     if [ "${DESKTOP_CODESIGN:-1}" != 0 ] && command -v powershell.exe >/dev/null 2>&1; then
       mkdir -p "$REPO_ROOT/build/desktop"

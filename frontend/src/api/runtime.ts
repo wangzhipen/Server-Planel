@@ -2,6 +2,8 @@ import { V8_CONTRACT_HASH } from "./v8";
 
 export interface RuntimeManifest {
   version?: string;
+  /** The public version ("1.0.0"); version is the internal build (C12). */
+  productVersion?: string;
   commit?: string;
   apiContractHash?: string;
   frontendHash?: string;

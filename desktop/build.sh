@@ -12,7 +12,8 @@ fi
 (cd ../frontend && npm run build:desktop)
 go run ./tools/packui ../frontend/dist-desktop ui/app.zip
 VERSION=$(tr -d "[:space:]" < VERSION).${CLIENT_BUILD:-0}
-CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -H=windowsgui -X main.Version=$VERSION" -o ../build/desktop/ServerPanel.exe .
+PRODUCT=$(tr -d "[:space:]" < ../VERSION)
+CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -H=windowsgui -X main.Version=$VERSION -X main.ProductVersion=$PRODUCT" -o ../build/desktop/ServerPanel.exe .
 # Authenticode signature (tools/codesign.ps1): a self-signed certificate of
 # this machine until a purchased one is set with SERVER_PANEL_SIGN_THUMBPRINT.
 # DESKTOP_CODESIGN=0 skips it.

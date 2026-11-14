@@ -1,4 +1,5 @@
 // Settings: the sections and their navigation.
+import "@/i18n/pages/about-version";
 import { CredentialsCard } from "@/pages/credentials-card";
 import { AccountSection } from "@/pages/account-settings";
 import { SecuritySection } from "@/pages/security-settings";
@@ -441,8 +442,9 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
           <CardDescription>{t("settings.sectionDescriptions.about")}</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-3 sm:grid-cols-2">
-          <SettingsInfoItem label={t("settings.productName")} value="Server Panel V8" />
-          <SettingsInfoItem label={t("settings.version")} value={runtime.data?.version || "—"} />
+          <SettingsInfoItem label={t("settings.productName")} value="Server Panel" />
+          <SettingsInfoItem label={t("settings.version")} value={runtime.data?.productVersion || runtime.data?.version || "—"} />
+          <SettingsInfoItem label={t("aboutVersion.build")} value={runtime.data?.version || "—"} mono />
           <SettingsInfoItem label={t("settings.commit")} value={(runtime.data?.commit || "—").slice(0, 12)} mono />
           <SettingsInfoItem label={t("settings.runtimeStatus")} value={runtimeStatusLabel} />
           <SettingsInfoItem label={tx("当前用户", "Signed in as")} value={`${agentContext.session?.username || "—"}`} />

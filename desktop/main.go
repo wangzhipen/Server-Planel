@@ -31,8 +31,20 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Version is replaced by the release build.
+// Version is replaced by the release build: the internal number updates compare.
 var Version = "2.0.0"
+
+// ProductVersion is the public version shown to people (the repository's
+// VERSION, "1.0.0"); the internal Version stays in About (plan C12).
+var ProductVersion = ""
+
+// displayVersion is what windows and menus show.
+func displayVersion() string {
+	if ProductVersion != "" {
+		return ProductVersion
+	}
+	return Version
+}
 
 const (
 	windowClass = "ServerPanelWindow"

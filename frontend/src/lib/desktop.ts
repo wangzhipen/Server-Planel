@@ -25,6 +25,8 @@ declare global {
     __SP_SHELL__?: DesktopActions;
     __SP_DESKTOP__?: {
       version: string;
+      /** The public version ("1.0.0"); version is the internal build number (C12). */
+      productVersion?: string;
       windowId: string;
       platform: string;
       session?: boolean;
@@ -155,4 +157,10 @@ export function saveDesktopTabs(paths: readonly string[], active: string) {
   } catch {
     /* A remembered layout is a convenience. */
   }
+}
+
+/** The client's public version; the internal build number stays in About (C12). */
+export function clientProductVersion() {
+  const boot = typeof window === "undefined" ? undefined : window.__SP_DESKTOP__;
+  return boot?.productVersion || boot?.version || "";
 }

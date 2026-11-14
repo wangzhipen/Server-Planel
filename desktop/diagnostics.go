@@ -221,7 +221,7 @@ func (a *App) exportDiagnostics(w *Window) {
 func (a *App) diagnosticsCollector() func() (string, map[string]string) {
 	webview, _ := webviewloader.GetAvailableCoreWebView2BrowserVersionString("")
 	var lines strings.Builder
-	fmt.Fprintf(&lines, "Server Panel %s\nWindows %s, %s\nWebView2 %s\nCreated %s\n", Version, windowsVersion(), runtime.GOARCH, webview, time.Now().Format(time.RFC3339))
+	fmt.Fprintf(&lines, "Server Panel %s (build %s)\nWindows %s, %s\nWebView2 %s\nCreated %s\n", displayVersion(), Version, windowsVersion(), runtime.GOARCH, webview, time.Now().Format(time.RFC3339))
 	fmt.Fprintf(&lines, "Language %s, zoom %.2f, update channel %s, windows open %d\nUpdate state %v\nProxy %s\n", a.config.Lang, a.config.Zoom, channelName(a.config.UpdateChannel), len(a.order), a.updater.status()["state"], proxyKind(a.config.Proxy))
 	names := map[string]string{}
 	panels := []diagnosticsPanel{}

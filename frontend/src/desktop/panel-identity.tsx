@@ -3,7 +3,7 @@ import { Activity, Boxes, Database, Globe, Globe2, HardDriveDownload, ImagePlus,
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useI18n } from "@/i18n";
-import { desktopPost } from "@/lib/desktop";
+import { clientProductVersion, desktopPost } from "@/lib/desktop";
 import { cn } from "@/lib/utils";
 import { PanelAddresses } from "@/desktop/panel-address";
 import { PanelGrants } from "@/desktop/panel-grants";
@@ -114,7 +114,7 @@ export function PanelIdentityDialog({ panel, onClose }: { panel: NativePanel | n
  * left, kept dense so it fits a small window, and the form on the right. */
 export function AuthLayout({ children, panel }: { children: ReactNode; panel?: { name: string; url: string; icon?: string } }) {
   const { tx } = useI18n();
-  const version = window.__SP_DESKTOP__?.version;
+  const version = clientProductVersion();
   const modules = [
     { icon: Activity, title: tx("监控与告警", "Monitoring and alerts"), text: tx("CPU、内存、磁盘、三网延迟，邮件、钉钉等通知", "CPU, memory, disk, network lines; mail and chat alerts") },
     { icon: TerminalSquare, title: tx("终端、文件、远程桌面", "Terminal, files, desktop"), text: tx("多标签并排，断线自动重连", "Side by side in tabs, reconnecting by themselves") },
