@@ -100,7 +100,8 @@ export function AIChangesPanel({ hostName }: { hostName: (id?: string) => string
         columns={[
           { key: "time", header: t("aiChangeList.time"), width: 150, value: (change) => change.createdAt, cell: (change) => <span className="text-muted-foreground">{formatTimestamp(change.createdAt)}</span> },
           { key: "summary", header: t("aiChangeList.change"), required: true, value: (change) => change.summary, cell: (change) => (
-            <div className="min-w-0">
+            // A long command is cut to the column; status and undo stay in view.
+            <div className="min-w-0 max-w-[min(28rem,45vw)]">
               <p className="truncate font-medium" title={serverText(change.summary)}>{serverText(change.summary.split("\n", 1)[0])}</p>
               <p className="truncate text-xs text-muted-foreground">{[change.tool, change.hostId ? hostName(change.hostId) : "", t(`aiChangeList.source.${change.source}`)].filter(Boolean).join(" · ")}</p>
             </div>
