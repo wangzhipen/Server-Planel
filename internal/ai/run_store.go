@@ -445,8 +445,10 @@ func runTitle(meta RunMeta) string {
 	title := strings.TrimSpace(meta.Title)
 	if title == "" && meta.Request != nil {
 		for index := len(meta.Request.Messages) - 1; index >= 0; index-- {
-			if meta.Request.Messages[index].Role == "user" {
-				title = strings.TrimSpace(meta.Request.Messages[index].Content)
+			// A turn that answers cards is named after the question, not after
+			// the results the client or the panel wrote for the model.
+			if content := strings.TrimSpace(meta.Request.Messages[index].Content); meta.Request.Messages[index].Role == "user" && !panelNote(content) {
+				title = content
 				break
 			}
 		}
@@ -466,6 +468,24 @@ func (s *Service) insertRun(ctx context.Context, meta RunMeta, started time.Time
 	defer cancel()
 	kind := firstNonEmpty(meta.Kind, "chat")
 	_, _ = s.db.ExecContext(writeCtx, `INSERT INTO ai_runs (id,user_id,role,conversation_id,host_id,kind,title,status,steps,waiting,todo,tokens,error,request,started_at,updated_at,finished_at) VALUES (?,?,?,?,?,?,?,?,0,0,'',0,'',?,?,?,'')`, meta.RunID, meta.UserID, meta.Role, meta.ConversationID, meta.HostID, kind, runTitle(meta), RunRunning, storedRequest(meta.Request), formatTime(started), formatTime(started))
+	if request := meta.Request; request != nil && meta.ConversationID != "" && (len(request.ClientResults) > 0 || len(request.ConfirmActions) > 0) {
+		// This turn answers the cards an earlier run ended on, so that run
+		// stops waiting: it used to stay "waiting" until stopped by hand.
+		now := formatTime(started)
+		_, _ = s.db.ExecContext(writeCtx, `UPDATE ai_run_steps SET status='completed' WHERE status='waiting' AND run_id IN (SELECT id FROM ai_runs WHERE user_id=? AND conversation_id=? AND status=? AND id<>?)`, meta.UserID, meta.ConversationID, RunWaiting, meta.RunID)
+		_, _ = s.db.ExecContext(writeCtx, `UPDATE ai_runs SET status=?, waiting=0, updated_at=?, finished_at=? WHERE user_id=? AND conversation_id=? AND status=? AND id<>?`, RunDone, now, now, meta.UserID, meta.ConversationID, RunWaiting, meta.RunID)
+	}
+}
+
+// panelNote reports whether a user row was written by the panel or the
+// client for the model (card results, scope changes, waiting-list notes).
+func panelNote(content string) bool {
+	for _, prefix := range []string{"[操作结果]", clientResultsPrefix, "[scope-change]", "（用户在「待我确认」", "（这项修改等待确认"} {
+		if strings.HasPrefix(content, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Service) setRunStatus(ctx context.Context, id, status, failure string, finished bool) {

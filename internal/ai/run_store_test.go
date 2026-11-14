@@ -281,3 +281,35 @@ func TestCancellingAnOpenStoredRunClosesItForItsOwnerOnly(t *testing.T) {
 		t.Fatal("cancelled run resumed")
 	}
 }
+
+func TestAnsweringTheCardsFinishesTheRunThatWaitedOnThem(t *testing.T) {
+	s := storedRunService(t)
+	ask := &ChatRequest{ConversationID: "c", Messages: []ChatMessage{{Role: "user", Content: "从我这台电脑检查到 web02 的 443"}}}
+	run, _ := s.StartRecordedRun(context.Background(), RunMeta{RunID: "w1", UserID: "u1", ConversationID: "c", Request: ask}, false, nil, func(ctx context.Context, out io.Writer) error {
+		_, _ = out.Write(frameOf(map[string]any{"type": "tool.started", "toolName": "local_tcp_check"}))
+		_, _ = out.Write(frameOf(map[string]any{"type": "confirmation_required", "toolName": "local_tcp_check", "status": "L1"}))
+		return nil
+	})
+	waitDone(t, run)
+	// Another user's waiting run in a conversation with the same id stays.
+	other, _ := s.StartRecordedRun(context.Background(), RunMeta{RunID: "w2", UserID: "u2", ConversationID: "c", Request: ask}, false, nil, func(ctx context.Context, out io.Writer) error {
+		_, _ = out.Write(frameOf(map[string]any{"type": "tool.started", "toolName": "local_tcp_check"}))
+		_, _ = out.Write(frameOf(map[string]any{"type": "confirmation_required", "toolName": "local_tcp_check", "status": "L1"}))
+		return nil
+	})
+	waitDone(t, other)
+	answer := &ChatRequest{ConversationID: "c", Messages: []ChatMessage{ask.Messages[0], {Role: "assistant", Content: "需要客户端运行"}, {Role: "user", Content: clientResultsPrefix + "\n\n工具 local_tcp_check 的结果：ok"}}, ClientResults: []ClientToolResult{{Token: "t", OK: true}}}
+	next, _ := s.StartRecordedRun(context.Background(), RunMeta{RunID: "w3", UserID: "u1", ConversationID: "c", Request: answer}, false, nil, func(ctx context.Context, out io.Writer) error { return nil })
+	waitDone(t, next)
+	record, steps, _ := s.StoredRun(context.Background(), "u1", "w1")
+	if record.Status != RunDone || record.Waiting != 0 || steps[0].Status != "completed" {
+		t.Fatalf("answered run: %+v %+v", record, steps)
+	}
+	if record, _, _ := s.StoredRun(context.Background(), "u2", "w2"); record.Status != RunWaiting {
+		t.Fatalf("u2's run changed: %+v", record)
+	}
+	// The continuing run is named after the question, not the results.
+	if record, _, _ := s.StoredRun(context.Background(), "u1", "w3"); record.Title != "从我这台电脑检查到 web02 的 443" {
+		t.Fatalf("title = %q", record.Title)
+	}
+}
