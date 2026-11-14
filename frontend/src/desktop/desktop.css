@@ -777,3 +777,23 @@ html[data-quick] body { min-width: 0; }
   .dt-statusbar .dt-status-item .opacity-70 { display: none; }
   .dt-statusbar > .dt-status-item:last-child { display: none; }
 }
+
+/* Keyboard and high contrast (plan C15): a visible focus ring on the title
+   bar, tabs and window buttons, and system colours in Windows contrast themes,
+   where background colours alone would not show which tab is active. */
+.dt-tab:focus-visible,
+.dt-bar-button:focus-visible,
+.dt-controls button:focus-visible,
+.dt-rail-item:focus-visible {
+  outline: 2px solid hsl(var(--primary));
+  outline-offset: -2px;
+}
+@media (forced-colors: active) {
+  .dt-tab { border: 1px solid CanvasText; forced-color-adjust: none; background: Canvas; color: CanvasText; }
+  .dt-tab-active, .dt-tab-active:hover { background: Highlight; color: HighlightText; border-color: Highlight; }
+  .dt-tab-dot, .status-dot { forced-color-adjust: none; background: CanvasText; border: 1px solid Canvas; }
+  .dt-offline { border: 2px solid CanvasText; }
+  .dt-segment-on, .dt-bar-button-on, .dt-rail-item-active { outline: 2px solid Highlight; outline-offset: -2px; }
+  .dt-controls button:hover, .dt-close:hover { outline: 1px solid CanvasText; }
+  .dt-tab:focus-visible, .dt-bar-button:focus-visible, .dt-controls button:focus-visible, .dt-rail-item:focus-visible { outline-color: Highlight; }
+}

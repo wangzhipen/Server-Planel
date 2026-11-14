@@ -1,3 +1,4 @@
+import { tabKeyAction } from "@/desktop/tab-keys";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Columns2, Plus, X } from "lucide-react";
 import { appRelativePath } from "@/app/routes";
@@ -122,6 +123,22 @@ export function TabStrip({ tabs, active, split, actions }: { tabs: StripTab[]; a
         className="dt-tabs"
         style={{ flexBasis: tabs.length * TAB_WIDTH }}
         onWheel={(event) => { if (box.current) box.current.scrollLeft += event.deltaY; }}
+        onKeyDown={(event) => {
+          const index = tabs.findIndex((tab) => tab.path === (event.target as HTMLElement).dataset.tab);
+          const action = tabKeyAction(event.key, event.shiftKey, index, tabs.length);
+          if (!action) return;
+          event.preventDefault();
+          const tab = tabs[index];
+          if (action.kind === "close") actions.close(tab.path);
+          else if (action.kind === "menu") {
+            const rect = (event.target as HTMLElement).getBoundingClientRect();
+            setMenu({ path: tab.path, x: rect.left + 8, y: rect.bottom });
+          } else {
+            const next = tabs[action.index].path;
+            actions.activate(next);
+            box.current?.querySelector<HTMLElement>(`[data-tab="${CSS.escape(next)}"]`)?.focus();
+          }
+        }}
         {...dragHandlers()}
       >
         {tabs.map((tab) => (

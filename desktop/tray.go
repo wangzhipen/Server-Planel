@@ -25,10 +25,14 @@ type Tray struct {
 	waiting        int // AI changes waiting for confirmation, all panels
 	taskbarCreated uint32
 	added          bool
-	hinted         bool
-	clickPath      string
-	clickWindow    *Window
-	reports        []*trayReport
+	// keyboard is set when the shell took notifyIconVersion: the icon is then
+	// used by NIN_SELECT, NIN_KEYSELECT and WM_CONTEXTMENU (plan C15).
+	keyboard    bool
+	lastToggle  time.Time
+	hinted      bool
+	clickPath   string
+	clickWindow *Window
+	reports     []*trayReport
 }
 
 // trayHost is one host as the page last reported it.
@@ -88,8 +92,8 @@ func sortForMenu(hosts []trayHost) []trayHost {
 
 // trayReport is what one panel's window last said about that panel.
 type trayReport struct {
-	panel  string
-	hosts  []trayHost
+	panel    string
+	hosts    []trayHost
 	down     bool
 	alerts   int
 	critical int
@@ -228,6 +232,11 @@ func (t *Tray) add() {
 	copyUTF16(data.Tip[:], t.tip())
 	r, _, _ := procShellNotifyIconW.Call(nimAdd, uintptr(unsafe.Pointer(&data)))
 	t.added = r != 0
+	if t.added {
+		data.Version = notifyIconVersion
+		version, _, _ := procShellNotifyIconW.Call(nimSetVersion, uintptr(unsafe.Pointer(&data)))
+		t.keyboard = version != 0
+	}
 }
 
 func (t *Tray) remove() {
@@ -418,11 +427,43 @@ func (a *App) flashIfAway(w *Window) {
 // updateClickPath marks the new-version notice, which has no page to open.
 const updateClickPath = "#update"
 
-func (t *Tray) onEvent(event uint32) {
+// trayCommand is what an icon message asks for. With keyboard support on, a
+// click also arrives as NIN_SELECT and a right click also as WM_CONTEXTMENU,
+// so the plain mouse messages are left out to act once.
+func trayCommand(event uint32, keyboard bool) string {
 	switch event {
-	case wmLButtonUp:
-		app.toggleMain()
 	case ninBalloonUserClik:
+		return "balloon"
+	case wmLButtonUp:
+		if !keyboard {
+			return "toggle"
+		}
+	case ninSelect, ninKeySelect:
+		if keyboard {
+			return "toggle"
+		}
+	case wmRButtonUp:
+		if !keyboard {
+			return "menu"
+		}
+	case wmContextMenu:
+		if keyboard {
+			return "menu"
+		}
+	}
+	return ""
+}
+
+func (t *Tray) onEvent(event uint32) {
+	switch trayCommand(event, t.keyboard) {
+	case "toggle":
+		// Enter on the icon reports NIN_KEYSELECT twice.
+		if time.Since(t.lastToggle) < 400*time.Millisecond {
+			return
+		}
+		t.lastToggle = time.Now()
+		app.toggleMain()
+	case "balloon":
 		if t.clickWindow != nil && app.windows[t.clickWindow.hwnd] != nil {
 			t.clickWindow.bringToFront()
 			if t.clickPath != "" {
@@ -435,7 +476,7 @@ func (t *Tray) onEvent(event uint32) {
 				window.emit(map[string]any{"t": "openUpdate"})
 			}
 		}
-	case wmRButtonUp:
+	case "menu":
 		t.showMenu()
 	}
 }
