@@ -168,6 +168,8 @@ export const SERVER_MESSAGES: Array<[string, string]> = [
   ["找不到服务 %s", "Service $1 not found"],
   ["进程 %s 不存在，可能已经退出", "Process $1 does not exist; it may have exited"],
   ["systemd 检查没通过，已恢复原文件：%s", "systemd rejected the unit; the previous file is back: $1"],
+  ["保存单元文件没有完成（退出码 %d），已恢复原文件：%s", "Saving the unit did not finish (exit code $1); the previous file is back: $2"],
+  ["%s 在系统盘 %s 上（%s 挂载在这块盘上），系统盘上的分区不能格式化", "$1 is on the system disk $2 ($3 is mounted from it); partitions on the system disk cannot be formatted"],
 
   ["主机执行超时", "The host command timed out"],
   ["%w: 检查没通过，已恢复原文件：%s", "$1: The check failed and the original file was put back: $2"],
