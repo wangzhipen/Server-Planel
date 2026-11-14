@@ -1,5 +1,12 @@
 [
   {
+    "release": 389,
+    "date": "2026-11-15",
+    "items": [
+      {"area":"audit","zh":"操作审计里，客户端诊断的上传、下载、删除和客户端设置同步显示为文字，不再显示成「远程桌面」或原始代码","en":"The audit log names client diagnostics uploads, downloads and deletions and client settings sync in words instead of remote desktop or a raw code"}
+    ]
+  },
+  {
     "release": 388,
     "date": "2026-11-15",
     "items": [
