@@ -245,7 +245,7 @@ export function HostWorkspacePage({
       {/* A terminal in a window of its own is only that terminal. */}
       <section className={`flex shrink-0 items-center gap-3 max-md:hidden rounded-2xl border border-border/70 bg-card pl-4 pr-2 shadow-elev1 ${current === "terminal" && isDetachedWindow() ? "hidden" : ""}`} title={hostSummary}>
         <nav ref={moduleNavRef} aria-label={localize("主机模块", "Host modules")} className="nav-sliding relative flex min-w-0 flex-1 gap-5 overflow-x-auto [scrollbar-width:none]">
-          <NavUnderline list={moduleNavRef} />
+          <NavUnderline />
           {hostModuleTabs.map(([key, label]) => {
             const active = key === current || (key === "overview" && !hostModuleTabs.some(([value]) => value === current));
             return (
