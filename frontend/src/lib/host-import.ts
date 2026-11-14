@@ -184,3 +184,15 @@ export function markDuplicates(rows: ImportRow[], existing: Array<{ address: str
 export function looksLikeSshConfig(text: string) {
   return /^\s*Host\s+\S+/im.test(text) && /^\s*(HostName|Port|User|IdentityFile)\s+/im.test(text);
 }
+
+/** A host the desktop client found in another SSH tool (plan C6). */
+export type ImportedHost = { name: string; address: string; port: number; group?: string };
+
+/** Turns hosts found by the client into CSV the import dialog reads back. */
+export function importedHostsToCsv(hosts: readonly ImportedHost[]) {
+  const cell = (value: string | number | undefined) => {
+    const text = String(value ?? "");
+    return /[",\n\t;|]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  };
+  return ["name,address,port,group", ...hosts.map((host) => [host.name, host.address, host.port || "", host.group].map(cell).join(","))].join("\n");
+}

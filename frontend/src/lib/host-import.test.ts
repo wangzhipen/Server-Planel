@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { looksLikeSshConfig, markDuplicates, parseHostCsv, parseSshConfig, splitCsvLine, validAddress } from "./host-import";
+import { importedHostsToCsv, looksLikeSshConfig, markDuplicates, parseHostCsv, parseSshConfig, splitCsvLine, validAddress } from "./host-import";
 
 describe("validAddress", () => {
   it("accepts IPv4, IPv6 and host names", () => {
@@ -65,5 +65,28 @@ describe("markDuplicates", () => {
   it("skips hosts the panel has and repeats in the list", () => {
     const rows = parseHostCsv("10.0.0.1\n10.0.0.2\n10.0.0.2\n10.0.0.2:2222\n");
     expect(markDuplicates(rows, [{ address: "10.0.0.1", sshPort: 22 }]).map((row) => row.problem)).toEqual(["exists", undefined, "duplicate", undefined]);
+  });
+});
+
+describe("hosts found by the desktop client", () => {
+  it("round-trips through the CSV reader, quoting names with commas", () => {
+    const csv = importedHostsToCsv([
+      { name: "web, primary", address: "10.0.0.5", port: 2222, group: "Prod/EU" },
+      { name: 'say "hi"', address: "db.lan", port: 22 },
+    ]);
+    const rows = parseHostCsv(csv);
+    expect(rows.map((row) => [row.name, row.address, row.sshPort, row.group, row.problem])).toEqual([
+      ["web, primary", "10.0.0.5", 2222, "Prod/EU", undefined],
+      ['say "hi"', "db.lan", 22, undefined, undefined],
+    ]);
+  });
+
+  it("flags an unreadable port instead of dropping the host", () => {
+    expect(parseHostCsv(importedHostsToCsv([{ name: "x", address: "x.lan", port: 0 }]))[0].sshPort).toBe(22);
+    expect(parseHostCsv(importedHostsToCsv([{ name: "y", address: "bad address!", port: 22 }]))[0].problem).toBe("address");
+  });
+
+  it("gives an empty list a header only", () => {
+    expect(parseHostCsv(importedHostsToCsv([]))).toEqual([]);
   });
 });

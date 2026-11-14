@@ -280,6 +280,13 @@ func (g *Gateway) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		} else {
 			g.serveLocalFile(writer, request)
 		}
+	case requestPath == "/__local/import":
+		// Asked every time: it reads other programs' settings on this computer.
+		if !g.allowed("import", request.URL.Query().Get("source")) {
+			http.Error(writer, "refused on this computer", http.StatusForbidden)
+			return
+		}
+		g.serveHostImport(writer, request)
 	case strings.HasPrefix(requestPath, labPrefix):
 		if !g.allowed("lab", "") {
 			http.Error(writer, "refused on this computer", http.StatusForbidden)

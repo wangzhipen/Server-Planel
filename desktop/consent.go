@@ -71,6 +71,7 @@ var capabilities = map[string]Capability{
 	"address": {ID: "address", Zh: "改变客户端连接这个面板所用的地址", En: "change the address the client reaches this panel at"},
 	"proxy":   {ID: "proxy", Zh: "改变客户端连接面板所用的代理", En: "change the proxy the client reaches panels through"},
 	"lock":    {ID: "lock", Zh: "放宽客户端的锁定设置", En: "relax the client's lock settings"},
+	"import":  {ID: "import", Zh: "读取这台电脑上 SSH 配置、PuTTY 或 Xshell 会话里的主机名和端口（不读用户名、密钥和口令）", En: "read host names and ports from this computer's SSH config, PuTTY or Xshell sessions (no user names, keys or passwords)"},
 	"agent":   {ID: "agent", Zh: "让面板的 AI 在这台电脑上做一件事（不能运行任意命令）", En: "let the panel's AI do one thing on this computer (it cannot run arbitrary commands)"},
 }
 

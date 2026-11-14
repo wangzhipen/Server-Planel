@@ -175,7 +175,7 @@ func TestGatewayRefusesLocalAbilitiesWithoutConsent(t *testing.T) {
 	gateway, client, _ := gatewayFixture(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	asked := []string{}
 	gateway.allow = func(capability, detail string) bool { asked = append(asked, capability); return false }
-	for _, path := range []string{"/ws/v8/terminal?hostId=local:cmd", labPrefix + "machines"} {
+	for _, path := range []string{"/ws/v8/terminal?hostId=local:cmd", labPrefix + "machines", "/__local/import?source=ssh"} {
 		response, err := client.Get(gateway.origin + path)
 		if err != nil {
 			t.Fatal(err)
@@ -185,7 +185,7 @@ func TestGatewayRefusesLocalAbilitiesWithoutConsent(t *testing.T) {
 			t.Fatalf("%s: %d, want 403", path, response.StatusCode)
 		}
 	}
-	if strings.Join(asked, " ") != "shell lab" {
+	if strings.Join(asked, " ") != "shell lab import" {
 		t.Fatalf("asked %v", asked)
 	}
 	// Without a grant to ask about, a panel gateway refuses rather than allows.

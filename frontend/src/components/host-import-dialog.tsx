@@ -11,6 +11,8 @@ import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
 import { looksLikeSshConfig, markDuplicates, parseHostCsv, parseSshConfig, type ImportMode, type ImportRow } from "@/lib/host-import";
 import { cn } from "@/lib/utils";
+import { isDesktop } from "@/lib/desktop";
+import { HostImportSources } from "@/components/host-import-sources";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
@@ -170,6 +172,7 @@ export function HostImportDialog({ open, onOpenChange, existing, onImported }: {
                 <Input ref={fileInput} type="file" accept=".csv,.txt,.tsv,.conf,text/*" className="hidden" onChange={(event) => void readFile(event)} />
               </div>
             </div>
+            {isDesktop() && <HostImportSources onHosts={(csv) => { setText(csv); setFormat("csv"); setOutcomes({}); }} />}
             <Textarea value={text} onChange={(event) => { setText(event.target.value); setOutcomes({}); }} rows={7} spellCheck={false} className="font-mono text-xs" placeholder={tx("每行一台：地址[,名称[,端口]]；或带表头的 CSV（名称,地址,端口,分组,标签,方式）；或粘贴 SSH 配置", "One per line: address[,name[,port]]; a CSV with a header (name,address,port,group,tags,mode); or an SSH config")} aria-label={tx("主机列表", "Host list")} />
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="space-y-1 text-sm">
