@@ -11,7 +11,10 @@
       {"area":"panel","zh":"设置页页头的「保存」只在有未保存的修改时可点","en":"The settings page header save button is active only with unsaved changes"},
       {"area":"panel","zh":"Kubernetes 集群连不上时用中文说明原因（Agent 离线、连接主机拒绝访问、API 不可达、超时、证书、凭据），原始错误放在悬停提示和集群页里","en":"An unreachable Kubernetes cluster says why in plain words, with the original error as a tooltip and on the cluster page"},
       {"area":"panel","zh":"AI 输入框「+」菜单里选择图片文件的项改名为「添加图片」","en":"The AI composer's + menu item for image files reads \"Add images\""},
-      {"area":"client","zh":"任务摘要放进客户端状态栏，不再浮在页面内容上挡住终端提示和表格","en":"The task summary sits in the client status bar instead of floating over terminals and tables"}
+      {"area":"client","zh":"任务摘要放进客户端状态栏，不再浮在页面内容上挡住终端提示和表格","en":"The task summary sits in the client status bar instead of floating over terminals and tables"},
+      {"area":"client","zh":"客户端各区域改为圆角浮动卡片，背景主题下也是圆角","en":"The client's sheets have rounded corners in every theme, background themes included"},
+      {"area":"panel","zh":"切换模块时侧栏选中块平滑滑到新位置，标签页和下划线标签的选中标记同样滑动过渡","en":"The sidebar highlight slides to the module you pick, and tabs and underlined tabs slide their marker the same way"},
+      {"area":"panel","zh":"页面代码在鼠标停在侧栏项上或空闲时提前加载，加载提示延迟出现，切换模块不再闪一下「加载中」","en":"Page code loads ahead of the click and the loading line waits briefly, so switching modules no longer flashes a loading text"}
     ]
   },
   {
