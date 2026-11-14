@@ -70,7 +70,7 @@ export function useAIParts(ctx: ReturnType<typeof useAIState> & ReturnType<typeo
             className="w-64"
             trigger={<Plus className="h-4 w-4 text-muted-foreground" />}
             items={[
-              { label: tx("截图", "Image"), icon: <ImagePlus />, disabled: images.length >= 4, onSelect: () => fileRef.current?.click() },
+              { label: tx("添加图片", "Add images"), icon: <ImagePlus />, disabled: images.length >= 4, onSelect: () => fileRef.current?.click() },
               ...(typeof navigator !== "undefined" && typeof navigator.clipboard?.readText === "function" ? [{ label: tx("剪贴板", "Clipboard"), icon: <ClipboardPaste />, disabled: sending || noProvider, onSelect: () => void analyseClipboard() }] : []),
               { label: tx("提示词", "Prompts"), icon: <BookMarked />, hint: "/", onSelect: () => setLibraryOpen(true) },
               { separator: true },
