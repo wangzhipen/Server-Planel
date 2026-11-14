@@ -30,6 +30,12 @@ run_go() {
   if [ "${OS:-}" = "Windows_NT" ]; then
     echo "== go test (desktop)"
     (cd "$ROOT/desktop" && go test -count=1 .)
+    # The reliability smoke test opens the real client against a fake panel
+    # (desktop/tools/smoke); it shows windows, so it runs only when asked.
+    if [ "${DESKTOP_SMOKE:-}" = 1 ]; then
+      echo "== desktop smoke"
+      (cd "$ROOT/desktop" && DESKTOP_CODESIGN=0 bash build.sh && node tools/smoke/smoke.mjs ../build/desktop/ServerPanel.exe --report ../build/smoke-report.json)
+    fi
   fi
 }
 

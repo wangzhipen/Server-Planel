@@ -382,6 +382,10 @@ function AppContent() {
     },
   };
 
+  // The reliability smoke test drives tabs through DevTools; only when the
+  // client was started with --debug-port.
+  if (desktop && window.__SP_DESKTOP__?.debug) window.__SP_SHELL__ = desktopActions;
+
   function closeTab(path: string) {
     requestWorkspaceLeave(path, () => {
     if (desktop) closedPaths.current.push(path);

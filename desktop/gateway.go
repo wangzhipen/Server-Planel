@@ -637,6 +637,11 @@ func (g *Gateway) serveBoot(writer http.ResponseWriter) {
 	if look := clientLook.Load(); look != nil && look.Set {
 		boot["look"] = look
 	}
+	// Started with --debug-port (DevTools already controls the page): the
+	// shell exposes its tab actions for the reliability smoke test.
+	if debugPortVal > 0 {
+		boot["debug"] = true
+	}
 	raw, _ := json.Marshal(boot)
 	fmt.Fprintf(writer, `window.__SP_DESKTOP__=Object.assign(%s,{windowId:window.__SP_WINDOW_ID__||"main"});
 document.documentElement.setAttribute("data-desktop","windows");

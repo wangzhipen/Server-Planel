@@ -30,7 +30,7 @@ jobs:
 
   desktop:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -39,6 +39,26 @@ jobs:
       - name: Desktop client tests
         shell: bash
         run: cd desktop && go vet . && go test -count=1 .
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Reliability smoke test (start, sign-in, tabs, side by side, panel down and back, update check, budgets)
+        shell: bash
+        env:
+          DESKTOP_CODESIGN: "0"
+          # Shared runners are slower than a desk machine.
+          SMOKE_BUDGET_SCALE: "2"
+        run: |
+          (cd frontend && npm ci --no-audit --no-fund)
+          cd desktop && bash build.sh && node tools/smoke/smoke.mjs ../build/desktop/ServerPanel.exe --report ../build/smoke-report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-smoke-report
+          path: build/smoke-report.json
+          if-no-files-found: ignore
 
   frontend:
     runs-on: ubuntu-latest

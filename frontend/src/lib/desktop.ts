@@ -22,12 +22,15 @@ export type DesktopActions = {
 
 declare global {
   interface Window {
+    __SP_SHELL__?: DesktopActions;
     __SP_DESKTOP__?: {
       version: string;
       windowId: string;
       platform: string;
       session?: boolean;
       capabilities?: { clipboardFiles?: boolean };
+      /** Started with --debug-port: the shell exposes its actions as __SP_SHELL__ for the smoke test. */
+      debug?: boolean;
       panel?: { id: string; name: string; url: string };
       /** The palette, backdrop, photos and AI answer style chosen last in any panel. */
       look?: { palette?: string; backdrop?: string; aiAnswer?: string; photo?: string; photoDark?: string };

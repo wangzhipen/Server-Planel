@@ -280,3 +280,23 @@ func TestNativeRequestsOnlyCountFromTheClientsOwnPages(t *testing.T) {
 		}
 	}
 }
+
+// Only a client started with --debug-port tells its pages to expose the
+// shell's tab actions for the smoke test.
+func TestBootAnnouncesDebugOnlyWithADebugPort(t *testing.T) {
+	saved := debugPortVal
+	defer func() { debugPortVal = saved }()
+	boot := func() string {
+		recorder := httptest.NewRecorder()
+		(&Gateway{}).serveBoot(recorder)
+		return recorder.Body.String()
+	}
+	debugPortVal = 0
+	if strings.Contains(boot(), `"debug"`) {
+		t.Fatal("a normal start must not announce debug")
+	}
+	debugPortVal = 9333
+	if !strings.Contains(boot(), `"debug":true`) {
+		t.Fatal("a --debug-port start should announce debug")
+	}
+}
