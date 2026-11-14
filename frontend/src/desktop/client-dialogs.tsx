@@ -1,3 +1,4 @@
+import { ClientSyncRow } from "@/desktop/client-sync";
 import { useState } from "react";
 import { Plus } from "lucide-react";
 import { PanelList } from "@/desktop/connect-view";
@@ -204,7 +205,7 @@ export function updateText(update: { state: string; version?: string; downloadFa
 }
 
 export function ClientSettingsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const { settings, update, forwards } = useNativeState();
   const [forwardsOpen, setForwardsOpen] = useState(false);
   const version = window.__SP_DESKTOP__?.version || "";
@@ -260,6 +261,9 @@ export function ClientSettingsDialog({ open, onOpenChange }: { open: boolean; on
 
           <h3 className="dt-section-title">{tx("安全", "Security")}</h3>
           <LockRows lock={settings.lock} />
+
+          <h3 className="dt-section-title">{t("clientSync.section")}</h3>
+          <ClientSyncRow Row={Row} Toggle={Toggle} />
 
           <h3 className="dt-section-title">{tx("网络", "Network")}</h3>
           <ProxyRow value={settings.proxy} />

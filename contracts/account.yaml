@@ -51,6 +51,22 @@ routes:
     path: /api/v8/account/sessions/{sessionId}
     response: V8RevokeResult
     permission: authenticated
+  - name: account.client-settings
+    method: GET
+    path: /api/v8/account/client-settings
+    response: V8ClientSettingsSync
+    permission: authenticated
+  - name: account.client-settings.save
+    method: PUT
+    path: /api/v8/account/client-settings
+    request: V8ClientSettingsSave
+    response: V8ClientSettingsSync
+    permission: authenticated
+  - name: account.client-settings.delete
+    method: DELETE
+    path: /api/v8/account/client-settings
+    response: V8Result
+    permission: authenticated
   - name: users.batch
     method: POST
     path: /api/v8/users/batch
@@ -192,6 +208,19 @@ schema:
   V8MFACode:
     fields:
       code: string
+  V8ClientSettingsSync:
+    fields:
+      success: boolean
+      stored: boolean
+      version: integer
+      updatedAt: string?
+      device: string?
+      data: object?
+  V8ClientSettingsSave:
+    fields:
+      baseVersion: integer
+      device: string
+      data: object
   V8MFADisable:
     fields:
       password: string

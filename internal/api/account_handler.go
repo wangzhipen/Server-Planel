@@ -25,6 +25,8 @@ type AccountHandler struct {
 	audit         *audit.Service
 	clientAddress func(*http.Request) string
 	sessionToken  func(*http.Request) string
+	// sealSettings and openSettings protect synced client settings (C9).
+	sealSettings, openSettings func(string) (string, error)
 }
 
 func NewAccountHandler(authService *auth.Service, meta *hostmeta.Service, access *hosts.AccessResolver, settingsService *settings.Service, auditService *audit.Service, clientAddress func(*http.Request) string, sessionToken func(*http.Request) string) *AccountHandler {
@@ -41,6 +43,9 @@ func RegisterAccountRoutes(group *gin.RouterGroup, h *AccountHandler) {
 	group.GET(generated.GinPath("account.sessions"), h.OwnSessions)
 	group.DELETE(generated.GinPath("account.sessions.revoke"), h.RevokeOwnSessions)
 	group.DELETE(generated.GinPath("account.session.revoke"), h.RevokeOwnSession)
+	group.GET(generated.GinPath("account.client-settings"), h.ClientSettings)
+	group.PUT(generated.GinPath("account.client-settings.save"), h.SaveClientSettings)
+	group.DELETE(generated.GinPath("account.client-settings.delete"), h.DeleteClientSettings)
 	group.POST(generated.GinPath("users.batch"), h.Batch)
 	group.PUT(generated.GinPath("users.profile"), h.AdminProfile)
 	group.POST(generated.GinPath("users.unlock"), h.Unlock)

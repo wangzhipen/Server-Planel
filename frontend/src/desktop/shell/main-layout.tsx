@@ -2,6 +2,7 @@
 import { CONNECTION_BACK_EVENT } from "@/lib/network";
 import { clearOfflineAnswers, offlineDataSince, subscribeOfflineAnswers } from "@/lib/offline-data";
 import { invalidateAsyncCache } from "@/hooks/use-async";
+import { useClientSync } from "@/desktop/client-sync";
 import "@/i18n/pages/offline-data";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
 import { useToast } from "@/components/ui/toast";
@@ -91,6 +92,7 @@ export function MainLayout({
   const boot = window.__SP_DESKTOP__;
   const panelLabel = boot?.panel?.name || (boot?.panel?.url || "").replace(/^https?:\/\//, "") || "Server Panel";
   const native = useNativeState();
+  useClientSync(native.settings);
   const health = useGatewayHealth();
   const currentPanel = native.panels.find((panel) => panel.current);
   const [checkingCert, setCheckingCert] = useState(false);

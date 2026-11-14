@@ -4,7 +4,7 @@
 # TestRoutePermissionReview fails when this list and the API contract
 # disagree: review a new route's checks, then add it here.
 #
-# account, API tokens, MFA, sessions: the caller's own account only
+# account, API tokens, MFA, sessions, client settings sync: the caller's own account only
 # AI conversations, memory, prompts, runs, actions, ops plans: owner-scoped in internal/ai and internal/aiops; host tools re-check host access and L2/L3 confirmation
 # AI host access and drafts: the handler authorizes the named host for the caller (AIExtraHandler.HostAIAccess, Draft); drafts return text only
 # AI waiting changes: owner-scoped by user id in internal/ai (Waiting, ConfirmWaiting, RejectWaiting); confirming re-checks host AI access and L3 needs highRisk
@@ -19,6 +19,7 @@
 # vmlab: owner or admin (vmlab.Service)
 # GET /api/v8/hosts/{hostId} and alert-center host pages: AuthorizeHost / AccessibleHosts in the handler
 DELETE /api/v8/account/api-tokens/{tokenId}
+DELETE /api/v8/account/client-settings
 DELETE /api/v8/account/sessions
 DELETE /api/v8/account/sessions/{sessionId}
 DELETE /api/v8/ai/conversations/{conversationId}
@@ -133,4 +134,5 @@ POST /api/v8/vmlab/instances/{instanceId}/start
 POST /api/v8/vmlab/instances/{instanceId}/stop
 POST /api/v8/vmlab/instances/{instanceId}/workspace-host
 PUT /api/v8/account
+PUT /api/v8/account/client-settings
 PUT /api/v8/account/password

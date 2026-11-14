@@ -334,12 +334,16 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	})
 	systemHandler.ClientAddress = s.services.ProxyPolicy.ClientAddress
 	v8api.RegisterSystemRoutes(gateway.API(), systemHandler)
-	v8api.RegisterAccountRoutes(gateway.API(), v8api.NewAccountHandler(s.services.Auth, s.services.HostMeta, s.services.Hosts, s.services.Settings, s.services.Audit, s.services.ProxyPolicy.ClientAddress, func(request *http.Request) string {
+	accountHandler := v8api.NewAccountHandler(s.services.Auth, s.services.HostMeta, s.services.Hosts, s.services.Settings, s.services.Audit, s.services.ProxyPolicy.ClientAddress, func(request *http.Request) string {
 		if cookie, err := request.Cookie(sessionCookie); err == nil {
 			return cookie.Value
 		}
 		return ""
-	}))
+	})
+	if s.services.Credentials != nil {
+		accountHandler.SetClientSettingsSealer(s.services.Credentials.EncryptSecret, s.services.Credentials.DecryptSecret)
+	}
+	v8api.RegisterAccountRoutes(gateway.API(), accountHandler)
 	v8api.RegisterDiagnosticsRoutes(gateway.API(), v8api.NewDiagnosticsHandler(s.services.Database, s.services.DatabasePath))
 	v8api.RegisterNotificationRoutes(gateway.API(), v8api.NewNotificationHandler(s.services.Notifications, s.services.Audit))
 	v8api.RegisterSoftwareRoutes(gateway.API(), v8api.NewSoftwareHandler(s.services.Software))
