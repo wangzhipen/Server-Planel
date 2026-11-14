@@ -17,7 +17,8 @@ type TraceStage = { stage: string; elapsedMs: number; detail?: string; requestBy
 
 type Trace = { requestId: string; conversationId?: string; providerId?: string; model?: string; mode?: string; startedAt: string; outcome: string; detail?: string; totalMs: number; thinkingMs: number; toolMs: number; providerWaitMs: number; rounds: number; tools: number; retries: number; stages?: TraceStage[] };
 
-const stageNames: Record<string, [string, string]> = {
+export const stageNames: Record<string, [string, string]> = {
+  provider_retry: ["模型出错，重试", "Model error; retried"], provider_transport_failed: ["网络连接失败", "Network failed"], provider_unknown_tool: ["模型调用了不存在的工具，已纠正重试", "Unknown tool called; corrected and retried"],
   accepted: ["已接收", "Accepted"], context_prepare: ["准备上下文", "Preparing context"], memory_loading: ["读取记忆", "Loading memory"], provider_resolving: ["选择模型", "Selecting model"], collecting_context: ["收集面板数据", "Collecting panel data"], context_ready: ["上下文就绪", "Context ready"], capability_check: ["检查能力", "Checking capabilities"], tools_running: ["准备工具", "Preparing tools"],
   provider_request: ["请求模型", "Model request"], provider_connect: ["等待模型响应", "Waiting for the model"], provider_pool_wait: ["获取连接", "Acquiring connection"], provider_connection_reused: ["复用连接", "Connection reused"], provider_connection_ready: ["连接就绪", "Connection ready"], provider_dns_done: ["解析完成", "DNS completed"], provider_tcp_start: ["TCP连接", "TCP connect"], provider_tcp_done: ["TCP就绪", "TCP ready"], provider_tcp_failed: ["TCP失败", "TCP failed"], provider_tls_done: ["TLS就绪", "TLS ready"], provider_tls_failed: ["TLS失败", "TLS failed"], provider_request_sent: ["请求已发送", "Request sent"], provider_write_failed: ["发送失败", "Write failed"], provider_transport_retry: ["连接重试", "Transport retry"], provider_payload: ["请求大小", "Request size"], provider_dns: ["解析域名", "DNS"], provider_tls: ["TLS 握手", "TLS"], provider_ttfb: ["模型首包", "First byte"], provider_first_byte: ["模型已响应", "Model responded"], reasoning: ["开始思考", "Thinking"], first_delta: ["开始输出", "Writing"], provider_first_token: ["首个字", "First token"],
   tool_preparing: ["准备调用工具", "Preparing tool call"], tool_running: ["调用工具", "Tool call"], tool_plan: ["规划工具", "Planning tool"], tool_execute: ["执行工具", "Running tool"], verify: ["校验结果", "Verifying"],
@@ -25,7 +26,15 @@ const stageNames: Record<string, [string, string]> = {
   summary_degraded: ["摘要更新失败", "Summary update failed"], summary_failed: ["模型摘要失败", "Model summary failed"], memory_degraded: ["记忆不可用", "Memory unavailable"], completed: ["完成", "Completed"], done: ["结束", "Done"], error: ["出错", "Error"], failed: ["失败", "Failed"], canceled: ["已取消", "Canceled"],
 };
 
-const badStages = ["error", "failed", "provider_cut_off", "provider_bad_turn", "provider_empty_turn", "summary_degraded", "summary_failed"];
+const badStages = ["error", "failed", "provider_cut_off", "provider_bad_turn", "provider_empty_turn", "provider_unknown_tool", "provider_transport_failed", "summary_degraded", "summary_failed"];
+
+/** A trace step's name; "provider_http_429" reads as the model's HTTP status. */
+export function stageLabel(stage: string): [string, string] | undefined {
+  const known = stageNames[stage];
+  if (known) return known;
+  const status = /^provider_http_(\d{3})$/.exec(stage);
+  return status ? [`模型返回 HTTP ${status[1]}`, `Model returned HTTP ${status[1]}`] : undefined;
+}
 
 function seconds(ms: number) {
   return ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`;
@@ -102,7 +111,7 @@ export function TracesTab({ initialQuery = "" }: { initialQuery?: string }) {
             {trace.thinkingMs > trace.toolMs * 3 && trace.thinkingMs > 15000 && <p className="text-xs text-muted-foreground">{tx("这次大部分时间花在模型思考上。排查类任务可尝试「快速」模式；实际响应还取决于所用模型和服务。", "Most of this request was the model thinking. For troubleshooting, try Fast mode; response time also depends on the model and service.")}</p>}
             <ol className="max-h-[360px] space-y-0.5 overflow-y-auto border-l pl-3 text-xs">
               {(trace.stages || []).map((stage, index) => {
-                const name = stageNames[stage.stage];
+                const name = stageLabel(stage.stage);
                 const bad = badStages.includes(stage.stage);
                 return (
                   <li key={index} className="relative flex gap-2">
