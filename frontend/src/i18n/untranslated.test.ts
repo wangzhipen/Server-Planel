@@ -15,7 +15,7 @@ const ALLOWED: Record<string, RegExp> = {
   "pages/deployments/shared.tsx": /^恢复失败$/,
   "pages/diagnostic-page.tsx": /./,
   // Matching the Chinese half of stored server text (runbook step errors, "中文 / English" names).
-  "pages/task-format.ts": /^检查未通过$|^退出码$|^const embeddedPair = /,
+  "pages/task-format.ts": /^检查未通过$|^退出码$|^const embeddedPair = |^明显高于平常$|^磁盘预计 \$1 天后写满$|^已恢复正常$/,
 };
 
 const CJK = /[\u4e00-\u9fff]/;

@@ -57,6 +57,10 @@ export function bilingualText(text: string) {
 const mixed: Array<[RegExp, string, string]> = [
   [/检查未通过 check failed/g, "检查未通过", "check failed"],
   [/退出码 exit code/g, "退出码", "exit code"],
+  // Host insight alerts (internal/insight).
+  [/明显高于平常 \S+ far above normal/g, "明显高于平常", "is far above normal"],
+  [/磁盘预计 ([\d.]+) 天后写满 Disk full in about [\d.]+ days/g, "磁盘预计 $1 天后写满", "disk full in about $1 days"],
+  [/已恢复正常 Back to normal/g, "已恢复正常", "Back to normal"],
 ];
 
 function mixedPhrases(text: string) {

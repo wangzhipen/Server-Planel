@@ -48,4 +48,10 @@ describe("bilingual names and English errors in data", () => {
     expect(bilingualText("第 2 步「重启失败的服务」失败：检查未通过 check failed: 退出码 exit code 1")).toBe("第 2 步「重启失败的服务」失败：检查未通过: 退出码 1");
     expect(bilingualText("检查未通过 checked")).toBe("检查未通过 checked");
   });
+  it("keeps one language of host insight alert titles", async () => {
+    const { bilingualText } = await import("./task-format");
+    expect(bilingualText("windows-10 CPU 明显高于平常 cpu far above normal")).toBe("windows-10 CPU 明显高于平常");
+    expect(bilingualText("web02 磁盘预计 3.5 天后写满 Disk full in about 3.5 days")).toBe("web02 磁盘预计 3.5 天后写满");
+    expect(bilingualText("已恢复正常 Back to normal")).toBe("已恢复正常");
+  });
 });
