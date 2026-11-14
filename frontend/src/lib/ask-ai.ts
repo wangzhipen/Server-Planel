@@ -93,3 +93,12 @@ export const askPrompts = {
   file: (path: string, text: string) =>
     localize("请检查这个文件 {path}：解释它的作用，指出错误或有风险的配置，并给出修改建议（需要修改时用 config_edit 生成待确认操作）。", "Review the file {path}: explain what it does, point out errors or risky settings and suggest changes (use config_edit for a confirmed change).", { path }) + block(text, 8000),
 };
+
+/** Whether an assistant takes an "ask AI" request now. The floating or
+ * docked copy leaves it to the AI page while that page is open; a page in a
+ * background tab of the client leaves it to what the user can see, and picks
+ * it up itself once its tab comes forward. */
+export function askTaker(docked: boolean, shown: boolean, route: string) {
+  if (docked) return route !== "ai";
+  return shown;
+}

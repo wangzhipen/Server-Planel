@@ -11,7 +11,8 @@ import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { effectiveMode, groupByDate, traitsFor, type ChatMode, type DateBucket } from "@/lib/ai-chat";
 import { hostIdFromPath, routeFromPath } from "@/app/routes";
-import { onAskAI, takeAskAI, type AskAIRequest } from "@/lib/ask-ai";
+import { askTaker, onAskAI, takeAskAI, type AskAIRequest } from "@/lib/ask-ai";
+import { useWorkbenchVisible } from "@/layouts/workbench-context";
 import { filterPrompts, markUsed, slashQuery, usePrompts, type SavedPrompt } from "@/components/ai-prompts";
 import { configEvent, loadAllConversations, readPrefs, useElementSize, useNow, writePrefs } from "@/pages/ai/shared";
 import { type ChatItem, nextKey, tokenLabel } from "@/pages/ai/transcript";
@@ -312,10 +313,16 @@ export function useAIState(props: AIAssistantPageProps) {
   // /ai?conversation=<id> opens that conversation (the client's Agent panel
   // moved to its own window).
   const linkedConversation = useRef(docked ? "" : new URLSearchParams(window.location.search).get("conversation") || "");
+  // In the client the AI page can stay open in a background tab. It used to
+  // take what the terminal handed to the Agent panel, out of sight.
+  const shown = useWorkbenchVisible();
+  const shownRef = useRef(shown);
+  shownRef.current = shown;
+  const takeRef = useRef<() => void>(() => undefined);
+  useEffect(() => { if (shown && !docked) takeRef.current(); }, [shown, docked]);
   useEffect(() => {
     const take = () => {
-      // On the AI page the hidden floating copy leaves the request to the page.
-      if (docked && routeFromPath(window.location.pathname) === "ai") return;
+      if (!askTaker(docked, shownRef.current, routeFromPath(window.location.pathname))) return;
       const linked = linkedConversation.current;
       linkedConversation.current = "";
       const request = takeAskAI() || (linked ? { prompt: "", conversationId: linked } : null);
@@ -335,6 +342,7 @@ export function useAIState(props: AIAssistantPageProps) {
       setScopeHost(request.hostId || "");
       setAsked(request);
     };
+    takeRef.current = take;
     take();
     return onAskAI(take);
     // newConversation only touches refs and setters.

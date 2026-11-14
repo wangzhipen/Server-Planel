@@ -15,7 +15,7 @@ import { WorkbenchVisibilityProvider } from "@/layouts/workbench-context";
 import { AgentRuns } from "@/desktop/shell/agent-runs";
 import { AgentOffline } from "@/desktop/shell/agent-offline";
 import { hostIdFromPath, type RouteKey } from "@/app/routes";
-import { handToAgent } from "@/lib/ask-ai";
+import { handToAgent, openAIConversation } from "@/lib/ask-ai";
 import { REMOTE_DRAG, fromThisPanel, type RemoteDrag } from "@/lib/local-files";
 import { useToast } from "@/components/ui/toast";
 import { handedFiles } from "@/pages/file-manager/hand-off";
@@ -134,6 +134,14 @@ export function AgentDock({ open, onOpenChange, context, source, hidden, hostNam
     desktopPost({ t: "window", path: detachedPath(conversation.current) });
     onOpenChange(false);
   }
+  // The AI page takes over the panel's conversation. A page already open in
+  // a tab kept showing its own one; it now opens this one once it is in front.
+  function openPage() {
+    const id = conversation.current;
+    onOpenChange(false);
+    onOpenPage();
+    if (id) window.setTimeout(() => openAIConversation(id), 0);
+  }
   const takes = (types: readonly string[]) => types.includes(REMOTE_DRAG) || (types.includes("text/plain") && !types.includes("Files"));
   function drop(event: React.DragEvent<HTMLElement>) {
     setDropping(false);
@@ -160,7 +168,7 @@ export function AgentDock({ open, onOpenChange, context, source, hidden, hostNam
           {pinned ? t("agentDock.pinnedTo", { label }) : label ? t("agentDock.following", { label }) : t("agentDock.followingNothing")}
         </span>
         <PlainButton type="button" className={cn("dt-bar-button", pinned && "dt-bar-button-on")} aria-pressed={Boolean(pinned)} title={pinned ? t("agentDock.unpin") : t("agentDock.pin")} aria-label={pinned ? t("agentDock.unpin") : t("agentDock.pin")} onClick={() => pinPageContext(pinned ? null : livePageContext())}>{pinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}</PlainButton>
-        <PlainButton type="button" className="dt-bar-button" title={t("agentDock.openPage")} aria-label={t("agentDock.openPage")} onClick={() => { onOpenChange(false); onOpenPage(); }}><Maximize2 className="h-3.5 w-3.5" /></PlainButton>
+        <PlainButton type="button" className="dt-bar-button" title={t("agentDock.openPage")} aria-label={t("agentDock.openPage")} onClick={openPage}><Maximize2 className="h-3.5 w-3.5" /></PlainButton>
         <PlainButton type="button" className="dt-bar-button" title={t("agentDock.detach")} aria-label={t("agentDock.detach")} onClick={detach}><ExternalLink className="h-3.5 w-3.5" /></PlainButton>
         <PlainButton type="button" className="dt-bar-button" title={t("agentDock.close")} aria-label={t("agentDock.close")} onClick={() => onOpenChange(false)}><X className="h-3.5 w-3.5" /></PlainButton>
       </div>
