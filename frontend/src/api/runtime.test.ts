@@ -10,6 +10,19 @@ describe("FrontendHashDevelopmentModeTest", () => {
   });
 });
 
+describe("RuntimeClientInterfaceTest", () => {
+  it("reports the client's built-in interface, not development mode", () => {
+    const state = compareRuntimeContract({ v8ContractHash: V8_CONTRACT_HASH, frontendHash: "panel-hash", builtFrontendHash: "client" });
+    expect(state.frontendMatch).toBeNull();
+    expect(state.status).toBe("client");
+  });
+
+  it("still flags a contract mismatch inside the client", () => {
+    const state = compareRuntimeContract({ v8ContractHash: "stale-contract", builtFrontendHash: "client" });
+    expect(state.status).toBe("mismatch");
+  });
+});
+
 describe("RuntimeFrontendHashMatchTest", () => {
   it("accepts a matching release artifact hash", () => {
     const state = compareRuntimeContract({ v8ContractHash: V8_CONTRACT_HASH, frontendHash: "release-hash", builtFrontendHash: "release-hash" });

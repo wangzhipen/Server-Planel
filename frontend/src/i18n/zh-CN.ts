@@ -509,7 +509,6 @@ export const zhCN = {
     openRuntime: "运行时诊断",
     openConnectionDetails: "连接详情",
     productName: "产品",
-    aboutTechnicalHint: "是当前唯一运行时入口，具体版本与构建信息以运行时清单为准。",
   },
   status: {
     online: "在线",

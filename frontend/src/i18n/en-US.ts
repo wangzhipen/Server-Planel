@@ -544,7 +544,6 @@ export const enUS: TranslationTree = {
     openRuntime: "Runtime diagnostics",
     openConnectionDetails: "Connection details",
     productName: "Product",
-    aboutTechnicalHint: "is the only active runtime; version and build details come from the runtime manifest.",
   },
   status: {
     online: "Online",

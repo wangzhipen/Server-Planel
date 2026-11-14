@@ -274,10 +274,11 @@ func (g *Gateway) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	case requestPath == "/login" && (request.Method == http.MethodGet || request.Method == http.MethodHead):
 		g.serveIndex(writer)
 	case requestPath == "/static/react/frontend-manifest.json":
-		// The page runs the bundle inside this program, not the panel's.
+		// The page runs the bundle inside this program, not the panel's: say
+		// so, so About shows the client's interface rather than development mode.
 		writer.Header().Set("Content-Type", "application/json")
 		writer.Header().Set("Cache-Control", "no-store")
-		_, _ = io.WriteString(writer, `{"frontendHash":"development"}`)
+		_, _ = io.WriteString(writer, `{"frontendHash":"client"}`)
 	case requestPath == "/__local/shells":
 		g.serveLocalShells(writer)
 	case requestPath == "/__local/files" || requestPath == "/__local/file":

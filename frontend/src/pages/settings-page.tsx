@@ -229,6 +229,7 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
         mismatch: t("settings.runtimeStatusMismatch"),
         unavailable: t("settings.runtimeStatusUnavailable"),
         development: t("settings.runtimeStatusDevelopment"),
+        client: t("aboutVersion.runtimeClient"),
       } as const)[runtimeState.status]
     : t("common.loading");
   const capabilityGroups = new Map<string, ReturnType<typeof capabilityEntries>>();
@@ -449,7 +450,7 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
           <SettingsInfoItem label={t("settings.runtimeStatus")} value={runtimeStatusLabel} />
           <SettingsInfoItem label={tx("当前用户", "Signed in as")} value={`${agentContext.session?.username || "—"}`} />
           <SettingsInfoItem label={tx("界面语言", "Language")} value={language === "en-US" ? "English" : tx("中文", "Chinese")} />
-          <p className="text-sm text-muted-foreground sm:col-span-2">{t("settings.aboutTechnicalHint")}</p>
+          <p className="text-sm text-muted-foreground sm:col-span-2">{t("aboutVersion.hint")}</p>
         </CardContent>
       </Card>}
       {currentSection === "runtime" && <>

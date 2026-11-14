@@ -28,7 +28,7 @@ export interface RuntimeManifestResponse {
 }
 
 export interface RuntimeContractState {
-  status: "aligned" | "mismatch" | "unavailable" | "development";
+  status: "aligned" | "mismatch" | "unavailable" | "development" | "client";
   frontendHash: string;
   backendHash: string;
   v8Match: boolean;
@@ -79,8 +79,10 @@ export function compareRuntimeContract(
   const backendHash = runtime.v8ContractHash || runtime.apiContractHash || "";
   const v8Match = Boolean(backendHash) && backendHash === V8_CONTRACT_HASH;
   const frontendHash = runtime.builtFrontendHash || FRONTEND_HASH;
+  // The Windows client runs the interface built into it (its gateway answers
+  // "client"), so there is no panel bundle to compare with, as in development.
   const frontendMatch =
-    frontendHash === "development"
+    frontendHash === "development" || frontendHash === "client"
       ? null
       : runtime.frontendHash === frontendHash;
   const status = !backendHash
@@ -88,7 +90,9 @@ export function compareRuntimeContract(
     : !v8Match || frontendMatch === false
       ? "mismatch"
       : frontendMatch === null
-        ? "development"
+        ? frontendHash === "client"
+          ? "client"
+          : "development"
         : "aligned";
   return { status, frontendHash, backendHash, v8Match, frontendMatch };
 }
