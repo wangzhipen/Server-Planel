@@ -352,7 +352,7 @@ export function AIModelConfigDialog({
   const field = "h-10 w-full rounded-lg border border-border/80 bg-background px-3 text-sm outline-none transition focus:border-primary/50 focus:ring-4 focus:ring-primary/10 disabled:opacity-60";
   return (
     <Dialog open={open} onOpenChange={(value) => !busy && onOpenChange(value)}>
-      <DialogContent className="max-h-[92vh] max-w-xl overflow-y-auto">
+      <DialogContent className="max-w-xl overflow-y-auto">
         {confirmDialog}
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2"><Plug className="h-4 w-4 text-primary" />{tx("模型配置", "Model settings")}</DialogTitle>

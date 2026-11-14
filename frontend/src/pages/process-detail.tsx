@@ -132,7 +132,7 @@ export function ProcessDetailDialog({ hostId, pid, onClose, onOpen }: { hostId: 
   return (
     <>
       <Dialog open onOpenChange={(open) => !open && onClose()}>
-        <DialogContent className="max-h-[92vh] max-w-3xl grid-cols-[minmax(0,1fr)] overflow-y-auto">
+        <DialogContent className="max-w-3xl grid-cols-[minmax(0,1fr)] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex flex-wrap items-center gap-2">{data?.name || tx("进程", "Process")} <span className="font-mono text-sm text-muted-foreground">PID {pid}</span>{data?.unit && <Badge variant="secondary">{data.unit}</Badge>}</DialogTitle>
             <DialogDescription className="break-all font-mono text-xs">{data?.command || " "}</DialogDescription>

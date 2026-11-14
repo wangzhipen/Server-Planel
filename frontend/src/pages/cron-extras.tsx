@@ -118,7 +118,7 @@ export function CopyTaskDialog({ hosts, currentHostId, task, scope, onClose }: {
   }
   return (
     <Dialog open onOpenChange={(open) => !open && !running && onClose()}>
-      <DialogContent className="max-h-[90vh] max-w-lg grid-cols-[minmax(0,1fr)] overflow-y-auto">
+      <DialogContent className="max-w-lg grid-cols-[minmax(0,1fr)] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{tx("下发「{n}」到其他主机", "Copy \"{n}\" to other hosts", { n: task.name })}</DialogTitle>
           <DialogDescription>{tx("在选中的主机上写入同名任务（{s}），执行周期、命令、日志和运行限制都相同；已有同名任务会被覆盖。", "Writes a task of the same name ({s}) on the chosen hosts with the same schedule, command, log and limits; a task of that name is replaced.", { s: scope === "system" ? tx("系统 root", "system root") : tx("面板连接账号", "the panel's account") })}</DialogDescription>

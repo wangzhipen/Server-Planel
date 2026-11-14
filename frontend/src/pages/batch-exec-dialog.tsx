@@ -149,7 +149,7 @@ export function BatchExecDialog({ open, onOpenChange, hosts, initialHostId }: { 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {confirmDialog}
-      <DialogContent className="max-h-[92vh] max-w-3xl overflow-y-auto">
+      <DialogContent className="max-w-3xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{tx("在多台主机上执行", "Run on several hosts")}</DialogTitle>
           <DialogDescription>{tx("命令或脚本库中的脚本在所选主机上并行执行（每次 8 台），可分批执行并在首批后确认、失败率过高时自动暂停；每台的执行都写入审计，并作为任务中心的任务保留。", "A command or library script runs on the chosen hosts in parallel (eight at a time). Runs can go in waves, wait for your go-ahead after the first wave, and pause when too many hosts fail; every host's run is audited and kept as a Task Center task.")}</DialogDescription>

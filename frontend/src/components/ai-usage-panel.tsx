@@ -199,7 +199,7 @@ export function AIUsageDialog({ open, onOpenChange }: { open: boolean; onOpenCha
   const estimated = (data?.days || []).reduce((sum, day) => sum + day.estimated, 0);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92vh] max-w-3xl overflow-y-auto">
+      <DialogContent className="max-w-3xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2"><BarChart3 className="h-4 w-4 text-primary" />{tx("用量与预算", "Usage and budget")}</DialogTitle>
           <DialogDescription>{tx("各模型近 30 天的 token 消耗、每日趋势和排名；点按图表中的某一天或某个模型查看明细。", "Tokens per model over 30 days, the daily trend and the ranking; tap a day or a model for details.")}</DialogDescription>

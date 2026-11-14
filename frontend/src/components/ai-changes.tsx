@@ -98,7 +98,7 @@ export function AIChangesPanel({ hostName }: { hostName: (id?: string) => string
         emptyTitle={t("aiChangeList.empty")}
         emptyHint={t("aiChangeList.emptyHint")}
         columns={[
-          { key: "time", header: t("aiChangeList.time"), width: 150, value: (change) => change.createdAt, cell: (change) => <span className="text-muted-foreground">{formatTimestamp(change.createdAt)}</span> },
+          { key: "time", header: t("aiChangeList.time"), width: 200, value: (change) => change.createdAt, cell: (change) => <span className="text-muted-foreground">{formatTimestamp(change.createdAt)}</span> },
           { key: "summary", header: t("aiChangeList.change"), required: true, value: (change) => change.summary, cell: (change) => (
             // A long command is cut to the column; status and undo stay in view.
             <div className="min-w-0 max-w-[min(28rem,45vw)]">
@@ -128,7 +128,7 @@ export function AIChangesButton({ hostName }: { hostName: (id?: string) => strin
         <span className="flex-1">{t("aiChangeList.title")}</span>
       </PlainButton>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-h-[92vh] max-w-4xl overflow-y-auto">
+        <DialogContent className="max-w-4xl overflow-y-auto md:h-[min(48rem,calc(var(--panel-viewport-height,100dvh)-3rem))]">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2"><History className="h-4 w-4 text-primary" />{t("aiChangeList.title")}</DialogTitle>
             <DialogDescription>{t("aiChangeList.description")}</DialogDescription>

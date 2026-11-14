@@ -193,7 +193,7 @@ export function CertOverviewDialog({ open, onOpenChange }: { open: boolean; onOp
   const soon = list.filter((cert) => (daysLeft(cert.notAfter) ?? 999) <= 14).length;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] max-w-4xl overflow-y-auto">
+      <DialogContent className="max-w-4xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2"><ShieldCheck className="h-5 w-5" />{tx("证书总览", "All certificates")}</DialogTitle>
           <DialogDescription>{tx("所有主机上由面板管理的网站证书，按到期时间排序。到期前 14 天会通过通知渠道提醒；自动续期失败也会告警。", "Every panel-managed site certificate on every host, soonest expiry first. You are notified 14 days before expiry and when an automatic renewal fails.")}</DialogDescription>

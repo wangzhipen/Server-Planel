@@ -38,7 +38,7 @@ export function PreviewFrame({ html, title, onNavigate }: { html: string; title:
 export function HtmlPreview({ html, open, onClose }: { html: string; open: boolean; onClose: () => void }) {
   return (
     <Dialog open={open} onOpenChange={(value) => !value && onClose()}>
-      <DialogContent className="h-[88vh] max-h-[88vh] w-[calc(100%-2rem)] max-w-6xl gap-2 p-3">
+      <DialogContent className="h-[calc(var(--panel-viewport-height,100dvh)-3rem)] w-[calc(100%-2rem)] max-w-6xl gap-2 p-3">
         <DialogTitle className="pr-8 text-sm">{tx("预览", "Preview")}</DialogTitle>
         <div className="min-h-0 flex-1 overflow-hidden rounded-lg border">{open && <PreviewFrame html={html} title={tx("预览", "Preview")} />}</div>
       </DialogContent>
@@ -84,7 +84,7 @@ function ProjectWindow({ id, open, onClose, onDeploy }: { id: string; open: bool
 
   return (
     <Dialog open={open} onOpenChange={(value) => !value && onClose()}>
-      <DialogContent className="h-[90vh] max-h-[90vh] w-[calc(100%-2rem)] max-w-7xl gap-2 p-3">
+      <DialogContent className="h-[calc(var(--panel-viewport-height,100dvh)-2rem)] w-[calc(100%-2rem)] max-w-7xl gap-2 p-3">
         <div className="flex min-w-0 flex-wrap items-center gap-2 pr-8">
           <DialogTitle className="min-w-0 truncate text-sm">{project?.title || tx("项目", "Project")}</DialogTitle>
           {project && <span className="shrink-0 text-xs text-muted-foreground">{tx(`${project.files.length} 个文件`, `${project.files.length} files`)} · {formatSize(project.size)}</span>}

@@ -111,7 +111,7 @@ function CheckEditor({ draft, setDraft, nodes, onClose, onSaved }: { draft: Draf
   const typeLabels: Record<string, string> = { down: tx("故障", "Down"), recover: tx("恢复正常", "Recovered"), slow: tx("响应变慢", "Slow"), cert: tx("证书到期", "Certificate"), availability: tx("可用率低于阈值", "Availability"), schedule: tx("调度异常（节点无法执行）", "Scheduling (nodes cannot run)") };
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
-      <DialogContent className="max-h-[90vh] max-w-2xl grid-cols-[minmax(0,1fr)] overflow-y-auto">
+      <DialogContent className="max-w-2xl grid-cols-[minmax(0,1fr)] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{draft.id ? tx("编辑定时拨测", "Edit probe") : tx("新建定时拨测", "New scheduled probe")}</DialogTitle>
           <DialogDescription>{tx("按频率从选中的节点检测；连续失败、变慢、证书快到期或可用率下降时，通过通知渠道告警。", "Probes from the chosen nodes on a schedule and alerts through your notification channels on failures, slowness, expiring certificates or low availability.")}</DialogDescription>
@@ -264,7 +264,7 @@ function CheckDetail({ checkId, nodes, onClose, onRun, onEdit }: { checkId: stri
   const data = detail.data;
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[92vh] max-w-4xl grid-cols-[minmax(0,1fr)] overflow-y-auto">
+      <DialogContent className="max-w-4xl grid-cols-[minmax(0,1fr)] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex flex-wrap items-center gap-2">{data?.name || "…"}{data && stateBadge(data, tx)}</DialogTitle>
           <DialogDescription className="break-all font-mono">{data ? `${kindLabel(data.spec.kind, tx)} · ${data.spec.target}${data.spec.port ? `:${data.spec.port}` : ""} · ${intervalLabel(data.interval, tx)}${data.endAt ? tx(" · 截止 {d}", " · until {d}", { d: formatTimestamp(data.endAt) }) : ""}` : ""}</DialogDescription>

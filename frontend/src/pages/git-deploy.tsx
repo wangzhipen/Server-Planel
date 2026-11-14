@@ -206,7 +206,7 @@ function AppDialog({ app, hosts, onClose, onSaved }: { app: DeployApp; hosts: V8
   const label = (text: string, hint?: string) => <span className="text-xs font-medium">{text}{hint && <span className="ml-1 font-normal text-muted-foreground">{hint}</span>}</span>;
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+      <DialogContent className="max-w-2xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{app.id ? tx("编辑应用", "Edit app") : tx("添加应用", "Add app")}</DialogTitle>
           <DialogDescription>{tx("构建和部署命令在主机上以 root 运行，工作目录是本次发布的版本目录，环境变量来自“变量”。", "Build and deploy commands run as root on the host, inside the release directory, with the app's variables set.")}</DialogDescription>
@@ -295,7 +295,7 @@ function RunsDialog({ app, message, onClose }: { app: DeployApp; message: (text?
   };
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className="max-h-[90vh] max-w-5xl overflow-y-auto">
+      <DialogContent className="max-w-5xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{tx("部署记录", "Runs")} · {app.name}</DialogTitle>
           <DialogDescription>{tx("最近 30 次部署与回滚。主机上保留的版本可以一键回滚。", "The last 30 deploys and rollbacks. Releases still on the host can be rolled back to.")}</DialogDescription>
@@ -379,7 +379,7 @@ function EnvDialog({ app, onClose }: { app: DeployApp; onClose: () => void }) {
   };
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className="max-h-[90vh] max-w-4xl overflow-y-auto">
+      <DialogContent className="max-w-4xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{tx("环境变量", "Variables")} · {app.name}</DialogTitle>
           <DialogDescription>{tx("加密保存在面板里，部署时写入版本目录的 .env（权限 600），构建和部署命令都能读到。每次保存都是一个新版本。", "Stored encrypted in the panel and written to the release's .env (mode 600) on deploy, where the build and deploy commands read them. Every save is a new version.")}</DialogDescription>

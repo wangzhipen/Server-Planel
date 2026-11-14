@@ -73,7 +73,7 @@ export function HostPlanDialog({ host, onClose, onSaved }: { host: HostItem; onC
 
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
-      <DialogContent className="max-h-[90vh] max-w-md grid-cols-[minmax(0,1fr)] overflow-y-auto">
+      <DialogContent className="max-w-md grid-cols-[minmax(0,1fr)] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{tx("到期、价格和流量", "Expiry, price and traffic")}</DialogTitle>
           <DialogDescription>{host.name || host.address}</DialogDescription>

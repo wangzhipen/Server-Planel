@@ -140,7 +140,7 @@ export function ComposeManageDialog({ hostId, file, name, onClose }: { hostId: s
   const tabs: Array<[typeof tab, string]> = [["services", tx("服务状态 ({n})", "Services ({n})", { n: summary.total })], ["file", tx("Compose 文件", "Compose file") + (fileDirty ? " •" : "")], ["env", tx(".env 变量 ({n})", ".env ({n})", { n: (env || data?.env || []).length }) + (envDirty ? " •" : "")], ["history", tx("变更记录", "History")]];
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
-      <DialogContent className="max-h-[92vh] max-w-4xl grid-cols-[minmax(0,1fr)] overflow-y-auto">
+      <DialogContent className="max-w-4xl grid-cols-[minmax(0,1fr)] overflow-y-auto">
         {confirmDialog}
         <DialogHeader>
           <DialogTitle>{name}</DialogTitle>

@@ -122,7 +122,7 @@ export function UnitDialog({ hostId, service, onClose, onSaved }: { hostId: stri
 
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
-      <DialogContent className="max-h-[92vh] max-w-3xl grid-cols-[minmax(0,1fr)] overflow-y-auto">
+      <DialogContent className="max-w-3xl grid-cols-[minmax(0,1fr)] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="font-mono">{unit?.name || service}</DialogTitle>
           <DialogDescription>{unit ? <span className="font-mono">{unit.path || tx("（没有单元文件）", "(no unit file)")}</span> : tx("读取单元…", "Reading the unit…")}</DialogDescription>
@@ -213,7 +213,7 @@ export function NewServiceDialog({ hostId, onClose, onSaved, initial }: { hostId
   const templates: Array<[Template, string]> = [["command", tx("命令/二进制", "Command / binary")], ["node", "Node.js"], ["python", "Python"], ["java", "Java (jar)"]];
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
-      <DialogContent className="max-h-[92vh] max-w-2xl grid-cols-[minmax(0,1fr)] overflow-y-auto">
+      <DialogContent className="max-w-2xl grid-cols-[minmax(0,1fr)] overflow-y-auto">
         <DialogHeader><DialogTitle>{tx("新建守护服务", "New service")}</DialogTitle><DialogDescription>{tx("生成 systemd 单元，检查通过后设为开机自启并启动；进程退出会自动重启。", "Writes a systemd unit, checks it, enables it at boot and starts it; it restarts when it exits.")}</DialogDescription></DialogHeader>
         <div className="space-y-3">
           <div className="grid gap-2 sm:grid-cols-2">
@@ -270,7 +270,7 @@ export function BatchServiceDialog({ hosts, service, onClose }: { hosts: HostRow
   const labels = { restart: tx("重启", "Restart"), start: tx("启动", "Start"), stop: tx("停止", "Stop"), reload: tx("重新加载配置", "Reload") };
   return (
     <Dialog open onOpenChange={(open) => !open && !running && onClose()}>
-      <DialogContent className="max-h-[90vh] max-w-lg grid-cols-[minmax(0,1fr)] overflow-y-auto">
+      <DialogContent className="max-w-lg grid-cols-[minmax(0,1fr)] overflow-y-auto">
         <DialogHeader><DialogTitle>{tx("多主机批量操作", "Act on many hosts")}</DialogTitle><DialogDescription>{tx("对多台主机上的同名服务执行同一操作，每次两台并行。", "Run one action on the same service across hosts, two at a time.")}</DialogDescription></DialogHeader>
         <div className="space-y-3">
           <div className="flex gap-2">

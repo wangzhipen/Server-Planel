@@ -154,7 +154,7 @@ export function AIFillButton({ kind, value, onFill, hostId, field, hint, accept 
         <Sparkles className="h-3.5 w-3.5" />{t("aiEntry.fill.open")}
       </Button>
       <Dialog open={open} onOpenChange={(next) => { setOpen(next); if (!next) { setDraft(undefined); setError(undefined); } }}>
-        <DialogContent className="max-h-[92vh] max-w-2xl overflow-y-auto">
+        <DialogContent className="max-w-2xl overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2"><Sparkles className="h-4 w-4 text-primary" />{t("aiEntry.fill.title", { field: field || t(`aiEntry.fill.kinds.${kind}`) })}</DialogTitle>
           </DialogHeader>

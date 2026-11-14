@@ -21,7 +21,7 @@ export function AIOpsCenter({ open, onOpenChange, providers, initialTab, traceQu
   }, [open, initialTab]);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92vh] max-w-5xl overflow-y-auto">
+      <DialogContent className="max-w-5xl overflow-y-auto md:h-[min(52rem,calc(var(--panel-viewport-height,100dvh)-3rem))]">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2"><Bot className="h-4 w-4 text-primary" />{tx("AI 运维中心", "AI operations")}</DialogTitle>
           <DialogDescription>{tx("告警分析、定时巡检与定时任务、处理报告、知识库、主机权限与预案（用量与预算在左侧边栏）。自动运行的任务只使用只读工具。", "Alert analysis, inspections and scheduled tasks, reports, knowledge, host access and runbooks (usage is in the sidebar). Automated runs use read-only tools only.")}</DialogDescription>

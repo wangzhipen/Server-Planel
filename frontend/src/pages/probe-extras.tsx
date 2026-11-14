@@ -192,7 +192,7 @@ export function BatchAdd({ nodes, onClose, onDone }: { nodes: ProbeNode[]; onClo
   const done = lines.length > 0 && !busy;
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
-      <DialogContent className="max-h-[90vh] max-w-2xl grid-cols-[minmax(0,1fr)] overflow-y-auto">
+      <DialogContent className="max-w-2xl grid-cols-[minmax(0,1fr)] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2"><ListPlus className="h-4 w-4" />{tx("批量添加拨测", "Add probes in bulk")}</DialogTitle>
           <DialogDescription>{tx("每行一个目标，可在前面加名称（用空格隔开），例如「官网 https://www.example.com/」。所有目标使用同一套节点、频率和告警规则，添加后可以逐个修改。", "One target per line, optionally preceded by a name, e.g. \"Home https://www.example.com/\". All share the same nodes, interval and alert rules; edit each afterwards.")}</DialogDescription>
@@ -327,7 +327,7 @@ export function StatusPages({ checks }: { checks: Array<{ id: string; name: stri
       </Card>
       {editing && (
         <Dialog open onOpenChange={(open) => !open && !busy && setEditing(null)}>
-          <DialogContent className="max-h-[90vh] max-w-lg grid-cols-[minmax(0,1fr)] overflow-y-auto">
+          <DialogContent className="max-w-lg grid-cols-[minmax(0,1fr)] overflow-y-auto">
             <DialogHeader><DialogTitle>{editing.id ? tx("编辑状态页", "Edit status page") : tx("新建状态页", "New status page")}</DialogTitle><DialogDescription>{tx("页面每分钟自动刷新；默认不显示目标地址。", "The page refreshes every minute; targets are hidden unless you choose to show them.")}</DialogDescription></DialogHeader>
             <div className="space-y-3">
               <Input className={`w-auto ${inputClass}`} value={editing.title || ""} maxLength={80} placeholder={tx("标题，例如 服务状态", "Title, e.g. Service status")} onChange={(event) => setEditing({ ...editing, title: event.target.value })} />
