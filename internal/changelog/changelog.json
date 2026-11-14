@@ -1,5 +1,27 @@
 [
   {
+    "release": 381,
+    "date": "2026-11-14",
+    "items": [
+      {"area":"panel","zh":"AI 提议的防火墙放行/关闭端口（及其撤销）现在能在主机上真正执行，之前因端口格式不对总是失败","en":"Firewall changes the AI proposes (opening or closing a port, and their undo) now run on the host; a wrong port format made them always fail"},
+      {"area":"panel","zh":"向导草稿、终端建议等一次性 AI 调用改用系统设置里的默认接入和模型，不再在界面里配置接入的面板上报「AI 服务不可用」","en":"Wizard drafts, terminal suggestions and other one-shot AI calls use the default provider and model from system settings instead of failing with \"AI provider is unavailable\""},
+      {"area":"panel","zh":"在「待我确认」里批准、拒绝或过期的修改：对话里显示为系统备注并更新原卡片（已执行、失败及原因、已拒绝、已过期），原来那次 AI 运行也随之结束，不再一直停在等待里；审计日志记录失败原因，拒绝和过期有可读名称","en":"Changes approved, declined or expired in the waiting list show as a note in the conversation and settle their card (done, failed with the reason, declined, expired); the run that waited on them finishes; the audit log records why a change failed, and declines and expiries have readable names"},
+      {"area":"panel","zh":"AI 运行：等确认的运行显示「等你确认」而不是「等待连接」；下一轮回答了卡片（包括客户端工具卡片）后，上一次运行自动结束；继续的运行以原问题命名","en":"AI runs: a run waiting on a card reads \"waiting for you\" rather than \"waiting for a connection\"; once the next turn answers its cards (client tool cards too) it finishes, and the continuing run is named after the question"},
+      {"area":"panel","zh":"并行检查多台主机（task_fanout）不再每台都报「AI request is already in progress」","en":"Checking many hosts in parallel (task fan-out) no longer fails every host with \"AI request is already in progress\""},
+      {"area":"panel","zh":"巡检和告警分析报告：模型在 json 块后多写一句话时，摘要、评分和问题清单不再丢失、json 不再原样出现在正文；报告要求中文并从结论写起","en":"Inspection and alert analysis reports keep their summary, score and findings when the model writes a line after its json block; reports are asked to be in Chinese and open with the conclusion"},
+      {"area":"panel","zh":"告警复盘按用户所在时区描述告警列表里显示的那一次，不再差 8 小时写成上一次事件；报告筛选里可以选「复盘」","en":"Alert postmortems describe the occurrence the alert list shows, in the viewer's time zone, instead of eight hours off; postmortems can be chosen in the reports filter"},
+      {"area":"panel","zh":"新建或编辑 systemd 服务单元（含守护服务向导）不再总是报「请求参数无效」：会检查、加载并启动；保存失败时恢复原文件（或删除新文件），并给出能显示完整的原因","en":"Creating or editing a systemd unit (including the daemon service wizard) checks, loads and starts it instead of always failing with \"invalid request\"; a failed save puts the previous file back (or removes the new one) with a reason short enough to show"},
+      {"area":"panel","zh":"存储：系统盘上的分区（例如根分区旁边 1 MB 的 BIOS 引导分区）不再提供「格式化」，服务端也拒绝格式化，避免主机无法启动","en":"Storage: partitions on the system disk (such as the 1 MB BIOS boot partition next to the root filesystem) are no longer offered for formatting and the panel refuses to format them, so a host cannot be left unable to boot"},
+      {"area":"panel","zh":"设置页恢复管理员的「AI 服务」标签（轻量模型、按用途的用量、模型评测），/settings/ai 不再跳到 AI 助手","en":"Settings has an AI tab for administrators again (light model, usage by purpose, model evaluation); /settings/ai no longer jumps to the assistant"},
+      {"area":"panel","zh":"Ctrl+K 能搜到所有页面（容器、Compose、插件、存储、远程桌面、部署等标签页）和各个设置分区（如 AI 设置、模型评测）","en":"Ctrl+K finds every page (containers, Compose, plugins, storage, remote desktop, deployments and other tabs) and each settings section, such as AI settings and model evaluation"},
+      {"area":"panel","zh":"「AI 改动」列表里很长的命令按列宽截断，状态和「撤销」不用横向滚动就能看到","en":"Long commands in the AI changes list are cut to the column, so status and undo stay in view"},
+      {"area":"client","zh":"终端和文件管理「交给 Agent」、截图附加现在进入可见的 Agent 面板，不再进入后台标签里的 AI 助手页；Agent 面板「在页面中打开」显示面板正在进行的对话","en":"Hand to Agent from the terminal or file manager, and attached screenshots, go to the visible Agent panel instead of an AI page in a background tab; \"open as page\" shows the panel's conversation"},
+      {"area":"client","zh":"在主机列表、容器标签或任一主机选择器里切换主机后不再被后台标签里的服务/进程/端口页拉回原主机","en":"Switching host in the hosts list, the containers tab or any host selector is no longer pulled back by a services, processes or ports page in a background tab"},
+      {"area":"client","zh":"Agent 知道自己在客户端里：「从我这台电脑检查」用本机网络检查，「打开 web02 的终端和监控分屏」直接用 local_open 打开；面板怎么用的问题按手册回答并给出跳转按钮","en":"The Agent knows it runs in the client: \"check from my computer\" uses the local network check and \"open web02's terminal next to its monitoring\" opens them with local_open; how-to questions are answered from the manual with a button to the page"},
+      {"area":"client","zh":"Ctrl+K「检查客户端更新」会打开客户端设置，显示检查进度和「已是最新版本」","en":"Ctrl+K \"Check for client updates\" opens client settings, which shows the check's progress and when the client is up to date"}
+    ]
+  },
+  {
     "release": 380,
     "date": "2026-11-14",
     "items": [
