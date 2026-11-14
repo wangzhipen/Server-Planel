@@ -124,6 +124,26 @@ routes:
     path: /api/v8/settings/panel-migration
     response: V8PanelMigrationResult
     permission: admin
+  - name: desktop.diagnostics.upload
+    method: POST
+    path: /api/v8/desktop-diagnostics
+    response: V8DesktopDiagnosticsResult
+    permission: authenticated
+  - name: desktop.diagnostics.list
+    method: GET
+    path: /api/v8/desktop-diagnostics
+    response: V8DesktopDiagnosticsList
+    permission: admin
+  - name: desktop.diagnostics.file
+    method: GET
+    path: /api/v8/desktop-diagnostics/{diagnosticsId}/file
+    response: any
+    permission: admin
+  - name: desktop.diagnostics.delete
+    method: DELETE
+    path: /api/v8/desktop-diagnostics/{diagnosticsId}
+    response: V8Result
+    permission: admin
 schema:
   V8PanelMigrationStart:
     fields:
@@ -239,3 +259,13 @@ schema:
     fields:
       success: boolean
       entries: object[]
+  V8DesktopDiagnosticsResult:
+    fields:
+      success: boolean
+      diagnostics: object
+  V8DesktopDiagnosticsList:
+    fields:
+      success: boolean
+      diagnostics: object[]
+      retentionDays: integer
+      maxMB: integer

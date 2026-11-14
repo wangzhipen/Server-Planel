@@ -20,6 +20,7 @@ import { PanelUpdateCard } from "@/pages/panel-update";
 import { field, productVersion, text } from "@/pages/system/shared";
 import { PanelHTTPSCard } from "@/pages/system/panel-https";
 import { PanelBackupCard } from "@/pages/system/panel-backup";
+import { ClientDiagnosticsCard } from "@/pages/system/client-diagnostics";
 import { Field } from "@/components/ui/field";
 
 /* ---------------- System ---------------- */
@@ -81,6 +82,7 @@ export function SystemSection() {
       </Card>
       <PanelHTTPSCard />
       <PanelBackupCard />
+      <ClientDiagnosticsCard />
       <PanelMigrationCard />
       <PanelUpdateCard />
       <PanelReleaseCard />

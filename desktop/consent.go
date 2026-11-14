@@ -63,16 +63,17 @@ type Capability struct {
 }
 
 var capabilities = map[string]Capability{
-	"shell":   {ID: "shell", Remembered: true, Zh: "打开这台电脑的本机终端（可以运行任何命令）", En: "open a terminal on this computer (it can run any command)"},
-	"files":   {ID: "files", Remembered: true, Zh: "读取你授权给客户端的本机文件夹", En: "read the folders on this computer you gave the client"},
-	"launch":  {ID: "launch", Remembered: true, Zh: "在这台电脑上启动程序（远程桌面、本机编辑器）", En: "start programs on this computer (Remote Desktop, a local editor)"},
-	"lab":     {ID: "lab", Remembered: true, Zh: "管理本机虚拟机实验室（创建、删除虚拟机，在虚拟机里运行命令）", En: "manage this computer's VM lab (create and delete machines, run commands in them)"},
-	"forward": {ID: "forward", Zh: "在这台电脑上打开一个端口转发", En: "open a port forward on this computer"},
-	"address": {ID: "address", Zh: "改变客户端连接这个面板所用的地址", En: "change the address the client reaches this panel at"},
-	"proxy":   {ID: "proxy", Zh: "改变客户端连接面板所用的代理", En: "change the proxy the client reaches panels through"},
-	"lock":    {ID: "lock", Zh: "放宽客户端的锁定设置", En: "relax the client's lock settings"},
-	"import":  {ID: "import", Zh: "读取这台电脑上 SSH 配置、PuTTY 或 Xshell 会话里的主机名和端口（不读用户名、密钥和口令）", En: "read host names and ports from this computer's SSH config, PuTTY or Xshell sessions (no user names, keys or passwords)"},
-	"agent":   {ID: "agent", Zh: "让面板的 AI 在这台电脑上做一件事（不能运行任意命令）", En: "let the panel's AI do one thing on this computer (it cannot run arbitrary commands)"},
+	"shell":       {ID: "shell", Remembered: true, Zh: "打开这台电脑的本机终端（可以运行任何命令）", En: "open a terminal on this computer (it can run any command)"},
+	"files":       {ID: "files", Remembered: true, Zh: "读取你授权给客户端的本机文件夹", En: "read the folders on this computer you gave the client"},
+	"launch":      {ID: "launch", Remembered: true, Zh: "在这台电脑上启动程序（远程桌面、本机编辑器）", En: "start programs on this computer (Remote Desktop, a local editor)"},
+	"lab":         {ID: "lab", Remembered: true, Zh: "管理本机虚拟机实验室（创建、删除虚拟机，在虚拟机里运行命令）", En: "manage this computer's VM lab (create and delete machines, run commands in them)"},
+	"forward":     {ID: "forward", Zh: "在这台电脑上打开一个端口转发", En: "open a port forward on this computer"},
+	"address":     {ID: "address", Zh: "改变客户端连接这个面板所用的地址", En: "change the address the client reaches this panel at"},
+	"proxy":       {ID: "proxy", Zh: "改变客户端连接面板所用的代理", En: "change the proxy the client reaches panels through"},
+	"lock":        {ID: "lock", Zh: "放宽客户端的锁定设置", En: "relax the client's lock settings"},
+	"diagnostics": {ID: "diagnostics", Zh: "把这台电脑上客户端的诊断信息（已去掉地址、账号和密钥的日志和连接检查）上传到这个面板", En: "upload the client's diagnostics from this computer (logs and connection checks, without addresses, accounts or secrets) to this panel"},
+	"import":      {ID: "import", Zh: "读取这台电脑上 SSH 配置、PuTTY 或 Xshell 会话里的主机名和端口（不读用户名、密钥和口令）", En: "read host names and ports from this computer's SSH config, PuTTY or Xshell sessions (no user names, keys or passwords)"},
+	"agent":       {ID: "agent", Zh: "让面板的 AI 在这台电脑上做一件事（不能运行任意命令）", En: "let the panel's AI do one thing on this computer (it cannot run arbitrary commands)"},
 }
 
 // askConsent shows the native question; tests replace it.

@@ -82,6 +82,8 @@ type Gateway struct {
 	relays  map[string]*termRelay
 	// checking is the panel check under way, which every window asking meanwhile shares.
 	checking *panelCheck
+	// diagnostics gathers the client's redacted diagnostics for an upload to this panel (C10).
+	diagnostics func() (string, map[string]string)
 	// offline keeps the last answers of the main pages for when the panel is down (C7).
 	offline *offlineCache
 }
@@ -286,6 +288,13 @@ func (g *Gateway) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		} else {
 			g.serveLocalFile(writer, request)
 		}
+	case requestPath == "/__local/diagnostics":
+		// Asked every time: the logs leave this computer, for this panel only.
+		if g.diagnostics == nil || !g.allowed("diagnostics", "") {
+			http.Error(writer, "refused on this computer", http.StatusForbidden)
+			return
+		}
+		g.serveDiagnostics(writer)
 	case requestPath == "/__local/import":
 		// Asked every time: it reads other programs' settings on this computer.
 		if !g.allowed("import", request.URL.Query().Get("source")) {

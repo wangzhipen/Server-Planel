@@ -199,6 +199,26 @@ func (a *App) exportDiagnostics(w *Window) {
 		w.emit(map[string]any{"t": "diagnostics", "cancelled": true})
 		return
 	}
+	collect := a.diagnosticsCollector()
+	go func() {
+		summary, names := collect()
+		err := writeDiagnostics(dest, summary, names)
+		ui(func() {
+			if err != nil {
+				logf("diagnostics: %v", err)
+				reply(false)
+				return
+			}
+			a.lastDiagnostics = dest
+			reply(true)
+		})
+	}()
+}
+
+// diagnosticsCollector reads the client's state now (on the UI thread) and
+// returns what gathers the summary in the background: asking a panel that
+// doesn't answer takes seconds.
+func (a *App) diagnosticsCollector() func() (string, map[string]string) {
 	webview, _ := webviewloader.GetAvailableCoreWebView2BrowserVersionString("")
 	var lines strings.Builder
 	fmt.Fprintf(&lines, "Server Panel %s\nWindows %s, %s\nWebView2 %s\nCreated %s\n", Version, windowsVersion(), runtime.GOARCH, webview, time.Now().Format(time.RFC3339))
@@ -216,7 +236,7 @@ func (a *App) exportDiagnostics(w *Window) {
 		panels = append(panels, entry)
 	}
 	summary := lines.String()
-	go func() {
+	return func() (string, map[string]string) {
 		var out strings.Builder
 		out.WriteString(summary)
 		for _, panel := range panels {
@@ -230,17 +250,8 @@ func (a *App) exportDiagnostics(w *Window) {
 				}
 			}
 		}
-		err := writeDiagnostics(dest, out.String(), names)
-		ui(func() {
-			if err != nil {
-				logf("diagnostics: %v", err)
-				reply(false)
-				return
-			}
-			a.lastDiagnostics = dest
-			reply(true)
-		})
-	}()
+		return out.String(), names
+	}
 }
 
 // revealDiagnostics shows the file in Explorer: only the one this program just wrote.
@@ -248,4 +259,31 @@ func (a *App) revealDiagnostics() {
 	if a.lastDiagnostics != "" {
 		revealFile(a.lastDiagnostics)
 	}
+}
+
+// serveDiagnostics answers GET /__local/diagnostics with the same redacted
+// zip the export writes, for the page to upload to this panel.
+func (g *Gateway) serveDiagnostics(writer http.ResponseWriter) {
+	summary, names := g.diagnostics()
+	file, err := os.CreateTemp("", "sp-diagnostics-*.zip")
+	if err != nil {
+		http.Error(writer, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	path := file.Name()
+	file.Close()
+	defer os.Remove(path)
+	if err := writeDiagnostics(path, summary, names); err != nil {
+		http.Error(writer, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		http.Error(writer, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writer.Header().Set("Content-Type", "application/zip")
+	writer.Header().Set("Cache-Control", "no-store")
+	writer.Header().Set("X-Client-Version", Version)
+	_, _ = writer.Write(data)
 }

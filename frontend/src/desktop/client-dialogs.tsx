@@ -1,3 +1,4 @@
+import { DiagnosticsUploadButton, useDiagnosticsUpload } from "@/desktop/diagnostics-upload";
 import { ClientSyncRow } from "@/desktop/client-sync";
 import { useState } from "react";
 import { Plus } from "lucide-react";
@@ -177,17 +178,21 @@ export function helloProblem(result: string, tx: (zh: string, en: string) => str
 /** A file to hand to whoever helps with a problem. */
 function DiagnosticsRow() {
   const { tx } = useI18n();
+  const uploader = useDiagnosticsUpload();
   const [state, setState] = useState<"idle" | "busy" | "done" | "failed">("idle");
   useNativeEvent("diagnostics", (event) => setState(event.cancelled ? "idle" : event.ok ? "done" : "failed"));
   const hint = state === "busy" ? tx("正在检查各面板的连接并打包…", "Checking each panel's connection and packing…")
     : state === "done" ? tx("已保存。", "Saved.")
     : state === "failed" ? tx("保存失败，请换个位置再试。", "Could not save it; try another location.")
-    : tx("日志和连接检查结果，已去掉地址、账号和密钥，可以发给别人帮你排查。", "Logs and connection checks, without addresses, accounts or secrets, to send to whoever helps you.");
+    : uploader.note || tx("日志和连接检查结果，已去掉地址、账号和密钥，可以发给别人帮你排查。", "Logs and connection checks, without addresses, accounts or secrets, to send to whoever helps you.");
   return (
     <Row label={tx("诊断信息", "Diagnostics")} hint={hint}>
+      <div className="flex gap-2">
       {state === "done"
         ? <Button size="sm" variant="outline" onClick={() => desktopPost({ t: "revealDiagnostics" })}>{tx("在文件夹中显示", "Show in folder")}</Button>
         : <Button size="sm" variant="outline" disabled={state === "busy"} onClick={() => { setState("busy"); desktopPost({ t: "exportDiagnostics" }); }}>{tx("导出", "Export")}</Button>}
+      <DiagnosticsUploadButton upload={() => void uploader.upload()} busy={uploader.busy || state === "busy"} label={uploader.label} />
+      </div>
     </Row>
   );
 }

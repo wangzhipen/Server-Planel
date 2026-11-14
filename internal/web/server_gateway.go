@@ -344,6 +344,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 		accountHandler.SetClientSettingsSealer(s.services.Credentials.EncryptSecret, s.services.Credentials.DecryptSecret)
 	}
 	v8api.RegisterAccountRoutes(gateway.API(), accountHandler)
+	v8api.RegisterClientDiagnosticsRoutes(gateway.API(), &v8api.ClientDiagnosticsHandler{Store: s.services.ClientDiagnostics, Audit: s.services.Audit})
 	v8api.RegisterDiagnosticsRoutes(gateway.API(), v8api.NewDiagnosticsHandler(s.services.Database, s.services.DatabasePath))
 	v8api.RegisterNotificationRoutes(gateway.API(), v8api.NewNotificationHandler(s.services.Notifications, s.services.Audit))
 	v8api.RegisterSoftwareRoutes(gateway.API(), v8api.NewSoftwareHandler(s.services.Software))

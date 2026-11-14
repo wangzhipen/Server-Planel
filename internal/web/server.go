@@ -30,11 +30,12 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/agenttunnel"
 	"github.com/dapenginfo/server-panel-v4/internal/ai"
 	"github.com/dapenginfo/server-panel-v4/internal/aiauto"
+	"github.com/dapenginfo/server-panel-v4/internal/aieval"
 	"github.com/dapenginfo/server-panel-v4/internal/aiops"
 	"github.com/dapenginfo/server-panel-v4/internal/aireadiness"
 	"github.com/dapenginfo/server-panel-v4/internal/alerthub"
-	"github.com/dapenginfo/server-panel-v4/internal/api"
 	"github.com/dapenginfo/server-panel-v4/internal/alerts"
+	"github.com/dapenginfo/server-panel-v4/internal/api"
 	"github.com/dapenginfo/server-panel-v4/internal/apitoken"
 	"github.com/dapenginfo/server-panel-v4/internal/appcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
@@ -42,19 +43,20 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/backup"
 	"github.com/dapenginfo/server-panel-v4/internal/backupcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/batchexec"
-	"github.com/dapenginfo/server-panel-v4/internal/dockerops"
-	"github.com/dapenginfo/server-panel-v4/internal/fileops"
+	"github.com/dapenginfo/server-panel-v4/internal/clientdiag"
 	"github.com/dapenginfo/server-panel-v4/internal/credentials"
 	"github.com/dapenginfo/server-panel-v4/internal/cronlog"
-	"github.com/dapenginfo/server-panel-v4/internal/gitdeploy"
 	"github.com/dapenginfo/server-panel-v4/internal/dashboard"
 	databaseservice "github.com/dapenginfo/server-panel-v4/internal/database"
 	deploymentruntime "github.com/dapenginfo/server-panel-v4/internal/deployment"
 	"github.com/dapenginfo/server-panel-v4/internal/desktopaccounts"
 	"github.com/dapenginfo/server-panel-v4/internal/directfile"
 	dockerservice "github.com/dapenginfo/server-panel-v4/internal/docker"
+	"github.com/dapenginfo/server-panel-v4/internal/dockerops"
 	"github.com/dapenginfo/server-panel-v4/internal/dockerstats"
 	"github.com/dapenginfo/server-panel-v4/internal/feature"
+	"github.com/dapenginfo/server-panel-v4/internal/fileops"
+	"github.com/dapenginfo/server-panel-v4/internal/gitdeploy"
 	"github.com/dapenginfo/server-panel-v4/internal/healthcheck"
 	"github.com/dapenginfo/server-panel-v4/internal/hostconnection"
 	"github.com/dapenginfo/server-panel-v4/internal/hostexec"
@@ -67,7 +69,6 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/logcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/marketrun"
 	"github.com/dapenginfo/server-panel-v4/internal/mcp"
-	"github.com/dapenginfo/server-panel-v4/internal/aieval"
 	"github.com/dapenginfo/server-panel-v4/internal/mcpserver"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	"github.com/dapenginfo/server-panel-v4/internal/notification"
@@ -160,15 +161,17 @@ type Services struct {
 	AIAutomation    *aiauto.Service
 	MCPClient       *mcpserver.Client
 	// AIEvals runs model evaluations (plan A8).
-	AIEvals *aieval.Runner
-	MCPServer       *mcpserver.Server
-	Alerts          *alerts.Service
+	AIEvals   *aieval.Runner
+	MCPServer *mcpserver.Server
+	Alerts    *alerts.Service
 	// AlertHub is the one path every alert takes to the channels and the AI.
 	AlertHub *alerthub.Hub
 	// APITokens are personal bearer tokens for scripts and tools.
 	APITokens *apitoken.Service
 	// TermRec records web terminal sessions (output only).
 	TermRec *termrec.Store
+	// ClientDiagnostics keeps diagnostics uploaded by the Windows client (C10).
+	ClientDiagnostics *clientdiag.Store
 	// PanelMigration moves the panel to another server.
 	PanelMigration *panelmigrate.Service
 	// PanelLog holds the panel's recent log lines for the settings page.
@@ -321,7 +324,7 @@ func (a *appCenterDockerAdapter) GetDockerTask(ctx context.Context, actor hosts.
 
 type Server struct {
 	// panelHTTPS serves the HTTPS settings and checks the panel certificate.
-	panelHTTPS *api.PanelHTTPSHandler
+	panelHTTPS          *api.PanelHTTPSHandler
 	services            Services
 	mux                 *http.ServeMux
 	staticFS            fs.FS
