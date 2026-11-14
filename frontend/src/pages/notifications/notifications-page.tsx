@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PlainButton } from "@/components/ui/plain-button";
 import { loadNotificationFeed, requireSuccess } from "@/pages/notifications/feed";
+import { bilingualText } from "@/pages/task-format";
 
 export function NotificationsPage({
   onNavigate,
@@ -199,10 +200,10 @@ export function NotificationsPage({
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="block text-sm font-medium">
-                          {alert.title}
+                          {bilingualText(alert.title)}
                         </span>
                         <span className="block truncate text-xs text-muted-foreground">
-                          {alert.detail}
+                          {bilingualText(alert.detail)}
                         </span>
                       </span>
                       <Badge

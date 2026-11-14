@@ -4,6 +4,7 @@ import "@/i18n/pages/ai-fanout";
 import { Badge } from "@/components/ui/badge";
 import { useI18n } from "@/i18n";
 import { record } from "@/pages/ai/transcript";
+import { bilingualText } from "@/pages/task-format";
 
 export type FanoutRow = { hostId: string; status: string; summary?: string; error?: string; proposedChanges?: unknown[]; tokens?: number };
 
@@ -45,7 +46,7 @@ export function FanoutTable({ result, hostName }: { result: unknown; hostName: (
               <tr key={row.hostId} className="border-t border-border/40 align-top">
                 <td className="py-1 pr-2 whitespace-nowrap">{hostName(row.hostId) || row.hostId}</td>
                 <td className="py-1 pr-2 whitespace-nowrap"><Badge variant={statusVariant[row.status] || "secondary"}>{t(`aiFanout.statuses.${row.status}`)}</Badge></td>
-                <td className="py-1 break-words">{row.summary || row.error || "—"}{row.summary && row.error ? <span className="block text-muted-foreground">{row.error}</span> : null}</td>
+                <td className="py-1 break-words">{row.summary || (row.error ? bilingualText(row.error) : "—")}{row.summary && row.error ? <span className="block text-muted-foreground">{bilingualText(row.error)}</span> : null}</td>
               </tr>
             ))}
           </tbody>

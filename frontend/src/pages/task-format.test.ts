@@ -23,3 +23,20 @@ describe("taskTitle", () => {
     expect(taskDuration("0001-01-01T00:00:00Z", "2026-10-19T00:00:00Z")).toBe("");
   });
 });
+
+describe("bilingual names and English errors in data", () => {
+  it("keeps one language of a 中文 / English name inside a sentence", async () => {
+    const { embeddedBilingual } = await import("./task-format");
+    expect(embeddedBilingual("自动处置「重启失败的服务 / Restart failed services」（面板主机）")).toBe("自动处置「重启失败的服务」（面板主机）");
+    expect(embeddedBilingual("回滚：检查并重载 Nginx / Check and reload Nginx · web02")).toBe("回滚：检查并重载 Nginx · web02");
+    // Paths and commands with a slash are left alone.
+    expect(embeddedBilingual("删除 /tmp/a / 已完成")).toBe("删除 /tmp/a / 已完成");
+  });
+  it("reads known English errors in Chinese and leaves unknown text as is", async () => {
+    const { chineseErrorPhrases } = await import("@/errors/english-phrases");
+    expect(chineseErrorPhrases("所有节点都无法执行检测：web03: 无法在该节点执行：agent is offline")).toBe("所有节点都无法执行检测：web03: 无法在该节点执行：Agent 离线");
+    expect(chineseErrorPhrases("AI provider retry budget exhausted")).toBe("AI 服务多次出错，已停止重试");
+    expect(chineseErrorPhrases("host agent is offline")).toBe("主机 Agent 离线");
+    expect(chineseErrorPhrases("disk full")).toBe("disk full");
+  });
+});

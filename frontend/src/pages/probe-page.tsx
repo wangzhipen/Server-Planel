@@ -28,6 +28,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
+import { chineseErrorPhrases } from "@/errors/english-phrases";
 
 export { kindLabel, resultFacts, type ProbeResult, type ProbeSpec } from "./probe-parts";
 
@@ -482,7 +483,7 @@ export function ProbePage() {
                   <PlainButton type="button" className="min-w-[14rem] flex-1 text-left" onClick={() => setDetailId(check.id)}>
                     <p className="flex flex-wrap items-center gap-2 text-sm font-medium">{stateBadge(check, tx)}<span className="truncate">{check.name}</span>{check.line && <Badge variant="outline" title={tx("概览卡片上的三网线路，只记录不告警；删除后可在概览重新开启", "A carrier line on the overview cards: recorded, never alerted on. Turn it on again from the overview after deleting")}>{tx("三网", "Carrier line")}</Badge>}{muted && <span className="inline-flex items-center gap-1 text-xs font-normal text-muted-foreground" title={tx("告警静默至 {t}", "Muted until {t}", { t: formatTimestamp(check.mutedUntil) })}><BellOff className="h-3.5 w-3.5" />{tx("静默中", "Muted")}</span>}</p>
                     <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">{kindLabel(check.spec.kind, tx)} · {check.spec.target}{check.spec.port ? `:${check.spec.port}` : ""} · {tx("{n} 个节点", "{n} nodes", { n: check.nodes.length })} · {intervalLabel(check.interval, tx)}</p>
-                    {check.lastSummary && <p className={cn("mt-0.5 truncate text-xs", check.state === "down" ? "text-destructive" : "text-muted-foreground")} title={check.lastSummary}>{localize(check.lastSummary, englishServerMessage(check.lastSummary) || check.lastSummary)}{check.certNotice ? ` · ${check.certNotice}` : ""}{check.availNotice ? ` · ${check.availNotice}` : ""}</p>}
+                    {check.lastSummary && <p className={cn("mt-0.5 truncate text-xs", check.state === "down" ? "text-destructive" : "text-muted-foreground")} title={check.lastSummary}>{localize(chineseErrorPhrases(check.lastSummary), englishServerMessage(check.lastSummary) || check.lastSummary)}{check.certNotice ? ` · ${check.certNotice}` : ""}{check.availNotice ? ` · ${check.availNotice}` : ""}</p>}
                   </PlainButton>
                   <div className="w-52 max-w-full overflow-hidden" title={tx("最近 48 次：高度为响应时间，红色失败，灰色未执行", "Last 48 runs: height = response time, red = failed, grey = not run")}><RunBars recent={check.recent} /></div>
                   <div className="w-24 text-right text-xs tabular-nums"><p className="font-medium">{pct(check.availability24h)}</p><p className="text-muted-foreground">{fmtMs(check.avgMs24h)}</p>{check.budget && <p className={cn(budgetTone(check.budget.remaining))} title={tx("SLO {t}% 的错误预算剩余", "Error budget left under the {t}% SLO", { t: check.budget.target })}>{tx("预算 {n}%", "budget {n}%", { n: Math.round(check.budget.remaining) })}</p>}</div>

@@ -1,4 +1,5 @@
 import { englishServerMessage } from "@/errors/server-message-lookup";
+import { chineseErrorPhrases } from "@/errors/english-phrases";
 import { localize } from "@/i18n";
 
 const dockerVerbs: Record<string, [string, string]> = {
@@ -46,7 +47,20 @@ export function bilingualText(text: string) {
   const prefixed = /^(.+?) \/ ([A-Za-z ]+): (.*)$/.exec(value);
   if (prefixed) return localize(`${prefixed[1]}：${prefixed[3]}`, `${prefixed[2]}: ${prefixed[3]}`);
   const whole = /^(.+?) \/ ([\x20-\x7e]+)$/.exec(value);
-  return whole ? localize(whole[1], whole[2]) : value;
+  if (whole) return localize(whole[1], whole[2]);
+  const picked = embeddedBilingual(value);
+  return localize(chineseErrorPhrases(picked), picked);
+}
+
+// A "中文 / English" name inside a longer sentence, such as a built-in
+// runbook in "回滚：重启失败的服务 / Restart failed services · 面板主机":
+// the Chinese half starts with a Chinese character after a separator, the
+// English half is plain words up to the next separator.
+const embeddedPair = /([一-鿿][^·：:「」（）()/，。\n]*?) \/ ([A-Za-z][A-Za-z0-9 '-]*[A-Za-z0-9])/g;
+
+/** Keeps one language of every "中文 / English" pair in a sentence. */
+export function embeddedBilingual(text: string) {
+  return text.replace(embeddedPair, (_, zh: string, en: string) => localize(zh, en));
 }
 
 export const TASK_SOURCES = ["software", "docker", "backup", "deployment", "security", "transfer", "files", "operations", "batch", "database", "vmlab", "k8s", "runbook"];

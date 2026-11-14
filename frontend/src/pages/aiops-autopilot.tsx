@@ -19,6 +19,7 @@ import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
 import { EscalationLevels, type EscalationLevel } from "@/pages/alert-tuning";
+import { bilingualText } from "@/pages/task-format";
 
 type BriefItem = { kind: string; level: string; title: string; detail?: string; hostId?: string; eventId?: string };
 type Brief = { score: number; state: "calm" | "attention" | "trouble"; items: BriefItem[]; overnight: string[]; firing: number; generatedAt: string; ai?: { used: number; budget: number } };
@@ -114,7 +115,7 @@ export function BriefCard({ onNavigate }: { onNavigate: (path: string) => void }
             <li key={`${item.kind}-${index}`}>
               <PlainButton type="button" className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-muted/40" onClick={() => onNavigate(itemPath(item))}>
                 <span className={cn("h-2 w-2 shrink-0 rounded-full", levelDot[item.level] || levelDot.info)} aria-hidden />
-                <span className="min-w-0 flex-1"><span className="block truncate text-sm">{item.title}</span>{item.detail && <span className="block truncate text-xs text-muted-foreground">{item.detail}</span>}</span>
+                <span className="min-w-0 flex-1"><span className="block truncate text-sm">{bilingualText(item.title)}</span>{item.detail && <span className="block truncate text-xs text-muted-foreground">{bilingualText(item.detail)}</span>}</span>
                 <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
               </PlainButton>
             </li>
@@ -126,7 +127,7 @@ export function BriefCard({ onNavigate }: { onNavigate: (path: string) => void }
       {brief.overnight.length > 0 && (
         <div className="mt-3 space-y-1 text-xs text-muted-foreground">
           <p className="font-medium text-foreground/80">{tx("过去 24 小时面板替你做了什么", "What the panel did in the last 24 hours")}</p>
-          {brief.overnight.map((line, index) => <p key={index} className="flex gap-1.5"><Sparkles className="mt-0.5 h-3 w-3 shrink-0 text-primary" />{line}</p>)}
+          {brief.overnight.map((line, index) => <p key={index} className="flex gap-1.5"><Sparkles className="mt-0.5 h-3 w-3 shrink-0 text-primary" />{bilingualText(line)}</p>)}
         </div>
       )}
     </section>
