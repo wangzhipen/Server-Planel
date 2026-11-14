@@ -17,6 +17,7 @@ import { useNativeState } from "@/desktop/native";
 import { PlainButton } from "@/components/ui/plain-button";
 import { useSlidingIndicator } from "@/lib/use-sliding-indicator";
 import { preloadPage } from "@/app/shell/pages";
+import { useMoreBelow } from "@/lib/scroll-more";
 
 export const layoutKey = "server-panel-desktop-layout-v1";
 
@@ -131,13 +132,14 @@ export function ActivityRail({ activeRoute, username, role, wide, width, onToggl
   }, [primary.join(","), moreKeys.join(",")]);
   // One highlight per group slides to the page you open instead of jumping.
   const topGroup = useRef<HTMLDivElement | null>(null);
+  const moreBelow = useMoreBelow(topGroup, `${wide}:${moreKeys.length}`);
   const bottomGroup = useRef<HTMLDivElement | null>(null);
   const slide = `${activeRoute}:${wide}:${width}`;
   const topSlider = useSlidingIndicator(topGroup, ".dt-rail-item-active", slide);
   const bottomSlider = useSlidingIndicator(bottomGroup, ".dt-rail-item-active", slide);
   return (
     <nav className={cn("dt-rail", wide && "dt-rail-wide")} style={{ width }} aria-label={t("app.workspace")}>
-      <div ref={topGroup} className="dt-rail-group"><span className="dt-rail-slider" style={topSlider} aria-hidden="true" />{primary.map(item)}
+      <div ref={topGroup} className="dt-rail-group" data-more={moreBelow || undefined}><span className="dt-rail-slider" style={topSlider} aria-hidden="true" />{primary.map(item)}
         {wide
           ? <><p className="dt-rail-heading">{tx(more.title, more.en)}</p>{moreKeys.map(item)}</>
           : <PlainButton type="button" className={cn("dt-rail-item", moreActive && "dt-rail-item-active")} title={tx("更多", "More")} aria-label={tx("更多", "More")} aria-haspopup="menu" onClick={open("more")}><MoreHorizontal className="h-[18px] w-[18px]" /></PlainButton>}
