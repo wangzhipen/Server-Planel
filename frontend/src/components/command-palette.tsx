@@ -183,7 +183,7 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
       ...(native.panels.length > 1 ? [{ id: "client:overview", group: tx("客户端", "Client"), label: tx("所有面板", "All panels"), keywords: "panels overview", icon: <Layers />, path: "", run: () => window.dispatchEvent(new Event("server-panel:overview")) }] : []),
       { id: "client:new-window", group: tx("客户端", "Client"), label: tx("新建窗口", "New window"), keywords: "window new", icon: <AppWindow />, path: "", run: () => desktopPost({ t: "newWindow" }) },
       { id: "client:settings", group: tx("客户端", "Client"), label: tx("客户端设置", "Client settings"), keywords: "client settings", icon: <MonitorCog />, path: "", run: () => window.dispatchEvent(new Event("server-panel:client-settings")) },
-      { id: "client:update", group: tx("客户端", "Client"), label: tx("检查客户端更新", "Check for client updates"), keywords: "update version", icon: <Download />, path: "", run: () => desktopPost({ t: "checkUpdate" }) },
+      { id: "client:update", group: tx("客户端", "Client"), label: tx("检查客户端更新", "Check for client updates"), keywords: "update version", icon: <Download />, path: "", run: () => { desktopPost({ t: "checkUpdate" }); window.dispatchEvent(new Event("server-panel:client-settings")); } },
     ];
     const serviceItems: Item[] = !verb || !services ? [] : (hosts.data?.hosts || []).flatMap((host) => (services[host.id] || [])
       .filter((service) => verb === "restart" ? service.canRestart : verb === "start" ? service.canStart : service.canStop)
