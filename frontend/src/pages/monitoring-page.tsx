@@ -16,6 +16,7 @@ import { formatPercent, formatRate, formatTimestamp } from "@/lib/formatters";
 import { PageHeader } from "@/components/page-header";
 import { arrayValue, ErrorCard, HostPicker, type HostReadyProps, type JsonRecord, monitorStateText, record, requireSuccess, stringValue, useV8Hosts } from "@/pages/host-workspace/shared";
 import { ReadinessNotice } from "@/pages/host-workspace/adapters";
+import { connectionLabel, readinessLabel } from "@/pages/monitoring-status";
 
 export function MonitoringPage({
   hostId: preferredHostId,
@@ -140,8 +141,8 @@ function GlobalMonitoringPage() {
       id="fleet-monitoring"
       columns={[
         { key: "name", header: tx("主机", "Host"), required: true, value: (host: JsonRecord) => stringValue(host.name || host.hostId), cell: (host: JsonRecord) => <span className="block max-w-[220px] truncate font-medium">{stringValue(host.name || host.hostId)}</span> },
-        { key: "status", header: tx("连接", "Connection"), width: 110, value: (host: JsonRecord) => stringValue(host.status), cell: (host: JsonRecord) => stringValue(host.status) },
-        { key: "readiness", header: tx("监控状态", "Monitoring"), width: 120, value: (host: JsonRecord) => String(host.readiness || ""), cell: (host: JsonRecord) => { const readiness = String(host.readiness || ""); return <Badge variant={readiness.toUpperCase() === "READY" ? "success" : readiness.toUpperCase() === "DEGRADED" ? "danger" : "warning"}>{readiness || none}</Badge>; } },
+        { key: "status", header: tx("连接", "Connection"), width: 110, value: (host: JsonRecord) => stringValue(host.status), cell: (host: JsonRecord) => { const status = stringValue(host.status); return <span title={status.toLowerCase() === "stale" ? t("monitoringStatus.staleHint") : undefined}>{connectionLabel(status, t)}</span>; } },
+        { key: "readiness", header: tx("监控状态", "Monitoring"), width: 120, value: (host: JsonRecord) => String(host.readiness || ""), cell: (host: JsonRecord) => { const readiness = String(host.readiness || ""); return <Badge variant={readiness.toUpperCase() === "READY" ? "success" : readiness.toUpperCase() === "DEGRADED" ? "danger" : "warning"}>{readinessLabel(readiness, t)}</Badge>; } },
         { key: "cpu", header: "CPU", width: 140, value: (host: JsonRecord) => metricValue(host, "cpu"), cell: (host: JsonRecord) => meter(record(record(host.metrics).cpu).value) },
         { key: "memory", header: tx("内存", "Memory"), width: 140, value: (host: JsonRecord) => metricValue(host, "memory"), cell: (host: JsonRecord) => meter(record(record(host.metrics).memory).value) },
         { key: "disk", header: tx("磁盘", "Disk"), width: 140, value: (host: JsonRecord) => metricValue(host, "disk"), cell: (host: JsonRecord) => meter(record(record(host.metrics).disk).value) },
