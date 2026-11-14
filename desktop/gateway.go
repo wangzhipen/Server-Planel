@@ -82,6 +82,8 @@ type Gateway struct {
 	relays  map[string]*termRelay
 	// checking is the panel check under way, which every window asking meanwhile shares.
 	checking *panelCheck
+	// offline keeps the last answers of the main pages for when the panel is down (C7).
+	offline *offlineCache
 }
 
 // startGateway listens on the preferred port, or on the first free one this
@@ -92,6 +94,7 @@ func startGateway(panel *Panel, preferred int) (*Gateway, error) {
 	if panel != nil {
 		g.panel, g.hasPanel = *panel, true
 		seed = panel.ID
+		g.offline = newOfflineCache(filepath.Join(dataDir(), "offline", panel.ID+".bin"))
 		if err := g.setRoute(panel.URL, panel.CertPin); err != nil {
 			return nil, err
 		}
@@ -148,6 +151,9 @@ func listenLoopback(preferred int, seed string) (net.Listener, error) {
 
 func (g *Gateway) close() {
 	g.closeRelays()
+	if g.offline != nil {
+		g.offline.flush()
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	_ = g.server.Shutdown(ctx)
@@ -389,6 +395,7 @@ func (g *Gateway) addPanelCookies(out *http.Request) {
 
 func (g *Gateway) modifyResponse(response *http.Response) error {
 	g.absorbCookies(response)
+	g.keepForOffline(response)
 	header := response.Header
 	// These describe the panel's address, and would bind or break the loopback one.
 	header.Del("Strict-Transport-Security")
@@ -435,8 +442,12 @@ func (g *Gateway) absorbCookies(response *http.Response) {
 		}
 		g.cookies[cookie.Name] = stored
 	}
+	signedOut := len(g.cookies) == 0
 	g.mu.Unlock()
 	g.saveSession()
+	if signedOut && g.offline != nil {
+		g.offline.forget()
+	}
 }
 
 func (g *Gateway) hasSession() bool {
@@ -458,6 +469,9 @@ func (g *Gateway) proxyError(writer http.ResponseWriter, request *http.Request, 
 	code := "unreachable"
 	if isCertError(err) {
 		code = "certificate"
+	}
+	if g.serveOffline(writer, request, code) {
+		return
 	}
 	writer.Header().Set("Content-Type", "application/json")
 	writer.Header().Set("Cache-Control", "no-store")
@@ -735,6 +749,9 @@ func (g *Gateway) forgetSession() {
 	g.cookies = map[string]sessionCookie{}
 	g.mu.Unlock()
 	_ = os.Remove(g.sessionPath())
+	if g.offline != nil {
+		g.offline.forget()
+	}
 }
 
 const cryptProtectUIForbidden = 1

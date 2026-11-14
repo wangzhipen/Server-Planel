@@ -1,6 +1,9 @@
 // The Windows client's main layout: rail, tabs, split view and pages.
 import { CONNECTION_BACK_EVENT } from "@/lib/network";
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { clearOfflineAnswers, offlineDataSince, subscribeOfflineAnswers } from "@/lib/offline-data";
+import { invalidateAsyncCache } from "@/hooks/use-async";
+import "@/i18n/pages/offline-data";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
 import { useToast } from "@/components/ui/toast";
 import { ExternalLink, PanelTopClose, Pin, PinOff, ArrowDownUp, ArrowLeft, ArrowRight, Bell, Download, ListTodo, PanelLeftOpen, RefreshCw, Search, Sparkles, WifiOff, X } from "lucide-react";
 import { aiContextFromPath, appRelativePath, type RouteKey } from "@/app/routes";
@@ -303,9 +306,14 @@ export function MainLayout({
     return () => window.removeEventListener("online", onOnline);
   }, []);
   const wasOffline = useRef(false);
+  const offlineSince = useSyncExternalStore(subscribeOfflineAnswers, offlineDataSince);
   useEffect(() => {
     if (!health.known) return;
-    if (health.online && wasOffline.current) window.dispatchEvent(new Event(CONNECTION_BACK_EVENT));
+    if (health.online && wasOffline.current) {
+      window.dispatchEvent(new Event(CONNECTION_BACK_EVENT));
+      // Pages showing the offline copy read again (C7).
+      if (clearOfflineAnswers()) invalidateAsyncCache();
+    }
     wasOffline.current = !health.online;
   }, [health.known, health.online]);
   useNativeEvent("fullscreen", (event) => setFullscreen(Boolean(event.on)));
@@ -461,7 +469,9 @@ export function MainLayout({
               <WifiOff className="h-4 w-4 shrink-0" />
               <span className="min-w-0 flex-1 truncate">{health.code === "certificate"
                 ? tx("面板的证书变了，已拒绝连接。如果证书是你换的，核对后可以继续使用。", "The panel's certificate changed, so the connection is refused. If you replaced it, check it and carry on.")
-                : health.lastOnline
+                : offlineSince
+                  ? t("offlineData.since", { time: new Date(offlineSince).toLocaleString() })
+                  : health.lastOnline
                   ? tx("面板暂时连不上。页面显示的是 {time} 时的数据，恢复后继续更新。", "The panel cannot be reached right now. Pages show what they had at {time} and carry on when it is back.", { time: new Date(health.lastOnline).toLocaleTimeString() })
                   : native.lastKnown
                     ? tx("面板暂时连不上。上次连上是 {time}，恢复后继续。", "The panel cannot be reached right now. It was last reached at {time}; this carries on when it is back.", { time: new Date(native.lastKnown.at * 1000).toLocaleString() })

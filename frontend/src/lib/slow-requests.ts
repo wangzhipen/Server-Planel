@@ -1,4 +1,5 @@
 import { localize } from "@/i18n";
+import { noteOfflineAnswer } from "@/lib/offline-data";
 
 // Tracks panel API requests in flight so a slow one (usually a command
 // travelling through a host's Agent) can be shown after a moment instead of
@@ -123,6 +124,7 @@ export function installSlowRequestTracking() {
     return original(input, { ...init, signal: controller.signal }).then(
       (response) => {
         done();
+        noteOfflineAnswer(response.headers);
         if (!isRead(method) && gatewayUnreachable(response)) noteUnsent(method, path);
         return response;
       },
