@@ -10,7 +10,7 @@ import { type Entry, type Frame, type PendingFileRequest, type UploadItem, autoC
 import type { useFileManagerState } from "@/pages/file-manager/use-file-manager-state";
 
 export function useFileSession(ctx: ReturnType<typeof useFileManagerState>) {
-  const { busy, connecting, dirty, downloadRef, editor, editorRef, host, listGeneration, message, operationRef, path, pendingRef, queueRef, ready, retryRef, routeScope, setBusy, setConnecting, setCreation, setDeleteResults, setDirSizes, setDownloadProgress, setEditor, setEntries, setError, setFileCapabilities, setLeaveAction, setListing, setOverwriteAction, setPath, setPathDraft, setPendingDelete, setPendingRename, setRoots, setSearch, setSelected, setSocket, setUploads, socketGenerationRef, socketRef, t, uploadFilesRef } = ctx;
+  const { busy, connecting, dirty, downloadRef, editor, editorRef, host, listGeneration, message, operationRef, path, pendingRef, queueRef, ready, retryRef, routeScope, setBusy, setConnecting, setCreation, setDeleteResults, setDirSizes, setDownloadProgress, setEditor, setEntries, setError, setFileCapabilities, setLeaveAction, setListing, setOverwriteAction, setPath, setPathDraft, setPendingDelete, setPendingRename, setRoots, setSearch, setSearchDraft, setSelected, setSocket, setUploads, socketGenerationRef, socketRef, t, uploadFilesRef } = ctx;
   function recordError(value: unknown) {
     if (value instanceof Error && value.name === "AbortError") return;
     setError(errorMessage(value, t));
@@ -114,7 +114,7 @@ export function useFileSession(ctx: ReturnType<typeof useFileManagerState>) {
       const frame = await requestFile({ action: "list", path: nextPath });
       if (generation !== socketGenerationRef.current || version !== listGeneration.current) return;
       if (!Array.isArray(frame.payload)) throw new Error(t("core.serverResponse"));
-      setPath(nextPath); setEntries(frame.payload as Entry[]); setSearch(null); setPathDraft(null); if (clearError) setError("");
+      setPath(nextPath); setEntries(frame.payload as Entry[]); setSearch(null); setSearchDraft(""); setPathDraft(null); if (clearError) setError("");
     } catch (value) { if (generation === socketGenerationRef.current) recordError(value); }
     finally { if (generation === socketGenerationRef.current && version === listGeneration.current) setListing(false); }
   }
