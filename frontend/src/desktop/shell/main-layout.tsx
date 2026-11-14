@@ -47,6 +47,7 @@ import { ShellExtras } from "@/desktop/shell-extras";
 import { installColumnResize } from "@/desktop/table-columns";
 import { PlainButton } from "@/components/ui/plain-button";
 import { ActivityRail, clampRail, layoutKey, PanelSwitcher, RAIL_NARROW, readLayout, useGatewayHealth } from "@/desktop/shell/rail";
+import { useAlertCenterFiring } from "@/components/alert-center-count";
 
 const ProductTasksPage = lazy(() => import("@/pages/control-pages").then((module) => ({ default: module.ProductTasksPage })));
 
@@ -404,7 +405,8 @@ export function MainLayout({
   const showTree = hostScoped && !native.detached;
 
   const onlineCount = Object.values(hostStatuses).filter((status) => status === "online").length;
-  const alertCount = firingAlerts?.length || 0;
+  // The alert center's own count, so the status bar and the alert center agree.
+  const alertCount = useAlertCenterFiring() ?? firingAlerts?.length ?? 0;
   const pageTitle = activeHost && hostScoped ? activeHost.name || activeHost.address : activeTab?.title || title;
   const pageDetail = activeHost && hostScoped
     ? `${activeHost.address} · ${activeHostStatus === "unavailable" ? tx("连接状态获取失败", "Connection status unavailable") : connectionLabel(activeHostStatus, t)} · ${activeHost.connectionMode === "direct" ? tx("SSH 直连", "Direct SSH") : "Agent"}`

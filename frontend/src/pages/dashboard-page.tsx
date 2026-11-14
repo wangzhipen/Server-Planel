@@ -23,6 +23,7 @@ import { statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
+import { useAlertCenterFiring } from "@/components/alert-center-count";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -122,6 +123,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
   const dashboard = record(operations.data?.dashboard);
   const hostCounts = record(dashboard.hosts);
   const risks = useMemo(() => operations.data?.risks || [], [operations.data]);
+  const firing = useAlertCenterFiring();
   const hostItems = (record(record(overview.data).overview).hosts as { items?: HostItem[] } | undefined)?.items || [];
   const sortedHosts = [...hostItems].sort((a, b) => (a.status === "online" ? 0 : 1) - (b.status === "online" ? 0 : 1) || Number(isPanelHost(b)) - Number(isPanelHost(a)));
   const onlineHosts = hostItems.filter((item) => item.status === "online");
@@ -207,7 +209,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
             {localize("{online} 台在线", "{online} online", { online })}
             {offline > 0 && <> · <span className="text-destructive">{localize("{count} 台离线", "{count} offline", { count: offline })}</span></>}
             {" · "}
-            {risks.length ? <span className="text-warning">{localize("{count} 条告警", "{count} alerts", { count: risks.length })}</span> : attention?.count ? <span className="text-warning">{localize("{count} 项需要关注", "{count} items need attention", { count: attention.count })}</span> : localize("一切正常", "All clear")}
+            {firing ? <span className="text-warning">{localize("{count} 条告警", "{count} alerts", { count: firing })}</span> : risks.length ? <span className="text-warning">{localize("{count} 项风险", "{count} risks", { count: risks.length })}</span> : attention?.count ? <span className="text-warning">{localize("{count} 项需要关注", "{count} items need attention", { count: attention.count })}</span> : localize("一切正常", "All clear")}
             </>}
           </p>
         </div>

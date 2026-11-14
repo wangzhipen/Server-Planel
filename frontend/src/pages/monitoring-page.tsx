@@ -17,6 +17,7 @@ import { PageHeader } from "@/components/page-header";
 import { arrayValue, ErrorCard, HostPicker, type HostReadyProps, type JsonRecord, monitorStateText, record, requireSuccess, stringValue, useV8Hosts } from "@/pages/host-workspace/shared";
 import { ReadinessNotice } from "@/pages/host-workspace/adapters";
 import { connectionLabel, readinessLabel } from "@/pages/monitoring-status";
+import { useFiringAlerts } from "@/components/preference-effects";
 
 export function MonitoringPage({
   hostId: preferredHostId,
@@ -108,6 +109,7 @@ function GlobalMonitoringPage() {
   const prometheus = record(body.prometheus);
   const metrics = record(body.metrics);
   const none = tx("暂无", "N/A");
+  const monitorFiring = useFiringAlerts();
   const average = (key: string) => {
     const metric = record(metrics[key]);
     return metric.available === false ? none : formatPercent(metric.value, 1);
@@ -116,7 +118,9 @@ function GlobalMonitoringPage() {
     [tx("主机", "Hosts"), stringValue(hostState.total)],
     [tx("在线", "Online"), stringValue(hostState.online)],
     [tx("离线 / 降级", "Offline / degraded"), stringValue(hostState.offline)],
-    [tx("当前告警", "Active alerts"), stringValue(record(body.alerts).firing ?? record(body.alerts).active ?? 0)],
+    // The server's summary leaves its alert counts empty; count the
+    // monitoring alerts that are firing, as the host tree does.
+    [tx("监控告警", "Monitoring alerts"), stringValue(monitorFiring?.length ?? 0)],
     [tx("平均 CPU", "Avg CPU"), average("cpu")],
     [tx("平均内存", "Avg memory"), average("memory")],
     [tx("平均磁盘", "Avg disk"), average("disk")],
