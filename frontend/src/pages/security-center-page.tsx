@@ -28,6 +28,7 @@ import { ReportPanel } from "@/pages/security-report";
 import { FixCenter } from "@/pages/security-fixes";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { NavTab, NavTabs } from "@/components/ui/nav-tabs";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
@@ -107,7 +108,7 @@ function useHostNames() {
 }
 
 export function SecurityCenterPage() {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const [tab, setTab] = useState<"fixes" | "fleet" | "events" | "keys" | "cis" | "report" | "policies" | "components" | "whitelist" | "settings">("fixes");
   const [drawerEvent, setDrawerEvent] = useState<SecurityEvent | null>(null);
   const labels = useLabels();
@@ -137,13 +138,13 @@ export function SecurityCenterPage() {
       </div>
       <IsolatedHostsBanner refreshKey={refreshKey} onOpenHost={(id) => { setTab("fleet"); setOpenHost(id); }} />
       <OverviewCards overview={overview.data} loading={overview.loading} error={overview.error} hostLabel={hostLabel} onOpenHost={(id) => { setTab("fleet"); setOpenHost(id); }} />
-      <div className="-mx-1 flex gap-1 overflow-x-auto border-b px-1 [scrollbar-width:none]" role="tablist">
+      <NavTabs label={t("nav.security.label")} className="-mx-1 gap-1 border-b px-1">
         {([["fixes", tx("待修复", "To fix")], ["fleet", tx("主机安全", "Hosts")], ["events", tx("安全事件", "Events")], ["keys", tx("SSH 公钥", "SSH keys")], ["cis", tx("合规基线", "CIS baseline")], ["report", tx("安全报告", "Reports")], ["policies", tx("策略管理", "Policies")], ["components", tx("组件管理", "Components")], ["whitelist", tx("白名单", "Whitelist")], ["settings", tx("防护设置", "Settings")]] as const).map(([key, label]) => (
-          <PlainButton key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => { setTab(key); setOpenHost(""); }} className={cn("-mb-px shrink-0 whitespace-nowrap border-b-2 px-3 py-2 text-sm sm:px-4", tab === key ? "border-primary font-semibold text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>
+          <NavTab key={key} active={tab === key} onClick={() => { setTab(key); setOpenHost(""); }} className="h-auto px-3 py-2 text-sm sm:px-4">
             {label}{key === "fixes" && overview.data?.open ? <span className="ml-1.5 rounded-full bg-destructive/15 px-1.5 text-micro font-semibold tabular-nums text-destructive">{overview.data.open}</span> : null}
-          </PlainButton>
+          </NavTab>
         ))}
-      </div>
+      </NavTabs>
       <EventDrawer key={drawerEvent?.id || "closed"} event={drawerEvent} hostLabel={hostLabel} onClose={() => setDrawerEvent(null)} onChanged={(next) => { setDrawerEvent(next); refresh(); }} onOpenHost={(id) => { setDrawerEvent(null); setTab("fleet"); setOpenHost(id); }} />
       {tab === "fixes" ? <FixCenter hostLabel={hostLabel} knownHosts={hostNames.size ? hostNames : undefined} refreshKey={refreshKey} onChanged={refresh} onOpenEvent={setDrawerEvent} onOpenPolicies={() => setTab("policies")} />
         : tab === "fleet" ? (openHost ? <SecurityHostPanel hostIds={[...hostNames.keys()]} hostLabel={hostLabel} initialHost={openHost} onBack={() => setOpenHost("")} onChanged={refresh} /> : <FleetPanel postures={overview.data?.postures || []} onOpenHost={setOpenHost} onChanged={refresh} />)
