@@ -48,8 +48,19 @@ export function bilingualText(text: string) {
   if (prefixed) return localize(`${prefixed[1]}：${prefixed[3]}`, `${prefixed[2]}: ${prefixed[3]}`);
   const whole = /^(.+?) \/ ([\x20-\x7e]+)$/.exec(value);
   if (whole) return localize(whole[1], whole[2]);
-  const picked = embeddedBilingual(value);
+  const picked = embeddedBilingual(mixedPhrases(value));
   return localize(chineseErrorPhrases(picked), picked);
+}
+
+// Runbook step errors carry both languages side by side with no separator
+// ("检查未通过 check failed: 退出码 exit code 1").
+const mixed: Array<[RegExp, string, string]> = [
+  [/检查未通过 check failed/g, "检查未通过", "check failed"],
+  [/退出码 exit code/g, "退出码", "exit code"],
+];
+
+function mixedPhrases(text: string) {
+  return mixed.reduce((value, [pattern, zh, en]) => value.replace(pattern, localize(zh, en)), text);
 }
 
 // A "中文 / English" name inside a longer sentence, such as a built-in
