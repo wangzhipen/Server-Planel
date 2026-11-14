@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -164,4 +165,23 @@ func switchExecutable(current, staged string) error {
 		return err
 	}
 	return nil
+}
+
+// DefaultUpdateSource is set by a build for distribution (an HTTPS address
+// serving /desktop/update.json, the changelog and the files); empty means
+// updates come from the panel the client is connected to (plan C2). The
+// files are verified with the update key either way.
+var DefaultUpdateSource = ""
+
+// updateOrigin is where to read updates: the configured source, then the
+// build's default, then the panel. A source must be an HTTPS address; the
+// panel's certificate pin does not apply to it.
+func updateOrigin(panelOrigin, panelPin, configured string) (string, string) {
+	for _, source := range []string{configured, DefaultUpdateSource} {
+		source = strings.TrimRight(strings.TrimSpace(source), "/")
+		if parsed, err := url.Parse(source); err == nil && parsed.Scheme == "https" && parsed.Host != "" && parsed.RawQuery == "" {
+			return source, ""
+		}
+	}
+	return panelOrigin, panelPin
 }

@@ -1,0 +1,8 @@
+# Draft winget manifest (plan C2): not submitted. Fill InstallerUrl and
+# InstallerSha256 once the update source and the purchased code-signing
+# certificate are settled; see packaging/README.md.
+PackageIdentifier: ServerPanel.ServerPanel
+PackageVersion: 1.0.0
+DefaultLocale: en-US
+ManifestType: version
+ManifestVersion: 1.6.0

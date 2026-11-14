@@ -109,34 +109,38 @@ type Placement struct {
 // Config is the client's settings on disk. It never holds a credential: the
 // login is kept apart, sealed to this Windows account (see Gateway).
 type Config struct {
-	Panels        []Panel          `json:"panels"`
-	Current       string           `json:"current"`
-	HomePort      int              `json:"homePort,omitempty"`
-	SaveDir       string           `json:"saveDir,omitempty"`
-	CloseAction   string           `json:"closeAction"` // ask, tray or quit
-	Autostart     bool             `json:"autostart"`
-	Notify        bool             `json:"notify"`
-	Hotkey        bool             `json:"hotkey"`
-	HotkeyShow    string           `json:"hotkeyShow,omitempty"`
-	HotkeyPalette string           `json:"hotkeyPalette,omitempty"`
-	HotkeyDrop    string           `json:"hotkeyDrop,omitempty"`
-	HotkeyAI      string           `json:"hotkeyAI,omitempty"`
-	UpdateChannel string           `json:"updateChannel,omitempty"` // empty is stable, or beta
-	Proxy         string           `json:"proxy,omitempty"`         // empty is direct, "system", or a proxy URL
-	SkipVersion   string           `json:"skipVersion,omitempty"`   // gone back from, so not taken again
-	RolledBack    string           `json:"rolledBack,omitempty"`    // not yet told to the user
-	PrevVersion   string           `json:"prevVersion,omitempty"`
-	Zoom          float64          `json:"zoom"`
-	Lang          string           `json:"lang"`
-	Theme         Theme            `json:"theme"`
-	Window        *Placement       `json:"window,omitempty"`
-	Detached      []DetachedWindow `json:"detached,omitempty"`
-	MutedUntil    int64            `json:"mutedUntil,omitempty"` // notifications paused until then (unix seconds)
-	Snoozed       map[string]int64 `json:"snoozed,omitempty"`    // one notification's key, quiet until then
-	Recent        []RecentPage     `json:"recent,omitempty"`     // for the taskbar's jump list
-	Lock          LockSettings     `json:"lock"`
-	MiniHosts     []string         `json:"miniHosts,omitempty"`  // the hosts the mini monitor shows; empty is all
-	LocalRoots    []LocalRoot      `json:"localRoots,omitempty"` // folders the file manager's local pane may open
+	Panels        []Panel `json:"panels"`
+	Current       string  `json:"current"`
+	HomePort      int     `json:"homePort,omitempty"`
+	SaveDir       string  `json:"saveDir,omitempty"`
+	CloseAction   string  `json:"closeAction"` // ask, tray or quit
+	Autostart     bool    `json:"autostart"`
+	Notify        bool    `json:"notify"`
+	Hotkey        bool    `json:"hotkey"`
+	HotkeyShow    string  `json:"hotkeyShow,omitempty"`
+	HotkeyPalette string  `json:"hotkeyPalette,omitempty"`
+	HotkeyDrop    string  `json:"hotkeyDrop,omitempty"`
+	HotkeyAI      string  `json:"hotkeyAI,omitempty"`
+	UpdateChannel string  `json:"updateChannel,omitempty"` // empty is stable, or beta
+	// UpdateSource is where updates come from instead of the panel (an HTTPS
+	// address serving /desktop/update.json and the files); empty uses the
+	// build's DefaultUpdateSource, then the panel (plan C2).
+	UpdateSource string           `json:"updateSource,omitempty"`
+	Proxy        string           `json:"proxy,omitempty"`       // empty is direct, "system", or a proxy URL
+	SkipVersion  string           `json:"skipVersion,omitempty"` // gone back from, so not taken again
+	RolledBack   string           `json:"rolledBack,omitempty"`  // not yet told to the user
+	PrevVersion  string           `json:"prevVersion,omitempty"`
+	Zoom         float64          `json:"zoom"`
+	Lang         string           `json:"lang"`
+	Theme        Theme            `json:"theme"`
+	Window       *Placement       `json:"window,omitempty"`
+	Detached     []DetachedWindow `json:"detached,omitempty"`
+	MutedUntil   int64            `json:"mutedUntil,omitempty"` // notifications paused until then (unix seconds)
+	Snoozed      map[string]int64 `json:"snoozed,omitempty"`    // one notification's key, quiet until then
+	Recent       []RecentPage     `json:"recent,omitempty"`     // for the taskbar's jump list
+	Lock         LockSettings     `json:"lock"`
+	MiniHosts    []string         `json:"miniHosts,omitempty"`  // the hosts the mini monitor shows; empty is all
+	LocalRoots   []LocalRoot      `json:"localRoots,omitempty"` // folders the file manager's local pane may open
 	// Downloads at once, and their shared speed limit in KB/s (0 is none).
 	DownloadConcurrency int `json:"downloadConcurrency,omitempty"`
 	DownloadRateKB      int `json:"downloadRateKB,omitempty"`

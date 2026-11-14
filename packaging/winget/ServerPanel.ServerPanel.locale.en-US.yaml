@@ -1,0 +1,15 @@
+# Draft locale manifest.
+PackageIdentifier: ServerPanel.ServerPanel
+PackageVersion: 1.0.0
+PackageLocale: en-US
+Publisher: Server Panel
+PackageName: Server Panel
+License: Proprietary
+ShortDescription: Windows client for a Server Panel: terminals, files, remote desktops, monitoring and a local VM lab for your own servers.
+Tags:
+  - server
+  - ssh
+  - monitoring
+  - devops
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

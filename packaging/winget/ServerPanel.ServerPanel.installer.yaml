@@ -1,0 +1,25 @@
+# Draft: the client is its own installer (per user, no administrator rights).
+PackageIdentifier: ServerPanel.ServerPanel
+PackageVersion: 1.0.0
+Platform:
+  - Windows.Desktop
+MinimumOSVersion: 10.0.17763.0
+InstallerType: exe
+Scope: user
+InstallModes:
+  - interactive
+  - silent
+InstallerSwitches:
+  Silent: --install --quiet
+  SilentWithProgress: --install --quiet
+  Interactive: --install
+UpgradeBehavior: install
+Dependencies:
+  PackageDependencies:
+    - PackageIdentifier: Microsoft.EdgeWebView2Runtime
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://UPDATE-SOURCE-TO-BE-PROVIDED/desktop/ServerPanel.exe
+    InstallerSha256: 0000000000000000000000000000000000000000000000000000000000000000
+ManifestType: installer
+ManifestVersion: 1.6.0

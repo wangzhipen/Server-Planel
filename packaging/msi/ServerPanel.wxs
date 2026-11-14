@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Optional MSI (plan C2), a draft for WiX Toolset v4+: `wix build ServerPanel.wxs -arch x64`.
+  Not built in CI: WiX is not installed on the build machine, and the client
+  is its own installer. The MSI only carries ServerPanel.exe and hands over to
+  it, so there is one install path either way:
+    install:   ServerPanel.exe --install --quiet
+    uninstall: ServerPanel.exe --uninstall --quiet (keeps settings and VMs)
+  Sign the MSI with the same certificate as the exe once it is purchased.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Server Panel" Manufacturer="Server Panel" Version="1.0.0.0"
+           UpgradeCode="6B2F5E0C-6A0B-4F5E-9C55-3C2B0C1D7A10" Scope="perUser" Compressed="yes">
+    <MajorUpgrade DowngradeErrorMessage="A newer Server Panel is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="StagingFolder" Name="ServerPanelSetup">
+        <Component Id="Client" Guid="9E1E0B54-2C1D-4E0F-8F43-5C6B7A8D9E01">
+          <File Id="ClientExe" Source="..\..\build\desktop\ServerPanel.exe" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+    <Feature Id="Main">
+      <ComponentRef Id="Client" />
+    </Feature>
+    <CustomAction Id="RunClientInstall" FileRef="ClientExe" ExeCommand="--install --quiet" Execute="deferred" Impersonate="yes" Return="check" />
+    <CustomAction Id="RunClientUninstall" FileRef="ClientExe" ExeCommand="--uninstall --quiet" Execute="deferred" Impersonate="yes" Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="RunClientInstall" After="InstallFiles" Condition="NOT REMOVE" />
+      <Custom Action="RunClientUninstall" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot;" />
+    </InstallExecuteSequence>
+  </Package>
+</Wix>

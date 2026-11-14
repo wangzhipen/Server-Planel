@@ -172,3 +172,25 @@ func TestStageAndSwitchExecutable(t *testing.T) {
 		t.Fatal("the old program should be kept as .old")
 	}
 }
+
+func TestUpdateOriginPrefersAnHTTPSSource(t *testing.T) {
+	saved := DefaultUpdateSource
+	t.Cleanup(func() { DefaultUpdateSource = saved })
+	DefaultUpdateSource = ""
+	if origin, pin := updateOrigin("https://panel:8443", "pin", ""); origin != "https://panel:8443" || pin != "pin" {
+		t.Fatalf("no source: %s %s", origin, pin)
+	}
+	DefaultUpdateSource = "https://updates.example.com/client/"
+	if origin, pin := updateOrigin("https://panel:8443", "pin", ""); origin != "https://updates.example.com/client" || pin != "" {
+		t.Fatalf("build default: %s %s", origin, pin)
+	}
+	if origin, _ := updateOrigin("https://panel:8443", "pin", "https://mirror.example.com"); origin != "https://mirror.example.com" {
+		t.Fatalf("configured source: %s", origin)
+	}
+	DefaultUpdateSource = ""
+	for _, bad := range []string{"http://plain.example.com", "ftp://x", "https://", "updates.example.com", "https://x.example.com/?u=1"} {
+		if origin, _ := updateOrigin("https://panel:8443", "pin", bad); origin != "https://panel:8443" {
+			t.Errorf("%q used: %s", bad, origin)
+		}
+	}
+}

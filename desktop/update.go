@@ -202,13 +202,14 @@ func (u *Updater) shouldAnnounce(version string) bool {
 }
 
 func (u *Updater) check() {
-	origin, pin, channel, skip := "", "", "", ""
+	origin, pin, channel, skip, source := "", "", "", "", ""
 	done := make(chan struct{})
 	ui(func() {
 		if panel := app.config.currentPanel(); panel != nil {
 			origin, pin = panel.URL, panel.CertPin
 		}
 		channel, skip = app.config.UpdateChannel, app.config.SkipVersion
+		source = app.config.UpdateSource
 		close(done)
 	})
 	<-done
@@ -235,7 +236,8 @@ func (u *Updater) check() {
 	u.mu.Lock()
 	u.minVersion, u.required = compat.MinClient, required
 	u.mu.Unlock()
-	info, err := fetchChannelInfo(origin, pin, channel)
+	from, fromPin := updateOrigin(origin, pin, source)
+	info, err := fetchChannelInfo(from, fromPin, channel)
 	if err != nil {
 		logf("update check: %v", err)
 		if !offered {
@@ -252,7 +254,7 @@ func (u *Updater) check() {
 		u.set("latest", "")
 		return
 	}
-	notes, err := fetchNotes(origin, pin, releaseOf(Version), releaseOf(info.Version))
+	notes, err := fetchNotes(from, fromPin, releaseOf(Version), releaseOf(info.Version))
 	if err != nil {
 		logf("update notes: %v", err)
 	}
@@ -285,6 +287,7 @@ func (u *Updater) download() {
 		if panel := app.config.currentPanel(); panel != nil {
 			origin, pin = panel.URL, panel.CertPin
 		}
+		origin, pin = updateOrigin(origin, pin, app.config.UpdateSource)
 		close(done)
 	})
 	<-done
