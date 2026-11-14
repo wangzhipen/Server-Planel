@@ -1,5 +1,22 @@
 [
   {
+    "release": 387,
+    "date": "2026-11-15",
+    "items": [
+      {"area":"client","zh":"客户端更新断点续传：下载中断后从断点继续；还有下载任务时等它们完成再切换；面板要求的最低版本高于当前版本时自动更新","en":"Client updates resume an interrupted download, wait for running downloads before switching, and install by themselves when the panel needs a newer client"},
+      {"area":"client","zh":"10 分钟没看的标签会卸下页面，再打开时重新载入；终端、文件、传输、远程桌面、虚拟机实验室和 AI 助手不受影响","en":"A tab out of sight for 10 minutes unloads its page and loads it again when shown; terminals, files, transfers, remote desktops, the VM lab and the assistant keep running"},
+      {"area":"client","zh":"窗口恢复到已经拔掉的显示器上或比屏幕还大时，会放回最近的屏幕；运行中插拔显示器也会自动调整","en":"A window restored onto a display that is gone, or larger than the screen, is moved into the nearest display, also when displays change while it runs"},
+      {"area":"client","zh":"虚拟机非正常停止（断电、强制结束、崩溃）后再启动前先检查磁盘：能修复的自动修复，损坏的不启动并说明怎么办；QEMU 被安全软件拦截或删除时直接说明","en":"A lab machine that stopped without shutting down has its disks checked before it boots: leaks are repaired, a damaged disk keeps it off with what to do; QEMU blocked by security software says so"},
+      {"area":"client","zh":"批量导入主机可以直接读取本机的 SSH 配置、PuTTY 会话、Xshell 会话或 Xshell 导出文件，每次读取前在本机确认，只读名称、地址、端口和分组","en":"Import hosts straight from this computer's SSH config, PuTTY sessions, Xshell sessions or an Xshell export, after asking on this computer each time; only names, addresses, ports and folders are read"},
+      {"area":"client","zh":"面板连不上时，概览、主机、告警页显示本机保存的最后一次数据并标出读取时间，恢复后自动刷新；副本按登录区分、加密保存，退出登录即删除","en":"When the panel cannot be reached, the overview, hosts and alerts show the last data kept on this computer with when it was read, and refresh once it is back; the copy is per login, encrypted and dropped on sign-out"},
+      {"area":"client","zh":"工作区、快捷键、命令片段和外观可以同步到面板账号（面板加密保存），换电脑登录后自动恢复；默认关闭","en":"Workspaces, shortcuts, snippets and appearance can sync to the panel account (encrypted by the panel) and come back on another computer; off by default"},
+      {"area":"panel","zh":"客户端可以把诊断信息上传到自己的面板，管理员在「设置 → 系统 → 客户端诊断」下载或删除；保留 14 天，单个最多 20 MB，全部记审计","en":"The client can upload its diagnostics to its own panel; administrators download or delete them under Settings → System → Client diagnostics; kept 14 days, at most 20 MB each, all audited"},
+      {"area":"client","zh":"客户端和面板「关于」显示产品版本，内部版本号放在旁边","en":"The client and the panel's About show the product version, with the internal build number beside it"},
+      {"area":"client","zh":"键盘和高对比度：方向键在标签间移动，Delete 关闭、菜单键打开标签菜单；窗口按钮可用 Tab 到达；托盘图标支持 Enter 和菜单键；Windows 对比度主题下当前标签清晰可辨","en":"Keyboard and contrast: arrows move between tabs, Delete closes one and the menu key opens its menu; the window buttons take Tab; the tray icon answers Enter and the menu key; contrast themes show the current tab"},
+      {"area":"client","zh":"发布准备：可以在构建或设置里指定 HTTPS 更新源（仍用更新密钥验签），附 winget 清单和可选 MSI 草稿；支持范围写明只发布 Windows x64","en":"Distribution: a build or the settings can name an HTTPS update source (still verified with the update key), with draft winget and MSI packaging; the support scope states Windows x64 only"}
+    ]
+  },
+  {
     "release": 386,
     "date": "2026-11-14",
     "items": [
