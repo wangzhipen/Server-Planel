@@ -1,5 +1,5 @@
 const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["./qrcode.js","./react-vendor.js"])))=>i.map(i=>d[i]);
-import{k as z,u as E,C as T,b as M,c as R,d as $,e as L,I as b,B as w,L as D,h as U,aj as F,ax as H,y as k,i as G,w as K,af as Q,v as B}from"../index.js";import{r as n,j as e}from"./react-vendor.js";import{p as V,a as S,d as W}from"./account.js";import{B as I}from"./badge.js";import{C as J}from"./checkbox.js";import{u as X}from"./confirm-dialog.js";import{F as _}from"./field.js";import{K as q}from"./key-round.js";import{S as Y}from"./shield-off.js";import{T as Z}from"./trash-2.js";/**
+import{k as z,u as E,C as T,b as M,c as R,d as $,e as L,I as b,B as w,L as D,h as U,al as F,az as H,z as k,i as G,x as K,ah as Q,v as B}from"../index.js";import{r as n,j as e}from"./react-vendor.js";import{p as V,a as S,d as W}from"./account.js";import{B as I}from"./badge.js";import{C as J}from"./checkbox.js";import{u as X}from"./confirm-dialog.js";import{F as _}from"./field.js";import{K as q}from"./key-round.js";import{S as Y}from"./shield-off.js";import{T as Z}from"./trash-2.js";/**
  * @license lucide-react v0.468.0 - ISC
  *
  * This source code is licensed under the ISC license.
