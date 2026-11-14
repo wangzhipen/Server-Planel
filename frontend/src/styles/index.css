@@ -186,7 +186,8 @@ textarea {
    glow of its own; the surrounding control shows focus instead. */
 .field-bare,
 .field-bare:hover,
-.field-bare:focus {
+.field-bare:focus,
+.field-bare:focus-visible {
   border-color: transparent;
   box-shadow: none;
   outline: none;

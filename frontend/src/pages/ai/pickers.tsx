@@ -1,11 +1,12 @@
 // The composer's pickers: mode, model and the hosts in scope.
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Brain, Check, ChevronDown, Globe2, Loader2, RefreshCw, Search, Server, SlidersHorizontal, Sparkles, Zap } from "lucide-react";
 import { providerID, providerIsEnabled } from "@/api/v8";
 import { MenuItem, MenuLabel, MenuSeparator, Popover } from "@/components/ui/popover";
 import type { RosterModel } from "@/components/ai-model-config";
 import { traitsFor, type ChatMode, type ModelTraits } from "@/lib/ai-chat";
 import { cn } from "@/lib/utils";
+import { useSlidingIndicator } from "@/lib/use-sliding-indicator";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { type Tx } from "@/pages/ai/transcript";
@@ -32,8 +33,12 @@ function thinkingNote(traits: ModelTraits, tx: Tx) {
 }
 
 export function ModeSwitch({ mode, traits, onChange, tx, compact }: { mode: ChatMode; traits: ModelTraits; onChange: (mode: ChatMode) => void; tx: Tx; compact?: boolean }) {
+  const group = useRef<HTMLDivElement | null>(null);
+  // The selected mode is one highlight that slides between the options.
+  const slider = useSlidingIndicator(group, '[aria-checked="true"]', `${mode}:${compact}`);
   return (
-    <div role="radiogroup" aria-label={tx("回答模式", "Answer mode")} className="flex items-center rounded-lg bg-muted/70 p-0.5">
+    <div ref={group} role="radiogroup" aria-label={tx("回答模式", "Answer mode")} className="relative flex items-center rounded-lg border border-border/60 bg-muted/70 p-0.5">
+      <span aria-hidden="true" className="tabs-slider rounded-md" style={slider} />
       {modeOptions.map((option) => {
         const available = traits.modes.includes(option.mode);
         const active = mode === option.mode;
@@ -46,7 +51,7 @@ export function ModeSwitch({ mode, traits, onChange, tx, compact }: { mode: Chat
             disabled={!available}
             onClick={() => onChange(option.mode)}
             title={available ? tx(option.hint[0], option.hint[1]) : thinkingNote(traits, tx)}
-            className={cn("inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-35", active ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground")}
+            className={cn("relative z-[1] inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-35", active ? "font-medium text-foreground" : "text-muted-foreground hover:text-foreground")}
           >
             {option.icon}
             {(!compact || active) && <span>{tx(option.zh, option.en)}</span>}
@@ -55,6 +60,12 @@ export function ModeSwitch({ mode, traits, onChange, tx, compact }: { mode: Chat
       })}
     </div>
   );
+}
+
+/** Reasoning effort refines Deep thinking, so the composer shows it with that
+ * mode, and also whenever a level is set, so a chosen level is never hidden. */
+export function showsReasoningEffort(mode: ChatMode, effort: string) {
+  return mode === "deep" || effort !== "";
 }
 
 function traitLabel(traits: ModelTraits, tx: Tx) {

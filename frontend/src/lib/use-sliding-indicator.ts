@@ -55,7 +55,7 @@ export function useSlidingIndicator(list: RefObject<HTMLElement | null>, selecto
     }
     // A selection made inside the list (a tab picked) moves it too.
     const selection = node && typeof MutationObserver !== "undefined" ? new MutationObserver(measure) : null;
-    selection?.observe(node!, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-state", "aria-selected", "aria-current"] });
+    selection?.observe(node!, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-state", "aria-selected", "aria-current", "aria-checked"] });
     return () => {
       window.cancelAnimationFrame(frame);
       observer?.disconnect();

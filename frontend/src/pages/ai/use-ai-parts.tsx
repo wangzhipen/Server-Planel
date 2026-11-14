@@ -14,11 +14,16 @@ import { writePrefs } from "@/pages/ai/shared";
 import { type ChatItem, ratingKey } from "@/pages/ai/transcript";
 import { AssistantMessage, CaseCard } from "@/pages/ai/messages";
 import { isQuietRead, ToolGroup } from "@/pages/ai/tool-cards";
-import { ModelPicker, ModeSwitch, ScopePicker } from "@/pages/ai/pickers";
+import { ModelPicker, ModeSwitch, ScopePicker, showsReasoningEffort } from "@/pages/ai/pickers";
 import { PageContextChips } from "@/components/ai-page-context";
 import type { useAIState } from "@/pages/ai/use-ai-state";
 import type { useAIConversation } from "@/pages/ai/use-ai-conversation";
 import type { useAIActions } from "@/pages/ai/use-ai-actions";
+
+/** A thin rule between the composer's groups of controls. */
+function ToolbarDivider() {
+  return <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-border/80" />;
+}
 
 export function useAIParts(ctx: ReturnType<typeof useAIState> & ReturnType<typeof useAIConversation> & ReturnType<typeof useAIActions>) {
   const { t } = useI18n();
@@ -54,13 +59,13 @@ export function useAIParts(ctx: ReturnType<typeof useAIState> & ReturnType<typeo
           rows={1}
           disabled={noProvider}
           placeholder={scopeHost ? tx("描述问题，例如：nginx 访问很慢，帮我查一下", "Describe the problem, e.g. nginx is slow, please check") : tx("问我任何问题，或者让我做点什么…", "Ask me anything, or ask me to make something…")}
-          className="field-bare block max-h-[220px] min-h-[52px] w-full resize-none bg-transparent px-4 pb-1 pt-3.5 text-title leading-6 placeholder:text-muted-foreground/70 max-md:max-h-[140px] max-md:min-h-[44px] max-md:pt-2.5"
+          className={cn("field-bare block max-h-[220px] w-full resize-none rounded-none bg-transparent px-4 pb-1 pt-3.5 text-title leading-6 placeholder:text-muted-foreground/70 focus-visible:ring-0 max-md:max-h-[140px] max-md:min-h-[44px] max-md:pt-2.5", empty && !docked ? "min-h-[88px]" : "min-h-[52px]")}
         />
         {/* One row: the tools used now and then sit behind 「+」, each with a
             full label; the model, mode, reasoning and host scope stay in view;
             send is always on the right. A switch that is off its usual state
             shows as a chip so it is never hidden. */}
-        <div className="flex items-center gap-1 px-2 pb-2">
+        <div className="flex items-center gap-1 px-2 pb-2 pt-1">
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
           <Input className="hidden" ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple onChange={(event) => { void addImages(event.target.files); event.target.value = ""; }} />
           <DropdownMenu
@@ -78,9 +83,11 @@ export function useAIParts(ctx: ReturnType<typeof useAIState> & ReturnType<typeo
               { label: t("ai.composer.runMode"), icon: autonomy === "auto" ? <FastForward /> : <ShieldCheck />, hint: autonomy === "auto" ? tx("自动执行", "Automatic") : tx("逐个确认", "Approve each"), onSelect: toggleAutonomy },
             ]}
           />
+          <ToolbarDivider />
           <ModelPicker providers={providerOptions} providerId={activeProviderId} model={activeModel} models={modelOptions} roster={roster.data?.models || []} traits={models.data?.traits as Record<string, unknown> | undefined} loading={models.loading} onPick={pickModel} onRefresh={() => models.reload()} onConfigure={isAdmin ? () => setConfigOpen(true) : undefined} tx={tx} disabled={!provider} />
           <ModeSwitch mode={activeMode} traits={modelTraits} onChange={pickMode} tx={tx} compact={overlay} />
-          <ReasoningEffortPicker key={reasoningKey} providerId={activeProviderId} model={activeModel} value={activeReasoningEffort} capability={currentReasoningCapability} admin={isAdmin} disabled={sending || scopeChanging || !provider} tx={tx} onTested={() => reasoningCapability.reload()} onChange={(value) => { const next = { ...reasoningEfforts, [reasoningKey]: value }; setReasoningEfforts(next); writePrefs({ reasoningEfforts: next }); }} />
+          {showsReasoningEffort(activeMode, activeReasoningEffort) && <ReasoningEffortPicker key={reasoningKey} providerId={activeProviderId} model={activeModel} value={activeReasoningEffort} capability={currentReasoningCapability} admin={isAdmin} disabled={sending || scopeChanging || !provider} tx={tx} onTested={() => reasoningCapability.reload()} onChange={(value) => { const next = { ...reasoningEfforts, [reasoningKey]: value }; setReasoningEfforts(next); writePrefs({ reasoningEfforts: next }); }} />}
+          <ToolbarDivider />
           <ScopePicker hosts={hostList} value={scopeHost} onChange={changeScope} disabled={sending || scopeChanging} compact={overlay} tx={tx} />
           {!memoryOn && <PlainButton type="button" onClick={toggleMemory} title={t("ai.composer.memoryOffHint")} className="inline-flex h-7 items-center gap-1 rounded-full bg-muted px-2 text-micro text-muted-foreground hover:text-foreground"><Brain className="h-3 w-3" />{t("ai.composer.memoryOff")}</PlainButton>}
           {autonomy === "auto" && <PlainButton type="button" onClick={toggleAutonomy} title={t("ai.composer.autoHint")} className="inline-flex h-7 items-center gap-1 rounded-full bg-warning/10 px-2 text-micro text-warning hover:bg-warning/15"><FastForward className="h-3 w-3" />{t("ai.composer.auto")}</PlainButton>}
@@ -94,7 +101,7 @@ export function useAIParts(ctx: ReturnType<typeof useAIState> & ReturnType<typeo
           </div>
         </div>
       </div>
-      {!docked && <p className="mt-2 text-center text-micro text-muted-foreground max-md:hidden">{autonomy === "auto" ? tx("修改操作会自动执行并记入审计日志，高危操作仍需你确认。AI 也可能出错，请核对关键信息。", "Changes run automatically and are audited; high-risk actions still ask you. AI can be wrong; double-check what matters.") : tx("只读检查会自动执行；修改主机的操作需要你确认，并全部记入审计日志。AI 也可能出错，请核对关键信息。", "Read-only checks run automatically; changes need your approval and are audited. AI can be wrong; double-check what matters.")}</p>}
+      {!docked && <p className="mt-3 text-center text-micro text-muted-foreground/75 max-md:hidden">{autonomy === "auto" ? tx("修改操作会自动执行并记入审计日志，高危操作仍需你确认。AI 也可能出错，请核对关键信息。", "Changes run automatically and are audited; high-risk actions still ask you. AI can be wrong; double-check what matters.") : tx("只读检查会自动执行；修改主机的操作需要你确认，并全部记入审计日志。AI 也可能出错，请核对关键信息。", "Read-only checks run automatically; changes need your approval and are audited. AI can be wrong; double-check what matters.")}</p>}
     </form>
   );
   const transcript = (
