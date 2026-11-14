@@ -47,19 +47,21 @@ function currentHostId() {
 }
 
 /** Ctrl/⌘+K: ask the AI anything, or jump to any page, host workspace or common action. */
-// Words people search for that the page names leave out.
-const PAGE_KEYWORDS: Partial<Record<string, string>> = {
-  docker: "容器 镜像 container image",
-  compose: "编排 compose stack",
-  software: "软件 安装 package",
-  storage: "磁盘 分区 挂载 disk mount swap",
-  plugins: "插件 扩展 plugin extension",
-  desktop: "远程桌面 rdp vnc remote desktop",
-  deployments: "部署 发布 deploy release",
-  ai: "AI 助手 对话 assistant chat",
-  mcp: "MCP 令牌 token",
-  penetration: "穿透 隧道 tunnel frp",
+// Words people search for that the page names leave out, as [Chinese, English];
+// both are searched whatever the interface language.
+const PAGE_KEYWORD_PAIRS: Partial<Record<string, [string, string]>> = {
+  docker: ["容器 镜像", "container image"],
+  compose: ["编排", "compose stack"],
+  software: ["软件 安装", "package"],
+  storage: ["磁盘 分区 挂载", "disk mount swap"],
+  plugins: ["插件 扩展", "plugin extension"],
+  desktop: ["远程桌面", "rdp vnc remote desktop"],
+  deployments: ["部署 发布", "deploy release"],
+  ai: ["AI 助手 对话", "assistant chat"],
+  mcp: ["MCP 令牌", "token"],
+  penetration: ["穿透 隧道", "tunnel frp"],
 };
+const PAGE_KEYWORDS: Partial<Record<string, string>> = Object.fromEntries(Object.entries(PAGE_KEYWORD_PAIRS).map(([key, pair]) => [key, (pair || []).join(" ")]));
 
 // Settings sections the palette offers, with words that find them.
 const SETTINGS_SECTIONS: Array<[string, string]> = [
