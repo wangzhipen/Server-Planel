@@ -1,6 +1,6 @@
 import { englishServerMessage } from "@/errors/server-message-lookup";
 import { chineseErrorPhrases } from "@/errors/english-phrases";
-import { localize } from "@/i18n";
+import { localize, pickLanguage } from "@/i18n";
 
 const dockerVerbs: Record<string, [string, string]> = {
   create: ["创建容器", "Create container"],
@@ -45,11 +45,11 @@ export function taskTitle(name: string) {
 export function bilingualText(text: string) {
   const value = String(text || "");
   const prefixed = /^(.+?) \/ ([A-Za-z ]+): (.*)$/.exec(value);
-  if (prefixed) return localize(`${prefixed[1]}：${prefixed[3]}`, `${prefixed[2]}: ${prefixed[3]}`);
+  if (prefixed) return pickLanguage(`${prefixed[1]}：${prefixed[3]}`, `${prefixed[2]}: ${prefixed[3]}`);
   const whole = /^(.+?) \/ ([\x20-\x7e]+)$/.exec(value);
-  if (whole) return localize(whole[1], whole[2]);
+  if (whole) return pickLanguage(whole[1], whole[2]);
   const picked = embeddedBilingual(mixedPhrases(value));
-  return localize(chineseErrorPhrases(picked), picked);
+  return pickLanguage(chineseErrorPhrases(picked), picked);
 }
 
 // Runbook step errors carry both languages side by side with no separator
@@ -60,7 +60,7 @@ const mixed: Array<[RegExp, string, string]> = [
 ];
 
 function mixedPhrases(text: string) {
-  return mixed.reduce((value, [pattern, zh, en]) => value.replace(pattern, localize(zh, en)), text);
+  return mixed.reduce((value, [pattern, zh, en]) => value.replace(pattern, pickLanguage(zh, en)), text);
 }
 
 // A "中文 / English" name inside a longer sentence, such as a built-in
@@ -71,7 +71,7 @@ const embeddedPair = /([一-鿿][^·：:「」（）()/，。\n]*?) \/ ([A-Za-z]
 
 /** Keeps one language of every "中文 / English" pair in a sentence. */
 export function embeddedBilingual(text: string) {
-  return text.replace(embeddedPair, (_, zh: string, en: string) => localize(zh, en));
+  return text.replace(embeddedPair, (_, zh: string, en: string) => pickLanguage(zh, en));
 }
 
 export const TASK_SOURCES = ["software", "docker", "backup", "deployment", "security", "transfer", "files", "operations", "batch", "database", "vmlab", "k8s", "runbook"];

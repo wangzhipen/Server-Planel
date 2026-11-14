@@ -80,6 +80,13 @@ export function localize(zh: string, en: string, values?: Record<string, string 
   return createInlineTranslator(activeLanguage)(zh, en, values);
 }
 
+/** One language of a pair that is data, not interface copy (a stored
+ * "中文 / English" name, a server message and its translation); unlike
+ * localize it fills in no {placeholders}. */
+export function pickLanguage(zh: string, en: string) {
+  return activeLanguage === "en-US" ? en : zh;
+}
+
 export function I18nProvider({ children }: { children: ReactNode }) {
   const [language, setLanguage] = useState<Language>(storedLanguage);
   // main.tsx preloads the saved language; this covers any other entry point.

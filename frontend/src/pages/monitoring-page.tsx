@@ -120,7 +120,7 @@ function GlobalMonitoringPage() {
     [tx("离线 / 降级", "Offline / degraded"), stringValue(hostState.offline)],
     // The server's summary leaves its alert counts empty; count the
     // monitoring alerts that are firing, as the host tree does.
-    [tx("监控告警", "Monitoring alerts"), stringValue(monitorFiring?.length ?? 0)],
+    [t("monitoringStatus.firingTile"), stringValue(monitorFiring?.length ?? 0)],
     [tx("平均 CPU", "Avg CPU"), average("cpu")],
     [tx("平均内存", "Avg memory"), average("memory")],
     [tx("平均磁盘", "Avg disk"), average("disk")],

@@ -39,6 +39,10 @@ describe("bilingual names and English errors in data", () => {
     expect(chineseErrorPhrases("host agent is offline")).toBe("主机 Agent 离线");
     expect(chineseErrorPhrases("disk full")).toBe("disk full");
   });
+  it("leaves braces in stored data alone (data is not copy with placeholders)", async () => {
+    const { bilingualText } = await import("./task-format");
+    expect(bilingualText("重载 {site} 配置 / Reload {site} config")).toBe("重载 {site} 配置");
+  });
   it("keeps one language of a runbook step error that has both side by side", async () => {
     const { bilingualText } = await import("./task-format");
     expect(bilingualText("第 2 步「重启失败的服务」失败：检查未通过 check failed: 退出码 exit code 1")).toBe("第 2 步「重启失败的服务」失败：检查未通过: 退出码 1");

@@ -1,4 +1,4 @@
-import { localize } from "@/i18n";
+import { localize, pickLanguage } from "@/i18n";
 import { namedActions } from "@/pages/audit-named";
 
 type Pair = [string, string];
@@ -100,7 +100,7 @@ export function isSensitiveAction(action: string) {
 export function auditActionLabel(action: string) {
   const code = String(action || "");
   const named = namedActions[code];
-  if (named) return localize(named[0], named[1]);
+  if (named) return pickLanguage(named[0], named[1]);
   let parts = code.split(".");
   if (parts[0] === "host_operation" && parts.length >= 3) parts = parts.slice(1);
   else if (parts[0] === "security" && parts[1] === "batch") {

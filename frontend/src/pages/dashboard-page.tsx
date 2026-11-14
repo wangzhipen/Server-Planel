@@ -24,6 +24,7 @@ import { errorMessage } from "@/errors";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
 import { useAlertCenterFiring } from "@/components/alert-center-count";
+import "@/i18n/pages/dashboard-header";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -209,7 +210,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
             {localize("{online} 台在线", "{online} online", { online })}
             {offline > 0 && <> · <span className="text-destructive">{localize("{count} 台离线", "{count} offline", { count: offline })}</span></>}
             {" · "}
-            {firing ? <span className="text-warning">{localize("{count} 条告警", "{count} alerts", { count: firing })}</span> : risks.length ? <span className="text-warning">{localize("{count} 项风险", "{count} risks", { count: risks.length })}</span> : attention?.count ? <span className="text-warning">{localize("{count} 项需要关注", "{count} items need attention", { count: attention.count })}</span> : localize("一切正常", "All clear")}
+            {firing ? <span className="text-warning">{t("dashboardHeader.alerts", { count: firing })}</span> : risks.length ? <span className="text-warning">{t("dashboardHeader.risks", { count: risks.length })}</span> : attention?.count ? <span className="text-warning">{t("dashboardHeader.attention", { count: attention.count })}</span> : t("dashboardHeader.allClear")}
             </>}
           </p>
         </div>
