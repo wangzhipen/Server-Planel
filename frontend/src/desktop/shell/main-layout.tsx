@@ -538,6 +538,7 @@ export function MainLayout({
           ? <PlainButton type="button" className="dt-status-item dt-status-update" onClick={openUpdateDialog}><Download className="h-3 w-3" />{tx("新版本 {version}", "New version {version}", { version: native.update.version || "" })}</PlainButton>
           : native.update.state === "downloading" && <PlainButton type="button" className="dt-status-item" onClick={openUpdateDialog}>{updateText(native.update, tx)}</PlainButton>}
         {downloading.length > 0 && <PlainButton type="button" className="dt-status-item" title={downloading.map((item) => item.name).join(", ")} onClick={() => { setDockTab("transfers"); setDockOpen(true); }}><Download className="h-3 w-3" />{tx("下载 {n} 个 · {p}", "{n} downloading · {p}", { n: downloading.length, p: downloadPercent(downloading) })}</PlainButton>}
+        <TaskTray onNavigate={onNavigate} docked />
         <PlainButton type="button" className={cn("dt-status-item", dockOpen && "dt-status-on")} aria-pressed={dockOpen} data-testid="workbench-toggle-tasks" onClick={() => setDockOpen((value) => !value)}><ListTodo className="h-3 w-3" />{tx("任务与传输", "Tasks and transfers")}</PlainButton>
         <PlainButton type="button" className={cn("dt-status-item", aiOpen && "dt-status-on")} aria-pressed={aiOpen} onClick={() => setAiOpen((value) => !value)}><Sparkles className="h-3 w-3" />{tx("AI 助手", "AI assistant")}</PlainButton>
         <PlainButton type="button" className="dt-status-item" title={tx("客户端设置", "Client settings")} onClick={() => setSettingsOpen(true)}>v{boot?.version}</PlainButton>
@@ -546,7 +547,6 @@ export function MainLayout({
       <PreferenceEffects alerts={firingAlerts} onNavigate={onNavigate} />
       {activeRoute !== "ai" && <SelectionAskAI hostId={pathHostId(activePath) || undefined} page={activeTab?.title || title} />}
       <SlowRequestIndicator /><UnsentNotice /><ContextMenuHost /><HostDropBar />
-      <TaskTray onNavigate={onNavigate} className="bottom-9 max-md:bottom-9" />
       <ClientSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
       <ShellExtras hostId={hostScoped ? activeHostId : undefined} hostName={hostScoped && activeHost ? activeHost.name || activeHost.address : undefined} />
       <ShortcutSheet open={shortcutsOpen} onOpenChange={setShortcutsOpen} />

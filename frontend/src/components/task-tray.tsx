@@ -7,7 +7,7 @@ import { Progress } from "@/components/ui/progress";
 import { useI18n } from "@/i18n";
 import { statusLabel } from "@/i18n/status";
 import { desktopPost, isDesktop } from "@/lib/desktop";
-import { isActiveStatus, isFailedStatus, newlyFinished, toTrayTask, trayView, type TrayTask } from "@/lib/task-tray";
+import { activeSplit, isActiveStatus, isFailedStatus, newlyFinished, toTrayTask, trayView, type TrayTask } from "@/lib/task-tray";
 import { cn } from "@/lib/utils";
 import { openAIConversation } from "@/lib/ask-ai";
 import { parseRuns, runActions, runToTray, type AIRunTask } from "@/lib/ai-runs";
@@ -25,7 +25,8 @@ function aiRun(task: TrayTask) {
  * running, with progress and cancel, and what just finished. A finish is
  * announced once, natively when the client window is in the background.
  */
-export function TaskTray({ onNavigate, className }: { onNavigate: (path: string) => void; className?: string }) {
+/** `docked`: the pill sits in the client status bar instead of floating over the page. */
+export function TaskTray({ onNavigate, className, docked = false }: { onNavigate: (path: string) => void; className?: string; docked?: boolean }) {
   const { tx, t } = useI18n();
   const { toast } = useToast();
   const [tasks, setTasks] = useState<TrayTask[]>([]);
@@ -128,6 +129,8 @@ export function TaskTray({ onNavigate, className }: { onNavigate: (path: string)
 
   if (!busy && !view.recent.length) return null;
   const failures = view.recent.filter((task) => isFailedStatus(task.status)).length;
+  // Runs that stopped on a card are waiting on the person, not running.
+  const { running, waiting } = activeSplit(view.active);
   const openTask = (task: TrayTask) => {
     setOpen(false);
     const run = aiRun(task);
@@ -141,9 +144,9 @@ export function TaskTray({ onNavigate, className }: { onNavigate: (path: string)
   };
 
   return (
-    <div className={cn("pointer-events-none fixed bottom-4 right-[5.5rem] z-40 flex max-w-[calc(100vw-7rem)] flex-col items-end gap-2 max-md:bottom-20", className)} data-task-tray>
+    <div className={cn(docked ? "flex" : "pointer-events-none fixed bottom-4 right-[5.5rem] z-40 flex max-w-[calc(100vw-7rem)] flex-col items-end gap-2 max-md:bottom-20", className)} data-task-tray>
       {open && (
-        <div role="dialog" aria-label={tx("后台任务", "Background tasks")} className="pointer-events-auto w-[min(24rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border bg-card shadow-2xl">
+        <div role="dialog" aria-label={tx("后台任务", "Background tasks")} className={cn("pointer-events-auto w-[min(24rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border bg-card shadow-2xl", docked && "fixed bottom-9 right-2 z-[60]")}>
           <div className="flex items-center justify-between border-b px-4 py-2.5">
             <span className="text-sm font-semibold">{tx("后台任务", "Background tasks")}</span>
             <div className="flex items-center gap-1">
@@ -201,10 +204,12 @@ export function TaskTray({ onNavigate, className }: { onNavigate: (path: string)
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
-        className={cn("pointer-events-auto flex items-center gap-2 rounded-full border bg-background/95 px-3.5 py-2 text-xs font-medium shadow-lg backdrop-blur transition hover:border-primary/40", failures > 0 && !busy && "border-destructive/50 text-destructive")}
+        className={cn(docked ? "dt-status-item" : "pointer-events-auto flex items-center gap-2 rounded-full border bg-background/95 px-3.5 py-2 text-xs font-medium shadow-lg backdrop-blur transition hover:border-primary/40", docked && open && "dt-status-on", failures > 0 && !busy && (docked ? "text-destructive" : "border-destructive/50 text-destructive"))}
       >
-        {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" /> : failures ? <XCircle className="h-3.5 w-3.5" /> : <ListChecks className="h-3.5 w-3.5 text-success" />}
-        {busy
+        {running ? <Loader2 className={cn("animate-spin text-primary", docked ? "h-3 w-3" : "h-3.5 w-3.5")} /> : waiting ? <Hand className={cn("text-warning", docked ? "h-3 w-3" : "h-3.5 w-3.5")} /> : failures ? <XCircle className={docked ? "h-3 w-3" : "h-3.5 w-3.5"} /> : <ListChecks className={cn("text-success", docked ? "h-3 w-3" : "h-3.5 w-3.5")} />}
+        {busy && waiting
+          ? running ? t("aiRuns.trayMixed", { running, waiting }) : t("aiRuns.trayWaiting", { n: waiting })
+          : busy
           ? tx("{n} 个任务进行中", "{n} running", { n: view.active.length })
           : failures
             ? tx("{n} 个任务失败", "{n} failed", { n: failures })

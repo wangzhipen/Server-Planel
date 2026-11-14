@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RECENT_MS, newlyFinished, toTrayTask, trayView, type TrayTask } from "./task-tray";
+import { RECENT_MS, activeSplit, newlyFinished, toTrayTask, trayView, type TrayTask } from "./task-tray";
 
 const now = Date.parse("2026-11-08T10:00:00Z");
 const task = (id: string, status: string, extra: Partial<TrayTask> = {}): TrayTask => ({ id, name: id, source: "docker", status, ...extra });
@@ -36,5 +36,13 @@ describe("newlyFinished", () => {
   it("announces only work that was seen running", () => {
     const tasks = [task("a", "success"), task("b", "running"), task("c", "failed")];
     expect(newlyFinished(new Set(["a", "b"]), tasks).map((item) => item.id)).toEqual(["a"]);
+  });
+});
+
+describe("activeSplit", () => {
+  it("does not count runs waiting on a card as running", () => {
+    expect(activeSplit([task("a", "waiting"), task("b", "waiting")])).toEqual({ running: 0, waiting: 2 });
+    expect(activeSplit([task("a", "running"), task("b", "waiting"), task("c", "paused")])).toEqual({ running: 2, waiting: 1 });
+    expect(activeSplit([])).toEqual({ running: 0, waiting: 0 });
   });
 });

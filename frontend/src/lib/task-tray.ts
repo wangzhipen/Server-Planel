@@ -62,3 +62,11 @@ export function trayView(tasks: readonly TrayTask[], dismissed: ReadonlySet<stri
 export function newlyFinished(previouslyActive: ReadonlySet<string>, tasks: readonly TrayTask[]) {
   return tasks.filter((task) => previouslyActive.has(task.id) && !isActiveStatus(task.status));
 }
+
+/** Active work split into what runs and what waits on the person (a run that
+ * stopped on a confirmation card): the tray says "waiting for you" for those
+ * rather than counting them as running. */
+export function activeSplit(active: readonly TrayTask[]) {
+  const waiting = active.filter((task) => task.status === "waiting").length;
+  return { running: active.length - waiting, waiting };
+}
