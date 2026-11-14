@@ -69,6 +69,8 @@ func newWindow(a *App, panel *Panel, path, id string, show bool) *Window {
 			x, y, width, height = r.Left+36, r.Top+36, r.w(), r.h()
 		}
 	}
+	// A display that held the window last time may be gone.
+	x, y, width, height = fitRestored(x, y, width, height)
 	w.hwnd = createWindow(0, windowClass, "Server Panel", wsOverlappedWindow, x, y, width, height, 0)
 	w.wanted = [4]int32{x, y, width, height}
 	// Recompute the frame now that the proc is in charge of WM_NCCALCSIZE.
@@ -482,6 +484,8 @@ func windowProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 		w.focusContent()
 	case wmExitSizeMove:
 		w.savePlacement()
+	case wmDisplayChange:
+		w.keepOnScreen()
 	case wmDpiChanged:
 		suggested := (*rect)(unsafe.Pointer(lp))
 		procSetWindowPos.Call(hwnd, 0, uintptr(suggested.Left), uintptr(suggested.Top), uintptr(suggested.w()), uintptr(suggested.h()), swpNoZOrder|swpNoActivate)
