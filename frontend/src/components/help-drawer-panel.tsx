@@ -1,6 +1,6 @@
 // The help drawer itself, loaded the first time help is opened.
 import { Suspense, lazy, useEffect, useState } from "react";
-import { BookOpen, Loader2 } from "lucide-react";
+import { BookOpen, Loader2, X } from "lucide-react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Button } from "@/components/ui/button";
 import { Drawer, DrawerContent } from "@/components/ui/drawer";
@@ -24,7 +24,7 @@ type Loaded = { topic: HelpTopic; title: string; body: string; whole: string } |
 /** Help for the page being shown: the manual's section for it, in a drawer
  * (delivery plan 2.8). The manual is written in Chinese. */
 export function HelpDrawer({ open, onOpenChange: setOpen, topic: asked }: { open: boolean; onOpenChange: (open: boolean) => void; topic?: HelpTopic }) {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const [loaded, setLoaded] = useState<Loaded>(null);
   const [showWhole, setShowWhole] = useState(false);
   useEffect(() => {
@@ -44,9 +44,13 @@ export function HelpDrawer({ open, onOpenChange: setOpen, topic: asked }: { open
   }, [open, asked]);
   return (
     <>
-      <Drawer open={open} onOpenChange={setOpen}>
-        <DrawerContent className="w-[min(36rem,calc(100%-1rem))]" aria-describedby={undefined}>
-          <DialogPrimitive.Title className="mb-3 flex items-center gap-2 text-base font-semibold"><BookOpen className="h-4 w-4" />{loaded && "title" in loaded && loaded.title ? loaded.title : tx("帮助", "Help")}</DialogPrimitive.Title>
+      {/* Not modal: the page beside it stays usable while the manual is read,
+          and nothing locks the wheel. It closes with Esc, its button or the
+          help button again. */}
+      <Drawer open={open} onOpenChange={setOpen} modal={false}>
+        <DrawerContent className="z-[65] w-[min(36rem,calc(100%-1rem))] shadow-elev3" aria-describedby={undefined} onInteractOutside={(event) => event.preventDefault()}>
+          <DialogPrimitive.Close className="absolute right-4 top-4 rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" aria-label={t("common.close")} title={t("common.close")}><X className="h-4 w-4" /></DialogPrimitive.Close>
+          <DialogPrimitive.Title className="mb-3 flex items-center gap-2 pr-8 text-base font-semibold"><BookOpen className="h-4 w-4" />{loaded && "title" in loaded && loaded.title ? loaded.title : tx("帮助", "Help")}</DialogPrimitive.Title>
           {loaded === null ? (
             <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />{tx("正在打开…", "Opening…")}</p>
           ) : "error" in loaded ? (

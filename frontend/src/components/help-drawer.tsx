@@ -18,7 +18,7 @@ export function HelpButton() {
   useEffect(() => onOpenHelp((next) => { setTopic(next); setWanted(true); setOpen(true); }), []);
   return (
     <>
-      <Button variant="ghost" size="icon" className="hidden sm:inline-flex" aria-label={tx("帮助", "Help")} title={tx("帮助", "Help")} onClick={() => { setTopic(undefined); setWanted(true); setOpen(true); }}>
+      <Button variant="ghost" size="icon" className="hidden sm:inline-flex" aria-label={tx("帮助", "Help")} title={tx("帮助", "Help")} aria-pressed={open} onClick={() => { if (open) { setOpen(false); return; } setTopic(undefined); setWanted(true); setOpen(true); }}>
         <CircleHelp className="h-4 w-4" />
       </Button>
       {wanted && <Suspense fallback={null}><HelpDrawer open={open} onOpenChange={setOpen} topic={topic} /></Suspense>}
