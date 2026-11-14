@@ -5,7 +5,8 @@
     "items": [
       {"area":"panel","zh":"总览和 AI 助手的问候按同一套时段（凌晨 5 点前是夜深了，之后是早上、中午、下午和晚上），不再一个说夜深了、另一个说早上好","en":"The overview and the assistant greet by the same hours, so one no longer says late night while the other says good morning"},
       {"area":"panel","zh":"文件管理里删除、重命名或移动后列表刷新时，搜索框一并清空，不再留着一个已经不起作用的搜索词","en":"After a delete, rename or move refreshes the file list, the search box is emptied too instead of keeping a term that no longer filters anything"},
-      {"area":"panel","zh":"英文界面下设置页的「常规」标签显示为 General，不再出现两个 System","en":"In English the settings page's general tab is called General, so there are no longer two tabs named System"}
+      {"area":"panel","zh":"英文界面下设置页的「常规」标签显示为 General，不再出现两个 System","en":"In English the settings page's general tab is called General, so there are no longer two tabs named System"},
+      {"area":"panel","zh":"备份的「下载」会先校验未校验的归档再下载，和「恢复」一样；备份中心里定时备份的下载按钮不再变灰，网站备份页的下载也不再失败","en":"Download verifies an unverified archive first, as Restore does, so scheduled backups can be downloaded from the backup center and downloads no longer fail on the website backup page"}
     ]
   },
   {
