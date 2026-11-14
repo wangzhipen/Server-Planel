@@ -1,5 +1,20 @@
 [
   {
+    "release": 382,
+    "date": "2026-11-14",
+    "items": [
+      {"area":"panel","zh":"并行检查多台主机（task_fanout）使用当前对话的接入和模型，不再每台都报「AI 服务不可用」","en":"Parallel checks across hosts (task fan-out) run on the conversation's provider and model instead of failing every host with \"AI provider is unavailable\""},
+      {"area":"panel","zh":"系统设置里没有默认接入时，向导草稿、建议、会话命名等一次性 AI 调用使用界面里第一个已启用的接入，不再报「AI 服务不可用」","en":"With no default provider in system settings, drafts, suggestions, naming and other one-shot AI work run on the first enabled provider saved in the interface instead of failing"},
+      {"area":"panel","zh":"对话框按可见页面限高，客户端里底边不再压到状态栏；AI 运维中心和 AI 改动切换标签、加载列表时高度不再跳动；AI 改动的时间列显示完整时间","en":"Dialogs fit inside the visible page, so in the client their bottom no longer runs under the status bar; AI operations and AI changes keep one height while loading; the AI changes time column shows the whole time"},
+      {"area":"panel","zh":"帮助抽屉可以用鼠标滚轮滚动，打开时页面仍可操作；有关闭按钮，帮助按钮可开可关","en":"The help drawer scrolls with the mouse wheel and leaves the page usable; it has a close button and the help button toggles it"},
+      {"area":"panel","zh":"停在确认卡片上的 AI 运行显示为「等你确认」而不是「进行中」","en":"AI runs stopped on a confirmation card read \"waiting for you\" instead of running"},
+      {"area":"panel","zh":"设置页页头的「保存」只在有未保存的修改时可点","en":"The settings page header save button is active only with unsaved changes"},
+      {"area":"panel","zh":"Kubernetes 集群连不上时用中文说明原因（Agent 离线、连接主机拒绝访问、API 不可达、超时、证书、凭据），原始错误放在悬停提示和集群页里","en":"An unreachable Kubernetes cluster says why in plain words, with the original error as a tooltip and on the cluster page"},
+      {"area":"panel","zh":"AI 输入框「+」菜单里选择图片文件的项改名为「添加图片」","en":"The AI composer's + menu item for image files reads \"Add images\""},
+      {"area":"client","zh":"任务摘要放进客户端状态栏，不再浮在页面内容上挡住终端提示和表格","en":"The task summary sits in the client status bar instead of floating over terminals and tables"}
+    ]
+  },
+  {
     "release": 381,
     "date": "2026-11-14",
     "items": [
