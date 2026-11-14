@@ -101,7 +101,7 @@ export function AIChangesPanel({ hostName }: { hostName: (id?: string) => string
           { key: "time", header: t("aiChangeList.time"), width: 200, value: (change) => change.createdAt, cell: (change) => <span className="text-muted-foreground">{formatTimestamp(change.createdAt)}</span> },
           { key: "summary", header: t("aiChangeList.change"), required: true, value: (change) => change.summary, cell: (change) => (
             // A long command is cut to the column; status and undo stay in view.
-            <div className="min-w-0 max-w-[min(28rem,45vw)]">
+            <div className="min-w-0 max-w-[min(24rem,38vw)]">
               <p className="truncate font-medium" title={serverText(change.summary)}>{serverText(change.summary.split("\n", 1)[0])}</p>
               <p className="truncate text-xs text-muted-foreground">{[change.tool, change.hostId ? hostName(change.hostId) : "", t(`aiChangeList.source.${change.source}`)].filter(Boolean).join(" · ")}</p>
             </div>
@@ -110,7 +110,7 @@ export function AIChangesPanel({ hostName }: { hostName: (id?: string) => string
           { key: "undo", header: t("aiChangeList.undo"), align: "right", required: true, cell: (change) => canUndo(change)
             ? <Button size="sm" variant="outline" loading={busy === change.id} disabled={Boolean(busy)} title={serverText(change.undoSummary)} onClick={() => void undo(change)}><Undo2 className="h-3.5 w-3.5" />{t("aiChanges.undo")}</Button>
             : change.status === "undone" ? <span className="text-xs text-muted-foreground">{formatTimestamp(change.undoneAt)}</span>
-              : <span className="block max-w-[16rem] truncate text-xs text-muted-foreground" title={serverText(change.undoReason)}>{change.undoReason ? t("aiChanges.notUndoable", { reason: serverText(change.undoReason) }) : ""}</span> },
+              : <span className="block max-w-[12rem] truncate text-xs text-muted-foreground" title={serverText(change.undoReason)}>{change.undoReason ? t("aiChanges.notUndoable", { reason: serverText(change.undoReason) }) : ""}</span> },
         ]}
       />
     </>
@@ -128,7 +128,7 @@ export function AIChangesButton({ hostName }: { hostName: (id?: string) => strin
         <span className="flex-1">{t("aiChangeList.title")}</span>
       </PlainButton>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-4xl overflow-y-auto md:h-[min(48rem,calc(var(--panel-viewport-height,100dvh)-3rem))]">
+        <DialogContent className="max-w-5xl overflow-y-auto md:h-[min(48rem,calc(var(--panel-viewport-height,100dvh)-3rem))]">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2"><History className="h-4 w-4 text-primary" />{t("aiChangeList.title")}</DialogTitle>
             <DialogDescription>{t("aiChangeList.description")}</DialogDescription>
