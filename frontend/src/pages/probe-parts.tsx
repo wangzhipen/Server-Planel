@@ -41,6 +41,11 @@ export function fmtMs(value?: number) {
   return value >= 1000 ? `${(value / 1000).toFixed(2)} s` : `${value.toFixed(value < 10 ? 1 : 0)} ms`;
 }
 
+/** An average over successful samples; 0 means there were none. */
+export function averageMs(value?: number) {
+  return value && value > 0 ? fmtMs(value) : "—";
+}
+
 export function pct(value: number) {
   return value < 0 ? "—" : `${value >= 99.995 ? "100" : value.toFixed(2)}%`;
 }

@@ -17,7 +17,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { useConfirm } from "@/components/confirm-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
-import { AlertList, DomainCheck, NodePicker, ProbeSettings, QuickTest, ResultTable, SpecFields, fmtMs, inputClass, kindLabel, pct, type AlertRecord, type ProbeNode, type ProbeResult, type ProbeSpec, type Tx } from "./probe-parts";
+import { AlertList, DomainCheck, NodePicker, ProbeSettings, QuickTest, ResultTable, SpecFields, averageMs, fmtMs, inputClass, kindLabel, pct, type AlertRecord, type ProbeNode, type ProbeResult, type ProbeSpec, type Tx } from "./probe-parts";
 import { ProbeMap } from "./probe-map";
 import { ChinaQuality } from "./probe-china";
 import { LoadFailed } from "@/components/load-failed";
@@ -278,7 +278,7 @@ function CheckDetail({ checkId, nodes, onClose, onRun, onEdit }: { checkId: stri
         {data && (
           <div className="space-y-5">
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              {[[tx("24 小时可用率", "24h availability"), pct(data.availability24h)], [tx("7 天", "7 days"), pct(data.availability7d)], [tx("30 天", "30 days"), pct(data.availability30d)], [tx("24 小时平均响应", "24h average"), fmtMs(data.avgMs24h)]].map(([label, value]) => <div key={label} className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-lg font-semibold tabular-nums">{value}</p></div>)}
+              {[[tx("24 小时可用率", "24h availability"), pct(data.availability24h)], [tx("7 天", "7 days"), pct(data.availability7d)], [tx("30 天", "30 days"), pct(data.availability30d)], [tx("24 小时平均响应", "24h average"), averageMs(data.avgMs24h)]].map(([label, value]) => <div key={label} className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-lg font-semibold tabular-nums">{value}</p></div>)}
             </div>
             {data.budget && <BudgetBar budget={data.budget} tx={tx} />}
             {[data.certNotice, data.availNotice].filter(Boolean).map((notice) => <p key={notice} className="rounded-lg bg-warning/10 px-3 py-2 text-sm text-warning">{notice}</p>)}
@@ -486,7 +486,7 @@ export function ProbePage() {
                     {check.lastSummary && <p className={cn("mt-0.5 truncate text-xs", check.state === "down" ? "text-destructive" : "text-muted-foreground")} title={check.lastSummary}>{localize(chineseErrorPhrases(check.lastSummary), englishServerMessage(check.lastSummary) || check.lastSummary)}{check.certNotice ? ` · ${check.certNotice}` : ""}{check.availNotice ? ` · ${check.availNotice}` : ""}</p>}
                   </PlainButton>
                   <div className="w-52 max-w-full overflow-hidden" title={tx("最近 48 次：高度为响应时间，红色失败，灰色未执行", "Last 48 runs: height = response time, red = failed, grey = not run")}><RunBars recent={check.recent} /></div>
-                  <div className="w-24 text-right text-xs tabular-nums"><p className="font-medium">{pct(check.availability24h)}</p><p className="text-muted-foreground">{fmtMs(check.avgMs24h)}</p>{check.budget && <p className={cn(budgetTone(check.budget.remaining))} title={tx("SLO {t}% 的错误预算剩余", "Error budget left under the {t}% SLO", { t: check.budget.target })}>{tx("预算 {n}%", "budget {n}%", { n: Math.round(check.budget.remaining) })}</p>}</div>
+                  <div className="w-24 text-right text-xs tabular-nums"><p className="font-medium">{pct(check.availability24h)}</p><p className="text-muted-foreground">{averageMs(check.avgMs24h)}</p>{check.budget && <p className={cn(budgetTone(check.budget.remaining))} title={tx("SLO {t}% 的错误预算剩余", "Error budget left under the {t}% SLO", { t: check.budget.target })}>{tx("预算 {n}%", "budget {n}%", { n: Math.round(check.budget.remaining) })}</p>}</div>
                   {muting === check.id ? (
                     <div className="flex items-center gap-1">
                       <span className="text-xs text-muted-foreground">{tx("静默", "Mute")}</span>
