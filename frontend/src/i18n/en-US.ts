@@ -1887,7 +1887,7 @@ export const enUS: TranslationTree = {
     imageType: "Image",
     archiveType: "Archive",
     textType: "Text",
-    otherType: "Other",
+    otherType: "File",
     selection: "Select",
     name: "Name",
     type: "Type",

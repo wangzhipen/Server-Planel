@@ -138,15 +138,19 @@ export function FileListPane({ fm }: { fm: FileManagerController }) {
             {(host.hosts.data?.hosts.length || 0) > 1 && <Button size="sm" variant="outline" onClick={() => setSendPaths(visibleEntries.filter((entry) => entry.path && !entry.directory && selected.includes(entry.path)).map((entry) => entry.path as string))} disabled={busy || !visibleEntries.some((entry) => entry.path && !entry.directory && selected.includes(entry.path))} disabledReason={localize("选择要发送的文件（不含文件夹）", "Select files to send (not folders)")}><Send className="h-4 w-4" />{localize("发送到其他主机", "Send to host")}</Button>}
             {linuxTools && <Button size="sm" variant="outline" onClick={() => setGrepOpen(true)} disabled={!socket}><TextSearch className="h-4 w-4" />{localize("搜索内容", "Search contents")}</Button>}
             {host.hostId && isLinuxHost(host.host?.os) && <Button size="sm" variant="outline" onClick={() => setTrashOpen(true)}><Recycle className="h-4 w-4" />{localize("回收站", "Recycle bin")}</Button>}
-            <Button
-              size="sm"
-              variant="destructive"
-              onClick={removeSelected}
-              disabled={!selected.length || !socket || busy}
-            >
-              <Trash2 className="h-4 w-4" />
-              {t("core.batchDelete", { count: selected.length })}
-            </Button>
+            {/* Shown once something is selected: a red button with nothing to
+                delete only draws the eye. */}
+            {selected.length > 0 && (
+              <Button
+                size="sm"
+                variant="destructive"
+                onClick={removeSelected}
+                disabled={!socket || busy}
+              >
+                <Trash2 className="h-4 w-4" />
+                {t("core.batchDelete", { count: selected.length })}
+              </Button>
+            )}
           </div>
           {listing ? (
             <div className="flex justify-center py-12">
@@ -246,7 +250,7 @@ export function FileListPane({ fm }: { fm: FileManagerController }) {
                         </Button>
                         {search && <p className={windowed ? "mt-0.5 truncate pl-6 font-mono text-xs text-muted-foreground" : "mt-0.5 break-all pl-6 font-mono text-xs text-muted-foreground"} title={entry.path}>{entry.path}</p>}
                       </TableCell>
-                      <TableCell className="whitespace-nowrap">{kind.label}</TableCell>
+                      <TableCell className="whitespace-nowrap" title={kind.title}>{kind.label}</TableCell>
                       <TableCell className="whitespace-nowrap tabular-nums">
                         {!entry.directory ? formatBytes(entry.size)
                           : entry.path && dirSizes[entry.path]?.virtual ? <span className="text-muted-foreground" title={localize("内核生成的虚拟文件系统，不占磁盘空间", "A virtual file system made by the kernel; it takes no disk space")}>{localize("虚拟", "Virtual")}</span>

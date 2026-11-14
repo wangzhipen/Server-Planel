@@ -19,7 +19,23 @@ export type Entry = {
   permissions?: string;
   mode?: string;
   type?: string;
+  /** A symbolic link (a link to a directory is also a directory) and its target. */
+  symlink?: boolean;
+  target?: string;
 };
+
+/** What a list entry is, for its type column and icon. A link is a link
+ * first, whatever it points to; a file with no known kind is a plain file. */
+export function entryKind(entry: Entry): "link" | "directory" | "image" | "archive" | "text" | "file" {
+  if (entry.symlink) return "link";
+  if (entry.directory) return "directory";
+  const type = String(entry.type || "").toLowerCase();
+  const name = String(entry.name || "").toLowerCase();
+  if (type.includes("image") || /\.(png|jpe?g|gif|webp|svg|bmp)$/.test(name)) return "image";
+  if (type.includes("archive") || /\.(zip|tar|gz|bz2|7z|rar)$/.test(name)) return "archive";
+  if (type.includes("text") || /\.(txt|md|json|yaml|yml|conf|log|sh|css|js|ts|tsx|html|go)$/.test(name)) return "text";
+  return "file";
+}
 
 /** readOnly: "large" previews a part of a big file, "encoding" shows text in
  * another encoding until it is converted to UTF-8 (converted). */

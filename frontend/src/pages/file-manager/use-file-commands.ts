@@ -1,12 +1,13 @@
 // Search, copy and paste, archives, creating files and the derived state the
 // views need.
 import { fileNameError, runFileBatch } from "@/lib/file-experience";
-import { Archive, File, Folder, Image } from "lucide-react";
+import { Archive, File, FileSymlink, Folder, FolderSymlink, Image } from "lucide-react";
+import "@/i18n/pages/file-link";
 import { localize } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { formatBytes } from "@/lib/formatters";
 import { startArchiveTask } from "@/pages/file-tools";
-import { type Entry, type Frame, archiveErrorText, base64, driveRoot, object } from "@/pages/file-manager/shared";
+import { type Entry, type Frame, archiveErrorText, base64, driveRoot, entryKind, object } from "@/pages/file-manager/shared";
 import type { useFileManagerState } from "@/pages/file-manager/use-file-manager-state";
 import type { useFileSession } from "@/pages/file-manager/use-file-session";
 import type { useFileActions } from "@/pages/file-manager/use-file-actions";
@@ -127,21 +128,15 @@ export function useFileCommands(ctx: ReturnType<typeof useFileManagerState> & Re
     if (!/^(\/|[A-Za-z]:[\\/])/.test(next)) { setError(localize("请输入完整路径，例如 /var/www", "Enter a full path, e.g. /var/www")); return; }
     void loadPath(next.length > 1 ? driveRoot(next.replace(/[\\/]+$/, "")) : next);
   }
-  const classify = (entry: Entry) => {
-    if (entry.directory)
-      return { label: t("core.directoryType"), icon: Folder };
-    const type = String(entry.type || "").toLowerCase();
-    const name = String(entry.name || "").toLowerCase();
-    if (type.includes("image") || /\.(png|jpe?g|gif|webp|svg|bmp)$/.test(name))
-      return { label: t("core.imageType"), icon: Image };
-    if (type.includes("archive") || /\.(zip|tar|gz|bz2|7z|rar)$/.test(name))
-      return { label: t("core.archiveType"), icon: Archive };
-    if (
-      type.includes("text") ||
-      /\.(txt|md|json|yaml|yml|conf|log|sh|css|js|ts|tsx|html|go)$/.test(name)
-    )
-      return { label: t("core.textType"), icon: File };
-    return { label: t("core.otherType"), icon: File };
+  const classify = (entry: Entry): { label: string; icon: typeof File; title?: string } => {
+    switch (entryKind(entry)) {
+      case "link": return { label: t("fileLink.type"), icon: entry.directory ? FolderSymlink : FileSymlink, title: entry.target ? t("fileLink.pointsTo", { target: entry.target }) : undefined };
+      case "directory": return { label: t("core.directoryType"), icon: Folder };
+      case "image": return { label: t("core.imageType"), icon: Image };
+      case "archive": return { label: t("core.archiveType"), icon: Archive };
+      case "text": return { label: t("core.textType"), icon: File };
+      default: return { label: t("core.otherType"), icon: File };
+    }
   };
   function createFile() { setCreation("file"); setNewName(""); setNameError(""); }
   function createDirectory() { setCreation("directory"); setNewName(""); setNameError(""); }

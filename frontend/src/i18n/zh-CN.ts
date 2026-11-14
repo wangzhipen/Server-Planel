@@ -1784,7 +1784,7 @@ export const zhCN = {
     imageType: "图片",
     archiveType: "压缩包",
     textType: "文本",
-    otherType: "其他",
+    otherType: "文件",
     selection: "选择",
     name: "名称",
     type: "类型",
