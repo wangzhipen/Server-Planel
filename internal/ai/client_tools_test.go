@@ -164,3 +164,18 @@ func TestClientToolCallRestsTheTurnOnTheClient(t *testing.T) {
 		t.Fatalf("no client card in %s", output.String())
 	}
 }
+
+func TestTheClientNoteNamesTheOfferedToolsAndOnlyInTheClient(t *testing.T) {
+	if clientPromptNote(nil) != "" {
+		t.Fatal("a browser conversation is told it is in the client")
+	}
+	note := clientPromptNote(clientToolsFor(ChatRequest{Client: &ClientInfo{Tools: []string{"local_net_check", "local_open"}}}))
+	for _, want := range []string{"客户端", "local_net_check", "local_open", "place=split"} {
+		if !strings.Contains(note, want) {
+			t.Fatalf("note lacks %q: %s", want, note)
+		}
+	}
+	if clientPromptNote(clientToolsFor(ChatRequest{Client: &ClientInfo{Tools: []string{"local_open"}}, Headless: true})) != "" {
+		t.Fatal("automation is told it is in the client")
+	}
+}

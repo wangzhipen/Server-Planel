@@ -270,3 +270,21 @@ func isClientTool(tools []MCPTool, name string) bool {
 	}
 	return false
 }
+
+// clientPromptNote tells the model it is in the user's Windows client and
+// when the local_* tools are the right ones. Without it, "check from my
+// computer" went to the panel's own network check and "open web02's
+// terminal next to its monitoring" was answered with "open a browser tab".
+func clientPromptNote(tools []MCPTool) string {
+	if len(tools) == 0 {
+		return ""
+	}
+	names := make([]string, 0, len(tools))
+	for _, tool := range tools {
+		names = append(names, tool.Name)
+	}
+	return "\n\n## 你在用户的客户端里\n用户在自己电脑上的 Server Panel 客户端里和你对话，这些工具在用户这台电脑上运行（每次由用户确认）：" + strings.Join(names, "、") + "。\n" +
+		"- 用户说「从我这台电脑 / 本机 / 我这边」检查网络、端口或连通性时，用 local_net_check，不要用面板服务器上的检查工具（那是从面板所在服务器出发）。\n" +
+		"- 用户要打开、摆好、分屏某个页面，或打开某台主机的终端、文件、监控、日志时，用 local_open 直接打开（place=split 分屏），不要让用户自己去浏览器开标签，也不要说做不到。\n" +
+		"- 要看用户屏幕上的报错用 local_screenshot，要本机的日志或配置文件用 local_file_attach，用户说「我刚复制的」用 local_clipboard_read。\n"
+}
