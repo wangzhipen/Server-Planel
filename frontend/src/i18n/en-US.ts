@@ -479,7 +479,7 @@ export const enUS: TranslationTree = {
   },
   settings: {
     navigation: "Settings sections",
-    sections: { general: "System", appearance: "Appearance", members: "Members & access", credentials: "Credentials", ai: "AI service", notifications: "Notifications", security: "Security", advanced: "Advanced", about: "About", runtime: "Service", agent: "Connection" },
+    sections: { general: "General", appearance: "Appearance", members: "Members & access", credentials: "Credentials", ai: "AI service", notifications: "Notifications", security: "Security", advanced: "Advanced", about: "About", runtime: "Service", agent: "Connection" },
     sectionDescriptions: {
       general: "Default folder, message duration, the page opened after sign-in and the time format.",
       appearance: "Theme, language, accent colour, text size, density and motion.",
