@@ -1,4 +1,5 @@
 import type { Translator } from "@/i18n";
+import { chineseErrorPhrases } from "@/errors/english-phrases";
 import { englishServerMessage } from "./server-message-lookup";
 
 export type AppErrorCode =
@@ -205,10 +206,13 @@ export function errorMessage(error: unknown, t: Translator) {
   );
   if (!reason || reason === generic || /^request timed out after \d+ms$/.test(reason)) return generic;
   const cjk = /[一-鿿]/;
-  if (cjk.test(reason)) {
+  // Known English phrases from the Agents and the Docker broker read in Chinese
+  // in the Chinese interface (found in acceptance, r390).
+  const shown = cjk.test(generic) ? chineseErrorPhrases(reason) : reason;
+  if (cjk.test(shown)) {
     // The server already explained it in Chinese: the generic heading in
     // front ("请求参数无效。: …") only repeats the category.
-    if (cjk.test(generic)) return reason;
+    if (cjk.test(generic)) return shown;
     // An English reader gets the panel's English for it, or the category
     // with the server's words kept for reference.
     return englishServerMessage(reason) || `${generic.replace(/[。.]$/, "")} (${reason})`;
