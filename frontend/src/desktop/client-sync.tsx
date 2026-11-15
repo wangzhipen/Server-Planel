@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { v8Api } from "@/api/v8";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/confirm-dialog";
 import { useI18n } from "@/i18n";
 import "@/i18n/pages/client-sync";
 import { applySnapshot, collectSnapshot, loadSyncState, parseSnapshot, saveSyncState, snapshotHash, SHORTCUT_FIELDS, type ShortcutField, type SyncState } from "@/lib/client-sync";
@@ -98,6 +99,7 @@ export function useClientSync(shortcuts: Shortcuts) {
 export function ClientSyncRow({ Row, Toggle }: { Row: (props: { label: string; hint?: string; children: React.ReactNode }) => React.ReactElement; Toggle: (props: { on: boolean; label: string; onChange: (on: boolean) => void }) => React.ReactElement }) {
   const { t } = useI18n();
   const { settings } = useNativeState();
+  const [confirm, confirmDialog] = useConfirm();
   const [state, setState] = useState(() => loadSyncState(window.localStorage));
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -119,6 +121,7 @@ export function ClientSyncRow({ Row, Toggle }: { Row: (props: { label: string; h
     if (on) void run(false);
   };
   const remove = async () => {
+    if (!(await confirm(t("clientSync.removeAsk"), { title: t("clientSync.remove"), confirmLabel: t("clientSync.remove"), destructive: true }))) return;
     setBusy(true);
     try {
       await v8Api.call("DELETE", PATH);
@@ -143,6 +146,7 @@ export function ClientSyncRow({ Row, Toggle }: { Row: (props: { label: string; h
           </div>
         </Row>
       )}
+      {confirmDialog}
     </>
   );
 }

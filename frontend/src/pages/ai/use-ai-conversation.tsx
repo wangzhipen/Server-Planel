@@ -1,5 +1,6 @@
 // Conversations: opening, renaming, sending a turn, following its run as it
 // streams, stopping and regenerating.
+import "@/i18n/pages/ai-memory";
 import { useCallback, useEffect, useRef } from "react";
 import { v8Api, type V8AIChatRequest } from "@/api/v8";
 import { errorMessage } from "@/errors";
@@ -114,6 +115,7 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
     }
   }
   async function removeMemory(id: string) {
+    if (!(await confirm(t("aiMemory.removeAsk"), { title: t("aiMemory.remove"), confirmLabel: t("aiMemory.remove"), destructive: true }))) return;
     try {
       await v8Api.deleteAIMemory(id);
       memories.reload();
