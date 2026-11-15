@@ -118,6 +118,11 @@ routes:
     request: V8ServiceUnitSave
     response: V8ServiceUnitResult
     permission: admin
+  - name: services.unit.delete
+    method: DELETE
+    path: /api/v8/hosts/{hostId}/services/{serviceName}/unit
+    response: V8ServiceUnitResult
+    permission: admin
   - name: processes.tree
     method: GET
     path: /api/v8/hosts/{hostId}/processes/tree

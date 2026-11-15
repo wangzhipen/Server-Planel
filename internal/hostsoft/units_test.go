@@ -98,6 +98,46 @@ func unitHost(reply func(script string) (string, int)) (*Service, *[]string) {
 	return service, &scripts
 }
 
+// A service made with 新建守护服务 could not be removed from the panel at all
+// (found in acceptance, r390). Only self-made units go, never packaged ones.
+func TestDeleteUnitRemovesOnlySelfMadeUnitsAndKeepsACopy(t *testing.T) {
+	service, scripts := unitHost(func(string) (string, int) {
+		return "Removed /etc/systemd/system/multi-user.target.wants/acc-test.service.\n__DELETED__ /etc/systemd/system/acc-test.service.sp-deleted-20261115\n", 0
+	})
+	result, err := service.DeleteUnit(context.Background(), hosts.User{}, "h", "acc-test")
+	if err != nil || result.Backup != "/etc/systemd/system/acc-test.service.sp-deleted-20261115" || result.Path != "/etc/systemd/system/acc-test.service" {
+		t.Fatalf("delete: %+v %v", result, err)
+	}
+	script := (*scripts)[0]
+	for _, want := range []string{`[ -L "$F" ]`, "dpkg -S", "rpm -qf", `cp -p "$F" "$B"`, "systemctl disable --now 'acc-test.service'", "daemon-reload"} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("delete script lacks %q:\n%s", want, script)
+		}
+	}
+	if bash, lookErr := exec.LookPath("bash"); lookErr == nil {
+		check := exec.Command(bash, "-n")
+		check.Stdin = strings.NewReader(script)
+		if output, err := check.CombinedOutput(); err != nil {
+			t.Fatalf("delete script does not parse: %v %s", err, output)
+		}
+	}
+
+	for marker, message := range map[string]string{"__PACKAGED__": "软件包", "__NOTOWN__": "自建"} {
+		service, _ = unitHost(func(string) (string, int) { return marker + "\n", 0 })
+		if _, err := service.DeleteUnit(context.Background(), hosts.User{}, "h", "nginx"); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), message) {
+			t.Fatalf("%s: %v", marker, err)
+		}
+	}
+	// A script that stopped before the end is not reported as deleted.
+	service, _ = unitHost(func(string) (string, int) { return "Failed to disable unit\n", 0 })
+	if _, err := service.DeleteUnit(context.Background(), hosts.User{}, "h", "acc-test"); err == nil || !strings.Contains(err.Error(), "没有完成") {
+		t.Fatalf("unfinished delete: %v", err)
+	}
+	if _, err := service.DeleteUnit(context.Background(), hosts.User{}, "h", "../etc/passwd"); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("bad name accepted: %v", err)
+	}
+}
+
 func TestSaveUnitScriptParsesAndFailuresPutTheFileBack(t *testing.T) {
 	const unit = "[Service]\nExecStart=/usr/bin/python3 -m http.server 8099\n"
 	// The script the host runs must be valid shell: a missing space before

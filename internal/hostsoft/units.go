@@ -400,6 +400,54 @@ systemctl cat ` + shellQuote(name) + ` >/dev/null 2>&1 || { echo "__FAILED__ 找
 	return result, nil
 }
 
+// DeleteUnit removes a service the administrator created as a file under
+// /etc/systemd/system (as 新建守护服务 does): it is stopped and disabled, a
+// copy is kept next to it, the file goes and systemd forgets it. Units a
+// package installed, links (enablement, masks) and units elsewhere are
+// refused, so a system service cannot be removed this way.
+func (s *Service) DeleteUnit(ctx context.Context, user hosts.User, hostID, name string) (UnitResult, error) {
+	name, err := serviceUnit(name)
+	if err != nil {
+		return UnitResult{}, err
+	}
+	path := unitDir + "/" + name
+	N := shellQuote(name)
+	output, err := s.run(ctx, user, hostID, `command -v systemctl >/dev/null 2>&1 || { echo "__UNSUPPORTED__ 这台主机没有 systemd"; exit 0; }
+F=`+shellQuote(path)+`
+if [ -L "$F" ] || [ ! -f "$F" ]; then echo __NOTOWN__; exit 0; fi
+if { command -v dpkg >/dev/null 2>&1 && dpkg -S "$F" >/dev/null 2>&1; } || { command -v rpm >/dev/null 2>&1 && rpm -qf "$F" >/dev/null 2>&1; }; then echo __PACKAGED__; exit 0; fi
+B="$F.sp-deleted-$(date +%Y%m%d%H%M%S)"
+cp -p "$F" "$B" || { echo "__FAILED__ could not keep a copy of the unit"; exit 0; }
+systemctl disable --now `+N+` 2>&1 | tail -n 5
+rm -f "$F"
+systemctl daemon-reload
+systemctl reset-failed `+N+` >/dev/null 2>&1
+echo "__DELETED__ $B"
+`, time.Minute)
+	if err != nil {
+		return UnitResult{}, err
+	}
+	switch {
+	case hasLine(output, "__NOTOWN__"):
+		return UnitResult{}, invalid("只能删除 /etc/systemd/system 下自建的服务单元")
+	case hasLine(output, "__PACKAGED__"):
+		return UnitResult{}, invalid("这个服务由软件包安装，请用软件管理卸载")
+	}
+	result := UnitResult{Path: path}
+	for _, line := range strings.Split(output, "\n") {
+		if backup, ok := strings.CutPrefix(strings.TrimSpace(line), "__DELETED__ "); ok {
+			result.Backup = backup
+		} else if strings.TrimSpace(line) != "" {
+			result.Output += strings.TrimSpace(line) + "\n"
+		}
+	}
+	if result.Backup == "" {
+		return UnitResult{}, fmt.Errorf("删除服务没有完成：%s", clipRunes(strings.TrimSpace(output), 100))
+	}
+	result.Output = strings.TrimSpace(result.Output)
+	return result, nil
+}
+
 // restoreUnit puts the unit file back as it was before a save that did not
 // finish: the backup, or no file for a new unit.
 func (s *Service) restoreUnit(ctx context.Context, user hosts.User, hostID, quotedPath, restore string) {

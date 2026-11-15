@@ -39,6 +39,7 @@ func RegisterHostSoftRoutes(group *gin.RouterGroup, handler *HostSoftHandler) {
 	group.PUT(generated.GinPath("software.host.config.save"), handler.SaveConfig)
 	group.GET(generated.GinPath("services.unit"), handler.Unit)
 	group.PUT(generated.GinPath("services.unit.save"), handler.SaveUnit)
+	group.DELETE(generated.GinPath("services.unit.delete"), handler.DeleteUnit)
 	group.PUT(generated.GinPath("services.policy.save"), handler.SavePolicy)
 	group.GET(generated.GinPath("processes.tree"), handler.ProcessTree)
 	group.GET(generated.GinPath("network.firewallHits"), handler.FirewallHits)
@@ -115,6 +116,21 @@ func (h *HostSoftHandler) SaveUnit(c *gin.Context) {
 	}
 	result, err := h.service.SaveUnit(c.Request.Context(), user, c.Param("hostId"), c.Param("serviceName"), input.Content, input.Start)
 	h.record(c, principal, "services.unit.save", c.Param("serviceName"), err)
+	if err != nil {
+		writeHostSoftError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "result": result})
+}
+
+// DeleteUnit removes a self-made service unit (stopped, disabled, a copy kept).
+func (h *HostSoftHandler) DeleteUnit(c *gin.Context) {
+	principal, user, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	result, err := h.service.DeleteUnit(c.Request.Context(), user, c.Param("hostId"), c.Param("serviceName"))
+	h.record(c, principal, "services.unit.delete", c.Param("serviceName"), err)
 	if err != nil {
 		writeHostSoftError(c, err)
 		return

@@ -13,6 +13,8 @@ import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { useConfirm } from "@/components/confirm-dialog";
+import "@/i18n/pages/service-delete";
 
 /* systemd units: edit or create a unit, the restart policy and resource
    limits, dependencies, and one action on a service across many hosts. */
@@ -80,7 +82,8 @@ export function UnitDialog({ hostId, service, onClose, onSaved }: { hostId: stri
   const [start, setStart] = useState(false);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<UnitResult | null>(null);
-  const load = () => v8Api.call<{ unit: Unit }>("GET", `${base(hostId, service)}/unit`).then((response) => {
+  const [confirm, confirmDialog] = useConfirm();
+  const load =() => v8Api.call<{ unit: Unit }>("GET", `${base(hostId, service)}/unit`).then((response) => {
     setUnit(response.unit);
     setContent(mainUnitText(response.unit.content));
     setPolicy(response.unit.panel);
@@ -99,6 +102,26 @@ export function UnitDialog({ hostId, service, onClose, onSaved }: { hostId: stri
       void load();
     } catch (reason) {
       toast(tx("保存失败", "Save failed"), errorMessage(reason, t));
+    } finally {
+      setBusy(false);
+    }
+  }
+  // Only a unit file under /etc/systemd/system (a self-made service) can go;
+  // the server refuses packaged units as well.
+  async function deleteUnit() {
+    if (!unit) return;
+    const name = unit.name || service;
+    const ok = await confirm(t("serviceDelete.confirm", { name, path: unit.path }), { title: t("serviceDelete.title", { name }), confirmLabel: t("serviceDelete.action"), destructive: true });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      const response = await v8Api.call<{ success: boolean; result: UnitResult }>("DELETE", `${base(hostId, service)}/unit`);
+      if (!response.success) throw responseError(response, t);
+      toast(t("serviceDelete.done", { name }), response.result.backup ? t("serviceDelete.kept", { backup: response.result.backup }) : undefined);
+      onSaved();
+      onClose();
+    } catch (reason) {
+      toast(t("serviceDelete.failed"), errorMessage(reason, t));
     } finally {
       setBusy(false);
     }
@@ -122,6 +145,7 @@ export function UnitDialog({ hostId, service, onClose, onSaved }: { hostId: stri
 
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
+      {confirmDialog}
       <DialogContent className="max-w-3xl grid-cols-[minmax(0,1fr)] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="font-mono">{unit?.name || service}</DialogTitle>
@@ -161,6 +185,7 @@ export function UnitDialog({ hostId, service, onClose, onSaved }: { hostId: stri
                 <Textarea className="min-h-[320px] w-full rounded-lg border bg-background p-3 font-mono text-xs" spellCheck={false} value={content} onChange={(event) => setContent(event.target.value)} />
                 <label className="flex items-center gap-2 text-sm"><Checkbox checked={start} onChange={(event) => setStart(event.target.checked)} />{tx("保存后设为开机自启并重启服务", "Enable at boot and restart after saving")}</label>
                 <div className="flex justify-end gap-2">
+                  {unit.override && unit.exists && <Button variant="destructive" className="mr-auto" disabled={busy} onClick={() => void deleteUnit()}>{t("serviceDelete.action")}</Button>}
                   <Button variant="outline" disabled={busy} onClick={() => setContent(mainUnitText(unit.content))}>{tx("还原", "Revert")}</Button>
                   <Button disabled={busy || !content.includes("[Service]")} onClick={() => void saveFile()}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{tx("检查并保存", "Check and save")}</Button>
                 </div>
