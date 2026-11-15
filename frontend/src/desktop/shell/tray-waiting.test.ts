@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createTranslator } from "@/i18n";
 import "@/i18n/pages/ai-notice";
-import { freshWaiting, waitingNotice } from "@/desktop/shell/tray-waiting";
+import { freshWaiting, goneWaiting, waitingNotice } from "@/desktop/shell/tray-waiting";
 import type { WaitingAction } from "@/components/inbox-waiting";
 
 const now = Date.parse("2026-11-13T10:00:00Z");
@@ -23,5 +23,14 @@ describe("AI changes in the notification card (CA7)", () => {
     const high = waitingNotice(item("act_2", 1, "l3"), t, () => "web01");
     expect(high.risk).toBe("L3");
     expect(high.title).toContain("高危");
+  });
+
+  // A card stayed after its change was handled in the page (found in acceptance, r390).
+  it("withdraws announced changes that are no longer waiting", () => {
+    const announced = new Set(["act_1", "act_2"]);
+    expect(goneWaiting([item("act_2", 1)], announced)).toEqual(["act_1"]);
+    expect([...announced]).toEqual(["act_2"]);
+    expect(goneWaiting([item("act_2", 1)], announced)).toEqual([]);
+    expect(goneWaiting([], announced)).toEqual(["act_2"]);
   });
 });

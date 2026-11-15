@@ -48,6 +48,11 @@ export function NotificationCard() {
     // The answer is read, then the notice goes.
     window.setTimeout(() => setNotices((list) => list.filter((item) => item.id !== id)), event.ok === true ? 4_000 : 8_000);
   }), []);
+  // A change handled elsewhere is withdrawn by the client.
+  useEffect(() => onNativeEvent((event) => {
+    if (event.t !== "noticeGone") return;
+    setNotices((list) => list.filter((item) => item.id !== String(event.id || "")));
+  }), []);
   const decide = (id: string, approve: boolean) => {
     setOutcomes((current) => ({ ...current, [id]: { working: true } }));
     desktopPost({ t: approve ? "cardApprove" : "cardReject", id });

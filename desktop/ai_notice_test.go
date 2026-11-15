@@ -67,3 +67,29 @@ func TestAINoticeIDsAreChecked(t *testing.T) {
 		t.Fatal("refused a real id")
 	}
 }
+
+// A card stayed after its change was approved in the page (found in
+// acceptance, r390). The announcing window withdraws it, also on a locked
+// client; another window cannot, and a bad id does nothing.
+func TestHandledChangesLeaveTheCard(t *testing.T) {
+	a, _ := consentFixture(t, true)
+	prod := &Window{app: a, id: "main", panelID: "p1"}
+	other := &Window{app: a, id: "p2x", panelID: "p2"}
+	card := &Card{app: a, notices: map[string]cardNotice{}}
+	card.showAI(prod, "act_1", "AI 等你确认", "", false, false)
+	card.showAI(prod, "act_2", "AI 有修改等你确认", "", false, true)
+	card.withdrawAI(other, "act_1")
+	card.withdrawAI(prod, "../x")
+	if len(card.notices) != 2 {
+		t.Fatalf("withdrawn by the wrong window or a bad id: %v", card.notices)
+	}
+	card.withdrawAI(prod, "act_1")
+	card.withdrawAI(prod, "act_2")
+	if len(card.notices) != 0 {
+		t.Fatalf("still showing %v", card.notices)
+	}
+	last := card.waiting[len(card.waiting)-2:]
+	if last[0]["t"] != "noticeGone" || last[0]["id"] != "1" || last[1]["id"] != "2" {
+		t.Fatalf("events %v", last)
+	}
+}

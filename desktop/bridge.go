@@ -249,6 +249,11 @@ func (w *Window) onMessage(message, source string) {
 		if a.cardWindow != nil {
 			a.cardWindow.decided(w, m.ID, m.On, m.Content)
 		}
+	case "aiNoticeGone":
+		// The change was handled elsewhere: its card notice goes.
+		if a.cardWindow != nil {
+			a.cardWindow.withdrawAI(w, m.ID)
+		}
 	case "alerts":
 		if a.reporter(w) {
 			a.tray.setAlerts(w.panelID, m.Count, m.Critical)

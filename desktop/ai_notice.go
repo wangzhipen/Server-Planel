@@ -49,10 +49,11 @@ func (a *App) notifyAI(w *Window, id, title, body, risk string) {
 func (c *Card) showAI(window *Window, id, title, body string, high, locked bool) {
 	c.seq++
 	key := strconv.Itoa(c.seq)
+	waiting := id
 	if locked {
 		id = "" // nothing is decided on a locked client
 	}
-	c.notices[key] = cardNotice{window: window, ai: id, high: high}
+	c.notices[key] = cardNotice{window: window, ai: id, waiting: waiting, high: high}
 	panel := ""
 	if window != nil && window.panel != nil && len(c.app.config.Panels) > 1 {
 		panel = window.panel.label()
@@ -87,6 +88,22 @@ func (c *Card) decided(w *Window, id string, ok bool, text string) {
 		return
 	}
 	c.send(map[string]any{"t": "noticeResult", "id": id, "ok": ok, "text": truncateRunes(text, 200)})
+}
+
+// withdrawAI takes back the notices for a change that is no longer waiting:
+// it was approved or declined in the page, expired, or ran (found in
+// acceptance, r390, where a card stayed after the change was handled). Only
+// the window that announced the change can withdraw it.
+func (c *Card) withdrawAI(w *Window, id string) {
+	if !waitingActionID.MatchString(id) {
+		return
+	}
+	for key, notice := range c.notices {
+		if notice.waiting == id && notice.window == w {
+			delete(c.notices, key)
+			c.send(map[string]any{"t": "noticeGone", "id": key})
+		}
+	}
 }
 
 func truncateRunes(text string, limit int) string {

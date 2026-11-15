@@ -49,7 +49,10 @@ type cardNotice struct {
 	key    string
 	ack    string // the alert it is about, to acknowledge from the card
 	ai     string // the waiting AI change it is about (plan CA7)
-	high   bool   // that change is high risk: the card never approves it
+	// waiting is that change's id even on a locked client, where ai is
+	// empty, so the notice can still be withdrawn once the change is handled.
+	waiting string
+	high    bool // that change is high risk: the card never approves it
 }
 
 const mbIconHand = 0x10

@@ -8,7 +8,7 @@ import "@/i18n/pages/ai-notice";
 import { useEffect, useRef, useState } from "react";
 import { v8Api } from "@/api/v8";
 import { isHighRisk, loadWaiting, OPEN_INBOX_EVENT, type WaitingAction } from "@/components/inbox-waiting";
-import { inboxChanged } from "@/lib/inbox";
+import { inboxChanged, onInboxChanged } from "@/lib/inbox";
 import { desktopPost } from "@/lib/desktop";
 import { useI18n, type Translator } from "@/i18n";
 import { useNativeEvent } from "@/desktop/native";
@@ -22,6 +22,19 @@ export function freshWaiting(items: readonly WaitingAction[], seen: Set<string>,
   const fresh = items.filter((item) => !seen.has(item.id) && (!first || now - Date.parse(item.createdAt) < FRESH_MS));
   for (const item of items) seen.add(item.id);
   return fresh;
+}
+
+/**
+ * Announced changes that are no longer waiting: approved or declined in the
+ * page, expired or run. Their card notices are withdrawn (found in acceptance,
+ * r390, where a card stayed after the change was handled). They are dropped
+ * from announced.
+ */
+export function goneWaiting(items: readonly WaitingAction[], announced: Set<string>) {
+  const present = new Set(items.map((item) => item.id));
+  const gone = [...announced].filter((id) => !present.has(id));
+  for (const id of gone) announced.delete(id);
+  return gone;
 }
 
 /** What the card says about one change: the action, the host, a little detail. */
@@ -45,11 +58,14 @@ export function useTrayWaiting(enabled: boolean, hostName: (id?: string) => stri
   const [tick, setTick] = useState(0);
   const seen = useRef(new Set<string>());
   const first = useRef(true);
+  const announced = useRef(new Set<string>());
   const latest = useRef(items);
   latest.current = items;
   const words = useRef({ t, hostName });
   words.current = { t, hostName };
   useNativeEvent("resume", () => setTick((value) => value + 1));
+  // A change handled in the inbox or the chat leaves the card at once, not at the next poll.
+  useEffect(() => onInboxChanged(() => setTick((value) => value + 1)), []);
   useNativeEvent("showWaiting", () => window.dispatchEvent(new CustomEvent(OPEN_INBOX_EVENT, { detail: { section: "waiting" } })));
   // The card's Approve or Decline, carried out in this signed-in page.
   useNativeEvent("aiDecide", (event) => {
@@ -80,7 +96,11 @@ export function useTrayWaiting(enabled: boolean, hostName: (id?: string) => stri
       setItems(list);
       const fresh = freshWaiting(list, seen.current, first.current, Date.now());
       first.current = false;
-      for (const item of fresh) desktopPost(waitingNotice(item, words.current.t, words.current.hostName));
+      for (const id of goneWaiting(list, announced.current)) desktopPost({ t: "aiNoticeGone", id });
+      for (const item of fresh) {
+        announced.current.add(item.id);
+        desktopPost(waitingNotice(item, words.current.t, words.current.hostName));
+      }
     }).catch(() => undefined);
     void read();
     const timer = window.setInterval(read, POLL_MS);
