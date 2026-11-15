@@ -29,6 +29,7 @@ func TestReauthRequiredRoutes(t *testing.T) {
 		{http.MethodPost, "/api/v8/account/reauth", false},
 		{http.MethodPut, "/api/v8/account/password", false},
 		{http.MethodPost, "/api/v8/account/email", true},
+		{http.MethodPost, "/api/v8/account/mfa/recovery-codes", true},
 		{http.MethodDelete, "/api/v8/account/email", false},
 		{http.MethodPut, "/api/v8/settings/mail", true},
 		{http.MethodPost, "/api/v8/settings/mail/test", false},

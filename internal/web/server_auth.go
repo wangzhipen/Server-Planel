@@ -4,7 +4,9 @@ package web
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
+	"strconv"
 
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
 	"github.com/dapenginfo/server-panel-v4/internal/security"
@@ -50,7 +52,7 @@ func (s *Server) login(writer http.ResponseWriter, request *http.Request) {
 		case errors.Is(err, auth.ErrInvalidCode):
 			s.recordAudit(request.Context(), unknown, "auth.mfa", "", clientAddress, "failed", "invalid one-time code")
 			observe("", false, "mfa")
-			s.renderLogin(writer, request, http.StatusUnauthorized, loginPageData{Username: username, MFAToken: pending, Remember: request.FormValue("remember") == "1", CredentialError: "验证码不正确，请重新输入当前显示的 6 位数字。"})
+			s.renderLogin(writer, request, http.StatusUnauthorized, loginPageData{Username: username, MFAToken: pending, Remember: request.FormValue("remember") == "1", CredentialError: "验证码或恢复码不正确，请重新输入。"})
 			return
 		case errors.Is(err, auth.ErrLocked):
 			s.recordAudit(request.Context(), unknown, "auth.login", "", clientAddress, "failed", "account locked")
@@ -60,6 +62,15 @@ func (s *Server) login(writer http.ResponseWriter, request *http.Request) {
 			return
 		case err != nil:
 			s.renderLoginPage(writer, request, http.StatusUnauthorized, username, "两步验证已过期，请重新输入账号和密码。")
+			return
+		}
+		if auth.IsRecoveryCode(request.FormValue("code")) {
+			left, _ := s.services.Auth.RecoveryCodesLeft(request.Context(), user.ID)
+			s.recordAudit(request.Context(), user, "auth.login", "", clientAddress, "success", fmt.Sprintf("login succeeded (recovery code; %d left)", left))
+			observe(user.ID, true, "")
+			// The workspace says how many are left (components/recovery-notice).
+			http.SetCookie(writer, &http.Cookie{Name: recoveryNoticeCookie, Value: strconv.Itoa(left), Path: "/", Secure: s.secureCookie(request), SameSite: http.SameSiteStrictMode, MaxAge: 600})
+			s.finishLogin(writer, request, session)
 			return
 		}
 		s.recordAudit(request.Context(), user, "auth.login", "", clientAddress, "success", "login succeeded (two-factor)")
@@ -121,3 +132,7 @@ func (s *Server) logout(writer http.ResponseWriter, request *http.Request) {
 func (s *Server) secureCookie(request *http.Request) bool {
 	return s.services.ProxyPolicy.IsHTTPS(request)
 }
+
+// recoveryNoticeCookie carries, for a few minutes after a sign-in with a
+// recovery code, how many codes are left; the workspace shows it once.
+const recoveryNoticeCookie = "sp_recovery_left"

@@ -252,8 +252,8 @@ func (s *Service) CompleteMFA(ctx context.Context, pendingToken, code, clientAdd
 	if err != nil {
 		return Session{}, User{}, ErrUnauthorized
 	}
-	secret, err := unseal(flags.SealedTOTP)
-	if err != nil || !s.claimTOTP(item.userID, secret, code) {
+	// An authenticator code or a recovery code (used up here).
+	if _, ok := s.checkSecondFactor(ctx, item.userID, flags, code); !ok {
 		policy := s.Policy(ctx)
 		item.attempts++
 		if policy.MaxFailedLogins > 0 {
@@ -599,24 +599,33 @@ func (s *Service) BeginMFASetup(ctx context.Context, userID, password string) (s
 	return secret, totpURL("Server Panel", flags.Username, secret), nil
 }
 
-// EnableMFA activates the pending secret after the user proves one code.
-func (s *Service) EnableMFA(ctx context.Context, userID, code string) error {
+// EnableMFA activates the pending secret after the user proves one code,
+// and returns the account's first set of recovery codes (shown once).
+func (s *Service) EnableMFA(ctx context.Context, userID, code string) ([]string, error) {
 	accounts, err := s.accounts()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	flags, err := accounts.accountFlags(ctx, userID)
 	if err != nil {
-		return ErrUserNotFound
+		return nil, ErrUserNotFound
 	}
 	secret, err := unseal(flags.SealedTOTP)
 	if err != nil || secret == "" {
-		return fmt.Errorf("%w: start the setup first", ErrInvalidUserInput)
+		return nil, fmt.Errorf("%w: start the setup first", ErrInvalidUserInput)
 	}
 	if !s.claimTOTP(userID, secret, code) {
-		return ErrInvalidCode
+		return nil, ErrInvalidCode
 	}
-	return accounts.setTOTP(ctx, userID, flags.SealedTOTP, true)
+	// Codes first: two-factor never ends up on without a way back in.
+	codes, err := s.newRecoveryCodes(ctx, userID)
+	if err != nil && !errors.Is(err, ErrUnavailable) {
+		return nil, err
+	}
+	if err := accounts.setTOTP(ctx, userID, flags.SealedTOTP, true); err != nil {
+		return nil, err
+	}
+	return codes, nil
 }
 
 // DisableMFA turns two-factor off after re-checking the password.
@@ -632,7 +641,10 @@ func (s *Service) DisableMFA(ctx context.Context, userID, password string) error
 	if _, err := s.store.Authenticate(ctx, flags.Username, password); err != nil {
 		return ErrPasswordMismatch
 	}
-	return accounts.setTOTP(ctx, userID, "", false)
+	if err := accounts.setTOTP(ctx, userID, "", false); err != nil {
+		return err
+	}
+	return s.clearRecoveryCodes(ctx, userID)
 }
 
 // ResetMFA is the administrator recovery for a lost authenticator.
@@ -641,7 +653,10 @@ func (s *Service) ResetMFA(ctx context.Context, userID string) error {
 	if err != nil {
 		return err
 	}
-	return accounts.setTOTP(ctx, userID, "", false)
+	if err := accounts.setTOTP(ctx, userID, "", false); err != nil {
+		return err
+	}
+	return s.clearRecoveryCodes(ctx, userID)
 }
 
 // Unlock clears a temporary lockout.

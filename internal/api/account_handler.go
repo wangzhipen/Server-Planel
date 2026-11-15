@@ -46,6 +46,7 @@ func RegisterAccountRoutes(group *gin.RouterGroup, h *AccountHandler) {
 	group.PUT(generated.GinPath("account.password"), h.ChangePassword)
 	group.POST(generated.GinPath("account.mfa.setup"), h.MFASetup)
 	group.POST(generated.GinPath("account.mfa.enable"), h.MFAEnable)
+	group.POST(generated.GinPath("account.mfa.recovery"), h.MFARecoveryCodes)
 	group.POST(generated.GinPath("account.mfa.disable"), h.MFADisable)
 	group.POST(generated.GinPath("account.reauth"), h.Reauth)
 	group.GET(generated.GinPath("account.sessions"), h.OwnSessions)
@@ -141,6 +142,11 @@ func (h *AccountHandler) profileResponse(c *gin.Context, userID string) {
 		}
 	}
 	body["systemMail"] = h.Mail.Configured(c.Request.Context())
+	if profile.MFAEnabled {
+		if left, err := h.auth.RecoveryCodesLeft(c.Request.Context(), userID); err == nil {
+			body["recoveryCodesLeft"] = left
+		}
+	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "profile": body, "policy": gin.H{"passwordMinLength": policy.PasswordMinLength, "passwordRequireMixed": policy.PasswordRequireMixed, "passwordExpiryDays": policy.PasswordExpiryDays, "requireMfaForAdmins": policy.RequireMFAForAdmins}})
 }
 
@@ -236,12 +242,32 @@ func (h *AccountHandler) MFAEnable(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid code"})
 		return
 	}
-	if err := h.auth.EnableMFA(c.Request.Context(), p.ID, input.Code); err != nil {
+	codes, err := h.auth.EnableMFA(c.Request.Context(), p.ID, input.Code)
+	if err != nil {
 		writeAccountError(c, err)
 		return
 	}
 	h.record(c, p, "account.mfa.enable", p.ID, "success", "two-factor authentication enabled")
-	c.JSON(http.StatusOK, gin.H{"success": true})
+	if codes == nil {
+		codes = []string{}
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "recoveryCodes": codes})
+}
+
+// MFARecoveryCodes makes a new set of recovery codes; the old ones stop
+// working. The gateway asks for a recent identity check first.
+func (h *AccountHandler) MFARecoveryCodes(c *gin.Context) {
+	p, ok := h.principal(c)
+	if !ok {
+		return
+	}
+	codes, err := h.auth.RegenerateRecoveryCodes(c.Request.Context(), p.ID)
+	if err != nil {
+		writeAccountError(c, err)
+		return
+	}
+	h.record(c, p, "account.mfa.recovery", p.ID, "success", "new recovery codes made; the old ones no longer work")
+	c.JSON(http.StatusOK, gin.H{"success": true, "recoveryCodes": codes})
 }
 
 // Reauth confirms the session owner before a sensitive action (the gateway

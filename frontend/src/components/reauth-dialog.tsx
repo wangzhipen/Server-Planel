@@ -72,7 +72,7 @@ export function ReauthDialog({ onReady }: { onReady: (open: ReauthOpener | null)
           </Field>
           {needCode && (
             <Field label={t("reauth.code")} hint={t("reauth.codeHint")}>
-              <Input className="font-mono" inputMode="numeric" autoComplete="one-time-code" maxLength={7} required value={code} onChange={(e) => setCode(e.target.value)} />
+              <Input className="font-mono" autoComplete="one-time-code" autoCapitalize="off" spellCheck={false} maxLength={16} required value={code} onChange={(e) => setCode(e.target.value)} />
             </Field>
           )}
           <DialogFooter>

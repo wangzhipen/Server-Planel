@@ -28,7 +28,12 @@ routes:
     method: POST
     path: /api/v8/account/mfa/enable
     request: V8MFACode
-    response: V8Result
+    response: V8MFARecoveryCodes
+    permission: authenticated
+  - name: account.mfa.recovery
+    method: POST
+    path: /api/v8/account/mfa/recovery-codes
+    response: V8MFARecoveryCodes
     permission: authenticated
   - name: account.mfa.disable
     method: POST
@@ -259,6 +264,10 @@ schema:
   V8MFACode:
     fields:
       code: string
+  V8MFARecoveryCodes:
+    fields:
+      success: boolean
+      recoveryCodes: string[]
   V8ClientSettingsSync:
     fields:
       success: boolean

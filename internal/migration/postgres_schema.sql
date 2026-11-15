@@ -676,6 +676,9 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS email_token_hash text NOT NULL DEFAUL
 ALTER TABLE users ADD COLUMN IF NOT EXISTS email_token_expires_at timestamptz;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS mail_language text NOT NULL DEFAULT '';
 CREATE INDEX IF NOT EXISTS users_email_token ON users(email_token_hash) WHERE email_token_hash <> '';
+-- Two-factor recovery codes (account plan A6, internal/auth/recovery.go):
+-- one row per unused code, stored as a hash and deleted when used.
+CREATE TABLE IF NOT EXISTS user_recovery_codes (user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE, code_hash text NOT NULL, created_at timestamptz NOT NULL, PRIMARY KEY (user_id, code_hash));
 INSERT INTO schema_version(version, applied_at) VALUES (28, now())
 ON CONFLICT(version) DO UPDATE SET applied_at = EXCLUDED.applied_at;
 COMMIT;

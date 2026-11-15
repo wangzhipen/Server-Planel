@@ -31,6 +31,8 @@ export interface AccountProfile {
   pendingEmailExpiresAt?: string;
   /** System mail is set up, so an address can be verified. */
   systemMail?: boolean;
+  /** Unused two-factor recovery codes (only while two-factor is on). */
+  recoveryCodesLeft?: number;
 }
 
 export interface PasswordRules {
@@ -122,7 +124,8 @@ export const accountApi = {
   changePassword: (currentPassword: string, newPassword: string) =>
     v8Api.call<{ success: boolean }>("PUT", "/api/v8/account/password", { currentPassword, newPassword }),
   mfaSetup: (password: string) => v8Api.call<{ success: boolean; secret: string; otpauthUrl: string }>("POST", "/api/v8/account/mfa/setup", { password }),
-  mfaEnable: (code: string) => v8Api.call<{ success: boolean }>("POST", "/api/v8/account/mfa/enable", { code }),
+  mfaEnable: (code: string) => v8Api.call<{ success: boolean; recoveryCodes?: string[] }>("POST", "/api/v8/account/mfa/enable", { code }),
+  mfaRecoveryCodes: () => v8Api.call<{ success: boolean; recoveryCodes: string[] }>("POST", "/api/v8/account/mfa/recovery-codes"),
   mfaDisable: (password: string) => v8Api.call<{ success: boolean }>("POST", "/api/v8/account/mfa/disable", { password }),
   sessions: (options?: Options) =>
     v8Api.call<{ success: boolean; sessions: SessionInfo[] }>("GET", "/api/v8/account/sessions", undefined, options),

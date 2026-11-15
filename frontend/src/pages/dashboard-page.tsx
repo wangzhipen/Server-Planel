@@ -28,6 +28,7 @@ import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
 import { useAlertCenterFiring } from "@/components/alert-center-count";
 import "@/i18n/pages/dashboard-header";
+import { RecoveryCodesLowNote } from "@/pages/recovery-codes";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -79,6 +80,7 @@ function MFAReminder({ onNavigate }: { onNavigate: (path: string) => void }) {
   const [dismissed, setDismissed] = useState(() => { try { return window.localStorage.getItem(mfaDismissKey) === "1"; } catch { return false; } });
   const profile = useV8Query((signal) => accountApi.profile({ signal }), [], { passSignal: true, dedupKey: "account-profile" });
   const data = profile.data?.profile;
+  if (data?.mfaEnabled && data.recoveryCodesLeft !== undefined) return <RecoveryCodesLowNote left={data.recoveryCodesLeft} onNavigate={onNavigate} />;
   if (dismissed || !data || data.mfaEnabled || data.role !== "admin") return null;
   return (
     <div role="note" className="flex flex-wrap items-center gap-3 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm">

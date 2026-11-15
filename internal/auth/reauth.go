@@ -91,8 +91,7 @@ func (s *Service) Reauthenticate(ctx context.Context, userID, token, password, c
 		return failed(ErrUnauthorized)
 	}
 	if flags.MFAEnabled {
-		secret, err := unseal(flags.SealedTOTP)
-		if err != nil || !s.claimTOTP(userID, secret, code) {
+		if _, ok := s.checkSecondFactor(ctx, userID, flags, code); !ok {
 			return failed(ErrInvalidCode)
 		}
 	}

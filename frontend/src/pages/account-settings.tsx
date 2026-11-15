@@ -13,6 +13,7 @@ import { Select } from "@/components/ui/select";
 import { useConfirm } from "@/components/confirm-dialog";
 import { Field } from "@/components/ui/field";
 import { EmailCard } from "@/pages/account-email-card";
+import { RecoveryCodesSection, RecoveryCodesShow } from "@/pages/recovery-codes";
 
 const input = "h-10 w-full rounded-md border bg-background px-3 text-sm";
 
@@ -121,6 +122,7 @@ function QrImage({ text }: { text: string }) {
 export function MFACard({ profile, onChanged, forced }: { profile: AccountProfile; onChanged: () => void; forced?: boolean }) {
   const { tx } = useI18n();
   const [setup, setSetup] = useState<{ secret: string; url: string } | null>(null);
+  const [newCodes, setNewCodes] = useState<string[] | null>(null);
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -182,17 +184,21 @@ export function MFACard({ profile, onChanged, forced }: { profile: AccountProfil
               <div className="flex flex-wrap gap-2">
                 <Input className={`${input} w-40 font-mono`} inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code} onChange={(e) => setCode(e.target.value)} placeholder="123456" aria-label={tx("验证码", "Code")} />
                 <Button disabled={busy || code.replace(/\s/g, "").length !== 6} onClick={async () => {
-                  if (await run(() => accountApi.mfaEnable(code), tx("两步验证已开启，下次登录生效。", "Two-factor authentication is on from the next sign-in."))) {
+                  let codes: string[] = [];
+                  if (await run(async () => { codes = (await accountApi.mfaEnable(code)).recoveryCodes || []; }, tx("两步验证已开启，下次登录生效。", "Two-factor authentication is on from the next sign-in."))) {
                     setSetup(null);
                     setCode("");
-                    onChanged();
+                    // The first set is shown once; the profile reloads when it is put away.
+                    if (codes.length) setNewCodes(codes);
+                    else onChanged();
                   }
                 }}>{tx("确认开启", "Enable")}</Button>
               </div>
             </div>
           </div>
         )}
-        {profile.mfaEnabled && (
+        {newCodes && <RecoveryCodesShow codes={newCodes} username={profile.username} onDone={() => { setNewCodes(null); onChanged(); }} />}
+        {profile.mfaEnabled && !newCodes && (
           <div className="flex flex-wrap items-center gap-2">
             <Input className={`${input} w-56`} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={tx("输入密码以关闭", "Password to turn off")} aria-label={tx("密码", "Password")} />
             <Button variant="outline" disabled={busy || !password} onClick={async () => {
@@ -203,6 +209,7 @@ export function MFACard({ profile, onChanged, forced }: { profile: AccountProfil
             }}>{tx("关闭两步验证", "Turn off")}</Button>
           </div>
         )}
+        {profile.mfaEnabled && !newCodes && <RecoveryCodesSection profile={profile} onChanged={onChanged} />}
         {message && <p role="status" className={`text-sm ${message.ok ? "text-emerald-600" : "text-destructive"}`}>{message.text}</p>}
       </CardContent>
     </Card>
