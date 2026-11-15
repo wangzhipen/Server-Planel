@@ -363,6 +363,7 @@ schema:
     fields:
       success: boolean
       changes: object[]
+      unchanged: object[]?
       blockers: string[]
       warnings: string[]?
   V8SecurityResources:

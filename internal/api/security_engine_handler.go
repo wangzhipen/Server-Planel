@@ -350,7 +350,8 @@ func (h *SecurityHandler) PreviewPolicy(c *gin.Context) {
 		writeSecurityError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "changes": changes, "blockers": blockers, "warnings": warnings})
+	unchanged := h.service.PolicyUnchanged(c.Request.Context(), kind, c.Query("hostId"), version)
+	c.JSON(http.StatusOK, gin.H{"success": true, "changes": changes, "unchanged": unchanged, "blockers": blockers, "warnings": warnings})
 }
 
 func (h *SecurityHandler) Resources(c *gin.Context) {

@@ -80,12 +80,15 @@ type PolicyHostState struct {
 	Status    string    `json:"status"` // applied | failed | rolled_back
 	Message   string    `json:"message"`
 	AppliedAt time.Time `json:"appliedAt"`
+	// PreviousVersion is the version applied before this one (history), 0 when none.
+	PreviousVersion int `json:"previousVersion,omitempty"`
 }
 
 func ensurePolicySchema(ctx context.Context, db *sql.DB) error {
 	for _, statement := range []string{
 		`CREATE TABLE IF NOT EXISTS security_policies (kind TEXT NOT NULL, version INTEGER NOT NULL, content TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', created_by TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, PRIMARY KEY(kind, version))`,
 		`CREATE TABLE IF NOT EXISTS security_policy_hosts (host_id TEXT NOT NULL, kind TEXT NOT NULL, version INTEGER NOT NULL, status TEXT NOT NULL, message TEXT NOT NULL DEFAULT '', applied_at TEXT NOT NULL, PRIMARY KEY(host_id, kind))`,
+		`CREATE TABLE IF NOT EXISTS security_policy_history (host_id TEXT NOT NULL, kind TEXT NOT NULL, version INTEGER NOT NULL, applied_at TEXT NOT NULL)`,
 	} {
 		if _, err := db.ExecContext(ctx, statement); err != nil {
 			return err
@@ -139,6 +142,9 @@ func (s *Store) Policy(ctx context.Context, kind string, version int) (PolicyVer
 }
 
 func (s *Store) SetPolicyHost(ctx context.Context, state PolicyHostState) error {
+	if err := s.recordPolicyHistory(ctx, state); err != nil {
+		return err
+	}
 	if _, err := s.DB.ExecContext(ctx, `DELETE FROM security_policy_hosts WHERE host_id=? AND kind=?`, state.HostID, state.Kind); err != nil {
 		return err
 	}
@@ -162,7 +168,16 @@ func (s *Store) PolicyHosts(ctx context.Context, kind string) ([]PolicyHostState
 		state.AppliedAt = parseTime(applied)
 		states = append(states, state)
 	}
-	return states, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	for index := range states {
+		if states[index].Status == "applied" && states[index].Version > 0 {
+			states[index].PreviousVersion = s.previousPolicyVersion(ctx, states[index].HostID, kind, states[index].Version)
+		}
+	}
+	return states, nil
 }
 
 // SaveSSHPolicy validates and stores a new version.

@@ -1,6 +1,7 @@
 import { hostDisplayName } from "@/lib/host-name";
 import { useEffect, useState } from "react";
-import { Loader2, Save, Send } from "lucide-react";
+import { Loader2, Save, Send, Undo2 } from "lucide-react";
+import { PolicyDiffPanel, type HostPreview, type PolicyChange, type PolicyPreview } from "@/pages/security-policy-diff";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { Badge } from "@/components/ui/badge";
@@ -28,7 +29,7 @@ interface SSHPolicy { permitRootLogin: string; passwordAuthentication: boolean; 
 type PolicyKind = "ssh" | "firewall" | "hardening";
 type PolicyContent = SSHPolicy | FirewallPolicy | HardeningPolicy;
 interface PolicyVersion { kind: string; version: number; content: PolicyContent; note: string; createdBy: string; createdAt: string }
-interface PolicyHost { hostId: string; version: number; status: string; message: string; appliedAt: string }
+interface PolicyHost { hostId: string; version: number; status: string; message: string; appliedAt: string; previousVersion?: number }
 
 function record(value: unknown): JsonRecord {
   const item = value && typeof value === "object" ? value as JsonRecord : {};
@@ -84,41 +85,54 @@ function KindPolicy({ kind, postures, onChanged }: { kind: PolicyKind; postures:
       toast(tx("保存失败", "Save failed"), errorMessage(error, t));
     } finally { setSaving(false); }
   };
-  const [skipped, setSkipped] = useState<string[] | null>(null);
-  const apply = async () => {
-    const hostIds = [...selected];
-    if (!version || !hostIds.length) return;
+  // The preview stays on the page as a current → target table until applied
+  // or dismissed (a toast lost blocked hosts' reasons, r390; optimisation 11).
+  const [preview, setPreview] = useState<PolicyPreview | null>(null);
+  const safeguards = kind === "ssh" ? SSH_SAFEGUARDS : kind === "hardening" ? HARDENING_SAFEGUARDS : FIREWALL_SAFEGUARDS;
+  const what = kind === "ssh" ? tx("SSH 策略", "SSH policy") : kind === "hardening" ? tx("系统加固", "hardening") : tx("防火墙策略", "firewall policy");
+  const hostName = (hostId: string) => hostDisplayName(hostId, postures.length ? postures.map((item) => ({ id: item.hostId, name: item.name })) : undefined, t);
+  const showPreview = async (target: number, hostIds: string[], rollback = false) => {
+    if (!target || !hostIds.length) return;
     setApplying(true);
-    setSkipped(null);
-    const lines: string[] = [];
-    const runnable: string[] = [];
-    try {
-      for (const hostId of hostIds) {
-        const name = hostDisplayName(hostId, postures.length ? postures.map((item) => ({ id: item.hostId, name: item.name })) : undefined, t);
-        try {
-          const preview = record(await v8Api.previewSecurityPolicy(kind, { query: `?hostId=${encodeURIComponent(hostId)}&version=${version}` }));
-          const blockers = (preview.blockers || []) as string[];
-          const warnings = (preview.warnings || []) as string[];
-          const changes = (preview.changes || []) as Array<{ setting: string; current: string; target: string }>;
-          if (blockers.length) { lines.push(`✗ ${name}：${tx("不会执行", "skipped")} — ${blockers.join(" ")}`); continue; }
-          runnable.push(hostId);
-          lines.push(`• ${name}：${changes.length ? changes.map((change) => `${change.setting} ${change.current || "?"} → ${change.target}`).join("，") : kind === "ssh" ? tx("与当前配置一致（会重新写入并验证）", "already matches (re-applied and verified)") : tx("与当前规则一致，无需变更", "already matches; nothing to change")}`);
-          for (const warning of warnings) lines.push(`  ⚠ ${warning}`);
-        } catch (error) {
-          lines.push(`✗ ${name}：${errorMessage(error, t)}`);
-        }
+    setPreview(null);
+    const hosts: HostPreview[] = [];
+    for (const hostId of hostIds) {
+      const host: HostPreview = { hostId, name: hostName(hostId), changes: [], unchanged: [], warnings: [], blockers: [] };
+      try {
+        const result = record(await v8Api.previewSecurityPolicy(kind, { query: `?hostId=${encodeURIComponent(hostId)}&version=${target}` }));
+        host.changes = (result.changes || []) as PolicyChange[];
+        host.unchanged = (result.unchanged || []) as PolicyChange[];
+        host.warnings = (result.warnings || []) as string[];
+        host.blockers = (result.blockers || []) as string[];
+      } catch (error) {
+        host.error = errorMessage(error, t);
       }
-      // Shown until dismissed: a toast was gone before the reasons could be read (found in acceptance, r390).
-      if (!runnable.length) { setSkipped(lines); return; }
-      const safeguards = kind === "ssh" ? SSH_SAFEGUARDS : kind === "hardening" ? HARDENING_SAFEGUARDS : FIREWALL_SAFEGUARDS;
-      const what = kind === "ssh" ? tx("SSH 策略", "SSH policy") : kind === "hardening" ? tx("系统加固", "hardening") : tx("防火墙策略", "firewall policy");
-      const ok = await confirm(`${tx("下发{k} v{v} 到 {n} 台主机：", "Apply {k} v{v} to {n} hosts:", { k: what, v: version, n: runnable.length })}\n${lines.join("\n")}\n\n${tx(safeguards[0], safeguards[1])}`, { title: tx("确认下发策略", "Confirm policy"), confirmLabel: tx("下发", "Apply"), destructive: true });
-      if (!ok) return;
-      const task = record(await v8Api.startSecurityBatch({ action: `policy-${kind}`, param: String(version), hostIds: runnable })).task as JsonRecord;
+      hosts.push(host);
+    }
+    setPreview({ version: target, rollback, hosts });
+    setApplying(false);
+  };
+  const apply = async (hostIds: string[]) => {
+    if (!preview) return;
+    setApplying(true);
+    try {
+      const task = record(await v8Api.startSecurityBatch({ action: `policy-${kind}`, param: String(preview.version), hostIds })).task as JsonRecord;
       setTaskId(String(task.id));
+      setPreview(null);
     } catch (error) {
       toast(tx("无法下发", "Could not apply"), errorMessage(error, t));
     } finally { setApplying(false); }
+  };
+  // Firewall and hardening keep the host's values from before the last apply,
+  // which an older version would not restore; those are undone on the host.
+  const undo = async (hostId: string) => {
+    if (!await confirm(t("policyDiff.undoAsk", { host: name(hostId), what }), { title: t("policyDiff.undo"), confirmLabel: t("policyDiff.undo"), destructive: true })) return;
+    try {
+      const task = record(await v8Api.startSecurityBatch({ action: kind === "firewall" ? "fw-rollback" : "hardening-rollback", hostIds: [hostId] })).task as JsonRecord;
+      setTaskId(String(task.id));
+    } catch (error) {
+      toast(tx("无法下发", "Could not apply"), errorMessage(error, t));
+    }
   };
   const input = "h-9 rounded-lg border bg-background px-2 text-sm";
   // Policy records outlive their hosts: a deleted one is named so, not by its raw id (found in acceptance, r390).
@@ -150,12 +164,8 @@ function KindPolicy({ kind, postures, onChanged }: { kind: PolicyKind; postures:
             <div className="max-h-56 space-y-1 overflow-y-auto rounded-lg border p-2">
               {postures.map((item) => <label key={item.hostId} className="flex items-center gap-2 text-sm"><Checkbox aria-label={item.name || item.hostId} checked={selected.has(item.hostId)} onChange={() => setSelected((current) => { const next = new Set(current); if (next.has(item.hostId)) next.delete(item.hostId); else next.add(item.hostId); return next; })} />{item.name || item.hostId}</label>)}
             </div>
-            <Button onClick={() => void apply()} disabled={!version || !selected.size || applying}>{applying ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}{tx("预览并下发", "Preview and apply")}</Button>
-            {skipped && <div className="space-y-1 rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs" role="alert">
-              <div className="flex items-center justify-between gap-2"><span className="text-sm font-medium">{t("securityPolicy.nothingTitle")}</span><Button size="sm" variant="ghost" onClick={() => setSkipped(null)}>{t("securityPolicy.dismiss")}</Button></div>
-              <p className="text-muted-foreground">{t("securityPolicy.nothingHint")}</p>
-              {skipped.map((line, index) => <p key={index} className="whitespace-pre-wrap break-words">{line}</p>)}
-            </div>}
+            <Button onClick={() => void showPreview(version, [...selected])} disabled={!version || !selected.size || applying}>{applying && !preview ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}{tx("预览并下发", "Preview and apply")}</Button>
+            {preview && <PolicyDiffPanel preview={preview} what={what} safeguards={tx(safeguards[0], safeguards[1])} busy={applying} onApply={(hostIds) => void apply(hostIds)} onCancel={() => setPreview(null)} />}
           </CardContent>
         </Card>
       </div>
@@ -171,6 +181,8 @@ function KindPolicy({ kind, postures, onChanged }: { kind: PolicyKind; postures:
                   <Badge variant={state.status === "applied" ? "success" : "danger"}>{state.status === "applied" ? tx("已生效并验证", "Applied and verified") : state.status === "rolled_back" ? tx("已回滚", "Rolled back") : tx("失败", "Failed")}</Badge>
                   <span className="min-w-0 flex-1 text-xs text-muted-foreground">{state.message}</span>
                   <span className="text-xs text-muted-foreground">{formatTimestamp(state.appliedAt)}</span>
+                  {state.status === "applied" && kind === "ssh" && state.previousVersion ? <Button size="sm" variant="outline" title={t("policyDiff.rollbackHint", { version: state.previousVersion })} disabled={applying} onClick={() => void showPreview(state.previousVersion || 0, [state.hostId], true)}><Undo2 className="h-4 w-4" />{t("policyDiff.rollback", { version: state.previousVersion })}</Button> : null}
+                  {state.status === "applied" && kind !== "ssh" && state.version ? <Button size="sm" variant="outline" disabled={Boolean(taskId)} onClick={() => void undo(state.hostId)}><Undo2 className="h-4 w-4" />{t("policyDiff.undo")}</Button> : null}
                 </div>
               ))}
             </div>
