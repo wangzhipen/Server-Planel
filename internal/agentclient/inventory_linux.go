@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -105,18 +106,42 @@ func containsCapability(capabilities []string, expected string) bool {
 }
 
 func cpuModel() string {
-	for _, line := range strings.Split(readFile("/proc/cpuinfo"), "\n") {
-		if strings.HasPrefix(strings.TrimSpace(line), "model name") || strings.HasPrefix(strings.TrimSpace(line), "Hardware") {
-			if parts := strings.SplitN(line, ":", 2); len(parts) == 2 && strings.TrimSpace(parts[1]) != "" {
-				return strings.TrimSpace(parts[1])
-			}
+	return cpuModelFrom(readFile("/proc/cpuinfo"))
+}
+
+// bareCPUModel is a model name that is only family/model numbers, as some
+// hypervisors report it (VMware on AMD: "17/68").
+var bareCPUModel = regexp.MustCompile(`^[0-9]+/[0-9]+$`)
+
+// cpuModelFrom reads the model from /proc/cpuinfo. A bare "17/68" gets its
+// vendor in front (found in acceptance, r390, where the overview said only
+// "17/68").
+func cpuModelFrom(cpuinfo string) string {
+	model, vendor := "", ""
+	for _, line := range strings.Split(cpuinfo, "\n") {
+		parts := strings.SplitN(line, ":", 2)
+		if len(parts) != 2 {
+			continue
+		}
+		key, value := strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
+		switch {
+		case value == "":
+		case model == "" && (key == "model name" || key == "Hardware"):
+			model = value
+		case vendor == "" && key == "vendor_id":
+			vendor = value
 		}
 	}
-	values := readKeyValues("/proc/cpuinfo")
-	if value := values["model name"]; value != "" {
-		return value
+	if !bareCPUModel.MatchString(model) || vendor == "" {
+		return model
 	}
-	return values["Hardware"]
+	switch vendor {
+	case "AuthenticAMD":
+		return "AMD " + model
+	case "GenuineIntel":
+		return "Intel " + model
+	}
+	return vendor + " " + model
 }
 
 func diskInventory() []protocol.InventoryItem {
