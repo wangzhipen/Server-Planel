@@ -10,6 +10,9 @@ describe("interface preferences save", () => {
     const source = readFileSync(join(__dirname, "settings-page.tsx"), "utf8");
     const line = source.split(/\r?\n/).find((item) => item.includes("setLanguage(languageDraft)"));
     expect(line).toBeDefined();
-    expect(line).toContain('createInlineTranslator(languageDraft)("已保存", "Saved")');
+    // The confirmation waits for the switch instead of using the old language.
+    expect(line).toContain("announceSaved.current = true; setLanguage(languageDraft);");
+    expect(line).not.toMatch(/toast\([^)]*\);\s*}}$/);
+    expect(source).toContain('if (announceSaved.current) { announceSaved.current = false; toast(t("core.saveSuccess")); } }, [language]);');
   });
 });

@@ -5,14 +5,14 @@ import { AccountSection } from "@/pages/account-settings";
 import { SecuritySection } from "@/pages/security-settings";
 import { AppearancePreferences, ThemePicker, GeneralPreferences, LoginPageSettings, NotificationPreferences, SaveBar, SessionPreferences, TerminalPreferences } from "@/pages/settings-preferences";
 import { AISection, ChannelsSection, SystemSection } from "@/pages/system-settings";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, Loader2, RefreshCw } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { createInlineTranslator, useI18n } from "@/i18n";
+import { useI18n } from "@/i18n";
 import { statusLabel } from "@/i18n/status";
 import { errorMessage, responseError } from "@/errors";
 import { useToast } from "@/components/ui/toast";
@@ -51,6 +51,10 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
   const [languageDraft, setLanguageDraft] = useState(language);
   useEffect(() => setModeDraft(mode), [mode]);
   useEffect(() => setLanguageDraft(language), [language]);
+  // A new interface language is confirmed once it is in use, so the note is
+  // in the language just chosen rather than the one being left.
+  const announceSaved = useRef(false);
+  useEffect(() => { if (announceSaved.current) { announceSaved.current = false; toast(t("core.saveSuccess")); } }, [language]); // eslint-disable-line react-hooks/exhaustive-deps
   const [webhookEndpoint, setWebhookEndpoint] = useState("");
   const [webhookEnabled, setWebhookEnabled] = useState(false);
   const [webhookBusy, setWebhookBusy] = useState(false);
@@ -365,7 +369,7 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
           <div className="md:col-span-2">
             <SaveBar
               dirty={modeDraft !== mode || languageDraft !== language}
-              onSave={() => { if (modeDraft !== mode) setMode(modeDraft); if (languageDraft !== language) setLanguage(languageDraft); toast(createInlineTranslator(languageDraft)("已保存", "Saved")); }}
+              onSave={() => { if (modeDraft !== mode) setMode(modeDraft); if (languageDraft !== language) { announceSaved.current = true; setLanguage(languageDraft); } else toast(t("core.saveSuccess")); }}
               onReset={() => { setModeDraft(mode); setLanguageDraft(language); }}
             />
           </div>
