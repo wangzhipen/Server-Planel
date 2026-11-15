@@ -9,6 +9,7 @@ import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/confirm-dialog";
 import { formatTimestamp } from "@/lib/formatters";
 import { useI18n } from "@/i18n";
+import "@/i18n/pages/security-policy";
 import { errorMessage } from "@/errors";
 import { TaskProgress, type HostPosture } from "@/pages/security-fleet";
 import { FirewallRulesEditor, type FirewallPolicy } from "@/pages/security-firewall";
@@ -80,10 +81,12 @@ function KindPolicy({ kind, postures, onChanged }: { kind: PolicyKind; postures:
       toast(tx("保存失败", "Save failed"), errorMessage(error, t));
     } finally { setSaving(false); }
   };
+  const [skipped, setSkipped] = useState<string[] | null>(null);
   const apply = async () => {
     const hostIds = [...selected];
     if (!version || !hostIds.length) return;
     setApplying(true);
+    setSkipped(null);
     const lines: string[] = [];
     const runnable: string[] = [];
     try {
@@ -102,7 +105,8 @@ function KindPolicy({ kind, postures, onChanged }: { kind: PolicyKind; postures:
           lines.push(`✗ ${name}：${errorMessage(error, t)}`);
         }
       }
-      if (!runnable.length) { toast(tx("没有可执行的主机", "Nothing to apply"), lines.join("\n")); return; }
+      // Shown until dismissed: a toast was gone before the reasons could be read (found in acceptance, r390).
+      if (!runnable.length) { setSkipped(lines); return; }
       const safeguards = kind === "ssh" ? SSH_SAFEGUARDS : kind === "hardening" ? HARDENING_SAFEGUARDS : FIREWALL_SAFEGUARDS;
       const what = kind === "ssh" ? tx("SSH 策略", "SSH policy") : kind === "hardening" ? tx("系统加固", "hardening") : tx("防火墙策略", "firewall policy");
       const ok = await confirm(`${tx("下发{k} v{v} 到 {n} 台主机：", "Apply {k} v{v} to {n} hosts:", { k: what, v: version, n: runnable.length })}\n${lines.join("\n")}\n\n${tx(safeguards[0], safeguards[1])}`, { title: tx("确认下发策略", "Confirm policy"), confirmLabel: tx("下发", "Apply"), destructive: true });
@@ -143,6 +147,11 @@ function KindPolicy({ kind, postures, onChanged }: { kind: PolicyKind; postures:
               {postures.map((item) => <label key={item.hostId} className="flex items-center gap-2 text-sm"><Checkbox aria-label={item.name || item.hostId} checked={selected.has(item.hostId)} onChange={() => setSelected((current) => { const next = new Set(current); if (next.has(item.hostId)) next.delete(item.hostId); else next.add(item.hostId); return next; })} />{item.name || item.hostId}</label>)}
             </div>
             <Button onClick={() => void apply()} disabled={!version || !selected.size || applying}>{applying ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}{tx("预览并下发", "Preview and apply")}</Button>
+            {skipped && <div className="space-y-1 rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs" role="alert">
+              <div className="flex items-center justify-between gap-2"><span className="text-sm font-medium">{t("securityPolicy.nothingTitle")}</span><Button size="sm" variant="ghost" onClick={() => setSkipped(null)}>{t("securityPolicy.dismiss")}</Button></div>
+              <p className="text-muted-foreground">{t("securityPolicy.nothingHint")}</p>
+              {skipped.map((line, index) => <p key={index} className="whitespace-pre-wrap break-words">{line}</p>)}
+            </div>}
           </CardContent>
         </Card>
       </div>
