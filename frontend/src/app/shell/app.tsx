@@ -174,8 +174,11 @@ function AppContent() {
       }
     };
     const onAppNavigate = (event: Event) => {
-      const path = (event as CustomEvent<{ path?: string }>).detail?.path;
-      if (path) { historyPosition.current = window.history.state?.panelPosition ?? historyPosition.current; setPathname(path); }
+      const detail = (event as CustomEvent<{ path?: string; newTab?: boolean }>).detail;
+      if (!detail?.path) return;
+      historyPosition.current = window.history.state?.panelPosition ?? historyPosition.current;
+      if (detail.newTab) pendingNewTab.current = true;
+      setPathname(detail.path);
     };
     window.addEventListener("popstate", onPopState);
     window.addEventListener("server-panel:navigate", onAppNavigate);

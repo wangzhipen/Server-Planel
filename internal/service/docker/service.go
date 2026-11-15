@@ -539,8 +539,10 @@ func dockerAccessMode(host hosts.Host) string {
 
 func dockerTaskName(request protocol.DockerRequest) string {
 	target := strings.TrimSpace(request.ContainerID)
-	if strings.EqualFold(request.Action, "create") {
-		target = strings.TrimSpace(request.ContainerName)
+	// The container's name, when the page sends it, reads better than its
+	// id in the task title (found in acceptance, r390: "停止容器 106481e282fa").
+	if name := strings.TrimSpace(request.ContainerName); name != "" && containerAction(request.Action) {
+		target = name
 	}
 	if target == "" {
 		target = strings.TrimSpace(request.NetworkName)
@@ -557,6 +559,14 @@ func dockerTaskName(request protocol.DockerRequest) string {
 		return "Docker " + strings.ToLower(strings.TrimSpace(request.Action))
 	}
 	return "Docker " + strings.ToLower(strings.TrimSpace(request.Action)) + " " + target
+}
+
+func containerAction(action string) bool {
+	switch strings.ToLower(strings.TrimSpace(action)) {
+	case "create", "start", "stop", "restart", "remove":
+		return true
+	}
+	return false
 }
 
 // VerifyMutation is shared by normal submission and durable retry handling.

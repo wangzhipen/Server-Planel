@@ -1,5 +1,6 @@
 // Helpers and small views of the Docker page: the summary tiles, networks and
 // command output.
+import "@/i18n/pages/docker-state";
 import { useState } from "react";
 import { Box, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -225,4 +226,29 @@ export function sizeBytes(value?: string) {
   if (!match) return 0;
   const power = { "": 0, k: 1, K: 1, M: 2, G: 3, T: 4 }[match[2] as "" | "k" | "K" | "M" | "G" | "T"];
   return Number(match[1]) * 1000 ** power;
+}
+
+/**
+ * A container's state in words, from docker ps's status. Its relative time
+ * ("Up Less than a second") is frozen when the snapshot was taken and read as
+ * wrong half a minute later (found in acceptance, r390), so only the state,
+ * the exit code and the health are kept; the raw text stays as a tooltip.
+ */
+export function containerStateText(status: string, t: (key: string, values?: Record<string, string>) => string) {
+  const raw = String(status || "").trim();
+  const lower = raw.toLowerCase();
+  const health = /\((healthy|unhealthy|health: starting)\)/.exec(lower)?.[1];
+  const healthText = health === "healthy" ? t("dockerState.healthy") : health === "unhealthy" ? t("dockerState.unhealthy") : health ? t("dockerState.starting") : "";
+  let state: string;
+  if (lower.includes("(paused)")) state = t("dockerState.paused");
+  else if (lower.startsWith("up")) state = t("dockerState.running");
+  else if (lower.startsWith("restarting")) state = t("dockerState.restarting");
+  else if (lower.startsWith("exited")) {
+    const code = /^exited \((-?\d+)\)/.exec(lower)?.[1];
+    state = code ? t("dockerState.exitedCode", { code }) : t("dockerState.exited");
+  } else if (lower.startsWith("created")) state = t("dockerState.created");
+  else if (lower.startsWith("dead")) state = t("dockerState.dead");
+  else if (lower.startsWith("removal")) state = t("dockerState.removing");
+  else return raw;
+  return healthText ? `${state} · ${healthText}` : state;
 }

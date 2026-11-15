@@ -12,7 +12,7 @@ import { openContextMenu } from "@/lib/context-menu";
 import { copyItem } from "@/lib/entity-menus";
 import { openTerminalWith } from "@/lib/terminal-run";
 import { ContainerFilesIcon, ContainerLimitsIcon, ContainerNetworkIcon } from "@/pages/docker-tools";
-import { containerShellCommand } from "@/pages/docker/shared";
+import { containerShellCommand, containerStateText } from "@/pages/docker/shared";
 import type { DockerController } from "@/pages/docker-page";
 
 type DockerContainer = NonNullable<DockerController["snapshot"]["data"]>["containers"][number];
@@ -48,7 +48,7 @@ export function ContainerTable({ fm }: { fm: DockerController }) {
   const manageable = (container: DockerContainer) => effectiveHostReady && !acting && canManageContainer(container);
   // Every action leaves the drawer: what it opens (logs, a confirmation) takes its place.
   const act = (run: () => void) => () => { setOpenId(""); run(); };
-  const ask = (action: ContainerAction, container: DockerContainer) => act(() => setPendingAction({ action, containerId: container.containerId }));
+  const ask = (action: ContainerAction, container: DockerContainer) => act(() => setPendingAction({ action, containerId: container.containerId, containerName: nameOf(container) }));
   const shell = (container: DockerContainer) => act(() => { if (activeHostId) openTerminalWith(activeHostId, containerShellCommand(container.containerId), nameOf(container).slice(0, 20)); });
   async function update(container: DockerContainer) {
     setOpenId("");
@@ -134,12 +134,13 @@ export function ContainerTable({ fm }: { fm: DockerController }) {
           context={{ type: "container", id: open.containerId, name: nameOf(open) }}
           status={<Badge variant={isUp(open) ? "success" : "warning"}>{statusLabel(open.status, t)}</Badge>}
           subtitle={open.image}
+          // Buttons are disabled rather than hidden, so none moves when the state changes (found in acceptance, r390).
           actions={
             <>
-              {isUp(open) && activeHostId && <Button size="sm" variant="outline" onClick={shell(open)}><SquareTerminal className="h-4 w-4" />{localize("终端", "Shell")}</Button>}
+              {activeHostId && <Button size="sm" variant="outline" disabled={!isUp(open)} onClick={shell(open)}><SquareTerminal className="h-4 w-4" />{localize("终端", "Shell")}</Button>}
               <Button size="sm" variant="outline" onClick={act(() => setLogsContainer(open.containerId))}><FileText className="h-4 w-4" />{t("common.logs")}</Button>
               <Button size="sm" variant="outline" disabled={!effectiveHostReady || acting} onClick={act(() => void runDockerAction("inspect", { containerId: open.containerId }))}><ShieldCheck className="h-4 w-4" />{t("docker.inspect")}</Button>
-              {dockerTools && isUp(open) && <Button size="sm" variant="outline" onClick={act(() => setFilesContainer({ id: open.containerId, name: nameOf(open) }))}><ContainerFilesIcon className="h-4 w-4" />{localize("文件", "Files")}</Button>}
+              {dockerTools && <Button size="sm" variant="outline" disabled={!isUp(open)} onClick={act(() => setFilesContainer({ id: open.containerId, name: nameOf(open) }))}><ContainerFilesIcon className="h-4 w-4" />{localize("文件", "Files")}</Button>}
               {dockerTools && canManageContainer(open) && <Button size="sm" variant="outline" onClick={act(() => setLimitsContainer({ id: open.containerId, name: nameOf(open) }))}><ContainerLimitsIcon className="h-4 w-4" />{localize("资源限制", "Limits")}</Button>}
               {dockerTools && canManageContainer(open) && <Button size="sm" variant="outline" onClick={act(() => setNetworkContainer({ id: open.containerId, name: nameOf(open) }))}><ContainerNetworkIcon className="h-4 w-4" />{localize("网络", "Networks")}</Button>}
               {updateFor(open.image)?.update && <Button size="sm" variant="outline" disabled={acting} onClick={() => void update(open)}><ArrowUpCircle className="h-4 w-4" />{localize("更新镜像", "Update image")}</Button>}
@@ -154,7 +155,7 @@ export function ContainerTable({ fm }: { fm: DockerController }) {
           <dl className="px-6 py-4">
             <Fact label={localize("容器 ID", "Container ID")}><code className="font-mono text-xs">{open.containerId}</code></Fact>
             <Fact label={t("docker.image")}>{open.image}</Fact>
-            <Fact label={t("common.status")}>{open.status}</Fact>
+            <Fact label={t("common.status")}><span title={t("dockerState.asOf", { raw: open.status })}>{containerStateText(open.status, t)}</span></Fact>
             <Fact label={t("docker.ports")}>{open.ports || "—"}</Fact>
             <Fact label="CPU">{stat ? `${stat.cpuPercent.toFixed(1)}%` : statsError || "—"}</Fact>
             <Fact label={localize("内存", "Memory")}>{stat ? `${stat.memUsage} (${stat.memPercent.toFixed(1)}%)` : "—"}</Fact>

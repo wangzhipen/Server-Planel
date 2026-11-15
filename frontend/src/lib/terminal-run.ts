@@ -1,3 +1,5 @@
+import { appPath } from "@/app/routes";
+import { openAppPath } from "@/lib/app-navigate";
 // Lets other pages open the terminal in a new tab that types one command,
 // e.g. Docker's "enter container". The request waits in sessionStorage until
 // the terminal page takes it (it may not be mounted yet).
@@ -12,7 +14,8 @@ export function openTerminalWith(hostId: string, command: string, title: string)
   } catch {
     return;
   }
-  window.dispatchEvent(new CustomEvent("server-panel:navigate", { detail: { path: "/terminal" } }));
+  // Its own tab, and Back returns to the page it came from.
+  openAppPath(appPath("/terminal"), { newTab: true });
   window.setTimeout(() => window.dispatchEvent(new Event(terminalRunEvent)), 50);
 }
 

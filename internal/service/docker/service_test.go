@@ -408,3 +408,20 @@ func TestProjectVerificationRequiresEveryConfiguredService(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A container task was titled by its id ("停止容器 106481e282fa", found in
+// acceptance, r390). The name the page sends is used for container actions
+// only; without one the id stays.
+func TestDockerTaskNamesContainersByName(t *testing.T) {
+	cases := map[string]protocol.DockerRequest{
+		"Docker stop sp-test-bb":    {Action: "stop", ContainerID: "106481e282fa", ContainerName: "sp-test-bb"},
+		"Docker stop 106481e282fa":  {Action: "stop", ContainerID: "106481e282fa"},
+		"Docker create web":         {Action: "create", ContainerName: "web"},
+		"Docker network_create lan": {Action: "network_create", ContainerName: "ignored", NetworkName: "lan"},
+	}
+	for want, request := range cases {
+		if got := dockerTaskName(request); got != want {
+			t.Errorf("%+v: %q, want %q", request, got, want)
+		}
+	}
+}
