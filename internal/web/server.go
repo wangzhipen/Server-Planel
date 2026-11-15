@@ -1581,6 +1581,9 @@ func ValidateStaticDir(path string) error {
 // metricsAccessGuard exposes host inventory metrics only to a local scraper
 // (the managed Prometheus) or to a caller presenting PANEL_V8_METRICS_TOKEN.
 // The socket peer is used, never forwarded headers, so a proxy cannot widen it.
+// A loopback peer that carries forwarding headers is a local reverse proxy
+// (nginx on the plain HTTP port) relaying an outside caller, so it needs the
+// token like any remote caller.
 func metricsAccessGuard(next http.Handler, token string) http.Handler {
 	token = strings.TrimSpace(token)
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
@@ -1588,7 +1591,7 @@ func metricsAccessGuard(next http.Handler, token string) http.Handler {
 		if err != nil {
 			host = request.RemoteAddr
 		}
-		if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() && !proxied(request) {
 			next.ServeHTTP(writer, request)
 			return
 		}
@@ -1721,4 +1724,14 @@ func (s *Server) StartNotificationDelivery(ctx context.Context) {
 		s.panelHTTPS.StartCertificateCheck(ctx)
 	}
 	s.startAuditChainCheck(ctx)
+}
+
+// proxied reports whether a request was relayed by a reverse proxy.
+func proxied(request *http.Request) bool {
+	for _, name := range []string{"X-Forwarded-For", "X-Real-Ip", "Forwarded", "X-Forwarded-Host", "X-Forwarded-Proto"} {
+		if request.Header.Get(name) != "" {
+			return true
+		}
+	}
+	return false
 }
