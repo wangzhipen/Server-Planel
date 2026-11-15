@@ -88,3 +88,20 @@ func TestSSHPolicyVersionsPreviewAndLockoutGuards(t *testing.T) {
 		}
 	}
 }
+
+// Applying an older SSH version turned PermitRootLogin prohibit-password
+// into yes without a word (found in acceptance, r390). Loosening changes are
+// named; tightening ones are not.
+func TestSSHLooseningIsNamed(t *testing.T) {
+	warnings := SSHLoosening([]PolicyChange{
+		{Setting: "PermitRootLogin", Current: "prohibit-password", Target: "yes"},
+		{Setting: "PasswordAuthentication", Current: "no", Target: "yes"},
+		{Setting: "MaxAuthTries", Current: "3", Target: "6"},
+		{Setting: "PermitRootLogin", Current: "yes", Target: "no"},
+		{Setting: "MaxAuthTries", Current: "6", Target: "3"},
+		{Setting: "ClientAliveInterval", Current: "0", Target: "300"},
+	})
+	if len(warnings) != 3 || !strings.Contains(warnings[0], "prohibit-password 改为 yes") || !strings.Contains(warnings[1], "PasswordAuthentication") || !strings.Contains(warnings[2], "MaxAuthTries") {
+		t.Fatalf("warnings %q", warnings)
+	}
+}

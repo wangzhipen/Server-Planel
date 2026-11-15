@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -372,4 +373,35 @@ func normalizeSSHValue(value string) string {
 		return "prohibit-password"
 	}
 	return value
+}
+
+// rootLoginOrder ranks PermitRootLogin from the strictest.
+var rootLoginOrder = map[string]int{"no": 0, "forced-commands-only": 1, "prohibit-password": 2, "without-password": 2, "yes": 3}
+
+// SSHLoosening names the changes in an SSH preview that weaken the host's
+// current settings. Applying an older version silently turned
+// PermitRootLogin prohibit-password into yes (found in acceptance, r390).
+func SSHLoosening(changes []PolicyChange) []string {
+	warnings := []string{}
+	for _, change := range changes {
+		current, target := strings.ToLower(change.Current), strings.ToLower(change.Target)
+		switch change.Setting {
+		case "PermitRootLogin":
+			from, known := rootLoginOrder[current]
+			if to, ok := rootLoginOrder[target]; ok && known && to > from {
+				warnings = append(warnings, "安全降级：PermitRootLogin 从 "+change.Current+" 改为 "+change.Target+"，root 登录会更宽松。")
+			}
+		case "PasswordAuthentication", "X11Forwarding":
+			if current == "no" && target == "yes" {
+				warnings = append(warnings, "安全降级："+change.Setting+" 从 no 改为 yes。")
+			}
+		case "MaxAuthTries":
+			from, errFrom := strconv.Atoi(current)
+			to, errTo := strconv.Atoi(target)
+			if errFrom == nil && errTo == nil && to > from {
+				warnings = append(warnings, "安全降级：MaxAuthTries 从 "+change.Current+" 提高到 "+change.Target+"，允许更多次登录尝试。")
+			}
+		}
+	}
+	return warnings
 }

@@ -340,7 +340,7 @@ func (h *SecurityHandler) PreviewPolicy(c *gin.Context) {
 	var err error
 	if kind == "ssh" {
 		changes, blockers, err = h.service.PreviewSSHPolicy(c.Request.Context(), c.Query("hostId"), version)
-		warnings = []string{}
+		warnings = security.SSHLoosening(changes)
 	} else if kind == "hardening" {
 		changes, blockers, warnings, err = h.service.PreviewHardeningPolicy(c.Request.Context(), c.Query("hostId"), version)
 	} else {
