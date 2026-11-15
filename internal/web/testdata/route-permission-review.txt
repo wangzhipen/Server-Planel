@@ -42,6 +42,7 @@ POST /api/v8/account/api-tokens
 POST /api/v8/account/mfa/disable
 POST /api/v8/account/mfa/enable
 POST /api/v8/account/mfa/setup
+POST /api/v8/account/reauth
 POST /api/v8/ai/actions/{actionToken}/confirm
 POST /api/v8/ai/actions/{actionToken}/reject
 POST /api/v8/ai/chat
