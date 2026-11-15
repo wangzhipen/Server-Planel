@@ -264,7 +264,9 @@ export function MainLayout({
   }, [activePath, windowTitle]);
   useEffect(() => { desktopPost({ t: "lang", lang: language }); }, [language]);
 
-  useNativeEvent("navigate", (event) => { if (typeof event.path === "string") actions.navigate(event.path); });
+  // A link may carry the page address as copied (/app/probe) or relative to
+  // the app (/probe, as the jump list writes it); both open the same page.
+  useNativeEvent("navigate", (event) => { if (typeof event.path === "string") actions.navigate(appRelativePath(event.path)); });
   useNativeEvent("adopt", (event) => { if (typeof event.path === "string") actions.openTab(event.path); });
   useNativeEvent("palette", (event) => actions.newTab(event.toggle === true));
   useEffect(() => {
