@@ -3,7 +3,10 @@
     "release": 391,
     "date": "2026-11-15",
     "items": [
-      {"area":"panel","zh":"在「设置 → 外观」切换界面语言并保存后，「已保存」提示使用新选的语言，不再用切换前的语言","en":"After you change the interface language in Settings → Appearance and save, the Saved note is in the language you just chose instead of the one you left"}
+      {"area":"panel","zh":"在「设置 → 外观」切换界面语言并保存后，「已保存」提示使用新选的语言，不再用切换前的语言","en":"After you change the interface language in Settings → Appearance and save, the Saved note is in the language you just chose instead of the one you left"},
+      {"area":"panel","zh":"全局搜索（Ctrl K）把名称正好是搜索词的条目排在最前，不再让只在说明里提到它的条目排在前面","en":"Global search (Ctrl K) lists the entry named what you typed first, ahead of entries that only mention it in their description"},
+      {"area":"panel","zh":"告警中心里，已删除主机的告警显示为「已删除的主机 · 短 ID」，不再显示一长串原始 ID","en":"In the alert center, alerts about a host that has since been deleted show it as Deleted host · short id instead of a long raw id"},
+      {"area":"agent","zh":"文件搜索结果里的符号链接标为「链接」并显示指向，和文件夹列表一致，不再显示成普通文件","en":"File search results mark symbolic links and where they point, as the folder listing does, instead of showing them as plain files"}
     ]
   },
   {
