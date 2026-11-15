@@ -205,12 +205,15 @@ function QuickReview({ cluster, resource, object, payload, title, description, o
 function ScaleDialog({ cluster, resource, object, onClose }: { cluster: K8sCluster; resource: K8sResource; object: K8sObject; onClose: () => void }) {
   const [replicas, setReplicas] = useState<number>(object.spec?.replicas ?? 1);
   const [review, setReview] = useState(false);
+  // The count before the change, kept from when the dialog opened: the object
+  // refreshes after the change and read "2 → 2" (found in acceptance, r390).
+  const [from] = useState<number>(object.spec?.replicas ?? 1);
   // An autoscaler would undo a manual count: change its range instead.
   const namespace = meta(object).namespace || "";
   const autoscalers = useV8Query(`k8s-hpa:${cluster.id}:${namespace}`, async (signal) => ((await v8Api.listK8sResources(cluster.id, "horizontalpodautoscalers", { signal, query: { namespace } })).items || []) as K8sObject[], [cluster.id, namespace]);
   const autoscaler = (autoscalers.data || []).find((item) => item.spec?.scaleTargetRef?.kind === resource.kind && item.spec?.scaleTargetRef?.name === meta(object).name);
   if (autoscaler) return <AutoscalerDialog cluster={cluster} autoscaler={autoscaler} onClose={onClose} />;
-  if (review) return <QuickReview cluster={cluster} resource={resource} object={object} payload={{ action: "scale", replicas }} title={localize("副本数 {from} → {to}", "Replicas {from} → {to}", { from: object.spec?.replicas ?? 1, to: replicas })} description={localize("只修改副本数，不会重新部署已有的 Pod。", "Only the replica count changes; existing pods are not redeployed.")} onClose={onClose} />;
+  if (review) return <QuickReview cluster={cluster} resource={resource} object={object} payload={{ action: "scale", replicas }} title={localize("副本数 {from} → {to}", "Replicas {from} → {to}", { from, to: replicas })} description={localize("只修改副本数，不会重新部署已有的 Pod。", "Only the replica count changes; existing pods are not redeployed.")} onClose={onClose} />;
   return (
     <SmallDialog title={localize("调整副本数", "Scale")} onClose={onClose} onNext={() => setReview(true)} disabled={replicas === (object.spec?.replicas ?? 1)}>
       <label className="block space-y-1 text-sm">
