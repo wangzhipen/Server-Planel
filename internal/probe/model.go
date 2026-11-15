@@ -13,6 +13,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/netguard"
 )
 
 var (
@@ -455,8 +457,10 @@ func checkAddress(ctx context.Context, host string, allowPrivate bool) error {
 
 func blockedIP(ip net.IP, allowPrivate bool) error {
 	switch {
-	case ip.IsLinkLocalUnicast(), ip.IsLinkLocalMulticast(), ip.IsUnspecified(), ip.IsMulticast(), ip.Equal(net.ParseIP("100.100.100.200")):
+	case netguard.Metadata(ip):
 		return fmt.Errorf("%w: %s (link-local / metadata)", ErrBlocked, ip)
+	// Probes treat reserved and benchmark ranges as public: 198.18.0.0/15
+	// is what a fake-IP proxy hands out for real sites.
 	case !allowPrivate && (ip.IsLoopback() || ip.IsPrivate() || inCGNAT(ip)):
 		return fmt.Errorf("%w: %s is a private or loopback address; tick \"allow private\" to probe it from the panel", ErrBlocked, ip)
 	}

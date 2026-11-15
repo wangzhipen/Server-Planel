@@ -21,8 +21,9 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/netguard"
 	"unicode/utf8"
 )
 
@@ -381,17 +382,9 @@ func validateChannelURL(kind, raw string) error {
 
 // safeDialer refuses link-local and unspecified targets (cloud metadata).
 func safeDialer() *net.Dialer {
-	return &net.Dialer{Timeout: 5 * time.Second, Control: func(_, address string, _ syscall.RawConn) error {
-		host, _, err := net.SplitHostPort(address)
-		if err != nil {
-			return err
-		}
-		ip := net.ParseIP(host)
-		if ip == nil || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() {
-			return errors.New("destination address is not allowed")
-		}
-		return nil
-	}}
+	// Webhooks may point at the LAN (a self-hosted chat server); metadata
+	// addresses are never reached.
+	return netguard.Dialer(5*time.Second, true)
 }
 
 func (c *Channels) httpClient() *http.Client {

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/netguard"
 )
 
 // providerTransport is shared by every V8 AI request. Reusing one transport
@@ -21,8 +23,9 @@ import (
 var providerTransport http.RoundTripper = &retryTransport{base: baseProviderTransport, attempts: 3}
 
 var baseProviderTransport = &http.Transport{
-	Proxy:               providerProxy,
-	DialContext:         (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+	Proxy: providerProxy,
+	// Providers may be local (Ollama on the LAN); cloud metadata never is.
+	DialContext:         netguard.Dialer(10*time.Second, true).DialContext,
 	ForceAttemptHTTP2:   true,
 	MaxIdleConns:        64,
 	MaxIdleConnsPerHost: 16,

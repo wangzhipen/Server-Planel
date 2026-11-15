@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/ai"
+	"github.com/dapenginfo/server-panel-v4/internal/netguard"
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/charset"
 )
@@ -34,26 +35,8 @@ const (
 
 var errWebPrivate = errors.New("this address is private or internal, and the web tools only reach the public internet; use host tools for a server's own services")
 
-var webBlockedNets = func() []*net.IPNet {
-	var nets []*net.IPNet
-	for _, cidr := range []string{"0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4", "64:ff9b::/96", "2001:db8::/32"} {
-		_, network, _ := net.ParseCIDR(cidr)
-		nets = append(nets, network)
-	}
-	return nets
-}()
-
-func webAddressAllowed(ip net.IP) bool {
-	if ip == nil || ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsInterfaceLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
-		return false
-	}
-	for _, network := range webBlockedNets {
-		if network.Contains(ip) {
-			return false
-		}
-	}
-	return true
-}
+// webAddressAllowed: the public internet only (netguard).
+func webAddressAllowed(ip net.IP) bool { return netguard.Allowed(ip, false) }
 
 func webClient(guard func(net.IP) bool) *http.Client {
 	dialer := &net.Dialer{Timeout: 10 * time.Second, Control: func(_, address string, _ syscall.RawConn) error {
@@ -294,7 +277,9 @@ func parseBing(body []byte) []webResult {
 				}
 			})
 		})
-		webFind(item, func(node *html.Node) bool { return webNodeClass(node, "b_caption") || webNodeClass(node, "b_lineclamp2") || webNodeClass(node, "b_paractl") }, func(node *html.Node) {
+		webFind(item, func(node *html.Node) bool {
+			return webNodeClass(node, "b_caption") || webNodeClass(node, "b_lineclamp2") || webNodeClass(node, "b_paractl")
+		}, func(node *html.Node) {
 			if result.Snippet == "" {
 				result.Snippet = strings.ReplaceAll(webNodeText(node), "\n", " ")
 			}

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/k8s/helmlite"
+	"github.com/dapenginfo/server-panel-v4/internal/netguard"
 	"github.com/goccy/go-yaml"
 )
 
@@ -83,7 +84,7 @@ func guardedDial(ctx context.Context, network, address string) (net.Conn, error)
 	lan, _ := ctx.Value(lanKey{}).(bool)
 	for _, ip := range addresses {
 		ip = ip.Unmap()
-		if ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() || (ip.IsPrivate() && !lan) {
+		if candidate := net.IP(ip.AsSlice()); ip.IsLoopback() || !netguard.Allowed(candidate, lan) {
 			return nil, fmt.Errorf("the address %s of %s may not be used for charts", ip, host)
 		}
 	}

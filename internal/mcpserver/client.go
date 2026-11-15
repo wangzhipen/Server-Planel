@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/ai"
+	"github.com/dapenginfo/server-panel-v4/internal/netguard"
 	"github.com/google/uuid"
 )
 
@@ -93,8 +94,12 @@ var (
 	headerName           = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
 )
 
+// mcpTransport is shared so connections to MCP servers are reused.
+var mcpTransport = &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: netguard.Dialer(10*time.Second, true).DialContext, TLSHandshakeTimeout: 10 * time.Second, IdleConnTimeout: 90 * time.Second}
+
 func (c *Client) httpClient() *http.Client {
-	client := http.Client{Timeout: 60 * time.Second}
+	// MCP servers may run on this machine or the LAN; cloud metadata never.
+	client := http.Client{Timeout: 60 * time.Second, Transport: mcpTransport}
 	if c.HTTP != nil {
 		client = *c.HTTP
 	}
