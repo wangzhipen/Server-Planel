@@ -862,13 +862,7 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 			}
 			full := filepath.Join(path, entry.Name())
 			item := protocol.FileEntry{Name: entry.Name(), Path: full, Directory: entry.IsDir(), Size: size, ModifiedAt: modified, Mode: agentEntryMode(info)}
-			if entry.Type()&os.ModeSymlink != 0 {
-				item.Symlink = true
-				item.Target, _ = os.Readlink(full)
-				if resolved, statErr := os.Stat(full); statErr == nil && resolved.IsDir() {
-					item.Directory = true
-				}
-			}
+			markSymlink(&item, full, entry.Type())
 			values = append(values, item)
 		}
 		result = values
@@ -889,7 +883,9 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 				return nil
 			}
 			if info != nil && strings.Contains(strings.ToLower(info.Name()), strings.ToLower(query)) {
-				values = append(values, protocol.FileEntry{Name: info.Name(), Path: candidate, Directory: info.IsDir(), Size: info.Size(), ModifiedAt: info.ModTime().UTC().Format(time.RFC3339Nano), Mode: agentEntryMode(info)})
+				item := protocol.FileEntry{Name: info.Name(), Path: candidate, Directory: info.IsDir(), Size: info.Size(), ModifiedAt: info.ModTime().UTC().Format(time.RFC3339Nano), Mode: agentEntryMode(info)}
+				markSymlink(&item, candidate, info.Mode())
+				values = append(values, item)
 			}
 			return nil
 		})
@@ -1651,6 +1647,20 @@ func (o *Operations) closeWithGeneration(id string, generation uint64) {
 	}
 }
 func protocolPayload(value any) json.RawMessage { raw, _ := json.Marshal(value); return raw }
+
+// markSymlink fills in what the file manager shows for a symbolic link: that
+// it is one, where it points, and Directory when it points at a directory so
+// it opens like one. Listing and search share it so both show links alike.
+func markSymlink(item *protocol.FileEntry, full string, mode os.FileMode) {
+	if mode&os.ModeSymlink == 0 {
+		return
+	}
+	item.Symlink = true
+	item.Target, _ = os.Readlink(full)
+	if resolved, err := os.Stat(full); err == nil && resolved.IsDir() {
+		item.Directory = true
+	}
+}
 
 func agentEntryMode(info os.FileInfo) string {
 	if info == nil || runtime.GOOS == "windows" {
