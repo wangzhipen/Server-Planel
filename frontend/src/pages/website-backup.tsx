@@ -31,6 +31,18 @@ export function sitePolicy(hostId: string, domain: string, root: string, tx: Tx)
   return { id: "", name: tx("网站 {d} 定时备份", "Site {d} backup", { d: domain }), source: siteSource(hostId, domain, root, tx("网站 {d}", "Site {d}", { d: domain })), storageId: "local", schedule: "daily", cron: "", retentionCount: 7, maxAgeDays: 7, enabled: true } as V8BackupPolicy;
 }
 
+/**
+ * removeSiteBackups deletes the scheduled backups of a site that is being
+ * deleted, so they do not back up a leftover folder and then fail every day
+ * (found in acceptance, r390). Archives already made are kept.
+ */
+export async function removeSiteBackups(hostId: string, domain: string, root: string): Promise<number> {
+  const policies = await v8Api.listBackupPolicies();
+  const matching = (policies.policies || []).filter((item) => sameSource(item.source as V8BackupSource, hostId, root, domain));
+  for (const policy of matching) await v8Api.deleteBackupPolicy(String(policy.id), { confirm: true });
+  return matching.length;
+}
+
 /** ensureSiteBackup adds the daily backup of a site that was just created,
  * unless a policy already covers its folder. */
 export async function ensureSiteBackup(hostId: string, domain: string, root: string, tx: Tx): Promise<"created" | "exists"> {

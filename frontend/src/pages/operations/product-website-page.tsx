@@ -16,7 +16,8 @@ import { SiteSpeedDialog, SiteTamperDialog } from "@/pages/security-site";
 import { SiteCertBadge, SiteSslDialog, useSiteCerts, type SiteCert } from "@/pages/website-ssl";
 import { CertOverviewDialog } from "@/pages/website-ssl-extras";
 import { SiteSettingsDialog } from "@/pages/website-settings";
-import { SiteBackupDialog, ensureSiteBackup } from "@/pages/website-backup";
+import { SiteBackupDialog, ensureSiteBackup, removeSiteBackups } from "@/pages/website-backup";
+import "@/i18n/pages/site-delete";
 import { MenuItem, MenuSeparator, Popover } from "@/components/ui/popover";
 import { type ManagedSite, parseExistingSites, parseWebsiteList, websiteFailure } from "@/pages/operations/website-parsers";
 import { Busy, type JsonRecord, operationResponseSucceeded, Output, type ReadyProps, record, Shell } from "@/pages/operations/shared";
@@ -135,6 +136,10 @@ export function ProductWebsitePage({
           setSaving(true);
           try {
             await call(pending.action, { domain: pending.site.domain, confirm: true });
+            if (pending.action === "delete" && state.hostId) {
+              const site = pending.site;
+              await removeSiteBackups(state.hostId, site.domain, site.root || "").then((n) => { if (n) toast(t("siteDelete.removed", { n: String(n) }), site.domain); }, (error) => toast(t("siteDelete.notRemoved", { error: errorMessage(error, t) }), site.domain));
+            }
             toast(pending.action === "delete" ? tx("网站已删除", "Site deleted") : pending.action === "enable" ? tx("网站已启用", "Site enabled") : tx("网站已停用", "Site disabled"), pending.site.domain);
             setPending(null);
             void state.run("list");
@@ -303,7 +308,7 @@ export function ProductWebsitePage({
                   <DialogTitle>{pending?.action === "delete" ? tx("删除网站", "Delete site") : pending?.action === "enable" ? tx("启用网站", "Enable site") : tx("停用网站", "Disable site")}</DialogTitle>
                   <DialogDescription>
                     {pending?.action === "delete"
-                      ? tx("将删除 {domain} 的 Nginx 配置并重载 Nginx；网站目录里的文件会保留。", "Removes the Nginx config for {domain} and reloads Nginx; files in the site directory are kept.", { domain: pending?.site.domain || "" })
+                      ? tx("将删除 {domain} 的 Nginx 配置并重载 Nginx；网站目录里的文件会保留。", "Removes the Nginx config for {domain} and reloads Nginx; files in the site directory are kept.", { domain: pending?.site.domain || "" }) + " " + t("siteDelete.backups")
                       : tx("将{action} {domain} 并重载 Nginx。", "This will {action} {domain} and reload Nginx.", { domain: pending?.site.domain || "", action: pending?.action === "enable" ? tx("启用", "enable") : tx("停用", "disable") })}
                   </DialogDescription>
                 </DialogHeader>
