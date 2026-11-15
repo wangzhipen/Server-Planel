@@ -70,7 +70,8 @@ const SETTINGS_SECTIONS: Array<[string, string]> = [
   ["appearance", "外观 主题 语言 theme language"],
   ["members", "成员 用户 权限 members users"],
   ["credentials", "凭据 密钥 credentials"],
-  ["notifications", "通知 渠道 webhook notifications"],
+  // "通知渠道" found nothing: the channel words people type are listed too (found in acceptance, r390).
+  ["notifications", "通知 渠道 通知渠道 外部通知渠道 邮件 邮箱 email smtp qq 钉钉 企业微信 飞书 telegram webhook notifications channels"],
   ["security", "安全 登录 密码 security login"],
   ["ai", "AI 设置 模型 轻量模型 用量 预算 模型评测 评测 model light usage budget evaluation"],
   ["advanced", "高级 advanced"],
