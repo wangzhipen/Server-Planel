@@ -45,7 +45,15 @@ printf 'install|%s|%s\n' "$st" "$(printf '%s' "$line" | tr '|' ' ' | cut -c1-240
 
 // installAfter points every panel account at the new desktop once Xfce and
 // xrdp are installed (the install itself is market.DesktopInstallScript).
+// The Agent reports the host's desktop when it connects, so it is restarted
+// (without waiting) to report the new RDP listener; otherwise the remote
+// desktop page kept saying "no graphical session" after the install (r391
+// optimisation 12). The job runs in its own unit and is not stopped by it.
 const installAfter = sessionFunction + `getent passwd | awk -F: '$5 == "` + tag + `" { print $1 " " $6 }' | while read -r u h; do write_session "$u" "$h"; done
+` + agentReconnect
+
+const agentReconnect = `command -v systemctl >/dev/null 2>&1 && systemctl --no-block try-restart server-panel-agent.service server-panel-v4-agent.service >/dev/null 2>&1
+:
 `
 
 type Desktop struct {

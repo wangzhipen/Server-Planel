@@ -38,3 +38,19 @@ func TestDesktopProbeAndInstall(t *testing.T) {
 		}
 	}
 }
+
+// After the install the remote desktop page still said "no graphical
+// session": the Agent reports the desktop only when it connects. The job
+// restarts it without waiting, once xrdp is up and only on success.
+func TestDesktopInstallReconnectsTheAgent(t *testing.T) {
+	job := market.DesktopInstallScript(installAfter)
+	restart := strings.Index(job, "systemctl --no-block try-restart server-panel-agent.service")
+	xrdp := strings.Index(job, "systemctl restart xrdp ||")
+	done := strings.LastIndex(job, "__DONE__")
+	if restart < 0 || xrdp < 0 || restart < xrdp || restart > done {
+		t.Fatalf("restart at %d, xrdp at %d, done at %d", restart, xrdp, done)
+	}
+	if strings.Contains(agentReconnect, " &\n") || strings.Contains(agentReconnect, ") &") ||strings.Contains(agentReconnect, "sleep") {
+		t.Fatalf("a background restart is killed with the job's unit: %q", agentReconnect)
+	}
+}

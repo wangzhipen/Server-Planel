@@ -20,11 +20,11 @@ const field = "h-9 w-full rounded-lg border bg-background px-2.5 text-sm";
 /** Sign-in accounts for the remote desktop: create one, test it, then use it
  * to connect. The panel can manage them because it already controls the host
  * through the Agent or SSH. */
-export function DesktopAccounts({ hostId, protocol, onUse }: { hostId: string; protocol: "rdp" | "vnc"; onUse: (name: string, password: string, windows: boolean) => void }) {
-  return <HostDesktopAccounts key={hostId} hostId={hostId} protocol={protocol} onUse={onUse} />;
+export function DesktopAccounts({ hostId, protocol, onUse, hideInstall = false }: { hostId: string; protocol: "rdp" | "vnc"; onUse: (name: string, password: string, windows: boolean) => void; hideInstall?: boolean }) {
+  return <HostDesktopAccounts key={hostId} hostId={hostId} protocol={protocol} onUse={onUse} hideInstall={hideInstall} />;
 }
 
-function HostDesktopAccounts({ hostId, protocol, onUse }: { hostId: string; protocol: "rdp" | "vnc"; onUse: (name: string, password: string, windows: boolean) => void }) {
+function HostDesktopAccounts({ hostId, protocol, onUse, hideInstall }: { hostId: string; protocol: "rdp" | "vnc"; onUse: (name: string, password: string, windows: boolean) => void; hideInstall: boolean }) {
   const { t, tx } = useI18n();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
@@ -116,7 +116,7 @@ function HostDesktopAccounts({ hostId, protocol, onUse }: { hostId: string; prot
         </div>
       )}
 
-      {overview?.desktop && (overview.desktop.installAvailable || installing || overview.desktop.install === "failed") && (
+      {!hideInstall && overview?.desktop && (overview.desktop.installAvailable || installing || overview.desktop.install === "failed") && (
         <div className={cn("space-y-2 rounded-lg border p-2.5 text-xs", installing ? "border-primary/40 bg-primary/5" : "border-warning/40 bg-warning/10")}>
           {installing ? (
             <p className="flex items-center gap-2"><Loader2 className="h-3.5 w-3.5 animate-spin" />{tx("正在安装 Xfce 桌面和 xrdp，通常需要 3–10 分钟…", "Installing the Xfce desktop and xrdp; usually 3–10 minutes…")}<span className="truncate font-mono text-muted-foreground">{overview.desktop.installTail}</span></p>
