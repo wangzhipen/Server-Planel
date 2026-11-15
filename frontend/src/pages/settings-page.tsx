@@ -12,7 +12,7 @@ import { useV8Query } from "@/hooks/use-v8-query";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { useI18n } from "@/i18n";
+import { createInlineTranslator, useI18n } from "@/i18n";
 import { statusLabel } from "@/i18n/status";
 import { errorMessage, responseError } from "@/errors";
 import { useToast } from "@/components/ui/toast";
@@ -365,7 +365,7 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
           <div className="md:col-span-2">
             <SaveBar
               dirty={modeDraft !== mode || languageDraft !== language}
-              onSave={() => { if (modeDraft !== mode) setMode(modeDraft); if (languageDraft !== language) setLanguage(languageDraft); toast(tx("已保存", "Saved")); }}
+              onSave={() => { if (modeDraft !== mode) setMode(modeDraft); if (languageDraft !== language) setLanguage(languageDraft); toast(createInlineTranslator(languageDraft)("已保存", "Saved")); }}
               onReset={() => { setModeDraft(mode); setLanguageDraft(language); }}
             />
           </div>
