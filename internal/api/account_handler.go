@@ -74,6 +74,7 @@ func RegisterAccountRoutes(group *gin.RouterGroup, h *AccountHandler) {
 	group.GET(generated.GinPath("settings.security"), h.Security)
 	group.PUT(generated.GinPath("settings.security.update"), h.SaveSecurity)
 	registerMailRoutes(group, h)
+	registerGuideRoutes(group, h)
 }
 
 func (h *AccountHandler) principal(c *gin.Context) (server.Principal, bool) {

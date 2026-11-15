@@ -358,6 +358,7 @@ export const zhCN = {
     roleUnavailable: "由服务端会话决定",
     sessionUnavailable: "当前用户信息暂不可用",
     personalSettings: "个人设置",
+    guide: "使用向导",
     logout: "退出登录",
   },
   common: {

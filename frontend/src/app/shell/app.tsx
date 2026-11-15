@@ -4,7 +4,6 @@ import { copyText } from "@/lib/clipboard";
 import { DESKTOP_TAB_LIMIT, desktopPost, isDesktop, loadDesktopTabs, openDesktopTab, panelOrigin, saveDesktopTabs, type DesktopActions } from "@/lib/desktop";
 import { AccountGate } from "@/components/account-gate";
 import { ReauthHost } from "@/components/reauth-host";
-import { MailLanguageSync } from "@/components/mail-language-sync";
 import { WorkspaceRouteContext, requestWorkspaceLeave } from "@/lib/workspace-leave";
 import { useVisualViewport } from "@/hooks/use-visual-viewport";
 import { Suspense, lazy, useEffect, useRef, useState } from "react";
@@ -25,6 +24,9 @@ import { DesktopTabLimitNotice, HostAccessNotice, HostContextReconciler } from "
 // The command palette loads after the first page; its shortcut works once it has.
 const CommandPalette = lazy(() => import("@/components/command-palette").then((module) => ({ default: module.CommandPalette })));
 const KeyboardShortcuts = lazy(() => import("@/components/keyboard-shortcuts").then((module) => ({ default: module.KeyboardShortcuts })));
+// The getting-started tour (first sign-in of a new account, or the user menu)
+// and the account's mail language load after the first page.
+const AccountBackground = lazy(() => import("@/components/account-background").then((module) => ({ default: module.AccountBackground })));
 
 function browserPath() {
   return currentPagePath(`${window.location.pathname}${window.location.search}`);
@@ -50,7 +52,6 @@ function AppFrame() {
     >
       <ReauthHost />
       <AccountGate>
-        <MailLanguageSync />
         <AppContent />
       </AccountGate>
     </AppErrorBoundary>
@@ -478,6 +479,7 @@ function AppContent() {
           />
           <Suspense fallback={null}><CommandPalette onNavigate={navigate} /></Suspense>
           <Suspense fallback={null}><KeyboardShortcuts onNavigate={navigate} /></Suspense>
+          <Suspense fallback={null}><AccountBackground pathname={pathname} onNavigate={navigate} /></Suspense>
           {!desktop && <ConnectionBanner />}
         </ToastProvider>
       </AppStoreProvider>

@@ -66,6 +66,7 @@ func (s *postgresStore) accountFlags(ctx context.Context, id string) (accountFla
 		flags.PasswordChangedAt = parseStamp(created)
 	}
 	flags.LastLoginAt = parseStamp(lastLogin)
+	flags.CreatedAt = parseStamp(created)
 	return flags, nil
 }
 

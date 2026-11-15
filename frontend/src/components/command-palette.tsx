@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { markGuideStep } from "@/lib/guide";
 import { AppWindow, BellOff, BellRing, CornerDownLeft, Download, FolderOpen, Gauge, Layers, Lock, MonitorCog, Play, Plus, RotateCw, Search, Server, Sparkles, Square, Star, TerminalSquare } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
@@ -125,6 +126,7 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
     }
   };
 
+  useEffect(() => { if (open) markGuideStep("palette"); }, [open]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (lockedRef.current) return;

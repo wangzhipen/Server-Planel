@@ -1,5 +1,5 @@
 import { Suspense, lazy, useState } from "react";
-import { Bell, ChevronLeft, Languages, ListTodo, LogOut, Menu, MonitorDown, Moon, Search, Sun, UserRound } from "lucide-react";
+import { Bell, ChevronLeft, Languages, ListTodo, LogOut, Menu, MonitorDown, Moon, Search, Sparkles, Sun, UserRound } from "lucide-react";
 import { MenuItem, MenuSeparator, Popover } from "@/components/ui/popover";
 import { initials, useShellSession } from "@/hooks/use-shell-session";
 import { useAppStore } from "@/stores/app-store";
@@ -11,6 +11,7 @@ import { PreferenceEffects, useFiringAlerts } from "@/components/preference-effe
 // The inbox loads its feed right after the first page; its place is kept meanwhile.
 const InboxBell = lazy(() => import("@/components/inbox-bell").then((module) => ({ default: module.InboxBell })));
 import { HelpButton } from "@/components/help-drawer";
+import { openGuideTour } from "@/lib/guide-events";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
 
@@ -148,6 +149,9 @@ export function Header({
             <MenuSeparator />
             <MenuItem icon={<UserRound />} onSelect={() => { setUserMenuOpen(false); onNavigate("/settings/account"); }}>
               {t("header.personalSettings")}
+            </MenuItem>
+            <MenuItem icon={<Sparkles />} onSelect={() => { setUserMenuOpen(false); openGuideTour(); }}>
+              {t("header.guide")}
             </MenuItem>
             <MenuItem icon={theme === "light" ? <Moon /> : <Sun />} onSelect={toggleTheme}>
               {theme === "light" ? t("header.switchToDark") : t("header.switchToLight")}

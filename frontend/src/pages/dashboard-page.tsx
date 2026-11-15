@@ -5,6 +5,7 @@ import { TrendPanels } from "./monitoring-board";
 import { carrierLabel, HostStatusCard, isPanelHost, type HostItem, type HostLine, type LinesState } from "./dashboard-host-card";
 import { HostPlanDialog } from "./dashboard-host-plan";
 import { SetupReminder } from "./setup-reminder";
+import { GettingStarted } from "@/components/guide/getting-started";
 import { NotifyHealthBanner } from "./notify-health";
 import { DashboardMetrics } from "./dashboard-metrics";
 import { auditTitle, failed as auditFailed, type AuditEvent } from "@/pages/audit-describe";
@@ -215,6 +216,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
       {planHost && <HostPlanDialog key={planHost.hostId} host={planHost} onClose={() => setPlanHostId("")} onSaved={overview.reload} />}
       {canReadProbes && <SetupReminder onNavigate={onNavigate} />}
       {canReadProbes && <NotifyHealthBanner onNavigate={onNavigate} />}
+      <GettingStarted onNavigate={onNavigate} />
       <MFAReminder onNavigate={onNavigate} />
       <DashboardMetrics isAdmin={canReadProbes} onNavigate={onNavigate} />
       {/* One line, so the servers are on the first screen; the details wait below them. */}

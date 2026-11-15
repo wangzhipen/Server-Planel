@@ -76,6 +76,17 @@ routes:
     request: V8SystemMailTest
     response: V8Result
     permission: admin
+  - name: account.guide
+    method: GET
+    path: /api/v8/account/guide
+    response: V8AccountGuide
+    permission: authenticated
+  - name: account.guide.save
+    method: PUT
+    path: /api/v8/account/guide
+    request: V8AccountGuideInput
+    response: V8AccountGuide
+    permission: authenticated
   - name: account.sessions
     method: GET
     path: /api/v8/account/sessions
@@ -288,6 +299,18 @@ schema:
   V8SystemMailTest:
     fields:
       to: string?
+  V8AccountGuide:
+    fields:
+      success: boolean
+      newcomer: boolean
+      tourDone: boolean
+      dismissed: boolean
+      done: string[]
+  V8AccountGuideInput:
+    fields:
+      tourDone: boolean?
+      dismissed: boolean?
+      done: string[]?
   V8MFADisable:
     fields:
       password: string

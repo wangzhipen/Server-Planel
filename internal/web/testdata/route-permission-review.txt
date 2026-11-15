@@ -140,5 +140,6 @@ POST /api/v8/vmlab/instances/{instanceId}/stop
 POST /api/v8/vmlab/instances/{instanceId}/workspace-host
 PUT /api/v8/account
 PUT /api/v8/account/client-settings
+PUT /api/v8/account/guide
 PUT /api/v8/account/language
 PUT /api/v8/account/password

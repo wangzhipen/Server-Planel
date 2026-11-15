@@ -39,6 +39,8 @@ type Profile struct {
 	PasswordChangedAt  string `json:"passwordChangedAt,omitempty"`
 	PasswordExpiresAt  string `json:"passwordExpiresAt,omitempty"`
 	LastLoginAt        string `json:"lastLoginAt,omitempty"`
+	// CreatedAt is when the account was made (the guide greets new ones).
+	CreatedAt string `json:"createdAt,omitempty"`
 }
 
 // SessionInfo describes one sign-in session without exposing its token.
@@ -75,6 +77,7 @@ type accountFlags struct {
 	MFAEnabled         bool
 	SealedTOTP         string
 	LastLoginAt        time.Time
+	CreatedAt          time.Time
 	DisplayName, Email string
 	Username, Role     string
 }
@@ -433,6 +436,9 @@ func (s *Service) Profile(ctx context.Context, userID string) (Profile, error) {
 	}
 	if !flags.LastLoginAt.IsZero() {
 		profile.LastLoginAt = flags.LastLoginAt.UTC().Format(time.RFC3339)
+	}
+	if !flags.CreatedAt.IsZero() {
+		profile.CreatedAt = flags.CreatedAt.UTC().Format(time.RFC3339)
 	}
 	return profile, nil
 }

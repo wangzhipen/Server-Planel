@@ -16,6 +16,8 @@ export function HelpButton() {
   // A section asked for by a link (a source in an answer); otherwise the page's own.
   const [topic, setTopic] = useState<HelpTopic>();
   useEffect(() => onOpenHelp((next) => { setTopic(next); setWanted(true); setOpen(true); }), []);
+  // Loaded on open so the guide client stays out of the entry script.
+  useEffect(() => { if (open) void import("@/lib/guide").then(({ markGuideStep }) => markGuideStep("help")).catch(() => undefined); }, [open]);
   return (
     <>
       <Button variant="ghost" size="icon" className="hidden sm:inline-flex" aria-label={tx("帮助", "Help")} title={tx("帮助", "Help")} aria-pressed={open} onClick={() => { if (open) { setOpen(false); return; } setTopic(undefined); setWanted(true); setOpen(true); }}>

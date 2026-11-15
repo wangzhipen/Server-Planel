@@ -393,6 +393,7 @@ export const enUS: TranslationTree = {
     roleUnavailable: "Enforced by the server session",
     sessionUnavailable: "Current user information is unavailable",
     personalSettings: "Personal settings",
+    guide: "Getting started",
     logout: "Sign out",
   },
   common: {
