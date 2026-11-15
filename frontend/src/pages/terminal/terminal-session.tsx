@@ -106,6 +106,7 @@ export const TerminalSession = forwardRef<SessionHandle, SessionProps>(function 
   const onStateRef = useRef(onState);
   onStateRef.current = onState;
   const [channel, setChannel] = useState("");
+  const channelRef = useRef("");
   const startedRef = useRef(false);
   const initialSentRef = useRef(false);
   const initialRef = useRef(initialCommand);
@@ -133,7 +134,11 @@ export const TerminalSession = forwardRef<SessionHandle, SessionProps>(function 
   const zmodemAtRef = useRef(0);
   const checkingRef = useRef(false);
 
+  // The last state reported, so a resize can report the new size with it
+  // (the footer kept 82×24 after the split closed; found in acceptance, r390).
+  const lastStateRef = useRef<{ connected: boolean; connecting: boolean; label: string } | null>(null);
   const report = useCallback((connected: boolean, connecting: boolean, label: string) => {
+    lastStateRef.current = { connected, connecting, label };
     const terminal = terminalRef.current;
     onStateRef.current({ connected, connecting, label, size: terminal ? `${terminal.cols}×${terminal.rows}` : undefined, channel });
   }, [channel]);
@@ -186,6 +191,8 @@ export const TerminalSession = forwardRef<SessionHandle, SessionProps>(function 
     }
     const terminal = terminalRef.current;
     if (terminal) sendFrame({ type: "resize", cols: terminal.cols, rows: terminal.rows });
+    const last = lastStateRef.current;
+    if (terminal && last) onStateRef.current({ ...last, size: `${terminal.cols}×${terminal.rows}`, channel: channelRef.current });
   }, [sendFrame]);
 
   const disconnect = useCallback((byUser = true) => {
@@ -260,6 +267,7 @@ export const TerminalSession = forwardRef<SessionHandle, SessionProps>(function 
         retryRef.current = 0;
         const transport = String(frame.transport || (mode === "direct" ? "SSH" : "Agent"));
         setChannel(transport);
+        channelRef.current = transport;
         resize();
         report(true, false, tx("已连接", "Connected"));
         if (activeRef.current) terminalRef.current?.focus();

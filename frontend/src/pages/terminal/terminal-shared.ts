@@ -29,3 +29,9 @@ export async function readClipboard(): Promise<string | null> {
   }
 }
 
+
+/** The footer's connection: the mode, and the channel when it says more ("Agent · Agent" read as a stutter; found in acceptance, r390). */
+export function footerChannel(mode: string, channel?: string) {
+  const extra = (channel || "").trim();
+  return extra && extra.toLowerCase() !== mode.toLowerCase() ? `${mode} · ${extra}` : mode;
+}

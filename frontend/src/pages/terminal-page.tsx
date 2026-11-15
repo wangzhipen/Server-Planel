@@ -30,7 +30,7 @@ import { loadTerminalPrefs, terminalPrefsEvent, terminalThemes, type TerminalPre
 import { resolveRemotePath, szFiles } from "@/lib/terminal-guard";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import "@xterm/xterm/css/xterm.css";
-import { readClipboard, requireSuccess, type RiskPrompt, tmuxSession, type ZmodemRequest } from "@/pages/terminal/terminal-shared";
+import { footerChannel, readClipboard, requireSuccess, type RiskPrompt, tmuxSession, type ZmodemRequest } from "@/pages/terminal/terminal-shared";
 import { readScrollback, scrollbackKey, type TabState, touchKeys, writeScrollback } from "@/pages/terminal/terminal-tabs";
 import { type SessionHandle, TerminalSession } from "@/pages/terminal/terminal-session";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -563,7 +563,7 @@ export function TerminalPage({
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t bg-muted/30 px-3 py-1 text-micro text-muted-foreground">
           <Badge data-testid="terminal-connection-status" variant={connected ? "success" : "secondary"}>{activeState?.label || tx("未连接", "Not connected")}</Badge>
           <span>{host?.name || host?.address || "—"}</span>
-          <span>{mode === "direct" ? "SSH" : "Agent"}{activeState?.channel ? ` · ${activeState.channel}` : ""}</span>
+          <span>{footerChannel(mode === "direct" ? "SSH" : "Agent", activeState?.channel)}</span>
           {activeState?.size && <span className="tabular-nums">{activeState.size}</span>}
           <span className="ml-auto hidden sm:inline">{tx("选中后 Ctrl+C 复制", "select + Ctrl+C copy")} · Ctrl+V {tx("粘贴", "paste")} · {tx("右键 复制/粘贴", "right-click copy/paste")}</span>
         </div>
