@@ -20,6 +20,7 @@ definePageMessages(
     cancel: "取消更换",
     cancelled: "已取消更换邮箱",
     noMail: "管理员还没有设置系统邮件，暂时不能验证邮箱。",
+    noMailAdmin: "还没有设置系统邮件，暂时不能验证邮箱。请在「设置 → 通知」的「系统邮件」里选择发件渠道。",
   },
   {
     title: "Email",
@@ -37,6 +38,7 @@ definePageMessages(
     cancel: "Cancel change",
     cancelled: "Email change cancelled",
     noMail: "Your administrator hasn't set up system mail yet, so addresses can't be verified.",
+    noMailAdmin: "System mail isn't set up yet, so addresses can't be verified. Choose a sending channel under Settings → Notifications → System mail.",
   },
 );
 

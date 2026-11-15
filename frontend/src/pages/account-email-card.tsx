@@ -73,7 +73,7 @@ export function EmailCard({ profile, onChanged }: { profile: AccountProfile; onC
             <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void cancel()}>{t("accountEmail.cancel")}</Button>
           </div>
         )}
-        {!canVerify && <p className="text-sm text-warning">{t("accountEmail.noMail")}</p>}
+        {!canVerify && <p className="text-sm text-warning">{t(profile.role === "admin" ? "accountEmail.noMailAdmin" : "accountEmail.noMail")}</p>}
         <form className="flex flex-wrap items-end gap-3 md:max-w-xl" onSubmit={(event: FormEvent) => { event.preventDefault(); void send(email.trim()); }}>
           <Field className="min-w-[240px] flex-1" label={t("accountEmail.newEmail")}>
             <Input type="email" maxLength={254} required value={email} disabled={!canVerify} onChange={(event) => setEmail(event.target.value)} />
