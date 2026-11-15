@@ -8,6 +8,7 @@ import {
   RefreshCw,
   Server,
   Square,
+  Trash2,
 } from "lucide-react";
 import { v8Api, type V8DockerAction } from "@/api/v8";
 import { observeDurableTask } from "@/lib/observe-durable-task";
@@ -23,7 +24,8 @@ import { errorMessage, responseError } from "@/errors";
 import { ErrorNotice } from "@/components/error-notice";
 import { HostAvailabilityNotice } from "@/components/host-availability-notice";
 import { useToast } from "@/components/ui/toast";
-import { ToolResultRenderer } from "@/components/tool-result";
+import { ComposeResult } from "./compose-result";
+import { useConfirm } from "@/components/confirm-dialog";
 import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
 import { useDefaultHost } from "@/lib/use-default-host";
 import { Badge } from "@/components/ui/badge";
@@ -56,6 +58,7 @@ export function ComposePage({
 }: { hostId?: string; hostReady?: boolean; hostReadyMessage?: string } = {}) {
   const { t } = useI18n();
   const { toast } = useToast();
+  const [confirmAction, confirmDialog] = useConfirm();
   const { selectedHostId, setSelectedHostId } = useAppStore();
   const activeHostId = preferredHostId || selectedHostId;
   const hosts = useV8Query(
@@ -192,6 +195,7 @@ export function ComposePage({
       setSelectedHostId(fallbackHost.id, { syncUrl: false });
   }, [fallbackHost, hosts.data, preferredHostId, selectedHostId, setSelectedHostId]);
 
+  const projectLabel = (managedProject ? projectName : composeFile).trim();
   async function run(action: string, confirm = false) {
     if (!activeHostId || !hostReady || !(managedProject ? projectName : composeFile).trim() || submitLock.current) return;
     if (acceptedTask.current && (acceptedTask.current.hostId !== activeHostId || acceptedTask.current.action !== action)) {setError(new Error(t("compose.taskPending"))); return;}
@@ -266,7 +270,8 @@ export function ComposePage({
         else setPolicy(JSON.stringify(stored));
       }
       if (action === "project_save") setSavedSource(submittedSource);
-      toast(t("core.operationSuccess"));
+      // Reads show their result below; only changes are announced.
+      if (!READ_ONLY_ACTIONS.has(action)) toast(t("core.operationSuccess"));
       snapshot.reload();
     } catch (error) {
       if (operationEpoch.current !== epoch) return;
@@ -280,6 +285,7 @@ export function ComposePage({
 
   return (
     <div className="space-y-6">
+      {confirmDialog}
       <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
         <div>
           <p className="text-2xl font-semibold tracking-tight">
@@ -442,11 +448,19 @@ export function ComposePage({
             <Button
               variant="destructive"
               disabled={!hostReady || !(managedProject ? projectName : composeFile).trim() || acting || Boolean(acceptedTask.current)}
-              onClick={() => void run("compose_down", true)}
+              onClick={() => void confirmAction(t("composeResult.downConfirm", { name: projectLabel }), { title: t("composeResult.downTitle"), confirmLabel: t("compose.down"), destructive: true }).then((ok) => { if (ok) void run("compose_down", true); })}
             >
               <Square className="h-4 w-4" />
               {t("compose.down")}
             </Button>
+            {managedProject && <Button
+              variant="outline"
+              disabled={!hostReady || !projectName.trim() || acting || Boolean(acceptedTask.current)}
+              onClick={() => void confirmAction(t("composeResult.deleteConfirm", { name: projectLabel }), { title: t("composeResult.deleteTitle"), confirmLabel: t("composeResult.deleteAction"), destructive: true }).then((ok) => { if (ok) void run("project_delete", true); })}
+            >
+              <Trash2 className="h-4 w-4" />
+              {t("composeResult.deleteAction")}
+            </Button>}
           </div>
           {snapshot.loading ? (
             <Loader2 className="mx-auto h-5 w-5 animate-spin text-muted-foreground" />
@@ -473,7 +487,7 @@ export function ComposePage({
               </div>
             </div>
           )}
-          {output !== undefined && <ToolResultRenderer value={output} />}
+          {output !== undefined && <ComposeResult action={lastActionRef.current?.action || ""} value={output} host={selectedHost?.name || selectedHost?.address || activeHostId} />}
           {error !== undefined && (
             <ErrorNotice
               error={error}
@@ -498,6 +512,8 @@ export function ComposePage({
     </div>
   );
 }
+
+const READ_ONLY_ACTIONS = new Set(["compose_validate", "compose_ps", "compose_services", "project_logs", "project_read", "project_policy_get"]);
 
 function Summary({
   icon: Icon,
