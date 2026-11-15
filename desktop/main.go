@@ -52,6 +52,12 @@ const (
 	mutexName   = "Local\\ServerPanelDesktop"
 )
 
+// agentTitle names the hidden window a second launch hands its link to. A
+// test copy (--data-dir) adds its own suffix, so its links and quit requests
+// reach it and never the installed client (found preparing the client smoke
+// test, r392).
+var agentTitle = "Server Panel Agent"
+
 // App owns everything that outlives one window. All of its fields are touched
 // on the UI thread only; other goroutines go through ui().
 type App struct {
@@ -163,6 +169,7 @@ func main() {
 		folder, _ := filepath.Abs(dataDirVal)
 		sum := sha256.Sum256([]byte(strings.ToLower(folder)))
 		instance += "-" + hex.EncodeToString(sum[:6])
+		agentTitle += " " + hex.EncodeToString(sum[:6])
 	}
 	mutex, err := windows.CreateMutex(nil, false, utf16p(instance))
 	if err == windows.ERROR_ALREADY_EXISTS {
@@ -241,7 +248,7 @@ func (a *App) run(background bool, args []string) {
 	a.bgBrush, _, _ = procCreateSolidBrush.Call(colorRef(bg[0], bg[1], bg[2]))
 	registerClass(windowClass, csDblClks, wndProcCB, a.icon, 0)
 	registerClass(agentClass, 0, agtProcCB, a.icon, 0)
-	a.agent = createWindow(0, agentClass, "Server Panel Agent", 0, 0, 0, 0, 0, 0)
+	a.agent = createWindow(0, agentClass, agentTitle, 0, 0, 0, 0, 0, 0)
 	a.applyHotkeys()
 	a.tray = newTray(a.agent, a.icon)
 	a.updater = newUpdater()
@@ -728,7 +735,7 @@ func (a *App) quitIfOnlyHiddenMainLeft() {
 }
 
 func forwardToRunning(args []string) {
-	target, _, _ := procFindWindowW.Call(up(agentClass), 0)
+	target, _, _ := procFindWindowW.Call(up(agentClass), up(agentTitle))
 	if target == 0 {
 		return
 	}
@@ -744,14 +751,14 @@ func forwardToRunning(args []string) {
 
 // closeRunning asks a running client to quit and waits for it to be gone.
 func closeRunning() {
-	target, _, _ := procFindWindowW.Call(up(agentClass), 0)
+	target, _, _ := procFindWindowW.Call(up(agentClass), up(agentTitle))
 	if target == 0 {
 		return
 	}
 	data := copyDataStruct{Data: copyDataQuit}
 	procSendMessageW.Call(target, wmCopyData, 0, uintptr(unsafe.Pointer(&data)))
 	for range 50 {
-		if alive, _, _ := procFindWindowW.Call(up(agentClass), 0); alive == 0 {
+		if alive, _, _ := procFindWindowW.Call(up(agentClass), up(agentTitle)); alive == 0 {
 			return
 		}
 		time.Sleep(100 * time.Millisecond)
