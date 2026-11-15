@@ -635,7 +635,8 @@ func unixCommand(request protocol.OperationRequest) (string, error) {
 		case "list":
 			command = "ps -e -o pid= -o user:32= -o comm= -o %cpu= -o %mem= -o etimes= -o lstart= -o args= --sort=-%cpu | head -1000 | cut -c1-600"
 		case "terminate":
-			command = "sudo -n kill -TERM -- " + pid
+			// POSIX form: dash's built-in kill (Ubuntu's /bin/sh) rejects "--".
+			command = "sudo -n kill -s TERM " + pid
 		default:
 			return "", ErrInvalidRequest
 		}

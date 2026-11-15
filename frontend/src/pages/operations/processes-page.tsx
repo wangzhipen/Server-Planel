@@ -104,10 +104,10 @@ export function ProcessesPage({
             pid: selected.pid,
             confirm: true,
           });
-          if (ok) {
-            toast(t("core.operationSuccess"));
-            setSelected(null);
-          }
+          // The dialog closes either way: run() reports a failure, and leaving
+          // the question open invites sending the same signal again.
+          setSelected(null);
+          if (ok) toast(t("core.operationSuccess"));
         }
         return (
           <>

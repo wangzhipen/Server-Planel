@@ -17,6 +17,7 @@ export type AppErrorCode =
   | "REQUEST_TIMEOUT"
   | "INVALID_REQUEST"
   | "SERVER_ERROR"
+  | "OPERATION_FAILED"
   | "UNKNOWN_ERROR";
 
 export interface AppError {
@@ -158,6 +159,9 @@ export function toAppError(error: unknown): AppError {
     return { code: "INVALID_REQUEST", status, message };
   if (status === 408 || status === 504)
     return { code: "REQUEST_TIMEOUT", status, message };
+  // The host ran the command and it failed: that is the host's answer, not
+  // an unavailable server, and retrying later will not change it.
+  if (lower.startsWith("host operation failed")) return { code: "OPERATION_FAILED", status, message };
   if (status && status >= 500) return { code: "SERVER_ERROR", status, message };
   if (lower.includes("offline")) return { code: "HOST_OFFLINE", message };
   if (lower.includes("agent")) return { code: "AGENT_UNAVAILABLE", message };
@@ -185,6 +189,7 @@ export function errorMessage(error: unknown, t: Translator) {
     REQUEST_TIMEOUT: t("errors.timeout"),
     INVALID_REQUEST: t("errors.invalidRequest"),
     SERVER_ERROR: t("errors.server"),
+    OPERATION_FAILED: t("errors.operationFailed"),
     UNKNOWN_ERROR: t("errors.unknown"),
   };
   // A failed fetch on a remote plain-HTTP panel is usually a dropped link or a
@@ -213,7 +218,7 @@ export function errorMessage(error: unknown, t: Translator) {
 
 // Category prefixes the backend wraps its own explanation in ("invalid
 // kubernetes request: 存储类型 local-path 不能扩容").
-const ERROR_WRAPPERS = /^(invalid kubernetes request|kubernetes access denied|kubernetes cluster is unavailable|kubernetes API path is not allowed|the cluster is not reachable|kubernetes)\s*:\s*/i;
+const ERROR_WRAPPERS = /^(host operation failed|invalid kubernetes request|kubernetes access denied|kubernetes cluster is unavailable|kubernetes API path is not allowed|the cluster is not reachable|kubernetes)\s*:\s*/i;
 
 function stripErrorWrapper(reason: string) {
   let value = reason.trim();

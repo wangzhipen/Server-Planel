@@ -163,6 +163,18 @@ func TestLinuxMutatingOperationsUseNonInteractiveSudo(t *testing.T) {
 	}
 }
 
+// Ending a process failed on Ubuntu with "kill: Illegal number: -": dash's
+// built-in kill does not take "--" (found in acceptance, r390).
+func TestTerminateUsesPOSIXKillThatDashAccepts(t *testing.T) {
+	command, err := commandFor("linux", protocol.OperationRequest{Area: "processes", Action: "terminate", PID: 4242, Confirm: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if command != "sudo -n kill -s TERM 4242" || strings.Contains(command, " -- ") {
+		t.Fatalf("terminate command %q", command)
+	}
+}
+
 func TestCronAcceptsRealOneLineCommandsAndRejectsMultiline(t *testing.T) {
 	for _, command := range []string{"echo ok\ntouch /tmp/pwned", "", "echo ok\rdate"} {
 		if err := validate(protocol.OperationRequest{Area: "cron", Action: "create", Name: "nightly", Schedule: "0 2 * * *", Command: command, Confirm: true}); err != ErrInvalidRequest {

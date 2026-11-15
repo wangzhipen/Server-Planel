@@ -608,6 +608,7 @@ export const enUS: TranslationTree = {
     forbidden: "You do not have permission to perform this action.",
     notFound: "The requested data does not exist.",
     server: "The server is temporarily unavailable.",
+    operationFailed: "The operation failed.",
     hostOffline: "The host is offline. Check the host connection.",
     agent: "The host connection is unavailable. Check its status.",
     ai: "No AI model is available right now. If none is set up, open the AI assistant and choose Set up a model; if one is, use Test connection there to see why.",

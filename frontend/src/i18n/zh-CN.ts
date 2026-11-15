@@ -569,6 +569,7 @@ export const zhCN = {
     forbidden: "权限不足，无法执行该操作。",
     notFound: "请求的数据不存在。",
     server: "服务器暂时不可用，请稍后重试。",
+    operationFailed: "操作失败。",
     hostOffline: "服务器离线，请检查主机连接。",
     agent: "主机连接暂不可用，请检查连接状态。",
     ai: "AI 模型暂时不可用。还没配置的话，请到「AI 助手」点「配置模型」填写接口地址和 API Key；已经配置的，请在那里点「测试连通性」查看原因。",
