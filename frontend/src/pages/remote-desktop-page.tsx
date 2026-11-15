@@ -17,6 +17,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { useToast } from "@/components/ui/toast";
 import { copyText as copyToClipboard } from "@/lib/clipboard";
 import { DesktopAccounts } from "./desktop-accounts";
+import { desktopReason, rdpMissingReason } from "./remote-desktop-reasons";
+import { HostPicker } from "./host-workspace/shared";
 import { DesktopRecordingsButton, RecordingNotice } from "./desktop-recordings";
 import { ForwardedRdpButton, RdpOptionsPicker, type RdpOptions } from "@/desktop/forwards-dialog";
 import { useRemembered } from "@/lib/remembered";
@@ -74,7 +76,7 @@ function statusMessage(status: V8RemoteDesktopStatus | undefined, t: (key: strin
     NO_GUI: t("remoteDesktop.noGui"), RDP_UNSUPPORTED: t("remoteDesktop.rdpUnsupported"), VNC_NOT_INSTALLED: t("remoteDesktop.vncNotInstalled"),
     VNC_SERVICE_STOPPED: t("remoteDesktop.vncServiceStopped"), VNC_LISTENER_MISSING: t("remoteDesktop.vncListenerMissing"),
   };
-  return messages[status.reasonCode] || status.reason || t("remoteDesktop.unavailable");
+  return messages[status.reasonCode] || desktopReason(status.reason, t) || t("remoteDesktop.unavailable");
 }
 
 function statusTone(status: V8RemoteDesktopStatus | undefined): "ready" | "offline" | "error" | "degraded" {
@@ -88,7 +90,7 @@ function statusTone(status: V8RemoteDesktopStatus | undefined): "ready" | "offli
 export function RemoteDesktopPage() {
   const { t, tx } = useI18n();
   const { toast } = useToast();
-  const { selectedHostId } = useAppStore();
+  const { selectedHostId, setSelectedHostId } = useAppStore();
   const hosts = useV8Query("hosts-list", (signal) => v8Api.listHosts({ signal }), [], { passSignal: true, retry: 0 });
   const hostId = selectedHostId || "";
   const [targetMode, setTargetMode] = useState<"local" | "lan">("local");
@@ -446,7 +448,7 @@ export function RemoteDesktopPage() {
     </>}
     <span className="flex items-center gap-1.5"><span className={`h-1.5 w-1.5 rounded-full ${vnc.listener === true ? "bg-emerald-500" : "bg-slate-400"}`} />VNC: {vnc.listener === true ? `${t("remoteDesktop.ok")} · 127.0.0.1:${String(vnc.port || statusData?.target.port || "")}` : vnc.installed === true ? tx("已安装，未运行", "installed, not running") : tx("未安装", "not installed")}</span>
     <span className="flex items-center gap-1.5"><span className={`h-1.5 w-1.5 rounded-full ${rdp.listener === true && rdpRenderer ? "bg-emerald-500" : "bg-slate-400"}`} />RDP: {rdp.listener === true ? `${t("remoteDesktop.ok")} · 127.0.0.1:${String(rdp.port || 3389)}` : tx("主机未提供 RDP 服务", "no RDP service on the host")}{rdpRenderer ? "" : ` · ${tx("面板服务器未运行 guacd，浏览器无法显示 RDP", "guacd is not running on the panel server, so RDP cannot be shown")}`}</span>
-    {statusData?.reason && <span className="text-muted-foreground sm:col-span-2 lg:col-span-4">{statusData.reason}</span>}
+    {statusData?.reason && <span className="text-muted-foreground sm:col-span-2 lg:col-span-4">{desktopReason(statusData.reason, t)}</span>}
     {statusData?.updatedAt && <span className="text-muted-foreground sm:col-span-2">{t("remoteDesktop.lastChecked")}: {new Date(statusData.updatedAt).toLocaleTimeString(uiLocale())}</span>}
   </div></details>;
   const config = <><div className="grid gap-3 sm:grid-cols-[1.15fr_0.85fr]" data-ai-avoid-ai>
@@ -468,7 +470,7 @@ export function RemoteDesktopPage() {
   // The two ways in, side by side: native RDP where the host serves 3389
   // (Windows Pro/Server, Linux xrdp), VNC screen sharing everywhere else
   // (Windows Home).
-  const rdpWhyNot = !rdpRenderer ? tx("面板服务器没有运行 guacd", "guacd is not running on the panel server") : rdp.listener !== true ? tx("主机没有开启 3389 远程桌面（Windows 家庭版不带 RDP 服务）", "the host serves no RDP on 3389 (Windows Home has none)") : "";
+  const rdpWhyNot = !rdpRenderer ? tx("面板服务器没有运行 guacd", "guacd is not running on the panel server") : rdp.listener !== true ? rdpMissingReason(selectedHost?.os, t) : "";
   const modeOptions = [
     { value: "rdp" as const, title: tx("RDP 直连", "RDP"), detail: tx("连接主机原生 3389：独立会话、画面最流畅，需要账号密码", "Native 3389: its own session, the smoothest picture; needs an account"), ready: rdpReady, why: rdpWhyNot },
     { value: "vnc" as const, title: tx("VNC 屏幕共享", "VNC screen sharing"), detail: builtinScreen ? tx("显示主机当前屏幕（含登录界面），家庭版也可用，无需密码", "Shows the current screen (sign-in included); works on Windows Home, no password") : tx("显示主机当前屏幕，使用 VNC 密码", "Shows the current screen with a VNC password"), ready: vncReady, why: vncReady ? "" : tx("主机没有可用的 VNC 服务", "no VNC service on the host") },
@@ -524,7 +526,7 @@ export function RemoteDesktopPage() {
     <Card className="overflow-hidden border-border/70 shadow-sm">
       <CardContent className="space-y-4 p-4 md:p-5">
         {!connected ? <>
-          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border/50 pb-3" data-ai-avoid-ai><div className="min-w-0"><div className="flex items-center gap-2 text-sm font-semibold">{provisioningActive ? <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-500" /> : <span className={`h-2 w-2 rounded-full ${toneStyles[tone]}`} aria-hidden="true" />}{statusLabel}</div><p className="mt-1 text-xs text-muted-foreground">{provisioningActive ? statusData?.reason : statusData?.desktopReady ? `${recommended} · ${transportLabel}` : direct ? tx("SSH 直连主机：远程桌面通过 SSH 隧道连接主机本地的 VNC 服务。", "Direct SSH host: the desktop is tunnelled to the host's local VNC server over SSH.") : statusData?.reasonCode === "AGENT_OFFLINE" ? t("remoteDesktop.agentDisconnected") : t("remoteDesktop.summary")}</p></div></div>
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border/50 pb-3" data-ai-avoid-ai><div className="min-w-0"><div className="flex items-center gap-2 text-sm font-semibold">{provisioningActive ? <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-500" /> : <span className={`h-2 w-2 rounded-full ${toneStyles[tone]}`} aria-hidden="true" />}{statusLabel}</div><p className="mt-1 text-xs text-muted-foreground">{provisioningActive ? statusData?.reason : statusData?.desktopReady ? `${recommended} · ${transportLabel}` : direct ? tx("SSH 直连主机：远程桌面通过 SSH 隧道连接主机本地的 VNC 服务。", "Direct SSH host: the desktop is tunnelled to the host's local VNC server over SSH.") : statusData?.reasonCode === "AGENT_OFFLINE" ? t("remoteDesktop.agentDisconnected") : t("remoteDesktop.summary")}</p></div><HostPicker hostId={hostId} hosts={hosts.data?.hosts || []} onChange={(id) => { if (id) setSelectedHostId(id); }} /></div>
           {status.loading && !statusData && <div className="flex items-center gap-1.5 text-xs text-muted-foreground" role="status"><Loader2 className="h-3 w-3 animate-spin" />{t("remoteDesktop.loading")}</div>}
           {provisionPanel}
           {!settingsOpen && modePicker}
