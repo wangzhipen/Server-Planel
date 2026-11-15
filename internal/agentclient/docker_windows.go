@@ -130,6 +130,12 @@ func runDockerRequest(ctx context.Context, request protocol.DockerRequest) proto
 	switch action {
 	case "containers":
 		response.Containers = parseContainers(output)
+		// When each container started and stopped; a failed read leaves them empty.
+		if timeArgs := dockerservice.ContainerTimesArgs(response.Containers); timeArgs != nil {
+			if times, timesErr := runCommandContext(ctx, "docker", timeArgs...); timesErr == nil {
+				dockerservice.ApplyContainerTimes(response.Containers, times)
+			}
+		}
 	case "images":
 		response.Images = parseImages(output)
 	case "volumes":

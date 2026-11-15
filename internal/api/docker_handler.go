@@ -100,7 +100,7 @@ func mapDockerTask(task taskcenter.Task) map[string]any {
 func mapDockerSnapshot(snapshot core.Snapshot) generated.V8DockerSnapshot {
 	containers := make([]generated.V8DockerContainer, 0, len(snapshot.Containers))
 	for _, item := range snapshot.Containers {
-		containers = append(containers, generated.V8DockerContainer{ID: item.ID, HostID: item.HostID, ContainerID: item.ContainerID, Name: item.Name, Image: item.Image, Status: item.Status, Ports: item.Ports, Managed: item.Managed})
+		containers = append(containers, generated.V8DockerContainer{ID: item.ID, HostID: item.HostID, ContainerID: item.ContainerID, Name: item.Name, Image: item.Image, Status: item.Status, Ports: item.Ports, Managed: item.Managed, StartedAt: item.StartedAt, FinishedAt: item.FinishedAt})
 	}
 	images := make([]generated.V8DockerImage, 0, len(snapshot.Images))
 	for _, item := range snapshot.Images {

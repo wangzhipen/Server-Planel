@@ -272,6 +272,13 @@ func (h *handler) execute(ctx context.Context, request protocol.DockerRequest) p
 	switch action {
 	case "containers":
 		result.Containers = dockerpolicy.ParseContainers(output)
+		// When each container started and stopped (read-only inspect); a
+		// failed read leaves them empty.
+		if timeArgs := dockerpolicy.ContainerTimesArgs(result.Containers); timeArgs != nil {
+			if times, timesErr := h.runner.Run(ctx, timeArgs...); timesErr == nil {
+				dockerpolicy.ApplyContainerTimes(result.Containers, times)
+			}
+		}
 	case "images":
 		result.Images = dockerpolicy.ParseImages(output)
 	case "volumes":

@@ -1,6 +1,6 @@
 // The container list: sorted, searched and filtered by state like every list,
 // the common actions on the row and all of them in the container's drawer.
-import { useState, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { ArrowUpCircle, Container, FileText, Info, ShieldCheck, SquareTerminal } from "lucide-react";
 import { DataTable, type DataColumn, type DataFilter } from "@/components/data-table";
 import { DetailDrawer } from "@/components/detail-drawer";
@@ -12,7 +12,8 @@ import { openContextMenu } from "@/lib/context-menu";
 import { copyItem } from "@/lib/entity-menus";
 import { openTerminalWith } from "@/lib/terminal-run";
 import { ContainerFilesIcon, ContainerLimitsIcon, ContainerNetworkIcon } from "@/pages/docker-tools";
-import { containerShellCommand, containerStateText } from "@/pages/docker/shared";
+import { containerAge, containerShellCommand, containerStateText } from "@/pages/docker/shared";
+import { formatTimestamp } from "@/lib/formatters";
 import type { DockerController } from "@/pages/docker-page";
 
 type DockerContainer = NonNullable<DockerController["snapshot"]["data"]>["containers"][number];
@@ -43,6 +44,12 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 export function ContainerTable({ fm }: { fm: DockerController }) {
   const { t, snapshot, statFor, statsError, acting, activeHostId, dockerTools, effectiveHostReady, canManageContainer, updateFor, confirm, runDockerAction, setImageUpdates, setPendingAction, setLogsContainer, setFilesContainer, setLimitsContainer, setNetworkContainer } = fm;
   const [openId, setOpenId] = useState("");
+  // Ages count on between refreshes.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
   const containers = snapshot.data?.containers;
   const open = containers?.find((container) => container.containerId === openId);
   const manageable = (container: DockerContainer) => effectiveHostReady && !acting && canManageContainer(container);
@@ -88,7 +95,7 @@ export function ContainerTable({ fm }: { fm: DockerController }) {
   const columns: DataColumn<DockerContainer>[] = [
     { key: "name", header: t("docker.containerName"), required: true, value: nameOf, cell: (container) => <span className="flex items-center gap-2 whitespace-nowrap font-medium"><Container className="h-4 w-4 shrink-0 text-primary" />{container.name || container.containerId}</span> },
     { key: "image", header: t("docker.image"), value: (container) => container.image, cell: (container) => <span className="block max-w-[16rem] truncate text-muted-foreground" title={container.image}>{container.image}{updateFor(container.image)?.update ? <Badge variant="warning" className="ml-1.5">{localize("有新版本", "Update")}</Badge> : null}</span> },
-    { key: "status", header: t("common.status"), value: (container) => container.status, csv: (container) => statusLabel(container.status, t), cell: (container) => <Badge variant={isUp(container) ? "success" : "warning"}>{statusLabel(container.status, t)}</Badge> },
+    { key: "status", header: t("common.status"), value: (container) => container.status, csv: (container) => statusLabel(container.status, t), cell: (container) => <span className="flex flex-wrap items-center gap-1.5"><Badge variant={isUp(container) ? "success" : "warning"}>{statusLabel(container.status, t)}</Badge>{containerAge(container, now, t) && <span className="text-xs text-muted-foreground">{containerAge(container, now, t)}</span>}</span> },
     { key: "ports", header: t("docker.ports"), value: (container) => container.ports || "", cell: (container) => <span className="text-muted-foreground">{container.ports || "—"}</span> },
     { key: "usage", header: localize("CPU / 内存", "CPU / Memory"), value: (container) => statFor(container)?.cpuPercent ?? null, csv: (container) => { const stat = statFor(container); return stat ? `${stat.cpuPercent.toFixed(1)}% ${stat.memUsage}` : ""; }, cell: usage },
     {
@@ -155,7 +162,9 @@ export function ContainerTable({ fm }: { fm: DockerController }) {
           <dl className="px-6 py-4">
             <Fact label={localize("容器 ID", "Container ID")}><code className="font-mono text-xs">{open.containerId}</code></Fact>
             <Fact label={t("docker.image")}>{open.image}</Fact>
-            <Fact label={t("common.status")}><span title={t("dockerState.asOf", { raw: open.status })}>{containerStateText(open.status, t)}</span></Fact>
+            <Fact label={t("common.status")}><span title={t("dockerState.asOf", { raw: open.status })}>{containerStateText(open.status, t)}{containerAge(open, now, t) ? ` · ${containerAge(open, now, t)}` : ""}</span></Fact>
+            {open.startedAt && <Fact label={t("dockerState.startedAt")}>{formatTimestamp(open.startedAt)}</Fact>}
+            {open.finishedAt && !isUp(open) && <Fact label={t("dockerState.finishedAt")}>{formatTimestamp(open.finishedAt)}</Fact>}
             <Fact label={t("docker.ports")}>{open.ports || "—"}</Fact>
             <Fact label="CPU">{stat ? `${stat.cpuPercent.toFixed(1)}%` : statsError || "—"}</Fact>
             <Fact label={localize("内存", "Memory")}>{stat ? `${stat.memUsage} (${stat.memPercent.toFixed(1)}%)` : "—"}</Fact>

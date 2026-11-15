@@ -105,6 +105,8 @@ schema:
       status: string
       ports: string
       managed: boolean
+      startedAt: string?
+      finishedAt: string?
   V8DockerImage:
     fields:
       id: string

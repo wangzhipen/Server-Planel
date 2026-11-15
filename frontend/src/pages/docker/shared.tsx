@@ -252,3 +252,27 @@ export function containerStateText(status: string, t: (key: string, values?: Rec
   else return raw;
   return healthText ? `${state} · ${healthText}` : state;
 }
+
+/** A coarse span: under a minute, minutes, hours or days. */
+export function containerSpan(ms: number, t: (key: string, values?: Record<string, string>) => string) {
+  const minutes = Math.floor(Math.max(0, ms) / 60_000);
+  if (minutes < 1) return t("dockerState.lessThanMinute");
+  if (minutes < 60) return t("dockerState.minutes", { n: String(minutes) });
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return t("dockerState.hours", { n: String(hours) });
+  return t("dockerState.days", { n: String(Math.floor(hours / 24)) });
+}
+
+/**
+ * How long a running container has been up, or how long ago a stopped one
+ * stopped, counted from now rather than from when the list was read (the
+ * list said "Up 3 hours" for ever, r391 optimisation 9). Empty when the host
+ * did not say (an older Agent).
+ */
+export function containerAge(container: { status: string; startedAt?: string; finishedAt?: string }, now: number, t: (key: string, values?: Record<string, string>) => string) {
+  const up = String(container.status || "").toLowerCase().startsWith("up");
+  const at = Date.parse(String((up ? container.startedAt : container.finishedAt) || ""));
+  if (!Number.isFinite(at)) return "";
+  const span = containerSpan(now - at, t);
+  return up ? t("dockerState.upFor", { d: span }) : t("dockerState.stoppedAgo", { d: span });
+}

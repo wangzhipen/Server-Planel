@@ -304,6 +304,10 @@ type DockerContainer struct {
 	Managed     bool   `json:"managed,omitempty"`
 	Ports       string `json:"ports,omitempty"`
 	CreatedAt   string `json:"createdAt,omitempty"`
+	// StartedAt and FinishedAt come from docker inspect (RFC 3339, UTC);
+	// empty when the container never ran or never stopped.
+	StartedAt  string `json:"startedAt,omitempty"`
+	FinishedAt string `json:"finishedAt,omitempty"`
 }
 
 type DockerImage struct {

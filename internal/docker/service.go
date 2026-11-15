@@ -61,6 +61,8 @@ type Container struct {
 	Managed     bool      `json:"managed"`
 	Ports       string    `json:"ports"`
 	CreatedAt   time.Time `json:"createdAt"`
+	StartedAt   string    `json:"startedAt,omitempty"`
+	FinishedAt  string    `json:"finishedAt,omitempty"`
 }
 
 type Image struct {

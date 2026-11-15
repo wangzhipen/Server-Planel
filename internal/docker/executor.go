@@ -355,7 +355,18 @@ func (e *SSHDockerExecutor) ListContainers(ctx context.Context) (protocol.Docker
 	if err != nil {
 		return protocol.DockerResponse{}, err
 	}
-	return protocol.DockerResponse{Success: true, Output: output, Containers: ParseContainers(output)}, nil
+	containers := ParseContainers(output)
+	if args := ContainerTimesArgs(containers); args != nil {
+		quoted := make([]string, len(args))
+		for index, arg := range args {
+			quoted[index] = shellQuote(arg)
+		}
+		// The times are a nicety: a failed read leaves them empty.
+		if times, timesErr := e.run(ctx, "docker "+strings.Join(quoted, " ")); timesErr == nil {
+			ApplyContainerTimes(containers, times)
+		}
+	}
+	return protocol.DockerResponse{Success: true, Output: output, Containers: containers}, nil
 }
 func (e *SSHDockerExecutor) InspectContainer(ctx context.Context, id string) (protocol.DockerResponse, error) {
 	if !safeIdentifier(id) {

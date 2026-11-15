@@ -184,7 +184,7 @@ func (c *Controller) refresh(ctx context.Context, user hosts.User, hostID, expec
 			return Snapshot{}, containerErr
 		}
 		for _, item := range containerResponse.Containers {
-			containers = append(containers, Container{ContainerID: item.ContainerID, Name: item.Name, Image: item.Image, Status: item.Status, Managed: item.Managed, Ports: item.Ports, CreatedAt: parseAgentTime(item.CreatedAt)})
+			containers = append(containers, Container{ContainerID: item.ContainerID, Name: item.Name, Image: item.Image, Status: item.Status, Managed: item.Managed, Ports: item.Ports, CreatedAt: parseAgentTime(item.CreatedAt), StartedAt: item.StartedAt, FinishedAt: item.FinishedAt})
 		}
 		imageResponse, imageErr := executor.ListImages(ctx)
 		if imageErr != nil {
