@@ -10,6 +10,8 @@ import { useConfirm } from "@/components/confirm-dialog";
 import { formatTimestamp } from "@/lib/formatters";
 import { useI18n } from "@/i18n";
 import "@/i18n/pages/security-policy";
+import "@/i18n/pages/alert-hosts";
+import { alertHostName } from "@/pages/alerts/shared";
 import { errorMessage } from "@/errors";
 import { TaskProgress, type HostPosture } from "@/pages/security-fleet";
 import { FirewallRulesEditor, type FirewallPolicy } from "@/pages/security-firewall";
@@ -118,7 +120,8 @@ function KindPolicy({ kind, postures, onChanged }: { kind: PolicyKind; postures:
     } finally { setApplying(false); }
   };
   const input = "h-9 rounded-lg border bg-background px-2 text-sm";
-  const name = (hostId: string) => postures.find((item) => item.hostId === hostId)?.name || hostId;
+  // Policy records outlive their hosts: a deleted one is named so, not by its raw id (found in acceptance, r390).
+  const name = (hostId: string) => alertHostName(hostId, postures.length ? postures.map((item) => ({ id: item.hostId, name: item.name })) : undefined, (id) => t("alertHosts.deleted", { id }));
   return (
     <div className="space-y-4">
       {confirmDialog}
