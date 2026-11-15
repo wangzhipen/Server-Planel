@@ -58,16 +58,16 @@ type Chromium struct {
 		Bottom int32
 	}
 
-	controller                       *ICoreWebView2Controller
-	webview                          *ICoreWebView2
-	inited                           uintptr
+	controller *ICoreWebView2Controller
+	webview    *ICoreWebView2
+	inited     uintptr
 	// Server Panel patch: set when creating the view failed or was given up,
 	// so Embed stops waiting and late completions are ignored.
-	failed                           uintptr
-	reported                         uintptr
+	failed   uintptr
+	reported uintptr
 	// EmbedTimeout bounds how long Embed waits for the view (default 30 s).
-	EmbedTimeout time.Duration
-	envCompleted                   *iCoreWebView2CreateCoreWebView2EnvironmentCompletedHandler
+	EmbedTimeout                     time.Duration
+	envCompleted                     *iCoreWebView2CreateCoreWebView2EnvironmentCompletedHandler
 	controllerCompleted              *iCoreWebView2CreateCoreWebView2ControllerCompletedHandler
 	webMessageReceived               *iCoreWebView2WebMessageReceivedEventHandler
 	containsFullScreenElementChanged *ICoreWebView2ContainsFullScreenElementChangedEventHandler
