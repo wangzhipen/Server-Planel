@@ -529,6 +529,10 @@ func hostRouteLevel(path, method string) hosts.Level {
 	switch {
 	case path == "/ws/v8/terminal":
 		return hosts.LevelManage
+	// The raw Agent channel can open a root shell or send any operation, so
+	// it needs what the terminal and scripts need. No page uses it.
+	case path == "/ws/v8/agent":
+		return hosts.LevelManage
 	case strings.HasPrefix(path, "/ws/"):
 		return hosts.LevelOperate
 	case method == http.MethodDelete:
