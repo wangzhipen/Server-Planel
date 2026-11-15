@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dapenginfo/server-panel-v4/internal/ai"
+	"github.com/dapenginfo/server-panel-v4/internal/hostexec"
 	"github.com/dapenginfo/server-panel-v4/internal/operations"
 )
 
@@ -148,5 +150,30 @@ func TestCatalogReopensUserAndGroupRoutes(t *testing.T) {
 	}
 	if operationRisk(catalog.operations["users.update"], nil) != "L3" || operationRisk(catalog.operations["hostgroups.create"], nil) != "L2" {
 		t.Fatal("risk grading of reopened routes")
+	}
+}
+
+// The file manager's delete goes to a recycle folder and comes back with
+// move, so it is a change (L2); a shell rm is a loss (L3). They were the other
+// way round (O5 in acceptance, r390).
+func TestRecoverableDeleteIsNotRiskierThanRm(t *testing.T) {
+	var manage *ai.LocalTool
+	for _, tool := range (&Deps{definitions: true}).fileTools(true) {
+		if tool.Name == "file_manage" {
+			tool := tool
+			manage = &tool
+		}
+	}
+	if manage == nil || manage.RiskFor == nil {
+		t.Fatal("file_manage is not defined")
+	}
+	if got := manage.RiskFor(map[string]any{"action": "delete", "path": "/srv/a.txt"}); got != "L2" {
+		t.Fatalf("recoverable delete = %s, want L2", got)
+	}
+	if got := manage.RiskFor(map[string]any{"action": "chmod", "path": "/srv", "recursive": true}); got != "L3" {
+		t.Fatalf("recursive chmod = %s, want L3", got)
+	}
+	if got := hostexec.CommandRisk("rm /srv/a.txt"); got != "L3" {
+		t.Fatalf("rm = %s, want L3", got)
 	}
 }

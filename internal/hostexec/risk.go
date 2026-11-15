@@ -18,7 +18,11 @@ const (
 // destructivePatterns match commands whose effect is hard or impossible to
 // undo: deleting trees, wiping disks or tables, killing access to the host.
 var destructivePatterns = []*regexp.Regexp{
-	regexp.MustCompile(`(^|[;&|\s])rm\s+(-[a-zA-Z]*[rRf][a-zA-Z]*\s+)+`),
+	// Any rm, unlink or find -delete: the file is gone, with no recycle bin
+	// to bring it back (a single-file rm was L2 while the file manager's
+	// recoverable delete was L3, O5 in acceptance, r390).
+	regexp.MustCompile(`(^|[;&|\s])(rm|unlink)\s+\S`),
+	regexp.MustCompile(`(^|[;&|\s])find\s.*\s-delete\b`),
 	regexp.MustCompile(`(^|[;&|\s])(mkfs(\.\w+)?|wipefs|shred|fdisk|sfdisk|parted|gdisk|blkdiscard)\b`),
 	regexp.MustCompile(`(^|[;&|\s])dd\s+.*\bof=/dev/`),
 	regexp.MustCompile(`>\s*/dev/(sd|vd|nvme|xvd|hd)[a-z0-9]*`),

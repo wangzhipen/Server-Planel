@@ -123,7 +123,7 @@ func (d *Deps) fileTools(admin bool) []ai.LocalTool {
 	if admin {
 		tools = append(tools, ai.LocalTool{
 			Name: "file_manage", ReadOnly: false, Risk: "L2",
-			Description: "主机文件管理（修改）：mkdir 新建目录；copy 复制；move 移动或重命名（目标已存在时不覆盖）；delete 删除（移到回收目录 Linux " + linuxTrash + "/、Windows %ProgramData%\\ServerPanel\\ai-trash\\，可用 move 移回恢复）；chmod 改权限（如 755、u+x）；chown 改属主（如 www:www）；compress 打包（tar.gz 或 zip）；extract 解压（tar/tar.gz/tgz/zip/gz）。系统目录与面板目录受保护。每次都需要用户确认；删除及递归改权限/属主为 L3 高危。",
+			Description: "主机文件管理（修改）：mkdir 新建目录；copy 复制；move 移动或重命名（目标已存在时不覆盖）；delete 删除（移到回收目录 Linux " + linuxTrash + "/、Windows %ProgramData%\\ServerPanel\\ai-trash\\，可用 move 移回恢复）；chmod 改权限（如 755、u+x）；chown 改属主（如 www:www）；compress 打包（tar.gz 或 zip）；extract 解压（tar/tar.gz/tgz/zip/gz）。系统目录与面板目录受保护。每次都需要用户确认；delete 可从回收目录恢复，为 L2；递归改权限/属主为 L3 高危。",
 			Parameters: object(map[string]any{
 				"hostId":    str(hostIDHelp),
 				"action":    enum("操作", "mkdir", "copy", "move", "delete", "chmod", "chown", "compress", "extract"),
@@ -137,7 +137,10 @@ func (d *Deps) fileTools(admin bool) []ai.LocalTool {
 			RiskFor: func(arguments map[string]any) string {
 				action := arg(arguments, "action")
 				recursive, _ := arguments["recursive"].(bool)
-				if action == "delete" || (action == "chmod" || action == "chown") && recursive {
+				// delete moves the item to the recycle folder, from where move
+				// brings it back: a change (L2), not a loss like rm (L3, O5 in
+				// acceptance, r390).
+				if (action == "chmod" || action == "chown") && recursive {
 					return "L3"
 				}
 				return "L2"
