@@ -6,6 +6,18 @@ export type Tx = (zh: string, en: string, values?: Record<string, string | numbe
 
 export type HostOption = { id: string; name?: string; address?: string };
 
+/** A host's name for alert views. Alerts outlive the hosts they were about,
+ * so once the host list has loaded an id that is not in it is called a
+ * deleted host (with a short id to tell several apart) instead of showing
+ * the raw id; while the list is still loading the id is shown as is. */
+export function alertHostName(id: string | undefined, hosts: HostOption[] | undefined, deletedLabel: (shortId: string) => string) {
+  if (!id) return "";
+  if (!hosts) return id;
+  const host = hosts.find((item) => item.id === id);
+  if (host) return host.name || host.address || id;
+  return deletedLabel(id.replace(/^host-/, "").slice(0, 8));
+}
+
 export const inputClass = "h-10 w-full rounded-md border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring";
 
 export const pageSize = 50;

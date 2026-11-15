@@ -1,0 +1,9 @@
+// How the alert center names a host that alerts still mention but the panel
+// no longer has (see alertHostName in pages/alerts/shared).
+import { definePageMessages } from "@/i18n";
+
+definePageMessages(
+  "alertHosts",
+  { deleted: "已删除的主机 · {id}" },
+  { deleted: "Deleted host · {id}" },
+);

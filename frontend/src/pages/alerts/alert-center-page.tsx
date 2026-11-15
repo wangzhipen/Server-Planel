@@ -13,14 +13,15 @@ import { AutopilotSettings } from "@/pages/aiops-autopilot";
 import { CapacityReport } from "@/pages/capacity-report";
 import { AlertStats } from "@/pages/alert-stats";
 import { FatigueCard } from "@/pages/alert-tuning";
-import { type HostOption } from "@/pages/alerts/shared";
+import { alertHostName, type HostOption } from "@/pages/alerts/shared";
+import "@/i18n/pages/alert-hosts";
 import { EventsTab } from "@/pages/alerts/events-tab";
 import { InsightsTab } from "@/pages/alerts/insights-tab";
 import { RulesTab } from "@/pages/alerts/rules-tab";
 import { SilencesTab } from "@/pages/alerts/silences-tab";
 
 export function AlertCenterPage({ onNavigate }: { onNavigate: (path: string) => void }) {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const [tab, setTab] = useState<"events" | "insights" | "stats" | "rules" | "silences" | "autopilot">(() => (linkedTab(new URLSearchParams(window.location.search).get("tab"))));
   const session = useV8Query((signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true, dedupKey: "current-session" });
   const isAdmin = session.data?.user?.role === "admin";
@@ -28,7 +29,7 @@ export function AlertCenterPage({ onNavigate }: { onNavigate: (path: string) => 
   const reload = () => setRefresh((value) => value + 1);
   const hosts = useV8Query((signal) => v8Api.listHosts({ signal }), [], { passSignal: true, dedupKey: "hosts-list" });
   const hostOptions = useMemo(() => ((hosts.data?.hosts || []) as HostOption[]), [hosts.data]);
-  const hostName = (id?: string) => { if (!id) return ""; const host = hostOptions.find((item) => item.id === id); return host ? host.name || host.address || id : id; };
+  const hostName = (id?: string) => alertHostName(id, hosts.data ? hostOptions : undefined, (shortId) => t("alertHosts.deleted", { id: shortId }));
   return (
     <div className="space-y-6">
       {isAdmin && <NotifyHealthBanner onNavigate={onNavigate} />}
