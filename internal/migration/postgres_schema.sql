@@ -679,6 +679,11 @@ CREATE INDEX IF NOT EXISTS users_email_token ON users(email_token_hash) WHERE em
 -- Two-factor recovery codes (account plan A6, internal/auth/recovery.go):
 -- one row per unused code, stored as a hash and deleted when used.
 CREATE TABLE IF NOT EXISTS user_recovery_codes (user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE, code_hash text NOT NULL, created_at timestamptz NOT NULL, PRIMARY KEY (user_id, code_hash));
+-- Password reset links (account plan A4, internal/auth/reset.go): one live
+-- link per account, stored as a hash, 15 minutes.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_token_hash text NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_token_expires_at timestamptz;
+CREATE INDEX IF NOT EXISTS users_reset_token ON users(reset_token_hash) WHERE reset_token_hash <> '';
 INSERT INTO schema_version(version, applied_at) VALUES (28, now())
 ON CONFLICT(version) DO UPDATE SET applied_at = EXCLUDED.applied_at;
 COMMIT;

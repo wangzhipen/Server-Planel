@@ -166,3 +166,24 @@ func TestMask(t *testing.T) {
 		}
 	}
 }
+
+func TestPasswordResetMails(t *testing.T) {
+	now := time.Date(2026, 11, 16, 8, 0, 0, 0, time.UTC)
+	if _, _, _, err := Render(TemplatePasswordReset, "zh", Data{Username: "alice", Address: "192.0.2.1"}, now); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("a reset mail without a link: %v", err)
+	}
+	if _, _, _, err := Render(TemplatePasswordReset, "zh", Data{Username: "alice", Link: "javascript:alert(1)"}, now); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("a reset mail with a script link: %v", err)
+	}
+	subject, plain, page, err := Render(TemplatePasswordReset, "en-US", Data{Username: "<b>alice</b>", Link: "https://panel.example/reset-password?t=abc", Address: "192.0.2.1"}, now)
+	if err != nil || subject != "Reset your password" || !strings.Contains(plain, "https://panel.example/reset-password?t=abc") || !strings.Contains(plain, "15 minutes") || !strings.Contains(plain, "192.0.2.1") {
+		t.Fatalf("reset mail: %q %q %v", subject, plain, err)
+	}
+	if strings.Contains(page, "<b>alice</b>") {
+		t.Fatal("the username is not escaped in the HTML part")
+	}
+	subject, plain, _, err = Render(TemplatePasswordWasReset, "zh", Data{Username: "alice", Address: "192.0.2.1"}, now)
+	if err != nil || subject != "你的密码已重置" || !strings.Contains(plain, "所有已登录的设备都已退出") {
+		t.Fatalf("notice: %q %q %v", subject, plain, err)
+	}
+}

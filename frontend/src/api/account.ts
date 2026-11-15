@@ -111,6 +111,8 @@ export interface SecurityPolicy {
   sessionTimeoutMinutes: number;
   allowedNetworks: string[];
   requireMfaForAdmins: boolean;
+  /** Administrators recover only with the command-line tool, not by email. */
+  adminEmailResetDisabled?: boolean;
 }
 
 type Options = { signal?: AbortSignal };

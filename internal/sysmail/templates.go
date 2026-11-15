@@ -13,6 +13,10 @@ const (
 	TemplateTest         = "test"
 	TemplateEmailVerify  = "email-verify"
 	TemplateEmailChanged = "email-changed"
+	// TemplatePasswordReset carries the reset link (account plan A4).
+	TemplatePasswordReset = "password-reset"
+	// TemplatePasswordWasReset tells the owner a reset went through.
+	TemplatePasswordWasReset = "password-was-reset"
 )
 
 // Data fills a template. Every value is escaped in the HTML part.
@@ -22,6 +26,8 @@ type Data struct {
 	Link string
 	// NewEmail is the address an account changed to, already masked.
 	NewEmail string
+	// Address is where a request came from (an IP), shown as is.
+	Address string
 }
 
 type text struct {
@@ -59,6 +65,16 @@ func content(template, language string, data Data, now time.Time) (text, error) 
 			return text{subject: "Your account email was changed", greeting: "Hello " + data.Username + ",", lines: []string{fmt.Sprintf("The email of your Server Panel account was changed to %s at %s.", data.NewEmail, stamp), "If this wasn't you, sign in and change your password now, and tell your administrator."}}, nil
 		}
 		return text{subject: "你的账号邮箱已修改", greeting: data.Username + "，你好：", lines: []string{fmt.Sprintf("你的 Server Panel 账号邮箱已在 %s 改为 %s。", stamp, data.NewEmail), "如果不是你本人操作，请立即登录面板修改密码，并告知管理员。"}}, nil
+	case TemplatePasswordReset:
+		if en {
+			return text{subject: "Reset your password", greeting: "Hello " + data.Username + ",", lines: []string{fmt.Sprintf("Someone asked to reset the password of your Server Panel account (from %s at %s). Use the button below within 15 minutes to choose a new one. The link works once.", data.Address, stamp)}, button: "Reset password", afterLink: []string{"If this wasn't you, ignore this message: your password stays as it is. If two-factor authentication is on, the reset also needs your authenticator or a recovery code."}}, nil
+		}
+		return text{subject: "重置你的密码", greeting: data.Username + "，你好：", lines: []string{fmt.Sprintf("有人申请重置你的 Server Panel 账号密码（来源 %s，时间 %s）。请在 15 分钟内点击下面的按钮设置新密码，链接只能使用一次。", data.Address, stamp)}, button: "重置密码", afterLink: []string{"如果不是你本人操作，忽略这封邮件即可，密码不会改变。开启了两步验证的账号，重置时还需要验证码或恢复码。"}}, nil
+	case TemplatePasswordWasReset:
+		if en {
+			return text{subject: "Your password was reset", greeting: "Hello " + data.Username + ",", lines: []string{fmt.Sprintf("The password of your Server Panel account was reset through an email link at %s (from %s). Every signed-in device was signed out.", stamp, data.Address), "If this wasn't you, contact your administrator at once."}}, nil
+		}
+		return text{subject: "你的密码已重置", greeting: data.Username + "，你好：", lines: []string{fmt.Sprintf("你的 Server Panel 账号密码已在 %s 通过邮件链接重置（来源 %s），所有已登录的设备都已退出。", stamp, data.Address), "如果不是你本人操作，请立即联系管理员。"}}, nil
 	}
 	return text{}, fmt.Errorf("%w: unknown template %q", ErrInvalid, template)
 }

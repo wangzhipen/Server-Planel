@@ -32,6 +32,8 @@ type loginPageData struct {
 	Secure     bool
 	QRLogin    bool
 	RememberOn bool
+	// MailReset offers the reset by email (system mail is set up).
+	MailReset bool
 	Theme      string
 	ServerTime string
 	Zone       string
@@ -83,6 +85,7 @@ func (s *Server) loginPage(request *http.Request, page loginPageData) loginPageD
 	page.Secure = s.secureCookie(request)
 	page.QRLogin = !config.QRLoginDisabled && s.services.Auth != nil
 	page.RememberOn = !config.RememberDisabled
+	page.MailReset = s.services.SystemMail != nil && s.services.SystemMail.Configured(request.Context())
 	page.Theme = config.Theme
 	now := time.Now()
 	page.ServerTime = now.Format(time.RFC3339)

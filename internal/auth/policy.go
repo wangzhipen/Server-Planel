@@ -42,6 +42,9 @@ type Policy struct {
 	SessionTimeoutMinutes int      `json:"sessionTimeoutMinutes"`
 	AllowedNetworks       []string `json:"allowedNetworks"`
 	RequireMFAForAdmins   bool     `json:"requireMfaForAdmins"`
+	// AdminEmailResetDisabled keeps administrators to the command-line
+	// recovery: no reset links by email for them (account plan A4).
+	AdminEmailResetDisabled bool `json:"adminEmailResetDisabled"`
 	// EntrancePath, when set, hides the sign-in page: it answers 404 until the
 	// browser has opened this path once ("/ops-7f3k2").
 	EntrancePath string `json:"entrancePath,omitempty"`

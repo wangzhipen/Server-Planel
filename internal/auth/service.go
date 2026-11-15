@@ -99,6 +99,7 @@ type Service struct {
 	policyCache    *Policy
 	policyCachedAt time.Time
 	throttle       loginThrottle
+	resetGuard     resetGuard
 }
 
 func NewService(store Store, ttl time.Duration) *Service {

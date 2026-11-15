@@ -1394,6 +1394,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/login/qr/status", s.signInGate(s.qrLoginStatus))
 	s.mux.HandleFunc("/login/qr/approve", s.qrLoginApprove)
 	s.mux.HandleFunc(api.VerifyEmailPath, s.verifyEmail)
+	s.mux.HandleFunc(forgotPasswordPath, s.signInGate(s.forgotPassword))
+	s.mux.HandleFunc(resetPasswordPath, s.resetPassword)
 	s.mux.HandleFunc("/logout", s.logout)
 	s.mux.HandleFunc("/api/v8/agent/enrollment-token", s.agentEnrollmentToken)
 	s.mux.HandleFunc("/api/v8/agent/windows/bootstrap.ps1", s.windowsBootstrapScript)
