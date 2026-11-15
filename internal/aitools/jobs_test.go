@@ -38,7 +38,10 @@ func TestJobScriptsRunStatusAndStop(t *testing.T) {
 	if err := os.WriteFile(release, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(10 * time.Second)
+	// Under a full CI run each shell start takes seconds on Windows, and the
+	// job was still RUNNING at a 10-second deadline (r391, stage 3). The loop
+	// ends as soon as the job does, so a long deadline costs nothing.
+	deadline := time.Now().Add(60 * time.Second)
 	var out string
 	for time.Now().Before(deadline) {
 		if out = runShell(t, jobStatusScript(dir, id, 10)); strings.HasPrefix(out, "EXIT") {
