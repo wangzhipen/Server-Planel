@@ -107,7 +107,8 @@ func (s *Server) renderLogin(writer http.ResponseWriter, request *http.Request, 
 }
 
 // setSessionCookie stores the session. "Keep me signed in" keeps the cookie
-// for 30 days (the server still applies the idle timeout); otherwise it is a
+// for 30 days (the server still applies the idle timeout and ends every
+// session 30 days after sign-in, auth.MaxSessionLifetime); otherwise it is a
 // browser-session cookie that goes when the browser closes.
 func (s *Server) setSessionCookie(writer http.ResponseWriter, request *http.Request, session auth.Session, remember bool) {
 	cookie := &http.Cookie{Name: s.sessionCookieName(request), Value: session.Token, Path: "/", HttpOnly: true, Secure: s.secureCookie(request), SameSite: http.SameSiteStrictMode}

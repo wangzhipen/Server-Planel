@@ -181,7 +181,9 @@ func (s *postgresStore) deleteSessions(ctx context.Context, userID string, token
 }
 
 func (s *postgresStore) touchSession(ctx context.Context, tokenHash string, at, expiresAt time.Time) error {
-	_, err := s.database.ExecContext(ctx, `UPDATE sessions SET last_seen_at=$1, expires_at=GREATEST(expires_at,$3) WHERE token_hash=$2 AND expires_at>$1`, at.UTC(), tokenHash, expiresAt.UTC())
+	// Activity extends the idle timeout, but never past MaxSessionLifetime
+	// from sign-in: a session in daily use still ends and asks again.
+	_, err := s.database.ExecContext(ctx, `UPDATE sessions SET last_seen_at=$1, expires_at=LEAST(GREATEST(expires_at,$3), created_at + $4::interval) WHERE token_hash=$2 AND expires_at>$1`, at.UTC(), tokenHash, expiresAt.UTC(), sessionLifetimeInterval())
 	return err
 }
 
