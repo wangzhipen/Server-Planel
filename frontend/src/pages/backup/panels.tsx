@@ -8,6 +8,7 @@ import { BackupForecastCard, readForecast } from "@/pages/backup-forecast";
 import { Progress } from "@/components/ui/progress";
 import { normalizeTaskProgress } from "@/lib/task-progress";
 import { useI18n } from "@/i18n";
+import { restoreStageText } from "@/i18n/pages/restore-stages";
 import { formatBytes, formatNumber, formatTimestamp } from "@/lib/formatters";
 import { ArtifactOffsite, OffsiteHint } from "@/pages/backup-offsite";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -144,7 +145,8 @@ export function ReliabilityPanel({
   const rollbackAvailable = restoreJob?.rollbackAvailable === true;
   const manual = restoreJob?.manualInterventionRequired === true;
   const attempt = Number(job?.attempt || task?.attempt || 1);
-  const completedSteps = Array.isArray(restoreJob?.completedSteps) ? restoreJob.completedSteps.map(String).join(" → ") : "";
+  const { t } = useI18n();
+  const completedSteps = Array.isArray(restoreJob?.completedSteps) ? restoreJob.completedSteps.map((step) => restoreStageText(String(step), t)).join(" → ") : "";
   return <Card className={manual ? "border-destructive/40 bg-destructive/5" : "border-primary/25 bg-primary/5"}>
     <CardHeader className="pb-3"><CardTitle className="flex items-center justify-between gap-3 text-base"><span>{restoreJob ? tx("恢复任务", "Restore task") : tx("备份任务", "Backup task")}</span><StatusBadge status={status} /></CardTitle><CardDescription>{tx("在后台执行，可以离开此页面。", "Runs in the background; you can leave this page.")}</CardDescription></CardHeader>
     <CardContent className="space-y-3 text-sm"><div className="flex items-center justify-between gap-3"><span>{tx("当前阶段", "Phase")}：{statusText(String(phase), tx)}</span><span className="font-medium">{tx("第 {n} 次", "Attempt {n}", { n: attempt })} · {progress === undefined ? tx("等待进度", "Waiting for progress") : `${progress}%`}</span></div><Progress value={progress} />
