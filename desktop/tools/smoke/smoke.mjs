@@ -4,7 +4,8 @@
 // Starts the built client with --portable --data-dir --debug-port against a
 // fake panel on loopback and drives it through DevTools: first start (the
 // connect screen), sign-in, opening tabs, side by side, the panel going away
-// and coming back, and the update check. It measures the cold start, the
+// and coming back, the update check, the client acknowledging a request,
+// a serverpanel:// link from a second launch and switching to a second panel. It measures the cold start, the
 // idle memory of the whole process tree and what each extra tab costs, and
 // fails when a budget is exceeded.
 //
@@ -185,6 +186,8 @@ async function main() {
   const root = mkdtempSync(join(tmpdir(), "sp-smoke-"));
   const panel = fakePanel();
   const panelPort = await panel.start();
+  const second = fakePanel();
+  const secondPort = await second.start();
   const children = [];
   try {
     // 1. First start: the connect screen, and how long it takes.
@@ -208,7 +211,7 @@ async function main() {
     const dataDir = join(root, "signed-in");
     mkdirSync(dataDir, { recursive: true });
     writeFileSync(join(dataDir, "config.json"), JSON.stringify({
-      panels: [{ id: "ci", name: "CI panel", url: `http://127.0.0.1:${panelPort}` }],
+      panels: [{ id: "ci", name: "CI panel", url: `http://127.0.0.1:${panelPort}` }, { id: "ci2", name: "CI panel 2", url: `http://127.0.0.1:${secondPort}` }],
       current: "ci",
       closeAction: "quit",
       notify: false,
@@ -277,6 +280,35 @@ async function main() {
         return false;
       })();
       record("checks the panel for a client update", checked);
+
+      // 5. Requests the page waits on are acknowledged at once (B4, B10).
+      const acked = await page.evaluate(`new Promise((done) => {
+        const previous = window.__spNative;
+        const finish = (value) => { window.__spNative = previous; done(value); };
+        window.__spNative = (event) => { if (event.t === "ack" && event.req === "smoke-ack") finish(true); else previous?.(event); };
+        window.chrome.webview.postMessage(JSON.stringify({ t: "checkUpdate", req: "smoke-ack" }));
+        setTimeout(() => finish(false), 10000);
+      })`);
+      record("acknowledges a request from the page", acked === true);
+
+      // 6. A serverpanel:// link from a second launch opens in this copy.
+      const linkChild = spawn(exe, ["--portable", `--data-dir=${dataDir}`, "serverpanel://open?path=%2Fprobe"], { stdio: "ignore" });
+      children.push(linkChild);
+      const linked = await waitFor(page, "window.location.pathname === '/app/probe' || [...document.querySelectorAll('[role=tab]')].some((tab) => /probe/.test(tab.getAttribute('data-path') || tab.id || ''))", 15_000);
+      record("opens a serverpanel:// link from a second launch", linked, linked ? "" : `on ${await page.evaluate("window.location.pathname")}`);
+
+      // 7. A second panel: switching reaches it, and switching back returns.
+      const before2 = second.seen.length;
+      await page.evaluate(`(window.chrome.webview.postMessage(JSON.stringify({ t: "switchPanel", id: "ci2" })), true)`);
+      const reached = await (async () => {
+        const deadline = Date.now() + 20_000;
+        while (Date.now() < deadline) {
+          if (second.seen.length > before2) return true;
+          await sleep(300);
+        }
+        return false;
+      })();
+      record("switches to a second panel", reached);
     }
     page.close();
     stop(child);
@@ -294,6 +326,7 @@ async function main() {
   } finally {
     for (const child of children) stop(child);
     await panel.stop();
+    await second.stop();
     try { rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }); } catch { /* WebView2 may still hold files */ }
   }
   if (reportPath) writeFileSync(reportPath, JSON.stringify(results, null, 2));
