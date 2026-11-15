@@ -16,6 +16,8 @@ import { useWorkspaceRoute, type LeaveDetail } from "@/lib/workspace-leave";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { hasCapability } from "@/api/capabilities";
 import { useV8Query } from "@/hooks/use-v8-query";
+import { usePolling } from "@/hooks/use-polling";
+import "@/i18n/pages/log-follow";
 import { useAppStore } from "@/stores/app-store";
 import { ExistingComposeProjects } from "./compose-existing";
 import { formatTimestamp } from "@/lib/formatters";
@@ -186,6 +188,7 @@ export function ComposePage({
   const [output, setOutput] = useState<unknown>();
   const [error, setError] = useState<unknown>();
   const [acting, setActing] = useState(false);
+  const [following, setFollowing] = useState(false);
   const lastActionRef = useRef<{ action: string; confirm: boolean }>();
   const updatedAt = (snapshot.data?.host as { updatedAt?: unknown } | undefined)
     ?.updatedAt;
@@ -196,14 +199,15 @@ export function ComposePage({
   }, [fallbackHost, hosts.data, preferredHostId, selectedHostId, setSelectedHostId]);
 
   const projectLabel = (managedProject ? projectName : composeFile).trim();
-  async function run(action: string, confirm = false) {
+  /** quiet: a follow tick of the logs, which leaves the buttons alone. */
+  async function run(action: string, confirm = false, quiet = false) {
     if (!activeHostId || !hostReady || !(managedProject ? projectName : composeFile).trim() || submitLock.current) return;
     if (acceptedTask.current && (acceptedTask.current.hostId !== activeHostId || acceptedTask.current.action !== action)) {setError(new Error(t("compose.taskPending"))); return;}
     const epoch = operationEpoch.current;
     const hostId = activeHostId;
     const submittedSource = source;
     submitLock.current = true;
-    setActing(true);
+    if (!quiet) setActing(true);
     setError(undefined);
     lastActionRef.current = { action, confirm };
     try {
@@ -272,16 +276,22 @@ export function ComposePage({
       if (action === "project_save") setSavedSource(submittedSource);
       // Reads show their result below; only changes are announced.
       if (!READ_ONLY_ACTIONS.has(action)) toast(t("core.operationSuccess"));
-      snapshot.reload();
+      if (!quiet) snapshot.reload();
     } catch (error) {
       if (operationEpoch.current !== epoch) return;
       setError(error);
+      setFollowing(false);
       toast(t("core.operationFailed"), errorMessage(error, t));
     } finally {
       submitLock.current = false;
-      if (operationEpoch.current === epoch) setActing(false);
+      if (!quiet && operationEpoch.current === epoch) setActing(false);
     }
   }
+
+  // Following re-reads the last 100 lines every 3 seconds, and stops when the
+  // host or project changes (r391 optimisation 10).
+  usePolling(() => run("project_logs", false, true), following && hostReady && !acting && !acceptedTask.current);
+  useEffect(() => setFollowing(false), [activeHostId, projectName, composeFile]);
 
   return (
     <div className="space-y-6">
@@ -370,6 +380,7 @@ export function ComposePage({
             <Button variant="outline" disabled={!hostReady || acting || Boolean(acceptedTask.current)} onClick={() => askDiscard(() => void run("project_read"))}>{t("compose.readProject")}</Button>
             <p className="text-xs text-muted-foreground" role="status">{dirty ? localize("配置有未保存修改；保存完成后才更新基线", "Unsaved changes; the baseline updates after saving") : localize("配置与当前保存基线一致", "Matches the saved baseline")}{localize("。下线保留项目文件及受控数据，不等于删除数据。", ". Taking a project down keeps its files and managed data; it does not delete data.")}</p>
             <Button variant="outline" disabled={!hostReady || acting || Boolean(acceptedTask.current)} onClick={() => void run("project_logs")}>{t("compose.projectLogs")}</Button>
+            <Button variant={following ? "default" : "outline"} disabled={!hostReady || (acting && !following)} onClick={() => { if (!following) void run("project_logs"); setFollowing((value) => !value); }}>{following ? t("logFollow.stop") : t("logFollow.follow")}</Button>
             {isAdmin && <details><summary>{t("compose.imagePolicy")}</summary><Textarea aria-label={t("compose.imagePolicy")} rows={4} disabled={acting || Boolean(acceptedTask.current)} value={policy} onChange={(event) => setPolicy(event.target.value)} className="my-2 w-full rounded-md border bg-background p-3 font-mono text-xs" /><Button disabled={!hostReady || acting || Boolean(acceptedTask.current)} onClick={() => void run("project_policy_set", true)}>{t("compose.savePolicy")}</Button><Button variant="outline" disabled={!hostReady || acting || Boolean(acceptedTask.current)} onClick={() => void run("project_policy_get")}>{t("compose.readPolicy")}</Button></details>}
           </div>}
           <div className="flex min-w-0 flex-col gap-2 md:flex-row md:flex-wrap">

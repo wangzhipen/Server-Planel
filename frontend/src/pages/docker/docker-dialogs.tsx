@@ -1,5 +1,8 @@
 // Inspecting, logs, network details and confirming an action.
+import "@/i18n/pages/log-follow";
+import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
+import { usePolling } from "@/hooks/use-polling";
 import { Button } from "@/components/ui/button";
 import { Drawer, DrawerClose, DrawerContent } from "@/components/ui/drawer";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -10,6 +13,12 @@ import type { DockerController } from "@/pages/docker-page";
 
 export function DockerDialogs({ fm }: { fm: DockerController }) {
   const { acting, containerLabel, inspect, logs, logsContainer, networkDetail, pendingAction, runDockerAction, setInspect, setLogsContainer, setNetworkDetail, setPendingAction, t } = fm;
+  const [following, setFollowing] = useState(false);
+  const logBox = useRef<HTMLPreElement>(null);
+  useEffect(() => setFollowing(false), [logsContainer]);
+  usePolling(() => logs.reload(), following && Boolean(logsContainer));
+  // A followed log stays at its newest line.
+  useEffect(() => { if (following && logBox.current) logBox.current.scrollTop = logBox.current.scrollHeight; }, [following, logs.data]);
   return (
     <>
       <Drawer open={Boolean(inspect)} onOpenChange={(open) => !open && setInspect("")}>
@@ -49,12 +58,18 @@ export function DockerDialogs({ fm }: { fm: DockerController }) {
               </Button>
             </DrawerClose>
           </div>
-          <pre className="mt-6 max-h-[70vh] overflow-auto rounded-lg border bg-muted/40 p-4 text-xs leading-6 text-foreground">
-            {logs.loading
-              ? t("common.loading")
-              : logs.error
-                ? errorMessage(logs.error, t)
-                : logs.data?.logs?.join("\n") || t("docker.noLogs")}
+          <div className="mt-4 flex items-center gap-2">
+            <Button size="sm" variant={following ? "default" : "outline"} onClick={() => setFollowing((value) => !value)}>{following ? t("logFollow.stop") : t("logFollow.follow")}</Button>
+            {following && <span className="text-xs text-muted-foreground">{t("logFollow.following")}</span>}
+          </div>
+          <pre ref={logBox} className="mt-3 max-h-[70vh] overflow-auto rounded-lg border bg-muted/40 p-4 text-xs leading-6 text-foreground">
+            {logs.data?.logs?.length
+              ? logs.data.logs.join("\n")
+              : logs.loading
+                ? t("common.loading")
+                : logs.error
+                  ? errorMessage(logs.error, t)
+                  : t("docker.noLogs")}
           </pre>
         </DrawerContent>
       </Drawer>
