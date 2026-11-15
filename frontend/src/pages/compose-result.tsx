@@ -3,6 +3,7 @@
 // stay one click away. The workbench used to show only raw dumps, with a
 // host's id and a misleading "installed: false" (found in acceptance, r390).
 import "@/i18n/pages/compose-result";
+import { statusText } from "@/i18n/status";
 import { ToolResultRenderer } from "@/components/tool-result";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useI18n } from "@/i18n";
@@ -76,7 +77,7 @@ export function ComposeResult({ action, value, host }: { action: string; value: 
       {outcome.rows && (
         <Table>
           <TableHeader><TableRow><TableHead>{t("composeResult.service")}</TableHead><TableHead>{t("composeResult.state")}</TableHead><TableHead>{t("composeResult.ports")}</TableHead></TableRow></TableHeader>
-          <TableBody>{outcome.rows.map((row) => <TableRow key={row.service}><TableCell className="font-medium">{row.service}</TableCell><TableCell>{row.state}</TableCell><TableCell className="text-muted-foreground">{row.ports || "—"}</TableCell></TableRow>)}</TableBody>
+          <TableBody>{outcome.rows.map((row) => <TableRow key={row.service}><TableCell className="font-medium">{row.service}</TableCell><TableCell>{statusText(row.state, t)}</TableCell><TableCell className="text-muted-foreground">{row.ports || "—"}</TableCell></TableRow>)}</TableBody>
         </Table>
       )}
       {outcome.lines && <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted/40 p-2 font-mono text-xs">{outcome.lines.join("\n")}</pre>}

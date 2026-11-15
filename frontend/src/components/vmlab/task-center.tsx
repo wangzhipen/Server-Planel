@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { AlertTriangle, CheckCircle2, ListChecks, Loader2, X } from "lucide-react";
+import { statusText } from "@/i18n/status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Drawer, DrawerClose, DrawerContent } from "@/components/ui/drawer";
@@ -44,7 +45,7 @@ function ago(at: string | undefined, tx: (zh: string, en: string, values?: Recor
 }
 
 function TaskRow({ task }: { task: LabTask }) {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const [open, setOpen] = useState(task.state === "failed");
   const icon = task.state === "running" ? <Loader2 className="h-4 w-4 animate-spin text-primary" />
     : task.state === "failed" ? <AlertTriangle className="h-4 w-4 text-destructive" />
@@ -70,7 +71,7 @@ function TaskRow({ task }: { task: LabTask }) {
         <ol className="mt-2 space-y-1 border-l pl-3 text-xs">
           {task.stages.map((stage, index) => (
             <li key={index} className="flex gap-2"><span className="flex-1">{stage.name}{stage.message ? <span className="text-muted-foreground"> — {stage.message}</span> : null}</span>
-              <Badge variant={stage.state === "success" ? "success" : stage.state === "failed" ? "danger" : "secondary"}>{stage.state}</Badge></li>
+              <Badge variant={stage.state === "success" ? "success" : stage.state === "failed" ? "danger" : "secondary"}>{statusText(stage.state, t)}</Badge></li>
           ))}
         </ol>
       )}

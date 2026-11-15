@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Check, ChevronDown, Copy, Download } from "lucide-react";
+import { statusText } from "@/i18n/status";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
 import { copyText as copyToClipboard } from "@/lib/clipboard";
@@ -127,7 +128,7 @@ export function ToolResultRenderer({ value, onConfirm }: { value: unknown; onCon
       <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2">
         <ChevronDown className="h-4 w-4" />
         <strong>{model.title !== "—" ? model.title : t("ai.toolResult")}</strong>
-        <span className="rounded-full bg-background px-2 py-0.5 text-xs">{model.status}</span>
+        <span className="rounded-full bg-background px-2 py-0.5 text-xs">{statusText(model.status, t)}</span>
       </summary>
       <div className="mt-3 grid gap-3 text-sm md:grid-cols-3">
         <div><p className="text-xs text-muted-foreground">{t("ai.target")}</p><p className="mt-1 break-words">{model.target}</p></div>

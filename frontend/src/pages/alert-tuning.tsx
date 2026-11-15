@@ -1,6 +1,7 @@
 // Escalation levels beyond the first (autopilot settings) and the
 // noisiest-rules card with suggested thresholds (alert statistics).
 import "@/i18n/pages/alert-tuning";
+import { statusText } from "@/i18n/status";
 import { useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -118,7 +119,7 @@ export function FatigueCard({ hostName }: { hostName: (id?: string) => string })
             <div key={item.ruleId} className="space-y-1.5 rounded-lg border p-3">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-medium">{item.ruleName}</span>
-                <Badge variant={item.severity === "critical" ? "danger" : "warning"}>{item.severity}</Badge>
+                <Badge variant={item.severity === "critical" ? "danger" : "warning"}>{statusText(item.severity, t)}</Badge>
                 <span className="text-xs text-muted-foreground">{item.metric} {item.operator} {item.threshold} · {item.hostId ? hostName(item.hostId) : item.hosts.length > 1 ? t("alertTuning.fatigue.hosts", { n: item.hosts.length }) : hostName(item.hosts[0])}</span>
               </div>
               <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm">

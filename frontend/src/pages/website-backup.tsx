@@ -1,5 +1,6 @@
 import { uiLocale } from "@/lib/formatters";
 import { useCallback, useEffect, useState } from "react";
+import { statusText } from "@/i18n/status";
 import { Archive, CalendarClock, Download, ExternalLink, Loader2, RefreshCw } from "lucide-react";
 import { v8Api, type V8BackupArtifact, type V8BackupPolicy, type V8BackupSource } from "@/api/v8";
 import { fetchArchive } from "@/lib/backup-download";
@@ -150,7 +151,7 @@ export function SiteBackupDialog({ hostId, domain, root, open, onOpenChange }: {
     }
   }
 
-  const stateBadge = (item: V8BackupArtifact) => item.state === "succeeded" ? <Badge variant={item.verification === "verified" ? "success" : "secondary"}>{item.verification === "verified" ? tx("已校验", "Verified") : tx("完成", "Done")}</Badge> : item.state === "failed" ? <Badge variant="danger">{tx("失败", "Failed")}</Badge> : ["cancelled", "expired", "interrupted"].includes(item.state) ? <Badge variant="secondary">{item.state}</Badge> : <Badge variant="outline"><Loader2 className="h-3 w-3 animate-spin" />{tx("进行中", "Running")}</Badge>;
+  const stateBadge = (item: V8BackupArtifact) => item.state === "succeeded" ? <Badge variant={item.verification === "verified" ? "success" : "secondary"}>{item.verification === "verified" ? tx("已校验", "Verified") : tx("完成", "Done")}</Badge> : item.state === "failed" ? <Badge variant="danger">{tx("失败", "Failed")}</Badge> : ["cancelled", "expired", "interrupted"].includes(item.state) ? <Badge variant="secondary">{statusText(item.state, t)}</Badge> : <Badge variant="outline"><Loader2 className="h-3 w-3 animate-spin" />{tx("进行中", "Running")}</Badge>;
 
   return (
     <Dialog open={open} onOpenChange={(value) => !busy && onOpenChange(value)}>

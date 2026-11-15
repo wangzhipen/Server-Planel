@@ -1,5 +1,6 @@
 import { ErrorNotice } from "@/components/error-notice";
 import { ObjectHistory } from "@/components/object-history";
+import { statusText } from "@/i18n/status";
 import { useEffect, useMemo, useState } from "react";
 import { Eye, History, Loader2, Plus, RefreshCw, RotateCw, Save, Trash2 } from "lucide-react";
 import { v8Api, type V8DockerAction } from "@/api/v8";
@@ -172,7 +173,7 @@ export function ComposeManageDialog({ hostId, file, name, onClose }: { hostId: s
                         {data.services.map((item) => (
                           <tr key={item.name} className="border-t">
                             <td className="px-2 py-1.5"><p className="font-medium">{item.service}</p><p className="font-mono text-xs text-muted-foreground">{item.name}</p></td>
-                            <td className="px-2"><div className="flex flex-wrap items-center gap-1"><Badge variant={item.state === "running" ? "success" : item.state === "restarting" ? "warning" : "secondary"}>{item.state}</Badge>{item.health && <Badge variant={item.health === "healthy" ? "success" : item.health === "unhealthy" ? "danger" : "outline"}>{item.health}</Badge>}</div><p className="text-xs text-muted-foreground">{item.status}</p></td>
+                            <td className="px-2"><div className="flex flex-wrap items-center gap-1"><Badge variant={item.state === "running" ? "success" : item.state === "restarting" ? "warning" : "secondary"}>{statusText(item.state, t)}</Badge>{item.health && <Badge variant={item.health === "healthy" ? "success" : item.health === "unhealthy" ? "danger" : "outline"}>{statusText(item.health, t)}</Badge>}</div><p className="text-xs text-muted-foreground">{item.status}</p></td>
                             <td className="break-all px-2 font-mono text-xs">{item.image}</td>
                             <td className="break-all px-2 font-mono text-xs">{item.ports || "—"}</td>
                           </tr>

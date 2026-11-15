@@ -594,6 +594,8 @@ export const enUS: TranslationTree = {
     unavailable: "Unavailable",
     created: "Created",
     restarting: "Restarting",
+    unhealthy: "Unhealthy",
+    expired: "Expired",
   },
   actions: {
     reload: "Reload",

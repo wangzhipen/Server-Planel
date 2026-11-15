@@ -3,6 +3,7 @@
 // read-only, and a network check from this computer to the panel, so the
 // question "is the panel down or is it my network?" has an answer.
 import "@/i18n/pages/agent-offline";
+import { statusText } from "@/i18n/status";
 import { useMemo, useState } from "react";
 import { ArrowLeft, CloudOff, Loader2, Network } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -77,7 +78,7 @@ export function AgentOffline({ user }: { user: string }) {
             <>
               <p className="mt-3 font-medium">{t("agentOffline.runs")}</p>
               <ul className="mt-1 space-y-0.5">
-                {cache.runs.slice(0, 10).map((run) => <li key={run.id} className="flex items-center gap-2 px-2 py-1"><span className="min-w-0 flex-1 truncate" title={run.title}>{run.title}</span><span className="shrink-0 text-muted-foreground">{run.status}</span></li>)}
+                {cache.runs.slice(0, 10).map((run) => <li key={run.id} className="flex items-center gap-2 px-2 py-1"><span className="min-w-0 flex-1 truncate" title={run.title}>{run.title}</span><span className="shrink-0 text-muted-foreground">{statusText(run.status, t)}</span></li>)}
               </ul>
             </>
           )}

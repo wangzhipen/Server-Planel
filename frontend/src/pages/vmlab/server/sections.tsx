@@ -1,5 +1,6 @@
 // Labels, groups, networks and credentials of the server lab.
 import { useState, type FormEvent } from "react";
+import { statusText } from "@/i18n/status";
 import { KeyRound, Loader2, Network, Plus } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import type { V8CredentialPublic, V8VMLabInstance, V8VMLabNetwork } from "@/api/generated/v8";
@@ -115,7 +116,7 @@ export function NetworksSection({ networks, isAdmin, onChanged }: { networks: V8
   return (
     <Section title={<span className="flex items-center gap-2"><Network className="h-4 w-4" />{tx("网络", "Networks")}</span>}>
       {networks.length === 0 ? <p className="text-sm text-muted-foreground">{tx("还没有网络。", "No networks yet.")}</p> : (
-        <ul className="space-y-1 text-sm">{networks.map((network) => <li key={network.id} className="flex flex-wrap items-center gap-2"><span className="font-medium">{network.id}</span><span className="num text-muted-foreground">{network.cidr}</span><Badge variant={network.state === "disabled" ? "secondary" : "success"}>{network.state}</Badge></li>)}</ul>
+        <ul className="space-y-1 text-sm">{networks.map((network) => <li key={network.id} className="flex flex-wrap items-center gap-2"><span className="font-medium">{network.id}</span><span className="num text-muted-foreground">{network.cidr}</span><Badge variant={network.state === "disabled" ? "secondary" : "success"}>{statusText(network.state, t)}</Badge></li>)}</ul>
       )}
       {isAdmin && (
         <form onSubmit={(event) => void submit(event)} className="mt-3 grid gap-2 border-t pt-3 sm:grid-cols-3 xl:grid-cols-6">
