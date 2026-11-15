@@ -1,5 +1,5 @@
 import { ErrorNotice } from "@/components/error-notice";
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, Check, CheckCircle2, ChevronDown, Copy, Globe, HelpCircle, Loader2, Plus, RefreshCw, Server, ShieldCheck, Trash2, X, XCircle, Zap } from "lucide-react";
 import { v8Api, type V8Host } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
@@ -195,7 +195,7 @@ function Step({ index, title, done, active, children }: { index: number; title: 
 }
 
 /** Four steps from "which host" to a verified, ready-to-use mapping. */
-function MappingWizard({ hosts, hostStatuses, clientAddress, address, range, onClose, onCreated }: { hosts: V8Host[]; hostStatuses: Record<string, string>; clientAddress: string; address: string; range: JsonRecord; onClose: () => void; onCreated: () => void }) {
+function MappingWizard({ hosts, hostStatuses, clientAddress, address, range, listed, onClose, onCreated }: { hosts: V8Host[]; hostStatuses: Record<string, string>; clientAddress: string; address: string; range: JsonRecord; listed: readonly string[]; onClose: () => void; onCreated: () => void }) {
   const { t, tx } = useI18n();
   const [hostId, setHostId] = useState("");
   const [serviceKey, setServiceKey] = useState("");
@@ -213,6 +213,13 @@ function MappingWizard({ hosts, hostStatuses, clientAddress, address, range, onC
   const [result, setResult] = useState<TestResult | null>(null);
   const [error, setError] = useState("");
   const host = hosts.find((item) => item.id === hostId);
+  // Once the new mapping is listed, deleting it closes this panel (found in acceptance, r390).
+  const seenListed = useRef(false);
+  useEffect(() => {
+    if (!created) { seenListed.current = false; return; }
+    if (listed.includes(created.id)) seenListed.current = true;
+    else if (seenListed.current) onClose();
+  }, [created, listed, onClose]);
   const port = Number(targetPort);
   const targetHost = location === "local" ? "127.0.0.1" : lanAddress.trim();
   const allowFrom = access === "me" ? [clientAddress] : access === "anyone" ? ["0.0.0.0/0"] : custom.split(/[\s,，]+/).filter(Boolean);
@@ -397,6 +404,8 @@ export function PenetrationPage() {
   useTaskPolling({ enabled: true, intervalMs: 5000, onPoll: mappings.reload });
   const [creating, setCreating] = useState(false);
   const items = useMemo(() => ((mappings.data?.mappings as Mapping[] | undefined) || []), [mappings.data]);
+  const listedIds = useMemo(() => items.map((item) => item.id), [items]);
+  const closeWizard = useCallback(() => setCreating(false), []);
   const hostStatuses = useMemo(() => {
     const rows = ((fleet.data as { overview?: { hosts?: { items?: Array<{ hostId?: string; status?: string }> } } } | undefined)?.overview?.hosts?.items) || [];
     return Object.fromEntries(rows.filter((row) => row.hostId).map((row) => [String(row.hostId), String(row.status || "")]));
@@ -424,7 +433,7 @@ export function PenetrationPage() {
           {isAdmin && !creating ? <Button size="sm" onClick={() => setCreating(true)}><Plus className="h-4 w-4" />{tx("新建端口映射", "New mapping")}</Button> : null}
         </div>
       </div>
-      {isAdmin && creating ? <MappingWizard hosts={allHosts} hostStatuses={hostStatuses} clientAddress={clientAddress} address={address} range={range} onClose={() => setCreating(false)} onCreated={mappings.reload} /> : null}
+      {isAdmin && creating ? <MappingWizard hosts={allHosts} hostStatuses={hostStatuses} clientAddress={clientAddress} address={address} range={range} listed={listedIds} onClose={closeWizard} onCreated={mappings.reload} /> : null}
       {mappings.error ? <ErrorNotice error={mappings.error} onRetry={mappings.reload} compact /> : null}
       {!mappings.loading && !items.length && !creating ? (
         <Card><CardContent className="flex flex-col items-center gap-3 py-12 text-center">
