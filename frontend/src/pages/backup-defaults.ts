@@ -9,6 +9,15 @@ export function databasePolicy(input: { hostId: string; engine: string; port: nu
   return { id: "", name: tx("数据库 {d} 每日备份", "Database {d} daily backup", { d: input.database }), source, storageId: "local", schedule: "daily", cron: "", retentionCount: 7, maxAgeDays: 7, enabled: true } as V8BackupPolicy;
 }
 
+/** Deletes the scheduled backups of a database that was just deleted; their
+ * archives stay. Returns how many were deleted. */
+export async function removeDatabaseBackups(hostId: string, engine: string, database: string): Promise<number> {
+  const policies = await v8Api.listBackupPolicies();
+  const matching = (policies.policies || []).filter((item) => coversDatabase(item.source as V8BackupSource, hostId, engine, database));
+  for (const policy of matching) await v8Api.deleteBackupPolicy(String(policy.id), { confirm: true });
+  return matching.length;
+}
+
 /** Whether a policy already backs up this database on this host. */
 export function coversDatabase(source: Partial<V8BackupSource> | undefined, hostId: string, engine: string, database: string): boolean {
   return source?.kind === "database" && source.hostId === hostId && source.engine === engine && source.database === database;

@@ -1,4 +1,5 @@
 // Databases on a host: engines, databases, users and backups.
+import "@/i18n/pages/database-delete";
 import { PageBarActions } from "@/components/page-bar-actions";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Database, KeyRound, Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
@@ -24,7 +25,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { ensureDatabaseBackup } from "@/pages/backup-defaults";
+import { ensureDatabaseBackup, removeDatabaseBackups } from "@/pages/backup-defaults";
 import { DatabaseCreateWizard, type DatabaseDraft } from "@/pages/database-create-wizard";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
@@ -282,7 +283,14 @@ export function DatabaseManagementPage({
     if (pending.kind === "dropDatabase") {
       const name = pending.name;
       if (backupBeforeDrop && !(await run(() => v8Api.createDatabaseBackup(hostId, { ...base, database: name }), tx("已备份 {name}", "Backed up {name}", { name })))) return;
-      if (await run(() => v8Api.deleteDatabase(hostId, name, { confirm: true }, { query }), tx("数据库已删除", "Database deleted"))) setPending(null);
+      if (!(await run(() => v8Api.deleteDatabase(hostId, name, { confirm: true }, { query }), tx("数据库已删除", "Database deleted")))) return;
+      setPending(null);
+      try {
+        const removed = await removeDatabaseBackups(hostId, engine, name);
+        if (removed) toast(t("databaseDelete.removed", { n: removed }));
+      } catch (error) {
+        toast(t("databaseDelete.notRemoved", { error: errorMessage(error, t) }));
+      }
     }
     else if (pending.kind === "dropUser") { if (await run(() => v8Api.deleteDatabaseUser(hostId, pending.name, { confirm: true }, { query }), tx("用户已删除", "User deleted"))) setPending(null); }
     else if (pending.kind === "password") {
@@ -519,7 +527,7 @@ export function DatabaseManagementPage({
           )}
           {(pending?.kind === "dropDatabase" || pending?.kind === "dropUser") && (
             <>
-              <DialogHeader><DialogTitle>{pending.kind === "dropDatabase" ? tx("删除数据库", "Delete database") : tx("删除用户", "Delete user")}</DialogTitle><DialogDescription>{pending.kind === "dropDatabase" ? tx("将永久删除数据库 {name} 及其全部数据，建议先到「备份」中备份。", "Permanently deletes {name} and all its data; back it up first.", { name: pending.name }) : tx("将删除数据库用户 {name}。", "Deletes the database user {name}.", { name: pending.name })}</DialogDescription></DialogHeader>
+              <DialogHeader><DialogTitle>{pending.kind === "dropDatabase" ? tx("删除数据库", "Delete database") : tx("删除用户", "Delete user")}</DialogTitle><DialogDescription>{pending.kind === "dropDatabase" ? tx("将永久删除数据库 {name} 及其全部数据，建议先到「备份」中备份。", "Permanently deletes {name} and all its data; back it up first.", { name: pending.name }) + " " + t("databaseDelete.policies") : tx("将删除数据库用户 {name}。", "Deletes the database user {name}.", { name: pending.name })}</DialogDescription></DialogHeader>
               {pending.kind === "dropDatabase" && <label className="flex items-center gap-2 text-sm"><Checkbox checked={backupBeforeDrop} onChange={(event) => setBackupBeforeDrop(event.target.checked)} />{tx("删除前先备份（备份失败则不删除，可在备份中恢复）", "Back up before deleting (cancels on failure; restorable from backups)")}</label>}
               <div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setPending(null)} disabled={acting}>{t("common.cancel")}</Button><Button variant="destructive" onClick={() => void confirmPending()} disabled={acting}>{acting && <Loader2 className="h-4 w-4 animate-spin" />}{tx("删除", "Delete")}</Button></div>
             </>
