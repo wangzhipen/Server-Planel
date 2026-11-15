@@ -1,0 +1,1 @@
+import"./host-names.js";import"./react-vendor.js";import"../index.js";const r=t=>t.replace(/^host-/,"").slice(0,8);function p(t,o,s){if(!t)return"";if(!o)return r(t);const e=o.find(n=>n.id===t);return e?e.name||e.address||r(t):s("hostNames.deleted",{id:r(t)})}export{p as h};
