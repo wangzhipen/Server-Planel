@@ -151,6 +151,7 @@ func (w *Window) onMessage(message, source string) {
 		Dir       string         `json:"dir"`
 		Retry     string         `json:"retry"`
 		Ack       string         `json:"ack"`
+		Req       string         `json:"req"`
 		Forward   *Forward       `json:"forward"`
 		Multimon  bool           `json:"multimon"`
 		Drives    bool           `json:"drives"`
@@ -165,6 +166,12 @@ func (w *Window) onMessage(message, source string) {
 	if _, known := bridgeTiers[m.T]; !known {
 		logf("bridge: unknown message %q refused", m.T)
 		return
+	}
+	// A request the page waits on carries req: answering at once that it
+	// arrived lets the page say "no answer" when the native side is stuck,
+	// instead of waiting for ever (B4, B10 in acceptance, r390).
+	if m.Req != "" {
+		w.emit(map[string]any{"t": "ack", "req": m.Req})
 	}
 	a := w.app
 	switch m.T {

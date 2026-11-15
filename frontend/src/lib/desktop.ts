@@ -31,7 +31,8 @@ declare global {
       platform: string;
       session?: boolean;
       /** saveAck: the client acknowledges each download request at once. */
-      capabilities?: { clipboardFiles?: boolean; saveAck?: boolean };
+      /** ack: the client acknowledges every request that carries req (lib/desktop-request). */
+      capabilities?: { clipboardFiles?: boolean; saveAck?: boolean; ack?: boolean };
       /** Started with --debug-port: the shell exposes its actions as __SP_SHELL__ for the smoke test. */
       debug?: boolean;
       panel?: { id: string; name: string; url: string };

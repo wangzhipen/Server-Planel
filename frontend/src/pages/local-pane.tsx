@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type DragEvent } from "react";
 import { ArrowUp, File as FileIcon, Folder, FolderPlus, HardDrive, Loader2, RefreshCw, Upload, X } from "lucide-react";
+import { useDesktopRequest } from "@/lib/desktop-request";
 import { Button } from "@/components/ui/button";
 import { useNativeEvent } from "@/desktop/native";
 import { localize } from "@/i18n";
@@ -15,6 +16,7 @@ import { PlainButton } from "@/components/ui/plain-button";
  * the remote list to upload it, or a remote file here to download it.
  */
 export function LocalPane({ onUpload, onDownload, uploadDisabled }: { onUpload: (root: string, entry: LocalEntry) => void; onDownload: (drag: RemoteDrag, root: string, dir: string) => void; uploadDisabled?: string }) {
+  const request = useDesktopRequest();
   const [roots, setRoots] = useState<LocalRoot[]>([]);
   const [root, setRoot] = useState("");
   const [dir, setDir] = useState("");
@@ -102,7 +104,7 @@ export function LocalPane({ onUpload, onDownload, uploadDisabled }: { onUpload: 
         <span className="text-sm font-medium">{localize("本机", "This computer")}</span>
         <span className="flex-1" />
         <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={localize("刷新", "Refresh")} onClick={() => void load()} disabled={!root || loading}><RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} /></Button>
-        <Button size="icon" variant="ghost" className="h-7 w-7" title={localize("添加本机文件夹", "Add a local folder")} aria-label={localize("添加本机文件夹", "Add a local folder")} onClick={() => desktopPost({ t: "localRootAdd" })}><FolderPlus className="h-3.5 w-3.5" /></Button>
+        <Button size="icon" variant="ghost" className="h-7 w-7" title={localize("添加本机文件夹", "Add a local folder")} aria-label={localize("添加本机文件夹", "Add a local folder")} onClick={() => request({ t: "localRootAdd" })}><FolderPlus className="h-3.5 w-3.5" /></Button>
       </header>
       {roots.length > 0 && (
         <div className="flex flex-wrap gap-1 border-b px-2 py-1.5">
@@ -126,7 +128,7 @@ export function LocalPane({ onUpload, onDownload, uploadDisabled }: { onUpload: 
           <div className="grid h-full place-items-center p-6 text-center text-sm text-muted-foreground">
             <div className="space-y-3">
               <p>{localize("选一个本机文件夹，就能在这里和服务器之间拖拽互传。客户端只读写你选中的文件夹。", "Pick a folder on this computer to drag files between it and the server. The client only reads and writes the folders you pick.")}</p>
-              <Button size="sm" onClick={() => desktopPost({ t: "localRootAdd" })}><FolderPlus className="h-4 w-4" />{localize("选择文件夹", "Choose a folder")}</Button>
+              <Button size="sm" onClick={() => request({ t: "localRootAdd" })}><FolderPlus className="h-4 w-4" />{localize("选择文件夹", "Choose a folder")}</Button>
             </div>
           </div>
         ) : loading && !entries.length ? (

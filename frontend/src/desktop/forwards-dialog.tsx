@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Copy, Plus, Trash2 } from "lucide-react";
+import { useDesktopRequest } from "@/lib/desktop-request";
 import { v8Api } from "@/api/v8";
 import { useI18n } from "@/i18n";
 import { useV8Query } from "@/hooks/use-v8-query";
@@ -58,6 +59,7 @@ export function importForwards(text: string, hosts: HostOption[]) {
 
 export function ForwardsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const { tx } = useI18n();
+  const request = useDesktopRequest();
   const { forwards } = useNativeState();
   const hosts = useV8Query((signal) => v8Api.listHosts({ signal }), [open], { enabled: open, passSignal: true, dedupKey: "hosts-list" });
   const hostOptions = ((hosts.data?.hosts || []) as HostOption[]).filter((item) => item.enabled !== false);
@@ -70,7 +72,7 @@ export function ForwardsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
     if (!draft) return;
     const result = forwardFromDraft(draft, hostOptions);
     if (!result.forward) { setProblem(problems[result.problem || "host"]); return; }
-    desktopPost({ t: "forwardSave", forward: result.forward });
+    request({ t: "forwardSave", forward: result.forward });
     setDraft(null);
     setProblem("");
   };
@@ -112,7 +114,7 @@ export function ForwardsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
                 <Textarea value={importing} rows={5} onChange={(event) => setImporting(event.target.value)} placeholder={tx("粘贴导出的配置", "Paste exported settings")} className="w-full rounded-md border bg-background px-3 py-2 font-mono text-xs" />
                 <div className="flex justify-end gap-2">
                   <Button size="sm" variant="outline" onClick={() => setImporting(null)}>{tx("取消", "Cancel")}</Button>
-                  <Button size="sm" disabled={!importing.trim()} onClick={() => { const items = importForwards(importing, hostOptions); items.forEach((forward) => desktopPost({ t: "forwardSave", forward })); setNotice(items.length ? tx("已导入 {n} 个转发，默认关闭，确认后再逐个开启", "Imported {n} forwards, off until you turn them on", { n: items.length }) : tx("没有可导入的转发（主机需在这个面板上）", "Nothing to import (the hosts must be on this panel)")); setImporting(null); }}>{tx("导入", "Import")}</Button>
+                  <Button size="sm" disabled={!importing.trim()} onClick={() => { const items = importForwards(importing, hostOptions); items.forEach((forward) => request({ t: "forwardSave", forward })); setNotice(items.length ? tx("已导入 {n} 个转发，默认关闭，确认后再逐个开启", "Imported {n} forwards, off until you turn them on", { n: items.length }) : tx("没有可导入的转发（主机需在这个面板上）", "Nothing to import (the hosts must be on this panel)")); setImporting(null); }}>{tx("导入", "Import")}</Button>
                 </div>
               </div>
             )}
@@ -165,6 +167,7 @@ export function RdpOptionsPicker({ value, onChange }: { value: RdpOptions; onCha
 
 export function ForwardedRdpButton({ hostId, hostName, port, options }: { hostId: string; hostName: string; port: number; options: RdpOptions }) {
   const { tx } = useI18n();
+  const request = useDesktopRequest();
   const { forwards } = useNativeState();
   const [waiting, setWaiting] = useState(0);
   const id = rdpForwardID(hostId);
@@ -174,7 +177,7 @@ export function ForwardedRdpButton({ hostId, hostName, port, options }: { hostId
   useEffect(() => {
     if (!waiting) return;
     if (forward !== before.current && forward?.listening && forward.localPort > 0) {
-      desktopPost({ t: "mstsc", address: `127.0.0.1:${forward.localPort}`, ...options });
+      request({ t: "mstsc", address: `127.0.0.1:${forward.localPort}`, ...options });
       setWaiting(0);
       return;
     }
@@ -184,10 +187,10 @@ export function ForwardedRdpButton({ hostId, hostName, port, options }: { hostId
     }
     const timer = window.setTimeout(() => setWaiting(0), Math.max(0, waiting + 15000 - Date.now()));
     return () => window.clearTimeout(timer);
-  }, [waiting, forward, options]);
+  }, [waiting, forward, options, request]);
   const open = () => {
     before.current = forward;
-    desktopPost({ t: "forwardSave", forward: { id, hostId, hostName, name: `RDP · ${hostName}`, target: "", port, localPort: forward?.localPort || 0, enabled: true } });
+    request({ t: "forwardSave", forward: { id, hostId, hostName, name: `RDP · ${hostName}`, target: "", port, localPort: forward?.localPort || 0, enabled: true } }, () => setWaiting(0));
     setWaiting(Date.now());
   };
   return (

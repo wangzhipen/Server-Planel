@@ -1,5 +1,6 @@
 import "@/i18n/pages/client-version";
 import { DiagnosticsUploadButton, useDiagnosticsUpload } from "@/desktop/diagnostics-upload";
+import { useDesktopRequest } from "@/lib/desktop-request";
 import { ClientSyncRow } from "@/desktop/client-sync";
 import { useState } from "react";
 import { Plus } from "lucide-react";
@@ -179,6 +180,7 @@ export function helloProblem(result: string, tx: (zh: string, en: string) => str
 /** A file to hand to whoever helps with a problem. */
 function DiagnosticsRow() {
   const { tx } = useI18n();
+  const request = useDesktopRequest();
   const uploader = useDiagnosticsUpload();
   const [state, setState] = useState<"idle" | "busy" | "done" | "failed">("idle");
   useNativeEvent("diagnostics", (event) => setState(event.cancelled ? "idle" : event.ok ? "done" : "failed"));
@@ -191,7 +193,7 @@ function DiagnosticsRow() {
       <div className="flex gap-2">
       {state === "done"
         ? <Button size="sm" variant="outline" onClick={() => desktopPost({ t: "revealDiagnostics" })}>{tx("在文件夹中显示", "Show in folder")}</Button>
-        : <Button size="sm" variant="outline" disabled={state === "busy"} onClick={() => { setState("busy"); desktopPost({ t: "exportDiagnostics" }); }}>{tx("导出", "Export")}</Button>}
+        : <Button size="sm" variant="outline" disabled={state === "busy"} onClick={() => { setState("busy"); request({ t: "exportDiagnostics" }, () => setState("idle")); }}>{tx("导出", "Export")}</Button>}
       <DiagnosticsUploadButton upload={() => void uploader.upload()} busy={uploader.busy || state === "busy"} label={uploader.label} />
       </div>
     </Row>
@@ -212,6 +214,7 @@ export function updateText(update: { state: string; version?: string; downloadFa
 
 export function ClientSettingsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const { t, tx } = useI18n();
+  const request = useDesktopRequest();
   const { settings, update, forwards } = useNativeState();
   const [forwardsOpen, setForwardsOpen] = useState(false);
   const version = window.__SP_DESKTOP__?.version || "";
@@ -285,7 +288,7 @@ export function ClientSettingsDialog({ open, onOpenChange }: { open: boolean; on
               ? <Button size="sm" onClick={() => desktopPost({ t: "applyUpdate" })}>{tx("立即重启", "Restart now")}</Button>
               : update.state === "available" || update.state === "downloading" || (update.state === "failed" && update.downloadFailed)
               ? <Button size="sm" onClick={openUpdateDialog}>{tx("查看更新", "See the update")}</Button>
-              : <Button size="sm" variant="outline" disabled={update.state === "checking"} onClick={() => desktopPost({ t: "checkUpdate" })}>{tx("检查更新", "Check for updates")}</Button>}
+              : <Button size="sm" variant="outline" disabled={update.state === "checking"} onClick={() => request({ t: "checkUpdate" })}>{tx("检查更新", "Check for updates")}</Button>}
           </Row>
           <Row label={tx("更新通道", "Update channel")} hint={tx("测试版先拿到新功能，可能不够稳定", "Beta gets new features first and may be less stable")}>
             <div className="dt-segments" role="radiogroup" aria-label={tx("更新通道", "Update channel")}>
