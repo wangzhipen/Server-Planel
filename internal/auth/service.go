@@ -88,6 +88,10 @@ type Service struct {
 	// code seen once (by a phishing proxy, say) cannot be used again.
 	totpMu    sync.Mutex
 	totpSteps map[string]uint64
+	// verified is when each session (by token hash) last proved its owner:
+	// at sign-in or by Reauthenticate. Sensitive actions need it recent.
+	verifiedMu sync.Mutex
+	verified   map[string]verification
 	touchMu      sync.Mutex
 	touched      map[string]time.Time
 	// policyCache keeps the per-request flag computation off the settings

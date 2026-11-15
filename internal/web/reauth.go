@@ -1,0 +1,60 @@
+package web
+
+import (
+	"context"
+	"net/http"
+	"strings"
+
+	"github.com/dapenginfo/server-panel-v4/internal/apitoken"
+	v8server "github.com/dapenginfo/server-panel-v4/internal/server"
+)
+
+// reauthRequired lists the actions a browser session may only take within
+// auth.ReauthWindow of signing in or confirming its owner: new API and MCP
+// tokens, replacing the two-factor secret, member management, the security
+// policy, panel backups (they hold every secret) and deleting hosts.
+func reauthRequired(path, method string) bool {
+	if method == http.MethodGet || method == http.MethodHead || method == http.MethodOptions {
+		return false
+	}
+	switch {
+	case path == "/api/v8/account/api-tokens" && method == http.MethodPost,
+		path == "/api/v8/account/mfa/setup" && method == http.MethodPost,
+		path == "/api/v8/mcp/tokens" && method == http.MethodPost,
+		path == "/api/v8/settings/security" && method == http.MethodPut,
+		path == "/api/v8/settings/panel-backups/download" && method == http.MethodPost,
+		path == "/api/v8/users" || strings.HasPrefix(path, "/api/v8/users/"):
+		return true
+	}
+	if method == http.MethodDelete && strings.HasPrefix(path, "/api/v8/hosts/") {
+		rest := strings.Trim(strings.TrimPrefix(path, "/api/v8/hosts/"), "/")
+		return rest != "" && !strings.Contains(rest, "/")
+	}
+	return false
+}
+
+// withReauth adds the identity check to route authorization. Personal API
+// tokens are exempt: they cannot answer a prompt and are themselves a
+// credential the owner made. The assistant acting for a user is not: it
+// is told to have the user do the action on its page.
+func (s *Server) withReauth(authorize v8server.PermissionChecker) v8server.PermissionChecker {
+	return func(ctx context.Context, principal v8server.Principal, request *http.Request) error {
+		if err := authorize(ctx, principal, request); err != nil {
+			return err
+		}
+		if !reauthRequired(request.URL.Path, request.Method) {
+			return nil
+		}
+		if _, ai := aiCaller(request); ai {
+			return v8server.ErrReauthRequired
+		}
+		if strings.HasPrefix(strings.TrimSpace(strings.TrimPrefix(request.Header.Get("Authorization"), "Bearer ")), apitoken.Prefix) {
+			return nil
+		}
+		cookie, err := request.Cookie(sessionCookie)
+		if err != nil || s.services.Auth == nil || !s.services.Auth.RecentlyVerified(cookie.Value) {
+			return v8server.ErrReauthRequired
+		}
+		return nil
+	}
+}

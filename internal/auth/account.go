@@ -316,6 +316,7 @@ func (s *Service) issueSession(ctx context.Context, user User, policy Policy, cl
 	session := Session{Token: base64.RawURLEncoding.EncodeToString(raw), UserID: user.ID, ExpiresAt: s.now().Add(policy.SessionTTL(s.ttl))}
 	persisted := session
 	persisted.Token = tokenKey(session.Token)
+	s.markVerified(persisted.Token)
 	var err error
 	if accounts, accErr := s.accounts(); accErr == nil {
 		if len(userAgent) > 300 {

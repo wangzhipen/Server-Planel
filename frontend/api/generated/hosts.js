@@ -16,6 +16,14 @@
     var init = { credentials: "include", method: options.method || "GET", headers: options.headers || {}, signal: options.signal };
     if (options.body !== undefined) init.body = options.body;
     var response = await fetch((options.baseURL || "") + path, init);
+    // Sensitive actions answer REAUTH_REQUIRED when the session has not
+    // confirmed its owner lately. The app asks for the password (and code)
+    // through serverPanelReauth, then the request is sent once more.
+    if (response.status === 403 && !options.reauthRetried && typeof window !== "undefined" && typeof window.serverPanelReauth === "function") {
+      var refusal = null;
+      try { refusal = await response.clone().json(); } catch (_) {}
+      if (refusal && refusal.code === "REAUTH_REQUIRED" && await window.serverPanelReauth()) return request(path, Object.assign({}, options, { reauthRetried: true }));
+    }
     if (!response.ok) throw await requestError(response, "V8 request failed");
     if (response.status === 204) return null;
     return response.json();
@@ -463,6 +471,6 @@
     preflightBackup: preflightBackup, planBackup: planBackup, planBackupRestore: planBackupRestore, executeBackupRestore: executeBackupRestore, getBackupRestore: getBackupRestore, cancelBackupTask: cancelBackupTask, retryBackupTask: retryBackupTask, cancelBackupRestore: cancelBackupRestore, retryBackupRestore: retryBackupRestore, rollbackBackupRestore: rollbackBackupRestore, listBackupPolicies: listBackupPolicies, createBackupPolicy: createBackupPolicy, updateBackupPolicy: updateBackupPolicy, deleteBackupPolicy: deleteBackupPolicy,
     enableBackupPolicy: enableBackupPolicy, disableBackupPolicy: disableBackupPolicy, listBackupStorage: listBackupStorage,
     listVMLabImages: listVMLabImages, downloadVMLabImage: downloadVMLabImage, getVMLabCapacity: getVMLabCapacity, listVMLabNetworks: listVMLabNetworks, createVMLabNetwork: createVMLabNetwork, listVMLabInstances: listVMLabInstances, createVMLabInstance: createVMLabInstance, startVMLabInstance: startVMLabInstance, stopVMLabInstance: stopVMLabInstance, restartVMLabInstance: restartVMLabInstance, reconcileVMLabInstance: reconcileVMLabInstance, deleteVMLabInstance: deleteVMLabInstance, manageVMLabWorkspaceHost: manageVMLabWorkspaceHost, setVMLabLabel: setVMLabLabel,
-    contractHash: "daea267db4296a19dc6b47ec92de027b61563f749da3f75fa45946ea86b76c6d"
+    contractHash: "957e032879074431cfee12dee9f5338da794e8ea80a02e192f154f51b1394603"
   });
 })(globalThis);

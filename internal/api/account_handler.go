@@ -40,6 +40,7 @@ func RegisterAccountRoutes(group *gin.RouterGroup, h *AccountHandler) {
 	group.POST(generated.GinPath("account.mfa.setup"), h.MFASetup)
 	group.POST(generated.GinPath("account.mfa.enable"), h.MFAEnable)
 	group.POST(generated.GinPath("account.mfa.disable"), h.MFADisable)
+	group.POST(generated.GinPath("account.reauth"), h.Reauth)
 	group.GET(generated.GinPath("account.sessions"), h.OwnSessions)
 	group.DELETE(generated.GinPath("account.sessions.revoke"), h.RevokeOwnSessions)
 	group.DELETE(generated.GinPath("account.session.revoke"), h.RevokeOwnSession)
@@ -207,6 +208,42 @@ func (h *AccountHandler) MFAEnable(c *gin.Context) {
 	}
 	h.record(c, p, "account.mfa.enable", p.ID, "success", "two-factor authentication enabled")
 	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+// Reauth confirms the session owner before a sensitive action (the gateway
+// answers those with REAUTH_REQUIRED). A wrong answer is 400, never 401,
+// so the page does not leave for the sign-in page; after five the session
+// ends and the answer is 401.
+func (h *AccountHandler) Reauth(c *gin.Context) {
+	p, ok := h.principal(c)
+	if !ok {
+		return
+	}
+	var input generated.V8AccountReauth
+	if err := c.ShouldBindJSON(&input); err != nil || input.Password == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "password required"})
+		return
+	}
+	token := h.token(c)
+	if token == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "identity checks are for browser sessions"})
+		return
+	}
+	err := h.auth.Reauthenticate(c.Request.Context(), p.ID, token, input.Password, input.Code)
+	switch {
+	case err == nil:
+		h.record(c, p, "account.reauth", p.ID, "success", "identity confirmed")
+		c.JSON(http.StatusOK, gin.H{"success": true})
+	case errors.Is(err, auth.ErrReauthLimit):
+		h.record(c, p, "account.reauth", p.ID, "failed", "too many failed identity checks; session ended")
+		c.JSON(http.StatusUnauthorized, gin.H{"success": false, "message": err.Error()})
+	case errors.Is(err, auth.ErrUnauthorized):
+		h.record(c, p, "account.reauth", p.ID, "failed", "wrong password")
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "current password is incorrect"})
+	default:
+		h.record(c, p, "account.reauth", p.ID, "failed", "identity check failed")
+		writeAccountError(c, err)
+	}
 }
 
 func (h *AccountHandler) MFADisable(c *gin.Context) {

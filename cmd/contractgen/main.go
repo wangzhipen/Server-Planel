@@ -121,6 +121,14 @@ func generatedClient(hash string) string {
     var init = { credentials: "include", method: options.method || "GET", headers: options.headers || {}, signal: options.signal };
     if (options.body !== undefined) init.body = options.body;
     var response = await fetch((options.baseURL || "") + path, init);
+    // Sensitive actions answer REAUTH_REQUIRED when the session has not
+    // confirmed its owner lately. The app asks for the password (and code)
+    // through serverPanelReauth, then the request is sent once more.
+    if (response.status === 403 && !options.reauthRetried && typeof window !== "undefined" && typeof window.serverPanelReauth === "function") {
+      var refusal = null;
+      try { refusal = await response.clone().json(); } catch (_) {}
+      if (refusal && refusal.code === "REAUTH_REQUIRED" && await window.serverPanelReauth()) return request(path, Object.assign({}, options, { reauthRetried: true }));
+    }
     if (!response.ok) throw await requestError(response, "V8 request failed");
     if (response.status === 204) return null;
     return response.json();

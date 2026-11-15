@@ -41,6 +41,9 @@ var (
 	ErrAuthenticationRequired = errors.New("authentication required")
 	ErrPermissionDenied       = errors.New("permission denied")
 	ErrContractMismatch       = errors.New("API contract mismatch")
+	// ErrReauthRequired refuses a sensitive action until the session
+	// confirms its owner again; the answer carries code REAUTH_REQUIRED.
+	ErrReauthRequired = errors.New("请先确认身份")
 )
 
 // Principal is the small identity interface exposed to V8 handlers and
@@ -360,6 +363,10 @@ func PermissionMiddleware(authorize PermissionChecker) gin.HandlerFunc {
 				return
 			}
 			if err := authorize(c.Request.Context(), principal, c.Request); err != nil {
+				if errors.Is(err, ErrReauthRequired) {
+					c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"success": false, "code": "REAUTH_REQUIRED", "message": ErrReauthRequired.Error()})
+					return
+				}
 				c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"success": false, "message": ErrPermissionDenied.Error()})
 				return
 			}

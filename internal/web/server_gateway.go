@@ -188,7 +188,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	gateway := v8server.NewGateway(v8server.Config{
 		Public:              s.mux,
 		Authenticate:        authenticate,
-		Authorize:           authorize,
+		Authorize:           s.withReauth(authorize),
 		Audit:               auditRequest,
 		APIContractHash:     contract.Hash(),
 		APIVersion:          "v8",

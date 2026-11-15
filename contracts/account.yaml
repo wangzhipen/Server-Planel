@@ -36,6 +36,12 @@ routes:
     request: V8MFADisable
     response: V8Result
     permission: authenticated
+  - name: account.reauth
+    method: POST
+    path: /api/v8/account/reauth
+    request: V8AccountReauth
+    response: V8Result
+    permission: authenticated
   - name: account.sessions
     method: GET
     path: /api/v8/account/sessions
@@ -221,6 +227,10 @@ schema:
       baseVersion: integer
       device: string
       data: object
+  V8AccountReauth:
+    fields:
+      password: string
+      code: string?
   V8MFADisable:
     fields:
       password: string
