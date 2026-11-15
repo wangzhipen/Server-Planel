@@ -1,6 +1,7 @@
 // Importing hosts, deleting one, Agent enrollment and pausing management.
 import { hostDisplayName } from "@/lib/host-name";
 import { HostImportDialog } from "@/components/host-import-dialog";
+import { HostDeleteDialog } from "@/pages/hosts/host-delete-dialog";
 import { Copy, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -15,33 +16,7 @@ export function HostsDialogs({ fm }: { fm: HostsController }) {
   return (
     <>
       <HostImportDialog open={importOpen} onOpenChange={setImportOpen} existing={(hosts.data?.hosts || []).map((host) => ({ address: String(host.address || ""), sshPort: host.sshPort || 22 }))} onImported={() => refreshHosts()} />
-      <Dialog
-        open={Boolean(pendingDelete)}
-        onOpenChange={(open) => !open && setPendingDelete(null)}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{t("core.confirmAction")}</DialogTitle>
-            <DialogDescription>{t("core.confirmRemove")}</DialogDescription>
-          </DialogHeader>
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setPendingDelete(null)}>
-              {t("common.cancel")}
-            </Button>
-            <Button
-              variant="destructive"
-              disabled={hostActionBusy === "delete"}
-              onClick={() => {
-                if (!pendingDelete) return;
-                void deleteHost(pendingDelete).finally(() => setPendingDelete(null));
-              }}
-            >
-              {hostActionBusy === "delete" && <Loader2 className="h-4 w-4 animate-spin" />}
-              {t("core.delete")}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <HostDeleteDialog hostId={pendingDelete} hostName={hostDisplayName(pendingDelete || "", hosts.data?.hosts, t)} busy={hostActionBusy === "delete"} onCancel={() => setPendingDelete(null)} onDelete={deleteHost} />
       <Dialog
         open={Boolean(pendingAgentEnrollmentHostId)}
         onOpenChange={(open) => {

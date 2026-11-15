@@ -237,8 +237,8 @@ export function useHostsState(props: HostsPageProps) {
       setHostActionBusy(null);
     }
   }
-  async function deleteHost(hostId: string) {
-    if (hostActionBusy) return;
+  async function deleteHost(hostId: string): Promise<boolean> {
+    if (hostActionBusy) return false;
     setHostActionBusy("delete");
     try {
       requireSuccess(
@@ -248,8 +248,10 @@ export function useHostsState(props: HostsPageProps) {
       toast(t("core.hostDeleted"));
       if (selectedHostId === hostId) setSelectedHostId("");
       refreshHosts();
+      return true;
     } catch (error) {
       toast(t("core.operationFailed"), errorMessage(error, t));
+      return false;
     } finally {
       mutationLock.current = false;
       setHostActionBusy(null);
