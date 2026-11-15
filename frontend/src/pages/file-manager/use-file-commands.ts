@@ -3,6 +3,8 @@
 import { fileNameError, runFileBatch } from "@/lib/file-experience";
 import { Archive, File, FileSymlink, Folder, FolderSymlink, Image } from "lucide-react";
 import "@/i18n/pages/file-link";
+import "@/i18n/pages/file-toasts";
+import { freeName } from "@/pages/file-manager/free-name";
 import { localize } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { formatBytes } from "@/lib/formatters";
@@ -80,7 +82,7 @@ export function useFileCommands(ctx: ReturnType<typeof useFileManagerState> & Re
   }
   function beginExtract(entry: Entry) {
     setArchiveError("");
-    setArchiveDraft({ mode: "extract", item: entry, name: String(entry.name || "archive").replace(/\.(zip|tar\.gz|tgz|tar)$/i, "") });
+    setArchiveDraft({ mode: "extract", item: entry, name: freeName(String(entry.name || "archive").replace(/\.(zip|tar\.gz|tgz|tar)$/i, ""), entries.map((item) => String(item.name || ""))) });
   }
   async function runArchive() {
     if (!archiveDraft || !path) return;
@@ -149,7 +151,7 @@ export function useFileCommands(ctx: ReturnType<typeof useFileManagerState> & Re
     const request = (value: Frame, timeout?: number) => requestFile(value, timeout, operation);
     try {
       await request(creation === "directory" ? { action: "mkdir", path: `${path.replace(/[\\/]$/, "")}/${newName}` } : { action: "write", path: `${path.replace(/[\\/]$/, "")}/${newName}`, data: base64(new ArrayBuffer(0)) });
-      setCreation(null); setNewName(""); void loadPath(path); toast(localize("创建已返回确认结果", "Created and confirmed"));
+      setCreation(null); setNewName(""); void loadPath(path); toast(t(creation === "directory" ? "fileToasts.createdFolder" : "fileToasts.createdFile", { name: newName }));
     } catch (value) { setNameError(value instanceof Error ? value.message : localize("创建失败，输入已保留", "Create failed; your input is kept")); recordError(value); }
     finally { finishOperation(operation); }
   }

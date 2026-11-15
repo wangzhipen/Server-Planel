@@ -7,6 +7,7 @@ import { keepVersion, moveToTrash } from "@/pages/file-tools";
 import { type Entry, type FileEditor, type Frame, base64, object } from "@/pages/file-manager/shared";
 import { base64Bytes, decodeText, dropPartialFirstLine, type Decoded } from "@/lib/file-encoding";
 import "@/i18n/pages/file-editor";
+import "@/i18n/pages/file-toasts";
 import "@/i18n/pages/desktop-grants";
 import type { useFileManagerState } from "@/pages/file-manager/use-file-manager-state";
 import type { useFileSession } from "@/pages/file-manager/use-file-session";
@@ -128,7 +129,7 @@ export function useFileActions(ctx: ReturnType<typeof useFileManagerState> & Ret
       setPendingRename(null);
       setRenameName("");
       loadPath(path);
-      toast(t("core.operationSuccess"));
+      toast(moveMode ? t("fileToasts.moved", { path: target }) : t("fileToasts.renamed", { name: renameName }));
     } catch (value) {
       setNameError(value instanceof Error ? value.message : localize("操作失败，输入已保留", "The operation failed; your input is kept")); recordError(value);
     } finally {
