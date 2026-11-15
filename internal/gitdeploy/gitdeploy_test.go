@@ -170,7 +170,8 @@ func TestVerify(t *testing.T) {
 		{map[string]string{"X-Gitlab-Token": "nope"}, "", false},
 		{map[string]string{"X-Gitee-Token": secret}, "", true},
 		{map[string]string{"X-Gitee-Token": base64.StdEncoding.EncodeToString(gitee.Sum(nil)), "X-Gitee-Timestamp": stamp}, "", true},
-		{nil, secret, true},
+		// A token in the URL would be written to access logs.
+		{nil, secret, false},
 		{nil, "", false},
 	}
 	for index, item := range cases {

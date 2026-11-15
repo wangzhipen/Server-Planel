@@ -882,9 +882,10 @@ func (s *Service) Webhook(ctx context.Context, appID string, header func(string)
 
 func equal(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
 
-// verify accepts a GitHub or Gitea signature (HMAC-SHA256 of the body), a
-// GitLab or Gitee token header, or a token in the query.
-func verify(secret string, header func(string) string, query func(string) string, body []byte) bool {
+// verify accepts a GitHub or Gitea signature (HMAC-SHA256 of the body) or a
+// GitLab or Gitee token header. A token in the query is refused: URLs are
+// written to proxy and access logs, so the secret would leak there.
+func verify(secret string, header func(string) string, _ func(string) string, body []byte) bool {
 	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write(body)
 	sum := hex.EncodeToString(mac.Sum(nil))
@@ -906,9 +907,6 @@ func verify(secret string, header func(string) string, query func(string) string
 		if token := header(name); token != "" {
 			return equal(token, secret)
 		}
-	}
-	if token := query("token"); token != "" {
-		return equal(token, secret)
 	}
 	return false
 }
