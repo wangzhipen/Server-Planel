@@ -1,3 +1,4 @@
+import { hostDisplayName } from "@/lib/host-name";
 import { useState } from "react";
 import { FlaskConical, History, Loader2, ShieldCheck } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -54,8 +55,7 @@ export function BackupProtectionCard({ hosts, refresh }: { hosts: HostOption[]; 
   const stateLabel: Record<string, string> = { ok: tx("在恢复点目标内", "Within target"), pending: tx("等待首次备份", "Waiting for the first run"), unscheduled: tx("手动 / 已停用", "Manual / disabled"), overdue: tx("已超期", "Overdue"), never: tx("从未成功", "Never succeeded") };
   const hostName = (id?: string) => {
     if (!id) return tx("面板服务器", "Panel server");
-    const host = hosts.find((item) => item.id === id);
-    return host?.name || host?.address || id;
+    return hostDisplayName(id, hosts.length ? hosts : undefined, t);
   };
   const drill = async (item: Protection) => {
     setRunning(item.policyId);

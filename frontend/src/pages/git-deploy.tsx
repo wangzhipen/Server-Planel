@@ -1,3 +1,4 @@
+import { hostDisplayName } from "@/lib/host-name";
 import { useEffect, useRef, useState } from "react";
 import { GitBranch, History, KeyRound, Loader2, Pencil, Play, Plus, RotateCcw, Save, Trash2, Undo2, Webhook } from "lucide-react";
 import { v8Api, type V8Host } from "@/api/v8";
@@ -84,7 +85,7 @@ export function GitDeploySection({ hosts }: { hosts: V8Host[] }) {
   const [secret, setSecret] = useState<{ app: DeployApp; secret: string } | null>(null);
   const [runsFor, setRunsFor] = useState<DeployApp | null>(null);
   const [envFor, setEnvFor] = useState<DeployApp | null>(null);
-  const hostName = (id: string) => hosts.find((host) => host.id === id)?.name || id;
+  const hostName = (id: string) => hostDisplayName(id, hosts.length ? hosts : undefined, t);
   const message = serverText;
   const anyRunning = (apps.data ?? []).some((app) => app.lastRun?.status === "running");
   useEffect(() => {

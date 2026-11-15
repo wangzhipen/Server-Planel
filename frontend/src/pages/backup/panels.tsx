@@ -1,4 +1,5 @@
 // The backup center's panels: overview, artifacts, policies, reliability and restore.
+import { hostDisplayName } from "@/lib/host-name";
 import { ArchiveRestore, CheckCircle2, Clock3, DatabaseBackup, FileArchive, Loader2, Power, ShieldCheck, Trash2, TriangleAlert } from "lucide-react";
 import type { V8BackupArtifact, V8BackupJob, V8BackupOverview, V8BackupPolicy, V8BackupRestoreJob } from "@/api/v8";
 import { Badge } from "@/components/ui/badge";
@@ -48,7 +49,8 @@ export function Overview({ tx, overview, artifacts, onNavigate }: { tx: Tx; over
 }
 
 export function Artifacts({ loading, failed, tx, refresh, reload, items, selected, setSelected, acting, verify, download, remove, onNavigate, setRestoreTarget, hosts }: { loading: boolean; failed: boolean; tx: Tx; refresh: number; reload: () => void; items: V8BackupArtifact[]; selected?: V8BackupArtifact; setSelected: (item?: V8BackupArtifact) => void; acting: boolean; verify: (item: V8BackupArtifact) => Promise<void>; download: (item: V8BackupArtifact) => Promise<void>; remove: (item: V8BackupArtifact) => Promise<void>; onNavigate: (path: string) => void; setRestoreTarget: (value: string) => void; hosts: HostOption[] }) {
-  const hostName = (id: string) => { const host = hosts.find((item) => item.id === id); return host ? host.name || host.address || id : id; };
+  const { t } = useI18n();
+  const hostName = (id: string) => hostDisplayName(id, hosts.length ? hosts : undefined, t);
   const metadata = (selected?.metadata || {}) as Record<string, unknown>;
   return <>
     <Card><CardHeader><CardTitle className="flex items-center gap-2"><FileArchive className="h-4 w-4 text-primary" />{tx("归档清单", "Archives")}</CardTitle><CardDescription>{tx("点「恢复」即可还原；未校验的归档会在恢复或下载前自动校验。", "Click Restore; unverified archives are verified automatically before a restore or download.")}</CardDescription></CardHeader><CardContent><ul className="divide-y rounded-xl border">{items.map((item) => <li key={item.id} className={`flex flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2.5 ${selected?.id === item.id ? "bg-muted/50" : ""}`}>

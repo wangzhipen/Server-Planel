@@ -1,3 +1,4 @@
+import { hostDisplayName } from "@/lib/host-name";
 import { useState } from "react";
 import { Copy, Globe, Loader2, Plus, ShieldCheck, Trash2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -137,7 +138,7 @@ export function CopyCertDialog({ cert, open, onOpenChange, onDone }: { cert: Sit
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState<{ hostId: string; domain: string; error?: string }[] | null>(null);
   const hostList = hosts.data?.hosts ?? [];
-  const hostName = (id: string) => hostList.find((host) => host.id === id)?.name || id;
+  const hostName = (id: string) => hostDisplayName(id, hosts.data?.hosts, t);
   const setRow = (index: number, patch: Partial<{ hostId: string; domain: string }>) => setRows((current) => current.map((row, i) => (i === index ? { ...row, ...patch } : row)));
   const send = async () => {
     setBusy(true);
@@ -187,7 +188,7 @@ export function CertOverviewDialog({ open, onOpenChange }: { open: boolean; onOp
   const accounts = useDnsAccounts(open);
   const [copying, setCopying] = useState<SiteCert | null>(null);
   const [dnsOpen, setDnsOpen] = useState(false);
-  const hostName = (id: string) => hosts.data?.hosts.find((host) => host.id === id)?.name || id;
+  const hostName = (id: string) => hostDisplayName(id, hosts.data?.hosts, t);
   const accountName = (id?: string) => accounts.data?.find((account) => account.id === id)?.name || id;
   const list = certs.data ?? [];
   const soon = list.filter((cert) => (daysLeft(cert.notAfter) ?? 999) <= 14).length;

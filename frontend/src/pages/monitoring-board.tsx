@@ -1,3 +1,4 @@
+import { hostDisplayName } from "@/lib/host-name";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, CircleHelp, Columns3, Download, RefreshCw, RotateCcw, Star, X } from "lucide-react";
 import { v8Api, type V8MonitoringCompare, type V8MonitoringPanel, type V8MonitoringPanelBaselines, type V8MonitoringPanelData, type V8MonitoringLongTerm, type V8MonitoringPanelSection, type V8MonitoringTop } from "@/api/v8";
@@ -286,7 +287,7 @@ function ComparePanel({ panels, hostId, window, onZoom, onReset, onClose }: { pa
     [panelId, chosen.join(","), window.from, window.to, window.nonce],
     { enabled: Boolean(panelId && chosen.length), passSignal: true },
   );
-  const nameOf = (id: string) => list.find((host) => host.id === id)?.name || id;
+  const nameOf = (id: string) => hostDisplayName(id, list.length ? list : undefined, t);
   const series = (result.data?.series || []).map((item) => {
     const own = panel && panel.stack ? "" : item.nameZh || item.name;
     const multi = (result.data?.series || []).filter((other) => other.hostId === item.hostId).length > 1;

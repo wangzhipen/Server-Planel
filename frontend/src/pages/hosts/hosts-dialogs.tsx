@@ -1,4 +1,5 @@
 // Importing hosts, deleting one, Agent enrollment and pausing management.
+import { hostDisplayName } from "@/lib/host-name";
 import { HostImportDialog } from "@/components/host-import-dialog";
 import { Copy, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -63,7 +64,7 @@ export function HostsDialogs({ fm }: { fm: HostsController }) {
                     minutes: Math.ceil(agentEnrollment.expiresInSeconds / 60),
                   })
                 : t("hosts.agentEnrollmentConfirm", {
-                    name: hosts.data?.hosts.find((host) => host.id === pendingAgentEnrollmentHostId)?.name || pendingAgentEnrollmentHostId || "",
+                    name: hostDisplayName(pendingAgentEnrollmentHostId, hosts.data?.hosts, t),
                   })}
             </DialogDescription>
           </DialogHeader>

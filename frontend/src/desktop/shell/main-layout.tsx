@@ -1,4 +1,5 @@
 // The Windows client's main layout: rail, tabs, split view and pages.
+import { hostDisplayName } from "@/lib/host-name";
 import { CONNECTION_BACK_EVENT } from "@/lib/network";
 import { clearOfflineAnswers, offlineDataSince, subscribeOfflineAnswers } from "@/lib/offline-data";
 import { invalidateAsyncCache } from "@/hooks/use-async";
@@ -158,7 +159,7 @@ export function MainLayout({
   const activeTab = tabs.find((tab) => tab.path === activePath);
   const { hosts: hostsQuery, username, role } = useShellSession(activeTab?.title || title, onNavigate);
   const hosts = useMemo(() => hostsQuery.data?.hosts || [], [hostsQuery.data]);
-  const hostLabel = useCallback((id?: string) => { const host = hosts.find((item) => item.id === id); return host?.name || host?.address || id || ""; }, [hosts]);
+  const hostLabel = useCallback((id?: string) => hostDisplayName(id, hostsQuery.data?.hosts, t), [hostsQuery.data, t]);
   const fleet = useV8Query((signal) => v8Api.getMonitoringOverview({ signal }), [], { passSignal: true, dedupKey: "dashboard-monitoring-overview", cacheTtlMs: 15_000 });
   const reloadFleet = useRef(fleet.reload);
   reloadFleet.current = fleet.reload;
@@ -198,8 +199,7 @@ export function MainLayout({
     const changes = hostChanges(hostStreaks.current, hostStatuses);
     if (inQuietHours(loadPreferences())) return;
     for (const change of changes.slice(0, 3)) {
-      const host = hosts.find((item) => item.id === change.id);
-      const name = host?.name || host?.address || change.id;
+      const name = hostDisplayName(change.id, hostsQuery.data?.hosts, t);
       desktopPost({
         t: "notify",
         title: change.online ? tx("{name} 已恢复在线", "{name} is back online", { name }) : tx("{name} 已离线", "{name} went offline", { name }),

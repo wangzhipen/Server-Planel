@@ -1,4 +1,5 @@
 // Monitoring: one host's live view and board, or every host at once.
+import { hostDisplayName } from "@/lib/host-name";
 import { DataTable } from "@/components/data-table";
 import { useState } from "react";
 import { RefreshCw } from "lucide-react";
@@ -49,7 +50,7 @@ export function MonitoringPage({
   const prometheus = record(monitoringStatus.data?.prometheus);
   const prometheusState = String(prometheus.state || "NOT_CONFIGURED").toUpperCase();
   const prometheusVariant = prometheusState === "RUNNING" ? "success" : prometheusState === "DEGRADED" || prometheusState === "ERROR" ? "danger" : "warning";
-  const hostName = hosts.data?.hosts.find((host) => host.id === hostId)?.name || hostId || tx("未选择", "None");
+  const hostName = hostId ? hostDisplayName(hostId, hosts.data?.hosts, t) : tx("未选择", "None");
   const historyBadge = <Badge variant={monitoringStatus.error ? "danger" : prometheusVariant}>{monitoringStatus.loading ? tx("检查中", "Checking") : monitoringStatus.error ? tx("不可用", "Unavailable") : prometheusState === "NOT_CONFIGURED" ? tx("内置", "Built-in") : `Prometheus ${prometheusState}`}</Badge>;
   return (
     <div className="space-y-6">

@@ -1,5 +1,6 @@
 // The assistant's state: providers and models, scope, memory, the open
 // conversation, the composer and the panels.
+import { hostDisplayName } from "@/lib/host-name";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { providerID, providerModel, selectAIProvider, v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
@@ -138,8 +139,7 @@ export function useAIState(props: AIAssistantPageProps) {
   const hostList = hosts.data?.hosts || [];
   const hostName = useCallback((id?: string) => {
     if (!id) return "";
-    const host = hostList.find((item) => item.id === id);
-    return host?.name || host?.address || id;
+    return hostDisplayName(id, hostList.length ? hostList : undefined, t);
   }, [hostList]);
   // What the user is looking at, sent with a question from the floating
   // window (the assistant page itself has no page to describe).

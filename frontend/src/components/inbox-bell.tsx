@@ -1,3 +1,4 @@
+import { hostDisplayName } from "@/lib/host-name";
 import { notificationStorageKey } from "@/lib/notification-storage";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Bell, BellRing, CheckCheck, ChevronRight, Inbox, Loader2 } from "lucide-react";
@@ -80,7 +81,7 @@ export function InboxBell({ onNavigate }: { onNavigate: (path: string) => void }
   const waitingApprovals = approvals.data || 0;
   const waiting = useV8Query<WaitingAction[]>((signal) => loadWaiting(signal).catch(() => []), [], { passSignal: true, refresh: tick, dedupKey: "inbox-ai-waiting", retry: 0, enabled: settled || open });
   const hosts = useV8Query((signal) => v8Api.listHosts({ signal }), [], { passSignal: true, dedupKey: "hosts-list", enabled: Boolean(waiting.data?.length) });
-  const hostName = (id?: string) => (id && (hosts.data?.hosts || []).find((host) => host.id === id)?.name) || id || "";
+  const hostName = (id?: string) => hostDisplayName(id, hosts.data?.hosts, t);
   const waitingItems = waiting.data || [];
   const unacked = alerts.data || [];
   const unread = useMemo(() => {

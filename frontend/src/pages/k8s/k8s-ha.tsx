@@ -1,3 +1,4 @@
+import { hostDisplayName } from "@/lib/host-name";
 import { useState } from "react";
 
 import { v8Api } from "@/api/v8";
@@ -122,7 +123,7 @@ export function ClusterHA({ cluster }: { cluster: K8sCluster }) {
     if (ok) await start("ha/schedule", { cron: value, retention: keep }, localize("已开始修改快照计划", "Schedule change started"));
   };
 
-  const hostName = (id: string) => hosts.find((host) => host.id === id)?.name || id.slice(0, 8);
+  const hostName = (id: string) => hostDisplayName(id, hosts.length ? hosts : undefined, t);
   const select = (value: string, onChange: (value: string) => void, label: string) => (
     <Select className={`w-auto ${input}`} value={value} onChange={(event) => onChange(event.target.value)} aria-label={label}>
       <option value="">{label}</option>

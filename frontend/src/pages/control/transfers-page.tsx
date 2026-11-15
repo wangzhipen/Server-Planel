@@ -1,4 +1,5 @@
 // File transfers between hosts: the list, starting one and its details.
+import { hostDisplayName } from "@/lib/host-name";
 import { PageBarActions } from "@/components/page-bar-actions";
 import { useMemo, useState, type FormEvent } from "react";
 import { ArrowLeftRight, Loader2, RefreshCw } from "lucide-react";
@@ -32,7 +33,7 @@ export function ProductTransfersPage({ compact = false }: { compact?: boolean } 
     [],
     { passSignal: true, dedupKey: "hosts-list" },
   );
-  const hostLabel = (id: string) => hosts.data?.hosts.find((host) => host.id === id)?.name || id;
+  const hostLabel = (id: string) => hostDisplayName(id, hosts.data?.hosts, t);
   const transfers = useV8Query(
     (signal) =>
       v8Api

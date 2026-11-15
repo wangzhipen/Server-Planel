@@ -1,6 +1,7 @@
 // The backup center's move-to-a-new-host wizard: the newest backup of every
 // resource on the old host, checked against the new host and restored there
 // one after another through the usual restore (internal/backupcenter/migrate.go).
+import { hostDisplayName } from "@/lib/host-name";
 import "@/i18n/pages/backup-migrate";
 import { useState } from "react";
 import { CheckCircle2, CircleAlert, Loader2, Server, XCircle } from "lucide-react";
@@ -69,7 +70,7 @@ function HostMoveDialog({ hosts, onClose }: { hosts: HostOption[]; onClose: () =
   const [running, setRunning] = useState(false);
   const [runs, setRuns] = useState<Record<string, RunState>>({});
   const [finished, setFinished] = useState(false);
-  const name = (id: string) => { const host = hosts.find((item) => item.id === id); return host?.name || host?.address || id; };
+  const name = (id: string) => hostDisplayName(id, hosts.length ? hosts : undefined, t);
 
   const check = async () => {
     setChecking(true);

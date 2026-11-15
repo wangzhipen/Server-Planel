@@ -1,3 +1,4 @@
+import { hostDisplayName } from "@/lib/host-name";
 import { ErrorNotice } from "@/components/error-notice";
 import { PageBarActions } from "@/components/page-bar-actions";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -116,7 +117,7 @@ export function SecurityCenterPage() {
   const [openHost, setOpenHost] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
   const hostNames = useHostNames();
-  const hostLabel = (id: string) => id === "" || id === "panel" ? tx("面板", "Panel") : hostNames.get(id) || id;
+  const hostLabel = (id: string) => id === "" || id === "panel" ? tx("面板", "Panel") : hostNames.get(id) || hostDisplayName(id, hostNames.size ? [] : undefined, t);
   // Checks and fixes keep running in the background; keep the score live.
   const [liveTick, setLiveTick] = useState(0);
   useEffect(() => {

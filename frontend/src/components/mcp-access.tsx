@@ -1,3 +1,4 @@
+import { hostDisplayName } from "@/lib/host-name";
 import { useEffect, useState } from "react";
 import { Check, ChevronDown, Copy, History, KeyRound, Loader2, Plug, Plus, RefreshCw, Save, ShieldCheck, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -232,10 +233,10 @@ export function MCPApprovals() {
 
 /** Recent MCP tool calls (all tokens, or one). */
 export function MCPCalls({ tokenId, tokenName, onClear }: { tokenId?: string; tokenName?: string; onClear: () => void }) {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const calls = useV8Query(`mcp-calls:${tokenId || ""}`, () => v8Api.call<{ calls: Call[]; stats?: CallStats }>("GET", `/api/v8/mcp/calls${tokenId ? `?tokenId=${encodeURIComponent(tokenId)}` : ""}`), [tokenId], { retry: 0 });
   const hosts = useV8Query("mcp-hosts", () => v8Api.call<{ hosts: HostRow[] }>("GET", "/api/v8/hosts"), [], { retry: 0 });
-  const hostName = (id: string) => (hosts.data?.hosts || []).find((host) => host.id === id)?.name || id;
+  const hostName = (id: string) => hostDisplayName(id, hosts.data?.hosts, t);
   const rows = calls.data?.calls || [];
   return (
     <div className="space-y-2">

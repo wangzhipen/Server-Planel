@@ -1,3 +1,4 @@
+import { hostDisplayName } from "@/lib/host-name";
 import { useEffect, useState } from "react";
 import { Loader2, Save, Send } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -93,7 +94,7 @@ function KindPolicy({ kind, postures, onChanged }: { kind: PolicyKind; postures:
     const runnable: string[] = [];
     try {
       for (const hostId of hostIds) {
-        const name = postures.find((item) => item.hostId === hostId)?.name || hostId;
+        const name = hostDisplayName(hostId, postures.length ? postures.map((item) => ({ id: item.hostId, name: item.name })) : undefined, t);
         try {
           const preview = record(await v8Api.previewSecurityPolicy(kind, { query: `?hostId=${encodeURIComponent(hostId)}&version=${version}` }));
           const blockers = (preview.blockers || []) as string[];

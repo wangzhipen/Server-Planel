@@ -1,4 +1,5 @@
 // Scheduled assistant tasks.
+import { hostDisplayName } from "@/lib/host-name";
 import { useEffect, useState } from "react";
 import { Loader2, Play, Plus, Save, Trash2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -47,7 +48,7 @@ export function TasksTab() {
   const weekdays = [tx("周日", "Sun"), tx("周一", "Mon"), tx("周二", "Tue"), tx("周三", "Wed"), tx("周四", "Thu"), tx("周五", "Fri"), tx("周六", "Sat")];
   const pad = (value: number) => String(value).padStart(2, "0");
   const when = (task: ScheduledTask) => task.every === "hours" ? tx("每 {n} 小时", "Every {n} h", { n: task.everyHours || 6 }) : task.every === "weekly" ? tx("每{day} {time}", "{day} {time}", { day: weekdays[task.weekday] || "", time: `${pad(task.hour)}:${pad(task.minute)}` }) : tx("每天 {time}", "Daily {time}", { time: `${pad(task.hour)}:${pad(task.minute)}` });
-  const hostLabel = (id?: string) => (id ? hosts.find((host) => host.id === id)?.name || id : tx("全部主机", "All hosts"));
+  const hostLabel = (id?: string) => (id ? hostDisplayName(id, hosts.length ? hosts : undefined, t) : tx("全部主机", "All hosts"));
   async function save(next: ScheduledTask[]) {
     setSaving(true);
     try {

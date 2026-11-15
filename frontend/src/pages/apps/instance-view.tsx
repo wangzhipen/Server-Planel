@@ -1,4 +1,5 @@
 // One installed app: its state, actions, logs, backups and upgrades.
+import { hostDisplayName } from "@/lib/host-name";
 import { useEffect, useRef, useState } from "react";
 import { ArchiveRestore, ArrowLeft, Copy, Download, Loader2, Play, RefreshCw, RotateCw, Square, Trash2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -261,7 +262,7 @@ export function InstanceView({
   const progress = normalizeTaskProgress(task.data?.task?.progress);
   const removed = item.status === "removed";
   const dataDeleted = (history.data?.deployments || []).some((entry) => text(record(entry).operation) === "uninstall_delete_data" && ["success", "completed"].includes(text(record(entry).status)));
-  const hostName = instanceHosts.data?.hosts.find((host) => host.id === item.hostId)?.name || item.hostId;
+  const hostName = hostDisplayName(item.hostId, instanceHosts.data?.hosts, t);
   // Nothing can be started or stopped while it is still being put in place.
   const busyStatus = ["installing", "updating", "rolling_back", "uninstalling"].includes(item.status);
   const actionTaskError = actionTaskStatus === "failed" ? text(actionTask.data?.task?.errorMessage) || text(actionTask.data?.task?.message) : "";
