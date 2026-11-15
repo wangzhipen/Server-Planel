@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dapenginfo/server-panel-v4/internal/fileaccess"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -202,6 +203,9 @@ func (h *FileDownloadHandler) prepareTicket(ctx context.Context, actor hosts.Use
 		ticket.state, ticket.status, ticket.message = "failed", http.StatusBadGateway, "download preparation failed; check access, path, connection and available staging space"
 		if errors.Is(err, hosts.ErrDenied) {
 			ticket.status = http.StatusForbidden
+		}
+		if errors.Is(err, fileaccess.ErrSensitive) || errors.Is(err, fileaccess.ErrForbidden) {
+			ticket.status, ticket.message = http.StatusForbidden, err.Error()
 		}
 	}
 	if h.tickets.items[ticket.id] == nil {

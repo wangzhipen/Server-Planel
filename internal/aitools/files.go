@@ -12,6 +12,7 @@ import (
 
 	"github.com/dapenginfo/server-panel-v4/internal/ai"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
+	"github.com/dapenginfo/server-panel-v4/internal/fileaccess"
 	"github.com/dapenginfo/server-panel-v4/internal/hostexec"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 )
@@ -186,6 +187,10 @@ func (d *Deps) fileBrowse(ctx context.Context, call ai.LocalCall) (any, error) {
 		return nil, err
 	}
 	action := arg(call.Arguments, "action")
+	manage := func() bool { return d.requireLevel(call, hostID, hosts.LevelManage) == nil }
+	if err := fileaccess.CheckRead(manage, target); err != nil {
+		return nil, err
+	}
 	pattern := arg(call.Arguments, "pattern")
 	regex, _ := call.Arguments["regex"].(bool)
 	if (action == "find" || action == "grep") && (pattern == "" || len(pattern) > 256 || strings.ContainsAny(pattern, "\x00\r\n")) {
@@ -217,6 +222,9 @@ func (d *Deps) fileBrowse(ctx context.Context, call ai.LocalCall) (any, error) {
 	if action == "list" {
 		out["entries"] = parseListing(output)
 	} else {
+		if action == "grep" || action == "find" {
+			output = dropSensitiveLines(output, manage)
+		}
 		if action == "grep" || action == "tail" {
 			output = maskSecrets(output)
 		}
@@ -339,6 +347,11 @@ func (d *Deps) fileManage(ctx context.Context, call ai.LocalCall) (any, error) {
 			return nil, err
 		}
 	}
+	// Copying or compressing a credential file would let it be read from
+	// the copy, so naming one needs manage.
+	if err := fileaccess.CheckRead(func() bool { return d.requireLevel(call, hostID, hosts.LevelManage) == nil }, fileaccess.RequestPaths(source, target, nil)...); err != nil {
+		return nil, err
+	}
 	var script string
 	if windows {
 		script, err = windowsManageScript(action, source, target, call.Arguments)
@@ -447,4 +460,41 @@ func windowsManageScript(action, source, target string, arguments map[string]any
 		return "", errors.New("chmod/chown are not available on Windows hosts")
 	}
 	return "", errFileArgument
+}
+
+// dropSensitiveLines removes find and grep output lines that name a
+// credential file (fileaccess.Sensitive) unless the user may manage the
+// host. A grep line starts with "path:"; a find line is the path.
+func dropSensitiveLines(output string, manage func() bool) string {
+	lines := strings.Split(output, "\n")
+	kept := lines[:0]
+	allowed := -1
+	for _, line := range lines {
+		name, rest := line, line
+		drive := ""
+		// A Windows path starts with a drive letter; the separator is the
+		// next colon after it.
+		if len(line) > 2 && line[1] == ':' && (line[2] == '/' || line[2] == '\\') {
+			drive, rest = line[:2], line[2:]
+		}
+		if index := strings.Index(rest, ":"); index > 0 {
+			name = drive + rest[:index]
+		}
+		if fileaccess.Forbidden(name) {
+			continue
+		}
+		if fileaccess.Sensitive(name) {
+			if allowed < 0 {
+				allowed = 0
+				if manage() {
+					allowed = 1
+				}
+			}
+			if allowed == 0 {
+				continue
+			}
+		}
+		kept = append(kept, line)
+	}
+	return strings.Join(kept, "\n")
 }

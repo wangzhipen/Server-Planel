@@ -15,6 +15,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/agentsession"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
+	"github.com/dapenginfo/server-panel-v4/internal/fileaccess"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
 	"github.com/gorilla/websocket"
@@ -40,6 +41,10 @@ type BrowserHandler struct {
 		Get(string, string) (remote.Session, error)
 		Close(string)
 	}
+	// Levels answers host permission levels; file requests naming a
+	// sensitive path need manage (fileaccess.Sensitive). Without it only
+	// administrators may name one.
+	Levels       hosts.LevelChecker
 	TargetPolicy remote.TargetPolicy
 	Audit        audit.Recorder
 }
@@ -481,6 +486,12 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 			if (session.Purpose != agentsession.File && session.Purpose != agentsession.Transfer) || len(message.Request) == 0 {
 				return
 			}
+			if refused := h.refuseSensitive(hosts.User{ID: user.ID, Role: user.Role}, hostID, message.Request); refused != nil {
+				if write(map[string]string{"type": "error", "error": refused.Error()}) != nil {
+					return
+				}
+				continue
+			}
 			if !fileAudits.Enqueue(browserFileAudit(session.Purpose, message.Request)) {
 				if write(map[string]string{"type": "error", "error": "too many file requests"}) != nil {
 					return
@@ -551,4 +562,16 @@ func browserError(err error) string {
 		return "agent is offline"
 	}
 	return "agent session is unavailable"
+}
+
+// refuseSensitive refuses a browser file request that names a credential
+// file unless the user may manage the host.
+func (h *BrowserHandler) refuseSensitive(user hosts.User, hostID string, payload json.RawMessage) error {
+	var request protocol.FileRequest
+	if json.Unmarshal(payload, &request) != nil {
+		return errors.New("file request is invalid")
+	}
+	return fileaccess.CheckRead(func() bool {
+		return hosts.RequireLevel(h.Levels, user, hostID, hosts.LevelManage) == nil
+	}, fileaccess.RequestPaths(request.Path, request.Target, request.Paths)...)
 }

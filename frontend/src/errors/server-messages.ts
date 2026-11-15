@@ -59,6 +59,8 @@ export const SERVER_MESSAGES: Array<[string, string]> = [
   ["连不上第一台服务器：%w", "Cannot reach the first server: $1"],
   ["提示词需要标题和内容，标题不超过 80 个字，内容不超过 8000 个字", "A prompt needs a title and text; the title can be up to 80 characters and the text up to 8000"],
   ["提示词不存在", "The prompt does not exist"],
+  ["读取这个文件需要该主机的管理权限", "Reading this file needs manage permission on the host"],
+  ["面板主密钥文件不能通过文件管理读取，请使用终端", "The panel master key file cannot be read through the file manager; use the terminal"],
   ["只有管理员可以修改共享提示词", "Only administrators can change shared prompts"],
   ["提示词数量已达上限（200 条）", "You have reached the limit of 200 prompts"],
   ["提示词读写失败", "Could not read or save the prompts"],

@@ -60,6 +60,10 @@ type Handler struct {
 	Roots           map[string][]string
 	RootProvider    RootProvider
 	Audit           audit.Recorder
+	// Levels answers host permission levels; requests naming a sensitive
+	// path need manage (fileaccess.Sensitive). Without it only
+	// administrators may name one.
+	Levels hosts.LevelChecker
 }
 
 // RootProvider supplies a server-owned, host-specific policy for managed
@@ -261,6 +265,15 @@ func (h *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 			return
 		case "file":
 			action := directFileAction(message.Request.Action)
+			if refused := fileaccess.CheckRead(func() bool {
+				return hosts.RequireLevel(h.Levels, actor, hostID, hosts.LevelManage) == nil
+			}, fileaccess.RequestPaths(message.Request.Path, message.Request.Target, message.Request.Paths)...); refused != nil {
+				record(h.Audit, request.Context(), user, action, hostID, sessionID, "failed", "sensitive file refused")
+				if write(map[string]string{"type": "error", "error": refused.Error()}) != nil {
+					return
+				}
+				continue
+			}
 			if err := state.handle(message.Request, write); err != nil {
 				record(h.Audit, request.Context(), user, action, hostID, sessionID, "failed", "direct file operation failed")
 				if write(map[string]string{"type": "error", "error": clientMessage(err)}) != nil {

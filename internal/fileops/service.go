@@ -246,6 +246,7 @@ func (s *Service) Grep(ctx context.Context, user hosts.User, hostID, dir, query 
 		return nil, false, err
 	}
 	hits := ParseGrep(output)
+	hits = s.visibleHits(user, hostID, hits)
 	return hits, len(hits) >= grepMaxLines, nil
 }
 
@@ -278,6 +279,12 @@ func (s *Service) StartArchive(user hosts.User, hostID string, request ArchiveRe
 	host, err := s.linuxHost(user, hostID, hosts.LevelOperate)
 	if err != nil {
 		return "", err
+	}
+	request.Exclude = nil
+	if request.Mode == "create" {
+		if err := s.checkArchiveSources(user, hostID, &request); err != nil {
+			return "", err
+		}
 	}
 	command, err := ArchiveCommand(request)
 	if err != nil {

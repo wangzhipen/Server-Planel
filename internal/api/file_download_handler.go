@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dapenginfo/server-panel-v4/internal/fileaccess"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/server"
 	"github.com/gin-gonic/gin"
@@ -73,6 +74,10 @@ func (h *FileDownloadHandler) Serve(c *gin.Context) {
 		return
 	}
 	size, checksum, err := h.Download(ctx, actor, c.Param("hostId"), c.Query("path"), file.Name())
+	if errors.Is(err, fileaccess.ErrSensitive) || errors.Is(err, fileaccess.ErrForbidden) {
+		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
+		return
+	}
 	if err != nil {
 		status := http.StatusBadGateway
 		if errors.Is(err, hosts.ErrDenied) {

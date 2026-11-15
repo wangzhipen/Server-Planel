@@ -202,6 +202,9 @@ type ArchiveRequest struct {
 	// Extract: Archive into Target (a new folder).
 	Archive string `json:"archive"`
 	Target  string `json:"target"`
+	// Exclude holds name patterns left out of a new archive; the service sets
+	// it for members without manage permission, never the request.
+	Exclude []string `json:"-"`
 }
 
 func plainName(value string) bool {
@@ -234,12 +237,31 @@ func ArchiveCommand(request ArchiveRequest) (string, error) {
 			if !strings.HasSuffix(name, ".tar.gz") && !strings.HasSuffix(name, ".tgz") {
 				name += ".tar.gz"
 			}
-			build = "tar -czf " + quote(name) + " -- " + strings.Join(items, " ")
+			excludes := ""
+			for _, pattern := range request.Exclude {
+				excludes += " --exclude=" + quote(pattern)
+			}
+			build = "tar -czf " + quote(name) + excludes + " -- " + strings.Join(items, " ")
 		case "zip":
 			if !strings.HasSuffix(name, ".zip") {
 				name += ".zip"
 			}
-			build = "command -v zip >/dev/null 2>&1 || { echo 'zip is not installed on the host' >&2; exit 127; }; zip -qry " + quote(name) + " -- " + strings.Join(items, " ")
+			build = "command -v zip >/dev/null 2>&1 || { echo 'zip is not installed on the host' >&2; exit 127; }; "
+			if len(request.Exclude) == 0 {
+				build += "zip -qry " + quote(name) + " -- " + strings.Join(items, " ")
+			} else {
+				// zip's own exclude list cannot follow "--", so find lists
+				// the files and prunes the excluded names.
+				paths := make([]string, 0, len(request.Items))
+				for _, item := range request.Items {
+					paths = append(paths, quote("./"+item))
+				}
+				prune := make([]string, 0, len(request.Exclude))
+				for _, pattern := range request.Exclude {
+					prune = append(prune, "-name "+quote(pattern))
+				}
+				build += "find " + strings.Join(paths, " ") + ` \( ` + strings.Join(prune, " -o ") + ` \) -prune -o -print | zip -qy ` + quote(name) + " -@"
+			}
 		default:
 			return "", fmt.Errorf("%w: format", ErrInvalid)
 		}

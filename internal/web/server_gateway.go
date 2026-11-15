@@ -29,6 +29,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/contract"
 	deploymentruntime "github.com/dapenginfo/server-panel-v4/internal/deployment"
 	"github.com/dapenginfo/server-panel-v4/internal/directfile"
+	"github.com/dapenginfo/server-panel-v4/internal/fileaccess"
 	"github.com/dapenginfo/server-panel-v4/internal/hostprofile"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/logctx"
@@ -310,6 +311,15 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	}
 	v8api.RegisterSessionRoutes(gateway.API(), sessionHandler)
 	fileDownloads := v8api.NewFileDownloadHandler(func(ctx context.Context, actor hosts.User, hostID, remotePath, destination string) (int64, string, error) {
+		if err := fileaccess.CheckRead(func() bool {
+			var levels hosts.LevelChecker
+			if s.services.Hosts != nil {
+				levels = s.services.Hosts
+			}
+			return hosts.RequireLevel(levels, actor, hostID, hosts.LevelManage) == nil
+		}, remotePath); err != nil {
+			return 0, "", err
+		}
 		if s.services.HostConnections == nil {
 			return 0, "", errors.New("host connection service unavailable")
 		}
@@ -445,6 +455,9 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	// The protocol guard still owns the upgrade and host admission details,
 	// while Gateway supplies request IDs, contract headers and rate limiting.
 	browserHandler := &agenttunnel.BrowserHandler{Auth: s.services.Auth, Sessions: s.services.AgentSessions, Tunnel: s.services.AgentTunnel, HostConnections: s.services.HostConnections, Agents: s.services.Agents, Desktop: s.services.RemoteDesktop, Audit: s.services.Audit}
+	if s.services.Hosts != nil {
+		browserHandler.Levels = s.services.Hosts
+	}
 	if s.services.AgentTunnel != nil && s.services.AgentSessions != nil {
 		gateway.WebSocket("/agent", s.v8WebSocketGuard(browserHandler))
 	}
