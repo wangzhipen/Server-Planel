@@ -270,6 +270,9 @@ func (w *Window) onMessage(message, source string) {
 			a.tray.setWaiting(w.panelID, m.Count)
 		}
 	case "saveFile":
+		// Received: the page stops waiting for an answer, even while the save
+		// dialog is still open.
+		w.emit(map[string]any{"t": "saveAck", "id": m.ID})
 		if m.Root != "" && !a.granted(w.panelID, "files") {
 			// Saving into a folder given to the client writes into it.
 			save := m

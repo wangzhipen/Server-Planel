@@ -30,7 +30,8 @@ declare global {
       windowId: string;
       platform: string;
       session?: boolean;
-      capabilities?: { clipboardFiles?: boolean };
+      /** saveAck: the client acknowledges each download request at once. */
+      capabilities?: { clipboardFiles?: boolean; saveAck?: boolean };
       /** Started with --debug-port: the shell exposes its actions as __SP_SHELL__ for the smoke test. */
       debug?: boolean;
       panel?: { id: string; name: string; url: string };

@@ -1,5 +1,26 @@
-import { describe, expect, it } from "vitest";
-import { applyDownloadEvent, downloadPercent, type ClientDownload } from "@/lib/client-downloads";
+import { describe, expect, it, vi } from "vitest";
+import { applyDownloadEvent, currentDownloads, downloadPercent, expectSaveAck, SAVE_ACK_TIMEOUT, type ClientDownload } from "@/lib/client-downloads";
+
+// A download the client never answered vanished without a word (found in
+// acceptance, r390).
+describe("unanswered client downloads", () => {
+  it("fail with a reason when the client does not acknowledge them", () => {
+    vi.useFakeTimers();
+    try {
+      expectSaveAck("lost-1", "hi.txt", "h1", "/root/hi.txt", true);
+      vi.advanceTimersByTime(SAVE_ACK_TIMEOUT - 1);
+      expect(currentDownloads().find((item) => item.id === "lost-1")).toBeUndefined();
+      vi.advanceTimersByTime(1);
+      expect(currentDownloads().find((item) => item.id === "lost-1")).toMatchObject({ state: "failed", noAnswer: true, host: "h1", path: "/root/hi.txt" });
+      // An older client that never acknowledges is not timed.
+      expectSaveAck("old-1", "a.txt", "h1", "/a.txt", false);
+      vi.advanceTimersByTime(SAVE_ACK_TIMEOUT * 2);
+      expect(currentDownloads().find((item) => item.id === "old-1")).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
 
 const item = (patch: Partial<ClientDownload>): ClientDownload => ({ id: "a", name: "f", state: "receiving", bytes: 0, total: 0, ...patch });
 

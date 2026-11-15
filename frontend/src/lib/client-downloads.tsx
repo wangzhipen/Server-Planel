@@ -4,6 +4,7 @@ import { onNativeEvent } from "@/desktop/native";
 import { useI18n } from "@/i18n";
 import { desktopPost } from "@/lib/desktop";
 import { formatBytes } from "@/lib/formatters";
+import "@/i18n/pages/client-downloads";
 
 // Downloads the Windows client saves itself. They belong to the window, not a
 // tab: closing the file page does not stop one, and opening it again shows it.
@@ -21,7 +22,36 @@ export type ClientDownload = {
   /** The host and path it came from, to try a failed one again. */
   host?: string;
   path?: string;
+  /** The client never answered the request (its native side is stuck). */
+  noAnswer?: boolean;
 };
+
+/** How long the client has to acknowledge a download request. */
+export const SAVE_ACK_TIMEOUT = 10_000;
+const awaiting = new Map<string, ReturnType<typeof setTimeout>>();
+
+/**
+ * A request the client does not acknowledge was silently lost (found in
+ * acceptance, r390): after the timeout it shows as failed with a reason. Only
+ * clients that acknowledge (capability saveAck) are timed; older ones say
+ * nothing until the save dialog closes.
+ */
+export function expectSaveAck(id: string, name: string, host: string, path: string, acknowledges = Boolean(window.__SP_DESKTOP__?.capabilities?.saveAck)) {
+  if (!acknowledges) return;
+  awaiting.set(id, setTimeout(() => {
+    awaiting.delete(id);
+    publish([...items.filter((item) => item.id !== id), { id, name, state: "failed", bytes: 0, total: 0, host, path, noAnswer: true }]);
+  }, SAVE_ACK_TIMEOUT));
+}
+
+/** The downloads as they are now (for tests and non-React callers). */
+export const currentDownloads = () => items;
+
+function acknowledged(id: string) {
+  const timer = awaiting.get(id);
+  if (timer) clearTimeout(timer);
+  awaiting.delete(id);
+}
 
 let items: ClientDownload[] = [];
 let listening = false;
@@ -54,7 +84,11 @@ function listen() {
   if (listening) return;
   listening = true;
   onNativeEvent((event) => {
-    if (event.t === "saveFile") publish(applyDownloadEvent(items, event));
+    if (event.t === "saveAck") acknowledged(String(event.id || ""));
+    if (event.t === "saveFile") {
+      acknowledged(String(event.id || ""));
+      publish(applyDownloadEvent(items, event));
+    }
     if (event.t === "copySavedFile") publish(items.map(item => item.id === event.id ? { ...item, copied: event.success === true, copyError: event.success === true ? undefined : String(event.error || "") } : item));
   });
 }
@@ -70,14 +104,18 @@ const nextId = () => {
  */
 export function saveWithClient(host: string, path: string, name: string, size?: number, into?: { root: string; dir: string }) {
   listen();
-  desktopPost({ t: "saveFile", id: nextId(), host, path, name, size: size ?? 0, root: into?.root || "", dir: into?.dir || "" });
+  const id = nextId();
+  expectSaveAck(id, name, host, path);
+  desktopPost({ t: "saveFile", id, host, path, name, size: size ?? 0, root: into?.root || "", dir: into?.dir || "" });
 }
 
 /** Tries a failed download again, to where it was going. */
 export function retryDownload(item: ClientDownload) {
   if (!item.host || !item.path) return;
   publish(items.filter((other) => other.id !== item.id));
-  desktopPost({ t: "saveFile", id: nextId(), host: item.host, path: item.path, name: item.name, size: item.total > 0 ? item.total : 0, retry: item.id });
+  const id = nextId();
+  expectSaveAck(id, item.name, item.host, item.path);
+  desktopPost({ t: "saveFile", id, host: item.host, path: item.path, name: item.name, size: item.total > 0 ? item.total : 0, retry: item.id });
 }
 
 export function useClientDownloads() {
@@ -99,7 +137,7 @@ export function downloadPercent(downloads: ClientDownload[]) {
 }
 
 export function ClientDownloads() {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const downloads = useClientDownloads();
   if (!downloads.length) return null;
   const stateText = (item: ClientDownload) => {
@@ -109,7 +147,7 @@ export function ClientDownloads() {
       case "receiving": return tx("正在保存到这台电脑 {done}{total}", "Saving to this computer: {done}{total}", { done: formatBytes(item.bytes), total: item.total > 0 ? ` / ${formatBytes(item.total)}` : "" });
       case "done": return tx("已保存并通过校验：{dest}", "Saved and verified: {dest}", { dest: item.dest || "" });
       case "cancelled": return tx("已取消", "Cancelled");
-      default: return item.error || tx("下载失败", "Download failed");
+      default: return item.noAnswer ? t("clientDownloads.noAnswer") : item.error || tx("下载失败", "Download failed");
     }
   };
   const running = (item: ClientDownload) => item.state === "queued" || item.state === "preparing" || item.state === "receiving";
