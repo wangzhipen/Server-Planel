@@ -29,6 +29,33 @@ func TestTOTPMatchesRFC6238Vector(t *testing.T) {
 	}
 }
 
+func TestTOTPCodeCannotBeReplayed(t *testing.T) {
+	secret := totpEncoding.EncodeToString([]byte("12345678901234567890"))
+	now := time.Unix(59, 0)
+	s := &Service{now: func() time.Time { return now }}
+	if !s.claimTOTP("u1", secret, "287082") {
+		t.Fatal("first use should be accepted")
+	}
+	if s.claimTOTP("u1", secret, "287082") {
+		t.Fatal("the same code must not sign in twice")
+	}
+	if !s.claimTOTP("u2", secret, "287082") {
+		t.Fatal("another account has its own steps")
+	}
+	// An older step inside the skew window is refused after a newer one.
+	now = time.Unix(59+30, 0)
+	next, _ := totpCode(secret, 89/30)
+	if !s.claimTOTP("u1", secret, next) {
+		t.Fatal("the next step should be accepted")
+	}
+	if s.claimTOTP("u1", secret, "287082") {
+		t.Fatal("an earlier step must be refused after a later one")
+	}
+	if s.claimTOTP("u1", secret, "000000") {
+		t.Fatal("a wrong code must be refused")
+	}
+}
+
 func TestPolicyPasswordRules(t *testing.T) {
 	policy := Policy{PasswordMinLength: 10, PasswordRequireMixed: true}.Normalize()
 	for _, weak := range []string{"short1", "onlyletters", "1234567890"} {

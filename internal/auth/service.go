@@ -84,6 +84,10 @@ type Service struct {
 	policySource PolicySource
 	pendingMu    sync.Mutex
 	pending      map[string]pendingMFA
+	// totpSteps is the last time step each account signed in with, so a
+	// code seen once (by a phishing proxy, say) cannot be used again.
+	totpMu    sync.Mutex
+	totpSteps map[string]uint64
 	touchMu      sync.Mutex
 	touched      map[string]time.Time
 	// policyCache keeps the per-request flag computation off the settings

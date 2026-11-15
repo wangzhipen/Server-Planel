@@ -41,23 +41,58 @@ func totpCode(secret string, counter uint64) (string, error) {
 }
 
 // verifyTOTP accepts the current step and one step either side for clock skew.
+// Sign-in and setup use claimTOTP, which also refuses a code used before.
 func verifyTOTP(secret, code string, now time.Time) bool {
-	code = strings.ReplaceAll(strings.TrimSpace(code), " ", "")
-	if len(code) != 6 || secret == "" {
-		return false
-	}
-	counter := uint64(now.Unix() / 30)
-	for _, delta := range []int64{0, -1, 1} {
-		expected, err := totpCode(secret, uint64(int64(counter)+delta))
-		if err == nil && hmac.Equal([]byte(expected), []byte(code)) {
-			return true
-		}
-	}
-	return false
+	_, ok := matchTOTP(secret, code, now)
+	return ok
 }
 
 func totpURL(issuer, account, secret string) string {
 	label := url.PathEscape(issuer + ":" + account)
 	query := url.Values{"secret": {secret}, "issuer": {issuer}, "algorithm": {"SHA1"}, "digits": {"6"}, "period": {"30"}}
 	return "otpauth://totp/" + label + "?" + query.Encode()
+}
+
+// matchTOTP is verifyTOTP that also returns the time step the code is for.
+func matchTOTP(secret, code string, now time.Time) (uint64, bool) {
+	code = strings.ReplaceAll(strings.TrimSpace(code), " ", "")
+	if len(code) != 6 || secret == "" {
+		return 0, false
+	}
+	counter := uint64(now.Unix() / 30)
+	for _, delta := range []int64{0, -1, 1} {
+		step := uint64(int64(counter) + delta)
+		expected, err := totpCode(secret, step)
+		if err == nil && hmac.Equal([]byte(expected), []byte(code)) {
+			return step, true
+		}
+	}
+	return 0, false
+}
+
+// claimTOTP accepts a code for userID once: its time step must be later
+// than the last one the account used. Steps are kept in memory; they expire
+// with the 90-second window, so a restart loses nothing that matters.
+func (s *Service) claimTOTP(userID, secret, code string) bool {
+	step, ok := matchTOTP(secret, code, s.now())
+	if !ok {
+		return false
+	}
+	s.totpMu.Lock()
+	defer s.totpMu.Unlock()
+	if s.totpSteps == nil {
+		s.totpSteps = map[string]uint64{}
+	}
+	if last, seen := s.totpSteps[userID]; seen && step <= last {
+		return false
+	}
+	s.totpSteps[userID] = step
+	// Forget steps that can no longer match, so the map stays small.
+	floor := s.now().Unix()/30 - 2
+	for id, last := range s.totpSteps {
+		if int64(last) < floor {
+			delete(s.totpSteps, id)
+		}
+	}
+	return true
 }

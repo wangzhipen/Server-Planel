@@ -250,7 +250,7 @@ func (s *Service) CompleteMFA(ctx context.Context, pendingToken, code, clientAdd
 		return Session{}, User{}, ErrUnauthorized
 	}
 	secret, err := unseal(flags.SealedTOTP)
-	if err != nil || !verifyTOTP(secret, code, s.now()) {
+	if err != nil || !s.claimTOTP(item.userID, secret, code) {
 		policy := s.Policy(ctx)
 		item.attempts++
 		if policy.MaxFailedLogins > 0 {
@@ -606,7 +606,7 @@ func (s *Service) EnableMFA(ctx context.Context, userID, code string) error {
 	if err != nil || secret == "" {
 		return fmt.Errorf("%w: start the setup first", ErrInvalidUserInput)
 	}
-	if !verifyTOTP(secret, code, s.now()) {
+	if !s.claimTOTP(userID, secret, code) {
 		return ErrInvalidCode
 	}
 	return accounts.setTOTP(ctx, userID, flags.SealedTOTP, true)
