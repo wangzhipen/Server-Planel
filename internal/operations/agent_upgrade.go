@@ -38,8 +38,7 @@ func WindowsAgentUpgradeWorker(request protocol.OperationRequest) (string, error
 }
 
 const windowsAgentUpgradeWorker = `$ErrorActionPreference = 'Continue'
-# Windows PowerShell's download progress bar slows Invoke-WebRequest down
-# by an order of magnitude.
+# No progress bars: they slow Windows PowerShell's cmdlets down.
 $ProgressPreference = 'SilentlyContinue'
 $dir = Join-Path $env:ProgramFiles 'ServerPanel\Agent'
 $data = Join-Path $env:ProgramData 'ServerPanel\Agent'
@@ -53,10 +52,31 @@ try {
     if (-not $panel) { throw 'panelUrl missing from config.json' }
     Log ('downloading from ' + $panel)
     # The file is verified by SHA-256 below, so the panel's own (possibly
-    # self-signed) HTTPS certificate is accepted for this download.
-    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-    [Net.ServicePointManager]::ServerCertificateValidationCallback = { $true }
-    Invoke-WebRequest -UseBasicParsing -Uri ($panel.TrimEnd('/') + '/agent/windows/server-panel-agent.exe') -OutFile $new
+    # self-signed) HTTPS certificate is accepted for this one request. The
+    # download goes straight to the panel like the Agent itself: through the
+    # machine's proxy the TLS handshake was cut, and a PowerShell script block
+    # as certificate callback fails with "no Runspace" on the download
+    # thread (found in acceptance, r386), so the callback is compiled C#.
+    Add-Type -TypeDefinition @"
+using System.IO;
+using System.Net;
+public static class ServerPanelAgentDownload {
+    public static void Fetch(string url, string path) {
+        ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+        HttpWebRequest request = (HttpWebRequest)WebRequest.Create(url);
+        request.Proxy = null;
+        request.ServerCertificateValidationCallback = delegate { return true; };
+        request.Timeout = 300000;
+        request.ReadWriteTimeout = 300000;
+        using (WebResponse response = request.GetResponse())
+        using (Stream input = response.GetResponseStream())
+        using (FileStream output = File.Create(path)) {
+            input.CopyTo(output);
+        }
+    }
+}
+"@
+    [ServerPanelAgentDownload]::Fetch(($panel.TrimEnd('/') + '/agent/windows/server-panel-agent.exe'), $new)
     if ((Get-FileHash -Algorithm SHA256 -LiteralPath $new).Hash -ne '__SHA__') { Remove-Item -LiteralPath $new -Force; throw 'SHA-256 verification failed' }
 } catch { Log ('failed: ' + $_.Exception.Message); exit 1 }
 Log 'stopping ServerPanelAgent'
