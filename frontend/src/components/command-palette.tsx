@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { askAI } from "@/lib/ask-ai";
 import { recentFirst, readRecentChoices, rememberChoice } from "@/lib/palette-recent";
+import { rankPaletteMatches } from "@/lib/palette-rank";
 import { hostTarget, readFavouriteHosts, toggleFavouriteHost, type HostOpen } from "@/lib/quick-connect";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
@@ -214,10 +215,10 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
       const rest = recentFirst(items.filter((item) => !starred.some((star) => star.id === item.id)), recent, tx("最近使用", "Recent"), (item) => !item.id.includes(":terminal") && !item.id.includes(":files"));
       return [...starred, ...rest].slice(0, 40);
     }
-    const matches = items.filter((item) => {
+    const matches = rankPaletteMatches(items.filter((item) => {
       const text = `${item.label} ${item.hint || ""} ${item.keywords}`.toLowerCase();
       return words.every((word) => text.includes(word));
-    }).slice(0, 40);
+    }), words).slice(0, 40);
     if (verb && !services) matches.unshift({ id: "services-loading", group: tx("服务操作", "Services"), label: tx("正在读取各服务器的服务…", "Reading each server's services…"), keywords: "", icon: <RotateCw />, path: "" });
     // A question goes to the AI: first when nothing matches or it reads like
     // a sentence, last otherwise.
