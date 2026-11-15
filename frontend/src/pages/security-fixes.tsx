@@ -10,6 +10,7 @@ import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/confirm-dialog";
 import { askAI } from "@/lib/ask-ai";
 import { useI18n } from "@/i18n";
+import { securityEventTitle } from "@/pages/security-lynis-text";
 import { errorMessage } from "@/errors";
 import { cn } from "@/lib/utils";
 import { TaskProgress } from "@/pages/security-fleet";
@@ -206,7 +207,7 @@ export function FixCenter({ hostLabel, knownHosts, refreshKey, onChanged, onOpen
                   {group.events.map((event) => (
                     <li key={event.id} className="flex flex-col gap-2 p-3 text-sm sm:flex-row sm:items-center">
                       <div className="min-w-0 flex-1">
-                        <p className="flex flex-wrap items-center gap-1.5"><Badge variant={severityVariant(event.severity)}>{severityLabel(event.severity)}</Badge><span className="font-medium">{event.title}</span></p>
+                        <p className="flex flex-wrap items-center gap-1.5"><Badge variant={severityVariant(event.severity)}>{severityLabel(event.severity)}</Badge><span className="font-medium" title={event.title}>{securityEventTitle(event, t)}</span></p>
                         <p className="mt-0.5 truncate text-xs text-muted-foreground">{hostLabel(event.hostId)}{event.sourceIp ? ` · ${event.sourceIp}` : ""}{event.count > 1 ? ` · ${tx("{n} 次", "{n} times", { n: event.count })}` : ""}{event.detail ? ` · ${event.detail}` : ""}</p>
                       </div>
                       <div className="flex shrink-0 gap-1">
