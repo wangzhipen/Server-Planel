@@ -42,6 +42,40 @@ routes:
     request: V8AccountReauth
     response: V8Result
     permission: authenticated
+  - name: account.email.change
+    method: POST
+    path: /api/v8/account/email
+    request: V8AccountEmailChange
+    response: V8AccountEmailResult
+    permission: authenticated
+  - name: account.email.cancel
+    method: DELETE
+    path: /api/v8/account/email
+    response: V8Result
+    permission: authenticated
+  - name: account.language
+    method: PUT
+    path: /api/v8/account/language
+    request: V8AccountLanguage
+    response: V8Result
+    permission: authenticated
+  - name: settings.mail
+    method: GET
+    path: /api/v8/settings/mail
+    response: V8SystemMail
+    permission: admin
+  - name: settings.mail.update
+    method: PUT
+    path: /api/v8/settings/mail
+    request: V8SystemMailInput
+    response: V8SystemMail
+    permission: admin
+  - name: settings.mail.test
+    method: POST
+    path: /api/v8/settings/mail/test
+    request: V8SystemMailTest
+    response: V8Result
+    permission: admin
   - name: account.sessions
     method: GET
     path: /api/v8/account/sessions
@@ -231,6 +265,29 @@ schema:
     fields:
       password: string
       code: string?
+  V8AccountEmailChange:
+    fields:
+      email: string
+      language: string?
+  V8AccountEmailResult:
+    fields:
+      success: boolean
+      pendingEmail: string
+      expiresAt: string
+  V8AccountLanguage:
+    fields:
+      language: string
+  V8SystemMail:
+    fields:
+      success: boolean
+      channelId: string
+      configured: boolean
+  V8SystemMailInput:
+    fields:
+      channelId: string
+  V8SystemMailTest:
+    fields:
+      to: string?
   V8MFADisable:
     fields:
       password: string

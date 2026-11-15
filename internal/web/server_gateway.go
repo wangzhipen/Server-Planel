@@ -353,6 +353,10 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	if s.services.Credentials != nil {
 		accountHandler.SetClientSettingsSealer(s.services.Credentials.EncryptSecret, s.services.Credentials.DecryptSecret)
 	}
+	accountHandler.Mail, accountHandler.BaseURL = s.services.SystemMail, s.panelBaseURL
+	if s.services.NotifyChannels != nil {
+		accountHandler.MailChannels = s.services.NotifyChannels
+	}
 	v8api.RegisterAccountRoutes(gateway.API(), accountHandler)
 	v8api.RegisterClientDiagnosticsRoutes(gateway.API(), &v8api.ClientDiagnosticsHandler{Store: s.services.ClientDiagnostics, Audit: s.services.Audit})
 	v8api.RegisterDiagnosticsRoutes(gateway.API(), v8api.NewDiagnosticsHandler(s.services.Database, s.services.DatabasePath))

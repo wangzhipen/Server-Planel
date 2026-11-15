@@ -28,6 +28,10 @@ func TestReauthRequiredRoutes(t *testing.T) {
 		{http.MethodDelete, "/api/v8/hosts/h1/files/trash/x", false},
 		{http.MethodPost, "/api/v8/account/reauth", false},
 		{http.MethodPut, "/api/v8/account/password", false},
+		{http.MethodPost, "/api/v8/account/email", true},
+		{http.MethodDelete, "/api/v8/account/email", false},
+		{http.MethodPut, "/api/v8/settings/mail", true},
+		{http.MethodPost, "/api/v8/settings/mail/test", false},
 	} {
 		if got := reauthRequired(item.path, item.method); got != item.want {
 			t.Errorf("%s %s: got %v", item.method, item.path, got)

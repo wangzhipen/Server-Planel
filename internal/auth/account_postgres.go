@@ -100,6 +100,11 @@ func (s *postgresStore) updateProfile(ctx context.Context, id string, update Use
 	}
 	add("display_name", update.DisplayName)
 	add("email", update.Email)
+	if update.Email != nil {
+		// An address set by someone else is not verified until its owner
+		// opens a link sent to it; the same address keeps its state.
+		sets = append(sets, fmt.Sprintf("email_verified_at=CASE WHEN LOWER(email)=LOWER($%d) THEN email_verified_at ELSE NULL END", len(args)))
+	}
 	add("note", update.Note)
 	if len(sets) == 0 {
 		return nil

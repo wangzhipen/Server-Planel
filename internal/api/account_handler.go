@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
@@ -12,6 +13,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/server"
 	"github.com/dapenginfo/server-panel-v4/internal/settings"
+	"github.com/dapenginfo/server-panel-v4/internal/sysmail"
 	"github.com/gin-gonic/gin"
 )
 
@@ -27,6 +29,11 @@ type AccountHandler struct {
 	sessionToken  func(*http.Request) string
 	// sealSettings and openSettings protect synced client settings (C9).
 	sealSettings, openSettings func(string) (string, error)
+	// Mail sends system mail; BaseURL is the panel address its links use;
+	// MailChannels lists the channels it may go out through.
+	Mail         *sysmail.Mailer
+	BaseURL      func(*http.Request) string
+	MailChannels MailChannelLister
 }
 
 func NewAccountHandler(authService *auth.Service, meta *hostmeta.Service, access *hosts.AccessResolver, settingsService *settings.Service, auditService *audit.Service, clientAddress func(*http.Request) string, sessionToken func(*http.Request) string) *AccountHandler {
@@ -66,6 +73,7 @@ func RegisterAccountRoutes(group *gin.RouterGroup, h *AccountHandler) {
 	group.PUT(generated.GinPath("hostmeta.set"), h.SetHostMeta)
 	group.GET(generated.GinPath("settings.security"), h.Security)
 	group.PUT(generated.GinPath("settings.security.update"), h.SaveSecurity)
+	registerMailRoutes(group, h)
 }
 
 func (h *AccountHandler) principal(c *gin.Context) (server.Principal, bool) {
@@ -121,7 +129,18 @@ func (h *AccountHandler) profileResponse(c *gin.Context, userID string) {
 		return
 	}
 	policy := h.auth.Policy(c.Request.Context())
-	c.JSON(http.StatusOK, gin.H{"success": true, "profile": profile, "policy": gin.H{"passwordMinLength": policy.PasswordMinLength, "passwordRequireMixed": policy.PasswordRequireMixed, "passwordExpiryDays": policy.PasswordExpiryDays, "requireMfaForAdmins": policy.RequireMFAForAdmins}})
+	body := gin.H{}
+	for key, value := range profileJSON(profile) {
+		body[key] = value
+	}
+	if state, err := h.auth.EmailState(c.Request.Context(), userID); err == nil {
+		body["emailVerified"] = state.Email != "" && !state.VerifiedAt.IsZero()
+		if state.Pending != "" && state.PendingExpires.After(time.Now()) {
+			body["pendingEmail"], body["pendingEmailExpiresAt"] = state.Pending, state.PendingExpires.UTC().Format(time.RFC3339)
+		}
+	}
+	body["systemMail"] = h.Mail.Configured(c.Request.Context())
+	c.JSON(http.StatusOK, gin.H{"success": true, "profile": body, "policy": gin.H{"passwordMinLength": policy.PasswordMinLength, "passwordRequireMixed": policy.PasswordRequireMixed, "passwordExpiryDays": policy.PasswordExpiryDays, "requireMfaForAdmins": policy.RequireMFAForAdmins}})
 }
 
 func (h *AccountHandler) Profile(c *gin.Context) {
@@ -147,7 +166,21 @@ func (h *AccountHandler) UpdateProfile(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid profile request"})
 		return
 	}
-	if err := h.auth.UpdateProfile(c.Request.Context(), p.ID, auth.UserProfileUpdate{DisplayName: input.DisplayName, Email: input.Email}); err != nil {
+	if input.Email != nil {
+		// A new address takes effect only through its verification link
+		// (RequestEmailChange); the same address is simply left alone.
+		current, err := h.auth.Profile(c.Request.Context(), p.ID)
+		if err != nil {
+			writeAccountError(c, err)
+			return
+		}
+		if !strings.EqualFold(strings.TrimSpace(*input.Email), current.Email) {
+			c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": msgEmailNeedsVerify})
+			return
+		}
+		input.Email = nil
+	}
+	if err := h.auth.UpdateProfile(c.Request.Context(), p.ID, auth.UserProfileUpdate{DisplayName: input.DisplayName}); err != nil {
 		writeAccountError(c, err)
 		return
 	}

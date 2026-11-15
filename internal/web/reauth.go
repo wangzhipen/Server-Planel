@@ -12,7 +12,8 @@ import (
 // reauthRequired lists the actions a browser session may only take within
 // auth.ReauthWindow of signing in or confirming its owner: new API and MCP
 // tokens, replacing the two-factor secret, member management, the security
-// policy, panel backups (they hold every secret) and deleting hosts.
+// policy, panel backups (they hold every secret), the account email and
+// the system mail channel (where reset links go) and deleting hosts.
 func reauthRequired(path, method string) bool {
 	if method == http.MethodGet || method == http.MethodHead || method == http.MethodOptions {
 		return false
@@ -22,6 +23,9 @@ func reauthRequired(path, method string) bool {
 		path == "/api/v8/account/mfa/setup" && method == http.MethodPost,
 		path == "/api/v8/mcp/tokens" && method == http.MethodPost,
 		path == "/api/v8/settings/security" && method == http.MethodPut,
+		// A changed address or mail server would receive reset links.
+		path == "/api/v8/account/email" && method == http.MethodPost,
+		path == "/api/v8/settings/mail" && method == http.MethodPut,
 		path == "/api/v8/settings/panel-backups/download" && method == http.MethodPost,
 		path == "/api/v8/users" || strings.HasPrefix(path, "/api/v8/users/"):
 		return true

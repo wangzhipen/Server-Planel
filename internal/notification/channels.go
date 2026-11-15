@@ -679,6 +679,45 @@ func (c *Channels) postJSON(ctx context.Context, target string, body any, codeFi
 }
 
 func (c *Channels) sendMail(ctx context.Context, item Channel, subject string, message Message) error {
+	return c.deliverMail(ctx, item, item.To, func(from string) []byte {
+		return mailMessage(from, item.To, subject, message, time.Now())
+	})
+}
+
+// SendMailTo sends one prepared mail through an e-mail channel to a single
+// recipient, whatever the channel's own recipients and subscriptions. It is
+// the system mail path (account verification, password reset, security
+// notices); the channel must be an enabled e-mail channel.
+func (c *Channels) SendMailTo(ctx context.Context, channelID, to, subject, plain, htmlBody string) error {
+	recipient, err := mail.ParseAddress(strings.TrimSpace(to))
+	if err != nil || strings.ContainsAny(recipient.Address, "\r\n") {
+		return fmt.Errorf("%w: invalid recipient address", ErrInvalid)
+	}
+	items, err := c.load(ctx)
+	if err != nil {
+		return err
+	}
+	for _, item := range items {
+		if item.ID != channelID {
+			continue
+		}
+		if item.Type != "email" {
+			return fmt.Errorf("%w: system mail needs an e-mail channel", ErrInvalid)
+		}
+		if !item.Enabled {
+			return fmt.Errorf("%w: the system mail channel is turned off", ErrInvalid)
+		}
+		list := []string{recipient.Address}
+		return c.deliverMail(ctx, item, list, func(from string) []byte {
+			return mimeMessage(from, list, subject, plain, htmlBody, time.Now())
+		})
+	}
+	return fmt.Errorf("%w: channel not found", ErrInvalid)
+}
+
+// deliverMail speaks SMTP to the channel's server and hands over one
+// message for the given recipients; build gets the formatted sender.
+func (c *Channels) deliverMail(ctx context.Context, item Channel, recipients []string, build func(from string) []byte) error {
 	address := net.JoinHostPort(item.SMTPHost, strconv.Itoa(item.SMTPPort))
 	deadline, ok := ctx.Deadline()
 	if !ok {
@@ -717,12 +756,18 @@ func (c *Channels) sendMail(ctx context.Context, item Channel, subject string, m
 			return fmt.Errorf("SMTP authentication failed: %v", err)
 		}
 	}
-	from, _ := mail.ParseAddress(item.From)
+	from, err := mail.ParseAddress(item.From)
+	if err != nil {
+		return fmt.Errorf("%w: the channel's sender address is invalid", ErrInvalid)
+	}
 	if err := client.Mail(from.Address); err != nil {
 		return err
 	}
-	for _, to := range item.To {
-		parsed, _ := mail.ParseAddress(to)
+	for _, to := range recipients {
+		parsed, err := mail.ParseAddress(to)
+		if err != nil {
+			return fmt.Errorf("%w: invalid recipient %q", ErrInvalid, to)
+		}
 		if err := client.Rcpt(parsed.Address); err != nil {
 			return fmt.Errorf("recipient %s refused: %v", parsed.Address, err)
 		}
@@ -731,7 +776,7 @@ func (c *Channels) sendMail(ctx context.Context, item Channel, subject string, m
 	if err != nil {
 		return err
 	}
-	if _, err := writer.Write(mailMessage(from.String(), item.To, subject, message, time.Now())); err != nil {
+	if _, err := writer.Write(build(from.String())); err != nil {
 		return err
 	}
 	if err := writer.Close(); err != nil {

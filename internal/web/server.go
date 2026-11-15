@@ -93,6 +93,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/sitessl"
 	"github.com/dapenginfo/server-panel-v4/internal/smoke"
 	"github.com/dapenginfo/server-panel-v4/internal/software"
+	"github.com/dapenginfo/server-panel-v4/internal/sysmail"
 	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/termrec"
 	"github.com/dapenginfo/server-panel-v4/internal/transfer"
@@ -193,15 +194,17 @@ type Services struct {
 	Remedies  *remedy.Service
 	Autopilot *autopilot.Service
 	// Insight: disk forecasts and anomalies against each host's normal.
-	Insight              *insight.Analyzer
-	Settings             *settings.Service
-	AI                   *ai.Service
-	AIOps                *aiops.Service
-	AIKnowledge          *aiops.KnowledgeStore
-	TaskCenter           *taskcenter.Service
-	VMLab                *vmlab.Service
-	Notifications        *notification.Service
-	NotifyChannels       *notification.Channels
+	Insight        *insight.Analyzer
+	Settings       *settings.Service
+	AI             *ai.Service
+	AIOps          *aiops.Service
+	AIKnowledge    *aiops.KnowledgeStore
+	TaskCenter     *taskcenter.Service
+	VMLab          *vmlab.Service
+	Notifications  *notification.Service
+	NotifyChannels *notification.Channels
+	// SystemMail sends account mail (verification, resets, notices).
+	SystemMail           *sysmail.Mailer
 	LogCenter            *logcenter.Service
 	HealthChecks         *healthcheck.Service
 	Inventory            *inventory.Service
@@ -479,6 +482,10 @@ func NewServer(services Services) *Server {
 			sealer = notification.Sealer{Seal: services.Credentials.EncryptSecret, Open: services.Credentials.DecryptSecret}
 		}
 		services.NotifyChannels = notification.NewChannels(services.Settings.Store, sealer)
+	}
+	if services.SystemMail == nil && services.Settings != nil && services.NotifyChannels != nil {
+		services.SystemMail = sysmail.New(services.Settings, services.NotifyChannels)
+		services.SystemMail.Record = api.RecordMail(services.Audit)
 	}
 	if services.SiteSSL != nil && services.Credentials != nil && services.SiteSSL.Seal == nil {
 		services.SiteSSL.Seal, services.SiteSSL.Open = services.Credentials.EncryptSecret, services.Credentials.DecryptSecret
@@ -1386,6 +1393,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/login/qr/start", s.signInGate(s.qrLoginStart))
 	s.mux.HandleFunc("/login/qr/status", s.signInGate(s.qrLoginStatus))
 	s.mux.HandleFunc("/login/qr/approve", s.qrLoginApprove)
+	s.mux.HandleFunc(api.VerifyEmailPath, s.verifyEmail)
 	s.mux.HandleFunc("/logout", s.logout)
 	s.mux.HandleFunc("/api/v8/agent/enrollment-token", s.agentEnrollmentToken)
 	s.mux.HandleFunc("/api/v8/agent/windows/bootstrap.ps1", s.windowsBootstrapScript)

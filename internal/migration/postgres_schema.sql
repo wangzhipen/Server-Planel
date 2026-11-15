@@ -667,6 +667,15 @@ ALTER TABLE audit_events ADD COLUMN IF NOT EXISTS row_hash text;
 CREATE UNIQUE INDEX IF NOT EXISTS audit_events_chain_seq ON audit_events(chain_seq) WHERE chain_seq IS NOT NULL;
 CREATE TABLE IF NOT EXISTS audit_chain (id integer PRIMARY KEY CHECK (id = 1), seq bigint NOT NULL, hash text NOT NULL, pruned_seq bigint NOT NULL DEFAULT 0, pruned_hash text NOT NULL DEFAULT '');
 INSERT INTO audit_chain (id, seq, hash, pruned_seq, pruned_hash) VALUES (1, 0, '', 0, '') ON CONFLICT (id) DO NOTHING;
+-- Email verification and mail language (account plan A2,
+-- internal/auth/email.go). A new address waits in email_pending until its
+-- link (token stored as a hash) is opened. Additive within 28.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified_at timestamptz;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email_pending text NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email_token_hash text NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email_token_expires_at timestamptz;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS mail_language text NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS users_email_token ON users(email_token_hash) WHERE email_token_hash <> '';
 INSERT INTO schema_version(version, applied_at) VALUES (28, now())
 ON CONFLICT(version) DO UPDATE SET applied_at = EXCLUDED.applied_at;
 COMMIT;

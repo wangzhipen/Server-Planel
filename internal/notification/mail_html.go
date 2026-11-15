@@ -191,6 +191,12 @@ func mailBodies(subject string, message Message, now time.Time) (string, string)
 // with the plain text first and the HTML last (the one clients prefer).
 func mailMessage(from string, to []string, subject string, message Message, now time.Time) []byte {
 	htmlBody, plainBody := mailBodies(subject, message, now)
+	return mimeMessage(from, to, subject, plainBody, htmlBody, now)
+}
+
+// mimeMessage wraps a plain and an HTML body in the message headers. The
+// subject is encoded, so a line break in it cannot add a header.
+func mimeMessage(from string, to []string, subject, plainBody, htmlBody string, now time.Time) []byte {
 	raw := make([]byte, 12)
 	_, _ = rand.Read(raw)
 	boundary := "sp-" + hex.EncodeToString(raw)
