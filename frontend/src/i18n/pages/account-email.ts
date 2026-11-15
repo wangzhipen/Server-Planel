@@ -1,0 +1,71 @@
+// Settings → My account → Email (pages/account-email-card.tsx) and
+// Settings → Notifications → System mail (pages/system/system-mail-card.tsx).
+import { definePageMessages } from "@/i18n";
+
+definePageMessages(
+  "accountEmail",
+  {
+    title: "邮箱",
+    description: "验证过的邮箱用来接收安全通知，以及忘记密码时找回账号。",
+    current: "当前邮箱",
+    none: "还没有设置邮箱",
+    verified: "已验证",
+    unverified: "未验证",
+    unverifiedHint: "这个邮箱还没有验证，暂时收不到安全通知，也不能用来找回密码。",
+    newEmail: "新邮箱",
+    send: "发送验证邮件",
+    resend: "重新发送验证邮件",
+    sent: "验证邮件已发送到 {email}，请在 24 小时内打开邮件里的链接。",
+    pending: "等待验证：{email}（{time} 前有效）",
+    cancel: "取消更换",
+    cancelled: "已取消更换邮箱",
+    noMail: "管理员还没有设置系统邮件，暂时不能验证邮箱。",
+  },
+  {
+    title: "Email",
+    description: "A verified email receives security notices and lets you recover the account if you forget your password.",
+    current: "Current email",
+    none: "No email yet",
+    verified: "Verified",
+    unverified: "Not verified",
+    unverifiedHint: "This address isn't verified yet, so it receives no security notices and can't be used to recover your password.",
+    newEmail: "New email",
+    send: "Send verification mail",
+    resend: "Send verification mail again",
+    sent: "A verification mail went to {email}. Open the link in it within 24 hours.",
+    pending: "Waiting for verification: {email} (valid until {time})",
+    cancel: "Cancel change",
+    cancelled: "Email change cancelled",
+    noMail: "Your administrator hasn't set up system mail yet, so addresses can't be verified.",
+  },
+);
+
+definePageMessages(
+  "systemMail",
+  {
+    title: "系统邮件",
+    description: "账号验证、找回密码和安全通知从这里选的邮件渠道发出。只发给本人，每个邮箱每 10 分钟最多 5 封。",
+    channel: "发件渠道",
+    off: "不发送系统邮件",
+    noChannels: "还没有启用的邮件渠道。先在上面添加一个「邮件」类型的通知渠道。",
+    save: "保存",
+    saved: "已保存",
+    testTo: "测试收件邮箱",
+    testHint: "留空则发到你自己的账号邮箱",
+    test: "发送测试邮件",
+    testSent: "测试邮件已发出，请查收",
+  },
+  {
+    title: "System mail",
+    description: "Account verification, password recovery and security notices go out through the mail channel chosen here, only to the account owner, at most 5 per address every 10 minutes.",
+    channel: "Sending channel",
+    off: "Don't send system mail",
+    noChannels: "No enabled mail channel yet. Add a notification channel of type Email above first.",
+    save: "Save",
+    saved: "Saved",
+    testTo: "Test recipient",
+    testHint: "Leave empty to use your own account email",
+    test: "Send test mail",
+    testSent: "Test mail sent; check your inbox",
+  },
+);

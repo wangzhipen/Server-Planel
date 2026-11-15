@@ -44,6 +44,8 @@ type ManagedUser struct {
 	SessionCount       int      `json:"sessionCount"`
 	// ExpiresAt is when a temporary account stops working (RFC 3339).
 	ExpiresAt string `json:"expiresAt,omitempty"`
+	// EmailVerified: the address was confirmed through its link.
+	EmailVerified bool `json:"emailVerified"`
 }
 
 // userManager is implemented by the durable store. The in-memory store used by

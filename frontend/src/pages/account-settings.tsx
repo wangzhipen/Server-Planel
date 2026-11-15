@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { useConfirm } from "@/components/confirm-dialog";
 import { Field } from "@/components/ui/field";
+import { EmailCard } from "@/pages/account-email-card";
 
 const input = "h-10 w-full rounded-md border bg-background px-3 text-sm";
 
@@ -338,7 +339,6 @@ function APITokensCard() {
 function ProfileCard({ profile, onSaved }: { profile: AccountProfile; onSaved: () => void }) {
   const { tx } = useI18n();
   const [displayName, setDisplayName] = useState(profile.displayName);
-  const [email, setEmail] = useState(profile.email);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const roleLabel = profile.role === "admin" ? tx("管理员", "Administrator") : profile.role === "readonly" ? tx("只读审计员", "Read-only auditor") : profile.role === "user" ? tx("普通用户", "User") : tx("运维人员", "Operator");
@@ -354,7 +354,7 @@ function ProfileCard({ profile, onSaved }: { profile: AccountProfile; onSaved: (
           setBusy(true);
           setMessage(null);
           try {
-            await accountApi.updateProfile({ displayName, email });
+            await accountApi.updateProfile({ displayName });
             setMessage({ ok: true, text: tx("已保存", "Saved") });
             onSaved();
           } catch (error) {
@@ -364,7 +364,6 @@ function ProfileCard({ profile, onSaved }: { profile: AccountProfile; onSaved: (
           }
         }}>
           <Field label={tx("显示名称", "Display name")}><Input className={`${input}`} maxLength={64} value={displayName} onChange={(e) => setDisplayName(e.target.value)} /></Field>
-          <Field label={tx("邮箱", "Email")}><Input className={`${input}`} type="email" maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
           <div className="flex items-center gap-3 md:col-span-2">
             <Button type="submit" disabled={busy}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{tx("保存", "Save")}</Button>
             {profile.passwordExpiresAt && <span className="text-xs text-muted-foreground">{tx("密码到期：", "Password expires: ")}{formatDateTime(profile.passwordExpiresAt)}</span>}
@@ -385,6 +384,7 @@ export function AccountSection() {
   return (
     <div className="space-y-6">
       <ProfileCard profile={account.profile} onSaved={account.reload} />
+      <EmailCard profile={account.profile} onChanged={account.reload} />
       <PasswordChangeCard policy={account.policy} onChanged={account.reload} />
       <MFACard profile={account.profile} onChanged={account.reload} />
       <OwnSessionsCard />

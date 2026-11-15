@@ -127,7 +127,7 @@ func (s *postgresStore) listUsers(ctx context.Context) ([]ManagedUser, error) {
  (SELECT COUNT(*) FROM user_host_permissions p WHERE p.user_id=u.id),
  COALESCE((SELECT string_agg(g.group_id, ',' ORDER BY g.created_at) FROM user_host_group_permissions g WHERE g.user_id=u.id),''),
  (SELECT COUNT(*) FROM sessions x WHERE x.user_id=u.id AND x.expires_at > CURRENT_TIMESTAMP),
- u.expires_at
+ u.expires_at,u.email_verified_at IS NOT NULL
  FROM users u WHERE u.deleted_at IS NULL ORDER BY u.created_at`)
 	if err != nil {
 		return nil, err
@@ -138,7 +138,7 @@ func (s *postgresStore) listUsers(ctx context.Context) ([]ManagedUser, error) {
 		var user ManagedUser
 		var groups string
 		var expires sql.NullTime
-		if err := rows.Scan(&user.ID, &user.Username, &user.Role, &user.Status, &user.LastLoginAt, &user.CreatedAt, &user.DisplayName, &user.Email, &user.Note, &user.MFAEnabled, &user.MustChangePassword, &user.LockedUntil, &user.HostCount, &groups, &user.SessionCount, &expires); err != nil {
+		if err := rows.Scan(&user.ID, &user.Username, &user.Role, &user.Status, &user.LastLoginAt, &user.CreatedAt, &user.DisplayName, &user.Email, &user.Note, &user.MFAEnabled, &user.MustChangePassword, &user.LockedUntil, &user.HostCount, &groups, &user.SessionCount, &expires, &user.EmailVerified); err != nil {
 			return nil, err
 		}
 		if expires.Valid {

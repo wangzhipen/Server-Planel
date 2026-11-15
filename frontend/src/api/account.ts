@@ -24,6 +24,13 @@ export interface AccountProfile {
   passwordChangedAt?: string;
   passwordExpiresAt?: string;
   lastLoginAt?: string;
+  /** The address was confirmed through a link sent to it. */
+  emailVerified?: boolean;
+  /** A new address waiting for its link, and when that link stops working. */
+  pendingEmail?: string;
+  pendingEmailExpiresAt?: string;
+  /** System mail is set up, so an address can be verified. */
+  systemMail?: boolean;
 }
 
 export interface PasswordRules {
@@ -58,6 +65,8 @@ export interface ManagedUser {
   lockedUntil?: string;
   /** When a temporary account stops working (RFC 3339). */
   expiresAt?: string;
+  /** The address was confirmed through its link. */
+  emailVerified?: boolean;
   hostCount: number;
   groupIds: string[];
   sessionCount: number;
@@ -108,7 +117,7 @@ const id = (value: string) => encodeURIComponent(value);
 export const accountApi = {
   profile: (options?: Options) =>
     v8Api.call<{ success: boolean; profile: AccountProfile; policy: PasswordRules }>("GET", "/api/v8/account", undefined, options),
-  updateProfile: (payload: { displayName?: string; email?: string }) =>
+  updateProfile: (payload: { displayName?: string }) =>
     v8Api.call<{ success: boolean; profile: AccountProfile }>("PUT", "/api/v8/account", payload),
   changePassword: (currentPassword: string, newPassword: string) =>
     v8Api.call<{ success: boolean }>("PUT", "/api/v8/account/password", { currentPassword, newPassword }),
@@ -120,6 +129,10 @@ export const accountApi = {
   revokeOtherSessions: () => v8Api.call<{ success: boolean; revoked: number }>("DELETE", "/api/v8/account/sessions"),
   revokeSession: (sessionId: string) =>
     v8Api.call<{ success: boolean; revoked: number }>("DELETE", `/api/v8/account/sessions/${id(sessionId)}`),
+  changeEmail: (email: string, language: string) =>
+    v8Api.call<{ success: boolean; pendingEmail: string; expiresAt: string }>("POST", "/api/v8/account/email", { email, language }),
+  cancelEmailChange: () => v8Api.call<{ success: boolean }>("DELETE", "/api/v8/account/email"),
+  setLanguage: (language: string) => v8Api.call<{ success: boolean }>("PUT", "/api/v8/account/language", { language }),
 };
 
 export const userAdminApi = {
@@ -188,3 +201,10 @@ export function describeAgent(agent: string): string {
   const os = /Windows/.test(agent) ? "Windows" : /Mac OS X|Macintosh/.test(agent) ? "macOS" : /Android/.test(agent) ? "Android" : /iPhone|iPad/.test(agent) ? "iOS" : /Linux/.test(agent) ? "Linux" : "";
   return os ? `${browser} · ${os}` : browser;
 }
+
+/** Settings → Mail: the e-mail channel system mail goes out through. */
+export const systemMailApi = {
+  get: (options?: Options) => v8Api.call<{ success: boolean; channelId: string; configured: boolean }>("GET", "/api/v8/settings/mail", undefined, options),
+  save: (channelId: string) => v8Api.call<{ success: boolean; channelId: string; configured: boolean }>("PUT", "/api/v8/settings/mail", { channelId }),
+  test: (to: string) => v8Api.call<{ success: boolean }>("POST", "/api/v8/settings/mail/test", { to }),
+};

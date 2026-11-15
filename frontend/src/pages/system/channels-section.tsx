@@ -14,6 +14,7 @@ import { formatTimestamp } from "@/lib/formatters";
 import { Textarea } from "@/components/ui/textarea";
 import { field, text } from "@/pages/system/shared";
 import { Field } from "@/components/ui/field";
+import { SystemMailCard } from "@/pages/system/system-mail-card";
 
 /* ---------------- Notification channels ---------------- */
 
@@ -174,6 +175,7 @@ export function ChannelsSection() {
         <Button variant="outline" onClick={() => setChannels((items) => [...(items || []), { id: "", type: "dingtalk", name: "", enabled: true, events: ["task.failed", "alert.firing", "alert.resolved", "security", "probe"], smtpPort: 587, smtpSecurity: "starttls", to: [] }])}><Plus className="h-4 w-4" />{tx("添加渠道", "Add channel")}</Button>
         <Button onClick={() => void save()} disabled={busy !== ""}>{busy === "save" || busy === "test" ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}{busy === "test" ? tx("正在发送测试消息", "Sending test messages") : tx("保存并测试", "Save and test")}</Button>
       </div>
+      <SystemMailCard channels={channels} />
       <DeliveryLog />
     </div>
   );

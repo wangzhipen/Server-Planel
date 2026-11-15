@@ -13,6 +13,7 @@ import { Drawer, DrawerContent } from "@/components/ui/drawer";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/toast";
 import { useI18n } from "@/i18n";
+import "@/i18n/pages/account-email";
 import { formatTimestamp } from "@/lib/formatters";
 import { SessionsTable } from "@/pages/account-settings";
 import { ExpiryBadge, TemporaryAccount } from "@/pages/user-expiry";
@@ -35,7 +36,7 @@ function isLocked(user: ManagedUser) {
 }
 
 export function UserManagementPage() {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
   const [users, setUsers] = useState<ManagedUser[]>([]);
@@ -230,7 +231,7 @@ export function UserManagementPage() {
                         <PlainButton type="button" className="text-left" onClick={() => setDetail(user)}>
                           <span className="font-medium hover:underline">{user.username}</span>
                           {user.id === selfId && <Badge className="ml-2" variant="outline">{tx("你", "You")}</Badge>}
-                          {(user.displayName || user.email) && <span className="block text-xs text-muted-foreground">{[user.displayName, user.email].filter(Boolean).join(" · ")}</span>}
+                          {(user.displayName || user.email) && <span className="block text-xs text-muted-foreground">{[user.displayName, user.email].filter(Boolean).join(" · ")}{user.email && !user.emailVerified && <span className="ml-1 text-warning">{t("accountEmail.unverified")}</span>}</span>}
                         </PlainButton>
                       </td>
                       <td className="py-3 pr-3">

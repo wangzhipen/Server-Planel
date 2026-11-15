@@ -4,6 +4,7 @@ import { copyText } from "@/lib/clipboard";
 import { DESKTOP_TAB_LIMIT, desktopPost, isDesktop, loadDesktopTabs, openDesktopTab, panelOrigin, saveDesktopTabs, type DesktopActions } from "@/lib/desktop";
 import { AccountGate } from "@/components/account-gate";
 import { ReauthDialog } from "@/components/reauth-dialog";
+import { MailLanguageSync } from "@/components/mail-language-sync";
 import { WorkspaceRouteContext, requestWorkspaceLeave } from "@/lib/workspace-leave";
 import { useVisualViewport } from "@/hooks/use-visual-viewport";
 import { Suspense, lazy, useEffect, useRef, useState } from "react";
@@ -49,6 +50,7 @@ function AppFrame() {
     >
       <ReauthDialog />
       <AccountGate>
+        <MailLanguageSync />
         <AppContent />
       </AccountGate>
     </AppErrorBoundary>
