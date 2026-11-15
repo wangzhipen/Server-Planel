@@ -30,7 +30,7 @@ func newAuditService(db *sql.DB) *audit.Service {
 	return service
 }
 
-const usage = `usage: server-panel-admin reset-password <user> | reset-mfa <user> | allow-all-addresses | create-first-admin [user]`
+const usage = `usage: server-panel-admin reset-password <user> | reset-mfa <user> | allow-all-addresses | create-first-admin [user] | rotate-key [--apply]`
 
 // parseCommand maps a console subcommand to the PANEL_ADMIN_ACTION it runs.
 func parseCommand(args []string) (action, user string, ok bool) {

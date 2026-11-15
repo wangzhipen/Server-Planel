@@ -122,7 +122,20 @@ journalctl -u server-panel -f        # 实时日志
 server-panel-admin reset-password admin   # 忘记密码
 server-panel-admin reset-mfa admin        # 手机丢了，关闭两步验证
 server-panel-admin allow-all-addresses    # 地址白名单把自己挡在外面
+server-panel-admin rotate-key             # 预演：更换主密钥会改动哪些数据（不改任何东西）
 ```
+
+## 更换主密钥
+
+`/etc/server-panel.env` 里的 `PANEL_CREDENTIAL_ENCRYPTION_KEY` 加密了所有保存的密码、私钥、AI 密钥、两步验证密钥和通知、备份凭据，也用来给审计日志签名。怀疑它泄露时（例如这个文件被别人读到过），按下面的步骤更换：
+
+1. 先预演一次，看会改动哪些数据：`server-panel-admin rotate-key`
+2. 停止面板：`systemctl stop server-panel`
+3. 执行：`server-panel-admin rotate-key --apply`。所有数据在一个数据库事务里换成新密钥，审计日志链重新签名；新密钥写进 `/etc/server-panel.env`，不会显示在屏幕上；原来的文件保留为 `/etc/server-panel.env.before-key-rotation-时间`。
+4. 启动面板：`systemctl start server-panel`，确认能登录、主机能连上、审计日志「完整性」显示正常。
+5. 删除保留的旧文件，并重新做一次面板备份（旧备份里还是旧密钥）。
+
+如果第 3 步报错，数据库不会有任何改动，面板照旧用原来的密钥启动。
 
 ## 常见问题
 

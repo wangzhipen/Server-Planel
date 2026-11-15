@@ -28,6 +28,12 @@ func main() {
 	//   server-panel-admin allow-all-addresses
 	// They read the database address from /etc/server-panel.env, so an
 	// administrator locked out of the browser needs nothing else.
+	if len(os.Args) > 1 && os.Args[1] == "rotate-key" {
+		if err := rotateKey(os.Args[2:]); err != nil {
+			fatal(err)
+		}
+		return
+	}
 	if action, user, ok := parseCommand(os.Args[1:]); ok {
 		_ = os.Setenv("PANEL_ADMIN_ACTION", action)
 		if user != "" {
