@@ -84,7 +84,9 @@ func TestRelayMetricsExposeAggregateDesktopSeries(t *testing.T) {
 		t.Fatal(err)
 	}
 	recorder := httptest.NewRecorder()
-	server.metricsHandler(recorder, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	local := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+	local.RemoteAddr = "127.0.0.1:9100"
+	server.metricsHandler(recorder, local)
 	body := recorder.Body.String()
 	for _, metric := range []string{
 		"v8_relay_desktop_sessions_active",

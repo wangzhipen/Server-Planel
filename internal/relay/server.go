@@ -197,7 +197,28 @@ func (s *Server) ready(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]string{"status": "ready"})
 }
-func (s *Server) metricsHandler(w http.ResponseWriter, _ *http.Request) {
+// metricsAllowed admits a local scraper (a loopback peer that no proxy
+// relayed) or a caller presenting the panel credential: the Relay listens
+// on a public port and its counters are not for everyone.
+func (s *Server) metricsAllowed(r *http.Request) bool {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	relayed := r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("X-Real-Ip") != "" || r.Header.Get("Forwarded") != ""
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() && !relayed {
+		return true
+	}
+	presented := strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+	return presented != "" && subtle.ConstantTimeCompare([]byte(presented), []byte(s.panelCredential)) == 1
+}
+
+func (s *Server) metricsHandler(w http.ResponseWriter, r *http.Request) {
+	if !s.metricsAllowed(r) {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="server-panel-relay-metrics"`)
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4")
 	// Teardown is asynchronous; refresh gauges at scrape time as well as on
 	// send/close paths so a scrape can never expose a stale backlog sample.

@@ -129,7 +129,9 @@ func TestRelayRegistrationIssuesRestartStableCredential(t *testing.T) {
 		t.Fatalf("registration returned non-expiring credential: %q", response.Credential)
 	}
 	metrics := httptest.NewRecorder()
-	server.metricsHandler(metrics, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	scrape := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+	scrape.RemoteAddr = "127.0.0.1:9100"
+	server.metricsHandler(metrics, scrape)
 	if !strings.Contains(metrics.Body.String(), "v8_relay_credential_refresh_total 1") {
 		t.Fatalf("refresh metric missing: %s", metrics.Body.String())
 	}
