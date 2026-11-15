@@ -7,6 +7,8 @@ import { Bug, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { localize } from "@/i18n";
 import type { K8sCluster } from "./k8s-format";
+import { readClipboard } from "@/pages/terminal/terminal-shared";
+import { copyText } from "@/lib/clipboard";
 import { Select } from "@/components/ui/select";
 
 function terminalURL(clusterId: string, params: Record<string, string>) {
@@ -68,10 +70,37 @@ export function K8sTerminal({ cluster, namespace, pod, containers, canDebug }: {
       }
     };
     socket.onclose = () => setStatus((current) => current.state === "closed" ? current : { state: "closed" });
-    const input = term.onData((data) => { if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "input", data })); });
+    const send = (data: string) => { if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "input", data })); };
+    const input = term.onData(send);
+    // Paste and copy as in the host terminal (found in acceptance, r390, where
+    // Ctrl+V sent ^V): Ctrl+V lets the browser's paste event through, Ctrl+C
+    // with a selection copies, and right-click copies a selection or pastes.
+    term.attachCustomKeyEventHandler((event) => {
+      if (event.type !== "keydown") return true;
+      const key = event.key.toLowerCase();
+      const modifier = event.ctrlKey || event.metaKey;
+      if (modifier && key === "v") return false;
+      if (modifier && !event.shiftKey && key === "c" && term.hasSelection()) {
+        window.setTimeout(() => term.clearSelection(), 0);
+        return false;
+      }
+      return true;
+    });
+    const contextMenu = (event: MouseEvent) => {
+      event.preventDefault();
+      const selection = term.getSelection();
+      if (selection) {
+        void copyText(selection).catch(() => undefined);
+        term.clearSelection();
+      } else {
+        void readClipboard().then((text) => { if (text) send(text); });
+      }
+    };
+    const element = host.current;
+    element.addEventListener("contextmenu", contextMenu);
     const observer = new ResizeObserver(() => { fit?.fit(); sendResize(); });
     observer.observe(host.current);
-    return () => { observer.disconnect(); input.dispose(); socket.close(); term.dispose(); };
+    return () => { element.removeEventListener("contextmenu", contextMenu); observer.disconnect(); input.dispose(); socket.close(); term.dispose(); };
   }, [cluster.id, namespace, pod, container, debug, session]);
   return (
     <div className="space-y-2">
