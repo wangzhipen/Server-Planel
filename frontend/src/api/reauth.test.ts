@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { v8Api } from "@/api/v8";
-import { reauthRequest } from "@/components/reauth-dialog";
+import { lazyOpener, reauthRequest } from "@/components/reauth-host";
 
 function replies(...answers: Array<[number, unknown]>) {
   const fetch = vi.fn(async () => {
@@ -57,5 +57,27 @@ describe("identity check before sensitive actions", () => {
     expect(open).toHaveBeenCalledTimes(1);
     void ask();
     expect(open).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("lazyOpener", () => {
+  it("opens the dialog once it has loaded and mounted, and reuses it", async () => {
+    const lazy = lazyOpener(async () => { setTimeout(() => lazy.ready(async () => true), 0); });
+    await expect(lazy.open()).resolves.toBe(true);
+    let loads = 0;
+    const again = lazyOpener(async () => { loads += 1; setTimeout(() => again.ready(async () => true), 0); });
+    await Promise.all([again.open(), again.open()]);
+    await again.open();
+    expect(loads).toBe(1);
+  });
+
+  it("answers false when the dialog chunk cannot load", async () => {
+    const lazy = lazyOpener(() => Promise.reject(new Error("offline")));
+    await expect(lazy.open()).resolves.toBe(false);
+  });
+
+  it("answers false for prompts waiting when the dialog goes away", async () => {
+    const lazy = lazyOpener(async () => { setTimeout(() => lazy.ready(null), 0); });
+    await expect(lazy.open()).resolves.toBe(false);
   });
 });

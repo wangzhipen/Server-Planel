@@ -3,7 +3,7 @@ import { ConnectionBanner } from "@/components/connection-banner";
 import { copyText } from "@/lib/clipboard";
 import { DESKTOP_TAB_LIMIT, desktopPost, isDesktop, loadDesktopTabs, openDesktopTab, panelOrigin, saveDesktopTabs, type DesktopActions } from "@/lib/desktop";
 import { AccountGate } from "@/components/account-gate";
-import { ReauthDialog } from "@/components/reauth-dialog";
+import { ReauthHost } from "@/components/reauth-host";
 import { MailLanguageSync } from "@/components/mail-language-sync";
 import { WorkspaceRouteContext, requestWorkspaceLeave } from "@/lib/workspace-leave";
 import { useVisualViewport } from "@/hooks/use-visual-viewport";
@@ -48,7 +48,7 @@ function AppFrame() {
       homeLabel={t("nav.dashboard.label")}
       onHome={() => window.location.assign(appPath("/"))}
     >
-      <ReauthDialog />
+      <ReauthHost />
       <AccountGate>
         <MailLanguageSync />
         <AppContent />

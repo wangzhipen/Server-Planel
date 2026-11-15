@@ -1,6 +1,6 @@
 // The identity check the server asks for before sensitive actions
-// (REAUTH_REQUIRED). The generated API client calls
-// window.serverPanelReauth and sends the request again when it resolves true.
+// (REAUTH_REQUIRED). Loaded on the first prompt by components/reauth-host,
+// which hands its opener to the API client.
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -11,24 +11,10 @@ import { accountApi } from "@/api/account";
 import { v8Api } from "@/api/v8";
 import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
+import type { ReauthOpener } from "@/components/reauth-host";
 import "@/i18n/pages/reauth";
 
-declare global {
-  interface Window {
-    serverPanelReauth?: () => Promise<boolean>;
-  }
-}
-
-/** reauthRequest shares one pending prompt between concurrent requests. */
-export function reauthRequest(open: () => Promise<boolean>) {
-  let pending: Promise<boolean> | null = null;
-  return () => {
-    if (!pending) pending = open().finally(() => { pending = null; });
-    return pending;
-  };
-}
-
-export function ReauthDialog() {
+export function ReauthDialog({ onReady }: { onReady: (open: ReauthOpener | null) => void }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [needCode, setNeedCode] = useState(false);
@@ -39,7 +25,7 @@ export function ReauthDialog() {
   const resolver = useRef<((ok: boolean) => void) | null>(null);
 
   useEffect(() => {
-    window.serverPanelReauth = reauthRequest(() => new Promise<boolean>((resolve) => {
+    onReady(() => new Promise<boolean>((resolve) => {
       resolver.current = resolve;
       setPassword("");
       setCode("");
@@ -48,10 +34,10 @@ export function ReauthDialog() {
       accountApi.profile().then((value) => setNeedCode(Boolean(value.profile.mfaEnabled)), () => setNeedCode(false));
     }));
     return () => {
-      delete window.serverPanelReauth;
+      onReady(null);
       resolver.current?.(false);
     };
-  }, []);
+  }, [onReady]);
 
   const finish = (ok: boolean) => {
     setOpen(false);
