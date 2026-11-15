@@ -39,9 +39,14 @@ export function fixKindOf(event: Pick<SecurityEvent, "rule" | "hostId" | "source
   if (rule.startsWith("fw.")) return event.hostId ? "firewall" : "manual";
   if ((rule === "clamav.detection" || rule === "webshell.file") && !event.evidence?.quarantine) return "quarantine";
   if ((rule === "int.miner" || rule === "int.tmpexe" || rule === "int.revshell") && event.evidence?.pid && !event.evidence?.killed) return "kill";
+  // A login that succeeded is most likely the owner from a new address; it is
+  // reviewed one by one, never banned in bulk with the attackers.
+  if (SUCCESSFUL_LOGIN_RULES.has(rule)) return "manual";
   if (event.hostId && event.sourceIp && rule !== "fail2ban.banned" && rule !== "web.autoblock") return "block";
   return "manual";
 }
+
+const SUCCESSFUL_LOGIN_RULES = new Set(["host.ssh.newip", "panel.new_ip", "panel.new_device", "panel.new_device_and_ip", "panel.login_after_failures"]);
 
 interface Group { kind: FixKind; events: SecurityEvent[]; hosts: string[]; top: string }
 
