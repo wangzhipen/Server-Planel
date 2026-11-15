@@ -1,5 +1,12 @@
 [
   {
+    "release": 391,
+    "date": "2026-11-15",
+    "items": [
+      {"area":"panel","zh":"在「设置 → 外观」切换界面语言并保存后，「已保存」提示使用新选的语言，不再用切换前的语言","en":"After you change the interface language in Settings → Appearance and save, the Saved note is in the language you just chose instead of the one you left"}
+    ]
+  },
+  {
     "release": 390,
     "date": "2026-11-15",
     "items": [
