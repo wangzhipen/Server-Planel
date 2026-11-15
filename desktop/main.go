@@ -205,6 +205,9 @@ func openLogs() {
 	rotateLog(path, logSizeLimit)
 	if file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
 		logger = log.New(file, "", log.LstdFlags)
+		// The WebView2 library logs through the standard logger; without this
+		// its reasons for a failed view went nowhere.
+		log.SetOutput(file)
 		logf("start %s", Version)
 	}
 	crash := filepath.Join(dataDir(), "crash.log")
@@ -600,8 +603,10 @@ func (a *App) openDetached(panel *Panel, path, id string) bool {
 	}
 	a.config.Detached = append(a.config.Detached, DetachedWindow{ID: id, Panel: panel.ID, Path: path})
 	a.config.save()
-	a.openWindow(panel, path, id, true)
-	return true
+	window := a.openWindow(panel, path, id, true)
+	// A window whose view could not be created is already gone, and with it
+	// its entry, so it is not brought back at the next start either.
+	return a.windows[window.hwnd] == window
 }
 
 // Reserve capacity before the source terminal hands off any shells. All access

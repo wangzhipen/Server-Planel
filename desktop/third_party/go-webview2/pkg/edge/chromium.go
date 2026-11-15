@@ -61,7 +61,13 @@ type Chromium struct {
 	controller                       *ICoreWebView2Controller
 	webview                          *ICoreWebView2
 	inited                           uintptr
-	envCompleted                     *iCoreWebView2CreateCoreWebView2EnvironmentCompletedHandler
+	// Server Panel patch: set when creating the view failed or was given up,
+	// so Embed stops waiting and late completions are ignored.
+	failed                           uintptr
+	reported                         uintptr
+	// EmbedTimeout bounds how long Embed waits for the view (default 30 s).
+	EmbedTimeout time.Duration
+	envCompleted                   *iCoreWebView2CreateCoreWebView2EnvironmentCompletedHandler
 	controllerCompleted              *iCoreWebView2CreateCoreWebView2ControllerCompletedHandler
 	webMessageReceived               *iCoreWebView2WebMessageReceivedEventHandler
 	containsFullScreenElementChanged *ICoreWebView2ContainsFullScreenElementChangedEventHandler
@@ -189,7 +195,9 @@ func (e *Chromium) Embed(hwnd uintptr) bool {
 
 	browserArgs := strings.Join(e.AdditionalBrowserArgs, " ")
 	if err := createCoreWebView2EnvironmentWithOptions(e.BrowserPath, dataPath, e.envCompleted, browserArgs); err != nil {
-		e.errorCallback(fmt.Errorf("error calling Webview2Loader: %s", err.Error()))
+		atomic.StoreUintptr(&e.failed, 1)
+		e.reportFailure(fmt.Errorf("error calling Webview2Loader: %s", err.Error()))
+		return false
 	}
 
 	e.webview2RuntimeVersion, err = webviewloader.GetAvailableCoreWebView2BrowserVersionString(e.BrowserPath)
@@ -197,25 +205,61 @@ func (e *Chromium) Embed(hwnd uintptr) bool {
 		e.errorCallback(fmt.Errorf("error getting Webview2 runtime version: %s", err.Error()))
 	}
 
+	// Server Panel patch: the wait ends when the view exists, when creating it
+	// failed, or after EmbedTimeout. Without this a failed creation left the
+	// UI thread in this loop for good. A thread timer wakes GetMessage so the
+	// deadline is noticed even when nothing else arrives.
+	timeout := e.EmbedTimeout
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+	deadline := time.Now().Add(timeout)
+	timer, _, _ := procSetTimer.Call(0, 0, 250, 0)
+	defer procKillTimer.Call(0, timer)
 	var msg w32.Msg
-	for {
-		if atomic.LoadUintptr(&e.inited) != 0 {
-			break
-		}
+	for embedWaiting(&e.inited, &e.failed, deadline, time.Now()) {
 		r, _, _ := w32.User32GetMessageW.Call(
 			uintptr(unsafe.Pointer(&msg)),
 			0,
 			0,
 			0,
 		)
-		if r == 0 {
+		if r == 0 || int32(r) == -1 {
 			break
 		}
 		w32.User32TranslateMessage.Call(uintptr(unsafe.Pointer(&msg)))
 		w32.User32DispatchMessageW.Call(uintptr(unsafe.Pointer(&msg)))
 	}
+	if atomic.LoadUintptr(&e.inited) == 0 || e.webview == nil {
+		atomic.StoreUintptr(&e.failed, 1)
+		e.reportFailure(fmt.Errorf("WebView2 was not created within %s", timeout))
+		return false
+	}
 	e.Init("window.external={invoke:s=>window.chrome.webview.postMessage(s)}")
 	return true
+}
+
+var (
+	user32        = windows.NewLazySystemDLL("user32.dll")
+	procSetTimer  = user32.NewProc("SetTimer")
+	procKillTimer = user32.NewProc("KillTimer")
+)
+
+// embedWaiting reports whether Embed should keep pumping messages.
+func embedWaiting(inited, failed *uintptr, deadline, now time.Time) bool {
+	return atomic.LoadUintptr(inited) == 0 && atomic.LoadUintptr(failed) == 0 && now.Before(deadline)
+}
+
+// reportFailure records why the view could not be created, once, without
+// ending the process: the caller decides what to do with the window.
+func (e *Chromium) reportFailure(err error) {
+	if atomic.SwapUintptr(&e.reported, 1) != 0 {
+		return
+	}
+	log.Printf("[WebView2] %v\n", err)
+	if e.globalErrorCallback != nil {
+		e.globalErrorCallback(err)
+	}
 }
 
 func (e *Chromium) SetPadding(padding Rect) {
@@ -312,12 +356,12 @@ func (e *Chromium) Release() uintptr {
 }
 
 func (e *Chromium) EnvironmentCompleted(res uintptr, env *ICoreWebView2Environment) uintptr {
+	if atomic.LoadUintptr(&e.failed) != 0 {
+		return 0
+	}
 	if env == nil {
-		err := syscall.Errno(res)
-		log.Printf("[WebView2] Environment creation failed with error code %v: %v\n", res, err)
-		if e.globalErrorCallback != nil {
-			e.globalErrorCallback(fmt.Errorf("failed to create WebView2 environment: %w", err))
-		}
+		atomic.StoreUintptr(&e.failed, 1)
+		e.reportFailure(fmt.Errorf("failed to create WebView2 environment: %08x: %w", res, syscall.Errno(res)))
 		return res
 	}
 
@@ -328,14 +372,22 @@ func (e *Chromium) EnvironmentCompleted(res uintptr, env *ICoreWebView2Environme
 
 	err := env.CreateCoreWebView2Controller(e.hwnd, e.controllerCompleted)
 	if err != nil {
-		e.errorCallback(err)
+		atomic.StoreUintptr(&e.failed, 1)
+		e.reportFailure(fmt.Errorf("could not start creating the WebView2 controller: %w", err))
 	}
 	return 0
 }
 
 func (e *Chromium) CreateCoreWebView2ControllerCompleted(res uintptr, controller *ICoreWebView2Controller) uintptr {
-	if int32(res) < 0 {
-		e.errorCallback(fmt.Errorf("error creating controller with %08x: %s", res, syscall.Errno(res)))
+	// Server Panel patch: a failed or abandoned creation stops here instead of
+	// using a nil controller.
+	if atomic.LoadUintptr(&e.failed) != 0 {
+		return 0
+	}
+	if int32(res) < 0 || controller == nil {
+		atomic.StoreUintptr(&e.failed, 1)
+		e.reportFailure(fmt.Errorf("error creating controller with %08x: %s", res, syscall.Errno(res)))
+		return 0
 	}
 
 	var err error
@@ -357,8 +409,10 @@ func (e *Chromium) CreateCoreWebView2ControllerCompleted(res uintptr, controller
 	}
 	var token _EventRegistrationToken
 	e.webview, err = e.controller.GetCoreWebView2()
-	if err != nil {
-		e.errorCallback(err)
+	if err != nil || e.webview == nil {
+		atomic.StoreUintptr(&e.failed, 1)
+		e.reportFailure(fmt.Errorf("could not get the WebView2 view: %v", err))
+		return 0
 	}
 
 	e.webview.vtbl.AddRef.Call(uintptr(unsafe.Pointer(e.webview)))

@@ -332,11 +332,19 @@ func (w *Window) onMessage(message, source string) {
 		w.emit(map[string]any{"t": "windowPrepared", "id": m.ID, "ok": a.prepareDetach(w, m.ID)})
 	case "windowCommit":
 		ok := a.detachPending[m.ID] == w && w.panel != nil && validPanelPath(m.Path)
-		if ok {
-			delete(a.detachPending, m.ID)
-			ok = a.openDetached(w.panel, m.Path, m.ID)
+		if !ok {
+			w.emit(map[string]any{"t": "windowOpened", "id": m.ID, "ok": false})
+			break
 		}
-		w.emit(map[string]any{"t": "windowOpened", "id": m.ID, "ok": ok})
+		// The new window's view is created outside this page's message
+		// callback: creating it from inside one never completed and left the
+		// client stuck (found in acceptance, r390).
+		delete(a.detachPending, m.ID)
+		panel, path, id := w.panel, m.Path, m.ID
+		ui(func() {
+			opened := a.openDetached(panel, path, id)
+			w.emit(map[string]any{"t": "windowOpened", "id": id, "ok": opened})
+		})
 	case "pin":
 		w.setTop(m.On)
 	case "paletteClosed":

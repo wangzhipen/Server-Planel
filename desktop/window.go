@@ -154,7 +154,10 @@ func (w *Window) start() {
 		source, _ := args.GetSource()
 		w.onMessage(message, source)
 	}
-	view.Embed(w.hwnd)
+	if !view.Embed(w.hwnd) {
+		w.embedFailed()
+		return
+	}
 	view.SurviveErrors = true
 	bg := a.config.Theme.BgRGB
 	view.SetBackgroundColour(bg[0], bg[1], bg[2], 255)
@@ -185,6 +188,16 @@ func (w *Window) start() {
 	followMonitorScale(view)
 	w.layout()
 	w.load(w.startPath)
+}
+
+// embedFailed closes a window whose page view could not be created, so it is
+// neither left blank on screen nor restored at the next start. The reason is
+// already in the log.
+func (w *Window) embedFailed() {
+	logf("window %s: page view could not be created; closing it", w.id)
+	w.closing = true
+	w.view = nil
+	procDestroyWindow.Call(w.hwnd)
 }
 
 // load opens a page of this window's panel, or the connect screen without one.
