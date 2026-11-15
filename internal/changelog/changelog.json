@@ -1,5 +1,14 @@
 [
   {
+    "release": 392,
+    "date": "2026-11-15",
+    "items": [
+      {"area":"panel","zh":"面板按 ID 显示主机的地方（AI 定时任务、收件箱、MCP 调用记录、备份、传输、Git 部署、K8s 高可用、监控、证书、安全中心等）统一显示主机名；已删除的主机显示为「已删除的主机 · 短 ID」，不再显示一长串原始 ID","en":"Everywhere the panel names a host it knows by id (AI schedules, inbox, MCP call log, backups, transfers, Git deploy, K8s HA, monitoring, certificates, security center and more) shows the host name; a deleted host reads as Deleted host · short id instead of a long raw id"},
+      {"area":"panel","zh":"中文界面里，Compose 项目操作失败的原因（例如「无法删除托管项目的数据」「另一个项目操作正在进行」）显示为中文，不再显示英文原文","en":"In the Chinese interface, the reasons a Compose project action failed (for example the project data could not be removed, or another project operation is active) read in Chinese instead of English"},
+      {"area":"panel","zh":"状态标签（任务阶段、备份、Compose 服务、应用实例、告警级别、可疑文件、实验室网络、AI 工具结果等）按当前语言显示，不再显示 cancelled、critical 这样的原始值；「unhealthy」也不再被显示成「健康」","en":"Status labels (task stages, backups, Compose services, app instances, alert severity, suspicious files, lab networks, AI tool results and more) read in your language instead of raw values such as cancelled or critical, and unhealthy no longer shows as healthy"}
+    ]
+  },
+  {
     "release": 391,
     "date": "2026-11-15",
     "items": [
