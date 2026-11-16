@@ -1,5 +1,14 @@
 [
   {
+    "release": 399,
+    "date": "2026-11-17",
+    "items": [
+      {"area":"panel","zh":"Kubernetes 集群就绪度：新的「交付」页检查上线一个应用需要的七项——入口、证书、默认存储、负载均衡、指标、日志和镜像仓库，每项显示就绪、缺少或异常并给出处理办法；新建应用向导顶部也会提示缺什么","en":"Kubernetes cluster readiness: the new Delivery tab checks the seven things an app needs to go live — ingress, certificates, default storage, load balancer, metrics, logs and an image registry — each marked ready, missing or broken with how to fix it; the create wizard shows what is missing at the top"},
+      {"area":"panel","zh":"从代码构建镜像：添加 Git 仓库作为构建源，手动或推送 Webhook 触发，在集群里用 BuildKit 无根模式构建（有 Dockerfile 用它，没有按语言套模板），推送到已保存的仓库凭据或可选的集群内仓库，再经变更流程更新负载镜像，可实时看日志；节点不支持时会说明原因，面板不会提权构建","en":"Code to image: add a Git repository as a build source, build by hand or on a push webhook with rootless BuildKit inside the cluster (its Dockerfile if it has one, a language template otherwise), push to saved registry credentials or the optional in-cluster registry, and update the workload's image through the change pipeline, with a live log. A node that cannot build rootless says why; the panel never builds with raised privileges"},
+      {"area":"panel","zh":"K8s 蓝图：网站应用、网站加数据库、定时任务、Compose 转到集群四种，先出计划，确认一次后经变更流程部署，完成后给交付单（访问地址、项目、日志和回滚）","en":"K8s blueprints: a web app, a web app with a database, a scheduled job and Compose to cluster — a plan first, then one confirmation deploys it through the change pipeline and a delivery sheet gives the address, project, logs and rollback"}
+    ]
+  },
+  {
     "release": 398,
     "date": "2026-11-17",
     "items": [
