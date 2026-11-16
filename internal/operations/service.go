@@ -137,7 +137,7 @@ func IsMutatingOperation(request protocol.OperationRequest) bool {
 		return action == "create" || action == "update" || action == "adopt" || action == "delete" || action == "run" || action == "enable" || action == "disable"
 	}
 	if area == "website" {
-		return action == "create" || action == "update" || action == "delete" || action == "enable" || action == "disable" || action == "install" || action == "access"
+		return action == "create" || action == "update" || action == "delete" || action == "enable" || action == "disable" || action == "install" || action == "access" || action == "app_wordpress"
 	}
 	if area == "firewall" {
 		return action == "open" || action == "close"
@@ -477,6 +477,14 @@ func validateWebsiteRequest(request protocol.OperationRequest) error {
 	}
 	if action == "access" {
 		return validateWebsiteAccess(request)
+	}
+	// app_wordpress puts the WordPress program files into a new site's
+	// folder (a blueprint step, design B); never under a login user's home.
+	if action == "app_wordpress" {
+		if request.Port != 0 || !safeWebsiteRoot(request.Root) || strings.HasPrefix(request.Root, "/home/") || request.Proxy != "" {
+			return ErrInvalidRequest
+		}
+		return nil
 	}
 	if action == "create" || action == "update" {
 		if !safeWebsiteRoot(request.Root) && !safeWindowsWebsiteRoot(request.Root) || (request.Proxy != "" && !safeProxyTarget(request.Proxy)) {
@@ -827,6 +835,8 @@ func websiteCommand(request protocol.OperationRequest) (string, error) {
 		cleanup := `cleanup() { rc=$?; trap - EXIT; if [ "$rc" != 0 ] && [ "$aclChanged" = 1 ] && [ "$(getfacl -p -- "$home")" = "$aclAfter" ]; then if ! setfacl --restore="$aclBackup"; then echo 'website ACL rollback failed' >&2; rc=1; fi; fi; rm -f -- "$tmp"; if [ -n "$backup" ]; then rm -f -- "$backup"; fi; if [ -n "$aclBackup" ]; then rm -f -- "$aclBackup"; fi; exit "$rc"; }; trap cleanup EXIT; `
 		command := "set -eu; backup=; aclBackup=; aclChanged=0; aclAfter=; home=; tmp=$(mktemp " + shellQuote(tmp) + "); " + cleanup + "backup=$(mktemp " + shellQuote(backup) + "); aclBackup=$(mktemp " + shellQuote(backup) + "); " + prepareRoot + "target=" + shellQuote(fileName) + "; had=0; if sudo -n test -e \"$target\"; then sudo -n cp -- \"$target\" \"$backup\"; had=1; fi; printf '%s' " + shellQuote(content) + " > \"$tmp\"; " + phpStep + "sudo -n cp -- \"$tmp\" \"$target\"; if ! sudo -n nginx -t; then " + rollback + "; rm -f -- \"$tmp\" \"$backup\"; exit 1; fi; if ! sudo -n systemctl reload-or-restart nginx; then " + rollback + "; rm -f -- \"$tmp\" \"$backup\"; exit 1; fi; sudo -n systemctl enable nginx >/dev/null 2>&1 || true; rm -f -- \"$tmp\" \"$backup\""
 		return command, nil
+	case "app_wordpress":
+		return wordpressFilesScript(request.Root), nil
 	case "enable":
 		disabled := fileName + ".disabled"
 		return "set -eu; target=" + shellQuote(fileName) + "; disabled=" + shellQuote(disabled) + "; if sudo -n test -f \"$disabled\"; then if sudo -n test -e \"$target\"; then echo 'conflicting enabled and disabled website configs' >&2; exit 1; fi; sudo -n mv -- \"$disabled\" \"$target\"; if ! sudo -n nginx -t; then sudo -n mv -- \"$target\" \"$disabled\"; exit 1; fi; if ! sudo -n systemctl reload nginx; then sudo -n mv -- \"$target\" \"$disabled\"; sudo -n systemctl reload nginx || echo 'website enable rollback reload failed' >&2; exit 1; fi; else sudo -n test -f \"$target\" && sudo -n nginx -t && sudo -n systemctl reload nginx; fi", nil
@@ -840,6 +850,26 @@ func websiteCommand(request protocol.OperationRequest) (string, error) {
 	default:
 		return "", ErrInvalidRequest
 	}
+}
+
+// wordpressFilesScript downloads the current WordPress release into a site
+// folder that holds nothing but the panel's placeholder page, and gives it to
+// the PHP-FPM user so WordPress's own setup can write wp-config.php. It never
+// touches a folder with other files in it; a folder that already holds
+// WordPress is left as it is. Database passwords are not passed: the setup
+// page asks for them, and the panel keeps them in its credential store.
+func wordpressFilesScript(root string) string {
+	const source = "https://wordpress.org/latest.tar.gz"
+	return "set -eu; root=" + shellQuote(root) + "; " +
+		"if sudo -n test -f \"$root/wp-includes/version.php\"; then echo 'WordPress is already in this folder'; exit 0; fi; " +
+		"if sudo -n test -d \"$root\" && [ -n \"$(sudo -n find \"$root\" -mindepth 1 -maxdepth 1 ! -name index.html | head -n 1)\" ]; then echo 'the site folder is not empty; WordPress was not copied into it' >&2; exit 1; fi; " +
+		"tmp=$(mktemp -d); trap 'rm -rf -- \"$tmp\"' EXIT; " +
+		"if command -v curl >/dev/null 2>&1; then curl -fsSL --max-time 300 -o \"$tmp/wp.tar.gz\" " + source + "; else wget -q -T 300 -O \"$tmp/wp.tar.gz\" " + source + "; fi; " +
+		"tar -xzf \"$tmp/wp.tar.gz\" -C \"$tmp\"; test -f \"$tmp/wordpress/wp-includes/version.php\"; " +
+		"umask 022; sudo -n mkdir -p -- \"$root\"; sudo -n rm -f -- \"$root/index.html\"; sudo -n cp -a -- \"$tmp/wordpress/.\" \"$root/\"; " +
+		"owner=$(ps -eo user=,comm= | awk '$2 ~ /^php-fpm/ && $1 != \"root\" {print $1; exit}'); [ -n \"$owner\" ] || owner=www-data; id \"$owner\" >/dev/null 2>&1 || owner=nginx; " +
+		"sudo -n chown -R \"$owner\":\"$owner\" -- \"$root\"; " +
+		"printf 'WordPress %s copied to %s\\n' \"$(sed -n \"s/^\\$wp_version = '\\(.*\\)';/\\1/p\" \"$root/wp-includes/version.php\" 2>/dev/null)\" \"$root\""
 }
 
 func cronCommand(request protocol.OperationRequest) (string, error) {

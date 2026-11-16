@@ -151,3 +151,7 @@ PUT /api/v8/account/password
 PUT /api/v8/account/passkeys/{passkeyId}
 POST /api/v8/dashboard/duty/{key}/dismiss
 POST /api/v8/dashboard/duty/{key}/snooze
+POST /api/v8/blueprints/{blueprintId}/plan
+POST /api/v8/blueprints/{blueprintId}/run
+POST /api/v8/blueprints/runs/{runId}/retry
+POST /api/v8/blueprints/runs/{runId}/undo

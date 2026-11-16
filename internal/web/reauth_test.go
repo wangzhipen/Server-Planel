@@ -81,7 +81,7 @@ func TestWithReauth(t *testing.T) {
 	if err := check(context.Background(), principal, request("", "spk_example")); err != nil {
 		t.Fatalf("API tokens are exempt: %v", err)
 	}
-	ai := request(session.Token, "").WithContext(context.WithValue(context.Background(), aiCallerKey{}, principal))
+	ai := request(session.Token, "").WithContext(context.WithValue(context.Background(), aiCallerKey{}, inProcessCaller{principal: principal, via: "AI"}))
 	if err := check(context.Background(), principal, ai); !errors.Is(err, v8server.ErrReauthRequired) {
 		t.Fatalf("the assistant must send the user to the page: %v", err)
 	}

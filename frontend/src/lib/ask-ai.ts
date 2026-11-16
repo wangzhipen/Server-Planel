@@ -42,6 +42,14 @@ export function attachToAgent(image: string) {
   window.dispatchEvent(new CustomEvent(EVENT));
 }
 
+/** Opens the assistant with a sentence in its composer, unsent, for the
+ * user to finish (the overview's "launch your first site"). */
+export function draftForAI(prompt: string) {
+  if (!prompt.trim()) return;
+  pending = { prompt, draft: true };
+  window.dispatchEvent(new CustomEvent(EVENT));
+}
+
 /** Opens the assistant on an existing conversation. */
 export function openAIConversation(conversationId: string) {
   if (!conversationId) return;

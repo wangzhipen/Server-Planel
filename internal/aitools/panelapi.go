@@ -62,6 +62,8 @@ var excludedPath = regexp.MustCompile(`(?i)(/download|/upload|/stream|^/ws/|/pas
 // tools cover reads with redaction.
 var excludedRoutes = map[string]bool{
 	"k8s.secret.reveal": true, "k8s.clusters.create": true, "k8s.clusters.reconnect": true, "k8s.watch": true, "k8s.clusters.certificates.renew": true,
+	// Blueprints have their own tools; a run always shows its plan card.
+	"blueprints.list": true, "blueprints.runs": true, "blueprints.run.detail": true, "blueprints.run.retry": true, "blueprints.run.undo": true, "blueprints.plan": true, "blueprints.run": true,
 	"k8s.registries.plan": true, "k8s.registries.apply": true, "k8s.backups.target": true, "k8s.backups.target.delete": true,
 }
 

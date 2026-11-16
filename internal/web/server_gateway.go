@@ -184,7 +184,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 			}
 		}
 		if _, ai := aiCaller(request); ai {
-			message += " · via AI"
+			message += " · via " + firstNonEmpty(callerVia(request), "AI")
 		}
 		s.recordAudit(ctx, auth.User{ID: principal.ID, Username: principal.Username, Role: principal.Role}, "api.v8.request", hostID, request.URL.Path, outcome, message)
 	}
@@ -428,6 +428,8 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 		changeHandler.Changed = feed.Invalidate
 	}
 	v8api.RegisterAssetChangeRoutes(gateway.API(), changeHandler)
+	v8api.RegisterBlueprintRoutes(gateway.API(), &v8api.BlueprintHandler{Runner: s.services.Blueprints, Hosts: s.services.Hosts, Audit: s.services.Audit})
+	s.startBlueprints()
 	registerAgentDiagnoseRoute(gateway.API(), s)
 	v8api.RegisterFileOpsRoutes(gateway.API(), &v8api.FileOpsHandler{Files: s.services.Files})
 	v8api.RegisterDockerOpsRoutes(gateway.API(), &v8api.DockerOpsHandler{Docker: s.services.DockerOps})

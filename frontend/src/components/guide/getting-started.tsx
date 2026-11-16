@@ -3,10 +3,12 @@
 // as a verified email). Hidden for good with "Don't show again"; the user
 // menu's "Getting started" brings it back with the tour.
 import { useEffect, useState } from "react";
-import { CheckCircle2, Circle, Compass, X } from "lucide-react";
+import { CheckCircle2, Circle, Compass, Sparkles, X } from "lucide-react";
 import { accountApi, type AccountProfile } from "@/api/account";
 import { v8Api } from "@/api/v8";
 import { Button } from "@/components/ui/button";
+import { PlainButton } from "@/components/ui/plain-button";
+import { draftForAI } from "@/lib/ask-ai";
 import { Progress } from "@/components/ui/progress";
 import { useI18n } from "@/i18n";
 import { openHelp } from "@/lib/help-open";
@@ -125,6 +127,11 @@ export function GettingStarted({ onNavigate }: { onNavigate: (path: string) => v
             <Button size="sm" variant="ghost" onClick={hide}>{t("guide.list.hide")}</Button>
           </div>
         </>
+      )}
+      {hasHosts && profile.role !== "readonly" && (
+        <PlainButton type="button" onClick={() => draftForAI(t("guide.list.launchPrompt"))} className="mt-3 flex items-center gap-2 text-sm text-primary hover:underline">
+          <Sparkles className="h-4 w-4" />{t("guide.list.launch")}
+        </PlainButton>
       )}
     </section>
   );

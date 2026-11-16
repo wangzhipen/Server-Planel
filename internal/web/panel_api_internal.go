@@ -17,15 +17,32 @@ import (
 // context, so a remote client can never present one.
 type aiCallerKey struct{}
 
+type inProcessCaller struct {
+	principal v8server.Principal
+	via       string // who drives the call: "AI", "blueprint <run>"
+}
+
 func aiCaller(request *http.Request) (v8server.Principal, bool) {
-	principal, ok := request.Context().Value(aiCallerKey{}).(v8server.Principal)
-	return principal, ok && principal.ID != ""
+	caller, ok := request.Context().Value(aiCallerKey{}).(inProcessCaller)
+	return caller.principal, ok && caller.principal.ID != ""
+}
+
+// callerVia names what made an in-process call, for the audit row.
+func callerVia(request *http.Request) string {
+	caller, _ := request.Context().Value(aiCallerKey{}).(inProcessCaller)
+	return caller.via
 }
 
 // CallAPIAs runs one /api/v8 request for a user through the whole gateway:
 // route permissions, host authorization, read-only accounts, rate limits and
 // the audit log treat it exactly like the same request from the browser.
 func (s *Server) CallAPIAs(ctx context.Context, userID, method, path string, query url.Values, body []byte) (int, []byte, error) {
+	return s.CallAPIVia(ctx, "AI", userID, method, path, query, body)
+}
+
+// CallAPIVia is CallAPIAs for another in-process driver (a blueprint run);
+// the audit row names it. Like the AI it cannot pass an identity check.
+func (s *Server) CallAPIVia(ctx context.Context, via, userID, method, path string, query url.Values, body []byte) (int, []byte, error) {
 	if s.services.Auth == nil {
 		return 0, nil, errors.New("authentication is unavailable")
 	}
@@ -58,7 +75,7 @@ func (s *Server) CallAPIAs(ctx context.Context, userID, method, path string, que
 	if len(query) > 0 {
 		target += "?" + query.Encode()
 	}
-	request, err := http.NewRequestWithContext(context.WithValue(ctx, aiCallerKey{}, principal), method, target, bytes.NewReader(body))
+	request, err := http.NewRequestWithContext(context.WithValue(ctx, aiCallerKey{}, inProcessCaller{principal: principal, via: via}), method, target, bytes.NewReader(body))
 	if err != nil {
 		return 0, nil, err
 	}

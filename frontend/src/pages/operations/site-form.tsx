@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { useI18n } from "@/i18n";
 import type { ManagedSite } from "@/pages/operations/website-parsers";
+import { BlueprintChoices, type BlueprintSummary } from "@/pages/operations/blueprint-launch";
 
 const domainPattern = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*$/;
 
@@ -47,7 +48,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-export function SiteForm({ draft, onChange, site, windowsHost, rootBase, saving, onCancel, onSave }: {
+export function SiteForm({ draft, onChange, site, windowsHost, rootBase, saving, onCancel, onSave, onBlueprint }: {
   draft: SiteDraft;
   onChange: (draft: SiteDraft) => void;
   /** The site being edited; none for a new site. */
@@ -58,6 +59,8 @@ export function SiteForm({ draft, onChange, site, windowsHost, rootBase, saving,
   onCancel: () => void;
   /** Throws when the site was not saved; the form keeps what was entered. */
   onSave: () => Promise<void>;
+  /** "From a blueprint" (design B): a new site on Linux can start from a recipe. */
+  onBlueprint?: (blueprint: BlueprintSummary) => void;
 }) {
   const { tx, t } = useI18n();
   const update = (patch: Partial<SiteDraft>) => onChange({ ...draft, ...patch });
@@ -119,7 +122,7 @@ export function SiteForm({ draft, onChange, site, windowsHost, rootBase, saving,
       onFinish={onSave}
       finishLabel={tx("创建网站", "Create the site")}
       steps={[
-        { id: "kind", title: tx("类型", "Kind"), description: tx("这个网站怎么提供内容", "How the site serves its content"), content: kind },
+        { id: "kind", title: tx("类型", "Kind"), description: tx("这个网站怎么提供内容", "How the site serves its content"), content: !windowsHost && onBlueprint ? <div className="space-y-3">{kind}<BlueprintChoices onPick={onBlueprint} /></div> : kind },
         { id: "address", title: tx("地址", "Address"), description: tx("域名、目录或代理目标、端口", "Domain, folder or proxy target, port"), content: address, validate: () => draftError(draft, tx, windowsHost) || undefined },
         {
           // Checked again: going back to change the kind can make the address wrong.

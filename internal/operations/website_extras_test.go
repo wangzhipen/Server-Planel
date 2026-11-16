@@ -77,3 +77,34 @@ func TestWebsiteScriptsParse(t *testing.T) {
 		}
 	}
 }
+
+func TestWordPressFilesOnlyGoIntoANewSiteFolder(t *testing.T) {
+	good := protocol.OperationRequest{Area: "website", Action: "app_wordpress", Domain: "blog.example.com", Root: "/var/www/blog.example.com", Confirm: true}
+	if err := ValidateRequest(good); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []protocol.OperationRequest{
+		{Area: "website", Action: "app_wordpress", Domain: "blog.example.com", Root: "/home/ann/www/blog", Confirm: true},
+		{Area: "website", Action: "app_wordpress", Domain: "blog.example.com", Root: "/var/www/../etc", Confirm: true},
+		{Area: "website", Action: "app_wordpress", Domain: "blog.example.com", Root: "/var/www/x", Port: 80, Confirm: true},
+		{Area: "website", Action: "app_wordpress", Domain: "bad domain", Root: "/var/www/x", Confirm: true},
+	} {
+		if ValidateRequest(bad) == nil {
+			t.Fatalf("accepted %+v", bad)
+		}
+	}
+	command, err := websiteCommand(good)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, required := range []string{"the site folder is not empty", "WordPress is already in this folder", "https://wordpress.org/latest.tar.gz", "trap 'rm -rf", "chown -R"} {
+		if !strings.Contains(command, required) {
+			t.Fatalf("missing %q", required)
+		}
+	}
+	if bash, err := exec.LookPath("bash"); err == nil {
+		if output, err := exec.Command(bash, "-n", "-c", command).CombinedOutput(); err != nil {
+			t.Fatalf("script does not parse: %v %s", err, output)
+		}
+	}
+}

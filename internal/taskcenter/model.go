@@ -39,6 +39,7 @@ const (
 	SourceK8s        Source = "k8s"
 	SourceRunbook    Source = "runbook"
 	SourceFiles      Source = "files"
+	SourceBlueprint  Source = "blueprint"
 )
 
 type Task struct {

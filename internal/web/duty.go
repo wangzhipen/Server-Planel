@@ -237,6 +237,11 @@ func newDuty(services *Services) *duty.Service {
 			return out, nil
 		})
 	}
+	if runner := services.Blueprints; runner != nil {
+		add("blueprints", func(ctx context.Context, now time.Time) ([]duty.Item, error) {
+			return blueprintItems(ctx, runner, hostName, now)
+		})
+	}
 	if store := services.Inventory; store != nil {
 		add("changes", func(ctx context.Context, now time.Time) ([]duty.Item, error) {
 			changes := store.ChangeLog()

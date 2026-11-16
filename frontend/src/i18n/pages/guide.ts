@@ -29,6 +29,8 @@ definePageMessages(
       allDone: "都完成了！以后可以从右上角头像菜单里的「使用向导」再次打开。",
       close: "关闭",
       noHosts: "管理员还没有给你分配主机，分配后就可以开始管理服务器了。",
+      launch: "说一句话上线第一个站点",
+      launchPrompt: "帮我在这台主机上建一个 WordPress，域名是 ",
       go: "去完成",
       steps: {
         tour: { title: "了解界面", body: "一分钟看懂导航、主机、搜索和告警。" },
@@ -70,6 +72,8 @@ definePageMessages(
       allDone: "All done! You can open the guide again from your avatar menu at the top right.",
       close: "Close",
       noHosts: "Your administrator hasn't given you any hosts yet. Once they do, you can start managing servers.",
+      launch: "Launch your first site with one sentence",
+      launchPrompt: "Set up WordPress on this host, with the domain ",
       go: "Do it",
       steps: {
         tour: { title: "Take the tour", body: "One minute on navigation, hosts, search and alerts." },

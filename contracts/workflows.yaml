@@ -197,7 +197,75 @@ routes:
     path: /api/v8/notifications/webhook/test
     response: V8NotificationWebhookResult
     permission: admin
+  - name: blueprints.list
+    method: GET
+    path: /api/v8/blueprints
+    response: V8BlueprintList
+    permission: authenticated
+  - name: blueprints.runs
+    method: GET
+    path: /api/v8/blueprints/runs
+    response: V8BlueprintRuns
+    permission: authenticated
+  - name: blueprints.run.detail
+    method: GET
+    path: /api/v8/blueprints/runs/{runId}
+    response: V8BlueprintRunResult
+    permission: authenticated
+  - name: blueprints.run.retry
+    method: POST
+    path: /api/v8/blueprints/runs/{runId}/retry
+    response: V8BlueprintRunResult
+    permission: authenticated
+  - name: blueprints.run.undo
+    method: POST
+    path: /api/v8/blueprints/runs/{runId}/undo
+    request: V8BlueprintUndoInput
+    response: V8BlueprintRunResult
+    permission: authenticated
+  - name: blueprints.plan
+    method: POST
+    path: /api/v8/blueprints/{blueprintId}/plan
+    request: V8BlueprintInput
+    response: V8BlueprintPlanResult
+    permission: authenticated
+  - name: blueprints.run
+    method: POST
+    path: /api/v8/blueprints/{blueprintId}/run
+    request: V8BlueprintRunInput
+    response: V8BlueprintRunResult
+    permission: authenticated
 schema:
+  V8BlueprintList:
+    fields:
+      success: boolean
+      blueprints: object[]
+  V8BlueprintRuns:
+    fields:
+      success: boolean
+      runs: object[]
+  V8BlueprintInput:
+    fields:
+      hostId: string
+      values: object
+  V8BlueprintRunInput:
+    fields:
+      hostId: string
+      values: object
+      confirm: boolean
+  V8BlueprintUndoInput:
+    fields:
+      confirm: boolean
+  V8BlueprintPlanResult:
+    fields:
+      success: boolean
+      plan: object
+      missing: object[]?
+  V8BlueprintRunResult:
+    fields:
+      success: boolean
+      run: object
+      taskId: string?
   V8Onboarding:
     fields:
       success: boolean

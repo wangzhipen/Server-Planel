@@ -50,6 +50,9 @@ type LocalTool struct {
 	Undo     func(call LocalCall, result any) UndoPlan
 	NoUndo   string
 	Revert   func(context.Context, LocalCall) (any, error)
+	// AlwaysAsk: the change shows its card even when the conversation runs
+	// changes by itself (launching a site is not routine upkeep).
+	AlwaysAsk bool
 }
 
 type LocalCall struct {
@@ -301,7 +304,7 @@ func (s *Service) invokeLocal(ctx context.Context, input ChatRequest, tool Local
 	if tool.RiskFor != nil {
 		risk = tool.RiskFor(arguments)
 	}
-	if autoApproved(input, risk) || input.Headless && input.Autonomy == HeadlessAuto && !strings.EqualFold(strings.TrimSpace(risk), "L3") {
+	if !tool.AlwaysAsk && (autoApproved(input, risk) || input.Headless && input.Autonomy == HeadlessAuto && !strings.EqualFold(strings.TrimSpace(risk), "L3")) {
 		value, err, change := s.applyChange(ctx, tool, LocalCall{UserID: input.UserID, Role: input.UserRole, HostID: hostID, Arguments: arguments}, summary, risk, "auto")
 		if input.OnAutoAction != nil {
 			input.OnAutoAction(tool.Name, hostID, summary, err)

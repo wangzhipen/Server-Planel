@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -50,8 +51,9 @@ func TestEvalRoutes(t *testing.T) {
 	if record := serve(hosts.RoleMember, handler, http.MethodPost, "/api/v8/ai/evals", `{}`); record.Code != http.StatusForbidden {
 		t.Fatalf("member start: %d", record.Code)
 	}
+	ops, _ := aieval.Scenarios("ops")
 	record := serve("admin", handler, http.MethodGet, "/api/v8/ai/evals", "")
-	if record.Code != http.StatusOK || !strings.Contains(record.Body.String(), `"runs":[]`) || !strings.Contains(record.Body.String(), `"tasks":3`) {
+	if record.Code != http.StatusOK || !strings.Contains(record.Body.String(), `"runs":[]`) || !strings.Contains(record.Body.String(), fmt.Sprintf(`"tasks":%d}`, len(ops))) {
 		t.Fatalf("admin list: %d %s", record.Code, record.Body.String())
 	}
 	if record := serve("admin", handler, http.MethodGet, "/api/v8/ai/evals/eval_missing", ""); record.Code != http.StatusNotFound {

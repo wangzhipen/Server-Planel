@@ -121,6 +121,10 @@ func restrictedAccountAllowed(path string) bool {
 }
 
 func readOnlyAllowed(path, method string) bool {
+	// A read-only account may see a blueprint plan (design B), not run it.
+	if method == http.MethodPost && strings.HasPrefix(path, "/api/v8/blueprints/") && strings.HasSuffix(path, "/plan") && strings.Count(path, "/") == 5 {
+		return true
+	}
 	if method == http.MethodPost && strings.HasPrefix(path, "/api/v8/hosts/") {
 		parts := strings.Split(strings.TrimPrefix(path, "/api/v8/hosts/"), "/")
 		if len(parts) == 4 && parts[0] != "" && parts[1] == "database" && parts[2] == "data" && (parts[3] == "tables" || parts[3] == "columns" || parts[3] == "query") {

@@ -45,3 +45,21 @@ func TestConfirmationsCannotBeBypassed(t *testing.T) {
 		t.Fatalf("forged card: err=%v ran=%d", err, ran)
 	}
 }
+
+// A tool that always asks (blueprint_run) shows its card in auto mode and
+// waits in a headless automatic run.
+func TestAlwaysAskToolsNeverRunWithoutACard(t *testing.T) {
+	db := streamTestDB(t)
+	ran := 0
+	tool := LocalTool{Name: "blueprint_run", Risk: "L2", AlwaysAsk: true, Run: func(context.Context, LocalCall) (any, error) { ran++; return "ok", nil }}
+	service := NewService(db, Config{})
+	service.SetLocalTools(func(context.Context, string, string, string, string) []LocalTool { return []LocalTool{tool} })
+	ctx := context.Background()
+	if _, err, plan := service.invokeLocal(ctx, ChatRequest{UserID: "u1", UserRole: "admin", HostID: "h1", Autonomy: "auto"}, tool, map[string]any{"blueprint": "wordpress"}); err != nil || plan.Token == "" || ran != 0 {
+		t.Fatalf("auto mode: plan=%+v err=%v ran=%d", plan, err, ran)
+	}
+	value, err, _ := service.invokeLocal(ctx, ChatRequest{UserID: "u1", UserRole: "admin", HostID: "h1", Headless: true, Autonomy: HeadlessAuto}, tool, map[string]any{"blueprint": "wordpress"})
+	if err != nil || ran != 0 || value.(map[string]any)["status"] != "waiting_confirmation" {
+		t.Fatalf("headless: value=%v err=%v ran=%d", value, err, ran)
+	}
+}

@@ -23,6 +23,8 @@ import { type ManagedSite, parseExistingSites, parseWebsiteList, websiteFailure 
 import { Busy, type JsonRecord, operationResponseSucceeded, Output, type ReadyProps, record, Shell } from "@/pages/operations/shared";
 import { Input } from "@/components/ui/input";
 import { draftFor, SiteForm, type SiteDraft } from "@/pages/operations/site-form";
+import { BlueprintLaunch, type BlueprintSummary } from "@/pages/operations/blueprint-launch";
+import "@/i18n/pages/blueprints";
 import { onPanelNavigate, prefillFor } from "@/lib/panel-links";
 
 export function ProductWebsitePage({
@@ -33,6 +35,7 @@ export function ProductWebsitePage({
   const { t, tx } = useI18n();
   const { toast } = useToast();
   const [editing, setEditing] = useState<{ site?: ManagedSite; draft: SiteDraft } | null>(null);
+  const [launch, setLaunch] = useState<BlueprintSummary | null>(null);
   const [viewer, setViewer] = useState<{ title: string; output: string; loading: boolean } | null>(null);
   const [pending, setPending] = useState<{ site: ManagedSite; action: "enable" | "disable" | "delete" } | null>(null);
   const [care, setCare] = useState<{ site: ManagedSite; kind: "speed" | "tamper" } | null>(null);
@@ -275,13 +278,14 @@ export function ProductWebsitePage({
               </CardContent>
             </Card>
 
-            <Dialog open={Boolean(editing)} onOpenChange={(open) => !open && !saving && setEditing(null)}>
+            <Dialog open={Boolean(editing)} onOpenChange={(open) => { if (!open && !saving) { if (launch) void state.run("list"); setEditing(null); setLaunch(null); } }}>
               <DialogContent>
                 <DialogHeader>
-                  <DialogTitle>{editing?.site ? tx("编辑网站", "Edit site") : tx("创建网站", "New site")}</DialogTitle>
-                  <DialogDescription>{editing?.site ? tx("保存前会用 nginx -t 校验配置，失败时自动回滚。", "The config is checked with nginx -t and rolled back if it fails.") : tx("三步：类型、地址、备份与确认。", "Three steps: kind, address, backup and review.")}</DialogDescription>
+                  <DialogTitle>{editing?.site ? tx("编辑网站", "Edit site") : launch ? t("blueprints.fromBlueprint") : tx("创建网站", "New site")}</DialogTitle>
+                  <DialogDescription>{editing?.site ? tx("保存前会用 nginx -t 校验配置，失败时自动回滚。", "The config is checked with nginx -t and rolled back if it fails.") : launch ? t("blueprints.fromBlueprintHint") : tx("三步：类型、地址、备份与确认。", "Three steps: kind, address, backup and review.")}</DialogDescription>
                 </DialogHeader>
-                {editing && <SiteForm draft={editing.draft} onChange={(draft) => setEditing({ ...editing, draft })} site={editing.site} windowsHost={windowsHost} rootBase={rootBase} saving={saving} onCancel={() => setEditing(null)} onSave={persist} />}
+                {editing && launch && state.hostId ? <BlueprintLaunch blueprint={launch} hostId={state.hostId} initial={editing.draft.domain ? { domain: editing.draft.domain } : undefined} onBack={() => setLaunch(null)} onNavigate={(path) => window.dispatchEvent(new CustomEvent("server-panel:navigate", { detail: { path } }))} />
+                  : editing && <SiteForm draft={editing.draft} onChange={(draft) => setEditing({ ...editing, draft })} site={editing.site} windowsHost={windowsHost} rootBase={rootBase} saving={saving} onCancel={() => setEditing(null)} onSave={persist} onBlueprint={editing.site ? undefined : setLaunch} />}
               </DialogContent>
             </Dialog>
 
