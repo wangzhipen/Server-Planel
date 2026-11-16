@@ -1,5 +1,12 @@
 [
   {
+    "release": 394,
+    "date": "2026-11-16",
+    "items": [
+      {"area":"panel","zh":"邀请链接可以正常打开并创建账号，成员管理里的邀请列表也能正常显示；此前在 PostgreSQL 上会显示「暂时无法接受邀请」。「我的账号」里的邮箱卡片和 Passkey 列表也修复了同样的问题","en":"Invitation links open and make the account again, and the invitation list in Members loads; on PostgreSQL they said invitations were unavailable. The email card and the passkey list under My account had the same fault and are fixed"}
+    ]
+  },
+  {
     "release": 393,
     "date": "2026-11-16",
     "items": [
