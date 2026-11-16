@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 
 import { v8Api } from "@/api/v8";
@@ -16,7 +16,9 @@ import {
 import { ImageInput, rememberImages } from "./k8s-images";
 import { QuantityInput } from "./k8s-quantity";
 import { ChangeReview, type Plan } from "./k8s-change";
-import { useK8sLive } from "./k8s-data";
+import { useK8sLive, useSession } from "./k8s-data";
+
+const ReadinessStrip = lazy(() => import("./k8s-readiness").then((module) => ({ default: module.ReadinessStrip })));
 import { meta, sortObjects, type K8sCluster, type K8sObject } from "./k8s-format";
 import { SYSTEM_NAMESPACES } from "./k8s-unlock";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -86,6 +88,7 @@ export function CreateWorkload({ cluster, namespace, from, mode = "create", node
   // Registry credentials of the target namespace, offered for the pull secret.
   const pullSecrets = useV8Query(`k8s-registries:${cluster.id}:${form.namespace}`, async (signal) => ((await v8Api.listK8sRegistries(cluster.id, { signal, query: { namespace: form.namespace } })).registries || []) as Array<{ name: string; servers: string[] }>, [cluster.id, form.namespace], { enabled: Boolean(form.namespace), staleWhileRevalidate: true });
   const [sidecar, setSidecar] = useState<ContainerForm>(() => emptyContainer("sidecar"));
+  const admin = useSession().data?.user?.role === "admin";
   const [view, setView] = useState<"form" | "yaml">("form");
   const { t } = useI18n();
   const [yaml, setYaml] = useState("");
@@ -169,6 +172,7 @@ export function CreateWorkload({ cluster, namespace, from, mode = "create", node
             <DialogDescription>{localize("每一项都可选，没填的使用安全的默认值。生成的 YAML 随填写实时更新（宽屏在右侧，窄屏切到「YAML」查看）。", "Everything is optional with safe defaults. The generated YAML updates live (on the right on wide screens, under “YAML” on narrow ones).")}</DialogDescription>
           </DialogHeader>
           <DialogBody>
+            {mode === "create" && <Suspense fallback={null}><div className="mb-3"><ReadinessStrip cluster={cluster} admin={admin} /></div></Suspense>}
             <div className="mb-3 flex items-center gap-2">
               <div role="tablist" className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5">
                 <PlainButton type="button" role="tab" aria-selected={view === "form"} onClick={() => view === "yaml" ? toForm() : undefined} className={cn("h-8 rounded-md px-3 text-sm", view === "form" ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{localize("表单", "Form")}</PlainButton>

@@ -161,11 +161,13 @@ type Blueprint struct {
 	Sheet func(v Values, out map[string]string) []SheetLine
 }
 
-// SheetLine is one line of the delivery sheet.
+// SheetLine is one line of the delivery sheet. ValueEn is Value in English
+// when the value is prose; empty, Value reads the same in both languages.
 type SheetLine struct {
-	Label Text   `json:"label"`
-	Value string `json:"value"`
-	Link  string `json:"link,omitempty"`
+	Label   Text   `json:"label"`
+	Value   string `json:"value"`
+	ValueEn string `json:"valueEn,omitempty"`
+	Link    string `json:"link,omitempty"`
 }
 
 // ErrNotFound: no such blueprint.

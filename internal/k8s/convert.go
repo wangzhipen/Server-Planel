@@ -546,3 +546,7 @@ func ConvertibleApps() []CompatibleApp {
 	}
 	return out
 }
+
+// Objects are the converted objects (K8s blueprints apply them through the
+// pipeline).
+func (r ConvertResult) Objects() []map[string]any { return r.objects }
