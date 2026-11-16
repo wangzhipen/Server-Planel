@@ -19,7 +19,37 @@ const (
 	TemplatePasswordWasReset = "password-was-reset"
 	// TemplateInvite carries an invitation link (account plan A3).
 	TemplateInvite = "invite"
+	// TemplateSecurityNotice tells the owner about a security event on the
+	// account (account plan A5); Data.Event names it. It cannot be turned off.
+	TemplateSecurityNotice = "security-notice"
 )
+
+// Security notice events (Data.Event).
+const (
+	EventNewSignIn        = "new-sign-in"
+	EventPasswordChanged  = "password-changed"
+	EventPasswordSet      = "password-set"
+	EventMFADisabled      = "mfa-disabled"
+	EventMFAReset         = "mfa-reset"
+	EventRecoveryCodeUsed = "recovery-code-used"
+	EventAPITokenCreated  = "api-token-created"
+	EventAccountDisabled  = "account-disabled"
+	EventRoleChanged      = "role-changed"
+)
+
+// securityEvents: subject and what happened, in Chinese and English. The
+// detail (a device, a token name, a role) follows in parentheses.
+var securityEvents = map[string][4]string{
+	EventNewSignIn:        {"新设备登录了你的账号", "你的账号从一个新的设备或网络登录", "New sign-in to your account", "Your account was signed in from a new device or network"},
+	EventPasswordChanged:  {"你的密码已修改", "你的账号密码已修改，其他已登录的设备都已退出", "Your password was changed", "The password of your account was changed and other signed-in devices were signed out"},
+	EventPasswordSet:      {"管理员重置了你的密码", "管理员为你的账号设置了新密码", "An administrator reset your password", "An administrator set a new password for your account"},
+	EventMFADisabled:      {"两步验证已关闭", "你的账号关闭了两步验证，现在只用密码就能登录", "Two-factor authentication was turned off", "Two-factor authentication was turned off for your account; the password alone now signs in"},
+	EventMFAReset:         {"管理员重置了你的两步验证", "管理员关闭了你的账号的两步验证，并删除了恢复码", "An administrator reset your two-factor authentication", "An administrator turned off two-factor authentication for your account and removed its recovery codes"},
+	EventRecoveryCodeUsed: {"有人用恢复码登录了你的账号", "你的账号用一个恢复码完成了两步验证", "A recovery code was used on your account", "A recovery code was used for two-factor authentication on your account"},
+	EventAPITokenCreated:  {"你的账号创建了 API 令牌", "你的账号新建了一个 API 令牌，它可以代表你调用面板接口", "An API token was created", "A new API token was created for your account; it can call the panel's API as you"},
+	EventAccountDisabled:  {"你的账号已被停用", "管理员停用了你的账号，所有已登录的设备都已退出", "Your account was disabled", "An administrator disabled your account and every signed-in device was signed out"},
+	EventRoleChanged:      {"你的账号角色已变更", "管理员修改了你的账号角色", "Your account role changed", "An administrator changed your account's role"},
+}
 
 // roleName is the role as an invitation mail names it.
 func roleName(role string, en bool) string {
@@ -47,6 +77,9 @@ type Data struct {
 	// link stops working.
 	Role    string
 	Expires time.Time
+	// Event and Detail describe a security notice.
+	Event  string
+	Detail string
 }
 
 type text struct {
@@ -100,6 +133,48 @@ func content(template, language string, data Data, now time.Time) (text, error) 
 			return text{subject: "You're invited to Server Panel", lines: []string{fmt.Sprintf("%s invited you to their Server Panel as a %s. Use the button below to choose a username and password. The link works once, until %s.", data.Username, roleName(data.Role, true), expires)}, button: "Accept invitation", afterLink: []string{"If you weren't expecting this, ignore the message and no account is made."}}, nil
 		}
 		return text{subject: "邀请你加入 Server Panel", lines: []string{fmt.Sprintf("%s 邀请你以「%s」身份加入 Server Panel。点击下面的按钮设置用户名和密码。链接只能使用一次，有效期到 %s。", data.Username, roleName(data.Role, false), expires)}, button: "接受邀请", afterLink: []string{"如果你没有在等这封邀请，忽略即可，不会创建账号。"}}, nil
+	case TemplateSecurityNotice:
+		event, ok := securityEvents[data.Event]
+		if !ok {
+			return text{}, fmt.Errorf("%w: unknown security event %q", ErrInvalid, data.Event)
+		}
+		if data.Event == EventRecoveryCodeUsed && data.Detail != "" {
+			// The detail is the number of codes left.
+			if en {
+				data.Detail += " left"
+			} else {
+				data.Detail = "剩余 " + data.Detail + " 个"
+			}
+		}
+		if (data.Event == EventMFAReset || data.Event == EventAccountDisabled || data.Event == EventPasswordSet) && data.Detail != "" {
+			// The detail is the administrator who did it.
+			if en {
+				data.Detail = "by " + data.Detail
+			} else {
+				data.Detail = "操作人 " + data.Detail
+			}
+		}
+		if en {
+			what := event[3]
+			if data.Detail != "" {
+				what += " (" + data.Detail + ")"
+			}
+			lines := []string{what + " at " + stamp + "."}
+			if data.Address != "" {
+				lines[0] = what + " at " + stamp + ", from " + data.Address + "."
+			}
+			lines = append(lines, "If this was you, there is nothing to do. If it wasn't, sign in and change your password now, and tell your administrator.", "Security notices are always sent and can't be turned off.")
+			return text{subject: event[2], greeting: "Hello " + data.Username + ",", lines: lines}, nil
+		}
+		what := event[1]
+		if data.Detail != "" {
+			what += "（" + data.Detail + "）"
+		}
+		first := fmt.Sprintf("%s，时间 %s。", what, stamp)
+		if data.Address != "" {
+			first = fmt.Sprintf("%s，时间 %s，来源 %s。", what, stamp, data.Address)
+		}
+		return text{subject: event[0], greeting: data.Username + "，你好：", lines: []string{first, "如果是你本人操作，无需处理。如果不是，请立即登录面板修改密码，并告知管理员。", "安全通知总会发送，无法关闭。"}}, nil
 	}
 	return text{}, fmt.Errorf("%w: unknown template %q", ErrInvalid, template)
 }

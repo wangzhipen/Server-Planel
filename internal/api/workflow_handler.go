@@ -14,8 +14,10 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
 	"github.com/dapenginfo/server-panel-v4/internal/feature"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/secnotice"
 	"github.com/dapenginfo/server-panel-v4/internal/server"
 	"github.com/dapenginfo/server-panel-v4/internal/settings"
+	"github.com/dapenginfo/server-panel-v4/internal/sysmail"
 	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/transfer"
 	"github.com/gin-gonic/gin"
@@ -32,6 +34,8 @@ type WorkflowHandler struct {
 	hosts       *hosts.AccessResolver
 	audit       *audit.Service
 	settings    *settings.Service
+	// Notices mails owners about administrator changes to their accounts.
+	Notices *secnotice.Notifier
 }
 
 func NewWorkflowHandler(tasks *taskcenter.Service, transfers *transfer.Service, coordinator *transfer.Coordinator, authService *auth.Service, hostAccess *hosts.AccessResolver, auditService *audit.Service, settingsService *settings.Service) *WorkflowHandler {
@@ -466,12 +470,14 @@ func (h *WorkflowHandler) UpdateUser(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid user request"})
 		return
 	}
+	before, _ := managedUser(c.Request.Context(), h.auth, c.Param("userId"))
 	item, err := h.auth.UpdateUser(c.Request.Context(), c.Param("userId"), input.Role, input.Status)
 	if err != nil {
 		h.userError(c, err)
 		return
 	}
 	h.record(c, principal, "user.update", "", item.ID, "success")
+	notifyAccountChange(c.Request.Context(), h.Notices, before, item, principal.Username)
 	c.JSON(http.StatusOK, gin.H{"success": true, "user": item})
 }
 func (h *WorkflowHandler) ResetPassword(c *gin.Context) {
@@ -489,6 +495,9 @@ func (h *WorkflowHandler) ResetPassword(c *gin.Context) {
 		return
 	}
 	h.record(c, principal, "user.password.change", "", c.Param("userId"), "success")
+	if c.Param("userId") != principal.ID {
+		h.Notices.Notify(c.Request.Context(), c.Param("userId"), "", sysmail.EventPasswordSet, "", principal.Username)
+	}
 	c.JSON(http.StatusOK, gin.H{"success": true})
 }
 func (h *WorkflowHandler) DeleteUser(c *gin.Context) {

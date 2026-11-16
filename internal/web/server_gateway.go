@@ -338,7 +338,9 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	})
 	fileDownloads.RegisterRoutes(gateway.API())
 
-	v8api.RegisterWorkflowRoutes(gateway.API(), v8api.NewWorkflowHandler(s.services.TaskCenter, s.services.Transfers, s.services.TransferCoordinator, s.services.Auth, s.services.Hosts, s.services.Audit, s.services.Settings))
+	workflowHandler := v8api.NewWorkflowHandler(s.services.TaskCenter, s.services.Transfers, s.services.TransferCoordinator, s.services.Auth, s.services.Hosts, s.services.Audit, s.services.Settings)
+	workflowHandler.Notices = s.services.SecurityNotices
+	v8api.RegisterWorkflowRoutes(gateway.API(), workflowHandler)
 	systemHandler := v8api.NewSystemHandler(s.services.Settings, s.services.Auth, s.services.AI, s.services.NotifyChannels, s.services.PortMap, s.services.Audit, func() map[string]any {
 		return map[string]any{"version": s.runtimeMeta.ServerVersion, "productVersion": s.runtimeMeta.ProductVersion, "commit": s.runtimeMeta.BuildCommit, "schemaVersion": s.runtimeMeta.DatabaseSchemaVersion, "relayEndpoints": splitList(os.Getenv("PANEL_V8_RELAY_ENDPOINTS")), "bind": os.Getenv("PANEL_V4_BIND"), "trustedProxies": splitList(os.Getenv("PANEL_V4_TRUSTED_PROXY_CIDRS"))}
 	})
@@ -353,7 +355,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	if s.services.Credentials != nil {
 		accountHandler.SetClientSettingsSealer(s.services.Credentials.EncryptSecret, s.services.Credentials.DecryptSecret)
 	}
-	accountHandler.Mail, accountHandler.BaseURL = s.services.SystemMail, s.panelBaseURL
+	accountHandler.Mail, accountHandler.BaseURL, accountHandler.Notices = s.services.SystemMail, s.panelBaseURL, s.services.SecurityNotices
 	if s.services.NotifyChannels != nil {
 		accountHandler.MailChannels = s.services.NotifyChannels
 	}
@@ -437,7 +439,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 		}
 		return s.services.Settings.Store.SetMany(c.Request.Context(), map[string]string{desktopRecSettingKey: map[bool]string{true: "on", false: "off"}[enabled]})
 	}})
-	v8api.RegisterAPITokenRoutes(gateway.API(), &v8api.APITokenHandler{Tokens: s.services.APITokens, Audit: s.services.Audit})
+	v8api.RegisterAPITokenRoutes(gateway.API(), &v8api.APITokenHandler{Tokens: s.services.APITokens, Audit: s.services.Audit, Notices: s.services.SecurityNotices})
 	alertCenter := &v8api.AlertCenterHandler{Hub: s.services.AlertHub, Alerts: s.services.Alerts, Hosts: s.services.Hosts, Insight: s.services.Insight, Audit: s.services.Audit, Exec: s.hostExec(), ReadRoute: readOnlyAllowed, Remedies: s.services.Remedies, Impact: hostImpact(s.services), Inventory: s.services.Inventory, Rollup: s.services.Rollup, TopHistory: s.services.TopHistory, Postmortems: s.services.AIAutomation}
 	alertCenter.P95 = metricP95(s.services.Prometheus)
 	v8api.RegisterAlertCenterRoutes(gateway.API(), alertCenter)

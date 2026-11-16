@@ -8,7 +8,9 @@ import (
 
 	"github.com/dapenginfo/server-panel-v4/internal/apitoken"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
+	"github.com/dapenginfo/server-panel-v4/internal/secnotice"
 	"github.com/dapenginfo/server-panel-v4/internal/server"
+	"github.com/dapenginfo/server-panel-v4/internal/sysmail"
 	"github.com/gin-gonic/gin"
 )
 
@@ -17,6 +19,8 @@ import (
 type APITokenHandler struct {
 	Tokens *apitoken.Service
 	Audit  *audit.Service
+	// Notices tells the owner a token was made (account plan A5).
+	Notices *secnotice.Notifier
 }
 
 func RegisterAPITokenRoutes(group *gin.RouterGroup, handler *APITokenHandler) {
@@ -88,6 +92,7 @@ func (h *APITokenHandler) Create(c *gin.Context) {
 	case err != nil:
 		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": err.Error()})
 	default:
+		h.Notices.Notify(c.Request.Context(), principal.ID, principal.Username, sysmail.EventAPITokenCreated, "", input.Name)
 		c.JSON(http.StatusOK, gin.H{"success": true, "token": token, "secret": secret})
 	}
 }

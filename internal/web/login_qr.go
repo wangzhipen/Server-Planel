@@ -241,6 +241,7 @@ func (s *Server) qrLoginStatus(writer http.ResponseWriter, request *http.Request
 	}
 	s.recordAudit(request.Context(), user, "auth.login", "", clientAddress, "success", "login succeeded (QR, approved from session "+approver+")")
 	observe(true, "")
+	s.signedIn(request, user, clientAddress, -1)
 	remember := request.URL.Query().Get("remember") == "1" && !s.loginSettings(request).RememberDisabled
 	s.setSessionCookie(writer, request, session, remember)
 	http.SetCookie(writer, &http.Cookie{Name: cookie.Name, Value: "", Path: "/login/qr", HttpOnly: true, Secure: s.secureCookie(request), SameSite: http.SameSiteStrictMode, MaxAge: -1})

@@ -10,6 +10,7 @@ import (
 
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
 	"github.com/dapenginfo/server-panel-v4/internal/security"
+	"github.com/dapenginfo/server-panel-v4/internal/sysmail"
 )
 
 func (s *Server) login(writer http.ResponseWriter, request *http.Request) {
@@ -68,6 +69,7 @@ func (s *Server) login(writer http.ResponseWriter, request *http.Request) {
 			left, _ := s.services.Auth.RecoveryCodesLeft(request.Context(), user.ID)
 			s.recordAudit(request.Context(), user, "auth.login", "", clientAddress, "success", fmt.Sprintf("login succeeded (recovery code; %d left)", left))
 			observe(user.ID, true, "")
+			s.signedIn(request, user, clientAddress, left)
 			// The workspace says how many are left (components/recovery-notice).
 			http.SetCookie(writer, &http.Cookie{Name: recoveryNoticeCookie, Value: strconv.Itoa(left), Path: "/", Secure: s.secureCookie(request), SameSite: http.SameSiteStrictMode, MaxAge: 600})
 			s.finishLogin(writer, request, session)
@@ -75,6 +77,7 @@ func (s *Server) login(writer http.ResponseWriter, request *http.Request) {
 		}
 		s.recordAudit(request.Context(), user, "auth.login", "", clientAddress, "success", "login succeeded (two-factor)")
 		observe(user.ID, true, "")
+		s.signedIn(request, user, clientAddress, -1)
 		s.finishLogin(writer, request, session)
 		return
 	}
@@ -102,6 +105,7 @@ func (s *Server) login(writer http.ResponseWriter, request *http.Request) {
 	}
 	s.recordAudit(request.Context(), user, "auth.login", "", clientAddress, "success", "login succeeded")
 	observe(user.ID, true, "")
+	s.signedIn(request, user, clientAddress, -1)
 	s.finishLogin(writer, request, session)
 }
 
@@ -136,3 +140,18 @@ func (s *Server) secureCookie(request *http.Request) bool {
 // recoveryNoticeCookie carries, for a few minutes after a sign-in with a
 // recovery code, how many codes are left; the workspace shows it once.
 const recoveryNoticeCookie = "sp_recovery_left"
+
+// signedIn tells the owner about a sign-in from a device the account has
+// not used in 90 days, and about a recovery code used (account plan A5).
+// recoveryLeft is negative when no recovery code was used.
+func (s *Server) signedIn(request *http.Request, user auth.User, clientAddress string, recoveryLeft int) {
+	ctx := request.Context()
+	if recoveryLeft >= 0 {
+		s.services.SecurityNotices.Notify(ctx, user.ID, user.Username, sysmail.EventRecoveryCodeUsed, clientAddress, strconv.Itoa(recoveryLeft))
+	}
+	if s.services.Auth.RememberDevice(ctx, user.ID, request.UserAgent(), clientAddress) {
+		device := auth.BrowserFamily(request.UserAgent())
+		s.recordAudit(ctx, user, "auth.login.new-device", "", clientAddress, "success", "sign-in from a new device: "+device+", "+auth.AddressNetwork(clientAddress))
+		s.services.SecurityNotices.Notify(ctx, user.ID, user.Username, sysmail.EventNewSignIn, clientAddress, device)
+	}
+}

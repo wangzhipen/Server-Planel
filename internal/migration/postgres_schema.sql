@@ -687,6 +687,8 @@ CREATE INDEX IF NOT EXISTS users_reset_token ON users(reset_token_hash) WHERE re
 -- Invitations (account plan A3, internal/auth/invite.go): the token is
 -- stored as a hash; claimed_at holds a link while its account is being made.
 CREATE TABLE IF NOT EXISTS user_invites (id text PRIMARY KEY, token_hash text NOT NULL UNIQUE, email text NOT NULL, role text NOT NULL, level text NOT NULL DEFAULT '', host_ids text NOT NULL DEFAULT '[]', created_by text NOT NULL DEFAULT '', created_at timestamptz NOT NULL, expires_at timestamptz NOT NULL, claimed_at timestamptz, used_at timestamptz, used_by text, revoked_at timestamptz);
+-- Devices (browser type + network) each account signed in from, kept 90 days for new-sign-in notices.
+CREATE TABLE IF NOT EXISTS user_known_devices (user_id text NOT NULL, device_key text NOT NULL, first_seen timestamptz NOT NULL, last_seen timestamptz NOT NULL, PRIMARY KEY (user_id, device_key));
 INSERT INTO schema_version(version, applied_at) VALUES (28, now())
 ON CONFLICT(version) DO UPDATE SET applied_at = EXCLUDED.applied_at;
 COMMIT;

@@ -83,6 +83,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
 	"github.com/dapenginfo/server-panel-v4/internal/runbook"
 	runtimecontract "github.com/dapenginfo/server-panel-v4/internal/runtimecontract"
+	"github.com/dapenginfo/server-panel-v4/internal/secnotice"
 	"github.com/dapenginfo/server-panel-v4/internal/security"
 	v8server "github.com/dapenginfo/server-panel-v4/internal/server"
 	agentv8service "github.com/dapenginfo/server-panel-v4/internal/service/agent"
@@ -204,7 +205,9 @@ type Services struct {
 	Notifications  *notification.Service
 	NotifyChannels *notification.Channels
 	// SystemMail sends account mail (verification, resets, notices).
-	SystemMail           *sysmail.Mailer
+	SystemMail *sysmail.Mailer
+	// SecurityNotices mails owners about security events (account plan A5).
+	SecurityNotices      *secnotice.Notifier
 	LogCenter            *logcenter.Service
 	HealthChecks         *healthcheck.Service
 	Inventory            *inventory.Service
@@ -486,6 +489,9 @@ func NewServer(services Services) *Server {
 	if services.SystemMail == nil && services.Settings != nil && services.NotifyChannels != nil {
 		services.SystemMail = sysmail.New(services.Settings, services.NotifyChannels)
 		services.SystemMail.Record = api.RecordMail(services.Audit)
+	}
+	if services.SecurityNotices == nil && services.SystemMail != nil && services.Auth != nil {
+		services.SecurityNotices = secnotice.New(services.SystemMail, services.Auth)
 	}
 	if services.SiteSSL != nil && services.Credentials != nil && services.SiteSSL.Seal == nil {
 		services.SiteSSL.Seal, services.SiteSSL.Open = services.Credentials.EncryptSecret, services.Credentials.DecryptSecret

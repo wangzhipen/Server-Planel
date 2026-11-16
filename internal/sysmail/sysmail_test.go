@@ -205,3 +205,26 @@ func TestInviteMail(t *testing.T) {
 		t.Fatalf("zh invite: %q", plain)
 	}
 }
+
+func TestSecurityNotices(t *testing.T) {
+	now := time.Date(2026, 11, 16, 8, 0, 0, 0, time.UTC)
+	if _, _, _, err := Render(TemplateSecurityNotice, "zh", Data{Username: "alice", Event: "made-up"}, now); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("an unknown event rendered: %v", err)
+	}
+	for event := range securityEvents {
+		for _, language := range []string{"zh", "en"} {
+			subject, plain, _, err := Render(TemplateSecurityNotice, language, Data{Username: "alice", Event: event, Address: "192.0.2.7", Detail: "x"}, now)
+			if err != nil || subject == "" || !strings.Contains(plain, "192.0.2.7") || !strings.Contains(plain, "2026-11-16 08:00 UTC") {
+				t.Fatalf("%s/%s: %q %q %v", event, language, subject, plain, err)
+			}
+		}
+	}
+	_, plain, page, _ := Render(TemplateSecurityNotice, "en", Data{Username: "<b>a</b>", Event: EventRecoveryCodeUsed, Detail: "2"}, now)
+	if !strings.Contains(plain, "(2 left)") || strings.Contains(page, "<b>a</b>") || strings.Contains(plain, "from ") {
+		t.Fatalf("recovery notice: %q", plain)
+	}
+	_, plain, _, _ = Render(TemplateSecurityNotice, "zh", Data{Username: "a", Event: EventAccountDisabled, Detail: "admin"}, now)
+	if !strings.Contains(plain, "（操作人 admin）") || !strings.Contains(plain, "无法关闭") {
+		t.Fatalf("disabled notice: %q", plain)
+	}
+}

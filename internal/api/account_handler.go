@@ -11,6 +11,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
 	"github.com/dapenginfo/server-panel-v4/internal/hostmeta"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/secnotice"
 	"github.com/dapenginfo/server-panel-v4/internal/server"
 	"github.com/dapenginfo/server-panel-v4/internal/settings"
 	"github.com/dapenginfo/server-panel-v4/internal/sysmail"
@@ -34,6 +35,8 @@ type AccountHandler struct {
 	Mail         *sysmail.Mailer
 	BaseURL      func(*http.Request) string
 	MailChannels MailChannelLister
+	// Notices mails owners about security events on their accounts.
+	Notices *secnotice.Notifier
 }
 
 func NewAccountHandler(authService *auth.Service, meta *hostmeta.Service, access *hosts.AccessResolver, settingsService *settings.Service, auditService *audit.Service, clientAddress func(*http.Request) string, sessionToken func(*http.Request) string) *AccountHandler {
@@ -212,6 +215,7 @@ func (h *AccountHandler) ChangePassword(c *gin.Context) {
 		return
 	}
 	h.record(c, p, "account.password.change", p.ID, "success", "password changed; other sessions signed out")
+	h.Notices.Notify(c.Request.Context(), p.ID, p.Username, sysmail.EventPasswordChanged, h.address(c), "")
 	c.JSON(http.StatusOK, gin.H{"success": true})
 }
 
@@ -326,6 +330,7 @@ func (h *AccountHandler) MFADisable(c *gin.Context) {
 		return
 	}
 	h.record(c, p, "account.mfa.disable", p.ID, "success", "two-factor authentication disabled")
+	h.Notices.Notify(c.Request.Context(), p.ID, p.Username, sysmail.EventMFADisabled, h.address(c), "")
 	c.JSON(http.StatusOK, gin.H{"success": true})
 }
 
@@ -391,6 +396,9 @@ func (h *AccountHandler) Batch(c *gin.Context) {
 			outcome = "failed"
 		}
 		h.record(c, p, "user.batch."+input.Action, result.ID, outcome, result.Message)
+		if result.Success && input.Action == "disable" {
+			h.Notices.Notify(c.Request.Context(), result.ID, "", sysmail.EventAccountDisabled, "", p.Username)
+		}
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "results": results})
 }
@@ -437,6 +445,7 @@ func (h *AccountHandler) ResetMFA(c *gin.Context) {
 		return
 	}
 	h.record(c, p, "user.mfa.reset", c.Param("userId"), "success", "two-factor authentication reset")
+	h.Notices.Notify(c.Request.Context(), c.Param("userId"), "", sysmail.EventMFAReset, "", p.Username)
 	c.JSON(http.StatusOK, gin.H{"success": true})
 }
 
@@ -762,4 +771,12 @@ func (h *AccountHandler) SaveSecurity(c *gin.Context) {
 	h.auth.InvalidatePolicy()
 	h.record(c, p, "settings.security.update", "security", "success", "security policy saved")
 	h.securityResponse(c, policy)
+}
+
+// address is the client address of a request, for security notices.
+func (h *AccountHandler) address(c *gin.Context) string {
+	if h.clientAddress == nil {
+		return ""
+	}
+	return h.clientAddress(c.Request)
 }
