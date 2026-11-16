@@ -38,16 +38,25 @@ func (s *Service) Block(ctx context.Context, target string) (BlockReport, error)
 	for _, node := range s.Nodes(ctx) {
 		nodes[node.ID] = node
 	}
-	domestic := []Node{nodes[PanelNode]}
+	// Only nodes that exist: a missing public node would be an empty one.
+	pick := func(list []Node, ids ...string) []Node {
+		for _, id := range ids {
+			if node, ok := nodes[id]; ok {
+				list = append(list, node)
+			}
+		}
+		return list
+	}
+	domestic := pick([]Node{}, PanelNode)
 	overseas := []Node{}
 	if report.PublicNodes {
-		domestic = append(domestic, nodes["public:cn"])
-		overseas = append(overseas, nodes["public:asia"], nodes["public:na"])
+		domestic = pick(domestic, "public:cn")
+		overseas = pick(overseas, "public:asia", "public:na")
 	}
 	reach := func(scheme string) ([]Result, []Result) {
 		spec, _ := Spec{Kind: KindHTTP, Target: scheme + "://" + report.Target + "/", Method: "GET", ExpectStatus: "1xx,2xx,3xx,4xx,5xx", Timeout: 10}.Normalize()
 		var wait sync.WaitGroup
-		var inside, outside []Result
+		inside, outside := []Result{}, []Result{}
 		wait.Add(2)
 		go func() { defer wait.Done(); inside = s.runSpec(ctx, spec, domestic, true) }()
 		go func() {
@@ -57,6 +66,13 @@ func (s *Service) Block(ctx context.Context, target string) (BlockReport, error)
 			}
 		}()
 		wait.Wait()
+		// Never null in the report: the page reads both lists.
+		if inside == nil {
+			inside = []Result{}
+		}
+		if outside == nil {
+			outside = []Result{}
+		}
 		return inside, outside
 	}
 	var wait sync.WaitGroup

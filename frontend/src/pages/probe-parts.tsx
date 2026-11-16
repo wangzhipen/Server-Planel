@@ -295,6 +295,18 @@ export function QuickTest({ nodes, onSave }: { nodes: ProbeNode[]; onSave: (spec
 
 type BlockReport = { target: string; level: "ok" | "warning" | "danger"; verdict: string; findings: string[]; pollution: ProbeResult; domestic: ProbeResult[]; overseas: ProbeResult[]; url: string; publicNodes: boolean; links: Array<{ name: string; url: string }> };
 
+/** The block report with every list present: older servers sent no
+ * overseas list (null) when public nodes were off, which broke the page. */
+export function blockReport(raw: unknown): BlockReport {
+  const report = (raw && typeof raw === "object" ? raw : {}) as Partial<BlockReport>;
+  const list = <T,>(value: T[] | null | undefined) => (Array.isArray(value) ? value : []);
+  return {
+    target: report.target || "", level: report.level || "warning", verdict: report.verdict || "", url: report.url || "", publicNodes: Boolean(report.publicNodes),
+    findings: list(report.findings), domestic: list(report.domestic), overseas: list(report.overseas), links: list(report.links),
+    pollution: report.pollution || ({ node: "panel", nodeName: "", ok: false, latencyMs: 0, at: "" } as ProbeResult),
+  };
+}
+
 /** 域名检测: block / poisoning check plus the declared ICP filing. */
 export function DomainCheck() {
   const { t, tx } = useI18n();
@@ -312,7 +324,7 @@ export function DomainCheck() {
     try {
       const [block, filing] = await Promise.all([v8Api.runProbeBlock({ target: domain }), v8Api.runProbeTest({ spec: { kind: "icp", target: domain }, nodes: ["panel"] }).catch(() => null)]);
       if (!block.success) throw new Error(t("core.operationFailed"));
-      setReport(block.report as BlockReport);
+      setReport(blockReport(block.report));
       if (filing?.success) setIcp((filing.results as ProbeResult[])[0] || null);
     } catch (error) {
       toast(tx("检测失败", "Check failed"), errorMessage(error, t));
