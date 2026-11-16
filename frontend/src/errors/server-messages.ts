@@ -876,6 +876,20 @@ export const SERVER_MESSAGES: Array<[string, string]> = [
   ["读不到数据目录", "Could not read the data directory"],
   ["从库连不上 %s 的 %s 端口：检查主库防火墙和云安全组是否对从库放行", "The replica cannot reach port $2 on $1: check that the primary's firewall and cloud security group allow the replica"],
   ["提升为主库失败：%s", "Promoting to primary failed: $1"],
+  // K8s code to image (batch 2, KA2)
+  ["节点拉不到构建镜像 %s；检查节点网络或在构建设置里改用直连", "The nodes cannot pull the build image $1; check their network or switch to direct pulls in the build settings"],
+  ["构建失败：%s", "The build failed: $1"],
+  ["更新 %s/%s 的镜像：%w", "Updating the image of $1/$2: $3"],
+  ["构建源已删除", "The build source was deleted"],
+  ["创建命名空间 %s：%w", "Creating the namespace $1: $2"],
+  ["读取仓库凭据 %s/%s：%w", "Reading the registry credentials $1/$2: $3"],
+  ["写入推送凭据：%w", "Writing the push credentials: $1"],
+  ["创建构建任务：%w", "Creating the build job: $1"],
+  ["构建超过 %d 分钟，已停止", "The build ran over $1 minutes and was stopped"],
+  ["更新 %s/%s 需要人工确认（%s），镜像已推送，请在负载页用“改镜像”完成", "Updating $1/$2 needs a manual confirmation ($3); the image is pushed, so finish with the image action on the workload page"],
+  ["已取消", "Cancelled"],
+  ["读取访问令牌：%w", "Reading the access token: $1"],
+  ["写入访问令牌：%w", "Writing the access token: $1"],
 ];
 
 const VERB = /%[sdvwq]/g;

@@ -725,3 +725,10 @@ COMMIT;
 CREATE TABLE IF NOT EXISTS trials (id TEXT PRIMARY KEY, kind TEXT NOT NULL, host_id TEXT NOT NULL DEFAULT '', cluster_id TEXT NOT NULL DEFAULT '', object TEXT NOT NULL, actor_kind TEXT NOT NULL DEFAULT '', actor_id TEXT NOT NULL DEFAULT '', started_at TEXT NOT NULL, ends_at TEXT NOT NULL, state TEXT NOT NULL, restore_ref TEXT NOT NULL DEFAULT '', baseline_from TEXT NOT NULL DEFAULT '', verdict_reason TEXT NOT NULL DEFAULT '', reason_en TEXT NOT NULL DEFAULT '', task_id TEXT NOT NULL DEFAULT '', spec TEXT NOT NULL DEFAULT '{}', decided_at TEXT NOT NULL DEFAULT '', decided_by TEXT NOT NULL DEFAULT '');
 CREATE INDEX IF NOT EXISTS trials_host ON trials(host_id);
 CREATE INDEX IF NOT EXISTS trials_state ON trials(state);
+
+-- K8s code to image (design KA2): builds, their logs, build sources (sealed webhook secret and token inside data) and per-cluster limits. Times are fixed-width UTC text; the k8s store also creates these tables on SQLite.
+CREATE TABLE IF NOT EXISTS k8s_builds (id TEXT PRIMARY KEY, cluster_id TEXT NOT NULL, repo TEXT NOT NULL, ref TEXT NOT NULL, commit_sha TEXT NOT NULL DEFAULT '', image TEXT NOT NULL DEFAULT '', state TEXT NOT NULL, started_at TEXT NOT NULL, finished_at TEXT NOT NULL DEFAULT '', log_key TEXT NOT NULL DEFAULT '', source_id TEXT NOT NULL DEFAULT '', data TEXT NOT NULL DEFAULT '{}');
+CREATE INDEX IF NOT EXISTS k8s_builds_cluster ON k8s_builds(cluster_id, started_at);
+CREATE TABLE IF NOT EXISTS k8s_build_logs (log_key TEXT PRIMARY KEY, log TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS k8s_build_sources (id TEXT PRIMARY KEY, cluster_id TEXT NOT NULL, data TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS k8s_build_config (cluster_id TEXT PRIMARY KEY, data TEXT NOT NULL);

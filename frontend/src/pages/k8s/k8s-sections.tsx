@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Activity, Archive, Boxes, ChevronDown, FolderKanban, Globe, HardDrive, LayoutDashboard, Map as MapIcon, Package, Server, ShieldCheck, SlidersHorizontal, type LucideIcon } from "lucide-react";
+import { Activity, Archive, Boxes, ChevronDown, FolderKanban, Globe, HardDrive, LayoutDashboard, Map as MapIcon, Rocket, Package, Server, ShieldCheck, SlidersHorizontal, type LucideIcon } from "lucide-react";
 
 import { localize } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -8,14 +8,14 @@ import { PlainButton } from "@/components/ui/plain-button";
 export type Section = { id: string; zh: string; en: string };
 
 const icons: Record<string, LucideIcon> = {
-  overview: LayoutDashboard, map: MapIcon, monitoring: Activity, projects: FolderKanban, helm: Package, backups: Archive,
+  overview: LayoutDashboard, map: MapIcon, monitoring: Activity, projects: FolderKanban, helm: Package, delivery: Rocket, backups: Archive,
   workloads: Boxes, network: Globe, config: SlidersHorizontal, storage: HardDrive, cluster: Server, access: ShieldCheck,
 };
 
 /** Phone sections in groups, so twelve entries read as three short lists. */
 export const SECTION_GROUPS: Array<{ zh: string; en: string; ids: string[] }> = [
   { zh: "总览", en: "At a glance", ids: ["overview", "map", "monitoring"] },
-  { zh: "应用与资源", en: "Apps and resources", ids: ["workloads", "network", "config", "storage", "helm", "projects"] },
+  { zh: "应用与资源", en: "Apps and resources", ids: ["workloads", "network", "config", "storage", "helm", "delivery", "projects"] },
   { zh: "集群管理", en: "Cluster", ids: ["cluster", "access", "backups"] },
 ];
 

@@ -1,7 +1,7 @@
 import { uiLocale } from "@/lib/formatters";
 import "@/i18n/pages/overview-trend";
 import { LoadingState } from "@/components/ui/states";
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Plus, RefreshCw, Settings2, ShipWheel } from "lucide-react";
 
 import { v8Api } from "@/api/v8";
@@ -34,6 +34,8 @@ import { K8sResources } from "./k8s-resources";
 import { SectionPicker } from "./k8s-sections";
 import { ClusterMap } from "./k8s-topology";
 import { AppTopology } from "./k8s-app-topology";
+
+const K8sDelivery = lazy(() => import("./k8s-delivery"));
 import { waitTask } from "@/pages/market-install-dialog";
 import { MarketTaskView } from "@/pages/market-task-view";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -406,8 +408,9 @@ function ClusterWorkspace({ clusterId, category, resource, onNavigate }: { clust
   const clusters = useK8sClusters();
   const cluster = clusters.data?.clusters.find((item) => item.id === clusterId);
   const resources = clusters.data?.resources || [];
+  const admin = useSession().data?.user?.role === "admin";
   const base = `/k8s/${encodeURIComponent(clusterId)}`;
-  const tabs = useMemo(() => [{ id: "overview", zh: "概览", en: "Overview" }, { id: "map", zh: "集群地图", en: "Map" }, { id: "monitoring", zh: "监控", en: "Monitoring" }, { id: "projects", zh: "项目", en: "Projects" }, { id: "helm", zh: "应用（Helm）", en: "Apps (Helm)" }, { id: "backups", zh: "备份", en: "Backups" }, ...CATEGORIES], []);
+  const tabs = useMemo(() => [{ id: "overview", zh: "概览", en: "Overview" }, { id: "map", zh: "集群地图", en: "Map" }, { id: "monitoring", zh: "监控", en: "Monitoring" }, { id: "projects", zh: "项目", en: "Projects" }, { id: "helm", zh: "应用（Helm）", en: "Apps (Helm)" }, { id: "backups", zh: "备份", en: "Backups" }, { id: "delivery", zh: "交付", en: "Delivery" }, ...CATEGORIES], []);
   useEffect(() => {
     if (!clusters.loading && clusters.data && !cluster) onNavigate("/k8s");
   }, [clusters.loading, clusters.data, cluster, onNavigate]);
@@ -431,7 +434,7 @@ function ClusterWorkspace({ clusterId, category, resource, onNavigate }: { clust
           </PlainButton>
         ))}
       </div>
-      {category === "map" ? <MapViews cluster={cluster} /> : category === "monitoring" ? <K8sMonitoring cluster={cluster} /> : category === "projects" ? <K8sProjects cluster={cluster} /> : category === "helm" ? <HelmApps cluster={cluster} /> : category === "backups" ? <K8sBackups cluster={cluster} /> : category === "overview"
+      {category === "map" ? <MapViews cluster={cluster} /> : category === "monitoring" ? <K8sMonitoring cluster={cluster} /> : category === "projects" ? <K8sProjects cluster={cluster} /> : category === "helm" ? <HelmApps cluster={cluster} /> : category === "backups" ? <K8sBackups cluster={cluster} /> : category === "delivery" ? <Suspense fallback={<LoadingState />}><K8sDelivery cluster={cluster} admin={admin} /></Suspense> : category === "overview"
         ? <K8sOverview cluster={cluster} onOpen={(path) => onNavigate(`${base}/${path}`)} />
         : <K8sResources cluster={cluster} category={category} resources={resources} resource={resource} onResource={(name) => onNavigate(`${base}/${category}/${encodeURIComponent(name)}`)} />}
     </main>

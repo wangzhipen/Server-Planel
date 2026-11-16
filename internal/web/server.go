@@ -1406,6 +1406,7 @@ func (s *Server) routes() {
 	// Push webhooks for Git deploys are public too: each request must carry
 	// the app's secret (a signature or a token) before anything runs.
 	s.mux.HandleFunc("/hooks/deploy/", s.deployWebhook)
+	s.mux.HandleFunc("/hooks/k8s-build/", s.buildWebhook)
 	s.mux.HandleFunc("/hooks/ai/", s.aiTaskWebhook)
 	s.mux.HandleFunc("/ready", s.ready)
 	s.mux.HandleFunc("/migration-proof", s.migrationProof)

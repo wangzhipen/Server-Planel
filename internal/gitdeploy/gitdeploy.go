@@ -910,3 +910,10 @@ func verify(secret string, header func(string) string, _ func(string) string, bo
 	}
 	return false
 }
+
+// VerifySignature is the push-notification check other modules reuse (the
+// K8s build webhook): a GitHub or Gitea HMAC signature, a Gitee signature
+// or token, or a GitLab token header.
+func VerifySignature(secret string, header func(string) string, body []byte) bool {
+	return secret != "" && verify(secret, header, nil, body)
+}

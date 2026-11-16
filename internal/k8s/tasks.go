@@ -58,6 +58,9 @@ func (t Task) MirrorID() string {
 }
 
 func (s *Service) taskSaved(task Task) {
+	if task.Kind == "build" {
+		s.buildTaskSaved(task)
+	}
 	if s.OnTask != nil {
 		s.OnTask(task)
 	}

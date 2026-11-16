@@ -492,7 +492,158 @@ routes:
     request: V8K8sYAMLInput
     response: V8K8sYAMLResult
     permission: authenticated
+  - name: k8s.readiness
+    method: GET
+    path: /api/v8/k8s/clusters/{clusterId}/readiness
+    response: V8K8sReadiness
+    permission: authenticated
+  - name: k8s.builds
+    method: GET
+    path: /api/v8/k8s/clusters/{clusterId}/builds
+    response: V8K8sBuilds
+    permission: admin
+  - name: k8s.builds.source.save
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/builds/sources
+    request: V8K8sBuildSourceInput
+    response: V8K8sBuildSourceResult
+    permission: admin
+  - name: k8s.builds.source.delete
+    method: DELETE
+    path: /api/v8/k8s/clusters/{clusterId}/builds/sources/{sourceId}
+    response: V8Result
+    permission: admin
+  - name: k8s.builds.source.secret
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/builds/sources/{sourceId}/secret
+    response: V8K8sBuildSourceResult
+    permission: admin
+  - name: k8s.builds.start
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/builds/sources/{sourceId}/run
+    response: V8K8sBuildResult
+    permission: admin
+  - name: k8s.builds.cancel
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/builds/{buildId}/cancel
+    response: V8K8sBuildResult
+    permission: admin
+  - name: k8s.builds.log
+    method: GET
+    path: /api/v8/k8s/clusters/{clusterId}/builds/{buildId}/log
+    response: text/event-stream
+    permission: admin
+  - name: k8s.builds.settings
+    method: PUT
+    path: /api/v8/k8s/clusters/{clusterId}/builds/settings
+    request: V8K8sBuildSettingsInput
+    response: V8K8sBuildSettingsResult
+    permission: admin
+  - name: k8s.builds.registry
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/builds/registry
+    request: V8K8sBuildRegistryInput
+    response: V8K8sBuildRegistryResult
+    permission: admin
+  - name: k8s.blueprints.list
+    method: GET
+    path: /api/v8/k8s/blueprints
+    response: V8K8sBlueprintList
+    permission: authenticated
+  - name: k8s.blueprints.plan
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/blueprints/{blueprintId}/plan
+    request: V8K8sBlueprintInput
+    response: V8K8sBlueprintPlan
+    permission: authenticated
+  - name: k8s.blueprints.apply
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/blueprints/{blueprintId}/apply
+    request: V8K8sBlueprintApplyInput
+    response: V8K8sBlueprintResult
+    permission: authenticated
 schema:
+  V8K8sReadiness:
+    fields:
+      success: boolean
+      readiness: object
+  V8K8sBuilds:
+    fields:
+      success: boolean
+      builds: object
+  V8K8sBuildSourceInput:
+    fields:
+      id: string?
+      name: string
+      repo: string
+      ref: string?
+      context: string?
+      dockerfile: string?
+      template: string?
+      image: string?
+      push: string
+      target: object?
+      gitToken: string?
+      clearToken: boolean?
+  V8K8sBuildSourceResult:
+    fields:
+      success: boolean
+      source: object?
+      secret: string?
+      webhookPath: string?
+      message: string?
+  V8K8sBuildResult:
+    fields:
+      success: boolean
+      build: object?
+      message: string?
+  V8K8sBuildSettingsInput:
+    fields:
+      concurrency: integer?
+      cpu: string?
+      memory: string?
+      timeoutMinutes: integer?
+      direct: boolean?
+  V8K8sBuildSettingsResult:
+    fields:
+      success: boolean
+      settings: object?
+      message: string?
+  V8K8sBuildRegistryInput:
+    fields:
+      install: boolean
+  V8K8sBuildRegistryResult:
+    fields:
+      success: boolean
+      registry: object?
+      message: string?
+  V8K8sBlueprintList:
+    fields:
+      success: boolean
+      blueprints: object[]
+  V8K8sBlueprintInput:
+    fields:
+      values: object?
+  V8K8sBlueprintPlan:
+    fields:
+      success: boolean
+      blueprint: object?
+      plan: object?
+      problems: object[]?
+      message: string?
+  V8K8sBlueprintApplyInput:
+    fields:
+      values: object?
+      objects: object[]
+      digest: string
+      confirmed: string[]?
+      takeOver: boolean?
+  V8K8sBlueprintResult:
+    fields:
+      success: boolean
+      results: object[]?
+      sheet: object[]?
+      message: string?
   V8K8sExpandInput:
     fields:
       namespace: string
