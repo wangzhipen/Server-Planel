@@ -1,5 +1,15 @@
 [
   {
+    "release": 397,
+    "date": "2026-11-16",
+    "items": [
+      {"area":"panel","zh":"还原到虚拟机验证：演练用的临时虚拟机不再占用授权的主机数","en":"Restore drills into a VM: the throwaway drill machines no longer count against the licensed number of hosts"},
+      {"area":"panel","zh":"蓝图：上线完成后，主机时间线里多一条「上线」，点开就是这次运行和交付单","en":"Blueprints: a finished launch shows on the host's timeline as \"Launched\", opening the run and its delivery sheet"},
+      {"area":"panel","zh":"值班：新增交班记录接口，可读取最新一份和历史（仅管理员）","en":"Duty: a handover API returns the latest daily handover and its history (administrators only)"},
+      {"area":"panel","zh":"手机等窄屏：抽屉的标签不再一字一行，改动列表和信任阶梯记录在小屏上也能看清","en":"Phones and narrow windows: drawer tabs no longer break one character per line, and the change list and trust-ladder records stay readable on small screens"}
+    ]
+  },
+  {
     "release": 396,
     "date": "2026-11-16",
     "items": [
