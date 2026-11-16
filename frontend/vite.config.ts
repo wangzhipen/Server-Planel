@@ -127,6 +127,9 @@ export default defineConfig(({ mode }) => {
         "@docs": path.resolve(__dirname, "../docs"),
       },
     },
+    // The guard tests read the whole source tree; with every worker busy in
+    // a full run they can pass 5 s, so a slow disk is not taken for a failure.
+    test: { testTimeout: 30_000 },
     server: {
       port: 5173,
       fs: { allow: [__dirname, path.resolve(__dirname, "../docs/manual")] },
