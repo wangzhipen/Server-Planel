@@ -32,6 +32,8 @@ export const SERVER_MESSAGES: Array<[string, string]> = [
   ["演练虚拟机的 Agent 没有上线：%w", "The drill machine's Agent did not come online: $1"],
   ["删除演练主机记录失败：HTTP %d", "Deleting the drill host record failed: HTTP $1"],
   ["只读账号不能处理待办", "Read-only accounts cannot act on duty items"],
+  ["只读账号不能处理试用期", "Read-only accounts cannot act on trials"],
+  ["这个试用期不存在", "This trial does not exist"],
   ["这条待办已不存在", "This duty item no longer exists"],
   ["只有本人能确认这条改动是谁做的", "Only a person can say who made this change"],
   ["需要这台主机的操作权限", "You need operate permission on this host"],

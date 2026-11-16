@@ -256,6 +256,11 @@ func newDuty(services *Services) *duty.Service {
 			return changeItems(ctx, changes, hostName, now)
 		})
 	}
+	if trials := services.Trials; trials != nil {
+		add("trials", func(ctx context.Context, now time.Time) ([]duty.Item, error) {
+			return trialItems(ctx, trials, hostName, now)
+		})
+	}
 	if core := services.AI; core != nil {
 		service.ViewerSources = append(service.ViewerSources, duty.ViewerSource{Name: "ai", Read: func(ctx context.Context, viewer duty.Viewer, now time.Time) ([]duty.Item, error) {
 			return aiItems(ctx, core, viewer, now)

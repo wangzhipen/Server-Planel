@@ -8,6 +8,12 @@ import (
 // Placeholder replaces every secret value Redact finds.
 const Placeholder = "[REDACTED]"
 
+var sensitiveKey = regexp.MustCompile(`(?i)(password|passwd|pwd|secret|token|credential|api[_-]?key|access[_-]?key|private[_-]?key|\.key$|\.pem$|auth|cert)`)
+
+// SensitiveKey reports a field, key or variable name that looks like it
+// holds a credential. Kubernetes objects and generated documents use it.
+func SensitiveKey(name string) bool { return sensitiveKey.MatchString(name) }
+
 var (
 	// A PEM block, header to footer (or to the end when the footer is cut off).
 	pemBlock = regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]*-----.*?(-----END [A-Z0-9 ]*-----|$)`)

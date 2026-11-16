@@ -100,6 +100,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/software"
 	"github.com/dapenginfo/server-panel-v4/internal/sysmail"
 	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
+	"github.com/dapenginfo/server-panel-v4/internal/trial"
 	"github.com/dapenginfo/server-panel-v4/internal/termrec"
 	"github.com/dapenginfo/server-panel-v4/internal/transfer"
 	"github.com/dapenginfo/server-panel-v4/internal/vmlab"
@@ -200,6 +201,8 @@ type Services struct {
 	Autopilot *autopilot.Service
 	// Duty is the dashboard's duty card and the daily handover (design D).
 	Duty *duty.Service
+	// Trials put a change on probation and revert it when it gets worse (F2).
+	Trials *trial.Service
 	// Blueprints runs the launch recipes (design B).
 	Blueprints *blueprint.Runner
 	// Drills restores backups into throwaway machines (design V).
@@ -1101,6 +1104,7 @@ func NewServer(services Services) *Server {
 	wireChangeTracking(&services)
 	wireBlueprints(&services)
 	wireDrills(&services)
+	wireTrials(&services)
 	if services.Duty == nil {
 		services.Duty = newDuty(&services)
 		if services.Database != nil {

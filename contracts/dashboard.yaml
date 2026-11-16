@@ -33,6 +33,21 @@ routes:
     path: /api/v8/dashboard/handover
     response: V8HandoverList
     permission: admin
+  - name: trials.list
+    method: GET
+    path: /api/v8/trials
+    response: V8TrialList
+    permission: authenticated
+  - name: trials.keep
+    method: POST
+    path: /api/v8/trials/{id}/keep
+    response: V8TrialResult
+    permission: authenticated
+  - name: trials.revert
+    method: POST
+    path: /api/v8/trials/{id}/revert
+    response: V8TrialResult
+    permission: authenticated
 schema:
   V8DashboardOperations:
     fields:
@@ -82,3 +97,12 @@ schema:
     fields:
       success: boolean
       handovers: object[]
+  V8TrialList:
+    fields:
+      success: boolean
+      trials: object[]
+      kinds: string[]
+  V8TrialResult:
+    fields:
+      success: boolean
+      trial: object

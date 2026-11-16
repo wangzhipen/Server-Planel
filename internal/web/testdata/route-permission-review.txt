@@ -19,6 +19,7 @@
 # software tasks, tasks: owner or admin (taskcenter)
 # transfers: owner, and both hosts must be accessible (WorkflowHandler.transferAllowed)
 # vmlab: owner or admin (vmlab.Service)
+# trials: the trial's host must be accessible (cluster trials admin only); keep and revert refuse read-only accounts (TrialHandler.canSee)
 # GET /api/v8/hosts/{hostId} and alert-center host pages: AuthorizeHost / AccessibleHosts in the handler
 DELETE /api/v8/account/api-tokens/{tokenId}
 DELETE /api/v8/account/client-settings
@@ -151,6 +152,8 @@ PUT /api/v8/account/password
 PUT /api/v8/account/passkeys/{passkeyId}
 POST /api/v8/dashboard/duty/{key}/dismiss
 POST /api/v8/dashboard/duty/{key}/snooze
+POST /api/v8/trials/{id}/keep
+POST /api/v8/trials/{id}/revert
 POST /api/v8/blueprints/{blueprintId}/plan
 POST /api/v8/blueprints/{blueprintId}/run
 POST /api/v8/blueprints/runs/{runId}/retry

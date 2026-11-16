@@ -3,16 +3,16 @@ package k8s
 import (
 	"regexp"
 	"strings"
+
+	"github.com/dapenginfo/server-panel-v4/internal/audit"
 )
 
 // Hidden replaces every secret value the redactor removes.
 const Hidden = "[REDACTED]"
 
-var sensitiveKey = regexp.MustCompile(`(?i)(password|passwd|pwd|secret|token|credential|api[_-]?key|access[_-]?key|private[_-]?key|\.key$|\.pem$|auth|cert)`)
-
 // SensitiveKey reports a ConfigMap key or env var name that looks like it
-// holds a credential.
-func SensitiveKey(name string) bool { return sensitiveKey.MatchString(name) }
+// holds a credential (one rule for the whole panel: audit.SensitiveKey).
+func SensitiveKey(name string) bool { return audit.SensitiveKey(name) }
 
 // Redact returns a copy of a Kubernetes object that is safe to hand to the
 // browser, the AI, MCP or the audit log:
