@@ -17,6 +17,7 @@ import { VersionsDialog, keepVersion } from "@/pages/file-tools";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Textarea } from "@/components/ui/textarea";
+import { TrialOption, trialDefault, trialPayload, useTrialLine, type TrialRecord } from "@/components/trial/trial-option";
 
 /* One Compose project in depth: service health, the compose file with its
    history, the .env with secrets masked, and pull-and-recreate. */
@@ -68,6 +69,8 @@ export function ComposeManageDialog({ hostId, file, name, onClose }: { hostId: s
   const [content, setContent] = useState<string | null>(null);
   const [env, setEnv] = useState<EnvEntry[] | null>(null);
   const [busy, setBusy] = useState("");
+  const [trial, setTrial] = useState(trialDefault);
+  const trialLine = useTrialLine();
   const [history, setHistory] = useState(false);
   const [output, setOutput] = useState("");
   const data = project.data;
@@ -86,9 +89,9 @@ export function ComposeManageDialog({ hostId, file, name, onClose }: { hostId: s
     try {
       // The previous content goes into the panel's file history first.
       await keepVersion(hostId, data.file, data.content);
-      const response = await v8Api.call<{ output?: string }>("PUT", `${base(hostId)}/project`, { file: data.file, content, up });
+      const response = await v8Api.call<{ output?: string; trial?: TrialRecord | null }>("PUT", `${base(hostId)}/project`, { file: data.file, content, up, trial: trialPayload(trial, up) });
       setOutput(response.output || "");
-      toast(up ? tx("已保存并部署", "Saved and deployed") : tx("已保存（已通过 docker compose 校验）", "Saved (docker compose accepted it)"), name);
+      toast(up ? tx("已保存并部署", "Saved and deployed") : tx("已保存（已通过 docker compose 校验）", "Saved (docker compose accepted it)"), trialLine(response.trial, trial.minutes) || name);
       setContent(null);
       setEnv(null);
       project.reload();
@@ -106,9 +109,9 @@ export function ComposeManageDialog({ hostId, file, name, onClose }: { hostId: s
     setOutput("");
     try {
       const entries = env.filter((entry) => entry.key.trim()).map((entry) => ({ key: entry.key.trim(), value: entry.keep ? "" : entry.value, keep: Boolean(entry.keep), secret: entry.secret }));
-      const response = await v8Api.call<{ output?: string }>("PUT", `${base(hostId)}/env`, { file: data.file, entries, up });
+      const response = await v8Api.call<{ output?: string; trial?: TrialRecord | null }>("PUT", `${base(hostId)}/env`, { file: data.file, entries, up, trial: trialPayload(trial, up) });
       setOutput(response.output || "");
-      toast(up ? tx(".env 已保存并部署", ".env saved and deployed") : tx(".env 已保存，旧文件已备份", ".env saved; the old file was backed up"), name);
+      toast(up ? tx(".env 已保存并部署", ".env saved and deployed") : tx(".env 已保存，旧文件已备份", ".env saved; the old file was backed up"), trialLine(response.trial, trial.minutes) || name);
       setContent(null);
       setEnv(null);
       project.reload();
@@ -193,6 +196,7 @@ export function ComposeManageDialog({ hostId, file, name, onClose }: { hostId: s
                   {fileDirty && <Button size="sm" variant="ghost" onClick={() => setContent(data.content)}>{tx("放弃修改", "Discard changes")}</Button>}
                   <span className="ml-auto text-xs text-muted-foreground">{tx("保存前先用 docker compose config 校验，不通过会自动恢复原文件。", "docker compose config checks it first; a rejected file is put back.")}</span>
                   <Button size="sm" variant="outline" disabled={!fileDirty || Boolean(busy)} onClick={() => void saveFile(false)}>{busy === "file" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}{tx("保存", "Save")}</Button>
+                  <TrialOption value={trial} onChange={setTrial} takesEffect />
                   <Button size="sm" disabled={!fileDirty || Boolean(busy)} onClick={() => void saveFile(true)}>{busy === "file-up" && <Loader2 className="h-4 w-4 animate-spin" />}{tx("保存并部署", "Save and deploy")}</Button>
                 </div>
               </div>
@@ -219,7 +223,8 @@ export function ComposeManageDialog({ hostId, file, name, onClose }: { hostId: s
                   <span className="flex items-center gap-1 text-xs text-muted-foreground"><Eye className="h-3.5 w-3.5" />{tx("名称像密码、密钥、令牌的值不会发到浏览器；保存时旧 .env 会在主机上备份（保留 10 份，仅 root 可读）。", "Values whose names look like passwords, keys or tokens never reach the browser; saving backs up the old .env on the host (10 kept, root only).")}</span>
                 </div>
                 {(duplicate || badKey) && <p className="text-xs text-destructive">{duplicate ? tx("变量 {k} 重复", "Variable {k} is listed twice", { k: duplicate }) : tx("变量名无效：{k}", "Invalid variable name: {k}", { k: badKey || "" })}</p>}
-                <div className="flex justify-end gap-2">
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <TrialOption value={trial} onChange={setTrial} takesEffect />
                   <Button size="sm" variant="outline" disabled={!envDirty || Boolean(busy) || Boolean(duplicate || badKey)} onClick={() => void saveEnv(false)}>{busy === "env" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}{tx("保存", "Save")}</Button>
                   <Button size="sm" disabled={!envDirty || Boolean(busy) || Boolean(duplicate || badKey)} onClick={() => void saveEnv(true)}>{busy === "env-up" && <Loader2 className="h-4 w-4 animate-spin" />}{tx("保存并部署", "Save and deploy")}</Button>
                 </div>

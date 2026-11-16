@@ -188,11 +188,13 @@ schema:
       file: string
       content: string
       up: boolean?
+      trial: object?
   V8ComposeEnvSave:
     fields:
       file: string
       entries: object[]
       up: boolean?
+      trial: object?
   V8ComposeResult:
     fields:
       success: boolean
@@ -239,6 +241,7 @@ schema:
     fields:
       content: string
       start: boolean?
+      trial: object?
   V8ServicePolicySave:
     fields:
       restart: string?
@@ -282,6 +285,7 @@ schema:
     fields:
       content: string
       apply: boolean?
+      trial: object?
   V8HostSoftConfigResult:
     fields:
       success: boolean

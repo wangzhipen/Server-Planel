@@ -745,9 +745,11 @@ func (s *Service) ApplyFirewallPolicy(ctx context.Context, hostID string, versio
 	output, err = s.fw(ctx, hostID, "confirm "+token, 60*time.Second)
 	if err != nil || !strings.Contains(output, "__CONFIRMED__") {
 		record("rolled_back", "应用后无法确认连接，主机将在 2 分钟内自动恢复原规则")
+		s.hostTimed(ctx, hostID, fmt.Sprintf("firewall v%d", version), false, "应用后无法确认连接，主机在 2 分钟内自动恢复原规则", "The connection could not be confirmed after the change; the host restores the previous rules within 2 minutes")
 		return "", errors.New("could not confirm the host after the change; it restores the previous rules within 2 minutes")
 	}
 	record("applied", fmt.Sprintf("已生效并验证（%d 项变更，备份 %s）", len(ops), token))
+	s.hostTimed(ctx, hostID, fmt.Sprintf("firewall v%d", version), true, fmt.Sprintf("新会话确认连接正常，已生效（%d 项变更）", len(ops)), fmt.Sprintf("A new session confirmed the connection; in effect (%d changes)", len(ops)))
 	_, _ = s.CollectFirewall(ctx, hostID)
 	return fmt.Sprintf("防火墙策略 v%d 已生效并验证（%d 项变更）", version, len(ops)), nil
 }
@@ -775,6 +777,13 @@ func portsStillOpen(ops []string, report FirewallReport) []string {
 	return open
 }
 
+// hostTimed reports a host-timed change, when someone listens.
+func (s *Service) hostTimed(ctx context.Context, hostID, object string, kept bool, reason, reasonEN string) {
+	if s.HostTimed != nil {
+		s.HostTimed(context.WithoutCancel(ctx), hostID, object, kept, reason, reasonEN)
+	}
+}
+
 // RollbackFirewall undoes the operations of the last confirmed change, with
 // the same confirm-or-restore window as applying one.
 func (s *Service) RollbackFirewall(ctx context.Context, hostID string) (string, error) {
@@ -787,6 +796,7 @@ func (s *Service) RollbackFirewall(ctx context.Context, hostID string) (string, 
 		confirmed, err := s.fw(ctx, hostID, "confirm "+token, 60*time.Second)
 		if err != nil || !strings.Contains(confirmed, "__CONFIRMED__") {
 			_ = s.Store.SetPolicyHost(ctx, PolicyHostState{HostID: hostID, Kind: "firewall", Status: "failed", Message: "撤销后无法确认连接，主机将在 2 分钟内恢复撤销前的规则", AppliedAt: s.now()})
+			s.hostTimed(ctx, hostID, "firewall undo", false, "撤销后无法确认连接，主机在 2 分钟内恢复撤销前的规则", "The connection could not be confirmed after the undo; the host goes back within 2 minutes")
 			return "", errors.New("could not confirm the host after undoing the change; it goes back to the previous rules within 2 minutes")
 		}
 		_ = s.Store.SetPolicyHost(ctx, PolicyHostState{HostID: hostID, Kind: "firewall", Status: "rolled_back", Message: "已撤销上次变更（" + token + "），其他程序之后写入的规则没有变动", AppliedAt: s.now()})

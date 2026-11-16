@@ -62,6 +62,12 @@ type Target struct {
 	HostID    string `json:"hostId,omitempty"`
 	ClusterID string `json:"clusterId,omitempty"`
 	Object    string `json:"object"`
+	// Label is how people name the object ("Nginx", a unit, a file); it
+	// is shown on the duty card. Object when empty.
+	Label string `json:"label,omitempty"`
+	// Service is the systemd service a file belongs to, when known: it is
+	// reloaded after a revert and watched meanwhile (Capture keeps it).
+	Service string `json:"service,omitempty"`
 }
 
 // Trialable is one kind of change that can be put on trial.
@@ -71,8 +77,9 @@ type Trialable interface {
 	// Restore needs (a backup path, an image digest, an object revision).
 	Capture(ctx context.Context, target Target) (string, error)
 	Restore(ctx context.Context, target Target, ref string) error
-	// Signals is what to watch after the change.
-	Signals(target Target) healthwatch.Spec
+	// Signals is what to watch after the change; ref is what Capture
+	// returned (a service already down before the change is not watched).
+	Signals(target Target, ref string) healthwatch.Spec
 	// CutsConnection: the change can cut the panel off from the host.
 	CutsConnection() bool
 }
@@ -124,6 +131,7 @@ type Trial struct {
 	HostID    string    `json:"hostId,omitempty"`
 	ClusterID string    `json:"clusterId,omitempty"`
 	Object    string    `json:"object"`
+	Label     string    `json:"label,omitempty"`
 	ActorKind string    `json:"actorKind"`
 	ActorID   string    `json:"actorId"`
 	StartedAt time.Time `json:"startedAt"`
@@ -141,7 +149,7 @@ type Trial struct {
 }
 
 func (t Trial) target() Target {
-	return Target{HostID: t.HostID, ClusterID: t.ClusterID, Object: t.Object}
+	return Target{HostID: t.HostID, ClusterID: t.ClusterID, Object: t.Object, Label: t.Label}
 }
 
 func (t Trial) sameObject(other Trial) bool {
@@ -230,13 +238,17 @@ func (s *Service) Start(ctx context.Context, request Begin) (Trial, error) {
 	if err != nil {
 		return Trial{}, err
 	}
-	spec := trialable.Signals(request.Target)
+	spec := trialable.Signals(request.Target, ref)
 	spec.Window = time.Duration(minutes) * time.Minute
 	if spec.Baseline <= 0 {
 		spec.Baseline = healthwatch.DefaultBaseline
 	}
 	now := s.now()
 	candidate.ID = newID()
+	candidate.Label = request.Target.Label
+	if candidate.Label == "" {
+		candidate.Label = request.Target.Object
+	}
 	candidate.ActorKind, candidate.ActorID = request.ActorKind, request.ActorID
 	if candidate.ActorKind == "" {
 		candidate.ActorKind = ActorUser
@@ -249,6 +261,26 @@ func (s *Service) Start(ctx context.Context, request Begin) (Trial, error) {
 	}
 	s.changed(ctx, candidate)
 	return candidate, nil
+}
+
+// KindHostTimed is a change the host timed itself (firewall, SSH,
+// network): confirmed from a new session or restored by the host.
+const KindHostTimed = "host_timed"
+
+// Record stores a host-timed change, already finished, so it shows with
+// the other trials.
+func (s *Service) Record(ctx context.Context, hostID, object string, kept bool, reason, reasonEN string) (Trial, error) {
+	now := s.now()
+	state := Kept
+	if !kept {
+		state = Reverted
+	}
+	record := Trial{ID: newID(), Kind: KindHostTimed, HostID: hostID, Object: object, Label: object, ActorKind: ActorUser, StartedAt: now, EndsAt: now, State: state, BaselineFrom: now, VerdictReason: reason, ReasonEN: reasonEN, DecidedAt: &now, DecidedBy: "system"}
+	if err := s.Store.Create(ctx, record); err != nil {
+		return Trial{}, err
+	}
+	s.changed(ctx, record)
+	return record, nil
 }
 
 // Discard drops a trial whose change was never made.
@@ -312,7 +344,28 @@ func (s *Service) Revert(ctx context.Context, id, by string) (Trial, error) {
 	if trial.State == Reverted {
 		return trial, ErrNotOpen
 	}
+	if trial.Kind == KindHostTimed {
+		return trial, ErrHostSide
+	}
 	return s.revert(ctx, trial, "手动退回", "Reverted by hand", by)
+}
+
+// RevertWith reverts now with a stated reason (a change that failed to
+// take effect is reverted by the code that made it).
+func (s *Service) RevertWith(ctx context.Context, id, reason, reasonEN, by string) (Trial, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	trial, err := s.Store.Get(ctx, id)
+	if err != nil {
+		return Trial{}, err
+	}
+	if trial.State == Reverted {
+		return trial, ErrNotOpen
+	}
+	if trial.Kind == KindHostTimed {
+		return trial, ErrHostSide
+	}
+	return s.revert(ctx, trial, reason, reasonEN, by)
 }
 
 func (s *Service) revert(ctx context.Context, trial Trial, reason, reasonEN, by string) (Trial, error) {

@@ -1026,6 +1026,7 @@ func main() {
 	aiTools.Duty = panelHandler.DutySummary
 	aiTools.StoredChanges = panelHandler.StoredChanges
 	aiTools.K8s = k8sService
+	aiTools.Trials = panelHandler.Trials()
 	schedulerContext, schedulerCancel := context.WithCancel(context.Background())
 	defer schedulerCancel()
 	panelHandler.StartNotificationDelivery(schedulerContext)

@@ -15,6 +15,7 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useConfirm } from "@/components/confirm-dialog";
 import "@/i18n/pages/service-delete";
+import { TrialOption, trialDefault, trialPayload, useTrialLine, type TrialRecord } from "@/components/trial/trial-option";
 
 /* systemd units: edit or create a unit, the restart policy and resource
    limits, dependencies, and one action on a service across many hosts. */
@@ -80,6 +81,8 @@ export function UnitDialog({ hostId, service, onClose, onSaved }: { hostId: stri
   const [policy, setPolicy] = useState<Policy>({ restart: "", restartSec: "", memoryMax: "", cpuQuota: "" });
   const [restartNow, setRestartNow] = useState(false);
   const [start, setStart] = useState(false);
+  const [trial, setTrial] = useState(trialDefault);
+  const trialLine = useTrialLine();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<UnitResult | null>(null);
   const [confirm, confirmDialog] = useConfirm();
@@ -130,10 +133,10 @@ export function UnitDialog({ hostId, service, onClose, onSaved }: { hostId: stri
     setBusy(true);
     setResult(null);
     try {
-      const response = await v8Api.call<{ success: boolean; result: UnitResult }>("PUT", `${base(hostId, service)}/unit`, { content, start });
+      const response = await v8Api.call<{ success: boolean; result: UnitResult; trial?: TrialRecord | null }>("PUT", `${base(hostId, service)}/unit`, { content, start, trial: trialPayload(trial, start) });
       if (!response.success) throw responseError(response, t);
       setResult(response.result);
-      toast(tx("单元文件已保存", "Unit saved"));
+      toast(tx("单元文件已保存", "Unit saved"), trialLine(response.trial, trial.minutes) || undefined);
       onSaved();
       void load();
     } catch (reason) {
@@ -184,6 +187,7 @@ export function UnitDialog({ hostId, service, onClose, onSaved }: { hostId: stri
                 <p className="text-xs text-muted-foreground">{unit.override ? tx("这个单元文件在 /etc/systemd/system，保存会直接修改它（先备份）。", "This unit lives in /etc/systemd/system; saving edits it in place (after a backup).") : tx("这个单元来自软件包，保存会在 /etc/systemd/system 写一份完整覆盖，原文件不动；以后删掉覆盖文件即可恢复。", "This unit comes from a package; saving writes a full override in /etc/systemd/system and leaves the original alone. Delete the override to go back.")} {tx("保存前由 systemd-analyze 检查，不通过会自动恢复。", "systemd-analyze checks it first; a failing file is put back.")}</p>
                 <Textarea className="min-h-[320px] w-full rounded-lg border bg-background p-3 font-mono text-xs" spellCheck={false} value={content} onChange={(event) => setContent(event.target.value)} />
                 <label className="flex items-center gap-2 text-sm"><Checkbox checked={start} onChange={(event) => setStart(event.target.checked)} />{tx("保存后设为开机自启并重启服务", "Enable at boot and restart after saving")}</label>
+                <TrialOption value={trial} onChange={setTrial} takesEffect={start} />
                 <div className="flex justify-end gap-2">
                   {unit.override && unit.exists && <Button variant="destructive" className="mr-auto" disabled={busy} onClick={() => void deleteUnit()}>{t("serviceDelete.action")}</Button>}
                   <Button variant="outline" disabled={busy} onClick={() => setContent(mainUnitText(unit.content))}>{tx("还原", "Revert")}</Button>

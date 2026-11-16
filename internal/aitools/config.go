@@ -13,6 +13,8 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/hostexec"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/hostsoft"
+	"github.com/dapenginfo/server-panel-v4/internal/trial"
 )
 
 // Configuration edits are the AI's way to change a file: the confirmation
@@ -274,6 +276,15 @@ func (d *Deps) configEdit(ctx context.Context, call ai.LocalCall) (any, error) {
 	if err := d.requireLevel(call, plan.hostID, hosts.LevelManage); err != nil {
 		return nil, err
 	}
+	// Design O1: an object on trial is not changed again by the AI (it may
+	// only suggest), and its own edit goes on a ten-minute trial.
+	reloadService := arg(call.Arguments, "reload")
+	trialTarget := trial.Target{HostID: plan.hostID, Object: plan.file, Label: plan.file, Service: reloadService}
+	if d.Trials != nil {
+		if open, busy := d.Trials.ActiveFor(ctx, hostsoft.TrialFile, trialTarget); busy {
+			return nil, fmt.Errorf("this file is on trial until %s; suggest the change instead of making it", open.EndsAt.Local().Format("15:04"))
+		}
+	}
 	user := d.user(call)
 	run := func(command string, timeout time.Duration) (hostexec.Result, error) {
 		return d.Exec.Run(ctx, user, plan.hostID, command, timeout)
@@ -298,7 +309,17 @@ func (d *Deps) configEdit(ctx context.Context, call ai.LocalCall) (any, error) {
 		}
 		result["backup"] = backup
 	}
+	var opened *trial.Trial
+	if d.Trials != nil && plan.before.Exists && (reloadService == "" || serviceName.MatchString(reloadService)) {
+		if started, err := d.Trials.Start(ctx, trial.Begin{Kind: hostsoft.TrialFile, Target: trialTarget, ActorKind: trial.ActorAI, ActorID: call.UserID}); err == nil {
+			opened = &started
+		}
+	}
 	restore := func(why string) (map[string]any, error) {
+		if opened != nil {
+			_ = d.Trials.Discard(context.WithoutCancel(ctx), opened.ID)
+			opened = nil
+		}
 		command := "rm -f -- " + quoted
 		if backup != "" {
 			command = "cp -p -- '" + strings.ReplaceAll(backup, "'", `'"'"'`) + "' " + quoted
@@ -310,6 +331,9 @@ func (d *Deps) configEdit(ctx context.Context, call ai.LocalCall) (any, error) {
 		return result, nil
 	}
 	if err := d.Exec.WriteFile(ctx, user, plan.hostID, plan.file, plan.after); err != nil {
+		if opened != nil {
+			_ = d.Trials.Discard(context.WithoutCancel(ctx), opened.ID)
+		}
 		return nil, fmt.Errorf("write failed, the original is unchanged: %w", err)
 	}
 	written, err := d.Exec.ReadFile(ctx, user, plan.hostID, plan.file)
@@ -340,6 +364,9 @@ func (d *Deps) configEdit(ctx context.Context, call ai.LocalCall) (any, error) {
 		}
 	}
 	result["verified"] = true
+	if opened != nil {
+		result["trial"] = map[string]any{"id": opened.ID, "endsAt": opened.EndsAt, "note": "watched for 10 minutes; reverted automatically if the service gets worse. The person can keep or revert it from the duty card."}
+	}
 	if d.Audit != nil {
 		audit.RecordBestEffort(ctx, d.Audit, audit.Event{UserID: call.UserID, Role: call.Role, Action: "ai.config_edit", HostID: plan.hostID, Target: plan.file, Outcome: "success", Message: fmt.Sprintf("+%d -%d backup=%s", plan.added, plan.removed, backup)})
 	}

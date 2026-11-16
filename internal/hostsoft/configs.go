@@ -40,11 +40,22 @@ var Configs = []ConfigSpec{
 	{ID: "mysql", Title: "MySQL / MariaDB", Candidates: []string{"/etc/my.cnf", "/etc/mysql/my.cnf", "/etc/mysql/mysql.conf.d/mysqld.cnf", "/etc/my.cnf.d/server.cnf", "/etc/mysql/mariadb.conf.d/50-server.cnf"},
 		Validate: `M=$(command -v mysqld || command -v mariadbd); if [ -n "$M" ] && "$M" --verbose --help 2>/dev/null | grep -q -- '--validate-config'; then "$M" --defaults-file="$F" --validate-config --user=mysql 2>&1; else echo "__NOCHECK__"; fi`,
 		Apply:    `systemctl restart mysql 2>/dev/null || systemctl restart mysqld 2>/dev/null || systemctl restart mariadb`, Restart: true},
+	{ID: "postgresql", Title: "PostgreSQL", Locate: `command -v psql >/dev/null 2>&1 && su - postgres -c "psql -tAc 'show config_file'" 2>/dev/null | head -n 1 | tr -d ' '`,
+		Candidates: []string{"/var/lib/pgsql/data/postgresql.conf", "/var/lib/postgresql/data/postgresql.conf"},
+		Apply:      `for u in $(systemctl list-units --type=service --no-legend 'postgresql*' 2>/dev/null | awk '{print $1}'); do systemctl restart "$u"; done; true`, Restart: true},
 	{ID: "redis", Title: "Redis", Candidates: []string{"/etc/redis/redis.conf", "/etc/redis.conf", "/etc/redis/6379.conf"},
 		Apply: `systemctl restart redis-server 2>/dev/null || systemctl restart redis`, Restart: true},
 	{ID: "docker", Title: "Docker (daemon.json)", Candidates: []string{"/etc/docker/daemon.json"},
 		Validate: `if dockerd --help 2>/dev/null | grep -q -- '--validate'; then dockerd --validate --config-file "$F" 2>&1; elif command -v python3 >/dev/null 2>&1; then python3 -c 'import json,sys; json.load(open(sys.argv[1]))' "$F" 2>&1 && echo "valid JSON"; else echo "__NOCHECK__"; fi`,
 		Apply:    `systemctl restart docker`, Restart: true},
+}
+
+// ConfigTitle names a known configuration ("Nginx"); the id when unknown.
+func ConfigTitle(id string) string {
+	if spec, ok := configSpec(id); ok {
+		return spec.Title
+	}
+	return id
 }
 
 func configSpec(id string) (ConfigSpec, bool) {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/duty"
+	"github.com/dapenginfo/server-panel-v4/internal/hostsoft"
 	"github.com/dapenginfo/server-panel-v4/internal/trial"
 )
 
@@ -18,6 +19,13 @@ func wireTrials(services *Services) {
 		return
 	}
 	service := &trial.Service{Store: trial.NewSQLStore(services.Database), Registry: &trial.Registry{}}
+	if soft := newHostSoft(services.HostExec); soft != nil {
+		kinds := hostsoft.TrialKinds{Service: soft, User: trialUser, Extra: trialWebSignals(services.SiteSSL, services.Probe)}
+		for _, kind := range kinds.All() {
+			service.Registry.Register(kind)
+		}
+		service.Reader = trialReader{kinds: kinds, exec: services.HostExec, probe: services.Probe}
+	}
 	if agents := services.Agents; agents != nil {
 		service.Online = func(ctx context.Context, hostID string) bool {
 			record, err := agents.ByHost(ctx, hostID)
@@ -32,6 +40,11 @@ func wireTrials(services *Services) {
 		// are recorded here.
 		if item.DecidedBy == "system" && item.State != trial.Watching {
 			audit.RecordBestEffort(ctx, services.Audit, audit.Event{UserID: "system", Role: "system", Action: "trial." + string(item.State), HostID: item.HostID, Target: item.Kind + ":" + item.Object, Outcome: "success", Message: item.VerdictReason})
+		}
+	}
+	if security := services.Security; security != nil && security.HostTimed == nil {
+		security.HostTimed = func(ctx context.Context, hostID, object string, kept bool, reason, reasonEN string) {
+			_, _ = service.Record(ctx, hostID, object, kept, reason, reasonEN)
 		}
 	}
 	services.Trials = service
@@ -54,12 +67,20 @@ func trialItems(ctx context.Context, service *trial.Service, hostName func(strin
 	}
 	out := []duty.Item{}
 	for _, item := range list {
-		params := map[string]string{"object": item.Object, "host": hostName(item.HostID), "reason": item.VerdictReason}
+		label := item.Label
+		if label == "" {
+			label = item.Object
+		}
+		params := map[string]string{"object": label, "host": hostName(item.HostID), "reason": item.VerdictReason}
 		ref := duty.Ref{Type: "trial", ID: item.ID, HostID: item.HostID, Path: "/"}
 		revert := &duty.Undo{Method: "POST", Path: "/api/v8/trials/" + item.ID + "/revert"}
 		decidedAt := item.StartedAt
 		if item.DecidedAt != nil {
 			decidedAt = *item.DecidedAt
+		}
+		if item.Kind == trial.KindHostTimed {
+			// The host timed it; the firewall page has its own undo.
+			revert = nil
 		}
 		var entry duty.Item
 		switch item.State {
@@ -89,6 +110,9 @@ func trialItems(ctx context.Context, service *trial.Service, hostName func(strin
 			continue
 		}
 		entry.Ref = ref
+		if entry.Undo != nil {
+			entry.Actions = []string{duty.ActionUndo}
+		}
 		switch {
 		case item.DecidedBy == "system" && item.State != trial.Watching:
 			entry.Actor = duty.ActorSystem
@@ -103,3 +127,6 @@ func trialItems(ctx context.Context, service *trial.Service, hostName func(strin
 	}
 	return out, nil
 }
+
+// Trials is the trial service, for the AI tools (nil without a database).
+func (s *Server) Trials() *trial.Service { return s.services.Trials }

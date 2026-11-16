@@ -22,7 +22,7 @@ type SQLStore struct {
 
 func NewSQLStore(db *sql.DB) *SQLStore { return &SQLStore{db: db} }
 
-const trialColumns = `id, kind, host_id, cluster_id, object, actor_kind, actor_id, started_at, ends_at, state, restore_ref, baseline_from, verdict_reason, reason_en, task_id, spec, decided_at, decided_by`
+const trialColumns = `id, kind, host_id, cluster_id, object, actor_kind, actor_id, started_at, ends_at, state, restore_ref, baseline_from, verdict_reason, reason_en, task_id, spec, decided_at, decided_by, label`
 
 func (s *SQLStore) ensure(ctx context.Context) error {
 	s.mu.Lock()
@@ -31,7 +31,7 @@ func (s *SQLStore) ensure(ctx context.Context) error {
 		return nil
 	}
 	for _, statement := range []string{
-		`CREATE TABLE IF NOT EXISTS trials (id TEXT PRIMARY KEY, kind TEXT NOT NULL, host_id TEXT NOT NULL DEFAULT '', cluster_id TEXT NOT NULL DEFAULT '', object TEXT NOT NULL, actor_kind TEXT NOT NULL DEFAULT '', actor_id TEXT NOT NULL DEFAULT '', started_at TEXT NOT NULL, ends_at TEXT NOT NULL, state TEXT NOT NULL, restore_ref TEXT NOT NULL DEFAULT '', baseline_from TEXT NOT NULL DEFAULT '', verdict_reason TEXT NOT NULL DEFAULT '', reason_en TEXT NOT NULL DEFAULT '', task_id TEXT NOT NULL DEFAULT '', spec TEXT NOT NULL DEFAULT '{}', decided_at TEXT NOT NULL DEFAULT '', decided_by TEXT NOT NULL DEFAULT '')`,
+		`CREATE TABLE IF NOT EXISTS trials (id TEXT PRIMARY KEY, kind TEXT NOT NULL, host_id TEXT NOT NULL DEFAULT '', cluster_id TEXT NOT NULL DEFAULT '', object TEXT NOT NULL, actor_kind TEXT NOT NULL DEFAULT '', actor_id TEXT NOT NULL DEFAULT '', started_at TEXT NOT NULL, ends_at TEXT NOT NULL, state TEXT NOT NULL, restore_ref TEXT NOT NULL DEFAULT '', baseline_from TEXT NOT NULL DEFAULT '', verdict_reason TEXT NOT NULL DEFAULT '', reason_en TEXT NOT NULL DEFAULT '', task_id TEXT NOT NULL DEFAULT '', spec TEXT NOT NULL DEFAULT '{}', decided_at TEXT NOT NULL DEFAULT '', decided_by TEXT NOT NULL DEFAULT '', label TEXT NOT NULL DEFAULT '')`,
 		`CREATE INDEX IF NOT EXISTS trials_host ON trials(host_id)`,
 		`CREATE INDEX IF NOT EXISTS trials_state ON trials(state)`,
 	} {
@@ -64,7 +64,7 @@ func (s *SQLStore) values(trial Trial) ([]any, error) {
 	if trial.DecidedAt != nil {
 		decided = stamp(*trial.DecidedAt)
 	}
-	return []any{trial.ID, trial.Kind, trial.HostID, trial.ClusterID, trial.Object, trial.ActorKind, trial.ActorID, stamp(trial.StartedAt), stamp(trial.EndsAt), string(trial.State), trial.RestoreRef, stamp(trial.BaselineFrom), trial.VerdictReason, trial.ReasonEN, trial.TaskID, string(spec), decided, trial.DecidedBy}, nil
+	return []any{trial.ID, trial.Kind, trial.HostID, trial.ClusterID, trial.Object, trial.ActorKind, trial.ActorID, stamp(trial.StartedAt), stamp(trial.EndsAt), string(trial.State), trial.RestoreRef, stamp(trial.BaselineFrom), trial.VerdictReason, trial.ReasonEN, trial.TaskID, string(spec), decided, trial.DecidedBy, trial.Label}, nil
 }
 
 func (s *SQLStore) Create(ctx context.Context, trial Trial) error {
@@ -75,7 +75,7 @@ func (s *SQLStore) Create(ctx context.Context, trial Trial) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO trials (`+trialColumns+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, values...)
+	_, err = s.db.ExecContext(ctx, `INSERT INTO trials (`+trialColumns+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, values...)
 	return err
 }
 
@@ -89,7 +89,7 @@ func (s *SQLStore) Update(ctx context.Context, trial Trial) error {
 	}
 	// Move the id to the end for the WHERE clause.
 	args := append(values[1:], values[0])
-	result, err := s.db.ExecContext(ctx, `UPDATE trials SET kind=?, host_id=?, cluster_id=?, object=?, actor_kind=?, actor_id=?, started_at=?, ends_at=?, state=?, restore_ref=?, baseline_from=?, verdict_reason=?, reason_en=?, task_id=?, spec=?, decided_at=?, decided_by=? WHERE id=?`, args...)
+	result, err := s.db.ExecContext(ctx, `UPDATE trials SET kind=?, host_id=?, cluster_id=?, object=?, actor_kind=?, actor_id=?, started_at=?, ends_at=?, state=?, restore_ref=?, baseline_from=?, verdict_reason=?, reason_en=?, task_id=?, spec=?, decided_at=?, decided_by=?, label=? WHERE id=?`, args...)
 	if err != nil {
 		return err
 	}
@@ -163,7 +163,7 @@ func scanTrials(rows *sql.Rows) ([]Trial, error) {
 	for rows.Next() {
 		var trial Trial
 		var state, started, ends, baseline, spec, decided string
-		if err := rows.Scan(&trial.ID, &trial.Kind, &trial.HostID, &trial.ClusterID, &trial.Object, &trial.ActorKind, &trial.ActorID, &started, &ends, &state, &trial.RestoreRef, &baseline, &trial.VerdictReason, &trial.ReasonEN, &trial.TaskID, &spec, &decided, &trial.DecidedBy); err != nil {
+		if err := rows.Scan(&trial.ID, &trial.Kind, &trial.HostID, &trial.ClusterID, &trial.Object, &trial.ActorKind, &trial.ActorID, &started, &ends, &state, &trial.RestoreRef, &baseline, &trial.VerdictReason, &trial.ReasonEN, &trial.TaskID, &spec, &decided, &trial.DecidedBy, &trial.Label); err != nil {
 			return nil, err
 		}
 		trial.State = State(state)

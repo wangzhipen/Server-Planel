@@ -17,6 +17,7 @@ import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { TrialOption, trialDefault, trialPayload, useTrialLine, type TrialRecord } from "@/components/trial/trial-option";
 
 type Update = { name: string; current: string; candidate: string; security: boolean };
 type Updates = { manager: string; items: Update[]; rebootRequired: boolean; warning?: string };
@@ -266,13 +267,15 @@ export function ConfigFiles({ hostId }: { hostId: string }) {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [apply, setApply] = useState(true);
+  const [trial, setTrial] = useState(trialDefault);
+  const trialLine = useTrialLine();
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   useEffect(() => { setSelected(""); setFile(null); setResult(null); }, [hostId]);
 
-  async function open(id: string, backup = "") {
+  async function open(id: string, backup = "", keepResult = false) {
     setSelected(id);
     setLoading(true);
-    setResult(null);
+    if (!keepResult) setResult(null);
     try {
       const response = await v8Api.call<{ file: ConfigFile }>("GET", `${base(hostId)}/configs/${encodeURIComponent(id)}${backup ? `?backup=${encodeURIComponent(backup)}` : ""}`);
       if (backup) {
@@ -296,17 +299,19 @@ export function ConfigFiles({ hostId }: { hostId: string }) {
     setSaving(true);
     setResult(null);
     try {
-      const response = await v8Api.call<{ result: SaveResult }>("PUT", `${base(hostId)}/configs/${encodeURIComponent(file.id)}`, { content: draft, apply });
+      const response = await v8Api.call<{ result: SaveResult; trial?: TrialRecord | null }>("PUT", `${base(hostId)}/configs/${encodeURIComponent(file.id)}`, { content: draft, apply, trial: trialPayload(trial, apply) });
       const value = response.result;
       const lines = [
         value.checked ? tx("检查通过", "Check passed") : tx("这个程序没有配置检查命令，已直接保存", "This program has no config check; saved as is"),
         value.check,
         apply ? (value.applied ? tx("已生效", "Applied") : tx("应用失败：", "Apply failed: ") + (value.apply || "")) : tx("已保存，重启或重载服务后生效", "Saved; reload or restart the service to use it"),
         tx("备份：{path}", "Backup: {path}", { path: value.backup }),
+        trialLine(response.trial, trial.minutes),
       ].filter(Boolean);
       setResult({ ok: !apply || value.applied, text: lines.join("\n") });
       toast(tx("已保存", "Saved"), file.path);
-      void open(file.id);
+      // Reload the saved file but keep the save's outcome (and its trial line) on screen.
+      void open(file.id, "", true);
     } catch (error) {
       setResult({ ok: false, text: errorMessage(error, t) });
     } finally {
@@ -351,6 +356,7 @@ export function ConfigFiles({ hostId }: { hostId: string }) {
             <Textarea value={draft} onChange={(event) => setDraft(event.target.value)} spellCheck={false} rows={22} aria-label={file.title} className="w-full resize-y rounded-lg border bg-muted/30 p-3 font-mono text-xs leading-relaxed outline-none focus:ring-2 focus:ring-ring" />
             <div className="flex flex-wrap items-center gap-3">
               <label className="flex items-center gap-2 text-sm"><Checkbox checked={apply} onChange={(event) => setApply(event.target.checked)} />{file.restart ? tx("保存后重启服务", "Restart the service after saving") : tx("保存后重新加载", "Reload after saving")}</label>
+              <TrialOption value={trial} onChange={setTrial} takesEffect={apply} />
               <div className="ml-auto flex gap-2">
                 <Button size="sm" variant="ghost" disabled={!changed || saving} onClick={() => setDraft(file.content || "")}>{tx("撤销修改", "Discard changes")}</Button>
                 <Button size="sm" disabled={!changed || saving} onClick={() => void save()}>{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}{tx("检查并保存", "Check and save")}</Button>

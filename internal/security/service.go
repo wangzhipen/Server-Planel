@@ -43,6 +43,11 @@ type Service struct {
 	// WindowsRunner runs a panel-built PowerShell script on a Windows Agent
 	// (the Windows security check).
 	WindowsRunner func(ctx context.Context, hostID, script string, timeout time.Duration) (string, error)
+	// HostTimed reports a firewall change the host timed itself (confirm
+	// from a new session, or the host restores it within 2 minutes), so it
+	// shows with the other trials (design O1). kept is false when the host
+	// put the previous rules back.
+	HostTimed func(ctx context.Context, hostID, object string, kept bool, reason, reasonEN string)
 
 	mu         sync.Mutex
 	whitelist  []WhitelistEntry

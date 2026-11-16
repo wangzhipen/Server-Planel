@@ -13,6 +13,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/hostsoft"
 	"github.com/dapenginfo/server-panel-v4/internal/server"
+	"github.com/dapenginfo/server-panel-v4/internal/trial"
 	"github.com/gin-gonic/gin"
 )
 
@@ -21,6 +22,7 @@ import (
 type HostSoftHandler struct {
 	service *hostsoft.Service
 	audit   *audit.Service
+	trials  *trial.Service
 }
 
 func NewHostSoftHandler(service *hostsoft.Service, auditService *audit.Service) *HostSoftHandler {
@@ -107,20 +109,26 @@ func (h *HostSoftHandler) SaveUnit(c *gin.Context) {
 		return
 	}
 	var input struct {
-		Content string `json:"content"`
-		Start   bool   `json:"start"`
+		Content string       `json:"content"`
+		Start   bool         `json:"start"`
+		Trial   *TrialOption `json:"trial"`
 	}
 	if c.ShouldBindJSON(&input) != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
 		return
 	}
+	opened, ok := h.changeGuard(c, principal, hostsoft.TrialUnit, trial.Target{HostID: c.Param("hostId"), Object: c.Param("serviceName")}, input.Trial, input.Start)
+	if !ok {
+		return
+	}
 	result, err := h.service.SaveUnit(c.Request.Context(), user, c.Param("hostId"), c.Param("serviceName"), input.Content, input.Start)
 	h.record(c, principal, "services.unit.save", c.Param("serviceName"), err)
+	opened = h.settle(c.Request.Context(), opened, err)
 	if err != nil {
 		writeHostSoftError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "result": result})
+	c.JSON(http.StatusOK, gin.H{"success": true, "result": result, "trial": opened})
 }
 
 // DeleteUnit removes a self-made service unit (stopped, disabled, a copy kept).
@@ -160,21 +168,27 @@ func (h *HostSoftHandler) SaveCompose(c *gin.Context) {
 		return
 	}
 	var input struct {
-		File    string `json:"file"`
-		Content string `json:"content"`
-		Up      bool   `json:"up"`
+		File    string       `json:"file"`
+		Content string       `json:"content"`
+		Up      bool         `json:"up"`
+		Trial   *TrialOption `json:"trial"`
 	}
 	if c.ShouldBindJSON(&input) != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
 		return
 	}
+	opened, ok := h.changeGuard(c, principal, hostsoft.TrialCompose, trial.Target{HostID: c.Param("hostId"), Object: input.File}, input.Trial, input.Up)
+	if !ok {
+		return
+	}
 	output, err := h.service.SaveCompose(c.Request.Context(), user, c.Param("hostId"), input.File, input.Content, input.Up)
 	h.record(c, principal, "compose.save", input.File, err)
+	opened = h.settle(c.Request.Context(), opened, err)
 	if err != nil {
 		writeHostSoftError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "output": output})
+	c.JSON(http.StatusOK, gin.H{"success": true, "output": output, "trial": opened})
 }
 
 // SaveComposeEnv rewrites a project's .env; masked values stay as they are.
@@ -187,18 +201,24 @@ func (h *HostSoftHandler) SaveComposeEnv(c *gin.Context) {
 		File    string              `json:"file"`
 		Entries []hostsoft.EnvEntry `json:"entries"`
 		Up      bool                `json:"up"`
+		Trial   *TrialOption        `json:"trial"`
 	}
 	if c.ShouldBindJSON(&input) != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
 		return
 	}
+	opened, ok := h.changeGuard(c, principal, hostsoft.TrialCompose, trial.Target{HostID: c.Param("hostId"), Object: input.File}, input.Trial, input.Up)
+	if !ok {
+		return
+	}
 	output, err := h.service.SaveEnv(c.Request.Context(), user, c.Param("hostId"), input.File, input.Entries, input.Up)
 	h.record(c, principal, "compose.env", input.File, err)
+	opened = h.settle(c.Request.Context(), opened, err)
 	if err != nil {
 		writeHostSoftError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "output": output})
+	c.JSON(http.StatusOK, gin.H{"success": true, "output": output, "trial": opened})
 }
 
 // FirewallHits lists the firewall rules with their packet counters.
@@ -490,18 +510,31 @@ func (h *HostSoftHandler) SaveConfig(c *gin.Context) {
 		return
 	}
 	var input struct {
-		Content string `json:"content"`
-		Apply   bool   `json:"apply"`
+		Content string       `json:"content"`
+		Apply   bool         `json:"apply"`
+		Trial   *TrialOption `json:"trial"`
 	}
 	if c.ShouldBindJSON(&input) != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
 		return
 	}
+	opened, ok := h.changeGuard(c, principal, hostsoft.TrialConfig, trial.Target{HostID: c.Param("hostId"), Object: c.Param("configId"), Label: hostsoft.ConfigTitle(c.Param("configId"))}, input.Trial, input.Apply)
+	if !ok {
+		return
+	}
 	result, err := h.service.SaveConfig(c.Request.Context(), user, c.Param("hostId"), c.Param("configId"), input.Content, input.Apply)
 	h.record(c, principal, "software.host.config", c.Param("configId"), err)
+	opened = h.settle(c.Request.Context(), opened, err)
+	if opened != nil && !result.Applied {
+		// The new file did not take effect: on trial that is "worse"
+		// already, so put the old one back now.
+		if reverted, revertErr := h.trials.RevertWith(context.WithoutCancel(c.Request.Context()), opened.ID, "生效失败，已退回原文件", "Applying it failed, so the old file was put back", "system"); revertErr == nil || reverted.ID != "" {
+			opened = &reverted
+		}
+	}
 	if err != nil {
 		writeHostSoftError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "result": result})
+	c.JSON(http.StatusOK, gin.H{"success": true, "result": result, "trial": opened})
 }

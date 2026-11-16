@@ -33,6 +33,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/probe"
 	"github.com/dapenginfo/server-panel-v4/internal/security"
 	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
+	"github.com/dapenginfo/server-panel-v4/internal/trial"
 )
 
 type Monitor interface {
@@ -74,6 +75,9 @@ type Deps struct {
 	// PanelAPI reaches every contract route as the calling user (see
 	// panelapi.go); the web server sets it once it exists.
 	PanelAPI PanelAPI
+	// Trials put the AI's file edits on probation (design O1): watched for
+	// ten minutes and put back when the service gets worse.
+	Trials *trial.Service
 	// K8s backs the k8s_* tools (k8s.go).
 	K8s *k8s.Service
 	// AI keeps the projects the assistant makes (projects.go).

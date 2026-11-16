@@ -722,6 +722,6 @@ ON CONFLICT(version) DO UPDATE SET applied_at = EXCLUDED.applied_at;
 COMMIT;
 
 -- Trials (design F2): a change on probation, judged against itself before the change.
-CREATE TABLE IF NOT EXISTS trials (id TEXT PRIMARY KEY, kind TEXT NOT NULL, host_id TEXT NOT NULL DEFAULT '', cluster_id TEXT NOT NULL DEFAULT '', object TEXT NOT NULL, actor_kind TEXT NOT NULL DEFAULT '', actor_id TEXT NOT NULL DEFAULT '', started_at TEXT NOT NULL, ends_at TEXT NOT NULL, state TEXT NOT NULL, restore_ref TEXT NOT NULL DEFAULT '', baseline_from TEXT NOT NULL DEFAULT '', verdict_reason TEXT NOT NULL DEFAULT '', reason_en TEXT NOT NULL DEFAULT '', task_id TEXT NOT NULL DEFAULT '', spec TEXT NOT NULL DEFAULT '{}', decided_at TEXT NOT NULL DEFAULT '', decided_by TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS trials (id TEXT PRIMARY KEY, kind TEXT NOT NULL, host_id TEXT NOT NULL DEFAULT '', cluster_id TEXT NOT NULL DEFAULT '', object TEXT NOT NULL, actor_kind TEXT NOT NULL DEFAULT '', actor_id TEXT NOT NULL DEFAULT '', started_at TEXT NOT NULL, ends_at TEXT NOT NULL, state TEXT NOT NULL, restore_ref TEXT NOT NULL DEFAULT '', baseline_from TEXT NOT NULL DEFAULT '', verdict_reason TEXT NOT NULL DEFAULT '', reason_en TEXT NOT NULL DEFAULT '', task_id TEXT NOT NULL DEFAULT '', spec TEXT NOT NULL DEFAULT '{}', decided_at TEXT NOT NULL DEFAULT '', decided_by TEXT NOT NULL DEFAULT '', label TEXT NOT NULL DEFAULT '');
 CREATE INDEX IF NOT EXISTS trials_host ON trials(host_id);
 CREATE INDEX IF NOT EXISTS trials_state ON trials(state);

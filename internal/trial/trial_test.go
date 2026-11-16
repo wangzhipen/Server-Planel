@@ -36,7 +36,7 @@ func (f *fakeConfig) Restore(_ context.Context, target Target, ref string) error
 	f.content[target.Object] = strings.TrimPrefix(ref, "saved:")
 	return nil
 }
-func (f *fakeConfig) Signals(target Target) healthwatch.Spec {
+func (f *fakeConfig) Signals(target Target, _ string) healthwatch.Spec {
 	return healthwatch.Spec{Target: healthwatch.Target{Kind: "site", HostID: target.HostID, Object: target.Object}, Signals: []healthwatch.Signal{healthwatch.ErrorRatio(target.Object)}}
 }
 func (f *fakeConfig) CutsConnection() bool { return f.cuts }
@@ -240,5 +240,24 @@ func TestTrialSurvivesRestart(t *testing.T) {
 	}
 	if open, _ := second.service.List(context.Background(), Filter{Open: true}); len(open) != 0 {
 		t.Fatalf("open %+v", open)
+	}
+}
+
+func TestHostTimedChangesAreRecordedFinished(t *testing.T) {
+	h := newHarness(&MemoryStore{})
+	kept, err := h.service.Record(context.Background(), "h1", "firewall v3", true, "确认成功", "confirmed")
+	if err != nil || kept.State != Kept || kept.Kind != KindHostTimed || kept.DecidedAt == nil {
+		t.Fatalf("kept %+v %v", kept, err)
+	}
+	back, _ := h.service.Record(context.Background(), "h1", "firewall v4", false, "主机已恢复", "restored")
+	if back.State != Reverted || len(h.changes) != 2 {
+		t.Fatalf("reverted %+v changes %v", back, h.changes)
+	}
+	// The host timed it; the panel cannot revert it through a trial.
+	if _, err := h.service.Revert(context.Background(), kept.ID, "u1"); !errors.Is(err, ErrHostSide) {
+		t.Fatalf("revert host-timed: %v", err)
+	}
+	if open, _ := h.service.List(context.Background(), Filter{Open: true}); len(open) != 0 {
+		t.Fatalf("host-timed trials are never open: %+v", open)
 	}
 }
