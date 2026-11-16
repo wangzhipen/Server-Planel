@@ -1,5 +1,12 @@
 [
   {
+    "release": 396,
+    "date": "2026-11-16",
+    "items": [
+      {"area":"client","zh":"Windows 客户端 2.1：可以把客户端实验室当作备份的还原演练沙箱（首次使用会弹出确认，用电池时跳过），托盘显示值班卡片里需要你决定的数量；程序文件属性里的版本号也改为 2.1","en":"Windows client 2.1: the client's lab can serve as a sandbox for backup restore drills (asks once before the first drill, skips on battery), and the tray shows how many duty-card decisions wait; the program's file properties now say 2.1 as well"}
+    ]
+  },
+  {
     "release": 395,
     "date": "2026-11-16",
     "items": [
