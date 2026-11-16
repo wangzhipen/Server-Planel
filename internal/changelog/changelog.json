@@ -1,5 +1,14 @@
 [
   {
+    "release": 398,
+    "date": "2026-11-17",
+    "items": [
+      {"area":"panel","zh":"试用期：改配置文件（含 PostgreSQL）、systemd 单元文件、Compose 文件或 .env 并让它生效时，可以勾选「观察 10/30/60 分钟，变差自动退回」。期间面板盯着服务是否在跑、网站 5xx 比例和拨测，变差就自动换回原文件；配置生效失败会立即退回。AI 改配置文件也走试用期","en":"Trial period: saving a config file (PostgreSQL included), a systemd unit file, a Compose file or its .env so that it takes effect can run \"watch for 10/30/60 minutes, put it back if worse\". Meanwhile the panel watches whether the service runs, the site's 5xx share and its probes, and puts the original back if things get worse; a config that fails to apply goes back at once. Config edits by the AI run on trial too"},
+      {"area":"panel","zh":"值班卡片：试用中的改动列在「观察中」，自动退回、无法判定的进「需要你决定」，写明原因，可以直接转正或退回；防火墙的定时确认也记入这里","en":"Duty card: changes on trial are listed under watching; ones put back automatically or left undecided wait for your decision with the reason, and can be kept or reverted right there. Timed firewall confirmations are recorded here as well"},
+      {"area":"panel","zh":"配置文件：保存后检查结果不再一闪就消失","en":"Configuration files: the check result no longer vanishes right after saving"}
+    ]
+  },
+  {
     "release": 397,
     "date": "2026-11-16",
     "items": [
