@@ -80,6 +80,7 @@ func RegisterAccountRoutes(group *gin.RouterGroup, h *AccountHandler) {
 	registerMailRoutes(group, h)
 	registerGuideRoutes(group, h)
 	registerInviteRoutes(group, h)
+	registerPasskeyRoutes(group, h)
 }
 
 func (h *AccountHandler) principal(c *gin.Context) (server.Principal, bool) {

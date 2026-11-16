@@ -689,6 +689,10 @@ CREATE INDEX IF NOT EXISTS users_reset_token ON users(reset_token_hash) WHERE re
 CREATE TABLE IF NOT EXISTS user_invites (id text PRIMARY KEY, token_hash text NOT NULL UNIQUE, email text NOT NULL, role text NOT NULL, level text NOT NULL DEFAULT '', host_ids text NOT NULL DEFAULT '[]', created_by text NOT NULL DEFAULT '', created_at timestamptz NOT NULL, expires_at timestamptz NOT NULL, claimed_at timestamptz, used_at timestamptz, used_by text, revoked_at timestamptz);
 -- Devices (browser type + network) each account signed in from, kept 90 days for new-sign-in notices.
 CREATE TABLE IF NOT EXISTS user_known_devices (user_id text NOT NULL, device_key text NOT NULL, first_seen timestamptz NOT NULL, last_seen timestamptz NOT NULL, PRIMARY KEY (user_id, device_key));
+-- Passkeys (account plan A7): one row per credential, the WebAuthn credential record as JSON; each account's random user handle.
+CREATE TABLE IF NOT EXISTS user_passkeys (id text PRIMARY KEY, user_id text NOT NULL, name text NOT NULL, credential text NOT NULL, created_at timestamptz NOT NULL, last_used_at timestamptz);
+CREATE INDEX IF NOT EXISTS user_passkeys_user ON user_passkeys(user_id);
+CREATE TABLE IF NOT EXISTS user_passkey_handles (user_id text PRIMARY KEY, handle text NOT NULL UNIQUE);
 INSERT INTO schema_version(version, applied_at) VALUES (28, now())
 ON CONFLICT(version) DO UPDATE SET applied_at = EXCLUDED.applied_at;
 COMMIT;

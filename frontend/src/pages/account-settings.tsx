@@ -14,6 +14,7 @@ import { useConfirm } from "@/components/confirm-dialog";
 import { Field } from "@/components/ui/field";
 import { EmailCard } from "@/pages/account-email-card";
 import { RecoveryCodesSection, RecoveryCodesShow } from "@/pages/recovery-codes";
+import { PasskeysCard } from "@/pages/passkeys";
 
 const input = "h-10 w-full rounded-md border bg-background px-3 text-sm";
 
@@ -394,6 +395,7 @@ export function AccountSection() {
       <EmailCard profile={account.profile} onChanged={account.reload} />
       <PasswordChangeCard policy={account.policy} onChanged={account.reload} />
       <MFACard profile={account.profile} onChanged={account.reload} />
+      <PasskeysCard />
       <OwnSessionsCard />
       <APITokensCard />
     </div>

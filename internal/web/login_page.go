@@ -34,6 +34,10 @@ type loginPageData struct {
 	RememberOn bool
 	// MailReset offers the reset by email (system mail is set up).
 	MailReset bool
+	// Passkey offers sign-in with a passkey; PasskeyMFA offers one at the
+	// two-factor step (account plan A7).
+	Passkey    bool
+	PasskeyMFA bool
 	Theme      string
 	ServerTime string
 	Zone       string
@@ -86,6 +90,11 @@ func (s *Server) loginPage(request *http.Request, page loginPageData) loginPageD
 	page.QRLogin = !config.QRLoginDisabled && s.services.Auth != nil
 	page.RememberOn = !config.RememberDisabled
 	page.MailReset = s.services.SystemMail != nil && s.services.SystemMail.Configured(request.Context())
+	if page.MFAToken != "" {
+		page.PasskeyMFA = s.passkeyMFAOffered(request, page.MFAToken)
+	} else {
+		page.Passkey = s.passkeyOffered(request)
+	}
 	page.Theme = config.Theme
 	now := time.Now()
 	page.ServerTime = now.Format(time.RFC3339)

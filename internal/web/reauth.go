@@ -22,6 +22,9 @@ func reauthRequired(path, method string) bool {
 	switch {
 	case path == "/api/v8/account/api-tokens" && method == http.MethodPost,
 		path == "/api/v8/account/mfa/setup" && method == http.MethodPost,
+		// A passkey is a way to sign in: adding or removing one needs the owner.
+		path == "/api/v8/account/passkeys/register" && method == http.MethodPost,
+		method == http.MethodDelete && strings.HasPrefix(path, "/api/v8/account/passkeys/"),
 		// A new set of recovery codes is a way past two-factor.
 		path == "/api/v8/account/mfa/recovery-codes" && method == http.MethodPost,
 		path == "/api/v8/mcp/tokens" && method == http.MethodPost,

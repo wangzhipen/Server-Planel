@@ -1,4 +1,5 @@
 import { v8Api } from "@/api/v8";
+import type { CreationOptionsJSON } from "@/lib/webauthn";
 
 /** Typed wrappers for the account, user-administration extras, host groups
  * and security policy routes (contracts/account.yaml). */
@@ -113,6 +114,7 @@ export interface SecurityPolicy {
   requireMfaForAdmins: boolean;
   /** Administrators recover only with the command-line tool, not by email. */
   adminEmailResetDisabled?: boolean;
+  passkeySignInDisabled?: boolean;
 }
 
 type Options = { signal?: AbortSignal };
@@ -236,4 +238,22 @@ export const systemMailApi = {
   get: (options?: Options) => v8Api.call<{ success: boolean; channelId: string; configured: boolean }>("GET", "/api/v8/settings/mail", undefined, options),
   save: (channelId: string) => v8Api.call<{ success: boolean; channelId: string; configured: boolean }>("PUT", "/api/v8/settings/mail", { channelId }),
   test: (to: string) => v8Api.call<{ success: boolean }>("POST", "/api/v8/settings/mail/test", { to }),
+};
+
+export interface Passkey {
+  id: string;
+  name: string;
+  createdAt: string;
+  lastUsedAt?: string;
+  synced: boolean;
+}
+
+export const passkeyApi = {
+  list: (options?: Options) =>
+    v8Api.call<{ success: boolean; available: boolean; reason?: "domain" | "https"; signInAllowed: boolean; passkeys: Passkey[] }>("GET", "/api/v8/account/passkeys", undefined, options),
+  begin: () => v8Api.call<{ success: boolean; ceremony: string; options: CreationOptionsJSON }>("POST", "/api/v8/account/passkeys/register"),
+  add: (ceremony: string, name: string, credential: unknown) =>
+    v8Api.call<{ success: boolean; passkey: Passkey }>("POST", "/api/v8/account/passkeys", { ceremony, name, credential }),
+  rename: (passkeyId: string, name: string) => v8Api.call<{ success: boolean }>("PUT", `/api/v8/account/passkeys/${id(passkeyId)}`, { name }),
+  remove: (passkeyId: string) => v8Api.call<{ success: boolean }>("DELETE", `/api/v8/account/passkeys/${id(passkeyId)}`),
 };

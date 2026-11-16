@@ -82,6 +82,7 @@ export function SecuritySection() {
           <NumberField label={tx("会话有效期（分钟）", "Session lifetime (minutes)")} hint={tx("多久没有操作后需要重新登录，5–43200", "How long without activity before signing in again, 5–43200")} value={policy.sessionTimeoutMinutes} min={5} max={43200} onChange={(v) => set("sessionTimeoutMinutes", v)} />
           <label className="flex items-center gap-2 text-sm md:col-span-3"><Checkbox checked={policy.requireMfaForAdmins} onChange={(e) => set("requireMfaForAdmins", e.target.checked)} />{tx("管理员必须开启两步验证（未开启的管理员登录后会先被引导完成设置）", "Administrators must use two-factor authentication (those without it are guided through setup after sign-in)")}</label>
           <label className="flex items-center gap-2 text-sm md:col-span-3"><Checkbox checked={Boolean(policy.adminEmailResetDisabled)} onChange={(e) => set("adminEmailResetDisabled", e.target.checked)} />{t("securitySettings.adminEmailReset")}</label>
+          <label className="flex items-center gap-2 text-sm md:col-span-3"><Checkbox checked={Boolean(policy.passkeySignInDisabled)} onChange={(e) => set("passkeySignInDisabled", e.target.checked)} />{t("securitySettings.passkeySignIn")}</label>
         </CardContent>
       </Card>
       <Card>

@@ -644,6 +644,10 @@ func (s *Service) DisableMFA(ctx context.Context, userID, password string) error
 	if err := accounts.setTOTP(ctx, userID, "", false); err != nil {
 		return err
 	}
+	// A lost device may hold passkeys too: they go with the reset.
+	if err := s.clearPasskeys(ctx, userID); err != nil {
+		return err
+	}
 	return s.clearRecoveryCodes(ctx, userID)
 }
 

@@ -35,6 +35,7 @@ const (
 	EventAPITokenCreated  = "api-token-created"
 	EventAccountDisabled  = "account-disabled"
 	EventRoleChanged      = "role-changed"
+	EventPasskeyAdded     = "passkey-added"
 )
 
 // securityEvents: subject and what happened, in Chinese and English. The
@@ -49,6 +50,7 @@ var securityEvents = map[string][4]string{
 	EventAPITokenCreated:  {"你的账号创建了 API 令牌", "你的账号新建了一个 API 令牌，它可以代表你调用面板接口", "An API token was created", "A new API token was created for your account; it can call the panel's API as you"},
 	EventAccountDisabled:  {"你的账号已被停用", "管理员停用了你的账号，所有已登录的设备都已退出", "Your account was disabled", "An administrator disabled your account and every signed-in device was signed out"},
 	EventRoleChanged:      {"你的账号角色已变更", "管理员修改了你的账号角色", "Your account role changed", "An administrator changed your account's role"},
+	EventPasskeyAdded:     {"你的账号添加了 Passkey", "你的账号添加了一个新的 Passkey，它可以用来登录", "A passkey was added to your account", "A new passkey that can sign in to your account was added"},
 }
 
 // roleName is the role as an invitation mail names it.

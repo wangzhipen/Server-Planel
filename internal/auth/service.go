@@ -100,6 +100,8 @@ type Service struct {
 	policyCachedAt time.Time
 	throttle       loginThrottle
 	resetGuard     resetGuard
+	// passkeys holds WebAuthn ceremonies between their two steps.
+	passkeys passkeyCeremonies
 }
 
 func NewService(store Store, ttl time.Duration) *Service {

@@ -22,6 +22,7 @@
 DELETE /api/v8/account/api-tokens/{tokenId}
 DELETE /api/v8/account/client-settings
 DELETE /api/v8/account/email
+DELETE /api/v8/account/passkeys/{passkeyId}
 DELETE /api/v8/account/sessions
 DELETE /api/v8/account/sessions/{sessionId}
 DELETE /api/v8/ai/conversations/{conversationId}
@@ -45,6 +46,8 @@ POST /api/v8/account/mfa/disable
 POST /api/v8/account/mfa/enable
 POST /api/v8/account/mfa/recovery-codes
 POST /api/v8/account/mfa/setup
+POST /api/v8/account/passkeys
+POST /api/v8/account/passkeys/register
 POST /api/v8/account/reauth
 POST /api/v8/ai/actions/{actionToken}/confirm
 POST /api/v8/ai/actions/{actionToken}/reject
@@ -144,3 +147,4 @@ PUT /api/v8/account/client-settings
 PUT /api/v8/account/guide
 PUT /api/v8/account/language
 PUT /api/v8/account/password
+PUT /api/v8/account/passkeys/{passkeyId}

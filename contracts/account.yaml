@@ -35,6 +35,33 @@ routes:
     path: /api/v8/account/mfa/recovery-codes
     response: V8MFARecoveryCodes
     permission: authenticated
+  - name: account.passkeys
+    method: GET
+    path: /api/v8/account/passkeys
+    response: V8PasskeyList
+    permission: authenticated
+  - name: account.passkeys.begin
+    method: POST
+    path: /api/v8/account/passkeys/register
+    response: V8PasskeyCeremony
+    permission: authenticated
+  - name: account.passkeys.add
+    method: POST
+    path: /api/v8/account/passkeys
+    request: V8PasskeyAdd
+    response: V8PasskeyAdded
+    permission: authenticated
+  - name: account.passkey.rename
+    method: PUT
+    path: /api/v8/account/passkeys/{passkeyId}
+    request: V8PasskeyRename
+    response: V8Result
+    permission: authenticated
+  - name: account.passkey.delete
+    method: DELETE
+    path: /api/v8/account/passkeys/{passkeyId}
+    response: V8Result
+    permission: authenticated
   - name: account.mfa.disable
     method: POST
     path: /api/v8/account/mfa/disable
@@ -449,3 +476,27 @@ schema:
       link: string
       mailed: boolean
       mailError: string?
+  V8PasskeyList:
+    fields:
+      success: boolean
+      available: boolean
+      reason: string?
+      signInAllowed: boolean
+      passkeys: object[]
+  V8PasskeyCeremony:
+    fields:
+      success: boolean
+      ceremony: string
+      options: object
+  V8PasskeyAdd:
+    fields:
+      ceremony: string
+      name: string?
+      credential: object
+  V8PasskeyAdded:
+    fields:
+      success: boolean
+      passkey: object
+  V8PasskeyRename:
+    fields:
+      name: string
