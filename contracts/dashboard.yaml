@@ -6,6 +6,23 @@ routes:
     path: /api/v8/dashboard/operations
     response: V8DashboardOperations
     permission: authenticated
+  - name: dashboard.duty
+    method: GET
+    path: /api/v8/dashboard/duty
+    response: V8DutyFeed
+    permission: authenticated
+  - name: dashboard.duty.snooze
+    method: POST
+    path: /api/v8/dashboard/duty/{key}/snooze
+    request: V8DutyStateInput
+    response: V8DutyStateResult
+    permission: authenticated
+  - name: dashboard.duty.dismiss
+    method: POST
+    path: /api/v8/dashboard/duty/{key}/dismiss
+    request: V8DutyStateInput
+    response: V8DutyStateResult
+    permission: authenticated
 schema:
   V8DashboardOperations:
     fields:
@@ -31,3 +48,19 @@ schema:
       endpoint: string
       kind: string
       readOnly: boolean
+  V8DutyFeed:
+    fields:
+      success: boolean
+      groups: object[]
+      streak: integer
+      defaultOpen: string
+      unread: string[]
+      generatedAt: string
+      readOnly: boolean
+  V8DutyStateInput:
+    fields:
+      reason: string?
+  V8DutyStateResult:
+    fields:
+      success: boolean
+      state: object

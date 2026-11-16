@@ -4,6 +4,8 @@
 // TestChineseServerMessagesHaveEnglish keeps this list complete.
 
 export const SERVER_MESSAGES: Array<[string, string]> = [
+  ["只读账号不能处理待办", "Read-only accounts cannot act on duty items"],
+  ["这条待办已不存在", "This duty item no longer exists"],
   ["快照 %s 不在任何一台服务器的磁盘上", "Snapshot $1 is not on any server's disk"],
   ["没有其他正常运行的服务器，无法修复；先让其他服务器恢复，或从 etcd 快照恢复整个集群", "No other server is running, so this cannot be repaired; bring another server back first, or restore the whole cluster from an etcd snapshot"],
   ["连不上要修复的服务器：%w", "Cannot reach the server to repair: $1"],

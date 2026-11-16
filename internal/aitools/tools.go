@@ -52,11 +52,14 @@ type Deps struct {
 	Agents     interface {
 		ByHost(context.Context, string) (agent.Record, error)
 	}
-	Memory    *ai.MemoryStore
-	Market    *marketrun.Service
-	Security  *security.Service
-	Probe     *probe.Service
-	Backups   *backupcenter.Service
+	Memory   *ai.MemoryStore
+	Market   *marketrun.Service
+	Security *security.Service
+	Probe    *probe.Service
+	Backups  *backupcenter.Service
+	// Duty is the duty card for one user (design D); panel_overview adds
+	// its counts and the items that need a decision.
+	Duty      func(ctx context.Context, userID, role string) (map[string]any, error)
 	Knowledge *aiops.KnowledgeStore
 	// Tasks holds the AI scheduled tasks (schedule_task / scheduled_tasks).
 	Scheduled  *aiauto.Service
@@ -167,7 +170,7 @@ func (d *Deps) Toolset() ai.LocalToolset {
 		admin := strings.EqualFold(role, "admin")
 		operator := hosts.RoleCap(role) >= hosts.LevelOperate
 		tools := []ai.LocalTool{
-			{Name: "panel_overview", ReadOnly: true, Description: "全局概览：所有可访问主机的连接状态与实时 CPU/内存/磁盘/负载、正在触发的告警、最近失败的任务、Prometheus 状态。回答全局/多主机问题时首先调用。", Parameters: object(map[string]any{}), Run: d.overview},
+			{Name: "panel_overview", ReadOnly: true, Description: "全局概览：所有可访问主机的连接状态与实时 CPU/内存/磁盘/负载、正在触发的告警、最近失败的任务、Prometheus 状态、值班卡（需要你决定/已处理/观察中的数量与待决定事项）。回答全局/多主机问题时首先调用。", Parameters: object(map[string]any{}), Run: d.overview},
 			{Name: "list_hosts", ReadOnly: true, Description: "列出可访问的主机（id、名称、地址、系统、连接方式、Agent 在线状态）。", Parameters: object(map[string]any{}), Run: d.listHosts},
 			{Name: "host_metrics", ReadOnly: true, Description: "读取一台主机的实时指标：CPU（用户/系统/iowait）、内存、交换、负载、各挂载点磁盘、网络与磁盘 IO 速率、TCP 连接数、CPU/内存占用最高的进程。", Parameters: object(map[string]any{"hostId": str(hostIDHelp)}), Run: d.hostMetrics},
 			{Name: "host_metrics_history", ReadOnly: true, Description: "读取一台主机的历史趋势（来自 Prometheus）：CPU、内存、磁盘、负载、网络的最小/平均/最大值以及最近的数据点，用于判断问题从何时开始。", Parameters: object(map[string]any{"hostId": str(hostIDHelp), "range": enum("时间范围", "1h", "6h", "24h", "7d")}), Run: d.hostHistory},
@@ -458,6 +461,11 @@ func (d *Deps) overview(ctx context.Context, call ai.LocalCall) (any, error) {
 	if d.Tasks != nil {
 		if failed, total, taskErr := d.Tasks.List(ctx, call.UserID, call.Role, taskcenter.Filter{Status: taskcenter.Failed, Limit: 8}); taskErr == nil {
 			result["failedTasks"] = map[string]any{"total": total, "recent": taskRows(failed)}
+		}
+	}
+	if d.Duty != nil {
+		if summary, dutyErr := d.Duty(ctx, call.UserID, call.Role); dutyErr == nil {
+			result["duty"] = summary
 		}
 	}
 	if d.Prometheus != nil {

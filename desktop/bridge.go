@@ -125,6 +125,7 @@ func (w *Window) onMessage(message, source string) {
 		Severity  string         `json:"severity"`
 		Lang      string         `json:"lang"`
 		Count     int            `json:"count"`
+		Streak    int            `json:"streak"`
 		Address   string         `json:"address"`
 		Edge      string         `json:"edge"`
 		Choice    string         `json:"choice"`
@@ -275,6 +276,12 @@ func (w *Window) onMessage(message, source string) {
 	case "quickContinue":
 		// The quick-ask window hands its conversation to the main window (plan CA6).
 		w.continueInMain(m.ID)
+	case "trayDuty":
+		// The duty card in short (design D): a number and the streak, never
+		// what the items are.
+		if a.reporter(w) {
+			a.tray.setDuty(w.panelID, m.Count, m.Streak)
+		}
 	case "trayWaiting":
 		// AI changes waiting for this user's confirmation (plan CA4): a
 		// number for the tray, never what they are.

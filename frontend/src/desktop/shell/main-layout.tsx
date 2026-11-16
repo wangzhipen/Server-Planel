@@ -11,7 +11,7 @@ import { ExternalLink, PanelTopClose, Pin, PinOff, ArrowDownUp, ArrowLeft, Arrow
 import { aiContextFromPath, appRelativePath, type RouteKey } from "@/app/routes";
 import { v8Api } from "@/api/v8";
 import { AgentDock } from "@/desktop/shell/agent-dock";
-import { useTrayWaiting } from "@/desktop/shell/tray-waiting";
+import { useTrayDuty, useTrayWaiting } from "@/desktop/shell/tray-waiting";
 import { useClientToolHost } from "@/desktop/shell/client-tool-host";
 import { InboxBell } from "@/components/inbox-bell";
 import { HelpButton } from "@/components/help-drawer";
@@ -190,6 +190,7 @@ export function MainLayout({
   }, [trayHosts, health.known, health.online]);
   useEffect(() => () => desktopPost({ t: "trayStatus", hosts: [], panelDown: false }), []);
   useTrayWaiting(!native.detached, hostLabel);
+  useTrayDuty(!native.detached);
   useClientToolHost(actions, native, true);
 
   // A host changing state is news when the window is out of sight.

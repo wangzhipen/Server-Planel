@@ -1,0 +1,111 @@
+package duty
+
+import "strings"
+
+// Kinds of items. The page words each from its dictionary with Params; the
+// templates here give the plain-text title the handover message uses.
+const (
+	// Needs your decision.
+	KindAIWaiting       = "ai_waiting"
+	KindAlertCritical   = "alert_critical"
+	KindAutoFixProblem  = "auto_fix_problem"
+	KindLadderDemoted   = "ladder_demoted"
+	KindLadderSuggest   = "ladder_suggest"
+	KindBackupFailed    = "backup_failed"
+	KindBackupOverdue   = "backup_overdue"
+	KindCertExpiring    = "cert_expiring"
+	KindCertFailed      = "cert_failed"
+	KindCertExpired     = "cert_expired"
+	KindHostExpired     = "host_expired"
+	KindHostExpiring    = "host_expiring"
+	KindTrafficHigh     = "traffic_high"
+	KindChannelFailing  = "channel_failing"
+	KindProbeDown       = "probe_down"
+	KindSecurityHigh    = "security_high"
+	KindChangeSensitive = "change_sensitive"
+	KindDrillFailed     = "drill_failed"
+	KindDrillCleanup    = "drill_cleanup"
+	KindDrillSkipped    = "drill_skipped"
+	KindBlueprintStuck  = "blueprint_stuck"
+	// Handled for you (last 24 hours).
+	KindAutoFixVerified = "auto_fix_verified"
+	KindAIChange        = "ai_change"
+	KindCertRenewed     = "cert_renewed"
+	KindBackupRecovered = "backup_recovered"
+	KindAlertRecovered  = "alert_recovered"
+	KindDrillPassed     = "drill_passed"
+	KindBlueprintDone   = "blueprint_done"
+	KindCertCompleted   = "cert_completed"
+	// Watching.
+	KindFixVerifying   = "fix_verifying"
+	KindAlertEscalated = "alert_escalated"
+	KindDryRun         = "dry_run"
+	KindTaskRunning    = "task_running"
+	KindDiskForecast   = "disk_forecast"
+	KindProbeSlow      = "probe_slow"
+	KindCronMissed     = "cron_missed"
+	KindChangeOutside  = "change_outside"
+)
+
+var kindTitles = map[string][2]string{
+	KindAIWaiting:       {"AI 等你确认：{summary}", "AI waits for you: {summary}"},
+	KindAlertCritical:   {"严重告警未确认：{title}", "Critical alert not acknowledged: {title}"},
+	KindAutoFixProblem:  {"自动处置{outcome}：{runbook}", "Automatic fix {outcome}: {runbook}"},
+	KindLadderDemoted:   {"自动处置已降为只建议：{category}", "Automatic fixes stepped down: {category}"},
+	KindLadderSuggest:   {"可以升级自动处置：{category}", "Automatic fixes can step up: {category}"},
+	KindBackupFailed:    {"备份失败且重试无效：{name}", "Backup failed and retries did not help: {name}"},
+	KindBackupOverdue:   {"备份超期 {days} 天：{name}", "Backup {days} days overdue: {name}"},
+	KindCertExpiring:    {"证书 {days} 天后到期且无法自动续：{domain}", "Certificate expires in {days} days and cannot renew itself: {domain}"},
+	KindCertFailed:      {"证书申请失败：{domain}", "Certificate request failed: {domain}"},
+	KindCertExpired:     {"证书已过期：{domain}", "Certificate expired: {domain}"},
+	KindHostExpired:     {"服务器已过期：{name}", "Server expired: {name}"},
+	KindHostExpiring:    {"服务器 {days} 天后到期：{name}", "Server expires in {days} days: {name}"},
+	KindTrafficHigh:     {"{name} 本期流量已用 {percent}%", "{name} has used {percent}% of its traffic"},
+	KindChannelFailing:  {"通知渠道连续失败 {count} 次：{name}", "Notification channel failed {count} times in a row: {name}"},
+	KindProbeDown:       {"拨测故障：{name}", "Probe down: {name}"},
+	KindSecurityHigh:    {"{count} 个高危安全事件待处理", "{count} high-risk security events open"},
+	KindChangeSensitive: {"面板外的改动待确认：{what}（{host}）", "Change made outside the panel to confirm: {what} ({host})"},
+	KindDrillFailed:     {"真还原验证失败：{name}", "Restore drill failed: {name}"},
+	KindDrillCleanup:    {"演练清理失败：{name}", "Drill clean-up failed: {name}"},
+	KindDrillSkipped:    {"真还原验证连续 3 次被跳过：{name}", "Restore drill skipped 3 times in a row: {name}"},
+	KindBlueprintStuck:  {"一句话上线停在需要你处理的步骤：{name}", "Launch waits for you: {name}"},
+	KindAutoFixVerified: {"自动处置已恢复：{runbook}", "Fixed automatically: {runbook}"},
+	KindAIChange:        {"AI 已执行：{summary}", "AI made a change: {summary}"},
+	KindCertRenewed:     {"证书已续期：{domain}", "Certificate renewed: {domain}"},
+	KindBackupRecovered: {"备份失败后重跑成功：{name}", "Backup succeeded after a failure: {name}"},
+	KindAlertRecovered:  {"告警已自动恢复：{title}", "Alert cleared by itself: {title}"},
+	KindDrillPassed:     {"真还原验证通过：{name}", "Restore drill passed: {name}"},
+	KindBlueprintDone:   {"一句话上线完成：{name}", "Launch finished: {name}"},
+	KindCertCompleted:   {"证书已补签：{domain}", "Certificate issued after all: {domain}"},
+	KindFixVerifying:    {"处置后等待告警恢复：{title}", "Waiting for the alert to clear after a fix: {title}"},
+	KindAlertEscalated:  {"已升级但未确认：{title}", "Escalated, not acknowledged: {title}"},
+	KindDryRun:          {"演练记录：{runbook}", "Dry run recorded: {runbook}"},
+	KindTaskRunning:     {"进行中：{name}", "Running: {name}"},
+	KindDiskForecast:    {"{name} 的磁盘预计 {days} 天内写满", "{name}'s disk is expected to fill within {days} days"},
+	KindProbeSlow:       {"响应变慢：{name}", "Slow: {name}"},
+	KindCronMissed:      {"定时任务漏跑一次：{name}", "Scheduled job missed a run: {name}"},
+	KindChangeOutside:   {"面板外的改动：{what}（{host}）", "Change made outside the panel: {what} ({host})"},
+}
+
+// KindTitle is the plain-text title of an item, Chinese then English.
+func KindTitle(kind string, params map[string]string) string {
+	template, ok := kindTitles[kind]
+	if !ok {
+		return kind
+	}
+	fill := func(text string) string {
+		for key, value := range params {
+			text = strings.ReplaceAll(text, "{"+key+"}", value)
+		}
+		return text
+	}
+	return fill(template[0]) + " / " + fill(template[1])
+}
+
+// New makes an item with its title filled in.
+func New(group, kind, key string, params map[string]string) Item {
+	if params == nil {
+		params = map[string]string{}
+	}
+	return Item{Group: group, Kind: kind, Key: key, Params: params, Title: KindTitle(kind, params)}
+}

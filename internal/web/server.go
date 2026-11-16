@@ -54,6 +54,7 @@ import (
 	dockerservice "github.com/dapenginfo/server-panel-v4/internal/docker"
 	"github.com/dapenginfo/server-panel-v4/internal/dockerops"
 	"github.com/dapenginfo/server-panel-v4/internal/dockerstats"
+	"github.com/dapenginfo/server-panel-v4/internal/duty"
 	"github.com/dapenginfo/server-panel-v4/internal/feature"
 	"github.com/dapenginfo/server-panel-v4/internal/fileops"
 	"github.com/dapenginfo/server-panel-v4/internal/gitdeploy"
@@ -194,6 +195,8 @@ type Services struct {
 	// brief, quiet hours and the autonomy settings.
 	Remedies  *remedy.Service
 	Autopilot *autopilot.Service
+	// Duty is the dashboard's duty card and the daily handover (design D).
+	Duty *duty.Service
 	// Insight: disk forecasts and anomalies against each host's normal.
 	Insight        *insight.Analyzer
 	Settings       *settings.Service
@@ -1085,6 +1088,12 @@ func NewServer(services Services) *Server {
 	meta.ProviderCapabilityHash = ai.EmptyProviderCapabilityContractHash()
 	if services.AI != nil {
 		meta.ProviderCapabilityHash = services.AI.ProviderCapabilityContractHash(context.Background())
+	}
+	if services.Duty == nil {
+		services.Duty = newDuty(&services)
+		if services.Database != nil {
+			services.Duty.Start(context.Background(), dutyHooks(&services))
+		}
 	}
 	manifestFS := staticFS
 	if manifestFS == nil && strings.TrimSpace(services.StaticDir) != "" {

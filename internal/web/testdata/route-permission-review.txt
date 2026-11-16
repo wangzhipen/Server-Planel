@@ -12,6 +12,7 @@
 # backups: policies and artifacts owner- and host-checked in internal/backupcenter
 # credentials: owner-scoped (credentials.Service)
 # desktop sessions: owner-scoped
+# dashboard duty card: items filtered to hosts the caller can see and admin-only items hidden; snooze and dismiss re-check both and refuse read-only accounts (duty.Service.setState, DutyHandler)
 # client diagnostics upload: stores the caller's own upload under their id; listing, download and delete are admin-only (clientdiag.Store, ClientDiagnosticsHandler)
 # k8s clusters: the cluster's host must be accessible to the caller (k8s.Service via AuthorizeHost)
 # notifications read state: the caller's own state
@@ -148,3 +149,5 @@ PUT /api/v8/account/guide
 PUT /api/v8/account/language
 PUT /api/v8/account/password
 PUT /api/v8/account/passkeys/{passkeyId}
+POST /api/v8/dashboard/duty/{key}/dismiss
+POST /api/v8/dashboard/duty/{key}/snooze

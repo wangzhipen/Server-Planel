@@ -110,3 +110,30 @@ export function useTrayWaiting(enabled: boolean, hostName: (id?: string) => stri
   // A closed window stops counting for its panel.
   useEffect(() => () => desktopPost({ t: "trayWaiting", count: 0 }), []);
 }
+
+const DUTY_POLL_MS = 60_000;
+
+/** The tray's number is what needs the user on the duty card (design D),
+ * and its tooltip carries the days-without-you count. Only the count goes
+ * to the client, never what the items are. */
+export function dutyTray(feed: { groups?: Array<{ group: string; total: number }>; streak?: number } | undefined) {
+  const decide = feed?.groups?.find((group) => group.group === "decide")?.total || 0;
+  return { t: "trayDuty", count: decide, streak: feed?.streak || 0 };
+}
+
+export function useTrayDuty(enabled: boolean) {
+  const [tick, setTick] = useState(0);
+  useNativeEvent("resume", () => setTick((value) => value + 1));
+  useEffect(() => {
+    if (!enabled) return;
+    const controller = new AbortController();
+    const read = () => v8Api.call<{ groups?: Array<{ group: string; total: number }>; streak?: number }>("GET", "/api/v8/dashboard/duty", undefined, { signal: controller.signal })
+      .then((feed) => desktopPost(dutyTray(feed)))
+      .catch(() => undefined);
+    void read();
+    const timer = window.setInterval(read, DUTY_POLL_MS);
+    return () => { controller.abort(); window.clearInterval(timer); };
+  }, [enabled, tick]);
+  // A closed window stops counting for its panel.
+  useEffect(() => () => desktopPost({ t: "trayDuty", count: 0, streak: 0 }), []);
+}

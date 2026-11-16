@@ -1,5 +1,6 @@
 // Reports the assistant wrote, with feedback.
 import "@/i18n/pages/ai-reports";
+import "@/i18n/pages/duty";
 import { useMemo, useState } from "react";
 import { Loader2, RefreshCw, Search, Trash2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -27,10 +28,11 @@ export const reportTitle = (report: Report, tx: (zh: string, en: string) => stri
   return tx(report.title, rest ? `${name} · ${rest}` : name);
 };
 
-const reportKinds = (tx: (zh: string, en: string) => string, t: (key: string) => string): Array<[string, string]> => [["", tx("全部", "All")], ["case", tx("处理记录", "Cases")], ["diagnostic", tx("诊断", "Diagnostics")], ["incident", tx("故障分析", "Incidents")], ["inspection", tx("巡检", "Inspections")], ["postmortem", t("aiReports.postmortem")], ["task", tx("定时任务", "Scheduled")]];
+const reportKinds = (tx: (zh: string, en: string) => string, t: (key: string) => string): Array<[string, string]> => [["", tx("全部", "All")], ["case", tx("处理记录", "Cases")], ["diagnostic", tx("诊断", "Diagnostics")], ["incident", tx("故障分析", "Incidents")], ["inspection", tx("巡检", "Inspections")], ["postmortem", t("aiReports.postmortem")], ["handover", t("duty.handover")], ["task", tx("定时任务", "Scheduled")]];
 
 function reportKindLabel(kind: string, tx: (zh: string, en: string) => string, t: (key: string) => string) {
   if (kind === "postmortem") return t("aiReports.postmortem");
+  if (kind === "handover") return t("duty.handover");
   return kind === "case" ? tx("处理记录", "Case") : kind === "diagnostic" ? tx("诊断", "Diagnostic") : kind === "incident" ? tx("故障", "Incident") : kind === "task" ? tx("定时任务", "Scheduled") : tx("巡检", "Inspection");
 }
 

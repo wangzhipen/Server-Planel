@@ -21,11 +21,12 @@ import { Select } from "@/components/ui/select";
 import { EscalationLevels, type EscalationLevel } from "@/pages/alert-tuning";
 import { bilingualText } from "@/pages/task-format";
 import { LadderDrawer, LadderHints, LadderLine, LadderName, LadderScope, LadderSettingsBlock, useLadder, type LadderSettings } from "@/pages/aiops-trust-ladder";
+import { HandoverSettingsBlock, type HandoverSettings } from "@/pages/duty-handover-settings";
 
 type BriefItem = { kind: string; level: string; title: string; detail?: string; hostId?: string; eventId?: string };
 type Brief = { score: number; state: "calm" | "attention" | "trouble"; items: BriefItem[]; overnight: string[]; firing: number; generatedAt: string; ai?: { used: number; budget: number } };
 type Autonomy = { actions: Record<string, string>; hosts: string[]; maxPerHour?: number; categoryHosts?: Record<string, string[]>; ladder?: LadderSettings };
-type Settings = { brief: { enabled: boolean; hour: number; channels: string[] }; weekly?: WeeklySettings; quiet: { enabled: boolean; start: string; end: string }; escalation?: { enabled: boolean; minutes: number; channels: string[]; warnings: boolean; more?: EscalationLevel[] }; autonomy: Autonomy; panelUrl: string; profile?: string; lastBriefAt?: string };
+type Settings = { brief: { enabled: boolean; hour: number; channels: string[] }; handover?: HandoverSettings; weekly?: WeeklySettings; quiet: { enabled: boolean; start: string; end: string }; escalation?: { enabled: boolean; minutes: number; channels: string[]; warnings: boolean; more?: EscalationLevel[] }; autonomy: Autonomy; panelUrl: string; profile?: string; lastBriefAt?: string };
 type Template = { id: string; name: string; description: string; category: string; steps: number };
 type Channel = { id: string; name: string; type?: string; enabled?: boolean };
 type HostOption = { id: string; name?: string; address?: string };
@@ -208,6 +209,7 @@ export function AutopilotSettings({ hosts, hostName }: { hosts: HostOption[]; ho
               {!channels.data?.channels?.length && <p className="text-sm text-muted-foreground">{tx("还没有通知渠道，在「系统设置 → 通知」里添加。", "No channels yet; add one under Settings → Notifications.")}</p>}
             </div>
           </div>
+          <HandoverSettingsBlock value={draft.handover} onChange={(next) => set((value) => { value.handover = next; return value; })} />
         </CardContent>
       </Card>
 

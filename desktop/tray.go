@@ -23,6 +23,8 @@ type Tray struct {
 	hosts          []trayHost
 	panelDown      bool
 	waiting        int // AI changes waiting for confirmation, all panels
+	decide         int // duty items that need the user, all panels (design D)
+	streak         int // days without needing the user: the shortest of the panels
 	taskbarCreated uint32
 	added          bool
 	// keyboard is set when the shell took notifyIconVersion: the icon is then
@@ -97,6 +99,10 @@ type trayReport struct {
 	down     bool
 	alerts   int
 	critical int
+	// decide is how many duty items need the user; streak the days in a
+	// row nothing new did (-1: the panel has not said).
+	decide int
+	streak int
 	// waiting is how many AI changes wait for the user's confirmation.
 	waiting int
 }
@@ -188,6 +194,11 @@ func (t *Tray) tip() string {
 	if t.waiting > 0 {
 		tip += fmt.Sprintf(app.t(" · %d 项 AI 修改待确认", " · %d AI changes to confirm"), t.waiting)
 	}
+	if t.decide > 0 {
+		tip += fmt.Sprintf(app.t(" · %d 项需要你决定", " · %d need your decision"), t.decide)
+	} else if t.streak > 0 {
+		tip += fmt.Sprintf(app.t(" · 已连续 %d 天无需你介入", " · %d days without needing you"), t.streak)
+	}
 	if app.muted() {
 		tip += app.t(" · 通知已暂停", " · notifications paused")
 	}
@@ -199,7 +210,7 @@ func (t *Tray) health() string {
 	switch {
 	case t.panelDown || t.critical > 0:
 		return "critical"
-	case t.alerts > 0 || t.waiting > 0 || t.onlineHosts() < len(t.hosts):
+	case t.alerts > 0 || t.waiting > 0 || t.decide > 0 || t.onlineHosts() < len(t.hosts):
 		return "warning"
 	}
 	return "ok"
@@ -267,7 +278,7 @@ func (t *Tray) report(panel string) *trayReport {
 			return report
 		}
 	}
-	report := &trayReport{panel: panel}
+	report := &trayReport{panel: panel, streak: -1}
 	t.reports = append(t.reports, report)
 	return report
 }
@@ -275,8 +286,12 @@ func (t *Tray) report(panel string) *trayReport {
 // sum adds the panels up. Each panel reports for itself, so one panel's numbers
 // never replace another's.
 func (t *Tray) sum() {
-	t.hosts, t.alerts, t.critical, t.panelDown, t.waiting = nil, 0, 0, false, 0
+	t.hosts, t.alerts, t.critical, t.panelDown, t.waiting, t.decide, t.streak = nil, 0, 0, false, 0, 0, -1
 	for _, report := range t.reports {
+		t.decide += report.decide
+		if report.streak >= 0 && (t.streak < 0 || report.streak < t.streak) {
+			t.streak = report.streak
+		}
 		t.alerts += report.alerts
 		t.waiting += report.waiting
 		t.critical += report.critical
@@ -616,4 +631,13 @@ func (t *Tray) showMenu() {
 	case trayQuit:
 		app.quit()
 	}
+}
+
+// setDuty is one panel's duty card in short: how many items need the user
+// and how many days in a row nothing new did.
+func (t *Tray) setDuty(panel string, decide, streak int) {
+	report := t.report(panel)
+	report.decide, report.streak = min(max(decide, 0), 999), min(max(streak, 0), 9999)
+	t.sum()
+	t.refresh()
 }

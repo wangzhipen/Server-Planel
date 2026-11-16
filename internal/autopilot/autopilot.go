@@ -32,6 +32,14 @@ type BriefSettings struct {
 	Channels []string `json:"channels"`
 }
 
+// HandoverSettings: the daily handover (design D) goes out at the brief's
+// hour, separately from the brief, to the brief's channels. SendEmpty also
+// sends "nothing needed you" on a quiet day.
+type HandoverSettings struct {
+	Enabled   bool `json:"enabled"`
+	SendEmpty bool `json:"sendEmpty"`
+}
+
 // QuietSettings: between Start and End (panel local time, "HH:MM"; an End
 // at or before Start ends the next day) only critical alerts are sent.
 type QuietSettings struct {
@@ -61,6 +69,7 @@ type EscalationLevel struct {
 
 type Settings struct {
 	Brief      BriefSettings      `json:"brief"`
+	Handover   HandoverSettings   `json:"handover"`
 	Weekly     WeeklySettings     `json:"weekly"`
 	Quiet      QuietSettings      `json:"quiet"`
 	Escalation EscalationSettings `json:"escalation"`

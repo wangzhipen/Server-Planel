@@ -8,21 +8,16 @@ import { SetupReminder } from "./setup-reminder";
 import { GettingStarted } from "@/components/guide/getting-started";
 import { NotifyHealthBanner } from "./notify-health";
 import { DashboardMetrics } from "./dashboard-metrics";
-import { auditTitle, failed as auditFailed, type AuditEvent } from "@/pages/audit-describe";
-import { isSensitiveAction } from "@/pages/audit-format";
 import { useToast } from "@/components/ui/toast";
 import { CheckCircle2, ChevronDown, Plus, RefreshCw, Server, ShieldAlert } from "lucide-react";
 import { accountApi } from "@/api/account";
-import { taskTitle } from "@/pages/task-format";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { useI18n, localize } from "@/i18n";
 import "@/i18n/pages/greeting";
 import { greetingPart } from "@/lib/ai-chat";
-import { statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
@@ -51,28 +46,8 @@ function num(value: unknown): number | undefined {
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
-/** Short local clock: "09:31" today, "10-11 09:31" otherwise. */
-function clock(value: unknown) {
-  const date = new Date(String(value || ""));
-  if (Number.isNaN(date.getTime()) || date.getFullYear() < 2000) return "—";
-  const hm = date.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
-  const today = new Date();
-  return date.toDateString() === today.toDateString() ? hm : `${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")} ${hm}`;
-}
-
-
-type Activity = { key: string; tone: "danger" | "warning" | "info" | "success" | "muted"; title: string; detail: string; time?: string; at?: string };
-
-const DOT: Record<Activity["tone"], string> = {
-  danger: "bg-destructive",
-  warning: "bg-warning",
-  info: "bg-info",
-  success: "bg-success",
-  muted: "bg-muted-foreground/50",
-};
-
 /** A personal overview: servers first (with one-click terminal and files),
- * then the trends, then what needs attention, the brief and recent tasks. */
+ * then the trends, then the duty card and the brief. */
 const mfaDismissKey = "server-panel-mfa-reminder-dismissed";
 
 /** Reminds an administrator without two-step verification to turn it on. */
@@ -115,9 +90,6 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
   // Probes are for administrators; everyone else simply has no line rows.
   const canReadProbes = record(session.data?.user).role === "admin";
   const hostLines = useV8Query((signal) => v8Api.getProbeHostLines({ signal }).then((response) => (response.lines || {}) as unknown as Record<string, HostLine[]>), [], { passSignal: true, enabled: canReadProbes, refresh: Math.floor(pulse / 2), dedupKey: "dashboard-host-lines" });
-  const tasks = useV8Query((signal) => v8Api.listTasks({ signal, query: "?limit=30" }), [], { passSignal: true, dedupKey: "dashboard-recent-tasks" });
-  // What people and the AI changed today (non-admins see their own).
-  const changes = useV8Query((signal) => v8Api.listAudit({ signal, query: "?since=24h&limit=20" }), [], { passSignal: true, refresh: Math.floor(pulse / 4), dedupKey: "dashboard-recent-changes" });
 
   const dashboard = record(operations.data?.dashboard);
   const hostCounts = record(dashboard.hosts);
@@ -131,7 +103,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
   const online = num(hostCounts.online) ?? onlineHosts.length;
   const offline = Math.max(0, total - online);
   const username = String(record(session.data?.user).username || localize("管理员", "Admin"));
-  const refresh = () => { operations.reload(); overview.reload(); tasks.reload(); changes.reload(); if (canReadProbes) hostLines.reload(); };
+  const refresh = () => { operations.reload(); overview.reload(); if (canReadProbes) hostLines.reload(); };
   // The panel's own server probes as the "panel" node, or as a host if chosen so.
   const linesOf = (host: HostItem): LinesState => {
     if (!canReadProbes) return { state: "hidden", items: [] };
@@ -157,43 +129,6 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
   const withoutLines = onlineHosts.filter((host) => linesOf(host).state === "ready" && !linesOf(host).items.some((line) => line.carrier));
   const setupAllLines = async () => { for (const host of withoutLines) await setupLines(host); };
   const planHost = hostItems.find((host) => host.hostId === planHostId);
-
-  const activity = useMemo<Activity[]>(() => {
-    const riskItems: Activity[] = risks.map((risk, index) => {
-      const severity = String(risk.severity).toLowerCase();
-      return {
-        key: `risk-${risk.code}-${index}`,
-        tone: ["critical", "high"].includes(severity) ? "danger" : severity === "medium" || severity === "warning" ? "warning" : "info",
-        title: String(risk.message || risk.code),
-        detail: statusLabel(severity, t),
-      };
-    });
-    const taskItems: Activity[] = ([...(tasks.data?.tasks || [])] as JsonRecord[])
-      .sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")))
-      .map((task, index) => {
-        const status = String(task.status || "").toLowerCase();
-        return {
-          key: `task-${String(task.id || index)}`,
-          tone: status === "failed" ? "danger" : status === "running" || status === "queued" ? "warning" : status === "cancelled" ? "muted" : "success",
-          title: taskTitle(String(task.name || task.id)),
-          detail: `${statusLabel(status, t)}${task.message ? ` · ${String(task.message)}` : ""}`,
-          time: clock(task.createdAt),
-          at: String(task.createdAt || ""),
-        };
-      });
-    const changeItems: Activity[] = ((changes.data?.events || []) as unknown as AuditEvent[])
-      .filter((event) => !event.action.startsWith("auth.") && !event.action.includes(".session."))
-      .map((event) => ({
-        key: `change-${event.id}`,
-        tone: auditFailed(event) ? "danger" : isSensitiveAction(event.action) ? "warning" : "info",
-        title: auditTitle(event),
-        detail: [event.username || localize("系统", "System"), event.target].filter(Boolean).join(" · "),
-        time: clock(event.createdAt),
-        at: event.createdAt,
-      }));
-    const recent = [...taskItems, ...changeItems].sort((a, b) => (b.at || "").localeCompare(a.at || ""));
-    return [...riskItems, ...recent].slice(0, 6);
-  }, [risks, tasks.data, changes.data, t]);
 
   const showDetails = () => details.current?.scrollIntoView({ behavior: "smooth", block: "start" });
 
@@ -274,19 +209,6 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
       <section ref={details} aria-label={localize("详情", "Details")} className="grid scroll-mt-3 items-start gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))]">
         <DashboardAttention onNavigate={onNavigate} onSummary={setAttention} />
         <BriefCard onNavigate={onNavigate} />
-        <Card className="min-w-0 rounded-2xl p-4">
-          <div className="flex items-center"><h2 className="!text-base font-semibold">{localize("最近动态", "Recent activity")}</h2><PlainButton type="button" className="ml-auto text-body-sm text-primary hover:underline" onClick={() => onNavigate("/tasks")}>{localize("全部", "All")}</PlainButton></div>
-          <ul className="mt-3 divide-y divide-border/60">
-            {activity.map((item) => (
-              <li key={item.key} className="flex items-start gap-3 py-2.5">
-                <span className={cn("mt-1.5 h-2 w-2 shrink-0 rounded-full", DOT[item.tone])} />
-                <div className="min-w-0 flex-1"><p className="truncate text-sm">{item.title}</p><p className={cn("truncate text-xs", item.tone === "danger" ? "text-destructive" : "text-muted-foreground")}>{item.detail}</p></div>
-                {item.time && <span className="num shrink-0 text-xs text-muted-foreground">{item.time}</span>}
-              </li>
-            ))}
-            {!activity.length && <li className="py-8 text-center text-sm text-muted-foreground">{localize("暂无动态，一切安静", "Nothing new, all quiet")}</li>}
-          </ul>
-        </Card>
       </section>
     </div>
   );

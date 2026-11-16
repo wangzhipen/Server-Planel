@@ -626,3 +626,25 @@ func TestRDPFile(t *testing.T) {
 		t.Fatal("an address with new lines must be refused")
 	}
 }
+
+func TestTrayDutyCountsDecisionsAndKeepsTheShortestStreak(t *testing.T) {
+	tray := &Tray{}
+	tray.report("a").decide, tray.report("a").streak = 2, 0
+	tray.report("b").decide, tray.report("b").streak = 1, 5
+	tray.report("c") // has not reported its duty card
+	tray.sum()
+	if tray.decide != 3 || tray.streak != 0 || tray.health() != "warning" {
+		t.Fatalf("decide %d streak %d health %s", tray.decide, tray.streak, tray.health())
+	}
+	tray.report("a").decide, tray.report("a").streak = 0, 7
+	tray.report("b").decide = 0
+	tray.sum()
+	if tray.decide != 0 || tray.streak != 5 {
+		t.Fatalf("after clearing: decide %d streak %d", tray.decide, tray.streak)
+	}
+	tray.reports = tray.reports[2:]
+	tray.sum()
+	if tray.streak != -1 {
+		t.Fatalf("no panel reported: streak %d", tray.streak)
+	}
+}

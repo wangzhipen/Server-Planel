@@ -1023,6 +1023,7 @@ func main() {
 	panelHandler := web.NewServer(services)
 	aiTools.Backups = panelHandler.BackupCenter()
 	aiTools.PanelAPI = panelHandler.CallAPIAs
+	aiTools.Duty = panelHandler.DutySummary
 	aiTools.K8s = k8sService
 	schedulerContext, schedulerCancel := context.WithCancel(context.Background())
 	defer schedulerCancel()

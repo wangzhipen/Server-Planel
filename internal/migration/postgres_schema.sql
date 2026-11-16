@@ -701,6 +701,10 @@ CREATE INDEX IF NOT EXISTS remedy_runs_started ON remedy_runs(started_at);
 CREATE INDEX IF NOT EXISTS remedy_runs_host ON remedy_runs(host_id, runbook_id, started_at);
 CREATE TABLE IF NOT EXISTS remedy_ladder_log (id text PRIMARY KEY, category text NOT NULL, from_mode text NOT NULL, to_mode text NOT NULL, reason text NOT NULL DEFAULT '', changed_by text NOT NULL DEFAULT '', hosts text NOT NULL DEFAULT '[]', changed_at text NOT NULL);
 CREATE INDEX IF NOT EXISTS remedy_ladder_log_category ON remedy_ladder_log(category, changed_at);
+CREATE TABLE IF NOT EXISTS duty_item_state (item_key TEXT PRIMARY KEY, dismissed INTEGER NOT NULL DEFAULT 0, snoozed_until TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL DEFAULT '', changed_by TEXT NOT NULL DEFAULT '', changed_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS duty_seen (item_key TEXT PRIMARY KEY, first_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS duty_seen_first ON duty_seen(first_at);
+
 INSERT INTO schema_version(version, applied_at) VALUES (28, now())
 ON CONFLICT(version) DO UPDATE SET applied_at = EXCLUDED.applied_at;
 COMMIT;
