@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
+import { removeSiteBackups } from "@/pages/website-backup";
 
 const deleted: string[] = [];
 vi.mock("@/api/v8", () => ({
@@ -13,10 +14,11 @@ vi.mock("@/api/v8", () => ({
   },
 }));
 
+// The page module is imported statically (vi.mock is hoisted above it): an
+// import inside the test counted against its 5 s limit and timed out in CI.
 // Deleting a site left its daily backup policy behind (found in acceptance, r390).
 describe("deleting a site", () => {
   it("deletes only that site's backup policies on that host", async () => {
-    const { removeSiteBackups } = await import("@/pages/website-backup");
     expect(await removeSiteBackups("h1", "sp-test.local", "/var/www/sp-test.local/")).toBe(1);
     expect(deleted).toEqual(["p1"]);
   });
