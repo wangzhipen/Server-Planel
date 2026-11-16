@@ -16,7 +16,7 @@ import (
 // gets the entrance cookie, so "sign in" leads straight to the sign-in page.
 
 type invitePage struct {
-	State    string // form | done | invalid | unavailable
+	State    string // form | done | busy | invalid | unavailable
 	Token    string
 	Email    string
 	Role     string
@@ -108,7 +108,7 @@ func (s *Server) acceptInvite(writer http.ResponseWriter, request *http.Request)
 		}
 		token = request.PostFormValue("t")
 		if s.loginRateLimit != nil && !s.loginRateLimit.AllowKey(request, "invite:"+clientAddress) {
-			page.State, page.Error = "invalid", page.Text.Busy
+			page.State = "busy"
 			s.renderInvite(writer, request, http.StatusTooManyRequests, page)
 			return
 		}
@@ -199,12 +199,14 @@ const inviteBody = `
         <h2 class="login-heading">{{.Text.DoneTitle}}</h2>
         <p class="login-subtitle">{{.Text.DoneBody}}</p>
         <a class="submit-button" style="display:grid;place-items:center;text-decoration:none" href="/login">{{.Text.SignIn}}</a>
+      {{else if eq .State "busy"}}
+        <h2 class="login-heading">{{.Text.Busy}}</h2>
       {{else if eq .State "unavailable"}}
         <h2 class="login-heading">{{.Text.UnavailableTitle}}</h2>
         <p class="login-subtitle">{{.Text.UnavailableBody}}</p>
       {{else}}
         <h2 class="login-heading">{{.Text.InvalidTitle}}</h2>
-        {{if .Error}}<p class="form-error" role="alert">{{.Error}}</p>{{else}}<p class="login-subtitle">{{.Text.InvalidBody}}</p>{{end}}
+        <p class="login-subtitle">{{.Text.InvalidBody}}</p>
       {{end}}
     </div>
   </main>
