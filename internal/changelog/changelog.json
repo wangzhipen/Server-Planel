@@ -6,7 +6,12 @@
       {"area":"panel","zh":"还原到虚拟机验证：演练用的临时虚拟机不再占用授权的主机数","en":"Restore drills into a VM: the throwaway drill machines no longer count against the licensed number of hosts"},
       {"area":"panel","zh":"蓝图：上线完成后，主机时间线里多一条「上线」，点开就是这次运行和交付单","en":"Blueprints: a finished launch shows on the host's timeline as \"Launched\", opening the run and its delivery sheet"},
       {"area":"panel","zh":"值班：新增交班记录接口，可读取最新一份和历史（仅管理员）","en":"Duty: a handover API returns the latest daily handover and its history (administrators only)"},
-      {"area":"panel","zh":"手机等窄屏：抽屉的标签不再一字一行，改动列表和信任阶梯记录在小屏上也能看清","en":"Phones and narrow windows: drawer tabs no longer break one character per line, and the change list and trust-ladder records stay readable on small screens"}
+      {"area":"panel","zh":"手机等窄屏：抽屉的标签不再一字一行，改动列表和信任阶梯记录在小屏上也能看清","en":"Phones and narrow windows: drawer tabs no longer break one character per line, and the change list and trust-ladder records stay readable on small screens"},
+      {"area":"panel","zh":"告警中心：统计页「每天的告警」柱状图改为整齐的堆叠柱并加上图例；临时静默的主机改为勾选列表，开始时间默认「立即开始」，不再显示错乱的日期占位","en":"Alert center: the alerts-per-day chart is now a clean stacked bar chart with a legend; the silence dialog picks hosts from a checklist and starts \"Now\" by default instead of showing a garbled date placeholder"},
+      {"area":"panel","zh":"Kubernetes：连不上的集群（例如主机 Agent 离线）现在可以直接移除，不会再因为清理失败而留在列表里","en":"Kubernetes: a cluster that cannot be reached (its host Agent offline, for example) can now be removed instead of staying on the list after the cleanup fails"},
+      {"area":"panel","zh":"监控：离线主机的 CPU、内存、磁盘横杠与在线主机的数值对齐，时间范围栏去掉了黑色底色","en":"Monitoring: offline hosts' CPU, memory and disk dashes line up with the online hosts' readings, and the time-range bar loses its dark background"},
+      {"area":"panel","zh":"拨测：全局地图改为可拖动转动的立体地球，带大气光晕、抬起的连线弧和飞行定位；域名检测在未开启公共节点时不再导致页面异常","en":"Probes: the global map is now a 3D globe you can drag to turn, with an atmosphere, lifted arcs and fly-to; the domain check no longer breaks the page when public nodes are off"},
+      {"area":"panel","zh":"总览：健康分趋势按自身范围绘制并显示今天的分数和涨跌；资源趋势的主机选择、时间范围和「完整看板」排在同一行","en":"Overview: the health-score trend is drawn to its own range with today's score and change; the resource-trend host picker, time range and \"Full board\" sit on one row"}
     ]
   },
   {
