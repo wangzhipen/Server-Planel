@@ -49,9 +49,11 @@ All items below were checked against the running system, not assumed.
   only from the panel or with a per-response nonce, connections only back to
   the panel, no plugins, no `<base>`, forms post only to the panel. Styles
   allow inline values (they can't run code).
-- `PANEL_CSP` picks the mode: `report-only` (default in 1.0.0-rc.1;
-  violations go to `/csp-report` and appear once each in the panel log as
-  `csp violation: ...`), `enforce`, or `off`.
+- `PANEL_CSP` picks the mode: `enforce` (the default; any value other
+  than `report-only` or `off` enforces), `report-only` (the fallback if a page
+  breaks: violations go to `/csp-report` and appear once each in the panel log
+  as `csp violation: ...`, and nothing is blocked), or `off`. Violations are
+  logged in enforce mode too.
 - Pages written by the AI assistant are previewed in `/preview-frame`, a
   sandboxed document without same-origin: it can run its own scripts but
   can't read the session or call the API.

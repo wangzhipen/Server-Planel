@@ -17,9 +17,10 @@ import (
 // Content Security Policy for the panel's own pages (delivery plan 1.4).
 // Scripts run only from the panel itself or with this response's nonce, so
 // injected markup can't run code; connections go only back to the panel.
-// PANEL_CSP picks the mode: "enforce", "report-only" (violations are only
-// reported to /csp-report and logged; the default while the policy is new)
-// or "off".
+// PANEL_CSP picks the mode: "enforce" (the default since the account plan:
+// production ran it with no violation logged), "report-only" (violations are
+// only reported to /csp-report and logged; the fallback if a page breaks) or
+// "off". Anything else enforces, so a typo can't weaken the policy.
 
 const cspReportPath = "/csp-report"
 
@@ -27,10 +28,10 @@ func cspMode() string {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("PANEL_CSP"))) {
 	case "off":
 		return "off"
-	case "enforce":
-		return "enforce"
-	default:
+	case "report-only":
 		return "report-only"
+	default:
+		return "enforce"
 	}
 }
 

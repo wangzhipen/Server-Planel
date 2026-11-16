@@ -59,8 +59,21 @@ func TestAppPageScriptsCarryTheResponseNonce(t *testing.T) {
 	}
 }
 
+func TestPolicyIsEnforcedUnlessReportOnlyIsAskedFor(t *testing.T) {
+	for _, mode := range []string{"", "  ", "enforced", "REPORT_ONLY", "yes"} {
+		t.Setenv("PANEL_CSP", mode)
+		response := appResponse(t, `<script>x()</script>`)
+		if got := response.Header().Get("Content-Security-Policy"); !strings.Contains(got, "script-src 'self'") {
+			t.Fatalf("PANEL_CSP=%q: enforced policy %q", mode, got)
+		}
+		if report := response.Header().Get("Content-Security-Policy-Report-Only"); report != "" {
+			t.Fatalf("PANEL_CSP=%q: report-only header %q", mode, report)
+		}
+	}
+}
+
 func TestReportOnlyModeStillRefusesFraming(t *testing.T) {
-	t.Setenv("PANEL_CSP", "")
+	t.Setenv("PANEL_CSP", " Report-Only ")
 	response := appResponse(t, `<script>x()</script>`)
 	if got := response.Header().Get("Content-Security-Policy"); got != "frame-ancestors 'none'" {
 		t.Fatalf("enforced policy: %q", got)
