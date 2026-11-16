@@ -1,4 +1,5 @@
 import { uiLocale } from "@/lib/formatters";
+import "@/i18n/pages/overview-trend";
 import { LoadingState } from "@/components/ui/states";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Plus, RefreshCw, Settings2, ShipWheel } from "lucide-react";
@@ -270,7 +271,9 @@ function ClusterSettingsDialog({ cluster, onClose, onChanged }: { cluster: K8sCl
   const [confirm, confirmDialog] = useConfirm();
   const [name, setName] = useState(cluster.name);
   const [kubeconfig, setKubeconfig] = useState("");
-  const [cleanup, setCleanup] = useState(true);
+  // An unreachable cluster has nothing to clean: it can only be forgotten.
+  const offline = cluster.status !== "online";
+  const [cleanup, setCleanup] = useState(!offline);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const run = async (what: string, action: () => Promise<{ success?: boolean }>, done: string) => {
@@ -370,6 +373,7 @@ function ClusterSettingsDialog({ cluster, onClose, onChanged }: { cluster: K8sCl
               <Checkbox className="mt-0.5" checked={cleanup} onChange={(event) => setCleanup(event.target.checked)} />
               <span>{localize("同时清理面板在集群里创建的账号、角色和命名空间", "Also delete the account, roles and namespace the panel created in the cluster")}</span>
             </label>
+            {offline && <p className="text-xs text-muted-foreground">{t("overviewTrend.k8sOfflineRemove")}</p>}
             <Button variant="outline" className="border-destructive/40 text-destructive" disabled={Boolean(busy)} onClick={remove}>{localize("移除", "Remove")}</Button>
           </section>
           {error && <p className="rounded-md bg-destructive/10 px-3 py-2 text-destructive">{error}</p>}

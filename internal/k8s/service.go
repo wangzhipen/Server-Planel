@@ -390,11 +390,20 @@ func (s *Service) Remove(ctx context.Context, user hosts.User, id string, cleanu
 		return err
 	}
 	message := "forgotten"
+	// A cluster that cannot be reached (its Agent offline, the API server
+	// gone, the credential rejected) has nothing the panel can clean up, so
+	// it is only forgotten: removal never leaves it stuck on the list.
+	var client *Client
 	if cleanup {
-		client, err := s.client(ctx, cluster)
-		if err != nil {
-			return err
+		client = s.reachable(ctx, cluster)
+		if client == nil {
+			cleanup = false
+			message = "forgotten; the cluster could not be reached, so the panel's objects were left in it"
 		}
+	}
+	if cleanup {
+		ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+		defer cancel()
 		as := s.Identity(ctx, user)
 		var failed []string
 		for _, object := range BootstrapObjects() {
@@ -435,6 +444,21 @@ func (s *Service) Remove(ctx context.Context, user hosts.User, id string, cleanu
 	return nil
 }
 
+// reachable returns a client for the cluster when its API server answers
+// within a few seconds with the stored credential, or nil.
+func (s *Service) reachable(ctx context.Context, cluster Cluster) *Client {
+	client, err := s.client(ctx, cluster)
+	if err != nil {
+		return nil
+	}
+	probe, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	if err := client.Do(probe, Request{Method: "GET", Path: "/version"}, nil); err != nil {
+		return nil
+	}
+	return client
+}
+
 // forgetCluster removes what the panel keeps for a cluster besides its
 // record: sites it published on the panel's Nginx, running tasks (stopped
 // without rollback, the cluster is going away), backup schedules, the
@@ -443,7 +467,10 @@ func (s *Service) Remove(ctx context.Context, user hosts.User, id string, cleanu
 func (s *Service) forgetCluster(ctx context.Context, user hosts.User, cluster Cluster) string {
 	note := ""
 	if cluster.Mode == "agent" && cluster.HostID != "" && s.Exec != nil {
-		if panel := s.panelNginx(ctx, user, cluster); panel != nil {
+		// Bounded: an offline host must not hold the removal up.
+		published, cancel := context.WithTimeout(ctx, 20*time.Second)
+		defer cancel()
+		if panel := s.panelNginx(published, user, cluster); panel != nil {
 			for _, route := range panel.Routes {
 				if err := s.UnpublishRoute(ctx, user, cluster.ID, route.Domain); err != nil {
 					note += "; site " + route.Domain + " left on the panel Nginx: " + err.Error()
