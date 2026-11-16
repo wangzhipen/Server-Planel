@@ -1,4 +1,5 @@
 import { hostDisplayName } from "@/lib/host-name";
+import { cn } from "@/lib/utils";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, CircleHelp, Columns3, Download, RefreshCw, RotateCcw, Star, X } from "lucide-react";
 import { v8Api, type V8MonitoringCompare, type V8MonitoringPanel, type V8MonitoringPanelBaselines, type V8MonitoringPanelData, type V8MonitoringLongTerm, type V8MonitoringPanelSection, type V8MonitoringTop } from "@/api/v8";
@@ -419,10 +420,20 @@ export function MonitoringBoard({ hostId, status }: { hostId: string; status?: R
     }
   };
   const bar = useRef<HTMLDivElement>(null);
+  const [stuck, setStuck] = useState(false);
   useEffect(() => {
     let parent = bar.current?.parentElement || null;
     while (parent && !/auto|scroll/.test(getComputedStyle(parent).overflowY)) parent = parent.parentElement;
-    if (bar.current && parent) bar.current.style.top = `-${getComputedStyle(parent).paddingTop}`;
+    const node = bar.current;
+    if (!node || !parent) return;
+    node.style.top = `-${getComputedStyle(parent).paddingTop}`;
+    // The bar takes a background only while it floats over the panels; in
+    // place it sits on the page like any other row of controls.
+    const scroller = parent;
+    const check = () => setStuck(scroller.scrollTop > 0 && node.getBoundingClientRect().top - scroller.getBoundingClientRect().top < 2);
+    scroller.addEventListener("scroll", check, { passive: true });
+    check();
+    return () => scroller.removeEventListener("scroll", check);
   }, []);
   const [comparing, setComparing] = useState(false);
   const options: BoardOptions = {
@@ -440,10 +451,10 @@ export function MonitoringBoard({ hostId, status }: { hostId: string; status?: R
   const sections = mine && mine.panels.length ? [mine, ...catalogSections] : catalogSections;
   const hiddenDetail = showDetail ? 0 : sections.flatMap((section) => section.panels).filter((panel) => panel.detail).length;
   return <div className="space-y-4">
-    <div ref={bar} className="sticky top-0 z-20 -mx-1 flex flex-wrap items-center gap-2 bg-background/95 px-1 py-1.5 backdrop-blur">
-      <div className="inline-flex flex-wrap rounded-md border bg-card p-0.5" role="group" aria-label={tx("时间范围", "Time range")}>
+    <div ref={bar} className={cn("sticky top-0 z-20 -mx-1 flex flex-wrap items-center gap-2 px-1 py-1.5", stuck && "rounded-b-lg border-b bg-card/95 shadow-elev1 backdrop-blur")}>
+      <div className="inline-flex flex-wrap gap-0.5 rounded-lg bg-muted p-0.5" role="group" aria-label={tx("时间范围", "Time range")}>
         {RANGES.map(({ id, zh, en }) => <PlainButton key={id} type="button" aria-pressed={!zoom && prefs.range === id}
-          className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${!zoom && prefs.range === id ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}
+          className={`h-7 rounded-md px-2.5 text-xs transition-colors ${!zoom && prefs.range === id ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground"}`}
           onClick={() => { setZoom(null); update({ range: id }); refresh(); }}>{tx(zh, en)}</PlainButton>)}
       </div>
       {zoom ? <Button size="sm" variant="outline" onClick={resetZoom}><RotateCcw className="h-3.5 w-3.5" />{tx("退出缩放", "Reset zoom")}</Button> : null}

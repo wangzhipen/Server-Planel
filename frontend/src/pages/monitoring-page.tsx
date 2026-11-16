@@ -133,7 +133,9 @@ function GlobalMonitoringPage() {
   const selected = hosts.some((host) => String(host.hostId) === chosen) ? chosen : String(firstReady?.hostId || "");
   const meter = (value: unknown) => {
     const percent = Number(value);
-    if (value === null || value === undefined || !Number.isFinite(percent)) return <span className="text-muted-foreground">—</span>;
+    // No reading keeps the same columns as a reading, so the dash lines up
+    // with the numbers above and below it.
+    if (value === null || value === undefined || !Number.isFinite(percent)) return <div className="flex items-center gap-2 text-muted-foreground"><span className="w-12 text-right">—</span><span className="hidden h-1.5 w-16 rounded-full bg-muted/50 sm:block" aria-hidden="true" /></div>;
     return <div className="flex items-center gap-2"><span className="w-12 text-right tabular-nums">{formatPercent(percent, 1)}</span><span className="hidden h-1.5 w-16 overflow-hidden rounded-full bg-muted sm:block" aria-hidden="true"><span className={`block h-full rounded-full ${percent >= 90 ? "bg-destructive" : percent >= 75 ? "bg-warning" : "bg-primary"}`} style={{ width: `${Math.min(100, percent)}%` }} /></span></div>;
   };
   return <div className="space-y-6">

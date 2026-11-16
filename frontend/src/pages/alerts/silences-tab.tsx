@@ -1,4 +1,5 @@
 // Silences: quiet periods for alerts.
+import "@/i18n/pages/alert-silence";
 import { useState } from "react";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -17,7 +18,6 @@ import type { AlertEvent } from "@/pages/alert-remedy";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
-import { Select } from "@/components/ui/select";
 import { type HostOption, inputClass, sourceLabel, sources, type Tx } from "@/pages/alerts/shared";
 
 const weekdays: Array<[number, [string, string]]> = [[1, ["一", "Mon"]], [2, ["二", "Tue"]], [3, ["三", "Wed"]], [4, ["四", "Thu"]], [5, ["五", "Fri"]], [6, ["六", "Sat"]], [0, ["日", "Sun"]]];
@@ -103,8 +103,13 @@ export function SilencesTab({ tx, refresh, reload, hosts, hostName }: { tx: Tx; 
         {draft && <DialogBody className="space-y-3 text-sm">
           <label className="block space-y-1"><span className="text-muted-foreground">{tx("名称", "Name")}</span><Input className={`w-auto ${inputClass}`} value={draft.name} onChange={(event) => set({ name: event.target.value })} placeholder={draft.mode === "window" ? tx("例如 每晚备份", "e.g. Nightly backup") : tx("例如 升级 web01", "e.g. Upgrading web01")} /></label>
           {draft.mode === "once" ? <div className="grid gap-3 sm:grid-cols-2">
-            <label className="space-y-1"><span className="text-muted-foreground">{tx("开始（留空为现在）", "Start (empty = now)")}</span><Input className={`w-auto ${inputClass}`} type="datetime-local" value={draft.startsAt || ""} onChange={(event) => set({ startsAt: event.target.value })} /></label>
-            <label className="space-y-1"><span className="text-muted-foreground">{tx("结束", "End")}</span><Input className={`w-auto ${inputClass}`} type="datetime-local" value={draft.endsAt || ""} onChange={(event) => set({ endsAt: event.target.value })} /></label>
+            {/* An empty start means "now"; a bare date field would show the
+                browser's mixed-language placeholder instead of saying so. */}
+            <div className="space-y-1"><span className="flex items-center justify-between gap-2 text-muted-foreground">{t("alertSilence.start")}{draft.startsAt ? <PlainButton type="button" className="text-xs text-primary hover:underline" onClick={() => set({ startsAt: "" })}>{t("alertSilence.startNow")}</PlainButton> : null}</span>
+              {draft.startsAt ? <Input className={`w-full ${inputClass}`} type="datetime-local" aria-label={t("alertSilence.start")} value={draft.startsAt} onChange={(event) => set({ startsAt: event.target.value })} />
+                : <PlainButton type="button" className={`flex w-full items-center justify-between rounded-md border bg-background px-3 text-left ${inputClass}`} onClick={() => set({ startsAt: toLocalInput(new Date().toISOString()) })}><span>{t("alertSilence.now")}</span><span className="text-xs text-primary">{t("alertSilence.pickTime")}</span></PlainButton>}
+            </div>
+            <label className="space-y-1"><span className="block text-muted-foreground">{tx("结束", "End")}</span><Input className={`w-full ${inputClass}`} type="datetime-local" value={draft.endsAt || ""} onChange={(event) => set({ endsAt: event.target.value })} /></label>
           </div> : <div className="space-y-2">
             <div className="flex flex-wrap gap-2">{weekdays.map(([day, [zh, en]]) => { const on = (window0.days || []).includes(day); return <PlainButton key={day} type="button" className={`h-8 w-10 rounded-md border text-xs ${on ? "border-primary bg-primary/10 text-primary" : ""}`} onClick={() => set({ windows: [{ ...window0, days: on ? (window0.days || []).filter((d) => d !== day) : [...(window0.days || []), day] }] })}>{tx(zh, en)}</PlainButton>; })}</div>
             <p className="text-xs text-muted-foreground">{tx("不选星期表示每天。", "No day selected means every day.")}</p>
@@ -114,7 +119,10 @@ export function SilencesTab({ tx, refresh, reload, hosts, hostName }: { tx: Tx; 
             </div>
           </div>}
           <div className="space-y-1"><span className="text-muted-foreground">{tx("来源", "Sources")}</span><div className="flex flex-wrap gap-3">{sources.map((item) => <label key={item} className="flex items-center gap-1.5"><Checkbox checked={(draft.sources || []).includes(item)} onChange={(event) => set({ sources: event.target.checked ? [...(draft.sources || []), item] : (draft.sources || []).filter((value) => value !== item) })} />{sourceLabel(item, tx)}</label>)}</div></div>
-          <label className="block space-y-1"><span className="text-muted-foreground">{tx("主机", "Hosts")}</span><Select multiple className="min-h-24 w-full rounded-md border bg-background px-2 py-1 text-sm" value={draft.hostIds || []} onChange={(event) => set({ hostIds: Array.from(event.target.selectedOptions).map((option) => option.value) })}>{hosts.map((host) => <option key={host.id} value={host.id}>{host.name || host.address}</option>)}</Select></label>
+          <div className="space-y-1"><span className="flex items-center justify-between gap-2 text-muted-foreground">{tx("主机", "Hosts")}<span className="text-xs">{(draft.hostIds || []).length ? t("alertSilence.hostsChosen", { n: (draft.hostIds || []).length }) : t("alertSilence.allHosts")}</span></span>
+            <div className="grid max-h-40 gap-x-3 gap-y-1.5 overflow-y-auto rounded-md border px-3 py-2 sm:grid-cols-2">{hosts.map((host) => { const on = (draft.hostIds || []).includes(host.id); return <label key={host.id} className="flex min-w-0 items-center gap-1.5"><Checkbox checked={on} onChange={(event) => set({ hostIds: event.target.checked ? [...(draft.hostIds || []), host.id] : (draft.hostIds || []).filter((value) => value !== host.id) })} /><span className="truncate" title={host.name || host.address}>{host.name || host.address}</span></label>; })}
+              {!hosts.length && <span className="text-xs text-muted-foreground">{t("alertSilence.noHosts")}</span>}</div>
+          </div>
           <label className="block space-y-1"><span className="text-muted-foreground">{tx("包含文字（可选）", "Containing text (optional)")}</span><Input className={`w-auto ${inputClass}`} value={draft.match || ""} onChange={(event) => set({ match: event.target.value })} /></label>
           <label className="flex items-center gap-2"><Checkbox checked={draft.enabled} onChange={(event) => set({ enabled: event.target.checked })} />{tx("启用", "Enabled")}</label>
         </DialogBody>}

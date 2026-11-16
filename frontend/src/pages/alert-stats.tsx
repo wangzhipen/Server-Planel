@@ -1,4 +1,5 @@
 import { useState } from "react";
+import "@/i18n/pages/alert-silence";
 import { v8Api } from "@/api/v8";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -48,17 +49,24 @@ export function AlertStats({ refresh, hostName }: { refresh: number; hostName: (
         </div>
         <div>
           <p className="mb-1.5 text-xs font-medium text-muted-foreground">{tx("每天的告警", "Alerts per day")}</p>
-          <div className="flex h-28 items-end gap-px" role="img" aria-label={tx("每天的告警数", "Alerts per day")}>
+          {/* One stacked bar per day: the bar's height is the day's total and
+              the parts share it in proportion, so they always meet cleanly. */}
+          <div className="flex h-28 items-end gap-[3px] border-b border-border" role="img" aria-label={tx("每天的告警数", "Alerts per day")}>
             {stats.daily.map((day) => {
               const total = day.critical + day.warning + day.other;
-              return <div key={day.day} className="flex min-w-0 flex-1 flex-col justify-end" title={`${day.day}: ${tx("严重 {c}，警告 {w}，其他 {o}", "critical {c}, warning {w}, other {o}", { c: day.critical, w: day.warning, o: day.other })}`} style={{ height: "100%" }}>
-                {total ? <>
-                  <div className="bg-muted-foreground/40" style={{ height: `${day.other / peak * 100}%` }} />
-                  <div className="bg-amber-500/80" style={{ height: `${day.warning / peak * 100}%` }} />
-                  <div className="rounded-t-sm bg-destructive/80" style={{ height: `${day.critical / peak * 100}%` }} />
-                </> : <div className="h-px bg-border" />}
+              return <div key={day.day} className="flex h-full min-w-0 flex-1 flex-col justify-end" title={`${day.day}: ${tx("严重 {c}，警告 {w}，其他 {o}", "critical {c}, warning {w}, other {o}", { c: day.critical, w: day.warning, o: day.other })}`}>
+                {total ? <div className="mx-auto flex w-full max-w-6 flex-col overflow-hidden rounded-t-[3px]" style={{ height: `max(3px, ${total / peak * 100}%)` }}>
+                  {day.critical ? <div className="min-h-px bg-destructive/85" style={{ flexGrow: day.critical }} /> : null}
+                  {day.warning ? <div className="min-h-px bg-warning/85" style={{ flexGrow: day.warning }} /> : null}
+                  {day.other ? <div className="min-h-px bg-muted-foreground/45" style={{ flexGrow: day.other }} /> : null}
+                </div> : null}
               </div>;
             })}
+          </div>
+          <div className="mt-1.5 flex flex-wrap gap-3 text-micro text-muted-foreground">
+            <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-sm bg-destructive/85" />{t("alertSilence.critical")}</span>
+            <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-sm bg-warning/85" />{t("alertSilence.warning")}</span>
+            <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-sm bg-muted-foreground/45" />{t("alertSilence.other")}</span>
           </div>
           <div className="mt-1 flex justify-between text-micro text-muted-foreground"><span>{stats.daily[0]?.day}</span><span>{stats.daily[stats.daily.length - 1]?.day}</span></div>
         </div>

@@ -1,4 +1,5 @@
 import { Activity, DatabaseBackup, ShieldCheck, LockKeyhole } from "lucide-react";
+import "@/i18n/pages/overview-trend";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n } from "@/i18n";
@@ -19,11 +20,19 @@ export type Metrics = {
   history: ScorePoint[];
 };
 
-/** Points of a sparkline in a width × height box; scores are 0–100. */
-export function sparkPoints(history: ScorePoint[], width: number, height: number) {
-  if (history.length < 2) return "";
+/** The health trend drawn to fit its own range (a few points of change
+ * should show), as a line, the area under it and the last point. */
+export function scoreTrend(history: ScorePoint[], width: number, height: number, pad = 3) {
+  if (history.length < 2) return null;
+  const scores = history.map((point) => Math.max(0, Math.min(100, point.score)));
+  let low = Math.min(...scores), high = Math.max(...scores);
+  if (high - low < 10) { const middle = (high + low) / 2; low = middle - 5; high = middle + 5; }
+  low = Math.max(0, low - 2); high = Math.min(100, high + 2);
   const step = width / (history.length - 1);
-  return history.map((point, index) => `${(index * step).toFixed(1)},${(height - (Math.max(0, Math.min(100, point.score)) / 100) * height).toFixed(1)}`).join(" ");
+  const y = (score: number) => pad + (1 - (score - low) / (high - low || 1)) * (height - 2 * pad);
+  const points = scores.map((score, index) => [index * step, y(score)] as const);
+  const line = points.map(([x, py]) => `${x.toFixed(1)},${py.toFixed(1)}`).join(" ");
+  return { line, area: `0,${height} ${line} ${width},${height}`, last: points[points.length - 1], low: Math.round(Math.min(...scores)), high: Math.round(Math.max(...scores)) };
 }
 
 export function tone(value: "good" | "warn" | "bad" | "none") {
@@ -66,8 +75,6 @@ export function DashboardMetrics({ isAdmin, onNavigate }: { isAdmin: boolean; on
     },
   ] as const;
   const history = metrics.history || [];
-  const latest = history[history.length - 1];
-  const first = history[0];
   return (
     <section aria-label={tx("关键指标", "Key numbers")} className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))]">
       {tiles.map((tile) => (
@@ -77,17 +84,40 @@ export function DashboardMetrics({ isAdmin, onNavigate }: { isAdmin: boolean; on
           <span className="block truncate text-xs text-muted-foreground" title={tile.detail}>{tile.detail || " "}</span>
         </PlainButton>
       ))}
-      <div className="min-w-0 rounded-xl border bg-card px-3.5 py-2.5 shadow-elev1">
-        <span className="block text-xs text-muted-foreground">{tx("健康分趋势（{n} 天）", "Health score ({n} days)", { n: history.length })}</span>
-        {history.length >= 2 ? (
-          <>
-            <svg viewBox="0 0 120 32" preserveAspectRatio="none" className="mt-1 h-8 w-full text-primary" role="img" aria-label={tx("从 {a} 到 {b}", "From {a} to {b}", { a: first.score, b: latest.score })}>
-              <polyline points={sparkPoints(history, 120, 32)} fill="none" stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
-            </svg>
-            <span className="block text-xs text-muted-foreground">{tx("今天 {s} 分", "{s} today", { s: latest.score })}{latest.score !== first.score ? ` · ${latest.score > first.score ? "↑" : "↓"}${Math.abs(latest.score - first.score)}` : ""}</span>
-          </>
-        ) : <span className="mt-1 block text-xs text-muted-foreground">{tx("每小时记录一次，明天起显示趋势", "Recorded hourly; the trend shows from tomorrow")}</span>}
-      </div>
+      <HealthTrend history={history} />
     </section>
+  );
+}
+
+/** The health score over the last days: the latest score, the change since
+ * the first day, and a line scaled to its own range. */
+function HealthTrend({ history }: { history: ScorePoint[] }) {
+  const { t } = useI18n();
+  const trend = scoreTrend(history, 160, 40);
+  const latest = history[history.length - 1];
+  const first = history[0];
+  const change = latest && first ? latest.score - first.score : 0;
+  const color = !latest ? "text-muted-foreground" : latest.score >= 80 ? "text-success" : latest.score >= 60 ? "text-warning" : "text-destructive";
+  const day = (date?: string) => (date || "").slice(5, 10);
+  return (
+    <div className="min-w-0 rounded-xl border bg-card px-3.5 py-2.5 shadow-elev1">
+      <span className="flex items-center justify-between gap-2 text-xs text-muted-foreground"><span className="truncate">{t("overviewTrend.title", { n: history.length })}</span>
+        {trend && change !== 0 && <span className={cn("shrink-0 rounded px-1 tabular-nums", change > 0 ? "bg-success/10 text-success" : "bg-destructive/10 text-destructive")}>{change > 0 ? "↑" : "↓"}{Math.abs(change)}</span>}</span>
+      {trend && latest ? (
+        <div className="mt-0.5 flex items-end gap-2.5">
+          <span className={cn("num shrink-0 text-lg font-semibold leading-tight", color)}>{latest.score}</span>
+          <div className={cn("relative min-w-0 flex-1", color)} title={t("overviewTrend.lowHigh", { a: trend.low, b: trend.high })}>
+            <svg viewBox="0 0 160 40" preserveAspectRatio="none" className={cn("block h-9 w-full overflow-visible", color)} role="img" aria-label={t("overviewTrend.range", { a: first.score, b: latest.score })}>
+              <defs><linearGradient id="health-trend-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="currentColor" stopOpacity="0.28" /><stop offset="1" stopColor="currentColor" stopOpacity="0" /></linearGradient></defs>
+              <polygon points={trend.area} fill="url(#health-trend-fill)" />
+              <polyline points={trend.line} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+            </svg>
+            {/* The last point, kept round however wide the line is stretched. */}
+            <span className="pointer-events-none absolute h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-current ring-2 ring-card" style={{ left: `${(trend.last[0] / 160) * 100}%`, top: `${(trend.last[1] / 40) * 2.25}rem` }} />
+            <span className="mt-0.5 flex justify-between gap-1 whitespace-nowrap text-micro text-muted-foreground tabular-nums"><span>{day(first.date)}</span><span>{t("overviewTrend.today")}</span></span>
+          </div>
+        </div>
+      ) : <span className="mt-1 block text-xs text-muted-foreground">{t("overviewTrend.waiting")}</span>}
+    </div>
   );
 }

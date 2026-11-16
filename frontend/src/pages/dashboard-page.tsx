@@ -191,16 +191,17 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
       </section>
 
       <section aria-label={localize("资源趋势", "Resource trends")}>
-        <div className="mb-3 flex flex-wrap items-center gap-3">
+        <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
           <h2 className="!text-base font-semibold">{localize("资源趋势", "Resource trends")}</h2>
-          <div className="ml-auto flex flex-wrap items-center gap-2">
-            {onlineHosts.length > 1 && <Select aria-label={localize("趋势主机", "Trend host")} value={selectedTrendHost} onChange={(event) => setTrendHost(event.target.value)} className="h-8 max-w-44 rounded-lg border bg-background px-2 text-body-sm">
+          {/* Host, range and the board link stay one row beside the title. */}
+          <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
+            {onlineHosts.length > 1 && <Select aria-label={localize("趋势主机", "Trend host")} value={selectedTrendHost} onChange={(event) => setTrendHost(event.target.value)} className="h-8 w-auto min-w-28 max-w-44 truncate rounded-lg border bg-card px-2 text-body-sm">
               {onlineHosts.map((host) => <option key={host.hostId} value={host.hostId}>{host.name || host.address}</option>)}
             </Select>}
             <div role="group" aria-label={localize("时间范围", "Time range")} className="flex gap-0.5 rounded-lg bg-muted p-0.5">
               {RANGES.map((item) => <PlainButton key={item.value} type="button" aria-pressed={range === item.value} onClick={() => setRange(item.value)} className={cn("h-7 rounded-md px-2.5 text-xs", range === item.value ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground")}>{tx(item.label, item.en)}</PlainButton>)}
             </div>
-            {selectedTrendHost && <PlainButton type="button" className="text-body-sm text-primary hover:underline" onClick={() => onNavigate(`/hosts/${encodeURIComponent(selectedTrendHost)}/monitoring`)}>{localize("完整看板", "Full board")}</PlainButton>}
+            {selectedTrendHost && <PlainButton type="button" className="whitespace-nowrap text-body-sm text-primary hover:underline" onClick={() => onNavigate(`/hosts/${encodeURIComponent(selectedTrendHost)}/monitoring`)}>{localize("完整看板", "Full board")}</PlainButton>}
           </div>
         </div>
         {!overview.data ? <div className="h-[260px] animate-pulse rounded-xl bg-muted/60" /> : !selectedTrendHost ? <div className="grid h-24 place-items-center rounded-xl border border-dashed text-sm text-muted-foreground">{localize("暂无在线服务器", "No server online")}</div> : <TrendPanels hostId={selectedTrendHost} seconds={RANGES.find((item) => item.value === range)?.seconds ?? 86400} />}
