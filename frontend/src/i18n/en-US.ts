@@ -831,7 +831,6 @@ export const enUS: TranslationTree = {
     restart: "Restart",
     delete: "Delete",
     acceptanceTitle: "Controlled acceptance container",
-    acceptanceDescription: "Creates only server-panel-acceptance-* containers with a low-privilege, read-only profile and no host mounts or published ports.",
     acceptanceName: "Acceptance container name",
     acceptanceImage: "Acceptance image",
     acceptanceCPU: "CPU millicores",
@@ -1429,8 +1428,6 @@ export const enUS: TranslationTree = {
     download: "Download",
     backupsDescription:
       "Only database backups for the current host are shown; actions are gated by host readiness, capability, storage and backup state.",
-    backupCredentialBoundary:
-      "Backup records are bound to hostId; only a server credential reference is used and secrets never enter metadata or audit logs.",
     backupDatabasePlaceholder: "Database name",
     backupDatabase: "Database",
     backupEngine: "Engine",
@@ -1520,7 +1517,6 @@ export const enUS: TranslationTree = {
     networkRxTx: "Network RX / TX",
     networkReceive: "Network RX",
     networkTransmit: "Network TX",
-    historySourceDescription: "SQLite sample history · min / avg / max · raw values stay server-side.",
     uptime: "Uptime",
     tcpConnections: "TCP connections",
     command: "Command",
@@ -1715,8 +1711,6 @@ export const enUS: TranslationTree = {
     databaseDescription:
       "Live database instances, databases, users and permissions are managed through controlled APIs.",
     connectionSettings: "Connection settings",
-    databaseCredentialDescription:
-      "The current contract supports MySQL/MariaDB. Credentials are submitted only as server references and passwords are never echoed.",
     portPlaceholder: "Port",
     statusRead: "Status read",
     databaseStatusUnavailable: "Database service not detected",
@@ -1792,8 +1786,6 @@ export const enUS: TranslationTree = {
       "Operation results are returned by the target host.",
     startTime: "Started",
     duration: "Duration",
-    terminateDescription:
-      "A controlled TERM signal will be sent to PID {pid}; permission checks and audit logging apply.",
     portDescription:
       "View listening ports and active connections without changing ports.",
     normalizedByAdapter:
@@ -1817,8 +1809,6 @@ export const enUS: TranslationTree = {
     editWebsite: "Edit website",
     websiteSecurityDescription:
       "The panel validates site roots and proxy URLs.",
-    websiteHomeAccessDescription:
-      "A directory under /home/login-user/www/ supports uploads through Files. Install POSIX ACL first. Confirmation grants only home traversal to the Nginx worker, preserves existing permissions and does not grant directory listing.",
     websitePortLabel: "Website listen port",
     websitePortPlaceholder: "Port (blank uses 80)",
     optionalProxy: "Optional HTTP/HTTPS proxy",
@@ -1868,7 +1858,6 @@ export const enUS: TranslationTree = {
     websiteRootProxyValidation: "The site root must be within controlled directories; proxy URLs accept only HTTP/HTTPS.",
     optionalProxyAddress: "Optional proxy URL",
     websiteConfigDescription: "Live Nginx configuration directory and status.",
-    databaseStatusDescription: "View MySQL, MariaDB, PostgreSQL and Redis service status.",
     databaseReadOnlyDescription: "The current protocol provides read-only status queries and does not fake database CRUD.",
     securityTitle: "Security checks",
     securityDescription: "View SSH, failed services, listening ports and failed login summaries.",

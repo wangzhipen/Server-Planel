@@ -783,7 +783,6 @@ export const zhCN = {
     restart: "重启",
     delete: "删除",
     acceptanceTitle: "受控验收容器",
-    acceptanceDescription: "仅创建 server-panel-acceptance-* 容器；固定为低权限、只读、无宿主机挂载和无端口暴露的配置。",
     acceptanceName: "验收容器名称",
     acceptanceImage: "验收容器镜像",
     acceptanceCPU: "CPU 毫核",
@@ -1350,8 +1349,6 @@ export const zhCN = {
     download: "下载",
     backupsDescription:
       "仅展示当前主机的数据库备份；备份操作受主机、能力、存储和备份状态共同约束。",
-    backupCredentialBoundary:
-      "备份记录绑定 hostId；凭据只引用服务端 ID，不会出现在备份元数据或审计中。",
     backupDatabasePlaceholder: "数据库名称",
     backupDatabase: "数据库",
     backupEngine: "引擎",
@@ -1434,7 +1431,6 @@ export const zhCN = {
     networkRxTx: "网络 RX / TX",
     networkReceive: "网络接收",
     networkTransmit: "网络发送",
-    historySourceDescription: "SQLite 采样历史 · 最小值 / 平均值 / 最大值 · 原始数据由服务端提供。",
     uptime: "运行时长",
     tcpConnections: "TCP 连接",
     command: "命令",
@@ -1626,8 +1622,6 @@ export const zhCN = {
     databaseDescription:
       "真实数据库实例、数据库、用户和权限统一通过受控接口管理。",
     connectionSettings: "连接设置",
-    databaseCredentialDescription:
-      "当前合同支持 MySQL/MariaDB；凭据只提交为服务端引用，密码仅在创建或更新用户请求期间使用，不回显。",
     portPlaceholder: "端口",
     statusRead: "状态已读取",
     databaseStatusUnavailable: "未检测到数据库服务",
@@ -1697,8 +1691,6 @@ export const zhCN = {
     operationDescription: "受控操作结果来自目标主机的安全连接或 SSH 直连。",
     startTime: "启动时间",
     duration: "运行时长",
-    terminateDescription:
-      "将向 PID {pid} 发送受控 TERM 信号，操作会经过权限检查并写入审计。",
     portDescription: "查看监听端口和当前连接，不执行端口变更。",
     normalizedByAdapter:
       "端口信息从目标主机读取。",
@@ -1720,8 +1712,6 @@ export const zhCN = {
     editWebsite: "编辑网站",
     websiteSecurityDescription:
       "面板会校验站点根目录和代理地址。",
-    websiteHomeAccessDescription:
-      "使用 /home/登录用户/www/ 下的目录可直接在文件管理中上传网页。需先安装 POSIX ACL；确认操作后，仅向 Nginx 工作进程授予 home 遍历权限，保留已有权限，不开放目录读取。",
     websitePortLabel: "站点监听端口",
     websitePortPlaceholder: "端口（留空默认 80）",
     optionalProxy: "可选 HTTP/HTTPS 代理",
@@ -1765,7 +1755,6 @@ export const zhCN = {
     websiteRootProxyValidation: "网站根目录必须位于受控目录；代理地址只接受 HTTP/HTTPS。",
     optionalProxyAddress: "可选代理地址",
     websiteConfigDescription: "真实 Nginx 配置目录和状态。",
-    databaseStatusDescription: "查看 MySQL、MariaDB、PostgreSQL 和 Redis 服务状态。",
     databaseReadOnlyDescription: "当前协议只提供只读状态查询，不伪造数据库 CRUD 能力。",
     securityTitle: "安全检查",
     securityDescription: "查看 SSH、失败服务、监听端口和失败登录摘要。",
