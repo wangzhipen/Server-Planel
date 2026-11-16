@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/dbtime"
 )
 
 // PostgreSQL side of invitations (table user_invites in
@@ -18,8 +20,8 @@ type inviteScanner interface{ Scan(...any) error }
 func scanInvite(row inviteScanner) (Invite, error) {
 	var invite Invite
 	var hosts string
-	var used, revoked sql.NullTime
-	if err := row.Scan(&invite.ID, &invite.Email, &invite.Role, &invite.Level, &hosts, &invite.CreatedBy, &invite.CreatorName, &invite.CreatedAt, &invite.ExpiresAt, &used, &invite.UsedBy, &revoked); err != nil {
+	var used, revoked dbtime.Time
+	if err := row.Scan(&invite.ID, &invite.Email, &invite.Role, &invite.Level, &hosts, &invite.CreatedBy, &invite.CreatorName, dbtime.Into{Target: &invite.CreatedAt}, dbtime.Into{Target: &invite.ExpiresAt}, &used, &invite.UsedBy, &revoked); err != nil {
 		return Invite{}, err
 	}
 	_ = json.Unmarshal([]byte(hosts), &invite.HostIDs)

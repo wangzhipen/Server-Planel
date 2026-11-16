@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dapenginfo/server-panel-v4/internal/dbtime"
 	"golang.org/x/crypto/scrypt"
 )
 
@@ -137,7 +138,7 @@ func (s *postgresStore) listUsers(ctx context.Context) ([]ManagedUser, error) {
 	for rows.Next() {
 		var user ManagedUser
 		var groups string
-		var expires sql.NullTime
+		var expires dbtime.Time
 		if err := rows.Scan(&user.ID, &user.Username, &user.Role, &user.Status, &user.LastLoginAt, &user.CreatedAt, &user.DisplayName, &user.Email, &user.Note, &user.MFAEnabled, &user.MustChangePassword, &user.LockedUntil, &user.HostCount, &groups, &user.SessionCount, &expires, &user.EmailVerified); err != nil {
 			return nil, err
 		}

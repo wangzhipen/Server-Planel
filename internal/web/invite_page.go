@@ -3,6 +3,7 @@ package web
 import (
 	"errors"
 	"html/template"
+	"log"
 	"net/http"
 
 	"github.com/dapenginfo/server-panel-v4/internal/api"
@@ -121,6 +122,9 @@ func (s *Server) acceptInvite(writer http.ResponseWriter, request *http.Request)
 		s.renderInvite(writer, request, http.StatusBadRequest, page)
 		return
 	default:
+		// The page only says "unavailable"; the log keeps the cause (a
+		// store error here hid the r393 PostgreSQL scan failure).
+		log.Printf("invite: reading the invitation failed: %v", err)
 		page.State = "unavailable"
 		s.renderInvite(writer, request, http.StatusServiceUnavailable, page)
 		return
@@ -160,6 +164,7 @@ func (s *Server) acceptInvite(writer http.ResponseWriter, request *http.Request)
 		return
 	default:
 		if user.ID == "" {
+			log.Printf("invite: making the account failed: %v", err)
 			page.State = "unavailable"
 			s.renderInvite(writer, request, http.StatusServiceUnavailable, page)
 			return

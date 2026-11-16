@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/dbtime"
 )
 
 // PostgreSQL side of email verification. Columns come from the idempotent
@@ -12,7 +14,7 @@ import (
 
 func (s *postgresStore) emailState(ctx context.Context, id string) (EmailState, error) {
 	var state EmailState
-	var verified, expires sql.NullTime
+	var verified, expires dbtime.Time
 	err := s.database.QueryRowContext(ctx, `SELECT email,email_verified_at,email_pending,email_token_expires_at,mail_language FROM users WHERE id=$1 AND deleted_at IS NULL`, id).Scan(&state.Email, &verified, &state.Pending, &expires, &state.Language)
 	if err != nil {
 		return EmailState{}, err

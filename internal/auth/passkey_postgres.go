@@ -9,6 +9,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/dapenginfo/server-panel-v4/internal/dbtime"
 	"github.com/go-webauthn/webauthn/webauthn"
 )
 
@@ -57,8 +58,8 @@ func (s *postgresStore) listPasskeys(ctx context.Context, userID string) ([]stor
 	for rows.Next() {
 		var item storedPasskey
 		var credential string
-		var used sql.NullTime
-		if err := rows.Scan(&item.ID, &item.Name, &credential, &item.CreatedAt, &used); err != nil {
+		var used dbtime.Time
+		if err := rows.Scan(&item.ID, &item.Name, &credential, dbtime.Into{Target: &item.CreatedAt}, &used); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal([]byte(credential), &item.Credential); err != nil {
