@@ -1,5 +1,16 @@
 [
   {
+    "release": 395,
+    "date": "2026-11-16",
+    "items": [
+      {"area":"panel","zh":"值班卡片：总览上原来的「需要处理」换成三组——需要你决定、面板代你处理了什么、正在观察什么；可以稍后或忽略，能撤销的直接撤销，显示连续几天无需介入。可选每天推送交班记录，Windows 客户端托盘显示需要你决定的数量","en":"Duty card: the overview's \"needs attention\" becomes three groups — what needs your decision, what the panel handled for you and what it is watching; snooze or dismiss, undo where possible, and a streak of days that needed nothing from you. An optional daily handover goes to your channels, and the Windows client's tray shows how many decisions wait"},
+      {"area":"panel","zh":"信任阶梯：每类自动处置显示 90 天战绩，战绩够了提示可以升一级（只建议 → 演练 → 自动执行，写明依据和生效主机，点了才改）；自动执行失败、没恢复、被撤销或反复处置时自动降回只建议","en":"Trust ladder: each kind of automatic fix shows its 90-day record and, when the record supports it, suggests the next step (suggest → dry run → run and tell me, with the evidence and the hosts it would cover; nothing changes until you click). A failed, unresolved, undone or repeated automatic fix steps it back down to suggest only"},
+      {"area":"panel","zh":"改动追踪：新版 Agent 追踪配置文件（只比对摘要，不上传内容）、监听端口、服务、防火墙、容器、账号和计划任务；每条改动写明是面板、系统还是面板外做的，面板外的可以回答「是我」或「不是我」，敏感的进值班卡片；可以对比主机在两个时间点的状态，告警证据先列出告警前 30 分钟的改动","en":"Change tracking: a current Agent tracks configuration files (by digest only, contents never leave the host), listening ports, services, firewall, containers, accounts and scheduled jobs. Each change says whether the panel, the system or someone outside made it; outside changes can be owned or reported, sensitive ones wait on the duty card. Compare a host's state at two times; alert evidence starts with the changes of the 30 minutes before"},
+      {"area":"panel","zh":"蓝图：新建网站时可以「从蓝图创建」WordPress、PHP 站点加数据库、项目型应用、市场应用加域名等七种，一次配好环境、数据库、站点、证书、备份和拨测；先出只读计划，失败可重试或撤销本次创建，完成后给交付单。也可以直接让 AI 来建","en":"Blueprints: \"From a blueprint\" in the new-site wizard sets up WordPress, a PHP site with a database, a project app, a market app on a domain and three more in one go — runtime, database, site, certificate, backups and probe. A read-only plan comes first; a failed run can be retried or undone, and a finished one gives a delivery sheet. The AI can run them too"},
+      {"area":"panel","zh":"还原到虚拟机验证：备份中心的「立即演练」可以把最新备份真的还原进一台断网的临时虚拟机（服务器 KVM 实验室或 Windows 客户端实验室），检查数据库表和行数、文件数和抽样哈希、站点首页，结束后删除虚拟机；通过的策略显示「已真实还原 · N 天前」，有沙箱时每月自动做一次","en":"Restore into a VM: \"Drill now\" in Backups can restore the newest backup into a throwaway, cut-off virtual machine (the server KVM lab or a Windows client lab), check tables and row counts, file counts and sampled hashes and the site's home page, then delete the machine. A policy that passed shows \"Really restored · N days ago\", and with a sandbox each policy is drilled monthly"}
+    ]
+  },
+  {
     "release": 394,
     "date": "2026-11-16",
     "items": [
