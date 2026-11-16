@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { geoGraticule10, geoNaturalEarth1, geoPath, type GeoPermissibleObjects } from "d3-geo";
+import { useEffect, useMemo, useState } from "react";
+import type { GeoPermissibleObjects } from "d3-geo";
 import { feature } from "topojson-client";
 import type { Topology } from "topojson-specification";
-import { CheckCircle2, Crosshair, Locate, MapPin, Minus, Plus, Radar, RefreshCw, Server, XCircle } from "lucide-react";
+import { CheckCircle2, Crosshair, MapPin, Radar, RefreshCw, Server, XCircle } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useI18n } from "@/i18n";
 import { errorMessage, responseError } from "@/errors";
@@ -13,6 +13,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { cn } from "@/lib/utils";
 import { NodePicker, PANEL_ONLY, ONE_OFF, SpecFields, fmtMs, kindLabel, type ProbeNode, type ProbeResult, type ProbeSpec } from "./probe-parts";
 import { PlainButton } from "@/components/ui/plain-button";
+import { GLOBE_TONE, NODE_COLOR, ProbeGlobe, type GlobeLink, type GlobeNode, type GlobeTarget, type Tone } from "./probe-globe";
 
 type GeoPoint = { lat: number; lon: number; place?: string; ip?: string; source: string };
 type MapNode = ProbeNode & { address?: string; geo?: GeoPoint };
@@ -23,17 +24,6 @@ type MapView = { nodes: MapNode[]; checks: MapCheck[]; located?: GeoPoint };
 // One target on the map: a saved check or the ad-hoc test.
 type Target = { id: string; name: string; kind: string; target: string; geo?: GeoPoint; links: MapLink[]; state: string; adhoc?: boolean };
 
-const WIDTH = 960;
-const HEIGHT = 500;
-const REGIONS: Array<{ id: string; zh: string; en: string; box?: [[number, number], [number, number]] }> = [
-  { id: "world", zh: "全球", en: "World" },
-  { id: "china", zh: "中国", en: "China", box: [[73, 17], [135, 54]] },
-  { id: "asia", zh: "亚太", en: "Asia-Pacific", box: [[60, -12], [155, 55]] },
-  { id: "europe", zh: "欧洲", en: "Europe", box: [[-12, 34], [42, 66]] },
-  { id: "america", zh: "北美", en: "N. America", box: [[-128, 18], [-60, 55]] },
-];
-
-type Tone = "ok" | "fail" | "slow" | "skip" | "idle";
 const TONE: Record<Tone, string> = { ok: "hsl(var(--success))", fail: "hsl(var(--destructive))", slow: "hsl(var(--warning))", skip: "hsl(var(--muted-foreground))", idle: "hsl(var(--muted-foreground))" };
 
 function linkTone(link: MapLink): Tone {
@@ -67,7 +57,6 @@ export function ProbeMap({ nodes: pickerNodes, tick, onRefresh }: { nodes: Probe
   const [error, setError] = useState("");
   const [focusNode, setFocusNode] = useState("");
   const [selected, setSelected] = useState<{ type: "node" | "target"; id: string } | null>(null);
-  const [view, setView] = useState({ k: 1, x: 0, y: 0 });
   const [placing, setPlacing] = useState("");
   // Ad-hoc test from chosen nodes.
   const [spec, setSpec] = useState<ProbeSpec>({ kind: "http", target: "" });
@@ -75,19 +64,6 @@ export function ProbeMap({ nodes: pickerNodes, tick, onRefresh }: { nodes: Probe
   const [testing, setTesting] = useState(false);
   const [adhoc, setAdhoc] = useState<Target | null>(null);
   const [adhocResults, setAdhocResults] = useState<ProbeResult[]>([]);
-  const svgRef = useRef<SVGSVGElement | null>(null);
-  // Markers and labels keep a readable on-screen size when the map is drawn
-  // narrower than its 960-unit view box (phones, side panes).
-  const [screenRatio, setScreenRatio] = useState(1);
-  useEffect(() => {
-    const svg = svgRef.current;
-    if (!svg || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => { const width = svg.getBoundingClientRect().width; if (width > 0) setScreenRatio(Math.min(2.2, Math.max(1, WIDTH / width))); });
-    observer.observe(svg);
-    return () => observer.disconnect();
-  }, []);
-  const drag = useRef<{ x: number; y: number; vx: number; vy: number; moved: boolean } | null>(null);
-
   useEffect(() => { if (!world) void loadWorld().then(setWorld).catch(() => setError(tx("世界地图数据加载失败", "Could not load the world map"))); }, [world, tx]);
 
   const load = async (locate = "") => {
@@ -106,10 +82,6 @@ export function ProbeMap({ nodes: pickerNodes, tick, onRefresh }: { nodes: Probe
   };
   useEffect(() => { void load(); }, [tick]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const projection = useMemo(() => geoNaturalEarth1().fitExtent([[8, 8], [WIDTH - 8, HEIGHT - 8]], { type: "Sphere" }), []);
-  const path = useMemo(() => geoPath(projection), [projection]);
-  const project = (geo?: GeoPoint) => (geo ? projection([geo.lon, geo.lat]) : null);
-
   const nodes = data?.nodes || [];
   const nodeById = useMemo(() => Object.fromEntries(nodes.map((node) => [node.id, node])), [nodes]);
   const targets: Target[] = useMemo(() => {
@@ -118,80 +90,12 @@ export function ProbeMap({ nodes: pickerNodes, tick, onRefresh }: { nodes: Probe
     return list.map((target) => ({ ...target, links: focusNode ? target.links.filter((link) => link.node === focusNode) : target.links })).filter((target) => !focusNode || target.links.length || target.adhoc);
   }, [data, adhoc, focusNode]);
 
-  const zoomTo = (regionId: string) => {
-    const region = REGIONS.find((item) => item.id === regionId);
-    if (!region?.box) { setView({ k: 1, x: 0, y: 0 }); return; }
-    const [[west, south], [east, north]] = region.box;
-    const a = projection([west, north])!;
-    const b = projection([east, south])!;
-    const k = Math.min(8, 0.92 * Math.min(WIDTH / Math.abs(b[0] - a[0]), HEIGHT / Math.abs(b[1] - a[1])));
-    setView({ k, x: WIDTH / 2 - k * (a[0] + b[0]) / 2, y: HEIGHT / 2 - k * (a[1] + b[1]) / 2 });
-  };
-  const zoomBy = (factor: number, cx = WIDTH / 2, cy = HEIGHT / 2) => setView((current) => {
-    const k = Math.max(1, Math.min(12, current.k * factor));
-    if (k === 1) return { k: 1, x: 0, y: 0 };
-    const ratio = k / current.k;
-    return { k, x: cx - (cx - current.x) * ratio, y: cy - (cy - current.y) * ratio };
-  });
-  // Fit everything that is placed, once data first arrives.
-  const fitted = useRef(false);
-  useEffect(() => {
-    if (fitted.current || !data) return;
-    const points = [...nodes.map((node) => node.geo), ...(data.checks || []).map((check) => check.geo)].filter(Boolean) as GeoPoint[];
-    if (!points.length) return;
-    fitted.current = true;
-    const lons = points.map((point) => point.lon);
-    const lats = points.map((point) => point.lat);
-    const pad = 8;
-    const west = Math.max(-180, Math.min(...lons) - pad), east = Math.min(180, Math.max(...lons) + pad);
-    const south = Math.max(-60, Math.min(...lats) - pad), north = Math.min(80, Math.max(...lats) + pad);
-    if (east - west > 200) return; // spread over the world: keep the world view
-    const a = projection([west, north])!;
-    const b = projection([east, south])!;
-    const k = Math.max(1, Math.min(6, 0.9 * Math.min(WIDTH / Math.abs(b[0] - a[0]), HEIGHT / Math.abs(b[1] - a[1]))));
-    setView({ k, x: WIDTH / 2 - k * (a[0] + b[0]) / 2, y: HEIGHT / 2 - k * (a[1] + b[1]) / 2 });
-  }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const svgPoint = (event: { clientX: number; clientY: number }) => {
-    const rect = svgRef.current!.getBoundingClientRect();
-    return [((event.clientX - rect.left) / rect.width) * WIDTH, ((event.clientY - rect.top) / rect.height) * HEIGHT] as const;
-  };
-  // The wheel scrolls the page; Ctrl / Cmd + wheel (and trackpad pinch,
-  // which browsers report as Ctrl + wheel) zooms the map.
-  useEffect(() => {
-    const svg = svgRef.current;
-    if (!svg) return;
-    const wheel = (event: WheelEvent) => {
-      if (!event.ctrlKey && !event.metaKey) return;
-      event.preventDefault();
-      const [x, y] = svgPoint(event);
-      zoomBy(event.deltaY < 0 ? 1.25 : 0.8, x, y);
-    };
-    svg.addEventListener("wheel", wheel, { passive: false });
-    return () => svg.removeEventListener("wheel", wheel);
-  }); // eslint-disable-line react-hooks/exhaustive-deps
-  const onPointerDown = (event: React.PointerEvent) => {
-    drag.current = { x: event.clientX, y: event.clientY, vx: view.x, vy: view.y, moved: false };
-  };
-  const onPointerMove = (event: React.PointerEvent) => {
-    const state = drag.current;
-    if (!state || view.k === 1) return;
-    const rect = svgRef.current!.getBoundingClientRect();
-    const dx = ((event.clientX - state.x) / rect.width) * WIDTH, dy = ((event.clientY - state.y) / rect.height) * HEIGHT;
-    if (Math.abs(dx) + Math.abs(dy) > 3) state.moved = true;
-    if (state.moved) setView((current) => ({ ...current, x: state.vx + dx, y: state.vy + dy }));
-  };
-  const onPointerUp = async (event: React.PointerEvent) => {
-    const state = drag.current;
-    drag.current = null;
-    if (state?.moved || !placing) return;
-    const [x, y] = svgPoint(event);
-    const lonLat = projection.invert?.([(x - view.x) / view.k, (y - view.y) / view.k]);
-    if (!lonLat || Number.isNaN(lonLat[0])) return;
+  const placeNode = async (lon: number, lat: number) => {
+    if (!placing) return;
     const nodeId = placing;
     setPlacing("");
     try {
-      await v8Api.call("PUT", `/api/v8/probe/map/locations/${encodeURIComponent(nodeId)}`, { lat: lonLat[1], lon: lonLat[0], place: tx("手动标注", "Pinned") });
+      await v8Api.call("PUT", `/api/v8/probe/map/locations/${encodeURIComponent(nodeId)}`, { lat, lon, place: tx("手动标注", "Pinned") });
       toast(tx("已标注节点位置", "Node placed"));
       await load(adhoc?.target || "");
     } catch (err) {
@@ -231,20 +135,6 @@ export function ProbeMap({ nodes: pickerNodes, tick, onRefresh }: { nodes: Probe
   const unplaced = nodes.filter((node) => !node.geo && node.kind !== "public");
   const unplacedTargets = targets.filter((target) => !target.geo);
   const totals = targets.reduce((sum, target) => { for (const link of target.links) sum[linkTone(link)] = (sum[linkTone(link)] || 0) + 1; return sum; }, {} as Record<string, number>);
-  const scale = screenRatio / view.k;
-  // Nodes in the same place (one city, one NAT) fan out instead of covering
-  // each other.
-  const nodeOffset = useMemo(() => {
-    const seen: Record<string, number> = {};
-    const offsets: Record<string, number> = {};
-    for (const node of nodes) {
-      if (!node.geo) continue;
-      const key = `${node.geo.lat.toFixed(2)},${node.geo.lon.toFixed(2)}`;
-      offsets[node.id] = seen[key] || 0;
-      seen[key] = (seen[key] || 0) + 1;
-    }
-    return offsets;
-  }, [nodes]);
   const selectedNode = selected?.type === "node" ? nodeById[selected.id] : undefined;
   const selectedTarget = selected?.type === "target" ? targets.find((target) => target.id === selected.id) : undefined;
   const nodeHealth = (nodeId: string) => {
@@ -253,6 +143,18 @@ export function ProbeMap({ nodes: pickerNodes, tick, onRefresh }: { nodes: Probe
     if (adhoc) for (const link of adhoc.links) if (link.node === nodeId && !link.skipped) link.ok ? ok++ : fail++;
     return { ok, fail };
   };
+  // What the globe draws.
+  const globeNodes: GlobeNode[] = nodes.filter((node) => node.geo).map((node) => {
+    const health = nodeHealth(node.id);
+    return { id: node.id, name: node.name, geo: node.geo!, color: health.fail ? GLOBE_TONE.fail : health.ok ? GLOBE_TONE.ok : NODE_COLOR, selected: selected?.type === "node" && selected.id === node.id, title: `${node.name}${node.geo?.place ? ` · ${node.geo.place}` : ""}` };
+  });
+  const globeTargets: GlobeTarget[] = targets.filter((target) => target.geo).map((target) => ({ id: target.id, name: target.name, geo: target.geo!, tone: targetTone(target), selected: selected?.type === "target" && selected.id === target.id, title: `${target.name} (${target.target})${target.geo?.place ? ` · ${target.geo.place}` : ""}` }));
+  const globeLinks: GlobeLink[] = targets.flatMap((target) => target.geo ? target.links.flatMap((link) => {
+    const node = nodeById[link.node];
+    if (!node?.geo) return [];
+    const active = !selected || (selected.type === "target" ? selected.id === target.id : selected.id === link.node);
+    return [{ id: `${target.id}-${link.node}`, from: node.geo, to: target.geo!, tone: linkTone(link), active, title: `${node.name} → ${target.name}: ${link.skipped ? tx("无法执行", "could not run") : link.ok ? `${tx("成功", "OK")} ${fmtMs(link.latencyMs)}` : `${tx("失败", "failed")} ${link.error || ""}`}` }];
+  }) : []);
 
   return (
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
@@ -260,12 +162,9 @@ export function ProbeMap({ nodes: pickerNodes, tick, onRefresh }: { nodes: Probe
         <CardHeader className="pb-3">
           <div className="flex flex-wrap items-center gap-2">
             <CardTitle className="mr-auto flex items-center gap-2"><MapPin className="h-4 w-4 text-primary" />{tx("全局拨测地图", "Global probe map")}</CardTitle>
-            <div className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5">
-              {REGIONS.map((region) => <PlainButton key={region.id} type="button" onClick={() => zoomTo(region.id)} className="h-7 rounded-md px-2.5 text-xs text-muted-foreground hover:bg-card hover:text-foreground">{tx(region.zh, region.en)}</PlainButton>)}
-            </div>
             <Button variant="outline" size="sm" onClick={() => { void load(adhoc?.target || ""); onRefresh(); }}><RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />{t("common.refresh")}</Button>
           </div>
-          <CardDescription>{tx("方块是拨测节点，圆点是拨测目标；连线表示该节点对该目标最近一次的结果：绿色成功、红色虚线失败、灰色无法执行。Ctrl / ⌘ + 滚轮或双指缩放，放大后可拖动平移。", "Squares are probe nodes, dots are targets; each line is a node's latest result for a target: green succeeded, dashed red failed, grey could not run. Ctrl / Cmd + scroll or pinch to zoom; drag to pan when zoomed.")}</CardDescription>
+          <CardDescription>{tx("方块是拨测节点，圆点是拨测目标；连线表示该节点对该目标最近一次的结果：绿色成功、红色虚线失败、灰色无法执行。拖动转动地球，Ctrl / ⌘ + 滚轮或双指缩放，点击标记飞到那里。", "Squares are probe nodes, dots are targets; each arc is a node's latest result for a target: green succeeded, dashed red failed, grey could not run. Drag to turn the globe, Ctrl / Cmd + scroll or pinch to zoom, click a marker to fly there.")}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -281,89 +180,19 @@ export function ProbeMap({ nodes: pickerNodes, tick, onRefresh }: { nodes: Probe
               );
             })}
           </div>
-          <div className={cn("relative overflow-hidden rounded-xl border bg-[hsl(var(--muted)/0.35)]", placing && "ring-2 ring-primary")}>
-            {error && <p className="absolute left-3 top-3 z-10 rounded bg-card px-2 py-1 text-xs text-destructive shadow">{error}</p>}
-            {placing && <p className="absolute left-1/2 top-3 z-10 -translate-x-1/2 rounded-full bg-primary px-3 py-1 text-xs text-primary-foreground shadow">{tx("在地图上点击 {name} 所在的位置", "Click where {name} is", { name: nodeById[placing]?.name || placing })} · <PlainButton type="button" className="underline" onClick={() => setPlacing("")}>{tx("取消", "Cancel")}</PlainButton></p>}
-            <svg
-              ref={svgRef}
-              viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-              className={cn("block h-auto w-full touch-none select-none", placing ? "cursor-crosshair" : view.k > 1 ? "cursor-grab" : "")}
-              onPointerDown={onPointerDown}
-              onPointerMove={onPointerMove}
-              onPointerUp={(event) => void onPointerUp(event)}
-              onPointerLeave={() => { drag.current = null; }}
-              role="img"
-              aria-label={tx("拨测地图", "Probe map")}
-            >
-              <style>{`@keyframes spdash{to{stroke-dashoffset:-24}}@keyframes sppulse{0%{opacity:.7;transform:scale(1)}100%{opacity:0;transform:scale(2.6)}}.sp-fail-line{animation:spdash 1.2s linear infinite}.sp-ok-line{animation:spdash 2.4s linear infinite}.sp-pulse{transform-box:fill-box;transform-origin:center;animation:sppulse 1.6s ease-out infinite}`}</style>
-              <g transform={`translate(${view.x},${view.y}) scale(${view.k})`}>
-                <path d={path({ type: "Sphere" }) || ""} fill="hsl(var(--card))" stroke="hsl(var(--border))" strokeWidth={scale} />
-                <path d={path(geoGraticule10()) || ""} fill="none" stroke="hsl(var(--border))" strokeWidth={0.5 * scale} strokeOpacity={0.6} />
-                {world && <path d={path(world) || ""} fill="hsl(var(--muted))" stroke="hsl(var(--border))" strokeWidth={0.6 * scale} />}
-                {/* Links: great-circle arcs from each node to each target. */}
-                {targets.map((target) => target.geo && target.links.map((link) => {
-                  const node = nodeById[link.node];
-                  if (!node?.geo) return null;
-                  const d = path({ type: "LineString", coordinates: [[node.geo.lon, node.geo.lat], [target.geo!.lon, target.geo!.lat]] });
-                  const tone = linkTone(link);
-                  const active = !selected || (selected.type === "target" ? selected.id === target.id : selected.id === link.node);
-                  return d ? (
-                    <path key={`${target.id}-${link.node}`} d={d} fill="none" stroke={TONE[tone]} strokeWidth={(active ? 1.8 : 1) * scale} strokeOpacity={active ? 0.9 : 0.25}
-                      strokeDasharray={tone === "fail" ? `${6 * scale} ${6 * scale}` : tone === "skip" ? `${2 * scale} ${4 * scale}` : `${10 * scale} ${2 * scale}`}
-                      className={tone === "fail" ? "sp-fail-line" : tone === "ok" ? "sp-ok-line" : undefined}>
-                      <title>{`${node.name} → ${target.name}: ${link.skipped ? tx("无法执行", "could not run") : link.ok ? `${tx("成功", "OK")} ${fmtMs(link.latencyMs)}` : `${tx("失败", "failed")} ${link.error || ""}`}`}</title>
-                    </path>
-                  ) : null;
-                }))}
-                {/* Targets. */}
-                {targets.map((target) => {
-                  const point = project(target.geo);
-                  if (!point) return null;
-                  const tone = targetTone(target);
-                  const isSelected = selected?.type === "target" && selected.id === target.id;
-                  return (
-                    <g key={target.id} transform={`translate(${point[0]},${point[1]}) scale(${scale})`} className="cursor-pointer" onPointerUp={(event) => { if (!placing && !drag.current?.moved) { event.stopPropagation(); setSelected({ type: "target", id: target.id }); } }}>
-                      {tone === "fail" && <circle r={7} fill={TONE.fail} className="sp-pulse" />}
-                      <circle r={isSelected ? 7.5 : 6} fill={TONE[tone]} stroke="hsl(var(--card))" strokeWidth={2} />
-                      {tone === "ok" && <path d="M-2.6 0.2 L-0.6 2.2 L2.8 -1.8" fill="none" stroke="white" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" />}
-                      {tone === "fail" && <path d="M-2.2 -2.2 L2.2 2.2 M2.2 -2.2 L-2.2 2.2" stroke="white" strokeWidth={1.6} strokeLinecap="round" />}
-                      {tone === "slow" && <path d="M0 -2.6 L0 0.6 M0 2.4 L0 2.5" stroke="white" strokeWidth={1.6} strokeLinecap="round" />}
-                      {(isSelected || view.k >= 2.5) && <text x={9} y={3.5} fontSize={10} fill="hsl(var(--foreground))" stroke="hsl(var(--card))" strokeWidth={3} paintOrder="stroke">{target.name}</text>}
-                      <title>{`${target.name} (${target.target})`}</title>
-                    </g>
-                  );
-                })}
-                {/* Nodes. */}
-                {nodes.map((node) => {
-                  const point = project(node.geo);
-                  if (!point) return null;
-                  const health = nodeHealth(node.id);
-                  const isSelected = selected?.type === "node" && selected.id === node.id;
-                  const color = health.fail ? TONE.fail : health.ok ? TONE.ok : "hsl(var(--primary))";
-                  const offset = nodeOffset[node.id] || 0;
-                  return (
-                    <g key={node.id} transform={`translate(${point[0]},${point[1]}) scale(${scale}) translate(${offset * 6},${offset * 16})`} className="cursor-pointer" onPointerUp={(event) => { if (!placing && !drag.current?.moved) { event.stopPropagation(); setSelected({ type: "node", id: node.id }); } }}>
-                      <rect x={-7} y={-7} width={14} height={14} rx={3} fill="hsl(var(--card))" stroke={color} strokeWidth={isSelected ? 3 : 2} />
-                      <rect x={-3.5} y={-3.5} width={7} height={7} rx={1.5} fill={color} />
-                      <text x={10} y={4} fontSize={10.5} fontWeight={600} fill="hsl(var(--foreground))" stroke="hsl(var(--card))" strokeWidth={3} paintOrder="stroke">{node.name}</text>
-                      <title>{`${node.name}${node.geo?.place ? ` · ${node.geo.place}` : ""}`}</title>
-                    </g>
-                  );
-                })}
-              </g>
-            </svg>
-            <div className="absolute bottom-3 right-3 flex flex-col gap-1">
-              <Button variant="outline" size="icon" className="h-7 w-7 bg-card" onClick={() => zoomBy(1.5)} aria-label={tx("放大", "Zoom in")}><Plus className="h-3.5 w-3.5" /></Button>
-              <Button variant="outline" size="icon" className="h-7 w-7 bg-card" onClick={() => zoomBy(1 / 1.5)} aria-label={tx("缩小", "Zoom out")}><Minus className="h-3.5 w-3.5" /></Button>
-              <Button variant="outline" size="icon" className="h-7 w-7 bg-card" onClick={() => setView({ k: 1, x: 0, y: 0 })} aria-label={tx("全图", "Whole map")}><Locate className="h-3.5 w-3.5" /></Button>
-            </div>
-            <div className="absolute bottom-3 left-3 flex flex-wrap items-center gap-3 rounded-lg bg-card/90 px-3 py-1.5 text-micro text-muted-foreground shadow-sm">
-              <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm border-2 border-primary" />{tx("节点", "Node")}</span>
-              <span className="inline-flex items-center gap-1"><CheckCircle2 className="h-3 w-3 text-success" />{tx("成功 {n}", "OK {n}", { n: totals.ok || 0 })}</span>
-              <span className="inline-flex items-center gap-1"><XCircle className="h-3 w-3 text-destructive" />{tx("失败 {n}", "Failed {n}", { n: totals.fail || 0 })}</span>
-              {Boolean(totals.skip) && <span>{tx("无法执行 {n}", "Could not run {n}", { n: totals.skip })}</span>}
-            </div>
-          </div>
+          <ProbeGlobe world={world} nodes={globeNodes} targets={globeTargets} links={globeLinks} placing={Boolean(placing)}
+            onSelect={(type, id) => setSelected({ type, id })} onPlace={(lon, lat) => void placeNode(lon, lat)}
+            overlay={<>
+              {error && <p className="absolute left-3 top-12 z-10 rounded bg-card px-2 py-1 text-xs text-destructive shadow">{error}</p>}
+              {placing && <p className="absolute left-1/2 top-12 z-10 -translate-x-1/2 rounded-full bg-primary px-3 py-1 text-xs text-primary-foreground shadow">{tx("在地球上点击 {name} 所在的位置", "Click where {name} is on the globe", { name: nodeById[placing]?.name || placing })} · <PlainButton type="button" className="underline" onClick={() => setPlacing("")}>{tx("取消", "Cancel")}</PlainButton></p>}
+              <div className="absolute bottom-3 left-3 z-10 flex flex-wrap items-center gap-3 rounded-lg bg-black/45 px-3 py-1.5 text-micro text-white/80 backdrop-blur">
+                <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm border-2" style={{ borderColor: NODE_COLOR }} />{tx("节点", "Node")}</span>
+                <span className="inline-flex items-center gap-1"><CheckCircle2 className="h-3 w-3" style={{ color: GLOBE_TONE.ok }} />{tx("成功 {n}", "OK {n}", { n: totals.ok || 0 })}</span>
+                <span className="inline-flex items-center gap-1"><XCircle className="h-3 w-3" style={{ color: GLOBE_TONE.fail }} />{tx("失败 {n}", "Failed {n}", { n: totals.fail || 0 })}</span>
+                {Boolean(totals.skip) && <span>{tx("无法执行 {n}", "Could not run {n}", { n: totals.skip })}</span>}
+              </div>
+            </>}
+          />
           {(unplaced.length > 0 || unplacedTargets.length > 0) && (
             <div className="space-y-1 rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
               {unplaced.length > 0 && <p className="flex flex-wrap items-center gap-1.5">{tx("未能自动定位的节点（内网或无公网地址）：", "Nodes without a known place (private network):")}{unplaced.map((node) => <Button key={node.id} variant="outline" size="sm" className="h-6 px-2 text-xs" onClick={() => setPlacing(node.id)}><Crosshair className="h-3 w-3" />{node.name}</Button>)}</p>}
