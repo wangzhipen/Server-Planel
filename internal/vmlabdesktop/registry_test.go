@@ -83,3 +83,43 @@ func TestRegistryRejectsBadReports(t *testing.T) {
 		t.Fatal("a report without a user was taken")
 	}
 }
+
+// Drill actions are for administrators; drill.delete reaches only a
+// machine the same drill made, and the made machine comes back.
+func TestDrillActions(t *testing.T) {
+	registry := NewRegistry()
+	computer := "0123456789abcdef"
+	machines := []Machine{{ID: "aaaaaaaaaaaa", Name: "web"}, {ID: "bbbbbbbbbbbb", Name: "drill-x1", Drill: "drill-x1"}}
+	if _, err := registry.Report("u1", computer, "PC", "2.1", machines, nil); err != nil {
+		t.Fatal(err)
+	}
+	registry.SetStatus("u1", computer, Status{LabReady: true, DrillAllowed: true})
+	if _, err := registry.QueueDrill("u1", false, computer, "", "drill.create", map[string]string{"drill": "drill-x2"}); err != ErrDenied {
+		t.Fatalf("member: %v", err)
+	}
+	if _, err := registry.QueueDrill("admin", true, computer, "aaaaaaaaaaaa", "drill.delete", map[string]string{"drill": "drill-x1"}); err != ErrNotFound {
+		t.Fatalf("deleting a machine no drill made: %v", err)
+	}
+	if _, err := registry.QueueDrill("admin", true, computer, "bbbbbbbbbbbb", "drill.delete", map[string]string{"drill": "drill-other"}); err != ErrNotFound {
+		t.Fatalf("deleting another drill's machine: %v", err)
+	}
+	if _, err := registry.QueueDrill("admin", true, computer, "", "start", map[string]string{"drill": "d"}); err != ErrInvalid {
+		t.Fatalf("power action as a drill action: %v", err)
+	}
+	action, err := registry.QueueDrill("admin", true, computer, "", "drill.create", map[string]string{"drill": "drill-x2", "family": "debian"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sent, _ := registry.Report("u1", computer, "PC", "2.1", machines, nil)
+	if len(sent) != 1 || sent[0].Params["family"] != "debian" {
+		t.Fatalf("sent: %+v", sent)
+	}
+	_, _ = registry.Report("u1", computer, "PC", "2.1", machines, []Result{{ID: action.ID, OK: true, MachineID: "cccccccccccc"}})
+	got, ok := registry.Lookup(computer, action.ID)
+	if !ok || got.State != "done" || got.Made != "cccccccccccc" {
+		t.Fatalf("result: %+v", got)
+	}
+	if info, ok := registry.Computer(computer); !ok || !info.LabReady || !info.DrillAllowed {
+		t.Fatalf("status: %+v", info)
+	}
+}

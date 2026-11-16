@@ -78,7 +78,7 @@ export function embeddedBilingual(text: string) {
   return text.replace(embeddedPair, (_, zh: string, en: string) => pickLanguage(zh, en));
 }
 
-export const TASK_SOURCES = ["software", "docker", "backup", "deployment", "security", "transfer", "files", "operations", "batch", "database", "vmlab", "k8s", "runbook", "blueprint"];
+export const TASK_SOURCES = ["software", "docker", "backup", "deployment", "security", "transfer", "files", "operations", "batch", "database", "vmlab", "k8s", "runbook", "blueprint", "drill"];
 
 export function taskSourceLabel(source: string) {
   const labels: Record<string, [string, string]> = {
@@ -96,6 +96,7 @@ export function taskSourceLabel(source: string) {
     runbook: ["预案", "Runbooks"],
     k8s: ["K8s 集群", "K8s clusters"],
     blueprint: ["一句话上线", "Launches"],
+    drill: ["还原验证", "Restore drills"],
     ai: ["AI 助手", "AI assistant"],
   };
   const label = labels[String(source || "").toLowerCase()];

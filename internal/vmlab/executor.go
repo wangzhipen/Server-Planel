@@ -110,6 +110,8 @@ const (
 	ExecutorReleaseDHCPReservation ExecutorOperation = "network.release-instance-address"
 	ExecutorSealSeed               ExecutorOperation = "instance.seed.seal"
 	ExecutorOpenConsole            ExecutorOperation = "instance.console.open"
+	// ExecutorSetEgress sets a restore-drill machine's outbound rule.
+	ExecutorSetEgress ExecutorOperation = "instance.egress"
 )
 
 // ProvisionSpec is deliberately closed: it carries approved identifiers and
@@ -139,6 +141,7 @@ type ExecutorRequest struct {
 	Instance   *ProvisionSpec    `json:"instance,omitempty"`
 	InstanceID string            `json:"instanceId,omitempty"`
 	ImageID    string            `json:"imageId,omitempty"`
+	Egress     *EgressSpec       `json:"egress,omitempty"`
 }
 
 type ExecutorHostFacts struct {
@@ -260,7 +263,15 @@ type ConsoleExecutor interface {
 }
 
 func (r ExecutorRequest) Validate() error {
+	if r.Egress != nil && r.Operation != ExecutorSetEgress {
+		return ErrInvalidInput
+	}
 	switch r.Operation {
+	case ExecutorSetEgress:
+		id, err := uuid.Parse(r.InstanceID)
+		if err != nil || id.String() != r.InstanceID || r.Network == nil || r.Network.Validate() != nil || r.Instance != nil || r.ImageID != "" || r.Egress == nil || r.Egress.Validate() != nil {
+			return ErrInvalidInput
+		}
 	case ExecutorProbe:
 		if r.Network != nil || r.Instance != nil || r.InstanceID != "" || r.ImageID != "" {
 			return ErrInvalidInput

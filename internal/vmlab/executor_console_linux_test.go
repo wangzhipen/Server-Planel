@@ -75,6 +75,9 @@ func (b *consoleStreamTestBackend) ReleaseDHCPReservation(context.Context, strin
 func (b *consoleStreamTestBackend) SealSeed(context.Context, string) error {
 	return errors.New("unexpected seed seal")
 }
+func (b *consoleStreamTestBackend) SetEgress(context.Context, string, NetworkSpec, EgressSpec) (ExecutorResponse, error) {
+	return ExecutorResponse{}, errors.New("unexpected egress change")
+}
 func (b *consoleStreamTestBackend) OpenConsole(context.Context, string) (io.ReadWriteCloser, error) {
 	b.calls.Add(1)
 	return b.stream, nil

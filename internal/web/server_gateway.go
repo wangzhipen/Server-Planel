@@ -213,6 +213,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	}
 	hostHandler := v8api.NewHostHandler(service, s.agentCapabilities)
 	hostHandler.SetTunnelObserver(s.services.AgentTunnel)
+	hostHandler.SetHidden(drillHosts.has)
 	hostHandler.SetPlatformSnapshotStore(software.NewPostgresPlatformSnapshotStore(s.services.Database))
 	v8api.RegisterHostRoutes(gateway.API(), hostHandler)
 	v8api.RegisterHostOperationRoutes(gateway.API(), v8api.NewHostOperationHandler(s.services.Operations))
@@ -430,6 +431,8 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterAssetChangeRoutes(gateway.API(), changeHandler)
 	v8api.RegisterBlueprintRoutes(gateway.API(), &v8api.BlueprintHandler{Runner: s.services.Blueprints, Hosts: s.services.Hosts, Audit: s.services.Audit})
 	s.startBlueprints()
+	v8api.RegisterBackupDrillRoutes(gateway.API(), &v8api.BackupDrillHandler{Service: s.services.BackupCenter, Runner: s.services.Drills})
+	s.startDrills()
 	registerAgentDiagnoseRoute(gateway.API(), s)
 	v8api.RegisterFileOpsRoutes(gateway.API(), &v8api.FileOpsHandler{Files: s.services.Files})
 	v8api.RegisterDockerOpsRoutes(gateway.API(), &v8api.DockerOpsHandler{Docker: s.services.DockerOps})

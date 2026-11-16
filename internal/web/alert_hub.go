@@ -59,6 +59,7 @@ func newAlertHub(services Services) *alerthub.Hub {
 	if services.Alerts != nil {
 		hub.HostDown = offlineHosts(services.Alerts)
 	}
+	hub.Ignore = drillHosts.has
 	if resolver := services.Hosts; resolver != nil {
 		hub.HostLabel = func(hostID string) (string, string) {
 			host, err := resolver.AuthorizeHost(alertHubUser, hostID)

@@ -219,3 +219,22 @@ func TestResolvedWithNoOpenAlertSendsNothing(t *testing.T) {
 		t.Fatalf("resolution of nothing was sent: %+v", done)
 	}
 }
+
+func TestIgnoredHostsRaiseNothing(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 11, 16, 10, 0, 0, 0, time.UTC)
+	hub, rec := newHub(&now)
+	hub.Ignore = func(id string) bool { return id == "drill-host" }
+	if decision := hub.Fire(ctx, Signal{Source: "monitor", Key: "offline:drill-host", HostID: "drill-host", HostDown: true, Level: "critical", Title: "Agent offline"}); decision.EventID != "" || decision.Sent != 0 {
+		t.Fatalf("a drill host's alert was recorded: %+v", decision)
+	}
+	if hub.Remind(ctx, Signal{Source: "monitor", Key: "offline:drill-host", HostID: "drill-host", Title: "Agent offline"}) != 0 || rec.count() != 0 || len(rec.analyzed) != 0 {
+		t.Fatal("a drill host's alert reached someone")
+	}
+	if events, _, _ := hub.List(ctx, Filter{}); len(events) != 0 {
+		t.Fatalf("events %+v", events)
+	}
+	if decision := hub.Fire(ctx, Signal{Source: "monitor", Key: "offline:web", HostID: "web", HostDown: true, Level: "critical", Title: "Agent offline"}); decision.Sent != 1 {
+		t.Fatalf("other hosts must still alert: %+v", decision)
+	}
+}

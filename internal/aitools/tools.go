@@ -200,6 +200,7 @@ func (d *Deps) Toolset() ai.LocalToolset {
 		tools = append(tools, d.projectTools(operator)...)
 		tools = append(tools, d.marketTools(operator)...)
 		tools = append(tools, d.blueprintTools(operator)...)
+		tools = append(tools, d.drillTools(admin)...)
 		tools = append(tools, d.portMapTools(admin)...)
 		tools = append(tools, d.opsTools(admin)...)
 		tools = append(tools, d.hostOpTools(operator)...)

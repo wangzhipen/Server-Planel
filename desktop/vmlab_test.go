@@ -1031,10 +1031,10 @@ func TestLabReport(t *testing.T) {
 	if strings.Contains(string(data), "$6$") {
 		t.Fatal("the report carries the password hash")
 	}
-	if result := lab.runPanelAction(labPanelAction{ID: "a", MachineID: "0123456789ab", Action: "delete"}); result.OK {
+	if result := lab.runPanelAction(nil, labPanelAction{ID: "a", MachineID: "0123456789ab", Action: "delete"}); result.OK {
 		t.Fatal("an action other than power was run")
 	}
-	if result := lab.runPanelAction(labPanelAction{ID: "b", MachineID: "0123456789ab", Action: "reboot"}); result.OK || !strings.Contains(result.Error, "not running") {
+	if result := lab.runPanelAction(nil, labPanelAction{ID: "b", MachineID: "0123456789ab", Action: "reboot"}); result.OK || !strings.Contains(result.Error, "not running") {
 		t.Fatalf("reboot of a stopped machine: %+v", result)
 	}
 
@@ -1060,11 +1060,11 @@ func TestLabReport(t *testing.T) {
 	}))
 	defer server.Close()
 	gateway := &Gateway{origin: server.URL, cookieName: "c", secret: "s"}
-	actions, err := reportTo(gateway, id, "PC", machines, nil)
+	actions, err := reportTo(gateway, id, "PC", machines, nil, labStatus{Ready: true})
 	if err != nil || len(actions) != 1 || actions[0].Action != "shutdown" || lastResults != "[]" {
 		t.Fatalf("first report: %v %+v %s", err, actions, lastResults)
 	}
-	if _, err := reportTo(gateway, id, "PC", machines, []labActionResult{{ID: "x1", OK: false, Error: "the machine is not running"}}); err != nil || !strings.Contains(lastResults, "x1") {
+	if _, err := reportTo(gateway, id, "PC", machines, []labActionResult{{ID: "x1", OK: false, Error: "the machine is not running"}}, labStatus{}); err != nil || !strings.Contains(lastResults, "x1") {
 		t.Fatalf("second report: %v %s", err, lastResults)
 	}
 }

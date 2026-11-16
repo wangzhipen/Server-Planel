@@ -1,6 +1,6 @@
 import { hostDisplayName } from "@/lib/host-name";
-import { useState } from "react";
-import { FlaskConical, History, Loader2, ShieldCheck } from "lucide-react";
+import { useEffect, useState } from "react";
+import { History, Loader2, ShieldCheck } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { localize, useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
@@ -12,14 +12,14 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
 import { formatDuration, formatTimestamp } from "@/lib/formatters";
+import { DrillNowButton, DrillReport, RealRestoreBadge, useStepText, type Drill } from "@/pages/backup/backup-drill";
 
 /* Recovery points: how old the newest good backup of every policy is
    against its schedule, the result of the last restore drill, and the
    hosts no policy covers. */
 
-export type DrillStep = { name: string; ok: boolean; detail?: string };
-export type Drill = { policyId: string; artifactId?: string; artifact?: string; at: string; durationMs: number; ok: boolean; trigger: string; steps: DrillStep[] };
-export type Protection = { policyId: string; name: string; source: { id?: string; hostId?: string; kind?: string; path?: string }; schedule: string; enabled: boolean; intervalSeconds: number; state: string; lastSuccessAt?: string; lastArtifactId?: string; ageSeconds: number; lastFailed: boolean; verification?: string; lastDrill?: Drill };
+export type { Drill, DrillStep } from "@/pages/backup/backup-drill";
+export type Protection = { policyId: string; name: string; source: { id?: string; hostId?: string; kind?: string; path?: string }; schedule: string; enabled: boolean; intervalSeconds: number; state: string; lastSuccessAt?: string; lastArtifactId?: string; ageSeconds: number; lastFailed: boolean; verification?: string; lastDrill?: Drill; lastRealRestore?: Drill };
 type HostOption = { id: string; name?: string; address?: string };
 
 const API = "/api/v8/backups";
@@ -46,6 +46,7 @@ function text(value?: string) {
 export function BackupProtectionCard({ hosts, refresh }: { hosts: HostOption[]; refresh?: number }) {
   const { t, tx } = useI18n();
   const { toast } = useToast();
+  const stepText = useStepText();
   const [tick, setTick] = useState(0);
   const [running, setRunning] = useState("");
   const [history, setHistory] = useState<Protection | null>(null);
@@ -70,6 +71,12 @@ export function BackupProtectionCard({ hosts, refresh }: { hosts: HostOption[]; 
       setRunning("");
     }
   };
+  // The duty feed links here with ?drills=<policy> to open its drills.
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get("drills");
+    const found = wanted ? items.find((item) => item.policyId === wanted) : undefined;
+    if (found) setHistory((current) => current || found);
+  }, [items]);
   if (!query.loading && !items.length && !missing.length) return null;
   const bad = items.filter((item) => item.state === "overdue" || item.state === "never" || (item.lastDrill && !item.lastDrill.ok)).length;
   return (
@@ -84,18 +91,18 @@ export function BackupProtectionCard({ hosts, refresh }: { hosts: HostOption[]; 
         {items.map((item) => (
           <div key={item.policyId} className="flex flex-col gap-2 rounded-lg border p-3 md:flex-row md:items-center md:justify-between">
             <div className="min-w-0 space-y-1">
-              <p className="flex flex-wrap items-center gap-2 text-sm font-medium">{item.name}<Badge variant={stateTone[item.state] || "secondary"}>{stateLabel[item.state] || item.state}</Badge>{item.lastFailed && item.state !== "never" && <Badge variant="warning">{tx("最近一次失败", "Last run failed")}</Badge>}</p>
+              <p className="flex flex-wrap items-center gap-2 text-sm font-medium">{item.name}<Badge variant={stateTone[item.state] || "secondary"}>{stateLabel[item.state] || item.state}</Badge>{item.lastFailed && item.state !== "never" && <Badge variant="warning">{tx("最近一次失败", "Last run failed")}</Badge>}<RealRestoreBadge drill={item.lastRealRestore} /></p>
               <p className="text-xs text-muted-foreground">
                 {hostName(item.source?.hostId)}
                 {" · "}{item.lastSuccessAt ? tx("恢复点 {age} 前（{at}）", "Recovery point {age} ago ({at})", { age: formatDuration(item.ageSeconds), at: formatTimestamp(item.lastSuccessAt) }) : tx("还没有成功的备份", "No successful backup yet")}
                 {item.intervalSeconds > 0 && <>{" · "}{tx("计划间隔 {n}", "Every {n}", { n: formatDuration(item.intervalSeconds) })}</>}
               </p>
               <p className="text-xs">
-                {item.lastDrill ? <span className={item.lastDrill.ok ? "text-success" : "text-destructive"}>{item.lastDrill.ok ? tx("上次演练通过", "Last drill passed") : tx("上次演练未通过", "Last drill failed")} · {formatTimestamp(item.lastDrill.at)}{!item.lastDrill.ok && (() => { const step = item.lastDrill.steps.find((entry) => !entry.ok); return step ? ` · ${text(step.name)}：${text(step.detail)}` : ""; })()}</span> : <span className="text-muted-foreground">{tx("还没有演练过", "Not drilled yet")}</span>}
+                {item.lastDrill ? <span className={item.lastDrill.ok ? "text-success" : "text-destructive"}>{item.lastDrill.ok ? tx("上次演练通过", "Last drill passed") : tx("上次演练未通过", "Last drill failed")} · {formatTimestamp(item.lastDrill.at)}{!item.lastDrill.ok && (() => { const step = item.lastDrill.steps.find((entry) => !entry.ok); return step ? ` · ${stepText(step)}${step.detail && !step.key ? `：${text(step.detail)}` : ""}` : ""; })()}</span> : <span className="text-muted-foreground">{tx("还没有演练过", "Not drilled yet")}</span>}
               </p>
             </div>
             <div className="flex shrink-0 gap-2">
-              <Button size="sm" variant="outline" disabled={Boolean(running)} onClick={() => void drill(item)}>{running === item.policyId ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <FlaskConical className="mr-1 h-4 w-4" />}{tx("立即演练", "Drill now")}</Button>
+              <DrillNowButton policyId={item.policyId} busy={running === item.policyId} onArchive={() => { if (!running) void drill(item); }} onStarted={() => { setTick((value) => value + 1); setHistory(item); }} />
               <Button size="sm" variant="ghost" onClick={() => setHistory(item)}><History className="mr-1 h-4 w-4" />{tx("记录", "History")}</Button>
             </div>
           </div>
@@ -109,25 +116,26 @@ export function BackupProtectionCard({ hosts, refresh }: { hosts: HostOption[]; 
 
 function DrillHistory({ item, onClose, refresh }: { item: Protection; onClose: () => void; refresh: number }) {
   const { t, tx } = useI18n();
-  const query = useV8Query((signal) => v8Api.call<{ drills: Drill[] }>("GET", `${API}/drills?policyId=${encodeURIComponent(item.policyId)}`, undefined, { signal }).then((response) => response.drills ?? []), [item.policyId, refresh], { passSignal: true, dedupKey: `backup-drills-${item.policyId}` });
+  const [again, setAgain] = useState(0);
+  const query = useV8Query((signal) => v8Api.call<{ drills: Drill[] }>("GET", `${API}/drills?policyId=${encodeURIComponent(item.policyId)}`, undefined, { signal }).then((response) => response.drills ?? []), [item.policyId, refresh, again], { passSignal: true, dedupKey: `backup-drills-${item.policyId}-${again}` });
+  // A drill into a virtual machine takes minutes: follow it while it runs.
+  const live = (query.data || []).some((drill) => drill.status === "running");
+  useEffect(() => {
+    if (!live) return;
+    const timer = window.setTimeout(() => setAgain((value) => value + 1), 5000);
+    return () => window.clearTimeout(timer);
+  }, [live, query.data]);
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
           <DialogTitle>{tx("恢复演练记录：{name}", "Restore drills: {name}", { name: item.name })}</DialogTitle>
-          <DialogDescription>{tx("保留最近 10 次。", "The last 10 are kept.")}</DialogDescription>
+          <DialogDescription>{t("backupDrill.keptYear")}</DialogDescription>
         </DialogHeader>
         <div className="max-h-[60vh] space-y-3 overflow-y-auto">
           {query.error && <p role="alert" className="text-sm text-destructive">{errorMessage(query.error, t)}</p>}
           {query.data && !query.data.length && <p className="py-6 text-center text-sm text-muted-foreground">{tx("还没有演练过", "Not drilled yet")}</p>}
-          {(query.data || []).map((drill) => (
-            <div key={drill.at} className="rounded-lg border p-3">
-              <p className="flex flex-wrap items-center gap-2 text-sm font-medium"><Badge variant={drill.ok ? "success" : "danger"}>{drill.ok ? tx("通过", "Passed") : tx("未通过", "Failed")}</Badge>{formatTimestamp(drill.at)}<span className="text-xs font-normal text-muted-foreground">{drill.trigger === "scheduled" ? tx("自动", "Scheduled") : tx("手动", "Manual")} · {formatDuration(drill.durationMs / 1000)}{drill.artifact ? ` · ${drill.artifact}` : ""}</span></p>
-              <ul className="mt-2 space-y-1 text-xs">
-                {drill.steps.map((step) => <li key={step.name} className={step.ok ? "text-muted-foreground" : "text-destructive"}>{step.ok ? "✓" : "✗"} {text(step.name)}{step.detail ? ` — ${text(step.detail)}` : ""}</li>)}
-              </ul>
-            </div>
-          ))}
+          {(query.data || []).map((drill) => <DrillReport key={drill.id || drill.at} drill={drill} onChanged={() => setAgain((value) => value + 1)} />)}
         </div>
       </DialogContent>
     </Dialog>

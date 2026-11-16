@@ -49,7 +49,10 @@ type Service struct {
 	ProbeHost          func(ctx context.Context, actor hosts.User, hostID string, deep bool) (HostFacts, error)
 	DatabaseConnection func(ctx context.Context, actor hosts.User, hostID, engine string) (credentialID string, port int, ok bool)
 	// Settings keeps restore drill reports (optional).
-	Settings        KV
+	Settings KV
+	// DrillStore keeps drill reports for a year (the backup_drills table);
+	// without it they stay in Settings, ten per policy.
+	DrillStore      DrillStore
 	Now             func() time.Time
 	mu              sync.Mutex
 	idempotencyMu   sync.Mutex
@@ -607,6 +610,7 @@ func (s *Service) createBackupSync(ctx context.Context, actor hosts.User, reques
 	}
 	artifact := Artifact{ID: id, Name: normalizeName(request.Source.Name), Source: request.Source, HostID: request.Source.HostID, PolicyID: request.PolicyID, StorageID: storage.ID, Path: destination, Format: format, Size: size, Checksum: checksum, CreatedAt: now, State: ArtifactSucceeded, Verification: VerificationNotVerified, ManifestVersion: manifestVersionValue, Metadata: metadata}
 	artifact.ExpiresAt = request.ExpiresAt
+	recordDrillManifest(ctx, &artifact)
 	if err = s.Repository.SaveArtifact(ctx, artifact); err != nil {
 		s.failCreatedBackup(ctx, actor, task, artifact, BackupJob{}, err)
 		return Artifact{}, task, err

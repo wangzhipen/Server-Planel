@@ -46,18 +46,29 @@ type Protection struct {
 	LastFailed      bool              `json:"lastFailed"`
 	Verification    VerificationState `json:"verification,omitempty"`
 	LastDrill       *Drill            `json:"lastDrill,omitempty"`
+	// LastRealRestore is the newest restore-to-VM drill that passed.
+	LastRealRestore *Drill `json:"lastRealRestore,omitempty"`
 }
 
-// DrillStep is one check of a drill.
+// DrillStep is one check of a drill. Key and Params name it for the pages
+// in either language; Name and Detail are the Chinese text.
 type DrillStep struct {
-	Name   string `json:"name"`
-	OK     bool   `json:"ok"`
-	Detail string `json:"detail,omitempty"`
+	Name   string            `json:"name"`
+	OK     bool              `json:"ok"`
+	Detail string            `json:"detail,omitempty"`
+	Key    string            `json:"key,omitempty"`
+	Params map[string]string `json:"params,omitempty"`
+	// Pending marks a step not reached yet (a running restore-to-VM drill).
+	Pending bool `json:"pending,omitempty"`
 }
 
-// Drill is one restore drill.
+// Drill is one restore drill: the archive check (mode archive) or a real
+// restore into a throwaway virtual machine (mode vm).
 type Drill struct {
+	ID         string      `json:"id,omitempty"`
 	PolicyID   string      `json:"policyId"`
+	Mode       string      `json:"mode,omitempty"`   // archive | vm
+	Status     string      `json:"status,omitempty"` // running | passed | failed | cancelled | skipped
 	ArtifactID string      `json:"artifactId,omitempty"`
 	Artifact   string      `json:"artifact,omitempty"`
 	At         time.Time   `json:"at"`
@@ -65,6 +76,36 @@ type Drill struct {
 	OK         bool        `json:"ok"`
 	Trigger    string      `json:"trigger"` // manual | scheduled
 	Steps      []DrillStep `json:"steps"`
+	// Restore-to-VM drills only.
+	Sandbox     string `json:"sandbox,omitempty"`     // where it ran, by name
+	SandboxKind string `json:"sandboxKind,omitempty"` // server | client
+	TaskID      string `json:"taskId,omitempty"`
+	UserID      string `json:"userId,omitempty"`
+	// RecoveryMs is the measured time to recover: from the start of the
+	// restore until the checks passed.
+	RecoveryMs int64 `json:"recoveryMs,omitempty"`
+	// Basic: the backup has no manifest, so only "starts, connects, is not
+	// empty" was checked.
+	Basic bool `json:"basic,omitempty"`
+	// Skip says why a scheduled drill did not run (Status skipped).
+	Skip       string `json:"skip,omitempty"`
+	SkipDetail string `json:"skipDetail,omitempty"`
+	// Cleanup is done or failed once the sandbox was cleared.
+	Cleanup       string `json:"cleanup,omitempty"`
+	CleanupDetail string `json:"cleanupDetail,omitempty"`
+	// Guest is the throwaway machine, kept until it is cleared so a panel
+	// restart can still remove it.
+	Guest *DrillGuest `json:"guest,omitempty"`
+}
+
+// DrillGuest is the machine a restore-to-VM drill made.
+type DrillGuest struct {
+	Sandbox string `json:"sandbox"`
+	Ref     string `json:"ref"`
+	HostID  string `json:"hostId,omitempty"`
+	Name    string `json:"name,omitempty"`
+	// Credential is the login key made for the machine (server sandboxes).
+	Credential string `json:"credential,omitempty"`
 }
 
 var drillMu sync.Mutex
@@ -159,9 +200,16 @@ func (s *Service) ProtectionForActor(ctx context.Context, actor hosts.User) ([]P
 	items := []Protection{}
 	for _, policy := range policies {
 		item := evaluate(policy, artifacts, now)
-		if list := drills[policy.ID]; len(list) > 0 {
-			last := list[len(list)-1]
-			item.LastDrill = &last
+		for index := len(drills[policy.ID]) - 1; index >= 0; index-- {
+			entry := drills[policy.ID][index]
+			if item.LastDrill == nil && entry.Status != DrillRunning && entry.Status != DrillSkipped && entry.Status != DrillCancelled {
+				value := entry
+				item.LastDrill = &value
+			}
+			if item.LastRealRestore == nil && entry.Mode == DrillModeVM && entry.Status == DrillPassed {
+				value := entry
+				item.LastRealRestore = &value
+			}
 		}
 		items = append(items, item)
 	}
@@ -175,8 +223,16 @@ func (s *Service) ProtectionForActor(ctx context.Context, actor hosts.User) ([]P
 	return items, nil
 }
 
+// loadDrills lists every policy's drills, oldest first.
 func (s *Service) loadDrills(ctx context.Context) (map[string][]Drill, error) {
 	drills := map[string][]Drill{}
+	if s.DrillStore != nil {
+		list, err := s.DrillStore.ListDrills(ctx, "", 5000)
+		for index := len(list) - 1; index >= 0; index-- {
+			drills[list[index].PolicyID] = append(drills[list[index].PolicyID], list[index])
+		}
+		return drills, err
+	}
 	if s.Settings == nil {
 		return drills, nil
 	}
@@ -189,6 +245,13 @@ func (s *Service) loadDrills(ctx context.Context) (map[string][]Drill, error) {
 }
 
 func (s *Service) saveDrill(ctx context.Context, drill Drill) error {
+	drill = normalizeDrill(drill)
+	if s.DrillStore != nil {
+		if err := s.DrillStore.SaveDrill(ctx, drill); err != nil {
+			return err
+		}
+		return s.DrillStore.PruneDrills(ctx, s.now().Add(-drillsRetention))
+	}
 	if s.Settings == nil {
 		return nil
 	}
@@ -198,7 +261,16 @@ func (s *Service) saveDrill(ctx context.Context, drill Drill) error {
 	if err != nil {
 		return err
 	}
-	list := append(drills[drill.PolicyID], drill)
+	list := drills[drill.PolicyID]
+	replaced := false
+	for index := range list {
+		if list[index].ID == drill.ID {
+			list[index], replaced = drill, true
+		}
+	}
+	if !replaced {
+		list = append(list, drill)
+	}
 	if len(list) > drillsKept {
 		list = list[len(list)-drillsKept:]
 	}
@@ -236,7 +308,7 @@ func (s *Service) RunDrill(ctx context.Context, actor hosts.User, policyID, trig
 		return Drill{}, err
 	}
 	started := s.now()
-	drill := Drill{PolicyID: policy.ID, At: started, Trigger: trigger, Steps: []DrillStep{}}
+	drill := normalizeDrill(Drill{PolicyID: policy.ID, Mode: DrillModeArchive, Status: DrillRunning, At: started, Trigger: trigger, Steps: []DrillStep{}, UserID: actor.ID})
 	step := func(name string, err error, detail string) bool {
 		entry := DrillStep{Name: name, OK: err == nil, Detail: detail}
 		if err != nil {
@@ -252,6 +324,10 @@ func (s *Service) RunDrill(ctx context.Context, actor hosts.User, policyID, trig
 		drill.OK = len(drill.Steps) > 0
 		for _, item := range drill.Steps {
 			drill.OK = drill.OK && item.OK
+		}
+		drill.Status = DrillFailed
+		if drill.OK {
+			drill.Status = DrillPassed
 		}
 		drill.DurationMs = s.now().Sub(started).Milliseconds()
 		return drill, s.saveDrill(context.WithoutCancel(ctx), drill)
@@ -345,7 +421,13 @@ func (s *Service) runDueDrills(ctx context.Context, notify func(ctx context.Cont
 		if !policy.Enabled || policy.Schedule == "manual" {
 			continue
 		}
-		if list := drills[policy.ID]; len(list) > 0 && now.Sub(list[len(list)-1].At) < drillInterval {
+		due := true
+		for _, entry := range drills[policy.ID] {
+			if entry.Mode == DrillModeArchive && now.Sub(entry.At) < drillInterval {
+				due = false
+			}
+		}
+		if !due {
 			continue
 		}
 		runCtx, cancel := context.WithTimeout(ctx, 2*time.Hour)

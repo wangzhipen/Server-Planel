@@ -58,6 +58,8 @@ type Machine struct {
 	MemUsedMB  int64   `json:"memUsedMb"`
 	MemTotalMB int64   `json:"memTotalMb"`
 	Group      string  `json:"group"`
+	// Drill: the restore drill that made the machine.
+	Drill string `json:"drill,omitempty"`
 }
 
 type Action struct {
@@ -68,12 +70,17 @@ type Action struct {
 	Error     string    `json:"error"`
 	At        time.Time `json:"at"`
 	By        string    `json:"-"`
+	// Params go with drill actions (drill.create, drill.delete).
+	Params map[string]string `json:"params,omitempty"`
+	// Made is the machine a drill.create made.
+	Made string `json:"made,omitempty"`
 }
 
 type Result struct {
 	ID    string `json:"id"`
 	OK    bool   `json:"ok"`
 	Error string `json:"error"`
+	MachineID string `json:"machineId,omitempty"`
 }
 
 type Computer struct {
@@ -85,6 +92,10 @@ type Computer struct {
 	Online   bool      `json:"online"`
 	Machines []Machine `json:"machines"`
 	Actions  []Action  `json:"actions"`
+	// What the client said about restore drills.
+	LabReady     bool `json:"labReady"`
+	OnBattery    bool `json:"onBattery"`
+	DrillAllowed bool `json:"drillAllowed"`
 }
 
 type Registry struct {
@@ -122,6 +133,7 @@ func (r *Registry) Report(owner, computerID, name, client string, machines []Mac
 			return nil, ErrInvalid
 		}
 		machine.Name, machine.Status, machine.Image, machine.LabIP = clean(machine.Name, 64), clean(machine.Status, 16), clean(machine.Image, 80), clean(machine.LabIP, 40)
+		machine.Drill = clean(machine.Drill, 40)
 		kept = append(kept, machine)
 	}
 	r.mu.Lock()
@@ -142,6 +154,7 @@ func (r *Registry) Report(owner, computerID, name, client string, machines []Mac
 			action := &computer.Actions[index]
 			if action.ID == result.ID && action.State == "sent" {
 				action.State, action.Error = "done", ""
+				action.Made = clean(result.MachineID, 12)
 				if !result.OK {
 					action.State, action.Error = "failed", clean(result.Error, 300)
 				}
@@ -233,4 +246,93 @@ func (r *Registry) Queue(user string, admin bool, computerID, machineID, name st
 	action := Action{ID: hex.EncodeToString(id), MachineID: machineID, Action: name, State: "queued", At: now, By: user}
 	computer.Actions = append(computer.Actions, action)
 	return action, nil
+}
+
+// Status is what a client reports about its lab besides its machines.
+type Status struct {
+	LabReady     bool
+	OnBattery    bool
+	DrillAllowed bool
+}
+
+// SetStatus records a client's lab status after its report.
+func (r *Registry) SetStatus(owner, computerID string, status Status) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if computer := r.computers[computerID]; computer != nil && computer.Owner == owner {
+		computer.LabReady, computer.OnBattery, computer.DrillAllowed = status.LabReady, status.OnBattery, status.DrillAllowed
+	}
+}
+
+var drillActions = map[string]bool{"drill.create": true, "drill.delete": true}
+
+// QueueDrill asks a computer's client to make (drill.create) or remove
+// (drill.delete, only a machine a drill made) a restore drill's machine.
+// Only administrators run drills.
+func (r *Registry) QueueDrill(user string, admin bool, computerID, machineID, name string, params map[string]string) (Action, error) {
+	if !admin {
+		return Action{}, ErrDenied
+	}
+	if !drillActions[name] || params["drill"] == "" || len(params) > 8 {
+		return Action{}, ErrInvalid
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := r.now()
+	r.prune(now)
+	computer := r.computers[computerID]
+	if computer == nil {
+		return Action{}, ErrNotFound
+	}
+	if now.Sub(computer.SeenAt) >= OnlineFor {
+		return Action{}, ErrOffline
+	}
+	if name == "drill.create" {
+		machineID = ""
+	} else {
+		found := false
+		for _, machine := range computer.Machines {
+			found = found || (machine.ID == machineID && machine.Drill != "" && machine.Drill == params["drill"])
+		}
+		if !found {
+			return Action{}, ErrNotFound
+		}
+	}
+	if len(computer.Actions) >= maxActions {
+		return Action{}, ErrInvalid
+	}
+	copied := map[string]string{}
+	for key, value := range params {
+		copied[clean(key, 32)] = clean(value, 80)
+	}
+	id := make([]byte, 8)
+	_, _ = rand.Read(id)
+	action := Action{ID: hex.EncodeToString(id), MachineID: machineID, Action: name, State: "queued", At: now, By: user, Params: copied}
+	computer.Actions = append(computer.Actions, action)
+	return action, nil
+}
+
+// Lookup is one action of a computer, as it stands now.
+func (r *Registry) Lookup(computerID, actionID string) (Action, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.prune(r.now())
+	if computer := r.computers[computerID]; computer != nil {
+		for _, action := range computer.Actions {
+			if action.ID == actionID {
+				return action, true
+			}
+		}
+	}
+	return Action{}, false
+}
+
+// Computer is one computer as an administrator sees it.
+func (r *Registry) Computer(computerID string) (Computer, bool) {
+	for _, computer := range r.List("", true) {
+		if computer.ID == computerID {
+			return computer, true
+		}
+	}
+	return Computer{}, false
 }

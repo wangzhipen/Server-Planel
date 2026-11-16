@@ -44,6 +44,9 @@ func (h *VMLabDesktopHandler) Report(c *gin.Context) {
 		Client   string                 `json:"client"`
 		Machines []vmlabdesktop.Machine `json:"machines"`
 		Results  []vmlabdesktop.Result  `json:"results"`
+		LabReady     bool `json:"labReady"`
+		OnBattery    bool `json:"onBattery"`
+		DrillAllowed bool `json:"drillAllowed"`
 	}
 	if err := json.NewDecoder(io.LimitReader(c.Request.Body, 1<<20)).Decode(&body); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid desktop lab report"})
@@ -54,6 +57,7 @@ func (h *VMLabDesktopHandler) Report(c *gin.Context) {
 		writeVMLabDesktopError(c, err)
 		return
 	}
+	h.registry.SetStatus(actor.ID, c.Param("computerId"), vmlabdesktop.Status{LabReady: body.LabReady, OnBattery: body.OnBattery, DrillAllowed: body.DrillAllowed})
 	if actions == nil {
 		actions = []vmlabdesktop.Action{}
 	}

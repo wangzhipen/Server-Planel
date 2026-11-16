@@ -284,6 +284,8 @@ func (a *App) run(background bool, args []string) {
 		})
 		return nil
 	}
+	labConsent = a.consentWait
+	labGranted = a.granted
 	go theLab().watch()
 	go theLab().reportLoop(func() []*Gateway {
 		found := make(chan []*Gateway, 1)

@@ -242,6 +242,11 @@ func newDuty(services *Services) *duty.Service {
 			return blueprintItems(ctx, runner, hostName, now)
 		})
 	}
+	if center := services.BackupCenter; center != nil && services.Drills != nil {
+		add("drills", func(ctx context.Context, now time.Time) ([]duty.Item, error) {
+			return drillItems(ctx, center, now)
+		})
+	}
 	if store := services.Inventory; store != nil {
 		add("changes", func(ctx context.Context, now time.Time) ([]duty.Item, error) {
 			changes := store.ChangeLog()

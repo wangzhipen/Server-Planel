@@ -40,6 +40,7 @@ const (
 	SourceRunbook    Source = "runbook"
 	SourceFiles      Source = "files"
 	SourceBlueprint  Source = "blueprint"
+	SourceDrill      Source = "drill"
 )
 
 type Task struct {

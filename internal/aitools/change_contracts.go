@@ -55,6 +55,8 @@ func (d *Deps) changeContracts() map[string]changeContract {
 			noUndo: "安装不能一键撤销；需要时在主机的软件页卸载"},
 		"blueprint_run": {verify: fieldVerified("runId", "蓝图在后台运行，进度在任务中心"),
 			noUndo: "运行结束后可在任务里撤销本次创建的对象（站点、数据库、用户、备份策略、拨测）；已安装的软件不卸载"},
+		"backup_drill_run": {verify: fieldVerified("drillId", "演练在后台进行，报告见备份中心和任务中心"),
+			noUndo: "演练只在临时虚拟机里还原，结束后自动删除虚拟机；不改动原备份和任何现有主机"},
 		"backup_run_policy": {verify: fieldVerified("artifactId", "备份在后台进行，结果见备份中心"),
 			noUndo: "新建的备份不改动现有数据，无需撤销"},
 		"security_scan": {verify: fieldVerified("jobId", "扫描在后台进行，结果用 security_report 读取"),

@@ -53,6 +53,7 @@
 | files 本机文件 | 网关 `/__local/files`、`/__local/file`（已有授权文件夹时）；`saveFile` 保存到授权文件夹 | 每个面板首次使用时确认，记住，可撤销 |
 | launch 启动程序 | `mstsc`（远程桌面）、`editLocal`（本机编辑器） | 每个面板首次使用时确认，记住，可撤销 |
 | lab 虚拟机实验室 | 网关 `/__local/vmlab/*` | 每个面板首次使用时确认，记住，可撤销 |
+| drill 备份还原演练 | 面板随实验室上报的回复下发的 `drill.create`、`drill.delete` 动作（`labActionTiers` 里为 sensitive） | 每个面板首次使用时确认，记住，可撤销；`drill.delete` 只能删除带演练标记（创建时记下的演练 ID 一致）的虚拟机；电脑在用电池时拒绝创建；演练虚拟机不接实验室内网 |
 | forward 端口转发 | `forwardSave`、`forwardToggle`（打开时） | **每次**确认，显示 本机端口 → 主机:端口 |
 | address 面板地址 | `addressAdd` | **每次**确认，显示 面板 → 新地址 |
 | proxy 代理 | `set proxy`（值有变化时） | **每次**确认，显示新代理 |
@@ -83,7 +84,7 @@
 
 | 级别 | 消息 |
 |---|---|
-| window | `adopt` `aiDecided` `aiNotice` `aiNoticeGone` `alerts` `cancelConnect` `checkUpdate` `close` `closeAck` `closeCancel` `closeChoice` `closeOK` `drag` `forwardDelete` `fullscreen` `grantRevoke` `hotkeyRecording` `lang` `localEditSaved` `localEditStop` `localRootRemove` `lockNow` `lockSignOut` `max` `min` `mute` `newWindow` `notify` `openMini` `openPanel` `overview` `paletteClosed` `panelPage` `pin` `quickContinue` `quit` `ready` `recent` `resize` `saveCancel` `saveCopy` `showConnect` `switchPanel` `sysmenu` `testHello` `theme` `title` `trayStatus` `trayWaiting` `unlock` `uploadProgress` `window` `windowCommit` `windowPrepare` |
+| window | `adopt` `aiDecided` `aiNotice` `aiNoticeGone` `alerts` `cancelConnect` `checkUpdate` `close` `closeAck` `closeCancel` `closeChoice` `closeOK` `drag` `forwardDelete` `fullscreen` `grantRevoke` `hotkeyRecording` `lang` `localEditSaved` `localEditStop` `localRootRemove` `lockNow` `lockSignOut` `max` `min` `mute` `newWindow` `notify` `openMini` `openPanel` `overview` `paletteClosed` `panelPage` `pin` `quickContinue` `quit` `ready` `recent` `resize` `saveCancel` `saveCopy` `showConnect` `switchPanel` `sysmenu` `testHello` `theme` `title` `trayDuty` `trayStatus` `trayWaiting` `unlock` `uploadProgress` `window` `windowCommit` `windowPrepare` |
 | bounded | `addressRemove` `addressUse` `applyUpdate` `certLook` `certTrust` `connect` `downloadUpdate` `exportDiagnostics` `external` `localRootAdd` `openLogs` `panelEdit` `removePanel` `revealDiagnostics` `rollbackUpdate` `saveFile` `saveReveal` `set` |
 | sensitive | `addressAdd` `clientTool` `editLocal` `forwardSave` `forwardToggle` `mstsc` |
 | card | `cardAck` `cardApprove` `cardMute` `cardOpen` `cardReject` `cardSize` `cardSnooze` `ready` |
@@ -112,7 +113,7 @@
 
 ## 4. 剩余风险（接受）
 
-- **已授权后的滥用**：面板一旦获得 shell、files、launch 或 lab 的记忆授权，之后注入的脚本也能用。缓解办法：
+- **已授权后的滥用**：面板一旦获得 shell、files、launch 或 lab 或 drill 的记忆授权，之后注入的脚本也能用。缓解办法：
   - 授权按面板分开，随时可撤销；
   - 只给自己信任的面板授权；
   - 本机终端、虚拟机实验室的操作都写本机日志。

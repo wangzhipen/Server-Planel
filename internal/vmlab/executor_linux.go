@@ -33,6 +33,7 @@ type ExecutorBackend interface {
 	ReleaseDHCPReservation(context.Context, string, NetworkSpec) (ExecutorResponse, error)
 	SealSeed(context.Context, string) error
 	OpenConsole(context.Context, string) (io.ReadWriteCloser, error)
+	SetEgress(context.Context, string, NetworkSpec, EgressSpec) (ExecutorResponse, error)
 }
 
 func ListenExecutor(ctx context.Context, socket string, panelUID uint32, backend ExecutorBackend) error {
@@ -255,6 +256,8 @@ func (h executorHandler) dispatch(ctx context.Context, input ExecutorRequest) (E
 		return h.backend.ReleaseDHCPReservation(ctx, input.InstanceID, *input.Network)
 	case ExecutorSealSeed:
 		return ExecutorResponse{State: "sealed"}, h.backend.SealSeed(ctx, input.InstanceID)
+	case ExecutorSetEgress:
+		return h.backend.SetEgress(ctx, input.InstanceID, *input.Network, *input.Egress)
 	default:
 		return ExecutorResponse{}, ErrInvalidInput
 	}

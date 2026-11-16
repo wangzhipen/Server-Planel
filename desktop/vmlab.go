@@ -112,6 +112,9 @@ type labVM struct {
 	// DeletedAt: in the recycle bin since then.
 	DeletedAt time.Time `json:"deletedAt,omitempty"`
 	// Building: a temporary copy a template is being made from; not listed.
+	// Drill: made by a panel for a restore drill (the drill's id); only
+	// these may be deleted by a panel's drill.delete.
+	Drill     string    `json:"drill,omitempty"`
 	Building  bool      `json:"building,omitempty"`
 	SSHPort   int       `json:"sshPort,omitempty"`
 	Accel     string    `json:"accel,omitempty"`
@@ -541,6 +544,8 @@ type labCreateRequest struct {
 	Script string `json:"script,omitempty"`
 	// labIP is an address a scenario chose for the machine.
 	labIP string
+	// drill marks a machine a panel made for a restore drill.
+	drill string
 }
 
 // labScriptLimit is the largest first-boot script, in bytes.
@@ -640,6 +645,7 @@ func (l *Lab) create(request labCreateRequest, panel Panel) (*labJob, labVM, err
 		Username: request.Username, Password: request.Password != "", PasswordHash: hashIfSet(request.Password), Agent: request.AgentCommand != "", PanelID: panel.ID, PanelName: panel.Name,
 		MAC: fmt.Sprintf("52:54:00:%02x:%02x:%02x", mac[0], mac[1], mac[2]), Autostart: request.Autostart, CreatedAt: time.Now(), Group: strings.TrimSpace(request.Group),
 		Template: request.Template, Script: strings.TrimSpace(strings.ReplaceAll(request.Script, "\r\n", "\n")),
+		Drill: request.drill,
 	}
 	base := l.imagePath(image)
 	if vm.Template != "" {

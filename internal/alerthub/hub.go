@@ -36,6 +36,9 @@ type Hub struct {
 	Analyze func(Signal)
 	// HostDown reports whether a host is currently unreachable.
 	HostDown func(hostID string) bool
+	// Ignore drops every alert of a host that must never raise one (a
+	// restore drill's throwaway machine).
+	Ignore func(hostID string) bool
 	// HostLabel names a host and its address for incident titles.
 	HostLabel func(hostID string) (name, address string)
 	// GroupHold is how long a new alert of a Group waits for others of its
@@ -139,6 +142,9 @@ func (h *Hub) Fire(ctx context.Context, signal Signal) Decision {
 	rawLevel := strings.ToLower(signal.Level)
 	if rawLevel == "recovery" || rawLevel == "resolved" {
 		signal.Resolved = true
+	}
+	if signal.HostID != "" && h.Ignore != nil && h.Ignore(signal.HostID) {
+		return Decision{}
 	}
 	signal.Level = normalizeLevel(signal.Level)
 	now := h.now()
@@ -254,7 +260,7 @@ func (h *Hub) Fire(ctx context.Context, signal Signal) Decision {
 // Remind re-sends a firing alert (the host rules' reminder schedule) unless
 // it is silenced, acknowledged or its host is offline.
 func (h *Hub) Remind(ctx context.Context, signal Signal) int {
-	if h == nil {
+	if h == nil || signal.HostID != "" && h.Ignore != nil && h.Ignore(signal.HostID) {
 		return 0
 	}
 	signal.Level = normalizeLevel(signal.Level)

@@ -189,6 +189,37 @@ routes:
     path: /api/v8/backups/drills
     response: V8BackupDrillList
     permission: authenticated
+  - name: backups.policy.drills.run
+    method: POST
+    path: /api/v8/backups/policies/{policyId}/drills
+    request: V8BackupDrillRunInput
+    response: V8BackupDrillResult
+    permission: admin
+  - name: backups.policy.drills
+    method: GET
+    path: /api/v8/backups/policies/{policyId}/drills
+    response: V8BackupDrillList
+    permission: admin
+  - name: backups.drill.detail
+    method: GET
+    path: /api/v8/backups/drills/{drillId}
+    response: V8BackupDrillResult
+    permission: admin
+  - name: backups.drill.cancel
+    method: POST
+    path: /api/v8/backups/drills/{drillId}/cancel
+    response: V8BackupDrillResult
+    permission: admin
+  - name: backups.drill.cleanup
+    method: POST
+    path: /api/v8/backups/drills/{drillId}/cleanup
+    response: V8BackupDrillResult
+    permission: admin
+  - name: backups.drill.sandboxes
+    method: GET
+    path: /api/v8/backups/drill-sandboxes
+    response: V8BackupDrillSandboxes
+    permission: admin
   - name: backups.coverage
     method: GET
     path: /api/v8/backups/coverage
@@ -252,6 +283,14 @@ schema:
     fields:
       success: boolean
       drills: object[]
+  V8BackupDrillRunInput:
+    fields:
+      mode: string
+  V8BackupDrillSandboxes:
+    fields:
+      success: boolean
+      sandboxes: object[]
+      running: string
   V8BackupOffsiteFetchInput:
     fields:
       passphrase: string?

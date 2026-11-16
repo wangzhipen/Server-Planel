@@ -34,7 +34,7 @@ var bridgeTiers = map[string]string{
 	"max": tierWindow, "close": tierWindow, "sysmenu": tierWindow, "fullscreen": tierWindow, "quit": tierWindow,
 	"closeChoice": tierWindow, "closeAck": tierWindow, "closeOK": tierWindow, "closeCancel": tierWindow,
 	"theme": tierWindow, "lang": tierWindow, "notify": tierWindow, "aiNotice": tierWindow, "aiDecided": tierWindow, "aiNoticeGone": tierWindow, "alerts": tierWindow,
-	"uploadProgress": tierWindow, "trayStatus": tierWindow, "trayWaiting": tierWindow, "quickContinue": tierWindow, "panelPage": tierWindow, "window": tierWindow,
+	"uploadProgress": tierWindow, "trayStatus": tierWindow, "trayDuty": tierWindow, "trayWaiting": tierWindow, "quickContinue": tierWindow, "panelPage": tierWindow, "window": tierWindow,
 	"windowPrepare": tierWindow, "windowCommit": tierWindow, "pin": tierWindow, "paletteClosed": tierWindow,
 	"hotkeyRecording": tierWindow, "adopt": tierWindow, "newWindow": tierWindow, "showConnect": tierWindow,
 	"cancelConnect": tierWindow, "openPanel": tierWindow, "switchPanel": tierWindow, "recent": tierWindow,
@@ -74,6 +74,7 @@ var capabilities = map[string]Capability{
 	"diagnostics": {ID: "diagnostics", Zh: "把这台电脑上客户端的诊断信息（已去掉地址、账号和密钥的日志和连接检查）上传到这个面板", En: "upload the client's diagnostics from this computer (logs and connection checks, without addresses, accounts or secrets) to this panel"},
 	"import":      {ID: "import", Zh: "读取这台电脑上 SSH 配置、PuTTY 或 Xshell 会话里的主机名和端口（不读用户名、密钥和口令）", En: "read host names and ports from this computer's SSH config, PuTTY or Xshell sessions (no user names, keys or passwords)"},
 	"agent":       {ID: "agent", Zh: "让面板的 AI 在这台电脑上做一件事（不能运行任意命令）", En: "let the panel's AI do one thing on this computer (it cannot run arbitrary commands)"},
+	"drill":       {ID: "drill", Remembered: true, Zh: "在这台电脑上创建和删除用于验证备份的临时虚拟机（只能删除演练创建的虚拟机）", En: "create and delete throwaway virtual machines on this computer to check backups (only machines a drill made can be deleted)"},
 }
 
 // askConsent shows the native question; tests replace it.

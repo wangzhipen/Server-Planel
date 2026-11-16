@@ -713,6 +713,9 @@ CREATE INDEX IF NOT EXISTS change_ignore_rules_host ON change_ignore_rules(host_
 CREATE TABLE IF NOT EXISTS blueprint_runs (id TEXT PRIMARY KEY, blueprint TEXT NOT NULL, host_id TEXT NOT NULL, user_id TEXT NOT NULL, status TEXT NOT NULL, pending INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS blueprint_runs_host ON blueprint_runs(host_id, created_at);
 CREATE INDEX IF NOT EXISTS blueprint_runs_status ON blueprint_runs(status);
+CREATE TABLE IF NOT EXISTS backup_drills (id TEXT PRIMARY KEY, policy_id TEXT NOT NULL, mode TEXT NOT NULL, status TEXT NOT NULL, at TEXT NOT NULL, data TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS backup_drills_policy ON backup_drills(policy_id, at);
+CREATE INDEX IF NOT EXISTS backup_drills_status ON backup_drills(status);
 
 INSERT INTO schema_version(version, applied_at) VALUES (28, now())
 ON CONFLICT(version) DO UPDATE SET applied_at = EXCLUDED.applied_at;

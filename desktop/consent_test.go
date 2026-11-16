@@ -270,3 +270,30 @@ func TestThreatModelListsTheCodeTiers(t *testing.T) {
 		}
 	}
 }
+
+// Every action a panel can send with a lab report answer has a tier, and
+// the restore-drill ones are sensitive.
+func TestEveryLabActionHasATier(t *testing.T) {
+	raw, err := os.ReadFile("vmlab_report.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := strings.ReplaceAll(string(raw), "\r\n", "\n")
+	start := strings.Index(source, "func (l *Lab) runPanelAction(")
+	body := source[start : start+strings.Index(source[start:], "\n}\n")]
+	for _, match := range regexp.MustCompile(`case ((?:"[a-z.]+"(?:, )?)+):`).FindAllStringSubmatch(body, -1) {
+		for _, name := range regexp.MustCompile(`"([a-z.]+)"`).FindAllStringSubmatch(match[1], -1) {
+			if labActionTiers[name[1]] == "" {
+				t.Errorf("lab action %q has no tier", name[1])
+			}
+		}
+	}
+	for _, name := range []string{"drill.create", "drill.delete"} {
+		if labActionTiers[name] != tierSensitive {
+			t.Errorf("%s must be sensitive", name)
+		}
+	}
+	if !capabilities["drill"].Remembered {
+		t.Error("the drill capability must be asked once and remembered")
+	}
+}

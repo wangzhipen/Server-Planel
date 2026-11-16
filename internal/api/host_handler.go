@@ -30,6 +30,8 @@ type HostHandler struct {
 	agentService *agentservice.Service
 	platforms    *softwareservice.PlatformSnapshotCache
 	store        softwareservice.PlatformSnapshotStore
+	// hidden hosts (restore drill machines) leave the list unless ?all=1.
+	hidden func(hostID string) bool
 }
 
 func NewHostHandler(service *hostservice.HostService, capabilities ...*agentservice.Service) *HostHandler {
@@ -39,6 +41,9 @@ func NewHostHandler(service *hostservice.HostService, capabilities ...*agentserv
 	}
 	return handler
 }
+
+// SetHidden hides hosts from the default list (restore drill machines).
+func (h *HostHandler) SetHidden(hidden func(hostID string) bool) { h.hidden = hidden }
 
 func (h *HostHandler) SetTunnelObserver(observer HostTunnelObserver) { h.tunnel = observer }
 
@@ -124,6 +129,15 @@ func (h *HostHandler) List(c *gin.Context) {
 	if err != nil {
 		writeServiceError(c, err)
 		return
+	}
+	if h.hidden != nil && c.Query("all") != "1" {
+		kept := items[:0]
+		for _, item := range items {
+			if !h.hidden(item.ID) {
+				kept = append(kept, item)
+			}
+		}
+		items = kept
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "hosts": mapHosts(items)})
 }

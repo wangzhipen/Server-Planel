@@ -12,6 +12,7 @@ import (
 	"errors"
 	"github.com/dapenginfo/server-panel-v4/internal/autopilot"
 	"github.com/dapenginfo/server-panel-v4/internal/remedy"
+	"github.com/dapenginfo/server-panel-v4/internal/restoredrill"
 	"io"
 	"io/fs"
 	"log"
@@ -201,6 +202,8 @@ type Services struct {
 	Duty *duty.Service
 	// Blueprints runs the launch recipes (design B).
 	Blueprints *blueprint.Runner
+	// Drills restores backups into throwaway machines (design V).
+	Drills *restoredrill.Runner
 	// ChangeRules are the "stop asking about these" rules for outside changes.
 	ChangeRules changetrack.RuleStore
 	// Insight: disk forecasts and anomalies against each host's normal.
@@ -1097,6 +1100,7 @@ func NewServer(services Services) *Server {
 	}
 	wireChangeTracking(&services)
 	wireBlueprints(&services)
+	wireDrills(&services)
 	if services.Duty == nil {
 		services.Duty = newDuty(&services)
 		if services.Database != nil {

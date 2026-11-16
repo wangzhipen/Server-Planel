@@ -664,6 +664,9 @@ func (b *LibvirtBackend) Retain(ctx context.Context, id string, network NetworkS
 	if err := b.requireDomainAbsent(ctx, id); err != nil {
 		return ExecutorResponse{}, err
 	}
+	if err := b.clearEgressFor(ctx, network, id); err != nil {
+		return ExecutorResponse{}, err
+	}
 	if err := b.removeDHCPReservation(ctx, network, id); err != nil {
 		return ExecutorResponse{}, err
 	}
@@ -684,6 +687,9 @@ func (b *LibvirtBackend) ReleaseDHCPReservation(ctx context.Context, id string, 
 		return ExecutorResponse{}, err
 	}
 	if err := b.requireDomainAbsent(ctx, id); err != nil {
+		return ExecutorResponse{}, err
+	}
+	if err := b.clearEgressFor(ctx, network, id); err != nil {
 		return ExecutorResponse{}, err
 	}
 	if err := b.removeDHCPReservation(ctx, network, id); err != nil {
