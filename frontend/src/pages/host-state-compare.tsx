@@ -4,9 +4,10 @@ import { useState } from "react";
 import { v8Api } from "@/api/v8";
 import { useI18n } from "@/i18n";
 import "@/i18n/pages/changes";
+import { stateSubject } from "@/pages/change-text";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { errorMessage } from "@/errors";
-import { formatTimestamp } from "@/lib/formatters";
+import { formatBytes, formatTimestamp } from "@/lib/formatters";
 import { useToast } from "@/components/ui/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -18,12 +19,20 @@ type Difference = { category: string; key: string; kind: "added" | "removed" | "
 type StateDiff = { from: string; to: string; differences: Difference[]; historyFrom?: string; fingerprint: boolean };
 type IgnoreRule = { id: string; category: string; pattern?: string; createdAt: string };
 
+export { stateSubject };
+
 export const STATE_CATEGORIES = ["config", "listen", "unit", "firewall", "container", "account", "cron"] as const;
 
-/** Readable value of a compared entry: configuration files are a digest. */
+/** Readable value of a compared entry: configuration files and cron files
+ * are a digest (their size shows, never their contents); a firewall is its
+ * rule count. */
 export function stateValue(category: string, kind: string, value: string | undefined, t: T) {
   if (!value) return "—";
-  if (category === "config") return kind === "changed" ? t("changes.hashChanged") : value.split(" ").slice(1).join(" ") || value;
+  const [digest, size] = value.split(" ");
+  if (category === "config") return kind === "changed" ? t("changes.hashChanged") : size ? formatBytes(Number(size)) : value;
+  if (category === "cron") return kind === "changed" ? t("changes.hashChanged") : digest.slice(0, 12);
+  const rules = /rules:(\d+)/.exec(value);
+  if (category === "firewall" && rules) return t("changes.ruleCount", { n: rules[1] });
   return value;
 }
 
@@ -62,7 +71,7 @@ export function StateCompareDialog({ hostId, open, onOpenChange, categoryName }:
             {presets.map(([value, enabled]) => (
               <Button key={value} size="sm" variant={preset === value ? "default" : "outline"} disabled={!enabled} disabledReason={enabled ? undefined : t("changes.noAlert")} onClick={() => setPreset(value)}>{t(`changes.preset_${value}`)}</Button>
             ))}
-            <span className="num ml-auto text-xs text-muted-foreground">{formatTimestamp(from)} → {t("changes.to")} {formatTimestamp(diff.data?.to || new Date().toISOString())}</span>
+            <span className="num ml-auto text-xs text-muted-foreground">{formatTimestamp(from)} → {formatTimestamp(diff.data?.to || new Date().toISOString())}</span>
           </div>
           {diff.data && !diff.data.fingerprint && <p role="note" className="rounded-lg bg-warning/10 px-3 py-2 text-xs text-warning">{t("changes.oldAgent")}</p>}
           {diff.data?.historyFrom && new Date(diff.data.historyFrom) > new Date(from) && <p role="note" className="text-xs text-muted-foreground">{t("changes.historyFrom", { at: formatTimestamp(diff.data.historyFrom) })}</p>}
@@ -74,7 +83,7 @@ export function StateCompareDialog({ hostId, open, onOpenChange, categoryName }:
                 <li key={`${row.category}:${row.key}`} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2">
                   <Badge variant={row.kind === "removed" ? "danger" : row.kind === "added" ? "success" : "warning"}>{t(`changes.kind_${row.kind}`)}</Badge>
                   <span className="text-xs text-muted-foreground">{categoryName(row.category)}</span>
-                  <span className="min-w-0 break-all font-medium">{row.key}</span>
+                  <span className="min-w-0 break-all font-medium">{stateSubject(row.category, row.key, t)}</span>
                   <span className="basis-full break-all pl-1 text-xs text-muted-foreground">{row.kind === "changed" ? `${stateValue(row.category, "before", row.before, t)} → ${stateValue(row.category, row.kind, row.after, t)}` : stateValue(row.category, row.kind, row.after || row.before, t)}</span>
                 </li>
               ))}

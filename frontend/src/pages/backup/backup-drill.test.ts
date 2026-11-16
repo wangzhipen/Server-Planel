@@ -31,7 +31,7 @@ describe("restore drills (design V)", () => {
       for (const status of ["running", "passed", "failed", "cancelled", "skipped"]) expect(t(`backupDrill.status_${status}`)).not.toBe(`backupDrill.status_${status}`);
     }
     const en = createTranslator("en-US");
-    expect(en("backupDrill.step_rowsOff", { n: 1, tables: "orders 10 → 2" })).toBe("Rows off by more than ±5% in 1 tables: orders 10 → 2");
+    expect(en("backupDrill.step_rowsOff", { n: 1, tables: "orders 10 → 2" })).toBe("Row counts off by more than ±5% (1): orders 10 → 2");
     expect(en("backupDrill.realRestored", { days: 3 })).toBe("Really restored · 3 days ago");
   });
 });

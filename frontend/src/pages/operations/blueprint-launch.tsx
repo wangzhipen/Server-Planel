@@ -44,6 +44,34 @@ function useText() {
   return (text?: BText) => (text ? (language === "en-US" ? text.en : text.zh) : "");
 }
 
+/** A parameter's question as a field label: "the domain" → "Domain". */
+export function fieldLabel(ask: string) {
+  const text = ask.replace(/^the /i, "");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** The server's DBName: a domain as a database-style name. */
+export function dbName(domain: string) {
+  let name = domain.toLowerCase().replace(/[^a-z0-9]/g, "_").replace(/^_+|_+$/g, "");
+  if (!name || name[0] < "a" || name[0] > "z") name = `db_${name}`;
+  return name.length > 32 ? name.slice(0, 32).replace(/_+$/, "") : name;
+}
+
+/** What a parameter comes to with the values typed so far: "/var/www/{domain}"
+ * reads "/var/www/shop.example.com"; a value not typed yet shows as ‹Label›. */
+export function previewValue(name: string, params: BlueprintParam[], values: Record<string, string>, label: (param: BlueprintParam) => string, depth = 0): string {
+  const param = params.find((item) => item.name === name);
+  const typed = (values[name] || "").trim();
+  if (typed || !param) return typed;
+  if (!param.default || depth > 3) return `‹${label(param)}›`;
+  return param.default.replace(/\{([a-z]+)(_?)\}/g, (_match, other: string, underscore: string) => {
+    if (!underscore) return previewValue(other, params, values, label, depth + 1);
+    const domain = (values[other] || "").trim();
+    const source = params.find((item) => item.name === other);
+    return domain ? dbName(domain) : source ? `‹${label(source)}›` : "";
+  });
+}
+
 /** The delivery sheet as Markdown, in one language. */
 export function sheetMarkdown(run: BlueprintRun, pick: (text?: BText) => string) {
   const subject = run.values.domain || run.values.database || run.values.app || "";
@@ -123,9 +151,9 @@ export function PlanCard({ plan }: { plan: BlueprintPlan }) {
           {plan.steps.map((step, index) => (
             <li key={step.id} className={cn("flex flex-wrap items-baseline gap-x-2 px-3 py-2 text-sm", step.skipped && "text-muted-foreground")}>
               <span className="w-5 shrink-0 text-xs text-muted-foreground">{index + 1}</span>
-              <span className={cn("min-w-0 flex-1", step.skipped && "line-through")}>{pick(step.title)}</span>
-              <span className="text-xs text-muted-foreground">
-                {step.skipped ? `${t("blueprints.skipped")}：${pick(step.why)}` : step.undoable ? t("blueprints.undoable") : <span title={pick(step.keep)}>{t("blueprints.kept")}</span>}
+              <span className={cn("min-w-40 flex-1", step.skipped && "line-through")}>{pick(step.title)}</span>
+              <span className="ml-auto text-xs text-muted-foreground">
+                {step.skipped ? t("blueprints.skippedWhy", { why: pick(step.why) }) : step.undoable ? t("blueprints.undoable") : <span title={pick(step.keep)}>{t("blueprints.kept")}</span>}
                 {step.later && !step.skipped ? ` · ${t("blueprints.later")}` : ""}
               </span>
             </li>
@@ -246,7 +274,7 @@ export function BlueprintLaunch({ blueprint, hostId, initial, onBack, onNavigate
     setError("");
     try {
       const result = await blueprintApi.plan(blueprint.id, hostId, values);
-      if (result.missing?.length) setError(result.missing.map((param) => pick(param.ask)).join("、"));
+      if (result.missing?.length) setError(result.missing.map((param) => pick(param.ask)).join(t("blueprints.listSep")));
       else setPlan(result.plan);
     } catch (reason) {
       setError(errorMessage(reason, t));
@@ -279,14 +307,14 @@ export function BlueprintLaunch({ blueprint, hostId, initial, onBack, onNavigate
         <div className="space-y-3">
           {blueprint.params.map((param) => (
             <label key={param.name} className="block space-y-1.5 text-sm">
-              <span className="text-muted-foreground">{pick(param.ask)}{!param.required ? ` (${t("blueprints.optional")})` : ""}</span>
+              <span className="text-muted-foreground">{fieldLabel(pick(param.ask))}{!param.required ? ` (${t("blueprints.optional")})` : ""}</span>
               {param.type === "enum" ? (
                 <Select value={values[param.name] || ""} onChange={(event) => setValues({ ...values, [param.name]: event.target.value })} className="h-10 w-full rounded-md border bg-background px-2">
                   <option value="" />
                   {(param.options || []).map((option) => <option key={option} value={option}>{option}</option>)}
                 </Select>
               ) : (
-                <Input value={values[param.name] || ""} onChange={(event) => setValues({ ...values, [param.name]: event.target.value })} placeholder={param.default ? t("blueprints.defaultIs", { value: param.default }) : undefined} className={cn("h-10", ["path", "port", "name"].includes(param.type) && "font-mono")} />
+                <Input value={values[param.name] || ""} onChange={(event) => setValues({ ...values, [param.name]: event.target.value })} placeholder={param.default ? t("blueprints.defaultIs", { value: previewValue(param.name, blueprint.params, values, (item) => fieldLabel(pick(item.ask))) }) : undefined} className={cn("h-10", ["path", "port", "name"].includes(param.type) && "font-mono")} />
               )}
             </label>
           ))}

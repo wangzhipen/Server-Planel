@@ -122,7 +122,7 @@ func changeItems(ctx context.Context, log inventory.ChangeLog, name func(string)
 		if item.count > 1 {
 			what += " +" + strconv.Itoa(item.count-1)
 		}
-		params := map[string]string{"what": what, "host": name(change.HostID), "category": change.Category, "kind": change.Kind, "hint": change.Hint, "count": strconv.Itoa(item.count)}
+		params := map[string]string{"what": what, "host": name(change.HostID), "category": change.Category, "key": change.Key, "kind": change.Kind, "hint": change.Hint, "count": strconv.Itoa(item.count)}
 		ref := duty.Ref{Type: "change", ID: change.ID, HostID: change.HostID, Path: "/hosts?hostId=" + url.QueryEscape(change.HostID) + "&detail=assets"}
 		if change.Sensitive {
 			row := duty.New(duty.GroupDecide, duty.KindChangeSensitive, "change:"+change.ID, params)

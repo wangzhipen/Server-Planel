@@ -80,13 +80,19 @@ export function DrillNowButton({ policyId, busy, onArchive, onStarted }: { polic
   return (
     <DropdownMenu
       label={t("backupDrill.drillNow")}
+      className="w-[min(22rem,calc(100vw-2rem))]"
       trigger={<span className="inline-flex items-center rounded-md border border-input px-2.5 py-1 text-sm font-medium">{icon}{t("backupDrill.drillNow")}<ChevronDown className="ml-1 h-3.5 w-3.5" /></span>}
       items={[
-        { label: t("backupDrill.archiveOption"), hint: t("backupDrill.archiveHint"), onSelect: onArchive, disabled: busy || starting },
-        { label: t("backupDrill.vmOption"), hint: t("backupDrill.vmHint", { name: ready[0].name }), onSelect: () => void startVM(), disabled: busy || starting || Boolean(running) },
+        { label: <OptionText name={t("backupDrill.archiveOption")} hint={t("backupDrill.archiveHint")} />, onSelect: onArchive, disabled: busy || starting },
+        { label: <OptionText name={t("backupDrill.vmOption")} hint={t("backupDrill.vmHint", { name: ready[0].name })} />, onSelect: () => void startVM(), disabled: busy || starting || Boolean(running) },
       ]}
     />
   );
+}
+
+/** A menu option with a line under it that wraps (menu labels truncate). */
+function OptionText({ name, hint }: { name: string; hint: string }) {
+  return <span className="block"><span className="block truncate">{name}</span><span className="block whitespace-normal text-xs text-muted-foreground">{hint}</span></span>;
 }
 
 function skipText(t: (key: string, values?: Record<string, string | number>) => string, drill: Drill) {
@@ -136,7 +142,7 @@ export function DrillReport({ drill, onChanged }: { drill: Drill; onChanged: () 
       <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
         <Badge variant={statusTone[status] || "secondary"}>{status === "running" && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}{t(`backupDrill.status_${status}`)}</Badge>
         {formatTimestamp(drill.at)}
-        <span className="text-xs font-normal text-muted-foreground">{vm ? t("backupDrill.modeVm") : t("backupDrill.modeArchive")} · {drill.trigger === "scheduled" ? t("backupDrill.triggerScheduled") : t("backupDrill.triggerManual")} · {formatDuration(drill.durationMs / 1000)}{drill.artifact ? ` · ${drill.artifact}` : ""}</span>
+        <span className="text-xs font-normal text-muted-foreground">{vm ? t("backupDrill.modeVm") : t("backupDrill.modeArchive")} · {drill.trigger === "scheduled" ? t("backupDrill.triggerScheduled") : t("backupDrill.triggerManual")}{drill.status === "running" || drill.status === "skipped" ? "" : ` · ${formatDuration(drill.durationMs / 1000)}`}{drill.artifact ? ` · ${drill.artifact}` : ""}</span>
       </p>
       {vm && (drill.sandbox || drill.recoveryMs) && <p className="mt-1 text-xs text-muted-foreground">{drill.sandbox && t("backupDrill.sandbox", { name: drill.sandbox })}{drill.recoveryMs ? ` · ${t("backupDrill.recovery", { time: formatDuration(drill.recoveryMs / 1000) })}` : ""}</p>}
       {status === "skipped" && <p className="mt-1 text-xs text-warning">{skipText(t, drill)}</p>}

@@ -10,6 +10,7 @@ import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
 import { PlainButton } from "@/components/ui/plain-button";
 import { ChangeAnswer } from "@/pages/host-change-answer";
+import { stateSubject } from "@/pages/change-text";
 
 export type AttentionSummary = { count: number; worst?: { title: string; path: string; tone: "danger" | "warning" } };
 
@@ -27,6 +28,12 @@ type T = (key: string, values?: Record<string, string | number>) => string;
 export function dutyTitle(item: DutyItem, t: T) {
   const params: Record<string, string> = { ...(item.params || {}) };
   if (params.outcome) params.outcome = t(`duty.outcome_${params.outcome}`);
+  // Changes: the category and the entry in words, not the raw key.
+  if (params.category && params.key && item.kind.startsWith("change_")) {
+    const more = Number(params.count || 1) - 1;
+    const category = t(`changes.cat_${params.category}`);
+    params.what = `${category === `changes.cat_${params.category}` ? params.category : category} ${stateSubject(params.category, params.key, t)}${more > 0 ? ` +${more}` : ""}`;
+  }
   const key = `duty.k_${item.kind}`;
   const text = t(key, params);
   return text === key ? item.title : text;

@@ -55,7 +55,7 @@ export function LadderLine({ track }: { track?: CategoryTrack }) {
 }
 
 export function suggestionText(t: Translate, suggestion: Suggestion, hostName: (id?: string) => string) {
-  const hosts = (suggestion.addHosts?.length ? suggestion.addHosts : suggestion.hosts).map((id) => hostName(id)).join("、");
+  const hosts = (suggestion.addHosts?.length ? suggestion.addHosts : suggestion.hosts).map((id) => hostName(id)).join(t("ladder.listSep"));
   switch (suggestion.rule) {
     case "manual": return t("ladder.suggestManual", { days: suggestion.days, count: suggestion.count, verified: suggestion.verified, minutes: suggestion.maxMinutes });
     case "dryrun": return t("ladder.suggestDryRun", { count: suggestion.count, days: suggestion.days, agreement: suggestion.agreement || 0 });
@@ -94,7 +94,7 @@ export function LadderHints({ track, name, hostName, onEvidence, onStepped }: { 
           <ArrowUpCircle className="h-4 w-4 shrink-0 text-primary" />
           <div className="min-w-0 flex-1 basis-64 text-xs">
             <p>{suggestionText(t, suggestion, hostName)}</p>
-            {suggestion.hosts.length > 0 && <p className="text-muted-foreground">{t("ladder.suggestHosts", { hosts: suggestion.hosts.map((id) => hostName(id)).join("、") })}</p>}
+            {suggestion.hosts.length > 0 && <p className="text-muted-foreground">{t("ladder.suggestHosts", { hosts: suggestion.hosts.map((id) => hostName(id)).join(t("ladder.listSep")) })}</p>}
           </div>
           <Button size="sm" variant="ghost" onClick={onEvidence}>{t("ladder.evidence")}</Button>
           <Button size="sm" loading={busy} onClick={() => void step()}>{t("ladder.promote")}</Button>
@@ -118,7 +118,9 @@ export function LadderDrawer({ category, name, onClose, hostName }: { category: 
   const runs = result.data?.runs || [];
   const ladder = result.data?.ladder || [];
   const who = (by: string) => by === "policy" ? t("ladder.policy") : by === "aiops-auto" ? t("ladder.mode_auto") : by;
-  const row = "grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto_auto] items-center gap-2 px-3 py-2 text-sm";
+  // Every row is its own grid, so the columns need fixed widths to line up.
+  const row = "grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_6rem_7rem] items-center justify-items-start gap-2 px-3 py-2 text-sm";
+  const countRow = "grid grid-cols-[minmax(0,1fr)_4.5rem_4.5rem_7rem] items-center gap-2 px-3 py-2 text-sm text-right [&>:first-child]:text-left";
   return (
     <DetailDrawer open={category !== null} onClose={onClose} title={t("ladder.drawerTitle", { name })} subtitle={t("ladder.drawerSubtitle")} status={track ? <Badge variant={track.mode === "auto" ? "warning" : "secondary"}>{t(`ladder.modeName_${track.mode}`)}</Badge> : undefined} tab={tab} onTabChange={setTab} size="lg"
       tabs={[
@@ -148,7 +150,7 @@ export function LadderDrawer({ category, name, onClose, hostName }: { category: 
               {ladder.map((entry) => (
                 <li key={entry.id} className="space-y-0.5 px-3 py-2 text-sm">
                   <p className="flex flex-wrap items-center gap-2"><span className="font-medium">{t(`ladder.modeName_${entry.from}`)} → {t(`ladder.modeName_${entry.to}`)}</span><span className="text-xs text-muted-foreground">{formatTimestamp(entry.at)} · {who(entry.by)}</span></p>
-                  <p className="text-xs text-muted-foreground">{t(`ladder.reason_${entry.reason}`)}{entry.hosts.length > 0 && ` · ${t("ladder.scopeHosts", { hosts: entry.hosts.map((id) => hostName(id)).join("、") })}`}</p>
+                  <p className="text-xs text-muted-foreground">{t(`ladder.reason_${entry.reason}`)}{entry.hosts.length > 0 && ` · ${t("ladder.scopeHosts", { hosts: entry.hosts.map((id) => hostName(id)).join(t("ladder.listSep")) })}`}</p>
                 </li>
               ))}
             </ul>
@@ -158,8 +160,8 @@ export function LadderDrawer({ category, name, onClose, hostName }: { category: 
           key: "hosts", label: t("ladder.tabHosts"),
           content: !track || track.byHost.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">{t("ladder.noRuns")}</p> : (
             <ul className="divide-y rounded-xl border">
-              <li className={`${row} text-xs text-muted-foreground`}><span>{t("ladder.colHost")}</span><span>{t("ladder.colRuns")}</span><span>{t("ladder.colVerified")}</span><span>{t("ladder.colProblems")}</span></li>
-              {track.byHost.map((item) => <li key={item.id} className={row}><span className="truncate">{hostName(item.id)}</span><span className="num">{item.runs}</span><span className="num">{item.verified}</span><span className="num">{item.problems}</span></li>)}
+              <li className={`${countRow} text-xs text-muted-foreground`}><span>{t("ladder.colHost")}</span><span>{t("ladder.colRuns")}</span><span>{t("ladder.colVerified")}</span><span>{t("ladder.colProblems")}</span></li>
+              {track.byHost.map((item) => <li key={item.id} className={countRow}><span className="truncate">{hostName(item.id)}</span><span className="num">{item.runs}</span><span className="num">{item.verified}</span><span className="num">{item.problems}</span></li>)}
             </ul>
           ),
         },
@@ -172,7 +174,7 @@ export function LadderDrawer({ category, name, onClose, hostName }: { category: 
 export function LadderScope({ hosts, own, hostName }: { hosts?: string[]; own: boolean; hostName: (id?: string) => string }) {
   const { t } = useI18n();
   if (!own) return null;
-  return <p className="text-xs text-muted-foreground">{t("ladder.scopeHosts", { hosts: (hosts || []).map((id) => hostName(id)).join("、") || "—" })}</p>;
+  return <p className="text-xs text-muted-foreground">{t("ladder.scopeHosts", { hosts: (hosts || []).map((id) => hostName(id)).join(t("ladder.listSep")) || "—" })}</p>;
 }
 
 /** LadderSettingsBlock: the usage profile and the step-up thresholds. */

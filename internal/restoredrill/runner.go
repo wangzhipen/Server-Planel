@@ -195,8 +195,12 @@ func (r *Runner) changed(drill backupcenter.Drill) {
 	}
 }
 
+// save stores the drill. Its duration runs until the verdict: cleaning up
+// afterwards, or again after a restart, does not stretch it.
 func (r *Runner) save(ctx context.Context, drill *backupcenter.Drill) {
-	drill.DurationMs = r.now().Sub(drill.At).Milliseconds()
+	if drill.Status == backupcenter.DrillRunning {
+		drill.DurationMs = r.now().Sub(drill.At).Milliseconds()
+	}
 	_ = r.Backups.Save(context.WithoutCancel(ctx), *drill)
 	r.changed(*drill)
 }
@@ -602,7 +606,10 @@ func (r *Runner) checkFiles(ctx context.Context, actor hosts.User, s stepper, gu
 
 func (r *Runner) checkSites(ctx context.Context, actor hosts.User, s stepper, guest backupcenter.DrillGuest, sites []Site, directory string, manifest backupcenter.Manifest) bool {
 	index := s.begin("webStart", "启动 Web 服务")
-	if s.end(index, func() error { _, err := r.shell(ctx, actor, guest.HostID, siteScript(sites), 5*time.Minute); return err }(), "", nil) != nil {
+	if s.end(index, func() error {
+		_, err := r.shell(ctx, actor, guest.HostID, siteScript(sites), 5*time.Minute)
+		return err
+	}(), "", nil) != nil {
 		return false
 	}
 	ok := true
@@ -652,8 +659,9 @@ func (r *Runner) finish(ctx context.Context, actor hosts.User, drill *backupcent
 	default:
 		drill.Status, drill.OK = backupcenter.DrillFailed, false
 	}
+	drill.DurationMs = r.now().Sub(drill.At).Milliseconds()
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		drill.Steps = append(drill.Steps, backupcenter.DrillStep{Key: "timeout", Name: "演练超时", Detail: "超过 60 分钟上限"})
+		drill.Steps = append(withoutPending(drill.Steps), backupcenter.DrillStep{Key: "timeout", Name: "演练超时", Detail: "超过 60 分钟上限"})
 	}
 	for index := range drill.Steps {
 		if drill.Steps[index].Pending {
@@ -671,7 +679,7 @@ func (r *Runner) finish(ctx context.Context, actor hosts.User, drill *backupcent
 
 func (r *Runner) cleanup(ctx context.Context, actor hosts.User, drill *backupcenter.Drill, sandbox Sandbox, guest backupcenter.DrillGuest) {
 	if guest.Ref == "" {
-		drill.Cleanup = "done"
+		drill.Cleanup, drill.CleanupDetail, drill.Guest = "done", "", nil
 		r.save(ctx, drill)
 		return
 	}
@@ -703,10 +711,7 @@ func (r *Runner) Recover(ctx context.Context, actor func(userID string) hosts.Us
 		copied := drill
 		if interrupted {
 			copied.Status, copied.OK = backupcenter.DrillFailed, false
-			copied.Steps = append(copied.Steps, backupcenter.DrillStep{Key: "restart", Name: "面板重启，演练中断"})
-			for index := range copied.Steps {
-				copied.Steps[index].Pending = false
-			}
+			copied.Steps = append(withoutPending(copied.Steps), backupcenter.DrillStep{Key: "restart", Name: "面板重启，演练中断"})
 		}
 		user := actor(copied.UserID)
 		var sandbox Sandbox
@@ -815,4 +820,17 @@ func (r *Runner) RunDue(ctx context.Context, actor hosts.User) (backupcenter.Dri
 		return drill, true
 	}
 	return backupcenter.Drill{}, false
+}
+
+// withoutPending drops the step that was still running when a drill was cut
+// off, so the cut-off itself (timeout, restart) is the failure the report
+// leads with.
+func withoutPending(steps []backupcenter.DrillStep) []backupcenter.DrillStep {
+	kept := make([]backupcenter.DrillStep, 0, len(steps))
+	for _, step := range steps {
+		if !step.Pending {
+			kept = append(kept, step)
+		}
+	}
+	return kept
 }

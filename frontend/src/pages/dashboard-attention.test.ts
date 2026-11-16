@@ -23,6 +23,7 @@ describe("duty card (design D)", () => {
     const en = createTranslator("en-US");
     expect(dutyTitle(item("host_expiring", { name: "web-01", days: "3" }), en)).toBe("Server expires in 3 days: web-01");
     expect(dutyTitle(item("auto_fix_problem", { outcome: "unresolved", runbook: "Restart service" }), en)).toBe("Automatic fix did not clear the alert: Restart service");
+    expect(dutyTitle(item("change_sensitive", { what: "account key:root:SHA256:x", category: "account", key: "key:root:SHA256:abc", count: "2", host: "web-01" }), en)).toBe("Change made outside the panel to confirm: Accounts SSH key of root SHA256:abc +1 (web-01)");
     const zh = createTranslator("zh-CN");
     expect(dutyTitle(item("auto_fix_problem", { outcome: "failed", runbook: "重启服务" }), zh)).toBe("自动处置失败：重启服务");
   });

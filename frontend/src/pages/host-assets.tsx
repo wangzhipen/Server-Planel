@@ -11,7 +11,7 @@ import { formatTimestamp } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 import { Select } from "@/components/ui/select";
 import { ChangeAnswer } from "@/pages/host-change-answer";
-import { ChangeIgnoreRules, STATE_CATEGORIES, StateCompareDialog, stateValue } from "@/pages/host-state-compare";
+import { ChangeIgnoreRules, STATE_CATEGORIES, StateCompareDialog, stateSubject, stateValue } from "@/pages/host-state-compare";
 
 export type AssetChange = {
   id: string;
@@ -105,12 +105,13 @@ export function HostAssetChanges({ hostId }: { hostId: string }) {
   const categoryName = (value: string) => ((STATE_CATEGORIES as readonly string[]).includes(value) ? t(`changes.cat_${value}`) : categoryLabel(value, tx));
   const answered = () => setVersion((value) => value + 1);
   const shown = (row: AssetChange, value: string | undefined) => stateValue(row.category, row.kind, value, t);
+  const subject = (row: AssetChange) => ((STATE_CATEGORIES as readonly string[]).includes(row.category) ? stateSubject(row.category, row.key, t) : assetSubject(row, tx));
   const columns = useMemo<DataColumn<AssetChange>[]>(() => [
     { key: "changedAt", header: t("changes.when"), width: 170, value: (row) => row.changedAt, csv: (row) => row.changedAt, cell: (row) => <span className="num whitespace-nowrap text-muted-foreground">{formatTimestamp(row.changedAt)}</span> },
     { key: "kind", header: t("changes.kind"), width: 90, value: (row) => row.kind, csv: (row) => t(`changes.kind_${row.kind}`), cell: (row) => <Badge variant={row.kind === "removed" ? "danger" : row.kind === "added" ? "success" : "warning"}>{t(`changes.kind_${row.kind}`)}</Badge> },
-    { key: "category", header: t("changes.category"), width: 100, value: (row) => categoryName(row.category), cell: (row) => categoryName(row.category) },
-    { key: "subject", header: t("changes.item"), required: true, value: (row) => assetSubject(row, tx), cell: (row) => <span className="break-all font-medium">{assetSubject(row, tx)}</span> },
-    { key: "before", header: t("changes.before"), value: (row) => row.before, cell: (row) => <span className={cn("break-all text-muted-foreground", row.kind === "changed" && "line-through decoration-muted-foreground/40")}>{row.category === "config" ? stateValue(row.category, "before", row.before, t) : row.before || "—"}</span> },
+    { key: "category", header: t("changes.category"), width: 124, value: (row) => categoryName(row.category), cell: (row) => categoryName(row.category) },
+    { key: "subject", header: t("changes.item"), required: true, value: (row) => subject(row), cell: (row) => <span className="break-all font-medium">{subject(row)}</span> },
+    { key: "before", header: t("changes.before"), value: (row) => row.before, cell: (row) => <span className={cn("break-all text-muted-foreground", row.kind === "changed" && "line-through decoration-muted-foreground/40")}>{stateValue(row.category, "before", row.before, t)}</span> },
     { key: "after", header: t("changes.after"), value: (row) => row.after, cell: (row) => <span className="break-all">{shown(row, row.after)}</span> },
     {
       key: "source", header: t("changes.source"), width: 220, value: (row) => row.source || "", csv: (row) => t(`changes.source_${row.source || "unknown"}`), cell: (row) => (

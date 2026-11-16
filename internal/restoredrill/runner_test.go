@@ -110,7 +110,7 @@ func (p *fakePanel) Push(_ context.Context, _ hosts.User, _ string, _ string, na
 }
 func (p *fakePanel) Family(context.Context, hosts.User, string) string { return "Ubuntu" }
 func (p *fakePanel) Sites(context.Context, hosts.User, string) []Site  { return p.sites }
-func (p *fakePanel) Deny(context.Context) []string                      { return []string{"113.44.208.126"} }
+func (p *fakePanel) Deny(context.Context) []string                     { return []string{"113.44.208.126"} }
 func (p *fakePanel) order() string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -335,7 +335,7 @@ func TestCancelTimeoutAndCleanupFailure(t *testing.T) {
 	if drill.Status != backupcenter.DrillFailed || drill.Cleanup != "done" || len(sandbox.deleted) != 2 {
 		t.Fatalf("timeout: %+v", drill)
 	}
-	if drill.Steps[len(drill.Steps)-1].Key != "timeout" {
+	if drill.Steps[len(drill.Steps)-1].Key != "timeout" || drill.Steps[len(drill.Steps)-2].Pending {
 		t.Fatalf("timeout step: %+v", drill.Steps)
 	}
 
@@ -367,11 +367,16 @@ func TestRestartRecoveryRemovesTheMachine(t *testing.T) {
 			t.Fatalf("pending step left: %+v", step)
 		}
 	}
+	if last := drill.Steps[len(drill.Steps)-1]; len(drill.Steps) != 1 || last.Key != "restart" {
+		t.Fatalf("the restart must be the reason: %+v", drill.Steps)
+	}
 }
 
 func TestSkipReasons(t *testing.T) {
 	cases := map[string]func(*Runner, *fakeSandbox, *fakeBackups){
-		SkipNoSandbox:   func(r *Runner, _ *fakeSandbox, _ *fakeBackups) { r.Sandboxes = func(context.Context) []Sandbox { return nil } },
+		SkipNoSandbox: func(r *Runner, _ *fakeSandbox, _ *fakeBackups) {
+			r.Sandboxes = func(context.Context) []Sandbox { return nil }
+		},
 		SkipCapacity:    func(_ *Runner, s *fakeSandbox, _ *fakeBackups) { s.fit = SkipCapacity },
 		SkipNoTemplate:  func(_ *Runner, s *fakeSandbox, _ *fakeBackups) { s.fit = SkipNoTemplate },
 		SkipBattery:     func(_ *Runner, s *fakeSandbox, _ *fakeBackups) { s.info.Ready, s.info.Reason = false, SkipBattery },
@@ -462,5 +467,17 @@ func TestScriptsQuoteAndUseNoTabs(t *testing.T) {
 	}
 	if staticSample("/var/www/wp", "/var/www/wp", []backupcenter.FileSample{{Path: "wp/index.php"}, {Path: "wp/css/a.css"}}) != "/css/a.css" {
 		t.Fatal("static sample")
+	}
+}
+
+// Retrying a stranded machine's cleanup after a restart keeps the drill's
+// own duration and clears the old failure.
+func TestRestartCleanupKeepsTheDuration(t *testing.T) {
+	runner, sandbox, _, backups := databaseSetup()
+	_ = backups.store.SaveDrill(context.Background(), backupcenter.Drill{ID: "d-stuck", PolicyID: "p1", Mode: backupcenter.DrillModeVM, Status: backupcenter.DrillFailed, UserID: "u-admin", At: time.Now().Add(-2 * time.Hour), DurationMs: 900000, Cleanup: "failed", CleanupDetail: "offline", Guest: &backupcenter.DrillGuest{Sandbox: "server", Ref: "vm-stuck", HostID: "h"}, Steps: []backupcenter.DrillStep{{Key: "rowsOff"}}})
+	runner.Recover(context.Background(), func(id string) hosts.User { return hosts.User{ID: id, Role: "admin"} })
+	drill, _ := backups.store.GetDrill(context.Background(), "d-stuck")
+	if drill.DurationMs != 900000 || drill.Cleanup != "done" || drill.CleanupDetail != "" || drill.Guest != nil || len(sandbox.deleted) != 1 {
+		t.Fatalf("recovered: %+v deleted %v", drill, sandbox.deleted)
 	}
 }

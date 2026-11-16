@@ -88,7 +88,7 @@ const zh = {
 
 const en: typeof zh = {
   title: "On duty",
-  group_decide: "Needs your decision",
+  group_decide: "Needs you",
   group_handled: "Handled for you",
   group_watching: "Watching",
   streak: "{n} days without needing you",

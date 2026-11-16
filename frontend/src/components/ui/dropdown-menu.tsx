@@ -3,7 +3,7 @@ import { MenuItem, MenuLabel, MenuSeparator, Popover } from "./popover";
 import { moveIndex, typeAhead } from "./keyboard";
 
 export type DropdownItem =
-  | { label: string; onSelect?: () => void; href?: string; icon?: ReactNode; hint?: ReactNode; destructive?: boolean; disabled?: boolean }
+  | { label: ReactNode; onSelect?: () => void; href?: string; icon?: ReactNode; hint?: ReactNode; destructive?: boolean; disabled?: boolean }
   | { separator: true }
   | { heading: string };
 

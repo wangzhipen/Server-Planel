@@ -72,7 +72,7 @@ export function DetailDrawer({
         <div className="flex-1 px-6 py-4">
           {allTabs && allTabs.length > 0 ? (
             <Tabs value={tab || allTabs[0].key} onValueChange={onTabChange} defaultValue={allTabs[0].key}>
-              <TabsList className="max-w-full justify-start overflow-x-auto">
+              <TabsList className="max-w-full justify-start overflow-x-auto overflow-y-hidden">
                 {allTabs.map((item) => <TabsTrigger key={item.key} value={item.key}>{item.label}{item.badge}</TabsTrigger>)}
               </TabsList>
               {allTabs.map((item) => <TabsContent key={item.key} value={item.key}>{item.content}</TabsContent>)}

@@ -320,8 +320,10 @@ func (s *Service) Feed(ctx context.Context, viewer Viewer) (Feed, error) {
 	if s.Profile != nil {
 		profile = s.Profile(ctx)
 	}
+	// Personal use opens on what the panel handled, unless something waits
+	// on a decision: that is never hidden behind a tab.
 	feed.DefaultOpen = GroupDecide
-	if profile == "" || profile == "personal" {
+	if (profile == "" || profile == "personal") && !feed.waiting() {
 		feed.DefaultOpen = GroupHandled
 	}
 	if s.State != nil {
@@ -456,4 +458,14 @@ func clip(value string, limit int) string {
 		cut--
 	}
 	return value[:cut]
+}
+
+// waiting reports whether anything needs a decision.
+func (feed Feed) waiting() bool {
+	for _, group := range feed.Groups {
+		if group.Group == GroupDecide && group.Total > 0 {
+			return true
+		}
+	}
+	return false
 }

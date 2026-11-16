@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createTranslator } from "@/i18n";
+import { formatBytes } from "@/lib/formatters";
 import "@/i18n/pages/changes";
 const { call, api } = vi.hoisted(() => ({ call: vi.fn(), api: { fail: "" } }));
 vi.mock("@/api/v8", () => ({ v8Api: { call: (...args: unknown[]) => (api.fail ? Promise.reject({ message: api.fail }) : call(...args)) } }));
-import { STATE_CATEGORIES, stateValue } from "@/pages/host-state-compare";
+import { STATE_CATEGORIES, stateSubject, stateValue } from "@/pages/host-state-compare";
 import { answerChange } from "@/pages/host-change-answer";
 
 describe("change tracking (design C)", () => {
@@ -12,9 +13,21 @@ describe("change tracking (design C)", () => {
   it("shows configuration files as a digest that changed, never their contents", () => {
     const en = createTranslator("en-US");
     expect(stateValue("config", "changed", "ab12cd34ef56ab12 2048", en)).toBe("Digest changed");
-    expect(stateValue("config", "added", "ab12cd34ef56ab12 2048", en)).toBe("2048");
+    expect(stateValue("config", "added", "ab12cd34ef56ab12 2048", en)).toBe(formatBytes(2048));
+    expect(stateValue("cron", "added", "ab12cd34ef56ab12cd", en)).toBe("ab12cd34ef56");
+    expect(stateValue("firewall", "changed", "ab12 rules:13", en)).toBe("13 rules");
     expect(stateValue("listen", "added", "sshd", en)).toBe("sshd");
     expect(stateValue("unit", "removed", undefined, en)).toBe("—");
+  });
+
+  it("names accounts, keys and ports in words", () => {
+    const en = createTranslator("en-US");
+    const zh = createTranslator("zh-CN");
+    expect(stateSubject("account", "user:deploy", en)).toBe("Account deploy");
+    expect(stateSubject("account", "sudo:deploy", zh)).toBe("deploy 的 sudo 权限");
+    expect(stateSubject("account", "key:root:SHA256:abcdefghijklmnopqrstuvwxyz", en)).toBe("SSH key of root SHA256:abcdefghijkl");
+    expect(stateSubject("listen", "tcp:0.0.0.0:22", en)).toBe("TCP 0.0.0.0:22");
+    expect(stateSubject("cron", "/etc/cron.d/x", en)).toBe("/etc/cron.d/x");
   });
 
   it("names every state category in both languages", () => {

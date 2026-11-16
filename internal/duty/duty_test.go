@@ -55,8 +55,12 @@ func TestFeedGroupsSortsAndNamesUnreadSources(t *testing.T) {
 	if strings.Join(feed.Unread, ",") != "broken,panicky" {
 		t.Fatalf("unread = %v", feed.Unread)
 	}
-	if feed.DefaultOpen != GroupHandled {
-		t.Fatalf("personal profile opens %q", feed.DefaultOpen)
+	if feed.DefaultOpen != GroupDecide {
+		t.Fatalf("personal profile with decisions waiting opens %q", feed.DefaultOpen)
+	}
+	calm := fixedService(&now, staticSource("a", old, recent))
+	if feed, _ := calm.Feed(context.Background(), Viewer{UserID: "u", Role: "admin"}); feed.DefaultOpen != GroupHandled {
+		t.Fatalf("calm personal profile opens %q", feed.DefaultOpen)
 	}
 	service.Profile = func(context.Context) string { return "business" }
 	feed, _ = service.Feed(context.Background(), Viewer{UserID: "u", Role: "admin"})

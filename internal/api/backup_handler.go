@@ -85,6 +85,9 @@ func (h *BackupHandler) Protection(c *gin.Context) {
 		if item.LastDrill != nil {
 			entry["lastDrill"] = item.LastDrill
 		}
+		if item.LastRealRestore != nil {
+			entry["lastRealRestore"] = item.LastRealRestore
+		}
 		result = append(result, entry)
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "protection": result})

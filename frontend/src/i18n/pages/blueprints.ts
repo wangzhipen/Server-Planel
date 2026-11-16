@@ -3,6 +3,7 @@
 import { definePageMessages } from "@/i18n";
 
 const zh = {
+  listSep: "、",
   fromBlueprint: "从蓝图创建",
   fromBlueprintHint: "一次配齐环境、数据库、站点、证书、备份和拨测，只在需要你决定的地方停。",
   loadFailed: "蓝图列表没有加载出来",
@@ -17,6 +18,7 @@ const zh = {
   undoable: "可撤销",
   kept: "不撤销",
   skipped: "跳过",
+  skippedWhy: "跳过：{why}",
   later: "域名解析就绪后自动补",
   blocked: "预检没有通过，不能执行",
   risk: "风险 L2：一次确认覆盖全部步骤",
@@ -49,6 +51,7 @@ const zh = {
 };
 
 const en: typeof zh = {
+  listSep: ", ",
   fromBlueprint: "From a blueprint",
   fromBlueprintHint: "Sets up the runtime, database, site, certificate, backup and probe in one go, stopping only where you decide.",
   loadFailed: "Could not load the blueprints",
@@ -63,6 +66,7 @@ const en: typeof zh = {
   undoable: "can be undone",
   kept: "kept",
   skipped: "skipped",
+  skippedWhy: "skipped: {why}",
   later: "follows once the domain points here",
   blocked: "A check failed; this cannot run",
   risk: "Risk L2: one confirmation covers every step",
