@@ -187,3 +187,21 @@ func TestPasswordResetMails(t *testing.T) {
 		t.Fatalf("notice: %q %q %v", subject, plain, err)
 	}
 }
+
+func TestInviteMail(t *testing.T) {
+	now := time.Date(2026, 11, 16, 8, 0, 0, 0, time.UTC)
+	if _, _, _, err := Render(TemplateInvite, "zh", Data{Username: "admin", Role: "member"}, now); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("an invitation without a link: %v", err)
+	}
+	expires := now.Add(48 * time.Hour)
+	subject, plain, page, err := Render(TemplateInvite, "en", Data{Username: "<i>admin</i>", Role: "readonly", Link: "https://panel.example/invite?t=abc", Expires: expires}, now)
+	if err != nil || subject != "You're invited to Server Panel" || !strings.Contains(plain, "read-only member") || !strings.Contains(plain, "2026-11-18 08:00 UTC") || !strings.Contains(plain, "https://panel.example/invite?t=abc") {
+		t.Fatalf("invite mail: %q %q %v", subject, plain, err)
+	}
+	if strings.Contains(page, "<i>admin</i>") {
+		t.Fatal("the inviter's name is not escaped in the HTML part")
+	}
+	if _, plain, _, _ := Render(TemplateInvite, "zh", Data{Username: "admin", Role: "admin", Link: "https://p/invite?t=x", Expires: expires}, now); !strings.Contains(plain, "「管理员」") {
+		t.Fatalf("zh invite: %q", plain)
+	}
+}

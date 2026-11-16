@@ -10,7 +10,7 @@ import "strings"
 // confirmation and the gateway still checks the caller's role.
 func allowedRoute(name string) bool {
 	switch name {
-	case "users.create", "users.password", "users.mfa.reset", "users.batch":
+	case "users.create", "users.password", "users.mfa.reset", "users.batch", "users.invites.create":
 		return false
 	}
 	for _, prefix := range []string{"users.", "hostgroups.", "hosttags.", "hostmeta.", "settings.security"} {

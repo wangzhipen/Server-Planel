@@ -170,6 +170,30 @@ export const userAdminApi = {
     v8Api.call<{ success: boolean }>("PUT", `/api/v8/users/${id(userId)}/host-groups`, { groupIds: grants.map((g) => g.groupId), grants }),
 };
 
+export type InviteRole = "admin" | "member" | "readonly";
+export interface Invite {
+  id: string;
+  email: string;
+  role: InviteRole;
+  level: GrantLevel | "";
+  hostIds: string[];
+  createdBy: string;
+  createdByName?: string;
+  createdAt: string;
+  expiresAt: string;
+  usedAt?: string;
+  usedBy?: string;
+  revokedAt?: string;
+  status: "pending" | "used" | "revoked" | "expired";
+}
+
+export const userInviteApi = {
+  list: (options?: Options) => v8Api.call<{ success: boolean; invites: Invite[] }>("GET", "/api/v8/users/invites", undefined, options),
+  create: (payload: { email: string; role: InviteRole; level: string; hostIds: string[]; days: number; send: boolean; language: string }) =>
+    v8Api.call<{ success: boolean; invite: Invite; link: string; mailed: boolean; mailError?: string }>("POST", "/api/v8/users/invites", payload),
+  revoke: (inviteId: string) => v8Api.call<{ success: boolean }>("DELETE", `/api/v8/users/invites/${id(inviteId)}`),
+};
+
 export const hostGroupApi = {
   list: (options?: Options) =>
     v8Api.call<{ success: boolean; groups: HostGroup[]; tags: HostTag[]; hosts: HostMeta[] }>("GET", "/api/v8/host-groups", undefined, options),

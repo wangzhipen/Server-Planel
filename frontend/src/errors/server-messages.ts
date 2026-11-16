@@ -66,6 +66,7 @@ export const SERVER_MESSAGES: Array<[string, string]> = [
   ["发给这个邮箱的邮件太多，请稍后再试", "Too many messages to this address lately; try again later"],
   ["验证链接无效或已过期", "The verification link is invalid or has expired"],
   ["重置链接无效或已过期", "The reset link is invalid or has expired"],
+  ["邀请链接无效、已过期或已被使用", "The invitation link is invalid, has expired or was already used"],
   ["这个邮箱已被其他账号使用", "Another account already uses this email"],
   ["这个邮箱已经验证过了", "This email is already verified"],
   ["修改邮箱需要先验证新地址，请使用「更换邮箱」", "A new email must be verified first; use Change email"],

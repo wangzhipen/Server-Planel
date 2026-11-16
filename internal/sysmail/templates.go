@@ -17,7 +17,22 @@ const (
 	TemplatePasswordReset = "password-reset"
 	// TemplatePasswordWasReset tells the owner a reset went through.
 	TemplatePasswordWasReset = "password-was-reset"
+	// TemplateInvite carries an invitation link (account plan A3).
+	TemplateInvite = "invite"
 )
+
+// roleName is the role as an invitation mail names it.
+func roleName(role string, en bool) string {
+	names := map[string][2]string{"admin": {"管理员", "administrator"}, "member": {"成员", "member"}, "readonly": {"只读成员", "read-only member"}}
+	name, ok := names[role]
+	if !ok {
+		return role
+	}
+	if en {
+		return name[1]
+	}
+	return name[0]
+}
 
 // Data fills a template. Every value is escaped in the HTML part.
 type Data struct {
@@ -28,6 +43,10 @@ type Data struct {
 	NewEmail string
 	// Address is where a request came from (an IP), shown as is.
 	Address string
+	// Role is the account role an invitation gives; Expires is when its
+	// link stops working.
+	Role    string
+	Expires time.Time
 }
 
 type text struct {
@@ -75,6 +94,12 @@ func content(template, language string, data Data, now time.Time) (text, error) 
 			return text{subject: "Your password was reset", greeting: "Hello " + data.Username + ",", lines: []string{fmt.Sprintf("The password of your Server Panel account was reset through an email link at %s (from %s). Every signed-in device was signed out.", stamp, data.Address), "If this wasn't you, contact your administrator at once."}}, nil
 		}
 		return text{subject: "你的密码已重置", greeting: data.Username + "，你好：", lines: []string{fmt.Sprintf("你的 Server Panel 账号密码已在 %s 通过邮件链接重置（来源 %s），所有已登录的设备都已退出。", stamp, data.Address), "如果不是你本人操作，请立即联系管理员。"}}, nil
+	case TemplateInvite:
+		expires := data.Expires.UTC().Format("2006-01-02 15:04 UTC")
+		if en {
+			return text{subject: "You're invited to Server Panel", lines: []string{fmt.Sprintf("%s invited you to their Server Panel as a %s. Use the button below to choose a username and password. The link works once, until %s.", data.Username, roleName(data.Role, true), expires)}, button: "Accept invitation", afterLink: []string{"If you weren't expecting this, ignore the message and no account is made."}}, nil
+		}
+		return text{subject: "邀请你加入 Server Panel", lines: []string{fmt.Sprintf("%s 邀请你以「%s」身份加入 Server Panel。点击下面的按钮设置用户名和密码。链接只能使用一次，有效期到 %s。", data.Username, roleName(data.Role, false), expires)}, button: "接受邀请", afterLink: []string{"如果你没有在等这封邀请，忽略即可，不会创建账号。"}}, nil
 	}
 	return text{}, fmt.Errorf("%w: unknown template %q", ErrInvalid, template)
 }

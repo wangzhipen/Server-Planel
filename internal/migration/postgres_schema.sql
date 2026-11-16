@@ -684,6 +684,9 @@ CREATE TABLE IF NOT EXISTS user_recovery_codes (user_id text NOT NULL REFERENCES
 ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_token_hash text NOT NULL DEFAULT '';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_token_expires_at timestamptz;
 CREATE INDEX IF NOT EXISTS users_reset_token ON users(reset_token_hash) WHERE reset_token_hash <> '';
+-- Invitations (account plan A3, internal/auth/invite.go): the token is
+-- stored as a hash; claimed_at holds a link while its account is being made.
+CREATE TABLE IF NOT EXISTS user_invites (id text PRIMARY KEY, token_hash text NOT NULL UNIQUE, email text NOT NULL, role text NOT NULL, level text NOT NULL DEFAULT '', host_ids text NOT NULL DEFAULT '[]', created_by text NOT NULL DEFAULT '', created_at timestamptz NOT NULL, expires_at timestamptz NOT NULL, claimed_at timestamptz, used_at timestamptz, used_by text, revoked_at timestamptz);
 INSERT INTO schema_version(version, applied_at) VALUES (28, now())
 ON CONFLICT(version) DO UPDATE SET applied_at = EXCLUDED.applied_at;
 COMMIT;

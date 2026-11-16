@@ -176,6 +176,22 @@ routes:
     request: V8UserGroupsInput
     response: V8Result
     permission: admin
+  - name: users.invites
+    method: GET
+    path: /api/v8/users/invites
+    response: V8InviteList
+    permission: admin
+  - name: users.invites.create
+    method: POST
+    path: /api/v8/users/invites
+    request: V8InviteInput
+    response: V8InviteCreated
+    permission: admin
+  - name: users.invites.revoke
+    method: DELETE
+    path: /api/v8/users/invites/{inviteId}
+    response: V8Result
+    permission: admin
   - name: hostgroups.list
     method: GET
     path: /api/v8/host-groups
@@ -413,3 +429,23 @@ schema:
   V8APITokenDeleted:
     fields:
       success: boolean
+  V8InviteList:
+    fields:
+      success: boolean
+      invites: object[]
+  V8InviteInput:
+    fields:
+      email: string
+      role: string
+      level: string?
+      hostIds: string[]?
+      days: integer?
+      send: boolean?
+      language: string?
+  V8InviteCreated:
+    fields:
+      success: boolean
+      invite: object
+      link: string
+      mailed: boolean
+      mailError: string?

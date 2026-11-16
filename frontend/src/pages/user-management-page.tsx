@@ -1,7 +1,7 @@
 import { PageBarActions } from "@/components/page-bar-actions";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useRemembered } from "@/lib/remembered";
-import { ChevronLeft, ChevronRight, KeyRound, Loader2, Lock, RefreshCw, Search, ShieldCheck, ShieldOff, Trash2, UserCog, UserPlus } from "lucide-react";
+import { ChevronLeft, ChevronRight, KeyRound, Loader2, MailPlus, Lock, RefreshCw, Search, ShieldCheck, ShieldOff, Trash2, UserCog, UserPlus } from "lucide-react";
 import { hostGroupApi, passwordProblem, roleCap, userAdminApi, type GrantLevel, type GroupGrant, type HostGroup, type HostGrant, type LoginEvent, type ManagedUser, type Role, type SessionInfo } from "@/api/account";
 import { v8Api } from "@/api/v8";
 import { useConfirm } from "@/components/confirm-dialog";
@@ -17,6 +17,7 @@ import "@/i18n/pages/account-email";
 import { formatTimestamp } from "@/lib/formatters";
 import { SessionsTable } from "@/pages/account-settings";
 import { ExpiryBadge, TemporaryAccount } from "@/pages/user-expiry";
+import { UserInvites } from "@/pages/user-invites";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
@@ -49,6 +50,7 @@ export function UserManagementPage() {
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [creating, setCreating] = useState(false);
+  const [inviting, setInviting] = useState(false);
   const [detail, setDetail] = useState<ManagedUser | null>(null);
   const [busy, setBusy] = useState(false);
   const [selfId, setSelfId] = useState("");
@@ -149,6 +151,7 @@ export function UserManagementPage() {
         </div>
         <PageBarActions>
           <Button variant="outline" onClick={() => void reload()} disabled={loading}><RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />{tx("刷新", "Refresh")}</Button>
+          <Button variant="outline" onClick={() => setInviting(true)}><MailPlus className="h-4 w-4" />{t("userInvites.button")}</Button>
           <Button onClick={() => setCreating(true)}><UserPlus className="h-4 w-4" />{tx("新建用户", "New user")}</Button>
         </PageBarActions>
       </div>
@@ -274,6 +277,7 @@ export function UserManagementPage() {
         </CardContent>
       </Card>
 
+      <UserInvites open={inviting} onOpenChange={setInviting} />
       <CreateUserDialog open={creating} onOpenChange={setCreating} onCreated={() => void reload()} roleLabel={roleLabel} />
       <Drawer open={Boolean(detail)} onOpenChange={(open) => !open && setDetail(null)}>
         <DrawerContent className="w-full max-w-2xl overflow-y-auto">
