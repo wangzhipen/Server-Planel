@@ -345,9 +345,10 @@ func (s *Server) agentRegister(writer http.ResponseWriter, request *http.Request
 		return
 	}
 	if s.services.Database != nil {
-		var agentCount int
-		if countErr := s.services.Database.QueryRowContext(request.Context(), "SELECT COUNT(*) FROM agents").Scan(&agentCount); countErr == nil {
-			if licenseErr := s.validateLicenseCapacity(request.Context(), agentCount+1, 0); licenseErr != nil {
+		// Drill machines take no seat (design V): they are left out of the
+		// count, and the one a running drill is making may go over it.
+		if agentCount, countErr := s.licensedAgents(request.Context()); countErr == nil {
+			if licenseErr := s.validateLicenseCapacity(request.Context(), agentCount+1, 0); licenseErr != nil && !drillHosts.takeSeat() {
 				writeAPIError(writer, http.StatusForbidden, "license agent limit exceeded")
 				return
 			}

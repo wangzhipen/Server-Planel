@@ -39,13 +39,60 @@ import (
 // the drill machine, the task center, the duty feed and the audit trail.
 
 // drillHostSet holds the hosts that are drill machines: they raise no
-// alert and leave the default host list.
+// alert, leave the default host list and take no licence seat. A drill
+// that is making its machine holds one seat open for the Agent that is
+// about to register (it is not a drill host until it has).
 type drillHostSet struct {
-	mu  sync.Mutex
-	ids map[string]bool
+	mu   sync.Mutex
+	ids  map[string]bool
+	open map[string]bool
 }
 
-var drillHosts = &drillHostSet{ids: map[string]bool{}}
+var drillHosts = &drillHostSet{ids: map[string]bool{}, open: map[string]bool{}}
+
+// expect holds a seat for drillID's machine until the returned func runs.
+func (d *drillHostSet) expect(drillID string) func() {
+	d.mu.Lock()
+	d.open[drillID] = true
+	d.mu.Unlock()
+	return func() {
+		d.mu.Lock()
+		delete(d.open, drillID)
+		d.mu.Unlock()
+	}
+}
+
+// takeSeat uses a held seat, at most once per drill.
+func (d *drillHostSet) takeSeat() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for id := range d.open {
+		delete(d.open, id)
+		return true
+	}
+	return false
+}
+
+// licensedAgents counts the Agents that take a licence seat: every Agent
+// but the drill machines'.
+func (s *Server) licensedAgents(ctx context.Context) (int, error) {
+	rows, err := s.services.Database.QueryContext(ctx, "SELECT host_id FROM agents")
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	count := 0
+	for rows.Next() {
+		var hostID string
+		if err := rows.Scan(&hostID); err != nil {
+			return 0, err
+		}
+		if !drillHosts.has(hostID) {
+			count++
+		}
+	}
+	return count, rows.Err()
+}
 
 func (d *drillHostSet) add(id string) {
 	if id == "" {
@@ -284,6 +331,7 @@ func (b *serverSandbox) Fit(ctx context.Context, need restoredrill.Need) (string
 // Create makes the machine with a login key of its own (a credential that
 // lives as long as the drill) and waits until the panel reaches it.
 func (b *serverSandbox) Create(ctx context.Context, actor hosts.User, drillID string, need restoredrill.Need) (backupcenter.DrillGuest, error) {
+	defer drillHosts.expect(drillID)()
 	guest := backupcenter.DrillGuest{Sandbox: serverSandboxID, Name: drillID}
 	credentials := b.server.services.Credentials
 	if credentials == nil {
@@ -516,6 +564,7 @@ func clientDrillError(code string) string {
 // Create asks the client to make the machine and waits until its Agent
 // registers with the panel (the host is named after the drill).
 func (b *clientSandbox) Create(ctx context.Context, actor hosts.User, drillID string, need restoredrill.Need) (backupcenter.DrillGuest, error) {
+	defer drillHosts.expect(drillID)()
 	guest := backupcenter.DrillGuest{Sandbox: b.id(), Name: drillID}
 	started := time.Now()
 	params := map[string]string{"drill": drillID, "family": need.Family, "cpus": "2",
