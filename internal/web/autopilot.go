@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"log"
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/ai"
@@ -202,7 +203,16 @@ func wireAutopilot(services *Services, hub *alerthub.Hub) {
 	}
 	if services.Remedies == nil {
 		services.Remedies = newRemedies(*services)
-		go services.Remedies.Resume(context.Background())
+		remedies := services.Remedies
+		go func() {
+			// The track record starts from the fixes already on the alerts.
+			if count, err := remedies.Backfill(context.Background()); err != nil {
+				log.Printf("remedy: backfill: %v", err)
+			} else if count > 0 {
+				log.Printf("remedy: track record has %d fixes from the alerts", count)
+			}
+			remedies.Resume(context.Background())
+		}()
 	}
 	if hub == nil {
 		return
@@ -211,6 +221,7 @@ func wireAutopilot(services *Services, hub *alerthub.Hub) {
 		hub.Quiet = services.Autopilot.Quiet
 		hub.Escalation = services.Autopilot.Escalation
 		services.Remedies.Autonomy = services.Autopilot.Autonomy
+		services.Remedies.SetMode = services.Autopilot.SetCategory
 		hub.OnFiring = services.Remedies.Auto
 		hub.Link = services.Autopilot.Link
 	}

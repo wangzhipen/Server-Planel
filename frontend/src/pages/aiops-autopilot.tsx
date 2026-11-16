@@ -20,11 +20,12 @@ import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
 import { EscalationLevels, type EscalationLevel } from "@/pages/alert-tuning";
 import { bilingualText } from "@/pages/task-format";
+import { LadderDrawer, LadderHints, LadderLine, LadderName, LadderScope, LadderSettingsBlock, useLadder, type LadderSettings } from "@/pages/aiops-trust-ladder";
 
 type BriefItem = { kind: string; level: string; title: string; detail?: string; hostId?: string; eventId?: string };
 type Brief = { score: number; state: "calm" | "attention" | "trouble"; items: BriefItem[]; overnight: string[]; firing: number; generatedAt: string; ai?: { used: number; budget: number } };
-type Autonomy = { actions: Record<string, string>; hosts: string[]; maxPerHour?: number };
-type Settings = { brief: { enabled: boolean; hour: number; channels: string[] }; weekly?: WeeklySettings; quiet: { enabled: boolean; start: string; end: string }; escalation?: { enabled: boolean; minutes: number; channels: string[]; warnings: boolean; more?: EscalationLevel[] }; autonomy: Autonomy; panelUrl: string; lastBriefAt?: string };
+type Autonomy = { actions: Record<string, string>; hosts: string[]; maxPerHour?: number; categoryHosts?: Record<string, string[]>; ladder?: LadderSettings };
+type Settings = { brief: { enabled: boolean; hour: number; channels: string[] }; weekly?: WeeklySettings; quiet: { enabled: boolean; start: string; end: string }; escalation?: { enabled: boolean; minutes: number; channels: string[]; warnings: boolean; more?: EscalationLevel[] }; autonomy: Autonomy; panelUrl: string; profile?: string; lastBriefAt?: string };
 type Template = { id: string; name: string; description: string; category: string; steps: number };
 type Channel = { id: string; name: string; type?: string; enabled?: boolean };
 type HostOption = { id: string; name?: string; address?: string };
@@ -159,6 +160,8 @@ export function AutopilotSettings({ hosts, hostName }: { hosts: HostOption[]; ho
   const [draft, setDraft] = useState<Settings | null>(null);
   const [busy, setBusy] = useState(false);
   const meta = useHostMeta();
+  const ladder = useLadder();
+  const [ladderOpen, setLadderOpen] = useState<string | null>(null);
   useEffect(() => {
     // A panel address never set starts as the one this browser uses.
     if (result.data?.settings && !draft) setDraft({ ...result.data.settings, panelUrl: result.data.settings.panelUrl || result.data.suggestedPanelUrl || "" });
@@ -175,6 +178,7 @@ export function AutopilotSettings({ hosts, hostName }: { hosts: HostOption[]; ho
     try {
       const response = await v8Api.call<{ settings: Settings }>("PUT", "/api/v8/aiops/settings", draft);
       setDraft(response.settings);
+      ladder.reload();
       toast(tx("已保存", "Saved"), tx("新设置立即生效", "The new settings apply now"));
     } catch (error) {
       toast(tx("保存失败", "Could not save"), errorMessage(error, t));
@@ -276,8 +280,10 @@ export function AutopilotSettings({ hosts, hostName }: { hosts: HostOption[]; ho
             {templates.map((template) => (
               <li key={template.id} className="flex flex-wrap items-center gap-3 px-3 py-2.5">
                 <div className="min-w-0 flex-1 basis-64">
-                  <p className="text-sm font-medium">{template.name}</p>
+                  <LadderName name={template.name} onOpen={() => setLadderOpen(template.category)} />
                   <p className="text-xs text-muted-foreground">{template.description} · {tx("{n} 步", "{n} steps", { n: template.steps })}</p>
+                  <LadderLine track={ladder.tracks[template.category]} />
+                  <LadderScope own={Boolean(draft.autonomy.categoryHosts?.[template.category])} hosts={draft.autonomy.categoryHosts?.[template.category]} hostName={hostName} />
                 </div>
                 <div className="flex overflow-hidden rounded-md border text-xs" role="radiogroup" aria-label={template.name}>
                   {(["suggest", "dryrun", "auto"] as const).map((mode) => (
@@ -286,9 +292,14 @@ export function AutopilotSettings({ hosts, hostName }: { hosts: HostOption[]; ho
                     </PlainButton>
                   ))}
                 </div>
+                <div className="basis-full space-y-1.5 empty:hidden">
+                  <LadderHints track={ladder.tracks[template.category]} name={template.name} hostName={hostName} onEvidence={() => setLadderOpen(template.category)} onStepped={(settings) => { setDraft(settings as Settings); ladder.reload(); }} />
+                </div>
               </li>
             ))}
           </ul>
+          <LadderDrawer category={ladderOpen} name={templates.find((item) => item.category === ladderOpen)?.name || ""} hostName={hostName} onClose={() => setLadderOpen(null)} />
+          <LadderSettingsBlock profile={draft.profile || "personal"} value={draft.autonomy.ladder || {}} onProfile={(profile) => set((value) => { value.profile = profile; return value; })} onChange={(next) => set((value) => { value.autonomy.ladder = next; return value; })} />
           <p className="rounded-lg bg-muted/40 px-3 py-2 text-xs text-muted-foreground">{t("autonomy.limits")}</p>
           <label className="flex flex-wrap items-center gap-2 text-sm">
             {t("autonomy.maxPerHour")}

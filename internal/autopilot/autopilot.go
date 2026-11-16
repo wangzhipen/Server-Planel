@@ -68,6 +68,10 @@ type Settings struct {
 	// PanelURL is the address the panel is opened at ("https://panel.example
 	// .com"); messages link to it so an alert opens from a phone.
 	PanelURL string `json:"panelUrl"`
+	// Profile is who uses the panel: "personal" (default), "studio" or
+	// "business". Only defaults depend on it (step-up suggestions, what the
+	// duty card opens, which outside changes need confirming).
+	Profile string `json:"profile"`
 	// LastBriefAt is when the brief was last pushed.
 	LastBriefAt *time.Time `json:"lastBriefAt,omitempty"`
 	// LastWeeklyAt is when the weekly report was last pushed.
@@ -138,7 +142,43 @@ func (s Settings) normalized() Settings {
 		s.Autonomy.Hosts = []string{}
 	}
 	sort.Strings(s.Autonomy.Hosts)
+	if s.Profile != remedy.ProfileStudio && s.Profile != remedy.ProfileBusiness {
+		s.Profile = remedy.ProfilePersonal
+	}
+	s.Autonomy.Profile = s.Profile
+	s.Autonomy.Ladder = s.Autonomy.Ladder.WithDefaults(s.Profile)
+	categoryHosts := map[string][]string{}
+	for _, category := range remedy.Categories {
+		if hosts, ok := s.Autonomy.CategoryHosts[category]; ok {
+			hosts = append([]string{}, hosts...)
+			sort.Strings(hosts)
+			categoryHosts[category] = hosts
+		}
+	}
+	s.Autonomy.CategoryHosts = categoryHosts
 	return s
+}
+
+// SetCategory changes one category's mode, and with hosts the hosts it
+// runs on by itself (trust ladder); everything else is kept.
+func (s *Service) SetCategory(ctx context.Context, category, mode string, hosts []string) error {
+	value := s.Settings(ctx)
+	// The cached settings share their maps; change copies.
+	actions := map[string]string{}
+	for key, item := range value.Autonomy.Actions {
+		actions[key] = item
+	}
+	actions[category] = mode
+	categoryHosts := map[string][]string{}
+	for key, item := range value.Autonomy.CategoryHosts {
+		categoryHosts[key] = item
+	}
+	if hosts != nil {
+		categoryHosts[category] = hosts
+	}
+	value.Autonomy.Actions, value.Autonomy.CategoryHosts = actions, categoryHosts
+	_, err := s.Save(ctx, value)
+	return err
 }
 
 // Store keeps the settings (the panel settings table).

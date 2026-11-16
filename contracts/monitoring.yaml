@@ -248,6 +248,17 @@ routes:
     request: object
     response: V8AIOpsSettings
     permission: admin
+  - name: aiops.remedy.track
+    method: GET
+    path: /api/v8/ai/remedy/track
+    response: V8RemedyTrack
+    permission: admin
+  - name: aiops.remedy.ladder
+    method: POST
+    path: /api/v8/ai/remedy/ladder
+    request: V8RemedyLadderInput
+    response: V8RemedyLadderResult
+    permission: admin
 schema:
   V8MonitoringStatus:
     fields:
@@ -500,6 +511,22 @@ schema:
       settings: object
       templates: object[]?
       suggestedPanelUrl: string?
+  V8RemedyTrack:
+    fields:
+      success: boolean
+      categories: object[]
+      runs: object[]?
+      ladder: object[]?
+  V8RemedyLadderInput:
+    fields:
+      category: string
+      to: string
+      hosts: string[]?
+  V8RemedyLadderResult:
+    fields:
+      success: boolean
+      entry: object
+      settings: object
   V8AlertCenterMaintenanceRequest:
     fields:
       hostId: string

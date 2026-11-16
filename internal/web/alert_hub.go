@@ -133,6 +133,14 @@ func newRemedies(services Services) *remedy.Service {
 	if services.Runbooks != nil && services.TaskCenter != nil {
 		service.Runner, service.Tasks = services.Runbooks, services.TaskCenter
 	}
+	if services.Database != nil {
+		service.Record = remedy.NewSQLTrackStore(services.Database)
+	}
+	if recorder := services.Audit; recorder != nil {
+		service.Audit = func(ctx context.Context, userID, action, target, hostID, message string) {
+			audit.RecordBestEffort(ctx, recorder, audit.Event{UserID: userID, Role: "system", Action: action, Target: target, HostID: hostID, Outcome: "success", Message: message})
+		}
+	}
 	// Automatic fixes leave alone a host the AI may not change and a host
 	// that is isolated (plan A3).
 	aiService, securityService := services.AI, services.Security

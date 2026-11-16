@@ -33,6 +33,8 @@ func reauthRequired(path, method string) bool {
 		path == "/api/v8/account/email" && method == http.MethodPost,
 		path == "/api/v8/settings/mail" && method == http.MethodPut,
 		path == "/api/v8/settings/panel-backups/download" && method == http.MethodPost,
+		// Letting the panel fix hosts by itself (trust ladder).
+		path == "/api/v8/ai/remedy/ladder" && method == http.MethodPost,
 		path == "/api/v8/users" || strings.HasPrefix(path, "/api/v8/users/"):
 		return true
 	}

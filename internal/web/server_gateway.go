@@ -444,7 +444,9 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	alertCenter.P95 = metricP95(s.services.Prometheus)
 	v8api.RegisterAlertCenterRoutes(gateway.API(), alertCenter)
 	v8api.RegisterAlertFatigueRoutes(gateway.API(), alertCenter)
-	v8api.RegisterAutopilotRoutes(gateway.API(), &v8api.AutopilotHandler{Autopilot: s.services.Autopilot, Audit: s.services.Audit})
+	autopilotHandler := &v8api.AutopilotHandler{Autopilot: s.services.Autopilot, Audit: s.services.Audit, Remedies: s.services.Remedies}
+	v8api.RegisterAutopilotRoutes(gateway.API(), autopilotHandler)
+	v8api.RegisterRemedyTrackRoutes(gateway.API(), autopilotHandler)
 	v8api.RegisterAIExtraRoutes(gateway.API(), &v8api.AIExtraHandler{Core: s.services.AI, Diagnostics: aiv8service.NewService(s.services.AI, aiProviders, s.services.Hosts, s.services.Audit), Automation: s.services.AIAutomation, Knowledge: s.services.AIKnowledge, MCPClient: s.services.MCPClient, Evals: s.services.AIEvals, RunbookRunner: s.services.Runbooks, Audit: s.services.Audit, Hosts: s.services.Hosts})
 	databaseHandler := v8api.NewDatabaseHandler(s.services.DatabaseService, s.services.Credentials, s.services.DatabaseBackups, s.services.TaskCenter)
 	if s.services.Settings != nil {

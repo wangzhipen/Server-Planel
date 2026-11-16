@@ -693,6 +693,14 @@ CREATE TABLE IF NOT EXISTS user_known_devices (user_id text NOT NULL, device_key
 CREATE TABLE IF NOT EXISTS user_passkeys (id text PRIMARY KEY, user_id text NOT NULL, name text NOT NULL, credential text NOT NULL, created_at timestamptz NOT NULL, last_used_at timestamptz);
 CREATE INDEX IF NOT EXISTS user_passkeys_user ON user_passkeys(user_id);
 CREATE TABLE IF NOT EXISTS user_passkey_handles (user_id text PRIMARY KEY, handle text NOT NULL UNIQUE);
+-- Trust ladder (design T, internal/remedy/track.go): one row per fix and
+-- per change of a category's mode. Times are fixed-width UTC text, as the
+-- store also creates these tables on SQLite.
+CREATE TABLE IF NOT EXISTS remedy_runs (id text PRIMARY KEY, event_id text NOT NULL, runbook_id text NOT NULL, category text NOT NULL DEFAULT '', host_id text NOT NULL DEFAULT '', mode text NOT NULL, outcome text NOT NULL, run_by text NOT NULL DEFAULT '', started_at text NOT NULL, finished_at text NOT NULL DEFAULT '', note text NOT NULL DEFAULT '', followed_by text NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS remedy_runs_started ON remedy_runs(started_at);
+CREATE INDEX IF NOT EXISTS remedy_runs_host ON remedy_runs(host_id, runbook_id, started_at);
+CREATE TABLE IF NOT EXISTS remedy_ladder_log (id text PRIMARY KEY, category text NOT NULL, from_mode text NOT NULL, to_mode text NOT NULL, reason text NOT NULL DEFAULT '', changed_by text NOT NULL DEFAULT '', hosts text NOT NULL DEFAULT '[]', changed_at text NOT NULL);
+CREATE INDEX IF NOT EXISTS remedy_ladder_log_category ON remedy_ladder_log(category, changed_at);
 INSERT INTO schema_version(version, applied_at) VALUES (28, now())
 ON CONFLICT(version) DO UPDATE SET applied_at = EXCLUDED.applied_at;
 COMMIT;

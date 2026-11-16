@@ -17,6 +17,8 @@ import (
 type AutopilotHandler struct {
 	Autopilot *autopilot.Service
 	Audit     *audit.Service
+	// Remedies keeps the fix track record (trust ladder).
+	Remedies *remedy.Service
 }
 
 func RegisterAutopilotRoutes(group *gin.RouterGroup, handler *AutopilotHandler) {
@@ -131,7 +133,11 @@ func (h *AutopilotHandler) SaveSettings(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid settings"})
 		return
 	}
+	before := h.Autopilot.Settings(c.Request.Context()).Autonomy
 	saved, err := h.Autopilot.Save(c.Request.Context(), input)
+	if err == nil && h.Remedies != nil {
+		h.Remedies.LogSettingsChange(c.Request.Context(), actor.ID, before, saved.Autonomy)
+	}
 	audit.RecordBestEffort(c.Request.Context(), h.Audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: "aiops.settings.save", Outcome: outcomeOf(err)})
 	switch {
 	case errors.Is(err, autopilot.ErrInvalid):
@@ -140,5 +146,70 @@ func (h *AutopilotHandler) SaveSettings(c *gin.Context) {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": err.Error()})
 	default:
 		c.JSON(http.StatusOK, gin.H{"success": true, "settings": saved})
+	}
+}
+
+// RegisterRemedyTrackRoutes serves the fix track record and the trust
+// ladder (design T).
+func RegisterRemedyTrackRoutes(group *gin.RouterGroup, handler *AutopilotHandler) {
+	group.GET(generated.GinPath("aiops.remedy.track"), handler.RemedyTrack)
+	group.POST(generated.GinPath("aiops.remedy.ladder"), handler.RemedyLadder)
+}
+
+// RemedyTrack is each category's record over 90 days and the step up it
+// supports; with ?category= also its runs and ladder changes.
+func (h *AutopilotHandler) RemedyTrack(c *gin.Context) {
+	if !h.admin(c) {
+		return
+	}
+	if h.Remedies == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": remedy.ErrNoTrack.Error()})
+		return
+	}
+	category := strings.TrimSpace(c.Query("category"))
+	view, err := h.Remedies.Track(c.Request.Context(), category, true)
+	if err != nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "categories": view.Categories, "runs": view.Runs, "ladder": view.Ladder})
+}
+
+// RemedyLadder steps a category up (a suggestion the administrator took)
+// or down. It needs a recent identity check (internal/web/reauth.go).
+func (h *AutopilotHandler) RemedyLadder(c *gin.Context) {
+	if !h.admin(c) {
+		return
+	}
+	actor, _ := actorFromContext(c)
+	var input generated.V8RemedyLadderInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid ladder change"})
+		return
+	}
+	if h.Remedies == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": remedy.ErrNoTrack.Error()})
+		return
+	}
+	before := h.Autopilot.Settings(c.Request.Context()).Autonomy.Actions[input.Category]
+	entry, err := h.Remedies.Step(c.Request.Context(), actor.ID, strings.TrimSpace(input.Category), strings.TrimSpace(input.To), input.Hosts, "")
+	action := "remedy.promote"
+	if err == nil && entry.Reason == remedy.ReasonManual {
+		action = "remedy.demote"
+	} else if err != nil && input.To == remedy.ModeSuggest {
+		action = "remedy.demote"
+	}
+	message := before + " -> " + input.To
+	if err != nil {
+		message = err.Error()
+	}
+	audit.RecordBestEffort(c.Request.Context(), h.Audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: action, Target: input.Category, Outcome: outcomeOf(err), Message: message})
+	switch {
+	case errors.Is(err, remedy.ErrLadder):
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
+	case err != nil:
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": err.Error()})
+	default:
+		c.JSON(http.StatusOK, gin.H{"success": true, "entry": entry, "settings": h.Autopilot.Settings(c.Request.Context())})
 	}
 }

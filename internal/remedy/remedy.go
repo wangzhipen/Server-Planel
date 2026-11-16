@@ -83,6 +83,14 @@ type Service struct {
 	Poll      time.Duration
 	VerifyFor time.Duration
 	Now       func() time.Time
+	// Record keeps the track record (trust ladder); the cooldowns and the
+	// hourly limit are read from it so a restart does not reset them.
+	Record TrackStore
+	// SetMode changes one category's mode (and, when hosts is not nil, the
+	// hosts it runs on by itself) in the autonomy settings.
+	SetMode func(ctx context.Context, category, mode string, hosts []string) error
+	// Audit records the panel's own ladder changes.
+	Audit func(ctx context.Context, userID, action, target, hostID, message string)
 
 	mu     sync.Mutex
 	auto   map[string]time.Time
@@ -100,6 +108,13 @@ type Autonomy struct {
 	// MaxPerHour bounds the automatic fixes on one host in an hour
 	// (default 3).
 	MaxPerHour int `json:"maxPerHour,omitempty"`
+	// CategoryHosts are the hosts of a category that was stepped up with
+	// its own host list (trust ladder); the others use Hosts.
+	CategoryHosts map[string][]string `json:"categoryHosts,omitempty"`
+	// Ladder are the step-up thresholds; Profile is the usage profile their
+	// defaults come from (personal, studio, business).
+	Ladder  LadderSettings `json:"ladder"`
+	Profile string         `json:"profile,omitempty"`
 }
 
 // Modes of a category.
@@ -259,6 +274,7 @@ func (s *Service) Remediate(ctx context.Context, user hosts.User, event alerthub
 	if err != nil {
 		return event, task, err
 	}
+	s.saveRun(ctx, runFrom(event.ID, remediation))
 	go s.follow(user, updated, remediation, book)
 	return updated, task, nil
 }
@@ -304,6 +320,14 @@ func (s *Service) follow(user hosts.User, event alerthub.Event, remediation aler
 		remediation.Status, remediation.CheckedAt = status, &now
 		if _, err := s.Hub.SetRemediation(ctx, event.ID, remediation); err != nil {
 			log.Printf("remedy: record %s: %v", event.ID, err)
+		}
+		if status == "verifying" {
+			return
+		}
+		run := runFrom(event.ID, remediation)
+		s.saveRun(ctx, run)
+		if remediation.Auto {
+			s.afterAuto(ctx, run, event.Title)
 		}
 	}
 	deadline := remediation.StartedAt.Add(maxRun)
@@ -378,7 +402,7 @@ func (s *Service) Auto(event alerthub.Event) {
 	defer cancel()
 	settings := s.Autonomy(ctx)
 	mode := settings.Actions[builtin.Category]
-	if (mode != ModeAuto && mode != ModeDryRun) || !contains(settings.Hosts, event.HostID) {
+	if (mode != ModeAuto && mode != ModeDryRun) || !contains(settings.HostsFor(builtin.Category), event.HostID) {
 		return
 	}
 	if mode == ModeDryRun {
@@ -390,6 +414,10 @@ func (s *Service) Auto(event alerthub.Event) {
 			s.skip(ctx, event, builtin, reason)
 			return
 		}
+	}
+	if reason := s.trackLimit(ctx, event.HostID, builtin.ID, settings.MaxPerHour); reason != "" {
+		s.skip(ctx, event, builtin, reason)
+		return
 	}
 	key := event.HostID + "\x00" + builtin.ID
 	if reason := s.claimAuto(key, event.HostID, settings.MaxPerHour); reason != "" {
@@ -419,10 +447,10 @@ func (s *Service) claimAuto(key, hostID string, maxPerHour int) string {
 		s.starts = map[string][]time.Time{}
 	}
 	if at, ok := s.failed[key]; ok && now.Sub(at) < failCooldown {
-		return "上次自动处置没有解决问题，24 小时内不再自动执行 / The last automatic fix did not work; it is not retried for 24 hours"
+		return failReason
 	}
 	if at, ok := s.auto[key]; ok && now.Sub(at) < autoCooldown {
-		return "同一处置 6 小时内只自动执行一次 / The same fix runs by itself once in 6 hours"
+		return cooldownReason
 	}
 	recent := []time.Time{}
 	for _, at := range s.starts[hostID] {
@@ -432,11 +460,20 @@ func (s *Service) claimAuto(key, hostID string, maxPerHour int) string {
 	}
 	if len(recent) >= maxPerHour {
 		s.starts[hostID] = recent
-		return fmt.Sprintf("这台主机 1 小时内已自动处置 %d 次，达到上限 / This host reached its limit of %d automatic fixes an hour", len(recent), maxPerHour)
+		return hourlyReason(len(recent), maxPerHour)
 	}
 	s.starts[hostID] = append(recent, now)
 	s.auto[key] = now
 	return ""
+}
+
+const (
+	failReason     = "上次自动处置没有解决问题，24 小时内不再自动执行 / The last automatic fix did not work; it is not retried for 24 hours"
+	cooldownReason = "同一处置 6 小时内只自动执行一次 / The same fix runs by itself once in 6 hours"
+)
+
+func hourlyReason(count, maxPerHour int) string {
+	return fmt.Sprintf("这台主机 1 小时内已自动处置 %d 次，达到上限 / This host reached its limit of %d automatic fixes an hour", count, maxPerHour)
 }
 
 func (s *Service) markFailed(hostID, runbookID string) {
@@ -464,6 +501,7 @@ func (s *Service) rehearse(ctx context.Context, event alerthub.Event, builtin Te
 	if _, err := s.Hub.SetRemediation(ctx, event.ID, remediation); err != nil {
 		log.Printf("remedy: dry run for %s: %v", event.ID, err)
 	}
+	s.saveRun(ctx, runFrom(event.ID, remediation))
 }
 
 // skip records on the alert why the panel did not fix it by itself.
@@ -472,6 +510,7 @@ func (s *Service) skip(ctx context.Context, event alerthub.Event, builtin Templa
 	if _, err := s.Hub.SetRemediation(ctx, event.ID, remediation); err != nil {
 		log.Printf("remedy: skip for %s: %v", event.ID, err)
 	}
+	s.saveRun(ctx, runFrom(event.ID, remediation))
 }
 
 // maxRun bounds how long a run is followed (the runner's step timeouts end
