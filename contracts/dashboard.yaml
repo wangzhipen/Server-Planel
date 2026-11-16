@@ -23,6 +23,16 @@ routes:
     request: V8DutyStateInput
     response: V8DutyStateResult
     permission: authenticated
+  - name: dashboard.handover.latest
+    method: GET
+    path: /api/v8/dashboard/handover/latest
+    response: V8HandoverLatest
+    permission: admin
+  - name: dashboard.handover
+    method: GET
+    path: /api/v8/dashboard/handover
+    response: V8HandoverList
+    permission: admin
 schema:
   V8DashboardOperations:
     fields:
@@ -64,3 +74,11 @@ schema:
     fields:
       success: boolean
       state: object
+  V8HandoverLatest:
+    fields:
+      success: boolean
+      handover: object
+  V8HandoverList:
+    fields:
+      success: boolean
+      handovers: object[]

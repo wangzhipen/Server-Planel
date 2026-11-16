@@ -1,9 +1,12 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
+	"strconv"
 
+	core "github.com/dapenginfo/server-panel-v4/internal/ai"
 	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/duty"
@@ -17,12 +20,16 @@ type DutyHandler struct {
 	Audit *audit.Service
 	// CanHost reports whether a user may see a host's items.
 	CanHost func(user hosts.User, hostID string) bool
+	// Handovers reads the saved daily handovers, newest first.
+	Handovers func(ctx context.Context, limit int) ([]core.Report, error)
 }
 
 func RegisterDutyRoutes(group *gin.RouterGroup, handler *DutyHandler) {
 	group.GET(generated.GinPath("dashboard.duty"), handler.Feed)
 	group.POST(generated.GinPath("dashboard.duty.snooze"), handler.Snooze)
 	group.POST(generated.GinPath("dashboard.duty.dismiss"), handler.Dismiss)
+	group.GET(generated.GinPath("dashboard.handover.latest"), handler.HandoverLatest)
+	group.GET(generated.GinPath("dashboard.handover"), handler.HandoverList)
 }
 
 func (h *DutyHandler) viewer(c *gin.Context) (duty.Viewer, bool) {
@@ -92,4 +99,51 @@ func (h *DutyHandler) change(c *gin.Context, dismiss bool) {
 		h.Duty.Invalidate()
 		c.JSON(http.StatusOK, gin.H{"success": true, "state": state})
 	}
+}
+
+// HandoverLatest is the newest daily handover (null before the first);
+// HandoverList the history (limit, default 30, at most 100). Admin only:
+// a handover covers every host.
+func (h *DutyHandler) HandoverLatest(c *gin.Context) {
+	items, ok := h.handovers(c, 1)
+	if !ok {
+		return
+	}
+	var latest any
+	if len(items) > 0 {
+		latest = items[0]
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "handover": latest})
+}
+
+func (h *DutyHandler) HandoverList(c *gin.Context) {
+	limit, _ := strconv.Atoi(c.Query("limit"))
+	if limit <= 0 {
+		limit = 30
+	}
+	items, ok := h.handovers(c, min(limit, 100))
+	if !ok {
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "handovers": items})
+}
+
+func (h *DutyHandler) handovers(c *gin.Context, limit int) ([]gin.H, bool) {
+	if !requireAdmin(c) {
+		return nil, false
+	}
+	if h == nil || h.Handovers == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "handover unavailable"})
+		return nil, false
+	}
+	reports, err := h.Handovers(c.Request.Context(), limit)
+	if err != nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "handover unavailable"})
+		return nil, false
+	}
+	out := []gin.H{}
+	for _, report := range reports {
+		out = append(out, gin.H{"id": report.ID, "title": report.Title, "summary": report.Summary, "text": report.Content, "createdAt": report.CreatedAt})
+	}
+	return out, true
 }

@@ -596,3 +596,13 @@ func categoryName(category string) string {
 	}
 	return category
 }
+
+// dutyHandovers reads the saved handovers for the handover API.
+func dutyHandovers(services *Services) func(ctx context.Context, limit int) ([]ai.Report, error) {
+	if services.AI == nil {
+		return nil
+	}
+	return func(ctx context.Context, limit int) ([]ai.Report, error) {
+		return services.AI.Reports(ctx, "handover", limit)
+	}
+}
