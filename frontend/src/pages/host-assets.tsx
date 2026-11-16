@@ -1,12 +1,17 @@
 import { useMemo, useState } from "react";
+import { GitCompare } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { DataTable, type DataColumn } from "@/components/data-table";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n } from "@/i18n";
+import "@/i18n/pages/changes";
 import { formatTimestamp } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 import { Select } from "@/components/ui/select";
+import { ChangeAnswer } from "@/pages/host-change-answer";
+import { ChangeIgnoreRules, STATE_CATEGORIES, StateCompareDialog, stateValue } from "@/pages/host-state-compare";
 
 export type AssetChange = {
   id: string;
@@ -16,9 +21,18 @@ export type AssetChange = {
   before?: string;
   after?: string;
   changedAt: string;
+  source?: "panel" | "system" | "outside" | "";
+  actorKind?: string;
+  auditId?: string;
+  sensitive?: boolean;
+  ackState?: "" | "mine" | "not_mine" | "ignored";
+  ackNote?: string;
+  hint?: string;
 };
 
-const CATEGORIES = ["system", "cpu", "memory", "disk", "network", "software", "package", "docker"] as const;
+const CATEGORIES = ["system", "cpu", "memory", "disk", "network", "software", "package", "docker", ...STATE_CATEGORIES] as const;
+const SOURCES = ["outside", "panel", "system"] as const;
+const SOURCE_TONE: Record<string, "danger" | "warning" | "secondary" | "success"> = { outside: "warning", panel: "success", system: "secondary" };
 
 /** The item an asset change is about, in the reader's language. */
 export function assetSubject(change: Pick<AssetChange, "category" | "key">, tx: (zh: string, en: string) => string) {
@@ -69,33 +83,53 @@ export function categoryLabel(category: string, tx: (zh: string, en: string) => 
 }
 
 /**
- * What changed on a host's system, hardware, disks, network configuration
- * and installed software, as the Agent saw it. Changes that come and go all
- * day (load, free space, container interfaces) are not recorded.
+ * What changed on a host, as the Agent saw it: system, hardware, network and
+ * software, and with a current Agent its configuration files, ports,
+ * services, firewall, containers, accounts and scheduled jobs. Each change
+ * says who made it; changes made outside the panel can be owned or reported.
  */
 export function HostAssetChanges({ hostId }: { hostId: string }) {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const [category, setCategory] = useState("");
-  const result = useV8Query<{ changes?: AssetChange[] }>(
+  const [source, setSource] = useState("");
+  const [compare, setCompare] = useState(false);
+  const [version, setVersion] = useState(0);
+  const result = useV8Query<{ changes?: AssetChange[]; fingerprint?: boolean }>(
     (signal) => v8Api.call("GET", `/api/v8/hosts/${encodeURIComponent(hostId)}/asset-changes?limit=1000`, undefined, { signal }),
-    [hostId],
-    { passSignal: true, staleWhileRevalidate: true, dedupKey: `asset-changes:${hostId}` },
+    [hostId, version],
+    { passSignal: true, staleWhileRevalidate: true, dedupKey: `asset-changes:${hostId}:${version}` },
   );
   const all = useMemo(() => result.data?.changes || [], [result.data]);
-  const rows = useMemo(() => (category ? all.filter((change) => change.category === category) : all), [all, category]);
+  const rows = useMemo(() => all.filter((change) => (!category || change.category === category) && (!source || change.source === source)), [all, category, source]);
   const present = useMemo(() => new Set(all.map((change) => change.category)), [all]);
-  const kindLabel = (kind: string) => (kind === "added" ? tx("新增", "Added") : kind === "removed" ? tx("移除", "Removed") : tx("变更", "Changed"));
+  const categoryName = (value: string) => ((STATE_CATEGORIES as readonly string[]).includes(value) ? t(`changes.cat_${value}`) : categoryLabel(value, tx));
+  const answered = () => setVersion((value) => value + 1);
+  const shown = (row: AssetChange, value: string | undefined) => stateValue(row.category, row.kind, value, t);
   const columns = useMemo<DataColumn<AssetChange>[]>(() => [
-    { key: "changedAt", header: tx("时间", "When"), width: 170, value: (row) => row.changedAt, csv: (row) => row.changedAt, cell: (row) => <span className="num whitespace-nowrap text-muted-foreground">{formatTimestamp(row.changedAt)}</span> },
-    { key: "kind", header: tx("类型", "Kind"), width: 90, value: (row) => row.kind, csv: (row) => kindLabel(row.kind), cell: (row) => <Badge variant={row.kind === "removed" ? "danger" : row.kind === "added" ? "success" : "warning"}>{kindLabel(row.kind)}</Badge> },
-    { key: "category", header: tx("分类", "Category"), width: 90, value: (row) => categoryLabel(row.category, tx), cell: (row) => categoryLabel(row.category, tx) },
-    { key: "subject", header: tx("项目", "Item"), required: true, value: (row) => assetSubject(row, tx), cell: (row) => <span className="font-medium">{assetSubject(row, tx)}</span> },
-    { key: "before", header: tx("变更前", "Before"), value: (row) => row.before, cell: (row) => <span className={cn("break-all text-muted-foreground", row.kind === "changed" && "line-through decoration-muted-foreground/40")}>{row.before || "—"}</span> },
-    { key: "after", header: tx("变更后", "After"), value: (row) => row.after, cell: (row) => <span className="break-all">{row.after || "—"}</span> },
-  ], [tx]);
+    { key: "changedAt", header: t("changes.when"), width: 170, value: (row) => row.changedAt, csv: (row) => row.changedAt, cell: (row) => <span className="num whitespace-nowrap text-muted-foreground">{formatTimestamp(row.changedAt)}</span> },
+    { key: "kind", header: t("changes.kind"), width: 90, value: (row) => row.kind, csv: (row) => t(`changes.kind_${row.kind}`), cell: (row) => <Badge variant={row.kind === "removed" ? "danger" : row.kind === "added" ? "success" : "warning"}>{t(`changes.kind_${row.kind}`)}</Badge> },
+    { key: "category", header: t("changes.category"), width: 100, value: (row) => categoryName(row.category), cell: (row) => categoryName(row.category) },
+    { key: "subject", header: t("changes.item"), required: true, value: (row) => assetSubject(row, tx), cell: (row) => <span className="break-all font-medium">{assetSubject(row, tx)}</span> },
+    { key: "before", header: t("changes.before"), value: (row) => row.before, cell: (row) => <span className={cn("break-all text-muted-foreground", row.kind === "changed" && "line-through decoration-muted-foreground/40")}>{row.category === "config" ? stateValue(row.category, "before", row.before, t) : row.before || "—"}</span> },
+    { key: "after", header: t("changes.after"), value: (row) => row.after, cell: (row) => <span className="break-all">{shown(row, row.after)}</span> },
+    {
+      key: "source", header: t("changes.source"), width: 220, value: (row) => row.source || "", csv: (row) => t(`changes.source_${row.source || "unknown"}`), cell: (row) => (
+        <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+          {row.source ? <Badge variant={SOURCE_TONE[row.source] || "secondary"}>{t(`changes.source_${row.source}`)}</Badge> : <span className="text-muted-foreground">—</span>}
+          {row.actorKind === "ai" && <span className="text-xs text-muted-foreground">{t("changes.actor_ai")}</span>}
+          {row.sensitive && <Badge variant="danger">{t("changes.sensitive")}</Badge>}
+          {row.ackState && <span className="text-xs text-muted-foreground" title={row.ackNote || undefined}>{t(`changes.ack_${row.ackState}`)}</span>}
+          {row.source === "outside" && !row.ackState && <ChangeAnswer hostId={hostId} changeId={row.id} onDone={answered} />}
+          {row.hint && row.source === "outside" && <span className="basis-full text-xs text-muted-foreground">{t("changes.loggedIn", { who: row.hint })}</span>}
+        </span>
+      ),
+    },
+  ], [t, tx, hostId]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="space-y-2">
-      <p className="text-xs text-muted-foreground">{tx("由 Agent 定时上报比对：系统版本、内核、CPU、内存容量、磁盘、网卡与路由、DNS、软件版本的变化。负载、剩余空间、容器临时网卡等不记录。", "Compared on each Agent report: OS version, kernel, CPU, memory size, disks, interfaces and routes, DNS and software versions. Load, free space and container interfaces are not recorded.")}</p>
+      <p className="text-xs text-muted-foreground">{t("changes.intro")}</p>
+      {result.data && result.data.fingerprint === false && <p role="note" className="rounded-lg bg-warning/10 px-3 py-2 text-xs text-warning">{t("changes.oldAgent")}</p>}
+      <ChangeIgnoreRules hostId={hostId} version={version} categoryName={categoryName} />
       <DataTable
         id="host-asset-changes"
         columns={columns}
@@ -106,15 +140,23 @@ export function HostAssetChanges({ hostId }: { hostId: string }) {
         onRetry={result.reload}
         initialSort={{ key: "changedAt", direction: "desc" }}
         exportName={`asset-changes-${hostId}`}
-        emptyTitle={tx("还没有检测到变更", "No changes detected yet")}
-        emptyHint={tx("Agent 首次上报作为基线；之后系统、硬件、网络或软件有变化会出现在这里。", "The Agent's first report is the baseline; later changes to the system, hardware, network or software appear here.")}
+        emptyTitle={t("changes.empty")}
+        emptyHint={t("changes.emptyHint")}
         toolbar={
-          <Select aria-label={tx("分类", "Category")} value={category} onChange={(event) => setCategory(event.target.value)} className="w-auto h-9 rounded-md border border-input bg-card px-2 text-sm">
-            <option value="">{tx("全部分类", "All categories")}</option>
-            {CATEGORIES.filter((item) => present.has(item)).map((item) => <option key={item} value={item}>{categoryLabel(item, tx)}</option>)}
-          </Select>
+          <div className="flex flex-wrap items-center gap-2">
+            <Select aria-label={t("changes.category")} value={category} onChange={(event) => setCategory(event.target.value)} className="w-auto h-9 rounded-md border border-input bg-card px-2 text-sm">
+              <option value="">{t("changes.allCategories")}</option>
+              {CATEGORIES.filter((item) => present.has(item)).map((item) => <option key={item} value={item}>{categoryName(item)}</option>)}
+            </Select>
+            <Select aria-label={t("changes.source")} value={source} onChange={(event) => setSource(event.target.value)} className="w-auto h-9 rounded-md border border-input bg-card px-2 text-sm">
+              <option value="">{t("changes.allSources")}</option>
+              {SOURCES.map((item) => <option key={item} value={item}>{t(`changes.source_${item}`)}</option>)}
+            </Select>
+            <Button size="sm" variant="outline" onClick={() => setCompare(true)}><GitCompare className="h-4 w-4" />{t("changes.compare")}</Button>
+          </div>
         }
       />
+      <StateCompareDialog hostId={hostId} open={compare} onOpenChange={setCompare} categoryName={categoryName} />
     </div>
   );
 }

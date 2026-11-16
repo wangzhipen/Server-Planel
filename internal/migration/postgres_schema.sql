@@ -705,6 +705,10 @@ CREATE TABLE IF NOT EXISTS duty_item_state (item_key TEXT PRIMARY KEY, dismissed
 CREATE TABLE IF NOT EXISTS duty_seen (item_key TEXT PRIMARY KEY, first_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS duty_seen_first ON duty_seen(first_at);
 
+-- Change tracking (design C): rules that stop asking about outside changes.
+CREATE TABLE IF NOT EXISTS change_ignore_rules (id TEXT PRIMARY KEY, host_id TEXT NOT NULL, category TEXT NOT NULL, pattern TEXT NOT NULL DEFAULT '', created_by TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS change_ignore_rules_host ON change_ignore_rules(host_id);
+
 INSERT INTO schema_version(version, applied_at) VALUES (28, now())
 ON CONFLICT(version) DO UPDATE SET applied_at = EXCLUDED.applied_at;
 COMMIT;

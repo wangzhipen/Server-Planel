@@ -24,7 +24,8 @@ const hostName = (host: HostRow) => host.name || host.address;
 
 export function HostList({ fm }: { fm: HostsController }) {
   const { t, hosts, hostMeta, hostProfiles, isAdmin, selectedHost, selectedHostId, setSelectedHostId, capabilities, onNavigate, testing, testHost, hostActionBusy, beginEdit, setMetaHost, setPendingState, setStateError, setAgentEnrollment, setAgentEnrollmentError, setPendingAgentEnrollmentHostId, setPendingDelete } = fm;
-  const [open, setOpen] = useState(false);
+  // /hosts?hostId=…&detail=assets (the duty card) opens the drawer on its assets.
+  const [open, setOpen] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("detail") === "assets");
   const show = (host: HostRow) => { setSelectedHostId(host.id, { syncUrl: false }); setOpen(true); };
   // What opens a dialog leaves the drawer first, so only one layer is open.
   const leave = (run: () => void) => () => { setOpen(false); run(); };

@@ -60,6 +60,7 @@ func CollectInventory() ([]protocol.InventoryItem, error) {
 	items = append(items, softwareInventory()...)
 	items = append(items, runtimeInventory()...)
 	items = append(items, packageInventory()...)
+	items = append(items, defaultFingerprinter.Items()...)
 	items = append(items, protocol.InventoryItem{Category: "agent", Key: "collected_at", Value: time.Now().UTC().Format(time.RFC3339Nano)})
 	return items, nil
 }

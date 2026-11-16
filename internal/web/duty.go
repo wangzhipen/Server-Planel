@@ -237,6 +237,15 @@ func newDuty(services *Services) *duty.Service {
 			return out, nil
 		})
 	}
+	if store := services.Inventory; store != nil {
+		add("changes", func(ctx context.Context, now time.Time) ([]duty.Item, error) {
+			changes := store.ChangeLog()
+			if changes == nil {
+				return nil, nil
+			}
+			return changeItems(ctx, changes, hostName, now)
+		})
+	}
 	if core := services.AI; core != nil {
 		service.ViewerSources = append(service.ViewerSources, duty.ViewerSource{Name: "ai", Read: func(ctx context.Context, viewer duty.Viewer, now time.Time) ([]duty.Item, error) {
 			return aiItems(ctx, core, viewer, now)

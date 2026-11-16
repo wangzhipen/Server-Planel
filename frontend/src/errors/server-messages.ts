@@ -6,6 +6,13 @@
 export const SERVER_MESSAGES: Array<[string, string]> = [
   ["只读账号不能处理待办", "Read-only accounts cannot act on duty items"],
   ["这条待办已不存在", "This duty item no longer exists"],
+  ["只有本人能确认这条改动是谁做的", "Only a person can say who made this change"],
+  ["需要这台主机的操作权限", "You need operate permission on this host"],
+  ["请写一句改动原因", "Write one line on why this change was made"],
+  ["这条改动不存在或不是面板外的改动", "This change does not exist or was not made outside the panel"],
+  ["这条改动已经有人确认过了", "Someone has already answered for this change"],
+  ["选择两个时间点，前一个早于后一个", "Pick two points in time, the first before the second"],
+  ["规则无效：选择一个类别，路径模式可以用 * 通配", "Invalid rule: pick a category; the path pattern may use * as a wildcard"],
   ["快照 %s 不在任何一台服务器的磁盘上", "Snapshot $1 is not on any server's disk"],
   ["没有其他正常运行的服务器，无法修复；先让其他服务器恢复，或从 etcd 快照恢复整个集群", "No other server is running, so this cannot be repaired; bring another server back first, or restore the whole cluster from an etcd snapshot"],
   ["连不上要修复的服务器：%w", "Cannot reach the server to repair: $1"],

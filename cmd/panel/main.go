@@ -1024,6 +1024,7 @@ func main() {
 	aiTools.Backups = panelHandler.BackupCenter()
 	aiTools.PanelAPI = panelHandler.CallAPIAs
 	aiTools.Duty = panelHandler.DutySummary
+	aiTools.StoredChanges = panelHandler.StoredChanges
 	aiTools.K8s = k8sService
 	schedulerContext, schedulerCancel := context.WithCancel(context.Background())
 	defer schedulerCancel()

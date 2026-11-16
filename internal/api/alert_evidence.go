@@ -14,6 +14,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/hostexec"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/inventory"
 	"github.com/dapenginfo/server-panel-v4/internal/logcluster"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	"github.com/gin-gonic/gin"
@@ -263,7 +264,40 @@ func (h *AlertCenterHandler) EventEvidence(c *gin.Context) {
 			}
 		}
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "event": event, "evidence": rankEvidence(items), "notes": notes})
+	ranked := rankEvidence(items)
+	if event.HostID != "" && h.Inventory != nil {
+		if changes, err := h.Inventory.QueryChanges(ctx, inventory.ChangeQuery{HostID: event.HostID, Since: event.FirstAt.Add(-30 * time.Minute), Until: event.FirstAt, Limit: 200}); err == nil {
+			ranked = append([]Evidence{recentChangesEvidence(changes)}, ranked...)
+		}
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "event": event, "evidence": ranked, "notes": notes})
+}
+
+// recentChangesEvidence is the fixed first line of the evidence (design C):
+// what changed on the host in the 30 minutes before the alert, and how many
+// of those changes were made outside the panel; or that nothing changed.
+func recentChangesEvidence(changes []inventory.Change) Evidence {
+	if len(changes) == 0 {
+		return Evidence{ID: "E0", Kind: "changes", Title: "此前 30 分钟没有发现改动", TitleEn: "No changes found in the 30 minutes before", Score: 0}
+	}
+	outside, lines := 0, []string{}
+	for _, change := range changes {
+		mark := ""
+		if change.Source == "outside" {
+			outside++
+			mark = " [面板外 / outside the panel]"
+		}
+		if len(lines) < 10 {
+			lines = append(lines, change.ChangedAt.UTC().Format("15:04")+" "+change.Category+" "+change.Key+" "+change.Kind+mark)
+		}
+	}
+	title := fmt.Sprintf("此前 30 分钟的改动：%d 项", len(changes))
+	titleEn := fmt.Sprintf("Changes in the 30 minutes before: %d", len(changes))
+	if outside > 0 {
+		title += fmt.Sprintf("，其中 %d 项在面板外", outside)
+		titleEn += fmt.Sprintf(", %d made outside the panel", outside)
+	}
+	return Evidence{ID: "E0", Kind: "changes", At: changes[0].ChangedAt, Title: title, TitleEn: titleEn, Detail: strings.Join(lines, "\n"), Score: 0.8}
 }
 
 func (h *AlertCenterHandler) linuxHost(actor hosts.User, hostID string) bool {

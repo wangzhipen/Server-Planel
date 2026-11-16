@@ -183,6 +183,9 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 				message += " " + reason
 			}
 		}
+		if _, ai := aiCaller(request); ai {
+			message += " · via AI"
+		}
 		s.recordAudit(ctx, auth.User{ID: principal.ID, Username: principal.Username, Role: principal.Role}, "api.v8.request", hostID, request.URL.Path, outcome, message)
 	}
 	gateway := v8server.NewGateway(v8server.Config{
@@ -414,7 +417,17 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	// contract route is served.
 	v8api.RegisterBatchExecRoutes(gateway.API(), &v8api.BatchExecHandler{Batches: s.services.Batches, Scripts: batchexec.NewScriptStore(s.services.Database)})
 	v8api.RegisterFailedServicesRoutes(gateway.API(), &v8api.FailedServicesHandler{Settings: s.services.Settings, Hosts: s.services.Hosts, BuiltIn: monitoring.HarmlessFailures(), Changed: ignoredFailures.forget})
-	v8api.RegisterAssetChangeRoutes(gateway.API(), &v8api.AssetChangesHandler{Inventory: s.services.Inventory, Hosts: s.services.Hosts})
+	changeHandler := &v8api.AssetChangesHandler{Inventory: s.services.Inventory, Hosts: s.services.Hosts, Rules: s.services.ChangeRules, Audit: s.services.Audit, Report: reportOutsideChange(s.services.Security)}
+	changeHandler.CanChange = func(user hosts.User, hostID string) bool {
+		return hosts.RequireLevel(s.services.Hosts, user, hostID, hosts.LevelOperate) == nil
+	}
+	if pilot := s.services.Autopilot; pilot != nil {
+		changeHandler.Profile = func(ctx context.Context) string { return pilot.Settings(ctx).Profile }
+	}
+	if feed := s.services.Duty; feed != nil {
+		changeHandler.Changed = feed.Invalidate
+	}
+	v8api.RegisterAssetChangeRoutes(gateway.API(), changeHandler)
 	registerAgentDiagnoseRoute(gateway.API(), s)
 	v8api.RegisterFileOpsRoutes(gateway.API(), &v8api.FileOpsHandler{Files: s.services.Files})
 	v8api.RegisterDockerOpsRoutes(gateway.API(), &v8api.DockerOpsHandler{Docker: s.services.DockerOps})

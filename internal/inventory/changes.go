@@ -1,16 +1,12 @@
 package inventory
 
 import (
-	"context"
-	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"sort"
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
 )
 
 // Change is one difference between two inventory reports of a host in the
@@ -25,10 +21,36 @@ type Change struct {
 	Before    string    `json:"before,omitempty"`
 	After     string    `json:"after,omitempty"`
 	ChangedAt time.Time `json:"changedAt"`
+	// Source is who made it (design C): "panel" (an operation in the audit
+	// log of that host and time), "system" (automatic updates, certificate
+	// renewal) or "outside" (neither). Empty for changes recorded before.
+	Source    string `json:"source,omitempty"`
+	ActorKind string `json:"actorKind,omitempty"` // person | ai | policy
+	ActorID   string `json:"actorId,omitempty"`
+	AuditID   string `json:"auditId,omitempty"`
+	// Sensitive outside changes wait for someone to say whose they were.
+	Sensitive bool       `json:"sensitive,omitempty"`
+	AckState  string     `json:"ackState,omitempty"` // "" | mine | not_mine | ignored
+	AckBy     string     `json:"ackBy,omitempty"`
+	AckAt     *time.Time `json:"ackAt,omitempty"`
+	AckNote   string     `json:"ackNote,omitempty"`
+	// Hint names who was logged in when an outside change was found: a
+	// clue, not a finding.
+	Hint string `json:"hint,omitempty"`
 }
 
 // MaxChangesPerHost bounds the history kept for one host.
-const MaxChangesPerHost = 1000
+const MaxChangesPerHost = 3000
+
+// ChangeRetention is how long changes are kept.
+const ChangeRetention = 180 * 24 * time.Hour
+
+// StateCategory holds the Agent's state fingerprint (see
+// agentclient.Fingerprinter): one row per kind, a JSON object of entries.
+const StateCategory = "state"
+
+// StateKinds are the fingerprint's kinds, compared entry by entry.
+var StateKinds = map[string]bool{"config": true, "listen": true, "unit": true, "firewall": true, "container": true, "account": true, "cron": true}
 
 // maxChangesPerReport stops one strange report (an Agent upgrade that
 // renames every key) from flooding the history.
@@ -180,10 +202,27 @@ func Diff(previous, next []Item) []Change {
 	reported := map[string]bool{}
 	for _, item := range next {
 		reported[item.Category] = true
+		if item.Category == StateCategory && StateKinds[item.Key] {
+			reported[item.Key] = true
+		}
+	}
+	// The first fingerprint of a kind (a new or upgraded Agent) is the
+	// baseline: its entries are not "added".
+	baseline := map[string]bool{}
+	for kind := range StateKinds {
+		baseline[kind] = true
+	}
+	for _, item := range previous {
+		if item.Category == StateCategory {
+			delete(baseline, item.Key)
+		}
 	}
 	changes := []Change{}
 	for identity, value := range after {
 		category, key, _ := strings.Cut(identity, "\x00")
+		if baseline[category] {
+			continue
+		}
 		old, existed := before[identity]
 		switch {
 		case !existed:
@@ -210,9 +249,18 @@ func Diff(previous, next []Item) []Change {
 	return changes
 }
 
+// StableIndex is a report as category and key (NUL-separated) to the compared value.
+func StableIndex(items []Item) map[string]string { return stableIndex(items) }
+
 func stableIndex(items []Item) map[string]string {
 	index := make(map[string]string, len(items))
 	for _, item := range items {
+		if item.Category == StateCategory {
+			for key, value := range stateEntries(item) {
+				index[item.Key+"\x00"+key] = value
+			}
+			continue
+		}
 		if value, ok := stableValue(item); ok {
 			index[item.Category+"\x00"+item.Key] = value
 		}
@@ -220,138 +268,37 @@ func stableIndex(items []Item) map[string]string {
 	return index
 }
 
-// ChangeLog keeps asset changes per host.
-type ChangeLog interface {
-	Record(context.Context, string, []Change, time.Time) error
-	List(ctx context.Context, hostID string, limit int) ([]Change, error)
-}
-
-type SQLChangeLog struct {
-	db    *sql.DB
-	ready bool
-}
-
-func NewSQLChangeLog(db *sql.DB) *SQLChangeLog { return &SQLChangeLog{db: db} }
-
-func (l *SQLChangeLog) ensure(ctx context.Context) error {
-	if l.ready {
+// stateEntries expands one fingerprint row. A configuration file compares
+// by content hash and size (its time alone changing is not a change).
+func stateEntries(item Item) map[string]string {
+	if !StateKinds[item.Key] {
 		return nil
 	}
-	for _, statement := range []string{
-		`CREATE TABLE IF NOT EXISTS host_asset_changes (id TEXT PRIMARY KEY, host_id TEXT NOT NULL, category TEXT NOT NULL, item_key TEXT NOT NULL, kind TEXT NOT NULL, before_value TEXT NOT NULL DEFAULT '', after_value TEXT NOT NULL DEFAULT '', changed_at TEXT NOT NULL)`,
-		`CREATE INDEX IF NOT EXISTS host_asset_changes_host ON host_asset_changes(host_id, changed_at)`,
-	} {
-		if _, err := l.db.ExecContext(ctx, statement); err != nil {
-			return err
-		}
-	}
-	l.ready = true
-	return nil
-}
-
-func (l *SQLChangeLog) Record(ctx context.Context, hostID string, changes []Change, at time.Time) error {
-	if l == nil || l.db == nil || len(changes) == 0 {
+	entries := map[string]string{}
+	if json.Unmarshal([]byte(item.Value), &entries) != nil {
 		return nil
 	}
-	if err := l.ensure(ctx); err != nil {
-		return err
+	out := make(map[string]string, len(entries))
+	for key, value := range entries {
+		if strings.HasPrefix(key, "_") {
+			continue
+		}
+		if item.Key == "config" {
+			if fields := strings.Fields(value); len(fields) == 3 && fields[0] != "-" {
+				value = fields[0] + " " + fields[1]
+			}
+		}
+		out[key] = value
 	}
-	tx, err := l.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	stamp := at.UTC().Format(time.RFC3339Nano)
-	for _, change := range changes {
-		if _, err = tx.ExecContext(ctx, `INSERT INTO host_asset_changes (id,host_id,category,item_key,kind,before_value,after_value,changed_at) VALUES (?,?,?,?,?,?,?,?)`, uuid.NewString(), hostID, change.Category, clipText(change.Key, 256), change.Kind, clipText(change.Before, 2000), clipText(change.After, 2000), stamp); err != nil {
-			return err
+	return out
+}
+
+// StateEntries is the fingerprint of one kind in a stored inventory.
+func StateEntries(items []Item, kind string) (map[string]string, bool) {
+	for _, item := range items {
+		if item.Category == StateCategory && item.Key == kind {
+			return stateEntries(item), true
 		}
 	}
-	// Keep the newest rows only.
-	if _, err = tx.ExecContext(ctx, `DELETE FROM host_asset_changes WHERE host_id=? AND id NOT IN (SELECT id FROM host_asset_changes WHERE host_id=? ORDER BY changed_at DESC LIMIT ?)`, hostID, hostID, MaxChangesPerHost); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
-func (l *SQLChangeLog) List(ctx context.Context, hostID string, limit int) ([]Change, error) {
-	if l == nil || l.db == nil {
-		return []Change{}, nil
-	}
-	if err := l.ensure(ctx); err != nil {
-		return nil, err
-	}
-	if limit <= 0 || limit > MaxChangesPerHost {
-		limit = 200
-	}
-	rows, err := l.db.QueryContext(ctx, `SELECT id,host_id,category,item_key,kind,before_value,after_value,changed_at FROM host_asset_changes WHERE host_id=? ORDER BY changed_at DESC, category, item_key LIMIT ?`, hostID, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	changes := []Change{}
-	for rows.Next() {
-		var change Change
-		var stamp string
-		if err = rows.Scan(&change.ID, &change.HostID, &change.Category, &change.Key, &change.Kind, &change.Before, &change.After, &stamp); err != nil {
-			return nil, err
-		}
-		change.ChangedAt, _ = time.Parse(time.RFC3339Nano, stamp)
-		changes = append(changes, change)
-	}
-	return changes, rows.Err()
-}
-
-func clipText(value string, limit int) string {
-	if len(value) <= limit {
-		return value
-	}
-	cut := limit
-	for cut > 0 && cut < len(value) && (value[cut]&0xC0) == 0x80 {
-		cut--
-	}
-	return value[:cut]
-}
-
-// MemoryChangeLog is for tests and for running without a database.
-type MemoryChangeLog struct{ rows map[string][]Change }
-
-func NewMemoryChangeLog() *MemoryChangeLog { return &MemoryChangeLog{rows: map[string][]Change{}} }
-
-func (l *MemoryChangeLog) Record(_ context.Context, hostID string, changes []Change, at time.Time) error {
-	for _, change := range changes {
-		change.ID, change.HostID, change.ChangedAt = uuid.NewString(), hostID, at
-		l.rows[hostID] = append([]Change{change}, l.rows[hostID]...)
-	}
-	if len(l.rows[hostID]) > MaxChangesPerHost {
-		l.rows[hostID] = l.rows[hostID][:MaxChangesPerHost]
-	}
-	return nil
-}
-
-func (l *MemoryChangeLog) List(_ context.Context, hostID string, limit int) ([]Change, error) {
-	rows := l.rows[hostID]
-	if limit > 0 && len(rows) > limit {
-		rows = rows[:limit]
-	}
-	return append([]Change{}, rows...), nil
-}
-
-// ErrNoChangeLog is returned when history is asked for but not kept.
-var ErrNoChangeLog = errors.New("asset change history is not available")
-
-// WithChangeLog makes Replace record what changed since the last report.
-func (s *Service) WithChangeLog(log ChangeLog) *Service {
-	s.changes = log
-	return s
-}
-
-func (s *Service) Changes(ctx context.Context, hostID string, limit int) ([]Change, error) {
-	if s == nil || s.changes == nil {
-		return nil, ErrNoChangeLog
-	}
-	if strings.TrimSpace(hostID) == "" {
-		return nil, ErrInvalid
-	}
-	return s.changes.List(ctx, hostID, limit)
+	return nil, false
 }

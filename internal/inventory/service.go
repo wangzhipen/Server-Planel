@@ -35,6 +35,8 @@ type Service struct {
 	store   Store
 	now     func() time.Time
 	changes ChangeLog
+	// attribute decides who made new changes (design C).
+	attribute Attributor
 }
 
 func NewService(store Store) *Service { return &Service{store: store, now: time.Now} }
@@ -86,6 +88,9 @@ func (s *Service) Replace(ctx context.Context, hostID string, items []Item) erro
 	// failing to keep it must not lose the inventory itself.
 	if s.changes != nil && len(previous) > 0 {
 		if changes := Diff(previous, validated); len(changes) > 0 {
+			if s.attribute != nil {
+				changes = s.attribute(ctx, hostID, changes, validated, stamp)
+			}
 			if err := s.changes.Record(ctx, hostID, changes, stamp); err != nil {
 				log.Printf("inventory: record asset changes for %s: %v", hostID, err)
 			}

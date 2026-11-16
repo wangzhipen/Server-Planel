@@ -9,6 +9,7 @@ import { formatTimestamp } from "@/lib/formatters";
 import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
 import { PlainButton } from "@/components/ui/plain-button";
+import { ChangeAnswer } from "@/pages/host-change-answer";
 
 export type AttentionSummary = { count: number; worst?: { title: string; path: string; tone: "danger" | "warning" } };
 
@@ -96,20 +97,22 @@ export function DashboardAttention({ onNavigate, onSummary }: { onNavigate: (pat
         {rows.map((item) => {
           const Icon = ACTOR_ICON[item.actor] || Cog;
           const canUndo = !data.readOnly && item.actions.includes("undo") && Boolean(item.undo);
-          const canHide = !data.readOnly && item.group === "decide";
+          const canAnswer = !data.readOnly && item.actions.includes("confirm") && Boolean(item.ref.hostId && item.ref.id);
+          const canHide = !data.readOnly && item.group === "decide" && !canAnswer;
           return (
-            <li key={item.key} className="flex items-center gap-2 py-2">
+            <li key={item.key} className="flex flex-wrap items-center gap-2 py-2">
               <PlainButton type="button" onClick={() => onNavigate(item.ref.path || "/")} className="group flex min-w-0 flex-1 items-center gap-3 text-left">
                 <span title={t(`duty.actor_${item.actor}`)} className={cn("grid h-8 w-8 shrink-0 place-items-center rounded-lg", LEVEL_TONE[item.level || ""] || "bg-muted text-muted-foreground")}><Icon className="h-4 w-4" /></span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium group-hover:text-primary">{dutyTitle(item, t)}</span>
                   <span className="block truncate text-xs text-muted-foreground">{t(`duty.actor_${item.actor}`)} · {formatTimestamp(item.at)}{item.params?.error ? ` · ${item.params.error}` : ""}</span>
                 </span>
-                {!canUndo && !canHide && <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />}
+                {!canUndo && !canHide && !canAnswer && <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />}
               </PlainButton>
               {canUndo && <PlainButton type="button" disabled={Boolean(busy)} className="shrink-0 text-xs text-primary hover:underline disabled:opacity-50" onClick={() => void act(item, "undo")}>{t("duty.undo")}</PlainButton>}
               {canHide && <PlainButton type="button" disabled={Boolean(busy)} className="shrink-0 text-xs text-muted-foreground hover:text-foreground disabled:opacity-50" onClick={() => void act(item, "snooze")}>{t("duty.snooze")}</PlainButton>}
               {canHide && <PlainButton type="button" disabled={Boolean(busy)} className="shrink-0 text-xs text-muted-foreground hover:text-foreground disabled:opacity-50" onClick={() => void act(item, "dismiss")}>{t("duty.dismiss")}</PlainButton>}
+              {canAnswer && <ChangeAnswer compact hostId={item.ref.hostId!} changeId={item.ref.id!} onDone={() => setVersion((value) => value + 1)} />}
             </li>
           );
         })}

@@ -60,6 +60,9 @@ type Deps struct {
 	// Duty is the duty card for one user (design D); panel_overview adds
 	// its counts and the items that need a decision.
 	Duty      func(ctx context.Context, userID, role string) (map[string]any, error)
+	// StoredChanges are the host's recorded changes with who made them
+	// (design C: panel, system or outside), newest first.
+	StoredChanges func(ctx context.Context, userID, role, hostID string, since time.Time) ([]map[string]any, error)
 	Knowledge *aiops.KnowledgeStore
 	// Tasks holds the AI scheduled tasks (schedule_task / scheduled_tasks).
 	Scheduled  *aiauto.Service

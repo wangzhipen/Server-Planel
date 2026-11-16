@@ -129,6 +129,33 @@ routes:
     path: /api/v8/hosts/{hostId}/asset-changes
     response: V8AssetChanges
     permission: host-access
+  - name: hosts.asset-changes.ack
+    method: POST
+    path: /api/v8/hosts/{hostId}/asset-changes/{changeId}/ack
+    request: V8ChangeAckInput
+    response: V8ChangeAckResult
+    permission: host-access
+  - name: hosts.state-diff
+    method: GET
+    path: /api/v8/hosts/{hostId}/state-diff
+    response: V8StateDiff
+    permission: host-access
+  - name: hosts.change-ignore-rules
+    method: GET
+    path: /api/v8/hosts/{hostId}/change-ignore-rules
+    response: V8ChangeIgnoreRules
+    permission: host-access
+  - name: hosts.change-ignore-rules.create
+    method: POST
+    path: /api/v8/hosts/{hostId}/change-ignore-rules
+    request: V8ChangeIgnoreRuleInput
+    response: V8ChangeIgnoreRuleResult
+    permission: host-access
+  - name: hosts.change-ignore-rules.delete
+    method: DELETE
+    path: /api/v8/hosts/{hostId}/change-ignore-rules/{ruleId}
+    response: V8ChangeIgnoreRuleDeleted
+    permission: host-access
   - name: hosts.services.ignored-failures
     method: GET
     path: /api/v8/hosts/{hostId}/services/ignored-failures
@@ -507,6 +534,42 @@ schema:
       success: boolean
       hostId: string
       changes: object[]
+      fingerprint: boolean?
+  V8ChangeAckInput:
+    fields:
+      answer: string
+      note: string?
+      ignoreFuture: boolean?
+  V8ChangeAckResult:
+    fields:
+      success: boolean
+      changes: object[]
+      securityEventId: string?
+      rule: object?
+  V8StateDiff:
+    fields:
+      success: boolean
+      hostId: string
+      from: string
+      to: string
+      differences: object[]
+      historyFrom: string?
+      fingerprint: boolean
+  V8ChangeIgnoreRules:
+    fields:
+      success: boolean
+      rules: object[]
+  V8ChangeIgnoreRuleInput:
+    fields:
+      category: string
+      pattern: string?
+  V8ChangeIgnoreRuleResult:
+    fields:
+      success: boolean
+      rule: object
+  V8ChangeIgnoreRuleDeleted:
+    fields:
+      success: boolean
   V8IgnoredFailures:
     fields:
       success: boolean

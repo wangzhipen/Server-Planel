@@ -32,6 +32,11 @@ func (s *Server) CallAPIAs(ctx context.Context, userID, method, path string, que
 	if !strings.HasPrefix(path, "/api/v8/") {
 		return 0, nil, errors.New("only /api/v8 routes can be called")
 	}
+	// Whose a change was is the person's own answer (design C): the AI
+	// may not give it for them.
+	if strings.EqualFold(method, http.MethodPost) && strings.HasPrefix(path, "/api/v8/hosts/") && strings.Contains(path, "/asset-changes/") && strings.HasSuffix(path, "/ack") {
+		return http.StatusForbidden, []byte(`{"success":false,"message":"只有本人能确认这条改动是谁做的"}`), nil
+	}
 	// The account is read again on every call, so a disabled user or a
 	// demoted administrator loses the AI's access at once.
 	user, err := s.services.Auth.User(ctx, userID)

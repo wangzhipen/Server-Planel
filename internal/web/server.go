@@ -55,6 +55,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/dockerops"
 	"github.com/dapenginfo/server-panel-v4/internal/dockerstats"
 	"github.com/dapenginfo/server-panel-v4/internal/duty"
+	"github.com/dapenginfo/server-panel-v4/internal/changetrack"
 	"github.com/dapenginfo/server-panel-v4/internal/feature"
 	"github.com/dapenginfo/server-panel-v4/internal/fileops"
 	"github.com/dapenginfo/server-panel-v4/internal/gitdeploy"
@@ -197,6 +198,8 @@ type Services struct {
 	Autopilot *autopilot.Service
 	// Duty is the dashboard's duty card and the daily handover (design D).
 	Duty *duty.Service
+	// ChangeRules are the "stop asking about these" rules for outside changes.
+	ChangeRules changetrack.RuleStore
 	// Insight: disk forecasts and anomalies against each host's normal.
 	Insight        *insight.Analyzer
 	Settings       *settings.Service
@@ -1089,6 +1092,7 @@ func NewServer(services Services) *Server {
 	if services.AI != nil {
 		meta.ProviderCapabilityHash = services.AI.ProviderCapabilityContractHash(context.Background())
 	}
+	wireChangeTracking(&services)
 	if services.Duty == nil {
 		services.Duty = newDuty(&services)
 		if services.Database != nil {

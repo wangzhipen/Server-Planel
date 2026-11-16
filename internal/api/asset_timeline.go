@@ -56,7 +56,11 @@ func assetItems(changes []inventory.Change, from, to time.Time, hostID string) [
 		if change.ChangedAt.Before(from) || change.ChangedAt.After(to) {
 			continue
 		}
-		items = append(items, TimelineItem{At: change.ChangedAt, Kind: "change", Title: assetTitle(change), Detail: "Agent", HostID: hostID})
+		detail := "Agent"
+		if change.Source == "outside" {
+			detail = "Agent · 面板外的改动 / made outside the panel"
+		}
+		items = append(items, TimelineItem{At: change.ChangedAt, Kind: "change", Title: assetTitle(change), Detail: detail, HostID: hostID})
 	}
 	return items
 }

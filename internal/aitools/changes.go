@@ -66,6 +66,17 @@ func (d *Deps) recentChanges(ctx context.Context, call ai.LocalCall) (any, error
 	since := time.Now().Add(-time.Duration(hours) * time.Hour)
 	out := map[string]any{"hostId": hostID, "hours": hours, "since": since.UTC().Format(time.RFC3339)}
 
+	// What the Agent recorded, each change tagged with who made it, comes
+	// first: it says panel, system or outside the panel without guessing.
+	if d.StoredChanges != nil {
+		if rows, err := d.StoredChanges(ctx, call.UserID, call.Role, hostID, since); err == nil {
+			out["recordedChanges"] = rows
+			out["recordedNote"] = "source: panel = made through the panel (auditId), system = automatic updates or certificate renewal, outside = made directly on the host; ackState says whether someone owned it."
+		} else {
+			out["recordedChangesError"] = err.Error()
+		}
+	}
+
 	// The audit trail names users, so it is for administrators only.
 	if d.Audit != nil && strings.EqualFold(call.Role, "admin") {
 		items, err := d.Audit.List(ctx, audit.Filter{HostID: hostID, ExcludeAction: "api.v8.request", Limit: 500})
