@@ -1,6 +1,6 @@
 import { ErrorNotice } from "@/components/error-notice";
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Boxes, CheckCircle2, ChevronRight, Container, Globe, History, Loader2, Radar, RefreshCw, ServerCog, Wrench, Hammer, Package } from "lucide-react";
+import { AlertTriangle, Boxes, CheckCircle2, ChevronRight, Container, Globe, History, Loader2, Radar, RefreshCw, ServerCog, Wrench, Hammer, Package, Rocket } from "lucide-react";
 
 import { v8Api, type V8HostOperationRequest } from "@/api/v8";
 import { Button } from "@/components/ui/button";
@@ -13,8 +13,9 @@ import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { PlainButton } from "@/components/ui/plain-button";
+import "@/i18n/pages/blueprints";
 
-type TimelineItem = { at: string; kind: "alert" | "resolved" | "fix" | "maintenance" | "change"; title: string; detail?: string; level?: string; id?: string };
+type TimelineItem = { at: string; kind: "alert" | "resolved" | "fix" | "maintenance" | "change" | "launch"; title: string; titleEn?: string; detail?: string; level?: string; id?: string };
 type ImpactItem = { kind: "site" | "probe" | "cluster" | "app" | "container"; name: string; detail?: string; state?: string; link?: string; availability?: number };
 
 const ranges = [6, 24, 72, 168] as const;
@@ -28,7 +29,7 @@ export function HostTimeline({ hostId, hostName, onNavigate }: { hostId: string;
   const items = useMemo(() => result.data?.items || [], [result.data]);
   const shown = kinds.size ? items.filter((item) => kinds.has(item.kind === "resolved" ? "alert" : item.kind)) : items;
   const counts = useMemo(() => items.reduce<Record<string, number>>((out, item) => { const key = item.kind === "resolved" ? "alert" : item.kind; out[key] = (out[key] || 0) + 1; return out; }, {}), [items]);
-  const label: Record<string, string> = { alert: tx("告警", "Alerts"), fix: tx("处置", "Fixes"), maintenance: tx("维护", "Maintenance"), change: tx("变更", "Changes") };
+  const label: Record<string, string> = { alert: tx("告警", "Alerts"), fix: tx("处置", "Fixes"), maintenance: tx("维护", "Maintenance"), change: tx("变更", "Changes"), launch: t("blueprints.storyKinds") };
   const rangeLabel = (value: number) => value < 24 ? tx("{n} 小时", "{n}h", { n: value }) : tx("{n} 天", "{n}d", { n: value / 24 });
   const prompt = () => {
     const lines = items.slice(0, 80).reverse().map((item) => `${item.at} [${item.kind}${item.level ? "/" + item.level : ""}] ${item.title}${item.detail ? " — " + item.detail : ""}`);
@@ -60,21 +61,25 @@ export function HostTimeline({ hostId, hostName, onNavigate }: { hostId: string;
 }
 
 function TimelineRow({ item, onNavigate }: { item: TimelineItem; onNavigate: (path: string) => void }) {
-  const { tx } = useI18n();
+  const { tx, t, language } = useI18n();
   const icon = {
     alert: <AlertTriangle className={cn("h-3.5 w-3.5", item.level === "critical" ? "text-destructive" : "text-warning")} />,
     resolved: <CheckCircle2 className="h-3.5 w-3.5 text-success" />,
     fix: <Hammer className="h-3.5 w-3.5 text-primary" />,
     maintenance: <Wrench className="h-3.5 w-3.5 text-muted-foreground" />,
     change: <History className="h-3.5 w-3.5 text-muted-foreground" />,
+    launch: <Rocket className="h-3.5 w-3.5 text-primary" />,
   }[item.kind];
-  const verb = { alert: tx("告警", "Alert"), resolved: tx("恢复", "Cleared"), fix: tx("处置", "Fix"), maintenance: tx("维护", "Maintenance"), change: tx("变更", "Change") }[item.kind];
+  const verb = { alert: tx("告警", "Alert"), resolved: tx("恢复", "Cleared"), fix: tx("处置", "Fix"), maintenance: tx("维护", "Maintenance"), change: tx("变更", "Change"), launch: t("blueprints.storyVerb") }[item.kind];
+  const title = language === "en-US" && item.titleEn ? item.titleEn : item.title;
+  // A launch opens its run (with the delivery sheet) in the task center.
+  const target = item.kind === "launch" ? `/tasks?task=${encodeURIComponent(item.id || "")}` : `/alerts?event=${encodeURIComponent(item.id || "")}`;
   const link = item.id && item.kind !== "change" && item.kind !== "maintenance";
   const body = (
     <>
       <span className="absolute -left-[27px] top-2.5 grid h-5 w-5 place-items-center rounded-full border bg-background">{icon}</span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm"><span className="mr-1.5 text-xs text-muted-foreground">{verb}</span>{item.title}</span>
+        <span className="block truncate text-sm"><span className="mr-1.5 text-xs text-muted-foreground">{verb}</span>{title}</span>
         {item.detail && <span className="block truncate text-xs text-muted-foreground">{item.kind === "maintenance" ? tx("到 {at}", "until {at}", { at: formatTimestamp(item.detail) }) : item.detail}</span>}
       </span>
       <span className="shrink-0 text-xs text-muted-foreground num">{formatTimestamp(item.at)}</span>
@@ -83,7 +88,7 @@ function TimelineRow({ item, onNavigate }: { item: TimelineItem; onNavigate: (pa
   );
   return (
     <li className="relative">
-      {link ? <PlainButton type="button" className="flex w-full items-start gap-3 rounded-md px-2 py-2 text-left hover:bg-muted/40" onClick={() => onNavigate(`/alerts?event=${encodeURIComponent(item.id || "")}`)}>{body}</PlainButton>
+      {link ? <PlainButton type="button" className="flex w-full items-start gap-3 rounded-md px-2 py-2 text-left hover:bg-muted/40" onClick={() => onNavigate(target)}>{body}</PlainButton>
         : <div className="flex items-start gap-3 px-2 py-2">{body}</div>}
     </li>
   );

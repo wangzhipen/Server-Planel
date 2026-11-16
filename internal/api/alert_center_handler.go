@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dapenginfo/server-panel-v4/internal/aiauto"
 	"github.com/dapenginfo/server-panel-v4/internal/alerthub"
 	"github.com/dapenginfo/server-panel-v4/internal/alerts"
 	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
@@ -18,7 +19,6 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/hostexec"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/insight"
-	"github.com/dapenginfo/server-panel-v4/internal/aiauto"
 	"github.com/dapenginfo/server-panel-v4/internal/remedy"
 	"github.com/gin-gonic/gin"
 )
@@ -52,6 +52,9 @@ type AlertCenterHandler struct {
 	P95 P95
 	// Postmortems writes and keeps the AI postmortem of an alert.
 	Postmortems *aiauto.Service
+	// Launches lists what blueprints delivered on a host (design B), for
+	// its story line.
+	Launches func(ctx context.Context, hostID string, since, until time.Time) []TimelineItem
 }
 
 func RegisterAlertCenterRoutes(group *gin.RouterGroup, handler *AlertCenterHandler) {

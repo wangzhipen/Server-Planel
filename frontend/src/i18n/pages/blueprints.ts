@@ -4,6 +4,8 @@ import { definePageMessages } from "@/i18n";
 
 const zh = {
   listSep: "、",
+  storyKinds: "上线",
+  storyVerb: "上线",
   fromBlueprint: "从蓝图创建",
   fromBlueprintHint: "一次配齐环境、数据库、站点、证书、备份和拨测，只在需要你决定的地方停。",
   loadFailed: "蓝图列表没有加载出来",
@@ -52,6 +54,8 @@ const zh = {
 
 const en: typeof zh = {
   listSep: ", ",
+  storyKinds: "Launches",
+  storyVerb: "Launched",
   fromBlueprint: "From a blueprint",
   fromBlueprintHint: "Sets up the runtime, database, site, certificate, backup and probe in one go, stopping only where you decide.",
   loadFailed: "Could not load the blueprints",

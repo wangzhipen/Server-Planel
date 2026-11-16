@@ -262,6 +262,9 @@ func (h *AlertCenterHandler) HostTimeline(c *gin.Context) {
 			items = append(items, assetItems(assets, since, until, hostID)...)
 		}
 	}
+	if h.Launches != nil && hostID != "" {
+		items = append(items, h.Launches(ctx, hostID, since, until)...)
+	}
 	sort.SliceStable(items, func(i, j int) bool { return items[i].At.After(items[j].At) })
 	items = limitTimeline(mergeChanges(items), 300, 100)
 	c.JSON(http.StatusOK, gin.H{"success": true, "items": items, "hours": hours, "unread": unread})

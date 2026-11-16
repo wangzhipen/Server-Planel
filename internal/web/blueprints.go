@@ -395,3 +395,43 @@ func blueprintItems(ctx context.Context, runner *blueprint.Runner, name func(str
 	}
 	return out, nil
 }
+
+// blueprintLaunches puts each delivered blueprint on its host's story line
+// (design B): the name, what it delivered first (usually the address) and a
+// link to the run with its full delivery sheet.
+func blueprintLaunches(services *Services) func(ctx context.Context, hostID string, since, until time.Time) []v8api.TimelineItem {
+	return func(ctx context.Context, hostID string, since, until time.Time) []v8api.TimelineItem {
+		if services.Blueprints == nil || services.Blueprints.Store == nil {
+			return nil
+		}
+		runs, err := services.Blueprints.Store.List(ctx, blueprint.Filter{HostID: hostID, Status: blueprint.RunSucceeded, Limit: 50})
+		if err != nil {
+			return nil
+		}
+		out := []v8api.TimelineItem{}
+		for _, run := range runs {
+			if run.HostID != hostID || run.Status != blueprint.RunSucceeded || run.UpdatedAt.Before(since) || run.UpdatedAt.After(until) {
+				continue
+			}
+			item := v8api.TimelineItem{At: run.UpdatedAt, Kind: "launch", Title: blueprintSubject(run), TitleEn: blueprintSubjectEn(run), ID: v8api.BlueprintTaskID(run.ID), HostID: hostID}
+			for _, line := range run.Sheet {
+				if value := strings.TrimSpace(nonEmptyText(line.Link, line.Value)); value != "" {
+					item.Detail = value
+					break
+				}
+			}
+			out = append(out, item)
+		}
+		return out
+	}
+}
+
+func blueprintSubjectEn(run blueprint.Run) string {
+	name := nonEmptyText(run.Name.En, run.Name.Zh)
+	for _, key := range []string{"domain", "database", "app"} {
+		if value := run.Values[key]; value != "" {
+			return name + " · " + value
+		}
+	}
+	return name
+}

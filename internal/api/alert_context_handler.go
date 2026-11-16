@@ -24,13 +24,15 @@ const correlationWindow = 30 * time.Minute
 // TimelineItem is one entry of an alert's timeline: the alert itself, other
 // alerts around it, and changes made shortly before it.
 type TimelineItem struct {
-	At     time.Time `json:"at"`
-	Kind   string    `json:"kind"` // alert | related | resolved | change
-	Title  string    `json:"title"`
-	Detail string    `json:"detail,omitempty"`
-	Level  string    `json:"level,omitempty"`
-	ID     string    `json:"id,omitempty"`
-	HostID string    `json:"hostId,omitempty"`
+	At    time.Time `json:"at"`
+	Kind  string    `json:"kind"` // alert | related | resolved | change
+	Title string    `json:"title"`
+	// TitleEn is the English title where the server knows both.
+	TitleEn string `json:"titleEn,omitempty"`
+	Detail  string `json:"detail,omitempty"`
+	Level   string `json:"level,omitempty"`
+	ID      string `json:"id,omitempty"`
+	HostID  string `json:"hostId,omitempty"`
 }
 
 // Correlate builds the timeline of event: alerts on the same host (or from
