@@ -1,5 +1,23 @@
 [
   {
+    "release": 393,
+    "date": "2026-11-16",
+    "items": [
+      {"area":"panel","zh":"系统邮件：管理员在「设置 → 系统邮件」选一个邮件通知渠道后，面板可以发验证、重置和安全通知邮件；修改邮箱后要打开邮件里的链接才生效，成员列表标出未验证的邮箱","en":"System mail: once an administrator picks an e-mail channel under Settings → System mail, the panel sends verification, reset and security mails; a new email takes effect only after its link is opened, and the member list marks unverified addresses"},
+      {"area":"panel","zh":"新成员第一次登录时有欢迎引导和按角色列出的上手清单，进度跟着账号保存","en":"New members get a welcome tour and a checklist for their role on first sign-in, with progress kept with the account"},
+      {"area":"panel","zh":"两步验证恢复码：开启时生成 10 个一次性恢复码，登录和身份确认时都能用，可以重新生成，快用完时会提醒","en":"Two-factor recovery codes: ten one-time codes on enabling, usable at sign-in and identity checks, regenerable, with a reminder when few are left"},
+      {"area":"panel","zh":"忘记密码可以用邮件重置：链接 15 分钟内有效且只能用一次，仍需两步验证，重置后结束所有会话并通知本人；安全策略可以禁止管理员用邮件重置","en":"Forgot password can be reset by email: the link works once within 15 minutes, two-factor is still required, every session ends and the owner is told; the security policy can forbid it for administrators"},
+      {"area":"panel","zh":"邀请成员：管理员按邮箱邀请，选好角色和主机，生成 1–7 天有效的一次性链接（邮件发送或复制）；被邀请人在邀请页自己设置账号，邀请、接受和撤销都记入审计","en":"Invitations: administrators invite by email with a role and hosts and a one-time link valid for 1–7 days, mailed or copied; the invitee sets up the account on the invite page, and inviting, accepting and revoking are audited"},
+      {"area":"panel","zh":"安全通知：新设备或新网络登录、密码被修改或被管理员重置、两步验证被关闭或重置、使用恢复码、创建 API Token、账号被停用、角色变更、添加 Passkey 时，会给账号本人发邮件","en":"Security notices: the account owner gets a mail on sign-in from a new device or network, a password change or admin reset, two-factor turned off or reset, a recovery code used, an API token made, the account disabled, a role change or a passkey added"},
+      {"area":"panel","zh":"Passkey：在「我的账号」最多添加 10 个，可以改名和删除；登录时可以只用 Passkey，或用它代替两步验证码。需要通过域名和 HTTPS 访问面板，用 IP 访问时页面会说明原因","en":"Passkeys: add up to ten under My account, rename or remove them, and sign in with one alone or use it instead of the two-factor code; the panel must be reached over HTTPS by a domain name, and the page says why when it is reached by IP"},
+      {"area":"panel","zh":"修改密码、关闭两步验证、管理成员等敏感操作前需要再次确认身份；会话从登录起最长 30 天；同一个两步验证码只能登录一次","en":"Sensitive account and member actions ask you to confirm your identity again; sessions end 30 days after sign-in however active; a two-factor code signs in only once"},
+      {"area":"panel","zh":"权限收紧：读取凭据文件和直接连接 Agent 需要主机的管理权限；成员无法通过任何入口访问其他成员的主机；指标接口经本地代理转发时也要求令牌","en":"Tighter permissions: reading credential files and the raw Agent connection need manage permission on the host; a member cannot reach another member's host through any entry; metrics need the token even when a local proxy relays the request"},
+      {"area":"panel","zh":"AI 服务商和 MCP 服务器统一经过出站地址检查，不能访问云厂商元数据地址；Git 部署拒绝写在 URL 里的 Webhook 密钥","en":"AI providers and MCP servers go through one outbound address check and can never reach cloud metadata addresses; Git deploy refuses a webhook secret placed in the URL"},
+      {"area":"panel","zh":"管理工具可以轮换主密钥并重新签名审计链","en":"The admin tool can rotate the master key and re-sign the audit chain"},
+      {"area":"panel","zh":"内容安全策略（CSP）默认改为拦截模式；如有页面异常，可以设置 PANEL_CSP=report-only 改回只报告","en":"The Content Security Policy is enforced by default; set PANEL_CSP=report-only to fall back to reporting only if a page breaks"}
+    ]
+  },
+  {
     "release": 392,
     "date": "2026-11-15",
     "items": [
