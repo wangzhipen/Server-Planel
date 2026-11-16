@@ -119,8 +119,8 @@ export function LadderDrawer({ category, name, onClose, hostName }: { category: 
   const ladder = result.data?.ladder || [];
   const who = (by: string) => by === "policy" ? t("ladder.policy") : by === "aiops-auto" ? t("ladder.mode_auto") : by;
   // Every row is its own grid, so the columns need fixed widths to line up.
-  const row = "grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_6rem_7rem] items-center justify-items-start gap-2 px-3 py-2 text-sm";
-  const countRow = "grid grid-cols-[minmax(0,1fr)_4.5rem_4.5rem_7rem] items-center gap-2 px-3 py-2 text-sm text-right [&>:first-child]:text-left";
+  const row = "grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_6rem_7rem] max-sm:grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center justify-items-start gap-2 px-3 py-2 text-sm";
+  const countRow = "grid grid-cols-[minmax(0,1fr)_4.5rem_4.5rem_7rem] max-sm:grid-cols-[minmax(0,1fr)_3rem_3rem_4rem] items-center gap-2 px-3 py-2 text-sm text-right [&>:first-child]:text-left";
   return (
     <DetailDrawer open={category !== null} onClose={onClose} title={t("ladder.drawerTitle", { name })} subtitle={t("ladder.drawerSubtitle")} status={track ? <Badge variant={track.mode === "auto" ? "warning" : "secondary"}>{t(`ladder.modeName_${track.mode}`)}</Badge> : undefined} tab={tab} onTabChange={setTab} size="lg"
       tabs={[
@@ -128,11 +128,11 @@ export function LadderDrawer({ category, name, onClose, hostName }: { category: 
           key: "runs", label: t("ladder.tabRuns"), badge: runs.length ? <span className="num text-xs text-muted-foreground">{runs.length}</span> : undefined,
           content: result.error ? <p role="alert" className="text-sm text-destructive">{errorMessage(result.error, t)}</p> : runs.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">{t("ladder.noRuns")}</p> : (
             <ul className="divide-y rounded-xl border">
-              <li className={`${row} text-xs text-muted-foreground`}><span>{t("ladder.colTime")}</span><span>{t("ladder.colHost")}</span><span>{t("ladder.colMode")}</span><span>{t("ladder.colOutcome")}</span></li>
+              <li className={`${row} text-xs text-muted-foreground max-sm:hidden`}><span>{t("ladder.colTime")}</span><span>{t("ladder.colHost")}</span><span>{t("ladder.colMode")}</span><span>{t("ladder.colOutcome")}</span></li>
               {runs.map((item) => (
                 <li key={item.id} className={row}>
                   <span className="min-w-0">
-                    <a className="hover:underline" href={`/alerts?event=${encodeURIComponent(item.eventId)}`} title={t("ladder.openAlert")}>{formatTimestamp(item.startedAt)}</a>
+                    <a className="whitespace-nowrap hover:underline" href={`/alerts?event=${encodeURIComponent(item.eventId)}`} title={t("ladder.openAlert")}>{formatTimestamp(item.startedAt)}</a>
                     {item.followedBy && <span className="block text-xs text-muted-foreground">{t("ladder.followed", { outcome: t(`ladder.outcome_${item.followedBy}`) })}</span>}
                   </span>
                   <span className="truncate">{hostName(item.hostId)}</span>

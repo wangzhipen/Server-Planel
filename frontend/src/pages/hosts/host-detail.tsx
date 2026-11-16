@@ -26,7 +26,7 @@ export function HostDetail({ fm }: { fm: HostsController }) {
         <ErrorNotice error={capabilities.error} onRetry={capabilities.reload} compact className="my-6" />
       ) : (
         <Tabs defaultValue={typeof window !== "undefined" && new URLSearchParams(window.location.search).get("detail") === "assets" ? "assets" : "system"}>
-          <TabsList>
+          <TabsList className="max-w-full justify-start overflow-x-auto overflow-y-hidden [&>button]:shrink-0 [&>button]:whitespace-nowrap">
             <TabsTrigger value="system">
               {t("hosts.systemOverview")}
             </TabsTrigger>

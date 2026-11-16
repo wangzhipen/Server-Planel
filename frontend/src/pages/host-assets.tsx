@@ -110,9 +110,9 @@ export function HostAssetChanges({ hostId }: { hostId: string }) {
     { key: "changedAt", header: t("changes.when"), width: 170, value: (row) => row.changedAt, csv: (row) => row.changedAt, cell: (row) => <span className="num whitespace-nowrap text-muted-foreground">{formatTimestamp(row.changedAt)}</span> },
     { key: "kind", header: t("changes.kind"), width: 90, value: (row) => row.kind, csv: (row) => t(`changes.kind_${row.kind}`), cell: (row) => <Badge variant={row.kind === "removed" ? "danger" : row.kind === "added" ? "success" : "warning"}>{t(`changes.kind_${row.kind}`)}</Badge> },
     { key: "category", header: t("changes.category"), width: 124, value: (row) => categoryName(row.category), cell: (row) => categoryName(row.category) },
-    { key: "subject", header: t("changes.item"), required: true, value: (row) => subject(row), cell: (row) => <span className="break-all font-medium">{subject(row)}</span> },
-    { key: "before", header: t("changes.before"), value: (row) => row.before, cell: (row) => <span className={cn("break-all text-muted-foreground", row.kind === "changed" && "line-through decoration-muted-foreground/40")}>{stateValue(row.category, "before", row.before, t)}</span> },
-    { key: "after", header: t("changes.after"), value: (row) => row.after, cell: (row) => <span className="break-all">{shown(row, row.after)}</span> },
+    { key: "subject", header: t("changes.item"), required: true, value: (row) => subject(row), cell: (row) => <span className="block break-all font-medium max-sm:min-w-40">{subject(row)}</span> },
+    { key: "before", header: t("changes.before"), value: (row) => row.before, cell: (row) => <span className={cn("block break-all text-muted-foreground max-sm:min-w-28", row.kind === "changed" && "line-through decoration-muted-foreground/40")}>{stateValue(row.category, "before", row.before, t)}</span> },
+    { key: "after", header: t("changes.after"), value: (row) => row.after, cell: (row) => <span className="block break-all max-sm:min-w-28">{shown(row, row.after)}</span> },
     {
       key: "source", header: t("changes.source"), width: 220, value: (row) => row.source || "", csv: (row) => t(`changes.source_${row.source || "unknown"}`), cell: (row) => (
         <span className="flex min-w-0 flex-wrap items-center gap-1.5">
