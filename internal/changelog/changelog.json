@@ -1,5 +1,12 @@
 [
   {
+    "release": 402,
+    "date": "2026-11-18",
+    "items": [
+      {"area":"agent","zh":"修复 Linux Agent 无法采集审计日志：Agent 账号写不了只读的配置目录，日志游标和离线缓冲改存到安装程序新建的 /var/lib/server-panel-agent-v8，升级 Agent 后即生效","en":"Fixed Linux Agents not collecting audit logs: the Agent account cannot write its read-only configuration directory, so log cursors and the offline buffer now live in /var/lib/server-panel-agent-v8, which the installer creates. Upgrading the Agent applies the fix"}
+    ]
+  },
+  {
     "release": 401,
     "date": "2026-11-17",
     "items": [

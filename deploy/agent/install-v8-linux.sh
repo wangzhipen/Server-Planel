@@ -82,6 +82,16 @@ else
   [ -d "$ARTIFACTS" ] && [ ! -L "$ARTIFACTS" ] || fail 'Artifact directory is invalid.'
   [ "$(stat -c %U "$ARTIFACTS")" = "$ACCOUNT" ] || fail 'Artifact directory belongs to another identity; preserve it and resolve its ownership explicitly.'
 fi
+# The Agent's own state (log audit cursors and its offline buffer). The
+# configuration directory stays root-owned, so this lives apart from it.
+STATE_DIR=/var/lib/server-panel-agent-v8
+if [ ! -e "$STATE_DIR" ]; then
+  install -d -o "$ACCOUNT" -g "$ACCOUNT" -m 0700 "$STATE_DIR"
+else
+  [ -d "$STATE_DIR" ] && [ ! -L "$STATE_DIR" ] || fail 'Agent state directory is invalid.'
+  chown "$ACCOUNT:$ACCOUNT" "$STATE_DIR"
+  chmod 0700 "$STATE_DIR"
+fi
 # Restore only files saved from an earlier owned V8 installation. Configuration
 # and enrolled credentials are preserved; legacy services are never rewritten.
 restore_owned_installation() {
@@ -103,6 +113,7 @@ User=server-panel-v8-agent
 Group=server-panel-v8-agent
 SupplementaryGroups=panel-software-broker panel-docker-broker
 ExecStart=/usr/local/libexec/server-panel-v8/server-panel-agent run --config /etc/server-panel-agent-v8/config.json
+Environment=SERVER_PANEL_AGENT_STATE_DIR=/var/lib/server-panel-agent-v8
 Restart=always
 RestartSec=5
 NoNewPrivileges=true

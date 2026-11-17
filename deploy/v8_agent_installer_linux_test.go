@@ -76,6 +76,14 @@ func TestDedicatedV8InstallerImportAndRepeatedUpgrade(t *testing.T) {
 	if !strings.Contains(string(unit), "ReadWriteDirectories=/") || strings.Contains(string(unit), "ReadWritePaths=") {
 		t.Fatal("installer lost systemd 219 configuration-write compatibility")
 	}
+	// The Agent cannot write its root-owned configuration directory, so log
+	// shipping needs a state directory of its own (r401 production finding).
+	if info, err := os.Stat(root + "/var/lib/server-panel-agent-v8"); err != nil || !info.IsDir() || info.Mode().Perm() != 0700 {
+		t.Fatalf("installer did not prepare the Agent state directory: %v", err)
+	}
+	if !strings.Contains(string(unit), "Environment=SERVER_PANEL_AGENT_STATE_DIR="+root+"/var/lib/server-panel-agent-v8") {
+		t.Fatal("the Agent unit does not name its state directory")
+	}
 	calls, _ := os.ReadFile(root + "/service-calls")
 	if strings.Contains(string(calls), "stop server-panel-agent.service") || strings.Contains(string(calls), "stop server-panel-v4-agent.service") {
 		t.Fatal("installer touched a legacy service")

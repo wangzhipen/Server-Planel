@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"log"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
@@ -59,10 +61,10 @@ func (e errString) Error() string { return string(e) }
 
 // StartLogShipping ships this host's security events to the panel (log
 // audit LA1) until ctx ends. Its state and buffer live in a "logship"
-// directory next to the Agent configuration.
+// directory under the Agent's state directory (see logShipDir).
 func StartLogShipping(ctx context.Context, config Config, configPath, version string) {
 	shipper := &logship.Shipper{
-		Dir:        filepath.Join(filepath.Dir(configPath), "logship"),
+		Dir:        logShipDir(configPath),
 		Collectors: logCollectors(),
 		Send: func(ctx context.Context, sources []protocol.LogSourceState, events []protocol.LogEvent) (map[string]int64, error) {
 			client, err := NewHTTPClient(config)
@@ -82,4 +84,15 @@ func StartLogShipping(ctx context.Context, config Config, configPath, version st
 			log.Printf("log shipping: %v", err)
 		}
 	})
+}
+
+// logShipDir is where log shipping keeps its cursors and offline buffer: the
+// state directory the Linux installer gives the Agent (its configuration
+// directory is root-owned and read-only to the Agent account), otherwise a
+// folder next to the configuration, as on Windows.
+func logShipDir(configPath string) string {
+	if dir := strings.TrimSpace(os.Getenv("SERVER_PANEL_AGENT_STATE_DIR")); dir != "" && filepath.IsAbs(dir) {
+		return filepath.Join(dir, "logship")
+	}
+	return filepath.Join(filepath.Dir(configPath), "logship")
 }
