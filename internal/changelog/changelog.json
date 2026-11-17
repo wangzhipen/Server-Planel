@@ -1,5 +1,15 @@
 [
   {
+    "release": 400,
+    "date": "2026-11-17",
+    "items": [
+      {"area":"panel","zh":"Kubernetes 按策略发布：Deployment 换新镜像时可以选金丝雀（经 ingress-nginx 或 Traefik 按 10%→50%→100% 等步骤加流量）或蓝绿（先起完整新版本再一次切换）。每一步面板对比新旧版本的就绪、重启、5xx 和拨测，变差自动切回旧版本，一路正常就转正，判不出来就等你决定；交付页列出每次发布，可随时转正、切回或清理","en":"Kubernetes strategy releases: give a Deployment a new image as a canary (traffic stepped up, e.g. 10%→50%→100%, through ingress-nginx or Traefik) or blue-green (a full new version, then one switch). Each step compares the new and old versions' readiness, restarts, 5xx and probes: worse switches back, steady promotes, no verdict waits for you. The Delivery tab lists every release with promote, switch back and clean up"},
+      {"area":"panel","zh":"值班卡加入 Kubernetes：观察中的发布（可直接转正或退回）、变差已切回、无法判定、发布失败、镜像构建失败、集群证书或令牌快到期","en":"The duty card covers Kubernetes: releases being watched (keep or revert right there), releases switched back, undecided or failed, failed image builds, and cluster certificates or tokens close to expiry"},
+      {"area":"panel","zh":"信任阶梯新增四类 K8s 自动处置：重建反复崩溃的 Pod（新 Pod 稳定 2 分钟才算好）、回滚 2 小时内刚发布的版本、清理失败和被驱逐的 Pod（新增「失败的 Pod 堆积」告警）、清理集群节点上不用的镜像；都经集群接口执行，判断不安全时停下交给你","en":"Four Kubernetes fix categories on the trust ladder: recreate a crash-looping pod (done only once the new pod stays up 2 minutes), roll back a revision made in the last 2 hours, clean up failed and evicted pods (with a new \"failed pods piling up\" alert) and prune unused images on the cluster's node. They work through the cluster API and stop when they cannot tell it is safe"},
+      {"area":"panel","zh":"AI 助手可以查看集群就绪度、发布、蓝图和构建，按策略发布、转正或切回，触发镜像构建，按 K8s 蓝图部署；需要管理员在面板确认的改动不会经 AI 执行","en":"The AI assistant can read cluster readiness, releases, blueprints and builds, start, promote or switch back a strategy release, run an image build and deploy a K8s blueprint; changes that need an administrator's confirmation in the panel are not made through the AI"}
+    ]
+  },
+  {
     "release": 399,
     "date": "2026-11-17",
     "items": [
