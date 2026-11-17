@@ -215,7 +215,14 @@ func TestAnUnresolvedAutomaticFixDemotesOnlyItsCategory(t *testing.T) {
 	tasks.status = taskcenter.Success
 	tasks.mu.Unlock()
 	waitStatus(t, hub, event.ID, "unresolved")
-	for i := 0; i < 200 && fixture.get(ctx).Actions[CategoryDisk] != ModeSuggest; i++ {
+	// The mode changes first, then the audit and the notice: wait for the
+	// notice, the last step of the demotion.
+	noticed := func() bool {
+		fixture.mu.Lock()
+		defer fixture.mu.Unlock()
+		return strings.Contains(strings.Join(fixture.notices, "\n"), "降为只建议")
+	}
+	for i := 0; i < 200 && !noticed(); i++ {
 		time.Sleep(5 * time.Millisecond)
 	}
 	settings := fixture.get(ctx)
