@@ -224,6 +224,21 @@ func Inventory(ctx context.Context, client *http.Client, c Config, items []proto
 	}
 	return nil
 }
+// Logs ships one batch of host events and source states (log audit LA1).
+func Logs(ctx context.Context, client *http.Client, c Config, sources []protocol.LogSourceState, events []protocol.LogEvent) (map[string]int64, error) {
+	var response protocol.LogsResponse
+	if err := request(ctx, client, c.PanelURL, "/agent/v8/logs", c.Credential, protocol.LogsRequest{Envelope: envelope(c), Sources: sources, Events: events}, &response); err != nil {
+		return nil, err
+	}
+	if !response.Success {
+		if response.Error != "" {
+			return nil, errors.New(response.Error)
+		}
+		return nil, errors.New("agent logs rejected")
+	}
+	return response.Accepted, nil
+}
+
 func envelope(c Config) protocol.Envelope {
 	return protocol.Envelope{ProtocolVersion: protocol.Version, AgentVersion: c.AgentVersion, AgentID: c.AgentID, HostID: c.HostID, Timestamp: time.Now().UTC().Format(time.RFC3339Nano)}
 }
@@ -268,6 +283,8 @@ func payloadAgentID(payload any) string {
 	case protocol.MetricsRequest:
 		return value.AgentID
 	case protocol.InventoryRequest:
+		return value.Envelope.AgentID
+	case protocol.LogsRequest:
 		return value.Envelope.AgentID
 	default:
 		return ""

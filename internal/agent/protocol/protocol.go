@@ -235,6 +235,50 @@ type InventoryResponse struct {
 	Error     string          `json:"error,omitempty"`
 }
 
+// LogEvent is one host event the Agent ships to the panel (log audit LA1).
+// Seq increases by one per source within an epoch, so the panel can tell a
+// missing event from a retry. Message and every field are redacted on the
+// host before they leave it.
+type LogEvent struct {
+	Source   string            `json:"source"`
+	Seq      int64             `json:"seq"`
+	Time     string            `json:"time"`
+	Kind     string            `json:"kind"`
+	Severity string            `json:"severity,omitempty"`
+	Actor    string            `json:"actor,omitempty"`
+	Origin   string            `json:"origin,omitempty"`
+	Target   string            `json:"target,omitempty"`
+	Outcome  string            `json:"outcome,omitempty"`
+	Message  string            `json:"message,omitempty"`
+	Fields   map[string]string `json:"fields,omitempty"`
+}
+
+// LogSourceState is how one Agent log source is doing. Epoch changes when
+// the Agent loses its sequence state (reinstall, deleted state file), so the
+// panel restarts its count instead of reporting a gap.
+type LogSourceState struct {
+	Source      string `json:"source"`
+	Epoch       string `json:"epoch"`
+	Mode        string `json:"mode,omitempty"`
+	BufferBytes int64  `json:"bufferBytes,omitempty"`
+	Dropped     int64  `json:"dropped,omitempty"`
+	Error       string `json:"error,omitempty"`
+}
+
+type LogsRequest struct {
+	Envelope `json:"envelope"`
+	Sources  []LogSourceState `json:"sources"`
+	Events   []LogEvent       `json:"events"`
+}
+
+// LogsResponse names, per source, the highest sequence the panel has stored;
+// the Agent drops everything up to it from its buffer.
+type LogsResponse struct {
+	Success  bool             `json:"success"`
+	Accepted map[string]int64 `json:"accepted,omitempty"`
+	Error    string           `json:"error,omitempty"`
+}
+
 // InventoryCommand is sent over a purpose-bound tunnel to request a fresh
 // Agent-owned snapshot. It contains no command or target path.
 type InventoryCommand struct {
@@ -286,6 +330,10 @@ type DockerRequest struct {
 	// does not apply them.
 	Mirrors []string `json:"mirrors,omitempty"`
 	Restart bool     `json:"restart,omitempty"`
+	// EventsSince and EventsUntil bound the read-only "events" action (log
+	// audit): Unix seconds, at most a day apart.
+	EventsSince int64 `json:"eventsSince,omitempty"`
+	EventsUntil int64 `json:"eventsUntil,omitempty"`
 }
 
 type DockerStatus struct {

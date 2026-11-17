@@ -734,3 +734,12 @@ CREATE TABLE IF NOT EXISTS k8s_build_sources (id TEXT PRIMARY KEY, cluster_id TE
 CREATE TABLE IF NOT EXISTS k8s_build_config (cluster_id TEXT PRIMARY KEY, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS k8s_releases (id TEXT PRIMARY KEY, cluster_id TEXT NOT NULL, state TEXT NOT NULL, started_at TEXT NOT NULL, data TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS k8s_releases_cluster ON k8s_releases(cluster_id, started_at);
+-- log audit (LA1): host events in per-host hash chains; internal/logaudit
+CREATE TABLE IF NOT EXISTS log_audit_events (id TEXT PRIMARY KEY, host_id TEXT NOT NULL, source TEXT NOT NULL, seq BIGINT NOT NULL DEFAULT 0, chain_seq BIGINT NOT NULL, kind TEXT NOT NULL, severity TEXT NOT NULL, actor TEXT NOT NULL DEFAULT '', origin TEXT NOT NULL DEFAULT '', target TEXT NOT NULL DEFAULT '', outcome TEXT NOT NULL DEFAULT '', message TEXT NOT NULL DEFAULT '', fields TEXT NOT NULL DEFAULT '{}', trace_id TEXT NOT NULL DEFAULT '', at TEXT NOT NULL, received_at TEXT NOT NULL, clock_suspect INTEGER NOT NULL DEFAULT 0, prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS log_audit_events_chain ON log_audit_events(host_id, chain_seq);
+CREATE INDEX IF NOT EXISTS log_audit_events_host_at ON log_audit_events(host_id, at);
+CREATE INDEX IF NOT EXISTS log_audit_events_kind_at ON log_audit_events(kind, at);
+CREATE INDEX IF NOT EXISTS log_audit_events_received ON log_audit_events(received_at);
+CREATE TABLE IF NOT EXISTS log_audit_sources (host_id TEXT NOT NULL, source TEXT NOT NULL, epoch TEXT NOT NULL DEFAULT '', last_seq BIGINT NOT NULL DEFAULT 0, last_at TEXT NOT NULL DEFAULT '', received_at TEXT NOT NULL DEFAULT '', mode TEXT NOT NULL DEFAULT '', buffer_bytes BIGINT NOT NULL DEFAULT 0, dropped BIGINT NOT NULL DEFAULT 0, gaps BIGINT NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '', PRIMARY KEY (host_id, source));
+CREATE TABLE IF NOT EXISTS log_audit_anchors (host_id TEXT PRIMARY KEY, chain_seq BIGINT NOT NULL, hash TEXT NOT NULL, moved_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS log_audit_checks (host_id TEXT PRIMARY KEY, checked_at TEXT NOT NULL, result TEXT NOT NULL);

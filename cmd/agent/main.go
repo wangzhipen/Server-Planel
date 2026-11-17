@@ -362,6 +362,9 @@ func runAgent(ctx context.Context, configPath string, interval time.Duration) er
 	tunnel := agentclient.NewTunnelSupervisor(config, operations.Dispatch)
 	tunnel.Start(ctx)
 	defer tunnel.Stop()
+	// Security events (logins, privilege use, account changes, container
+	// operations) go to the panel's log audit every few seconds.
+	agentclient.StartLogShipping(ctx, config, configPath, version)
 	// Desktop provisioning is an explicit, audited operation. Heartbeat and
 	// bootstrap paths must never install software or change a host firewall.
 	provision := agentclient.ProvisionResult{State: "requires_confirmation"}

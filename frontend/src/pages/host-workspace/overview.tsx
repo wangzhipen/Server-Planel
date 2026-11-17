@@ -10,6 +10,7 @@ import { formatBytes, formatRate, formatTimestamp } from "@/lib/formatters";
 import { interfaceKind } from "@/lib/host-network";
 import { type JsonRecord, record, stringValue } from "@/pages/host-workspace/shared";
 import { HostClockCard } from "@/pages/host-workspace/host-clock";
+import { HostAuditCard } from "@/pages/host-workspace/host-audit";
 
 type OverviewMetric = { available?: boolean; value?: number };
 
@@ -145,6 +146,7 @@ export function WorkspaceOverview({
           </div>
         </CardContent>
       </Card>
+      {hostId && <HostAuditCard hostId={hostId} isAdmin={isAdmin} />}
       {isAdmin && hostId && !/windows/i.test(String(system.os || host?.os || "")) && <HostClockCard hostId={hostId} />}
     </div>
   );

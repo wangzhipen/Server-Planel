@@ -71,6 +71,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/k8s"
 	"github.com/dapenginfo/server-panel-v4/internal/license"
 	"github.com/dapenginfo/server-panel-v4/internal/logcenter"
+	"github.com/dapenginfo/server-panel-v4/internal/logaudit"
 	"github.com/dapenginfo/server-panel-v4/internal/marketrun"
 	"github.com/dapenginfo/server-panel-v4/internal/mcp"
 	"github.com/dapenginfo/server-panel-v4/internal/mcpserver"
@@ -203,6 +204,8 @@ type Services struct {
 	Duty *duty.Service
 	// Trials put a change on probation and revert it when it gets worse (F2).
 	Trials *trial.Service
+	// LogAudit keeps the host events Agents ship (log audit LA1).
+	LogAudit *logaudit.Service
 	// Blueprints runs the launch recipes (design B).
 	Blueprints *blueprint.Runner
 	// Drills restores backups into throwaway machines (design V).
@@ -1105,6 +1108,7 @@ func NewServer(services Services) *Server {
 	wireBlueprints(&services)
 	wireDrills(&services)
 	wireTrials(&services)
+	wireLogAudit(&services)
 	wireReleases(&services)
 	if services.Duty == nil {
 		services.Duty = newDuty(&services)
@@ -1447,6 +1451,7 @@ func (s *Server) routes() {
 	s.mux.Handle("/agent/v8/relay-credential", s.v8AgentGuard(http.HandlerFunc(s.agentRelayCredential)))
 	s.mux.Handle("/agent/v8/metrics", s.v8AgentGuard(http.HandlerFunc(s.agentMetrics)))
 	s.mux.Handle("/agent/v8/inventory", s.v8AgentGuard(http.HandlerFunc(s.agentInventory)))
+	s.mux.Handle("/agent/v8/logs", s.v8AgentGuard(http.HandlerFunc(s.agentLogs)))
 	if s.services.AgentTunnel != nil {
 		s.mux.Handle("/agent/v8/tunnel", s.v8AgentGuard(s.services.AgentTunnel))
 	}

@@ -99,6 +99,21 @@ routes:
     path: /api/v8/audit/verify
     response: V8AuditVerification
     permission: admin
+  - name: logaudit.host.summary
+    method: GET
+    path: /api/v8/hosts/{hostId}/log-audit
+    response: V8LogAuditSummary
+    permission: authenticated
+  - name: logaudit.events
+    method: GET
+    path: /api/v8/log-audit/events
+    response: V8LogAuditEvents
+    permission: authenticated
+  - name: logaudit.host.verify
+    method: POST
+    path: /api/v8/hosts/{hostId}/log-audit/verify
+    response: V8LogAuditVerify
+    permission: admin
   - name: users.list
     method: GET
     path: /api/v8/users
@@ -313,6 +328,21 @@ schema:
     fields:
       success: boolean
       task: object
+  V8LogAuditSummary:
+    fields:
+      success: boolean
+      supported: boolean
+      summary: object?
+  V8LogAuditEvents:
+    fields:
+      success: boolean
+      events: object[]
+      total: integer
+      kinds: string[]
+  V8LogAuditVerify:
+    fields:
+      success: boolean
+      chain: object
   V8AuditList:
     fields:
       success: boolean

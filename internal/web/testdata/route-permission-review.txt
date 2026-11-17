@@ -14,6 +14,7 @@
 # desktop sessions: owner-scoped
 # dashboard duty card: items filtered to hosts the caller can see and admin-only items hidden; snooze and dismiss re-check both and refuse read-only accounts (duty.Service.setState, DutyHandler)
 # client diagnostics upload: stores the caller's own upload under their id; listing, download and delete are admin-only (clientdiag.Store, ClientDiagnosticsHandler)
+# host log audit: the summary refuses hosts the caller cannot see (LogAuditHandler.canSee via dutyCanHost); the event list is limited to visible hosts; verify is admin-only
 # k8s clusters: the cluster's host must be accessible to the caller (k8s.Service via AuthorizeHost); K8s blueprints plan and apply through the same pipeline as the caller (Service.Plan / Service.Apply), and apply only the objects the blueprint makes; releases start through the pipeline as the caller, and promote, revert and cleanup refuse read-only accounts and ask the cluster whether the caller may update Deployments in the namespace (Service.decideRelease)
 # notifications read state: the caller's own state
 # software tasks, tasks: owner or admin (taskcenter)
@@ -164,3 +165,4 @@ POST /api/v8/blueprints/{blueprintId}/plan
 POST /api/v8/blueprints/{blueprintId}/run
 POST /api/v8/blueprints/runs/{runId}/retry
 POST /api/v8/blueprints/runs/{runId}/undo
+GET /api/v8/hosts/{hostId}/log-audit

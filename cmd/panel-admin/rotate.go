@@ -12,6 +12,7 @@ import (
 
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/keyrotate"
+	"github.com/dapenginfo/server-panel-v4/internal/logaudit"
 	"github.com/dapenginfo/server-panel-v4/internal/postgres"
 )
 
@@ -81,12 +82,16 @@ func rotateKey(args []string) error {
 	if err != nil {
 		return err
 	}
+	hostChained, err := logaudit.Rekey(ctx, tx, audit.ChainKey(oldKey), audit.ChainKey(newKey))
+	if err != nil {
+		return err
+	}
 	total := 0
 	for _, item := range report {
 		fmt.Printf("%s.%s: %d\n", item.Table, item.Name, item.Values)
 		total += item.Values
 	}
-	fmt.Printf("secrets: %d, audit records re-signed: %d\n", total, chained)
+	fmt.Printf("secrets: %d, audit records re-signed: %d, host audit events re-signed: %d\n", total, chained, hostChained)
 	if !apply {
 		fmt.Println("dry run: nothing was changed. Stop the panel and run again with --apply.")
 		return nil

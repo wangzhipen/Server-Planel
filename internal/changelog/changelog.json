@@ -1,5 +1,14 @@
 [
   {
+    "release": 401,
+    "date": "2026-11-17",
+    "items": [
+      {"area":"panel","zh":"日志审计第一步：主机页新增「登录与审计」卡片，列出最近 7 天的 SSH 登录成功与失败、提权（sudo/su）、账号和用户组变更、容器操作和记录缺口，并显示失败最多的来源 IP 和每个日志来源的采集状态","en":"Log audit, step one: a Logins and audit card on the host page shows the last 7 days of SSH logins and failures, privilege use (sudo/su), account and group changes, container operations and record gaps, plus the IPs with the most failures and each log source's collection status"},
+      {"area":"panel","zh":"审计记录防篡改：每台主机的记录用密钥串成哈希链，管理员可一键校验，改动或删除任何一条都能定位到具体序号；记录至少保留 180 天，清理旧记录不会破坏校验；轮换凭据密钥时自动重新签名","en":"Tamper-evident records: each host's records form a keyed hash chain that admins can verify in one click, and any edit or deletion is pinned to its sequence number. Records are kept at least 180 days, purging old ones does not break verification, and rotating the credential key re-signs them"},
+      {"area":"agent","zh":"Agent 采集主机日志：Linux 读 journald（或 auth.log/secure）、软件包日志和 Docker 事件，Windows 读安全、系统和应用事件日志。断网时先存在本地（最多 50 MB）再补发；日志被清空、采集中断或时钟跳变都会记成单独的事件。敏感内容在 Agent 和面板两端都会脱敏","en":"The Agent collects host logs: journald (or auth.log/secure), package logs and Docker events on Linux; the Security, System and Application event logs on Windows. Offline, it keeps up to 50 MB locally and sends it later. Cleared logs, collection breaks and clock jumps are recorded as events of their own, and secrets are redacted on both the Agent and the panel"}
+    ]
+  },
+  {
     "release": 400,
     "date": "2026-11-17",
     "items": [

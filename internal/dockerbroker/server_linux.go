@@ -683,6 +683,8 @@ func brokerArgs(request protocol.DockerRequest) []string {
 	action := strings.ToLower(strings.TrimSpace(request.Action))
 	ref := strings.TrimSpace(request.ContainerID)
 	switch action {
+	case "events":
+		return dockerpolicy.EventsArgs(request.EventsSince, request.EventsUntil)
 	case "containers":
 		return []string{"ps", "-a", "--format", dockerpolicy.ContainerListFormat}
 	case "images":

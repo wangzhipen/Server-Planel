@@ -241,6 +241,11 @@ func ValidateRequestWithRoots(request protocol.DockerRequest, composeRoots []str
 	switch action {
 	case "status", "containers", "images", "volumes", "networks":
 		return nil
+	case "events":
+		if !validEventsWindow(request) {
+			return ErrInvalid
+		}
+		return nil
 	case "network_inspect":
 		if request.NetworkID == "" && request.NetworkName == "" {
 			return ErrInvalid
@@ -610,4 +615,17 @@ func (s *MemoryStore) Snapshot(_ context.Context, hostID string) (Snapshot, erro
 	snapshot.Containers = append([]Container(nil), snapshot.Containers...)
 	snapshot.Images = append([]Image(nil), snapshot.Images...)
 	return snapshot, nil
+}
+
+// MaxEventsWindow is the longest span one "events" read may cover.
+const MaxEventsWindow = 24 * 60 * 60
+
+// EventsArgs reads container, volume and image events between two Unix
+// times as JSON lines (log audit). It never follows the stream.
+func EventsArgs(since, until int64) []string {
+	return []string{"events", "--since", strconv.FormatInt(since, 10), "--until", strconv.FormatInt(until, 10), "--format", "{{json .}}", "--filter", "type=container", "--filter", "type=volume", "--filter", "type=image"}
+}
+
+func validEventsWindow(request protocol.DockerRequest) bool {
+	return request.EventsSince > 0 && request.EventsUntil > request.EventsSince && request.EventsUntil-request.EventsSince <= MaxEventsWindow
 }
