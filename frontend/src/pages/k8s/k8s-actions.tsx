@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowRightLeft, Ban, CircleCheck, Copy, History, KeyRound, Layers, Maximize2, Pause, Play, RotateCcw, Scale, SquarePen, Trash2, Container, HardDrive, Zap } from "lucide-react";
+import { ArrowRightLeft, Ban, CircleCheck, Copy, GitBranch, History, KeyRound, Layers, Maximize2, Pause, Play, RotateCcw, Scale, SquarePen, Trash2, Container, HardDrive, Zap } from "lucide-react";
 
 import { v8Api } from "@/api/v8";
 import { useConfirm } from "@/components/confirm-dialog";
@@ -18,6 +18,7 @@ import { CreateWorkload } from "./k8s-create";
 import { useSession } from "./k8s-data";
 import { age, meta, type K8sCluster, type K8sObject, type K8sResource } from "./k8s-format";
 import { ExpandDialog, MigrateDialog } from "./k8s-storage-ops";
+import { ReleaseDialog } from "./k8s-release";
 import { isSystemLockError, SystemNamespaceLock, unlockNamespace } from "./k8s-unlock";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
@@ -44,7 +45,7 @@ function useAction(cluster: K8sCluster, resource: K8sResource, object: K8sObject
   };
 }
 
-type Open = null | "scale" | "image" | "restart" | "history" | "yaml" | "copy" | "sidecar" | "suspend" | "resume" | "cordon" | "uncordon" | "expand" | "migrate" | "config";
+type Open = null | "scale" | "image" | "release" | "restart" | "history" | "yaml" | "copy" | "sidecar" | "suspend" | "resume" | "cordon" | "uncordon" | "expand" | "migrate" | "config";
 
 /** The edit actions for one object, as allowed by its kind. */
 export function ObjectActions({ cluster, resource, object, managedBy, readOnly, nodes, pods, onDeleted }: {
@@ -166,6 +167,7 @@ export function ObjectActions({ cluster, resource, object, managedBy, readOnly, 
     <div className="flex flex-wrap gap-2 max-md:grid max-md:grid-cols-2 [&>button]:max-md:w-full [&>button]:max-md:justify-start">
       {scalable && button("scale", <Scale className="h-4 w-4" />, localize("调整副本", "Scale"))}
       {(templated || kind === "CronJob") && button("image", <Layers className="h-4 w-4" />, localize("更新镜像", "Update image"))}
+      {kind === "Deployment" && button("release", <GitBranch className="h-4 w-4" />, t("k8sRelease.open"))}
       {templated && button("restart", <RotateCcw className="h-4 w-4" />, localize("重启", "Restart"))}
       {historic && button("history", <History className="h-4 w-4" />, localize("历史与回滚", "History"))}
       {kind === "Node" && admin && <Button size="sm" variant="outline" onClick={() => void drain()}><ArrowRightLeft className="h-4 w-4" />{localize("腾空节点", "Drain")}</Button>}
@@ -182,6 +184,7 @@ export function ObjectActions({ cluster, resource, object, managedBy, readOnly, 
       {confirmDialog}
       {open === "scale" && <ScaleDialog cluster={cluster} resource={resource} object={object} onClose={() => setOpen(null)} />}
       {open === "image" && <ImageDialog cluster={cluster} resource={resource} object={object} onClose={() => setOpen(null)} />}
+      {open === "release" && <ReleaseDialog cluster={cluster} object={object} onClose={() => setOpen(null)} />}
       {open === "restart" && <QuickReview cluster={cluster} resource={resource} object={object} payload={{ action: "restart" }} title={localize("重启 {name}", "Restart {name}", { name: meta(object).name || "" })} onClose={() => setOpen(null)} />}
       {(open === "cordon" || open === "uncordon") && <QuickReview cluster={cluster} resource={resource} object={object} payload={{ action: open }} title={open === "cordon" ? localize("停止调度：新的 Pod 不再分配到这个节点，已有 Pod 不受影响", "Cordon: no new pods land on this node; running pods stay") : localize("恢复调度", "Uncordon")}
         description={open === "cordon" && (nodes ?? 1) <= 1 ? localize("这是集群里唯一的节点：停止调度后，新建或重建的 Pod 将无处可去，一直等待调度，直到恢复调度。", "This is the cluster's only node: new or recreated pods will have nowhere to go and wait until it is uncordoned.") : undefined} onClose={() => setOpen(null)} />}

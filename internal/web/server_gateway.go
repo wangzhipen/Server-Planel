@@ -381,6 +381,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterK8sConvertRoutes(gateway.API())
 	v8api.RegisterK8sBackupRoutes(gateway.API(), k8sHandler)
 	v8api.RegisterK8sDeliveryRoutes(gateway.API(), k8sHandler)
+	v8api.RegisterK8sReleaseRoutes(gateway.API(), k8sHandler)
 	v8api.RegisterPortMapRoutes(gateway.API(), v8api.NewPortMapHandler(s.services.PortMap, s.services.Audit, s.services.ProxyPolicy.ClientAddress))
 	v8api.RegisterSecurityRoutes(gateway.API(), v8api.NewSecurityHandler(s.services.Security, s.services.Audit))
 	v8api.RegisterProbeRoutes(gateway.API(), v8api.NewProbeHandler(s.services.Probe, s.services.Audit))

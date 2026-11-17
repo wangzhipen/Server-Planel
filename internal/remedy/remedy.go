@@ -69,6 +69,10 @@ type Service struct {
 	Runner    interface {
 		Start(ctx context.Context, user hosts.User, name, hostID string, steps []runbook.Step) (taskcenter.Task, error)
 	}
+	// K8s runs the built-in K8s fixes (design KC2) as tasks of their own.
+	K8s interface {
+		Start(ctx context.Context, user hosts.User, name, action string, event alerthub.Event) (taskcenter.Task, error)
+	}
 	Tasks interface {
 		Get(ctx context.Context, userID, role, id string) (taskcenter.Task, error)
 	}
@@ -178,6 +182,9 @@ func (s *Service) Suggest(ctx context.Context, event alerthub.Event, admin bool)
 		strong, hasStrong := strongMatch(event.Source, event.Title)
 		for _, book := range s.books(ctx) {
 			score := 0.7*textmatch.Relevance(tokens, book.Name+" "+book.Description) + 0.3*textmatch.Relevance(tokens, book.Name+" "+book.Description+" "+book.Steps)
+			if item, ok := template(book.ID); ok && item.K8s != "" && event.Source != "k8s" {
+				continue // a cluster fix only answers a cluster alert
+			}
 			_, builtin := template(book.ID)
 			if hasStrong && book.ID == strong.ID {
 				score += 0.5
@@ -240,7 +247,7 @@ func (s *Service) analysis(ctx context.Context, event alerthub.Event) *Analysis 
 // Remediate runs a runbook against a firing alert. steps is the number of
 // steps the administrator reviewed; a runbook changed since is refused.
 func (s *Service) Remediate(ctx context.Context, user hosts.User, event alerthub.Event, runbookID, hostID string, steps int) (alerthub.Event, taskcenter.Task, error) {
-	if s.Hub == nil || s.Runner == nil {
+	if s.Hub == nil {
 		return event, taskcenter.Task{}, errors.New("remediation is unavailable")
 	}
 	if event.State != alerthub.Firing {
@@ -265,7 +272,18 @@ func (s *Service) Remediate(ctx context.Context, user hosts.User, event alerthub
 	if len(book.Actions) == 0 || len(book.Actions) != steps {
 		return event, taskcenter.Task{}, fmt.Errorf("%w: the runbook's steps changed; review them again", ErrConflict)
 	}
-	task, err := s.Runner.Start(ctx, user, book.Name, hostID, book.Actions)
+	var task taskcenter.Task
+	var err error
+	if builtin, ok := template(book.ID); ok && builtin.K8s != "" {
+		if event.Source != "k8s" || s.K8s == nil {
+			return event, taskcenter.Task{}, fmt.Errorf("%w: this fix is for K8s alerts", ErrInvalid)
+		}
+		task, err = s.K8s.Start(ctx, user, book.Name, builtin.K8s, event)
+	} else if s.Runner == nil {
+		return event, taskcenter.Task{}, errors.New("remediation is unavailable")
+	} else {
+		task, err = s.Runner.Start(ctx, user, book.Name, hostID, book.Actions)
+	}
 	if err != nil {
 		return event, taskcenter.Task{}, err
 	}

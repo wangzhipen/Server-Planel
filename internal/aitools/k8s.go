@@ -49,6 +49,7 @@ func (d *Deps) k8sTools(admin bool) []ai.LocalTool {
 		}, "clusterId", "namespace", "pod", "action"), Run: d.k8sFiles},
 	}
 	tools = append(tools, d.k8sOpTools()...)
+	tools = append(tools, d.k8sDeliveryTools(admin)...)
 	if admin {
 		tools = append(tools, ai.LocalTool{
 			Name: "k8s_apply_yaml", ReadOnly: false, Risk: "L2",

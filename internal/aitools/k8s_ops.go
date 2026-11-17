@@ -215,6 +215,16 @@ func (d *Deps) k8sActionPlan(ctx context.Context, call ai.LocalCall) (k8s.Action
 		return input, k8s.Plan{}, errors.New("no plan returned")
 	}
 	plan := *result.Plan
+	if err := k8sPlanRefusal(plan); err != nil {
+		return input, k8s.Plan{}, err
+	}
+	return input, plan, nil
+}
+
+// k8sPlanRefusal says why the assistant may not apply a plan: denials,
+// confirmations only an administrator gives in the panel, fields other
+// tools manage, failed checks.
+func k8sPlanRefusal(plan k8s.Plan) error {
 	var refusals []string
 	for _, denial := range plan.Decision.Denials {
 		refusals = append(refusals, denial.Kind+" "+denial.Name+": "+denial.Zh)
@@ -233,9 +243,9 @@ func (d *Deps) k8sActionPlan(ctx context.Context, call ai.LocalCall) (k8s.Action
 		}
 	}
 	if plan.Blocked || len(refusals) > 0 {
-		return input, k8s.Plan{}, errors.New("不能通过 AI 执行：" + strings.Join(refusals, "；"))
+		return errors.New("不能通过 AI 执行：" + strings.Join(refusals, "；"))
 	}
-	return input, plan, nil
+	return nil
 }
 
 var k8sActionNames = map[string]string{"scale": "调整副本数", "restart": "滚动重启", "image": "更换镜像", "rollback": "回滚", "suspend": "暂停", "resume": "恢复", "cordon": "停止调度", "uncordon": "恢复调度"}

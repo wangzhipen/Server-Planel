@@ -134,6 +134,9 @@ func newRemedies(services Services) *remedy.Service {
 	if services.Runbooks != nil && services.TaskCenter != nil {
 		service.Runner, service.Tasks = services.Runbooks, services.TaskCenter
 	}
+	if services.K8s != nil && services.TaskCenter != nil {
+		service.K8s, service.Tasks = k8sFixer{clusters: services.K8s, tasks: services.TaskCenter}, services.TaskCenter
+	}
 	if services.Database != nil {
 		service.Record = remedy.NewSQLTrackStore(services.Database)
 	}

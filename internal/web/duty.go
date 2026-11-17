@@ -261,6 +261,11 @@ func newDuty(services *Services) *duty.Service {
 			return trialItems(ctx, trials, hostName, now)
 		})
 	}
+	if clusters := services.K8s; clusters != nil {
+		add("k8s", func(ctx context.Context, now time.Time) ([]duty.Item, error) {
+			return k8sItems(ctx, clusters, now)
+		})
+	}
 	if core := services.AI; core != nil {
 		service.ViewerSources = append(service.ViewerSources, duty.ViewerSource{Name: "ai", Read: func(ctx context.Context, viewer duty.Viewer, now time.Time) ([]duty.Item, error) {
 			return aiItems(ctx, core, viewer, now)

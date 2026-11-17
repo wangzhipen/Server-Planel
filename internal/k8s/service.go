@@ -65,6 +65,11 @@ type Service struct {
 	// OnTask is told of every saved task state (the panel task center mirrors
 	// it). It must not block.
 	OnTask func(Task)
+	// ReleaseChanged is told of every saved release (the duty card);
+	// ReleaseProbe reads the probes of a release's site hosts since a time
+	// (1 up, 0 down; false when no probe watches them). Both may be nil.
+	ReleaseChanged func(ctx context.Context, release Release)
+	ReleaseProbe   func(ctx context.Context, hosts []string, since time.Time) (float64, bool)
 	// RequestCert, RemoveCert and CertStates reach the website module's
 	// certificates for sites published through the panel's Nginx.
 	RequestCert func(ctx context.Context, user hosts.User, hostID, domain string, forceHTTPS bool) error

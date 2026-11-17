@@ -26,6 +26,9 @@ type Template struct {
 	Sources  []string
 	// Risk is the runbook's level; only L2 runs by itself.
 	Risk string
+	// K8s names the cluster fix (k8s.Fix) that runs instead of the steps
+	// commands; the steps then only say what it does.
+	K8s string
 }
 
 const builtinPrefix = "builtin:"
@@ -38,10 +41,15 @@ const (
 	CategoryNginx    = "nginx_reload"
 	CategoryDocker   = "docker_unhealthy"
 	CategoryMemory   = "memory_relief"
+	// K8s categories (design KC2): fixes that work through the cluster.
+	CategoryK8sPodRestart = "k8s_pod_restart"
+	CategoryK8sRollback   = "k8s_rollback"
+	CategoryK8sFailedPods = "k8s_failed_pods"
+	CategoryK8sImagePrune = "k8s_image_prune"
 )
 
 // Categories lists the categories in the order the settings show them.
-var Categories = []string{CategoryDisk, CategoryServices, CategoryClock, CategoryNginx, CategoryDocker, CategoryMemory}
+var Categories = []string{CategoryDisk, CategoryServices, CategoryClock, CategoryNginx, CategoryDocker, CategoryMemory, CategoryK8sPodRestart, CategoryK8sRollback, CategoryK8sFailedPods, CategoryK8sImagePrune}
 
 var templates = []Template{
 	{
@@ -95,6 +103,44 @@ var templates = []Template{
 			}},
 		Category: CategoryMemory, Triggers: []string{"内存", "memory"}, Risk: "L2", Sources: []string{"monitor"},
 	},
+	// K8s fixes (design KC2) run through the cluster's API, not as shell
+	// steps; strongMatch tries them first for a K8s alert.
+	{
+		Runbook: ai.Runbook{ID: builtinPrefix + "k8s-pod-restart", Name: "重建反复崩溃的 Pod / Recreate a crash-looping pod", Description: "删除反复崩溃的 Pod，让它的控制器（Deployment、StatefulSet、DaemonSet）重建；新 Pod 稳定运行 2 分钟才算成功，新 Pod 也重启就停下交给你。没有控制器的 Pod 不动。", Steps: "1. 确认 Pod 有控制器 2. 删除 Pod 3. 等新 Pod 就绪并稳定",
+			Actions: []runbook.Step{
+				{Title: "确认 Pod 由控制器管理"},
+				{Title: "删除 Pod，由控制器重建"},
+				{Title: "等新 Pod 就绪并稳定运行 2 分钟"},
+			}},
+		Category: CategoryK8sPodRestart, Triggers: []string{"Pod 反复崩溃"}, Risk: "L2", Sources: []string{"k8s"}, K8s: "pod_restart",
+	},
+	{
+		Runbook: ai.Runbook{ID: builtinPrefix + "k8s-rollback", Name: "回滚刚发布的版本 / Roll back a fresh release", Description: "Deployment 副本不可用或镜像拉不下来，而当前版本是 2 小时内刚改的：回到上一个版本并等滚动完成。更早的版本、正在按发布策略观察的负载、StatefulSet 都不自动回滚。", Steps: "1. 找到告警对应的 Deployment 2. 确认当前版本是刚发布的 3. 回到上一个版本 4. 等副本全部可用",
+			Actions: []runbook.Step{
+				{Title: "找到告警对应的 Deployment"},
+				{Title: "确认当前版本是 2 小时内的改动"},
+				{Title: "回滚到上一个版本"},
+				{Title: "等副本全部可用"},
+			}},
+		Category: CategoryK8sRollback, Triggers: []string{"负载可用副本不足", "镜像拉取失败"}, Risk: "L2", Sources: []string{"k8s"}, K8s: "rollback",
+	},
+	{
+		Runbook: ai.Runbook{ID: builtinPrefix + "k8s-failed-pods", Name: "清理失败和被驱逐的 Pod / Clean up failed and evicted pods", Description: "删除命名空间里状态为 Failed 的 Pod（包括被驱逐的），它们已经没有运行中的容器，只剩记录。", Steps: "1. 列出 Failed 的 Pod 2. 删除",
+			Actions: []runbook.Step{
+				{Title: "列出命名空间里失败和被驱逐的 Pod"},
+				{Title: "删除这些 Pod"},
+			}},
+		Category: CategoryK8sFailedPods, Triggers: []string{"失败的 Pod 堆积"}, Risk: "L2", Sources: []string{"k8s"}, K8s: "failed_pods",
+	},
+	{
+		Runbook: ai.Runbook{ID: builtinPrefix + "k8s-image-prune", Name: "清理节点上不用的镜像 / Prune unused images on a node", Description: "节点磁盘快满时，删除没有任何容器使用的镜像（crictl rmi --prune）。只能在接入集群的那台主机上执行。", Steps: "1. 确认是集群自己的节点 2. 删除不用的镜像 3. 查看用量",
+			Actions: []runbook.Step{
+				{Title: "确认节点是接入集群的主机"},
+				{Title: "删除没有容器使用的镜像"},
+				{Title: "查看清理后的磁盘用量"},
+			}},
+		Category: CategoryK8sImagePrune, Triggers: []string{"节点磁盘快满"}, Risk: "L2", Sources: []string{"k8s"}, K8s: "image_prune",
+	},
 }
 
 // Templates lists the built-in runbooks.
@@ -113,7 +159,17 @@ func template(id string) (Template, bool) {
 // a trigger word in its title and a source it is for.
 func strongMatch(source, title string) (Template, bool) {
 	text := strings.ToLower(title)
-	for _, item := range templates {
+	// A K8s alert tries the cluster fixes first: "容器" in one of its
+	// titles must not pick the Docker fix over a cluster fix.
+	ordered := make([]Template, 0, len(templates))
+	for _, first := range []bool{true, false} {
+		for _, item := range templates {
+			if (item.K8s != "" && source == "k8s") == first {
+				ordered = append(ordered, item)
+			}
+		}
+	}
+	for _, item := range ordered {
 		if len(item.Sources) > 0 && !contains(item.Sources, source) {
 			continue
 		}

@@ -1105,6 +1105,7 @@ func NewServer(services Services) *Server {
 	wireBlueprints(&services)
 	wireDrills(&services)
 	wireTrials(&services)
+	wireReleases(&services)
 	if services.Duty == nil {
 		services.Duty = newDuty(&services)
 		if services.Database != nil {

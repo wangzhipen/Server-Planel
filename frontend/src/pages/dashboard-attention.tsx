@@ -14,7 +14,9 @@ import { stateSubject } from "@/pages/change-text";
 import "@/i18n/pages/trial";
 
 // Trial items (design O1) revert and keep through the trials API.
-const isTrial = (item: { kind: string }) => item.kind.startsWith("trial_");
+// K8s releases (design KA4) keep by promoting and revert the same way.
+const isTrial = (item: { kind: string }) => item.kind.startsWith("trial_") || item.kind.startsWith("k8s_release_");
+const keepable = new Set(["trial_watching", "trial_undecided", "k8s_release_watching", "k8s_release_undecided"]);
 
 export type AttentionSummary = { count: number; worst?: { title: string; path: string; tone: "danger" | "warning" } };
 
@@ -78,7 +80,8 @@ export function DashboardAttention({ onNavigate, onSummary }: { onNavigate: (pat
         await v8Api.call(item.undo.method as "POST", item.undo.path, {});
         toast(t(isTrial(item) ? "trial.revertedNow" : "duty.undone"), dutyTitle(item, t));
       } else if (action === "keep" && item.ref.id) {
-        await v8Api.call("POST", `/api/v8/trials/${encodeURIComponent(item.ref.id)}/keep`, {});
+        const path = item.kind.startsWith("k8s_release_") && item.undo ? item.undo.path.replace(/\/revert$/, "/promote") : `/api/v8/trials/${encodeURIComponent(item.ref.id)}/keep`;
+        await v8Api.call("POST", path, {});
         toast(t("trial.keptNow"), dutyTitle(item, t));
       } else {
         await v8Api.call("POST", `/api/v8/dashboard/duty/${encodeURIComponent(item.key)}/${action}`, {});
@@ -111,7 +114,7 @@ export function DashboardAttention({ onNavigate, onSummary }: { onNavigate: (pat
         {rows.map((item) => {
           const Icon = ACTOR_ICON[item.actor] || Cog;
           const canUndo = !data.readOnly && item.actions.includes("undo") && Boolean(item.undo);
-          const canKeep = !data.readOnly && canUndo && (item.kind === "trial_watching" || item.kind === "trial_undecided");
+          const canKeep = !data.readOnly && canUndo && keepable.has(item.kind);
           const canAnswer = !data.readOnly && item.actions.includes("confirm") && Boolean(item.ref.hostId && item.ref.id);
           const canHide = !data.readOnly && item.group === "decide" && !canAnswer;
           return (

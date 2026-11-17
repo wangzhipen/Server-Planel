@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/alerthub"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
 )
 
 func TestBuiltinRunbookCommandsAreValidShell(t *testing.T) {
@@ -175,5 +177,42 @@ func TestOnlyL2RunbooksRunByThemselves(t *testing.T) {
 	service.Auto(event)
 	if got, _ := hub.Get(ctx, event.ID); got.Remediation != nil || len(service.Runner.(*fakeRunner).started) != 0 {
 		t.Fatalf("an L3 runbook ran by itself: %+v", got.Remediation)
+	}
+}
+
+type fakeK8s struct{ started []string }
+
+func (f *fakeK8s) Start(_ context.Context, _ hosts.User, _, action string, event alerthub.Event) (taskcenter.Task, error) {
+	f.started = append(f.started, action+"@"+event.Key)
+	return taskcenter.Task{ID: "task-k8s", Status: taskcenter.Running}, nil
+}
+
+func TestK8sAlertsRunTheClusterFixAutomatically(t *testing.T) {
+	service, hub, _, _ := setup(t)
+	ctx := context.Background()
+	clusters := &fakeK8s{}
+	service.K8s = clusters
+	runner := service.Runner.(*fakeRunner)
+	service.Autonomy = func(context.Context) Autonomy {
+		return Autonomy{Actions: map[string]string{CategoryK8sPodRestart: ModeAuto, CategoryDocker: ModeAuto}, Hosts: []string{"k1"}}
+	}
+	decision := hub.Fire(ctx, alerthub.Signal{Source: "k8s", Key: "0123456789abcdef01234567", Level: "warning", Title: "[K8s prod] Pod 反复崩溃", Text: "shop/web-1 web", HostID: "k1"})
+	event, _ := hub.Get(ctx, decision.EventID)
+	if got, ok := strongMatch("k8s", event.Title); !ok || got.Category != CategoryK8sPodRestart {
+		t.Fatalf("strong match %s %v", got.ID, ok)
+	}
+	service.Auto(event)
+	if len(clusters.started) != 1 || clusters.started[0] != "pod_restart@0123456789abcdef01234567" || len(runner.started) != 0 {
+		t.Fatalf("k8s %v host %v", clusters.started, runner.started)
+	}
+	// A host alert never gets a cluster fix, by hand either.
+	_, _, host, _ := setup(t)
+	if _, _, err := service.Remediate(ctx, hosts.User{ID: "admin", Role: "admin"}, host, builtinPrefix+"k8s-pod-restart", "h1", 3); err == nil {
+		t.Fatal("a cluster fix ran for a host alert")
+	}
+	for _, item := range service.Suggest(ctx, host, true).Runbooks {
+		if tpl, ok := template(item.ID); ok && tpl.K8s != "" {
+			t.Fatalf("suggested %s for a host alert", item.ID)
+		}
 	}
 }

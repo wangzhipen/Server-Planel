@@ -562,7 +562,76 @@ routes:
     request: V8K8sBlueprintApplyInput
     response: V8K8sBlueprintResult
     permission: authenticated
+  - name: k8s.releases.list
+    method: GET
+    path: /api/v8/k8s/clusters/{clusterId}/releases
+    response: V8K8sReleases
+    permission: authenticated
+  - name: k8s.releases.options
+    method: GET
+    path: /api/v8/k8s/clusters/{clusterId}/releases/options
+    response: V8K8sReleaseOptions
+    permission: authenticated
+  - name: k8s.releases.start
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/releases
+    request: V8K8sReleaseInput
+    response: V8K8sReleaseStart
+    permission: authenticated
+  - name: k8s.releases.get
+    method: GET
+    path: /api/v8/k8s/clusters/{clusterId}/releases/{releaseId}
+    response: V8K8sReleaseResult
+    permission: authenticated
+  - name: k8s.releases.promote
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/releases/{releaseId}/promote
+    response: V8K8sReleaseResult
+    permission: authenticated
+  - name: k8s.releases.revert
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/releases/{releaseId}/revert
+    response: V8K8sReleaseResult
+    permission: authenticated
+  - name: k8s.releases.cleanup
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/releases/{releaseId}/cleanup
+    response: V8K8sReleaseResult
+    permission: authenticated
 schema:
+  V8K8sReleases:
+    fields:
+      success: boolean
+      releases: object[]
+  V8K8sReleaseOptions:
+    fields:
+      success: boolean
+      options: object
+  V8K8sReleaseInput:
+    fields:
+      id: string?
+      namespace: string
+      name: string
+      container: string
+      image: string
+      strategy: string
+      weights: integer[]?
+      stepMinutes: integer?
+      preview: boolean?
+      digest: string?
+      confirmed: string[]?
+      takeOver: boolean?
+  V8K8sReleaseStart:
+    fields:
+      success: boolean
+      id: string?
+      plan: object?
+      options: object?
+      release: object?
+  V8K8sReleaseResult:
+    fields:
+      success: boolean
+      release: object
   V8K8sReadiness:
     fields:
       success: boolean

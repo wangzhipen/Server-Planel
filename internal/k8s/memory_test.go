@@ -131,6 +131,20 @@ func (m *memoryStore) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"items": items})
 	case http.MethodPatch:
+		if r.Header.Get("Content-Type") == "application/merge-patch+json" {
+			current, ok := m.objects[path]
+			if !ok {
+				http.Error(w, `{"message":"not found","code":404}`, 404)
+				return
+			}
+			var patch map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&patch)
+			object := deepCopy(current).(map[string]any)
+			mergePatch(object, patch)
+			m.objects[path] = object
+			_ = json.NewEncoder(w).Encode(object)
+			return
+		}
 		if r.Header.Get("Content-Type") == "application/json-patch+json" {
 			// Only "replace" at a top-level-relative path, as the panel sends.
 			var ops []struct {

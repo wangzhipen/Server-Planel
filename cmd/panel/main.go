@@ -926,6 +926,7 @@ func main() {
 		}
 		go k8sService.RunHealth(context.Background(), time.Minute)
 		go k8sService.RunAlerts(context.Background(), time.Minute)
+		go k8sService.RunReleases(context.Background(), 30*time.Second)
 		go k8sService.RunBackups(context.Background(), time.Minute)
 		// Long tasks (storage migrations) that were running continue, shown
 		// in the task center.

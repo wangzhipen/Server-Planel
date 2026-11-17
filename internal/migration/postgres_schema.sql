@@ -732,3 +732,5 @@ CREATE INDEX IF NOT EXISTS k8s_builds_cluster ON k8s_builds(cluster_id, started_
 CREATE TABLE IF NOT EXISTS k8s_build_logs (log_key TEXT PRIMARY KEY, log TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS k8s_build_sources (id TEXT PRIMARY KEY, cluster_id TEXT NOT NULL, data TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS k8s_build_config (cluster_id TEXT PRIMARY KEY, data TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS k8s_releases (id TEXT PRIMARY KEY, cluster_id TEXT NOT NULL, state TEXT NOT NULL, started_at TEXT NOT NULL, data TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS k8s_releases_cluster ON k8s_releases(cluster_id, started_at);
