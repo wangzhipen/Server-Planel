@@ -1,5 +1,4 @@
 // The app: sign-in, the frame and the page the address names.
-import { ConnectionBanner } from "@/components/connection-banner";
 import { copyText } from "@/lib/clipboard";
 import { DESKTOP_TAB_LIMIT, desktopPost, isDesktop, loadDesktopTabs, openDesktopTab, panelOrigin, saveDesktopTabs, type DesktopActions } from "@/lib/desktop";
 import { AccountGate } from "@/components/account-gate";
@@ -28,6 +27,8 @@ const KeyboardShortcuts = lazy(() => import("@/components/keyboard-shortcuts").t
 // and the account's mail language load after the first page.
 // The recycle-bin name prompt (LA7) is needed only once a delete is refused.
 const RecoveryConfirmHost = lazy(() => import("@/components/recovery-confirm-host").then((module) => ({ default: module.RecoveryConfirmHost })));
+// The connection strip first checks 30 s in, so it can load after the first page.
+const ConnectionBanner = lazy(() => import("@/components/connection-banner").then((module) => ({ default: module.ConnectionBanner })));
 const AccountBackground = lazy(() => import("@/components/account-background").then((module) => ({ default: module.AccountBackground })));
 
 function browserPath() {
@@ -483,7 +484,7 @@ function AppContent() {
           <Suspense fallback={null}><CommandPalette onNavigate={navigate} /></Suspense>
           <Suspense fallback={null}><KeyboardShortcuts onNavigate={navigate} /></Suspense>
           <Suspense fallback={null}><AccountBackground pathname={pathname} onNavigate={navigate} /></Suspense>
-          {!desktop && <ConnectionBanner />}
+          {!desktop && <Suspense fallback={null}><ConnectionBanner /></Suspense>}
         </ToastProvider>
       </AppStoreProvider>
     </ThemeProvider>
