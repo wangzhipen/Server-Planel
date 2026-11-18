@@ -20,6 +20,8 @@ type ChangeQuery struct {
 	Since    time.Time
 	Until    time.Time
 	Limit    int
+	// HostEventIDs keeps changes a host audit event explains (log audit).
+	HostEventIDs []string
 }
 
 // ChangeLog keeps asset and state changes per host.
@@ -53,7 +55,7 @@ func NewSQLChangeLog(db *sql.DB) *SQLChangeLog { return &SQLChangeLog{db: db} }
 var changeColumns = []string{
 	"source TEXT NOT NULL DEFAULT ''", "actor_kind TEXT NOT NULL DEFAULT ''", "actor_id TEXT NOT NULL DEFAULT ''",
 	"audit_id TEXT NOT NULL DEFAULT ''", "sensitive INTEGER NOT NULL DEFAULT 0", "ack_state TEXT NOT NULL DEFAULT ''",
-	"ack_by TEXT NOT NULL DEFAULT ''", "ack_at TEXT NOT NULL DEFAULT ''", "ack_note TEXT NOT NULL DEFAULT ''", "hint TEXT NOT NULL DEFAULT ''",
+	"ack_by TEXT NOT NULL DEFAULT ''", "ack_at TEXT NOT NULL DEFAULT ''", "ack_note TEXT NOT NULL DEFAULT ''", "hint TEXT NOT NULL DEFAULT ''", "host_event_id TEXT NOT NULL DEFAULT ''",
 }
 
 func (l *SQLChangeLog) ensure(ctx context.Context) error {
@@ -113,9 +115,9 @@ func (l *SQLChangeLog) Record(ctx context.Context, hostID string, changes []Chan
 	defer func() { _ = tx.Rollback() }()
 	stamp := at.UTC().Format(time.RFC3339Nano)
 	for _, change := range changes {
-		if _, err = tx.ExecContext(ctx, `INSERT INTO host_asset_changes (id,host_id,category,item_key,kind,before_value,after_value,changed_at,source,actor_kind,actor_id,audit_id,sensitive,ack_state,ack_by,ack_at,ack_note,hint) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		if _, err = tx.ExecContext(ctx, `INSERT INTO host_asset_changes (id,host_id,category,item_key,kind,before_value,after_value,changed_at,source,actor_kind,actor_id,audit_id,sensitive,ack_state,ack_by,ack_at,ack_note,hint,host_event_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			uuid.NewString(), hostID, change.Category, clipText(change.Key, 256), change.Kind, clipText(change.Before, 2000), clipText(change.After, 2000), stamp,
-			change.Source, change.ActorKind, clipText(change.ActorID, 128), change.AuditID, flag(change.Sensitive), change.AckState, change.AckBy, "", clipText(change.AckNote, 500), clipText(change.Hint, 500)); err != nil {
+			change.Source, change.ActorKind, clipText(change.ActorID, 128), change.AuditID, flag(change.Sensitive), change.AckState, change.AckBy, "", clipText(change.AckNote, 500), clipText(change.Hint, 500), change.HostEventID); err != nil {
 			return err
 		}
 	}
@@ -126,7 +128,7 @@ func (l *SQLChangeLog) Record(ctx context.Context, hostID string, changes []Chan
 	return tx.Commit()
 }
 
-const changeSelect = `SELECT id,host_id,category,item_key,kind,before_value,after_value,changed_at,source,actor_kind,actor_id,audit_id,sensitive,ack_state,ack_by,ack_at,ack_note,hint FROM host_asset_changes`
+const changeSelect = `SELECT id,host_id,category,item_key,kind,before_value,after_value,changed_at,source,actor_kind,actor_id,audit_id,sensitive,ack_state,ack_by,ack_at,ack_note,hint,host_event_id FROM host_asset_changes`
 
 func scanChanges(rows *sql.Rows) ([]Change, error) {
 	defer rows.Close()
@@ -136,7 +138,7 @@ func scanChanges(rows *sql.Rows) ([]Change, error) {
 		var stamp, ackAt string
 		var sensitive int
 		if err := rows.Scan(&change.ID, &change.HostID, &change.Category, &change.Key, &change.Kind, &change.Before, &change.After, &stamp,
-			&change.Source, &change.ActorKind, &change.ActorID, &change.AuditID, &sensitive, &change.AckState, &change.AckBy, &ackAt, &change.AckNote, &change.Hint); err != nil {
+			&change.Source, &change.ActorKind, &change.ActorID, &change.AuditID, &sensitive, &change.AckState, &change.AckBy, &ackAt, &change.AckNote, &change.Hint, &change.HostEventID); err != nil {
 			return nil, err
 		}
 		change.ChangedAt, _ = time.Parse(time.RFC3339Nano, stamp)
@@ -164,6 +166,12 @@ func (l *SQLChangeLog) Query(ctx context.Context, query ChangeQuery) ([]Change, 
 		query.Limit = 200
 	}
 	where, args := []string{"host_id=?"}, []any{query.HostID}
+	if len(query.HostEventIDs) > 0 {
+		where = append(where, "host_event_id IN ("+strings.TrimSuffix(strings.Repeat("?,", len(query.HostEventIDs)), ",")+")")
+		for _, id := range query.HostEventIDs {
+			args = append(args, id)
+		}
+	}
 	if query.Source != "" {
 		where, args = append(where, "source=?"), append(args, query.Source)
 	}

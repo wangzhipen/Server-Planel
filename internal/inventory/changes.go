@@ -37,6 +37,9 @@ type Change struct {
 	// Hint names who was logged in when an outside change was found: a
 	// clue, not a finding.
 	Hint string `json:"hint,omitempty"`
+	// HostEventID is the host audit event that says who made the change, when
+	// the host's own logs have one (log audit LA2).
+	HostEventID string `json:"hostEventId,omitempty"`
 }
 
 // MaxChangesPerHost bounds the history kept for one host.

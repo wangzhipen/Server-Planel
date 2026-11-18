@@ -114,6 +114,21 @@ routes:
     path: /api/v8/hosts/{hostId}/log-audit/verify
     response: V8LogAuditVerify
     permission: admin
+  - name: logaudit.event
+    method: GET
+    path: /api/v8/log-audit/events/{eventId}
+    response: V8LogAuditEvent
+    permission: authenticated
+  - name: audit.timeline
+    method: GET
+    path: /api/v8/audit/timeline
+    response: V8AuditTimeline
+    permission: authenticated
+  - name: audit.trace
+    method: GET
+    path: /api/v8/audit/trace/{traceId}
+    response: V8AuditTrace
+    permission: authenticated
   - name: users.list
     method: GET
     path: /api/v8/users
@@ -343,6 +358,29 @@ schema:
     fields:
       success: boolean
       chain: object
+  V8LogAuditEvent:
+    fields:
+      success: boolean
+      event: object
+      attribution: object
+      dispatch: object
+      changes: object[]
+      recording: object
+  V8AuditTimeline:
+    fields:
+      success: boolean
+      items: object[]
+      hasMore: boolean
+      next: string
+  V8AuditTrace:
+    fields:
+      success: boolean
+      traceId: string
+      dispatches: object[]
+      hostEvents: object[]
+      attributions: object
+      changes: object[]
+      panelEvents: object[]
   V8AuditList:
     fields:
       success: boolean

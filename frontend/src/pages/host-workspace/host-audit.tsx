@@ -70,6 +70,22 @@ export function auditLabel(t: (key: string) => string, prefix: "kind" | "source"
 }
 
 /** Who did what to what, in one line: "alice → root · 203.0.113.9". */
+// The panel writes its own findings (gaps, ledger checks) as "Chinese. English"
+// in one message; show the half for the active language.
+const panelKinds = new Set(["log_gap", "log_source_reset", "ledger_check"]);
+
+export function panelMessage(event: Pick<AuditEvent, "kind" | "message">, language: string) {
+  const message = event.message || "";
+  if (!panelKinds.has(event.kind)) return message;
+  const cjk = /[㐀-鿿]/;
+  for (const match of message.matchAll(/[。）)] (?=\S)/g)) {
+    const at = (match.index ?? 0) + match[0].length;
+    const rest = message.slice(at);
+    if (!cjk.test(rest)) return language === "en-US" ? rest : message.slice(0, at).trim();
+  }
+  return message;
+}
+
 export function auditLine(event: Pick<AuditEvent, "actor" | "target" | "origin">) {
   const who = event.actor && event.target && event.actor !== event.target ? `${event.actor} → ${event.target}` : event.actor || event.target || "";
   return [who, event.origin].filter(Boolean).join(" · ");
@@ -82,7 +98,7 @@ function problemText(t: (key: string, values?: Record<string, string | number>) 
 }
 
 export function HostAuditCard({ hostId, isAdmin }: { hostId: string; isAdmin: boolean }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const { toast } = useToast();
   const [checking, setChecking] = useState(false);
   const query = useV8Query<SummaryResponse>(
@@ -167,10 +183,10 @@ export function HostAuditCard({ hostId, isAdmin }: { hostId: string; isAdmin: bo
                 <h3 className="text-sm font-medium">{t("hostAudit.recent")}</h3>
                 <ul className="divide-y rounded-lg border">
                   {summary.recent.map((event) => (
-                    <li key={event.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm" title={event.message || undefined}>
+                    <li key={event.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm" title={panelMessage(event, language) || undefined}>
                       <span className="w-36 shrink-0 text-xs text-muted-foreground tabular-nums">{formatTimestamp(event.at)}</span>
                       <Badge variant={severityVariant[event.severity] || "secondary"}>{auditLabel(t, "kind", event.kind)}</Badge>
-                      <span className="min-w-0 flex-1 truncate font-mono text-xs">{auditLine(event)}</span>
+                      {panelKinds.has(event.kind) ? <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{panelMessage(event, language)}</span> : <span className="min-w-0 flex-1 truncate font-mono text-xs">{auditLine(event)}</span>}
                       {event.outcome === "failure" && <span className="text-xs text-warning">{t("hostAudit.outcomeFailure")}</span>}
                       {event.clockSuspect && <span className="text-xs text-muted-foreground">{t("hostAudit.clockSuspect")}</span>}
                     </li>

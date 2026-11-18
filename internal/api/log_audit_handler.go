@@ -9,6 +9,7 @@ import (
 	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/inventory"
 	"github.com/dapenginfo/server-panel-v4/internal/logaudit"
 	"github.com/gin-gonic/gin"
 )
@@ -23,6 +24,10 @@ type LogAuditHandler struct {
 	VisibleHosts func(user hosts.User) []string
 	// Supported reports whether a host's Agent ships events.
 	Supported func(c *gin.Context, hostID string) bool
+	// Changes finds the changes host events explain (LA2).
+	Changes inventory.ChangeLog
+	// Recording looks up a terminal recording.
+	Recording func(id string) (RecordingRef, bool)
 }
 
 func RegisterLogAuditRoutes(group *gin.RouterGroup, handler *LogAuditHandler) {

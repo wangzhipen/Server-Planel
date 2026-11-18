@@ -76,6 +76,13 @@ func StartLogShipping(ctx context.Context, config Config, configPath, version st
 			return Logs(sendCtx, client, config, sources, events)
 		},
 	}
+	// The command ledger (LA2) sits beside the log shipping state; the
+	// agent_start event tells the panel to expect one from now on.
+	if err := openCommandBook(filepath.Join(filepath.Dir(shipper.Dir), "ledger"), config.Credential, shipper); err != nil {
+		log.Printf("command ledger: %v", err)
+	} else {
+		shipper.StartFields = map[string]string{"ledger": "1"}
+	}
 	var lastReport time.Time
 	go shipper.Run(ctx, version, func(err error) {
 		// One line every ten minutes is enough while the panel is away.

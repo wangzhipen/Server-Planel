@@ -258,6 +258,20 @@ func where(filter Filter) (string, []any) {
 	if filter.Outcome != "" {
 		clauses, args = append(clauses, "outcome = ?"), append(args, filter.Outcome)
 	}
+	if filter.TraceID != "" {
+		clauses = append(clauses, "(trace_id = ? OR id IN (SELECT event_id FROM log_audit_attribution WHERE trace_id = ?))")
+		args = append(args, filter.TraceID, filter.TraceID)
+	}
+	if filter.AttributedTo != "" {
+		clauses, args = append(clauses, "id IN (SELECT event_id FROM log_audit_attribution WHERE user_id = ?)"), append(args, filter.AttributedTo)
+	}
+	if len(filter.ExcludeKinds) > 0 {
+		marks := strings.TrimSuffix(strings.Repeat("?,", len(filter.ExcludeKinds)), ",")
+		clauses = append(clauses, "kind NOT IN ("+marks+")")
+		for _, kind := range filter.ExcludeKinds {
+			args = append(args, kind)
+		}
+	}
 	if !filter.From.IsZero() {
 		clauses, args = append(clauses, "at >= ?"), append(args, stamp(filter.From))
 	}

@@ -40,6 +40,7 @@ const zh = {
   source_winevent: "Windows 事件日志",
   source_docker: "Docker 事件",
   source_agent: "Agent 自身",
+  source_panel: "面板核对",
   kind_login_success: "登录",
   kind_login_failure: "登录失败",
   kind_privilege: "提权",
@@ -60,6 +61,8 @@ const zh = {
   kind_clock_jump: "时钟跳变",
   kind_log_gap: "记录缺口",
   kind_log_source_reset: "序号重新开始",
+  kind_agent_command: "Agent 执行命令",
+  kind_ledger_check: "命令台账核对",
 };
 
 const en: typeof zh = {
@@ -101,6 +104,7 @@ const en: typeof zh = {
   source_winevent: "Windows event log",
   source_docker: "Docker events",
   source_agent: "The Agent itself",
+  source_panel: "The panel's own check",
   kind_login_success: "Login",
   kind_login_failure: "Failed login",
   kind_privilege: "Privilege use",
@@ -121,6 +125,8 @@ const en: typeof zh = {
   kind_clock_jump: "Clock jumped",
   kind_log_gap: "Missing records",
   kind_log_source_reset: "Sequence restarted",
+  kind_agent_command: "Agent ran a command",
+  kind_ledger_check: "Command ledger check",
 };
 
 definePageMessages("hostAudit", zh, en);

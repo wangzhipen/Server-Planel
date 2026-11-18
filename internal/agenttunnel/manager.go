@@ -426,7 +426,12 @@ func (c *Channel) Send(frame protocol.TunnelFrame) error {
 		if frame.ChannelType == "" {
 			frame.ChannelType = c.relay.session.ChannelType
 		}
-		return c.relay.write(frame)
+		noted := ledger(c.relay.session, &frame)
+		if err := c.relay.write(frame); err != nil {
+			return err
+		}
+		noted()
+		return nil
 	}
 	if frame.SessionID != c.value.session.ID {
 		return ErrSession
@@ -446,7 +451,12 @@ func (c *Channel) Send(frame protocol.TunnelFrame) error {
 	if frame.ChannelType == "" {
 		frame.ChannelType = c.value.session.ChannelType
 	}
-	return peer.write(frame)
+	noted := ledger(c.value.session, &frame)
+	if err := peer.write(frame); err != nil {
+		return err
+	}
+	noted()
+	return nil
 }
 func (m *Manager) Close(sessionID string) {
 	m.mu.Lock()

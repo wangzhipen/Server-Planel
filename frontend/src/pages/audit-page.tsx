@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils";
 import { auditCategories, auditCategory, auditChannel, auditTitle, failed, isCommand, messageFields, outcomeLabel, usefulMessage, type AuditCategory, type AuditEvent } from "@/pages/audit-describe";
 import { isSensitiveAction } from "@/pages/audit-format";
 import { PlainButton } from "@/components/ui/plain-button";
+import { AuditTimeline } from "@/pages/audit-timeline";
 
 type Summary = { total: number; failed: number; logins: number; users: number; hosts: number; changes: number; sensitive?: number };
 
@@ -107,6 +108,7 @@ export function ProductAuditPage() {
       setVerifying(false);
     }
   };
+  const [view, setView] = useRemembered<string>("audit.view", "operations");
   const [range, setRange] = useRemembered<string>("audit.range", "7d");
   const [category, setCategory] = useRemembered("audit.category", "");
   const [outcome, setOutcome] = useRemembered("audit.outcome", "");
@@ -191,13 +193,21 @@ export function ProductAuditPage() {
   return (
     <div className="space-y-5">
       <div className="flex flex-col justify-between gap-3 md:flex-row md:items-end">
-        <p className="text-sm text-muted-foreground">{tx("只列出人和 AI 做的操作；点击任意一条查看完整详情。", "Only what people and the AI did; click any entry for the full details.")}</p>
+        {view === "timeline" ? <span /> : <p className="text-sm text-muted-foreground">{tx("只列出人和 AI 做的操作；点击任意一条查看完整详情。", "Only what people and the AI did; click any entry for the full details.")}</p>}
         <PageActions>
           {isAdmin && <Button variant="outline" size="sm" disabled={verifying} onClick={() => void verify()}>{verifying ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}{tx("校验完整性", "Check integrity")}</Button>}
           <Button variant="outline" size="sm" disabled={exporting || !events.length} onClick={() => void exportCsv()}>{exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}{tx("导出 CSV", "Export CSV")}</Button>
           <Button variant="outline" size="sm" onClick={() => audit.reload()}><RefreshCw className={cn("h-4 w-4", audit.loading && "animate-spin")} />{t("common.refresh")}</Button>
         </PageActions>
       </div>
+      <Segmented label={t("auditTimeline.viewTimeline")} value={view} onValueChange={setView} options={[{ value: "operations", label: t("auditTimeline.viewOperations") }, { value: "timeline", label: t("auditTimeline.viewTimeline") }]} />
+      {view === "timeline" ? (
+        <Card>
+          <CardContent className="pt-5">
+            <AuditTimeline hostNames={hostNames} userNames={userNames} isAdmin={isAdmin} onOpenPanel={setSelected} />
+          </CardContent>
+        </Card>
+      ) : <>
       {integrity && (integrity.intact ? (
         <p role="status" className="flex items-center gap-2 text-sm text-success"><ShieldCheck className="h-4 w-4" />{tx("审计日志完整：{n} 条记录的哈希链没有断开。", "The audit log is intact: the hash chain over {n} entries is unbroken.", { n: integrity.checked })}{integrity.unchained ? " " + tx("另有 {m} 条早于完整性校验的记录不在链上。", "{m} older entries predate the check and are not chained.", { m: integrity.unchained }) : ""}</p>
       ) : (
@@ -311,6 +321,7 @@ export function ProductAuditPage() {
             )}
         </CardContent>
       </Card>
+      </>}
       <AuditDetail event={selected} actor={selected ? actor(selected) : ""} host={selected?.hostId ? hostNames.get(selected.hostId) || "" : ""} onClose={() => setSelected(null)} />
     </div>
   );

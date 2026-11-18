@@ -33,6 +33,8 @@ const (
 	KindAgentStart       = "agent_start"
 	KindAgentStop        = "agent_stop"
 	KindClockJump        = "clock_jump"
+	// KindAgentCommand is one entry of the Agent's command ledger.
+	KindAgentCommand = "agent_command"
 )
 
 const (

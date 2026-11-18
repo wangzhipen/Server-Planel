@@ -1,5 +1,16 @@
 [
   {
+    "release": 403,
+    "date": "2026-11-18",
+    "items": [
+      {"area":"panel","zh":"日志审计第二步：操作审计页新增「统一时间线」，面板操作和主机上发生的事排在一起，每条主机事件标明是面板命令、某人的终端会话、系统自身还是面板外；点开可看对应的面板命令、终端录像（从事件发生处播放）、造成的改动和整条请求链路","en":"Log audit, step two: the audit page gains a unified timeline that puts panel operations and host events together, with each host event marked as a panel command, someone's terminal session, the system itself or outside the panel. Opening one shows the panel command behind it, the terminal recording from that moment, the changes it made and the whole request chain"},
+      {"area":"panel","zh":"命令台账核对：面板记下发给 Agent 的每条命令，与 Agent 签名链式记录的台账逐条对照；Agent 执行了面板没发过的命令、面板发出的命令没到 Agent、台账接不上时都会在审计里留下记录","en":"Command ledger check: the panel records every command it sends to an Agent and compares it with the Agent's signed, chained ledger. A command the Agent ran that the panel never sent, a sent command that never arrived, or a broken ledger is recorded in the audit"},
+      {"area":"panel","zh":"改动追踪会参考主机日志：原本标成「面板外」的改动，如果对应的主机事件来自面板命令或终端会话，会改记到对应的操作人","en":"Change tracking now checks host logs: a change marked as outside the panel is credited to the right person when the matching host event came from a panel command or terminal session"},
+      {"area":"panel","zh":"修复终端录像播放一直是空白：录像内容从错误的地址读取；播放录像时下方会列出同一时间主机上的审计事件","en":"Fixed terminal recordings always playing back blank: the recording was read from the wrong address. Playing a recording now also lists the host's audit events from the same time"},
+      {"area":"agent","zh":"Agent 新增命令台账：收到和完成的每条面板命令都签名并串成链写入本地，随审计日志上报；需要升级 Agent","en":"Agents keep a command ledger: every panel command received and finished is signed, chained and stored locally, then reported with the audit logs. Needs an Agent upgrade"}
+    ]
+  },
+  {
     "release": 402,
     "date": "2026-11-18",
     "items": [

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Loader2, Pause, Play, Search, Trash2 } from "lucide-react";
 import { Terminal as XTerm } from "@xterm/xterm";
-import { appPath } from "@/app/routes";
+import "@xterm/xterm/css/xterm.css";
 import { v8Api } from "@/api/v8";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -9,11 +9,14 @@ import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/confirm-dialog";
 import { loadTerminalPrefs, terminalThemes } from "@/lib/terminal-prefs";
 import { errorMessage } from "@/errors";
+import "@/i18n/pages/terminal-recording";
 import { useI18n } from "@/i18n";
 import { formatTimestamp } from "@/lib/formatters";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+
+import { RecordingAuditEvents } from "@/pages/recording-audit-events";
 
 export { BatchExecDialog } from "@/pages/batch-exec-dialog";
 
@@ -94,6 +97,7 @@ export function RecordingsDialog({ open, onOpenChange, hostId }: { open: boolean
             <Button size="sm" type="submit" variant="outline" disabled={searching || query.trim().length < 2}>{searching ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Search className="h-3.5 w-3.5" />}{tx("搜索", "Search")}</Button>
           </form>
           {playing && <CastPlayer key={`${playing.recording.id}:${playing.at ?? 0}`} recording={playing.recording} startAt={playing.at} />}
+          {playing && <RecordingAuditEvents hostId={playing.recording.hostId} from={playing.recording.startedAt} to={playing.recording.endedAt} />}
           {matches && (
             <ul className="max-h-56 divide-y overflow-y-auto rounded-md border text-sm">
               {!matches.length ? <li className="p-3 text-center text-muted-foreground">{tx("没有找到", "No matches")}</li> : matches.map((match, index) => (
@@ -121,10 +125,15 @@ export function RecordingsDialog({ open, onOpenChange, hostId }: { open: boolean
   );
 }
 
+/** RecordingPlayer plays one terminal recording, optionally from a second in (audit timeline links). */
+export function RecordingPlayer({ recordingId, startAt }: { recordingId: string; startAt?: number }) {
+  return <CastPlayer recording={{ id: recordingId, username: "", hostId: "", hostName: "", startedAt: "", bytes: 0 }} startAt={startAt} />;
+}
+
 type CastEvent = [number, string, string];
 
 function CastPlayer({ recording, startAt }: { recording: Recording; startAt?: number }) {
-  const { tx } = useI18n();
+  const { tx, t } = useI18n();
   const container = useRef<HTMLDivElement>(null);
   const terminal = useRef<XTerm | null>(null);
   const events = useRef<CastEvent[]>([]);
@@ -135,15 +144,22 @@ function CastPlayer({ recording, startAt }: { recording: Recording; startAt?: nu
   const [speed, setSpeed] = useState(2);
   const [progress, setProgress] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [palette] = useState(() => terminalThemes[loadTerminalPrefs().theme] ?? terminalThemes.stone);
 
   useEffect(() => {
     const term = new XTerm({ fontSize: 13, convertEol: false, cols: 120, rows: 28, disableStdin: true, theme: palette.theme });
     terminal.current = term;
+    position.current = 0;
+    clock.current = 0;
+    let disposed = false;
     if (container.current) term.open(container.current);
-    fetch(appPath(`/api/v8/terminal/recordings/${recording.id}/cast`), { credentials: "include" })
+    // API routes live at /api, not under the /app page prefix.
+    fetch(`/api/v8/terminal/recordings/${encodeURIComponent(recording.id)}/cast`, { credentials: "include" })
+      .then((response) => { if (!response.ok) throw new Error(String(response.status)); return response; })
       .then((response) => response.text())
       .then((text) => {
+        if (disposed) return;
         const lines = text.split("\n").filter(Boolean);
         try {
           const header = JSON.parse(lines[0] || "{}") as { width?: number; height?: number };
@@ -170,8 +186,8 @@ function CastPlayer({ recording, startAt }: { recording: Recording; startAt?: nu
         }
         setLoading(false);
       })
-      .catch(() => setLoading(false));
-    return () => term.dispose();
+      .catch(() => { setFailed(true); setLoading(false); });
+    return () => { disposed = true; term.dispose(); };
     // startAt only matters for the first load of this recording.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recording.id]);
@@ -212,13 +228,14 @@ function CastPlayer({ recording, startAt }: { recording: Recording; startAt?: nu
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        <span className="min-w-0 flex-1 truncate font-medium">{recording.hostName} · {recording.username} · {formatTimestamp(recording.startedAt)}</span>
+        <span className="min-w-0 flex-1 truncate font-medium">{recording.startedAt ? [recording.hostName, recording.username, formatTimestamp(recording.startedAt)].filter(Boolean).join(" · ") : ""}</span>
         <Button size="sm" variant="outline" disabled={loading} onClick={() => (progress >= 1 ? restart() : setPaused((value) => !value))}>{paused || progress >= 1 ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}{progress >= 1 ? tx("重播", "Replay") : paused ? tx("继续", "Resume") : tx("暂停", "Pause")}</Button>
         <Select className="w-auto h-8 rounded-md border bg-background px-2 text-sm" value={speed} onChange={(event) => setSpeed(Number(event.target.value))} aria-label={tx("速度", "Speed")}><option value={1}>1×</option><option value={2}>2×</option><option value={4}>4×</option><option value={8}>8×</option></Select>
         <span className="text-xs tabular-nums text-muted-foreground">{Math.round(progress * 100)}%</span>
       </div>
       <div ref={container} className="overflow-x-auto rounded-md border p-1" style={{ background: palette.background }} />
       {loading && <p className="text-xs text-muted-foreground">{tx("正在读取录像…", "Loading the recording…")}</p>}
+      {failed && <p className="text-xs text-destructive">{t("terminalRecording.loadFailed")}</p>}
     </div>
   );
 }

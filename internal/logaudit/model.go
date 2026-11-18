@@ -38,12 +38,12 @@ var agentKinds = map[string]bool{
 	KindAccountCreated: true, KindAccountDeleted: true, KindAccountChanged: true, KindGroupChanged: true,
 	KindServiceInstalled: true, KindTaskCreated: true, KindPackageChanged: true, KindLogCleared: true,
 	KindContainerExec: true, KindContainer: true, KindVolumeRemoved: true, KindImageRemoved: true,
-	KindAgentStart: true, KindAgentStop: true, KindClockJump: true,
+	KindAgentStart: true, KindAgentStop: true, KindClockJump: true, KindAgentCommand: true,
 }
 
 // Kinds lists every kind, for filters.
 func Kinds() []string {
-	return []string{KindLoginSuccess, KindLoginFailure, KindPrivilege, KindAccountCreated, KindAccountDeleted, KindAccountChanged, KindGroupChanged, KindServiceInstalled, KindTaskCreated, KindPackageChanged, KindLogCleared, KindContainerExec, KindContainer, KindVolumeRemoved, KindImageRemoved, KindAgentStart, KindAgentStop, KindClockJump, KindLogGap, KindSourceReset}
+	return []string{KindLoginSuccess, KindLoginFailure, KindPrivilege, KindAccountCreated, KindAccountDeleted, KindAccountChanged, KindGroupChanged, KindServiceInstalled, KindTaskCreated, KindPackageChanged, KindLogCleared, KindContainerExec, KindContainer, KindVolumeRemoved, KindImageRemoved, KindAgentStart, KindAgentStop, KindClockJump, KindLogGap, KindSourceReset, KindAgentCommand, KindLedgerCheck}
 }
 
 // Sources an Agent may ship from.
@@ -89,9 +89,14 @@ type Filter struct {
 	Kinds      []string
 	Outcome    string
 	Query      string
-	From, To   time.Time
-	Limit      int
-	Offset     int
+	// TraceID keeps events of one panel request (their own trace or their
+	// attribution); AttributedTo those attributed to a panel user.
+	TraceID      string
+	AttributedTo string
+	ExcludeKinds []string
+	From, To     time.Time
+	Limit        int
+	Offset       int
 }
 
 // Source is the panel's view of one Agent log source.

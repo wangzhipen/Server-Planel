@@ -4,14 +4,18 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	"github.com/dapenginfo/server-panel-v4/internal/agenttunnel"
 	v8api "github.com/dapenginfo/server-panel-v4/internal/api"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/logaudit"
+	"github.com/dapenginfo/server-panel-v4/internal/termrec"
 	"github.com/gin-gonic/gin"
 )
 
@@ -26,7 +30,45 @@ func wireLogAudit(services *Services) {
 		return
 	}
 	key := audit.ChainKey(os.Getenv("PANEL_CREDENTIAL_ENCRYPTION_KEY"))
-	services.LogAudit = &logaudit.Service{Store: logaudit.NewSQLStore(services.Database, key)}
+	service := &logaudit.Service{Store: logaudit.NewSQLStore(services.Database, key)}
+	// LA2: the Agent signs its command ledger with its credential's digest,
+	// which is what the panel stores.
+	if agents := services.Agents; agents != nil {
+		service.LedgerKey = func(ctx context.Context, hostID string) []byte {
+			digest, err := agents.CredentialDigest(ctx, hostID)
+			if err != nil || len(digest) != 32 {
+				return nil
+			}
+			return digest
+		}
+	}
+	if recordings := services.TermRec; recordings != nil {
+		service.Sessions = func(_ context.Context, hostID string, from, to time.Time) []logaudit.TerminalSession {
+			return terminalSessions(recordings.List(hostID, 500), from, to)
+		}
+	}
+	services.LogAudit = service
+	// Every changing command sent to an Agent goes into the panel's half of
+	// the command ledger.
+	agenttunnel.SetCommandRecorder(func(d agenttunnel.Dispatch) {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if err := service.RecordDispatch(ctx, logaudit.Dispatch{CommandID: d.CommandID, HostID: d.HostID, AgentID: d.AgentID, UserID: d.UserID, TraceID: d.TraceID, SessionID: d.SessionID, Purpose: d.Purpose, Summary: d.Summary, SentAt: d.SentAt}); err != nil {
+			log.Printf("command ledger: record %s on %s: %v", d.CommandID, d.HostID, err)
+		}
+	})
+}
+
+// terminalSessions turns recordings into the sessions overlapping a range.
+func terminalSessions(list []termrec.Meta, from, to time.Time) []logaudit.TerminalSession {
+	out := []logaudit.TerminalSession{}
+	for _, meta := range list {
+		if meta.Kind == termrec.KindDesktop || meta.StartedAt.After(to) || !meta.EndedAt.IsZero() && meta.EndedAt.Before(from) {
+			continue
+		}
+		out = append(out, logaudit.TerminalSession{RecordingID: meta.ID, UserID: meta.UserID, StartedAt: meta.StartedAt, EndedAt: meta.EndedAt})
+	}
+	return out
 }
 
 func (s *Server) startLogAudit() {
@@ -69,7 +111,7 @@ func (s *Server) agentLogs(writer http.ResponseWriter, request *http.Request) {
 }
 
 func (s *Server) logAuditHandler() *v8api.LogAuditHandler {
-	return &v8api.LogAuditHandler{
+	handler := &v8api.LogAuditHandler{
 		Service: s.services.LogAudit,
 		Audit:   s.services.Audit,
 		CanHost: s.dutyCanHost,
@@ -94,5 +136,16 @@ func (s *Server) logAuditHandler() *v8api.LogAuditHandler {
 			record, err := s.services.Agents.ByHost(c.Request.Context(), hostID)
 			return err == nil && hasAgentCapability(record.Identity.Capabilities, logAuditCapability)
 		},
+		Recording: func(id string) (v8api.RecordingRef, bool) {
+			meta, _, err := s.services.TermRec.Get(id)
+			if err != nil {
+				return v8api.RecordingRef{}, false
+			}
+			return v8api.RecordingRef{ID: meta.ID, HostID: meta.HostID, UserID: meta.UserID, Username: meta.Username, StartedAt: meta.StartedAt, EndedAt: meta.EndedAt}, true
+		},
 	}
+	if store := s.services.Inventory; store != nil {
+		handler.Changes = store.ChangeLog()
+	}
+	return handler
 }

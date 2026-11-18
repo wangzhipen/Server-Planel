@@ -65,6 +65,9 @@ type Shipper struct {
 	MaxBuffer  int64
 	Interval   time.Duration
 	Now        func() time.Time
+	// StartFields are added to the agent_start event (e.g. "ledger": "1"
+	// once this Agent keeps a command ledger).
+	StartFields map[string]string
 
 	mu       sync.Mutex
 	loaded   bool
@@ -369,7 +372,11 @@ func (s *Shipper) Run(ctx context.Context, version string, report func(error)) {
 	if interval <= 0 {
 		interval = 10 * time.Second
 	}
-	if err := s.Emit(ev(KindAgentStart, "", "", "", "", "Agent "+version+" 已启动 / started", map[string]string{"version": version})); err != nil && report != nil {
+	start := map[string]string{"version": version}
+	for key, value := range s.StartFields {
+		start[key] = value
+	}
+	if err := s.Emit(ev(KindAgentStart, "", "", "", "", "Agent "+version+" 已启动 / started", start)); err != nil && report != nil {
 		report(err)
 	}
 	ticker := time.NewTicker(interval)

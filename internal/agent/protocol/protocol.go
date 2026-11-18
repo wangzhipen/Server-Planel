@@ -487,4 +487,7 @@ type TunnelFrame struct {
 	Payload     json.RawMessage `json:"payload,omitempty"`
 	Binary      []byte          `json:"binary,omitempty"`
 	Error       string          `json:"error,omitempty"`
+	// CommandID names a changing command in the two-sided command ledger
+	// (internal/cmdledger); the Agent notes it in its own ledger.
+	CommandID string `json:"commandId,omitempty"`
 }

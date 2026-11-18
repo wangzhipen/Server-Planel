@@ -11,6 +11,7 @@ import (
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
+	"github.com/dapenginfo/server-panel-v4/internal/cmdledger"
 	"github.com/google/uuid"
 )
 
@@ -44,6 +45,13 @@ type Service struct {
 	RetentionDays func() int
 	// Stored is told about events after they are saved (alerts, duty).
 	Stored func(ctx context.Context, events []Event)
+	// LedgerKey is the key a host's Agent signs its command ledger with
+	// (cmdledger.Key of its credential); nil when unknown, and the ledger
+	// chain is then not checked.
+	LedgerKey func(ctx context.Context, hostID string) []byte
+	// Sessions lists recorded panel terminal sessions on a host that
+	// overlap a time range (for attribution).
+	Sessions func(ctx context.Context, hostID string, from, to time.Time) []TerminalSession
 }
 
 func (s *Service) now() time.Time {
@@ -162,6 +170,7 @@ func (s *Service) Ingest(ctx context.Context, hostID string, states []protocol.L
 		known[item.Source] = item
 	}
 	batch := Batch{HostID: hostID}
+	raws := []rawLedger{}
 	note := func(source, kind, severity, message string, fields map[string]string) {
 		batch.Events = append(batch.Events, Event{ID: uuid.NewString(), Source: source, Kind: kind, Severity: severity, Message: message, Fields: fields, At: now, ReceivedAt: now})
 	}
@@ -213,6 +222,11 @@ func (s *Service) Ingest(ctx context.Context, hostID string, states []protocol.L
 		if !ok {
 			continue // unknown kind: counted as received, not stored
 		}
+		if event.Kind == KindAgentCommand {
+			entry := cmdledger.FromFields(raw.Fields, raw.Message)
+			raws = append(raws, rawLedger{seq: raw.Seq, entry: entry})
+			event.TraceID = clip(entry.TraceID, 80)
+		}
 		event.ID, event.ReceivedAt = uuid.NewString(), now
 		at, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(raw.Time))
 		if err != nil || at.IsZero() {
@@ -237,6 +251,10 @@ func (s *Service) Ingest(ctx context.Context, hostID string, states []protocol.L
 	if err != nil {
 		return nil, err
 	}
+	if len(raws) > 0 || hasLedgerStart(stored) {
+		stored = append(stored, s.reconcile(ctx, hostID, stored, raws)...)
+	}
+	s.attribute(ctx, hostID, stored)
 	if s.Stored != nil && len(stored) > 0 {
 		s.Stored(ctx, stored)
 	}
@@ -294,7 +312,7 @@ func (s *Service) Summary(ctx context.Context, hostID string, days int) (Summary
 	// Failed logins are left out of the recent list: the count and the
 	// origins above already say what they are, and a brute-force run would
 	// push everything else off the card.
-	recent, _, err := s.Store.List(ctx, Filter{HostID: hostID, From: since, Limit: 12, Kinds: []string{KindLoginSuccess, KindPrivilege, KindAccountCreated, KindAccountDeleted, KindAccountChanged, KindGroupChanged, KindServiceInstalled, KindTaskCreated, KindPackageChanged, KindLogCleared, KindContainerExec, KindContainer, KindVolumeRemoved, KindImageRemoved, KindAgentStop, KindClockJump, KindLogGap, KindSourceReset}})
+	recent, _, err := s.Store.List(ctx, Filter{HostID: hostID, From: since, Limit: 12, Kinds: []string{KindLoginSuccess, KindPrivilege, KindAccountCreated, KindAccountDeleted, KindAccountChanged, KindGroupChanged, KindServiceInstalled, KindTaskCreated, KindPackageChanged, KindLogCleared, KindContainerExec, KindContainer, KindVolumeRemoved, KindImageRemoved, KindAgentStop, KindClockJump, KindLogGap, KindSourceReset, KindLedgerCheck}})
 	if err != nil {
 		return Summary{}, err
 	}
@@ -336,6 +354,9 @@ func (s *Service) Maintain(ctx context.Context) {
 	} else if removed > 0 {
 		log.Printf("log audit retention removed %d events", removed)
 	}
+	if err := s.Store.PurgeDispatchesBefore(ctx, cutoff); err != nil {
+		log.Printf("log audit command retention failed: %v", err)
+	}
 	hosts, err := s.Store.Hosts(ctx)
 	if err != nil {
 		log.Printf("log audit verification failed: %v", err)
@@ -351,14 +372,19 @@ func (s *Service) Maintain(ctx context.Context) {
 	}
 }
 
-// Run maintains the store every six hours after a first pass a minute in.
+// Run maintains the store every six hours after a first pass a minute in,
+// and looks for unconfirmed commands every five minutes.
 func (s *Service) Run(ctx context.Context) {
 	timer := time.NewTimer(time.Minute)
 	defer timer.Stop()
+	overdue := time.NewTicker(5 * time.Minute)
+	defer overdue.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-overdue.C:
+			s.CheckOverdue(ctx)
 		case <-timer.C:
 			s.Maintain(ctx)
 			timer.Reset(6 * time.Hour)

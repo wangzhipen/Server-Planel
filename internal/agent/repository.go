@@ -447,3 +447,20 @@ func (r *Repository) byAgent(ctx context.Context, id string) (Record, error) {
 	}
 	return record, nil
 }
+
+// CredentialDigest is the SHA-256 of a host's current Agent credential (what
+// the panel stores in place of the credential). The Agent signs its command
+// ledger with the same digest (cmdledger.Key).
+func (r *Repository) CredentialDigest(ctx context.Context, hostID string) ([]byte, error) {
+	if r == nil {
+		return nil, ErrUnauthorized
+	}
+	var stored sql.NullString
+	if err := r.database.QueryRowContext(ctx, "SELECT credential_hash FROM agents WHERE host_id=?", hostID).Scan(&stored); err != nil {
+		return nil, err
+	}
+	if !stored.Valid || stored.String == "" {
+		return nil, ErrUnauthorized
+	}
+	return base64.RawURLEncoding.DecodeString(stored.String)
+}

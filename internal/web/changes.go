@@ -50,7 +50,21 @@ func wireChangeTracking(services *Services) {
 		for index := range changes {
 			changes[index].HostID = hostID
 		}
-		return changetrack.Attribute(changes, items, events, ignore, profile, at)
+		attributed := changetrack.Attribute(changes, items, events, ignore, profile, at)
+		// What the host's own logs say about outside changes (log audit LA2).
+		if logs := services.LogAudit; logs != nil {
+			found, attributions, err := logs.Evidence(ctx, hostID, at.Add(-changetrack.WindowBefore), at.Add(changetrack.WindowAfter))
+			if err != nil {
+				log.Printf("changes: host logs for %s: %v", hostID, err)
+			}
+			evidence := make([]changetrack.HostEvidence, 0, len(found))
+			for _, event := range found {
+				attribution := attributions[event.ID]
+				evidence = append(evidence, changetrack.HostEvidence{ID: event.ID, Kind: event.Kind, Actor: event.Actor, Origin: event.Origin, Target: event.Target, At: event.At, AttrKind: attribution.Kind, UserID: attribution.UserID})
+			}
+			attributed = changetrack.Corroborate(attributed, evidence, at)
+		}
+		return attributed
 	})
 }
 

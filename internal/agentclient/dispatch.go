@@ -45,6 +45,7 @@ func (o *Operations) Dispatch(parent context.Context, frame protocol.TunnelFrame
 		parent = context.Background()
 	}
 	send = trackRequests(frame, send)
+	send = noteCommand(frame, send)
 	if frame.Type != "data" {
 		o.Handle(parent, frame, send)
 		return
