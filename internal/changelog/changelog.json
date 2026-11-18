@@ -1,5 +1,15 @@
 [
   {
+    "release": 404,
+    "date": "2026-11-18",
+    "items": [
+      {"area":"panel","zh":"删除前先留恢复点：面板和 AI 删除文件、网站、数据库（删库、删表、清空表）、数据库账号和授权、容器、Compose 项目、卷、计划任务、防火墙规则、系统账号、服务单元、Nginx 配置、K8s 对象和命名空间以及面板对象前，都会先留一份恢复点。文件、数据库和卷保留 7 天，配置和面板对象保留 30 天","en":"A recovery point before every delete: before the panel or the AI deletes files, websites, databases (drop database, drop table, truncate), database users and grants, containers, Compose projects, volumes, cron jobs, firewall rules, system users, service units, Nginx config, K8s objects and namespaces or panel objects, it keeps a recovery point. Files, databases and volumes are kept 7 days, config and panel objects 30 days"},
+      {"area":"panel","zh":"恢复点有上限：单项 2 GB，总量取 20 GB 和剩余空间 10% 中较小的一个，满了先清最旧的。留不下恢复点时，要输入对象名称才能删除，并显示这台主机最近一次备份的时间。面板侧的恢复点加密保存，查看和恢复都记入审计","en":"Recovery points have limits: 2 GB per item, and in total the smaller of 20 GB and 10% of free disk, oldest first out. When a point cannot be kept, the delete asks you to type the object's name and shows the host's latest backup time. Panel-side points are encrypted, and every view and restore is audited"},
+      {"area":"panel","zh":"文件回收站升级为「回收站」：按主机（或面板与集群）列出恢复点的类型、大小、删除人和到期时间。恢复前先预览差异，默认恢复到旁边或恢复成新的数据库名，不覆盖原有内容；恢复作为试运行观察，变差时自动撤回，并核对文件数、大小、哈希或表行数","en":"The file trash is now the Recycle bin: recovery points per host (or for the panel and clusters) with type, size, who deleted it and when it expires. A restore previews the differences first and by default goes beside the original or into a new database name, never over it. It runs as a trial that is reverted if things get worse, and checks file counts, sizes, hashes or table row counts"},
+      {"area":"panel","zh":"AI 删除也走恢复点：变更记录里的撤销直接指向恢复点，新增 recovery_list 和 recovery_restore 工具（恢复需你确认）","en":"AI deletes keep recovery points too: undo in the change record points at them, and new recovery_list and recovery_restore tools let the assistant find and restore them (restoring asks you first)"}
+    ]
+  },
+  {
     "release": 403,
     "date": "2026-11-18",
     "items": [

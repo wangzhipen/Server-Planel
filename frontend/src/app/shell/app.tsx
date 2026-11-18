@@ -26,6 +26,8 @@ const CommandPalette = lazy(() => import("@/components/command-palette").then((m
 const KeyboardShortcuts = lazy(() => import("@/components/keyboard-shortcuts").then((module) => ({ default: module.KeyboardShortcuts })));
 // The getting-started tour (first sign-in of a new account, or the user menu)
 // and the account's mail language load after the first page.
+// The recycle-bin name prompt (LA7) is needed only once a delete is refused.
+const RecoveryConfirmHost = lazy(() => import("@/components/recovery-confirm-host").then((module) => ({ default: module.RecoveryConfirmHost })));
 const AccountBackground = lazy(() => import("@/components/account-background").then((module) => ({ default: module.AccountBackground })));
 
 function browserPath() {
@@ -51,6 +53,7 @@ function AppFrame() {
       onHome={() => window.location.assign(appPath("/"))}
     >
       <ReauthHost />
+      <Suspense fallback={null}><RecoveryConfirmHost /></Suspense>
       <AccountGate>
         <AppContent />
       </AccountGate>

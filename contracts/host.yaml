@@ -267,6 +267,27 @@ routes:
     path: /api/v8/hosts/{hostId}/file-trash/{itemId}
     response: V8Result
     permission: host-access
+  - name: recovery.points
+    method: GET
+    path: /api/v8/recovery-points
+    response: V8RecoveryPointList
+    permission: authenticated
+  - name: recovery.preview
+    method: GET
+    path: /api/v8/recovery-points/{pointId}/preview
+    response: V8RecoveryPreview
+    permission: authenticated
+  - name: recovery.restore
+    method: POST
+    path: /api/v8/recovery-points/{pointId}/restore
+    request: V8RecoveryRestoreInput
+    response: V8RecoveryPointResult
+    permission: authenticated
+  - name: recovery.purge
+    method: DELETE
+    path: /api/v8/recovery-points/{pointId}
+    response: V8Result
+    permission: authenticated
   - name: files.grep
     method: POST
     path: /api/v8/hosts/{hostId}/files/grep
@@ -659,6 +680,23 @@ schema:
     fields:
       success: boolean
       enabled: boolean?
+  V8RecoveryPointList:
+    fields:
+      success: boolean
+      points: object[]
+      usage: object
+  V8RecoveryPreview:
+    fields:
+      success: boolean
+      preview: object
+  V8RecoveryRestoreInput:
+    fields:
+      mode: string?
+      name: string?
+  V8RecoveryPointResult:
+    fields:
+      success: boolean
+      point: object
   V8FileTrashList:
     fields:
       success: boolean

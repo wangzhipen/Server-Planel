@@ -398,7 +398,21 @@ func (s *Service) Delete(ctx context.Context, user hosts.User, clusterID string,
 			}
 		}
 	}
+	var done func(error)
+	if s.Recovery != nil && !skipRecovery(ctx) {
+		objects, exportErr := s.exportForRecovery(ctx, client, s.Identity(ctx, user), resource, target.Namespace, target.Name)
+		if exportErr != nil {
+			objects = nil
+		}
+		label := resource.Kind + " " + strings.TrimPrefix(target.Namespace+"/"+target.Name, "/")
+		if done, err = s.Recovery(ctx, user, cluster, label, objects); err != nil {
+			return err
+		}
+	}
 	err = client.Do(ctx, Request{Method: "DELETE", Path: resource.Path(target.Namespace, target.Name), Query: url.Values{"propagationPolicy": {"Background"}}, As: s.Identity(ctx, user)}, nil)
+	if done != nil {
+		done(err)
+	}
 	outcome := "success"
 	if err != nil {
 		outcome = "failed"

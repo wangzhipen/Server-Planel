@@ -24,6 +24,15 @@
       try { refusal = await response.clone().json(); } catch (_) {}
       if (refusal && refusal.code === "REAUTH_REQUIRED" && await window.serverPanelReauth()) return request(path, Object.assign({}, options, { reauthRetried: true }));
     }
+    // A delete that cannot keep a recovery point first (too large, or the
+    // copy failed) answers recovery_unprotected. The app asks for the
+    // object's name through serverPanelRecoveryConfirm, then the request is
+    // sent once more with it.
+    if (response.status === 409 && !options.recoveryConfirmed && typeof window !== "undefined" && typeof window.serverPanelRecoveryConfirm === "function") {
+      var unprotected = await response.clone().json().catch(function () { return null; });
+      var typed = unprotected && unprotected.code === "recovery_unprotected" && await window.serverPanelRecoveryConfirm(unprotected.unprotected || {});
+      if (typed) return request(path, Object.assign({}, options, { headers: Object.assign({}, options.headers, { "X-Recovery-Confirm": encodeURIComponent(typed) }), recoveryConfirmed: true }));
+    }
     if (!response.ok) throw await requestError(response, "V8 request failed");
     if (response.status === 204) return null;
     return response.json();
@@ -471,6 +480,6 @@
     preflightBackup: preflightBackup, planBackup: planBackup, planBackupRestore: planBackupRestore, executeBackupRestore: executeBackupRestore, getBackupRestore: getBackupRestore, cancelBackupTask: cancelBackupTask, retryBackupTask: retryBackupTask, cancelBackupRestore: cancelBackupRestore, retryBackupRestore: retryBackupRestore, rollbackBackupRestore: rollbackBackupRestore, listBackupPolicies: listBackupPolicies, createBackupPolicy: createBackupPolicy, updateBackupPolicy: updateBackupPolicy, deleteBackupPolicy: deleteBackupPolicy,
     enableBackupPolicy: enableBackupPolicy, disableBackupPolicy: disableBackupPolicy, listBackupStorage: listBackupStorage,
     listVMLabImages: listVMLabImages, downloadVMLabImage: downloadVMLabImage, getVMLabCapacity: getVMLabCapacity, listVMLabNetworks: listVMLabNetworks, createVMLabNetwork: createVMLabNetwork, listVMLabInstances: listVMLabInstances, createVMLabInstance: createVMLabInstance, startVMLabInstance: startVMLabInstance, stopVMLabInstance: stopVMLabInstance, restartVMLabInstance: restartVMLabInstance, reconcileVMLabInstance: reconcileVMLabInstance, deleteVMLabInstance: deleteVMLabInstance, manageVMLabWorkspaceHost: manageVMLabWorkspaceHost, setVMLabLabel: setVMLabLabel,
-    contractHash: "f48a6ec4934c7c1a2e01b7a58361ce128b345651697ff474cbe1f2548bf0859e"
+    contractHash: "4193ae3cba562e0c235917c810e7955ade7217529e332cdff88eeecc5c325283"
   });
 })(globalThis);

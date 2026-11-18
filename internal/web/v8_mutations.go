@@ -12,7 +12,6 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	mcpservice "github.com/dapenginfo/server-panel-v4/internal/mcp"
 	appcenterv8service "github.com/dapenginfo/server-panel-v4/internal/service/appcenter"
-	dockerv8service "github.com/dapenginfo/server-panel-v4/internal/service/docker"
 )
 
 // newStructuredMutationRunner connects MCP intent to typed V8 services. Each
@@ -140,7 +139,7 @@ func newStructuredMutationRunner(services Services, files *deploymentruntime.Age
 				request.CPUMilli = intArg(args, "cpuMilli")
 				request.MemoryMiB = intArg(args, "memoryMiB")
 			}
-			service := dockerv8service.NewService(services.DockerController, services.Hosts, services.TaskCenter, services.Audit)
+			service := newDockerV8(services)
 			task, err := service.SubmitMutation(ctx, actor, hostID, request)
 			if err != nil {
 				return map[string]any{"hostId": hostID, "operation": action, "verified": false}, err

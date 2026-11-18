@@ -41,7 +41,6 @@ import (
 	v8server "github.com/dapenginfo/server-panel-v4/internal/server"
 	aiv8service "github.com/dapenginfo/server-panel-v4/internal/service/ai"
 	dashboardv8service "github.com/dapenginfo/server-panel-v4/internal/service/dashboard"
-	dockerv8service "github.com/dapenginfo/server-panel-v4/internal/service/docker"
 	hostservice "github.com/dapenginfo/server-panel-v4/internal/service/host"
 	mcpv8service "github.com/dapenginfo/server-panel-v4/internal/service/mcp"
 	pluginv8service "github.com/dapenginfo/server-panel-v4/internal/service/plugin"
@@ -199,6 +198,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 		RateLimit:           v8server.NewRateLimiter(apiRateLimit(), time.Minute),
 		TrustContractHeader: true,
 	})
+	gateway.API().Use(s.recoveryMiddleware())
 	service := hostservice.NewHostService(hostrepository.NewAccessAdapter(s.services.Hosts), s.services.HostManager)
 	if s.services.Credentials != nil {
 		service.SetCredentialResolver(s.services.Credentials)
@@ -249,7 +249,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	}
 	v8api.RegisterMonitoringV8Routes(gateway.API(), &v8api.MonitoringV8Handler{Access: s.services.Hosts, Monitor: s.services.Monitor, History: monitoringHistory, Observability: observability, Prometheus: s.services.Prometheus, TopHistory: s.services.TopHistory, Rollup: s.services.Rollup, Alerts: s.services.Alerts, Audit: s.services.Audit})
 	v8api.RegisterDashboardRoutes(gateway.API(), v8api.NewDashboardHandler(dashboardv8service.NewService(s.services.Dashboard)))
-	v8api.RegisterDockerRoutes(gateway.API(), v8api.NewDockerHandler(dockerv8service.NewService(s.services.DockerController, s.services.Hosts, s.services.TaskCenter, s.services.Audit)))
+	v8api.RegisterDockerRoutes(gateway.API(), v8api.NewDockerHandler(newDockerV8(s.services)))
 	mcpService := mcpv8service.NewService(s.services.MCPRegistry, s.services.MCP)
 	v8api.RegisterMCPRoutes(gateway.API(), v8api.NewMCPHandler(mcpService))
 	pluginService := pluginv8service.NewService(s.services.Plugins, mcpService, s.services.Audit)
@@ -475,12 +475,14 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	logAudit := s.logAuditHandler()
 	v8api.RegisterLogAuditRoutes(gateway.API(), logAudit)
 	v8api.RegisterAuditTimelineRoutes(gateway.API(), logAudit)
+	v8api.RegisterRecoveryRoutes(gateway.API(), &v8api.RecoveryHandler{Recovery: s.services.Recovery})
 	v8api.RegisterDutyRoutes(gateway.API(), &v8api.DutyHandler{Duty: s.services.Duty, Audit: s.services.Audit, CanHost: s.dutyCanHost, Handovers: dutyHandovers(&s.services)})
 	v8api.RegisterAIExtraRoutes(gateway.API(), &v8api.AIExtraHandler{Core: s.services.AI, Diagnostics: aiv8service.NewService(s.services.AI, aiProviders, s.services.Hosts, s.services.Audit), Automation: s.services.AIAutomation, Knowledge: s.services.AIKnowledge, MCPClient: s.services.MCPClient, Evals: s.services.AIEvals, RunbookRunner: s.services.Runbooks, Audit: s.services.Audit, Hosts: s.services.Hosts})
 	databaseHandler := v8api.NewDatabaseHandler(s.services.DatabaseService, s.services.Credentials, s.services.DatabaseBackups, s.services.TaskCenter)
 	if s.services.Settings != nil {
 		databaseHandler.WithConnectionStore(s.services.Settings.Store)
 	}
+	databaseHandler.SetRecovery(s.services.Recovery)
 	v8api.RegisterDatabaseRoutes(gateway.API(), databaseHandler)
 	v8api.RegisterReplicationRoutes(gateway.API(), newReplication(s.services))
 	desktopHandler := v8api.NewDesktopHandler(s.services.RemoteDesktop)

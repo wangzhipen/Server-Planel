@@ -101,6 +101,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/software"
 	"github.com/dapenginfo/server-panel-v4/internal/sysmail"
 	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
+	"github.com/dapenginfo/server-panel-v4/internal/recovery"
 	"github.com/dapenginfo/server-panel-v4/internal/trial"
 	"github.com/dapenginfo/server-panel-v4/internal/termrec"
 	"github.com/dapenginfo/server-panel-v4/internal/transfer"
@@ -206,6 +207,8 @@ type Services struct {
 	Trials *trial.Service
 	// LogAudit keeps the host events Agents ship (log audit LA1).
 	LogAudit *logaudit.Service
+	// Recovery is the unified recycle bin: a point before every delete (LA7).
+	Recovery *recovery.Service
 	// Blueprints runs the launch recipes (design B).
 	Blueprints *blueprint.Runner
 	// Drills restores backups into throwaway machines (design V).
@@ -263,11 +266,18 @@ type appCenterDataAdapter struct {
 		Mkdir(context.Context, hosts.User, string, string) error
 		ManagedRoots(context.Context, hosts.User, string) (deploymentruntime.HostManagedRoots, error)
 	}
+	// recovery moves the data into the recycle bin instead (LA7).
+	recovery *recovery.Service
 }
 
 func (a *appCenterDataAdapter) RemoveData(ctx context.Context, actor hosts.User, hostID, path string) error {
 	if a == nil || a.workspace == nil {
 		return deploymentruntime.ErrExecutorUnavailable
+	}
+	if a.recovery != nil {
+		if handled, err := trashAppData(ctx, a.recovery, actor, hostID, path); handled || err != nil {
+			return err
+		}
 	}
 	return a.workspace.RemoveTree(ctx, actor, hostID, path)
 }
@@ -1109,6 +1119,7 @@ func NewServer(services Services) *Server {
 	wireDrills(&services)
 	wireTrials(&services)
 	wireLogAudit(&services)
+	wireRecovery(&services)
 	wireReleases(&services)
 	if services.Duty == nil {
 		services.Duty = newDuty(&services)

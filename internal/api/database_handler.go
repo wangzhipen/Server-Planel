@@ -20,6 +20,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/credentials"
 	databaseservice "github.com/dapenginfo/server-panel-v4/internal/database"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/recovery"
 	"github.com/dapenginfo/server-panel-v4/internal/settings"
 	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
 	"github.com/gin-gonic/gin"
@@ -43,6 +44,8 @@ type DatabaseHandler struct {
 	credentials     *credentials.Resolver
 	backups         databaseservice.BackupStore
 	tasks           *taskcenter.Service
+	// recovery keeps a recovery point before a database delete (LA7).
+	recovery *recovery.Service
 }
 
 func NewDatabaseHandler(service *databaseservice.Service, resolver *credentials.Resolver, backups databaseservice.BackupStore, tasks *taskcenter.Service) *DatabaseHandler {
@@ -157,6 +160,7 @@ func (h *DatabaseHandler) SQL(c *gin.Context) {
 		h.writeError(c, databaseservice.ErrInvalid)
 		return
 	}
+	c.Set(databaseCredentialKey, strings.TrimSpace(input.CredentialId))
 	request, cleanup, err := h.requestFromInput(c.Request.Context(), generated.V8DatabaseRequest{Engine: input.Engine, Port: input.Port, CredentialId: input.CredentialId, Database: input.Database, Confirm: input.Confirm}, databaseservice.SQLAction, "")
 	if err != nil {
 		h.writeError(c, err)
@@ -341,6 +345,7 @@ func (h *DatabaseHandler) mutateWithInput(c *gin.Context, action, pathValue stri
 	if input.Port == 0 {
 		input.Port = intValue(c.Query("port"), databasePort(input.Engine))
 	}
+	c.Set(databaseCredentialKey, strings.TrimSpace(input.CredentialId))
 	request, cleanup, err := h.requestFromInput(c.Request.Context(), input, action, pathValue)
 	if err != nil {
 		h.writeError(c, err)
@@ -534,6 +539,20 @@ func (h *DatabaseHandler) requestFromInput(ctx context.Context, input generated.
 }
 
 func (h *DatabaseHandler) execute(c *gin.Context, actor hosts.User, hostID, action string, request protocol.DatabaseRequest) (protocol.DatabaseResponse, string, taskcenter.Task, error) {
+	done, err := h.protectDatabase(c, actor, hostID, action, request)
+	if err != nil {
+		return protocol.DatabaseResponse{}, "", taskcenter.Task{}, err
+	}
+	response, source, task, err := h.executeTask(c, actor, hostID, action, request)
+	if err == nil && !response.Success && response.Error != "" {
+		done(errors.New(response.Error))
+	} else {
+		done(err)
+	}
+	return response, source, task, err
+}
+
+func (h *DatabaseHandler) executeTask(c *gin.Context, actor hosts.User, hostID, action string, request protocol.DatabaseRequest) (protocol.DatabaseResponse, string, taskcenter.Task, error) {
 	var task taskcenter.Task
 	if h.tasks != nil {
 		created, err := h.tasks.Create(c.Request.Context(), taskcenter.Task{ID: uuid.NewString(), UserID: actor.ID, Source: taskcenter.SourceDatabase, HostID: hostID, Name: databaseTaskName(action, request)})
