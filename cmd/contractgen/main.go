@@ -129,6 +129,15 @@ func generatedClient(hash string) string {
       try { refusal = await response.clone().json(); } catch (_) {}
       if (refusal && refusal.code === "REAUTH_REQUIRED" && await window.serverPanelReauth()) return request(path, Object.assign({}, options, { reauthRetried: true }));
     }
+    // A delete that cannot keep a recovery point first (too large, or the
+    // copy failed) answers recovery_unprotected. The app asks for the
+    // object's name through serverPanelRecoveryConfirm, then the request is
+    // sent once more with it.
+    if (response.status === 409 && !options.recoveryConfirmed && typeof window !== "undefined" && typeof window.serverPanelRecoveryConfirm === "function") {
+      var unprotected = await response.clone().json().catch(function () { return null; });
+      var typed = unprotected && unprotected.code === "recovery_unprotected" && await window.serverPanelRecoveryConfirm(unprotected.unprotected || {});
+      if (typed) return request(path, Object.assign({}, options, { headers: Object.assign({}, options.headers, { "X-Recovery-Confirm": encodeURIComponent(typed) }), recoveryConfirmed: true }));
+    }
     if (!response.ok) throw await requestError(response, "V8 request failed");
     if (response.status === 204) return null;
     return response.json();

@@ -169,6 +169,22 @@ type TrashItem struct {
 	Size      int64     `json:"size"`
 	Username  string    `json:"username"`
 	DeletedAt time.Time `json:"deletedAt"`
+	// UserID is who deleted it (not shown).
+	UserID string `json:"-"`
+	// Unprotected: deleted without a recovery point (too large; the name
+	// was typed to confirm).
+	Unprotected bool `json:"unprotected,omitempty"`
+	// RecoveryPointID is the recovery point the path became.
+	RecoveryPointID string `json:"recoveryPointId,omitempty"`
+}
+
+// Book records what each host's recycle bin holds: the TrashStore, or the
+// panel's unified recycle bin (recovery points).
+type Book interface {
+	Add(ctx context.Context, item TrashItem) error
+	List(ctx context.Context, hostID string) ([]TrashItem, error)
+	Get(ctx context.Context, hostID, id string) (TrashItem, error)
+	Remove(ctx context.Context, id string) error
 }
 
 // TrashRetention is how long the recycle bin keeps a path.

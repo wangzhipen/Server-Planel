@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
@@ -36,6 +37,32 @@ type Service struct {
 	access     HostAccess
 	tasks      *taskcenter.Service
 	audit      audit.Recorder
+	// recovery keeps a recovery point before a container or project is
+	// deleted (log-audit design LA7).
+	recovery RecoveryHook
+}
+
+// RecoveryHook is told before a delete; done is told its outcome. An error
+// refuses the delete.
+type RecoveryHook func(ctx context.Context, actor hosts.User, hostID string, request protocol.DockerRequest) (done func(error), err error)
+
+// SetRecovery sets the deletion protection hook.
+func (s *Service) SetRecovery(hook RecoveryHook) {
+	if s != nil {
+		s.recovery = hook
+	}
+}
+
+// ProtectedDelete reports the Docker requests that delete something the
+// recycle bin can give back.
+func ProtectedDelete(request protocol.DockerRequest) bool {
+	switch strings.ToLower(strings.TrimSpace(request.Action)) {
+	case "remove", "project_delete":
+		return true
+	case "project_uninstall":
+		return request.DeleteData
+	}
+	return false
 }
 
 func NewService(controller Controller, access HostAccess, tasks *taskcenter.Service, recorder audit.Recorder) *Service {
@@ -104,6 +131,19 @@ func (s *Service) Action(ctx context.Context, actor hosts.User, hostID string, r
 	}
 	if err := validateRequestForHost(ctx, s.controller, actor, hostID, request); err != nil {
 		return protocol.DockerResponse{}, core.ErrInvalid
+	}
+	if s.recovery != nil && ProtectedDelete(request) {
+		done, err := s.recovery(ctx, actor, hostID, request)
+		if err != nil {
+			return protocol.DockerResponse{}, err
+		}
+		response, err := s.controller.Execute(ctx, actor, hostID, request)
+		if err == nil && !response.Success {
+			done(errors.New(response.Error))
+		} else {
+			done(err)
+		}
+		return response, err
 	}
 	return s.controller.Execute(ctx, actor, hostID, request)
 }
@@ -174,6 +214,18 @@ func (s *Service) SubmitMutationWithAccepted(ctx context.Context, actor hosts.Us
 	if mode == "" {
 		return taskcenter.Task{}, core.ErrUnavailable
 	}
+	var done func(error)
+	if s.recovery != nil && ProtectedDelete(request) {
+		if done, err = s.recovery(ctx, actor, hostID, request); err != nil {
+			return taskcenter.Task{}, err
+		}
+	}
+	var once sync.Once
+	finish := func(outcome error) {
+		if done != nil {
+			once.Do(func() { done(outcome) })
+		}
+	}
 	task, err := s.tasks.Create(ctx, taskcenter.Task{
 		UserID:   actor.ID,
 		Source:   taskcenter.SourceDocker,
@@ -183,10 +235,12 @@ func (s *Service) SubmitMutationWithAccepted(ctx context.Context, actor hosts.Us
 		Message:  "Docker operation accepted",
 	})
 	if err != nil {
+		finish(err)
 		return taskcenter.Task{}, err
 	}
 	if accepted != nil {
 		if err = accepted(task); err != nil {
+			finish(err)
 			persistCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
 			_, _ = s.tasks.Transition(persistCtx, task.UserID, "admin", task.ID, taskcenter.Failed, "Docker task linkage could not be persisted")
@@ -194,8 +248,11 @@ func (s *Service) SubmitMutationWithAccepted(ctx context.Context, actor hosts.Us
 		}
 	}
 	if err = s.tasks.Run(ctx, task, func(workCtx context.Context) error {
-		return s.executeAndVerify(workCtx, actor, task, mode, request)
+		runErr := s.executeAndVerify(workCtx, actor, task, mode, request)
+		finish(runErr)
+		return runErr
 	}); err != nil {
+		finish(err)
 		persistCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		_, _ = s.tasks.Transition(persistCtx, task.UserID, "admin", task.ID, taskcenter.Failed, "Docker task could not start")

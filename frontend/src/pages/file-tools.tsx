@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
+import { RecycleBinDialog } from "@/components/recycle-bin-dialog";
 import { Select } from "@/components/ui/select";
 
 const hostPath = (hostId: string, rest: string) => `/api/v8/hosts/${encodeURIComponent(hostId)}${rest}`;
@@ -38,96 +39,10 @@ export function startArchiveTask(hostId: string, request: { mode: "create" | "ex
   return v8Api.call<{ taskId: string }>("POST", hostPath(hostId, "/files/archive"), request);
 }
 
+// TrashDialog is the file manager's door to the unified recycle bin: every
+// recovery point of the host, files and everything else (LA7).
 export function TrashDialog({ hostId, open, onOpenChange, onRestored }: { hostId: string; open: boolean; onOpenChange: (open: boolean) => void; onRestored: (path: string) => void }) {
-  const { t } = useI18n();
-  const { toast } = useToast();
-  const [items, setItems] = useState<TrashItem[] | null>(null);
-  const [retention, setRetention] = useState(7);
-  const [error, setError] = useState("");
-  const [working, setWorking] = useState("");
-  const [purging, setPurging] = useState<TrashItem | null>(null);
-  async function load() {
-    setError("");
-    try {
-      const response = await v8Api.call<{ items: TrashItem[]; retentionDays: number }>("GET", hostPath(hostId, "/file-trash"));
-      setItems(response.items || []);
-      setRetention(response.retentionDays || 7);
-    } catch (value) {
-      setItems([]);
-      setError(errorMessage(value, t));
-    }
-  }
-  useEffect(() => {
-    if (open && hostId) { setItems(null); void load(); }
-  }, [open, hostId]);
-  async function restore(item: TrashItem) {
-    setWorking(item.id);
-    setError("");
-    try {
-      await v8Api.call("POST", hostPath(hostId, `/file-trash/${encodeURIComponent(item.id)}/restore`));
-      toast(localize("已还原到 {path}", "Restored to {path}", { path: item.original }));
-      onRestored(item.original);
-      await load();
-    } catch (value) {
-      setError(errorMessage(value, t));
-    } finally {
-      setWorking("");
-    }
-  }
-  async function purge(item: TrashItem) {
-    setWorking(item.id);
-    setError("");
-    try {
-      await v8Api.call("DELETE", hostPath(hostId, `/file-trash/${encodeURIComponent(item.id)}`));
-      setPurging(null);
-      await load();
-    } catch (value) {
-      setError(errorMessage(value, t));
-    } finally {
-      setWorking("");
-    }
-  }
-  return (
-    <>
-      <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>{localize("回收站", "Recycle bin")}</DialogTitle>
-            <DialogDescription>{localize("删除的文件先放在所在磁盘的 .server-panel-trash 目录，保留 {n} 天后自动清除。还原时原位置已有同名文件会失败，不会覆盖。", "Deleted files wait in .server-panel-trash on their own disk and are removed after {n} days. Restoring never overwrites a file that took the original place.", { n: retention })}</DialogDescription>
-          </DialogHeader>
-          <DialogBody className="space-y-2">
-            {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-            {items === null ? <div className="flex justify-center py-8"><Loader2 className="h-5 w-5 animate-spin" /></div> : items.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">{localize("回收站是空的", "The recycle bin is empty")}</p> : items.map((item) => {
-              const left = Math.max(0, retention - Math.floor((Date.now() - Date.parse(item.deletedAt)) / 86_400_000));
-              return (
-                <div key={item.id} className="flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-sm">
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-mono" title={item.original}>{item.original}</p>
-                    <p className="text-xs text-muted-foreground">{item.isDir ? localize("文件夹", "Folder") : localize("文件", "File")} · {formatBytes(item.size)} · {formatTimestamp(item.deletedAt)}{item.username ? " · " + item.username : ""} · {localize("{n} 天后清除", "removed in {n} d", { n: left })}</p>
-                  </div>
-                  <Button size="sm" variant="outline" loading={working === item.id} disabled={Boolean(working)} onClick={() => void restore(item)}><RotateCcw className="h-4 w-4" />{localize("还原", "Restore")}</Button>
-                  <Button size="sm" variant="ghost" disabled={Boolean(working)} onClick={() => setPurging(item)}><Trash2 className="h-4 w-4" />{localize("彻底删除", "Delete for good")}</Button>
-                </div>
-              );
-            })}
-          </DialogBody>
-          <DialogFooter><Button variant="outline" onClick={() => onOpenChange(false)}>{localize("关闭", "Close")}</Button></DialogFooter>
-        </DialogContent>
-      </Dialog>
-      <Dialog open={Boolean(purging)} onOpenChange={(value) => { if (!value && !working) setPurging(null); }}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{localize("彻底删除？", "Delete for good?")}</DialogTitle>
-            <DialogDescription>{localize("{path} 将从磁盘上删除，不能再还原。", "{path} is removed from the disk and cannot be restored.", { path: purging?.original || "" })}</DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" disabled={Boolean(working)} onClick={() => setPurging(null)}>{localize("取消", "Cancel")}</Button>
-            <Button variant="destructive" loading={Boolean(working)} onClick={() => purging && void purge(purging)}>{localize("彻底删除", "Delete for good")}</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </>
-  );
+  return <RecycleBinDialog hostId={hostId} open={open} onOpenChange={onOpenChange} onRestored={(point) => onRestored(point.restore?.target || point.object)} />;
 }
 
 type GrepHit = { path: string; line: number; text: string };

@@ -27,8 +27,13 @@ type Service struct {
 		AuthorizeLevel(user hosts.User, hostID string, need hosts.Level) (hosts.Host, error)
 	}
 	Versions *VersionStore
-	Trash    *TrashStore
+	Trash    Book
 	Tasks    *taskcenter.Service
+	// Room checks a path's size against the recycle bin's limits before it
+	// is moved there (log-audit design LA7). It returns an error to refuse
+	// (the caller asks for the name to be typed), or unprotected when the
+	// name was typed: the path is then deleted without a recovery point.
+	Room func(ctx context.Context, user hosts.User, username, hostID, path string, size int64) (unprotected bool, err error)
 
 	mu      sync.Mutex
 	cancels map[string]context.CancelFunc
@@ -106,6 +111,7 @@ func (s *Service) MoveToTrash(ctx context.Context, user hosts.User, username, ho
 		return nil, nil, fmt.Errorf("%w: pick 1 to 200 paths", ErrInvalid)
 	}
 	moved, failed := []TrashItem{}, []HostFailure{}
+	targets := []string{}
 	for _, raw := range paths {
 		target, err := CleanPath(raw)
 		if err == nil {
@@ -113,6 +119,30 @@ func (s *Service) MoveToTrash(ctx context.Context, user hosts.User, username, ho
 		}
 		if err != nil {
 			failed = append(failed, HostFailure{Path: raw, Error: err.Error()})
+			continue
+		}
+		targets = append(targets, target)
+	}
+	unprotected, sizes := map[string]bool{}, map[string]int64{}
+	if s.Room != nil && len(targets) > 0 {
+		sizes = s.sizes(ctx, user, hostID, targets)
+		// Every path is checked before anything moves, so a refusal leaves
+		// the request undone as a whole.
+		for _, target := range targets {
+			skip, err := s.Room(ctx, user, username, hostID, target, sizes[target])
+			if err != nil {
+				return nil, nil, err
+			}
+			unprotected[target] = skip
+		}
+	}
+	for _, target := range targets {
+		if unprotected[target] {
+			if _, err := s.run(ctx, s.Exec, user, hostID, "rm -rf -- "+quote(target), 30*time.Minute); err != nil {
+				failed = append(failed, HostFailure{Path: target, Error: err.Error()})
+				continue
+			}
+			moved = append(moved, TrashItem{HostID: hostID, Original: target, Size: sizes[target], Username: username, DeletedAt: time.Now(), Unprotected: true})
 			continue
 		}
 		id := newID()
@@ -126,7 +156,10 @@ func (s *Service) MoveToTrash(ctx context.Context, user hosts.User, username, ho
 			failed = append(failed, HostFailure{Path: target, Error: err.Error()})
 			continue
 		}
-		item := TrashItem{ID: id, HostID: hostID, Original: target, TrashPath: trashPath, IsDir: isDir, Size: size, Username: username, DeletedAt: time.Now()}
+		if measured := sizes[target]; measured > 0 {
+			size = measured
+		}
+		item := TrashItem{ID: id, HostID: hostID, Original: target, TrashPath: trashPath, IsDir: isDir, Size: size, Username: username, UserID: user.ID, DeletedAt: time.Now()}
 		if err = s.Trash.Add(ctx, item); err != nil {
 			// The path sits in the bin without a record: put it back.
 			if command, restoreErr := RestoreCommand(trashPath, target); restoreErr == nil {
@@ -463,4 +496,29 @@ func cleanAnyPath(value string) (string, error) {
 		return strings.ReplaceAll(value, "\\", "/"), nil
 	}
 	return CleanPath(value)
+}
+
+// sizes measures paths in bytes (du); a path that cannot be measured is
+// left out (its size is unknown).
+func (s *Service) sizes(ctx context.Context, user hosts.User, hostID string, targets []string) map[string]int64 {
+	out := map[string]int64{}
+	quoted := make([]string, len(targets))
+	for i, target := range targets {
+		quoted[i] = quote(target)
+	}
+	output, err := s.run(ctx, s.Exec, user, hostID, "for p in "+strings.Join(quoted, " ")+"; do printf 'SPSIZE %s ' \"$(du -sb -- \"$p\" 2>/dev/null | cut -f1)\"; printf '%s\n' \"$p\"; done", 5*time.Minute)
+	if err != nil {
+		return out
+	}
+	for _, line := range strings.Split(output, "\n") {
+		rest, ok := strings.CutPrefix(strings.TrimRight(line, "\r"), "SPSIZE ")
+		if !ok {
+			continue
+		}
+		value, target, ok := strings.Cut(rest, " ")
+		if size, err := strconv.ParseInt(value, 10, 64); ok && err == nil {
+			out[target] = size
+		}
+	}
+	return out
 }

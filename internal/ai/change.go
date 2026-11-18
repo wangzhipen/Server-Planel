@@ -17,7 +17,13 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/dapenginfo/server-panel-v4/internal/recovery"
 )
+
+// RecoveryRestoreTool undoes a delete from the recycle bin (log-audit design
+// LA7): a delete keeps a recovery point, and its change record points there.
+const RecoveryRestoreTool = "recovery_restore"
 
 // Verification is what a change tool found when it checked its own work.
 type Verification struct {
@@ -84,14 +90,18 @@ type ChangeRecord struct {
 // applyChange runs a change tool and checks it. meta is nil for a read-only
 // tool or a failed run.
 func (s *Service) applyChange(ctx context.Context, tool LocalTool, call LocalCall, summary, risk, source string) (any, error, map[string]any) {
+	// Deletes made by the assistant keep recovery points like the panel's
+	// own; the points kept during this call become its undo.
+	ctx = recovery.WithSource(ctx, "ai")
+	ctx, kept := recovery.WithCollector(ctx)
 	value, err := tool.Run(ctx, call)
 	if err != nil || tool.ReadOnly || tool.Name == planToolName {
 		return value, err, nil
 	}
-	return value, nil, s.checkChange(ctx, tool, call, summary, risk, source, value)
+	return value, nil, s.checkChange(ctx, tool, call, summary, risk, source, value, kept.IDs)
 }
 
-func (s *Service) checkChange(ctx context.Context, tool LocalTool, call LocalCall, summary, risk, source string, value any) map[string]any {
+func (s *Service) checkChange(ctx context.Context, tool LocalTool, call LocalCall, summary, risk, source string, value any, points []string) map[string]any {
 	meta := map[string]any{}
 	verified := ""
 	detail := ""
@@ -114,6 +124,12 @@ func (s *Service) checkChange(ctx context.Context, tool LocalTool, call LocalCal
 	plan := UndoPlan{Reason: tool.NoUndo}
 	if tool.Undo != nil {
 		plan = tool.Undo(call, value)
+	}
+	if len(points) > 0 {
+		meta["recoveryPoints"] = points
+		if plan.Tool == "" && tool.Revert == nil && tool.Name != RecoveryRestoreTool {
+			plan = UndoPlan{Tool: RecoveryRestoreTool, Arguments: map[string]any{"pointIds": points}, Summary: "从回收站恢复删除的内容 / Restore what was deleted from the recycle bin"}
+		}
 	}
 	if plan.Reason == "" && plan.Tool == "" && tool.Revert == nil {
 		plan.Reason = "这个工具没有撤销方式"

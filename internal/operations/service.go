@@ -43,6 +43,16 @@ type Service struct {
 	// background (it may resolve the domain): the panel starts watching
 	// the new site with a probe (delivery plan 2.3).
 	SiteCreated func(ctx context.Context, user hosts.User, hostID string, request protocol.OperationRequest)
+	// Guard keeps a recovery point before a delete (log-audit design LA7);
+	// done is told the delete's outcome. An error refuses the delete.
+	Guard func(ctx context.Context, user hosts.User, hostID string, request protocol.OperationRequest) (done func(error), err error)
+}
+
+// ProtectedDelete reports the operations that delete something the
+// recycle bin can give back: a website, a cron job, an open firewall port.
+func ProtectedDelete(request protocol.OperationRequest) bool {
+	area, action := strings.ToLower(strings.TrimSpace(request.Area)), strings.ToLower(strings.TrimSpace(request.Action))
+	return (area == "website" || area == "cron") && action == "delete" || area == "firewall" && action == "close"
 }
 
 type Result struct {
@@ -71,11 +81,21 @@ func (s *Service) Run(ctx context.Context, user hosts.User, hostID string, reque
 			return Result{}, err
 		}
 	}
+	var done func(error)
+	if s.Guard != nil && ProtectedDelete(request) {
+		if done, err = s.Guard(ctx, user, hostID, request); err != nil {
+			s.recordMutation(ctx, user, hostID, request, err)
+			return Result{}, err
+		}
+	}
 	var result Result
 	if host.ConnectionMode == "agent" {
 		result, err = s.runAgent(ctx, user, host, request)
 	} else {
 		result, err = s.runDirect(ctx, user, host, request)
+	}
+	if done != nil {
+		done(err)
 	}
 	s.recordMutation(ctx, user, hostID, request, err)
 	s.afterSiteCreate(ctx, user, hostID, request, err)
@@ -772,6 +792,17 @@ const marketNginx = market.AppsRoot + "/nginx/current"
 // Nginx when the host has no other one. Uninstalling the market Nginx removes
 // the two links again.
 const adoptMarketNginx = `if ! command -v nginx >/dev/null 2>&1 && sudo -n test -x ` + marketNginx + `/sbin/nginx; then printf '%s' ` + "'" + `conf=` + marketNginx + `/conf/nginx.conf; grep -q /etc/nginx/conf.d/server-panel- "$conf" || sed -i "/^http *{/a\\    include /etc/nginx/conf.d/server-panel-*.conf;" "$conf"; mkdir -p /etc/nginx/conf.d /var/log/nginx; ln -sf ` + marketNginx + `/sbin/nginx /usr/sbin/nginx; unit=$(ls /etc/systemd/system/sp-nginx-*.service 2>/dev/null | head -n 1); if [ -n "$unit" ] && [ ! -e /etc/systemd/system/nginx.service ]; then ln -s "$unit" /etc/systemd/system/nginx.service; systemctl daemon-reload; fi` + "'" + ` | sudo -n sh; fi; `
+
+// WebsitePaths are the files a website delete removes: its Nginx config
+// (enabled or disabled), its access rules and its certificates.
+func WebsitePaths(domain string) []string {
+	slug := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(domain)), ".", "-")
+	config := "/etc/nginx/conf.d/server-panel-" + slug + ".conf"
+	return []string{config, config + ".disabled", "/etc/nginx/server-panel.d/" + slug, "/etc/nginx/server-panel-ssl/" + slug}
+}
+
+// CronPath is a system-scope cron job's file.
+func CronPath(name string) string { return "/etc/cron.d/server-panel-" + name }
 
 func websiteCommand(request protocol.OperationRequest) (string, error) {
 	if err := validateWebsiteRequest(request); err != nil {
