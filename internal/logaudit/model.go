@@ -31,6 +31,8 @@ const (
 	// Written by the panel, never accepted from an Agent.
 	KindLogGap      = "log_gap"
 	KindSourceReset = "log_source_reset"
+	// KindIntegrity is a change the integrity check found (LA4).
+	KindIntegrity = "integrity_change"
 )
 
 var agentKinds = map[string]bool{
@@ -43,7 +45,7 @@ var agentKinds = map[string]bool{
 
 // Kinds lists every kind, for filters.
 func Kinds() []string {
-	return []string{KindLoginSuccess, KindLoginFailure, KindPrivilege, KindAccountCreated, KindAccountDeleted, KindAccountChanged, KindGroupChanged, KindServiceInstalled, KindTaskCreated, KindPackageChanged, KindLogCleared, KindContainerExec, KindContainer, KindVolumeRemoved, KindImageRemoved, KindAgentStart, KindAgentStop, KindClockJump, KindLogGap, KindSourceReset, KindAgentCommand, KindLedgerCheck}
+	return []string{KindLoginSuccess, KindLoginFailure, KindPrivilege, KindAccountCreated, KindAccountDeleted, KindAccountChanged, KindGroupChanged, KindServiceInstalled, KindTaskCreated, KindPackageChanged, KindLogCleared, KindContainerExec, KindContainer, KindVolumeRemoved, KindImageRemoved, KindAgentStart, KindAgentStop, KindClockJump, KindLogGap, KindSourceReset, KindAgentCommand, KindLedgerCheck, KindIntegrity}
 }
 
 // Sources an Agent may ship from.

@@ -26,7 +26,10 @@ type Service struct {
 	// ChangeWindow keeps a host's alerts quiet while an operation restarts
 	// things on it (started) and lets them speak again after (finished).
 	ChangeWindow func(hostID, operation string, started bool)
-	Now    func() time.Time
+	// IntegrityChanged hears the changes an integrity check found for the
+	// first time, and when the previous check ran (log audit LA4).
+	IntegrityChanged func(ctx context.Context, hostID string, changes []IntegrityChange, since time.Time)
+	Now              func() time.Time
 	// Runner and Hosts connect the engine to managed hosts; without them
 	// the Security Center still records panel events.
 	Runner Runner

@@ -166,6 +166,85 @@ routes:
     request: V8LogSourcesInput
     response: V8LogSources
     permission: admin
+  - name: auditdetect.rules
+    method: GET
+    path: /api/v8/audit/rules
+    response: V8AuditRules
+    permission: authenticated
+  - name: auditdetect.rules.update
+    method: PUT
+    path: /api/v8/audit/rules
+    request: V8AuditRulesInput
+    response: V8AuditRules
+    permission: admin
+  - name: auditdetect.findings
+    method: GET
+    path: /api/v8/audit/findings
+    response: V8AuditFindings
+    permission: authenticated
+  - name: auditcase.list
+    method: GET
+    path: /api/v8/audit/investigations
+    response: V8AuditInvestigations
+    permission: admin
+  - name: auditcase.create
+    method: POST
+    path: /api/v8/audit/investigations
+    request: V8AuditInvestigationInput
+    response: V8AuditInvestigation
+    permission: admin
+  - name: auditcase.get
+    method: GET
+    path: /api/v8/audit/investigations/{investigationId}
+    response: V8AuditInvestigation
+    permission: admin
+  - name: auditcase.update
+    method: PUT
+    path: /api/v8/audit/investigations/{investigationId}
+    request: V8AuditInvestigationInput
+    response: V8AuditInvestigation
+    permission: admin
+  - name: auditcase.items.add
+    method: POST
+    path: /api/v8/audit/investigations/{investigationId}/items
+    request: V8AuditInvestigationItems
+    response: V8AuditInvestigation
+    permission: admin
+  - name: auditcase.items.remove
+    method: DELETE
+    path: /api/v8/audit/investigations/{investigationId}/items/{itemId}
+    response: V8AuditInvestigation
+    permission: admin
+  - name: auditcase.evidence
+    method: GET
+    path: /api/v8/audit/investigations/{investigationId}/evidence
+    response: binary
+    permission: admin
+  - name: auditcase.verify
+    method: POST
+    path: /api/v8/audit/evidence/verify
+    response: V8AuditEvidenceCheck
+    permission: admin
+  - name: auditreport.weekly
+    method: GET
+    path: /api/v8/audit/report
+    response: V8AuditReport
+    permission: admin
+  - name: auditreport.weekly.html
+    method: GET
+    path: /api/v8/audit/report/html
+    response: binary
+    permission: admin
+  - name: auditreport.send
+    method: POST
+    path: /api/v8/audit/report/send
+    response: V8Result
+    permission: admin
+  - name: auditreport.compliance
+    method: GET
+    path: /api/v8/audit/compliance-pack
+    response: binary
+    permission: admin
   - name: users.list
     method: GET
     path: /api/v8/users
@@ -445,6 +524,46 @@ schema:
   V8LogSourcesInput:
     fields:
       sources: object[]
+  V8AuditRules:
+    fields:
+      success: boolean
+      rules: object[]
+      config: object
+  V8AuditRulesInput:
+    fields:
+      rules: object
+      weeklyReport: boolean
+  V8AuditFindings:
+    fields:
+      success: boolean
+      findings: object[]
+  V8AuditInvestigations:
+    fields:
+      success: boolean
+      investigations: object[]
+  V8AuditInvestigation:
+    fields:
+      success: boolean
+      investigation: object
+  V8AuditInvestigationInput:
+    fields:
+      name: string
+      note: string?
+      hostIds: string[]
+      from: string
+      to: string
+      closed: boolean?
+  V8AuditInvestigationItems:
+    fields:
+      items: object[]
+  V8AuditEvidenceCheck:
+    fields:
+      success: boolean
+      check: object
+  V8AuditReport:
+    fields:
+      success: boolean
+      report: object
   V8AuditTrace:
     fields:
       success: boolean

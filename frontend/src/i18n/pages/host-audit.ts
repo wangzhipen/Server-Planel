@@ -63,6 +63,7 @@ const zh = {
   kind_log_source_reset: "序号重新开始",
   kind_agent_command: "Agent 执行命令",
   kind_ledger_check: "命令台账核对",
+  kind_integrity_change: "关键文件变化",
 };
 
 const en: typeof zh = {
@@ -127,6 +128,7 @@ const en: typeof zh = {
   kind_log_source_reset: "Sequence restarted",
   kind_agent_command: "Agent ran a command",
   kind_ledger_check: "Command ledger check",
+  kind_integrity_change: "Key file changed",
 };
 
 definePageMessages("hostAudit", zh, en);

@@ -35,6 +35,10 @@ const (
 	KindK8sReleaseUndecided = "k8s_release_undecided"
 	KindK8sReleaseFailed    = "k8s_release_failed"
 	KindK8sCertExpiring     = "k8s_cert_expiring"
+	// Detection rules (log audit LA4).
+	KindAuditFailSuccess    = "audit_fail_success"
+	KindAuditOutsideAccount = "audit_outside_account"
+	KindAuditIntegrity      = "audit_integrity"
 	// Handled for you (last 24 hours).
 	KindAutoFixVerified    = "auto_fix_verified"
 	KindAIChange           = "ai_change"
@@ -57,6 +61,10 @@ const (
 	KindChangeOutside      = "change_outside"
 	KindTrialWatching      = "trial_watching"
 	KindK8sReleaseWatching = "k8s_release_watching"
+	KindAuditNewOrigin     = "audit_new_origin"
+	KindAuditRootLogin     = "audit_root_login"
+	KindAuditClock         = "audit_clock"
+	KindAuditContainerExec = "audit_container_exec"
 )
 
 var kindTitles = map[string][2]string{
@@ -109,6 +117,13 @@ var kindTitles = map[string][2]string{
 	KindK8sReleaseFailed:    {"发布失败：{workload}（{cluster}）", "Release failed: {workload} ({cluster})"},
 	KindK8sReleasePromoted:  {"发布已转正：{workload}（{cluster}）", "Release promoted: {workload} ({cluster})"},
 	KindK8sCertExpiring:     {"{what} {days} 天后到期：{cluster}", "{whatEn} expires in {days} days: {cluster}"},
+	KindAuditFailSuccess:    {"{origin} 多次失败后登录成功（{host}，{actor}）", "Login after repeated failures from {origin} ({host}, {actor})"},
+	KindAuditOutsideAccount: {"面板外的账号变更：{target}（{host}）", "Account change outside the panel: {target} ({host})"},
+	KindAuditIntegrity:      {"关键文件在面板外被改：{item}（{host}）", "Key file changed outside the panel: {item} ({host})"},
+	KindAuditNewOrigin:      {"{actor} 从新来源 {origin} 登录（{host}）", "{actor} logged in from a new place, {origin} ({host})"},
+	KindAuditRootLogin:      {"root 直接登录（{host}，来自 {origin}）", "Direct root login ({host}, from {origin})"},
+	KindAuditClock:          {"主机时钟跳变 {offset}（{host}）", "Host clock jumped {offset} ({host})"},
+	KindAuditContainerExec:  {"面板外进入容器：{target}（{host}）", "Container shell outside the panel: {target} ({host})"},
 }
 
 // KindTitle is the plain-text title of an item, Chinese then English.

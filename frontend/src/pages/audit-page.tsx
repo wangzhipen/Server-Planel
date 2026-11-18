@@ -25,8 +25,10 @@ import { isSensitiveAction } from "@/pages/audit-format";
 import { PlainButton } from "@/components/ui/plain-button";
 import { AuditTimeline } from "@/pages/audit-timeline";
 import "@/i18n/pages/log-search";
+import "@/i18n/pages/audit-detect";
 
 const LogSearch = lazy(() => import("@/pages/audit-log-search").then((module) => ({ default: module.LogSearch })));
+const AuditDetect = lazy(() => import("@/pages/audit-detect").then((module) => ({ default: module.AuditDetect })));
 
 type Summary = { total: number; failed: number; logins: number; users: number; hosts: number; changes: number; sensitive?: number };
 
@@ -112,6 +114,11 @@ export function ProductAuditPage() {
     }
   };
   const [view, setView] = useRemembered<string>("audit.view", "operations");
+  // A link such as /audit?view=detect (the duty card's rule hits) opens that view.
+  useEffect(() => {
+    const linked = new URLSearchParams(window.location.search).get("view");
+    if (linked && ["operations", "timeline", "logs", "detect"].includes(linked)) setView(linked);
+  }, [setView]);
   const [range, setRange] = useRemembered<string>("audit.range", "7d");
   const [category, setCategory] = useRemembered("audit.category", "");
   const [outcome, setOutcome] = useRemembered("audit.outcome", "");
@@ -203,8 +210,12 @@ export function ProductAuditPage() {
           <Button variant="outline" size="sm" onClick={() => audit.reload()}><RefreshCw className={cn("h-4 w-4", audit.loading && "animate-spin")} />{t("common.refresh")}</Button>
         </PageActions>
       </div>
-      <Segmented label={t("auditTimeline.viewTimeline")} value={view} onValueChange={setView} options={[{ value: "operations", label: t("auditTimeline.viewOperations") }, { value: "timeline", label: t("auditTimeline.viewTimeline") }, { value: "logs", label: t("logSearch.view") }]} />
-      {view === "logs" ? (
+      <Segmented label={t("auditTimeline.viewTimeline")} value={view} onValueChange={setView} options={[{ value: "operations", label: t("auditTimeline.viewOperations") }, { value: "timeline", label: t("auditTimeline.viewTimeline") }, { value: "logs", label: t("logSearch.view") }, { value: "detect", label: t("auditDetect.view") }]} />
+      {view === "detect" ? (
+        <Suspense fallback={<Loader2 className="mx-auto my-10 h-5 w-5 animate-spin text-muted-foreground" />}>
+          <AuditDetect hostNames={hostNames} isAdmin={isAdmin} />
+        </Suspense>
+      ) : view === "logs" ? (
         <Card>
           <CardContent className="pt-5">
             <Suspense fallback={<Loader2 className="mx-auto my-10 h-5 w-5 animate-spin text-muted-foreground" />}>

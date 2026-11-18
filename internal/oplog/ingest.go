@@ -19,14 +19,22 @@ func (s *Store) Ingest(ctx context.Context, hostID string, states []protocol.Log
 	if hostID == "" || len(events) > maxBatch || len(states) > 2*logship.MaxOpsSources {
 		return nil, nil, ErrInvalid
 	}
+	accepted, collect, records, err := s.ingest(ctx, hostID, states, events)
+	if err == nil && s.Access != nil && len(records) > 0 {
+		s.Access(hostID, records)
+	}
+	return accepted, collect, err
+}
+
+func (s *Store) ingest(ctx context.Context, hostID string, states []protocol.LogSourceState, events []protocol.LogEvent) (map[string]int64, []protocol.OpsLogSource, []AccessRecord, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.ensureLocked(ctx); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	list, err := s.sourcesLocked(ctx, hostID)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	now := s.now()
 	known := map[string]*Source{}
@@ -54,6 +62,7 @@ func (s *Store) Ingest(ctx context.Context, hostID string, states []protocol.Log
 	bySource := map[string][]storedLine{}
 	order := []string{}
 	attacks := attackBatch{}
+	records := []AccessRecord{}
 	for _, event := range events {
 		item := known[event.Source]
 		if item == nil {
@@ -88,26 +97,28 @@ func (s *Store) Ingest(ctx context.Context, hostID string, states []protocol.Log
 		item.Lines++
 		changed[event.Source] = true
 		if item.Kind == logship.OpsAccess {
-			attacks.add(hostID, message, at)
+			if record, ok := attacks.add(hostID, message, at); ok {
+				records = append(records, record)
+			}
 		}
 	}
 	for _, name := range order {
 		if err := s.appendLocked(ctx, hostID, name, bySource[name], now); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 	}
 	for name := range changed {
 		if err := s.saveSourceLocked(ctx, *known[name]); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 	}
 	for name, item := range known {
 		accepted[name] = item.LastSeq
 	}
 	if err := s.saveAttacksLocked(ctx, attacks); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	return accepted, collect, nil
+	return accepted, collect, records, nil
 }
 
 func clip(text string, limit int) string {

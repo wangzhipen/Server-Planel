@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/cmdledger"
 	"github.com/google/uuid"
 )
@@ -466,7 +467,7 @@ func (s *Service) CheckOverdue(ctx context.Context) {
 			continue
 		}
 		if s.Stored != nil {
-			s.Stored(ctx, written)
+			s.Stored(ctx, hostID, written, nil)
 		}
 	}
 }
@@ -480,7 +481,7 @@ var attributable = map[string]bool{
 }
 
 // attribute decides who each stored host event was by and keeps it.
-func (s *Service) attribute(ctx context.Context, hostID string, stored []Event) {
+func (s *Service) attribute(ctx context.Context, hostID string, stored []Event) map[string]Attribution {
 	from, to := time.Time{}, time.Time{}
 	targets := []Event{}
 	for _, event := range stored {
@@ -496,7 +497,7 @@ func (s *Service) attribute(ctx context.Context, hostID string, stored []Event) 
 		}
 	}
 	if len(targets) == 0 {
-		return
+		return nil
 	}
 	dispatches, err := s.Store.DispatchesAround(ctx, hostID, from.Add(-commandAfter), to.Add(commandBefore))
 	if err != nil {
@@ -516,6 +517,39 @@ func (s *Service) attribute(ctx context.Context, hostID string, stored []Event) 
 	if err := s.Store.SaveAttributions(ctx, hostID, items, at); err != nil {
 		log.Printf("log audit attribution of %s: %v", hostID, err)
 	}
+	out := make(map[string]Attribution, len(items))
+	for _, item := range items {
+		out[item.EventID] = item
+	}
+	return out
+}
+
+// RecordPanel stores events the panel itself found about a host (such as
+// integrity changes) on the host's chain and passes them to Stored.
+func (s *Service) RecordPanel(ctx context.Context, hostID string, events []Event) ([]Event, error) {
+	if s == nil || s.Store == nil || hostID == "" || len(events) == 0 {
+		return nil, nil
+	}
+	now := s.now()
+	for i := range events {
+		events[i].ID, events[i].Source, events[i].ReceivedAt = uuid.NewString(), "panel", now
+		if events[i].At.IsZero() {
+			events[i].At = now
+		}
+		if events[i].Severity == "" {
+			events[i].Severity = SeverityNotice
+		}
+		events[i].Message = clip(audit.Redact(events[i].Message), maxText)
+		events[i].Target = clip(audit.Redact(events[i].Target), maxShort)
+	}
+	stored, err := s.Store.Apply(ctx, Batch{HostID: hostID, Events: events})
+	if err != nil {
+		return nil, err
+	}
+	if s.Stored != nil && len(stored) > 0 {
+		s.Stored(ctx, hostID, stored, nil)
+	}
+	return stored, nil
 }
 
 // Attribute decides who one host event was by: a panel command sent just

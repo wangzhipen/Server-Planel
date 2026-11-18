@@ -25,6 +25,7 @@ import { copyText } from "@/lib/clipboard";
 import { formatBytes, formatTimestamp } from "@/lib/formatters";
 import { useRemembered } from "@/lib/remembered";
 import { cn } from "@/lib/utils";
+import { BlockButton } from "@/pages/audit-detect";
 
 type LogLine = { id: string; hostId: string; source: string; seq: number; at: string; level: string; message: string };
 type SearchResponse = { lines: LogLine[]; next?: string; partial?: boolean; scanned: number; clusters?: Cluster[]; clustered?: number };
@@ -128,7 +129,7 @@ export function LogSearch({ hostNames, isAdmin }: { hostNames: Map<string, strin
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">{t("logSearch.intro")}</p>
-      <AttackCard summary={attacks.data?.summary} hostNames={hostNames} />
+      <AttackCard summary={attacks.data?.summary} hostNames={hostNames} isAdmin={isAdmin} />
       <FilterBar label={t("logSearch.view")} className="bg-card" search={<Input value={text} onChange={(event) => setText(event.target.value)} placeholder={t("logSearch.search")} aria-label={t("logSearch.search")} className="h-9" />}
         end={<>
           <label className="flex items-center gap-2 text-sm"><Switch size="sm" checked={follow} onCheckedChange={(value) => { setFollow(value); if (value) setMode("lines"); }} aria-label={t("logSearch.follow")} />{t("logSearch.follow")}</label>
@@ -304,7 +305,7 @@ function ContextDialog({ line, hostNames, onClose }: { line: LogLine; hostNames:
   );
 }
 
-function AttackCard({ summary, hostNames }: { summary?: AttackSummary; hostNames: Map<string, string> }) {
+function AttackCard({ summary, hostNames, isAdmin }: { summary?: AttackSummary; hostNames: Map<string, string>; isAdmin: boolean }) {
   const { t } = useI18n();
   const [open, setOpen] = useState<string | null>(null);
   if (!summary || !summary.sources) return null;
@@ -335,10 +336,11 @@ function AttackCard({ summary, hostNames }: { summary?: AttackSummary; hostNames
                     <span className="flex flex-wrap gap-1">{Object.entries(item.signatures).map(([name, hits]) => <Badge key={name} variant="warning">{t(`logSearch.sig_${name}`)} {hits}</Badge>)}</span>
                     <span className="ml-auto text-xs tabular-nums text-muted-foreground">{t("logSearch.attackRequests")} {item.requests} · 404 {item.notFound}</span>
                   </PlainButton>
-                  {open === key && item.paths.length > 0 && (
+                  {open === key && (item.paths.length > 0 || isAdmin) && (
                     <div className="space-y-1 px-3 pb-3">
-                      <p className="text-micro text-muted-foreground">{t("logSearch.attackPaths")}</p>
+                      {item.paths.length > 0 && <p className="text-micro text-muted-foreground">{t("logSearch.attackPaths")}</p>}
                       {item.paths.map((path) => <p key={path} className="break-all font-mono text-xs">{path}</p>)}
+                      {isAdmin && <div className="pt-1.5"><BlockButton hostId={item.hostId} ip={item.client} hostName={hostNames.get(item.hostId) || item.hostId} /></div>}
                     </div>
                   )}
                 </li>

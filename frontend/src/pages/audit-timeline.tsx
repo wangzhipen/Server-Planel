@@ -24,6 +24,7 @@ import { formatTimestamp } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 import { auditTitle, type AuditEvent } from "@/pages/audit-describe";
 import { auditLabel, auditLine, panelMessage, type AuditEvent as HostEvent } from "@/pages/host-workspace/host-audit";
+import { AddToCaseButton } from "@/pages/audit-add-to-case";
 
 const RecordingPlayer = lazy(() => import("@/pages/terminal-extras").then((module) => ({ default: module.RecordingPlayer })));
 
@@ -174,7 +175,7 @@ export function AuditTimeline({ hostNames, userNames, isAdmin, onOpenPanel }: Na
             {hasMore && <div className="flex justify-center"><Button variant="outline" size="sm" loading={loadingMore} onClick={() => void loadMore()}>{t("auditTimeline.loadMore")}</Button></div>}
           </div>
         )}
-      {openEvent && <HostEventDrawer eventId={openEvent} hostNames={hostNames} userNames={userNames} onClose={() => setOpenEvent(null)} />}
+      {openEvent && <HostEventDrawer eventId={openEvent} hostNames={hostNames} userNames={userNames} isAdmin={isAdmin} onClose={() => setOpenEvent(null)} />}
     </div>
   );
 }
@@ -254,7 +255,7 @@ function ChangeList({ changes, hostNames }: { changes: Change[]; hostNames: Map<
   );
 }
 
-function HostEventDrawer({ eventId, hostNames, userNames, onClose }: Names & { eventId: string; onClose: () => void }) {
+function HostEventDrawer({ eventId, hostNames, userNames, isAdmin, onClose }: Names & { eventId: string; isAdmin: boolean; onClose: () => void }) {
   const { t, language } = useI18n();
   const [trace, setTrace] = useState<string | null>(null);
   const [playing, setPlaying] = useState(false);
@@ -326,7 +327,10 @@ function HostEventDrawer({ eventId, hostNames, userNames, onClose }: Names & { e
                   <p className="whitespace-pre-wrap break-words rounded-lg border border-border/70 p-3 font-mono text-xs">{panelMessage(event, language)}</p>
                 </section>
               )}
-              {traceId && <Button size="sm" variant="outline" onClick={() => setTrace(traceId)}><Link2 className="h-3.5 w-3.5" />{t("auditTimeline.openTrace")}</Button>}
+              <div className="flex flex-wrap gap-2">
+                {traceId && <Button size="sm" variant="outline" onClick={() => setTrace(traceId)}><Link2 className="h-3.5 w-3.5" />{t("auditTimeline.openTrace")}</Button>}
+                {isAdmin && event && <AddToCaseButton item={{ layer: "host", refId: event.id, hostId: event.hostId, at: event.at, summary: [auditLabel(t, "kind", event.kind), auditLine(event)].filter(Boolean).join(" · ") }} />}
+              </div>
             </div>
           )}
         {trace && <TraceDialog traceId={trace} hostNames={hostNames} userNames={userNames} onClose={() => setTrace(null)} />}

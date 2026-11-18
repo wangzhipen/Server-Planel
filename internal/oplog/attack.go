@@ -81,14 +81,15 @@ type attackBatch map[attackKey]*attackCount
 
 const maxAttackPaths = 5
 
-func (b attackBatch) add(hostID, line string, arrived time.Time) {
+func (b attackBatch) add(hostID, line string, arrived time.Time) (AccessRecord, bool) {
 	record, ok := ParseAccess(line)
 	if !ok {
-		return
+		return record, false
 	}
 	at := record.At
 	if at.IsZero() {
 		at = arrived
+		record.At = arrived
 	}
 	key := attackKey{hostID, at.Format("2006-01-02"), clip(record.Client, 64)}
 	count := b[key]
@@ -122,6 +123,7 @@ func (b attackBatch) add(hostID, line string, arrived time.Time) {
 	if at.After(count.last) {
 		count.last = at
 	}
+	return record, true
 }
 
 // saveAttacksLocked merges a batch's counts into the stored ones.

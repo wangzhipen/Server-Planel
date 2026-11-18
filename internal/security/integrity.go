@@ -457,6 +457,19 @@ func (s *Service) CollectIntegrity(ctx context.Context, hostID string) (Integrit
 		report.Changes, report.PackageUpdated = compareIntegrity(baseline, snapshot)
 	}
 	report.Findings = integrityFindings(report)
+	if s.IntegrityChanged != nil && !report.BaselineCreated {
+		// Only what this snapshot shows for the first time: a change stays
+		// in every report until the baseline is accepted again.
+		previous := IntegrityReport{}
+		since := time.Time{}
+		if raw, at, err := s.Store.Report(ctx, hostID, "integrity"); err == nil {
+			_ = json.Unmarshal(raw, &previous)
+			since = at
+		}
+		if fresh := newIntegrityChanges(previous.Changes, report.Changes); len(fresh) > 0 {
+			s.IntegrityChanged(ctx, hostID, fresh, since)
+		}
+	}
 	_ = s.Store.SaveReport(ctx, hostID, "integrity", report, s.now())
 	s.recordAll(ctx, integrityEvents(hostID, report), "int|"+hostID+"|")
 	return report, nil
@@ -544,4 +557,30 @@ func killScript(pid, program string) (string, error) {
 e=$(readlink "/proc/$P/exe" 2>/dev/null); c=$(cat "/proc/$P/comm" 2>/dev/null)
 case "$e" in "$X"|"$X (deleted)") ;; *) [ "$c" = "$X" ] || { echo __MISMATCH__; exit 0; };; esac
 kill -9 "$P" && echo __OK__`), nil
+}
+
+// newIntegrityChanges lists the changes in current that were not in the
+// previous report.
+func newIntegrityChanges(previous, current []IntegrityChange) []IntegrityChange {
+	seen := map[IntegrityChange]bool{}
+	for _, change := range previous {
+		seen[change] = true
+	}
+	out := []IntegrityChange{}
+	for _, change := range current {
+		if !seen[change] {
+			out = append(out, change)
+		}
+	}
+	return out
+}
+
+// IntegritySeverity is how serious a change is ("critical", "high",
+// "medium" or "low") and a short reason in Chinese.
+func IntegritySeverity(change IntegrityChange) (string, string) {
+	if change.Kind != "file" {
+		return string(Medium), "启动项或计划任务发生变化"
+	}
+	severity, reason := sensitiveFile(change.Item)
+	return string(severity), reason
 }

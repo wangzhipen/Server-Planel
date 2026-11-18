@@ -72,7 +72,7 @@ export function auditLabel(t: (key: string) => string, prefix: "kind" | "source"
 /** Who did what to what, in one line: "alice → root · 203.0.113.9". */
 // The panel writes its own findings (gaps, ledger checks) as "Chinese. English"
 // in one message; show the half for the active language.
-const panelKinds = new Set(["log_gap", "log_source_reset", "ledger_check"]);
+const panelKinds = new Set(["log_gap", "log_source_reset", "ledger_check", "integrity_change"]);
 
 export function panelMessage(event: Pick<AuditEvent, "kind" | "message">, language: string) {
   const message = event.message || "";

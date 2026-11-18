@@ -43,8 +43,9 @@ type Service struct {
 	// RetentionDays is the configured retention; values under
 	// MinRetentionDays are raised to it.
 	RetentionDays func() int
-	// Stored is told about events after they are saved (alerts, duty).
-	Stored func(ctx context.Context, events []Event)
+	// Stored is told about events after they are saved, with who each
+	// attributable one was by (detection rules, LA4).
+	Stored func(ctx context.Context, hostID string, events []Event, attributions map[string]Attribution)
 	// LedgerKey is the key a host's Agent signs its command ledger with
 	// (cmdledger.Key of its credential); nil when unknown, and the ledger
 	// chain is then not checked.
@@ -254,9 +255,9 @@ func (s *Service) Ingest(ctx context.Context, hostID string, states []protocol.L
 	if len(raws) > 0 || hasLedgerStart(stored) {
 		stored = append(stored, s.reconcile(ctx, hostID, stored, raws)...)
 	}
-	s.attribute(ctx, hostID, stored)
+	attributions := s.attribute(ctx, hostID, stored)
 	if s.Stored != nil && len(stored) > 0 {
-		s.Stored(ctx, stored)
+		s.Stored(ctx, hostID, stored, attributions)
 	}
 	accepted := map[string]int64{}
 	for name, source := range current {

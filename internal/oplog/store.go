@@ -95,6 +95,9 @@ type Store struct {
 	DB  *sql.DB
 	Dir string
 	Now func() time.Time
+	// Access hears the access log lines of each stored batch (detection
+	// rules, LA4); it is called after the store is unlocked.
+	Access func(hostID string, records []AccessRecord)
 
 	mu    sync.Mutex
 	ready bool

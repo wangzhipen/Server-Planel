@@ -40,10 +40,14 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/apitoken"
 	"github.com/dapenginfo/server-panel-v4/internal/appcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
+	"github.com/dapenginfo/server-panel-v4/internal/auditcase"
+	"github.com/dapenginfo/server-panel-v4/internal/auditrules"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
 	"github.com/dapenginfo/server-panel-v4/internal/backup"
 	"github.com/dapenginfo/server-panel-v4/internal/backupcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/batchexec"
+	"github.com/dapenginfo/server-panel-v4/internal/blueprint"
+	"github.com/dapenginfo/server-panel-v4/internal/changetrack"
 	"github.com/dapenginfo/server-panel-v4/internal/clientdiag"
 	"github.com/dapenginfo/server-panel-v4/internal/credentials"
 	"github.com/dapenginfo/server-panel-v4/internal/cronlog"
@@ -56,8 +60,6 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/dockerops"
 	"github.com/dapenginfo/server-panel-v4/internal/dockerstats"
 	"github.com/dapenginfo/server-panel-v4/internal/duty"
-	"github.com/dapenginfo/server-panel-v4/internal/blueprint"
-	"github.com/dapenginfo/server-panel-v4/internal/changetrack"
 	"github.com/dapenginfo/server-panel-v4/internal/feature"
 	"github.com/dapenginfo/server-panel-v4/internal/fileops"
 	"github.com/dapenginfo/server-panel-v4/internal/gitdeploy"
@@ -70,15 +72,15 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/inventory"
 	"github.com/dapenginfo/server-panel-v4/internal/k8s"
 	"github.com/dapenginfo/server-panel-v4/internal/license"
-	"github.com/dapenginfo/server-panel-v4/internal/logcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/logaudit"
-	"github.com/dapenginfo/server-panel-v4/internal/oplog"
+	"github.com/dapenginfo/server-panel-v4/internal/logcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/marketrun"
 	"github.com/dapenginfo/server-panel-v4/internal/mcp"
 	"github.com/dapenginfo/server-panel-v4/internal/mcpserver"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	"github.com/dapenginfo/server-panel-v4/internal/notification"
 	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
+	"github.com/dapenginfo/server-panel-v4/internal/oplog"
 	"github.com/dapenginfo/server-panel-v4/internal/panelbackup"
 	"github.com/dapenginfo/server-panel-v4/internal/panellog"
 	"github.com/dapenginfo/server-panel-v4/internal/panelmigrate"
@@ -86,6 +88,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/plugin"
 	"github.com/dapenginfo/server-panel-v4/internal/portmap"
 	"github.com/dapenginfo/server-panel-v4/internal/probe"
+	"github.com/dapenginfo/server-panel-v4/internal/recovery"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
 	"github.com/dapenginfo/server-panel-v4/internal/runbook"
 	runtimecontract "github.com/dapenginfo/server-panel-v4/internal/runtimecontract"
@@ -102,10 +105,9 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/software"
 	"github.com/dapenginfo/server-panel-v4/internal/sysmail"
 	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
-	"github.com/dapenginfo/server-panel-v4/internal/recovery"
-	"github.com/dapenginfo/server-panel-v4/internal/trial"
 	"github.com/dapenginfo/server-panel-v4/internal/termrec"
 	"github.com/dapenginfo/server-panel-v4/internal/transfer"
+	"github.com/dapenginfo/server-panel-v4/internal/trial"
 	"github.com/dapenginfo/server-panel-v4/internal/vmlab"
 	"golang.org/x/crypto/ssh"
 )
@@ -210,6 +212,10 @@ type Services struct {
 	LogAudit *logaudit.Service
 	// OpLogs keeps the operational logs Agents ship (log audit LA3).
 	OpLogs *oplog.Store
+	// AuditRules runs the detection rules; AuditCases keeps investigations
+	// (log audit LA4).
+	AuditRules *auditrules.Engine
+	AuditCases *auditcase.Store
 	// Recovery is the unified recycle bin: a point before every delete (LA7).
 	Recovery *recovery.Service
 	// Blueprints runs the launch recipes (design B).
@@ -1123,6 +1129,7 @@ func NewServer(services Services) *Server {
 	wireTrials(&services)
 	wireLogAudit(&services)
 	wireLogSearch(&services)
+	wireAuditDetect(&services)
 	wireRecovery(&services)
 	wireReleases(&services)
 	if services.Duty == nil {

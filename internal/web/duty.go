@@ -43,8 +43,13 @@ func newDuty(services *Services) *duty.Service {
 		return host.Name
 	}
 	alertPath := func(id string) string { return "/alerts?event=" + id }
+	if engine := services.AuditRules; engine != nil {
+		add("audit", func(ctx context.Context, now time.Time) ([]duty.Item, error) {
+			return auditFindingItems(ctx, engine, hostName, now)
+		})
+	}
 	if hub := services.AlertHub; hub != nil {
-		add("alerts", func(ctx context.Context, now time.Time) ([]duty.Item, error) {
+		add("alerts",func(ctx context.Context, now time.Time) ([]duty.Item, error) {
 			return alertItems(ctx, hub, now, alertPath)
 		})
 	}

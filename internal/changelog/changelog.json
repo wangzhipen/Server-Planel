@@ -1,5 +1,17 @@
 [
   {
+    "release": 406,
+    "date": "2026-11-18",
+    "items": [
+      {"area":"panel","zh":"审计页新增「检测与调查」：14 条内置检测规则持续检查 SSH 暴力破解、多次失败后登录成功、新来源登录、root 直接登录、面板外的账号和提权变更、日志被清空、日志断档、Agent 不上报、命令台账对不上、时钟跳变、运行错误激增、网站攻击、面板外进入容器和关键文件在面板外被改。严重的走告警渠道，需要判断和值得留意的放到总览的值班卡片；每条规则可开关、阈值可调","en":"The audit page has a new Detection & investigations view: 14 built-in rules keep checking for SSH brute force, a login after repeated failures, logins from new places, direct root logins, account and privilege changes outside the panel, cleared logs, log gaps, Agents that stop reporting, command ledger mismatches, clock jumps, error surges, website attacks, container shells outside the panel and key files changed outside the panel. Serious hits go to the alert channels, the rest to the duty card on the overview; each rule can be switched off and its thresholds tuned"},
+      {"area":"panel","zh":"完整性检查发现的关键文件、服务、计划任务变化现在进入统一时间线，并标出这段时间面板有没有动过它","en":"Changes the integrity check finds in key files, services and scheduled tasks now appear on the unified timeline, marked when the panel did not touch them"},
+      {"area":"panel","zh":"调查：把时间线上的事件、规则命中收进一个调查，写说明、定主机和时间范围；可导出证据包（面板操作、主机事件、规则命中、运行日志片段、终端录像、审计链校验，附 SHA-256 清单和面板签名），以后上传即可校验有没有被改过","en":"Investigations: gather timeline events and rule hits into one, with notes, hosts and a time range, and export an evidence package (panel operations, host events, rule hits, log excerpts, terminal recordings and audit chain checks, with a SHA-256 manifest signed by the panel) that can be uploaded later to check nothing was changed"},
+      {"area":"panel","zh":"审计周报：登录统计、失败登录来源 Top 10、提权与账号变更（标出面板外的）、规则命中和审计链状态；每周一 9 点发到安全通知渠道，也可随时下载或立即发送","en":"Weekly audit report: logins, the top 10 failed-login origins, privilege and account changes (marking those outside the panel), rule hits and audit chain status; sent to the security channels on Mondays at 09:00, and downloadable or sendable at any time"},
+      {"area":"panel","zh":"等保证据包：一键整理保留设置、重新校验的审计链、账号与角色、检测规则、最近 7 天周报和样例日志，带签名清单，供测评时出示（只是证据整理，不代表通过测评）","en":"MLPS evidence pack: one download gathers retention settings, freshly checked audit chains, accounts and roles, detection rules, the last week's report and sample logs with a signed manifest for an assessment (evidence only, not a claim of compliance)"},
+      {"area":"panel","zh":"网站攻击和暴力破解的来访 IP 可以直接在防火墙上封禁 24 小时","en":"Client IPs behind website attacks and brute force can be blocked on the host firewall for 24 hours in one step"}
+    ]
+  },
+  {
     "release": 405,
     "date": "2026-11-18",
     "items": [
