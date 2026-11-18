@@ -28,6 +28,10 @@ const (
 	RuleWebAttack       = "web_attack"
 	RuleContainerExec   = "container_exec"
 	RuleIntegrity       = "integrity_outside"
+	// RuleK8sOutside is a sensitive Kubernetes change made outside the
+	// panel: RBAC, Secret reads, exec, or a write to a Secret, Ingress or
+	// NetworkPolicy by kubectl or another tool (LA6).
+	RuleK8sOutside = "k8s_outside"
 )
 
 // Where a finding goes.
@@ -82,6 +86,7 @@ var Rules = []Rule{
 	{ID: RuleWebAttack, Route: RouteAlert, Level: LevelWarning, Tunable: []string{"threshold", "window", "factor"}, Default: Setting{Enabled: true, Threshold: 100, Window: 5, Factor: 10}},
 	{ID: RuleContainerExec, Route: RouteWatch, Level: LevelInfo, Default: Setting{Enabled: true}},
 	{ID: RuleIntegrity, Route: RouteDecide, Level: LevelWarning, Default: Setting{Enabled: true}},
+	{ID: RuleK8sOutside, Route: RouteDecide, Level: LevelWarning, Default: Setting{Enabled: true}},
 }
 
 func ruleByID(id string) (Rule, bool) {

@@ -28,6 +28,12 @@ const (
 	KindAgentStart       = "agent_start"
 	KindAgentStop        = "agent_stop"
 	KindClockJump        = "clock_jump"
+	// Kubernetes API Server audit (LA6), from a k3s server's Agent.
+	KindK8sWrite      = "k8s_write"
+	KindK8sDelete     = "k8s_delete"
+	KindK8sSecretRead = "k8s_secret_read"
+	KindK8sRBAC       = "k8s_rbac"
+	KindK8sExec       = "k8s_exec"
 	// Written by the panel, never accepted from an Agent.
 	KindLogGap      = "log_gap"
 	KindSourceReset = "log_source_reset"
@@ -41,15 +47,34 @@ var agentKinds = map[string]bool{
 	KindServiceInstalled: true, KindTaskCreated: true, KindPackageChanged: true, KindLogCleared: true,
 	KindContainerExec: true, KindContainer: true, KindVolumeRemoved: true, KindImageRemoved: true,
 	KindAgentStart: true, KindAgentStop: true, KindClockJump: true, KindAgentCommand: true,
+	KindK8sWrite: true, KindK8sDelete: true, KindK8sSecretRead: true, KindK8sRBAC: true, KindK8sExec: true,
 }
 
 // Kinds lists every kind, for filters.
 func Kinds() []string {
-	return []string{KindLoginSuccess, KindLoginFailure, KindPrivilege, KindAccountCreated, KindAccountDeleted, KindAccountChanged, KindGroupChanged, KindServiceInstalled, KindTaskCreated, KindPackageChanged, KindLogCleared, KindContainerExec, KindContainer, KindVolumeRemoved, KindImageRemoved, KindAgentStart, KindAgentStop, KindClockJump, KindLogGap, KindSourceReset, KindAgentCommand, KindLedgerCheck, KindIntegrity}
+	return []string{KindLoginSuccess, KindLoginFailure, KindPrivilege, KindAccountCreated, KindAccountDeleted, KindAccountChanged, KindGroupChanged, KindServiceInstalled, KindTaskCreated, KindPackageChanged, KindLogCleared, KindContainerExec, KindContainer, KindVolumeRemoved, KindImageRemoved, KindAgentStart, KindAgentStop, KindClockJump, KindLogGap, KindSourceReset, KindAgentCommand, KindLedgerCheck, KindIntegrity, KindK8sWrite, KindK8sDelete, KindK8sSecretRead, KindK8sRBAC, KindK8sExec}
 }
 
 // Sources an Agent may ship from.
-var agentSources = map[string]bool{"auth": true, "journald": true, "file": true, "winevent": true, "docker": true, "agent": true, "packages": true}
+var agentSources = map[string]bool{"auth": true, "journald": true, "file": true, "winevent": true, "docker": true, "agent": true, "packages": true, SourceK8sAudit: true}
+
+// SourceK8sAudit is a k3s server's API Server audit log (LA6).
+const SourceK8sAudit = "k8s-audit"
+
+// K8sKind reports whether kind is a Kubernetes API audit kind.
+func K8sKind(kind string) bool {
+	switch kind {
+	case KindK8sWrite, KindK8sDelete, KindK8sSecretRead, KindK8sRBAC, KindK8sExec:
+		return true
+	}
+	return false
+}
+
+// K8sOutside reports whether a Kubernetes audit event was made outside the
+// panel (kubectl, CI, another tool), not through its service account.
+func K8sOutside(kind string, fields map[string]string) bool {
+	return K8sKind(kind) && fields["via"] == "outside"
+}
 
 const (
 	SeverityInfo     = "info"

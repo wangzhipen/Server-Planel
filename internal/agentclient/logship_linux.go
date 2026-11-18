@@ -28,5 +28,11 @@ func logCollectors() []logship.Collector {
 	} else if _, err := exec.LookPath("docker"); err == nil {
 		collectors = append(collectors, &logship.DockerCollector{Fetch: dockerEvents})
 	}
+	// A k3s server whose API audit log is on (LA6).
+	if _, err := os.Stat(logship.K8sAuditDropIn); err == nil {
+		collectors = append(collectors, logship.K8sAuditCollector())
+	} else if _, err := os.Stat(logship.K8sAuditLogPath); err == nil {
+		collectors = append(collectors, logship.K8sAuditCollector())
+	}
 	return collectors
 }

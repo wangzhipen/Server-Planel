@@ -282,7 +282,7 @@ func (s *Store) SetSources(ctx context.Context, hostID string, wanted []Source) 
 		}
 	}
 	for _, have := range current {
-		if !keep[have.Name()] {
+		if !keep[have.Name()] && !PanelKind(have.Kind) {
 			if _, err := s.DB.ExecContext(ctx, `DELETE FROM log_ops_sources WHERE host_id = ? AND source = ?`, hostID, have.Name()); err != nil {
 				return nil, err
 			}

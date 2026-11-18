@@ -39,6 +39,7 @@ const (
 	KindAuditFailSuccess    = "audit_fail_success"
 	KindAuditOutsideAccount = "audit_outside_account"
 	KindAuditIntegrity      = "audit_integrity"
+	KindAuditK8sOutside     = "audit_k8s_outside"
 	// Handled for you (last 24 hours).
 	KindAutoFixVerified    = "auto_fix_verified"
 	KindAIChange           = "ai_change"
@@ -120,6 +121,7 @@ var kindTitles = map[string][2]string{
 	KindAuditFailSuccess:    {"{origin} 多次失败后登录成功（{host}，{actor}）", "Login after repeated failures from {origin} ({host}, {actor})"},
 	KindAuditOutsideAccount: {"面板外的账号变更：{target}（{host}）", "Account change outside the panel: {target} ({host})"},
 	KindAuditIntegrity:      {"关键文件在面板外被改：{item}（{host}）", "Key file changed outside the panel: {item} ({host})"},
+	KindAuditK8sOutside:     {"面板外的 K8s 敏感操作：{actor} {verb} {target}（{host}）", "Sensitive K8s change outside the panel: {actor} {verb} {target} ({host})"},
 	KindAuditNewOrigin:      {"{actor} 从新来源 {origin} 登录（{host}）", "{actor} logged in from a new place, {origin} ({host})"},
 	KindAuditRootLogin:      {"root 直接登录（{host}，来自 {origin}）", "Direct root login ({host}, from {origin})"},
 	KindAuditClock:          {"主机时钟跳变 {offset}（{host}）", "Host clock jumped {offset} ({host})"},

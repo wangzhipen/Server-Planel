@@ -195,6 +195,7 @@ k8s.scale
 k8s.secret.reveal
 k8s.task.addon
 k8s.task.backup
+k8s.task.cluster-audit
 k8s.task.cluster-teardown
 k8s.task.cluster-upgrade
 k8s.task.ha-enable

@@ -5,6 +5,9 @@ describe("validSource", () => {
   it("matches the panel's source check", () => {
     const win = String.fromCharCode(92);
     expect(validSource("service", "nginx.service", "linux")).toBe(true);
+    expect(validSource("pod", "kube-system", "linux")).toBe(true);
+    expect(validSource("pod", "Bad_NS", "linux")).toBe(false);
+    expect(validSource("pod", "default", "windows")).toBe(false);
     expect(validSource("service", "nginx; rm -rf /", "linux")).toBe(false);
     expect(validSource("service", "w3svc", "windows")).toBe(false);
     expect(validSource("file", "/var/log/app/app.log", "linux")).toBe(true);

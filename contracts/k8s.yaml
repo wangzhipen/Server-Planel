@@ -265,6 +265,17 @@ routes:
     request: V8K8sTuningInput
     response: V8K8sTaskResult
     permission: admin
+  - name: k8s.apiaudit.info
+    method: GET
+    path: /api/v8/k8s/clusters/{clusterId}/api-audit
+    response: V8K8sInfoResult
+    permission: admin
+  - name: k8s.apiaudit.apply
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/api-audit
+    request: V8K8sAPIAuditInput
+    response: V8K8sTaskResult
+    permission: admin
   - name: k8s.teardown
     method: POST
     path: /api/v8/k8s/clusters/{clusterId}/teardown
@@ -787,6 +798,9 @@ schema:
     fields:
       profile: string
       targets: object[]
+  V8K8sAPIAuditInput:
+    fields:
+      enable: boolean
   V8K8sTeardownInput:
     fields:
       confirm: string

@@ -23,6 +23,7 @@ import { isSystemLockError, SystemNamespaceLock, unlockNamespace } from "./k8s-u
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
+import "@/i18n/pages/k8s-history";
 
 const field = "h-9 w-full rounded-md border bg-background px-2.5 text-sm outline-none focus:ring-2 focus:ring-ring";
 
@@ -326,6 +327,7 @@ function HistoryDialog({ cluster, resource, object, onClose }: { cluster: K8sClu
   }, [cluster.id, resource.name, meta(object).name]);
   const [target, setTarget] = useState<number | null>(null);
   const [opened, setOpened] = useState("");
+  const { t } = useI18n();
   if (target !== null) return <QuickReview cluster={cluster} resource={resource} object={object} payload={{ action: "rollback", revision: target }} title={localize("回滚到版本 {n}", "Roll back to revision {n}", { n: target })} onClose={onClose} />;
   return (
     <Dialog open onOpenChange={(value) => !value && onClose()}>
@@ -351,14 +353,15 @@ function HistoryDialog({ cluster, resource, object, onClose }: { cluster: K8sClu
           </ul>
           {Boolean(history.data?.changes.length) && (
             <section className="mt-4 space-y-2">
-              <p className="text-sm font-medium">{localize("面板变更记录", "Changes made in the panel")}</p>
+              <p className="text-sm font-medium">{t("k8sHistory.changesTitle")}</p>
+              {history.data!.changes.some((change) => change.action === "outside") && <p className="text-xs text-muted-foreground">{t("k8sHistory.outsideHint")}</p>}
               <ul className="divide-y rounded-lg border">
                 {history.data!.changes.map((change) => (
                   <li key={change.id} className="px-3 py-2 text-sm">
                     <PlainButton type="button" className="flex w-full items-center justify-between gap-3 text-left" onClick={() => setOpened(opened === change.id ? "" : change.id)} disabled={!change.diff}>
                       <span className="min-w-0">
                         <span className="font-medium">{change.user}</span>
-                        <span className="text-muted-foreground"> · {change.verb === "create" ? localize("创建", "created") : localize("修改", "changed")} · {change.action.replace(/^k8s\./, "")}</span>
+                        <span className="text-muted-foreground"> · {t(change.verb === "create" ? "k8sHistory.verb_create" : change.verb === "delete" || change.verb === "deletecollection" ? "k8sHistory.verb_delete" : "k8sHistory.verb_update")} · {change.action === "outside" ? <Badge variant="warning">{t("k8sHistory.outside")}</Badge> : change.action.replace(/^k8s\./, "")}</span>
                         {change.summary && <span className="block truncate font-mono text-xs text-muted-foreground">{change.summary}</span>}
                       </span>
                       <span className="shrink-0 text-xs text-muted-foreground">{age(change.at)}</span>

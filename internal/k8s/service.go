@@ -59,6 +59,12 @@ type Service struct {
 	Audit    audit.Recorder
 	// Notify delivers K8s alerts to the panel's notification channels.
 	Notify Notifier
+	// OutsideChanges, when set, lists changes to one object ("ns/resource/
+	// name") made outside the panel, from the servers' API audit log.
+	OutsideChanges func(ctx context.Context, hostIDs []string, target string, since time.Time) []Change
+	// EventLog, when set, stores a cluster's Warning events in the
+	// operational logs under the cluster's first server host (LA6).
+	EventLog func(ctx context.Context, hostID, clusterID string, lines []EventLine)
 	// Alerts, when set, receives the rule alerts instead of Notify (the
 	// panel's alert hub).
 	Alerts AlertSink

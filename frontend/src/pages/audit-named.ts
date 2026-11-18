@@ -87,6 +87,8 @@ export const namedActions: Record<string, Pair> = {
   "k8s.task.restore": ["集群恢复任务", "Cluster restore task"],
   "k8s.task.cluster-teardown": ["拆除集群", "Tear down cluster"],
   "k8s.task.cluster-upgrade": ["升级集群", "Upgrade cluster"],
+  "k8s.task.cluster-audit": ["设置集群 API 审计日志", "Set cluster API audit log"],
+  "k8s.task.node-tuning": ["调优集群节点", "Tune cluster nodes"],
   "k8s.task.ha-enable": ["开启集群高可用", "Enable cluster HA"],
   // MCP
   "mcp.approval.approve": ["批准 MCP 调用", "Approve MCP call"],

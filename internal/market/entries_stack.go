@@ -1,5 +1,7 @@
 package market
 
+import "github.com/dapenginfo/server-panel-v4/internal/logship"
+
 // Stacks install several market apps in order and then wire them together
 // (an Nginx site in front of PHP-FPM, Tomcat or a demo app). Components
 // already installed through the market are reused, never reinstalled.
@@ -336,6 +338,9 @@ if systemctl is-active -q firewalld 2>/dev/null; then
   firewall-cmd -q --permanent --add-port=6443/tcp --add-port=10250/tcp --add-port=8472/udp
   firewall-cmd -q --reload
 fi
+# Kubernetes API audit log (log audit LA6): writes, Secret and RBAC reads
+# and exec, read by the node Agent.
+` + logship.K8sAuditEnableScript() + `
 stage installing
 info "installing K3s channel $V (this takes a few minutes)"
 # The China mirrors when they answer, the project's own sources (GitHub,

@@ -1,5 +1,15 @@
 [
   {
+    "release": 408,
+    "date": "2026-11-18",
+    "items": [
+      {"area":"panel","zh":"面板安装的 K3s 集群和新加入的服务器默认开启 API 审计日志：只记元数据（写操作、Secret 和权限读取、进入 Pod），不记 Secret 内容，各服务器的 Agent 读取后进入主机审计；已有集群可在集群设置里逐台开启或关闭，起不来自动恢复，导入的集群给出配置提示","en":"K3s clusters the panel installs, and servers it adds, now write the Kubernetes API audit log by default: metadata only (writes, Secret and RBAC reads, exec into Pods), never Secret values, shipped by each server's Agent into the host audit; existing clusters can turn it on or off in the cluster settings one server at a time with automatic rollback, and imported clusters get setup hints"},
+      {"area":"panel","zh":"K8s 对象的版本历史同时列出面板外（kubectl、CI 等）的修改；面板外改权限、读 Secret、进入 Pod，或改 Secret、Ingress、网络策略会触发新检测规则「面板外的 K8s 敏感操作」并进入值班卡片","en":"A K8s object's history now also lists changes made outside the panel (kubectl, CI and others); changing RBAC, reading Secrets, exec into Pods, or changing Secrets, Ingresses or network policies outside the panel triggers the new detection rule \"Sensitive K8s change outside the panel\" on the duty card"},
+      {"area":"panel","zh":"K8s 集群的 Warning 事件写进运行日志，可在日志搜索里按时间查询","en":"K8s cluster Warning events are written to the operational logs and can be searched by time"},
+      {"area":"agent","zh":"日志采集新增「K8s Pod 日志」：节点 Agent 读取 /var/log/pods 下指定命名空间所有 Pod 的日志；Pod 日志窗口的「历史日志」打开日志搜索，可选时间范围，Pod 删除后仍可查","en":"Log collection has a new K8s Pod logs source: the node Agent reads every Pod of a namespace from /var/log/pods; Stored logs in the Pod log window opens log search with any time range, also after the Pod is deleted"}
+    ]
+  },
+  {
     "release": 407,
     "date": "2026-11-18",
     "items": [

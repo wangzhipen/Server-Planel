@@ -304,6 +304,7 @@ func HAJoinServerScript(vip, join, token, version string) string {
 		firewalldK3s,
 		firewalldEtcd,
 		haConfig(vip, join, false),
+		AuditEnableScript(),
 		`curl -sfL -m 120 -o "$W/i.sh" https://rancher-mirror.rancher.cn/k3s/k3s-install.sh || curl -sfL -m 120 -o "$W/i.sh" https://get.k3s.io || { echo "@@ERROR download"; exit 4; }`,
 		`export INSTALL_K3S_SKIP_SELINUX_RPM=true INSTALL_K3S_SELINUX_WARN=true`,
 		k3sSources,

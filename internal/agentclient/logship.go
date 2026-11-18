@@ -66,6 +66,9 @@ func StartLogShipping(ctx context.Context, config Config, configPath, version st
 	shipper := &logship.Shipper{
 		Dir:        logShipDir(configPath),
 		Collectors: logCollectors(),
+		// Rebuilt every cycle: a host that becomes a k3s server (or gets
+		// Docker) later starts shipping that source without a restart.
+		Configure: logCollectors,
 		Send: func(ctx context.Context, sources []protocol.LogSourceState, events []protocol.LogEvent) (map[string]int64, error) {
 			client, err := NewHTTPClient(config)
 			if err != nil {

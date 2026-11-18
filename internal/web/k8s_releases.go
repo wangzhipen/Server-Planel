@@ -2,10 +2,13 @@ package web
 
 import (
 	"context"
+	"log"
 	"strings"
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/k8s"
+	"github.com/dapenginfo/server-panel-v4/internal/logaudit"
+	"github.com/dapenginfo/server-panel-v4/internal/oplog"
 	"github.com/dapenginfo/server-panel-v4/internal/probe"
 )
 
@@ -21,6 +24,24 @@ func wireReleases(services *Services) {
 			if feed := services.Duty; feed != nil {
 				feed.Invalidate()
 			}
+		}
+	}
+	if cluster.EventLog == nil && services.OpLogs != nil {
+		store := services.OpLogs
+		cluster.EventLog = func(ctx context.Context, hostID, clusterID string, events []k8s.EventLine) {
+			lines := make([]oplog.PanelLine, 0, len(events))
+			for _, event := range events {
+				lines = append(lines, oplog.PanelLine{At: event.At, Level: event.Level, Message: event.Message})
+			}
+			if _, err := store.AppendPanel(ctx, hostID, oplog.KindK8sEvents, clusterID, lines); err != nil {
+				log.Printf("k8s events to operational logs: %v", err)
+			}
+		}
+	}
+	if cluster.OutsideChanges == nil && services.LogAudit != nil {
+		audits := services.LogAudit
+		cluster.OutsideChanges = func(ctx context.Context, hostIDs []string, target string, since time.Time) []k8s.Change {
+			return outsideK8sChanges(ctx, audits, hostIDs, target, since)
 		}
 	}
 	if cluster.ReleaseProbe == nil && services.Probe != nil {
@@ -74,4 +95,28 @@ func releaseProbe(ctx context.Context, probes *probe.Service, hosts []string, si
 		}
 	}
 	return value, seen
+}
+
+// outsideK8sChanges reads the API audit events of one object made outside
+// the panel (kubectl, CI, another tool) from the cluster's server hosts.
+func outsideK8sChanges(ctx context.Context, audits *logaudit.Service, hostIDs []string, target string, since time.Time) []k8s.Change {
+	if audits == nil || audits.Store == nil || len(hostIDs) == 0 {
+		return nil
+	}
+	events, _, err := audits.Store.List(ctx, logaudit.Filter{HostIDs: hostIDs, Kinds: []string{logaudit.KindK8sWrite, logaudit.KindK8sDelete, logaudit.KindK8sRBAC}, Outcome: "success", Query: target, From: since, Limit: 50})
+	if err != nil {
+		return nil
+	}
+	out := []k8s.Change{}
+	for _, event := range events {
+		// The search matches substrings: keep this object only.
+		if event.Target != target || !logaudit.K8sOutside(event.Kind, event.Fields) {
+			continue
+		}
+		verb := event.Fields["verb"]
+		// The client that made it (kubectl/v1.34…, a CI tool, …).
+		summary := event.Fields["userAgent"]
+		out = append(out, k8s.Change{ID: event.ID, User: event.Actor, Verb: verb, Summary: summary, At: event.At})
+	}
+	return out
 }

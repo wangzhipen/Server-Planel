@@ -26,6 +26,7 @@ import { K8sBackups } from "./k8s-backups";
 import { HelmApps } from "./k8s-helm";
 import { K8sMonitoring } from "./k8s-monitoring";
 import { ClusterHA, ClusterTeardown, ClusterTuning } from "./k8s-ha";
+import { ClusterApiAudit } from "./k8s-api-audit";
 import { ClusterNodes } from "./k8s-nodes";
 import { ClusterUpgrade } from "./k8s-upgrade";
 import { K8sOverview } from "./k8s-overview";
@@ -368,6 +369,7 @@ function ClusterSettingsDialog({ cluster, onClose, onChanged }: { cluster: K8sCl
           {renewable && <ClusterHA cluster={cluster} />}
           {renewable && <ClusterUpgrade cluster={cluster} />}
           {renewable && <ClusterTuning cluster={cluster} />}
+          <ClusterApiAudit cluster={cluster} />
           {renewable && <ClusterTeardown cluster={cluster} />}
           <section className="space-y-2 rounded-md border border-destructive/30 p-3">
             <p className="font-medium text-destructive">{localize("移除集群", "Remove cluster")}</p>

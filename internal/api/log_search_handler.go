@@ -303,6 +303,9 @@ func (h *LogSearchHandler) UpdateSources(c *gin.Context) {
 	names := []string{}
 	for _, item := range input.Sources {
 		source := protocol.OpsLogSource{Kind: strings.TrimSpace(item.Kind), Target: strings.TrimSpace(item.Target)}
+		if oplog.PanelKind(source.Kind) {
+			continue // the panel's own sources stay as they are
+		}
 		if !logship.ValidOpsSource(source, platform) {
 			c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "not a source this host can collect: " + source.Source(), "source": source.Source()})
 			return

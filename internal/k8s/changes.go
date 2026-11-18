@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -139,5 +140,23 @@ func (s *Service) Changes(ctx context.Context, user hosts.User, clusterID string
 	if err := client.Do(ctx, Request{Path: resource.Path(namespace, target.Name), As: s.Identity(ctx, user)}, nil); err != nil {
 		return nil, translate(err)
 	}
-	return s.Store.changes(ctx, cluster.ID, resource.Kind, namespace, target.Name)
+	list, err := s.Store.changes(ctx, cluster.ID, resource.Kind, namespace, target.Name)
+	if err != nil || s.OutsideChanges == nil || cluster.Mode != "agent" || cluster.HostID == "" {
+		return list, err
+	}
+	// Changes made with kubectl or another tool, from the servers' API
+	// audit log (KC3 with LA6).
+	path := resource.Name + "/" + target.Name
+	if namespace != "" {
+		path = namespace + "/" + path
+	}
+	for _, change := range s.OutsideChanges(ctx, serverHosts(cluster), path, time.Now().Add(-changeKeep)) {
+		change.ClusterID, change.Kind, change.Namespace, change.Name, change.Action = cluster.ID, resource.Kind, namespace, target.Name, "outside"
+		list = append(list, change)
+	}
+	sort.SliceStable(list, func(i, j int) bool { return list[i].At.After(list[j].At) })
+	if len(list) > changeListMax {
+		list = list[:changeListMax]
+	}
+	return list, nil
 }

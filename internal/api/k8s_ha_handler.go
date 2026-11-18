@@ -23,6 +23,8 @@ func RegisterK8sHARoutes(group *gin.RouterGroup, handler *K8sHandler) {
 	group.GET(generated.GinPath("k8s.tuning.info"), handler.TuningInfo)
 	group.POST(generated.GinPath("k8s.tuning.apply"), handler.TuningApply)
 	group.POST(generated.GinPath("k8s.teardown"), handler.Teardown)
+	group.GET(generated.GinPath("k8s.apiaudit.info"), handler.APIAuditInfo)
+	group.POST(generated.GinPath("k8s.apiaudit.apply"), handler.APIAuditApply)
 }
 
 func nodeHosts(items []map[string]any) []k8s.UpgradeAgent {
@@ -124,5 +126,26 @@ func (h *K8sHandler) Teardown(c *gin.Context) {
 	var input generated.V8K8sTeardownInput
 	h.startK8sTask(c, &input, func(ctx context.Context, user hosts.User, id string) (k8s.Task, error) {
 		return h.service.StartTeardown(ctx, user, id, k8s.TeardownParams{Confirm: input.Confirm, Agents: nodeHosts(input.Agents)})
+	})
+}
+
+// APIAuditInfo reads whether each server writes the API audit log (LA6).
+func (h *K8sHandler) APIAuditInfo(c *gin.Context) {
+	actor, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	info, err := h.service.AuditInfo(c.Request.Context(), actor, c.Param("clusterId"))
+	if err != nil {
+		writeK8sError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "info": info})
+}
+
+func (h *K8sHandler) APIAuditApply(c *gin.Context) {
+	var input generated.V8K8sAPIAuditInput
+	h.startK8sTask(c, &input, func(ctx context.Context, user hosts.User, id string) (k8s.Task, error) {
+		return h.service.StartAudit(ctx, user, id, input.Enable)
 	})
 }

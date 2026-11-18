@@ -53,6 +53,11 @@ func (s *Store) ingest(ctx context.Context, hostID string, states []protocol.Log
 	known := map[string]*Source{}
 	collect := make([]protocol.OpsLogSource, 0, len(list))
 	for index := range list {
+		if PanelKind(list[index].Kind) {
+			// Written by the panel: an Agent can neither collect nor
+			// ship into it.
+			continue
+		}
 		known[list[index].Name()] = &list[index]
 		collect = append(collect, protocol.OpsLogSource{Kind: list[index].Kind, Target: list[index].Target})
 	}

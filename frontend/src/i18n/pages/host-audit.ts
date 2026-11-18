@@ -41,6 +41,7 @@ const zh = {
   source_docker: "Docker 事件",
   source_agent: "Agent 自身",
   source_panel: "面板核对",
+  "source_k8s-audit": "Kubernetes API 审计",
   kind_login_success: "登录",
   kind_login_failure: "登录失败",
   kind_privilege: "提权",
@@ -64,6 +65,11 @@ const zh = {
   kind_agent_command: "Agent 执行命令",
   kind_ledger_check: "命令台账核对",
   kind_integrity_change: "关键文件变化",
+  kind_k8s_write: "K8s 资源变更",
+  kind_k8s_delete: "K8s 资源删除",
+  kind_k8s_secret_read: "读取 K8s Secret",
+  kind_k8s_rbac: "K8s 权限变更",
+  kind_k8s_exec: "进入 Pod",
 };
 
 const en: typeof zh = {
@@ -106,6 +112,7 @@ const en: typeof zh = {
   source_docker: "Docker events",
   source_agent: "The Agent itself",
   source_panel: "The panel's own check",
+  "source_k8s-audit": "Kubernetes API audit",
   kind_login_success: "Login",
   kind_login_failure: "Failed login",
   kind_privilege: "Privilege use",
@@ -129,6 +136,11 @@ const en: typeof zh = {
   kind_agent_command: "Agent ran a command",
   kind_ledger_check: "Command ledger check",
   kind_integrity_change: "Key file changed",
+  kind_k8s_write: "K8s resource changed",
+  kind_k8s_delete: "K8s resource deleted",
+  kind_k8s_secret_read: "K8s Secret read",
+  kind_k8s_rbac: "K8s RBAC changed",
+  kind_k8s_exec: "Exec into a Pod",
 };
 
 definePageMessages("hostAudit", zh, en);

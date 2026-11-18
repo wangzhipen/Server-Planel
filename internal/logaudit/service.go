@@ -79,6 +79,9 @@ func (s *Service) Retention() int {
 // severityFor is the panel's severity for an event; an Agent's own value is
 // not trusted.
 func severityFor(kind, outcome string, fields map[string]string) string {
+	if K8sKind(kind) {
+		return k8sSeverity(kind, outcome, fields)
+	}
 	switch kind {
 	case KindLogCleared:
 		return SeverityCritical
@@ -96,6 +99,34 @@ func severityFor(kind, outcome string, fields map[string]string) string {
 	}
 	if outcome == "failure" {
 		return SeverityWarning
+	}
+	return SeverityInfo
+}
+
+// k8sSeverity: changes made outside the panel rank one step higher than the
+// same change through it; RBAC, Secret reads and exec are the sensitive ones.
+func k8sSeverity(kind, outcome string, fields map[string]string) string {
+	outside := fields["via"] == "outside"
+	if outcome == "failure" {
+		if kind == KindK8sSecretRead || kind == KindK8sRBAC || kind == KindK8sExec {
+			return SeverityWarning
+		}
+		return SeverityNotice
+	}
+	switch kind {
+	case KindK8sRBAC, KindK8sSecretRead, KindK8sExec:
+		if outside {
+			return SeverityWarning
+		}
+		return SeverityNotice
+	case KindK8sDelete:
+		if outside {
+			return SeverityWarning
+		}
+		return SeverityNotice
+	}
+	if outside {
+		return SeverityNotice
 	}
 	return SeverityInfo
 }

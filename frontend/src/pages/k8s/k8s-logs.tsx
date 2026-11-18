@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Download, Pause, Play, Trash2 } from "lucide-react";
+import { Download, History, Pause, Play, Trash2 } from "lucide-react";
 
+import { appPath } from "@/app/routes";
 import { Button } from "@/components/ui/button";
-import { localize } from "@/i18n";
+import { localize, useI18n } from "@/i18n";
+import "@/i18n/pages/k8s-history";
+import { openAppPath } from "@/lib/app-navigate";
 import { cn } from "@/lib/utils";
 import type { K8sCluster } from "./k8s-format";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -20,6 +23,7 @@ export function logsURL(clusterId: string, params: Record<string, string>) {
 export function K8sLogs({ cluster, namespace, pod, containers, initialContainer, initialPrevious = false }: {
   cluster: K8sCluster; namespace: string; pod: string; containers: string[]; initialContainer?: string; initialPrevious?: boolean;
 }) {
+  const { t } = useI18n();
   const [container, setContainer] = useState(initialContainer || containers[0] || "");
   const [previous, setPrevious] = useState(initialPrevious);
   const [follow, setFollow] = useState(!initialPrevious);
@@ -89,6 +93,7 @@ export function K8sLogs({ cluster, namespace, pod, containers, initialContainer,
         <Button size="sm" variant="ghost" onClick={() => setPaused(!paused)} aria-label={paused ? localize("继续", "Resume") : localize("暂停", "Pause")}>{paused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}</Button>
         <Button size="sm" variant="ghost" onClick={() => { buffer.current = []; setLines([]); }} aria-label={localize("清屏", "Clear")}><Trash2 className="h-4 w-4" /></Button>
         <a href={download} className="inline-flex h-8 items-center gap-1 rounded-md px-2 hover:bg-muted" download><Download className="h-4 w-4" />{localize("下载", "Download")}</a>
+        <Button size="sm" variant="ghost" title={t("k8sHistory.podLogsHint")} onClick={() => openAppPath(appPath(storedLogsPath(namespace, pod, container)))}><History className="h-4 w-4" />{t("k8sHistory.podLogs")}</Button>
       </div>
       <div ref={box} onScroll={(event) => { const el = event.currentTarget; pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}
         className="h-[55vh] overflow-auto rounded-lg bg-code p-3 font-mono text-micro leading-5 text-code-foreground">
@@ -105,6 +110,13 @@ export function K8sLogs({ cluster, namespace, pod, containers, initialContainer,
       </p>
     </div>
   );
+}
+
+/** storedLogsPath opens the operational log search on a Pod's lines the node
+ * Agents kept (log audit LA6): any time range, also after the Pod is gone. */
+export function storedLogsPath(namespace: string, pod: string, container: string) {
+  const params = new URLSearchParams({ view: "logs", source: `pod:${namespace}`, q: container ? `${pod}/${container}:` : `${pod}/` });
+  return `/audit?${params.toString()}`;
 }
 
 export type MergedLine = { pod: string; at: number; time: string; text: string };

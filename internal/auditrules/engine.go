@@ -211,6 +211,11 @@ func (e *Engine) OnHostEvents(ctx context.Context, hostID string, events []logau
 				params := map[string]string{"item": event.Target, "change": event.Fields["change"], "category": event.Fields["category"]}
 				e.hitLocked(ctx, rule, hostID, event.Target, event.At, params, event.ID)
 			}
+		case logaudit.KindK8sWrite, logaudit.KindK8sDelete, logaudit.KindK8sSecretRead, logaudit.KindK8sRBAC, logaudit.KindK8sExec:
+			if rule, _, ok := on(RuleK8sOutside); ok && k8sSensitive(event) {
+				params := map[string]string{"actor": event.Actor, "target": event.Target, "verb": event.Fields["verb"], "resource": event.Fields["resource"], "kind": event.Kind}
+				e.hitLocked(ctx, rule, hostID, event.Kind+"|"+event.Target, event.At, params, event.ID)
+			}
 		default:
 			if accountKinds[event.Kind] {
 				if rule, _, ok := on(RuleOutsideAccount); ok && outside(event) {
@@ -388,4 +393,22 @@ func (e *Engine) Run(ctx context.Context) {
 		case <-ticker.C:
 		}
 	}
+}
+
+// k8sSensitiveResources are the objects whose change outside the panel
+// needs a look even when it succeeded.
+var k8sSensitiveResources = map[string]bool{"secrets": true, "ingresses": true, "networkpolicies": true, "serviceaccounts": true, "mutatingwebhookconfigurations": true, "validatingwebhookconfigurations": true}
+
+// k8sSensitive: a successful API request made outside the panel that
+// touched RBAC, read a Secret, opened exec/attach, or changed a sensitive
+// object.
+func k8sSensitive(event logaudit.Event) bool {
+	if !logaudit.K8sOutside(event.Kind, event.Fields) || event.Outcome == "failure" {
+		return false
+	}
+	switch event.Kind {
+	case logaudit.KindK8sRBAC, logaudit.KindK8sSecretRead, logaudit.KindK8sExec:
+		return true
+	}
+	return k8sSensitiveResources[event.Fields["resource"]]
 }

@@ -41,7 +41,8 @@ const ranges = { "1h": 3600e3, "24h": 86400e3, "7d": 7 * 86400e3, "14d": 14 * 86
 type RangeKey = keyof typeof ranges;
 const followEvery = 3000;
 const followKeep = 1000;
-const kinds = ["service", "file", "docker", "access"] as const;
+const kinds = ["service", "file", "docker", "access", "pod"] as const;
+const panelKinds = new Set(["k8s-events"]);
 const linuxLogRoots = ["/var/log/", "/www/", "/srv/", "/opt/", "/home/", "/data/"];
 
 /** validSource mirrors the panel's check (logship.ValidOpsSource) so a bad
@@ -50,6 +51,7 @@ export function validSource(kind: string, target: string, platform: string) {
   if (!target || target.length > 512) return false;
   if (kind === "service") return platform !== "windows" && /^[A-Za-z0-9@._:\-]{1,120}$/.test(target);
   if (kind === "docker") return /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(target);
+  if (kind === "pod") return platform !== "windows" && /^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/.test(target);
   if (!/\.(log|out|err|txt)$/i.test(target)) return false;
   if (platform === "windows") return /^[A-Za-z]:\\[^<>:"|?*]+$/.test(target) && !target.includes("\\..") && !target.includes("..\\");
   const parts = target.split("/");
@@ -70,10 +72,13 @@ function clock(value: string) {
 
 export function LogSearch({ hostNames, isAdmin }: { hostNames: Map<string, string>; isAdmin: boolean }) {
   const { t } = useI18n();
-  const [text, setText] = useState("");
-  const [q, setQ] = useState("");
+  // A link such as /audit?view=logs&source=pod:default&q=web-1/ (the K8s
+  // logs' stored lines) opens with that search.
+  const [linked] = useState(() => new URLSearchParams(window.location.search));
+  const [text, setText] = useState(() => linked.get("q") || "");
+  const [q, setQ] = useState(() => (linked.get("q") || "").trim());
   const [hostId, setHostId] = useState("");
-  const [source, setSource] = useState("");
+  const [source, setSource] = useState(() => linked.get("source") || "");
   const [level, setLevel] = useState("");
   const [range, setRange] = useRemembered<RangeKey>("logSearch.range", "24h");
   const [mode, setMode] = useState<"lines" | "clusters">("lines");
@@ -376,9 +381,11 @@ function CollectionDialog({ hostNames, initialHost, onClose }: { hostNames: Map<
     setCap(String(Math.round(settings.data.settings.capBytes / 2 ** 30)));
   }, [settings.data]);
   const platform = sources.data?.platform || "linux";
-  const list = draft ?? (sources.data?.sources || []).map((item) => ({ kind: item.kind, target: item.target }));
+  // The panel's own sources (K8s Warning events) are not collected by the
+  // Agent and can't be removed here.
+  const list = draft ?? (sources.data?.sources || []).filter((item) => !panelKinds.has(item.kind)).map((item) => ({ kind: item.kind, target: item.target }));
   const stored = new Map((sources.data?.sources || []).map((item) => [`${item.kind}:${item.target}`, item]));
-  const allowedKinds = kinds.filter((item) => platform !== "windows" || item !== "service");
+  const allowedKinds = kinds.filter((item) => platform !== "windows" || (item !== "service" && item !== "pod"));
   useEffect(() => {
     if (!allowedKinds.includes(kind as (typeof kinds)[number])) setKind(allowedKinds[0]);
   }, [platform]); // eslint-disable-line react-hooks/exhaustive-deps

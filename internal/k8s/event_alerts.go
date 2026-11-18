@@ -101,6 +101,9 @@ func (s *Service) evaluateWarningEvents(ctx context.Context, cluster Cluster) {
 		log.Printf("k8s: warning events of %s: %v", cluster.Name, err)
 		return
 	}
+	if s.EventLog != nil && cluster.HostID != "" {
+		s.EventLog(ctx, cluster.HostID, cluster.ID, warningLines(list.Items, s.now()))
+	}
 	zh, en := panelAlertText[alertWarningEvents][0], panelAlertText[alertWarningEvents][1]
 	existing, err := s.Store.alerts(ctx, cluster.ID, false)
 	if err != nil {
@@ -133,4 +136,36 @@ func (s *Service) evaluateWarningEvents(ctx context.Context, cluster Cluster) {
 			s.transition(ctx, cluster, alertWarningEvents, zh, en, subject, "warning", 0, false, 0)
 		}
 	}
+}
+
+// EventLine is one Warning event as an operational log line.
+type EventLine struct {
+	At      time.Time
+	Level   string
+	Message string
+}
+
+// warningLines turns the Warning events of the last hour into log lines:
+// "Reason Kind namespace/name: message (×count)". The log keeps only lines
+// newer than its last one, so the same events handed over again are not
+// stored twice.
+func warningLines(events []map[string]any, now time.Time) []EventLine {
+	out := []EventLine{}
+	for _, event := range events {
+		at := lastSeen(event)
+		if at.IsZero() || now.Sub(at) > time.Hour {
+			continue
+		}
+		object := str(event, "involvedObject", "kind") + " "
+		if namespace := str(event, "involvedObject", "namespace"); namespace != "" {
+			object += namespace + "/"
+		}
+		object += str(event, "involvedObject", "name")
+		message := str(event, "reason") + " " + object + ": " + str(event, "message")
+		if count := num(event["count"]); count > 1 {
+			message += fmt.Sprintf(" (×%d)", int(count))
+		}
+		out = append(out, EventLine{At: at, Level: "warning", Message: message})
+	}
+	return out
 }

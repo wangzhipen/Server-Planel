@@ -56,6 +56,8 @@ func ValidOpsSource(source protocol.OpsLogSource, platform string) bool {
 		return platform != "windows" && unitName.MatchString(target)
 	case OpsDocker:
 		return containerName.MatchString(target)
+	case OpsPod:
+		return platform != "windows" && namespaceName.MatchString(target)
 	case OpsFile, OpsAccess:
 		if !logFileName.MatchString(target) {
 			return false
@@ -292,6 +294,8 @@ func OpsCollectors(sources []protocol.OpsLogSource, platform string, run RunFunc
 			if fetch != nil {
 				out = append(out, &ContainerCollector{Container: source.Target, Fetch: fetch})
 			}
+		case OpsPod:
+			out = append(out, &PodCollector{Namespace: source.Target})
 		case OpsFile, OpsAccess:
 			out = append(out, &FileCollector{Name: source.Source(), Paths: []string{source.Target}, Parse: OpsLine(source.Kind == OpsAccess), MaxRead: 2 << 20, StartBack: 256 << 10})
 		}

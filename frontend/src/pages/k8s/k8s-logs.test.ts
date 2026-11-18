@@ -1,5 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { mergePodLogs, splitTimestamp } from "./k8s-logs";
+import { mergePodLogs, splitTimestamp, storedLogsPath } from "./k8s-logs";
+import { auditState } from "./k8s-api-audit";
+
+describe("stored pod logs", () => {
+  it("opens log search on the pod's source and lines", () => {
+    const url = new URL(storedLogsPath("prod", "web-1", "app"), "http://x");
+    expect(url.pathname).toBe("/audit");
+    expect(url.searchParams.get("view")).toBe("logs");
+    expect(url.searchParams.get("source")).toBe("pod:prod");
+    expect(url.searchParams.get("q")).toBe("web-1/app:");
+    expect(new URL(storedLogsPath("prod", "web-1", ""), "http://x").searchParams.get("q")).toBe("web-1/");
+  });
+
+  it("sums the servers' API audit state", () => {
+    const server = (enabled: boolean) => ({ hostId: String(enabled), name: "", enabled, logBytes: 0 });
+    expect(auditState({ supported: true, enabled: false, servers: [server(false)] })).toBe("off");
+    expect(auditState({ supported: true, enabled: false, servers: [server(true), server(false)] })).toBe("partly");
+    expect(auditState({ supported: true, enabled: true, servers: [server(true)] })).toBe("on");
+  });
+});
 
 describe("merged pod logs", () => {
   it("splits the timestamp kubectl adds", () => {
