@@ -363,7 +363,7 @@ function TraceDialog({ traceId, hostNames, userNames, onClose }: Names & { trace
   );
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto">
+      <DialogContent className="max-w-2xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{t("auditTimeline.traceTitle")}</DialogTitle>
           <DialogDescription>{t("auditTimeline.traceIntro")}</DialogDescription>
