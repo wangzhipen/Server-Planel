@@ -356,6 +356,7 @@ export const zhCN = {
     currentSession: "当前会话",
     role: "角色",
     roleUnavailable: "由服务端会话决定",
+    roleAuditor: "审计员",
     sessionUnavailable: "当前用户信息暂不可用",
     personalSettings: "个人设置",
     guide: "使用向导",

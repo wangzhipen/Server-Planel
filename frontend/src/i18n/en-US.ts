@@ -391,6 +391,7 @@ export const enUS: TranslationTree = {
     currentSession: "Current session",
     role: "Role",
     roleUnavailable: "Enforced by the server session",
+    roleAuditor: "Auditor",
     sessionUnavailable: "Current user information is unavailable",
     personalSettings: "Personal settings",
     guide: "Getting started",

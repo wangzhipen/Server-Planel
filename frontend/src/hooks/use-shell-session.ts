@@ -6,7 +6,6 @@ import { setPanelPalette } from "@/lib/preferences";
 import { useAppStore } from "@/stores/app-store";
 import { useDefaultHost } from "@/lib/use-default-host";
 import { auditorPath } from "@/lib/auditor";
-import "@/i18n/pages/user-invites";
 import { appRelativePath } from "@/app/routes";
 
 function requireSuccess<T extends { success?: boolean }>(response: T, message: string) {
@@ -89,6 +88,6 @@ export function useShellSession(title: string, onNavigate: (path: string) => voi
   const currentUser = session.data?.user || {};
   const username = String(currentUser.username || currentUser.name || t("header.currentSession"));
   const rawRole = String(currentUser.role || "");
-  const role = rawRole === "admin" ? tx("管理员", "Administrator") : rawRole === "member" ? tx("运维人员", "Operator") : rawRole === "user" ? tx("普通用户", "User") : rawRole === "readonly" ? tx("只读用户", "Read-only") : rawRole === "auditor" ? t("userInvites.roleAuditor") : rawRole || t("header.roleUnavailable");
+  const role = rawRole === "admin" ? tx("管理员", "Administrator") : rawRole === "member" ? tx("运维人员", "Operator") : rawRole === "user" ? tx("普通用户", "User") : rawRole === "readonly" ? tx("只读用户", "Read-only") : rawRole === "auditor" ? t("header.roleAuditor") : rawRole || t("header.roleUnavailable");
   return { hosts, session, username, role };
 }
