@@ -248,7 +248,7 @@ function FindingDrawer({ finding, hostNames, isAdmin, onClose }: { finding: Find
         </div>
         <dl className="mt-5 divide-y divide-border/60 rounded-xl border border-border/70 text-sm">
           {[
-            [t("auditDetect.route_" + finding.route), <span key="level" className="flex items-center gap-2"><span className={cn("h-2 w-2 rounded-full", levelTone[finding.level])} />{t(`auditDetect.level_${finding.level}`)}{finding.state === "resolved" ? " · " + t("auditDetect.resolved") : ""}</span>],
+            [t(`auditDetect.route_${finding.route}`), <span key="level" className="flex items-center gap-2"><span className={cn("h-2 w-2 rounded-full", levelTone[finding.level])} />{t(`auditDetect.level_${finding.level}`)}{finding.state === "resolved" ? " · " + t("auditDetect.resolved") : ""}</span>],
             ...(finding.hostId ? [[t("auditDetect.caseHosts"), <HostLink key="host" hostId={finding.hostId} name={hostName} />]] : []),
             [t("auditDetect.first"), formatTimestamp(finding.firstAt)],
             [t("auditDetect.last"), `${formatTimestamp(finding.lastAt)}${finding.count > 1 ? " · " + t("auditDetect.times", { n: finding.count }) : ""}`],
