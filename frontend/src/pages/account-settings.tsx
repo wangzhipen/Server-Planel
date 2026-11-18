@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useI18n } from "@/i18n";
+import "@/i18n/pages/user-invites";
 import { formatTimestamp as formatDateTime } from "@/lib/formatters";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -345,11 +346,11 @@ function APITokensCard() {
 }
 
 function ProfileCard({ profile, onSaved }: { profile: AccountProfile; onSaved: () => void }) {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const [displayName, setDisplayName] = useState(profile.displayName);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
-  const roleLabel = profile.role === "admin" ? tx("管理员", "Administrator") : profile.role === "readonly" ? tx("只读审计员", "Read-only auditor") : profile.role === "user" ? tx("普通用户", "User") : tx("运维人员", "Operator");
+  const roleLabel = profile.role === "admin" ? tx("管理员", "Administrator") : profile.role === "readonly" ? tx("只读用户", "Read-only") : profile.role === "auditor" ? t("userInvites.roleAuditor") : profile.role === "user" ? tx("普通用户", "User") : tx("运维人员", "Operator");
   return (
     <Card>
       <CardHeader>

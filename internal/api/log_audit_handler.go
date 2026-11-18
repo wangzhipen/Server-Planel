@@ -49,7 +49,7 @@ func (h *LogAuditHandler) ready(c *gin.Context) (hosts.User, bool) {
 }
 
 func (h *LogAuditHandler) canSee(actor hosts.User, hostID string) bool {
-	return actor.Role == "admin" || h.CanHost != nil && h.CanHost(actor, hostID)
+	return hosts.SeesAudit(actor.Role) || h.CanHost != nil && h.CanHost(actor, hostID)
 }
 
 // Summary is a host's "logins and audit" card; ?days= (1–90, default 7).
@@ -95,7 +95,7 @@ func (h *LogAuditHandler) Events(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "host not found"})
 		return
 	}
-	if actor.Role != "admin" && filter.HostID == "" {
+	if !hosts.SeesAudit(actor.Role) && filter.HostID == "" {
 		filter.Restricted = true
 		if h.VisibleHosts != nil {
 			filter.HostIDs = h.VisibleHosts(actor)
@@ -115,6 +115,7 @@ func (h *LogAuditHandler) Events(c *gin.Context) {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "log audit unavailable"})
 		return
 	}
+	recordView(c, h.Audit, "host-audit-events")
 	c.JSON(http.StatusOK, gin.H{"success": true, "events": events, "total": total, "kinds": logaudit.Kinds()})
 }
 
@@ -124,7 +125,7 @@ func (h *LogAuditHandler) Verify(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if actor.Role != "admin" {
+	if !hosts.SeesAudit(actor.Role) {
 		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "administrator access is required"})
 		return
 	}

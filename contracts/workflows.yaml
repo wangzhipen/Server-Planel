@@ -245,6 +245,80 @@ routes:
     path: /api/v8/audit/compliance-pack
     response: binary
     permission: admin
+  - name: auditkeep.health
+    method: GET
+    path: /api/v8/audit/health
+    response: V8AuditHealth
+    permission: admin
+  - name: auditkeep.health.run
+    method: POST
+    path: /api/v8/audit/health
+    response: V8AuditHealth
+    permission: admin
+  - name: auditkeep.seals
+    method: GET
+    path: /api/v8/audit/seals
+    response: V8AuditSeals
+    permission: admin
+  - name: auditkeep.seals.run
+    method: POST
+    path: /api/v8/audit/seals
+    response: V8AuditSeals
+    permission: admin
+  - name: auditkeep.seal.download
+    method: GET
+    path: /api/v8/audit/seals/{day}
+    response: binary
+    permission: admin
+  - name: auditkeep.seal.verify
+    method: POST
+    path: /api/v8/audit/seals/verify
+    response: V8AuditSealCheck
+    permission: admin
+  - name: auditkeep.holds
+    method: GET
+    path: /api/v8/audit/holds
+    response: V8AuditHolds
+    permission: admin
+  - name: auditkeep.holds.create
+    method: POST
+    path: /api/v8/audit/holds
+    request: V8AuditHoldInput
+    response: V8AuditHold
+    permission: admin
+  - name: auditkeep.holds.release
+    method: POST
+    path: /api/v8/audit/holds/{holdId}/release
+    request: V8AuditHoldRelease
+    response: V8AuditHold
+    permission: admin
+  - name: auditkeep.export
+    method: GET
+    path: /api/v8/audit/export
+    response: V8AuditExport
+    permission: admin
+  - name: auditkeep.export.update
+    method: PUT
+    path: /api/v8/audit/export
+    request: V8AuditExportInput
+    response: V8AuditExport
+    permission: admin
+  - name: auditkeep.export.test
+    method: POST
+    path: /api/v8/audit/export/test
+    request: V8AuditExportTest
+    response: V8Result
+    permission: admin
+  - name: auditkeep.archives
+    method: GET
+    path: /api/v8/audit/archives
+    response: V8AuditArchives
+    permission: admin
+  - name: auditkeep.archives.import
+    method: POST
+    path: /api/v8/audit/archives/{segmentId}/import
+    response: V8AuditArchive
+    permission: admin
   - name: users.list
     method: GET
     path: /api/v8/users
@@ -560,6 +634,61 @@ schema:
     fields:
       success: boolean
       check: object
+  V8AuditHealth:
+    fields:
+      success: boolean
+      health: object
+  V8AuditSeals:
+    fields:
+      success: boolean
+      seals: object[]
+  V8AuditSealCheck:
+    fields:
+      success: boolean
+      check: object
+  V8AuditHolds:
+    fields:
+      success: boolean
+      holds: object[]
+  V8AuditHold:
+    fields:
+      success: boolean
+      hold: object
+  V8AuditHoldInput:
+    fields:
+      name: string
+      reason: string?
+      hostIds: string[]
+      from: string
+      to: string?
+  V8AuditHoldRelease:
+    fields:
+      note: string?
+  V8AuditExport:
+    fields:
+      success: boolean
+      settings: object
+      status: object
+      targets: object[]
+  V8AuditExportInput:
+    fields:
+      syslog: object
+      webhook: object
+      pushEvents: boolean
+      archive: object
+  V8AuditExportTest:
+    fields:
+      destination: string
+  V8AuditArchives:
+    fields:
+      success: boolean
+      archives: object[]
+      failures: integer
+      lastError: string?
+  V8AuditArchive:
+    fields:
+      success: boolean
+      archive: object
   V8AuditReport:
     fields:
       success: boolean

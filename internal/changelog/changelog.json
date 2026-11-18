@@ -1,5 +1,17 @@
 [
   {
+    "release": 407,
+    "date": "2026-11-18",
+    "items": [
+      {"area":"panel","zh":"审计页新增「保全」：每天 00:10 封存前一天的面板审计链、每台主机审计链和每个运行日志分段的 SHA-256，用面板密钥签名并串成链，复制到备份中心的异地 S3/SFTP 目标，可选连当天完整审计事件一起复制；封存文件可下载，以后上传即可校验","en":"The audit page has a new Protection view: every day at 00:10 the previous day's panel audit chain, every host audit chain and the SHA-256 of every operational log segment are sealed, signed with the panel key, chained to the day before and copied to the backup center's offsite S3/SFTP targets, optionally with the day's full audit events; seal files can be downloaded and checked later"},
+      {"area":"panel","zh":"审计健康：检查各条审计链、日志分段哈希、与异地副本的比对、日志被清空或 Agent 停止、日志流中断、保留期是否满 180 天和没在采集的主机；每天自动全面检查并告警，安全中心新增「审计健康」卡片，审计页顶部显示审计链状态和最近异地封存时间","en":"Audit health checks every audit chain, the log segment hashes, the offsite copies, cleared logs and stopped Agents, broken log streams, retention of at least 180 days and hosts not collecting; it runs in full daily and alerts, the security center has a new audit health card, and the audit page header shows the chain status and the last offsite seal"},
+      {"area":"panel","zh":"冻结：把一段时间（可限定主机）的审计记录、运行日志、终端录像和恢复点冻结，保留期不清理、也不能删除；新建和解除都被审计并通知所有管理员，进行中的调查自动冻结它的范围","en":"Holds: freeze the audit records, operational logs, terminal recordings and recovery points of a period (optionally of chosen hosts) so retention and deletion leave them alone; placing and releasing a hold is audited and notifies every administrator, and open investigations hold their range automatically"},
+      {"area":"panel","zh":"外发到 SIEM：syslog（RFC 5424，TCP 或 TLS，可只发审计事件）和带 HMAC 签名的 JSON Webhook，目标不可用时在磁盘缓冲最多 200 MB 并补发；过期的运行日志可加密归档到异地目标并按需导回查询","en":"Export to a SIEM: syslog (RFC 5424 over TCP or TLS, optionally audit events only) and an HMAC-signed JSON webhook, buffering up to 200 MB on disk while a destination is down; expiring operational logs can be archived encrypted to an offsite target and imported back to search"},
+      {"area":"panel","zh":"新角色「审计员」：只读全部审计记录、日志、终端录像、调查和报告，导航只显示审计页，不能改任何设置；查看、搜索和导出审计本身也记入审计（包括 AI 的搜索），缩短保留期会被审计并通知所有管理员","en":"New auditor role: reads every audit record, log, terminal recording, investigation and report, sees only the audit pages and changes nothing; viewing, searching and exporting the audit is itself audited (AI searches included), and shortening retention is audited and notifies every administrator"},
+      {"area":"panel","zh":"修复 SQLite 部署下并发写入时偶尔丢失审计记录的问题","en":"Fixed audit records occasionally being lost under concurrent writes on SQLite deployments"}
+    ]
+  },
+  {
     "release": 406,
     "date": "2026-11-18",
     "items": [

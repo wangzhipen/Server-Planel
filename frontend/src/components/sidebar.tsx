@@ -4,6 +4,9 @@ import { APP_ROUTES, type RouteKey } from "@/app/routes";
 import { cn } from "@/lib/utils";
 import { useI18n, localize } from "@/i18n";
 import { PlainButton } from "@/components/ui/plain-button";
+import { v8Api } from "@/api/v8";
+import { useV8Query } from "@/hooks/use-v8-query";
+import { AUDITOR_NAV_KEYS } from "@/lib/auditor";
 
 /** A personal panel keeps six everyday entries in view; the rest sit under a
  * folded "More" group. Pages left out of both (deployments, plugins,
@@ -15,6 +18,14 @@ export const NAV_GROUPS: Array<{ title: string; en: string; keys: RouteKey[]; fo
 ];
 
 const routeByKey = new Map(APP_ROUTES.map((route) => [route.key, route]));
+
+type NavGroup = (typeof NAV_GROUPS)[number];
+
+/** useNavGroups is what a role sees: an auditor gets the audit pages only. */
+export function useNavGroups(): NavGroup[] {
+  const session = useV8Query(() => v8Api.getCurrentSession(), [], { dedupKey: "current-session" });
+  return session.data?.user?.role === "auditor" ? [{ title: "", en: "", keys: AUDITOR_NAV_KEYS }] : NAV_GROUPS;
+}
 const moreStorageKey = "server-panel-nav-more-open";
 
 function readMoreOpen() {
@@ -49,6 +60,7 @@ function NavItem({ routeKey, active, compact, onNavigate }: { routeKey: RouteKey
 export function Sidebar({ activeRoute, onNavigate, compact = false, onToggleCompact }: { activeRoute: RouteKey; onNavigate: (path: string) => void; compact?: boolean; onToggleCompact?: () => void }) {
   const { t, tx } = useI18n();
   const [moreOpen, setMoreOpen] = useState(readMoreOpen);
+  const groups = useNavGroups();
   const toggleMore = () => setMoreOpen((value) => {
     try { window.localStorage.setItem(moreStorageKey, value ? "0" : "1"); } catch { /* preference only */ }
     return !value;
@@ -66,7 +78,7 @@ export function Sidebar({ activeRoute, onNavigate, compact = false, onToggleComp
       </div>
 
       <nav aria-label={t("app.workspace")} className={cn("mt-5 min-h-0 flex-1 overflow-y-auto", compact ? "w-full" : "")}>
-        {NAV_GROUPS.map((group) => {
+        {groups.map((group) => {
           const containsActive = group.keys.includes(activeRoute);
           const open = !group.folded || moreOpen || containsActive;
           return (
@@ -102,7 +114,8 @@ export function Sidebar({ activeRoute, onNavigate, compact = false, onToggleComp
 
 export function MobileSidebar({ activeRoute, onNavigate, onClose }: { activeRoute: RouteKey; onNavigate: (path: string) => void; onClose: () => void }) {
   const { t } = useI18n();
-  const keys = NAV_GROUPS.flatMap((group) => group.keys).filter((key) => routeByKey.has(key));
+  const groups = useNavGroups();
+  const keys = groups.flatMap((group) => group.keys).filter((key) => routeByKey.has(key));
   return <div className="surface-rail flex h-full flex-col overflow-y-auto px-4 py-5">
     <div className="flex items-center gap-3 px-2"><div className="grid h-10 w-10 place-items-center rounded-xl bg-primary text-primary-foreground"><Layers className="h-5 w-5" /></div><div><p className="text-sm font-semibold text-foreground">{t("app.brand")}</p><p className="text-xs text-rail-foreground">{t("app.version")}</p></div></div>
     <nav aria-label={t("app.workspace")} className="mt-6 space-y-1">{keys.map((key) => <NavItem key={key} routeKey={key} active={activeRoute === key} compact={false} onNavigate={(path) => { onNavigate(path); onClose(); }} />)}</nav>

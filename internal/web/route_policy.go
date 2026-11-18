@@ -151,3 +151,45 @@ func readOnlyAllowed(path, method string) bool {
 	// Marking notifications read/unread only changes the caller's own state.
 	return strings.HasPrefix(path, "/api/v8/notifications/read") || strings.HasPrefix(path, "/api/v8/notifications/unread")
 }
+
+// auditorAllowed is everything an auditor account (审计员, LA5) may call:
+// reading audit records, host events, operational logs, recordings, reports
+// and the audit health, checking evidence and seal files, and its own
+// session and account. Nothing that changes anything.
+func auditorAllowed(path, method string) bool {
+	if restrictedAccountAllowed(path) || strings.HasPrefix(path, "/api/v8/notifications/read") || strings.HasPrefix(path, "/api/v8/notifications/unread") {
+		return true
+	}
+	if path == "/api/v8/account" || strings.HasPrefix(path, "/api/v8/account/") {
+		return true
+	}
+	if method == http.MethodPost {
+		switch path {
+		case "/api/v8/audit/evidence/verify", "/api/v8/audit/seals/verify", "/api/v8/audit/health":
+			return true
+		}
+		if strings.HasPrefix(path, "/api/v8/hosts/") && strings.HasSuffix(path, "/log-audit/verify") {
+			return true
+		}
+		return false
+	}
+	if method != http.MethodGet && method != http.MethodHead {
+		return false
+	}
+	for _, prefix := range []string{"/api/v8/audit", "/api/v8/log-audit", "/api/v8/log-search", "/api/v8/terminal/recordings", "/api/v8/desktop/recordings", "/api/v8/notifications", "/api/v8/runtime"} {
+		if path == prefix || strings.HasPrefix(path, prefix+"/") {
+			return true
+		}
+	}
+	switch path {
+	case "/api/v8/hosts", "/api/v8/terminal/recording-settings", "/api/v8/desktop/recording-settings":
+		return true
+	}
+	if strings.HasPrefix(path, "/api/v8/hosts/") {
+		parts := strings.Split(strings.TrimPrefix(path, "/api/v8/hosts/"), "/")
+		if len(parts) >= 2 && parts[0] != "" && (parts[1] == "log-audit" || parts[1] == "log-sources") {
+			return true
+		}
+	}
+	return false
+}

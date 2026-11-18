@@ -98,6 +98,15 @@ type Store struct {
 	// Access hears the access log lines of each stored batch (detection
 	// rules, LA4); it is called after the store is unlocked.
 	Access func(hostID string, records []AccessRecord)
+	// Held says a legal hold covers a segment: neither retention nor the disk
+	// cap removes it (LA5).
+	Held func(Segment) bool
+	// Keep postpones removing an expired segment (it waits to be archived, or
+	// was imported back for a while); the disk cap still removes it.
+	Keep func(Segment) bool
+	// Shipped hears every stored line (the export to SIEMs, LA5); it is
+	// called after the store is unlocked and must not block.
+	Shipped func(hostID string, lines []ShippedLine)
 
 	mu    sync.Mutex
 	ready bool

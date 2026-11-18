@@ -4,14 +4,14 @@ import type { CreationOptionsJSON } from "@/lib/webauthn";
 /** Typed wrappers for the account, user-administration extras, host groups
  * and security policy routes (contracts/account.yaml). */
 
-export type Role = "admin" | "member" | "user" | "readonly";
+export type Role = "admin" | "member" | "user" | "readonly" | "auditor";
 // Per-host permission: view reads, operate changes, manage also deletes,
 // uninstalls and opens a terminal. A role caps it (user: operate,
-// readonly: view).
+// readonly and auditor: view).
 export type GrantLevel = "view" | "operate" | "manage";
 export type HostGrant = { hostId: string; level: GrantLevel; expiresAt?: string; expired?: boolean };
 export type GroupGrant = { groupId: string; level: GrantLevel; expiresAt?: string; expired?: boolean };
-export const roleCap = (role: string): GrantLevel => (role === "readonly" ? "view" : role === "user" ? "operate" : "manage");
+export const roleCap = (role: string): GrantLevel => (role === "readonly" || role === "auditor" ? "view" : role === "user" ? "operate" : "manage");
 
 export interface AccountProfile {
   id: string;
@@ -172,7 +172,7 @@ export const userAdminApi = {
     v8Api.call<{ success: boolean }>("PUT", `/api/v8/users/${id(userId)}/host-groups`, { groupIds: grants.map((g) => g.groupId), grants }),
 };
 
-export type InviteRole = "admin" | "member" | "readonly";
+export type InviteRole = "admin" | "member" | "readonly" | "auditor";
 export interface Invite {
   id: string;
   email: string;

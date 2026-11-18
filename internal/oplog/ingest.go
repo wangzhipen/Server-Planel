@@ -19,23 +19,36 @@ func (s *Store) Ingest(ctx context.Context, hostID string, states []protocol.Log
 	if hostID == "" || len(events) > maxBatch || len(states) > 2*logship.MaxOpsSources {
 		return nil, nil, ErrInvalid
 	}
-	accepted, collect, records, err := s.ingest(ctx, hostID, states, events)
+	accepted, collect, records, shipped, err := s.ingest(ctx, hostID, states, events)
 	if err == nil && s.Access != nil && len(records) > 0 {
 		s.Access(hostID, records)
+	}
+	if err == nil && s.Shipped != nil && len(shipped) > 0 {
+		s.Shipped(hostID, shipped)
 	}
 	return accepted, collect, err
 }
 
-func (s *Store) ingest(ctx context.Context, hostID string, states []protocol.LogSourceState, events []protocol.LogEvent) (map[string]int64, []protocol.OpsLogSource, []AccessRecord, error) {
+// ShippedLine is a stored line as the export to SIEMs sees it (LA5).
+type ShippedLine struct {
+	Source  string
+	Seq     int64
+	At      time.Time
+	Level   string
+	Message string
+}
+
+func (s *Store) ingest(ctx context.Context, hostID string, states []protocol.LogSourceState, events []protocol.LogEvent) (map[string]int64, []protocol.OpsLogSource, []AccessRecord, []ShippedLine, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.ensureLocked(ctx); err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 	list, err := s.sourcesLocked(ctx, hostID)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
+	var shipped []ShippedLine
 	now := s.now()
 	known := map[string]*Source{}
 	collect := make([]protocol.OpsLogSource, 0, len(list))
@@ -91,6 +104,9 @@ func (s *Store) ingest(ctx context.Context, hostID string, states []protocol.Log
 			order = append(order, event.Source)
 		}
 		bySource[event.Source] = append(bySource[event.Source], storedLine{Seq: event.Seq, At: stamp(at), Level: level, Message: message})
+		if s.Shipped != nil {
+			shipped = append(shipped, ShippedLine{Source: event.Source, Seq: event.Seq, At: at, Level: level, Message: message})
+		}
 		if at.After(item.LastAt) {
 			item.LastAt = at
 		}
@@ -104,21 +120,21 @@ func (s *Store) ingest(ctx context.Context, hostID string, states []protocol.Log
 	}
 	for _, name := range order {
 		if err := s.appendLocked(ctx, hostID, name, bySource[name], now); err != nil {
-			return nil, nil, nil, err
+			return nil, nil, nil, nil, err
 		}
 	}
 	for name := range changed {
 		if err := s.saveSourceLocked(ctx, *known[name]); err != nil {
-			return nil, nil, nil, err
+			return nil, nil, nil, nil, err
 		}
 	}
 	for name, item := range known {
 		accepted[name] = item.LastSeq
 	}
 	if err := s.saveAttacksLocked(ctx, attacks); err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
-	return accepted, collect, records, nil
+	return accepted, collect, records, shipped, nil
 }
 
 func clip(text string, limit int) string {

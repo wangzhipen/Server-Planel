@@ -465,7 +465,10 @@ func (s *SQLStore) LastCheck(ctx context.Context, hostID string) (Verify, time.T
 // PurgeBefore removes events received before the cutoff, oldest first, and
 // moves each host's anchor to the last removed record so the chain that is
 // left still verifies.
-func (s *SQLStore) PurgeBefore(ctx context.Context, cutoff time.Time) (int, error) {
+//
+// holdFrom, when set, returns the earliest moment a legal hold covers on a
+// host (zero for none); nothing received from then on is removed.
+func (s *SQLStore) PurgeBefore(ctx context.Context, cutoff time.Time, holdFrom func(hostID string) time.Time) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.ensureLocked(ctx); err != nil {
@@ -491,6 +494,18 @@ func (s *SQLStore) PurgeBefore(ctx context.Context, cutoff time.Time) (int, erro
 	rows.Close()
 	removed := 0
 	for _, item := range marks {
+		if holdFrom != nil {
+			if from := holdFrom(item.host); !from.IsZero() && from.Before(cutoff) {
+				var held sql.NullInt64
+				if err = s.db.QueryRowContext(ctx, `SELECT MAX(chain_seq) FROM log_audit_events WHERE host_id = ? AND received_at < ?`, item.host, stamp(from.Add(-time.Hour))).Scan(&held); err != nil {
+					return removed, err
+				}
+				if !held.Valid {
+					continue
+				}
+				item.seq = held.Int64
+			}
+		}
 		tx, err := s.db.BeginTx(ctx, nil)
 		if err != nil {
 			return removed, err

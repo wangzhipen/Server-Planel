@@ -53,6 +53,9 @@ type Service struct {
 	// Sessions lists recorded panel terminal sessions on a host that
 	// overlap a time range (for attribution).
 	Sessions func(ctx context.Context, hostID string, from, to time.Time) []TerminalSession
+	// HoldFrom is the earliest moment a legal hold covers on a host (zero
+	// for none); retention keeps everything from then on (LA5).
+	HoldFrom func(hostID string) time.Time
 }
 
 func (s *Service) now() time.Time {
@@ -350,7 +353,7 @@ func (s *Service) Maintain(ctx context.Context) {
 		return
 	}
 	cutoff := s.now().Add(-time.Duration(s.Retention()) * 24 * time.Hour)
-	if removed, err := s.Store.PurgeBefore(ctx, cutoff); err != nil {
+	if removed, err := s.Store.PurgeBefore(ctx, cutoff, s.HoldFrom); err != nil {
 		log.Printf("log audit retention failed: %v", err)
 	} else if removed > 0 {
 		log.Printf("log audit retention removed %d events", removed)

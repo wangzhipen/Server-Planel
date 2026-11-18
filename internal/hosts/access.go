@@ -47,7 +47,7 @@ func (r *AccessResolver) AccessibleHosts(user User) ([]Host, error) {
 	if err != nil {
 		return nil, err
 	}
-	if user.Role == "admin" {
+	if user.Role == "admin" || user.Role == RoleAuditor {
 		return enabledHosts(hosts), nil
 	}
 	output := make([]Host, 0)
@@ -76,7 +76,7 @@ func (r *AccessResolver) AuthorizeHost(user User, hostID string) (Host, error) {
 	if err != nil || !host.Enabled {
 		return Host{}, ErrDenied
 	}
-	if user.Role == "admin" {
+	if user.Role == "admin" || user.Role == RoleAuditor {
 		return host, nil
 	}
 	allowed, err := r.allowed(user.ID, hostID)

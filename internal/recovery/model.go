@@ -154,6 +154,8 @@ var (
 	ErrUnavailable = errors.New("the recycle bin is unavailable")
 	ErrGone        = errors.New("this recovery point was already restored or emptied")
 	ErrUnsupported = errors.New("this recovery point cannot be restored here")
+	// ErrHeld: a legal hold keeps the point; it is not emptied (LA5).
+	ErrHeld = errors.New("a legal hold keeps this recovery point")
 )
 
 // UnprotectedError means the delete would keep no recovery point; it goes

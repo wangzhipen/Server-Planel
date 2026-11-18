@@ -10,6 +10,7 @@ import (
 
 	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/inventory"
 	"github.com/dapenginfo/server-panel-v4/internal/logaudit"
 	"github.com/gin-gonic/gin"
@@ -104,7 +105,7 @@ func (h *LogAuditHandler) Timeline(c *gin.Context) {
 		return
 	}
 	userID := strings.TrimSpace(c.Query("userId"))
-	if actor.Role != "admin" {
+	if !hosts.SeesAudit(actor.Role) {
 		userID = actor.ID
 	}
 	layer := c.Query("layer")
@@ -128,7 +129,7 @@ func (h *LogAuditHandler) Timeline(c *gin.Context) {
 	}
 	if layer != "panel" {
 		filter := logaudit.Filter{HostID: hostID, From: since, To: before, Limit: limit + 1, ExcludeKinds: hostEventsExcluded, AttributedTo: userID}
-		if actor.Role != "admin" && hostID == "" {
+		if !hosts.SeesAudit(actor.Role) && hostID == "" {
 			filter.Restricted = true
 			if h.VisibleHosts != nil {
 				filter.HostIDs = h.VisibleHosts(actor)
@@ -162,6 +163,7 @@ func (h *LogAuditHandler) Timeline(c *gin.Context) {
 	if hasMore && len(items) > 0 {
 		next = items[len(items)-1].At.Format(time.RFC3339Nano)
 	}
+	recordView(c, h.Audit, "audit-timeline")
 	c.JSON(http.StatusOK, gin.H{"success": true, "items": items, "hasMore": hasMore, "next": next})
 }
 
@@ -196,7 +198,7 @@ func (h *LogAuditHandler) Trace(c *gin.Context) {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "log audit unavailable"})
 		return
 	}
-	if actor.Role != "admin" {
+	if !hosts.SeesAudit(actor.Role) {
 		for _, d := range dispatches {
 			if d.UserID != actor.ID {
 				c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "request not found"})
@@ -281,7 +283,7 @@ func (h *LogAuditHandler) Event(c *gin.Context) {
 			}
 		}
 		if attribution.RecordingID != "" && h.Recording != nil {
-			if ref, ok := h.Recording(attribution.RecordingID); ok && (actor.Role == "admin" || ref.UserID == actor.ID) {
+			if ref, ok := h.Recording(attribution.RecordingID); ok && (hosts.SeesAudit(actor.Role) || ref.UserID == actor.ID) {
 				response["recording"] = ref
 			}
 		}

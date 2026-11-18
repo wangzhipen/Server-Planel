@@ -116,6 +116,19 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 		if principal.Role == auth.RoleReadOnly && !readOnlyAllowed(path, request.Method) {
 			return errors.New("read-only account")
 		}
+		// An auditor reads audit records, logs, recordings and reports and
+		// nothing else (LA5); the handlers scope what each route returns.
+		if principal.Role == auth.RoleAuditor {
+			if !auditorAllowed(path, request.Method) {
+				return errors.New("auditor account: audit records, logs, recordings and reports only")
+			}
+			if permission == "host-access" {
+				if hostID := v8RequestHostID(request); hostID != "" {
+					request.Header.Set("X-V8-Host-ID", hostID)
+				}
+			}
+			return nil
+		}
 		switch permission {
 		case "authenticated":
 			return nil
@@ -344,6 +357,10 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 
 	workflowHandler := v8api.NewWorkflowHandler(s.services.TaskCenter, s.services.Transfers, s.services.TransferCoordinator, s.services.Auth, s.services.Hosts, s.services.Audit, s.services.Settings)
 	workflowHandler.Notices = s.services.SecurityNotices
+	workflowHandler.RetentionShortened = retentionShortened(&s.services)
+	if s.services.AuditSeals != nil {
+		workflowHandler.AuditHealth = func(ctx context.Context) (any, error) { return buildAuditHealth(ctx, &s.services, true) }
+	}
 	v8api.RegisterWorkflowRoutes(gateway.API(), workflowHandler)
 	systemHandler := v8api.NewSystemHandler(s.services.Settings, s.services.Auth, s.services.AI, s.services.NotifyChannels, s.services.PortMap, s.services.Audit, func() map[string]any {
 		return map[string]any{"version": s.runtimeMeta.ServerVersion, "productVersion": s.runtimeMeta.ProductVersion, "commit": s.runtimeMeta.BuildCommit, "schemaVersion": s.runtimeMeta.DatabaseSchemaVersion, "relayEndpoints": splitList(os.Getenv("PANEL_V8_RELAY_ENDPOINTS")), "bind": os.Getenv("PANEL_V4_BIND"), "trustedProxies": splitList(os.Getenv("PANEL_V4_TRUSTED_PROXY_CIDRS"))}
@@ -441,6 +458,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	s.startLogAudit()
 	s.startLogSearch()
 	s.startAuditDetect()
+	s.startAuditKeep()
 	registerAgentDiagnoseRoute(gateway.API(), s)
 	v8api.RegisterFileOpsRoutes(gateway.API(), &v8api.FileOpsHandler{Files: s.services.Files})
 	v8api.RegisterDockerOpsRoutes(gateway.API(), &v8api.DockerOpsHandler{Docker: s.services.DockerOps})
@@ -479,6 +497,11 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterAuditTimelineRoutes(gateway.API(), logAudit)
 	v8api.RegisterLogSearchRoutes(gateway.API(), s.logSearchHandler(logAudit))
 	v8api.RegisterAuditDetectRoutes(gateway.API(), s.auditDetectHandler(logAudit))
+	if s.services.AuditSeals != nil {
+		v8api.RegisterAuditKeepRoutes(gateway.API(), s.auditKeepHandler())
+	} else {
+		v8api.RegisterAuditKeepRoutes(gateway.API(), nil)
+	}
 	v8api.RegisterRecoveryRoutes(gateway.API(), &v8api.RecoveryHandler{Recovery: s.services.Recovery})
 	v8api.RegisterDutyRoutes(gateway.API(), &v8api.DutyHandler{Duty: s.services.Duty, Audit: s.services.Audit, CanHost: s.dutyCanHost, Handovers: dutyHandovers(&s.services)})
 	v8api.RegisterAIExtraRoutes(gateway.API(), &v8api.AIExtraHandler{Core: s.services.AI, Diagnostics: aiv8service.NewService(s.services.AI, aiProviders, s.services.Hosts, s.services.Audit), Automation: s.services.AIAutomation, Knowledge: s.services.AIKnowledge, MCPClient: s.services.MCPClient, Evals: s.services.AIEvals, RunbookRunner: s.services.Runbooks, Audit: s.services.Audit, Hosts: s.services.Hosts})

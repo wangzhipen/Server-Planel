@@ -159,7 +159,7 @@ func (s *postgresStore) createUserManaged(ctx context.Context, username, passwor
 		return ManagedUser{}, fmt.Errorf("%w: username and password are required", ErrInvalidUserInput)
 	}
 	if !validRole(role) {
-		return ManagedUser{}, fmt.Errorf("%w: role must be admin, member or readonly", ErrInvalidUserInput)
+		return ManagedUser{}, fmt.Errorf("%w: role must be admin, member, readonly or auditor", ErrInvalidUserInput)
 	}
 	salt, hash, err := hashPassword(password)
 	if err != nil {
@@ -201,7 +201,7 @@ func (s *postgresStore) updateUser(ctx context.Context, id, role, status string)
 	newRole, newStatus := current.Role, current.Status
 	if role != "" {
 		if !validRole(role) {
-			return ManagedUser{}, fmt.Errorf("%w: role must be admin, member or readonly", ErrInvalidUserInput)
+			return ManagedUser{}, fmt.Errorf("%w: role must be admin, member, readonly or auditor", ErrInvalidUserInput)
 		}
 		newRole = role
 	}

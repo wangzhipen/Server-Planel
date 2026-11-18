@@ -33,6 +33,23 @@ type AuditDetectHandler struct {
 	VisibleHosts func(user hosts.User) []string
 	// SendReport sends the weekly report through the notification channels.
 	SendReport func(c *gin.Context) error
+	// Changed hears that investigations changed (their legal holds, LA5).
+	Changed func()
+}
+
+func (h *AuditDetectHandler) changed() {
+	if h.Changed != nil {
+		h.Changed()
+	}
+}
+
+// reader admits administrators and auditors (read-only routes).
+func (h *AuditDetectHandler) reader(c *gin.Context) (server.Principal, bool) {
+	principal, ok := server.CurrentPrincipal(c)
+	if ok && principal.Role == hosts.RoleAuditor {
+		return principal, true
+	}
+	return h.admin(c)
 }
 
 func RegisterAuditDetectRoutes(group *gin.RouterGroup, handler *AuditDetectHandler) {
@@ -154,7 +171,7 @@ func (h *AuditDetectHandler) Findings(c *gin.Context) {
 	}
 	filter := auditrules.Filter{Since: time.Now().Add(-time.Duration(days) * 24 * time.Hour), Rule: c.Query("rule"), Route: c.Query("route"), Open: c.Query("open") == "1", Limit: 500}
 	named := splitList(c, "hosts")
-	if actor.Role != "admin" {
+	if !hosts.SeesAudit(actor.Role) {
 		visible := []string{}
 		if h.VisibleHosts != nil {
 			visible = append(visible, h.VisibleHosts(actor)...)
@@ -184,7 +201,16 @@ func (h *AuditDetectHandler) Findings(c *gin.Context) {
 }
 
 func (h *AuditDetectHandler) casesReady(c *gin.Context) (server.Principal, bool) {
-	who, ok := h.admin(c)
+	return h.casesFor(c, h.admin)
+}
+
+// casesRead admits auditors too.
+func (h *AuditDetectHandler) casesRead(c *gin.Context) (server.Principal, bool) {
+	return h.casesFor(c, h.reader)
+}
+
+func (h *AuditDetectHandler) casesFor(c *gin.Context, gate func(*gin.Context) (server.Principal, bool)) (server.Principal, bool) {
+	who, ok := gate(c)
 	if !ok {
 		return who, false
 	}
@@ -208,7 +234,7 @@ func (h *AuditDetectHandler) caseError(c *gin.Context, err error) {
 
 // List lists investigations.
 func (h *AuditDetectHandler) List(c *gin.Context) {
-	if _, ok := h.casesReady(c); !ok {
+	if _, ok := h.casesRead(c); !ok {
 		return
 	}
 	list, err := h.Cases.List(c.Request.Context())
@@ -241,13 +267,14 @@ func (h *AuditDetectHandler) Create(c *gin.Context) {
 	item, err := h.Cases.Create(c.Request.Context(), input, who.Username)
 	if err == nil {
 		h.record(c, who, "audit.investigation.create", item.ID, item.Name)
+		h.changed()
 	}
 	h.one(c, item, err)
 }
 
 // Get returns one investigation with its events.
 func (h *AuditDetectHandler) Get(c *gin.Context) {
-	if _, ok := h.casesReady(c); !ok {
+	if _, ok := h.casesRead(c); !ok {
 		return
 	}
 	item, err := h.Cases.Get(c.Request.Context(), c.Param("investigationId"))
@@ -266,6 +293,9 @@ func (h *AuditDetectHandler) Update(c *gin.Context) {
 		return
 	}
 	item, err := h.Cases.Update(c.Request.Context(), c.Param("investigationId"), input)
+	if err == nil {
+		h.changed()
+	}
 	if err == nil {
 		message := item.Name
 		if input.Closed != nil {
@@ -291,6 +321,9 @@ func (h *AuditDetectHandler) AddItems(c *gin.Context) {
 	}
 	item, err := h.Cases.AddItems(c.Request.Context(), c.Param("investigationId"), input.Items, who.Username)
 	if err == nil {
+		h.changed()
+	}
+	if err == nil {
 		h.record(c, who, "audit.investigation.items", item.ID, "added "+strconv.Itoa(len(input.Items))+" event(s)")
 	}
 	h.one(c, item, err)
@@ -303,6 +336,9 @@ func (h *AuditDetectHandler) RemoveItem(c *gin.Context) {
 		return
 	}
 	item, err := h.Cases.RemoveItem(c.Request.Context(), c.Param("investigationId"), c.Param("itemId"))
+	if err == nil {
+		h.changed()
+	}
 	if err == nil {
 		h.record(c, who, "audit.investigation.items", item.ID, "removed an event")
 	}
@@ -318,7 +354,7 @@ func attachment(c *gin.Context, name, contentType string) {
 
 // Evidence streams an investigation's signed evidence package.
 func (h *AuditDetectHandler) Evidence(c *gin.Context) {
-	who, ok := h.casesReady(c)
+	who, ok := h.casesRead(c)
 	if !ok {
 		return
 	}
@@ -327,7 +363,7 @@ func (h *AuditDetectHandler) Evidence(c *gin.Context) {
 		h.caseError(c, err)
 		return
 	}
-	h.record(c, who, "audit.investigation.export", item.ID, item.Name)
+	h.record(c, who, "audit.export", "investigation:"+item.ID, item.Name)
 	attachment(c, "evidence-"+time.Now().Format("20060102-150405")+"-"+item.ID[:8]+".zip", "application/zip")
 	if err := auditreport.WriteInvestigation(c.Request.Context(), c.Writer, h.Deps, item, who.Username); err != nil {
 		log.Printf("evidence package %s: %v", item.ID, err)
@@ -340,7 +376,7 @@ const maxUpload = 4 << 30
 // Verify checks an uploaded evidence or compliance package (form field
 // "file").
 func (h *AuditDetectHandler) Verify(c *gin.Context) {
-	if _, ok := h.admin(c); !ok {
+	if _, ok := h.reader(c); !ok {
 		return
 	}
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxUpload)
@@ -373,7 +409,7 @@ func reportDays(c *gin.Context) int {
 
 // Weekly returns the audit report for the last ?days= (1–31, default 7).
 func (h *AuditDetectHandler) Weekly(c *gin.Context) {
-	if _, ok := h.admin(c); !ok {
+	if _, ok := h.reader(c); !ok {
 		return
 	}
 	report, err := auditreport.BuildWeekly(c.Request.Context(), h.Deps, reportDays(c))
@@ -386,9 +422,11 @@ func (h *AuditDetectHandler) Weekly(c *gin.Context) {
 
 // WeeklyHTML returns the report as a printable page (?lang=en for English).
 func (h *AuditDetectHandler) WeeklyHTML(c *gin.Context) {
-	if _, ok := h.admin(c); !ok {
+	who, ok := h.reader(c)
+	if !ok {
 		return
 	}
+	h.record(c, who, "audit.export", "weekly-report", "")
 	report, err := auditreport.BuildWeekly(c.Request.Context(), h.Deps, reportDays(c))
 	if err != nil {
 		unavailable(c, "audit report")
@@ -422,11 +460,11 @@ func (h *AuditDetectHandler) Send(c *gin.Context) {
 
 // Compliance streams the 等保 evidence pack.
 func (h *AuditDetectHandler) Compliance(c *gin.Context) {
-	who, ok := h.admin(c)
+	who, ok := h.reader(c)
 	if !ok {
 		return
 	}
-	h.record(c, who, "audit.compliance.export", "compliance-pack", "")
+	h.record(c, who, "audit.export", "compliance-pack", "")
 	attachment(c, "mlps-audit-evidence-"+time.Now().Format("20060102-150405")+".zip", "application/zip")
 	if err := auditreport.WriteCompliance(c.Request.Context(), c.Writer, h.Deps, who.Username); err != nil {
 		log.Printf("compliance pack: %v", err)

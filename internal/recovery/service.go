@@ -116,6 +116,8 @@ type Service struct {
 	ItemLimit    int64
 	TotalLimit   int64
 	Now          func() time.Time
+	// Held says a legal hold keeps a point (LA5): it is never emptied.
+	Held func(Point) bool
 
 	mu       sync.Mutex
 	handlers map[Kind]Handler
@@ -383,6 +385,9 @@ func (s *Service) makeRoom(ctx context.Context, hostID, storage string, need, li
 
 // purge empties a point and keeps its record (state purged) for the log.
 func (s *Service) purge(ctx context.Context, point Point, why string) error {
+	if s.Held != nil && s.Held(point) {
+		return ErrHeld
+	}
 	if handler, ok := s.handler(point.Kind); ok && point.Storage == StorageHost && point.Location != "" {
 		if err := handler.Discard(ctx, point); err != nil {
 			return err

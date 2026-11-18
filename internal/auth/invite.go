@@ -134,7 +134,7 @@ func (s *Service) CreateInvite(ctx context.Context, actorID string, input Invite
 		if level == "" {
 			level = "operate"
 		}
-		if input.Role == RoleReadOnly {
+		if input.Role == RoleReadOnly || input.Role == RoleAuditor {
 			level = "view"
 		}
 		if !grantLevels[level] {

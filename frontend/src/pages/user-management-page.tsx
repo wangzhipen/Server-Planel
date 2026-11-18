@@ -55,7 +55,7 @@ export function UserManagementPage() {
   const [busy, setBusy] = useState(false);
   const [selfId, setSelfId] = useState("");
 
-  const roleLabel = (value: string) => (value === "admin" ? tx("管理员", "Admin") : value === "readonly" ? tx("只读审计员", "Read-only auditor") : value === "user" ? tx("普通用户", "User") : tx("运维人员", "Operator"));
+  const roleLabel = (value: string) => (value === "admin" ? tx("管理员", "Admin") : value === "readonly" ? tx("只读用户", "Read-only") : value === "auditor" ? t("userInvites.roleAuditor") : value === "user" ? tx("普通用户", "User") : tx("运维人员", "Operator"));
 
   async function reload() {
     setLoading(true);
@@ -183,6 +183,7 @@ export function UserManagementPage() {
               <option value="member">{roleLabel("member")}</option>
               <option value="user">{roleLabel("user")}</option>
               <option value="readonly">{roleLabel("readonly")}</option>
+              <option value="auditor">{roleLabel("auditor")}</option>
             </Select>
             <Select className={`${field} md:w-44`} value={filter} onChange={(e) => setFilter(e.target.value as Filter)} aria-label={tx("状态", "Status")}>
               <option value="all">{tx("全部状态", "All states")}</option>
@@ -243,6 +244,7 @@ export function UserManagementPage() {
                           <option value="member">{roleLabel("member")}</option>
                           <option value="user">{roleLabel("user")}</option>
                           <option value="readonly">{roleLabel("readonly")}</option>
+                          <option value="auditor">{roleLabel("auditor")}</option>
                         </Select>
                       </td>
                       <td className="py-3 pr-3">
@@ -255,7 +257,7 @@ export function UserManagementPage() {
                         </div>
                       </td>
                       <td className="py-3 pr-3 text-xs text-muted-foreground">
-                        {user.role === "admin" ? tx("全部主机", "All hosts") : tx("{h} 台主机 · {g} 个组", "{h} hosts · {g} groups", { h: user.hostCount, g: user.groupIds.length })}
+                        {user.role === "admin" || user.role === "auditor" ? tx("全部主机", "All hosts") : tx("{h} 台主机 · {g} 个组", "{h} hosts · {g} groups", { h: user.hostCount, g: user.groupIds.length })}
                         {user.sessionCount > 0 && <span className="block">{tx("{n} 个在线会话", "{n} active sessions", { n: user.sessionCount })}</span>}
                       </td>
                       <td className="py-3 pr-3 whitespace-nowrap text-xs">{formatTimestamp(user.lastLoginAt)}</td>
@@ -289,7 +291,7 @@ export function UserManagementPage() {
 }
 
 function CreateUserDialog({ open, onOpenChange, onCreated, roleLabel }: { open: boolean; onOpenChange: (open: boolean) => void; onCreated: () => void; roleLabel: (role: string) => string }) {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const [form, setForm] = useState({ username: "", password: "", role: "member" as Role, displayName: "", email: "", note: "", mustChangePassword: true });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -326,6 +328,7 @@ function CreateUserDialog({ open, onOpenChange, onCreated, roleLabel }: { open: 
                 <option value="member">{roleLabel("member")}</option>
                 <option value="user">{roleLabel("user")}</option>
                 <option value="readonly">{roleLabel("readonly")}</option>
+                <option value="auditor">{roleLabel("auditor")}</option>
                 <option value="admin">{roleLabel("admin")}</option>
               </Select>
             </label>
@@ -334,7 +337,7 @@ function CreateUserDialog({ open, onOpenChange, onCreated, roleLabel }: { open: 
             <label className="space-y-1 text-sm sm:col-span-2"><span className="text-muted-foreground">{tx("备注", "Note")}</span><Input className={`w-auto ${field}`} maxLength={500} value={form.note} onChange={set("note")} /></label>
             <label className="flex items-center gap-2 text-sm sm:col-span-2"><Checkbox checked={form.mustChangePassword} onChange={(e) => setForm((v) => ({ ...v, mustChangePassword: e.target.checked }))} />{tx("首次登录必须修改密码", "Require a new password at first sign-in")}</label>
             <p className="text-xs text-muted-foreground sm:col-span-2">
-              {form.role === "admin" ? tx("管理员可访问全部主机和全部管理功能。", "Admins can reach every host and every admin function.") : form.role === "readonly" ? tx("只读用户只能查看被授权主机的数据，不能打开终端、文件、远程桌面，也不能执行任何变更。", "Read-only users can view granted hosts but cannot open terminals, files or desktops, or change anything.") : form.role === "user" ? tx("普通用户在被授权主机上最多「操作」级：可启停服务、改文件和配置，不能删除、卸载、打开终端。", "Users can at most operate granted hosts: start services, edit files and settings, but not delete, uninstall or open a terminal.") : tx("运维人员可在被授权的主机上操作（按主机或主机组授予 查看 / 操作 / 管理 级别）。", "Operators work on granted hosts at the level granted per host or group: view, operate or manage.")}
+              {form.role === "admin" ? tx("管理员可访问全部主机和全部管理功能。", "Admins can reach every host and every admin function.") : form.role === "auditor" ? t("userInvites.auditorHint") : form.role === "readonly" ? tx("只读用户只能查看被授权主机的数据，不能打开终端、文件、远程桌面，也不能执行任何变更。", "Read-only users can view granted hosts but cannot open terminals, files or desktops, or change anything.") : form.role === "user" ? tx("普通用户在被授权主机上最多「操作」级：可启停服务、改文件和配置，不能删除、卸载、打开终端。", "Users can at most operate granted hosts: start services, edit files and settings, but not delete, uninstall or open a terminal.") : tx("运维人员可在被授权的主机上操作（按主机或主机组授予 查看 / 操作 / 管理 级别）。", "Operators work on granted hosts at the level granted per host or group: view, operate or manage.")}
             </p>
             {error && <p role="alert" className="text-sm text-destructive sm:col-span-2">{error}</p>}
           </DialogBody>

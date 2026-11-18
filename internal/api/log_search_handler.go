@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strconv"
@@ -12,6 +13,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/logship"
 	"github.com/dapenginfo/server-panel-v4/internal/oplog"
+	"github.com/dapenginfo/server-panel-v4/internal/server"
 	"github.com/gin-gonic/gin"
 )
 
@@ -27,6 +29,8 @@ type LogSearchHandler struct {
 	// Host returns a host's platform ("linux", "windows") and whether its
 	// Agent collects operational logs.
 	Host func(c *gin.Context, hostID string) (platform string, supported bool, found bool)
+	// RetentionShortened tells every administrator (LA5).
+	RetentionShortened func(ctx context.Context, who server.Principal, what string, from, to int)
 }
 
 func RegisterLogSearchRoutes(group *gin.RouterGroup, handler *LogSearchHandler) {
@@ -52,7 +56,7 @@ func (h *LogSearchHandler) ready(c *gin.Context) (hosts.User, bool) {
 }
 
 func (h *LogSearchHandler) canSee(actor hosts.User, hostID string) bool {
-	return actor.Role == "admin" || h.CanHost != nil && h.CanHost(actor, hostID)
+	return hosts.SeesAudit(actor.Role) || h.CanHost != nil && h.CanHost(actor, hostID)
 }
 
 func splitList(c *gin.Context, name string) []string {
@@ -80,7 +84,7 @@ func (h *LogSearchHandler) scope(c *gin.Context, actor hosts.User) []string {
 		}
 		return out
 	}
-	if actor.Role == "admin" {
+	if hosts.SeesAudit(actor.Role) {
 		return nil
 	}
 	if h.VisibleHosts == nil {
@@ -107,6 +111,7 @@ func (h *LogSearchHandler) Search(c *gin.Context) {
 			c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "log search unavailable"})
 			return
 		}
+		recordView(c, h.Audit, "operational-logs")
 		c.JSON(http.StatusOK, gin.H{"success": true, "lines": []oplog.Line{}, "scanned": 0, "clusters": clusters, "clustered": count, "partial": partial})
 		return
 	}
@@ -115,6 +120,7 @@ func (h *LogSearchHandler) Search(c *gin.Context) {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "log search unavailable"})
 		return
 	}
+	recordView(c, h.Audit, "operational-logs")
 	c.JSON(http.StatusOK, gin.H{"success": true, "lines": result.Lines, "next": result.Next, "partial": result.Partial, "scanned": result.Scanned})
 }
 
@@ -170,7 +176,7 @@ func (h *LogSearchHandler) settingsResponse(c *gin.Context, actor hosts.User) {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "log search unavailable"})
 		return
 	}
-	if actor.Role != "admin" {
+	if !hosts.SeesAudit(actor.Role) {
 		// Only the hosts the user may see.
 		per := map[string]int64{}
 		for id, bytes := range usage.PerHost {
@@ -207,6 +213,7 @@ func (h *LogSearchHandler) UpdateSettings(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid settings"})
 		return
 	}
+	previous, previousErr := h.Store.Settings(c.Request.Context())
 	if err := h.Store.SaveSettings(c.Request.Context(), input); err != nil {
 		status := http.StatusServiceUnavailable
 		if errors.Is(err, oplog.ErrInvalid) {
@@ -216,6 +223,13 @@ func (h *LogSearchHandler) UpdateSettings(c *gin.Context) {
 		return
 	}
 	audit.RecordBestEffort(c.Request.Context(), h.Audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: "log_search.settings", Target: "operational-logs", Outcome: "success", Message: "retention " + strconv.Itoa(input.RetentionDays) + " days, cap " + strconv.FormatInt(input.CapBytes>>30, 10) + " GB"})
+	if previousErr == nil && Shortened(previous.RetentionDays, input.RetentionDays) {
+		principal, _ := server.CurrentPrincipal(c)
+		audit.RecordBestEffort(c.Request.Context(), h.Audit, audit.Event{UserID: actor.ID, Username: principal.Username, Role: actor.Role, Action: "audit.retention.shorten", Target: "operational-logs", Outcome: "success", Message: strconv.Itoa(previous.RetentionDays) + " -> " + strconv.Itoa(input.RetentionDays) + " days"})
+		if h.RetentionShortened != nil {
+			h.RetentionShortened(c.Request.Context(), principal, "operational-logs", previous.RetentionDays, input.RetentionDays)
+		}
+	}
 	h.settingsResponse(c, actor)
 }
 

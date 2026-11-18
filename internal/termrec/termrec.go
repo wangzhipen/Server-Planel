@@ -58,8 +58,14 @@ type Store struct {
 	// DesktopEnabled reports whether remote desktop sessions are recorded;
 	// off unless set, as they are large and show everything on screen.
 	DesktopEnabled func() bool
-	mu             sync.Mutex
+	// Held says a legal hold keeps a recording (LA5): it is neither pruned
+	// nor deleted by hand.
+	Held func(Meta) bool
+	mu   sync.Mutex
 }
+
+// ErrHeld refuses to delete a recording under a legal hold.
+var ErrHeld = errors.New("a legal hold keeps this recording")
 
 func (s *Store) enabled() bool {
 	return s != nil && s.Dir != "" && (s.Enabled == nil || s.Enabled())
@@ -166,9 +172,12 @@ func (s *Store) dataPath(meta Meta) string {
 
 // Delete removes a recording.
 func (s *Store) Delete(id string) error {
-	_, path, err := s.Get(id)
+	meta, path, err := s.Get(id)
 	if err != nil {
 		return err
+	}
+	if s.Held != nil && s.Held(meta) {
+		return ErrHeld
 	}
 	_ = os.Remove(path)
 	return os.Remove(filepath.Join(s.Dir, id+".json"))

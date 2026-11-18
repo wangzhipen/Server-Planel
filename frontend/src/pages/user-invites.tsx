@@ -52,7 +52,7 @@ export function UserInvites({ open, onOpenChange }: { open: boolean; onOpenChang
     userInviteApi.list().then((r) => setItems(r.invites || [])).catch(() => undefined);
   }, []);
   useEffect(reload, [reload]);
-  const roleLabel = (role: string) => (role === "admin" ? t("userInvites.roleAdmin") : role === "readonly" ? t("userInvites.roleReadonly") : t("userInvites.roleMember"));
+  const roleLabel = (role: string) => (role === "admin" ? t("userInvites.roleAdmin") : role === "readonly" ? t("userInvites.roleReadonly") : role === "auditor" ? t("userInvites.roleAuditor") : t("userInvites.roleMember"));
   async function revoke(item: Invite) {
     if (!(await confirm(t("userInvites.revokeConfirm", { email: item.email })))) return;
     try {
@@ -165,7 +165,7 @@ function InviteDialog({ open, onOpenChange, onCreated, roleLabel }: { open: bool
               <label className="space-y-1 text-sm sm:col-span-2"><span className="text-muted-foreground">{t("userInvites.email")}</span><Input className={`w-auto ${field}`} type="email" required maxLength={254} autoComplete="off" value={form.email} onChange={(e) => setForm((v) => ({ ...v, email: e.target.value }))} /></label>
               <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("userInvites.role")}</span>
                 <Select className={`w-auto ${field}`} value={form.role} onChange={(e) => setForm((v) => ({ ...v, role: e.target.value as InviteRole }))}>
-                  {(["member", "readonly", "admin"] as const).map((role) => <option key={role} value={role}>{roleLabel(role)}</option>)}
+                  {(["member", "readonly", "auditor", "admin"] as const).map((role) => <option key={role} value={role}>{roleLabel(role)}</option>)}
                 </Select>
               </label>
               <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("userInvites.days")}</span>
@@ -173,7 +173,7 @@ function InviteDialog({ open, onOpenChange, onCreated, roleLabel }: { open: bool
                   {[1, 2, 3, 5, 7].map((n) => <option key={n} value={n}>{t("userInvites.daysValue", { n })}</option>)}
                 </Select>
               </label>
-              {form.role === "admin" ? <p className="text-xs text-muted-foreground sm:col-span-2">{t("userInvites.adminHint")}</p> : (
+              {form.role === "admin" || form.role === "auditor" ? <p className="text-xs text-muted-foreground sm:col-span-2">{form.role === "admin" ? t("userInvites.adminHint") : t("userInvites.auditorHint")}</p> : (
                 <>
                   {form.role === "member" ? (
                     <label className="space-y-1 text-sm sm:col-span-2"><span className="text-muted-foreground">{t("userInvites.level")}</span>

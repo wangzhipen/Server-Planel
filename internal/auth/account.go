@@ -20,10 +20,13 @@ const (
 	RoleAdmin    = "admin"
 	RoleMember   = "member"
 	RoleReadOnly = "readonly"
+	// RoleAuditor (审计员) reads audit records, logs, recordings and reports
+	// on every host and changes nothing (LA5).
+	RoleAuditor = "auditor"
 )
 
 func validRole(role string) bool {
-	return role == RoleAdmin || role == RoleMember || role == RoleUser || role == RoleReadOnly
+	return role == RoleAdmin || role == RoleMember || role == RoleUser || role == RoleReadOnly || role == RoleAuditor
 }
 
 // Profile is the self-service view of an account.

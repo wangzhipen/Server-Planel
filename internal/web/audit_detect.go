@@ -328,5 +328,10 @@ func (s *Server) auditDetectHandler(logAudit *v8api.LogAuditHandler) *v8api.Audi
 		Deps:         auditDeps(&s.services),
 		VisibleHosts: logAudit.VisibleHosts,
 		SendReport:   func(c *gin.Context) error { return sendAuditReport(c.Request.Context(), &s.services) },
+		Changed: func() {
+			if holds := s.services.AuditHolds; holds != nil {
+				holds.Forget()
+			}
+		},
 	}
 }

@@ -26,9 +26,12 @@ import { PlainButton } from "@/components/ui/plain-button";
 import { AuditTimeline } from "@/pages/audit-timeline";
 import "@/i18n/pages/log-search";
 import "@/i18n/pages/audit-detect";
+import "@/i18n/pages/audit-keep";
 
 const LogSearch = lazy(() => import("@/pages/audit-log-search").then((module) => ({ default: module.LogSearch })));
 const AuditDetect = lazy(() => import("@/pages/audit-detect").then((module) => ({ default: module.AuditDetect })));
+const AuditKeep = lazy(() => import("@/pages/audit-keep").then((module) => ({ default: module.AuditKeep })));
+const AuditHealthLine = lazy(() => import("@/pages/audit-keep").then((module) => ({ default: module.AuditHealthLine })));
 
 type Summary = { total: number; failed: number; logins: number; users: number; hosts: number; changes: number; sensitive?: number };
 
@@ -101,6 +104,8 @@ export function ProductAuditPage() {
   const [exporting, setExporting] = useState(false);
   const session = useV8Query(() => v8Api.getCurrentSession(), [], { dedupKey: "current-session" });
   const isAdmin = session.data?.user?.role === "admin";
+  // An auditor reads everything audited, like an administrator, and changes nothing.
+  const seesAll = isAdmin || session.data?.user?.role === "auditor";
   const [integrity, setIntegrity] = useState<V8AuditVerification | null>(null);
   const [verifying, setVerifying] = useState(false);
   const verify = async () => {
@@ -117,7 +122,7 @@ export function ProductAuditPage() {
   // A link such as /audit?view=detect (the duty card's rule hits) opens that view.
   useEffect(() => {
     const linked = new URLSearchParams(window.location.search).get("view");
-    if (linked && ["operations", "timeline", "logs", "detect"].includes(linked)) setView(linked);
+    if (linked && ["operations", "timeline", "logs", "detect", "protect"].includes(linked)) setView(linked);
   }, [setView]);
   const [range, setRange] = useRemembered<string>("audit.range", "7d");
   const [category, setCategory] = useRemembered("audit.category", "");
@@ -203,17 +208,24 @@ export function ProductAuditPage() {
   return (
     <div className="space-y-5">
       <div className="flex flex-col justify-between gap-3 md:flex-row md:items-end">
-        {view !== "operations" ? <span /> : <p className="text-sm text-muted-foreground">{tx("只列出人和 AI 做的操作；点击任意一条查看完整详情。", "Only what people and the AI did; click any entry for the full details.")}</p>}
+        <div className="space-y-1">
+          {view === "operations" && <p className="text-sm text-muted-foreground">{tx("只列出人和 AI 做的操作；点击任意一条查看完整详情。", "Only what people and the AI did; click any entry for the full details.")}</p>}
+          {seesAll && <Suspense fallback={null}><AuditHealthLine onOpen={() => setView("protect")} /></Suspense>}
+        </div>
         <PageActions>
-          {isAdmin && <Button variant="outline" size="sm" disabled={verifying} onClick={() => void verify()}>{verifying ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}{tx("校验完整性", "Check integrity")}</Button>}
+          {seesAll && <Button variant="outline" size="sm" disabled={verifying} onClick={() => void verify()}>{verifying ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}{tx("校验完整性", "Check integrity")}</Button>}
           <Button variant="outline" size="sm" disabled={exporting || !events.length} onClick={() => void exportCsv()}>{exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}{tx("导出 CSV", "Export CSV")}</Button>
           <Button variant="outline" size="sm" onClick={() => audit.reload()}><RefreshCw className={cn("h-4 w-4", audit.loading && "animate-spin")} />{t("common.refresh")}</Button>
         </PageActions>
       </div>
-      <Segmented label={t("auditTimeline.viewTimeline")} value={view} onValueChange={setView} options={[{ value: "operations", label: t("auditTimeline.viewOperations") }, { value: "timeline", label: t("auditTimeline.viewTimeline") }, { value: "logs", label: t("logSearch.view") }, { value: "detect", label: t("auditDetect.view") }]} />
-      {view === "detect" ? (
+      <Segmented label={t("auditTimeline.viewTimeline")} value={view} onValueChange={setView} options={[{ value: "operations", label: t("auditTimeline.viewOperations") }, { value: "timeline", label: t("auditTimeline.viewTimeline") }, { value: "logs", label: t("logSearch.view") }, { value: "detect", label: t("auditDetect.view") }, ...(seesAll ? [{ value: "protect", label: t("auditKeep.view") }] : [])]} />
+      {view === "protect" && seesAll ? (
         <Suspense fallback={<Loader2 className="mx-auto my-10 h-5 w-5 animate-spin text-muted-foreground" />}>
-          <AuditDetect hostNames={hostNames} isAdmin={isAdmin} />
+          <AuditKeep hostNames={hostNames} isAdmin={isAdmin} />
+        </Suspense>
+      ) : view === "detect" ? (
+        <Suspense fallback={<Loader2 className="mx-auto my-10 h-5 w-5 animate-spin text-muted-foreground" />}>
+          <AuditDetect hostNames={hostNames} isAdmin={isAdmin} canRead={seesAll} />
         </Suspense>
       ) : view === "logs" ? (
         <Card>

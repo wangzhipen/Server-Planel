@@ -34,7 +34,14 @@ const (
 	RoleMember   = "member"
 	RoleUser     = "user"
 	RoleReadOnly = "readonly"
+	// RoleAuditor (审计员, LA5) only reads audit records, logs, recordings
+	// and reports, on every host, and changes nothing.
+	RoleAuditor = "auditor"
 )
+
+// SeesAudit says a role reads every host's audit records: administrators
+// and auditors.
+func SeesAudit(role string) bool { return role == RoleAdmin || role == RoleAuditor }
 
 // ErrLevel wraps ErrDenied, so every handler that maps a denied host to 403
 // does the same for too little permission.
@@ -98,7 +105,7 @@ func RoleCap(role string) Level {
 		return LevelManage
 	case RoleUser:
 		return LevelOperate
-	case RoleReadOnly:
+	case RoleReadOnly, RoleAuditor:
 		return LevelView
 	}
 	return LevelNone
@@ -131,6 +138,9 @@ func (r *AccessResolver) HostLevel(user User, hostID string) (Level, error) {
 	}
 	if user.Role == RoleAdmin {
 		return LevelManage, nil
+	}
+	if user.Role == RoleAuditor {
+		return LevelView, nil
 	}
 	grant, err := r.grantLevel(user.ID, hostID)
 	if err != nil {

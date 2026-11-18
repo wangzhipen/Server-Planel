@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type UIEvent } from "react";
-import { ChevronDown, Clock3, LayoutDashboard, MoreHorizontal, PackageCheck, Search, Server, TerminalSquare, X } from "lucide-react";
+import { BarChart3, Bell, ChevronDown, Clock3, LayoutDashboard, MoreHorizontal, PackageCheck, Search, Server, TerminalSquare, X } from "lucide-react";
 import { APP_ROUTES, appRelativePath, type RouteKey } from "@/app/routes";
-import { NAV_GROUPS } from "@/components/sidebar";
+import { NAV_GROUPS, useNavGroups } from "@/components/sidebar";
 import type { V8Host } from "@/api/v8";
 import { useI18n, localize } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -20,6 +20,11 @@ const bottomTabs: Array<{ key: RouteKey | "more"; icon: typeof Server; zh: strin
   { key: "apps", icon: PackageCheck, zh: "应用", en: "Apps" },
   { key: "terminal", icon: TerminalSquare, zh: "终端", en: "Terminal" },
   { key: "more", icon: MoreHorizontal, zh: "更多", en: "More" },
+];
+
+const auditorTabs: typeof bottomTabs = [
+  { key: "audit", icon: BarChart3, zh: "审计", en: "Audit" },
+  { key: "notifications", icon: Bell, zh: "通知", en: "Notifications" },
 ];
 
 const recentKey = "server-panel-mobile-recent";
@@ -116,6 +121,10 @@ export function MobileShell({
 }) {
   const { t, tx } = useI18n();
   const { setSelectedHostId } = useAppStore();
+  // An auditor's bar holds the audit pages only (log audit LA5).
+  const navGroups = useNavGroups();
+  const auditor = navGroups !== NAV_GROUPS;
+  const barTabs = auditor ? auditorTabs : bottomTabs;
   const [moreOpen, setMoreOpen] = useState(false);
   const [hostSheet, setHostSheet] = useState(false);
   const [query, setQuery] = useState("");
@@ -128,7 +137,7 @@ export function MobileShell({
   const activeSection = relative.match(/^\/hosts\/[^/]+\/([^/]+)/)?.[1] || "";
   const activeHost = hosts.find((host) => host.id === activeHostId);
   const hostModule = relative.match(/^\/hosts\/[^/]+\/(terminal|files)\/?$/)?.[1];
-  const current: RouteKey | "more" = hostModule === "terminal" ? "terminal" : hostScoped ? "hosts" : bottomTabs.some((tab) => tab.key === activeRoute) ? activeRoute : "more";
+  const current: RouteKey | "more" = hostModule === "terminal" ? "terminal" : hostScoped ? "hosts" : barTabs.some((tab) => tab.key === activeRoute) ? activeRoute : "more";
   useEffect(() => {
     // Keep the active module chip in view.
     const chip = moduleBar.current?.querySelector<HTMLElement>("[aria-current=page]");
@@ -188,7 +197,7 @@ export function MobileShell({
     lastScroll.current = top;
     setBarHidden(top > 80 && delta > 0 && target.scrollHeight - target.clientHeight - top > 40);
   };
-  const moreKeys = NAV_GROUPS.flatMap((group) => group.keys).filter((key) => !bottomTabs.some((tab) => tab.key === key) && routeByKey.has(key));
+  const moreKeys = navGroups.flatMap((group) => group.keys).filter((key) => !barTabs.some((tab) => tab.key === key) && routeByKey.has(key));
   const recent = useMemo(() => (moreOpen ? readRecent().filter((key) => moreKeys.includes(key)) : []), [moreOpen]); // eslint-disable-line react-hooks/exhaustive-deps
   const needle = query.trim().toLowerCase();
   const matches = (key: RouteKey) => {
@@ -196,7 +205,7 @@ export function MobileShell({
     const item = routeByKey.get(key)!;
     return `${t(item.labelKey)} ${item.path} ${key}`.toLowerCase().includes(needle);
   };
-  const groups = NAV_GROUPS.map((group) => ({ ...group, keys: group.keys.filter((key) => moreKeys.includes(key) && matches(key)) })).filter((group) => group.keys.length);
+  const groups = navGroups.map((group) => ({ ...group, keys: group.keys.filter((key) => moreKeys.includes(key) && matches(key)) })).filter((group) => group.keys.length);
   const hostNeedle = hostQuery.trim().toLowerCase();
   const visibleHosts = hostNeedle ? hosts.filter((host) => `${host.name} ${host.address}`.toLowerCase().includes(hostNeedle)) : hosts;
   const tile = (key: RouteKey) => {
@@ -239,8 +248,8 @@ export function MobileShell({
           </div>;
         })}
       </main>
-      <nav aria-label={tx("主导航", "Main navigation")} data-hidden={barHidden} className="mobile-tabbar fixed inset-x-0 bottom-0 z-50 grid grid-cols-5 border-t border-border/70 bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur supports-[backdrop-filter]:bg-card/80">
-        {bottomTabs.map((tab) => {
+      <nav aria-label={tx("主导航", "Main navigation")} data-hidden={barHidden} className={cn("mobile-tabbar fixed inset-x-0 bottom-0 z-50 grid border-t border-border/70 bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur supports-[backdrop-filter]:bg-card/80", auditor ? "grid-cols-2" : "grid-cols-5")}>
+        {barTabs.map((tab) => {
           const Icon = tab.icon;
           const active = tab.key === current || (tab.key === "more" && moreOpen);
           return <PlainButton key={tab.key} type="button" aria-current={active ? "page" : undefined} onClick={() => {

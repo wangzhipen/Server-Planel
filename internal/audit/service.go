@@ -46,7 +46,7 @@ type Filter struct {
 	Query         string
 	IncludeSystem bool
 	// Sensitive keeps only actions matching SensitivePatterns.
-	Sensitive bool
+	Sensitive     bool
 	Limit, Offset int
 }
 
@@ -88,6 +88,9 @@ func RecordBestEffort(ctx context.Context, recorder Recorder, event Event) {
 }
 
 type Service struct {
+	// HoldFrom is the earliest moment a legal hold covers (zero for none);
+	// retention never removes records from then on (LA5).
+	HoldFrom   func() time.Time
 	store      Store
 	metricsMu  sync.RWMutex
 	lastRunAt  time.Time
@@ -183,7 +186,13 @@ func (s *Service) Prune(ctx context.Context, keepFor time.Duration, batchSize in
 	if !ok {
 		return RetentionReport{}, errors.New("audit retention is unavailable")
 	}
-	report, err := store.Prune(ctx, time.Now().UTC().Add(-keepFor), batchSize, dryRun)
+	cutoff := time.Now().UTC().Add(-keepFor)
+	if s.HoldFrom != nil {
+		if from := s.HoldFrom(); !from.IsZero() && from.Before(cutoff) {
+			cutoff = from
+		}
+	}
+	report, err := store.Prune(ctx, cutoff, batchSize, dryRun)
 	s.metricsMu.Lock()
 	s.lastRunAt = time.Now().UTC()
 	s.lastReport = report

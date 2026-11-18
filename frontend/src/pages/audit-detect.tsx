@@ -74,7 +74,8 @@ function download(url: string) {
   link.remove();
 }
 
-export function AuditDetect({ hostNames, isAdmin }: { hostNames: Map<string, string>; isAdmin: boolean }) {
+/** isAdmin changes things; canRead (administrators and auditors) reads investigations and reports. */
+export function AuditDetect({ hostNames, isAdmin, canRead = isAdmin }: { hostNames: Map<string, string>; isAdmin: boolean; canRead?: boolean }) {
   const { t, language } = useI18n();
   const { toast } = useToast();
   const [route, setRoute] = useRemembered("auditDetect.route", "");
@@ -90,7 +91,7 @@ export function AuditDetect({ hostNames, isAdmin }: { hostNames: Map<string, str
   const params = new URLSearchParams({ days });
   if (route) params.set("route", route);
   const findings = useV8Query(() => v8Api.call<{ findings: Finding[] }>("GET", `/api/v8/audit/findings?${params}`), [route, days]);
-  const cases = useV8Query(() => (isAdmin ? v8Api.call<{ investigations: Investigation[] }>("GET", "/api/v8/audit/investigations") : Promise.resolve({ investigations: [] as Investigation[] })), [isAdmin]);
+  const cases = useV8Query(() => (canRead ? v8Api.call<{ investigations: Investigation[] }>("GET", "/api/v8/audit/investigations") : Promise.resolve({ investigations: [] as Investigation[] })), [canRead]);
   const sendReport = async () => {
     setSending(true);
     try {
@@ -124,11 +125,11 @@ export function AuditDetect({ hostNames, isAdmin }: { hostNames: Map<string, str
     <div className="space-y-5">
       <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-start">
         <p className="max-w-3xl text-sm text-muted-foreground">{t("auditDetect.intro")}</p>
-        {isAdmin && (
+        {canRead && (
           <div className="flex flex-wrap gap-2">
-            <Button variant="outline" size="sm" onClick={() => setRulesOpen(true)}><Settings className="h-4 w-4" />{t("auditDetect.rules")}</Button>
+            {isAdmin && <Button variant="outline" size="sm" onClick={() => setRulesOpen(true)}><Settings className="h-4 w-4" />{t("auditDetect.rules")}</Button>}
             <Button variant="outline" size="sm" onClick={() => download(`/api/v8/audit/report/html?lang=${language === "en-US" ? "en" : "zh"}`)}><FileText className="h-4 w-4" />{t("auditDetect.report")}</Button>
-            <Button variant="outline" size="sm" loading={sending} onClick={() => void sendReport()}><Send className="h-4 w-4" />{t("auditDetect.reportSend")}</Button>
+            {isAdmin && <Button variant="outline" size="sm" loading={sending} onClick={() => void sendReport()}><Send className="h-4 w-4" />{t("auditDetect.reportSend")}</Button>}
             <Button variant="outline" size="sm" title={t("auditDetect.complianceHint")} onClick={() => download("/api/v8/audit/compliance-pack")}><Download className="h-4 w-4" />{t("auditDetect.compliance")}</Button>
             <Button variant="outline" size="sm" loading={checking} onClick={() => fileInput.current?.click()}><FileCheck2 className="h-4 w-4" />{t("auditDetect.verifyPackage")}</Button>
             <Input ref={fileInput} type="file" accept=".zip,application/zip" className="hidden" aria-label={t("auditDetect.verifyPick")} onChange={(event) => void verifyPackage(event.target.files?.[0])} />
@@ -169,12 +170,12 @@ export function AuditDetect({ hostNames, isAdmin }: { hostNames: Map<string, str
         </CardContent>
       </Card>
 
-      {isAdmin && (
+      {canRead && (
         <Card>
           <CardContent className="space-y-3 pt-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="flex items-center gap-2 text-sm font-medium"><FolderOpen className="h-4 w-4 text-primary" />{t("auditDetect.investigations")}</h3>
-              <Button size="sm" variant="outline" onClick={() => setCreating(true)}><FolderPlus className="h-4 w-4" />{t("auditDetect.newCase")}</Button>
+              {isAdmin && <Button size="sm" variant="outline" onClick={() => setCreating(true)}><FolderPlus className="h-4 w-4" />{t("auditDetect.newCase")}</Button>}
             </div>
             {cases.error ? <ErrorNotice error={cases.error} onRetry={cases.reload} compact />
               : !(cases.data?.investigations || []).length ? <p className="py-4 text-center text-sm text-muted-foreground">{t("auditDetect.investigationsEmpty")}</p>
@@ -199,7 +200,7 @@ export function AuditDetect({ hostNames, isAdmin }: { hostNames: Map<string, str
       {selected && <FindingDrawer finding={selected} hostNames={hostNames} isAdmin={isAdmin} onClose={() => setSelected(null)} />}
       {rulesOpen && <RulesDialog onClose={() => setRulesOpen(false)} />}
       {creating && <CaseDialog hostNames={hostNames} onClose={(id) => { setCreating(false); cases.reload(); if (id) setOpenCase(id); }} />}
-      {openCase && <CaseDetail id={openCase} hostNames={hostNames} onClose={() => { setOpenCase(null); cases.reload(); }} />}
+      {openCase && <CaseDetail id={openCase} hostNames={hostNames} readOnly={!isAdmin} onClose={() => { setOpenCase(null); cases.reload(); }} />}
       {check && <CheckDialog check={check} onClose={() => setCheck(null)} />}
     </div>
   );
@@ -402,7 +403,7 @@ function CaseDialog({ hostNames, onClose }: { hostNames: Map<string, string>; on
   );
 }
 
-function CaseDetail({ id, hostNames, onClose }: { id: string; hostNames: Map<string, string>; onClose: () => void }) {
+function CaseDetail({ id, hostNames, readOnly = false, onClose }: { id: string; hostNames: Map<string, string>; readOnly?: boolean; onClose: () => void }) {
   const { t } = useI18n();
   const { toast } = useToast();
   const detail = useV8Query(() => v8Api.call<{ investigation: Investigation }>("GET", `/api/v8/audit/investigations/${encodeURIComponent(id)}`), [id]);
@@ -453,7 +454,7 @@ function CaseDetail({ id, hostNames, onClose }: { id: string; hostNames: Map<str
                         <span className="text-xs tabular-nums text-muted-foreground">{formatTimestamp(entry.at)}</span>
                         <Badge variant="secondary">{t(`auditDetect.layer_${entry.layer}`)}</Badge>
                         <span className="min-w-0 flex-1 break-words">{entry.summary || entry.refId}</span>
-                        {!item.closedAt && <PlainButton className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-destructive" onClick={() => void remove(entry.id)} aria-label={t("auditDetect.removeItem")}><Trash2 className="h-3.5 w-3.5" /></PlainButton>}
+                        {!item.closedAt && !readOnly && <PlainButton className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-destructive" onClick={() => void remove(entry.id)} aria-label={t("auditDetect.removeItem")}><Trash2 className="h-3.5 w-3.5" /></PlainButton>}
                       </li>
                     ))}
                   </ol>
@@ -464,8 +465,8 @@ function CaseDetail({ id, hostNames, onClose }: { id: string; hostNames: Map<str
           )}
         {item && !editing && (
           <div className="flex flex-wrap justify-end gap-2">
-            <Button variant="outline" disabled={busy} onClick={() => void update({ closed: !item.closedAt })}>{item.closedAt ? t("auditDetect.caseReopen") : t("auditDetect.caseClose")}</Button>
-            {!item.closedAt && <Button variant="outline" onClick={() => setEditing(true)}>{t("common.edit")}</Button>}
+            {!readOnly && <Button variant="outline" disabled={busy} onClick={() => void update({ closed: !item.closedAt })}>{item.closedAt ? t("auditDetect.caseReopen") : t("auditDetect.caseClose")}</Button>}
+            {!item.closedAt && !readOnly && <Button variant="outline" onClick={() => setEditing(true)}>{t("common.edit")}</Button>}
             <Button onClick={() => download(`/api/v8/audit/investigations/${encodeURIComponent(item.id)}/evidence`)}><Download className="h-4 w-4" />{t("auditDetect.exportEvidence")}</Button>
           </div>
         )}

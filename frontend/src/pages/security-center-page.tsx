@@ -1,7 +1,9 @@
 import { hostDisplayName } from "@/lib/host-name";
 import { ErrorNotice } from "@/components/error-notice";
 import { PageBarActions } from "@/components/page-bar-actions";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { appPath } from "@/app/routes";
+import { openAppPath } from "@/lib/app-navigate";
 import { useRemembered } from "@/lib/remembered";
 import { CheckCircle2, EyeOff, Loader2, Plus, RefreshCw, RotateCcw, ShieldAlert, ShieldCheck, Trash2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -108,6 +110,9 @@ function useHostNames() {
   }, [hosts.data]);
 }
 
+// The audit health card (log audit LA5) loads with its own code.
+const AuditHealthCard = lazy(() => import("@/pages/audit-keep").then((module) => ({ default: module.AuditHealthCard })));
+
 export function SecurityCenterPage() {
   const { t, tx } = useI18n();
   const [tab, setTab] = useState<"fixes" | "fleet" | "events" | "keys" | "cis" | "report" | "policies" | "components" | "whitelist" | "settings">("fixes");
@@ -139,6 +144,7 @@ export function SecurityCenterPage() {
       </div>
       <IsolatedHostsBanner refreshKey={refreshKey} onOpenHost={(id) => { setTab("fleet"); setOpenHost(id); }} />
       <OverviewCards overview={overview.data} loading={overview.loading} error={overview.error} hostLabel={hostLabel} onOpenHost={(id) => { setTab("fleet"); setOpenHost(id); }} />
+      <Suspense fallback={null}><AuditHealthCard onOpen={() => openAppPath(appPath("/audit?view=protect"))} /></Suspense>
       <NavTabs label={t("nav.security.label")} className="-mx-1 gap-1 border-b px-1">
         {([["fixes", tx("待修复", "To fix")], ["fleet", tx("主机安全", "Hosts")], ["events", tx("安全事件", "Events")], ["keys", tx("SSH 公钥", "SSH keys")], ["cis", tx("合规基线", "CIS baseline")], ["report", tx("安全报告", "Reports")], ["policies", tx("策略管理", "Policies")], ["components", tx("组件管理", "Components")], ["whitelist", tx("白名单", "Whitelist")], ["settings", tx("防护设置", "Settings")]] as const).map(([key, label]) => (
           <NavTab key={key} active={tab === key} onClick={() => { setTab(key); setOpenHost(""); }} className="h-auto px-3 py-2 text-sm sm:px-4">

@@ -3,13 +3,14 @@ package api
 import (
 	"compress/gzip"
 	"errors"
-	"io"
-	"os"
 	"github.com/dapenginfo/server-panel-v4/internal/api/generated"
+	"io"
 	"net/http"
+	"os"
 	"strconv"
 
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/server"
 	"github.com/dapenginfo/server-panel-v4/internal/termrec"
 	"github.com/gin-gonic/gin"
@@ -23,7 +24,7 @@ type TermRecHandler struct {
 	SetEnabled func(c *gin.Context, enabled bool) error
 	// SetDesktopEnabled stores the remote desktop on/off setting.
 	SetDesktopEnabled func(c *gin.Context, enabled bool) error
-	Audit      *audit.Service
+	Audit             *audit.Service
 }
 
 func RegisterTermRecRoutes(group *gin.RouterGroup, handler *TermRecHandler) {
@@ -36,6 +37,19 @@ func RegisterTermRecRoutes(group *gin.RouterGroup, handler *TermRecHandler) {
 	group.GET(generated.GinPath("desktop.recording.stream"), handler.DesktopStream)
 	group.PUT(generated.GinPath("desktop.recording.settings"), handler.DesktopSettings)
 	group.GET(generated.GinPath("desktop.recording.status"), handler.DesktopStatus)
+}
+
+// reader lets administrators and auditors look at recordings.
+func (h *TermRecHandler) reader(c *gin.Context) (server.Principal, bool) {
+	principal, ok := server.CurrentPrincipal(c)
+	if ok && principal.Role == hosts.RoleAuditor {
+		if h == nil || h.Store == nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "terminal recording is unavailable"})
+			return server.Principal{}, false
+		}
+		return principal, true
+	}
+	return h.admin(c)
 }
 
 func (h *TermRecHandler) admin(c *gin.Context) (server.Principal, bool) {
@@ -56,7 +70,7 @@ func (h *TermRecHandler) admin(c *gin.Context) (server.Principal, bool) {
 }
 
 func (h *TermRecHandler) List(c *gin.Context) {
-	if _, ok := h.admin(c); !ok {
+	if _, ok := h.reader(c); !ok {
 		return
 	}
 	limit, _ := strconv.Atoi(c.Query("limit"))
@@ -64,12 +78,13 @@ func (h *TermRecHandler) List(c *gin.Context) {
 		limit = 200
 	}
 	enabled := h.Store.Enabled == nil || h.Store.Enabled()
+	recordView(c, h.Audit, "terminal-recordings")
 	c.JSON(http.StatusOK, gin.H{"success": true, "enabled": enabled, "recordings": h.Store.List(c.Query("hostId"), limit)})
 }
 
 // Search finds recorded output lines (usually echoed commands) containing q.
 func (h *TermRecHandler) Search(c *gin.Context) {
-	if _, ok := h.admin(c); !ok {
+	if _, ok := h.reader(c); !ok {
 		return
 	}
 	query := c.Query("q")
@@ -77,11 +92,12 @@ func (h *TermRecHandler) Search(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "search for 2 to 200 characters"})
 		return
 	}
+	recordView(c, h.Audit, "terminal-recordings")
 	c.JSON(http.StatusOK, gin.H{"success": true, "matches": h.Store.Search(c.Query("hostId"), query, 100)})
 }
 
 func (h *TermRecHandler) Cast(c *gin.Context) {
-	principal, ok := h.admin(c)
+	principal, ok := h.reader(c)
 	if !ok {
 		return
 	}
@@ -107,6 +123,10 @@ func (h *TermRecHandler) Delete(c *gin.Context) {
 		outcome = "failed"
 	}
 	audit.RecordBestEffort(c.Request.Context(), h.Audit, audit.Event{UserID: principal.ID, Username: principal.Username, Role: principal.Role, Action: "terminal.recording.delete", Target: c.Param("recordingId"), Outcome: outcome})
+	if errors.Is(err, termrec.ErrHeld) {
+		c.JSON(http.StatusConflict, gin.H{"success": false, "code": "legal_hold", "message": err.Error()})
+		return
+	}
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "recording not found"})
 		return
@@ -141,7 +161,7 @@ func (h *TermRecHandler) Settings(c *gin.Context) {
 
 // DesktopList lists remote desktop recordings and whether new sessions are recorded.
 func (h *TermRecHandler) DesktopList(c *gin.Context) {
-	if _, ok := h.admin(c); !ok {
+	if _, ok := h.reader(c); !ok {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "enabled": h.Store.DesktopRecording(), "recordings": h.Store.ListDesktop(c.Query("hostId"), 200)})
@@ -150,7 +170,7 @@ func (h *TermRecHandler) DesktopList(c *gin.Context) {
 // DesktopStream sends a desktop recording uncompressed, as the Guacamole
 // player reads it.
 func (h *TermRecHandler) DesktopStream(c *gin.Context) {
-	principal, ok := h.admin(c)
+	principal, ok := h.reader(c)
 	if !ok {
 		return
 	}

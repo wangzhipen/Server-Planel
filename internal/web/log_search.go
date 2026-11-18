@@ -73,10 +73,11 @@ func (s *Server) agentOpsLogs(writer http.ResponseWriter, request *http.Request)
 
 func (s *Server) logSearchHandler(logAudit *v8api.LogAuditHandler) *v8api.LogSearchHandler {
 	return &v8api.LogSearchHandler{
-		Store:        s.services.OpLogs,
-		Audit:        s.services.Audit,
-		CanHost:      logAudit.CanHost,
-		VisibleHosts: logAudit.VisibleHosts,
+		Store:              s.services.OpLogs,
+		Audit:              s.services.Audit,
+		RetentionShortened: retentionShortened(&s.services),
+		CanHost:            logAudit.CanHost,
+		VisibleHosts:       logAudit.VisibleHosts,
 		Host: func(c *gin.Context, hostID string) (string, bool, bool) {
 			platform, found := "linux", s.services.Hosts == nil
 			if s.services.Hosts != nil {

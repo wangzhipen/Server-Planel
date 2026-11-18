@@ -44,6 +44,8 @@ func writeRecoveryError(c *gin.Context, err error) {
 		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "the recovery point does not exist"})
 	case errors.Is(err, recovery.ErrDenied), errors.Is(err, hosts.ErrDenied):
 		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "no access to this recovery point"})
+	case errors.Is(err, recovery.ErrHeld):
+		c.JSON(http.StatusConflict, gin.H{"success": false, "code": "legal_hold", "message": err.Error()})
 	case errors.Is(err, recovery.ErrGone):
 		c.JSON(http.StatusGone, gin.H{"success": false, "code": "recovery_gone", "message": err.Error()})
 	case errors.Is(err, recovery.ErrInvalid), errors.Is(err, recovery.ErrUnsupported), errors.Is(err, trial.ErrBusy), errors.Is(err, trial.ErrNotOpen):

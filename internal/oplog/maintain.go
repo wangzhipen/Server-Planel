@@ -65,7 +65,7 @@ func (s *Store) Maintain(ctx context.Context) (MaintainResult, error) {
 	}
 	kept := segments[:0]
 	for _, row := range segments {
-		if row.Closed && row.ToAt.Before(cutoff) {
+		if row.Closed && row.ToAt.Before(cutoff) && !s.held(row) && (s.Keep == nil || !s.Keep(row)) {
 			if err := s.removeSegmentLocked(ctx, row); err != nil {
 				return out, err
 			}
@@ -85,7 +85,7 @@ func (s *Store) Maintain(ctx context.Context) (MaintainResult, error) {
 			if used < usage.CapBytes*8/10 {
 				break
 			}
-			if !row.Closed {
+			if !row.Closed || s.held(row) {
 				continue
 			}
 			if err := s.removeSegmentLocked(ctx, row); err != nil {

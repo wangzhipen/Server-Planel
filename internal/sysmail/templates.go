@@ -36,6 +36,9 @@ const (
 	EventAccountDisabled  = "account-disabled"
 	EventRoleChanged      = "role-changed"
 	EventPasskeyAdded     = "passkey-added"
+	// Sent to every administrator (log audit LA5).
+	EventAuditHold      = "audit-hold"
+	EventAuditRetention = "audit-retention"
 )
 
 // securityEvents: subject and what happened, in Chinese and English. The
@@ -51,11 +54,13 @@ var securityEvents = map[string][4]string{
 	EventAccountDisabled:  {"你的账号已被停用", "管理员停用了你的账号，所有已登录的设备都已退出", "Your account was disabled", "An administrator disabled your account and every signed-in device was signed out"},
 	EventRoleChanged:      {"你的账号角色已变更", "管理员修改了你的账号角色", "Your account role changed", "An administrator changed your account's role"},
 	EventPasskeyAdded:     {"你的账号添加了 Passkey", "你的账号添加了一个新的 Passkey，它可以用来登录", "A passkey was added to your account", "A new passkey that can sign in to your account was added"},
+	EventAuditHold:        {"审计数据的冻结有变化", "有管理员冻结或解冻了审计数据；冻结期间，保留期不会清理这些记录", "An audit data hold changed", "An administrator placed or released a legal hold on audit data; while held, retention does not remove it"},
+	EventAuditRetention:   {"审计保留期被缩短", "有管理员缩短了审计记录或日志的保留期，更早的记录将被清理", "Audit retention was shortened", "An administrator shortened the retention of audit records or logs; older records will be removed"},
 }
 
 // roleName is the role as an invitation mail names it.
 func roleName(role string, en bool) string {
-	names := map[string][2]string{"admin": {"管理员", "administrator"}, "member": {"成员", "member"}, "readonly": {"只读成员", "read-only member"}}
+	names := map[string][2]string{"admin": {"管理员", "administrator"}, "member": {"成员", "member"}, "readonly": {"只读成员", "read-only member"}, "auditor": {"审计员", "auditor"}}
 	name, ok := names[role]
 	if !ok {
 		return role

@@ -36,7 +36,18 @@ type WorkflowHandler struct {
 	settings    *settings.Service
 	// Notices mails owners about administrator changes to their accounts.
 	Notices *secnotice.Notifier
+	// RetentionShortened tells every administrator that a retention was
+	// shortened (log audit LA5); what names it, from and to are days (0 is
+	// "kept forever").
+	RetentionShortened func(ctx context.Context, who server.Principal, what string, from, to int)
+	// AuditHealth runs the full audit check (chains, seals, gaps) that
+	// /audit/verify returns with the panel chain (LA5).
+	AuditHealth func(ctx context.Context) (any, error)
 }
+
+// Shortened says a retention change removes records sooner (0 keeps them
+// forever).
+func Shortened(from, to int) bool { return to > 0 && (from <= 0 || to < from) }
 
 func NewWorkflowHandler(tasks *taskcenter.Service, transfers *transfer.Service, coordinator *transfer.Coordinator, authService *auth.Service, hostAccess *hosts.AccessResolver, auditService *audit.Service, settingsService *settings.Service) *WorkflowHandler {
 	return &WorkflowHandler{tasks: tasks, transfers: transfers, coordinator: coordinator, auth: authService, hosts: hostAccess, audit: auditService, settings: settingsService}
@@ -290,7 +301,7 @@ func (h *WorkflowHandler) ListAudit(c *gin.Context) {
 		return
 	}
 	filter := audit.Filter{HostID: c.Query("hostId"), Action: c.Query("action"), Outcome: c.Query("outcome"), ExcludeAction: c.Query("excludeAction"), Category: c.Query("category"), Query: c.Query("q"), IncludeSystem: c.Query("system") == "1", Sensitive: c.Query("sensitive") == "1", Limit: queryInt(c.Query("limit"), 100), Offset: queryInt(c.Query("offset"), 0)}
-	if principal.Role != "admin" {
+	if !hosts.SeesAudit(principal.Role) {
 		filter.UserID = principal.ID
 	} else if user := strings.TrimSpace(c.Query("userId")); user != "" {
 		filter.UserID = user
@@ -312,6 +323,7 @@ func (h *WorkflowHandler) ListAudit(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "audit unavailable"})
 		return
 	}
+	recordView(c, h.audit, "panel-audit")
 	response := gin.H{"success": true, "events": items, "hasMore": len(items) == filter.Limit}
 	if c.Query("summary") == "1" {
 		if summary, summaryErr := h.audit.Summary(c.Request.Context(), filter); summaryErr == nil {
@@ -387,7 +399,7 @@ func (h *WorkflowHandler) VerifyAudit(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if actor.Role != "admin" {
+	if !hosts.SeesAudit(actor.Role) {
 		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "admin access required"})
 		return
 	}
@@ -403,7 +415,13 @@ func (h *WorkflowHandler) VerifyAudit(c *gin.Context) {
 	if !result.Intact {
 		h.record(c, principal, "audit.verify", "", strconv.FormatInt(result.BrokenAt, 10), "failed")
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "intact": result.Intact, "checked": result.Checked, "firstSeq": result.FirstSeq, "lastSeq": result.LastSeq, "unchained": result.Unchained, "brokenAt": result.BrokenAt, "brokenId": result.BrokenID, "reason": result.Reason, "checkedAt": result.CheckedAt.Format(time.RFC3339)})
+	response := gin.H{"success": true, "intact": result.Intact, "checked": result.Checked, "firstSeq": result.FirstSeq, "lastSeq": result.LastSeq, "unchained": result.Unchained, "brokenAt": result.BrokenAt, "brokenId": result.BrokenID, "reason": result.Reason, "checkedAt": result.CheckedAt.Format(time.RFC3339)}
+	if h.AuditHealth != nil {
+		if health, err := h.AuditHealth(c.Request.Context()); err == nil {
+			response["health"] = health
+		}
+	}
+	c.JSON(http.StatusOK, response)
 }
 
 func retentionResponse(success bool, report audit.RetentionReport, retentionDays int, status audit.RetentionStatus) gin.H {
@@ -643,6 +661,12 @@ func (h *WorkflowHandler) SaveSettings(c *gin.Context) {
 	}
 	if hasPrincipal && previousErr == nil && previous.AuditHistoryRetentionDays != saved.AuditHistoryRetentionDays {
 		h.record(c, principal, "settings.audit-retention.update", "", strconv.Itoa(saved.AuditHistoryRetentionDays), "success")
+		if Shortened(previous.AuditHistoryRetentionDays, saved.AuditHistoryRetentionDays) {
+			h.record(c, principal, "audit.retention.shorten", "panel-audit", strconv.Itoa(previous.AuditHistoryRetentionDays)+" -> "+strconv.Itoa(saved.AuditHistoryRetentionDays)+" days", "success")
+			if h.RetentionShortened != nil {
+				h.RetentionShortened(c.Request.Context(), principal, "panel-audit", previous.AuditHistoryRetentionDays, saved.AuditHistoryRetentionDays)
+			}
+		}
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "settings": saved})
 }

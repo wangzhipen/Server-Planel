@@ -150,6 +150,29 @@ func recordChained(ctx context.Context, database *sql.DB, dialect chainDialect, 
 	if err := ensureChainHead(ctx, database); err != nil {
 		return err
 	}
+	// SQLite cannot wait for a read transaction that turns into a write
+	// while another connection commits: it fails at once with "database is
+	// locked". Records must not be lost to that, so try again briefly.
+	var err error
+	for attempt := 0; attempt < 8; attempt++ {
+		if err = insertChained(ctx, database, dialect, key, event); err == nil || dialect.postgres || !sqliteBusy(err) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(time.Duration(attempt+1) * 15 * time.Millisecond):
+		}
+	}
+	return err
+}
+
+func sqliteBusy(err error) bool {
+	text := err.Error()
+	return strings.Contains(text, "SQLITE_BUSY") || strings.Contains(text, "database is locked")
+}
+
+func insertChained(ctx context.Context, database *sql.DB, dialect chainDialect, key []byte, event Event) error {
 	tx, err := database.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -328,4 +351,144 @@ func verifyChain(ctx context.Context, database *sql.DB, dialect chainDialect, ke
 		return result.broken(expected, "", fmt.Sprintf("the records and the chain head disagree (newest records deleted?): the records end at %d, the head says %d", expected-1, headSeq)), nil
 	}
 	return result, nil
+}
+
+// chainHead is the newest link of the panel chain.
+func chainHead(ctx context.Context, database *sql.DB) (int64, string, error) {
+	if err := ensureChainHead(ctx, database); err != nil {
+		return 0, "", err
+	}
+	var seq int64
+	var hash string
+	err := database.QueryRowContext(ctx, `SELECT seq,hash FROM audit_chain WHERE id=1`).Scan(&seq, &hash)
+	return seq, hash, err
+}
+
+// chainHashAt is the stored hash of one link; found is false when retention
+// removed it.
+func chainHashAt(ctx context.Context, database *sql.DB, dialect chainDialect, seq int64) (string, bool, error) {
+	var hash string
+	err := database.QueryRowContext(ctx, dialect.query(`SELECT row_hash FROM audit_events WHERE chain_seq=?`), seq).Scan(&hash)
+	if err == nil {
+		return hash, true, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return "", false, err
+	}
+	var pruned int64
+	if err = database.QueryRowContext(ctx, `SELECT pruned_seq,pruned_hash FROM audit_chain WHERE id=1`).Scan(&pruned, &hash); err == nil && pruned == seq {
+		return hash, true, nil
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", false, err
+	}
+	return "", false, nil
+}
+
+func (s *sqliteStore) Head(ctx context.Context) (int64, string, error) {
+	return chainHead(ctx, s.database)
+}
+
+func (s *sqliteStore) HashAt(ctx context.Context, seq int64) (string, bool, error) {
+	return chainHashAt(ctx, s.database, s.dialect, seq)
+}
+
+func (s *postgresStore) Head(ctx context.Context) (int64, string, error) {
+	return chainHead(ctx, s.database)
+}
+
+func (s *postgresStore) HashAt(ctx context.Context, seq int64) (string, bool, error) {
+	return chainHashAt(ctx, s.database, postgresDialect, seq)
+}
+
+type chainReader interface {
+	Head(context.Context) (int64, string, error)
+	HashAt(context.Context, int64) (string, bool, error)
+}
+
+// ChainHead is the newest link of the panel audit chain (daily seals, LA5).
+func (s *Service) ChainHead(ctx context.Context) (int64, string, error) {
+	if s == nil || s.store == nil {
+		return 0, "", errors.New("audit service is not configured")
+	}
+	reader, ok := s.store.(chainReader)
+	if !ok {
+		return 0, "", ErrNoChain
+	}
+	return reader.Head(ctx)
+}
+
+// ChainHashAt is the stored hash of one link of the panel chain; found is
+// false when retention removed it.
+func (s *Service) ChainHashAt(ctx context.Context, seq int64) (string, bool, error) {
+	if s == nil || s.store == nil {
+		return "", false, errors.New("audit service is not configured")
+	}
+	reader, ok := s.store.(chainReader)
+	if !ok {
+		return "", false, ErrNoChain
+	}
+	return reader.HashAt(ctx, seq)
+}
+
+// SeqEvent is an event with its place in the chain (for exports).
+type SeqEvent struct {
+	Event
+	Seq int64 `json:"seq"`
+}
+
+func (s *sqliteStore) After(ctx context.Context, seq int64, limit int) ([]SeqEvent, error) {
+	rows, err := s.database.QueryContext(ctx, `SELECT id,user_id,username,role,action,COALESCE(host_id,''),target,outcome,message,created_at,chain_seq FROM audit_events WHERE chain_seq > ? ORDER BY chain_seq LIMIT ?`, seq, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []SeqEvent{}
+	for rows.Next() {
+		var item SeqEvent
+		var created string
+		if err := rows.Scan(&item.ID, &item.UserID, &item.Username, &item.Role, &item.Action, &item.HostID, &item.Target, &item.Outcome, &item.Message, &created, &item.Seq); err != nil {
+			return nil, err
+		}
+		item.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
+		out = append(out, item)
+	}
+	return out, rows.Err()
+}
+
+func (s *postgresStore) After(ctx context.Context, seq int64, limit int) ([]SeqEvent, error) {
+	rows, err := s.database.QueryContext(ctx, `SELECT id,user_id,username,role,action,COALESCE(host_id,''),target,outcome,message,ROUND(EXTRACT(EPOCH FROM created_at)*1000000)::bigint,chain_seq FROM audit_events WHERE chain_seq > $1 ORDER BY chain_seq LIMIT $2`, seq, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []SeqEvent{}
+	for rows.Next() {
+		var item SeqEvent
+		var created int64
+		if err := rows.Scan(&item.ID, &item.UserID, &item.Username, &item.Role, &item.Action, &item.HostID, &item.Target, &item.Outcome, &item.Message, &created, &item.Seq); err != nil {
+			return nil, err
+		}
+		item.CreatedAt = time.UnixMicro(created).UTC()
+		out = append(out, item)
+	}
+	return out, rows.Err()
+}
+
+// After returns up to limit chained events after a chain position, oldest
+// first (exports to SIEMs, LA5).
+func (s *Service) After(ctx context.Context, seq int64, limit int) ([]SeqEvent, error) {
+	if s == nil || s.store == nil {
+		return nil, errors.New("audit service is not configured")
+	}
+	reader, ok := s.store.(interface {
+		After(context.Context, int64, int) ([]SeqEvent, error)
+	})
+	if !ok {
+		return nil, ErrNoChain
+	}
+	if limit <= 0 || limit > 1000 {
+		limit = 500
+	}
+	return reader.After(ctx, seq, limit)
 }

@@ -41,7 +41,10 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/appcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/auditcase"
+	"github.com/dapenginfo/server-panel-v4/internal/auditexport"
+	"github.com/dapenginfo/server-panel-v4/internal/auditholds"
 	"github.com/dapenginfo/server-panel-v4/internal/auditrules"
+	"github.com/dapenginfo/server-panel-v4/internal/auditseal"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
 	"github.com/dapenginfo/server-panel-v4/internal/backup"
 	"github.com/dapenginfo/server-panel-v4/internal/backupcenter"
@@ -216,6 +219,12 @@ type Services struct {
 	// (log audit LA4).
 	AuditRules *auditrules.Engine
 	AuditCases *auditcase.Store
+	// AuditHolds, AuditSeals, AuditArchive and AuditExport protect the audit
+	// records themselves (log audit LA5).
+	AuditHolds   *auditholds.Store
+	AuditSeals   *auditseal.Sealer
+	AuditArchive *auditseal.Archiver
+	AuditExport  *auditexport.Exporter
 	// Recovery is the unified recycle bin: a point before every delete (LA7).
 	Recovery *recovery.Service
 	// Blueprints runs the launch recipes (design B).
@@ -1131,6 +1140,7 @@ func NewServer(services Services) *Server {
 	wireLogSearch(&services)
 	wireAuditDetect(&services)
 	wireRecovery(&services)
+	wireAuditKeep(&services)
 	wireReleases(&services)
 	if services.Duty == nil {
 		services.Duty = newDuty(&services)
