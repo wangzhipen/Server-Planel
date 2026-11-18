@@ -169,3 +169,5 @@ POST /api/v8/blueprints/{blueprintId}/run
 POST /api/v8/blueprints/runs/{runId}/retry
 POST /api/v8/blueprints/runs/{runId}/undo
 GET /api/v8/hosts/{hostId}/log-audit
+# LA3: the handler checks the host itself (canSee); PUT is admin only.
+GET /api/v8/hosts/{hostId}/log-sources

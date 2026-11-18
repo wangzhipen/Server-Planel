@@ -3,7 +3,7 @@ import { HostLink } from "@/components/host-link";
 import { FilterBar, PageActions } from "@/components/page-shell";
 import { uiLocale } from "@/lib/formatters";
 import { useRemembered } from "@/lib/remembered";
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Bot, Copy, Download, FileText, Globe, HardDrive, KeyRound, Loader2, Package, RefreshCw, Search, Settings, ShieldCheck, Terminal, X, Archive, Activity, Server, type LucideIcon } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import type { V8AuditVerification } from "@/api/generated/v8";
@@ -24,6 +24,9 @@ import { auditCategories, auditCategory, auditChannel, auditTitle, failed, isCom
 import { isSensitiveAction } from "@/pages/audit-format";
 import { PlainButton } from "@/components/ui/plain-button";
 import { AuditTimeline } from "@/pages/audit-timeline";
+import "@/i18n/pages/log-search";
+
+const LogSearch = lazy(() => import("@/pages/audit-log-search").then((module) => ({ default: module.LogSearch })));
 
 type Summary = { total: number; failed: number; logins: number; users: number; hosts: number; changes: number; sensitive?: number };
 
@@ -193,15 +196,23 @@ export function ProductAuditPage() {
   return (
     <div className="space-y-5">
       <div className="flex flex-col justify-between gap-3 md:flex-row md:items-end">
-        {view === "timeline" ? <span /> : <p className="text-sm text-muted-foreground">{tx("只列出人和 AI 做的操作；点击任意一条查看完整详情。", "Only what people and the AI did; click any entry for the full details.")}</p>}
+        {view !== "operations" ? <span /> : <p className="text-sm text-muted-foreground">{tx("只列出人和 AI 做的操作；点击任意一条查看完整详情。", "Only what people and the AI did; click any entry for the full details.")}</p>}
         <PageActions>
           {isAdmin && <Button variant="outline" size="sm" disabled={verifying} onClick={() => void verify()}>{verifying ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}{tx("校验完整性", "Check integrity")}</Button>}
           <Button variant="outline" size="sm" disabled={exporting || !events.length} onClick={() => void exportCsv()}>{exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}{tx("导出 CSV", "Export CSV")}</Button>
           <Button variant="outline" size="sm" onClick={() => audit.reload()}><RefreshCw className={cn("h-4 w-4", audit.loading && "animate-spin")} />{t("common.refresh")}</Button>
         </PageActions>
       </div>
-      <Segmented label={t("auditTimeline.viewTimeline")} value={view} onValueChange={setView} options={[{ value: "operations", label: t("auditTimeline.viewOperations") }, { value: "timeline", label: t("auditTimeline.viewTimeline") }]} />
-      {view === "timeline" ? (
+      <Segmented label={t("auditTimeline.viewTimeline")} value={view} onValueChange={setView} options={[{ value: "operations", label: t("auditTimeline.viewOperations") }, { value: "timeline", label: t("auditTimeline.viewTimeline") }, { value: "logs", label: t("logSearch.view") }]} />
+      {view === "logs" ? (
+        <Card>
+          <CardContent className="pt-5">
+            <Suspense fallback={<Loader2 className="mx-auto my-10 h-5 w-5 animate-spin text-muted-foreground" />}>
+              <LogSearch hostNames={hostNames} isAdmin={isAdmin} />
+            </Suspense>
+          </CardContent>
+        </Card>
+      ) : view === "timeline" ? (
         <Card>
           <CardContent className="pt-5">
             <AuditTimeline hostNames={hostNames} userNames={userNames} isAdmin={isAdmin} onOpenPanel={setSelected} />

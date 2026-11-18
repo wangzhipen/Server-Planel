@@ -213,6 +213,7 @@ func (d *Deps) Toolset() ai.LocalToolset {
 		tools = append(tools, d.jobTools(operator)...)
 		tools = append(tools, d.changeTools()...)
 		tools = append(tools, d.recoveryTools(operator)...)
+		tools = append(tools, d.logSearchTools()...)
 		tools = append(tools, d.scheduleTools(admin)...)
 		tools = append(tools, d.k8sTools(admin)...)
 		tools = append(tools, d.moduleTools(operator, admin)...)
@@ -267,7 +268,7 @@ func (d *Deps) supports(name string) bool {
 		return d.Market != nil
 	case "port_mappings_list", "port_mapping_test", "port_mapping_create":
 		return d.PortMap != nil
-	case "panel_api_catalog", "panel_api_read", "panel_api_call", "recovery_list", ai.RecoveryRestoreTool:
+	case "panel_api_catalog", "panel_api_read", "panel_api_call", "recovery_list", ai.RecoveryRestoreTool, "audit_search", "audit_trace", "log_search":
 		return d.PanelAPI != nil
 	}
 	return d.Hosts != nil

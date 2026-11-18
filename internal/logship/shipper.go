@@ -68,6 +68,15 @@ type Shipper struct {
 	// StartFields are added to the agent_start event (e.g. "ledger": "1"
 	// once this Agent keeps a command ledger).
 	StartFields map[string]string
+	// Configure, when set, replaces Collectors before every collection (the
+	// operational shipper follows the panel's list of sources).
+	Configure func() []Collector
+	// CycleLimit caps the lines one collection keeps; the rest are counted
+	// as dropped and never numbered, so the panel sees no gap.
+	CycleLimit int
+	// Quiet leaves out the Agent start, stop and clock events (they belong
+	// to the audit shipper).
+	Quiet bool
 
 	mu       sync.Mutex
 	loaded   bool
@@ -252,7 +261,10 @@ func (s *Shipper) Emit(event protocol.LogEvent) error {
 
 // collect runs every collector once and buffers what they found.
 func (s *Shipper) collect(ctx context.Context, now time.Time) error {
-	if !s.lastTick.IsZero() {
+	if s.Configure != nil {
+		s.Collectors = s.Configure()
+	}
+	if !s.Quiet && !s.lastTick.IsZero() {
 		monotonic := now.Sub(s.lastTick)
 		wall := now.Round(0).Sub(s.lastTick.Round(0))
 		if drift := wall - monotonic; drift > clockJumpLimit || drift < -clockJumpLimit {
@@ -264,6 +276,7 @@ func (s *Shipper) collect(ctx context.Context, now time.Time) error {
 		}
 	}
 	s.lastTick = now
+	kept := 0
 	for _, collector := range s.Collectors {
 		name := collector.Source()
 		state := s.source(name)
@@ -276,7 +289,16 @@ func (s *Shipper) collect(ctx context.Context, now time.Time) error {
 		} else {
 			delete(s.errs, name)
 		}
-		if err = s.appendSpool(s.add(name, result.Events, now)); err != nil {
+		events := result.Events
+		if s.CycleLimit > 0 {
+			if room := s.CycleLimit - kept; len(events) > room {
+				room = max(room, 0)
+				s.dropped[name] += int64(len(events) - room)
+				events = events[:room]
+			}
+			kept += len(events)
+		}
+		if err = s.appendSpool(s.add(name, events, now)); err != nil {
 			return err
 		}
 		if result.Cursor != "" {
@@ -376,8 +398,10 @@ func (s *Shipper) Run(ctx context.Context, version string, report func(error)) {
 	for key, value := range s.StartFields {
 		start[key] = value
 	}
-	if err := s.Emit(ev(KindAgentStart, "", "", "", "", "Agent "+version+" 已启动 / started", start)); err != nil && report != nil {
-		report(err)
+	if !s.Quiet {
+		if err := s.Emit(ev(KindAgentStart, "", "", "", "", "Agent "+version+" 已启动 / started", start)); err != nil && report != nil {
+			report(err)
+		}
 	}
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -387,7 +411,9 @@ func (s *Shipper) Run(ctx context.Context, version string, report func(error)) {
 		}
 		select {
 		case <-ctx.Done():
-			_ = s.Emit(ev(KindAgentStop, "", "", "", "", "Agent "+version+" 正在停止 / stopping", map[string]string{"version": version}))
+			if !s.Quiet {
+				_ = s.Emit(ev(KindAgentStop, "", "", "", "", "Agent "+version+" 正在停止 / stopping", map[string]string{"version": version}))
+			}
 			stopCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			s.mu.Lock()
 			_ = s.ship(stopCtx)

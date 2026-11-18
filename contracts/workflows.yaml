@@ -129,6 +129,43 @@ routes:
     path: /api/v8/audit/trace/{traceId}
     response: V8AuditTrace
     permission: authenticated
+  - name: logsearch.search
+    method: GET
+    path: /api/v8/log-search
+    response: V8LogSearch
+    permission: authenticated
+  - name: logsearch.context
+    method: GET
+    path: /api/v8/log-search/context/{lineId}
+    response: V8LogSearchContext
+    permission: authenticated
+  - name: logsearch.attacks
+    method: GET
+    path: /api/v8/log-search/attacks
+    response: V8LogSearchAttacks
+    permission: authenticated
+  - name: logsearch.settings
+    method: GET
+    path: /api/v8/log-search/settings
+    response: V8LogSearchSettings
+    permission: authenticated
+  - name: logsearch.settings.update
+    method: PUT
+    path: /api/v8/log-search/settings
+    request: V8LogSearchSettingsInput
+    response: V8LogSearchSettings
+    permission: admin
+  - name: logsearch.host.sources
+    method: GET
+    path: /api/v8/hosts/{hostId}/log-sources
+    response: V8LogSources
+    permission: authenticated
+  - name: logsearch.host.sources.update
+    method: PUT
+    path: /api/v8/hosts/{hostId}/log-sources
+    request: V8LogSourcesInput
+    response: V8LogSources
+    permission: admin
   - name: users.list
     method: GET
     path: /api/v8/users
@@ -372,6 +409,42 @@ schema:
       items: object[]
       hasMore: boolean
       next: string
+  V8LogSearch:
+    fields:
+      success: boolean
+      lines: object[]
+      next: string?
+      partial: boolean?
+      scanned: integer
+      clusters: object[]?
+      clustered: integer?
+  V8LogSearchContext:
+    fields:
+      success: boolean
+      lines: object[]
+      lineId: string
+  V8LogSearchAttacks:
+    fields:
+      success: boolean
+      summary: object
+  V8LogSearchSettings:
+    fields:
+      success: boolean
+      settings: object
+      usage: object
+  V8LogSearchSettingsInput:
+    fields:
+      retentionDays: integer
+      capBytes: integer
+  V8LogSources:
+    fields:
+      success: boolean
+      sources: object[]
+      supported: boolean
+      platform: string
+  V8LogSourcesInput:
+    fields:
+      sources: object[]
   V8AuditTrace:
     fields:
       success: boolean

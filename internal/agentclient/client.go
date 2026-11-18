@@ -239,6 +239,22 @@ func Logs(ctx context.Context, client *http.Client, c Config, sources []protocol
 	return response.Accepted, nil
 }
 
+// OpsLogs ships operational log lines (log audit LA3) and returns what the
+// panel stored and the sources it wants from now on.
+func OpsLogs(ctx context.Context, client *http.Client, c Config, sources []protocol.LogSourceState, events []protocol.LogEvent) (map[string]int64, []protocol.OpsLogSource, error) {
+	var response protocol.LogsResponse
+	if err := request(ctx, client, c.PanelURL, "/agent/v8/oplogs", c.Credential, protocol.LogsRequest{Envelope: envelope(c), Sources: sources, Events: events}, &response); err != nil {
+		return nil, nil, err
+	}
+	if !response.Success {
+		if response.Error != "" {
+			return nil, nil, errors.New(response.Error)
+		}
+		return nil, nil, errors.New("agent operational logs rejected")
+	}
+	return response.Accepted, response.Collect, nil
+}
+
 func envelope(c Config) protocol.Envelope {
 	return protocol.Envelope{ProtocolVersion: protocol.Version, AgentVersion: c.AgentVersion, AgentID: c.AgentID, HostID: c.HostID, Timestamp: time.Now().UTC().Format(time.RFC3339Nano)}
 }

@@ -277,7 +277,20 @@ type LogsResponse struct {
 	Success  bool             `json:"success"`
 	Accepted map[string]int64 `json:"accepted,omitempty"`
 	Error    string           `json:"error,omitempty"`
+	// Collect, on /agent/v8/oplogs only, is the full list of operational log
+	// sources this host should ship (log audit LA3); empty means none.
+	Collect []OpsLogSource `json:"collect,omitempty"`
 }
+
+// OpsLogSource is one operational log the panel asks an Agent to ship: a
+// systemd unit, a log file, a container, or a web server access log.
+type OpsLogSource struct {
+	Kind   string `json:"kind"`
+	Target string `json:"target"`
+}
+
+// Source is the name the Agent ships the source under.
+func (s OpsLogSource) Source() string { return s.Kind + ":" + s.Target }
 
 // InventoryCommand is sent over a purpose-bound tunnel to request a fresh
 // Agent-owned snapshot. It contains no command or target path.

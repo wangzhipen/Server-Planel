@@ -164,11 +164,7 @@ func dockerArgs(request protocol.DockerRequest) []string {
 	case "image_remove":
 		return []string{"rmi", strings.TrimSpace(request.ImageID)}
 	case "logs":
-		tail := request.Tail
-		if tail <= 0 {
-			tail = 200
-		}
-		return []string{"logs", "--tail", strconv.Itoa(tail), id}
+		return dockerservice.LogsArgs(id, request.Tail, request.EventsSince, request.EventsUntil)
 	case "inspect":
 		return []string{"inspect", "--format", "{{json .}}", id}
 	case "start", "stop", "restart":

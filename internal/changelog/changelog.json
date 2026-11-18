@@ -1,5 +1,16 @@
 [
   {
+    "release": 405,
+    "date": "2026-11-18",
+    "items": [
+      {"area":"panel","zh":"审计页新增「日志检索」：检索主机上的服务（journal）、日志文件、容器和网站访问日志。支持多关键词和短语，可按主机、来源、级别和时间筛选；点任意一行看前后各 50 行；可以实时跟踪新日志，也可以把匹配的行归类成几种消息并计数","en":"The audit page has a new Log search: search the service (journal), file, container and website access logs of your hosts by words and phrases, host, source, level and time. Click any line for the 50 lines either side, follow new lines live, or group the matches into the distinct messages behind them with counts"},
+      {"area":"panel","zh":"运行日志采集默认关闭，管理员在「采集设置」里为每台主机单独添加要收的来源（每台最多 16 个，日志文件限 /var/log、/www、/srv、/opt、/home、/data 下）。日志按小时分段压缩保存 14 天，容量上限取 10 GB 和磁盘可用空间 20% 中较小的一个，用到 90% 时删除最旧的；保留天数和上限可调","en":"Operational log collection is off by default; an administrator adds each host's sources under Collection (up to 16 per host, log files only under /var/log, /www, /srv, /opt, /home or /data). Logs are stored in compressed hourly segments for 14 days, capped at the smaller of 10 GB and 20% of free disk, and the oldest are deleted at 90%; both limits can be changed"},
+      {"area":"panel","zh":"网站攻击摘要：从网站访问日志统计最近 7 天的请求、404 和 SQL 注入、路径穿越、敏感文件探测、XSS、命令执行等攻击特征，列出需要关注的来访 IP 和它们的可疑请求","en":"Website attack summary: from the access logs, the last 7 days of requests, 404s and attack patterns (SQL injection, path traversal, sensitive file probes, XSS, command execution), with the client IPs worth a look and their suspicious requests"},
+      {"area":"panel","zh":"AI 新增只读工具 audit_search、audit_trace 和 log_search：查谁在什么时候做了什么、顺着一次操作看完整链条、检索和归类运行日志、查看网站攻击摘要；成员只能看到自己能看的主机","en":"New read-only AI tools audit_search, audit_trace and log_search: who did what and when, the full chain behind one operation, searching and grouping operational logs, and the website attack summary; members only see their own hosts"},
+      {"area":"agent","zh":"Agent 按面板的设置采集服务、日志文件、容器和访问日志，单独缓冲（最多 20 MB）和发送，不影响审计事件；每轮最多 2000 行，超出的计为丢弃","en":"The Agent collects the services, log files, containers and access logs the panel asks for, with its own buffer (up to 20 MB) and upload separate from audit events; at most 2,000 lines per round, the rest counted as dropped"}
+    ]
+  },
+  {
     "release": 404,
     "date": "2026-11-18",
     "items": [

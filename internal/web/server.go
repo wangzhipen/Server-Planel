@@ -72,6 +72,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/license"
 	"github.com/dapenginfo/server-panel-v4/internal/logcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/logaudit"
+	"github.com/dapenginfo/server-panel-v4/internal/oplog"
 	"github.com/dapenginfo/server-panel-v4/internal/marketrun"
 	"github.com/dapenginfo/server-panel-v4/internal/mcp"
 	"github.com/dapenginfo/server-panel-v4/internal/mcpserver"
@@ -207,6 +208,8 @@ type Services struct {
 	Trials *trial.Service
 	// LogAudit keeps the host events Agents ship (log audit LA1).
 	LogAudit *logaudit.Service
+	// OpLogs keeps the operational logs Agents ship (log audit LA3).
+	OpLogs *oplog.Store
 	// Recovery is the unified recycle bin: a point before every delete (LA7).
 	Recovery *recovery.Service
 	// Blueprints runs the launch recipes (design B).
@@ -1119,6 +1122,7 @@ func NewServer(services Services) *Server {
 	wireDrills(&services)
 	wireTrials(&services)
 	wireLogAudit(&services)
+	wireLogSearch(&services)
 	wireRecovery(&services)
 	wireReleases(&services)
 	if services.Duty == nil {
@@ -1463,6 +1467,7 @@ func (s *Server) routes() {
 	s.mux.Handle("/agent/v8/metrics", s.v8AgentGuard(http.HandlerFunc(s.agentMetrics)))
 	s.mux.Handle("/agent/v8/inventory", s.v8AgentGuard(http.HandlerFunc(s.agentInventory)))
 	s.mux.Handle("/agent/v8/logs", s.v8AgentGuard(http.HandlerFunc(s.agentLogs)))
+	s.mux.Handle("/agent/v8/oplogs", s.v8AgentGuard(http.HandlerFunc(s.agentOpsLogs)))
 	if s.services.AgentTunnel != nil {
 		s.mux.Handle("/agent/v8/tunnel", s.v8AgentGuard(s.services.AgentTunnel))
 	}

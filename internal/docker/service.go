@@ -278,7 +278,12 @@ func ValidateRequestWithRoots(request protocol.DockerRequest, composeRoots []str
 			return ErrInvalid
 		}
 		return nil
-	case "logs", "inspect":
+	case "logs":
+		if request.EventsSince != 0 && !validEventsWindow(request) {
+			return ErrInvalid
+		}
+		return requireContainer(request)
+	case "inspect":
 		return requireContainer(request)
 	case "create":
 		if request.CommandProfile == ManagedCommandProfile {
@@ -624,6 +629,19 @@ const MaxEventsWindow = 24 * 60 * 60
 // times as JSON lines (log audit). It never follows the stream.
 func EventsArgs(since, until int64) []string {
 	return []string{"events", "--since", strconv.FormatInt(since, 10), "--until", strconv.FormatInt(until, 10), "--format", "{{json .}}", "--filter", "type=container", "--filter", "type=volume", "--filter", "type=image"}
+}
+
+// LogsArgs reads a container's log. With a window (log collection, LA3) it
+// reads only the lines between two Unix times, with their timestamps;
+// otherwise the last tail lines.
+func LogsArgs(ref string, tail int, since, until int64) []string {
+	if tail <= 0 {
+		tail = 200
+	}
+	if since > 0 {
+		return []string{"logs", "--timestamps", "--since", strconv.FormatInt(since, 10), "--until", strconv.FormatInt(until, 10), "--tail", strconv.Itoa(tail), ref}
+	}
+	return []string{"logs", "--tail", strconv.Itoa(tail), ref}
 }
 
 func validEventsWindow(request protocol.DockerRequest) bool {

@@ -699,11 +699,7 @@ func brokerArgs(request protocol.DockerRequest) []string {
 		}
 		return []string{"network", "inspect", "--format", "{{json .}}", request.NetworkName}
 	case "logs":
-		tail := request.Tail
-		if tail < 1 {
-			tail = 200
-		}
-		return []string{"logs", "--tail", fmt.Sprint(tail), ref}
+		return dockerpolicy.LogsArgs(ref, request.Tail, request.EventsSince, request.EventsUntil)
 	case "inspect":
 		return []string{"inspect", "--format", "{{json .}}", ref}
 	case "create":
