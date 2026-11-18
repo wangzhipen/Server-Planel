@@ -1,4 +1,4 @@
-import{r as c,j as t}from"./react-vendor.js";import{k as p,u,aM as g,aN as b,aO as y,aP as v,L as k,B as w,aQ as j,aR as N,aS as S,aT as T,aU as E}from"../index.js";import{f as C}from"./formatters.js";import{X as f}from"./x.js";import"./ui-vendor.js";/**
+import{r as c,j as t}from"./react-vendor.js";import{k as p,u,aO as g,aP as b,aQ as y,aR as v,L as k,B as w,aS as j,aT as N,aU as S,aV as T,aW as E}from"../index.js";import{f as C}from"./formatters.js";import{X as f}from"./x.js";import"./ui-vendor.js";/**
  * @license lucide-react v0.468.0 - ISC
  *
  * This source code is licensed under the ISC license.
