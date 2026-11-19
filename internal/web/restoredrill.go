@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"path"
@@ -689,6 +690,16 @@ func (s *Server) drillHostNamed(name string, since time.Time) (string, bool) {
 // delete the drill machines' own host records.
 const drillCaller = "restore drill"
 
+// drillDeletesItsMachine says the request is the restore drill removing the
+// host record of a machine it made: nothing there is worth keeping.
+func drillDeletesItsMachine(request *http.Request) bool {
+	if _, inProcess := aiCaller(request); !inProcess || callerVia(request) != drillCaller || request.Method != http.MethodDelete {
+		return false
+	}
+	rest := strings.Trim(strings.TrimPrefix(request.URL.Path, "/api/v8/hosts/"), "/")
+	return rest != "" && !strings.Contains(rest, "/") && drillHosts.has(rest)
+}
+
 // forgetDrillHost removes the host record of a drill whose sandbox is gone
 // (the computer that held the machine is no longer known to the panel).
 func (s *Server) forgetDrillHost(ctx context.Context, actor hosts.User, hostID, name string) error {
@@ -708,7 +719,7 @@ func (s *Server) forgetDrillHost(ctx context.Context, actor hosts.User, hostID, 
 // removeDrillHost deletes a client drill machine's host record through the
 // panel's own route, which also retires its Agent.
 func (s *Server) removeDrillHost(ctx context.Context, actor hosts.User, hostID string) error {
-	status, _, err := s.CallAPIVia(ctx, drillCaller, actor.ID, "DELETE", "/api/v8/hosts/"+url.PathEscape(hostID), nil, nil)
+	status, _, err := s.CallAPIVia(ctx, drillCaller, actor.ID, "DELETE", "/api/v8/hosts/"+url.PathEscape(hostID), nil, []byte(`{"confirm":true}`))
 	if err != nil {
 		return err
 	}

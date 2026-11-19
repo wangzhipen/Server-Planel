@@ -184,7 +184,7 @@ func (s *Server) recoveryMiddleware() gin.HandlerFunc {
 			return
 		}
 		var done func(error)
-		if guard, ok := guards[c.Request.Method+" "+c.FullPath()]; ok {
+		if guard, ok := guards[c.Request.Method+" "+c.FullPath()]; ok && !drillDeletesItsMachine(c.Request) {
 			if capture, ok := guard(c, user); ok {
 				ticket, err := svc.Protect(ctx, user, principal.Username, capture)
 				if err != nil {

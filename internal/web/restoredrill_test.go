@@ -11,6 +11,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/alerthub"
 	"github.com/dapenginfo/server-panel-v4/internal/backupcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/duty"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
 )
 
@@ -130,5 +131,13 @@ func TestDrillHostsLeaveTheHostListAndAlerts(t *testing.T) {
 		if address == "192.168.64.125" {
 			t.Fatal("a drill host's own address is denied to itself")
 		}
+	}
+	// The drill removes the host record of its own machine: no re-auth, no
+	// typed name, no recycle-bin point for a throwaway machine.
+	if err := server.removeDrillHost(context.Background(), hosts.User{ID: "admin-1", Role: "admin"}, "host-1"); err != nil {
+		t.Fatalf("drill removes its host: %v", err)
+	}
+	if strings.Contains(list("?all=1"), `"host-1"`) {
+		t.Fatal("the drill host record is still there")
 	}
 }

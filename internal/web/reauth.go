@@ -60,7 +60,7 @@ func (s *Server) withReauth(authorize v8server.PermissionChecker) v8server.Permi
 		if _, ai := aiCaller(request); ai {
 			// A restore drill removes the machine it made itself; nothing
 			// else in-process may delete a host without its owner.
-			if callerVia(request) == drillCaller && request.Method == http.MethodDelete && drillHosts.has(strings.Trim(strings.TrimPrefix(request.URL.Path, "/api/v8/hosts/"), "/")) {
+			if drillDeletesItsMachine(request) {
 				return nil
 			}
 			return v8server.ErrReauthRequired

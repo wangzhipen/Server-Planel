@@ -1,5 +1,12 @@
 [
   {
+    "release": 410,
+    "date": "2026-11-19",
+    "items": [
+      {"area":"panel","zh":"还原到虚拟机验证结束后能真正删除自己创建的主机记录：之前被二次确认、确认删除和回收站保护拦下，留下离线的演练主机","en":"Restore-to-VM drills now really remove the host record of the machine they made; identity re-confirmation, the delete confirmation and recycle-bin protection had been blocking it, leaving offline drill hosts behind"}
+    ]
+  },
+  {
     "release": 409,
     "date": "2026-11-19",
     "items": [
