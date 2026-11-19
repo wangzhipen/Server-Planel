@@ -216,18 +216,47 @@ func (s *Server) windowsInstallCommand(request *http.Request, token, hostID, age
 	if agentID != "" {
 		ids += " -AgentId " + powerShellSingleQuote(agentID)
 	}
-	// A self-signed HTTPS panel: pin its certificate for the downloads and
-	// hand it to the Agent.
-	pin := ""
+	// A self-signed HTTPS panel: Windows PowerShell 5.1 pins its certificate
+	// for the download; PowerShell 7 ignores that callback, so it skips the
+	// check and the bootstrap's SHA-256 below vouches for the file instead.
+	// The bootstrap itself always runs in Windows PowerShell and pins again.
+	pin, skip := "", ""
 	if pem := s.selfSignedPanelPEM(panelURL); pem != "" {
 		if thumbprint := certificateSHA1(pem); thumbprint != "" {
-			pin = "[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; [Net.ServicePointManager]::ServerCertificateValidationCallback={param($a,$c) $c.GetCertHashString() -eq '" + thumbprint + "'}; "
+			pin = "[Net.ServicePointManager]::ServerCertificateValidationCallback={param($a,$c) $c.GetCertHashString() -eq '" + thumbprint + "'}; "
+			skip = " -SkipCertificateCheck"
 			ids += " -PanelCaPem " + powerShellSingleQuote(base64.StdEncoding.EncodeToString([]byte(pem)))
 		}
 	}
-	// Run from an administrator PowerShell; -ExecutionPolicy Bypass covers
-	// machines whose policy blocks downloaded scripts.
-	return "& { $ErrorActionPreference='Stop'; " + pin + "$p=Join-Path $env:TEMP ('server-panel-agent-install-'+[guid]::NewGuid().ToString('N')+'.ps1'); try { Invoke-WebRequest -UseBasicParsing " + powerShellSingleQuote(bootstrapURL) + " -OutFile $p; & powershell -NoProfile -ExecutionPolicy Bypass -File $p -PanelUrl " + powerShellSingleQuote(panelURL) + " -AgentUri " + powerShellSingleQuote(agentURI) + " -AgentSha256 " + powerShellSingleQuote(agentSHA) + " -RegistrationToken " + powerShellSingleQuote(token) + ids + "; if ($LASTEXITCODE -ne 0) { throw ('Agent installer failed with exit code '+$LASTEXITCODE) } } finally { Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue } }"
+	verify := ""
+	if digest := bootstrapSHA256(); digest != "" {
+		verify = "if ((Get-FileHash -Algorithm SHA256 -LiteralPath $p).Hash -ne '" + digest + "') { throw 'The downloaded installer does not match this panel (SHA-256); check proxies between this machine and the panel.' }; "
+	}
+	// Run from an administrator PowerShell (5.1 or 7); -ExecutionPolicy
+	// Bypass covers machines whose policy blocks downloaded scripts. The
+	// administrator check comes first: a self-elevated window closes with
+	// its errors when it fails.
+	return "& { $ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; " +
+		"if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Open PowerShell as administrator (right-click, Run as administrator) and run this command again.' }; " +
+		"[Net.ServicePointManager]::SecurityProtocol=[Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12; " +
+		"$p=Join-Path $env:TEMP ('server-panel-agent-install-'+[guid]::NewGuid().ToString('N')+'.ps1'); $u=" + powerShellSingleQuote(bootstrapURL) + "; " +
+		"try { if ($PSVersionTable.PSVersion.Major -ge 6) { Invoke-WebRequest -UseBasicParsing" + skip + " -Uri $u -OutFile $p } else { " + pin + "Invoke-WebRequest -UseBasicParsing -Uri $u -OutFile $p }; " + verify +
+		"& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $p -PanelUrl " + powerShellSingleQuote(panelURL) + " -AgentUri " + powerShellSingleQuote(agentURI) + " -AgentSha256 " + powerShellSingleQuote(agentSHA) + " -RegistrationToken " + powerShellSingleQuote(token) + ids + "; if ($LASTEXITCODE -ne 0) { throw ('Agent installer failed with exit code '+$LASTEXITCODE) } } " +
+		"finally { Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue; if ($PSVersionTable.PSVersion.Major -lt 6) { [Net.ServicePointManager]::ServerCertificateValidationCallback=$null } } }"
+}
+
+// windowsBootstrapPath is the install-windows.ps1 the panel serves.
+func windowsBootstrapPath() string {
+	path := filepath.Join(releaseRoot(), "deploy", "agent", "install-windows.ps1")
+	if _, err := os.Stat(path); err == nil {
+		return path
+	}
+	return filepath.Join("deploy", "agent", "install-windows.ps1")
+}
+
+// bootstrapSHA256 is the upper-case digest Get-FileHash prints.
+func bootstrapSHA256() string {
+	return strings.ToUpper(artifactSHA256(windowsBootstrapPath()))
 }
 
 // windowsAgentArtifact serves the release's Windows Agent executable.
@@ -273,10 +302,7 @@ func (s *Server) windowsBootstrapScript(writer http.ResponseWriter, request *htt
 		writer.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	body, err := os.ReadFile(filepath.Join(releaseRoot(), "deploy", "agent", "install-windows.ps1"))
-	if err != nil {
-		body, err = os.ReadFile(filepath.Join("deploy", "agent", "install-windows.ps1"))
-	}
+	body, err := os.ReadFile(windowsBootstrapPath())
 	if err != nil {
 		writeAPIError(writer, http.StatusNotFound, "Windows bootstrap is unavailable")
 		return

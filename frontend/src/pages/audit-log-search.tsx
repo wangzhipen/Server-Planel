@@ -463,12 +463,14 @@ function CollectionDialog({ hostNames, initialHost, onClose }: { hostNames: Map<
                   })}
                 </ul>
               )}
-              <div className="flex flex-wrap items-end gap-2">
-                <Select className="h-9 w-auto" value={kind} onChange={(event) => { setKind(event.target.value); setInvalid(false); }} aria-label={t("logSearch.kind")}>
+              {/* Fixed columns: an auto-width kind picker resized with each
+                  choice and pushed the input and button onto other lines. */}
+              <div className="grid gap-2 sm:grid-cols-[11rem_minmax(0,1fr)_auto] sm:items-center">
+                <Select className="h-9 w-full" value={kind} onChange={(event) => { setKind(event.target.value); setInvalid(false); }} aria-label={t("logSearch.kind")}>
                   {allowedKinds.map((item) => <option key={item} value={item}>{t(`logSearch.kind_${item}`)}</option>)}
                 </Select>
-                <Input className="h-9 min-w-[12rem] flex-1" value={target} aria-invalid={invalid || undefined} onChange={(event) => { setTarget(event.target.value); setInvalid(false); }} onKeyDown={(event) => event.key === "Enter" && add()} placeholder={t(`logSearch.targetHint_${kind}`)} aria-label={t("logSearch.target")} />
-                <Button variant="outline" size="sm" disabled={!target.trim() || list.length >= 16} onClick={add}><Plus className="h-4 w-4" />{t("logSearch.add")}</Button>
+                <Input className="h-9 w-full min-w-0" value={target} aria-invalid={invalid || undefined} onChange={(event) => { setTarget(event.target.value); setInvalid(false); }} onKeyDown={(event) => event.key === "Enter" && add()} placeholder={t(`logSearch.targetHint_${kind}`)} aria-label={t("logSearch.target")} />
+                <Button variant="outline" size="sm" className="h-9 justify-self-start" disabled={!target.trim() || list.length >= 16} onClick={add}><Plus className="h-4 w-4" />{t("logSearch.add")}</Button>
               </div>
               {invalid && <p role="alert" className="text-xs text-destructive">{t(`logSearch.invalid_${kind}`)}</p>}
               {platform === "windows" && <p className="text-micro text-muted-foreground">{t("logSearch.windowsNoService")}</p>}

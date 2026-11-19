@@ -14,6 +14,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
 	"github.com/dapenginfo/server-panel-v4/internal/feature"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/logctx"
 	"github.com/dapenginfo/server-panel-v4/internal/secnotice"
 	"github.com/dapenginfo/server-panel-v4/internal/server"
 	"github.com/dapenginfo/server-panel-v4/internal/settings"
@@ -730,6 +731,11 @@ func (h *WorkflowHandler) taskError(c *gin.Context, err error) {
 		status, message = http.StatusNotFound, "task not found"
 	case errors.Is(err, taskcenter.ErrInvalidTransition), errors.Is(err, taskcenter.ErrNotCancellable):
 		status, message = http.StatusConflict, "task state does not allow this operation"
+	case errors.Is(err, context.Canceled):
+		// The page went away mid-request: nobody reads this answer.
+		status, message = 499, "request cancelled"
+	default:
+		logctx.Error(c.Request.Context(), "task center request failed", "error", err)
 	}
 	c.JSON(status, gin.H{"success": false, "message": message})
 }

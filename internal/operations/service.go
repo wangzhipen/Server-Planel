@@ -388,7 +388,7 @@ func (s *Service) runDirect(ctx context.Context, user hosts.User, host hosts.Hos
 	if err != nil {
 		return Result{}, err
 	}
-	output, err := client.Run(ctx, command)
+	output, err := client.RunScript(ctx, command, MaxShellArgument)
 	processes, ports := structuredOperation(request.Area, request.Action, output)
 	result := Result{Area: request.Area, Action: request.Action, Output: output, Source: "direct", Processes: processes, Ports: ports}
 	if err != nil {

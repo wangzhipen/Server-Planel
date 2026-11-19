@@ -54,6 +54,7 @@ const phrases: Array<[string, string]> = [
   ["AI provider quota exceeded", "AI 服务额度已用完"],
   ["AI provider is unavailable", "AI 服务不可用"],
   ["AI service unavailable", "AI 服务不可用"],
+  ["host agent is offline; the page works again once it reconnects", "主机 Agent 离线，重新连上后页面会自动恢复"],
   ["host agent is offline", "主机 Agent 离线"],
   ["agent is offline", "Agent 离线"],
   ["image pull failed: ", "镜像拉取失败："],

@@ -163,6 +163,9 @@ export function toAppError(error: unknown): AppError {
   // The host ran the command and it failed: that is the host's answer, not
   // an unavailable server, and retrying later will not change it.
   if (lower.startsWith("host operation failed")) return { code: "OPERATION_FAILED", status, message };
+  // An Agent that is away answers 503: that is the host being offline, not
+  // the panel failing.
+  if (lower.includes("agent is offline")) return { code: "HOST_OFFLINE", status, message };
   if (status && status >= 500) return { code: "SERVER_ERROR", status, message };
   if (lower.includes("offline")) return { code: "HOST_OFFLINE", message };
   if (lower.includes("agent")) return { code: "AGENT_UNAVAILABLE", message };

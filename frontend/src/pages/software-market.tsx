@@ -1,6 +1,6 @@
 import "@/i18n/pages/market-next";
 import { ManualChapterButton } from "@/components/manual-chapter-button";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRemembered } from "@/lib/remembered";
 import { Activity, Bot, CheckCircle2, Cloud, Code2, Container, Database, ExternalLink, FolderOpen, GitBranch, Globe, HardDrive, Layers, Loader2, MessageSquare, Network, Package, RefreshCw, Search, ShieldCheck, Terminal, Trash2, Wrench, Zap, type LucideIcon } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -10,7 +10,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useConfirm } from "@/components/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
-import { errorMessage } from "@/errors";
+import { errorMessage, toAppError } from "@/errors";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n } from "@/i18n";
 import { statusLabel } from "@/i18n/status";
@@ -53,6 +53,16 @@ export function SoftwareMarket({ hostId, ready, isAdmin, scope = "all" }: { host
     const timer = window.setTimeout(() => catalog.reload(), 5000);
     return () => window.clearTimeout(timer);
   }, [refreshing, catalog]);
+  // A lab VM or laptop Agent drops off now and then: while it is away the
+  // page keeps asking, and fills in once it is back.
+  const agentAway = Boolean(check.error && toAppError(check.error).code === "HOST_OFFLINE");
+  const reloadHost = useRef(() => {});
+  reloadHost.current = () => { check.reload(); installed.reload(); };
+  useEffect(() => {
+    if (!agentAway) return;
+    const timer = window.setInterval(() => reloadHost.current(), 15000);
+    return () => window.clearInterval(timer);
+  }, [agentAway]);
 
   const allApps = (catalog.data?.apps || []) as unknown as MarketApp[];
   const apps = allApps.filter((app) => inScope(app.category, scope));

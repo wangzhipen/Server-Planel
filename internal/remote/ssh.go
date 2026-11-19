@@ -434,10 +434,30 @@ func (c *SSHConnection) RunInput(ctx context.Context, command string, input []by
 }
 
 func (c *SSHConnection) RunInputWithTimeout(ctx context.Context, command string, input []byte, timeout time.Duration) (string, error) {
+	if len(input) > 64<<10 {
+		return "", errors.New("remote command input is invalid")
+	}
+	return c.runInput(ctx, command, input, timeout)
+}
+
+// RunScript runs a fixed command like Run. A command longer than the remote
+// kernel accepts as one exec argument (128 KiB) is sent on standard input to
+// a POSIX shell that reads it whole before running it.
+func (c *SSHConnection) RunScript(ctx context.Context, command string, maxArgument int) (string, error) {
+	if len(command) <= maxArgument {
+		return c.Run(ctx, command)
+	}
+	if len(command) > 4<<20 {
+		return "", errors.New("remote command input is invalid")
+	}
+	return c.runInput(ctx, `sh -c 'C=$(cat); eval "$C"'`, []byte(command), 0)
+}
+
+func (c *SSHConnection) runInput(ctx context.Context, command string, input []byte, timeout time.Duration) (string, error) {
 	if c == nil || c.client == nil {
 		return "", ErrSSHConnect
 	}
-	if strings.TrimSpace(command) == "" || len(input) > 64<<10 {
+	if strings.TrimSpace(command) == "" {
 		return "", errors.New("remote command input is invalid")
 	}
 	session, err := c.client.NewSession()

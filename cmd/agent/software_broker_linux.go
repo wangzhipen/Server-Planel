@@ -129,7 +129,11 @@ func (softwareBrokerExecutor) ExecuteOperation(ctx context.Context, request prot
 	// The broker already runs as root; the shared commands' "sudo -n"
 	// prefixes are for non-root SSH users and are dropped here.
 	command = strings.ReplaceAll(command, "sudo -n ", "")
-	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", command)
+	args, stdin := hostoperations.ShellInvocation(command)
+	cmd := exec.CommandContext(ctx, "/bin/sh", args...)
+	if stdin != "" {
+		cmd.Stdin = strings.NewReader(stdin)
+	}
 	cmd.Env = []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "HOME=/root", "LANG=C", "LC_ALL=C"}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
@@ -141,7 +145,9 @@ func (softwareBrokerExecutor) ExecuteOperation(ctx context.Context, request prot
 	response.Success = err == nil
 	response.Processes, response.Ports = hostoperations.StructuredOperation(request.Area, request.Action, response.Output)
 	if err != nil {
-		response.Error = "operation failed"
+		// The exit status or exec error, never command text: the panel shows
+		// it in the task log when the command printed nothing.
+		response.Error = "operation failed: " + err.Error()
 		if ctx.Err() != nil {
 			response.Error = "operation timed out"
 		}

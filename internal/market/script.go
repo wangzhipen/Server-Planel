@@ -1,6 +1,8 @@
 package market
 
 import (
+	"bytes"
+	"compress/gzip"
 	"encoding/base64"
 	"fmt"
 	"github.com/dapenginfo/server-panel-v4/internal/hostlimit"
@@ -700,11 +702,23 @@ func LaunchCommand(script, job string) (string, error) {
 		return "", ErrInvalidJob
 	}
 	j := jobDir(job)
-	payload := base64.StdEncoding.EncodeToString([]byte(hostlimit.Wrap(script)))
+	// Stack scripts are hundreds of KiB; gzip keeps the whole launch command
+	// well under the 128 KiB a single exec argument may hold, also for Agents
+	// that still pass it as "sh -c <command>".
+	var packed bytes.Buffer
+	zw, _ := gzip.NewWriterLevel(&packed, gzip.BestCompression)
+	if _, err := zw.Write([]byte(hostlimit.Wrap(script))); err != nil {
+		return "", err
+	}
+	if err := zw.Close(); err != nil {
+		return "", err
+	}
+	payload := base64.StdEncoding.EncodeToString(packed.Bytes())
 	return fmt.Sprintf(`umask 022; J=%s
-mkdir -p "$J" || exit 1; chmod 755 %s %s/jobs "$J"
+command -v gzip >/dev/null 2>&1 || { echo "gzip is required to start software market jobs; install the gzip package"; exit 1; }
+mkdir -p "$J" || { echo "cannot create the job directory $J"; exit 1; }; chmod 755 %s %s/jobs "$J"
 find %s/jobs -mindepth 1 -maxdepth 1 -type d -mtime +30 -exec rm -rf {} + 2>/dev/null
-printf '%%s' '%s' | base64 -d > "$J/run.sh" || { echo "cannot write job script"; exit 1; }
+printf '%%s' '%s' | base64 -d | gzip -dc > "$J/run.sh" || { echo "cannot write job script $J/run.sh"; exit 1; }
 : > "$J/log"; chmod 644 "$J/log"; rm -f "$J/exit"
 RUN="cd /; sh $J/run.sh >> $J/log 2>&1; echo \$? > $J/exit.tmp; mv $J/exit.tmp $J/exit"
 if [ -d /run/systemd/system ] && command -v systemd-run >/dev/null 2>&1 && systemd-run --unit="sp-market-%s" --description="Server Panel market job" /bin/sh -c "$RUN" >/dev/null 2>&1; then echo "@@STARTED systemd"; exit 0; fi

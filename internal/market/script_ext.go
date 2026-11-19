@@ -1,7 +1,6 @@
 package market
 
 import (
-	"encoding/base64"
 	"fmt"
 	"sort"
 	"strings"
@@ -267,10 +266,18 @@ func stackInstallScript(e Entry, line Line, version, job string) (string, error)
 		if err != nil {
 			return "", err
 		}
-		payload := base64.StdEncoding.EncodeToString([]byte(script))
+		// Plain text in a quoted here-document: the launch command gzips the
+		// whole job, and base64 here would defeat that compression.
+		delimiter := "SP_COMPONENT_" + strings.ToUpper(strings.ReplaceAll(c.App, "-", "_")) + "_EOF"
+		if strings.Contains(script, delimiter) {
+			return "", fmt.Errorf("component script for %s contains its delimiter", c.App)
+		}
+		if !strings.HasSuffix(script, "\n") {
+			script += "\n"
+		}
 		fmt.Fprintf(&b, "if ! has_app %s; then\n", quote(c.App))
 		fmt.Fprintf(&b, "  step %s\n", quote(fmt.Sprintf("组件 %d/%d：%s %s（%s） / component %d/%d: %s %s", i+1, len(e.Components), ce.Name, v, c.Role, i+1, len(e.Components), ce.Name, v)))
-		fmt.Fprintf(&b, "  printf '%%s' '%s' | base64 -d > \"$WORK/c-%s.sh\" || fail \"cannot write the component script\"\n", payload, c.App)
+		fmt.Fprintf(&b, "  cat > \"$WORK/c-%s.sh\" <<'%s' || fail \"cannot write the component script\"\n%s%s\n", c.App, delimiter, script, delimiter)
 		fmt.Fprintf(&b, "  run_component %s \"$WORK/c-%s.sh\"; OWNED=\"$OWNED %s@%s\"\nfi\n", quote(c.App), c.App, c.App, v)
 		if c.App == "jdk" {
 			// Later components look Java up among installed JDKs.

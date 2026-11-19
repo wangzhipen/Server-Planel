@@ -60,6 +60,9 @@ func (r *Runner) ExecuteMarket(ctx context.Context, user hosts.User, host hosts.
 		if detail != "" {
 			_ = log("stderr", tail(detail, 2000))
 		}
+		// The task log must say why: the error alone only reaches the
+		// task's summary line.
+		_ = log("stderr", "无法在主机上启动任务 / the host could not start the job: "+tail(err.Error(), 1000))
 		return "", fmt.Errorf("无法在主机上启动任务：%v", err)
 	}
 	_ = log("system", "host job started ("+strings.TrimSpace(strings.TrimPrefix(firstLine(started.Output), "@@STARTED"))+")")

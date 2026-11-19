@@ -185,10 +185,23 @@ func (o *Operations) operation(frame protocol.TunnelFrame, send func(protocol.Tu
 			_ = send(protocol.TunnelFrame{Type: "data", SessionID: frame.SessionID, Purpose: frame.Purpose, Payload: mustOperationJSON(response)})
 			return
 		}
+		// The sudo helper's argument list has no version or job id, so a
+		// market job can only start through the root broker.
+		if strings.EqualFold(strings.TrimSpace(request.Area), "market") {
+			operationError(frame, send, "this Agent has no root broker for software jobs; reinstall the Agent with the command from the Agent access guide")
+			return
+		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
+	var stdin string
+	if command == "/bin/sh" && len(args) == 2 && args[0] == "-c" {
+		args, stdin = hostoperations.ShellInvocation(args[1])
+	}
 	cmd := exec.CommandContext(ctx, command, args...)
+	if stdin != "" {
+		cmd.Stdin = strings.NewReader(stdin)
+	}
 	// A child that keeps the output pipe open must not hold the operation
 	// past its deadline.
 	cmd.WaitDelay = 5 * time.Second
@@ -205,7 +218,7 @@ func (o *Operations) operation(frame protocol.TunnelFrame, send func(protocol.Tu
 		if ctx.Err() != nil {
 			response.Error = "operation timed out"
 		} else {
-			response.Error = "operation failed"
+			response.Error = "operation failed: " + err.Error()
 		}
 	}
 	_ = send(protocol.TunnelFrame{Type: "data", SessionID: frame.SessionID, Purpose: frame.Purpose, Payload: mustOperationJSON(response)})

@@ -7,6 +7,7 @@ import (
 
 	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/logctx"
 	"github.com/dapenginfo/server-panel-v4/internal/software"
 	"github.com/gin-gonic/gin"
 )
@@ -217,6 +218,10 @@ func (h *SoftwareHandler) error(c *gin.Context, err error) {
 		status, message = http.StatusConflict, "software task state does not allow this operation"
 	case errors.Is(err, software.ErrUnavailable):
 		status, message = http.StatusServiceUnavailable, "software deployment unavailable"
+	case agentOffline(err):
+		status, message = http.StatusServiceUnavailable, agentOfflineMessage
+	default:
+		logctx.Error(logctx.With(c.Request.Context(), logctx.Fields{Host: nonEmptyParam(c.Param("hostId"), c.Query("hostId"))}), "software request failed", "error", err)
 	}
 	c.JSON(status, gin.H{"success": false, "message": message})
 }

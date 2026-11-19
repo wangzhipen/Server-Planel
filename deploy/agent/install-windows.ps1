@@ -18,9 +18,22 @@ param(
     [switch]$SkipVncInstall,
     # The Agent streams the screen itself (sign-in screen included), so a
     # third-party VNC server is only installed on request.
-    [switch]$InstallVnc
+    [switch]$InstallVnc,
+    # Set by the non-elevated copy: the elevated one writes its error here,
+    # because its own window closes as soon as it exits.
+    [string]$ResultFile = ''
 )
+# Windows PowerShell 5.1 reads a script without a byte-order mark in the
+# system code page (GBK on Chinese Windows): keep this file ASCII.
 $ErrorActionPreference = 'Stop'
+# The progress bar slows Invoke-WebRequest in Windows PowerShell 5.1 by
+# minutes for the Agent download.
+$ProgressPreference = 'SilentlyContinue'
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+trap {
+    if ($ResultFile) { try { [IO.File]::WriteAllText($ResultFile, ($_.Exception.Message + [Environment]::NewLine + $_.InvocationInfo.PositionMessage)) } catch { } }
+    break
+}
 
 function Test-Administrator {
     return ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -33,7 +46,16 @@ if (-not (Test-Administrator)) {
     if ($PanelCaPem) { $forward += @('-PanelCaPem', $PanelCaPem) }
     if ($SkipVncInstall) { $forward += '-SkipVncInstall' }
     if ($InstallVnc) { $forward += '-InstallVnc' }
-    $elevated = Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $forward -Wait -PassThru
+    $resultPath = Join-Path $env:TEMP ('server-panel-agent-result-' + [guid]::NewGuid().ToString('N') + '.txt')
+    $forward += @('-ResultFile', $resultPath)
+    # Start-Process joins the list with spaces: quote each argument so a
+    # profile path with a space survives.
+    $argumentLine = ($forward | ForEach-Object { if ($_ -match '^-') { $_ } else { '"' + ($_ -replace '"', '\"') + '"' } }) -join ' '
+    $elevated = Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $argumentLine -Wait -PassThru
+    if ($elevated.ExitCode -ne 0 -and (Test-Path -LiteralPath $resultPath)) {
+        Write-Output ('The elevated installer failed: ' + (Get-Content -LiteralPath $resultPath -Raw))
+    }
+    Remove-Item -LiteralPath $resultPath -Force -ErrorAction SilentlyContinue
     exit $elevated.ExitCode
 }
 
@@ -160,7 +182,7 @@ function Set-TightVncLoopback {
     $operatingSystem = Get-CimInstance Win32_OperatingSystem
     $edition = $operatingSystem.Caption
     # Caption is localized (for example, Windows 10 Home China reports
-    # "家庭中文版"). Client EditionID values beginning with Core identify the
+    # "Home China" in Chinese). Client EditionID values beginning with Core identify the
     # Home family without relying on that display string.
     $editionID = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue).EditionID
     $isHome = $edition -match '(?i)home' -or ($operatingSystem.ProductType -eq 1 -and $editionID -match '(?i)^core')
@@ -221,6 +243,12 @@ function Set-TightVncLoopback {
     Start-Service -Name ServerPanelAgent
     $service = Get-Service -Name ServerPanelAgent
     if ($service.Status -ne 'Running' -or $service.StartType -ne 'Automatic') { throw 'ServerPanelAgent did not reach Running/Automatic.' }
+    # The new Agent runs: copies kept for a rollback are no longer needed.
+    foreach ($copy in @($previousBinary, $previousConfig)) {
+        if ($copy) { Remove-Item -LiteralPath $copy -Force -ErrorAction SilentlyContinue }
+    }
+    Get-ChildItem -LiteralPath $installDir -Filter 'server-panel-*agent-pre-migration-*.exe' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+    $previousBinary = $null; $previousConfig = $null
     Write-Output ('ServerPanelAgent ready; edition=' + $edition + '; vnc=' + $isHome)
 } catch {
     if ($previousBinary) { Copy-Item -LiteralPath $previousBinary -Destination $binary -Force }
