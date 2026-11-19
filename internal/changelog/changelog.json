@@ -1,20 +1,23 @@
 [
   {
-    "release": 410,
-    "date": "2026-11-19",
-    "items": [
-      {"area":"panel","zh":"数据库时间点恢复（默认关闭）：MySQL / MariaDB 和 PostgreSQL 可以开启每日基础备份加 binlog / WAL 归档，把一个库恢复到最近 7 天内任意一秒，恢复成新库；开启前预览配置改动，开启后有 10 分钟试用期，出问题自动恢复原配置","en":"Database point-in-time recovery (off by default): MySQL / MariaDB and PostgreSQL can keep a daily base backup plus the binlog or WAL archive, so a database can be restored into a new one as it was at any second of the last 7 days; the configuration change is previewed first and runs on a 10-minute trial that puts the old configuration back if the database stops"},
-      {"area":"panel","zh":"数据库审计：开启时间点恢复的数据库每五分钟检查删表、清空表和大量删除，记入主机审计和值班卡片，删除卡片可以直接恢复到删除前一秒","en":"Database audit: databases with point-in-time recovery are checked every five minutes for drops, truncates and mass deletes, which go to the host audit and the duty feed; the deletion card restores to a second before"}
-    ]
-  },
-  {
     "release": 409,
     "date": "2026-11-19",
     "items": [
       {"area":"panel","zh":"目录保护：Linux 主机可给网站和配置目录开启每小时快照（硬链接，保留 24 小时每小时一份、7 天每天一份），每五分钟检查一次，五分钟内少了 100 个文件或 100 MB 就记「批量删除」进入值班卡片，并把删除前的快照放进回收站；可选用 auditd 记录是谁删的","en":"Directory guard: Linux hosts can snapshot site and config directories every hour (hard links; hourly for 24 hours, daily for 7 days) and check them every five minutes. Losing 100 files or 100 MB in five minutes records a bulk delete on the duty card and keeps the snapshot from before it in the recycle bin; auditd can optionally record who deleted"},
       {"area":"panel","zh":"删除卡片：在值班卡片、审计时间线、操作审计和主机审计里查看一次删除是谁做的（按证据强度分为确定、可能、线索）、缺少哪些证据，以及按丢失数据从少到多排列的恢复来源；恢复默认放在原位置旁边，也可以只补回缺少的文件","en":"Deletion card: from the duty card, audit timeline, operation audit and host audit, see who made a delete (certain, likely or clue by strength of evidence), which evidence is missing, and every way back sorted by data lost; restores go beside the original by default or fill in only the missing files"},
       {"area":"panel","zh":"K8s 每小时导出：面板创建的命名空间每小时导出一次对象，加密保存在面板（24 小时每小时一份、7 天每天一份），误删时可取出恢复","en":"K8s hourly exports: namespaces the panel made are exported every hour, encrypted and kept in the panel (hourly for 24 hours, daily for 7 days), ready to take out and restore after a mistaken delete"},
-      {"area":"panel","zh":"回收站列出主机的目录快照，可以取出一份预览和恢复","en":"The recycle bin lists hosts' directory snapshots so one can be taken out, previewed and restored"}
+      {"area":"panel","zh":"回收站列出主机的目录快照，可以取出一份预览和恢复","en":"The recycle bin lists hosts' directory snapshots so one can be taken out, previewed and restored"},
+      {"area":"panel","zh":"数据库时间点恢复（默认关闭）：MySQL / MariaDB 和 PostgreSQL 可以开启每日基础备份加 binlog / WAL 归档，把一个库恢复到最近 7 天内任意一秒，恢复成新库；开启前预览配置改动，开启后有 10 分钟试用期，出问题自动恢复原配置","en":"Database point-in-time recovery (off by default): MySQL / MariaDB and PostgreSQL can keep a daily base backup plus the binlog or WAL archive, so a database can be restored into a new one as it was at any second of the last 7 days; the configuration change is previewed first and runs on a 10-minute trial that puts the old configuration back if the database stops"},
+      {"area":"panel","zh":"数据库审计：开启时间点恢复的数据库每五分钟检查删表、清空表和大量删除，记入主机审计和值班卡片，删除卡片可以直接恢复到删除前一秒","en":"Database audit: databases with point-in-time recovery are checked every five minutes for drops, truncates and mass deletes, which go to the host audit and the duty feed; the deletion card restores to a second before"},
+      {"area":"panel","zh":"软件市场的 LNMP 等一键环境不再在 10% 报“无法在主机上启动任务”（启动命令超过 Linux 单个参数 128KB 上限）；启动失败时任务日志写明具体原因","en":"One-click stacks such as LNMP no longer fail at 10% with \"could not start the job on the host\" (the launch command exceeded Linux's 128 KiB argument limit); a failed launch now writes its reason into the task log"},
+      {"area":"panel","zh":"主机 Agent 离线时，软件市场、应用与软件等页面明确提示“主机 Agent 离线”，并在重新连上后自动恢复，不再显示“服务暂时不可用”","en":"When a host's Agent is offline, the software market and installed-software pages say so and recover once it reconnects, instead of \"service unavailable\""},
+      {"area":"agent","zh":"Windows Agent 安装命令先检查管理员权限，支持 PowerShell 7，始终启用 TLS 1.2 并校验安装脚本；提权窗口里的错误会显示出来，安装成功后清理旧版本副本。卸载命令会结束残留进程并重试删除","en":"The Windows Agent install command checks for administrator first, works in PowerShell 7, always enables TLS 1.2 and verifies the installer; errors from the elevated window are shown, and old copies are removed after a successful install. The uninstall command ends leftover processes and retries deletes"},
+      {"area":"panel","zh":"日志检索「采集设置」在窄窗口里添加来源一行不再错位","en":"In log search collection settings, the add-source row no longer shifts in narrow windows"},
+      {"area":"panel","zh":"总览和监控的主机数不再把恢复演练的临时虚拟机算进去，和主机列表一致","en":"The overview and monitoring host counts leave out restore-drill machines, matching the host list"},
+      {"area":"panel","zh":"按钮加载时只显示转圈，不再同时显示原图标；内网穿透卡片完整显示连接地址并翻译转发错误；操作审计补全试用改动和恢复演练的名称","en":"Loading buttons show only the spinner; tunnel cards show the full connect address and translated relay errors; the audit names trial-change and restore-drill actions"},
+      {"area":"client","zh":"证书核对提示给出可直接在服务器上运行的指纹命令；登录页显示产品版本和客户端版本；托盘提示只在快捷键可用时提到它","en":"The certificate check gives a fingerprint command to run on the server as is; the sign-in page shows the product and client versions; the tray hint mentions the shortcut only when it works"},
+      {"area":"client","zh":"连不上面板时说明原因：域名查不到、端口没有程序监听，或一直没有回应（防火墙或安全组未放行）；把 http:// 用在 HTTPS 端口上时提示改用 https://","en":"When a panel can't be reached, the client says why: the name doesn't resolve, nothing listens on the port, or nothing answers (firewall or security group); using http:// on the HTTPS port tells you to use https://"},
+      {"area":"panel","zh":"还原到虚拟机验证结束后能再次删除自己创建的主机记录（之前被二次确认拦下，留下了离线主机）；演练所在的电脑已不在时，「重试清理」会删除留下的主机记录","en":"Restore-to-VM drills can remove the host record of the machine they made again (identity re-confirmation had been blocking it, leaving an offline host behind); when the drill's computer is gone, \"Retry cleanup\" removes the leftover host record"}
     ]
   },
   {
