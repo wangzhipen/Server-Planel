@@ -142,6 +142,7 @@ func (s *Server) startDrills() {
 	panel := &drillPanel{server: s, files: &deploymentruntime.AgentFileWorkspace{Sessions: s.services.AgentSessions, Tunnel: s.services.AgentTunnel}}
 	runner.Panel = panel
 	runner.Sandboxes = s.drillSandboxes
+	runner.Forget = s.forgetDrillHost
 	tasks := s.services.TaskCenter
 	runner.Changed = func(drill backupcenter.Drill) {
 		if drill.Guest != nil && drill.Guest.HostID != "" {
@@ -684,10 +685,30 @@ func (s *Server) drillHostNamed(name string, since time.Time) (string, bool) {
 	return "", false
 }
 
+// drillCaller names the restore drill's in-process calls; re-auth lets it
+// delete the drill machines' own host records.
+const drillCaller = "restore drill"
+
+// forgetDrillHost removes the host record of a drill whose sandbox is gone
+// (the computer that held the machine is no longer known to the panel).
+func (s *Server) forgetDrillHost(ctx context.Context, actor hosts.User, hostID, name string) error {
+	if hostID == "" {
+		hostID, _ = s.drillHostNamed(name, time.Time{})
+	}
+	if hostID == "" {
+		return nil
+	}
+	if err := s.removeDrillHost(ctx, actor, hostID); err != nil {
+		return err
+	}
+	drillHosts.remove(hostID)
+	return nil
+}
+
 // removeDrillHost deletes a client drill machine's host record through the
 // panel's own route, which also retires its Agent.
 func (s *Server) removeDrillHost(ctx context.Context, actor hosts.User, hostID string) error {
-	status, _, err := s.CallAPIVia(ctx, "restore drill", actor.ID, "DELETE", "/api/v8/hosts/"+url.PathEscape(hostID), nil, nil)
+	status, _, err := s.CallAPIVia(ctx, drillCaller, actor.ID, "DELETE", "/api/v8/hosts/"+url.PathEscape(hostID), nil, nil)
 	if err != nil {
 		return err
 	}

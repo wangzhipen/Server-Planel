@@ -122,6 +122,9 @@ type Runner struct {
 	Backups   Backups
 	Panel     Panel
 	Sandboxes func(ctx context.Context) []Sandbox
+	// Forget removes the host record of a drill machine whose sandbox is
+	// gone, so a retried cleanup still clears it from the panel.
+	Forget func(ctx context.Context, actor hosts.User, hostID, name string) error
 	// Changed tells the duty feed and task center a drill moved on.
 	Changed func(drill backupcenter.Drill)
 	// Audit records drill.start and drill.finish.
@@ -753,7 +756,18 @@ func (r *Runner) RetryCleanup(ctx context.Context, actor hosts.User, id string) 
 			return drill, nil
 		}
 	}
-	return drill, ErrNotFound
+	if r.Forget == nil {
+		return drill, ErrNotFound
+	}
+	// The computer that held the machine is gone: the machine cannot be
+	// reached any more, so only the panel's record of it is removed.
+	if err := r.Forget(ctx, actor, drill.Guest.HostID, drill.Guest.Name); err != nil {
+		drill.Cleanup, drill.CleanupDetail = "failed", failureText(err)
+	} else {
+		drill.Cleanup, drill.CleanupDetail, drill.Guest = "done", "演练所在的沙箱已不在，已删除它的主机记录", nil
+	}
+	r.save(ctx, &drill)
+	return drill, nil
 }
 
 // SkipStreak counts a policy's latest drills in a row that were skipped.

@@ -481,3 +481,18 @@ func TestRestartCleanupKeepsTheDuration(t *testing.T) {
 		t.Fatalf("recovered: %+v deleted %v", drill, sandbox.deleted)
 	}
 }
+
+func TestRetryCleanupForgetsAMachineWhoseSandboxIsGone(t *testing.T) {
+	runner, _, _, backups := databaseSetup()
+	admin := hosts.User{ID: "u-admin", Role: "admin"}
+	_ = backups.store.SaveDrill(context.Background(), backupcenter.Drill{ID: "d-gone", PolicyID: "p1", Mode: backupcenter.DrillModeVM, Status: backupcenter.DrillFailed, Cleanup: "failed", UserID: "u-admin", At: time.Now(), Guest: &backupcenter.DrillGuest{Sandbox: "client:gone", Ref: "vm-1", HostID: "h-drill", Name: "drill-x"}})
+	if _, err := runner.RetryCleanup(context.Background(), admin, "d-gone"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("without Forget: %v", err)
+	}
+	forgotten := ""
+	runner.Forget = func(_ context.Context, _ hosts.User, hostID, _ string) error { forgotten = hostID; return nil }
+	drill, err := runner.RetryCleanup(context.Background(), admin, "d-gone")
+	if err != nil || drill.Cleanup != "done" || drill.Guest != nil || forgotten != "h-drill" {
+		t.Fatalf("forgot: %+v %v %q", drill, err, forgotten)
+	}
+}

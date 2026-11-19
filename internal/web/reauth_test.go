@@ -90,3 +90,25 @@ func TestWithReauth(t *testing.T) {
 		t.Fatalf("permission comes first: %v", err)
 	}
 }
+
+func TestOnlyTheRestoreDrillDeletesItsOwnMachineWithoutReauth(t *testing.T) {
+	s := &Server{}
+	check := s.withReauth(func(context.Context, v8server.Principal, *http.Request) error { return nil })
+	principal := v8server.Principal{ID: "u1", Role: "admin"}
+	drillHosts.add("drill-host-1")
+	defer drillHosts.remove("drill-host-1")
+	call := func(via, hostID string) error {
+		r := httptest.NewRequest(http.MethodDelete, "/api/v8/hosts/"+hostID, nil)
+		r = r.WithContext(context.WithValue(context.Background(), aiCallerKey{}, inProcessCaller{principal: principal, via: via}))
+		return check(context.Background(), principal, r)
+	}
+	if err := call(drillCaller, "drill-host-1"); err != nil {
+		t.Fatalf("the drill removes its machine: %v", err)
+	}
+	if err := call(drillCaller, "web-1"); !errors.Is(err, v8server.ErrReauthRequired) {
+		t.Fatalf("the drill may not delete another host: %v", err)
+	}
+	if err := call("AI", "drill-host-1"); !errors.Is(err, v8server.ErrReauthRequired) {
+		t.Fatalf("the assistant still needs the owner: %v", err)
+	}
+}
