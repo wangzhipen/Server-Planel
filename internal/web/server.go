@@ -11,6 +11,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"github.com/dapenginfo/server-panel-v4/internal/autopilot"
+	"github.com/dapenginfo/server-panel-v4/internal/dbpitr"
 	"github.com/dapenginfo/server-panel-v4/internal/guard"
 	"github.com/dapenginfo/server-panel-v4/internal/remedy"
 	"github.com/dapenginfo/server-panel-v4/internal/restoredrill"
@@ -230,6 +231,8 @@ type Services struct {
 	Recovery *recovery.Service
 	// Guard snapshots guarded directories and reports bulk deletes (LA8).
 	Guard *guard.Service
+	// PITR is database point-in-time recovery (LA8b).
+	PITR *dbpitr.Service
 	// Blueprints runs the launch recipes (design B).
 	Blueprints *blueprint.Runner
 	// Drills restores backups into throwaway machines (design V).
@@ -1144,6 +1147,7 @@ func NewServer(services Services) *Server {
 	wireAuditDetect(&services)
 	wireRecovery(&services)
 	wireGuard(&services)
+	wirePITR(&services)
 	wireAuditKeep(&services)
 	wireReleases(&services)
 	if services.Duty == nil {

@@ -37,6 +37,8 @@ const (
 	SubjectContainer = "container"
 	SubjectVolume    = "volume"
 	SubjectPanel     = "panel"
+	// SubjectDB is a DROP, TRUNCATE or mass DELETE in a database.
+	SubjectDB = "db_delete"
 )
 
 // Candidate kinds.
@@ -45,6 +47,8 @@ const (
 	FromGuard   = "guard"
 	FromExport  = "k8s_export"
 	FromBackup  = "backup"
+	// FromPITR restores the database as it was just before the delete.
+	FromPITR = "pitr"
 )
 
 var (
@@ -70,6 +74,14 @@ type Subject struct {
 	Namespace string `json:"namespace,omitempty"`
 	Resource  string `json:"resource,omitempty"`
 	Name      string `json:"name,omitempty"`
+	// Engine / Database / Table / Statement / Rows for a database delete;
+	// Drop is a DROP or TRUNCATE.
+	Engine    string `json:"engine,omitempty"`
+	Database  string `json:"database,omitempty"`
+	Table     string `json:"table,omitempty"`
+	Statement string `json:"statement,omitempty"`
+	Rows      int64  `json:"rows,omitempty"`
+	Drop      bool   `json:"drop,omitempty"`
 }
 
 // Clue is one piece of evidence about who deleted.
@@ -109,6 +121,10 @@ type Candidate struct {
 	Keep    bool   `json:"keep,omitempty"`
 	// Link opens it elsewhere (a backup in the backup center).
 	Link string `json:"link,omitempty"`
+	// Engine and Database name the database a point-in-time restore
+	// brings back (into a new database).
+	Engine   string `json:"engine,omitempty"`
+	Database string `json:"database,omitempty"`
 }
 
 // Card is the deletion card.
@@ -148,8 +164,11 @@ type Deps struct {
 	Snapshots    func(ctx context.Context, hostID, dir string) ([]guard.Snapshot, error)
 	History      func(ctx context.Context, hostID, target string) []HistoryLine
 	ExportBefore func(ctx context.Context, hostID, namespace string, at time.Time) (Export, bool)
-	Backups      func(ctx context.Context, hostID string, before time.Time) []Backup
-	HostName     func(ctx context.Context, hostID string) string
+	// PITR reports whether a point-in-time restore of a database to at
+	// is possible.
+	PITR     func(ctx context.Context, hostID, engine, database string, at time.Time) bool
+	Backups  func(ctx context.Context, hostID string, before time.Time) []Backup
+	HostName func(ctx context.Context, hostID string) string
 	// LogAudit reports whether a host's Agent ships audit events.
 	LogAudit func(ctx context.Context, hostID string) bool
 	Now      func() time.Time
@@ -231,6 +250,13 @@ func subjectFor(ctx context.Context, deps Deps, request Request) (Subject, *loga
 		if subject.Resource == "namespaces" && subject.Namespace == "" {
 			subject.Namespace = subject.Name
 		}
+	case logaudit.KindDBDrop, logaudit.KindDBBulkDelete:
+		subject.Kind = SubjectDB
+		subject.Engine, subject.Database, subject.Table = event.Fields["engine"], event.Fields["database"], event.Fields["table"]
+		subject.Statement = event.Fields["statement"]
+		subject.Rows, _ = strconv.ParseInt(event.Fields["rows"], 10, 64)
+		subject.Drop = event.Kind == logaudit.KindDBDrop
+		subject.Since, _ = time.Parse(time.RFC3339, event.Fields["since"])
 	case logaudit.KindVolumeRemoved:
 		subject.Kind = SubjectVolume
 	case logaudit.KindContainer:
@@ -283,6 +309,17 @@ func attribute(ctx context.Context, deps Deps, subject Subject, event *logaudit.
 			source = "panel"
 		}
 		clues = append(clues, Clue{Strength: Certain, Source: source, Who: event.Actor, At: event.At, Params: params})
+	case SubjectDB:
+		params := map[string]string{"client": event.Fields["client"], "statement": subject.Statement, "thread": event.Fields["thread"]}
+		switch {
+		case event.Actor != "" && event.Fields["session"] != "true":
+			clues = append(clues, Clue{Strength: Certain, Source: "db_log", Who: event.Actor, At: event.At, Params: params})
+		case event.Actor != "":
+			clues = append(clues, Clue{Strength: Likely, Source: "db_session", Who: event.Actor, At: event.At, Params: params})
+		}
+		if event.Actor == "" || event.Fields["session"] == "true" {
+			missing = append(missing, Missing{Code: "db_no_account", Detail: subject.Engine})
+		}
 	case SubjectContainer, SubjectVolume:
 		if deps.Attributions != nil {
 			if items, err := deps.Attributions(ctx, []string{event.ID}); err == nil {
@@ -416,6 +453,15 @@ func candidates(ctx context.Context, deps Deps, subject Subject) []Candidate {
 			out = append(out, Candidate{ID: "export:" + export.ID, Kind: FromExport, Label: export.Namespace, At: export.At, LossSeconds: loss(export.At, subject.At), Size: export.Size, Files: int64(export.Objects), Keep: true, EstimateSeconds: 10 + int64(export.Objects)/2})
 		}
 	}
+	if subject.Kind == SubjectDB && subject.Database != "" && deps.PITR != nil {
+		at := subject.At.Add(-time.Second)
+		if !subject.Since.IsZero() && subject.Since.Before(subject.At) {
+			at = subject.Since.Add(-time.Second)
+		}
+		if deps.PITR(ctx, subject.HostID, subject.Engine, subject.Database, at) {
+			out = append(out, Candidate{ID: "pitr:" + subject.Engine + ":" + subject.Database, Kind: FromPITR, Label: subject.Database, At: at, EstimateSeconds: 120, Engine: subject.Engine, Database: subject.Database})
+		}
+	}
 	if deps.Backups != nil && subject.HostID != "" {
 		for i, backup := range deps.Backups(ctx, subject.HostID, subject.At) {
 			if i >= 2 {
@@ -449,6 +495,8 @@ func relates(point recovery.Point, subject Subject) bool {
 		return point.Kind == recovery.KindK8s && subject.Name != "" && strings.Contains(object, subject.Name)
 	case SubjectVolume:
 		return point.Kind == recovery.KindVolume && object == target
+	case SubjectDB:
+		return point.Kind == recovery.KindDatabase && object == subject.Database
 	case SubjectContainer:
 		return (point.Kind == recovery.KindContainer || point.Kind == recovery.KindCompose) && (object == target || strings.TrimPrefix(target, "/") == object)
 	}

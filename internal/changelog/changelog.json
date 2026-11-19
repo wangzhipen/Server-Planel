@@ -1,5 +1,13 @@
 [
   {
+    "release": 410,
+    "date": "2026-11-19",
+    "items": [
+      {"area":"panel","zh":"数据库时间点恢复（默认关闭）：MySQL / MariaDB 和 PostgreSQL 可以开启每日基础备份加 binlog / WAL 归档，把一个库恢复到最近 7 天内任意一秒，恢复成新库；开启前预览配置改动，开启后有 10 分钟试用期，出问题自动恢复原配置","en":"Database point-in-time recovery (off by default): MySQL / MariaDB and PostgreSQL can keep a daily base backup plus the binlog or WAL archive, so a database can be restored into a new one as it was at any second of the last 7 days; the configuration change is previewed first and runs on a 10-minute trial that puts the old configuration back if the database stops"},
+      {"area":"panel","zh":"数据库审计：开启时间点恢复的数据库每五分钟检查删表、清空表和大量删除，记入主机审计和值班卡片，删除卡片可以直接恢复到删除前一秒","en":"Database audit: databases with point-in-time recovery are checked every five minutes for drops, truncates and mass deletes, which go to the host audit and the duty feed; the deletion card restores to a second before"}
+    ]
+  },
+  {
     "release": 409,
     "date": "2026-11-19",
     "items": [

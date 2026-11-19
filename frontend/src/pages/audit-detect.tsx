@@ -238,7 +238,7 @@ function FindingDrawer({ finding, hostNames, isAdmin, onClose }: { finding: Find
   const hostName = finding.hostId ? hostNames.get(finding.hostId) || finding.hostId : "";
   const ip = blockable(finding);
   const params = Object.entries(finding.params || {}).filter(([key, value]) => value && key !== "event");
-  const deletionEvent = finding.rule === "bulk_delete" ? finding.params?.event || "" : "";
+  const deletionEvent = finding.rule === "bulk_delete" || finding.rule === "db_delete" ? finding.params?.event || "" : "";
   return (
     <Drawer open onOpenChange={(open) => !open && onClose()}>
       <DrawerContent className="w-full max-w-lg overflow-y-auto">

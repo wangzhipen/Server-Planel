@@ -520,6 +520,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	databaseHandler.SetRecovery(s.services.Recovery)
 	v8api.RegisterDatabaseRoutes(gateway.API(), databaseHandler)
 	v8api.RegisterReplicationRoutes(gateway.API(), newReplication(s.services))
+	v8api.RegisterPITRRoutes(gateway.API(), newPITR(s.services))
 	desktopHandler := v8api.NewDesktopHandler(s.services.RemoteDesktop)
 	if s.services.BrowserRDP != nil {
 		desktopHandler.WithRDPRenderer(s.services.BrowserRDP.Available)

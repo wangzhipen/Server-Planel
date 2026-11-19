@@ -215,6 +215,7 @@ var ruleKinds = map[string]string{
 	auditrules.RuleIntegrity:       duty.KindAuditIntegrity,
 	auditrules.RuleK8sOutside:      duty.KindAuditK8sOutside,
 	auditrules.RuleBulkDelete:      duty.KindAuditBulkDelete,
+	auditrules.RuleDBDelete:        duty.KindAuditDBDelete,
 	auditrules.RuleNewOrigin:       duty.KindAuditNewOrigin,
 	auditrules.RuleRootLogin:       duty.KindAuditRootLogin,
 	auditrules.RuleClockJump:       duty.KindAuditClock,

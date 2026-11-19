@@ -29,6 +29,41 @@ routes:
     request: V8ReplicationSetup
     response: V8ReplicationResult
     permission: admin
+  - name: dbpitr.settings
+    method: GET
+    path: /api/v8/hosts/{hostId}/database-pitr
+    response: V8PitrSettings
+    permission: admin
+  - name: dbpitr.preview
+    method: POST
+    path: /api/v8/hosts/{hostId}/database-pitr/preview
+    request: V8PitrInput
+    response: V8PitrPreview
+    permission: admin
+  - name: dbpitr.enable
+    method: POST
+    path: /api/v8/hosts/{hostId}/database-pitr/enable
+    request: V8PitrInput
+    response: V8PitrSettings
+    permission: admin
+  - name: dbpitr.disable
+    method: POST
+    path: /api/v8/hosts/{hostId}/database-pitr/disable
+    request: V8PitrDisable
+    response: V8PitrSettings
+    permission: admin
+  - name: dbpitr.base
+    method: POST
+    path: /api/v8/hosts/{hostId}/database-pitr/base
+    request: V8PitrInput
+    response: V8PitrSettings
+    permission: admin
+  - name: dbpitr.restore
+    method: POST
+    path: /api/v8/hosts/{hostId}/database-pitr/restore
+    request: V8PitrRestoreInput
+    response: V8PitrRestore
+    permission: admin
 schema:
   V8ReplicationStatus:
     fields:
@@ -62,3 +97,30 @@ schema:
       replicaAddress: string
       listen: boolean?
       confirm: string
+  V8PitrSettings:
+    fields:
+      success: boolean
+      settings: object
+      trialId: string?
+  V8PitrPreview:
+    fields:
+      success: boolean
+      preview: object
+  V8PitrInput:
+    fields:
+      engine: string
+      audit: boolean?
+  V8PitrDisable:
+    fields:
+      engine: string
+      confirm: string
+  V8PitrRestoreInput:
+    fields:
+      engine: string
+      database: string
+      at: string
+      name: string?
+  V8PitrRestore:
+    fields:
+      success: boolean
+      restore: object

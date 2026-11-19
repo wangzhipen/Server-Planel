@@ -100,6 +100,7 @@ const zh = {
   rule_integrity_outside: "关键文件在面板外被改",
   rule_k8s_outside: "面板外的 K8s 敏感操作",
   rule_bulk_delete: "受保护目录被批量删除",
+  rule_db_delete: "数据库被删表或大量删除",
   hint_brute_force: "同一来源在时间窗内登录失败达到阈值",
   hint_fail_then_success: "同一来源失败达到阈值后又登录成功",
   hint_new_origin: "账号从没见过的地址登录（每台主机先学习 7 天）",
@@ -116,6 +117,7 @@ const zh = {
   hint_integrity_outside: "完整性检查发现关键文件变化，且面板没有动过它",
   hint_k8s_outside: "有人不经面板改了 K8s 权限、读取 Secret、进入 Pod，或改了 Secret、Ingress、网络策略（来自 API 审计日志）",
   hint_bulk_delete: "受保护目录五分钟内少了至少 100 个文件或 100 MB；删除卡片列出谁可能做的和能从哪里恢复",
+  hint_db_delete: "开启了时间点恢复的数据库出现 DROP、TRUNCATE、一次删除 1000 行以上或不带条件删除 100 行以上；删除卡片可以把它恢复到删除前一秒",
   blockIp: "封禁这个 IP",
   blockConfirm: "在 {host} 的防火墙上封禁 {ip} 24 小时（只封网站端口）？",
   blockConfirmAll: "在 {host} 的防火墙上封禁 {ip} 24 小时（所有端口）？",
@@ -148,6 +150,11 @@ const zh = {
   p_path: "目录",
   p_files: "少了的文件数",
   p_size: "少了的大小",
+  p_database: "数据库",
+  p_table: "表",
+  p_statement: "语句",
+  p_rows: "删除行数",
+  p_engine: "数据库类型",
 };
 
 const en: typeof zh = {
@@ -249,6 +256,7 @@ const en: typeof zh = {
   rule_integrity_outside: "Key file changed outside the panel",
   rule_k8s_outside: "Sensitive K8s change outside the panel",
   rule_bulk_delete: "Bulk delete in a guarded directory",
+  rule_db_delete: "Database drop or mass delete",
   hint_brute_force: "Failed logins from one origin reach the threshold within the window",
   hint_fail_then_success: "A login succeeds after the threshold of failures from the same origin",
   hint_new_origin: "An account logs in from an address never seen (each host learns for 7 days first)",
@@ -265,6 +273,7 @@ const en: typeof zh = {
   hint_integrity_outside: "The integrity check found a key file changed that the panel did not touch",
   hint_k8s_outside: "Someone changed K8s RBAC, read a Secret, opened a shell in a Pod, or changed a Secret, Ingress or network policy without the panel (from the API audit log)",
   hint_bulk_delete: "A guarded directory lost at least 100 files or 100 MB within five minutes; the deletion card shows who may have done it and where to restore from",
+  hint_db_delete: "A database with point-in-time recovery on saw a DROP, a TRUNCATE, over 1000 rows deleted at once or over 100 rows deleted without a condition; the deletion card can restore it as it was a second before",
   blockIp: "Block this IP",
   blockConfirm: "Block {ip} on {host}'s firewall for 24 hours (website ports only)?",
   blockConfirmAll: "Block {ip} on {host}'s firewall for 24 hours (all ports)?",
@@ -297,6 +306,11 @@ const en: typeof zh = {
   p_path: "Directory",
   p_files: "Files gone",
   p_size: "Size gone",
+  p_database: "Database",
+  p_table: "Table",
+  p_statement: "Statement",
+  p_rows: "Rows deleted",
+  p_engine: "Engine",
 };
 
 definePageMessages("auditDetect", zh, en);

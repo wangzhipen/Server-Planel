@@ -352,4 +352,8 @@ guard.update
 guard.dir_add
 guard.dir_remove
 guard.snapshot
+database.pitr.enable
+database.pitr.disable
+database.pitr.base
+database.pitr.restore
 k8s.exports

@@ -74,6 +74,9 @@ func (s *Server) startGuard() {
 	if s.services.K8s != nil {
 		go s.services.K8s.RunExports(context.Background())
 	}
+	if s.services.PITR != nil {
+		go s.services.PITR.Loop(context.Background())
+	}
 }
 
 // guardFound keeps the snapshot before a bulk delete as a recycle bin point
@@ -200,6 +203,7 @@ func deletionDeps(services *Services, user hosts.User, history bool) deletion.De
 			return deletion.Export{ID: export.ID, ClusterID: export.ClusterID, Namespace: export.Namespace, At: export.At, Objects: export.Objects, Size: export.Size}, ok
 		}
 	}
+	deps.PITR = pitrCovers(services)
 	if backups := services.BackupCenter; backups != nil {
 		deps.Backups = func(ctx context.Context, hostID string, before time.Time) []deletion.Backup {
 			items, err := backups.ListArtifacts(ctx, backupcenter.ArtifactFilter{HostID: hostID, State: backupcenter.ArtifactSucceeded, Limit: 100})

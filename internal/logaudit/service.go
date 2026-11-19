@@ -85,7 +85,7 @@ func severityFor(kind, outcome string, fields map[string]string) string {
 	switch kind {
 	case KindLogCleared:
 		return SeverityCritical
-	case KindBulkDelete:
+	case KindBulkDelete, KindDBDrop, KindDBBulkDelete:
 		return SeverityWarning
 	case KindLoginFailure, KindClockJump, KindAccountCreated, KindAccountDeleted, KindServiceInstalled, KindContainerExec, KindVolumeRemoved:
 		return SeverityWarning
@@ -349,7 +349,7 @@ func (s *Service) Summary(ctx context.Context, hostID string, days int) (Summary
 	// Failed logins are left out of the recent list: the count and the
 	// origins above already say what they are, and a brute-force run would
 	// push everything else off the card.
-	recent, _, err := s.Store.List(ctx, Filter{HostID: hostID, From: since, Limit: 12, Kinds: []string{KindLoginSuccess, KindPrivilege, KindAccountCreated, KindAccountDeleted, KindAccountChanged, KindGroupChanged, KindServiceInstalled, KindTaskCreated, KindPackageChanged, KindLogCleared, KindContainerExec, KindContainer, KindVolumeRemoved, KindImageRemoved, KindAgentStop, KindClockJump, KindLogGap, KindSourceReset, KindLedgerCheck, KindBulkDelete}})
+	recent, _, err := s.Store.List(ctx, Filter{HostID: hostID, From: since, Limit: 12, Kinds: []string{KindLoginSuccess, KindPrivilege, KindAccountCreated, KindAccountDeleted, KindAccountChanged, KindGroupChanged, KindServiceInstalled, KindTaskCreated, KindPackageChanged, KindLogCleared, KindContainerExec, KindContainer, KindVolumeRemoved, KindImageRemoved, KindAgentStop, KindClockJump, KindLogGap, KindSourceReset, KindLedgerCheck, KindBulkDelete, KindDBDrop, KindDBBulkDelete}})
 	if err != nil {
 		return Summary{}, err
 	}

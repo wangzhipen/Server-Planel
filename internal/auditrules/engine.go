@@ -216,6 +216,11 @@ func (e *Engine) OnHostEvents(ctx context.Context, hostID string, events []logau
 				params := map[string]string{"path": event.Target, "files": event.Fields["files"], "size": event.Fields["size"], "actor": event.Actor, "event": event.ID}
 				e.hitLocked(ctx, rule, hostID, event.Target+"|"+event.At.UTC().Format("20060102T1504"), event.At, params, event.ID)
 			}
+		case logaudit.KindDBDrop, logaudit.KindDBBulkDelete:
+			if rule, _, ok := on(RuleDBDelete); ok {
+				params := map[string]string{"database": event.Fields["database"], "table": event.Fields["table"], "statement": event.Fields["statement"], "rows": event.Fields["rows"], "engine": event.Fields["engine"], "actor": event.Actor, "kind": event.Kind, "event": event.ID}
+				e.hitLocked(ctx, rule, hostID, event.Kind+"|"+event.Target+"|"+event.At.UTC().Format("20060102T150405"), event.At, params, event.ID)
+			}
 		case logaudit.KindK8sWrite, logaudit.KindK8sDelete, logaudit.KindK8sSecretRead, logaudit.KindK8sRBAC, logaudit.KindK8sExec:
 			if rule, _, ok := on(RuleK8sOutside); ok && k8sSensitive(event) {
 				params := map[string]string{"actor": event.Actor, "target": event.Target, "verb": event.Fields["verb"], "resource": event.Fields["resource"], "kind": event.Kind}

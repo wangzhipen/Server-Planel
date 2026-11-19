@@ -147,3 +147,45 @@ func indexOf(text, part string) int {
 	}
 	return -1
 }
+
+func TestDatabaseDeleteCard(t *testing.T) {
+	at := time.Date(2026, 11, 19, 8, 39, 1, 0, time.UTC)
+	events := map[string]logaudit.Event{
+		"e1": {ID: "e1", HostID: "h1", Kind: logaudit.KindDBDrop, Actor: "app", Target: "shop.orders", At: at, Fields: map[string]string{"engine": "postgresql", "database": "shop", "table": "orders", "statement": "DROP TABLE orders", "client": "10.0.0.5", "source": "log"}},
+		"e2": {ID: "e2", HostID: "h1", Kind: logaudit.KindDBBulkDelete, Actor: "app", Target: "shop.sessions", At: at, Fields: map[string]string{"engine": "mysql", "database": "shop", "table": "sessions", "rows": "1500", "session": "true", "thread": "12"}},
+	}
+	asked := time.Time{}
+	deps := Deps{
+		Event: func(_ context.Context, id string) (logaudit.Event, bool, error) { event, ok := events[id]; return event, ok, nil },
+		PITR: func(_ context.Context, hostID, engine, database string, when time.Time) bool {
+			asked = when
+			return hostID == "h1" && database == "shop"
+		},
+		Points: func(context.Context, string) ([]recovery.Point, error) {
+			return []recovery.Point{{ID: "p1", Kind: recovery.KindDatabase, Object: "shop", State: recovery.StateKept, CreatedAt: at.Add(-time.Hour)}, {ID: "p2", Kind: recovery.KindDatabase, Object: "blog", State: recovery.StateKept, CreatedAt: at}}, nil
+		},
+	}
+	card, err := Build(context.Background(), deps, Request{EventID: "e1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if card.Subject.Kind != SubjectDB || !card.Subject.Drop || card.Subject.Database != "shop" || card.Subject.Table != "orders" {
+		t.Fatalf("subject %+v", card.Subject)
+	}
+	if len(card.Attribution) != 1 || card.Attribution[0].Strength != Certain || card.Attribution[0].Source != "db_log" || card.Attribution[0].Params["client"] != "10.0.0.5" || len(card.Missing) != 0 {
+		t.Fatalf("attribution %+v missing %+v", card.Attribution, card.Missing)
+	}
+	if len(card.Candidates) != 2 || card.Candidates[0].PointID != "p1" || card.Candidates[1].Kind != FromPITR || card.Candidates[1].Database != "shop" || !card.Candidates[1].At.Equal(at.Add(-time.Second)) || !asked.Equal(at.Add(-time.Second)) {
+		t.Fatalf("candidates %+v", card.Candidates)
+	}
+	card, err = Build(context.Background(), deps, Request{EventID: "e2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if card.Subject.Drop || card.Subject.Rows != 1500 || len(card.Attribution) != 1 || card.Attribution[0].Strength != Likely || card.Attribution[0].Source != "db_session" {
+		t.Fatalf("bulk %+v %+v", card.Subject, card.Attribution)
+	}
+	if len(card.Missing) != 1 || card.Missing[0].Code != "db_no_account" || card.Missing[0].Detail != "mysql" {
+		t.Fatalf("missing %+v", card.Missing)
+	}
+}

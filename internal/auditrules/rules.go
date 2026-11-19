@@ -34,6 +34,8 @@ const (
 	RuleK8sOutside = "k8s_outside"
 	// RuleBulkDelete is a bulk delete in a guarded directory (LA8).
 	RuleBulkDelete = "bulk_delete"
+	// RuleDBDelete is a DROP, TRUNCATE or mass DELETE in a database (LA8b).
+	RuleDBDelete = "db_delete"
 )
 
 // Where a finding goes.
@@ -90,6 +92,7 @@ var Rules = []Rule{
 	{ID: RuleIntegrity, Route: RouteDecide, Level: LevelWarning, Default: Setting{Enabled: true}},
 	{ID: RuleK8sOutside, Route: RouteDecide, Level: LevelWarning, Default: Setting{Enabled: true}},
 	{ID: RuleBulkDelete, Route: RouteDecide, Level: LevelWarning, Default: Setting{Enabled: true}},
+	{ID: RuleDBDelete, Route: RouteDecide, Level: LevelWarning, Default: Setting{Enabled: true}},
 }
 
 func ruleByID(id string) (Rule, bool) {

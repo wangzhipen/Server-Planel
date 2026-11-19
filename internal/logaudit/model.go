@@ -41,6 +41,10 @@ const (
 	KindIntegrity = "integrity_change"
 	// KindBulkDelete is a bulk delete in a guarded directory (LA8).
 	KindBulkDelete = "bulk_delete"
+	// KindDBDrop is a DROP or TRUNCATE in a database, KindDBBulkDelete a
+	// DELETE without a WHERE clause or of many rows (LA8b).
+	KindDBDrop       = "db_drop"
+	KindDBBulkDelete = "db_bulk_delete"
 )
 
 var agentKinds = map[string]bool{
@@ -54,7 +58,7 @@ var agentKinds = map[string]bool{
 
 // Kinds lists every kind, for filters.
 func Kinds() []string {
-	return []string{KindLoginSuccess, KindLoginFailure, KindPrivilege, KindAccountCreated, KindAccountDeleted, KindAccountChanged, KindGroupChanged, KindServiceInstalled, KindTaskCreated, KindPackageChanged, KindLogCleared, KindContainerExec, KindContainer, KindVolumeRemoved, KindImageRemoved, KindAgentStart, KindAgentStop, KindClockJump, KindLogGap, KindSourceReset, KindAgentCommand, KindLedgerCheck, KindIntegrity, KindK8sWrite, KindK8sDelete, KindK8sSecretRead, KindK8sRBAC, KindK8sExec, KindBulkDelete}
+	return []string{KindLoginSuccess, KindLoginFailure, KindPrivilege, KindAccountCreated, KindAccountDeleted, KindAccountChanged, KindGroupChanged, KindServiceInstalled, KindTaskCreated, KindPackageChanged, KindLogCleared, KindContainerExec, KindContainer, KindVolumeRemoved, KindImageRemoved, KindAgentStart, KindAgentStop, KindClockJump, KindLogGap, KindSourceReset, KindAgentCommand, KindLedgerCheck, KindIntegrity, KindK8sWrite, KindK8sDelete, KindK8sSecretRead, KindK8sRBAC, KindK8sExec, KindBulkDelete, KindDBDrop, KindDBBulkDelete}
 }
 
 // Sources an Agent may ship from.

@@ -8,6 +8,7 @@ import { FileX2, Loader2, RotateCcw } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { ErrorNotice } from "@/components/error-notice";
 import { RestoreDialog, type RecoveryPoint } from "@/components/recycle-bin-dialog";
+import { PITRRestoreDialog } from "@/pages/database/pitr";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -21,7 +22,7 @@ import { formatBytes, formatDuration, formatTimestamp } from "@/lib/formatters";
 /** A host event or a panel delete the card is about. */
 export type DeletionRequest = { eventId: string } | { hostId: string; target: string; at: string; actor?: string; action?: string };
 
-type Subject = { kind: string; hostId?: string; host?: string; target: string; at: string; since?: string; files?: number; bytes?: number; sample?: string[]; actor?: string };
+type Subject = { kind: string; hostId?: string; host?: string; target: string; at: string; since?: string; files?: number; bytes?: number; sample?: string[]; actor?: string; engine?: string; database?: string; table?: string; statement?: string; rows?: number; drop?: boolean };
 type Clue = { strength: string; source: string; who?: string; at?: string; params?: Record<string, string>; link?: string };
 type Missing = { code: string; detail?: string };
 // roundSpan drops the seconds from spans of two minutes or more.
@@ -29,19 +30,19 @@ function roundSpan(seconds: number) {
   return seconds >= 120 ? Math.round(seconds / 60) * 60 : seconds;
 }
 
-type Candidate = { id: string; kind: string; label: string; at: string; lossSeconds: number; size?: number; files?: number; estimateSeconds: number; pointId?: string; keep?: boolean; link?: string };
+type Candidate = { id: string; kind: string; label: string; at: string; lossSeconds: number; size?: number; files?: number; estimateSeconds: number; pointId?: string; keep?: boolean; link?: string; engine?: string; database?: string };
 type Card = { subject: Subject; attribution: Clue[]; missing: Missing[]; candidates: Candidate[] };
 
-const SUBJECTS = ["bulk_delete", "k8s_delete", "container", "volume", "panel"];
-const SOURCES = ["panel", "auditd", "k8s_audit", "session", "system", "outside", "login", "privilege", "task", "panel_activity", "history"];
-const MISSING = ["auditd_off", "auditd_failed", "no_log_audit"];
+const SUBJECTS = ["bulk_delete", "k8s_delete", "container", "volume", "panel", "db_delete"];
+const SOURCES = ["panel", "auditd", "k8s_audit", "session", "system", "outside", "login", "privilege", "task", "panel_activity", "history", "db_log", "db_session"];
+const MISSING = ["auditd_off", "auditd_failed", "no_log_audit", "db_no_account"];
 const STRENGTHS = ["certain", "likely", "clue"];
 const strengthTone: Record<string, "success" | "warning" | "outline"> = { certain: "success", likely: "warning", clue: "outline" };
 const candidateKind: Record<string, string> = { recycle: "file", guard: "guard", k8s_export: "k8s", backup: "file" };
 
 /** isDeletionEvent: a host event the card can explain. */
 export function isDeletionEvent(kind: string, fields?: Record<string, string>) {
-  if (kind === "bulk_delete" || kind === "k8s_delete" || kind === "volume_removed") return true;
+  if (kind === "bulk_delete" || kind === "k8s_delete" || kind === "volume_removed" || kind === "db_drop" || kind === "db_bulk_delete") return true;
   return kind === "container_lifecycle" && ["destroy", "remove", "delete"].includes(fields?.action || "");
 }
 
@@ -73,6 +74,7 @@ export function DeletionCardDialog({ request, onClose }: { request: DeletionRequ
   const key = query(request);
   const card = useV8Query((signal) => v8Api.call<{ card: Card }>("GET", `/api/v8/deletion-card?${key}`, undefined, { signal }), [key], { passSignal: true });
   const [restoring, setRestoring] = useState<RecoveryPoint | null>(null);
+  const [pitr, setPitr] = useState<Candidate | null>(null);
   const [keeping, setKeeping] = useState("");
   const [error, setError] = useState("");
   const data = card.data?.card;
@@ -113,9 +115,10 @@ export function DeletionCardDialog({ request, onClose }: { request: DeletionRequ
       origin: p.origin ? t("deletionCard.fromOrigin", { origin: p.origin }) : "",
       target: source === "privilege" ? (p.target ? ` · ${p.target}` : "") : p.target || "",
       line: p.line || "",
+      client: p.client ? t("deletionCard.fromClient", { client: p.client }) : "",
     });
   };
-  const subjectText = (item: Subject) => t(`deletionCard.subject_${SUBJECTS.includes(item.kind) ? item.kind : "panel"}`, {
+  const subjectText = (item: Subject) => t(`deletionCard.subject_${item.kind === "db_delete" && !item.drop ? "db_rows" : SUBJECTS.includes(item.kind) ? item.kind : "panel"}`, {
     host: item.host || item.hostId || "—",
     target: item.target,
     files: item.files || 0,
@@ -123,6 +126,8 @@ export function DeletionCardDialog({ request, onClose }: { request: DeletionRequ
     since: item.since ? formatTimestamp(item.since) : "—",
     at: formatTimestamp(item.at),
     actor: item.actor || "—",
+    statement: item.statement || "—",
+    rows: item.rows || 0,
   });
 
   return (
@@ -164,7 +169,7 @@ export function DeletionCardDialog({ request, onClose }: { request: DeletionRequ
                   {data.missing.length > 0 && (
                     <section className="space-y-1.5 rounded-lg border border-warning/30 bg-warning/10 p-3">
                       <h3 className="text-sm font-medium text-warning">{t("deletionCard.missing")}</h3>
-                      {data.missing.filter((item) => MISSING.includes(item.code)).map((item) => <p key={item.code} className="text-sm">{t(`deletionCard.missing_${item.code}`, { detail: item.detail || "" })}</p>)}
+                      {data.missing.filter((item) => MISSING.includes(item.code)).map((item) => <p key={item.code} className="text-sm">{t(`deletionCard.missing_${item.code === "db_no_account" ? `db_no_account_${item.detail === "postgresql" ? "postgresql" : "mysql"}` : item.code}`, { detail: item.detail || "" })}</p>)}
                     </section>
                   )}
                   <section className="space-y-2">
@@ -189,6 +194,7 @@ export function DeletionCardDialog({ request, onClose }: { request: DeletionRequ
                             </div>
                             {candidate.pointId && <Button size="sm" variant="outline" onClick={() => restoreFrom(candidate)}><RotateCcw className="h-3.5 w-3.5" />{t("deletionCard.restore")}</Button>}
                             {candidate.keep && <Button size="sm" variant="outline" loading={keeping === candidate.id} disabled={Boolean(keeping)} onClick={() => void keep(candidate)}><RotateCcw className="h-3.5 w-3.5" />{t("deletionCard.keep")}</Button>}
+                            {candidate.kind === "pitr" && subject?.hostId && <Button size="sm" variant="outline" onClick={() => setPitr(candidate)}><RotateCcw className="h-3.5 w-3.5" />{t("deletionCard.pitrRestore")}</Button>}
                             {candidate.link && <Button size="sm" variant="ghost" onClick={() => openAppPath(candidate.link || "")}>{t("deletionCard.openBackup")}</Button>}
                           </li>
                         ))}
@@ -202,6 +208,7 @@ export function DeletionCardDialog({ request, onClose }: { request: DeletionRequ
           <DialogFooter><Button variant="outline" disabled={Boolean(keeping)} onClick={onClose}>{t("deletionCard.close")}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
+      {pitr && subject?.hostId && <PITRRestoreDialog hostId={subject.hostId} engine={pitr.engine || subject.engine || ""} database={pitr.database || subject.database} at={pitr.at} onClose={() => setPitr(null)} onStarted={() => setPitr(null)} />}
       <RestoreDialog point={restoring} kindLabel={kindLabel} onClose={() => setRestoring(null)} onRestored={() => { setRestoring(null); card.reload(); }} />
     </>
   );

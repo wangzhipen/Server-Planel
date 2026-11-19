@@ -103,6 +103,10 @@ export const namedActions: Record<string, Pair> = {
   "guard.dir_add": ["添加受保护目录", "Guard a directory"],
   "guard.dir_remove": ["取消目录保护", "Stop guarding a directory"],
   "guard.snapshot": ["立即给目录做快照", "Snapshot a guarded directory"],
+  "database.pitr.enable": ["开启数据库时间点恢复", "Turn on database point-in-time recovery"],
+  "database.pitr.disable": ["关闭数据库时间点恢复", "Turn off database point-in-time recovery"],
+  "database.pitr.base": ["立即做数据库基础备份", "Take a database base backup"],
+  "database.pitr.restore": ["恢复数据库到时间点", "Restore a database to a point in time"],
   // MCP
   "mcp.approval.approve": ["批准 MCP 调用", "Approve MCP call"],
   "mcp.approval.reject": ["拒绝 MCP 调用", "Reject MCP call"],
