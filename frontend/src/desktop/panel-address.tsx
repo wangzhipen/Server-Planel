@@ -16,22 +16,32 @@ import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 
 /** A certificate this computer doesn't trust, to compare with the server before accepting it. */
-export function CertificatePrompt({ fingerprint, onTrust }: { fingerprint?: string; onTrust: (fingerprint: string) => void }) {
+export function CertificatePrompt({ fingerprint, url, onTrust }: { fingerprint?: string; url?: string; onTrust: (fingerprint: string) => void }) {
   const { tx } = useI18n();
   return (
     <div role="alert" className="mt-3 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3 text-body-sm">
       <p className="flex items-center gap-2 font-medium"><ShieldAlert className="h-4 w-4 text-amber-600" />{tx("这台电脑不信任它的证书", "This computer does not trust its certificate")}</p>
       <p className="mt-1 text-xs text-muted-foreground">{tx("只有当下面的指纹和面板服务器上的一致时才继续。之后证书一旦变化，客户端会拒绝连接。", "Continue only if this fingerprint matches the one on the panel server. If the certificate later changes, the client refuses to connect.")}</p>
       <code className="mt-2 block break-all rounded bg-muted p-2 text-micro">{fingerprint ? formatFingerprint(fingerprint) : tx("无法读取证书", "Could not read the certificate")}</code>
-      <FingerprintHint />
+      <FingerprintHint url={url} />
       {fingerprint && <Button type="button" size="sm" variant="outline" className="mt-2" onClick={() => onTrust(fingerprint)}>{tx("我已核对，信任这个证书", "I checked it; trust this certificate")}</Button>}
     </div>
   );
 }
 
-function FingerprintHint() {
+/** The command reads the certificate the panel is serving, so nobody has to know where its file is. */
+export function fingerprintCommand(url?: string) {
+  let port = "443";
+  try {
+    const parsed = new URL(/^[a-z]+:\/\//i.test(url || "") ? String(url) : `https://${url || ""}`);
+    port = parsed.port || "443";
+  } catch { /* keep 443 */ }
+  return `openssl s_client -connect 127.0.0.1:${port} </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256`;
+}
+
+function FingerprintHint({ url }: { url?: string }) {
   const { tx } = useI18n();
-  return <p className="mt-2 text-xs text-muted-foreground">{tx("在服务器上查看：", "To see it on the server: ")}<code className="break-all">openssl x509 -noout -fingerprint -sha256 -in {tx("证书文件", "certificate-file")}</code></p>;
+  return <p className="mt-2 text-xs text-muted-foreground">{tx("在服务器上查看：", "To see it on the server: ")}<code className="break-all">{fingerprintCommand(url)}</code></p>;
 }
 
 /** The panel presents another certificate than the accepted one: compare, then accept it or stay refused. */
@@ -68,7 +78,7 @@ export function CertificateChangeDialog({ panel, open, onClose, onTrusted }: { p
           : <div className="space-y-3 text-body-sm">
               <div><p className="text-xs text-muted-foreground">{tx("之前接受的", "Accepted before")}</p><code className="mt-1 block break-all rounded bg-muted p-2 text-micro">{seen.old ? formatFingerprint(seen.old) : tx("由系统信任的证书", "A certificate the system trusted")}</code></div>
               <div><p className="text-xs text-muted-foreground">{tx("面板现在出示的", "Presented now")}</p><code className="mt-1 block break-all rounded bg-muted p-2 text-micro">{seen.fingerprint ? formatFingerprint(seen.fingerprint) : tx("无法读取证书", "Could not read the certificate")}</code></div>
-              <FingerprintHint />
+              <FingerprintHint url={panel?.url} />
               {failed && <p role="alert" className="dt-form-error">{tx("证书又变了，或者面板连不上了。请关闭后重新核对。", "The certificate changed again, or the panel can't be reached. Close this and check again.")}</p>}
             </div>}
         <DialogFooter>
@@ -131,7 +141,7 @@ export function PanelAddresses({ panel }: { panel: NativePanel }) {
         <Button type="button" variant="outline" disabled={busy || !input.trim()} onClick={() => add()}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}{tx("添加", "Add")}</Button>
       </div>
       {message && <p role="alert" className="dt-form-error mt-2">{message}</p>}
-      {result?.code === "certificate" && <CertificatePrompt fingerprint={result.fingerprint} onTrust={(pin) => add({ url: result.url, pin })} />}
+      {result?.code === "certificate" && <CertificatePrompt fingerprint={result.fingerprint} url={result.url} onTrust={(pin) => add({ url: result.url, pin })} />}
       {result?.plain && <PlainButton type="button" className="dt-link mt-2" onClick={() => add({ url: result.plain })}>{tx("改用未加密的 {url}", "Use unencrypted {url} instead", { url: result.plain })}</PlainButton>}
       <p className="mt-2 text-xs text-muted-foreground">{tx("当前地址连不上时，客户端会自动改用其他能连上的地址，登录和打开的页面都保留。不会自动从 HTTPS 换到未加密的 HTTP。", "When the address in use stops answering, the client moves to another that answers, keeping your login and open pages. It never moves from HTTPS to unencrypted HTTP by itself.")}</p>
     </div>

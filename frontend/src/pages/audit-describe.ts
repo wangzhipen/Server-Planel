@@ -198,6 +198,8 @@ export function auditTitle(event: AuditEvent) {
 
 /** True when the target is a shell command rather than a name. */
 export function isCommand(event: AuditEvent) {
+  // A search filter (from=…&hosts=…) is not a command.
+  if (!/^(ai\.host_exec|host_operation\.exec\.|mcp\.tool\.host)/.test(event.action) && /^[\w.-]+=[^\s&]*(&[\w.-]+=[^\s&]*)*$/.test(event.target || "")) return false;
   return /^(ai\.host_exec|host_operation\.exec\.|mcp\.tool\.host)/.test(event.action) || (event.target || "").length > 80 || /[;|&]|\becho\b/.test(event.target || "");
 }
 

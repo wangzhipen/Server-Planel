@@ -251,3 +251,20 @@ func TestTargetRegistryWritesOnlyManagedTargets(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestObservabilitySummaryLeavesOutHiddenHosts(t *testing.T) {
+	now := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
+	service := NewObservabilityService(observabilityHosts{items: []hosts.Host{{ID: "web", Name: "Web", Address: "10.0.0.1", Enabled: true}, {ID: "drill", Name: "drill-x", Address: "10.0.0.9", Enabled: true}}}, observabilityCollector{
+		samples: map[string]Sample{"web": {CapturedAt: now, CPU: CPUSample{Usage: 5}}},
+		errors:  map[string]error{"drill": errors.New("connection refused")},
+	}, nil)
+	service.Now = func() time.Time { return now }
+	service.Hidden = func(hostID string) bool { return hostID == "drill" }
+	result, err := service.Summary(context.Background(), hosts.User{ID: "u", Role: "member"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Hosts.Total != 1 || result.Hosts.Offline != 0 || len(result.Hosts.Items) != 1 || result.Hosts.Items[0].HostID != "web" {
+		t.Fatalf("hosts = %#v", result.Hosts)
+	}
+}

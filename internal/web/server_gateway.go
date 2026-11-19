@@ -251,6 +251,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 			observability.History = history
 		}
 		observability.Plans = s.services.HostPlans
+		observability.Hidden = drillHosts.has
 		if s.services.Probe != nil {
 			observability.Places = func(hostIDs []string) map[string]monitoring.HostPlace {
 				places := map[string]monitoring.HostPlace{}

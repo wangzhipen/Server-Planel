@@ -157,6 +157,9 @@ type ObservabilityService struct {
 	// Places answers from what is already known and must not wait on a lookup:
 	// the overview is read on every refresh.
 	Places func(hostIDs []string) map[string]HostPlace
+	// Hidden leaves hosts out of the overview (restore drill machines),
+	// as the host list does.
+	Hidden func(hostID string) bool
 }
 
 func NewObservabilityService(reader HostReader, current Collector, prometheus *PrometheusClient) *ObservabilityService {
@@ -174,6 +177,15 @@ func (s *ObservabilityService) Summary(ctx context.Context, user hosts.User) (Su
 	items, err := s.Hosts.AccessibleHosts(user)
 	if err != nil {
 		return Summary{}, err
+	}
+	if s.Hidden != nil {
+		kept := make([]hosts.Host, 0, len(items))
+		for _, host := range items {
+			if !s.Hidden(host.ID) {
+				kept = append(kept, host)
+			}
+		}
+		items = kept
 	}
 	result := Summary{Success: true, GeneratedAt: now.UTC(), Availability: Availability{State: "available"}, Prometheus: Availability{State: "not_enabled"}, Grafana: s.Grafana, Alerts: map[string]int{}, Applications: map[string]int{}, Backups: map[string]int{}, Deployments: map[string]int{}}
 	prometheusHealthy, prometheusReady := s.prometheusState(ctx, &result.Prometheus)

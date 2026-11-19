@@ -97,7 +97,7 @@ export function ConnectView() {
           </label>
           {message && <p role="alert" className="dt-form-error mt-3">{message}</p>}
           {result && !result.ok && result.code === "notPanel" && <PlainButton type="button" className="dt-link mt-2" onClick={() => connect({ force: true })}>{tx("仍然连接", "Connect anyway")}</PlainButton>}
-          {result?.code === "certificate" && <CertificatePrompt fingerprint={result.fingerprint} onTrust={(pin) => connect({ url: result.url, pin })} />}
+          {result?.code === "certificate" && <CertificatePrompt fingerprint={result.fingerprint} url={result.url} onTrust={(pin) => connect({ url: result.url, pin })} />}
           {result?.plain && <PlainButton type="button" className="dt-link mt-2" onClick={() => connect({ url: result.plain })}>{tx("改用未加密的 {url}", "Use unencrypted {url} instead", { url: result.plain })}</PlainButton>}
           <div className="mt-5 flex justify-end gap-2">
             {panels.length > 0 && <Button type="button" variant="ghost" onClick={() => desktopPost({ t: "cancelConnect" })}>{tx("返回", "Back")}</Button>}

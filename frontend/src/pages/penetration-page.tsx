@@ -9,7 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/components/ui/toast";
 import { formatBytes, formatTimestamp } from "@/lib/formatters";
-import { useI18n } from "@/i18n";
+import { pickLanguage, useI18n } from "@/i18n";
+import { chineseErrorPhrases } from "@/errors/english-phrases";
 import { errorMessage } from "@/errors";
 import { copyText as copyToClipboard } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
@@ -151,11 +152,11 @@ function MappingCard({ mapping, address, isAdmin, onChanged }: { mapping: Mappin
           <span className="ml-auto text-xs text-muted-foreground">{state === "off" ? tx("已停用", "Disabled") : state === "on" ? tx("可以使用", "Ready") : tx("监听失败", "Listen failed")}</span>
         </div>
         <div className="grid items-center gap-2 rounded-xl border border-border/70 bg-muted/30 p-3 text-xs sm:grid-cols-[1fr_auto_1fr_auto_1fr]">
-          <div className="min-w-0"><p className="text-muted-foreground">{tx("你连接这里", "You connect to")}</p><p className="truncate font-mono text-body-sm font-semibold">{endpoint}</p></div>
+          <div className="min-w-0"><p className="text-muted-foreground">{tx("你连接这里", "You connect to")}</p><p className="break-all font-mono text-body-sm font-semibold">{endpoint}</p></div>
           <ArrowRight className="hidden h-4 w-4 text-muted-foreground sm:block" />
           <div className="min-w-0"><p className="text-muted-foreground">{tx("经过主机", "Through host")}</p><p className="truncate text-body-sm font-medium">{mapping.hostName || mapping.hostId}<span className="ml-1 text-micro font-normal text-muted-foreground">{mapping.connectionMode === "agent" ? tx("Agent 隧道", "Agent tunnel") : "SSH"}</span></p></div>
           <ArrowRight className="hidden h-4 w-4 text-muted-foreground sm:block" />
-          <div className="min-w-0"><p className="text-muted-foreground">{tx("到达服务", "Reaches")}</p><p className="truncate font-mono text-body-sm font-semibold">{mapping.targetHost}:{mapping.targetPort}</p></div>
+          <div className="min-w-0"><p className="text-muted-foreground">{tx("到达服务", "Reaches")}</p><p className="break-all font-mono text-body-sm font-semibold">{mapping.targetHost}:{mapping.targetPort}</p></div>
         </div>
         <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
           <div><p className="text-muted-foreground">{tx("活动 / 累计连接", "Active / total")}</p><p className="font-medium tabular-nums">{mapping.active} / {mapping.total}</p></div>
@@ -166,7 +167,7 @@ function MappingCard({ mapping, address, isAdmin, onChanged }: { mapping: Mappin
         <p className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground"><ShieldCheck className="h-3.5 w-3.5" />{tx("只允许这些来源连接：", "Only these clients may connect: ")}{mapping.allowFrom.map((item) => <code key={item} className="rounded bg-muted px-1">{item === "0.0.0.0/0" ? tx("任何人", "anyone") : item}</code>)}</p>
         {mapping.listenError ? <p className="text-xs text-destructive">{tx("监听失败：", "Listen failed: ")}{mapping.listenError}{mapping.enabled ? tx("。面板每 15 秒自动重试，端口空出后即恢复。", ". The panel retries every 15 seconds and resumes once the port is free.") : ""}</p> : null}
         {mapping.recovered ? <p className="text-xs text-muted-foreground">{tx("监听中断后已自动恢复 {n} 次，最近一次 {at}", "Recovered on its own {n} times after the listener stopped, last at {at}", { n: String(mapping.recovered), at: mapping.recoveredAt ? formatTimestamp(mapping.recoveredAt) : "—" })}</p> : null}
-        {mapping.lastError ? <p className="text-xs text-warning">{tx("最近一次转发失败：", "Last relay error: ")}{mapping.lastError}</p> : null}
+        {mapping.lastError ? <p className="text-xs text-warning">{tx("最近一次转发失败：", "Last relay error: ")}{pickLanguage(chineseErrorPhrases(mapping.lastError), mapping.lastError)}</p> : null}
         {result ? <TestOutcome result={result} tx={tx} /> : null}
         {guide ? <div className="rounded-xl border border-border/70 p-3"><ConnectGuide mapping={mapping} address={address} /></div> : null}
         <div className="flex flex-wrap gap-2">

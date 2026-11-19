@@ -375,7 +375,11 @@ func (t *Tray) hintOnce() {
 	}
 	t.hinted = true
 	t.clickPath, t.clickWindow = "", nil
-	t.balloon("Server Panel", app.t("客户端还在托盘里运行，告警会继续提醒。按 Ctrl+Alt+P 或点托盘图标可以打开。", "Still running in the tray, and alerts keep coming. Press Ctrl+Alt+P or click the tray icon to open."), niifInfo)
+	if key := app.workingShowHotkey(); key != "" {
+		t.balloon("Server Panel", app.t("客户端还在托盘里运行，告警会继续提醒。按 "+key+" 或点托盘图标可以打开。", "Still running in the tray, and alerts keep coming. Press "+key+" or click the tray icon to open."), niifInfo)
+		return
+	}
+	t.balloon("Server Panel", app.t("客户端还在托盘里运行，告警会继续提醒。点托盘图标可以打开。", "Still running in the tray, and alerts keep coming. Click the tray icon to open."), niifInfo)
 }
 
 // notify shows a notification card and flashes the taskbar if the client is

@@ -75,6 +75,20 @@ func parseHotkey(text string) (mods, key uintptr, ok bool) {
 	return mods, key, true
 }
 
+// workingShowHotkey is the show-or-hide shortcut when it is on and no other
+// program holds it, else "" (so no text promises a key that does nothing).
+func (a *App) workingShowHotkey() string {
+	if !a.config.Hotkey {
+		return ""
+	}
+	for _, failed := range a.hotkeyFailed {
+		if failed == a.config.HotkeyShow {
+			return ""
+		}
+	}
+	return a.config.HotkeyShow
+}
+
 // applyHotkeys registers the shortcuts again. One another program already holds
 // stays unavailable, and the settings say which, so another can be picked.
 func (a *App) applyHotkeys() {

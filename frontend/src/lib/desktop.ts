@@ -177,3 +177,10 @@ export function clientProductVersion() {
   const boot = typeof window === "undefined" ? undefined : window.__SP_DESKTOP__;
   return boot?.productVersion || boot?.version || "";
 }
+
+/** "1.0.0-rc.1 (2.1.408)": the product version with the client build the status bar shows. */
+export function clientVersionLabel() {
+  const boot = typeof window === "undefined" ? undefined : window.__SP_DESKTOP__;
+  const product = clientProductVersion();
+  return boot?.version && product && product !== boot.version ? `${product} (${boot.version})` : product;
+}
