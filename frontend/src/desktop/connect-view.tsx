@@ -7,6 +7,7 @@ import { useNativeEvent, useNativeState } from "@/desktop/native";
 import { ResizeGrips, WindowControls, dragHandlers } from "@/desktop/window-controls";
 import { AuthLayout, PanelIdentityDialog, PanelMark, panelTitle } from "@/desktop/panel-identity";
 import { CertificatePrompt } from "@/desktop/panel-address";
+import { connectFailure } from "@/desktop/connect-messages";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 
@@ -50,10 +51,10 @@ export function PanelList({ children }: { children?: ReactNode }) {
   );
 }
 
-type Result = { ok: boolean; code?: string; url?: string; fingerprint?: string; plain?: string };
+type Result = { ok: boolean; code?: string; url?: string; fingerprint?: string; plain?: string; why?: string };
 
 export function ConnectView() {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const { panels } = useNativeState();
   const [address, setAddress] = useState("");
   const [name, setName] = useState("");
@@ -75,10 +76,10 @@ export function ConnectView() {
     if (address.trim()) connect();
   };
   const message = result && !result.ok
-    ? result.code === "invalid" ? tx("这个地址不正确，请输入例如 1.2.3.4:8080 或 https://panel.example.com。", "That address is not valid. Enter something like 1.2.3.4:8080 or https://panel.example.com.")
+    ? connectFailure(result, t) || (result.code === "invalid" ? tx("这个地址不正确，请输入例如 1.2.3.4:8080 或 https://panel.example.com。", "That address is not valid. Enter something like 1.2.3.4:8080 or https://panel.example.com.")
     : result.code === "unreachable" ? tx("连不上 {url}。请确认地址和端口，以及这台电脑能访问它。", "Cannot reach {url}. Check the address and port, and that this computer can reach it.", { url: result.url || "" })
     : result.code === "notPanel" ? tx("{url} 有响应，但看起来不是服务器面板。", "{url} answered, but does not look like a Server Panel.", { url: result.url || "" })
-    : "" : "";
+    : "") : "";
   return (
     <div className="dt-shell">
       <PlainTitleBar title="Server Panel" />

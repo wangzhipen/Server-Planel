@@ -13,6 +13,7 @@ import { useNativeEvent, useNativeState, type NativePanel } from "@/desktop/nati
 import { openUpdateDialog } from "@/desktop/update-dialog";
 import { comparePanel, formatFingerprint, isPlainHttp, isPrivateAddress } from "@/desktop/panel-connection";
 import { Input } from "@/components/ui/input";
+import { connectFailure } from "@/desktop/connect-messages";
 import { PlainButton } from "@/components/ui/plain-button";
 
 /** A certificate this computer doesn't trust, to compare with the server before accepting it. */
@@ -90,7 +91,7 @@ export function CertificateChangeDialog({ panel, open, onClose, onTrusted }: { p
   );
 }
 
-type AddressResult = { ok: boolean; code?: string; url?: string; fingerprint?: string; plain?: string };
+type AddressResult = { ok: boolean; code?: string; url?: string; fingerprint?: string; plain?: string; why?: string };
 
 /** Every address a panel can be reached at; the client moves between them by itself. */
 export function PanelAddresses({ panel }: { panel: NativePanel }) {
@@ -111,13 +112,13 @@ export function PanelAddresses({ panel }: { panel: NativePanel }) {
     desktopPost({ t: "addressAdd", id: panel.id, url: options.url || input, pin: options.pin });
   };
   const message = result && !result.ok
-    ? result.code === "invalid" ? tx("这个地址不正确，请输入例如 192.168.1.10:8080 或 https://panel.lan。", "That address is not valid. Enter something like 192.168.1.10:8080 or https://panel.lan.")
+    ? connectFailure(result, t) || (result.code === "invalid" ? tx("这个地址不正确，请输入例如 192.168.1.10:8080 或 https://panel.lan。", "That address is not valid. Enter something like 192.168.1.10:8080 or https://panel.lan.")
     : result.code === "unreachable" ? tx("连不上 {url}。", "Cannot reach {url}.", { url: result.url || "" })
     : result.code === "notPanel" ? tx("{url} 有响应，但看起来不是服务器面板。", "{url} answered, but does not look like a Server Panel.", { url: result.url || "" })
     : result.code === "exists" ? tx("这个地址已经在列表里了。", "That address is already on the list.")
     : result.code === "otherPanel" ? tx("{url} 已经属于另一个面板。", "{url} already belongs to another panel.", { url: result.url || "" })
     : result.code === "refused" ? t("desktopGrants.refused")
-    : "" : "";
+    : "") : "";
   return (
     <div>
       <p className="text-body-sm font-medium">{tx("地址", "Addresses")}</p>

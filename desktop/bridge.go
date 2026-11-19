@@ -6,6 +6,8 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os/exec"
@@ -713,13 +715,15 @@ func (a *App) tryAddPanel(input, name, pin string, force bool, done func(map[str
 // panelAnswer is what came of looking for a panel at what someone typed.
 type panelAnswer struct {
 	origin, code, fingerprint string
+	// why says what kind of "unreachable" it was: dns, refused or timeout.
+	why string
 	// plain is the unencrypted address that also answers, when a certificate is
 	// what stands in the way of the encrypted one.
 	plain string
 }
 
 func (p panelAnswer) result() map[string]any {
-	return map[string]any{"ok": p.code == "", "code": p.code, "url": p.origin, "fingerprint": p.fingerprint, "plain": p.plain}
+	return map[string]any{"ok": p.code == "", "code": p.code, "url": p.origin, "fingerprint": p.fingerprint, "plain": p.plain, "why": p.why}
 }
 
 // findPanel probes what was typed. An address with no scheme tries HTTPS first:
@@ -735,10 +739,46 @@ func findPanel(input, pin string, force bool) panelAnswer {
 	}
 	if strings.Contains(input, "://") || pin != "" {
 		code, fingerprint := probePanel(origin, pin)
-		return panelAnswer{origin: origin, code: code, fingerprint: fingerprint}
+		return panelAnswer{origin: origin, code: code, fingerprint: fingerprint, why: probeReason(origin, code)}
 	}
 	secure := "https://" + strings.TrimPrefix(origin, "http://")
-	return bestOfProbes(secure, origin, plainHTTPPatience, probePanel)
+	answer := bestOfProbes(secure, origin, plainHTTPPatience, probePanel)
+	if answer.code == "unreachable" {
+		// Neither scheme answered: name the address as typed, and why HTTPS failed.
+		answer.why = probeReason(secure, answer.code)
+		answer.origin = strings.TrimPrefix(origin, "http://")
+	}
+	return answer
+}
+
+// probeReasons keeps why the last probe of an origin could not connect.
+var probeReasons sync.Map
+
+func probeReason(origin, code string) string {
+	if code != "unreachable" {
+		return ""
+	}
+	why, _ := probeReasons.Load(origin)
+	text, _ := why.(string)
+	return text
+}
+
+// unreachableWhy sorts a failed connection: no such name, nothing listening
+// on the port, or no answer at all (wrong address, or a firewall).
+func unreachableWhy(err error) string {
+	var dns *net.DNSError
+	if errors.As(err, &dns) {
+		return "dns"
+	}
+	text := strings.ToLower(err.Error())
+	if strings.Contains(text, "refused") {
+		return "refused"
+	}
+	var timeout net.Error
+	if errors.As(err, &timeout) && timeout.Timeout() || strings.Contains(text, "timeout") || strings.Contains(text, "timed out") {
+		return "timeout"
+	}
+	return ""
 }
 
 const plainHTTPPatience = 3 * time.Second
@@ -922,7 +962,7 @@ func (a *App) useAddress(w *Window, id, origin string) {
 		ui(func() {
 			panel := a.config.panel(id)
 			if code != "" || panel == nil || !panel.hasAddress(origin) {
-				reply(panelAnswer{origin: origin, code: code, fingerprint: fingerprint}.result())
+				reply(panelAnswer{origin: origin, code: code, fingerprint: fingerprint, why: probeReason(origin, code)}.result())
 				return
 			}
 			a.moveTo(panel, origin, pin)
@@ -1014,10 +1054,18 @@ func probePanel(origin, pin string) (code, fingerprint string) {
 		if isCertError(err) {
 			return "certificate", peerFingerprint(origin)
 		}
+		probeReasons.Store(origin, unreachableWhy(err))
 		return "unreachable", ""
 	}
 	defer response.Body.Close()
 	if response.Header.Get("X-Api-Version") == "" {
+		// Plain HTTP sent to a port that only speaks HTTPS.
+		if strings.HasPrefix(origin, "http://") && response.StatusCode == http.StatusBadRequest {
+			head, _ := io.ReadAll(io.LimitReader(response.Body, 512))
+			if strings.Contains(string(head), "HTTP request to an HTTPS server") {
+				return "httpsOnly", ""
+			}
+		}
 		return "notPanel", ""
 	}
 	return "", ""
