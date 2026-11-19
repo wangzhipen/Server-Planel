@@ -32,6 +32,8 @@ const (
 	// panel: RBAC, Secret reads, exec, or a write to a Secret, Ingress or
 	// NetworkPolicy by kubectl or another tool (LA6).
 	RuleK8sOutside = "k8s_outside"
+	// RuleBulkDelete is a bulk delete in a guarded directory (LA8).
+	RuleBulkDelete = "bulk_delete"
 )
 
 // Where a finding goes.
@@ -87,6 +89,7 @@ var Rules = []Rule{
 	{ID: RuleContainerExec, Route: RouteWatch, Level: LevelInfo, Default: Setting{Enabled: true}},
 	{ID: RuleIntegrity, Route: RouteDecide, Level: LevelWarning, Default: Setting{Enabled: true}},
 	{ID: RuleK8sOutside, Route: RouteDecide, Level: LevelWarning, Default: Setting{Enabled: true}},
+	{ID: RuleBulkDelete, Route: RouteDecide, Level: LevelWarning, Default: Setting{Enabled: true}},
 }
 
 func ruleByID(id string) (Rule, bool) {

@@ -30,6 +30,7 @@ import { formatTimestamp } from "@/lib/formatters";
 import { useRemembered } from "@/lib/remembered";
 import { cn } from "@/lib/utils";
 import { AddToCaseButton, type Investigation } from "@/pages/audit-add-to-case";
+import { DeletionCardButton } from "@/components/deletion-card";
 
 type Finding = { id: string; rule: string; hostId?: string; subject?: string; route: string; level: string; params: Record<string, string>; eventIds: string[]; count: number; firstAt: string; lastAt: string; state: string };
 type Rule = { id: string; route: string; level: string; tunable: string[] | null; default: Setting };
@@ -236,7 +237,8 @@ function FindingDrawer({ finding, hostNames, isAdmin, onClose }: { finding: Find
   const { t } = useI18n();
   const hostName = finding.hostId ? hostNames.get(finding.hostId) || finding.hostId : "";
   const ip = blockable(finding);
-  const params = Object.entries(finding.params || {}).filter(([, value]) => value);
+  const params = Object.entries(finding.params || {}).filter(([key, value]) => value && key !== "event");
+  const deletionEvent = finding.rule === "bulk_delete" ? finding.params?.event || "" : "";
   return (
     <Drawer open onOpenChange={(open) => !open && onClose()}>
       <DrawerContent className="w-full max-w-lg overflow-y-auto">
@@ -261,6 +263,7 @@ function FindingDrawer({ finding, hostNames, isAdmin, onClose }: { finding: Find
             </div>
           ))}
         </dl>
+        {deletionEvent && <div className="mt-4"><DeletionCardButton request={{ eventId: deletionEvent }} /></div>}
         {isAdmin && (
           <div className="mt-4 flex flex-wrap gap-2">
             <AddToCaseButton item={{ layer: "finding", refId: finding.id, hostId: finding.hostId, at: finding.lastAt, summary: findingSummary(t, finding) }} />

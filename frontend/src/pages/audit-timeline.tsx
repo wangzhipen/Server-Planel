@@ -25,6 +25,7 @@ import { cn } from "@/lib/utils";
 import { auditTitle, type AuditEvent } from "@/pages/audit-describe";
 import { auditLabel, auditLine, panelMessage, type AuditEvent as HostEvent } from "@/pages/host-workspace/host-audit";
 import { AddToCaseButton } from "@/pages/audit-add-to-case";
+import { DeletionCardButton, isDeletionEvent } from "@/components/deletion-card";
 
 const RecordingPlayer = lazy(() => import("@/pages/terminal-extras").then((module) => ({ default: module.RecordingPlayer })));
 
@@ -329,6 +330,7 @@ function HostEventDrawer({ eventId, hostNames, userNames, isAdmin, onClose }: Na
               )}
               <div className="flex flex-wrap gap-2">
                 {traceId && <Button size="sm" variant="outline" onClick={() => setTrace(traceId)}><Link2 className="h-3.5 w-3.5" />{t("auditTimeline.openTrace")}</Button>}
+                {event && isDeletionEvent(event.kind, event.fields) && <DeletionCardButton request={{ eventId: event.id }} />}
                 {isAdmin && event && <AddToCaseButton item={{ layer: "host", refId: event.id, hostId: event.hostId, at: event.at, summary: [auditLabel(t, "kind", event.kind), auditLine(event)].filter(Boolean).join(" · ") }} />}
               </div>
             </div>

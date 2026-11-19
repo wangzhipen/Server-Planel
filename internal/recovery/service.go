@@ -308,6 +308,44 @@ func (s *Service) Keep(ctx context.Context, user hosts.User, username string, po
 	return point, nil
 }
 
+// KeepData records a panel-side point from content the caller already has
+// (a K8s hourly export turned into a recovery point), encrypted with the
+// panel key like any other.
+func (s *Service) KeepData(ctx context.Context, user hosts.User, username string, point Point, data []byte) (Point, error) {
+	if s == nil || s.Store == nil {
+		return Point{}, ErrUnavailable
+	}
+	if len(data) == 0 {
+		return Point{}, fmt.Errorf("%w: nothing to keep", ErrInvalid)
+	}
+	if int64(len(data)) > s.itemLimit() {
+		return Point{}, fmt.Errorf("%w: larger than the recycle bin keeps", ErrInvalid)
+	}
+	now := s.now()
+	point.ID, point.Storage, point.Size = newID(), StoragePanel, int64(len(data))
+	if point.Label == "" {
+		point.Label = point.Object
+	}
+	if point.CreatedAt.IsZero() {
+		point.CreatedAt = now
+	}
+	point.Source, point.ActorID, point.Actor = sourceOf(ctx), user.ID, username
+	point.State, point.ExpiresAt = StateKept, now.Add(Retention(point.Kind))
+	payload := base64.StdEncoding.EncodeToString(data)
+	if s.Seal != nil {
+		sealed, err := s.Seal(payload)
+		if err != nil {
+			return Point{}, errors.New("the recovery point could not be encrypted")
+		}
+		payload, point.Encrypted = sealed, true
+	}
+	if err := s.Store.Add(ctx, point, payload); err != nil {
+		return Point{}, err
+	}
+	s.record(ctx, user, username, "recovery.point_kept", point, "success", fmt.Sprintf("point %s, %d bytes, until %s", point.ID, point.Size, point.ExpiresAt.Format(time.DateOnly)))
+	return point, nil
+}
+
 // Room asks for space for a point the caller keeps itself (the file
 // recycle bin): it clears the oldest points when needed and returns
 // *UnprotectedError when size cannot be kept, or nil with the name typed

@@ -11,6 +11,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"github.com/dapenginfo/server-panel-v4/internal/autopilot"
+	"github.com/dapenginfo/server-panel-v4/internal/guard"
 	"github.com/dapenginfo/server-panel-v4/internal/remedy"
 	"github.com/dapenginfo/server-panel-v4/internal/restoredrill"
 	"io"
@@ -227,6 +228,8 @@ type Services struct {
 	AuditExport  *auditexport.Exporter
 	// Recovery is the unified recycle bin: a point before every delete (LA7).
 	Recovery *recovery.Service
+	// Guard snapshots guarded directories and reports bulk deletes (LA8).
+	Guard *guard.Service
 	// Blueprints runs the launch recipes (design B).
 	Blueprints *blueprint.Runner
 	// Drills restores backups into throwaway machines (design V).
@@ -1140,6 +1143,7 @@ func NewServer(services Services) *Server {
 	wireLogSearch(&services)
 	wireAuditDetect(&services)
 	wireRecovery(&services)
+	wireGuard(&services)
 	wireAuditKeep(&services)
 	wireReleases(&services)
 	if services.Duty == nil {

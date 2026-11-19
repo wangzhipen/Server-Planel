@@ -36,13 +36,14 @@ export type RecoveryPoint = {
   restore?: { mode: string; target: string; by: string; at: string; trialId?: string; verified: boolean; detail?: string; reverted?: boolean };
 };
 
+type GuardSnapshot = { path: string; stamp: string; at: string; files: number; bytes: number };
 type Usage = { used: number; limit: number; itemLimit: number; panelUsed: number; panelLimit: number };
 type PreviewItem = { name: string; state: string; detail?: string; size?: number };
 type Preview = { items?: PreviewItem[]; conflicts?: number; defaultMode?: string; sideTarget?: string; newName?: string; modes?: string[]; diff?: string; notes?: string[] };
 
-export const RECOVERY_KINDS = ["file", "app_data", "website", "nginx", "database", "db_user", "container", "compose", "volume", "cron", "firewall", "system_user", "service_unit", "k8s", "panel"];
-const MODES = ["auto", "side", "overwrite"];
-const NOTES = ["nginx", "container_layer", "ports_dropped", "data_not_kept", "k8s_existing_kept", "account_sessions", "table"];
+export const RECOVERY_KINDS = ["file", "app_data", "guard", "website", "nginx", "database", "db_user", "container", "compose", "volume", "cron", "firewall", "system_user", "service_unit", "k8s", "panel"];
+const MODES = ["auto", "side", "missing", "overwrite"];
+const NOTES = ["nginx", "container_layer", "ports_dropped", "data_not_kept", "k8s_existing_kept", "account_sessions", "table", "guard_missing"];
 
 function daysLeft(expiresAt: string) {
   return Math.max(0, Math.ceil((Date.parse(expiresAt) - Date.now()) / 86_400_000));
@@ -62,6 +63,28 @@ export function RecycleBinDialog({ hostId, open, onOpenChange, onRestored }: { h
   const [working, setWorking] = useState(false);
 
   const listHost = scope === "host" ? hostId : "";
+  const [snapshots, setSnapshots] = useState<GuardSnapshot[]>([]);
+  const [taking, setTaking] = useState("");
+  useEffect(() => {
+    setSnapshots([]);
+    if (!open || !listHost || (kind && kind !== "guard")) return;
+    let live = true;
+    v8Api.call<{ settings: { snapshots?: GuardSnapshot[] } }>("GET", `/api/v8/hosts/${encodeURIComponent(listHost)}/guard`).then((response) => { if (live) setSnapshots(response.settings?.snapshots || []); }, () => undefined);
+    return () => { live = false; };
+  }, [open, listHost, kind]);
+  async function takeOut(snapshot: GuardSnapshot) {
+    setTaking(snapshot.path + snapshot.stamp);
+    setError("");
+    try {
+      const response = await v8Api.call<{ point: RecoveryPoint }>("POST", `/api/v8/hosts/${encodeURIComponent(listHost)}/guard/keep`, { path: snapshot.path, stamp: snapshot.stamp });
+      setRestoring(response.point);
+      void load();
+    } catch (value) {
+      setError(errorMessage(value, t));
+    } finally {
+      setTaking("");
+    }
+  }
   async function load() {
     setError("");
     try {
@@ -159,6 +182,27 @@ export function RecycleBinDialog({ hostId, open, onOpenChange, onRestored }: { h
                 })}
               </ul>
             )}
+            {snapshots.length > 0 && (
+              <section className="space-y-2 pt-2">
+                <h3 className="text-sm font-medium">{t("recycleBin.guardSnapshots")}</h3>
+                <p className="text-xs text-muted-foreground">{t("recycleBin.guardSnapshotsHint")}</p>
+                <ul className="space-y-2">
+                  {snapshots.slice(0, 12).map((snapshot) => (
+                    <li key={snapshot.path + snapshot.stamp} className="flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-sm">
+                      <div className="min-w-56 flex-1 space-y-1">
+                        <div className="flex min-w-0 flex-wrap items-center gap-2">
+                          <Badge variant="outline">{t("recycleBin.kind_guard")}</Badge>
+                          <span className="truncate font-mono" title={snapshot.path}>{snapshot.path}</span>
+                        </div>
+                        <p className="text-xs text-muted-foreground">{formatTimestamp(snapshot.at)} · {formatBytes(snapshot.bytes)}</p>
+                      </div>
+                      <Button size="sm" variant="outline" loading={taking === snapshot.path + snapshot.stamp} disabled={Boolean(taking) || working} onClick={() => void takeOut(snapshot)}><RotateCcw className="h-4 w-4" />{t("recycleBin.preview")}</Button>
+                    </li>
+                  ))}
+                </ul>
+                {snapshots.length > 12 && <p className="text-xs text-muted-foreground">{t("recycleBin.guardMore", { n: snapshots.length - 12 })}</p>}
+              </section>
+            )}
           </DialogBody>
           <DialogFooter><Button variant="outline" onClick={() => onOpenChange(false)}>{t("recycleBin.close")}</Button></DialogFooter>
         </DialogContent>
@@ -180,7 +224,7 @@ export function RecycleBinDialog({ hostId, open, onOpenChange, onRestored }: { h
   );
 }
 
-function RestoreDialog({ point, kindLabel, onClose, onRestored }: { point: RecoveryPoint | null; kindLabel: (kind: string) => string; onClose: () => void; onRestored: (point: RecoveryPoint) => void }) {
+export function RestoreDialog({ point, kindLabel, onClose, onRestored }: { point: RecoveryPoint | null; kindLabel: (kind: string) => string; onClose: () => void; onRestored: (point: RecoveryPoint) => void }) {
   const { t } = useI18n();
   const { toast } = useToast();
   const [preview, setPreview] = useState<Preview | null>(null);

@@ -348,3 +348,8 @@ website.ssl.options
 website.ssl.remove
 website.ssl.upload
 ws.v8.connect
+guard.update
+guard.dir_add
+guard.dir_remove
+guard.snapshot
+k8s.exports

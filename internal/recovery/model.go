@@ -47,13 +47,13 @@ const (
 )
 
 // Kinds lists every kind in the order the recycle bin groups them.
-var Kinds = []Kind{KindFile, KindWebsite, KindAppData, KindDatabase, KindDBUser, KindContainer, KindCompose, KindVolume, KindCron, KindFirewall, KindSysUser, KindUnit, KindNginx, KindK8s, KindPanel}
+var Kinds = []Kind{KindFile, KindWebsite, KindAppData, KindGuard, KindDatabase, KindDBUser, KindContainer, KindCompose, KindVolume, KindCron, KindFirewall, KindSysUser, KindUnit, KindNginx, KindK8s, KindPanel}
 
 // Retention is how long a kind is kept (design decision 9): data 7 days,
 // configuration and panel objects 30 days.
 func Retention(kind Kind) time.Duration {
 	switch kind {
-	case KindFile, KindWebsite, KindAppData, KindDatabase, KindVolume:
+	case KindFile, KindWebsite, KindAppData, KindGuard, KindDatabase, KindVolume:
 		return 7 * 24 * time.Hour
 	}
 	return 30 * 24 * time.Hour

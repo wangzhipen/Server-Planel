@@ -53,6 +53,7 @@ func wireRecovery(services *Services) {
 	svc.Register(recovery.KindFirewall, firewallRestorer{ops: services.Operations})
 	svc.Register(recovery.KindFile, recovery.FileHandler{Service: svc})
 	svc.Register(recovery.KindAppData, recovery.FileHandler{Service: svc})
+	svc.Register(recovery.KindGuard, recovery.GuardHandler{Service: svc})
 	svc.Register(recovery.KindVolume, recovery.VolumeHandler{Service: svc})
 	svc.Register(recovery.KindSysUser, recovery.SystemUserHandler{Service: svc})
 	svc.Register(recovery.KindPanel, panelRestorer{rows: recovery.RowsHandler{DB: services.Database}, accounts: accountRestorer{services: services}})

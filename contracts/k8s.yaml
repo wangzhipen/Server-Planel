@@ -609,7 +609,31 @@ routes:
     path: /api/v8/k8s/clusters/{clusterId}/releases/{releaseId}/cleanup
     response: V8K8sReleaseResult
     permission: authenticated
+  - name: k8s.exports
+    method: GET
+    path: /api/v8/k8s/clusters/{clusterId}/exports
+    response: V8K8sExports
+    permission: admin
+  - name: k8s.exports.keep
+    method: POST
+    path: /api/v8/k8s/exports/{exportId}/keep
+    response: V8RecoveryPointResult
+    permission: admin
+  - name: k8s.exports.set
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/exports
+    request: V8K8sExportsInput
+    response: V8K8sExports
+    permission: admin
 schema:
+  V8K8sExports:
+    fields:
+      success: boolean
+      enabled: boolean
+      exports: object[]
+  V8K8sExportsInput:
+    fields:
+      enabled: boolean
   V8K8sReleases:
     fields:
       success: boolean

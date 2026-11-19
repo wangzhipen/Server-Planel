@@ -90,6 +90,11 @@ export const namedActions: Record<string, Pair> = {
   "k8s.task.cluster-audit": ["设置集群 API 审计日志", "Set cluster API audit log"],
   "k8s.task.node-tuning": ["调优集群节点", "Tune cluster nodes"],
   "k8s.task.ha-enable": ["开启集群高可用", "Enable cluster HA"],
+  "k8s.exports": ["设置集群每小时导出", "Set cluster hourly exports"],
+  "guard.update": ["设置目录保护", "Set directory guard"],
+  "guard.dir_add": ["添加受保护目录", "Guard a directory"],
+  "guard.dir_remove": ["取消目录保护", "Stop guarding a directory"],
+  "guard.snapshot": ["立即给目录做快照", "Snapshot a guarded directory"],
   // MCP
   "mcp.approval.approve": ["批准 MCP 调用", "Approve MCP call"],
   "mcp.approval.reject": ["拒绝 MCP 调用", "Reject MCP call"],

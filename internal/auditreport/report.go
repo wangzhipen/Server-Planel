@@ -292,6 +292,7 @@ var ruleWords = map[string][2]string{
 	auditrules.RuleContainerExec:   {"面板外进入容器", "Container shell outside the panel"},
 	auditrules.RuleIntegrity:       {"关键文件在面板外被改", "Key file changed outside the panel"},
 	auditrules.RuleK8sOutside:      {"面板外的 K8s 敏感操作", "Sensitive K8s change outside the panel"},
+	auditrules.RuleBulkDelete:      {"受保护目录被批量删除", "Bulk delete in a guarded directory"},
 }
 
 // RuleName names a rule in a language.

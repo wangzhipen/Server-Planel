@@ -24,6 +24,7 @@ import { auditCategories, auditCategory, auditChannel, auditTitle, failed, isCom
 import { isSensitiveAction } from "@/pages/audit-format";
 import { PlainButton } from "@/components/ui/plain-button";
 import { AuditTimeline } from "@/pages/audit-timeline";
+import { DeletionCardButton, isDeleteAction } from "@/components/deletion-card";
 import "@/i18n/pages/log-search";
 import "@/i18n/pages/audit-detect";
 import "@/i18n/pages/audit-keep";
@@ -413,7 +414,8 @@ function AuditDetail({ event, actor, host, onClose }: { event: AuditEvent | null
             <p className="whitespace-pre-wrap break-words rounded-lg border border-border/70 p-3 text-sm">{message}</p>
           </div>
         ) : null}
-        <div className="mt-5 flex justify-end">
+        <div className="mt-5 flex flex-wrap justify-end gap-2">
+          {event.hostId && event.target && isDeleteAction(event.action) && <DeletionCardButton request={{ hostId: event.hostId, target: event.target, at: event.createdAt, actor, action: event.action }} />}
           <Button variant="outline" size="sm" onClick={() => void copyText(JSON.stringify(event, null, 2)).then(() => toast(tx("已复制", "Copied")))}><Copy className="h-3.5 w-3.5" />{tx("复制原始记录", "Copy raw entry")}</Button>
         </div>
       </DrawerContent>

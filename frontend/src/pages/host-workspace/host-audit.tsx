@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/components/ui/toast";
 import { formatBytes, formatTimestamp } from "@/lib/formatters";
+import { DeletionCardButton, isDeletionEvent } from "@/components/deletion-card";
 
 export type AuditEvent = {
   id: string;
@@ -26,6 +27,7 @@ export type AuditEvent = {
   message?: string;
   at: string;
   clockSuspect?: boolean;
+  fields?: Record<string, string>;
 };
 
 export type AuditSource = {
@@ -72,7 +74,7 @@ export function auditLabel(t: (key: string) => string, prefix: "kind" | "source"
 /** Who did what to what, in one line: "alice → root · 203.0.113.9". */
 // The panel writes its own findings (gaps, ledger checks) as "Chinese. English"
 // in one message; show the half for the active language.
-const panelKinds = new Set(["log_gap", "log_source_reset", "ledger_check", "integrity_change"]);
+const panelKinds = new Set(["log_gap", "log_source_reset", "ledger_check", "integrity_change", "bulk_delete"]);
 
 export function panelMessage(event: Pick<AuditEvent, "kind" | "message">, language: string) {
   const message = event.message || "";
@@ -189,6 +191,7 @@ export function HostAuditCard({ hostId, isAdmin }: { hostId: string; isAdmin: bo
                       {panelKinds.has(event.kind) ? <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{panelMessage(event, language)}</span> : <span className="min-w-0 flex-1 truncate font-mono text-xs">{auditLine(event)}</span>}
                       {event.outcome === "failure" && <span className="text-xs text-warning">{t("hostAudit.outcomeFailure")}</span>}
                       {event.clockSuspect && <span className="text-xs text-muted-foreground">{t("hostAudit.clockSuspect")}</span>}
+                      {isDeletionEvent(event.kind, event.fields) && <DeletionCardButton request={{ eventId: event.id }} />}
                     </li>
                   ))}
                 </ul>

@@ -35,6 +35,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/logctx"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	"github.com/dapenginfo/server-panel-v4/internal/panelbackup"
+	"github.com/dapenginfo/server-panel-v4/internal/recovery"
 	"github.com/dapenginfo/server-panel-v4/internal/redisadmin"
 	hostrepository "github.com/dapenginfo/server-panel-v4/internal/repository/host"
 	runtimecontract "github.com/dapenginfo/server-panel-v4/internal/runtimecontract"
@@ -458,6 +459,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	s.startLogAudit()
 	s.startLogSearch()
 	s.startAuditDetect()
+	s.startGuard()
 	s.startAuditKeep()
 	registerAgentDiagnoseRoute(gateway.API(), s)
 	v8api.RegisterFileOpsRoutes(gateway.API(), &v8api.FileOpsHandler{Files: s.services.Files})
@@ -503,6 +505,11 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 		v8api.RegisterAuditKeepRoutes(gateway.API(), nil)
 	}
 	v8api.RegisterRecoveryRoutes(gateway.API(), &v8api.RecoveryHandler{Recovery: s.services.Recovery})
+	v8api.RegisterGuardRoutes(gateway.API(), &v8api.GuardHandler{Guard: s.services.Guard, Hosts: s.services.Hosts, Audit: s.services.Audit, Keep: func(ctx context.Context, user hosts.User, username, hostID, dir, stamp string) (recovery.Point, error) {
+		return keepGuardSnapshot(ctx, &s.services, user, username, hostID, dir, stamp)
+	}})
+	v8api.RegisterDeletionRoutes(gateway.API(), &v8api.DeletionHandler{Card: deletionCard(&s.services), Keep: deletionKeep(&s.services)})
+	v8api.RegisterK8sExportRoutes(gateway.API(), &v8api.K8sExportHandler{K8s: s.services.K8s, Keep: k8sExportKeep(&s.services)})
 	v8api.RegisterDutyRoutes(gateway.API(), &v8api.DutyHandler{Duty: s.services.Duty, Audit: s.services.Audit, CanHost: s.dutyCanHost, Handovers: dutyHandovers(&s.services)})
 	v8api.RegisterAIExtraRoutes(gateway.API(), &v8api.AIExtraHandler{Core: s.services.AI, Diagnostics: aiv8service.NewService(s.services.AI, aiProviders, s.services.Hosts, s.services.Audit), Automation: s.services.AIAutomation, Knowledge: s.services.AIKnowledge, MCPClient: s.services.MCPClient, Evals: s.services.AIEvals, RunbookRunner: s.services.Runbooks, Audit: s.services.Audit, Hosts: s.services.Hosts})
 	databaseHandler := v8api.NewDatabaseHandler(s.services.DatabaseService, s.services.Credentials, s.services.DatabaseBackups, s.services.TaskCenter)

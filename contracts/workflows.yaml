@@ -455,7 +455,29 @@ routes:
     request: V8BlueprintRunInput
     response: V8BlueprintRunResult
     permission: authenticated
+  - name: deletion.card
+    method: GET
+    path: /api/v8/deletion-card
+    response: V8DeletionCard
+    permission: authenticated
+  - name: deletion.keep
+    method: POST
+    path: /api/v8/deletion-card/keep
+    request: V8DeletionKeepInput
+    response: V8RecoveryPointResult
+    permission: authenticated
 schema:
+  V8DeletionCard:
+    fields:
+      success: boolean
+      card: object
+  V8DeletionKeepInput:
+    fields:
+      eventId: string?
+      hostId: string?
+      target: string?
+      at: string?
+      candidateId: string
   V8BlueprintList:
     fields:
       success: boolean

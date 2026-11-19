@@ -1,5 +1,15 @@
 [
   {
+    "release": 409,
+    "date": "2026-11-19",
+    "items": [
+      {"area":"panel","zh":"目录保护：Linux 主机可给网站和配置目录开启每小时快照（硬链接，保留 24 小时每小时一份、7 天每天一份），每五分钟检查一次，五分钟内少了 100 个文件或 100 MB 就记「批量删除」进入值班卡片，并把删除前的快照放进回收站；可选用 auditd 记录是谁删的","en":"Directory guard: Linux hosts can snapshot site and config directories every hour (hard links; hourly for 24 hours, daily for 7 days) and check them every five minutes. Losing 100 files or 100 MB in five minutes records a bulk delete on the duty card and keeps the snapshot from before it in the recycle bin; auditd can optionally record who deleted"},
+      {"area":"panel","zh":"删除卡片：在值班卡片、审计时间线、操作审计和主机审计里查看一次删除是谁做的（按证据强度分为确定、可能、线索）、缺少哪些证据，以及按丢失数据从少到多排列的恢复来源；恢复默认放在原位置旁边，也可以只补回缺少的文件","en":"Deletion card: from the duty card, audit timeline, operation audit and host audit, see who made a delete (certain, likely or clue by strength of evidence), which evidence is missing, and every way back sorted by data lost; restores go beside the original by default or fill in only the missing files"},
+      {"area":"panel","zh":"K8s 每小时导出：面板创建的命名空间每小时导出一次对象，加密保存在面板（24 小时每小时一份、7 天每天一份），误删时可取出恢复","en":"K8s hourly exports: namespaces the panel made are exported every hour, encrypted and kept in the panel (hourly for 24 hours, daily for 7 days), ready to take out and restore after a mistaken delete"},
+      {"area":"panel","zh":"回收站列出主机的目录快照，可以取出一份预览和恢复","en":"The recycle bin lists hosts' directory snapshots so one can be taken out, previewed and restored"}
+    ]
+  },
+  {
     "release": 408,
     "date": "2026-11-18",
     "items": [
