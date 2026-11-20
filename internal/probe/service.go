@@ -58,6 +58,9 @@ type Service struct {
 	started  bool
 	token    *string
 	alertMu  sync.Mutex
+	// flaps tracks checks that keep going down and back (flap.go).
+	flapMu sync.Mutex
+	flaps  map[string]*flapState
 	// quota is the last Globalping quota answer (or failure), reused for a
 	// minute: from mainland China the API often does not answer at all, and
 	// every page visit waited the full timeout for it.
@@ -826,8 +829,21 @@ func (s *Service) alert(check Check, kind, level, title, text string) {
 		return
 	}
 	ctx := context.Background()
+	gate := "send"
+	// Outages and their recoveries go through the flap gate (flap.go); the
+	// slow-response recovery and the flap summary itself do not.
+	if kind == "down" || kind == "recover" && !strings.Contains(title, "响应恢复") && !strings.HasSuffix(title, flapSummarySuffix) {
+		var outages int
+		gate, outages = s.flapGate(check.ID, kind, s.now())
+		if gate == "start" {
+			title = "拨测频繁波动：" + check.Name
+			text = fmt.Sprintf("目标 %s 1 小时内已故障 %d 次。之后的故障和恢复不再逐条通知，连续正常 %d 分钟后发一条恢复汇总。\n%s", check.Spec.Target, outages, int(flapSettle/time.Minute), text)
+		}
+	}
 	record := AlertRecord{ID: newID(), CheckID: check.ID, CheckName: check.Name, Kind: kind, Level: level, Title: title, Text: text, At: s.now(), Status: "sending", Deliveries: []Delivery{}}
 	switch {
+	case gate == "hold":
+		record.Status = "flapping"
 	case check.MutedUntil != nil && check.MutedUntil.After(s.now()):
 		record.Status = "muted"
 	case inMaintenance(check.Maintenance, s.now()):
@@ -966,6 +982,7 @@ func (s *Service) Start(ctx context.Context) {
 			if err != nil {
 				continue
 			}
+			s.settleFlaps(checks, now)
 			for _, check := range checks {
 				if check.Enabled && check.EndAt != nil && now.After(*check.EndAt) {
 					check.Enabled = false

@@ -22,6 +22,7 @@ const zh = {
   upgradeFailedOne: "其中 {n} 台上次升级失败。",
   deletedHost: "已删除的主机（{id}）",
   outputOmitted: "终端跟不上，已省略 {size} 输出",
+  probeFlapping: "频繁波动，已合并未逐条发送",
 };
 
 const en = {
@@ -44,6 +45,7 @@ const en = {
   upgradeFailedOne: "The last upgrade failed on 1 host.",
   deletedHost: "deleted host ({id})",
   outputOmitted: "{size} of output omitted; the terminal could not keep up",
+  probeFlapping: "Flapping; held, not sent one by one",
 };
 
 definePageMessages("inspectionFixes", zh, en);
