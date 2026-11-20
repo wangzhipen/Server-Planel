@@ -1,5 +1,20 @@
 [
   {
+    "release": 411,
+    "date": "2026-11-20",
+    "items": [
+      {"area":"panel","zh":"PostgreSQL 下目录保护、回收站、文件删除到回收站和目录保护设置都能正常写入了：之前开关值的写法让这几处在生产上一直失败","en":"Directory guard, the recycle bin, deleting files to the recycle bin and the guard settings now work on PostgreSQL; the way their switches were written had made them fail in production"},
+      {"area":"panel","zh":"安全中心的告警带上主机，事件结束后自动恢复，不再积累上百条永远不恢复的告警；操作审计里所有动作都有名称","en":"Security center alerts carry their host and resolve when the event ends, so hundreds of alerts no longer pile up for ever; every action in the audit log has a name"},
+      {"area":"panel","zh":"Agent 离线时各页面统一提示「Agent 离线」；Agent 断开后总览和监控显示离线，不再一直停在「数据过期」；Linux 安装命令不再把注册令牌留在 sudo 日志里","en":"Every page says the Agent is offline the same way; once the Agent is gone the overview and monitoring show the host offline instead of stale for ever; the Linux install command no longer leaves the enrollment token in sudo logs"},
+      {"area":"panel","zh":"多主机命令：大输出只保留首尾并注明截断，超时说清楚已尝试结束进程，命令超过 8000 字节时提示改为上传脚本运行","en":"Multi-host commands keep the head and tail of large output and say so, explain timeouts, and point to uploading a script when a command is over 8000 bytes"},
+      {"area":"panel","zh":"文件读写失败时说明原因（不存在、没有权限、是目录、只读、磁盘满）；缺少 hostId 的接口返回 400","en":"File read and write errors say why (missing, no permission, a directory, read-only, disk full); endpoints called without hostId answer 400"},
+      {"area":"panel","zh":"新建网站时拒绝已存在的域名；定时任务检查时间格式；软件市场安装前核对版本号，Docker CE 软件源连不上时换官方源","en":"Creating a site refuses a domain that already exists; scheduled tasks check their schedule; the market checks the version before installing and falls back to the official Docker CE source"},
+      {"area":"panel","zh":"覆盖恢复前的安全备份在归档列表里标为「恢复前安全备份」，7 天后自动删除；移除 K8s 集群清理失败时提示可以只从面板移除","en":"The safety backup taken before an overwriting restore is marked in the archive list and deleted after 7 days; a failed K8s cluster clean-up says it can be removed from the panel only"},
+      {"area":"panel","zh":"英文界面翻译了更多服务器生成的文字；没设流量上限的主机卡片不再显示「/ ∞」；被取消的请求和 AI 跟踪不再刷满日志","en":"The English interface translates more server-written text; host cards without a traffic limit no longer show \"/ ∞\"; cancelled requests and AI traces no longer flood the log"},
+      {"area":"client","zh":"客户端 2.2：告警恢复后通知卡片自动收回，鼠标停住不动后卡片照常消失；虚拟机实验室可取消下载和创建任务，首次启动失败说明原因，已下载到本机的镜像直接导入","en":"Client 2.2: an alert card is withdrawn when the alert resolves and closes as usual once the pointer rests; the lab can cancel downloads and creates, says why a first boot failed, and imports images already on this computer"}
+    ]
+  },
+  {
     "release": 410,
     "date": "2026-11-19",
     "items": [
