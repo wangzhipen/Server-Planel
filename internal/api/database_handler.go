@@ -432,6 +432,7 @@ func (h *DatabaseHandler) ListBackups(c *gin.Context) {
 			c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "host access denied"})
 			return
 		}
+		attachCause(c, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "database backups unavailable"})
 		return
 	}
@@ -496,6 +497,7 @@ func (h *DatabaseHandler) DeleteBackup(c *gin.Context) {
 			c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "database backup not found"})
 			return
 		}
+		attachCause(c, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "database backup could not be deleted"})
 		return
 	}

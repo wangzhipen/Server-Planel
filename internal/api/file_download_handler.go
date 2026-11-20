@@ -70,6 +70,7 @@ func (h *FileDownloadHandler) Serve(c *gin.Context) {
 	}
 	defer os.Remove(file.Name())
 	if err = file.Close(); err != nil {
+		attachCause(c, err)
 		c.AbortWithStatus(http.StatusInternalServerError)
 		return
 	}
@@ -99,6 +100,7 @@ func (h *FileDownloadHandler) serveStaged(c *gin.Context, name, remote string, s
 	defer cancel()
 	reader, err := os.Open(name)
 	if err != nil {
+		attachCause(c, err)
 		c.AbortWithStatus(http.StatusInternalServerError)
 		return
 	}
@@ -114,6 +116,7 @@ func (h *FileDownloadHandler) serveStaged(c *gin.Context, name, remote string, s
 		return
 	}
 	if _, err = reader.Seek(0, io.SeekStart); err != nil {
+		attachCause(c, err)
 		c.AbortWithStatus(http.StatusInternalServerError)
 		return
 	}
