@@ -126,6 +126,11 @@ func (l *Lab) keyPath() string { return filepath.Join(l.root, "lab_ed25519") }
 // publicKey returns the lab key's authorized_keys line, making the key the
 // first time. The private half never leaves this computer.
 func (l *Lab) publicKey() (string, error) {
+	// Two machines created at once must not each make a key: the second
+	// would replace the first, and the first machine would trust a key
+	// that no longer exists.
+	l.keyMu.Lock()
+	defer l.keyMu.Unlock()
 	if data, err := os.ReadFile(l.keyPath() + ".pub"); err == nil {
 		if _, err := os.Stat(l.keyPath()); err == nil {
 			return strings.TrimSpace(string(data)), nil
@@ -149,7 +154,13 @@ func (l *Lab) publicKey() (string, error) {
 		return "", fmt.Errorf("could not protect the lab key: %w", err)
 	}
 	line := authorizedKey(public, comment)
-	if err := os.WriteFile(l.keyPath()+".pub", []byte(line+"\n"), 0o600); err != nil {
+	// The public half goes last and whole (temporary file, then rename):
+	// its presence is what says the key is complete.
+	if err := os.WriteFile(l.keyPath()+".pub.tmp", []byte(line+"\n"), 0o600); err != nil {
+		return "", err
+	}
+	if err := os.Rename(l.keyPath()+".pub.tmp", l.keyPath()+".pub"); err != nil {
+		os.Remove(l.keyPath() + ".pub.tmp")
 		return "", err
 	}
 	return line, nil

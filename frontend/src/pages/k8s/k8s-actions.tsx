@@ -10,7 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/errors";
 import { useV8Query } from "@/hooks/use-v8-query";
-import { localize, useI18n } from "@/i18n";
+import { localize, useI18n, listSep } from "@/i18n";
 import { ChangeReview, type ApplyOptions, type ApplyResult, type Plan } from "./k8s-change";
 import { currentUtilization, utilizationTarget, withUtilizationTargets } from "./k8s-builder";
 import { ConfigEditor } from "./k8s-config";
@@ -86,7 +86,7 @@ export function ObjectActions({ cluster, resource, object, managedBy, readOnly, 
         + (users.length ? localize("它正被 {pods} 使用：要等这些 Pod 停止后才会真正删除。", " Pods {pods} use it: the delete completes once they stop.", { pods: users.join(", ") }) : "")
       : kind === "Namespace"
         ? localize("删除命名空间 {name} 及其中的全部对象。", "Delete namespace {name} and everything in it.", { name })
-          + (claims.length ? localize("其中的存储申请 {list} 若回收策略为 Delete，数据会一起删除，无法恢复。", " Its claims {list} lose their data if reclaimed with Delete; this cannot be undone.", { list: claims.map((claim) => `${meta(claim).name}（${claim.status?.capacity?.storage || claim.spec?.resources?.requests?.storage || "?"}）`).join("、") }) : "")
+          + (claims.length ? localize("其中的存储申请 {list} 若回收策略为 Delete，数据会一起删除，无法恢复。", " Its claims {list} lose their data if reclaimed with Delete; this cannot be undone.", { list: claims.map((claim) => `${meta(claim).name}（${claim.status?.capacity?.storage || claim.spec?.resources?.requests?.storage || "?"}）`).join(listSep()) }) : "")
         : holdsData && dataLoss
           ? localize("其中有回收策略为 Delete 的存储：删除后存储卷和数据会一起删除，无法恢复。", "It holds volumes reclaimed with Delete: their data is deleted too and cannot be recovered.")
           : !resource.namespaced

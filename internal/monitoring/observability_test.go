@@ -135,6 +135,38 @@ func TestObservabilityMarksOldSamplesStale(t *testing.T) {
 	}
 }
 
+func TestObservabilityStaleAgentHostWithAgentAwayIsOffline(t *testing.T) {
+	now := time.Date(2026, 9, 1, 0, 10, 0, 0, time.UTC)
+	service := NewObservabilityService(observabilityHosts{items: []hosts.Host{{ID: "agent-host", Name: "a", Address: "10.0.0.5", Enabled: true, ConnectionMode: "agent"}}}, observabilityCollector{
+		samples: map[string]Sample{"agent-host": {CapturedAt: now.Add(-staleSampleAfter - time.Second), CPU: CPUSample{Usage: 9}}},
+	}, nil)
+	service.Now = func() time.Time { return now }
+	away := false
+	service.AgentAway = func(context.Context, string) bool { return away }
+	result, err := service.Summary(context.Background(), hosts.User{ID: "u", Role: "member"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result.Hosts.Items[0]; got.Status != "stale" || got.AgentState != "stale" {
+		t.Fatalf("connected Agent, late sample = %+v", got)
+	}
+	away = true
+	result, err = service.Summary(context.Background(), hosts.User{ID: "u", Role: "member"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result.Hosts.Items[0]; got.Status != "offline" || got.MonitoringState != "agent_offline" || got.AgentState != "offline" || got.Readiness != ReadinessOffline {
+		t.Fatalf("Agent away = %+v", got)
+	}
+	single, err := service.Host(context.Background(), hosts.User{ID: "u", Role: "member"}, "agent-host")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if single.Status != "offline" || single.MonitoringState != "agent_offline" {
+		t.Fatalf("host view, Agent away = %+v", single)
+	}
+}
+
 func TestObservabilityDoesNotMarkFreshHostReadyWithoutPrometheus(t *testing.T) {
 	now := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
 	service := NewObservabilityService(observabilityHosts{items: []hosts.Host{{ID: "host-1", Name: "web", Enabled: true}}}, observabilityCollector{

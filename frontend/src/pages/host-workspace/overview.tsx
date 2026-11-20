@@ -5,7 +5,7 @@ import { v8Api, type V8Host } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { useI18n, localize } from "@/i18n";
+import { useI18n, localize, listSep } from "@/i18n";
 import { formatBytes, formatRate, formatTimestamp } from "@/lib/formatters";
 import { interfaceKind } from "@/lib/host-network";
 import { type JsonRecord, record, stringValue } from "@/pages/host-workspace/shared";
@@ -92,7 +92,7 @@ export function WorkspaceOverview({
     [t("core.memory"), finiteNumber(memoryTotal) ? formatBytes(finiteNumber(memoryTotal)!) : undefined],
     [localize("系统盘", "System disk"), diskTotal ? `${String(rootDisk?.mount || rootDisk?.mountpoint || "/")} · ${formatBytes(finiteNumber(diskTotal) || 0)}` : undefined],
     [t("hosts.lastHeartbeat"), agent.lastHeartbeat ? formatTimestamp(agent.lastHeartbeat) : undefined],
-    ["IP", addresses.slice(0, 3).join("、") || host?.address],
+    ["IP", addresses.slice(0, 3).join(listSep()) || host?.address],
   ];
   return (
     <div className="space-y-4">

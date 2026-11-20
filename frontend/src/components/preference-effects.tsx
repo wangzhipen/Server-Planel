@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { v8Api } from "@/api/v8";
 import { useToast } from "@/components/ui/toast";
 import { useV8Query } from "@/hooks/use-v8-query";
-import { useI18n } from "@/i18n";
+import { useI18n, listSep } from "@/i18n";
 import { desktopPost, isDesktop } from "@/lib/desktop";
 import { inQuietHours, loadPreferences, usePreferences } from "@/lib/preferences";
 import { useNativeEvent } from "@/desktop/native";
@@ -121,14 +121,18 @@ export function PreferenceEffects({ alerts, onNavigate }: { alerts?: FiringAlert
   }, [preferences.idleLogoutMinutes, toast, tx]);
 
   // Desktop notifications for alerts that start firing while the panel is open.
-  const seen = useRef<Set<string> | null>(null);
+  // ID → the key a card acknowledges it by, for the alerts firing last read.
+  const seen = useRef<Map<string, string> | null>(null);
   useEffect(() => {
     // Not read yet is not "nothing firing", or everything would look new.
     if (!alerts) return;
-    const ids = new Set(alerts.map((item) => item.ID));
+    const ids = new Map(alerts.map((item) => [item.ID, monitorAlertKey(item)] as const));
     const previous = seen.current;
     seen.current = ids;
     if (!previous) return; // the first read only learns what is already firing
+    // An alert that stopped firing takes its card back (C-02), so nobody
+    // acknowledges an alert that is already over.
+    if (isDesktop()) for (const [id, key] of previous) if (!ids.has(id) && key) desktopPost({ t: "alertGone", id: key });
     let fresh = alerts.filter((item) => !previous.has(item.ID));
     // The client has its own switch for notifications, in its settings.
     if (!fresh.length || (!preferences.desktopAlerts && !isDesktop())) return;
@@ -140,7 +144,7 @@ export function PreferenceEffects({ alerts, onNavigate }: { alerts?: FiringAlert
     if (preferences.alertSound) beep();
     if (!isDesktop() && (typeof Notification === "undefined" || Notification.permission !== "granted")) return;
     if (isDesktop() && fresh.length > 1) {
-      const names = fresh.slice(0, 3).map((item) => [item.HostName, item.RuleName || item.Metric].filter(Boolean).join(" ")).join("、");
+      const names = fresh.slice(0, 3).map((item) => [item.HostName, item.RuleName || item.Metric].filter(Boolean).join(" ")).join(listSep());
       const worst = fresh.some((item) => item.Severity === "critical") ? "critical" : "warning";
       desktopPost({ t: "notify", title: tx("{n} 条新告警", "{n} new alerts", { n: fresh.length }), body: names, severity: worst, path: "/alerts", tag: "alerts:many" });
       return;

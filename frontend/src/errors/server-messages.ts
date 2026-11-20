@@ -298,7 +298,33 @@ export const SERVER_MESSAGES: Array<[string, string]> = [
   ["本地存储", "Local storage"],
   ["部署中心", "Deployment center"],
   ["数据库状态与备份入口", "Database status and backups"],
+  // Probes (U-04): summaries, node names and alert titles.
+  ["%d/%d 个节点正常 · 中位 %.0f ms · 失败：%s", "$1/$2 nodes OK · median $3 ms · failed: $4"],
+  ["%d/%d 个节点正常 · 中位 %.0f ms · %d 个节点未执行", "$1/$2 nodes OK · median $3 ms · $4 nodes skipped"],
   ["%d/%d 个节点正常 · 中位 %.0f ms", "$1/$2 nodes OK · median $3 ms"],
+  ["%d/%d 个节点失败：%s · %d 个节点未执行", "$1/$2 nodes failed: $3 · $4 nodes skipped"],
+  ["%d/%d 个节点失败：%s", "$1/$2 nodes failed: $3"],
+  ["%d/%d 个公共节点失败：%s", "$1/$2 public nodes failed: $3"],
+  ["面板服务器：%s", "Panel server: $1"],
+  ["面板服务器", "Panel server"],
+  ["连接或响应超时", "Connection or response timed out"],
+  ["三网 · 电信 · %s", "Carriers · China Telecom · $1"],
+  ["三网 · 联通 · %s", "Carriers · China Unicom · $1"],
+  ["三网 · 移动 · %s", "Carriers · China Mobile · $1"],
+  ["拨测告警：%s 响应变慢", "Probe alert: $1 is slow"],
+  ["拨测告警：%s 证书即将到期", "Probe alert: the certificate of $1 expires soon"],
+  ["拨测告警：%s 可用率下降", "Probe alert: availability of $1 dropped"],
+  ["拨测告警：%s 无法访问", "Probe alert: $1 is unreachable"],
+  ["拨测告警：%s 检测到 DNS 污染", "Probe alert: DNS pollution detected for $1"],
+  ["拨测告警：%s 解析异常", "Probe alert: $1 does not resolve as expected"],
+  ["拨测告警：%s 证书异常", "Probe alert: the certificate of $1 has a problem"],
+  ["拨测告警：%s", "Probe alert: $1"],
+  ["拨测恢复：%s", "Probe recovered: $1"],
+  ["安全中心：%s", "Security Center: $1"],
+  ["Web 攻击尝试", "Web attack attempts"],
+  ["中位响应 %.0f ms，超过阈值 %d ms", "Median response $1 ms, over the $2 ms threshold"],
+  ["24 小时可用率 %.2f%%，低于 %.2f%%", "24-hour availability $1%, below $2%"],
+  ["丢包率 %d%%", "Packet loss $1%"],
   ["多主机命令（root） · %d 台 · %s", "Multi-host command (root) · $1 hosts · $2"],
   ["多主机命令 · %d 台 · %s", "Multi-host command · $1 hosts · $2"],
   ["通过 Agent 在受控部署目录启动 Docker Compose 示例应用。", "Starts the Docker Compose sample app in a managed directory through the Agent."],
@@ -467,7 +493,7 @@ export const SERVER_MESSAGES: Array<[string, string]> = [
   ["没有找到这个请求（只保留最近 300 个）", "Request not found (only the last 300 are kept)"],
   ["没有这个定时任务", "No such scheduled task"],
   ["没有这台主机的权限", "You do not have access to this host"],
-  ["清理集群里的面板对象失败：%s", "Cleaning up the panel's objects in the cluster failed: $1"],
+  ["清理集群里的面板对象失败：%s。可以取消勾选「同时清理」，只从面板移除", "Cleaning up the panel's objects in the cluster failed: $1. Untick “Also delete” to remove it from the panel only"],
   ["知识条目不存在", "Knowledge entry not found"],
   ["知识条目无效", "Invalid knowledge entry"],
   ["知识条目未保存：内容为空、过长或包含疑似敏感信息", "Knowledge entry not saved: empty, too long, or looks like it contains secrets"],
@@ -926,14 +952,16 @@ export const SERVER_MESSAGES: Array<[string, string]> = [
   ["写入访问令牌：%w", "Writing the access token: $1"],
 ];
 
-const VERB = /%[sdvwq]/g;
+// %s, %d, %v, %w, %q and float values such as %.0f (U-04).
+const VERB = /%(?:\.\d+)?[sdvwqf]/g;
 
 function escape(text: string) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 const PATTERNS = SERVER_MESSAGES.map(([zh, en]) => {
-  const parts = zh.split(VERB);
+  // "%%" in Go prints a single "%".
+  const parts = zh.split(VERB).map((part) => part.split("%%").join("%"));
   // A message cut off right after "：" (a Go "…：" + err) still matches.
   const source = "^" + parts.map(escape).join("([\\s\\S]*?)") + "$";
   return { pattern: new RegExp(source), en, values: parts.length - 1 };

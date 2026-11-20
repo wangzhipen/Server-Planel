@@ -494,6 +494,11 @@ func main() {
 		// Timing markers intentionally contain no prompt, provider key, host
 		// output, or tool payload. The request ID is emitted by the V8 gateway
 		// and SSE stream so slow phases can be correlated without leaking data.
+		// Routine stages of a quick request stay out of the log (O-01); the
+		// whole trace is still in the AI trace view.
+		if !aiTraceWorthLogging(event) {
+			return
+		}
 		if event.Detail != "" {
 			log.Printf("ai trace request_id=%s stage=%s elapsed_ms=%d detail=%q", event.RequestID, event.Stage, event.ElapsedMS, event.Detail)
 			return
@@ -582,7 +587,7 @@ func main() {
 		securityService.Runner = func(ctx context.Context, hostID, script string, timeout time.Duration) (string, int, error) {
 			result, err := hostExecutor.RunRoot(ctx, securityUser, hostID, script, timeout)
 			if errors.Is(err, agentsession.ErrOffline) || errors.Is(err, agenttunnel.ErrOffline) || errors.Is(err, hostexec.ErrUnavailable) || errors.Is(err, net.ErrClosed) {
-				err = fmt.Errorf("%w: %v", security.ErrHostUnavailable, err)
+				err = fmt.Errorf("%w: %w", security.ErrHostUnavailable, err)
 			} else if result.TimedOut || errors.Is(err, context.DeadlineExceeded) {
 				err = security.ErrCheckTimeout
 			}

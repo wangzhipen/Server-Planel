@@ -285,7 +285,7 @@ export function ProductWebsitePage({
                   <DialogDescription>{editing?.site ? tx("保存前会用 nginx -t 校验配置，失败时自动回滚。", "The config is checked with nginx -t and rolled back if it fails.") : launch ? t("blueprints.fromBlueprintHint") : tx("三步：类型、地址、备份与确认。", "Three steps: kind, address, backup and review.")}</DialogDescription>
                 </DialogHeader>
                 {editing && launch && state.hostId ? <BlueprintLaunch blueprint={launch} hostId={state.hostId} initial={editing.draft.domain ? { domain: editing.draft.domain } : undefined} onBack={() => setLaunch(null)} onNavigate={(path) => window.dispatchEvent(new CustomEvent("server-panel:navigate", { detail: { path } }))} />
-                  : editing && <SiteForm draft={editing.draft} onChange={(draft) => setEditing({ ...editing, draft })} site={editing.site} windowsHost={windowsHost} rootBase={rootBase} saving={saving} onCancel={() => setEditing(null)} onSave={persist} onBlueprint={editing.site ? undefined : setLaunch} />}
+                  : editing && <SiteForm draft={editing.draft} onChange={(draft) => setEditing({ ...editing, draft })} site={editing.site} windowsHost={windowsHost} rootBase={rootBase} saving={saving} onCancel={() => setEditing(null)} onSave={persist} onBlueprint={editing.site ? undefined : setLaunch} taken={listed.sites.map((site) => site.domain)} />}
               </DialogContent>
             </Dialog>
 

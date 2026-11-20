@@ -3,6 +3,7 @@ package docker
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -240,6 +241,11 @@ func (c *Controller) executorForHost(ctx context.Context, user hosts.User, host 
 		record, recordErr := c.Agents.ByHost(ctx, host.ID)
 		if recordErr != nil || !linuxIdentity(host.OS, record.Identity.OS) || !hasCapability(record.Identity.Capabilities, Capability) {
 			return nil, ErrAgentUnavailable
+		}
+		// An Agent that is away is the host being offline, not Docker
+		// failing: say so the same way every page does (B2-03).
+		if !c.Tunnel.Online(record.AgentID) {
+			return nil, fmt.Errorf("%w: %w", ErrAgentUnavailable, agentsession.ErrOffline)
 		}
 		return &AgentDockerExecutor{Sessions: c.Sessions, Tunnel: c.Tunnel, User: user, HostID: host.ID, ComposeRoots: composeRoots}, nil
 	case "ssh":

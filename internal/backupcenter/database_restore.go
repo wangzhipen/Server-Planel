@@ -118,7 +118,7 @@ func (s *Service) executeDatabaseRestore(ctx context.Context, actor hosts.User, 
 	}
 	safety, _, safetyErr := s.CreateBackup(ctx, actor, CreateRequest{
 		Source: safetySource, PlanID: safetyPlan.ID, StorageID: item.StorageID,
-		Confirm: true, IdempotencyKey: "restore-safety:" + job.ID,
+		Confirm: true, IdempotencyKey: "restore-safety:" + job.ID, ExpiresAt: restoreSafetyExpiry(s.now()), Metadata: map[string]string{metaRestoreSafety: job.ID},
 	})
 	if safetyErr != nil {
 		return job, task, fmt.Errorf("pre-restore safety backup: %w", safetyErr)

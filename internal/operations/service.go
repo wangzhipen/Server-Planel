@@ -29,6 +29,9 @@ var (
 	ErrConfirmation   = errors.New("operation confirmation is required")
 	ErrUnavailable    = errors.New("host operation is unavailable")
 	ErrWebsiteACL     = errors.New("home website requires POSIX ACL software")
+	ErrWebsiteExists  = errors.New("a website with this domain already exists")
+	// ErrCronSchedule is an invalid request whose schedule is the problem.
+	ErrCronSchedule = fmt.Errorf("%w: cron schedule", ErrInvalidRequest)
 )
 
 type Service struct {
@@ -305,7 +308,10 @@ func validateCronRequest(request protocol.OperationRequest) error {
 		if action == "adopt" && scope == "system" {
 			return ErrInvalidRequest
 		}
-		if !safeCronName(request.Name) || !safeCronSchedule(request.Schedule) || !safeCronCommand(request.Command) {
+		if !safeCronSchedule(request.Schedule) {
+			return ErrCronSchedule
+		}
+		if !safeCronName(request.Name) || !safeCronCommand(request.Command) {
 			return ErrInvalidRequest
 		}
 	case "delete":
@@ -339,9 +345,45 @@ func safeCronSchedule(value string) bool {
 	if len(fields) != 5 {
 		return false
 	}
-	for _, field := range fields {
+	for index, field := range fields {
 		for _, char := range field {
 			if !(char == '*' || char == '/' || char == ',' || char == '-' || char >= '0' && char <= '9') {
+				return false
+			}
+		}
+		if !cronFieldInRange(field, cronRanges[index][0], cronRanges[index][1]) {
+			return false
+		}
+	}
+	return true
+}
+
+// cronRanges are the allowed values of minute, hour, day, month and weekday
+// (0 and 7 are both Sunday).
+var cronRanges = [5][2]int{{0, 59}, {0, 23}, {1, 31}, {1, 12}, {0, 7}}
+
+// cronFieldInRange checks one field ("*", "*/5", "1-10/2", "3,7") against its
+// range, so crontab never has to reject it (CR-01).
+func cronFieldInRange(field string, low, high int) bool {
+	for _, item := range strings.Split(field, ",") {
+		base, step, stepped := strings.Cut(item, "/")
+		if stepped {
+			n, err := strconv.Atoi(step)
+			if err != nil || n < 1 || n > high {
+				return false
+			}
+		}
+		if base == "*" {
+			continue
+		}
+		from, to, ranged := strings.Cut(base, "-")
+		a, err := strconv.Atoi(from)
+		if err != nil || a < low || a > high {
+			return false
+		}
+		if ranged {
+			b, err := strconv.Atoi(to)
+			if err != nil || b < a || b > high {
 				return false
 			}
 		}
@@ -394,6 +436,9 @@ func (s *Service) runDirect(ctx context.Context, user hosts.User, host hosts.Hos
 	if err != nil {
 		if request.Area == "website" && strings.Contains(output, "install POSIX ACL through Software before using a home website") {
 			return result, ErrWebsiteACL
+		}
+		if request.Area == "website" && strings.Contains(output, websiteExistsMessage) {
+			return result, ErrWebsiteExists
 		}
 		// `systemctl status` deliberately exits non-zero for an inactive or
 		// failed unit. Preserve that diagnostic as a successful read so callers
@@ -459,6 +504,9 @@ func serviceStatusAnswered(request protocol.OperationRequest, output string) boo
 // agentOperationError prefers what the command printed: the Agent's own error
 // only says that the operation failed.
 func agentOperationError(reason, output string) error {
+	if strings.Contains(output, websiteExistsMessage) || strings.Contains(reason, websiteExistsMessage) {
+		return ErrWebsiteExists
+	}
 	lines := strings.Split(strings.TrimSpace(output), "\n")
 	if len(lines) > 3 {
 		lines = lines[len(lines)-3:]
@@ -804,6 +852,8 @@ func WebsitePaths(domain string) []string {
 // CronPath is a system-scope cron job's file.
 func CronPath(name string) string { return "/etc/cron.d/server-panel-" + name }
 
+const websiteExistsMessage = "website already exists; edit it instead"
+
 func websiteCommand(request protocol.OperationRequest) (string, error) {
 	if err := validateWebsiteRequest(request); err != nil {
 		return "", err
@@ -851,6 +901,11 @@ func websiteCommand(request protocol.OperationRequest) (string, error) {
 				// otherwise leave the new root unreadable to the nginx workers.
 				prepareRoot += "umask 022; if ! sudo -n test -d \"$root\"; then sudo -n mkdir -p -- \"$root\" && sudo -n chown root:root -- \"$root\"; fi; if ! sudo -n test -e \"$root/index.html\"; then printf '%s' " + shellQuote(page) + " | sudo -n tee -- \"$root/index.html\" >/dev/null && sudo -n chown root:root -- \"$root/index.html\"; fi; "
 			}
+		}
+		// Create never replaces a site: a second "create" with the same
+		// domain would silently overwrite its root or proxy.
+		if action == "create" {
+			prepareRoot = "if sudo -n test -e " + shellQuote(fileName) + " || sudo -n test -e " + shellQuote(fileName+".disabled") + "; then echo '" + websiteExistsMessage + "' >&2; exit 1; fi; " + prepareRoot
 		}
 		phpStep := ""
 		if request.Kind == "php" && request.Proxy == "" {

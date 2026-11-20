@@ -6,7 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useConfirm } from "@/components/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
-import { useI18n } from "@/i18n";
+import { useI18n, listSep } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { gb, lab, labErrorText, type LabJob, type LabMachine, type LabScenario, type LabScenarioRun, type LabState } from "@/pages/vmlab-desktop-shared";
 import { Input } from "@/components/ui/input";
@@ -265,7 +265,7 @@ function ScenarioDialog({ scenario, state, onClose, onStarted }: { scenario: Lab
             <label className="block space-y-1 text-sm">
               <span className="font-medium">{tx("名称前缀", "Name prefix")}</span>
               <Input className={`w-auto ${field}`} value={prefix} onChange={(event) => { setPrefixEdited(true); setPrefix(event.target.value.toLowerCase()); }} maxLength={22} required />
-              <span className="block text-xs text-muted-foreground">{tx("虚拟机和面板主机名：{names}", "Machines and panel hosts: {names}", { names: Array.from({ length: scenario.machines }, (_, n) => `${prefix || "…"}-${n + 1}`).join("、") })}</span>
+              <span className="block text-xs text-muted-foreground">{tx("虚拟机和面板主机名：{names}", "Machines and panel hosts: {names}", { names: Array.from({ length: scenario.machines }, (_, n) => `${prefix || "…"}-${n + 1}`).join(listSep()) })}</span>
             </label>
             <div className="grid grid-cols-3 gap-2">
               <label className="space-y-1 text-sm"><span className="font-medium">CPU</span>
@@ -418,7 +418,7 @@ function Topology({ members, outside, vips }: { members: LabMachine[]; outside: 
           })}
         </svg>
       )}
-      {outside.length > 0 && <p className="text-xs text-muted-foreground">{tx("不在内网：", "Not on the lab network: ")}{outside.map((machine) => machine.name).join("、")}</p>}
+      {outside.length > 0 && <p className="text-xs text-muted-foreground">{tx("不在内网：", "Not on the lab network: ")}{outside.map((machine) => machine.name).join(listSep())}</p>}
     </div>
   );
 }

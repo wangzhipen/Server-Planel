@@ -155,14 +155,45 @@ type labJob struct {
 	Error    string    `json:"error,omitempty"`
 	Started  time.Time `json:"started"`
 	Finished time.Time `json:"finished,omitempty"`
+	// Cancellable jobs (downloads and creations) can be stopped by the user.
+	Cancellable bool `json:"cancellable,omitempty"`
 	// quiet jobs are part of a larger one, which is told about instead.
-	quiet bool
+	quiet  bool
+	cancel context.CancelCauseFunc
+}
+
+// errLabCancelled is why a job the user stopped ended.
+var errLabCancelled = errors.New("cancelled")
+
+// cancelledByUser reports whether the job's context ended because the user
+// stopped it (not a timeout or the client closing).
+func cancelledByUser(ctx context.Context) bool {
+	return errors.Is(context.Cause(ctx), errLabCancelled)
+}
+
+// cancelJob stops a running download or creation (V-01).
+func (l *Lab) cancelJob(id string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, job := range l.jobs {
+		if job.ID != id {
+			continue
+		}
+		if job.State != "running" || job.cancel == nil || !job.Cancellable {
+			return errors.New("this task cannot be cancelled")
+		}
+		job.cancel(errLabCancelled)
+		job.Message = "Cancelling"
+		return nil
+	}
+	return errors.New("no such task")
 }
 
 type Lab struct {
 	root     string
 	mu       sync.Mutex
 	vmMu     sync.Mutex          // held while a machine's vm.json is read and rewritten
+	keyMu    sync.Mutex          // held while the lab key is read or made (V-05)
 	ending   atomic.Bool         // Windows is ending the session
 	watching atomic.Bool         // this client looks after the machines (holds the watch mutex)
 	beats    map[string]*labBeat // guest-agent heartbeats; the watchdog's own
@@ -273,7 +304,9 @@ func (l *Lab) startJob(kind, target, message string, run func(ctx context.Contex
 		l.mu.Unlock()
 		return nil, errors.New("wait for the running downloads and tasks to finish first")
 	}
-	job := &labJob{ID: shortID(), Kind: kind, Target: target, State: "running", Message: message, Started: time.Now()}
+	timed, stop := context.WithTimeout(context.Background(), 3*time.Hour)
+	ctx, cancel := context.WithCancelCause(timed)
+	job := &labJob{ID: shortID(), Kind: kind, Target: target, State: "running", Message: message, Started: time.Now(), Cancellable: kind == "image" || kind == "create", cancel: cancel}
 	l.busy[target] = message
 	l.jobs = append(l.jobs, job)
 	if len(l.jobs) > 100 {
@@ -281,14 +314,17 @@ func (l *Lab) startJob(kind, target, message string, run func(ctx context.Contex
 	}
 	l.mu.Unlock()
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Hour)
-		defer cancel()
+		defer stop()
+		defer cancel(nil)
 		err := run(ctx, job)
 		l.mu.Lock()
 		delete(l.busy, target)
 		job.Finished = time.Now()
 		entry := labHistory{Kind: "job:" + kind, Detail: job.Message}
-		if err != nil {
+		if err != nil && cancelledByUser(ctx) {
+			job.State, job.Error, job.Message = "cancelled", "", "Cancelled"
+			entry.Detail = "cancelled"
+		} else if err != nil {
 			job.State, job.Error = "failed", err.Error()
 			entry.Detail, entry.Failed = job.Error, true
 		} else {
@@ -424,16 +460,32 @@ func (l *Lab) ensureImage(ctx context.Context, image labImage, job *labJob, from
 	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 		return err
 	}
+	// A copy already downloaded elsewhere on this computer (the image card
+	// says "found") is imported instead of downloaded again (V-02). One
+	// that fails its check is left where it is and the image downloaded.
+	if found := findImageFile(image, l.localImageDirs()); found != "" {
+		err := l.importFrom(ctx, job, image, found, target, from, to)
+		if err == nil || ctx.Err() != nil {
+			return err
+		}
+		logf("vmlab: %s found at %s but not imported, downloading instead: %v", image.ID, found, err)
+	}
 	l.report(job, from, "Reading the published checksum of "+image.Name)
 	sums, err := sourceSums(ctx, image)
 	if err != nil {
 		return err
 	}
-	return fetchVerified(ctx, image.Sources, func(source string) string { return sums[source] }, target, func(done, total int64, source string) {
+	err = fetchVerified(ctx, image.Sources, func(source string) string { return sums[source] }, target, func(done, total int64, source string) {
 		if total > 0 {
 			l.report(job, from+(to-from)*float64(done)/float64(total), fmt.Sprintf("Downloading %s from %s (%d / %d MB)", image.Name, source, done>>20, total>>20))
 		}
 	})
+	// A download the user stopped leaves nothing behind; one cut off by a
+	// timeout keeps its part file to resume from.
+	if err != nil && cancelledByUser(ctx) {
+		_ = os.Remove(target + ".part")
+	}
+	return err
 }
 
 func (l *Lab) downloadImage(id string) (*labJob, error) {

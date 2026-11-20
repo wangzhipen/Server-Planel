@@ -5,7 +5,8 @@ import { v8Api, type V8Host } from "@/api/v8";
 import { hasCapability } from "@/api/capabilities";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useAppStore } from "@/stores/app-store";
-import { useI18n, localize } from "@/i18n";
+import { useI18n, localize, translate } from "@/i18n";
+import "@/i18n/pages/inspection-fixes";
 import { errorMessage } from "@/errors";
 import { hostAvailabilityMessage, resolveHostAvailability, readHostStatus } from "@/lib/host-availability";
 import { useDefaultHost } from "@/lib/use-default-host";
@@ -212,6 +213,14 @@ export function fileFrameError(message: string) {
   if (message.endsWith("the directory does not exist")) return localize("目录不存在", "The directory does not exist");
   if (message === "directory removal failed") return localize("目录不为空或无法删除", "The directory is not empty or cannot be removed");
   if (message.startsWith("FILE_CONFLICT")) return localize("文件已被其他人修改，请重新读取后再保存", "The file changed on the host; reload before saving");
+  // "file read failed: not found" and the like, the reason added in F-02.
+  const failed = /^file (read|write) failed(?:: (.+))?$/.exec(message);
+  if (failed) {
+    const what = translate(failed[1] === "read" ? "inspectionFixes.fileRead" : "inspectionFixes.fileWrite");
+    const reasons: Record<string, string> = { "not found": "fileNotFound", "permission denied": "fileDenied", "is a directory": "fileIsDir", "read-only file system": "fileReadOnly", "no space left": "fileNoSpace" };
+    const key = failed[2] && reasons[failed[2]];
+    return key ? translate(`inspectionFixes.${key}`, { what }) : failed[2] ? `${what}: ${failed[2]}` : what;
+  }
   return message;
 }
 

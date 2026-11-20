@@ -698,8 +698,8 @@ func NewServer(services Services) *Server {
 		services.Insight = startInsight(services, hub)
 	}
 	if services.Security != nil && services.Security.Notify == nil {
-		services.Security.Notify = func(level, title, text string) {
-			hub.Fire(context.Background(), alerthub.Signal{Source: "security", Key: title, Kind: notification.EventSecurity, Level: level, Title: title, Text: stamped(text), Repeat: true})
+		services.Security.Notify = func(level, key, hostID, title, text string) {
+			hub.Fire(context.Background(), alerthub.Signal{Source: "security", Key: key, HostID: hostID, Kind: notification.EventSecurity, Level: level, Title: title, Text: stamped(text), Repeat: true})
 		}
 	}
 	if services.Security != nil && services.Security.ChangeWindow == nil {

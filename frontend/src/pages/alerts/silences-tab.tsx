@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { errorMessage } from "@/errors";
-import { useI18n } from "@/i18n";
+import { useI18n, listSep } from "@/i18n";
 import { formatTimestamp } from "@/lib/formatters";
 import type { AlertEvent } from "@/pages/alert-remedy";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -69,8 +69,8 @@ export function SilencesTab({ tx, refresh, reload, hosts, hostName }: { tx: Tx; 
 
   const describe = (silence: V8AlertCenterSilence) => {
     const parts: string[] = [];
-    parts.push(silence.sources?.length ? silence.sources.map((item) => sourceLabel(item, tx)).join("、") : tx("所有来源", "all sources"));
-    parts.push(silence.hostIds?.length ? silence.hostIds.map((id) => hostName(id)).join("、") : tx("所有主机", "all hosts"));
+    parts.push(silence.sources?.length ? silence.sources.map((item) => sourceLabel(item, tx)).join(listSep()) : tx("所有来源", "all sources"));
+    parts.push(silence.hostIds?.length ? silence.hostIds.map((id) => hostName(id)).join(listSep()) : tx("所有主机", "all hosts"));
     if (silence.match) parts.push(tx("包含「{m}」", "containing \"{m}\"", { m: silence.match }));
     if (silence.windows?.length) parts.push(silence.windows.map((w) => `${w.days?.length ? w.days.map((d) => { const day = weekdays.find((item) => item[0] === d); return day ? tx(day[1][0], day[1][1]) : String(d); }).join(tx("", " ")) : tx("每天", "daily")} ${w.start}-${w.end}`).join("; "));
     else parts.push(`${silence.startsAt ? formatTimestamp(silence.startsAt) : tx("现在", "now")} → ${formatTimestamp(silence.endsAt)}`);

@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Pager, useClientPage } from "@/components/ui/pager";
-import { useI18n } from "@/i18n";
+import { useI18n, listSep } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { RawOutput, TableFilter } from "@/pages/network-views";
 import { ProcessDetailDialog } from "@/pages/process-detail";
@@ -116,7 +116,7 @@ export function NetworkPorts({ result, output, connections }: { result: Record<s
         <p className="text-xs text-muted-foreground">{connections ? tx("共 {n} 条连接，其中 {e} 条已建立", "{n} connections, {e} established", { n: scoped.length, e: established }) : tx("共 {n} 个监听端口，其中 {o} 个对所有网卡开放", "{n} listening ports, {o} open on every interface", { n: scoped.length, o: scoped.filter((row) => listenScope(row.address) === "all").length })}</p>
         <TableFilter value={query} onChange={setQuery} placeholder={tx("搜索端口、地址或进程", "Search port, address or process")} />
       </div>
-      {risky.length > 0 && <p role="note" className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm">{tx("这些服务监听在所有网卡上：{list}。如果没有用防火墙或云安全组限制来源，外网也能访问。", "These listen on every interface: {list}. Unless a firewall or security group limits the source, they are reachable from the Internet.", { list: risky.join("、") })}</p>}
+      {risky.length > 0 && <p role="note" className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm">{tx("这些服务监听在所有网卡上：{list}。如果没有用防火墙或云安全组限制来源，外网也能访问。", "These listen on every interface: {list}. Unless a firewall or security group limits the source, they are reachable from the Internet.", { list: risky.join(listSep()) })}</p>}
       {rows.length ? <PortTable rows={rows} connections={connections} /> : <p className="py-6 text-center text-sm text-muted-foreground">{tx("没有匹配的条目", "Nothing matches")}</p>}
       <RawOutput output={output} />
     </div>
@@ -175,7 +175,7 @@ export function PortsPage({
               </div>
             </CardHeader>
             <CardContent className="space-y-3">
-              {risky.length > 0 && <p role="note" className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm">{tx("这些服务监听在所有网卡上：{list}。如果没有用防火墙或云安全组限制来源，外网也能访问，建议改为只监听 127.0.0.1 或限制来源 IP。", "These listen on every interface: {list}. Unless a firewall or cloud security group limits who can connect, they are reachable from the Internet; bind them to 127.0.0.1 or restrict the source.", { list: risky.join("、") })}</p>}
+              {risky.length > 0 && <p role="note" className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm">{tx("这些服务监听在所有网卡上：{list}。如果没有用防火墙或云安全组限制来源，外网也能访问，建议改为只监听 127.0.0.1 或限制来源 IP。", "These listen on every interface: {list}. Unless a firewall or cloud security group limits who can connect, they are reachable from the Internet; bind them to 127.0.0.1 or restrict the source.", { list: risky.join(listSep()) })}</p>}
               {state.error ? (
                 <p className="text-sm text-destructive">{errorMessage(state.error, t)}</p>
               ) : state.busy && !all.length ? (
@@ -208,11 +208,11 @@ function ListeningPorts({ hostId, address, linux, rows, all }: { hostId?: string
   const tcpHolders = holders.filter((row) => /tcp/i.test(row.protocol));
   return (
     <div className="space-y-3">
-      {conflicts.length > 0 && <p role="note" className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm">{tx("这些端口有不同的程序同时监听：{list}。通常只有一个能收到连接，或其中一个已顶替另一个，请确认是否配置冲突。", "Different programs listen on these ports: {list}. Usually only one gets the connections, or one has taken the other's place; check for a configuration clash.", { list: conflicts.map((item) => `${item.protocol} ${item.port}（${item.processes.join(" / ")}）`).join("、") })}</p>}
+      {conflicts.length > 0 && <p role="note" className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm">{tx("这些端口有不同的程序同时监听：{list}。通常只有一个能收到连接，或其中一个已顶替另一个，请确认是否配置冲突。", "Different programs listen on these ports: {list}. Usually only one gets the connections, or one has taken the other's place; check for a configuration clash.", { list: conflicts.map((item) => `${item.protocol} ${item.port}（${item.processes.join(" / ")}）`).join(listSep()) })}</p>}
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <label className="flex items-center gap-2"><span className="text-xs text-muted-foreground">{tx("端口是否空闲", "Is a port free")}</span><Input value={check} onChange={(event) => setCheck(event.target.value.replace(/[^\d]/g, "").slice(0, 5))} inputMode="numeric" placeholder="8080" aria-label={tx("要检查的端口", "Port to check")} className="h-8 w-24 rounded-md border bg-background px-2 font-mono text-sm" /></label>
         {validCheck && (holders.length
-          ? <span className="text-warning">{tx("已被占用：{list}", "In use by {list}", { list: [...new Set(holders.map((row) => `${row.process || tx("未知进程", "unknown")}${row.pid ? ` (PID ${row.pid})` : ""} ${row.protocol} ${row.address || "*"}`))].join("、") })}</span>
+          ? <span className="text-warning">{tx("已被占用：{list}", "In use by {list}", { list: [...new Set(holders.map((row) => `${row.process || tx("未知进程", "unknown")}${row.pid ? ` (PID ${row.pid})` : ""} ${row.protocol} ${row.address || "*"}`))].join(listSep()) })}</span>
           : <span className="text-success">{tx("空闲，没有程序监听 {port}", "Free: nothing listens on {port}", { port: String(checkPort) })}</span>)}
         {check && !validCheck && <span className="text-xs text-muted-foreground">{tx("端口为 1–65535", "Ports run from 1 to 65535")}</span>}
       </div>

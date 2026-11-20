@@ -1,7 +1,11 @@
 package api
 
 import (
+	"context"
 	"errors"
+	"net/http"
+
+	"github.com/gin-gonic/gin"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agentsession"
 	"github.com/dapenginfo/server-panel-v4/internal/agenttunnel"
@@ -22,4 +26,20 @@ func nonEmptyParam(values ...string) string {
 		}
 	}
 	return ""
+}
+
+// requestGone answers 499 when the browser already gave up on the request
+// (O-02): the error is the cancellation, not the panel failing.
+func requestGone(c *gin.Context) bool {
+	if errors.Is(c.Request.Context().Err(), context.Canceled) {
+		c.Status(499)
+		return true
+	}
+	return false
+}
+
+// writeAgentOffline is the one answer every host page gives while the
+// host's Agent is away (B2-03).
+func writeAgentOffline(c *gin.Context) {
+	c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "code": "AGENT_OFFLINE", "message": agentOfflineMessage})
 }

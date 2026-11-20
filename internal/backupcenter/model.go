@@ -398,6 +398,9 @@ type CreateRequest struct {
 	ParentTaskID   string `json:"-"`
 	// ExpiresAt comes from the policy that started this backup.
 	ExpiresAt *time.Time `json:"-"`
+	// Metadata is added to the artifact's own (a restore's safety backup
+	// names its restore, BK-01).
+	Metadata map[string]string `json:"-"`
 }
 
 type PreflightRequest struct {

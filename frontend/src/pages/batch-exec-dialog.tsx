@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/errors";
+import "@/i18n/pages/inspection-fixes";
 import { useI18n } from "@/i18n";
 import { groupResults, missingParams, placeholders, renderCommand, waveCount } from "@/lib/batch-jobs";
 import { cn } from "@/lib/utils";
@@ -28,12 +29,15 @@ const select = "h-8 rounded-md border bg-background px-2 text-sm";
 const input = "h-8 w-full rounded-md border bg-background px-2 text-sm";
 
 /** BatchExecDialog: one command or library script on several hosts, eight at a time, optionally in waves. */
+const maxCommandBytes = 8000;
+
 export function BatchExecDialog({ open, onOpenChange, hosts, initialHostId }: { open: boolean; onOpenChange: (open: boolean) => void; hosts: HostRow[]; initialHostId?: string }) {
   const { tx, t } = useI18n();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
   const [selected, setSelected] = useState<string[]>(initialHostId ? [initialHostId] : []);
   const [command, setCommand] = useState("");
+  const commandBytes = new TextEncoder().encode(command.trim()).length;
   const [timeout, setTimeoutSeconds] = useState(120);
   const [approved, setApproved] = useState(false);
   const [asRoot, setAsRoot] = useState(false);
@@ -196,7 +200,12 @@ export function BatchExecDialog({ open, onOpenChange, hosts, initialHostId }: { 
             </form>
           )}
 
-          <Textarea className="min-h-20 w-full rounded-md border bg-background p-2 font-mono text-sm" value={command} maxLength={8000} onChange={(event) => { setCommand(event.target.value); setApproved(false); }} placeholder={tx("例如：systemctl restart {{service}}  （{{名称}} 是执行时填写的参数；Windows 主机用 PowerShell 语法）", "e.g. systemctl restart {{service}}  ({{name}} is a parameter filled in per run; PowerShell syntax on Windows hosts)")} />
+          <Textarea className="min-h-20 w-full rounded-md border bg-background p-2 font-mono text-sm" value={command} onChange={(event) => { setCommand(event.target.value); setApproved(false); }} placeholder={tx("例如：systemctl restart {{service}}  （{{名称}} 是执行时填写的参数；Windows 主机用 PowerShell 语法）", "e.g. systemctl restart {{service}}  ({{name}} is a parameter filled in per run; PowerShell syntax on Windows hosts)")} />
+          {commandBytes > maxCommandBytes * 0.75 && (
+            <p className={commandBytes > maxCommandBytes ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
+              {t("inspectionFixes.commandBytes", { n: commandBytes, max: maxCommandBytes })}
+            </p>
+          )}
           {names.length > 0 && (
             <div className="space-y-2 rounded-md border p-2">
               <div className="grid gap-2 sm:grid-cols-2">
@@ -224,7 +233,7 @@ export function BatchExecDialog({ open, onOpenChange, hosts, initialHostId }: { 
           <div className="flex flex-wrap items-center gap-3">
             <label className="flex items-center gap-2 text-sm" title={tx("专用 Agent 平时以普通用户执行命令；勾选后经 root 通道执行，每台主机的执行都记入审计", "Dedicated Agents run commands as their own user; this runs them as root, and every host's run is audited")}><Checkbox checked={asRoot} onChange={(event) => { setAsRoot(event.target.checked); setApproved(false); }} />{tx("以 root 运行", "Run as root")}</label>
             <label className={`flex items-center gap-2 text-sm ${asRoot ? "text-amber-600 dark:text-amber-400" : ""}`}><Checkbox checked={approved} onChange={(event) => setApproved(event.target.checked)} />{asRoot ? tx("我确认以 root 身份在 {n} 台主机上执行这条命令", "I confirm running this command as root on {n} hosts", { n: selected.length }) : tx("我确认在 {n} 台主机上执行这条命令", "I confirm running this command on {n} hosts", { n: selected.length })}</label>
-            <Button className="ml-auto" disabled={busy || !approved || !selected.length || !command.trim() || missing.length > 0 || running} title={missing.length ? tx("请填写参数：{names}", "Fill in: {names}", { names: missing.join(", ") }) : undefined} onClick={() => void run()}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}{tx("执行", "Run")}</Button>
+            <Button className="ml-auto" disabled={busy || !approved || !selected.length || !command.trim() || commandBytes > maxCommandBytes || missing.length > 0 || running} title={missing.length ? tx("请填写参数：{names}", "Fill in: {names}", { names: missing.join(", ") }) : undefined} onClick={() => void run()}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}{tx("执行", "Run")}</Button>
           </div>
 
           {batch && (

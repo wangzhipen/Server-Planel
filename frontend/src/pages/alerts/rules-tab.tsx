@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { errorMessage } from "@/errors";
-import { useI18n } from "@/i18n";
+import { useI18n, listSep } from "@/i18n";
 import { useHostMeta } from "@/components/host-groups";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -62,7 +62,7 @@ export function RulesTab({ tx, refresh, reload, hosts, hostName }: { tx: Tx; ref
           failed.push(hostName(hostId));
         }
       }
-      if (failed.length) toast(tx("部分主机保存失败", "Some hosts failed"), tx("已保存 {ok} 台，失败：{list}", "Saved on {ok}; failed on {list}", { ok: saved, list: failed.join("、") }));
+      if (failed.length) toast(tx("部分主机保存失败", "Some hosts failed"), tx("已保存 {ok} 台，失败：{list}", "Saved on {ok}; failed on {list}", { ok: saved, list: failed.join(listSep()) }));
       else toast(tx("规则已保存", "Rule saved"), ids.length > 1 ? tx("{name}（{n} 台主机）", "{name} ({n} hosts)", { name: draft.name, n: ids.length }) : draft.name);
       if (saved > 0) {
         setDraft(undefined);

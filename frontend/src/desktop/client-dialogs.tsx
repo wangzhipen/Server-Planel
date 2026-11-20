@@ -7,7 +7,7 @@ import { Plus } from "lucide-react";
 import { PanelList } from "@/desktop/connect-view";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { useI18n } from "@/i18n";
+import { useI18n, listSep } from "@/i18n";
 import { clientProductVersion, desktopPost } from "@/lib/desktop";
 import { hotkeyFromEvent } from "@/lib/hotkey";
 import { cn } from "@/lib/utils";
@@ -265,7 +265,7 @@ export function ClientSettingsDialog({ open, onOpenChange }: { open: boolean; on
               <Row label={tx("下拉终端", "Drop-down terminal")} hint={tx("从窗口顶部滑出终端，执行完再按一次收起", "Slides a terminal down from the top; press again to hide it")}><HotkeyInput value={settings.hotkeyDrop} other={settings.hotkeyPalette} failed={settings.hotkeyFailed.includes(settings.hotkeyDrop)} label={tx("下拉终端快捷键", "Drop-down terminal shortcut")} onChange={(value) => set("hotkeyDrop", value)} /></Row>
               <Row label={tx("AI 随手问", "Quick AI")} hint={tx("在任何程序里唤出 AI 助手，带上当前页面；可一键分析剪贴板里的日志或报错", "Brings up the assistant from any program with the current page; can analyse a log or error on the clipboard in one click")}><HotkeyInput value={settings.hotkeyAI || "Ctrl+Alt+I"} other={settings.hotkeyPalette} failed={settings.hotkeyFailed.includes(settings.hotkeyAI)} label={tx("AI 随手问快捷键", "Quick AI shortcut")} onChange={(value) => set("hotkeyAI", value)} /></Row>
               <Row label={tx("显示或隐藏客户端", "Show or hide the client")}><HotkeyInput value={settings.hotkeyShow} other={settings.hotkeyPalette} failed={settings.hotkeyFailed.includes(settings.hotkeyShow)} label={tx("显示或隐藏客户端的快捷键", "Show or hide shortcut")} onChange={(value) => set("hotkeyShow", value)} /></Row>
-              {settings.hotkeyFailed.length > 0 && <p role="alert" className="pb-2 text-xs text-destructive">{tx("{keys} 已被其他程序占用，暂时不可用。点击它换一个组合键。", "{keys} is taken by another program and won't work. Click it to choose another.", { keys: settings.hotkeyFailed.join("、") })}</p>}
+              {settings.hotkeyFailed.length > 0 && <p role="alert" className="pb-2 text-xs text-destructive">{tx("{keys} 已被其他程序占用，暂时不可用。点击它换一个组合键。", "{keys} is taken by another program and won't work. Click it to choose another.", { keys: settings.hotkeyFailed.join(listSep()) })}</p>}
             </>}
           </div>
 

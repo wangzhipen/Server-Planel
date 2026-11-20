@@ -11,7 +11,7 @@ import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/confirm-dialog";
 import { formatTimestamp } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
-import { useI18n } from "@/i18n";
+import { useI18n, listSep } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { printElement } from "@/lib/print";
 
@@ -153,7 +153,7 @@ export function CISGapPanel({ onOpenTab, onOpenHost }: { onOpenTab: (tab: "polic
             <Badge variant={report.fail ? "danger" : "secondary"}>{tx("差距 {n}", "Gaps {n}", { n: report.fail })}</Badge>
             <Badge variant="secondary">{tx("未检查 {n}", "Not checked {n}", { n: report.unknown })}</Badge>
           </div>
-          {report.skipped.length ? <p className="text-xs text-muted-foreground">{tx("未纳入（Windows 或已停用）：{n}", "Not included (Windows or disabled): {n}", { n: report.skipped.join("、") })}</p> : null}
+          {report.skipped.length ? <p className="text-xs text-muted-foreground">{tx("未纳入（Windows 或已停用）：{n}", "Not included (Windows or disabled): {n}", { n: report.skipped.join(listSep()) })}</p> : null}
           {!report.hosts.length ? <p className="text-muted-foreground">{tx("没有启用的 Linux 主机。", "No enabled Linux hosts.")}</p> : (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[560px] text-sm">

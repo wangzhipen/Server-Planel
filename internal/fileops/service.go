@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"path"
 	"strconv"
 	"strings"
@@ -161,6 +162,7 @@ func (s *Service) MoveToTrash(ctx context.Context, user hosts.User, username, ho
 		}
 		item := TrashItem{ID: id, HostID: hostID, Original: target, TrashPath: trashPath, IsDir: isDir, Size: size, Username: username, UserID: user.ID, DeletedAt: time.Now()}
 		if err = s.Trash.Add(ctx, item); err != nil {
+			log.Printf("file trash: record %s on %s: %v", target, hostID, err)
 			// The path sits in the bin without a record: put it back.
 			if command, restoreErr := RestoreCommand(trashPath, target); restoreErr == nil {
 				_, _ = s.run(context.WithoutCancel(ctx), s.Exec, user, hostID, command, time.Minute)

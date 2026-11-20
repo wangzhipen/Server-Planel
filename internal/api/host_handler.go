@@ -387,6 +387,9 @@ func writeServiceError(c *gin.Context, err error) {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": agentOfflineMessage})
 		return
 	}
+	if requestGone(c) {
+		return
+	}
 	// The response stays generic; the log keeps the reason.
 	logctx.Error(logctx.With(c.Request.Context(), logctx.Fields{Host: c.Param("hostId")}), "host service failed", "error", err)
 	c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "host service unavailable"})

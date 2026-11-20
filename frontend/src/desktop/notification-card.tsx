@@ -17,6 +17,7 @@ type Outcome = { working: true } | { working: false; ok: boolean; text: string }
 
 const shownFor = 8_000;
 const stackLimit = 3;
+const pointerRest = 1_500;
 
 const severityBar: Record<string, string> = {
   critical: "bg-destructive",
@@ -28,6 +29,19 @@ const severityBar: Record<string, string> = {
 export function NotificationCard() {
   const [notices, setNotices] = useState<Notice[]>([]);
   const [hovered, setHovered] = useState(false);
+  // The card window often never hears mouseleave (C-01), so a pointer that
+  // has rested for a moment counts as gone; moving again holds the card.
+  const idle = useRef(0);
+  const pointerHere = () => {
+    setHovered(true);
+    window.clearTimeout(idle.current);
+    idle.current = window.setTimeout(() => setHovered(false), pointerRest);
+  };
+  const pointerGone = () => {
+    window.clearTimeout(idle.current);
+    setHovered(false);
+  };
+  useEffect(() => () => window.clearTimeout(idle.current), []);
   const [english, setEnglish] = useState(false);
   const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({});
   const t = createTranslator(english ? "en-US" : "zh-CN");
@@ -78,7 +92,7 @@ export function NotificationCard() {
   const dismiss = (id: string) => setNotices((list) => list.filter((item) => item.id !== id));
 
   return (
-    <div ref={box} className="flex flex-col gap-2 p-0" onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
+    <div ref={box} className="flex flex-col gap-2 p-0" onMouseEnter={pointerHere} onMouseMove={pointerHere} onMouseLeave={pointerGone}>
       {notices.map((notice) => (
         <div key={notice.id} role="alert" className={cn("relative overflow-hidden rounded-lg border bg-card text-card-foreground shadow-lg", notice.pinned && "border-destructive/60 ring-1 ring-destructive/30")}>
           <span className={cn("absolute inset-y-0 left-0 w-1", severityBar[notice.severity] || severityBar.info)} aria-hidden="true" />

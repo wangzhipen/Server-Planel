@@ -106,6 +106,21 @@ func (c *Card) withdrawAI(w *Window, id string) {
 	}
 }
 
+// withdrawAlert takes back the card of an alert that stopped firing, so its
+// Acknowledge button never acts on an alert that is over (C-02). Only the
+// window that raised it can withdraw it.
+func (c *Card) withdrawAlert(w *Window, ack string) {
+	if ack == "" || len(ack) > 300 {
+		return
+	}
+	for key, notice := range c.notices {
+		if notice.ack == ack && notice.window == w {
+			delete(c.notices, key)
+			c.send(map[string]any{"t": "noticeGone", "id": key})
+		}
+	}
+}
+
 func truncateRunes(text string, limit int) string {
 	runes := []rune(text)
 	if len(runes) > limit {

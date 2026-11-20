@@ -211,6 +211,33 @@ var booleanColumns = map[string]struct{}{
 	"supports_vision":         {},
 }
 
+// integerColumns lists columns whose names are in booleanColumns but which
+// are INTEGER (0/1) in their table, because the store creates that table at
+// runtime outside the PostgreSQL schema. Converting their 0/1 to true/false
+// makes every write fail with "unable to encode true into binary format for
+// int4". TestRuntimeIntegerColumnsAreNotConverted keeps this list complete.
+var integerColumns = map[string][]string{
+	"guard_hosts":     {"enabled"},
+	"recovery_points": {"encrypted"},
+}
+
+var tableReference = regexp.MustCompile(`(?i)\b(?:from|into|update|join)\s+([a-z_][a-z0-9_]*)`)
+
+// integerOverrides is the set of column names that must stay integers in
+// query: those listed in integerColumns for a table the query names.
+func integerOverrides(query string) map[string]bool {
+	var result map[string]bool
+	for _, match := range tableReference.FindAllStringSubmatch(query, -1) {
+		for _, column := range integerColumns[strings.ToLower(match[1])] {
+			if result == nil {
+				result = map[string]bool{}
+			}
+			result[column] = true
+		}
+	}
+	return result
+}
+
 var boolLiteral = regexp.MustCompile(`(?i)\b([a-z_][a-z0-9_]*)\s*(=|<>|!=)\s*([01])\b`)
 var nullTimestampLiteral = regexp.MustCompile(`(?i)\b(lock_acquired_at)\s*=\s*''`)
 var insertColumns = regexp.MustCompile(`(?is)\binsert\s+into\s+[^\s(]+\s*\(([^)]*)\)\s*values\s*\(([^)]*)\)`)
@@ -222,12 +249,13 @@ func rewriteSQL(query string) string {
 	query = strings.TrimSpace(query)
 	query = nullTimestampLiteral.ReplaceAllString(query, "$1 = NULL")
 	query = replaceQuestionPlaceholders(query)
+	integers := integerOverrides(query)
 	query = rewriteOutsideQuotes(query, func(segment string) string {
 		segment = noCaseEquality.ReplaceAllString(segment, "LOWER($1) = LOWER($2)")
 		segment = noCaseOrder.ReplaceAllString(segment, "LOWER($1)")
 		segment = boolLiteral.ReplaceAllStringFunc(segment, func(value string) string {
 			parts := boolLiteral.FindStringSubmatch(value)
-			if len(parts) != 4 || !isBooleanColumn(parts[1]) {
+			if len(parts) != 4 || !isBooleanColumn(parts[1]) || integers[strings.ToLower(parts[1])] {
 				return value
 			}
 			literal := strings.TrimSpace(parts[3])
@@ -353,13 +381,14 @@ func normalizeArgs(query string, args []driver.NamedValue) []driver.NamedValue {
 // remain numeric.
 func boolParameterOrdinals(query string, known map[string]struct{}) map[int]bool {
 	result := map[int]bool{}
+	integers := integerOverrides(query)
 	if match := insertColumns.FindStringSubmatch(query); len(match) == 3 {
 		columns := strings.Split(match[1], ",")
 		values := strings.Split(match[2], ",")
 		for i := 0; i < len(columns) && i < len(values); i++ {
 			column := strings.ToLower(strings.TrimSpace(columns[i]))
 			marker := strings.TrimSpace(values[i])
-			if !isKnownBooleanColumn(known, column) || !strings.HasPrefix(marker, "$") {
+			if !isKnownBooleanColumn(known, column) || integers[column] || !strings.HasPrefix(marker, "$") {
 				continue
 			}
 			if ordinal, err := strconv.Atoi(strings.TrimPrefix(marker, "$")); err == nil {
@@ -368,7 +397,7 @@ func boolParameterOrdinals(query string, known map[string]struct{}) map[int]bool
 		}
 	}
 	for _, match := range assignmentParameter.FindAllStringSubmatch(query, -1) {
-		if isKnownBooleanColumn(known, match[1]) {
+		if isKnownBooleanColumn(known, match[1]) && !integers[strings.ToLower(match[1])] {
 			if ordinal, err := strconv.Atoi(match[2]); err == nil {
 				result[ordinal] = true
 			}

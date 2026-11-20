@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
-import { useI18n } from "@/i18n";
+import { useI18n, listSep } from "@/i18n";
 import { listHostDependents, removeHostDependents, type HostDependent, type HostDependentKind } from "@/lib/host-dependents";
 
 const kindKey: Record<HostDependentKind, "hostDependents.kindBackup" | "hostDependents.kindMapping" | "hostDependents.kindAiTask" | "hostDependents.kindGitDeploy"> = {
@@ -41,7 +41,7 @@ export function HostDeleteDialog({ hostId, hostName, busy, onCancel, onDelete }:
     if (!(await onDelete(hostId))) return;
     if (!chosen.length) return;
     const { removed, failed } = await removeHostDependents(chosen);
-    if (failed.length) toast(t("hostDependents.notRemoved", { names: failed.map((item) => `${t(kindKey[item.kind])} ${item.name}`).join("、") }));
+    if (failed.length) toast(t("hostDependents.notRemoved", { names: failed.map((item) => `${t(kindKey[item.kind])} ${item.name}`).join(listSep()) }));
     else toast(t("hostDependents.removed", { n: removed }));
   };
 

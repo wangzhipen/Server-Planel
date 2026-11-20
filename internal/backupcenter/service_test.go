@@ -270,6 +270,31 @@ func TestApplicationRestoreUsesSafetyArtifactAndTypedExecutor(t *testing.T) {
 	if job.State != RestoreSucceeded || job.SafetyArtifactID == "" || executor.backupCalls != 2 || executor.restoreCalls != 1 || executor.verifyCalls != 1 {
 		t.Fatalf("application restore job=%#v executor=%#v", job, executor)
 	}
+	// BK-01: the safety backup names its restore, expires in 7 days and the
+	// sweep removes it once it has, never the person's own backup.
+	safety, err := repository.GetArtifact(context.Background(), job.SafetyArtifactID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if safety.Metadata[metaRestoreSafety] != job.ID || safety.ExpiresAt == nil || safety.ExpiresAt.Sub(safety.CreatedAt) < 6*24*time.Hour {
+		t.Fatalf("safety backup not marked: %#v", safety)
+	}
+	if err := service.PruneRestoreSafety(context.Background(), actor, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.GetArtifact(context.Background(), safety.ID); err != nil {
+		t.Fatalf("safety backup removed before it expired: %v", err)
+	}
+	safetySweeps.Delete(service)
+	if err := service.PruneRestoreSafety(context.Background(), actor, safety.ExpiresAt.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.GetArtifact(context.Background(), safety.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("expired safety backup kept: %v", err)
+	}
+	if _, err := repository.GetArtifact(context.Background(), artifact.ID); err != nil {
+		t.Fatalf("own backup removed: %v", err)
+	}
 }
 
 func TestBackupResourcesRequireCurrentHostAuthorization(t *testing.T) {
@@ -295,5 +320,22 @@ func TestBackupResourcesRequireCurrentHostAuthorization(t *testing.T) {
 	status, _, err := service.PreflightAs(context.Background(), member, PreflightRequest{Source: item.Source, StorageID: "local"})
 	if status != PreflightBlocked || !errors.Is(err, ErrRestoreNotAllowed) {
 		t.Fatalf("unauthorized preflight status=%v err=%v", status, err)
+	}
+}
+
+// An unlimited listing (Limit < 0, used by the overview and storage pages)
+// panicked for members by allocating max-int capacity (inspection B1-01).
+func TestMemberUnlimitedArtifactListDoesNotPanic(t *testing.T) {
+	root := t.TempDir()
+	repository := NewMemoryRepository(filepath.Join(root, "storage"))
+	service := NewService(repository, filepath.Join(root, "storage"), []string{root}, nil)
+	service.SetHostAccess(backupHostAccess{allowed: "host-1"})
+	item := Artifact{ID: "artifact-host-1", Name: "mine", Source: Source{ID: "source-1", Kind: SourceDatabase, Name: "db", HostID: "host-1", Engine: "postgresql", Database: "panel"}, HostID: "host-1", StorageID: "local", State: ArtifactSucceeded, Verification: VerificationVerified, CreatedAt: time.Now().UTC()}
+	if err := repository.SaveArtifact(context.Background(), item); err != nil {
+		t.Fatal(err)
+	}
+	visible, err := service.ListArtifactsForActor(context.Background(), hosts.User{ID: "member-1", Role: "member"}, ArtifactFilter{Limit: -1})
+	if err != nil || len(visible) != 1 {
+		t.Fatalf("visible = %d, %v", len(visible), err)
 	}
 }

@@ -896,7 +896,7 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 		}
 		file, readErr := os.Open(path)
 		if readErr != nil {
-			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "file read failed"})
+			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: fileFailure("read", readErr)})
 			return
 		}
 		if request.Offset > 0 {
@@ -906,7 +906,7 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 		count, copyErr := file.Read(data)
 		_ = file.Close()
 		if readErr != nil || copyErr != nil && copyErr != io.EOF {
-			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "file read failed"})
+			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: fileFailure("read", errors.Join(readErr, copyErr))})
 			return
 		}
 		payload := map[string]any{"content": string(data[:count]), "offset": request.Offset, "length": count, "eof": count < int(request.Length), "revision": fileaccess.Revision(data[:count]), "concurrency": "executor-process", "externalWriterCAS": false}
@@ -935,7 +935,7 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 			}
 		}
 		if err := guardedLocalWrite(path, data, request.ExpectedRevision); err != nil {
-			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "file write failed"})
+			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: fileFailure("write", err)})
 			return
 		}
 		if o.adoptParent && request.ExpectedRevision == "" {
@@ -1474,26 +1474,63 @@ func (o *Operations) resize(frame protocol.TunnelFrame, send func(protocol.Tunne
 		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "shell resize failed"})
 	}
 }
+// terminalCoalesce is how long output is gathered before it is sent, and
+// terminalFrameMax how much at most goes into one frame. A PTY returns a few
+// bytes per read; sending each read as its own frame made `seq`/`cat` arrive
+// at a few KB/s and kept printing for minutes after Ctrl+C (inspection T-01).
+const (
+	terminalCoalesce = 5 * time.Millisecond
+	terminalFrameMax = 32 * 1024
+)
+
 func (o *Operations) copyOutput(id string, reader io.Reader, send func(protocol.TunnelFrame) error) {
-	buffer := make([]byte, 16*1024)
-	pending := make([]byte, 0, utf8.UTFMax)
-	for {
-		n, err := reader.Read(buffer)
-		if n > 0 {
-			pending = append(pending, buffer[:n]...)
-			complete := completeUTF8Prefix(pending)
-			if complete > 0 {
-				_ = send(protocol.TunnelFrame{Type: "data", SessionID: id, Payload: protocolPayload(string(pending[:complete]))})
-				pending = append(pending[:0], pending[complete:]...)
+	// The reader runs ahead by a few chunks only: when sending stalls, the
+	// PTY fills and the program writing to it waits (backpressure).
+	chunks := make(chan []byte, 8)
+	go func() {
+		defer close(chunks)
+		for {
+			buffer := make([]byte, 16*1024)
+			n, err := reader.Read(buffer)
+			if n > 0 {
+				chunks <- buffer[:n]
+			}
+			if err != nil {
+				return
 			}
 		}
-		if err != nil {
-			if len(pending) > 0 {
-				_ = send(protocol.TunnelFrame{Type: "data", SessionID: id, Payload: protocolPayload(string(pending))})
-			}
+	}()
+	pending := make([]byte, 0, terminalFrameMax+16*1024)
+	flush := func(final bool) {
+		complete := len(pending)
+		if !final {
+			complete = completeUTF8Prefix(pending)
+		}
+		if complete == 0 {
 			return
 		}
+		_ = send(protocol.TunnelFrame{Type: "data", SessionID: id, Payload: protocolPayload(string(pending[:complete]))})
+		pending = append(pending[:0], pending[complete:]...)
 	}
+	for chunk := range chunks {
+		pending = append(pending, chunk...)
+		timer := time.NewTimer(terminalCoalesce)
+	gather:
+		for len(pending) < terminalFrameMax {
+			select {
+			case more, ok := <-chunks:
+				if !ok {
+					break gather
+				}
+				pending = append(pending, more...)
+			case <-timer.C:
+				break gather
+			}
+		}
+		timer.Stop()
+		flush(false)
+	}
+	flush(true)
 }
 
 func completeUTF8Prefix(value []byte) int {

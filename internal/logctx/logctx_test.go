@@ -60,3 +60,19 @@ func TestModuleOf(t *testing.T) {
 		}
 	}
 }
+
+// O-02: a request the browser abandoned is logged as info, not as an error.
+func TestCanceledRequestIsNotAnError(t *testing.T) {
+	var out bytes.Buffer
+	previous, flags := log.Writer(), log.Flags()
+	log.SetOutput(&out)
+	log.SetFlags(0)
+	t.Cleanup(func() { log.SetOutput(previous); log.SetFlags(flags) })
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	Error(ctx, "software request failed", "error", context.Canceled)
+	if line := out.String(); strings.Contains(line, "ERROR") || !strings.Contains(line, "INFO software request failed (request canceled)") {
+		t.Fatalf("line=%s", line)
+	}
+}

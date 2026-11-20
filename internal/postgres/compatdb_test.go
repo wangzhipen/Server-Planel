@@ -80,3 +80,38 @@ func TestNormalizeArgsMapsProviderCapabilityBooleanColumns(t *testing.T) {
 		t.Fatalf("supports_stream = %v, want true", value)
 	}
 }
+
+// guard_hosts.enabled and recovery_points.encrypted are INTEGER columns that
+// their stores create at runtime; converting their 0/1 to bool made every
+// write fail on PostgreSQL (inspection B8-01 / B8-03).
+func TestNormalizeArgsKeepsRuntimeIntegerColumns(t *testing.T) {
+	cases := []struct {
+		query   string
+		ordinal int
+	}{
+		{`INSERT INTO guard_hosts (host_id, enabled, auditd, discovered, auditd_error, updated_at) VALUES (?,?,?,?,?,?) ON CONFLICT (host_id) DO UPDATE SET enabled = excluded.enabled`, 2},
+		{`UPDATE guard_hosts SET enabled = ? WHERE host_id = ?`, 1},
+		{`INSERT INTO recovery_points (id,host_id,cluster_id,kind,object,label,source,actor_id,actor,storage,location,size,encrypted,manifest,meta,state,created_at,expires_at,restore,payload) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, 13},
+	}
+	for _, c := range cases {
+		query := rewriteSQL(c.query)
+		args := make([]driver.NamedValue, 20)
+		for i := range args {
+			args[i] = driver.NamedValue{Ordinal: i + 1, Value: 1}
+		}
+		normalizeArgs(query, args)
+		if value, ok := args[c.ordinal-1].Value.(int); !ok || value != 1 {
+			t.Fatalf("%s: integer column argument became %#v", c.query, args[c.ordinal-1].Value)
+		}
+	}
+	if query := rewriteSQL(`SELECT host_id FROM guard_hosts WHERE enabled = 1`); query != `SELECT host_id FROM guard_hosts WHERE enabled = 1` {
+		t.Fatalf("integer literal was rewritten: %q", query)
+	}
+	// Other tables keep the boolean conversion.
+	query := rewriteSQL(`UPDATE hosts SET enabled = ? WHERE id = ?`)
+	args := []driver.NamedValue{{Ordinal: 1, Value: 1}, {Ordinal: 2, Value: 1}}
+	normalizeArgs(query, args)
+	if value, ok := args[0].Value.(bool); !ok || !value {
+		t.Fatalf("hosts.enabled was not converted: %#v", args[0].Value)
+	}
+}

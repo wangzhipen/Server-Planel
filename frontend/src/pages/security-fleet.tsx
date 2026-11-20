@@ -10,7 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/confirm-dialog";
 import { formatTimestamp } from "@/lib/formatters";
-import { useI18n } from "@/i18n";
+import { useI18n, listSep } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { cn } from "@/lib/utils";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -172,7 +172,7 @@ export function FleetPanel({ postures, onOpenHost, onChanged }: { postures: Host
   const run = async () => {
     const hostIds = postures.filter((item) => selected.has(item.hostId)).map((item) => item.hostId);
     if (!hostIds.length) return;
-    const names = postures.filter((item) => selected.has(item.hostId)).map((item) => item.name || item.hostId).join("、");
+    const names = postures.filter((item) => selected.has(item.hostId)).map((item) => item.name || item.hostId).join(listSep());
     const risky = ACTION_GROUPS.some((group) => group.risky?.includes(action));
     const ok = await confirm(`${tx("操作", "Action")}：${actionLabel(action)}\n${tx("范围", "Hosts")}（${hostIds.length}）：${names}\n${tx("影响", "Impact")}：${impactOf(action, tx)}\n${tx("最多同时执行 3 台，单台失败不影响其他主机，可随时取消，失败的主机可重试。", "Up to 3 hosts run at once; one failing never stops the others. You can cancel at any time and retry failed hosts.")}`, { title: tx("确认批量执行", "Confirm batch"), confirmLabel: tx("开始执行", "Run"), destructive: risky });
     if (!ok) return;

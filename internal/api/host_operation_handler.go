@@ -94,10 +94,14 @@ func writeHostOperationError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, hosts.ErrDenied):
 		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "host operation denied"})
+	case errors.Is(err, hostoperations.ErrCronSchedule):
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": "CRON_SCHEDULE", "message": "时间表达式无效：分 0-59、时 0-23、日 1-31、月 1-12、周 0-7 / Invalid schedule: minute 0-59, hour 0-23, day 1-31, month 1-12, weekday 0-7"})
 	case errors.Is(err, hostoperations.ErrConfirmation), errors.Is(err, hostoperations.ErrInvalidRequest):
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid host operation request"})
 	case errors.Is(err, hostoperations.ErrWebsiteACL):
 		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "请先通过软件中心安装 POSIX ACL；网站只向 Nginx 工作进程授予 home 目录的遍历权限，不开放目录读取权限。"})
+	case errors.Is(err, hostoperations.ErrWebsiteExists):
+		c.JSON(http.StatusConflict, gin.H{"success": false, "code": "WEBSITE_EXISTS", "message": "网站已存在，请编辑它 / This website already exists; edit it instead."})
 	case errors.Is(err, hostoperations.ErrUnavailable):
 		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "host operation unavailable"})
 	default:

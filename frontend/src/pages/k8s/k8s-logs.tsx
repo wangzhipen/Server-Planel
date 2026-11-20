@@ -3,7 +3,7 @@ import { Download, History, Pause, Play, Trash2 } from "lucide-react";
 
 import { appPath } from "@/app/routes";
 import { Button } from "@/components/ui/button";
-import { localize, useI18n } from "@/i18n";
+import { localize, useI18n, listSep } from "@/i18n";
 import "@/i18n/pages/k8s-history";
 import { openAppPath } from "@/lib/app-navigate";
 import { cn } from "@/lib/utils";
@@ -242,7 +242,7 @@ export function K8sMergedLogs({ cluster, namespace, pods, containers }: { cluste
       <p className="text-xs text-muted-foreground">
         {localize("按时间合并了 {n} 个 Pod 的日志。", "Merged by time from {n} pods.", { n: shownPods.length - failed.length })}
         {pods.length > MERGED_POD_LIMIT ? localize(" 只读取前 {n} 个 Pod。", " Only the first {n} pods are read.", { n: MERGED_POD_LIMIT }) : ""}
-        {failed.length ? localize(" 读不到：{list}。", " Could not read: {list}.", { list: failed.join("、") }) : ""}
+        {failed.length ? localize(" 读不到：{list}。", " Could not read: {list}.", { list: failed.join(listSep()) }) : ""}
       </p>
     </div>
   );

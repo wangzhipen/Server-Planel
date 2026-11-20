@@ -160,6 +160,22 @@ type ObservabilityService struct {
 	// Hidden leaves hosts out of the overview (restore drill machines),
 	// as the host list does.
 	Hidden func(hostID string) bool
+	// AgentAway says the host's Agent is not connected. A stale sample from
+	// a host whose Agent is away is the host being offline, as every other
+	// page says, not data that is merely late (B6-01).
+	AgentAway func(ctx context.Context, hostID string) bool
+}
+
+// agentGone turns a stale Agent host whose Agent is not connected into an
+// offline one.
+func (s *ObservabilityService) agentGone(ctx context.Context, item *HostSummary, mode string) bool {
+	if mode != string(CollectionAgent) || s.AgentAway == nil || !s.AgentAway(ctx, item.HostID) {
+		return false
+	}
+	item.Status, item.MonitoringState, item.AgentState = "offline", "agent_offline", "offline"
+	item.Readiness = ReadinessOffline
+	item.Reason = "Agent is not connected"
+	return true
 }
 
 func NewObservabilityService(reader HostReader, current Collector, prometheus *PrometheusClient) *ObservabilityService {
@@ -277,6 +293,7 @@ func (s *ObservabilityService) Summary(ctx context.Context, user hosts.User) (Su
 				if mode == string(CollectionAgent) {
 					item.AgentState = "stale"
 				}
+				s.agentGone(ctx, &item, mode)
 			}
 		} else {
 			item.Readiness = ReadinessOffline
@@ -383,6 +400,7 @@ func (s *ObservabilityService) Host(ctx context.Context, user hosts.User, hostID
 		if mode == string(CollectionAgent) {
 			item.AgentState = "stale"
 		}
+		s.agentGone(ctx, &item, mode)
 		return item, nil
 	}
 	item.Status, item.MonitoringState, item.Metrics = "online", "healthy", metricsFromSample(sample)

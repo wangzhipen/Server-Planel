@@ -4,7 +4,7 @@ import { feature } from "topojson-client";
 import type { Topology } from "topojson-specification";
 import { CheckCircle2, Crosshair, MapPin, Radar, RefreshCw, Server, XCircle } from "lucide-react";
 import { v8Api } from "@/api/v8";
-import { useI18n } from "@/i18n";
+import { useI18n, listSep } from "@/i18n";
 import { errorMessage, responseError } from "@/errors";
 import { useToast } from "@/components/ui/toast";
 import { Badge } from "@/components/ui/badge";
@@ -196,7 +196,7 @@ export function ProbeMap({ nodes: pickerNodes, tick, onRefresh }: { nodes: Probe
           {(unplaced.length > 0 || unplacedTargets.length > 0) && (
             <div className="space-y-1 rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
               {unplaced.length > 0 && <p className="flex flex-wrap items-center gap-1.5">{tx("未能自动定位的节点（内网或无公网地址）：", "Nodes without a known place (private network):")}{unplaced.map((node) => <Button key={node.id} variant="outline" size="sm" className="h-6 px-2 text-xs" onClick={() => setPlacing(node.id)}><Crosshair className="h-3 w-3" />{node.name}</Button>)}</p>}
-              {unplacedTargets.length > 0 && <p>{tx("未能定位的目标（内网地址或无法解析）：", "Targets without a place (private or unresolved):")}{unplacedTargets.map((target) => target.name).join("、")}</p>}
+              {unplacedTargets.length > 0 && <p>{tx("未能定位的目标（内网地址或无法解析）：", "Targets without a place (private or unresolved):")}{unplacedTargets.map((target) => target.name).join(listSep())}</p>}
             </div>
           )}
         </CardContent>

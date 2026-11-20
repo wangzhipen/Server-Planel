@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { errorMessage } from "@/errors";
-import { useI18n } from "@/i18n";
+import { useI18n, listSep } from "@/i18n";
 import { formatBytes, formatTimestamp } from "@/lib/formatters";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -47,7 +47,7 @@ export function OffsiteHint({ summary, onNavigate }: { summary?: V8BackupOffsite
       {none && <p>{tx("备份只保存在面板服务器上：服务器损坏或被入侵时，备份会和它一起丢失。建议添加一个异地存储（对象存储或另一台机器）。", "Backups exist only on the panel server: if it fails or is compromised, they go with it. Add offsite storage (an object store or another machine).")}</p>}
       {panel && <p>{tx("面板自身的灾备包还没有异地副本：重装面板时需要它恢复所有配置。", "The panel's own recovery bundles have no offsite copy yet; reinstalling the panel needs them.")}</p>}
       {failed && <p>{tx("有异地复制失败，请查看「存储」页的复制记录。", "Some offsite copies failed; see the copy list on the Storage page.")}</p>}
-      {targetErrors.length > 0 && <p>{tx("异地存储连接失败：{names}", "Offsite storage unreachable: {names}", { names: targetErrors.join("、") })}</p>}
+      {targetErrors.length > 0 && <p>{tx("异地存储连接失败：{names}", "Offsite storage unreachable: {names}", { names: targetErrors.join(listSep()) })}</p>}
     </div>
     <Button size="sm" variant="outline" onClick={() => onNavigate("/backups/storage")}>{none ? tx("添加异地存储", "Add offsite storage") : tx("查看", "View")}</Button>
   </CardContent></Card>;

@@ -157,8 +157,11 @@ func (s *Service) StartJob(user hosts.User, job Job) (Batch, error) {
 	if root && s.ExecRoot == nil {
 		return Batch{}, errors.New("running as root is unavailable")
 	}
-	if command == "" || len(command) > 8000 {
+	if command == "" {
 		return Batch{}, fmt.Errorf("%w: command", ErrInvalid)
+	}
+	if len(command) > MaxCommand {
+		return Batch{}, invalidText(fmt.Sprintf("命令最长 %d 字节（当前 %d）；更长的脚本请先用文件管理上传到主机，再运行 sh 文件路径 / A command is at most %d bytes (this one has %d); upload a longer script with Files and run it by path", MaxCommand, len(command), MaxCommand, len(command)))
 	}
 	if len(Placeholders(command)) > 0 {
 		rendered, err := Render(command, job.Params)
@@ -317,14 +320,14 @@ func (s *Service) run(ctx context.Context, user hosts.User, batch *Batch, timeou
 				var done Result
 				s.update(batch, index, func(result *Result) {
 					result.ExitCode, result.DurationMS = outcome.ExitCode, outcome.DurationMS
-					result.Output = clipBytes(outcome.Output, 64*1024)
+					result.Output = outputOf(outcome, 64*1024)
 					switch {
 					case err != nil && ctx.Err() != nil:
 						result.State, result.Error = "cancelled", "cancelled"
 					case err != nil:
 						result.State, result.Error = "failed", err.Error()
 					case outcome.TimedOut:
-						result.State, result.Error = "failed", "timed out"
+						result.State, result.Error = "failed", fmt.Sprintf("超时（%d 秒），面板已尝试结束主机上的进程 / Timed out after %d s; the panel tried to stop it on the host", int(timeout/time.Second), int(timeout/time.Second))
 					case outcome.ExitCode != 0:
 						result.State = "failed"
 					default:
@@ -352,7 +355,8 @@ func (s *Service) run(ctx context.Context, user hosts.User, batch *Batch, timeou
 					if done.State != "success" {
 						stream = "stderr"
 					}
-					_ = s.Tasks.AddLog(background, user.ID, "admin", batch.ID, stream, clipBytes(fmt.Sprintf("▶ %s：%s\n%s", done.HostName, summary, done.Output), 16*1024))
+					header := clipBytes(fmt.Sprintf("▶ %s：%s\n", done.HostName, summary), 1024)
+					_ = s.Tasks.AddLog(background, user.ID, "admin", batch.ID, stream, header+headTail(done.Output, 16*1024-len(header)))
 					_, _ = s.Tasks.UpdateFields(background, user.ID, "admin", batch.ID, taskcenter.Running, progress, fmt.Sprintf("已完成 %d/%d 台", finished, len(batch.Results)), "")
 				}
 			}(index)
@@ -570,3 +574,55 @@ func tail(value string, limit int) string {
 	}
 	return "…" + value[start:]
 }
+
+// headTail keeps the start and the end of value within limit bytes and says
+// in between how much was left out, so the result (usually at the end) is
+// never the part that disappears (B3-01).
+func headTail(value string, limit int) string {
+	if len(value) <= limit {
+		return value
+	}
+	marker := func(lines, bytes int) string {
+		return fmt.Sprintf("\n… 已省略 %d 行（%s）/ %d lines (%s) omitted …\n", lines, sizeText(bytes), lines, sizeText(bytes))
+	}
+	room := limit - len(marker(len(value), len(value)))
+	if room < 64 {
+		return clipBytes(value, limit)
+	}
+	headEnd := room / 2
+	for headEnd > 0 && !utf8.RuneStart(value[headEnd]) {
+		headEnd--
+	}
+	tailStart := len(value) - (room - headEnd)
+	for tailStart < len(value) && !utf8.RuneStart(value[tailStart]) {
+		tailStart++
+	}
+	left := value[headEnd:tailStart]
+	return value[:headEnd] + marker(strings.Count(left, "\n"), len(left)) + value[tailStart:]
+}
+
+func sizeText(bytes int) string {
+	if bytes >= 1<<20 {
+		return fmt.Sprintf("%.1f MB", float64(bytes)/(1<<20))
+	}
+	return fmt.Sprintf("%.1f KB", float64(bytes)/1024)
+}
+
+// outputOf is what a host's result keeps: the head and the end, and a note
+// when the host already cut the output before it reached the panel.
+func outputOf(outcome hostexec.Result, limit int) string {
+	output := headTail(outcome.Output, limit)
+	if outcome.Truncated {
+		output += "\n… 输出超过 256 KB，主机只送回了前 256 KB / Output over 256 KB; the host sent only the first 256 KB\n"
+	}
+	return output
+}
+
+// MaxCommand is the longest command a batch accepts as typed.
+const MaxCommand = 8000
+
+// invalidText is an ErrInvalid whose message is shown to the user as it is.
+type invalidText string
+
+func (e invalidText) Error() string { return string(e) }
+func (e invalidText) Unwrap() error { return ErrInvalid }

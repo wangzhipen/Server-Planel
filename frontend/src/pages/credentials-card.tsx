@@ -10,7 +10,7 @@ import { ErrorNotice } from "@/components/error-notice";
 import { HostLink } from "@/components/host-link";
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/confirm-dialog";
-import { useI18n } from "@/i18n";
+import { useI18n, listSep } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { formatTimestamp } from "@/lib/formatters";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -78,7 +78,7 @@ export function CredentialsCard() {
     setBusy(replacing.id);
     try {
       const result = await v8Api.call<V8CredentialReplaceResult>("POST", `/api/v8/credentials/${encodeURIComponent(replacing.id)}/replace`, { targetId: replacing.target, confirm: true });
-      toast(tx("已替换 {n} 处", "Replaced in {n} places", { n: String(result.replaced) }), result.skipped.length ? tx("未改：{list}", "Left alone: {list}", { list: result.skipped.join("、") }) : undefined);
+      toast(tx("已替换 {n} 处", "Replaced in {n} places", { n: String(result.replaced) }), result.skipped.length ? tx("未改：{list}", "Left alone: {list}", { list: result.skipped.join(listSep()) }) : undefined);
       setReplacing(undefined);
       list.reload();
     } catch (cause) {

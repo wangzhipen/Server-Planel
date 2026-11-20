@@ -17,8 +17,42 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
 )
 
-// Notifier delivers high-severity events through the panel's channels.
-type Notifier func(level, title, text string)
+// Notifier delivers high-severity events through the panel's channels. key
+// names the alert (one per security event, so a repeat updates it and the
+// alert closes with the event); hostID is the host it is about, if any.
+type Notifier func(level, key, hostID, title, text string)
+
+// EventAlertKey is the alert key of a security event.
+func EventAlertKey(id string) string { return "event:" + id }
+
+// alertQuiet is how long an open event may go without a new occurrence before
+// its alert in the alert center closes; the event itself stays open in the
+// security center until it is handled (inspection B5-01).
+const alertQuiet = 24 * time.Hour
+
+// AlertStillFiring reports, for the alert reconciler, whether the alert with
+// this key should stay open: only alerts of open security events that
+// happened again within alertQuiet. Older title-keyed alerts and the weekly
+// report close.
+func (s *Service) AlertStillFiring(ctx context.Context) (func(key string) bool, error) {
+	open := map[string]bool{}
+	cutoff := s.now().Add(-alertQuiet)
+	for offset := 0; ; offset += 500 {
+		items, _, err := s.Store.List(ctx, Filter{Status: string(Open), Limit: 500, Offset: offset})
+		if err != nil {
+			return nil, err
+		}
+		for _, item := range items {
+			if item.LastSeen.After(cutoff) {
+				open[EventAlertKey(item.ID)] = true
+			}
+		}
+		if len(items) < 500 {
+			break
+		}
+	}
+	return func(key string) bool { return open[key] }, nil
+}
 
 type Service struct {
 	Store  *Store
@@ -167,7 +201,11 @@ func (s *Service) alert(ctx context.Context, event Event) {
 	if event.Username != "" {
 		lines = append(lines, "账号 Account: "+event.Username)
 	}
-	s.Notify(level, "安全中心："+event.Title, strings.Join(lines, "\n"))
+	title := "安全中心：" + event.Title
+	if event.HostID != "" {
+		title += " · " + s.hostName(ctx, event.HostID)
+	}
+	s.Notify(level, EventAlertKey(event.ID), event.HostID, title, strings.Join(lines, "\n"))
 }
 
 func (s *Service) Get(ctx context.Context, id string) (Event, error) { return s.Store.Get(ctx, id) }

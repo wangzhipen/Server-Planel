@@ -264,6 +264,11 @@ func (w *Window) onMessage(message, source string) {
 		if a.cardWindow != nil {
 			a.cardWindow.withdrawAI(w, m.ID)
 		}
+	case "alertGone":
+		// The alert stopped firing: its card goes too (C-02).
+		if a.cardWindow != nil {
+			a.cardWindow.withdrawAlert(w, m.ID)
+		}
 	case "alerts":
 		if a.reporter(w) {
 			a.tray.setAlerts(w.panelID, m.Count, m.Critical)

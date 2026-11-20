@@ -10,7 +10,7 @@ import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/confirm-dialog";
 import { formatTimestamp } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
-import { useI18n } from "@/i18n";
+import { useI18n, listSep } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -92,7 +92,7 @@ export function IsolationCard({ hostId, hostName, onChanged }: { hostId: string;
           : active && state ? (
             <div className="space-y-1">
               <p>{tx("{by} 于 {at} 隔离", "Isolated by {by} at {at}", { by: state.by || tx("未知", "unknown"), at: formatTimestamp(state.at) })}{state.note ? ` · ${state.note}` : ""}</p>
-              <p className="text-xs text-muted-foreground">{tx("仍可连通：{a}", "Still reachable: {a}", { a: state.allowed.join("、") || "—" })}</p>
+              <p className="text-xs text-muted-foreground">{tx("仍可连通：{a}", "Still reachable: {a}", { a: state.allowed.join(listSep()) || "—" })}</p>
             </div>
           ) : state?.note ? <p className="text-xs text-muted-foreground">{state.note}</p> : <p className="text-xs text-muted-foreground">{tx("当前未隔离。", "Not isolated.")}</p>}
       </CardContent>

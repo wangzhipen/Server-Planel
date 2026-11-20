@@ -10,7 +10,7 @@ import { AskAIButton } from "@/components/ask-ai-button";
 import { clip } from "@/lib/ask-ai";
 import { formatTimestamp } from "@/lib/formatters";
 import { errorMessage } from "@/errors";
-import { useI18n } from "@/i18n";
+import { useI18n, listSep } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { PlainButton } from "@/components/ui/plain-button";
 import "@/i18n/pages/blueprints";
@@ -149,7 +149,7 @@ export function HostImpact({ hostId, onNavigate, compact }: { hostId: string; on
     return (
       <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
         <ServerCog className="h-3.5 w-3.5" />{tx("可能受影响：", "May be affected:")}
-        {groups.map((group) => <span key={group.kind} className="rounded-full bg-muted px-2 py-0.5">{title[group.kind]} {group.rows.slice(0, 3).map((row) => row.name).join("、")}{group.rows.length > 3 ? tx(" 等 {n} 个", " and {n} more", { n: group.rows.length - 3 }) : ""}</span>)}
+        {groups.map((group) => <span key={group.kind} className="rounded-full bg-muted px-2 py-0.5">{title[group.kind]} {group.rows.slice(0, 3).map((row) => row.name).join(listSep())}{group.rows.length > 3 ? tx(" 等 {n} 个", " and {n} more", { n: group.rows.length - 3 }) : ""}</span>)}
       </p>
     );
   }

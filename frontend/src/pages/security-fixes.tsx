@@ -9,7 +9,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/confirm-dialog";
 import { askAI } from "@/lib/ask-ai";
-import { useI18n } from "@/i18n";
+import { useI18n, listSep } from "@/i18n";
 import { securityEventTitle } from "@/pages/security-lynis-text";
 import { errorMessage } from "@/errors";
 import { cn } from "@/lib/utils";
@@ -118,7 +118,7 @@ export function FixCenter({ hostLabel, knownHosts, refreshKey, onChanged, onOpen
       askAI({ prompt: aiPrompt(group.events), hostId: group.hosts.length === 1 ? group.hosts[0] : undefined });
       return;
     }
-    const hosts = group.hosts.map(hostLabel).join("、");
+    const hosts = group.hosts.map(hostLabel).join(listSep());
     const body = `${tx("{n} 项「{t}」，涉及：{h}", "{n} × {t} on: {h}", { n: group.events.length, t: title, h: hosts || tx("面板", "Panel") })}\n\n${impact}`;
     if (!await confirm(body, { title: action, confirmLabel: tx("开始修复", "Fix now"), destructive: group.kind !== "patch" })) return;
     setBusy(group.kind);
@@ -193,7 +193,7 @@ export function FixCenter({ hostLabel, knownHosts, refreshKey, onChanged, onOpen
                 <div className="min-w-0 flex-1">
                   <p className="flex flex-wrap items-center gap-2 font-medium">{info.title}<Badge variant={severityVariant(group.top)}>{severityLabel(group.top)}</Badge><Badge variant="secondary">{tx("{n} 项", "{n}", { n: group.events.length })}</Badge></p>
                   <p className="mt-1 text-sm text-muted-foreground">{info.how}</p>
-                  {group.hosts.length ? <p className="mt-1 text-xs text-muted-foreground">{tx("涉及：", "Hosts: ")}{group.hosts.map(hostLabel).join("、")}</p> : null}
+                  {group.hosts.length ? <p className="mt-1 text-xs text-muted-foreground">{tx("涉及：", "Hosts: ")}{group.hosts.map(hostLabel).join(listSep())}</p> : null}
                 </div>
                 <div className="flex shrink-0 flex-wrap gap-2">
                   <Button size="sm" variant={group.kind === "manual" ? "outline" : "default"} disabled={busy !== "" || (Boolean(taskId) && group.kind !== "manual")} onClick={() => void fix(group)}>

@@ -123,7 +123,7 @@ func diagnoseAgent(host hosts.Host, record agent.Record, found bool, reach reach
 			{Title: "查看配置中的面板地址 / Panel address in the config", Command: `Get-Content "$env:ProgramData\ServerPanel\Agent\config.json"`},
 		}
 		if panelURL != "" {
-			result.Commands = append(result.Commands, agentCommand{Title: "测试能否访问面板 / Can the host reach the panel", Command: "Invoke-WebRequest -UseBasicParsing " + powerShellSingleQuote(panelURL+"/healthz") + " | Select-Object StatusCode"})
+			result.Commands = append(result.Commands, agentCommand{Title: "测试能否访问面板 / Can the host reach the panel", Command: "curl.exe -k -sS -o NUL -w '%{http_code}' " + powerShellSingleQuote(panelURL+"/health")})
 		}
 	} else {
 		result.Commands = []agentCommand{
@@ -133,7 +133,7 @@ func diagnoseAgent(host hosts.Host, record agent.Record, found bool, reach reach
 			{Title: "查看配置中的面板地址 / Panel address in the config", Command: "sudo grep -o '\"panelUrl\"[^,]*' /etc/server-panel-agent-v8/config.json"},
 		}
 		if panelURL != "" {
-			result.Commands = append(result.Commands, agentCommand{Title: "测试能否访问面板 / Can the host reach the panel", Command: "curl -sS -o /dev/null -w '%{http_code}\\n' " + shellSingleQuote(panelURL+"/healthz")})
+			result.Commands = append(result.Commands, agentCommand{Title: "测试能否访问面板 / Can the host reach the panel", Command: "curl -k -sS -o /dev/null -w '%{http_code}\\n' " + shellSingleQuote(panelURL+"/health")})
 		}
 	}
 	return result

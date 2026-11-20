@@ -152,48 +152,57 @@ func (l *Lab) importImage(id, source string) (*labJob, error) {
 		return nil, errors.New("this image is already in the lab")
 	}
 	return l.startJob("image", "image:"+id, "Importing "+image.Name, func(ctx context.Context, job *labJob) error {
-		l.report(job, 0.02, "Reading the published checksum of "+image.Name)
-		accepted := map[string]bool{}
-		if sums, err := sourceSums(ctx, image); err == nil {
-			for _, sum := range sums {
-				accepted[sum] = true
-			}
-		}
-		kind := "" // a sha256 unless the lists say otherwise
-		for sum := range accepted {
-			kind = sum
-		}
-		got, err := hashImage(ctx, source, kind, func(done, total int64) {
-			l.report(job, 0.05+0.55*float64(done)/float64(total), fmt.Sprintf("Checking %s (%d / %d MB)", filepath.Base(source), done>>20, total>>20))
-		})
-		if err != nil {
-			return err
-		}
-		if !accepted[got] {
-			l.report(job, 0.6, "The checksum is not in the published lists; checking the file with qemu-img")
-			if err := l.checkImageWhole(ctx, source); err != nil {
-				return fmt.Errorf("the file matches no published checksum and is not whole: %w", err)
-			}
-			logf("vmlab: imported %s from %s without a published checksum (sha %s)", image.ID, source, got)
-		}
-		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
-			return err
-		}
-		partial := target + ".part"
-		_ = os.Remove(partial)
-		if err := os.Link(source, partial); err != nil {
-			info, _ := os.Stat(source)
-			var copied int64
-			if err := copyLabFile(ctx, source, partial, func(count int64) {
-				copied += count
-				l.report(job, 0.65+0.35*float64(copied)/float64(info.Size()), fmt.Sprintf("Copying %s (%d / %d MB)", image.Name, copied>>20, info.Size()>>20))
-			}); err != nil {
-				_ = os.Remove(partial)
-				return err
-			}
-		}
-		return os.Rename(partial, target)
+		return l.importFrom(ctx, job, image, source, target, 0, 1)
 	})
+}
+
+// importFrom checks source against the published checksums (or, failing
+// that, with qemu-img) and puts it in the lab as image's file, reporting
+// progress between from and to. The create wizard uses it too, for an image
+// already downloaded elsewhere on this computer (V-02).
+func (l *Lab) importFrom(ctx context.Context, job *labJob, image labImage, source, target string, from, to float64) error {
+	at := func(part float64) float64 { return from + (to-from)*part }
+	l.report(job, at(0.02), "Reading the published checksum of "+image.Name)
+	accepted := map[string]bool{}
+	if sums, err := sourceSums(ctx, image); err == nil {
+		for _, sum := range sums {
+			accepted[sum] = true
+		}
+	}
+	kind := "" // a sha256 unless the lists say otherwise
+	for sum := range accepted {
+		kind = sum
+	}
+	got, err := hashImage(ctx, source, kind, func(done, total int64) {
+		l.report(job, at(0.05+0.55*float64(done)/float64(total)), fmt.Sprintf("Checking %s (%d / %d MB)", filepath.Base(source), done>>20, total>>20))
+	})
+	if err != nil {
+		return err
+	}
+	if !accepted[got] {
+		l.report(job, at(0.6), "The checksum is not in the published lists; checking the file with qemu-img")
+		if err := l.checkImageWhole(ctx, source); err != nil {
+			return fmt.Errorf("the file matches no published checksum and is not whole: %w", err)
+		}
+		logf("vmlab: imported %s from %s without a published checksum (sha %s)", image.ID, source, got)
+	}
+	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+		return err
+	}
+	partial := target + ".part"
+	_ = os.Remove(partial)
+	if err := os.Link(source, partial); err != nil {
+		info, _ := os.Stat(source)
+		var copied int64
+		if err := copyLabFile(ctx, source, partial, func(count int64) {
+			copied += count
+			l.report(job, at(0.65+0.35*float64(copied)/float64(info.Size())), fmt.Sprintf("Copying %s (%d / %d MB)", image.Name, copied>>20, info.Size()>>20))
+		}); err != nil {
+			_ = os.Remove(partial)
+			return err
+		}
+	}
+	return os.Rename(partial, target)
 }
 
 // hashImage is the hex digest of path, of the kind sum is (sha256 if empty).

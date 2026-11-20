@@ -4,7 +4,7 @@ import { AlertTriangle, HardDrive, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
-import { useI18n } from "@/i18n";
+import { useI18n, listSep } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { gb, lab, labErrorText, type LabDrive, type LabImage, type LabMachine, type LabState } from "@/pages/vmlab-desktop-shared";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -263,7 +263,7 @@ export function GroupDialog({ machines, groups, onClose, onChanged }: { machines
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>{tx("设置分组", "Set group")}</DialogTitle>
-          <DialogDescription>{machines.length === 1 ? machines[0].name : tx("{n} 台虚拟机：{names}", "{n} machines: {names}", { n: machines.length, names: machines.map((machine) => machine.name).join("、") })}</DialogDescription>
+          <DialogDescription>{machines.length === 1 ? machines[0].name : tx("{n} 台虚拟机：{names}", "{n} machines: {names}", { n: machines.length, names: machines.map((machine) => machine.name).join(listSep()) })}</DialogDescription>
         </DialogHeader>
         <form className="space-y-3" onSubmit={(event) => void save(event)}>
           <Input className="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm" list="vmlab-groups" maxLength={40} value={group} autoFocus onChange={(event) => setGroup(event.target.value)} placeholder={tx("分组名称，如：k8s、网站；留空表示不分组", "Group name, e.g. k8s or web; empty for none")} />

@@ -98,6 +98,8 @@ func (h *SecurityHandler) record(c *gin.Context, principal server.Principal, act
 func writeSecurityError(c *gin.Context, err error) {
 	logctx.Warn(logctx.With(c.Request.Context(), logctx.Fields{Host: c.Param("hostId")}), "security request failed", "method", c.Request.Method, "path", c.Request.URL.Path, "error", err)
 	switch {
+	case agentOffline(err):
+		writeAgentOffline(c)
 	case errors.Is(err, security.ErrHostUnavailable):
 		c.Header("Retry-After", "2")
 		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "host connection temporarily unavailable; retry shortly"})

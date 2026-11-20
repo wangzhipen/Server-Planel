@@ -12,7 +12,7 @@ import { Pager, useClientPage } from "@/components/ui/pager";
 import { EmptyState, LoadingState } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
 import { useV8Query } from "@/hooks/use-v8-query";
-import { localize } from "@/i18n";
+import { localize, listSep } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { ObjectActions, YamlEdit } from "./k8s-actions";
 import { CreateWorkload } from "./k8s-create";
@@ -365,7 +365,7 @@ function Summary({ object, pods }: { object: K8sObject; pods?: K8sObject[] }) {
           <Row label={localize("状态", "Status")}>{m.deletionTimestamp ? <span className="text-warning">{pods?.length ? localize("删除中：等使用它的 Pod 停止后才会真正删除", "Deleting: waits until the pods using it stop") : localize("删除中", "Deleting")}</span> : <Cell value={object.status?.phase || "—"} />}</Row>
           <Row label={localize("容量", "Capacity")}>{object.status?.capacity?.storage || "—"}{object.spec?.resources?.requests?.storage && object.spec.resources.requests.storage !== object.status?.capacity?.storage ? ` · ${localize("申请 {size}", "requested {size}", { size: object.spec.resources.requests.storage })}` : ""}</Row>
           <Row label={localize("存储类型", "Storage class")}>{object.spec?.storageClassName || "—"}</Row>
-          <Row label={localize("访问模式", "Access modes")}>{(object.spec?.accessModes || []).map(accessModeLabel).join("、") || "—"}</Row>
+          <Row label={localize("访问模式", "Access modes")}>{(object.spec?.accessModes || []).map(accessModeLabel).join(listSep()) || "—"}</Row>
           <Row label={localize("绑定的卷", "Volume")}><span className="font-mono text-xs">{object.spec?.volumeName || "—"}</span></Row>
           <Row label={localize("使用它的 Pod", "Used by")}>{pods === undefined ? "…" : pods.length ? pods.map((pod) => meta(pod).name).join(", ") : localize("没有 Pod 在用", "No pod uses it")}</Row>
         </>}

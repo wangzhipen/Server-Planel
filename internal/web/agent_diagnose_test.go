@@ -46,7 +46,7 @@ func TestDiagnoseAgent(t *testing.T) {
 		for _, command := range result.Commands {
 			joined += command.Command + "\n"
 		}
-		if !strings.Contains(joined, "systemctl restart server-panel-agent-v8") || !strings.Contains(joined, "'http://panel:8080/healthz'") {
+		if !strings.Contains(joined, "systemctl restart server-panel-agent-v8") || !strings.Contains(joined, "curl -k -sS -o /dev/null -w '%{http_code}\\n' 'http://panel:8080/health'") {
 			t.Fatalf("missing linux commands: %s", joined)
 		}
 	})

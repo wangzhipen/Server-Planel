@@ -2,7 +2,7 @@
 
 export type Engine = { found: boolean; path?: string; version?: string; whpx: boolean; accel: string; cpus: number; memoryMb: number; freeMb: number; diskFreeMb: number; installerMb: number };
 export type LabImage = { id: string; name: string; version: string; family: string; sizeMb: number; minDiskGb: number; login: string; homepage: string; file: string; cached: boolean; bytes?: number; busy: boolean; found?: string };
-export type LabJob = { id: string; kind: string; target: string; state: "running" | "done" | "failed"; progress: number; message: string; error?: string; started: string };
+export type LabJob = { id: string; kind: string; target: string; state: "running" | "done" | "failed" | "cancelled"; progress: number; message: string; error?: string; started: string; cancellable?: boolean };
 export type LabMachine = {
   id: string; name: string; imageId: string; image: string; cpus: number; memoryMb: number; diskGb: number; diskMb: number; username: string; password: boolean; agent: boolean;
   panelName?: string; status: "running" | "stopped" | "paused"; busy: boolean; sshPort?: number; accel?: string; startedAt?: string; createdAt: string;
@@ -39,9 +39,14 @@ export async function lab<T>(path: string, init?: RequestInit): Promise<T> {
 // in Chinese with what to do next. Others keep their text.
 const labErrors: { match: RegExp; zh: string; en: string }[] = [
   { match: /^install QEMU first|^QEMU is not installed/, zh: "还没有安装 QEMU：在「准备工作」里点「安装 QEMU」。", en: "$&" },
-  { match: /^security software blocked or removed (S+)/, zh: "$1 被杀毒软件拦截或删除了：在「准备工作」里添加 Defender 排除，或在你的杀毒软件里放行实验室的 QEMU 文件夹，然后重试。", en: "$&" },
-  { match: /^(S+): the disk was damaged/, zh: "$1 在上次没有正常关机时损坏了：从快照恢复，或用 qemu-img check -r all 修复。", en: "$&" },
-  { match: /^(S+): the disk check did not complete/, zh: "$1 的硬盘检查没有完成：确认没有其他程序打开这块硬盘，然后重试。", en: "$&" },
+  { match: /^security software blocked or removed (\S+)/, zh: "$1 被杀毒软件拦截或删除了：在「准备工作」里添加 Defender 排除，或在你的杀毒软件里放行实验室的 QEMU 文件夹，然后重试。", en: "$&" },
+  { match: /^(\S+): the disk was damaged/, zh: "$1 在上次没有正常关机时损坏了：从快照恢复，或用 qemu-img check -r all 修复。", en: "$&" },
+  { match: /^(\S+): the disk check did not complete/, zh: "$1 的硬盘检查没有完成：确认没有其他程序打开这块硬盘，然后重试。", en: "$&" },
+  // First boot (V-04): the reasons the client reads from the machine's own log.
+  { match: /^(?:\S+ is running but not ready: )?the panel refused the Agent's registration[\s\S]*/, zh: "面板拒绝了 Agent 注册（令牌过期或已被用过）：点「重新接入面板」再试。", en: "$&" },
+  { match: /^(?:\S+ is running but not ready: )?the Agent download was damaged[\s\S]*/, zh: "Agent 下载不完整：点「重新接入面板」再试。", en: "$&" },
+  { match: /^(?:\S+ is running but not ready: )?the machine could not reach the panel or a download source[\s\S]*/, zh: "虚拟机连不上面板或下载源：检查面板地址和这台电脑的网络。", en: "$&" },
+  { match: /^(?:\S+ is running but not ready: )?the machine could not reach the package mirror[\s\S]*/, zh: "虚拟机连不上软件源：检查这台电脑的网络或代理。", en: "$&" },
   { match: /^QEMU is needed/, zh: "需要先安装 QEMU。", en: "$&" },
   { match: /^qemu-img cannot read that file as a disk/, zh: "这个文件不是能识别的虚拟硬盘，或者没有下载完整。", en: "$&" },
   { match: /^disks in (\S+) format are not supported/, zh: "不支持 $1 格式的硬盘，请使用 vmdk、vhd、vhdx、vdi、qcow2 或 raw。", en: "$&" },

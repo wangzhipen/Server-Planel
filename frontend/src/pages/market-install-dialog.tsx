@@ -7,7 +7,7 @@ import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, Dia
 import { useConfirm } from "@/components/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/errors";
-import { localize, useI18n } from "@/i18n";
+import { localize, useI18n, listSep } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { MarketTaskView } from "@/pages/market-task-view";
 import { AppAvatar } from "@/pages/market-avatar";
@@ -76,7 +76,7 @@ export function MarketInstallDialog({ app, apps, check, facts, hostId, hostName,
   async function startInstall(skipConfirm = false) {
     if (!hostId || !version) return;
     if (!skipConfirm) {
-      const what = app.kind === "stack" ? tx("将依次安装 {list} 并自动组装成可访问的站点。", "Installs {list} in order and wires them into a working site.", { list: (app.components || []).map((item) => apps.find((entry) => entry.id === item.app)?.name || item.app).join("、") })
+      const what = app.kind === "stack" ? tx("将依次安装 {list} 并自动组装成可访问的站点。", "Installs {list} in order and wires them into a working site.", { list: (app.components || []).map((item) => apps.find((entry) => entry.id === item.app)?.name || item.app).join(listSep()) })
         : app.kind === "compose" ? tx("将拉取镜像并以 Docker Compose 启动 {name}。", "Pulls the images and starts {name} with Docker Compose.", { name: app.name })
         : tx("将以 root 身份安装 {name} {version}。", "Installs {name} {version} as root.", { name: app.name, version });
       const ok = await confirm(`${what} ${tx("目标主机：{host}；位置：{dir}。安装在后台进行，可随时查看每一步的输出。", "Host: {host}; location: {dir}. It runs in the background and every step's output can be watched.", { host: hostName || hostId, dir: target })}`, { title: tx("确认安装 {name}", "Install {name}?", { name: app.name }), confirmLabel: tx("开始安装", "Install") });
@@ -109,7 +109,7 @@ export function MarketInstallDialog({ app, apps, check, facts, hostId, hostName,
 
   async function installDependencies() {
     if (!hostId || !needs.length) return;
-    const list = needs.map((need) => `${needLabel(need)}`).join("、");
+    const list = needs.map((need) => `${needLabel(need)}`).join(listSep());
     const ok = await confirm(tx("将在 {host} 上依次安装：{list}。{after}", "Installs on {host}, in order: {list}. {after}", { host: hostName || hostId, list, after: (needs.some((need) => need.line === "replace") ? tx("注意：会先停止并卸载系统自带的旧版 Docker，期间这台主机上现有的容器会停止。", "Note: the old distribution Docker is stopped and removed first; existing containers on this host stop meanwhile.") : "") + (autoContinue ? tx("全部成功后自动继续安装 {name}。", "Then {name} is installed automatically.", { name: app.name }) : tx("完成后可以继续安装 {name}。", "Then you can install {name}.", { name: app.name })) }), { title: tx("一键安装依赖", "Install dependencies"), confirmLabel: tx("开始安装依赖", "Install dependencies") });
     if (!ok) return;
     setError("");

@@ -2,7 +2,7 @@ import { hostDisplayName } from "@/lib/host-name";
 import { useEffect, useState } from "react";
 import { History, Loader2, ShieldCheck } from "lucide-react";
 import { v8Api } from "@/api/v8";
-import { localize, useI18n } from "@/i18n";
+import { localize, useI18n, listSep } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { englishServerMessage } from "@/errors/server-messages";
 import { useV8Query } from "@/hooks/use-v8-query";
@@ -107,7 +107,7 @@ export function BackupProtectionCard({ hosts, refresh }: { hosts: HostOption[]; 
             </div>
           </div>
         ))}
-        {missing.length > 0 && (() => { const waiting = waitingHosts(items); return <div className="rounded-lg border border-dashed p-3 text-sm"><p className="font-medium text-warning">{tx("没有备份策略的主机", "Hosts without a backup policy")}</p><p className="mt-1 text-xs text-muted-foreground">{missing.map((host) => (host.name || host.address || host.id) + (waiting.has(host.id) ? tx("（系统配置备份等主机上线后开启）", " (configuration backup starts once it is online)") : "")).join("、")}</p><p className="mt-1 text-xs text-muted-foreground">{tx("新建网站、数据库或添加主机时默认会勾选每日备份；已有的资源可以在上面「新建策略」里补上。", "New sites, databases and hosts get a daily backup ticked by default; add one for existing resources with a new policy above.")}</p></div>; })()}
+        {missing.length > 0 && (() => { const waiting = waitingHosts(items); return <div className="rounded-lg border border-dashed p-3 text-sm"><p className="font-medium text-warning">{tx("没有备份策略的主机", "Hosts without a backup policy")}</p><p className="mt-1 text-xs text-muted-foreground">{missing.map((host) => (host.name || host.address || host.id) + (waiting.has(host.id) ? tx("（系统配置备份等主机上线后开启）", " (configuration backup starts once it is online)") : "")).join(listSep())}</p><p className="mt-1 text-xs text-muted-foreground">{tx("新建网站、数据库或添加主机时默认会勾选每日备份；已有的资源可以在上面「新建策略」里补上。", "New sites, databases and hosts get a daily backup ticked by default; add one for existing resources with a new policy above.")}</p></div>; })()}
       </CardContent>
       {history && <DrillHistory item={history} onClose={() => setHistory(null)} refresh={tick} />}
     </Card>

@@ -41,6 +41,9 @@ var (
 	ErrAuthenticationRequired = errors.New("authentication required")
 	ErrPermissionDenied       = errors.New("permission denied")
 	ErrContractMismatch       = errors.New("API contract mismatch")
+	// ErrHostIDRequired is a host route called without its hostId: a bad
+	// request, not a refusal (A-02, 2026-11 inspection).
+	ErrHostIDRequired = errors.New("hostId is required")
 	// ErrReauthRequired refuses a sensitive action until the session
 	// confirms its owner again; the answer carries code REAUTH_REQUIRED.
 	ErrReauthRequired = errors.New("请先确认身份")
@@ -365,6 +368,10 @@ func PermissionMiddleware(authorize PermissionChecker) gin.HandlerFunc {
 			if err := authorize(c.Request.Context(), principal, c.Request); err != nil {
 				if errors.Is(err, ErrReauthRequired) {
 					c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"success": false, "code": "REAUTH_REQUIRED", "message": ErrReauthRequired.Error()})
+					return
+				}
+				if errors.Is(err, ErrHostIDRequired) {
+					c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{"success": false, "code": "HOST_ID_REQUIRED", "message": ErrHostIDRequired.Error()})
 					return
 				}
 				c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"success": false, "message": ErrPermissionDenied.Error()})

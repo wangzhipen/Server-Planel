@@ -238,5 +238,5 @@ func (s *Service) sendWeeklyReport(ctx context.Context, settings Settings, local
 	if err != nil {
 		return
 	}
-	s.Notify("info", "安全中心周报 / Weekly security report", reportText(report, func(id string) string { return s.hostName(ctx, id) }))
+	s.Notify("info", "weekly-report", "", "安全中心周报 / Weekly security report", reportText(report, func(id string) string { return s.hostName(ctx, id) }))
 }

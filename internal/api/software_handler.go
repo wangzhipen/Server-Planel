@@ -204,6 +204,9 @@ func (h *SoftwareHandler) Events(c *gin.Context) {
 }
 
 func (h *SoftwareHandler) error(c *gin.Context, err error) {
+	if requestGone(c) {
+		return
+	}
 	status, message := http.StatusInternalServerError, "software service unavailable"
 	switch {
 	case errors.Is(err, hosts.ErrDenied):

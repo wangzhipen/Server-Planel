@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/errors";
-import { useI18n } from "@/i18n";
+import { useI18n, listSep } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -149,7 +149,7 @@ export function PluginInstallDialog({ open, onOpenChange, onInstalled, requireSi
             <div>
               <p className="mb-1 text-xs font-medium">{tx("需要的权限", "Permissions")}</p>
               <PermissionList permissions={preview.plugin.permissions} added={preview.existing ? preview.addedPermissions : []} />
-              {preview.removedPermissions.length > 0 && <p className="mt-1 text-xs text-muted-foreground">{tx("不再需要：{list}", "No longer needed: {list}", { list: preview.removedPermissions.join("、") })}</p>}
+              {preview.removedPermissions.length > 0 && <p className="mt-1 text-xs text-muted-foreground">{tx("不再需要：{list}", "No longer needed: {list}", { list: preview.removedPermissions.join(listSep()) })}</p>}
             </div>
             {(preview.plugin.tools.length > 0 || preview.removedTools.length > 0) && <div className="text-xs">
               <p className="mb-1 font-medium">{tx("提供给 AI 的只读工具", "Read-only tools for the AI")}</p>

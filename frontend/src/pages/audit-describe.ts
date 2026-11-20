@@ -240,3 +240,8 @@ export function auditChannel(event: AuditEvent) {
   if (event.action.startsWith("api.") || event.action.startsWith("ws.")) return localize("面板接口", "Panel API");
   return localize("面板操作", "Panel");
 }
+
+/** An action code as words, without a target ("user.delete" → "删除用户"). */
+export function auditActionName(action: string) {
+  return auditTitle({ id: "", userId: "", username: "", role: "", action, outcome: "success", createdAt: "" });
+}

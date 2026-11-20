@@ -6,7 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Section } from "@/components/vmlab/workspace";
 import { useConfirm } from "@/components/confirm-dialog";
-import { useI18n } from "@/i18n";
+import { useI18n, listSep } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { gb, lab, type LabMachine, type LabState, type LabTrashItem } from "@/pages/vmlab-desktop-shared";
 import { Input } from "@/components/ui/input";
@@ -57,7 +57,7 @@ export function TrashCard({ trash, onChanged, onRestored }: { trash: LabTrashIte
     void act(item.id, () => lab(`trash/${item.id}`, { method: "DELETE" }), tx("已彻底删除", "Deleted for good"));
   };
   const empty = async () => {
-    if (!await confirm(tx("清空回收站？{n} 台虚拟机的硬盘和快照会删除，无法恢复：{names}", "Empty the recycle bin? The disks and snapshots of {n} machines are deleted and cannot be recovered: {names}", { n: trash.length, names: trash.map((item) => item.name).join("、") }), { destructive: true, confirmLabel: tx("清空", "Empty"), requireText: String(trash.length) })) return;
+    if (!await confirm(tx("清空回收站？{n} 台虚拟机的硬盘和快照会删除，无法恢复：{names}", "Empty the recycle bin? The disks and snapshots of {n} machines are deleted and cannot be recovered: {names}", { n: trash.length, names: trash.map((item) => item.name).join(listSep()) }), { destructive: true, confirmLabel: tx("清空", "Empty"), requireText: String(trash.length) })) return;
     void act("empty", () => lab("trash", { method: "DELETE" }), tx("回收站已清空", "The recycle bin is empty"));
   };
   const total = trash.reduce((sum, item) => sum + item.sizeMb, 0);

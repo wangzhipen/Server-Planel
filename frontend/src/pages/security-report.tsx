@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatTimestamp } from "@/lib/formatters";
-import { useI18n } from "@/i18n";
+import { useI18n, listSep } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { Select } from "@/components/ui/select";
 import { paperColors } from "@/lib/color-values";
@@ -39,7 +39,7 @@ export function ReportPanel({ hostLabel, severityLabel, categoryLabel, stateLabe
   const [days, setDays] = useState(7);
   const report = useV8Query((signal) => v8Api.call<JsonRecord>("GET", `/api/v8/security/report?days=${days}`, undefined, { signal }).then((value) => record(value).report as PeriodReport), [days], { passSignal: true, dedupKey: `security-period-report:${days}` });
   const data = report.data;
-  const counts = (values: Record<string, number>) => SEVERITIES.filter((key) => values[key]).map((key) => `${severityLabel(key)} ${values[key]}`).join("、") || tx("无", "none");
+  const counts = (values: Record<string, number>) => SEVERITIES.filter((key) => values[key]).map((key) => `${severityLabel(key)} ${values[key]}`).join(listSep()) || tx("无", "none");
   const download = () => {
     if (!data) return;
     const rows = (cells: string[][]) => cells.map((row) => `<tr>${row.map((cell) => `<td>${escapeHtml(cell)}</td>`).join("")}</tr>`).join("");

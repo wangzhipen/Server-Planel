@@ -146,7 +146,8 @@ func (l *Lab) notifyJob(job labJob) {
 	if !ok || l.notify == nil || (job.Kind != "scenario" && job.Finished.Sub(job.Started) < labNotifyAfter) {
 		return
 	}
-	if job.quiet {
+	if job.quiet || job.State == "cancelled" {
+		// The user stopped it here and needs no notification about it.
 		return
 	}
 	if job.State == "failed" {

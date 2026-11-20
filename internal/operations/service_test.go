@@ -181,7 +181,7 @@ func TestCronAcceptsRealOneLineCommandsAndRejectsMultiline(t *testing.T) {
 			t.Fatalf("cron command %q accepted: %v", command, err)
 		}
 	}
-	if err := validate(protocol.OperationRequest{Area: "cron", Action: "create", Name: "nightly", Schedule: "0 2 * * * *", Command: "date", Confirm: true}); err != ErrInvalidRequest {
+	if err := validate(protocol.OperationRequest{Area: "cron", Action: "create", Name: "nightly", Schedule: "0 2 * * * *", Command: "date", Confirm: true}); !errors.Is(err, ErrInvalidRequest) {
 		t.Fatalf("six-field schedule accepted: %v", err)
 	}
 	request := protocol.OperationRequest{Area: "cron", Action: "create", Name: "nightly", Schedule: "0 2 * * *", Command: "tar czf /backup/www-$(date +%F).tgz /var/www >> /var/log/www-backup.log 2>&1", Confirm: true}
@@ -319,5 +319,37 @@ func TestWebsiteCommandsUseValidatedNginxFields(t *testing.T) {
 	defaultPort, err := commandFor("linux", protocol.OperationRequest{Area: "website", Action: "create", Domain: "default.example.test", Root: "/var/www/default", Confirm: true})
 	if err != nil || !strings.Contains(defaultPort, "listen 80;") {
 		t.Fatalf("omitted website port did not preserve port 80: %q err=%v", defaultPort, err)
+	}
+}
+
+func TestWebsiteCreateRefusesAnExistingSite(t *testing.T) {
+	create, err := commandFor("linux", protocol.OperationRequest{Area: "website", Action: "create", Domain: "dup.example.com", Root: "/var/www/dup", Confirm: true})
+	if err != nil || !strings.Contains(create, websiteExistsMessage) || !strings.Contains(create, "server-panel-dup-example-com.conf.disabled") {
+		t.Fatalf("create must stop on an existing site: %v", err)
+	}
+	update, err := commandFor("linux", protocol.OperationRequest{Area: "website", Action: "update", Domain: "dup.example.com", Root: "/var/www/dup", Confirm: true})
+	if err != nil || strings.Contains(update, websiteExistsMessage) {
+		t.Fatalf("update must keep replacing the site: %v", err)
+	}
+	if !errors.Is(agentOperationError("operation failed", "x\n"+websiteExistsMessage+"\n"), ErrWebsiteExists) {
+		t.Fatal("the Agent's output must map to ErrWebsiteExists")
+	}
+}
+
+// CR-01: out-of-range schedule fields are refused before crontab sees them.
+func TestCronScheduleRanges(t *testing.T) {
+	for _, good := range []string{"* * * * *", "*/5 0-23 1,15 1-12/2 0-7", "0 3 * * 7", "59 23 31 12 6"} {
+		if !safeCronSchedule(good) {
+			t.Fatalf("%q refused", good)
+		}
+	}
+	for _, bad := range []string{"61 * * * *", "* 24 * * *", "* * 0 * *", "* * * 13 *", "* * * * 8", "*/0 * * * *", "5-2 * * * *", "1- * * * *"} {
+		if safeCronSchedule(bad) {
+			t.Fatalf("%q accepted", bad)
+		}
+	}
+	err := validate(protocol.OperationRequest{Area: "cron", Action: "create", Name: "job", Schedule: "61 * * * *", Command: "true", Confirm: true})
+	if !errors.Is(err, ErrCronSchedule) || !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("err=%v", err)
 	}
 }

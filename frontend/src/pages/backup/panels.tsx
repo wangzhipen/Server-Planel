@@ -9,6 +9,7 @@ import { BackupForecastCard, readForecast } from "@/pages/backup-forecast";
 import { Progress } from "@/components/ui/progress";
 import { normalizeTaskProgress } from "@/lib/task-progress";
 import { useI18n } from "@/i18n";
+import "@/i18n/pages/inspection-fixes";
 import { restoreStageText } from "@/i18n/pages/restore-stages";
 import { formatBytes, formatNumber, formatTimestamp } from "@/lib/formatters";
 import { ArtifactOffsite, OffsiteHint } from "@/pages/backup-offsite";
@@ -55,7 +56,7 @@ export function Artifacts({ loading, failed, tx, refresh, reload, items, selecte
   return <>
     <Card><CardHeader><CardTitle className="flex items-center gap-2"><FileArchive className="h-4 w-4 text-primary" />{tx("归档清单", "Archives")}</CardTitle><CardDescription>{tx("点「恢复」即可还原；未校验的归档会在恢复或下载前自动校验。", "Click Restore; unverified archives are verified automatically before a restore or download.")}</CardDescription></CardHeader><CardContent><ul className="divide-y rounded-xl border">{items.map((item) => <li key={item.id} className={`flex flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2.5 ${selected?.id === item.id ? "bg-muted/50" : ""}`}>
       <div className="min-w-0 flex-1 basis-60">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1"><span className="truncate font-medium" title={item.name}>{item.name}</span><StatusBadge status={item.state} />{item.state !== "failed" && <StatusBadge status={item.verification} />}</div>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1"><span className="truncate font-medium" title={item.name}>{item.name}</span><StatusBadge status={item.state} />{(item.metadata as Record<string, unknown> | undefined)?.restoreSafetyFor ? <Badge variant="secondary" title={t("inspectionFixes.restoreSafetyHint", { date: formatTimestamp(item.expiresAt) })}>{t("inspectionFixes.restoreSafety")}</Badge> : null}{item.state !== "failed" && <StatusBadge status={item.verification} />}</div>
         <p className="mt-0.5 truncate text-xs text-muted-foreground">{sourceLabel(item.source.kind, tx)}{item.source.hostId ? ` · ${hostName(item.source.hostId)}` : ""}{item.source.path || item.source.database ? ` · ${item.source.path || item.source.database}` : ""} · <span className="num">{formatBytes(item.size)}</span> · {formatTimestamp(item.createdAt)}</p>
       </div>
       <div className="flex flex-wrap items-center justify-end gap-1">

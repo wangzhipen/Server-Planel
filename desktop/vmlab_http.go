@@ -183,6 +183,8 @@ func (g *Gateway) serveLab(writer http.ResponseWriter, request *http.Request) {
 		labDone(writer, lab.setClientAutostart(body.On))
 	case rest == "engine/refresh" && method == http.MethodPost:
 		writeLabJSON(writer, http.StatusOK, map[string]any{"engine": lab.refreshEngine(true)})
+	case len(parts) == 3 && parts[0] == "jobs" && parts[2] == "cancel" && method == http.MethodPost:
+		labDone(writer, lab.cancelJob(parts[1]))
 	case len(parts) == 3 && parts[0] == "images" && parts[2] == "download" && method == http.MethodPost:
 		answerJob(lab.downloadImage(parts[1]))
 	case len(parts) == 3 && parts[0] == "images" && parts[2] == "import" && method == http.MethodPost:

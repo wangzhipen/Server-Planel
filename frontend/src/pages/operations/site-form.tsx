@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
+import "@/i18n/pages/inspection-fixes";
 import { useI18n } from "@/i18n";
 import type { ManagedSite } from "@/pages/operations/website-parsers";
 import { BlueprintChoices, type BlueprintSummary } from "@/pages/operations/blueprint-launch";
@@ -25,8 +26,10 @@ export function draftFor(site?: ManagedSite, base = "/var/www/"): SiteDraft {
   return { domain: site.domain, mode: site.proxy ? "proxy" : site.kind === "php" ? "php" : "static", root: site.root || `${base}${site.domain}`, rootTouched: true, proxy: site.proxy || "http://127.0.0.1:3000", port: String(site.port || 80), backup: false };
 }
 
-export function draftError(draft: SiteDraft, tx: Tx, windows = false) {
+/** taken: domains of existing sites; existsText says one is reused. */
+export function draftError(draft: SiteDraft, tx: Tx, windows = false, taken: string[] = [], existsText = "") {
   if (!domainPattern.test(draft.domain.trim())) return tx("请输入有效域名，例如 example.com", "Enter a valid domain, e.g. example.com");
+  if (taken.some((domain) => domain.toLowerCase() === draft.domain.trim().toLowerCase())) return existsText;
   const port = Number(draft.port);
   if (!Number.isInteger(port) || port < 1 || port > 65535) return tx("端口需在 1-65535 之间", "Port must be 1-65535");
   if (windows && draft.mode === "static" && !/^[A-Za-z]:\/[A-Za-z0-9._\-/]+$/.test(draft.root.trim())) return tx("根目录需为盘符路径，例如 C:/www/example.com，只能包含字母、数字和 . _ - /", "Root must be a drive path such as C:/www/example.com, of letters, digits and . _ - /");
@@ -48,7 +51,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-export function SiteForm({ draft, onChange, site, windowsHost, rootBase, saving, onCancel, onSave, onBlueprint }: {
+export function SiteForm({ draft, onChange, site, windowsHost, rootBase, saving, onCancel, onSave, onBlueprint, taken = [] }: {
   draft: SiteDraft;
   onChange: (draft: SiteDraft) => void;
   /** The site being edited; none for a new site. */
@@ -61,10 +64,13 @@ export function SiteForm({ draft, onChange, site, windowsHost, rootBase, saving,
   onSave: () => Promise<void>;
   /** "From a blueprint" (design B): a new site on Linux can start from a recipe. */
   onBlueprint?: (blueprint: BlueprintSummary) => void;
+  /** Domains of the host's existing sites; a new site may not reuse one. */
+  taken?: string[];
 }) {
   const { tx, t } = useI18n();
   const update = (patch: Partial<SiteDraft>) => onChange({ ...draft, ...patch });
-  const error = draftError(draft, tx, windowsHost);
+  const used = site ? [] : taken;
+  const error = draftError(draft, tx, windowsHost, used, t("inspectionFixes.siteExists"));
   const modes = windowsHost ? (["static", "proxy"] as const) : (["static", "php", "proxy"] as const);
 
   const kind = (
@@ -123,10 +129,10 @@ export function SiteForm({ draft, onChange, site, windowsHost, rootBase, saving,
       finishLabel={tx("创建网站", "Create the site")}
       steps={[
         { id: "kind", title: tx("类型", "Kind"), description: tx("这个网站怎么提供内容", "How the site serves its content"), content: !windowsHost && onBlueprint ? <div className="space-y-3">{kind}<BlueprintChoices onPick={onBlueprint} /></div> : kind },
-        { id: "address", title: tx("地址", "Address"), description: tx("域名、目录或代理目标、端口", "Domain, folder or proxy target, port"), content: address, validate: () => draftError(draft, tx, windowsHost) || undefined },
+        { id: "address", title: tx("地址", "Address"), description: tx("域名、目录或代理目标、端口", "Domain, folder or proxy target, port"), content: address, validate: () => draftError(draft, tx, windowsHost, used, t("inspectionFixes.siteExists")) || undefined },
         {
           // Checked again: going back to change the kind can make the address wrong.
-          id: "review", title: tx("备份与确认", "Backup and review"), validate: () => draftError(draft, tx, windowsHost) || undefined, content: (
+          id: "review", title: tx("备份与确认", "Backup and review"), validate: () => draftError(draft, tx, windowsHost, used, t("inspectionFixes.siteExists")) || undefined, content: (
             <div className="space-y-3">
               <dl className="rounded-lg border px-3">
                 <Row label={tx("域名", "Domain")}>{draft.domain}</Row>

@@ -123,13 +123,13 @@ func (s *Service) AgentVersions(ctx context.Context) ([]AgentVersionRow, AgentRe
 		row := AgentVersionRow{HostID: host.ID, Name: host.Name, Mode: host.Mode}
 		switch {
 		case host.Mode != "agent":
-			row.Reason = "SSH 直连主机没有 Agent"
+			row.Reason = "SSH 直连主机没有 Agent / Direct SSH hosts have no Agent"
 		case s.Agent == nil:
-			row.Reason = "Agent 信息不可用"
+			row.Reason = "Agent 信息不可用 / Agent details are unavailable"
 		default:
 			info, err := s.Agent(ctx, host.ID)
 			if err != nil {
-				row.Reason = "尚未注册 Agent"
+				row.Reason = "尚未注册 Agent / No Agent registered yet"
 				break
 			}
 			row.Version, row.Status, row.ClockSkewSeconds = info.Version, info.Status, int64(info.ClockSkew.Seconds())
@@ -137,13 +137,13 @@ func (s *Service) AgentVersions(ctx context.Context) ([]AgentVersionRow, AgentRe
 			case releaseErr != nil:
 				row.Reason = releaseErr.Error()
 			case info.Version == release.Version:
-				row.Reason = "已是最新"
+				row.Reason = "已是最新 / Up to date"
 			case sameAgentCode(info.Version, release.Version):
-				row.Reason = "与面板版本的 Agent 代码相同，无需升级"
+				row.Reason = "与面板版本的 Agent 代码相同，无需升级 / Same Agent code as the panel; no upgrade needed"
 			case info.Status != "online":
-				row.Reason = "Agent 离线"
+				row.Reason = "Agent 离线 / Agent offline"
 			case strings.Contains(strings.ToLower(host.OS), "windows") && (s.WindowsUpgrade == nil || !sha256Pattern.MatchString(release.WindowsSHA)):
-				row.Reason = "本版本面板未包含 Windows Agent"
+				row.Reason = "本版本面板未包含 Windows Agent / This panel release has no Windows Agent"
 			default:
 				row.Upgradable = true
 			}
@@ -262,8 +262,8 @@ finish() { printf '%s\n' "$2" > "$R.msg"; log "$2"; printf '%s\n' "$1" > "$R.rc"
 BIN=""
 BROKER=/usr/local/sbin/server-panel-docker-broker
 DRILL=/etc/server-panel-agent-upgrade.drill
-command -v systemctl >/dev/null 2>&1 || finish 11 "主机没有 systemd，未做任何改动"
-command -v sha256sum >/dev/null 2>&1 || finish 11 "主机没有 sha256sum，未做任何改动"
+command -v systemctl >/dev/null 2>&1 || finish 11 "主机没有 systemd，未做任何改动 / The host has no systemd; nothing was changed"
+command -v sha256sum >/dev/null 2>&1 || finish 11 "主机没有 sha256sum，未做任何改动 / The host has no sha256sum; nothing was changed"
 # Any Agent binary under /usr/local/libexec counts (the standard
 # server-panel-v8 directory, or a versioned one from a manual install); the
 # one to upgrade is the binary of the unit whose config holds this Agent's ID.
@@ -286,9 +286,9 @@ for u in $(systemctl list-units --type=service --all --no-legend 'server-panel*'
     URL=$(sed -n 's/.*"panelUrl"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$cfg" | head -n 1)
   fi
 done
-[ -n "$ALL_UNITS" ] || finish 12 "没有找到正在运行该 Agent 的服务，未做任何改动"
-[ -n "$OUR_UNIT" ] || finish 13 "没有找到与面板记录一致的 Agent 配置，未做任何改动"
-[ -x "$BIN" ] && [ ! -L "$BIN" ] || finish 10 "Agent 程序（$BIN）不是普通可执行文件，请用主机页面的安装命令重新安装，未做任何改动"
+[ -n "$ALL_UNITS" ] || finish 12 "没有找到正在运行该 Agent 的服务，未做任何改动 / No service runs this Agent; nothing was changed"
+[ -n "$OUR_UNIT" ] || finish 13 "没有找到与面板记录一致的 Agent 配置，未做任何改动 / No Agent configuration matches the panel record; nothing was changed"
+[ -x "$BIN" ] && [ ! -L "$BIN" ] || finish 10 "Agent 程序（$BIN）不是普通可执行文件，请用主机页面的安装命令重新安装，未做任何改动 / The Agent program ($BIN) is not a plain executable; reinstall it with the install command on the host page. Nothing was changed"
 # Only the services running this same binary are restarted; an Agent of
 # another panel on the host keeps its own binary and keeps running.
 for u in $ALL_UNITS; do
@@ -298,11 +298,11 @@ for u in $ALL_UNITS; do
   cfg=$(printf '%s' "$exec_line" | sed -n 's/.*--config \([^ ;]*\).*/\1/p')
   [ -n "$cfg" ] && [ -f "$cfg" ] && CONFIGS="$CONFIGS $cfg"
 done
-case "$URL" in http://*|https://*) ;; *) finish 13 "Agent 配置里的面板地址无效，未做任何改动";; esac
+case "$URL" in http://*|https://*) ;; *) finish 13 "Agent 配置里的面板地址无效，未做任何改动 / The panel address in the Agent configuration is not valid; nothing was changed";; esac
 URL=${URL%/}
 log "运行该 Agent 的服务：$UNITS（连接本面板：$OUR_UNIT）"
 avail=$(df -Pk "$D" | awk 'NR==2 {print $4}')
-[ "${avail:-0}" -gt 204800 ] || finish 14 "磁盘空间不足（需要至少 200 MB），未做任何改动"
+[ "${avail:-0}" -gt 204800 ] || finish 14 "磁盘空间不足（需要至少 200 MB），未做任何改动 / Not enough disk space (200 MB needed); nothing was changed"
 # Downloads are checked against the panel's SHA-256 below, so the panel's own
 # (possibly self-signed) HTTPS certificate is accepted here.
 fetch() {
@@ -310,13 +310,13 @@ fetch() {
   else wget -q --no-check-certificate -T 600 -O "$2" "$URL/agent/linux/$1"; fi
 }
 log "从 $URL 下载 $TARGET"
-fetch server-panel-agent "$R.bin" || finish 20 "无法从面板（$URL）下载新版本，未做任何改动"
-[ "$(sha256sum "$R.bin" | cut -d ' ' -f 1)" = "$SHA" ] || finish 21 "下载文件的 SHA-256 与面板不一致，未做任何改动"
+fetch server-panel-agent "$R.bin" || finish 20 "无法从面板（$URL）下载新版本，未做任何改动 / Could not download the new version from the panel ($URL); nothing was changed"
+[ "$(sha256sum "$R.bin" | cut -d ' ' -f 1)" = "$SHA" ] || finish 21 "下载文件的 SHA-256 与面板不一致，未做任何改动 / The download does not match the panel SHA-256; nothing was changed"
 chmod 0755 "$R.bin"
 got=$("$R.bin" version 2>/dev/null | head -n 1)
-[ "$got" = "$TARGET" ] || finish 22 "新版本自检失败（报告版本：${got:-无}），未做任何改动"
+[ "$got" = "$TARGET" ] || finish 22 "新版本自检失败（报告版本：${got:-无}），未做任何改动 / The new version failed its self-check (reported: ${got:-none}); nothing was changed"
 for cfg in $CONFIGS; do
-  "$R.bin" check-config --config "$cfg" >/dev/null 2>&1 || finish 23 "新版本无法读取配置 $cfg，未做任何改动"
+  "$R.bin" check-config --config "$cfg" >/dev/null 2>&1 || finish 23 "新版本无法读取配置 $cfg，未做任何改动 / The new version cannot read the configuration $cfg; nothing was changed"
 done
 DO_BROKER=""
 if [ -n "$BSHA" ] && [ -n "$BROKER_UNITS" ] && [ -x "$BROKER" ]; then
@@ -326,9 +326,9 @@ if [ -n "$BSHA" ] && [ -n "$BROKER_UNITS" ] && [ -x "$BROKER" ]; then
     log "Docker broker 下载或校验失败，本次只升级 Agent"
   fi
 fi
-cp -p "$BIN" "$R.prev" || finish 30 "无法备份旧版本，未做任何改动"
-[ -z "$DO_BROKER" ] || cp -p "$BROKER" "$R.prev-broker" || finish 30 "无法备份旧 Docker broker，未做任何改动"
-install -o root -g root -m 0755 "$R.bin" "$BIN.new" && mv -f "$BIN.new" "$BIN" || finish 31 "替换 Agent 失败，未重启服务"
+cp -p "$BIN" "$R.prev" || finish 30 "无法备份旧版本，未做任何改动 / Could not back up the old version; nothing was changed"
+[ -z "$DO_BROKER" ] || cp -p "$BROKER" "$R.prev-broker" || finish 30 "无法备份旧 Docker broker，未做任何改动 / Could not back up the old Docker broker; nothing was changed"
+install -o root -g root -m 0755 "$R.bin" "$BIN.new" && mv -f "$BIN.new" "$BIN" || finish 31 "替换 Agent 失败，未重启服务 / Replacing the Agent failed; services were not restarted"
 if [ -n "$DO_BROKER" ]; then
   install -o root -g root -m 0755 "$R.broker" "$BROKER.new" && mv -f "$BROKER.new" "$BROKER" || DO_BROKER=""
 fi
@@ -369,7 +369,7 @@ for u in $UNITS; do
 done
 since=$(date '+%Y-%m-%d %H:%M:%S')
 log "重启服务"
-systemctl restart $BROKER_UNITS_DONE $UNITS || { restore; finish 40 "服务重启失败，已恢复旧版本"; }
+systemctl restart $BROKER_UNITS_DONE $UNITS || { restore; finish 40 "服务重启失败，已恢复旧版本 / Restarting the services failed; the old version was restored"; }
 ok=""; i=0
 while [ $i -lt 75 ]; do
   sleep 2; i=$((i + 1))
@@ -385,7 +385,7 @@ done
 if [ -z "$ok" ]; then
   log "新版本在 150 秒内没有连上面板，恢复旧版本"
   restore
-  finish 41 "新版本启动后没有连上面板，已自动恢复旧版本"
+  finish 41 "新版本启动后没有连上面板，已自动恢复旧版本 / The new version did not reach the panel after starting; the old version was restored"
 fi
 # Rollback drill: root can touch this file to rehearse the rollback once.
 # The new version is installed, started and seen connected, then the
@@ -394,10 +394,10 @@ if [ -f "$DRILL" ]; then
   rm -f "$DRILL"
   log "回滚演练：新版本已连上面板，现在恢复旧版本"
   restore
-  finish 42 "回滚演练完成：新版本启动并连上面板后，已恢复旧版本"
+  finish 42 "回滚演练完成：新版本启动并连上面板后，已恢复旧版本 / Rollback drill done: the new version started and reached the panel, then the old version was restored"
 fi
 rm -f "$R.bin" "$R.broker"
-finish 0 "已升级到 $TARGET（重启：$(echo $BROKER_UNITS_DONE $UNITS)）"
+finish 0 "已升级到 $TARGET（重启：$(echo $BROKER_UNITS_DONE $UNITS)） / Upgraded to $TARGET (restarted: $(echo $BROKER_UNITS_DONE $UNITS))"
 `
 
 func agentUpgradePollScript(job string) (string, error) {
@@ -465,12 +465,12 @@ func (s *Service) pollAgentUpgrade(ctx context.Context, job Job, now time.Time) 
 	if s.windowsHost(ctx, job.HostID) {
 		if s.Agent != nil {
 			if info, err := s.Agent(ctx, job.HostID); err == nil && info.Version == job.Scope {
-				_ = s.Store.FinishJob(ctx, job.ID, "done", nil, "已升级到 "+job.Scope, now)
+				_ = s.Store.FinishJob(ctx, job.ID, "done", nil, "已升级到 "+job.Scope+" / Upgraded to "+job.Scope, now)
 				return
 			}
 		}
 		if now.Sub(job.StartedAt) > agentHeartbeatTimeout {
-			_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, "10 分钟内没有收到新版本 Agent 的心跳；主机上的记录见 %ProgramData%\\ServerPanel\\Agent\\agent-upgrade.log", now)
+			_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, "10 分钟内没有收到新版本 Agent 的心跳；主机上的记录见 %ProgramData%\\ServerPanel\\Agent\\agent-upgrade.log / No heartbeat from the new Agent within 10 minutes; the host's log is %ProgramData%\\ServerPanel\\Agent\\agent-upgrade.log", now)
 		}
 		return
 	}
@@ -482,22 +482,22 @@ func (s *Service) pollAgentUpgrade(ctx context.Context, job Job, now time.Time) 
 	output, _, err := s.run(ctx, job.HostID, script, 30*time.Second)
 	if err != nil {
 		if now.Sub(job.StartedAt) > agentUpgradeMax {
-			_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, "升级超时：20 分钟内无法连接主机读取结果，请检查 Agent 状态", now)
+			_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, "升级超时：20 分钟内无法连接主机读取结果，请检查 Agent 状态 / Upgrade timed out: the host could not be reached for 20 minutes; check the Agent", now)
 		}
 		return
 	}
 	poll := parseAgentUpgradePoll(output)
 	switch {
 	case poll.State == "unknown":
-		_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, "升级任务在主机上丢失（主机重启或文件被清理）", now)
+		_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, "升级任务在主机上丢失（主机重启或文件被清理） / The upgrade was lost on the host (it restarted or the files were removed)", now)
 	case poll.State == "running":
 		if now.Sub(job.StartedAt) > agentUpgradeMax {
-			_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, "升级超时（20 分钟）："+clip(poll.Log, 300), now)
+			_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, "升级超时（20 分钟） / Upgrade timed out: "+strings.Join(strings.Fields(clip(poll.Log, 300)), " "), now)
 		}
 	case poll.Code != 0:
 		message := poll.Message
 		if message == "" {
-			message = fmt.Sprintf("升级失败（退出码 %d）", poll.Code)
+			message = fmt.Sprintf("升级失败（退出码 %d） / Upgrade failed (exit code %d)", poll.Code, poll.Code)
 		}
 		_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, message, now)
 	default:
@@ -510,7 +510,7 @@ func (s *Service) pollAgentUpgrade(ctx context.Context, job Job, now time.Time) 
 			}
 		}
 		if now.Sub(job.StartedAt) > agentHeartbeatTimeout {
-			_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, "主机端已升级（"+poll.Message+"），但面板 10 分钟内没有收到新版本的心跳", now)
+			_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, "主机端已升级，但面板 10 分钟内没有收到新版本的心跳 / The host upgraded, but no heartbeat from the new version reached the panel within 10 minutes", now)
 		}
 	}
 }

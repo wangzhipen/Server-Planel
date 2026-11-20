@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { clip } from "@/lib/ask-ai";
-import { useI18n } from "@/i18n";
+import { useI18n, listSep } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { PlainButton } from "@/components/ui/plain-button";
 
@@ -27,7 +27,7 @@ export function CapacityReport({ refresh, onNavigate }: { refresh: number; onNav
   const spare = items.filter((item) => item.verdict === "spare").length;
   const reasonText = (reason: string) => ({ disk: tx("磁盘", "disk"), memory: tx("内存", "memory"), cpu: "CPU", idle: tx("长期空闲", "mostly idle") } as Record<string, string>)[reason] || reason;
   const verdictBadge = (item: Capacity) => item.verdict === "grow"
-    ? <Badge variant="warning">{tx("建议扩容：{r}", "Needs more: {r}", { r: item.reasons.map(reasonText).join("、") })}</Badge>
+    ? <Badge variant="warning">{tx("建议扩容：{r}", "Needs more: {r}", { r: item.reasons.map(reasonText).join(listSep()) })}</Badge>
     : item.verdict === "spare" ? <Badge variant="secondary">{tx("资源富余", "Plenty to spare")}</Badge>
     : <Badge variant="success">{tx("合适", "About right")}</Badge>;
   const diskText = (item: Capacity) => item.diskFullDays ? tx("约 {d} 天写满", "full in ~{d} days", { d: Math.round(item.diskFullDays) }) : item.diskPerMonth > 0 ? tx("每月 +{p}", "+{p} a month", { p: item.diskPerMonth.toFixed(1) }) : tx("未增长", "not growing");

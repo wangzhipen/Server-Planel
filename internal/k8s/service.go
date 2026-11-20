@@ -444,7 +444,7 @@ func (s *Service) Remove(ctx context.Context, user hosts.User, id string, cleanu
 		roles, _ = LookupResource("clusterroles")
 		_ = client.Do(ctx, Request{Method: "DELETE", Path: roles.Path("", impersonator), As: as}, nil)
 		if len(failed) > 0 {
-			return fmt.Errorf("清理集群里的面板对象失败：%s", strings.Join(failed, ", "))
+			return fmt.Errorf("清理集群里的面板对象失败：%s。可以取消勾选「同时清理」，只从面板移除", strings.Join(failed, ", "))
 		}
 		message = "cleaned up and forgotten"
 	}

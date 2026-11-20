@@ -11,7 +11,7 @@ import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, Dia
 import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/errors";
 import { invalidateAsyncCache, useV8Query } from "@/hooks/use-v8-query";
-import { localize, useI18n } from "@/i18n";
+import { localize, useI18n, listSep } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { ChangeReview, type ApplyResult, type Plan } from "./k8s-change";
 import { useSession } from "./k8s-data";
@@ -82,7 +82,7 @@ export function K8sProjects({ cluster }: { cluster: K8sCluster }) {
             ) : <p className="text-xs text-muted-foreground">{localize("没有资源上限", "No quota")}</p>}
             <p className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
               <Users className="h-3.5 w-3.5" />
-              {project.members.length ? project.members.map((member) => `${member.username}（${member.role === "operator" ? localize("运维", "operator") : localize("查看", "viewer")}${member.secrets ? localize("·可看密钥", " · secrets") : ""}）`).join("、") : localize("没有单独授权的成员（管理员可以管理所有项目）", "No members (administrators manage every project)")}
+              {project.members.length ? project.members.map((member) => `${member.username}（${member.role === "operator" ? localize("运维", "operator") : localize("查看", "viewer")}${member.secrets ? localize("·可看密钥", " · secrets") : ""}）`).join(listSep()) : localize("没有单独授权的成员（管理员可以管理所有项目）", "No members (administrators manage every project)")}
             </p>
           </CardContent></Card>
         ))}

@@ -15,7 +15,7 @@ import { TaskCenter, type LabTask } from "@/components/vmlab/task-center";
 import { DetailHeader, DetailTabs, Facts, LabWorkspace, Section, useStoredTab, type LabAction, type WorkspaceRow } from "@/components/vmlab/workspace";
 import { errorMessage } from "@/errors";
 import { useV8Query } from "@/hooks/use-v8-query";
-import { useI18n } from "@/i18n";
+import { useI18n, listSep } from "@/i18n";
 import { v8WebSocketURL } from "@/lib/network";
 import { createRequestId } from "@/lib/request-id";
 import { cn } from "@/lib/utils";
@@ -262,7 +262,7 @@ export function ServerVMLab({ onNavigate }: { onNavigate: (path: string) => void
                 { key: "stop", label: tx("关机", "Shut down"), icon: <Square className="h-3.5 w-3.5" />, disabled: busy || !chosen.some((item) => running(item.state)), run: () => void each(chosen.filter((item) => running(item.state)), (item) => power(item, "stop")) },
                 { key: "group", label: tx("分组", "Group"), icon: <FolderInput className="h-3.5 w-3.5" />, disabled: busy, run: () => setGrouping(ids) },
                 { key: "purge", label: tx("删除", "Delete"), icon: <Trash2 className="h-3.5 w-3.5" />, tone: "danger", disabled: busy, run: async () => {
-                  if (!await confirm(tx("彻底删除选中的 {n} 台虚拟机和它们的硬盘？无法恢复：{names}", "Delete the {n} selected machines and their disks? This cannot be undone: {names}", { n: chosen.length, names: chosen.map((item) => item.name).join("、") }), { destructive: true, confirmLabel: tx("删除 {n} 台", "Delete {n}", { n: chosen.length }), requireText: String(chosen.length) })) return;
+                  if (!await confirm(tx("彻底删除选中的 {n} 台虚拟机和它们的硬盘？无法恢复：{names}", "Delete the {n} selected machines and their disks? This cannot be undone: {names}", { n: chosen.length, names: chosen.map((item) => item.name).join(listSep()) }), { destructive: true, confirmLabel: tx("删除 {n} 台", "Delete {n}", { n: chosen.length }), requireText: String(chosen.length) })) return;
                   void each(chosen.filter((item) => item.state !== "deleting"), (item) => remove(item, "purge", true));
                 } },
               ];

@@ -49,6 +49,9 @@ func (s *Service) reasoningCapabilityResolved(ctx context.Context, provider, mod
 	return report, true
 }
 func (s *Service) ReasoningCapability(ctx context.Context, provider, model string) (ReasoningCapability, error) {
+	if s == nil {
+		return ReasoningCapability{}, ErrProviderUnavailable
+	}
 	base, key, defaultModel, _, err := s.resolveProvider(ctx, provider)
 	if err != nil {
 		return ReasoningCapability{}, err

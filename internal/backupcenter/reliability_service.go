@@ -839,7 +839,7 @@ func (s *Service) runRestoreTask(ctx context.Context, actor hosts.User, job Rest
 			}
 			return fmt.Errorf("pre-restore safety backup plan: %w", planErr)
 		}
-		safety, _, err = s.createBackupSync(ctx, actor, CreateRequest{Source: safetySource, PlanID: safetyPlan.ID, StorageID: item.StorageID, Confirm: true, IdempotencyKey: "restore-safety:" + job.ID, ParentTaskID: job.TaskID})
+		safety, _, err = s.createBackupSync(ctx, actor, CreateRequest{Source: safetySource, PlanID: safetyPlan.ID, StorageID: item.StorageID, Confirm: true, IdempotencyKey: "restore-safety:" + job.ID, ExpiresAt: restoreSafetyExpiry(s.now()), Metadata: map[string]string{metaRestoreSafety: job.ID}, ParentTaskID: job.TaskID})
 		if err != nil {
 			return fmt.Errorf("pre-restore safety backup: %w", err)
 		}

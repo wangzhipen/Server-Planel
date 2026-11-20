@@ -4,6 +4,7 @@ import { OSIcon } from "@/components/os-icon";
 import { Button } from "@/components/ui/button";
 import { localize, useI18n } from "@/i18n";
 import { statusLabel } from "@/i18n/status";
+import "@/i18n/pages/inspection-fixes";
 import { formatBytes, formatRate, formatTimestamp, uiLocale } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 import { PlainButton } from "@/components/ui/plain-button";
@@ -289,7 +290,7 @@ export function HostStatusCard({ host, lines, linesBusy = false, canEdit = false
   const trafficTitle = traffic
     ? [localize("本期自 {date} 起", "This period since {date}", { date: new Date(`${traffic.periodStart}T00:00:00`).toLocaleDateString(uiLocale()) }), localize("每月 {n} 日重置", "Resets on day {n}", { n: plan?.trafficResetDay || 1 }), trafficModeText].join(" · ")
     : localize("开机以来累计", "Total since boot");
-  const trafficDetail = counted === undefined ? "—" : traffic ? `${formatBytes(traffic.usedBytes)} / ${limit ? formatBytes(limit) : "∞"}` : localize("开机以来累计", "Total since boot");
+  const trafficDetail = counted === undefined ? "—" : traffic ? (limit ? `${formatBytes(traffic.usedBytes)} / ${formatBytes(limit)}` : t("inspectionFixes.trafficNoLimit")) : localize("开机以来累计", "Total since boot");
   const expiry = expiryState(plan);
   const price = priceText(plan);
   const expiryClass = expiry?.tone === "bad" ? "text-destructive" : expiry?.tone === "warn" ? "text-warning" : "";

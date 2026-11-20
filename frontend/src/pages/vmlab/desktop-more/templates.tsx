@@ -6,7 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useConfirm } from "@/components/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
-import { useI18n } from "@/i18n";
+import { useI18n, listSep } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { gb, lab, labErrorText, type LabMachine, type LabTemplate } from "@/pages/vmlab-desktop-shared";
 import { Input } from "@/components/ui/input";
@@ -43,7 +43,7 @@ export function TemplatesCard({ templates, onChanged, onCreateFrom }: { template
                   </div>
                   <Button variant="ghost" size="icon" className="h-7 w-7" title={tx("改名或备注", "Rename or note")} aria-label={tx("改名或备注", "Rename or note")} onClick={() => setEditing(template)}><Pencil className="h-3.5 w-3.5" /></Button>
                   <Button variant="ghost" size="icon" className="h-7 w-7" disabled={working === template.id || template.users.length > 0}
-                    title={template.users.length ? tx("这些虚拟机是用它建的：{names}。先删除它们并清空回收站。", "Machines made from it: {names}. Delete them and empty the recycle bin first.", { names: template.users.join("、") }) : tx("删除模板", "Delete template")}
+                    title={template.users.length ? tx("这些虚拟机是用它建的：{names}。先删除它们并清空回收站。", "Machines made from it: {names}. Delete them and empty the recycle bin first.", { names: template.users.join(listSep()) }) : tx("删除模板", "Delete template")}
                     aria-label={tx("删除模板", "Delete template")} onClick={() => void remove(template)}><Trash2 className="h-3.5 w-3.5" /></Button>
                 </div>
                 {template.note && <p className="line-clamp-3 whitespace-pre-wrap text-xs">{template.note}</p>}

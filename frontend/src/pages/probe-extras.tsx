@@ -2,7 +2,7 @@ import { StatusDomainField, cleanStatusDomain } from "@/pages/probe-status-domai
 import { useEffect, useState } from "react";
 import { CheckCircle2, Copy, ExternalLink, Globe2, Import, Link2, ListPlus, Plus, RefreshCw, Trash2, XCircle } from "lucide-react";
 import { v8Api } from "@/api/v8";
-import { useI18n } from "@/i18n";
+import { useI18n, listSep } from "@/i18n";
 import { errorMessage, responseError } from "@/errors";
 import { formatTimestamp } from "@/lib/formatters";
 import { useToast } from "@/components/ui/toast";
@@ -307,7 +307,7 @@ export function StatusPages({ checks }: { checks: Array<{ id: string; name: stri
                   <div key={page.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
                     <div className="min-w-[14rem] flex-1">
                       <p className="flex flex-wrap items-center gap-2 text-sm font-medium">{page.enabled ? <Badge variant="success">{tx("公开中", "Public")}</Badge> : <Badge variant="secondary">{tx("已停用", "Off")}</Badge>}{page.title}{(page.notices || []).some((notice) => !notice.resolved) && <Badge variant="warning">{tx("{n} 条公告进行中", "{n} open notices", { n: (page.notices || []).filter((notice) => !notice.resolved).length })}</Badge>}</p>
-                      <p className="mt-0.5 truncate text-xs text-muted-foreground">{page.checks.map((id) => names[id] || tx("（已删除的拨测）", "(deleted probe)")).join("、")}{page.showTargets ? tx(" · 显示目标地址", " · targets shown") : ""}</p>
+                      <p className="mt-0.5 truncate text-xs text-muted-foreground">{page.checks.map((id) => names[id] || tx("（已删除的拨测）", "(deleted probe)")).join(listSep())}{page.showTargets ? tx(" · 显示目标地址", " · targets shown") : ""}</p>
                       <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">{pageURL(page.token)}</p>
                       {page.domain && <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">https://{page.domain}/</p>}
                     </div>

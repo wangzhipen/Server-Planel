@@ -1,4 +1,4 @@
-import { localize } from "@/i18n";
+import { localize, listSep } from "@/i18n";
 
 export type Reason = { level: "block" | "dep" | "warn" | "info"; code: string; zh: string; en: string };
 export type Need = { app: string; line: string; name: string; zh: string; en: string };
@@ -93,7 +93,7 @@ export function requirementRows(app: MarketApp, line: MarketLine | undefined, fa
   const rows: ReqRow[] = [];
   if (req.families?.length) {
     const names: Record<string, string> = { rhel: "RHEL / CentOS / Rocky / OpenCloudOS", debian: "Debian / Ubuntu", ubuntu: "Ubuntu", alpine: "Alpine" };
-    rows.push({ key: "os", label: localize("操作系统", "OS"), need: req.families.map((item) => names[item] || item).join("、"), have: f.osPretty || f.osId || "?", ok: facts ? req.families.includes(f.family || "") || req.families.includes(f.osId || "") : undefined });
+    rows.push({ key: "os", label: localize("操作系统", "OS"), need: req.families.map((item) => names[item] || item).join(listSep()), have: f.osPretty || f.osId || "?", ok: facts ? req.families.includes(f.family || "") || req.families.includes(f.osId || "") : undefined });
   }
   if (req.arch?.length) rows.push({ key: "arch", label: localize("CPU 架构", "CPU architecture"), need: req.arch.join(" / "), have: f.arch || "?", ok: facts && f.arch ? req.arch.includes(f.arch) : undefined });
   if (req.minCpus) rows.push({ key: "cpu", label: localize("CPU 核数", "CPUs"), need: `≥ ${req.minCpus}`, have: f.cpus ? String(f.cpus) : "?", ok: f.cpus ? f.cpus >= req.minCpus : undefined });

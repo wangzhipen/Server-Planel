@@ -110,6 +110,9 @@ func (s *Service) StartPolicyScheduler(ctx context.Context, notify func(ctx cont
 }
 
 func (s *Service) runDuePolicies(ctx context.Context, holds map[string]time.Time, notify func(ctx context.Context, policy Policy, message string, resolved bool)) {
+	if err := s.PruneRestoreSafety(ctx, schedulerActor, s.now()); err != nil && ctx.Err() == nil {
+		log.Printf("expired restore safety backups could not be removed: %v", err)
+	}
 	policies, err := s.Repository.ListPolicies(ctx)
 	if err != nil {
 		log.Printf("backup policies could not be read: %v", err)

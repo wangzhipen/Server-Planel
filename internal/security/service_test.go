@@ -22,7 +22,7 @@ func newTestService(t *testing.T) (*Service, *[]string) {
 		t.Fatal(err)
 	}
 	sent := []string{}
-	service := NewService(store, func(level, title, text string) { sent = append(sent, level+":"+title) })
+	service := NewService(store, func(level, key, hostID, title, text string) { sent = append(sent, level+":"+title) })
 	now := time.Date(2026, 10, 14, 12, 0, 0, 0, time.UTC)
 	service.Now = func() time.Time { return now }
 	return service, &sent
@@ -185,5 +185,32 @@ func TestEveryFixRaisesTheScore(t *testing.T) {
 	}
 	if overallScore([]float64{50, 100}) <= overallScore([]float64{50, 90}) {
 		t.Fatal("a fix on a host that is not the weakest must still raise the overall score")
+	}
+}
+
+func TestAlertStillFiringOnlyKeepsRecentOpenEvents(t *testing.T) {
+	ctx := context.Background()
+	service, _ := newTestService(t)
+	event, _, err := service.Record(ctx, Event{Rule: "r", Title: "t", Severity: High, HostID: "h"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	firing, err := service.AlertStillFiring(ctx)
+	if err != nil || !firing(EventAlertKey(event.ID)) || firing("weekly-report") {
+		t.Fatalf("a fresh open event must keep its alert, err=%v", err)
+	}
+	later := service.now().Add(alertQuiet + time.Hour)
+	service.Now = func() time.Time { return later }
+	firing, _ = service.AlertStillFiring(ctx)
+	if firing(EventAlertKey(event.ID)) {
+		t.Fatal("an event quiet for a day must let its alert close")
+	}
+	service.Now = func() time.Time { return later.Add(-alertQuiet - time.Hour) }
+	if _, err := service.SetStatus(ctx, event.ID, Resolved, "admin", "", 0); err != nil {
+		t.Fatal(err)
+	}
+	firing, _ = service.AlertStillFiring(ctx)
+	if firing(EventAlertKey(event.ID)) {
+		t.Fatal("a resolved event must let its alert close")
 	}
 }

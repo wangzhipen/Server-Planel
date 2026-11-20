@@ -3,6 +3,7 @@ package agentclient
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"runtime"
 	"strings"
@@ -85,4 +86,43 @@ func TestTerminalOutputPreservesSplitUTF8AndFinalBytes(t *testing.T) {
 	if output.String() != "末尾中文输出" {
 		t.Fatalf("terminal output=%q", output.String())
 	}
+}
+
+// A PTY hands out a few bytes per read; output must still leave in a few
+// large frames, not one frame per read (inspection T-01).
+func TestTerminalOutputIsCoalesced(t *testing.T) {
+	var value []byte
+	for i := 0; i < 20000; i++ {
+		value = append(value, []byte(fmt.Sprintf("%d\n", i))...)
+	}
+	frames, total := 0, 0
+	(&Operations{}).copyOutput("flood", &chunkReader{value: value, size: 7}, func(frame protocol.TunnelFrame) error {
+		var text string
+		if err := json.Unmarshal(frame.Payload, &text); err != nil {
+			t.Fatal(err)
+		}
+		frames++
+		total += len(text)
+		return nil
+	})
+	if total != len(value) {
+		t.Fatalf("sent %d of %d bytes", total, len(value))
+	}
+	if frames > len(value)/1024 {
+		t.Fatalf("%d frames for %d bytes: output is not coalesced", frames, len(value))
+	}
+}
+
+type chunkReader struct {
+	value []byte
+	size  int
+}
+
+func (r *chunkReader) Read(output []byte) (int, error) {
+	if len(r.value) == 0 {
+		return 0, io.EOF
+	}
+	n := copy(output[:min(r.size, len(output))], r.value)
+	r.value = r.value[n:]
+	return n, nil
 }

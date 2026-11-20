@@ -4,7 +4,7 @@ import { AlertTriangle, Layers, Check, Copy, Loader2, RefreshCw, Server } from "
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
-import { useI18n } from "@/i18n";
+import { useI18n, listSep } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { gb, lab, labErrorText, type LabState, type LabTemplate } from "@/pages/vmlab-desktop-shared";
 import { scriptExample } from "@/pages/vmlab-desktop-more";
@@ -74,12 +74,14 @@ export function CreateWizard({ state, template: initialTemplate, onClose, onCrea
     setSubmitting(true);
     setError("");
     try {
-      const agentCommand = choice.agent ? await agentInstallCommand() : "";
       for (const machineName of machineNames) {
+        // An enrollment token is single-use: each machine gets its own, or
+        // every machine after the first is refused (inspection V-03).
+        const agentCommand = choice.agent ? await agentInstallCommand() : "";
         await lab("vms", { method: "POST", body: JSON.stringify({ name: machineName, imageId: choice.imageId, template: templateId || undefined, script: script.trim() || undefined, cpus: choice.cpus, memoryMb: choice.memoryMb, diskGb: choice.diskGb, username: choice.username.trim(), password, agentCommand, start: choice.start, labNetwork: choice.labNetwork, autostart: choice.autostart, group: choice.group.trim() }) });
       }
       try { window.localStorage.setItem(wizardKey, JSON.stringify(choice)); } catch { /* not kept */ }
-      toast(tx("已开始创建", "Creating"), tx("{name}：{what}", "{name}: {what}", { name: machineNames.join("、"), what: template ? tx("从模板「{t}」创建", "from template {t}", { t: template.name }) : image?.cached ? tx("正在准备硬盘", "preparing the disk") : tx("先下载镜像", "downloading the image first") }));
+      toast(tx("已开始创建", "Creating"), tx("{name}：{what}", "{name}: {what}", { name: machineNames.join(listSep()), what: template ? tx("从模板「{t}」创建", "from template {t}", { t: template.name }) : image?.cached ? tx("正在准备硬盘", "preparing the disk") : tx("先下载镜像", "downloading the image first") }));
       onCreated(machineNames[0]);
     } catch (failure) {
       setError(labErrorText(failure instanceof Error ? failure.message : String(failure), tx));
@@ -210,7 +212,7 @@ export function CreateWizard({ state, template: initialTemplate, onClose, onCrea
                   <Select className={`w-auto ${cn(field, "w-20 shrink-0")}`} value={count} onChange={(event) => setCount(Number(event.target.value))} aria-label={tx("数量", "How many")} title={tx("数量", "How many")}>
                     {[1, 2, 3, 4, 5].map((value) => <option key={value} value={value}>× {value}</option>)}
                   </Select></span>
-                <span className={cn("block text-xs", clash || !nameOk ? "text-destructive" : "text-muted-foreground")}>{clash ? tx("已有名为 {name} 的虚拟机", "A machine named {name} exists", { name: clash }) : !nameOk ? tx("小写字母开头，2–29 位小写字母、数字或 -", "Starts with a letter; 2–29 lowercase letters, digits or -") : machineNames.join("、")}</span></label>
+                <span className={cn("block text-xs", clash || !nameOk ? "text-destructive" : "text-muted-foreground")}>{clash ? tx("已有名为 {name} 的虚拟机", "A machine named {name} exists", { name: clash }) : !nameOk ? tx("小写字母开头，2–29 位小写字母、数字或 -", "Starts with a letter; 2–29 lowercase letters, digits or -") : machineNames.join(listSep())}</span></label>
               <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("分组（可选）", "Group (optional)")}</span>
                 <Input className={`w-auto ${field}`} maxLength={40} value={choice.group} onChange={(event) => set({ group: event.target.value })} placeholder={tx("如：k8s、网站", "e.g. k8s, web")} /></label>
             </div>

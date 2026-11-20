@@ -160,6 +160,10 @@ func (h *AlertCenterHandler) LogClusters(c *gin.Context) {
 	if hours <= 0 || hours > 168 {
 		hours = 24
 	}
+	if hostID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": "HOST_ID_REQUIRED", "message": "hostId is required"})
+		return
+	}
 	if h.Exec == nil || h.Hosts == nil || hostID == "" {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "log analysis is unavailable"})
 		return

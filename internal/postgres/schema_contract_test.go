@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
@@ -273,4 +274,62 @@ func mustRead(t *testing.T, path string) []byte {
 		t.Fatal(err)
 	}
 	return body
+}
+
+// A store that creates its own table at runtime with an INTEGER column named
+// like a boolean (enabled, encrypted, …) must be listed in integerColumns, or
+// the compatibility layer turns its 0/1 into true/false and every write fails.
+func TestRuntimeIntegerColumnsAreNotConverted(t *testing.T) {
+	schema, err := os.ReadFile("../../internal/migration/postgres_schema.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	inSchema := regexp.MustCompile(`(?i)CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([a-z_][a-z0-9_]*)`)
+	defined := map[string]bool{}
+	for _, match := range inSchema.FindAllStringSubmatch(string(schema), -1) {
+		defined[strings.ToLower(match[1])] = true
+	}
+	// One statement: the body stops at the closing parenthesis before ";" or
+	// the end of the Go string, and never runs into the next statement.
+	create := regexp.MustCompile(`(?is)CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+([a-z_][a-z0-9_]*)\s*\(([^;` + "`" + `]*?)\)\s*(?:;|` + "`" + `)`)
+	column := regexp.MustCompile(`(?i)(?:^|,)\s*([a-z_][a-z0-9_]*)\s+INTEGER\b`)
+	checked := 0
+	for _, root := range []string{"../../internal", "../../cmd"} {
+		err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+			if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return err
+			}
+			body, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			for _, match := range create.FindAllStringSubmatch(string(body), -1) {
+				table := strings.ToLower(match[1])
+				if defined[table] {
+					continue
+				}
+				for _, col := range column.FindAllStringSubmatch(match[2], -1) {
+					name := strings.ToLower(col[1])
+					if !isBooleanColumn(name) {
+						continue
+					}
+					checked++
+					listed := false
+					for _, known := range integerColumns[table] {
+						listed = listed || known == name
+					}
+					if !listed {
+						t.Errorf("%s: runtime table %s has INTEGER column %q that the compatibility layer would convert to bool; add it to integerColumns", path, table, name)
+					}
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if checked == 0 {
+		t.Fatal("found no runtime INTEGER columns with boolean names; the scan no longer matches the stores")
+	}
 }

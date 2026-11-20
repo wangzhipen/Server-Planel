@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/confirm-dialog";
-import { useI18n } from "@/i18n";
+import { useI18n, listSep } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { formatTimestamp } from "@/lib/formatters";
 import { copyText } from "@/lib/clipboard";
@@ -383,7 +383,7 @@ export function MCPAccessTokens({ onShowCalls }: { onShowCalls?: (token: { id: s
           <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => void copy(endpoint, "endpoint")} aria-label={tx("复制", "Copy")}>{copied === "endpoint" ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}</Button>
         </div>
         {expiring.length > 0 && (
-          <p className="rounded-lg border border-warning/40 bg-warning/5 px-3 py-2 text-xs">{tx("有 {n} 个令牌已过期或 7 天内到期：{names}。到期后客户端会被拒绝，请提前创建新令牌并更新客户端配置。", "{n} tokens have expired or expire within 7 days: {names}. Create replacements and update the clients before then.", { n: expiring.length, names: expiring.map((token) => token.name).join("、") })}</p>
+          <p className="rounded-lg border border-warning/40 bg-warning/5 px-3 py-2 text-xs">{tx("有 {n} 个令牌已过期或 7 天内到期：{names}。到期后客户端会被拒绝，请提前创建新令牌并更新客户端配置。", "{n} tokens have expired or expire within 7 days: {names}. Create replacements and update the clients before then.", { n: expiring.length, names: expiring.map((token) => token.name).join(listSep()) })}</p>
         )}
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2">

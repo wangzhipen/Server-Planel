@@ -24,6 +24,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	"github.com/dapenginfo/server-panel-v4/internal/notification"
 	"github.com/dapenginfo/server-panel-v4/internal/remedy"
+	"github.com/dapenginfo/server-panel-v4/internal/security"
 )
 
 var alertHubUser = hosts.User{ID: "alert-hub", Role: "admin"}
@@ -71,7 +72,7 @@ func newAlertHub(services Services) *alerthub.Hub {
 	}
 	if services.Database != nil {
 		hub.Start(context.Background())
-		go reconcileAlertHub(hub, services.Alerts, services.K8s)
+		go reconcileAlertHub(hub, services.Alerts, services.K8s, services.Security)
 		go reportRolledBackUpgrade(context.Background(), hub, os.Getenv("PANEL_DATA_DIR"))
 		go watchPanelBackups(hub, panelBackupStore())
 	}
@@ -83,15 +84,15 @@ func newAlertHub(services Services) *alerthub.Hub {
 // engine no longer has firing, cluster alerts the K8s module has resolved
 // and clock alerts of hosts back in sync. It first runs once the engine has
 // evaluated after start-up, then every hour.
-func reconcileAlertHub(hub *alerthub.Hub, service *alerts.Service, clusters *k8s.Service) {
+func reconcileAlertHub(hub *alerthub.Hub, service *alerts.Service, clusters *k8s.Service, securityCenter *security.Service) {
 	time.Sleep(3 * time.Minute)
 	for {
-		reconcileAlertHubOnce(hub, service, clusters)
+		reconcileAlertHubOnce(hub, service, clusters, securityCenter)
 		time.Sleep(time.Hour)
 	}
 }
 
-func reconcileAlertHubOnce(hub *alerthub.Hub, service *alerts.Service, clusters *k8s.Service) {
+func reconcileAlertHubOnce(hub *alerthub.Hub, service *alerts.Service, clusters *k8s.Service, securityCenter *security.Service) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	snapshot := time.Now()
@@ -115,6 +116,15 @@ func reconcileAlertHubOnce(hub *alerthub.Hub, service *alerts.Service, clusters 
 			// Cluster-wide notices are keyed by their title, not by a
 			// rule's alert ID, and are left alone.
 			checks["k8s"] = func(key string) bool { return firing[key] || !k8sAlertKey(key) }
+		}
+	}
+	if securityCenter != nil && securityCenter.Store != nil {
+		// Security alerts close with their event, or after a quiet day; the
+		// old ones keyed by title (before r411) all close (inspection B5-01).
+		if firing, err := securityCenter.AlertStillFiring(ctx); err != nil {
+			log.Printf("alert hub reconcile: %v", err)
+		} else {
+			checks["security"] = firing
 		}
 	}
 	if resolved, err := hub.Reconcile(ctx, snapshot, checks); err != nil {

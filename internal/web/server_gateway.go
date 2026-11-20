@@ -147,7 +147,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 				request.Header.Set("X-V8-Host-ID", hostID)
 			}
 			if hostID == "" {
-				return errors.New("host id is required")
+				return v8server.ErrHostIDRequired
 			}
 			if _, err := s.services.Hosts.AuthorizeHost(actor, hostID); err != nil {
 				return err
@@ -252,6 +252,13 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 		}
 		observability.Plans = s.services.HostPlans
 		observability.Hidden = drillHosts.has
+		if s.services.Agents != nil && s.services.AgentTunnel != nil {
+			agents, tunnel := s.services.Agents, s.services.AgentTunnel
+			observability.AgentAway = func(ctx context.Context, hostID string) bool {
+				record, err := agents.ByHost(ctx, hostID)
+				return err == nil && record.AgentID != "" && !tunnel.Online(record.AgentID)
+			}
+		}
 		if s.services.Probe != nil {
 			observability.Places = func(hostIDs []string) map[string]monitoring.HostPlace {
 				places := map[string]monitoring.HostPlace{}

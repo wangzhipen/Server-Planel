@@ -6,7 +6,7 @@ import { useState, type FormEvent } from "react";
 import { Boxes, FileText, Pencil, Play, Plus, RefreshCw, RotateCcw, Square, Trash2 } from "lucide-react";
 import { v8Api, type V8HostOperationRequest } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
-import { localize, useI18n } from "@/i18n";
+import { localize, useI18n, listSep } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { useConfirm } from "@/components/confirm-dialog";
 import { Alert } from "@/components/ui/alert";
@@ -321,7 +321,7 @@ export function AppWizard({ hostId, app, initial, onClose, onSaved }: { hostId: 
                 : <Alert tone="warning">{t("hostapps.wizard.runtimeMissing", { name: t(`hostapps.kinds.${spec.kind}`) })}</Alert>
             ) : null}
             {entryKind ? (
-              <Field label={t(`hostapps.wizard.entry.${entryKind}`)} hint={found.length ? t("hostapps.wizard.found", { items: found.slice(0, 5).join("、") }) : t("hostapps.wizard.entryHint")} required>
+              <Field label={t(`hostapps.wizard.entry.${entryKind}`)} hint={found.length ? t("hostapps.wizard.found", { items: found.slice(0, 5).join(listSep()) }) : t("hostapps.wizard.entryHint")} required>
                 <Input value={spec.entry} onChange={(event) => set({ entry: event.target.value })} list="managed-app-entries" className="font-mono" required />
               </Field>
             ) : (

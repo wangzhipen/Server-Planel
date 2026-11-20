@@ -10,6 +10,7 @@ package logctx
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"regexp"
 	"strings"
@@ -105,6 +106,12 @@ func Logger(ctx context.Context) *slog.Logger { return slog.Default().With(Attrs
 
 // Error, Warn and Info log one line with the context's fields.
 func Error(ctx context.Context, message string, args ...any) {
+	// A request the browser gave up on (page switched, window closed) is not
+	// a failure of the panel; keep it out of the error log (O-02).
+	if ctx != nil && errors.Is(ctx.Err(), context.Canceled) {
+		Logger(ctx).Info(message+" (request canceled)", args...)
+		return
+	}
 	Logger(ctx).Error(message, args...)
 }
 

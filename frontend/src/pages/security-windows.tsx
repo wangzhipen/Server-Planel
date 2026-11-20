@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatTimestamp } from "@/lib/formatters";
-import { useI18n } from "@/i18n";
+import { useI18n, listSep } from "@/i18n";
 
 export interface WindowsFinding { code: string; level: "high" | "medium" | "low"; title: string; fix: string; auto?: boolean }
 export interface WindowsReport { os: string; findings: WindowsFinding[]; passed: string[]; unknown?: string[]; checkedAt: string }
@@ -47,7 +47,7 @@ export function WindowsSecurityCard({ hostId, tick, running, onCheck, onFix }: {
               <span className="text-xs text-muted-foreground">{data.os} · {tx("检查于 {time}", "checked {time}", { time: formatTimestamp(data.checkedAt || report.data?.createdAt) })}</span>
               {onFix && fixable > 1 && <Button size="sm" variant="outline" className="ml-auto" disabled={running} onClick={() => onFix("all")}><Wrench className="h-3.5 w-3.5" />{tx("全部一键修复（{n} 项）", "Fix all ({n})", { n: fixable })}</Button>}
             </div>
-            {unknown.length > 0 && <p className="rounded-lg border p-3 text-sm text-muted-foreground">{tx("未能验证：{items}", "Not verified: {items}", { items: unknown.join("、") })}</p>}
+            {unknown.length > 0 && <p className="rounded-lg border p-3 text-sm text-muted-foreground">{tx("未能验证：{items}", "Not verified: {items}", { items: unknown.join(listSep()) })}</p>}
             {findings.length > 0 && <div className="divide-y rounded-lg border">
               {findings.map((item) => (
                 <div key={item.code} className="space-y-1 px-3 py-2.5 text-sm">

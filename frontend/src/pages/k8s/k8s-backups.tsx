@@ -12,7 +12,7 @@ import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, Dia
 import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/errors";
 import { invalidateAsyncCache, useV8Query } from "@/hooks/use-v8-query";
-import { localize, useI18n } from "@/i18n";
+import { localize, useI18n, listSep } from "@/i18n";
 import { useK8sLive, useSession } from "./k8s-data";
 import { formatBytes, meta, sortObjects, type K8sCluster } from "./k8s-format";
 import { TaskView } from "./k8s-storage-ops";
@@ -84,7 +84,7 @@ export function K8sBackups({ cluster }: { cluster: K8sCluster }) {
                     {stateBadge(backup)}
                     {backup.scheduleId && <Badge variant="outline">{localize("定时", "Scheduled")}</Badge>}
                   </div>
-                  <p className="text-xs text-muted-foreground">{new Date(backup.createdAt).toLocaleString(uiLocale())} · {formatBytes(backup.size)} · {localize("{n} 个对象", "{n} objects", { n: backup.objects })} · {backup.volumes.map((volume) => `${volume.claim}（${methodText(volume.method)}）`).join("、") || localize("无存储", "no volumes")} · {targetName(backup.target)}</p>
+                  <p className="text-xs text-muted-foreground">{new Date(backup.createdAt).toLocaleString(uiLocale())} · {formatBytes(backup.size)} · {localize("{n} 个对象", "{n} objects", { n: backup.objects })} · {backup.volumes.map((volume) => `${volume.claim}（${methodText(volume.method)}）`).join(listSep()) || localize("无存储", "no volumes")} · {targetName(backup.target)}</p>
                   {backup.state === "failed" && backup.error && <p className="text-xs text-destructive">{backup.error}</p>}
                 </div>
                 {backup.state === "running" && backup.taskId && <Button size="sm" variant="ghost" onClick={() => setTask(backup.taskId!)}>{localize("进度", "Progress")}</Button>}

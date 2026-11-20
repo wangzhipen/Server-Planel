@@ -11,7 +11,7 @@ import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/confirm-dialog";
 import { copyText } from "@/lib/clipboard";
 import { formatTimestamp } from "@/lib/formatters";
-import { useI18n } from "@/i18n";
+import { useI18n, listSep } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { TaskProgress } from "@/pages/security-fleet";
 import { HostLink } from "@/components/host-link";
@@ -94,7 +94,7 @@ export function SSHKeyAuditPanel({ onOpenHost }: { onOpenHost: (hostId: string) 
           </div>
           {missing.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 rounded-lg border border-warning/40 bg-warning/5 px-3 py-2 text-xs">
-              <span className="flex-1">{tx("{n} 台主机还没有公钥数据（未检查过，或上次检查早于此功能）：{names}", "{n} hosts have no key data yet (never checked, or checked before this feature): {names}", { n: missing.length, names: missing.slice(0, 6).map((host) => host.hostName).join("、") + (missing.length > 6 ? "…" : "") })}</span>
+              <span className="flex-1">{tx("{n} 台主机还没有公钥数据（未检查过，或上次检查早于此功能）：{names}", "{n} hosts have no key data yet (never checked, or checked before this feature): {names}", { n: missing.length, names: missing.slice(0, 6).map((host) => host.hostName).join(listSep()) + (missing.length > 6 ? "…" : "") })}</span>
               <Button size="sm" variant="outline" disabled={busy} onClick={() => void check(missing.map((host) => host.hostId))}>{tx("检查这些主机", "Check these hosts")}</Button>
             </div>
           )}
@@ -107,7 +107,7 @@ export function SSHKeyAuditPanel({ onOpenHost }: { onOpenHost: (hostId: string) 
                   <div key={key.fingerprint} className="space-y-1.5 px-3 py-2.5 text-sm">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="font-medium">{key.comments[0] || tx("（无备注）", "(no comment)")}</span>
-                      {key.comments.length > 1 && <span className="text-xs text-muted-foreground">{tx("另有备注：{c}", "also: {c}", { c: key.comments.slice(1).join("、") })}</span>}
+                      {key.comments.length > 1 && <span className="text-xs text-muted-foreground">{tx("另有备注：{c}", "also: {c}", { c: key.comments.slice(1).join(listSep()) })}</span>}
                       <Badge variant="outline">{key.type} {key.bits}</Badge>
                       {key.weak && <Badge variant="danger">{tx("弱密钥", "Weak")}</Badge>}
                       {key.root && <Badge variant="warning">root</Badge>}

@@ -32,6 +32,7 @@ describe("site wizard checks", () => {
     expect(draftError(draft, tx)).toBe("");
     expect(draftError({ ...draft, domain: "bad domain" }, tx)).toMatch(/valid domain/);
     expect(draftError({ ...draft, port: "70000" }, tx)).toMatch(/1-65535/);
+    expect(draftError(draft, tx, false, [draft.domain.toUpperCase()], "already exists")).toBe("already exists");
     expect(draftError({ ...draft, root: "var/www" }, tx)).toMatch(/absolute path/);
     expect(draftError({ ...draft, mode: "proxy", proxy: "127.0.0.1:3000" }, tx)).toMatch(/http:\/\//);
     expect(draftError({ ...draft, mode: "proxy", proxy: "http://127.0.0.1:3000" }, tx)).toBe("");

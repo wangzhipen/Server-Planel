@@ -123,6 +123,10 @@ func windowsWebsiteOperation(request protocol.OperationRequest) (string, error) 
 	case "ssl_status":
 		return "", nil
 	case "create", "update":
+		if file := windowsSiteFile(slug); action == "create" && (fileExists(file) || fileExists(file+".disabled")) {
+			// The panel matches this text to tell the user to edit the site.
+			return "", errors.New("website already exists; edit it instead")
+		}
 		return writeWindowsSite(request, domain, slug)
 	case "enable", "disable":
 		file := windowsSiteFile(slug)

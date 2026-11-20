@@ -10,7 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { useToast } from "@/components/ui/toast";
 import { Section } from "@/components/vmlab/workspace";
 import { errorMessage } from "@/errors";
-import { useI18n } from "@/i18n";
+import { useI18n, listSep } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
@@ -79,7 +79,7 @@ export function GroupDialog({ items, groups, onClose, onChanged }: { items: V8VM
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>{tx("设置分组", "Set group")}</DialogTitle>
-          <DialogDescription>{items.map((item) => item.name).join("、")}</DialogDescription>
+          <DialogDescription>{items.map((item) => item.name).join(listSep())}</DialogDescription>
         </DialogHeader>
         <form className="space-y-3" onSubmit={(event) => void save(event)}>
           <Input className="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm" maxLength={40} value={group} autoFocus onChange={(event) => setGroup(event.target.value)} placeholder={tx("分组名称；留空表示不分组", "Group name; empty for none")} />

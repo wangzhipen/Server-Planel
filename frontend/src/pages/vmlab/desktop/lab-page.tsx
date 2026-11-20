@@ -9,7 +9,8 @@ import { TaskCenter, type LabTask } from "@/components/vmlab/task-center";
 import { LabWorkspace, useStoredTab, type LabAction, type WorkspaceRow } from "@/components/vmlab/workspace";
 import { useConfirm } from "@/components/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
-import { useI18n } from "@/i18n";
+import "@/i18n/pages/inspection-fixes";
+import { useI18n, listSep } from "@/i18n";
 import { base, gb, lab, labErrorText, type LabMachine, type LabState, type LabTemplate } from "@/pages/vmlab-desktop-shared";
 import { LabNetworkOverview, ScenariosPanel } from "@/pages/vmlab-desktop-e3";
 import { LabGuide } from "@/pages/vmlab-desktop-guide";
@@ -23,7 +24,7 @@ import { CloneDialog, GroupDialog, ImportDialog, StorageDialog } from "@/pages/v
 import { CreateWizard } from "@/pages/vmlab/desktop/create-wizard";
 
 export function DesktopVMLab({ onNavigate }: { onNavigate: (path: string) => void }) {
-  const { tx } = useI18n();
+  const { tx, t } = useI18n();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
   const [state, setState] = useState<LabState | null>(null);
@@ -204,7 +205,9 @@ export function DesktopVMLab({ onNavigate }: { onNavigate: (path: string) => voi
       message: job.message,
       error: job.error ? labErrorText(job.error, tx) : undefined,
       started: job.started,
-      actions: job.state === "failed" ? [
+      actions: job.state === "running" && job.cancellable ? [
+        { key: "cancel", label: t("inspectionFixes.cancelTask"), tone: "danger", run: () => void run("cancel:" + job.id, () => lab("jobs/" + encodeURIComponent(job.id) + "/cancel", { method: "POST" }).then(() => undefined)) },
+      ] : job.state === "failed" ? [
         ...(machine ? [{ key: "open", label: tx("查看虚拟机", "Open the machine"), run: () => { setTab("machines"); select(machine.id); } }] : []),
         { key: "diagnostics", label: tx("导出诊断信息", "Export diagnostics"), run: () => void run("diagnostics", () => lab<{ path: string }>("diagnostics", { method: "POST" }).then((result) => toast(tx("诊断信息已导出", "Diagnostics exported"), result.path))) },
       ] : undefined,
@@ -271,7 +274,7 @@ export function DesktopVMLab({ onNavigate }: { onNavigate: (path: string) => voi
                 { key: "snapshot", label: tx("快照", "Snapshot"), icon: <Camera className="h-3.5 w-3.5" />, disabled: busy, run: () => { const name = quickSnapshotName(); void batch(ids, tx("快照", "Snapshot"), (machine) => lab(`vms/${machine.id}/snapshots`, { method: "POST", body: JSON.stringify({ name }) })); } },
                 { key: "group", label: tx("分组", "Group"), icon: <FolderInput className="h-3.5 w-3.5" />, disabled: busy, run: () => setGrouping(ids) },
                 { key: "delete", label: tx("删除", "Delete"), icon: <Trash2 className="h-3.5 w-3.5" />, tone: "danger", disabled: busy, run: async () => {
-                  if (!await confirm(tx("删除选中的 {n} 台虚拟机？它们会关机并移到回收站，7 天内可以还原：{names}", "Delete the {n} selected machines? They are turned off and moved to the recycle bin, where they can be restored for 7 days: {names}", { n: chosen.length, names: chosen.map((machine) => machine.name).join("、") }), { destructive: true, confirmLabel: tx("删除 {n} 台", "Delete {n}", { n: chosen.length }), requireText: String(chosen.length) })) return;
+                  if (!await confirm(tx("删除选中的 {n} 台虚拟机？它们会关机并移到回收站，7 天内可以还原：{names}", "Delete the {n} selected machines? They are turned off and moved to the recycle bin, where they can be restored for 7 days: {names}", { n: chosen.length, names: chosen.map((machine) => machine.name).join(listSep()) }), { destructive: true, confirmLabel: tx("删除 {n} 台", "Delete {n}", { n: chosen.length }), requireText: String(chosen.length) })) return;
                   for (const machine of chosen) { consoles.close(`${machine.id}:ssh`); consoles.close(`${machine.id}:serial`); }
                   void batch(ids, tx("删除", "Delete"), (machine) => lab(`vms/${machine.id}`, { method: "DELETE" }));
                 } },

@@ -35,3 +35,16 @@ func TestPermissionMiddlewareAsksForReauth(t *testing.T) {
 		}
 	}
 }
+
+func TestPermissionMiddlewareMissingHostIDIsBadRequest(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	router.Use(func(c *gin.Context) { c.Set(principalKey, Principal{ID: "u1"}) })
+	router.Use(PermissionMiddleware(func(context.Context, Principal, *http.Request) error { return ErrHostIDRequired }))
+	router.GET("/x", func(c *gin.Context) { c.Status(http.StatusOK) })
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/x", nil))
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf("missing hostId = %d %s", recorder.Code, recorder.Body.String())
+	}
+}

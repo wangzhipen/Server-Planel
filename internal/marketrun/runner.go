@@ -472,6 +472,11 @@ func (s *Service) Start(ctx context.Context, user hosts.User, hostID, operation,
 		if err != nil {
 			return software.Task{}, software.ErrInvalidVersion
 		}
+		// A version the catalog does not list (a bare line "1.30", a typo)
+		// would only fail minutes later at the download (MK-01).
+		if !listedVersion(entry, line.ID, version) {
+			return software.Task{}, software.ErrInvalidVersion
+		}
 		facts, _, err := s.facts(ctx, user, host, false, 5*time.Minute)
 		if err != nil {
 			return software.Task{}, err
@@ -505,4 +510,28 @@ func (s *Service) Start(ctx context.Context, user hosts.User, hostID, operation,
 // IsPurge reports an uninstall that also deletes the app's data directory.
 func IsPurge(task software.Task) bool {
 	return task.Operation == "uninstall" && task.TargetDir == market.DataRoot
+}
+
+// listedVersion reports whether version can be a release on its line: one
+// the catalog lists, or an older one of the same shape (the catalog keeps
+// only the newest few). A bare line such as "1.30" where releases are
+// "1.30.7" is refused. A line with no known versions accepts any
+// well-formed version, as before.
+func listedVersion(entry market.Entry, lineID, version string) bool {
+	version = strings.TrimSpace(version)
+	for _, line := range entry.Lines {
+		if line.ID != lineID {
+			continue
+		}
+		if len(line.Versions) == 0 {
+			return true
+		}
+		for _, known := range line.Versions {
+			if known == version {
+				return true
+			}
+		}
+		return strings.Count(version, ".") == strings.Count(line.Versions[0], ".") && version != line.ID
+	}
+	return true
 }

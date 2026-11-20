@@ -6,7 +6,7 @@ import { useConfirm } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { useV8Query } from "@/hooks/use-v8-query";
-import { localize } from "@/i18n";
+import { localize, listSep } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { formatBytes, type K8sCluster, type K8sObject } from "./k8s-format";
 import { Input } from "@/components/ui/input";
@@ -116,7 +116,7 @@ export function K8sFiles({ cluster, namespace, pod, containers, object }: { clus
     if (!files?.length) return;
     const existing = new Set((listing.data || []).map((entry) => entry.name));
     const clashes = [...files].filter((file) => existing.has(file.name)).map((file) => file.name);
-    if (clashes.length && !(await confirm(localize("{names} 已存在，上传会覆盖。", "{names} already exist and will be replaced.", { names: clashes.slice(0, 5).join("、") }), { title: localize("覆盖文件？", "Replace files?"), confirmLabel: localize("覆盖", "Replace") }))) return;
+    if (clashes.length && !(await confirm(localize("{names} 已存在，上传会覆盖。", "{names} already exist and will be replaced.", { names: clashes.slice(0, 5).join(listSep()) }), { title: localize("覆盖文件？", "Replace files?"), confirmLabel: localize("覆盖", "Replace") }))) return;
     let done = 0;
     try {
       for (const file of files) {

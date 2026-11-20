@@ -4,7 +4,7 @@ import { uiLocale } from "@/lib/formatters";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, Copy, FileUp, Globe, Loader2, Lock, LockOpen, RefreshCw, ShieldCheck } from "lucide-react";
 import { v8Api } from "@/api/v8";
-import { useI18n } from "@/i18n";
+import { useI18n, listSep } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/confirm-dialog";
@@ -292,7 +292,7 @@ export function SiteSslDialog({ hostId, domain, open, onOpenChange, onChanged }:
                     <li>{tx("通过 DNS 服务商 API 添加 _acme-challenge TXT 记录完成验证，签发后自动删除；网站不需要开放 80 端口。", "Validation adds an _acme-challenge TXT record through the provider's API and removes it afterwards; the site does not need port 80.")}</li>
                     <li>{tx("域名需托管在所选账号下。等待记录生效通常需要 10 秒到 2 分钟。", "The domain must be hosted in the chosen account. The record usually takes 10 seconds to 2 minutes to appear.")}</li>
                   </> : <>
-                    <li>{tx("域名 {names} 需要已解析到这台服务器的公网 IP。", "{names} must resolve to this server's public IP.", { names: (site.names.length ? site.names : [domain]).join("、") })}</li>
+                    <li>{tx("域名 {names} 需要已解析到这台服务器的公网 IP。", "{names} must resolve to this server's public IP.", { names: (site.names.length ? site.names : [domain]).join(listSep()) })}</li>
                     <li>{tx("云服务器安全组和防火墙需要放行 80 和 443 端口。", "The cloud security group and firewall must allow ports 80 and 443.")}</li>
                     <li>{tx("申请前会先自检域名能否访问到这台服务器，不通过不会提交给 Let's Encrypt，避免触发频率限制。", "Reachability is checked first, so a failing domain never reaches Let's Encrypt's rate limits.")}</li>
                   </>}

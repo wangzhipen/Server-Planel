@@ -6,7 +6,7 @@ import { useI18n, localize } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { askAI, clip } from "@/lib/ask-ai";
 import { formatTimestamp } from "@/lib/formatters";
-import { auditActionLabel } from "@/pages/audit-format";
+import { auditActionName } from "@/pages/audit-describe";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
@@ -25,7 +25,7 @@ export function rootCausePrompt(event: { title: string; text?: string; firstAt?:
 /** A change's title is often an audit code such as runbook.exec: show its name. */
 export function evidenceTitle(item: Evidence) {
   const code = item.kind === "change" ? item.titleEn.replace(/^Change: /, "") : "";
-  if (code && /^[a-z0-9_]+(\.[a-z0-9_-]+)+$/.test(code)) return localize("变更：", "Change: ") + auditActionLabel(code);
+  if (code && /^[a-z0-9_]+(\.[a-z0-9_-]+)+$/.test(code)) return localize("变更：", "Change: ") + auditActionName(code);
   return localize(item.title, item.titleEn);
 }
 

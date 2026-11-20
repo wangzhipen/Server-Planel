@@ -151,7 +151,9 @@ func (s *Service) ListArtifactsForActor(ctx context.Context, actor hosts.User, f
 	if unlimited {
 		want = int(^uint(0) >> 1)
 	}
-	visible := make([]Artifact, 0, want)
+	// want can be "unlimited" (max int): never use it as a capacity, which
+	// panicked for members on the backup overview (inspection B1-01).
+	visible := make([]Artifact, 0, min(want, 100))
 	offset := filter.Offset
 	for len(visible) < want {
 		pageFilter := filter
@@ -608,6 +610,9 @@ func (s *Service) createBackupSync(ctx context.Context, actor hosts.User, reques
 	if request.PlanID != "" {
 		metadata["planId"] = request.PlanID
 	}
+	for key, value := range request.Metadata {
+		metadata[key] = value
+	}
 	artifact := Artifact{ID: id, Name: normalizeName(request.Source.Name), Source: request.Source, HostID: request.Source.HostID, PolicyID: request.PolicyID, StorageID: storage.ID, Path: destination, Format: format, Size: size, Checksum: checksum, CreatedAt: now, State: ArtifactSucceeded, Verification: VerificationNotVerified, ManifestVersion: manifestVersionValue, Metadata: metadata}
 	artifact.ExpiresAt = request.ExpiresAt
 	recordDrillManifest(ctx, &artifact)
@@ -739,6 +744,9 @@ func (s *Service) createBackupAsync(ctx context.Context, actor hosts.User, reque
 		item.Format, item.ManifestVersion = "tar.gz", ""
 	}
 	item.ExpiresAt = request.ExpiresAt
+	for key, value := range request.Metadata {
+		item.Metadata[key] = value
+	}
 	attempt := request.Attempt
 	if attempt < 1 {
 		attempt = 1
@@ -1440,7 +1448,7 @@ func (s *Service) executeRestoreSync(ctx context.Context, actor hosts.User, arti
 			}
 			return job, task, fmt.Errorf("pre-restore safety backup plan: %w", safetyPlanErr)
 		}
-		safety, safetyTask, safetyErr := s.CreateBackup(ctx, actor, CreateRequest{Source: item.Source, PlanID: safetyPlan.ID, StorageID: item.StorageID, Confirm: true, IdempotencyKey: "restore-safety:" + job.ID})
+		safety, safetyTask, safetyErr := s.CreateBackup(ctx, actor, CreateRequest{Source: item.Source, PlanID: safetyPlan.ID, StorageID: item.StorageID, Confirm: true, IdempotencyKey: "restore-safety:" + job.ID, ExpiresAt: restoreSafetyExpiry(s.now()), Metadata: map[string]string{metaRestoreSafety: job.ID}})
 		_ = safetyTask
 		if safetyErr != nil {
 			return job, task, fmt.Errorf("pre-restore safety backup: %w", safetyErr)

@@ -81,7 +81,7 @@ func manifestScript(dir string, members []string) string {
 	for i, member := range members {
 		list[i] = quote(member)
 	}
-	return `( cd ` + quote(dir) + ` 2>/dev/null || exit 0; M=$(for m in ` + strings.Join(list, " ") + `; do [ -e "$m" ] || [ -L "$m" ] && echo "$m"; done); ` +
+	return `( cd ` + quote(dir) + ` 2>/dev/null || exit 0; M=$(for m in ` + strings.Join(list, " ") + `; do if [ -e "$m" ] || [ -L "$m" ]; then echo "$m"; fi; done); ` +
 		`[ -n "$M" ] || { echo "SPMANIFEST 0 0 -"; exit 0; }; ` +
 		`B=$(printf '%s\n' "$M" | while IFS= read -r m; do find "$m" -type f -printf '%s\n' 2>/dev/null; done | awk '{s+=$1} END {print s+0}'); ` +
 		`N=$(printf '%s\n' "$M" | while IFS= read -r m; do find "$m" -type f 2>/dev/null; done | wc -l); ` +

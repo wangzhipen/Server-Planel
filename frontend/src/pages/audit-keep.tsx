@@ -6,7 +6,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { Archive, Download, FileCheck2, Info, Loader2, Lock, LockOpen, Plus, Send, ShieldAlert, ShieldCheck, Stamp } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
-import { useI18n } from "@/i18n";
+import { useI18n, listSep } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { ErrorNotice } from "@/components/error-notice";
 import { Badge } from "@/components/ui/badge";
@@ -223,7 +223,7 @@ function HealthSection({ hostName }: { hostName: (id: string) => string }) {
               {t("auditKeep.retentionValue", { panel: retentionDays(value.retention.panelDays), audit: retentionDays(value.retention.auditDays), ops: retentionDays(value.retention.opsDays) })}
               {!value.retention.meets && <span className="block text-xs">{t("auditKeep.retentionShort", { n: value.retention.required })}</span>}
             </Fact>
-            <Fact label={t("auditKeep.notCollecting")} tone={value.notCollecting?.length ? "text-warning" : ""}>{value.notCollecting?.length ? value.notCollecting.map((host) => host.name || host.hostId).join("、") : t("auditKeep.none")}</Fact>
+            <Fact label={t("auditKeep.notCollecting")} tone={value.notCollecting?.length ? "text-warning" : ""}>{value.notCollecting?.length ? value.notCollecting.map((host) => host.name || host.hostId).join(listSep()) : t("auditKeep.none")}</Fact>
             <Fact label={t("auditKeep.gaps")} tone={value.gaps?.length ? "text-warning" : ""}>{value.gaps?.length ? value.gaps.map((item) => t("auditKeep.gapsValue", { host: item.name || item.hostId, n: item.count })).join("；") : t("auditKeep.none")}</Fact>
             <Fact label={t("auditKeep.ledger")} tone={value.ledger?.length ? "text-warning" : ""}>{value.ledger?.length ? value.ledger.map((item) => t("auditKeep.gapsValue", { host: item.name || item.hostId, n: item.count })).join("；") : t("auditKeep.none")}</Fact>
             <Fact label={t("auditKeep.holdsActive")}>{value.holds || t("auditKeep.none")}</Fact>
@@ -442,7 +442,7 @@ function HoldsSection({ isAdmin, hostNames }: { isAdmin: boolean; hostNames: Map
             <li key={hold.id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-start" data-testid="audit-hold">
               <div className="min-w-0 flex-1 space-y-0.5">
                 <p className="flex flex-wrap items-center gap-2 text-sm font-medium">{hold.active ? <Lock className="h-3.5 w-3.5 text-primary" /> : <LockOpen className="h-3.5 w-3.5 text-muted-foreground" />}{hold.investigation ? t("auditKeep.holdFromCase", { name: hold.name }) : hold.name}{!hold.active && <Badge variant="secondary">{t("auditKeep.holdReleasedBadge")}</Badge>}</p>
-                <p className="text-xs text-muted-foreground">{span(hold)} · {hold.hosts?.length ? hold.hosts.map((host) => host.name || host.id).join("、") : t("auditKeep.holdAllHosts")}</p>
+                <p className="text-xs text-muted-foreground">{span(hold)} · {hold.hosts?.length ? hold.hosts.map((host) => host.name || host.id).join(listSep()) : t("auditKeep.holdAllHosts")}</p>
                 {hold.reason && <p className="text-xs">{hold.reason}</p>}
                 <p className="text-micro text-muted-foreground">{t("auditKeep.holdCreatedBy", { by: hold.createdBy, time: formatTimestamp(hold.createdAt) })}{realTime(hold.releasedAt) ? ` · ${t("auditKeep.holdReleasedBy", { by: hold.releasedBy || "", time: formatTimestamp(hold.releasedAt) })}${hold.releaseNote ? `：${hold.releaseNote}` : ""}` : ""}</p>
               </div>

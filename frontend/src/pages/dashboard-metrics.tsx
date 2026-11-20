@@ -2,7 +2,7 @@ import { Activity, DatabaseBackup, ShieldCheck, LockKeyhole } from "lucide-react
 import "@/i18n/pages/overview-trend";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
-import { useI18n } from "@/i18n";
+import { useI18n, listSep } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { PlainButton } from "@/components/ui/plain-button";
 
@@ -58,7 +58,7 @@ export function DashboardMetrics({ isAdmin, onNavigate }: { isAdmin: boolean; on
     {
       key: "backups", icon: DatabaseBackup, label: tx("备份", "Backups"), path: "/backups",
       value: backups ? (backups.policies ? `${backups.policies - backups.behind.length}/${backups.policies}` : "0") : "—",
-      detail: !backups ? tx("无法读取", "Unavailable") : !backups.policies ? tx("还没有备份策略", "No backup policy yet") : backups.behind.length ? tx("超期或未成功：{names}", "Behind: {names}", { names: backups.behind.slice(0, 3).join("、") }) : tx("全部按计划完成", "All on schedule"),
+      detail: !backups ? tx("无法读取", "Unavailable") : !backups.policies ? tx("还没有备份策略", "No backup policy yet") : backups.behind.length ? tx("超期或未成功：{names}", "Behind: {names}", { names: backups.behind.slice(0, 3).join(listSep()) }) : tx("全部按计划完成", "All on schedule"),
       tone: !backups ? "none" : !backups.policies ? "warn" : backups.behind.length ? "bad" : "good",
     },
     {

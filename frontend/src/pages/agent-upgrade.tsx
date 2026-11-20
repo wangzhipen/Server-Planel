@@ -3,9 +3,11 @@ import { ArrowUpCircle, CheckCircle2, ChevronDown, Loader2, RotateCcw } from "lu
 import { useRemembered } from "@/lib/remembered";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
-import { localize, useI18n } from "@/i18n";
+import { localize, useI18n, listSep } from "@/i18n";
+import "@/i18n/pages/inspection-fixes";
 import { notesBetween, releaseOf, useChangelog } from "@/lib/changelog";
 import { errorMessage, responseError } from "@/errors";
+import { bilingualText } from "@/pages/task-format";
 import { useToast } from "@/components/ui/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -24,9 +26,9 @@ function UpgradeFailureNote({ failure }: { failure?: UpgradeFailure }) {
   const { tx } = useI18n();
   if (!failure) return null;
   return (
-    <p className="w-full text-xs text-destructive" title={failure.error}>
+    <p className="w-full text-xs text-destructive" title={bilingualText(failure.error)}>
       {failure.unchanged ? tx("上次升级没能开始，主机仍是原版本，可以直接重试：", "The last upgrade did not start; the host still runs its old version and can be retried: ") : tx("上次升级中途失败（新版本没连上时会自动换回原版本）；重试前请在任务中心查看原因：", "The last upgrade failed midway (a new version that does not reconnect is rolled back); check the Task Center before retrying: ")}
-      <span className="break-all">{failure.error}</span>
+      <span className="break-all">{bilingualText(failure.error)}</span>
     </p>
   );
 }
@@ -112,7 +114,7 @@ function ConfirmUpgrade({ open, names, version, from, busy, onCancel, onConfirm 
           <DialogTitle>{tx("升级 Agent 到 {v}", "Upgrade the Agent to {v}", { v: version })}</DialogTitle>
           <DialogDescription>{tx("从本面板下载同版本 Agent 并校验 SHA-256，替换后重启该主机上所有使用它的服务。新版本 150 秒内没有连上面板会自动换回旧版本。升级期间该主机的终端、文件等连接会中断约 10–30 秒，网站和业务服务不受影响。", "Downloads the matching Agent from this panel, verifies its SHA-256, swaps it and restarts every service running it. If the new version does not reconnect within 150 seconds the previous one is restored. Terminal and file sessions on the host drop for 10–30 seconds; websites and other services are not affected.")}</DialogDescription>
         </DialogHeader>
-        <p className="rounded-lg bg-muted/40 p-3 text-sm">{names.join("、")}</p>
+        <p className="rounded-lg bg-muted/40 p-3 text-sm">{names.join(listSep())}</p>
         <AgentReleaseNotes from={from} to={version} />
         {names.length > 1 && <p className="text-xs text-muted-foreground">{tx("多台主机逐台升级。某台没能开始（如离线）会跳过它继续；某台升级中途失败就停止，其余主机保持原版本。", "Hosts are upgraded one at a time. A host where the upgrade cannot start (offline, say) is skipped; a failure midway stops the batch and the rest keep their version.")}</p>}
         <div className="flex justify-end gap-2">
@@ -155,7 +157,7 @@ export function friendlyVersion(version?: string) {
 
 /** Fleet view on the hosts page: Agent versions against the panel version. */
 export function AgentUpgradePanel() {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const versions = useAgentVersions(true);
   const { rows, release } = readAgentVersions(versions.data);
   const agentRows = rows.filter((row) => row.mode === "agent");
@@ -178,7 +180,7 @@ export function AgentUpgradePanel() {
       <CardHeader className={open ? undefined : "py-3"}>
         <PlainButton type="button" className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-left" aria-expanded={open} onClick={() => setUnfolded(!open)}>
           <CardTitle className="flex items-center gap-2"><ArrowUpCircle className="h-4 w-4 text-primary" />{tx("Agent 版本", "Agent versions")}</CardTitle>
-          <CardDescription className="min-w-0 flex-1">{tx("面板版本 {v}；{n} 台主机的 Agent 可以升级。", "Panel version {v}; {n} hosts can be upgraded.", { v: friendlyVersion(release.version), n: upgradable.length })}{failed.length > 0 && <span className="text-destructive"> {tx("其中 {n} 台上次升级失败。", "The last upgrade failed on {n}.", { n: failed.length })}</span>}</CardDescription>
+          <CardDescription className="min-w-0 flex-1">{t(upgradable.length === 1 ? "inspectionFixes.upgradableOne" : "inspectionFixes.upgradable", { v: friendlyVersion(release.version), n: upgradable.length })}{failed.length > 0 && <span className="text-destructive"> {t(failed.length === 1 ? "inspectionFixes.upgradeFailedOne" : "inspectionFixes.upgradeFailed", { n: failed.length })}</span>}</CardDescription>
           <ChevronDown className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`} />
         </PlainButton>
         {!open && !taskId && <div className="pt-2"><UpgradeCallout from={upgradable.map((row) => row.version)} to={release.version} count={upgradable.length} onReview={() => { setUnfolded(true); setSelected(upgradable.filter((row) => !row.job).map((row) => row.hostId)); }} /></div>}
@@ -193,7 +195,7 @@ export function AgentUpgradePanel() {
               <span className="w-32 truncate font-medium">{row.name || row.hostId}</span>
               <span className="font-mono text-xs text-muted-foreground" title={row.version}>{friendlyVersion(row.version)}</span>
               {clockSkewText(row.clockSkewSeconds, tx) && <span className="text-xs text-warning">{clockSkewText(row.clockSkewSeconds, tx)}</span>}
-              <span className="ml-auto text-xs">{row.job ? <Badge variant="secondary"><Loader2 className="h-3 w-3 animate-spin" />{tx("升级中", "Upgrading")}</Badge> : row.lastFailure ? <Badge variant="danger">{tx("升级失败", "Upgrade failed")}</Badge> : row.upgradable ? <Badge variant="warning">{tx("可升级", "Upgrade available")}</Badge> : <span className="text-muted-foreground">{row.reason}</span>}</span>
+              <span className="ml-auto text-xs">{row.job ? <Badge variant="secondary"><Loader2 className="h-3 w-3 animate-spin" />{tx("升级中", "Upgrading")}</Badge> : row.lastFailure ? <Badge variant="danger">{tx("升级失败", "Upgrade failed")}</Badge> : row.upgradable ? <Badge variant="warning">{tx("可升级", "Upgrade available")}</Badge> : <span className="text-muted-foreground">{bilingualText(row.reason || "")}</span>}</span>
               {!row.job && <UpgradeFailureNote failure={row.lastFailure} />}
             </label>
           ))}
@@ -224,7 +226,7 @@ export function AgentVersionDetail({ hostId, version, isAdmin }: { hostId: strin
         <span className="text-xs text-muted-foreground">{t("common.agent")}</span>
         <span className="font-mono text-sm" title={row?.version || version}>{friendlyVersion(row?.version || version)}</span>
         {row?.upgradable && !taskId && !row.job && <Button size="sm" variant="outline" className="ml-auto" onClick={() => setConfirming(true)}><ArrowUpCircle className="h-4 w-4" />{tx("升级到 {v}", "Upgrade to {v}", { v: friendlyVersion(release?.version) })}</Button>}
-        {row && !row.upgradable && row.reason && <span className="ml-auto text-xs text-muted-foreground">{row.reason}</span>}
+        {row && !row.upgradable && row.reason && <span className="ml-auto text-xs text-muted-foreground">{bilingualText(row.reason)}</span>}
       </div>
       {row?.upgradable && !taskId && !row.job && <div className="mt-2"><AgentReleaseNotes compact from={[row.version]} to={release?.version || ""} /></div>}
       {!taskId && !row?.job && <div className="mt-2"><UpgradeFailureNote failure={row?.lastFailure} /></div>}

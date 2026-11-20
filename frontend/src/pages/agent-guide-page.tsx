@@ -56,7 +56,7 @@ export function AgentGuidePage({ onNavigate }: { onNavigate: (path: string) => v
 
       <Section title={tx("3. 在服务器上执行安装命令", "3. Run the install command on the server")}>
         <p className="text-sm">{tx("点击窗口里的「复制命令」，SSH 登录到目标服务器，粘贴执行。命令的格式如下（令牌等参数由面板自动填好，请勿手动拼写）：", "Click \"Copy command\" in that window, log in to the server over SSH and paste it. It looks like this (the panel fills in the token and IDs; don't type them by hand):")}</p>
-        <Code value={`curl -fsSL '${origin}/agent/linux/install.sh' | sudo TOKEN='<${tx("一次性令牌", "one-time token")}>' PANEL_URL='${origin}' HOST_ID='<${tx("主机ID", "host ID")}>' AGENT_ID='<Agent ID>' sh`} />
+        <Code value={`printf '%s' '<${tx("一次性令牌", "one-time token")}>' > "\${SP_TOKEN_FILE:=$(mktemp)}" && curl -fsSL '${origin}/agent/linux/install.sh' | sudo TOKEN_FILE="$SP_TOKEN_FILE" PANEL_URL='${origin}' HOST_ID='<${tx("主机ID", "host ID")}>' AGENT_ID='<Agent ID>' sh`} />
         <p className="mt-3 text-sm">{tx("脚本会自动完成：", "The script then:")}</p>
         <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
           <li>{tx("从本面板下载与面板版本一致的 Agent，并校验 SHA-256；", "downloads the Agent matching this panel's version and verifies its SHA-256;")}</li>

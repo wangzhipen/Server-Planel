@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { FirewallPanel, NetworkToolsPanel } from "@/pages/network-tools";
-import { useI18n } from "@/i18n";
+import { useI18n, listSep } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { DnsView, InterfacesView, RawOutput, RoutesView } from "@/pages/network-views";
 import { DnsCompare, FirewallHits, NetworkTrends, SpeedTest } from "@/pages/network-depth";
@@ -31,7 +31,7 @@ function NetworkOverview({ output }: { output: string }) {
       <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(180px,1fr))]">
         <div className="rounded-xl border border-border/70 bg-muted/30 p-3"><p className="text-xs text-muted-foreground">{tx("主机地址", "Host address")}</p><p className="mt-1 font-mono text-sm font-semibold">{primary || "—"}</p></div>
         <div className="rounded-xl border border-border/70 bg-muted/30 p-3"><p className="text-xs text-muted-foreground">{tx("默认网关", "Default gateway")}</p><p className="mt-1 font-mono text-sm font-semibold">{status.gateway ? `${status.gateway.via}` : "—"}</p>{status.gateway && <p className="text-xs text-muted-foreground">{tx("经由 {dev}", "via {dev}", { dev: status.gateway.dev })}</p>}</div>
-        <div className="rounded-xl border border-border/70 bg-muted/30 p-3"><p className="text-xs text-muted-foreground">{tx("DNS 服务器", "DNS servers")}</p><p className="mt-1 font-mono text-sm font-semibold">{status.dns.join("、") || "—"}</p></div>
+        <div className="rounded-xl border border-border/70 bg-muted/30 p-3"><p className="text-xs text-muted-foreground">{tx("DNS 服务器", "DNS servers")}</p><p className="mt-1 font-mono text-sm font-semibold">{status.dns.join(listSep()) || "—"}</p></div>
         <div className="rounded-xl border border-border/70 bg-muted/30 p-3"><p className="text-xs text-muted-foreground">{tx("网卡", "Interfaces")}</p><p className="mt-1 text-sm font-semibold">{tx("{up} 个已连接 / 共 {total} 个", "{up} up of {total}", { up: status.interfaces.filter((item) => item.state === "up").length, total: status.interfaces.length })}</p></div>
       </div>
       <Table>

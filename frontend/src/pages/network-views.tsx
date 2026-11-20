@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { ArrowRight, Cable, Globe2, Network, Route, Search, Server, Wifi } from "lucide-react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { useI18n } from "@/i18n";
+import { useI18n, listSep } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { isWindowsOutput, parseLinuxDns, parseLinuxInterfaces, parseLinuxRoutes, parseWindowsDns, parseWindowsInterfaces, parseWindowsRoutes, type NetInterface, type NetRoute } from "@/pages/network-parse";
 import { Input } from "@/components/ui/input";
@@ -78,7 +78,7 @@ export function InterfacesView({ output }: { output: string }) {
                 <span className={cn("grid h-8 w-8 shrink-0 place-items-center rounded-lg", item.state === "up" ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground")}><KindIcon kind={item.kind} /></span>
                 <div className="min-w-0 flex-1">
                   <p className="flex items-center gap-2"><span className="truncate font-mono text-sm font-semibold">{item.name}</span><span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-micro text-muted-foreground">{tx(kind[0], kind[1])}</span></p>
-                  {item.description ? <p className="truncate text-xs text-muted-foreground" title={item.description}>{item.description}</p> : item.altNames.length ? <p className="truncate text-xs text-muted-foreground">{tx("别名", "Also")} {item.altNames.join("、")}</p> : null}
+                  {item.description ? <p className="truncate text-xs text-muted-foreground" title={item.description}>{item.description}</p> : item.altNames.length ? <p className="truncate text-xs text-muted-foreground">{tx("别名", "Also")} {item.altNames.join(listSep())}</p> : null}
                 </div>
                 <StateDot state={item.state} tx={tx} />
               </div>
@@ -205,7 +205,7 @@ export function DnsView({ output }: { output: string }) {
       <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(180px,1fr))]">
         <Stat label={tx("DNS 服务器", "Resolvers")} value={info.servers.length} />
         <Stat label={tx("配置来源", "Configured by")} value={source} />
-        <Stat label={tx("搜索域", "Search domains")} value={info.search.length ? info.search.join("、") : tx("无", "None")} />
+        <Stat label={tx("搜索域", "Search domains")} value={info.search.length ? info.search.join(listSep()) : tx("无", "None")} />
       </div>
       {info.mode === "stub" || info.servers.some((server) => server.address === "127.0.0.53") ? <p className="rounded-lg border border-border/70 bg-muted/30 px-3 py-2 text-xs text-muted-foreground">{tx("系统先把查询交给本机的 systemd-resolved（127.0.0.53），再由它转发给下面的上游服务器。", "Queries go to the local systemd-resolved (127.0.0.53) first, which forwards them to the upstream servers below.")}</p> : null}
       <div className="space-y-3">

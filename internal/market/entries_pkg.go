@@ -147,8 +147,18 @@ func packageEntries() []Entry {
     info "removed the distribution Docker packages; /var/lib/docker is kept"
     tr -d ' \n\t' < /etc/docker/daemon.json 2>/dev/null | grep -qx '{}' && rm -f /etc/docker/daemon.json
   fi
-  fetch /etc/yum.repos.d/docker-ce.repo https://mirrors.aliyun.com/docker-ce/linux/centos/docker-ce.repo || fail "无法下载 docker-ce.repo / cannot download docker-ce.repo"
-  sed -i 's+download.docker.com+mirrors.aliyun.com/docker-ce+' /etc/yum.repos.d/docker-ce.repo
+  # The near mirror first; Docker's own servers when the host cannot reach
+  # it (MK-02). The package manager talks to the source directly, so test
+  # from the host itself.
+  if curl -fsS -o /dev/null -m 20 https://mirrors.aliyun.com/docker-ce/linux/centos/gpg 2>/dev/null; then
+    fetch /etc/yum.repos.d/docker-ce.repo https://mirrors.aliyun.com/docker-ce/linux/centos/docker-ce.repo || fail "无法下载 docker-ce.repo / cannot download docker-ce.repo"
+    sed -i 's+download.docker.com+mirrors.aliyun.com/docker-ce+' /etc/yum.repos.d/docker-ce.repo
+  elif curl -fsS -o /dev/null -m 20 https://download.docker.com/linux/centos/gpg 2>/dev/null; then
+    info "mirrors.aliyun.com is not reachable from this host; using download.docker.com"
+    fetch /etc/yum.repos.d/docker-ce.repo https://download.docker.com/linux/centos/docker-ce.repo || fail "无法下载 docker-ce.repo / cannot download docker-ce.repo"
+  else
+    fail "Docker 软件源连不上（mirrors.aliyun.com 和 download.docker.com 都无法访问） / the host cannot reach a Docker package source (mirrors.aliyun.com or download.docker.com)"
+  fi
   # Docker publishes CentOS 7/8/9 builds only: other RHEL-family systems
   # (Alibaba Cloud Linux, Anolis, openEuler, Kylin, TencentOS…) use the
   # matching CentOS release instead of their own version number.
@@ -174,7 +184,14 @@ debian)
   # of the release they are based on.
   DOS=$OSID; DCODE=${VERSION_CODENAME:-}
   case "$OSID" in debian|ubuntu|raspbian) ;; *) case " ${ID_LIKE:-} " in *" ubuntu "*) DOS=ubuntu; DCODE=${UBUNTU_CODENAME:-$DCODE};; *) DOS=debian;; esac;; esac
-  DB="https://mirrors.aliyun.com/docker-ce/linux/$DOS"
+  # The near mirror first; Docker's own servers when the host cannot reach
+  # it (MK-02). apt talks to the source directly, so test from the host.
+  DB=""
+  for base in "https://mirrors.aliyun.com/docker-ce/linux/$DOS" "https://download.docker.com/linux/$DOS"; do
+    if curl -fsS -o /dev/null -m 20 "$base/gpg" 2>/dev/null; then DB=$base; break; fi
+  done
+  [ -n "$DB" ] || fail "Docker 软件源连不上（mirrors.aliyun.com 和 download.docker.com 都无法访问） / the host cannot reach a Docker package source (mirrors.aliyun.com or download.docker.com)"
+  case "$DB" in https://download.docker.com/*) info "mirrors.aliyun.com is not reachable from this host; using download.docker.com";; esac
   if [ -z "$DCODE" ] || ! curl -fsS -o /dev/null -m 20 "$DB/dists/$DCODE/Release" 2>/dev/null; then
     case $DOS in ubuntu) DCODE=jammy;; *) DCODE=bookworm;; esac; info "using the $DOS $DCODE build of Docker CE"; fi
   fetch /etc/apt/keyrings/docker.asc "$DB/gpg" || fail "无法下载 Docker 仓库密钥 / cannot download the Docker repository key"

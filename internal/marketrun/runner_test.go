@@ -8,6 +8,7 @@ import (
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/market"
 	"github.com/dapenginfo/server-panel-v4/internal/operations"
 	"github.com/dapenginfo/server-panel-v4/internal/software"
 )
@@ -55,5 +56,19 @@ func TestResumeSkipsLinesAlreadyLogged(t *testing.T) {
 	}
 	if !strings.Contains(summary, "1.2") {
 		t.Fatalf("summary = %q", summary)
+	}
+}
+
+// MK-01: a bare line or a version of the wrong shape is refused at once.
+func TestListedVersion(t *testing.T) {
+	entry := market.Entry{Lines: []market.Line{{ID: "1.30", Versions: []string{"1.30.7", "1.30.6"}}, {ID: "1.29"}}}
+	for version, want := range map[string]bool{"1.30.7": true, "1.30.2": true, "1.30": false, "1.30.7.1": false, "1.29.4": true} {
+		line := "1.30"
+		if strings.HasPrefix(version, "1.29") {
+			line = "1.29"
+		}
+		if got := listedVersion(entry, line, version); got != want {
+			t.Fatalf("%s: got %v", version, got)
+		}
 	}
 }

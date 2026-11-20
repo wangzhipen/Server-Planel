@@ -124,6 +124,9 @@ func writeDockerServiceError(c *gin.Context, err error) {
 		status, message = http.StatusServiceUnavailable, "Docker access denied for the host SSH account; configure a restricted Docker broker"
 	case strings.HasPrefix(strings.TrimSpace(err.Error()), "Compose broker rejected acceptance file"):
 		status, message = http.StatusBadRequest, "Compose file failed broker safety validation; verify the acceptance path, owner, permissions, and restricted service profile"
+	case agentOffline(err):
+		writeAgentOffline(c)
+		return
 	case errors.Is(err, core.ErrUnavailable), errors.Is(err, core.ErrAgentUnavailable), errors.Is(err, core.ErrBrokerUnavailable):
 		status, message = http.StatusServiceUnavailable, "docker access unavailable"
 	}
