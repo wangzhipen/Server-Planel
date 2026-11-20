@@ -2,17 +2,16 @@
 import { PageBarActions } from "@/components/page-bar-actions";
 import { ClipboardPaste, Copy, Download, FolderOpen, RefreshCw, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { AIProposalNotice } from "@/pages/file-manager/ai-proposal-notice";
 import { localize } from "@/i18n";
 import { ErrorNotice } from "@/components/error-notice";
 import { HostAvailabilityNotice } from "@/components/host-availability-notice";
-import { formatBytes, formatRate } from "@/lib/formatters";
 import type { FileManagerController } from "@/pages/file-manager-page";
 import { Select } from "@/components/ui/select";
+import { TransferPanel } from "@/pages/file-manager/transfer-panel";
 
 export function FileManagerHeader({ fm }: { fm: FileManagerController }) {
-  const { askLeave, busy, cancelUpload, clipboardFiles, compact, connect, connecting, copyToDesktopClipboard, desktopClipboard, download, dropEnabled, dropping, embedded, error, fileCapabilities, host, listing, loadPath, message, onClipboardFilesConsumed, path, preferredHostId, readDesktopClipboard, ready, remoteClipboardFiles, resumeServerTransfer, retryRef, retryUpload, selected, setPendingServerCancel, socket, startUpload, t, uploadItems } = fm;
+  const { askLeave, busy, clipboardFiles, compact, connect, connecting, copyToDesktopClipboard, desktopClipboard, download, dropEnabled, dropping, embedded, error, fileCapabilities, host, listing, loadPath, message, onClipboardFilesConsumed, path, preferredHostId, readDesktopClipboard, ready, remoteClipboardFiles, retryRef, selected, socket, startUpload, t } = fm;
   return (
     <>
       {clipboardFiles.length > 0 && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm"><span>{localize("已读取 {n} 个本地文件", "{n} local files ready", { n: clipboardFiles.length })}</span><span className="flex gap-2"><Button size="sm" disabled={!dropEnabled} onClick={() => { startUpload(clipboardFiles, desktopClipboard); onClipboardFilesConsumed?.(); }}><Upload className="h-4 w-4" />{localize("上传到当前目录", "Upload here")}</Button><Button size="sm" variant="ghost" onClick={onClipboardFilesConsumed}>{localize("取消", "Cancel")}</Button></span></div>}
@@ -71,109 +70,7 @@ export function FileManagerHeader({ fm }: { fm: FileManagerController }) {
           onRetry={retryRef.current || undefined}
         />
       )}
-      {uploadItems.length > 0 && (
-        <Card>
-          <CardHeader>
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <CardTitle>{t("core.uploadProgress")}</CardTitle>
-                <CardDescription>
-                  {t("core.uploadAckDescription")}
-                </CardDescription>
-              </div>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={cancelUpload}
-                disabled={!busy}
-              >
-                {t("core.cancelUpload")}
-              </Button>
-            </div>
-          </CardHeader>
-          <CardContent className="space-y-3">
-              {uploadItems.map((item) => (
-              <div key={item.id} className="space-y-1">
-                <div className="flex items-center justify-between gap-3 text-sm">
-                  <span className="truncate" title={item.name}>{item.name}</span>
-                  <span className="text-muted-foreground">
-                    {item.status === "failed"
-                      ? item.error
-                      : item.status === "success"
-                        ? t("core.uploaded")
-                        : item.status === "cancelled"
-                          ? t("core.cancelled")
-                          : item.status === "paused"
-                            ? t("status.paused")
-                            : item.status === "uploading"
-                              ? item.size ? String(
-                                  item.size
-                                    ? Math.round(
-                                        (item.uploaded / item.size) * 100,
-                                      )
-                                    : 0,
-                                ) + "%" : localize("已传 {size}", "{size} sent", { size: formatBytes(item.uploaded) })
-                              : t("status.pending")}
-                  </span>
-                </div>
-                <div className="text-xs text-muted-foreground">
-                  {formatBytes(item.uploaded)} /{" "}
-                  {formatBytes(item.size)} ·{" "}
-                  {item.speed ? formatRate(item.speed) : "—"}
-                </div>
-                  <div className="flex flex-wrap gap-2">
-                    {item.taskId && <a className="text-xs text-primary underline" href={`/app/tasks?taskId=${encodeURIComponent(item.taskId)}`}>{localize("查看已接受任务", "View the accepted task")}</a>}
-                    {item.source === "server" &&
-                      (item.status === "pending" ||
-                        item.status === "paused") && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => void resumeServerTransfer(item)}
-                          disabled={busy}
-                        >
-                          {localize("按任务能力恢复", "Resume (task supports it)")}
-                        </Button>
-                      )}
-                    {item.source === "server" &&
-                      (item.status === "pending" ||
-                        item.status === "uploading" ||
-                        item.status === "paused") && (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() =>
-                            setPendingServerCancel(item.taskId || null)
-                          }
-                          disabled={busy || !item.taskId}
-                        >
-                          {t("common.cancel")}
-                        </Button>
-                      )}
-                    {item.source !== "server" && item.status === "failed" && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => void retryUpload(item)}
-                        disabled={busy}
-                      >
-                        {localize("重新开始（从头上传）", "Restart (upload from the beginning)")}
-                      </Button>
-                    )}
-                  </div>
-                <div className="h-2 overflow-hidden rounded bg-muted">
-                  <div
-                    className={`h-full transition-all ${item.status === "failed" ? "bg-destructive" : item.status === "cancelled" ? "bg-amber-500" : "bg-primary"}`}
-                    style={{
-                      width: `${item.size > 0 ? Math.min(100, (item.uploaded / item.size) * 100) : 0}%`,
-                    }}
-                  />
-                </div>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-      )}
+      <TransferPanel fm={fm} />
     </>
   );
 }

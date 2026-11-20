@@ -163,6 +163,15 @@ func (s *Service) ReconcileLifecycle(ctx context.Context) error {
 	return nil
 }
 func (s *Service) Update(id string, n Status, bytes int64, checksum string) (Task, error) {
+	return s.update(id, n, bytes, checksum, nil)
+}
+
+// Stop moves a transfer to status and records why it stopped.
+func (s *Service) Stop(id string, n Status, reason string) (Task, error) {
+	return s.update(id, n, -1, "", &reason)
+}
+
+func (s *Service) update(id string, n Status, bytes int64, checksum string, reason *string) (Task, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var t Task
@@ -192,6 +201,12 @@ func (s *Service) Update(id string, n Status, bytes int64, checksum string) (Tas
 	}
 	if checksum != "" {
 		t.Checksum = checksum
+	}
+	switch {
+	case reason != nil:
+		t.Error = *reason
+	case n == Running || n == Success:
+		t.Error = ""
 	}
 	t.UpdatedAt = s.now().UTC()
 	if s.store != nil {
@@ -224,7 +239,9 @@ func transferLifecycleStatus(status Status) taskcenter.Status {
 	case Cancelled:
 		return taskcenter.Cancelled
 	case Interrupted:
-		return taskcenter.Interrupted
+		// The task center treats "interrupted" as final, but a transfer
+		// continues from it; mirror it as paused so a resume can follow.
+		return taskcenter.Paused
 	default:
 		return taskcenter.Queued
 	}
@@ -246,7 +263,7 @@ func (s *Service) syncLifecycle(ctx context.Context, task Task) error {
 	if task.Size > 0 {
 		progress = int(task.Transferred * 100 / task.Size)
 	}
-	_, err := s.TaskCenter.UpdateFields(ctx, task.UserID, "admin", task.ID, transferLifecycleStatus(task.Status), progress, "transfer status: "+string(task.Status), "")
+	_, err := s.TaskCenter.UpdateFields(ctx, task.UserID, "admin", task.ID, transferLifecycleStatus(task.Status), progress, "transfer status: "+string(task.Status), task.Error)
 	return err
 }
 

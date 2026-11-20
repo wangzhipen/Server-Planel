@@ -110,7 +110,7 @@ func TestOperationsFileUploadRejectsOutOfOrderAndOversizedChunks(t *testing.T) {
 	if err := json.Unmarshal(response.Payload, &result); err != nil || result["error"] != "upload offset is invalid" {
 		t.Fatalf("out of order result=%s err=%v", response.Payload, err)
 	}
-	op.Handle(ctx, protocol.TunnelFrame{Type: "data", SessionID: "file-1", Payload: payload(protocol.FileRequest{Action: "upload.chunk", Offset: 0, Sequence: 0, Data: mustJSON(make([]byte, 64*1024+1))})}, send)
+	op.Handle(ctx, protocol.TunnelFrame{Type: "data", SessionID: "file-1", Payload: payload(protocol.FileRequest{Action: "upload.chunk", Offset: 0, Sequence: 0, Data: mustJSON(make([]byte, maxUploadChunk+1))})}, send)
 	response = <-frames
 	if err := json.Unmarshal(response.Payload, &result); err != nil || result["error"] != "upload chunk exceeds protocol limit" {
 		t.Fatalf("oversized result=%s err=%v", response.Payload, err)

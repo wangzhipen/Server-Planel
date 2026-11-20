@@ -76,6 +76,19 @@ type FileRequest struct {
 	Mode             string          `json:"mode,omitempty"`
 	// Paths lists the sources of "archive.create".
 	Paths []string `json:"paths,omitempty"`
+	// Staged uploads write a hidden file next to the target and move it into
+	// place on finalize, so an interrupted upload never leaves a cut-off file
+	// under the real name. Resume continues that hidden file from its current
+	// size (the reply's offset); Overwrite lets finalize replace an existing
+	// file. Older Agents ignore all three and write the target directly.
+	Staged    bool `json:"staged,omitempty"`
+	Resume    bool `json:"resume,omitempty"`
+	Overwrite bool `json:"overwrite,omitempty"`
+	// Limit makes "download" stop after about this many bytes with a
+	// "download.segment" frame, so the reader asks for the next part when it
+	// is ready instead of the whole file filling the tunnel. Older Agents
+	// ignore it and send the whole file.
+	Limit int64 `json:"limit,omitempty"`
 }
 
 type FileEntry struct {

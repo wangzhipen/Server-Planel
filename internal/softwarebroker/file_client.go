@@ -27,18 +27,20 @@ func RelayFile(ctx context.Context, socket string, roots []string, frame protoco
 	if errors.Is(err, os.ErrNotExist) {
 		return false
 	}
-	fail := func() bool {
+	// The cause goes with the error (B4-07): "unavailable" alone could not
+	// tell a missing socket from a refused or garbled request.
+	fail := func(cause string) bool {
 		if frame.Type != "close" {
-			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "restricted file helper is unavailable"})
+			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "restricted file helper is unavailable: " + cause})
 		}
 		return true
 	}
 	if err != nil || info.Mode()&os.ModeSocket == 0 {
-		return fail()
+		return fail("no helper socket")
 	}
 	body, err := json.Marshal(fileRelayRequest{Roots: roots, Frame: frame})
 	if err != nil || len(body) > 4<<20 {
-		return fail()
+		return fail("request too large")
 	}
 	transport := &http.Transport{Proxy: nil, DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "unix", socket)
@@ -46,27 +48,30 @@ func RelayFile(ctx context.Context, socket string, roots []string, frame protoco
 	defer transport.CloseIdleConnections()
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://software-helper/v1/file", bytes.NewReader(body))
 	if err != nil {
-		return fail()
+		return fail("request failed")
 	}
 	request.Header.Set("Content-Type", "application/json")
 	response, err := (&http.Client{Transport: transport}).Do(request)
 	if err != nil {
-		return fail()
+		return fail("connect: " + err.Error())
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return fail()
+		return fail("status " + response.Status)
 	}
 	scanner := bufio.NewScanner(response.Body)
 	scanner.Buffer(make([]byte, 64<<10), 8<<20)
 	for scanner.Scan() {
 		var reply protocol.TunnelFrame
 		if json.Unmarshal(scanner.Bytes(), &reply) != nil {
-			return fail()
+			return fail("unreadable reply")
 		}
 		if send(reply) != nil {
 			return true
 		}
+	}
+	if scanner.Err() != nil {
+		return fail("reply cut off: " + scanner.Err().Error())
 	}
 	return true
 }

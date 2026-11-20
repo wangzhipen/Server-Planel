@@ -1,6 +1,10 @@
 // Uploads and downloads: chunked over the session, resumable on the server,
 // from drops, the local pane and the desktop clipboard.
 import { fileNameError } from "@/lib/file-experience";
+import { formatBytes } from "@/lib/formatters";
+
+// What an Agent without staged uploads accepts in one upload.
+const LEGACY_UPLOAD_LIMIT = 256 * 1024 * 1024;
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from "react";
 import { File } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -22,6 +26,7 @@ export function useFileTransfers(ctx: ReturnType<typeof useFileManagerState> & R
     file: File,
     directory: string,
     owner: symbol,
+    overwrite = false,
   ) {
     const request = (value: Frame) => requestFile(value, undefined, owner);
     const target = `${directory.replace(/[\\/]$/, "")}/${file.name}`;
@@ -32,15 +37,23 @@ export function useFileTransfers(ctx: ReturnType<typeof useFileManagerState> & R
     });
     let sequence = 0;
     const startedAt = Date.now();
+    // A current Agent writes a hidden file and moves it into place at the
+    // end: a retry continues where the last attempt stopped, and an existing
+    // file is replaced only when the user confirmed it (B4-01/B4-02).
+    const staged = fileCapabilities.stagedUpload === true;
+    const chunkSize = staged ? Math.min(Math.max(Number(fileCapabilities.uploadChunk) || 0, 64 * 1024), 512 * 1024) : 64 * 1024;
     try {
-      await request({
+      const begun = await request({
         action: "upload.begin",
         path: target,
         size: file.size,
         offset: 0,
+        ...(staged ? { staged: true, resume: true, overwrite } : {}),
       });
-      const chunkSize = 64 * 1024;
-      for (let offset = 0; offset < file.size; offset += chunkSize) {
+      const resumeAt = staged ? Math.min(Math.max(Number(object(begun.payload).offset) || 0, 0), file.size) : 0;
+      const startedFrom = resumeAt;
+      if (resumeAt > 0) updateUpload(item.id, { uploaded: resumeAt });
+      for (let offset = resumeAt; offset < file.size; offset += chunkSize) {
         if (uploadCancelRef.current) {
           await request({ action: "upload.cancel", path: target });
           updateUpload(item.id, { status: "cancelled" });
@@ -58,7 +71,7 @@ export function useFileTransfers(ctx: ReturnType<typeof useFileManagerState> & R
         const uploaded = Math.min(offset + chunk.byteLength, file.size);
         updateUpload(item.id, {
           uploaded,
-          speed: uploaded / Math.max((Date.now() - startedAt) / 1000, 0.001),
+          speed: (uploaded - startedFrom) / Math.max((Date.now() - startedAt) / 1000, 0.001),
         });
       }
       if (uploadCancelRef.current) {
@@ -153,10 +166,15 @@ export function useFileTransfers(ctx: ReturnType<typeof useFileManagerState> & R
     if (!files.length || operationRef.current) return;
     const conflicts = files.filter((f) => entries.some((e) => e.name === f.name));
     if (files.some((f) => fileNameError(f.name)) || conflicts.some((f) => entries.some((e) => e.name === f.name && e.directory))) { setError(localize("上传名称不合法或与目录冲突，请更名后重试", "An upload name is invalid or clashes with a directory; rename and retry")); return; }
-    if (conflicts.length) { setOverwriteNames(conflicts.map((f) => f.name)); setOverwriteAction(() => () => void uploadFiles(files, copyAfter)); }
+    // Say the limit before sending anything (B4-03).
+    const limit = Number(fileCapabilities.maxTransfer) > 0 ? Number(fileCapabilities.maxTransfer) : LEGACY_UPLOAD_LIMIT;
+    const tooLarge = files.find((f) => f.size > limit);
+    if (tooLarge) { setError(t(limit === LEGACY_UPLOAD_LIMIT ? "inspectionFixes.uploadTooLargeOldAgent" : "inspectionFixes.uploadTooLarge", { name: tooLarge.name, limit: formatBytes(limit) })); return; }
+    if (conflicts.length && fileCapabilities.stagedUpload !== true) { setError(t("inspectionFixes.overwriteNeedsAgent")); return; }
+    if (conflicts.length) { setOverwriteNames(conflicts.map((f) => f.name)); setOverwriteAction(() => () => void uploadFiles(files, copyAfter, conflicts.map((f) => f.name))); }
     else void uploadFiles(files, copyAfter);
   }
-  async function uploadFiles(files: File[], copyAfter = false) {
+  async function uploadFiles(files: File[], copyAfter = false, replace: string[] = []) {
     if (!files.length || !path || busy) return;
     const items = files.map((file, index) => ({
       id: `${Date.now()}-${index}-${file.name}`,
@@ -164,6 +182,7 @@ export function useFileTransfers(ctx: ReturnType<typeof useFileManagerState> & R
       size: file.size,
       uploaded: 0,
       status: "pending" as const,
+      overwrite: replace.includes(file.name),
     }));
     for (const item of items)
       uploadFilesRef.current.set(item.id, files[items.indexOf(item)]);
@@ -182,7 +201,7 @@ export function useFileTransfers(ctx: ReturnType<typeof useFileManagerState> & R
         }
         const file = uploadFilesRef.current.get(item.id);
         if (file) {
-          const complete = await transferUpload(item, file, path, operation);
+          const complete = await transferUpload(item, file, path, operation, replace.includes(file.name));
           if (complete) uploadedPaths.push(`${path.replace(/[\\/]$/, "")}/${file.name}`);
           succeeded = complete || succeeded;
         }
@@ -269,7 +288,7 @@ export function useFileTransfers(ctx: ReturnType<typeof useFileManagerState> & R
     const request = (value: Frame, timeout?: number) => requestFile(value, timeout, operation);
     setError("");
     try {
-      if (await transferUpload(item, file, path, operation)) loadPath(path);
+      if (await transferUpload(item, file, path, operation, item.overwrite === true)) loadPath(path);
     } finally {
       finishOperation(operation);
     }

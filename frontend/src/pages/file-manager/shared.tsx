@@ -60,11 +60,14 @@ export type UploadItem = {
     | "pending"
     | "uploading"
     | "paused"
+    | "interrupted"
     | "success"
     | "failed"
     | "cancelled";
   source?: "browser" | "server";
   taskId?: string;
+  /** The user confirmed replacing an existing file with this upload. */
+  overwrite?: boolean;
   speed?: number;
   error?: string;
 };
@@ -206,7 +209,15 @@ export function useFileHost(preferredHostId?: string) {
 }
 
 // The Agent reports file errors in English.
-export function fileFrameError(message: string) {
+export function fileFrameError(message: string): string {
+  // A transfer reason names the side that failed (B4-04).
+  const side = /^(source|destination) Agent: (.+)$/.exec(message);
+  if (side) return translate(side[1] === "source" ? "inspectionFixes.errSource" : "inspectionFixes.errDestination", { reason: fileFrameError(side[2]) });
+  const helper = /^restricted file helper is unavailable(?:: (.+))?$/.exec(message);
+  if (helper) return translate("inspectionFixes.errHelper", { cause: helper[1] || "-" });
+  const agentErrors: Record<string, string> = { "upload size is invalid": "errUploadSize", "upload chunk exceeds protocol limit": "errChunk", "download exceeds maximum size": "errDownloadSize", "upload cannot keep the file's owner": "errOwner", "upload replace failed": "errReplace" };
+  const known = Object.keys(agentErrors).find((key) => message === key || message.startsWith(key + ":"));
+  if (known) return translate(`inspectionFixes.${agentErrors[known]}`);
   if (message === "this is a system directory and cannot be deleted or moved here") return localize("这是系统目录，不能在这里删除或移动", "This is a system directory and cannot be deleted or moved here");
   if (message === "file path is denied") return localize("该路径不在主机允许访问的范围内", "This path is outside the host's allowed roots");
   if (message.endsWith("target already exists")) return localize("目标已存在，未做任何更改", "The target already exists; nothing was changed");

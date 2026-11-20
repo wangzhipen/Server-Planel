@@ -574,6 +574,13 @@ SELECT id,user_id,'software',id,host_id,operation || ' ' || software,
 		return err
 	}
 	err = nil // an already-present compatible images column is not a migration failure
+	// Why a transfer stopped (B4-04, 2026-11 inspection).
+	if _, alterErr := s.database.ExecContext(ctx, `ALTER TABLE transfer_tasks ADD COLUMN last_error TEXT NOT NULL DEFAULT ''`); alterErr != nil {
+		lower := strings.ToLower(alterErr.Error())
+		if !strings.Contains(lower, "duplicate column") && !strings.Contains(lower, "already exists") {
+			return alterErr
+		}
+	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	if existingVersion.Valid {
 		if existingVersion.Int64 < CurrentSchemaVersion {

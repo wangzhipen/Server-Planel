@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { virtualWindow } from "@/lib/data-table";
 // The listing of a folder, beside the local pane when it is open.
 import { MAX_TEXT_BYTES } from "@/lib/file-experience";
-import { ClipboardPaste, Copy, FileArchive, FolderInput, CornerLeftUp, Download, File, FolderOpen, Loader2, Pencil, Plus, RefreshCw, Scissors, Search, Trash2, Upload, X, MonitorUp, HardDrive, KeyRound, Send, TextSearch, Recycle } from "lucide-react";
+import { ClipboardPaste, Copy, FileArchive, FolderInput, CornerLeftUp, Download, File, FolderOpen, Loader2, Pencil, Plus, RefreshCw, Scissors, Search, Trash2, Upload, X, MonitorUp, HardDrive, KeyRound, Send, TextSearch, Recycle, MoreHorizontal } from "lucide-react";
+import { DropdownMenu } from "@/components/ui/dropdown-menu";
 import { openContextMenu } from "@/lib/context-menu";
 import { handFilesToAgent } from "@/pages/file-manager/hand-off";
 import { copyItem } from "@/lib/entity-menus";
@@ -53,9 +54,9 @@ export function FileListPane({ fm }: { fm: FileManagerController }) {
       <Card className="min-w-0">
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
+            <div className="min-w-0 flex-1">
               <CardTitle>{t("core.filePath")}</CardTitle>
-              <CardDescription>
+              <CardDescription className="truncate" title={path || undefined}>
                 {path || (socket ? localize("正在读取…", "Reading…") : t("core.disconnected"))}
               </CardDescription>
             </div>
@@ -91,7 +92,7 @@ export function FileListPane({ fm }: { fm: FileManagerController }) {
               disabled={!socket || !path || parent === path || busy || listing} disabledReason={fileUnavailable || (parent === path ? localize("已在允许访问的根目录", "Already at an allowed root") : undefined)}
             >
               <CornerLeftUp className="h-4 w-4" />
-              {t("core.up")}
+              <span className="sr-only sm:not-sr-only">{t("core.up")}</span>
             </Button>
             <Button
               size="sm"
@@ -100,7 +101,7 @@ export function FileListPane({ fm }: { fm: FileManagerController }) {
               disabled={!socket || !path || busy || listing} disabledReason={fileUnavailable}
             >
               <Plus className="h-4 w-4" />
-              {t("core.newFolder")}
+              <span className="sr-only sm:not-sr-only">{t("core.newFolder")}</span>
             </Button>
             <Button
               size="sm"
@@ -109,9 +110,9 @@ export function FileListPane({ fm }: { fm: FileManagerController }) {
               disabled={!socket || !path || busy || listing} disabledReason={fileUnavailable}
             >
               <File className="h-4 w-4" />
-              {t("core.newFile")}
+              <span className="sr-only sm:not-sr-only">{t("core.newFile")}</span>
             </Button>
-            <Button size="sm" variant="outline" onClick={() => uploadInputRef.current?.click()} disabled={!socket || busy || listing} disabledReason={fileUnavailable}><Upload className="h-4 w-4" />{t("core.upload")}</Button>
+            <Button size="sm" variant="outline" onClick={() => uploadInputRef.current?.click()} disabled={!socket || busy || listing} disabledReason={fileUnavailable}><Upload className="h-4 w-4" /><span className="sr-only sm:not-sr-only">{t("core.upload")}</span></Button>
             <Input ref={uploadInputRef} type="file" aria-label={localize("上传文件", "Upload files")} multiple className="hidden" onChange={upload} disabled={!socket || busy || listing} />
             <Button
               size="sm"
@@ -129,16 +130,22 @@ export function FileListPane({ fm }: { fm: FileManagerController }) {
               }
             >
               <Pencil className="h-4 w-4" />
-              {t("core.rename")}
+              <span className="sr-only sm:not-sr-only">{t("core.rename")}</span>
             </Button>
-            <Button size="sm" variant="outline" onClick={beginArchive} disabled={!selected.length || !socket || busy || fileCapabilities.archive !== true} disabledReason={fileCapabilities.archive !== true ? localize("当前执行器版本不支持压缩，请升级 Agent", "This executor cannot create archives; upgrade the Agent") : undefined}><FileArchive className="h-4 w-4" />{localize("压缩", "Compress")}</Button>
-            <Button size="sm" variant="outline" onClick={() => pickClipboard("copy")} disabled={!selected.length || !socket || busy}><Copy className="h-4 w-4" />{localize("复制", "Copy")}</Button>
-            {fileCapabilities.dirSize === true && <Button size="sm" variant="outline" onClick={() => void measureFolders(visibleEntries)} disabled={!socket || busy || listing || !visibleEntries.some((entry) => entry.directory)} title={localize("逐个统计当前列表里文件夹的大小", "Count the size of each folder in this list")}><HardDrive className="h-4 w-4" />{localize("计算文件夹大小", "Folder sizes")}</Button>}
-            <Button size="sm" variant="outline" onClick={() => pickClipboard("cut")} disabled={!selected.length || !socket || busy || fileCapabilities.noReplaceMove !== true} disabledReason={fileCapabilities.noReplaceMove !== true ? localize("当前执行器未声明目标不覆盖能力", "This executor does not declare no-overwrite moves") : undefined}><Scissors className="h-4 w-4" />{localize("剪切", "Cut")}</Button>
-            {linuxTools && <Button size="sm" variant="outline" onClick={() => setBulkPermissions([...selected])} disabled={!selected.length || busy}><KeyRound className="h-4 w-4" />{localize("权限/所有者", "Mode/owner")}</Button>}
-            {(host.hosts.data?.hosts.length || 0) > 1 && <Button size="sm" variant="outline" onClick={() => setSendPaths(visibleEntries.filter((entry) => entry.path && !entry.directory && selected.includes(entry.path)).map((entry) => entry.path as string))} disabled={busy || !visibleEntries.some((entry) => entry.path && !entry.directory && selected.includes(entry.path))} disabledReason={localize("选择要发送的文件（不含文件夹）", "Select files to send (not folders)")}><Send className="h-4 w-4" />{localize("发送到其他主机", "Send to host")}</Button>}
-            {linuxTools && <Button size="sm" variant="outline" onClick={() => setGrepOpen(true)} disabled={!socket}><TextSearch className="h-4 w-4" />{localize("搜索内容", "Search contents")}</Button>}
-            {host.hostId && isLinuxHost(host.host?.os) && <Button size="sm" variant="outline" onClick={() => setTrashOpen(true)}><Recycle className="h-4 w-4" />{localize("回收站", "Recycle bin")}</Button>}
+            <Button size="sm" variant="outline" onClick={() => pickClipboard("copy")} disabled={!selected.length || !socket || busy}><Copy className="h-4 w-4" /><span className="sr-only sm:not-sr-only">{localize("复制", "Copy")}</span></Button>
+            <Button size="sm" variant="outline" onClick={() => pickClipboard("cut")} disabled={!selected.length || !socket || busy || fileCapabilities.noReplaceMove !== true} disabledReason={fileCapabilities.noReplaceMove !== true ? localize("当前执行器未声明目标不覆盖能力", "This executor does not declare no-overwrite moves") : undefined}><Scissors className="h-4 w-4" /><span className="sr-only sm:not-sr-only">{localize("剪切", "Cut")}</span></Button>
+            <DropdownMenu
+              label={t("inspectionFixes.moreActions")}
+              trigger={<span className="inline-flex h-9 items-center gap-1.5 rounded-md border px-3 text-sm"><MoreHorizontal className="h-4 w-4" /><span className="sr-only sm:not-sr-only">{t("inspectionFixes.moreActions")}</span></span>}
+              items={[
+                { label: localize("压缩", "Compress"), icon: <FileArchive className="h-4 w-4" />, onSelect: beginArchive, disabled: !selected.length || !socket || busy || fileCapabilities.archive !== true, hint: fileCapabilities.archive !== true ? localize("当前执行器版本不支持压缩，请升级 Agent", "This executor cannot create archives; upgrade the Agent") : undefined },
+                ...(fileCapabilities.dirSize === true ? [{ label: localize("计算文件夹大小", "Folder sizes"), icon: <HardDrive className="h-4 w-4" />, onSelect: () => void measureFolders(visibleEntries), disabled: !socket || busy || listing || !visibleEntries.some((entry) => entry.directory) }] : []),
+                ...(linuxTools ? [{ label: localize("权限/所有者", "Mode/owner"), icon: <KeyRound className="h-4 w-4" />, onSelect: () => setBulkPermissions([...selected]), disabled: !selected.length || busy }] : []),
+                ...((host.hosts.data?.hosts.length || 0) > 1 ? [{ label: localize("发送到其他主机", "Send to host"), icon: <Send className="h-4 w-4" />, onSelect: () => setSendPaths(visibleEntries.filter((entry) => entry.path && !entry.directory && selected.includes(entry.path)).map((entry) => entry.path as string)), disabled: busy || !visibleEntries.some((entry) => entry.path && !entry.directory && selected.includes(entry.path)), hint: busy || visibleEntries.some((entry) => entry.path && !entry.directory && selected.includes(entry.path)) ? undefined : t("inspectionFixes.selectFilesFirst") }] : []),
+                ...(linuxTools ? [{ label: localize("搜索内容", "Search contents"), icon: <TextSearch className="h-4 w-4" />, onSelect: () => setGrepOpen(true), disabled: !socket }] : []),
+                ...(host.hostId && isLinuxHost(host.host?.os) ? [{ label: localize("回收站", "Recycle bin"), icon: <Recycle className="h-4 w-4" />, onSelect: () => setTrashOpen(true) }] : []),
+              ]}
+            />
             {/* Shown once something is selected: a red button with nothing to
                 delete only draws the eye. */}
             {selected.length > 0 && (
@@ -232,11 +239,12 @@ export function FileListPane({ fm }: { fm: FileManagerController }) {
                           }
                         />
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="min-w-[12rem]">
                         <Button
                           variant="link"
                           size="inline"
-                          className={windowed ? "flex max-w-[24rem] items-center justify-start gap-2 truncate text-left font-medium text-foreground" : "flex max-w-[24rem] items-center justify-start gap-2 whitespace-normal break-all text-left font-medium text-foreground"}
+                          className={windowed ? "flex max-w-[24rem] items-center justify-start gap-2 truncate text-left font-medium text-foreground" : "flex max-w-[24rem] items-center justify-start gap-2 whitespace-normal text-left font-medium text-foreground"}
+                          title={entry.name}
                           disabled={busy || listing}
                           onClick={() =>
                             entry.directory
@@ -247,7 +255,8 @@ export function FileListPane({ fm }: { fm: FileManagerController }) {
                           <KindIcon
                             className={`h-4 w-4 ${entry.directory ? "text-primary" : ""}`}
                           />
-                          {entry.name}
+                          {/* Long names stay within two lines; the full name is the title (U-03). */}
+                          <span className={windowed ? "min-w-0 truncate" : "line-clamp-2 min-w-0 break-all"}>{entry.name}</span>
                         </Button>
                         {search && <p className={windowed ? "mt-0.5 truncate pl-6 font-mono text-xs text-muted-foreground" : "mt-0.5 break-all pl-6 font-mono text-xs text-muted-foreground"} title={entry.path}>{entry.path}</p>}
                       </TableCell>

@@ -743,3 +743,5 @@ CREATE INDEX IF NOT EXISTS log_audit_events_received ON log_audit_events(receive
 CREATE TABLE IF NOT EXISTS log_audit_sources (host_id TEXT NOT NULL, source TEXT NOT NULL, epoch TEXT NOT NULL DEFAULT '', last_seq BIGINT NOT NULL DEFAULT 0, last_at TEXT NOT NULL DEFAULT '', received_at TEXT NOT NULL DEFAULT '', mode TEXT NOT NULL DEFAULT '', buffer_bytes BIGINT NOT NULL DEFAULT 0, dropped BIGINT NOT NULL DEFAULT 0, gaps BIGINT NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '', PRIMARY KEY (host_id, source));
 CREATE TABLE IF NOT EXISTS log_audit_anchors (host_id TEXT PRIMARY KEY, chain_seq BIGINT NOT NULL, hash TEXT NOT NULL, moved_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS log_audit_checks (host_id TEXT PRIMARY KEY, checked_at TEXT NOT NULL, result TEXT NOT NULL);
+-- Why a transfer stopped (B4-04, 2026-11 inspection).
+ALTER TABLE transfer_tasks ADD COLUMN IF NOT EXISTS last_error TEXT NOT NULL DEFAULT '';

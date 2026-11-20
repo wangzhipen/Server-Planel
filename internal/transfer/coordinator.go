@@ -119,17 +119,39 @@ func (c *Coordinator) Run(parent context.Context, user hosts.User, id string) (e
 		delete(c.agents, id)
 		c.mu.Unlock()
 	}()
+	for attempt := 1; ; attempt++ {
+		err = c.attempt(ctx, stop, user, id)
+		if err == nil || attempt >= transferAttempts || ctx.Err() != nil || c.stopped(id) || !retriable(err) {
+			return err
+		}
+		// B4-07: one failed chunk (a busy file helper, a dropped tunnel) used
+		// to end the transfer; it now continues from what the destination holds.
+		log.Printf("transfer %s: attempt %d stopped, retrying: %v", id, attempt, err)
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(transferRetryDelay):
+		}
+	}
+}
+
+// attempt runs one relay from the progress saved so far.
+func (c *Coordinator) attempt(ctx context.Context, stop context.CancelFunc, user hosts.User, id string) error {
+	t, err := c.service.Get(ctx, id)
+	if err != nil {
+		return fmt.Errorf("load task: %w", err)
+	}
 	sourceSession, err := c.sessions.Open(ctx, user, t.SourceHostID, agentsession.Transfer)
 	if err != nil {
 		log.Printf("transfer %s: %s: %v", id, "open a session on the source host", err)
-		_ = c.mark(t.ID, Interrupted)
+		_ = c.fail(t.ID, Interrupted, err)
 		return err
 	}
 	defer c.sessions.Close(sourceSession.ID)
 	destinationSession, err := c.sessions.Open(ctx, user, t.DestinationHostID, agentsession.Transfer)
 	if err != nil {
 		log.Printf("transfer %s: %s: %v", id, "open a session on the destination host", err)
-		_ = c.mark(t.ID, Interrupted)
+		_ = c.fail(t.ID, Interrupted, err)
 		return err
 	}
 	defer c.sessions.Close(destinationSession.ID)
@@ -137,14 +159,14 @@ func (c *Coordinator) Run(parent context.Context, user hosts.User, id string) (e
 	source, err := c.openChannel(ctx, stop, sourceSession)
 	if err != nil {
 		log.Printf("transfer %s: %s: %v", id, "open the source channel", err)
-		_ = c.mark(t.ID, Interrupted)
+		_ = c.fail(t.ID, Interrupted, err)
 		return err
 	}
 	defer c.tunnel.Close(sourceSession.ID)
 	destination, err := c.openChannel(ctx, stop, destinationSession)
 	if err != nil {
 		log.Printf("transfer %s: %s: %v", id, "open the destination channel", err)
-		_ = c.mark(t.ID, Interrupted)
+		_ = c.fail(t.ID, Interrupted, err)
 		return err
 	}
 	defer c.tunnel.Close(destinationSession.ID)
@@ -153,12 +175,12 @@ func (c *Coordinator) Run(parent context.Context, user hosts.User, id string) (e
 	c.mu.Unlock()
 	if err = awaitOpened(ctx, source); err != nil {
 		log.Printf("transfer %s: %s: %v", id, "source Agent did not open the channel", err)
-		_ = c.mark(t.ID, Interrupted)
+		_ = c.fail(t.ID, Interrupted, err)
 		return err
 	}
 	if err = awaitOpened(ctx, destination); err != nil {
 		log.Printf("transfer %s: %s: %v", id, "destination Agent did not open the channel", err)
-		_ = c.mark(t.ID, Interrupted)
+		_ = c.fail(t.ID, Interrupted, err)
 		return err
 	}
 	_, _ = c.service.Update(id, Running, t.Transferred, "")
@@ -182,7 +204,7 @@ func (c *Coordinator) Run(parent context.Context, user hosts.User, id string) (e
 		}
 		c.mu.Unlock()
 		log.Printf("V4 transfer relay stopped: task=%s status=%s error=%v", id, status, err)
-		_ = c.mark(t.ID, status)
+		_ = c.fail(t.ID, status, err)
 		return err
 	}
 	_, err = c.service.FinalizeCopied(id, copied, sum)
@@ -232,4 +254,18 @@ func awaitOpened(ctx context.Context, channel *agenttunnel.Channel) error {
 func (c *Coordinator) mark(id string, status Status) error {
 	_, err := c.service.Update(id, status, -1, "")
 	return err
+}
+
+// fail records why a transfer stopped (B4-04: the reason used to be only in
+// the panel log, the task just said "interrupted").
+func (c *Coordinator) fail(id string, status Status, cause error) error {
+	_, err := c.service.Stop(id, status, describeFailure(cause))
+	return err
+}
+
+// stopped reports a stop the user or an Agent disconnect asked for.
+func (c *Coordinator) stopped(id string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.reasons[id] != ""
 }

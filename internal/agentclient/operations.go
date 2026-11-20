@@ -138,6 +138,10 @@ type uploadSession struct {
 	written      int64
 	nextSequence uint64
 	created      bool
+	// staged: path is the hidden file and target the real name (upload_staged.go).
+	staged    bool
+	target    string
+	overwrite bool
 }
 type desktopSession struct {
 	conn       net.Conn
@@ -184,8 +188,16 @@ type databaseSession struct {
 }
 
 const (
-	desktopChunkSize      = 256 * 1024
-	maxAgentTransferBytes = 256 << 20
+	desktopChunkSize = 256 * 1024
+	// Uploads and downloads stream in chunks and never sit in memory whole,
+	// so the cap only guards against nonsense sizes (B4-03, 2026-11
+	// inspection: 256 MiB left no way to move a 1 GB file).
+	maxAgentTransferBytes = 64 << 30
+	// maxUploadChunk keeps one chunk's frame (base64 in JSON) under the
+	// tunnel's 1 MiB frame limit; maxDownloadChunk is what one download
+	// frame carries.
+	maxUploadChunk   = 512 << 10
+	maxDownloadChunk = 256 << 10
 )
 
 func NewOperations(policy fileaccess.Policy) *Operations {
@@ -792,7 +804,7 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 		}
 		result = map[string]any{"success": true, "action": request.Action, "entries": entries}
 	case "capabilities":
-		result = map[string]any{"revision": true, "chmod": runtime.GOOS != "windows", "writeConcurrency": "executor-process", "externalWriterCAS": false, "atomicReplacement": runtime.GOOS != "windows", "noReplaceMove": runtime.GOOS == "linux" || runtime.GOOS == "windows", "archive": true, "deleteTree": true, "dirSize": true, "clipboardFiles": runtime.GOOS == "windows"}
+		result = map[string]any{"revision": true, "chmod": runtime.GOOS != "windows", "writeConcurrency": "executor-process", "externalWriterCAS": false, "atomicReplacement": runtime.GOOS != "windows", "noReplaceMove": runtime.GOOS == "linux" || runtime.GOOS == "windows", "archive": true, "deleteTree": true, "dirSize": true, "clipboardFiles": runtime.GOOS == "windows", "stagedUpload": true, "uploadChunk": maxUploadChunk, "maxTransfer": int64(maxAgentTransferBytes), "downloadSegments": true}
 	case "chmod":
 		mode, err := fileaccess.PermissionMode(request.Mode)
 		if err == nil && runtime.GOOS == "windows" {
@@ -1119,6 +1131,9 @@ func (o *Operations) uploadBegin(id, path string, request protocol.FileRequest) 
 		_ = old.file.Close()
 		delete(o.uploads, id)
 	}
+	if request.Staged {
+		return o.stagedBegin(id, path, request)
+	}
 	flags := os.O_CREATE | os.O_WRONLY | os.O_EXCL
 	if request.Offset > 0 {
 		flags = os.O_RDWR
@@ -1187,7 +1202,7 @@ func (o *Operations) uploadChunk(id string, request protocol.FileRequest) any {
 	if request.Sequence != u.nextSequence {
 		return map[string]string{"error": "upload sequence is invalid"}
 	}
-	if len(data) > 64*1024 {
+	if len(data) > maxUploadChunk {
 		return map[string]string{"error": "upload chunk exceeds protocol limit"}
 	}
 	next := request.Offset + int64(len(data))
@@ -1243,6 +1258,9 @@ func (o *Operations) uploadFinalize(id string, request protocol.FileRequest) any
 	}
 	if u.size > 0 && (u.written != u.size || info.Size() != u.size) {
 		return map[string]string{"error": "upload size mismatch"}
+	}
+	if u.staged {
+		return o.stagedFinalize(u, info.Size(), checksum)
 	}
 	if o.adoptParent && u.created {
 		_ = adoptParent(u.path, false)
@@ -1306,8 +1324,11 @@ func (o *Operations) download(id, path string, request protocol.FileRequest, sen
 		return
 	}
 	length := request.Length
-	if length <= 0 || length > 64*1024 {
+	if length <= 0 {
 		length = 64 * 1024
+	}
+	if length > maxDownloadChunk {
+		length = maxDownloadChunk
 	}
 	buf := make([]byte, length)
 	sequence := request.Sequence
@@ -1322,6 +1343,11 @@ func (o *Operations) download(id, path string, request protocol.FileRequest, sen
 				return
 			}
 			_ = send(protocol.TunnelFrame{Type: "data", SessionID: id, Payload: protocolPayload(map[string]any{"action": "download.finalize", "sequence": sequence, "size": offset - request.Offset, "checksum": hex.EncodeToString(digest.Sum(nil))})})
+			return
+		}
+		if request.Limit > 0 && offset-request.Offset >= request.Limit {
+			// The reader asks for the next part when it has room for it.
+			_ = send(protocol.TunnelFrame{Type: "data", SessionID: id, Payload: protocolPayload(map[string]any{"action": "download.segment", "sequence": sequence, "offset": offset, "size": info.Size(), "modified": info.ModTime().UnixNano()})})
 			return
 		}
 		// The panel stopped listening: the rest would only fill the tunnel.
@@ -1480,6 +1506,7 @@ func (o *Operations) resize(frame protocol.TunnelFrame, send func(protocol.Tunne
 		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "shell resize failed"})
 	}
 }
+
 // terminalCoalesce is how long output is gathered before it is sent, and
 // terminalFrameMax how much at most goes into one frame. A PTY returns a few
 // bytes per read; sending each read as its own frame made `seq`/`cat` arrive

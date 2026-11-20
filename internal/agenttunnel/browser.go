@@ -314,7 +314,8 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 	// payload vocabulary to fit without truncating or closing the socket.
 	limit := int64(64 * 1024)
 	if session.Purpose == agentsession.File || session.Purpose == agentsession.Transfer {
-		limit = 384 * 1024
+		// Upload chunks of a current Agent are up to 512 KiB (base64 in JSON).
+		limit = 768 * 1024
 	}
 	ws.SetReadLimit(limit)
 	_ = ws.SetReadDeadline(time.Now().Add(90 * time.Second))

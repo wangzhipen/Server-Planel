@@ -11,7 +11,7 @@ import { useToast } from "@/components/ui/toast";
 import { useI18n } from "@/i18n";
 import { isDesktop, desktopPost } from "@/lib/desktop";
 import { isLinuxHost, linuxPath, loadFavourites } from "@/lib/file-tools";
-import { type Entry, type FileEditor, type PendingFileRequest, type UploadItem, driveRoot, requireSuccess, useFileHost } from "@/pages/file-manager/shared";
+import { type Entry, type FileEditor, type PendingFileRequest, type UploadItem, driveRoot, fileFrameError, requireSuccess, useFileHost } from "@/pages/file-manager/shared";
 import type { FileManagerProps } from "@/pages/file-manager-page";
 
 export function useFileManagerState(props: FileManagerProps) {
@@ -158,7 +158,9 @@ export function useFileManagerState(props: FileManagerProps) {
                 ? "failed"
                 : status === "cancelled"
                   ? "cancelled"
-                  : status === "paused" || status === "interrupted"
+                  : status === "interrupted"
+                    ? "interrupted"
+                    : status === "paused"
                     ? "paused"
                     : status === "running"
                       ? "uploading"
@@ -177,7 +179,8 @@ export function useFileManagerState(props: FileManagerProps) {
             speed: Number(task.speed || task.rate || 0),
             status: normalizedStatus,
             source: "server",
-            error: status === "failed" ? String(task.error || "") : undefined,
+            // Why it stopped (B4-04): a failed or interrupted transfer says so.
+            error: status === "failed" || status === "interrupted" ? fileFrameError(String(task.error || "")) || undefined : undefined,
           };
         }),
     [host.hostId, serverTransfers.data?.tasks, t],
@@ -200,7 +203,9 @@ export function useFileManagerState(props: FileManagerProps) {
   // archive jobs run through the panel's Linux tools.
   const linuxTools = Boolean(host.hostId && isLinuxHost(host.host?.os) && linuxPath(path));
   useEffect(() => { setFavourites(host.hostId ? loadFavourites(host.hostId) : []); }, [host.hostId]);
-  const visibleEntries = search ? search.results : entries;
+  // An upload in progress or waiting for a retry is a hidden ".name.sp-upload"
+  // file next to its target; it is not shown as a file of its own.
+  const visibleEntries = useMemo(() => (search ? search.results : entries).filter((entry) => !/^\..+\.sp-upload$/.test(entry.name || "")), [search, entries]);
   const allSelected = visibleEntries.length > 0 && visibleEntries.every((entry) => entry.path && selected.includes(entry.path));
   const parent =
     driveRoot(path.replace(/[\\/]+$/, "").replace(/[\\/][^\\/]+$/, "")) ||
