@@ -115,6 +115,7 @@ func (h *LogAuditHandler) Timeline(c *gin.Context) {
 		filter := audit.Filter{HostID: hostID, UserID: userID, Since: since, Until: before.Add(-time.Microsecond), IncludeSystem: c.Query("system") == "1", Limit: limit + 1}
 		events, err := h.Audit.List(ctx, filter)
 		if err != nil {
+			attachCause(c, err)
 			c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "audit unavailable"})
 			return
 		}

@@ -203,6 +203,7 @@ func (h *WorkflowHandler) ListTransfers(c *gin.Context) {
 	}
 	items, err := h.transfers.List(c.Request.Context(), principal.ID, transfer.Status(strings.TrimSpace(c.Query("status"))))
 	if err != nil {
+		attachCause(c, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "transfer list unavailable"})
 		return
 	}
@@ -321,6 +322,7 @@ func (h *WorkflowHandler) ListAudit(c *gin.Context) {
 	}
 	items, err := h.audit.List(c.Request.Context(), filter)
 	if err != nil {
+		attachCause(c, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "audit unavailable"})
 		return
 	}
@@ -355,6 +357,7 @@ func (h *WorkflowHandler) GetAuditRetention(c *gin.Context) {
 	}
 	report, err := h.audit.Prune(c.Request.Context(), time.Duration(value.AuditHistoryRetentionDays)*24*time.Hour, 500, true)
 	if err != nil {
+		attachCause(c, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "audit retention unavailable"})
 		return
 	}
@@ -387,6 +390,7 @@ func (h *WorkflowHandler) PruneAuditRetention(c *gin.Context) {
 	}
 	report, err := h.audit.Prune(c.Request.Context(), time.Duration(value.AuditHistoryRetentionDays)*24*time.Hour, input.BatchSize, input.DryRun)
 	if err != nil {
+		attachCause(c, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "audit retention failed"})
 		return
 	}
@@ -410,6 +414,7 @@ func (h *WorkflowHandler) VerifyAudit(c *gin.Context) {
 	}
 	result, err := h.audit.Verify(c.Request.Context())
 	if err != nil {
+		attachCause(c, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "audit verification failed"})
 		return
 	}
@@ -723,6 +728,7 @@ func (h *WorkflowHandler) record(c *gin.Context, principal server.Principal, act
 	}
 }
 func (h *WorkflowHandler) taskError(c *gin.Context, err error) {
+	attachCause(c, err)
 	status, message := http.StatusInternalServerError, "task center unavailable"
 	switch {
 	case errors.Is(err, taskcenter.ErrDenied):
@@ -740,6 +746,7 @@ func (h *WorkflowHandler) taskError(c *gin.Context, err error) {
 	c.JSON(status, gin.H{"success": false, "message": message})
 }
 func (h *WorkflowHandler) userError(c *gin.Context, err error) {
+	attachCause(c, err)
 	status, message := http.StatusInternalServerError, "user management failed"
 	switch {
 	case errors.Is(err, auth.ErrLastAdmin):
@@ -756,6 +763,7 @@ func (h *WorkflowHandler) userError(c *gin.Context, err error) {
 	c.JSON(status, gin.H{"success": false, "message": message})
 }
 func (h *WorkflowHandler) settingsError(c *gin.Context, err error) {
+	attachCause(c, err)
 	status, message := http.StatusInternalServerError, "settings unavailable"
 	if errors.Is(err, settings.ErrInvalid) {
 		status, message = http.StatusBadRequest, "settings are invalid"

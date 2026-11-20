@@ -377,6 +377,7 @@ func (h *DatabaseHandler) mutateWithInput(c *gin.Context, action, pathValue stri
 		if h.backups != nil {
 			item := databaseservice.Backup{ID: uuid.NewString(), HostID: c.Param("hostId"), Engine: databaseservice.NormalizeEngine(input.Engine), Database: input.Database, Path: request.BackupPath, SHA256: checksum, CreatedAt: time.Now().UTC()}
 			if err := h.service.SaveBackup(c.Request.Context(), item); err != nil {
+				attachCause(c, err)
 				c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "database backup record could not be saved"})
 				return
 			}
@@ -458,6 +459,7 @@ func (h *DatabaseHandler) DownloadBackup(c *gin.Context) {
 		return
 	}
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		attachCause(c, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "database backup unavailable"})
 		return
 	}

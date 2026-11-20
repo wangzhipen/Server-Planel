@@ -43,6 +43,7 @@ func (h *AIPromptsHandler) actor(c *gin.Context) (aiprompts.Actor, bool) {
 }
 
 func writePromptError(c *gin.Context, err error) {
+	attachCause(c, err)
 	switch {
 	case errors.Is(err, aiprompts.ErrInvalid), errors.Is(err, aiprompts.ErrFull):
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
@@ -51,6 +52,7 @@ func writePromptError(c *gin.Context, err error) {
 	case errors.Is(err, aiprompts.ErrNotFound):
 		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": err.Error()})
 	default:
+		attachCause(c, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "提示词读写失败"})
 	}
 }

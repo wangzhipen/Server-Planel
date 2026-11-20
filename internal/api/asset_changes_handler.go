@@ -108,6 +108,7 @@ func (h *AssetChangesHandler) List(c *gin.Context) {
 		return
 	}
 	if err != nil {
+		attachCause(c, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "could not read the asset history"})
 		return
 	}
@@ -144,6 +145,7 @@ func (h *AssetChangesHandler) Ack(c *gin.Context) {
 		return
 	}
 	if err != nil {
+		attachCause(c, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "could not read the asset history"})
 		return
 	}
@@ -216,6 +218,7 @@ func (h *AssetChangesHandler) StateDiff(c *gin.Context) {
 		return
 	}
 	if err != nil {
+		attachCause(c, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "could not read the asset history"})
 		return
 	}
@@ -239,6 +242,7 @@ func (h *AssetChangesHandler) ListRules(c *gin.Context) {
 	}
 	rules, err := h.Rules.Rules(c.Request.Context(), host.ID)
 	if err != nil {
+		attachCause(c, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "could not read the ignore rules"})
 		return
 	}
@@ -262,6 +266,7 @@ func (h *AssetChangesHandler) AddRule(c *gin.Context) {
 		return
 	}
 	if err != nil {
+		attachCause(c, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "could not save the ignore rule"})
 		return
 	}
@@ -283,6 +288,7 @@ func (h *AssetChangesHandler) DeleteRule(c *gin.Context) {
 	case errors.Is(err, changetrack.ErrRuleNotFound):
 		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "ignore rule not found"})
 	case err != nil:
+		attachCause(c, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "could not delete the ignore rule"})
 	default:
 		c.JSON(http.StatusOK, gin.H{"success": true})

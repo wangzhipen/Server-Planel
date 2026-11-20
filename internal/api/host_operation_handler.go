@@ -63,6 +63,7 @@ func (h *HostOperationHandler) Run(c *gin.Context) {
 		}
 		hash, err := htpasswd.APR1(input.AuthPassword)
 		if err != nil {
+			attachCause(c, err)
 			c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": hostOperationFailure(err)})
 			return
 		}
@@ -91,6 +92,7 @@ func (h *HostOperationHandler) Run(c *gin.Context) {
 }
 
 func writeHostOperationError(c *gin.Context, err error) {
+	attachCause(c, err)
 	switch {
 	case errors.Is(err, hosts.ErrDenied):
 		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "host operation denied"})

@@ -76,6 +76,15 @@ export function appendLivePoint(points: LivePoint[], point: LivePoint, limit = W
   return next.length > limit ? next.slice(next.length - limit) : next;
 }
 
+/** Which points start a new line segment: those that come over three usual
+ * sample intervals after the one before, so a stretch without samples (an
+ * Agent that was away) shows as a gap and not a straight join (B6-02). */
+export function liveGaps(points: LivePoint[]) {
+  const steps = points.slice(1).map((point, i) => point.at - points[i].at).filter((step) => step > 0).sort((a, b) => a - b);
+  const usual = steps.length ? steps[Math.floor(steps.length / 2)] : 0;
+  return points.map((point, i) => i > 0 && usual > 0 && point.at - points[i - 1].at > usual * 3);
+}
+
 function tone(value: number | undefined, warn: number, danger: number): Tone {
   if (value === undefined) return undefined;
   return value >= danger ? "danger" : value >= warn ? "warn" : "ok";
@@ -141,6 +150,7 @@ function FocusChart({ points, view }: { points: LivePoint[]; view: ChartView }) 
   const y = (value: number) => height - Math.min(1, value / top) * (height - 8) - 4;
   const index = hover ?? points.length - 1;
   const focus = points[index];
+  const gaps = liveGaps(points);
 
   const onMove = (event: MouseEvent<HTMLDivElement>) => {
     if (!points.length) return;
@@ -174,6 +184,7 @@ function FocusChart({ points, view }: { points: LivePoint[]; view: ChartView }) 
             const path = points.map((point, i) => {
               const value = point[serie.key];
               if (value === undefined) { pen = false; return ""; }
+              if (gaps[i]) pen = false;
               const command = pen ? "L" : "M";
               pen = true;
               return `${command}${x(i).toFixed(1)},${y(value).toFixed(1)}`;
@@ -215,7 +226,8 @@ function Trend({ points, keyName, color, max }: { points: LivePoint[]; keyName: 
   const defined = values.filter((value): value is number => value !== undefined);
   if (defined.length < 2) return <div className="h-8" />;
   const top = max ?? Math.max(1, ...defined) * 1.1;
-  const path = values.map((value, i) => value === undefined ? "" : `${i === 0 || values[i - 1] === undefined ? "M" : "L"}${((i / (values.length - 1)) * 120).toFixed(1)},${(30 - Math.min(1, value / top) * 28 - 1).toFixed(1)}`).join(" ");
+  const gaps = liveGaps(points);
+  const path = values.map((value, i) => value === undefined ? "" : `${i === 0 || values[i - 1] === undefined || gaps[i] ? "M" : "L"}${((i / (values.length - 1)) * 120).toFixed(1)},${(30 - Math.min(1, value / top) * 28 - 1).toFixed(1)}`).join(" ");
   return <svg viewBox="0 0 120 30" preserveAspectRatio="none" className="h-8 w-full"><path d={path} fill="none" stroke={color} strokeWidth={1.5} vectorEffect="non-scaling-stroke" /></svg>;
 }
 

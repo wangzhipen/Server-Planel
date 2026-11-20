@@ -315,6 +315,7 @@ func formatVMLabCapacityBytes(value uint64) string {
 	return fmt.Sprintf("%d MiB", mib)
 }
 func writeVMLabError(c *gin.Context, err error) {
+	attachCause(c, err)
 	switch {
 	case errors.Is(err, vmlab.ErrInvalidInput):
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid virtual machine lab request"})
@@ -342,6 +343,7 @@ func writeVMLabError(c *gin.Context, err error) {
 	case errors.Is(err, vmlab.ErrUnavailable), errors.Is(err, vmlab.ErrTaskUnavailable), errors.Is(err, vmlab.ErrCapacityStale), errors.Is(err, vmlab.ErrExecutorUnavailable):
 		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "virtual machine lab is unavailable or host capacity is stale"})
 	default:
+		attachCause(c, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "virtual machine lab request failed"})
 	}
 }

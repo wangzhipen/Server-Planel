@@ -131,6 +131,7 @@ func (h *BatchExecHandler) ListScripts(c *gin.Context) {
 	}
 	scripts, err := h.Scripts.List(c.Request.Context())
 	if err != nil {
+		attachCause(c, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "could not read the script library"})
 		return
 	}
@@ -153,6 +154,7 @@ func (h *BatchExecHandler) SaveScript(c *gin.Context) {
 	case errors.Is(err, batchexec.ErrScriptNotFound):
 		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "script not found"})
 	case err != nil:
+		attachCause(c, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "could not save the script"})
 	default:
 		c.JSON(http.StatusOK, gin.H{"success": true, "script": script})
@@ -168,6 +170,7 @@ func (h *BatchExecHandler) DeleteScript(c *gin.Context) {
 	case errors.Is(err, batchexec.ErrScriptNotFound):
 		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "script not found"})
 	case err != nil:
+		attachCause(c, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "could not delete the script"})
 	default:
 		c.JSON(http.StatusOK, gin.H{"success": true})

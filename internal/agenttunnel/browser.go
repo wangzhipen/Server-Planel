@@ -361,6 +361,10 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 			writeMu.Unlock()
 			_ = ws.Close()
 		}()
+		if session.Purpose == agentsession.Shell || session.Purpose == agentsession.PowerShell {
+			relayTerminal(request.Context(), channel.Receive, write)
+			return
+		}
 		for {
 			frame, readErr := channel.Receive(request.Context())
 			if readErr != nil {

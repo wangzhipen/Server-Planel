@@ -187,6 +187,7 @@ func (h *TermRecHandler) DesktopStream(c *gin.Context) {
 	defer file.Close()
 	reader, err := gzip.NewReader(file)
 	if err != nil {
+		attachCause(c, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "the recording is damaged"})
 		return
 	}

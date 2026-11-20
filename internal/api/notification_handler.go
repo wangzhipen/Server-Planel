@@ -205,6 +205,7 @@ func (h *NotificationHandler) record(ctx context.Context, principal server.Princ
 }
 
 func (h *NotificationHandler) error(c *gin.Context, err error) {
+	attachCause(c, err)
 	status := http.StatusInternalServerError
 	if errors.Is(err, notification.ErrInvalid) {
 		status = http.StatusBadRequest

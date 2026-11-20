@@ -73,10 +73,12 @@ func (h *SystemHandler) record(c *gin.Context, p server.Principal, action, messa
 }
 
 func writeSettingsError(c *gin.Context, err error) {
+	attachCause(c, err)
 	switch {
 	case errors.Is(err, settings.ErrInvalid), errors.Is(err, notification.ErrInvalid), errors.Is(err, auth.ErrInvalidUserInput):
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
 	default:
+		attachCause(c, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "settings operation failed"})
 	}
 }

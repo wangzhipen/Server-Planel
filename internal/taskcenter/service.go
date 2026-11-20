@@ -306,6 +306,11 @@ func (s *Service) SyncMirror(ctx context.Context, item Task) (Task, error) {
 	if existing.Terminal() && existing.Status != item.Status {
 		return existing, nil
 	}
+	// Nothing new about a finished task: leave it alone, so a restart does
+	// not make old tasks look just finished or keep them from being pruned.
+	if existing.Terminal() && redact(item.Message) == existing.Message && redact(item.ErrorMessage) == existing.ErrorMessage && (item.Progress < 0 || item.Progress == existing.Progress) {
+		return existing, nil
+	}
 	if existing.Status == Queued && item.Status == Success {
 		// A source may have completed while the panel was down. Preserve the
 		// lifecycle invariant by recording the implicit running phase before

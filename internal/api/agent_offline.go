@@ -43,3 +43,11 @@ func requestGone(c *gin.Context) bool {
 func writeAgentOffline(c *gin.Context) {
 	c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "code": "AGENT_OFFLINE", "message": agentOfflineMessage})
 }
+
+// attachCause keeps err with the request so the request log can say why a
+// 500 happened; the answer itself stays a plain sentence (O-03).
+func attachCause(c *gin.Context, err error) {
+	if err != nil {
+		_ = c.Error(err)
+	}
+}

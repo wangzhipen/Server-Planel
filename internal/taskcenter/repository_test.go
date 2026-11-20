@@ -2,6 +2,7 @@ package taskcenter
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"path/filepath"
 	"sync"
@@ -206,5 +207,48 @@ func TestRetryIsIdempotentWhenLegacyDuplicatesDisableIndex(t *testing.T) {
 	}
 	if count != 1 {
 		t.Fatalf("new-parent retry children=%d, want 1", count)
+	}
+}
+
+// A finished task mirrored again (software tasks are, on every start) keeps
+// its finish time; r411's restart had made a week of old tasks look just
+// finished in the task tray (2026-11 inspection).
+func TestSyncMirrorKeepsAFinishedTaskAsItWas(t *testing.T) {
+	database, err := migration.Open(filepath.Join(t.TempDir(), "panel.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	if _, err := database.Database().Exec(`INSERT INTO users (id,username,role,password_salt,password_hash,enabled,created_at,updated_at) VALUES ('u1','u1','member','salt','hash',1,'2026-01-01','2026-01-01')`); err != nil {
+		t.Fatal(err)
+	}
+	service := NewService(NewSQLiteStore(database.Database()))
+	clock := time.Date(2026, 11, 18, 19, 0, 0, 0, time.UTC)
+	service.Now = func() time.Time { return clock }
+	item := Task{ID: "software-1", UserID: "u1", Source: SourceSoftware, SourceID: "software-1", Name: "install docker", Status: Success, Progress: 100, Message: "installed"}
+	finishedAt := func() string {
+		var value sql.NullString
+		if err := database.Database().QueryRow(`SELECT finished_at FROM tasks WHERE id='software-1'`).Scan(&value); err != nil {
+			t.Fatal(err)
+		}
+		return value.String
+	}
+	first, err := service.SyncMirror(context.Background(), item)
+	stamp := finishedAt()
+	if err != nil || first.Status != Success || stamp == "" {
+		t.Fatalf("first mirror = %+v, %q, %v", first, stamp, err)
+	}
+	clock = clock.Add(48 * time.Hour)
+	again, err := service.SyncMirror(context.Background(), item)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if finishedAt() != stamp || !again.UpdatedAt.Equal(first.UpdatedAt) {
+		t.Fatalf("finished task moved: %q -> %q, updated %v -> %v", stamp, finishedAt(), first.UpdatedAt, again.UpdatedAt)
+	}
+	item.Message = "installed (corrected)"
+	changed, err := service.SyncMirror(context.Background(), item)
+	if err != nil || changed.Message != "installed (corrected)" || finishedAt() != stamp {
+		t.Fatalf("message update = %+v, %v", changed, err)
 	}
 }

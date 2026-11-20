@@ -737,6 +737,7 @@ func writeAIEvent(writer http.ResponseWriter, value any) error {
 }
 
 func writeAIServiceError(c *gin.Context, err error) {
+	attachCause(c, err)
 	status := http.StatusInternalServerError
 	message := aiErrorMessage(err)
 	switch {
@@ -773,6 +774,7 @@ func writeAIServiceError(c *gin.Context, err error) {
 }
 
 func writeAIOpsError(c *gin.Context, err error) {
+	attachCause(c, err)
 	status := http.StatusInternalServerError
 	message := "AI Ops operation failed"
 	errorCode := "AI_OPS_FAILED"

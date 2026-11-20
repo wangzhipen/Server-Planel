@@ -63,6 +63,7 @@ func (h *AccountHandler) clientSettingsResponse(c *gin.Context, status int, reco
 		plain, err := h.openSettings(record.Sealed)
 		var data map[string]any
 		if err != nil || json.Unmarshal([]byte(plain), &data) != nil {
+			attachCause(c, err)
 			c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "the stored settings cannot be read; save them again from a client"})
 			return
 		}

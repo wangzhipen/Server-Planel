@@ -7,6 +7,7 @@ import { Archive, Download, FileCheck2, Info, Loader2, Lock, LockOpen, Plus, Sen
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n, listSep } from "@/i18n";
+import "@/i18n/pages/inspection-fixes";
 import { errorMessage } from "@/errors";
 import { ErrorNotice } from "@/components/error-notice";
 import { Badge } from "@/components/ui/badge";
@@ -28,6 +29,13 @@ import { toLocalInput } from "@/pages/audit-detect";
 type HostRef = { hostId: string; name: string };
 type HostCount = HostRef & { count: number };
 type SealCopy = { targetId: string; targetName: string; at?: string; error?: string };
+/** A host the chain still covers but the panel no longer has shows as a
+ * deleted host with a short ID, not its 43-character ID (B8-05). */
+function chainHostName(item: { name?: string; hostId: string }, t: (key: string, values?: Record<string, string | number>) => string) {
+  if (item.name && item.name !== item.hostId) return item.name;
+  return t("inspectionFixes.deletedHost", { id: item.hostId.length > 10 ? `${item.hostId.slice(0, 8)}…` : item.hostId });
+}
+
 export type Seal = { day: string; sealedAt: string; digest: string; hosts: number; segments: number; panelSeq: number; copies: SealCopy[] | null };
 type SealProblem = { day: string; kind: string; hostId?: string; ref?: string; detail?: string };
 type SealCheck = { checkedAt: string; seals: number; compared: number; removed: number; problems: SealProblem[] | null };
@@ -224,8 +232,8 @@ function HealthSection({ hostName }: { hostName: (id: string) => string }) {
               {!value.retention.meets && <span className="block text-xs">{t("auditKeep.retentionShort", { n: value.retention.required })}</span>}
             </Fact>
             <Fact label={t("auditKeep.notCollecting")} tone={value.notCollecting?.length ? "text-warning" : ""}>{value.notCollecting?.length ? value.notCollecting.map((host) => host.name || host.hostId).join(listSep()) : t("auditKeep.none")}</Fact>
-            <Fact label={t("auditKeep.gaps")} tone={value.gaps?.length ? "text-warning" : ""}>{value.gaps?.length ? value.gaps.map((item) => t("auditKeep.gapsValue", { host: item.name || item.hostId, n: item.count })).join("；") : t("auditKeep.none")}</Fact>
-            <Fact label={t("auditKeep.ledger")} tone={value.ledger?.length ? "text-warning" : ""}>{value.ledger?.length ? value.ledger.map((item) => t("auditKeep.gapsValue", { host: item.name || item.hostId, n: item.count })).join("；") : t("auditKeep.none")}</Fact>
+            <Fact label={t("auditKeep.gaps")} tone={value.gaps?.length ? "text-warning" : ""}>{value.gaps?.length ? value.gaps.map((item) => t("auditKeep.gapsValue", { host: chainHostName(item, t), n: item.count })).join("；") : t("auditKeep.none")}</Fact>
+            <Fact label={t("auditKeep.ledger")} tone={value.ledger?.length ? "text-warning" : ""}>{value.ledger?.length ? value.ledger.map((item) => t("auditKeep.gapsValue", { host: chainHostName(item, t), n: item.count })).join("；") : t("auditKeep.none")}</Fact>
             <Fact label={t("auditKeep.holdsActive")}>{value.holds || t("auditKeep.none")}</Fact>
             <Fact label={t("auditKeep.exportStatus")}>{["syslog", "webhook"].map((name) => `${name}: ${statusLine(t, value.export?.[name])}`).join(" · ")}</Fact>
             <Fact label={t("auditKeep.archiveStatus")} tone={value.archive.failures ? "text-warning" : ""}>{value.archive.enabled ? (value.archive.failures ? t("auditKeep.archiveFailing", { n: value.archive.failures, error: value.archive.lastError || "" }) : t("auditKeep.on")) : t("auditKeep.off")}</Fact>

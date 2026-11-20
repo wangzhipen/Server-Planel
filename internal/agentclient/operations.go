@@ -122,6 +122,7 @@ func (o *Operations) ServeBrokerFile(frame protocol.TunnelFrame, send func(proto
 type processSession struct {
 	cancel   context.CancelFunc
 	terminal terminalProcess
+	flow     *outputFlow
 }
 
 type terminalProcess interface {
@@ -270,6 +271,8 @@ func (o *Operations) Handle(parent context.Context, frame protocol.TunnelFrame, 
 		o.open(parent, frame, send)
 	case "input":
 		o.input(frame, send)
+	case "ack":
+		o.ack(frame)
 	case "resize":
 		o.resize(frame, send)
 	case "data":
@@ -1392,13 +1395,15 @@ func (o *Operations) open(parent context.Context, frame protocol.TunnelFrame, se
 		o.failOpen(frame.SessionID, send)
 		return
 	}
+	flow := newOutputFlow()
+	context.AfterFunc(ctx, flow.close)
 	o.mu.Lock()
-	o.sessions[frame.SessionID] = processSession{cancel: cancel, terminal: terminal}
+	o.sessions[frame.SessionID] = processSession{cancel: cancel, terminal: terminal, flow: flow}
 	o.mu.Unlock()
-	_ = send(protocol.TunnelFrame{Type: "opened", SessionID: frame.SessionID})
+	_ = send(protocol.TunnelFrame{Type: "opened", SessionID: frame.SessionID, Payload: terminalFlowOffer})
 	outputDone := make(chan struct{})
 	go func() {
-		o.copyOutput(frame.SessionID, terminal, send)
+		o.copyOutput(frame.SessionID, terminal, send, flow)
 		close(outputDone)
 	}()
 	go func() {
@@ -1411,6 +1416,7 @@ func (o *Operations) open(parent context.Context, frame protocol.TunnelFrame, se
 		case <-outputDone:
 		case <-time.After(2 * time.Second):
 			_ = terminal.Close()
+			flow.close()
 			<-outputDone
 		}
 		o.finish(frame.SessionID, send, err)
@@ -1483,7 +1489,7 @@ const (
 	terminalFrameMax = 32 * 1024
 )
 
-func (o *Operations) copyOutput(id string, reader io.Reader, send func(protocol.TunnelFrame) error) {
+func (o *Operations) copyOutput(id string, reader io.Reader, send func(protocol.TunnelFrame) error, flow *outputFlow) {
 	// The reader runs ahead by a few chunks only: when sending stalls, the
 	// PTY fills and the program writing to it waits (backpressure).
 	chunks := make(chan []byte, 8)
@@ -1509,7 +1515,9 @@ func (o *Operations) copyOutput(id string, reader io.Reader, send func(protocol.
 		if complete == 0 {
 			return
 		}
-		_ = send(protocol.TunnelFrame{Type: "data", SessionID: id, Payload: protocolPayload(string(pending[:complete]))})
+		flow.wait()
+		sequence := flow.add(complete)
+		_ = send(protocol.TunnelFrame{Type: "data", SessionID: id, Sequence: sequence, Payload: protocolPayload(string(pending[:complete]))})
 		pending = append(pending[:0], pending[complete:]...)
 	}
 	for chunk := range chunks {

@@ -696,6 +696,7 @@ func queryLimit(value string) int {
 }
 
 func writeBackupError(c *gin.Context, err error) {
+	attachCause(c, err)
 	status := http.StatusInternalServerError
 	message := "备份服务不可用"
 	switch {

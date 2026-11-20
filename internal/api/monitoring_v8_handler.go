@@ -256,6 +256,7 @@ func (h *MonitoringV8Handler) Top(c *gin.Context) {
 	if name := strings.TrimSpace(c.Query("name")); name != "" {
 		points, err := h.TopHistory.Trend(c.Request.Context(), hostID, kind, name, time.Unix(from, 0), time.Unix(to, 0))
 		if err != nil {
+			attachCause(c, err)
 			c.JSON(http.StatusInternalServerError, gin.H{"success": false, "code": "TOP_QUERY_FAILED", "message": "the history could not be read"})
 			return
 		}
@@ -265,6 +266,7 @@ func (h *MonitoringV8Handler) Top(c *gin.Context) {
 	limit, _ := strconv.Atoi(c.Query("limit"))
 	items, samples, err := h.TopHistory.Rank(c.Request.Context(), hostID, kind, time.Unix(from, 0), time.Unix(to, 0), c.Query("by"), limit)
 	if err != nil {
+		attachCause(c, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "code": "TOP_QUERY_FAILED", "message": "the history could not be read"})
 		return
 	}
@@ -296,6 +298,7 @@ func (h *MonitoringV8Handler) LongTerm(c *gin.Context) {
 	step = max(3600, (step+3599)/3600*3600)
 	series, err := h.Rollup.Series(c.Request.Context(), hostID, time.Unix(from, 0), time.Unix(to, 0), step)
 	if err != nil {
+		attachCause(c, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "code": "LONGTERM_QUERY_FAILED", "message": "the history could not be read"})
 		return
 	}
@@ -353,6 +356,7 @@ func (h *MonitoringV8Handler) GrafanaDashboard(c *gin.Context) {
 	}
 	raw, err := monitoring.GrafanaDashboard()
 	if err != nil {
+		attachCause(c, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "the dashboard could not be built"})
 		return
 	}

@@ -57,6 +57,7 @@ func (h *FailedServicesHandler) List(c *gin.Context) {
 	}
 	all, err := h.Settings.IgnoredFailedServices(c.Request.Context())
 	if err != nil {
+		attachCause(c, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "could not read the ignored services"})
 		return
 	}
@@ -78,6 +79,7 @@ func (h *FailedServicesHandler) Set(c *gin.Context) {
 		return
 	}
 	if err != nil {
+		attachCause(c, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "could not save the ignored services"})
 		return
 	}

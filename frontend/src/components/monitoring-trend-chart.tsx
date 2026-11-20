@@ -33,15 +33,24 @@ function groupedRows(points: TrendPoint[]) {
   return [...rows.values()].sort((left, right) => String(left.capturedAt).localeCompare(String(right.capturedAt)));
 }
 
-function pathFor(values: Array<number | undefined>, min: number, max: number, width: number, height: number) {
+/** The line through values sampled at times (ms). Points sit by time, and the
+ * line breaks where samples stop for over three usual intervals, so an Agent
+ * that was away shows as a gap and not a straight join (B6-02). */
+export function pathFor(values: Array<number | undefined>, times: number[], min: number, max: number, width: number, height: number) {
   const span = max - min || 1;
-  const last = Math.max(values.length - 1, 1);
+  const first = times[0] ?? 0;
+  const range = (times[times.length - 1] ?? first) - first;
+  const steps = times.slice(1).map((time, index) => time - times[index]).filter((step) => step > 0).sort((a, b) => a - b);
+  const usual = steps.length ? steps[Math.floor(steps.length / 2)] : 0;
+  let previous = -1;
   return values
     .map((value, index) => {
       if (value === undefined) return "";
-      const x = (index / last) * width;
+      const x = range > 0 ? ((times[index] - first) / range) * width : (index / Math.max(values.length - 1, 1)) * width;
       const y = height - ((value - min) / span) * height;
-      return `${index === 0 || values[index - 1] === undefined ? "M" : "L"}${x.toFixed(2)},${y.toFixed(2)}`;
+      const joined = previous === index - 1 && previous >= 0 && !(usual > 0 && times[index] - times[previous] > usual * 3);
+      previous = index;
+      return `${joined ? "L" : "M"}${x.toFixed(2)},${y.toFixed(2)}`;
     })
     .filter(Boolean)
     .join(" ");
@@ -80,7 +89,7 @@ export function MonitoringTrendChart({
               const numeric = values.filter((value): value is number => value !== undefined);
               const min = Math.min(...numeric);
               const max = Math.max(...numeric);
-              return <path key={item.key} d={pathFor(values, min, max, 600, 140)} fill="none" stroke={item.color} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />;
+              return <path key={item.key} d={pathFor(values, rows.map((row) => Date.parse(String(row.capturedAt))), min, max, 600, 140)} fill="none" stroke={item.color} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />;
             })}
           </svg>
           <div className="flex justify-between text-micro text-muted-foreground">

@@ -204,6 +204,7 @@ func (h *SoftwareHandler) Events(c *gin.Context) {
 }
 
 func (h *SoftwareHandler) error(c *gin.Context, err error) {
+	attachCause(c, err)
 	if requestGone(c) {
 		return
 	}

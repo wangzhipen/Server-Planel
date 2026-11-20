@@ -108,6 +108,7 @@ func (h *AccountHandler) token(c *gin.Context) string {
 }
 
 func writeAccountError(c *gin.Context, err error) {
+	attachCause(c, err)
 	status := http.StatusInternalServerError
 	message := "account operation failed"
 	switch {

@@ -71,6 +71,7 @@ func (h *PanelSelfCheckHandler) Bundle(c *gin.Context) {
 	}
 	var body bytes.Buffer
 	if err := diagnostics.WriteBundle(&body, input); err != nil {
+		attachCause(c, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "cannot build the bundle: " + err.Error()})
 		return
 	}

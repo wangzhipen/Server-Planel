@@ -32,6 +32,7 @@ func (h *ClientDiagnosticsHandler) record(c *gin.Context, p server.Principal, ac
 }
 
 func clientDiagnosticsError(c *gin.Context, err error) {
+	attachCause(c, err)
 	status := http.StatusInternalServerError
 	switch {
 	case errors.Is(err, clientdiag.ErrTooLarge):

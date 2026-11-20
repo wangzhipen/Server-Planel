@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appendLivePoint, livePointFromSample } from "./monitoring-live";
+import { appendLivePoint, liveGaps, livePointFromSample } from "./monitoring-live";
 
 describe("live monitoring window", () => {
   it("sums physical interface rates and ignores loopback and container bridges", () => {
@@ -26,5 +26,15 @@ describe("live monitoring window", () => {
     expect(points).toHaveLength(1);
     for (const at of [2, 3, 4]) points = appendLivePoint(points, { at, cpu: at }, 3);
     expect(points.map((point) => point.at)).toEqual([2, 3, 4]);
+  });
+});
+
+describe("live chart gaps (B6-02)", () => {
+  it("starts a new segment after a stretch without samples", () => {
+    const at = [0, 5, 10, 15, 75, 80].map((seconds) => ({ at: seconds * 1000 }));
+    expect(liveGaps(at as never)).toEqual([false, false, false, false, true, false]);
+  });
+  it("joins evenly spaced samples", () => {
+    expect(liveGaps([0, 5, 10].map((seconds) => ({ at: seconds * 1000 })) as never)).toEqual([false, false, false]);
   });
 });

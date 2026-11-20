@@ -51,6 +51,7 @@ func (h *BlueprintHandler) actor(c *gin.Context) (hosts.User, blueprint.Actor, b
 }
 
 func (h *BlueprintHandler) blueprintError(c *gin.Context, err error) {
+	attachCause(c, err)
 	var invalid blueprint.InvalidError
 	var blocked blueprint.BlockedError
 	switch {
@@ -67,6 +68,7 @@ func (h *BlueprintHandler) blueprintError(c *gin.Context, err error) {
 	case errors.Is(err, blueprint.ErrForbidden):
 		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": err.Error()})
 	default:
+		attachCause(c, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": clipText(err.Error(), 300)})
 	}
 }

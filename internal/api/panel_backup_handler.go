@@ -98,6 +98,7 @@ func (h *PanelBackupHandler) Rollback(c *gin.Context) {
 		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "no earlier release is kept on this server"})
 		return
 	case err != nil:
+		attachCause(c, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "cannot request the rollback: " + err.Error()})
 		return
 	}
@@ -128,6 +129,7 @@ func (h *PanelBackupHandler) List(c *gin.Context) {
 	}
 	bundles, err := h.Store.List()
 	if err != nil {
+		attachCause(c, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "无法读取备份目录：" + err.Error()})
 		return
 	}
@@ -151,6 +153,7 @@ func (h *PanelBackupHandler) Run(c *gin.Context) {
 		return
 	}
 	if err := h.Store.Request(); err != nil {
+		attachCause(c, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "无法发起备份：" + err.Error()})
 		return
 	}
@@ -182,6 +185,7 @@ func (h *PanelBackupHandler) Download(c *gin.Context) {
 	}
 	file, err := os.Open(path)
 	if err != nil {
+		attachCause(c, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "无法读取备份：" + err.Error()})
 		return
 	}
@@ -192,7 +196,7 @@ func (h *PanelBackupHandler) Download(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	c.Status(http.StatusOK)
 	if err := panelbackup.Encrypt(c.Writer, file, input.Passphrase); err != nil && !errors.Is(err, panelbackup.ErrWeak) {
-		_ = c.Error(err)
+		attachCause(c, err)
 	}
 }
 

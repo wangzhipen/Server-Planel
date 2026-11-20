@@ -351,6 +351,7 @@ func actorFromContext(c *gin.Context) (hosts.User, bool) {
 }
 
 func writeServiceError(c *gin.Context, err error) {
+	attachCause(c, err)
 	if errors.Is(err, hosts.ErrDenied) {
 		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "host access denied"})
 		return

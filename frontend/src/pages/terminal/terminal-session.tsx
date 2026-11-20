@@ -294,6 +294,12 @@ export const TerminalSession = forwardRef<SessionHandle, SessionProps>(function 
         socket.close();
         return;
       }
+      // The panel dropped old output the browser could not keep up with (T-01).
+      if (frame.type === "omitted") {
+        const kib = Math.max(1, Math.round(Number(frame.bytes) / 1024));
+        terminalRef.current?.write(`\r\n\x1b[0m\x1b[33m[${t("inspectionFixes.outputOmitted", { size: kib >= 1024 ? `${(kib / 1024).toFixed(1)} MB` : `${kib} KB` })}]\x1b[0m\r\n`);
+        return;
+      }
       const value = terminalOutputFromFrame(frame);
       if (value !== undefined) {
         terminalRef.current?.write(value);

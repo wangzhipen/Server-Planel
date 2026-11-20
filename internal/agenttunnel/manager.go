@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent"
@@ -102,6 +103,9 @@ type Channel struct {
 	manager *Manager
 	value   *channel
 	relay   *relayChannel
+	// flow is set once the Agent offered to wait for acknowledgements of
+	// shell output (T-01); every output frame taken is then acknowledged.
+	flow atomic.Bool
 }
 
 func (c *Channel) IsRelay() bool { return c != nil && c.relay != nil }
@@ -368,10 +372,37 @@ func (c *Channel) Receive(ctx context.Context) (protocol.TunnelFrame, error) {
 	if c == nil || c.value == nil && c.relay == nil {
 		return protocol.TunnelFrame{}, ErrSession
 	}
+	var frame protocol.TunnelFrame
+	var err error
 	if c.relay != nil {
-		return receiveQueued(ctx, c.relay.incoming, c.relay.done)
+		frame, err = receiveQueued(ctx, c.relay.incoming, c.relay.done)
+	} else {
+		frame, err = receiveQueued(ctx, c.value.incoming, c.value.done)
 	}
-	return receiveQueued(ctx, c.value.incoming, c.value.done)
+	if err == nil {
+		c.acknowledge(frame)
+	}
+	return frame, err
+}
+
+// acknowledge tells an Agent that offered flow control how much shell output
+// the panel has taken, so it sends more. An Agent that did not offer it is
+// never sent an acknowledgement (older Agents answer it with an error).
+func (c *Channel) acknowledge(frame protocol.TunnelFrame) {
+	switch {
+	case frame.Type == "opened" && offersFlow(frame.Payload):
+		c.flow.Store(true)
+		_ = c.Send(protocol.TunnelFrame{Type: "ack", SessionID: frame.SessionID})
+	case frame.Type == "data" && frame.Sequence > 0 && c.flow.Load():
+		_ = c.Send(protocol.TunnelFrame{Type: "ack", SessionID: frame.SessionID, Sequence: frame.Sequence})
+	}
+}
+
+func offersFlow(payload json.RawMessage) bool {
+	var offer struct {
+		Flow int `json:"flow"`
+	}
+	return len(payload) > 0 && json.Unmarshal(payload, &offer) == nil && offer.Flow > 0
 }
 
 // A transport can close immediately after its final response was dispatched.

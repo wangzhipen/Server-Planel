@@ -338,6 +338,7 @@ func (h *CredentialHandler) Replace(c *gin.Context) {
 	}
 	audit.RecordBestEffort(c.Request.Context(), h.audit, audit.Event{UserID: principal.ID, Username: principal.Username, Role: principal.Role, Action: "credentials.replace", Target: from, Outcome: outcome, Message: fmt.Sprintf("%s -> %s: %d replaced, %d skipped", from, to, replaced, len(skipped))})
 	if err != nil {
+		attachCause(c, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": err.Error(), "replaced": replaced})
 		return
 	}

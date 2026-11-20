@@ -49,6 +49,7 @@ func (h *HostProfileHandler) List(c *gin.Context) {
 	}
 	visible, err := h.Hosts.AccessibleHosts(user)
 	if err != nil {
+		attachCause(c, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "could not list hosts"})
 		return
 	}
@@ -58,6 +59,7 @@ func (h *HostProfileHandler) List(c *gin.Context) {
 	}
 	items, err := h.Store.List(c.Request.Context())
 	if err != nil {
+		attachCause(c, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "could not read host profiles"})
 		return
 	}
@@ -95,6 +97,7 @@ func (h *HostProfileHandler) Save(c *gin.Context) {
 		return
 	}
 	if err != nil {
+		attachCause(c, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "could not save the host profile"})
 		return
 	}

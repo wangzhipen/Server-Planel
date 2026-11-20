@@ -373,17 +373,20 @@ func (h *AlertCenterHandler) DeleteRule(c *gin.Context) {
 }
 
 func writeAlertHubError(c *gin.Context, err error) {
+	attachCause(c, err)
 	switch {
 	case errors.Is(err, alerthub.ErrInvalid):
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
 	case errors.Is(err, alerthub.ErrNotFound):
 		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "不存在或已删除"})
 	default:
+		attachCause(c, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "告警中心暂时不可用"})
 	}
 }
 
 func writeAlertRuleError(c *gin.Context, err error) {
+	attachCause(c, err)
 	switch {
 	case errors.Is(err, hosts.ErrDenied):
 		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "没有这台主机的权限"})
@@ -392,6 +395,7 @@ func writeAlertRuleError(c *gin.Context, err error) {
 	case errors.Is(err, alerts.ErrNotFound):
 		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "告警规则不存在"})
 	default:
+		attachCause(c, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "告警规则暂时不可用"})
 	}
 }

@@ -20,6 +20,8 @@ const zh = {
   upgradableOne: "面板版本 {v}；{n} 台主机的 Agent 可以升级。",
   upgradeFailed: "其中 {n} 台上次升级失败。",
   upgradeFailedOne: "其中 {n} 台上次升级失败。",
+  deletedHost: "已删除的主机（{id}）",
+  outputOmitted: "终端跟不上，已省略 {size} 输出",
 };
 
 const en = {
@@ -40,6 +42,8 @@ const en = {
   upgradableOne: "Panel version {v}; 1 host can be upgraded.",
   upgradeFailed: "The last upgrade failed on {n} hosts.",
   upgradeFailedOne: "The last upgrade failed on 1 host.",
+  deletedHost: "deleted host ({id})",
+  outputOmitted: "{size} of output omitted; the terminal could not keep up",
 };
 
 definePageMessages("inspectionFixes", zh, en);

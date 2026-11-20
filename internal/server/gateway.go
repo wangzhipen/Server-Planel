@@ -322,6 +322,11 @@ func RequestLogMiddleware() gin.HandlerFunc {
 			if message := failureMessage(writer.body); message != "" {
 				args = append(args, "error", message)
 			}
+			// The cause a handler attached with c.Error: the answer keeps
+			// it to a plain sentence, the log needs the real error (O-03).
+			if status >= 500 && len(c.Errors) > 0 {
+				args = append(args, "cause", c.Errors.Last().Err.Error())
+			}
 			if status >= 500 {
 				logctx.Error(ctx, "request failed", args...)
 			} else {

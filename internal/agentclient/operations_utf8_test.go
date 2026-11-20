@@ -82,7 +82,7 @@ func TestTerminalOutputPreservesSplitUTF8AndFinalBytes(t *testing.T) {
 		}
 		output.WriteString(text)
 		return nil
-	})
+	}, nil)
 	if output.String() != "末尾中文输出" {
 		t.Fatalf("terminal output=%q", output.String())
 	}
@@ -104,7 +104,7 @@ func TestTerminalOutputIsCoalesced(t *testing.T) {
 		frames++
 		total += len(text)
 		return nil
-	})
+	}, nil)
 	if total != len(value) {
 		t.Fatalf("sent %d of %d bytes", total, len(value))
 	}
