@@ -40,6 +40,10 @@ var panelObjects = map[string]struct {
 	"terminal.script.delete":    {"scriptId", recovery.PanelObject{Type: "batch_script", Label: "name", Rows: []recovery.RowSet{{Table: "batch_scripts", Column: "id"}}}},
 	"probe.checkDelete":         {"checkId", recovery.PanelObject{Type: "probe_check", Rows: []recovery.RowSet{{Table: "probe_checks", Column: "id"}}}},
 	"probe.statusPageDelete":    {"pageId", recovery.PanelObject{Type: "status_page", Rows: []recovery.RowSet{{Table: "probe_status_pages", Column: "id"}}}},
+	// B8-06 (2026-11 inspection): these kept nothing when deleted.
+	"backups.offsite.target.delete": {"targetId", recovery.PanelObject{Type: "offsite_target", Label: "name", Rows: []recovery.RowSet{{Table: "v88_backup_offsite_targets", Column: "id"}}}},
+	"ai.knowledge.delete":           {"knowledgeId", recovery.PanelObject{Type: "ai_knowledge", Label: "problem", Rows: []recovery.RowSet{{Table: "ai_knowledge", Column: "id"}}}},
+	"k8s.builds.source.delete":      {"sourceId", recovery.PanelObject{Type: "k8s_build_source", Rows: []recovery.RowSet{{Table: "k8s_build_sources", Column: "id"}}}},
 }
 
 func routeKey(name string) string {

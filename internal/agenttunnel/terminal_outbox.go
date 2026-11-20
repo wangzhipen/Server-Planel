@@ -11,7 +11,7 @@ import (
 // it the oldest output is dropped and the browser is told how much (T-01,
 // 2026-11 inspection): a browser that cannot keep up must not hold up the
 // Agent's tunnel, or Ctrl+C and the Agent's other sessions wait behind it.
-const terminalBacklogMax = 1 << 20
+const terminalBacklogMax = 256 << 10
 
 // terminalOutbox holds frames from the Agent until the browser takes them.
 type terminalOutbox struct {
