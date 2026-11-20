@@ -82,6 +82,10 @@ func recoveryRouteGuards(services *Services) map[string]routeGuard {
 			}}, true
 		}
 	}
+	for name, entry := range listItems {
+		guards[routeKey(name)] = listItemGuard(services, entry)
+	}
+	guards[routeKey("portmap.delete")] = portMapGuard(services)
 	guards[routeKey("users.delete")] = func(c *gin.Context, _ hosts.User) (recovery.Capture, bool) {
 		id := strings.TrimSpace(c.Param("userId"))
 		if id == "" || services.Database == nil {

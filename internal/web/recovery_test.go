@@ -90,7 +90,7 @@ func TestRecoveryRouteKeysExist(t *testing.T) {
 			t.Fatalf("guard on an unknown route: %q", key)
 		}
 	}
-	if len(guards) != len(panelObjects)+4 {
-		t.Fatalf("%d guards, want %d", len(guards), len(panelObjects)+4)
+	if len(guards) != len(panelObjects)+len(listItems)+5 {
+		t.Fatalf("%d guards, want %d", len(guards), len(panelObjects)+len(listItems)+5)
 	}
 }

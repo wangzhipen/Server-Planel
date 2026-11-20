@@ -56,7 +56,7 @@ func wireRecovery(services *Services) {
 	svc.Register(recovery.KindGuard, recovery.GuardHandler{Service: svc})
 	svc.Register(recovery.KindVolume, recovery.VolumeHandler{Service: svc})
 	svc.Register(recovery.KindSysUser, recovery.SystemUserHandler{Service: svc})
-	svc.Register(recovery.KindPanel, panelRestorer{rows: recovery.RowsHandler{DB: services.Database}, accounts: accountRestorer{services: services}})
+	svc.Register(recovery.KindPanel, panelRestorer{rows: recovery.RowsHandler{DB: services.Database}, accounts: accountRestorer{services: services}, list: listItemRestorer{db: services.Database}, portmap: portMapRestorer{services: services}})
 	services.Recovery = svc
 	if services.DockerController != nil {
 		docker := newDockerV8(*services)
@@ -772,11 +772,19 @@ func k8sIdentities(objects []map[string]any) string {
 type panelRestorer struct {
 	rows     recovery.RowsHandler
 	accounts accountRestorer
+	list     listItemRestorer
+	portmap  portMapRestorer
 }
 
 func (h panelRestorer) pick(point recovery.Point) recovery.Handler {
 	if point.Meta["type"] == "account" {
 		return h.accounts
+	}
+	if point.Meta["list"] == "true" {
+		return h.list
+	}
+	if point.Meta["portmap"] == "true" {
+		return h.portmap
 	}
 	return h.rows
 }
