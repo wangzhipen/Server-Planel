@@ -1,5 +1,14 @@
 [
   {
+    "release": 412,
+    "date": "2026-11-20",
+    "items": [
+      {"area":"panel","zh":"终端大量输出时按 Ctrl+C 马上生效：Agent 和面板之间加了流量控制，浏览器跟不上时丢掉最旧的输出并提示省略了多少；同一主机上的其他操作不再被终端输出堵住","en":"Ctrl+C takes effect at once during a flood of terminal output: the Agent and panel now pace the output, a browser that cannot keep up gets the newest output with a note of how much was left out, and other work on the same host is no longer held up"},
+      {"area":"panel","zh":"实时监控的趋势线在没有采样的时段断开，看得出 Agent 曾经掉线；审计保全里已删除的主机标为「已删除的主机」","en":"Live monitoring lines break where no samples arrived, so an Agent that was away shows; audit preservation names a deleted host as such"},
+      {"area":"panel","zh":"已完成的任务重复同步时不再改写完成时间；服务器内部错误在日志里记下真实原因，方便排查","en":"Re-syncing a finished task no longer changes its finish time; internal server errors log their real cause"}
+    ]
+  },
+  {
     "release": 411,
     "date": "2026-11-20",
     "items": [
