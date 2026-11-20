@@ -1,5 +1,16 @@
 [
   {
+    "release": 413,
+    "date": "2026-11-20",
+    "items": [
+      {"area":"panel","zh":"上传可以续传和覆盖：断开后重试从断点继续，确认覆盖时替换原文件并保留权限和所有者，中途失败不再在目标位置留下半个文件；单个文件上限提高到 64 GiB，超限在上传前就提示","en":"Uploads resume and overwrite: a retry continues where it stopped, a confirmed overwrite replaces the file and keeps its mode and owner, a failed upload no longer leaves half a file under the real name; one file may be up to 64 GiB and an oversized one is refused before sending"},
+      {"area":"panel","zh":"主机间传输更快更稳：分段读取并同时发送多个分块，大文件不再把通道挤断；中断后自动重试两次，继续传输从目标已有的部分接着传，失败原因会显示在任务里","en":"Host-to-host transfers are faster and steadier: the source is read in segments with several chunks in flight, so large files no longer break the channel; a broken run retries twice, continuing resumes from what the destination holds, and the reason for a failure shows on the task"},
+      {"area":"panel","zh":"文件页的工具栏把不常用的操作收进「更多」菜单，手机上按钮只显示图标，长文件名不再撑开表格；上传进度可以折叠、清除已结束的项目，并显示失败原因","en":"The file page puts less-used actions under More, shows icon-only buttons on phones and keeps long names from stretching the table; the transfer panel folds, clears finished items and shows why one failed"},
+      {"area":"panel","zh":"拨测检查反复波动时只发一条告警，期间的重复告警合并，恢复稳定后发一条汇总","en":"A flapping probe check sends one alert, holds the repeats and sends one summary when it is stable again"},
+      {"area":"panel","zh":"回收站也能恢复已删除的 Git 部署应用、DNS 账号、MCP 服务器、AI 提示词和端口映射；异地备份目标、AI 知识库和 K8s 构建源有恢复点；终端为慢速浏览器保留更小的回滚缓冲","en":"The recycle bin also restores deleted git deploy apps, DNS accounts, MCP servers, AI prompts and port mappings; offsite targets, AI knowledge and K8s build sources get restore points; the terminal keeps a smaller backlog for slow browsers"}
+    ]
+  },
+  {
     "release": 412,
     "date": "2026-11-20",
     "items": [
