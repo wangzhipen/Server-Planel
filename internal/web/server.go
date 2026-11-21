@@ -197,6 +197,8 @@ type Services struct {
 	HostExec *hostexec.Executor
 	// AIWorkspaceFiles reads AI workspaces for the workspace window (AG3).
 	AIWorkspaceFiles api.AIWorkspaceFiles
+	// AIPreviews serves workspace previews at /ai-preview/{token}/ (AG6).
+	AIPreviews AIPreviews
 	// Runbooks runs runbooks' executable steps as tasks.
 	Runbooks *runbook.Runner
 	// Batches runs one command on several hosts as a task.
@@ -1447,6 +1449,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/health", s.health)
 	s.mux.HandleFunc(cspReportPath, s.cspReport)
 	s.mux.HandleFunc("/preview-frame", s.previewFrame)
+	// Workspace previews: the token in the path is the key (AG6).
+	s.mux.HandleFunc("/ai-preview/", s.aiPreview)
 	// Probe status pages are public by design: an unguessable token in the
 	// path, read-only, nothing but the checks the page was given.
 	s.mux.HandleFunc("/status/", s.probeStatusPage)

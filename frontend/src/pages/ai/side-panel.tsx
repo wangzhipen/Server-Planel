@@ -3,9 +3,9 @@
 // chat on wide pages, a drawer from the header button otherwise. It opens by
 // itself only when there is work to show; plain questions keep it shut.
 import "@/i18n/pages/ai-side-panel";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { Circle, CircleCheck, FolderGit2, GitCommitHorizontal, Loader2, Pause, Play, Square, Undo2, X } from "lucide-react";
+import { Circle, CircleCheck, Code2, FolderGit2, GitCommitHorizontal, Loader2, Pause, Play, Square, Undo2, X } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { Button } from "@/components/ui/button";
 import { Drawer, DrawerContent } from "@/components/ui/drawer";
@@ -20,8 +20,12 @@ import { useI18n } from "@/i18n";
 import { formatElapsed } from "@/lib/ai-chat";
 import { runActions, runState } from "@/lib/ai-runs";
 import { changeIdsByWorkspace, EMPTY_PANEL, panelChecklist, panelOpenByDefault, panelTick, parsePanel, runElapsedMs, type PanelFile, type RunPanel } from "@/lib/ai-side-panel";
+import type { WorkspaceView } from "@/components/ai-workspace/workspace-window";
 import { cn } from "@/lib/utils";
 import { tokenLabel, type ChatItem } from "@/pages/ai/transcript";
+
+// CodeMirror and the window load only when a file is opened.
+const WorkspaceWindow = lazy(() => import("@/components/ai-workspace/workspace-window"));
 
 const CHOICE_KEY = "ai-side-panel";
 /** Below this page width the panel is a drawer. */
@@ -194,6 +198,8 @@ function ChangedFiles({ state, onAsk, busy }: { state: SidePanelState; onAsk: (t
   const git = panel.workspaces.some((ws) => ws.git);
   const multiple = panel.workspaces.length > 1;
   const rootOf = (id: string) => panel.workspaces.find((ws) => ws.id === id)?.root || "";
+  const [opened, setOpened] = useState<{ workspaceId: string; path?: string; view: WorkspaceView } | null>(null);
+  const openedWorkspace = opened ? panel.workspaces.find((ws) => ws.id === opened.workspaceId) : undefined;
 
   async function revert(target: PanelFile | null) {
     const message = target ? t("aiSidePanel.revertFileConfirm", { path: target.path }) : t("aiSidePanel.revertConfirm", { n: files.length });
@@ -229,7 +235,7 @@ function ChangedFiles({ state, onAsk, busy }: { state: SidePanelState; onAsk: (t
             {files.map((file) => (
               <li key={file.workspaceId + file.path} className="group flex items-center gap-2 rounded-md px-1.5 py-1 hover:bg-muted">
                 <span className={cn("w-3 shrink-0 font-mono font-semibold", KIND_TONE[file.kind])} title={file.kind === "R" ? t("aiSidePanel.kindR", { to: file.toPath || "" }) : t(`aiSidePanel.kind${file.kind}`)}>{file.kind}</span>
-                <span className="min-w-0 flex-1 truncate font-mono" title={(multiple ? rootOf(file.workspaceId) + "/" : "") + file.path + (file.toPath ? ` → ${file.toPath}` : "")}>{file.path}{file.toPath ? <span className="text-muted-foreground"> → {file.toPath}</span> : null}</span>
+                <PlainButton type="button" className="min-w-0 flex-1 truncate text-left font-mono hover:underline md:min-h-0 md:min-w-0" aria-label={t("aiSidePanel.openFile", { path: file.path })} title={(multiple ? rootOf(file.workspaceId) + "/" : "") + file.path + (file.toPath ? ` → ${file.toPath}` : "")} onClick={() => setOpened({ workspaceId: file.workspaceId, path: file.kind === "D" ? undefined : file.kind === "R" ? file.toPath : file.path, view: file.kind === "D" ? "code" : "diff" })}>{file.path}{file.toPath ? <span className="text-muted-foreground"> → {file.toPath}</span> : null}</PlainButton>
                 <span className="shrink-0 tabular-nums">
                   {file.added > 0 && <span className="text-success">+{file.added}</span>}
                   {file.removed > 0 && <span className="ml-1 text-destructive">−{file.removed}</span>}
@@ -243,8 +249,14 @@ function ChangedFiles({ state, onAsk, busy }: { state: SidePanelState; onAsk: (t
           <div className="mt-2 flex flex-wrap gap-1.5">
             <Button size="sm" variant="outline" className="h-7" loading={reverting === "*"} disabled={Boolean(reverting) || busy} onClick={() => void revert(null)}><Undo2 className="h-3.5 w-3.5" />{t("aiSidePanel.revertAll")}</Button>
             {git && <Button size="sm" variant="outline" className="h-7" disabled={Boolean(reverting) || busy} onClick={() => onAsk(t("aiSidePanel.commitAsk"))}><GitCommitHorizontal className="h-3.5 w-3.5" />{t("aiSidePanel.commit")}</Button>}
+            {panel.workspaces[0] && <Button size="sm" variant="outline" className="h-7" onClick={() => setOpened({ workspaceId: panel.workspaces[0].id, view: "code" })}><Code2 className="h-3.5 w-3.5" />{t("aiSidePanel.openWorkspace")}</Button>}
           </div>
         </>
+      )}
+      {opened && openedWorkspace && (
+        <Suspense fallback={null}>
+          <WorkspaceWindow workspace={openedWorkspace} open onOpenChange={(next) => { if (!next) { setOpened(null); state.reload(); } }} initialPath={opened.path} initialView={opened.view} changes={files} onAskAI={onAsk} />
+        </Suspense>
       )}
     </Section>
   );

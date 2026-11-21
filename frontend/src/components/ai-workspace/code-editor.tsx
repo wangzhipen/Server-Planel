@@ -1,0 +1,176 @@
+// CodeMirror 6 for the workspace window (AG6, decision D3). This module and
+// the language packs load only when the window opens; colours come from the
+// panel's theme variables, so light and dark both follow the panel.
+import { useEffect, useRef } from "react";
+import { Compartment, EditorState, type Extension } from "@codemirror/state";
+import { EditorView, drawSelection, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from "@codemirror/view";
+import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
+import { bracketMatching, foldGutter, foldKeymap, HighlightStyle, indentOnInput, syntaxHighlighting } from "@codemirror/language";
+import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
+import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
+import { MergeView } from "@codemirror/merge";
+import { tags } from "@lezer/highlight";
+import { languageOf, type LanguageKey } from "@/lib/ai-workspace";
+
+const color = (name: string, alpha?: number) => (alpha === undefined ? `hsl(var(--${name}))` : `hsl(var(--${name}) / ${alpha})`);
+
+const panelTheme = EditorView.theme({
+  "&": { height: "100%", backgroundColor: color("card"), color: color("foreground"), fontSize: "13px" },
+  ".cm-scroller": { fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace", lineHeight: "1.55" },
+  ".cm-content": { caretColor: color("foreground") },
+  ".cm-cursor, .cm-dropCursor": { borderLeftColor: color("foreground") },
+  "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, ::selection": { backgroundColor: color("primary", 0.22) },
+  ".cm-gutters": { backgroundColor: color("card"), color: color("muted-foreground", 0.8), border: "none" },
+  ".cm-activeLine": { backgroundColor: color("muted", 0.45) },
+  ".cm-activeLineGutter": { backgroundColor: color("muted", 0.45) },
+  ".cm-selectionMatch": { backgroundColor: color("primary", 0.12) },
+  ".cm-matchingBracket": { backgroundColor: color("primary", 0.18), outline: "none" },
+  ".cm-panels": { backgroundColor: color("muted"), color: color("foreground") },
+  ".cm-panels input, .cm-panels button": { fontSize: "12px" },
+  ".cm-searchMatch": { backgroundColor: color("warning", 0.3) },
+  ".cm-foldPlaceholder": { backgroundColor: color("muted"), border: "none", color: color("muted-foreground") },
+  // The merge view's changed lines.
+  ".cm-changedLine": { backgroundColor: color("warning", 0.1) },
+  ".cm-deletedChunk": { backgroundColor: color("destructive", 0.12) },
+  "&.cm-merge-b .cm-changedText": { background: color("success", 0.3) },
+  "&.cm-merge-a .cm-changedText, .cm-deletedChunk .cm-deletedText": { background: color("destructive", 0.3) },
+});
+
+const highlight = HighlightStyle.define([
+  { tag: [tags.keyword, tags.operatorKeyword, tags.modifier, tags.controlKeyword], color: color("primary-2") },
+  { tag: [tags.string, tags.special(tags.string), tags.regexp], color: color("success") },
+  { tag: [tags.number, tags.bool, tags.null, tags.atom], color: color("warning") },
+  { tag: [tags.comment, tags.lineComment, tags.blockComment], color: color("muted-foreground"), fontStyle: "italic" },
+  { tag: [tags.function(tags.variableName), tags.function(tags.propertyName)], color: color("primary") },
+  { tag: [tags.typeName, tags.className, tags.namespace], color: color("primary"), fontWeight: "500" },
+  { tag: [tags.tagName, tags.heading], color: color("primary-2"), fontWeight: "600" },
+  { tag: [tags.attributeName, tags.propertyName], color: color("foreground", 0.85) },
+  { tag: tags.link, textDecoration: "underline" },
+  { tag: tags.invalid, color: color("destructive") },
+]);
+
+/** The language pack for a file, loaded on first use. */
+export async function loadLanguage(key: LanguageKey): Promise<Extension> {
+  switch (key) {
+    case "javascript":
+    case "jsx":
+    case "typescript":
+    case "tsx": {
+      const { javascript } = await import("@codemirror/lang-javascript");
+      return javascript({ typescript: key === "typescript" || key === "tsx", jsx: key === "jsx" || key === "tsx" });
+    }
+    case "html":
+      return (await import("@codemirror/lang-html")).html();
+    case "css":
+      return (await import("@codemirror/lang-css")).css();
+    case "json":
+      return (await import("@codemirror/lang-json")).json();
+    case "python":
+      return (await import("@codemirror/lang-python")).python();
+    case "go":
+      return (await import("@codemirror/lang-go")).go();
+    case "markdown":
+      return (await import("@codemirror/lang-markdown")).markdown();
+    case "yaml":
+      return (await import("@codemirror/lang-yaml")).yaml();
+  }
+  return [];
+}
+
+function baseExtensions(readOnly: boolean): Extension[] {
+  return [
+    lineNumbers(),
+    foldGutter(),
+    drawSelection(),
+    highlightActiveLine(),
+    highlightActiveLineGutter(),
+    highlightSelectionMatches(),
+    bracketMatching(),
+    syntaxHighlighting(highlight),
+    search({ top: true }),
+    panelTheme,
+    EditorState.readOnly.of(readOnly),
+    EditorView.editable.of(!readOnly),
+  ];
+}
+
+/** An editor for one file. Its document follows `value` when the file is
+ * (re)loaded; typing reports through onChange; Ctrl/Cmd+S calls onSave. */
+export function CodeEditor({ path, value, onChange, onSave, readOnly = false }: { path: string; value: string; onChange: (text: string) => void; onSave: () => void; readOnly?: boolean }) {
+  const host = useRef<HTMLDivElement | null>(null);
+  const view = useRef<EditorView | null>(null);
+  const language = useRef(new Compartment());
+  const handlers = useRef({ onChange, onSave });
+  handlers.current = { onChange, onSave };
+
+  useEffect(() => {
+    if (!host.current) return;
+    const editor = new EditorView({
+      parent: host.current,
+      state: EditorState.create({
+        doc: value,
+        extensions: [
+          ...baseExtensions(readOnly),
+          history(),
+          indentOnInput(),
+          closeBrackets(),
+          language.current.of([]),
+          keymap.of([{ key: "Mod-s", preventDefault: true, run: () => { handlers.current.onSave(); return true; } }, indentWithTab, ...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap]),
+          EditorView.updateListener.of((update) => {
+            if (update.docChanged) handlers.current.onChange(update.state.doc.toString());
+          }),
+        ],
+      }),
+    });
+    view.current = editor;
+    let cancelled = false;
+    void loadLanguage(languageOf(path)).then((extension) => {
+      if (!cancelled) editor.dispatch({ effects: language.current.reconfigure(extension) });
+    });
+    return () => {
+      cancelled = true;
+      editor.destroy();
+      view.current = null;
+    };
+    // One editor per file and mode; the document is synced below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [path, readOnly]);
+
+  useEffect(() => {
+    const editor = view.current;
+    if (editor && editor.state.doc.toString() !== value) {
+      editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: value } });
+    }
+  }, [value]);
+
+  return <div ref={host} className="h-full min-h-0 overflow-hidden" data-testid="code-editor" />;
+}
+
+/** Before and after, side by side (unified on narrow screens). */
+export function DiffView({ path, before, after, unified }: { path: string; before: string; after: string; unified: boolean }) {
+  const host = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!host.current) return;
+    let cancelled = false;
+    let destroy = () => {};
+    void (async () => {
+      const lang = await loadLanguage(languageOf(path));
+      if (cancelled || !host.current) return;
+      const extensions = [...baseExtensions(true), lang];
+      if (unified) {
+        const { unifiedMergeView } = await import("@codemirror/merge");
+        if (cancelled || !host.current) return;
+        const editor = new EditorView({ parent: host.current, state: EditorState.create({ doc: after, extensions: [...extensions, unifiedMergeView({ original: before, mergeControls: false, highlightChanges: true })] }) });
+        destroy = () => editor.destroy();
+        return;
+      }
+      const merge = new MergeView({ parent: host.current, a: { doc: before, extensions }, b: { doc: after, extensions }, highlightChanges: true, gutter: true, collapseUnchanged: { margin: 3, minSize: 8 } });
+      destroy = () => merge.destroy();
+    })();
+    return () => {
+      cancelled = true;
+      destroy();
+    };
+  }, [path, before, after, unified]);
+  return <div ref={host} className="h-full min-h-0 overflow-auto [&_.cm-mergeView]:h-full [&_.cm-mergeViewEditors]:min-h-full" data-testid="diff-view" />;
+}

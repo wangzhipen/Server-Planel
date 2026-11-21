@@ -70,6 +70,9 @@ POST /api/v8/ai/runs/{runId}/resume
 POST /api/v8/ai/runs/{runId}/retry-now
 DELETE /api/v8/ai/workspaces/{workspaceId}
 POST /api/v8/ai/workspaces/{workspaceId}/revert
+PUT /api/v8/ai/workspaces/{workspaceId}/file
+POST /api/v8/ai/workspaces/{workspaceId}/build
+DELETE /api/v8/ai/workspaces/{workspaceId}/previews/{token}
 POST /api/v8/ai/memory
 POST /api/v8/ai/ops/plans
 POST /api/v8/ai/ops/plans/{planId}/cancel

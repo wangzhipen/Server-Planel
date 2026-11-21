@@ -271,6 +271,32 @@ routes:
     path: /api/v8/ai/conversations/{conversationId}/panel
     response: V8AIConversationPanel
     permission: authenticated
+  - name: ai.workspace.raw
+    method: GET
+    path: /api/v8/ai/workspaces/{workspaceId}/raw
+    response: V8AIWorkspaceFile
+    permission: authenticated
+  - name: ai.workspace.save
+    method: PUT
+    path: /api/v8/ai/workspaces/{workspaceId}/file
+    request: V8AIWorkspaceSaveRequest
+    response: V8AIWorkspaceFile
+    permission: authenticated
+  - name: ai.workspace.build
+    method: POST
+    path: /api/v8/ai/workspaces/{workspaceId}/build
+    response: V8AIWorkspaceRevert
+    permission: authenticated
+  - name: ai.workspace.previews
+    method: GET
+    path: /api/v8/ai/workspaces/{workspaceId}/previews
+    response: V8AIWorkspacePreviews
+    permission: authenticated
+  - name: ai.workspace.preview.stop
+    method: DELETE
+    path: /api/v8/ai/workspaces/{workspaceId}/previews/{token}
+    response: V8AIResult
+    permission: authenticated
   - name: ai.workspace.changes
     method: GET
     path: /api/v8/ai/workspaces/{workspaceId}/changes
@@ -928,6 +954,15 @@ schema:
     fields:
       success: boolean
       panel: object
+  V8AIWorkspaceSaveRequest:
+    fields:
+      path: string
+      content: string
+      expectedHash: string?
+  V8AIWorkspacePreviews:
+    fields:
+      success: boolean
+      previews: object[]
   V8AIWorkspaceChanges:
     fields:
       success: boolean

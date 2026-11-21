@@ -43,8 +43,18 @@ func workspaceChangeContracts() map[string]changeContract {
 		"deps_install": {verify: exitCodeVerified, noUndo: "依赖安装无法自动撤销；需要时删除 node_modules、.venv 等目录后重新安装"},
 		"git_commit": {verify: exitCodeVerified,
 			noUndo: "提交不自动撤销；需要时运行 git reset --soft HEAD~1（改动会保留）"},
-		"git_branch": {verify: exitCodeVerified, noUndo: "需要时用 git branch -d 删除分支"},
-		"git_push":   {verify: exitCodeVerified, noUndo: "推送到远端后无法由面板撤销"},
-		"git_pull":   {verify: exitCodeVerified, noUndo: "需要时用 git reset 回到拉取前的版本（见 git reflog）"},
+		"git_branch":    {verify: exitCodeVerified, noUndo: "需要时用 git branch -d 删除分支"},
+		"git_push":      {verify: exitCodeVerified, noUndo: "推送到远端后无法由面板撤销"},
+		"git_pull":      {verify: exitCodeVerified, noUndo: "需要时用 git reset 回到拉取前的版本（见 git reflog）"},
+		"preview_start": {verify: fieldVerified("token", "预览地址已生成；开发服务器是否应答见结果里的 ready"), undo: undoPreviewStart},
+		"preview_stop":  {verify: resultVerified, noUndo: "需要时再用 preview_start 开启预览"},
 	}
+}
+
+func undoPreviewStart(call ai.LocalCall, result any) ai.UndoPlan {
+	token := field(asMap(result), "token")
+	if token == "" {
+		return ai.UndoPlan{Reason: "没有开启预览，无需撤销"}
+	}
+	return ai.UndoPlan{Tool: "preview_stop", Arguments: map[string]any{"workspaceId": arg(call.Arguments, "workspaceId"), "token": token}, Summary: "结束这个预览"}
 }

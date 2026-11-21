@@ -60,11 +60,11 @@ type Deps struct {
 	Backups  *backupcenter.Service
 	// Duty is the duty card for one user (design D); panel_overview adds
 	// its counts and the items that need a decision.
-	Duty      func(ctx context.Context, userID, role string) (map[string]any, error)
+	Duty func(ctx context.Context, userID, role string) (map[string]any, error)
 	// StoredChanges are the host's recorded changes with who made them
 	// (design C: panel, system or outside), newest first.
 	StoredChanges func(ctx context.Context, userID, role, hostID string, since time.Time) ([]map[string]any, error)
-	Knowledge *aiops.KnowledgeStore
+	Knowledge     *aiops.KnowledgeStore
 	// Tasks holds the AI scheduled tasks (schedule_task / scheduled_tasks).
 	Scheduled  *aiauto.Service
 	PortMap    *portmap.Service
@@ -82,12 +82,15 @@ type Deps struct {
 	K8s *k8s.Service
 	// AI keeps the projects the assistant makes (projects.go).
 	AI *ai.Service
+	// PreviewDial connects to a port on a host (Agent tunnel or SSH) for
+	// workspace dev previews (AG6).
+	PreviewDial func(ctx context.Context, user hosts.User, hostID, target string) (net.Conn, error)
 	// WebGuard replaces the public-address check of web_fetch in tests.
 	WebGuard func(net.IP) bool
 	// definitions builds the tools without anything behind them (Definitions).
 	definitions bool
 	// workspaceRun and workspaceHost stand in for the host in workspace tests.
-	workspaceRun  func(ctx context.Context, hostID, script string) (hostexec.Result, error)
+	workspaceRun   func(ctx context.Context, hostID, script string) (hostexec.Result, error)
 	workspaceHost  func(hostID string) error
 	workspaceWrite func(file string, data []byte) error
 }

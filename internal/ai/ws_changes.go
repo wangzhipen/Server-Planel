@@ -135,3 +135,11 @@ func (s *Service) MarkWorkspaceChangesReverted(ctx context.Context, userID strin
 	}
 	return nil
 }
+
+// WorkspaceChangeByID is one of the user's changes in a workspace.
+func (s *Service) WorkspaceChangeByID(ctx context.Context, userID, workspaceID, id string) (WorkspaceChange, error) {
+	if !s.extensions() {
+		return WorkspaceChange{}, ErrUnavailable
+	}
+	return scanWorkspaceChange(s.db.QueryRowContext(ctx, `SELECT `+wsChangeColumns+` FROM ai_ws_changes WHERE id=? AND user_id=? AND workspace_id=?`, strings.TrimSpace(id), userID, workspaceID))
+}

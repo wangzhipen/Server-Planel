@@ -73,6 +73,12 @@ const absentDigest = "absent"
 
 // readWorkspaceFile reads a whole file of at most maxWorkspaceEdit.
 func (d *Deps) readWorkspaceFile(ctx context.Context, w workspaceCall, abs string) (fileState, error) {
+	return d.readWorkspaceFileAt(ctx, w, abs, false)
+}
+
+// readWorkspaceFileAt reads a file; allowPanel lets the panel read its own
+// snapshots under .server-panel/.
+func (d *Deps) readWorkspaceFileAt(ctx context.Context, w workspaceCall, abs string, allowPanel bool) (fileState, error) {
 	state := fileState{rel: relPath(w.ws.Root, abs), digest: absentDigest}
 	body := fmt.Sprintf("inside %s\nif [ ! -e \"$P\" ] && [ ! -L \"$P\" ]; then echo MISSING; elif [ -d \"$P\" ]; then echo DIR; elif [ ! -f \"$P\" ]; then echo NOTFILE; else echo \"FILE $(wc -c < \"$P\") $(sha256sum < \"$P\" | cut -d' ' -f1)\"; fi\necho \"PATH $P\"", shQuote(abs))
 	output, _, err := d.runInWorkspace(ctx, w, body, 30*time.Second)
@@ -81,7 +87,7 @@ func (d *Deps) readWorkspaceFile(ctx context.Context, w workspaceCall, abs strin
 	}
 	head, rest, _ := strings.Cut(output, "\n")
 	state.resolve = strings.TrimPrefix(strings.TrimSpace(rest), "PATH ")
-	if strings.HasPrefix(state.resolve, w.ws.Root+"/"+wsPanelDir) {
+	if !allowPanel && strings.HasPrefix(state.resolve, w.ws.Root+"/"+wsPanelDir) {
 		return state, errPanelArea
 	}
 	fields := strings.Fields(head)

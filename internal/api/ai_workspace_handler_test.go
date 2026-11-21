@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	core "github.com/dapenginfo/server-panel-v4/internal/ai"
+	"github.com/dapenginfo/server-panel-v4/internal/aitools"
 	"github.com/dapenginfo/server-panel-v4/internal/server"
 	"github.com/gin-gonic/gin"
 )
@@ -28,6 +29,22 @@ func (s workspaceFilesStub) WorkspaceRead(_ context.Context, userID, role, id, f
 
 func (s workspaceFilesStub) WorkspaceRevert(_ context.Context, userID, role, id string, changeIDs, paths []string, runID string, force bool) (any, error) {
 	return map[string]any{"changeIds": changeIDs, "paths": paths, "runId": runID, "force": force}, s.err
+}
+
+func (s workspaceFilesStub) WorkspaceFile(_ context.Context, userID, role, id, file, changeID string) (any, error) {
+	return map[string]any{"path": file, "changeId": changeID}, s.err
+}
+
+func (s workspaceFilesStub) WorkspaceSave(_ context.Context, userID, role, id, file, content, expectedHash string) (any, error) {
+	return map[string]any{"path": file}, s.err
+}
+
+func (s workspaceFilesStub) WorkspaceBuild(_ context.Context, userID, role, id string) (any, error) {
+	return map[string]any{}, s.err
+}
+
+func (s workspaceFilesStub) StopPreview(_ context.Context, userID, role, id, token string) error {
+	return s.err
 }
 
 // The revert request reaches the workspace tools as sent.
@@ -71,5 +88,23 @@ func TestAIWorkspaceHandlerErrors(t *testing.T) {
 		if record.Code != tc.code || !strings.Contains(record.Body.String(), tc.text) || strings.Contains(record.Body.String(), "private") {
 			t.Fatalf("%v: %d %s", tc.err, record.Code, record.Body.String())
 		}
+	}
+}
+
+// A save over a file that changed since it was opened answers 409 with the
+// current hash, so the editor can offer reload or overwrite.
+func TestAIWorkspaceSaveConflict(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	engine := gin.New()
+	group := engine.Group("/api/v8")
+	group.Use(func(c *gin.Context) {
+		c.Set("server.panel.principal", server.Principal{ID: "user-1", Role: "member"})
+		c.Next()
+	})
+	RegisterAIWorkspaceRoutes(group, &AIWorkspaceHandler{Files: workspaceFilesStub{err: aitools.SaveConflict{Current: "abc"}}})
+	record := httptest.NewRecorder()
+	engine.ServeHTTP(record, httptest.NewRequest(http.MethodPut, "/api/v8/ai/workspaces/ws_1/file", strings.NewReader(`{"path":"a.go","content":"x","expectedHash":"old"}`)))
+	if record.Code != http.StatusConflict || !strings.Contains(record.Body.String(), `"currentHash":"abc"`) {
+		t.Fatalf("%d %s", record.Code, record.Body.String())
 	}
 }

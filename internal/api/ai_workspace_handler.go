@@ -19,6 +19,10 @@ type AIWorkspaceFiles interface {
 	WorkspaceTree(ctx context.Context, userID, role, workspaceID, dir string, depth int) (any, error)
 	WorkspaceRead(ctx context.Context, userID, role, workspaceID, file string, start, lines int) (any, error)
 	WorkspaceRevert(ctx context.Context, userID, role, workspaceID string, changeIDs, paths []string, runID string, force bool) (any, error)
+	WorkspaceFile(ctx context.Context, userID, role, workspaceID, file, changeID string) (any, error)
+	WorkspaceSave(ctx context.Context, userID, role, workspaceID, file, content, expectedHash string) (any, error)
+	WorkspaceBuild(ctx context.Context, userID, role, workspaceID string) (any, error)
+	StopPreview(ctx context.Context, userID, role, workspaceID, token string) error
 }
 
 // AIWorkspaceHandler serves the AI workspaces (AG3): the list, forgetting
@@ -35,6 +39,11 @@ func RegisterAIWorkspaceRoutes(group *gin.RouterGroup, h *AIWorkspaceHandler) {
 	group.GET(generated.GinPath("ai.workspace.file"), h.Read)
 	group.GET(generated.GinPath("ai.workspace.changes"), h.Changes)
 	group.GET(generated.GinPath("ai.conversation.panel"), h.Panel)
+	group.GET(generated.GinPath("ai.workspace.raw"), h.Raw)
+	group.PUT(generated.GinPath("ai.workspace.save"), h.Save)
+	group.POST(generated.GinPath("ai.workspace.build"), h.Build)
+	group.GET(generated.GinPath("ai.workspace.previews"), h.Previews)
+	group.DELETE(generated.GinPath("ai.workspace.preview.stop"), h.StopPreview)
 	group.POST(generated.GinPath("ai.workspace.revert"), h.Revert)
 }
 
@@ -181,4 +190,102 @@ func (h *AIWorkspaceHandler) Panel(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "panel": panel})
+}
+
+func (h *AIWorkspaceHandler) files(c *gin.Context) bool {
+	if h.Files == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "workspaces are unavailable"})
+		return false
+	}
+	return true
+}
+
+// Raw is a whole file for the editor, with its hash; with changeId, the
+// file as it was before that change's run.
+func (h *AIWorkspaceHandler) Raw(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok || !h.files(c) {
+		return
+	}
+	result, err := h.Files.WorkspaceFile(c.Request.Context(), actor.ID, actor.Role, c.Param("workspaceId"), c.Query("path"), c.Query("changeId"))
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "file": result})
+}
+
+// Save writes a file from the editor; 409 when it changed since it was
+// loaded, with the current hash so the editor can offer reload or overwrite.
+func (h *AIWorkspaceHandler) Save(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok || !h.files(c) {
+		return
+	}
+	var request generated.V8AIWorkspaceSaveRequest
+	if err := c.ShouldBindJSON(&request); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request"})
+		return
+	}
+	result, err := h.Files.WorkspaceSave(c.Request.Context(), actor.ID, actor.Role, c.Param("workspaceId"), request.Path, request.Content, request.ExpectedHash)
+	var conflict aitools.SaveConflict
+	if errors.As(err, &conflict) {
+		c.JSON(http.StatusConflict, gin.H{"success": false, "conflict": true, "currentHash": conflict.Current, "message": "the file changed since it was opened"})
+		return
+	}
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "file": result})
+}
+
+// Build runs the project's build command.
+func (h *AIWorkspaceHandler) Build(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok || !h.files(c) {
+		return
+	}
+	result, err := h.Files.WorkspaceBuild(c.Request.Context(), actor.ID, actor.Role, c.Param("workspaceId"))
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "result": result})
+}
+
+// Previews are the user's live previews of the workspace.
+func (h *AIWorkspaceHandler) Previews(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	items, err := h.Core.WorkspacePreviews(c.Request.Context(), actor.ID, c.Param("workspaceId"))
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	out := make([]gin.H, 0, len(items))
+	for _, item := range items {
+		out = append(out, gin.H{"token": item.Token, "url": core.PreviewPrefix(item.Token), "kind": item.Kind, "port": item.Port, "command": item.Command, "expiresAt": item.ExpiresAt, "createdAt": item.CreatedAt})
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "previews": out})
+}
+
+// StopPreview ends a preview and its dev server.
+func (h *AIWorkspaceHandler) StopPreview(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok || !h.files(c) {
+		return
+	}
+	err := h.Files.StopPreview(c.Request.Context(), actor.ID, actor.Role, c.Param("workspaceId"), c.Param("token"))
+	if errors.Is(err, core.ErrPreviewNotFound) {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "preview not found"})
+		return
+	}
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true})
 }
