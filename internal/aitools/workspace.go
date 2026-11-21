@@ -162,6 +162,7 @@ func (d *Deps) workspace(ctx context.Context, call ai.LocalCall) (workspaceCall,
 	if err := d.linuxHostForAI(ctx, call, ws.HostID); err != nil {
 		return workspaceCall{}, err
 	}
+	d.AI.NoteRunWorkspace(ctx, call.UserID, ws.ID)
 	return workspaceCall{ws: ws, call: call}, nil
 }
 
@@ -224,6 +225,7 @@ func (d *Deps) workspaceTools(operator bool) []ai.LocalTool {
 	tools = append(tools, d.editTools()...)
 	tools = append(tools, d.runTools()...)
 	tools = append(tools, d.previewTools()...)
+	tools = append(tools, d.chainTools()...)
 	tools = append(tools, d.gitTools()...)
 	return tools
 }
@@ -261,7 +263,8 @@ func (d *Deps) wsOpen(ctx context.Context, call ai.LocalCall) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"workspace": ws, "next": "先用 ws_summary 读懂项目结构，再用 code_grep / code_read 看具体代码"}, nil
+	d.AI.NoteRunWorkspace(ctx, call.UserID, ws.ID)
+	return map[string]any{"workspace": ws, "next": "先用 ws_summary 读懂项目结构，再用 code_grep / code_read 看具体代码", "howToWork": ai.WorkspaceModeGuide}, nil
 }
 
 // probeScript prints KEY value lines about the workspace at R.

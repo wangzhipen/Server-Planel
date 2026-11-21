@@ -43,11 +43,18 @@ func workspaceChangeContracts() map[string]changeContract {
 		"deps_install": {verify: exitCodeVerified, noUndo: "依赖安装无法自动撤销；需要时删除 node_modules、.venv 等目录后重新安装"},
 		"git_commit": {verify: exitCodeVerified,
 			noUndo: "提交不自动撤销；需要时运行 git reset --soft HEAD~1（改动会保留）"},
-		"git_branch":    {verify: exitCodeVerified, noUndo: "需要时用 git branch -d 删除分支"},
-		"git_push":      {verify: exitCodeVerified, noUndo: "推送到远端后无法由面板撤销"},
-		"git_pull":      {verify: exitCodeVerified, noUndo: "需要时用 git reset 回到拉取前的版本（见 git reflog）"},
-		"preview_start": {verify: fieldVerified("token", "预览地址已生成；开发服务器是否应答见结果里的 ready"), undo: undoPreviewStart},
-		"preview_stop":  {verify: resultVerified, noUndo: "需要时再用 preview_start 开启预览"},
+		"git_branch":     {verify: exitCodeVerified, noUndo: "需要时用 git branch -d 删除分支"},
+		"git_push":       {verify: exitCodeVerified, noUndo: "推送到远端后无法由面板撤销"},
+		"git_pull":       {verify: exitCodeVerified, noUndo: "需要时用 git reset 回到拉取前的版本（见 git reflog）"},
+		"preview_start":  {verify: fieldVerified("token", "预览地址已生成；开发服务器是否应答见结果里的 ready"), undo: undoPreviewStart},
+		"preview_stop":   {verify: resultVerified, noUndo: "需要时再用 preview_start 开启预览"},
+		"service_setup":  {verify: resultVerified, undo: undoServiceSetup},
+		"service_remove": {verify: resultVerified, noUndo: "需要时再用 service_setup 建回这个服务"},
+		"site_proxy":     {verify: resultVerified, undo: undoProjectDeploy},
+		"ws_deploy":      {verify: resultVerified, undo: undoWsDeploy},
+		"ws_create":      {verify: resultVerified, noUndo: "新建的目录不会自动删除；不需要时手动删除"},
+		"project_to_workspace": {verify: resultVerified,
+			noUndo: "复制到主机的文件不会自动删除；不需要时手动删除这个目录"},
 	}
 }
 
@@ -57,4 +64,29 @@ func undoPreviewStart(call ai.LocalCall, result any) ai.UndoPlan {
 		return ai.UndoPlan{Reason: "没有开启预览，无需撤销"}
 	}
 	return ai.UndoPlan{Tool: "preview_stop", Arguments: map[string]any{"workspaceId": arg(call.Arguments, "workspaceId"), "token": token}, Summary: "结束这个预览"}
+}
+
+func undoServiceSetup(call ai.LocalCall, result any) ai.UndoPlan {
+	name := field(asMap(result), "name")
+	if name == "" {
+		return ai.UndoPlan{Reason: "没有建立服务，无需撤销"}
+	}
+	return ai.UndoPlan{Tool: "service_remove", Arguments: map[string]any{"workspaceId": firstNonEmpty(field(asMap(result), "workspaceId"), arg(call.Arguments, "workspaceId")), "name": name}, Summary: "停止并删除服务 " + unitName(name)}
+}
+
+// undoWsDeploy: a static release goes back to the one it replaced; a
+// service or compose deployment is undone by reverting the code and
+// deploying again.
+func undoWsDeploy(call ai.LocalCall, result any) ai.UndoPlan {
+	value := asMap(result)
+	if field(value, "mode") != "static" || field(value, "target") == "" {
+		return ai.UndoPlan{Reason: "服务和 compose 发布不能自动撤销：用 ws_revert 退回代码后再发布一次"}
+	}
+	if rolled, _ := boolField(value, "rolledBack"); rolled {
+		return ai.UndoPlan{Reason: "已经回到之前的版本"}
+	}
+	if field(value, "replaced") == "" {
+		return ai.UndoPlan{Reason: "这是第一个版本，没有可以回到的版本"}
+	}
+	return ai.UndoPlan{Tool: "ws_deploy", Arguments: map[string]any{"workspaceId": firstNonEmpty(field(value, "workspaceId"), arg(call.Arguments, "workspaceId")), "mode": "static", "target": field(value, "target"), "rollback": true}, Summary: "回到上一个版本：" + field(value, "target")}
 }

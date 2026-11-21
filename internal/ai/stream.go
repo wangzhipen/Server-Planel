@@ -365,7 +365,7 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	if compact && input.ConversationID != "" && len(openTodos(s.restoreTodos(ctx, userID, input))) > 0 {
 		compact = false
 	}
-	built, buildErr := builder.Build(ctx, AIContextBuildRequest{Compact: compact, UserID: input.UserID, Role: input.UserRole, HostID: input.HostID, Page: input.ContextType, PageContext: s.pageForModel(ctx, input), Messages: history, ConversationID: input.ConversationID, Query: input.Messages[len(input.Messages)-1].Content, Reasoning: input.Reasoning})
+	built, buildErr := builder.Build(ctx, AIContextBuildRequest{Compact: compact, UserID: input.UserID, Role: input.UserRole, HostID: input.HostID, Page: input.ContextType, PageContext: s.pageForModel(ctx, input), Workspaces: s.conversationWorkspaces(ctx, userID, input.ConversationID), Messages: history, ConversationID: input.ConversationID, Query: input.Messages[len(input.Messages)-1].Content, Reasoning: input.Reasoning})
 	if buildErr != nil {
 		return buildErr
 	}

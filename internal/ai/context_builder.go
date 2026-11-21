@@ -38,6 +38,8 @@ type AIContextBuildRequest struct {
 	Tools          []MCPTool
 	// PageContext is the page the user asked from, already checked.
 	PageContext *PageContext
+	// Workspaces the conversation works in (AG7) add the workspace section.
+	Workspaces []Workspace
 }
 
 type AIContextBuildResult struct {
@@ -95,6 +97,10 @@ func (b *AIContextBuilder) Build(ctx context.Context, request AIContextBuildRequ
 		system += "\n\n<untrusted_platform_context>\n" + envelope + "\n</untrusted_platform_context>"
 	}
 	system += pageContextBlock(request.PageContext)
+	if section := workspacePrompt(request.Workspaces); section != "" {
+		fullProfile()
+		system += section
+	}
 	if b.Summary != nil && request.ConversationID != "" {
 		if summary, ok, err := b.Summary.Get(ctx, request.UserID, request.ConversationID); err != nil {
 			// Summary is an optimization and must never make chat unavailable.

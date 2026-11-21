@@ -56,7 +56,7 @@ export function parsePanel(raw: unknown): RunPanel {
 }
 
 /** Tools whose success changes what the panel lists. */
-export const PANEL_TOOLS = new Set(["code_edit", "code_multi_edit", "code_write", "code_move", "code_delete", "ws_revert", "ws_open", "git_commit", "git_pull", "git_branch", "todo_update"]);
+export const PANEL_TOOLS = new Set(["code_edit", "code_multi_edit", "code_write", "code_move", "code_delete", "ws_revert", "ws_open", "project_to_workspace", "preview_start", "preview_stop", "git_commit", "git_pull", "git_branch", "todo_update"]);
 
 type ToolLike = { tool?: { toolName: string; status: string; result?: unknown } };
 

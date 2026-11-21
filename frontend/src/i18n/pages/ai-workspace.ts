@@ -50,6 +50,9 @@ const zh = {
   previewNote: "预览在沙箱里运行：页面不能读取面板，也用不了 Cookie 和本地存储；需要登录态的应用请在新标签打开。",
   changed: "AI 改过",
   added: "AI 新建",
+  deploy: "部署",
+  deployHint: "让 AI 构建并发布这个工作区",
+  deployText: "部署这个工作区：先看有没有部署过（ws_summary、server_inspect、已有的 sp-app 服务和网站），没有就按工作区模式搭好链路——后端用 service_setup，静态产物用 ws_deploy 发布，再用 site_proxy 建站；部署过就用 ws_deploy 发布新版本。最后从主机上验证并告诉我访问地址。",
 };
 
 const en = {
@@ -101,6 +104,9 @@ const en = {
   previewNote: "The preview runs in a sandbox: it can't read the panel and has no cookies or local storage; open apps that need a sign-in in a new tab.",
   changed: "Changed by the assistant",
   added: "Created by the assistant",
+  deploy: "Deploy",
+  deployHint: "Ask the assistant to build and ship this workspace",
+  deployText: "Deploy this workspace: first check whether it was deployed before (ws_summary, server_inspect, existing sp-app services and sites). If not, set up the chain the workspace way: the back end with service_setup, static output with ws_deploy, then a site with site_proxy. If it was, ship the new version with ws_deploy. Then check it from the host and tell me the address.",
 };
 
 definePageMessages("aiWorkspace", zh, en);

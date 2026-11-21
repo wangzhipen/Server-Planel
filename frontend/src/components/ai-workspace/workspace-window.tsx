@@ -4,7 +4,7 @@
 import "@/i18n/pages/ai-workspace";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { ChevronDown, ChevronRight, Circle, ExternalLink, File, Folder, FolderTree, Hammer, Loader2, RefreshCw, Save, Square, Wand2, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Circle, ExternalLink, File, Folder, FolderTree, Hammer, Loader2, Rocket, RefreshCw, Save, Square, Wand2, X } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
@@ -120,6 +120,7 @@ export default function WorkspaceWindow({ workspace, open, onOpenChange, initial
             {t("aiWorkspace.title")} · {name} <span className="font-normal text-muted-foreground">{workspace.root}</span>
           </DialogPrimitive.Title>
           <Segmented<WorkspaceView> size="sm" label={t("aiWorkspace.title")} value={view} onValueChange={setView} options={[{ value: "code", label: t("aiWorkspace.code") }, { value: "diff", label: t("aiWorkspace.diff") }, { value: "preview", label: t("aiWorkspace.preview") }]} />
+          <Button size="sm" variant="outline" className="h-7" title={t("aiWorkspace.deployHint")} onClick={() => { onAskAI(t("aiWorkspace.deployText")); void requestClose(false); }}><Rocket className="h-3.5 w-3.5" />{t("aiWorkspace.deploy")}</Button>
           <DialogPrimitive.Close className="rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="Close"><X className="h-4 w-4" /></DialogPrimitive.Close>
         </header>
         <div className="relative flex min-h-0 flex-1">

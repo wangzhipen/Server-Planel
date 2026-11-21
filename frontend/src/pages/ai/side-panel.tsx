@@ -249,9 +249,15 @@ function ChangedFiles({ state, onAsk, busy }: { state: SidePanelState; onAsk: (t
           <div className="mt-2 flex flex-wrap gap-1.5">
             <Button size="sm" variant="outline" className="h-7" loading={reverting === "*"} disabled={Boolean(reverting) || busy} onClick={() => void revert(null)}><Undo2 className="h-3.5 w-3.5" />{t("aiSidePanel.revertAll")}</Button>
             {git && <Button size="sm" variant="outline" className="h-7" disabled={Boolean(reverting) || busy} onClick={() => onAsk(t("aiSidePanel.commitAsk"))}><GitCommitHorizontal className="h-3.5 w-3.5" />{t("aiSidePanel.commit")}</Button>}
-            {panel.workspaces[0] && <Button size="sm" variant="outline" className="h-7" onClick={() => setOpened({ workspaceId: panel.workspaces[0].id, view: "code" })}><Code2 className="h-3.5 w-3.5" />{t("aiSidePanel.openWorkspace")}</Button>}
           </div>
         </>
+      )}
+      {panel.workspaces.length > 0 && (
+        <div className="mt-2 flex flex-wrap gap-1.5" data-testid="side-panel-workspaces">
+          {panel.workspaces.map((ws) => (
+            <Button key={ws.id} size="sm" variant="outline" className="h-7 max-w-full" title={ws.root} onClick={() => setOpened({ workspaceId: ws.id, view: "code" })}><Code2 className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{multiple ? t("aiSidePanel.openNamed", { name: ws.root.split("/").filter(Boolean).pop() || ws.root }) : t("aiSidePanel.openWorkspace")}</span></Button>
+          ))}
+        </div>
       )}
       {opened && openedWorkspace && (
         <Suspense fallback={null}>

@@ -105,6 +105,15 @@ func (s *Service) ConversationPanel(ctx context.Context, userID, conversationID 
 			}
 		}
 	}
+	// Workspaces the conversation opened or read, before anything changed.
+	if used, err := s.ConversationWorkspaces(ctx, userID, conversationID); err == nil {
+		for _, ws := range used {
+			if !workspaces[ws.ID] {
+				workspaces[ws.ID] = true
+				panel.Workspaces = append(panel.Workspaces, ws)
+			}
+		}
+	}
 	return panel, nil
 }
 
