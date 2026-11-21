@@ -3,6 +3,9 @@
     "release": 415,
     "date": "2026-11-21",
     "items": [
+      {"area":"panel","zh":"健康检查对外只返回状态，不再公开提交号、版本和各种哈希（本机仍可看完整信息）","en":"The health check tells outside callers only the status, no longer the commit, version and hashes (this machine still sees them)"},
+      {"area":"panel","zh":"传输因目标位置已有同名文件而停下时，说明怎么继续（删除或改名后点继续，或换个目标路径）","en":"A transfer stopped by an existing file at the destination says how to continue (delete or rename it, or pick another path)"},
+      {"area":"panel","zh":"终端打开后立即把真实窗口大小告诉服务器，长行不再错位","en":"Terminals tell the server their real size as soon as they open, so long lines no longer wrap wrongly"},
       {"area":"panel","zh":"正在触发的告警跟着主机改名显示新名字","en":"Firing alerts show a renamed host by its new name"},
       {"area":"panel","zh":"被省略号截断的文字，鼠标悬停就能看到全文","en":"Text cut off with an ellipsis shows in full on hover"},
       {"area":"client","zh":"桌面客户端 2.4：标签太多时，标签栏边缘渐隐提示还有被挤出去的标签；端口转发的目标地址占位文字改成示例","en":"Desktop client 2.4: the tab strip fades at the edge when tabs are scrolled out of view; the port forward target address hint reads as an example"}
