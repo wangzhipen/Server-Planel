@@ -1,5 +1,21 @@
 [
   {
+    "release": 414,
+    "date": "2026-11-21",
+    "items": [
+      {"area":"agent","zh":"日志采集能读到属主不是 Agent 的日志（如 Nginx 访问日志），轮转后也不再中断","en":"Log collection reads logs the Agent does not own (such as Nginx access logs) and keeps going after rotation"},
+      {"area":"panel","zh":"取消传输会清掉目标上的半个文件，任务中心里的任务同步变为已取消，不再卡在「取消中」","en":"Cancelling a transfer removes the partial file at the destination and the task center shows it cancelled instead of stuck cancelling"},
+      {"area":"panel","zh":"AI 助手没有真正执行时不再说「已删除」「已完成」；拒绝最后一张确认卡后运行记录会结束，用量统计记入 token","en":"The AI assistant no longer says something is done when nothing ran; rejecting the last confirmation ends the run, and token usage is counted"},
+      {"area":"panel","zh":"新备份完成后自动校验，未校验的备份会在总览和周报里提示","en":"New backups are verified when they finish; unverified ones are flagged on the overview and in the weekly report"},
+      {"area":"panel","zh":"安全中心：策略管不到的项单独分组并指向策略管理；下发策略时说明哪些项不在策略里；面板自己的服务账号不再报为外部账号；策略类操作缺参数时直接拒绝","en":"Security: findings the policies do not cover get their own group pointing to Policies; applying a policy says which items it leaves out; the panel's own service accounts are no longer reported as outside accounts; policy actions without a value are refused"},
+      {"area":"panel","zh":"主机恢复在线后，被离线暂缓的告警会照常发出，告警里的主机名跟着主机改名更新","en":"Alerts held back while a host was offline go out once it is back, and alerts show the host's current name"},
+      {"area":"panel","zh":"总览、简报分数和铃铛的数字有说明各自统计什么；任务中心显示「安装 Docker CE · 主机名」这样的名称","en":"Overview, brief score and bell numbers say what they count; tasks are named like \"安装 Docker CE · host\""},
+      {"area":"panel","zh":"用户页加载中不再显示 0；没有 Docker 的主机容器页只显示说明和安装入口；应用安装对话框在窄屏下要求表格可横向滚动，并说明自动继续需要保持窗口打开","en":"Users page shows — while loading; the containers page on a host without Docker shows only a note and an install link; the app install dialog's requirements table scrolls on narrow screens and says to keep it open for the automatic continue"},
+      {"area":"panel","zh":"安装 Docker 时写明会配置哪些镜像加速（含第三方 dockerproxy.net），已有 daemon.json 时保持不变，输出里不再有读取报错；「卸载并删除数据」会删掉匿名卷和镜像","en":"Installing Docker says which registry mirrors it configures (including the third-party dockerproxy.net) and keeps an existing daemon.json, without the read error; uninstalling with data also removes anonymous volumes and images"},
+      {"area":"client","zh":"桌面客户端 2.3：更新说明压缩传输并在加载失败时说明，日志不再被断开连接刷屏，实验室监视器重复启动不再报错","en":"Desktop client 2.3: update notes download compressed and say when they fail to load, the log is no longer flooded with closed connections, and a second lab watcher no longer errors"}
+    ]
+  },
+  {
     "release": 413,
     "date": "2026-11-20",
     "items": [
