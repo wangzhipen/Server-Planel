@@ -1,5 +1,12 @@
 [
   {
+    "release": 418,
+    "date": "2026-11-22",
+    "items": [
+      {"area":"panel","zh":"AI 助手添加图片时，选择图片的对话框不再卡顿几秒才打开（面板图标、登录背景的图片选择同样修复）","en":"Adding images in the AI assistant opens the file picker at once instead of after a few seconds (the same for the panel icon and sign-in backdrop pickers)"}
+    ]
+  },
+  {
     "release": 417,
     "date": "2026-11-21",
     "items": [

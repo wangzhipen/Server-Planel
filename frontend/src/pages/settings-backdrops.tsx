@@ -128,7 +128,7 @@ function PhotoPicker({ prefs, update }: { prefs: Preferences; update: Patch }) {
         <div>
           <div className="mb-1.5 flex items-center justify-between">
             <p className="text-xs font-medium">{tx("我上传的", "My uploads")}</p>
-            <Input ref={input} type="file" accept="image/jpeg,image/png,image/webp,image/avif" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (file) void upload(file); }} />
+            <Input ref={input} type="file" accept=".jpg,.jpeg,.png,.webp,.avif" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (file) void upload(file); }} />
             <PlainButton type="button" disabled={busy} onClick={() => input.current?.click()} className="flex items-center gap-1 text-xs font-medium text-primary hover:underline disabled:opacity-50">
               {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ImagePlus className="h-3.5 w-3.5" />}{tx("上传照片", "Upload a photo")}
             </PlainButton>

@@ -90,7 +90,7 @@ export function PanelIdentityDialog({ panel, onClose }: { panel: NativePanel | n
               <Button type="button" size="sm" variant="outline" onClick={() => picker.current?.click()}><ImagePlus className="h-3.5 w-3.5" />{tx("选择图片", "Choose picture")}</Button>
               {icon && <Button type="button" size="sm" variant="ghost" onClick={() => { setIcon(""); setError(""); }}><Trash2 className="h-3.5 w-3.5" />{tx("恢复默认", "Use default")}</Button>}
             </div>
-            <Input ref={picker} type="file" accept="image/*" className="hidden" onChange={(event) => { void choose(event.target.files?.[0]); event.target.value = ""; }} />
+            <Input ref={picker} type="file" accept=".png,.jpg,.jpeg,.webp,.gif,.svg,.ico" className="hidden" onChange={(event) => { void choose(event.target.files?.[0]); event.target.value = ""; }} />
           </div>
           {error && <p role="alert" className="dt-form-error">{error}</p>}
           <label className="dt-field">
