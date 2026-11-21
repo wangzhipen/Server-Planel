@@ -1,0 +1,251 @@
+// The chat's side panel (AG5): context, the run's checklist, the files its
+// runs changed (with undo and commit) and how the run is going. Beside the
+// chat on wide pages, a drawer from the header button otherwise. It opens by
+// itself only when there is work to show; plain questions keep it shut.
+import "@/i18n/pages/ai-side-panel";
+import { useEffect, useMemo, useRef, useState } from "react";
+import * as DialogPrimitive from "@radix-ui/react-dialog";
+import { Circle, CircleCheck, FolderGit2, GitCommitHorizontal, Loader2, Pause, Play, Square, Undo2, X } from "lucide-react";
+import { v8Api } from "@/api/v8";
+import { Button } from "@/components/ui/button";
+import { Drawer, DrawerContent } from "@/components/ui/drawer";
+import { PlainButton } from "@/components/ui/plain-button";
+import { useToast } from "@/components/ui/toast";
+import { useConfirm } from "@/components/confirm-dialog";
+import { runStatusWord, useAIRunAction } from "@/components/ai-runs";
+import type { ContextUsage } from "@/components/ai-context-meter";
+import { errorMessage } from "@/errors";
+import { useV8Query } from "@/hooks/use-v8-query";
+import { useI18n } from "@/i18n";
+import { formatElapsed } from "@/lib/ai-chat";
+import { runActions, runState } from "@/lib/ai-runs";
+import { changeIdsByWorkspace, EMPTY_PANEL, panelChecklist, panelOpenByDefault, panelTick, parsePanel, runElapsedMs, type PanelFile, type RunPanel } from "@/lib/ai-side-panel";
+import { cn } from "@/lib/utils";
+import { tokenLabel, type ChatItem } from "@/pages/ai/transcript";
+
+const CHOICE_KEY = "ai-side-panel";
+/** Below this page width the panel is a drawer. */
+const INLINE_WIDTH = 1100;
+
+function readChoice(): string | null {
+  try {
+    return window.localStorage.getItem(CHOICE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeChoice(value: "open" | "closed") {
+  try {
+    window.localStorage.setItem(CHOICE_KEY, value);
+  } catch {
+    // The choice is a convenience; the panel works without it.
+  }
+}
+
+/** The panel's data and whether it shows, for the page. */
+export function useSidePanel({ conversationId, items, sending, width, docked }: { conversationId: string; items: ChatItem[]; sending: boolean; width: number; docked: boolean }) {
+  const tick = panelTick(items);
+  const query = useV8Query(
+    `ai-side-panel:${conversationId}`,
+    (signal) => (conversationId ? v8Api.call<unknown>("GET", `/api/v8/ai/conversations/${encodeURIComponent(conversationId)}/panel`, undefined, { signal }) : Promise.resolve(undefined)),
+    [conversationId, tick, sending],
+    { enabled: Boolean(conversationId), retry: 0, staleWhileRevalidate: true },
+  );
+  const panel: RunPanel = useMemo(() => (conversationId ? parsePanel(query.data) : EMPTY_PANEL), [conversationId, query.data]);
+  const checklist = panelChecklist(items, panel.run);
+  const [choice, setChoice] = useState<string | null>(readChoice);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const inline = !docked && width >= INLINE_WIDTH;
+  const open = inline ? Boolean(conversationId) && panelOpenByDefault(choice, panel, Boolean(checklist)) : drawerOpen;
+  function setOpen(next: boolean) {
+    if (inline) {
+      const value = next ? "open" : "closed";
+      writeChoice(value);
+      setChoice(value);
+    } else setDrawerOpen(next);
+  }
+  // A new chat starts with the drawer shut.
+  const last = useRef(conversationId);
+  useEffect(() => {
+    if (last.current !== conversationId) setDrawerOpen(false);
+    last.current = conversationId;
+  }, [conversationId]);
+  return { panel, checklist, open, setOpen, inline, reload: query.reload, available: Boolean(conversationId) };
+}
+
+export type SidePanelState = ReturnType<typeof useSidePanel>;
+
+export function SidePanel({ state, contextUsage, now, onAsk, busy }: { state: SidePanelState; contextUsage: ContextUsage | null; now: number; onAsk: (text: string) => void; busy: boolean }) {
+  const { t } = useI18n();
+  if (!state.available) return null;
+  const body = <SidePanelBody state={state} contextUsage={contextUsage} now={now} onAsk={onAsk} busy={busy} />;
+  if (state.inline) {
+    if (!state.open) return null;
+    return (
+      <aside data-slot="ai-side-panel" aria-label={t("aiSidePanel.title")} className="flex w-80 shrink-0 flex-col border-l border-border/70 bg-card/60">
+        <div className="flex h-12 shrink-0 items-center gap-1 px-3">
+          <p className="flex-1 text-sm font-medium text-foreground/80">{t("aiSidePanel.title")}</p>
+          <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => state.setOpen(false)} aria-label={t("aiSidePanel.close")} title={t("aiSidePanel.close")}><X className="h-4 w-4" /></Button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">{body}</div>
+      </aside>
+    );
+  }
+  return (
+    <Drawer open={state.open} onOpenChange={state.setOpen}>
+      <DrawerContent className="flex w-[min(22rem,calc(100%-1rem))] flex-col gap-0 p-0" aria-describedby={undefined}>
+        <div className="flex h-12 shrink-0 items-center gap-1 border-b px-4">
+          <DialogPrimitive.Title className="flex-1 text-sm font-medium">{t("aiSidePanel.title")}</DialogPrimitive.Title>
+          <DialogPrimitive.Close className="rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground" aria-label={t("aiSidePanel.close")}><X className="h-4 w-4" /></DialogPrimitive.Close>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-6">{body}</div>
+      </DrawerContent>
+    </Drawer>
+  );
+}
+
+function Section({ title, extra, children }: { title: string; extra?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <section className="border-b border-border/60 py-3 last:border-b-0">
+      <div className="mb-2 flex items-center gap-2 text-xs font-medium text-muted-foreground">
+        <span className="flex-1">{title}</span>
+        {extra}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function SidePanelBody({ state, contextUsage, now, onAsk, busy }: { state: SidePanelState; contextUsage: ContextUsage | null; now: number; onAsk: (text: string) => void; busy: boolean }) {
+  const { t } = useI18n();
+  const { panel, checklist } = state;
+  const run = panel.run;
+  const actions = run ? runActions(run) : undefined;
+  const { act, busy: runBusy, confirmDialog } = useAIRunAction(state.reload);
+  const compactions = Math.max(contextUsage?.compactions || 0, panel.compactions);
+  return (
+    <div className="text-sm">
+      {confirmDialog}
+      <Section title={t("aiSidePanel.context")}>
+        {contextUsage ? (
+          <>
+            <div className="h-1.5 overflow-hidden rounded-full bg-foreground/10" aria-hidden>
+              <div className={cn("h-full rounded-full", contextUsage.tokens / contextUsage.working >= 0.75 ? "bg-warning" : "bg-primary/70")} style={{ width: `${Math.min(100, Math.round((contextUsage.tokens / contextUsage.working) * 100))}%` }} />
+            </div>
+            <p className="mt-1.5 text-xs tabular-nums text-foreground/80">{t("aiSidePanel.contextLine", { tokens: tokenLabel(contextUsage.tokens), working: tokenLabel(contextUsage.working), percent: Math.min(100, Math.round((contextUsage.tokens / contextUsage.working) * 100)) })}</p>
+            <p className="text-micro text-muted-foreground">{[compactions > 0 ? t("aiSidePanel.compactions", { n: compactions }) : "", t("aiSidePanel.nextCompaction", { tokens: tokenLabel(Math.round(contextUsage.working * 0.75)) })].filter(Boolean).join(" · ")}</p>
+          </>
+        ) : (
+          <p className="text-xs text-muted-foreground">{compactions > 0 ? t("aiSidePanel.compactions", { n: compactions }) : t("aiSidePanel.contextIdle")}</p>
+        )}
+      </Section>
+
+      {checklist && (
+        <Section title={t("aiSidePanel.checklist")} extra={<span className="tabular-nums">{t("aiSidePanel.checklistCount", { done: checklist.done, total: checklist.total })}</span>}>
+          <ol className="space-y-1 text-xs">
+            {checklist.items.map((item, index) => (
+              <li key={index} className="flex items-start gap-2">
+                {item.status === "done" ? <CircleCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success" /> : item.status === "in_progress" && busy ? <Loader2 className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin text-primary" /> : <Circle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground/60" />}
+                <span className={cn("min-w-0 break-words", item.status === "done" ? "text-muted-foreground" : item.status === "skipped" ? "text-muted-foreground line-through" : item.status === "in_progress" ? "font-medium" : "text-foreground/80")}>{item.title}</span>
+              </li>
+            ))}
+          </ol>
+        </Section>
+      )}
+
+      <ChangedFiles state={state} onAsk={onAsk} busy={busy} />
+
+      <Section title={t("aiSidePanel.run")}>
+        {run ? (
+          <div className="space-y-1 text-xs">
+            <p className="flex items-center gap-2">
+              <span className={cn("h-2 w-2 shrink-0 rounded-full", run.live ? "bg-primary" : run.status === "done" ? "bg-success" : run.status === "attention" || run.status === "failed" ? "bg-destructive" : "bg-muted-foreground/50")} aria-hidden />
+              <span className="font-medium">{runStatusWord(runState(run, now), t)}</span>
+              <span className="text-muted-foreground">{t("aiSidePanel.runLine", { steps: run.steps, elapsed: formatElapsed(runElapsedMs(run, now)) })}</span>
+            </p>
+            {run.tokens > 0 && <p className="text-muted-foreground">{t("aiSidePanel.runTokens", { tokens: tokenLabel(run.tokens) })}</p>}
+            {panel.runs > 1 && <p className="text-muted-foreground">{t("aiSidePanel.runs", { n: panel.runs })}</p>}
+            {actions && (actions.pause || actions.resume || actions.cancel) && (
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {actions.pause && <Button size="sm" variant="outline" className="h-7" disabled={Boolean(runBusy)} onClick={() => void act(run, "pause")}><Pause className="h-3.5 w-3.5" />{t("aiRuns.pause")}</Button>}
+                {actions.resume && <Button size="sm" variant="outline" className="h-7" loading={runBusy === run.id} disabled={Boolean(runBusy) || busy} onClick={() => void act(run, "resume")}><Play className="h-3.5 w-3.5" />{t("aiRuns.resume")}</Button>}
+                {actions.cancel && <Button size="sm" variant="ghost" className="h-7" disabled={Boolean(runBusy)} onClick={() => void act(run, "cancel")}><Square className="h-3.5 w-3.5" />{t("aiRuns.stop")}</Button>}
+              </div>
+            )}
+          </div>
+        ) : (
+          <p className="text-xs text-muted-foreground">{t("aiSidePanel.noRun")}</p>
+        )}
+      </Section>
+    </div>
+  );
+}
+
+const KIND_TONE: Record<PanelFile["kind"], string> = { A: "text-success", M: "text-warning", D: "text-destructive", R: "text-primary" };
+
+function ChangedFiles({ state, onAsk, busy }: { state: SidePanelState; onAsk: (text: string) => void; busy: boolean }) {
+  const { t } = useI18n();
+  const { toast } = useToast();
+  const [confirm, confirmDialog] = useConfirm();
+  const [reverting, setReverting] = useState("");
+  const { panel } = state;
+  const files = panel.files;
+  const git = panel.workspaces.some((ws) => ws.git);
+  const multiple = panel.workspaces.length > 1;
+  const rootOf = (id: string) => panel.workspaces.find((ws) => ws.id === id)?.root || "";
+
+  async function revert(target: PanelFile | null) {
+    const message = target ? t("aiSidePanel.revertFileConfirm", { path: target.path }) : t("aiSidePanel.revertConfirm", { n: files.length });
+    if (!(await confirm(message, { title: t("aiSidePanel.revertConfirmTitle"), confirmLabel: target ? t("aiSidePanel.revertFile") : t("aiSidePanel.revertAll"), destructive: true }))) return;
+    setReverting(target ? target.path : "*");
+    const groups = target ? new Map([[target.workspaceId, target.changeIds]]) : changeIdsByWorkspace(files);
+    let restored = 0;
+    let skipped = 0;
+    try {
+      for (const [workspaceId, changeIds] of groups) {
+        const response = await v8Api.call<{ result?: { restored?: unknown[]; skipped?: unknown[] } }>("POST", `/api/v8/ai/workspaces/${encodeURIComponent(workspaceId)}/revert`, { changeIds });
+        restored += response?.result?.restored?.length || 0;
+        skipped += response?.result?.skipped?.length || 0;
+      }
+      toast(t("aiSidePanel.reverted", { n: restored }), skipped > 0 ? t("aiSidePanel.revertSkipped", { n: skipped }) : undefined);
+    } catch (error) {
+      toast(t("aiSidePanel.revertFailed"), errorMessage(error, t));
+    } finally {
+      setReverting("");
+      state.reload();
+    }
+  }
+
+  return (
+    <Section title={t("aiSidePanel.files", { n: files.length })} extra={files.length > 0 ? <span className="tabular-nums"><span className="text-success">+{panel.added}</span> <span className="text-destructive">−{panel.removed}</span></span> : undefined}>
+      {confirmDialog}
+      {files.length === 0 ? (
+        <p className="text-xs text-muted-foreground">{t("aiSidePanel.noFiles")}</p>
+      ) : (
+        <>
+          {!multiple && panel.workspaces[0] && <p className="mb-1.5 flex items-center gap-1.5 truncate text-micro text-muted-foreground" title={panel.workspaces[0].root}><FolderGit2 className="h-3 w-3 shrink-0" />{panel.workspaces[0].root}</p>}
+          <ul className="space-y-0.5 text-xs" data-testid="side-panel-files">
+            {files.map((file) => (
+              <li key={file.workspaceId + file.path} className="group flex items-center gap-2 rounded-md px-1.5 py-1 hover:bg-muted">
+                <span className={cn("w-3 shrink-0 font-mono font-semibold", KIND_TONE[file.kind])} title={file.kind === "R" ? t("aiSidePanel.kindR", { to: file.toPath || "" }) : t(`aiSidePanel.kind${file.kind}`)}>{file.kind}</span>
+                <span className="min-w-0 flex-1 truncate font-mono" title={(multiple ? rootOf(file.workspaceId) + "/" : "") + file.path + (file.toPath ? ` → ${file.toPath}` : "")}>{file.path}{file.toPath ? <span className="text-muted-foreground"> → {file.toPath}</span> : null}</span>
+                <span className="shrink-0 tabular-nums">
+                  {file.added > 0 && <span className="text-success">+{file.added}</span>}
+                  {file.removed > 0 && <span className="ml-1 text-destructive">−{file.removed}</span>}
+                </span>
+                <PlainButton type="button" className="shrink-0 rounded p-0.5 text-muted-foreground opacity-0 md:min-h-0 md:min-w-0 hover:bg-background hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100 max-md:opacity-100" aria-label={t("aiSidePanel.revertFile")} title={t("aiSidePanel.revertFile")} disabled={Boolean(reverting) || busy} onClick={() => void revert(file)}>
+                  {reverting === file.path ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Undo2 className="h-3.5 w-3.5" />}
+                </PlainButton>
+              </li>
+            ))}
+          </ul>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            <Button size="sm" variant="outline" className="h-7" loading={reverting === "*"} disabled={Boolean(reverting) || busy} onClick={() => void revert(null)}><Undo2 className="h-3.5 w-3.5" />{t("aiSidePanel.revertAll")}</Button>
+            {git && <Button size="sm" variant="outline" className="h-7" disabled={Boolean(reverting) || busy} onClick={() => onAsk(t("aiSidePanel.commitAsk"))}><GitCommitHorizontal className="h-3.5 w-3.5" />{t("aiSidePanel.commit")}</Button>}
+          </div>
+        </>
+      )}
+    </Section>
+  );
+}

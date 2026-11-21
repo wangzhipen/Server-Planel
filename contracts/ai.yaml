@@ -266,6 +266,11 @@ routes:
     path: /api/v8/ai/workspaces/{workspaceId}/file
     response: V8AIWorkspaceFile
     permission: authenticated
+  - name: ai.conversation.panel
+    method: GET
+    path: /api/v8/ai/conversations/{conversationId}/panel
+    response: V8AIConversationPanel
+    permission: authenticated
   - name: ai.workspace.changes
     method: GET
     path: /api/v8/ai/workspaces/{workspaceId}/changes
@@ -919,6 +924,10 @@ schema:
     fields:
       success: boolean
       file: object
+  V8AIConversationPanel:
+    fields:
+      success: boolean
+      panel: object
   V8AIWorkspaceChanges:
     fields:
       success: boolean

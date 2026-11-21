@@ -32,6 +32,8 @@ import { metricColor, seriesColor, toneColor } from "@/lib/chart-colors";
 import { useTheme } from "@/themes/theme-provider";
 import { ProviderPauseLine } from "@/pages/ai/provider-pause";
 import { ContextMeter } from "@/components/ai-context-meter";
+import { SidePanel } from "@/pages/ai/side-panel";
+import { panelChecklist, parsePanel } from "@/lib/ai-side-panel";
 
 /** The pause line two minutes before it asks again, and as it asks. */
 function ProviderPauseSample() {
@@ -44,6 +46,31 @@ function ProviderPauseSample() {
   );
 }
 
+
+/** The chat's work panel with a run that changed files, and an empty one. */
+function SidePanelSample() {
+  const [now] = useState(() => Date.now());
+  const started = new Date(now - 47 * 60_000).toISOString();
+  const panel = parsePanel({ panel: {
+    run: { id: "run-sample", title: "Build the shop", status: "running", steps: 63, waiting: 0, tokens: 1_200_000, startedAt: started, updatedAt: started, live: true, todo: { items: [{ title: "Read the existing structure", status: "done" }, { title: "Write the backend API", status: "in_progress" }, { title: "Front-end pages", status: "pending" }, { title: "Deploy and check", status: "pending" }] } },
+    runs: 2, compactions: 2, added: 330, removed: 58,
+    files: [
+      { workspaceId: "ws1", path: "src/App.tsx", kind: "M", added: 120, removed: 14, changeIds: ["a"] },
+      { workspaceId: "ws1", path: "server/api.go", kind: "A", added: 210, removed: 0, changeIds: ["b"] },
+      { workspaceId: "ws1", path: "old/legacy.js", kind: "D", added: 0, removed: 44, changeIds: ["c"] },
+      { workspaceId: "ws1", path: "docs/notes.md", kind: "R", toPath: "docs/archive/notes.md", added: 0, removed: 0, changeIds: ["d"] },
+    ],
+    workspaces: [{ id: "ws1", hostId: "h1", root: "/srv/shop", git: true, writable: true }],
+  } });
+  const state = { panel, checklist: panelChecklist([], panel.run), open: true, setOpen: () => undefined, inline: true, reload: () => undefined, available: true };
+  const empty = { ...state, panel: parsePanel({ panel: { runs: 1, run: { id: "run-2", title: "Question", status: "done", steps: 2, waiting: 0, tokens: 3_400, startedAt: started, updatedAt: started, finishedAt: new Date(now - 46 * 60_000).toISOString() } } }), checklist: undefined };
+  return (
+    <div className="flex flex-wrap gap-4">
+      <div className="flex h-[640px] overflow-hidden rounded-xl border"><SidePanel state={state} contextUsage={{ tokens: 96_000, window: 200_000, working: 133_616, compactions: 2, notes: 3 }} now={now} busy onAsk={() => undefined} /></div>
+      <div className="flex h-[360px] overflow-hidden rounded-xl border"><SidePanel state={empty} contextUsage={null} now={now} busy={false} onAsk={() => undefined} /></div>
+    </div>
+  );
+}
 /** Every shared component in its states, for reviewing the interface
  * (delivery plan 3.3). Only in development builds: /dev/components. */
 export function DevComponentsPage() {
@@ -170,6 +197,10 @@ export function DevComponentsPage() {
       <Section title="AI run waiting for its model service">
         <ProviderPauseSample />
         <div className="flex flex-wrap gap-2"><ContextMeter usage={{ tokens: 18_000, window: 200_000, working: 133_616, compactions: 0, notes: 0 }} /><ContextMeter usage={{ tokens: 112_000, window: 200_000, working: 133_616, compactions: 2, notes: 5 }} /></div>
+      </Section>
+
+      <Section title="AI work panel">
+        <SidePanelSample />
       </Section>
 
       <Section title="Loading and empty">

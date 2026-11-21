@@ -314,7 +314,22 @@ func (d *Deps) revertChanges(ctx context.Context, w workspaceCall, changes []ai.
 		}
 		groups[k] = append(groups[k], change)
 	}
-	sort.Slice(order, func(i, j int) bool { return order[i].path < order[j].path })
+	// A file several runs changed is put back newest run first, so each
+	// run's snapshot is restored over the state the run after it started
+	// from, ending at the earliest one.
+	started := map[key]string{}
+	for k, group := range groups {
+		started[k] = group[0].CreatedAt
+		for _, change := range group {
+			started[k] = min(started[k], change.CreatedAt)
+		}
+	}
+	sort.Slice(order, func(i, j int) bool {
+		if order[i].path != order[j].path {
+			return order[i].path < order[j].path
+		}
+		return started[order[i]] > started[order[j]]
+	})
 	restored, skipped := []string{}, []map[string]any{}
 	trash := wsPanelDir + "/trash/" + workspaceRunID(ctx) + "-" + randomHex(3)
 	for _, k := range order {

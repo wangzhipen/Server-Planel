@@ -1,0 +1,71 @@
+import { describe, expect, it } from "vitest";
+import { changeIdsByWorkspace, EMPTY_PANEL, panelChecklist, panelOpenByDefault, panelTick, parsePanel, runElapsedMs } from "@/lib/ai-side-panel";
+
+const raw = {
+  success: true,
+  panel: {
+    run: { id: "r2", title: "Build the shop", status: "running", steps: 12, waiting: 0, tokens: 1200, startedAt: "2026-11-21T10:00:00Z", updatedAt: "2026-11-21T10:30:00Z", live: true, todo: { items: [{ title: "Read", status: "done" }, { title: "Write", status: "in_progress" }] } },
+    runs: 2,
+    compactions: 1,
+    files: [
+      { workspaceId: "ws1", path: "src/App.tsx", kind: "M", added: 120, removed: 14, changeIds: ["a", "b"], updatedAt: "2" },
+      { workspaceId: "ws1", path: "server/api.go", kind: "A", added: 210, removed: 0, changeIds: ["c"], updatedAt: "1" },
+      { workspaceId: "ws2", path: "old.js", kind: "X", added: 0, removed: 44, changeIds: ["d"], updatedAt: "0" },
+    ],
+    added: 330,
+    removed: 58,
+    workspaces: [{ id: "ws1", hostId: "h1", root: "/srv/shop", git: true, writable: true }],
+  },
+};
+
+describe("side panel", () => {
+  it("reads the panel response", () => {
+    const panel = parsePanel(raw);
+    expect(panel.run?.id).toBe("r2");
+    expect(panel.files.map((file) => file.kind)).toEqual(["M", "A", "M"]);
+    expect(panel.workspaces[0].git).toBe(true);
+    expect(parsePanel({})).toEqual(EMPTY_PANEL);
+    expect(parsePanel(null)).toEqual(EMPTY_PANEL);
+  });
+
+  it("groups change ids by workspace for revert-all", () => {
+    const groups = changeIdsByWorkspace(parsePanel(raw).files);
+    expect(groups.get("ws1")).toEqual(["a", "b", "c"]);
+    expect(groups.get("ws2")).toEqual(["d"]);
+  });
+
+  it("fetches again after a change tool succeeded", () => {
+    const before = panelTick([{ tool: { toolName: "code_read", status: "success" } }]);
+    const pending = panelTick([{ tool: { toolName: "code_read", status: "success" } }, { tool: { toolName: "code_edit", status: "pending" } }]);
+    const after = panelTick([{ tool: { toolName: "code_read", status: "success" } }, { tool: { toolName: "code_edit", status: "success" } }]);
+    expect(pending).toBe(before);
+    expect(after).not.toBe(before);
+  });
+
+  it("takes the newest checklist from the transcript, else the run", () => {
+    const run = parsePanel(raw).run;
+    expect(panelChecklist([], run)?.done).toBe(1);
+    const items = [
+      { tool: { toolName: "todo_update", status: "success", result: { items: [{ title: "Old", status: "pending" }] } } },
+      { tool: { toolName: "todo_update", status: "success", result: { items: [{ title: "A", status: "done" }, { title: "B", status: "done" }, { title: "C", status: "pending" }] } } },
+    ];
+    const list = panelChecklist(items, run);
+    expect(list?.total).toBe(3);
+    expect(list?.done).toBe(2);
+    expect(panelChecklist([], undefined)).toBeUndefined();
+  });
+
+  it("opens by itself only when there is work to show", () => {
+    expect(panelOpenByDefault(null, EMPTY_PANEL, false)).toBe(false);
+    expect(panelOpenByDefault(null, EMPTY_PANEL, true)).toBe(true);
+    expect(panelOpenByDefault(null, parsePanel(raw), false)).toBe(true);
+    expect(panelOpenByDefault("closed", parsePanel(raw), true)).toBe(false);
+    expect(panelOpenByDefault("open", EMPTY_PANEL, false)).toBe(true);
+  });
+
+  it("measures a live run to now and a finished one to its end", () => {
+    const start = Date.parse("2026-11-21T10:00:00Z");
+    expect(runElapsedMs({ startedAt: "2026-11-21T10:00:00Z", updatedAt: "", live: true }, start + 5000)).toBe(5000);
+    expect(runElapsedMs({ startedAt: "2026-11-21T10:00:00Z", finishedAt: "2026-11-21T10:01:00Z", updatedAt: "", live: false }, start + 999999)).toBe(60000);
+  });
+});

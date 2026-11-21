@@ -1,6 +1,6 @@
 // The AI assistant, as a page or docked beside the workbench. Its state and
 // actions are a chain of hooks under pages/ai/use-*.ts; the page lays them out.
-import { ArrowDown, Brain, FileDown, FileText, PanelLeftOpen, Plus, SlidersHorizontal, Trash2, X } from "lucide-react";
+import { ArrowDown, Brain, FileDown, FileText, PanelLeftOpen, PanelRightOpen, Plus, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AIModelConfigDialog } from "@/components/ai-model-config";
@@ -19,6 +19,8 @@ import { useAIState } from "@/pages/ai/use-ai-state";
 import { useAIConversation } from "@/pages/ai/use-ai-conversation";
 import { useAIActions } from "@/pages/ai/use-ai-actions";
 import { useAIParts } from "@/pages/ai/use-ai-parts";
+import { SidePanel, useSidePanel } from "@/pages/ai/side-panel";
+import "@/i18n/pages/ai-side-panel";
 
 export type { AIAssistantPageProps } from "@/pages/ai/page-props";
 
@@ -31,7 +33,8 @@ export function AIAssistantPage(props: AIAssistantPageProps) {
   const part2 = useAIActions({ ...part0, ...part1 });
   const part3 = useAIParts({ ...part0, ...part1, ...part2 });
   const fm: AIAssistantController = { ...part0, ...part1, ...part2, ...part3 };
-  const { activeProviderId, addMemory, applyPrompt, atBottom, caseState, composer, compressionVersion, configOpen, configProviders, configSaved, confirmDialog, contextUsage, conversationId, conversationTokens, conversations, docked, editableIds, empty, emptyState, exportConversation, filling, hostName, input, isAdmin, libraryOpen, memoryDraft, memoryOpen, memoryRows, newConversation, onClose, onScroll, opsOpen, opsTab, overlay, placePrompt, providerOptions, removeMemory, rootRef, roster, scopeHost, scrollRef, scrollToBottom, sending, setCaseState, setConfigOpen, setFilling, setItems, setLibraryOpen, setMemoryDraft, setMemoryOpen, setOpsOpen, setSidebarOpen, sidebar, sidebarShown, toggleSidebar, traceQuery, transcript, tx } = fm;
+  const { activeProviderId, addMemory, applyPrompt, atBottom, caseState, composer, compressionVersion, configOpen, configProviders, configSaved, confirmDialog, contextUsage, conversationId, conversationTokens, conversations, docked, editableIds, empty, emptyState, exportConversation, filling, hostName, input, isAdmin, items, now, send, t, width, libraryOpen, memoryDraft, memoryOpen, memoryRows, newConversation, onClose, onScroll, opsOpen, opsTab, overlay, placePrompt, providerOptions, removeMemory, rootRef, roster, scopeHost, scrollRef, scrollToBottom, sending, setCaseState, setConfigOpen, setFilling, setItems, setLibraryOpen, setMemoryDraft, setMemoryOpen, setOpsOpen, setSidebarOpen, sidebar, sidebarShown, toggleSidebar, traceQuery, transcript, tx } = fm;
+  const side = useSidePanel({ conversationId, items, sending, width, docked });
   return (
     <div ref={rootRef} data-slot="ai-root" className={cn("relative flex min-h-0 overflow-hidden bg-background", docked ? "h-full" : isDesktop() ? "h-full min-h-[360px] rounded-xl border border-border/70 bg-card" : "h-[calc(100vh-6.5rem)] min-h-[520px] max-md:h-[calc(100dvh-8.75rem-env(safe-area-inset-bottom))] max-md:min-h-[380px] rounded-2xl border border-border/70 bg-card shadow-elev1")}>
       {confirmDialog}
@@ -52,6 +55,7 @@ export function AIAssistantPage(props: AIAssistantPageProps) {
           {contextUsage && <ContextMeter usage={contextUsage} />}
           {conversationId && conversationTokens > 0 && <ConversationUsageChip conversationId={conversationId} tokens={conversationTokens} />}
           {isAdmin && !sidebarShown && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => setConfigOpen(true)} aria-label={tx("模型配置", "Model settings")} title={tx("模型配置", "Model settings")}><SlidersHorizontal className="h-4 w-4" /></Button>}
+          {side.available && !side.open && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => side.setOpen(true)} aria-label={t("aiSidePanel.open")} title={t("aiSidePanel.open")} data-testid="side-panel-toggle"><PanelRightOpen className="h-4 w-4" /></Button>}
           {docked && onClose && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={onClose} aria-label={tx("关闭", "Close")}><X className="h-4 w-4" /></Button>}
         </header>
         {/* The jump-to-bottom button lives in the transcript area, so it always
@@ -66,6 +70,7 @@ export function AIAssistantPage(props: AIAssistantPageProps) {
         </div>
         {(!empty || docked) && composer}
       </section>
+      <SidePanel state={side} contextUsage={contextUsage} now={now} busy={sending} onAsk={(text) => void send(text)} />
 
       {isAdmin && <AIOpsCenter open={opsOpen} onOpenChange={setOpsOpen} providers={providerOptions} initialTab={opsTab} traceQuery={traceQuery} />}
       {isAdmin && <AIModelConfigDialog open={configOpen} onOpenChange={setConfigOpen} providers={configProviders} editableIds={editableIds} activeProviderId={activeProviderId} onSaved={configSaved} onRosterChanged={() => roster.reload()} />}

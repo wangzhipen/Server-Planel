@@ -34,6 +34,7 @@ func RegisterAIWorkspaceRoutes(group *gin.RouterGroup, h *AIWorkspaceHandler) {
 	group.GET(generated.GinPath("ai.workspace.tree"), h.Tree)
 	group.GET(generated.GinPath("ai.workspace.file"), h.Read)
 	group.GET(generated.GinPath("ai.workspace.changes"), h.Changes)
+	group.GET(generated.GinPath("ai.conversation.panel"), h.Panel)
 	group.POST(generated.GinPath("ai.workspace.revert"), h.Revert)
 }
 
@@ -165,4 +166,19 @@ func (h *AIWorkspaceHandler) Revert(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "result": result})
+}
+
+// Panel is the chat's side panel (AG5): the conversation's latest run and
+// the files its runs changed.
+func (h *AIWorkspaceHandler) Panel(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	panel, err := h.Core.ConversationPanel(c.Request.Context(), actor.ID, c.Param("conversationId"))
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "panel": panel})
 }
