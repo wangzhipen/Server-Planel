@@ -337,7 +337,11 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	if useMCP {
 		toolsForContext = selectNamedReadOnlyTool(input, toolsForContext)
 	}
-	builder := AIContextBuilder{Summary: s.summary, Budget: DefaultContextBudget, Context: s.cfg.Context}
+	// What a request may carry follows the model's window (AG2).
+	window, _ := s.ContextWindow(ctx, providerID, model)
+	plan := newContextPlan(model, window)
+	ctx = withContextPlan(ctx, plan)
+	builder := AIContextBuilder{Summary: s.summary, Budget: plan.budget(), Context: s.cfg.Context}
 	if s.cfg.Context != nil {
 		builder.Context = func(ctx context.Context, userID, role, hostID, page string) (string, error) {
 			defer spent("platform_context")
@@ -615,6 +619,11 @@ func (s *Service) streamWithoutMCP(ctx context.Context, userID string, input Cha
 		return redact(err)
 	}
 	client := s.providerClientFor(baseURL)
+	if plainMessages, ok := payload["messages"].([]map[string]any); ok {
+		if err := contextEvent(output, newRunContext(contextPlanFrom(ctx, model), userID, 0), contextPlanFrom(ctx, model).estimate(plainMessages)); err != nil {
+			return err
+		}
+	}
 	if err := s.emitStatus(ctx, output, started, "provider_connect"); err != nil {
 		return err
 	}
@@ -764,7 +773,10 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		providerTools = append(providerTools, todoDefinition())
 		toolNames[todoToolName] = todoToolName
 		todos = s.restoreTodos(ctx, userID, input)
+		providerTools = append(providerTools, contextNoteDefinition())
+		toolNames[contextNoteToolName] = contextNoteToolName
 	}
+	rc := newRunContext(contextPlanFrom(ctx, model), userID, len(providerMessages))
 	nudges, graced, transient := 0, false, 0
 	// A provider that keeps failing pauses the run instead of ending it
 	// (provider_pause.go); from the second pause the backup model, if one is
@@ -878,7 +890,10 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 				providerMessages = append(providerMessages, map[string]any{"role": "user", "content": "（系统提示）工具轮次快用完了。如果任务还有不少步骤，先用 todo_update 列出剩余步骤再接着做；否则基于已有证据给出结论。"})
 			}
 		}
-		shrinkLoopContext(providerMessages, keepToolsFrom)
+		providerMessages, keepToolsFrom = s.compactRun(ctx, output, started, providerID, model, rc, providerMessages, todos, keepToolsFrom, providerTools)
+		// Past two thirds of what a request may carry, earlier rounds are cut
+		// harder (about three bytes a token).
+		shrinkLoopContextAt(providerMessages, keepToolsFrom, rc.plan.working*2)
 		// The budget is spent: the last round answers from the evidence so far
 		// instead of leaving the investigation hanging.
 		lastRound := round == limit-1 && limit > 1
@@ -935,6 +950,15 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		}
 		s.traceProviderPayload(ctx, started, body, payload["tools"])
 		meterFrom(ctx).request(len(body))
+		// How full the context is, for the browser; and what the provider
+		// counts for it, to correct the estimate.
+		payloadTools, _ := payload["tools"].([]any)
+		roundEstimate := rc.plan.estimate(providerMessages) + rc.plan.toolTokens(payloadTools)
+		roundRatio := calibrationRatio(model)
+		promptBefore, _, _, _ := meterFrom(ctx).Totals()
+		if err := contextEvent(output, rc, roundEstimate); err != nil {
+			return err
+		}
 		response, requestErr := client.Do(request)
 		if requestErr != nil {
 			requestErr = normalizeProviderRequestError(ctx, request, requestErr)
@@ -1153,6 +1177,9 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		transient = 0
 		resuming = false
 		refillProviderRound(ctx, providerRetriesPerRound)
+		if promptAfter, _, _, reported := meterFrom(ctx).Totals(); reported && promptAfter > promptBefore {
+			calibrate(model, int64(float64(roundEstimate)/roundRatio), promptAfter-promptBefore)
+		}
 		if len(calls) == 0 {
 			if streamed.Len() == before {
 				// A JSON (non-streaming) gateway: forward the whole answer now.
@@ -1221,10 +1248,11 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		// Older results are shrunk in one go once the request is large, not a
 		// little every round: an unchanged start of the request is what the
 		// model service's prefix cache reuses, and a hit answers much sooner.
-		if encoded, _ := json.Marshal(providerMessages); len(encoded) > loopCompactChars {
+		if rc.plan.estimate(providerMessages) > rc.plan.foldAt() {
 			compactToolMessages(providerMessages[:keepToolsFrom], 1500)
 		}
 		keepToolsFrom = len(providerMessages)
+		rc.startRound(len(providerMessages))
 		providerMessages = append(providerMessages, map[string]any{"role": "assistant", "content": content, "tool_calls": rawProviderToolCalls(decoded)})
 		if err := s.emitStatus(ctx, output, started, "tool_running"); err != nil {
 			return err
@@ -1238,6 +1266,11 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 					providerTools = append(providerTools, providerToolDefinition(tool))
 				}
 				providerMessages = append(providerMessages, map[string]any{"role": "tool", "tool_call_id": call.ID, "content": result})
+				continue
+			}
+			if call.Name == contextNoteToolName {
+				encoded, _ := json.Marshal(rc.addNotes(call.Arguments))
+				providerMessages = append(providerMessages, map[string]any{"role": "tool", "tool_call_id": call.ID, "content": string(encoded)})
 				continue
 			}
 			if call.Name == todoToolName {

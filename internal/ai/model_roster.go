@@ -19,6 +19,9 @@ type RosterModel struct {
 	TestOK      bool       `json:"testOk"`
 	TestMessage string     `json:"testMessage,omitempty"`
 	LatencyMS   int64      `json:"latencyMs,omitempty"`
+	// ContextWindow overrides the window known for the model family, in
+	// tokens (AG2); 0 uses the family table.
+	ContextWindow int `json:"contextWindow,omitempty"`
 }
 
 const maxRosterModels = 40
@@ -38,6 +41,9 @@ func (s *Service) SetModelRoster(ctx context.Context, input []RosterModel) ([]Ro
 		item.ProviderID, item.Model = strings.TrimSpace(item.ProviderID), strings.TrimSpace(item.Model)
 		item.Label = truncate(strings.TrimSpace(item.Label), 60)
 		item.TestMessage = truncate(strings.TrimSpace(item.TestMessage), 300)
+		if item.ContextWindow != 0 && (item.ContextWindow < 2_000 || item.ContextWindow > 10_000_000) {
+			return nil, ErrInvalid
+		}
 		key := item.ProviderID + "\x00" + item.Model
 		if item.ProviderID == "" || item.Model == "" || len(item.Model) > 200 || seen[key] {
 			continue

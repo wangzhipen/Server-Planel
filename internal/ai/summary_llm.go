@@ -32,13 +32,17 @@ func (s *Service) refreshSummary(ctx context.Context, userID string, input ChatR
 	if s == nil || s.summary == nil || input.Headless {
 		return
 	}
-	count := 0
+	count, tokens := 0, 0
 	for _, message := range messages {
 		if message.Role == "user" || message.Role == "assistant" {
 			count++
+			tokens += estimateTokens(message.Content)
 		}
 	}
-	if count < llmSummaryMinMessages || count-covered < llmSummaryEvery {
+	// A conversation that already fills half of what the model may carry is
+	// summarized again sooner than the message count alone would say (AG2).
+	full := tokens > contextPlanFrom(ctx, model).working/2 && count-covered >= 2
+	if count < llmSummaryMinMessages || (count-covered < llmSummaryEvery && !full) {
 		return
 	}
 	go func() {
@@ -117,6 +121,11 @@ func summaryTranscript(messages []Message) string {
 }
 
 func (s *Service) summarizeTranscript(ctx context.Context, providerID, model, transcript string) (string, error) {
+	return s.summarizeWith(ctx, providerID, model, summaryInstruction, transcript)
+}
+
+// summarizeWith has the model condense transcript as instruction says.
+func (s *Service) summarizeWith(ctx context.Context, providerID, model, instruction, transcript string) (string, error) {
 	if err := s.checkBudget(ctx); err != nil {
 		return "", err
 	}
@@ -132,7 +141,7 @@ func (s *Service) summarizeTranscript(ctx context.Context, providerID, model, tr
 		return "", err
 	}
 	payload := map[string]any{"model": model, "stream": false, "messages": []map[string]any{
-		{"role": "system", "content": summaryInstruction},
+		{"role": "system", "content": instruction},
 		{"role": "user", "content": transcript},
 	}}
 	applyModePayload(payload, model, ModeFast)

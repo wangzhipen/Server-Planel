@@ -1,0 +1,29 @@
+// How full the model's context is in a long run (AG2,
+// internal/ai/model_window.go and context_run.go).
+import { definePageMessages } from "@/i18n";
+
+const zh = {
+  chip: "上下文 {percent}%",
+  title: "本轮请求约 {tokens} tokens，可用 {working}（模型窗口 {window}）。超过一半时折叠较早的工具结果，超过四分之三时把较早的步骤整理成工作摘要。",
+  compactions: "已整理 {n} 次",
+  notes: "记下 {n} 条事实",
+  compacting: "正在整理上下文",
+  compacted: "已整理上下文：较早的步骤改为工作摘要，≈{before} → ≈{after} tokens（第 {n} 次）",
+  windowLabel: "上下文 K",
+  windowAuto: "自动",
+  windowTitle: "模型的上下文窗口（千 tokens）。留空按模型名称自动判断；网关改了窗口或判断不准时再填。",
+};
+
+const en = {
+  chip: "Context {percent}%",
+  title: "This request is about {tokens} tokens of {working} usable ({window} model window). Past half, earlier tool results are folded; past three quarters, earlier steps are written up as a work summary.",
+  compactions: "Compacted {n} times",
+  notes: "{n} facts noted",
+  compacting: "Compacting the context",
+  compacted: "Context compacted: earlier steps are now a work summary, ≈{before} → ≈{after} tokens (time {n})",
+  windowLabel: "Context K",
+  windowAuto: "Auto",
+  windowTitle: "The model's context window in thousands of tokens. Leave empty to judge from the model name; fill in when a gateway changed it or the guess is wrong.",
+};
+
+definePageMessages("aiContext", zh, en);

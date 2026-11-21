@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { nextKey, tokenLabel } from "@/pages/ai/transcript";
 import { ConversationUsageChip } from "@/components/ai-conversation-usage";
+import { ContextMeter } from "@/components/ai-context-meter";
 import { CompressionControl } from "@/pages/ai/messages";
 import { type AIAssistantPageProps } from "@/pages/ai/page-props";
 import { useAIState } from "@/pages/ai/use-ai-state";
@@ -30,7 +31,7 @@ export function AIAssistantPage(props: AIAssistantPageProps) {
   const part2 = useAIActions({ ...part0, ...part1 });
   const part3 = useAIParts({ ...part0, ...part1, ...part2 });
   const fm: AIAssistantController = { ...part0, ...part1, ...part2, ...part3 };
-  const { activeProviderId, addMemory, applyPrompt, atBottom, caseState, composer, compressionVersion, configOpen, configProviders, configSaved, confirmDialog, conversationId, conversationTokens, conversations, docked, editableIds, empty, emptyState, exportConversation, filling, hostName, input, isAdmin, libraryOpen, memoryDraft, memoryOpen, memoryRows, newConversation, onClose, onScroll, opsOpen, opsTab, overlay, placePrompt, providerOptions, removeMemory, rootRef, roster, scopeHost, scrollRef, scrollToBottom, sending, setCaseState, setConfigOpen, setFilling, setItems, setLibraryOpen, setMemoryDraft, setMemoryOpen, setOpsOpen, setSidebarOpen, sidebar, sidebarShown, toggleSidebar, traceQuery, transcript, tx } = fm;
+  const { activeProviderId, addMemory, applyPrompt, atBottom, caseState, composer, compressionVersion, configOpen, configProviders, configSaved, confirmDialog, contextUsage, conversationId, conversationTokens, conversations, docked, editableIds, empty, emptyState, exportConversation, filling, hostName, input, isAdmin, libraryOpen, memoryDraft, memoryOpen, memoryRows, newConversation, onClose, onScroll, opsOpen, opsTab, overlay, placePrompt, providerOptions, removeMemory, rootRef, roster, scopeHost, scrollRef, scrollToBottom, sending, setCaseState, setConfigOpen, setFilling, setItems, setLibraryOpen, setMemoryDraft, setMemoryOpen, setOpsOpen, setSidebarOpen, sidebar, sidebarShown, toggleSidebar, traceQuery, transcript, tx } = fm;
   return (
     <div ref={rootRef} data-slot="ai-root" className={cn("relative flex min-h-0 overflow-hidden bg-background", docked ? "h-full" : isDesktop() ? "h-full min-h-[360px] rounded-xl border border-border/70 bg-card" : "h-[calc(100vh-6.5rem)] min-h-[520px] max-md:h-[calc(100dvh-8.75rem-env(safe-area-inset-bottom))] max-md:min-h-[380px] rounded-2xl border border-border/70 bg-card shadow-elev1")}>
       {confirmDialog}
@@ -48,6 +49,7 @@ export function AIAssistantPage(props: AIAssistantPageProps) {
           {isAdmin && conversationId && !empty && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => setCaseState({ conversationId, status: "ask" })} disabled={sending || caseState?.status === "running"} aria-label={tx("整理成处理记录", "Write up as a process record")} title={tx("整理成处理记录（报告 / 知识库）", "Write up as a process record (reports / knowledge)")}><FileText className="h-4 w-4" /></Button>}
           {!empty && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={exportConversation} disabled={sending} aria-label={tx("导出对话", "Export chat")} title={tx("导出为 Markdown", "Export as Markdown")}><FileDown className="h-4 w-4" /></Button>}
           {conversationId && <CompressionControl conversationId={conversationId} version={compressionVersion} busy={sending} tx={tx} onCompressed={(stats) => setItems((current) => [...current, { key: nextKey(), role: "note", content: tx("已压缩上下文：前 {n} 条消息改用摘要发送，≈{before} → ≈{after} tokens", "Context compressed: the first {n} messages are now sent as a summary, ≈{before} → ≈{after} tokens", { n: stats.coveredMessages, before: tokenLabel(stats.lastBeforeTokens), after: tokenLabel(stats.lastAfterTokens) }) }])} />}
+          {contextUsage && <ContextMeter usage={contextUsage} />}
           {conversationId && conversationTokens > 0 && <ConversationUsageChip conversationId={conversationId} tokens={conversationTokens} />}
           {isAdmin && !sidebarShown && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => setConfigOpen(true)} aria-label={tx("模型配置", "Model settings")} title={tx("模型配置", "Model settings")}><SlidersHorizontal className="h-4 w-4" /></Button>}
           {docked && onClose && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={onClose} aria-label={tx("关闭", "Close")}><X className="h-4 w-4" /></Button>}

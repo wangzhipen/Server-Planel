@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/confirm-dialog";
 import { useI18n } from "@/i18n";
+import "@/i18n/pages/ai-context";
 import { errorMessage } from "@/errors";
 import { cn } from "@/lib/utils";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -106,7 +107,7 @@ function FallbackSection({ providers }: { providers: V8AIProviderRecord[] }) {
   );
 }
 
-export type RosterModel = { providerId: string; model: string; label?: string; enabled: boolean; testedAt?: string; testOk: boolean; testMessage?: string; latencyMs?: number };
+export type RosterModel = { providerId: string; model: string; label?: string; enabled: boolean; testedAt?: string; testOk: boolean; testMessage?: string; latencyMs?: number; contextWindow?: number };
 
 /** The models of one provider that chats can pick: add several (a gateway
  * serves many with one key), test each, and tick the ones to offer. */
@@ -172,6 +173,13 @@ function ModelRosterSection({ providerId, providerName, onChanged }: { providerI
   }
   const remove = (model: string) => void store((roster || []).filter((item) => !(item.providerId === providerId && item.model === model)));
   const toggle = (model: string) => void store((roster || []).map((item) => (item.providerId === providerId && item.model === model ? { ...item, enabled: !item.enabled } : item)));
+  const setWindow = (model: string, value: string) => {
+    const thousands = Number(value.trim());
+    const next = value.trim() && Number.isFinite(thousands) && thousands >= 2 && thousands <= 10_000 ? Math.round(thousands * 1000) : undefined;
+    const current = (roster || []).find((item) => item.providerId === providerId && item.model === model);
+    if (!current || current.contextWindow === next) return;
+    void store((roster || []).map((item) => (item === current ? { ...item, contextWindow: next } : item)));
+  };
   const suggestions = available.filter((name) => !mine.some((item) => item.model === name));
   return (
     <div className="space-y-2 rounded-xl border border-border/70 p-3">
@@ -188,6 +196,7 @@ function ModelRosterSection({ providerId, providerName, onChanged }: { providerI
             <li key={item.model} className="flex items-center gap-2 px-2.5 py-1.5 text-xs">
               <Checkbox checked={item.enabled} onChange={() => toggle(item.model)} className="h-3.5 w-3.5 accent-[hsl(var(--primary))]" title={tx("在对话中可选", "Offer in chats")} aria-label={tx("在对话中可选", "Offer in chats")} />
               <span className="min-w-0 flex-1 truncate font-mono">{item.model}</span>
+              <Input key={`${item.model}-${item.contextWindow || 0}`} type="number" min={2} max={10000} defaultValue={item.contextWindow ? String(item.contextWindow / 1000) : ""} placeholder={t("aiContext.windowAuto")} title={t("aiContext.windowTitle")} aria-label={t("aiContext.windowLabel")} onBlur={(event) => setWindow(item.model, event.target.value)} className="h-6 w-16 shrink-0 rounded border border-border/70 bg-background px-1.5 text-right font-mono text-micro tabular-nums" />
               {testing[item.model] ? (
                 <span className="flex items-center gap-1 text-muted-foreground"><Loader2 className="h-3 w-3 animate-spin" />{tx("测试中", "Testing")}</span>
               ) : item.testedAt ? (

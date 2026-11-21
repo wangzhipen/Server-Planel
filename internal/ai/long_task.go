@@ -281,11 +281,17 @@ func (s *Service) waitRetry(ctx context.Context, output interface{ Write([]byte)
 // and narration of rounds before keepFrom are cut to a preview once the whole
 // conversation passes loopContextChars. The newest round stays whole.
 func shrinkLoopContext(messages []map[string]any, keepFrom int) {
+	shrinkLoopContextAt(messages, keepFrom, loopContextChars)
+}
+
+// shrinkLoopContextAt is shrinkLoopContext with the size, in bytes, past
+// which it cuts; a run sets it from its model's window (AG2).
+func shrinkLoopContextAt(messages []map[string]any, keepFrom, limit int) {
 	if keepFrom <= 1 || keepFrom > len(messages) {
 		return
 	}
 	encoded, err := json.Marshal(messages)
-	if err != nil || len(encoded) <= loopContextChars {
+	if err != nil || len(encoded) <= limit {
 		return
 	}
 	older := messages[1:keepFrom]

@@ -20,6 +20,7 @@ import { type ChatItem, nextKey, tokenLabel } from "@/pages/ai/transcript";
 import type { CaseState } from "@/pages/ai/messages";
 import type { AIAssistantPageProps } from "@/pages/ai/page-props";
 import { usePageChips } from "@/components/ai-page-context";
+import type { ContextUsage } from "@/components/ai-context-meter";
 
 export function useAIState(props: AIAssistantPageProps) {
   const { mode = "page", initialContext = "ai", initialSource = "", onClose } = props;
@@ -69,6 +70,7 @@ export function useAIState(props: AIAssistantPageProps) {
   const [items, setItems] = useState<ChatItem[]>([]);
   const [conversationId, setConversationId] = useState("");
   const [conversationTokens, setConversationTokens] = useState(0);
+  const [contextUsage, setContextUsage] = useState<ContextUsage | null>(null);
   const [compressionVersion, setCompressionVersion] = useState(0);
   const [caseState, setCaseState] = useState<CaseState | null>(null);
   const [input, setInput] = useState("");
@@ -280,6 +282,7 @@ export function useAIState(props: AIAssistantPageProps) {
     setItems([]);
     setConversationId("");
     setConversationTokens(0);
+    setContextUsage(null);
     setSending(false);
     if (overlay) setSidebarOpen(false);
     window.setTimeout(() => inputRef.current?.focus(), 0);
@@ -350,5 +353,5 @@ export function useAIState(props: AIAssistantPageProps) {
   }, []);
   const { onConversation } = props;
   useEffect(() => { onConversation?.(conversationId); }, [conversationId, onConversation]);
-  return { pageChipState, mode, initialContext, initialSource, onClose, t, tx, toast, confirm, confirmDialog, rootRef, width, height, overlay, docked, prefs, sourceHost, providers, hosts, conversations, scopeHost, setScopeHost, scopeChanging, setScopeChanging, scopeChangeRef, memories, providerOptions, providerId, setProviderId, provider, activeProviderId, models, roster, model, setModel, activeModel, activeModelRef, modelOptions, modelTraits, chatMode, setChatMode, activeMode, reasoningKey, reasoningEfforts, setReasoningEfforts, reasoningCapability, currentReasoningCapability, activeReasoningEffort, memoryOn, setMemoryOn, autonomy, setAutonomy, items, setItems, conversationId, setConversationId, conversationTokens, setConversationTokens, compressionVersion, setCompressionVersion, caseState, setCaseState, input, setInput, editingQuestion, setEditingQuestion, ratings, setRatings, images, setImages, fileRef, linkedOps, opsOpen, setOpsOpen, opsTab, setOpsTab, traceQuery, setTraceQuery, sending, setSending, actionBusy, setActionBusy, sidebarOpen, setSidebarOpen, sidebarShown, search, setSearch, renaming, setRenaming, memoryOpen, setMemoryOpen, configOpen, setConfigOpen, session, isAdmin, libraryOpen, setLibraryOpen, filling, setFilling, promptIndex, setPromptIndex, promptMenuClosed, setPromptMenuClosed, promptQuery, savedPrompts, promptMatches, promptMenuOpen, placePrompt, applyPrompt, managedProviders, editableIds, configProviders, memoryDraft, setMemoryDraft, atBottom, setAtBottom, abortRef, openRef, runRef, turnStartedRef, scrollRef, inputRef, stickRef, itemsRef, now, hostList, hostName, defaults, awaitedProvider, onScroll, scrollToBottom, conversationGroups, bucketTitle, pickModel, reloadRef, configSaved, pickMode, toggleMemory, toggleAutonomy, toggleSidebar, detachView, newConversation, changeScope, asked, setAsked };
+  return { pageChipState, mode, initialContext, initialSource, onClose, t, tx, toast, confirm, confirmDialog, rootRef, width, height, overlay, docked, prefs, sourceHost, providers, hosts, conversations, scopeHost, setScopeHost, scopeChanging, setScopeChanging, scopeChangeRef, memories, providerOptions, providerId, setProviderId, provider, activeProviderId, models, roster, model, setModel, activeModel, activeModelRef, modelOptions, modelTraits, chatMode, setChatMode, activeMode, reasoningKey, reasoningEfforts, setReasoningEfforts, reasoningCapability, currentReasoningCapability, activeReasoningEffort, memoryOn, setMemoryOn, autonomy, setAutonomy, items, setItems, conversationId, setConversationId, conversationTokens, setConversationTokens, contextUsage, setContextUsage, compressionVersion, setCompressionVersion, caseState, setCaseState, input, setInput, editingQuestion, setEditingQuestion, ratings, setRatings, images, setImages, fileRef, linkedOps, opsOpen, setOpsOpen, opsTab, setOpsTab, traceQuery, setTraceQuery, sending, setSending, actionBusy, setActionBusy, sidebarOpen, setSidebarOpen, sidebarShown, search, setSearch, renaming, setRenaming, memoryOpen, setMemoryOpen, configOpen, setConfigOpen, session, isAdmin, libraryOpen, setLibraryOpen, filling, setFilling, promptIndex, setPromptIndex, promptMenuClosed, setPromptMenuClosed, promptQuery, savedPrompts, promptMatches, promptMenuOpen, placePrompt, applyPrompt, managedProviders, editableIds, configProviders, memoryDraft, setMemoryDraft, atBottom, setAtBottom, abortRef, openRef, runRef, turnStartedRef, scrollRef, inputRef, stickRef, itemsRef, now, hostList, hostName, defaults, awaitedProvider, onScroll, scrollToBottom, conversationGroups, bucketTitle, pickModel, reloadRef, configSaved, pickMode, toggleMemory, toggleAutonomy, toggleSidebar, detachView, newConversation, changeScope, asked, setAsked };
 }

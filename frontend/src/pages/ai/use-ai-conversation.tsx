@@ -9,7 +9,9 @@ import { cancelRun, followRun as watchRun, newRunId, RunUnreachable } from "@/li
 import { routeFromPath } from "@/app/routes";
 import { copyText as copyToClipboard } from "@/lib/clipboard";
 import { clientOffer, clientToolHost, pendingClientCall, runClientCall, type ClientToolResult, type PendingClientCall } from "@/lib/client-tools";
-import { cardToken, ChatEventError, settleClientCard, type ChatItem, historyForModel, imageDataURL, nextKey, record, type ToolCall, transcriptFromMessages, type V8AIConfirm } from "@/pages/ai/transcript";
+import { cardToken, ChatEventError, settleClientCard, type ChatItem, historyForModel, imageDataURL, nextKey, record, tokenLabel, type ToolCall, transcriptFromMessages, type V8AIConfirm } from "@/pages/ai/transcript";
+import { contextUsageFrom } from "@/components/ai-context-meter";
+import "@/i18n/pages/ai-context";
 import type { CaseTarget } from "@/pages/ai/messages";
 import type { useAIState } from "@/pages/ai/use-ai-state";
 
@@ -17,7 +19,7 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
   // Client tools a turn asked for, and the cards last answered (plan CA2).
   const liveClientCalls = useRef<PendingClientCall[]>([]);
   const answeredClient = useRef<string[]>([]);
-  const { pageChipState, abortRef, activeMode, activeModel, activeModelRef, activeProviderId, activeReasoningEffort, asked, autonomy, caseState, confirm, conversationId, conversations, detachView, docked, images, initialContext, itemsRef, memories, memoryDraft, memoryOn, newConversation, openRef, overlay, prefs, providers, reasoningCapability, reasoningEfforts, reasoningKey, renaming, runRef, scopeChangeRef, scopeHost, sending, setAsked, setAtBottom, setCaseState, setCompressionVersion, setConversationId, setConversationTokens, setEditingQuestion, setImages, setInput, setItems, setMemoryDraft, setRatings, setRenaming, setScopeHost, setSending, setSidebarOpen, stickRef, t, toast, turnStartedRef, tx } = ctx;
+  const { pageChipState, abortRef, activeMode, activeModel, activeModelRef, activeProviderId, activeReasoningEffort, asked, autonomy, caseState, confirm, conversationId, conversations, detachView, docked, images, initialContext, itemsRef, memories, memoryDraft, memoryOn, newConversation, openRef, overlay, prefs, providers, reasoningCapability, reasoningEfforts, reasoningKey, renaming, runRef, scopeChangeRef, scopeHost, sending, setAsked, setAtBottom, setCaseState, setCompressionVersion, setConversationId, setContextUsage, setConversationTokens, setEditingQuestion, setImages, setInput, setItems, setMemoryDraft, setRatings, setRenaming, setScopeHost, setSending, setSidebarOpen, stickRef, t, toast, turnStartedRef, tx } = ctx;
   useEffect(() => {
     if (!asked?.conversationId) return;
     setAsked(null);
@@ -50,6 +52,7 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
       setScopeHost(String(conversation.defaultHostId || ""));
       setConversationId(id);
       setConversationTokens(Number(conversation.tokens || 0));
+      setContextUsage(null);
       stickRef.current = true;
       const rows = transcriptFromMessages((detail.messages || []) as Array<Record<string, unknown>>);
       itemsRef.current = rows;
@@ -302,6 +305,19 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
         const pause = record(event.result);
         const wait = Number(pause.waitSeconds || 0);
         updatePending((item) => ({ ...item, status: "provider_paused", statusAt: Date.now(), pauseUntil: Date.now() + wait * 1000, pauseRunId: String(pause.runId || ""), pauseCount: Number(pause.pause || 1) }));
+        return;
+      }
+      if (type === "context") {
+        setContextUsage(contextUsageFrom(event.result));
+        return;
+      }
+      if (type === "status" && event.status === "context_compacted") {
+        const done = record(event.result);
+        setItems((current) => {
+          const note: ChatItem = { key: nextKey(), role: "note", content: t("aiContext.compacted", { before: tokenLabel(Number(done.before || 0)), after: tokenLabel(Number(done.after || 0)), n: Number(done.compactions || 1) }) };
+          const index = current.findIndex((item) => item.pending);
+          return index < 0 ? [...current, note] : [...current.slice(0, index), note, ...current.slice(index)];
+        });
         return;
       }
       if (type === "status" && event.status === "context_compressed") {

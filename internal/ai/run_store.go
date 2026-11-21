@@ -130,7 +130,7 @@ func (s *Service) toolReadOnly(name string) bool {
 		return false
 	}
 	switch name {
-	case "todo_update", "plan_submit":
+	case "todo_update", "plan_submit", "context_note":
 		return true
 	}
 	value, ok := s.toolKinds.Load(name)
@@ -662,6 +662,7 @@ func (s *Service) RecoverRuns(ctx context.Context) ([]RunRecord, []RunRecord, er
 		return nil, nil, nil
 	}
 	cutoff := formatTime(time.Now().AddDate(0, 0, -runKeepDays))
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM ai_run_checkpoints WHERE run_id IN (SELECT id FROM ai_runs WHERE started_at < ?)`, cutoff)
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM ai_run_events WHERE run_id IN (SELECT id FROM ai_runs WHERE started_at < ?)`, cutoff)
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM ai_run_steps WHERE run_id IN (SELECT id FROM ai_runs WHERE started_at < ?)`, cutoff)
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM ai_runs WHERE started_at < ?`, cutoff)
@@ -736,7 +737,11 @@ func (s *Service) ResumeRequest(ctx context.Context, userID, runID string) (RunR
 		return RunRecord{}, ChatRequest{}, ErrRunNotResumable
 	}
 	request.RequestID = record.ID
-	request.Messages = append(request.Messages, ChatMessage{Role: "user", Content: resumeNote(record, steps)})
+	note := resumeNote(record, steps)
+	if checkpoint, ok := s.latestCheckpoint(ctx, userID, runID); ok {
+		note += checkpointNote(checkpoint)
+	}
+	request.Messages = append(request.Messages, ChatMessage{Role: "user", Content: note})
 	return record, request, nil
 }
 

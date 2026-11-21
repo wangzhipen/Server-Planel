@@ -122,7 +122,7 @@ const maxParallelReads = 6
 func (s *Service) prefetchReads(ctx context.Context, userID string, input ChatRequest, calls []providerToolCall, tools []MCPTool) map[int]toolOutcome {
 	reads := []int{}
 	for index, call := range calls {
-		if call.Name == findToolsName || call.Name == todoToolName {
+		if call.Name == findToolsName || call.Name == todoToolName || call.Name == contextNoteToolName {
 			continue
 		}
 		// A later read may be a verification of this mutation. Do not move it

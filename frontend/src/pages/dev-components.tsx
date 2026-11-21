@@ -31,6 +31,7 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { metricColor, seriesColor, toneColor } from "@/lib/chart-colors";
 import { useTheme } from "@/themes/theme-provider";
 import { ProviderPauseLine } from "@/pages/ai/provider-pause";
+import { ContextMeter } from "@/components/ai-context-meter";
 
 /** The pause line two minutes before it asks again, and as it asks. */
 function ProviderPauseSample() {
@@ -168,6 +169,7 @@ export function DevComponentsPage() {
 
       <Section title="AI run waiting for its model service">
         <ProviderPauseSample />
+        <div className="flex flex-wrap gap-2"><ContextMeter usage={{ tokens: 18_000, window: 200_000, working: 133_616, compactions: 0, notes: 0 }} /><ContextMeter usage={{ tokens: 112_000, window: 200_000, working: 133_616, compactions: 2, notes: 5 }} /></div>
       </Section>
 
       <Section title="Loading and empty">
