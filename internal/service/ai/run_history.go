@@ -42,6 +42,16 @@ func (s *Service) PauseRun(actor hosts.User, runID string) error {
 	return engine.PauseRun(actor.ID, runID)
 }
 
+// RetryProviderNow ends the actor's run's wait for its model service, so it
+// asks again at once. It reports whether the run was waiting.
+func (s *Service) RetryProviderNow(actor hosts.User, runID string) (bool, error) {
+	engine, err := s.runEngine()
+	if err != nil {
+		return false, err
+	}
+	return engine.WakeProviderPause(actor.ID, runID)
+}
+
 // ResumeRun continues one of the actor's paused, interrupted or failed runs
 // under the same id. The host check is made again with the actor's access
 // now, not when the run started.

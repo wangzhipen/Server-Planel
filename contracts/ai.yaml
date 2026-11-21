@@ -241,6 +241,11 @@ routes:
     path: /api/v8/ai/runs/{runId}/resume
     response: V8AIRunStarted
     permission: authenticated
+  - name: ai.run.retry_now
+    method: POST
+    path: /api/v8/ai/runs/{runId}/retry-now
+    response: V8AIRetryNow
+    permission: authenticated
   - name: ai.undo
     method: POST
     path: /api/v8/ai/undo
@@ -871,6 +876,10 @@ schema:
       success: boolean
       run: object
       steps: object[]
+  V8AIRetryNow:
+    fields:
+      success: boolean
+      waiting: boolean
   V8AIRunStarted:
     fields:
       success: boolean

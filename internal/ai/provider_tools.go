@@ -126,7 +126,7 @@ func decodeProviderToolsStreamWatch(reader io.Reader, contentType string, onCont
 			return nil, errors.New("AI provider stream contains invalid JSON")
 		}
 		if event["error"] != nil {
-			return nil, errors.New("AI provider stream failed")
+			return nil, classifyStreamError(event["error"])
 		}
 		choices, _ := event["choices"].([]any)
 		for _, raw := range choices {

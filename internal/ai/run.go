@@ -18,7 +18,9 @@ import (
 // from the last event seen. Only an explicit cancel stops the work.
 
 const (
-	runMaxDuration = 2 * time.Hour
+	// runMaxDuration bounds one run; a long build-and-deploy task runs for
+	// hours, and a run waiting for its provider counts too (AG1).
+	runMaxDuration = 8 * time.Hour
 	runRetention   = 10 * time.Minute
 	runMaxBytes    = 8 << 20
 	runMaxPerUser  = 4

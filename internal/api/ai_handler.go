@@ -76,6 +76,7 @@ func RegisterAIRoutes(group *gin.RouterGroup, handler *AIHandler) {
 	group.GET(generated.GinPath("ai.run.detail"), handler.RunDetail)
 	group.POST(generated.GinPath("ai.run.pause"), handler.PauseRun)
 	group.POST(generated.GinPath("ai.run.resume"), handler.ResumeRun)
+	group.POST(generated.GinPath("ai.run.retry_now"), handler.RetryProviderNow)
 	group.POST(generated.GinPath("ai.undo"), handler.Undo)
 	group.GET(generated.GinPath("ai.changes.list"), handler.ChangeList)
 	group.POST(generated.GinPath("ai.changes.undo"), handler.UndoChange)
@@ -822,15 +823,17 @@ func aiErrorMessage(err error) string {
 	}
 	switch {
 	case errors.Is(err, core.ErrProviderOutcomeUnknown):
-		return "模型请求已发送，但响应中断，结果尚未确定；已停止自动重发，避免重复推理"
+		return "模型响应多次中断，自动重试和等待都没有恢复，请稍后继续"
 	case errors.Is(err, core.ErrProviderRetryBudget):
-		return "模型连续失败，已达到本轮自动重试上限，请稍后重试"
+		return "模型服务长时间不可用，已等待并多次自动重试，请稍后继续这个任务"
 	case errors.Is(err, hosts.ErrDenied):
 		return "host access denied"
 	case errors.Is(err, core.ErrProviderAuth):
 		return "AI provider authentication failed"
 	case errors.Is(err, core.ErrProviderQuota):
 		return "AI provider quota exceeded"
+	case errors.Is(err, core.ErrProviderContext):
+		return "对话内容超出模型的上下文长度，自动精简后仍然过长，请压缩上下文或开一个新对话"
 	case errors.Is(err, core.ErrBudgetExceeded):
 		return "本月 AI token 预算已用完，请管理员在 AI 助手 → 用量 中调整预算"
 	case errors.Is(err, core.ErrHostAIOff):
@@ -911,6 +914,8 @@ func aiErrorCode(err error) string {
 		return "AI_PROVIDER_AUTH"
 	case errors.Is(err, core.ErrProviderQuota):
 		return "AI_PROVIDER_QUOTA"
+	case errors.Is(err, core.ErrProviderContext):
+		return "AI_PROVIDER_CONTEXT"
 	case errors.Is(err, core.ErrBudgetExceeded):
 		return "AI_BUDGET_EXCEEDED"
 	case errors.Is(err, core.ErrHostAIOff):
@@ -1086,6 +1091,21 @@ func (h *AIHandler) PauseRun(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+// RetryProviderNow ends a run's wait for its model service (AG1): it asks
+// again at once instead of when the pause ends.
+func (h *AIHandler) RetryProviderNow(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	waiting, err := h.service.RetryProviderNow(actor, c.Param("runId"))
+	if err != nil {
+		writeRunError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "waiting": waiting})
 }
 
 // ResumeRun continues a paused or interrupted run under the same id; the

@@ -24,9 +24,9 @@ import (
 const (
 	todoToolName   = "todo_update"
 	todoMaxItems   = 30
-	maxTaskRounds  = 120
+	maxTaskRounds  = 400
 	maxTaskNudges  = 2
-	transientTries = 5
+	transientTries = 6
 	// loopContextChars is where a long loop starts shrinking what earlier
 	// rounds sent and received; the model has already acted on it.
 	loopContextChars = 160_000
@@ -235,13 +235,13 @@ func transientTransport(ctx context.Context, err error) bool {
 }
 
 // retryDelays is how long each retry waits; tests shorten it.
-var retryDelays = []time.Duration{2 * time.Second, 4 * time.Second, 8 * time.Second, 15 * time.Second, 30 * time.Second}
+var retryDelays = []time.Duration{2 * time.Second, 4 * time.Second, 8 * time.Second, 15 * time.Second, 30 * time.Second, 60 * time.Second}
 
-// retryDelay grows 2s, 4s, 8s, 15s, 30s; a Retry-After up to a minute wins.
+// retryDelay grows 2s, 4s, 8s, 15s, 30s, 60s; a Retry-After up to two minutes wins.
 func retryDelay(attempt int, header http.Header) time.Duration {
 	if header != nil {
 		if seconds, err := strconv.Atoi(strings.TrimSpace(header.Get("Retry-After"))); err == nil && seconds > 0 {
-			return time.Duration(min(seconds, 60)) * time.Second
+			return time.Duration(min(seconds, 120)) * time.Second
 		}
 	}
 	delays := retryDelays

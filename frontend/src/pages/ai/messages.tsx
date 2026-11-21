@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { type ChatItem, displayText, statusLabel, tokenLabel, type Tx } from "@/pages/ai/transcript";
 import { ThinkingBlock, WaitingLine } from "@/pages/ai/tool-cards";
+import { ProviderPauseLine } from "@/pages/ai/provider-pause";
 
 export type CaseTarget = "report" | "knowledge" | "both";
 
@@ -192,7 +193,8 @@ export function AssistantMessage({ item, tx, now, last, busy, continued, turnEnd
         ) : item.pending ? (
           <p className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />{statusLabel(item.status || "reasoning", tx)}</p>
         ) : null}
-        {item.pending && item.content && item.status && !["first_delta", "generating", "reasoning"].includes(item.status) && (
+        {item.pending && item.status === "provider_paused" && <ProviderPauseLine item={item} now={now} />}
+        {item.pending && item.content && item.status && !["first_delta", "generating", "reasoning", "provider_paused"].includes(item.status) && (
           <p className="mt-1 flex items-center gap-1.5 text-micro text-muted-foreground"><Loader2 className="h-3 w-3 animate-spin" />{statusLabel(item.status, tx)}</p>
         )}
         {!item.pending && item.traceId && onTrace && (

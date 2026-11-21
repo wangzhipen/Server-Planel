@@ -35,6 +35,7 @@ func (e *stubRunEngine) StartRecordedRun(context.Context, core.RunMeta, bool, fu
 	return nil, nil
 }
 func (e *stubRunEngine) PauseRun(string, string) error { return nil }
+func (e *stubRunEngine) WakeProviderPause(string, string) (bool, error) { return false, nil }
 func (e *stubRunEngine) StoredRun(context.Context, string, string) (core.RunRecord, []core.RunStep, error) {
 	return core.RunRecord{}, nil, nil
 }

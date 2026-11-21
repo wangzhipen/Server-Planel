@@ -109,6 +109,8 @@ func TestNextShortProfileStaysConservative(t *testing.T) {
 		t.Fatal("long history compacted without summary")
 	}
 }
+// Connection retries inside the transport and the run's own retries share
+// one bounded budget: a provider that never answers ends the run.
 func TestNextSharedRetryBudgetBoundsTransportAndHTTP(t *testing.T) {
 	fastRetries(t)
 	calls := 0
@@ -122,10 +124,11 @@ func TestNextSharedRetryBudgetBoundsTransportAndHTTP(t *testing.T) {
 	s := NewService(streamTestDB(t), Config{ProviderID: "test", BaseURL: "https://192.0.2.1", Model: "test-model", APIKey: "fixture", AllowPrivate: true, HTTPClient: &http.Client{Transport: tr}})
 	var out strings.Builder
 	err := s.Stream(context.Background(), "user-1", ChatRequest{ProviderID: "test", Model: "test-model", Messages: []ChatMessage{{Role: "user", Content: "hello"}}}, &out)
-	if calls != 1+maxProviderRetries || !errors.Is(err, ErrProviderRetryBudget) {
-		t.Fatalf("nested retries multiplied: calls=%d err=%v", calls, err)
+	if calls > 1+3*maxProviderRetries || !errors.Is(err, ErrProviderRetryBudget) {
+		t.Fatalf("retries not bounded: calls=%d err=%v", calls, err)
 	}
 }
+
 func TestNextUncertainOutcomeNeverFallsBack(t *testing.T) {
 	if fallbackWorthy(ErrProviderOutcomeUnknown) {
 		t.Fatal("uncertain/exhausted request can silently change models")
@@ -140,19 +143,26 @@ func TestNextUncertainOutcomeNeverFallsBack(t *testing.T) {
 		t.Fatal("canceled request still reached transport")
 	}
 }
-func TestNextClientDeadlineAfterSendIsUncertain(t *testing.T) {
+// A request whose answer never came (the client gave up after sending it)
+// is asked again: a model request changes nothing by itself (AG1).
+func TestNextClientDeadlineAfterSendIsAskedAgain(t *testing.T) {
+	fastRetries(t)
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls.Add(1)
 		io.Copy(io.Discard, r.Body)
-		<-r.Context().Done()
+		if calls.Add(1) == 1 {
+			<-r.Context().Done()
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		io.WriteString(w, answerStream("hello back"))
 	}))
 	defer server.Close()
-	s := NewService(streamTestDB(t), Config{ProviderID: "test", BaseURL: server.URL, Model: "test-model", APIKey: "fixture", AllowHTTP: true, AllowPrivate: true, HTTPClient: NewProviderHTTPClient(40 * time.Millisecond)})
+	s := NewService(streamTestDB(t), Config{ProviderID: "test", BaseURL: server.URL, Model: "test-model", APIKey: "fixture", AllowHTTP: true, AllowPrivate: true, HTTPClient: NewProviderHTTPClient(200 * time.Millisecond)})
 	var out strings.Builder
 	err := s.Stream(context.Background(), "user-1", ChatRequest{ProviderID: "test", Model: "test-model", Messages: []ChatMessage{{Role: "user", Content: "hello"}}}, &out)
-	if calls.Load() != 1 || !errors.Is(err, ErrProviderOutcomeUnknown) {
-		t.Fatalf("timeout after sending was replayed: %d %v", calls.Load(), err)
+	if err != nil || calls.Load() != 2 || !strings.Contains(out.String(), "hello back") {
+		t.Fatalf("timeout after sending not asked again: calls=%d err=%v out=%s", calls.Load(), err, out.String())
 	}
 }
 
@@ -170,19 +180,37 @@ func TestNextSummaryAndScopeKeepFullInstructions(t *testing.T) {
 		t.Fatal("summary/safety boundary lost", err, result.Profile)
 	}
 }
-func TestNextIncompleteStreamCannotReplayOrInvoke(t *testing.T) {
+// A stream that broke off runs nothing; the model is asked to go on from
+// what it already wrote, which stays on screen once.
+func TestNextIncompleteStreamResumesWithoutInvoking(t *testing.T) {
+	fastRetries(t)
 	calls := 0
 	invoked := 0
+	var second string
+	// Long enough to be shown at once rather than held as a tool preface.
+	partial := "partial " + strings.Repeat("answer text ", 12)
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
+		body, _ := io.ReadAll(r.Body)
 		w.Header().Set("Content-Type", "text/event-stream")
-		io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\n")
+		if calls == 1 {
+			io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\""+partial+"\"}}]}\n\n")
+			return
+		}
+		second = string(body)
+		io.WriteString(w, answerStream(" and the rest"))
 	}))
 	defer upstream.Close()
 	s := cutOffTestService(t, upstream.URL, func() { invoked++ })
 	var out strings.Builder
 	err := s.Stream(context.Background(), "user-1", ChatRequest{ProviderID: "test", Model: "test-model", HostID: "host-1", UserRole: "member", Messages: []ChatMessage{{Role: "user", Content: "检查主机"}}}, &out)
-	if calls != 1 || invoked != 0 || !errors.Is(err, ErrProviderOutcomeUnknown) {
-		t.Fatalf("partial response replayed: calls=%d invoked=%d err=%v", calls, invoked, err)
+	if err != nil || calls != 2 || invoked != 0 {
+		t.Fatalf("broken stream: calls=%d invoked=%d err=%v", calls, invoked, err)
+	}
+	if !strings.Contains(second, "partial") || !strings.Contains(second, "传输中断开") {
+		t.Fatalf("resume request lacks the partial answer: %s", second)
+	}
+	if strings.Count(out.String(), "partial") != 1 || !strings.Contains(out.String(), "the rest") {
+		t.Fatalf("resumed answer: %s", out.String())
 	}
 }

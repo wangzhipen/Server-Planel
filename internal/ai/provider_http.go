@@ -68,6 +68,10 @@ type retryTransport struct {
 
 type providerRetryTraceKey struct{}
 
+// transportRetryStep is how much longer each connection retry waits; tests
+// shorten it.
+var transportRetryStep = 700 * time.Millisecond
+
 func (t *retryTransport) RoundTrip(request *http.Request) (*http.Response, error) {
 	var lastErr error
 	for attempt := 0; attempt < t.attempts; attempt++ {
@@ -93,7 +97,7 @@ func (t *retryTransport) RoundTrip(request *http.Request) (*http.Response, error
 			select {
 			case <-request.Context().Done():
 				return nil, request.Context().Err()
-			case <-time.After(time.Duration(attempt) * 700 * time.Millisecond):
+			case <-time.After(time.Duration(attempt) * transportRetryStep):
 			}
 			if emit, ok := request.Context().Value(providerRetryTraceKey{}).(func()); ok {
 				emit()

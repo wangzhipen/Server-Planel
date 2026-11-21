@@ -26,6 +26,10 @@ export interface ChatItem {
   status?: string;
   statusAt?: number;
   modelRound?: number;
+  /** While the run waits for its model service: when it asks again, which run, which wait. */
+  pauseUntil?: number;
+  pauseRunId?: string;
+  pauseCount?: number;
   tool?: ToolCall;
   reasoning?: string;
   startedAt?: number;
@@ -261,6 +265,7 @@ export function statusLabel(status: string, tx: Tx) {
     verify: ["校验结果", "Verifying"],
     generating: ["正在回答", "Writing"],
     provider_retry: ["模型服务暂时出错，正在自动重试", "The model service hiccupped; retrying"],
+    provider_paused: ["模型服务暂时不可用，等待后自动重试", "Model service unavailable; waiting to retry"],
     rounds_extended: ["任务较长，继续执行", "Long task, carrying on"],
     task_continue: ["继续执行剩余步骤", "Carrying on with the remaining steps"],
   };

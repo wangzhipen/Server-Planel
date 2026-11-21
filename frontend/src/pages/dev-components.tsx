@@ -30,6 +30,18 @@ import { Textarea } from "@/components/ui/textarea";
 import { Tooltip } from "@/components/ui/tooltip";
 import { metricColor, seriesColor, toneColor } from "@/lib/chart-colors";
 import { useTheme } from "@/themes/theme-provider";
+import { ProviderPauseLine } from "@/pages/ai/provider-pause";
+
+/** The pause line two minutes before it asks again, and as it asks. */
+function ProviderPauseSample() {
+  const [now] = useState(() => Date.now());
+  return (
+    <div className="max-w-2xl space-y-2">
+      <ProviderPauseLine item={{ key: "p1", role: "assistant", content: "", pending: true, status: "provider_paused", pauseUntil: now + 125_000, pauseRunId: "run-sample", pauseCount: 2 }} now={now} />
+      <ProviderPauseLine item={{ key: "p2", role: "assistant", content: "", pending: true, status: "provider_paused", pauseUntil: now - 1, pauseRunId: "run-sample", pauseCount: 3 }} now={now} />
+    </div>
+  );
+}
 
 /** Every shared component in its states, for reviewing the interface
  * (delivery plan 3.3). Only in development builds: /dev/components. */
@@ -152,6 +164,10 @@ export function DevComponentsPage() {
         <Alert tone="success" title="Saved">The channel received the test message.</Alert>
         <Alert tone="warning" title="Certificate expires in 9 days" action={<Button size="sm" variant="outline">Renew</Button>}>Automatic renewal failed twice.</Alert>
         <Alert tone="destructive" title="Agent offline">The host has not reported for 6 minutes.</Alert>
+      </Section>
+
+      <Section title="AI run waiting for its model service">
+        <ProviderPauseSample />
       </Section>
 
       <Section title="Loading and empty">

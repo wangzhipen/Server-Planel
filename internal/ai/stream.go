@@ -271,7 +271,7 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 		if err == nil {
 			return nil
 		}
-		for _, safe := range []error{ErrProviderUnavailable, ErrProviderAuth, ErrProviderQuota, ErrProviderModel, ErrProviderTimeout, ErrProviderOutcomeUnknown, ErrProviderRetryBudget, ErrReasoningEffortUnavailable, ErrInvalid, ErrUnavailable, ErrDuplicateRequest, ErrBudgetExceeded, ErrHostAIOff} {
+		for _, safe := range []error{ErrProviderUnavailable, ErrProviderAuth, ErrProviderQuota, ErrProviderModel, ErrProviderTimeout, ErrProviderContext, ErrProviderOutcomeUnknown, ErrProviderRetryBudget, ErrReasoningEffortUnavailable, ErrInvalid, ErrUnavailable, ErrDuplicateRequest, ErrBudgetExceeded, ErrHostAIOff} {
 			if errors.Is(err, safe) {
 				return safe
 			}
@@ -618,8 +618,19 @@ func (s *Service) streamWithoutMCP(ctx context.Context, userID string, input Cha
 	if err := s.emitStatus(ctx, output, started, "provider_connect"); err != nil {
 		return err
 	}
-	var response *http.Response
+	var assistant strings.Builder
+	firstToken := false
+	onFirstToken := func() {
+		if !firstToken {
+			firstToken = true
+			_ = s.emitStatus(ctx, output, started, "first_delta")
+			s.emitProviderTrace(ctx, started, "provider_first_token")
+		}
+	}
 	transient := 0
+	// Before anything is shown, a backup model answers instead of waiting
+	// (Stream's fallback); a plain answer has nothing to carry over.
+	pause := providerPauseState{disabled: fallbackReserved(ctx)}
 	for attempt := 0; ; attempt++ {
 		body, marshalErr := json.Marshal(payload)
 		if marshalErr != nil {
@@ -634,74 +645,71 @@ func (s *Service) streamWithoutMCP(ctx context.Context, userID string, input Cha
 		request.Header.Set("Accept", "text/event-stream")
 		s.traceProviderPayload(ctx, started, body, payload["tools"])
 		meterFrom(ctx).request(len(body))
-		response, err = client.Do(request)
+		response, err := client.Do(request)
 		if err != nil {
 			err = normalizeProviderRequestError(ctx, request, err)
 		}
 		if err != nil {
 			s.emitProviderTrace(ctx, started, "provider_transport_failed")
-			if transientTransport(ctx, err) && transient < transientTries {
-				if err := s.waitRetry(ctx, output, started, transient, "connection", nil); err != nil {
-					return err
-				}
-				transient++
-				continue
+			// Nothing was answered: asking again is safe, even when the
+			// request reached the provider.
+			if retryErr := s.providerRetry(ctx, output, started, &transient, &pause, "connection", nil, err, redact(classifyProviderTransportFailure(err))); retryErr != nil {
+				return retryErr
 			}
-			return redact(classifyProviderTransportFailure(err))
+			continue
 		}
 		if retryWithoutUsage(response, payload, attempt) {
 			s.rejectUsageOption(providerID)
 			continue
 		}
-		// Nothing was shown yet: a passing upstream error is asked again.
-		if (response.StatusCode < 200 || response.StatusCode >= 300) && transient < transientTries {
-			detail, _ := io.ReadAll(io.LimitReader(response.Body, 8192))
+		bodyReader := &firstByteReader{Reader: meteredBody(ctx, response.Body, response.Header.Get("Content-Type")), OnByte: func() { _ = s.emitStatus(ctx, output, started, "provider_first_byte") }}
+		if response.StatusCode < 200 || response.StatusCode >= 300 {
+			detail, _ := io.ReadAll(io.LimitReader(bodyReader, 8192))
+			response.Body.Close()
+			s.emitProviderTrace(ctx, started, "provider_http_"+strconv.Itoa(response.StatusCode))
+			final := redact(classifyProviderFailure(response.StatusCode, string(detail)))
 			if transientProviderStatus(response.StatusCode, string(detail)) {
-				response.Body.Close()
-				s.emitProviderTrace(ctx, started, "provider_http_"+strconv.Itoa(response.StatusCode))
-				if err := s.waitRetry(ctx, output, started, transient, "http "+strconv.Itoa(response.StatusCode), response.Header); err != nil {
-					return err
+				if retryErr := s.providerRetry(ctx, output, started, &transient, &pause, "http "+strconv.Itoa(response.StatusCode), response.Header, ErrProviderUnavailable, final); retryErr != nil {
+					return retryErr
 				}
-				transient++
 				continue
 			}
-			response.Body = struct {
-				io.Reader
-				io.Closer
-			}{io.MultiReader(bytes.NewReader(detail), response.Body), response.Body}
+			if contextTooLong(string(detail)) {
+				return ErrProviderContext
+			}
+			return final
 		}
-		break
-	}
-	defer response.Body.Close()
-	bodyReader := &firstByteReader{Reader: meteredBody(ctx, response.Body, response.Header.Get("Content-Type")), OnByte: func() { _ = s.emitStatus(ctx, output, started, "provider_first_byte") }}
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		detail, _ := io.ReadAll(io.LimitReader(bodyReader, 8192))
-		s.emitProviderTrace(ctx, started, "provider_http_"+strconv.Itoa(response.StatusCode))
-		return redact(classifyProviderFailure(response.StatusCode, string(detail)))
-	}
-	var assistant strings.Builder
-	firstToken := false
-	onFirstToken := func() {
-		if !firstToken {
-			firstToken = true
-			_ = s.emitStatus(ctx, output, started, "first_delta")
-			s.emitProviderTrace(ctx, started, "provider_first_token")
+		var part strings.Builder
+		var streamErr error
+		if strings.Contains(strings.ToLower(response.Header.Get("Content-Type")), "text/event-stream") {
+			streamErr = consumeSSEStream(bodyReader, output, &part, onFirstToken, func() { _ = s.emitStatus(ctx, output, started, "reasoning") })
+		} else {
+			streamErr = consumeJSONWithCallback(bodyReader, output, &part, onFirstToken)
 		}
-	}
-	var streamErr error
-	if strings.Contains(strings.ToLower(response.Header.Get("Content-Type")), "text/event-stream") {
-		streamErr = consumeSSEStream(bodyReader, output, &assistant, onFirstToken, func() { _ = s.emitStatus(ctx, output, started, "reasoning") })
-	} else {
-		streamErr = consumeJSONWithCallback(bodyReader, output, &assistant, onFirstToken)
-	}
-	if streamErr != nil {
+		response.Body.Close()
+		assistant.WriteString(part.String())
+		if streamErr == nil {
+			break
+		}
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if streamDropped(streamErr) {
-			return ErrProviderOutcomeUnknown
+		failure, typed := streamFailure(streamErr)
+		if !streamDropped(streamErr) && !typed {
+			return redact(classifyProviderTransportFailure(streamErr))
 		}
-		return redact(classifyProviderTransportFailure(streamErr))
+		if typed && failure.kind != "transient" {
+			return failure.public()
+		}
+		// The answer broke off: what arrived stays on screen, and the model
+		// is asked to go on from there.
+		if strings.TrimSpace(part.String()) != "" {
+			messages, _ := payload["messages"].([]map[string]any)
+			payload["messages"] = append(messages, map[string]any{"role": "assistant", "content": part.String()}, map[string]any{"role": "user", "content": streamResumeNote})
+		}
+		if retryErr := s.providerRetry(ctx, output, started, &transient, &pause, "stream", nil, ErrProviderUnavailable, ErrProviderUnavailable); retryErr != nil {
+			return retryErr
+		}
 	}
 	if assistant.Len() == 0 {
 		return ErrEmptyAnswer
@@ -758,6 +766,51 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		todos = s.restoreTodos(ctx, userID, input)
 	}
 	nudges, graced, transient := 0, false, 0
+	// A provider that keeps failing pauses the run instead of ending it
+	// (provider_pause.go); from the second pause the backup model, if one is
+	// set, takes over the rest of the run.
+	pause := providerPauseState{}
+	pause.switchBackup = func() bool {
+		if !s.extensions() {
+			return false
+		}
+		backup := s.Fallback(ctx)
+		if backup.ProviderID == "" || (backup.ProviderID == providerID && (backup.Model == "" || backup.Model == model)) {
+			return false
+		}
+		backupURL, backupKey, backupDefault, _, resolveErr := s.resolveProvider(ctx, backup.ProviderID)
+		backupModel := backup.Model
+		if backupModel == "" {
+			backupModel = backupDefault
+		}
+		if resolveErr != nil || strings.TrimSpace(backupKey) == "" || strings.TrimSpace(backupURL) == "" || backupModel == "" {
+			return false
+		}
+		backupEndpoint, endpointErr := providerEndpoint(backupURL, s.cfg.AllowHTTP, s.cfg.AllowPrivate)
+		if endpointErr != nil {
+			return false
+		}
+		_ = useProviderFallback(ctx)
+		if s.cfg.Trace != nil {
+			s.cfg.Trace(ctx, TraceEvent{RequestID: requestID(ctx), Stage: "provider_fallback", ElapsedMS: time.Since(started).Milliseconds()})
+		}
+		_ = writeEvent(output, streamEvent{Type: "status", Status: "fallback", Stage: "FALLBACK", Result: map[string]any{"from": model, "model": backupModel, "providerId": backup.ProviderID}})
+		primaryRedact := redact
+		redact = func(err error) error {
+			safe := primaryRedact(err)
+			if safe != nil && strings.Contains(safe.Error(), backupKey) {
+				return errors.New(strings.ReplaceAll(safe.Error(), backupKey, "[redacted]"))
+			}
+			return safe
+		}
+		baseURL, apiKey, model, providerID = backupURL, backupKey, backupModel, backup.ProviderID
+		endpoint, client = backupEndpoint, s.providerClientFor(backupURL)
+		return true
+	}
+	// resuming is set when the previous attempt broke off mid-answer and the
+	// model was asked to go on from there: no paragraph break is added.
+	resuming := false
+	forcedShrinks := 0
 	var final string
 	awaitingConfirmation, awaitingEmpty := false, false
 	// Streamed narration and the final answer are forwarded as they arrive;
@@ -832,7 +885,7 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		if err := s.emitStatus(ctx, output, started, "provider_request"); err != nil {
 			return err
 		}
-		if round > 0 && streamed.Len() > 0 && !strings.HasSuffix(streamed.String(), "\n") {
+		if round > 0 && streamed.Len() > 0 && !resuming && !strings.HasSuffix(streamed.String(), "\n") {
 			emit("\n\n")
 		}
 		toolChoice := "auto"
@@ -888,16 +941,13 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		}
 		if requestErr != nil {
 			s.emitProviderTrace(ctx, started, "provider_transport_failed")
-			// Nothing from this round ran: a dropped connection is asked again.
-			if transientTransport(ctx, requestErr) && transient < transientTries {
-				if err := s.waitRetry(ctx, output, started, transient, "connection", nil); err != nil {
-					return err
-				}
-				transient++
-				round--
-				continue
+			// Nothing from this round ran: a dropped connection, or a request
+			// whose answer never came, is asked again.
+			if err := s.providerRetry(ctx, output, started, &transient, &pause, "connection", nil, requestErr, redact(classifyProviderTransportFailure(requestErr))); err != nil {
+				return err
 			}
-			return redact(classifyProviderTransportFailure(requestErr))
+			round--
+			continue
 		}
 		if thinkOffVariant >= 0 && (response.StatusCode == http.StatusBadRequest || response.StatusCode == http.StatusUnprocessableEntity) {
 			// The newest addition is the likeliest cause: drop the thinking
@@ -931,21 +981,35 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			// the optional tools envelope. Preserve a usable read-only AI path by
 			// retrying without tools; providers that support tools still use the
 			// MCP loop above.
+			// A request refused for its size is made smaller and sent again.
+			if response.StatusCode >= 400 && response.StatusCode < 500 && contextTooLong(string(data)) {
+				s.emitProviderTrace(ctx, started, "provider_context_too_long")
+				var shrunk bool
+				if forcedShrinks < 2 {
+					providerMessages, shrunk = forceShrinkContext(providerMessages, keepToolsFrom)
+				}
+				if !shrunk {
+					return ErrProviderContext
+				}
+				forcedShrinks++
+				round--
+				continue
+			}
 			if round == 0 && (response.StatusCode == http.StatusBadRequest || response.StatusCode == http.StatusUnprocessableEntity) {
 				return s.streamWithFallbackMCP(ctx, userID, input, baseURL, apiKey, model, providerID, messages, tools, output, started, redact)
 			}
 			s.emitProviderTrace(ctx, started, "provider_http_"+strconv.Itoa(response.StatusCode))
 			// A 502 from the model service (or a relay in front of it) in the
 			// middle of a long task is a hiccup, not the end of the task.
-			if transientProviderStatus(response.StatusCode, string(data)) && transient < transientTries {
-				if err := s.waitRetry(ctx, output, started, transient, "http "+strconv.Itoa(response.StatusCode), response.Header); err != nil {
+			final := redact(classifyProviderFailure(response.StatusCode, string(data)))
+			if transientProviderStatus(response.StatusCode, string(data)) {
+				if err := s.providerRetry(ctx, output, started, &transient, &pause, "http "+strconv.Itoa(response.StatusCode), response.Header, ErrProviderUnavailable, final); err != nil {
 					return err
 				}
-				transient++
 				round--
 				continue
 			}
-			return redact(classifyProviderFailure(response.StatusCode, string(data)))
+			return final
 		}
 		bodyReader := &firstByteReader{Reader: meteredBody(ctx, response.Body, response.Header.Get("Content-Type")), OnByte: func() { _ = s.emitStatus(ctx, output, started, "provider_first_byte") }}
 		filter := reasoningFilter{}
@@ -1040,20 +1104,43 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			if streamDropped(decodeErr) {
-				return ErrProviderOutcomeUnknown
-			}
-			// A broken or malformed turn (dropped stream, half a tool call, an
-			// unknown tool name) is asked once more before giving up.
-			s.emitProviderTrace(ctx, started, "provider_bad_turn")
-			if streamRetries == 0 {
-				if transient >= transientTries || ctx.Err() != nil || !streamDropped(decodeErr) {
-					return redact(decodeErr)
+			failure, typed := streamFailure(decodeErr)
+			if typed && failure.kind == "context" {
+				s.emitProviderTrace(ctx, started, "provider_context_too_long")
+				var shrunk bool
+				if forcedShrinks < 2 {
+					providerMessages, shrunk = forceShrinkContext(providerMessages, keepToolsFrom)
 				}
-				if err := s.waitRetry(ctx, output, started, transient, "stream", nil); err != nil {
+				if !shrunk {
+					return ErrProviderContext
+				}
+				forcedShrinks++
+				round--
+				continue
+			}
+			if typed && failure.kind != "transient" {
+				return failure.public()
+			}
+			if typed || streamDropped(decodeErr) {
+				// The stream broke off. No tool from it runs, even one whose
+				// call looked complete; what was written stays on screen and
+				// the model goes on from there.
+				s.emitProviderTrace(ctx, started, "provider_stream_dropped")
+				if partial := streamed.String()[before:]; strings.TrimSpace(partial) != "" {
+					providerMessages = append(providerMessages, map[string]any{"role": "assistant", "content": partial}, map[string]any{"role": "user", "content": streamResumeNote})
+					resuming = true
+				}
+				if err := s.providerRetry(ctx, output, started, &transient, &pause, "stream", nil, ErrProviderUnavailable, ErrProviderUnavailable); err != nil {
 					return err
 				}
-				transient++
+				round--
+				continue
+			}
+			// A malformed turn (half a tool call, an unknown tool name) is
+			// asked once more before giving up.
+			s.emitProviderTrace(ctx, started, "provider_bad_turn")
+			if streamRetries == 0 {
+				return redact(decodeErr)
 			} else {
 				if err := requireProviderRetry(ctx); err != nil {
 					return err
@@ -1064,6 +1151,8 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			continue
 		}
 		transient = 0
+		resuming = false
+		refillProviderRound(ctx, providerRetriesPerRound)
 		if len(calls) == 0 {
 			if streamed.Len() == before {
 				// A JSON (non-streaming) gateway: forward the whole answer now.
@@ -1794,6 +1883,17 @@ func consumeSSEStream(reader io.Reader, output io.Writer, assistant *strings.Bui
 		var payload map[string]any
 		if json.Unmarshal([]byte(value), &payload) != nil {
 			continue
+		}
+		if payload["error"] != nil {
+			// What arrived is kept on screen; the caller decides whether to
+			// ask again from there.
+			if tail := filter.Flush(); tail != "" {
+				assistant.WriteString(tail)
+				if err := writeEvent(output, streamEvent{Type: "delta", Content: tail}); err != nil {
+					return err
+				}
+			}
+			return classifyStreamError(payload["error"])
 		}
 		content, reasoning := providerDelta(payload)
 		content = filter.Write(content)

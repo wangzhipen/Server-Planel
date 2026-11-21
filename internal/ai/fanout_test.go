@@ -34,7 +34,7 @@ func TestFanoutRunsEachHostApartAndSkipsHostsWithAIOff(t *testing.T) {
 		}
 		// The parent's retries are spent; each host still gets its own.
 		own := withProviderRetryBudget(ctx)
-		for try := 0; try < maxProviderRetries; try++ {
+		for try := 0; try < providerRetriesPerRound; try++ {
 			if err := requireProviderRetry(own); err != nil {
 				t.Errorf("sub-run retry %d: %v", try+1, err)
 			}
@@ -68,7 +68,7 @@ func TestFanoutRunsEachHostApartAndSkipsHostsWithAIOff(t *testing.T) {
 	ctx, parent := withUsageMeter(withModelChoice(WithRequestID(context.Background(), "req-parent"), "prov-chat", "model-chat"))
 	parent.setCap(100000)
 	ctx = withProviderRetryBudget(ctx)
-	for try := 0; try < maxProviderRetries; try++ {
+	for try := 0; try < providerRetriesPerRound; try++ {
 		_ = requireProviderRetry(ctx)
 	}
 	out, err := service.runFanout(ctx, LocalCall{UserID: "u1", Role: "admin", Arguments: map[string]any{"task": "看磁盘", "concurrency": float64(2), "hostIds": []any{"h1", "h2", "h3", "h4", "h-off", "h1", "h5"}}}, run)

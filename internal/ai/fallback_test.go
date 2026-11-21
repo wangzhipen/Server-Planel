@@ -50,7 +50,7 @@ func TestStreamFallsBackToBackupModelWhenMainFailsBeforeOutput(t *testing.T) {
 	if strings.Contains(out, "main-key") || strings.Contains(out, "backup-key") {
 		t.Fatal("keys leaked")
 	}
-	if len(models) != 1+maxProviderRetries || models[0] != "main" || models[len(models)-1] != "backup" {
+	if len(models) != providerRetriesPerRound+1 || models[0] != "main" || models[len(models)-1] != "backup" {
 		t.Fatalf("order = %v", models)
 	}
 }

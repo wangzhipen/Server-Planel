@@ -298,6 +298,12 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
         updatePending((item) => ({ ...item, status: "fallback", model: backup ? `${backup} (${tx("备用", "backup")})` : item.model }));
         return;
       }
+      if (type === "status" && event.status === "provider_paused") {
+        const pause = record(event.result);
+        const wait = Number(pause.waitSeconds || 0);
+        updatePending((item) => ({ ...item, status: "provider_paused", statusAt: Date.now(), pauseUntil: Date.now() + wait * 1000, pauseRunId: String(pause.runId || ""), pauseCount: Number(pause.pause || 1) }));
+        return;
+      }
       if (type === "status" && event.status === "context_compressed") {
         const saved = Number(record(event.result).savedTokens || 0);
         if (saved > 0) updatePending((item) => ({ ...item, savedContext: saved }));

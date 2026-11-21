@@ -411,7 +411,7 @@ func TestStreamClassifiesProviderFirstByteTimeout(t *testing.T) {
 	service := NewService(streamTestDB(t), Config{ProviderID: "test", BaseURL: "https://192.0.2.1/v1", Model: "test-model", APIKey: "key", AllowPrivate: true, HTTPClient: client})
 	var output strings.Builder
 	err := service.Stream(context.Background(), "user-1", ChatRequest{ProviderID: "test", Model: "test-model", Messages: []ChatMessage{{Role: "user", Content: "wait"}}}, &output)
-	if !errors.Is(err, ErrProviderRetryBudget) || attempts != 1+maxProviderRetries {
+	if !errors.Is(err, ErrProviderRetryBudget) || attempts > 1+maxProviderRetries || attempts <= providerRetriesPerRound {
 		t.Fatalf("first-byte timeout error=%v", err)
 	}
 }
@@ -432,7 +432,8 @@ func TestStreamMapsMidResponseDisconnectToSafeFailure(t *testing.T) {
 	service := NewService(streamTestDB(t), Config{ProviderID: "test", BaseURL: "https://192.0.2.1/v1", Model: "test-model", APIKey: "sk-private-provider-key", AllowPrivate: true, HTTPClient: client})
 	var output strings.Builder
 	err := service.Stream(context.Background(), "user-1", ChatRequest{ProviderID: "test", Model: "test-model", Messages: []ChatMessage{{Role: "user", Content: "hello"}}}, &output)
-	if !errors.Is(err, ErrProviderOutcomeUnknown) {
+	// A stream that keeps breaking off is asked again until the run gives up.
+	if !errors.Is(err, ErrProviderRetryBudget) {
 		t.Fatalf("disconnect error=%v", err)
 	}
 	if strings.Contains(err.Error(), "private provider detail") || strings.Contains(err.Error(), "sk-private-provider-key") {

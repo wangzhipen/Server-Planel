@@ -54,7 +54,8 @@ func TestBadGatewayMidTaskIsRetried(t *testing.T) {
 	}
 }
 
-// A 502 that never clears still ends the turn, after a bounded number of tries.
+// A 502 that never clears pauses the run, and still ends it after a bounded
+// number of tries and waits.
 func TestBadGatewayGivesUpAfterRetries(t *testing.T) {
 	fastRetries(t)
 	calls := 0
@@ -71,7 +72,7 @@ func TestBadGatewayGivesUpAfterRetries(t *testing.T) {
 	service := cutOffTestService(t, upstream.URL, func() {})
 	var output strings.Builder
 	err := service.Stream(context.Background(), "user-1", ChatRequest{ProviderID: "test", Model: "test-model", HostID: "host-1", UserRole: "member", Messages: []ChatMessage{{Role: "user", Content: "检查主机"}}}, &output)
-	if !errors.Is(err, ErrProviderRetryBudget) || calls != 2+maxProviderRetries {
+	if !errors.Is(err, ErrProviderRetryBudget) || calls > 2+maxProviderRetries || calls <= 2+providerRetriesPerRound || !strings.Contains(output.String(), `"status":"provider_paused"`) {
 		t.Fatalf("err=%v calls=%d", err, calls)
 	}
 }

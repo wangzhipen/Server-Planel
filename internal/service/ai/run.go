@@ -22,6 +22,7 @@ type RunEngine interface {
 	StartRun(ctx context.Context, userID, runID, conversationID string, failure func(error) []byte, work func(context.Context, io.Writer) error) (*core.Run, error)
 	StartRecordedRun(ctx context.Context, meta core.RunMeta, resume bool, failure func(error) []byte, work func(context.Context, io.Writer) error) (*core.Run, error)
 	PauseRun(userID, runID string) error
+	WakeProviderPause(userID, runID string) (bool, error)
 	StoredRun(ctx context.Context, userID, runID string) (core.RunRecord, []core.RunStep, error)
 	RunHistory(ctx context.Context, userID string, limit int) ([]core.RunRecord, error)
 	ResumeRequest(ctx context.Context, userID, runID string) (core.RunRecord, core.ChatRequest, error)
