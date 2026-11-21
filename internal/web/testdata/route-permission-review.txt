@@ -66,6 +66,7 @@ POST /api/v8/ai/changes/{changeId}/undo
 POST /api/v8/ai/conversations/{conversationId}/ratings
 POST /api/v8/ai/runs/{runId}/pause
 POST /api/v8/ai/runs/{runId}/resume
+POST /api/v8/ai/runs/{runId}/retry-now
 POST /api/v8/ai/memory
 POST /api/v8/ai/ops/plans
 POST /api/v8/ai/ops/plans/{planId}/cancel
