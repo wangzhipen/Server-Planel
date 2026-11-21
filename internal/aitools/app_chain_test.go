@@ -2,8 +2,12 @@ package aitools
 
 import (
 	"context"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/ai"
 	"github.com/dapenginfo/server-panel-v4/internal/hostexec"
@@ -185,5 +189,75 @@ func TestWorkspaceCreate(t *testing.T) {
 	}
 	if _, err := deps.wsCreate(context.Background(), ai.LocalCall{UserID: "u1", Role: "admin", Arguments: map[string]any{"hostId": ws.HostID, "root": "/etc/app"}}); err == nil {
 		t.Fatal("a folder under /etc was made a workspace")
+	}
+}
+
+// TestStaticReleases runs the static release script itself: two releases,
+// a rollback, and a failed check that puts the previous release back. It
+// needs real symbolic links, so it runs on Linux (CI), not on Windows.
+func TestStaticReleases(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs symbolic links")
+	}
+	deps, ws, dir := editDeps(t)
+	if err := os.MkdirAll(filepath.Join(dir, "dist"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	target := t.TempDir()
+	local := deps.workspaceRun
+	deps.workspaceRun = func(ctx context.Context, hostID, script string) (hostexec.Result, error) {
+		// The test runs unprivileged in a temporary folder instead of /var/www.
+		script = strings.ReplaceAll(script, sudoLine, "S=\n")
+		script = strings.ReplaceAll(script, shQuote("/var/www/e2e-shop"), shQuote(target))
+		script = strings.ReplaceAll(script, "$S chown -R root:root \"$N\" && ", "")
+		return local(ctx, hostID, script)
+	}
+	ctx := ai.WithRequestID(context.Background(), "run1")
+	release := func(content string, extra map[string]any) map[string]any {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, "dist", "index.html"), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		arguments := map[string]any{"mode": "static", "name": "e2e-shop", "skipBuild": true}
+		for key, value := range extra {
+			arguments[key] = value
+		}
+		out, err := deps.wsDeploy(ctx, wsCall(ws, arguments))
+		if err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(1100 * time.Millisecond) // release folders are named by the second
+		return jsonMap(out)
+	}
+	current := func() string {
+		data, err := os.ReadFile(filepath.Join(target, "current", "index.html"))
+		if err != nil {
+			return "<none>"
+		}
+		return string(data)
+	}
+	first := release("v1", nil)
+	if first["verified"] != true || current() != "v1" || field(first, "replaced") != "" {
+		t.Fatalf("first: %v %q", first, current())
+	}
+	second := release("v2", nil)
+	if current() != "v2" || field(second, "replaced") != field(first, "release") {
+		t.Fatalf("second: %v %q", second, current())
+	}
+	back, err := deps.wsDeploy(ctx, wsCall(ws, map[string]any{"mode": "static", "name": "e2e-shop", "rollback": true}))
+	if err != nil || current() != "v1" {
+		t.Fatalf("rollback: %v %v %q", back, err, current())
+	}
+	// A check that fails (nothing answers on port 1) puts v1 back.
+	failed := release("v3", map[string]any{"port": float64(1)})
+	if failed["verified"] != false || failed["rolledBack"] != true || current() != "v1" {
+		t.Fatalf("failed check: %v %q", failed, current())
+	}
+	for i := 0; i < 5; i++ {
+		release("more", nil)
+	}
+	entries, _ := os.ReadDir(filepath.Join(target, "releases"))
+	if len(entries) > 6 {
+		t.Fatalf("old releases kept: %d", len(entries))
 	}
 }

@@ -8,7 +8,7 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirro
 import { bracketMatching, foldGutter, foldKeymap, HighlightStyle, indentOnInput, syntaxHighlighting } from "@codemirror/language";
 import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
 import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
-import { MergeView } from "@codemirror/merge";
+import { MergeView, unifiedMergeView } from "@codemirror/merge";
 import { tags } from "@lezer/highlight";
 import { languageOf, type LanguageKey } from "@/lib/ai-workspace";
 
@@ -158,8 +158,6 @@ export function DiffView({ path, before, after, unified }: { path: string; befor
       if (cancelled || !host.current) return;
       const extensions = [...baseExtensions(true), lang];
       if (unified) {
-        const { unifiedMergeView } = await import("@codemirror/merge");
-        if (cancelled || !host.current) return;
         const editor = new EditorView({ parent: host.current, state: EditorState.create({ doc: after, extensions: [...extensions, unifiedMergeView({ original: before, mergeControls: false, highlightChanges: true })] }) });
         destroy = () => editor.destroy();
         return;
