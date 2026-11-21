@@ -1,5 +1,14 @@
 [
   {
+    "release": 415,
+    "date": "2026-11-21",
+    "items": [
+      {"area":"panel","zh":"正在触发的告警跟着主机改名显示新名字","en":"Firing alerts show a renamed host by its new name"},
+      {"area":"panel","zh":"被省略号截断的文字，鼠标悬停就能看到全文","en":"Text cut off with an ellipsis shows in full on hover"},
+      {"area":"client","zh":"桌面客户端 2.4：标签太多时，标签栏边缘渐隐提示还有被挤出去的标签；端口转发的目标地址占位文字改成示例","en":"Desktop client 2.4: the tab strip fades at the edge when tabs are scrolled out of view; the port forward target address hint reads as an example"}
+    ]
+  },
+  {
     "release": 414,
     "date": "2026-11-21",
     "items": [
