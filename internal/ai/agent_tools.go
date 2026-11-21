@@ -30,6 +30,10 @@ type LocalTool struct {
 	ReadOnly     bool
 	Risk         string
 	NeedsConfirm func(arguments map[string]any) bool
+	// ConfirmWhen decides with the caller and its state (a workspace the
+	// user already let the assistant change); it overrides NeedsConfirm here.
+	// Elsewhere (plans, MCP, headless runs) such a tool always asks.
+	ConfirmWhen func(ctx context.Context, call LocalCall) bool
 	// RiskFor grades one call (L2 change, L3 destructive) when the risk
 	// depends on the arguments, as it does for a shell command.
 	RiskFor func(arguments map[string]any) string
@@ -271,6 +275,9 @@ func (s *Service) invokeLocal(ctx context.Context, input ChatRequest, tool Local
 		needsConfirm = tool.NeedsConfirm(arguments)
 	}
 	call := LocalCall{UserID: input.UserID, Role: input.UserRole, HostID: hostID, Arguments: arguments}
+	if tool.ConfirmWhen != nil {
+		needsConfirm = tool.ConfirmWhen(ctx, call)
+	}
 	if !needsConfirm {
 		value, err := tool.Run(ctx, call)
 		return value, err, MCPConfirmation{}

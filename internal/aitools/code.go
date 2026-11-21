@@ -263,6 +263,10 @@ func (d *Deps) codeRead(ctx context.Context, call ai.LocalCall) (any, error) {
 		return nil, err
 	}
 	total, _ := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(totalLine, "TOTAL ")))
+	if !secretLooking(resolved) {
+		// A masked read must not let code_write put the masks back as values.
+		markRead(ctx, w, target)
+	}
 	if secretLooking(resolved) {
 		content = maskSecrets(content)
 	}

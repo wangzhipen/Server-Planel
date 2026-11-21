@@ -266,6 +266,17 @@ routes:
     path: /api/v8/ai/workspaces/{workspaceId}/file
     response: V8AIWorkspaceFile
     permission: authenticated
+  - name: ai.workspace.changes
+    method: GET
+    path: /api/v8/ai/workspaces/{workspaceId}/changes
+    response: V8AIWorkspaceChanges
+    permission: authenticated
+  - name: ai.workspace.revert
+    method: POST
+    path: /api/v8/ai/workspaces/{workspaceId}/revert
+    request: V8AIWorkspaceRevertRequest
+    response: V8AIWorkspaceRevert
+    permission: authenticated
   - name: ai.undo
     method: POST
     path: /api/v8/ai/undo
@@ -908,6 +919,20 @@ schema:
     fields:
       success: boolean
       file: object
+  V8AIWorkspaceChanges:
+    fields:
+      success: boolean
+      changes: object[]
+  V8AIWorkspaceRevertRequest:
+    fields:
+      changeIds: string[]?
+      paths: string[]?
+      runId: string?
+      force: boolean?
+  V8AIWorkspaceRevert:
+    fields:
+      success: boolean
+      result: object
   V8AIRetryNow:
     fields:
       success: boolean

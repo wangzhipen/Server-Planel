@@ -83,6 +83,9 @@ func (d *Deps) withChangeContracts(tools []ai.LocalTool) []ai.LocalTool {
 	for name, contract := range d.moduleChangeContracts() {
 		contracts[name] = contract
 	}
+	for name, contract := range workspaceChangeContracts() {
+		contracts[name] = contract
+	}
 	for index := range tools {
 		contract, ok := contracts[tools[index].Name]
 		if !ok || tools[index].ReadOnly {

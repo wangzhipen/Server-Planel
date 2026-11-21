@@ -26,6 +26,27 @@ func (s workspaceFilesStub) WorkspaceRead(_ context.Context, userID, role, id, f
 	return map[string]any{"path": file, "start": start, "lines": lines}, s.err
 }
 
+func (s workspaceFilesStub) WorkspaceRevert(_ context.Context, userID, role, id string, changeIDs, paths []string, runID string, force bool) (any, error) {
+	return map[string]any{"changeIds": changeIDs, "paths": paths, "runId": runID, "force": force}, s.err
+}
+
+// The revert request reaches the workspace tools as sent.
+func TestAIWorkspaceRevertPassesTheRequest(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	engine := gin.New()
+	group := engine.Group("/api/v8")
+	group.Use(func(c *gin.Context) {
+		c.Set("server.panel.principal", server.Principal{ID: "user-1", Role: "member"})
+		c.Next()
+	})
+	RegisterAIWorkspaceRoutes(group, &AIWorkspaceHandler{Files: workspaceFilesStub{}})
+	record := httptest.NewRecorder()
+	engine.ServeHTTP(record, httptest.NewRequest(http.MethodPost, "/api/v8/ai/workspaces/ws_1/revert", strings.NewReader(`{"changeIds":["wsc_1"],"force":true}`)))
+	if record.Code != http.StatusOK || !strings.Contains(record.Body.String(), `"changeIds":["wsc_1"]`) || !strings.Contains(record.Body.String(), `"force":true`) {
+		t.Fatalf("%d %s", record.Code, record.Body.String())
+	}
+}
+
 // Refusals reach the person; host failures stay generic.
 func TestAIWorkspaceHandlerErrors(t *testing.T) {
 	gin.SetMode(gin.TestMode)

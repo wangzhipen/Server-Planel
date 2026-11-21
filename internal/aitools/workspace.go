@@ -221,6 +221,8 @@ func (d *Deps) workspaceTools(operator bool) []ai.LocalTool {
 		{Name: "ws_summary", ReadOnly: true, Description: "一次读懂工作区：前两层目录树、主要语言占比、入口与构建 / 测试 / 运行命令、README 开头、最近 10 条提交。读一个陌生的大项目时第一步调用。", Parameters: wsParams(map[string]any{}), Run: d.wsSummary},
 	}
 	tools = append(tools, d.codeTools()...)
+	tools = append(tools, d.editTools()...)
+	tools = append(tools, d.runTools()...)
 	tools = append(tools, d.gitTools()...)
 	return tools
 }
@@ -485,4 +487,58 @@ func forPerson(result any, err error) (any, error) {
 		return result, err
 	}
 	return nil, UserFacingError{err}
+}
+
+// changeWorkspace is workspace for a call that changes something: the host
+// must allow AI changes and the caller must manage it (changing code and
+// running commands there is as strong as host_exec).
+func (d *Deps) changeWorkspace(ctx context.Context, call ai.LocalCall) (workspaceCall, error) {
+	w, err := d.workspace(ctx, call)
+	if err != nil {
+		return w, err
+	}
+	if d.hostAccess(ctx, w.ws.HostID) == ai.HostAIReadOnly {
+		return w, ai.ErrHostAIReadOnly
+	}
+	if d.workspaceHost == nil {
+		if err := d.requireLevel(call, w.ws.HostID, hosts.LevelManage); err != nil {
+			return w, err
+		}
+	}
+	return w, nil
+}
+
+// askUnlessWritable: changes in a workspace the user already let the
+// assistant change need no card (decision D1); the first one asks.
+func (d *Deps) askUnlessWritable(ctx context.Context, call ai.LocalCall) bool {
+	w, err := d.workspace(ctx, call)
+	if err != nil {
+		return false // the tool itself reports the error
+	}
+	return !w.ws.Writable
+}
+
+// WorkspaceRevert puts files back as they were before the assistant changed
+// them, for the person in the changes panel (the same as ws_revert; the
+// person asked, so there is no card).
+func (d *Deps) WorkspaceRevert(ctx context.Context, userID, role, workspaceID string, changeIDs, paths []string, runID string, force bool) (any, error) {
+	if len(changeIDs) == 0 && len(paths) == 0 && strings.TrimSpace(runID) == "" {
+		return nil, UserFacingError{errors.New("需要 changeIds、paths 或 runId")}
+	}
+	arguments := map[string]any{"workspaceId": workspaceID, "runId": runID, "force": force}
+	if len(changeIDs) > 0 {
+		arguments["changeIds"] = stringsToAny(changeIDs)
+	}
+	if len(paths) > 0 {
+		arguments["paths"] = stringsToAny(paths)
+	}
+	return forPerson(d.wsRevert(ctx, ai.LocalCall{UserID: userID, Role: role, Arguments: arguments}))
+}
+
+func stringsToAny(values []string) []any {
+	out := make([]any, 0, len(values))
+	for _, value := range values {
+		out = append(out, value)
+	}
+	return out
 }

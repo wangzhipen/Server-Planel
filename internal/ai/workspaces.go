@@ -21,19 +21,22 @@ const maxWorkspacesPerUser = 100
 var ErrWorkspaceNotFound = errorText("workspace not found; open one with ws_open")
 
 var workspaceTables = []string{
-	`CREATE TABLE IF NOT EXISTS ai_workspaces (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, host_id TEXT NOT NULL, root TEXT NOT NULL, owner TEXT NOT NULL, git INTEGER NOT NULL, detected TEXT NOT NULL, trusted TEXT NOT NULL, created_at TEXT NOT NULL, used_at TEXT NOT NULL, UNIQUE (user_id, host_id, root))`,
+	`CREATE TABLE IF NOT EXISTS ai_workspaces (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, host_id TEXT NOT NULL, root TEXT NOT NULL, owner TEXT NOT NULL, git INTEGER NOT NULL, writable INTEGER NOT NULL DEFAULT 0, detected TEXT NOT NULL, trusted TEXT NOT NULL, created_at TEXT NOT NULL, used_at TEXT NOT NULL, UNIQUE (user_id, host_id, root))`,
 	`CREATE INDEX IF NOT EXISTS ai_workspaces_used ON ai_workspaces (user_id, used_at)`,
 }
 
 func init() { extensionTables = append(extensionTables, workspaceTables...) }
 
 type Workspace struct {
-	ID       string         `json:"id"`
-	UserID   string         `json:"-"`
-	HostID   string         `json:"hostId"`
-	Root     string         `json:"root"`
-	Owner    string         `json:"owner"`
-	Git      bool           `json:"git"`
+	ID     string `json:"id"`
+	UserID string `json:"-"`
+	HostID string `json:"hostId"`
+	Root   string `json:"root"`
+	Owner  string `json:"owner"`
+	Git    bool   `json:"git"`
+	// Writable: the user let the assistant change files here without asking
+	// each time (AG4); every change is snapshotted first.
+	Writable bool           `json:"writable"`
 	Detected map[string]any `json:"detected"`
 	// Trusted are commands the user let the assistant run here without
 	// asking again (AG4).
@@ -42,18 +45,18 @@ type Workspace struct {
 	UsedAt    string   `json:"usedAt"`
 }
 
-const workspaceColumns = `id, user_id, host_id, root, owner, git, detected, trusted, created_at, used_at`
+const workspaceColumns = `id, user_id, host_id, root, owner, git, writable, detected, trusted, created_at, used_at`
 
 type rowScanner interface{ Scan(...any) error }
 
 func scanWorkspace(row rowScanner) (Workspace, error) {
 	var item Workspace
-	var git int
+	var git, writable int
 	var detected, trusted string
-	if err := row.Scan(&item.ID, &item.UserID, &item.HostID, &item.Root, &item.Owner, &git, &detected, &trusted, &item.CreatedAt, &item.UsedAt); err != nil {
+	if err := row.Scan(&item.ID, &item.UserID, &item.HostID, &item.Root, &item.Owner, &git, &writable, &detected, &trusted, &item.CreatedAt, &item.UsedAt); err != nil {
 		return Workspace{}, err
 	}
-	item.Git = git != 0
+	item.Git, item.Writable = git != 0, writable != 0
 	_ = json.Unmarshal([]byte(detected), &item.Detected)
 	_ = json.Unmarshal([]byte(trusted), &item.Trusted)
 	if item.Detected == nil {
@@ -96,7 +99,7 @@ func (s *Service) SaveWorkspace(ctx context.Context, input Workspace) (Workspace
 		buffer := make([]byte, 8)
 		_, _ = rand.Read(buffer)
 		id = "ws_" + hex.EncodeToString(buffer)
-		if _, err := s.db.ExecContext(ctx, `INSERT INTO ai_workspaces (`+workspaceColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, input.UserID, input.HostID, input.Root, input.Owner, git, string(detected), "[]", now, now); err != nil {
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO ai_workspaces (`+workspaceColumns+`) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`, id, input.UserID, input.HostID, input.Root, input.Owner, git, string(detected), "[]", now, now); err != nil {
 			return Workspace{}, err
 		}
 	case err != nil:
@@ -164,3 +167,42 @@ func (s *Service) ForgetWorkspace(ctx context.Context, userID, id string) error 
 	}
 	return nil
 }
+
+// SetWorkspaceWritable records that the user let the assistant change files
+// in the workspace.
+func (s *Service) SetWorkspaceWritable(ctx context.Context, userID, id string, writable bool) error {
+	if !s.extensions() {
+		return ErrUnavailable
+	}
+	value := 0
+	if writable {
+		value = 1
+	}
+	_, err := s.db.ExecContext(ctx, `UPDATE ai_workspaces SET writable=? WHERE id=? AND user_id=?`, value, id, userID)
+	return err
+}
+
+// TrustWorkspaceCommand lets a command the user approved once run again in
+// the workspace without asking (decision D2).
+func (s *Service) TrustWorkspaceCommand(ctx context.Context, userID, id, command string) error {
+	ws, err := s.Workspace(ctx, userID, id)
+	if err != nil {
+		return err
+	}
+	command = strings.TrimSpace(command)
+	for _, existing := range ws.Trusted {
+		if existing == command {
+			return nil
+		}
+	}
+	trusted := append(ws.Trusted, command)
+	if len(trusted) > 50 {
+		trusted = trusted[len(trusted)-50:]
+	}
+	encoded, _ := json.Marshal(trusted)
+	_, err = s.db.ExecContext(ctx, `UPDATE ai_workspaces SET trusted=? WHERE id=? AND user_id=?`, string(encoded), id, userID)
+	return err
+}
+
+// RequestIDFrom is the run (request) a tool call belongs to, or "".
+func RequestIDFrom(ctx context.Context) string { return requestID(ctx) }

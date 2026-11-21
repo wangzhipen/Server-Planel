@@ -88,7 +88,8 @@ type Deps struct {
 	definitions bool
 	// workspaceRun and workspaceHost stand in for the host in workspace tests.
 	workspaceRun  func(ctx context.Context, hostID, script string) (hostexec.Result, error)
-	workspaceHost func(hostID string) error
+	workspaceHost  func(hostID string) error
+	workspaceWrite func(file string, data []byte) error
 }
 
 // Definitions is every tool the assistant can be offered to a user of role,
