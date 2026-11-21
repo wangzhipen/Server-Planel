@@ -150,6 +150,9 @@ func (d *Deps) workspace(ctx context.Context, call ai.LocalCall) (workspaceCall,
 			return workspaceCall{}, err
 		}
 		for _, item := range items {
+			if item.Backend == ai.WorkspaceOnClient {
+				continue
+			}
 			if call.HostID == "" || item.HostID == call.HostID {
 				ws = item
 				break
@@ -159,7 +162,32 @@ func (d *Deps) workspace(ctx context.Context, call ai.LocalCall) (workspaceCall,
 			return workspaceCall{}, ai.ErrWorkspaceNotFound
 		}
 	}
-	if err := d.linuxHostForAI(ctx, call, ws.HostID); err != nil {
+	// Tools without a client form yet stop here for a workspace on the
+	// user's computer (DA1 moves them over one by one).
+	if ws.Backend == ai.WorkspaceOnClient {
+		return workspaceCall{}, errClientWorkspaceTool
+	}
+	if err := backendOf(ws).authorize(ctx, d, call, ws); err != nil {
+		return workspaceCall{}, err
+	}
+	d.AI.NoteRunWorkspace(ctx, call.UserID, ws.ID)
+	return workspaceCall{ws: ws, call: call}, nil
+}
+
+// anyWorkspace is workspace for a tool that works in both kinds (DA1).
+func (d *Deps) anyWorkspace(ctx context.Context, call ai.LocalCall) (workspaceCall, error) {
+	if d.AI == nil {
+		return workspaceCall{}, errors.New("workspaces are unavailable")
+	}
+	id := arg(call.Arguments, "workspaceId")
+	if id == "" {
+		return d.workspace(ctx, call)
+	}
+	ws, err := d.AI.Workspace(ctx, call.UserID, id)
+	if err != nil {
+		return workspaceCall{}, err
+	}
+	if err := backendOf(ws).authorize(ctx, d, call, ws); err != nil {
 		return workspaceCall{}, err
 	}
 	d.AI.NoteRunWorkspace(ctx, call.UserID, ws.ID)
@@ -169,15 +197,9 @@ func (d *Deps) workspace(ctx context.Context, call ai.LocalCall) (workspaceCall,
 // run runs a workspace script (resolveScript is prepended) and returns its
 // output; an "ERR …" first line becomes the error.
 func (d *Deps) runInWorkspace(ctx context.Context, w workspaceCall, body string, timeout time.Duration) (string, hostexec.Result, error) {
-	var result hostexec.Result
-	var err error
-	switch {
-	case d.workspaceRun != nil:
-		result, err = d.workspaceRun(ctx, w.ws.HostID, resolveScript(w.ws.Root)+body)
-	case d.Exec == nil:
-		return "", hostexec.Result{}, errors.New("host execution is unavailable")
-	default:
-		result, err = d.Exec.Run(ctx, d.user(w.call), w.ws.HostID, resolveScript(w.ws.Root)+body, timeout)
+	result, err := backendOf(w.ws).script(ctx, d, w, body, timeout)
+	if errors.Is(err, errClientWorkspaceTool) {
+		return "", result, err
 	}
 	if err != nil {
 		return "", result, hostTransportError{err}

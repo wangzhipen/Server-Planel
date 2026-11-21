@@ -125,6 +125,9 @@ type Service struct {
 	activeReqs      map[string]time.Time
 	clientOnce      sync.Once
 	clientCallStore *clientCalls
+	// clients is the channel to signed-in Windows clients (DA0).
+	clientsOnce sync.Once
+	clients     *ClientHub
 }
 
 func (s *Service) SetMCPBridge(bridge MCPBridge) {

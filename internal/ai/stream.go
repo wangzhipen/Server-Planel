@@ -151,6 +151,12 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	if requestID(ctx) == "" && strings.TrimSpace(input.RequestID) != "" {
 		ctx = WithRequestID(ctx, input.RequestID)
 	}
+	// A tool that waits (for the user's client to come back, DA0) tells the
+	// page why through the same stream.
+	statusOutput, statusRequest := output, input.RequestID
+	ctx = WithRunStatus(ctx, func(status string, result map[string]any) {
+		_ = writeEvent(statusOutput, streamEvent{Type: "status", Status: status, RequestID: statusRequest, Result: result})
+	})
 	s.annotateTrace(input.RequestID, input)
 	if !s.beginRequest(input.RequestID) {
 		return ErrDuplicateRequest

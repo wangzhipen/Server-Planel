@@ -511,6 +511,8 @@ func (a *App) gatewayFor(panel *Panel) (*Gateway, error) {
 		return (<-collector)()
 	}
 	a.gateways[panel.ID] = gateway
+	gateway.execStop = make(chan struct{})
+	gateway.startClientExec(gateway.execStop)
 	if panel.Port != gateway.port {
 		panel.Port = gateway.port
 		a.config.save()

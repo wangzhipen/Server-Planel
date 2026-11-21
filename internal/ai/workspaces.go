@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -25,7 +26,29 @@ var workspaceTables = []string{
 	`CREATE INDEX IF NOT EXISTS ai_workspaces_used ON ai_workspaces (user_id, used_at)`,
 }
 
-func init() { extensionTables = append(extensionTables, workspaceTables...) }
+func init() {
+	extensionTables = append(extensionTables, workspaceTables...)
+	// DA0: where the workspace lives. "host" is a Linux host reached through
+	// its Agent; "client" is a folder on the user's own computer, reached
+	// through the Windows client (device_id).
+	extensionColumns = append(extensionColumns,
+		extensionColumn{"ai_workspaces", "backend TEXT NOT NULL DEFAULT 'host'"},
+		extensionColumn{"ai_workspaces", "device_id TEXT NOT NULL DEFAULT ''"},
+	)
+}
+
+// Workspace backends.
+const (
+	WorkspaceOnHost   = "host"
+	WorkspaceOnClient = "client"
+)
+
+// ClientWorkspaceHost is the host_id a client workspace is stored under, so
+// the same folder path on two computers stays two workspaces.
+func ClientWorkspaceHost(deviceID string) string { return "client:" + deviceID }
+
+// clientRootPattern is an absolute Windows folder (C:\code\shop).
+var clientRootPattern = regexp.MustCompile(`^[A-Za-z]:[\\/]`)
 
 type Workspace struct {
 	ID     string `json:"id"`
@@ -43,9 +66,13 @@ type Workspace struct {
 	Trusted   []string `json:"trusted"`
 	CreatedAt string   `json:"createdAt"`
 	UsedAt    string   `json:"usedAt"`
+	// Backend is WorkspaceOnHost or WorkspaceOnClient; DeviceID names the
+	// computer of a client workspace.
+	Backend  string `json:"backend"`
+	DeviceID string `json:"deviceId,omitempty"`
 }
 
-const workspaceColumns = `id, user_id, host_id, root, owner, git, writable, detected, trusted, created_at, used_at`
+const workspaceColumns = `id, user_id, host_id, root, owner, git, writable, detected, trusted, created_at, used_at, backend, device_id`
 
 type rowScanner interface{ Scan(...any) error }
 
@@ -53,7 +80,7 @@ func scanWorkspace(row rowScanner) (Workspace, error) {
 	var item Workspace
 	var git, writable int
 	var detected, trusted string
-	if err := row.Scan(&item.ID, &item.UserID, &item.HostID, &item.Root, &item.Owner, &git, &writable, &detected, &trusted, &item.CreatedAt, &item.UsedAt); err != nil {
+	if err := row.Scan(&item.ID, &item.UserID, &item.HostID, &item.Root, &item.Owner, &git, &writable, &detected, &trusted, &item.CreatedAt, &item.UsedAt, &item.Backend, &item.DeviceID); err != nil {
 		return Workspace{}, err
 	}
 	item.Git, item.Writable = git != 0, writable != 0
@@ -65,6 +92,9 @@ func scanWorkspace(row rowScanner) (Workspace, error) {
 	if item.Trusted == nil {
 		item.Trusted = []string{}
 	}
+	if item.Backend == "" {
+		item.Backend = WorkspaceOnHost
+	}
 	return item, nil
 }
 
@@ -75,7 +105,22 @@ func (s *Service) SaveWorkspace(ctx context.Context, input Workspace) (Workspace
 		return Workspace{}, ErrUnavailable
 	}
 	input.UserID, input.HostID, input.Root = strings.TrimSpace(input.UserID), strings.TrimSpace(input.HostID), strings.TrimSpace(input.Root)
-	if input.UserID == "" || input.HostID == "" || !strings.HasPrefix(input.Root, "/") || len(input.Root) > 1024 {
+	switch input.Backend {
+	case "", WorkspaceOnHost:
+		input.Backend, input.DeviceID = WorkspaceOnHost, ""
+		if !strings.HasPrefix(input.Root, "/") {
+			return Workspace{}, ErrInvalid
+		}
+	case WorkspaceOnClient:
+		input.DeviceID = strings.TrimSpace(input.DeviceID)
+		if !clientDeviceID.MatchString(input.DeviceID) || !clientRootPattern.MatchString(input.Root) {
+			return Workspace{}, ErrInvalid
+		}
+		input.HostID = ClientWorkspaceHost(input.DeviceID)
+	default:
+		return Workspace{}, ErrInvalid
+	}
+	if input.UserID == "" || input.HostID == "" || len(input.Root) > 1024 {
 		return Workspace{}, ErrInvalid
 	}
 	detected, _ := json.Marshal(input.Detected)
@@ -99,7 +144,7 @@ func (s *Service) SaveWorkspace(ctx context.Context, input Workspace) (Workspace
 		buffer := make([]byte, 8)
 		_, _ = rand.Read(buffer)
 		id = "ws_" + hex.EncodeToString(buffer)
-		if _, err := s.db.ExecContext(ctx, `INSERT INTO ai_workspaces (`+workspaceColumns+`) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`, id, input.UserID, input.HostID, input.Root, input.Owner, git, string(detected), "[]", now, now); err != nil {
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO ai_workspaces (`+workspaceColumns+`) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)`, id, input.UserID, input.HostID, input.Root, input.Owner, git, string(detected), "[]", now, now, input.Backend, input.DeviceID); err != nil {
 			return Workspace{}, err
 		}
 	case err != nil:

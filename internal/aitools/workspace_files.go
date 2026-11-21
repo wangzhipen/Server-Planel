@@ -135,13 +135,7 @@ func isBinary(data []byte) bool {
 
 // putFile stands in for the host file channel in tests.
 func (d *Deps) putFile(ctx context.Context, w workspaceCall, file string, data []byte) error {
-	if d.workspaceWrite != nil {
-		return d.workspaceWrite(file, data)
-	}
-	if d.Exec == nil {
-		return errors.New("host execution is unavailable")
-	}
-	return d.Exec.WriteFile(ctx, d.user(w.call), w.ws.HostID, file, data)
+	return backendOf(w.ws).put(ctx, d, w, file, data)
 }
 
 func randomHex(size int) string {

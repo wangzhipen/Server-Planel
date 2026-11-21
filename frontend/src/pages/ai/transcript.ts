@@ -266,6 +266,8 @@ export function statusLabel(status: string, tx: Tx) {
     generating: ["正在回答", "Writing"],
     provider_retry: ["模型服务暂时出错，正在自动重试", "The model service hiccupped; retrying"],
     provider_paused: ["模型服务暂时不可用，等待后自动重试", "Model service unavailable; waiting to retry"],
+    client_waiting: ["等待这台电脑上的客户端重新连接（请打开 Server Panel 客户端并保持登录）", "Waiting for the client on your computer to reconnect (open the Server Panel client and stay signed in)"],
+    client_back: ["客户端已重新连接，继续执行", "The client is back; carrying on"],
     context_compacting: ["正在整理上下文", "Compacting the context"],
     rounds_extended: ["任务较长，继续执行", "Long task, carrying on"],
     task_continue: ["继续执行剩余步骤", "Carrying on with the remaining steps"],

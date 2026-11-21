@@ -246,6 +246,16 @@ routes:
     path: /api/v8/ai/runs/{runId}/retry-now
     response: V8AIRetryNow
     permission: authenticated
+  - name: ai.client.exec
+    method: GET
+    path: /api/v8/ai/client-exec
+    response: binary
+    permission: authenticated
+  - name: ai.client.devices
+    method: GET
+    path: /api/v8/ai/client-devices
+    response: V8AIClientDevices
+    permission: authenticated
   - name: ai.workspaces
     method: GET
     path: /api/v8/ai/workspaces
@@ -942,6 +952,10 @@ schema:
     fields:
       success: boolean
       workspaces: object[]
+  V8AIClientDevices:
+    fields:
+      success: boolean
+      devices: object[]
   V8AIWorkspaceTree:
     fields:
       success: boolean

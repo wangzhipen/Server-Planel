@@ -32,6 +32,12 @@ var extensionTables = []string{
 	`CREATE TABLE IF NOT EXISTS ai_project_files (project_id TEXT NOT NULL, path TEXT NOT NULL, content TEXT NOT NULL, PRIMARY KEY (project_id, path))`,
 }
 
+// extensionColumn is a column added to an extension table after it shipped.
+type extensionColumn struct{ table, definition string }
+
+// extensionColumns are added (once) after the tables are created.
+var extensionColumns []extensionColumn
+
 // EnsureExtensionSchema creates the extension tables. The panel calls it
 // once at startup; the SQLite test constructor calls it from ensureSchema.
 func EnsureExtensionSchema(ctx context.Context, db *sql.DB) error {
@@ -41,6 +47,14 @@ func EnsureExtensionSchema(ctx context.Context, db *sql.DB) error {
 	for _, statement := range extensionTables {
 		if _, err := db.ExecContext(ctx, statement); err != nil {
 			return err
+		}
+	}
+	for _, column := range extensionColumns {
+		if _, err := db.ExecContext(ctx, "ALTER TABLE "+column.table+" ADD COLUMN "+column.definition); err != nil {
+			lower := strings.ToLower(err.Error())
+			if !strings.Contains(lower, "duplicate column") && !strings.Contains(lower, "already exists") {
+				return err
+			}
 		}
 	}
 	// The panel on PostgreSQL gets the usage purpose column here.

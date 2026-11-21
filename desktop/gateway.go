@@ -89,6 +89,9 @@ type Gateway struct {
 	diagnostics func() (string, map[string]string)
 	// offline keeps the last answers of the main pages for when the panel is down (C7).
 	offline *offlineCache
+	// execStop ends the assistant channel (clientexec.go) when the gateway closes.
+	execStop     chan struct{}
+	execStopOnce sync.Once
 }
 
 // startGateway listens on the preferred port, or on the first free one this
@@ -171,6 +174,9 @@ func listenLoopback(preferred int, seed string) (net.Listener, error) {
 }
 
 func (g *Gateway) close() {
+	if g.execStop != nil {
+		g.execStopOnce.Do(func() { close(g.execStop) })
+	}
 	g.closeRelays()
 	if g.offline != nil {
 		g.offline.flush()
