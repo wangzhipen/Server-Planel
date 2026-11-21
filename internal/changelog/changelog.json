@@ -1,5 +1,14 @@
 [
   {
+    "release": 416,
+    "date": "2026-11-21",
+    "items": [
+      {"area":"panel","zh":"AI 助手的长任务不再因为一次「模型流中断」就结束：每一轮都有自己的自动重试，回答中途断开会从断开处接着写，半截的工具调用不会执行","en":"Long AI tasks no longer end on one broken model stream: every round has its own retries, an answer that breaks off carries on from where it stopped, and a half-received tool call never runs"},
+      {"area":"panel","zh":"模型服务一直不可用时，任务会暂停并按 1、2、5 分钟……自动重试（最多等 2 小时），可以点「立即重试」；配了备用模型时，第二次暂停起由备用模型接着做","en":"When the model service stays down, the task pauses and retries after 1, 2, 5 minutes and so on (up to 2 hours), with a Retry now button; with a backup model set, the backup carries on from the second pause"},
+      {"area":"panel","zh":"请求超出模型上下文长度时自动精简后重发；单次 AI 任务最长可运行 8 小时、400 轮","en":"A request too long for the model is trimmed and sent again; one AI task may now run for 8 hours and 400 rounds"}
+    ]
+  },
+  {
     "release": 415,
     "date": "2026-11-21",
     "items": [
