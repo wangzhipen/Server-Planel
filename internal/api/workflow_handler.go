@@ -740,6 +740,9 @@ func (h *WorkflowHandler) taskError(c *gin.Context, err error) {
 		status, message = http.StatusForbidden, "task access denied"
 	case errors.Is(err, taskcenter.ErrNotFound):
 		status, message = http.StatusNotFound, "task not found"
+	case errors.Is(err, taskcenter.ErrInvalidTask):
+		// An unknown status filter is the caller's mistake, not an outage.
+		status, message = http.StatusBadRequest, "invalid task filter or task"
 	case errors.Is(err, taskcenter.ErrInvalidTransition), errors.Is(err, taskcenter.ErrNotCancellable):
 		status, message = http.StatusConflict, "task state does not allow this operation"
 	case errors.Is(err, context.Canceled):
