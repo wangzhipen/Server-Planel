@@ -1,5 +1,16 @@
 [
   {
+    "release": 417,
+    "date": "2026-11-21",
+    "items": [
+      {"area":"panel","zh":"AI 助手可以在主机上的项目目录里工作：打开或新建工作区后读懂代码、修改文件（每次改动前留快照，可单个或全部撤销）、运行构建 / 测试 / 命令、提交 git","en":"The AI assistant can work in a project folder on a host: open or create a workspace, read the code, change files (each change snapshotted first, undo one file or all), run builds, tests and commands, and commit to git"},
+      {"area":"panel","zh":"对话旁新增工作面板：上下文用量、任务清单、改动过的文件（+/−、撤销、提交）和运行状态，可暂停、继续、停止","en":"A work panel beside the chat shows context use, the task checklist, the files changed (+/−, undo, commit) and the run's status, with pause, continue and stop"},
+      {"area":"panel","zh":"工作区窗口：文件树、带语法高亮的编辑器（Ctrl+S 保存，有冲突时提示）、AI 改动前后对比、沙箱里的实时预览，构建失败可一键让 AI 修复","en":"Workspace window: file tree, an editor with syntax highlighting (Ctrl+S, warns on conflicts), before-and-after compare of the assistant's changes, a sandboxed live preview, and one click to have the assistant fix a failed build"},
+      {"area":"panel","zh":"AI 可以把项目上线：后端做成 systemd 服务、nginx 反代或静态站点、按版本发布并在检查失败时自动回滚；反向代理站点支持 WebSocket","en":"The assistant can take a project live: the back end as a systemd service, an nginx proxy or static site, and versioned releases that roll back when the check fails; proxy sites pass WebSocket"},
+      {"area":"panel","zh":"上下文按模型的窗口大小管理：长任务自动折叠早先的结果并写工作摘要，聊天头部显示上下文用了多少","en":"Context follows each model's window: long tasks fold earlier results and write a work summary, and the chat header shows how full the context is"}
+    ]
+  },
+  {
     "release": 416,
     "date": "2026-11-21",
     "items": [
