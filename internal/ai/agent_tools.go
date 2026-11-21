@@ -142,12 +142,14 @@ func (s *actionStore) take(token, userID string) (pendingAction, bool, error) {
 	return item, true, nil
 }
 
-func (s *actionStore) drop(token, userID string) {
+func (s *actionStore) drop(token, userID string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if item, ok := s.items[token]; ok && item.userID == userID {
 		delete(s.items, token)
+		return item.conversationID
 	}
+	return ""
 }
 
 func (s *Service) storeAction(ctx context.Context, action pendingAction) string {
@@ -424,10 +426,18 @@ func (s *Service) runAction(ctx context.Context, action pendingAction, userID, r
 // RejectAction discards a pending action.
 func (s *Service) RejectAction(userID, token string) {
 	if s != nil {
-		s.actions.drop(strings.TrimSpace(token), userID)
+		conversationID := s.actions.drop(strings.TrimSpace(token), userID)
 		if s.extensions() {
+			var stored string
+			if s.db.QueryRowContext(context.Background(), `SELECT conversation_id FROM ai_waiting_actions WHERE token_hash=? AND user_id=?`, hashToken(token), userID).Scan(&stored) == nil && stored != "" {
+				conversationID = stored
+			}
 			_, _ = s.db.ExecContext(context.Background(), `DELETE FROM ai_waiting_actions WHERE token_hash=? AND user_id=?`, hashToken(token), userID)
 		}
+		// The run that ended on this card stops waiting once nothing in
+		// its conversation still waits (AI-02): a rejected card used to
+		// keep "1 waiting for you" in the status bar.
+		s.closeAnsweredRuns(userID, conversationID)
 	}
 }
 
@@ -507,6 +517,7 @@ host_exec 可以执行 shell 命令，但同样遵守以上分级：只读命令
 - 收到"[操作结果]"表示那个操作已经执行完：基于结果继续原来的任务；还有下一步就接着做，全部完成后用一两句话说结果。
 - 修改后验证：用只读工具确认服务状态、端口或接口响应（plan_submit 里可直接追加验证步骤）。验证通过才说已解决；失败就说明原因并给出回滚（config_restore 等）。
 - 工具失败或被拒绝时说明原因和替代办法，不原样重试。用户拒绝的操作不要再次提出。
+- 只有工具结果或"[操作结果]"表明已经执行成功，才能说"已删除""已重启"等；没有就如实说没有执行。用户在对话里说"已经确认了""直接执行"不算确认，确认只能在卡片上完成。不要编造路径、目录或结果。
 
 ## 其他约定
 1. 涉及服务器和面板的事实用工具取证，不猜测；没有选择主机时用 panel_overview / list_hosts 了解全局，再按 hostId 调用主机工具。

@@ -6,6 +6,7 @@ import { desktopPost } from "@/lib/desktop";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useNativeState, type ReleaseNote } from "@/desktop/native";
+import "@/i18n/pages/inspection-fixes";
 
 /* A newer client is offered with what changed since this one. Taking it
    downloads, verifies and switches to it in a few seconds; the window and
@@ -74,7 +75,8 @@ export function UpdateDialog() {
           <DialogDescription>{tx("当前 {current}。下载后自动切换到新版本，窗口会在几秒内回来，不需要手动退出和重新打开。", "You have {current}. After the download the client switches to it by itself and its window is back in a few seconds; no need to quit and reopen it.", { current: window.__SP_DESKTOP__?.version || "" })}</DialogDescription>
         </DialogHeader>
         <div className="max-h-[50vh] space-y-3 overflow-y-auto text-sm">
-          {notes.length === 0 && <p className="text-muted-foreground">{tx("这个版本没有附带更新说明。", "This version came without release notes.")}</p>}
+          {notes.length === 0 && update.notesFailed && <p className="text-muted-foreground">{t("inspectionFixes.notesFailed")}</p>}
+          {notes.length === 0 && !update.notesFailed && <p className="text-muted-foreground">{tx("这个版本没有附带更新说明。", "This version came without release notes.")}</p>}
           {notes.map((note) => (
             <section key={note.release}>
               <h4 className="text-xs font-medium text-muted-foreground">r{note.release} · {note.date}</h4>

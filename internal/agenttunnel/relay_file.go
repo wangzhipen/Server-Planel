@@ -212,3 +212,36 @@ func awaitReply(ctx context.Context, destination *Channel) (relayReply, error) {
 func bytesJSON(value []byte) json.RawMessage { raw, _ := json.Marshal(value); return raw }
 
 func protocolPayload(value any) json.RawMessage { raw, _ := json.Marshal(value); return raw }
+
+// DiscardUpload asks the destination to drop the hidden file of the upload
+// the user cancelled (B4-08). An interruption keeps it for resuming; a
+// cancel should not leave megabytes behind for a week. Replies still in
+// flight for earlier chunks are read past until the cancel is answered.
+func DiscardUpload(ctx context.Context, destination *Channel) error {
+	if destination == nil {
+		return ErrRelayInterrupted
+	}
+	if err := destination.Send(protocol.TunnelFrame{Type: "data", SessionID: destination.SessionID(), Payload: protocolPayload(protocol.FileRequest{Action: "upload.cancel"})}); err != nil {
+		return err
+	}
+	for range 64 {
+		frame, err := destination.Receive(ctx)
+		if err != nil {
+			return err
+		}
+		if frame.Type == "error" || frame.Type == "closed" {
+			return fmt.Errorf("destination Agent: %s: %w", firstNonEmpty(frame.Error, frame.Type), ErrRelayInterrupted)
+		}
+		var reply struct {
+			Action string `json:"action"`
+			Error  string `json:"error"`
+		}
+		if json.Unmarshal(frame.Payload, &reply) == nil && (reply.Action == "upload.cancel" || reply.Error == "upload session unavailable" || reply.Error == "upload cancel failed") {
+			if reply.Error != "" {
+				return fmt.Errorf("destination Agent: %s", reply.Error)
+			}
+			return nil
+		}
+	}
+	return ErrRelayInterrupted
+}

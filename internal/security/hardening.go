@@ -349,15 +349,24 @@ func (s *Service) ApplyHardeningPolicy(ctx context.Context, hostID string, versi
 		selected[id] = true
 	}
 	items := []HardeningItem{}
+	outside := 0
 	for _, result := range before.Items {
 		if selected[result.ID] && !result.OK {
 			item, _ := hardeningItem(result.ID)
 			items = append(items, item)
+		} else if !selected[result.ID] && !result.OK {
+			outside++
 		}
 	}
 	if len(items) == 0 {
-		record("applied", "全部所选加固项已满足，无需变更")
-		return fmt.Sprintf("系统加固 v%d：已满足，无需变更", version), nil
+		// Say what the policy covers (S-02): "nothing to change" while the
+		// check still listed failures read as a broken button.
+		message := fmt.Sprintf("策略包含的 %d 项都已满足，无需变更", len(policy.Items))
+		if outside > 0 {
+			message += fmt.Sprintf("；另有 %d 项未满足但不在策略里，可在「策略管理」中加入", outside)
+		}
+		record("applied", message)
+		return fmt.Sprintf("系统加固 v%d：%s", version, message), nil
 	}
 	token := "hard-" + newID()
 	script, err := hardeningApplyScript(token, items)

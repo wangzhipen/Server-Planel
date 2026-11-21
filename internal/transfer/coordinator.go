@@ -204,6 +204,13 @@ func (c *Coordinator) attempt(ctx context.Context, stop context.CancelFunc, user
 		}
 		c.mu.Unlock()
 		log.Printf("V4 transfer relay stopped: task=%s status=%s error=%v", id, status, err)
+		if status == Cancelled {
+			discardCtx, done := context.WithTimeout(context.Background(), 10*time.Second)
+			if discardErr := agenttunnel.DiscardUpload(discardCtx, destination); discardErr != nil {
+				log.Printf("transfer %s: hidden file not removed on the destination: %v", id, discardErr)
+			}
+			done()
+		}
 		_ = c.fail(t.ID, status, err)
 		return err
 	}

@@ -24,6 +24,7 @@ import { Select } from "@/components/ui/select";
 import { useAlertCenterFiring } from "@/components/alert-center-count";
 import "@/i18n/pages/dashboard-header";
 import { RecoveryCodesLowNote } from "@/pages/recovery-codes";
+import "@/i18n/pages/inspection-fixes";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -143,7 +144,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
             {localize("{online} 台在线", "{online} online", { online })}
             {offline > 0 && <> · <span className="text-destructive">{localize("{count} 台离线", "{count} offline", { count: offline })}</span></>}
             {" · "}
-            {firing ? <span className="text-warning">{t("dashboardHeader.alerts", { count: firing })}</span> : risks.length ? <span className="text-warning">{t("dashboardHeader.risks", { count: risks.length })}</span> : attention?.count ? <span className="text-warning">{t("dashboardHeader.attention", { count: attention.count })}</span> : t("dashboardHeader.allClear")}
+            {firing ? <span className="text-warning" title={t("inspectionFixes.scopeFiring")}>{t("dashboardHeader.alerts", { count: firing })}</span> : risks.length ? <span className="text-warning">{t("dashboardHeader.risks", { count: risks.length })}</span> : attention?.count ? <span className="text-warning">{t("dashboardHeader.attention", { count: attention.count })}</span> : t("dashboardHeader.allClear")}
             </>}
           </p>
         </div>
@@ -162,7 +163,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
         {!attention ? <span className="h-4 w-48 animate-pulse rounded bg-muted" />
           : attention.worst ? <PlainButton type="button" onClick={() => onNavigate(attention.worst?.path || "/")} className="group flex min-w-0 flex-1 items-center gap-2 text-left">
             <span className={cn("h-2 w-2 shrink-0 rounded-full", attention.worst.tone === "danger" ? "bg-destructive" : "bg-warning")} />
-            <span className="shrink-0 font-medium">{localize("需要关注 {n} 项", "{n} need attention", { n: attention.count })}</span>
+            <span className="shrink-0 font-medium" title={t("inspectionFixes.scopeAttention")}>{localize("需要关注 {n} 项", "{n} need attention", { n: attention.count })}</span>
             <span className={cn("min-w-0 truncate group-hover:underline", attention.worst.tone === "danger" ? "text-destructive" : "text-muted-foreground")}>{attention.worst.title}</span>
           </PlainButton>
           : <span className="flex min-w-0 flex-1 items-center gap-1.5 text-muted-foreground"><CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-success" /><span className="truncate">{localize("没有需要处理的事项", "Nothing needs attention")}</span></span>}

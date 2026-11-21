@@ -34,6 +34,9 @@ type SecuritySummary struct {
 type BackupSummary struct {
 	Policies int      `json:"policies"`
 	Behind   []string `json:"behind"` // overdue or never succeeded
+	// Unverified names the policies whose newest archive is not verified
+	// (BK-02): "on schedule" said nothing about whether it can be restored.
+	Unverified []string `json:"unverified"`
 }
 
 // WeeklyAlerts counts the alerts first seen in the week.

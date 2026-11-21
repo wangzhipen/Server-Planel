@@ -48,6 +48,19 @@ const zh = {
   errReplace: "替换原文件失败；已上传的内容保留在隐藏文件中，可以重试",
   errSource: "源主机：{reason}",
   errDestination: "目标主机：{reason}",
+  noDockerHint: "这台主机还没有可用的 Docker，镜像、容器和镜像加速要在装好 Docker 后才能用。",
+  installDocker: "去软件页安装 Docker",
+  keepOpen: "自动继续由这个窗口完成：请保持窗口打开；关掉后依赖照常装完，但需要回来手动安装 {name}。Docker 这类依赖可能要 10 分钟，下载期间进度会停一阵。",
+  keepOpenHint: "保持此窗口打开才会自动继续；关掉后依赖照常装完。",
+  scopeFiring: "告警中心里正在触发、还没恢复的告警",
+  scopeAttention: "总览汇总的待处理事项：离线主机、触发中的告警、高危安全事件、即将到期的证书、超期的备份等",
+  scopeBriefScore: "今日简报的健康分，满分 100；与「健康分趋势」是同一个分数",
+  scopeBell: "{n} 条待处理：{alerts} 条未确认的告警、{waiting} 项等你确认的操作，以及未读通知",
+  policyGapTitle: "当前策略管不到的项",
+  policyGapHow: "这些项不在最新的 SSH / 系统加固策略里，下发策略也关不掉。先在「策略管理」里把它们加进策略再下发，或逐条查看后处理。",
+  policyGapAction: "打开策略管理",
+  backupUnverified: "按计划完成，最新归档未校验：{names}",
+  notesFailed: "这次没能取到更新说明（连接面板较慢），稍后再打开可以重新获取；不影响下载更新。",
 };
 
 const en = {
@@ -96,6 +109,19 @@ const en = {
   errReplace: "Replacing the original file failed; what was sent is kept in a hidden file and can be retried",
   errSource: "Source host: {reason}",
   errDestination: "Destination host: {reason}",
+  noDockerHint: "This host has no usable Docker yet; images, containers and registry mirrors work once Docker is installed.",
+  installDocker: "Install Docker from Software",
+  keepOpen: " This window does the continuing: keep it open. If you close it the dependencies still finish, but you install {name} yourself afterwards. Dependencies like Docker can take 10 minutes and progress pauses while packages download.",
+  keepOpenHint: "Keep this window open for the automatic continue; closing it does not stop the dependencies.",
+  scopeFiring: "Alerts in the alert center that are firing and not yet resolved",
+  scopeAttention: "Everything the overview counts as open: offline hosts, firing alerts, serious security events, expiring certificates, overdue backups and so on",
+  scopeBriefScore: "The brief's health score out of 100; the same score as the health trend",
+  scopeBell: "{n} to look at: {alerts} unacknowledged alerts, {waiting} actions waiting for you, and unread notifications",
+  policyGapTitle: "Not covered by the current policies",
+  policyGapHow: "These are not in the latest SSH or hardening policy, so applying it will not close them. Add them to the policy under Policies first, or review them one by one.",
+  policyGapAction: "Open policies",
+  backupUnverified: "On schedule; newest archive not verified: {names}",
+  notesFailed: "The release notes could not be fetched this time (the panel answered slowly); open this again later to retry. Updating still works.",
 };
 
 definePageMessages("inspectionFixes", zh, en);

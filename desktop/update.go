@@ -3,6 +3,7 @@
 package main
 
 import (
+	"compress/gzip"
 	"crypto/ed25519"
 	"crypto/sha256"
 	_ "embed"
@@ -73,6 +74,9 @@ type Updater struct {
 	path   string
 	info   *UpdateInfo
 	notes  []ReleaseNote
+	// notesFailed: the notes could not be fetched, which the dialog says
+	// instead of "no notes" (B9-03).
+	notesFailed bool
 	// failedDownload: the last failure was the download, not the check.
 	failedDownload bool
 	kick           chan struct{}
@@ -133,7 +137,7 @@ func (u *Updater) status() map[string]any {
 	if notes == nil {
 		notes = []ReleaseNote{}
 	}
-	return map[string]any{"state": u.state, "version": u.target, "notes": notes, "downloadFailed": u.failedDownload, "waitingFor": u.waitingFor, "required": u.required, "minVersion": u.minVersion}
+	return map[string]any{"state": u.state, "version": u.target, "notes": notes, "notesFailed": u.notesFailed, "downloadFailed": u.failedDownload, "waitingFor": u.waitingFor, "required": u.required, "minVersion": u.minVersion}
 }
 
 func (u *Updater) set(state, target string) {
@@ -259,7 +263,7 @@ func (u *Updater) check() {
 		logf("update notes: %v", err)
 	}
 	u.mu.Lock()
-	u.info, u.notes, u.failedDownload = info, notes, false
+	u.info, u.notes, u.notesFailed, u.failedDownload = info, notes, err != nil, false
 	u.mu.Unlock()
 	u.set("available", info.Version)
 	if required {
@@ -321,8 +325,16 @@ func (u *Updater) download() {
 // fetchNotes is what changed for the client (its own changes and the panel
 // pages built into it) after release from, up to release to.
 func fetchNotes(origin, pin string, from, to int) ([]ReleaseNote, error) {
-	client := http.Client{Timeout: 15 * time.Second, Transport: newPanelTransport(pin)}
-	response, err := client.Get(origin + "/desktop/changelog.json")
+	client := http.Client{Timeout: 45 * time.Second, Transport: newPanelTransport(pin)}
+	request, err := http.NewRequest(http.MethodGet, origin+"/desktop/changelog.json", nil)
+	if err != nil {
+		return nil, err
+	}
+	// The panel transport turns off automatic compression (it proxies
+	// bodies as they are), so ask for gzip here: the notes are ~190 KB and
+	// timed out on a slow server link (B9-03).
+	request.Header.Set("Accept-Encoding", "gzip")
+	response, err := client.Do(request)
 	if err != nil {
 		return nil, err
 	}
@@ -330,8 +342,17 @@ func fetchNotes(origin, pin string, from, to int) ([]ReleaseNote, error) {
 	if response.StatusCode != http.StatusOK {
 		return nil, errStatus(response.StatusCode)
 	}
+	var body io.Reader = response.Body
+	if response.Header.Get("Content-Encoding") == "gzip" {
+		unzipped, err := gzip.NewReader(response.Body)
+		if err != nil {
+			return nil, err
+		}
+		defer unzipped.Close()
+		body = unzipped
+	}
 	var all []ReleaseNote
-	if err := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&all); err != nil {
+	if err := json.NewDecoder(io.LimitReader(body, 4<<20)).Decode(&all); err != nil {
 		return nil, err
 	}
 	return pickNotes(all, from, to), nil

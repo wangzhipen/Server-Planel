@@ -416,6 +416,11 @@ func (s *Service) evaluateRule(ctx context.Context, rule Rule, host hosts.Host, 
 		return s.Store.AppendEvent(ctx, Event{InstanceID: created.ID, Type: state, Message: lifecycleMessage(state, rule.Name), OccurredAt: now, CreatedAt: now})
 	}
 	active.LastObservedAt, active.CurrentValue = now, value
+	// A renamed host keeps its open alerts (A-04): they showed the old name
+	// for weeks because the name was only copied when the alert began.
+	if host.Name != "" {
+		active.HostName, active.HostAddress = host.Name, host.Address
+	}
 	if value > active.PeakValue {
 		active.PeakValue = value
 	}

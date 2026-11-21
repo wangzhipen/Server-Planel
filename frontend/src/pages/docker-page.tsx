@@ -7,6 +7,11 @@ import { DockerContainers } from "@/pages/docker/docker-containers";
 import { DockerResources } from "@/pages/docker/docker-resources";
 import { DockerDialogs } from "@/pages/docker/docker-dialogs";
 export { containerShellCommand } from "@/pages/docker/shared";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { useI18n } from "@/i18n";
+import { openAppPath } from "@/lib/app-navigate";
+import "@/i18n/pages/inspection-fixes";
 
 export type DockerPageProps = {
   hostId?: string;
@@ -22,6 +27,19 @@ export function DockerPage(props: DockerPageProps = {}) {
   const part0 = useDockerState(props);
   const part1 = useDockerActions({ ...part0 });
   const fm: DockerController = { ...part0, ...part1 };
+  const { t } = useI18n();
+  // U-10: without Docker the forms only invited clicks that could not work.
+  if (fm.activeHostId && !fm.effectiveHostReady && fm.availabilityState === "CAPABILITY_UNAVAILABLE") {
+    return (
+      <div className="space-y-6">
+        <DockerOverview fm={fm} />
+        <Card><CardContent className="flex flex-wrap items-center gap-3 pt-5 text-sm">
+          <span className="text-muted-foreground">{t("inspectionFixes.noDockerHint")}</span>
+          <Button className="ml-auto" variant="outline" onClick={() => openAppPath(`/hosts/${encodeURIComponent(fm.activeHostId)}/software`)}>{t("inspectionFixes.installDocker")}</Button>
+        </CardContent></Card>
+      </div>
+    );
+  }
   return (
     <div className="space-y-6">
       <DockerOverview fm={fm} />

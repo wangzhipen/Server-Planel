@@ -188,3 +188,17 @@ func stripToolMarkup(text string) string {
 
 // pendingClaim recognizes an answer that says a confirmation card exists.
 var pendingClaim = regexp.MustCompile(`确认卡片|待确认的?(操作|卡片)|点击.{0,8}确认执行|confirmation card`)
+
+// doneClaim recognizes an answer that says it changed something on a host
+// (AI-01). It is only checked when no tool ran in the turn.
+var doneClaim = regexp.MustCompile(`(已经?|已成功|成功)(删除|删掉|执行|重启|安装|卸载|修改|清理|停止|启动|移动|创建|写入|更新)|(删除|执行|重启|安装|卸载|修改|清理)(成功|完成|好了)|(?i)\b(i have|i've|successfully) (deleted|removed|restarted|installed|executed|changed)\b`)
+
+// actionResultTurn says the user's message is the result of an approved
+// action, after which "done" is the truth.
+func actionResultTurn(input ChatRequest) bool {
+	if len(input.Messages) == 0 {
+		return false
+	}
+	last := strings.TrimSpace(input.Messages[len(input.Messages)-1].Content)
+	return strings.HasPrefix(last, "[操作结果]") || strings.HasPrefix(last, clientResultsPrefix)
+}

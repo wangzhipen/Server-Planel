@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fixKindOf } from "@/pages/security-fixes";
+import { fixKindOf, policyCovers } from "@/pages/security-fixes";
 
 describe("fixKindOf", () => {
   it("sends SSH settings to the SSH policy but not keys or failed logins", () => {
@@ -16,5 +16,17 @@ describe("fixKindOf", () => {
       expect(fixKindOf({ rule, hostId: "h1", sourceIp: "125.45.172.246", evidence: {} })).toBe("manual");
     }
     expect(fixKindOf({ rule: "web.attack", hostId: "h1", sourceIp: "203.0.113.9", evidence: {} })).toBe("block");
+  });
+});
+
+describe("policyCovers", () => {
+  it("keeps only what the latest policy would change under its button", () => {
+    const policies = { ssh: { permitRootLogin: "yes", passwordAuthentication: true, maxAuthTries: 4, x11Forwarding: false }, hardening: { items: ["dmesg_restrict"] } };
+    expect(policyCovers({ rule: "ssh.permitrootlogin" }, "ssh", policies)).toBe(false);
+    expect(policyCovers({ rule: "ssh.x11forwarding" }, "ssh", policies)).toBe(true);
+    expect(policyCovers({ rule: "hardening.dmesg_restrict" }, "hardening", policies)).toBe(true);
+    expect(policyCovers({ rule: "hardening.kptr_restrict" }, "hardening", policies)).toBe(false);
+    expect(policyCovers({ rule: "lynis.AUTH-9286" }, "hardening", policies)).toBe(false);
+    expect(policyCovers({ rule: "hardening.kptr_restrict" }, "hardening", undefined)).toBe(true);
   });
 });

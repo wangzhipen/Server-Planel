@@ -9,7 +9,7 @@ export type NativePanel = { id: string; name: string; url: string; icon?: string
 /** One release in the panel's changelog; area is panel, agent or client. */
 export type ReleaseNote = { release: number; date: string; items: Array<{ area: string; zh: string; en: string }> };
 /** available: a newer version is on offer with its notes, waiting for the person to take it. */
-export type UpdateState = { state: "idle" | "checking" | "latest" | "available" | "downloading" | "ready" | "failed"; version?: string; notes?: ReleaseNote[]; downloadFailed?: boolean; waitingFor?: number; required?: boolean; minVersion?: string };
+export type UpdateState = { state: "idle" | "checking" | "latest" | "available" | "downloading" | "ready" | "failed"; version?: string; notes?: ReleaseNote[]; notesFailed?: boolean; downloadFailed?: boolean; waitingFor?: number; required?: boolean; minVersion?: string };
 export type ClientSettings = { closeAction: "ask" | "tray" | "quit"; autostart: boolean; notify: boolean; hotkey: boolean; hotkeyShow: string; hotkeyPalette: string; hotkeyDrop: string; hotkeyAI: string; hotkeyFailed: string[]; zoom: number; updateChannel: "stable" | "beta"; prevVersion: string; proxy: string; mutedUntil: number; lock: LockSettings; miniHosts: string[] | null; downloadConcurrency: number; downloadRateKB: number };
 export type LockSettings = { enabled: boolean; idleMinutes: number; withWindows: boolean };
 /** What the panel last said about its hosts, for when it can't be asked. */

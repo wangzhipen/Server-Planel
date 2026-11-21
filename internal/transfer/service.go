@@ -263,7 +263,15 @@ func (s *Service) syncLifecycle(ctx context.Context, task Task) error {
 	if task.Size > 0 {
 		progress = int(task.Transferred * 100 / task.Size)
 	}
-	_, err := s.TaskCenter.UpdateFields(ctx, task.UserID, "admin", task.ID, transferLifecycleStatus(task.Status), progress, "transfer status: "+string(task.Status), task.Error)
+	status := transferLifecycleStatus(task.Status)
+	_, err := s.TaskCenter.UpdateFields(ctx, task.UserID, "admin", task.ID, status, progress, "transfer status: "+string(task.Status), task.Error)
+	if errors.Is(err, taskcenter.ErrInvalidTransition) && status == taskcenter.Cancelled {
+		// The task center goes running → cancelling → cancelled; a direct
+		// jump was refused and left the task "running" for good (B4-11).
+		if _, err = s.TaskCenter.UpdateFields(ctx, task.UserID, "admin", task.ID, taskcenter.Cancelling, progress, "transfer status: cancelling", ""); err == nil {
+			_, err = s.TaskCenter.UpdateFields(ctx, task.UserID, "admin", task.ID, status, progress, "transfer status: "+string(task.Status), task.Error)
+		}
+	}
 	return err
 }
 

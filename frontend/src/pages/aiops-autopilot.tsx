@@ -22,6 +22,7 @@ import { EscalationLevels, type EscalationLevel } from "@/pages/alert-tuning";
 import { bilingualText } from "@/pages/task-format";
 import { LadderDrawer, LadderHints, LadderLine, LadderName, LadderScope, LadderSettingsBlock, useLadder, type LadderSettings } from "@/pages/aiops-trust-ladder";
 import { HandoverSettingsBlock, type HandoverSettings } from "@/pages/duty-handover-settings";
+import "@/i18n/pages/inspection-fixes";
 
 type BriefItem = { kind: string; level: string; title: string; detail?: string; hostId?: string; eventId?: string };
 type Brief = { score: number; state: "calm" | "attention" | "trouble"; items: BriefItem[]; overnight: string[]; firing: number; generatedAt: string; ai?: { used: number; budget: number } };
@@ -60,14 +61,14 @@ const levelDot: Record<string, string> = { critical: "bg-destructive", warning: 
 
 /** The brief in a few words, for the line above the servers. */
 export function BriefStatus({ onClick }: { onClick: () => void }) {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const session = useV8Query((signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true, dedupKey: "current-session" });
   const result = useV8Query<{ brief?: Brief }>((signal) => v8Api.call("GET", "/api/v8/aiops/brief", undefined, { signal }), [], { passSignal: true, enabled: session.data?.user?.role === "admin", staleWhileRevalidate: true, dedupKey: "aiops-brief" });
   const brief = result.data?.brief;
   if (session.data?.user?.role !== "admin" || !brief) return null;
   return <PlainButton type="button" onClick={onClick} title={tx("查看今日简报", "See today's brief")} className="flex shrink-0 items-center gap-1.5 hover:text-primary">
     <Sunrise className="h-3.5 w-3.5 text-primary" />{tx("今日简报", "Today's brief")}
-    <span className={cn("num font-semibold", stateTone[brief.state])}>{tx("{n} 分", "{n}/100", { n: brief.score })}</span>
+    <span className={cn("num font-semibold", stateTone[brief.state])} title={t("inspectionFixes.scopeBriefScore")}>{tx("{n} 分", "{n}/100", { n: brief.score })}</span>
   </PlainButton>;
 }
 

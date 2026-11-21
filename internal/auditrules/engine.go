@@ -228,7 +228,7 @@ func (e *Engine) OnHostEvents(ctx context.Context, hostID string, events []logau
 			}
 		default:
 			if accountKinds[event.Kind] {
-				if rule, _, ok := on(RuleOutsideAccount); ok && outside(event) {
+				if rule, _, ok := on(RuleOutsideAccount); ok && outside(event) && !panelServiceAccount(event.Target) {
 					e.hitLocked(ctx, rule, hostID, event.Kind+"|"+event.Target, event.At, base, event.ID)
 				}
 			}
@@ -421,4 +421,15 @@ func k8sSensitive(event logaudit.Event) bool {
 		return true
 	}
 	return k8sSensitiveResources[event.Fields["resource"]]
+}
+
+// panelServiceAccount names the accounts the Agent installer creates for its
+// own helpers (S-01): installing or upgrading the Agent made them show up as
+// "account change outside the panel" for the user to decide on.
+func panelServiceAccount(target string) bool {
+	switch strings.TrimSpace(target) {
+	case "server-panel-v8-agent", "server-panel-agent", "panel-agent", "panel-docker-broker", "panel-software-broker", "server-panel-docker-broker", "server-panel-software-broker":
+		return true
+	}
+	return false
 }

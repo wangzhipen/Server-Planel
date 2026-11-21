@@ -131,6 +131,14 @@ func TestHostOfflineHoldsBackOtherAlerts(t *testing.T) {
 	if hub.Remind(ctx, Signal{Source: "probe", Key: "site", HostID: "h1", Title: "site down"}) != 0 {
 		t.Fatal("reminder for an offline host was sent")
 	}
+	// A-04: once the host is back, the next reminder lifts the hold.
+	hub.HostDown = func(string) bool { return false }
+	if hub.Remind(ctx, Signal{Source: "probe", Key: "site", HostID: "h1", Title: "site down · renamed"}) != 1 {
+		t.Fatal("held alert not sent after the host came back")
+	}
+	if active, found, _ := hub.Store.Active(ctx, "probe", "site"); !found || active.Suppressed != "" || active.Title != "site down · renamed" {
+		t.Fatalf("hold not lifted: %+v", active)
+	}
 }
 
 func TestStormIsDigested(t *testing.T) {

@@ -150,6 +150,13 @@ func (s *Service) startBatch(ctx context.Context, actor hosts.User, by string, b
 	if !ok {
 		return taskcenter.Task{}, ErrInvalid
 	}
+	// A policy action needs its version up front (S-03): without one the
+	// batch used to start and then fail on every host with no clear reason.
+	if strings.HasPrefix(batch.Action, "policy-") {
+		if version, err := strconv.Atoi(strings.TrimSpace(batch.Param)); err != nil || version < 1 {
+			return taskcenter.Task{}, fmt.Errorf("%w: %s needs the policy version in param", ErrInvalid, batch.Action)
+		}
+	}
 	seen := map[string]bool{}
 	unique := []string{}
 	for _, id := range batch.HostIDs {

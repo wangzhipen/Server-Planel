@@ -190,3 +190,30 @@ func (s *Service) Resuming(id string) bool {
 	defer s.mu.Unlock()
 	return s.running[id] != nil
 }
+
+// taskName is the task-center title: "安装 Docker CE · insp-ubuntu" rather
+// than the internal "install market:docker-ce" (U-12).
+func taskName(task Task) string {
+	verbs := map[string]string{"install": "安装", "uninstall": "卸载", "upgrade": "升级", "repair": "修复"}
+	verb := verbs[task.Operation]
+	if verb == "" {
+		verb = task.Operation
+	}
+	name := task.Software
+	if IsMarketTask(task.Software) {
+		if entry, ok := market.Get(strings.TrimPrefix(task.Software, market.SoftwarePrefix)); ok && entry.Name != "" {
+			name = entry.Name
+		}
+	} else {
+		for _, item := range catalog {
+			if item.ID == task.Software && item.DisplayName != "" {
+				name = item.DisplayName
+				break
+			}
+		}
+	}
+	if task.HostName != "" {
+		return verb + " " + name + " · " + task.HostName
+	}
+	return verb + " " + name
+}

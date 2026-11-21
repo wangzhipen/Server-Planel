@@ -258,6 +258,11 @@ func (h *WorkflowHandler) transferAction(c *gin.Context, action string) {
 		updated, err = h.transfers.Resume(id)
 	case "cancel":
 		updated, err = h.transfers.Cancel(id)
+		// Stop the relay too (B4-10): marking the record alone let the copy
+		// run on for seconds and finish under a "cancelled" task.
+		if err == nil && h.coordinator != nil {
+			h.coordinator.Cancel(id)
+		}
 	}
 	if err != nil {
 		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "transfer state does not allow this operation"})

@@ -302,7 +302,7 @@ func (s *Service) createLifecycle(ctx context.Context, task Task) error {
 	if s == nil || s.TaskCenter == nil {
 		return nil
 	}
-	_, err := s.TaskCenter.Create(ctx, taskcenter.Task{ID: task.ID, UserID: task.UserID, Source: taskcenter.SourceSoftware, SourceID: task.ID, HostID: task.HostID, Name: task.Operation + " " + task.Software})
+	_, err := s.TaskCenter.Create(ctx, taskcenter.Task{ID: task.ID, UserID: task.UserID, Source: taskcenter.SourceSoftware, SourceID: task.ID, HostID: task.HostID, Name: taskName(task)})
 	return err
 }
 
@@ -829,7 +829,7 @@ func (s *Service) ReconcileLifecycle(ctx context.Context) error {
 			if err := s.createLifecycle(ctx, item); err != nil {
 				return err
 			}
-			if _, err := s.TaskCenter.SyncMirror(ctx, taskcenter.Task{ID: item.ID, UserID: item.UserID, Source: taskcenter.SourceSoftware, SourceID: item.ID, HostID: item.HostID, Name: item.Operation + " " + item.Software, Status: softwareLifecycleStatus(item.Status), Progress: item.Progress, Message: item.Message, ErrorMessage: item.ErrorMessage}); err != nil {
+			if _, err := s.TaskCenter.SyncMirror(ctx, taskcenter.Task{ID: item.ID, UserID: item.UserID, Source: taskcenter.SourceSoftware, SourceID: item.ID, HostID: item.HostID, Name: taskName(item), Status: softwareLifecycleStatus(item.Status), Progress: item.Progress, Message: item.Message, ErrorMessage: item.ErrorMessage}); err != nil {
 				return err
 			}
 		}

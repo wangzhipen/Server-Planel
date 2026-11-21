@@ -19,6 +19,7 @@ import (
 	"hash/crc32"
 	"hash/fnv"
 	"io"
+	"log"
 	"maps"
 	"net"
 	"net/http"
@@ -92,6 +93,21 @@ type Gateway struct {
 
 // startGateway listens on the preferred port, or on the first free one this
 // panel maps to.
+// quietProxyLog drops the proxy's "read error during body copy" lines for
+// streams the page closed itself (an event stream or long poll left on
+// navigation): ~160 of them a day filled desktop.log and hid real errors
+// (B9-02). Anything else still goes to the log.
+type quietProxyLog struct{}
+
+func (quietProxyLog) Write(line []byte) (int, error) {
+	text := string(line)
+	if strings.Contains(text, "use of closed network connection") || strings.Contains(text, "context canceled") {
+		return len(line), nil
+	}
+	logf("%s", strings.TrimRight(text, "\n"))
+	return len(line), nil
+}
+
 func startGateway(panel *Panel, preferred int) (*Gateway, error) {
 	g := &Gateway{keys: map[string]time.Time{}, cookies: map[string]sessionCookie{}}
 	seed := "home"
@@ -108,6 +124,7 @@ func startGateway(panel *Panel, preferred int) (*Gateway, error) {
 			FlushInterval:  -1,
 			ModifyResponse: g.modifyResponse,
 			ErrorHandler:   g.proxyError,
+			ErrorLog:       log.New(quietProxyLog{}, "", 0),
 		}
 	}
 	listener, err := listenLoopback(preferred, seed)

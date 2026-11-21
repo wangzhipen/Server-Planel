@@ -289,6 +289,14 @@ func (r *runRecorder) apply(event runEvent) {
 		if event.Usage != nil && event.Usage.Total > total {
 			total = event.Usage.Total
 		}
+		// The stream's usage event carries its totals in Result (AI-03):
+		// reading only the fields above left every run at 0 tokens.
+		var fields struct {
+			TotalTokens int64 `json:"totalTokens"`
+		}
+		if len(event.Result) > 0 && json.Unmarshal(event.Result, &fields) == nil {
+			total = max(total, fields.TotalTokens)
+		}
 		if total > 0 {
 			r.tokens += total
 			r.dirty = true
@@ -762,4 +770,31 @@ func (s *Service) CurrentRole(ctx context.Context, userID string) (string, error
 		return "", ErrUnavailable
 	}
 	return s.cfg.ResolveUser(ctx, userID)
+}
+
+// closeAnsweredRuns ends the waiting runs of a conversation once none of its
+// cards is still open (AI-02), the same as answering them in a new turn.
+func (s *Service) closeAnsweredRuns(userID, conversationID string) {
+	if conversationID == "" || !s.runsStored() {
+		return
+	}
+	s.actions.mu.Lock()
+	for _, item := range s.actions.items {
+		if item.userID == userID && item.conversationID == conversationID && time.Now().Before(item.expires) {
+			s.actions.mu.Unlock()
+			return
+		}
+	}
+	s.actions.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if s.extensions() {
+		var open int
+		if s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM ai_waiting_actions WHERE user_id=? AND conversation_id=? AND expires_at>?`, userID, conversationID, formatTime(time.Now())).Scan(&open) == nil && open > 0 {
+			return
+		}
+	}
+	now := formatTime(time.Now())
+	_, _ = s.db.ExecContext(ctx, `UPDATE ai_run_steps SET status='completed' WHERE status='waiting' AND run_id IN (SELECT id FROM ai_runs WHERE user_id=? AND conversation_id=? AND status=?)`, userID, conversationID, RunWaiting)
+	_, _ = s.db.ExecContext(ctx, `UPDATE ai_runs SET status=?, waiting=0, updated_at=?, finished_at=? WHERE user_id=? AND conversation_id=? AND status=?`, RunDone, now, now, userID, conversationID, RunWaiting)
 }

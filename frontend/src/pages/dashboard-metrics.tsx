@@ -5,6 +5,7 @@ import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n, listSep } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { PlainButton } from "@/components/ui/plain-button";
+import "@/i18n/pages/inspection-fixes";
 
 /* The overview's key numbers (administrators): site availability, backups,
    the certificate that expires first, the security score, and the health
@@ -13,7 +14,7 @@ import { PlainButton } from "@/components/ui/plain-button";
 export type ScorePoint = { date: string; score: number };
 export type Metrics = {
   availability?: { checks: number; percent24h: number; percent7d: number };
-  backups?: { policies: number; behind: string[] };
+  backups?: { policies: number; behind: string[]; unverified?: string[] };
   certificate?: { domain: string; hostId?: string; days: number; failed?: boolean };
   certificates: number;
   security?: { score: number; open: number; serious: number };
@@ -40,7 +41,7 @@ export function tone(value: "good" | "warn" | "bad" | "none") {
 }
 
 export function DashboardMetrics({ isAdmin, onNavigate }: { isAdmin: boolean; onNavigate: (path: string) => void }) {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const query = useV8Query<{ metrics?: Metrics }>((signal) => v8Api.call("GET", "/api/v8/aiops/metrics", undefined, { signal }), [], { passSignal: true, enabled: isAdmin, staleWhileRevalidate: true, dedupKey: "aiops-metrics" });
   const metrics = query.data?.metrics;
   if (!isAdmin || !metrics) return null;
@@ -58,8 +59,8 @@ export function DashboardMetrics({ isAdmin, onNavigate }: { isAdmin: boolean; on
     {
       key: "backups", icon: DatabaseBackup, label: tx("备份", "Backups"), path: "/backups",
       value: backups ? (backups.policies ? `${backups.policies - backups.behind.length}/${backups.policies}` : "0") : "—",
-      detail: !backups ? tx("无法读取", "Unavailable") : !backups.policies ? tx("还没有备份策略", "No backup policy yet") : backups.behind.length ? tx("超期或未成功：{names}", "Behind: {names}", { names: backups.behind.slice(0, 3).join(listSep()) }) : tx("全部按计划完成", "All on schedule"),
-      tone: !backups ? "none" : !backups.policies ? "warn" : backups.behind.length ? "bad" : "good",
+      detail: !backups ? tx("无法读取", "Unavailable") : !backups.policies ? tx("还没有备份策略", "No backup policy yet") : backups.behind.length ? tx("超期或未成功：{names}", "Behind: {names}", { names: backups.behind.slice(0, 3).join(listSep()) }) : backups.unverified?.length ? t("inspectionFixes.backupUnverified", { names: backups.unverified.slice(0, 3).join(listSep()) }) : tx("全部按计划完成", "All on schedule"),
+      tone: !backups ? "none" : !backups.policies ? "warn" : backups.behind.length ? "bad" : backups.unverified?.length ? "warn" : "good",
     },
     {
       key: "certificate", icon: LockKeyhole, label: tx("最近到期的证书", "Next certificate expiry"), path: "/websites",

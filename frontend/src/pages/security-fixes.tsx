@@ -17,11 +17,48 @@ import { TaskProgress } from "@/pages/security-fleet";
 import { guardAction } from "@/pages/security-guard";
 import { FIREWALL_SAFEGUARDS, HARDENING_SAFEGUARDS, SSH_SAFEGUARDS } from "@/pages/security-policy";
 import type { SecurityEvent } from "@/pages/security-center-page";
+import "@/i18n/pages/inspection-fixes";
 
 type JsonRecord = Record<string, unknown>;
 
 /** How an open problem is fixed. */
-export type FixKind = "patch" | "ssh" | "hardening" | "firewall" | "quarantine" | "kill" | "block" | "manual";
+export type FixKind = "patch" | "ssh" | "hardening" | "firewall" | "quarantine" | "kill" | "block" | "policy" | "manual";
+
+/** The latest saved SSH and hardening policies, as far as coverage goes. */
+export interface PolicyCoverage { ssh?: { permitRootLogin?: string; passwordAuthentication?: boolean; maxAuthTries?: number; x11Forwarding?: boolean }; hardening?: { items?: string[] } }
+
+/**
+ * Whether applying the latest policy would close this event (S-02). The
+ * buttons used to promise "apply the hardening policy" for 36 findings while
+ * the saved policy held one item, so most events never closed. Unknown
+ * policies (not loaded yet) count as covering, as before.
+ */
+export function policyCovers(event: Pick<SecurityEvent, "rule">, kind: FixKind, policies?: PolicyCoverage): boolean {
+  const rule = event.rule || "";
+  if (kind === "hardening") {
+    if (rule.startsWith("lynis.")) return false;
+    const items = policies?.hardening?.items;
+    return !items || items.includes(rule.slice("hardening.".length));
+  }
+  if (kind === "ssh") {
+    const ssh = policies?.ssh;
+    if (!ssh) return true;
+    switch (rule) {
+      case "ssh.permitrootlogin": return ssh.permitRootLogin !== undefined && ssh.permitRootLogin !== "yes";
+      case "ssh.passwordauthentication": return ssh.passwordAuthentication === false;
+      case "ssh.maxauthtries": return typeof ssh.maxAuthTries === "number" && ssh.maxAuthTries <= 6;
+      case "ssh.x11forwarding": return ssh.x11Forwarding === false;
+      default: return true;
+    }
+  }
+  return true;
+}
+
+function latestContent(value: unknown): Record<string, unknown> | undefined {
+  const versions = (record(value).versions || []) as Array<{ content?: unknown }>;
+  const content = versions[0]?.content;
+  return content && typeof content === "object" ? content as Record<string, unknown> : undefined;
+}
 
 const RANK: Record<string, number> = { critical: 4, high: 3, medium: 2, low: 1, info: 0 };
 
@@ -61,11 +98,16 @@ export function FixCenter({ hostLabel, knownHosts, refreshKey, onChanged, onOpen
   const events = useV8Query((signal) => v8Api.listSecurityEvents({ signal, query: "?status=open&limit=500" }).then((value) => (Array.isArray(record(value).events) ? record(value).events : []) as SecurityEvent[]), [], { passSignal: true, refresh: refreshKey, dedupKey: "security-fix-center" });
   // Events of removed hosts stay on record but nothing can fix them; the
   // overview leaves them out too, so both counts agree.
+  const policies = useV8Query(async () => {
+    const [ssh, hardening] = await Promise.all([v8Api.listSecurityPolicies("ssh"), v8Api.listSecurityPolicies("hardening")]);
+    return { ssh: latestContent(ssh), hardening: latestContent(hardening) } as PolicyCoverage;
+  }, [], { refresh: refreshKey, dedupKey: "security-fix-policies" });
   const actionable = useMemo(() => (events.data || []).filter((event) => !event.hostId || event.hostId === "panel" || !knownHosts || knownHosts.has(event.hostId)), [events.data, knownHosts]);
   const groups = useMemo(() => {
     const byKind = new Map<FixKind, Group>();
     for (const event of actionable) {
-      const kind = fixKindOf(event);
+      const direct = fixKindOf(event);
+      const kind: FixKind = (direct === "ssh" || direct === "hardening") && !policyCovers(event, direct, policies.data) ? "policy" : direct;
       const group = byKind.get(kind) || { kind, events: [], hosts: [], top: "info" };
       group.events.push(event);
       if (event.hostId && !group.hosts.includes(event.hostId)) group.hosts.push(event.hostId);
@@ -74,10 +116,11 @@ export function FixCenter({ hostLabel, knownHosts, refreshKey, onChanged, onOpen
     }
     for (const group of byKind.values()) group.events.sort((a, b) => (RANK[b.severity] ?? 0) - (RANK[a.severity] ?? 0));
     // Fixable groups first, the most severe on top; manual items last.
-    return [...byKind.values()].sort((a, b) => Number(a.kind === "manual") - Number(b.kind === "manual") || (RANK[b.top] ?? 0) - (RANK[a.top] ?? 0) || b.events.length - a.events.length);
-  }, [actionable]);
+    const late = (kind: FixKind) => (kind === "manual" ? 2 : kind === "policy" ? 1 : 0);
+    return [...byKind.values()].sort((a, b) => late(a.kind) - late(b.kind) || (RANK[b.top] ?? 0) - (RANK[a.top] ?? 0) || b.events.length - a.events.length);
+  }, [actionable, policies.data]);
   const total = actionable.length;
-  const fixable = groups.filter((group) => group.kind !== "manual").reduce((sum, group) => sum + group.events.length, 0);
+  const fixable = groups.filter((group) => group.kind !== "manual" && group.kind !== "policy").reduce((sum, group) => sum + group.events.length, 0);
 
   const meta: Record<FixKind, { icon: typeof Bug; title: string; how: string; action: string; impact: string }> = {
     patch: { icon: PackageCheck, title: tx("漏洞与安全更新", "Vulnerabilities and security updates"), how: tx("在受影响的主机上安装安全更新，完成后自动复测，已修复的事件会自动关闭。", "Installs security updates on the affected hosts and re-tests; fixed events close by themselves."), action: tx("安装安全更新", "Install security updates"), impact: tx("会通过系统包管理器升级有安全公告的软件包；内核更新需重启后生效，面板不会自动重启。", "Upgrades packages with advisories through the package manager; kernel updates need a reboot, which the panel never does by itself.") },
@@ -87,6 +130,7 @@ export function FixCenter({ hostLabel, knownHosts, refreshKey, onChanged, onOpen
     quarantine: { icon: FileWarning, title: tx("病毒与后门文件", "Malware and backdoor files"), how: tx("把检测到的文件移入隔离区（仅 root 可访问），误报可以随时恢复。", "Moves the detected files into the root-only quarantine; false positives can be restored."), action: tx("隔离全部文件", "Quarantine all"), impact: tx("文件会从原位置移走；如果某个网站正在使用它，相关页面会失效。", "Files leave their place; a site using one of them will break on that page.") },
     kill: { icon: XOctagon, title: tx("可疑进程", "Suspicious processes"), how: tx("结束挖矿、反弹 Shell、临时目录中的可执行程序；只在 PID 仍是同一程序时执行。", "Ends miners, reverse shells and programs run from temp directories, only while the PID is still the same program."), action: tx("结束全部进程", "End all"), impact: tx("结束后请排查它是怎么启动的（计划任务、自启服务、网站漏洞），否则可能再次出现。", "Afterwards find how it started (cron, services, a web hole) or it may return.") },
     block: { icon: Ban, title: tx("攻击来源 IP", "Attacking addresses"), how: tx("在对应主机上封禁来源 IP 24 小时（网站攻击只封 80/443），并把事件标记为已处理。", "Blocks the source IPs on their hosts for 24 hours (web attacks only on 80/443) and marks the events resolved."), action: tx("封禁全部来源", "Block all sources"), impact: tx("被封禁的地址 24 小时内无法访问这台主机；信任的地址请先加入白名单。", "Blocked addresses cannot reach the host for 24 hours; whitelist trusted ones first.") },
+    policy: { icon: FileWarning, title: t("inspectionFixes.policyGapTitle"), how: t("inspectionFixes.policyGapHow"), action: t("inspectionFixes.policyGapAction"), impact: "" },
     manual: { icon: Wrench, title: tx("需要人工判断", "Needs a decision"), how: tx("没有可以安全自动执行的修复：可以交给 AI 助手分析并给出处理步骤，或逐条查看后标记处理。", "No fix is safe to run automatically: let the AI assistant analyse them and propose steps, or review each one."), action: tx("交给 AI 分析处理", "Ask the AI to handle"), impact: "" },
   };
 
@@ -114,6 +158,10 @@ export function FixCenter({ hostLabel, knownHosts, refreshKey, onChanged, onOpen
 
   async function fix(group: Group) {
     const { title, impact, action } = meta[group.kind];
+    if (group.kind === "policy") {
+      onOpenPolicies();
+      return;
+    }
     if (group.kind === "manual") {
       askAI({ prompt: aiPrompt(group.events), hostId: group.hosts.length === 1 ? group.hosts[0] : undefined });
       return;

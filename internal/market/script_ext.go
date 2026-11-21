@@ -201,7 +201,7 @@ stage installing
 PROJ="sp-$APP"; DC=""
 if docker compose version >/dev/null 2>&1; then DC="docker compose"; elif command -v docker-compose >/dev/null 2>&1; then DC="docker-compose"; fi
 if [ -n "$DC" ] && [ -f "$PREFIX/docker-compose.yml" ]; then
-  if [ "$PURGE" = true ]; then ( cd "$PREFIX" && $DC -p "$PROJ" down --remove-orphans --rmi all ) >>"$WORK/uninstall.log" 2>&1 || ( cd "$PREFIX" && $DC -p "$PROJ" down --remove-orphans ) >>"$WORK/uninstall.log" 2>&1
+  if [ "$PURGE" = true ]; then ( cd "$PREFIX" && $DC -p "$PROJ" down --remove-orphans --volumes --rmi all ) >>"$WORK/uninstall.log" 2>&1 || ( cd "$PREFIX" && $DC -p "$PROJ" down --remove-orphans --volumes ) >>"$WORK/uninstall.log" 2>&1
   else ( cd "$PREFIX" && $DC -p "$PROJ" down --remove-orphans ) >>"$WORK/uninstall.log" 2>&1; fi
   info "containers removed"
 elif command -v docker >/dev/null 2>&1; then

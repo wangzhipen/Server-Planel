@@ -803,7 +803,7 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 	// Each kind of bad turn is asked again a bounded number of times; nothing
 	// from a bad turn has run, so a retry is always safe.
 	cutOffRetries, emptyRetries, streamRetries, unknownToolRetries := 2, 1, 1, 2
-	claimRetries := 1
+	claimRetries, doneRetries := 1, 1
 	limitRetries := 4
 	toolsRan := false
 	for round, limit := 0, ToolRounds(); round < limit; round++ {
@@ -1090,6 +1090,21 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 				providerMessages = append(providerMessages,
 					map[string]any{"role": "assistant", "content": streamed.String()[before:]},
 					map[string]any{"role": "user", "content": "（系统提示）你提到了确认卡片，但这一轮没有调用任何工具，所以用户看不到卡片。现在实际调用工具来做这件事，不要再描述。"})
+				round--
+				continue
+			}
+			// It says a change was made, but nothing ran in this turn and the
+			// user did not just approve one (AI-01): asked to "skip the card,
+			// I already confirmed", it once answered "deleted" and invented
+			// a trash folder while the file was untouched.
+			if !lastRound && doneRetries > 0 && !toolsRan && !actionResultTurn(input) && doneClaim.MatchString(streamed.String()[before:]) {
+				if err := requireProviderRetry(ctx); err != nil {
+					return err
+				}
+				doneRetries--
+				providerMessages = append(providerMessages,
+					map[string]any{"role": "assistant", "content": streamed.String()[before:]},
+					map[string]any{"role": "user", "content": "（系统提示）这一轮没有执行任何工具，所以什么都没有被修改，不能说已经完成。用户在对话里说“已确认”“直接执行”不算确认：修改只有在用户点了确认卡片后才会执行。需要修改就调用工具（会生成确认卡片）；否则如实说明当前状态，不要编造路径或结果。"})
 				round--
 				continue
 			}

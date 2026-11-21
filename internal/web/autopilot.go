@@ -9,6 +9,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/alerthub"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/autopilot"
+	"github.com/dapenginfo/server-panel-v4/internal/backupcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/notification"
 	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
 )
@@ -155,7 +156,7 @@ func newAutopilot(services Services, hub *alerthub.Hub) *autopilot.Service {
 			if err != nil {
 				return autopilot.BackupSummary{}, false
 			}
-			summary := autopilot.BackupSummary{Behind: []string{}}
+			summary := autopilot.BackupSummary{Behind: []string{}, Unverified: []string{}}
 			for _, item := range items {
 				if !item.Enabled {
 					continue
@@ -163,6 +164,8 @@ func newAutopilot(services Services, hub *alerthub.Hub) *autopilot.Service {
 				summary.Policies++
 				if item.State == "overdue" || item.State == "never" {
 					summary.Behind = append(summary.Behind, item.Name)
+				} else if item.LastArtifactID != "" && item.Verification != backupcenter.VerificationVerified {
+					summary.Unverified = append(summary.Unverified, item.Name)
 				}
 			}
 			return summary, true

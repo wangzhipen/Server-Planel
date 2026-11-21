@@ -54,6 +54,28 @@ func (c fileCursor) String() string {
 
 var errNoFile = errors.New("no log file found")
 
+// RestrictedRead, when set, reads up to limit bytes of a log file from offset
+// through a privileged helper. The non-root Agent uses it for files it may see
+// but not open: logrotate recreates /var/log/nginx/access.log as 0640
+// www-data:adm every night, and following that file must not stop at
+// midnight (LG-01).
+var RestrictedRead func(ctx context.Context, path string, offset, limit int64) ([]byte, error)
+
+func readLogChunk(ctx context.Context, path string, offset, limit int64) ([]byte, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		if errors.Is(err, os.ErrPermission) && RestrictedRead != nil {
+			return RestrictedRead(ctx, path, offset, limit)
+		}
+		return nil, err
+	}
+	defer file.Close()
+	if _, err = file.Seek(offset, io.SeekStart); err != nil {
+		return nil, err
+	}
+	return io.ReadAll(io.LimitReader(file, limit))
+}
+
 func (c *FileCollector) Collect(ctx context.Context, cursor string, now time.Time) (Result, error) {
 	var path string
 	var info os.FileInfo
@@ -91,19 +113,11 @@ func (c *FileCollector) Collect(ctx context.Context, cursor string, now time.Tim
 		// Rotated (or a different candidate now exists): start the new file.
 		current.offset = 0
 	}
-	file, err := os.Open(path)
-	if err != nil {
-		return Result{Events: events, Cursor: current.String(), Mode: mode}, err
-	}
-	defer file.Close()
 	limit := c.MaxRead
 	if limit <= 0 {
 		limit = 1 << 20
 	}
-	if _, err = file.Seek(current.offset, io.SeekStart); err != nil {
-		return Result{Events: events, Cursor: current.String(), Mode: mode}, err
-	}
-	chunk, err := io.ReadAll(io.LimitReader(file, limit))
+	chunk, err := readLogChunk(ctx, path, current.offset, limit)
 	if err != nil {
 		return Result{Events: events, Cursor: current.String(), Mode: mode}, err
 	}

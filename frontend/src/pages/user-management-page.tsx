@@ -165,7 +165,7 @@ export function UserManagementPage() {
         ].map((item, index) => (
           <PlainButton key={index} type="button" onClick={() => { setFilter(item.key); if (index === 1) setRole("admin"); }} className="rounded-xl border bg-card p-3 text-left hover:border-primary/40">
             <p className="text-xs text-muted-foreground">{item.label}</p>
-            <p className="mt-1 text-xl font-semibold">{item.value}</p>
+            <p className="mt-1 text-xl font-semibold">{loading && !users.length ? "—" : item.value}</p>
           </PlainButton>
         ))}
       </div>

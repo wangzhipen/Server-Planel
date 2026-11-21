@@ -56,16 +56,16 @@ type Hub struct {
 	// Link is where an alert opens in the panel ("" when the panel does not
 	// know its address); messages carry it so a phone can open the alert.
 	Link func(eventID string) string
-	Now      func() time.Time
+	Now  func() time.Time
 	// GroupWindow merges repeats of the same alert (default 10 minutes).
 	GroupWindow time.Duration
 	// StormLimit is how many messages a minute go out one by one; the rest
 	// of that minute is sent as one digest (default 8).
 	StormLimit int
 
-	mu      sync.Mutex
-	sentAt  []time.Time
-	held    []Signal
+	mu       sync.Mutex
+	sentAt   []time.Time
+	held     []Signal
 	flusher  *time.Timer
 	groups   map[string]*heldGroup
 	released map[string]bool
@@ -267,6 +267,13 @@ func (h *Hub) Remind(ctx context.Context, signal Signal) int {
 	now := h.now()
 	if h.Store != nil {
 		if active, found, _ := h.Store.Active(ctx, signal.Source, signal.Key); found && (active.AckAt != nil || active.Suppressed == "host_offline" || active.IncidentID != "") {
+			// Held only because its host was offline, and the host is back
+			// (A-04): fire it again so the hold ends and the user is told.
+			// It used to stay "held: host offline" for good, since only a
+			// new signal re-evaluates the hold and reminders skipped it.
+			if active.Suppressed == "host_offline" && active.AckAt == nil && active.IncidentID == "" && signal.HostID != "" && h.HostDown != nil && !h.HostDown(signal.HostID) {
+				return h.Fire(ctx, signal).Sent
+			}
 			return 0
 		}
 	}

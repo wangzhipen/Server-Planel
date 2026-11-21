@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -631,6 +632,9 @@ func (s *Service) createBackupSync(ctx context.Context, actor hosts.User, reques
 		s.failCreatedBackup(ctx, actor, task, artifact, backupJob, err)
 		return Artifact{}, task, err
 	}
+	if verified, ok := s.verifyNewArtifact(artifact.ID); ok {
+		artifact = verified
+	}
 	s.afterPolicyBackup(actor, artifact.PolicyID)
 	return artifact, task, nil
 }
@@ -860,6 +864,7 @@ func (s *Service) runBackupTask(ctx context.Context, actor hosts.User, job Backu
 				return saveErr
 			}
 			completeErr := s.completeBackupTask(actor, job.TaskID, taskcenter.Success, "备份完成")
+			s.verifyNewArtifact(item.ID)
 			s.afterPolicyBackup(actor, item.PolicyID)
 			return completeErr
 		}
@@ -1980,4 +1985,28 @@ func safeError(err error) string {
 		value = value[:240]
 	}
 	return value
+}
+
+// verifyNewArtifact checks a freshly written archive against the SHA-256 just
+// computed for it (BK-02). Daily archives used to stay "not verified" until
+// someone pressed verify, and a restore needs a verified archive, so a
+// damaged file was only found when it was needed. Reading the local file
+// once is cheap next to writing it.
+func (s *Service) verifyNewArtifact(id string) (Artifact, bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	defer cancel()
+	item, err := s.Repository.GetArtifact(ctx, id)
+	if err != nil || item.State != ArtifactSucceeded || item.Verification == VerificationVerified || item.Checksum == "" {
+		return Artifact{}, false
+	}
+	if verifyErr := verifyArtifactContext(ctx, item.Path, item.Checksum, item.Format); verifyErr != nil {
+		log.Printf("backup %s: verification after writing failed: %v", id, verifyErr)
+		item.Verification = VerificationFailed
+	} else {
+		item.Verification = VerificationVerified
+	}
+	if err := s.Repository.SaveArtifact(ctx, item); err != nil {
+		return Artifact{}, false
+	}
+	return item, true
 }

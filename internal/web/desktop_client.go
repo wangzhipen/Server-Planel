@@ -1,14 +1,28 @@
 package web
 
 import (
+	"bytes"
+	"compress/gzip"
 	"encoding/json"
-
-	"github.com/dapenginfo/server-panel-v4/internal/changelog"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+
+	"github.com/dapenginfo/server-panel-v4/internal/changelog"
 )
+
+// changelogGzip is the built-in changelog compressed once: about 190 KB of
+// JSON shrinks tenfold, and the client's update notes used to time out on a
+// slow server link (B9-03).
+var changelogGzip = sync.OnceValue(func() []byte {
+	var buffer bytes.Buffer
+	writer, _ := gzip.NewWriterLevel(&buffer, gzip.BestCompression)
+	_, _ = writer.Write(changelog.JSON())
+	_ = writer.Close()
+	return buffer.Bytes()
+})
 
 // desktopClientFiles are what the Windows client's download link and updater
 // fetch. They are public like the Agent artifacts: the client checks an update
@@ -49,6 +63,12 @@ func (s *Server) desktopClientArtifact(writer http.ResponseWriter, request *http
 		// Built in, so it always matches the panel that serves it.
 		writer.Header().Set("Content-Type", "application/json; charset=utf-8")
 		writer.Header().Set("Cache-Control", "no-cache")
+		writer.Header().Add("Vary", "Accept-Encoding")
+		if strings.Contains(request.Header.Get("Accept-Encoding"), "gzip") {
+			writer.Header().Set("Content-Encoding", "gzip")
+			_, _ = writer.Write(changelogGzip())
+			return
+		}
 		_, _ = writer.Write(changelog.JSON())
 		return
 	}

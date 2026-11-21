@@ -308,3 +308,34 @@ func TestWaitingAnswerSettlesTheRunThatEndedOnTheCard(t *testing.T) {
 		t.Fatalf("u2's run changed: %s %d %s", status, waiting, steps)
 	}
 }
+
+func TestRejectingTheLastCardEndsTheWaitingRun(t *testing.T) {
+	f := newConfirmFixture(t)
+	ctx := context.Background()
+	db := f.service.db
+	now := formatTime(time.Now())
+	if _, err := db.ExecContext(ctx, `INSERT INTO ai_runs (id,user_id,role,conversation_id,host_id,kind,title,status,steps,waiting,todo,tokens,error,request,started_at,updated_at,finished_at) VALUES ('r1','u1','admin','c1','h1','chat','t',?,1,1,'',0,'','',?,?,'')`, RunWaiting, now, now); err != nil {
+		t.Fatal(err)
+	}
+	tokens := []string{}
+	for range 2 {
+		_, err, plan := f.service.invokeLocal(ctx, ChatRequest{UserID: "u1", UserRole: "admin", HostID: "h1", ConversationID: "c1"}, f.tool, map[string]any{"action": "restart"})
+		if err != nil || plan.Token == "" {
+			t.Fatalf("propose: %v", err)
+		}
+		tokens = append(tokens, plan.Token)
+	}
+	status := func() string {
+		var value string
+		_ = db.QueryRowContext(ctx, `SELECT status FROM ai_runs WHERE id='r1'`).Scan(&value)
+		return value
+	}
+	f.service.RejectAction("u1", tokens[0])
+	if got := status(); got != RunWaiting {
+		t.Fatalf("one card still open, run %s", got)
+	}
+	f.service.RejectAction("u1", tokens[1])
+	if got := status(); got != RunDone {
+		t.Fatalf("all cards rejected, run %s", got)
+	}
+}

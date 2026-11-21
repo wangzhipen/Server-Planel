@@ -124,6 +124,13 @@ func (l *Lab) watch() {
 	// The lock is per lab folder: a portable client with its own folder looks
 	// after its own machines beside an installed client.
 	mutex, err := windows.CreateMutex(nil, false, windows.StringToUTF16Ptr(labWatchMutexName(l.root)))
+	// An existing mutex comes back as a valid handle with
+	// ERROR_ALREADY_EXISTS: another client (the old one during an update)
+	// still has it open, so wait for it below. Giving up here left the
+	// machines without watchdog, usage or autostart (B9-04).
+	if errors.Is(err, windows.ERROR_ALREADY_EXISTS) && mutex != 0 {
+		err = nil
+	}
 	if err != nil {
 		logf("vmlab: watchdog lock: %v", err)
 		return

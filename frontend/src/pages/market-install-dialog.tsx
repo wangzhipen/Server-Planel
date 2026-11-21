@@ -15,6 +15,7 @@ import { kindLabel, requirementRows, statusText, statusVariant, type AppCheck, t
 import { Checkbox } from "@/components/ui/checkbox";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
+import "@/i18n/pages/inspection-fixes";
 
 export function ReasonIcon({ level }: { level: string }) {
   if (level === "block") return <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-destructive" />;
@@ -63,7 +64,7 @@ export function MarketInstallDialog({ app, apps, check, facts, hostId, hostName,
   const [waitingRecheck, setWaitingRecheck] = useState(false);
   const pendingAuto = useRef(false);
   const closed = useRef(false);
-  useEffect(() => () => { closed.current = true; }, []);
+  useEffect(() => { closed.current = false; return () => { closed.current = true; }; }, []);
   const depsRunning = Object.values(depStates).includes("running") || waitingRecheck;
   const rows = requirementRows(app, line, facts);
   const reasons = [...(lineCheck?.reasons || [])].sort((a, b) => order(a) - order(b));
@@ -110,7 +111,7 @@ export function MarketInstallDialog({ app, apps, check, facts, hostId, hostName,
   async function installDependencies() {
     if (!hostId || !needs.length) return;
     const list = needs.map((need) => `${needLabel(need)}`).join(listSep());
-    const ok = await confirm(tx("将在 {host} 上依次安装：{list}。{after}", "Installs on {host}, in order: {list}. {after}", { host: hostName || hostId, list, after: (needs.some((need) => need.line === "replace") ? tx("注意：会先停止并卸载系统自带的旧版 Docker，期间这台主机上现有的容器会停止。", "Note: the old distribution Docker is stopped and removed first; existing containers on this host stop meanwhile.") : "") + (autoContinue ? tx("全部成功后自动继续安装 {name}。", "Then {name} is installed automatically.", { name: app.name }) : tx("完成后可以继续安装 {name}。", "Then you can install {name}.", { name: app.name })) }), { title: tx("一键安装依赖", "Install dependencies"), confirmLabel: tx("开始安装依赖", "Install dependencies") });
+    const ok = await confirm(tx("将在 {host} 上依次安装：{list}。{after}", "Installs on {host}, in order: {list}. {after}", { host: hostName || hostId, list, after: (needs.some((need) => need.line === "replace") ? tx("注意：会先停止并卸载系统自带的旧版 Docker，期间这台主机上现有的容器会停止。", "Note: the old distribution Docker is stopped and removed first; existing containers on this host stop meanwhile.") : "") + (autoContinue ? tx("全部成功后自动继续安装 {name}。", "Then {name} is installed automatically.", { name: app.name }) + t("inspectionFixes.keepOpen", { name: app.name }) : tx("完成后可以继续安装 {name}。", "Then you can install {name}.", { name: app.name })) }), { title: tx("一键安装依赖", "Install dependencies"), confirmLabel: tx("开始安装依赖", "Install dependencies") });
     if (!ok) return;
     setError("");
     for (const need of needs) {
@@ -199,7 +200,7 @@ export function MarketInstallDialog({ app, apps, check, facts, hostId, hostName,
               {hostName && <span className="text-xs text-muted-foreground">{hostName}</span>}
               {status && <Badge className="ml-auto" variant={statusVariant(status)}>{statusText(status)}</Badge>}
             </div>
-            {rows.length > 0 && <div className="overflow-hidden rounded-lg border">
+            {rows.length > 0 && <div className="overflow-x-auto rounded-lg border">
               <table className="w-full min-w-[480px] text-sm">
                 <thead className="bg-muted/40 text-xs text-muted-foreground"><tr><th className="px-3 py-2 text-left font-normal">{tx("项目", "Item")}</th><th className="px-3 py-2 text-left font-normal">{tx("要求", "Needs")}</th><th className="px-3 py-2 text-left font-normal">{tx("当前主机", "This host")}</th><th className="w-8 px-3 py-2" /></tr></thead>
                 <tbody>
@@ -235,6 +236,7 @@ export function MarketInstallDialog({ app, apps, check, facts, hostId, hostName,
             <div className="mt-3 flex flex-wrap items-center gap-3">
               <Button onClick={() => void installDependencies()} loading={depsRunning} disabled={!isAdmin || !ready || depsRunning} disabledReason={!isAdmin ? tx("仅管理员可以安装软件", "Only admins can install software") : undefined}><PackagePlus className="h-4 w-4" />{tx("一键安装依赖", "Install dependencies")}</Button>
               <label className="flex items-center gap-2 text-sm"><Checkbox checked={autoContinue} onChange={(event) => setAutoContinue(event.target.checked)} />{tx("依赖装好后自动继续安装 {name}", "Then install {name} automatically", { name: app.name })}</label>
+              {autoContinue && <p className="text-xs text-muted-foreground">{t("inspectionFixes.keepOpenHint")}</p>}
             </div>
             {waitingRecheck && <p className="mt-2 flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="h-3 w-3 animate-spin" />{tx("依赖已就绪，正在重新检测主机…", "Dependencies ready; re-checking the host…")}</p>}
           </section>}
