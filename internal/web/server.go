@@ -1545,6 +1545,18 @@ func (s *Server) health(writer http.ResponseWriter, request *http.Request) {
 		checks["database"] = s.services.Database.PingContext(ctx) == nil
 		cancel()
 	}
+	// B7-01: anyone on the internet could read the commit, version and
+	// every contract hash. Outside callers (the client, agents, the connection
+	// banner) only look at the status code; the full build identity stays
+	// available on this machine for the watchdog and deploy checks.
+	if host, _, err := net.SplitHostPort(request.RemoteAddr); err != nil || !net.ParseIP(host).IsLoopback() {
+		status := "ok"
+		if !checks["database"] {
+			status = "degraded"
+		}
+		_ = json.NewEncoder(writer).Encode(map[string]any{"status": status, "time": time.Now().UTC().Format(time.RFC3339Nano)})
+		return
+	}
 	_ = json.NewEncoder(writer).Encode(map[string]any{"status": "ok", "version": s.runtimeMeta.ServerVersion, "productVersion": s.runtimeMeta.ProductVersion, "commit": s.runtimeMeta.BuildCommit, "contract": s.runtimeMeta.APIContractHash, "apiVersionHash": s.runtimeMeta.APIVersionHash, "schemaHash": s.runtimeMeta.SchemaHash, "pluginHash": s.runtimeMeta.PluginHash, "v8ContractHash": s.runtimeMeta.V8ContractHash, "mcpContract": s.currentMCPContractHash(), "providerCapabilityHash": s.currentProviderCapabilityHash(), "frontend": s.runtimeMeta.FrontendHash, "schemaVersion": s.runtimeMeta.DatabaseSchemaVersion, "checks": checks, "time": time.Now().UTC().Format(time.RFC3339Nano)})
 }
 

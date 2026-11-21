@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -243,5 +244,12 @@ func TestServiceResumesWhenTaskCenterMirrorIsFinal(t *testing.T) {
 	started, err := service.Start(item.ID)
 	if err != nil || started.Status != Running {
 		t.Fatalf("start after the mirror became final = %+v, %v", started, err)
+	}
+}
+
+func TestExistingTargetFailureSaysWhatToDo(t *testing.T) {
+	text := describeFailure(errors.New("upload target already exists"))
+	if !strings.Contains(text, "删除或改名后") || !strings.Contains(text, "delete or rename it") {
+		t.Fatalf("reason %q", text)
 	}
 }

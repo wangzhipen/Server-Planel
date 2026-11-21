@@ -49,5 +49,10 @@ func describeFailure(err error) string {
 	if len(text) > 300 {
 		text = text[:300]
 	}
+	// B4-09: Agents before r413 left a partial file under the real name when
+	// a transfer broke off, and the retry then stopped here with no way out.
+	if strings.Contains(strings.ToLower(text), "already exists") {
+		text += "。目标位置已有同名文件（可能是之前中断的传输留下的半个文件）：删除或改名后点「继续」，或换一个目标路径重新传输。A file with this name is already at the destination (possibly half a file from an interrupted transfer): delete or rename it, then continue, or send to another path."
+	}
 	return text
 }

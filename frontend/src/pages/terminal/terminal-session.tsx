@@ -194,6 +194,8 @@ export const TerminalSession = forwardRef<SessionHandle, SessionProps>(function 
     const last = lastStateRef.current;
     if (terminal && last) onStateRef.current({ ...last, size: `${terminal.cols}×${terminal.rows}`, channel: channelRef.current });
   }, [sendFrame]);
+  const resizeRef = useRef(resize);
+  resizeRef.current = resize;
 
   const disconnect = useCallback((byUser = true) => {
     userClosedRef.current = byUser;
@@ -389,11 +391,12 @@ export const TerminalSession = forwardRef<SessionHandle, SessionProps>(function 
       terminal.loadAddon(search);
       searchRef.current = search;
       terminal.loadAddon(new linksModule.WebLinksAddon());
-      try {
-        fit.fit();
-      } catch {
-        /* measured later */
-      }
+      // B9-05: the shell could open before this addon loaded and keep
+      // xterm's default 80×24 while the window showed ~58 columns, so long
+      // lines wrapped wrongly until a manual resize. Fit and tell the shell,
+      // and again once web fonts settle (they change the cell width).
+      resizeRef.current();
+      void document.fonts?.ready.then(() => { if (!disposed) resizeRef.current(); });
     });
     terminal.attachCustomKeyEventHandler((event) => {
       if (event.type !== "keydown") return true;
