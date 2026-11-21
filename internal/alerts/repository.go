@@ -140,7 +140,7 @@ func (r *SQLiteRepository) CreateInstance(ctx context.Context, item Instance) (I
 
 func (r *SQLiteRepository) UpdateInstance(ctx context.Context, item Instance) (Instance, error) {
 	item.UpdatedAt = r.now().UTC()
-	_, err := r.db.ExecContext(ctx, `UPDATE alert_instances SET state=?,fired_at=?,last_observed_at=?,normal_observed_at=?,resolved_at=?,resolved_reason=?,current_value=?,peak_value=?,updated_at=? WHERE id=?`, item.State, nullableTime(item.FiredAt), formatTime(item.LastObservedAt), nullableTime(item.NormalObservedAt), nullableTime(item.ResolvedAt), item.ResolvedReason, item.CurrentValue, item.PeakValue, formatTime(item.UpdatedAt), item.ID)
+	_, err := r.db.ExecContext(ctx, `UPDATE alert_instances SET state=?,host_name_snapshot=?,host_address_snapshot=?,fired_at=?,last_observed_at=?,normal_observed_at=?,resolved_at=?,resolved_reason=?,current_value=?,peak_value=?,updated_at=? WHERE id=?`, item.State, item.HostName, item.HostAddress, nullableTime(item.FiredAt), formatTime(item.LastObservedAt), nullableTime(item.NormalObservedAt), nullableTime(item.ResolvedAt), item.ResolvedReason, item.CurrentValue, item.PeakValue, formatTime(item.UpdatedAt), item.ID)
 	if err != nil {
 		return Instance{}, err
 	}

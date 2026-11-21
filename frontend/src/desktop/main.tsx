@@ -7,6 +7,7 @@ import "@/styles/backdrops.css";
 import "@/desktop/desktop.css";
 import { adoptLook, applyPreferences } from "@/lib/preferences";
 import { installSlowRequestTracking } from "@/lib/slow-requests";
+import { installTruncateHints } from "@/lib/truncate-hints";
 import { ThemeProvider } from "@/themes/theme-provider";
 import { ConnectView } from "@/desktop/connect-view";
 import { LoginView } from "@/desktop/login-view";
@@ -21,6 +22,7 @@ const QuickAsk = lazy(() => import("@/desktop/quick-ask").then((module) => ({ de
 adoptLook(window.__SP_DESKTOP__?.look);
 applyPreferences();
 installSlowRequestTracking();
+installTruncateHints();
 
 // The default menu only helps where there is text to copy or a field to paste in.
 document.addEventListener("contextmenu", (event) => {

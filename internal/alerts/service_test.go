@@ -49,6 +49,18 @@ func TestRuleLifecyclePendingFiringResolved(t *testing.T) {
 	if err != nil || item.State != Firing {
 		t.Fatalf("firing=%#v err=%v", item, err)
 	}
+	// A-04: a host renamed while its alert fires shows the new name.
+	if err := repository.Update(context.Background(), hosts.Host{ID: "linux", Name: "Renamed", Address: "192.0.2.11", Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(time.Second)
+	if err := service.Evaluate(context.Background(), hosts.User{ID: "member", Role: "member"}, "linux", sample); err != nil {
+		t.Fatal(err)
+	}
+	item, err = service.Store.GetActive(context.Background(), rule.ID, "linux", "")
+	if err != nil || item.HostName != "Renamed" || item.HostAddress != "192.0.2.11" {
+		t.Fatalf("renamed=%#v err=%v", item, err)
+	}
 	now = now.Add(time.Second)
 	sample.CPU.Usage = 20
 	if err := service.Evaluate(context.Background(), hosts.User{ID: "member", Role: "member"}, "linux", sample); err != nil {

@@ -143,6 +143,9 @@ html[data-backdrop] .dt-card { background: hsl(var(--card) / var(--bd-card)); }
   overflow: hidden;
   gap: 1px;
 }
+.dt-tabs[data-more-left="true"] { mask-image: linear-gradient(to right, transparent, #000 28px); }
+.dt-tabs[data-more-right="true"] { mask-image: linear-gradient(to left, transparent, #000 28px); }
+.dt-tabs[data-more-left="true"][data-more-right="true"] { mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
 .dt-tab {
   position: relative;
   display: flex;

@@ -45,6 +45,20 @@ export function TabStrip({ tabs, active, split, actions }: { tabs: StripTab[]; a
   useEffect(() => {
     box.current?.querySelector<HTMLElement>("[aria-selected='true']")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [active, tabs.length]);
+  // U-15: tabs scrolled out of view left no trace; fade the edge that hides some.
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const mark = () => {
+      el.dataset.moreLeft = String(el.scrollLeft > 1);
+      el.dataset.moreRight = String(el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
+    };
+    mark();
+    el.addEventListener("scroll", mark, { passive: true });
+    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(mark);
+    observer?.observe(el);
+    return () => { el.removeEventListener("scroll", mark); observer?.disconnect(); };
+  }, [tabs.length]);
 
   // The tab follows the pointer and the others slide out of the way; only the
   // final order reaches the workbench.

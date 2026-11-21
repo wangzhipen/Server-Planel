@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import "@/i18n/pages/inspection-fixes";
 
 /* Port forwarding: a port on this computer reaches a port on a host (or
    on the host's network) through the panel, so local tools such as a
@@ -58,7 +59,7 @@ export function importForwards(text: string, hosts: HostOption[]) {
 }
 
 export function ForwardsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const request = useDesktopRequest();
   const { forwards } = useNativeState();
   const hosts = useV8Query((signal) => v8Api.listHosts({ signal }), [open], { enabled: open, passSignal: true, dedupKey: "hosts-list" });
@@ -94,7 +95,7 @@ export function ForwardsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
             <div className="flex flex-wrap gap-1.5 sm:col-span-2">{FORWARD_PRESETS.map(([name, port]) => <PlainButton key={name} type="button" onClick={() => setDraft({ ...draft, port: String(port), name: draft.name || name })} className={cn("rounded-md border px-2 py-0.5 text-xs", draft.port === String(port) ? "border-primary text-primary" : "text-muted-foreground hover:bg-muted")}>{name} {port}</PlainButton>)}</div>
             <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("目标端口", "Target port")}</span><Input inputMode="numeric" value={draft.port} onChange={(event) => setDraft({ ...draft, port: event.target.value })} className="h-9 w-full rounded-md border bg-background px-3 text-sm" /></label>
             <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("本机端口（留空自动分配）", "Local port (empty: pick one)")}</span><Input inputMode="numeric" value={draft.localPort} onChange={(event) => setDraft({ ...draft, localPort: event.target.value })} className="h-9 w-full rounded-md border bg-background px-3 text-sm" /></label>
-            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("目标地址（留空为主机本身）", "Target address (empty: the host itself)")}</span><Input value={draft.target} placeholder="10.0.0.5" onChange={(event) => setDraft({ ...draft, target: event.target.value })} className="h-9 w-full rounded-md border bg-background px-3 text-sm" /></label>
+            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("目标地址（留空为主机本身）", "Target address (empty: the host itself)")}</span><Input value={draft.target} placeholder={t("inspectionFixes.forwardTargetExample")} onChange={(event) => setDraft({ ...draft, target: event.target.value })} className="h-9 w-full rounded-md border bg-background px-3 text-sm" /></label>
             <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("名称", "Name")}</span><Input value={draft.name} maxLength={80} onChange={(event) => setDraft({ ...draft, name: event.target.value })} className="h-9 w-full rounded-md border bg-background px-3 text-sm" /></label>
             {problem && <p role="alert" className="text-xs text-destructive sm:col-span-2">{problem}</p>}
             <div className="flex justify-end gap-2 sm:col-span-2">

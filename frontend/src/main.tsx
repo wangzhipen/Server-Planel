@@ -6,10 +6,12 @@ import "@/styles/index.css";
 import "@/styles/backdrops.css";
 import { applyPreferences } from "@/lib/preferences";
 import { installSlowRequestTracking } from "@/lib/slow-requests";
+import { installTruncateHints } from "@/lib/truncate-hints";
 
 // Accent colour, font size, density and motion from Settings → Appearance.
 applyPreferences();
 installSlowRequestTracking();
+installTruncateHints();
 
 // An English reader's dictionary is fetched before the first paint so the
 // shell never flashes Chinese labels; a failed fetch falls back to Chinese.
