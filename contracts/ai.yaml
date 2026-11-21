@@ -246,6 +246,26 @@ routes:
     path: /api/v8/ai/runs/{runId}/retry-now
     response: V8AIRetryNow
     permission: authenticated
+  - name: ai.workspaces
+    method: GET
+    path: /api/v8/ai/workspaces
+    response: V8AIWorkspaces
+    permission: authenticated
+  - name: ai.workspace.delete
+    method: DELETE
+    path: /api/v8/ai/workspaces/{workspaceId}
+    response: V8AIResult
+    permission: authenticated
+  - name: ai.workspace.tree
+    method: GET
+    path: /api/v8/ai/workspaces/{workspaceId}/tree
+    response: V8AIWorkspaceTree
+    permission: authenticated
+  - name: ai.workspace.file
+    method: GET
+    path: /api/v8/ai/workspaces/{workspaceId}/file
+    response: V8AIWorkspaceFile
+    permission: authenticated
   - name: ai.undo
     method: POST
     path: /api/v8/ai/undo
@@ -876,6 +896,18 @@ schema:
       success: boolean
       run: object
       steps: object[]
+  V8AIWorkspaces:
+    fields:
+      success: boolean
+      workspaces: object[]
+  V8AIWorkspaceTree:
+    fields:
+      success: boolean
+      tree: object
+  V8AIWorkspaceFile:
+    fields:
+      success: boolean
+      file: object
   V8AIRetryNow:
     fields:
       success: boolean

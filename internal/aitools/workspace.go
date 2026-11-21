@@ -1,0 +1,488 @@
+package aitools
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/ai"
+	"github.com/dapenginfo/server-panel-v4/internal/fileaccess"
+	"github.com/dapenginfo/server-panel-v4/internal/hostexec"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+)
+
+// Workspaces (AG3, docs/ai-agent-upgrade-design-2026-11.md §2–3): a project
+// directory on a Linux host the assistant reads (and, from AG4, changes) like
+// a developer would. Every path is relative to the workspace root and is
+// resolved on the host (symbolic links included) before use, so nothing
+// outside the root is read. Scripts are POSIX sh without literal tabs.
+
+// workspaceResultChars bounds what one tool call returns to the model.
+const workspaceResultChars = 32_000
+
+var (
+	errWorkspaceRoot    = errors.New("工作区根目录不能是系统目录、面板目录或 /、/home、/srv 这类顶层目录本身，请选项目所在的子目录")
+	errWorkspaceWindows = errors.New("工作区只支持 Linux 主机")
+	errWorkspacePath    = errors.New("路径必须在工作区根目录之内（相对路径，如 src/main.go）")
+	errWorkspaceAIOff   = errors.New("这台主机已关闭 AI 访问")
+)
+
+// workspaceSkipDirs are left out of trees, searches and counts.
+var workspaceSkipDirs = []string{".git", "node_modules", "dist", "build", "target", "vendor", ".venv", "venv", "__pycache__", ".next", ".nuxt", ".cache", ".server-panel", "coverage"}
+
+// rootForbidden are trees no workspace may be in; rootTopLevel may not be a
+// workspace themselves, only hold one.
+var rootForbidden = []string{"/proc", "/sys", "/dev", "/run", "/boot", "/etc", "/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/var/lib/server-panel", "/var/log", "/opt/server-panel", "/usr/local/bin/server-panel"}
+
+// cleanWorkspaceRoot checks a root as the user or model gave it, and again
+// after the host resolved its links.
+func cleanWorkspaceRoot(raw string) (string, error) {
+	root, err := cleanFilePath(raw, false)
+	if err != nil {
+		return "", err
+	}
+	if guardedLinux[root] || root == "/var/www" || root == "/var/lib" {
+		return "", errWorkspaceRoot
+	}
+	for _, prefix := range rootForbidden {
+		if root == prefix || strings.HasPrefix(root, prefix+"/") {
+			return "", errWorkspaceRoot
+		}
+	}
+	return root, nil
+}
+
+// workspacePath turns a path the model gave into one under root (still to be
+// resolved on the host). Empty means the root.
+func workspacePath(root, raw string) (string, error) {
+	value := strings.TrimSpace(raw)
+	if strings.ContainsAny(value, "\x00\r\n") || len(value) > 1024 {
+		return "", errWorkspacePath
+	}
+	if value == "" || value == "." {
+		return root, nil
+	}
+	if !strings.HasPrefix(value, "/") {
+		value = root + "/" + value
+	}
+	clean := path.Clean(value)
+	if clean != root && !strings.HasPrefix(clean, root+"/") {
+		return "", errWorkspacePath
+	}
+	return clean, nil
+}
+
+// relPath is p relative to root, "." for the root itself.
+func relPath(root, p string) string {
+	if p == root {
+		return "."
+	}
+	return strings.TrimPrefix(p, root+"/")
+}
+
+// resolveScript opens every workspace script: R is the root; inside() puts
+// the resolved form of a path in P and fails for one outside R. realpath -m
+// follows links in the parts that exist.
+func resolveScript(root string) string {
+	return "export LC_ALL=C; R=" + shQuote(root) + "; cd -- \"$R\" 2>/dev/null || { echo 'ERR workspace root is missing'; exit 3; }\n" +
+		"inside() { P=$(realpath -m -- \"$1\" 2>/dev/null) || P=$(readlink -f -- \"$1\" 2>/dev/null) || P=\"$1\"; case \"$P\" in \"$R\"|\"$R\"/*) return 0;; esac; echo 'ERR path leads outside the workspace'; exit 4; }\n"
+}
+
+// pruneExpr is a find expression that skips workspaceSkipDirs.
+func pruneExpr() string {
+	parts := make([]string, 0, len(workspaceSkipDirs))
+	for _, name := range workspaceSkipDirs {
+		parts = append(parts, "-name "+shQuote(name))
+	}
+	return "\\( -type d \\( " + strings.Join(parts, " -o ") + " \\) \\) -prune"
+}
+
+// workspaceCall is a resolved call: the workspace and its host checks done.
+type workspaceCall struct {
+	ws   ai.Workspace
+	call ai.LocalCall
+}
+
+// linuxHostForAI checks the caller may work on a host's files with the AI.
+func (d *Deps) linuxHostForAI(ctx context.Context, call ai.LocalCall, hostID string) error {
+	if d.workspaceHost != nil {
+		return d.workspaceHost(hostID)
+	}
+	if d.Hosts == nil {
+		return errors.New("host inventory is unavailable")
+	}
+	host, err := d.Hosts.AuthorizeHost(d.user(call), hostID)
+	if err != nil {
+		return hosts.ErrDenied
+	}
+	if hostexec.IsWindows(host.OS) {
+		return errWorkspaceWindows
+	}
+	if d.hostAccess(ctx, hostID) == ai.HostAIOff {
+		return errWorkspaceAIOff
+	}
+	// Source trees hold configuration and keys: reading them is work on the
+	// host, not a look at its health.
+	return d.requireLevel(call, hostID, hosts.LevelOperate)
+}
+
+// workspace finds the workspace a call names, or the one the user used last
+// (on the conversation's host when it has one).
+func (d *Deps) workspace(ctx context.Context, call ai.LocalCall) (workspaceCall, error) {
+	if d.AI == nil {
+		return workspaceCall{}, errors.New("workspaces are unavailable")
+	}
+	var ws ai.Workspace
+	if id := arg(call.Arguments, "workspaceId"); id != "" {
+		found, err := d.AI.Workspace(ctx, call.UserID, id)
+		if err != nil {
+			return workspaceCall{}, err
+		}
+		ws = found
+	} else {
+		items, err := d.AI.Workspaces(ctx, call.UserID)
+		if err != nil {
+			return workspaceCall{}, err
+		}
+		for _, item := range items {
+			if call.HostID == "" || item.HostID == call.HostID {
+				ws = item
+				break
+			}
+		}
+		if ws.ID == "" {
+			return workspaceCall{}, ai.ErrWorkspaceNotFound
+		}
+	}
+	if err := d.linuxHostForAI(ctx, call, ws.HostID); err != nil {
+		return workspaceCall{}, err
+	}
+	return workspaceCall{ws: ws, call: call}, nil
+}
+
+// run runs a workspace script (resolveScript is prepended) and returns its
+// output; an "ERR …" first line becomes the error.
+func (d *Deps) runInWorkspace(ctx context.Context, w workspaceCall, body string, timeout time.Duration) (string, hostexec.Result, error) {
+	var result hostexec.Result
+	var err error
+	switch {
+	case d.workspaceRun != nil:
+		result, err = d.workspaceRun(ctx, w.ws.HostID, resolveScript(w.ws.Root)+body)
+	case d.Exec == nil:
+		return "", hostexec.Result{}, errors.New("host execution is unavailable")
+	default:
+		result, err = d.Exec.Run(ctx, d.user(w.call), w.ws.HostID, resolveScript(w.ws.Root)+body, timeout)
+	}
+	if err != nil {
+		return "", result, hostTransportError{err}
+	}
+	output := strings.TrimRight(result.Output, "\r\n")
+	if strings.HasPrefix(output, "ERR ") {
+		line, _, _ := strings.Cut(output, "\n")
+		return "", result, errors.New(strings.TrimPrefix(line, "ERR "))
+	}
+	return output, result, nil
+}
+
+// checkReadable refuses files the panel never shows the AI (keys, shadow)
+// and sensitive ones the caller may not read.
+func (d *Deps) checkReadable(call ai.LocalCall, hostID string, paths ...string) error {
+	manage := func() bool { return d.requireLevel(call, hostID, hosts.LevelManage) == nil }
+	return fileaccess.CheckRead(manage, paths...)
+}
+
+// clip bounds a result for the model and says so.
+func clip(text string) (string, bool) {
+	if len(text) <= workspaceResultChars {
+		return text, false
+	}
+	return truncate(text, workspaceResultChars) + "\n…（结果过长已截断，请缩小范围）", true
+}
+
+const workspaceIDHelp = "工作区 ID（ws_open / ws_list 返回）；省略时用最近使用的工作区"
+
+func wsParams(properties map[string]any, required ...string) map[string]any {
+	properties["workspaceId"] = str(workspaceIDHelp)
+	return object(properties, required...)
+}
+
+func (d *Deps) workspaceTools(operator bool) []ai.LocalTool {
+	if !operator || (!d.definitions && ((d.Exec == nil && d.workspaceRun == nil) || d.AI == nil)) {
+		return nil
+	}
+	tools := []ai.LocalTool{
+		{Name: "ws_open", ReadOnly: true, Description: "打开（绑定）主机上的一个项目目录作为工作区，并探测它：属主、是否 git 仓库、语言与包管理器、package.json 脚本 / Makefile 目标、主机上可用的 rg/git/node/go/python/docker、文件数与体积。之后 code_* / git_* 工具都在这个目录里工作，路径用相对路径。读懂或修改一个真实项目前先调用；只支持 Linux 主机。", Parameters: object(map[string]any{"hostId": str(hostIDHelp), "root": str("项目目录的绝对路径，如 /srv/apps/shop")}, "root"), Run: d.wsOpen},
+		{Name: "ws_list", ReadOnly: true, Description: "列出你打开过的工作区（主机、目录、探测结果、最近使用时间）。", Parameters: object(map[string]any{}), Run: d.wsList},
+		{Name: "ws_summary", ReadOnly: true, Description: "一次读懂工作区：前两层目录树、主要语言占比、入口与构建 / 测试 / 运行命令、README 开头、最近 10 条提交。读一个陌生的大项目时第一步调用。", Parameters: wsParams(map[string]any{}), Run: d.wsSummary},
+	}
+	tools = append(tools, d.codeTools()...)
+	tools = append(tools, d.gitTools()...)
+	return tools
+}
+
+func (d *Deps) wsOpen(ctx context.Context, call ai.LocalCall) (any, error) {
+	if d.AI == nil {
+		return nil, errors.New("workspaces are unavailable")
+	}
+	hostID, err := hostArg(call)
+	if err != nil {
+		return nil, err
+	}
+	root, err := cleanWorkspaceRoot(arg(call.Arguments, "root"))
+	if err != nil {
+		return nil, err
+	}
+	if err := d.linuxHostForAI(ctx, call, hostID); err != nil {
+		return nil, err
+	}
+	output, _, err := d.runInWorkspace(ctx, workspaceCall{ws: ai.Workspace{HostID: hostID, Root: root}, call: call}, probeScript, 60*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	probe := parseProbe(output)
+	// The root again, links resolved: a link into /etc is still /etc.
+	resolved, err := cleanWorkspaceRoot(probe.root)
+	if err != nil {
+		return nil, err
+	}
+	if resolved != root {
+		// The record is kept under the real path, so it matches later checks.
+		root = resolved
+	}
+	ws, err := d.AI.SaveWorkspace(ctx, ai.Workspace{UserID: call.UserID, HostID: hostID, Root: root, Owner: probe.owner, Git: probe.git, Detected: probe.detected})
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"workspace": ws, "next": "先用 ws_summary 读懂项目结构，再用 code_grep / code_read 看具体代码"}, nil
+}
+
+// probeScript prints KEY value lines about the workspace at R.
+var probeScript = strings.Join([]string{
+	`[ -d "$R" ] || { echo 'ERR not a directory'; exit 3; }`,
+	`echo "ROOT $(pwd -P)"`,
+	`echo "OWNER $(stat -c %U . 2>/dev/null)"`,
+	`[ -e .git ] && echo GIT`,
+	`for f in package.json go.mod pyproject.toml requirements.txt setup.py Pipfile Cargo.toml pom.xml build.gradle composer.json Gemfile Dockerfile docker-compose.yml docker-compose.yaml compose.yaml Makefile pnpm-lock.yaml yarn.lock package-lock.json bun.lockb manage.py artisan index.html tsconfig.json vite.config.ts vite.config.js next.config.js nuxt.config.ts .env.example README.md; do [ -e "$f" ] && echo "FILE $f"; done`,
+	`for c in rg fd git node npm pnpm yarn bun go python3 pip3 java mvn php composer cargo docker ctags; do command -v "$c" >/dev/null 2>&1 && echo "CMD $c"; done`,
+	`[ -f package.json ] && sed -n '/"scripts"[[:space:]]*:/,/}/p' package.json | head -n 40 | sed 's/^/PKG /'`,
+	`[ -f Makefile ] && grep -E '^[A-Za-z0-9_.-]+:' Makefile | cut -d: -f1 | head -n 30 | sed 's/^/MAKE /'`,
+	`echo "COUNT $(timeout 15 find . ` + pruneExpr() + ` -o -type f -print 2>/dev/null | head -n 200001 | wc -l)"`,
+	`echo "SIZE $(timeout 15 du -sh . 2>/dev/null | cut -f1)"`,
+}, "\n")
+
+type workspaceProbe struct {
+	root, owner string
+	git         bool
+	detected    map[string]any
+}
+
+func parseProbe(output string) workspaceProbe {
+	probe := workspaceProbe{detected: map[string]any{}}
+	files, commands, scripts, targets := []string{}, []string{}, []string{}, []string{}
+	for _, line := range strings.Split(output, "\n") {
+		key, value, _ := strings.Cut(strings.TrimRight(line, "\r"), " ")
+		value = strings.TrimSpace(value)
+		switch key {
+		case "ROOT":
+			probe.root = value
+		case "OWNER":
+			probe.owner = value
+		case "GIT":
+			probe.git = true
+		case "FILE":
+			files = append(files, value)
+		case "CMD":
+			commands = append(commands, value)
+		case "PKG":
+			// "build": "vite build",
+			if name, command, ok := strings.Cut(value, ":"); ok {
+				name = strings.Trim(strings.TrimSpace(name), `"`)
+				command = strings.Trim(strings.TrimSpace(command), `",`)
+				if name != "" && name != "scripts" && command != "" && command != "{" {
+					scripts = append(scripts, name+": "+command)
+				}
+			}
+		case "MAKE":
+			targets = append(targets, value)
+		case "COUNT":
+			if count, err := strconv.Atoi(value); err == nil {
+				probe.detected["files"] = count
+			}
+		case "SIZE":
+			probe.detected["size"] = value
+		}
+	}
+	probe.detected["markers"] = files
+	probe.detected["tools"] = commands
+	if len(scripts) > 0 {
+		probe.detected["scripts"] = scripts
+	}
+	if len(targets) > 0 {
+		probe.detected["makeTargets"] = targets
+	}
+	probe.detected["stack"] = detectStack(files)
+	return probe
+}
+
+// detectStack names the languages and package manager the marker files
+// point to.
+func detectStack(files []string) map[string]any {
+	has := map[string]bool{}
+	for _, file := range files {
+		has[file] = true
+	}
+	languages := []string{}
+	add := func(ok bool, name string) {
+		if ok {
+			languages = append(languages, name)
+		}
+	}
+	add(has["package.json"], "javascript")
+	add(has["tsconfig.json"], "typescript")
+	add(has["go.mod"], "go")
+	add(has["pyproject.toml"] || has["requirements.txt"] || has["setup.py"] || has["Pipfile"] || has["manage.py"], "python")
+	add(has["Cargo.toml"], "rust")
+	add(has["pom.xml"] || has["build.gradle"], "java")
+	add(has["composer.json"] || has["artisan"], "php")
+	add(has["Gemfile"], "ruby")
+	stack := map[string]any{"languages": languages}
+	switch {
+	case has["pnpm-lock.yaml"]:
+		stack["packageManager"] = "pnpm"
+	case has["yarn.lock"]:
+		stack["packageManager"] = "yarn"
+	case has["bun.lockb"]:
+		stack["packageManager"] = "bun"
+	case has["package-lock.json"] || has["package.json"]:
+		stack["packageManager"] = "npm"
+	}
+	if has["Dockerfile"] || has["docker-compose.yml"] || has["docker-compose.yaml"] || has["compose.yaml"] {
+		stack["docker"] = true
+	}
+	return stack
+}
+
+func (d *Deps) wsList(ctx context.Context, call ai.LocalCall) (any, error) {
+	if d.AI == nil {
+		return nil, errors.New("workspaces are unavailable")
+	}
+	items, err := d.AI.Workspaces(ctx, call.UserID)
+	if err != nil {
+		return nil, err
+	}
+	if len(items) > 30 {
+		items = items[:30]
+	}
+	return map[string]any{"workspaces": items, "count": len(items)}, nil
+}
+
+func (d *Deps) wsSummary(ctx context.Context, call ai.LocalCall) (any, error) {
+	w, err := d.workspace(ctx, call)
+	if err != nil {
+		return nil, err
+	}
+	body := strings.Join([]string{
+		`echo '== TREE'`,
+		`find . -mindepth 1 -maxdepth 2 ` + pruneExpr() + ` -o -print 2>/dev/null | sed 's|^\./||' | sort | head -n 200`,
+		`echo '== EXT'`,
+		`timeout 15 find . ` + pruneExpr() + ` -o -type f -name '*.*' -print 2>/dev/null | head -n 100000 | sed 's|.*\.||' | sort | uniq -c | sort -rn | head -n 15`,
+		`echo '== README'`,
+		`for f in README.md README README.rst readme.md; do [ -f "$f" ] && { head -n 80 -- "$f" | cut -c1-300; break; }; done`,
+		`echo '== GIT'`,
+		`[ -e .git ] && git -c safe.directory='*' log --oneline --decorate -n 10 2>/dev/null`,
+		`true`,
+	}, "\n")
+	output, _, err := d.runInWorkspace(ctx, w, body, 60*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	sections := splitSections(output)
+	d.AI.TouchWorkspace(ctx, call.UserID, w.ws.ID)
+	tree, _ := clip(sections["TREE"])
+	readme, _ := clip(maskSecrets(sections["README"]))
+	return map[string]any{
+		"workspace": w.ws, "tree": tree, "languages": parseExtCounts(sections["EXT"]),
+		"readme": readme, "recentCommits": sections["GIT"],
+	}, nil
+}
+
+// splitSections splits "== NAME" headed output.
+func splitSections(output string) map[string]string {
+	out := map[string]string{}
+	name := ""
+	var lines []string
+	flush := func() {
+		if name != "" {
+			out[name] = strings.TrimSpace(strings.Join(lines, "\n"))
+		}
+	}
+	for _, line := range strings.Split(output, "\n") {
+		if strings.HasPrefix(line, "== ") {
+			flush()
+			name, lines = strings.TrimSpace(strings.TrimPrefix(line, "== ")), nil
+			continue
+		}
+		lines = append(lines, strings.TrimRight(line, "\r"))
+	}
+	flush()
+	return out
+}
+
+func parseExtCounts(text string) []map[string]any {
+	out := []map[string]any{}
+	for _, line := range strings.Split(text, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) != 2 || len(fields[1]) > 12 {
+			continue
+		}
+		count, err := strconv.Atoi(fields[0])
+		if err != nil {
+			continue
+		}
+		out = append(out, map[string]any{"ext": fields[1], "files": count})
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i]["files"].(int) > out[j]["files"].(int) })
+	return out
+}
+
+// workspaceError is a short line for a script failure without output.
+func workspaceError(what string, result hostexec.Result) error {
+	if result.TimedOut {
+		return fmt.Errorf("%s timed out; narrow the path or pattern", what)
+	}
+	return fmt.Errorf("%s failed (exit %d)", what, result.ExitCode)
+}
+
+// WorkspaceTree and WorkspaceRead serve the workspace window (AG3 API): the
+// same checks as the AI's code_tree and code_read, for the person.
+func (d *Deps) WorkspaceTree(ctx context.Context, userID, role, workspaceID, dir string, depth int) (any, error) {
+	return forPerson(d.codeTree(ctx, ai.LocalCall{UserID: userID, Role: role, Arguments: map[string]any{"workspaceId": workspaceID, "path": dir, "depth": float64(depth), "showHidden": true}}))
+}
+
+func (d *Deps) WorkspaceRead(ctx context.Context, userID, role, workspaceID, file string, start, lines int) (any, error) {
+	return forPerson(d.codeRead(ctx, ai.LocalCall{UserID: userID, Role: role, Arguments: map[string]any{"workspaceId": workspaceID, "path": file, "startLine": float64(start), "lines": float64(lines)}}))
+}
+
+// hostTransportError is a failure to reach the host, as opposed to a refusal
+// written for the person (outside the workspace, binary file and so on).
+type hostTransportError struct{ error }
+
+func (e hostTransportError) Unwrap() error { return e.error }
+
+// UserFacingError is a workspace error whose text is meant for the person.
+type UserFacingError struct{ error }
+
+func (e UserFacingError) Unwrap() error { return e.error }
+
+func forPerson(result any, err error) (any, error) {
+	var transport hostTransportError
+	if err == nil || errors.As(err, &transport) || errors.Is(err, hosts.ErrDenied) || errors.Is(err, ai.ErrWorkspaceNotFound) {
+		return result, err
+	}
+	return nil, UserFacingError{err}
+}

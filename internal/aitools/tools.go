@@ -86,6 +86,9 @@ type Deps struct {
 	WebGuard func(net.IP) bool
 	// definitions builds the tools without anything behind them (Definitions).
 	definitions bool
+	// workspaceRun and workspaceHost stand in for the host in workspace tests.
+	workspaceRun  func(ctx context.Context, hostID, script string) (hostexec.Result, error)
+	workspaceHost func(hostID string) error
 }
 
 // Definitions is every tool the assistant can be offered to a user of role,
@@ -209,6 +212,8 @@ func (d *Deps) Toolset() ai.LocalToolset {
 		tools = append(tools, d.opsTools(admin)...)
 		tools = append(tools, d.hostOpTools(operator)...)
 		tools = append(tools, d.fileTools(operator)...)
+		tools = append(tools, d.workspaceTools(operator)...)
+		tools = append(tools, d.serverTools()...)
 		tools = append(tools, d.configTools(operator)...)
 		tools = append(tools, d.jobTools(operator)...)
 		tools = append(tools, d.changeTools()...)

@@ -1,0 +1,166 @@
+package ai
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+)
+
+// A workspace (AG3) is a project directory on a host the assistant works in:
+// (host, root). Code tools take paths relative to its root and never leave
+// it. The panel keeps which workspaces a user opened and what was found in
+// them (languages, package manager, scripts, tools on the host).
+
+const maxWorkspacesPerUser = 100
+
+var ErrWorkspaceNotFound = errorText("workspace not found; open one with ws_open")
+
+var workspaceTables = []string{
+	`CREATE TABLE IF NOT EXISTS ai_workspaces (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, host_id TEXT NOT NULL, root TEXT NOT NULL, owner TEXT NOT NULL, git INTEGER NOT NULL, detected TEXT NOT NULL, trusted TEXT NOT NULL, created_at TEXT NOT NULL, used_at TEXT NOT NULL, UNIQUE (user_id, host_id, root))`,
+	`CREATE INDEX IF NOT EXISTS ai_workspaces_used ON ai_workspaces (user_id, used_at)`,
+}
+
+func init() { extensionTables = append(extensionTables, workspaceTables...) }
+
+type Workspace struct {
+	ID       string         `json:"id"`
+	UserID   string         `json:"-"`
+	HostID   string         `json:"hostId"`
+	Root     string         `json:"root"`
+	Owner    string         `json:"owner"`
+	Git      bool           `json:"git"`
+	Detected map[string]any `json:"detected"`
+	// Trusted are commands the user let the assistant run here without
+	// asking again (AG4).
+	Trusted   []string `json:"trusted"`
+	CreatedAt string   `json:"createdAt"`
+	UsedAt    string   `json:"usedAt"`
+}
+
+const workspaceColumns = `id, user_id, host_id, root, owner, git, detected, trusted, created_at, used_at`
+
+type rowScanner interface{ Scan(...any) error }
+
+func scanWorkspace(row rowScanner) (Workspace, error) {
+	var item Workspace
+	var git int
+	var detected, trusted string
+	if err := row.Scan(&item.ID, &item.UserID, &item.HostID, &item.Root, &item.Owner, &git, &detected, &trusted, &item.CreatedAt, &item.UsedAt); err != nil {
+		return Workspace{}, err
+	}
+	item.Git = git != 0
+	_ = json.Unmarshal([]byte(detected), &item.Detected)
+	_ = json.Unmarshal([]byte(trusted), &item.Trusted)
+	if item.Detected == nil {
+		item.Detected = map[string]any{}
+	}
+	if item.Trusted == nil {
+		item.Trusted = []string{}
+	}
+	return item, nil
+}
+
+// SaveWorkspace records a workspace the user opened, or refreshes what is
+// known about one opened before (same host and root).
+func (s *Service) SaveWorkspace(ctx context.Context, input Workspace) (Workspace, error) {
+	if !s.extensions() {
+		return Workspace{}, ErrUnavailable
+	}
+	input.UserID, input.HostID, input.Root = strings.TrimSpace(input.UserID), strings.TrimSpace(input.HostID), strings.TrimSpace(input.Root)
+	if input.UserID == "" || input.HostID == "" || !strings.HasPrefix(input.Root, "/") || len(input.Root) > 1024 {
+		return Workspace{}, ErrInvalid
+	}
+	detected, _ := json.Marshal(input.Detected)
+	now := formatTime(time.Now())
+	git := 0
+	if input.Git {
+		git = 1
+	}
+	var id string
+	err := s.db.QueryRowContext(ctx, `SELECT id FROM ai_workspaces WHERE user_id=? AND host_id=? AND root=?`, input.UserID, input.HostID, input.Root).Scan(&id)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		var count int
+		if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM ai_workspaces WHERE user_id=?`, input.UserID).Scan(&count); err != nil {
+			return Workspace{}, err
+		}
+		if count >= maxWorkspacesPerUser {
+			// The one unused the longest makes room.
+			_, _ = s.db.ExecContext(ctx, `DELETE FROM ai_workspaces WHERE id IN (SELECT id FROM ai_workspaces WHERE user_id=? ORDER BY used_at ASC LIMIT 1)`, input.UserID)
+		}
+		buffer := make([]byte, 8)
+		_, _ = rand.Read(buffer)
+		id = "ws_" + hex.EncodeToString(buffer)
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO ai_workspaces (`+workspaceColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, input.UserID, input.HostID, input.Root, input.Owner, git, string(detected), "[]", now, now); err != nil {
+			return Workspace{}, err
+		}
+	case err != nil:
+		return Workspace{}, err
+	default:
+		if _, err := s.db.ExecContext(ctx, `UPDATE ai_workspaces SET owner=?, git=?, detected=?, used_at=? WHERE id=?`, input.Owner, git, string(detected), now, id); err != nil {
+			return Workspace{}, err
+		}
+	}
+	return s.Workspace(ctx, input.UserID, id)
+}
+
+// Workspaces are the user's workspaces, the most recently used first.
+func (s *Service) Workspaces(ctx context.Context, userID string) ([]Workspace, error) {
+	if !s.extensions() {
+		return nil, ErrUnavailable
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT `+workspaceColumns+` FROM ai_workspaces WHERE user_id=? ORDER BY used_at DESC, id`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Workspace{}
+	for rows.Next() {
+		item, err := scanWorkspace(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, item)
+	}
+	return out, rows.Err()
+}
+
+// Workspace is one of the user's workspaces.
+func (s *Service) Workspace(ctx context.Context, userID, id string) (Workspace, error) {
+	if !s.extensions() {
+		return Workspace{}, ErrUnavailable
+	}
+	item, err := scanWorkspace(s.db.QueryRowContext(ctx, `SELECT `+workspaceColumns+` FROM ai_workspaces WHERE id=? AND user_id=?`, strings.TrimSpace(id), userID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Workspace{}, ErrWorkspaceNotFound
+	}
+	return item, err
+}
+
+// TouchWorkspace marks a workspace as just used.
+func (s *Service) TouchWorkspace(ctx context.Context, userID, id string) {
+	if s.extensions() {
+		_, _ = s.db.ExecContext(ctx, `UPDATE ai_workspaces SET used_at=? WHERE id=? AND user_id=?`, formatTime(time.Now()), id, userID)
+	}
+}
+
+// ForgetWorkspace removes the panel's record of a workspace; nothing on the
+// host changes.
+func (s *Service) ForgetWorkspace(ctx context.Context, userID, id string) error {
+	if !s.extensions() {
+		return ErrUnavailable
+	}
+	result, err := s.db.ExecContext(ctx, `DELETE FROM ai_workspaces WHERE id=? AND user_id=?`, strings.TrimSpace(id), userID)
+	if err != nil {
+		return err
+	}
+	if count, _ := result.RowsAffected(); count == 0 {
+		return ErrWorkspaceNotFound
+	}
+	return nil
+}

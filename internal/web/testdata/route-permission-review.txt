@@ -7,6 +7,7 @@
 # account, API tokens, MFA, sessions, client settings sync: the caller's own account only
 # AI conversations, memory, prompts, runs, actions, ops plans: owner-scoped in internal/ai and internal/aiops; host tools re-check host access and L2/L3 confirmation
 # AI host access and drafts: the handler authorizes the named host for the caller (AIExtraHandler.HostAIAccess, Draft); drafts return text only
+# AI workspaces: owner-scoped in internal/ai (Workspace, ForgetWorkspace); reading re-checks host access, AI access and operate level in aitools
 # AI waiting changes: owner-scoped by user id in internal/ai (Waiting, ConfirmWaiting, RejectWaiting); confirming re-checks host AI access and L3 needs highRisk
 # alert center: events and rules filtered to hosts the caller can see (AlertCenterHandler.visible)
 # backups: policies and artifacts owner- and host-checked in internal/backupcenter
@@ -67,6 +68,7 @@ POST /api/v8/ai/conversations/{conversationId}/ratings
 POST /api/v8/ai/runs/{runId}/pause
 POST /api/v8/ai/runs/{runId}/resume
 POST /api/v8/ai/runs/{runId}/retry-now
+DELETE /api/v8/ai/workspaces/{workspaceId}
 POST /api/v8/ai/memory
 POST /api/v8/ai/ops/plans
 POST /api/v8/ai/ops/plans/{planId}/cancel

@@ -195,6 +195,8 @@ type Services struct {
 	PanelLog *panellog.Ring
 	// HostExec runs one command on a host (shared with the AI tools).
 	HostExec *hostexec.Executor
+	// AIWorkspaceFiles reads AI workspaces for the workspace window (AG3).
+	AIWorkspaceFiles api.AIWorkspaceFiles
 	// Runbooks runs runbooks' executable steps as tasks.
 	Runbooks *runbook.Runner
 	// Batches runs one command on several hosts as a task.

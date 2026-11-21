@@ -950,6 +950,20 @@ export const SERVER_MESSAGES: Array<[string, string]> = [
   ["已取消", "Cancelled"],
   ["读取访问令牌：%w", "Reading the access token: $1"],
   ["写入访问令牌：%w", "Writing the access token: $1"],
+  ["不是 git 仓库", "Not a git repository"],
+  ["版本号不合法", "That revision is not valid"],
+  ["需要 rev（提交号、分支或标签）", "rev is required (a commit, branch or tag)"],
+  ["工作区根目录不能是系统目录、面板目录或 /、/home、/srv 这类顶层目录本身，请选项目所在的子目录", "A workspace root cannot be a system or panel directory, or a top-level directory such as /, /home or /srv itself; pick the project's own folder"],
+  ["工作区只支持 Linux 主机", "Workspaces work on Linux hosts only"],
+  ["路径必须在工作区根目录之内（相对路径，如 src/main.go）", "The path must stay inside the workspace (a relative path such as src/main.go)"],
+  ["只支持 Linux 主机", "Linux hosts only"],
+  ["给 domain 或 port 其一", "Give a domain or a port"],
+  ["需要 pattern（一行，不超过 300 字符）", "pattern is required (one line, at most 300 characters)"],
+  ["symbol 只能是一个标识符，如 handleLogin", "symbol must be one identifier, such as handleLogin"],
+  ["pattern 不合法", "That pattern is not valid"],
+  ["glob 不合法", "That glob is not valid"],
+  ["domain 不合法", "That domain is not valid"],
+  ["sections 不合法", "Those sections are not valid"],
 ];
 
 // %s, %d, %v, %w, %q and float values such as %.0f (U-04).
