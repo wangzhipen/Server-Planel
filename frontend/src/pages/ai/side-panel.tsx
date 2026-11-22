@@ -25,6 +25,9 @@ import type { WorkspaceView } from "@/components/ai-workspace/workspace-window";
 import { cn } from "@/lib/utils";
 import { PanelTerminals, usePanelTerminals } from "@/pages/ai/side-panel-terminals";
 import { ProjectMemoryPanel } from "@/pages/ai/side-panel-memory";
+import { StagedReview } from "@/pages/ai/side-panel-review";
+import "@/i18n/pages/ai-review";
+import type { StagedFile } from "@/lib/ai-review";
 import { PanelAgents } from "@/pages/ai/agent-table";
 import "@/i18n/pages/ai-agents";
 import type { ProjectMemory } from "@/lib/ai-side-panel";
@@ -35,6 +38,8 @@ import { tokenLabel, type ChatItem } from "@/pages/ai/transcript";
 const WorkspaceWindow = lazy(() => import("@/components/ai-workspace/workspace-window"));
 
 const CHOICE_KEY = "ai-side-panel";
+/** Sent on window when something outside the panel changed what it shows. */
+export const PANEL_RELOAD_EVENT = "server-panel:ai-panel-reload";
 /** Below this page width the panel is a drawer. */
 const INLINE_WIDTH = 1100;
 
@@ -76,6 +81,12 @@ export function useSidePanel({ conversationId, items, sending, width, docked }: 
   const { terminals, reloadTerminals } = usePanelTerminals(panel.workspaces, open, tick);
   const live = agentsLive(items, panel);
   const reload = query.reload;
+  // Going back to a message changed the files: show it at once (DA7).
+  useEffect(() => {
+    const onChanged = () => reload();
+    window.addEventListener(PANEL_RELOAD_EVENT, onChanged);
+    return () => window.removeEventListener(PANEL_RELOAD_EVENT, onChanged);
+  }, [reload]);
   useEffect(() => {
     if (!live) return;
     const timer = window.setInterval(() => reload(), 2500);
@@ -94,7 +105,7 @@ export function useSidePanel({ conversationId, items, sending, width, docked }: 
     if (last.current !== conversationId) setDrawerOpen(false);
     last.current = conversationId;
   }, [conversationId]);
-  return { panel, checklist, browser, terminals, reloadTerminals, terminalSample: undefined as Record<string, string> | undefined, memorySample: undefined as ProjectMemory | undefined, tick, conversationId, open, setOpen, inline, reload: query.reload, available: Boolean(conversationId) };
+  return { panel, checklist, browser, terminals, reloadTerminals, terminalSample: undefined as Record<string, string> | undefined, memorySample: undefined as ProjectMemory | undefined, reviewSample: undefined as StagedFile[] | undefined, tick, conversationId, open, setOpen, inline, reload: query.reload, available: Boolean(conversationId) };
 }
 
 export type SidePanelState = ReturnType<typeof useSidePanel>;
@@ -199,6 +210,16 @@ function SidePanelBody({ state, contextUsage, now, onAsk, busy }: { state: SideP
       {state.terminals.length > 0 && (
         <Section title={t("aiSidePanel.terminals")}>
           <PanelTerminals terminals={state.terminals} onChanged={state.reloadTerminals} sample={state.terminalSample} />
+        </Section>
+      )}
+
+      {panel.staged > 0 && (
+        <Section title={t("aiReview.section")} extra={<span className="tabular-nums">{t("aiReview.count", { n: panel.staged })}</span>}>
+          <div className="space-y-3">
+            {panel.workspaces.map((workspace) => (
+              <StagedReview key={workspace.id} workspaceId={workspace.id} conversationId={state.conversationId} title={panel.workspaces.length > 1 ? workspace.root : undefined} tick={state.tick + ":" + panel.staged} busy={busy} onChanged={state.reload} sample={state.reviewSample} />
+            ))}
+          </div>
         </Section>
       )}
 

@@ -247,6 +247,11 @@ func (d *Deps) codeRead(ctx context.Context, call ai.LocalCall) (any, error) {
 	}
 	start := intArg(call.Arguments, "startLine", 1, 1, 10_000_000)
 	count := intArg(call.Arguments, "lines", 400, 1, 2000)
+	// A file with an edit waiting for review reads as its staged version (DA7).
+	if staged, ok := d.stagedFor(ctx, w, relPath(w.ws.Root, target)); ok && !secretLooking(target) {
+		markRead(ctx, w, target)
+		return stagedRead(staged, start, count), nil
+	}
 	body := fmt.Sprintf("inside %s\n[ -f \"$P\" ] || { echo 'ERR not a file (use code_tree for directories)'; exit 3; }\n"+
 		"if [ -s \"$P\" ] && ! head -c 8000 -- \"$P\" | grep -qI . ; then echo 'ERR binary file'; exit 3; fi\n"+
 		"echo \"PATH $P\"; echo \"TOTAL $(wc -l < \"$P\")\"\n"+

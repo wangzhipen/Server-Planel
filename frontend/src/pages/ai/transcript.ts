@@ -44,9 +44,9 @@ export interface ChatItem {
   savedContext?: number;
   /** The request ID of a failed turn, for its trace. */
   traceId?: string;
-  /** The stored answer this text belongs to, for its rating. */
+  /** The stored message (an answer, for its rating; a question, to go back to it). */
   messageId?: string;
-  /** The turn this answer was written in, for rating it before a reload. */
+  /** The turn this text was written in, for rating or going back before a reload. */
   requestId?: string;
   model?: string;
   failed?: boolean;
@@ -399,7 +399,7 @@ export function transcriptFromMessages(rows: Array<Record<string, unknown>>): Ch
         items.push({ key: nextKey(), role: "note", content: note, silent: settled });
       }
     } else if (role === "user") {
-      items.push({ key: nextKey(), role: "user", content, images: Array.isArray(row.images) ? row.images.filter((value): value is string => typeof value === "string" && value.startsWith("data:image/")) : undefined });
+      items.push({ key: nextKey(), role: "user", content, messageId: typeof row.id === "string" && row.id ? row.id : undefined, images: Array.isArray(row.images) ? row.images.filter((value): value is string => typeof value === "string" && value.startsWith("data:image/")) : undefined });
     } else if (role === "assistant") {
       const model = typeof row.model === "string" ? row.model : undefined;
       const messageId = typeof row.id === "string" && row.id ? row.id : undefined;

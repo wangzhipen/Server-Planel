@@ -63,6 +63,14 @@ func (s workspaceFilesStub) WorkspaceTerminalInput(context.Context, string, stri
 	return s.err
 }
 
+func (s workspaceFilesStub) WorkspaceStaged(context.Context, string, string, string) (any, error) {
+	return map[string]any{}, nil
+}
+
+func (s workspaceFilesStub) WorkspaceStagedDecide(context.Context, string, string, string, string, bool, []int, string) (any, error) {
+	return map[string]any{}, nil
+}
+
 func (s workspaceFilesStub) WorkspaceTerminalClose(context.Context, string, string, string, string) error {
 	return s.err
 }

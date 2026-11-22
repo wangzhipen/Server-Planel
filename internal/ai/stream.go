@@ -181,6 +181,9 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 			input.Autonomy = ""
 		}
 		ctx = withHookScope(ctx, &hookScope{userID: userID, role: input.UserRole, workspaceID: ActiveWorkspace(ctx)})
+		if input.ReviewEdits {
+			ctx = WithReviewEdits(ctx, input.ConversationID)
+		}
 	} else if input.SubAgent != nil {
 		input.PermissionMode = PermissionDefault
 		if scope := hookScopeFrom(ctx); scope != nil {
@@ -422,6 +425,10 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 		agentSection = agentsPrompt(s.AgentCatalog(ctx, userID, input.UserRole, workspaces))
 	}
 	agentSection += modePrompt(input.PermissionMode)
+	if input.SubAgent == nil && !input.Headless {
+		_, reviewing := ReviewEdits(ctx)
+		agentSection += s.reviewSection(ctx, userID, input.ConversationID, reviewing)
+	}
 	// The user's message goes past the workspace's user_message hooks first.
 	if section, err := s.messageHooks(ctx, output, input); err != nil {
 		return err

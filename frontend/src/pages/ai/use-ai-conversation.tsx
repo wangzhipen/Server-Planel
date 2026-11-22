@@ -26,7 +26,7 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
   // Client tools a turn asked for, and the cards last answered (plan CA2).
   const liveClientCalls = useRef<PendingClientCall[]>([]);
   const answeredClient = useRef<string[]>([]);
-  const { pageChipState, abortRef, activeMode, activeModel, activeModelRef, activeProviderId, activeReasoningEffort, asked, permissionMode, contextWindow, caseState, confirm, conversationId, conversations, detachView, docked, images, initialContext, itemsRef, memories, memoryDraft, memoryOn, newConversation, openRef, overlay, prefs, providers, reasoningCapability, reasoningEfforts, reasoningKey, renaming, runRef, scopeChangeRef, scopeHost, sending, setAsked, setAtBottom, setCaseState, setCompressionVersion, setConversationId, setContextUsage, setConversationTokens, setEditingQuestion, setImages, setInput, setItems, setMemoryDraft, setRatings, setRenaming, setScopeHost, setSending, setSidebarOpen, stickRef, t, toast, turnStartedRef, tx } = ctx;
+  const { pageChipState, abortRef, activeMode, activeModel, activeModelRef, activeProviderId, activeReasoningEffort, asked, permissionMode, reviewEdits, contextWindow, caseState, confirm, conversationId, conversations, detachView, docked, images, initialContext, itemsRef, memories, memoryDraft, memoryOn, newConversation, openRef, overlay, prefs, providers, reasoningCapability, reasoningEfforts, reasoningKey, renaming, runRef, scopeChangeRef, scopeHost, sending, setAsked, setAtBottom, setCaseState, setCompressionVersion, setConversationId, setContextUsage, setConversationTokens, setEditingQuestion, setImages, setInput, setItems, setMemoryDraft, setRatings, setRenaming, setScopeHost, setSending, setSidebarOpen, stickRef, t, toast, turnStartedRef, tx } = ctx;
   useEffect(() => {
     if (!asked?.conversationId) return;
     setAsked(null);
@@ -526,7 +526,7 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
     const outgoing = quiet ? history : [...history, { role: "user", content }];
     const requestId = newRunId();
     const assistant: ChatItem = { key: nextKey(), role: "assistant", content: "", reasoning: "", pending: true, status: quiet ? "tool_execute" : "accepted", startedAt, model: activeModel, requestId };
-    const userItems: ChatItem[] = options.regenerate || quiet ? [] : [{ key: nextKey(), role: "user", content, images: attached.length ? attached : undefined }];
+    const userItems: ChatItem[] = options.regenerate || quiet ? [] : [{ key: nextKey(), role: "user", content, requestId, images: attached.length ? attached : undefined }];
     setItems([...base, ...userItems, assistant]);
     if (!options.regenerate && !quiet && !editing) setInput("");
     if (attached.length) setImages([]);
@@ -543,7 +543,7 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
         adoptWorkspaceChoice(activeConversation);
       }
       const page = pageChipState.payload();
-      const payload = { contextType: initialContext, conversationId: activeConversation, hostId: scopeHost || undefined, messages: outgoing, model: activeModel, providerId: activeProviderId, reasoning: activeMode === "deep", mode: activeMode, ...(activeReasoningEffort ? { reasoningEffort: activeReasoningEffort } : {}), memory: memoryOn, ...(contextWindow > 0 ? { contextWindow } : {}), requestId, ...permissionPayload(options.permissionMode || permissionMode), ...(confirming ? { confirmActions: confirming } : {}), ...(answering ? { clientResults: answering } : {}), ...(clientOffer() ? { client: clientOffer() } : {}), ...(workspaceChoice(activeConversation) ? { workspaceId: workspaceChoice(activeConversation)?.id } : {}), ...(!quiet && page ? { page } : {}), ...(attached.length ? { images: attached } : {}), ...(options.regenerate ? { regenerate: true } : {}), ...(editing && options.replace ? { replaceQuestion: options.replace } : {}) } as V8AIChatRequest;
+      const payload = { contextType: initialContext, conversationId: activeConversation, hostId: scopeHost || undefined, messages: outgoing, model: activeModel, providerId: activeProviderId, reasoning: activeMode === "deep", mode: activeMode, ...(activeReasoningEffort ? { reasoningEffort: activeReasoningEffort } : {}), memory: memoryOn, ...(contextWindow > 0 ? { contextWindow } : {}), requestId, ...permissionPayload(options.permissionMode || permissionMode), ...(reviewEdits ? { reviewEdits: true } : {}), ...(confirming ? { confirmActions: confirming } : {}), ...(answering ? { clientResults: answering } : {}), ...(clientOffer() ? { client: clientOffer() } : {}), ...(workspaceChoice(activeConversation) ? { workspaceId: workspaceChoice(activeConversation)?.id } : {}), ...(!quiet && page ? { page } : {}), ...(attached.length ? { images: attached } : {}), ...(options.regenerate ? { regenerate: true } : {}), ...(editing && options.replace ? { replaceQuestion: options.replace } : {}) } as V8AIChatRequest;
       // A gateway error before the answer starts is retried with the same
       // requestId: the panel attaches to the turn instead of starting another.
       let response: Response;

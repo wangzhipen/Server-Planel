@@ -94,6 +94,9 @@ type ChatRequest struct {
 	// PermissionMode is default, acceptEdits, plan or auto (DA6); empty
 	// follows Autonomy.
 	PermissionMode string `json:"permissionMode,omitempty"`
+	// ReviewEdits stages the run's file edits for the person to review
+	// before they are written (DA7, D9).
+	ReviewEdits bool `json:"reviewEdits,omitempty"`
 	// ConfirmActions approves waiting cards and continues the turn with their
 	// results, all inside one run.
 	ConfirmActions []ChatConfirm `json:"confirmActions,omitempty"`

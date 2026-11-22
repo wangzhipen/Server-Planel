@@ -10,6 +10,8 @@ import { PromptMenu } from "@/components/ai-prompts";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Textarea } from "@/components/ui/textarea";
+import "@/i18n/pages/ai-review";
+import { RewindMenu } from "@/pages/ai/rewind-menu";
 import { writePrefs } from "@/pages/ai/shared";
 import { type ChatItem, ratingKey } from "@/pages/ai/transcript";
 import { AssistantMessage, CaseCard } from "@/pages/ai/messages";
@@ -31,7 +33,7 @@ function ToolbarDivider() {
 
 export function useAIParts(ctx: ReturnType<typeof useAIState> & ReturnType<typeof useAIConversation> & ReturnType<typeof useAIActions>) {
   const { t } = useI18n();
-  const { pageChipState, activeMode, activeModel, activeProviderId, activeReasoningEffort, addImages, analyseClipboard, applyPrompt, autoModeOff, caseState, changeScope, closeCase, confirmTools, contextWindow, pickContextWindow, conversationId, copyText, currentReasoningCapability, docked, editingQuestion, empty, fileRef, greeting, hostList, hostName, images, input, inputRef, isAdmin, items, lastAssistantKey, lastUserKey, memoryOn, modelOptions, modelTraits, models, noProvider, now, onKeyDown, overlay, pickMode, pickModel, promptIndex, promptMatches, promptMenuOpen, provider, providerOptions, rateAnswer, ratings, reasoningCapability, reasoningEfforts, reasoningKey, regenerate, renderCard, resendEdited, roster, runCase, scopeChanging, scopeHost, send, sending, setConfigOpen, setEditingQuestion, setImages, setInput, setLibraryOpen, setOpsOpen, setOpsTab, setPromptIndex, setReasoningEfforts, setTraceQuery, stopTurn, suggestions, supersededChecklists, toggleMemory, tx, waitingCards, permissionMode, pickPermissionMode, setPermissionsOpen } = ctx;
+  const { pageChipState, activeMode, activeModel, activeProviderId, activeReasoningEffort, addImages, analyseClipboard, applyPrompt, autoModeOff, caseState, changeScope, closeCase, confirmTools, contextWindow, pickContextWindow, conversationId, copyText, currentReasoningCapability, docked, editingQuestion, empty, fileRef, greeting, hostList, hostName, images, input, inputRef, isAdmin, items, lastAssistantKey, lastUserKey, memoryOn, modelOptions, modelTraits, models, noProvider, now, onKeyDown, overlay, pickMode, pickModel, promptIndex, promptMatches, promptMenuOpen, provider, providerOptions, rateAnswer, ratings, reasoningCapability, reasoningEfforts, reasoningKey, regenerate, renderCard, resendEdited, roster, runCase, scopeChanging, scopeHost, send, sending, setConfigOpen, setEditingQuestion, setImages, setInput, setLibraryOpen, setOpsOpen, setOpsTab, setPromptIndex, setReasoningEfforts, setTraceQuery, stopTurn, suggestions, supersededChecklists, toggleMemory, tx, waitingCards, rewindTo, actionBusy, permissionMode, pickPermissionMode, reviewEdits, toggleReviewEdits, setPermissionsOpen } = ctx;
   const composer = (
     <form className={cn("mx-auto w-full max-w-3xl", docked ? "px-2 pb-2" : "px-4 pb-4")} onSubmit={(event: FormEvent) => { event.preventDefault(); void send(input); }}>
       <div className="relative rounded-2xl border border-border/80 bg-card shadow-elev2 transition-[border-color,box-shadow] focus-within:border-primary/50 focus-within:shadow-[0_0_0_3px_hsl(var(--primary)/0.12)]">
@@ -87,7 +89,7 @@ export function useAIParts(ctx: ReturnType<typeof useAIState> & ReturnType<typeo
               { label: t("aiPermissions.open"), icon: <ShieldCheck />, onSelect: () => setPermissionsOpen(true) },
             ]}
           />
-          <PermissionModePicker value={permissionMode} onChange={pickPermissionMode} autoOff={autoModeOff} disabled={sending} compact={overlay} />
+          <PermissionModePicker value={permissionMode} onChange={pickPermissionMode} autoOff={autoModeOff} disabled={sending} compact={overlay} review={reviewEdits} onReview={toggleReviewEdits} />
           <ToolbarDivider />
           <ModelPicker providers={providerOptions} providerId={activeProviderId} model={activeModel} models={modelOptions} roster={roster.data?.models || []} traits={models.data?.traits as Record<string, unknown> | undefined} loading={models.loading} onPick={pickModel} onRefresh={() => models.reload()} onConfigure={isAdmin ? () => setConfigOpen(true) : undefined} tx={tx} disabled={!provider} />
           <ModeSwitch mode={activeMode} traits={modelTraits} onChange={pickMode} tx={tx} compact={overlay} />
@@ -107,7 +109,7 @@ export function useAIParts(ctx: ReturnType<typeof useAIState> & ReturnType<typeo
           </div>
         </div>
       </div>
-      {!docked && <p className="mt-3 text-center text-micro text-muted-foreground/75 max-md:hidden">{t(`aiPermissions.footer.${permissionMode}`)}</p>}
+      {!docked && <p className="mt-3 text-center text-micro text-muted-foreground/75 max-md:hidden">{reviewEdits && permissionMode !== "plan" ? t("aiReview.footer") : t(`aiPermissions.footer.${permissionMode}`)}</p>}
     </form>
   );
   const transcript = (
@@ -145,6 +147,7 @@ export function useAIParts(ctx: ReturnType<typeof useAIState> & ReturnType<typeo
             </div>
             <div className="mt-1 flex items-center gap-0.5 text-micro text-muted-foreground opacity-60 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
               <PlainButton type="button" onClick={() => void copyText(item.content)} className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 hover:bg-muted hover:text-foreground" title={tx("复制提问", "Copy question")}><Copy className="h-3 w-3" />{tx("复制", "Copy")}</PlainButton>
+              {conversationId && !sending && (item.messageId || item.requestId) && <RewindMenu disabled={actionBusy} onPick={(choice) => void rewindTo(item, choice)} />}
               {item.key === lastUserKey && !item.images?.length && conversationId && !sending && <PlainButton type="button" onClick={() => setEditingQuestion({ key: item.key, text: item.content })} className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 hover:bg-muted hover:text-foreground" title={tx("修改这个提问并重新发送", "Edit this question and send it again")}><Pencil className="h-3 w-3" />{tx("编辑", "Edit")}</PlainButton>}
             </div>
           </div>

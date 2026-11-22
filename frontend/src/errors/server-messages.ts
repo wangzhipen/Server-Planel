@@ -1042,7 +1042,15 @@ export const SERVER_MESSAGES: Array<[string, string]> = [
   ["工作区的 hook 拦下了这条消息：%s", "A workspace hook stopped this message: $1"],
   ["工作区的 hook 拦下了这条消息", "A workspace hook stopped this message"],
   ["只有能管理这台主机的用户可以在上面运行 hook", "Only users who can manage this host can run hooks on it"],
-  ["现在是计划模式：只能调查，不能修改。调查完用 plan_present 提交方案，等用户批准后再动手", "Plan mode is on: investigate only, change nothing. Present the plan with plan_present and wait for approval"],
+  // DA7 review mode and going back to a message.
+  ["没有选中要接受的块", "No block was chosen to accept"],
+  ["文件在改动放进待审区之后又被改过；拒绝这个改动，让 AI 按现在的内容重做", "The file changed after the edit was staged; reject it and let the assistant redo it from the current content"],
+  ["待审改动太多了（最多 200 个文件），先审阅一些", "Too many edits waiting for review (at most 200 files); review some first"],
+  ["这个改动已经审阅过了", "This edit has already been reviewed"],
+  ["找不到这条消息，可能已经被回退掉了", "The message was not found; it may have been rewound already"],
+  ["只能回到用户发的消息", "You can only go back to a message you sent"],
+  ["回退到之前的消息", "Went back to an earlier message"],
+  ["现在是计划模式：只能调查，不能修改。调查完用 plan_present 提交方案，等用户批准后再动手","Plan mode is on: investigate only, change nothing. Present the plan with plan_present and wait for approval"],
 ];
 
 // %s, %d, %v, %w, %q and float values such as %.0f (U-04).

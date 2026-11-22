@@ -37,6 +37,8 @@ import { SidePanel } from "@/pages/ai/side-panel";
 import { AgentTable } from "@/pages/ai/agent-table";
 import { PermissionModePicker, type PermissionMode } from "@/pages/ai/permission-mode";
 import { PlanCard } from "@/pages/ai/plan-card";
+import { RewindMenu } from "@/pages/ai/rewind-menu";
+import type { StagedFile } from "@/lib/ai-review";
 import { PermissionsDialog } from "@/pages/ai/permissions-dialog";
 import { ToolCard } from "@/pages/ai/tool-cards";
 import { ConversationTabs, SessionDot } from "@/pages/ai/conversation-tabs";
@@ -74,6 +76,7 @@ function ClientAISample() {
 // and a card that offers "always allow this kind".
 function PermissionsSample() {
   const [mode, setMode] = useState<PermissionMode>("default");
+  const [review, setReview] = useState(true);
   const [dialog, setDialog] = useState(false);
   const tx = (zh: string, en: string) => en || zh;
   const plan = { toolName: "plan_present", status: "success", host: "", result: { status: "presented", title: "Move the API to port 8443", plan: ["1. Change `server.listen` in `config.yaml`", "2. Restart the service", "3. Check `curl -k https://localhost:8443/health`", "", "**Risk:** clients on 8080 stop working."].join("\n") } };
@@ -81,10 +84,11 @@ function PermissionsSample() {
   return (
     <div className="space-y-3" data-testid="permissions-sample">
       <div className="flex flex-wrap items-center gap-2">
-        <PermissionModePicker value={mode} onChange={setMode} autoOff={false} />
+        <PermissionModePicker value={mode} onChange={setMode} autoOff={false} review={review} onReview={() => setReview((value) => !value)} />
         <PermissionModePicker value="plan" onChange={() => undefined} autoOff compact />
         <PermissionModePicker value="auto" onChange={() => undefined} autoOff={false} compact />
         <Button size="sm" variant="outline" onClick={() => setDialog(true)} data-testid="open-permissions-sample">Permissions dialog</Button>
+        <span className="text-micro text-muted-foreground"><RewindMenu onPick={() => undefined} /></span>
         <PermissionsDialog open={dialog} onOpenChange={setDialog} workspaceId="ws-gallery" />
       </div>
       <PlanCard tool={plan} latest busy={false} onRun={() => undefined} onRefine={() => undefined} />
@@ -106,6 +110,7 @@ function SidePanelSample() {
       { workspaceId: "ws1", path: "docs/notes.md", kind: "R", toPath: "docs/archive/notes.md", added: 0, removed: 0, changeIds: ["d"] },
     ],
     workspaces: [{ id: "ws1", hostId: "h1", root: "/srv/shop", git: true, writable: true }],
+    staged: 2,
     agents: [
       { id: "a1", agent: "explore", title: "Find where orders are priced", status: "done", tools: 9, tokens: 41_200, budget: 150_000, startedAt: new Date(now - 6 * 60_000).toISOString(), finishedAt: new Date(now - 5 * 60_000).toISOString() },
       { id: "a2", agent: "general", title: "Add the discount code endpoint", status: "running", writes: true, tools: 14, lastTool: "run_test", tokens: 88_000, budget: 150_000, startedAt: new Date(now - 3 * 60_000).toISOString() },
@@ -124,6 +129,10 @@ function SidePanelSample() {
       { id: "m1", content: "The API listens on port 3000; the front end proxies /api to it", source: "assistant" as const, updatedAt: started },
       { id: "m2", content: "Deploy with ws_deploy to the shop host, never by hand", source: "user" as const, updatedAt: started },
     ] } as ProjectMemory | undefined,
+    reviewSample: [
+      { id: "stg_1", path: "src/cart.ts", kind: "edit", conversationId: "sample", runId: "run-sample", updatedAt: started, added: 3, removed: 1, hunks: [{ index: 0, line: 12, lines: ["  export function total(items: Item[]) {", "-   return items.reduce((sum, item) => sum + item.price, 0);", "+   const subtotal = items.reduce((sum, item) => sum + item.price * item.qty, 0);", "+   return applyDiscount(subtotal);", "  }"] }, { index: 1, line: 40, lines: ["  ", "+ export const FREE_SHIPPING = 99;"] }] },
+      { id: "stg_2", path: "src/discount.ts", kind: "create", conversationId: "sample", runId: "run-sample", updatedAt: started, added: 6, removed: 0, hunks: [{ index: 0, line: 1, lines: ["+ export function applyDiscount(value: number) {", "+   return value;", "+ }"] }] },
+    ] as StagedFile[] | undefined,
     tick: "sample",
     conversationId: "sample",
     open: true, setOpen: () => undefined, inline: true, reload: () => undefined, available: true };

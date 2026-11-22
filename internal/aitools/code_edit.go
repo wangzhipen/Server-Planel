@@ -65,6 +65,9 @@ type codeEditPlan struct {
 	added   int
 	removed int
 	diff    string
+	// staged is the file's pending edit in review mode (DA7): the plan
+	// builds on its content.
+	staged *ai.StagedChange
 }
 
 func (d *Deps) planCodeEdit(ctx context.Context, call ai.LocalCall, tool string) (codeEditPlan, error) {
@@ -93,30 +96,35 @@ func (d *Deps) planCodeEdit(ctx context.Context, call ai.LocalCall, tool string)
 		return codeEditPlan{}, errBinaryFile
 	}
 	plan := codeEditPlan{w: w, abs: abs, before: before, kind: "edit"}
-	content := string(before.data)
+	content, exists := string(before.data), before.exists
+	if staged, ok := d.stagedFor(ctx, w, before.rel); ok {
+		plan.staged = &staged
+		content, exists = staged.NewContent, true
+	}
 	switch tool {
 	case "code_write":
 		text, _ := call.Arguments["content"].(string)
 		appendMode, _ := call.Arguments["append"].(bool)
 		switch {
-		case !before.exists:
+		case !exists:
 			plan.kind = "create"
 		case appendMode:
 			text = content + text
-		case !wasRead(ctx, w, abs):
+		case plan.staged == nil && !wasRead(ctx, w, abs):
 			return codeEditPlan{}, errors.New("覆盖已有文件前先用 code_read 读一遍（避免盲写）；只改一部分时用 code_edit")
 		}
 		plan.after = []byte(text)
 	default:
-		if !before.exists {
+		if !exists {
 			return codeEditPlan{}, errNoSuchFile
 		}
 		edits, err := editList(call.Arguments, tool)
 		if err != nil {
 			return codeEditPlan{}, err
 		}
+		edited := content
 		for index, edit := range edits {
-			content, err = applyEdit(content, edit)
+			edited, err = applyEdit(edited, edit)
 			if err != nil {
 				if len(edits) > 1 {
 					return codeEditPlan{}, fmt.Errorf("第 %d 处替换：%w", index+1, err)
@@ -124,15 +132,15 @@ func (d *Deps) planCodeEdit(ctx context.Context, call ai.LocalCall, tool string)
 				return codeEditPlan{}, err
 			}
 		}
-		plan.after = []byte(content)
+		plan.after = []byte(edited)
 	}
 	if len(plan.after) > maxWorkspaceEdit {
 		return codeEditPlan{}, errFileTooLarge
 	}
-	if before.exists && string(plan.after) == string(before.data) {
+	if exists && string(plan.after) == content {
 		return codeEditPlan{}, errors.New("修改后内容没有变化")
 	}
-	plan.diff, plan.added, plan.removed = unifiedDiff(string(before.data), string(plan.after))
+	plan.diff, plan.added, plan.removed = unifiedDiff(content, string(plan.after))
 	return plan, nil
 }
 
@@ -249,6 +257,9 @@ func (d *Deps) prepareCodeEdit(ctx context.Context, call ai.LocalCall) (string, 
 }
 
 func (d *Deps) applyCodeEdit(ctx context.Context, call ai.LocalCall, plan codeEditPlan) (any, error) {
+	if _, reviewing := ai.ReviewEdits(ctx); reviewing {
+		return d.stageCodeEdit(ctx, plan, plan.staged)
+	}
 	if expected := arg(call.Arguments, "expectedHash"); expected != "" && expected != plan.before.digest {
 		return nil, errFileChanged
 	}
@@ -454,6 +465,10 @@ func (d *Deps) wsChanges(ctx context.Context, call ai.LocalCall) (any, error) {
 // and always for the project instruction files (DA4), which steer the
 // assistant: the card shows the diff before anything is written.
 func (d *Deps) askForCodeChange(ctx context.Context, call ai.LocalCall) bool {
+	// Review mode stages edits: the review is the check (DA7).
+	if _, reviewing := ai.ReviewEdits(ctx); reviewing {
+		return false
+	}
 	if steeringFile(call.Arguments) {
 		return true
 	}

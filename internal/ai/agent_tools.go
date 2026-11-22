@@ -283,6 +283,15 @@ func (s *Service) invokeLocal(ctx context.Context, input ChatRequest, tool Local
 	}
 	// A rule that says "ask" puts even a reading call on a card (DA6).
 	decision := ruleDecisionFrom(ctx)
+	// Review mode (DA7) stages file edits, so they need no card; deleting
+	// and moving files are not staged and always ask.
+	if _, reviewing := ReviewEdits(ctx); reviewing && (tool.Name == "code_delete" || tool.Name == "code_move") {
+		needsConfirm, decision = true, RuleAsk
+	}
+	// Plan mode changes nothing, staged edits included.
+	if input.PermissionMode == PermissionPlan && editTools[tool.Name] {
+		return nil, errPlanModeChange, MCPConfirmation{}
+	}
 	if !needsConfirm && decision != RuleAsk {
 		value, err := tool.Run(ctx, call)
 		return value, err, MCPConfirmation{}

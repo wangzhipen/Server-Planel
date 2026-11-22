@@ -56,9 +56,11 @@ export type RunPanel = {
   removed: number;
   workspaces: PanelWorkspace[];
   agents: PanelAgent[];
+  /** Edits waiting for review in this conversation (DA7). */
+  staged: number;
 };
 
-export const EMPTY_PANEL: RunPanel = { runs: 0, compactions: 0, files: [], added: 0, removed: 0, workspaces: [], agents: [] };
+export const EMPTY_PANEL: RunPanel = { runs: 0, compactions: 0, files: [], added: 0, removed: 0, workspaces: [], agents: [], staged: 0 };
 
 function list(value: unknown): Record<string, unknown>[] {
   return Array.isArray(value) ? value.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object") : [];
@@ -97,7 +99,7 @@ export function parsePanel(raw: unknown): RunPanel {
       finishedAt: item.finishedAt ? String(item.finishedAt) : undefined,
       error: item.error ? String(item.error) : undefined,
     }));
-  return { run, runs: Number(panel.runs) || 0, compactions: Number(panel.compactions) || 0, files, added: Number(panel.added) || 0, removed: Number(panel.removed) || 0, workspaces, agents };
+  return { run, runs: Number(panel.runs) || 0, compactions: Number(panel.compactions) || 0, files, added: Number(panel.added) || 0, removed: Number(panel.removed) || 0, workspaces, agents, staged: Number(panel.staged) || 0 };
 }
 
 /** Tools whose success changes what the panel lists. */
@@ -155,7 +157,7 @@ export function panelChecklist(items: ToolLike[], run?: AIRun): { done: number; 
 export function panelOpenByDefault(choice: string | null, panel: RunPanel, hasChecklist: boolean): boolean {
   if (choice === "open") return true;
   if (choice === "closed") return false;
-  return panel.files.length > 0 || hasChecklist || panel.agents.some(agentActive);
+  return panel.files.length > 0 || panel.staged > 0 || hasChecklist || panel.agents.some(agentActive);
 }
 
 /** The files of one workspace, for reverting them together. */

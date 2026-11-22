@@ -21,6 +21,21 @@ type diffOp struct {
 // "+ " lines with two lines of context, headed by the line number. It
 // returns the rendering and the added/removed line counts.
 func unifiedDiff(before, after string) (string, int, int) {
+	ops := diffOps(before, after)
+	added, removed := 0, 0
+	for _, op := range ops {
+		switch op.kind {
+		case '+':
+			added++
+		case '-':
+			removed++
+		}
+	}
+	return renderHunks(ops), added, removed
+}
+
+// diffOps is the line-by-line edit from before to after.
+func diffOps(before, after string) []diffOp {
 	a, b := splitLines(before), splitLines(after)
 	prefix := 0
 	for prefix < len(a) && prefix < len(b) && a[prefix] == b[prefix] {
@@ -38,16 +53,7 @@ func unifiedDiff(before, after string) (string, int, int) {
 	for _, line := range a[len(a)-suffix:] {
 		ops = append(ops, diffOp{' ', line})
 	}
-	added, removed := 0, 0
-	for _, op := range ops {
-		switch op.kind {
-		case '+':
-			added++
-		case '-':
-			removed++
-		}
-	}
-	return renderHunks(ops), added, removed
+	return ops
 }
 
 func splitLines(text string) []string {

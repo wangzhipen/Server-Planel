@@ -16,6 +16,8 @@ interface Prefs {
   autonomy?: "confirm" | "auto";
   /** The permission mode (DA6): default, acceptEdits, plan or auto. */
   permissionMode?: "default" | "acceptEdits" | "plan" | "auto";
+  /** Review mode (DA7): file edits wait for the person to accept them. */
+  reviewEdits?: boolean;
   /** Context size in tokens; 0 is automatic, unset is the default. */
   contextWindow?: number;
 }

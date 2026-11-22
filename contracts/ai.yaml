@@ -292,6 +292,23 @@ routes:
     path: /api/v8/ai/conversations/{conversationId}/agents/{agentId}/stop
     response: V8AIResult
     permission: authenticated
+  - name: ai.conversation.rewind
+    method: POST
+    path: /api/v8/ai/conversations/{conversationId}/rewind
+    request: V8AIRewindRequest
+    response: V8AIRewindResult
+    permission: authenticated
+  - name: ai.workspace.staged
+    method: GET
+    path: /api/v8/ai/workspaces/{workspaceId}/staged
+    response: V8AIWorkspaceStaged
+    permission: authenticated
+  - name: ai.workspace.staged.decide
+    method: POST
+    path: /api/v8/ai/workspaces/{workspaceId}/staged/{stagedId}
+    request: V8AIStagedDecision
+    response: V8AIWorkspaceStaged
+    permission: authenticated
   - name: ai.workspace.raw
     method: GET
     path: /api/v8/ai/workspaces/{workspaceId}/raw
@@ -761,6 +778,7 @@ schema:
       memory: boolean?
       autonomy: string?
       permissionMode: string?
+      reviewEdits: boolean?
       confirmActions: object[]?
       client: object?
       clientResults: object[]?
@@ -1102,6 +1120,30 @@ schema:
       success: boolean
       memory: object
       duplicate: boolean
+  V8AIRewindRequest:
+    fields:
+      messageId: string?
+      requestId: string?
+      files: boolean
+      conversation: boolean
+      force: boolean?
+  V8AIRewindResult:
+    fields:
+      success: boolean
+      content: string
+      images: string[]?
+      files: object[]?
+      stagedDropped: integer?
+      removedMessages: integer?
+  V8AIWorkspaceStaged:
+    fields:
+      success: boolean
+      result: object
+  V8AIStagedDecision:
+    fields:
+      accept: boolean
+      hunks: integer[]?
+      reason: string?
   V8AIWorkspaceApproveRequest:
     fields:
       hash: string

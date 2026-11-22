@@ -20,6 +20,10 @@ import { PlainButton } from "@/components/ui/plain-button";
 import { cardToken, type ChatItem, nextKey, ratingKey, record, type ToolCall, toolLabel, transcriptMarkdown, type UndoTarget, type V8AIConfirm } from "@/pages/ai/transcript";
 import { TaskChecklist, ToolCard } from "@/pages/ai/tool-cards";
 import { PlanCard } from "@/pages/ai/plan-card";
+import { rewindRequest, type RewindChoice } from "@/pages/ai/rewind-menu";
+import { PANEL_RELOAD_EVENT } from "@/pages/ai/side-panel";
+import { rewindCounts } from "@/lib/ai-review";
+import "@/i18n/pages/ai-review";
 import "@/i18n/pages/ai-permissions";
 import { ClientToolCard } from "@/pages/ai/client-tool-card";
 import { CLIENT_PENDING } from "@/lib/client-tools";
@@ -81,9 +85,9 @@ export function useAIActions(ctx: ReturnType<typeof useAIState> & ReturnType<typ
     await confirmTools([tool]);
   }
   // A plan from plan mode: carry it out in the chosen mode, or ask for changes.
-  function runPlan(mode: "default" | "acceptEdits") {
+  function runPlan(mode: "default" | "acceptEdits", plan?: string) {
     pickPermissionMode(mode);
-    void send(t("aiPermissions.planRunPrompt"), { permissionMode: mode });
+    void send(plan ? `${t("aiPermissions.planRunEditedPrompt")}\n\n${plan}` : t("aiPermissions.planRunPrompt"), { permissionMode: mode });
   }
   function refinePlan() {
     setInput(t("aiPermissions.planRefinePrompt"));
@@ -115,6 +119,29 @@ export function useAIActions(ctx: ReturnType<typeof useAIState> & ReturnType<typ
       setItems((current) => [...current, { key: nextKey(), role: "note", content: `${tx("已撤销", "Undone")}：${undone}` }]);
     } catch (error) {
       toast(tx("撤销失败", "Undo failed"), errorMessage(error, t));
+    } finally {
+      setActionBusy(false);
+    }
+  }
+  // Go back to one of the user messages (DA7): files, the transcript, or both.
+  async function rewindTo(item: ChatItem, choice: RewindChoice) {
+    if (!conversationId || (!item.messageId && !item.requestId)) return;
+    const question = choice === "both" ? t("aiReview.rewindConfirmBoth") : choice === "files" ? t("aiReview.rewindConfirmFiles") : t("aiReview.rewindConfirmConversation");
+    if (!(await confirm(question, { title: t("aiReview.rewindTitle"), confirmLabel: t("aiReview.rewind"), destructive: true }))) return;
+    setActionBusy(true);
+    try {
+      const result = await v8Api.call<{ content?: string; files?: unknown; stagedDropped?: number }>("POST", `/api/v8/ai/conversations/${encodeURIComponent(conversationId)}/rewind`, rewindRequest(choice, item));
+      const counts = rewindCounts(result?.files);
+      const details = [choice !== "conversation" ? t("aiReview.rewoundFiles", { n: counts.restored }) : "", counts.skipped > 0 ? t("aiReview.rewoundSkipped", { n: counts.skipped }) : "", result?.stagedDropped ? t("aiReview.rewoundStaged", { n: result.stagedDropped }) : ""].filter(Boolean).join("；");
+      toast(t("aiReview.rewound"), details || undefined);
+      if (choice !== "files") {
+        await openConversation({ id: conversationId });
+        setInput(result?.content ?? item.content);
+        window.requestAnimationFrame(() => inputRef.current?.focus());
+      }
+      window.dispatchEvent(new Event(PANEL_RELOAD_EVENT));
+    } catch (error) {
+      toast(t("aiReview.rewindFailed"), errorMessage(error, t));
     } finally {
       setActionBusy(false);
     }
@@ -305,5 +332,5 @@ export function useAIActions(ctx: ReturnType<typeof useAIState> & ReturnType<typ
       )}
     </aside>
   );
-  return { rateAnswer, markTool, confirmTools, exportConversation, undoChanges, rejectTool, analyseClipboard, onKeyDown, suggestions, memoryRows, noProvider, greeting, lastAssistantKey, lastUserKey, waitingCards, renderCard, empty, supersededChecklists, lastChecklistKey, sidebar, sessionStates };
+  return { rewindTo, rateAnswer, markTool, confirmTools, exportConversation, undoChanges, rejectTool, analyseClipboard, onKeyDown, suggestions, memoryRows, noProvider, greeting, lastAssistantKey, lastUserKey, waitingCards, renderCard, empty, supersededChecklists, lastChecklistKey, sidebar, sessionStates };
 }

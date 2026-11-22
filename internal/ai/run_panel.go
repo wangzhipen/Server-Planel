@@ -34,6 +34,8 @@ type RunPanel struct {
 	Workspaces  []Workspace `json:"workspaces"`
 	// Agents are the latest run's sub-agents (DA5).
 	Agents []SubAgentView `json:"agents"`
+	// Staged counts the conversation's edits waiting for review (DA7).
+	Staged int `json:"staged"`
 }
 
 // ConversationPanel gathers the side panel for the user's conversation.
@@ -118,6 +120,27 @@ func (s *Service) ConversationPanel(ctx context.Context, userID, conversationID 
 			if !workspaces[ws.ID] {
 				workspaces[ws.ID] = true
 				panel.Workspaces = append(panel.Workspaces, ws)
+			}
+		}
+	}
+	// Edits waiting for review (DA7), and their workspaces.
+	if stagedRows, err := s.db.QueryContext(ctx, `SELECT workspace_id, COUNT(*) FROM ai_staged_changes WHERE user_id=? AND conversation_id=? AND status=? GROUP BY workspace_id`, userID, conversationID, StagedPending); err == nil {
+		stagedIn := map[string]int{}
+		for stagedRows.Next() {
+			var workspaceID string
+			var count int
+			if stagedRows.Scan(&workspaceID, &count) == nil {
+				stagedIn[workspaceID] = count
+			}
+		}
+		stagedRows.Close()
+		for workspaceID, count := range stagedIn {
+			panel.Staged += count
+			if !workspaces[workspaceID] {
+				if ws, err := s.Workspace(ctx, userID, workspaceID); err == nil {
+					workspaces[workspaceID] = true
+					panel.Workspaces = append(panel.Workspaces, ws)
+				}
 			}
 		}
 	}

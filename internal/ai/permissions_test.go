@@ -219,6 +219,14 @@ func TestInvokeLocalFollowsRulesAndModes(t *testing.T) {
 	plan.PermissionMode = PermissionPlan
 	check("plan mode refuses changes", context.Background(), plan, edit, file, false, false, errPlanModeChange)
 	check("plan mode still reads", context.Background(), plan, read, file, false, true, nil)
+
+	// Review mode stages edits (in aitools), so they run; deleting and moving
+	// cannot be staged and always ask.
+	remove := LocalTool{Name: "code_delete", Risk: "L2", Run: run}
+	review := WithReviewEdits(allowCtx, "c1")
+	check("review mode runs a staged edit", review, acceptEdits, edit, file, false, true, nil)
+	check("review mode asks before deleting", review, acceptEdits, remove, file, true, false, nil)
+	check("no review: an allowed delete runs", allowCtx, base, remove, file, false, true, nil)
 }
 
 // Stored rules, the workspace settings files and their approval, and hooks
