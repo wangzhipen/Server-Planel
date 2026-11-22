@@ -149,7 +149,7 @@ func newContextPlan(model string, window int) contextPlan {
 // Bounds of a context size the person chooses.
 const (
 	minChosenWindow = 8_000
-	maxChosenWindow = 10_000_000
+	maxChosenWindow = 100_000_000
 )
 
 // chosenContextPlan is the plan for a window the person chose in the

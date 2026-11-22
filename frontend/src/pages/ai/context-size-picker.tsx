@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 /** What a new composer starts with: one million tokens. */
 export const DEFAULT_CONTEXT_WINDOW = 1_000_000;
 export const MIN_CONTEXT_WINDOW = 8_000;
-export const MAX_CONTEXT_WINDOW = 10_000_000;
+export const MAX_CONTEXT_WINDOW = 100_000_000;
 
 const PRESETS = [128_000, 256_000, 512_000, 1_000_000, 2_000_000];
 
@@ -88,7 +88,7 @@ export function ContextSizePicker({ value, onChange, disabled, compact }: { valu
           if (customValue) pick(customValue);
         }}
       >
-        <Input type="number" min={8} max={10000} value={custom} onChange={(event) => setCustom(event.target.value)} placeholder={t("aiContext.sizeCustom")} aria-label={t("aiContext.sizeCustom")} className="h-8 min-w-0 flex-1 text-xs" />
+        <Input type="number" min={8} max={100000} value={custom} onChange={(event) => setCustom(event.target.value)} placeholder={t("aiContext.sizeCustom")} aria-label={t("aiContext.sizeCustom")} className="h-8 min-w-0 flex-1 text-xs" />
         <span className="text-micro text-muted-foreground">K</span>
         <PlainButton type="submit" disabled={!customValue} className="h-8 rounded-lg bg-primary px-2.5 text-xs text-primary-foreground disabled:opacity-50">{t("aiContext.sizeApply")}</PlainButton>
       </form>
