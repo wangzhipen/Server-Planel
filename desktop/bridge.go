@@ -88,6 +88,7 @@ func (w *Window) pushState() {
 		"mini":       w.mini(),
 		"quick":      w.quick(),
 		"forwards":   a.forwardsState(w.panelID),
+		"ai":         a.aiState(w.panelID),
 		"settings": map[string]any{
 			"closeAction": a.config.CloseAction, "autostart": autostartEnabled(), "notify": a.config.Notify,
 			"hotkey": a.config.Hotkey, "hotkeyShow": a.config.HotkeyShow, "hotkeyPalette": a.config.HotkeyPalette, "hotkeyDrop": a.config.HotkeyDrop, "hotkeyAI": a.config.HotkeyAI,
@@ -322,6 +323,15 @@ func (w *Window) onMessage(message, source string) {
 		ui(func() { a.addAIRoot(w) })
 	case "aiFolderRemove":
 		a.removeAIRoot(w, m.ID)
+		w.pushState()
+	case "aiRefresh":
+		w.pushState()
+	case "aiSiteForget":
+		forgetAIBrowserSite(m.Key)
+		w.pushState()
+	case "aiTermClose":
+		closeAITerms(m.ID)
+		a.aiStateSoon(w)
 	case "saveCancel":
 		a.cancelDownload(m.ID)
 	case "saveReveal":
@@ -616,6 +626,14 @@ func (a *App) onSetting(key string, value any) {
 	case "closeAction":
 		if text, ok := value.(string); ok && (text == "ask" || text == "tray" || text == "quit") {
 			a.config.CloseAction = text
+		}
+	case "aiShell":
+		if text, ok := value.(string); ok && validAIShell(text) {
+			if text == "auto" {
+				text = ""
+			}
+			a.config.AIShell = text
+			setAIShell(text)
 		}
 	case "updateChannel":
 		if text, ok := value.(string); ok && (text == "stable" || text == "beta") {

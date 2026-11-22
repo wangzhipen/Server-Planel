@@ -1,7 +1,9 @@
 import "@/i18n/pages/client-version";
+import "@/i18n/pages/client-ai";
 import { DiagnosticsUploadButton, useDiagnosticsUpload } from "@/desktop/diagnostics-upload";
 import { useDesktopRequest } from "@/lib/desktop-request";
 import { ClientSyncRow } from "@/desktop/client-sync";
+import { AISettingsRows } from "@/desktop/ai-settings";
 import { useState } from "react";
 import { Plus } from "lucide-react";
 import { PanelList } from "@/desktop/connect-view";
@@ -271,6 +273,9 @@ export function ClientSettingsDialog({ open, onOpenChange }: { open: boolean; on
 
           <h3 className="dt-section-title">{tx("安全", "Security")}</h3>
           <LockRows lock={settings.lock} />
+
+          <h3 className="dt-section-title">{t("clientAI.section")}</h3>
+          <AISettingsRows Row={Row} open={open} />
 
           <h3 className="dt-section-title">{t("clientSync.section")}</h3>
           <ClientSyncRow Row={Row} Toggle={Toggle} />

@@ -469,7 +469,7 @@ func (d *Deps) termTools() []ai.LocalTool {
 		return properties
 	}
 	return []ai.LocalTool{
-		{Name: "term_open", ReadOnly: true, Description: "在工作区里打开一个持久的交互式终端（主机上以目录属主身份运行 bash；用户电脑上用 Git Bash、PowerShell 或 cmd），返回 termId 和开头的输出。用于交互式安装和初始化（npm create、各种 init 向导）、要延续 cd 和环境变量的一串命令、一直开着的开发服务器和 REPL。一次性的命令用 run_command 更简单。用户能在工作面板里看到并接管这个终端。30 分钟没有动静会自动关闭，keep=true 时保留（开发服务器用）。", Parameters: wsParams(map[string]any{"cwd": str("相对工作区根的目录，默认根目录"), "name": str("终端的名字，如 dev server"), "shell": enum("用户电脑上的 shell，默认 bash（Git Bash）", "bash", "powershell", "cmd"), "keep": map[string]any{"type": "boolean", "description": "一直保留，不因空闲关闭（开发服务器、要长时间运行的进程）"}}), Run: d.termOpenTool},
+		{Name: "term_open", ReadOnly: true, Description: "在工作区里打开一个持久的交互式终端（主机上以目录属主身份运行 bash；用户电脑上用 Git Bash、PowerShell 或 cmd），返回 termId 和开头的输出。用于交互式安装和初始化（npm create、各种 init 向导）、要延续 cd 和环境变量的一串命令、一直开着的开发服务器和 REPL。一次性的命令用 run_command 更简单。用户能在工作面板里看到并接管这个终端。30 分钟没有动静会自动关闭，keep=true 时保留（开发服务器用）。", Parameters: wsParams(map[string]any{"cwd": str("相对工作区根的目录，默认根目录"), "name": str("终端的名字，如 dev server"), "shell": enum("用户电脑上的 shell；不填时用用户在客户端设置里选的（默认 Git Bash，没有时 PowerShell）", "bash", "powershell", "cmd"), "keep": map[string]any{"type": "boolean", "description": "一直保留，不因空闲关闭（开发服务器、要长时间运行的进程）"}}), Run: d.termOpenTool},
 		{Name: "term_send", Risk: "L2", ConfirmWhen: d.askForTerminal, RiskFor: termRisk, Summary: termSummary, Description: "向终端输入一行文字（默认末尾按回车）或按一个键，然后等输出安静（或出现 waitFor 的文字）并返回新输出。在 shell 提示符下输入的命令按 run_command 的规则确认；回答程序的提问不需要确认。终端在问密码时不能输入，要请用户自己在工作面板的终端里输入。可按的键：" + terminalKeyNames() + "。", Parameters: wsParams(wait(map[string]any{"termId": termID, "text": str("要输入的文字"), "key": str("要按的键（只按键时不填 text）；和 text 一起给时先输入文字再按这个键"), "enter": map[string]any{"type": "boolean", "description": "输入文字后按回车，默认 true"}, "reason": str("为什么输入，展示给用户")}), "termId"), Run: d.termSendTool},
 		{Name: "term_read", ReadOnly: true, Description: "读终端从上次读到现在的新输出（去掉颜色等控制符，密钥打码），并判断它是否在等输入、等密码；附带用户在工作面板里输入过的内容。可以等一段文字出现或等输出安静。all=true 读最近一屏多的输出。", Parameters: wsParams(wait(map[string]any{"termId": termID, "all": map[string]any{"type": "boolean", "description": "读最近的输出（约 12000 字），而不是只读新的"}}), "termId"), Run: d.termReadTool},
 		{Name: "term_list", ReadOnly: true, Description: "列出工作区里的终端：ID、名字、目录、是否还在运行、空闲多久、是否保留。", Parameters: wsParams(map[string]any{}), Run: d.termListTool},
@@ -492,9 +492,7 @@ func (d *Deps) termOpenTool(ctx context.Context, call ai.LocalCall) (any, error)
 			return nil, errTerminalShell
 		}
 		shell = ""
-	} else if shell == "" {
-		shell = "bash"
-	} else if shell != "bash" && shell != "powershell" && shell != "cmd" {
+	} else if shell != "" && shell != "bash" && shell != "powershell" && shell != "cmd" {
 		return nil, errTerminalShell
 	}
 	if list, err := d.termList(ctx, w); err == nil {

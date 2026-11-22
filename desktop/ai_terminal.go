@@ -247,6 +247,9 @@ func opTermOpen(_ context.Context, _ *Gateway, raw json.RawMessage) (any, error)
 		}
 		dir = real
 	}
+	if args.Shell == "" {
+		args.Shell = defaultAIShell()
+	}
 	line, env, err := aiTermShell(args.Shell)
 	if err != nil {
 		return nil, err
@@ -281,9 +284,6 @@ func opTermOpen(_ context.Context, _ *Gateway, raw json.RawMessage) (any, error)
 		return nil, err
 	}
 	shell := args.Shell
-	if shell == "" {
-		shell = "bash"
-	}
 	t := &aiTerm{id: args.ID, root: root, dir: dir, name: clipHead(args.Name, 40), shell: shell, runID: clipHead(args.RunID, 80), keep: args.Keep,
 		created: time.Now().Unix(), pty: pty, alive: true, touched: time.Now(), changed: make(chan struct{})}
 	t.pid, _ = windows.GetProcessId(pty.process)

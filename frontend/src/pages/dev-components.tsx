@@ -34,6 +34,7 @@ import { ProviderPauseLine } from "@/pages/ai/provider-pause";
 import { ContextMeter } from "@/components/ai-context-meter";
 import { WorkspacePicker } from "@/components/ai-workspace/workspace-picker";
 import { SidePanel } from "@/pages/ai/side-panel";
+import { AISettingsBody } from "@/desktop/ai-settings";
 import { panelChecklist, parsePanel } from "@/lib/ai-side-panel";
 
 /** The pause line two minutes before it asks again, and as it asks. */
@@ -49,6 +50,19 @@ function ProviderPauseSample() {
 
 
 /** The chat's work panel with a run that changed files, and an empty one. */
+function ClientAISample() {
+  const Row = ({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) => (
+    <div className="flex items-center justify-between gap-6 py-2.5"><div className="min-w-0"><p className="text-body-sm font-medium">{label}</p>{hint && <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>}</div><div className="shrink-0">{children}</div></div>
+  );
+  const ai = { connected: true, deviceId: "abc123def456ghi7", bash: true, shell: "auto", defaultShell: "bash", folders: [{ id: "f1", path: String.raw`D:\code\shop` }], sites: ["docs.example.com"], terminals: [{ id: "t0123456789", name: "dev server", folder: String.raw`D:\code\shop`, shell: "bash", keep: true, created: 2 }] };
+  return (
+    <div className="flex flex-wrap gap-4">
+      <div data-testid="client-ai-sample" className="w-[34rem] max-w-full rounded-xl border p-4"><AISettingsBody Row={Row} ai={ai} /></div>
+      <div className="w-[34rem] max-w-full rounded-xl border p-4"><AISettingsBody Row={Row} ai={{ ...ai, connected: false, bash: false, shell: "bash", folders: [], sites: [], terminals: [] }} /></div>
+    </div>
+  );
+}
+
 function SidePanelSample() {
   const [now] = useState(() => Date.now());
   const started = new Date(now - 47 * 60_000).toISOString();
@@ -210,6 +224,10 @@ export function DevComponentsPage() {
 
       <Section title="AI work panel">
         <SidePanelSample />
+      </Section>
+
+      <Section title="Client settings: AI on this computer">
+        <ClientAISample />
       </Section>
 
       <Section title="Loading and empty">

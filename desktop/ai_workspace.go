@@ -372,6 +372,7 @@ func (a *App) addAIRoot(w *Window) {
 	a.config.save()
 	setAIRoots(a.config.AIRoots)
 	w.emit(map[string]any{"t": "aiFolders", "added": path})
+	w.pushState()
 }
 
 func (a *App) removeAIRoot(w *Window, id string) {

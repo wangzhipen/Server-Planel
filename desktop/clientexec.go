@@ -202,6 +202,8 @@ func (g *Gateway) runClientExec(conn *websocket.Conn, stop <-chan struct{}) erro
 	if err := session.write(execFrame{Type: "hello", Device: &device}); err != nil {
 		return err
 	}
+	execOnline.Store(g.panel.ID, time.Now().Unix())
+	defer execOnline.Delete(g.panel.ID)
 	done := make(chan struct{})
 	defer close(done)
 	go func() {

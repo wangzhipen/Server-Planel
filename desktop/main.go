@@ -196,6 +196,7 @@ func main() {
 	app = &App{config: config, windows: map[uintptr]*Window{}, gateways: map[string]*Gateway{}, failingOver: map[string]bool{}, lastFailover: map[string]time.Time{}, downloads: map[string]*download{}, retryable: map[string]*download{}, finished: map[string]string{}, debugPort: *debugPort, mutex: mutex}
 	setGrantedRoots(config.LocalRoots)
 	setAIRoots(config.AIRoots)
+	setAIShell(config.AIShell)
 	downloadLimit.set(int64(config.DownloadRateKB) * 1024)
 	app.run(*background, flag.Args())
 }
