@@ -1,5 +1,18 @@
 [
   {
+    "release": 420,
+    "date": "2026-11-22",
+    "items": [
+      {"area":"client","zh":"客户端 2.6：AI 助手的对话可以开多个标签页在后台同时运行，任务完成或等你确认时托盘会提醒；模型和上下文选择不再卡住界面，独立出来的窗口可以调整大小","en":"Client 2.6: AI conversations open in tabs and keep running in the background, and the tray tells you when one finishes or waits for you; the model and context pickers no longer freeze the window, and detached windows can be resized"},
+      {"area":"panel","zh":"AI 项目说明和记忆：工作区里的 AGENTS.md、CLAUDE.md 会作为项目说明交给助手（不能放宽确认规则），助手能记住这个工作区的事实；输入框里用「# 内容」记一条，用 /init 让助手研究项目并写 AGENTS.md，工作面板里可以查看和编辑","en":"AI project instructions and memory: AGENTS.md and CLAUDE.md in a workspace reach the assistant as project instructions (they cannot loosen confirmations), and it remembers facts per workspace; type “# fact” to remember one, /init to have it study the project and write AGENTS.md, and review or edit them in the work panel"},
+      {"area":"panel","zh":"AI 子 Agent：助手可以把调查、实现、审查拆给多个子 Agent 并行做（默认 3 个，最多 8 个），工作面板显示每个子 Agent 的进度并可单独停止；工作区里可以放自定义 Agent","en":"AI sub-agents: the assistant can hand exploring, building and reviewing to several sub-agents running in parallel (3 by default, at most 8); the work panel shows each one and can stop it, and a workspace can define its own agents"},
+      {"area":"panel","zh":"AI 上下文大小可选，默认 1M，自定义最多 1 亿 token","en":"The AI context size can be chosen: 1M by default, a custom size up to 100M tokens"},
+      {"area":"panel","zh":"AI 权限模式：逐个确认、自动接受编辑、计划模式（只调查，交方案给你批准）、自动执行，输入框里按 Shift+Tab 切换；可以设允许、询问、拒绝规则（系统、个人、工作区三层），卡片上一键「以后这样的都允许」；工作区可配置 hook；管理员可以关闭自动执行","en":"AI permission modes: approve each, accept edits, plan mode (investigate only and bring a plan to approve) and auto, switched with Shift+Tab in the message box; allow, ask and deny rules at system, personal and workspace level, with “always allow this kind” on a card; workspace hooks; administrators can turn auto mode off"},
+      {"area":"panel","zh":"AI 审阅模式：打开后助手的文件改动先放进「待审改动」，你逐个文件或逐块接受、拒绝（可写原因告诉助手），接受后才写入工作区且可撤销","en":"AI review mode: when on, the assistant’s file edits wait under “Waiting for review”; accept or reject each file or block (with a reason the assistant is told), and only what you accept is written, undoably"},
+      {"area":"panel","zh":"AI 回到某条消息：每条提问旁有「回到这里」，可以只回退文件、只回退对话或两者都回退；计划模式交回的方案可以先编辑再批准，或退回重写","en":"Go back to a message: “Go back here” beside each question undoes the file changes since then, cuts the conversation from it, or both; a plan from plan mode can be edited before you approve it, or sent back to be rewritten"}
+    ]
+  },
+  {
     "release": 419,
     "date": "2026-11-22",
     "items": [
