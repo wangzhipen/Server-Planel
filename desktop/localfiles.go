@@ -13,7 +13,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -176,56 +175,15 @@ func (g *Gateway) serveLocalFile(writer http.ResponseWriter, request *http.Reque
 	http.ServeContent(writer, request, "", time.Time{}, file)
 }
 
-// Folder picker (SHBrowseForFolderW), on the UI thread.
-var (
-	procSHBrowseForFolderW   = shell32.NewProc("SHBrowseForFolderW")
-	procSHGetPathFromIDListW = shell32.NewProc("SHGetPathFromIDListW")
-	procCoTaskMemFree        = ole32.NewProc("CoTaskMemFree")
-)
-
-type browseInfo struct {
-	Owner       windows.HWND
-	Root        uintptr
-	DisplayName *uint16
-	Title       *uint16
-	Flags       uint32
-	Callback    uintptr
-	Param       uintptr
-	Image       int32
-}
-
-const (
-	bifReturnOnlyFSDirs = 0x00000001
-	bifNewDialogStyle   = 0x00000040
-)
-
-func (a *App) pickFolder(w *Window) (string, bool) {
-	return a.pickFolderTitled(w, a.t("选择要在本机栏中打开的文件夹", "Choose a folder to open in the local pane"))
-}
-
-func (a *App) pickFolderTitled(w *Window, caption string) (string, bool) {
-	display := make([]uint16, windows.MAX_PATH)
-	title, _ := windows.UTF16PtrFromString(caption)
-	info := browseInfo{Owner: windows.HWND(w.hwnd), DisplayName: &display[0], Title: title, Flags: bifReturnOnlyFSDirs | bifNewDialogStyle}
-	list, _, _ := procSHBrowseForFolderW.Call(uintptr(unsafe.Pointer(&info)))
-	if list == 0 {
-		return "", false
-	}
-	defer procCoTaskMemFree.Call(list)
-	path := make([]uint16, 32768)
-	if ok, _, _ := procSHGetPathFromIDListW.Call(list, uintptr(unsafe.Pointer(&path[0]))); ok == 0 {
-		return "", false
-	}
-	return windows.UTF16ToString(path), true
-}
+// Folders are picked off the UI thread (dialogs.go).
+var procCoTaskMemFree = ole32.NewProc("CoTaskMemFree")
 
 // addLocalRoot asks for a folder and shares it with the local pane.
 func (a *App) addLocalRoot(w *Window) {
-	path, ok := a.pickFolder(w)
-	if !ok {
-		return
-	}
-	path = filepath.Clean(path)
+	a.pickFolderAsync(w, a.t("选择要在本机栏中打开的文件夹", "Choose a folder to open in the local pane"), func(path string) { a.addLocalRootPath(w, path) })
+}
+
+func (a *App) addLocalRootPath(w *Window, path string) {
 	for _, root := range a.config.LocalRoots {
 		if strings.EqualFold(root.Path, path) {
 			w.emit(map[string]any{"t": "localRoots", "added": root.ID})

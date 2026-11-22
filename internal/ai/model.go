@@ -75,6 +75,9 @@ type ChatRequest struct {
 	// Mode is "fast", "standard" or "deep"; empty falls back to Reasoning.
 	Mode            string `json:"mode,omitempty"`
 	ReasoningEffort string `json:"reasoningEffort,omitempty"`
+	// ContextWindow is the context size the person chose, in tokens; 0 leaves
+	// it to the model list and the model's family.
+	ContextWindow int `json:"contextWindow,omitempty"`
 	// Memory turns long-term memory on (nil or true) or off for this turn.
 	Memory *bool `json:"memory,omitempty"`
 	// Images are screenshots (data URLs) attached to the last user message.

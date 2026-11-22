@@ -15,6 +15,8 @@ import { type ChatItem, ratingKey } from "@/pages/ai/transcript";
 import { AssistantMessage, CaseCard } from "@/pages/ai/messages";
 import { isQuietRead, ToolGroup } from "@/pages/ai/tool-cards";
 import { ModelPicker, ModeSwitch, ScopePicker, showsReasoningEffort } from "@/pages/ai/pickers";
+import { ContextSizePicker } from "@/pages/ai/context-size-picker";
+import { desktopPost, nativeImagePicker } from "@/lib/desktop";
 import { PageContextChips } from "@/components/ai-page-context";
 import { WorkspacePicker } from "@/components/ai-workspace/workspace-picker";
 import type { useAIState } from "@/pages/ai/use-ai-state";
@@ -28,7 +30,7 @@ function ToolbarDivider() {
 
 export function useAIParts(ctx: ReturnType<typeof useAIState> & ReturnType<typeof useAIConversation> & ReturnType<typeof useAIActions>) {
   const { t } = useI18n();
-  const { pageChipState, activeMode, activeModel, activeProviderId, activeReasoningEffort, addImages, analyseClipboard, applyPrompt, autonomy, caseState, changeScope, closeCase, confirmTools, conversationId, copyText, currentReasoningCapability, docked, editingQuestion, empty, fileRef, greeting, hostList, hostName, images, input, inputRef, isAdmin, items, lastAssistantKey, lastUserKey, memoryOn, modelOptions, modelTraits, models, noProvider, now, onKeyDown, overlay, pickMode, pickModel, promptIndex, promptMatches, promptMenuOpen, provider, providerOptions, rateAnswer, ratings, reasoningCapability, reasoningEfforts, reasoningKey, regenerate, renderCard, resendEdited, roster, runCase, scopeChanging, scopeHost, send, sending, setConfigOpen, setEditingQuestion, setImages, setInput, setLibraryOpen, setOpsOpen, setOpsTab, setPromptIndex, setReasoningEfforts, setTraceQuery, stopTurn, suggestions, supersededChecklists, toggleAutonomy, toggleMemory, tx, waitingCards } = ctx;
+  const { pageChipState, activeMode, activeModel, activeProviderId, activeReasoningEffort, addImages, analyseClipboard, applyPrompt, autonomy, caseState, changeScope, closeCase, confirmTools, contextWindow, pickContextWindow, conversationId, copyText, currentReasoningCapability, docked, editingQuestion, empty, fileRef, greeting, hostList, hostName, images, input, inputRef, isAdmin, items, lastAssistantKey, lastUserKey, memoryOn, modelOptions, modelTraits, models, noProvider, now, onKeyDown, overlay, pickMode, pickModel, promptIndex, promptMatches, promptMenuOpen, provider, providerOptions, rateAnswer, ratings, reasoningCapability, reasoningEfforts, reasoningKey, regenerate, renderCard, resendEdited, roster, runCase, scopeChanging, scopeHost, send, sending, setConfigOpen, setEditingQuestion, setImages, setInput, setLibraryOpen, setOpsOpen, setOpsTab, setPromptIndex, setReasoningEfforts, setTraceQuery, stopTurn, suggestions, supersededChecklists, toggleAutonomy, toggleMemory, tx, waitingCards } = ctx;
   const composer = (
     <form className={cn("mx-auto w-full max-w-3xl", docked ? "px-2 pb-2" : "px-4 pb-4")} onSubmit={(event: FormEvent) => { event.preventDefault(); void send(input); }}>
       <div className="relative rounded-2xl border border-border/80 bg-card shadow-elev2 transition-[border-color,box-shadow] focus-within:border-primary/50 focus-within:shadow-[0_0_0_3px_hsl(var(--primary)/0.12)]">
@@ -76,7 +78,7 @@ export function useAIParts(ctx: ReturnType<typeof useAIState> & ReturnType<typeo
             className="w-64"
             trigger={<Plus className="h-4 w-4 text-muted-foreground" />}
             items={[
-              { label: tx("添加图片", "Add images"), icon: <ImagePlus />, disabled: images.length >= 4, onSelect: () => fileRef.current?.click() },
+              { label: tx("添加图片", "Add images"), icon: <ImagePlus />, disabled: images.length >= 4, onSelect: () => (nativeImagePicker() ? desktopPost({ t: "aiPickImages", count: 4 - images.length }) : fileRef.current?.click()) },
               ...(typeof navigator !== "undefined" && typeof navigator.clipboard?.readText === "function" ? [{ label: tx("剪贴板", "Clipboard"), icon: <ClipboardPaste />, disabled: sending || noProvider, onSelect: () => void analyseClipboard() }] : []),
               { label: tx("提示词", "Prompts"), icon: <BookMarked />, hint: "/", onSelect: () => setLibraryOpen(true) },
               { separator: true },
@@ -88,6 +90,7 @@ export function useAIParts(ctx: ReturnType<typeof useAIState> & ReturnType<typeo
           <ModelPicker providers={providerOptions} providerId={activeProviderId} model={activeModel} models={modelOptions} roster={roster.data?.models || []} traits={models.data?.traits as Record<string, unknown> | undefined} loading={models.loading} onPick={pickModel} onRefresh={() => models.reload()} onConfigure={isAdmin ? () => setConfigOpen(true) : undefined} tx={tx} disabled={!provider} />
           <ModeSwitch mode={activeMode} traits={modelTraits} onChange={pickMode} tx={tx} compact={overlay} />
           {showsReasoningEffort(activeMode, activeReasoningEffort) && <ReasoningEffortPicker key={reasoningKey} providerId={activeProviderId} model={activeModel} value={activeReasoningEffort} capability={currentReasoningCapability} admin={isAdmin} disabled={sending || scopeChanging || !provider} tx={tx} onTested={() => reasoningCapability.reload()} onChange={(value) => { const next = { ...reasoningEfforts, [reasoningKey]: value }; setReasoningEfforts(next); writePrefs({ reasoningEfforts: next }); }} />}
+          <ContextSizePicker value={contextWindow} onChange={pickContextWindow} disabled={sending} compact={overlay} />
           <ToolbarDivider />
           <ScopePicker hosts={hostList} value={scopeHost} onChange={changeScope} disabled={sending || scopeChanging} compact={overlay} tx={tx} />
           <WorkspacePicker conversationId={conversationId} disabled={sending} />

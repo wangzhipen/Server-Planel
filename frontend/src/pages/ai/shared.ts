@@ -14,9 +14,12 @@ interface Prefs {
   memory?: boolean;
   sidebar?: boolean;
   autonomy?: "confirm" | "auto";
+  /** Context size in tokens; 0 is automatic, unset is the default. */
+  contextWindow?: number;
 }
 
-const prefsKey = "server-panel-ai-prefs-v1";
+export const PREFS_KEY = "server-panel-ai-prefs-v1";
+const prefsKey = PREFS_KEY;
 
 export function readPrefs(): Prefs {
   try {

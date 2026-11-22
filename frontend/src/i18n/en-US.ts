@@ -908,6 +908,7 @@ export const enUS: TranslationTree = {
     composer: {
       tools: "More tools: image, clipboard, prompts, memory, how changes run",
       on: "On",
+      imageTooLarge: "Pictures over 10 MB were left out",
       off: "Off",
       runMode: "Changes",
       memoryOff: "Memory off",

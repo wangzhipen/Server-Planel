@@ -300,3 +300,17 @@ func TestContextNoteToolAndContextEvent(t *testing.T) {
 		t.Fatalf("note result not sent back: %.400s", second)
 	}
 }
+
+// A context size chosen in the composer is used as given, within bounds.
+func TestChosenContextPlan(t *testing.T) {
+	plan := chosenContextPlan("m", 1_000_000)
+	if plan.window != 1_000_000 || plan.working != 750_000-16_384 {
+		t.Fatalf("1M: %+v", plan)
+	}
+	if small := chosenContextPlan("m", 100); small.window != minChosenWindow {
+		t.Fatalf("below the floor: %+v", small)
+	}
+	if large := chosenContextPlan("m", 1<<40); large.window != maxChosenWindow {
+		t.Fatalf("above the ceiling: %+v", large)
+	}
+}

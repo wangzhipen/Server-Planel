@@ -866,6 +866,7 @@ export const zhCN = {
     composer: {
       tools: "更多工具：截图、剪贴板、提示词、记忆、执行方式",
       on: "开",
+      imageTooLarge: "超过 10 MB 的图片没有加入",
       off: "关",
       runMode: "修改操作",
       memoryOff: "记忆已关",

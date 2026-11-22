@@ -350,11 +350,10 @@ func withinFold(root, path string) bool {
 
 // addAIRoot asks for a folder the assistant may work in.
 func (a *App) addAIRoot(w *Window) {
-	path, ok := a.pickFolderTitled(w, a.t("选择让 AI 助手工作的项目文件夹", "Choose a project folder the AI assistant may work in"))
-	if !ok {
-		return
-	}
-	path = filepath.Clean(path)
+	a.pickFolderAsync(w, a.t("选择让 AI 助手工作的项目文件夹", "Choose a project folder the AI assistant may work in"), func(path string) { a.addAIRootPath(w, path) })
+}
+
+func (a *App) addAIRootPath(w *Window, path string) {
 	if refusedAIRoot(path) {
 		w.emit(map[string]any{"t": "aiFolders", "error": a.t("请选择一个项目文件夹，不能是整个磁盘、Windows 或 Program Files 目录、整个用户目录或客户端自己的目录", errAIRootRefuse.Error())})
 		return

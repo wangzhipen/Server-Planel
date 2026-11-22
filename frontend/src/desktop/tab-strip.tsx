@@ -53,9 +53,19 @@ export function TabStrip({ tabs, active, split, actions }: { tabs: StripTab[]; a
       el.dataset.moreLeft = String(el.scrollLeft > 1);
       el.dataset.moreRight = String(el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
     };
+    // A window made narrower must not leave the shown tab out of sight.
+    const keepShown = () => {
+      const shown = el.querySelector<HTMLElement>("[aria-selected='true']");
+      if (shown) {
+        const left = shown.getBoundingClientRect().left - el.getBoundingClientRect().left + el.scrollLeft;
+        if (left < el.scrollLeft) el.scrollLeft = left;
+        else if (left + shown.offsetWidth > el.scrollLeft + el.clientWidth) el.scrollLeft = left + shown.offsetWidth - el.clientWidth;
+      }
+      mark();
+    };
     mark();
     el.addEventListener("scroll", mark, { passive: true });
-    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(mark);
+    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(keepShown);
     observer?.observe(el);
     return () => { el.removeEventListener("scroll", mark); observer?.disconnect(); };
   }, [tabs.length]);

@@ -1,4 +1,5 @@
 // Ratings, confirming and rejecting tool calls, and what the transcript shows.
+import "@/i18n/pages/ai-sidebar-tools";
 import { useEffect, useId, type KeyboardEvent } from "react";
 import { proposalFromCard, publishFileProposals, type FileProposal } from "@/lib/ai-file-proposals";
 import { rememberConversation } from "@/lib/ai-offline-cache";
@@ -182,6 +183,8 @@ export function useAIActions(ctx: ReturnType<typeof useAIState> & ReturnType<typ
       }
     }
   }
+  const short = height > 0 && height < 640;
+  const toolIcon = "grid h-8 w-8 shrink-0 place-items-center rounded-lg hover:bg-foreground/[0.05]";
   const sidebar = (
     <aside className={cn("flex min-h-0 w-64 shrink-0 flex-col border-r border-border/70", overlay ? "absolute inset-y-0 left-0 z-20 max-w-[85%] bg-card shadow-elev3" : "bg-muted/20")}>
       <div className="flex items-center gap-1 p-2">
@@ -223,6 +226,19 @@ export function useAIActions(ctx: ReturnType<typeof useAIState> & ReturnType<typ
           </div>
         ))}
       </div>
+      {short ? (
+        // A short window (a detached one, a small screen) keeps the chat list
+        // readable: the tools below it become one row of icons.
+        <div className="space-y-1 border-t border-border/70 p-1.5" data-testid="ai-sidebar-tools-compact">
+          {isAdmin && <div className="px-0.5"><AIUsageSidebar refreshKey={compressionVersion} compact /></div>}
+          <div className="flex items-center gap-0.5">
+          {isAdmin && <PlainButton type="button" onClick={() => setConfigOpen(true)} title={t("aiSidebarTools.modelSettingsWith", { model: activeModel })} aria-label={t("aiSidebarTools.modelSettings")} className={toolIcon}><SlidersHorizontal className="h-4 w-4 text-primary" /></PlainButton>}
+          {isAdmin && <PlainButton type="button" onClick={() => { setOpsTab(undefined); setTraceQuery(undefined); setOpsOpen(true); }} title={t("aiSidebarTools.operations")} aria-label={t("aiSidebarTools.operations")} className={toolIcon}><Bot className="h-4 w-4 text-primary" /></PlainButton>}
+          <AIChangesButton hostName={hostName} iconOnly className={toolIcon} />
+          <PlainButton type="button" onClick={() => setMemoryOpen(true)} title={t("aiSidebarTools.memoryWith", { n: memoryRows.length })} aria-label={t("aiSidebarTools.memory")} className={toolIcon}><Brain className="h-4 w-4 text-primary" /></PlainButton>
+          </div>
+        </div>
+      ) : (
       <div className="space-y-0.5 border-t border-border/70 p-2">
         {isAdmin && (
           <PlainButton type="button" onClick={() => setConfigOpen(true)} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-body-sm text-foreground/80 hover:bg-foreground/[0.05]">
@@ -246,6 +262,7 @@ export function useAIActions(ctx: ReturnType<typeof useAIState> & ReturnType<typ
           <span className="text-xs text-muted-foreground">{memoryRows.length}</span>
         </PlainButton>
       </div>
+      )}
     </aside>
   );
   return { rateAnswer, markTool, confirmTools, exportConversation, undoChanges, rejectTool, analyseClipboard, onKeyDown, suggestions, memoryRows, noProvider, greeting, lastAssistantKey, lastUserKey, waitingCards, renderCard, empty, supersededChecklists, lastChecklistKey, sidebar, sessionStates };

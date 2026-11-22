@@ -321,6 +321,9 @@ func (w *Window) onMessage(message, source string) {
 		showAIBrowser()
 	case "aiFolderAdd":
 		ui(func() { a.addAIRoot(w) })
+	case "aiPickImages":
+		count := m.Count
+		ui(func() { a.pickAIImages(w, count) })
 	case "aiFolderRemove":
 		a.removeAIRoot(w, m.ID)
 		w.pushState()

@@ -146,6 +146,21 @@ func newContextPlan(model string, window int) contextPlan {
 	return contextPlan{model: model, window: window, working: max(working, 2_000)}
 }
 
+// Bounds of a context size the person chooses.
+const (
+	minChosenWindow = 8_000
+	maxChosenWindow = 10_000_000
+)
+
+// chosenContextPlan is the plan for a window the person chose in the
+// composer: it is used as given (within bounds), without the cost cap that
+// guards a guessed window, since the person asked for that much.
+func chosenContextPlan(model string, window int) contextPlan {
+	window = min(max(window, minChosenWindow), maxChosenWindow)
+	reserve := min(16_384, window/8)
+	return contextPlan{model: model, window: window, working: max(window*3/4-reserve, 2_000)}
+}
+
 // estimate is the calibrated token count of a provider request's messages.
 func (p contextPlan) estimate(messages []map[string]any) int {
 	total := 0

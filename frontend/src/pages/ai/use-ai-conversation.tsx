@@ -14,6 +14,8 @@ import { composerCommand } from "@/lib/ai-composer-commands";
 import "@/i18n/pages/ai-project-memory";
 import { cardToken, ChatEventError, settleClientCard, type ChatItem, historyForModel, imageDataURL, nextKey, record, tokenLabel, type ToolCall, transcriptFromMessages, type V8AIConfirm } from "@/pages/ai/transcript";
 import { contextUsageFrom } from "@/components/ai-context-meter";
+import { useNativeEvent } from "@/desktop/native";
+import { fileFromDataURL } from "@/lib/data-url-file";
 import "@/i18n/pages/ai-context";
 import type { CaseTarget } from "@/pages/ai/messages";
 import type { useAIState } from "@/pages/ai/use-ai-state";
@@ -22,7 +24,7 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
   // Client tools a turn asked for, and the cards last answered (plan CA2).
   const liveClientCalls = useRef<PendingClientCall[]>([]);
   const answeredClient = useRef<string[]>([]);
-  const { pageChipState, abortRef, activeMode, activeModel, activeModelRef, activeProviderId, activeReasoningEffort, asked, autonomy, caseState, confirm, conversationId, conversations, detachView, docked, images, initialContext, itemsRef, memories, memoryDraft, memoryOn, newConversation, openRef, overlay, prefs, providers, reasoningCapability, reasoningEfforts, reasoningKey, renaming, runRef, scopeChangeRef, scopeHost, sending, setAsked, setAtBottom, setCaseState, setCompressionVersion, setConversationId, setContextUsage, setConversationTokens, setEditingQuestion, setImages, setInput, setItems, setMemoryDraft, setRatings, setRenaming, setScopeHost, setSending, setSidebarOpen, stickRef, t, toast, turnStartedRef, tx } = ctx;
+  const { pageChipState, abortRef, activeMode, activeModel, activeModelRef, activeProviderId, activeReasoningEffort, asked, autonomy, contextWindow, caseState, confirm, conversationId, conversations, detachView, docked, images, initialContext, itemsRef, memories, memoryDraft, memoryOn, newConversation, openRef, overlay, prefs, providers, reasoningCapability, reasoningEfforts, reasoningKey, renaming, runRef, scopeChangeRef, scopeHost, sending, setAsked, setAtBottom, setCaseState, setCompressionVersion, setConversationId, setContextUsage, setConversationTokens, setEditingQuestion, setImages, setInput, setItems, setMemoryDraft, setRatings, setRenaming, setScopeHost, setSending, setSidebarOpen, stickRef, t, toast, turnStartedRef, tx } = ctx;
   useEffect(() => {
     if (!asked?.conversationId) return;
     setAsked(null);
@@ -170,6 +172,16 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
       toast(tx("图片读取失败", "Could not read the image"));
     }
   }
+  // Pictures chosen in the client's own picker (aiPickImages).
+  useNativeEvent("aiImages", (event) => {
+    if (event.busy) return;
+    const picked = Array.isArray(event.files) ? (event.files as Array<{ name?: string; type?: string; dataUrl?: string; error?: string }>) : [];
+    if (picked.some((file) => file.error === "too_large")) toast(t("ai.composer.imageTooLarge"));
+    void addImages(picked.flatMap((file) => {
+      const decoded = file.dataUrl ? fileFromDataURL(file.dataUrl, file.name || "image", file.type || "") : null;
+      return decoded ? [decoded] : [];
+    }));
+  });
   /** Applies what happened to the card holding this token. */
   function updateCard(token: string, update: (tool: ToolCall) => ToolCall) {
     if (!token) return;
@@ -513,7 +525,7 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
         adoptWorkspaceChoice(activeConversation);
       }
       const page = pageChipState.payload();
-      const payload = { contextType: initialContext, conversationId: activeConversation, hostId: scopeHost || undefined, messages: outgoing, model: activeModel, providerId: activeProviderId, reasoning: activeMode === "deep", mode: activeMode, ...(activeReasoningEffort ? { reasoningEffort: activeReasoningEffort } : {}), memory: memoryOn, requestId, ...(autonomy === "auto" ? { autonomy } : {}), ...(confirming ? { confirmActions: confirming } : {}), ...(answering ? { clientResults: answering } : {}), ...(clientOffer() ? { client: clientOffer() } : {}), ...(workspaceChoice(activeConversation) ? { workspaceId: workspaceChoice(activeConversation)?.id } : {}), ...(!quiet && page ? { page } : {}), ...(attached.length ? { images: attached } : {}), ...(options.regenerate ? { regenerate: true } : {}), ...(editing && options.replace ? { replaceQuestion: options.replace } : {}) } as V8AIChatRequest;
+      const payload = { contextType: initialContext, conversationId: activeConversation, hostId: scopeHost || undefined, messages: outgoing, model: activeModel, providerId: activeProviderId, reasoning: activeMode === "deep", mode: activeMode, ...(activeReasoningEffort ? { reasoningEffort: activeReasoningEffort } : {}), memory: memoryOn, ...(contextWindow > 0 ? { contextWindow } : {}), requestId, ...(autonomy === "auto" ? { autonomy } : {}), ...(confirming ? { confirmActions: confirming } : {}), ...(answering ? { clientResults: answering } : {}), ...(clientOffer() ? { client: clientOffer() } : {}), ...(workspaceChoice(activeConversation) ? { workspaceId: workspaceChoice(activeConversation)?.id } : {}), ...(!quiet && page ? { page } : {}), ...(attached.length ? { images: attached } : {}), ...(options.regenerate ? { regenerate: true } : {}), ...(editing && options.replace ? { replaceQuestion: options.replace } : {}) } as V8AIChatRequest;
       // A gateway error before the answer starts is retried with the same
       // requestId: the panel attaches to the turn instead of starting another.
       let response: Response;

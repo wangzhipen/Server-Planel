@@ -724,6 +724,7 @@ schema:
       reasoning: boolean
       mode: string?
       reasoningEffort: string?
+      contextWindow: integer?
       memory: boolean?
       autonomy: string?
       confirmActions: object[]?

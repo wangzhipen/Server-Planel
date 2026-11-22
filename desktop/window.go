@@ -17,6 +17,9 @@ var initScript string
 const (
 	minWidthDIP  = 1024
 	minHeightDIP = 640
+	// detachedMinW and detachedMinH bound a detached window (DIP).
+	detachedMinW = 520
+	detachedMinH = 360
 )
 
 // Window is one top-level window. The whole client area is one WebView showing
@@ -470,6 +473,11 @@ func windowProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 		if w != nil && w.small() {
 			info.MinTrackSize.X = int32(miniMinW * dpi / 96)
 			info.MinTrackSize.Y = int32(miniMinH * dpi / 96)
+		} else if w != nil && w.detached() {
+			// A detached page is something to keep beside other work: it may
+			// shrink well below the main window's minimum.
+			info.MinTrackSize.X = int32(detachedMinW * dpi / 96)
+			info.MinTrackSize.Y = int32(detachedMinH * dpi / 96)
 		}
 		return 0
 	}

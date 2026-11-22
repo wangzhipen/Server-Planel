@@ -162,6 +162,10 @@ html[data-backdrop] .dt-card { background: hsl(var(--card) / var(--bd-card)); }
   transition: background-color 0.12s, transform 0.14s ease;
 }
 .dt-tab:hover { background: hsl(var(--foreground) / 0.05); color: hsl(var(--foreground)); }
+/* A small (detached) window: tabs give up room before they scroll away. */
+@media (max-width: 720px) {
+  .dt-tab { min-width: 76px; padding-left: 10px; }
+}
 .dt-tab:not(.dt-tab-active) + .dt-tab:not(.dt-tab-active)::before {
   content: "";
   position: absolute;

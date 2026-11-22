@@ -12,6 +12,14 @@ const zh = {
   windowLabel: "上下文 K",
   windowAuto: "自动",
   windowTitle: "模型的上下文窗口（千 tokens）。留空按模型名称自动判断；网关改了窗口或判断不准时再填。",
+  size: "上下文",
+  sizeTitle: "上下文大小",
+  sizeDefault: "默认",
+  sizeAutoHint: "按模型列表和模型名称判断，单次请求最多带 16 万 tokens",
+  sizeCustom: "自定义，单位千 tokens",
+  sizeCustomNow: "自定义",
+  sizeApply: "应用",
+  sizeHint: "对当前对话和新对话都生效。越大越能记住前面的内容，但每轮请求更贵、更慢；超过模型实际窗口时请求会失败。",
 };
 
 const en = {
@@ -24,6 +32,14 @@ const en = {
   windowLabel: "Context K",
   windowAuto: "Auto",
   windowTitle: "The model's context window in thousands of tokens. Leave empty to judge from the model name; fill in when a gateway changed it or the guess is wrong.",
+  size: "Context",
+  sizeTitle: "Context size",
+  sizeDefault: "Default",
+  sizeAutoHint: "From the model list and the model's name; at most 160K tokens a request",
+  sizeCustom: "Custom, in thousands of tokens",
+  sizeCustomNow: "Custom",
+  sizeApply: "Apply",
+  sizeHint: "Applies to this conversation and new ones. Larger keeps more of what came before, but each round costs more and answers slower; past the model's real window requests fail.",
 };
 
 definePageMessages("aiContext", zh, en);

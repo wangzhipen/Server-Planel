@@ -118,14 +118,14 @@ export function AIChangesPanel({ hostName }: { hostName: (id?: string) => string
 }
 
 /** The sidebar entry and the window it opens. */
-export function AIChangesButton({ hostName }: { hostName: (id?: string) => string }) {
+export function AIChangesButton({ hostName, iconOnly, className }: { hostName: (id?: string) => string; iconOnly?: boolean; className?: string }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   return (
     <>
-      <PlainButton type="button" onClick={() => setOpen(true)} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-body-sm text-foreground/80 hover:bg-foreground/[0.05]">
+      <PlainButton type="button" onClick={() => setOpen(true)} title={iconOnly ? t("aiChangeList.title") : undefined} aria-label={iconOnly ? t("aiChangeList.title") : undefined} className={className || "flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-body-sm text-foreground/80 hover:bg-foreground/[0.05]"}>
         <History className="h-4 w-4 text-primary" />
-        <span className="flex-1">{t("aiChangeList.title")}</span>
+        {!iconOnly && <span className="flex-1">{t("aiChangeList.title")}</span>}
       </PlainButton>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-5xl overflow-y-auto md:h-[min(48rem,calc(var(--panel-viewport-height,100dvh)-3rem))]">

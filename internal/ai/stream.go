@@ -364,6 +364,9 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	// What a request may carry follows the model's window (AG2).
 	window, _ := s.ContextWindow(ctx, providerID, model)
 	plan := newContextPlan(model, window)
+	if input.ContextWindow > 0 {
+		plan = chosenContextPlan(model, input.ContextWindow)
+	}
 	ctx = withContextPlan(ctx, plan)
 	builder := AIContextBuilder{Summary: s.summary, Budget: plan.budget(), Context: s.cfg.Context}
 	if s.cfg.Context != nil {

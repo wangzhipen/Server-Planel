@@ -32,7 +32,8 @@ declare global {
       session?: boolean;
       /** saveAck: the client acknowledges each download request at once. */
       /** ack: the client acknowledges every request that carries req (lib/desktop-request). */
-      capabilities?: { clipboardFiles?: boolean; saveAck?: boolean; ack?: boolean };
+      /** pickImages: the client opens its own picture picker off its UI thread (aiPickImages). */
+      capabilities?: { clipboardFiles?: boolean; saveAck?: boolean; ack?: boolean; pickImages?: boolean };
       /** Started with --debug-port: the shell exposes its actions as __SP_SHELL__ for the smoke test. */
       debug?: boolean;
       panel?: { id: string; name: string; url: string };
@@ -51,6 +52,11 @@ export function isDesktop() {
  * address, which must not end up in anything handed to another machine: install
  * commands, MCP endpoints, status pages, copied links.
  */
+/** The client picks pictures itself, without the browser's slow first file dialog. */
+export function nativeImagePicker() {
+  return isDesktop() && Boolean(window.__SP_DESKTOP__?.capabilities?.pickImages);
+}
+
 export function panelOrigin() {
   return window.__SP_DESKTOP__?.panel?.url || window.location.origin;
 }
