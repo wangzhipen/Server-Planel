@@ -285,6 +285,9 @@ func (d *Deps) recordChange(ctx context.Context, w workspaceCall, change ai.Work
 	if isAgentFile(change.Path) || isAgentFile(change.ToPath) {
 		ai.ForgetAgentDefs()
 	}
+	if ai.IsWorkspaceConfigFile(change.Path) || ai.IsWorkspaceConfigFile(change.ToPath) {
+		ai.ForgetWorkspaceConfig(w.ws.ID)
+	}
 	stored, err := d.AI.RecordWorkspaceChange(ctx, change)
 	if err != nil {
 		return nil, fmt.Errorf("the file changed but the change could not be recorded: %w", err)

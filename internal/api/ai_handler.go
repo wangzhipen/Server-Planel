@@ -844,6 +844,8 @@ func aiErrorMessage(err error) string {
 		return "同时运行的对话已经到上限：等其中一个结束或先停止它；管理员可以在系统设置的 AI 页调高"
 	case errors.Is(err, core.ErrRunBusy):
 		return "这个会话正在处理中，等它结束或先停止"
+	case core.IsMessageBlocked(err):
+		return err.Error()
 	case errors.Is(err, core.ErrProviderModel):
 		return "AI provider model unavailable"
 	case errors.Is(err, core.ErrProviderTimeout):

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -91,7 +92,20 @@ type AI struct {
 	// MaxRuns is how many conversations one user may have running at once
 	// (1-8; 0 means the default of 3, DA5).
 	MaxRuns int `json:"maxRuns"`
+	// DisableAutoMode hides the assistant's auto permission mode (DA6, D7).
+	DisableAutoMode bool `json:"disableAutoMode"`
+	// PermissionRules is the system layer of the rule table, e.g.
+	// "run_command(rm -rf *)" deny; it applies to every user (DA6).
+	PermissionRules []AIPermissionRule `json:"permissionRules"`
 }
+
+// AIPermissionRule is one system rule: tool(pattern) and allow, ask or deny.
+type AIPermissionRule struct {
+	Rule   string `json:"rule"`
+	Action string `json:"action"`
+}
+
+var aiRuleText = regexp.MustCompile(`^[A-Za-z0-9_*?]{1,64}(\(.{0,300}\))?$`)
 
 func validHTTPURL(raw string, requireHTTPS bool) bool {
 	if raw == "" {
@@ -174,6 +188,25 @@ func normalizeAI(value AI) (AI, error) {
 	if value.MaxRuns != 0 && (value.MaxRuns < 1 || value.MaxRuns > 8) {
 		return AI{}, fmt.Errorf("%w: running conversations must be 1-8", ErrInvalid)
 	}
+	if len(value.PermissionRules) > 100 {
+		return AI{}, fmt.Errorf("%w: at most 100 permission rules", ErrInvalid)
+	}
+	rules := make([]AIPermissionRule, 0, len(value.PermissionRules))
+	for _, rule := range value.PermissionRules {
+		rule.Rule = strings.TrimSpace(rule.Rule)
+		rule.Action = strings.ToLower(strings.TrimSpace(rule.Action))
+		if rule.Rule == "" {
+			continue
+		}
+		if !aiRuleText.MatchString(rule.Rule) || strings.ContainsAny(rule.Rule, "\r\n") {
+			return AI{}, fmt.Errorf("%w: permission rule %q must look like tool(pattern)", ErrInvalid, rule.Rule)
+		}
+		if rule.Action != "allow" && rule.Action != "ask" && rule.Action != "deny" {
+			return AI{}, fmt.Errorf("%w: permission rule action must be allow, ask or deny", ErrInvalid)
+		}
+		rules = append(rules, rule)
+	}
+	value.PermissionRules = rules
 	return value, nil
 }
 

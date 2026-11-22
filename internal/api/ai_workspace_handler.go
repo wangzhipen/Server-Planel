@@ -59,6 +59,7 @@ func RegisterAIWorkspaceRoutes(group *gin.RouterGroup, h *AIWorkspaceHandler) {
 	group.POST(generated.GinPath("ai.workspace.memory.save"), h.SaveMemory)
 	group.DELETE(generated.GinPath("ai.workspace.memory.delete"), h.DeleteMemory)
 	group.POST(generated.GinPath("ai.conversation.agent.stop"), h.StopAgent)
+	registerAIPermissionRoutes(group, h)
 }
 
 func (h *AIWorkspaceHandler) List(c *gin.Context) {

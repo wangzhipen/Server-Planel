@@ -906,15 +906,12 @@ export const enUS: TranslationTree = {
   },
   ai: {
     composer: {
-      tools: "More tools: image, clipboard, prompts, memory, how changes run",
+      tools: "More tools: image, clipboard, prompts, memory, permissions",
       on: "On",
       imageTooLarge: "Pictures over 10 MB were left out",
       off: "Off",
-      runMode: "Changes",
       memoryOff: "Memory off",
       memoryOffHint: "This chat neither reads nor saves memories. Click to turn memory on",
-      auto: "Automatic",
-      autoHint: "Changes run without asking and are audited; high-risk actions still ask. Click to approve each change",
     },
     title: "AI assistant",
     description: "Understand server status with the AI assistant.",

@@ -85,6 +85,9 @@ type MCPConfirmation struct {
 	// Undo says before the change runs whether it can be undone afterwards
 	// ({available, reason}); absent for MCP plans.
 	Undo map[string]any `json:"undo,omitempty"`
+	// Rule is the rule "always allow things like this" would keep (DA6):
+	// {rule, scope, workspaceId}.
+	Rule map[string]any `json:"rule,omitempty"`
 }
 
 type MCPBridge struct {
@@ -104,6 +107,8 @@ type Service struct {
 	memory           *MemoryStore
 	projectFiles     ProjectFilesLoader
 	agentFiles       AgentFilesLoader
+	workspaceConfigs WorkspaceConfigLoader
+	hookRunner       HookRunner
 	agents           subAgentRegistry
 	summary          *SummaryStore
 	hostPolicy       hostPolicyCache

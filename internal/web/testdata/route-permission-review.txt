@@ -8,6 +8,7 @@
 # AI conversations, memory, prompts, runs, actions, ops plans: owner-scoped in internal/ai and internal/aiops; host tools re-check host access and L2/L3 confirmation
 # AI host access and drafts: the handler authorizes the named host for the caller (AIExtraHandler.HostAIAccess, Draft); drafts return text only
 # AI workspaces: owner-scoped in internal/ai (Workspace, ForgetWorkspace); reading re-checks host access, AI access and operate level in aitools
+# AI permission rules and hooks: owner-scoped by user id in internal/ai (AddPermissionRule, AddUserHook, ApproveWorkspaceConfig); a hook runs only where the owner has manage level (aitools.RunHook); read-only accounts cannot add hooks
 # AI waiting changes: owner-scoped by user id in internal/ai (Waiting, ConfirmWaiting, RejectWaiting); confirming re-checks host AI access and L3 needs highRisk
 # alert center: events and rules filtered to hosts the caller can see (AlertCenterHandler.visible)
 # backups: policies and artifacts owner- and host-checked in internal/backupcenter
@@ -78,6 +79,11 @@ POST /api/v8/ai/workspaces/{workspaceId}/terminals/{termId}/input
 DELETE /api/v8/ai/workspaces/{workspaceId}/terminals/{termId}
 POST /api/v8/ai/workspaces/{workspaceId}/memories
 DELETE /api/v8/ai/workspaces/{workspaceId}/memories/{memoryId}
+POST /api/v8/ai/workspaces/{workspaceId}/settings/approve
+POST /api/v8/ai/permissions/rules
+DELETE /api/v8/ai/permissions/rules/{ruleId}
+POST /api/v8/ai/permissions/hooks
+DELETE /api/v8/ai/permissions/hooks/{hookId}
 POST /api/v8/ai/conversations/{conversationId}/agents/{agentId}/stop
 POST /api/v8/ai/memory
 POST /api/v8/ai/ops/plans

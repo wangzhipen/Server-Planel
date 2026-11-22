@@ -23,6 +23,8 @@ import { useAIParts } from "@/pages/ai/use-ai-parts";
 import { SidePanel, useSidePanel } from "@/pages/ai/side-panel";
 import { ConversationTabs, useConversationTabs } from "@/pages/ai/conversation-tabs";
 import "@/i18n/pages/ai-side-panel";
+import { PermissionsDialog } from "@/pages/ai/permissions-dialog";
+import { useWorkspaceChoice } from "@/lib/ai-workspace-choice";
 
 export type { AIAssistantPageProps } from "@/pages/ai/page-props";
 
@@ -37,6 +39,7 @@ export function AIAssistantPage(props: AIAssistantPageProps) {
   const fm: AIAssistantController = { ...part0, ...part1, ...part2, ...part3 };
   const { activeProviderId, addMemory, applyPrompt, atBottom, caseState, composer, compressionVersion, configOpen, configProviders, configSaved, confirmDialog, contextUsage, conversationId, conversationTokens, conversations, docked, editableIds, empty, emptyState, exportConversation, filling, hostName, input, isAdmin, items, now, send, t, width, libraryOpen, memoryDraft, memoryOpen, memoryRows, newConversation, onClose, onScroll, opsOpen, opsTab, overlay, placePrompt, providerOptions, removeMemory, rootRef, roster, scopeHost, scrollRef, scrollToBottom, sending, setCaseState, setConfigOpen, setFilling, setItems, setLibraryOpen, setMemoryDraft, setMemoryOpen, setOpsOpen, setSidebarOpen, sidebar, sidebarShown, toggleSidebar, traceQuery, transcript, tx } = fm;
   const side = useSidePanel({ conversationId, items, sending, width, docked });
+  const permissionWorkspace = useWorkspaceChoice(conversationId);
   // The client keeps a tab per conversation opened, so several can run and
   // be followed side by side (DA5).
   const { openConversation, sessionStates } = fm;
@@ -96,6 +99,7 @@ export function AIAssistantPage(props: AIAssistantPageProps) {
 
       {isAdmin && <AIOpsCenter open={opsOpen} onOpenChange={setOpsOpen} providers={providerOptions} initialTab={opsTab} traceQuery={traceQuery} />}
       {isAdmin && <AIModelConfigDialog open={configOpen} onOpenChange={setConfigOpen} providers={configProviders} editableIds={editableIds} activeProviderId={activeProviderId} onSaved={configSaved} onRosterChanged={() => roster.reload()} />}
+      <PermissionsDialog open={fm.permissionsOpen} onOpenChange={fm.setPermissionsOpen} workspaceId={permissionWorkspace?.id} />
       <Dialog open={memoryOpen} onOpenChange={setMemoryOpen}>
         <DialogContent className="max-w-lg">
           <DialogHeader>

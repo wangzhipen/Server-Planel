@@ -91,6 +91,9 @@ type ChatRequest struct {
 	// Autonomy "auto" runs L2 changes without a card; L3 always waits for the
 	// user. Empty means every change is confirmed.
 	Autonomy string `json:"autonomy,omitempty"`
+	// PermissionMode is default, acceptEdits, plan or auto (DA6); empty
+	// follows Autonomy.
+	PermissionMode string `json:"permissionMode,omitempty"`
 	// ConfirmActions approves waiting cards and continues the turn with their
 	// results, all inside one run.
 	ConfirmActions []ChatConfirm `json:"confirmActions,omitempty"`

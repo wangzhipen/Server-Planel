@@ -14,6 +14,8 @@ interface Prefs {
   memory?: boolean;
   sidebar?: boolean;
   autonomy?: "confirm" | "auto";
+  /** The permission mode (DA6): default, acceptEdits, plan or auto. */
+  permissionMode?: "default" | "acceptEdits" | "plan" | "auto";
   /** Context size in tokens; 0 is automatic, unset is the default. */
   contextWindow?: number;
 }

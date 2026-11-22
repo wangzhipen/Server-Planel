@@ -57,6 +57,9 @@ type LocalTool struct {
 	// AlwaysAsk: the change shows its card even when the conversation runs
 	// changes by itself (launching a site is not routine upkeep).
 	AlwaysAsk bool
+	// Pinned: this call shows its card whatever the mode or the rules say
+	// (files that steer the assistant: AGENTS.md, .server-panel/hooks.json).
+	Pinned func(arguments map[string]any) bool
 }
 
 type LocalCall struct {
@@ -278,9 +281,14 @@ func (s *Service) invokeLocal(ctx context.Context, input ChatRequest, tool Local
 	if tool.ConfirmWhen != nil {
 		needsConfirm = tool.ConfirmWhen(ctx, call)
 	}
-	if !needsConfirm {
+	// A rule that says "ask" puts even a reading call on a card (DA6).
+	decision := ruleDecisionFrom(ctx)
+	if !needsConfirm && decision != RuleAsk {
 		value, err := tool.Run(ctx, call)
 		return value, err, MCPConfirmation{}
+	}
+	if needsConfirm && input.PermissionMode == PermissionPlan {
+		return nil, errPlanModeChange, MCPConfirmation{}
 	}
 	if input.SubAgent != nil {
 		return nil, errSubAgentChange, MCPConfirmation{}
@@ -316,8 +324,18 @@ func (s *Service) invokeLocal(ctx context.Context, input ChatRequest, tool Local
 	if tool.RiskFor != nil {
 		risk = tool.RiskFor(arguments)
 	}
-	if !tool.AlwaysAsk && (autoApproved(input, risk) || input.Headless && input.Autonomy == HeadlessAuto && !strings.EqualFold(strings.TrimSpace(risk), "L3")) {
-		value, err, change := s.applyChange(ctx, tool, LocalCall{UserID: input.UserID, Role: input.UserRole, HostID: hostID, Arguments: arguments}, summary, risk, "auto")
+	// Without a card: an allow rule the user (or an administrator) wrote, the
+	// accept-edits mode for workspace file edits, or the auto mode; never L3
+	// and never when a rule says ask.
+	pinned := tool.Pinned != nil && tool.Pinned(arguments)
+	byRule := decision == RuleAllow && !isL3(risk) && !pinned && !tool.AlwaysAsk
+	byMode := !tool.AlwaysAsk && !pinned && (autoApproved(input, risk) || input.Headless && input.Autonomy == HeadlessAuto && !isL3(risk) || input.PermissionMode == PermissionAcceptEdits && editTools[tool.Name] && !isL3(risk))
+	if decision != RuleAsk && (byRule || byMode) {
+		source := "auto"
+		if byRule && !byMode {
+			source = "rule"
+		}
+		value, err, change := s.applyChange(ctx, tool, LocalCall{UserID: input.UserID, Role: input.UserRole, HostID: hostID, Arguments: arguments}, summary, risk, source)
 		if input.OnAutoAction != nil {
 			input.OnAutoAction(tool.Name, hostID, summary, err)
 		}

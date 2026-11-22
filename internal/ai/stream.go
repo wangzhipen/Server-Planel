@@ -172,6 +172,24 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 			s.NoteRunWorkspace(ctx, userID, id)
 		}
 	}
+	// The permission mode (DA6) and where the run's hooks run.
+	if !input.Headless && input.SubAgent == nil {
+		input.PermissionMode = NormalizePermissionMode(input.PermissionMode, input.Autonomy)
+		if input.PermissionMode == PermissionAuto {
+			input.Autonomy = "auto"
+		} else if input.Autonomy == "auto" {
+			input.Autonomy = ""
+		}
+		ctx = withHookScope(ctx, &hookScope{userID: userID, role: input.UserRole, workspaceID: ActiveWorkspace(ctx)})
+	} else if input.SubAgent != nil {
+		input.PermissionMode = PermissionDefault
+		if scope := hookScopeFrom(ctx); scope != nil {
+			ctx = withHookScope(ctx, &hookScope{userID: scope.userID, role: scope.role, workspaceID: scope.workspaceID, toolsOnly: true})
+		}
+	} else {
+		input.PermissionMode = PermissionDefault
+		ctx = withHookScope(ctx, nil)
+	}
 	s.annotateTrace(input.RequestID, input)
 	if !s.beginRequest(input.RequestID) {
 		return ErrDuplicateRequest
@@ -357,6 +375,9 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	if input.SubAgent != nil {
 		toolsForContext = subAgentTools(toolsForContext, input.SubAgent)
 	}
+	if input.PermissionMode == PermissionPlan {
+		toolsForContext = planModeTools(toolsForContext)
+	}
 	useMCP := len(toolsForContext) > 0
 	if useMCP {
 		toolsForContext = selectNamedReadOnlyTool(input, toolsForContext)
@@ -399,6 +420,13 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 		agentSection = subAgentPrompt(input.SubAgent)
 	} else if !input.Headless && len(workspaces) > 0 {
 		agentSection = agentsPrompt(s.AgentCatalog(ctx, userID, input.UserRole, workspaces))
+	}
+	agentSection += modePrompt(input.PermissionMode)
+	// The user's message goes past the workspace's user_message hooks first.
+	if section, err := s.messageHooks(ctx, output, input); err != nil {
+		return err
+	} else {
+		agentSection += section
 	}
 	built, buildErr := builder.Build(ctx, AIContextBuildRequest{Compact: compact, UserID: input.UserID, Role: input.UserRole, HostID: input.HostID, Page: input.ContextType, PageContext: s.pageForModel(ctx, input), Workspaces: workspaces, Projects: s.projectContexts(ctx, userID, input.UserRole, workspaces), Agents: agentSection, Messages: history, ConversationID: input.ConversationID, Query: input.Messages[len(input.Messages)-1].Content, Reasoning: input.Reasoning})
 	if buildErr != nil {
@@ -619,6 +647,9 @@ func (s *Service) emitStatus(ctx context.Context, output io.Writer, started time
 	event := TraceEvent{RequestID: requestID(ctx), Stage: status, ElapsedMS: elapsed}
 	if s != nil && s.cfg.Trace != nil {
 		s.cfg.Trace(ctx, event)
+	}
+	if status == "completed" && s != nil {
+		s.runEndHooks(ctx, output)
 	}
 	return writeEvent(output, streamEvent{Type: "status", Status: status, Stage: strings.ToUpper(status), RequestID: event.RequestID, ElapsedMS: event.ElapsedMS})
 }
@@ -1381,6 +1412,9 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 				if confirmation.Undo != nil {
 					result.(map[string]any)["undo"] = confirmation.Undo
 				}
+				if confirmation.Rule != nil {
+					result.(map[string]any)["rule"] = confirmation.Rule
+				}
 				invokeErr = nil
 				awaitingConfirmation = true
 			}
@@ -1581,6 +1615,9 @@ func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, inpu
 			result = map[string]any{"confirmationToken": confirmation.Token, "tool": confirmation.Tool, "hostId": confirmation.HostID, "risk": confirmation.Risk, "expiresAt": confirmation.ExpiresAt, "status": "confirmation_required", "source": confirmation.Source, "summary": confirmation.Summary}
 			if confirmation.Undo != nil {
 				result.(map[string]any)["undo"] = confirmation.Undo
+			}
+			if confirmation.Rule != nil {
+				result.(map[string]any)["rule"] = confirmation.Rule
 			}
 			invokeErr = nil
 			awaitingConfirmation = true
@@ -2297,7 +2334,7 @@ func boundedToolResult(value any, limit int) any {
 // invokeTool keeps AI writes in the human-confirmed plan path. A provider can
 // request a mutating tool, but it can never self-approve it by sending
 // confirm=true; the browser receives a short-lived plan token instead.
-func (s *Service) invokeTool(ctx context.Context, userID string, input ChatRequest, toolName string, arguments map[string]any, tools []MCPTool) (any, error, MCPConfirmation) {
+func (s *Service) invokeToolDirect(ctx context.Context, userID string, input ChatRequest, toolName string, arguments map[string]any, tools []MCPTool) (any, error, MCPConfirmation) {
 	for _, tool := range tools {
 		if tool.Name != toolName {
 			continue
@@ -2331,6 +2368,9 @@ func (s *Service) invokeTool(ctx context.Context, userID string, input ChatReque
 			value, err := s.mcp.Invoke(ctx, userID, input.UserRole, hostID, toolName, arguments)
 			return value, err, MCPConfirmation{}
 		}
+		if input.PermissionMode == PermissionPlan {
+			return nil, errPlanModeChange, MCPConfirmation{}
+		}
 		if input.SubAgent != nil {
 			return nil, errSubAgentChange, MCPConfirmation{}
 		}
@@ -2349,7 +2389,8 @@ func (s *Service) invokeTool(ctx context.Context, userID string, input ChatReque
 		if plan.Token != "" && strings.TrimSpace(plan.Summary) == "" {
 			plan.Summary = mcpPlanSummary(toolName, arguments)
 		}
-		if err == nil && plan.Token != "" && autoApproved(input, plan.Risk) {
+		decision := ruleDecisionFrom(ctx)
+		if err == nil && plan.Token != "" && decision != RuleAsk && (autoApproved(input, plan.Risk) || decision == RuleAllow && !isL3(plan.Risk)) {
 			value, runErr := s.mcp.Invoke(ctx, userID, input.UserRole, hostID, toolName, map[string]any{"confirmationToken": plan.Token})
 			if input.OnAutoAction != nil {
 				input.OnAutoAction(toolName, hostID, plan.Summary, runErr)

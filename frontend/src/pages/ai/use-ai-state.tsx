@@ -19,6 +19,7 @@ import { INIT_PROMPT_ID, initMatches, initPromptEntry } from "@/lib/ai-composer-
 import "@/i18n/pages/ai-project-memory";
 import { configEvent, loadAllConversations, PREFS_KEY, readPrefs, useElementSize, useNow, writePrefs } from "@/pages/ai/shared";
 import { normalizeContextWindow } from "@/pages/ai/context-size-picker";
+import { nextPermissionMode, storedPermissionMode, type PermissionMode } from "@/pages/ai/permission-mode";
 import { type ChatItem, nextKey, tokenLabel } from "@/pages/ai/transcript";
 import type { CaseState } from "@/pages/ai/messages";
 import type { AIAssistantPageProps } from "@/pages/ai/page-props";
@@ -69,17 +70,27 @@ export function useAIState(props: AIAssistantPageProps) {
   const currentReasoningCapability = reasoningCapability.data?.capability?.providerId === activeProviderId && reasoningCapability.data.capability.model === activeModel ? reasoningCapability.data.capability : undefined;
   const activeReasoningEffort = supportedReasoningEffort(reasoningEfforts[reasoningKey], currentReasoningCapability);
   const [memoryOn, setMemoryOn] = useState(prefs.memory !== false);
-  const [autonomy, setAutonomy] = useState<"confirm" | "auto">(prefs.autonomy === "auto" ? "auto" : "confirm");
+  // The permission mode (DA6); auto only while the administrator allows it.
+  const [chosenPermissionMode, setPermissionMode] = useState<PermissionMode>(() => storedPermissionMode(prefs));
+  const permissionInfo = useV8Query("ai-permissions:global", () => v8Api.call<{ autoModeDisabled?: boolean }>("GET", "/api/v8/ai/permissions"), [], { retry: 0, cacheTtlMs: 60_000 });
+  const autoModeOff = permissionInfo.data?.autoModeDisabled === true;
+  const permissionMode: PermissionMode = chosenPermissionMode === "auto" && autoModeOff ? "default" : chosenPermissionMode;
+  const autonomy: "confirm" | "auto" = permissionMode === "auto" ? "auto" : "confirm";
+  const setAutonomy = (value: "confirm" | "auto") => pickPermissionMode(value === "auto" ? "auto" : "default");
   const [contextWindow, setContextWindow] = useState(() => normalizeContextWindow(prefs.contextWindow));
   // Another window of this browser or client chose a size: follow it.
   useEffect(() => {
     const follow = (event: StorageEvent) => {
-      if (event.key === null || event.key === PREFS_KEY) setContextWindow(normalizeContextWindow(readPrefs().contextWindow));
+      if (event.key !== null && event.key !== PREFS_KEY) return;
+      const stored = readPrefs();
+      setContextWindow(normalizeContextWindow(stored.contextWindow));
+      setPermissionMode(storedPermissionMode(stored));
     };
     window.addEventListener("storage", follow);
     return () => window.removeEventListener("storage", follow);
   }, []);
   const [items, setItems] = useState<ChatItem[]>([]);
+  const [permissionsOpen, setPermissionsOpen] = useState(false);
   const [conversationId, setConversationId] = useState("");
   const [conversationTokens, setConversationTokens] = useState(0);
   const [contextUsage, setContextUsage] = useState<ContextUsage | null>(null);
@@ -271,10 +282,15 @@ export function useAIState(props: AIAssistantPageProps) {
       return !value;
     });
   }
+  function pickPermissionMode(next: PermissionMode) {
+    setPermissionMode(next);
+    writePrefs({ permissionMode: next, autonomy: next === "auto" ? "auto" : "confirm" });
+  }
+  function cyclePermissionMode() {
+    pickPermissionMode(nextPermissionMode(permissionMode, autoModeOff));
+  }
   function toggleAutonomy() {
-    const next = autonomy === "auto" ? "confirm" : "auto";
-    setAutonomy(next);
-    writePrefs({ autonomy: next });
+    pickPermissionMode(autonomy === "auto" ? "default" : "auto");
   }
   function pickContextWindow(tokens: number) {
     const next = normalizeContextWindow(tokens);
@@ -371,5 +387,5 @@ export function useAIState(props: AIAssistantPageProps) {
   }, []);
   const { onConversation } = props;
   useEffect(() => { onConversation?.(conversationId); }, [conversationId, onConversation]);
-  return { pageChipState, mode, initialContext, initialSource, onClose, t, tx, toast, confirm, confirmDialog, rootRef, width, height, overlay, docked, prefs, sourceHost, providers, hosts, conversations, scopeHost, setScopeHost, scopeChanging, setScopeChanging, scopeChangeRef, memories, providerOptions, providerId, setProviderId, provider, activeProviderId, models, roster, model, setModel, activeModel, activeModelRef, modelOptions, modelTraits, chatMode, setChatMode, activeMode, reasoningKey, reasoningEfforts, setReasoningEfforts, reasoningCapability, currentReasoningCapability, activeReasoningEffort, memoryOn, setMemoryOn, autonomy, setAutonomy, items, setItems, conversationId, setConversationId, conversationTokens, setConversationTokens, contextUsage, setContextUsage, compressionVersion, setCompressionVersion, caseState, setCaseState, input, setInput, editingQuestion, setEditingQuestion, ratings, setRatings, images, setImages, fileRef, linkedOps, opsOpen, setOpsOpen, opsTab, setOpsTab, traceQuery, setTraceQuery, sending, setSending, actionBusy, setActionBusy, sidebarOpen, setSidebarOpen, sidebarShown, search, setSearch, renaming, setRenaming, memoryOpen, setMemoryOpen, configOpen, setConfigOpen, session, isAdmin, libraryOpen, setLibraryOpen, filling, setFilling, promptIndex, setPromptIndex, promptMenuClosed, setPromptMenuClosed, promptQuery, savedPrompts, promptMatches, promptMenuOpen, placePrompt, applyPrompt, managedProviders, editableIds, configProviders, memoryDraft, setMemoryDraft, atBottom, setAtBottom, abortRef, openRef, runRef, turnStartedRef, scrollRef, inputRef, stickRef, itemsRef, now, hostList, hostName, defaults, awaitedProvider, onScroll, scrollToBottom, conversationGroups, bucketTitle, pickModel, reloadRef, configSaved, pickMode, toggleMemory, toggleAutonomy, contextWindow, pickContextWindow, toggleSidebar, detachView, newConversation, changeScope, asked, setAsked };
+  return { pageChipState, mode, initialContext, initialSource, onClose, t, tx, toast, confirm, confirmDialog, rootRef, width, height, overlay, docked, prefs, sourceHost, providers, hosts, conversations, scopeHost, setScopeHost, scopeChanging, setScopeChanging, scopeChangeRef, memories, providerOptions, providerId, setProviderId, provider, activeProviderId, models, roster, model, setModel, activeModel, activeModelRef, modelOptions, modelTraits, chatMode, setChatMode, activeMode, reasoningKey, reasoningEfforts, setReasoningEfforts, reasoningCapability, currentReasoningCapability, activeReasoningEffort, memoryOn, setMemoryOn, autonomy, setAutonomy, items, setItems, conversationId, setConversationId, conversationTokens, setConversationTokens, contextUsage, setContextUsage, compressionVersion, setCompressionVersion, caseState, setCaseState, input, setInput, editingQuestion, setEditingQuestion, ratings, setRatings, images, setImages, fileRef, linkedOps, opsOpen, setOpsOpen, opsTab, setOpsTab, traceQuery, setTraceQuery, sending, setSending, actionBusy, setActionBusy, sidebarOpen, setSidebarOpen, sidebarShown, search, setSearch, renaming, setRenaming, memoryOpen, setMemoryOpen, configOpen, setConfigOpen, session, isAdmin, libraryOpen, setLibraryOpen, filling, setFilling, promptIndex, setPromptIndex, promptMenuClosed, setPromptMenuClosed, promptQuery, savedPrompts, promptMatches, promptMenuOpen, placePrompt, applyPrompt, managedProviders, editableIds, configProviders, memoryDraft, setMemoryDraft, atBottom, setAtBottom, abortRef, openRef, runRef, turnStartedRef, scrollRef, inputRef, stickRef, itemsRef, now, hostList, hostName, defaults, awaitedProvider, onScroll, scrollToBottom, conversationGroups, bucketTitle, pickModel, reloadRef, configSaved, pickMode, toggleMemory, toggleAutonomy, permissionMode, pickPermissionMode, cyclePermissionMode, autoModeOff, permissionsOpen, setPermissionsOpen, contextWindow, pickContextWindow, toggleSidebar, detachView, newConversation, changeScope, asked, setAsked };
 }

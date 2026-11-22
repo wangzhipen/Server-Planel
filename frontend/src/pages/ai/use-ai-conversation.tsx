@@ -17,14 +17,16 @@ import { contextUsageFrom } from "@/components/ai-context-meter";
 import { useNativeEvent } from "@/desktop/native";
 import { fileFromDataURL } from "@/lib/data-url-file";
 import "@/i18n/pages/ai-context";
+import "@/i18n/pages/ai-permissions";
 import type { CaseTarget } from "@/pages/ai/messages";
+import { permissionPayload, type PermissionMode } from "@/pages/ai/permission-mode";
 import type { useAIState } from "@/pages/ai/use-ai-state";
 
 export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
   // Client tools a turn asked for, and the cards last answered (plan CA2).
   const liveClientCalls = useRef<PendingClientCall[]>([]);
   const answeredClient = useRef<string[]>([]);
-  const { pageChipState, abortRef, activeMode, activeModel, activeModelRef, activeProviderId, activeReasoningEffort, asked, autonomy, contextWindow, caseState, confirm, conversationId, conversations, detachView, docked, images, initialContext, itemsRef, memories, memoryDraft, memoryOn, newConversation, openRef, overlay, prefs, providers, reasoningCapability, reasoningEfforts, reasoningKey, renaming, runRef, scopeChangeRef, scopeHost, sending, setAsked, setAtBottom, setCaseState, setCompressionVersion, setConversationId, setContextUsage, setConversationTokens, setEditingQuestion, setImages, setInput, setItems, setMemoryDraft, setRatings, setRenaming, setScopeHost, setSending, setSidebarOpen, stickRef, t, toast, turnStartedRef, tx } = ctx;
+  const { pageChipState, abortRef, activeMode, activeModel, activeModelRef, activeProviderId, activeReasoningEffort, asked, permissionMode, contextWindow, caseState, confirm, conversationId, conversations, detachView, docked, images, initialContext, itemsRef, memories, memoryDraft, memoryOn, newConversation, openRef, overlay, prefs, providers, reasoningCapability, reasoningEfforts, reasoningKey, renaming, runRef, scopeChangeRef, scopeHost, sending, setAsked, setAtBottom, setCaseState, setCompressionVersion, setConversationId, setContextUsage, setConversationTokens, setEditingQuestion, setImages, setInput, setItems, setMemoryDraft, setRatings, setRenaming, setScopeHost, setSending, setSidebarOpen, stickRef, t, toast, turnStartedRef, tx } = ctx;
   useEffect(() => {
     if (!asked?.conversationId) return;
     setAsked(null);
@@ -335,6 +337,22 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
         });
         return;
       }
+      if (type === "status" && event.status === "hooks_ran") {
+        // Workspace hooks ran on the message or at the end of the run (DA6).
+        const ran = record(event.result);
+        const hooks = (Array.isArray(ran.hooks) ? ran.hooks : []).map((item) => record(item));
+        if (hooks.length) {
+          const eventName = t(`aiPermissions.events.${String(ran.event || "run_end")}`);
+          const blocked = hooks.find((item) => item.blocked === true);
+          const content = blocked ? t("aiPermissions.hookBlocked", { event: eventName, command: String(blocked.command || "") }) : t("aiPermissions.hooksRan", { event: eventName, commands: hooks.map((item) => String(item.command || "")).join(" · ") });
+          setItems((current) => {
+            const note: ChatItem = { key: nextKey(), role: "note", content };
+            const index = current.findIndex((item) => item.pending);
+            return index < 0 ? [...current, note] : [...current.slice(0, index), note, ...current.slice(index)];
+          });
+        }
+        return;
+      }
       if (type === "status" && event.status === "context_compressed") {
         const saved = Number(record(event.result).savedTokens || 0);
         if (saved > 0) updatePending((item) => ({ ...item, savedContext: saved }));
@@ -459,7 +477,7 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
       toast(t("aiProjectMemory.saveFailed"), errorMessage(error, t));
     }
   }
-  async function send(text: string, options: { regenerate?: boolean; replace?: string; confirm?: V8AIConfirm[]; clientResults?: ClientToolResult[]; conversation?: string } = {}) {
+  async function send(text: string, options: { regenerate?: boolean; replace?: string; confirm?: V8AIConfirm[]; clientResults?: ClientToolResult[]; conversation?: string; permissionMode?: PermissionMode } = {}) {
     const answering = options.clientResults?.length ? options.clientResults : undefined;
     // Approving a card or answering a client tool adds no question.
     const confirming = options.confirm?.length ? options.confirm : undefined;
@@ -525,7 +543,7 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
         adoptWorkspaceChoice(activeConversation);
       }
       const page = pageChipState.payload();
-      const payload = { contextType: initialContext, conversationId: activeConversation, hostId: scopeHost || undefined, messages: outgoing, model: activeModel, providerId: activeProviderId, reasoning: activeMode === "deep", mode: activeMode, ...(activeReasoningEffort ? { reasoningEffort: activeReasoningEffort } : {}), memory: memoryOn, ...(contextWindow > 0 ? { contextWindow } : {}), requestId, ...(autonomy === "auto" ? { autonomy } : {}), ...(confirming ? { confirmActions: confirming } : {}), ...(answering ? { clientResults: answering } : {}), ...(clientOffer() ? { client: clientOffer() } : {}), ...(workspaceChoice(activeConversation) ? { workspaceId: workspaceChoice(activeConversation)?.id } : {}), ...(!quiet && page ? { page } : {}), ...(attached.length ? { images: attached } : {}), ...(options.regenerate ? { regenerate: true } : {}), ...(editing && options.replace ? { replaceQuestion: options.replace } : {}) } as V8AIChatRequest;
+      const payload = { contextType: initialContext, conversationId: activeConversation, hostId: scopeHost || undefined, messages: outgoing, model: activeModel, providerId: activeProviderId, reasoning: activeMode === "deep", mode: activeMode, ...(activeReasoningEffort ? { reasoningEffort: activeReasoningEffort } : {}), memory: memoryOn, ...(contextWindow > 0 ? { contextWindow } : {}), requestId, ...permissionPayload(options.permissionMode || permissionMode), ...(confirming ? { confirmActions: confirming } : {}), ...(answering ? { clientResults: answering } : {}), ...(clientOffer() ? { client: clientOffer() } : {}), ...(workspaceChoice(activeConversation) ? { workspaceId: workspaceChoice(activeConversation)?.id } : {}), ...(!quiet && page ? { page } : {}), ...(attached.length ? { images: attached } : {}), ...(options.regenerate ? { regenerate: true } : {}), ...(editing && options.replace ? { replaceQuestion: options.replace } : {}) } as V8AIChatRequest;
       // A gateway error before the answer starts is retried with the same
       // requestId: the panel attaches to the turn instead of starting another.
       let response: Response;

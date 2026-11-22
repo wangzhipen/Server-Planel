@@ -13,7 +13,7 @@ const zh = {
   emptyHint: "AI 确认执行或自动执行的修改会记在这里，保留 90 天。",
   undoTitle: "撤销这次改动",
   undoConfirm: "将执行：{summary}",
-  source: { confirmed: "确认后执行", auto: "自动执行", plan: "计划中的一步", mcp: "MCP 客户端" },
+  source: { confirmed: "确认后执行", auto: "自动执行", plan: "计划中的一步", mcp: "MCP 客户端", rule: "按权限规则执行" },
 };
 
 const en = {
@@ -28,7 +28,7 @@ const en = {
   emptyHint: "Changes the AI ran after approval or automatically are listed here for 90 days.",
   undoTitle: "Undo this change",
   undoConfirm: "This will run: {summary}",
-  source: { confirmed: "Approved", auto: "Automatic", plan: "Plan step", mcp: "MCP client" },
+  source: { confirmed: "Approved", auto: "Automatic", plan: "Plan step", mcp: "MCP client", rule: "By a permission rule" },
 };
 
 definePageMessages("aiChangeList", zh, en);

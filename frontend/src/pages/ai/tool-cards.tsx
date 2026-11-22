@@ -2,9 +2,10 @@
 // grouped quiet reads, diffs, thinking and waiting lines.
 import "@/i18n/pages/ai-changes";
 import "@/i18n/pages/ai-tool-card";
+import "@/i18n/pages/ai-permissions";
 import { toolCardView } from "@/pages/ai/tool-card-view";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Brain, Check, ChevronDown, Circle, CircleCheck, ListChecks, ChevronRight, Loader2, ShieldAlert, Wrench, Undo2, X } from "lucide-react";
+import { Brain, Check, CheckCheck, ChevronDown, Circle, CircleCheck, ListChecks, ChevronRight, Loader2, ShieldAlert, Wrench, Undo2, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ProjectActions } from "@/components/ai-project";
@@ -45,7 +46,7 @@ export function TaskChecklist({ tool, tx, live }: { tool: ToolCall; tx: Tx; live
   );
 }
 
-export function ToolCard({ tool, hostName, tx, now, onConfirm, onReject, onUndo, onAsk, busy }: { onAsk?: (text: string) => void; tool: ToolCall; hostName: (id?: string) => string; tx: Tx; now: number; onConfirm: (tool: ToolCall) => void; onReject: (tool: ToolCall) => void; onUndo?: (tool: ToolCall, targets: UndoTarget[]) => void; busy: boolean }) {
+export function ToolCard({ tool, hostName, tx, now, onConfirm, onAllowAlways, onReject, onUndo, onAsk, busy }: { onAsk?: (text: string) => void; tool: ToolCall; hostName: (id?: string) => string; tx: Tx; now: number; onConfirm: (tool: ToolCall) => void; onAllowAlways?: (tool: ToolCall) => void; onReject: (tool: ToolCall) => void; onUndo?: (tool: ToolCall, targets: UndoTarget[]) => void; busy: boolean }) {
   const { t } = useI18n();
   const serverText = useServerText();
   const undo = onUndo ? undoTargets(tool) : [];
@@ -56,6 +57,11 @@ export function ToolCard({ tool, hostName, tx, now, onConfirm, onReject, onUndo,
   const stopped = failed && /^(已停止|Stopped)$|用户中止/.test(String(data.error || ""));
   const hostLabel = hostName(view.hostId);
   const done = !pending && !running && !failed;
+  // A rule the card can keep ("always allow this kind", DA6); never for L3.
+  const offer = record(data.rule);
+  const ruleText = !destructive && onAllowAlways ? String(offer.rule || "") : "";
+  const hooks = Array.isArray(data.hooks) ? data.hooks.map((item) => record(item)) : [];
+  const hookTitle = [t("aiPermissions.hooksTitle"), ...hooks.map((item) => `$ ${String(item.command || "")}${item.output ? `\n${String(item.output)}` : ""}`)].join("\n");
   return (
     // Cards sit at the left like the answer text: as wide as their title
     // while folded, at most a readable column when opened or awaiting approval.
@@ -70,6 +76,7 @@ export function ToolCard({ tool, hostName, tx, now, onConfirm, onReject, onUndo,
         <span className="ml-auto flex shrink-0 items-center gap-2">
           {exitCode !== undefined && <Badge variant={exitCode === 0 ? "success" : "warning"}>exit {exitCode}</Badge>}
           {view.autoApproved && <Badge variant="secondary">{t("aiToolCard.autoRan")}</Badge>}
+          {hooks.length > 0 && <Badge variant={hooks.some((item) => Number(item.exitCode || 0) !== 0 || item.error) ? "warning" : "secondary"} title={hookTitle}>{t("aiPermissions.hooksBadge", { n: hooks.length })}</Badge>}
           {check && <Badge variant={check.ok ? "success" : "warning"} title={check.detail ? t("aiChanges.verifiedTitle", { detail: serverText(check.detail) }) : undefined}>{check.ok ? t("aiChanges.verified") : t("aiChanges.verifyFailed")}</Badge>}
           {pending && destructive && <Badge variant="danger">{t("aiToolCard.l3")}</Badge>}
           {pending ? <Badge variant="warning">{t("aiToolCard.needsApproval")}</Badge> : running ? <Badge variant="secondary">{t("aiToolCard.running", { time: formatElapsed(Math.max(0, now - (tool.since || now))) })}</Badge> : tool.undone ? <Badge variant="secondary">{t("aiToolCard.undone")}</Badge> : tool.resolution === "expired" ? <Badge variant="secondary">{t("aiToolCard.expired")}</Badge> : tool.resolution === "rejected" ? <Badge variant="secondary">{t("aiToolCard.rejected")}</Badge> : failed ? (stopped ? <Badge variant="secondary">{t("aiToolCard.stopped")}</Badge> : <Badge variant="danger">{t("aiToolCard.failed")}</Badge>) : tool.toolName === "host_job_start" ? <Badge variant="secondary">{t("aiToolCard.started")}</Badge> : <Badge variant="success">{t("aiToolCard.done")}</Badge>}
@@ -82,8 +89,9 @@ export function ToolCard({ tool, hostName, tx, now, onConfirm, onReject, onUndo,
           <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-background/80 p-2 font-mono text-micro leading-5"><DiffText text={summary || tool.toolName} /></pre>
           {view.undoPreview?.available === false && view.undoPreview.reason ? <p className="text-warning">{t("aiChanges.notUndoable", { reason: serverText(view.undoPreview.reason) })}</p> : view.undoPreview?.available ? <p className="text-muted-foreground">{t("aiChanges.undoAfter")}</p> : null}
           {destructive && <p className="font-medium text-destructive">{t("aiToolCard.l3Warning")}</p>}
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button size="sm" onClick={() => onConfirm(tool)} disabled={busy}><Check className="h-3.5 w-3.5" />{t("aiToolCard.approve")}</Button>
+            {ruleText && onAllowAlways && <Button size="sm" variant="outline" onClick={() => onAllowAlways(tool)} disabled={busy} title={t("aiPermissions.allowAlwaysTitle", { rule: ruleText, scope: offer.scope === "workspace" ? t("aiPermissions.allowAlwaysWorkspace") : t("aiPermissions.allowAlwaysUser") })} data-testid="allow-always"><CheckCheck className="h-3.5 w-3.5" />{t("aiPermissions.allowAlways")}</Button>}
             <Button size="sm" variant="outline" onClick={() => onReject(tool)} disabled={busy}>{t("aiToolCard.reject")}</Button>
           </div>
         </div>

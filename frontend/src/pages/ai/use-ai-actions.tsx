@@ -4,7 +4,7 @@ import { useEffect, useId, type KeyboardEvent } from "react";
 import { proposalFromCard, publishFileProposals, type FileProposal } from "@/lib/ai-file-proposals";
 import { rememberConversation } from "@/lib/ai-offline-cache";
 import { isDesktop } from "@/lib/desktop";
-import { Bot, Brain, Check, MessageSquarePlus, PanelLeftClose, Pencil, Search, Server, SlidersHorizontal, Trash2 } from "lucide-react";
+import { Bot, Brain, Check, MessageSquarePlus, PanelLeftClose, Pencil, Search, Server, ShieldCheck, SlidersHorizontal, Trash2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { Button } from "@/components/ui/button";
 import { AIUsageSidebar } from "@/components/ai-usage-panel";
@@ -19,6 +19,8 @@ import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { cardToken, type ChatItem, nextKey, ratingKey, record, type ToolCall, toolLabel, transcriptMarkdown, type UndoTarget, type V8AIConfirm } from "@/pages/ai/transcript";
 import { TaskChecklist, ToolCard } from "@/pages/ai/tool-cards";
+import { PlanCard } from "@/pages/ai/plan-card";
+import "@/i18n/pages/ai-permissions";
 import { ClientToolCard } from "@/pages/ai/client-tool-card";
 import { CLIENT_PENDING } from "@/lib/client-tools";
 import type { useAIState } from "@/pages/ai/use-ai-state";
@@ -26,7 +28,7 @@ import type { useAIConversation } from "@/pages/ai/use-ai-conversation";
 import { SessionDot, useSessionStates } from "@/pages/ai/conversation-tabs";
 
 export function useAIActions(ctx: ReturnType<typeof useAIState> & ReturnType<typeof useAIConversation>) {
-  const { answerClientCalls, session, actionBusy, activeModel, applyPrompt, bucketTitle, compressionVersion, confirm, conversationGroups, conversationId, conversations, height, hostName, initialSource, input, isAdmin, items, itemsRef, memories, newConversation, now, openConversation, overlay, promptIndex, promptMatches, promptMenuOpen, providerOptions, providers, removeConversation, renaming, saveRename, scopeHost, search, send, sending, setActionBusy, setConfigOpen, setItems, setMemoryOpen, setOpsOpen, setOpsTab, setPromptIndex, setPromptMenuClosed, setRatings, setRenaming, setSearch, setTraceQuery, t, toast, toggleSidebar, tx } = ctx;
+  const { answerClientCalls, setPermissionsOpen, cyclePermissionMode, pickPermissionMode, setInput, inputRef, session, actionBusy, activeModel, applyPrompt, bucketTitle, compressionVersion, confirm, conversationGroups, conversationId, conversations, height, hostName, initialSource, input, isAdmin, items, itemsRef, memories, newConversation, now, openConversation, overlay, promptIndex, promptMatches, promptMenuOpen, providerOptions, providers, removeConversation, renaming, saveRename, scopeHost, search, send, sending, setActionBusy, setConfigOpen, setItems, setMemoryOpen, setOpsOpen, setOpsTab, setPromptIndex, setPromptMenuClosed, setRatings, setRenaming, setSearch, setTraceQuery, t, toast, toggleSidebar, tx } = ctx;
   // What each conversation's run is doing, for the list and the tabs (DA5).
   const sessionStates = useSessionStates(conversationId, sending);
   async function rateAnswer(item: ChatItem, rating: string, note?: string): Promise<boolean> {
@@ -62,6 +64,30 @@ export function useAIActions(ctx: ReturnType<typeof useAIState> & ReturnType<typ
       return { token: cardToken(tool), source: data.source === "ai" ? "ai" : "mcp", tool: String(data.tool || tool.toolName), hostId: String(data.hostId || scopeHost || ""), noteOk: `${tx("已执行", "Ran")}：${label}`, noteFailed: `${tx("执行失败", "Failed")}：${label}` };
     });
     await send("", { confirm: actions });
+  }
+  // "Always allow this kind" on a card: keep the rule, then approve this one (DA6).
+  async function allowAlways(tool: ToolCall) {
+    const offer = record(record(tool.result).rule);
+    const rule = String(offer.rule || "");
+    if (!rule || sending) return;
+    try {
+      const saved = await v8Api.call<{ success?: boolean; message?: string }>("POST", "/api/v8/ai/permissions/rules", { rule, action: "allow", ...(offer.workspaceId ? { workspaceId: String(offer.workspaceId) } : {}) });
+      if (saved.success === false) throw new Error(saved.message || "");
+      toast(t("aiPermissions.allowSaved", { rule }));
+    } catch (error) {
+      toast(t("aiPermissions.ruleSaveFailed"), errorMessage(error, t));
+      return;
+    }
+    await confirmTools([tool]);
+  }
+  // A plan from plan mode: carry it out in the chosen mode, or ask for changes.
+  function runPlan(mode: "default" | "acceptEdits") {
+    pickPermissionMode(mode);
+    void send(t("aiPermissions.planRunPrompt"), { permissionMode: mode });
+  }
+  function refinePlan() {
+    setInput(t("aiPermissions.planRefinePrompt"));
+    window.requestAnimationFrame(() => inputRef.current?.focus());
   }
   function exportConversation() {
     const title = conversationId ? String(((conversations.data?.conversations || []) as Array<Record<string, unknown>>).find((row) => String(row.id) === conversationId)?.title || "") : "";
@@ -125,6 +151,12 @@ export function useAIActions(ctx: ReturnType<typeof useAIState> & ReturnType<typ
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
       void send(input);
+      return;
+    }
+    // Shift+Tab moves to the next permission mode (DA6).
+    if (event.key === "Tab" && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      cyclePermissionMode();
     }
   }
   // Opened from the Kubernetes pages: questions about the clusters.
@@ -168,11 +200,14 @@ export function useAIActions(ctx: ReturnType<typeof useAIState> & ReturnType<typ
     rememberConversation(offlineUser, conversationId, title, itemsRef.current);
   }, [sending, conversationId, offlineUser, items.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const waitingCards = items.filter((item) => item.tool?.status === "confirmation_required" && !item.tool.resolution && cardToken(item.tool)).map((item) => item.tool as ToolCall);
-  const renderCard = (item: ChatItem) => item.tool?.status === CLIENT_PENDING ? <ClientToolCard tool={item.tool} tx={tx} busy={actionBusy || sending} onRun={(call) => void answerClientCalls([call], conversationId)} onSkip={(call, reason) => void answerClientCalls([call], conversationId, reason)} /> : item.tool?.toolName === "todo_update" ? <TaskChecklist tool={item.tool} tx={tx} live={sending && item.key === lastChecklistKey} /> : item.tool ? <ToolCard tool={item.tool} hostName={hostName} tx={tx} now={now} onConfirm={(tool) => void confirmTools([tool])} onReject={(tool) => void rejectTool(tool)} onUndo={(tool, targets) => void undoChanges(tool, targets)} onAsk={(text) => void send(text)} busy={actionBusy || sending} /> : null;
+  const renderCard = (item: ChatItem) => item.tool?.status === CLIENT_PENDING ? <ClientToolCard tool={item.tool} tx={tx} busy={actionBusy || sending} onRun={(call) => void answerClientCalls([call], conversationId)} onSkip={(call, reason) => void answerClientCalls([call], conversationId, reason)} /> : item.tool?.toolName === "todo_update" ? <TaskChecklist tool={item.tool} tx={tx} live={sending && item.key === lastChecklistKey} /> : item.tool?.toolName === "plan_present" && record(item.tool.result).status === "presented" ? <PlanCard tool={item.tool} latest={item.key === openPlanKey} busy={actionBusy || sending} onRun={runPlan} onRefine={refinePlan} /> : item.tool ? <ToolCard tool={item.tool} hostName={hostName} tx={tx} now={now} onConfirm={(tool) => void confirmTools([tool])} onAllowAlways={(tool) => void allowAlways(tool)} onReject={(tool) => void rejectTool(tool)} onUndo={(tool, targets) => void undoChanges(tool, targets)} onAsk={(text) => void send(text)} busy={actionBusy || sending} /> : null;
   const empty = !items.length;
   // A task updates its checklist many times; each turn shows only the latest.
   const supersededChecklists = new Set<string>();
   const lastChecklistKey = [...items].reverse().find((item) => item.tool?.toolName === "todo_update")?.key;
+  // The newest plan, while nothing has been asked since: its buttons stay live.
+  const lastPlanIndex = items.map((item) => item.tool?.toolName).lastIndexOf("plan_present");
+  const openPlanKey = lastPlanIndex >= 0 && !items.slice(lastPlanIndex + 1).some((item) => item.role === "user") ? items[lastPlanIndex].key : undefined;
   {
     let latest = "";
     for (const item of items) {
@@ -236,6 +271,7 @@ export function useAIActions(ctx: ReturnType<typeof useAIState> & ReturnType<typ
           {isAdmin && <PlainButton type="button" onClick={() => { setOpsTab(undefined); setTraceQuery(undefined); setOpsOpen(true); }} title={t("aiSidebarTools.operations")} aria-label={t("aiSidebarTools.operations")} className={toolIcon}><Bot className="h-4 w-4 text-primary" /></PlainButton>}
           <AIChangesButton hostName={hostName} iconOnly className={toolIcon} />
           <PlainButton type="button" onClick={() => setMemoryOpen(true)} title={t("aiSidebarTools.memoryWith", { n: memoryRows.length })} aria-label={t("aiSidebarTools.memory")} className={toolIcon}><Brain className="h-4 w-4 text-primary" /></PlainButton>
+          <PlainButton type="button" onClick={() => setPermissionsOpen(true)} title={t("aiPermissions.open")} aria-label={t("aiPermissions.open")} className={toolIcon}><ShieldCheck className="h-4 w-4 text-primary" /></PlainButton>
           </div>
         </div>
       ) : (
@@ -260,6 +296,10 @@ export function useAIActions(ctx: ReturnType<typeof useAIState> & ReturnType<typ
           <Brain className="h-4 w-4 text-primary" />
           <span className="flex-1">{tx("长期记忆", "Memory")}</span>
           <span className="text-xs text-muted-foreground">{memoryRows.length}</span>
+        </PlainButton>
+        <PlainButton type="button" onClick={() => setPermissionsOpen(true)} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-body-sm text-foreground/80 hover:bg-foreground/[0.05]" data-testid="open-permissions">
+          <ShieldCheck className="h-4 w-4 text-primary" />
+          <span className="flex-1">{t("aiPermissions.open")}</span>
         </PlainButton>
       </div>
       )}

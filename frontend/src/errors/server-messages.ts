@@ -1025,6 +1025,24 @@ export const SERVER_MESSAGES: Array<[string, string]> = [
   ["glob 不合法", "That glob is not valid"],
   ["domain 不合法", "That domain is not valid"],
   ["sections 不合法", "Those sections are not valid"],
+  // DA6 permission modes, rules and hooks.
+  ["%s权限规则 %s 不允许这次调用；换一种不违反规则的做法，或请用户调整规则", "$1 permission rule $2 does not allow this call; find a way that keeps to the rule, or ask the user to change it"],
+  ["管理员设置的", "An administrator's"],
+  ["这个工作区的", "This workspace's"],
+  ["工作区设置文件里的", "The workspace settings file's"],
+  ["你自己的", "Your own"],
+  ["方案已交给用户。停止调用工具，用一两句话说明方案要点，等用户批准。", "The plan is with the user. Stop calling tools, sum up the plan in a sentence or two and wait for approval."],
+  ["权限规则写法不对：用 工具名(模式)，例如 run_command(npm run *)", "A permission rule is written as tool(pattern), for example run_command(npm run *)"],
+  ["权限规则太多了（每人最多 200 条），先删掉一些", "Too many permission rules (at most 200 each); delete some first"],
+  ["hook 写法不对：事件是 pre_tool、post_tool、user_message 或 run_end，命令一行，最多 2000 字符", "The hook is not valid: the event is pre_tool, post_tool, user_message or run_end, and the command is one line of at most 2000 characters"],
+  ["hook 太多了（每人最多 30 个）", "Too many hooks (at most 30 each)"],
+  ["工作区的设置文件刚刚变了，请重新查看后再批准", "The workspace's settings files just changed; look at them again before approving"],
+  ["工作区的 hook 拒绝了这次调用：%s", "A workspace hook refused this call: $1"],
+  ["工作区的 hook 拒绝了这次调用", "A workspace hook refused this call"],
+  ["工作区的 hook 拦下了这条消息：%s", "A workspace hook stopped this message: $1"],
+  ["工作区的 hook 拦下了这条消息", "A workspace hook stopped this message"],
+  ["只有能管理这台主机的用户可以在上面运行 hook", "Only users who can manage this host can run hooks on it"],
+  ["现在是计划模式：只能调查，不能修改。调查完用 plan_present 提交方案，等用户批准后再动手", "Plan mode is on: investigate only, change nothing. Present the plan with plan_present and wait for approval"],
 ];
 
 // %s, %d, %v, %w, %q and float values such as %.0f (U-04).

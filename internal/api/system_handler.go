@@ -262,6 +262,7 @@ func (h *SystemHandler) SaveAI(c *gin.Context) {
 	}
 	ai.SetToolRounds(value.ToolRounds)
 	ai.SetMaxRuns(value.MaxRuns)
+	ApplyAIPermissions(value)
 	ai.SetLightModel(value.LightProviderID, value.LightModel)
 	ai.SetDefaultModel(value.DefaultProviderID, value.DefaultModel)
 	h.record(c, p, "settings.ai.update", "assistant settings saved")
@@ -311,6 +312,7 @@ func (h *SystemHandler) Import(c *gin.Context) {
 		h.ApplySystem(input.Document.System)
 		ai.SetToolRounds(input.Document.AI.ToolRounds)
 		ai.SetMaxRuns(input.Document.AI.MaxRuns)
+		ApplyAIPermissions(input.Document.AI)
 		ai.SetLightModel(input.Document.AI.LightProviderID, input.Document.AI.LightModel)
 		ai.SetDefaultModel(input.Document.AI.DefaultProviderID, input.Document.AI.DefaultModel)
 		if h.auth != nil {
@@ -405,4 +407,14 @@ func (h *SystemHandler) ResendDelivery(c *gin.Context) {
 	}
 	h.record(c, p, "notifications.deliveries.resend", id)
 	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+// ApplyAIPermissions puts the assistant's permission settings (DA6) in force.
+func ApplyAIPermissions(value settings.AI) {
+	ai.SetAutoModeDisabled(value.DisableAutoMode)
+	lines := make([]ai.SystemRuleLine, 0, len(value.PermissionRules))
+	for _, rule := range value.PermissionRules {
+		lines = append(lines, ai.SystemRuleLine{Rule: rule.Rule, Action: rule.Action})
+	}
+	ai.SetSystemRules(lines)
 }

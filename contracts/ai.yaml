@@ -366,6 +366,39 @@ routes:
     path: /api/v8/ai/workspaces/{workspaceId}/memories/{memoryId}
     response: V8AIResult
     permission: authenticated
+  - name: ai.workspace.settings.approve
+    method: POST
+    path: /api/v8/ai/workspaces/{workspaceId}/settings/approve
+    request: V8AIWorkspaceApproveRequest
+    response: V8AIResult
+    permission: authenticated
+  - name: ai.permissions
+    method: GET
+    path: /api/v8/ai/permissions
+    response: V8AIPermissions
+    permission: authenticated
+  - name: ai.permission.rule.add
+    method: POST
+    path: /api/v8/ai/permissions/rules
+    request: V8AIPermissionRuleRequest
+    response: V8AIPermissionRuleSaved
+    permission: authenticated
+  - name: ai.permission.rule.delete
+    method: DELETE
+    path: /api/v8/ai/permissions/rules/{ruleId}
+    response: V8AIResult
+    permission: authenticated
+  - name: ai.permission.hook.add
+    method: POST
+    path: /api/v8/ai/permissions/hooks
+    request: V8AIPermissionHookRequest
+    response: V8AIPermissionHookSaved
+    permission: authenticated
+  - name: ai.permission.hook.delete
+    method: DELETE
+    path: /api/v8/ai/permissions/hooks/{hookId}
+    response: V8AIResult
+    permission: authenticated
   - name: ai.undo
     method: POST
     path: /api/v8/ai/undo
@@ -727,6 +760,7 @@ schema:
       contextWindow: integer?
       memory: boolean?
       autonomy: string?
+      permissionMode: string?
       confirmActions: object[]?
       client: object?
       clientResults: object[]?
@@ -1068,6 +1102,35 @@ schema:
       success: boolean
       memory: object
       duplicate: boolean
+  V8AIWorkspaceApproveRequest:
+    fields:
+      hash: string
+  V8AIPermissions:
+    fields:
+      success: boolean
+      rules: object[]
+      hooks: object[]
+      workspace: object?
+      autoModeDisabled: boolean
+      hooksAllowed: boolean
+  V8AIPermissionRuleRequest:
+    fields:
+      rule: string
+      action: string
+      workspaceId: string?
+  V8AIPermissionRuleSaved:
+    fields:
+      success: boolean
+      rule: object
+  V8AIPermissionHookRequest:
+    fields:
+      event: string
+      tools: string?
+      command: string
+  V8AIPermissionHookSaved:
+    fields:
+      success: boolean
+      hook: object
   V8AIWorkspaceRevertRequest:
     fields:
       changeIds: string[]?

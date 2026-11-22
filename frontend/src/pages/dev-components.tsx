@@ -35,6 +35,10 @@ import { ContextMeter } from "@/components/ai-context-meter";
 import { WorkspacePicker } from "@/components/ai-workspace/workspace-picker";
 import { SidePanel } from "@/pages/ai/side-panel";
 import { AgentTable } from "@/pages/ai/agent-table";
+import { PermissionModePicker, type PermissionMode } from "@/pages/ai/permission-mode";
+import { PlanCard } from "@/pages/ai/plan-card";
+import { PermissionsDialog } from "@/pages/ai/permissions-dialog";
+import { ToolCard } from "@/pages/ai/tool-cards";
 import { ConversationTabs, SessionDot } from "@/pages/ai/conversation-tabs";
 import type { SessionState } from "@/lib/ai-sessions";
 import { AISettingsBody } from "@/desktop/ai-settings";
@@ -62,6 +66,29 @@ function ClientAISample() {
     <div className="flex flex-wrap gap-4">
       <div data-testid="client-ai-sample" className="w-[34rem] max-w-full rounded-xl border p-4"><AISettingsBody Row={Row} ai={ai} /></div>
       <div className="w-[34rem] max-w-full rounded-xl border p-4"><AISettingsBody Row={Row} ai={{ ...ai, connected: false, bash: false, shell: "bash", folders: [], sites: [], terminals: [], agents: [] }} /></div>
+    </div>
+  );
+}
+
+// DA6: the permission mode next to the message box, a plan from plan mode,
+// and a card that offers "always allow this kind".
+function PermissionsSample() {
+  const [mode, setMode] = useState<PermissionMode>("default");
+  const [dialog, setDialog] = useState(false);
+  const tx = (zh: string, en: string) => en || zh;
+  const plan = { toolName: "plan_present", status: "success", host: "", result: { status: "presented", title: "Move the API to port 8443", plan: ["1. Change `server.listen` in `config.yaml`", "2. Restart the service", "3. Check `curl -k https://localhost:8443/health`", "", "**Risk:** clients on 8080 stop working."].join("\n") } };
+  const card = { toolName: "run_command", status: "confirmation_required", host: "", result: { confirmationToken: "gallery-token", summary: "npm run build", command: "npm run build", risk: "L2", rule: { rule: "run_command(npm run *)", scope: "workspace", workspaceId: "ws1" }, hooks: [{ command: "./guard.sh", exitCode: 0, output: "ok" }] } };
+  return (
+    <div className="space-y-3" data-testid="permissions-sample">
+      <div className="flex flex-wrap items-center gap-2">
+        <PermissionModePicker value={mode} onChange={setMode} autoOff={false} />
+        <PermissionModePicker value="plan" onChange={() => undefined} autoOff compact />
+        <PermissionModePicker value="auto" onChange={() => undefined} autoOff={false} compact />
+        <Button size="sm" variant="outline" onClick={() => setDialog(true)} data-testid="open-permissions-sample">Permissions dialog</Button>
+        <PermissionsDialog open={dialog} onOpenChange={setDialog} workspaceId="ws-gallery" />
+      </div>
+      <PlanCard tool={plan} latest busy={false} onRun={() => undefined} onRefine={() => undefined} />
+      <ToolCard tool={card} hostName={() => ""} tx={tx} now={Date.now()} onConfirm={() => undefined} onAllowAlways={() => undefined} onReject={() => undefined} busy={false} />
     </div>
   );
 }
@@ -255,6 +282,10 @@ export function DevComponentsPage() {
         <ProviderPauseSample />
         <div className="flex flex-wrap gap-2"><ContextMeter usage={{ tokens: 18_000, window: 200_000, working: 133_616, compactions: 0, notes: 0 }} /><ContextMeter usage={{ tokens: 112_000, window: 200_000, working: 133_616, compactions: 2, notes: 5 }} /></div>
         <div className="flex flex-wrap gap-2" data-testid="workspace-picker-sample"><WorkspacePicker conversationId="gallery" /></div>
+      </Section>
+
+      <Section title="AI permission modes and plans">
+        <PermissionsSample />
       </Section>
 
       <Section title="AI work panel">

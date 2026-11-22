@@ -15,10 +15,14 @@ import { field, text } from "@/pages/system/shared";
 import { Field } from "@/components/ui/field";
 import "@/i18n/pages/ai-model-usage";
 import "@/i18n/pages/ai-agents";
+import "@/i18n/pages/ai-permissions";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
+import { parseSystemRules, systemRulesText, type SystemRule } from "@/pages/system/ai-permission-rules";
 
 /* ---------------- AI ---------------- */
 
-interface AISettings { defaultProviderId: string; defaultModel: string; toolRounds: number; lightProviderId?: string; lightModel?: string; maxRuns?: number }
+interface AISettings { defaultProviderId: string; defaultModel: string; toolRounds: number; lightProviderId?: string; lightModel?: string; maxRuns?: number; disableAutoMode?: boolean; permissionRules?: SystemRule[] }
 
 interface UsageRow { providerId: string; model: string; purpose?: string; requests: number; failures: number; tokens: number; avgLatencyMs: number; users: number }
 
@@ -45,8 +49,9 @@ export function AISection({ isAdmin }: { isAdmin: boolean }) {
   const [usage, setUsage] = useState<UsageRow[]>([]);
   const [providers, setProviders] = useState<ProviderRecord[]>([]);
   const [busy, setBusy] = useState(false);
+  const [rulesText, setRulesText] = useState("");
   useEffect(() => {
-    aiSettingsApi.get().then((r) => { setValue(r.ai); setUsage(r.usage || []); }).catch((e) => toast(tx("读取失败", "Load failed"), text(e)));
+    aiSettingsApi.get().then((r) => { setValue(r.ai); setRulesText(systemRulesText(r.ai.permissionRules)); setUsage(r.usage || []); }).catch((e) => toast(tx("读取失败", "Load failed"), text(e)));
     v8Api.listAIProviders().then((r) => setProviders([...((r as { providers?: ProviderRecord[] }).providers || []), ...((r as { managed?: ProviderRecord[] }).managed || [])])).catch(() => undefined);
   }, []);
   const selected = providers.find((item) => providerID(item) === value?.defaultProviderId);
@@ -91,10 +96,26 @@ export function AISection({ isAdmin }: { isAdmin: boolean }) {
               </label>
             </div>
           </div>
+          <div className="space-y-3 rounded-lg border border-dashed p-3 md:col-span-3" data-testid="ai-permission-settings">
+            <p className="text-sm font-medium">{t("aiPermissions.admin.title")}</p>
+            <label className="flex items-start gap-3 text-sm">
+              <Switch checked={value.disableAutoMode === true} disabled={!isAdmin} onCheckedChange={(checked) => setValue({ ...value, disableAutoMode: checked })} aria-label={t("aiPermissions.admin.disableAuto")} />
+              <span className="min-w-0">
+                <span className="block">{t("aiPermissions.admin.disableAuto")}</span>
+                <span className="block text-xs text-muted-foreground">{t("aiPermissions.admin.disableAutoHint")}</span>
+              </span>
+            </label>
+            <label className="block space-y-1 text-sm"><span className="text-muted-foreground">{t("aiPermissions.admin.rules")}</span>
+              <Textarea disabled={!isAdmin} rows={4} value={rulesText} onChange={(e) => setRulesText(e.target.value)} placeholder="run_command(rm -rf *) deny" className="font-mono text-xs" />
+              <span className="block text-xs text-muted-foreground">{t("aiPermissions.admin.rulesHint")}</span>
+            </label>
+          </div>
           {isAdmin && <div className="flex gap-2 md:col-span-3">
             <Button disabled={busy} onClick={async () => {
+              const parsed = parseSystemRules(rulesText);
+              if (parsed.badLine) { toast(tx("保存失败", "Save failed"), t("aiPermissions.admin.rulesInvalid", { line: parsed.badLine })); return; }
               setBusy(true);
-              try { const r = await aiSettingsApi.save(value); setValue(r.ai); toast(tx("已保存", "Saved")); } catch (e) { toast(tx("保存失败", "Save failed"), text(e)); } finally { setBusy(false); }
+              try { const r = await aiSettingsApi.save({ ...value, permissionRules: parsed.rules }); setValue(r.ai); setRulesText(systemRulesText(r.ai.permissionRules)); toast(tx("已保存", "Saved")); } catch (e) { toast(tx("保存失败", "Save failed"), text(e)); } finally { setBusy(false); }
             }}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}{tx("保存", "Save")}</Button>
           </div>}
         </CardContent>

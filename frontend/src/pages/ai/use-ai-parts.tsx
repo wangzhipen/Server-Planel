@@ -1,6 +1,6 @@
 // The composer and the conversation list, built from the state above.
 import type { FormEvent } from "react";
-import { ArrowUp, Brain, FastForward, Check, Copy, ImagePlus, Pencil, Plus, SlidersHorizontal, ShieldCheck, Sparkles, Square, X, BookMarked, ClipboardPaste } from "lucide-react";
+import { ArrowUp, Brain, Check, Copy, ImagePlus, Pencil, Plus, SlidersHorizontal, ShieldCheck, Sparkles, Square, X, BookMarked, ClipboardPaste } from "lucide-react";
 import { DropdownMenu } from "@/components/ui/dropdown-menu";
 import { useI18n } from "@/i18n";
 import { Button } from "@/components/ui/button";
@@ -16,6 +16,7 @@ import { AssistantMessage, CaseCard } from "@/pages/ai/messages";
 import { isQuietRead, ToolGroup } from "@/pages/ai/tool-cards";
 import { ModelPicker, ModeSwitch, ScopePicker, showsReasoningEffort } from "@/pages/ai/pickers";
 import { ContextSizePicker } from "@/pages/ai/context-size-picker";
+import { PermissionModePicker } from "@/pages/ai/permission-mode";
 import { desktopPost, nativeImagePicker } from "@/lib/desktop";
 import { PageContextChips } from "@/components/ai-page-context";
 import { WorkspacePicker } from "@/components/ai-workspace/workspace-picker";
@@ -30,7 +31,7 @@ function ToolbarDivider() {
 
 export function useAIParts(ctx: ReturnType<typeof useAIState> & ReturnType<typeof useAIConversation> & ReturnType<typeof useAIActions>) {
   const { t } = useI18n();
-  const { pageChipState, activeMode, activeModel, activeProviderId, activeReasoningEffort, addImages, analyseClipboard, applyPrompt, autonomy, caseState, changeScope, closeCase, confirmTools, contextWindow, pickContextWindow, conversationId, copyText, currentReasoningCapability, docked, editingQuestion, empty, fileRef, greeting, hostList, hostName, images, input, inputRef, isAdmin, items, lastAssistantKey, lastUserKey, memoryOn, modelOptions, modelTraits, models, noProvider, now, onKeyDown, overlay, pickMode, pickModel, promptIndex, promptMatches, promptMenuOpen, provider, providerOptions, rateAnswer, ratings, reasoningCapability, reasoningEfforts, reasoningKey, regenerate, renderCard, resendEdited, roster, runCase, scopeChanging, scopeHost, send, sending, setConfigOpen, setEditingQuestion, setImages, setInput, setLibraryOpen, setOpsOpen, setOpsTab, setPromptIndex, setReasoningEfforts, setTraceQuery, stopTurn, suggestions, supersededChecklists, toggleAutonomy, toggleMemory, tx, waitingCards } = ctx;
+  const { pageChipState, activeMode, activeModel, activeProviderId, activeReasoningEffort, addImages, analyseClipboard, applyPrompt, autoModeOff, caseState, changeScope, closeCase, confirmTools, contextWindow, pickContextWindow, conversationId, copyText, currentReasoningCapability, docked, editingQuestion, empty, fileRef, greeting, hostList, hostName, images, input, inputRef, isAdmin, items, lastAssistantKey, lastUserKey, memoryOn, modelOptions, modelTraits, models, noProvider, now, onKeyDown, overlay, pickMode, pickModel, promptIndex, promptMatches, promptMenuOpen, provider, providerOptions, rateAnswer, ratings, reasoningCapability, reasoningEfforts, reasoningKey, regenerate, renderCard, resendEdited, roster, runCase, scopeChanging, scopeHost, send, sending, setConfigOpen, setEditingQuestion, setImages, setInput, setLibraryOpen, setOpsOpen, setOpsTab, setPromptIndex, setReasoningEfforts, setTraceQuery, stopTurn, suggestions, supersededChecklists, toggleMemory, tx, waitingCards, permissionMode, pickPermissionMode, setPermissionsOpen } = ctx;
   const composer = (
     <form className={cn("mx-auto w-full max-w-3xl", docked ? "px-2 pb-2" : "px-4 pb-4")} onSubmit={(event: FormEvent) => { event.preventDefault(); void send(input); }}>
       <div className="relative rounded-2xl border border-border/80 bg-card shadow-elev2 transition-[border-color,box-shadow] focus-within:border-primary/50 focus-within:shadow-[0_0_0_3px_hsl(var(--primary)/0.12)]">
@@ -83,9 +84,10 @@ export function useAIParts(ctx: ReturnType<typeof useAIState> & ReturnType<typeo
               { label: tx("提示词", "Prompts"), icon: <BookMarked />, hint: "/", onSelect: () => setLibraryOpen(true) },
               { separator: true },
               { label: tx("记忆", "Memory"), icon: <Brain />, hint: memoryOn ? t("ai.composer.on") : t("ai.composer.off"), onSelect: toggleMemory },
-              { label: t("ai.composer.runMode"), icon: autonomy === "auto" ? <FastForward /> : <ShieldCheck />, hint: autonomy === "auto" ? tx("自动执行", "Automatic") : tx("逐个确认", "Approve each"), onSelect: toggleAutonomy },
+              { label: t("aiPermissions.open"), icon: <ShieldCheck />, onSelect: () => setPermissionsOpen(true) },
             ]}
           />
+          <PermissionModePicker value={permissionMode} onChange={pickPermissionMode} autoOff={autoModeOff} disabled={sending} compact={overlay} />
           <ToolbarDivider />
           <ModelPicker providers={providerOptions} providerId={activeProviderId} model={activeModel} models={modelOptions} roster={roster.data?.models || []} traits={models.data?.traits as Record<string, unknown> | undefined} loading={models.loading} onPick={pickModel} onRefresh={() => models.reload()} onConfigure={isAdmin ? () => setConfigOpen(true) : undefined} tx={tx} disabled={!provider} />
           <ModeSwitch mode={activeMode} traits={modelTraits} onChange={pickMode} tx={tx} compact={overlay} />
@@ -95,7 +97,6 @@ export function useAIParts(ctx: ReturnType<typeof useAIState> & ReturnType<typeo
           <ScopePicker hosts={hostList} value={scopeHost} onChange={changeScope} disabled={sending || scopeChanging} compact={overlay} tx={tx} />
           <WorkspacePicker conversationId={conversationId} disabled={sending} />
           {!memoryOn && <PlainButton type="button" onClick={toggleMemory} title={t("ai.composer.memoryOffHint")} className="inline-flex h-7 items-center gap-1 rounded-full bg-muted px-2 text-micro text-muted-foreground hover:text-foreground"><Brain className="h-3 w-3" />{t("ai.composer.memoryOff")}</PlainButton>}
-          {autonomy === "auto" && <PlainButton type="button" onClick={toggleAutonomy} title={t("ai.composer.autoHint")} className="inline-flex h-7 items-center gap-1 rounded-full bg-warning/10 px-2 text-micro text-warning hover:bg-warning/15"><FastForward className="h-3 w-3" />{t("ai.composer.auto")}</PlainButton>}
           </div>
           <div className="shrink-0 self-end">
             {sending ? (
@@ -106,7 +107,7 @@ export function useAIParts(ctx: ReturnType<typeof useAIState> & ReturnType<typeo
           </div>
         </div>
       </div>
-      {!docked && <p className="mt-3 text-center text-micro text-muted-foreground/75 max-md:hidden">{autonomy === "auto" ? tx("修改操作会自动执行并记入审计日志，高危操作仍需你确认。AI 也可能出错，请核对关键信息。", "Changes run automatically and are audited; high-risk actions still ask you. AI can be wrong; double-check what matters.") : tx("只读检查会自动执行；修改主机的操作需要你确认，并全部记入审计日志。AI 也可能出错，请核对关键信息。", "Read-only checks run automatically; changes need your approval and are audited. AI can be wrong; double-check what matters.")}</p>}
+      {!docked && <p className="mt-3 text-center text-micro text-muted-foreground/75 max-md:hidden">{t(`aiPermissions.footer.${permissionMode}`)}</p>}
     </form>
   );
   const transcript = (

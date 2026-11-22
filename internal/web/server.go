@@ -740,6 +740,7 @@ func NewServer(services Services) *Server {
 		if value, err := services.Settings.AISettings(ctx); err == nil {
 			ai.SetToolRounds(value.ToolRounds)
 			ai.SetMaxRuns(value.MaxRuns)
+			api.ApplyAIPermissions(value)
 			ai.SetLightModel(value.LightProviderID, value.LightModel)
 			ai.SetDefaultModel(value.DefaultProviderID, value.DefaultModel)
 		}
