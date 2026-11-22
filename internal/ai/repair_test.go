@@ -246,7 +246,7 @@ func TestRepairRunExpiresOnReadAndGlobalAdmissionIsBounded(t *testing.T) {
 	}
 	release := make(chan struct{})
 	defer close(release)
-	for i := 0; i < runMaxRegistry; i++ {
+	for i := 0; i < runRegistryLimit(); i++ {
 		_, err := s.StartRun(context.Background(), fmt.Sprint(i), fmt.Sprint(i), "", nil, func(context.Context, io.Writer) error { <-release; return nil })
 		if err != nil {
 			t.Fatal(err)
@@ -480,7 +480,7 @@ func TestRepairCompletedRunRetainsTailForSlowViewer(t *testing.T) {
 	}
 	hold := make(chan struct{})
 	defer close(hold)
-	for i := 1; i < runMaxRegistry; i++ {
+	for i := 1; i < runRegistryLimit(); i++ {
 		if _, err := s.StartRun(context.Background(), fmt.Sprint(i), fmt.Sprint(i), "", nil, func(context.Context, io.Writer) error { <-hold; return nil }); err != nil {
 			t.Fatal(err)
 		}

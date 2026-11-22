@@ -32,11 +32,13 @@ type RunPanel struct {
 	Added       int         `json:"added"`
 	Removed     int         `json:"removed"`
 	Workspaces  []Workspace `json:"workspaces"`
+	// Agents are the latest run's sub-agents (DA5).
+	Agents []SubAgentView `json:"agents"`
 }
 
 // ConversationPanel gathers the side panel for the user's conversation.
 func (s *Service) ConversationPanel(ctx context.Context, userID, conversationID string) (RunPanel, error) {
-	panel := RunPanel{Files: []PanelFile{}, Workspaces: []Workspace{}}
+	panel := RunPanel{Files: []PanelFile{}, Workspaces: []Workspace{}, Agents: []SubAgentView{}}
 	conversationID = strings.TrimSpace(conversationID)
 	if !s.runsStored() || conversationID == "" {
 		return panel, nil
@@ -68,6 +70,11 @@ func (s *Service) ConversationPanel(ctx context.Context, userID, conversationID 
 		return panel, nil
 	}
 	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM ai_run_checkpoints WHERE run_id=? AND user_id=?`, panel.Run.ID, userID).Scan(&panel.Compactions)
+	for _, agent := range s.SubAgents(userID, conversationID) {
+		if agent.RunID == panel.Run.ID {
+			panel.Agents = append(panel.Agents, agent)
+		}
+	}
 	if !s.extensions() {
 		return panel, nil
 	}

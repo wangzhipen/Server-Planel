@@ -261,6 +261,7 @@ func (h *SystemHandler) SaveAI(c *gin.Context) {
 		return
 	}
 	ai.SetToolRounds(value.ToolRounds)
+	ai.SetMaxRuns(value.MaxRuns)
 	ai.SetLightModel(value.LightProviderID, value.LightModel)
 	ai.SetDefaultModel(value.DefaultProviderID, value.DefaultModel)
 	h.record(c, p, "settings.ai.update", "assistant settings saved")
@@ -309,6 +310,7 @@ func (h *SystemHandler) Import(c *gin.Context) {
 	if !input.DryRun {
 		h.ApplySystem(input.Document.System)
 		ai.SetToolRounds(input.Document.AI.ToolRounds)
+		ai.SetMaxRuns(input.Document.AI.MaxRuns)
 		ai.SetLightModel(input.Document.AI.LightProviderID, input.Document.AI.LightModel)
 		ai.SetDefaultModel(input.Document.AI.DefaultProviderID, input.Document.AI.DefaultModel)
 		if h.auth != nil {

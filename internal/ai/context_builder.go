@@ -42,6 +42,9 @@ type AIContextBuildRequest struct {
 	Workspaces []Workspace
 	// Projects are the workspaces' instruction files and memories (DA4).
 	Projects map[string]ProjectContext
+	// Agents is the sub-agent section (DA5): a sub-agent's own brief, or the
+	// custom agents the main assistant may call.
+	Agents string
 }
 
 type AIContextBuildResult struct {
@@ -103,6 +106,9 @@ func (b *AIContextBuilder) Build(ctx context.Context, request AIContextBuildRequ
 		fullProfile()
 		system += section
 		system += projectPrompt(request.Workspaces, request.Projects)
+	}
+	if request.Agents != "" {
+		system += request.Agents
 	}
 	if b.Summary != nil && request.ConversationID != "" {
 		if summary, ok, err := b.Summary.Get(ctx, request.UserID, request.ConversationID); err != nil {

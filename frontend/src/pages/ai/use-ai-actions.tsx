@@ -22,9 +22,12 @@ import { ClientToolCard } from "@/pages/ai/client-tool-card";
 import { CLIENT_PENDING } from "@/lib/client-tools";
 import type { useAIState } from "@/pages/ai/use-ai-state";
 import type { useAIConversation } from "@/pages/ai/use-ai-conversation";
+import { SessionDot, useSessionStates } from "@/pages/ai/conversation-tabs";
 
 export function useAIActions(ctx: ReturnType<typeof useAIState> & ReturnType<typeof useAIConversation>) {
   const { answerClientCalls, session, actionBusy, activeModel, applyPrompt, bucketTitle, compressionVersion, confirm, conversationGroups, conversationId, conversations, height, hostName, initialSource, input, isAdmin, items, itemsRef, memories, newConversation, now, openConversation, overlay, promptIndex, promptMatches, promptMenuOpen, providerOptions, providers, removeConversation, renaming, saveRename, scopeHost, search, send, sending, setActionBusy, setConfigOpen, setItems, setMemoryOpen, setOpsOpen, setOpsTab, setPromptIndex, setPromptMenuClosed, setRatings, setRenaming, setSearch, setTraceQuery, t, toast, toggleSidebar, tx } = ctx;
+  // What each conversation's run is doing, for the list and the tabs (DA5).
+  const sessionStates = useSessionStates(conversationId, sending);
   async function rateAnswer(item: ChatItem, rating: string, note?: string): Promise<boolean> {
     const key = ratingKey(item);
     if (!conversationId || !key) return false;
@@ -209,6 +212,7 @@ export function useAIActions(ctx: ReturnType<typeof useAIState> & ReturnType<typ
                     <span className="flex items-center gap-1.5">
                       {row.defaultHostId ? <Server className="h-3 w-3 shrink-0 text-muted-foreground" /> : null}
                       <span className="truncate">{String(row.title || tx("未命名会话", "Untitled"))}</span>
+                      <SessionDot state={active && sessionStates.get(id) !== "running" ? undefined : sessionStates.get(id)} className="ml-auto" />
                     </span>
                   </PlainButton>
                   <PlainButton type="button" className="rounded p-1 text-muted-foreground opacity-0 transition hover:bg-background hover:text-foreground group-hover:opacity-100" aria-label={tx("重命名", "Rename")} onClick={() => setRenaming({ id, title: String(row.title || "") })}><Pencil className="h-3 w-3" /></PlainButton>
@@ -244,5 +248,5 @@ export function useAIActions(ctx: ReturnType<typeof useAIState> & ReturnType<typ
       </div>
     </aside>
   );
-  return { rateAnswer, markTool, confirmTools, exportConversation, undoChanges, rejectTool, analyseClipboard, onKeyDown, suggestions, memoryRows, noProvider, greeting, lastAssistantKey, lastUserKey, waitingCards, renderCard, empty, supersededChecklists, lastChecklistKey, sidebar };
+  return { rateAnswer, markTool, confirmTools, exportConversation, undoChanges, rejectTool, analyseClipboard, onKeyDown, suggestions, memoryRows, noProvider, greeting, lastAssistantKey, lastUserKey, waitingCards, renderCard, empty, supersededChecklists, lastChecklistKey, sidebar, sessionStates };
 }

@@ -5,7 +5,7 @@
 // (permission modes and rules, hooks, MCP and skills, usage) here.
 import "@/i18n/pages/client-ai";
 import { useEffect, type ReactElement, type ReactNode } from "react";
-import { FolderPlus, Globe, SquareTerminal, X } from "lucide-react";
+import { Bot, FolderOpen, FolderPlus, Globe, SquareTerminal, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
@@ -111,6 +111,25 @@ export function AISettingsBody({ Row, ai }: { Row: (props: RowProps) => ReactEle
           />
         ))}
       </ItemList>
+      {ai.agentsDir !== undefined && (
+        <>
+          <div className="divide-y border-t">
+            <Row label={t("clientAI.agents")} hint={t("clientAI.agentsHint", { dir: ai.agentsDir || "~/.server-panel/agents" })}>
+              <Button size="sm" variant="outline" onClick={() => desktopPost({ t: "aiAgentsOpen" })}><FolderOpen className="h-3.5 w-3.5" />{t("clientAI.agentsOpen")}</Button>
+            </Row>
+          </div>
+          {(ai.agents || []).length > 0 ? (
+            <ul className="mb-2.5 divide-y rounded-md border">
+              {(ai.agents || []).map((name) => (
+                <li key={name} className="flex items-center gap-2 px-3 py-1.5 text-body-sm">
+                  <Bot className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                  <span className="min-w-0 flex-1 truncate font-mono text-xs" title={name}>{name}</span>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="pb-2.5 text-xs text-muted-foreground">{t("clientAI.agentsEmpty")}</p>}
+        </>
+      )}
     </>
   );
 }

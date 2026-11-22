@@ -45,9 +45,10 @@ var (
 	errNotWorkspaceW = errors.New("这个工作区的主机不允许 AI 修改")
 )
 
-// workspaceRunID names a run's snapshot folder.
+// workspaceRunID names a run's snapshot folder; a sub-agent's changes go
+// with the run that started it (DA5).
 func workspaceRunID(ctx context.Context) string {
-	id := runIDUnsafe.ReplaceAllString(ai.RequestIDFrom(ctx), "")
+	id := runIDUnsafe.ReplaceAllString(ai.ChangeRunID(ctx), "")
 	if len(id) > 64 {
 		id = id[:64]
 	}
@@ -280,6 +281,9 @@ func (d *Deps) recordChange(ctx context.Context, w workspaceCall, change ai.Work
 	change.UserID, change.WorkspaceID, change.RunID = w.call.UserID, w.ws.ID, workspaceRunID(ctx)
 	if isInstructionFile(change.Path) || isInstructionFile(change.ToPath) {
 		ai.ForgetProjectFiles(w.ws.ID)
+	}
+	if isAgentFile(change.Path) || isAgentFile(change.ToPath) {
+		ai.ForgetAgentDefs()
 	}
 	stored, err := d.AI.RecordWorkspaceChange(ctx, change)
 	if err != nil {

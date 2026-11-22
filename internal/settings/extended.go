@@ -88,6 +88,9 @@ type AI struct {
 	// wizard and field drafts) when set; empty means the work's own model (plan A10).
 	LightProviderID string `json:"lightProviderId"`
 	LightModel      string `json:"lightModel"`
+	// MaxRuns is how many conversations one user may have running at once
+	// (1-8; 0 means the default of 3, DA5).
+	MaxRuns int `json:"maxRuns"`
 }
 
 func validHTTPURL(raw string, requireHTTPS bool) bool {
@@ -167,6 +170,9 @@ func normalizeAI(value AI) (AI, error) {
 	}
 	if value.ToolRounds != 0 && (value.ToolRounds < 1 || value.ToolRounds > 20) {
 		return AI{}, fmt.Errorf("%w: tool rounds must be 1-20", ErrInvalid)
+	}
+	if value.MaxRuns != 0 && (value.MaxRuns < 1 || value.MaxRuns > 8) {
+		return AI{}, fmt.Errorf("%w: running conversations must be 1-8", ErrInvalid)
 	}
 	return value, nil
 }

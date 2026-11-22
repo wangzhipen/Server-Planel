@@ -282,6 +282,9 @@ func (s *Service) invokeLocal(ctx context.Context, input ChatRequest, tool Local
 		value, err := tool.Run(ctx, call)
 		return value, err, MCPConfirmation{}
 	}
+	if input.SubAgent != nil {
+		return nil, errSubAgentChange, MCPConfirmation{}
+	}
 	if input.Headless && input.Autonomy != HeadlessConfirm && input.Autonomy != HeadlessAuto {
 		return nil, errHeadlessChange, MCPConfirmation{}
 	}

@@ -136,6 +136,8 @@ type eventCollector struct {
 	earlier string
 	tools   []string
 	err    string
+	// onEvent sees each event (a sub-agent's progress, DA5).
+	onEvent func(streamEvent)
 }
 
 func (c *eventCollector) Write(p []byte) (int, error) {
@@ -159,6 +161,9 @@ func (c *eventCollector) Write(p []byte) (int, error) {
 			var event streamEvent
 			if json.Unmarshal([]byte(strings.TrimSpace(strings.TrimPrefix(line, "data:"))), &event) != nil {
 				continue
+			}
+			if c.onEvent != nil {
+				c.onEvent(event)
 			}
 			switch event.Type {
 			case "delta":

@@ -739,6 +739,7 @@ func NewServer(services Services) *Server {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		if value, err := services.Settings.AISettings(ctx); err == nil {
 			ai.SetToolRounds(value.ToolRounds)
+			ai.SetMaxRuns(value.MaxRuns)
 			ai.SetLightModel(value.LightProviderID, value.LightModel)
 			ai.SetDefaultModel(value.DefaultProviderID, value.DefaultModel)
 		}

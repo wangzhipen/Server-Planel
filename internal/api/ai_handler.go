@@ -840,6 +840,8 @@ func aiErrorMessage(err error) string {
 		return "本月 AI token 预算已用完，请管理员在 AI 助手 → 用量 中调整预算"
 	case errors.Is(err, core.ErrHostAIOff):
 		return "这台主机已关闭 AI 访问，可由管理员在 AI 助手 → AI 运维中心 → 主机权限 中开启"
+	case errors.Is(err, core.ErrRunLimit):
+		return "同时运行的对话已经到上限：等其中一个结束或先停止它；管理员可以在系统设置的 AI 页调高"
 	case errors.Is(err, core.ErrRunBusy):
 		return "这个会话正在处理中，等它结束或先停止"
 	case errors.Is(err, core.ErrProviderModel):
@@ -1132,6 +1134,8 @@ func writeRunError(c *gin.Context, err error) {
 		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "找不到这次 AI 运行"})
 	case errors.Is(err, core.ErrRunNotResumable):
 		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "这次 AI 运行已经结束，不能暂停或继续"})
+	case errors.Is(err, core.ErrRunLimit):
+		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "同时运行的对话已经到上限：等其中一个结束或先停止它；管理员可以在系统设置的 AI 页调高"})
 	case errors.Is(err, core.ErrRunBusy):
 		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "这次 AI 运行正在进行，或同时进行的运行太多"})
 	default:

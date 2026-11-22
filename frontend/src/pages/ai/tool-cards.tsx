@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ProjectActions } from "@/components/ai-project";
 import { FanoutTable } from "@/pages/ai/fanout-table";
+import { AgentTable } from "@/pages/ai/agent-table";
 import { formatElapsed, modelWaitState } from "@/lib/ai-chat";
 import { cn } from "@/lib/utils";
 import { PlainButton } from "@/components/ui/plain-button";
@@ -98,6 +99,7 @@ export function ToolCard({ tool, hostName, tx, now, onConfirm, onReject, onUndo,
         </div>
       )}
       {done && tool.toolName === "task_fanout" && <FanoutTable result={data} hostName={hostName} />}
+      {done && tool.toolName === "agent_task" && <AgentTable result={data} />}
       {done && (tool.toolName === "project_write" || tool.toolName === "project_deploy") && <ProjectActions result={record(data.result).projectId ? record(data.result) : data} onAsk={onAsk} busy={busy} />}
       {!open && check && !check.ok && check.detail && <p className="border-t border-warning/30 px-3 py-1.5 text-warning">{t("aiChanges.verifiedTitle", { detail: serverText(check.detail) })}</p>}
       {undo.length > 0 && onUndo && (
@@ -123,7 +125,7 @@ function CardPart({ label, children }: { label: string; children: ReactNode }) {
 /** A read that finished normally: nothing to decide, so runs of them fold. */
 export function isQuietRead(item?: ChatItem) {
   const tool = item?.tool;
-  return Boolean(item?.role === "tool" && tool && tool.toolName !== "todo_update" && tool.toolName !== "task_fanout" && tool.status === "success" && !tool.resolution && record(tool.result).autoApproved !== true);
+  return Boolean(item?.role === "tool" && tool && tool.toolName !== "todo_update" && tool.toolName !== "task_fanout" && tool.toolName !== "agent_task" && tool.status === "success" && !tool.resolution && record(tool.result).autoApproved !== true);
 }
 
 /** Several checks in a row, folded to one line the reader can open. */

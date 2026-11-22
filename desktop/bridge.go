@@ -332,6 +332,8 @@ func (w *Window) onMessage(message, source string) {
 	case "aiTermClose":
 		closeAITerms(m.ID)
 		a.aiStateSoon(w)
+	case "aiAgentsOpen":
+		openAIAgentsDir()
 	case "saveCancel":
 		a.cancelDownload(m.ID)
 	case "saveReveal":

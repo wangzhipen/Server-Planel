@@ -287,6 +287,11 @@ routes:
     path: /api/v8/ai/conversations/{conversationId}/panel
     response: V8AIConversationPanel
     permission: authenticated
+  - name: ai.conversation.agent.stop
+    method: POST
+    path: /api/v8/ai/conversations/{conversationId}/agents/{agentId}/stop
+    response: V8AIResult
+    permission: authenticated
   - name: ai.workspace.raw
     method: GET
     path: /api/v8/ai/workspaces/{workspaceId}/raw

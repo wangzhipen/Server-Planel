@@ -162,6 +162,10 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	if input.Client != nil && clientDeviceID.MatchString(strings.TrimSpace(input.Client.Device)) && !input.Headless {
 		ctx = WithClientDevice(ctx, strings.TrimSpace(input.Client.Device))
 	}
+	// Tools a turn runs (agent_task) find their conversation here.
+	if input.ConversationID != "" {
+		ctx = withRunConversation(ctx, input.ConversationID)
+	}
 	if id := strings.TrimSpace(input.WorkspaceID); id != "" && s.extensions() {
 		if _, err := s.Workspace(ctx, userID, id); err == nil {
 			ctx = WithActiveWorkspace(ctx, id)
@@ -350,6 +354,9 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	if input.Headless {
 		toolsForContext = headlessTools(toolsForContext, input.Autonomy == HeadlessConfirm || input.Autonomy == HeadlessAuto)
 	}
+	if input.SubAgent != nil {
+		toolsForContext = subAgentTools(toolsForContext, input.SubAgent)
+	}
 	useMCP := len(toolsForContext) > 0
 	if useMCP {
 		toolsForContext = selectNamedReadOnlyTool(input, toolsForContext)
@@ -383,7 +390,14 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 		compact = false
 	}
 	workspaces := s.conversationWorkspaces(ctx, userID, input.ConversationID)
-	built, buildErr := builder.Build(ctx, AIContextBuildRequest{Compact: compact, UserID: input.UserID, Role: input.UserRole, HostID: input.HostID, Page: input.ContextType, PageContext: s.pageForModel(ctx, input), Workspaces: workspaces, Projects: s.projectContexts(ctx, userID, input.UserRole, workspaces), Messages: history, ConversationID: input.ConversationID, Query: input.Messages[len(input.Messages)-1].Content, Reasoning: input.Reasoning})
+	agentSection := ""
+	if input.SubAgent != nil {
+		workspaces = input.SubAgent.Workspaces
+		agentSection = subAgentPrompt(input.SubAgent)
+	} else if !input.Headless && len(workspaces) > 0 {
+		agentSection = agentsPrompt(s.AgentCatalog(ctx, userID, input.UserRole, workspaces))
+	}
+	built, buildErr := builder.Build(ctx, AIContextBuildRequest{Compact: compact, UserID: input.UserID, Role: input.UserRole, HostID: input.HostID, Page: input.ContextType, PageContext: s.pageForModel(ctx, input), Workspaces: workspaces, Projects: s.projectContexts(ctx, userID, input.UserRole, workspaces), Agents: agentSection, Messages: history, ConversationID: input.ConversationID, Query: input.Messages[len(input.Messages)-1].Content, Reasoning: input.Reasoning})
 	if buildErr != nil {
 		return buildErr
 	}
@@ -889,7 +903,12 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 	claimRetries, doneRetries := 1, 1
 	limitRetries := 4
 	toolsRan := false
-	for round, limit := 0, ToolRounds(); round < limit; round++ {
+	firstLimit := ToolRounds()
+	if input.SubAgent != nil {
+		// A sub-agent has no checklist to earn more rounds with.
+		firstLimit = min(firstLimit*3, maxTaskRounds)
+	}
+	for round, limit := 0, firstLimit; round < limit; round++ {
 		if meterFrom(ctx).overCap() {
 			return ErrRunBudget
 		}
@@ -1663,7 +1682,7 @@ func (s *Service) persistAssistant(ctx context.Context, userID string, input Cha
 		// Headless runs (automation, diagnostics) keep no transcript, and a
 		// turn that only proposed a card has no words to keep, but their
 		// tokens still count.
-		return s.recordTurnUsage(ctx, usageRecord{UserID: userID, ProviderID: providerID, Model: model, LatencyMS: sqlInt64(time.Since(started).Milliseconds()), Streaming: true, Success: true, Purpose: turnPurpose(input)})
+		return s.recordTurnUsage(ctx, usageRecord{UserID: userID, ConversationID: subAgentConversation(input), ProviderID: providerID, Model: model, LatencyMS: sqlInt64(time.Since(started).Milliseconds()), Streaming: true, Success: true, Purpose: turnPurpose(input)})
 	}
 	persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
@@ -2308,6 +2327,9 @@ func (s *Service) invokeTool(ctx context.Context, userID string, input ChatReque
 		if tool.ReadOnly {
 			value, err := s.mcp.Invoke(ctx, userID, input.UserRole, hostID, toolName, arguments)
 			return value, err, MCPConfirmation{}
+		}
+		if input.SubAgent != nil {
+			return nil, errSubAgentChange, MCPConfirmation{}
 		}
 		if input.Headless {
 			return nil, errHeadlessChange, MCPConfirmation{}

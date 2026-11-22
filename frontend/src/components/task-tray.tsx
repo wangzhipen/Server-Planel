@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "@/i18n/pages/ai-runs";
+import "@/i18n/pages/ai-sessions";
 import { CheckCircle2, ChevronDown, Hand, ListChecks, Loader2, Pause, Play, Square, X, XCircle } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useToast } from "@/components/ui/toast";
@@ -11,6 +12,7 @@ import { activeSplit, isActiveStatus, isFailedStatus, newlyFinished, toTrayTask,
 import { cn } from "@/lib/utils";
 import { openAIConversation } from "@/lib/ask-ai";
 import { parseRuns, runActions, runToTray, type AIRunTask } from "@/lib/ai-runs";
+import { watchingConversation } from "@/lib/ai-sessions";
 import { bilingualText, taskSourceLabel, taskTitle } from "@/pages/task-format";
 import { PlainButton } from "@/components/ui/plain-button";
 
@@ -35,6 +37,7 @@ export function TaskTray({ onNavigate, className, docked = false }: { onNavigate
   const [now, setNow] = useState(() => Date.now());
   const [cancelling, setCancelling] = useState("");
   const seenActive = useRef<Set<string> | null>(null);
+  const seenWaiting = useRef<Set<string> | null>(null);
   const inFlight = useRef<AbortController | null>(null);
 
   const announce = useCallback((task: TrayTask) => {
@@ -43,11 +46,30 @@ export function TaskTray({ onNavigate, className, docked = false }: { onNavigate
     const title = failed ? tx("任务失败：{name}", "Task failed: {name}", { name: taskTitle(task.name) }) : cancelled ? tx("任务已取消：{name}", "Task cancelled: {name}", { name: taskTitle(task.name) }) : tx("任务完成：{name}", "Task done: {name}", { name: taskTitle(task.name) });
     const body = bilingualText(failed ? task.errorMessage || task.message || "" : task.message || "");
     const background = typeof document !== "undefined" && (document.hidden || !document.hasFocus());
-    // An AI run that ends in front of the user ends in the chat they watch.
-    if (aiRun(task) && !background) return;
-    if (isDesktop() && background) desktopPost({ t: "notify", title, body, severity: failed ? "critical" : "info", path: aiRun(task) ? "/tasks" : `/tasks?task=${encodeURIComponent(task.id)}`, tag: `task:${task.id}` });
+    const run = aiRun(task);
+    if (run) {
+      // A run that ends in the chat the person watches needs no notice; one
+      // that ends in another conversation opens it from the notice (DA5).
+      if (watchingConversation(run.conversationId)) return;
+      const name = taskTitle(task.name);
+      const aiTitle = failed ? t("aiSessions.failedTitle", { name }) : cancelled ? title : t("aiSessions.doneTitle", { name });
+      if (isDesktop() && background) desktopPost({ t: "notify", title: aiTitle, body, severity: failed ? "critical" : "info", path: run.conversationId ? `/ai?conversation=${encodeURIComponent(run.conversationId)}` : "/tasks", tag: `task:${task.id}` });
+      else if (!cancelled) toast(aiTitle, body || undefined);
+      return;
+    }
+    if (isDesktop() && background) desktopPost({ t: "notify", title, body, severity: failed ? "critical" : "info", path: `/tasks?task=${encodeURIComponent(task.id)}`, tag: `task:${task.id}` });
     else toast(title, body || undefined);
-  }, [toast, tx]);
+  }, [toast, tx, t]);
+
+  // A run that stopped on a confirmation card waits for the person (DA5).
+  const announceWaiting = useCallback((task: TrayTask) => {
+    const run = aiRun(task);
+    if (!run || watchingConversation(run.conversationId)) return;
+    const title = t("aiSessions.waitingTitle", { name: taskTitle(task.name) });
+    const background = typeof document !== "undefined" && (document.hidden || !document.hasFocus());
+    if (isDesktop() && background) desktopPost({ t: "notify", title, body: t("aiSessions.waitingBody"), severity: "warning", path: run.conversationId ? `/ai?conversation=${encodeURIComponent(run.conversationId)}` : "/tasks", tag: `ai-waiting:${run.id}` });
+    else toast(title, t("aiSessions.waitingBody"));
+  }, [toast, t]);
 
   const load = useCallback(async () => {
     inFlight.current?.abort();
@@ -65,6 +87,9 @@ export function TaskTray({ onNavigate, className, docked = false }: { onNavigate
       // The first load only learns what is running; nothing is announced.
       if (seenActive.current) newlyFinished(seenActive.current, next).forEach(announce);
       seenActive.current = new Set(next.filter((item) => isActiveStatus(item.status)).map((item) => item.id));
+      const waitingNow = next.filter((item) => aiRun(item) && item.status === "waiting");
+      if (seenWaiting.current) waitingNow.filter((item) => !seenWaiting.current?.has(item.id)).forEach(announceWaiting);
+      seenWaiting.current = new Set(waitingNow.map((item) => item.id));
       setTasks(next);
       setNow(Date.now());
     } catch {
@@ -72,7 +97,7 @@ export function TaskTray({ onNavigate, className, docked = false }: { onNavigate
     } finally {
       if (inFlight.current === controller) inFlight.current = null;
     }
-  }, [announce]);
+  }, [announce, announceWaiting]);
 
   useEffect(() => {
     void load();

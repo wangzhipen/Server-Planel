@@ -127,6 +127,7 @@ export function toolLabel(name: string, tx: Tx) {
     config_edit: ["修改配置", "Edit config"],
     plan_submit: ["执行计划", "Run plan"],
     task_fanout: ["多台主机并行检查", "Check hosts in parallel"],
+    agent_task: ["派出子 Agent", "Sub-agents"],
     host_job_start: ["后台任务", "Background job"],
     host_job_status: ["后台任务进度", "Job status"],
     host_job_stop: ["停止后台任务", "Stop job"],
@@ -271,6 +272,8 @@ export function statusLabel(status: string, tx: Tx) {
     context_compacting: ["正在整理上下文", "Compacting the context"],
     rounds_extended: ["任务较长，继续执行", "Long task, carrying on"],
     task_continue: ["继续执行剩余步骤", "Carrying on with the remaining steps"],
+    agents_started: ["子 Agent 正在工作，进度见工作面板", "Sub-agents at work; follow them in the work panel"],
+    agents_finished: ["子 Agent 已完成，正在汇总", "Sub-agents finished; putting it together"],
   };
   const label = labels[status];
   return label ? tx(label[0], label[1]) : tx("处理中", "Working");

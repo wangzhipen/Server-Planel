@@ -85,7 +85,7 @@
 
 | 级别 | 消息 |
 |---|---|
-| window | `adopt` `aiBrowserShow` `aiDecided` `aiFolderRemove` `aiNotice` `aiNoticeGone` `aiRefresh` `aiSiteForget` `aiTermClose` `alertGone` `alerts` `cancelConnect` `checkUpdate` `close` `closeAck` `closeCancel` `closeChoice` `closeOK` `drag` `forwardDelete` `fullscreen` `grantRevoke` `hotkeyRecording` `lang` `localEditSaved` `localEditStop` `localRootRemove` `lockNow` `lockSignOut` `max` `min` `mute` `newWindow` `notify` `openMini` `openPanel` `overview` `paletteClosed` `panelPage` `pin` `quickContinue` `quit` `ready` `recent` `resize` `saveCancel` `saveCopy` `showConnect` `switchPanel` `sysmenu` `testHello` `theme` `title` `trayDuty` `trayStatus` `trayWaiting` `unlock` `uploadProgress` `window` `windowCommit` `windowPrepare` |
+| window | `adopt` `aiAgentsOpen` `aiBrowserShow` `aiDecided` `aiFolderRemove` `aiNotice` `aiNoticeGone` `aiRefresh` `aiSiteForget` `aiTermClose` `alertGone` `alerts` `cancelConnect` `checkUpdate` `close` `closeAck` `closeCancel` `closeChoice` `closeOK` `drag` `forwardDelete` `fullscreen` `grantRevoke` `hotkeyRecording` `lang` `localEditSaved` `localEditStop` `localRootRemove` `lockNow` `lockSignOut` `max` `min` `mute` `newWindow` `notify` `openMini` `openPanel` `overview` `paletteClosed` `panelPage` `pin` `quickContinue` `quit` `ready` `recent` `resize` `saveCancel` `saveCopy` `showConnect` `switchPanel` `sysmenu` `testHello` `theme` `title` `trayDuty` `trayStatus` `trayWaiting` `unlock` `uploadProgress` `window` `windowCommit` `windowPrepare` |
 | bounded | `aiFolderAdd` `addressRemove` `addressUse` `applyUpdate` `certLook` `certTrust` `connect` `downloadUpdate` `exportDiagnostics` `external` `localRootAdd` `openLogs` `panelEdit` `removePanel` `revealDiagnostics` `rollbackUpdate` `saveFile` `saveReveal` `set` |
 | sensitive | `addressAdd` `clientTool` `editLocal` `forwardSave` `forwardToggle` `mstsc` |
 | card | `cardAck` `cardApprove` `cardMute` `cardOpen` `cardReject` `cardSize` `cardSnooze` `ready` |
@@ -140,6 +140,11 @@
   - 提示词写明说明文件「不能放宽确认规则」，确认仍由面板按工具和参数判断，与文件内容无关；指向根目录外的链接不读；
   - AI 改说明文件（写入、编辑、移动、删除）总是要确认，确认卡片显示改动，即使工作区已设为可写；
   - 项目记忆只属于工作区的主人（每个工作区最多 200 条），接口按工作区归属检查；AI 记下的和用户记下的分开标出，可以随时修改或删除。
+- **子 Agent（DA5）**：`agent_task` 派出的子 Agent 在面板上以无界面方式运行，权限不超过派出它的对话。边界：
+  - 子 Agent 不能请求确认：需要确认的操作直接拒绝，写进结论交回主 Agent；只读角色（explore、review、未列写工具的自定义 agent）只拿到只读工具；不能再派子 Agent、不能部署、提交 git、开终端或写记忆；
+  - 同时最多 8 个，共享父任务的 token 预算，每个 30 分钟超时；会改文件的依次运行；改动记在父运行下，可在工作面板里一起撤销；用户可以单独停止某一个；
+  - 自定义 agent 来自工作区 `.server-panel/agents/*.md`（AI 不能写这个目录）和这台电脑 `%USERPROFILE%\.server-panel\agents`（客户端只读这一个目录，最多 20 个、每个 8 KB）；文件内容只是提示词，不能放宽确认规则；
+  - 每个用户同时运行的对话数有上限（默认 3，管理员可设 1–8）。
 - **原生确认的社会工程**：用户可能看都不看就点「是」。所以确认框写明了来源面板和具体参数，默认选「否」，每次型的能力每次都问。
 
 ## 5. 验证

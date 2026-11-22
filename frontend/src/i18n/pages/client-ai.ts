@@ -31,6 +31,10 @@ const zh = {
   terminal: "终端",
   kept: "保留",
   terminalsEmpty: "没有正在运行的终端。",
+  agents: "我的子 Agent",
+  agentsHint: "放在 {dir} 里的 .md 文件，从这台电脑发起的对话都能用（agent_task 的 agent 参数）。开头可写 name、description、tools、model，下面是给它的提示词",
+  agentsOpen: "打开文件夹",
+  agentsEmpty: "还没有自定义的子 Agent。",
 };
 
 const en = {
@@ -63,6 +67,10 @@ const en = {
   terminal: "Terminal",
   kept: "kept",
   terminalsEmpty: "No terminals running.",
+  agents: "My sub-agents",
+  agentsHint: "Markdown files in {dir}; every conversation started from this computer can use them (agent_task's agent). Start with name, description, tools and model if you like; the rest is its prompt",
+  agentsOpen: "Open folder",
+  agentsEmpty: "No sub-agents of your own yet.",
 };
 
 definePageMessages("clientAI", zh, en);

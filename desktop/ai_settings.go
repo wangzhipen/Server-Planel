@@ -113,6 +113,7 @@ func (a *App) aiState(panelID string) map[string]any {
 		"connected": false, "deviceId": deviceID(), "bash": gitBash() != "",
 		"shell": a.config.AIShell, "defaultShell": defaultAIShell(),
 		"folders": listAIRoots(), "sites": listAIBrowserSites(), "terminals": listAITermSummaries(),
+		"agentsDir": aiAgentsDir(), "agents": aiAgentNames(),
 	}
 	if state["shell"] == "" {
 		state["shell"] = "auto"

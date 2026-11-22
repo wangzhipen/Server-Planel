@@ -19,6 +19,34 @@ export type PanelFile = {
 
 export type PanelWorkspace = { id: string; hostId: string; root: string; git: boolean; writable: boolean };
 
+/** One of the latest run's sub-agents (DA5). */
+export type PanelAgent = {
+  id: string;
+  agent: string;
+  title: string;
+  status: AgentStatus;
+  writes: boolean;
+  tools: number;
+  lastTool?: string;
+  tokens: number;
+  budget: number;
+  startedAt: string;
+  finishedAt?: string;
+  error?: string;
+};
+
+export const AGENT_STATUSES = ["queued", "running", "done", "failed", "stopped", "over_budget", "timeout"] as const;
+export type AgentStatus = (typeof AGENT_STATUSES)[number];
+
+export function agentStatus(value: unknown): AgentStatus {
+  return (AGENT_STATUSES as readonly string[]).includes(String(value)) ? (value as AgentStatus) : "failed";
+}
+
+/** A sub-agent that has not finished yet. */
+export function agentActive(agent: { status: AgentStatus }): boolean {
+  return agent.status === "queued" || agent.status === "running";
+}
+
 export type RunPanel = {
   run?: AIRun;
   runs: number;
@@ -27,9 +55,10 @@ export type RunPanel = {
   added: number;
   removed: number;
   workspaces: PanelWorkspace[];
+  agents: PanelAgent[];
 };
 
-export const EMPTY_PANEL: RunPanel = { runs: 0, compactions: 0, files: [], added: 0, removed: 0, workspaces: [] };
+export const EMPTY_PANEL: RunPanel = { runs: 0, compactions: 0, files: [], added: 0, removed: 0, workspaces: [], agents: [] };
 
 function list(value: unknown): Record<string, unknown>[] {
   return Array.isArray(value) ? value.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object") : [];
@@ -52,11 +81,27 @@ export function parsePanel(raw: unknown): RunPanel {
       updatedAt: String(item.updatedAt || ""),
     }));
   const workspaces = list(panel.workspaces).map((item) => ({ id: String(item.id || ""), hostId: String(item.hostId || ""), root: String(item.root || ""), git: Boolean(item.git), writable: Boolean(item.writable) }));
-  return { run, runs: Number(panel.runs) || 0, compactions: Number(panel.compactions) || 0, files, added: Number(panel.added) || 0, removed: Number(panel.removed) || 0, workspaces };
+  const agents = list(panel.agents)
+    .filter((item) => typeof item.id === "string" && item.id)
+    .map((item) => ({
+      id: String(item.id),
+      agent: String(item.agent || ""),
+      title: String(item.title || ""),
+      status: agentStatus(item.status),
+      writes: Boolean(item.writes),
+      tools: Number(item.tools) || 0,
+      lastTool: item.lastTool ? String(item.lastTool) : undefined,
+      tokens: Number(item.tokens) || 0,
+      budget: Number(item.budget) || 0,
+      startedAt: String(item.startedAt || ""),
+      finishedAt: item.finishedAt ? String(item.finishedAt) : undefined,
+      error: item.error ? String(item.error) : undefined,
+    }));
+  return { run, runs: Number(panel.runs) || 0, compactions: Number(panel.compactions) || 0, files, added: Number(panel.added) || 0, removed: Number(panel.removed) || 0, workspaces, agents };
 }
 
 /** Tools whose success changes what the panel lists. */
-export const PANEL_TOOLS = new Set(["code_edit", "code_multi_edit", "code_write", "code_move", "code_delete", "ws_revert", "ws_open", "project_to_workspace", "preview_start", "preview_stop", "git_commit", "git_pull", "git_branch", "todo_update", "term_open", "term_close", "memory_save"]);
+export const PANEL_TOOLS = new Set(["code_edit", "code_multi_edit", "code_write", "code_move", "code_delete", "ws_revert", "ws_open", "project_to_workspace", "preview_start", "preview_stop", "git_commit", "git_pull", "git_branch", "todo_update", "term_open", "term_close", "memory_save", "agent_task"]);
 
 type ToolLike = { tool?: { toolName: string; status: string; result?: unknown } };
 
@@ -110,7 +155,7 @@ export function panelChecklist(items: ToolLike[], run?: AIRun): { done: number; 
 export function panelOpenByDefault(choice: string | null, panel: RunPanel, hasChecklist: boolean): boolean {
   if (choice === "open") return true;
   if (choice === "closed") return false;
-  return panel.files.length > 0 || hasChecklist;
+  return panel.files.length > 0 || hasChecklist || panel.agents.some(agentActive);
 }
 
 /** The files of one workspace, for reverting them together. */
@@ -205,4 +250,31 @@ export function parseProjectMemory(data: unknown): ProjectMemory {
       .map((memory) => ({ id: String(memory.id), content: String(memory.content), source: memory.source === "user" ? ("user" as const) : ("assistant" as const), updatedAt: String(memory.updatedAt || "") })),
     limit: Number(item.limit) || 200,
   };
+}
+
+/** The page is following sub-agents at work: the run said it started them,
+ * or the panel lists one still running. The panel then fetches every few
+ * seconds until they finish. */
+export function agentsLive(items: Array<{ pending?: boolean; status?: string }>, panel: RunPanel): boolean {
+  return items.some((item) => item.pending && item.status === "agents_started") || panel.agents.some(agentActive);
+}
+
+/** One row of agent_task's result, as the transcript card shows it. */
+export type AgentResultRow = { id: string; agent: string; title: string; status: AgentStatus; answer: string; tokens: number; elapsedMs: number; tools: string[]; error?: string };
+
+/** The rows of an agent_task result, wherever the card keeps them. */
+export function agentResultRows(result: unknown): AgentResultRow[] {
+  const data = result && typeof result === "object" ? (result as Record<string, unknown>) : {};
+  const inner = Array.isArray(data.agents) ? data : data.result && typeof data.result === "object" ? (data.result as Record<string, unknown>) : {};
+  return list(inner.agents).map((row, index) => ({
+    id: String(row.id || index),
+    agent: String(row.agent || ""),
+    title: String(row.title || ""),
+    status: agentStatus(row.status),
+    answer: typeof row.answer === "string" ? row.answer : "",
+    tokens: Number(row.tokens) || 0,
+    elapsedMs: Number(row.elapsedMs) || 0,
+    tools: Array.isArray(row.tools) ? row.tools.map(String) : [],
+    error: typeof row.error === "string" && row.error ? row.error : undefined,
+  }));
 }

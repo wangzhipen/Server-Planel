@@ -34,6 +34,9 @@ import { ProviderPauseLine } from "@/pages/ai/provider-pause";
 import { ContextMeter } from "@/components/ai-context-meter";
 import { WorkspacePicker } from "@/components/ai-workspace/workspace-picker";
 import { SidePanel } from "@/pages/ai/side-panel";
+import { AgentTable } from "@/pages/ai/agent-table";
+import { ConversationTabs, SessionDot } from "@/pages/ai/conversation-tabs";
+import type { SessionState } from "@/lib/ai-sessions";
 import { AISettingsBody } from "@/desktop/ai-settings";
 import { panelChecklist, parsePanel, type ProjectMemory } from "@/lib/ai-side-panel";
 
@@ -54,11 +57,11 @@ function ClientAISample() {
   const Row = ({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) => (
     <div className="flex items-center justify-between gap-6 py-2.5"><div className="min-w-0"><p className="text-body-sm font-medium">{label}</p>{hint && <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>}</div><div className="shrink-0">{children}</div></div>
   );
-  const ai = { connected: true, deviceId: "abc123def456ghi7", bash: true, shell: "auto", defaultShell: "bash", folders: [{ id: "f1", path: String.raw`D:\code\shop` }], sites: ["docs.example.com"], terminals: [{ id: "t0123456789", name: "dev server", folder: String.raw`D:\code\shop`, shell: "bash", keep: true, created: 2 }] };
+  const ai = { connected: true, deviceId: "abc123def456ghi7", bash: true, shell: "auto", defaultShell: "bash", folders: [{ id: "f1", path: String.raw`D:\code\shop` }], sites: ["docs.example.com"], terminals: [{ id: "t0123456789", name: "dev server", folder: String.raw`D:\code\shop`, shell: "bash", keep: true, created: 2 }], agentsDir: String.raw`C:\Users\me\.server-panel\agents`, agents: ["db-expert.md", "security-review.md"] };
   return (
     <div className="flex flex-wrap gap-4">
       <div data-testid="client-ai-sample" className="w-[34rem] max-w-full rounded-xl border p-4"><AISettingsBody Row={Row} ai={ai} /></div>
-      <div className="w-[34rem] max-w-full rounded-xl border p-4"><AISettingsBody Row={Row} ai={{ ...ai, connected: false, bash: false, shell: "bash", folders: [], sites: [], terminals: [] }} /></div>
+      <div className="w-[34rem] max-w-full rounded-xl border p-4"><AISettingsBody Row={Row} ai={{ ...ai, connected: false, bash: false, shell: "bash", folders: [], sites: [], terminals: [], agents: [] }} /></div>
     </div>
   );
 }
@@ -76,6 +79,12 @@ function SidePanelSample() {
       { workspaceId: "ws1", path: "docs/notes.md", kind: "R", toPath: "docs/archive/notes.md", added: 0, removed: 0, changeIds: ["d"] },
     ],
     workspaces: [{ id: "ws1", hostId: "h1", root: "/srv/shop", git: true, writable: true }],
+    agents: [
+      { id: "a1", agent: "explore", title: "Find where orders are priced", status: "done", tools: 9, tokens: 41_200, budget: 150_000, startedAt: new Date(now - 6 * 60_000).toISOString(), finishedAt: new Date(now - 5 * 60_000).toISOString() },
+      { id: "a2", agent: "general", title: "Add the discount code endpoint", status: "running", writes: true, tools: 14, lastTool: "run_test", tokens: 88_000, budget: 150_000, startedAt: new Date(now - 3 * 60_000).toISOString() },
+      { id: "a3", agent: "review", title: "Review the cart changes", status: "queued", tools: 0, tokens: 0, budget: 150_000, startedAt: new Date(now - 3 * 60_000).toISOString() },
+      { id: "a4", agent: "explore", title: "Check the payment webhooks", status: "over_budget", tools: 31, tokens: 150_000, budget: 150_000, startedAt: new Date(now - 9 * 60_000).toISOString(), finishedAt: new Date(now - 7 * 60_000).toISOString(), error: "Used up its share of the token budget; the conclusion may be incomplete" },
+    ],
   } });
   const state = { panel, checklist: panelChecklist([], panel.run), browser: { url: "http://localhost:5173/cart", title: "Shop · Cart", problems: 2 },
     terminals: [
@@ -89,12 +98,33 @@ function SidePanelSample() {
       { id: "m2", content: "Deploy with ws_deploy to the shop host, never by hand", source: "user" as const, updatedAt: started },
     ] } as ProjectMemory | undefined,
     tick: "sample",
+    conversationId: "sample",
     open: true, setOpen: () => undefined, inline: true, reload: () => undefined, available: true };
   const empty = { ...state, panel: parsePanel({ panel: { runs: 1, run: { id: "run-2", title: "Question", status: "done", steps: 2, waiting: 0, tokens: 3_400, startedAt: started, updatedAt: started, finishedAt: new Date(now - 46 * 60_000).toISOString() }, workspaces: [{ id: "ws2", hostId: "h1", root: "/srv/blog", git: false, writable: true }] } }), checklist: undefined, browser: undefined, terminals: [], memorySample: { files: [], memories: [], limit: 200 } };
   return (
     <div className="flex flex-wrap gap-4">
       <div className="flex h-[640px] overflow-hidden rounded-xl border"><SidePanel state={state} contextUsage={{ tokens: 96_000, window: 200_000, working: 133_616, compactions: 2, notes: 3 }} now={now} busy onAsk={() => undefined} /></div>
       <div className="flex h-[360px] overflow-hidden rounded-xl border"><SidePanel state={empty} contextUsage={null} now={now} busy={false} onAsk={() => undefined} /></div>
+      <div className="w-[520px] overflow-hidden rounded-xl border bg-card text-xs"><AgentTable result={{ agents: [
+        { id: "a1", agent: "explore", title: "Find where orders are priced", status: "done", tokens: 41_200, elapsedMs: 62_000, answer: "Prices are computed in server/pricing.go:48 (priceOrder), called from the cart handler at server/cart.go:112 and the checkout at server/checkout.go:73. Discounts are not applied anywhere yet." },
+        { id: "a2", agent: "general", title: "Add the discount code endpoint", status: "done", tokens: 96_500, elapsedMs: 241_000, answer: "Added POST /api/discounts/apply in server/discounts.go with tests; go test ./... passes." },
+        { id: "a4", agent: "explore", title: "Check the payment webhooks", status: "over_budget", tokens: 150_000, elapsedMs: 133_000, answer: "Partial: two of three webhooks verify signatures.", error: "Used up its share of the token budget; the conclusion may be incomplete" },
+      ] }} /></div>
+    </div>
+  );
+}
+function ConversationTabsSample() {
+  const [active, setActive] = useState("c2");
+  const [tabs, setTabs] = useState(["c1", "c2", "c3", "c4", "c5"]);
+  const titles = new Map([["c1", "Build the shop"], ["c2", "Why is web01 slow?"], ["c3", "Renew the certificates on all hosts"], ["c4", "Blog migration"], ["c5", ""]]);
+  const states = new Map<string, SessionState>([["c1", "running"], ["c3", "waiting"], ["c4", "done"], ["c5", "failed"]]);
+  return (
+    <div className="space-y-3">
+      <div className="w-[640px] max-w-full overflow-hidden rounded-xl border bg-background">
+        <ConversationTabs tabs={tabs} active={active} titles={titles} states={states} onOpen={setActive} onClose={(id) => setTabs((list) => list.filter((tab) => tab !== id))} onNew={() => undefined} />
+        <div className="h-16" />
+      </div>
+      <div className="flex items-center gap-4 text-xs">{(["running", "waiting", "done", "failed"] as const).map((state) => <span key={state} className="flex items-center gap-1.5"><SessionDot state={state} />{state}</span>)}</div>
     </div>
   );
 }
@@ -229,6 +259,10 @@ export function DevComponentsPage() {
 
       <Section title="AI work panel">
         <SidePanelSample />
+      </Section>
+
+      <Section title="AI conversation tabs (client)">
+        <ConversationTabsSample />
       </Section>
 
       <Section title="Client settings: AI on this computer">

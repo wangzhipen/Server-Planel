@@ -23,8 +23,13 @@ const (
 	runMaxDuration = 8 * time.Hour
 	runRetention   = 10 * time.Minute
 	runMaxBytes    = 8 << 20
-	runMaxPerUser  = 4
-	runMaxRegistry = 4 // reserves at most 32MiB of event buffers across users
+	// runMaxPerUser is the default of how many conversations one user runs
+	// at once; the AI settings change it up to runMaxPerUserCeiling (DA5).
+	runMaxPerUser        = 3
+	runMaxPerUserCeiling = 8
+	// runMaxRegistry is how many runs are held at least; it grows with the
+	// per-user limit. Event buffers only fill as far as a run writes.
+	runMaxRegistry = 4
 	runPingEvery   = 15 * time.Second
 )
 
@@ -32,6 +37,8 @@ var (
 	ErrRunNotFound = errors.New("AI run not found")
 	// ErrRunBusy means this conversation is already being worked on.
 	ErrRunBusy = errors.New("AI run already active")
+	// ErrRunLimit means the user already runs as many conversations as allowed.
+	ErrRunLimit = fmt.Errorf("%w: too many running conversations", ErrRunBusy)
 )
 
 // RunView is what a browser needs to attach to a run.
@@ -336,10 +343,10 @@ func (s *Service) StartRecordedRun(ctx context.Context, meta RunMeta, resume boo
 		}
 		active++
 	}
-	if active >= runMaxPerUser {
-		return nil, ErrRunBusy
+	if active >= MaxRuns() {
+		return nil, ErrRunLimit
 	}
-	if len(s.runs.items) >= runMaxRegistry {
+	if len(s.runs.items) >= runRegistryLimit() {
 		var oldest *Run
 		for _, r := range s.runs.items {
 			r.mu.Lock()
@@ -531,4 +538,9 @@ func (r *Run) Wait(ctx context.Context) error {
 			return ctx.Err()
 		}
 	}
+}
+
+// runRegistryLimit is how many runs the panel holds at once.
+func runRegistryLimit() int {
+	return max(runMaxRegistry, MaxRuns()+2)
 }

@@ -58,6 +58,7 @@ func RegisterAIWorkspaceRoutes(group *gin.RouterGroup, h *AIWorkspaceHandler) {
 	group.GET(generated.GinPath("ai.workspace.memories"), h.Memories)
 	group.POST(generated.GinPath("ai.workspace.memory.save"), h.SaveMemory)
 	group.DELETE(generated.GinPath("ai.workspace.memory.delete"), h.DeleteMemory)
+	group.POST(generated.GinPath("ai.conversation.agent.stop"), h.StopAgent)
 }
 
 func (h *AIWorkspaceHandler) List(c *gin.Context) {
@@ -203,6 +204,24 @@ func (h *AIWorkspaceHandler) Panel(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "panel": panel})
+}
+
+// StopAgent stops one of the conversation's sub-agents (DA5); the run that
+// started it carries on with what the others found.
+func (h *AIWorkspaceHandler) StopAgent(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	if err := h.Core.StopSubAgent(actor.ID, c.Param("conversationId"), c.Param("agentId")); err != nil {
+		if errors.Is(err, core.ErrSubAgentMissing) {
+			c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "这个子 Agent 不存在或已经结束"})
+			return
+		}
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true})
 }
 
 func (h *AIWorkspaceHandler) files(c *gin.Context) bool {

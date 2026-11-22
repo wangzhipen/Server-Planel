@@ -103,6 +103,8 @@ type Service struct {
 	store            *ProviderStore
 	memory           *MemoryStore
 	projectFiles     ProjectFilesLoader
+	agentFiles       AgentFilesLoader
+	agents           subAgentRegistry
 	summary          *SummaryStore
 	hostPolicy       hostPolicyCache
 	privacy          privacyCache

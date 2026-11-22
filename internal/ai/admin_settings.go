@@ -21,6 +21,25 @@ func SetToolRounds(n int) {
 	toolRounds.Store(int32(n))
 }
 
+var maxRuns atomic.Int32
+
+// SetMaxRuns changes how many conversations one user may run at once (1-8;
+// anything else is the default).
+func SetMaxRuns(n int) {
+	if n < 1 || n > runMaxPerUserCeiling {
+		n = 0
+	}
+	maxRuns.Store(int32(n))
+}
+
+// MaxRuns is how many conversations one user may run at once.
+func MaxRuns() int {
+	if n := int(maxRuns.Load()); n > 0 {
+		return n
+	}
+	return runMaxPerUser
+}
+
 // ToolRounds returns the active bound.
 func ToolRounds() int {
 	if n := int(toolRounds.Load()); n > 0 {
@@ -44,6 +63,8 @@ const (
 // turnPurpose is what a chat turn is for: automation, a fan-out sub-task, or chat.
 func turnPurpose(input ChatRequest) string {
 	switch {
+	case input.SubAgent != nil:
+		return PurposeAgent
 	case input.ContextType == "ai-fanout":
 		return PurposeFanout
 	case input.Headless:

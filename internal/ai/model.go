@@ -103,6 +103,9 @@ type ChatRequest struct {
 	// Headless runs (automation) only get read-only tools and never wait for
 	// a confirmation.
 	Headless bool   `json:"-"`
+	// SubAgent marks a sub-agent's run (DA5): its tools, prompt and
+	// workspaces; it never asks for a confirmation.
+	SubAgent *SubAgentRun `json:"-"`
 	UserID   string `json:"-"`
 	UserRole string `json:"-"`
 }

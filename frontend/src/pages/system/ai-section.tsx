@@ -14,10 +14,11 @@ import { formatNumber } from "@/lib/formatters";
 import { field, text } from "@/pages/system/shared";
 import { Field } from "@/components/ui/field";
 import "@/i18n/pages/ai-model-usage";
+import "@/i18n/pages/ai-agents";
 
 /* ---------------- AI ---------------- */
 
-interface AISettings { defaultProviderId: string; defaultModel: string; toolRounds: number; lightProviderId?: string; lightModel?: string }
+interface AISettings { defaultProviderId: string; defaultModel: string; toolRounds: number; lightProviderId?: string; lightModel?: string; maxRuns?: number }
 
 interface UsageRow { providerId: string; model: string; purpose?: string; requests: number; failures: number; tokens: number; avgLatencyMs: number; users: number }
 
@@ -71,6 +72,10 @@ export function AISection({ isAdmin }: { isAdmin: boolean }) {
           <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("每次回答最多工具步数", "Max tool steps per reply")}</span>
             <Input className={`w-auto ${field}`} disabled={!isAdmin} type="number" min={1} max={20} value={value.toolRounds} onChange={(e) => setValue({ ...value, toolRounds: Number(e.target.value) })} />
             <span className="block text-xs text-muted-foreground">{tx("普通问答和排障最多用这么多步（1–20）。有任务清单的长任务（如开发并部署网站）会按这个步数分段自动续上，最多 120 步", "Questions and troubleshooting stop at this many steps (1–20). A long task with a checklist (such as building and deploying a site) carries on in stages of this size, up to 120 steps")}</span>
+          </label>
+          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("aiAgents.maxRuns")}</span>
+            <Input className={`w-auto ${field}`} disabled={!isAdmin} type="number" min={1} max={8} value={value.maxRuns || 3} onChange={(e) => setValue({ ...value, maxRuns: Number(e.target.value) })} />
+            <span className="block text-xs text-muted-foreground">{t("aiAgents.maxRunsHint")}</span>
           </label>
           <div className="space-y-2 rounded-lg border border-dashed p-3 md:col-span-3">
             <p className="text-sm font-medium">{t("aiModelUsage.light.title")}</p>

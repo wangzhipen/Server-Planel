@@ -20,9 +20,10 @@ func (s *Service) toolset(ctx context.Context, userID, role, hostID, contextType
 	}
 	items := s.local(ctx, userID, role, hostID, contextType)
 	items = append(items, s.runbookTools(strings.EqualFold(role, "admin"))...)
-	// A sub-run of task_fanout never fans out again.
-	if contextType != "ai-fanout" && len(items) > 0 {
-		items = append(items, s.fanoutTool(strings.EqualFold(role, "admin")))
+	// A sub-run of task_fanout never fans out again, nor does a sub-agent
+	// start sub-agents (DA5).
+	if contextType != "ai-fanout" && contextType != agentContextType && len(items) > 0 {
+		items = append(items, s.fanoutTool(strings.EqualFold(role, "admin")), s.agentTool())
 	}
 	if strings.EqualFold(role, "admin") {
 		items = append(items, s.planTool(items))

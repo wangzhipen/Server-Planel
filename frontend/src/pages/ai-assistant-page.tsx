@@ -1,5 +1,6 @@
 // The AI assistant, as a page or docked beside the workbench. Its state and
 // actions are a chain of hooks under pages/ai/use-*.ts; the page lays them out.
+import { useEffect } from "react";
 import { ArrowDown, Brain, FileDown, FileText, PanelLeftOpen, PanelRightOpen, Plus, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -20,6 +21,7 @@ import { useAIConversation } from "@/pages/ai/use-ai-conversation";
 import { useAIActions } from "@/pages/ai/use-ai-actions";
 import { useAIParts } from "@/pages/ai/use-ai-parts";
 import { SidePanel, useSidePanel } from "@/pages/ai/side-panel";
+import { ConversationTabs, useConversationTabs } from "@/pages/ai/conversation-tabs";
 import "@/i18n/pages/ai-side-panel";
 
 export type { AIAssistantPageProps } from "@/pages/ai/page-props";
@@ -35,6 +37,25 @@ export function AIAssistantPage(props: AIAssistantPageProps) {
   const fm: AIAssistantController = { ...part0, ...part1, ...part2, ...part3 };
   const { activeProviderId, addMemory, applyPrompt, atBottom, caseState, composer, compressionVersion, configOpen, configProviders, configSaved, confirmDialog, contextUsage, conversationId, conversationTokens, conversations, docked, editableIds, empty, emptyState, exportConversation, filling, hostName, input, isAdmin, items, now, send, t, width, libraryOpen, memoryDraft, memoryOpen, memoryRows, newConversation, onClose, onScroll, opsOpen, opsTab, overlay, placePrompt, providerOptions, removeMemory, rootRef, roster, scopeHost, scrollRef, scrollToBottom, sending, setCaseState, setConfigOpen, setFilling, setItems, setLibraryOpen, setMemoryDraft, setMemoryOpen, setOpsOpen, setSidebarOpen, sidebar, sidebarShown, toggleSidebar, traceQuery, transcript, tx } = fm;
   const side = useSidePanel({ conversationId, items, sending, width, docked });
+  // The client keeps a tab per conversation opened, so several can run and
+  // be followed side by side (DA5).
+  const { openConversation, sessionStates } = fm;
+  const conversationRows = (conversations.data?.conversations || []) as Array<Record<string, unknown>>;
+  const titles = new Map(conversationRows.map((row) => [String(row.id), String(row.title || "")]));
+  const tabbed = isDesktop() && !docked;
+  const tabs = useConversationTabs(tabbed ? conversationId : "", sessionStates);
+  const listed = conversations.data ? new Set(conversationRows.map((row) => String(row.id))) : null;
+  useEffect(() => {
+    if (listed && tabbed) tabs.prune(listed);
+    // Only when the list itself changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conversations.data]);
+  function closeConversationTab(id: string) {
+    const show = tabs.close(id);
+    if (show === undefined) return;
+    if (show) void openConversation({ id: show });
+    else newConversation();
+  }
   return (
     <div ref={rootRef} data-slot="ai-root" className={cn("relative flex min-h-0 overflow-hidden bg-background", docked ? "h-full" : isDesktop() ? "h-full min-h-[360px] rounded-xl border border-border/70 bg-card" : "h-[calc(100vh-6.5rem)] min-h-[520px] max-md:h-[calc(100dvh-8.75rem-env(safe-area-inset-bottom))] max-md:min-h-[380px] rounded-2xl border border-border/70 bg-card shadow-elev1")}>
       {confirmDialog}
@@ -58,6 +79,7 @@ export function AIAssistantPage(props: AIAssistantPageProps) {
           {side.available && !side.open && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => side.setOpen(true)} aria-label={t("aiSidePanel.open")} title={t("aiSidePanel.open")} data-testid="side-panel-toggle"><PanelRightOpen className="h-4 w-4" /></Button>}
           {docked && onClose && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={onClose} aria-label={tx("关闭", "Close")}><X className="h-4 w-4" /></Button>}
         </header>
+        {tabbed && tabs.tabs.length > 1 && <ConversationTabs tabs={tabs.tabs} active={conversationId} titles={titles} states={sessionStates} onOpen={(id) => { if (id !== conversationId) void openConversation({ id }); }} onClose={closeConversationTab} onNew={newConversation} />}
         {/* The jump-to-bottom button lives in the transcript area, so it always
             sits just above the composer whatever the composer's height. */}
         <div className="relative min-h-0 flex-1">

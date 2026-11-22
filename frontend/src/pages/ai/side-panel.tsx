@@ -20,11 +20,13 @@ import { useI18n } from "@/i18n";
 import { formatElapsed } from "@/lib/ai-chat";
 import { runActions, runState } from "@/lib/ai-runs";
 import { desktopPost, isDesktop } from "@/lib/desktop";
-import { changeIdsByWorkspace, EMPTY_PANEL, panelBrowser, panelChecklist, panelOpenByDefault, panelTick, parsePanel, runElapsedMs, type PanelFile, type RunPanel } from "@/lib/ai-side-panel";
+import { agentActive, agentsLive, changeIdsByWorkspace, EMPTY_PANEL, panelBrowser, panelChecklist, panelOpenByDefault, panelTick, parsePanel, runElapsedMs, type PanelFile, type RunPanel } from "@/lib/ai-side-panel";
 import type { WorkspaceView } from "@/components/ai-workspace/workspace-window";
 import { cn } from "@/lib/utils";
 import { PanelTerminals, usePanelTerminals } from "@/pages/ai/side-panel-terminals";
 import { ProjectMemoryPanel } from "@/pages/ai/side-panel-memory";
+import { PanelAgents } from "@/pages/ai/agent-table";
+import "@/i18n/pages/ai-agents";
 import type { ProjectMemory } from "@/lib/ai-side-panel";
 import "@/i18n/pages/ai-project-memory";
 import { tokenLabel, type ChatItem } from "@/pages/ai/transcript";
@@ -55,10 +57,13 @@ function writeChoice(value: "open" | "closed") {
 /** The panel's data and whether it shows, for the page. */
 export function useSidePanel({ conversationId, items, sending, width, docked }: { conversationId: string; items: ChatItem[]; sending: boolean; width: number; docked: boolean }) {
   const tick = panelTick(items);
+  // The run said it started sub-agents: fetch at once, then every few
+  // seconds while one is still at work (DA5).
+  const startedAgents = items.some((item) => item.pending && item.status === "agents_started");
   const query = useV8Query(
     `ai-side-panel:${conversationId}`,
     (signal) => (conversationId ? v8Api.call<unknown>("GET", `/api/v8/ai/conversations/${encodeURIComponent(conversationId)}/panel`, undefined, { signal }) : Promise.resolve(undefined)),
-    [conversationId, tick, sending],
+    [conversationId, tick, sending, startedAgents],
     { enabled: Boolean(conversationId), retry: 0, staleWhileRevalidate: true },
   );
   const panel: RunPanel = useMemo(() => (conversationId ? parsePanel(query.data) : EMPTY_PANEL), [conversationId, query.data]);
@@ -69,6 +74,13 @@ export function useSidePanel({ conversationId, items, sending, width, docked }: 
   const inline = !docked && width >= INLINE_WIDTH;
   const open = inline ? Boolean(conversationId) && panelOpenByDefault(choice, panel, Boolean(checklist)) : drawerOpen;
   const { terminals, reloadTerminals } = usePanelTerminals(panel.workspaces, open, tick);
+  const live = agentsLive(items, panel);
+  const reload = query.reload;
+  useEffect(() => {
+    if (!live) return;
+    const timer = window.setInterval(() => reload(), 2500);
+    return () => window.clearInterval(timer);
+  }, [live, reload]);
   function setOpen(next: boolean) {
     if (inline) {
       const value = next ? "open" : "closed";
@@ -82,7 +94,7 @@ export function useSidePanel({ conversationId, items, sending, width, docked }: 
     if (last.current !== conversationId) setDrawerOpen(false);
     last.current = conversationId;
   }, [conversationId]);
-  return { panel, checklist, browser, terminals, reloadTerminals, terminalSample: undefined as Record<string, string> | undefined, memorySample: undefined as ProjectMemory | undefined, tick, open, setOpen, inline, reload: query.reload, available: Boolean(conversationId) };
+  return { panel, checklist, browser, terminals, reloadTerminals, terminalSample: undefined as Record<string, string> | undefined, memorySample: undefined as ProjectMemory | undefined, tick, conversationId, open, setOpen, inline, reload: query.reload, available: Boolean(conversationId) };
 }
 
 export type SidePanelState = ReturnType<typeof useSidePanel>;
@@ -175,6 +187,12 @@ function SidePanelBody({ state, contextUsage, now, onAsk, busy }: { state: SideP
             <p className="truncate text-micro text-muted-foreground" title={browser.url}>{browser.url}</p>
             {browser.problems > 0 && <p className="text-micro text-destructive">{t("aiSidePanel.browserProblems", { n: browser.problems })}</p>}
           </div>
+        </Section>
+      )}
+
+      {panel.agents.length > 0 && (
+        <Section title={t("aiAgents.section")} extra={panel.agents.some(agentActive) ? <span className="tabular-nums">{panel.agents.filter(agentActive).length}/{panel.agents.length}</span> : undefined}>
+          <PanelAgents agents={panel.agents} conversationId={state.conversationId} onChanged={state.reload} now={now} />
         </Section>
       )}
 
