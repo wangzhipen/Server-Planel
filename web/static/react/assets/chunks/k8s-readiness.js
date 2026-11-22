@@ -1,4 +1,4 @@
-import{j as e,r as y}from"./react-vendor.js";import{k as N,l as C,u as m,C as B,e as D,B as k,R,g as h,n as S,v as p,$ as u,am as f,a as I,af as M,P as K,Y as T}from"../index.js";import{B as g}from"./badge.js";import{e as x}from"./index.js";import{C as v}from"./circle-check.js";import"./ui-vendor.js";import"./english-phrases.js";/**
+import{j as e,r as y}from"./react-vendor.js";import{k as N,l as C,u as m,C as B,e as D,B as k,R,g as h,n as S,v as p,$ as u,al as f,a as I,af as M,P as K,Y as T}from"../index.js";import{B as g}from"./badge.js";import{e as x}from"./index.js";import{C as v}from"./circle-check.js";import"./ui-vendor.js";import"./english-phrases.js";/**
  * @license lucide-react v0.468.0 - ISC
  *
  * This source code is licensed under the ISC license.

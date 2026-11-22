@@ -1,4 +1,4 @@
-import{k as D,l as V,u as I,P as S,aB as U,L as T,g as N,n as H,v as M,a as F,I as j,B as A,R as W,y as G}from"../index.js";import{r as x,j as e}from"./react-vendor.js";import{E as q}from"./error-notice.js";import{D as Z,a as Q,b as J,c as X,d as ee}from"./dialog.js";import{e as $}from"./index.js";import{s as se}from"./chart-colors.js";import{S as O}from"./save.js";/**
+import{k as D,l as V,u as I,P as S,aA as U,L as T,g as N,n as H,v as M,a as F,I as j,B as A,R as W,y as G}from"../index.js";import{r as x,j as e}from"./react-vendor.js";import{E as q}from"./error-notice.js";import{D as Z,a as Q,b as J,c as X,d as ee}from"./dialog.js";import{e as $}from"./index.js";import{s as se}from"./chart-colors.js";import{S as O}from"./save.js";/**
  * @license lucide-react v0.468.0 - ISC
  *
  * This source code is licensed under the ISC license.
