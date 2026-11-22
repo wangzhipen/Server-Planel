@@ -86,7 +86,7 @@ func workspacePrompt(workspaces []Workspace) string {
 	for _, ws := range workspaces {
 		line := "- " + ws.ID + "：主机 " + ws.HostID + " 的 " + ws.Root
 		if ws.Backend == WorkspaceOnClient {
-			line = "- " + ws.ID + "：用户自己电脑（Windows）上的 " + ws.Root + "；工具在这台电脑上用 Git Bash 运行，路径写成 " + clientBashRoot(ws.Root) + "，命令用 sh 语法（npm、go、python 等用 Windows 上安装的版本）；不能用 service_setup / site_proxy / ws_deploy / preview_start，要上线就把项目推到 git 或传到主机工作区"
+			line = "- " + ws.ID + "：用户自己电脑（Windows）上的 " + ws.Root + "；工具在这台电脑上用 Git Bash 运行，路径写成 " + clientBashRoot(ws.Root) + "，命令用 sh 语法（npm、go、python 等用 Windows 上安装的版本）；不能用 service_setup / site_proxy / ws_deploy / preview_start，要上线就把项目推到 git 或传到主机工作区；检查页面就用 run_command background=true 启动开发服务器，再用 browser_open 打开 http://localhost:端口"
 		}
 		if ws.Git {
 			line += "（git）"
@@ -105,6 +105,7 @@ const WorkspaceModeGuide = `1. 先读懂：ws_summary → server_inspect（端�
 2. 先写计划：todo_update 列出全部步骤；会用到的新端口、新服务、新域名写进计划。
 3. 小步改、马上验证：用 code_edit / code_write 改，每改完一块就 run_build / run_test；失败先读 firstError 再改。同一个错误连续 3 次没修好就停下，在对话里说明原因并给出选项。
 4. 预览：前端改完用 preview_start（静态站先构建；需要后端时 kind=dev），用户在右侧面板直接打开。
+   亲自检查页面（在客户端里对话时有 AI 浏览器）：browser_open 打开预览地址（/ai-preview/...）或本机开发服务器（如 http://localhost:5173/）→ browser_console 看脚本错误和失败的请求 → browser_snapshot 读页面、browser_click / browser_type 走一遍主要操作 → browser_screenshot 看布局，需要时 browser_resize 看手机和深色模式。有报错或显示不对就改完再看一遍，确认没问题再告诉用户。网页版里没有 AI 浏览器，用 run_command 运行 curl 检查。
 5. 上线链路：deps_install → 后端用 service_setup 建成 systemd 服务 → site_proxy 建 nginx 站点（反代到服务端口，或指向静态目录）→ 以后每次发布用 ws_deploy（静态站按版本目录发布，失败自动回滚；服务构建后重启并做健康检查）。ws_deploy 和 site_proxy 都会从主机内验证；最后提醒用户外网访问要放行安全组 / 防火墙并配好 DNS。
 6. 收尾：git 仓库就 git_commit；用几句话说明改了哪些文件、访问地址、怎么回滚（ws_revert、ws_deploy rollback=true）。
 新建项目时按需要选模板直接写出完整代码：静态站；Vite + React（vite.config 里 base: './'）；Node Express API；Go net/http API；Python FastAPI；前后端一体（前端构建产物由后端或 nginx 托管，API 走 /api）。后端只监听 127.0.0.1，端口从环境变量 PORT 读取。`

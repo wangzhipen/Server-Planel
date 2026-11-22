@@ -92,6 +92,11 @@ type Gateway struct {
 	// execStop ends the assistant channel (clientexec.go) when the gateway closes.
 	execStop     chan struct{}
 	execStopOnce sync.Once
+	// relay serves workspace previews to the AI browser (ai_browser.go);
+	// relayStop ends it with the gateway.
+	relay         previewRelay
+	relayStop     chan struct{}
+	relayStopOnce sync.Once
 }
 
 // startGateway listens on the preferred port, or on the first free one this
@@ -138,6 +143,8 @@ func startGateway(panel *Panel, preferred int) (*Gateway, error) {
 	g.port = listener.Addr().(*net.TCPAddr).Port
 	g.host = "127.0.0.1:" + strconv.Itoa(g.port)
 	g.origin = "http://" + g.host
+	g.relayStop = make(chan struct{})
+	ownPorts.Store(strconv.Itoa(g.port), true)
 	// Cookies ignore ports, so the name has to tell the gateways apart.
 	g.cookieName = "sp_gateway_" + strconv.Itoa(g.port)
 	g.secret = randomToken()
@@ -174,6 +181,10 @@ func listenLoopback(preferred int, seed string) (net.Listener, error) {
 }
 
 func (g *Gateway) close() {
+	ownPorts.Delete(strconv.Itoa(g.port))
+	if g.relayStop != nil {
+		g.relayStopOnce.Do(func() { close(g.relayStop) })
+	}
 	if g.execStop != nil {
 		g.execStopOnce.Do(func() { close(g.execStop) })
 	}

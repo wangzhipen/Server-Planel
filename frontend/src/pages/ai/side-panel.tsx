@@ -5,7 +5,7 @@
 import "@/i18n/pages/ai-side-panel";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { Circle, CircleCheck, Code2, FolderGit2, GitCommitHorizontal, Loader2, Pause, Play, Square, Undo2, X } from "lucide-react";
+import { AppWindow, Circle, CircleCheck, Code2, FolderGit2, GitCommitHorizontal, Loader2, Pause, Play, Square, Undo2, X } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { Button } from "@/components/ui/button";
 import { Drawer, DrawerContent } from "@/components/ui/drawer";
@@ -19,7 +19,8 @@ import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n } from "@/i18n";
 import { formatElapsed } from "@/lib/ai-chat";
 import { runActions, runState } from "@/lib/ai-runs";
-import { changeIdsByWorkspace, EMPTY_PANEL, panelChecklist, panelOpenByDefault, panelTick, parsePanel, runElapsedMs, type PanelFile, type RunPanel } from "@/lib/ai-side-panel";
+import { desktopPost, isDesktop } from "@/lib/desktop";
+import { changeIdsByWorkspace, EMPTY_PANEL, panelBrowser, panelChecklist, panelOpenByDefault, panelTick, parsePanel, runElapsedMs, type PanelFile, type RunPanel } from "@/lib/ai-side-panel";
 import type { WorkspaceView } from "@/components/ai-workspace/workspace-window";
 import { cn } from "@/lib/utils";
 import { tokenLabel, type ChatItem } from "@/pages/ai/transcript";
@@ -58,6 +59,7 @@ export function useSidePanel({ conversationId, items, sending, width, docked }: 
   );
   const panel: RunPanel = useMemo(() => (conversationId ? parsePanel(query.data) : EMPTY_PANEL), [conversationId, query.data]);
   const checklist = panelChecklist(items, panel.run);
+  const browser = panelBrowser(items);
   const [choice, setChoice] = useState<string | null>(readChoice);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const inline = !docked && width >= INLINE_WIDTH;
@@ -75,7 +77,7 @@ export function useSidePanel({ conversationId, items, sending, width, docked }: 
     if (last.current !== conversationId) setDrawerOpen(false);
     last.current = conversationId;
   }, [conversationId]);
-  return { panel, checklist, open, setOpen, inline, reload: query.reload, available: Boolean(conversationId) };
+  return { panel, checklist, browser, open, setOpen, inline, reload: query.reload, available: Boolean(conversationId) };
 }
 
 export type SidePanelState = ReturnType<typeof useSidePanel>;
@@ -123,7 +125,7 @@ function Section({ title, extra, children }: { title: string; extra?: React.Reac
 
 function SidePanelBody({ state, contextUsage, now, onAsk, busy }: { state: SidePanelState; contextUsage: ContextUsage | null; now: number; onAsk: (text: string) => void; busy: boolean }) {
   const { t } = useI18n();
-  const { panel, checklist } = state;
+  const { panel, checklist, browser } = state;
   const run = panel.run;
   const actions = run ? runActions(run) : undefined;
   const { act, busy: runBusy, confirmDialog } = useAIRunAction(state.reload);
@@ -155,6 +157,19 @@ function SidePanelBody({ state, contextUsage, now, onAsk, busy }: { state: SideP
               </li>
             ))}
           </ol>
+        </Section>
+      )}
+
+      {browser && (
+        <Section
+          title={t("aiSidePanel.browser")}
+          extra={isDesktop() ? <PlainButton className="inline-flex items-center gap-1 text-primary hover:underline" onClick={() => desktopPost({ t: "aiBrowserShow" })}><AppWindow className="h-3.5 w-3.5" />{t("aiSidePanel.browserShow")}</PlainButton> : undefined}
+        >
+          <div data-testid="ai-side-panel-browser" className="space-y-0.5 text-xs">
+            <p className="truncate font-medium text-foreground/90" title={browser.title || browser.url}>{browser.title || t("aiSidePanel.browserUntitled")}</p>
+            <p className="truncate text-micro text-muted-foreground" title={browser.url}>{browser.url}</p>
+            {browser.problems > 0 && <p className="text-micro text-destructive">{t("aiSidePanel.browserProblems", { n: browser.problems })}</p>}
+          </div>
         </Section>
       )}
 

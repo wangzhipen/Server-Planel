@@ -75,6 +75,22 @@ export function panelTick(items: ToolLike[]): string {
   return `${count}:${last}`;
 }
 
+export type PanelBrowser = { url: string; title: string; problems: number };
+
+/** The page the AI browser (DA2) is on: the last browser tool that said
+ * where it was, until it closed the window. */
+export function panelBrowser(items: ToolLike[]): PanelBrowser | undefined {
+  for (let index = items.length - 1; index >= 0; index--) {
+    const tool = items[index].tool;
+    if (!tool || !tool.toolName.startsWith("browser_") || tool.status !== "success") continue;
+    if (tool.toolName === "browser_close") return undefined;
+    const result = tool.result && typeof tool.result === "object" ? (tool.result as Record<string, unknown>) : undefined;
+    if (!result || typeof result.url !== "string" || !result.url) continue;
+    return { url: result.url, title: typeof result.title === "string" ? result.title : "", problems: Array.isArray(result.problems) ? result.problems.length : 0 };
+  }
+  return undefined;
+}
+
 /** The newest checklist: the transcript's last todo_update while the run
  * works, otherwise what the run stored. */
 export function panelChecklist(items: ToolLike[], run?: AIRun): { done: number; total: number; items: AIRunTodo[] } | undefined {

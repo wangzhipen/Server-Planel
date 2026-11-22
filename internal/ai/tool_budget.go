@@ -31,6 +31,7 @@ var requestToolTopics = []toolTopic{
 	{[]string{"记住", "记忆", "remember", "memory"}, []string{"memory_save", "knowledge_search"}},
 	{[]string{"知识", "knowledge"}, []string{"knowledge_search"}},
 	{[]string{"联网", "搜索", "最新", "新闻", "查找", "search", "latest", "news", "http://", "https://"}, []string{"web_search", "web_fetch"}},
+	{[]string{"浏览器", "页面", "截图", "控制台", "点一下", "browser", "screenshot", "console"}, []string{"browser_open", "browser_snapshot", "browser_screenshot", "browser_console"}},
 	{[]string{"项目", "网站", "网页", "代码", "编程", "开发", "部署", "project", "website", "webpage", "code", "coding", "develop", "deploy"}, []string{"project_write", "project_read", "project_deploy", "plan_submit"}},
 }
 

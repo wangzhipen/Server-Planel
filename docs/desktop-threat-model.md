@@ -61,6 +61,7 @@
 | import 导入主机 | 网关 `/__local/import?source=ssh|putty|xshell|xts`：读本机 `~/.ssh/config`、PuTTY 注册表会话、Xshell 会话文件夹或用户选的 .xts/.xsh 导出文件（C6） | **每次**确认，显示来源；只读名称、地址、端口和分组，不读用户名、密钥和口令，结果只回到导入对话框供核对 |
 | diagnostics 上传诊断 | 网关 `/__local/diagnostics`：生成和「导出」相同的已脱敏诊断包，交给页面上传到**当前面板**的 `/api/v8/desktop-diagnostics`（C10） | **每次**确认；面板只给管理员看，保留 14 天，单个最多 20 MB，上传、下载、删除都记审计 |
 | agent 客户端工具 | `clientTool`：AI 请求的网络检查、截图、附加文件、读剪贴板（CA2） | **每次**确认，显示面板、工具和参数，**从不记住**；不能运行任意命令 |
+| aiBrowserSite AI 浏览器打开外部网站 | 执行通道的 `browser.open`，地址不在本机、局域网或工作区预览里时（DA2） | 每个网站在客户端运行期间确认一次（只记在内存里），显示面板和网站；页面里点到、跳转到的外部地址不询问，直接拦下 |
 
 确认框会显示：
 
@@ -84,7 +85,7 @@
 
 | 级别 | 消息 |
 |---|---|
-| window | `adopt` `aiDecided` `aiFolderRemove` `aiNotice` `aiNoticeGone` `alertGone` `alerts` `cancelConnect` `checkUpdate` `close` `closeAck` `closeCancel` `closeChoice` `closeOK` `drag` `forwardDelete` `fullscreen` `grantRevoke` `hotkeyRecording` `lang` `localEditSaved` `localEditStop` `localRootRemove` `lockNow` `lockSignOut` `max` `min` `mute` `newWindow` `notify` `openMini` `openPanel` `overview` `paletteClosed` `panelPage` `pin` `quickContinue` `quit` `ready` `recent` `resize` `saveCancel` `saveCopy` `showConnect` `switchPanel` `sysmenu` `testHello` `theme` `title` `trayDuty` `trayStatus` `trayWaiting` `unlock` `uploadProgress` `window` `windowCommit` `windowPrepare` |
+| window | `adopt` `aiBrowserShow` `aiDecided` `aiFolderRemove` `aiNotice` `aiNoticeGone` `alertGone` `alerts` `cancelConnect` `checkUpdate` `close` `closeAck` `closeCancel` `closeChoice` `closeOK` `drag` `forwardDelete` `fullscreen` `grantRevoke` `hotkeyRecording` `lang` `localEditSaved` `localEditStop` `localRootRemove` `lockNow` `lockSignOut` `max` `min` `mute` `newWindow` `notify` `openMini` `openPanel` `overview` `paletteClosed` `panelPage` `pin` `quickContinue` `quit` `ready` `recent` `resize` `saveCancel` `saveCopy` `showConnect` `switchPanel` `sysmenu` `testHello` `theme` `title` `trayDuty` `trayStatus` `trayWaiting` `unlock` `uploadProgress` `window` `windowCommit` `windowPrepare` |
 | bounded | `aiFolderAdd` `addressRemove` `addressUse` `applyUpdate` `certLook` `certTrust` `connect` `downloadUpdate` `exportDiagnostics` `external` `localRootAdd` `openLogs` `panelEdit` `removePanel` `revealDiagnostics` `rollbackUpdate` `saveFile` `saveReveal` `set` |
 | sensitive | `addressAdd` `clientTool` `editLocal` `forwardSave` `forwardToggle` `mstsc` |
 | card | `cardAck` `cardApprove` `cardMute` `cardOpen` `cardReject` `cardSize` `cardSnooze` `ready` |
@@ -125,6 +126,11 @@
   - 以当前 Windows 用户身份运行，不提权；停止或超时时结束整棵进程树；
   - 面板只把操作发给这个用户自己的设备。
   - 接受的风险：被攻破的面板，或被注入提示词诱导的 AI，可以在这些文件夹里以用户身份执行命令（与面板对远程主机的权限相同）；面板侧的确认规则（D3）和改动快照是主要缓解，用户可随时从列表移除文件夹或退出登录切断通道。
+- **AI 浏览器（DA2）**：执行通道的 `browser.*` 操作驱动客户端里一个单独的 AI 浏览器窗口（WebView2 DevTools 协议：截图、真实的鼠标键盘输入、设备模拟）。边界：
+  - 独立的用户数据目录（`ai-browser`），没有面板会话、保存的密码和自动填充；不经过客户端网关，客户端自己的网关端口永远不打开；
+  - 只打开本机、局域网（私有地址、`.local`/`.lan`/`.test` 等）和工作区预览；预览经本机的预览中转（只转发 `/ai-preview/`，去掉 Cookie 和认证头，用客户端对面板的固定证书连接）；外部网站要 `aiBrowserSite` 确认，页面里跳到未允许地址的导航（含重定向、表单、子框架）一律返回拦截页；
+  - 窗口显示「AI 正在操作」且不抢焦点，用户关掉窗口后只有新的 `browser_open` 会再打开；页面的 alert/confirm/prompt 由页面钩子自动应答并写进控制台日志。
+  - 接受的风险：本机和局域网上的应用（含开发中的应用）可能被 AI 点击改动数据，与工作区命令的权限相当；confirm 会被自动确认。
 - **原生确认的社会工程**：用户可能看都不看就点「是」。所以确认框写明了来源面板和具体参数，默认选「否」，每次型的能力每次都问。
 
 ## 5. 验证

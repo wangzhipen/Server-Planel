@@ -1275,6 +1275,7 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			return err
 		}
 		prefetched := s.prefetchReads(ctx, userID, input, calls, tools)
+		var shots [][2]string // screenshots this round, shown after its tool results
 		for callIndex, call := range calls {
 			if call.Name == findToolsName {
 				query, _ := call.Arguments["query"].(string)
@@ -1360,6 +1361,16 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 				invokeErr = nil
 				awaitingConfirmation = true
 			}
+			if invokeErr == nil && confirmation.Token == "" {
+				var shot string
+				if result, shot = takeToolImage(result); shot != "" {
+					if s.seesImages(ctx, providerID, model) {
+						shots = append(shots, [2]string{call.Name, shot})
+					} else if object, ok := result.(map[string]any); ok {
+						object["screenshotNote"] = "当前模型不能看图，截图未附带；请用 browser_snapshot 读页面"
+					}
+				}
+			}
 			toolContent := result
 			toolStatus := "success"
 			if confirmation.Token != "" {
@@ -1418,6 +1429,12 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			s.persistTool(ctx, userID, input, call.ID, call.Name, toolStatus, toolContent, utf16Len(streamed.String()))
 			encoded, _ := marshalPlain(providerSafeToolContent(toolContent))
 			providerMessages = append(providerMessages, map[string]any{"role": "tool", "tool_call_id": call.ID, "content": string(encoded)})
+		}
+		for _, shot := range shots {
+			providerMessages = append(providerMessages, toolImageMessage(shot[0], shot[1]))
+		}
+		if len(shots) > 0 {
+			dropOldToolImages(providerMessages)
 		}
 		if awaitingConfirmation {
 			// The card says what happens next; the turn rests here.
@@ -2227,7 +2244,7 @@ const maxToolEvidence = 6000
 // model could not edit the code it was shown and gave up.
 func toolEvidenceLimit(name string) int {
 	switch name {
-	case "project_read", "config_read", "web_fetch":
+	case "project_read", "config_read", "web_fetch", "browser_snapshot", "browser_console":
 		return 48000
 	case "host_exec", "host_query", "host_service_logs", "host_job_status", "file_browse":
 		return 16000

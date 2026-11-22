@@ -219,6 +219,10 @@ func (d *Deps) Toolset() ai.LocalToolset {
 		tools = append(tools, d.hostOpTools(operator)...)
 		tools = append(tools, d.fileTools(operator)...)
 		tools = append(tools, d.workspaceTools(operator)...)
+		// The AI browser lives in the client the conversation runs in (DA2).
+		if d.definitions || ai.ClientDeviceOf(ctx) != "" {
+			tools = append(tools, d.browserTools(operator)...)
+		}
 		tools = append(tools, d.serverTools()...)
 		tools = append(tools, d.configTools(operator)...)
 		tools = append(tools, d.jobTools(operator)...)
@@ -281,6 +285,9 @@ func (d *Deps) supports(name string) bool {
 		return d.PortMap != nil
 	case "panel_api_catalog", "panel_api_read", "panel_api_call", "recovery_list", ai.RecoveryRestoreTool, "audit_search", "audit_trace", "log_search":
 		return d.PanelAPI != nil
+	}
+	if strings.HasPrefix(name, "browser_") {
+		return d.AI != nil || d.clientExec != nil
 	}
 	return d.Hosts != nil
 }

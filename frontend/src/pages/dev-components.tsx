@@ -63,8 +63,8 @@ function SidePanelSample() {
     ],
     workspaces: [{ id: "ws1", hostId: "h1", root: "/srv/shop", git: true, writable: true }],
   } });
-  const state = { panel, checklist: panelChecklist([], panel.run), open: true, setOpen: () => undefined, inline: true, reload: () => undefined, available: true };
-  const empty = { ...state, panel: parsePanel({ panel: { runs: 1, run: { id: "run-2", title: "Question", status: "done", steps: 2, waiting: 0, tokens: 3_400, startedAt: started, updatedAt: started, finishedAt: new Date(now - 46 * 60_000).toISOString() } } }), checklist: undefined };
+  const state = { panel, checklist: panelChecklist([], panel.run), browser: { url: "http://localhost:5173/cart", title: "Shop · Cart", problems: 2 }, open: true, setOpen: () => undefined, inline: true, reload: () => undefined, available: true };
+  const empty = { ...state, panel: parsePanel({ panel: { runs: 1, run: { id: "run-2", title: "Question", status: "done", steps: 2, waiting: 0, tokens: 3_400, startedAt: started, updatedAt: started, finishedAt: new Date(now - 46 * 60_000).toISOString() } } }), checklist: undefined, browser: undefined };
   return (
     <div className="flex flex-wrap gap-4">
       <div className="flex h-[640px] overflow-hidden rounded-xl border"><SidePanel state={state} contextUsage={{ tokens: 96_000, window: 200_000, working: 133_616, compactions: 2, notes: 3 }} now={now} busy onAsk={() => undefined} /></div>

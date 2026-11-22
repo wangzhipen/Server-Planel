@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changeIdsByWorkspace, EMPTY_PANEL, panelChecklist, panelOpenByDefault, panelTick, parsePanel, runElapsedMs } from "@/lib/ai-side-panel";
+import { changeIdsByWorkspace, EMPTY_PANEL, panelChecklist, panelOpenByDefault, panelTick, parsePanel, runElapsedMs, panelBrowser } from "@/lib/ai-side-panel";
 
 const raw = {
   success: true,
@@ -67,5 +67,21 @@ describe("side panel", () => {
     const start = Date.parse("2026-11-21T10:00:00Z");
     expect(runElapsedMs({ startedAt: "2026-11-21T10:00:00Z", updatedAt: "", live: true }, start + 5000)).toBe(5000);
     expect(runElapsedMs({ startedAt: "2026-11-21T10:00:00Z", finishedAt: "2026-11-21T10:01:00Z", updatedAt: "", live: false }, start + 999999)).toBe(60000);
+  });
+});
+
+describe("panelBrowser", () => {
+  const tool = (toolName: string, result: unknown, status = "success") => ({ tool: { toolName, status, result } });
+  it("follows the AI browser's last page until it closes", () => {
+    expect(panelBrowser([])).toBeUndefined();
+    const items = [
+      tool("browser_open", { url: "http://localhost:5173/", title: "Shop" }),
+      tool("browser_snapshot", { url: "http://localhost:5173/", title: "Shop", text: "…" }),
+      tool("browser_click", { url: "http://localhost:5173/cart", title: "Cart", problems: ["error: x", "network: GET /api 500"] }),
+      tool("browser_scroll", { y: 400 }),
+      tool("browser_type", { url: "http://localhost:5173/x" }, "failed"),
+    ];
+    expect(panelBrowser(items)).toEqual({ url: "http://localhost:5173/cart", title: "Cart", problems: 2 });
+    expect(panelBrowser([...items, tool("browser_close", { closed: true })])).toBeUndefined();
   });
 });
