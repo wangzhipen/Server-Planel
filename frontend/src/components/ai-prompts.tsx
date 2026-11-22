@@ -54,7 +54,7 @@ export function markUsed(prompt: SavedPrompt) {
 export function PromptMenu({ prompts, active, onPick, onManage, below }: { prompts: SavedPrompt[]; active: number; onPick: (prompt: SavedPrompt) => void; onManage: () => void; below?: boolean }) {
   const { tx } = useI18n();
   return (
-    <div role="listbox" aria-label={tx("提示词", "Prompts")} className={cn("absolute left-0 right-0 z-20 max-h-72 overflow-y-auto rounded-xl border bg-popover text-popover-foreground shadow-elev2", below ? "top-full mt-2" : "bottom-full mb-2")}>
+    <div role="listbox" aria-label={tx("提示词", "Prompts")} className={cn("absolute left-0 right-0 z-20 max-h-72 overflow-y-auto rounded-xl border bg-card text-card-foreground shadow-elev2", below ? "top-full mt-2" : "bottom-full mb-2")}>
       {prompts.length === 0 && <p className="px-3 py-2.5 text-xs text-muted-foreground">{tx("没有匹配的提示词", "No matching prompt")}</p>}
       {prompts.map((prompt, index) => (
         <PlainButton key={prompt.id} type="button" role="option" aria-selected={index === active} onMouseDown={(event) => event.preventDefault()} onClick={() => onPick(prompt)} className={cn("flex w-full items-start gap-2 px-3 py-2 text-left text-sm", index === active ? "bg-primary/10" : "hover:bg-muted")}>

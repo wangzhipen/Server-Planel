@@ -366,6 +366,12 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 			s.cfg.Trace(ctx, TraceEvent{RequestID: requestID(ctx), Stage: stage, ElapsedMS: time.Since(started).Milliseconds()})
 		}
 	}
+	// The tools (skills, the person's MCP servers) see the run's workspaces.
+	runWorkspaces := s.conversationWorkspaces(ctx, userID, input.ConversationID)
+	if input.SubAgent != nil {
+		runWorkspaces = input.SubAgent.Workspaces
+	}
+	ctx = WithRunWorkspaces(ctx, runWorkspaces)
 	toolsForContext := append(s.localTools(ctx, input), s.availableTools(ctx, userID, input)...)
 	if !useMemory {
 		// Memory off means nothing is kept, whoever asks.
@@ -416,7 +422,7 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	if compact && input.ConversationID != "" && len(openTodos(s.restoreTodos(ctx, userID, input))) > 0 {
 		compact = false
 	}
-	workspaces := s.conversationWorkspaces(ctx, userID, input.ConversationID)
+	workspaces := runWorkspaces
 	agentSection := ""
 	if input.SubAgent != nil {
 		workspaces = input.SubAgent.Workspaces
@@ -424,6 +430,7 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	} else if !input.Headless && len(workspaces) > 0 {
 		agentSection = agentsPrompt(s.AgentCatalog(ctx, userID, input.UserRole, workspaces))
 	}
+	agentSection += skillsPrompt(s.SkillCatalog(ctx, userID, input.UserRole, workspaces))
 	agentSection += modePrompt(input.PermissionMode)
 	if input.SubAgent == nil && !input.Headless {
 		_, reviewing := ReviewEdits(ctx)

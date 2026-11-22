@@ -285,6 +285,9 @@ func (d *Deps) recordChange(ctx context.Context, w workspaceCall, change ai.Work
 	if isAgentFile(change.Path) || isAgentFile(change.ToPath) {
 		ai.ForgetAgentDefs()
 	}
+	if isExtensionFile(change.Path) || isExtensionFile(change.ToPath) {
+		ai.ForgetExtensionFiles()
+	}
 	if ai.IsWorkspaceConfigFile(change.Path) || ai.IsWorkspaceConfigFile(change.ToPath) {
 		ai.ForgetWorkspaceConfig(w.ws.ID)
 	}

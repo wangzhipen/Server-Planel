@@ -100,6 +100,7 @@ func RegisterAIExtraRoutes(group *gin.RouterGroup, h *AIExtraHandler) {
 	group.PUT(generated.GinPath("mcp.server.update"), h.SaveServer)
 	group.DELETE(generated.GinPath("mcp.server.delete"), h.DeleteServer)
 	group.POST(generated.GinPath("mcp.server.test"), h.TestServer)
+	registerAIExtensionRoutes(group, h)
 }
 
 func (h *AIExtraHandler) admin(c *gin.Context) (server.Principal, bool) {

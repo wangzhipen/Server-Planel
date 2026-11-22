@@ -137,6 +137,9 @@ func (d *Deps) WorkspaceSave(ctx context.Context, userID, role, workspaceID, fil
 	if isAgentFile(before.rel) {
 		defer ai.ForgetAgentDefs()
 	}
+	if isExtensionFile(before.rel) {
+		defer ai.ForgetExtensionFiles()
+	}
 	if ai.IsWorkspaceConfigFile(before.rel) {
 		defer ai.ForgetWorkspaceConfig(w.ws.ID)
 	}

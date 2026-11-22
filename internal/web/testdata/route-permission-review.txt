@@ -12,6 +12,7 @@
 # AI review and rewind: staged edits owner-scoped in internal/ai (StagedChangeByID by user and workspace); accepting re-checks manage level via aitools.personWorkspace; rewind finds the message through the caller's conversation and undoes only that conversation's changes (ChangesSince joins its runs)
 # AI interjections: the run is looked up in the caller's own live runs (liveRunFor checks run.userID); a finished or another person's run is refused
 # AI language servers (editor): the workspace is owner-scoped (aitools.personWorkspace); diagnostics, hover and definition only use a running server; starting one needs manage level and AI access on the host
+# AI extensions (skills, commands, MCP servers from files): workspaces are owner-scoped (Workspace, ConversationWorkspaces by user id); approvals are stored per user and key and need the fingerprint the user saw (ApproveMCP); read-only accounts cannot approve; a client server runs only when the client re-reads its own file and the fingerprint matches
 # AI waiting changes: owner-scoped by user id in internal/ai (Waiting, ConfirmWaiting, RejectWaiting); confirming re-checks host AI access and L3 needs highRisk
 # alert center: events and rules filtered to hosts the caller can see (AlertCenterHandler.visible)
 # backups: policies and artifacts owner- and host-checked in internal/backupcenter
@@ -93,6 +94,8 @@ POST /api/v8/ai/runs/{runId}/messages
 DELETE /api/v8/ai/runs/{runId}/messages/{interjectionId}
 POST /api/v8/ai/workspaces/{workspaceId}/staged/{stagedId}
 POST /api/v8/ai/workspaces/{workspaceId}/lsp
+POST /api/v8/ai/extensions/mcp/approve
+POST /api/v8/ai/extensions/mcp/revoke
 POST /api/v8/ai/memory
 POST /api/v8/ai/ops/plans
 POST /api/v8/ai/ops/plans/{planId}/cancel

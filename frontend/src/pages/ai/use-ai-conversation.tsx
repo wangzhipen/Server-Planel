@@ -23,12 +23,14 @@ import { permissionPayload, type PermissionMode } from "@/pages/ai/permission-mo
 import type { useAIState } from "@/pages/ai/use-ai-state";
 import { INTERJECTION_TOOL, interjectionId, leftoverText } from "@/lib/ai-interject";
 import "@/i18n/pages/ai-interject";
+import { expandCommand, isBuiltinSlash, parseSlash } from "@/lib/ai-slash";
+import { attachReferences } from "@/pages/ai/at-references";
 
 export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
   // Client tools a turn asked for, and the cards last answered (plan CA2).
   const liveClientCalls = useRef<PendingClientCall[]>([]);
   const answeredClient = useRef<string[]>([]);
-  const { pageChipState, abortRef, activeMode, activeModel, activeModelRef, activeProviderId, activeReasoningEffort, asked, permissionMode, reviewEdits, queued, setQueued, queuedRef, contextWindow, caseState, confirm, conversationId, conversations, detachView, docked, images, initialContext, itemsRef, memories, memoryDraft, memoryOn, newConversation, openRef, overlay, prefs, providers, reasoningCapability, reasoningEfforts, reasoningKey, renaming, runRef, scopeChangeRef, scopeHost, sending, setAsked, setAtBottom, setCaseState, setCompressionVersion, setConversationId, setContextUsage, setConversationTokens, setEditingQuestion, setImages, setInput, setItems, setMemoryDraft, setRatings, setRenaming, setScopeHost, setSending, setSidebarOpen, stickRef, t, toast, turnStartedRef, tx } = ctx;
+  const { slashRef, extensionCommands, references, setReferences, pageChipState, abortRef, activeMode, activeModel, activeModelRef, activeProviderId, activeReasoningEffort, asked, permissionMode, reviewEdits, queued, setQueued, queuedRef, contextWindow, caseState, confirm, conversationId, conversations, detachView, docked, images, initialContext, itemsRef, memories, memoryDraft, memoryOn, newConversation, openRef, overlay, prefs, providers, reasoningCapability, reasoningEfforts, reasoningKey, renaming, runRef, scopeChangeRef, scopeHost, sending, setAsked, setAtBottom, setCaseState, setCompressionVersion, setConversationId, setContextUsage, setConversationTokens, setEditingQuestion, setImages, setInput, setItems, setMemoryDraft, setRatings, setRenaming, setScopeHost, setSending, setSidebarOpen, stickRef, t, toast, turnStartedRef, tx } = ctx;
   useEffect(() => {
     if (!asked?.conversationId) return;
     setAsked(null);
@@ -502,6 +504,17 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
       await send(t("aiProjectMemory.initPrompt") + (command.focus ? "\n" + t("aiProjectMemory.initFocus", { focus: command.focus }) : ""), options);
       return;
     }
+    // "/plan", "/clear"… run here; a file command sends its text (DA9).
+    const slash = quiet || options.regenerate || editing ? null : parseSlash(text);
+    if (slash && isBuiltinSlash(slash.name) && slashRef.current(slash.name, slash.args)) {
+      setInput("");
+      return;
+    }
+    const fileCommand = slash ? extensionCommands.find((item) => item.name === slash.name) : undefined;
+    if (fileCommand) {
+      await send(expandCommand(fileCommand.body, slash?.args || ""), options);
+      return;
+    }
     // While a turn runs, a new message goes into it (DA7.5).
     if (sending && abortRef.current && runRef.current && !quiet && !options.regenerate && !editing) {
       if (images.length) {
@@ -511,13 +524,19 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
       void interject(text, false);
       return;
     }
-    const content = text.trim() || (images.length && !quiet && !options.regenerate && !editing ? tx("请看这张截图", "Please look at this screenshot") : "");
+    let content = text.trim() || (images.length && !quiet && !options.regenerate && !editing ? tx("请看这张截图", "Please look at this screenshot") : "");
     if ((!content && !quiet) || (sending && abortRef.current) || scopeChangeRef.current) return;
     if (reasoningEfforts[reasoningKey] && reasoningCapability.loading) { toast(tx("正在读取推理能力，请稍候", "Loading reasoning support; please wait")); return; }
     const attached = quiet || options.regenerate || editing ? [] : images;
     if (!activeProviderId) {
       toast(tx("尚未配置 AI 接入", "No AI provider configured"), tx("请先在 系统设置 → AI 接入 中填写接口地址和 API Key。", "Add an endpoint and API key under Settings → AI."));
       return;
+    }
+    // "@" attachments are read now, so they are the current text (DA9).
+    if (references.length && !quiet && !options.regenerate && !editing) {
+      const attached = references;
+      setReferences(() => []);
+      content = await attachReferences(content, attached, t, (title) => toast(title));
     }
     openRef.current += 1;
     const controller = new AbortController();

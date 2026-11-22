@@ -325,6 +325,23 @@ routes:
     request: V8AIStagedDecision
     response: V8AIWorkspaceStaged
     permission: authenticated
+  - name: ai.extensions
+    method: GET
+    path: /api/v8/ai/extensions
+    response: V8AIExtensions
+    permission: authenticated
+  - name: ai.extensions.mcp.approve
+    method: POST
+    path: /api/v8/ai/extensions/mcp/approve
+    request: V8AIExtensionMCPRequest
+    response: V8AIExtensionMCP
+    permission: authenticated
+  - name: ai.extensions.mcp.revoke
+    method: POST
+    path: /api/v8/ai/extensions/mcp/revoke
+    request: V8AIExtensionMCPRequest
+    response: V8AIResult
+    permission: authenticated
   - name: ai.workspace.lsp
     method: POST
     path: /api/v8/ai/workspaces/{workspaceId}/lsp
@@ -1161,6 +1178,23 @@ schema:
     fields:
       success: boolean
       result: object
+  V8AIExtensions:
+    fields:
+      success: boolean
+      skills: object[]
+      commands: object[]
+      mcp: object[]
+  V8AIExtensionMCPRequest:
+    fields:
+      key: string
+      fingerprint: string?
+      conversationId: string?
+      workspaceId: string?
+      device: string?
+  V8AIExtensionMCP:
+    fields:
+      success: boolean
+      server: object
   V8AIWorkspaceLSPRequest:
     fields:
       op: string

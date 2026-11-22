@@ -1,5 +1,6 @@
 // The composer and the conversation list, built from the state above.
 import type { FormEvent } from "react";
+import { ReferenceChips } from "@/pages/ai/at-references";
 import { ArrowUp, Brain, Check, Copy, ImagePlus, Pencil, Plus, SlidersHorizontal, ShieldCheck, Sparkles, Square, X, BookMarked, ClipboardPaste } from "lucide-react";
 import { DropdownMenu } from "@/components/ui/dropdown-menu";
 import { useI18n } from "@/i18n";
@@ -36,12 +37,14 @@ function ToolbarDivider() {
 
 export function useAIParts(ctx: ReturnType<typeof useAIState> & ReturnType<typeof useAIConversation> & ReturnType<typeof useAIActions>) {
   const { t } = useI18n();
-  const { pageChipState, activeMode, activeModel, activeProviderId, activeReasoningEffort, addImages, analyseClipboard, applyPrompt, autoModeOff, caseState, changeScope, closeCase, confirmTools, contextWindow, pickContextWindow, conversationId, copyText, currentReasoningCapability, docked, editingQuestion, empty, fileRef, greeting, hostList, hostName, images, input, inputRef, isAdmin, items, lastAssistantKey, lastUserKey, memoryOn, modelOptions, modelTraits, models, noProvider, now, onKeyDown, overlay, pickMode, pickModel, promptIndex, promptMatches, promptMenuOpen, provider, providerOptions, rateAnswer, ratings, reasoningCapability, reasoningEfforts, reasoningKey, regenerate, renderCard, resendEdited, roster, runCase, scopeChanging, scopeHost, send, sending, setConfigOpen, setEditingQuestion, setImages, setInput, setLibraryOpen, setOpsOpen, setOpsTab, setPromptIndex, setReasoningEfforts, setTraceQuery, stopTurn, suggestions, supersededChecklists, toggleMemory, tx, waitingCards, rewindTo, actionBusy, interject, withdrawInterjection, queued, permissionMode, pickPermissionMode, reviewEdits, toggleReviewEdits, setPermissionsOpen } = ctx;
+  const { atMenu, references, setReferences, pageChipState, activeMode, activeModel, activeProviderId, activeReasoningEffort, addImages, analyseClipboard, applyPrompt, autoModeOff, caseState, changeScope, closeCase, confirmTools, contextWindow, pickContextWindow, conversationId, copyText, currentReasoningCapability, docked, editingQuestion, empty, fileRef, greeting, hostList, hostName, images, input, inputRef, isAdmin, items, lastAssistantKey, lastUserKey, memoryOn, modelOptions, modelTraits, models, noProvider, now, onKeyDown, overlay, pickMode, pickModel, promptIndex, promptMatches, promptMenuOpen, provider, providerOptions, rateAnswer, ratings, reasoningCapability, reasoningEfforts, reasoningKey, regenerate, renderCard, resendEdited, roster, runCase, scopeChanging, scopeHost, send, sending, setConfigOpen, setEditingQuestion, setImages, setInput, setLibraryOpen, setOpsOpen, setOpsTab, setPromptIndex, setReasoningEfforts, setTraceQuery, stopTurn, suggestions, supersededChecklists, toggleMemory, tx, waitingCards, rewindTo, actionBusy, interject, withdrawInterjection, queued, permissionMode, pickPermissionMode, reviewEdits, toggleReviewEdits, setPermissionsOpen } = ctx;
   const composer = (
     <form className={cn("mx-auto w-full max-w-3xl", docked ? "px-2 pb-2" : "px-4 pb-4")} onSubmit={(event: FormEvent) => { event.preventDefault(); void send(input); }}>
       <div className="relative rounded-2xl border border-border/80 bg-card shadow-elev2 transition-[border-color,box-shadow] focus-within:border-primary/50 focus-within:shadow-[0_0_0_3px_hsl(var(--primary)/0.12)]">
         {promptMenuOpen && <PromptMenu below={empty} prompts={promptMatches} active={Math.min(promptIndex, Math.max(0, promptMatches.length - 1))} onPick={applyPrompt} onManage={() => { setInput(""); setLibraryOpen(true); }} />}
+        {!promptMenuOpen && atMenu.menu}
         <PageContextChips chips={pageChipState.chips} onRemove={pageChipState.remove} />
+        <ReferenceChips references={references} onRemove={(label) => setReferences((current) => current.filter((item) => item.label !== label))} />
         <InterjectionQueue queued={queued} onWithdraw={(key) => void withdrawInterjection(key)} />
         {images.length > 0 && (
           <div className="flex flex-wrap gap-2 px-3 pt-3">

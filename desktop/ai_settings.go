@@ -114,6 +114,7 @@ func (a *App) aiState(panelID string) map[string]any {
 		"shell": a.config.AIShell, "defaultShell": defaultAIShell(),
 		"folders": listAIRoots(), "sites": listAIBrowserSites(), "terminals": listAITermSummaries(),
 		"agentsDir": aiAgentsDir(), "agents": aiAgentNames(),
+		"extensionsDir": aiPanelHome(), "skills": aiSkillNames(), "mcpServers": aiMCPServerNames(),
 	}
 	if state["shell"] == "" {
 		state["shell"] = "auto"

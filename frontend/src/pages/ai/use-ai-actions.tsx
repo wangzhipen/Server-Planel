@@ -30,9 +30,57 @@ import { CLIENT_PENDING } from "@/lib/client-tools";
 import type { useAIState } from "@/pages/ai/use-ai-state";
 import type { useAIConversation } from "@/pages/ai/use-ai-conversation";
 import { SessionDot, useSessionStates } from "@/pages/ai/conversation-tabs";
+import { useAtMenu } from "@/pages/ai/at-references";
+import { usageRows } from "@/components/ai-conversation-usage";
+import { tokenLabel } from "@/pages/ai/transcript";
+import "@/i18n/pages/ai-extensions";
+import type { BuiltinSlash } from "@/lib/ai-slash";
 
 export function useAIActions(ctx: ReturnType<typeof useAIState> & ReturnType<typeof useAIConversation>) {
-  const { interject, answerClientCalls, setPermissionsOpen, cyclePermissionMode, pickPermissionMode, setInput, inputRef, session, actionBusy, activeModel, applyPrompt, bucketTitle, compressionVersion, confirm, conversationGroups, conversationId, conversations, height, hostName, initialSource, input, isAdmin, items, itemsRef, memories, newConversation, now, openConversation, overlay, promptIndex, promptMatches, promptMenuOpen, providerOptions, providers, removeConversation, renaming, saveRename, scopeHost, search, send, sending, setActionBusy, setConfigOpen, setItems, setMemoryOpen, setOpsOpen, setOpsTab, setPromptIndex, setPromptMenuClosed, setRatings, setRenaming, setSearch, setTraceQuery, t, toast, toggleSidebar, tx } = ctx;
+  const { slashRef, setExtensionsTab, references, setReferences, referenceWorkspaces, setCompressionVersion, modelOptions, activeProviderId, pickModel, interject, answerClientCalls, setPermissionsOpen, cyclePermissionMode, pickPermissionMode, setInput, inputRef, session, actionBusy, activeModel, applyPrompt, bucketTitle, compressionVersion, confirm, conversationGroups, conversationId, conversations, height, hostName, initialSource, input, isAdmin, items, itemsRef, memories, newConversation, now, openConversation, overlay, promptIndex, promptMatches, promptMenuOpen, providerOptions, providers, removeConversation, renaming, saveRename, scopeHost, search, send, sending, setActionBusy, setConfigOpen, setItems, setMemoryOpen, setOpsOpen, setOpsTab, setPromptIndex, setPromptMenuClosed, setRatings, setRenaming, setSearch, setTraceQuery, t, toast, toggleSidebar, tx } = ctx;
+  // "@" attachments (DA9).
+  const atMenu = useAtMenu({ input, setInput, inputRef, workspaces: referenceWorkspaces, items, references, setReferences, toast });
+  // The built-in "/" commands (DA9); false leaves the text to be sent.
+  slashRef.current = (name: BuiltinSlash, args: string) => {
+    const note = (content: string) => setItems((current) => [...current, { key: nextKey(), role: "note", content }]);
+    switch (name) {
+      case "plan": pickPermissionMode("plan"); return true;
+      case "review": void send(t("aiExtensions.reviewPrompt") + (args ? "\n" + t("aiExtensions.reviewFocus", { focus: args }) : "")); return true;
+      case "agents": void send(t("aiExtensions.agentsPrompt")); return true;
+      case "clear": newConversation(); return true;
+      case "memory": setMemoryOpen(true); return true;
+      case "permissions": setPermissionsOpen(true); return true;
+      case "skills": setExtensionsTab("skills"); return true;
+      case "mcp": setExtensionsTab("mcp"); return true;
+      case "model": {
+        if (!args) { toast(t("aiExtensions.modelHint")); return true; }
+        const wanted = modelOptions.find((item) => item.toLowerCase() === args.toLowerCase()) || modelOptions.find((item) => item.toLowerCase().includes(args.toLowerCase()));
+        if (wanted && activeProviderId) { pickModel(activeProviderId, wanted); toast(t("aiExtensions.modelSwitched", { model: wanted })); } else toast(t("aiExtensions.modelNotFound", { model: args }));
+        return true;
+      }
+      case "compact": {
+        if (!conversationId) { toast(t("aiExtensions.needConversation")); return true; }
+        void v8Api.call<{ compression: { coveredMessages: number; lastBeforeTokens: number; lastAfterTokens: number } }>("POST", `/api/v8/ai/conversations/${encodeURIComponent(conversationId)}/compression`)
+          .then((response) => { const stats = response.compression; note(t("aiExtensions.compactDone", { n: stats.coveredMessages, before: tokenLabel(stats.lastBeforeTokens), after: tokenLabel(stats.lastAfterTokens) })); setCompressionVersion((value) => value + 1); })
+          .catch((error) => toast(t("aiExtensions.compactFailed"), errorMessage(error, t)));
+        return true;
+      }
+      case "cost": {
+        if (!conversationId) { toast(t("aiExtensions.needConversation")); return true; }
+        void v8Api.call<{ usage?: unknown }>("GET", `/api/v8/ai/conversations/${encodeURIComponent(conversationId)}/usage`)
+          .then((result) => { const rows = usageRows(result.usage); note(rows.length ? [t("aiExtensions.costHeading"), ...rows.map((row) => t("aiExtensions.costRow", { model: row.model, purpose: row.purpose, requests: row.requests, tokens: tokenLabel(row.tokens) }))].join("\n") : t("aiExtensions.costNone")); })
+          .catch((error) => toast(t("aiExtensions.costFailed"), errorMessage(error, t)));
+        return true;
+      }
+      case "rewind": {
+        const last = [...itemsRef.current].reverse().find((item) => item.role === "user" && (item.messageId || item.requestId));
+        if (!conversationId || !last) { toast(t("aiExtensions.rewindNone")); return true; }
+        void rewindTo(last, "both");
+        return true;
+      }
+      default: return false;
+    }
+  };
   // What each conversation's run is doing, for the list and the tabs (DA5).
   const sessionStates = useSessionStates(conversationId, sending);
   async function rateAnswer(item: ChatItem, rating: string, note?: string): Promise<boolean> {
@@ -168,6 +216,7 @@ export function useAIActions(ctx: ReturnType<typeof useAIState> & ReturnType<typ
     void send(askPrompts.clipboard(text));
   }
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (atMenu.onKeyDown(event)) return;
     if (promptMenuOpen && !event.nativeEvent.isComposing) {
       const count = promptMatches.length;
       if (event.key === "ArrowDown" && count) { event.preventDefault(); setPromptIndex((index) => (index + 1) % count); return; }
@@ -338,5 +387,5 @@ export function useAIActions(ctx: ReturnType<typeof useAIState> & ReturnType<typ
       )}
     </aside>
   );
-  return { rewindTo, rateAnswer, markTool, confirmTools, exportConversation, undoChanges, rejectTool, analyseClipboard, onKeyDown, suggestions, memoryRows, noProvider, greeting, lastAssistantKey, lastUserKey, waitingCards, renderCard, empty, supersededChecklists, lastChecklistKey, sidebar, sessionStates };
+  return { atMenu, rewindTo, rateAnswer, markTool, confirmTools, exportConversation, undoChanges, rejectTool, analyseClipboard, onKeyDown, suggestions, memoryRows, noProvider, greeting, lastAssistantKey, lastUserKey, waitingCards, renderCard, empty, supersededChecklists, lastChecklistKey, sidebar, sessionStates };
 }

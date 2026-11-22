@@ -38,6 +38,9 @@ type External struct {
 	// Status from the last tool listing.
 	ToolCount int    `json:"toolCount"`
 	LastError string `json:"lastError,omitempty"`
+	// plain: header values are as written in a workspace's mcp.json, not
+	// sealed (DA9).
+	plain bool
 }
 
 // ExternalView is what the browser sees.
@@ -390,7 +393,7 @@ func (c *Client) headers(server External, request *http.Request) error {
 	request.Header.Set("MCP-Protocol-Version", protocolVersion)
 	for name, sealed := range server.Headers {
 		value := sealed
-		if c.Open != nil {
+		if c.Open != nil && !server.plain {
 			opened, err := c.Open(sealed)
 			if err != nil {
 				return errors.New("stored MCP header could not be decrypted")
@@ -584,6 +587,11 @@ func (c *Client) Call(ctx context.Context, server External, name string, argumen
 	if err != nil {
 		return nil, err
 	}
+	return externalResult(server.Name, name, raw)
+}
+
+// externalResult reads a tools/call result into what the assistant sees.
+func externalResult(serverName, name string, raw json.RawMessage) (any, error) {
 	var result struct {
 		Content []struct {
 			Type     string `json:"type"`
@@ -608,7 +616,7 @@ func (c *Client) Call(ctx context.Context, server External, name string, argumen
 	if result.IsError {
 		return nil, errors.New(truncate(strings.Join(text, "\n"), 1000))
 	}
-	output := map[string]any{"server": server.Name, "tool": name, "text": strings.Join(text, "\n")}
+	output := map[string]any{"server": serverName, "tool": name, "text": strings.Join(text, "\n")}
 	if result.StructuredContent != nil {
 		output["structured"] = result.StructuredContent
 	}

@@ -4,6 +4,7 @@
 // allowed and the terminals it has open. Later batches add their settings
 // (permission modes and rules, hooks, MCP and skills, usage) here.
 import "@/i18n/pages/client-ai";
+import "@/i18n/pages/ai-extensions";
 import { useEffect, type ReactElement, type ReactNode } from "react";
 import { Bot, FolderOpen, FolderPlus, Globe, SquareTerminal, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -129,6 +130,14 @@ export function AISettingsBody({ Row, ai }: { Row: (props: RowProps) => ReactEle
             </ul>
           ) : <p className="pb-2.5 text-xs text-muted-foreground">{t("clientAI.agentsEmpty")}</p>}
         </>
+      )}
+      {ai.extensionsDir !== undefined && (
+        <div className="divide-y border-t" data-testid="client-extensions">
+          <Row label={t("aiExtensions.clientSkills")} hint={t("aiExtensions.clientSkillsHint", { dir: ai.extensionsDir || "~/.server-panel" })}>
+            <Button size="sm" variant="outline" onClick={() => desktopPost({ t: "aiExtensionsOpen" })}><FolderOpen className="h-3.5 w-3.5" />{t("aiExtensions.openFolder")}</Button>
+          </Row>
+          <p className="py-2 text-xs text-muted-foreground">{t("aiExtensions.clientSkillsList", { skills: (ai.skills || []).join(", ") || t("aiExtensions.clientNone") })} · {t("aiExtensions.clientMcpList", { servers: (ai.mcpServers || []).join(", ") || t("aiExtensions.clientNone") })}</p>
+        </div>
       )}
     </>
   );

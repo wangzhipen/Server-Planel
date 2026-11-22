@@ -85,7 +85,7 @@
 
 | 级别 | 消息 |
 |---|---|
-| window | `adopt` `aiAgentsOpen` `aiBrowserShow` `aiDecided` `aiFolderRemove` `aiNotice` `aiNoticeGone` `aiRefresh` `aiSiteForget` `aiTermClose` `alertGone` `alerts` `cancelConnect` `checkUpdate` `close` `closeAck` `closeCancel` `closeChoice` `closeOK` `drag` `forwardDelete` `fullscreen` `grantRevoke` `hotkeyRecording` `lang` `localEditSaved` `localEditStop` `localRootRemove` `lockNow` `lockSignOut` `max` `min` `mute` `newWindow` `notify` `openMini` `openPanel` `overview` `paletteClosed` `panelPage` `pin` `quickContinue` `quit` `ready` `recent` `resize` `saveCancel` `saveCopy` `showConnect` `switchPanel` `sysmenu` `testHello` `theme` `title` `trayDuty` `trayStatus` `trayWaiting` `unlock` `uploadProgress` `window` `windowCommit` `windowPrepare` |
+| window | `adopt` `aiAgentsOpen` `aiBrowserShow` `aiDecided` `aiExtensionsOpen` `aiFolderRemove` `aiNotice` `aiNoticeGone` `aiRefresh` `aiSiteForget` `aiTermClose` `alertGone` `alerts` `cancelConnect` `checkUpdate` `close` `closeAck` `closeCancel` `closeChoice` `closeOK` `drag` `forwardDelete` `fullscreen` `grantRevoke` `hotkeyRecording` `lang` `localEditSaved` `localEditStop` `localRootRemove` `lockNow` `lockSignOut` `max` `min` `mute` `newWindow` `notify` `openMini` `openPanel` `overview` `paletteClosed` `panelPage` `pin` `quickContinue` `quit` `ready` `recent` `resize` `saveCancel` `saveCopy` `showConnect` `switchPanel` `sysmenu` `testHello` `theme` `title` `trayDuty` `trayStatus` `trayWaiting` `unlock` `uploadProgress` `window` `windowCommit` `windowPrepare` |
 | bounded | `aiFolderAdd` `aiPickImages` `addressRemove` `addressUse` `applyUpdate` `certLook` `certTrust` `connect` `downloadUpdate` `exportDiagnostics` `external` `localRootAdd` `openLogs` `panelEdit` `removePanel` `revealDiagnostics` `rollbackUpdate` `saveFile` `saveReveal` `set` |
 | sensitive | `addressAdd` `clientTool` `editLocal` `forwardSave` `forwardToggle` `mstsc` |
 | card | `cardAck` `cardApprove` `cardMute` `cardOpen` `cardReject` `cardSize` `cardSnooze` `ready` |
@@ -163,6 +163,12 @@
   - 服务器发来的提问一律给最保守的回答：不提供设置，不允许替我们改文件（workspace/applyEdit 拒绝），不打开文档；
   - 重命名的改动只写工作区里的文件，会新建、移动、删除文件的改法整个拒绝；每个文件都存快照、核对哈希，可以撤销；
   - 编辑器只用已在运行的服务器，从不自动启动；启动要用户点按钮，并且同样要管理权限。
+- **扩展：MCP、skills、斜杠命令（DA9）**：扩展来自工作区和个人目录 `.server-panel/` 里的文件。边界：
+  - stdio 型 MCP（会运行本机程序）只在客户端运行；主机工作区里的 stdio 服务器一律不启动，只能用 HTTP 型；
+  - 每个服务器第一次启用都要用户确认，确认框列出命令或网址、工作目录和环境变量名；批准绑定配置指纹，文件一改就要重新确认，调用时再核对；
+  - 客户端自己从磁盘重读 mcp.json 并核对指纹，面板只发服务器的键和指纹，不能让客户端运行任意命令行；
+  - MCP 工具默认 L2，标了破坏性的为 L3，只读账号拿不到；env 和 headers 的值从不显示、不进日志，只显示名字；
+  - skills 和文件命令只是文字，进到提示或消息里，不改变任何确认规则；@ 引用按用户已有的读权限读取。
 - **运行中插话（DA7.5）**：运行中发的消息进这次运行的收件箱，在下一个安全点交给模型；加急的会打断正在生成的回答和在面板里运行的只读工具。边界：
   - 只能插话到自己的运行（按运行归属的用户检查，别人的运行一律 404）；子 Agent 和无界面运行没有收件箱；每次运行最多 20 条待读、每条 8KB；
   - 插话只是用户消息，不改变任何确认规则；一起带上的权限模式切换只接受逐个确认、自动接受编辑、自动执行三种（自动执行仍受管理员开关限制），计划模式进出都不能在运行中切换；

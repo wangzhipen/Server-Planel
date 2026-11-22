@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, type ReactNode } from "react";
+import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
 import { Copy, MoreHorizontal, Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
 import { DataTable } from "@/components/data-table";
 import { FilterBar, PageActions } from "@/components/page-shell";
@@ -42,6 +42,13 @@ import { InterjectionBubble, InterjectionQueue } from "@/pages/ai/interjections"
 import type { EditorLSP } from "@/components/ai-workspace/editor-lsp";
 import type { StagedFile } from "@/lib/ai-review";
 import { PermissionsDialog } from "@/pages/ai/permissions-dialog";
+import { ExtensionsDialog, type ExtensionsTab } from "@/pages/ai/extensions-dialog";
+import { ReferenceChips, useAtMenu } from "@/pages/ai/at-references";
+import { BUILTIN_SLASH, slashEntries, type BuiltinSlash, type Extensions } from "@/lib/ai-slash";
+import type { AtReference } from "@/lib/ai-at-references";
+import { PromptMenu } from "@/components/ai-prompts";
+import "@/i18n/pages/ai-extensions";
+import { useI18n } from "@/i18n";
 import { ToolCard } from "@/pages/ai/tool-cards";
 import { ConversationTabs, SessionDot } from "@/pages/ai/conversation-tabs";
 import type { SessionState } from "@/lib/ai-sessions";
@@ -63,6 +70,53 @@ const sampleLSP: EditorLSP = {
   clean: () => true,
   onDefinition: (place) => { (window as unknown as { lastDefinition?: unknown }).lastDefinition = place; },
 };
+
+const sampleExtensions: Extensions = {
+  skills: [
+    { name: "release", description: "Tag, build and publish a release of this project", source: "workspace", workspaceId: "ws1", dir: ".server-panel/skills/release", files: ["scripts/tag.sh", "notes.md"] },
+    { name: "code-review", description: "A checklist for reviewing changes: correctness, security, errors, tests", source: "builtin" },
+    { name: "deploy-checklist", description: "Before and after a deploy: build, back up, verify, roll back", source: "builtin" },
+  ],
+  commands: [
+    { name: "ship", description: "Release to production", argumentHint: "<version>", body: "Release $ARGUMENTS", source: "workspace", workspaceId: "ws1" },
+    { name: "standup", description: "Summarise yesterday's commits", body: "Summarise", source: "user" },
+  ],
+  mcp: [
+    { key: "ws:ws1:github", name: "github", source: "workspace", workspaceId: "ws1", transport: "stdio", command: "npx", args: ["-y", "@modelcontextprotocol/server-github"], cwd: String.raw`D:\code\shop`, runsOn: "client", fingerprint: "f1", envNames: ["GITHUB_TOKEN"], headerNames: [], approved: false, changed: false },
+    { key: "user:dev1:docs", name: "docs", source: "user", transport: "http", url: "http://localhost:3333/mcp", runsOn: "client", fingerprint: "f2", envNames: [], headerNames: ["Authorization"], approved: true, changed: false, serverName: "docs", toolNames: ["search", "read_page"] },
+    { key: "ws:ws2:local", name: "local", source: "workspace", workspaceId: "ws2", transport: "stdio", command: "python", args: ["server.py"], runsOn: "panel", fingerprint: "f3", envNames: [], headerNames: [], approved: false, changed: true, problem: "A local-process (command) MCP server can only run in a workspace on your own computer" },
+  ],
+};
+
+function ExtensionsSample() {
+  const { t } = useI18n();
+  const [tab, setTab] = useState<ExtensionsTab | null>(null);
+  const [input, setInput] = useState("Why does @");
+  const [references, setReferences] = useState<AtReference[]>([{ kind: "file", workspaceId: "ws1", path: "src/main.go", label: "src/main.go" }]);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const items = [{ role: "tool", content: "", tool: { toolName: "run_command", status: "error", result: { error: "exit 1: go test ./... failed" } } }];
+  const atMenu = useAtMenu({ input, setInput, inputRef, workspaces: [{ id: "ws1", hostId: "", root: "/srv/shop", git: true, writable: true }], items, references, setReferences, toast: () => undefined, sample: { tree: { ".": "src/\nweb/\ngo.mod  (1 KB)\nmain.go  (3 KB)\nREADME.md  (2 KB)" }, terminals: [{ workspaceId: "ws1", id: "t1", name: "dev server", shell: "bash", dir: "/srv/shop", alive: true, runId: "r1" }] } });
+  const titles = Object.fromEntries(BUILTIN_SLASH.map((name) => [name, t(`aiExtensions.slash${name[0].toUpperCase()}${name.slice(1)}`)])) as Record<BuiltinSlash, string>;
+  return (
+    <div className="space-y-4" data-testid="extensions-sample">
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="outline" onClick={() => setTab("skills")} data-testid="open-extensions-skills">Skills</Button>
+        <Button size="sm" variant="outline" onClick={() => setTab("commands")}>Commands</Button>
+        <Button size="sm" variant="outline" onClick={() => setTab("mcp")} data-testid="open-extensions-mcp">MCP</Button>
+      </div>
+      <ExtensionsDialog open={tab !== null} onOpenChange={(open) => { if (!open) setTab(null); }} tab={tab || "skills"} onTab={setTab} conversationId="" onUseCommand={() => setTab(null)} sample={sampleExtensions} />
+      <div className="relative mt-[24rem] h-px max-w-2xl" data-testid="slash-menu-sample">
+        <PromptMenu prompts={slashEntries("", titles, sampleExtensions.commands).slice(0, 7)} active={1} onPick={() => undefined} onManage={() => undefined} />
+      </div>
+      <div className="relative mt-[20rem] max-w-2xl rounded-2xl border bg-card pt-1" data-testid="at-menu-sample">
+        {atMenu.menu}
+        <ReferenceChips references={references} onRemove={(label) => setReferences((current) => current.filter((item) => item.label !== label))} />
+        <Textarea ref={inputRef} value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { atMenu.onKeyDown(event); }} className="min-h-[3rem] border-0 shadow-none" />
+      </div>
+      <div className="h-64" />
+    </div>
+  );
+}
 
 function EditorLSPSample() {
   const [text, setText] = useState(editorSampleText);
@@ -92,7 +146,7 @@ function ClientAISample() {
   const Row = ({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) => (
     <div className="flex items-center justify-between gap-6 py-2.5"><div className="min-w-0"><p className="text-body-sm font-medium">{label}</p>{hint && <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>}</div><div className="shrink-0">{children}</div></div>
   );
-  const ai = { connected: true, deviceId: "abc123def456ghi7", bash: true, shell: "auto", defaultShell: "bash", folders: [{ id: "f1", path: String.raw`D:\code\shop` }], sites: ["docs.example.com"], terminals: [{ id: "t0123456789", name: "dev server", folder: String.raw`D:\code\shop`, shell: "bash", keep: true, created: 2 }], agentsDir: String.raw`C:\Users\me\.server-panel\agents`, agents: ["db-expert.md", "security-review.md"] };
+  const ai = { connected: true, deviceId: "abc123def456ghi7", bash: true, shell: "auto", defaultShell: "bash", folders: [{ id: "f1", path: String.raw`D:\code\shop` }], sites: ["docs.example.com"], terminals: [{ id: "t0123456789", name: "dev server", folder: String.raw`D:\code\shop`, shell: "bash", keep: true, created: 2 }], agentsDir: String.raw`C:\Users\me\.server-panel\agents`, agents: ["db-expert.md", "security-review.md"], extensionsDir: String.raw`C:\Users\me\.server-panel`, skills: ["release"], mcpServers: ["github"] };
   return (
     <div className="flex flex-wrap gap-4">
       <div data-testid="client-ai-sample" className="w-[34rem] max-w-full rounded-xl border p-4"><AISettingsBody Row={Row} ai={ai} /></div>
@@ -336,6 +390,10 @@ export function DevComponentsPage() {
 
       <Section title="AI workspace editor with a language server">
         <EditorLSPSample />
+      </Section>
+
+      <Section title="AI extensions: skills, / commands, MCP and @ attachments">
+        <ExtensionsSample />
       </Section>
 
       <Section title="AI conversation tabs (client)">

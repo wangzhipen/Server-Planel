@@ -862,11 +862,13 @@ func main() {
 		if contextType == "mcp-server" {
 			return tools
 		}
-		return append(tools, mcpClient.Tools(ctx, role)...)
+		tools = append(tools, mcpClient.Tools(ctx, role)...)
+		return append(tools, mcpClient.PersonalTools(ctx, userID, role)...)
 	})
 	// Workspaces' AGENTS.md / CLAUDE.md / PANEL.md go into the prompt (DA4).
 	aiService.SetProjectFilesLoader(aiTools.LoadProjectFiles)
 	aiService.SetAgentFilesLoader(aiTools.LoadAgentFiles)
+	aiService.SetExtensionFilesLoader(aiTools.LoadExtensionFiles)
 	aiService.SetWorkspaceConfigLoader(aiTools.LoadWorkspaceConfig)
 	aiService.SetHookRunner(aiTools.RunHook)
 	mcpServer := &mcpserver.Server{AI: aiService, Audit: auditService, Knowledge: aiKnowledge, Version: runtimecontract.AgentVersion(), User: func(ctx context.Context, id string) (string, string, error) {

@@ -24,6 +24,7 @@ import { SidePanel, useSidePanel } from "@/pages/ai/side-panel";
 import { ConversationTabs, useConversationTabs } from "@/pages/ai/conversation-tabs";
 import "@/i18n/pages/ai-side-panel";
 import { PermissionsDialog } from "@/pages/ai/permissions-dialog";
+import { ExtensionsDialog } from "@/pages/ai/extensions-dialog";
 import { useWorkspaceChoice } from "@/lib/ai-workspace-choice";
 
 export type { AIAssistantPageProps } from "@/pages/ai/page-props";
@@ -40,6 +41,15 @@ export function AIAssistantPage(props: AIAssistantPageProps) {
   const { activeProviderId, addMemory, applyPrompt, atBottom, caseState, composer, compressionVersion, configOpen, configProviders, configSaved, confirmDialog, contextUsage, conversationId, conversationTokens, conversations, docked, editableIds, empty, emptyState, exportConversation, filling, hostName, input, isAdmin, items, now, send, t, width, libraryOpen, memoryDraft, memoryOpen, memoryRows, newConversation, onClose, onScroll, opsOpen, opsTab, overlay, placePrompt, providerOptions, removeMemory, rootRef, roster, scopeHost, scrollRef, scrollToBottom, sending, setCaseState, setConfigOpen, setFilling, setItems, setLibraryOpen, setMemoryDraft, setMemoryOpen, setOpsOpen, setSidebarOpen, sidebar, sidebarShown, toggleSidebar, traceQuery, transcript, tx } = fm;
   const side = useSidePanel({ conversationId, items, sending, width, docked });
   const permissionWorkspace = useWorkspaceChoice(conversationId);
+  // "@" reads from the conversation's workspaces, or the one picked for it (DA9).
+  const { setReferenceWorkspaces } = fm;
+  const referenceKey = side.panel.workspaces.map((ws) => ws.id).join(",") + "|" + (permissionWorkspace?.id || "");
+  useEffect(() => {
+    const list = side.panel.workspaces.length ? side.panel.workspaces : permissionWorkspace ? [{ id: permissionWorkspace.id, hostId: "", root: permissionWorkspace.root, git: false, writable: false }] : [];
+    setReferenceWorkspaces(list);
+    // Only when the workspaces change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [referenceKey]);
   // The client keeps a tab per conversation opened, so several can run and
   // be followed side by side (DA5).
   const { openConversation, sessionStates } = fm;
@@ -100,6 +110,7 @@ export function AIAssistantPage(props: AIAssistantPageProps) {
       {isAdmin && <AIOpsCenter open={opsOpen} onOpenChange={setOpsOpen} providers={providerOptions} initialTab={opsTab} traceQuery={traceQuery} />}
       {isAdmin && <AIModelConfigDialog open={configOpen} onOpenChange={setConfigOpen} providers={configProviders} editableIds={editableIds} activeProviderId={activeProviderId} onSaved={configSaved} onRosterChanged={() => roster.reload()} />}
       <PermissionsDialog open={fm.permissionsOpen} onOpenChange={fm.setPermissionsOpen} workspaceId={permissionWorkspace?.id} />
+      <ExtensionsDialog open={fm.extensionsTab !== null} onOpenChange={(open) => { if (!open) fm.setExtensionsTab(null); }} tab={fm.extensionsTab || "skills"} onTab={fm.setExtensionsTab} conversationId={conversationId} workspaceId={conversationId ? undefined : permissionWorkspace?.id} onUseCommand={(name) => { fm.setExtensionsTab(null); placePrompt(`/${name} `); }} />
       <Dialog open={memoryOpen} onOpenChange={setMemoryOpen}>
         <DialogContent className="max-w-lg">
           <DialogHeader>

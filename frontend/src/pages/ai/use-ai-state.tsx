@@ -15,7 +15,11 @@ import { hostIdFromPath, routeFromPath } from "@/app/routes";
 import { askTaker, onAskAI, takeAskAI, type AskAIRequest } from "@/lib/ask-ai";
 import { useWorkbenchVisible } from "@/layouts/workbench-context";
 import { filterPrompts, markUsed, slashQuery, usePrompts, type SavedPrompt } from "@/components/ai-prompts";
-import { INIT_PROMPT_ID, initMatches, initPromptEntry } from "@/lib/ai-composer-commands";
+import { BUILTIN_SLASH, BUILTIN_SLASH_PREFIX, COMMAND_SLASH_PREFIX, SLASH_WITH_ARGS, slashEntries, type BuiltinSlash } from "@/lib/ai-slash";
+import { useExtensions, type ExtensionsTab } from "@/pages/ai/extensions-dialog";
+import "@/i18n/pages/ai-extensions";
+import type { AtReference } from "@/lib/ai-at-references";
+import type { PanelWorkspace } from "@/lib/ai-side-panel";
 import "@/i18n/pages/ai-project-memory";
 import { configEvent, loadAllConversations, PREFS_KEY, readPrefs, useElementSize, useNow, writePrefs } from "@/pages/ai/shared";
 import { normalizeContextWindow } from "@/pages/ai/context-size-picker";
@@ -94,6 +98,13 @@ export function useAIState(props: AIAssistantPageProps) {
   }, []);
   const [items, setItems] = useState<ChatItem[]>([]);
   const [permissionsOpen, setPermissionsOpen] = useState(false);
+  // Skills, commands and MCP servers (DA9).
+  const [extensionsTab, setExtensionsTab] = useState<ExtensionsTab | null>(null);
+  // What the composer attaches with "@" (DA9), and the workspaces it reads from.
+  const [references, setReferences] = useState<AtReference[]>([]);
+  const [referenceWorkspaces, setReferenceWorkspaces] = useState<PanelWorkspace[]>([]);
+  // Runs a built-in "/" command; set by the actions, which own them.
+  const slashRef = useRef<(name: BuiltinSlash, args: string) => boolean>(() => false);
   const [conversationId, setConversationId] = useState("");
   const [conversationTokens, setConversationTokens] = useState(0);
   const [contextUsage, setContextUsage] = useState<ContextUsage | null>(null);
@@ -129,17 +140,34 @@ export function useAIState(props: AIAssistantPageProps) {
   const [promptMenuClosed, setPromptMenuClosed] = useState("");
   const promptQuery = slashQuery(input);
   const savedPrompts = usePrompts(promptQuery !== null || libraryOpen);
-  // /init (DA4) leads the "/" menu when it matches.
-  const promptMatches = promptQuery === null ? [] : [...(initMatches(promptQuery) ? [initPromptEntry(t("aiProjectMemory.initTitle"))] : []), ...filterPrompts(savedPrompts.data || [], promptQuery)];
+  // The built-in commands and the workspace's and person's own (DA9) lead
+  // the "/" menu, then the prompt library.
+  const extensions = useExtensions(input.startsWith("/") || extensionsTab !== null, conversationId);
+  const extensionCommands = useMemo(() => extensions.data?.commands || [], [extensions.data]);
+  const slashTitles = useMemo(() => Object.fromEntries(BUILTIN_SLASH.map((name) => [name, t(`aiExtensions.slash${name[0].toUpperCase()}${name.slice(1)}`)])) as Record<BuiltinSlash, string>, [t]);
+  const promptMatches = promptQuery === null ? [] : [...slashEntries(promptQuery, slashTitles, extensionCommands), ...filterPrompts(savedPrompts.data || [], promptQuery)];
   const promptMenuOpen = promptQuery !== null && input !== promptMenuClosed;
   const placePrompt = (text: string) => {
     setInput(text);
     window.setTimeout(() => { const element = inputRef.current; if (element) { element.focus(); element.setSelectionRange(text.length, text.length); } }, 0);
   };
   const applyPrompt = (prompt: SavedPrompt) => {
-    if (prompt.id !== INIT_PROMPT_ID) markUsed(prompt);
     setPromptIndex(0);
     setLibraryOpen(false);
+    if (prompt.id.startsWith(BUILTIN_SLASH_PREFIX)) {
+      const name = prompt.id.slice(BUILTIN_SLASH_PREFIX.length) as BuiltinSlash;
+      if (SLASH_WITH_ARGS.has(name)) placePrompt(`/${name} `);
+      else {
+        setInput("");
+        slashRef.current(name, "");
+      }
+      return;
+    }
+    if (prompt.id.startsWith(COMMAND_SLASH_PREFIX)) {
+      placePrompt(`/${prompt.id.slice(COMMAND_SLASH_PREFIX.length)} `);
+      return;
+    }
+    markUsed(prompt);
     if (prompt.variables.length) {
       setInput("");
       setFilling(prompt);
@@ -403,5 +431,5 @@ export function useAIState(props: AIAssistantPageProps) {
   }, []);
   const { onConversation } = props;
   useEffect(() => { onConversation?.(conversationId); }, [conversationId, onConversation]);
-  return { pageChipState, mode, initialContext, initialSource, onClose, t, tx, toast, confirm, confirmDialog, rootRef, width, height, overlay, docked, prefs, sourceHost, providers, hosts, conversations, scopeHost, setScopeHost, scopeChanging, setScopeChanging, scopeChangeRef, memories, providerOptions, providerId, setProviderId, provider, activeProviderId, models, roster, model, setModel, activeModel, activeModelRef, modelOptions, modelTraits, chatMode, setChatMode, activeMode, reasoningKey, reasoningEfforts, setReasoningEfforts, reasoningCapability, currentReasoningCapability, activeReasoningEffort, memoryOn, setMemoryOn, autonomy, setAutonomy, items, setItems, conversationId, setConversationId, conversationTokens, setConversationTokens, contextUsage, setContextUsage, compressionVersion, setCompressionVersion, caseState, setCaseState, input, setInput, editingQuestion, setEditingQuestion, ratings, setRatings, images, setImages, fileRef, linkedOps, opsOpen, setOpsOpen, opsTab, setOpsTab, traceQuery, setTraceQuery, sending, setSending, actionBusy, setActionBusy, sidebarOpen, setSidebarOpen, sidebarShown, search, setSearch, renaming, setRenaming, memoryOpen, setMemoryOpen, configOpen, setConfigOpen, session, isAdmin, libraryOpen, setLibraryOpen, filling, setFilling, promptIndex, setPromptIndex, promptMenuClosed, setPromptMenuClosed, promptQuery, savedPrompts, promptMatches, promptMenuOpen, placePrompt, applyPrompt, managedProviders, editableIds, configProviders, memoryDraft, setMemoryDraft, atBottom, setAtBottom, abortRef, openRef, runRef, queued, setQueued, queuedRef, turnStartedRef, scrollRef, inputRef, stickRef, itemsRef, now, hostList, hostName, defaults, awaitedProvider, onScroll, scrollToBottom, conversationGroups, bucketTitle, pickModel, reloadRef, configSaved, pickMode, toggleMemory, toggleAutonomy, permissionMode, pickPermissionMode, cyclePermissionMode, reviewEdits, toggleReviewEdits, autoModeOff, permissionsOpen, setPermissionsOpen, contextWindow, pickContextWindow, toggleSidebar, detachView, newConversation, changeScope, asked, setAsked };
+  return { pageChipState, mode, initialContext, initialSource, onClose, t, tx, toast, confirm, confirmDialog, rootRef, width, height, overlay, docked, prefs, sourceHost, providers, hosts, conversations, scopeHost, setScopeHost, scopeChanging, setScopeChanging, scopeChangeRef, memories, providerOptions, providerId, setProviderId, provider, activeProviderId, models, roster, model, setModel, activeModel, activeModelRef, modelOptions, modelTraits, chatMode, setChatMode, activeMode, reasoningKey, reasoningEfforts, setReasoningEfforts, reasoningCapability, currentReasoningCapability, activeReasoningEffort, memoryOn, setMemoryOn, autonomy, setAutonomy, items, setItems, conversationId, setConversationId, conversationTokens, setConversationTokens, contextUsage, setContextUsage, compressionVersion, setCompressionVersion, caseState, setCaseState, input, setInput, editingQuestion, setEditingQuestion, ratings, setRatings, images, setImages, fileRef, linkedOps, opsOpen, setOpsOpen, opsTab, setOpsTab, traceQuery, setTraceQuery, sending, setSending, actionBusy, setActionBusy, sidebarOpen, setSidebarOpen, sidebarShown, search, setSearch, renaming, setRenaming, memoryOpen, setMemoryOpen, configOpen, setConfigOpen, session, isAdmin, libraryOpen, setLibraryOpen, filling, setFilling, promptIndex, setPromptIndex, promptMenuClosed, setPromptMenuClosed, promptQuery, savedPrompts, promptMatches, promptMenuOpen, placePrompt, applyPrompt, managedProviders, editableIds, configProviders, memoryDraft, setMemoryDraft, atBottom, setAtBottom, abortRef, openRef, runRef, queued, setQueued, queuedRef, turnStartedRef, scrollRef, inputRef, stickRef, itemsRef, now, hostList, hostName, defaults, awaitedProvider, onScroll, scrollToBottom, conversationGroups, bucketTitle, pickModel, reloadRef, configSaved, pickMode, toggleMemory, toggleAutonomy, permissionMode, pickPermissionMode, cyclePermissionMode, reviewEdits, toggleReviewEdits, autoModeOff, permissionsOpen, setPermissionsOpen, extensionsTab, setExtensionsTab, extensions, extensionCommands, slashRef, references, setReferences, referenceWorkspaces, setReferenceWorkspaces, contextWindow, pickContextWindow, toggleSidebar, detachView, newConversation, changeScope, asked, setAsked };
 }

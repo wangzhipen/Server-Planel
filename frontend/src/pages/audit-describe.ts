@@ -116,6 +116,8 @@ const phrases: Record<string, Pair> = {
   "ai.action.reject": ["拒绝 AI 的操作计划", "Declined an AI action"],
   "ai.action.expired": ["AI 的操作计划超时未确认，已取消", "An AI action expired unconfirmed"],
   "ai.config_edit": ["AI 修改配置文件 {t}", "The AI edited {t}"],
+  "ai.mcp.approve": ["启用 MCP 服务器 {t}", "Enabled the MCP server {t}"],
+  "ai.mcp.revoke": ["停用 MCP 服务器 {t}", "Disabled the MCP server {t}"],
   "ai.config_restore": ["AI 恢复配置文件 {t}", "The AI restored {t}"],
   "ai.host_job_start": ["AI 启动后台任务", "The AI started a job"],
   "ai.models.update": ["修改 AI 模型列表", "Updated the model list"],

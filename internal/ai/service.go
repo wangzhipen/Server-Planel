@@ -107,6 +107,7 @@ type Service struct {
 	memory           *MemoryStore
 	projectFiles     ProjectFilesLoader
 	agentFiles       AgentFilesLoader
+	extensionFiles   ExtensionFilesLoader
 	workspaceConfigs WorkspaceConfigLoader
 	hookRunner       HookRunner
 	agents           subAgentRegistry
