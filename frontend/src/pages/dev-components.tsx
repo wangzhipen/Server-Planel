@@ -63,8 +63,15 @@ function SidePanelSample() {
     ],
     workspaces: [{ id: "ws1", hostId: "h1", root: "/srv/shop", git: true, writable: true }],
   } });
-  const state = { panel, checklist: panelChecklist([], panel.run), browser: { url: "http://localhost:5173/cart", title: "Shop · Cart", problems: 2 }, open: true, setOpen: () => undefined, inline: true, reload: () => undefined, available: true };
-  const empty = { ...state, panel: parsePanel({ panel: { runs: 1, run: { id: "run-2", title: "Question", status: "done", steps: 2, waiting: 0, tokens: 3_400, startedAt: started, updatedAt: started, finishedAt: new Date(now - 46 * 60_000).toISOString() } } }), checklist: undefined, browser: undefined };
+  const state = { panel, checklist: panelChecklist([], panel.run), browser: { url: "http://localhost:5173/cart", title: "Shop · Cart", problems: 2 },
+    terminals: [
+      { workspaceId: "ws1", id: "t0123456789", name: "dev server", shell: "bash", dir: "/srv/shop", alive: true, runId: "run-1" },
+      { workspaceId: "ws1", id: "t0123456788", name: "tests", shell: "bash", dir: "/srv/shop", alive: false, exit: 1, runId: "run-1" },
+    ],
+    reloadTerminals: () => undefined,
+    terminalSample: { t0123456789: "$ npm run dev\n\n> shop@1.0.0 dev\n> vite\n\n  VITE v5.4.2  ready in 412 ms\n\n  ➜  Local:   http://localhost:5173/\n" } as Record<string, string> | undefined,
+    open: true, setOpen: () => undefined, inline: true, reload: () => undefined, available: true };
+  const empty = { ...state, panel: parsePanel({ panel: { runs: 1, run: { id: "run-2", title: "Question", status: "done", steps: 2, waiting: 0, tokens: 3_400, startedAt: started, updatedAt: started, finishedAt: new Date(now - 46 * 60_000).toISOString() } } }), checklist: undefined, browser: undefined, terminals: [] };
   return (
     <div className="flex flex-wrap gap-4">
       <div className="flex h-[640px] overflow-hidden rounded-xl border"><SidePanel state={state} contextUsage={{ tokens: 96_000, window: 200_000, working: 133_616, compactions: 2, notes: 3 }} now={now} busy onAsk={() => undefined} /></div>

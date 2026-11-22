@@ -324,6 +324,27 @@ routes:
     request: V8AIWorkspaceRevertRequest
     response: V8AIWorkspaceRevert
     permission: authenticated
+  - name: ai.workspace.terminals
+    method: GET
+    path: /api/v8/ai/workspaces/{workspaceId}/terminals
+    response: V8AIWorkspaceTerminals
+    permission: authenticated
+  - name: ai.workspace.terminal.read
+    method: GET
+    path: /api/v8/ai/workspaces/{workspaceId}/terminals/{termId}
+    response: V8AIWorkspaceTerminalRead
+    permission: authenticated
+  - name: ai.workspace.terminal.input
+    method: POST
+    path: /api/v8/ai/workspaces/{workspaceId}/terminals/{termId}/input
+    request: V8AIWorkspaceTerminalInputRequest
+    response: V8AIResult
+    permission: authenticated
+  - name: ai.workspace.terminal.close
+    method: DELETE
+    path: /api/v8/ai/workspaces/{workspaceId}/terminals/{termId}
+    response: V8AIResult
+    permission: authenticated
   - name: ai.undo
     method: POST
     path: /api/v8/ai/undo
@@ -996,6 +1017,20 @@ schema:
     fields:
       success: boolean
       changes: object[]
+  V8AIWorkspaceTerminals:
+    fields:
+      success: boolean
+      terminals: object[]
+  V8AIWorkspaceTerminalRead:
+    fields:
+      success: boolean
+      terminal: object
+  V8AIWorkspaceTerminalInputRequest:
+    fields:
+      text: string?
+      key: string?
+      enter: boolean?
+      secret: boolean?
   V8AIWorkspaceRevertRequest:
     fields:
       changeIds: string[]?

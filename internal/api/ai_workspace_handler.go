@@ -24,6 +24,10 @@ type AIWorkspaceFiles interface {
 	WorkspaceBuild(ctx context.Context, userID, role, workspaceID string) (any, error)
 	StopPreview(ctx context.Context, userID, role, workspaceID, token string) error
 	WorkspaceOpenLocal(ctx context.Context, userID, role, deviceID, path string) (any, error)
+	WorkspaceTerminals(ctx context.Context, userID, role, workspaceID string) (any, error)
+	WorkspaceTerminalRead(ctx context.Context, userID, role, workspaceID, termID string, offset int64) (any, error)
+	WorkspaceTerminalInput(ctx context.Context, userID, role, workspaceID, termID, text, key string, enter, secret bool) error
+	WorkspaceTerminalClose(ctx context.Context, userID, role, workspaceID, termID string) error
 }
 
 // AIWorkspaceHandler serves the AI workspaces (AG3): the list, forgetting
@@ -47,6 +51,10 @@ func RegisterAIWorkspaceRoutes(group *gin.RouterGroup, h *AIWorkspaceHandler) {
 	group.GET(generated.GinPath("ai.workspace.previews"), h.Previews)
 	group.DELETE(generated.GinPath("ai.workspace.preview.stop"), h.StopPreview)
 	group.POST(generated.GinPath("ai.workspace.revert"), h.Revert)
+	group.GET(generated.GinPath("ai.workspace.terminals"), h.Terminals)
+	group.GET(generated.GinPath("ai.workspace.terminal.read"), h.TerminalRead)
+	group.POST(generated.GinPath("ai.workspace.terminal.input"), h.TerminalInput)
+	group.DELETE(generated.GinPath("ai.workspace.terminal.close"), h.TerminalClose)
 }
 
 func (h *AIWorkspaceHandler) List(c *gin.Context) {
@@ -314,4 +322,73 @@ func (h *AIWorkspaceHandler) OpenLocal(c *gin.Context) {
 		workspace = value["workspace"]
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "workspace": workspace})
+}
+
+// Terminals are the workspace's terminals (DA3), the assistant's and the person's.
+func (h *AIWorkspaceHandler) Terminals(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok || !h.files(c) {
+		return
+	}
+	result, err := h.Files.WorkspaceTerminals(c.Request.Context(), actor.ID, actor.Role, c.Param("workspaceId"))
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "terminals": result})
+}
+
+// TerminalRead is a terminal's output as text from offset (none: the last
+// part), with the offset to ask for next.
+func (h *AIWorkspaceHandler) TerminalRead(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok || !h.files(c) {
+		return
+	}
+	offset := int64(-1)
+	if value := c.Query("offset"); value != "" {
+		parsed, err := strconv.ParseInt(value, 10, 64)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid offset"})
+			return
+		}
+		offset = parsed
+	}
+	result, err := h.Files.WorkspaceTerminalRead(c.Request.Context(), actor.ID, actor.Role, c.Param("workspaceId"), c.Param("termId"), offset)
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "terminal": result})
+}
+
+// TerminalInput types into a terminal for the person.
+func (h *AIWorkspaceHandler) TerminalInput(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok || !h.files(c) {
+		return
+	}
+	var request generated.V8AIWorkspaceTerminalInputRequest
+	if err := c.ShouldBindJSON(&request); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request"})
+		return
+	}
+	if err := h.Files.WorkspaceTerminalInput(c.Request.Context(), actor.ID, actor.Role, c.Param("workspaceId"), c.Param("termId"), request.Text, request.Key, request.Enter, request.Secret); err != nil {
+		h.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+// TerminalClose ends a terminal.
+func (h *AIWorkspaceHandler) TerminalClose(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok || !h.files(c) {
+		return
+	}
+	if err := h.Files.WorkspaceTerminalClose(c.Request.Context(), actor.ID, actor.Role, c.Param("workspaceId"), c.Param("termId")); err != nil {
+		h.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true})
 }

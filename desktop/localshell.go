@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -63,6 +64,13 @@ type conPTY struct {
 }
 
 func startConPTY(commandLine string, cols, rows int) (*conPTY, error) {
+	home, _ := os.UserHomeDir()
+	return startConPTYIn(commandLine, home, nil, cols, rows)
+}
+
+// startConPTYIn starts the program in dir; env, when given, is added to
+// this process's environment (a name given again replaces it).
+func startConPTYIn(commandLine, dir string, env []string, cols, rows int) (*conPTY, error) {
 	var inRead, inWrite, outRead, outWrite windows.Handle
 	if err := windows.CreatePipe(&inRead, &inWrite, nil, 0); err != nil {
 		return nil, err
@@ -104,16 +112,49 @@ func startConPTY(commandLine string, cols, rows int) (*conPTY, error) {
 		return nil, err
 	}
 	var directory *uint16
-	if home, err := os.UserHomeDir(); err == nil {
-		directory, _ = windows.UTF16PtrFromString(home)
+	if dir != "" {
+		directory, _ = windows.UTF16PtrFromString(dir)
+	}
+	var block *uint16
+	if len(env) > 0 {
+		block = environmentBlock(env)
 	}
 	var info windows.ProcessInformation
-	if err := windows.CreateProcess(nil, command, nil, nil, false, windows.EXTENDED_STARTUPINFO_PRESENT|windows.CREATE_UNICODE_ENVIRONMENT, nil, directory, &startup.StartupInfo, &info); err != nil {
+	if err := windows.CreateProcess(nil, command, nil, nil, false, windows.EXTENDED_STARTUPINFO_PRESENT|windows.CREATE_UNICODE_ENVIRONMENT, block, directory, &startup.StartupInfo, &info); err != nil {
 		pty.Close()
 		return nil, err
 	}
 	pty.process, pty.thread = info.Process, info.Thread
 	return pty, nil
+}
+
+// environmentBlock is this process's environment with extra added, in the
+// form CreateProcess takes.
+func environmentBlock(extra []string) *uint16 {
+	values := map[string]string{}
+	order := []string{}
+	for _, entry := range append(os.Environ(), extra...) {
+		name, _, found := strings.Cut(entry, "=")
+		if !found || name == "" {
+			continue
+		}
+		key := strings.ToUpper(name)
+		if _, seen := values[key]; !seen {
+			order = append(order, key)
+		}
+		values[key] = entry
+	}
+	sort.Strings(order)
+	var block []uint16
+	for _, key := range order {
+		encoded, err := windows.UTF16FromString(values[key])
+		if err != nil {
+			continue
+		}
+		block = append(block, encoded...)
+	}
+	block = append(block, 0)
+	return &block[0]
 }
 
 func consoleSize(cols, rows int) windows.Coord {

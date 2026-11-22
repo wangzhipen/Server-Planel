@@ -56,7 +56,7 @@ export function parsePanel(raw: unknown): RunPanel {
 }
 
 /** Tools whose success changes what the panel lists. */
-export const PANEL_TOOLS = new Set(["code_edit", "code_multi_edit", "code_write", "code_move", "code_delete", "ws_revert", "ws_open", "project_to_workspace", "preview_start", "preview_stop", "git_commit", "git_pull", "git_branch", "todo_update"]);
+export const PANEL_TOOLS = new Set(["code_edit", "code_multi_edit", "code_write", "code_move", "code_delete", "ws_revert", "ws_open", "project_to_workspace", "preview_start", "preview_stop", "git_commit", "git_pull", "git_branch", "todo_update", "term_open", "term_close"]);
 
 type ToolLike = { tool?: { toolName: string; status: string; result?: unknown } };
 
@@ -129,4 +129,61 @@ export function runElapsedMs(run: Pick<AIRun, "startedAt" | "finishedAt" | "upda
   if (!start) return 0;
   const end = run.live ? now : Date.parse(run.finishedAt || "") || Date.parse(run.updatedAt || "") || now;
   return Math.max(0, end - start);
+}
+
+/** A terminal of one of the conversation's workspaces (DA3). */
+export type PanelTerminal = { workspaceId: string; id: string; name: string; shell: string; dir: string; alive: boolean; exit?: number; closed?: string; runId: string };
+
+/** GET /api/v8/ai/workspaces/{id}/terminals, newest first. */
+export function parseTerminals(workspaceId: string, data: unknown): PanelTerminal[] {
+  const terminals = data && typeof data === "object" ? (data as { terminals?: unknown }).terminals : undefined;
+  return list(terminals)
+    .filter((item) => typeof item.id === "string" && item.id)
+    .map((item) => ({
+      terminal: {
+        workspaceId,
+        id: String(item.id),
+        name: String(item.name || ""),
+        shell: String(item.shell || ""),
+        dir: String(item.dir || ""),
+        alive: Boolean(item.alive),
+        exit: typeof item.exit === "number" ? item.exit : undefined,
+        closed: typeof item.closed === "string" && item.closed ? item.closed : undefined,
+        runId: String(item.runId || ""),
+      },
+      created: Number(item.created) || 0,
+    }))
+    .sort((a, b) => b.created - a.created)
+    .map((item) => item.terminal);
+}
+
+export type TerminalRead = { text: string; next: number; fresh: boolean; alive: boolean; exit?: number; closed?: string; waiting?: "password" | "shell" | "input" };
+
+/** GET …/terminals/{termId}: the output since the asked offset. */
+export function parseTerminalRead(data: unknown): TerminalRead {
+  const raw = data && typeof data === "object" ? (data as { terminal?: unknown }).terminal : undefined;
+  const item = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const waiting = item.waiting === "password" || item.waiting === "shell" || item.waiting === "input" ? item.waiting : undefined;
+  return {
+    text: typeof item.text === "string" ? item.text : "",
+    next: Number(item.next) || 0,
+    fresh: Boolean(item.fresh),
+    alive: Boolean(item.alive),
+    exit: typeof item.exit === "number" ? item.exit : undefined,
+    closed: typeof item.closed === "string" && item.closed ? item.closed : undefined,
+    waiting,
+  };
+}
+
+/** How much terminal text the panel keeps. */
+export const TERMINAL_KEEP = 60_000;
+
+/** The shown text after a read: a fresh read replaces it, others add to it;
+ * only the last TERMINAL_KEEP characters stay, from a line start. */
+export function appendTerminal(shown: string, read: Pick<TerminalRead, "text" | "fresh">): string {
+  const text = read.fresh ? read.text : shown + read.text;
+  if (text.length <= TERMINAL_KEEP) return text;
+  const cut = text.slice(text.length - TERMINAL_KEEP);
+  const line = cut.indexOf("\n");
+  return line >= 0 && line < 2000 ? cut.slice(line + 1) : cut;
 }

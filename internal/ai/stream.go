@@ -2246,7 +2246,7 @@ func toolEvidenceLimit(name string) int {
 	switch name {
 	case "project_read", "config_read", "web_fetch", "browser_snapshot", "browser_console":
 		return 48000
-	case "host_exec", "host_query", "host_service_logs", "host_job_status", "file_browse":
+	case "host_exec", "host_query", "host_service_logs", "host_job_status", "file_browse", "term_open", "term_send", "term_read":
 		return 16000
 	}
 	return maxToolEvidence

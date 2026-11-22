@@ -33,7 +33,8 @@ func (d *Deps) personWorkspace(ctx context.Context, userID, role, workspaceID st
 	if err != nil {
 		return w, err
 	}
-	if write && d.workspaceHost == nil {
+	// A folder on the person's computer has no host level to check (DA1).
+	if write && d.workspaceHost == nil && !w.onClient() {
 		if err := d.requireLevel(call, w.ws.HostID, hosts.LevelManage); err != nil {
 			return w, err
 		}

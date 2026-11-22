@@ -37,6 +37,7 @@ func workspaceChangeContracts() map[string]changeContract {
 		"ws_revert": {verify: resultVerified,
 			noUndo: "恢复前的内容已移到工作区的 .server-panel/trash/ 里，需要时可手动取回"},
 		"run_command":  command,
+		"term_send":    {noVerify: "终端输入的效果看返回的新输出判断", noUndo: "在终端里输入的命令无法自动撤销；文件改动可用 ws_revert 恢复"},
 		"run_build":    {verify: exitCodeVerified, noUndo: "构建只产生构建产物，不需要撤销"},
 		"run_test":     {verify: exitCodeVerified, noUndo: "运行测试不需要撤销"},
 		"run_lint":     {verify: exitCodeVerified, noUndo: "代码检查不需要撤销"},

@@ -23,6 +23,7 @@ import { desktopPost, isDesktop } from "@/lib/desktop";
 import { changeIdsByWorkspace, EMPTY_PANEL, panelBrowser, panelChecklist, panelOpenByDefault, panelTick, parsePanel, runElapsedMs, type PanelFile, type RunPanel } from "@/lib/ai-side-panel";
 import type { WorkspaceView } from "@/components/ai-workspace/workspace-window";
 import { cn } from "@/lib/utils";
+import { PanelTerminals, usePanelTerminals } from "@/pages/ai/side-panel-terminals";
 import { tokenLabel, type ChatItem } from "@/pages/ai/transcript";
 
 // CodeMirror and the window load only when a file is opened.
@@ -64,6 +65,7 @@ export function useSidePanel({ conversationId, items, sending, width, docked }: 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const inline = !docked && width >= INLINE_WIDTH;
   const open = inline ? Boolean(conversationId) && panelOpenByDefault(choice, panel, Boolean(checklist)) : drawerOpen;
+  const { terminals, reloadTerminals } = usePanelTerminals(panel.workspaces, open, tick);
   function setOpen(next: boolean) {
     if (inline) {
       const value = next ? "open" : "closed";
@@ -77,7 +79,7 @@ export function useSidePanel({ conversationId, items, sending, width, docked }: 
     if (last.current !== conversationId) setDrawerOpen(false);
     last.current = conversationId;
   }, [conversationId]);
-  return { panel, checklist, browser, open, setOpen, inline, reload: query.reload, available: Boolean(conversationId) };
+  return { panel, checklist, browser, terminals, reloadTerminals, terminalSample: undefined as Record<string, string> | undefined, open, setOpen, inline, reload: query.reload, available: Boolean(conversationId) };
 }
 
 export type SidePanelState = ReturnType<typeof useSidePanel>;
@@ -170,6 +172,12 @@ function SidePanelBody({ state, contextUsage, now, onAsk, busy }: { state: SideP
             <p className="truncate text-micro text-muted-foreground" title={browser.url}>{browser.url}</p>
             {browser.problems > 0 && <p className="text-micro text-destructive">{t("aiSidePanel.browserProblems", { n: browser.problems })}</p>}
           </div>
+        </Section>
+      )}
+
+      {state.terminals.length > 0 && (
+        <Section title={t("aiSidePanel.terminals")}>
+          <PanelTerminals terminals={state.terminals} onChanged={state.reloadTerminals} sample={state.terminalSample} />
         </Section>
       )}
 

@@ -51,6 +51,22 @@ func (s workspaceFilesStub) StopPreview(_ context.Context, userID, role, id, tok
 	return s.err
 }
 
+func (s workspaceFilesStub) WorkspaceTerminals(context.Context, string, string, string) (any, error) {
+	return []any{}, s.err
+}
+
+func (s workspaceFilesStub) WorkspaceTerminalRead(_ context.Context, userID, role, id, termID string, offset int64) (any, error) {
+	return map[string]any{"termId": termID, "offset": offset}, s.err
+}
+
+func (s workspaceFilesStub) WorkspaceTerminalInput(context.Context, string, string, string, string, string, string, bool, bool) error {
+	return s.err
+}
+
+func (s workspaceFilesStub) WorkspaceTerminalClose(context.Context, string, string, string, string) error {
+	return s.err
+}
+
 // The revert request reaches the workspace tools as sent.
 func TestAIWorkspaceRevertPassesTheRequest(t *testing.T) {
 	gin.SetMode(gin.TestMode)

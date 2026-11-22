@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changeIdsByWorkspace, EMPTY_PANEL, panelChecklist, panelOpenByDefault, panelTick, parsePanel, runElapsedMs, panelBrowser } from "@/lib/ai-side-panel";
+import { changeIdsByWorkspace, EMPTY_PANEL, panelChecklist, panelOpenByDefault, panelTick, parsePanel, runElapsedMs, panelBrowser, parseTerminals, parseTerminalRead, appendTerminal, TERMINAL_KEEP } from "@/lib/ai-side-panel";
 
 const raw = {
   success: true,
@@ -83,5 +83,24 @@ describe("panelBrowser", () => {
     ];
     expect(panelBrowser(items)).toEqual({ url: "http://localhost:5173/cart", title: "Cart", problems: 2 });
     expect(panelBrowser([...items, tool("browser_close", { closed: true })])).toBeUndefined();
+  });
+});
+
+describe("terminals", () => {
+  it("lists the terminals, newest first", () => {
+    const terminals = parseTerminals("ws1", { terminals: [{ id: "t1", name: "dev", shell: "bash", alive: true, created: 1 }, { id: "t2", alive: false, exit: 0, closed: "idle", created: 5 }, { name: "no id" }] });
+    expect(terminals.map((item) => item.id)).toEqual(["t2", "t1"]);
+    expect(terminals[0]).toMatchObject({ workspaceId: "ws1", alive: false, exit: 0, closed: "idle" });
+    expect(parseTerminals("ws1", undefined)).toEqual([]);
+  });
+  it("reads output and keeps the end of it", () => {
+    const read = parseTerminalRead({ terminal: { text: "$ ", next: 40, fresh: true, alive: true, waiting: "shell" } });
+    expect(read).toMatchObject({ text: "$ ", next: 40, fresh: true, waiting: "shell" });
+    expect(parseTerminalRead({ terminal: { waiting: "other" } }).waiting).toBeUndefined();
+    expect(appendTerminal("old", { text: "new", fresh: true })).toBe("new");
+    expect(appendTerminal("a\n", { text: "b", fresh: false })).toBe("a\nb");
+    // The cut starts at the next line.
+    const long = appendTerminal("p".repeat(50) + "\n" + "q".repeat(TERMINAL_KEEP - 10) + "\nend", { text: "!", fresh: false });
+    expect(long.startsWith("q") && long.endsWith("\nend!") && long.length === TERMINAL_KEEP - 5).toBe(true);
   });
 });
