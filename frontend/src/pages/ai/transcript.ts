@@ -1,5 +1,6 @@
 // The assistant's conversation as data: messages and tool calls, what the
 // model is sent, labels, and the transcript as Markdown.
+import { INTERJECTION_TOOL, interjectionText } from "@/lib/ai-interject";
 import { uiLocale } from "@/lib/formatters";
 import { paperColors } from "@/lib/color-values";
 
@@ -478,9 +479,15 @@ export function historyForModel(items: ChatItem[], limit = 30) {
   const turns: Array<{ role: string; content: string }> = [];
   // What the tools found in earlier turns travels with the answer, so a
   // follow-up ("继续") builds on that evidence instead of collecting it again.
-  const evidence = items.filter((item) => item.role === "tool" && item.tool && item.tool.status === "success" && item.tool.result !== undefined);
+  const evidence = items.filter((item) => item.role === "tool" && item.tool && item.tool.toolName !== INTERJECTION_TOOL && item.tool.status === "success" && item.tool.result !== undefined);
   const recent = new Set(evidence.slice(-10));
   for (const item of items) {
+    // What the person said while a turn worked is their message (DA7.5).
+    if (item.tool?.toolName === INTERJECTION_TOOL) {
+      const said = interjectionText(item.tool.result);
+      if (said) turns.push({ role: "user", content: said });
+      continue;
+    }
     if (item.role === "tool" && recent.has(item) && item.tool) {
       const host = item.tool.host ? `@${item.tool.host}` : "";
       const note = `[已获取 ${item.tool.toolName}${host}] ${resultText(item.tool.result).replace(/\s+/g, " ").slice(0, 500)}`;

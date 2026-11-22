@@ -10,6 +10,7 @@
 # AI workspaces: owner-scoped in internal/ai (Workspace, ForgetWorkspace); reading re-checks host access, AI access and operate level in aitools
 # AI permission rules and hooks: owner-scoped by user id in internal/ai (AddPermissionRule, AddUserHook, ApproveWorkspaceConfig); a hook runs only where the owner has manage level (aitools.RunHook); read-only accounts cannot add hooks
 # AI review and rewind: staged edits owner-scoped in internal/ai (StagedChangeByID by user and workspace); accepting re-checks manage level via aitools.personWorkspace; rewind finds the message through the caller's conversation and undoes only that conversation's changes (ChangesSince joins its runs)
+# AI interjections: the run is looked up in the caller's own live runs (liveRunFor checks run.userID); a finished or another person's run is refused
 # AI waiting changes: owner-scoped by user id in internal/ai (Waiting, ConfirmWaiting, RejectWaiting); confirming re-checks host AI access and L3 needs highRisk
 # alert center: events and rules filtered to hosts the caller can see (AlertCenterHandler.visible)
 # backups: policies and artifacts owner- and host-checked in internal/backupcenter
@@ -87,6 +88,8 @@ POST /api/v8/ai/permissions/hooks
 DELETE /api/v8/ai/permissions/hooks/{hookId}
 POST /api/v8/ai/conversations/{conversationId}/agents/{agentId}/stop
 POST /api/v8/ai/conversations/{conversationId}/rewind
+POST /api/v8/ai/runs/{runId}/messages
+DELETE /api/v8/ai/runs/{runId}/messages/{interjectionId}
 POST /api/v8/ai/workspaces/{workspaceId}/staged/{stagedId}
 POST /api/v8/ai/memory
 POST /api/v8/ai/ops/plans

@@ -30,16 +30,23 @@ func (e *stubRunEngine) StartRun(context.Context, string, string, string, func(e
 }
 func (e *stubRunEngine) FindRun(string, string) (*core.Run, error) { return nil, nil }
 func (e *stubRunEngine) CancelRun(string, string) error            { return nil }
-func (e *stubRunEngine) ActiveRuns(string, string) []core.RunView  { return nil }
+func (e *stubRunEngine) Interject(string, string, string, bool, string) (core.Interjection, error) {
+	return core.Interjection{}, nil
+}
+func (e *stubRunEngine) Interjections(string, string) ([]core.Interjection, error) { return nil, nil }
+func (e *stubRunEngine) WithdrawInterjection(string, string, string) error         { return nil }
+func (e *stubRunEngine) ActiveRuns(string, string) []core.RunView                  { return nil }
 func (e *stubRunEngine) StartRecordedRun(context.Context, core.RunMeta, bool, func(error) []byte, func(context.Context, io.Writer) error) (*core.Run, error) {
 	return nil, nil
 }
-func (e *stubRunEngine) PauseRun(string, string) error { return nil }
+func (e *stubRunEngine) PauseRun(string, string) error                  { return nil }
 func (e *stubRunEngine) WakeProviderPause(string, string) (bool, error) { return false, nil }
 func (e *stubRunEngine) StoredRun(context.Context, string, string) (core.RunRecord, []core.RunStep, error) {
 	return core.RunRecord{}, nil, nil
 }
-func (e *stubRunEngine) RunHistory(context.Context, string, int) ([]core.RunRecord, error) { return nil, nil }
+func (e *stubRunEngine) RunHistory(context.Context, string, int) ([]core.RunRecord, error) {
+	return nil, nil
+}
 func (e *stubRunEngine) ResumeRequest(context.Context, string, string) (core.RunRecord, core.ChatRequest, error) {
 	return core.RunRecord{}, core.ChatRequest{}, nil
 }

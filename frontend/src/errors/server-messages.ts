@@ -1050,6 +1050,10 @@ export const SERVER_MESSAGES: Array<[string, string]> = [
   ["找不到这条消息，可能已经被回退掉了", "The message was not found; it may have been rewound already"],
   ["只能回到用户发的消息", "You can only go back to a message you sent"],
   ["回退到之前的消息", "Went back to an earlier message"],
+  ["这次处理已经结束", "This run has already finished"],
+  ["插话太多了，等助手读完这些再发", "Too many messages waiting; send more once the assistant has read these"],
+  ["助手已经读到这条插话，不能撤回了", "The assistant has already read this message; it can no longer be withdrawn"],
+  ["插话内容不能为空", "The message is empty"],
   ["现在是计划模式：只能调查，不能修改。调查完用 plan_present 提交方案，等用户批准后再动手","Plan mode is on: investigate only, change nothing. Present the plan with plan_present and wait for approval"],
 ];
 

@@ -221,6 +221,22 @@ routes:
     path: /api/v8/ai/runs/{runId}/cancel
     response: V8AIResult
     permission: authenticated
+  - name: ai.run.interjections
+    method: GET
+    path: /api/v8/ai/runs/{runId}/messages
+    response: V8AIInterjections
+    permission: authenticated
+  - name: ai.run.interject
+    method: POST
+    path: /api/v8/ai/runs/{runId}/messages
+    request: V8AIInterjectRequest
+    response: V8AIInterjected
+    permission: authenticated
+  - name: ai.run.interject.withdraw
+    method: DELETE
+    path: /api/v8/ai/runs/{runId}/messages/{interjectionId}
+    response: V8AIResult
+    permission: authenticated
   - name: ai.run.history
     method: GET
     path: /api/v8/ai/run-history
@@ -1139,6 +1155,19 @@ schema:
     fields:
       success: boolean
       result: object
+  V8AIInterjectRequest:
+    fields:
+      content: string?
+      urgent: boolean?
+      permissionMode: string?
+  V8AIInterjected:
+    fields:
+      success: boolean
+      interjection: object
+  V8AIInterjections:
+    fields:
+      success: boolean
+      interjections: object[]
   V8AIStagedDecision:
     fields:
       accept: boolean

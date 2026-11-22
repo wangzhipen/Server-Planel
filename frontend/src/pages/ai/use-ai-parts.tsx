@@ -12,6 +12,9 @@ import { PlainButton } from "@/components/ui/plain-button";
 import { Textarea } from "@/components/ui/textarea";
 import "@/i18n/pages/ai-review";
 import { RewindMenu } from "@/pages/ai/rewind-menu";
+import { INTERJECTION_TOOL, interjectionText } from "@/lib/ai-interject";
+import "@/i18n/pages/ai-interject";
+import { InterjectionBubble, InterjectionQueue } from "@/pages/ai/interjections";
 import { writePrefs } from "@/pages/ai/shared";
 import { type ChatItem, ratingKey } from "@/pages/ai/transcript";
 import { AssistantMessage, CaseCard } from "@/pages/ai/messages";
@@ -33,12 +36,13 @@ function ToolbarDivider() {
 
 export function useAIParts(ctx: ReturnType<typeof useAIState> & ReturnType<typeof useAIConversation> & ReturnType<typeof useAIActions>) {
   const { t } = useI18n();
-  const { pageChipState, activeMode, activeModel, activeProviderId, activeReasoningEffort, addImages, analyseClipboard, applyPrompt, autoModeOff, caseState, changeScope, closeCase, confirmTools, contextWindow, pickContextWindow, conversationId, copyText, currentReasoningCapability, docked, editingQuestion, empty, fileRef, greeting, hostList, hostName, images, input, inputRef, isAdmin, items, lastAssistantKey, lastUserKey, memoryOn, modelOptions, modelTraits, models, noProvider, now, onKeyDown, overlay, pickMode, pickModel, promptIndex, promptMatches, promptMenuOpen, provider, providerOptions, rateAnswer, ratings, reasoningCapability, reasoningEfforts, reasoningKey, regenerate, renderCard, resendEdited, roster, runCase, scopeChanging, scopeHost, send, sending, setConfigOpen, setEditingQuestion, setImages, setInput, setLibraryOpen, setOpsOpen, setOpsTab, setPromptIndex, setReasoningEfforts, setTraceQuery, stopTurn, suggestions, supersededChecklists, toggleMemory, tx, waitingCards, rewindTo, actionBusy, permissionMode, pickPermissionMode, reviewEdits, toggleReviewEdits, setPermissionsOpen } = ctx;
+  const { pageChipState, activeMode, activeModel, activeProviderId, activeReasoningEffort, addImages, analyseClipboard, applyPrompt, autoModeOff, caseState, changeScope, closeCase, confirmTools, contextWindow, pickContextWindow, conversationId, copyText, currentReasoningCapability, docked, editingQuestion, empty, fileRef, greeting, hostList, hostName, images, input, inputRef, isAdmin, items, lastAssistantKey, lastUserKey, memoryOn, modelOptions, modelTraits, models, noProvider, now, onKeyDown, overlay, pickMode, pickModel, promptIndex, promptMatches, promptMenuOpen, provider, providerOptions, rateAnswer, ratings, reasoningCapability, reasoningEfforts, reasoningKey, regenerate, renderCard, resendEdited, roster, runCase, scopeChanging, scopeHost, send, sending, setConfigOpen, setEditingQuestion, setImages, setInput, setLibraryOpen, setOpsOpen, setOpsTab, setPromptIndex, setReasoningEfforts, setTraceQuery, stopTurn, suggestions, supersededChecklists, toggleMemory, tx, waitingCards, rewindTo, actionBusy, interject, withdrawInterjection, queued, permissionMode, pickPermissionMode, reviewEdits, toggleReviewEdits, setPermissionsOpen } = ctx;
   const composer = (
     <form className={cn("mx-auto w-full max-w-3xl", docked ? "px-2 pb-2" : "px-4 pb-4")} onSubmit={(event: FormEvent) => { event.preventDefault(); void send(input); }}>
       <div className="relative rounded-2xl border border-border/80 bg-card shadow-elev2 transition-[border-color,box-shadow] focus-within:border-primary/50 focus-within:shadow-[0_0_0_3px_hsl(var(--primary)/0.12)]">
         {promptMenuOpen && <PromptMenu below={empty} prompts={promptMatches} active={Math.min(promptIndex, Math.max(0, promptMatches.length - 1))} onPick={applyPrompt} onManage={() => { setInput(""); setLibraryOpen(true); }} />}
         <PageContextChips chips={pageChipState.chips} onRemove={pageChipState.remove} />
+        <InterjectionQueue queued={queued} onWithdraw={(key) => void withdrawInterjection(key)} />
         {images.length > 0 && (
           <div className="flex flex-wrap gap-2 px-3 pt-3">
             {images.map((src, index) => (
@@ -64,7 +68,7 @@ export function useAIParts(ctx: ReturnType<typeof useAIState> & ReturnType<typeo
           onKeyDown={onKeyDown}
           rows={1}
           disabled={noProvider}
-          placeholder={scopeHost ? tx("描述问题，例如：nginx 访问很慢，帮我查一下", "Describe the problem, e.g. nginx is slow, please check") : tx("问我任何问题，或者让我做点什么…", "Ask me anything, or ask me to make something…")}
+          placeholder={sending ? t("aiInterject.placeholder") : scopeHost ? tx("描述问题，例如：nginx 访问很慢，帮我查一下", "Describe the problem, e.g. nginx is slow, please check") : tx("问我任何问题，或者让我做点什么…", "Ask me anything, or ask me to make something…")}
           className={cn("field-bare block max-h-[220px] w-full resize-none rounded-none bg-transparent px-4 pb-1 pt-3.5 text-title leading-6 placeholder:text-muted-foreground/70 focus-visible:ring-0 max-md:max-h-[140px] max-md:min-h-[44px] max-md:pt-2.5", empty && !docked ? "min-h-[88px]" : "min-h-[52px]")}
         />
         {/* One row: the tools used now and then sit behind 「+」, each with a
@@ -89,7 +93,7 @@ export function useAIParts(ctx: ReturnType<typeof useAIState> & ReturnType<typeo
               { label: t("aiPermissions.open"), icon: <ShieldCheck />, onSelect: () => setPermissionsOpen(true) },
             ]}
           />
-          <PermissionModePicker value={permissionMode} onChange={pickPermissionMode} autoOff={autoModeOff} disabled={sending} compact={overlay} review={reviewEdits} onReview={toggleReviewEdits} />
+          <PermissionModePicker value={permissionMode} onChange={pickPermissionMode} autoOff={autoModeOff} compact={overlay} review={reviewEdits} onReview={toggleReviewEdits} />
           <ToolbarDivider />
           <ModelPicker providers={providerOptions} providerId={activeProviderId} model={activeModel} models={modelOptions} roster={roster.data?.models || []} traits={models.data?.traits as Record<string, unknown> | undefined} loading={models.loading} onPick={pickModel} onRefresh={() => models.reload()} onConfigure={isAdmin ? () => setConfigOpen(true) : undefined} tx={tx} disabled={!provider} />
           <ModeSwitch mode={activeMode} traits={modelTraits} onChange={pickMode} tx={tx} compact={overlay} />
@@ -102,7 +106,10 @@ export function useAIParts(ctx: ReturnType<typeof useAIState> & ReturnType<typeo
           </div>
           <div className="shrink-0 self-end">
             {sending ? (
+              <span className="flex items-center gap-1">
+              {input.trim() && <Button type="button" size="icon" className="h-8 w-8 rounded-lg" data-testid="interject-send" onClick={() => void interject(input, false)} aria-label={t("aiInterject.send")} title={t("aiInterject.send")}><ArrowUp className="h-4 w-4" /></Button>}
               <Button type="button" size="icon" variant="outline" className="h-8 w-8 rounded-lg" onClick={stopTurn} aria-label={tx("停止", "Stop")} title={tx("停止，包括正在执行的命令", "Stop, including any running command")}><Square className="h-3.5 w-3.5 fill-current" /></Button>
+              </span>
             ) : (
               <Button type="submit" size="icon" className="h-8 w-8 rounded-lg" disabled={(!input.trim() && !images.length) || noProvider || scopeChanging} aria-label={tx("发送", "Send")} title={tx("发送（Enter），换行（Shift+Enter）", "Send (Enter); new line (Shift+Enter)")}><ArrowUp className="h-4 w-4" /></Button>
             )}
@@ -126,6 +133,7 @@ export function useAIParts(ctx: ReturnType<typeof useAIState> & ReturnType<typeo
           while (isQuietRead(items[stop])) stop += 1;
           return <div key={item.key} className={cn("flex min-w-0 justify-start pl-10", tight)}><ToolGroup tools={items.slice(index, stop)} tx={tx} render={renderCard} /></div>;
         }
+        if (item.tool?.toolName === INTERJECTION_TOOL) return <InterjectionBubble key={item.key} text={interjectionText(item.tool.result)} />;
         if (item.role === "tool" && item.tool) return <div key={item.key} className={cn("flex min-w-0 justify-start pl-10", tight)}>{renderCard(item)}</div>;
         if (item.silent) return null;
         if (item.role === "note") return <div key={item.key} className="flex min-w-0 justify-center"><span title={item.content} className="min-w-0 max-w-[90%] truncate rounded-full border border-border/70 bg-muted/50 px-3 py-1 text-micro text-muted-foreground">{item.content}</span></div>;

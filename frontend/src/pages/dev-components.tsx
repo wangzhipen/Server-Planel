@@ -38,6 +38,7 @@ import { AgentTable } from "@/pages/ai/agent-table";
 import { PermissionModePicker, type PermissionMode } from "@/pages/ai/permission-mode";
 import { PlanCard } from "@/pages/ai/plan-card";
 import { RewindMenu } from "@/pages/ai/rewind-menu";
+import { InterjectionBubble, InterjectionQueue } from "@/pages/ai/interjections";
 import type { StagedFile } from "@/lib/ai-review";
 import { PermissionsDialog } from "@/pages/ai/permissions-dialog";
 import { ToolCard } from "@/pages/ai/tool-cards";
@@ -90,6 +91,10 @@ function PermissionsSample() {
         <Button size="sm" variant="outline" onClick={() => setDialog(true)} data-testid="open-permissions-sample">Permissions dialog</Button>
         <span className="text-micro text-muted-foreground"><RewindMenu onPick={() => undefined} /></span>
         <PermissionsDialog open={dialog} onOpenChange={setDialog} workspaceId="ws-gallery" />
+      </div>
+      <div className="max-w-2xl space-y-3 rounded-xl border bg-card pb-3" data-testid="interjection-sample">
+        <InterjectionQueue queued={[{ key: "q1", id: "ij_1", content: "Also check the disk usage on /var", urgent: false }, { key: "q2", id: "ij_2", content: "Stop reading the logs, the problem is the certificate", urgent: true }, { key: "q3", late: true, content: "Then write a short summary", urgent: false }]} onWithdraw={() => undefined} />
+        <div className="px-3"><InterjectionBubble text="Also check the disk usage on /var" /></div>
       </div>
       <PlanCard tool={plan} latest busy={false} onRun={() => undefined} onRefine={() => undefined} />
       <ToolCard tool={card} hostName={() => ""} tx={tx} now={Date.now()} onConfirm={() => undefined} onAllowAlways={() => undefined} onReject={() => undefined} busy={false} />

@@ -953,6 +953,28 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		if meterFrom(ctx).overCap() {
 			return ErrRunBudget
 		}
+		// What the person said while the run worked is read first (DA7.5).
+		if items, mode := s.takeInterjections(ctx, input); len(items) > 0 || mode != "" {
+			applyInterjectionMode(&input, mode)
+			if len(items) > 0 {
+				if streamed.Len() > 0 && !strings.HasSuffix(streamed.String(), "\n") {
+					emit("\n\n")
+				}
+				for _, item := range items {
+					content := map[string]any{"id": item.ID, "text": item.Content, "urgent": item.Urgent}
+					if err := writeToolResultEvent(output, s.cfg.Now(), input, InterjectionTool, "success", content); err != nil {
+						return err
+					}
+					s.persistTool(ctx, userID, input, item.ID, InterjectionTool, "success", content, utf16Len(streamed.String()))
+				}
+				providerMessages = append(providerMessages, map[string]any{"role": "user", "content": interjectionMessage(items)})
+				nudges = 0
+				// Answering the person is not taken out of the task's rounds.
+				if round >= limit-2 && limit < maxTaskRounds {
+					limit = min(limit+2, maxTaskRounds)
+				}
+			}
+		}
 		// A task with open steps gets more rounds instead of stopping half
 		// way. Without a checklist the model is asked once whether it needs
 		// one; a plain investigation still ends at the configured rounds.
@@ -1016,7 +1038,9 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		if marshalErr != nil {
 			return marshalErr
 		}
-		request, requestErr := http.NewRequestWithContext(s.providerTraceContext(ctx, started), http.MethodPost, endpoint, bytes.NewReader(body))
+		// An urgent interjection cuts off the answer in progress (DA7.5).
+		roundCtx, endRound := s.interruptScope(ctx, input)
+		request, requestErr := http.NewRequestWithContext(s.providerTraceContext(roundCtx, started), http.MethodPost, endpoint, bytes.NewReader(body))
 		if requestErr != nil {
 			return redact(requestErr)
 		}
@@ -1038,6 +1062,10 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			return err
 		}
 		response, requestErr := client.Do(request)
+		if requestErr != nil && endRound() {
+			round--
+			continue
+		}
 		if requestErr != nil {
 			requestErr = normalizeProviderRequestError(ctx, request, requestErr)
 		}
@@ -1141,6 +1169,15 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		response.Body.Close()
 		if streamErr != nil {
 			return streamErr
+		}
+		if endRound() {
+			// Cut off for the person: nothing from this answer runs; what was
+			// written stays, and the next round reads what they said.
+			if partial := streamed.String()[before:]; strings.TrimSpace(partial) != "" {
+				providerMessages = append(providerMessages, map[string]any{"role": "assistant", "content": partial})
+			}
+			round--
+			continue
 		}
 		s.observeThinking(providerID, model, thinkOffVariant, roundReasoned)
 		if errors.Is(decodeErr, ErrToolCallCutOff) {
@@ -1274,6 +1311,11 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 				round--
 				continue
 			}
+			// The person spoke while this answer was written: it is not the end.
+			if waiting, _ := s.interjectionWaiting(ctx, input); waiting && !lastRound {
+				providerMessages = append(providerMessages, map[string]any{"role": "assistant", "content": streamed.String()[before:]})
+				continue
+			}
 			// It says an action is waiting for approval but asked for none:
 			// the user would look for a card that does not exist.
 			if !lastRound && claimRetries > 0 && pendingClaim.MatchString(streamed.String()[before:]) {
@@ -1338,6 +1380,11 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		prefetched := s.prefetchReads(ctx, userID, input, calls, tools)
 		var shots [][2]string // screenshots this round, shown after its tool results
 		for callIndex, call := range calls {
+			// An urgent interjection: the rest of this round's calls wait.
+			if _, urgent := s.interjectionWaiting(ctx, input); urgent {
+				providerMessages = append(providerMessages, map[string]any{"role": "tool", "tool_call_id": call.ID, "content": interjectionSkipped})
+				continue
+			}
 			if call.Name == findToolsName {
 				query, _ := call.Arguments["query"].(string)
 				result, added := findToolsResult(deferred, loadedTools, query)
@@ -1408,6 +1455,12 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			var confirmation MCPConfirmation
 			if outcome, ok := prefetched[callIndex]; ok {
 				result, invokeErr, confirmation = outcome.value, outcome.err, outcome.confirmation
+			} else if interruptibleTool(tools, call.Name) {
+				toolCtx, endTool := s.interruptScope(ctx, input)
+				result, invokeErr, confirmation = s.invokeTool(toolCtx, userID, input, call.Name, call.Arguments, tools)
+				if endTool() {
+					result, invokeErr, confirmation = map[string]any{"status": "interrupted", "note": interjectionCutTool}, nil, MCPConfirmation{}
+				}
 			} else {
 				result, invokeErr, confirmation = s.invokeTool(ctx, userID, input, call.Name, call.Arguments, tools)
 			}

@@ -71,6 +71,8 @@ type Run struct {
 	viewers    int
 	retired    bool
 	afterView  func()
+	// inbox holds what the person said while the run works (DA7.5).
+	inbox runInbox
 }
 
 func (r *Run) ID() string { return r.id }

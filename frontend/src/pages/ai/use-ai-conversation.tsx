@@ -21,12 +21,14 @@ import "@/i18n/pages/ai-permissions";
 import type { CaseTarget } from "@/pages/ai/messages";
 import { permissionPayload, type PermissionMode } from "@/pages/ai/permission-mode";
 import type { useAIState } from "@/pages/ai/use-ai-state";
+import { INTERJECTION_TOOL, interjectionId, leftoverText } from "@/lib/ai-interject";
+import "@/i18n/pages/ai-interject";
 
 export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
   // Client tools a turn asked for, and the cards last answered (plan CA2).
   const liveClientCalls = useRef<PendingClientCall[]>([]);
   const answeredClient = useRef<string[]>([]);
-  const { pageChipState, abortRef, activeMode, activeModel, activeModelRef, activeProviderId, activeReasoningEffort, asked, permissionMode, reviewEdits, contextWindow, caseState, confirm, conversationId, conversations, detachView, docked, images, initialContext, itemsRef, memories, memoryDraft, memoryOn, newConversation, openRef, overlay, prefs, providers, reasoningCapability, reasoningEfforts, reasoningKey, renaming, runRef, scopeChangeRef, scopeHost, sending, setAsked, setAtBottom, setCaseState, setCompressionVersion, setConversationId, setContextUsage, setConversationTokens, setEditingQuestion, setImages, setInput, setItems, setMemoryDraft, setRatings, setRenaming, setScopeHost, setSending, setSidebarOpen, stickRef, t, toast, turnStartedRef, tx } = ctx;
+  const { pageChipState, abortRef, activeMode, activeModel, activeModelRef, activeProviderId, activeReasoningEffort, asked, permissionMode, reviewEdits, queued, setQueued, queuedRef, contextWindow, caseState, confirm, conversationId, conversations, detachView, docked, images, initialContext, itemsRef, memories, memoryDraft, memoryOn, newConversation, openRef, overlay, prefs, providers, reasoningCapability, reasoningEfforts, reasoningKey, renaming, runRef, scopeChangeRef, scopeHost, sending, setAsked, setAtBottom, setCaseState, setCompressionVersion, setConversationId, setContextUsage, setConversationTokens, setEditingQuestion, setImages, setInput, setItems, setMemoryDraft, setRatings, setRenaming, setScopeHost, setSending, setSidebarOpen, stickRef, t, toast, turnStartedRef, tx } = ctx;
   useEffect(() => {
     if (!asked?.conversationId) return;
     setAsked(null);
@@ -67,6 +69,7 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
       setEditingQuestion(null);
       void loadRatings(id);
       if (overlay) setSidebarOpen(false);
+      if (id !== conversationId) setQueued([]);
       // Still being worked on: pick the turn up where it is.
       const run = (await running).runs?.[0];
       if (run && !abortRef.current && opening === openRef.current) void attachRun(run.id, id, Date.parse(run.startedAt || "") || Date.now());
@@ -296,6 +299,12 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
       }
       if (type === "tool_result") {
         const tool: ToolCall = { toolName: String(event.toolName || "tool"), status: String(event.status || "success"), host: String(event.host || ""), result: event.result };
+        // A message the person sent mid-run was read: it leaves the queue
+        // and shows where the answer read it (DA7.5).
+        if (tool.toolName === INTERJECTION_TOOL) {
+          const read = interjectionId(tool.result);
+          setQueued((current) => current.filter((item) => item.id !== read));
+        }
         const clientCall = pendingClientCall(tool);
         if (clientCall) liveClientCalls.current.push(clientCall);
         // The answer reads top to bottom: text written before the tool stays
@@ -493,6 +502,15 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
       await send(t("aiProjectMemory.initPrompt") + (command.focus ? "\n" + t("aiProjectMemory.initFocus", { focus: command.focus }) : ""), options);
       return;
     }
+    // While a turn runs, a new message goes into it (DA7.5).
+    if (sending && abortRef.current && runRef.current && !quiet && !options.regenerate && !editing) {
+      if (images.length) {
+        toast(t("aiInterject.noImages"));
+        return;
+      }
+      void interject(text, false);
+      return;
+    }
     const content = text.trim() || (images.length && !quiet && !options.regenerate && !editing ? tx("请看这张截图", "Please look at this screenshot") : "");
     if ((!content && !quiet) || (sending && abortRef.current) || scopeChangeRef.current) return;
     if (reasoningEfforts[reasoningKey] && reasoningCapability.loading) { toast(tx("正在读取推理能力，请稍候", "Loading reasoning support; please wait")); return; }
@@ -570,11 +588,70 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
     const calls = liveClientCalls.current.splice(0);
     if (calls.length && clientToolHost() && !controller.signal.aborted && activeConversation) void answerClientCalls(calls, activeConversation);
   }
+  /** Sends a message into the running turn; urgent cuts off the current step. */
+  async function interject(text: string, urgent: boolean) {
+    const content = text.trim();
+    const runId = runRef.current;
+    if (!content || !runId) return;
+    const key = nextKey();
+    setQueued((current) => [...current, { key, content, urgent }]);
+    setInput("");
+    try {
+      const response = await v8Api.call<{ interjection?: { id?: string } }>("POST", `/api/v8/ai/runs/${encodeURIComponent(runId)}/messages`, { content, ...(urgent ? { urgent: true } : {}) });
+      const id = String(response?.interjection?.id || "");
+      setQueued((current) => current.map((item) => (item.key === key ? { ...item, id, late: !id } : item)));
+    } catch (error) {
+      const status = Number((error as { status?: unknown }).status);
+      if (status === 410 || status === 404) {
+        // The turn ended first: it goes out as the next one.
+        setQueued((current) => current.map((item) => (item.key === key ? { ...item, late: true } : item)));
+        return;
+      }
+      setQueued((current) => current.filter((item) => item.key !== key));
+      setInput(content);
+      toast(t("aiInterject.failed"), errorMessage(error, t));
+    }
+  }
+  /** Takes back a message the turn has not read. */
+  async function withdrawInterjection(key: string) {
+    const item = queuedRef.current.find((other) => other.key === key);
+    if (!item) return;
+    if (item.id && !item.late && runRef.current) {
+      try {
+        await v8Api.call("DELETE", `/api/v8/ai/runs/${encodeURIComponent(runRef.current)}/messages/${encodeURIComponent(item.id)}`);
+      } catch (error) {
+        const status = Number((error as { status?: unknown }).status);
+        // 409: the turn already read it; 410/404: the turn ended, so it is simply taken back.
+        if (status === 409) {
+          toast(t("aiInterject.alreadyRead"));
+          return;
+        }
+      }
+    }
+    setQueued((current) => current.filter((other) => other.key !== key));
+    setInput((current) => current || item.content);
+  }
+  // What the turn did not read goes out as the next turn once it ends.
+  useEffect(() => {
+    if (sending) return;
+    const text = leftoverText(queued);
+    if (text === null) return;
+    setQueued([]);
+    void send(text);
+    // send reads the current render's state, which is what this checks.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sending, queued]);
   /** Stops the turn on the panel, including the command it is waiting for. */
   async function stopTurn() {
     const runId = runRef.current;
     const controller = abortRef.current;
     if (!runId || !controller) return;
+    // Stopping keeps what was not read: it goes back in the message box.
+    const unread = queuedRef.current.map((item) => item.content);
+    if (unread.length) {
+      setQueued([]);
+      setInput((current) => [current, ...unread].filter(Boolean).join("\n\n"));
+    }
     try {
       updatePending((item) => ({ ...item, status: "stopping" }));
       await cancelRun(runId);
@@ -606,5 +683,5 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
   }
   const sendRef = useRef(send);
   sendRef.current = send;
-  return { answerClientCalls, openConversation, removeConversation, saveRename, addMemory, removeMemory, updatePending, runCase, closeCase, copyText, addImages, updateCard, followRun, settleTurn, failTurn, endTurn, attachRun, send, stopTurn, regenerate, resendEdited, loadRatings };
+  return { interject, withdrawInterjection, answerClientCalls, openConversation, removeConversation, saveRename, addMemory, removeMemory, updatePending, runCase, closeCase, copyText, addImages, updateCard, followRun, settleTurn, failTurn, endTurn, attachRun, send, stopTurn, regenerate, resendEdited, loadRatings };
 }

@@ -32,7 +32,7 @@ import type { useAIConversation } from "@/pages/ai/use-ai-conversation";
 import { SessionDot, useSessionStates } from "@/pages/ai/conversation-tabs";
 
 export function useAIActions(ctx: ReturnType<typeof useAIState> & ReturnType<typeof useAIConversation>) {
-  const { answerClientCalls, setPermissionsOpen, cyclePermissionMode, pickPermissionMode, setInput, inputRef, session, actionBusy, activeModel, applyPrompt, bucketTitle, compressionVersion, confirm, conversationGroups, conversationId, conversations, height, hostName, initialSource, input, isAdmin, items, itemsRef, memories, newConversation, now, openConversation, overlay, promptIndex, promptMatches, promptMenuOpen, providerOptions, providers, removeConversation, renaming, saveRename, scopeHost, search, send, sending, setActionBusy, setConfigOpen, setItems, setMemoryOpen, setOpsOpen, setOpsTab, setPromptIndex, setPromptMenuClosed, setRatings, setRenaming, setSearch, setTraceQuery, t, toast, toggleSidebar, tx } = ctx;
+  const { interject, answerClientCalls, setPermissionsOpen, cyclePermissionMode, pickPermissionMode, setInput, inputRef, session, actionBusy, activeModel, applyPrompt, bucketTitle, compressionVersion, confirm, conversationGroups, conversationId, conversations, height, hostName, initialSource, input, isAdmin, items, itemsRef, memories, newConversation, now, openConversation, overlay, promptIndex, promptMatches, promptMenuOpen, providerOptions, providers, removeConversation, renaming, saveRename, scopeHost, search, send, sending, setActionBusy, setConfigOpen, setItems, setMemoryOpen, setOpsOpen, setOpsTab, setPromptIndex, setPromptMenuClosed, setRatings, setRenaming, setSearch, setTraceQuery, t, toast, toggleSidebar, tx } = ctx;
   // What each conversation's run is doing, for the list and the tabs (DA5).
   const sessionStates = useSessionStates(conversationId, sending);
   async function rateAnswer(item: ChatItem, rating: string, note?: string): Promise<boolean> {
@@ -174,6 +174,12 @@ export function useAIActions(ctx: ReturnType<typeof useAIState> & ReturnType<typ
       if (event.key === "ArrowUp" && count) { event.preventDefault(); setPromptIndex((index) => (index - 1 + count) % count); return; }
       if ((event.key === "Enter" || event.key === "Tab") && count) { event.preventDefault(); applyPrompt(promptMatches[Math.min(promptIndex, count - 1)]); return; }
       if (event.key === "Escape") { event.preventDefault(); setPromptMenuClosed(input); return; }
+    }
+    // Ctrl+Enter while a turn runs: interrupt it and handle this now (DA7.5).
+    if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && sending && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      void interject(input, true);
+      return;
     }
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();

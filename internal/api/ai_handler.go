@@ -74,6 +74,7 @@ func RegisterAIRoutes(group *gin.RouterGroup, handler *AIHandler) {
 	group.GET(generated.GinPath("ai.client.exec"), handler.ClientExec)
 	group.GET(generated.GinPath("ai.client.devices"), handler.ClientDevices)
 	group.POST(generated.GinPath("ai.run.cancel"), handler.CancelRun)
+	registerAIInterjectRoutes(group, handler)
 	group.GET(generated.GinPath("ai.run.history"), handler.RunHistory)
 	group.GET(generated.GinPath("ai.run.detail"), handler.RunDetail)
 	group.POST(generated.GinPath("ai.run.pause"), handler.PauseRun)

@@ -30,6 +30,9 @@ type RunEngine interface {
 	CurrentRole(ctx context.Context, userID string) (string, error)
 	FindRun(userID, runID string) (*core.Run, error)
 	CancelRun(userID, runID string) error
+	Interject(userID, runID, content string, urgent bool, mode string) (core.Interjection, error)
+	Interjections(userID, runID string) ([]core.Interjection, error)
+	WithdrawInterjection(userID, runID, id string) error
 	ActiveRuns(userID, conversationID string) []core.RunView
 	ConfirmMCPAction(ctx context.Context, userID, role, hostID, tool, token string) (any, error)
 	RunLocalTool(ctx context.Context, userID, role, hostID, name string, arguments map[string]any) (any, error)
@@ -351,4 +354,31 @@ func (s *Service) UndoChange(ctx context.Context, actor hosts.User, hostID strin
 	path, _ := arguments["path"].(string)
 	audit.RecordBestEffort(ctx, s.audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: "ai.action.undo", HostID: hostID, Target: path, Outcome: outcome})
 	return value, runErr
+}
+
+// Interject puts a message into the actor's running turn (DA7.5).
+func (s *Service) Interject(actor hosts.User, runID, content string, urgent bool, mode string) (core.Interjection, error) {
+	engine, err := s.runEngine()
+	if err != nil {
+		return core.Interjection{}, err
+	}
+	return engine.Interject(actor.ID, runID, content, urgent, mode)
+}
+
+// Interjections lists what the actor's running turn has not read yet.
+func (s *Service) Interjections(actor hosts.User, runID string) ([]core.Interjection, error) {
+	engine, err := s.runEngine()
+	if err != nil {
+		return nil, err
+	}
+	return engine.Interjections(actor.ID, runID)
+}
+
+// WithdrawInterjection takes back an interjection not read yet.
+func (s *Service) WithdrawInterjection(actor hosts.User, runID, id string) error {
+	engine, err := s.runEngine()
+	if err != nil {
+		return err
+	}
+	return engine.WithdrawInterjection(actor.ID, runID, id)
 }
