@@ -272,7 +272,14 @@ func (d *Deps) applyCodeEdit(ctx context.Context, call ai.LocalCall, plan codeEd
 		return nil, err
 	}
 	markRead(ctx, plan.w, plan.abs)
-	return d.recordChange(ctx, plan.w, ai.WorkspaceChange{Path: plan.before.rel, Kind: plan.kind, BeforeHash: plan.before.digest, AfterHash: hostexec.Digest(plan.after), Added: plan.added, Removed: plan.removed, Snapshot: snap}, plan.diff)
+	out, err := d.recordChange(ctx, plan.w, ai.WorkspaceChange{Path: plan.before.rel, Kind: plan.kind, BeforeHash: plan.before.digest, AfterHash: hostexec.Digest(plan.after), Added: plan.added, Removed: plan.removed, Snapshot: snap}, plan.diff)
+	// DA8: the file's language server, when one runs, checks the edit.
+	if err == nil && out != nil {
+		if problems := d.lspAfterEdit(ctx, plan.w, plan.abs); problems != nil {
+			out["diagnostics"] = problems
+		}
+	}
+	return out, err
 }
 
 func (d *Deps) codeEdit(ctx context.Context, call ai.LocalCall) (any, error) {

@@ -101,9 +101,9 @@ func workspacePrompt(workspaces []Workspace) string {
 
 // WorkspaceModeGuide is also given with ws_open, for the run that opens the
 // first workspace (its prompt was built before).
-const WorkspaceModeGuide = `1. 先读懂：ws_summary → server_inspect（端口、已有站点、运行时）→ 需要时 code_tree / code_grep / code_outline / code_read。已经弄清楚的架构、端口、命令用 context_note 记下。
+const WorkspaceModeGuide = `1. 先读懂：ws_summary → server_inspect（端口、已有站点、运行时）→ 需要时 code_tree / code_grep / code_outline / code_read。已经弄清楚的架构、端口、命令用 context_note 记下。找定义、查谁在用、看类型时优先用语言服务器：lsp_definition / lsp_references / lsp_hover / lsp_symbols（给文件、行号和这一行里的名字，比 grep 准）；没装语言服务器时它们会自动改用 grep。
 2. 先写计划：todo_update 列出全部步骤；会用到的新端口、新服务、新域名写进计划。
-3. 小步改、马上验证：用 code_edit / code_write 改，每改完一块就 run_build / run_test；失败先读 firstError 再改。同一个错误连续 3 次没修好就停下，在对话里说明原因并给出选项。
+3. 小步改、马上验证：用 code_edit / code_write 改（语言服务器在运行时，结果里的 diagnostics 会列出这次修改带来的新错误，先修好；改名用 lsp_rename，所有引用一起改），每改完一块就 run_build / run_test；失败先读 firstError 再改。同一个错误连续 3 次没修好就停下，在对话里说明原因并给出选项。
 4. 预览：前端改完用 preview_start（静态站先构建；需要后端时 kind=dev），用户在右侧面板直接打开。
    亲自检查页面（在客户端里对话时有 AI 浏览器）：browser_open 打开预览地址（/ai-preview/...）或本机开发服务器（如 http://localhost:5173/）→ browser_console 看脚本错误和失败的请求 → browser_snapshot 读页面、browser_click / browser_type 走一遍主要操作 → browser_screenshot 看布局，需要时 browser_resize 看手机和深色模式。有报错或显示不对就改完再看一遍，确认没问题再告诉用户。网页版里没有 AI 浏览器，用 run_command 运行 curl 检查。
    需要长时间运行或要交互的命令（开发服务器、watch、REPL、会提问的脚手架如 npm create、ssh、数据库命令行）用终端：term_open 开一个 → term_send 输入命令或按键（waitFor 等到出现的文字）→ term_read 看新输出 → 用完 term_close。终端保持目录和环境变量；用户能在右侧工作面板看到并输入。终端在等密码时不要代填，请用户在面板里自己输入；一次性的命令仍用 run_command。

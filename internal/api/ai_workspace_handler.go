@@ -30,6 +30,7 @@ type AIWorkspaceFiles interface {
 	WorkspaceTerminalClose(ctx context.Context, userID, role, workspaceID, termID string) error
 	WorkspaceStaged(ctx context.Context, userID, role, workspaceID string) (any, error)
 	WorkspaceStagedDecide(ctx context.Context, userID, role, workspaceID, id string, accept bool, blocks []int, reason string) (any, error)
+	WorkspaceLSP(ctx context.Context, userID, role, workspaceID, op, file string, line, column int) (any, error)
 }
 
 // AIWorkspaceHandler serves the AI workspaces (AG3): the list, forgetting
@@ -63,6 +64,7 @@ func RegisterAIWorkspaceRoutes(group *gin.RouterGroup, h *AIWorkspaceHandler) {
 	group.POST(generated.GinPath("ai.conversation.agent.stop"), h.StopAgent)
 	registerAIPermissionRoutes(group, h)
 	registerAIReviewRoutes(group, h)
+	registerAIWorkspaceLSPRoutes(group, h)
 }
 
 func (h *AIWorkspaceHandler) List(c *gin.Context) {

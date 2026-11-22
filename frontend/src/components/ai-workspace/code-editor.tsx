@@ -11,6 +11,8 @@ import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { MergeView, unifiedMergeView } from "@codemirror/merge";
 import { tags } from "@lezer/highlight";
 import { languageOf, type LanguageKey } from "@/lib/ai-workspace";
+import { lspOffset } from "@/lib/ai-lsp";
+import { lspExtensions, relint, type EditorLSP } from "@/components/ai-workspace/editor-lsp";
 
 const color = (name: string, alpha?: number) => (alpha === undefined ? `hsl(var(--${name}))` : `hsl(var(--${name}) / ${alpha})`);
 
@@ -95,13 +97,20 @@ function baseExtensions(readOnly: boolean): Extension[] {
 }
 
 /** An editor for one file. Its document follows `value` when the file is
- * (re)loaded; typing reports through onChange; Ctrl/Cmd+S calls onSave. */
-export function CodeEditor({ path, value, onChange, onSave, readOnly = false }: { path: string; value: string; onChange: (text: string) => void; onSave: () => void; readOnly?: boolean }) {
+ * (re)loaded; typing reports through onChange; Ctrl/Cmd+S calls onSave.
+ * With lsp (DA8) it underlines problems, shows types on hover and jumps to
+ * definitions; revision changing (a save) asks for problems again, and
+ * reveal moves the cursor to a line and column. */
+export function CodeEditor({ path, value, onChange, onSave, readOnly = false, lsp = null, revision = 0, reveal }: { path: string; value: string; onChange: (text: string) => void; onSave: () => void; readOnly?: boolean; lsp?: EditorLSP | null; revision?: number; reveal?: { line: number; column: number; seq: number } }) {
   const host = useRef<HTMLDivElement | null>(null);
   const view = useRef<EditorView | null>(null);
   const language = useRef(new Compartment());
+  const intelligence = useRef(new Compartment());
   const handlers = useRef({ onChange, onSave });
   handlers.current = { onChange, onSave };
+  const lspRef = useRef<EditorLSP | null>(lsp);
+  lspRef.current = lsp;
+  const lspOn = Boolean(lsp);
 
   useEffect(() => {
     if (!host.current) return;
@@ -115,6 +124,7 @@ export function CodeEditor({ path, value, onChange, onSave, readOnly = false }: 
           indentOnInput(),
           closeBrackets(),
           language.current.of([]),
+          intelligence.current.of(lspRef.current ? lspExtensions(lspRef) : []),
           keymap.of([{ key: "Mod-s", preventDefault: true, run: () => { handlers.current.onSave(); return true; } }, indentWithTab, ...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap]),
           EditorView.updateListener.of((update) => {
             if (update.docChanged) handlers.current.onChange(update.state.doc.toString());
@@ -142,6 +152,23 @@ export function CodeEditor({ path, value, onChange, onSave, readOnly = false }: 
       editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: value } });
     }
   }, [value]);
+
+  // The language server turned on or off.
+  useEffect(() => {
+    view.current?.dispatch({ effects: intelligence.current.reconfigure(lspOn ? lspExtensions(lspRef) : []) });
+  }, [lspOn]);
+
+  useEffect(() => {
+    if (lspOn) relint(view.current);
+  }, [revision, lspOn]);
+
+  useEffect(() => {
+    const editor = view.current;
+    if (!editor || !reveal) return;
+    const at = lspOffset(editor.state.doc, reveal.line, reveal.column);
+    editor.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: "center" }) });
+    editor.focus();
+  }, [reveal, path]);
 
   return <div ref={host} className="h-full min-h-0 overflow-hidden" data-testid="code-editor" />;
 }

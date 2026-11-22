@@ -271,6 +271,7 @@ func (d *Deps) workspaceTools(operator bool) []ai.LocalTool {
 	}
 	tools = append(tools, d.codeTools()...)
 	tools = append(tools, d.editTools()...)
+	tools = append(tools, d.lspTools()...)
 	tools = append(tools, d.runTools()...)
 	tools = append(tools, d.previewTools()...)
 	tools = append(tools, d.chainTools()...)
@@ -326,7 +327,7 @@ var probeScript = strings.Join([]string{
 	`echo "OWNER $(stat -c %U . 2>/dev/null)"`,
 	`[ -e .git ] && echo GIT`,
 	`for f in package.json go.mod pyproject.toml requirements.txt setup.py Pipfile Cargo.toml pom.xml build.gradle composer.json Gemfile Dockerfile docker-compose.yml docker-compose.yaml compose.yaml Makefile pnpm-lock.yaml yarn.lock package-lock.json bun.lockb manage.py artisan index.html tsconfig.json vite.config.ts vite.config.js next.config.js nuxt.config.ts .env.example README.md; do [ -e "$f" ] && echo "FILE $f"; done`,
-	`for c in rg fd git node npm pnpm yarn bun go python3 pip3 java mvn php composer cargo docker ctags; do command -v "$c" >/dev/null 2>&1 && echo "CMD $c"; done`,
+	`for c in rg fd git node npm pnpm yarn bun go python3 pip3 java mvn php composer cargo docker ctags gopls typescript-language-server basedpyright-langserver pyright-langserver pylsp rust-analyzer clangd jdtls; do command -v "$c" >/dev/null 2>&1 && echo "CMD $c"; done`,
 	`[ -f package.json ] && sed -n '/"scripts"[[:space:]]*:/,/}/p' package.json | head -n 40 | sed 's/^/PKG /'`,
 	`[ -f Makefile ] && grep -E '^[A-Za-z0-9_.-]+:' Makefile | cut -d: -f1 | head -n 30 | sed 's/^/MAKE /'`,
 	`echo "COUNT $(timeout 15 find . ` + pruneExpr() + ` -o -type f -print 2>/dev/null | head -n 200001 | wc -l)"`,
@@ -384,6 +385,9 @@ func parseProbe(output string) workspaceProbe {
 		probe.detected["makeTargets"] = targets
 	}
 	probe.detected["stack"] = detectStack(files)
+	if servers := lspForStack(probe.detected["stack"], commands); len(servers) > 0 {
+		probe.detected["languageServers"] = servers
+	}
 	return probe
 }
 

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { lazy, Suspense, useState, type ReactNode } from "react";
 import { Copy, MoreHorizontal, Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
 import { DataTable } from "@/components/data-table";
 import { FilterBar, PageActions } from "@/components/page-shell";
@@ -39,6 +39,7 @@ import { PermissionModePicker, type PermissionMode } from "@/pages/ai/permission
 import { PlanCard } from "@/pages/ai/plan-card";
 import { RewindMenu } from "@/pages/ai/rewind-menu";
 import { InterjectionBubble, InterjectionQueue } from "@/pages/ai/interjections";
+import type { EditorLSP } from "@/components/ai-workspace/editor-lsp";
 import type { StagedFile } from "@/lib/ai-review";
 import { PermissionsDialog } from "@/pages/ai/permissions-dialog";
 import { ToolCard } from "@/pages/ai/tool-cards";
@@ -46,6 +47,33 @@ import { ConversationTabs, SessionDot } from "@/pages/ai/conversation-tabs";
 import type { SessionState } from "@/lib/ai-sessions";
 import { AISettingsBody } from "@/desktop/ai-settings";
 import { panelChecklist, parsePanel, type ProjectMemory } from "@/lib/ai-side-panel";
+
+const LazyCodeEditor = lazy(() => import("@/components/ai-workspace/code-editor").then((module) => ({ default: module.CodeEditor })));
+
+const editorSampleText = ["package main", "", "import \"fmt\"", "", "func handleLogin() error {", "\tfmt.Println(\"login\")", "\treturn check()", "}", "", "func main() {", "\t_ = handleLogin()", "}", ""].join("\n");
+
+// A language server in the page: problems, hover and definitions for the sample.
+const sampleLSP: EditorLSP = {
+  query: async (op) => {
+    if (op === "diagnostics") return { supported: true, running: true, server: "gopls", problems: [{ path: "main.go", line: 7, column: 9, severity: "error", message: "undefined: check", source: "compiler", code: "UndeclaredName" }, { path: "main.go", line: 11, column: 2, severity: "warning", message: "result of handleLogin is discarded" }] };
+    if (op === "hover") return { supported: true, running: true, server: "gopls", hover: ["```go", "func handleLogin() error", "```", "", "handleLogin checks the session."].join("\n") };
+    if (op === "definition") return { supported: true, running: true, definitions: [{ path: "main.go", line: 5, column: 6 }] };
+    return { supported: true, running: true, server: "gopls" };
+  },
+  clean: () => true,
+  onDefinition: (place) => { (window as unknown as { lastDefinition?: unknown }).lastDefinition = place; },
+};
+
+function EditorLSPSample() {
+  const [text, setText] = useState(editorSampleText);
+  const [reveal, setReveal] = useState<{ line: number; column: number; seq: number }>();
+  const lsp: EditorLSP = { ...sampleLSP, onDefinition: (place) => { sampleLSP.onDefinition(place); if (place) setReveal({ line: place.line, column: place.column, seq: Date.now() }); } };
+  return (
+    <div className="h-72 max-w-3xl overflow-hidden rounded-xl border" data-testid="editor-lsp-sample">
+      <Suspense fallback={null}><LazyCodeEditor path="main.go" value={text} onChange={setText} onSave={() => undefined} lsp={lsp} reveal={reveal} /></Suspense>
+    </div>
+  );
+}
 
 /** The pause line two minutes before it asks again, and as it asks. */
 function ProviderPauseSample() {
@@ -304,6 +332,10 @@ export function DevComponentsPage() {
 
       <Section title="AI work panel">
         <SidePanelSample />
+      </Section>
+
+      <Section title="AI workspace editor with a language server">
+        <EditorLSPSample />
       </Section>
 
       <Section title="AI conversation tabs (client)">

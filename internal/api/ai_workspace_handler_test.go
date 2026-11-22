@@ -71,6 +71,10 @@ func (s workspaceFilesStub) WorkspaceStagedDecide(context.Context, string, strin
 	return map[string]any{}, nil
 }
 
+func (s workspaceFilesStub) WorkspaceLSP(_ context.Context, _, _, _, op, file string, line, column int) (any, error) {
+	return map[string]any{"op": op, "path": file, "line": line, "column": column}, nil
+}
+
 func (s workspaceFilesStub) WorkspaceTerminalClose(context.Context, string, string, string, string) error {
 	return s.err
 }

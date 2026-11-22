@@ -1,6 +1,9 @@
 package aitools
 
 import (
+	"context"
+	"fmt"
+
 	"github.com/dapenginfo/server-panel-v4/internal/ai"
 )
 
@@ -36,6 +39,7 @@ func workspaceChangeContracts() map[string]changeContract {
 		"code_delete":     file,
 		"ws_revert": {verify: resultVerified,
 			noUndo: "恢复前的内容已移到工作区的 .server-panel/trash/ 里，需要时可手动取回"},
+		"lsp_rename":   {verify: renameVerified, undo: undoLSPRename},
 		"run_command":  command,
 		"term_send":    {noVerify: "终端输入的效果看返回的新输出判断", noUndo: "在终端里输入的命令无法自动撤销；文件改动可用 ws_revert 恢复"},
 		"run_build":    {verify: exitCodeVerified, noUndo: "构建只产生构建产物，不需要撤销"},
@@ -57,6 +61,35 @@ func workspaceChangeContracts() map[string]changeContract {
 		"project_to_workspace": {verify: resultVerified,
 			noUndo: "复制到主机的文件不会自动删除；不需要时手动删除这个目录"},
 	}
+}
+
+// renameVerified: every file of an lsp_rename was written (each write
+// checks the file's hash) or staged.
+func renameVerified(_ context.Context, _ ai.LocalCall, result any) ai.Verification {
+	value := asMap(result)
+	if failed := field(value, "failedAt"); failed != "" {
+		return ai.Verification{OK: false, Detail: "改到 " + failed + " 时失败：" + field(value, "error")}
+	}
+	if staged, _ := boolField(value, "staged"); staged {
+		return ai.Verification{OK: true, Detail: "改动已放进待审区"}
+	}
+	files, _ := value["files"].([]any)
+	return ai.Verification{OK: len(files) > 0, Detail: fmt.Sprintf("%d 个文件已写入并核对哈希", len(files))}
+}
+
+// undoLSPRename reverts every file the rename changed.
+func undoLSPRename(call ai.LocalCall, result any) ai.UndoPlan {
+	files, _ := asMap(result)["files"].([]any)
+	ids := []any{}
+	for _, file := range files {
+		if id := field(asMap(file), "changeId"); id != "" {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return ai.UndoPlan{Reason: "没有记录到改动，无需撤销"}
+	}
+	return ai.UndoPlan{Tool: "ws_revert", Arguments: map[string]any{"workspaceId": arg(call.Arguments, "workspaceId"), "changeIds": ids}, Summary: fmt.Sprintf("把这次重命名改过的 %d 个文件恢复原样", len(ids))}
 }
 
 func undoPreviewStart(call ai.LocalCall, result any) ai.UndoPlan {

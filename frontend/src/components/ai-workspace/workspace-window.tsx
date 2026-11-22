@@ -2,9 +2,9 @@
 // editor with tabs, the assistant's changes against how the files were, and
 // the preview. Loaded only when opened (CodeMirror comes with it).
 import "@/i18n/pages/ai-workspace";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { ChevronDown, ChevronRight, Circle, ExternalLink, File, Folder, FolderTree, Hammer, Loader2, Rocket, RefreshCw, Save, Square, Wand2, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Circle, ExternalLink, File, Folder, FolderTree, Hammer, Loader2, Rocket, RefreshCw, Save, Sparkles, Square, Wand2, X } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
@@ -18,6 +18,8 @@ import { closeTab, isDirty, openTab, parseTree, previewHref, updateTab, type Edi
 import type { PanelFile, PanelWorkspace } from "@/lib/ai-side-panel";
 import { cn } from "@/lib/utils";
 import { CodeEditor, DiffView } from "@/components/ai-workspace/code-editor";
+import type { EditorLSP } from "@/components/ai-workspace/editor-lsp";
+import { lspLanguage, type LSPOp, type LSPStatus } from "@/lib/ai-lsp";
 
 export type WorkspaceView = "code" | "diff" | "preview";
 
@@ -45,6 +47,13 @@ export default function WorkspaceWindow({ workspace, open, onOpenChange, initial
   const [treeOpen, setTreeOpen] = useState(!initialPath);
   const marks = useMemo(() => new Map(changes.filter((file) => file.workspaceId === workspace.id).map((file) => [file.path, file])), [changes, workspace.id]);
   const name = workspace.root.split("/").filter(Boolean).pop() || workspace.root;
+  // Language servers (DA8): by language, as the endpoint last answered.
+  const [lspState, setLspState] = useState<Record<string, LSPStatus>>({});
+  const [lspBusy, setLspBusy] = useState(false);
+  const [reveal, setReveal] = useState<{ path: string; line: number; column: number; seq: number }>();
+  const [revision, setRevision] = useState(0);
+  const tabsRef = useRef(tabs);
+  tabsRef.current = tabs;
 
   const openFile = useCallback(async (path: string) => {
     setActive(path);
@@ -70,12 +79,69 @@ export default function WorkspaceWindow({ workspace, open, onOpenChange, initial
 
   const current = tabs.find((tab) => tab.path === active);
 
+  const lspCall = useCallback(async (path: string, op: LSPOp, line?: number, column?: number) => {
+    const response = await v8Api.call<{ result: LSPStatus }>("POST", `${base(workspace.id)}/lsp`, { op, path, ...(line ? { line, column } : {}) });
+    return response.result;
+  }, [workspace.id]);
+  const activeLanguage = lspLanguage(active);
+  const lspStatus = activeLanguage ? lspState[activeLanguage] : undefined;
+
+  useEffect(() => {
+    if (!open || !active || !activeLanguage) return;
+    let cancelled = false;
+    lspCall(active, "status").then((status) => { if (!cancelled) setLspState((state) => ({ ...state, [activeLanguage]: status })); }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [open, active, activeLanguage, lspCall]);
+
+  async function startLsp() {
+    if (!current || !activeLanguage) return;
+    setLspBusy(true);
+    try {
+      const status = await lspCall(current.path, "start");
+      setLspState((state) => ({ ...state, [activeLanguage]: status }));
+      if (status.available === false) toast(t("aiWorkspace.lspMissing"), status.install ? t("aiWorkspace.lspInstall", { command: status.install }) : status.reason);
+    } catch (error) {
+      toast(t("aiWorkspace.lspFailed"), errorMessage(error, t));
+    } finally {
+      setLspBusy(false);
+    }
+  }
+
+  const currentPath = current?.path || "";
+  const lspRunning = Boolean(lspStatus?.running);
+  const editorLsp = useMemo<EditorLSP | null>(() => {
+    if (!currentPath || !lspRunning) return null;
+    const language = lspLanguage(currentPath);
+    return {
+      query: async (op, line, column) => {
+        const status = await lspCall(currentPath, op, line, column);
+        // The server stopped (idle): the button comes back.
+        if (status && status.running === false) setLspState((state) => ({ ...state, [language]: status }));
+        return status;
+      },
+      clean: () => {
+        const tab = tabsRef.current.find((item) => item.path === currentPath);
+        return Boolean(tab) && !isDirty(tab as EditorTab);
+      },
+      onDefinition: (place) => {
+        if (!place) {
+          toast(t("aiWorkspace.lspNoDefinition"));
+          return;
+        }
+        const target = { ...place, seq: Date.now() };
+        if (place.path === currentPath) setReveal(target);
+        else void openFile(place.path).then(() => setReveal(target));
+      },
+    };
+  }, [currentPath, lspRunning, lspCall, openFile, t, toast]);
+
   async function save(tab: EditorTab | undefined, overwrite = false) {
     if (!tab || tab.binary || (!isDirty(tab) && !overwrite)) return;
     setBusy("save:" + tab.path);
     try {
       const response = await v8Api.call<{ file: { hash: string } }>("PUT", `${base(workspace.id)}/file`, { path: tab.path, content: tab.text, expectedHash: overwrite ? "" : tab.hash });
       setTabs((list) => updateTab(list, tab.path, { saved: tab.text, hash: response.file.hash, missing: false }));
+      setRevision((value) => value + 1);
       setConflict((value) => (value === tab.path ? "" : value));
       setPreviewKey((value) => value + 1);
       toast(t("aiWorkspace.saved", { path: tab.path }));
@@ -146,8 +212,15 @@ export default function WorkspaceWindow({ workspace, open, onOpenChange, initial
                       <PlainButton type="button" className="rounded p-0.5 opacity-60 hover:bg-background hover:opacity-100 md:min-h-0 md:min-w-0" aria-label={t("aiWorkspace.closeTab", { path: tab.path })} onClick={() => void close(tab.path)}><X className="h-3 w-3" /></PlainButton>
                     </div>
                   ))}
+                  {current && view === "code" && !current.binary && activeLanguage && (
+                    lspStatus?.running ? (
+                      <span className="ml-auto flex shrink-0 items-center gap-1.5 px-2 text-micro text-muted-foreground" title={t("aiWorkspace.lspOn", { server: lspStatus.server || "" })} data-testid="lsp-on"><span className="h-1.5 w-1.5 rounded-full bg-success" />{lspStatus.server}</span>
+                    ) : (
+                      <Button size="sm" variant="ghost" className="ml-auto h-7 shrink-0" loading={lspBusy} title={lspStatus?.available === false && lspStatus.install ? `${t("aiWorkspace.lspMissing")} · ${t("aiWorkspace.lspInstall", { command: lspStatus.install })}` : t("aiWorkspace.lspStartHint")} onClick={() => void startLsp()} data-testid="lsp-start"><Sparkles className="h-3.5 w-3.5" />{t("aiWorkspace.lspStart")}</Button>
+                    )
+                  )}
                   {current && view === "code" && !current.binary && (
-                    <Button size="sm" variant="ghost" className="ml-auto h-7 shrink-0" disabled={!isDirty(current) || Boolean(busy)} loading={busy === "save:" + current.path} onClick={() => void save(current)} title="Ctrl+S"><Save className="h-3.5 w-3.5" />{t("aiWorkspace.save")}</Button>
+                    <Button size="sm" variant="ghost" className={cn("h-7 shrink-0", !activeLanguage && "ml-auto")} disabled={!isDirty(current) || Boolean(busy)} loading={busy === "save:" + current.path} onClick={() => void save(current)} title="Ctrl+S"><Save className="h-3.5 w-3.5" />{t("aiWorkspace.save")}</Button>
                   )}
                 </div>
                 {current && conflict === current.path && (
@@ -167,7 +240,7 @@ export default function WorkspaceWindow({ workspace, open, onOpenChange, initial
                   ) : view === "diff" ? (
                     <FileDiff workspaceId={workspace.id} tab={current} change={marks.get(current.path)} />
                   ) : (
-                    <CodeEditor path={current.path} value={current.text} onChange={(text) => setTabs((list) => updateTab(list, current.path, { text }))} onSave={() => void save(tabs.find((tab) => tab.path === current.path))} />
+                    <CodeEditor path={current.path} value={current.text} onChange={(text) => setTabs((list) => updateTab(list, current.path, { text }))} onSave={() => void save(tabs.find((tab) => tab.path === current.path))} lsp={editorLsp} revision={revision} reveal={reveal?.path === current.path ? reveal : undefined} />
                   )}
                 </div>
               </>

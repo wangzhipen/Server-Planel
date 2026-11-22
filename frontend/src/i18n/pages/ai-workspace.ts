@@ -66,6 +66,13 @@ const zh = {
   noticeOk: "知道了，打开",
   deployHint: "让 AI 构建并发布这个工作区",
   deployText: "部署这个工作区：先看有没有部署过（ws_summary、server_inspect、已有的 sp-app 服务和网站），没有就按工作区模式搭好链路——后端用 service_setup，静态产物用 ws_deploy 发布，再用 site_proxy 建站；部署过就用 ws_deploy 发布新版本。最后从主机上验证并告诉我访问地址。",
+  lspStart: "代码提示",
+  lspStartHint: "启动这种语言的语言服务器：错误标出来、悬停看类型、Ctrl+点击或 F12 跳到定义",
+  lspOn: "代码提示已开启（{server}）：悬停看类型，Ctrl+点击或 F12 跳到定义",
+  lspMissing: "没有找到语言服务器",
+  lspInstall: "安装：{command}",
+  lspFailed: "代码提示没有启动",
+  lspNoDefinition: "没有找到定义",
 };
 
 const en = {
@@ -133,6 +140,13 @@ const en = {
   noticeOk: "Got it, open it",
   deployHint: "Ask the assistant to build and ship this workspace",
   deployText: "Deploy this workspace: first check whether it was deployed before (ws_summary, server_inspect, existing sp-app services and sites). If not, set up the chain the workspace way: the back end with service_setup, static output with ws_deploy, then a site with site_proxy. If it was, ship the new version with ws_deploy. Then check it from the host and tell me the address.",
+  lspStart: "Code intelligence",
+  lspStartHint: "Start this language's language server: problems underlined, types on hover, Ctrl+click or F12 to go to a definition",
+  lspOn: "Code intelligence is on ({server}): hover for types, Ctrl+click or F12 to go to a definition",
+  lspMissing: "No language server was found",
+  lspInstall: "Install: {command}",
+  lspFailed: "Code intelligence did not start",
+  lspNoDefinition: "No definition was found",
 };
 
 definePageMessages("aiWorkspace", zh, en);

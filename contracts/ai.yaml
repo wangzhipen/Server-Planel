@@ -325,6 +325,12 @@ routes:
     request: V8AIStagedDecision
     response: V8AIWorkspaceStaged
     permission: authenticated
+  - name: ai.workspace.lsp
+    method: POST
+    path: /api/v8/ai/workspaces/{workspaceId}/lsp
+    request: V8AIWorkspaceLSPRequest
+    response: V8AIWorkspaceLSP
+    permission: authenticated
   - name: ai.workspace.raw
     method: GET
     path: /api/v8/ai/workspaces/{workspaceId}/raw
@@ -1152,6 +1158,16 @@ schema:
       stagedDropped: integer?
       removedMessages: integer?
   V8AIWorkspaceStaged:
+    fields:
+      success: boolean
+      result: object
+  V8AIWorkspaceLSPRequest:
+    fields:
+      op: string
+      path: string
+      line: integer?
+      column: integer?
+  V8AIWorkspaceLSP:
     fields:
       success: boolean
       result: object
