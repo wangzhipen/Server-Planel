@@ -864,6 +864,8 @@ func main() {
 		}
 		return append(tools, mcpClient.Tools(ctx, role)...)
 	})
+	// Workspaces' AGENTS.md / CLAUDE.md / PANEL.md go into the prompt (DA4).
+	aiService.SetProjectFilesLoader(aiTools.LoadProjectFiles)
 	mcpServer := &mcpserver.Server{AI: aiService, Audit: auditService, Knowledge: aiKnowledge, Version: runtimecontract.AgentVersion(), User: func(ctx context.Context, id string) (string, string, error) {
 		user, err := authService.User(ctx, id)
 		return user.Username, user.Role, err

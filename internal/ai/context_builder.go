@@ -40,6 +40,8 @@ type AIContextBuildRequest struct {
 	PageContext *PageContext
 	// Workspaces the conversation works in (AG7) add the workspace section.
 	Workspaces []Workspace
+	// Projects are the workspaces' instruction files and memories (DA4).
+	Projects map[string]ProjectContext
 }
 
 type AIContextBuildResult struct {
@@ -100,6 +102,7 @@ func (b *AIContextBuilder) Build(ctx context.Context, request AIContextBuildRequ
 	if section := workspacePrompt(request.Workspaces); section != "" {
 		fullProfile()
 		system += section
+		system += projectPrompt(request.Workspaces, request.Projects)
 	}
 	if b.Summary != nil && request.ConversationID != "" {
 		if summary, ok, err := b.Summary.Get(ctx, request.UserID, request.ConversationID); err != nil {

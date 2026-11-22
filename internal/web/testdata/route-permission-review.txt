@@ -76,6 +76,8 @@ DELETE /api/v8/ai/workspaces/{workspaceId}/previews/{token}
 POST /api/v8/ai/workspaces/local
 POST /api/v8/ai/workspaces/{workspaceId}/terminals/{termId}/input
 DELETE /api/v8/ai/workspaces/{workspaceId}/terminals/{termId}
+POST /api/v8/ai/workspaces/{workspaceId}/memories
+DELETE /api/v8/ai/workspaces/{workspaceId}/memories/{memoryId}
 POST /api/v8/ai/memory
 POST /api/v8/ai/ops/plans
 POST /api/v8/ai/ops/plans/{planId}/cancel

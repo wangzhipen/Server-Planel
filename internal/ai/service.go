@@ -102,6 +102,7 @@ type Service struct {
 	cfg              Config
 	store            *ProviderStore
 	memory           *MemoryStore
+	projectFiles     ProjectFilesLoader
 	summary          *SummaryStore
 	hostPolicy       hostPolicyCache
 	privacy          privacyCache

@@ -196,7 +196,7 @@ func (d *Deps) Toolset() ai.LocalToolset {
 			{Name: "list_alerts", ReadOnly: true, Description: "列出告警（默认正在触发的），可按主机过滤。", Parameters: object(map[string]any{"hostId": str("可选，按主机过滤"), "state": enum("告警状态", "firing", "resolved", "pending", "all")}), Run: d.listAlerts},
 			{Name: "list_tasks", ReadOnly: true, Description: "列出任务中心的任务（安装、部署、备份等），可按主机、状态过滤，包含失败原因。", Parameters: object(map[string]any{"hostId": str("可选，按主机过滤"), "status": enum("任务状态", "queued", "running", "success", "failed", "cancelled", "all"), "limit": integer("数量，默认 20")}), Run: d.listTasks},
 			{Name: "host_docker", ReadOnly: true, Description: "读取主机的 Docker 状态：是否安装/运行、容器列表与状态、镜像。", Parameters: object(map[string]any{"hostId": str(hostIDHelp)}), Run: d.dockerStatus},
-			{Name: "memory_save", ReadOnly: true, Description: "保存一条长期记忆（用户偏好、主机用途、约定、排障结论等），以后的对话会自动参考。不要保存密码或密钥。", Parameters: object(map[string]any{"content": str("要记住的内容，一句话"), "key": str("简短标题"), "scope": enum("global=对所有对话生效，host=只对该主机生效", "global", "host"), "hostId": str("scope=host 时的主机 ID")}, "content"), Run: d.saveMemory},
+			{Name: "memory_save", ReadOnly: true, Description: "保存一条长期记忆，以后的对话会自动参考。scope=workspace 记项目里弄清楚的事实（端口、服务名、构建和部署方式、踩过的坑），在这个工作区的新对话里自动带上，每个工作区最多 200 条；带 id 更正已有的一条。用户偏好、主机用途等用 global / host。不要保存密码或密钥。", Parameters: object(map[string]any{"content": str("要记住的内容，一句话"), "key": str("简短标题（global / host）"), "scope": enum("global=对所有对话生效，host=只对该主机生效，workspace=只对这个工作区（项目）生效", "global", "host", "workspace"), "hostId": str("scope=host 时的主机 ID"), "workspaceId": str("scope=workspace 时的工作区，默认这次对话的工作区"), "id": str("scope=workspace 时要更正的那条记忆的 ID")}, "content"), Run: d.saveMemory},
 		}
 		if operator {
 			tools = append(tools,
@@ -798,6 +798,9 @@ func (d *Deps) saveMemory(ctx context.Context, call ai.LocalCall) (any, error) {
 	content := arg(call.Arguments, "content")
 	if content == "" {
 		return nil, ai.ErrMemoryInvalid
+	}
+	if strings.EqualFold(arg(call.Arguments, "scope"), "workspace") {
+		return d.saveWorkspaceMemory(ctx, call, content)
 	}
 	key := arg(call.Arguments, "key")
 	if key == "" {

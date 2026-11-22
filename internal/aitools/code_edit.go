@@ -19,7 +19,7 @@ import (
 const writableNote = "\n\n第一次在这个工作区改文件：确认后，AI 在这个工作区内的后续修改不再逐个确认（每次修改前都会存快照，可在改动列表里撤销）。"
 
 func (d *Deps) editTools() []ai.LocalTool {
-	confirm := d.askUnlessWritable
+	confirm := d.askForCodeChange
 	return []ai.LocalTool{
 		{Name: "code_edit", Risk: "L2", ConfirmWhen: confirm, Description: "精确替换工作区文件里的一段文本：old 必须与文件内容完全一致（含缩进）且只出现一次，否则返回所有出现位置的行号；replaceAll 替换全部。改前会存快照，可用 ws_revert 撤销。先用 code_read 读文件再改。", Parameters: wsParams(map[string]any{"path": str("相对工作区根的文件"), "old": str("要被替换的原文"), "new": str("替换成的新内容"), "replaceAll": map[string]any{"type": "boolean", "description": "替换所有出现的地方"}}, "path", "old", "new"), Summary: editSummary, Prepare: d.prepareCodeEdit, Run: d.codeEdit},
 		{Name: "code_multi_edit", Risk: "L2", ConfirmWhen: confirm, Description: "对同一个文件按顺序做多处精确替换，全部成功才写入（任一处找不到或不唯一则都不生效）。", Parameters: wsParams(map[string]any{"path": str("相对工作区根的文件"), "edits": map[string]any{"type": "array", "description": "按顺序执行的替换", "items": map[string]any{"type": "object", "properties": map[string]any{"old": str("原文"), "new": str("新内容"), "replaceAll": map[string]any{"type": "boolean"}}, "required": []string{"old", "new"}}}}, "path", "edits"), Summary: editSummary, Prepare: d.prepareCodeEdit, Run: d.codeEdit},
@@ -448,4 +448,14 @@ func (d *Deps) wsChanges(ctx context.Context, call ai.LocalCall) (any, error) {
 		}
 	}
 	return map[string]any{"workspaceId": w.ws.ID, "changes": changes, "added": added, "removed": removed}, nil
+}
+
+// askForCodeChange: a change asks while the workspace is not yet writable,
+// and always for the project instruction files (DA4), which steer the
+// assistant: the card shows the diff before anything is written.
+func (d *Deps) askForCodeChange(ctx context.Context, call ai.LocalCall) bool {
+	if isInstructionFile(arg(call.Arguments, "path")) {
+		return true
+	}
+	return d.askUnlessWritable(ctx, call)
 }

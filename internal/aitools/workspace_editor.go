@@ -131,6 +131,9 @@ func (d *Deps) WorkspaceSave(ctx context.Context, userID, role, workspaceID, fil
 	if err != nil {
 		return forPerson(nil, err)
 	}
+	if isInstructionFile(before.rel) {
+		defer ai.ForgetProjectFiles(w.ws.ID)
+	}
 	if err := d.writeWorkspaceFile(ctx, w, abs, data, before.digest); err != nil {
 		if errors.Is(err, errFileChanged) {
 			return nil, SaveConflict{}

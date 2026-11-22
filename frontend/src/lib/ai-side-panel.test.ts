@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changeIdsByWorkspace, EMPTY_PANEL, panelChecklist, panelOpenByDefault, panelTick, parsePanel, runElapsedMs, panelBrowser, parseTerminals, parseTerminalRead, appendTerminal, TERMINAL_KEEP } from "@/lib/ai-side-panel";
+import { changeIdsByWorkspace, EMPTY_PANEL, panelChecklist, panelOpenByDefault, panelTick, parsePanel, runElapsedMs, panelBrowser, parseTerminals, parseTerminalRead, appendTerminal, TERMINAL_KEEP, parseProjectMemory } from "@/lib/ai-side-panel";
 
 const raw = {
   success: true,
@@ -102,5 +102,14 @@ describe("terminals", () => {
     // The cut starts at the next line.
     const long = appendTerminal("p".repeat(50) + "\n" + "q".repeat(TERMINAL_KEEP - 10) + "\nend", { text: "!", fresh: false });
     expect(long.startsWith("q") && long.endsWith("\nend!") && long.length === TERMINAL_KEEP - 5).toBe(true);
+  });
+});
+
+describe("project memory", () => {
+  it("reads the files and memories", () => {
+    const memory = parseProjectMemory({ files: [{ path: "AGENTS.md", size: 120 }, { size: 3 }], memories: [{ id: "m1", content: "Port 3000", source: "user" }, { id: "m2", content: "Deploy with ws_deploy", source: "x" }, { content: "no id" }], limit: 200 });
+    expect(memory.files).toEqual([{ path: "AGENTS.md", size: 120, truncated: false }]);
+    expect(memory.memories.map((item) => item.source)).toEqual(["user", "assistant"]);
+    expect(parseProjectMemory(undefined)).toEqual({ files: [], memories: [], limit: 200 });
   });
 });

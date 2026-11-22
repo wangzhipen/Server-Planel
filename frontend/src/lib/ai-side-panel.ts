@@ -56,7 +56,7 @@ export function parsePanel(raw: unknown): RunPanel {
 }
 
 /** Tools whose success changes what the panel lists. */
-export const PANEL_TOOLS = new Set(["code_edit", "code_multi_edit", "code_write", "code_move", "code_delete", "ws_revert", "ws_open", "project_to_workspace", "preview_start", "preview_stop", "git_commit", "git_pull", "git_branch", "todo_update", "term_open", "term_close"]);
+export const PANEL_TOOLS = new Set(["code_edit", "code_multi_edit", "code_write", "code_move", "code_delete", "ws_revert", "ws_open", "project_to_workspace", "preview_start", "preview_stop", "git_commit", "git_pull", "git_branch", "todo_update", "term_open", "term_close", "memory_save"]);
 
 type ToolLike = { tool?: { toolName: string; status: string; result?: unknown } };
 
@@ -186,4 +186,23 @@ export function appendTerminal(shown: string, read: Pick<TerminalRead, "text" | 
   const cut = text.slice(text.length - TERMINAL_KEEP);
   const line = cut.indexOf("\n");
   return line >= 0 && line < 2000 ? cut.slice(line + 1) : cut;
+}
+
+/** A workspace's instruction files and remembered facts (DA4). */
+export type ProjectMemory = {
+  files: Array<{ path: string; size: number; truncated: boolean }>;
+  memories: Array<{ id: string; content: string; source: "user" | "assistant"; updatedAt: string }>;
+  limit: number;
+};
+
+/** GET /api/v8/ai/workspaces/{id}/memories. */
+export function parseProjectMemory(data: unknown): ProjectMemory {
+  const item = data && typeof data === "object" ? (data as Record<string, unknown>) : {};
+  return {
+    files: list(item.files).filter((file) => typeof file.path === "string" && file.path).map((file) => ({ path: String(file.path), size: Number(file.size) || 0, truncated: Boolean(file.truncated) })),
+    memories: list(item.memories)
+      .filter((memory) => typeof memory.id === "string" && typeof memory.content === "string")
+      .map((memory) => ({ id: String(memory.id), content: String(memory.content), source: memory.source === "user" ? ("user" as const) : ("assistant" as const), updatedAt: String(memory.updatedAt || "") })),
+    limit: Number(item.limit) || 200,
+  };
 }

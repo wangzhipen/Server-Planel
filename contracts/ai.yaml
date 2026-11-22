@@ -345,6 +345,22 @@ routes:
     path: /api/v8/ai/workspaces/{workspaceId}/terminals/{termId}
     response: V8AIResult
     permission: authenticated
+  - name: ai.workspace.memories
+    method: GET
+    path: /api/v8/ai/workspaces/{workspaceId}/memories
+    response: V8AIWorkspaceMemories
+    permission: authenticated
+  - name: ai.workspace.memory.save
+    method: POST
+    path: /api/v8/ai/workspaces/{workspaceId}/memories
+    request: V8AIWorkspaceMemoryRequest
+    response: V8AIWorkspaceMemorySaved
+    permission: authenticated
+  - name: ai.workspace.memory.delete
+    method: DELETE
+    path: /api/v8/ai/workspaces/{workspaceId}/memories/{memoryId}
+    response: V8AIResult
+    permission: authenticated
   - name: ai.undo
     method: POST
     path: /api/v8/ai/undo
@@ -1031,6 +1047,21 @@ schema:
       key: string?
       enter: boolean?
       secret: boolean?
+  V8AIWorkspaceMemories:
+    fields:
+      success: boolean
+      memories: object[]
+      files: object[]
+      limit: number
+  V8AIWorkspaceMemoryRequest:
+    fields:
+      content: string
+      id: string?
+  V8AIWorkspaceMemorySaved:
+    fields:
+      success: boolean
+      memory: object
+      duplicate: boolean
   V8AIWorkspaceRevertRequest:
     fields:
       changeIds: string[]?

@@ -15,6 +15,8 @@ import { hostIdFromPath, routeFromPath } from "@/app/routes";
 import { askTaker, onAskAI, takeAskAI, type AskAIRequest } from "@/lib/ask-ai";
 import { useWorkbenchVisible } from "@/layouts/workbench-context";
 import { filterPrompts, markUsed, slashQuery, usePrompts, type SavedPrompt } from "@/components/ai-prompts";
+import { INIT_PROMPT_ID, initMatches, initPromptEntry } from "@/lib/ai-composer-commands";
+import "@/i18n/pages/ai-project-memory";
 import { configEvent, loadAllConversations, readPrefs, useElementSize, useNow, writePrefs } from "@/pages/ai/shared";
 import { type ChatItem, nextKey, tokenLabel } from "@/pages/ai/transcript";
 import type { CaseState } from "@/pages/ai/messages";
@@ -103,14 +105,15 @@ export function useAIState(props: AIAssistantPageProps) {
   const [promptMenuClosed, setPromptMenuClosed] = useState("");
   const promptQuery = slashQuery(input);
   const savedPrompts = usePrompts(promptQuery !== null || libraryOpen);
-  const promptMatches = promptQuery === null ? [] : filterPrompts(savedPrompts.data || [], promptQuery);
+  // /init (DA4) leads the "/" menu when it matches.
+  const promptMatches = promptQuery === null ? [] : [...(initMatches(promptQuery) ? [initPromptEntry(t("aiProjectMemory.initTitle"))] : []), ...filterPrompts(savedPrompts.data || [], promptQuery)];
   const promptMenuOpen = promptQuery !== null && input !== promptMenuClosed;
   const placePrompt = (text: string) => {
     setInput(text);
     window.setTimeout(() => { const element = inputRef.current; if (element) { element.focus(); element.setSelectionRange(text.length, text.length); } }, 0);
   };
   const applyPrompt = (prompt: SavedPrompt) => {
-    markUsed(prompt);
+    if (prompt.id !== INIT_PROMPT_ID) markUsed(prompt);
     setPromptIndex(0);
     setLibraryOpen(false);
     if (prompt.variables.length) {

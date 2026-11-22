@@ -24,6 +24,9 @@ import { changeIdsByWorkspace, EMPTY_PANEL, panelBrowser, panelChecklist, panelO
 import type { WorkspaceView } from "@/components/ai-workspace/workspace-window";
 import { cn } from "@/lib/utils";
 import { PanelTerminals, usePanelTerminals } from "@/pages/ai/side-panel-terminals";
+import { ProjectMemoryPanel } from "@/pages/ai/side-panel-memory";
+import type { ProjectMemory } from "@/lib/ai-side-panel";
+import "@/i18n/pages/ai-project-memory";
 import { tokenLabel, type ChatItem } from "@/pages/ai/transcript";
 
 // CodeMirror and the window load only when a file is opened.
@@ -79,7 +82,7 @@ export function useSidePanel({ conversationId, items, sending, width, docked }: 
     if (last.current !== conversationId) setDrawerOpen(false);
     last.current = conversationId;
   }, [conversationId]);
-  return { panel, checklist, browser, terminals, reloadTerminals, terminalSample: undefined as Record<string, string> | undefined, open, setOpen, inline, reload: query.reload, available: Boolean(conversationId) };
+  return { panel, checklist, browser, terminals, reloadTerminals, terminalSample: undefined as Record<string, string> | undefined, memorySample: undefined as ProjectMemory | undefined, tick, open, setOpen, inline, reload: query.reload, available: Boolean(conversationId) };
 }
 
 export type SidePanelState = ReturnType<typeof useSidePanel>;
@@ -182,6 +185,16 @@ function SidePanelBody({ state, contextUsage, now, onAsk, busy }: { state: SideP
       )}
 
       <ChangedFiles state={state} onAsk={onAsk} busy={busy} />
+
+      {panel.workspaces.length > 0 && (
+        <Section title={t("aiProjectMemory.section")}>
+          <div className="space-y-3">
+            {panel.workspaces.map((workspace) => (
+              <ProjectMemoryPanel key={workspace.id} workspaceId={workspace.id} title={panel.workspaces.length > 1 ? workspace.root : undefined} tick={state.tick} onAsk={onAsk} busy={busy} sample={state.memorySample} />
+            ))}
+          </div>
+        </Section>
+      )}
 
       <Section title={t("aiSidePanel.run")}>
         {run ? (

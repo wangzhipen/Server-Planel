@@ -55,6 +55,9 @@ func RegisterAIWorkspaceRoutes(group *gin.RouterGroup, h *AIWorkspaceHandler) {
 	group.GET(generated.GinPath("ai.workspace.terminal.read"), h.TerminalRead)
 	group.POST(generated.GinPath("ai.workspace.terminal.input"), h.TerminalInput)
 	group.DELETE(generated.GinPath("ai.workspace.terminal.close"), h.TerminalClose)
+	group.GET(generated.GinPath("ai.workspace.memories"), h.Memories)
+	group.POST(generated.GinPath("ai.workspace.memory.save"), h.SaveMemory)
+	group.DELETE(generated.GinPath("ai.workspace.memory.delete"), h.DeleteMemory)
 }
 
 func (h *AIWorkspaceHandler) List(c *gin.Context) {
@@ -391,4 +394,76 @@ func (h *AIWorkspaceHandler) TerminalClose(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+// Memories are the workspace's remembered facts and the instruction files
+// the prompt carries (DA4).
+func (h *AIWorkspaceHandler) Memories(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	ctx := c.Request.Context()
+	ws, err := h.Core.Workspace(ctx, actor.ID, c.Param("workspaceId"))
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+	items, err := h.Core.WorkspaceMemories(ctx, actor.ID, ws.ID)
+	if err != nil {
+		h.memoryFail(c, err)
+		return
+	}
+	files := []gin.H{}
+	for _, file := range h.Core.WorkspaceProjectFiles(ctx, actor.Role, ws) {
+		files = append(files, gin.H{"path": file.Path, "size": len(file.Text), "truncated": file.Truncated})
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "memories": items, "files": files, "limit": core.WorkspaceMemoryLimit})
+}
+
+// SaveMemory adds a fact the person wrote, or changes one (id).
+func (h *AIWorkspaceHandler) SaveMemory(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	var request generated.V8AIWorkspaceMemoryRequest
+	if err := c.ShouldBindJSON(&request); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request"})
+		return
+	}
+	saved, duplicate, err := h.Core.SaveWorkspaceMemory(c.Request.Context(), actor.ID, c.Param("workspaceId"), request.ID, request.Content, true)
+	if err != nil {
+		h.memoryFail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "memory": saved, "duplicate": duplicate})
+}
+
+// DeleteMemory forgets one of the workspace's facts.
+func (h *AIWorkspaceHandler) DeleteMemory(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	if err := h.Core.DeleteWorkspaceMemory(c.Request.Context(), actor.ID, c.Param("workspaceId"), c.Param("memoryId")); err != nil {
+		h.memoryFail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+func (h *AIWorkspaceHandler) memoryFail(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, core.ErrWorkspaceMemoryMissing):
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": err.Error()})
+	case errors.Is(err, core.ErrWorkspaceMemoryFull):
+		c.JSON(http.StatusConflict, gin.H{"success": false, "message": err.Error()})
+	case errors.Is(err, core.ErrMemorySensitive):
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "不能记住密码、密钥或令牌"})
+	case errors.Is(err, core.ErrMemoryInvalid):
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "记忆内容不能为空，最多 2000 个字符"})
+	default:
+		h.fail(c, err)
+	}
 }

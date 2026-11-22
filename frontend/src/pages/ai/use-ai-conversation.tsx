@@ -10,6 +10,8 @@ import { routeFromPath } from "@/app/routes";
 import { copyText as copyToClipboard } from "@/lib/clipboard";
 import { clientOffer, clientToolHost, pendingClientCall, runClientCall, type ClientToolResult, type PendingClientCall } from "@/lib/client-tools";
 import { adoptWorkspaceChoice, workspaceChoice } from "@/lib/ai-workspace-choice";
+import { composerCommand } from "@/lib/ai-composer-commands";
+import "@/i18n/pages/ai-project-memory";
 import { cardToken, ChatEventError, settleClientCard, type ChatItem, historyForModel, imageDataURL, nextKey, record, tokenLabel, type ToolCall, transcriptFromMessages, type V8AIConfirm } from "@/pages/ai/transcript";
 import { contextUsageFrom } from "@/components/ai-context-meter";
 import "@/i18n/pages/ai-context";
@@ -415,12 +417,52 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
       endTurn(controller);
     }
   }
+  /** The workspace a "#" memory belongs to: the folder picked for this
+   * conversation, else the first one its runs worked in. */
+  async function quickMemoryWorkspace(): Promise<string> {
+    const picked = workspaceChoice(conversationId);
+    if (picked?.id) return picked.id;
+    if (!conversationId) return "";
+    try {
+      const response = await v8Api.call<{ panel?: { workspaces?: Array<{ id?: string }> } }>("GET", `/api/v8/ai/conversations/${encodeURIComponent(conversationId)}/panel`);
+      return String(response?.panel?.workspaces?.[0]?.id || "");
+    } catch {
+      return "";
+    }
+  }
+  async function rememberQuick(content: string) {
+    setInput("");
+    try {
+      const workspaceId = await quickMemoryWorkspace();
+      if (workspaceId) {
+        const result = await v8Api.call<{ duplicate?: boolean }>("POST", `/api/v8/ai/workspaces/${encodeURIComponent(workspaceId)}/memories`, { content });
+        toast(result?.duplicate ? t("aiProjectMemory.duplicate") : t("aiProjectMemory.savedProject"), content);
+        window.dispatchEvent(new CustomEvent("server-panel:project-memory", { detail: workspaceId }));
+      } else {
+        await v8Api.createAIMemory({ content, hostId: scopeHost || undefined });
+        toast(t("aiProjectMemory.savedUser"), t("aiProjectMemory.savedUserHint"));
+      }
+    } catch (error) {
+      setInput("# " + content);
+      toast(t("aiProjectMemory.saveFailed"), errorMessage(error, t));
+    }
+  }
   async function send(text: string, options: { regenerate?: boolean; replace?: string; confirm?: V8AIConfirm[]; clientResults?: ClientToolResult[]; conversation?: string } = {}) {
     const answering = options.clientResults?.length ? options.clientResults : undefined;
     // Approving a card or answering a client tool adds no question.
     const confirming = options.confirm?.length ? options.confirm : undefined;
     const quiet = Boolean(confirming || answering);
     const editing = !quiet && !options.regenerate && options.replace !== undefined;
+    // "# fact" is remembered rather than sent; "/init" asks for AGENTS.md (DA4).
+    const command = quiet || options.regenerate || editing ? null : composerCommand(text);
+    if (command?.kind === "memory") {
+      void rememberQuick(command.content);
+      return;
+    }
+    if (command?.kind === "init") {
+      await send(t("aiProjectMemory.initPrompt") + (command.focus ? "\n" + t("aiProjectMemory.initFocus", { focus: command.focus }) : ""), options);
+      return;
+    }
     const content = text.trim() || (images.length && !quiet && !options.regenerate && !editing ? tx("请看这张截图", "Please look at this screenshot") : "");
     if ((!content && !quiet) || (sending && abortRef.current) || scopeChangeRef.current) return;
     if (reasoningEfforts[reasoningKey] && reasoningCapability.loading) { toast(tx("正在读取推理能力，请稍候", "Loading reasoning support; please wait")); return; }

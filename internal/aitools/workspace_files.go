@@ -278,6 +278,9 @@ func wasRead(ctx context.Context, w workspaceCall, abs string) bool {
 // changeResult records a change and builds what the tool returns.
 func (d *Deps) recordChange(ctx context.Context, w workspaceCall, change ai.WorkspaceChange, diff string) (map[string]any, error) {
 	change.UserID, change.WorkspaceID, change.RunID = w.call.UserID, w.ws.ID, workspaceRunID(ctx)
+	if isInstructionFile(change.Path) || isInstructionFile(change.ToPath) {
+		ai.ForgetProjectFiles(w.ws.ID)
+	}
 	stored, err := d.AI.RecordWorkspaceChange(ctx, change)
 	if err != nil {
 		return nil, fmt.Errorf("the file changed but the change could not be recorded: %w", err)
