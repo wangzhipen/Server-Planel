@@ -1,5 +1,18 @@
 [
   {
+    "release": 421,
+    "date": "2026-11-23",
+    "items": [
+      {"area":"client","zh":"客户端 2.7：本机工作区的语言服务器和个人 MCP 服务器由客户端运行，随客户端关闭而结束；客户端 AI 设置里能看到个人技能和 MCP，并打开它们所在的文件夹","en":"Client 2.7: the client runs language servers for local workspaces and your personal MCP servers, and they stop when the client closes; the client’s AI settings list your personal skills and MCP servers and open their folder"},
+      {"area":"panel","zh":"AI 运行中插话：助手工作时可以继续发消息，它会在下一个合适的时机看到；加急的消息会立刻打断正在生成的回答","en":"Speak up while the AI works: messages sent during a run reach the assistant at its next safe point, and an urgent one interrupts the answer being written"},
+      {"area":"panel","zh":"AI 精确理解代码：按工作区语言启动已安装的语言服务器（gopls、TypeScript、Pyright、rust-analyzer、clangd、jdtls），助手可以跳转定义、找引用、看类型、按符号重命名，改完代码自动附上新出现的错误；编辑器里也有悬停、跳转和红线","en":"Exact code understanding: installed language servers (gopls, TypeScript, Pyright, rust-analyzer, clangd, jdtls) start per workspace, so the assistant can go to definitions, find references, read types and rename symbols, and sees new errors after each edit; the editor gets hovers, go-to-definition and error underlines too"},
+      {"area":"panel","zh":"AI 技能：工作区或个人目录的 .server-panel/skills/ 里放 SKILL.md，助手需要时才读入全文；内置建站模板、部署检查清单、代码审查、写测试四个","en":"AI skills: a SKILL.md under .server-panel/skills/ in a workspace or your own folder is read by the assistant only when needed; four come built in: site templates, a deploy checklist, code review and writing tests"},
+      {"area":"panel","zh":"AI 斜杠命令：输入框里 / 列出 /plan、/review、/compact、/model、/rewind 等内置命令，以及 .server-panel/commands/ 里你自己写的命令和提示词库","en":"AI slash commands: / in the message box lists built-ins such as /plan, /review, /compact, /model and /rewind, your own commands from .server-panel/commands/ and the prompt library"},
+      {"area":"panel","zh":"AI 的 MCP 服务器：工作区或个人目录的 .server-panel/mcp.json 可以接入 MCP 服务器；运行本机程序的只在客户端里运行，第一次启用和配置改动后都要你确认，工具默认要确认后才执行","en":"MCP servers for the AI: .server-panel/mcp.json in a workspace or your own folder adds MCP servers; ones that run a local program run only in the client, each needs your confirmation the first time and after any change, and their tools ask before running"},
+      {"area":"panel","zh":"AI 的 @ 附件：输入 @ 选工作区文件、文件夹、终端输出或上一次的错误，随消息一起发给助手","en":"@ attachments: type @ to attach a workspace file, a folder, terminal output or the last error to your message"}
+    ]
+  },
+  {
     "release": 420,
     "date": "2026-11-22",
     "items": [
