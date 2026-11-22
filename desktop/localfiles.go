@@ -200,8 +200,12 @@ const (
 )
 
 func (a *App) pickFolder(w *Window) (string, bool) {
+	return a.pickFolderTitled(w, a.t("选择要在本机栏中打开的文件夹", "Choose a folder to open in the local pane"))
+}
+
+func (a *App) pickFolderTitled(w *Window, caption string) (string, bool) {
 	display := make([]uint16, windows.MAX_PATH)
-	title, _ := windows.UTF16PtrFromString(a.t("选择要在本机栏中打开的文件夹", "Choose a folder to open in the local pane"))
+	title, _ := windows.UTF16PtrFromString(caption)
 	info := browseInfo{Owner: windows.HWND(w.hwnd), DisplayName: &display[0], Title: title, Flags: bifReturnOnlyFSDirs | bifNewDialogStyle}
 	list, _, _ := procSHBrowseForFolderW.Call(uintptr(unsafe.Pointer(&info)))
 	if list == 0 {

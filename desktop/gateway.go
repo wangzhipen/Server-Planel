@@ -302,6 +302,8 @@ func (g *Gateway) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		writer.Header().Set("Content-Type", "application/json")
 		writer.Header().Set("Cache-Control", "no-store")
 		_, _ = io.WriteString(writer, `{"frontendHash":"client"}`)
+	case requestPath == "/__local/ai-folders":
+		g.serveAIFolders(writer)
 	case requestPath == "/__local/shells":
 		g.serveLocalShells(writer)
 	case requestPath == "/__local/files" || requestPath == "/__local/file":

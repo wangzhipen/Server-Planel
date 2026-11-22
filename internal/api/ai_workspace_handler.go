@@ -23,6 +23,7 @@ type AIWorkspaceFiles interface {
 	WorkspaceSave(ctx context.Context, userID, role, workspaceID, file, content, expectedHash string) (any, error)
 	WorkspaceBuild(ctx context.Context, userID, role, workspaceID string) (any, error)
 	StopPreview(ctx context.Context, userID, role, workspaceID, token string) error
+	WorkspaceOpenLocal(ctx context.Context, userID, role, deviceID, path string) (any, error)
 }
 
 // AIWorkspaceHandler serves the AI workspaces (AG3): the list, forgetting
@@ -35,6 +36,7 @@ type AIWorkspaceHandler struct {
 func RegisterAIWorkspaceRoutes(group *gin.RouterGroup, h *AIWorkspaceHandler) {
 	group.GET(generated.GinPath("ai.workspaces"), h.List)
 	group.DELETE(generated.GinPath("ai.workspace.delete"), h.Forget)
+	group.POST(generated.GinPath("ai.workspace.local"), h.OpenLocal)
 	group.GET(generated.GinPath("ai.workspace.tree"), h.Tree)
 	group.GET(generated.GinPath("ai.workspace.file"), h.Read)
 	group.GET(generated.GinPath("ai.workspace.changes"), h.Changes)
@@ -288,4 +290,28 @@ func (h *AIWorkspaceHandler) StopPreview(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+// OpenLocal opens a folder the person picked in the Windows client as a
+// workspace on that computer (DA1).
+func (h *AIWorkspaceHandler) OpenLocal(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok || !h.files(c) {
+		return
+	}
+	var request generated.V8AIWorkspaceLocalRequest
+	if err := c.ShouldBindJSON(&request); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request"})
+		return
+	}
+	result, err := h.Files.WorkspaceOpenLocal(c.Request.Context(), actor.ID, actor.Role, request.DeviceId, request.Path)
+	if err != nil {
+		h.fail(c, err)
+		return
+	}
+	workspace := result
+	if value, ok := result.(map[string]any); ok {
+		workspace = value["workspace"]
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "workspace": workspace})
 }

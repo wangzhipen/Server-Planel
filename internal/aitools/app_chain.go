@@ -223,7 +223,7 @@ func healthyCode(code string) bool {
 }
 
 func (d *Deps) serviceSetup(ctx context.Context, call ai.LocalCall) (any, error) {
-	w, err := d.changeWorkspace(ctx, call)
+	w, err := d.hostChangeWorkspace(ctx, call)
 	if err != nil {
 		return nil, err
 	}
@@ -281,7 +281,7 @@ func (d *Deps) serviceSetup(ctx context.Context, call ai.LocalCall) (any, error)
 }
 
 func (d *Deps) serviceRemove(ctx context.Context, call ai.LocalCall) (any, error) {
-	w, err := d.changeWorkspace(ctx, call)
+	w, err := d.hostChangeWorkspace(ctx, call)
 	if err != nil {
 		return nil, err
 	}
@@ -349,7 +349,7 @@ func upstreamURL(raw string) (string, error) {
 
 func (d *Deps) planSite(ctx context.Context, call ai.LocalCall) (workspaceCall, sitePlan, error) {
 	var plan sitePlan
-	w, err := d.changeWorkspace(ctx, call)
+	w, err := d.hostChangeWorkspace(ctx, call)
 	if err != nil {
 		return w, plan, err
 	}
@@ -497,7 +497,7 @@ func deployMode(ws ai.Workspace, arguments map[string]any) string {
 }
 
 func (d *Deps) askForDeploy(ctx context.Context, call ai.LocalCall) bool {
-	w, err := d.workspace(ctx, call)
+	w, err := d.hostWorkspace(ctx, call)
 	if err != nil {
 		return false
 	}
@@ -518,7 +518,7 @@ func deployKey(ws ai.Workspace, arguments map[string]any) string {
 }
 
 func (d *Deps) wsDeploy(ctx context.Context, call ai.LocalCall) (any, error) {
-	w, err := d.changeWorkspace(ctx, call)
+	w, err := d.hostChangeWorkspace(ctx, call)
 	if err != nil {
 		return nil, err
 	}

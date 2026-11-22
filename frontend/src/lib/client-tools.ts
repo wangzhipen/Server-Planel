@@ -5,6 +5,8 @@
 // result. In a browser there is no host: the card says it needs the client,
 // and skipping it tells the model to go another way.
 
+import { clientDevice } from "@/lib/ai-workspace-choice";
+
 export const CLIENT_PENDING = "client_pending";
 
 export type ClientToolOutcome = { ok: boolean; content?: string; error?: string; image?: string };
@@ -33,8 +35,10 @@ export function clientToolHost() {
 }
 
 /** What this page offers the model in a turn, or nothing outside the client. */
-export function clientOffer(): { tools: string[] } | undefined {
-  return host && host.tools.length ? { tools: [...host.tools] } : undefined;
+export function clientOffer(): { tools: string[]; device?: string } | undefined {
+  const device = clientDevice();
+  if (!(host && host.tools.length) && !device) return undefined;
+  return { tools: host ? [...host.tools] : [], ...(device ? { device } : {}) };
 }
 
 const tokenPattern = /^ct_[0-9a-f]{32}$/;

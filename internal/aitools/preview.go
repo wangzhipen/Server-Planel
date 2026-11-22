@@ -48,7 +48,7 @@ func (d *Deps) askForPreview(ctx context.Context, call ai.LocalCall) bool {
 	if arg(call.Arguments, "kind") != "dev" {
 		return false
 	}
-	w, err := d.workspace(ctx, call)
+	w, err := d.hostWorkspace(ctx, call)
 	if err != nil {
 		return false
 	}
@@ -119,7 +119,7 @@ func (d *Deps) previewStart(ctx context.Context, call ai.LocalCall) (any, error)
 	if kind != "static" {
 		return nil, errors.New("kind 需要是 static 或 dev")
 	}
-	w, err := d.workspace(ctx, call)
+	w, err := d.hostWorkspace(ctx, call)
 	if err != nil {
 		return nil, err
 	}
@@ -154,7 +154,7 @@ func (w workspaceCall) targetPath(value string) (string, error) {
 }
 
 func (d *Deps) previewDev(ctx context.Context, call ai.LocalCall) (any, error) {
-	w, err := d.changeWorkspace(ctx, call)
+	w, err := d.hostChangeWorkspace(ctx, call)
 	if err != nil {
 		return nil, err
 	}
@@ -215,7 +215,7 @@ func (d *Deps) waitForPort(ctx context.Context, call ai.LocalCall, hostID string
 }
 
 func (d *Deps) previewStop(ctx context.Context, call ai.LocalCall) (any, error) {
-	w, err := d.workspace(ctx, call)
+	w, err := d.hostWorkspace(ctx, call)
 	if err != nil {
 		return nil, err
 	}

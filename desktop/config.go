@@ -141,6 +141,7 @@ type Config struct {
 	Lock         LockSettings     `json:"lock"`
 	MiniHosts    []string         `json:"miniHosts,omitempty"`  // the hosts the mini monitor shows; empty is all
 	LocalRoots   []LocalRoot      `json:"localRoots,omitempty"` // folders the file manager's local pane may open
+	AIRoots      []LocalRoot      `json:"aiRoots,omitempty"`    // folders the AI assistant may work in (DA1)
 	// Downloads at once, and their shared speed limit in KB/s (0 is none).
 	DownloadConcurrency int `json:"downloadConcurrency,omitempty"`
 	DownloadRateKB      int `json:"downloadRateKB,omitempty"`

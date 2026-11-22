@@ -261,6 +261,12 @@ routes:
     path: /api/v8/ai/workspaces
     response: V8AIWorkspaces
     permission: authenticated
+  - name: ai.workspace.local
+    method: POST
+    path: /api/v8/ai/workspaces/local
+    request: V8AIWorkspaceLocalRequest
+    response: V8AIWorkspaceLocal
+    permission: authenticated
   - name: ai.workspace.delete
     method: DELETE
     path: /api/v8/ai/workspaces/{workspaceId}
@@ -681,6 +687,7 @@ schema:
       confirmActions: object[]?
       client: object?
       clientResults: object[]?
+      workspaceId: string?
       page: object?
   V8AIAnswerRatings:
     fields:
@@ -952,6 +959,14 @@ schema:
     fields:
       success: boolean
       workspaces: object[]
+  V8AIWorkspaceLocalRequest:
+    fields:
+      deviceId: string
+      path: string
+  V8AIWorkspaceLocal:
+    fields:
+      success: boolean
+      workspace: object
   V8AIClientDevices:
     fields:
       success: boolean

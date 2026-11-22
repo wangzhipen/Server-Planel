@@ -316,6 +316,10 @@ func (w *Window) onMessage(message, source string) {
 		ui(func() { a.addLocalRoot(w) })
 	case "localRootRemove":
 		a.removeLocalRoot(w, m.ID)
+	case "aiFolderAdd":
+		ui(func() { a.addAIRoot(w) })
+	case "aiFolderRemove":
+		a.removeAIRoot(w, m.ID)
 	case "saveCancel":
 		a.cancelDownload(m.ID)
 	case "saveReveal":

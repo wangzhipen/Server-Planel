@@ -16,6 +16,10 @@ import (
 
 type workspaceFilesStub struct{ err error }
 
+func (s workspaceFilesStub) WorkspaceOpenLocal(context.Context, string, string, string, string) (any, error) {
+	return nil, nil
+}
+
 func (s workspaceFilesStub) WorkspaceTree(_ context.Context, userID, role, id, dir string, depth int) (any, error) {
 	if s.err != nil {
 		return nil, s.err

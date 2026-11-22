@@ -69,6 +69,15 @@ func (s *Service) ConversationWorkspaces(ctx context.Context, userID, conversati
 
 // workspacePrompt is the system prompt's section for a conversation that
 // works in workspaces (design §8). Ordinary questions never carry it.
+// clientBashRoot is a Windows folder as Git Bash names it.
+func clientBashRoot(root string) string {
+	value := strings.ReplaceAll(root, "\\", "/")
+	if len(value) >= 2 && value[1] == ':' {
+		value = "/" + strings.ToLower(value[:1]) + value[2:]
+	}
+	return strings.TrimRight(value, "/")
+}
+
 func workspacePrompt(workspaces []Workspace) string {
 	if len(workspaces) == 0 {
 		return ""
@@ -76,6 +85,9 @@ func workspacePrompt(workspaces []Workspace) string {
 	lines := make([]string, 0, len(workspaces))
 	for _, ws := range workspaces {
 		line := "- " + ws.ID + "：主机 " + ws.HostID + " 的 " + ws.Root
+		if ws.Backend == WorkspaceOnClient {
+			line = "- " + ws.ID + "：用户自己电脑（Windows）上的 " + ws.Root + "；工具在这台电脑上用 Git Bash 运行，路径写成 " + clientBashRoot(ws.Root) + "，命令用 sh 语法（npm、go、python 等用 Windows 上安装的版本）；不能用 service_setup / site_proxy / ws_deploy / preview_start，要上线就把项目推到 git 或传到主机工作区"
+		}
 		if ws.Git {
 			line += "（git）"
 		}

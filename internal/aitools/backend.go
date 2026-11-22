@@ -2,6 +2,7 @@ package aitools
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"strings"
 	"time"
@@ -96,12 +97,34 @@ func (clientBackend) authorize(_ context.Context, d *Deps, call ai.LocalCall, ws
 	return nil
 }
 
-func (clientBackend) script(context.Context, *Deps, workspaceCall, string, time.Duration) (hostexec.Result, error) {
-	return hostexec.Result{}, errClientWorkspaceTool
+// script runs the same script a host would, with Git Bash in the folder
+// (DA1): ws.Root is the folder as Git Bash names it, winRoot as Windows does.
+func (clientBackend) script(ctx context.Context, d *Deps, w workspaceCall, body string, timeout time.Duration) (hostexec.Result, error) {
+	if w.winRoot == "" {
+		return hostexec.Result{}, errClientWorkspaceTool
+	}
+	seconds := int(timeout / time.Second)
+	if seconds <= 0 {
+		seconds = 120
+	}
+	started := time.Now()
+	var out struct {
+		Output   string `json:"output"`
+		ExitCode int    `json:"exitCode"`
+		TimedOut bool   `json:"timedOut"`
+	}
+	if err := d.clientOp(ctx, w.call.UserID, w.ws.DeviceID, "ws.sh", map[string]any{"root": w.winRoot, "script": resolveScript(w.ws.Root) + body, "seconds": seconds}, &out); err != nil {
+		return hostexec.Result{}, err
+	}
+	return hostexec.Result{HostID: w.ws.HostID, Output: out.Output, ExitCode: out.ExitCode, TimedOut: out.TimedOut, Transport: "client", DurationMS: time.Since(started).Milliseconds()}, nil
 }
 
-func (clientBackend) put(context.Context, *Deps, workspaceCall, string, []byte) error {
-	return errClientWorkspaceTool
+// put writes a whole file natively on the computer.
+func (clientBackend) put(ctx context.Context, d *Deps, w workspaceCall, file string, data []byte) error {
+	if w.winRoot == "" {
+		return errClientWorkspaceTool
+	}
+	return d.clientOp(ctx, w.call.UserID, w.ws.DeviceID, "ws.put", map[string]any{"root": w.winRoot, "file": file, "data": base64.StdEncoding.EncodeToString(data)}, nil)
 }
 
 func (clientBackend) op(ctx context.Context, d *Deps, w workspaceCall, name string, args, out any) error {

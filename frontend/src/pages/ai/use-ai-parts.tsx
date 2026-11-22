@@ -16,6 +16,7 @@ import { AssistantMessage, CaseCard } from "@/pages/ai/messages";
 import { isQuietRead, ToolGroup } from "@/pages/ai/tool-cards";
 import { ModelPicker, ModeSwitch, ScopePicker, showsReasoningEffort } from "@/pages/ai/pickers";
 import { PageContextChips } from "@/components/ai-page-context";
+import { WorkspacePicker } from "@/components/ai-workspace/workspace-picker";
 import type { useAIState } from "@/pages/ai/use-ai-state";
 import type { useAIConversation } from "@/pages/ai/use-ai-conversation";
 import type { useAIActions } from "@/pages/ai/use-ai-actions";
@@ -89,6 +90,7 @@ export function useAIParts(ctx: ReturnType<typeof useAIState> & ReturnType<typeo
           {showsReasoningEffort(activeMode, activeReasoningEffort) && <ReasoningEffortPicker key={reasoningKey} providerId={activeProviderId} model={activeModel} value={activeReasoningEffort} capability={currentReasoningCapability} admin={isAdmin} disabled={sending || scopeChanging || !provider} tx={tx} onTested={() => reasoningCapability.reload()} onChange={(value) => { const next = { ...reasoningEfforts, [reasoningKey]: value }; setReasoningEfforts(next); writePrefs({ reasoningEfforts: next }); }} />}
           <ToolbarDivider />
           <ScopePicker hosts={hostList} value={scopeHost} onChange={changeScope} disabled={sending || scopeChanging} compact={overlay} tx={tx} />
+          <WorkspacePicker conversationId={conversationId} disabled={sending} />
           {!memoryOn && <PlainButton type="button" onClick={toggleMemory} title={t("ai.composer.memoryOffHint")} className="inline-flex h-7 items-center gap-1 rounded-full bg-muted px-2 text-micro text-muted-foreground hover:text-foreground"><Brain className="h-3 w-3" />{t("ai.composer.memoryOff")}</PlainButton>}
           {autonomy === "auto" && <PlainButton type="button" onClick={toggleAutonomy} title={t("ai.composer.autoHint")} className="inline-flex h-7 items-center gap-1 rounded-full bg-warning/10 px-2 text-micro text-warning hover:bg-warning/15"><FastForward className="h-3 w-3" />{t("ai.composer.auto")}</PlainButton>}
           </div>

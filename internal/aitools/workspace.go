@@ -106,6 +106,32 @@ func pruneExpr() string {
 type workspaceCall struct {
 	ws   ai.Workspace
 	call ai.LocalCall
+	// winRoot is a client workspace's folder as Windows names it
+	// (D:\code\shop); ws.Root is then the same folder as Git Bash names it
+	// (/d/code/shop), which the scripts and path checks use (DA1).
+	winRoot string
+}
+
+func (w workspaceCall) onClient() bool { return w.ws.Backend == ai.WorkspaceOnClient }
+
+// newWorkspaceCall resolves a workspace for the tools.
+func newWorkspaceCall(ws ai.Workspace, call ai.LocalCall) workspaceCall {
+	w := workspaceCall{ws: ws, call: call}
+	if ws.Backend == ai.WorkspaceOnClient {
+		w.winRoot = ws.Root
+		w.ws.Root = msysPath(ws.Root)
+	}
+	return w
+}
+
+// msysPath is a Windows folder as Git Bash names it: D:\code\shop is
+// /d/code/shop.
+func msysPath(windowsPath string) string {
+	value := strings.ReplaceAll(strings.TrimSpace(windowsPath), "\\", "/")
+	if len(value) >= 2 && value[1] == ':' {
+		value = "/" + strings.ToLower(value[:1]) + value[2:]
+	}
+	return strings.TrimRight(path.Clean(value), "/")
 }
 
 // linuxHostForAI checks the caller may work on a host's files with the AI.
@@ -131,14 +157,19 @@ func (d *Deps) linuxHostForAI(ctx context.Context, call ai.LocalCall, hostID str
 	return d.requireLevel(call, hostID, hosts.LevelOperate)
 }
 
-// workspace finds the workspace a call names, or the one the user used last
-// (on the conversation's host when it has one).
+// workspace finds the workspace a call names, the one the conversation is
+// working in (the folder picked in the client), or the one the user used
+// last on the conversation's host.
 func (d *Deps) workspace(ctx context.Context, call ai.LocalCall) (workspaceCall, error) {
 	if d.AI == nil {
 		return workspaceCall{}, errors.New("workspaces are unavailable")
 	}
 	var ws ai.Workspace
-	if id := arg(call.Arguments, "workspaceId"); id != "" {
+	id := arg(call.Arguments, "workspaceId")
+	if id == "" {
+		id = ai.ActiveWorkspace(ctx)
+	}
+	if id != "" {
 		found, err := d.AI.Workspace(ctx, call.UserID, id)
 		if err != nil {
 			return workspaceCall{}, err
@@ -150,6 +181,7 @@ func (d *Deps) workspace(ctx context.Context, call ai.LocalCall) (workspaceCall,
 			return workspaceCall{}, err
 		}
 		for _, item := range items {
+			// A folder on a computer is used only when named or picked.
 			if item.Backend == ai.WorkspaceOnClient {
 				continue
 			}
@@ -162,43 +194,37 @@ func (d *Deps) workspace(ctx context.Context, call ai.LocalCall) (workspaceCall,
 			return workspaceCall{}, ai.ErrWorkspaceNotFound
 		}
 	}
-	// Tools without a client form yet stop here for a workspace on the
-	// user's computer (DA1 moves them over one by one).
-	if ws.Backend == ai.WorkspaceOnClient {
-		return workspaceCall{}, errClientWorkspaceTool
-	}
 	if err := backendOf(ws).authorize(ctx, d, call, ws); err != nil {
 		return workspaceCall{}, err
 	}
 	d.AI.NoteRunWorkspace(ctx, call.UserID, ws.ID)
-	return workspaceCall{ws: ws, call: call}, nil
+	return newWorkspaceCall(ws, call), nil
 }
 
-// anyWorkspace is workspace for a tool that works in both kinds (DA1).
-func (d *Deps) anyWorkspace(ctx context.Context, call ai.LocalCall) (workspaceCall, error) {
-	if d.AI == nil {
-		return workspaceCall{}, errors.New("workspaces are unavailable")
+// hostWorkspace is workspace for the tools that work only on a Linux host
+// (services, sites, deploys, previews through the Agent tunnel).
+func (d *Deps) hostWorkspace(ctx context.Context, call ai.LocalCall) (workspaceCall, error) {
+	w, err := d.workspace(ctx, call)
+	if err == nil && w.onClient() {
+		return workspaceCall{}, errClientWorkspaceTool
 	}
-	id := arg(call.Arguments, "workspaceId")
-	if id == "" {
-		return d.workspace(ctx, call)
+	return w, err
+}
+
+// hostChangeWorkspace is changeWorkspace for host-only tools.
+func (d *Deps) hostChangeWorkspace(ctx context.Context, call ai.LocalCall) (workspaceCall, error) {
+	w, err := d.changeWorkspace(ctx, call)
+	if err == nil && w.onClient() {
+		return workspaceCall{}, errClientWorkspaceTool
 	}
-	ws, err := d.AI.Workspace(ctx, call.UserID, id)
-	if err != nil {
-		return workspaceCall{}, err
-	}
-	if err := backendOf(ws).authorize(ctx, d, call, ws); err != nil {
-		return workspaceCall{}, err
-	}
-	d.AI.NoteRunWorkspace(ctx, call.UserID, ws.ID)
-	return workspaceCall{ws: ws, call: call}, nil
+	return w, err
 }
 
 // run runs a workspace script (resolveScript is prepended) and returns its
 // output; an "ERR …" first line becomes the error.
 func (d *Deps) runInWorkspace(ctx context.Context, w workspaceCall, body string, timeout time.Duration) (string, hostexec.Result, error) {
 	result, err := backendOf(w.ws).script(ctx, d, w, body, timeout)
-	if errors.Is(err, errClientWorkspaceTool) {
+	if errors.Is(err, errClientWorkspaceTool) || err != nil && w.onClient() {
 		return "", result, err
 	}
 	if err != nil {
@@ -239,7 +265,7 @@ func (d *Deps) workspaceTools(operator bool) []ai.LocalTool {
 		return nil
 	}
 	tools := []ai.LocalTool{
-		{Name: "ws_open", ReadOnly: true, Description: "打开（绑定）主机上的一个项目目录作为工作区，并探测它：属主、是否 git 仓库、语言与包管理器、package.json 脚本 / Makefile 目标、主机上可用的 rg/git/node/go/python/docker、文件数与体积。之后 code_* / git_* 工具都在这个目录里工作，路径用相对路径。读懂或修改一个真实项目前先调用；只支持 Linux 主机。", Parameters: object(map[string]any{"hostId": str(hostIDHelp), "root": str("项目目录的绝对路径，如 /srv/apps/shop")}, "root"), Run: d.wsOpen},
+		{Name: "ws_open", ReadOnly: true, Description: "打开（绑定）主机上的一个项目目录作为工作区，并探测它：属主、是否 git 仓库、语言与包管理器、package.json 脚本 / Makefile 目标、主机上可用的 rg/git/node/go/python/docker、文件数与体积。之后 code_* / git_* 工具都在这个目录里工作，路径用相对路径。读懂或修改一个真实项目前先调用。主机工作区只支持 Linux；用户在客户端里对话时，root 也可以是用户电脑上的文件夹（Windows 路径，如 D:\\code\\shop，必须是用户在客户端里允许 AI 使用的文件夹），工具在那台电脑上用 Git Bash 运行。", Parameters: object(map[string]any{"hostId": str(hostIDHelp), "root": str("项目目录的绝对路径：主机上如 /srv/apps/shop；用户电脑上如 D:\\code\\shop"), "deviceId": str("打开用户另一台电脑上的文件夹时填那台电脑的设备 ID；不填就是当前客户端")}, "root"), Run: d.wsOpen},
 		{Name: "ws_list", ReadOnly: true, Description: "列出你打开过的工作区（主机、目录、探测结果、最近使用时间）。", Parameters: object(map[string]any{}), Run: d.wsList},
 		{Name: "ws_summary", ReadOnly: true, Description: "一次读懂工作区：前两层目录树、主要语言占比、入口与构建 / 测试 / 运行命令、README 开头、最近 10 条提交。读一个陌生的大项目时第一步调用。", Parameters: wsParams(map[string]any{}), Run: d.wsSummary},
 	}
@@ -255,6 +281,9 @@ func (d *Deps) workspaceTools(operator bool) []ai.LocalTool {
 func (d *Deps) wsOpen(ctx context.Context, call ai.LocalCall) (any, error) {
 	if d.AI == nil {
 		return nil, errors.New("workspaces are unavailable")
+	}
+	if raw := arg(call.Arguments, "root"); windowsRootPattern.MatchString(raw) {
+		return d.wsOpenLocal(ctx, call, arg(call.Arguments, "deviceId"), raw)
 	}
 	hostID, err := hostArg(call)
 	if err != nil {
@@ -522,6 +551,11 @@ func (d *Deps) changeWorkspace(ctx context.Context, call ai.LocalCall) (workspac
 	w, err := d.workspace(ctx, call)
 	if err != nil {
 		return w, err
+	}
+	// A folder on the user's own computer: the person granted it to the
+	// assistant in the client; there is no host level to check.
+	if w.onClient() {
+		return w, nil
 	}
 	if d.hostAccess(ctx, w.ws.HostID) == ai.HostAIReadOnly {
 		return w, ai.ErrHostAIReadOnly

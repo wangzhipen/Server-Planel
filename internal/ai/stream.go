@@ -157,6 +157,17 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	ctx = WithRunStatus(ctx, func(status string, result map[string]any) {
 		_ = writeEvent(statusOutput, streamEvent{Type: "status", Status: status, RequestID: statusRequest, Result: result})
 	})
+	// The working folder picked for the conversation and the computer the
+	// run came from (DA1); a workspace that is not the user's is ignored.
+	if input.Client != nil && clientDeviceID.MatchString(strings.TrimSpace(input.Client.Device)) && !input.Headless {
+		ctx = WithClientDevice(ctx, strings.TrimSpace(input.Client.Device))
+	}
+	if id := strings.TrimSpace(input.WorkspaceID); id != "" && s.extensions() {
+		if _, err := s.Workspace(ctx, userID, id); err == nil {
+			ctx = WithActiveWorkspace(ctx, id)
+			s.NoteRunWorkspace(ctx, userID, id)
+		}
+	}
 	s.annotateTrace(input.RequestID, input)
 	if !s.beginRequest(input.RequestID) {
 		return ErrDuplicateRequest

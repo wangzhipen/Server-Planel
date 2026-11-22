@@ -84,8 +84,8 @@
 
 | 级别 | 消息 |
 |---|---|
-| window | `adopt` `aiDecided` `aiNotice` `aiNoticeGone` `alertGone` `alerts` `cancelConnect` `checkUpdate` `close` `closeAck` `closeCancel` `closeChoice` `closeOK` `drag` `forwardDelete` `fullscreen` `grantRevoke` `hotkeyRecording` `lang` `localEditSaved` `localEditStop` `localRootRemove` `lockNow` `lockSignOut` `max` `min` `mute` `newWindow` `notify` `openMini` `openPanel` `overview` `paletteClosed` `panelPage` `pin` `quickContinue` `quit` `ready` `recent` `resize` `saveCancel` `saveCopy` `showConnect` `switchPanel` `sysmenu` `testHello` `theme` `title` `trayDuty` `trayStatus` `trayWaiting` `unlock` `uploadProgress` `window` `windowCommit` `windowPrepare` |
-| bounded | `addressRemove` `addressUse` `applyUpdate` `certLook` `certTrust` `connect` `downloadUpdate` `exportDiagnostics` `external` `localRootAdd` `openLogs` `panelEdit` `removePanel` `revealDiagnostics` `rollbackUpdate` `saveFile` `saveReveal` `set` |
+| window | `adopt` `aiDecided` `aiFolderRemove` `aiNotice` `aiNoticeGone` `alertGone` `alerts` `cancelConnect` `checkUpdate` `close` `closeAck` `closeCancel` `closeChoice` `closeOK` `drag` `forwardDelete` `fullscreen` `grantRevoke` `hotkeyRecording` `lang` `localEditSaved` `localEditStop` `localRootRemove` `lockNow` `lockSignOut` `max` `min` `mute` `newWindow` `notify` `openMini` `openPanel` `overview` `paletteClosed` `panelPage` `pin` `quickContinue` `quit` `ready` `recent` `resize` `saveCancel` `saveCopy` `showConnect` `switchPanel` `sysmenu` `testHello` `theme` `title` `trayDuty` `trayStatus` `trayWaiting` `unlock` `uploadProgress` `window` `windowCommit` `windowPrepare` |
+| bounded | `aiFolderAdd` `addressRemove` `addressUse` `applyUpdate` `certLook` `certTrust` `connect` `downloadUpdate` `exportDiagnostics` `external` `localRootAdd` `openLogs` `panelEdit` `removePanel` `revealDiagnostics` `rollbackUpdate` `saveFile` `saveReveal` `set` |
 | sensitive | `addressAdd` `clientTool` `editLocal` `forwardSave` `forwardToggle` `mstsc` |
 | card | `cardAck` `cardApprove` `cardMute` `cardOpen` `cardReject` `cardSize` `cardSnooze` `ready` |
 
@@ -120,6 +120,11 @@
 - **bounded 级的骚扰**：脚本可以发 `removePanel` 删掉保存的面板、改面板名称或图标，或者发起下载，但下载要么弹原生「另存为」，要么只能写进已授权的文件夹（这一步本身受 files 确认约束）。这些都可以恢复，也不会让本机执行任何东西。
 - **跨面板消息**：`certTrust`、`addressUse`、`panelEdit` 可以带其他面板的 ID。`certTrust` 只接受对方真实出示的证书；`addressUse` 只能切到用户已经添加过的地址；`addressAdd` 每次都要原生确认。
 - **AI 请求的本机工具**：被注入的提示词可能让 AI 请求读剪贴板或截图。缓解办法：每次都原生确认并显示参数，不记住；结果作为数据标注给模型，不当指令；只回到发起请求的面板。
+- **AI 助手的执行通道（DA0/DA1）**：登录后客户端与面板保持一条 WebSocket（`/api/v8/ai/client-exec`，只认登录会话，不认 API 令牌），面板的 AI 任务经它在本机运行工作区工具：脚本用 Git for Windows 的 bash 运行，整文件写入由客户端原生完成。边界：
+  - 只能在用户在原生对话框里选定的「AI 工作文件夹」里运行（`ws.sh`、`ws.put` 先解析链接再检查），整盘、Windows、Program Files、整个用户目录、AppData、`.ssh`、客户端自己的目录都不能选；
+  - 以当前 Windows 用户身份运行，不提权；停止或超时时结束整棵进程树；
+  - 面板只把操作发给这个用户自己的设备。
+  - 接受的风险：被攻破的面板，或被注入提示词诱导的 AI，可以在这些文件夹里以用户身份执行命令（与面板对远程主机的权限相同）；面板侧的确认规则（D3）和改动快照是主要缓解，用户可随时从列表移除文件夹或退出登录切断通道。
 - **原生确认的社会工程**：用户可能看都不看就点「是」。所以确认框写明了来源面板和具体参数，默认选「否」，每次型的能力每次都问。
 
 ## 5. 验证

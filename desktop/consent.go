@@ -41,10 +41,10 @@ var bridgeTiers = map[string]string{
 	"mute": tierWindow, "lockNow": tierWindow, "unlock": tierWindow, "testHello": tierWindow,
 	"openMini": tierWindow, "overview": tierWindow, "checkUpdate": tierWindow, "saveCancel": tierWindow,
 	"saveCopy": tierWindow, "localEditSaved": tierWindow, "localEditStop": tierWindow,
-	"forwardDelete": tierWindow, "localRootRemove": tierWindow, "lockSignOut": tierWindow,
+	"forwardDelete": tierWindow, "localRootRemove": tierWindow, "aiFolderRemove": tierWindow, "lockSignOut": tierWindow,
 	"grantRevoke": tierWindow,
 
-	"saveFile": tierBounded, "localRootAdd": tierBounded, "saveReveal": tierBounded, "external": tierBounded,
+	"saveFile": tierBounded, "localRootAdd": tierBounded, "aiFolderAdd": tierBounded, "saveReveal": tierBounded, "external": tierBounded,
 	"openLogs": tierBounded, "exportDiagnostics": tierBounded, "revealDiagnostics": tierBounded,
 	"downloadUpdate": tierBounded, "applyUpdate": tierBounded, "rollbackUpdate": tierBounded,
 	"certLook": tierBounded, "certTrust": tierBounded, "connect": tierBounded, "removePanel": tierBounded,

@@ -32,6 +32,9 @@ const (
 type ClientInfo struct {
 	// Tools are the client tools this client can run.
 	Tools []string `json:"tools,omitempty"`
+	// Device is the client's device ID on the assistant's channel (DA0):
+	// a folder picked on this computer is opened on this device.
+	Device string `json:"device,omitempty"`
 }
 
 // ClientToolResult answers one client_pending card.

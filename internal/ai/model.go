@@ -93,6 +93,9 @@ type ChatRequest struct {
 	ConfirmActions []ChatConfirm `json:"confirmActions,omitempty"`
 	// Client is what the Windows client offers in this turn (plan CA2).
 	Client *ClientInfo `json:"client,omitempty"`
+	// WorkspaceID is the working folder picked for this conversation (DA1):
+	// the workspace tools use it when a call names none.
+	WorkspaceID string `json:"workspaceId,omitempty"`
 	// ClientResults answer client_pending cards and continue the turn.
 	ClientResults []ClientToolResult `json:"clientResults,omitempty"`
 	// OnAutoAction records a change that ran without a card.

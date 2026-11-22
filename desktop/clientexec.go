@@ -327,7 +327,6 @@ func (s *execSession) reply(id string, data []byte) {
 	_ = s.write(execFrame{Type: "result", ID: id, OK: true})
 }
 
-
 // clipHead keeps the start of a message.
 func clipHead(value string, limit int) string {
 	if len(value) <= limit {

@@ -32,6 +32,7 @@ import { metricColor, seriesColor, toneColor } from "@/lib/chart-colors";
 import { useTheme } from "@/themes/theme-provider";
 import { ProviderPauseLine } from "@/pages/ai/provider-pause";
 import { ContextMeter } from "@/components/ai-context-meter";
+import { WorkspacePicker } from "@/components/ai-workspace/workspace-picker";
 import { SidePanel } from "@/pages/ai/side-panel";
 import { panelChecklist, parsePanel } from "@/lib/ai-side-panel";
 
@@ -197,6 +198,7 @@ export function DevComponentsPage() {
       <Section title="AI run waiting for its model service">
         <ProviderPauseSample />
         <div className="flex flex-wrap gap-2"><ContextMeter usage={{ tokens: 18_000, window: 200_000, working: 133_616, compactions: 0, notes: 0 }} /><ContextMeter usage={{ tokens: 112_000, window: 200_000, working: 133_616, compactions: 2, notes: 5 }} /></div>
+        <div className="flex flex-wrap gap-2" data-testid="workspace-picker-sample"><WorkspacePicker conversationId="gallery" /></div>
       </Section>
 
       <Section title="AI work panel">

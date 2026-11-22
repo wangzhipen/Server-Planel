@@ -409,3 +409,32 @@ func (s *Service) Clients() *ClientHub {
 	})
 	return s.clients
 }
+
+// The conversation's working folder and the client it runs in (DA1).
+
+type activeWorkspaceKey struct{}
+type clientDeviceKey struct{}
+
+// WithActiveWorkspace names the workspace a run works in when a tool call
+// names none.
+func WithActiveWorkspace(ctx context.Context, workspaceID string) context.Context {
+	return context.WithValue(ctx, activeWorkspaceKey{}, workspaceID)
+}
+
+// ActiveWorkspace is the run's working folder, "" for none.
+func ActiveWorkspace(ctx context.Context) string {
+	value, _ := ctx.Value(activeWorkspaceKey{}).(string)
+	return value
+}
+
+// WithClientDevice names the user's computer the run was started from.
+func WithClientDevice(ctx context.Context, deviceID string) context.Context {
+	return context.WithValue(ctx, clientDeviceKey{}, deviceID)
+}
+
+// ClientDeviceOf is the computer the run was started from, "" when it was
+// not started in the Windows client.
+func ClientDeviceOf(ctx context.Context) string {
+	value, _ := ctx.Value(clientDeviceKey{}).(string)
+	return value
+}
