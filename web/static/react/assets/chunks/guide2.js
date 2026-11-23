@@ -1,4 +1,4 @@
-import{k as t,l as e}from"../index.js";/**
+import{h as t,i as e}from"../index.js";/**
  * @license lucide-react v0.468.0 - ISC
  *
  * This source code is licensed under the ISC license.
