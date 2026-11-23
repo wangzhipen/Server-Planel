@@ -108,6 +108,8 @@ type Service struct {
 	projectFiles     ProjectFilesLoader
 	agentFiles       AgentFilesLoader
 	extensionFiles   ExtensionFilesLoader
+	worktreeMaker    WorktreeMaker
+	gitBox           *SecretBox
 	workspaceConfigs WorkspaceConfigLoader
 	hookRunner       HookRunner
 	agents           subAgentRegistry

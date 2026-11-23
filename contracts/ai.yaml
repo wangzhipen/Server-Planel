@@ -342,6 +342,33 @@ routes:
     request: V8AIExtensionMCPRequest
     response: V8AIResult
     permission: authenticated
+  - name: ai.git.tokens
+    method: GET
+    path: /api/v8/ai/git-tokens
+    response: V8AIGitTokens
+    permission: authenticated
+  - name: ai.git.token.save
+    method: POST
+    path: /api/v8/ai/git-tokens
+    request: V8AIGitTokenRequest
+    response: V8AIGitToken
+    permission: authenticated
+  - name: ai.git.token.delete
+    method: DELETE
+    path: /api/v8/ai/git-tokens/{platform}
+    response: V8AIResult
+    permission: authenticated
+  - name: ai.workspace.worktree.merge
+    method: POST
+    path: /api/v8/ai/workspaces/{workspaceId}/worktree/merge
+    request: V8AIWorktreeMergeRequest
+    response: V8AIWorkspaceLSP
+    permission: authenticated
+  - name: ai.workspace.worktree.discard
+    method: POST
+    path: /api/v8/ai/workspaces/{workspaceId}/worktree/discard
+    response: V8AIWorkspaceLSP
+    permission: authenticated
   - name: ai.workspace.lsp
     method: POST
     path: /api/v8/ai/workspaces/{workspaceId}/lsp
@@ -1195,6 +1222,23 @@ schema:
     fields:
       success: boolean
       server: object
+  V8AIGitTokens:
+    fields:
+      success: boolean
+      tokens: object[]
+      platforms: string[]
+  V8AIGitTokenRequest:
+    fields:
+      platform: string
+      token: string
+  V8AIGitToken:
+    fields:
+      success: boolean
+      token: object
+  V8AIWorktreeMergeRequest:
+    fields:
+      message: string?
+      keep: boolean?
   V8AIWorkspaceLSPRequest:
     fields:
       op: string

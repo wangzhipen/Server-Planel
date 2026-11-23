@@ -20,7 +20,7 @@ import { useI18n } from "@/i18n";
 import { formatElapsed } from "@/lib/ai-chat";
 import { runActions, runState } from "@/lib/ai-runs";
 import { desktopPost, isDesktop } from "@/lib/desktop";
-import { agentActive, agentsLive, changeIdsByWorkspace, EMPTY_PANEL, panelBrowser, panelChecklist, panelOpenByDefault, panelTick, parsePanel, runElapsedMs, type PanelFile, type RunPanel } from "@/lib/ai-side-panel";
+import { agentActive, agentsLive, changeIdsByWorkspace, EMPTY_PANEL, panelBrowser, panelChecklist, panelOpenByDefault, panelTick, panelWorktrees, parsePanel, runElapsedMs, type PanelFile, type RunPanel } from "@/lib/ai-side-panel";
 import type { WorkspaceView } from "@/components/ai-workspace/workspace-window";
 import { cn } from "@/lib/utils";
 import { PanelTerminals, usePanelTerminals } from "@/pages/ai/side-panel-terminals";
@@ -29,6 +29,8 @@ import { StagedReview } from "@/pages/ai/side-panel-review";
 import "@/i18n/pages/ai-review";
 import type { StagedFile } from "@/lib/ai-review";
 import { PanelAgents } from "@/pages/ai/agent-table";
+import { PanelWorktrees } from "@/pages/ai/side-panel-worktrees";
+import "@/i18n/pages/ai-git";
 import "@/i18n/pages/ai-agents";
 import type { ProjectMemory } from "@/lib/ai-side-panel";
 import "@/i18n/pages/ai-project-memory";
@@ -105,7 +107,7 @@ export function useSidePanel({ conversationId, items, sending, width, docked }: 
     if (last.current !== conversationId) setDrawerOpen(false);
     last.current = conversationId;
   }, [conversationId]);
-  return { panel, checklist, browser, terminals, reloadTerminals, terminalSample: undefined as Record<string, string> | undefined, memorySample: undefined as ProjectMemory | undefined, reviewSample: undefined as StagedFile[] | undefined, tick, conversationId, open, setOpen, inline, reload: query.reload, available: Boolean(conversationId) };
+  return { panel, checklist, browser, terminals, reloadTerminals, terminalSample: undefined as Record<string, string> | undefined, memorySample: undefined as ProjectMemory | undefined, reviewSample: undefined as StagedFile[] | undefined, worktreeSample: undefined as boolean | undefined, tick, conversationId, open, setOpen, inline, reload: query.reload, available: Boolean(conversationId) };
 }
 
 export type SidePanelState = ReturnType<typeof useSidePanel>;
@@ -204,6 +206,12 @@ function SidePanelBody({ state, contextUsage, now, onAsk, busy }: { state: SideP
       {panel.agents.length > 0 && (
         <Section title={t("aiAgents.section")} extra={panel.agents.some(agentActive) ? <span className="tabular-nums">{panel.agents.filter(agentActive).length}/{panel.agents.length}</span> : undefined}>
           <PanelAgents agents={panel.agents} conversationId={state.conversationId} onChanged={state.reload} now={now} />
+        </Section>
+      )}
+
+      {panelWorktrees(panel.workspaces).length > 0 && (
+        <Section title={t("aiGit.worktrees")} extra={<span className="tabular-nums">{panelWorktrees(panel.workspaces).length}</span>}>
+          <PanelWorktrees workspaces={panel.workspaces} files={panel.files} onAsk={onAsk} onChanged={state.reload} busy={busy} sample={state.worktreeSample} />
         </Section>
       )}
 

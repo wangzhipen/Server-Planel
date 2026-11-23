@@ -18,8 +18,10 @@ import { useToast } from "@/components/ui/toast";
 import { clientDevice } from "@/lib/ai-workspace-choice";
 import { desktopPost, isDesktop } from "@/lib/desktop";
 import { parseExtensions, type ExtensionMCP, type Extensions } from "@/lib/ai-slash";
+import { GitTokens, type GitToken } from "@/pages/ai/git-tokens";
+import "@/i18n/pages/ai-git";
 
-export type ExtensionsTab = "skills" | "commands" | "mcp";
+export type ExtensionsTab = "skills" | "commands" | "mcp" | "git";
 
 function extensionsQuery(conversationId: string, workspaceId?: string, refresh?: boolean) {
   const query = new URLSearchParams();
@@ -44,7 +46,7 @@ export function useExtensions(enabled: boolean, conversationId: string, workspac
 
 const SOURCE_TONE = { builtin: "secondary", user: "outline", workspace: "default" } as const;
 
-export function ExtensionsDialog({ open, onOpenChange, tab, onTab, conversationId, workspaceId, onUseCommand, sample }: { open: boolean; onOpenChange: (open: boolean) => void; tab: ExtensionsTab; onTab: (tab: ExtensionsTab) => void; conversationId: string; workspaceId?: string; onUseCommand: (name: string) => void; sample?: Extensions }) {
+export function ExtensionsDialog({ open, onOpenChange, tab, onTab, conversationId, workspaceId, onUseCommand, sample, gitSample }: { open: boolean; onOpenChange: (open: boolean) => void; tab: ExtensionsTab; onTab: (tab: ExtensionsTab) => void; conversationId: string; workspaceId?: string; onUseCommand: (name: string) => void; sample?: Extensions; gitSample?: GitToken[] }) {
   const { t } = useI18n();
   const extensions = useExtensions(open, conversationId, workspaceId, sample);
   const data = extensions.data;
@@ -58,12 +60,12 @@ export function ExtensionsDialog({ open, onOpenChange, tab, onTab, conversationI
         </DialogHeader>
         <DialogBody className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
-            <Segmented label={t("aiExtensions.title")} value={tab} onValueChange={onTab} options={[{ value: "skills", label: t("aiExtensions.tabSkills") }, { value: "commands", label: t("aiExtensions.tabCommands") }, { value: "mcp", label: t("aiExtensions.tabMcp") }]} />
+            <Segmented label={t("aiExtensions.title")} value={tab} onValueChange={onTab} options={[{ value: "skills", label: t("aiExtensions.tabSkills") }, { value: "commands", label: t("aiExtensions.tabCommands") }, { value: "mcp", label: t("aiExtensions.tabMcp") }, { value: "git", label: t("aiGit.tabGit") }]} />
             <span className="flex-1" />
             {isDesktop() && <Button size="sm" variant="ghost" onClick={() => desktopPost({ t: "aiExtensionsOpen" })}><FolderOpen className="h-3.5 w-3.5" />{t("aiExtensions.openFolder")}</Button>}
-            <Button size="sm" variant="outline" onClick={extensions.refresh} disabled={extensions.loading}><RefreshCw className="h-3.5 w-3.5" />{t("aiExtensions.refresh")}</Button>
+            {tab !== "git" && <Button size="sm" variant="outline" onClick={extensions.refresh} disabled={extensions.loading}><RefreshCw className="h-3.5 w-3.5" />{t("aiExtensions.refresh")}</Button>}
           </div>
-          <QueryState loading={extensions.loading && !data} empty={!data} error={extensions.error} onRetry={extensions.reload} compact>
+          {tab === "git" ? <GitTokens sample={gitSample} /> : <QueryState loading={extensions.loading && !data} empty={!data} error={extensions.error} onRetry={extensions.reload} compact>
             {data && tab === "skills" && (
               <section className="space-y-2">
                 <p className="text-micro leading-4 text-muted-foreground">{t("aiExtensions.skillsHint")}</p>
@@ -103,7 +105,7 @@ export function ExtensionsDialog({ open, onOpenChange, tab, onTab, conversationI
               </section>
             )}
             {data && tab === "mcp" && <MCPServers servers={data.mcp} conversationId={conversationId} workspaceId={workspaceId} onChanged={extensions.reload} sample={Boolean(sample)} />}
-          </QueryState>
+          </QueryState>}
         </DialogBody>
       </DialogContent>
     </Dialog>

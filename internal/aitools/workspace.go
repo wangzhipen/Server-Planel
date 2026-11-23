@@ -276,6 +276,7 @@ func (d *Deps) workspaceTools(operator bool) []ai.LocalTool {
 	tools = append(tools, d.previewTools()...)
 	tools = append(tools, d.chainTools()...)
 	tools = append(tools, d.gitTools()...)
+	tools = append(tools, d.collabTools()...)
 	tools = append(tools, d.termTools()...)
 	return tools
 }

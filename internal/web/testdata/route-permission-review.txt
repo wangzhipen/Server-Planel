@@ -96,6 +96,12 @@ POST /api/v8/ai/workspaces/{workspaceId}/staged/{stagedId}
 POST /api/v8/ai/workspaces/{workspaceId}/lsp
 POST /api/v8/ai/extensions/mcp/approve
 POST /api/v8/ai/extensions/mcp/revoke
+# DA10: Git tokens are per user (user_id key); worktree merge/discard resolve
+# the workspace by owner and check change rights on its parent.
+POST /api/v8/ai/git-tokens
+DELETE /api/v8/ai/git-tokens/{platform}
+POST /api/v8/ai/workspaces/{workspaceId}/worktree/merge
+POST /api/v8/ai/workspaces/{workspaceId}/worktree/discard
 POST /api/v8/ai/memory
 POST /api/v8/ai/ops/plans
 POST /api/v8/ai/ops/plans/{planId}/cancel

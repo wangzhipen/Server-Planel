@@ -207,7 +207,7 @@ func snapshotScript(root, run, abs string, move bool) string {
 	return strings.Join([]string{
 		"inside " + shQuote(abs),
 		"S=" + shQuote(snap),
-		"if [ -e .git ] && ! grep -qx '" + wsPanelDir + "/' .git/info/exclude 2>/dev/null; then mkdir -p .git/info && echo '" + wsPanelDir + "/' >> .git/info/exclude; fi",
+		"if [ -d .git ] && ! grep -qx '" + wsPanelDir + "/' .git/info/exclude 2>/dev/null; then mkdir -p .git/info && echo '" + wsPanelDir + "/' >> .git/info/exclude; fi",
 		"if [ -e \"$S\" ]; then echo KEPT; [ " + strconv.FormatBool(move) + " = true ] && rm -rf -- \"$P\"; exit 0; fi",
 		"if [ -e \"$S.absent\" ]; then echo KEPTABSENT; [ " + strconv.FormatBool(move) + " = true ] && rm -rf -- \"$P\"; exit 0; fi",
 		"mkdir -p -- \"$(dirname -- \"$S\")\" && chmod 700 " + shQuote(root+"/"+wsPanelDir),

@@ -18,8 +18,10 @@ import (
 // Three roles are built in (explore, general, review); a workspace can add
 // its own in .server-panel/agents/*.md and the person in the same folder
 // under their home on their computer. Several run at once (3 by default, 8
-// at most, D6) and share what is left of the parent's token budget; those
-// that change files run one after another until worktrees exist (DA10).
+// at most, D6) and share what is left of the parent's token budget. One
+// that changes files works in a git worktree of its own (DA10) when the
+// workspace is a repository the person let the assistant change; otherwise
+// those run one after another.
 // A sub-agent never asks the person anything: a change that would need a
 // confirmation is not made and comes back in its conclusion.
 const (
@@ -89,6 +91,8 @@ var agentBlocked = map[string]bool{
 	"ws_deploy": true, "service_setup": true, "site_proxy": true, "preview_start": true, "preview_stop": true,
 	"project_deploy": true, "git_commit": true, "git_push": true,
 	"term_open": true, "term_send": true, "term_read": true, "term_list": true, "term_close": true,
+	"ws_worktree": true, "ws_worktree_merge": true, "ws_worktree_discard": true,
+	"git_pr": true, "pr_comment": true, "review_findings": true,
 }
 
 // SubAgentRun is what a sub-agent's run carries (ChatRequest.SubAgent).
@@ -283,6 +287,15 @@ type SubAgentView struct {
 	StartedAt  time.Time  `json:"startedAt"`
 	FinishedAt *time.Time `json:"finishedAt,omitempty"`
 	Error      string     `json:"error,omitempty"`
+	// Worktree is where a sub-agent that changes files worked (DA10).
+	Worktree *AgentWorktree `json:"worktree,omitempty"`
+}
+
+// AgentWorktree names a sub-agent's worktree.
+type AgentWorktree struct {
+	WorkspaceID string `json:"workspaceId"`
+	Branch      string `json:"branch"`
+	Root        string `json:"root"`
 }
 
 type subAgentState struct {
@@ -434,6 +447,10 @@ type AgentResult struct {
 	Tokens    int64    `json:"tokens"`
 	ElapsedMS int64    `json:"elapsedMs"`
 	Error     string   `json:"error,omitempty"`
+	// Worktree: the sub-agent's changes are on this branch, not in the
+	// person's checkout, until ws_worktree_merge brings them over.
+	Worktree *AgentWorktree `json:"worktree,omitempty"`
+	Next     string         `json:"next,omitempty"`
 }
 
 // subAgentRunner runs one sub-agent; tests replace it.
@@ -599,14 +616,25 @@ func (s *Service) runAgentTasks(ctx context.Context, call LocalCall, run subAgen
 				return
 			}
 			defer func() { <-slots }()
+			agentWorkspaces := workspaces
+			var tree *AgentWorktree
 			if def.Writes {
-				writes.Lock()
-				defer writes.Unlock()
+				if made, ok := s.agentWorktree(ctx, call, workspaces, state.view.ID, task.Title); ok {
+					tree = &AgentWorktree{WorkspaceID: made.ID, Branch: made.Branch, Root: made.Root}
+					agentWorkspaces = append([]Workspace{made}, withoutWorkspace(workspaces, made.ParentID)...)
+					state.update(func(view *SubAgentView) { view.Worktree = tree })
+				} else {
+					writes.Lock()
+					defer writes.Unlock()
+				}
 			}
 			// Each sub-agent has its own meter, retry budget and request id, as
 			// fan-out sub-runs do; its file changes count toward the parent run.
 			detached := context.WithValue(context.WithValue(ctx, usageMeterKey{}, nil), providerRetryBudgetKey{}, (*providerRetryBudget)(nil))
 			detached = context.WithValue(detached, parentRunKey{}, parentRun)
+			if tree != nil {
+				detached = WithActiveWorkspace(detached, tree.WorkspaceID)
+			}
 			subCtx, cancel := context.WithTimeout(WithRequestID(detached, parentRun+"/agent-"+state.view.ID), agentTimeout)
 			defer cancel()
 			subCtx, meter := withUsageMeter(subCtx)
@@ -640,7 +668,7 @@ func (s *Service) runAgentTasks(ctx context.Context, call LocalCall, run subAgen
 				ProviderID: providerID, Model: model, HostID: call.HostID, ContextType: agentContextType, Mode: ModeStandard,
 				Memory: &memory, Headless: true, UserRole: call.Role,
 				Messages: []ChatMessage{{Role: "user", Content: task.Task}},
-				SubAgent: &SubAgentRun{Agent: def.Name, Writes: def.Writes, Tools: allowed, Prompt: def.Prompt, Workspaces: workspaces, ConversationID: conversationID},
+				SubAgent: &SubAgentRun{Agent: def.Name, Writes: def.Writes, Tools: allowed, Prompt: def.Prompt + worktreeNote(tree), Workspaces: agentWorkspaces, ConversationID: conversationID},
 			}
 			started := time.Now()
 			answer, tools, err := run(subCtx, call.UserID, request, func(event streamEvent) {
@@ -649,7 +677,10 @@ func (s *Service) runAgentTasks(ctx context.Context, call LocalCall, run subAgen
 				}
 			})
 			_, _, tokens, _ := meter.Totals()
-			result := AgentResult{Status: "done", Answer: clipRunes(strings.TrimSpace(answer), agentAnswerLimit), Tools: tools, Tokens: tokens, ElapsedMS: time.Since(started).Milliseconds()}
+			result := AgentResult{Status: "done", Answer: clipRunes(strings.TrimSpace(answer), agentAnswerLimit), Tools: tools, Tokens: tokens, ElapsedMS: time.Since(started).Milliseconds(), Worktree: tree}
+			if tree != nil {
+				result.Next = "这个子 Agent 的改动在 worktree " + tree.WorkspaceID + "（分支 " + tree.Branch + "）里，还没进入用户的工作区：检查后用 ws_worktree_merge 合并，或用 ws_worktree_discard 丢弃。"
+			}
 			state.mu.Lock()
 			stopped = state.stopped
 			state.mu.Unlock()

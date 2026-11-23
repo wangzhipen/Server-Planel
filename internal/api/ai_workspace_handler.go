@@ -9,6 +9,7 @@ import (
 	core "github.com/dapenginfo/server-panel-v4/internal/ai"
 	"github.com/dapenginfo/server-panel-v4/internal/aitools"
 	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
+	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/gin-gonic/gin"
 )
@@ -38,6 +39,8 @@ type AIWorkspaceFiles interface {
 type AIWorkspaceHandler struct {
 	Core  *core.Service
 	Files AIWorkspaceFiles
+	// Audit records token and worktree changes (DA10); nil skips it.
+	Audit *audit.Service
 }
 
 func RegisterAIWorkspaceRoutes(group *gin.RouterGroup, h *AIWorkspaceHandler) {
@@ -65,6 +68,7 @@ func RegisterAIWorkspaceRoutes(group *gin.RouterGroup, h *AIWorkspaceHandler) {
 	registerAIPermissionRoutes(group, h)
 	registerAIReviewRoutes(group, h)
 	registerAIWorkspaceLSPRoutes(group, h)
+	registerAIGitRoutes(group, h)
 }
 
 func (h *AIWorkspaceHandler) List(c *gin.Context) {

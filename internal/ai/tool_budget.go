@@ -34,6 +34,9 @@ var requestToolTopics = []toolTopic{
 	{[]string{"浏览器", "页面", "截图", "控制台", "点一下", "browser", "screenshot", "console"}, []string{"browser_open", "browser_snapshot", "browser_screenshot", "browser_console"}},
 	{[]string{"定义", "引用", "重命名", "改名", "类型错误", "编译错误", "语言服务器", "definition", "references", "rename", "type error", "compile error", "lsp"}, []string{"lsp_definition", "lsp_references", "lsp_hover", "lsp_diagnostics", "lsp_rename"}},
 	{[]string{"终端", "交互", "开发服务器", "terminal", "interactive", "dev server", "repl"}, []string{"term_open", "term_send", "term_read"}},
+	{[]string{"审查", "评审", "review", "code review"}, []string{"review_findings", "agent_task", "pr_review", "git_status"}},
+	{[]string{"pull request", "合并请求", "拉取请求", "提pr", "提 pr", "开pr", "开 pr", "创建pr", "创建 pr", "审查pr", "审查 pr", "/pull/", "/pulls/"}, []string{"git_pr", "pr_review", "pr_comment"}},
+	{[]string{"worktree", "分支隔离", "并行改", "实验性", "合并回", "experiment"}, []string{"ws_worktree", "ws_worktree_list", "ws_worktree_merge", "ws_worktree_discard"}},
 	{[]string{"项目", "网站", "网页", "代码", "编程", "开发", "部署", "project", "website", "webpage", "code", "coding", "develop", "deploy"}, []string{"project_write", "project_read", "project_deploy", "plan_submit"}},
 }
 

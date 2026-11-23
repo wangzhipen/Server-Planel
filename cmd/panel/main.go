@@ -869,6 +869,7 @@ func main() {
 	aiService.SetProjectFilesLoader(aiTools.LoadProjectFiles)
 	aiService.SetAgentFilesLoader(aiTools.LoadAgentFiles)
 	aiService.SetExtensionFilesLoader(aiTools.LoadExtensionFiles)
+	aiService.SetWorktreeMaker(aiTools.MakeWorktree)
 	aiService.SetWorkspaceConfigLoader(aiTools.LoadWorkspaceConfig)
 	aiService.SetHookRunner(aiTools.RunHook)
 	mcpServer := &mcpserver.Server{AI: aiService, Audit: auditService, Knowledge: aiKnowledge, Version: runtimecontract.AgentVersion(), User: func(ctx context.Context, id string) (string, string, error) {
@@ -890,6 +891,7 @@ func main() {
 	aiSecretBox, aiSecretErr := ai.NewSecretBox(os.Getenv("PANEL_CREDENTIAL_ENCRYPTION_KEY"))
 	if aiSecretErr == nil {
 		aiService.SetProviderStore(ai.NewPostgresProviderStore(database, aiSecretBox))
+		aiService.SetGitTokenBox(aiSecretBox)
 	}
 	monitorService.Alerts = alertService
 	alertService.Start(context.Background(), monitorService.Collector, time.Minute)

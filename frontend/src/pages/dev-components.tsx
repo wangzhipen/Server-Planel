@@ -103,8 +103,9 @@ function ExtensionsSample() {
         <Button size="sm" variant="outline" onClick={() => setTab("skills")} data-testid="open-extensions-skills">Skills</Button>
         <Button size="sm" variant="outline" onClick={() => setTab("commands")}>Commands</Button>
         <Button size="sm" variant="outline" onClick={() => setTab("mcp")} data-testid="open-extensions-mcp">MCP</Button>
+        <Button size="sm" variant="outline" onClick={() => setTab("git")} data-testid="open-extensions-git">Git</Button>
       </div>
-      <ExtensionsDialog open={tab !== null} onOpenChange={(open) => { if (!open) setTab(null); }} tab={tab || "skills"} onTab={setTab} conversationId="" onUseCommand={() => setTab(null)} sample={sampleExtensions} />
+      <ExtensionsDialog open={tab !== null} onOpenChange={(open) => { if (!open) setTab(null); }} tab={tab || "skills"} onTab={setTab} conversationId="" onUseCommand={() => setTab(null)} sample={sampleExtensions} gitSample={[{ platform: "github", login: "octo-dev", hint: "••••9f2c", createdAt: "2026-11-20T08:00:00Z" }]} />
       <div className="relative mt-[24rem] h-px max-w-2xl" data-testid="slash-menu-sample">
         <PromptMenu prompts={slashEntries("", titles, sampleExtensions.commands).slice(0, 7)} active={1} onPick={() => undefined} onManage={() => undefined} />
       </div>
@@ -163,6 +164,11 @@ function PermissionsSample() {
   const [dialog, setDialog] = useState(false);
   const tx = (zh: string, en: string) => en || zh;
   const plan = { toolName: "plan_present", status: "success", host: "", result: { status: "presented", title: "Move the API to port 8443", plan: ["1. Change `server.listen` in `config.yaml`", "2. Restart the service", "3. Check `curl -k https://localhost:8443/health`", "", "**Risk:** clients on 8080 stop working."].join("\n") } };
+  const reviewTool = { toolName: "review_findings", status: "success", host: "", result: { scope: "uncommitted changes in /srv/shop", summary: "The discount endpoint works but trusts the client for the amount.", findings: [
+    { severity: "high", file: "server/discounts.go", line: 42, title: "The discount amount comes from the request", detail: "applyDiscount uses body.amount instead of looking the code up, so anyone can send any discount.", fix: "Look the code up in the discounts table and use its stored amount." },
+    { severity: "medium", file: "server/discounts.go", line: 18, title: "Expired codes are accepted", detail: "expires_at is read but never compared with now.", fix: "Reject codes whose expires_at is in the past." },
+    { severity: "low", file: "src/cart.ts", line: 7, title: "Unused import", fix: "Remove the import of formatPrice." },
+  ] } };
   const card = { toolName: "run_command", status: "confirmation_required", host: "", result: { confirmationToken: "gallery-token", summary: "npm run build", command: "npm run build", risk: "L2", rule: { rule: "run_command(npm run *)", scope: "workspace", workspaceId: "ws1" }, hooks: [{ command: "./guard.sh", exitCode: 0, output: "ok" }] } };
   return (
     <div className="space-y-3" data-testid="permissions-sample">
@@ -180,6 +186,7 @@ function PermissionsSample() {
       </div>
       <PlanCard tool={plan} latest busy={false} onRun={() => undefined} onRefine={() => undefined} />
       <ToolCard tool={card} hostName={() => ""} tx={tx} now={Date.now()} onConfirm={() => undefined} onAllowAlways={() => undefined} onReject={() => undefined} busy={false} />
+      <div data-testid="review-findings-sample"><ToolCard tool={reviewTool} hostName={() => ""} tx={tx} now={Date.now()} onConfirm={() => undefined} onReject={() => undefined} onAsk={() => undefined} busy={false} /></div>
     </div>
   );
 }
@@ -195,12 +202,14 @@ function SidePanelSample() {
       { workspaceId: "ws1", path: "server/api.go", kind: "A", added: 210, removed: 0, changeIds: ["b"] },
       { workspaceId: "ws1", path: "old/legacy.js", kind: "D", added: 0, removed: 44, changeIds: ["c"] },
       { workspaceId: "ws1", path: "docs/notes.md", kind: "R", toPath: "docs/archive/notes.md", added: 0, removed: 0, changeIds: ["d"] },
+      { workspaceId: "wt1", path: "server/discounts.go", kind: "A", added: 86, removed: 0, changeIds: ["e"] },
+      { workspaceId: "wt1", path: "server/discounts_test.go", kind: "A", added: 40, removed: 0, changeIds: ["f"] },
     ],
-    workspaces: [{ id: "ws1", hostId: "h1", root: "/srv/shop", git: true, writable: true }],
+    workspaces: [{ id: "ws1", hostId: "h1", root: "/srv/shop", git: true, writable: true }, { id: "wt1", hostId: "h1", root: "/srv/shop/.server-panel/worktrees/discount-code-a2c4e6", git: true, writable: true, parentId: "ws1", branch: "sp/discount-code-a2c4e6" }, { id: "wt2", hostId: "h1", root: "/srv/shop/.server-panel/worktrees/cart-cleanup-b7d1f0", git: true, writable: true, parentId: "ws1", branch: "sp/cart-cleanup-b7d1f0" }],
     staged: 2,
     agents: [
       { id: "a1", agent: "explore", title: "Find where orders are priced", status: "done", tools: 9, tokens: 41_200, budget: 150_000, startedAt: new Date(now - 6 * 60_000).toISOString(), finishedAt: new Date(now - 5 * 60_000).toISOString() },
-      { id: "a2", agent: "general", title: "Add the discount code endpoint", status: "running", writes: true, tools: 14, lastTool: "run_test", tokens: 88_000, budget: 150_000, startedAt: new Date(now - 3 * 60_000).toISOString() },
+      { id: "a2", agent: "general", title: "Add the discount code endpoint", status: "running", writes: true, worktree: { workspaceId: "wt1", branch: "sp/discount-code-a2c4e6" }, tools: 14, lastTool: "run_test", tokens: 88_000, budget: 150_000, startedAt: new Date(now - 3 * 60_000).toISOString() },
       { id: "a3", agent: "review", title: "Review the cart changes", status: "queued", tools: 0, tokens: 0, budget: 150_000, startedAt: new Date(now - 3 * 60_000).toISOString() },
       { id: "a4", agent: "explore", title: "Check the payment webhooks", status: "over_budget", tools: 31, tokens: 150_000, budget: 150_000, startedAt: new Date(now - 9 * 60_000).toISOString(), finishedAt: new Date(now - 7 * 60_000).toISOString(), error: "Used up its share of the token budget; the conclusion may be incomplete" },
     ],
@@ -220,6 +229,7 @@ function SidePanelSample() {
       { id: "stg_1", path: "src/cart.ts", kind: "edit", conversationId: "sample", runId: "run-sample", updatedAt: started, added: 3, removed: 1, hunks: [{ index: 0, line: 12, lines: ["  export function total(items: Item[]) {", "-   return items.reduce((sum, item) => sum + item.price, 0);", "+   const subtotal = items.reduce((sum, item) => sum + item.price * item.qty, 0);", "+   return applyDiscount(subtotal);", "  }"] }, { index: 1, line: 40, lines: ["  ", "+ export const FREE_SHIPPING = 99;"] }] },
       { id: "stg_2", path: "src/discount.ts", kind: "create", conversationId: "sample", runId: "run-sample", updatedAt: started, added: 6, removed: 0, hunks: [{ index: 0, line: 1, lines: ["+ export function applyDiscount(value: number) {", "+   return value;", "+ }"] }] },
     ] as StagedFile[] | undefined,
+    worktreeSample: true as boolean | undefined,
     tick: "sample",
     conversationId: "sample",
     open: true, setOpen: () => undefined, inline: true, reload: () => undefined, available: true };
@@ -230,7 +240,7 @@ function SidePanelSample() {
       <div className="flex h-[360px] overflow-hidden rounded-xl border"><SidePanel state={empty} contextUsage={null} now={now} busy={false} onAsk={() => undefined} /></div>
       <div className="w-[520px] overflow-hidden rounded-xl border bg-card text-xs"><AgentTable result={{ agents: [
         { id: "a1", agent: "explore", title: "Find where orders are priced", status: "done", tokens: 41_200, elapsedMs: 62_000, answer: "Prices are computed in server/pricing.go:48 (priceOrder), called from the cart handler at server/cart.go:112 and the checkout at server/checkout.go:73. Discounts are not applied anywhere yet." },
-        { id: "a2", agent: "general", title: "Add the discount code endpoint", status: "done", tokens: 96_500, elapsedMs: 241_000, answer: "Added POST /api/discounts/apply in server/discounts.go with tests; go test ./... passes." },
+        { id: "a2", agent: "general", title: "Add the discount code endpoint", status: "done", tokens: 96_500, elapsedMs: 241_000, worktree: { workspaceId: "wt1", branch: "sp/discount-code-a2c4e6", root: "/srv/shop/.server-panel/worktrees/discount-code-a2c4e6" }, answer: "Added POST /api/discounts/apply in server/discounts.go with tests; go test ./... passes." },
         { id: "a4", agent: "explore", title: "Check the payment webhooks", status: "over_budget", tokens: 150_000, elapsedMs: 133_000, answer: "Partial: two of three webhooks verify signatures.", error: "Used up its share of the token budget; the conclusion may be incomplete" },
       ] }} /></div>
     </div>

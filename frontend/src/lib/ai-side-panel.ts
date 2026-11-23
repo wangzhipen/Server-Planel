@@ -17,7 +17,22 @@ export type PanelFile = {
   updatedAt: string;
 };
 
-export type PanelWorkspace = { id: string; hostId: string; root: string; git: boolean; writable: boolean };
+/** parentId and branch are set on a worktree (DA10). */
+export type PanelWorkspace = { id: string; hostId: string; root: string; git: boolean; writable: boolean; parentId?: string; branch?: string };
+
+/** Where a sub-agent that changes files worked (DA10). */
+export type AgentWorktree = { workspaceId: string; branch: string };
+
+function parseWorktree(value: unknown): AgentWorktree | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const item = value as Record<string, unknown>;
+  return typeof item.workspaceId === "string" && item.workspaceId ? { workspaceId: item.workspaceId, branch: String(item.branch || "") } : undefined;
+}
+
+/** The conversation's worktrees, and the workspace each was made from. */
+export function panelWorktrees(workspaces: PanelWorkspace[]): Array<PanelWorkspace & { parent?: PanelWorkspace }> {
+  return workspaces.filter((ws) => ws.parentId).map((ws) => ({ ...ws, parent: workspaces.find((item) => item.id === ws.parentId) }));
+}
 
 /** One of the latest run's sub-agents (DA5). */
 export type PanelAgent = {
@@ -28,6 +43,7 @@ export type PanelAgent = {
   writes: boolean;
   tools: number;
   lastTool?: string;
+  worktree?: AgentWorktree;
   tokens: number;
   budget: number;
   startedAt: string;
@@ -82,7 +98,7 @@ export function parsePanel(raw: unknown): RunPanel {
       changeIds: Array.isArray(item.changeIds) ? item.changeIds.map(String) : [],
       updatedAt: String(item.updatedAt || ""),
     }));
-  const workspaces = list(panel.workspaces).map((item) => ({ id: String(item.id || ""), hostId: String(item.hostId || ""), root: String(item.root || ""), git: Boolean(item.git), writable: Boolean(item.writable) }));
+  const workspaces = list(panel.workspaces).map((item) => ({ id: String(item.id || ""), hostId: String(item.hostId || ""), root: String(item.root || ""), git: Boolean(item.git), writable: Boolean(item.writable), parentId: item.parentId ? String(item.parentId) : undefined, branch: item.branch ? String(item.branch) : undefined }));
   const agents = list(panel.agents)
     .filter((item) => typeof item.id === "string" && item.id)
     .map((item) => ({
@@ -93,6 +109,7 @@ export function parsePanel(raw: unknown): RunPanel {
       writes: Boolean(item.writes),
       tools: Number(item.tools) || 0,
       lastTool: item.lastTool ? String(item.lastTool) : undefined,
+      worktree: parseWorktree(item.worktree),
       tokens: Number(item.tokens) || 0,
       budget: Number(item.budget) || 0,
       startedAt: String(item.startedAt || ""),
@@ -103,7 +120,7 @@ export function parsePanel(raw: unknown): RunPanel {
 }
 
 /** Tools whose success changes what the panel lists. */
-export const PANEL_TOOLS = new Set(["code_edit", "code_multi_edit", "code_write", "code_move", "code_delete", "ws_revert", "ws_open", "project_to_workspace", "preview_start", "preview_stop", "git_commit", "git_pull", "git_branch", "todo_update", "term_open", "term_close", "memory_save", "agent_task"]);
+export const PANEL_TOOLS = new Set(["code_edit", "code_multi_edit", "code_write", "code_move", "code_delete", "ws_revert", "ws_open", "project_to_workspace", "preview_start", "preview_stop", "git_commit", "git_pull", "git_branch", "todo_update", "term_open", "term_close", "memory_save", "agent_task", "ws_worktree", "ws_worktree_merge", "ws_worktree_discard"]);
 
 type ToolLike = { tool?: { toolName: string; status: string; result?: unknown } };
 
@@ -262,7 +279,7 @@ export function agentsLive(items: Array<{ pending?: boolean; status?: string }>,
 }
 
 /** One row of agent_task's result, as the transcript card shows it. */
-export type AgentResultRow = { id: string; agent: string; title: string; status: AgentStatus; answer: string; tokens: number; elapsedMs: number; tools: string[]; error?: string };
+export type AgentResultRow = { id: string; agent: string; title: string; status: AgentStatus; answer: string; tokens: number; elapsedMs: number; tools: string[]; error?: string; worktree?: AgentWorktree };
 
 /** The rows of an agent_task result, wherever the card keeps them. */
 export function agentResultRows(result: unknown): AgentResultRow[] {
@@ -278,5 +295,6 @@ export function agentResultRows(result: unknown): AgentResultRow[] {
     elapsedMs: Number(row.elapsedMs) || 0,
     tools: Array.isArray(row.tools) ? row.tools.map(String) : [],
     error: typeof row.error === "string" && row.error ? row.error : undefined,
+    worktree: parseWorktree(row.worktree),
   }));
 }

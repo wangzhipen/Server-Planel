@@ -93,6 +93,8 @@ type Deps struct {
 	workspaceRun   func(ctx context.Context, hostID, script string) (hostexec.Result, error)
 	workspaceHost  func(hostID string) error
 	workspaceWrite func(file string, data []byte) error
+	// gitForgeBase points the git platform calls at a test server.
+	gitForgeBase string
 	// clientExec stands in for the Windows client channel in tests.
 	clientExec func(ctx context.Context, userID, deviceID, op string, args, out any) error
 }

@@ -51,6 +51,13 @@ func workspaceChangeContracts() map[string]changeContract {
 		"git_branch":     {verify: exitCodeVerified, noUndo: "需要时用 git branch -d 删除分支"},
 		"git_push":       {verify: exitCodeVerified, noUndo: "推送到远端后无法由面板撤销"},
 		"git_pull":       {verify: exitCodeVerified, noUndo: "需要时用 git reset 回到拉取前的版本（见 git reflog）"},
+		"ws_worktree": {verify: fieldVerified("workspaceId", "worktree 和分支已建好"),
+			noUndo: "不需要时用 ws_worktree_discard 丢弃"},
+		"ws_worktree_merge": {verify: worktreeMergeVerified,
+			noUndo: "合并不自动撤销；需要时在工作区运行 git revert -m 1 <合并提交>"},
+		"ws_worktree_discard": {verify: resultVerified, noUndo: "丢弃的 worktree 和分支无法由面板恢复"},
+		"git_pr":              {verify: fieldVerified("url", "PR 已创建"), noUndo: "PR 创建后可以在平台上关闭"},
+		"pr_comment":          {verify: fieldVerified("url", "评论已发表"), noUndo: "评论发表后可以在平台上删除"},
 		"preview_start":  {verify: fieldVerified("token", "预览地址已生成；开发服务器是否应答见结果里的 ready"), undo: undoPreviewStart},
 		"preview_stop":   {verify: resultVerified, noUndo: "需要时再用 preview_start 开启预览"},
 		"service_setup":  {verify: resultVerified, undo: undoServiceSetup},
@@ -61,6 +68,26 @@ func workspaceChangeContracts() map[string]changeContract {
 		"project_to_workspace": {verify: resultVerified,
 			noUndo: "复制到主机的文件不会自动删除；不需要时手动删除这个目录"},
 	}
+}
+
+// worktreeMergeVerified: the branch was merged, there was nothing to merge,
+// or a conflict stopped it with the workspace unchanged.
+func worktreeMergeVerified(_ context.Context, _ ai.LocalCall, result any) ai.Verification {
+	value := asMap(result)
+	conflicts := 0
+	switch list := value["conflicts"].(type) {
+	case []string:
+		conflicts = len(list)
+	case []any:
+		conflicts = len(list)
+	}
+	if conflicts > 0 {
+		return ai.Verification{OK: false, Detail: fmt.Sprintf("有 %d 个文件冲突，合并已放弃，工作区没有变化", conflicts)}
+	}
+	if merged, _ := boolField(value, "merged"); merged {
+		return ai.Verification{OK: true, Detail: "已合并，提交 " + field(value, "commit")}
+	}
+	return ai.Verification{OK: true, Detail: "worktree 里没有新的改动"}
 }
 
 // renameVerified: every file of an lsp_rename was written (each write

@@ -314,6 +314,20 @@
   - `git_pr` 在 GitHub / Gitee / GitLab 上创建 PR，令牌按用户加密保存，D13。
   - `pr_review` 读取 PR 的 diff 和评论，按清单审查并给出意见；发布评论需要确认。
 - **代码审查（DA10）**：`/review` 对当前改动或某个分支做只读审查（review 子 Agent），结果按严重程度列出，可以一键"修这一条"。
+**DA10 实现说明（2026-11-23）**
+- worktree：
+  - 存成工作区记录，多两列 `parent_id`、`branch`；目录 `<root>/.server-panel/worktrees/<task>`，分支 `sp/<task>`，任务名 `[a-z0-9-]`、最长 40。每个工作区最多 8 个，不能从 worktree 再建。
+  - 继承父工作区的"允许修改"和信任的命令；`.server-panel/` 写进仓库的 info/exclude，不会被提交。
+  - 工具：`ws_worktree`、`ws_worktree_list`、`ws_worktree_merge`、`ws_worktree_discard`。合并先提交 worktree 里没提交的改动，再在父工作区 `git merge --no-ff`；有冲突就列出文件并 `git merge --abort`，父工作区不变。合并或丢弃后删除目录、分支和记录。丢弃总是要确认。
+  - 写文件的子 Agent：父工作区是 git 仓库且允许修改时，每个各开一个 worktree 并行运行（任务名取标题加 Agent 编号后 6 位）；否则照旧轮流。子 Agent 结果里带 worktree，由主 Agent 或用户决定合并。
+  - 工作面板新增「Worktree」一节：分支、来自哪个工作区、改了几个文件，可查看、合并、丢弃（页面接口 `.../worktree/merge`、`.../worktree/discard`，记审计）。已合并或丢弃的 worktree 的文件不再列出。
+- PR：
+  - 首版 GitHub 和 Gitee（GitLab 以后）。令牌在「扩展」→「Git 平台」里保存：先向平台查一次账号再保存，按用户用 SecretBox 加密，之后只显示账号和后四位。
+  - `git_pr`（L2，总要确认）：默认先 push 当前分支，base 默认仓库的默认分支；`pr_review`（只读）读 PR 的信息、文件 diff（每个文件 12KB、合计 60KB）和评论；`pr_comment`（L2）发评论。
+  - 仓库从工作区的 origin 推出来，也可以直接给 PR 链接。Gitee 的令牌放在查询参数里，出错信息重新组织，不带网址，令牌不会进日志或回答。
+- /review：提示 AI 只读审查，最后调用 `review_findings`（本地只读工具，最多 40 条，按高、中、低排序）。对话里显示审查卡片，每条有位置、原因、改法和「修这一条」，另有「修复所有高、中问题」。
+- 子 Agent 不能用 worktree 合并/丢弃、`git_pr`、`pr_comment`、`review_findings`。
+
 - **无界面入口（DA11）**：
   - `panelctl ai run --workspace <id|host:path> "任务"`：流式输出，适合脚本和 CI；
   - `--permission-mode`、`--max-tokens`、`--output json`；

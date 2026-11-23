@@ -2,8 +2,9 @@
 // sub-agent with its conclusion) and the work panel's live list, where a
 // running one can be stopped on its own.
 import "@/i18n/pages/ai-agents";
+import "@/i18n/pages/ai-git";
 import { useState } from "react";
-import { Bot, ChevronDown, ChevronRight, Loader2, PencilLine, Square } from "lucide-react";
+import { Bot, ChevronDown, ChevronRight, GitBranch, Loader2, PencilLine, Square } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { Badge } from "@/components/ui/badge";
 import { PlainButton } from "@/components/ui/plain-button";
@@ -43,6 +44,7 @@ export function AgentTable({ result }: { result: unknown }) {
                 <span className="min-w-0 flex-1 truncate" title={row.title}>{row.title}</span>
                 <span className="shrink-0 tabular-nums text-micro text-muted-foreground">{tokenLabel(row.tokens)} · {formatDuration(row.elapsedMs / 1000)}</span>
               </PlainButton>
+              {row.worktree && <p className="ml-5 mt-0.5 inline-flex items-center gap-1 text-micro text-muted-foreground" title={t("aiGit.agentWorktree")}><GitBranch className="h-3 w-3" /><span className="font-mono">{row.worktree.branch}</span></p>}
               {row.error && <p className="ml-5 mt-0.5 text-micro text-warning">{serverText(row.error)}</p>}
               {open && (
                 <div className="ml-5 mt-1 rounded-md bg-muted/50 px-2 py-1.5">
@@ -97,6 +99,7 @@ export function PanelAgents({ agents, conversationId, onChanged, now }: { agents
               <Badge variant={statusVariant[agent.status]}>{t(`aiAgents.statuses.${agent.status}`)}</Badge>
               <span className="font-mono">{agent.agent}</span>
               {agent.writes && <span className="inline-flex items-center gap-0.5"><PencilLine className="h-3 w-3" />{t("aiAgents.writes")}</span>}
+              {agent.worktree && <span className="inline-flex min-w-0 items-center gap-0.5" title={t("aiGit.agentWorktree")}><GitBranch className="h-3 w-3 shrink-0" /><span className="truncate font-mono">{agent.worktree.branch}</span></span>}
               <span className="tabular-nums">{t("aiAgents.steps", { n: agent.tools })}</span>
               <span className="tabular-nums">{tokenLabel(agent.tokens)}{agent.budget > 0 ? ` / ${tokenLabel(agent.budget)}` : ""}</span>
               {agent.status !== "queued" && <span className="tabular-nums">{formatDuration(seconds)}</span>}

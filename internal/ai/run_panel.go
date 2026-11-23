@@ -102,17 +102,25 @@ func (s *Service) ConversationPanel(ctx context.Context, userID, conversationID 
 	if err := changeRows.Err(); err != nil {
 		return panel, err
 	}
-	panel.Files = foldChanges(changes)
 	workspaces := map[string]bool{}
-	for _, file := range panel.Files {
-		panel.Added += file.Added
-		panel.Removed += file.Removed
-		if !workspaces[file.WorkspaceID] {
-			workspaces[file.WorkspaceID] = true
+	gone := map[string]bool{}
+	for _, file := range foldChanges(changes) {
+		if !workspaces[file.WorkspaceID] && !gone[file.WorkspaceID] {
 			if ws, err := s.Workspace(ctx, userID, file.WorkspaceID); err == nil {
+				workspaces[file.WorkspaceID] = true
 				panel.Workspaces = append(panel.Workspaces, ws)
+			} else {
+				// A worktree that was merged or thrown away (DA10): its
+				// files are no longer anywhere to open or undo.
+				gone[file.WorkspaceID] = true
 			}
 		}
+		if gone[file.WorkspaceID] {
+			continue
+		}
+		panel.Files = append(panel.Files, file)
+		panel.Added += file.Added
+		panel.Removed += file.Removed
 	}
 	// Workspaces the conversation opened or read, before anything changed.
 	if used, err := s.ConversationWorkspaces(ctx, userID, conversationID); err == nil {

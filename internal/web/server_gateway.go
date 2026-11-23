@@ -519,7 +519,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterK8sExportRoutes(gateway.API(), &v8api.K8sExportHandler{K8s: s.services.K8s, Keep: k8sExportKeep(&s.services)})
 	v8api.RegisterDutyRoutes(gateway.API(), &v8api.DutyHandler{Duty: s.services.Duty, Audit: s.services.Audit, CanHost: s.dutyCanHost, Handovers: dutyHandovers(&s.services)})
 	v8api.RegisterAIExtraRoutes(gateway.API(), &v8api.AIExtraHandler{Core: s.services.AI, Diagnostics: aiv8service.NewService(s.services.AI, aiProviders, s.services.Hosts, s.services.Audit), Automation: s.services.AIAutomation, Knowledge: s.services.AIKnowledge, MCPClient: s.services.MCPClient, Evals: s.services.AIEvals, RunbookRunner: s.services.Runbooks, Audit: s.services.Audit, Hosts: s.services.Hosts})
-	v8api.RegisterAIWorkspaceRoutes(gateway.API(), &v8api.AIWorkspaceHandler{Core: s.services.AI, Files: s.services.AIWorkspaceFiles})
+	v8api.RegisterAIWorkspaceRoutes(gateway.API(), &v8api.AIWorkspaceHandler{Core: s.services.AI, Files: s.services.AIWorkspaceFiles, Audit: s.services.Audit})
 	databaseHandler := v8api.NewDatabaseHandler(s.services.DatabaseService, s.services.Credentials, s.services.DatabaseBackups, s.services.TaskCenter)
 	if s.services.Settings != nil {
 		databaseHandler.WithConnectionStore(s.services.Settings.Store)

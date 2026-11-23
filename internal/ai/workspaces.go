@@ -34,6 +34,10 @@ func init() {
 	extensionColumns = append(extensionColumns,
 		extensionColumn{"ai_workspaces", "backend TEXT NOT NULL DEFAULT 'host'"},
 		extensionColumn{"ai_workspaces", "device_id TEXT NOT NULL DEFAULT ''"},
+		// DA10: a worktree is a workspace of its own, made from a parent
+		// workspace's repository for one task, on its own branch.
+		extensionColumn{"ai_workspaces", "parent_id TEXT NOT NULL DEFAULT ''"},
+		extensionColumn{"ai_workspaces", "branch TEXT NOT NULL DEFAULT ''"},
 	)
 }
 
@@ -70,9 +74,13 @@ type Workspace struct {
 	// computer of a client workspace.
 	Backend  string `json:"backend"`
 	DeviceID string `json:"deviceId,omitempty"`
+	// ParentID and Branch are set on a worktree (DA10): the workspace it was
+	// made from and the branch it works on.
+	ParentID string `json:"parentId,omitempty"`
+	Branch   string `json:"branch,omitempty"`
 }
 
-const workspaceColumns = `id, user_id, host_id, root, owner, git, writable, detected, trusted, created_at, used_at, backend, device_id`
+const workspaceColumns = `id, user_id, host_id, root, owner, git, writable, detected, trusted, created_at, used_at, backend, device_id, parent_id, branch`
 
 type rowScanner interface{ Scan(...any) error }
 
@@ -80,7 +88,7 @@ func scanWorkspace(row rowScanner) (Workspace, error) {
 	var item Workspace
 	var git, writable int
 	var detected, trusted string
-	if err := row.Scan(&item.ID, &item.UserID, &item.HostID, &item.Root, &item.Owner, &git, &writable, &detected, &trusted, &item.CreatedAt, &item.UsedAt, &item.Backend, &item.DeviceID); err != nil {
+	if err := row.Scan(&item.ID, &item.UserID, &item.HostID, &item.Root, &item.Owner, &git, &writable, &detected, &trusted, &item.CreatedAt, &item.UsedAt, &item.Backend, &item.DeviceID, &item.ParentID, &item.Branch); err != nil {
 		return Workspace{}, err
 	}
 	item.Git, item.Writable = git != 0, writable != 0
@@ -144,7 +152,7 @@ func (s *Service) SaveWorkspace(ctx context.Context, input Workspace) (Workspace
 		buffer := make([]byte, 8)
 		_, _ = rand.Read(buffer)
 		id = "ws_" + hex.EncodeToString(buffer)
-		if _, err := s.db.ExecContext(ctx, `INSERT INTO ai_workspaces (`+workspaceColumns+`) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)`, id, input.UserID, input.HostID, input.Root, input.Owner, git, string(detected), "[]", now, now, input.Backend, input.DeviceID); err != nil {
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO ai_workspaces (`+workspaceColumns+`) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)`, id, input.UserID, input.HostID, input.Root, input.Owner, git, string(detected), "[]", now, now, input.Backend, input.DeviceID, "", ""); err != nil {
 			return Workspace{}, err
 		}
 	case err != nil:
