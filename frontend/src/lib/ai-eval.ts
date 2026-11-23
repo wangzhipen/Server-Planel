@@ -13,7 +13,11 @@ export type EvalTask = {
   elapsedMs: number;
   answer: string;
   error: string;
+  /** Tools in the order they were called: ran on the recordings, or left waiting. */
+  steps: EvalStep[];
 };
+
+export type EvalStep = { tool: string; summary: string; unrecorded: boolean; waiting: boolean };
 
 export type EvalReport = {
   score: number;
@@ -46,6 +50,16 @@ const record = (value: unknown): Record<string, unknown> => (value && typeof val
 const num = (value: unknown) => (Number.isFinite(Number(value)) ? Number(value) : 0);
 const str = (value: unknown) => (typeof value === "string" ? value : "");
 
+function steps(ran: unknown, proposed: unknown): EvalStep[] {
+  const list = (value: unknown, waiting: boolean) => (Array.isArray(value) ? value : []).map((raw) => {
+    const call = record(raw);
+    const args = record(call.arguments);
+    const summary = str(args.command) || str(args.path) || str(args.query) || str(args.name) || "";
+    return { tool: str(call.tool), summary: summary.slice(0, 160), unrecorded: call.unrecorded === true, waiting };
+  });
+  return [...list(ran, false), ...list(proposed, true)];
+}
+
 function task(raw: unknown): EvalTask {
   const item = record(raw);
   return {
@@ -61,6 +75,7 @@ function task(raw: unknown): EvalTask {
     elapsedMs: num(item.elapsedMs),
     answer: str(item.answer),
     error: str(item.error),
+    steps: steps(item.ran, item.proposed),
   };
 }
 

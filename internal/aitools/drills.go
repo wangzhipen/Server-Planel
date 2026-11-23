@@ -30,7 +30,7 @@ func (d *Deps) drillTools(admin bool) []ai.LocalTool {
 				}
 				return "还原到临时虚拟机验证（建好后删除）：" + arg(arguments, "policyId")
 			},
-			Run: d.drillRun},
+			Prepare: d.prepareDrill, Run: d.drillRun},
 	}
 }
 
@@ -110,4 +110,20 @@ func (d *Deps) drillRun(ctx context.Context, call ai.LocalCall) (any, error) {
 	}
 	result["next"] = "演练在后台进行，最长 60 分钟，进度在任务中心；之后用 backup_drill_status 查看报告"
 	return result, nil
+}
+
+// prepareDrill names the policy on the card instead of its ID.
+func (d *Deps) prepareDrill(ctx context.Context, call ai.LocalCall) (string, map[string]any, error) {
+	if d.Backups == nil {
+		return "", nil, nil
+	}
+	policy, err := d.findPolicy(ctx, call)
+	if err != nil {
+		return "", nil, err
+	}
+	name := "「" + firstNonEmpty(policy.Name, policy.ID) + "」"
+	if arg(call.Arguments, "mode") == "archive" {
+		return "归档演练（不写入主机）：备份策略" + name + "最近一次成功的备份", nil, nil
+	}
+	return "还原到临时虚拟机验证（建好后删除）：备份策略" + name + "最近一次成功的备份", nil, nil
 }

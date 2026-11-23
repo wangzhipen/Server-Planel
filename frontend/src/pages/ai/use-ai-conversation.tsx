@@ -3,6 +3,7 @@
 import "@/i18n/pages/ai-memory";
 import { useCallback, useEffect, useRef } from "react";
 import { v8Api, type V8AIChatRequest } from "@/api/v8";
+import { forgetConversation, renameOfflineConversation } from "@/lib/ai-offline-cache";
 import { errorMessage } from "@/errors";
 import type { SSEMessage } from "@/lib/sse";
 import { cancelRun, followRun as watchRun, newRunId, RunUnreachable } from "@/lib/ai-run";
@@ -100,6 +101,7 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
     try {
       if (id === conversationId && sending && runRef.current) await cancelRun(runRef.current);
       await v8Api.deleteAIConversation(id);
+      forgetConversation(id);
       if (id === conversationId) newConversation();
       conversations.reload();
     } catch (error) {
@@ -111,6 +113,7 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
     try {
       const row = (conversations.data?.conversations || []).find((item) => String((item as Record<string, unknown>).id) === renaming.id) as Record<string, unknown> | undefined;
       await v8Api.updateAIConversation(renaming.id, { title: renaming.title.trim(), hostId: String(row?.defaultHostId || "") || undefined });
+      renameOfflineConversation(renaming.id, renaming.title.trim());
       setRenaming(null);
       conversations.reload();
     } catch (error) {

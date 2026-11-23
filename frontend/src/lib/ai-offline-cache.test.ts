@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { OFFLINE_CONVERSATIONS, OFFLINE_KEY, OFFLINE_MESSAGES, OFFLINE_TEXT, forgetOffline, offlineMessages, readOffline, rememberConversation, rememberRuns } from "@/lib/ai-offline-cache";
+import { OFFLINE_CONVERSATIONS, OFFLINE_KEY, OFFLINE_MESSAGES, OFFLINE_TEXT, forgetConversation, forgetOffline, offlineMessages, readOffline, rememberConversation, rememberRuns, renameOfflineConversation } from "@/lib/ai-offline-cache";
 import { panelTarget } from "@/desktop/shell/agent-offline";
 
 const said = (role: string, content: string, extra: Record<string, unknown> = {}) => ({ role, content, ...extra });
@@ -60,5 +60,24 @@ describe("offline Agent cache (CA8)", () => {
     expect(panelTarget("https://panel.example.com")).toEqual({ target: "panel.example.com", ports: [443] });
     expect(panelTarget("http://10.0.0.2/app/x")).toEqual({ target: "10.0.0.2", ports: [80] });
     expect(panelTarget("not a url")).toBeNull();
+  });
+});
+
+// Acceptance 2026-11-23 (bug 28): deleting or renaming a conversation
+// changes the offline copy too.
+describe("offline copy follows delete and rename", () => {
+  beforeEach(() => {
+    const store = new Map<string, string>();
+    vi.stubGlobal("window", { localStorage: { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => store.set(key, value), removeItem: (key: string) => store.delete(key) } });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+  it("forgets a deleted conversation and keeps a new title", () => {
+    forgetOffline();
+    rememberConversation("u", "c1", "旧标题", [{ role: "user", content: "你好" }]);
+    rememberConversation("u", "c2", "第二个", [{ role: "user", content: "在吗" }]);
+    renameOfflineConversation("c2", "新标题");
+    forgetConversation("c1");
+    const cache = readOffline("u");
+    expect(cache.conversations.map((item) => [item.id, item.title])).toEqual([["c2", "新标题"]]);
   });
 });

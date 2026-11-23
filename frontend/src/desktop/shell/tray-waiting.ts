@@ -83,6 +83,9 @@ export function useTrayWaiting(enabled: boolean, hostName: (id?: string) => stri
     // The conversation is open here: the chat answers its card and carries on.
     if (item.conversationId && decideInChat({ conversationId: item.conversationId, tool: item.tool, summary: item.summary, approve })) {
       answer(true, words.current.t(approve ? "aiNotice.inChat" : "aiNotice.rejected"));
+      // A decline is also made by the waiting item's own id: should the chat
+      // have taken a look-alike card, this one is still declined (bug 24).
+      if (!approve) window.setTimeout(() => { void v8Api.call("POST", `/api/v8/ai/waiting/${encodeURIComponent(item.id)}/reject`).catch(() => undefined).finally(() => inboxChanged()); }, 1500);
       return;
     }
     const path = `/api/v8/ai/waiting/${encodeURIComponent(item.id)}/${approve ? "confirm" : "reject"}`;

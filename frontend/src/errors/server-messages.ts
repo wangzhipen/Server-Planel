@@ -1131,6 +1131,13 @@ export const SERVER_MESSAGES: Array<[string, string]> = [
   ["插话内容不能为空", "The message is empty"],
   ["现在是计划模式：只能调查，不能修改。调查完用 plan_present 提交方案，等用户批准后再动手","Plan mode is on: investigate only, change nothing. Present the plan with plan_present and wait for approval"],
   ["现在是计划模式：只能派只读的子 Agent（如 explore、review）调查；会改文件的子 Agent 等方案批准后再派","Plan mode is on: only read-only sub-agents (such as explore or review) can investigate; send agents that change files after the plan is approved"],
+  ["工作区里已有同名文件，没有写入任何文件：%s。换一个 dir 子目录，或先和用户确认", "The workspace already has files with these names, so nothing was written: $1. Pick another dir subfolder, or check with the user first"],
+  ["备份策略「%s」现在不能执行：%s", "The backup policy “$1” cannot run now: $2"],
+  ["数据库备份失败：%s", "The database backup failed: $1"],
+  ["监听端口需要在 %d–%d 之间（面板设置的端口映射范围）；不指定 listenPort 会自动分配", "The listen port must be between $1 and $2 (the port mapping range in the panel settings); leave listenPort out to have one assigned"],
+  ["不需要升级（面板自带 Agent %s）：%s", "No upgrade needed (the panel ships Agent $1): $2"],
+  ["没有这个备份策略：先用 backup_status 查看策略和它们的 ID", "There is no such backup policy: list the policies and their IDs with backup_status first"],
+  ["没有可以撤销的改动：这些改动已经撤销过，或者不是 AI 在这个工作区里做的；先用 ws_changes 看看有哪些改动", "There is nothing to revert: these changes were already reverted or were not made by the AI in this workspace; list them with ws_changes first"],
 ];
 
 // %s, %d, %v, %w, %q and float values such as %.0f (U-04).

@@ -101,3 +101,40 @@ func TestReadOnlyAllowsModelStyleDiagnostics(t *testing.T) {
 		}
 	}
 }
+
+// Acceptance 2026-11-23 (bug 43): plain diagnostic reads an AI runs while
+// diagnosing a clock or certificate must not wait for a confirmation.
+func TestReadOnlyDiagnosticReads(t *testing.T) {
+	for _, command := range []string{
+		"date -Ins",
+		"date +%s",
+		"date -u -R",
+		"date -d '2026-11-10' +%s",
+		"date -Ins; timedatectl show -p NTPSynchronized -p NTPService -p Timezone 2>/dev/null; systemctl is-active chronyd 2>/dev/null",
+		"openssl x509 -enddate -noout -in /etc/ssl/certs/shop.pem",
+		"openssl x509 -noout -dates -subject -in /etc/letsencrypt/live/shop/fullchain.pem",
+		"Get-Date -Format o; w32tm /query /status; w32tm /query /peers",
+		"w32tm /tz",
+	} {
+		if !ReadOnly(command) {
+			t.Errorf("%q should be read-only", command)
+		}
+	}
+	for _, command := range []string{
+		"date -s '2026-01-01'",
+		"date --set=2026-01-01",
+		"date 112312002026",
+		"date -us 10:00",
+		"openssl x509 -in /etc/ssl/private/site.pem -noout",
+		"openssl x509 -in /etc/ssl/site-key.pem -noout",
+		"openssl x509 -in cert.pem",
+		"cat /etc/ssl/certs/shop.pem",
+		"openssl x509 -noout -in a.pem; cat b.pem",
+		"w32tm /resync",
+		"w32tm /config /syncfromflags:manual",
+	} {
+		if ReadOnly(command) {
+			t.Errorf("%q must need a confirmation", command)
+		}
+	}
+}

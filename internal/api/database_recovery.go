@@ -143,7 +143,7 @@ func (h *DatabaseHandler) protectDatabase(c *gin.Context, actor hosts.User, host
 		if size < 0 {
 			size = 0
 		}
-		return recovery.Taken{Location: dump.BackupPath, Size: size, Manifest: recovery.Manifest{Tables: tables, Items: len(tables)}, Meta: meta}, nil
+		return recovery.Taken{Location: firstNonEmptyString(backupPathFrom(response.Output), dump.BackupPath), Size: size, Manifest: recovery.Manifest{Tables: tables, Items: len(tables)}, Meta: meta}, nil
 	}})
 	if err != nil {
 		return nil, err

@@ -354,7 +354,7 @@ func (h *DatabaseHandler) mutateWithInput(c *gin.Context, action, pathValue stri
 	defer cleanup()
 	response, source, task, err := h.execute(c, actor, c.Param("hostId"), action, request)
 	if err != nil {
-		if task.ID != "" {
+		if task.ID != "" && errors.Is(err, errDatabaseTaskNotRecorded) {
 			// Keep the task and any provider output visible when persistence of the
 			// lifecycle transition fails. This prevents a client from interpreting
 			// an operation with an unknown task state as a safe success/retry.
@@ -375,7 +375,7 @@ func (h *DatabaseHandler) mutateWithInput(c *gin.Context, action, pathValue stri
 			return
 		}
 		if h.backups != nil {
-			item := databaseservice.Backup{ID: uuid.NewString(), HostID: c.Param("hostId"), Engine: databaseservice.NormalizeEngine(input.Engine), Database: input.Database, Path: request.BackupPath, SHA256: checksum, CreatedAt: time.Now().UTC()}
+			item := databaseservice.Backup{ID: uuid.NewString(), HostID: c.Param("hostId"), Engine: databaseservice.NormalizeEngine(input.Engine), Database: input.Database, Path: firstNonEmptyString(backupPathFrom(response.Output), request.BackupPath), SHA256: checksum, CreatedAt: time.Now().UTC()}
 			if err := h.service.SaveBackup(c.Request.Context(), item); err != nil {
 				attachCause(c, err)
 				c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "database backup record could not be saved"})
@@ -597,7 +597,7 @@ func (h *DatabaseHandler) executeTask(c *gin.Context, actor hosts.User, hostID, 
 		updated, transitionErr := h.tasks.Transition(transitionCtx, actor.ID, actor.Role, task.ID, status, message)
 		transitionCancel()
 		if transitionErr != nil {
-			return response, source, task, fmt.Errorf("database task state could not be recorded: %w", transitionErr)
+			return response, source, task, fmt.Errorf("%w: %w", errDatabaseTaskNotRecorded, transitionErr)
 		}
 		task = updated
 	}
@@ -640,6 +640,9 @@ func (h *DatabaseHandler) writeError(c *gin.Context, err error) {
 			message = "数据库返回错误：" + reason
 		}
 		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": message})
+	case strings.HasPrefix(err.Error(), "database backup "):
+		// The Agent's own backup failures carry a path and an OS error.
+		c.JSON(http.StatusBadGateway, gin.H{"success": false, "message": "数据库备份失败：" + err.Error()})
 	default:
 		// The remote text is not echoed: it can repeat what the request
 		// carried. Unrecognised failures say where to look instead.
@@ -734,6 +737,20 @@ func databasePort(engine string) int {
 		return 5432
 	}
 	return 3306
+}
+
+// errDatabaseTaskNotRecorded: the operation ran but its task state could not
+// be saved.
+var errDatabaseTaskNotRecorded = errors.New("database task state could not be recorded")
+
+// backupPathFrom is the path an Agent reports it wrote a backup to.
+func backupPathFrom(output string) string {
+	for _, field := range strings.Fields(output) {
+		if path, ok := strings.CutPrefix(field, "path="); ok && strings.HasPrefix(path, "/") {
+			return path
+		}
+	}
+	return ""
 }
 
 func extractSHA256(value string) string {

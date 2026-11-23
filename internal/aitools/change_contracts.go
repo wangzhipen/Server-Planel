@@ -349,7 +349,7 @@ func (d *Deps) verifyHostChange(ctx context.Context, call ai.LocalCall, result a
 		if !ok {
 			return ai.Verification{OK: false, Detail: "读不到防火墙状态"}
 		}
-		listed := strings.Contains(output, request.Name)
+		listed := portListed(output, request.Name)
 		if listed == (request.Action == "open") {
 			return ai.Verification{OK: true, Detail: "防火墙状态已确认：" + request.Name}
 		}
@@ -625,4 +625,21 @@ func undoProjectDeploy(call ai.LocalCall, result any) ai.UndoPlan {
 		return ai.UndoPlan{Reason: "没有拿到网站域名"}
 	}
 	return ai.UndoPlan{Tool: "host_change", Arguments: map[string]any{"hostId": firstNonEmpty(field(value, "hostId"), call.HostID), "area": "website", "action": "delete", "domain": domain}, Summary: "删除部署的网站 " + domain}
+}
+
+// portListed: a firewall status lists a port as 65001/tcp (firewalld, ufw),
+// 65001:tcp or dpt:65001 (iptables); name is either form.
+func portListed(output, name string) bool {
+	port, proto, found := strings.Cut(strings.Replace(strings.TrimSpace(name), "/", ":", 1), ":")
+	if port == "" {
+		return false
+	}
+	if !found || proto == "" {
+		proto = "tcp"
+	}
+	pattern := `(^|[^0-9])` + regexp.QuoteMeta(port) + `\s*[/:]\s*` + regexp.QuoteMeta(proto) + `\b`
+	if regexp.MustCompile(`(?im)` + pattern).MatchString(output) {
+		return true
+	}
+	return regexp.MustCompile(`(?im)\b` + regexp.QuoteMeta(proto) + `\b.*\bdpts?:` + regexp.QuoteMeta(port) + `([^0-9]|$)`).MatchString(output)
 }

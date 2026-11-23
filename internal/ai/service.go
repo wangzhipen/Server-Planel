@@ -746,3 +746,15 @@ func clipTitle(title string, limit int) string {
 	}
 	return strings.TrimSpace(title[:cut])
 }
+
+// requestActive reports whether a chat request with this id is running.
+func (s *Service) requestActive(id string) bool {
+	id = strings.TrimSpace(id)
+	if s == nil || id == "" {
+		return false
+	}
+	s.requestMu.Lock()
+	defer s.requestMu.Unlock()
+	started, ok := s.activeReqs[id]
+	return ok && time.Since(started) <= 10*time.Minute
+}

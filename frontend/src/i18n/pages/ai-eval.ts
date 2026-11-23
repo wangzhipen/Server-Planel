@@ -41,6 +41,9 @@ const zh = {
     noAnswer: "（没有回答）",
     error: "出错：{error}",
     taskMeta: "{calls} 步 · {tokens} tokens · {seconds} 秒",
+    calls: "调用的工具",
+    unrecorded: "没有录制结果",
+    waiting: "等待确认",
   },
 };
 
@@ -84,6 +87,9 @@ const en: typeof zh = {
     noAnswer: "(no answer)",
     error: "Error: {error}",
     taskMeta: "{calls} steps · {tokens} tokens · {seconds} s",
+    calls: "Tools called",
+    unrecorded: "no recorded output",
+    waiting: "waiting for confirmation",
   },
 };
 

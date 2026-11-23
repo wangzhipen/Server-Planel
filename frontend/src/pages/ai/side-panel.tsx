@@ -2,6 +2,7 @@
 // runs changed (with undo and commit) and how the run is going. Beside the
 // chat on wide pages, a drawer from the header button otherwise. It opens by
 // itself only when there is work to show; plain questions keep it shut.
+import { onInboxChanged } from "@/lib/inbox";
 import "@/i18n/pages/ai-side-panel";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
@@ -89,6 +90,9 @@ export function useSidePanel({ conversationId, items, sending, width, docked }: 
     window.addEventListener(PANEL_RELOAD_EVENT, onChanged);
     return () => window.removeEventListener(PANEL_RELOAD_EVENT, onChanged);
   }, [reload]);
+  // A card answered (declined in the chat, a notification or the inbox) ends
+  // the run's wait on the server: show it, not a stale "waiting for you".
+  useEffect(() => onInboxChanged(() => reload()), [reload]);
   useEffect(() => {
     if (!live) return;
     const timer = window.setInterval(() => reload(), 2500);

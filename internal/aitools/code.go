@@ -42,7 +42,7 @@ func (d *Deps) codeTools() []ai.LocalTool {
 
 func (d *Deps) gitTools() []ai.LocalTool {
 	return []ai.LocalTool{
-		{Name: "git_status", ReadOnly: true, Description: "工作区的 git 状态：当前分支、与远端的差距、改动和未跟踪的文件、各文件增删行数。", Parameters: wsParams(map[string]any{}), Run: d.gitStatus},
+		{Name: "git_status", ReadOnly: true, Description: "工作区的 git 状态：当前分支、与远端的差距、改动和未跟踪的文件、各文件增删行数，以及本地和远端的全部分支（branches）。", Parameters: wsParams(map[string]any{}), Run: d.gitStatus},
 		{Name: "git_log", ReadOnly: true, Description: "工作区的提交历史（可限定路径）。", Parameters: wsParams(map[string]any{"path": str("相对工作区根的路径"), "limit": integer("条数，默认 20，最大 100")}), Run: d.gitLog},
 		{Name: "git_show", ReadOnly: true, Description: "看一个提交的内容（统计 + diff），或某个版本里的一个文件（给 path）。", Parameters: wsParams(map[string]any{"rev": str("提交号、分支或标签"), "path": str("可选：只看这个文件在该版本的内容")}, "rev"), Run: d.gitShow},
 		{Name: "git_blame", ReadOnly: true, Description: "看一段代码每行最后是谁在哪个提交里改的。", Parameters: wsParams(map[string]any{"path": str("相对工作区根的文件"), "startLine": integer("起始行，默认 1"), "lines": integer("行数，默认 60，最大 300")}, "path"), Run: d.gitBlame},
@@ -410,7 +410,7 @@ func (d *Deps) gitStatus(ctx context.Context, call ai.LocalCall) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	body := requireGit + fmt.Sprintf("echo '== STATUS'\n%s status --porcelain=v1 -b 2>&1 | head -n 300\necho '== NUMSTAT'\n%s diff --numstat HEAD 2>/dev/null | head -n 300\necho '== REMOTE'\n%s remote -v 2>/dev/null | head -n 4", gitCmd, gitCmd, gitCmd)
+	body := requireGit + fmt.Sprintf("echo '== STATUS'\n%s status --porcelain=v1 -b 2>&1 | head -n 300\necho '== NUMSTAT'\n%s diff --numstat HEAD 2>/dev/null | head -n 300\necho '== REMOTE'\n%s remote -v 2>/dev/null | head -n 4\necho '== BRANCHES'\n%s branch -a --format='%%(refname:short)' 2>/dev/null | head -n 100", gitCmd, gitCmd, gitCmd, gitCmd)
 	output, _, err := d.runInWorkspace(ctx, w, body, 60*time.Second)
 	if err != nil {
 		return nil, err
@@ -440,7 +440,7 @@ func (d *Deps) gitStatus(ctx context.Context, call ai.LocalCall) (any, error) {
 		}
 		files = append(files, entry)
 	}
-	return map[string]any{"branch": branch, "files": files, "clean": len(files) == 0, "remotes": redactRemotes(nonEmptyLines(sections["REMOTE"]))}, nil
+	return map[string]any{"branch": branch, "files": files, "clean": len(files) == 0, "remotes": redactRemotes(nonEmptyLines(sections["REMOTE"])), "branches": nonEmptyLines(sections["BRANCHES"])}, nil
 }
 
 // credentialURL finds a user:password@ part in a remote URL.

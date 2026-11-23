@@ -235,3 +235,24 @@ func TestBoundedToolResultCutsTheLongField(t *testing.T) {
 		t.Fatalf("wrapped output kept %d bytes", len(output))
 	}
 }
+
+// Acceptance 2026-11-23 (bug 36): a stop that asks the user for a host or a
+// directory is not pushed on, and a repeated answer is not nudged again.
+func TestShouldNudge(t *testing.T) {
+	if shouldNudge("第一步做完了。请指定目标主机和一个空目录，我再继续部署。", "", true, 0) {
+		t.Fatal("asking for a host and directory must not be nudged")
+	}
+	if !shouldNudge("已经装好 nginx，接下来配置站点。", "", true, 0) {
+		t.Fatal("a half-done task with open steps is pushed on")
+	}
+	if !shouldNudge("装好了，要我继续配置站点吗？", "", false, 0) {
+		t.Fatal("asking whether to go on is pushed on")
+	}
+	answer := "还缺目标主机，部署不了。"
+	if shouldNudge(answer+"", answer, true, 1) {
+		t.Fatal("the same answer again must not be nudged")
+	}
+	if shouldNudge("Which host should I deploy to?", "", true, 0) {
+		t.Fatal("an English request for input is a real question")
+	}
+}

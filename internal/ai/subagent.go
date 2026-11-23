@@ -82,6 +82,13 @@ var agentReadTools = map[string]bool{
 	"list_hosts": true, "panel_overview": true, "host_query": true, "host_metrics": true, "host_metrics_history": true,
 	"host_service_logs": true, "host_diagnose": true, "config_read": true, "file_browse": true, "list_alerts": true,
 	"knowledge_search": true, "web_search": true, "web_fetch": true, "project_read": true,
+	// Reading code and the panel without changing anything (acceptance 2026-11-23).
+	"code_glob": true, "code_find_def": true, "code_diff": true, "git_show": true, "git_blame": true, "ws_list": true, "ws_worktree_list": true,
+	"lsp_definition": true, "lsp_references": true, "lsp_hover": true, "lsp_symbols": true, "lsp_diagnostics": true,
+	"log_search": true, "manual_search": true, "recent_changes": true, "audit_search": true, "list_audit": true, "list_tasks": true,
+	"host_profile": true, "host_docker": true, "server_app_map": true, "cert_list": true, "cron_list": true, "cron_history": true,
+	"db_list": true, "db_query": true, "db_explain": true, "db_slow_queries": true, "site_list": true, "site_logs": true, "site_config_diff": true,
+	"storage_overview": true, "security_overview": true, "probe_checks": true,
 }
 
 // agentBlocked are never given to a sub-agent: no nesting, nothing that

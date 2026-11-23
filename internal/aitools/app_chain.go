@@ -496,6 +496,22 @@ func deployMode(ws ai.Workspace, arguments map[string]any) string {
 	return ""
 }
 
+// prepareWsDeploy refuses a deployment that cannot run before the card shows.
+func (d *Deps) prepareWsDeploy(ctx context.Context, call ai.LocalCall) (string, map[string]any, error) {
+	w, err := d.hostWorkspace(ctx, call)
+	if err != nil {
+		return "", nil, err
+	}
+	switch deployMode(w.ws, call.Arguments) {
+	case "static":
+		_, err = deployTarget(call.Arguments)
+		return "", nil, err
+	case "service", "compose":
+		return "", nil, nil
+	}
+	return "", nil, errors.New("mode 需要是 static（构建产物按版本发布到 /var/www/<name>）、service（构建后重启 service_setup 建的服务）或 compose（docker compose up -d --build）")
+}
+
 func (d *Deps) askForDeploy(ctx context.Context, call ai.LocalCall) bool {
 	w, err := d.hostWorkspace(ctx, call)
 	if err != nil {
@@ -759,6 +775,12 @@ func (d *Deps) deployCompose(ctx context.Context, w workspaceCall) (map[string]a
 // projectToWorkspace puts a panel project on a host and opens it as a
 // workspace, so it can be edited, built and deployed there.
 func (d *Deps) projectToWorkspace(ctx context.Context, call ai.LocalCall) (any, error) {
+	if arg(call.Arguments, "workspaceId") != "" {
+		return d.projectIntoWorkspace(ctx, call)
+	}
+	if arg(call.Arguments, "root") == "" {
+		return nil, errors.New("需要 root（主机上的空目录）或 workspaceId（已打开的工作区，本机文件夹也可以）")
+	}
 	if d.AI == nil || d.Exec == nil {
 		return nil, ai.ErrUnavailable
 	}
@@ -861,7 +883,7 @@ func (d *Deps) chainTools() []ai.LocalTool {
 		{Name: "ws_deploy", Risk: "L2", ConfirmWhen: d.askForDeploy, Description: "发布工作区的新版本，先构建（失败就什么都不改）：mode=static 把构建产物复制成 <target>/releases/<时间>，再把 <target>/current 切过去，保留最近几个版本，检查不通过自动回滚；rollback=true 回到上一个版本。mode=service 构建后重启 service_setup 建的服务并检查。mode=compose 运行 docker compose up -d --build。给 port / domain / healthUrl 时从主机内访问检查。同一个发布目标确认过一次后不再询问。", Parameters: wsParams(map[string]any{
 			"mode":      str("static、service 或 compose（有 compose 文件时默认 compose）"),
 			"name":      str("static：发布名（默认发布到 /var/www/<name>）；service：服务名"),
-			"target":    str("static：发布目录，默认 /var/www/<name>"),
+			"target":    str("static：发布目录，默认 /var/www/<name>；只能在 /var/www/、/srv/ 或 /opt/server-panel/www/ 下"),
 			"source":    str("static：构建产物目录，默认自动找 dist、build、out、public"),
 			"skipBuild": map[string]any{"type": "boolean", "description": "不构建，直接发布"},
 			"rollback":  map[string]any{"type": "boolean", "description": "static：回到上一个版本"},
@@ -876,7 +898,7 @@ func (d *Deps) chainTools() []ai.LocalTool {
 			}
 			mode := firstNonEmpty(arg(arguments, "mode"), "自动")
 			return "发布新版本（" + mode + "）：" + firstNonEmpty(arg(arguments, "target"), arg(arguments, "name")) + "\n先构建，检查不通过时静态站自动回滚\n确认后，同一个发布目标不再询问。"
-		}, Run: d.wsDeploy},
+		}, Prepare: d.prepareWsDeploy, Run: d.wsDeploy},
 	}
 	tools = append(tools, ai.LocalTool{Name: "ws_create", Risk: "L2", Description: "在主机上新建一个空的项目目录并打开成工作区（可指定属主、可 git init），用于从零开始的新项目；确认后这个工作区里的文件改动不再逐个询问。目录已存在时用 ws_open。", Parameters: object(map[string]any{
 		"hostId": str(hostIDHelp),
@@ -897,13 +919,22 @@ func (d *Deps) chainTools() []ai.LocalTool {
 		}, "domain"), Prepare: d.prepareSite, Run: d.siteProxy})
 	}
 	if d.Exec != nil || d.definitions {
-		tools = append(tools, ai.LocalTool{Name: "project_to_workspace", Risk: "L2", Description: "把面板里的项目（project_write 写的）复制到主机上的一个空目录并打开成工作区，之后可以在主机上编辑、构建、预览和部署。项目变复杂、需要后端或要长期维护时用。", Parameters: object(map[string]any{
-			"hostId":  str(hostIDHelp),
-			"project": str("项目名或 id"),
-			"root":    str("主机上的空目录，如 /srv/apps/shop"),
-			"owner":   str("文件属主（可选，如 deploy）；默认 root"),
-			"reason":  str("原因"),
-		}, "project", "root"), Summary: func(arguments map[string]any) string {
+		tools = append(tools, ai.LocalTool{Name: "project_to_workspace", Risk: "L2", Description: "把面板里的项目（project_write 写的）导出成可以继续开发的代码：给 hostId+root 复制到主机上的一个空目录并打开成工作区；给 workspaceId 写进一个已打开的工作区（包括用户电脑上的本机文件夹），可用 dir 放进子目录，已有同名文件时不覆盖。项目变复杂、需要后端或要长期维护时用。", Parameters: object(map[string]any{
+			"hostId":      str(hostIDHelp),
+			"project":     str("项目名或 id"),
+			"root":        str("主机上的空目录，如 /srv/apps/shop（导出到主机时）"),
+			"workspaceId": str("已打开的工作区 ID（导出到它里面时，本机文件夹也可以）"),
+			"dir":         str("给 workspaceId 时：放进工作区里的这个子目录，默认工作区根目录"),
+			"owner":       str("文件属主（可选，如 deploy）；默认 root"),
+			"reason":      str("原因"),
+		}, "project"), Summary: func(arguments map[string]any) string {
+			if arg(arguments, "workspaceId") != "" {
+				where := "工作区"
+				if dir := arg(arguments, "dir"); dir != "" {
+					where += "的 " + dir + " 目录"
+				}
+				return "把项目「" + arg(arguments, "project") + "」的文件写进" + where + "（不覆盖已有文件）"
+			}
 			return "把项目「" + arg(arguments, "project") + "」复制到主机目录 " + arg(arguments, "root") + " 并打开成工作区"
 		}, Run: d.projectToWorkspace})
 	}
@@ -994,4 +1025,62 @@ func (d *Deps) wsCreate(ctx context.Context, call ai.LocalCall) (any, error) {
 		result["workspace"] = ws
 	}
 	return result, nil
+}
+
+// projectIntoWorkspace writes a panel project's files into an open
+// workspace (a host folder or one on the user's computer), each as a tracked
+// code_write that can be reverted. Nothing is written when a file exists.
+func (d *Deps) projectIntoWorkspace(ctx context.Context, call ai.LocalCall) (any, error) {
+	if d.AI == nil {
+		return nil, ai.ErrUnavailable
+	}
+	w, err := d.changeWorkspace(ctx, call)
+	if err != nil {
+		return nil, err
+	}
+	project, err := d.AI.Project(ctx, call.UserID, arg(call.Arguments, "project"), true)
+	if err != nil {
+		return nil, err
+	}
+	if len(project.Files) == 0 {
+		return nil, errors.New("this project has no files yet")
+	}
+	dir := strings.Trim(strings.ReplaceAll(arg(call.Arguments, "dir"), `\`, "/"), "/")
+	calls := make([]ai.LocalCall, 0, len(project.Files))
+	existing := []string{}
+	for _, file := range project.Files {
+		rel := strings.TrimLeft(file.Path, "/")
+		if dir != "" {
+			rel = dir + "/" + rel
+		}
+		arguments := map[string]any{"workspaceId": w.ws.ID, "path": rel, "content": file.Content}
+		fileCall := ai.LocalCall{UserID: call.UserID, Role: call.Role, HostID: call.HostID, Arguments: arguments}
+		target, err := newWorkspaceCall(w.ws, fileCall).target("path")
+		if err != nil {
+			return nil, fmt.Errorf("%s：%w", rel, err)
+		}
+		state, err := d.readWorkspaceFile(ctx, w, target)
+		if err != nil {
+			return nil, err
+		}
+		if state.exists || state.isDir {
+			existing = append(existing, rel)
+		}
+		calls = append(calls, fileCall)
+	}
+	if len(existing) > 0 {
+		if len(existing) > 8 {
+			existing = append(existing[:8], "…")
+		}
+		return nil, fmt.Errorf("工作区里已有同名文件，没有写入任何文件：%s。换一个 dir 子目录，或先和用户确认", strings.Join(existing, "、"))
+	}
+	written := []string{}
+	for _, fileCall := range calls {
+		if _, err := d.codeWrite(ctx, fileCall); err != nil {
+			return map[string]any{"written": written, "failed": arg(fileCall.Arguments, "path"), "error": err.Error(), "verified": false}, nil
+		}
+		written = append(written, arg(fileCall.Arguments, "path"))
+	}
+	d.auditChain(ctx, call, w.ws.HostID, "ai.project_to_workspace", w.ws.Root+"/"+dir, true, project.Name)
+	return map[string]any{"workspaceId": w.ws.ID, "root": w.ws.Root, "dir": dir, "project": project.Name, "files": len(written), "written": written, "verified": true, "next": "用 ws_summary 看看项目结构；需要时用 ws_revert 撤销这些文件"}, nil
 }

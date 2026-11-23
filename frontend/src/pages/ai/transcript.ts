@@ -622,11 +622,19 @@ export function tokenLabel(value: number) {
  * handled: questions, answers, and each tool call with its outcome. */
 export function transcriptMarkdown(title: string, items: ChatItem[], tx: Tx, hostName: (id?: string) => string, exportedAt = new Date()) {
   const lines: string[] = [`# ${title || tx("AI 对话", "AI conversation")}`, "", `> ${tx("导出时间", "Exported")}: ${exportedAt.toLocaleString(uiLocale())}`, ""];
+  // Each turn's answer gets its own heading, so it does not read as part of
+  // the question (acceptance 2026-11-23, bug 12).
+  let answered = true;
   for (const item of items) {
     if (item.role === "user") {
       lines.push(`## ${tx("提问", "Question")}`, "", item.content, "");
+      answered = false;
     } else if (item.role === "assistant") {
       const text = displayText(item.content);
+      if (text && !answered) {
+        lines.push(`## ${tx("回答", "Answer")}`, "");
+        answered = true;
+      }
       if (text) lines.push(text, "");
     } else if (item.role === "note" && !item.silent) {
       lines.push(`> ${item.content}`, "");

@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // Run states.
@@ -737,6 +739,12 @@ func (s *Service) ResumeRequest(ctx context.Context, userID, runID string) (RunR
 		return RunRecord{}, ChatRequest{}, ErrRunNotResumable
 	}
 	request.RequestID = record.ID
+	if s.requestActive(record.ID) {
+		// Something still holds the old id (a client tool's answer or a
+		// browser retry): continue as a new run of the same conversation
+		// instead of failing at once as a duplicate.
+		request.RequestID = uuid.NewString()
+	}
 	note := resumeNote(record, steps)
 	if checkpoint, ok := s.latestCheckpoint(ctx, userID, runID); ok {
 		note += checkpointNote(checkpoint)

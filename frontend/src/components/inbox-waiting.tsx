@@ -15,6 +15,7 @@ import { useServerText } from "@/components/ai-changes";
 import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
 import { openAIConversation } from "@/lib/ask-ai";
+import { decideInChat } from "@/lib/ai-card-decide";
 import { inboxChanged } from "@/lib/inbox";
 import { cn } from "@/lib/utils";
 
@@ -60,7 +61,16 @@ export function InboxWaiting({ items, hostName, highlight, onChanged, onOpen }: 
     inboxChanged();
     onChanged();
   };
+  // The conversation open in this window answers its own card and carries
+  // on (acceptance 2026-11-23, bugs 15 and 25); the chat asks again for a
+  // high-risk change.
+  const inChat = (item: WaitingAction, approve: boolean) => Boolean(item.conversationId) && decideInChat({ conversationId: item.conversationId || "", tool: item.tool, summary: item.summary, approve });
   const approve = async (item: WaitingAction) => {
+    if (inChat(item, true)) {
+      toast(t("aiWaiting.inChat"), serverText(item.summary));
+      settle();
+      return;
+    }
     const highRisk = isHighRisk(item);
     if (highRisk && !(await confirm(t("aiWaiting.l3Message", { summary: serverText(item.summary) }), { title: t("aiWaiting.l3Title"), confirmLabel: t("aiWaiting.approve"), destructive: true, consequences: item.undo?.available === false ? [t("aiWaiting.l3Consequence")] : undefined }))) return;
     setBusy(item.id);
@@ -77,6 +87,12 @@ export function InboxWaiting({ items, hostName, highlight, onChanged, onOpen }: 
     }
   };
   const decline = async (item: WaitingAction) => {
+    if (inChat(item, false)) {
+      toast(t("aiWaiting.rejected"), serverText(item.summary));
+      // Declined by its own id too, should the chat have taken a look-alike card.
+      window.setTimeout(() => { void v8Api.call("POST", `/api/v8/ai/waiting/${encodeURIComponent(item.id)}/reject`).catch(() => undefined).finally(settle); }, 1500);
+      return;
+    }
     setBusy(item.id);
     try {
       await v8Api.call("POST", `/api/v8/ai/waiting/${encodeURIComponent(item.id)}/reject`);

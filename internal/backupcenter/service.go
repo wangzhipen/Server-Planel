@@ -1684,6 +1684,26 @@ func (s *Service) RunPolicy(ctx context.Context, actor hosts.User, policy Policy
 	return artifact, task, true, nil
 }
 
+// RunPolicyNow runs a policy once now, whatever its schedule says, with the
+// same preflight, expiry and retention as a scheduled run.
+func (s *Service) RunPolicyNow(ctx context.Context, actor hosts.User, policy Policy, key string) (Artifact, taskcenter.Task, error) {
+	if s == nil || s.Repository == nil {
+		return Artifact{}, taskcenter.Task{}, ErrUnavailable
+	}
+	if !actorCanWrite(actor) {
+		return Artifact{}, taskcenter.Task{}, ErrRestoreNotAllowed
+	}
+	plan, err := s.PlanBackupAs(ctx, actor, PreflightRequest{Source: policy.Source, StorageID: policy.StorageID})
+	if err != nil {
+		return Artifact{}, taskcenter.Task{}, err
+	}
+	if !plan.CanExecute {
+		return Artifact{}, taskcenter.Task{}, ErrPreflightBlocked
+	}
+	now := time.Now().UTC()
+	return s.CreateBackup(ctx, actor, CreateRequest{ExpiresAt: expirationFor(policy, now), Source: policy.Source, PlanID: plan.ID, PolicyID: policy.ID, StorageID: policy.StorageID, Confirm: true, IdempotencyKey: key})
+}
+
 func (s *Service) prunePolicy(ctx context.Context, actor hosts.User, policyID string, retention, maxAgeDays int, now time.Time) error {
 	if retention < 1 {
 		return nil

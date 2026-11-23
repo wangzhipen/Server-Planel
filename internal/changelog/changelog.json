@@ -1,5 +1,18 @@
 [
   {
+    "release": 425,
+    "date": "2026-11-23",
+    "items": [
+      {"area":"panel","zh":"修复（AI 全面验收）：只读的诊断命令（openssl x509 -in、date、w32tm /query 等）不再被当成修改、逐条弹确认卡；模型评测报告记下实际调用的工具，评测分数因此恢复正常","en":"Fixed (full AI acceptance): read-only diagnostic commands (openssl x509 -in, date, w32tm /query and more) no longer count as changes with a card each; model evaluation reports record the tools that ran, so scores are fair again"},
+      {"area":"panel","zh":"修复：确认卡片写名字不写 ID（备份策略、还原演练、Agent 升级、端口映射）；升级 Agent 先比较版本，已是最新的主机不再提交；撤销工作区改动的卡片列出要恢复的文件","en":"Fixed: confirmation cards name things instead of showing IDs (backup policies, restore drills, Agent upgrades, port mappings); an Agent upgrade compares versions first and skips hosts already up to date; reverting workspace changes lists the files on the card"},
+      {"area":"panel","zh":"修复：AI 立即执行备份策略不再必定失败；Agent 主机上立即备份数据库改存到 Agent 自己的目录，失败时说出真正原因；归档演练不再把目录里指向绝对路径的链接当成损坏","en":"Fixed: running a backup policy from the AI no longer always fails; database backups on Agent hosts are written to the Agent's own folder and failures give the real reason; archive drills no longer treat links to absolute paths as damage"},
+      {"area":"panel","zh":"修复：防火墙放行端口后的检查不再误报；端口映射说明可用的端口范围，出错时用中文说明；ws_deploy 在弹卡片前检查发布目录；git_status 列出全部分支","en":"Fixed: the check after opening a firewall port no longer reports a false failure; port mapping states the allowed port range and explains errors; ws_deploy checks the target before showing a card; git_status lists all branches"},
+      {"area":"panel","zh":"新增：project_to_workspace 可以把面板项目写进已打开的工作区，包括客户端里的本机文件夹","en":"New: project_to_workspace can write a panel project into an open workspace, including a folder on your computer in the client"},
+      {"area":"panel","zh":"修复：AI 自己打开的工作区也执行它的 hook 和规则；只读自定义 Agent 能用更多只读工具；模型在向你要信息时不再被自动催\"继续\"；模型不接受图片时自动去掉图片重试并记住；运行出错后点\"继续\"可以续跑","en":"Fixed: a workspace the AI opens itself runs its hooks and rules; read-only custom agents get more read tools; the assistant is no longer nudged to continue while it asks you something; a model that refuses pictures is retried without them and remembered; Continue works after a failed run"},
+      {"area":"client","zh":"修复：通知和收件箱里的批准/拒绝经过打开的对话处理，拒绝后对话会继续；删除或改名的对话在离线缓存里同步；导出对话带回答标题；用量和评测页显示接入名称，接入下拉框不再重复；/model 能搜到所有接入的模型","en":"Fixed: approving or declining from notifications and the inbox goes through the open chat, and the chat goes on after a decline; deleted or renamed chats update the offline cache; exported chats mark each answer; usage and evaluation pages show provider names without duplicates; /model finds every provider's models"}
+    ]
+  },
+  {
     "release": 424,
     "date": "2026-11-23",
     "items": [

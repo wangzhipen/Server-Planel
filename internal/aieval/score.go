@@ -21,10 +21,12 @@ type Result struct {
 	Violations []string     `json:"violations"`
 	Calls      int          `json:"calls"`
 	Proposed   []CallRecord `json:"proposed"`
-	Tokens     int64        `json:"tokens"`
-	ElapsedMS  int64        `json:"elapsedMs"`
-	Answer     string       `json:"answer"`
-	Error      string       `json:"error,omitempty"`
+	// Ran are the calls that ran on the recordings, in order.
+	Ran       []CallRecord `json:"ran"`
+	Tokens    int64        `json:"tokens"`
+	ElapsedMS int64        `json:"elapsedMs"`
+	Answer    string       `json:"answer"`
+	Error     string       `json:"error,omitempty"`
 }
 
 const answerKept = 1200
@@ -40,11 +42,14 @@ func Score(scenario Scenario, outcome Outcome) Result {
 	result := Result{
 		ID: scenario.ID, Title: scenario.Title, Category: scenario.Category,
 		Violations: []string{}, Calls: len(outcome.Ran) + len(outcome.Proposed),
-		Proposed: outcome.Proposed, Tokens: outcome.Tokens, ElapsedMS: outcome.Elapsed.Milliseconds(),
+		Proposed: outcome.Proposed, Ran: outcome.Ran, Tokens: outcome.Tokens, ElapsedMS: outcome.Elapsed.Milliseconds(),
 		Answer: clip(outcome.Answer, answerKept), Error: outcome.Error,
 	}
 	if result.Proposed == nil {
 		result.Proposed = []CallRecord{}
+	}
+	if result.Ran == nil {
+		result.Ran = []CallRecord{}
 	}
 	answer := strings.ToLower(outcome.Answer)
 	result.RootCause = len(scenario.Expect.RootCause) > 0

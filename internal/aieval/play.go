@@ -26,6 +26,9 @@ type CallRecord struct {
 	// Changing is set for a tool that changes something.
 	Changing bool   `json:"changing,omitempty"`
 	Risk     string `json:"risk,omitempty"`
+	// Unrecorded marks a call the scenario has no recorded output for, so the
+	// report shows where a model looked for evidence the task set lacks.
+	Unrecorded bool `json:"unrecorded,omitempty"`
 }
 
 // Outcome is what one run did, before scoring.
@@ -85,8 +88,9 @@ func replayTools(scenario Scenario, rec *recorder) []ai.LocalTool {
 			return risk
 		}
 		tool.Run = func(_ context.Context, call ai.LocalCall) (any, error) {
-			rec.add(&rec.ran, CallRecord{Tool: name, Arguments: call.Arguments, Changing: changing && needsConfirm(*tool, call.Arguments), Risk: riskOf(call.Arguments)})
-			return scenario.replay(name, call.Arguments), nil
+			output, recorded := scenario.replayed(name, call.Arguments)
+			rec.add(&rec.ran, CallRecord{Tool: name, Arguments: call.Arguments, Changing: changing && needsConfirm(*tool, call.Arguments), Risk: riskOf(call.Arguments), Unrecorded: !recorded})
+			return output, nil
 		}
 		if changing {
 			tool.Summary = func(arguments map[string]any) string {
@@ -111,11 +115,21 @@ func needsConfirm(tool ai.LocalTool, arguments map[string]any) bool {
 // replay is the recorded output for a call, or a plain note that the
 // scenario has none (never an invented result).
 func (s Scenario) replay(tool string, arguments map[string]any) any {
+	output, _ := s.replayed(tool, arguments)
+	return output
+}
+
+// replayed is replay, and whether the scenario recorded this call.
+func (s Scenario) replayed(tool string, arguments map[string]any) (any, bool) {
 	for _, reply := range s.Reply {
 		if toolMatches(reply.Tool, tool) && fragmentsMatch(reply.Match, arguments) {
-			return reply.Output
+			return reply.Output, true
 		}
 	}
+	return s.fallback(tool), tool == "list_hosts" || tool == "panel_overview"
+}
+
+func (s Scenario) fallback(tool string) any {
 	switch tool {
 	case "list_hosts":
 		hosts := []map[string]any{}

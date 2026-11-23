@@ -256,7 +256,20 @@ func (d *Deps) dbReplicationStatus(ctx context.Context, call ai.LocalCall) (any,
 	if err != nil {
 		return nil, err
 	}
-	return d.moduleCall(ctx, call, "dbreplica.status", map[string]string{"hostId": hostID}, nil, nil, false)
+	// The page names the engine; without one the panel refuses the request,
+	// so every call failed (found in acceptance, r424). MariaDB is its own
+	// engine here, sharing the saved MySQL connection.
+	engine := strings.ToLower(strings.TrimSpace(arg(call.Arguments, "engine")))
+	switch engine {
+	case "", "mysql":
+		engine = "mysql"
+	case "mariadb":
+	case "postgresql", "postgres", "pg":
+		engine = "postgresql"
+	default:
+		return nil, fmt.Errorf("不支持的数据库类型 %q", engine)
+	}
+	return d.moduleCall(ctx, call, "dbreplica.status", map[string]string{"hostId": hostID}, url.Values{"engine": {engine}}, nil, false)
 }
 
 // ---- websites and certificates ----
@@ -601,7 +614,7 @@ func (d *Deps) moduleTools(operator, admin bool) []ai.LocalTool {
 	}
 	if admin {
 		tools = append(tools,
-			ai.LocalTool{Name: "db_replication_status", ReadOnly: true, Description: "读取数据库主从复制状态（角色、延迟、错误）。", Parameters: object(map[string]any{"hostId": host}), Run: d.dbReplicationStatus},
+			ai.LocalTool{Name: "db_replication_status", ReadOnly: true, Description: "读取数据库主从复制状态（角色、延迟、错误）。", Parameters: object(map[string]any{"hostId": host, "engine": str("mysql（默认）、mariadb 或 postgresql")}), Run: d.dbReplicationStatus},
 			ai.LocalTool{Name: "storage_overview", ReadOnly: true, Description: "读取主机的磁盘、分区、挂载和 LVM 情况。", Parameters: object(map[string]any{"hostId": host}), Run: d.storageOverview},
 			ai.LocalTool{Name: "cert_list", ReadOnly: true, Description: "列出面板管理的网站证书（域名、到期时间、自动续期）。", Parameters: object(map[string]any{}), Run: d.certList},
 			ai.LocalTool{Name: "backup_restore_plan", ReadOnly: true, Description: "生成一次恢复的计划（会覆盖什么、需要多少空间、是否先做安全备份），不执行。恢复前必须先调用。", Parameters: object(map[string]any{"artifactId": str("备份 ID"), "targetPath": str("恢复到的目录（文件备份）"), "targetDatabase": str("恢复到的数据库（数据库备份）")}, "artifactId"), Run: d.backupRestorePlan},

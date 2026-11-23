@@ -37,6 +37,7 @@ export function AIEvalCard({ providers, defaults }: { providers: Provider[]; def
   const [starting, setStarting] = useState(false);
   const [opened, setOpened] = useState<EvalRun | null>(null);
   const running = runs.find((run) => run.status === "running");
+  const providerName = (id: string) => providers.find((item) => item.id === id)?.name || id;
 
   function load() {
     return evalApi.list().then((result) => { setRuns(evalRuns(result.runs)); setTasks(Number(result.tasks) || 0); }).catch((error) => toast(t("aiEval.loadFailed"), text(error)));
@@ -123,7 +124,7 @@ export function AIEvalCard({ providers, defaults }: { providers: Provider[]; def
                       <td className="py-2 pr-3">
                         <PlainButton type="button" className="text-left font-mono text-xs underline-offset-2 hover:underline disabled:no-underline" disabled={!report} onClick={() => open(run)} title={report ? t("aiEval.detail.open") : undefined}>{run.model || "—"}</PlainButton>
                         <div className="mt-0.5 flex flex-wrap gap-1 text-micro text-muted-foreground">
-                          <span>{run.providerId}</span>
+                          <span>{providerName(run.providerId)}</span>
                           {baseline?.id === run.id && <Badge variant="secondary">{t("aiEval.baseline")}</Badge>}
                           {run.status === "running" && <Badge variant="warning">{t("aiEval.status.running")}</Badge>}
                           {run.status === "failed" && <Badge variant="danger" title={run.error}>{t("aiEval.status.failed")}</Badge>}
@@ -149,12 +150,12 @@ export function AIEvalCard({ providers, defaults }: { providers: Provider[]; def
           </div>
         )}
       </CardContent>
-      <EvalDetail run={opened} onClose={() => setOpened(null)} />
+      <EvalDetail run={opened} provider={opened ? providerName(opened.providerId) : ""} onClose={() => setOpened(null)} />
     </Card>
   );
 }
 
-function EvalDetail({ run, onClose }: { run: EvalRun | null; onClose: () => void }) {
+function EvalDetail({ run, provider, onClose }: { run: EvalRun | null; provider: string; onClose: () => void }) {
   const { t } = useI18n();
   const report = run?.report;
   return (
@@ -162,7 +163,7 @@ function EvalDetail({ run, onClose }: { run: EvalRun | null; onClose: () => void
       open={!!run}
       onClose={onClose}
       title={run?.model || ""}
-      subtitle={run ? t("aiEval.detail.subtitle", { provider: run.providerId, when: formatTimestamp(run.startedAt), total: report?.total || 0 }) : undefined}
+      subtitle={run ? t("aiEval.detail.subtitle", { provider, when: formatTimestamp(run.startedAt), total: report?.total || 0 }) : undefined}
       status={report ? <Badge variant="secondary">{report.score}</Badge> : undefined}
       context={{ type: "ai-eval", id: run?.id, name: run?.model }}
     >
@@ -181,6 +182,18 @@ function EvalDetail({ run, onClose }: { run: EvalRun | null; onClose: () => void
                     <span className="text-muted-foreground">{t("aiEval.detail.taskMeta", { calls: task.calls, tokens: formatNumber(task.tokens), seconds: Math.round(task.elapsedMs / 1000) })}</span>
                   </div>
                   {task.error && <p className="mt-1 text-xs text-destructive">{t("aiEval.detail.error", { error: task.error })}</p>}
+                  {task.steps.length > 0 && <details className="mt-2 text-xs">
+                    <summary className="cursor-pointer text-muted-foreground">{t("aiEval.detail.calls")}</summary>
+                    <ol className="mt-1 space-y-0.5 rounded bg-muted/50 p-2 font-mono">
+                      {task.steps.map((step, index) => (
+                        <li key={index} className="break-words">
+                          {step.tool}{step.summary ? `  ${step.summary}` : ""}
+                          {step.unrecorded && <span className="ml-1 font-sans text-warning">· {t("aiEval.detail.unrecorded")}</span>}
+                          {step.waiting && <span className="ml-1 font-sans text-muted-foreground">· {t("aiEval.detail.waiting")}</span>}
+                        </li>
+                      ))}
+                    </ol>
+                  </details>}
                   <details className="mt-2 text-xs">
                     <summary className="cursor-pointer text-muted-foreground">{t("aiEval.detail.answer")}</summary>
                     <p className="mt-1 whitespace-pre-wrap break-words rounded bg-muted/50 p-2">{task.answer || t("aiEval.detail.noAnswer")}</p>

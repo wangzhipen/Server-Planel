@@ -313,6 +313,9 @@ func (s *Service) RunDrill(ctx context.Context, actor hosts.User, policyID, trig
 		entry := DrillStep{Name: name, OK: err == nil, Detail: detail}
 		if err != nil {
 			entry.Detail = ClassifyFailure(err).SafeMessage
+			if _, entryName, found := strings.Cut(err.Error(), ErrUnsafePath.Error()+": "); found && errors.Is(err, ErrUnsafePath) {
+				entry.Detail = "归档里有不能恢复的条目：" + entryName
+			}
 			if detail != "" {
 				entry.Detail = detail
 			}

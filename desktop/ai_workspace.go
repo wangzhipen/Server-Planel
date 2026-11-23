@@ -39,7 +39,7 @@ const (
 )
 
 var (
-	errAIRoot       = errors.New("this folder is not one you let the assistant work in; choose it again in the client")
+	errAIRoot       = errors.New("这个文件夹还没有交给 AI 使用：请用户点 AI 输入框下方的「工作目录」按钮选择这个文件夹（选过的文件夹才能打开），客户端没有其他授权入口 / this folder is not one you let the assistant work in: pick it with the Working folder button under the AI composer")
 	errNoGitBash    = errors.New("workspaces on this computer need Git for Windows (its bash runs the workspace tools); install it from git-scm.com and try again")
 	errAIRootRefuse = errors.New("pick a project folder, not a drive, the Windows or Program Files folder, your whole user folder or the client's own folder")
 	msysPathPattern = regexp.MustCompile(`^/([a-zA-Z])(/.*)?$`)

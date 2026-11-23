@@ -543,32 +543,33 @@ func validateTarHeader(header *tar.Header) error {
 	if header == nil {
 		return ErrUnsafePath
 	}
+	unsafe := func(why string) error { return fmt.Errorf("%w: %s (%s)", ErrUnsafePath, header.Name, why) }
 	raw := strings.ReplaceAll(header.Name, "\\", "/")
 	if strings.HasPrefix(raw, "/") || strings.ContainsRune(raw, 0) {
-		return ErrUnsafePath
+		return unsafe("absolute name")
 	}
 	cleaned := path.Clean(raw)
 	if cleaned == ".." || strings.HasPrefix(cleaned, "../") {
-		return ErrUnsafePath
+		return unsafe("name leaves the archive")
 	}
 	switch header.Typeflag {
 	case tar.TypeReg, tar.TypeRegA, tar.TypeDir, tar.TypeXHeader, tar.TypeXGlobalHeader, tar.TypeGNULongName, tar.TypeGNULongLink:
 		// Allowed; reject setuid/setgid bits on regular files.
 		if (header.Typeflag == tar.TypeReg || header.Typeflag == tar.TypeRegA) && header.Mode&0o6000 != 0 {
-			return ErrUnsafePath
+			return unsafe("setuid or setgid file")
 		}
 	case tar.TypeSymlink:
-		linkTarget := strings.ReplaceAll(header.Linkname, "\\", "/")
-		if linkTarget == "" || strings.HasPrefix(linkTarget, "/") || strings.ContainsRune(linkTarget, 0) {
-			return ErrUnsafePath
-		}
-		resolved := path.Clean(path.Join(path.Dir(cleaned), linkTarget))
-		if resolved == ".." || strings.HasPrefix(resolved, "../") {
-			return ErrUnsafePath
+		// A link is stored, not followed: the panel never extracts archives
+		// itself, and tar on the host creates links pointing outside the
+		// target (absolute or "..") only after every other entry is written.
+		// Folders such as /tmp or /var/run hold links to absolute paths
+		// (sockets of other services), so those are part of an intact backup.
+		if header.Linkname == "" || strings.ContainsRune(header.Linkname, 0) {
+			return unsafe("empty link")
 		}
 	default:
 		// Reject hardlinks (tar.TypeLink), device nodes, FIFOs, etc.
-		return ErrUnsafePath
+		return unsafe("special file")
 	}
 	return nil
 }

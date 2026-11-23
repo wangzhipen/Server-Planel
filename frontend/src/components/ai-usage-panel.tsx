@@ -15,7 +15,7 @@ import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
 
 type UsageDay = { day: string; requests: number; tokens: number; failures: number; estimated: number };
-export type UsageModel = { providerId: string; model: string; requests: number; tokens: number; failures: number; monthTokens: number; monthCost?: number; days: number[] };
+export type UsageModel = { providerId: string; providerName?: string; model: string; requests: number; tokens: number; failures: number; monthTokens: number; monthCost?: number; days: number[] };
 export type ModelPrice = { providerId: string; model: string; input: number; output: number };
 export type Usage = { budget: { monthlyTokens: number; warnPercent: number; currency?: string; prices?: ModelPrice[] }; monthCost?: number; currency?: string; unpricedModels?: number; monthTokens: number; monthCachedTokens?: number; requests: number; failures: number; days: UsageDay[]; models: UsageModel[] };
 
@@ -112,7 +112,7 @@ function Ranking({ models, total, tx, compact, currency, onPick }: { models: Usa
           <span className={cn("grid h-4 w-4 shrink-0 place-items-center rounded text-micro font-semibold tabular-nums", index === 0 ? "bg-warning/20 text-warning" : "bg-muted text-muted-foreground")}>{index + 1}</span>
           <span className="h-2 w-2 shrink-0 cursor-default rounded-full" style={{ background: colorOf(index) }} />
           <span className="min-w-0 flex-1">
-            <span className="block truncate">{item.model || "—"}</span>
+            <span className="block truncate" title={item.providerName || item.providerId}>{item.model || "—"}{models.some((other) => other !== item && other.model === item.model) && <span className="ml-1 text-muted-foreground">· {item.providerName || item.providerId.slice(0, 8)}</span>}</span>
             {!compact && <span className="mt-0.5 block h-1 overflow-hidden rounded-full bg-muted"><span className="block h-full rounded-full" style={{ width: `${(item.tokens / top) * 100}%`, background: colorOf(index) }} /></span>}
           </span>
           <span className="shrink-0 tabular-nums text-muted-foreground">{formatTokens(item.tokens)}</span>

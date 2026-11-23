@@ -28,7 +28,7 @@ func readOnlyPowerShell(command string) bool {
 	}
 	for _, statement := range statements {
 		for _, stage := range statement {
-			if !psReadOnlyCommand(strings.ToLower(psFirstWord(stage))) {
+			if !psReadOnlyCommand(strings.ToLower(psFirstWord(stage))) && !psReadOnlyProgram(stage) {
 				return false
 			}
 		}
@@ -189,4 +189,18 @@ func psFirstWord(stage string) string {
 		return ""
 	}
 	return fields[0]
+}
+
+// psReadOnlyProgram allows Windows programs that only read with the given
+// switches: w32tm /query and /tz (not /config, /resync, /register).
+func psReadOnlyProgram(stage string) bool {
+	fields := strings.Fields(strings.ToLower(stage))
+	if len(fields) < 2 {
+		return false
+	}
+	switch strings.TrimSuffix(fields[0], ".exe") {
+	case "w32tm":
+		return fields[1] == "/query" || fields[1] == "/tz"
+	}
+	return false
 }

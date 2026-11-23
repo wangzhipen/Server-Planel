@@ -93,3 +93,26 @@ export function forgetOffline() {
     /* nothing kept */
   }
 }
+
+function stored(): OfflineCache | null {
+  try {
+    const parsed = JSON.parse(storage()?.getItem(OFFLINE_KEY) || "null") as OfflineCache | null;
+    return parsed && Array.isArray(parsed.conversations) && Array.isArray(parsed.runs) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A deleted conversation leaves the offline copy too, with its runs. */
+export function forgetConversation(id: string) {
+  const cache = stored();
+  if (!cache || !id) return;
+  write({ ...cache, conversations: cache.conversations.filter((item) => item.id !== id), runs: cache.runs.filter((run) => run.conversationId !== id) });
+}
+
+/** A renamed conversation keeps its new title offline. */
+export function renameOfflineConversation(id: string, title: string) {
+  const cache = stored();
+  if (!cache || !id || !cache.conversations.some((item) => item.id === id)) return;
+  write({ ...cache, conversations: cache.conversations.map((item) => (item.id === id ? { ...item, title: title.slice(0, 120) } : item)) });
+}

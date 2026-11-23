@@ -410,3 +410,51 @@ func marshalPlain(value any) ([]byte, error) {
 	}
 	return bytes.TrimRight(buffer.Bytes(), "\n"), nil
 }
+
+// asksForInput: the answer stops to ask the user for something only they can
+// give (a host, a path, a choice), which is a real question, not a pause.
+var asksForInput = regexp.MustCompile(`请(你|您)?(指定|提供|告诉我|选择|确认|补充|给出|说明|回复)|需要(你|您)(提供|指定|选择|确认|告诉)|麻烦(你|您)|(你|您)(想|希望|要)(用|选|放|部署到)哪|(?i:please (provide|specify|choose|tell me|confirm)|which (host|one|directory|path|option)|let me know)`)
+
+// shouldNudge decides whether a stopped round is pushed on with "continue":
+// a stop with open steps, or one asking whether to go on. A stop that asks
+// the user for information is a real question; so is a second stop that
+// ends in a question, and an answer that only repeats the last one.
+func shouldNudge(answer, lastNudged string, openSteps bool, nudges int) bool {
+	if !openSteps && !asksToContinue(answer) {
+		return false
+	}
+	tail := answer
+	if len(tail) > 600 {
+		cut := len(tail) - 600
+		for cut < len(tail) && !utf8.RuneStart(tail[cut]) {
+			cut++
+		}
+		tail = tail[cut:]
+	}
+	if asksForInput.MatchString(tail) && !asksToContinue(answer) {
+		return false
+	}
+	if nudges > 0 && (endsWithQuestion(answer) || sameAnswer(answer, lastNudged)) {
+		return false
+	}
+	return true
+}
+
+func sameAnswer(a, b string) bool {
+	a, b = strings.TrimSpace(a), strings.TrimSpace(b)
+	if a == "" || b == "" {
+		return false
+	}
+	if a == b || strings.Contains(a, b) || strings.Contains(b, a) {
+		return true
+	}
+	shorter := len(a)
+	if len(b) < shorter {
+		shorter = len(b)
+	}
+	common := 0
+	for common < shorter && a[common] == b[common] {
+		common++
+	}
+	return common*10 >= shorter*8
+}

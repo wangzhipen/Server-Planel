@@ -53,7 +53,11 @@ export function AISection({ isAdmin }: { isAdmin: boolean }) {
   const [rulesText, setRulesText] = useState("");
   useEffect(() => {
     aiSettingsApi.get().then((r) => { setValue(r.ai); setRulesText(systemRulesText(r.ai.permissionRules)); setUsage(r.usage || []); }).catch((e) => toast(tx("读取失败", "Load failed"), text(e)));
-    v8Api.listAIProviders().then((r) => setProviders([...((r as { providers?: ProviderRecord[] }).providers || []), ...((r as { managed?: ProviderRecord[] }).managed || [])])).catch(() => undefined);
+    v8Api.listAIProviders().then((r) => {
+      // An admin's own providers are also in "managed": list each one once.
+      const all = [...((r as { providers?: ProviderRecord[] }).providers || []), ...((r as { managed?: ProviderRecord[] }).managed || [])];
+      setProviders(all.filter((item, index) => all.findIndex((other) => providerID(other) === providerID(item)) === index));
+    }).catch(() => undefined);
   }, []);
   const selected = providers.find((item) => providerID(item) === value?.defaultProviderId);
   const agentProvider = providers.find((item) => providerID(item) === value?.agentProviderId) || selected;
@@ -149,7 +153,7 @@ export function AISection({ isAdmin }: { isAdmin: boolean }) {
               <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-2 pr-3">{tx("接入", "Provider")}</th><th className="py-2 pr-3">{tx("模型", "Model")}</th><th className="py-2 pr-3">{t("aiModelUsage.purpose.title")}</th><th className="py-2 pr-3 text-right">{tx("请求", "Requests")}</th><th className="py-2 pr-3 text-right">{tx("失败", "Failed")}</th><th className="py-2 pr-3 text-right">Tokens</th><th className="py-2 pr-3 text-right">{tx("平均耗时", "Avg latency")}</th><th className="py-2 text-right">{tx("用户数", "Users")}</th></tr></thead>
               <tbody>{usage.map((row) => (
                 <tr key={`${row.providerId}/${row.model}/${row.purpose || ""}`} className="border-t">
-                  <td className="py-2 pr-3">{row.providerId || "—"}</td><td className="py-2 pr-3 font-mono text-xs">{row.model || "—"}</td><td className="py-2 pr-3 text-xs">{t(`aiModelUsage.purpose.${row.purpose || "chat"}`)}</td>
+                  <td className="py-2 pr-3" title={row.providerId}>{String(providers.find((item) => providerID(item) === row.providerId)?.name || row.providerId || "—")}</td><td className="py-2 pr-3 font-mono text-xs">{row.model || "—"}</td><td className="py-2 pr-3 text-xs">{t(`aiModelUsage.purpose.${row.purpose || "chat"}`)}</td>
                   <td className="py-2 pr-3 text-right">{formatNumber(row.requests)}</td>
                   <td className={`py-2 pr-3 text-right ${row.failures ? "text-destructive" : ""}`}>{formatNumber(row.failures)}</td>
                   <td className="py-2 pr-3 text-right">{formatNumber(row.tokens)}</td>

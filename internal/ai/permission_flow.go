@@ -2,6 +2,7 @@ package ai
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"strings"
@@ -47,6 +48,9 @@ func (s *Service) invokeTool(ctx context.Context, userID string, input ChatReque
 	if input.UserID == "" {
 		input.UserID = userID
 	}
+	// A call on a workspace (one the AI opened itself included) follows that
+	// workspace's rules and runs its hooks.
+	ctx = withToolWorkspace(ctx, arguments)
 	decision, rule := s.permissionDecision(ctx, input, toolName, arguments)
 	if decision == RuleDeny {
 		return nil, fmt.Errorf("%s权限规则 %s 不允许这次调用；换一种不违反规则的做法，或请用户调整规则", ruleSourceLabel(rule.Source), rule.Text()), MCPConfirmation{}
@@ -65,6 +69,9 @@ func (s *Service) invokeTool(ctx context.Context, userID string, input ChatReque
 			confirmation.Rule = ruleOffer(ctx, toolName, arguments)
 		}
 		return value, err, confirmation
+	}
+	if err == nil && toolName == "ws_open" {
+		adoptOpenedWorkspace(ctx, value)
 	}
 	if err == nil {
 		if results := s.runHooks(ctx, HookPostTool, toolName, map[string]string{"SP_TOOL_INPUT": toolInput, "SP_TOOL_OUTPUT": toolInputJSONValue(value)}); len(results) > 0 {
@@ -152,5 +159,38 @@ func (s *Service) runEndHooks(ctx context.Context, output io.Writer) {
 	results := s.runHooks(ctx, HookRunEnd, "", nil)
 	if len(results) > 0 && output != nil {
 		_ = writeEvent(output, streamEvent{Type: "status", Status: "hooks_ran", RequestID: requestID(ctx), Result: hookEvent(HookRunEnd, results)})
+	}
+}
+
+// withToolWorkspace makes the workspace a call names the active one for its
+// rules and hooks.
+func withToolWorkspace(ctx context.Context, arguments map[string]any) context.Context {
+	id := strings.TrimSpace(stringArgument(arguments, "workspaceId"))
+	if id == "" || id == ActiveWorkspace(ctx) {
+		return ctx
+	}
+	ctx = WithActiveWorkspace(ctx, id)
+	if scope := hookScopeFrom(ctx); scope != nil {
+		copied := *scope
+		copied.workspaceID = id
+		ctx = withHookScope(ctx, &copied)
+	}
+	return ctx
+}
+
+// adoptOpenedWorkspace: a run without a workspace that opens one runs that
+// workspace's message and run-end hooks from then on.
+func adoptOpenedWorkspace(ctx context.Context, value any) {
+	scope := hookScopeFrom(ctx)
+	if scope == nil || scope.workspaceID != "" {
+		return
+	}
+	var opened struct {
+		Workspace struct {
+			ID string `json:"id"`
+		} `json:"workspace"`
+	}
+	if json.Unmarshal([]byte(toolInputJSONValue(value)), &opened) == nil && opened.Workspace.ID != "" {
+		scope.workspaceID = opened.Workspace.ID
 	}
 }

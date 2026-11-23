@@ -1,5 +1,6 @@
 // Ratings, confirming and rejecting tool calls, and what the transcript shows.
 import "@/i18n/pages/ai-sidebar-tools";
+import "@/i18n/pages/ai-actions";
 import { useEffect, useId, useRef, type KeyboardEvent } from "react";
 import { AI_CARD_DECIDE_EVENT, matchesDecision, type CardDecision } from "@/lib/ai-card-decide";
 import { inboxChanged } from "@/lib/inbox";
@@ -7,7 +8,7 @@ import { proposalFromCard, publishFileProposals, type FileProposal } from "@/lib
 import { rememberConversation } from "@/lib/ai-offline-cache";
 import { isDesktop } from "@/lib/desktop";
 import { Bot, Brain, Check, MessageSquarePlus, PanelLeftClose, Pencil, Search, Server, ShieldCheck, SlidersHorizontal, Trash2 } from "lucide-react";
-import { v8Api } from "@/api/v8";
+import { providerID, providerIsEnabled, v8Api } from "@/api/v8";
 import { Button } from "@/components/ui/button";
 import { AIUsageSidebar } from "@/components/ai-usage-panel";
 import { AIChangesButton } from "@/components/ai-changes";
@@ -39,7 +40,7 @@ import "@/i18n/pages/ai-extensions";
 import type { BuiltinSlash } from "@/lib/ai-slash";
 
 export function useAIActions(ctx: ReturnType<typeof useAIState> & ReturnType<typeof useAIConversation>) {
-  const { slashRef, setExtensionsTab, references, setReferences, referenceWorkspaces, setCompressionVersion, modelOptions, activeProviderId, pickModel, interject, answerClientCalls, setPermissionsOpen, setCostOpen, cyclePermissionMode, pickPermissionMode, setInput, inputRef, session, actionBusy, activeModel, applyPrompt, bucketTitle, compressionVersion, confirm, conversationGroups, conversationId, conversations, height, hostName, initialSource, input, isAdmin, items, itemsRef, memories, newConversation, now, openConversation, overlay, promptIndex, promptMatches, promptMenuOpen, providerOptions, providers, removeConversation, renaming, saveRename, scopeHost, search, send, sending, setActionBusy, setConfigOpen, setItems, setMemoryOpen, setOpsOpen, setOpsTab, setPromptIndex, setPromptMenuClosed, setRatings, setRenaming, setSearch, setTraceQuery, t, toast, toggleSidebar, tx } = ctx;
+  const { slashRef, setExtensionsTab, references, setReferences, referenceWorkspaces, setCompressionVersion, modelOptions, activeProviderId, pickModel, interject, answerClientCalls, setPermissionsOpen, setCostOpen, cyclePermissionMode, pickPermissionMode, setInput, inputRef, session, actionBusy, activeModel, applyPrompt, bucketTitle, compressionVersion, confirm, conversationGroups, conversationId, conversations, height, hostName, initialSource, input, isAdmin, items, itemsRef, memories, newConversation, now, openConversation, overlay, promptIndex, promptMatches, promptMenuOpen, providerOptions, providers, roster, removeConversation, renaming, saveRename, scopeHost, search, send, sending, setActionBusy, setConfigOpen, setItems, setMemoryOpen, setOpsOpen, setOpsTab, setPromptIndex, setPromptMenuClosed, setRatings, setRenaming, setSearch, setTraceQuery, t, toast, toggleSidebar, tx } = ctx;
   // "@" attachments (DA9).
   const atMenu = useAtMenu({ input, setInput, inputRef, workspaces: referenceWorkspaces, items, references, setReferences, toast });
   // The built-in "/" commands (DA9); false leaves the text to be sent.
@@ -56,8 +57,14 @@ export function useAIActions(ctx: ReturnType<typeof useAIState> & ReturnType<typ
       case "mcp": setExtensionsTab("mcp"); return true;
       case "model": {
         if (!args) { toast(t("aiExtensions.modelHint")); return true; }
-        const wanted = modelOptions.find((item) => item.toLowerCase() === args.toLowerCase()) || modelOptions.find((item) => item.toLowerCase().includes(args.toLowerCase()));
-        if (wanted && activeProviderId) { pickModel(activeProviderId, wanted); toast(t("aiExtensions.modelSwitched", { model: wanted })); } else toast(t("aiExtensions.modelNotFound", { model: args }));
+        const needle = args.toLowerCase();
+        const wanted = modelOptions.find((item) => item.toLowerCase() === needle) || modelOptions.find((item) => item.toLowerCase().includes(needle));
+        if (wanted && activeProviderId) { pickModel(activeProviderId, wanted); toast(t("aiExtensions.modelSwitched", { model: wanted })); return true; }
+        // A model configured under another provider, as the model menu lists
+        // them (found in acceptance, r424: /model only searched the current one).
+        const usable = ((roster.data?.models || []) as Array<{ providerId: string; model: string; label?: string; enabled?: boolean }>).filter((item) => item.enabled && providerOptions.some((entry) => providerID(entry) === item.providerId && providerIsEnabled(entry)));
+        const other = usable.find((item) => item.model.toLowerCase() === needle || (item.label || "").toLowerCase() === needle) || usable.find((item) => item.model.toLowerCase().includes(needle));
+        if (other) { pickModel(other.providerId, other.model); toast(t("aiExtensions.modelSwitched", { model: other.model })); } else toast(t("aiExtensions.modelNotFound", { model: args }));
         return true;
       }
       case "compact": {
@@ -155,23 +162,25 @@ export function useAIActions(ctx: ReturnType<typeof useAIState> & ReturnType<typ
     anchor.download = `${(title || "ai-chat").replace(/[\\/:*?"<>|\s]+/g, "-").slice(0, 60)}-${new Date().toISOString().slice(0, 10)}.md`;
     anchor.click();
     URL.revokeObjectURL(url);
+    // Saved without a dialog: say where it went (acceptance 2026-11-23, bug 13).
+    toast(t("aiActions.exported"), t("aiActions.exportedTo", { name: anchor.download }));
   }
   async function undoChanges(tool: ToolCall, targets: UndoTarget[]) {
     setActionBusy(true);
     try {
       for (const target of targets) {
-        const note = `${tx("已撤销", "Undone")}：${target.path}`;
+        const note = `${t("aiActions.undone")}：${target.path}`;
         // A recorded change is undone on the server from its own record.
         const result = target.changeId
           ? await v8Api.call<{ success?: boolean; message?: string }>("POST", `/api/v8/ai/changes/${encodeURIComponent(target.changeId)}/undo`, { conversationId, note })
           : await v8Api.call<{ success?: boolean; message?: string }>("POST", "/api/v8/ai/undo", { hostId: target.hostId, path: target.path, ...(target.backup ? { backup: target.backup } : {}), ...(target.created ? { remove: true } : {}), conversationId, note });
-        if (!result.success) throw new Error(result.message || tx("撤销失败", "Undo failed"));
+        if (!result.success) throw new Error(result.message || t("aiActions.undoFailed"));
       }
       markTool(tool, tool.resolution, { undone: true });
       const undone = targets.length === 1 ? targets[0].path : tx("{count} 个文件", "{count} files", { count: targets.length });
-      setItems((current) => [...current, { key: nextKey(), role: "note", content: `${tx("已撤销", "Undone")}：${undone}` }]);
+      setItems((current) => [...current, { key: nextKey(), role: "note", content: `${t("aiActions.undone")}：${undone}` }]);
     } catch (error) {
-      toast(tx("撤销失败", "Undo failed"), errorMessage(error, t));
+      toast(t("aiActions.undoFailed"), errorMessage(error, t));
     } finally {
       setActionBusy(false);
     }
@@ -206,12 +215,23 @@ export function useAIActions(ctx: ReturnType<typeof useAIState> & ReturnType<typ
     markTool(tool, "rejected");
     if (token) await v8Api.call("POST", `/api/v8/ai/actions/${encodeURIComponent(token)}/reject`, { conversationId, hostId: String(data.hostId || scopeHost || ""), note: `${tx("已拒绝", "Rejected")}：${label}` }).catch(() => undefined);
     inboxChanged();
+    // A declined step of a longer task: the model is told and goes on with
+    // the rest, once no other card of this turn still waits (acceptance
+    // 2026-11-23, bug 14b). A single change declined needs no answer.
+    const current = itemsRef.current;
+    const othersWaiting = current.some((item) => item.tool && item.tool !== tool && !item.tool.resolution && cardToken(item.tool));
+    const checklist = [...current].reverse().find((item) => item.tool?.toolName === "todo_update")?.tool;
+    const steps = Array.isArray(record(checklist?.result).items) ? (record(checklist?.result).items as unknown[]).map((item) => record(item)) : [];
+    const open = steps.some((item) => item.status !== "done" && item.status !== "skipped");
+    if (!othersWaiting && open && !sending) void send(t("aiActions.declinedGoOn", { label }));
   }
   // A notification's Approve or Decline for a card in this conversation.
   const decideRef = useRef<(decision: CardDecision) => void>(() => undefined);
   decideRef.current = (decision) => {
     if (!conversationId || decision.conversationId !== conversationId || sending || actionBusy) return;
-    const target = itemsRef.current.find((item) => item.tool && !item.tool.resolution && cardToken(item.tool) && matchesDecision(record(item.tool.result), item.tool.toolName, decision))?.tool;
+    // The newest matching card: an older one with the same summary may be
+    // left over from an earlier turn (acceptance 2026-11-23, bug 24).
+    const target = [...itemsRef.current].reverse().find((item) => item.tool && !item.tool.resolution && cardToken(item.tool) && matchesDecision(record(item.tool.result), item.tool.toolName, decision))?.tool;
     if (!target) return;
     decision.handled = true;
     if (decision.approve) void confirmTools([target]);

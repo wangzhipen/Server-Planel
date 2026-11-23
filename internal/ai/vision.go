@@ -81,7 +81,7 @@ func providerMessagesWithImages(messages []map[string]string, input ChatRequest)
 			out[i]["content"] = messages[i]["content"] + "\n[历史截图未附带：超过本次图片数量限制]"
 			continue
 		}
-		parts := []any{map[string]any{"type": "text", "text": messages[i]["content"]}}
+		parts := []any{map[string]any{"type": "text", "text": messages[i]["content"] + imageNote}}
 		for _, img := range images {
 			parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]any{"url": img}})
 		}
@@ -134,4 +134,52 @@ func (s *Service) restoreConversationImages(ctx context.Context, userID string, 
 		}
 	}
 	return rows.Err()
+}
+
+// imageNote goes with pictures: a model that cannot see them says so instead
+// of guessing what they show.
+const imageNote = "\n\n（这条消息附带了图片。如果你看不到图片内容，直接告诉用户你看不到、建议换一个能看图的模型，不要猜测图里是什么。）"
+
+// imageDroppedNote replaces pictures a model refused.
+const imageDroppedNote = "\n[附带的图片没有发给你：当前模型不接受图片。请告诉用户你看不到图片，建议换一个能看图的模型，不要猜测图里是什么。]"
+
+// stripImages turns every message part that is a picture into a note, and
+// reports whether there was any.
+func stripImages(messages []map[string]any) bool {
+	stripped := false
+	for _, message := range messages {
+		parts, ok := message["content"].([]any)
+		if !ok {
+			continue
+		}
+		var text strings.Builder
+		images := 0
+		for _, raw := range parts {
+			part, _ := raw.(map[string]any)
+			switch part["type"] {
+			case "text":
+				value, _ := part["text"].(string)
+				text.WriteString(strings.TrimSuffix(value, imageNote))
+			case "image_url":
+				images++
+			}
+		}
+		if images == 0 {
+			continue
+		}
+		stripped = true
+		message["content"] = text.String() + imageDroppedNote
+	}
+	return stripped
+}
+
+// noteNoVision records that a model refused pictures, keeping what else is
+// known about it (it answered with tools, so those work).
+func (s *Service) noteNoVision(ctx context.Context, providerID, model string) {
+	report, known := s.ProviderCapability(ctx, providerID, model)
+	if !known {
+		report = CapabilityReport{Provider: providerID, Model: model, Chat: true, Stream: true, Tools: true}
+	}
+	report.Provider, report.Model, report.Vision = providerID, model, false
+	_ = s.SaveProviderCapability(ctx, report)
 }

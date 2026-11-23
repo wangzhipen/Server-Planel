@@ -232,9 +232,9 @@ func databaseFailure(what string, ctx context.Context, request protocol.Database
 // runDatabaseBackup writes to a temporary file and renames it when complete, so
 // a failed or killed dump never leaves a truncated file under the backup's name.
 func runDatabaseBackup(parent context.Context, request protocol.DatabaseRequest, args []string) protocol.DatabaseResponse {
-	target := filepath.Clean(request.BackupPath)
+	target := agentBackupPath(request.BackupPath)
 	if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
-		return protocol.DatabaseResponse{Error: "database backup file unavailable"}
+		return protocol.DatabaseResponse{Error: backupFileError(err)}
 	}
 	partial := target + ".partial"
 	defer os.Remove(partial)
@@ -256,7 +256,7 @@ func runDatabaseBackup(parent context.Context, request protocol.DatabaseRequest,
 	} else {
 		file, err := os.OpenFile(partial, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
 		if err != nil {
-			return protocol.DatabaseResponse{Error: "database backup file unavailable"}
+			return protocol.DatabaseResponse{Error: backupFileError(err)}
 		}
 		outFile = file
 		defer func() {
@@ -276,7 +276,7 @@ func runDatabaseBackup(parent context.Context, request protocol.DatabaseRequest,
 		closeErr := outFile.Close()
 		outFile = nil
 		if closeErr != nil {
-			return protocol.DatabaseResponse{Error: "database backup file unavailable"}
+			return protocol.DatabaseResponse{Error: backupFileError(closeErr)}
 		}
 	}
 	digest, err := fileSHA256Context(ctx, partial)
@@ -284,9 +284,29 @@ func runDatabaseBackup(parent context.Context, request protocol.DatabaseRequest,
 		return protocol.DatabaseResponse{Error: "database backup checksum failed"}
 	}
 	if err := os.Rename(partial, target); err != nil {
-		return protocol.DatabaseResponse{Error: "database backup file unavailable"}
+		return protocol.DatabaseResponse{Error: backupFileError(err)}
 	}
-	return protocol.DatabaseResponse{Success: true, Output: "backup created sha256=" + digest}
+	return protocol.DatabaseResponse{Success: true, Output: "backup created sha256=" + digest + " path=" + target}
+}
+
+// panelBackupDir is where the panel asks for database backups by default.
+// On a managed host the Agent account cannot write there, so the Agent keeps
+// them in its own state directory and reports the path it used.
+const panelBackupDir = "/var/lib/server-panel/data/backups"
+
+func agentBackupPath(path string) string {
+	clean := filepath.Clean(path)
+	dir := strings.TrimSpace(os.Getenv("SERVER_PANEL_AGENT_STATE_DIR"))
+	if dir == "" || !filepath.IsAbs(dir) || filepath.ToSlash(filepath.Dir(clean)) != panelBackupDir {
+		return clean
+	}
+	return filepath.Join(dir, "db-backups", filepath.Base(clean))
+}
+
+// backupFileError says which file and what went wrong (a path and an OS
+// error, never credentials).
+func backupFileError(err error) string {
+	return "database backup file unavailable: " + err.Error()
 }
 
 // preRestoreSnapshot dumps the database about to be overwritten next to the

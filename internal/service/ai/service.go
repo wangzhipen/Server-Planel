@@ -290,6 +290,19 @@ func (s *Service) TestProvider(ctx context.Context, actor hosts.User, id string,
 		outcome = "failed"
 	}
 	s.recordProviderAudit(ctx, actor, "provider.test", id, outcome, "AI provider connection test")
+	// What the model can do (tools, pictures) is probed after a good test, so
+	// a model that cannot see images is known before a picture is sent to it.
+	if err == nil && s.engine != nil {
+		probed := ""
+		if len(model) > 0 {
+			probed = strings.TrimSpace(model[0])
+		}
+		go func() {
+			probeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			_, _ = s.engine.TestProviderCapabilities(probeCtx, id, probed)
+		}()
+	}
 	return err
 }
 

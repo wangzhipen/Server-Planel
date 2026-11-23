@@ -314,3 +314,27 @@ func TestChosenContextPlan(t *testing.T) {
 		t.Fatalf("above the ceiling: %+v", large)
 	}
 }
+
+// Acceptance 2026-11-23 (bug 38): continuing a failed run whose request id
+// is still held elsewhere goes on under a new id instead of failing at once
+// as a duplicate request.
+func TestResumeWhileOldRequestHeld(t *testing.T) {
+	s := storedRunService(t)
+	request := &ChatRequest{ConversationID: "c", Messages: []ChatMessage{{Role: "user", Content: "任务"}}}
+	run, _ := s.StartRecordedRun(context.Background(), RunMeta{RunID: "held", UserID: "u1", ConversationID: "c", Request: request}, false, nil, func(ctx context.Context, out io.Writer) error {
+		return ErrProviderUnavailable
+	})
+	waitDone(t, run)
+	_, resumed, err := s.ResumeRequest(context.Background(), "u1", "held")
+	if err != nil || resumed.RequestID != "held" {
+		t.Fatalf("a free id is kept: %q %v", resumed.RequestID, err)
+	}
+	if !s.beginRequest("held") {
+		t.Fatal("begin")
+	}
+	defer s.endRequest("held")
+	_, resumed, err = s.ResumeRequest(context.Background(), "u1", "held")
+	if err != nil || resumed.RequestID == "held" || resumed.RequestID == "" {
+		t.Fatalf("a held id must be replaced: %q %v", resumed.RequestID, err)
+	}
+}

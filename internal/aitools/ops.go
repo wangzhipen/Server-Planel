@@ -33,7 +33,7 @@ func (d *Deps) opsTools(admin bool) []ai.LocalTool {
 		if admin {
 			tools = append(tools, ai.LocalTool{Name: "backup_run_policy", ReadOnly: false, Risk: "L2", Description: "按已有的备份策略立即执行一次备份（不改动策略本身）。需要用户确认。", Parameters: object(map[string]any{"policyId": str("备份策略 ID（backup_status 返回）")}, "policyId"), Summary: func(arguments map[string]any) string {
 				return "立即执行备份策略：" + arg(arguments, "policyId")
-			}, Run: d.backupRunPolicy})
+			}, Prepare: d.prepareBackupRunPolicy, Run: d.backupRunPolicy})
 		}
 	}
 	if !admin {
@@ -50,7 +50,7 @@ func (d *Deps) opsTools(admin bool) []ai.LocalTool {
 			ai.LocalTool{Name: "agent_versions", ReadOnly: true, Description: "列出各主机 Agent 的版本、在线状态、是否可升级到面板自带版本以及原因，还有正在进行的升级任务。", Parameters: object(map[string]any{}), Run: d.agentVersions},
 			ai.LocalTool{Name: "agent_upgrade", ReadOnly: false, Risk: "L2", Description: "把一台或多台主机的 Agent 升级到面板自带的版本（失败会自动回滚到原版本）。升级期间主机会短暂离线约一分钟。需要用户确认。", Parameters: object(map[string]any{"hostIds": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "要升级的主机 ID 列表；省略时为当前主机"}}), Summary: func(arguments map[string]any) string {
 				return "升级 Agent：" + strings.Join(stringList(arguments["hostIds"]), "、")
-			}, Run: d.agentUpgrade},
+			}, Prepare: d.prepareAgentUpgrade, Run: d.agentUpgrade},
 		)
 	}
 	if d.Probe != nil || d.definitions {
@@ -159,13 +159,16 @@ func (d *Deps) backupRunPolicy(ctx context.Context, call ai.LocalCall) (any, err
 		if policy.ID != policyID {
 			continue
 		}
-		item, task, err := d.Backups.CreateBackup(ctx, d.user(call), backupcenter.CreateRequest{Source: policy.Source, PolicyID: policy.ID, StorageID: policy.StorageID, Confirm: true, IdempotencyKey: fmt.Sprintf("ai-%s-%d", policy.ID, time.Now().Unix())})
+		item, task, err := d.Backups.RunPolicyNow(ctx, d.user(call), policy, fmt.Sprintf("ai-%s-%d", policy.ID, time.Now().Unix()))
+		if errors.Is(err, backupcenter.ErrPreflightBlocked) {
+			return nil, d.backupBlocked(ctx, call, policy)
+		}
 		if err != nil {
 			return nil, err
 		}
 		return map[string]any{"artifactId": item.ID, "taskId": task.ID, "pending": task.ID != "", "state": item.State}, nil
 	}
-	return nil, errors.New("backup policy not found")
+	return nil, errors.New("没有这个备份策略：先用 backup_status 查看策略和它们的 ID")
 }
 
 func (d *Deps) securityOverview(ctx context.Context, _ ai.LocalCall) (any, error) {
@@ -318,4 +321,138 @@ func truncateText(value string, limit int) string {
 		return value
 	}
 	return string(runes[:limit]) + "…"
+}
+
+// findPolicy is the backup policy a call names.
+func (d *Deps) findPolicy(ctx context.Context, call ai.LocalCall) (backupcenter.Policy, error) {
+	policyID := arg(call.Arguments, "policyId")
+	if policyID == "" {
+		return backupcenter.Policy{}, errors.New("需要 policyId：先用 backup_status 查看策略和它们的 ID")
+	}
+	policies, err := d.Backups.ListPoliciesForActor(ctx, d.user(call))
+	if err != nil {
+		return backupcenter.Policy{}, err
+	}
+	for _, policy := range policies {
+		if policy.ID == policyID {
+			return policy, nil
+		}
+	}
+	return backupcenter.Policy{}, errors.New("没有这个备份策略：先用 backup_status 查看策略和它们的 ID")
+}
+
+// hostLabel is a host's name for a card, or its ID when it has none.
+func (d *Deps) hostLabel(call ai.LocalCall, hostID string) string {
+	if d.Hosts == nil || hostID == "" {
+		return hostID
+	}
+	if host, err := d.Hosts.AuthorizeHost(d.user(call), hostID); err == nil && host.Name != "" {
+		return host.Name
+	}
+	return hostID
+}
+
+// prepareBackupRunPolicy checks the backup can run and names the policy,
+// what it backs up and where.
+func (d *Deps) prepareBackupRunPolicy(ctx context.Context, call ai.LocalCall) (string, map[string]any, error) {
+	policy, err := d.findPolicy(ctx, call)
+	if err != nil {
+		return "", nil, err
+	}
+	plan, err := d.Backups.PlanBackupAs(ctx, d.user(call), backupcenter.PreflightRequest{Source: policy.Source, StorageID: policy.StorageID})
+	if err != nil {
+		return "", nil, err
+	}
+	if !plan.CanExecute {
+		return "", nil, blockedChecks(policy, plan.Checks)
+	}
+	storage := policy.StorageID
+	if items, err := d.Backups.ListStorageForActor(ctx, d.user(call)); err == nil {
+		for _, item := range items {
+			if item.ID == policy.StorageID && item.Name != "" {
+				storage = item.Name
+			}
+		}
+	}
+	what := firstNonEmpty(policy.Source.Name, policy.Source.Path, policy.Source.Database, string(policy.Source.Kind))
+	lines := []string{"立即执行备份策略「" + firstNonEmpty(policy.Name, policy.ID) + "」", "备份：" + string(policy.Source.Kind) + " " + what}
+	if policy.Source.HostID != "" {
+		lines = append(lines, "主机："+d.hostLabel(call, policy.Source.HostID))
+	}
+	lines = append(lines, "存到："+storage, "不改动策略本身；过期和保留份数按策略执行")
+	return strings.Join(lines, "\n"), nil, nil
+}
+
+func (d *Deps) backupBlocked(ctx context.Context, call ai.LocalCall, policy backupcenter.Policy) error {
+	plan, err := d.Backups.PlanBackupAs(ctx, d.user(call), backupcenter.PreflightRequest{Source: policy.Source, StorageID: policy.StorageID})
+	if err != nil {
+		return err
+	}
+	return blockedChecks(policy, plan.Checks)
+}
+
+// blockedChecks says which preflight checks stop a backup.
+func blockedChecks(policy backupcenter.Policy, checks []map[string]string) error {
+	reasons := []string{}
+	for _, check := range checks {
+		if check["status"] == string(backupcenter.PreflightBlocked) {
+			reasons = append(reasons, firstNonEmpty(check["detail"], check["key"]))
+		}
+	}
+	if len(reasons) == 0 {
+		reasons = append(reasons, "预检没有通过")
+	}
+	return fmt.Errorf("备份策略「%s」现在不能执行：%s", firstNonEmpty(policy.Name, policy.ID), strings.Join(reasons, "；"))
+}
+
+// prepareAgentUpgrade compares versions first: hosts already up to date or
+// that cannot be upgraded are named instead of showing a card.
+func (d *Deps) prepareAgentUpgrade(ctx context.Context, call ai.LocalCall) (string, map[string]any, error) {
+	hostIDs := stringList(call.Arguments["hostIds"])
+	if len(hostIDs) == 0 && strings.TrimSpace(call.HostID) != "" {
+		hostIDs = []string{strings.TrimSpace(call.HostID)}
+	}
+	if len(hostIDs) == 0 {
+		return "", nil, errNoHost
+	}
+	rows, release, err := d.Security.AgentVersions(ctx)
+	if err != nil {
+		return "", nil, err
+	}
+	byID := map[string]int{}
+	for index, row := range rows {
+		byID[row.HostID] = index
+	}
+	upgrade, skipped, keep := []string{}, []string{}, []any{}
+	for _, hostID := range hostIDs {
+		if err := d.authorize(call, hostID); err != nil {
+			return "", nil, err
+		}
+		index, ok := byID[hostID]
+		if !ok {
+			skipped = append(skipped, d.hostLabel(call, hostID)+"：没有 Agent 信息")
+			continue
+		}
+		row := rows[index]
+		name := firstNonEmpty(row.Name, hostID)
+		if !row.Upgradable {
+			skipped = append(skipped, name+"（"+firstNonEmpty(row.Version, "未知版本")+"）："+firstNonEmpty(row.Reason, "不能升级"))
+			continue
+		}
+		keep = append(keep, hostID)
+		upgrade = append(upgrade, name+"："+firstNonEmpty(row.Version, "未知版本")+" → "+release.Version)
+	}
+	if len(upgrade) == 0 {
+		return "", nil, fmt.Errorf("不需要升级（面板自带 Agent %s）：%s", release.Version, strings.Join(skipped, "；"))
+	}
+	lines := append([]string{"升级 Agent（失败会自动回滚，期间主机离线约一分钟）："}, upgrade...)
+	if len(skipped) > 0 {
+		lines = append(lines, "跳过："+strings.Join(skipped, "；"))
+	}
+	arguments := make(map[string]any, len(call.Arguments)+1)
+	for key, value := range call.Arguments {
+		arguments[key] = value
+	}
+	arguments["hostIds"] = keep
+	return strings.Join(lines, "\n"), arguments, nil
 }

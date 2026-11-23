@@ -37,7 +37,7 @@ func (d *Deps) editTools() []ai.LocalTool {
 		}, Run: d.codeDelete},
 		{Name: "ws_revert", Risk: "L2", Description: "撤销 AI 在工作区里的改动，把文件恢复到改动前：给 changeIds 撤销指定改动，给 paths 撤销这些文件，给 runId 撤销那次任务的全部改动（默认本次任务）。改动后又被别人改过的文件默认跳过，force=true 才覆盖。", Parameters: wsParams(map[string]any{"changeIds": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "要撤销的改动 ID"}, "paths": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "要恢复的文件"}, "runId": str("撤销这次任务的全部改动"), "force": map[string]any{"type": "boolean", "description": "文件又被改过也覆盖"}}), Summary: func(arguments map[string]any) string {
 			return "撤销工作区改动（当前内容会移到回收目录）"
-		}, Run: d.wsRevert},
+		}, Prepare: d.prepareRevert, Run: d.wsRevert},
 		{Name: "ws_changes", ReadOnly: true, Description: "列出 AI 在工作区里做过的改动（文件、类型、增删行数、是否已撤销），默认本次任务。", Parameters: wsParams(map[string]any{"runId": str("某次任务；all 表示全部")}), Run: d.wsChanges},
 	}
 }
@@ -398,10 +398,11 @@ func argStrings(arguments map[string]any, key string) []string {
 	return out
 }
 
-func (d *Deps) wsRevert(ctx context.Context, call ai.LocalCall) (any, error) {
+// revertSelection is the changes a ws_revert call brings back.
+func (d *Deps) revertSelection(ctx context.Context, call ai.LocalCall) (workspaceCall, []ai.WorkspaceChange, error) {
 	w, err := d.changeWorkspace(ctx, call)
 	if err != nil {
-		return nil, err
+		return workspaceCall{}, nil, err
 	}
 	run := arg(call.Arguments, "runId")
 	ids, paths := argStrings(call.Arguments, "changeIds"), argStrings(call.Arguments, "paths")
@@ -410,7 +411,7 @@ func (d *Deps) wsRevert(ctx context.Context, call ai.LocalCall) (any, error) {
 	}
 	all, err := d.AI.WorkspaceChanges(ctx, call.UserID, w.ws.ID, run, 2000)
 	if err != nil {
-		return nil, err
+		return workspaceCall{}, nil, err
 	}
 	selected := []ai.WorkspaceChange{}
 	wanted := map[string]bool{}
@@ -421,7 +422,7 @@ func (d *Deps) wsRevert(ctx context.Context, call ai.LocalCall) (any, error) {
 	for _, item := range paths {
 		abs, err := workspacePath(w.ws.Root, item)
 		if err != nil {
-			return nil, err
+			return workspaceCall{}, nil, err
 		}
 		files[cleanRel(w.ws.Root, abs)] = true
 	}
@@ -438,8 +439,45 @@ func (d *Deps) wsRevert(ctx context.Context, call ai.LocalCall) (any, error) {
 			selected = append(selected, change)
 		}
 	}
+	return w, selected, nil
+}
+
+func (d *Deps) wsRevert(ctx context.Context, call ai.LocalCall) (any, error) {
+	w, selected, err := d.revertSelection(ctx, call)
+	if err != nil {
+		return nil, err
+	}
 	force, _ := call.Arguments["force"].(bool)
 	return d.revertChanges(ctx, w, selected, force)
+}
+
+// prepareRevert names the files a revert brings back on its card.
+func (d *Deps) prepareRevert(ctx context.Context, call ai.LocalCall) (string, map[string]any, error) {
+	_, selected, err := d.revertSelection(ctx, call)
+	if err != nil {
+		return "", nil, err
+	}
+	seen := map[string]bool{}
+	names := []string{}
+	for _, change := range selected {
+		if change.Reverted || seen[change.Path] {
+			continue
+		}
+		seen[change.Path] = true
+		names = append(names, change.Path)
+	}
+	if len(names) == 0 {
+		return "", nil, errors.New("没有可以撤销的改动：这些改动已经撤销过，或者不是 AI 在这个工作区里做的；先用 ws_changes 看看有哪些改动")
+	}
+	shown := names
+	if len(shown) > 12 {
+		shown = shown[:12]
+	}
+	summary := fmt.Sprintf("撤销 %d 个文件的改动，恢复到改动前（当前内容会移到回收目录）：\n- %s", len(names), strings.Join(shown, "\n- "))
+	if len(names) > len(shown) {
+		summary += fmt.Sprintf("\n… 另外 %d 个", len(names)-len(shown))
+	}
+	return summary, call.Arguments, nil
 }
 
 func (d *Deps) wsChanges(ctx context.Context, call ai.LocalCall) (any, error) {

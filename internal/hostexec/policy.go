@@ -49,7 +49,7 @@ func ReadOnly(command string) bool {
 	}
 	lower := strings.ToLower(command)
 	for _, fragment := range sensitiveFragments {
-		if strings.Contains(lower, fragment) {
+		if strings.Contains(lower, fragment) && !(fragment == ".pem" && pemOnlyInCertificateReads(command)) {
 			return false
 		}
 	}
@@ -373,7 +373,7 @@ func readOnlyArgs(program string, args []string) bool {
 	case "hostnamectl", "timedatectl":
 		return firstArg(args) == "" || firstArg(args) == "status" || firstArg(args) == "show"
 	case "date":
-		return !shortHas(args, "s") && !hasAny(args, "--set")
+		return readOnlyDate(args)
 	case "sort":
 		return !shortHas(args, "o") && !hasAny(args, "--output")
 	case "uniq":
@@ -395,4 +395,71 @@ func readOnlyArgs(program string, args []string) bool {
 		return hasAny(args, "-a") || len(args) == 0
 	}
 	return true
+}
+
+// readOnlyDate: date only prints, unless -s/--set or a positional time
+// (not a +FORMAT) sets the clock. In "-Ins" the letters after I are its
+// argument (the precision), so they are not flags.
+func readOnlyDate(args []string) bool {
+	for index := 0; index < len(args); index++ {
+		arg := args[index]
+		switch {
+		case arg == "--set" || strings.HasPrefix(arg, "--set="):
+			return false
+		case strings.HasPrefix(arg, "--"):
+			if arg == "--date" || arg == "--file" || arg == "--reference" {
+				index++
+			}
+		case strings.HasPrefix(arg, "-") && len(arg) > 1:
+			for position, letter := range arg[1:] {
+				if letter == 's' {
+					return false
+				}
+				if letter == 'I' || letter == 'd' || letter == 'f' || letter == 'r' {
+					if position == len(arg)-2 && letter != 'I' {
+						index++
+					}
+					break
+				}
+			}
+		case !strings.HasPrefix(arg, "+"):
+			return false
+		}
+	}
+	return true
+}
+
+// pemOnlyInCertificateReads: every ".pem" in the command is the input of an
+// "openssl x509 ... -noout" read of a certificate (not a key file), which
+// prints the certificate's fields and never a private key.
+func pemOnlyInCertificateReads(command string) bool {
+	segments, ok := splitCommand(command)
+	if !ok {
+		return false
+	}
+	found := false
+	for _, fields := range segments {
+		uses := false
+		for _, field := range fields {
+			if strings.Contains(strings.ToLower(field), ".pem") {
+				uses = true
+				lower := strings.ToLower(field)
+				if strings.Contains(lower, "key") || strings.Contains(lower, "private") {
+					return false
+				}
+			}
+		}
+		if !uses {
+			continue
+		}
+		program := fields[0]
+		if index := strings.LastIndex(program, "/"); index >= 0 {
+			program = program[index+1:]
+		}
+		if program != "openssl" || firstArg(fields[1:]) != "x509" || !hasAny(fields[1:], "-noout") {
+			return false
+		}
+		found = true
+	}
+	return found
 }

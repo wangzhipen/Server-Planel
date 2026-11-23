@@ -1,6 +1,7 @@
 package ai
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -54,4 +55,40 @@ func anthropicPayloadForTest(t *testing.T, messages []map[string]any) string {
 		t.Fatal(err)
 	}
 	return string(encoded)
+}
+
+// Acceptance 2026-11-23 (bug 27): a model is told to say when it cannot see
+// a picture; when it refuses one, the pictures are dropped with a note and
+// the model is remembered as one that does not see images.
+func TestImagesRefusedByModel(t *testing.T) {
+	messages := providerMessagesWithImages([]map[string]string{{"role": "user", "content": "图里写的是什么？"}}, ChatRequest{Images: []string{"data:image/png;base64,iVBORw0KGgo="}})
+	parts := messages[0]["content"].([]any)
+	if text := parts[0].(map[string]any)["text"].(string); !strings.Contains(text, "看不到图片内容") {
+		t.Fatalf("no note for the model: %q", text)
+	}
+	messages = append(messages, toolImageMessage("browser_screenshot", "data:image/png;base64,iVBORw0KGgo="))
+	if !stripImages(messages) {
+		t.Fatal("pictures were not found")
+	}
+	for _, message := range messages {
+		text, ok := message["content"].(string)
+		if !ok || !strings.Contains(text, "当前模型不接受图片") {
+			t.Fatalf("message still carries a picture: %#v", message["content"])
+		}
+	}
+	if stripImages(messages) {
+		t.Fatal("a second pass finds nothing")
+	}
+	service := NewService(streamTestDB(t), Config{})
+	ctx := context.Background()
+	if !service.seesImages(ctx, "p1", "m1") {
+		t.Fatal("an unknown model may be sent pictures")
+	}
+	service.noteNoVision(ctx, "p1", "m1")
+	if service.seesImages(ctx, "p1", "m1") {
+		t.Fatal("a model that refused pictures is not sent them again")
+	}
+	if report, known := service.ProviderCapability(ctx, "p1", "m1"); !known || !report.Tools || !report.Chat {
+		t.Fatalf("tools must stay usable: %+v", report)
+	}
 }

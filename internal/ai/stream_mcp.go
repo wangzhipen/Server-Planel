@@ -49,6 +49,12 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 	rc := newRunContext(contextPlanFrom(ctx, model), userID, len(providerMessages))
 	budget := s.taskBudgetGuard(ctx, userID, input, providerID, model)
 	nudges, graced, transient := 0, false, 0
+	lastNudged := ""
+	// A model known not to take pictures gets none (bug 27c).
+	imagesDropped := false
+	if report, known := s.ProviderCapability(ctx, providerID, model); known && report.Chat && !report.Vision && stripImages(providerMessages) {
+		imagesDropped = true
+	}
 	// A provider that keeps failing pauses the run instead of ending it
 	// (provider_pause.go); from the second pause the backup model, if one is
 	// set, takes over the rest of the run.
@@ -340,6 +346,15 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 				round--
 				continue
 			}
+			// A model that does not take pictures refuses the request: send it
+			// again without them, and remember so the next turn does not try.
+			if response.StatusCode >= 400 && response.StatusCode < 500 && response.StatusCode != http.StatusUnauthorized && response.StatusCode != http.StatusForbidden && response.StatusCode != http.StatusTooManyRequests && !imagesDropped && stripImages(providerMessages) {
+				imagesDropped = true
+				s.emitProviderTrace(ctx, started, "provider_images_refused")
+				s.noteNoVision(ctx, providerID, model)
+				round--
+				continue
+			}
 			if round == 0 && (response.StatusCode == http.StatusBadRequest || response.StatusCode == http.StatusUnprocessableEntity) {
 				return s.streamWithFallbackMCP(ctx, userID, input, baseURL, apiKey, model, providerID, messages, tools, output, started, redact)
 			}
@@ -565,8 +580,9 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			if !lastRound && !input.Headless && nudges < maxTaskNudges {
 				answer := streamed.String()[before:]
 				open := openTodos(todos)
-				if (len(open) > 0 || asksToContinue(answer)) && !(nudges > 0 && endsWithQuestion(answer)) {
+				if shouldNudge(answer, lastNudged, len(open) > 0, nudges) {
 					nudges++
+					lastNudged = answer
 					providerMessages = append(providerMessages,
 						map[string]any{"role": "assistant", "content": answer},
 						map[string]any{"role": "user", "content": continueNudge(open)})
@@ -767,6 +783,9 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		}
 		if len(shots) > 0 {
 			dropOldToolImages(providerMessages)
+			if imagesDropped {
+				stripImages(providerMessages)
+			}
 		}
 		if awaitingConfirmation {
 			// The card says what happens next; the turn rests here.

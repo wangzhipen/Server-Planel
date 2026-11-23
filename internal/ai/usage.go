@@ -362,10 +362,13 @@ type UsageDay struct {
 
 type UsageModel struct {
 	ProviderID string `json:"providerId"`
-	Model      string `json:"model"`
-	Requests   int    `json:"requests"`
-	Tokens     int64  `json:"tokens"`
-	Failures   int    `json:"failures"`
+	// ProviderName is the provider's display name, so two providers serving
+	// the same model can be told apart.
+	ProviderName string `json:"providerName,omitempty"`
+	Model        string `json:"model"`
+	Requests     int    `json:"requests"`
+	Tokens       int64  `json:"tokens"`
+	Failures     int    `json:"failures"`
 	// Days holds this model's tokens per day, aligned with UsageReport.Days.
 	Days []int64 `json:"days"`
 	// MonthTokens is this model's share of the current month.
@@ -495,7 +498,31 @@ func (s *Service) UsageReport(ctx context.Context, days int) (UsageReport, error
 		report.Models = append(report.Models, *item)
 	}
 	sortModels(report.Models)
-	return report, rows.Err()
+	if err := rows.Err(); err != nil {
+		return report, err
+	}
+	names := s.providerNames(ctx)
+	for index := range report.Models {
+		report.Models[index].ProviderName = names[report.Models[index].ProviderID]
+	}
+	return report, nil
+}
+
+// providerNames maps provider ids to their names; best effort.
+func (s *Service) providerNames(ctx context.Context) map[string]string {
+	names := map[string]string{}
+	rows, err := s.db.QueryContext(ctx, `SELECT id,name FROM ai_providers`)
+	if err != nil {
+		return names
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, name string
+		if rows.Scan(&id, &name) == nil && name != "" {
+			names[id] = name
+		}
+	}
+	return names
 }
 
 const usageEstimatedCode = "usage_estimated"

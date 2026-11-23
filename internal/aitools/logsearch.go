@@ -33,7 +33,7 @@ func (d *Deps) logSearchTools() []ai.LocalTool {
 			}),
 			Run: d.auditSearch},
 		{Name: "audit_trace", ReadOnly: true,
-			Description: "顺着一次操作的 traceId 查完整链条：面板发出的命令、Agent 确认、主机上产生的事件、引起的配置变化和终端录像。traceId 来自 audit_search 的结果。用来回答“这次改动是谁、从哪里、做了哪些步骤”。",
+			Description: "顺着一次操作的 traceId 查完整链条：面板发出的命令、Agent 确认、主机上产生的事件、引起的配置变化和终端录像。traceId 来自 audit_search 结果里的 traceId 字段（不是记录的 id：p: / h: 开头的是审计记录 id，不能用来追踪）；只有带 traceId 的记录能追踪，主机上的事件需要管理员在审计页为主机开启采集才有。用来回答“这次改动是谁、从哪里、做了哪些步骤”。没有 traceId 时直接用 audit_search 的记录回答，不要反复重试。",
 			Parameters:  object(map[string]any{"traceId": str("traceId（audit_search 返回）")}),
 			Run:         d.auditTrace},
 		{Name: "log_search", ReadOnly: true,
@@ -91,8 +91,14 @@ func (d *Deps) auditTrace(ctx context.Context, call ai.LocalCall) (any, error) {
 	if id == "" {
 		return nil, errors.New("traceId is required")
 	}
+	if strings.HasPrefix(id, "p:") || strings.HasPrefix(id, "h:") {
+		return nil, errors.New("这是审计记录的 id，不是 traceId：用 audit_search 结果里的 traceId 字段；记录没有 traceId 时无法追踪，直接根据 audit_search 的记录回答")
+	}
 	out, _, err := d.blueprintAPI(ctx, call, http.MethodGet, "/api/v8/audit/trace/"+url.PathEscape(id), nil)
 	if err != nil {
+		if strings.Contains(err.Error(), "not found") {
+			return nil, errors.New("没有找到这个 traceId 的链条：它可能不是 audit_search 返回的 traceId，或这台主机没有开启日志采集；不要换着 id 重试，直接根据 audit_search 的记录回答")
+		}
 		return nil, err
 	}
 	delete(out, "success")

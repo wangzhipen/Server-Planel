@@ -67,7 +67,9 @@ func (s *Service) ResumeRun(ctx context.Context, actor hosts.User, runID string,
 	if err := s.authorizeHost(actor, record.HostID); err != nil {
 		return nil, err
 	}
-	run, err := s.startChat(ctx, engine, actor, request, true, failure)
+	// A resume that had to take a new id (the old one still busy) is a new
+	// run of the same conversation.
+	run, err := s.startChat(ctx, engine, actor, request, request.RequestID == runID, failure)
 	if err == nil {
 		audit.RecordBestEffort(ctx, s.audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: "ai.run.resume", HostID: record.HostID, Target: runID, Outcome: "success", Message: record.Status})
 	}

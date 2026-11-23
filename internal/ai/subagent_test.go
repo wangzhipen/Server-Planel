@@ -227,3 +227,17 @@ func TestAgentBudgetAndRunLimit(t *testing.T) {
 		t.Fatal("ErrRunLimit is a busy error")
 	}
 }
+
+// Acceptance 2026-11-23 (bug 26): an agent that only lists reading tools
+// (code_glob among them) reads; it gets no worktree and is not shown as one
+// that changes files.
+func TestReadOnlyCustomAgent(t *testing.T) {
+	def, ok := ParseAgentDef("line-counter.md", "---\nname: line-counter\ndescription: counts lines\ntools: code_read, code_glob, code_grep, git_show, lsp_symbols\n---\nCount lines.", "workspace")
+	if !ok || def.Writes {
+		t.Fatalf("read-only agent parsed as %+v (ok=%v)", def, ok)
+	}
+	def, ok = ParseAgentDef("fixer.md", "---\nname: fixer\ndescription: fixes\ntools: code_read, code_edit\n---\nFix it.", "workspace")
+	if !ok || !def.Writes {
+		t.Fatalf("an agent with code_edit must write: %+v", def)
+	}
+}

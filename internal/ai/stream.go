@@ -172,7 +172,14 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 		} else if input.Autonomy == "auto" {
 			input.Autonomy = ""
 		}
-		ctx = withHookScope(ctx, &hookScope{userID: userID, role: input.UserRole, workspaceID: ActiveWorkspace(ctx)})
+		hookWorkspace := ActiveWorkspace(ctx)
+		if hookWorkspace == "" && input.ConversationID != "" {
+			// The workspace the conversation last used (one the AI opened itself).
+			if used, err := s.ConversationWorkspaces(ctx, userID, input.ConversationID); err == nil && len(used) > 0 {
+				hookWorkspace = used[0].ID
+			}
+		}
+		ctx = withHookScope(ctx, &hookScope{userID: userID, role: input.UserRole, workspaceID: hookWorkspace})
 		if input.ReviewEdits {
 			ctx = WithReviewEdits(ctx, input.ConversationID)
 		}

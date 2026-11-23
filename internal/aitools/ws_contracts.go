@@ -55,7 +55,7 @@ func workspaceChangeContracts() map[string]changeContract {
 			noUndo: "不需要时用 ws_worktree_discard 丢弃"},
 		"ws_worktree_merge": {verify: worktreeMergeVerified,
 			noUndo: "合并不自动撤销；需要时在工作区运行 git revert -m 1 <合并提交>"},
-		"ws_worktree_discard": {verify: resultVerified, noUndo: "丢弃的 worktree 和分支无法由面板恢复"},
+		"ws_worktree_discard": {verify: fieldVerified("worktree", "worktree 和分支已删除"), noUndo: "丢弃的 worktree 和分支无法由面板恢复"},
 		"git_pr":              {verify: fieldVerified("url", "PR 已创建"), noUndo: "PR 创建后可以在平台上关闭"},
 		"pr_comment":          {verify: fieldVerified("url", "评论已发表"), noUndo: "评论发表后可以在平台上删除"},
 		"preview_start":  {verify: fieldVerified("token", "预览地址已生成；开发服务器是否应答见结果里的 ready"), undo: undoPreviewStart},
