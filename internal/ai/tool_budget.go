@@ -38,7 +38,14 @@ var requestToolTopics = []toolTopic{
 	{[]string{"pull request", "合并请求", "拉取请求", "提pr", "提 pr", "开pr", "开 pr", "创建pr", "创建 pr", "审查pr", "审查 pr", "/pull/", "/pulls/"}, []string{"git_pr", "pr_review", "pr_comment"}},
 	{[]string{"worktree", "分支隔离", "并行改", "实验性", "合并回", "experiment"}, []string{"ws_worktree", "ws_worktree_list", "ws_worktree_merge", "ws_worktree_discard"}},
 	{[]string{"项目", "网站", "网页", "代码", "编程", "开发", "部署", "project", "website", "webpage", "code", "coding", "develop", "deploy"}, []string{"project_write", "project_read", "project_deploy", "plan_submit"}},
+	{[]string{"子代理", "子 agent", "子agent", "并行调查", "并行看", "并行查", "sub-agent", "subagent", "in parallel"}, []string{"agent_task"}},
 }
+
+// workspaceRequestTools are offered up front when the run works in a picked
+// folder: without them a conversation that began about hosts kept them behind
+// find_tools, and the model said it had no file tools (found in acceptance,
+// r422).
+var workspaceRequestTools = []string{"ws_summary", "code_tree", "code_read", "code_grep", "code_edit", "code_write", "run_command"}
 
 func selectRequestTools(tools []MCPTool, input ChatRequest) (initial, deferred []MCPTool) {
 	text := strings.ToLower(input.ContextType)
@@ -60,6 +67,11 @@ func selectRequestTools(tools []MCPTool, input ChatRequest) (initial, deferred [
 				}
 				break
 			}
+		}
+	}
+	if strings.TrimSpace(input.WorkspaceID) != "" {
+		for _, name := range workspaceRequestTools {
+			wanted[name] = true
 		}
 	}
 	type candidate struct {

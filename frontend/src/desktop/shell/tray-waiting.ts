@@ -10,6 +10,7 @@ import { v8Api } from "@/api/v8";
 import { isHighRisk, loadWaiting, OPEN_INBOX_EVENT, type WaitingAction } from "@/components/inbox-waiting";
 import { inboxChanged, onInboxChanged } from "@/lib/inbox";
 import { desktopPost } from "@/lib/desktop";
+import { decideInChat } from "@/lib/ai-card-decide";
 import { useI18n, type Translator } from "@/i18n";
 import { useNativeEvent } from "@/desktop/native";
 
@@ -79,6 +80,11 @@ export function useTrayWaiting(enabled: boolean, hostName: (id?: string) => stri
       return answer(false, words.current.t("aiNotice.highHint"));
     }
     const approve = event.approve === true;
+    // The conversation is open here: the chat answers its card and carries on.
+    if (item.conversationId && decideInChat({ conversationId: item.conversationId, tool: item.tool, summary: item.summary, approve })) {
+      answer(true, words.current.t(approve ? "aiNotice.inChat" : "aiNotice.rejected"));
+      return;
+    }
     const path = `/api/v8/ai/waiting/${encodeURIComponent(item.id)}/${approve ? "confirm" : "reject"}`;
     void v8Api.call<{ action?: { status?: string; error?: string } }>("POST", path, approve ? { highRisk: false } : undefined)
       .then((response) => {

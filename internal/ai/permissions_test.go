@@ -160,7 +160,9 @@ func TestPlanModeToolsDropChangingToolsAndAddPresent(t *testing.T) {
 	for _, tool := range planModeTools(tools) {
 		kept[tool.Name] = true
 	}
-	if !kept["code_read"] || !kept["run_command"] || !kept[planPresentName] || kept["code_edit"] || kept["agent_task"] || kept["memory_save"] {
+	// Read-only sub-agents investigate for the plan (writing ones are
+	// refused when they are sent).
+	if !kept["code_read"] || !kept["run_command"] || !kept[planPresentName] || kept["code_edit"] || !kept["agent_task"] || kept["memory_save"] {
 		t.Fatalf("plan mode tools: %v", kept)
 	}
 }

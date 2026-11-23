@@ -1130,6 +1130,7 @@ export const SERVER_MESSAGES: Array<[string, string]> = [
   ["助手已经读到这条插话，不能撤回了", "The assistant has already read this message; it can no longer be withdrawn"],
   ["插话内容不能为空", "The message is empty"],
   ["现在是计划模式：只能调查，不能修改。调查完用 plan_present 提交方案，等用户批准后再动手","Plan mode is on: investigate only, change nothing. Present the plan with plan_present and wait for approval"],
+  ["现在是计划模式：只能派只读的子 Agent（如 explore、review）调查；会改文件的子 Agent 等方案批准后再派","Plan mode is on: only read-only sub-agents (such as explore or review) can investigate; send agents that change files after the plan is approved"],
 ];
 
 // %s, %d, %v, %w, %q and float values such as %.0f (U-04).

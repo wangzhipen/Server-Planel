@@ -996,8 +996,14 @@ func (s *Service) persistAssistant(ctx context.Context, userID string, input Cha
 	if input.ConversationID == "" || strings.TrimSpace(content) == "" {
 		// Headless runs (automation, diagnostics) keep no transcript, and a
 		// turn that only proposed a card has no words to keep, but their
-		// tokens still count.
-		return s.recordTurnUsage(ctx, usageRecord{UserID: userID, ConversationID: subAgentConversation(input), ProviderID: providerID, Model: model, LatencyMS: sqlInt64(time.Since(started).Milliseconds()), Streaming: true, Success: true, Purpose: turnPurpose(input)})
+		// tokens still count, toward the conversation's spend and budget
+		// too (found in acceptance, r422: a turn that stopped on a card was
+		// left out of /cost).
+		conversationID := input.ConversationID
+		if input.SubAgent != nil || conversationID == "" {
+			conversationID = subAgentConversation(input)
+		}
+		return s.recordTurnUsage(ctx, usageRecord{UserID: userID, ConversationID: conversationID, ProviderID: providerID, Model: model, LatencyMS: sqlInt64(time.Since(started).Milliseconds()), Streaming: true, Success: true, Purpose: turnPurpose(input)})
 	}
 	persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()

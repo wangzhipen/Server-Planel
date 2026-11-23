@@ -326,6 +326,7 @@ func (s *Service) invokeLocal(ctx context.Context, input ChatRequest, tool Local
 			arguments = preparedArguments
 		}
 	}
+	arguments = pinWorkspace(ctx, tool, arguments)
 	risk := tool.Risk
 	if risk == "" {
 		risk = "L2"
@@ -360,6 +361,32 @@ func (s *Service) invokeLocal(ctx context.Context, input ChatRequest, tool Local
 	}
 	token := s.storeAction(ctx, pendingAction{conversationID: input.ConversationID, userID: input.UserID, role: input.UserRole, hostID: hostID, tool: tool, arguments: arguments, summary: summary, risk: risk, expires: expires})
 	return nil, nil, MCPConfirmation{Token: token, Tool: tool.Name, HostID: hostID, Risk: risk, ExpiresAt: expires.UTC(), Source: "ai", Summary: summary, Undo: undoPreview(tool, LocalCall{UserID: input.UserID, Role: input.UserRole, HostID: hostID, Arguments: arguments})}
+}
+
+// pinWorkspace writes the run's workspace into a change's arguments when the
+// model left it out. A card can be approved later, from the transcript, the
+// "waiting for me" list or the client's notification, where the folder picked
+// for the run is not known; it must run in the workspace it was shown for and
+// never fall back to another one (found in acceptance, r422: approved commands
+// for a folder on the PC ran in a workspace on a Linux host).
+func pinWorkspace(ctx context.Context, tool LocalTool, arguments map[string]any) map[string]any {
+	active := ActiveWorkspace(ctx)
+	if active == "" || stringArgument(arguments, "workspaceId") != "" || !takesWorkspace(tool) {
+		return arguments
+	}
+	pinned := make(map[string]any, len(arguments)+1)
+	for key, value := range arguments {
+		pinned[key] = value
+	}
+	pinned["workspaceId"] = active
+	return pinned
+}
+
+// takesWorkspace says whether a tool works in a workspace (has workspaceId).
+func takesWorkspace(tool LocalTool) bool {
+	properties, _ := tool.Parameters["properties"].(map[string]any)
+	_, ok := properties["workspaceId"]
+	return ok
 }
 
 // autoApproved says whether this change may run without a card: the user

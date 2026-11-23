@@ -1,6 +1,8 @@
 // Ratings, confirming and rejecting tool calls, and what the transcript shows.
 import "@/i18n/pages/ai-sidebar-tools";
-import { useEffect, useId, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, type KeyboardEvent } from "react";
+import { AI_CARD_DECIDE_EVENT, matchesDecision, type CardDecision } from "@/lib/ai-card-decide";
+import { inboxChanged } from "@/lib/inbox";
 import { proposalFromCard, publishFileProposals, type FileProposal } from "@/lib/ai-file-proposals";
 import { rememberConversation } from "@/lib/ai-offline-cache";
 import { isDesktop } from "@/lib/desktop";
@@ -114,7 +116,11 @@ export function useAIActions(ctx: ReturnType<typeof useAIState> & ReturnType<typ
       markTool(tool, "running", { since });
       return { token: cardToken(tool), source: data.source === "ai" ? "ai" : "mcp", tool: String(data.tool || tool.toolName), hostId: String(data.hostId || scopeHost || ""), noteOk: `${tx("已执行", "Ran")}：${label}`, noteFailed: `${tx("执行失败", "Failed")}：${label}` };
     });
+    // The card leaves the client's notification once the run has claimed it,
+    // not at the tray's next poll.
+    window.setTimeout(inboxChanged, 3_000);
     await send("", { confirm: actions });
+    inboxChanged();
   }
   // "Always allow this kind" on a card: keep the rule, then approve this one (DA6).
   async function allowAlways(tool: ToolCall) {
@@ -199,7 +205,23 @@ export function useAIActions(ctx: ReturnType<typeof useAIState> & ReturnType<typ
     const label = String(data.summary || toolLabel(tool.toolName, tx)).split("\n", 1)[0];
     markTool(tool, "rejected");
     if (token) await v8Api.call("POST", `/api/v8/ai/actions/${encodeURIComponent(token)}/reject`, { conversationId, hostId: String(data.hostId || scopeHost || ""), note: `${tx("已拒绝", "Rejected")}：${label}` }).catch(() => undefined);
+    inboxChanged();
   }
+  // A notification's Approve or Decline for a card in this conversation.
+  const decideRef = useRef<(decision: CardDecision) => void>(() => undefined);
+  decideRef.current = (decision) => {
+    if (!conversationId || decision.conversationId !== conversationId || sending || actionBusy) return;
+    const target = itemsRef.current.find((item) => item.tool && !item.tool.resolution && cardToken(item.tool) && matchesDecision(record(item.tool.result), item.tool.toolName, decision))?.tool;
+    if (!target) return;
+    decision.handled = true;
+    if (decision.approve) void confirmTools([target]);
+    else void rejectTool(target);
+  };
+  useEffect(() => {
+    const listener = (event: Event) => decideRef.current((event as CustomEvent<CardDecision>).detail);
+    window.addEventListener(AI_CARD_DECIDE_EVENT, listener);
+    return () => window.removeEventListener(AI_CARD_DECIDE_EVENT, listener);
+  }, []);
   // A log or an error someone copied, analysed without pasting it by hand.
   async function analyseClipboard() {
     let text = "";

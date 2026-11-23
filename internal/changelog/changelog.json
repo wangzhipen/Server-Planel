@@ -1,5 +1,13 @@
 [
   {
+    "release": 423,
+    "date": "2026-11-23",
+    "items": [
+      {"area":"panel","zh":"修复（AI 助手客户端验收）：确认后的命令一定在卡片所属的工作区里运行，不会落到别的主机工作区；在客户端通知里批准对话中的卡片，对话会接着往下做；在对话里确认或拒绝后，通知马上消失","en":"Fixed (AI assistant client acceptance): an approved command always runs in the workspace its card was shown for, never in another host workspace; approving a conversation's card from the client notification carries the conversation on; approving or declining in the conversation clears the notification at once"},
+      {"area":"panel","zh":"修复：对话中途选了工作目录，助手能直接用文件和命令工具；计划模式里可以派只读子 Agent 调查；计划卡片不再折叠在“已查询”里；子 Agent 的 token 数显示正确；停在确认卡片上的那一轮也计入 /cost 和对话预算","en":"Fixed: a folder picked mid-conversation gives the assistant its file and command tools at once; plan mode can send read-only sub-agents to investigate; the plan card is no longer folded into the reads; sub-agent token counts show correctly; a turn that stopped on a card counts toward /cost and the conversation budget"}
+    ]
+  },
+  {
     "release": 422,
     "date": "2026-11-23",
     "items": [

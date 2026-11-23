@@ -187,6 +187,14 @@ func TestAgentTasks(t *testing.T) {
 			t.Fatalf("accepted %v", bad)
 		}
 	}
+	// Plan mode sends read-only agents only (found in acceptance, r422).
+	planning := withPlanMode(ctx)
+	if _, err := s.runAgentTasks(planning, LocalCall{UserID: "u1", Arguments: map[string]any{"tasks": []any{map[string]any{"agent": "general", "task": "b"}}}}, runner); !errors.Is(err, errPlanModeAgent) {
+		t.Fatalf("a writing agent while planning: %v", err)
+	}
+	if out, err := s.runAgentTasks(planning, LocalCall{UserID: "u1", Arguments: map[string]any{"tasks": []any{map[string]any{"agent": "explore", "task": "a"}}}}, runner); err != nil || out.(map[string]any)["agents"].([]AgentResult)[0].Status != "done" {
+		t.Fatalf("a read-only agent while planning: %v %v", out, err)
+	}
 	if tasks, err := parseAgentTasks(map[string]any{"task": "one task", "agent": "Review"}); err != nil || len(tasks) != 1 || tasks[0].Agent != "review" || tasks[0].Title != "one task" {
 		t.Fatalf("single task %+v %v", tasks, err)
 	}

@@ -122,7 +122,7 @@ func filterValue(value any, active map[filterVisit]bool) any {
 			// intentionally exposed to the browser so the user can approve the
 			// exact pending operation. They are never accepted from provider
 			// output; all other credential-shaped fields remain redacted.
-			if sensitiveName(key) && strings.ToLower(strings.TrimSpace(key)) != "confirmationtoken" && !environmentLabel(key, item) {
+			if sensitiveName(key) && strings.ToLower(strings.TrimSpace(key)) != "confirmationtoken" && !environmentLabel(key, item) && !tokenCount(key, item) {
 				result[key] = redacted
 				continue
 			}
@@ -180,6 +180,19 @@ func environmentLabel(key string, value any) bool {
 	}
 	text, ok := value.(string)
 	return ok && len(text) <= 64 && !strings.ContainsAny(text, "=\n")
+}
+
+// tokenCount keeps a number of model tokens ("tokens", "maxTokens",
+// "tokenBudgetEach"): a count is not a credential. Sub-agent results showed
+// "0 tokens" because their counts were hidden (found in acceptance, r422).
+func tokenCount(key string, value any) bool {
+	switch value.(type) {
+	case float64, float32, int, int32, int64, uint, uint32, uint64, json.Number:
+	default:
+		return false
+	}
+	lower := strings.ToLower(strings.TrimSpace(key))
+	return strings.HasSuffix(lower, "tokens") || strings.HasPrefix(lower, "tokenbudget")
 }
 
 var providerKey = regexp.MustCompile(`(^|[^a-z0-9])sk-[a-z0-9_-]{16,}`)

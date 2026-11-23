@@ -378,6 +378,7 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	}
 	if input.PermissionMode == PermissionPlan {
 		toolsForContext = planModeTools(toolsForContext)
+		ctx = withPlanMode(ctx)
 	}
 	useMCP := len(toolsForContext) > 0
 	if useMCP {

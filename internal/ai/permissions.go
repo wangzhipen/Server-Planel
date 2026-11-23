@@ -522,12 +522,31 @@ func (s *Service) workspaceConfig(ctx context.Context, userID, role, workspaceID
 
 // planModeTools are the tools offered in plan mode: reading tools, the two
 // command tools (which refuse anything but reading there) and plan_present.
+// planModeKey marks a run in plan mode, for the tools that need to know.
+type planModeKey struct{}
+
+func withPlanMode(ctx context.Context) context.Context {
+	return context.WithValue(ctx, planModeKey{}, true)
+}
+
+func inPlanMode(ctx context.Context) bool {
+	on, _ := ctx.Value(planModeKey{}).(bool)
+	return on
+}
+
+// errPlanModeAgent refuses a writing sub-agent while planning.
+var errPlanModeAgent = errors.New("现在是计划模式：只能派只读的子 Agent（如 explore、review）调查；会改文件的子 Agent 等方案批准后再派")
+
 func planModeTools(tools []MCPTool) []MCPTool {
 	kept := slices.DeleteFunc(slices.Clone(tools), func(tool MCPTool) bool {
 		switch tool.Name {
 		case "run_command", "host_exec":
 			return false
-		case "agent_task", "task_fanout", planToolName, "memory_save":
+		case "agent_task":
+			// Read-only sub-agents investigate for the plan; writing ones
+			// are refused in runAgentTasks.
+			return false
+		case "task_fanout", planToolName, "memory_save":
 			return true
 		}
 		return !tool.ReadOnly

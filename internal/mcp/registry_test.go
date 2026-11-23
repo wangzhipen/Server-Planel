@@ -113,6 +113,12 @@ func TestSensitiveFilterRedactsNestedValuesAndRejectsSecretsInSchema(t *testing.
 	if typed := FilterSensitive(map[string]any{"count": 2, "enabled": true}); typed.(map[string]any)["count"] != 2 {
 		t.Fatalf("typed scalar filter changed value: %#v", typed)
 	}
+	// Token counts are numbers, not credentials (found in acceptance, r422);
+	// a "tokens" field holding text is still hidden.
+	counts := FilterSensitive(map[string]any{"tokens": float64(62800), "maxTokens": 5, "tokenBudgetEach": float64(150000), "token": float64(123456), "accessTokens": "ghp_x"}).(map[string]any)
+	if counts["tokens"] != float64(62800) || counts["maxTokens"] != 5 || counts["tokenBudgetEach"] != float64(150000) || counts["token"] != "[REDACTED]" || counts["accessTokens"] != "[REDACTED]" {
+		t.Fatalf("token counts: %#v", counts)
+	}
 	manifest := testManifest()
 	manifest.Tools[0].InputSchema.Properties = map[string]SchemaProperty{"token": {Type: "string"}}
 	if err := ValidateManifest(manifest); !errors.Is(err, ErrSensitiveSchema) {

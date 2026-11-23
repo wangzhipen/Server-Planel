@@ -570,6 +570,9 @@ func (s *Service) runAgentTasks(ctx context.Context, call LocalCall, run subAgen
 			}
 			return nil, fmt.Errorf("unknown agent %q; available: %s", task.Agent, strings.Join(names, ", "))
 		}
+		if defs[index].Writes && inPlanMode(ctx) {
+			return nil, errPlanModeAgent
+		}
 	}
 	parallel := agentDefaultParallel
 	if value, ok := call.Arguments["concurrency"].(float64); ok && value >= 1 {
