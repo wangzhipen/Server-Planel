@@ -1,0 +1,1 @@
+const o="server-panel:ai-card-decide";function r(n){const t={...n,handled:!1};return window.dispatchEvent(new CustomEvent(o,{detail:t})),t.handled}function s(n,t,e){const a=String(n.summary||"").trim();return!!a&&String(n.tool||t)===e.tool&&a===e.summary.trim()}export{o as A,r as d,s as m};
