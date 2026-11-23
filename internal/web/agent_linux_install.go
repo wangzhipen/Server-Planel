@@ -196,7 +196,9 @@ func (s *Server) linuxInstallCommand(request *http.Request, token, hostID, agent
 	if agentID != "" {
 		environment += " AGENT_ID=" + shellSingleQuote(agentID)
 	}
-	return prefix + "curl -fsSL " + curlCA + shellSingleQuote(panelURL+"/agent/linux/install.sh") + " | sudo " + environment + " sh"
+	// sudo only where it exists: a root shell on a minimal image (Debian,
+	// Alpine, containers) often has none, and the script refuses non-root.
+	return prefix + "curl -fsSL " + curlCA + shellSingleQuote(panelURL+"/agent/linux/install.sh") + " | $(command -v sudo) env " + environment + " sh"
 }
 
 var shellSingleQuote = shellquote.Quote

@@ -3,7 +3,8 @@
     "release": 426,
     "date": "2026-11-23",
     "items": [
-      {"area":"panel","zh":"修复：Windows 主机接入命令在 Windows PowerShell 5.1 里下载就报\"基础连接已经关闭：发送时发生错误\"（证书校验回调在后台线程里跑不起来），现在可以直接粘贴安装；系统代理连不到面板时自动直连重试，证书和 SHA-256 校验照旧","en":"Fixed: the Windows Agent install command failed in Windows PowerShell 5.1 with \"the underlying connection was closed\" (the certificate check could not run on a background thread); it now installs as pasted, and retries directly when the system proxy cannot reach the panel, with the certificate and SHA-256 checks unchanged"}
+      {"area":"panel","zh":"修复：Windows 主机接入命令在 Windows PowerShell 5.1 里下载就报\"基础连接已经关闭：发送时发生错误\"（证书校验回调在后台线程里跑不起来），现在可以直接粘贴安装；系统代理连不到面板时自动直连重试，证书和 SHA-256 校验照旧","en":"Fixed: the Windows Agent install command failed in Windows PowerShell 5.1 with \"the underlying connection was closed\" (the certificate check could not run on a background thread); it now installs as pasted, and retries directly when the system proxy cannot reach the panel, with the certificate and SHA-256 checks unchanged"},
+      {"area":"panel","zh":"改进：Linux 接入命令只在系统有 sudo 时才用 sudo，root 登录的精简系统（没装 sudo）也能直接执行；Agent 接入指南同步了当前的命令格式（含自签名证书那一步），新增 Windows 接入说明和常见报错的处理办法","en":"Improved: the Linux install command uses sudo only where it exists, so a root shell on a minimal system without sudo runs it as is; the Agent guide shows the current command format (including the self-signed certificate step) and adds Windows setup and fixes for common errors"}
     ]
   },
   {

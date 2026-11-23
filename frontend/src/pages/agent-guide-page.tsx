@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/components/ui/toast";
 import { useI18n } from "@/i18n";
+import "@/i18n/pages/agent-guide";
 import { copyText as copyToClipboard } from "@/lib/clipboard";
 import { panelOrigin } from "@/lib/desktop";
 
@@ -11,10 +12,17 @@ import { panelOrigin } from "@/lib/desktop";
  * through the Agent, from prerequisites to troubleshooting. Linked from the
  * hosts page, the add-host dialog and the install-command dialog. */
 export function AgentGuidePage({ onNavigate }: { onNavigate: (path: string) => void }) {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const origin = typeof window === "undefined" ? "http://panel.example.com:8080" : panelOrigin();
   const panel = new URL(origin);
-  const panelPort = panel.port || (panel.protocol === "https:" ? "443" : "80");
+  const https = panel.protocol === "https:";
+  const panelPort = panel.port || (https ? "443" : "80");
+  // The shape of the commands the panel generates (agent_linux_install.go,
+  // server_agent.go): sudo only where it exists, and a self-signed HTTPS
+  // panel's certificate pinned for the download and the Agent.
+  const caStep = https ? `printf '%s' '<${t("agentGuide.phCert")} base64>' | base64 -d > /tmp/server-panel-ca.pem && ` : "";
+  const linuxCommand = `printf '%s' '<${t("agentGuide.phToken")}>' > "\${SP_TOKEN_FILE:=$(mktemp)}" && ${caStep}curl -fsSL ${https ? "--cacert /tmp/server-panel-ca.pem " : ""}'${origin}/agent/linux/install.sh' | $(command -v sudo) env TOKEN_FILE="$SP_TOKEN_FILE" PANEL_URL='${origin}'${https ? " PANEL_CA_FILE=/tmp/server-panel-ca.pem" : ""} HOST_ID='<${t("agentGuide.phHost")}>' AGENT_ID='<Agent ID>' sh`;
+  const windowsCommand = `& { $ErrorActionPreference='Stop'; …; $u='${origin}/agent/windows/bootstrap.ps1'; try { …Invoke-WebRequest -UseBasicParsing -Uri $u -OutFile $p…; if ((Get-FileHash -Algorithm SHA256 -LiteralPath $p).Hash -ne '<SHA-256>') { throw … }; & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $p -PanelUrl '${origin}' -AgentUri '…' -AgentSha256 '…' -RegistrationToken '<${t("agentGuide.phToken")}>' -HostId '<${t("agentGuide.phHost")}>' … } finally { … } }`;
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <div className="flex flex-wrap items-center gap-3">
@@ -43,7 +51,8 @@ export function AgentGuidePage({ onNavigate }: { onNavigate: (path: string) => v
           <Check>{tx("服务器时间基本准确（误差在几分钟内），否则安全校验会失败。", "The server clock is roughly right (within a few minutes), or the security checks fail.")}</Check>
         </ul>
         <p className="mt-3 text-xs text-muted-foreground">{tx("在服务器上先测一下能否访问面板，返回 200 即可：", "Check from the server that the panel is reachable; 200 means yes:")}</p>
-        <Code value={`curl -s -o /dev/null -w '%{http_code}\\n' ${origin}/agent/linux/install.sh`} />
+        <Code value={`curl -s${https ? "k" : ""} -o /dev/null -w '%{http_code}\\n' ${origin}/agent/linux/install.sh`} />
+        {https && <p className="mt-2 text-xs text-muted-foreground">{t("agentGuide.reachHttps")}</p>}
       </Section>
 
       <Section title={tx("2. 在面板中添加主机", "2. Add the host in the panel")}>
@@ -56,7 +65,8 @@ export function AgentGuidePage({ onNavigate }: { onNavigate: (path: string) => v
 
       <Section title={tx("3. 在服务器上执行安装命令", "3. Run the install command on the server")}>
         <p className="text-sm">{tx("点击窗口里的「复制命令」，SSH 登录到目标服务器，粘贴执行。命令的格式如下（令牌等参数由面板自动填好，请勿手动拼写）：", "Click \"Copy command\" in that window, log in to the server over SSH and paste it. It looks like this (the panel fills in the token and IDs; don't type them by hand):")}</p>
-        <Code value={`printf '%s' '<${tx("一次性令牌", "one-time token")}>' > "\${SP_TOKEN_FILE:=$(mktemp)}" && curl -fsSL '${origin}/agent/linux/install.sh' | sudo TOKEN_FILE="$SP_TOKEN_FILE" PANEL_URL='${origin}' HOST_ID='<${tx("主机ID", "host ID")}>' AGENT_ID='<Agent ID>' sh`} />
+        <Code value={linuxCommand} />
+        <p className="mt-2 text-xs text-muted-foreground">{t("agentGuide.sudoNote")}{https ? " " + t("agentGuide.selfSignedNote") : ""}</p>
         <p className="mt-3 text-sm">{tx("脚本会自动完成：", "The script then:")}</p>
         <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
           <li>{tx("从本面板下载与面板版本一致的 Agent，并校验 SHA-256；", "downloads the Agent matching this panel's version and verifies its SHA-256;")}</li>
@@ -68,7 +78,7 @@ export function AgentGuidePage({ onNavigate }: { onNavigate: (path: string) => v
       </Section>
 
       <Section title={tx("可选参数", "Optional settings")}>
-        <p className="mb-3 text-sm text-muted-foreground">{tx("把参数加在 sudo 后面、与 TOKEN 等并列即可，例如 sudo WITH_DOCKER=no TOKEN=… sh。", "Add them after sudo next to TOKEN, for example sudo WITH_DOCKER=no TOKEN=… sh.")}</p>
+        <p className="mb-3 text-sm text-muted-foreground">{tx("把参数加在 env 后面、与 TOKEN_FILE 等并列即可，例如 … | $(command -v sudo) env WITH_DOCKER=no TOKEN_FILE=… sh。", "Add them after env next to TOKEN_FILE, for example … | $(command -v sudo) env WITH_DOCKER=no TOKEN_FILE=… sh.")}</p>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="text-xs text-muted-foreground"><tr><th className="py-2 pr-4 font-medium">{tx("参数", "Setting")}</th><th className="py-2 font-medium">{tx("作用", "Effect")}</th></tr></thead>
@@ -78,6 +88,17 @@ export function AgentGuidePage({ onNavigate }: { onNavigate: (path: string) => v
             </tbody>
           </table>
         </div>
+      </Section>
+
+      <Section title={t("agentGuide.windowsTitle")}>
+        <ul className="space-y-2 text-sm">
+          <Check>{t("agentGuide.windowsNeeds")}</Check>
+        </ul>
+        <p className="mt-3 text-sm">{t("agentGuide.windowsSteps")}</p>
+        <p className="mt-3 text-sm">{t("agentGuide.windowsShape")}</p>
+        <Code value={windowsCommand} />
+        <p className="mt-3 text-sm">{t("agentGuide.windowsDone")}</p>
+        <Code value="Get-Service ServerPanelAgent" />
       </Section>
 
       <Section title={tx("4. 确认接入成功", "4. Check that it worked")}>
@@ -90,6 +111,8 @@ export function AgentGuidePage({ onNavigate }: { onNavigate: (path: string) => v
           <Faq q={tx("执行命令提示 curl: (7) / (28) 连接失败或超时", "The command fails with curl: (7) / (28), connection failed or timed out")}>
             {tx("服务器访问不到面板。请检查：面板地址和端口是否正确；面板服务器的云安全组/防火墙是否放行了 {port} 端口；被管理服务器是否限制了出站访问。", "The server can't reach the panel. Check the panel address and port, that the panel server's cloud security group or firewall allows port {port}, and that the managed server allows outbound traffic.", { port: panelPort })}
           </Faq>
+          <Faq q={t("agentGuide.faqTlsQ")}>{t("agentGuide.faqTlsA")}</Faq>
+          <Faq q={t("agentGuide.faqSudoQ")}>{t("agentGuide.faqSudoA")}</Faq>
           <Faq q={tx("提示令牌无效或已过期", "The token is reported invalid or expired")}>
             {tx("一次性令牌 15 分钟内有效且只能使用一次。在「主机」列表该主机的操作中点「重新注册 Agent」，获取新的安装命令后重新执行。", "The one-time token lasts 15 minutes and works once. In Hosts, use \"Re-register Agent\" on that host to get a new command and run it again.")}
           </Faq>
