@@ -68,8 +68,15 @@ if ($PanelCaPem) {
     $body = ($pemText -split '-----')[2] -replace '\s', ''
     $script:panelThumbprint = ([Security.Cryptography.X509Certificates.X509Certificate2]::new([Convert]::FromBase64String($body))).Thumbprint
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-    # Only the panel's own certificate is accepted for these downloads.
-    [Net.ServicePointManager]::ServerCertificateValidationCallback = { param($sender, $certificate) $certificate.GetCertHashString() -eq $script:panelThumbprint }
+    # Only the panel's own certificate is accepted for these downloads. The
+    # check is compiled C#: .NET may validate on a thread with no PowerShell
+    # runspace, where a script block cannot run and the download fails with
+    # "the underlying connection was closed".
+    if (-not ('ServerPanelCertPin' -as [type])) {
+        Add-Type -TypeDefinition 'public static class ServerPanelCertPin { public static string Thumbprint; static bool Check(object s, System.Security.Cryptography.X509Certificates.X509Certificate c, System.Security.Cryptography.X509Certificates.X509Chain ch, System.Net.Security.SslPolicyErrors e) { return c != null && string.Equals(c.GetCertHashString(), Thumbprint, System.StringComparison.OrdinalIgnoreCase); } public static System.Net.Security.RemoteCertificateValidationCallback Callback { get { return Check; } } }'
+    }
+    [ServerPanelCertPin]::Thumbprint = $script:panelThumbprint
+    [Net.ServicePointManager]::ServerCertificateValidationCallback = [ServerPanelCertPin]::Callback
 }
 $dataDir = Join-Path $env:ProgramData 'ServerPanel\Agent'
 $binary = Join-Path $installDir 'server-panel-agent.exe'
@@ -143,7 +150,14 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Could not protect Agent migration backup.' }
     }
     $temporary = Join-Path $env:TEMP ('server-panel-agent-' + [guid]::NewGuid().ToString('N') + '.exe')
-    Invoke-WebRequest -UseBasicParsing -Uri $AgentUri -OutFile $temporary
+    try {
+        Invoke-WebRequest -UseBasicParsing -Uri $AgentUri -OutFile $temporary
+    } catch {
+        # A system proxy that cannot reach the panel: go direct once. The
+        # certificate pin and the SHA-256 check below still apply.
+        [Net.WebRequest]::DefaultWebProxy = New-Object Net.WebProxy
+        Invoke-WebRequest -UseBasicParsing -Uri $AgentUri -OutFile $temporary
+    }
     $actualHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $temporary).Hash
     if ($actualHash -ne $AgentSha256.ToUpperInvariant()) { throw 'Agent download SHA-256 verification failed.' }
     Move-Item -LiteralPath $temporary -Destination $binary -Force

@@ -238,7 +238,7 @@ func (s *Server) windowsInstallCommand(request *http.Request, token, hostID, age
 	pin, skip := "", ""
 	if pem := s.selfSignedPanelPEM(panelURL); pem != "" {
 		if thumbprint := certificateSHA1(pem); thumbprint != "" {
-			pin = "[Net.ServicePointManager]::ServerCertificateValidationCallback={param($a,$c) $c.GetCertHashString() -eq '" + thumbprint + "'}; "
+			pin = windowsCertPin(thumbprint)
 			skip = " -SkipCertificateCheck"
 			ids += " -PanelCaPem " + powerShellSingleQuote(base64.StdEncoding.EncodeToString([]byte(pem)))
 		}
@@ -255,9 +255,24 @@ func (s *Server) windowsInstallCommand(request *http.Request, token, hostID, age
 		"if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Open PowerShell as administrator (right-click, Run as administrator) and run this command again.' }; " +
 		"[Net.ServicePointManager]::SecurityProtocol=[Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12; " +
 		"$p=Join-Path $env:TEMP ('server-panel-agent-install-'+[guid]::NewGuid().ToString('N')+'.ps1'); $u=" + powerShellSingleQuote(bootstrapURL) + "; " +
-		"try { if ($PSVersionTable.PSVersion.Major -ge 6) { Invoke-WebRequest -UseBasicParsing" + skip + " -Uri $u -OutFile $p } else { " + pin + "Invoke-WebRequest -UseBasicParsing -Uri $u -OutFile $p }; " + verify +
+		"$dp=[Net.WebRequest]::DefaultWebProxy; " +
+		"try { if ($PSVersionTable.PSVersion.Major -ge 6) { try { Invoke-WebRequest -UseBasicParsing" + skip + " -Uri $u -OutFile $p } catch { Invoke-WebRequest -UseBasicParsing" + skip + " -NoProxy -Uri $u -OutFile $p } } else { " + pin + "try { Invoke-WebRequest -UseBasicParsing -Uri $u -OutFile $p } catch { [Net.WebRequest]::DefaultWebProxy=New-Object Net.WebProxy; Invoke-WebRequest -UseBasicParsing -Uri $u -OutFile $p } }; " + verify +
 		"& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $p -PanelUrl " + powerShellSingleQuote(panelURL) + " -AgentUri " + powerShellSingleQuote(agentURI) + " -AgentSha256 " + powerShellSingleQuote(agentSHA) + " -RegistrationToken " + powerShellSingleQuote(token) + ids + "; if ($LASTEXITCODE -ne 0) { throw ('Agent installer failed with exit code '+$LASTEXITCODE) } } " +
-		"finally { Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue; if ($PSVersionTable.PSVersion.Major -lt 6) { [Net.ServicePointManager]::ServerCertificateValidationCallback=$null } } }"
+		"finally { Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue; if ($PSVersionTable.PSVersion.Major -lt 6) { [Net.ServicePointManager]::ServerCertificateValidationCallback=$null; [Net.WebRequest]::DefaultWebProxy=$dp } } }"
+}
+
+// windowsCertPinType checks the panel's certificate by its SHA-1 thumbprint.
+// It is compiled C#, not a script block: .NET may validate on a thread with
+// no PowerShell runspace, where a script block cannot run and the handshake
+// then fails with "the underlying connection was closed".
+const windowsCertPinType = "public static class ServerPanelCertPin { public static string Thumbprint; " +
+	"static bool Check(object s, System.Security.Cryptography.X509Certificates.X509Certificate c, System.Security.Cryptography.X509Certificates.X509Chain ch, System.Net.Security.SslPolicyErrors e) { return c != null && string.Equals(c.GetCertHashString(), Thumbprint, System.StringComparison.OrdinalIgnoreCase); } " +
+	"public static System.Net.Security.RemoteCertificateValidationCallback Callback { get { return Check; } } }"
+
+// windowsCertPin pins Windows PowerShell 5.1's downloads to one certificate.
+func windowsCertPin(thumbprint string) string {
+	return "if (-not ('ServerPanelCertPin' -as [type])) { Add-Type -TypeDefinition '" + windowsCertPinType + "' }; " +
+		"[ServerPanelCertPin]::Thumbprint='" + thumbprint + "'; [Net.ServicePointManager]::ServerCertificateValidationCallback=[ServerPanelCertPin]::Callback; "
 }
 
 // windowsBootstrapPath is the install-windows.ps1 the panel serves.
