@@ -1,5 +1,18 @@
 [
   {
+    "release": 422,
+    "date": "2026-11-23",
+    "items": [
+      {"area":"client","zh":"客户端 2.8：窗口只加载面板自己的页面；锁屏时拦住面板请求和快捷键；更新前重新校验安装包签名；卸载不再拼接命令行；语言服务器只启动已知的程序","en":"Client 2.8: windows load only the panel's own pages; while locked, panel requests and hotkeys are held; updates re-check the package signature before installing; uninstall no longer builds command lines from paths; only known language servers are started"},
+      {"area":"panel","zh":"AI 任务隔离：会改文件的子任务各自在一个 git worktree 里做，完成后合并或丢弃；可以在 GitHub、Gitee 上创建 PR，读取 PR 改动和评论给出审查意见，发评论前需要你确认；/review 输出结构化的审查结果","en":"AI task isolation: sub-tasks that change files each work in their own git worktree and are merged or dropped afterwards; the assistant can open pull requests on GitHub and Gitee and review a PR's changes and comments, asking before it posts; /review gives structured findings"},
+      {"area":"panel","zh":"AI 无人值守运行：panelctl ai run 和 POST /api/v8/ai/runs 可以不打开页面直接启动一次 AI 任务；每个工作区的命令在沙箱里运行；每个对话可设 token 和费用上限，/cost 查看用量；子 Agent 可以单独选模型","en":"Headless AI runs: panelctl ai run and POST /api/v8/ai/runs start an AI task without the page; each workspace's commands run in a sandbox; each conversation can have token and cost limits, shown with /cost; sub-agents can use their own model"},
+      {"area":"panel","zh":"修复：属主不是 root 的工作区里，带 timeout 或 nohup 的命令无法运行","en":"Fixed: commands using timeout or nohup failed in workspaces not owned by root"},
+      {"area":"panel","zh":"安全加固（全项目审查）：数据库凭据不能跨用户使用；计划任务需要管理权限；AI 撤销只能撤销自己记录在案的改动；只读命令拦住更多绕过方式和云元数据地址；文件、备份恢复、解压一律检查路径穿越和链接；扫码登录和找回密码校验来源","en":"Security hardening (whole-project review): database credentials cannot be used across users; cron jobs need manage permission; AI undo only reverts your own recorded changes; read-only commands block more bypasses and cloud metadata addresses; files, backup restores and archive extraction all check for path traversal and links; QR sign-in and password reset check the request origin"},
+      {"area":"panel","zh":"稳定性修复（全项目审查）：远程桌面重连按钮能用了；切换主机时不再显示上一台主机的查询结果；多处页面关闭后不再残留定时器和请求；面板升级后重启的检测更准确；用户管理的摘要筛选不再卡住","en":"Stability fixes (whole-project review): the remote desktop reconnect button works; switching hosts no longer shows the previous host's results; many pages no longer leave timers and requests running after closing; the restart check after a panel update is more accurate; user management summary filters no longer get stuck"},
+      {"area":"agent","zh":"Agent：Redis 密码不再出现在命令行里（未升级的 Agent 仍按原方式工作）；远程桌面连接失败后不再占满 CPU；root 助手限制环境变量并记录每条命令；切换到 HTTPS 的通知需要签名","en":"Agent: Redis passwords no longer appear on command lines (Agents not yet upgraded keep the old way); a failed remote desktop connection no longer pins a CPU; the root helper restricts environment variables and logs each command; the switch-to-HTTPS notice must be signed"}
+    ]
+  },
+  {
     "release": 421,
     "date": "2026-11-23",
     "items": [
