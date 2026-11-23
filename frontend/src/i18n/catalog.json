@@ -4307,10 +4307,10 @@
    ]
   },
   {
-   "zh": "Windows 主机的网站运行在面板托管的 Nginx for Windows 上（安装到 ProgramDataServerPanel\nginx，开机由 Agent 自动拉起，并自动放行防火墙）。安装后即可创建静态网站和反向代理。",
+   "zh": "Windows 主机的网站运行在面板托管的 Nginx for Windows 上（安装到 ProgramData\\ServerPanel\\nginx，开机由 Agent 自动拉起，并自动放行防火墙）。安装后即可创建静态网站和反向代理。",
    "en": [
     {
-     "en": "Sites on Windows run on a panel-managed nginx for Windows (installed in ProgramDataServerPanel\nginx, started by the Agent at boot, allowed through the firewall). Install it to create static sites and reverse proxies.",
+     "en": "Sites on Windows run on a panel-managed nginx for Windows (installed in ProgramData\\ServerPanel\\nginx, started by the Agent at boot, allowed through the firewall). Install it to create static sites and reverse proxies.",
      "files": [
       "pages/operations/product-website-page.tsx"
      ]

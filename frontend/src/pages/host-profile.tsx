@@ -8,6 +8,7 @@ import { invalidateAsyncCache } from "@/hooks/use-async";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
+import "@/i18n/pages/inspection-fixes";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 
@@ -63,7 +64,7 @@ export function HostProfileCard({ hostId, isAdmin }: { hostId: string; isAdmin: 
   async function save() {
     const renewUrl = (draft.renewUrl || "").trim();
     if (renewUrl && !/^https?:\/\//i.test(renewUrl)) {
-      toast(tx("续费链接无效", "Invalid renewal link"), tx("续费链接仅支持 http:// 或 https:// 协议。", "Renewal link must start with http:// or https://."));
+      toast(t("inspectionFixes.renewUrlInvalid"), t("inspectionFixes.renewUrlInvalidHint"));
       return;
     }
     setBusy(true);

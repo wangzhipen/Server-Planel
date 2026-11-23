@@ -4,6 +4,7 @@ import { ReferenceChips } from "@/pages/ai/at-references";
 import { ArrowUp, Brain, Check, Copy, ImagePlus, Pencil, Plus, SlidersHorizontal, ShieldCheck, Sparkles, Square, X, BookMarked, ClipboardPaste } from "lucide-react";
 import { DropdownMenu } from "@/components/ui/dropdown-menu";
 import { useI18n } from "@/i18n";
+import "@/i18n/pages/inspection-fixes";
 import { Button } from "@/components/ui/button";
 import { ReasoningEffortPicker } from "@/components/reasoning-effort-picker";
 import { cn } from "@/lib/utils";
@@ -94,7 +95,7 @@ export function useAIParts(ctx: ReturnType<typeof useAIState> & ReturnType<typeo
               { separator: true },
               { label: tx("记忆", "Memory"), icon: <Brain />, hint: memoryOn ? t("ai.composer.on") : t("ai.composer.off"), onSelect: toggleMemory },
               { label: t("aiPermissions.open"), icon: <ShieldCheck />, onSelect: () => setPermissionsOpen(true) },
-              { label: tx("扩展与技能", "Extensions & skills"), icon: <BookMarked />, hint: "/skills", onSelect: () => setExtensionsTab("skills") },
+              { label: t("inspectionFixes.extensionsSkills"), icon: <BookMarked />, hint: "/skills", onSelect: () => setExtensionsTab("skills") },
             ]}
           />
           <PermissionModePicker value={permissionMode} onChange={pickPermissionMode} autoOff={autoModeOff} compact={overlay} review={reviewEdits} onReview={toggleReviewEdits} />
