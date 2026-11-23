@@ -166,7 +166,12 @@ func TestFailedRequestKeepsCertificateAndReports(t *testing.T) {
 	if !strings.Contains(view["lastError"].(string), "DNS record") {
 		t.Fatalf("the page must show the error, got %v", view)
 	}
-	if got := sent.list(); len(got) != 1 || !strings.Contains(got[0], "DNS record") {
+	// The notice goes out just after the request is marked finished.
+	got := sent.list()
+	for deadline := time.Now().Add(2 * time.Second); len(got) == 0 && time.Now().Before(deadline); got = sent.list() {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(got) != 1 || !strings.Contains(got[0], "DNS record") {
 		t.Fatalf("want a failure notice, got %v", got)
 	}
 }
