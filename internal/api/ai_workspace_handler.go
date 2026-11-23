@@ -69,6 +69,7 @@ func RegisterAIWorkspaceRoutes(group *gin.RouterGroup, h *AIWorkspaceHandler) {
 	registerAIReviewRoutes(group, h)
 	registerAIWorkspaceLSPRoutes(group, h)
 	registerAIGitRoutes(group, h)
+	registerAIDA11Routes(group, h)
 }
 
 func (h *AIWorkspaceHandler) List(c *gin.Context) {

@@ -24,6 +24,7 @@ import { SidePanel, useSidePanel } from "@/pages/ai/side-panel";
 import { ConversationTabs, useConversationTabs } from "@/pages/ai/conversation-tabs";
 import "@/i18n/pages/ai-side-panel";
 import { PermissionsDialog } from "@/pages/ai/permissions-dialog";
+import { CostDialog } from "@/pages/ai/cost-dialog";
 import { ExtensionsDialog } from "@/pages/ai/extensions-dialog";
 import { useWorkspaceChoice } from "@/lib/ai-workspace-choice";
 
@@ -110,6 +111,7 @@ export function AIAssistantPage(props: AIAssistantPageProps) {
       {isAdmin && <AIOpsCenter open={opsOpen} onOpenChange={setOpsOpen} providers={providerOptions} initialTab={opsTab} traceQuery={traceQuery} />}
       {isAdmin && <AIModelConfigDialog open={configOpen} onOpenChange={setConfigOpen} providers={configProviders} editableIds={editableIds} activeProviderId={activeProviderId} onSaved={configSaved} onRosterChanged={() => roster.reload()} />}
       <PermissionsDialog open={fm.permissionsOpen} onOpenChange={fm.setPermissionsOpen} workspaceId={permissionWorkspace?.id} />
+      {conversationId && <CostDialog open={fm.costOpen} onOpenChange={fm.setCostOpen} conversationId={conversationId} />}
       <ExtensionsDialog open={fm.extensionsTab !== null} onOpenChange={(open) => { if (!open) fm.setExtensionsTab(null); }} tab={fm.extensionsTab || "skills"} onTab={fm.setExtensionsTab} conversationId={conversationId} workspaceId={conversationId ? undefined : permissionWorkspace?.id} onUseCommand={(name) => { fm.setExtensionsTab(null); placePrompt(`/${name} `); }} />
       <Dialog open={memoryOpen} onOpenChange={setMemoryOpen}>
         <DialogContent className="max-w-lg">

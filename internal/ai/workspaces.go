@@ -38,6 +38,8 @@ func init() {
 		// workspace's repository for one task, on its own branch.
 		extensionColumn{"ai_workspaces", "parent_id TEXT NOT NULL DEFAULT ''"},
 		extensionColumn{"ai_workspaces", "branch TEXT NOT NULL DEFAULT ''"},
+		// DA11: the command sandbox of a host workspace ("", on, nonet).
+		extensionColumn{"ai_workspaces", "sandbox TEXT NOT NULL DEFAULT ''"},
 	)
 }
 
@@ -78,9 +80,19 @@ type Workspace struct {
 	// made from and the branch it works on.
 	ParentID string `json:"parentId,omitempty"`
 	Branch   string `json:"branch,omitempty"`
+	// Sandbox runs the workspace's commands in bwrap or systemd-run (DA11):
+	// "" off, SandboxOn, or SandboxNoNet without network.
+	Sandbox string `json:"sandbox,omitempty"`
 }
 
-const workspaceColumns = `id, user_id, host_id, root, owner, git, writable, detected, trusted, created_at, used_at, backend, device_id, parent_id, branch`
+// Command sandbox modes of a host workspace (DA11, D14).
+const (
+	SandboxOff   = ""
+	SandboxOn    = "on"
+	SandboxNoNet = "nonet"
+)
+
+const workspaceColumns = `id, user_id, host_id, root, owner, git, writable, detected, trusted, created_at, used_at, backend, device_id, parent_id, branch, sandbox`
 
 type rowScanner interface{ Scan(...any) error }
 
@@ -88,7 +100,7 @@ func scanWorkspace(row rowScanner) (Workspace, error) {
 	var item Workspace
 	var git, writable int
 	var detected, trusted string
-	if err := row.Scan(&item.ID, &item.UserID, &item.HostID, &item.Root, &item.Owner, &git, &writable, &detected, &trusted, &item.CreatedAt, &item.UsedAt, &item.Backend, &item.DeviceID, &item.ParentID, &item.Branch); err != nil {
+	if err := row.Scan(&item.ID, &item.UserID, &item.HostID, &item.Root, &item.Owner, &git, &writable, &detected, &trusted, &item.CreatedAt, &item.UsedAt, &item.Backend, &item.DeviceID, &item.ParentID, &item.Branch, &item.Sandbox); err != nil {
 		return Workspace{}, err
 	}
 	item.Git, item.Writable = git != 0, writable != 0
@@ -152,7 +164,7 @@ func (s *Service) SaveWorkspace(ctx context.Context, input Workspace) (Workspace
 		buffer := make([]byte, 8)
 		_, _ = rand.Read(buffer)
 		id = "ws_" + hex.EncodeToString(buffer)
-		if _, err := s.db.ExecContext(ctx, `INSERT INTO ai_workspaces (`+workspaceColumns+`) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)`, id, input.UserID, input.HostID, input.Root, input.Owner, git, string(detected), "[]", now, now, input.Backend, input.DeviceID, "", ""); err != nil {
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO ai_workspaces (`+workspaceColumns+`) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, input.UserID, input.HostID, input.Root, input.Owner, git, string(detected), "[]", now, now, input.Backend, input.DeviceID, "", "", ""); err != nil {
 			return Workspace{}, err
 		}
 	case err != nil:
@@ -220,6 +232,33 @@ func (s *Service) ForgetWorkspace(ctx context.Context, userID, id string) error 
 	}
 	return nil
 }
+
+// SetWorkspaceSandbox turns the command sandbox of a host workspace on,
+// on without network, or off (DA11). Worktrees made later inherit it.
+func (s *Service) SetWorkspaceSandbox(ctx context.Context, userID, id, mode string) (Workspace, error) {
+	if !s.extensions() {
+		return Workspace{}, ErrUnavailable
+	}
+	mode = strings.TrimSpace(mode)
+	if mode != SandboxOff && mode != SandboxOn && mode != SandboxNoNet {
+		return Workspace{}, ErrInvalid
+	}
+	ws, err := s.Workspace(ctx, userID, id)
+	if err != nil {
+		return Workspace{}, err
+	}
+	if ws.Backend == WorkspaceOnClient && mode != SandboxOff {
+		return Workspace{}, ErrSandboxClient
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE ai_workspaces SET sandbox=? WHERE id=? AND user_id=?`, mode, id, userID); err != nil {
+		return Workspace{}, err
+	}
+	ws.Sandbox = mode
+	return ws, nil
+}
+
+// ErrSandboxClient: folders on the person's own computer have no sandbox.
+var ErrSandboxClient = errorText("本机文件夹没有命令沙箱：沙箱只用于 Linux 主机上的工作区")
 
 // SetWorkspaceWritable records that the user let the assistant change files
 // in the workspace.

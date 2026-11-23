@@ -340,6 +340,25 @@
   - 每个任务可设 token / 费用上限（到 80% 提醒，到上限暂停等待批准）；
   - 按角色选模型（主 Agent、子 Agent / explore、摘要、标题），`/cost` 显示本次对话的用量和估算费用。
 
+**DA11 实现说明（2026-11-23）**
+- 无界面入口：
+  - `panelctl ai run --url https://面板:8443 [--workspace <id 或 hostId:/路径>] [--permission-mode plan|default|auto] [--max-tokens N] [--output text|json] [--insecure] "任务"`。令牌从环境变量 `PANEL_AI_TOKEN` 或 `--token-file` 读，不放在命令行里；任务写 `-` 时从标准输入读。
+  - 走 HTTPS，不碰数据库，所以在任何机器上都能用。文字输出回答，工具步骤写到 stderr；json 输出最后的结果。完成退出码 0，超出 Token 上限 3，其他失败 1。
+  - 接口 `POST /api/v8/ai/runs`（契约 `ai.runs.create`）：浏览器用登录会话；脚本带 `Authorization: Bearer spm_…` 时由 MCP 服务器那一套令牌认证接手（地址白名单、限速、令牌主人每次重新核对）。
+  - 只有 operate 作用域、不要求审批的令牌才能改东西；read 令牌、审批型令牌和只读账号一律按 plan 只读。限定了 K8s 或工具清单的令牌不能启动任务，除非清单里有 `ai_run`；限定了主机的令牌只能用那些主机上的工作区。
+  - 三种模式：plan 只读；default 把每个修改放进令牌主人的「等我处理」；auto 自动执行 L2，L3 仍然等人。默认上限 200 万 Token，最多 2000 万。
+  - 流里是和对话一样的事件，最后一条 `run.result`（status、content、tools、tokens、elapsedMs）。每次运行记审计 `ai.run.headless`。
+- 命令沙箱（D14 选 B：默认关，按工作区开）：
+  - 在「权限」对话框里选关闭、开启、开启并断网；只对 Linux 主机上的工作区有效，worktree 继承父工作区的设置。
+  - 有 bwrap 就用它（以目录属主身份运行，`--ro-bind / /`，只把工作区根目录绑成可写，私有 /tmp，断网时 `--unshare-net`）；没有 bwrap 而 Agent 是 root 时用 `systemd-run`（ProtectSystem=strict、ReadWritePaths=工作区、PrivateTmp，断网时 PrivateNetwork，`--uid` 降到属主，RuntimeMaxSec 限时）；两者都没有就拒绝运行并说明怎么装。
+  - run_command、run_build/test/lint 和后台命令都经过它；构建缓存（GOCACHE、npm、yarn、pip、XDG_CACHE_HOME）改到临时目录。下载新依赖需要关沙箱或用不断网的「开启」。
+  - 顺带修了一个旧问题：工作区属主不是 root 时，命令包装是 `{ … }` 语句组，跟在 `timeout` 或 `nohup` 后面会语法错误；现在是一条 `sh -c` 命令。
+- 用量：
+  - 每个对话可设 Token 上限和费用上限（`ai_conversation_budgets`）。到 80% 时对话里出一张提醒卡片（每轮最多一次）；到上限时在下一次调用模型之前停下，卡片上有「预算提高一半并继续」。子 Agent 和无界面运行用自己的 Token 上限。
+  - 费用按「用量」设置里的模型单价估算，没设单价的模型不计费用并提示。
+  - `/cost` 打开「用量和预算」：每个模型、用途的调用数、Token 和估算费用，合计，以及预算表单。
+  - 按角色选模型：主 Agent 用对话的模型；子 Agent 可在系统设置里单独指定（新增「子 Agent 模型」）；explore、对话摘要和表单草稿用轻量模型。
+
 ---
 
 ## 十三、客户端里的 Agent 布局（贯穿 DA1–DA9）

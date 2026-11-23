@@ -119,6 +119,47 @@ func LightModel() (provider, model string) {
 	return "", ""
 }
 
+var agentModel atomic.Pointer[lightChoice]
+
+// SetAgentModel sets the model sub-agents that name none go to (DA11); both
+// empty turns it off. An empty provider means the conversation's provider.
+func SetAgentModel(provider, model string) {
+	provider, model = strings.TrimSpace(provider), strings.TrimSpace(model)
+	if provider == "" && model == "" {
+		agentModel.Store(nil)
+		return
+	}
+	agentModel.Store(&lightChoice{provider: provider, model: model})
+}
+
+// AgentModel is the model set for sub-agents, if any.
+func AgentModel() (provider, model string) {
+	if choice := agentModel.Load(); choice != nil {
+		return choice.provider, choice.model
+	}
+	return "", ""
+}
+
+// agentTarget is the provider and model of a sub-agent that inherits: the
+// sub-agent model when one is set and its provider answers, else the
+// conversation's.
+func (s *Service) agentTarget(ctx context.Context, providerID, model string) (string, string) {
+	wantProvider, wantModel := AgentModel()
+	if wantProvider == "" && wantModel == "" {
+		return providerID, model
+	}
+	if wantProvider == "" {
+		wantProvider = providerID
+	}
+	if _, key, fallback, _, err := s.resolveProvider(ctx, wantProvider); err == nil && strings.TrimSpace(key) != "" {
+		if wantModel == "" {
+			wantModel = fallback
+		}
+		return wantProvider, wantModel
+	}
+	return providerID, model
+}
+
 // lightTarget picks the provider and model for light work: the light model
 // when one is set and its provider answers, else the ones given. The model
 // returned is never empty when the provider has a default.
@@ -161,6 +202,11 @@ type ModelUsage struct {
 	Purpose    string `json:"purpose"`
 	Requests   int    `json:"requests"`
 	Tokens     int64  `json:"tokens"`
+	// Cost is the estimated cost from the prices in the usage settings
+	// (DA11); nil when the model has no price.
+	Cost             *float64 `json:"cost,omitempty"`
+	promptTokens     int64
+	completionTokens int64
 }
 
 // ConversationUsage is what each model spent on one of the user's
@@ -174,11 +220,13 @@ func (s *Service) ConversationUsage(ctx context.Context, userID, conversationID 
 	} else if err != nil {
 		return nil, err
 	}
+	// Prices first: the rows below hold the connection (one with SQLite).
+	prices := s.Budget(ctx).Prices
 	purpose := "'" + PurposeChat + "'"
 	if usagePurposeReady.Load() {
 		purpose = "purpose"
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT provider_id,model,`+purpose+`,COUNT(*),COALESCE(SUM(CASE WHEN total_tokens IS NULL THEN 0 ELSE total_tokens END),0) FROM ai_usage_records WHERE user_id=? AND conversation_id=? GROUP BY provider_id,model,`+purpose+` ORDER BY 5 DESC LIMIT 50`, userID, conversationID)
+	rows, err := s.db.QueryContext(ctx, `SELECT provider_id,model,`+purpose+`,COUNT(*),COALESCE(SUM(CASE WHEN total_tokens IS NULL THEN 0 ELSE total_tokens END),0),COALESCE(SUM(CASE WHEN prompt_tokens IS NULL THEN 0 ELSE prompt_tokens END),0),COALESCE(SUM(CASE WHEN completion_tokens IS NULL THEN 0 ELSE completion_tokens END),0) FROM ai_usage_records WHERE user_id=? AND conversation_id=? GROUP BY provider_id,model,`+purpose+` ORDER BY 5 DESC LIMIT 50`, userID, conversationID)
 	if err != nil {
 		return nil, err
 	}
@@ -186,8 +234,12 @@ func (s *Service) ConversationUsage(ctx context.Context, userID, conversationID 
 	out := []ModelUsage{}
 	for rows.Next() {
 		var item ModelUsage
-		if err := rows.Scan(&item.ProviderID, &item.Model, &item.Purpose, &item.Requests, &item.Tokens); err != nil {
+		if err := rows.Scan(&item.ProviderID, &item.Model, &item.Purpose, &item.Requests, &item.Tokens, &item.promptTokens, &item.completionTokens); err != nil {
 			return nil, err
+		}
+		if price, ok := priceFor(prices, item.ProviderID, item.Model); ok {
+			cost := tokenCost(price, item.promptTokens, item.completionTokens)
+			item.Cost = &cost
 		}
 		out = append(out, item)
 	}

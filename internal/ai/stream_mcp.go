@@ -47,6 +47,7 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		toolNames[contextNoteToolName] = contextNoteToolName
 	}
 	rc := newRunContext(contextPlanFrom(ctx, model), userID, len(providerMessages))
+	budget := s.taskBudgetGuard(ctx, userID, input, providerID, model)
 	nudges, graced, transient := 0, false, 0
 	// A provider that keeps failing pauses the run instead of ending it
 	// (provider_pause.go); from the second pause the backup model, if one is
@@ -149,6 +150,23 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 	for round, limit := 0, firstLimit; round < limit; round++ {
 		if meterFrom(ctx).overCap() {
 			return ErrRunBudget
+		}
+		// The conversation's own budget (DA11): a note at 80%, a stop before
+		// the next model call at the ceiling.
+		if warn, stop, spend := budget.check(meterFrom(ctx)); warn || stop {
+			level := map[bool]string{true: "reached", false: "warning"}[stop]
+			entry := budgetEntry(level, spend)
+			callID := "budget_" + strconv.Itoa(round) + "_" + level
+			if err := writeToolResultEvent(output, s.cfg.Now(), input, TaskBudgetTool, "success", entry); err != nil {
+				return err
+			}
+			s.persistTool(ctx, userID, input, callID, TaskBudgetTool, "success", entry, utf16Len(streamed.String()))
+			if stop {
+				emit(budgetStopText)
+				final = streamed.String()
+				awaitingEmpty = false
+				break
+			}
 		}
 		// What the person said while the run worked is read first (DA7.5).
 		if items, mode := s.takeInterjections(ctx, input); len(items) > 0 || mode != "" {

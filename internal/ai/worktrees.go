@@ -101,7 +101,7 @@ func (s *Service) SaveWorktree(ctx context.Context, parent Workspace, root, bran
 	if parent.Trusted == nil {
 		trusted = []byte("[]")
 	}
-	if _, err := s.db.ExecContext(ctx, `UPDATE ai_workspaces SET parent_id=?, branch=?, writable=?, trusted=? WHERE id=? AND user_id=?`, parent.ID, branch, writable, string(trusted), ws.ID, parent.UserID); err != nil {
+	if _, err := s.db.ExecContext(ctx, `UPDATE ai_workspaces SET parent_id=?, branch=?, writable=?, trusted=?, sandbox=? WHERE id=? AND user_id=?`, parent.ID, branch, writable, string(trusted), parent.Sandbox, ws.ID, parent.UserID); err != nil {
 		return Workspace{}, err
 	}
 	return s.Workspace(ctx, parent.UserID, ws.ID)

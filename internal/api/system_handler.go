@@ -280,6 +280,7 @@ func (h *SystemHandler) SaveAI(c *gin.Context) {
 	ai.SetMaxRuns(value.MaxRuns)
 	ApplyAIPermissions(value)
 	ai.SetLightModel(value.LightProviderID, value.LightModel)
+		ai.SetAgentModel(value.AgentProviderID, value.AgentModel)
 	ai.SetDefaultModel(value.DefaultProviderID, value.DefaultModel)
 	h.record(c, p, "settings.ai.update", "assistant settings saved")
 	c.JSON(http.StatusOK, gin.H{"success": true, "ai": value, "usage": []ai.UsageBreakdown{}})
@@ -330,6 +331,7 @@ func (h *SystemHandler) Import(c *gin.Context) {
 		ai.SetMaxRuns(input.Document.AI.MaxRuns)
 		ApplyAIPermissions(input.Document.AI)
 		ai.SetLightModel(input.Document.AI.LightProviderID, input.Document.AI.LightModel)
+		ai.SetAgentModel(input.Document.AI.AgentProviderID, input.Document.AI.AgentModel)
 		ai.SetDefaultModel(input.Document.AI.DefaultProviderID, input.Document.AI.DefaultModel)
 		if h.auth != nil {
 			h.auth.InvalidatePolicy()

@@ -27,6 +27,10 @@ const recoveryPasswordTTL = 15 * time.Minute
 func main() {
 	if err := run(os.Args[1:], os.Stdin, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, err)
+		var notDone errRunNotDone
+		if errors.As(err, &notDone) && notDone.status == "over_budget" {
+			os.Exit(3)
+		}
 		os.Exit(1)
 	}
 }
@@ -67,6 +71,9 @@ func run(args []string, input io.Reader, output io.Writer) error {
 	args = flags.Args()
 	if len(args) > 0 && args[0] == "release-verify" {
 		return releaseVerify(args[1:], output)
+	}
+	if len(args) > 0 && args[0] == "ai" {
+		return aiCommand(args[1:], input, output)
 	}
 	if len(args) > 0 && args[0] == "backup" {
 		return backupCommand(args[1:], input, output)

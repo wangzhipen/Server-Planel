@@ -369,6 +369,29 @@ routes:
     path: /api/v8/ai/workspaces/{workspaceId}/worktree/discard
     response: V8AIWorkspaceLSP
     permission: authenticated
+  - name: ai.workspace.sandbox
+    method: PUT
+    path: /api/v8/ai/workspaces/{workspaceId}/sandbox
+    request: V8AIWorkspaceSandboxRequest
+    response: V8AIWorkspaceLSP
+    permission: authenticated
+  - name: ai.conversation.budget
+    method: GET
+    path: /api/v8/ai/conversations/{conversationId}/budget
+    response: V8AIConversationBudget
+    permission: authenticated
+  - name: ai.conversation.budget.save
+    method: PUT
+    path: /api/v8/ai/conversations/{conversationId}/budget
+    request: V8AIConversationBudgetRequest
+    response: V8AIConversationBudget
+    permission: authenticated
+  - name: ai.runs.create
+    method: POST
+    path: /api/v8/ai/runs
+    request: V8AIRunCreateRequest
+    response: V8AIResult
+    permission: authenticated
   - name: ai.workspace.lsp
     method: POST
     path: /api/v8/ai/workspaces/{workspaceId}/lsp
@@ -1239,6 +1262,25 @@ schema:
     fields:
       message: string?
       keep: boolean?
+  V8AIWorkspaceSandboxRequest:
+    fields:
+      mode: string
+  V8AIConversationBudgetRequest:
+    fields:
+      maxTokens: integer
+      maxCost: number
+  V8AIConversationBudget:
+    fields:
+      success: boolean
+      budget: object
+  V8AIRunCreateRequest:
+    fields:
+      prompt: string
+      workspace: string?
+      permissionMode: string?
+      maxTokens: integer?
+      providerId: string?
+      model: string?
   V8AIWorkspaceLSPRequest:
     fields:
       op: string

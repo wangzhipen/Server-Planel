@@ -42,6 +42,8 @@ import { InterjectionBubble, InterjectionQueue } from "@/pages/ai/interjections"
 import type { EditorLSP } from "@/components/ai-workspace/editor-lsp";
 import type { StagedFile } from "@/lib/ai-review";
 import { PermissionsDialog } from "@/pages/ai/permissions-dialog";
+import { CostDialog } from "@/pages/ai/cost-dialog";
+import { TaskBudgetCard } from "@/pages/ai/task-budget-card";
 import { ExtensionsDialog, type ExtensionsTab } from "@/pages/ai/extensions-dialog";
 import { ReferenceChips, useAtMenu } from "@/pages/ai/at-references";
 import { BUILTIN_SLASH, slashEntries, type BuiltinSlash, type Extensions } from "@/lib/ai-slash";
@@ -162,6 +164,7 @@ function PermissionsSample() {
   const [mode, setMode] = useState<PermissionMode>("default");
   const [review, setReview] = useState(true);
   const [dialog, setDialog] = useState(false);
+  const [costOpen, setCostOpen] = useState(false);
   const tx = (zh: string, en: string) => en || zh;
   const plan = { toolName: "plan_present", status: "success", host: "", result: { status: "presented", title: "Move the API to port 8443", plan: ["1. Change `server.listen` in `config.yaml`", "2. Restart the service", "3. Check `curl -k https://localhost:8443/health`", "", "**Risk:** clients on 8080 stop working."].join("\n") } };
   const reviewTool = { toolName: "review_findings", status: "success", host: "", result: { scope: "uncommitted changes in /srv/shop", summary: "The discount endpoint works but trusts the client for the amount.", findings: [
@@ -178,7 +181,9 @@ function PermissionsSample() {
         <PermissionModePicker value="auto" onChange={() => undefined} autoOff={false} compact />
         <Button size="sm" variant="outline" onClick={() => setDialog(true)} data-testid="open-permissions-sample">Permissions dialog</Button>
         <span className="text-micro text-muted-foreground"><RewindMenu onPick={() => undefined} /></span>
-        <PermissionsDialog open={dialog} onOpenChange={setDialog} workspaceId="ws-gallery" />
+        <PermissionsDialog open={dialog} onOpenChange={setDialog} workspaceId="ws-gallery" sandboxSample={{ id: "ws-gallery", backend: "host", sandbox: "nonet" }} />
+        <Button size="sm" variant="outline" onClick={() => setCostOpen(true)} data-testid="open-cost-sample">Usage and budget</Button>
+        <CostDialog open={costOpen} onOpenChange={setCostOpen} conversationId="sample" sample={{ usage: [{ providerId: "p1", model: "claude-opus-5-5", purpose: "chat", requests: 41, tokens: 1_840_000, cost: 21.4 }, { providerId: "p1", model: "claude-haiku-5-5", purpose: "agent", requests: 18, tokens: 620_000, cost: 0.92 }, { providerId: "p2", model: "local-qwen", purpose: "summary", requests: 6, tokens: 52_000 }], budget: { maxTokens: 3_000_000, maxCost: 25, tokens: 2_512_000, cost: 22.32, currency: "USD", unpriced: 1 } }} />
       </div>
       <div className="max-w-2xl space-y-3 rounded-xl border bg-card pb-3" data-testid="interjection-sample">
         <InterjectionQueue queued={[{ key: "q1", id: "ij_1", content: "Also check the disk usage on /var", urgent: false }, { key: "q2", id: "ij_2", content: "Stop reading the logs, the problem is the certificate", urgent: true }, { key: "q3", late: true, content: "Then write a short summary", urgent: false }]} onWithdraw={() => undefined} />
@@ -186,6 +191,10 @@ function PermissionsSample() {
       </div>
       <PlanCard tool={plan} latest busy={false} onRun={() => undefined} onRefine={() => undefined} />
       <ToolCard tool={card} hostName={() => ""} tx={tx} now={Date.now()} onConfirm={() => undefined} onAllowAlways={() => undefined} onReject={() => undefined} busy={false} />
+      <div className="max-w-2xl space-y-2" data-testid="task-budget-sample">
+        <TaskBudgetCard tool={{ toolName: "task_budget", status: "success", result: { level: "warning", percent: 83, tokens: 2_512_000, maxTokens: 3_000_000, cost: 20.8, maxCost: 25, currency: "USD" } }} conversationId="sample" latest={false} busy={false} onAsk={() => undefined} onOpen={() => setCostOpen(true)} />
+        <TaskBudgetCard tool={{ toolName: "task_budget", status: "success", result: { level: "reached", percent: 100, tokens: 3_004_000, maxTokens: 3_000_000 } }} conversationId="sample" latest busy={false} onAsk={() => undefined} onOpen={() => setCostOpen(true)} />
+      </div>
       <div data-testid="review-findings-sample"><ToolCard tool={reviewTool} hostName={() => ""} tx={tx} now={Date.now()} onConfirm={() => undefined} onReject={() => undefined} onAsk={() => undefined} busy={false} /></div>
     </div>
   );

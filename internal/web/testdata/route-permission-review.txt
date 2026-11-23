@@ -102,6 +102,12 @@ POST /api/v8/ai/git-tokens
 DELETE /api/v8/ai/git-tokens/{platform}
 POST /api/v8/ai/workspaces/{workspaceId}/worktree/merge
 POST /api/v8/ai/workspaces/{workspaceId}/worktree/discard
+# DA11: the sandbox and the budget are the owner's own workspace and
+# conversation (user_id key); a headless run uses the caller's role, and a
+# read-only account only reads.
+PUT /api/v8/ai/workspaces/{workspaceId}/sandbox
+PUT /api/v8/ai/conversations/{conversationId}/budget
+POST /api/v8/ai/runs
 POST /api/v8/ai/memory
 POST /api/v8/ai/ops/plans
 POST /api/v8/ai/ops/plans/{planId}/cancel

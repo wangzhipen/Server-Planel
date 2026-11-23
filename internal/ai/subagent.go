@@ -651,6 +651,7 @@ func (s *Service) runAgentTasks(ctx context.Context, call LocalCall, run subAgen
 			providerID, model := chosen.providerID, chosen.model
 			switch strings.ToLower(strings.TrimSpace(def.Model)) {
 			case "", "inherit":
+				providerID, model = s.agentTarget(ctx, providerID, model)
 			case "light":
 				providerID, model = s.lightTarget(ctx, providerID, model)
 			default:

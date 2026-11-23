@@ -16,13 +16,14 @@ import { Field } from "@/components/ui/field";
 import "@/i18n/pages/ai-model-usage";
 import "@/i18n/pages/ai-agents";
 import "@/i18n/pages/ai-permissions";
+import "@/i18n/pages/ai-task";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { parseSystemRules, systemRulesText, type SystemRule } from "@/pages/system/ai-permission-rules";
 
 /* ---------------- AI ---------------- */
 
-interface AISettings { defaultProviderId: string; defaultModel: string; toolRounds: number; lightProviderId?: string; lightModel?: string; maxRuns?: number; disableAutoMode?: boolean; permissionRules?: SystemRule[] }
+interface AISettings { defaultProviderId: string; defaultModel: string; toolRounds: number; lightProviderId?: string; lightModel?: string; agentProviderId?: string; agentModel?: string; maxRuns?: number; disableAutoMode?: boolean; permissionRules?: SystemRule[] }
 
 interface UsageRow { providerId: string; model: string; purpose?: string; requests: number; failures: number; tokens: number; avgLatencyMs: number; users: number }
 
@@ -55,6 +56,7 @@ export function AISection({ isAdmin }: { isAdmin: boolean }) {
     v8Api.listAIProviders().then((r) => setProviders([...((r as { providers?: ProviderRecord[] }).providers || []), ...((r as { managed?: ProviderRecord[] }).managed || [])])).catch(() => undefined);
   }, []);
   const selected = providers.find((item) => providerID(item) === value?.defaultProviderId);
+  const agentProvider = providers.find((item) => providerID(item) === value?.agentProviderId) || selected;
   const lightProvider = providers.find((item) => providerID(item) === value?.lightProviderId) || selected;
   const totals = useMemo(() => usage.reduce((sum, row) => ({ requests: sum.requests + row.requests, failures: sum.failures + row.failures, tokens: sum.tokens + row.tokens }), { requests: 0, failures: 0, tokens: 0 }), [usage]);
   if (!value) return <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" />;
@@ -93,6 +95,20 @@ export function AISection({ isAdmin }: { isAdmin: boolean }) {
               <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("aiModelUsage.light.model")}</span>
                 <Input className={`w-auto ${field}`} disabled={!isAdmin} list="ai-light-models" value={value.lightModel || ""} onChange={(e) => setValue({ ...value, lightModel: e.target.value })} placeholder={t("aiModelUsage.light.modelPlaceholder")} />
                 <datalist id="ai-light-models">{providerModels(lightProvider || selectAIProvider(undefined) as ProviderRecord | undefined).map((model) => <option key={model} value={model} />)}</datalist>
+              </label>
+            </div>
+          </div>
+          <div className="space-y-2 rounded-lg border border-dashed p-3 md:col-span-3" data-testid="ai-agent-model">
+            <p className="text-sm font-medium">{t("aiTask.agentModelTitle")}</p>
+            <p className="text-xs text-muted-foreground">{t("aiTask.agentModelHint")}</p>
+            <div className="grid gap-4 md:grid-cols-3">
+              <Field label={t("aiModelUsage.light.provider")}><Select className={field} disabled={!isAdmin} value={value.agentProviderId || ""} onChange={(e) => setValue({ ...value, agentProviderId: e.target.value })}>
+                <option value="">{t("aiModelUsage.light.sameProvider")}</option>
+                {providers.map((item) => <option key={providerID(item)} value={providerID(item)}>{String(item.name || providerID(item))}</option>)}
+              </Select></Field>
+              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("aiModelUsage.light.model")}</span>
+                <Input className={`w-auto ${field}`} disabled={!isAdmin} list="ai-agent-models" value={value.agentModel || ""} onChange={(e) => setValue({ ...value, agentModel: e.target.value })} placeholder={t("aiTask.agentModelPlaceholder")} />
+                <datalist id="ai-agent-models">{providerModels(agentProvider || selectAIProvider(undefined) as ProviderRecord | undefined).map((model) => <option key={model} value={model} />)}</datalist>
               </label>
             </div>
           </div>

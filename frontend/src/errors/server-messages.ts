@@ -462,6 +462,12 @@ export const SERVER_MESSAGES: Array<[string, string]> = [
   ["评论内容不能为空，也不能太长", "The comment cannot be empty or too long"],
   ["请求无法创建", "The request could not be made"],
   ["还没有保存这个平台的访问令牌：请在 AI 助手的「扩展」→「Git 平台」里添加", "No access token is saved for this platform: add one in the AI assistant under Extensions → Git platforms"],
+  // DA11: sandbox, task budget, headless runs
+  ["本机文件夹没有命令沙箱：沙箱只用于 Linux 主机上的工作区", "Folders on this computer have no command sandbox: it is for workspaces on Linux hosts only"],
+  ["这个工作区开了命令沙箱，但主机上没有 bwrap（bubblewrap），面板的 Agent 也不是 root、用不了 systemd-run：请在主机上安装 bubblewrap，或在 AI 助手的「权限」里关掉这个工作区的沙箱", "This workspace has the command sandbox on, but the host has no bwrap (bubblewrap) and the panel's Agent is not root, so systemd-run cannot be used: install bubblewrap on the host, or turn the sandbox off in the AI assistant's Permissions"],
+  ["预算需要是 0（不限）或正数：Token 不超过 1000 亿，费用不超过 100 万", "A budget is 0 (no limit) or a positive number: at most 100 billion tokens and a cost of at most 1,000,000"],
+  ["任务描述不能为空，最长 20000 字符", "The task cannot be empty and may be at most 20,000 characters"],
+  ["permission-mode 只能是 plan、default 或 auto", "permission-mode must be plan, default or auto"],
   ["这个工作区不是 worktree", "This workspace is not a worktree"],
   ["这个工作区的 worktree 已经有 8 个了，先合并或丢弃一些", "This workspace already has 8 worktrees; merge or discard some first"],
   ["这已经是一个 worktree：在它所属的工作区里新建", "This is already a worktree: make the new one in the workspace it belongs to"],

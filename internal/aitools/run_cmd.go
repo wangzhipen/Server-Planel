@@ -40,19 +40,24 @@ func asOwner(owner, command string) string {
 	if owner == "" || owner == "root" || !ownerName.MatchString(owner) {
 		return "sh -c " + shQuote(command)
 	}
+	// One simple command (not a { } group), so it can follow timeout or
+	// nohup.
 	q, c := shQuote(owner), shQuote(command)
-	return "{ if command -v runuser >/dev/null 2>&1; then runuser -u " + q + " -- sh -lc " + c + "; else su -s /bin/sh " + q + " -c " + c + "; fi; }"
+	return "sh -c " + shQuote("if command -v runuser >/dev/null 2>&1; then exec runuser -u "+q+" -- sh -lc "+c+"; else exec su -s /bin/sh "+q+" -c "+c+"; fi")
 }
 
 // commandScript runs command in dir (inside the workspace) as the owner,
 // bounded by seconds, keeping the end of its output and its exit code.
-func commandScript(owner, dir, command string, seconds int) string {
+// In a workspace with the sandbox on (DA11) the command runs in bwrap or
+// systemd-run, writing only inside the workspace root.
+func commandScript(ws ai.Workspace, dir, command string, seconds int) string {
 	return strings.Join([]string{
 		"inside " + shQuote(dir),
 		"cd -- \"$P\" 2>/dev/null || { echo 'ERR 目录不存在'; exit 3; }",
-		"O=$(mktemp 2>/dev/null || echo /tmp/.sp-run-$$)",
+		sandboxCheck(ws),
+		"O=$(mktemp 2>/dev/null || echo /tmp/.sp-run-$)",
 		"if command -v timeout >/dev/null 2>&1; then TO=\"timeout -k 10 " + strconv.Itoa(seconds) + "\"; else TO=; fi",
-		"$TO " + asOwner(owner, "cd "+shQuote(dir)+" && "+command) + " > \"$O\" 2>&1 < /dev/null; c=$?",
+		"$TO " + workspaceCommand(ws, dir, command, seconds) + " > \"$O\" 2>&1 < /dev/null; c=$?",
 		"echo \"__SIZE $(wc -c < \"$O\")\"; tail -c " + strconv.Itoa(commandOutputBytes) + " \"$O\"; rm -f \"$O\"; echo; echo \"__EXIT $c\"",
 	}, "\n")
 }
@@ -67,7 +72,7 @@ type commandResult struct {
 
 func (d *Deps) runWorkspaceCommand(ctx context.Context, w workspaceCall, dir, command string, seconds int) (commandResult, error) {
 	started := time.Now()
-	output, result, err := d.runInWorkspace(ctx, w, commandScript(w.ws.Owner, dir, command, seconds), time.Duration(seconds+30)*time.Second)
+	output, result, err := d.runInWorkspace(ctx, w, commandScript(w.ws, dir, command, seconds), time.Duration(seconds+30)*time.Second)
 	if err != nil {
 		return commandResult{}, err
 	}
@@ -200,8 +205,15 @@ func (d *Deps) runCommand(ctx context.Context, call ai.LocalCall) (any, error) {
 // follows it with host_job_status.
 func (d *Deps) startWorkspaceJob(ctx context.Context, w workspaceCall, dir, command string) (map[string]any, error) {
 	id := newJobID()
-	inner := "cd " + shQuote(dir) + " && " + asOwner(w.ws.Owner, "cd "+shQuote(dir)+" && "+command)
-	output, _, err := d.runInWorkspace(ctx, w, "inside "+shQuote(dir)+"\n"+jobStartScript(jobDir, id, inner, 240), 30*time.Second)
+	inner := "cd " + shQuote(dir) + " && " + workspaceCommand(w.ws, dir, command, 240*60)
+	check := sandboxCheck(w.ws)
+	if check != "" {
+		// Checked before starting, so a missing sandbox is an error now, and
+		// again in the job itself, which reads SB.
+		inner = check + "\n" + inner
+		check += "\n"
+	}
+	output, _, err := d.runInWorkspace(ctx, w, "inside "+shQuote(dir)+"\n"+check+jobStartScript(jobDir, id, inner, 240), 30*time.Second)
 	if err != nil {
 		return nil, err
 	}

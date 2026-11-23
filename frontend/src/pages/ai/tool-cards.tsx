@@ -135,7 +135,7 @@ function CardPart({ label, children }: { label: string; children: ReactNode }) {
 /** A read that finished normally: nothing to decide, so runs of them fold. */
 export function isQuietRead(item?: ChatItem) {
   const tool = item?.tool;
-  return Boolean(item?.role === "tool" && tool && tool.toolName !== "todo_update" && tool.toolName !== "task_fanout" && tool.toolName !== "agent_task" && tool.toolName !== "review_findings" && tool.toolName !== "user_interjection" && tool.status === "success" && !tool.resolution && record(tool.result).autoApproved !== true);
+  return Boolean(item?.role === "tool" && tool && tool.toolName !== "todo_update" && tool.toolName !== "task_fanout" && tool.toolName !== "agent_task" && tool.toolName !== "review_findings" && tool.toolName !== "task_budget" && tool.toolName !== "user_interjection" && tool.status === "success" && !tool.resolution && record(tool.result).autoApproved !== true);
 }
 
 /** Several checks in a row, folded to one line the reader can open. */

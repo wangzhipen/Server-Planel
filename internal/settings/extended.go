@@ -89,6 +89,10 @@ type AI struct {
 	// wizard and field drafts) when set; empty means the work's own model (plan A10).
 	LightProviderID string `json:"lightProviderId"`
 	LightModel      string `json:"lightModel"`
+	// AgentProviderID and AgentModel take sub-agents that name no model of
+	// their own (DA11); empty means the conversation's model.
+	AgentProviderID string `json:"agentProviderId,omitempty"`
+	AgentModel      string `json:"agentModel,omitempty"`
 	// MaxRuns is how many conversations one user may have running at once
 	// (1-8; 0 means the default of 3, DA5).
 	MaxRuns int `json:"maxRuns"`

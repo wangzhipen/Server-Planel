@@ -18,6 +18,7 @@ import { PlainButton } from "@/components/ui/plain-button";
 import { QueryState } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
+import { WorkspaceSandbox } from "@/pages/ai/workspace-sandbox";
 
 export type PermissionRuleRow = { id?: string; tool: string; pattern: string; action: "allow" | "ask" | "deny"; source: "system" | "user" | "workspace" | "file"; workspaceId?: string; inactive?: boolean };
 export type HookRow = { id?: string; event: string; tools?: string; command: string; source: string };
@@ -32,7 +33,7 @@ export function ruleText(rule: Pick<PermissionRuleRow, "tool" | "pattern">) {
 const HOOK_EVENTS = ["pre_tool", "post_tool", "user_message", "run_end"] as const;
 const actionTone = { allow: "success", ask: "warning", deny: "danger" } as const;
 
-export function PermissionsDialog({ open, onOpenChange, workspaceId }: { open: boolean; onOpenChange: (open: boolean) => void; workspaceId?: string }) {
+export function PermissionsDialog({ open, onOpenChange, workspaceId, sandboxSample }: { open: boolean; onOpenChange: (open: boolean) => void; workspaceId?: string; sandboxSample?: { id: string; backend?: string; sandbox?: string } }) {
   const { t } = useI18n();
   const { toast } = useToast();
   const serverText = useServerText();
@@ -158,6 +159,7 @@ export function PermissionsDialog({ open, onOpenChange, workspaceId }: { open: b
               )}
             </section>
           </QueryState>
+          {workspaceId && <WorkspaceSandbox workspaceId={workspaceId} sample={sandboxSample} />}
         </DialogBody>
       </DialogContent>
     </Dialog>

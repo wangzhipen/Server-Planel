@@ -20,6 +20,7 @@ import { PlainButton } from "@/components/ui/plain-button";
 import { cardToken, type ChatItem, nextKey, ratingKey, record, type ToolCall, toolLabel, transcriptMarkdown, type UndoTarget, type V8AIConfirm } from "@/pages/ai/transcript";
 import { TaskChecklist, ToolCard } from "@/pages/ai/tool-cards";
 import { PlanCard } from "@/pages/ai/plan-card";
+import { TaskBudgetCard } from "@/pages/ai/task-budget-card";
 import { rewindRequest, type RewindChoice } from "@/pages/ai/rewind-menu";
 import { PANEL_RELOAD_EVENT } from "@/pages/ai/side-panel";
 import { rewindCounts } from "@/lib/ai-review";
@@ -31,13 +32,12 @@ import type { useAIState } from "@/pages/ai/use-ai-state";
 import type { useAIConversation } from "@/pages/ai/use-ai-conversation";
 import { SessionDot, useSessionStates } from "@/pages/ai/conversation-tabs";
 import { useAtMenu } from "@/pages/ai/at-references";
-import { usageRows } from "@/components/ai-conversation-usage";
 import { tokenLabel } from "@/pages/ai/transcript";
 import "@/i18n/pages/ai-extensions";
 import type { BuiltinSlash } from "@/lib/ai-slash";
 
 export function useAIActions(ctx: ReturnType<typeof useAIState> & ReturnType<typeof useAIConversation>) {
-  const { slashRef, setExtensionsTab, references, setReferences, referenceWorkspaces, setCompressionVersion, modelOptions, activeProviderId, pickModel, interject, answerClientCalls, setPermissionsOpen, cyclePermissionMode, pickPermissionMode, setInput, inputRef, session, actionBusy, activeModel, applyPrompt, bucketTitle, compressionVersion, confirm, conversationGroups, conversationId, conversations, height, hostName, initialSource, input, isAdmin, items, itemsRef, memories, newConversation, now, openConversation, overlay, promptIndex, promptMatches, promptMenuOpen, providerOptions, providers, removeConversation, renaming, saveRename, scopeHost, search, send, sending, setActionBusy, setConfigOpen, setItems, setMemoryOpen, setOpsOpen, setOpsTab, setPromptIndex, setPromptMenuClosed, setRatings, setRenaming, setSearch, setTraceQuery, t, toast, toggleSidebar, tx } = ctx;
+  const { slashRef, setExtensionsTab, references, setReferences, referenceWorkspaces, setCompressionVersion, modelOptions, activeProviderId, pickModel, interject, answerClientCalls, setPermissionsOpen, setCostOpen, cyclePermissionMode, pickPermissionMode, setInput, inputRef, session, actionBusy, activeModel, applyPrompt, bucketTitle, compressionVersion, confirm, conversationGroups, conversationId, conversations, height, hostName, initialSource, input, isAdmin, items, itemsRef, memories, newConversation, now, openConversation, overlay, promptIndex, promptMatches, promptMenuOpen, providerOptions, providers, removeConversation, renaming, saveRename, scopeHost, search, send, sending, setActionBusy, setConfigOpen, setItems, setMemoryOpen, setOpsOpen, setOpsTab, setPromptIndex, setPromptMenuClosed, setRatings, setRenaming, setSearch, setTraceQuery, t, toast, toggleSidebar, tx } = ctx;
   // "@" attachments (DA9).
   const atMenu = useAtMenu({ input, setInput, inputRef, workspaces: referenceWorkspaces, items, references, setReferences, toast });
   // The built-in "/" commands (DA9); false leaves the text to be sent.
@@ -66,10 +66,9 @@ export function useAIActions(ctx: ReturnType<typeof useAIState> & ReturnType<typ
         return true;
       }
       case "cost": {
+        // Usage with estimated cost, and the conversation's budget (DA11).
         if (!conversationId) { toast(t("aiExtensions.needConversation")); return true; }
-        void v8Api.call<{ usage?: unknown }>("GET", `/api/v8/ai/conversations/${encodeURIComponent(conversationId)}/usage`)
-          .then((result) => { const rows = usageRows(result.usage); note(rows.length ? [t("aiExtensions.costHeading"), ...rows.map((row) => t("aiExtensions.costRow", { model: row.model, purpose: row.purpose, requests: row.requests, tokens: tokenLabel(row.tokens) }))].join("\n") : t("aiExtensions.costNone")); })
-          .catch((error) => toast(t("aiExtensions.costFailed"), errorMessage(error, t)));
+        setCostOpen(true);
         return true;
       }
       case "rewind": {
@@ -282,11 +281,12 @@ export function useAIActions(ctx: ReturnType<typeof useAIState> & ReturnType<typ
     rememberConversation(offlineUser, conversationId, title, itemsRef.current);
   }, [sending, conversationId, offlineUser, items.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const waitingCards = items.filter((item) => item.tool?.status === "confirmation_required" && !item.tool.resolution && cardToken(item.tool)).map((item) => item.tool as ToolCall);
-  const renderCard = (item: ChatItem) => item.tool?.status === CLIENT_PENDING ? <ClientToolCard tool={item.tool} tx={tx} busy={actionBusy || sending} onRun={(call) => void answerClientCalls([call], conversationId)} onSkip={(call, reason) => void answerClientCalls([call], conversationId, reason)} /> : item.tool?.toolName === "todo_update" ? <TaskChecklist tool={item.tool} tx={tx} live={sending && item.key === lastChecklistKey} /> : item.tool?.toolName === "plan_present" && record(item.tool.result).status === "presented" ? <PlanCard tool={item.tool} latest={item.key === openPlanKey} busy={actionBusy || sending} onRun={runPlan} onRefine={refinePlan} /> : item.tool ? <ToolCard tool={item.tool} hostName={hostName} tx={tx} now={now} onConfirm={(tool) => void confirmTools([tool])} onAllowAlways={(tool) => void allowAlways(tool)} onReject={(tool) => void rejectTool(tool)} onUndo={(tool, targets) => void undoChanges(tool, targets)} onAsk={(text) => void send(text)} busy={actionBusy || sending} /> : null;
+  const renderCard = (item: ChatItem) => item.tool?.status === CLIENT_PENDING ? <ClientToolCard tool={item.tool} tx={tx} busy={actionBusy || sending} onRun={(call) => void answerClientCalls([call], conversationId)} onSkip={(call, reason) => void answerClientCalls([call], conversationId, reason)} /> : item.tool?.toolName === "todo_update" ? <TaskChecklist tool={item.tool} tx={tx} live={sending && item.key === lastChecklistKey} /> : item.tool?.toolName === "plan_present" && record(item.tool.result).status === "presented" ? <PlanCard tool={item.tool} latest={item.key === openPlanKey} busy={actionBusy || sending} onRun={runPlan} onRefine={refinePlan} /> : item.tool?.toolName === "task_budget" ? <TaskBudgetCard tool={item.tool} conversationId={conversationId} latest={item.key === lastBudgetKey} busy={actionBusy || sending} onAsk={(text) => void send(text)} onOpen={() => setCostOpen(true)} /> : item.tool ? <ToolCard tool={item.tool} hostName={hostName} tx={tx} now={now} onConfirm={(tool) => void confirmTools([tool])} onAllowAlways={(tool) => void allowAlways(tool)} onReject={(tool) => void rejectTool(tool)} onUndo={(tool, targets) => void undoChanges(tool, targets)} onAsk={(text) => void send(text)} busy={actionBusy || sending} /> : null;
   const empty = !items.length;
   // A task updates its checklist many times; each turn shows only the latest.
   const supersededChecklists = new Set<string>();
   const lastChecklistKey = [...items].reverse().find((item) => item.tool?.toolName === "todo_update")?.key;
+  const lastBudgetKey = [...items].reverse().find((item) => item.role === "user" || item.tool?.toolName === "task_budget")?.key;
   // The newest plan, while nothing has been asked since: its buttons stay live.
   const lastPlanIndex = items.map((item) => item.tool?.toolName).lastIndexOf("plan_present");
   const openPlanKey = lastPlanIndex >= 0 && !items.slice(lastPlanIndex + 1).some((item) => item.role === "user") ? items[lastPlanIndex].key : undefined;

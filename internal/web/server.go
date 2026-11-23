@@ -591,6 +591,7 @@ func NewServer(services Services) *Server {
 			ai.SetMaxRuns(value.MaxRuns)
 			api.ApplyAIPermissions(value)
 			ai.SetLightModel(value.LightProviderID, value.LightModel)
+		ai.SetAgentModel(value.AgentProviderID, value.AgentModel)
 			ai.SetDefaultModel(value.DefaultProviderID, value.DefaultModel)
 		}
 		if value, err := services.Settings.SystemSettings(ctx); err == nil && services.PortMap != nil && value.PortRangeMin > 0 && value.PortRangeMax >= value.PortRangeMin {
@@ -1104,6 +1105,12 @@ func (s *Server) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	}
 	if s.services.V8Only && isDeprecatedStaticAsset(request.URL.Path) {
 		writeRetiredEndpoint(writer, request)
+		return
+	}
+	if s.services.MCPServer != nil && mcpserver.IsRunRequest(request) {
+		// Headless AI runs from scripts and CI carry an access token (DA11);
+		// the browser reaches the same path with its session below.
+		s.services.MCPServer.ServeRun(writer, request)
 		return
 	}
 	if request.URL.Path == mcpserver.ServerPath && s.services.MCPServer != nil {
