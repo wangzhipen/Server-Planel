@@ -161,6 +161,24 @@ func (c *Card) trusted(source string) bool {
 	return err == nil && parsed.Scheme+"://"+parsed.Host == c.gateway.origin && parsed.Path == "/app/__card"
 }
 
+// forget drops the notices the page received and no longer shows: dismissed,
+// timed out or answered. A notice newer than the page's newest is still on
+// its way and stays. Clearing all of them whenever the page reported nothing
+// to show lost the first notice after the client started: the new page says
+// so before that notice reaches it, and its buttons then did nothing (found in
+// acceptance, r423).
+func (c *Card) forget(shown []string, seen int) {
+	keep := make(map[string]bool, len(shown))
+	for _, key := range shown {
+		keep[key] = true
+	}
+	for key := range c.notices {
+		if number, err := strconv.Atoi(key); err == nil && number <= seen && !keep[key] {
+			delete(c.notices, key)
+		}
+	}
+}
+
 func (c *Card) onMessage(message, source string) {
 	defer func() {
 		if failure := recover(); failure != nil {
@@ -171,10 +189,12 @@ func (c *Card) onMessage(message, source string) {
 		return
 	}
 	var m struct {
-		T       string  `json:"t"`
-		ID      string  `json:"id"`
-		Height  float64 `json:"height"`
-		Minutes int     `json:"minutes"`
+		T       string   `json:"t"`
+		ID      string   `json:"id"`
+		Height  float64  `json:"height"`
+		Minutes int      `json:"minutes"`
+		Shown   []string `json:"shown"`
+		Seen    int      `json:"seen"`
 	}
 	if json.Unmarshal([]byte(message), &m) != nil {
 		return
@@ -189,11 +209,11 @@ func (c *Card) onMessage(message, source string) {
 			c.send(event)
 		}
 	case "cardSize":
+		c.forget(m.Shown, m.Seen)
 		// Nothing left to show: out of sight until the next notice.
 		if m.Height <= 0 {
 			c.heightD = 0
 			procShowWindow.Call(c.hwnd, swHide)
-			c.notices = map[string]cardNotice{}
 			return
 		}
 		c.heightD = int(min(m.Height, 720))

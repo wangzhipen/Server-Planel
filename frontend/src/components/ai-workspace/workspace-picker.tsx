@@ -13,7 +13,7 @@ import "@/i18n/pages/ai-workspace";
 import { v8Api } from "@/api/v8";
 import { desktopPost, isDesktop } from "@/lib/desktop";
 import { cn } from "@/lib/utils";
-import { folderName, loadAIFolders, setWorkspaceChoice, useWorkspaceChoice, type AIFolders } from "@/lib/ai-workspace-choice";
+import { folderName, loadAIFolders, setWorkspaceChoice, trackWorkspacePick, useWorkspaceChoice, type AIFolders } from "@/lib/ai-workspace-choice";
 
 const noticeKey = "sp.ai.localNoticeSeen";
 
@@ -42,10 +42,13 @@ export function WorkspacePicker({ conversationId, disabled }: { conversationId: 
     }
     setOpening(path);
     try {
-      const result = await v8Api.call<{ workspace?: { id?: string; root?: string } }>("POST", "/api/v8/ai/workspaces/local", { deviceId: folders.deviceId, path });
-      const id = String(result.workspace?.id || "");
-      if (!id) throw new Error(t("aiWorkspace.pickerFailed"));
-      setWorkspaceChoice(conversationId, { id, root: String(result.workspace?.root || path) });
+      // A message sent meanwhile waits until the choice is stored.
+      await trackWorkspacePick((async () => {
+        const result = await v8Api.call<{ workspace?: { id?: string; root?: string } }>("POST", "/api/v8/ai/workspaces/local", { deviceId: folders.deviceId, path });
+        const id = String(result.workspace?.id || "");
+        if (!id) throw new Error(t("aiWorkspace.pickerFailed"));
+        setWorkspaceChoice(conversationId, { id, root: String(result.workspace?.root || path) });
+      })());
       toast(t("aiWorkspace.pickerOpened", { name: folderName(path) }));
     } catch (problem) {
       toast(t("aiWorkspace.pickerFailed"), problem instanceof Error ? problem.message : String(problem));

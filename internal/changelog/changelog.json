@@ -1,5 +1,13 @@
 [
   {
+    "release": 424,
+    "date": "2026-11-23",
+    "items": [
+      {"area":"client","zh":"修复（客户端验收）：客户端启动后的第一条 AI 通知，批准、拒绝和查看按钮点了没反应，处理完也不会自动消失","en":"Fixed (client acceptance): the first AI notification after the client started ignored Approve, Decline and View, and stayed after the change was handled"},
+      {"area":"panel","zh":"修复：刚选完工作目录就发送，第一句话也会在这个目录里做；没有选主机和目录的对话，工作区工具不会落到某台主机的工作区上","en":"Fixed: a message sent right after picking a folder works in that folder; a conversation with no host or folder no longer lands workspace tools in some host's workspace"}
+    ]
+  },
+  {
     "release": 423,
     "date": "2026-11-23",
     "items": [

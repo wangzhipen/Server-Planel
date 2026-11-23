@@ -9,7 +9,7 @@ import { cancelRun, followRun as watchRun, newRunId, RunUnreachable } from "@/li
 import { routeFromPath } from "@/app/routes";
 import { copyText as copyToClipboard } from "@/lib/clipboard";
 import { clientOffer, clientToolHost, pendingClientCall, runClientCall, type ClientToolResult, type PendingClientCall } from "@/lib/client-tools";
-import { adoptWorkspaceChoice, workspaceChoice } from "@/lib/ai-workspace-choice";
+import { adoptWorkspaceChoice, workspaceChoice, workspacePickSettled } from "@/lib/ai-workspace-choice";
 import { composerCommand } from "@/lib/ai-composer-commands";
 import "@/i18n/pages/ai-project-memory";
 import { cardToken, ChatEventError, settleClientCard, type ChatItem, historyForModel, imageDataURL, nextKey, record, tokenLabel, type ToolCall, transcriptFromMessages, type V8AIConfirm } from "@/pages/ai/transcript";
@@ -572,6 +572,8 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
     liveClientCalls.current = [];
     turnStartedRef.current = startedAt;
     try {
+      // A folder still being opened goes with this message.
+      await workspacePickSettled();
       if (!activeConversation) {
         const created = await v8Api.createAIConversation({ title: content.slice(0, 60), hostId: scopeHost || undefined }, { signal: controller.signal });
         activeConversation = String(record(created.conversation).id || "");

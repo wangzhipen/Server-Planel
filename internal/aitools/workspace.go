@@ -180,6 +180,12 @@ func (d *Deps) workspace(ctx context.Context, call ai.LocalCall) (workspaceCall,
 		if err != nil {
 			return workspaceCall{}, err
 		}
+		// Without a host, only a workspace this conversation already works
+		// in: any other is a guess (found in acceptance, r422, where a
+		// terminal opened in an unrelated workspace on another host).
+		if used, inRun := ai.RunWorkspacesOf(ctx); inRun && call.HostID == "" {
+			items = usedWorkspaces(items, used)
+		}
 		for _, item := range items {
 			// A folder on a computer is used only when named or picked.
 			if item.Backend == ai.WorkspaceOnClient {
@@ -199,6 +205,22 @@ func (d *Deps) workspace(ctx context.Context, call ai.LocalCall) (workspaceCall,
 	}
 	d.AI.NoteRunWorkspace(ctx, call.UserID, ws.ID)
 	return newWorkspaceCall(ws, call), nil
+}
+
+// usedWorkspaces keeps the workspaces that are among used, in used's order
+// (the conversation's most recent first).
+func usedWorkspaces(items, used []ai.Workspace) []ai.Workspace {
+	byID := make(map[string]ai.Workspace, len(items))
+	for _, item := range items {
+		byID[item.ID] = item
+	}
+	out := []ai.Workspace{}
+	for _, ws := range used {
+		if item, ok := byID[ws.ID]; ok {
+			out = append(out, item)
+		}
+	}
+	return out
 }
 
 // hostWorkspace is workspace for the tools that work only on a Linux host

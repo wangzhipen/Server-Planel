@@ -59,6 +59,14 @@ func TestWorkspaceBackends(t *testing.T) {
 	if err != nil || picked.ws.ID != host.ID {
 		t.Fatalf("default pick = %+v, %v", picked.ws, err)
 	}
+	// Inside a run without a host, only the conversation's own workspaces
+	// (found in acceptance, r422).
+	if _, err := deps.workspace(ai.WithRunWorkspaces(ctx, []ai.Workspace{}), ai.LocalCall{UserID: "u1", Role: "admin", Arguments: map[string]any{}}); err == nil {
+		t.Fatal("a run without workspaces picked one")
+	}
+	if inRun, err := deps.workspace(ai.WithRunWorkspaces(ctx, []ai.Workspace{host}), ai.LocalCall{UserID: "u1", Role: "admin", Arguments: map[string]any{}}); err != nil || inRun.ws.ID != host.ID {
+		t.Fatalf("the run's own workspace: %+v %v", inRun.ws, err)
+	}
 	// …unless the conversation works in it.
 	picked, err = deps.workspace(ai.WithActiveWorkspace(ctx, local.ID), ai.LocalCall{UserID: "u1", Role: "admin", Arguments: map[string]any{}})
 	if err != nil || picked.ws.ID != local.ID || picked.ws.Root != "/d/code/shop" || picked.winRoot != `D:\code\shop` {

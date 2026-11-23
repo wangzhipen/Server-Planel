@@ -48,9 +48,13 @@ export function NotificationCard() {
   const box = useRef<HTMLDivElement>(null);
   const tx = (zh: string, en: string) => english ? en : zh;
 
+  // The newest notice received: the client forgets only notices up to it
+  // that are no longer shown, never one still on its way here.
+  const seen = useRef(0);
   useEffect(() => onNativeEvent((event) => {
     if (event.t !== "notice") return;
     const notice = event as unknown as Notice & { dark?: boolean };
+    seen.current = Math.max(seen.current, Number(notice.id) || 0);
     document.documentElement.classList.toggle("dark", notice.dark === true);
     setEnglish(String(notice.lang || "").startsWith("en"));
     setNotices((list) => [notice, ...list.filter((item) => item.id !== notice.id)].slice(0, stackLimit));
@@ -75,7 +79,7 @@ export function NotificationCard() {
   // The window is as tall as what it shows, and hidden when nothing is left.
   useLayoutEffect(() => {
     const height = notices.length && box.current ? Math.ceil(box.current.getBoundingClientRect().height) : 0;
-    desktopPost({ t: "cardSize", height });
+    desktopPost({ t: "cardSize", height, shown: notices.map((notice) => notice.id), seen: seen.current });
   }, [notices, english, outcomes]);
 
   // Notices leave by themselves unless the pointer is resting on them; a

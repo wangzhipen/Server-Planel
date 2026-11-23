@@ -93,3 +93,26 @@ func TestHandledChangesLeaveTheCard(t *testing.T) {
 		t.Fatalf("events %v", last)
 	}
 }
+
+// The page saying it shows nothing before the first notice reaches it keeps
+// that notice; a notice the page received and dropped is forgotten (found in
+// acceptance, r423, where the first card after a start ignored its buttons).
+func TestCardForgetsOnlyNoticesThePageDropped(t *testing.T) {
+	c := &Card{notices: map[string]cardNotice{"1": {ai: "act_1"}}}
+	c.forget(nil, 0)
+	if _, ok := c.notices["1"]; !ok {
+		t.Fatal("a notice on its way to a new page was forgotten")
+	}
+	c.notices["2"] = cardNotice{ai: "act_2"}
+	c.notices["3"] = cardNotice{ai: "act_3"}
+	c.forget([]string{"2"}, 2)
+	if _, ok := c.notices["1"]; ok {
+		t.Fatal("a dropped notice was kept")
+	}
+	if _, ok := c.notices["2"]; !ok {
+		t.Fatal("a shown notice was forgotten")
+	}
+	if _, ok := c.notices["3"]; !ok {
+		t.Fatal("a notice newer than the page's newest was forgotten")
+	}
+}

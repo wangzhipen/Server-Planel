@@ -49,6 +49,24 @@ export function setWorkspaceChoice(conversationId: string, choice: WorkspaceChoi
   write(next);
 }
 
+let picking: Promise<unknown> | null = null;
+
+/** Marks a folder being opened, so a message sent meanwhile waits for it
+ * (found in acceptance, r422: sent while the folder was still opening, the
+ * turn ran without it and the tools fell back to a host workspace). */
+export function trackWorkspacePick<T>(work: Promise<T>): Promise<T> {
+  picking = work;
+  const clear = () => { if (picking === work) picking = null; };
+  work.then(clear, clear);
+  return work;
+}
+
+/** Waits for a folder still being opened; never fails. */
+export async function workspacePickSettled() {
+  const current = picking;
+  if (current) await current.catch(() => undefined);
+}
+
 /** A new conversation got its id: its folder goes with it. */
 export function adoptWorkspaceChoice(conversationId: string) {
   const pending = read()[""];
