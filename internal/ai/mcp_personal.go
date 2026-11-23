@@ -241,10 +241,7 @@ func (s *Service) ApproveMCP(ctx context.Context, userID, role string, workspace
 			return PersonalMCP{}, errors.New(server.Problem)
 		}
 		now := formatTime(time.Now())
-		if _, err := s.db.ExecContext(ctx, `DELETE FROM ai_mcp_approvals WHERE user_id=? AND server_key=?`, userID, key); err != nil {
-			return PersonalMCP{}, err
-		}
-		if _, err := s.db.ExecContext(ctx, `INSERT INTO ai_mcp_approvals (user_id, server_key, fingerprint, approved_at) VALUES (?,?,?,?)`, userID, key, fingerprint, now); err != nil {
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO ai_mcp_approvals (user_id, server_key, fingerprint, approved_at) VALUES (?,?,?,?) ON CONFLICT (user_id, server_key) DO UPDATE SET fingerprint = excluded.fingerprint, approved_at = excluded.approved_at`, userID, key, fingerprint, now); err != nil {
 			return PersonalMCP{}, err
 		}
 		return server, nil

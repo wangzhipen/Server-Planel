@@ -10,7 +10,9 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"runtime/debug"
 	"slices"
@@ -100,6 +102,22 @@ func (w *Window) pushState() {
 	})
 }
 
+// allowedWhileLocked lists the only bridge messages accepted while the client
+// is locked behind Windows Hello.
+var allowedWhileLocked = map[string]bool{
+	"ready":       true,
+	"unlock":      true,
+	"lockSignOut": true,
+	"drag":        true,
+	"resize":      true,
+	"minimize":    true,
+	"maximize":    true,
+	"close":       true,
+	"theme":       true,
+	"look":        true,
+	"title":       true,
+}
+
 // resizeEdges are the grips the interface draws along the window's edges.
 var resizeEdges = map[string]uintptr{
 	"n": htTop, "s": htBottom, "w": htLeft, "e": htRight,
@@ -169,6 +187,10 @@ func (w *Window) onMessage(message, source string) {
 	}
 	if _, known := bridgeTiers[m.T]; !known {
 		logf("bridge: unknown message %q refused", m.T)
+		return
+	}
+	if w.app != nil && w.app.locked && !allowedWhileLocked[m.T] {
+		logf("bridge: message %q refused while locked", m.T)
 		return
 	}
 	// A request the page waits on carries req: answering at once that it
@@ -617,10 +639,11 @@ func (a *App) setTheme(theme Theme) {
 	look := theme.Look
 	clientLook.Store(&look)
 	a.config.save()
-	if a.bgBrush != 0 {
-		procDeleteObject.Call(a.bgBrush)
+	// Keep the class background brush alive while existing windows reference it;
+	// new paints use WebView's background color directly.
+	if a.bgBrush == 0 {
+		a.bgBrush, _, _ = procCreateSolidBrush.Call(colorRef(theme.BgRGB[0], theme.BgRGB[1], theme.BgRGB[2]))
 	}
-	a.bgBrush, _, _ = procCreateSolidBrush.Call(colorRef(theme.BgRGB[0], theme.BgRGB[1], theme.BgRGB[2]))
 	for _, window := range a.order {
 		if window.view != nil {
 			window.view.SetBackgroundColour(theme.BgRGB[0], theme.BgRGB[1], theme.BgRGB[2], 255)
@@ -705,7 +728,9 @@ func (a *App) onSetting(key string, value any) {
 		if zoom, ok := value.(float64); ok && zoom >= 0.75 && zoom <= 1.5 {
 			a.config.Zoom = zoom
 			for _, window := range a.order {
-				window.view.PutZoomFactor(zoom)
+				if window.view != nil {
+					window.view.PutZoomFactor(zoom)
+				}
 			}
 		}
 	}
@@ -1144,27 +1169,31 @@ func (a *App) removePanel(id string) {
 	if a.config.Current == id {
 		a.config.Current = ""
 	}
-	// Forget the login too: removing a panel should leave nothing of it behind.
+	// Forget the login and offline cache too, even if the panel was never opened
+	// in this session: removing a panel should leave nothing of it behind.
 	if gateway := a.gateways[id]; gateway != nil {
 		gateway.forgetSession()
 	}
+	_ = os.Remove(filepath.Join(dataDir(), "sessions", id+".bin"))
+	_ = os.RemoveAll(filepath.Join(dataDir(), "offline", id))
 	a.dropGateway(id)
 	a.config.save()
 	for _, window := range append([]*Window(nil), a.order...) {
 		// Pointers into the old slice are gone; re-resolve them all.
-		if window.panel != nil {
-			if window.panelID == id {
-				// Only the main window has somewhere else to go.
-				if window.id != "main" {
-					window.panel = nil
-					procPostMessageW.Call(window.hwnd, wmClose, 0, 0)
-					continue
-				}
-				if current := a.config.currentPanel(); current != nil {
-					window.switchPanel(current)
-				} else {
-					window.showConnect()
-				}
+		if window.panelID == id {
+			// Only the main window has somewhere else to go.
+			if window.id != "main" {
+				window.panel = nil
+				window.panelID = ""
+				procPostMessageW.Call(window.hwnd, wmClose, 0, 0)
+				continue
+			}
+			if current := a.config.currentPanel(); current != nil {
+				window.switchPanel(current)
+			} else {
+				window.panel = nil
+				window.panelID = ""
+				window.showConnect()
 			}
 		}
 	}

@@ -12,7 +12,8 @@ func TestExtensionScriptReadsTheWorkspace(t *testing.T) {
 	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skip("no sh")
 	}
-	if strings.Contains(extensionScript(), "\t") {
+	marker := newExtensionMarker()
+	if strings.Contains(extensionScript(marker), "\t") {
 		t.Fatal("no literal tabs in host scripts")
 	}
 	root := t.TempDir()
@@ -34,11 +35,11 @@ func TestExtensionScriptReadsTheWorkspace(t *testing.T) {
 	write(".server-panel/commands/notes.txt", "not a command")
 	write(".server-panel/mcp.json", `{"mcpServers": {}}`)
 	rootPath := filepath.ToSlash(root)
-	out, err := exec.Command("sh", "-c", "R='"+rootPath+"'\n"+extensionScript()).CombinedOutput()
+	out, err := exec.Command("sh", "-c", "R='"+rootPath+"'\n"+extensionScript(marker)).CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	files := parseExtensions(string(out), "workspace", "w1")
+	files := parseExtensions(string(out), marker, "workspace", "w1")
 	kinds := map[string]bool{}
 	for _, file := range files {
 		kinds[file.Kind+":"+file.Name] = true

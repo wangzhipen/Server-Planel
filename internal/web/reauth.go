@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/dapenginfo/server-panel-v4/internal/apitoken"
 	v8server "github.com/dapenginfo/server-panel-v4/internal/server"
 )
 
@@ -29,6 +28,7 @@ func reauthRequired(path, method string) bool {
 		path == "/api/v8/account/mfa/recovery-codes" && method == http.MethodPost,
 		path == "/api/v8/mcp/tokens" && method == http.MethodPost,
 		path == "/api/v8/settings/security" && method == http.MethodPut,
+		path == "/api/v8/settings/import" && method == http.MethodPost,
 		// A changed address or mail server would receive reset links.
 		path == "/api/v8/account/email" && method == http.MethodPost,
 		path == "/api/v8/settings/mail" && method == http.MethodPut,
@@ -65,7 +65,7 @@ func (s *Server) withReauth(authorize v8server.PermissionChecker) v8server.Permi
 			}
 			return v8server.ErrReauthRequired
 		}
-		if strings.HasPrefix(strings.TrimSpace(strings.TrimPrefix(request.Header.Get("Authorization"), "Bearer ")), apitoken.Prefix) {
+		if principal.AuthMethod == "apitoken" {
 			return nil
 		}
 		cookie, err := request.Cookie(sessionCookie)

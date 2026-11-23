@@ -118,6 +118,9 @@ export function DatabaseSQL({ hostId, engine, port, credentialId, databases }: {
   const abort = useRef<AbortController | null>(null);
 
   useEffect(() => {
+    abort.current?.abort();
+    abort.current = null;
+    setRunning(false);
     setHistory(readHistory(hostId, engine));
     setResult(null);
     setFailure("");
@@ -150,6 +153,7 @@ export function DatabaseSQL({ hostId, engine, port, credentialId, databases }: {
       const response = await v8Api.call<{ response?: Result; milliseconds?: number }>("POST", `/api/v8/hosts/${encodeURIComponent(hostId)}/database/sql`, {
         engine, port, credentialId, database: database || undefined, sql: text, readOnly: options.readOnly, confirm: Boolean(options.confirm),
       }, { signal: controller.signal });
+      if (controller.signal.aborted) return;
       const value: Result = { columns: [], records: [], ...response.response };
       const ms = response.milliseconds ?? Math.round(performance.now() - started);
       setResult(value);

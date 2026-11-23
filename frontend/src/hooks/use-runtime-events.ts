@@ -124,6 +124,8 @@ function closeSource() {
   if (consumers > 0 || !source) return;
   source.close();
   source = undefined;
+  for (const timer of metricsTimers.values()) window.clearTimeout(timer);
+  metricsTimers.clear();
   setConnectionState(false);
 }
 

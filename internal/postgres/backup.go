@@ -77,11 +77,23 @@ func pgEnvFromDSN(raw string) ([]string, error) {
 		user = parsed.User.Username()
 		password, _ = parsed.User.Password()
 	}
+	if user == "" {
+		user = parsed.Query().Get("user")
+	}
+	if password == "" {
+		password = parsed.Query().Get("password")
+	}
 	sslmode := parsed.Query().Get("sslmode")
 	if sslmode == "" {
 		sslmode = "prefer"
 	}
-	return []string{"PGHOST=" + host, "PGPORT=" + port, "PGDATABASE=" + database, "PGUSER=" + user, "PGPASSWORD=" + password, "PGSSLMODE=" + sslmode}, nil
+	env := []string{"PGHOST=" + host, "PGPORT=" + port, "PGDATABASE=" + database, "PGUSER=" + user, "PGPASSWORD=" + password, "PGSSLMODE=" + sslmode}
+	for param, envKey := range map[string]string{"sslrootcert": "PGSSLROOTCERT", "sslcert": "PGSSLCERT", "sslkey": "PGSSLKEY"} {
+		if value := strings.TrimSpace(parsed.Query().Get(param)); value != "" {
+			env = append(env, envKey+"="+value)
+		}
+	}
+	return env, nil
 }
 
 func RunDump(ctx context.Context, dsn string, options BackupOptions) (BackupMetadata, error) {

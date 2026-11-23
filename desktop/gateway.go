@@ -294,6 +294,10 @@ func (g *Gateway) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	requestPath := request.URL.Path
+	if appLocked.Load() && !allowedPathWhileLocked(requestPath, request.Method) {
+		http.Error(writer, "client is locked", http.StatusLocked)
+		return
+	}
 	switch {
 	case requestPath == "/__gateway/boot.js":
 		g.serveBoot(writer)
@@ -450,13 +454,33 @@ func (g *Gateway) modifyResponse(response *http.Response) error {
 	if location := header.Get("Location"); location != "" {
 		header.Set("Location", g.localLocation(location))
 	}
-	// Anything the panel renders as a page is content, never the client: it gets
-	// no access to this origin's storage, gateway or native bridge.
-	contentType := strings.ToLower(header.Get("Content-Type"))
-	if strings.HasPrefix(contentType, "text/html") || strings.HasPrefix(contentType, "application/xhtml") || strings.HasPrefix(contentType, "image/svg") {
+	header.Set("X-Content-Type-Options", "nosniff")
+	// Anything the panel renders as a page or XML is content, never the client:
+	// it gets no access to this origin's storage, gateway or native bridge.
+	contentType := strings.ToLower(strings.TrimSpace(header.Get("Content-Type")))
+	if contentType == "" ||
+		strings.HasPrefix(contentType, "text/html") ||
+		strings.HasPrefix(contentType, "application/xhtml") ||
+		strings.HasPrefix(contentType, "image/svg") ||
+		strings.HasPrefix(contentType, "text/xml") ||
+		strings.HasPrefix(contentType, "application/xml") ||
+		strings.Contains(contentType, "+xml") {
 		header.Add("Content-Security-Policy", "sandbox allow-scripts allow-forms allow-downloads")
 	}
 	return nil
+}
+
+func allowedPathWhileLocked(requestPath, method string) bool {
+	if requestPath == "/__gateway/boot.js" ||
+		requestPath == "/__gateway/health" ||
+		strings.HasPrefix(requestPath, "/ui/") ||
+		requestPath == "/" ||
+		requestPath == "/app" ||
+		strings.HasPrefix(requestPath, "/app/") ||
+		requestPath == "/static/react/frontend-manifest.json" {
+		return true
+	}
+	return requestPath == "/login" && (method == http.MethodGet || method == http.MethodHead)
 }
 
 func (g *Gateway) localLocation(location string) string {
@@ -749,11 +773,13 @@ func (g *Gateway) loadSession() {
 		return
 	}
 	now := time.Now()
+	g.mu.Lock()
 	for name, cookie := range stored {
 		if cookie.Expires.After(now) {
 			g.cookies[name] = cookie
 		}
 	}
+	g.mu.Unlock()
 }
 
 func (g *Gateway) saveSession() {

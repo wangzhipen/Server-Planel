@@ -120,6 +120,9 @@ func (h *handler) updateContainer(ctx context.Context, id string) protocol.Docke
 		if strings.TrimSpace(running) == "true" {
 			return fail(backup + " is running; stop or remove it first")
 		}
+		if _, err := h.requireOperableContainer(ctx, backup); err != nil {
+			return fail("cannot remove the protected " + backup)
+		}
 		if _, err := h.runner.Run(ctx, "rm", backup); err != nil {
 			return fail("cannot remove the earlier " + backup)
 		}

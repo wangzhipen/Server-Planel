@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -127,7 +128,7 @@ func downloadFinalized(frame protocol.TunnelFrame) bool {
 	var result struct {
 		Action string `json:"action"`
 	}
-	return frame.Type == "data" && json.Unmarshal(frame.Payload, &result) == nil && result.Action == "download.finalize"
+	return frame.Type == "data" && json.Unmarshal(frame.Payload, &result) == nil && (result.Action == "download.finalize" || result.Action == "download.segment")
 }
 
 func browserFileAudit(purpose agentsession.Purpose, payload json.RawMessage) pendingFileAudit {
@@ -307,7 +308,11 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 	sessionAction := browserSessionAuditAction(session.Purpose)
 	if sessionAction != "" {
 		audit.RecordBestEffort(request.Context(), h.Audit, audit.Event{UserID: user.ID, Username: user.Username, Role: user.Role, Action: sessionAction + ".open", HostID: hostID, Target: session.ID, Outcome: "success", Message: "agent session opened"})
-		defer audit.RecordBestEffort(request.Context(), h.Audit, audit.Event{UserID: user.ID, Username: user.Username, Role: user.Role, Action: sessionAction + ".close", HostID: hostID, Target: session.ID, Outcome: "success", Message: "agent session closed"})
+		defer func() {
+			closeCtx, cancel := context.WithTimeout(context.WithoutCancel(request.Context()), 5*time.Second)
+			defer cancel()
+			audit.RecordBestEffort(closeCtx, h.Audit, audit.Event{UserID: user.ID, Username: user.Username, Role: user.Role, Action: sessionAction + ".close", HostID: hostID, Target: session.ID, Outcome: "success", Message: "agent session closed"})
+		}()
 	}
 	// A bounded 256 KiB text write is Base64-encoded inside JSON. Keep
 	// terminal/control sessions at 64 KiB, but allow the existing file
@@ -468,6 +473,9 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 				return
 			}
 		case "input":
+			if session.Purpose != agentsession.Shell && session.Purpose != agentsession.PowerShell {
+				return
+			}
 			if err := channel.Send(protocol.TunnelFrame{Type: "input", SessionID: session.ID, Payload: MarshalPayload(message.Data)}); err != nil {
 				return
 			}
@@ -546,12 +554,15 @@ func writeBinary(ws *websocket.Conn, mu *sync.Mutex, payload []byte) error {
 }
 
 func browserOrigin(request *http.Request) bool {
-	origin := request.Header.Get("Origin")
+	origin := strings.TrimSpace(request.Header.Get("Origin"))
 	if origin == "" {
 		return true
 	}
+	if strings.EqualFold(origin, "null") {
+		return false
+	}
 	value, err := http.NewRequest(http.MethodGet, origin, nil)
-	return err == nil && value.URL.Host == request.Host
+	return err == nil && (value.URL.Scheme == "http" || value.URL.Scheme == "https") && value.URL.Host == request.Host
 }
 func browserStatus(err error) int {
 	if errors.Is(err, agentsession.ErrDenied) {

@@ -106,9 +106,7 @@ func rejectSymlinkAncestors(value string) error {
 			if info.Mode()&os.ModeSymlink != 0 {
 				return ErrUnsafePath
 			}
-			return nil
-		}
-		if !errors.Is(err, os.ErrNotExist) {
+		} else if !errors.Is(err, os.ErrNotExist) {
 			return ErrUnsafePath
 		}
 		parent := filepath.Dir(current)
@@ -539,10 +537,46 @@ func verifyRestoredTarget(archivePath, target string) error {
 	return nil
 }
 
+// validateTarHeader rejects traversal paths, absolute paths, unsafe symlinks,
+// hardlinks, device/FIFO nodes, and setuid/setgid bits before extraction.
+func validateTarHeader(header *tar.Header) error {
+	if header == nil {
+		return ErrUnsafePath
+	}
+	raw := strings.ReplaceAll(header.Name, "\\", "/")
+	if strings.HasPrefix(raw, "/") || strings.ContainsRune(raw, 0) {
+		return ErrUnsafePath
+	}
+	cleaned := path.Clean(raw)
+	if cleaned == ".." || strings.HasPrefix(cleaned, "../") {
+		return ErrUnsafePath
+	}
+	switch header.Typeflag {
+	case tar.TypeReg, tar.TypeRegA, tar.TypeDir, tar.TypeXHeader, tar.TypeXGlobalHeader, tar.TypeGNULongName, tar.TypeGNULongLink:
+		// Allowed; reject setuid/setgid bits on regular files.
+		if (header.Typeflag == tar.TypeReg || header.Typeflag == tar.TypeRegA) && header.Mode&0o6000 != 0 {
+			return ErrUnsafePath
+		}
+	case tar.TypeSymlink:
+		linkTarget := strings.ReplaceAll(header.Linkname, "\\", "/")
+		if linkTarget == "" || strings.HasPrefix(linkTarget, "/") || strings.ContainsRune(linkTarget, 0) {
+			return ErrUnsafePath
+		}
+		resolved := path.Clean(path.Join(path.Dir(cleaned), linkTarget))
+		if resolved == ".." || strings.HasPrefix(resolved, "../") {
+			return ErrUnsafePath
+		}
+	default:
+		// Reject hardlinks (tar.TypeLink), device nodes, FIFOs, etc.
+		return ErrUnsafePath
+	}
+	return nil
+}
+
 // verifyTarGzContext walks a gzip-compressed tar stream end to end so a
-// truncated or corrupted remote archive fails verification.
-func verifyTarGzContext(ctx context.Context, path string) error {
-	file, err := os.Open(path)
+// truncated, corrupted, or unsafe remote archive fails verification.
+func verifyTarGzContext(ctx context.Context, archivePath string) error {
+	file, err := os.Open(archivePath)
 	if err != nil {
 		return err
 	}
@@ -564,6 +598,9 @@ func verifyTarGzContext(ctx context.Context, path string) error {
 		}
 		if err != nil {
 			return ErrChecksum
+		}
+		if err := validateTarHeader(header); err != nil {
+			return err
 		}
 		if _, err := io.Copy(io.Discard, reader); err != nil {
 			return ErrChecksum

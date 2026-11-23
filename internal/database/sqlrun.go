@@ -162,6 +162,11 @@ func sqlKeyword(s string, postgres bool) string {
 	return strings.ToLower(s[:n])
 }
 
+var (
+	sqlIntoFilePattern    = regexp.MustCompile(`(?is)\binto\s+(?:/\*.*?\*/\s*)*(?:outfile|dumpfile)\b`)
+	sqlLocalInfilePattern = regexp.MustCompile(`(?is)\blocal\s+(?:/\*.*?\*/\s*)*infile\b`)
+)
+
 func validateSQL(request protocol.DatabaseRequest) error {
 	if request.Database != "" && !SafeIdentifier(request.Database) {
 		return ErrInvalid
@@ -174,16 +179,20 @@ func validateSQL(request protocol.DatabaseRequest) error {
 		if !sqlReadKinds[kind] {
 			return sqlRejected("只读模式只能执行 SELECT、SHOW、EXPLAIN、DESCRIBE 这类查询；要修改数据请关闭只读模式")
 		}
-		lower := strings.ToLower(request.SQL)
-		if NormalizeEngine(request.Engine) != "postgresql" && (strings.Contains(lower, "into outfile") || strings.Contains(lower, "into dumpfile")) {
-			return sqlRejected("只读模式不能把结果写到服务器文件")
+		if NormalizeEngine(request.Engine) != "postgresql" {
+			if strings.Contains(request.SQL, "/*!") {
+				return sqlRejected("只读模式不允许 MySQL 可执行注释")
+			}
+			if sqlIntoFilePattern.MatchString(request.SQL) {
+				return sqlRejected("只读模式不能把结果写到服务器文件")
+			}
 		}
 		return nil
 	}
 	if !sqlReadKinds[kind] && !sqlWriteKinds[kind] {
 		return sqlRejected("不支持以 %s 开头的语句", strings.ToUpper(kind))
 	}
-	if strings.Contains(strings.ToLower(request.SQL), "local infile") {
+	if sqlLocalInfilePattern.MatchString(request.SQL) {
 		return sqlRejected("不能读取客户端本地文件")
 	}
 	if !request.Confirm {

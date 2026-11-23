@@ -137,7 +137,7 @@ func parseOne(data []byte) (Instruction, int, error) {
 			return Instruction{}, 0, ErrProtocol
 		}
 		length, err := strconv.Atoi(string(data[position : position+dot]))
-		if err != nil {
+		if err != nil || length < 0 || length > 16<<20 {
 			return Instruction{}, 0, ErrProtocol
 		}
 		cursor := position + dot + 1

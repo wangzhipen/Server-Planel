@@ -87,14 +87,41 @@ func init() {
 
 func aiLSPKey(root, lang string) string { return strings.ToLower(root) + "|" + lang }
 
-// findLSPServer is the first candidate installed for root.
+// allowedLSPServers is the strict allowlist of language server binaries and
+// canonical arguments that the desktop client may launch on behalf of a panel.
+var allowedLSPServers = map[string][]string{
+	"gopls":                      nil,
+	"typescript-language-server": {"--stdio"},
+	"basedpyright-langserver":    {"--stdio"},
+	"pyright-langserver":         {"--stdio"},
+	"pylsp":                      nil,
+	"rust-analyzer":              nil,
+	"clangd":                     nil,
+	"jdtls":                      {"-data", "{data}"},
+}
+
+func validLSPLang(lang string) bool {
+	if len(lang) == 0 || len(lang) > 20 {
+		return false
+	}
+	for _, r := range lang {
+		if !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '_' || r == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+// findLSPServer is the first allowlisted candidate installed for root.
 func findLSPServer(root string, candidates []lspCandidateArg) (string, []string, bool) {
 	home, _ := os.UserHomeDir()
 	for _, candidate := range candidates {
-		name := candidate.Name
-		if name == "" || strings.ContainsAny(name, `\/:`) {
+		name := strings.TrimSpace(candidate.Name)
+		canonicalArgs, allowed := allowedLSPServers[name]
+		if !allowed {
 			continue
 		}
+		argsCopy := append([]string(nil), canonicalArgs...)
 		places := []string{}
 		for _, ext := range []string{".cmd", ".exe", ""} {
 			places = append(places, filepath.Join(root, "node_modules", ".bin", name+ext))
@@ -109,7 +136,7 @@ func findLSPServer(root string, candidates []lspCandidateArg) (string, []string,
 		}
 		for _, place := range places {
 			if info, err := os.Stat(place); err == nil && !info.IsDir() {
-				return place, candidate.Args, true
+				return place, argsCopy, true
 			}
 		}
 	}
@@ -143,7 +170,7 @@ func opLSPStart(_ context.Context, _ *Gateway, raw json.RawMessage) (any, error)
 	if err != nil {
 		return nil, err
 	}
-	if args.Lang == "" || len(args.Lang) > 20 || len(args.Candidates) > 8 {
+	if !validLSPLang(args.Lang) || len(args.Candidates) > 8 {
 		return nil, errors.New("bad language server request")
 	}
 	key := aiLSPKey(root, args.Lang)

@@ -146,9 +146,16 @@ func (h *PluginHandler) Uninstall(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if err := h.service.Uninstall(c.Request.Context(), actor, c.Param("pluginId")); err != nil {
+	pluginID := c.Param("pluginId")
+	if err := h.service.Uninstall(c.Request.Context(), actor, pluginID); err != nil {
 		writePluginServiceError(c, err)
 		return
+	}
+	if h.trust != nil {
+		_, _ = h.trust.update(c.Request.Context(), func(policy *pluginregistry.TrustPolicy) error {
+			delete(policy.Signers, pluginID)
+			return nil
+		})
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true})
 }

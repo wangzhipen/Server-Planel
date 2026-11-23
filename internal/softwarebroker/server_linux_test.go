@@ -119,3 +119,60 @@ func TestCancellationReachesPrivilegedExecutor(t *testing.T) {
 		t.Fatal(w.Body.String())
 	}
 }
+
+type fakeFileExecutor struct {
+	fakeExecutor
+	lastRoots []string
+}
+
+func (f *fakeFileExecutor) HandleFile(roots []string, frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
+	f.lastRoots = append([]string(nil), roots...)
+	_ = send(protocol.TunnelFrame{Type: "data", SessionID: frame.SessionID})
+}
+
+func TestBrokerEnforcesFileRootAllowlistAndDisableRootExec(t *testing.T) {
+	f := &fakeFileExecutor{}
+	h := &handler{
+		uid:             1001,
+		executor:        f,
+		busy:            make(chan struct{}, 1),
+		execSlots:       make(chan struct{}, 1),
+		allowedRoots:    []string{"/opt/server-panel/apps", "/var/www"},
+		disableRootExec: true,
+	}
+	// Disabled /v1/exec must return 403 Forbidden.
+	execReq := httptest.NewRequest(http.MethodPost, "/v1/exec", strings.NewReader(`{"area":"exec","action":"root","command":"id","confirm":true}`))
+	execReq = execReq.WithContext(context.WithValue(execReq.Context(), peerKey{}, uint32(1001)))
+	execW := httptest.NewRecorder()
+	h.ServeHTTP(execW, execReq)
+	if execW.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 when root exec disabled, got %d", execW.Code)
+	}
+
+	// /v1/file outside broker allowlist must return 403 Forbidden.
+	badFileReq := httptest.NewRequest(http.MethodPost, "/v1/file", strings.NewReader(`{"roots":["/etc"],"frame":{"type":"file","sessionId":"s1"}}`))
+	badFileReq = badFileReq.WithContext(context.WithValue(badFileReq.Context(), peerKey{}, uint32(1001)))
+	badFileW := httptest.NewRecorder()
+	h.ServeHTTP(badFileW, badFileReq)
+	if badFileW.Code != http.StatusForbidden || len(f.lastRoots) != 0 {
+		t.Fatalf("expected 403 for root outside allowlist, got status=%d roots=%v", badFileW.Code, f.lastRoots)
+	}
+
+	// /v1/file with traversal segment must return 400 Bad Request.
+	travReq := httptest.NewRequest(http.MethodPost, "/v1/file", strings.NewReader(`{"roots":["/var/www/../../etc"],"frame":{"type":"file","sessionId":"s1"}}`))
+	travReq = travReq.WithContext(context.WithValue(travReq.Context(), peerKey{}, uint32(1001)))
+	travW := httptest.NewRecorder()
+	h.ServeHTTP(travW, travReq)
+	if travW.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for traversal root, got %d", travW.Code)
+	}
+
+	// /v1/file within broker allowlist must succeed.
+	okFileReq := httptest.NewRequest(http.MethodPost, "/v1/file", strings.NewReader(`{"roots":["/var/www/site1"],"frame":{"type":"file","sessionId":"s1"}}`))
+	okFileReq = okFileReq.WithContext(context.WithValue(okFileReq.Context(), peerKey{}, uint32(1001)))
+	okFileW := httptest.NewRecorder()
+	h.ServeHTTP(okFileW, okFileReq)
+	if okFileW.Code != http.StatusOK || len(f.lastRoots) != 1 || f.lastRoots[0] != "/var/www/site1" {
+		t.Fatalf("expected 200 for allowed root, got status=%d roots=%v", okFileW.Code, f.lastRoots)
+	}
+}

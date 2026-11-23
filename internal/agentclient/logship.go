@@ -74,6 +74,7 @@ func StartLogShipping(ctx context.Context, config Config, configPath, version st
 			if err != nil {
 				return nil, err
 			}
+			defer client.CloseIdleConnections()
 			sendCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 			defer cancel()
 			return Logs(sendCtx, client, config, sources, events)

@@ -13,7 +13,13 @@ import (
 // other than [math]::Round, the call operator, redirection, subexpressions,
 // changing verbs, nested shells) makes it a change that needs confirmation.
 func readOnlyPowerShell(command string) bool {
+	if strings.ContainsAny(command, "`") || strings.Contains(command, "&&") || strings.Contains(command, "||") {
+		return false
+	}
 	if psForbidden.MatchString(psAllowedCall.ReplaceAllString(command, "")) {
+		return false
+	}
+	if !psSafeScriptBlocks(command) {
 		return false
 	}
 	statements := psSplit(command)
@@ -28,6 +34,68 @@ func readOnlyPowerShell(command string) bool {
 		}
 	}
 	return true
+}
+
+// psSafeScriptBlocks ensures every { ... } script block (outside @{ ... }
+// hashtable literals, while still checking nested { ... } values inside them)
+// contains only simple $_ property/comparison/arithmetic expressions or
+// [math]::Round(...), never arbitrary command invocations.
+func psSafeScriptBlocks(command string) bool {
+	var quote rune
+	inHashtable := []bool{}
+	blockDepth := 0
+	blockStart := -1
+	for i := 0; i < len(command); i++ {
+		ch := command[i]
+		if quote != 0 {
+			if rune(ch) == quote {
+				quote = 0
+			}
+			continue
+		}
+		if ch == '\'' || ch == '"' {
+			quote = rune(ch)
+			continue
+		}
+		if ch == '{' {
+			isHash := i > 0 && command[i-1] == '@'
+			inHashtable = append(inHashtable, isHash)
+			if !isHash {
+				if blockDepth == 0 {
+					blockStart = i + 1
+				}
+				blockDepth++
+			}
+			continue
+		}
+		if ch == '}' {
+			if len(inHashtable) == 0 {
+				return false
+			}
+			wasHash := inHashtable[len(inHashtable)-1]
+			inHashtable = inHashtable[:len(inHashtable)-1]
+			if !wasHash {
+				blockDepth--
+				if blockDepth == 0 && blockStart >= 0 {
+					if !psSafeBlockExpr(command[blockStart:i]) {
+						return false
+					}
+					blockStart = -1
+				}
+			}
+		}
+	}
+	return quote == 0 && len(inHashtable) == 0 && blockDepth == 0
+}
+
+var psSafeExprToken = regexp.MustCompile(`(?i)^(?:\s+|'[^']*'|"[^"$]*"|\$_\.[a-z0-9_.]+|\$psitem\.[a-z0-9_.]+|\$_|\$psitem|\$true|\$false|\$null|\[math\]::round|\d+(?:\.\d+)?(?:kb|mb|gb|tb|pb)?|-(?:eq|ne|gt|ge|lt|le|like|notlike|match|notmatch|contains|notcontains|in|notin|and|or|not|band|bor|is|isnot)\b|[()+\-*/,!])+$`)
+
+func psSafeBlockExpr(expr string) bool {
+	expr = strings.TrimSpace(expr)
+	if expr == "" {
+		return false
+	}
+	return psSafeExprToken.MatchString(expr)
 }
 
 var psForbidden = regexp.MustCompile(`(?i)(\.\s*[a-z_][a-z0-9_]*\s*\(|::\s*[a-z_][a-z0-9_]*\s*\(|(^|[;|{(]\s*)[&.]\s|>|\$\(|@"|@'|\b(?:invoke|start|stop|restart|set|remove|new|add|clear|copy|move|rename|install|uninstall|enable|disable|register|unregister|update|write|out-file|export|import|format-volume|mount|dismount|suspend|resume|push|pop|reset|disconnect|connect|send|receive|wait|debug|enter|exit|grant|revoke|block|unblock|lock|unlock|protect|unprotect|save|publish|use|foreach|forEach)-[a-z]|\bforeach\b|%\s*\{|\biex\b|\bscriptblock\b|-command\b|-encodedcommand\b|\bcmd(\.exe)?\b|\bpowershell(\.exe)?\b|\bpwsh\b|\bshutdown\b|\bdel\b|\berase\b|\brd\b|\brmdir\b|\bdiskpart\b|\breg\s+(add|delete|import))`)

@@ -4,11 +4,14 @@ package main
 
 import (
 	"net/http"
+	"sync/atomic"
 	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
+
+var appLocked atomic.Bool
 
 // The client's own lock: while the person is away it covers every window, and
 // Windows Hello (face, fingerprint or the Windows PIN) lets them back in. The
@@ -87,6 +90,7 @@ func (a *App) lock(reason string) {
 	}
 	logf("locked: %s", reason)
 	a.locked = true
+	appLocked.Store(true)
 	a.config.Lock.Locked = true
 	a.config.save()
 	a.broadcastState()
@@ -95,6 +99,7 @@ func (a *App) lock(reason string) {
 func (a *App) unlocked() {
 	logf("unlocked")
 	a.locked = false
+	appLocked.Store(false)
 	a.config.Lock.Locked = false
 	a.config.save()
 	a.broadcastState()

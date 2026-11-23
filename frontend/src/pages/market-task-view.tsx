@@ -220,10 +220,10 @@ export function MarketTaskView({ taskId, onDone }: { taskId: string; onDone?: ()
           <p className="mb-2 flex items-center gap-2 text-sm font-medium text-success"><CheckCircle2 className="h-4 w-4" />{value.operation === "uninstall" ? tx("卸载结果", "Uninstall result") : tx("安装结果", "Install result")}</p>
           <dl className="grid gap-x-6 gap-y-1.5 text-xs sm:grid-cols-2">
             {visibleResults.map((item) => <div key={item.key} className="min-w-0"><dt className="text-muted-foreground">{resultLabel(item.key, en)}</dt>
-              <dd className="break-all font-mono">{item.key === "url" || item.key.endsWith(".url") ? <a className="text-primary underline" href={item.value} target="_blank" rel="noreferrer">{item.value}</a> : item.key === "checksum" ? item.value.slice(0, 24) + "…" : item.value}</dd></div>)}
+              <dd className="break-all font-mono">{(item.key === "url" || item.key.endsWith(".url")) && /^https?:\/\//i.test(item.value.trim()) ? <a className="text-primary underline" href={item.value.trim()} target="_blank" rel="noreferrer noopener">{item.value}</a> : item.key === "checksum" ? item.value.slice(0, 24) + "…" : item.value}</dd></div>)}
           </dl>
           {note && <p className="mt-2 text-xs text-muted-foreground">{note}</p>}
-          {value.status === "success" && mainUrl && <a href={mainUrl} target="_blank" rel="noreferrer" className="mt-3 inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90"><ExternalLink className="h-3.5 w-3.5" />{tx("打开应用", "Open the app")}</a>}
+          {value.status === "success" && mainUrl && /^https?:\/\//i.test(mainUrl.trim()) && <a href={mainUrl.trim()} target="_blank" rel="noreferrer noopener" className="mt-3 inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90"><ExternalLink className="h-3.5 w-3.5" />{tx("打开应用", "Open the app")}</a>}
           {value.status === "success" && value.operation !== "uninstall" && <div className="mt-3"><NextSteps app={String(value.softwareId || "").slice(7)} results={visibleResults.filter((item) => item.key !== "url")} hostId={String(value.hostId || "")} /></div>}
         </div>}
         <div>

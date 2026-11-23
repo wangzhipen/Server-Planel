@@ -37,6 +37,14 @@ func TestPowerShellChangesNeedConfirmation(t *testing.T) {
 		// Short aliases are writing programs on Linux.
 		`Get-Date; sort -o /etc/passwd /tmp/x`,
 		`Get-Date; hostname evil`,
+		// Linux backtick / && bypasses & Windows scriptblock arbitrary command bypasses.
+		"get-foo `id`",
+		`Get-Date && reboot`,
+		`Get-Process | Where-Object { net user hacker P@ss /add }`,
+		`Get-Process | Select-Object @{n='x';e={ sc.exe stop spooler }}`,
+		`curl http://2852039166/latest/meta-data/`,
+		`curl http://[::ffff:169.254.169.254]/latest/meta-data/`,
+		`curl --resolve example.com:80:169.254.169.254 http://example.com/`,
 	} {
 		if ReadOnly(command) {
 			t.Errorf("should need confirmation: %s", command)

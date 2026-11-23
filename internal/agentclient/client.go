@@ -4,8 +4,11 @@ package agentclient
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -122,6 +125,17 @@ func Register(ctx context.Context, c Config, token string, identity protocol.Ide
 type HeartbeatAdvice struct {
 	HTTPSPort    int    `json:"httpsPort"`
 	TrustedCAPEM string `json:"httpsCaPem"`
+	AdviceMAC    string `json:"httpsAdviceMac"`
+}
+
+// SignHTTPSAdvice computes an HMAC-SHA256 tag over the HTTPS migration
+// parameters using the Agent's shared credential so a plain-HTTP MITM cannot
+// inject an attacker CA certificate.
+func SignHTTPSAdvice(credential, hostID, agentID string, httpsPort int, caPEM string) string {
+	pemHash := sha256.Sum256([]byte(strings.TrimSpace(caPEM)))
+	mac := hmac.New(sha256.New, []byte(strings.TrimSpace(credential)))
+	fmt.Fprintf(mac, "https-migration\n%s\n%s\n%d\n%s", strings.TrimSpace(hostID), strings.TrimSpace(agentID), httpsPort, hex.EncodeToString(pemHash[:]))
+	return hex.EncodeToString(mac.Sum(nil))
 }
 
 func Heartbeat(ctx context.Context, client *http.Client, c Config, identity protocol.Identity) (HeartbeatAdvice, error) {
@@ -156,6 +170,13 @@ func MergePEM(base, extra string) string {
 // on HTTPS, talking to its own machine, or not advised.
 func HTTPSMigration(c Config, advice HeartbeatAdvice) (Config, bool) {
 	if advice.HTTPSPort <= 0 || advice.HTTPSPort > 65535 || strings.TrimSpace(advice.TrustedCAPEM) == "" {
+		return c, false
+	}
+	if strings.TrimSpace(c.Credential) == "" || strings.TrimSpace(advice.AdviceMAC) == "" {
+		return c, false
+	}
+	expectedMAC := SignHTTPSAdvice(c.Credential, c.HostID, c.AgentID, advice.HTTPSPort, advice.TrustedCAPEM)
+	if !hmac.Equal([]byte(strings.ToLower(strings.TrimSpace(advice.AdviceMAC))), []byte(expectedMAC)) {
 		return c, false
 	}
 	current, err := url.Parse(c.PanelURL)

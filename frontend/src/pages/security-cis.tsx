@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ErrorNotice } from "@/components/error-notice";
 import { SkeletonRows } from "@/components/ui/states";
 import { Check, HelpCircle, Loader2, Play, Printer, RefreshCw, X } from "lucide-react";
@@ -88,6 +88,8 @@ export function CISGapPanel({ onOpenTab, onOpenHost }: { onOpenTab: (tab: "polic
   const [tick, setTick] = useState(0);
   const [busy, setBusy] = useState(false);
   const root = useRef<HTMLDivElement>(null);
+  const refreshTimerRef = useRef<number | null>(null);
+  useEffect(() => () => { if (refreshTimerRef.current !== null) window.clearTimeout(refreshTimerRef.current); }, []);
   const query = useV8Query((signal) => v8Api.call<unknown>("GET", "/api/v8/security/cis", undefined, { signal }).then(readCIS), [], { passSignal: true, refresh: tick, dedupKey: "security-cis" });
   const report = query.data;
   const en = language === "en-US";
@@ -114,12 +116,18 @@ export function CISGapPanel({ onOpenTab, onOpenHost }: { onOpenTab: (tab: "polic
         await v8Api.startSecurityBatch({ action, hostIds });
         started++;
       }
-      toast(tx("已开始 {n} 项检查", "{n} checks started"), tx("进度在任务中心；完成后点「刷新」。", "Follow them in the task center, then refresh."));
+      toast(tx("已开始 {n} 项检查", "{n} checks started", { n: started }), tx("进度在任务中心；完成后点「刷新」。", "Follow them in the task center, then refresh."));
     } catch (error) {
       toast(tx("无法开始", "Could not start"), errorMessage(error, t));
     } finally {
       setBusy(false);
-      if (started) window.setTimeout(() => setTick((value) => value + 1), 15000);
+      if (started) {
+        if (refreshTimerRef.current !== null) window.clearTimeout(refreshTimerRef.current);
+        refreshTimerRef.current = window.setTimeout(() => {
+          refreshTimerRef.current = null;
+          setTick((value) => value + 1);
+        }, 15000);
+      }
     }
   }
   const cell = (result?: CISResult) => {

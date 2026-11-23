@@ -107,7 +107,7 @@ func (g *HTTPDesktopGateway) Close(ctx context.Context, id string) error {
 	req.Header.Set("Authorization", "Bearer "+g.Token)
 	client := g.Client
 	if client == nil {
-		client = http.DefaultClient
+		client = &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}}}
 	}
 	response, err := client.Do(req)
 	if err != nil {

@@ -17,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/netguard"
 )
 
 // S3 is an S3-compatible bucket (AWS S3, MinIO, Aliyun OSS, Tencent
@@ -154,7 +156,17 @@ func (t S3) doWith(ctx context.Context, method, key string, query url.Values, bo
 	t.sign(request, time.Now())
 	client := t.Client
 	if client == nil {
-		client = &http.Client{Timeout: 10 * time.Minute}
+		client = &http.Client{
+			Timeout: 10 * time.Minute,
+			Transport: &http.Transport{
+				Proxy:               http.ProxyFromEnvironment,
+				DialContext:         netguard.Dialer(30*time.Second, true).DialContext, // admin-chosen target, often LAN MinIO; metadata stays blocked
+				TLSHandshakeTimeout: 15 * time.Second,
+			},
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		}
 	}
 	response, err := client.Do(request)
 	if err != nil {
@@ -273,13 +285,16 @@ func (w *s3Writer) Close() error {
 	body.WriteString("</CompleteMultipartUpload>")
 	response, err := w.target.do(w.ctx, http.MethodPost, w.key, url.Values{"uploadId": {w.uploadID}}, []byte(body.String()))
 	if err != nil {
+		_ = w.Abort(err)
 		return err
 	}
 	defer response.Body.Close()
 	// S3 can answer 200 with an error document.
 	data, _ := io.ReadAll(io.LimitReader(response.Body, 64<<10))
 	if bytes.Contains(data, []byte("<Error>")) {
-		return fmt.Errorf("S3 could not complete %s: %s", w.key, data)
+		compErr := fmt.Errorf("S3 could not complete %s: %s", w.key, data)
+		_ = w.Abort(compErr)
+		return compErr
 	}
 	return nil
 }

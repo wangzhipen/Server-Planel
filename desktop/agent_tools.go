@@ -281,8 +281,9 @@ func netCheck(ctx context.Context, args map[string]any) (string, error) {
 	if args["trace"] == true {
 		trace, cancel := context.WithTimeout(ctx, 45*time.Second)
 		defer cancel()
-		// The host passed the check above, so it is a plain name or address.
-		command := exec.CommandContext(trace, "cmd.exe", "/d", "/c", "chcp 65001>nul & tracert -d -h 15 -w 700 "+host)
+		// Run tracert directly (not via cmd.exe) so CommandContext terminates
+		// tracert itself on timeout without leaving an orphan child process.
+		command := exec.CommandContext(trace, "tracert.exe", "-d", "-h", "15", "-w", "700", host)
 		command.SysProcAttr = hiddenProcess()
 		output, _ := command.Output()
 		lines = append(lines, "tracert:\n"+strings.TrimSpace(truncateText(string(output), 4000)))

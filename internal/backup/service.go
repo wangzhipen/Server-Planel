@@ -93,6 +93,12 @@ func (s *Service) Create(ctx context.Context, kind Kind) (Record, error) {
 	if err != nil {
 		return Record{}, err
 	}
+	persisted := false
+	defer func() {
+		if !persisted {
+			_ = os.Remove(destination)
+		}
+	}()
 	hash := sha256.New()
 	size, copyErr := io.Copy(io.MultiWriter(output, hash), input)
 	syncErr := output.Sync()
@@ -110,6 +116,7 @@ func (s *Service) Create(ctx context.Context, kind Kind) (Record, error) {
 	if err := s.Store.Create(ctx, record); err != nil {
 		return Record{}, err
 	}
+	persisted = true
 	return record, nil
 }
 
@@ -230,6 +237,9 @@ func (s *Service) Restore(ctx context.Context, id string) (Record, error) {
 		if err := postgres.RunRestore(ctx, s.DatabaseURL, record.Path); err != nil {
 			return Record{}, err
 		}
+		// Re-persist the restored backup's own metadata row, which was written
+		// after the dump was taken and therefore removed by the restore.
+		_ = s.Store.Create(ctx, record)
 		return record, nil
 	}
 	if source == "" {

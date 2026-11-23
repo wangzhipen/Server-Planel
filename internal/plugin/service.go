@@ -208,13 +208,19 @@ func (s *Service) Uninstall(ctx context.Context, id string) error {
 		return ErrProtected
 	}
 	if s.db != nil {
-		var dependent string
-		err = s.db.QueryRowContext(ctx, `SELECT id FROM plugins WHERE (',' || dependencies || ',') LIKE ? LIMIT 1`, "%,"+id+",%").Scan(&dependent)
-		if err == nil {
-			return ErrRequired
+		all, listErr := s.List(ctx)
+		if listErr != nil {
+			return listErr
 		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return err
+		for _, other := range all {
+			if other.ID == id {
+				continue
+			}
+			for _, dependency := range other.Dependencies {
+				if dependency == id {
+					return ErrRequired
+				}
+			}
 		}
 		_, err = s.db.ExecContext(ctx, `DELETE FROM plugins WHERE id=?`, id)
 		return err

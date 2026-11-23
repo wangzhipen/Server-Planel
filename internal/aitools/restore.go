@@ -10,6 +10,7 @@ import (
 
 	"github.com/dapenginfo/server-panel-v4/internal/ai"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 )
 
 // config_restore undoes a config_edit: it puts back the backup that the edit
@@ -116,6 +117,9 @@ func (d *Deps) configRestore(ctx context.Context, call ai.LocalCall) (any, error
 		if err != nil {
 			return nil, err
 		}
+		if err := hosts.RequireLevel(d.Hosts, d.user(call), hostID, hosts.LevelManage); err != nil {
+			return nil, err
+		}
 		file, err := editablePath(arg(call.Arguments, "path"))
 		if err != nil {
 			return nil, err
@@ -135,6 +139,13 @@ func (d *Deps) configRestore(ctx context.Context, call ai.LocalCall) (any, error
 		}
 		audit.RecordBestEffort(ctx, d.Audit, audit.Event{UserID: call.UserID, Role: call.Role, Action: "ai.config_restore", HostID: hostID, Target: file, Outcome: "success", Message: "removed a file the AI created"})
 		return map[string]any{"hostId": hostID, "path": file, "removed": true, "verified": true}, nil
+	}
+	hostID, err := hostArg(call)
+	if err != nil {
+		return nil, err
+	}
+	if err := hosts.RequireLevel(d.Hosts, d.user(call), hostID, hosts.LevelOperate); err != nil {
+		return nil, err
 	}
 	editCall, backup, err := d.restoreCall(ctx, call)
 	if err != nil {

@@ -493,6 +493,9 @@ func (e *RemoteApplicationExecutor) Restore(ctx context.Context, actor hosts.Use
 		if err = e.Files.Mkdir(ctx, actor, loaded.instance.HostID, binding.HostPath); err != nil {
 			return err
 		}
+		if _, statErr := os.Stat(localRoot); errors.Is(statErr, os.ErrNotExist) {
+			continue
+		}
 		err = filepath.Walk(localRoot, func(localPath string, info os.FileInfo, walkErr error) error {
 			if walkErr != nil {
 				return walkErr

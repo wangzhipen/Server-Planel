@@ -3,6 +3,8 @@
 package main
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/url"
@@ -10,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"unicode/utf16"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -364,16 +367,37 @@ func runUninstall(quiet, removeLabQuietly bool) {
 	_ = registry.DeleteKey(registry.CURRENT_USER, protocolKey+`\shell`)
 	_ = registry.DeleteKey(registry.CURRENT_USER, protocolKey)
 	_ = registry.DeleteKey(registry.CURRENT_USER, uninstallKey)
-	// A running exe cannot delete itself, so a detached cmd does it a moment later.
-	script := `ping -n 3 127.0.0.1 >nul`
-	for _, path := range uninstallPaths(installDir(), dataDir(), removeData, removeLab, lab.storage(), labRemovalPaths(lab)) {
-		script += fmt.Sprintf(` & rmdir /s /q "%s" 2>nul & del /f /q "%s" 2>nul`, path, path)
+	// A running exe cannot delete itself, so a detached PowerShell process removes
+	// the literal paths after exit without cmd.exe shell interpolation.
+	paths := uninstallPaths(installDir(), dataDir(), removeData, removeLab, lab.storage(), labRemovalPaths(lab))
+	if encoded, err := encodeUninstallCommand(paths); err == nil {
+		command := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", encoded)
+		command.SysProcAttr = hiddenProcess()
+		_ = command.Start()
 	}
-	command := exec.Command("cmd.exe")
-	command.SysProcAttr = hiddenProcess()
-	// cmd has its own quoting: Go's escaping of an argument would break the paths.
-	command.SysProcAttr.CmdLine = `cmd.exe /c "` + script + `"`
-	_ = command.Start()
+}
+
+func encodePSCommand(ps string) string {
+	u16 := utf16.Encode([]rune(ps))
+	buf := make([]byte, len(u16)*2)
+	for i, v := range u16 {
+		buf[i*2] = byte(v)
+		buf[i*2+1] = byte(v >> 8)
+	}
+	return base64.StdEncoding.EncodeToString(buf)
+}
+
+func encodeUninstallCommand(paths []string) (string, error) {
+	raw, err := json.Marshal(paths)
+	if err != nil {
+		return "", err
+	}
+	b64 := base64.StdEncoding.EncodeToString(raw)
+	ps := fmt.Sprintf(
+		"Start-Sleep -Seconds 2; $items = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('%s')) | ConvertFrom-Json; foreach ($p in $items) { if ($p) { Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction SilentlyContinue } }",
+		b64,
+	)
+	return encodePSCommand(ps), nil
 }
 
 // ---- deep links ----

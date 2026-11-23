@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/dapenginfo/server-panel-v4/internal/agentsession"
 	"github.com/dapenginfo/server-panel-v4/internal/agenttunnel"
+	"github.com/dapenginfo/server-panel-v4/internal/fileaccess"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"log"
 	"runtime/debug"
@@ -105,6 +106,12 @@ func (c *Coordinator) Run(parent context.Context, user hosts.User, id string) (e
 	if err := c.service.Authorize(parent, t); err != nil {
 		_ = c.mark(id, Failed)
 		return err
+	}
+	if refused := fileaccess.CheckRead(func() bool {
+		return user.Role == hosts.RoleAdmin
+	}, t.SourcePath, t.DestinationPath); refused != nil {
+		_ = c.mark(id, Failed)
+		return refused
 	}
 	ctx, stop := context.WithCancel(parent)
 	c.mu.Lock()

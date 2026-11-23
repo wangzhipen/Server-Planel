@@ -35,7 +35,7 @@ func (s *Service) UndoRecordedChange(ctx context.Context, actor hosts.User, chan
 	if err != nil {
 		return core.ChangeRecord{}, nil, err
 	}
-	if err := s.authorizeHost(actor, record.HostID); err != nil {
+	if err := s.authorizeHostLevel(actor, record.HostID, hosts.LevelOperate); err != nil {
 		return record, nil, err
 	}
 	runCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)

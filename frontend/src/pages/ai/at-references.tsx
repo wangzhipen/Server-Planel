@@ -56,17 +56,24 @@ export function useAtMenu({ input, setInput, inputRef, workspaces, items, refere
       setTerminals(sample.terminals);
       return;
     }
+    let cancelled = false;
+    const controller = new AbortController();
     void (async () => {
       const list: PanelTerminal[] = [];
       for (const id of ids.split(",").filter(Boolean)) {
+        if (cancelled) return;
         try {
-          list.push(...parseTerminals(id, await v8Api.call<unknown>("GET", `${wsBase(id)}/terminals`)));
+          list.push(...parseTerminals(id, await v8Api.call<unknown>("GET", `${wsBase(id)}/terminals`, undefined, { signal: controller.signal })));
         } catch {
           // A workspace whose computer is offline has no terminals to offer.
         }
       }
-      setTerminals(list);
+      if (!cancelled) setTerminals(list);
     })();
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
   }, [open, ids, sample]);
   const errorText = useMemo(() => lastError(items), [items]);
   const entries = useMemo<AtEntry[]>(() => {

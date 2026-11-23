@@ -181,12 +181,14 @@ func (p *ConnectionPool) leaseLocked(key string, entry *pooledEntry) *SSHConnect
 				if entry.refs > 0 {
 					entry.refs--
 				}
-				entry.lastUsed = time.Now()
-				if p.closed || entry.refs == 0 && time.Since(entry.lastUsed) >= p.options.IdleTimeout {
+				now := time.Now()
+				if p.closed || (entry.refs == 0 && (now.Sub(entry.createdAt) >= p.options.MaxLifetime || p.options.IdleTimeout <= 0)) {
 					if p.entries[key] == entry {
 						delete(p.entries, key)
 					}
 					err = entry.connection.Close()
+				} else {
+					entry.lastUsed = now
 				}
 			})
 			return err

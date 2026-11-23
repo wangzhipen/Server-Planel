@@ -221,7 +221,7 @@ func (o *Operations) Handle(parent context.Context, frame protocol.TunnelFrame, 
 			return
 		}
 		if frame.Purpose == "tcp" {
-			o.tcpOpen(parent, frame, send)
+			go o.tcpOpen(parent, frame, send)
 			return
 		}
 		if frame.Purpose == "file" || frame.Purpose == "transfer" {
@@ -659,7 +659,7 @@ func (o *Operations) desktopOpenWithContext(ctx context.Context, cancel context.
 	}
 	conn, err := dial(ctx, remote.FormatTarget(target))
 	if err != nil {
-		lease.release()
+		o.releaseDesktopLease(targetKey, lease)
 		cancel()
 		message := "DESKTOP_UNAVAILABLE"
 		if frame.Purpose == string(protocolPurposeRDP) {
@@ -672,7 +672,7 @@ func (o *Operations) desktopOpenWithContext(ctx context.Context, cancel context.
 	}
 	if ctx.Err() != nil {
 		_ = conn.Close()
-		lease.release()
+		o.releaseDesktopLease(targetKey, lease)
 		cancel()
 		return
 	}
@@ -726,6 +726,18 @@ func (o *Operations) desktopData(frame protocol.TunnelFrame, send func(protocol.
 		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Generation: session.generation, Purpose: session.purpose, Error: "desktop write failed"})
 	}
 	return true
+}
+
+func (o *Operations) releaseDesktopLease(targetKey string, lease *desktopLease) {
+	if lease == nil {
+		return
+	}
+	o.mu.Lock()
+	if o.desktopLeases[targetKey] == lease {
+		delete(o.desktopLeases, targetKey)
+	}
+	o.mu.Unlock()
+	lease.release()
 }
 
 func (o *Operations) acquireDesktopLease(ctx context.Context, targetKey string) (*desktopLease, error) {
@@ -1231,29 +1243,40 @@ func (o *Operations) uploadFinalize(id string, request protocol.FileRequest) any
 	if u == nil {
 		return map[string]string{"error": "upload session unavailable"}
 	}
+	cleanupOrphan := func() {
+		if u.staged || u.created {
+			_ = os.Remove(u.path)
+		}
+	}
 	if err := u.file.Sync(); err != nil {
 		_ = u.file.Close()
+		cleanupOrphan()
 		return map[string]string{"error": "upload synchronization failed"}
 	}
 	if err := u.file.Close(); err != nil {
+		cleanupOrphan()
 		return map[string]string{"error": "upload close failed"}
 	}
 	info, err := os.Stat(u.path)
 	if err != nil {
+		cleanupOrphan()
 		return map[string]string{"error": "upload finalize failed"}
 	}
 	file, openErr := os.Open(u.path)
 	if openErr != nil {
+		cleanupOrphan()
 		return map[string]string{"error": "upload verification read failed"}
 	}
 	digest := sha256.New()
 	verifiedSize, copyErr := io.Copy(digest, file)
 	closeErr := file.Close()
 	if copyErr != nil || closeErr != nil || verifiedSize != info.Size() {
+		cleanupOrphan()
 		return map[string]string{"error": "upload verification failed"}
 	}
 	checksum := hex.EncodeToString(digest.Sum(nil))
 	if request.Checksum != "" && !strings.EqualFold(strings.TrimSpace(request.Checksum), checksum) {
+		cleanupOrphan()
 		return map[string]string{"error": "upload checksum mismatch"}
 	}
 	if u.size > 0 && (u.written != u.size || info.Size() != u.size) {
@@ -1418,6 +1441,11 @@ func (o *Operations) open(parent context.Context, frame protocol.TunnelFrame, se
 		terminal, err = startTerminal(ctx, command, args, 80, 24)
 	}
 	if err != nil {
+		o.failOpen(frame.SessionID, send)
+		return
+	}
+	if ctx.Err() != nil {
+		_ = terminal.Close()
 		o.failOpen(frame.SessionID, send)
 		return
 	}
@@ -1704,6 +1732,9 @@ func (o *Operations) closeWithGeneration(id string, generation uint64) {
 	}
 	if upload != nil {
 		_ = upload.file.Close()
+		if !upload.staged && upload.created {
+			_ = os.Remove(upload.path)
+		}
 	}
 	if desktop != nil {
 		if desktop.cancel != nil {

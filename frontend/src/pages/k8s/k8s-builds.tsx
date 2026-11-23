@@ -278,9 +278,17 @@ function BuildLog({ cluster, build, onClose }: { cluster: K8sCluster; build: Bui
   useEffect(() => {
     const source = new EventSource(`${base(cluster)}/${encodeURIComponent(build.id)}/log`, { withCredentials: true });
     source.onmessage = (event) => {
-      const data = JSON.parse(event.data) as { lines?: string[]; end?: boolean; error?: string };
-      if (data.lines) setLines((current) => [...current, ...data.lines!].slice(-5000));
-      if (data.error) setLines((current) => [...current, data.error!]);
+      let data: { lines?: unknown; end?: boolean; error?: string };
+      try {
+        data = JSON.parse(event.data) as { lines?: unknown; end?: boolean; error?: string };
+      } catch {
+        return;
+      }
+      if (Array.isArray(data.lines)) {
+        const batch = data.lines.map(String);
+        setLines((current) => [...current, ...batch].slice(-5000));
+      }
+      if (data.error) setLines((current) => [...current, String(data.error)]);
       if (data.end) { setEnded(true); source.close(); }
     };
     source.onerror = () => { setEnded(true); source.close(); };

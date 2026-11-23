@@ -130,6 +130,10 @@ type OperationRequest struct {
 	Secret string `json:"secret,omitempty"`
 	// TimeoutSeconds bounds an "exec" script (default 60, at most 600).
 	TimeoutSeconds int `json:"timeoutSeconds,omitempty"`
+	// Env carries allowlisted secret environment variables (such as
+	// REDISCLI_AUTH, MYSQL_PWD, PGPASSWORD) for "exec" commands so credentials
+	// are injected via process env and never appear in shell arguments.
+	Env map[string]string `json:"env,omitempty"`
 	// Website only: the site kind on create/update ("static", "proxy",
 	// "php") and the access rules of "access" (IP allowlist, Basic Auth
 	// user with an apr1 hash made by the panel, requests per second).

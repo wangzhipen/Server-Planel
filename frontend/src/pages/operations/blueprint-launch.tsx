@@ -232,12 +232,16 @@ export function RunView({ runId, onNavigate }: { runId: string; onNavigate?: (pa
         <section>
           <p className="mb-1 text-xs font-medium text-muted-foreground">{t("blueprints.sheet")}</p>
           <dl className="rounded-lg border px-3">
-            {run.sheet.map((line, index) => (
+            {run.sheet.map((line, index) => {
+              const link = typeof line.link === "string" ? line.link.trim() : "";
+              const safe = /^https?:\/\//i.test(link) || (link.startsWith("/") && !link.startsWith("//"));
+              return (
               <div key={index} className="grid grid-cols-[8rem_1fr] gap-3 border-b py-2 text-sm last:border-b-0">
                 <dt className="text-muted-foreground">{pick(line.label)}</dt>
-                <dd className="min-w-0 break-all">{line.link ? <a className="text-primary hover:underline" href={line.link} target={/^https?:/.test(line.link) ? "_blank" : undefined} rel="noreferrer">{line.value}</a> : line.value}</dd>
+                <dd className="min-w-0 break-all">{safe ? <a className="text-primary hover:underline" href={link} target={/^https?:\/\//i.test(link) ? "_blank" : undefined} rel="noreferrer noopener">{line.value}</a> : line.value}</dd>
               </div>
-            ))}
+              );
+            })}
           </dl>
         </section>
       ) : null}

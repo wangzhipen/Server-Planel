@@ -84,7 +84,16 @@ func TestLSPOps(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("SP_FAKE_LSP", "1")
+	allowedLSPServers["fakels"] = []string{"-test.run=TestLSPHelperProcess"}
+	t.Cleanup(func() { delete(allowedLSPServers, "fakels") })
 	ctx := context.Background()
+	if _, err := runOp(t, ctx, "lsp.start", map[string]any{"root": root, "lang": "../escape", "candidates": []map[string]any{{"name": "gopls"}}}); err == nil {
+		t.Fatalf("expected path traversal lang to be rejected")
+	}
+	blocked, err := runOp(t, ctx, "lsp.start", map[string]any{"root": root, "lang": "go", "candidates": []map[string]any{{"name": "cmd.exe"}}})
+	if err != nil || blocked.(map[string]any)["missing"] != true {
+		t.Fatalf("expected non-allowlisted binary to be ignored, got %v %v", blocked, err)
+	}
 	missing, err := runOp(t, ctx, "lsp.start", map[string]any{"root": root, "lang": "go", "candidates": []map[string]any{{"name": "no-such-server-here"}}})
 	if err != nil || missing.(map[string]any)["missing"] != true {
 		t.Fatalf("missing server: %v %v", missing, err)

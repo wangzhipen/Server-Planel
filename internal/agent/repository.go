@@ -101,6 +101,7 @@ func (r *Repository) RegisterEnrollment(ctx context.Context, request protocol.Re
 	if queryErr != nil {
 		return protocol.RegisterResponse{}, hosts.Host{}, queryErr
 	}
+	defer rows.Close()
 	for rows.Next() {
 		var id, hid string
 		var raw sql.NullString
@@ -162,9 +163,12 @@ func (r *Repository) RegisterEnrollment(ctx context.Context, request protocol.Re
 			return protocol.RegisterResponse{}, hosts.Host{}, err
 		}
 	}
-	_, err = tx.ExecContext(ctx, "UPDATE agent_enrollments SET used_at=? WHERE token_hash=?", now.Format(time.RFC3339Nano), hash(request.RegistrationToken))
+	res, err := tx.ExecContext(ctx, "UPDATE agent_enrollments SET used_at=? WHERE token_hash=? AND used_at IS NULL", now.Format(time.RFC3339Nano), hash(request.RegistrationToken))
 	if err != nil {
 		return protocol.RegisterResponse{}, hosts.Host{}, err
+	}
+	if affected, affErr := res.RowsAffected(); affErr != nil || affected != 1 {
+		return protocol.RegisterResponse{}, hosts.Host{}, ErrRegistration
 	}
 	if err = tx.Commit(); err != nil {
 		return protocol.RegisterResponse{}, hosts.Host{}, err
@@ -258,9 +262,12 @@ func (r *Repository) Register(ctx context.Context, request protocol.RegisterRequ
 	}
 	identity, _ := json.Marshal(request.Identity)
 	now := r.now().UTC().Format(time.RFC3339Nano)
-	_, err = tx.ExecContext(ctx, "UPDATE agents SET credential_hash=?,registration_hash=NULL,registration_expires_at=NULL,registration_used_at=?,version=?,identity_json=?,status='online',last_heartbeat_at=?,updated_at=? WHERE agent_id=?", hash(credential), now, request.AgentVersion, identity, now, now, request.AgentID)
+	res, err := tx.ExecContext(ctx, "UPDATE agents SET credential_hash=?,registration_hash=NULL,registration_expires_at=NULL,registration_used_at=?,version=?,identity_json=?,status='online',last_heartbeat_at=?,updated_at=? WHERE agent_id=? AND registration_used_at IS NULL AND registration_hash=?", hash(credential), now, request.AgentVersion, identity, now, now, request.AgentID, storedHash)
 	if err != nil {
 		return protocol.RegisterResponse{}, err
+	}
+	if affected, affErr := res.RowsAffected(); affErr != nil || affected != 1 {
+		return protocol.RegisterResponse{}, ErrRegistration
 	}
 	if err = tx.Commit(); err != nil {
 		return protocol.RegisterResponse{}, err

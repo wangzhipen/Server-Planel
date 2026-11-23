@@ -45,6 +45,9 @@ func (h *APITokenHandler) principal(c *gin.Context) (server.Principal, bool) {
 // viaToken: a token cannot be used to manage tokens (a leaked token must not
 // be able to mint a longer-lived one).
 func viaToken(c *gin.Context) bool {
+	if p, ok := server.CurrentPrincipal(c); ok && p.AuthMethod == "apitoken" {
+		return true
+	}
 	return strings.HasPrefix(strings.TrimSpace(strings.TrimPrefix(c.GetHeader("Authorization"), "Bearer ")), apitoken.Prefix)
 }
 

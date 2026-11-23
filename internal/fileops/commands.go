@@ -116,8 +116,8 @@ func GrepCommand(dir, query string, ignoreCase bool) (string, error) {
 	if ignoreCase {
 		flags += " -i"
 	}
-	return fmt.Sprintf("grep %s -m %d --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=%s --exclude-dir=proc --exclude-dir=sys -e %s -- %s 2>/dev/null | head -n %d | cut -c1-600; true",
-		flags, grepFileHits, TrashDir, quote(query), quote(dir), grepMaxLines), nil
+	return fmt.Sprintf("R=$(realpath -e -- %s 2>/dev/null || readlink -f -- %s 2>/dev/null) || exit 0; grep %s -m %d --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=%s --exclude-dir=proc --exclude-dir=sys -e %s -- \"$R\" 2>/dev/null | head -n %d | cut -c1-600; true",
+		quote(dir), quote(dir), flags, grepFileHits, TrashDir, quote(query), grepMaxLines), nil
 }
 
 // ParseGrep reads "path:line:text" lines.
@@ -279,23 +279,31 @@ func ArchiveCommand(request ArchiveRequest) (string, error) {
 		}
 		lower := strings.ToLower(archive)
 		var unpack string
+		var check string
+		tarCheck := "if tar -tvf " + quote(archive) + " 2>/dev/null | grep -Eq '^[lhcb]| (^|/)\\.\\.(/|$)| /'; then echo 'archive contains unsafe links or paths' >&2; exit 22; fi\n"
 		switch {
 		case strings.HasSuffix(lower, ".tar.gz") || strings.HasSuffix(lower, ".tgz"):
-			unpack = "tar -xzf " + quote(archive) + " -C " + quote(target) + " --no-same-owner"
+			check = tarCheck
+			unpack = "tar -xzf " + quote(archive) + " -C " + quote(target) + " --no-same-owner --no-same-permissions"
 		case strings.HasSuffix(lower, ".tar.xz") || strings.HasSuffix(lower, ".txz"):
-			unpack = "tar -xJf " + quote(archive) + " -C " + quote(target) + " --no-same-owner"
+			check = tarCheck
+			unpack = "tar -xJf " + quote(archive) + " -C " + quote(target) + " --no-same-owner --no-same-permissions"
 		case strings.HasSuffix(lower, ".tar.bz2") || strings.HasSuffix(lower, ".tbz2"):
-			unpack = "tar -xjf " + quote(archive) + " -C " + quote(target) + " --no-same-owner"
+			check = tarCheck
+			unpack = "tar -xjf " + quote(archive) + " -C " + quote(target) + " --no-same-owner --no-same-permissions"
 		case strings.HasSuffix(lower, ".tar"):
-			unpack = "tar -xf " + quote(archive) + " -C " + quote(target) + " --no-same-owner"
+			check = tarCheck
+			unpack = "tar -xf " + quote(archive) + " -C " + quote(target) + " --no-same-owner --no-same-permissions"
 		case strings.HasSuffix(lower, ".zip"):
-			unpack = "command -v unzip >/dev/null 2>&1 || { echo 'unzip is not installed on the host' >&2; exit 127; }; unzip -q -n " + quote(archive) + " -d " + quote(target)
+			check = "command -v unzip >/dev/null 2>&1 || { echo 'unzip is not installed on the host' >&2; exit 127; }; if unzip -Z1 " + quote(archive) + " 2>/dev/null | grep -Eq '^/|(^|/)\\.\\.(/|$)'; then echo 'archive contains unsafe paths' >&2; exit 22; fi\n"
+			unpack = "unzip -q -n " + quote(archive) + " -d " + quote(target)
 		case strings.HasSuffix(lower, ".gz"):
 			unpack = "gzip -dc -- " + quote(archive) + " > " + quote(path.Join(target, strings.TrimSuffix(path.Base(archive), path.Ext(archive))))
 		default:
 			return "", fmt.Errorf("%w: unknown archive type", ErrInvalid)
 		}
 		return "if [ -e " + quote(target) + " ]; then echo 'the target folder already exists' >&2; exit 17; fi\n" +
+			check +
 			"mkdir -p -- " + quote(target) + " || exit 3\n" +
 			unpack + " || { s=$?; echo 'extraction failed' >&2; exit $s; }\n" +
 			"printf 'SPARCHIVE %s\\n' \"$(du -sk -- " + quote(target) + " | cut -f1)\"", nil

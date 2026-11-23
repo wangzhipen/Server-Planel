@@ -159,11 +159,11 @@ export function UserManagementPage() {
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {[
           { label: tx("全部用户", "All users"), value: counts.total, key: "all" as Filter },
-          { label: tx("有效管理员", "Active admins"), value: counts.admins, key: "all" as Filter },
+          { label: tx("有效管理员", "Active admins"), value: counts.admins, key: "active" as Filter },
           { label: tx("已禁用", "Disabled"), value: counts.disabled, key: "disabled" as Filter },
           { label: tx("已锁定", "Locked"), value: counts.locked, key: "locked" as Filter },
         ].map((item, index) => (
-          <PlainButton key={index} type="button" onClick={() => { setFilter(item.key); if (index === 1) setRole("admin"); }} className="rounded-xl border bg-card p-3 text-left hover:border-primary/40">
+          <PlainButton key={index} type="button" onClick={() => { setFilter(item.key); setRole(index === 1 ? "admin" : "all"); }} className="rounded-xl border bg-card p-3 text-left hover:border-primary/40">
             <p className="text-xs text-muted-foreground">{item.label}</p>
             <p className="mt-1 text-xl font-semibold">{loading && !users.length ? "—" : item.value}</p>
           </PlainButton>

@@ -269,13 +269,27 @@ func runTunnelHTTPStream(ctx context.Context, config Config, endpoint string, ha
 	if strings.TrimSpace(config.RelayCredential) != "" && relayEndpointURL(endpoint) {
 		deviceID, err := relayDeviceID(config)
 		if err != nil {
+			_ = pipeReader.Close()
+			_ = pipeWriter.Close()
 			return err
 		}
 		request.Header.Set("X-V8-Device-ID", deviceID)
 	}
-	client, err := NewHTTPClient(config)
+	baseClient, err := NewHTTPClient(config)
 	if err != nil {
+		_ = pipeReader.Close()
+		_ = pipeWriter.Close()
 		return err
+	}
+	streamTransport, ok := baseClient.Transport.(*http.Transport)
+	if ok {
+		streamTransport = streamTransport.Clone()
+		streamTransport.ResponseHeaderTimeout = 20 * time.Second
+		defer streamTransport.CloseIdleConnections()
+	}
+	client := &http.Client{Transport: streamTransport, Timeout: 0}
+	if streamTransport == nil {
+		client.Transport = baseClient.Transport
 	}
 	var pipeOnce sync.Once
 	stopWriter := make(chan struct{})

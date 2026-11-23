@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -16,6 +17,22 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/agentpeer"
 )
+
+// DefaultMaxConcurrentExec caps simultaneous /v1/exec root child processes so a
+// compromised Agent cannot fork-flood the host.
+const DefaultMaxConcurrentExec = 8
+
+// Config controls broker-side privilege boundaries enforced independently of
+// what the Agent requests.
+type Config struct {
+	// AllowedFileRoots, when non-empty, restricts /v1/file so every root
+	// requested by the Agent must reside within one of these broker-owned roots.
+	AllowedFileRoots []string
+	// DisableRootExec disables /v1/exec (returns 403 Forbidden).
+	DisableRootExec bool
+	// MaxConcurrentExec limits concurrent /v1/exec calls (defaults to DefaultMaxConcurrentExec).
+	MaxConcurrentExec int
+}
 
 type Executor interface {
 	Validate(protocol.SoftwareRequest) error
@@ -33,10 +50,19 @@ type OperationExecutor interface {
 type peerKey struct{}
 type peerPIDKey struct{}
 type handler struct {
-	uid          uint32
-	executor     Executor
-	busy         chan struct{}
-	agentProcess func(context.Context, int32) bool
+	uid             uint32
+	executor        Executor
+	busy            chan struct{}
+	execSlots       chan struct{}
+	allowedRoots    []string
+	disableRootExec bool
+	agentProcess    func(context.Context, int32) bool
+}
+
+func (h *handler) audit(r *http.Request, endpoint, action string, allowed bool, detail string) {
+	uid, _ := r.Context().Value(peerKey{}).(uint32)
+	pid, _ := r.Context().Value(peerPIDKey{}).(int32)
+	log.Printf("softwarebroker audit endpoint=%s action=%s peer_uid=%d peer_pid=%d allowed=%t detail=%q", endpoint, action, uid, pid, allowed, detail)
 }
 
 func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -54,14 +80,6 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == http.MethodPost && r.URL.Path == "/v1/operation" {
 		h.serveOperation(w, r)
-		return
-	}
-	if r.Method == http.MethodPost && r.URL.Path == "/v1/exec" {
-		h.serveExec(w, r)
-		return
-	}
-	if r.Method == http.MethodPost && r.URL.Path == "/v1/exec" {
-		h.serveExec(w, r)
 		return
 	}
 	if r.Method == http.MethodPost && r.URL.Path == "/v1/exec" {
@@ -115,13 +133,38 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func ListenAndServe(ctx context.Context, agentUID uint32, executor Executor) error {
+	return ListenAndServeWithConfig(ctx, agentUID, executor, Config{})
+}
+
+func ListenAndServeWithConfig(ctx context.Context, agentUID uint32, executor Executor, cfg Config) error {
 	if agentUID == 0 || executor == nil {
 		return errors.New("software helper requires a dedicated non-root Agent account")
 	}
-	// systemd owns the runtime directory. Refuse unexpected entries rather than
-	// removing files or unbinding another live service.
-	if _, err := os.Lstat(SocketPath); !errors.Is(err, os.ErrNotExist) {
-		return errors.New("software helper socket already exists")
+	var allowedRoots []string
+	if len(cfg.AllowedFileRoots) > 0 {
+		normalized, ok := normalizeRelayRoots(cfg.AllowedFileRoots)
+		if !ok {
+			return errors.New("software helper allowed file roots are invalid")
+		}
+		allowedRoots = normalized
+	}
+	maxExec := cfg.MaxConcurrentExec
+	if maxExec <= 0 {
+		maxExec = DefaultMaxConcurrentExec
+	}
+	if info, err := os.Lstat(SocketPath); err == nil {
+		if info.Mode()&os.ModeSocket == 0 {
+			return errors.New("software helper socket path is not a socket")
+		}
+		if probe, dialErr := net.DialTimeout("unix", SocketPath, time.Second); dialErr == nil {
+			_ = probe.Close()
+			return errors.New("software helper socket is already active")
+		}
+		if removeErr := os.Remove(SocketPath); removeErr != nil {
+			return removeErr
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
 	listener, err := net.Listen("unix", SocketPath)
 	if err != nil {
@@ -132,7 +175,15 @@ func ListenAndServe(ctx context.Context, agentUID uint32, executor Executor) err
 		return err
 	}
 	server := &http.Server{
-		Handler:           &handler{uid: agentUID, executor: executor, busy: make(chan struct{}, 1), agentProcess: agentpeer.Authorized},
+		Handler: &handler{
+			uid:             agentUID,
+			executor:        executor,
+			busy:            make(chan struct{}, 1),
+			execSlots:       make(chan struct{}, maxExec),
+			allowedRoots:    allowedRoots,
+			disableRootExec: cfg.DisableRootExec,
+			agentProcess:    agentpeer.Authorized,
+		},
 		ReadHeaderTimeout: 2 * time.Second, ReadTimeout: 5 * time.Second,
 		WriteTimeout: OperationTimeout + 10*time.Second, IdleTimeout: time.Second, MaxHeaderBytes: 8192,
 		BaseContext: func(net.Listener) context.Context { return ctx },

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 	"strings"
 
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
@@ -55,9 +56,11 @@ func (s *Service) executeApplicationRestore(ctx context.Context, actor hosts.Use
 			job.Progress = 95
 			job.Error = safeError(err)
 			job.UpdatedAt = s.now()
-			_ = s.Repository.SaveRestoreJob(ctx, job)
+			rollbackCtx, rollbackCancel := context.WithTimeout(context.Background(), 15*time.Minute)
+			defer rollbackCancel()
+			_ = s.Repository.SaveRestoreJob(rollbackCtx, job)
 
-			safety, safetyErr := s.Repository.GetArtifact(ctx, job.SafetyArtifactID)
+			safety, safetyErr := s.Repository.GetArtifact(rollbackCtx, job.SafetyArtifactID)
 			if safetyErr == nil {
 				safetyErr = verifyArtifactFile(safety)
 				if safetyErr == nil && safety.Format == "zip" {
@@ -65,10 +68,10 @@ func (s *Service) executeApplicationRestore(ctx context.Context, actor hosts.Use
 				}
 			}
 			if safetyErr == nil {
-				safetyErr = s.ApplicationExecutor.Restore(ctx, actor, safety.Source, safety.Path)
+				safetyErr = s.ApplicationExecutor.Restore(rollbackCtx, actor, safety.Source, safety.Path)
 			}
 			if safetyErr == nil {
-				safetyErr = s.ApplicationExecutor.VerifyRestore(ctx, actor, safety.Source)
+				safetyErr = s.ApplicationExecutor.VerifyRestore(rollbackCtx, actor, safety.Source)
 			}
 			if safetyErr == nil {
 				job.State = RestoreRolledBack
@@ -93,8 +96,10 @@ func (s *Service) executeApplicationRestore(ctx context.Context, actor hosts.Use
 		}
 		if task.ID != "" && s.Tasks != nil {
 			var transitionErr error
-			if job.State == RestoreSucceeded || job.State == RestoreRolledBack {
+			if job.State == RestoreSucceeded {
 				_, transitionErr = s.Tasks.Transition(context.Background(), actor.ID, actor.Role, task.ID, taskcenter.Success, "恢复完成")
+			} else if job.State == RestoreRolledBack {
+				_, transitionErr = s.Tasks.Transition(context.Background(), actor.ID, actor.Role, task.ID, taskcenter.Failed, "恢复失败，已回滚到原状态")
 			} else {
 				_, transitionErr = s.Tasks.Transition(context.Background(), actor.ID, actor.Role, task.ID, taskcenter.Failed, job.Error)
 			}

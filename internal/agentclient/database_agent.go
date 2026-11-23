@@ -243,6 +243,7 @@ func runDatabaseBackup(parent context.Context, request protocol.DatabaseRequest,
 	args = append([]string{}, args...)
 	var stderr limitedDatabaseBuffer
 	var command *exec.Cmd
+	var outFile *os.File
 	if databaseservice.NormalizeEngine(request.Engine) == "postgresql" {
 		for index, value := range args {
 			if strings.HasPrefix(value, "--file=") {
@@ -257,7 +258,12 @@ func runDatabaseBackup(parent context.Context, request protocol.DatabaseRequest,
 		if err != nil {
 			return protocol.DatabaseResponse{Error: "database backup file unavailable"}
 		}
-		defer file.Close()
+		outFile = file
+		defer func() {
+			if outFile != nil {
+				_ = outFile.Close()
+			}
+		}()
 		command = exec.CommandContext(ctx, args[0], args[1:]...)
 		command.Stdout = file
 	}
@@ -265,6 +271,13 @@ func runDatabaseBackup(parent context.Context, request protocol.DatabaseRequest,
 	command.Stderr = &stderr
 	if err := command.Run(); err != nil {
 		return protocol.DatabaseResponse{Error: databaseFailure("database backup failed", ctx, request, stderr.String())}
+	}
+	if outFile != nil {
+		closeErr := outFile.Close()
+		outFile = nil
+		if closeErr != nil {
+			return protocol.DatabaseResponse{Error: "database backup file unavailable"}
+		}
 	}
 	digest, err := fileSHA256Context(ctx, partial)
 	if err != nil {
@@ -399,10 +412,11 @@ func databasePasswordEnvironment(args []string, password string) string {
 }
 
 func (b *limitedDatabaseBuffer) Write(value []byte) (int, error) {
-	if b.Len() >= 2<<20 {
+	const maxBytes = 768 << 10
+	if b.Len() >= maxBytes {
 		return len(value), nil
 	}
-	remaining := (2 << 20) - b.Len()
+	remaining := maxBytes - b.Len()
 	if len(value) > remaining {
 		value = value[:remaining]
 	}

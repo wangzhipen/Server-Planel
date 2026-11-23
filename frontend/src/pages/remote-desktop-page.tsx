@@ -134,6 +134,8 @@ export function RemoteDesktopPage() {
   const canvasWatchRef = useRef<number | null>(null);
   const connectTimeoutRef = useRef<number | null>(null);
   const framebufferTimeoutRef = useRef<number | null>(null);
+  const reconnectTimeoutRef = useRef<number | null>(null);
+  const statsTimerRef = useRef<number | null>(null);
   const framebufferReadyRef = useRef(false);
   const lastCredentialRef = useRef({ username: "", password: "", domain: "" });
   // Automatic reconnect after an unexpected drop (not after Disconnect).
@@ -146,7 +148,8 @@ export function RemoteDesktopPage() {
     retriesRef.current += 1;
     const attempt = retriesRef.current;
     setMessage(tx("连接中断，正在自动重连（第 {n}/3 次）…", "Connection dropped; reconnecting ({n}/3)…", { n: attempt }));
-    window.setTimeout(() => { if (!userClosedRef.current) void startRef.current(true); }, 1500 * attempt);
+    if (reconnectTimeoutRef.current !== null) window.clearTimeout(reconnectTimeoutRef.current);
+    reconnectTimeoutRef.current = window.setTimeout(() => { reconnectTimeoutRef.current = null; if (!userClosedRef.current) void startRef.current(true); }, 1500 * attempt);
     return true;
   }, [tx]);
   const targetQuery = useMemo(() => ({ targetMode, targetHost: targetMode === "lan" ? targetHost.trim() : "", targetPort: targetPort ? Number(targetPort) : undefined }), [targetMode, targetHost, targetPort]);
@@ -188,7 +191,9 @@ export function RemoteDesktopPage() {
     if (canvasWatchRef.current !== null) window.clearInterval(canvasWatchRef.current);
     if (connectTimeoutRef.current !== null) window.clearTimeout(connectTimeoutRef.current);
     if (framebufferTimeoutRef.current !== null) window.clearTimeout(framebufferTimeoutRef.current);
-    canvasWatchRef.current = null; connectTimeoutRef.current = null; framebufferTimeoutRef.current = null;
+    if (reconnectTimeoutRef.current !== null) window.clearTimeout(reconnectTimeoutRef.current);
+    if (statsTimerRef.current !== null) window.clearInterval(statsTimerRef.current);
+    canvasWatchRef.current = null; connectTimeoutRef.current = null; framebufferTimeoutRef.current = null; reconnectTimeoutRef.current = null; statsTimerRef.current = null;
   }, []);
   const closeSession = useCallback(async (byUser = true) => {
     if (byUser) userClosedRef.current = true;
@@ -244,12 +249,14 @@ export function RemoteDesktopPage() {
       setFirstVisibleMs((value) => value ?? Math.max(0, performance.now() - started));
       setPhase("connected");
     }, () => { updates += 1; });
+    if (statsTimerRef.current !== null) window.clearInterval(statsTimerRef.current);
     const statsTimer = window.setInterval(() => {
       const now = performance.now();
       if (attemptRef.current === attempt) setStats({ rttMs: null, fps: Math.round(updates * 1000 / Math.max(1, now - sampledAt)) });
       updates = 0; sampledAt = now;
     }, 1000);
-    rfb.addEventListener("disconnect", () => { window.clearInterval(statsTimer); detachFrame(); }, { once: true });
+    statsTimerRef.current = statsTimer;
+    rfb.addEventListener("disconnect", () => { window.clearInterval(statsTimer); if (statsTimerRef.current === statsTimer) statsTimerRef.current = null; detachFrame(); }, { once: true });
     rfb.scaleViewport = scaled; rfb.clipViewport = !scaled; rfb.resizeSession = false; rfb.showDotCursor = false; rfb.viewOnly = viewOnly; rfb.focusOnClick = true; rfb.qualityLevel = settings.qualityLevel; rfb.compressionLevel = settings.compressionLevel;
     rfb.addEventListener("connect", () => { if (attemptRef.current !== attempt) return; connectedOnceRef.current = true; retriesRef.current = 0; if (connectTimeoutRef.current !== null) window.clearTimeout(connectTimeoutRef.current); setConnection("connected"); setPhase("receiving"); watchCanvas(attempt, started); framebufferTimeoutRef.current = window.setTimeout(() => { if (attemptRef.current !== attempt || framebufferReadyRef.current) return; setMessage(t("remoteDesktop.framebufferTimeout")); setConnection("error"); setPhase("error"); void closeSession(); }, 30_000); });
     rfb.addEventListener("credentialsrequired", () => { if (attemptRef.current === attempt) { setPhase("authenticating"); setMessage(t("remoteDesktop.credentialsRequired")); setSettingsOpen(true); } });
@@ -328,9 +335,10 @@ export function RemoteDesktopPage() {
   startRef.current = start;
 
   async function reconnect() {
-    await closeSession();
+    await closeSession(false);
     retriesRef.current = 0;
-    window.setTimeout(() => void start(true), 300);
+    if (reconnectTimeoutRef.current !== null) window.clearTimeout(reconnectTimeoutRef.current);
+    reconnectTimeoutRef.current = window.setTimeout(() => { reconnectTimeoutRef.current = null; void startRef.current(true); }, 300);
   }
 
   async function provision() {

@@ -48,6 +48,12 @@ func createPostgresBackup(ctx context.Context, dsn, destination, pgDump string) 
 	if err != nil {
 		return fmt.Errorf("create protected PostgreSQL backup staging file: %w", err)
 	}
+	published := false
+	defer func() {
+		if !published {
+			_ = os.Remove(partial)
+		}
+	}()
 	command, err := postgresToolCommand(ctx, dsn, pgDump, "pg_dump", "--format=custom", "--no-owner", "--no-privileges")
 	if err != nil {
 		_ = output.Close()
@@ -73,6 +79,7 @@ func createPostgresBackup(ctx context.Context, dsn, destination, pgDump string) 
 	if err := os.Rename(partial, destination); err != nil {
 		return fmt.Errorf("publish PostgreSQL backup: %w", err)
 	}
+	published = true
 	return nil
 }
 

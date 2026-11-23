@@ -216,7 +216,7 @@ func cloneScript(source BuildSource) string {
 		"export GIT_TERMINAL_PROMPT=0",
 		`URL=` + shellQuote(source.Repo),
 		// A token is handed over through the environment and never echoed.
-		`if [ -n "${GIT_TOKEN:-}" ]; then URL=$(printf '%s' "$URL" | sed "s#^https://#https://oauth2:${GIT_TOKEN}@#"); fi`,
+		`if [ -n "${GIT_TOKEN:-}" ]; then case "$URL" in https://*) URL="https://oauth2:${GIT_TOKEN}@${URL#https://}";; esac; fi`,
 		`echo "克隆 ` + source.Repo + ` (` + source.Ref + `)"`,
 		`git clone --depth 1 --branch ` + shellQuote(source.Ref) + ` "$URL" /workspace/src 2>&1 | sed "s#oauth2:[^@]*@#oauth2:***@#g"`,
 		`[ -d /workspace/src/.git ] || { echo "克隆失败"; exit 1; }`,

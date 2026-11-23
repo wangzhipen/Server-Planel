@@ -64,7 +64,7 @@ func (h *AIExtraHandler) Extensions(c *gin.Context) {
 		return
 	}
 	if c.Query("refresh") == "1" {
-		core.ForgetExtensionFiles()
+		core.ForgetExtensionFilesForUser(userID)
 	}
 	var servers any = []any{}
 	if h.MCPClient != nil && !strings.EqualFold(role, "readonly") {

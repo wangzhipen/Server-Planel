@@ -162,9 +162,12 @@ export function SiteSslDialog({ hostId, domain, open, onOpenChange, onChanged }:
   const issuing = cert?.state === "issuing";
   useEffect(() => {
     if (!open || !issuing) return;
+    let cancelled = false;
+    const controller = new AbortController();
     const timer = window.setInterval(async () => {
       try {
-        const response = await v8Api.call<{ success: boolean; certs: SiteCert[] }>("GET", `/api/v8/site-ssl/certs?hostId=${encodeURIComponent(hostId)}`);
+        const response = await v8Api.call<{ success: boolean; certs: SiteCert[] }>("GET", `/api/v8/site-ssl/certs?hostId=${encodeURIComponent(hostId)}`, undefined, { signal: controller.signal });
+        if (cancelled) return;
         const next = (response.certs || []).find((item) => item.domain === domain);
         if (!next) return;
         setCert(next);
@@ -178,7 +181,11 @@ export function SiteSslDialog({ hostId, domain, open, onOpenChange, onChanged }:
         // keep polling
       }
     }, 2500);
-    return () => window.clearInterval(timer);
+    return () => {
+      cancelled = true;
+      controller.abort();
+      window.clearInterval(timer);
+    };
   }, [open, issuing, hostId, domain, inspect, onChanged, toast, tx]);
 
   async function act(name: string, run: () => Promise<unknown>, done?: string) {

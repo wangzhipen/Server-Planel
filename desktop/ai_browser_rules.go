@@ -70,12 +70,22 @@ func localAddress(host string) bool {
 
 // loopbackName: this computer itself.
 func loopbackName(host string) bool {
-	host = strings.ToLower(strings.Trim(host, "[]"))
+	host = strings.TrimRight(strings.ToLower(strings.Trim(host, "[]")), ".")
 	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
 		return true
 	}
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
+}
+
+func safePreviewPath(cleanPath, rawPath string) bool {
+	if strings.Contains(cleanPath, "..") || strings.Contains(rawPath, "..") || strings.Contains(cleanPath, `\`) || strings.Contains(rawPath, `\`) {
+		return false
+	}
+	if strings.Contains(strings.ToLower(rawPath), "%2e") || strings.Contains(strings.ToLower(rawPath), "%5c") {
+		return false
+	}
+	return strings.HasPrefix(cleanPath, "/ai-preview/")
 }
 
 // aiBrowserTarget resolves an address the assistant asked for: a preview
@@ -117,7 +127,7 @@ func aiBrowserVerdict(target *url.URL, relayHost string, gatewayPorts map[string
 		return ""
 	}
 	if relayHost != "" && host == strings.ToLower(relayHost) {
-		if strings.HasPrefix(target.Path, "/ai-preview/") {
+		if safePreviewPath(target.Path, target.RawPath) {
 			return "preview"
 		}
 		return ""

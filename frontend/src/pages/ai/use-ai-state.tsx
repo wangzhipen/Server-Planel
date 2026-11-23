@@ -142,7 +142,8 @@ export function useAIState(props: AIAssistantPageProps) {
   const savedPrompts = usePrompts(promptQuery !== null || libraryOpen);
   // The built-in commands and the workspace's and person's own (DA9) lead
   // the "/" menu, then the prompt library.
-  const extensions = useExtensions(input.startsWith("/") || extensionsTab !== null, conversationId);
+  const extensionsWorkspaceId = conversationId ? undefined : referenceWorkspaces[0]?.id;
+  const extensions = useExtensions(input.startsWith("/") || extensionsTab !== null, conversationId, extensionsWorkspaceId);
   const extensionCommands = useMemo(() => extensions.data?.commands || [], [extensions.data]);
   const slashTitles = useMemo(() => Object.fromEntries(BUILTIN_SLASH.map((name) => [name, t(`aiExtensions.slash${name[0].toUpperCase()}${name.slice(1)}`)])) as Record<BuiltinSlash, string>, [t]);
   const promptMatches = promptQuery === null ? [] : [...slashEntries(promptQuery, slashTitles, extensionCommands), ...filterPrompts(savedPrompts.data || [], promptQuery)];

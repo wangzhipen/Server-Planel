@@ -42,10 +42,11 @@ function serviceVerb(query: string): ServiceAction | null {
   return null;
 }
 
-/** The host of the page in view (/hosts/{id}/…), so a question is about it. */
+/** The host of the page in view (/hosts/{id}/… or /app/hosts/{id}/…), so a question is about it. */
 function currentHostId() {
-  const match = /^\/hosts\/([^/?#]+)/.exec(window.location.pathname);
-  return match ? decodeURIComponent(match[1]) : undefined;
+  const match = /\/hosts\/([^/?#]+)/.exec(window.location.pathname);
+  if (!match?.[1]) return undefined;
+  try { return decodeURIComponent(match[1]); } catch { return match[1]; }
 }
 
 /** Ctrl/⌘+K: ask the AI anything, or jump to any page, host workspace or common action. */
@@ -103,9 +104,11 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
   useEffect(() => {
     if (!open || !verb || servicesAsked.current || !hosts.data?.hosts) return;
     servicesAsked.current = true;
+    const controller = new AbortController();
     const list = hosts.data.hosts.filter((host) => host.enabled !== false).slice(0, 20);
-    void Promise.all(list.map((host) => v8Api.listHostServices(host.id).then((result) => [host.id, result.services || []] as const).catch(() => [host.id, []] as const)))
-      .then((entries) => setServices(Object.fromEntries(entries)));
+    void Promise.all(list.map((host) => v8Api.listHostServices(host.id, { signal: controller.signal }).then((result) => [host.id, result.services || []] as const).catch(() => [host.id, []] as const)))
+      .then((entries) => { if (!controller.signal.aborted) setServices(Object.fromEntries(entries)); });
+    return () => controller.abort();
   }, [open, verb, hosts.data]);
   useEffect(() => { if (!open) { servicesAsked.current = false; setServices(null); } }, [open]);
   const [pending, setPending] = useState<PendingAction | null>(null);

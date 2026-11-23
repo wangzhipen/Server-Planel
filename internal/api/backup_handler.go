@@ -10,6 +10,7 @@ import (
 
 	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"github.com/dapenginfo/server-panel-v4/internal/backupcenter"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
 	"github.com/gin-gonic/gin"
 	"github.com/gin-gonic/gin/binding"
@@ -394,6 +395,12 @@ func (h *BackupHandler) taskAction(c *gin.Context, retry bool) {
 	if err != nil {
 		writeBackupError(c, err)
 		return
+	}
+	if task.HostID != "" && h.service.HostAccess != nil {
+		if _, authErr := h.service.HostAccess.AuthorizeHost(actor, task.HostID); authErr != nil || hosts.RequireLevel(h.service.HostAccess, actor, task.HostID, hosts.LevelOperate) != nil {
+			c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "host access denied"})
+			return
+		}
 	}
 	if retry {
 		task, err = h.service.Tasks.Retry(c.Request.Context(), actor.ID, actor.Role, task.ID)

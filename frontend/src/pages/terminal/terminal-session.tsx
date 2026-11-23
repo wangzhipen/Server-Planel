@@ -222,6 +222,7 @@ export const TerminalSession = forwardRef<SessionHandle, SessionProps>(function 
     const generation = generationRef.current;
     userClosedRef.current = false;
     window.clearTimeout(retryTimer.current);
+    window.clearTimeout(connectionTimer.current);
     report(false, true, tx("连接中…", "Connecting…"));
     const socket = new WebSocket(v8WebSocketURL(v8TerminalURL(hostId, mode) + (relayRef.current ? `&relay=${relayRef.current}` : "")));
     socketRef.current = socket;

@@ -1,6 +1,6 @@
 import { ErrorNotice } from "@/components/error-notice";
 import { uiLocale } from "@/lib/formatters";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CheckCircle2, Clock, Copy, FileText, Loader2, Lock, Pencil, Play, Plus, RefreshCw, Timer, Trash2, XCircle } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useI18n } from "@/i18n";
@@ -117,6 +117,9 @@ function CronBody({ state }: { state: OperationState }) {
   const [saving, setSaving] = useState(false);
   const [viewer, setViewer] = useState<{ task: CronTask; text: string; loading: boolean; logged: boolean } | null>(null);
   const [viewerTab, setViewerTab] = useState<"log" | "history">("log");
+  const logReqRef = useRef(0);
+  const logAbortRef = useRef<AbortController | null>(null);
+  useEffect(() => () => { logAbortRef.current?.abort(); }, []);
   const [copying, setCopying] = useState<CronTask | null>(null);
   const [busyTask, setBusyTask] = useState("");
   // A link from the assistant (plan I2) opens the new-task form filled in;
@@ -226,12 +229,19 @@ function CronBody({ state }: { state: OperationState }) {
   }
 
   async function showLog(task: CronTask, logged: boolean, tab: "log" | "history" = "log") {
+    logAbortRef.current?.abort();
+    const controller = new AbortController();
+    logAbortRef.current = controller;
+    const req = ++logReqRef.current;
     setViewerTab(tab);
     if (windows) {
       setViewer({ task, text: "", loading: true, logged: true });
       try {
-        setViewer({ task, text: await operate("logs", task, scope), loading: false, logged: true });
+        const text = await operate("logs", task, scope);
+        if (req !== logReqRef.current) return;
+        setViewer({ task, text, loading: false, logged: true });
       } catch (error) {
+        if (req !== logReqRef.current) return;
         setViewer({ task, text: errorMessage(error, t), loading: false, logged: true });
       }
       return;
@@ -239,9 +249,11 @@ function CronBody({ state }: { state: OperationState }) {
     setViewer({ task, text: "", loading: true, logged });
     if (!logged) { setViewer({ task, text: "", loading: false, logged }); return; }
     try {
-      const response = await v8Api.call<{ log: string }>("POST", "/api/v8/cron/log", { hostId, scope, name: task.name, lines: 300 });
+      const response = await v8Api.call<{ log: string }>("POST", "/api/v8/cron/log", { hostId, scope, name: task.name, lines: 300 }, { signal: controller.signal });
+      if (req !== logReqRef.current || controller.signal.aborted) return;
       setViewer({ task, text: response.log || "", loading: false, logged });
     } catch (error) {
+      if (req !== logReqRef.current || controller.signal.aborted) return;
       setViewer({ task, text: errorMessage(error, t), loading: false, logged });
     }
   }

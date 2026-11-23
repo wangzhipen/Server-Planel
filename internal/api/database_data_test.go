@@ -16,7 +16,8 @@ func TestDatabaseDataRequiresAdminConfirmationAndTypedValues(t *testing.T) {
 		{"member", "update", `{"engine":"mysql","credentialId":"db-mysql-host-1","database":"app","table":"items","confirm":true}`, 403, 0},
 		{"admin", "insert", `{"engine":"mysql","credentialId":"db-mysql-host-1","database":"app","table":"items","values":{"id":"1"}}`, 400, 0},
 		{"admin", "query", `{"engine":"mysql","credentialId":"db-mysql-host-1","database":"app","table":"items","filters":{"id":123}}`, 400, 0},
-		{"readonly", "query", `{"engine":"mysql","credentialId":"db-mysql-host-1","database":"app","table":"items","filters":{"id":"9007199254740993"}}`, 200, 1},
+		{"readonly", "query", `{"engine":"mysql","credentialId":"db-mysql-host-1","database":"app","table":"items","filters":{"id":"9007199254740993"}}`, 403, 0},
+		{"readonly", "query", `{"engine":"mysql","credentialId":"db-mysql-owned","database":"app","table":"items","filters":{"id":"9007199254740993"}}`, 200, 1},
 		{"admin", "insert", `{"engine":"mysql","credentialId":"db-mysql-host-1","database":"mysql","table":"user","values":{"id":"1"},"confirm":true}`, 400, 0},
 		{"admin", "arbitrary_sql", `{}`, 404, 0},
 	} {
@@ -24,6 +25,9 @@ func TestDatabaseDataRequiresAdminConfirmationAndTypedValues(t *testing.T) {
 			service := &databaseProbeService{result: protocol.DatabaseResponse{Success: true}}
 			engine, resolver := databaseProbeRouter(t, service, tc.role)
 			if _, err := resolver.Store("db-mysql-host-1", "root", "fixture-secret", ""); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := resolver.StoreOwned("user-1", "db-mysql-owned", "viewer", "viewer-secret", ""); err != nil {
 				t.Fatal(err)
 			}
 			req := httptest.NewRequest(http.MethodPost, "/api/v8/hosts/host-1/database/data/"+tc.action, strings.NewReader(tc.body))

@@ -698,6 +698,10 @@ func (s *Service) StartRestore(ctx context.Context, user hosts.User, conn Conn, 
 	if !config.Enabled {
 		return Restore{}, ErrOff
 	}
+	if !s.claim("restore:" + request.HostID) {
+		return Restore{}, ErrBusy
+	}
+	defer s.release("restore:" + request.HostID)
 	running, err := s.Store.Restores(ctx, request.HostID, true, 5)
 	if err != nil {
 		return Restore{}, err

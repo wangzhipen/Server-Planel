@@ -22,6 +22,9 @@ const NO_SHELL = /no such file|executable file not found|not found in \$PATH|exe
 /** A shell in a container, or in a temporary debug container next to it. */
 export function K8sTerminal({ cluster, namespace, pod, containers, canDebug }: { cluster: K8sCluster; namespace: string; pod: string; containers: string[]; canDebug: boolean }) {
   const [container, setContainer] = useState(containers[0] || "");
+  useEffect(() => {
+    setContainer((current) => (current && containers.includes(current) ? current : containers[0] || ""));
+  }, [containers]);
   const [debug, setDebug] = useState(false);
   const [session, setSession] = useState(0);
   const [status, setStatus] = useState<{ state: "connecting" | "open" | "closed"; message?: string; noShell?: boolean }>({ state: "connecting" });
@@ -31,6 +34,7 @@ export function K8sTerminal({ cluster, namespace, pod, containers, canDebug }: {
     if (!host.current) return;
     const term = new XTerm({ cursorBlink: true, fontSize: 13, fontFamily: terminalFonts[loadTerminalPrefs().font]?.family || terminalFonts.default.family, theme: palette.theme, scrollback: 5000 });
     term.open(host.current);
+    let disposed = false;
     let fit: { fit: () => void; proposeDimensions: () => { cols: number; rows: number } | undefined } | null = null;
     const params: Record<string, string> = { namespace, pod, container };
     if (debug) params.debug = "1";
@@ -44,6 +48,7 @@ export function K8sTerminal({ cluster, namespace, pod, containers, canDebug }: {
       if (size && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "resize", cols: size.cols, rows: size.rows }));
     };
     void import("@xterm/addon-fit").then(({ FitAddon }) => {
+      if (disposed) return;
       const addon = new FitAddon();
       term.loadAddon(addon);
       fit = addon;
@@ -100,7 +105,7 @@ export function K8sTerminal({ cluster, namespace, pod, containers, canDebug }: {
     element.addEventListener("contextmenu", contextMenu);
     const observer = new ResizeObserver(() => { fit?.fit(); sendResize(); });
     observer.observe(host.current);
-    return () => { element.removeEventListener("contextmenu", contextMenu); observer.disconnect(); input.dispose(); socket.close(); term.dispose(); };
+    return () => { disposed = true; element.removeEventListener("contextmenu", contextMenu); observer.disconnect(); input.dispose(); socket.close(); term.dispose(); };
   }, [cluster.id, namespace, pod, container, debug, session]);
   return (
     <div className="space-y-2">

@@ -17,15 +17,18 @@ import (
 )
 
 type windowsTerminal struct {
-	input       *windowsPipe
-	output      *windowsPipe
-	initial     []byte
-	readErr     error
-	console     windows.Handle
-	process     windows.Handle
-	consoleOnce sync.Once
-	closeOnce   sync.Once
-	cleanupOnce sync.Once
+	input        *windowsPipe
+	output       *windowsPipe
+	initial      []byte
+	readErr      error
+	console      windows.Handle
+	waitMu       sync.Mutex
+	process      windows.Handle
+	waitDone     chan struct{}
+	waitDoneOnce sync.Once
+	consoleOnce  sync.Once
+	closeOnce    sync.Once
+	cleanupOnce  sync.Once
 }
 
 type windowsPipe struct {
@@ -116,10 +119,11 @@ func startTerminal(ctx context.Context, command string, args []string, cols, row
 	_ = windows.CloseHandle(ptyInput)
 	_ = windows.CloseHandle(ptyOutput)
 	terminal := &windowsTerminal{
-		input:   &windowsPipe{handle: commandInput},
-		output:  &windowsPipe{handle: commandOutput},
-		console: console,
-		process: process.Process,
+		input:    &windowsPipe{handle: commandInput},
+		output:   &windowsPipe{handle: commandOutput},
+		console:  console,
+		process:  process.Process,
+		waitDone: make(chan struct{}),
 	}
 	if strings.EqualFold(filepath.Base(command), "powershell.exe") {
 		// A loaded host (antivirus scans, many sessions, a saturated CPU) can
@@ -242,19 +246,18 @@ func (t *windowsTerminal) Read(value []byte) (int, error) {
 
 func (t *windowsTerminal) Write(value []byte) (int, error) { return t.input.Write(value) }
 func (t *windowsTerminal) Resize(cols, rows int) error {
-	if err := windows.ResizePseudoConsole(t.console, windows.Coord{X: int16(cols), Y: int16(rows)}); err != nil {
-		return err
-	}
-	// ConPTY delivers the resize as an asynchronous console event. Waiting a
-	// bounded interval before the next input keeps PowerShell's RawUI
-	// dimensions consistent for callers that resize and immediately submit a
-	// command. A very short delay races the console event on loaded Windows
-	// agents, so keep this at a small but observable quarter second.
-	time.Sleep(250 * time.Millisecond)
-	return nil
+	return windows.ResizePseudoConsole(t.console, windows.Coord{X: int16(cols), Y: int16(rows)})
 }
 func (t *windowsTerminal) Wait() error {
-	result, err := windows.WaitForSingleObject(t.process, windows.INFINITE)
+	t.waitMu.Lock()
+	proc := t.process
+	if proc == 0 {
+		t.waitMu.Unlock()
+		return nil
+	}
+	t.waitMu.Unlock()
+	result, err := windows.WaitForSingleObject(proc, windows.INFINITE)
+	t.markWaitDone()
 	if err != nil {
 		return err
 	}
@@ -265,6 +268,14 @@ func (t *windowsTerminal) Wait() error {
 	return nil
 }
 
+func (t *windowsTerminal) markWaitDone() {
+	t.waitDoneOnce.Do(func() {
+		if t.waitDone != nil {
+			close(t.waitDone)
+		}
+	})
+}
+
 func (t *windowsTerminal) closeConsole() {
 	t.consoleOnce.Do(func() { windows.ClosePseudoConsole(t.console) })
 }
@@ -273,9 +284,13 @@ func (t *windowsTerminal) Close() error {
 	t.closeOnce.Do(func() {
 		// ClosePseudoConsole waits for attached clients to exit. Terminate the
 		// child and cancel pipe I/O first, then perform the bounded cleanup in a
-		// separate goroutine. This keeps an explicit close from racing Wait's
-		// console teardown and blocking the tunnel handler indefinitely.
-		_ = windows.TerminateProcess(t.process, 1)
+		// separate goroutine after Wait() observes process exit.
+		t.waitMu.Lock()
+		proc := t.process
+		t.waitMu.Unlock()
+		if proc != 0 {
+			_ = windows.TerminateProcess(proc, 1)
+		}
 		_ = windows.CancelIoEx(t.input.handle, nil)
 		_ = windows.CancelIoEx(t.output.handle, nil)
 		_ = t.input.Close()
@@ -287,14 +302,23 @@ func (t *windowsTerminal) Close() error {
 
 func (t *windowsTerminal) cleanup() {
 	t.cleanupOnce.Do(func() {
-		// A process may still be unwinding after TerminateProcess. Never wait
-		// forever in a request or tunnel goroutine; if it does not terminate in
-		// time, skip ClosePseudoConsole (which is itself an unbounded wait) and
-		// let the OS reclaim the handle with the process.
-		result, _ := windows.WaitForSingleObject(t.process, 5_000)
+		if t.waitDone != nil {
+			select {
+			case <-t.waitDone:
+			case <-time.After(5 * time.Second):
+			}
+		}
+		t.waitMu.Lock()
+		proc := t.process
+		t.process = 0
+		t.waitMu.Unlock()
+		if proc == 0 {
+			return
+		}
+		result, _ := windows.WaitForSingleObject(proc, 5_000)
 		if result == windows.WAIT_OBJECT_0 {
 			t.closeConsole()
 		}
-		_ = windows.CloseHandle(t.process)
+		_ = windows.CloseHandle(proc)
 	})
 }

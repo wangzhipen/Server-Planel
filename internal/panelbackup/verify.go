@@ -24,7 +24,7 @@ type VerifyReport struct {
 // to create and drop the throwaway one.
 func VerifyDump(ctx context.Context, dsn, dump string, options postgres.RestoreOptions) (VerifyReport, error) {
 	parsed, err := url.Parse(strings.TrimSpace(dsn))
-	if err != nil || parsed.Path == "" {
+	if err != nil || (strings.TrimPrefix(parsed.Path, "/") == "" && parsed.Query().Get("dbname") == "") {
 		return VerifyReport{}, postgres.ErrInvalidDSN
 	}
 	admin, err := sql.Open("pgx", dsn)
@@ -41,6 +41,9 @@ func VerifyDump(ctx context.Context, dsn, dump string, options postgres.RestoreO
 	defer func() { _, _ = admin.ExecContext(context.Background(), "DROP DATABASE IF EXISTS "+name+" WITH (FORCE)") }()
 	scratch := *parsed
 	scratch.Path = "/" + name
+	q := scratch.Query()
+	q.Del("dbname")
+	scratch.RawQuery = q.Encode()
 	if err := postgres.RunRestoreWithOptions(ctx, scratch.String(), dump, options); err != nil {
 		return VerifyReport{}, fmt.Errorf("备份无法恢复：%w", err)
 	}

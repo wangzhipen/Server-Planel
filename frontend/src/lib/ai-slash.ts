@@ -8,7 +8,7 @@ export const BUILTIN_SLASH = ["init", "plan", "review", "compact", "clear", "mod
 export type BuiltinSlash = (typeof BUILTIN_SLASH)[number];
 
 /** Built-ins that take words after them: picking one puts it in the composer. */
-export const SLASH_WITH_ARGS: ReadonlySet<BuiltinSlash> = new Set(["init", "review"]);
+export const SLASH_WITH_ARGS: ReadonlySet<BuiltinSlash> = new Set(["init", "review", "model"]);
 
 export const BUILTIN_SLASH_PREFIX = "builtin:";
 export const COMMAND_SLASH_PREFIX = "command:";

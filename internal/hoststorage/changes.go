@@ -96,14 +96,17 @@ if [ -n "$(ls -A "$mp" 2>/dev/null | grep -v '^lost+found$')" ]; then echo "__FA
 		fmt.Fprintf(&script, "printf '%%s\\n' %s >> /etc/fstab\n", quote(fmt.Sprintf("UUID=%s %s %s %s 0 %s", device.UUID, strings.ReplaceAll(mountpoint, " ", `\040`), device.FSType, options, pass)))
 		script.WriteString(fstabVerify)
 		// Mounting by the new line proves the line itself works.
-		script.WriteString(`if ! mount "$mp" >/tmp/server-panel-mount.err 2>&1; then
+		script.WriteString(`if ! mount_err=$(mount "$mp" 2>&1); then
   cp -p "$backup" /etc/fstab
-  echo "__FAILED__ 挂载失败，已恢复 /etc/fstab：$(head -c 300 /tmp/server-panel-mount.err)"
+  echo "__FAILED__ 挂载失败，已恢复 /etc/fstab：$(printf '%s' "$mount_err" | head -c 300)"
   exit 0
 fi
 `)
 	} else {
-		script.WriteString(`mount -t "$fs" -o "$opts" "$dev" "$mp" >/tmp/server-panel-mount.err 2>&1 || { echo "__FAILED__ 挂载失败：$(head -c 300 /tmp/server-panel-mount.err)"; exit 0; }
+		script.WriteString(`if ! mount_err=$(mount -t "$fs" -o "$opts" "$dev" "$mp" 2>&1); then
+  echo "__FAILED__ 挂载失败：$(printf '%s' "$mount_err" | head -c 300)"
+  exit 0
+fi
 `)
 	}
 	script.WriteString(`df -P -B1 "$mp" | tail -n 1
@@ -153,7 +156,7 @@ func (s *Service) Unmount(ctx context.Context, user hosts.User, hostID string, r
 	var script strings.Builder
 	fmt.Fprintf(&script, "mp=%s\n", quote(mountpoint))
 	if mounted {
-		script.WriteString(`if ! umount "$mp" >/tmp/server-panel-umount.err 2>&1; then
+		script.WriteString(`if ! umount "$mp" >/dev/null 2>&1; then
   users=$(fuser -vm "$mp" 2>&1 | awk 'NR>1 {print $NF}' | sort -u | head -n 8 | tr '\n' ' ')
   echo "__FAILED__ $mp 正在被使用，无法卸载。占用的程序：${users:--}"
   exit 0
@@ -253,12 +256,12 @@ if [ "$(lsblk -n -o NAME "$dev" 2>/dev/null | wc -l)" -ne 1 ]; then echo "__FAIL
 	if fstype == "xfs" {
 		script.WriteString(`set -- -f
 [ -n "$label" ] && set -- "$@" -L "$label"
-mkfs.xfs "$@" "$dev" >/tmp/server-panel-mkfs.out 2>&1 || { echo "__FAILED__ mkfs.xfs 失败：$(tail -c 300 /tmp/server-panel-mkfs.out)"; exit 0; }
+if ! mkfs_out=$(mkfs.xfs "$@" "$dev" 2>&1); then echo "__FAILED__ mkfs.xfs 失败：$(printf '%s' "$mkfs_out" | tail -c 300)"; exit 0; fi
 `)
 	} else {
 		script.WriteString(`set -- -F -q
 [ -n "$label" ] && set -- "$@" -L "$label"
-mkfs.ext4 "$@" "$dev" >/tmp/server-panel-mkfs.out 2>&1 || { echo "__FAILED__ mkfs.ext4 失败：$(tail -c 300 /tmp/server-panel-mkfs.out)"; exit 0; }
+if ! mkfs_out=$(mkfs.ext4 "$@" "$dev" 2>&1); then echo "__FAILED__ mkfs.ext4 失败：$(printf '%s' "$mkfs_out" | tail -c 300)"; exit 0; fi
 `)
 	}
 	script.WriteString("command -v udevadm >/dev/null 2>&1 && udevadm settle >/dev/null 2>&1\necho \"__DONE__\"\n")

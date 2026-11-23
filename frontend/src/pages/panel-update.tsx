@@ -73,8 +73,8 @@ export function PanelUpdateCard() {
         return;
       }
       try {
-        const response = await fetch(appPath("/api/v8/runtime"), { cache: "no-store", credentials: "include" });
-        const up = response.status < 500;
+        const response = await fetch("/api/v8/runtime", { cache: "no-store", credentials: "include" });
+        const up = response.ok;
         if (!up) seenDown = true;
         else if (seenDown) window.location.reload();
         else if (Date.now() - started > 15_000) void load();

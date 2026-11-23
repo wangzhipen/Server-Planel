@@ -364,14 +364,18 @@ func (h *AuditDetectHandler) Evidence(c *gin.Context) {
 		return
 	}
 	h.record(c, who, "audit.export", "investigation:"+item.ID, item.Name)
-	attachment(c, "evidence-"+time.Now().Format("20060102-150405")+"-"+item.ID[:8]+".zip", "application/zip")
+	shortID := item.ID
+	if len(shortID) > 8 {
+		shortID = shortID[:8]
+	}
+	attachment(c, "evidence-"+time.Now().Format("20060102-150405")+"-"+shortID+".zip", "application/zip")
 	if err := auditreport.WriteInvestigation(c.Request.Context(), c.Writer, h.Deps, item, who.Username); err != nil {
 		log.Printf("evidence package %s: %v", item.ID, err)
 	}
 }
 
 // maxUpload bounds an uploaded package.
-const maxUpload = 4 << 30
+const maxUpload = 256 << 20
 
 // Verify checks an uploaded evidence or compliance package (form field
 // "file").

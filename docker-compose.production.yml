@@ -1,15 +1,33 @@
 services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${PANEL_PG_USER:-panel}
+      POSTGRES_PASSWORD: ${PANEL_PG_PASSWORD:?PANEL_PG_PASSWORD is required}
+      POSTGRES_DB: ${PANEL_PG_DATABASE:-panel}
+    volumes:
+      - panel-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PANEL_PG_USER:-panel} -d ${PANEL_PG_DATABASE:-panel}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   panel:
     build:
       context: .
     restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
     env_file:
       - .env.production
     environment:
       PANEL_V4_BIND: 0.0.0.0:3000
       PANEL_V4_STATIC_DIR: /opt/server-panel/web/static
-      PANEL_V4_LEGACY_UI_DIR: /opt/server-panel
-      PANEL_V4_DB_PATH: /var/lib/server-panel/data/v4-panel.db
+      PANEL_V4_ASSETS_MODE: filesystem
+      PANEL_DATABASE_URL: ${PANEL_DATABASE_URL:-postgresql://${PANEL_PG_USER:-panel}:${PANEL_PG_PASSWORD}@postgres:5432/${PANEL_PG_DATABASE:-panel}?sslmode=disable}
       PANEL_CREDENTIAL_ENCRYPTION_KEY: ${PANEL_CREDENTIAL_ENCRYPTION_KEY}
     expose:
       - "3000"
@@ -40,6 +58,7 @@ services:
       - ./deploy/nginx/server-panel.conf:/etc/nginx/conf.d/default.conf:ro
 
 volumes:
+  panel-pgdata:
   panel-uploads:
   panel-logs:
   panel-auth:

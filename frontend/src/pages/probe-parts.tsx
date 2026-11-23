@@ -225,7 +225,7 @@ export function ResultTable({ kind, results }: { kind: string; results: ProbeRes
               <span className="w-40 truncate font-medium" title={result.nodeName}>{result.nodeName}</span>
               <span className="w-20 tabular-nums">{kind === "trace" || kind === "icp" || kind === "ip" || result.skipped ? "" : result.ok || result.latencyMs ? fmtMs(result.latencyMs) : "—"}</span>
               <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={facts}>{facts}</span>
-              {kind === "icp" && typeof result.detail?.verifyUrl === "string" && <a className="inline-flex items-center gap-1 text-xs text-primary hover:underline" href={result.detail.verifyUrl} target="_blank" rel="noreferrer">{tx("工信部核实", "Verify at MIIT")}<ExternalLink className="h-3 w-3" /></a>}
+              {kind === "icp" && typeof result.detail?.verifyUrl === "string" && /^https?:\/\//i.test(result.detail.verifyUrl.trim()) && <a className="inline-flex items-center gap-1 text-xs text-primary hover:underline" href={result.detail.verifyUrl.trim()} target="_blank" rel="noreferrer noopener">{tx("工信部核实", "Verify at MIIT")}<ExternalLink className="h-3 w-3" /></a>}
               {expandable && <PlainButton type="button" className="text-xs text-primary hover:underline" onClick={() => setOpen(open === key ? "" : key)}>{open === key ? tx("收起", "Hide") : kind === "trace" ? tx("查看路由", "Hops") : tx("查看详情", "Details")}</PlainButton>}
             </div>
             {result.error ? <p className={cn("mt-1 pl-5 text-xs", result.skipped ? "text-muted-foreground" : "text-destructive")}>{result.skipped ? tx("未执行：", "Not run: ") : ""}{result.error}</p> : null}
@@ -353,7 +353,7 @@ export function DomainCheck() {
             <div className="space-y-2"><p className="text-sm font-medium">{tx("境内访问", "From mainland China")} <span className="font-normal text-muted-foreground">{report.url}</span></p><ResultTable kind="http" results={report.domestic} /></div>
             {report.overseas.length > 0 ? <div className="space-y-2"><p className="text-sm font-medium">{tx("境外访问", "From abroad")}</p><ResultTable kind="http" results={report.overseas} /></div> : <p className="text-xs text-muted-foreground">{tx("开启公共节点（右上角「拨测设置」）后，会同时从境内外多个网络访问做对比。", "Enable public nodes (Probe settings, top right) to compare networks inside and outside mainland China.")}</p>}
             {icp && <div className="space-y-2"><p className="text-sm font-medium">{tx("ICP 备案", "ICP filing")}</p><ResultTable kind="icp" results={[icp]} /></div>}
-            <div className="flex flex-wrap gap-3 text-xs">{report.links.map((link) => <a key={link.url} href={link.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">{link.name}<ExternalLink className="h-3 w-3" /></a>)}</div>
+            <div className="flex flex-wrap gap-3 text-xs">{report.links.filter((link) => /^https?:\/\//i.test(link.url.trim())).map((link) => <a key={link.url} href={link.url.trim()} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 text-primary hover:underline">{link.name}<ExternalLink className="h-3 w-3" /></a>)}</div>
             <p className="text-xs text-muted-foreground">{tx("QQ、微信内的链接拦截由腾讯判定，只能在腾讯的页面查询（需要验证码），所以这里提供入口而不自动查询。", "QQ and WeChat link blocks are decided by Tencent and can only be queried on Tencent's page (with a captcha), so it is linked instead of queried.")}</p>
           </div>
         )}

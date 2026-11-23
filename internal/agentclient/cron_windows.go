@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/exec"
@@ -29,6 +30,44 @@ func cronDir() string { return filepath.Join(os.Getenv("ProgramData"), "ServerPa
 func cronPath() string { return filepath.Join(cronDir(), "crontab") }
 func cronLogPath(name string) string {
 	return filepath.Join(cronDir(), "cron-logs", name+".log")
+}
+
+func validWindowsCronName(value string) bool {
+	value = strings.TrimSpace(value)
+	if len(value) == 0 || len(value) > 64 {
+		return false
+	}
+	for _, r := range value {
+		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' || r == '.') {
+			return false
+		}
+	}
+	return !strings.Contains(value, "..")
+}
+
+func tailFileBounded(path string, maxLines int, maxBytes int64) string {
+	file, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return ""
+	}
+	size := info.Size()
+	if size > maxBytes {
+		_, _ = file.Seek(size-maxBytes, 0)
+	}
+	data, err := io.ReadAll(io.LimitReader(file, maxBytes))
+	if err != nil {
+		return ""
+	}
+	lines := strings.Split(strings.TrimRight(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n"), "\n")
+	if len(lines) > maxLines {
+		lines = lines[len(lines)-maxLines:]
+	}
+	return strings.Join(lines, "\n")
 }
 
 func readCrontab() []string {
@@ -116,7 +155,10 @@ func windowsCronOperation(request protocol.OperationRequest) (string, error) {
 		if request.Name == "" {
 			return "", nil
 		}
-		return tailFile(cronLogPath(request.Name), 200), nil
+		if !validWindowsCronName(request.Name) {
+			return "", errors.New("invalid cron job name")
+		}
+		return tailFileBounded(cronLogPath(request.Name), 200, 512<<10), nil
 	case "create", "update":
 		entry := cronLine{schedule: strings.Join(strings.Fields(request.Schedule), " "), command: strings.ReplaceAll(request.Command, "%", `\%`), name: request.Name, enabled: true}
 		if index := find(); index >= 0 {

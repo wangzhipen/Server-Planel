@@ -61,9 +61,14 @@ export function HostProfileCard({ hostId, isAdmin }: { hostId: string; isAdmin: 
   }, [saved, editing, hostId]);
 
   async function save() {
+    const renewUrl = (draft.renewUrl || "").trim();
+    if (renewUrl && !/^https?:\/\//i.test(renewUrl)) {
+      toast(tx("续费链接无效", "Invalid renewal link"), tx("续费链接仅支持 http:// 或 https:// 协议。", "Renewal link must start with http:// or https://."));
+      return;
+    }
     setBusy(true);
     try {
-      await v8Api.call("PUT", `/api/v8/hosts/${encodeURIComponent(hostId)}/profile`, { expiresOn: draft.expiresOn || "", provider: draft.provider || "", renewUrl: draft.renewUrl || "", owner: draft.owner || "", note: draft.note || "" });
+      await v8Api.call("PUT", `/api/v8/hosts/${encodeURIComponent(hostId)}/profile`, { expiresOn: draft.expiresOn || "", provider: draft.provider || "", renewUrl, owner: draft.owner || "", note: draft.note || "" });
       invalidateAsyncCache((key) => key.includes(PROFILES_KEY));
       profiles.reload();
       setEditing(false);
@@ -104,7 +109,7 @@ export function HostProfileCard({ hostId, isAdmin }: { hostId: string; isAdmin: 
         <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
           <div><dt className="text-xs text-muted-foreground">{tx("到期日", "Expires on")}</dt><dd className="flex flex-wrap items-center gap-2">{saved?.expiresOn || "—"}{days !== undefined && <span className={cn("text-xs", days <= 7 ? "text-destructive" : days <= 30 ? "text-warning" : "text-muted-foreground")}>{days < 0 ? tx("已过期 {n} 天", "{n} days ago", { n: -days }) : days === 0 ? tx("今天", "today") : tx("还剩 {n} 天", "{n} days left", { n: days })}</span>}</dd></div>
           <div><dt className="text-xs text-muted-foreground">{tx("服务商", "Provider")}</dt><dd>{saved?.provider || "—"}</dd></div>
-          <div><dt className="text-xs text-muted-foreground">{tx("续费链接", "Renewal link")}</dt><dd className="min-w-0">{saved?.renewUrl ? <a href={saved.renewUrl} target="_blank" rel="noreferrer noopener" className="inline-flex max-w-full items-center gap-1 truncate text-primary hover:underline"><span className="truncate">{saved.renewUrl}</span><ExternalLink className="h-3 w-3 shrink-0" /></a> : "—"}</dd></div>
+          <div><dt className="text-xs text-muted-foreground">{tx("续费链接", "Renewal link")}</dt><dd className="min-w-0">{saved?.renewUrl ? (/^https?:\/\//i.test(saved.renewUrl.trim()) ? <a href={saved.renewUrl.trim()} target="_blank" rel="noreferrer noopener" className="inline-flex max-w-full items-center gap-1 truncate text-primary hover:underline"><span className="truncate">{saved.renewUrl}</span><ExternalLink className="h-3 w-3 shrink-0" /></a> : <span className="truncate">{saved.renewUrl}</span>) : "—"}</dd></div>
           <div><dt className="text-xs text-muted-foreground">{tx("负责人", "Owner")}</dt><dd>{saved?.owner || "—"}</dd></div>
           {saved?.note && <div className="sm:col-span-2"><dt className="text-xs text-muted-foreground">{tx("备注", "Note")}</dt><dd className="whitespace-pre-wrap break-words">{saved.note}</dd></div>}
         </dl>

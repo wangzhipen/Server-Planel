@@ -121,12 +121,14 @@ func (c *agentConn) Read(p []byte) (int, error) {
 		c.deadlineMu.Lock()
 		deadline := c.deadline
 		c.deadlineMu.Unlock()
+		var cancel context.CancelFunc
 		if !deadline.IsZero() {
-			var cancel context.CancelFunc
 			ctx, cancel = context.WithDeadline(ctx, deadline)
-			defer cancel()
 		}
 		frame, err := c.channel.Receive(ctx)
+		if cancel != nil {
+			cancel()
+		}
 		if err != nil {
 			if errors.Is(err, context.DeadlineExceeded) {
 				return 0, timeoutError{}

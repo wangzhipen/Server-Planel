@@ -186,7 +186,14 @@ func (s *Service) Logout(ctx context.Context, token string) error {
 	if token == "" {
 		return nil
 	}
-	return s.store.DeleteSession(ctx, tokenKey(token))
+	key := tokenKey(token)
+	s.verifiedMu.Lock()
+	delete(s.verified, key)
+	s.verifiedMu.Unlock()
+	s.touchMu.Lock()
+	delete(s.touched, key)
+	s.touchMu.Unlock()
+	return s.store.DeleteSession(ctx, key)
 }
 func tokenKey(token string) string {
 	digest := sha256.Sum256([]byte(token))

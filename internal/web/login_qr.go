@@ -12,6 +12,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -119,19 +120,50 @@ func (s *Server) qrLoginEnabled(request *http.Request) bool {
 	return !page.QRLoginDisabled && s.services.Auth != nil
 }
 
-// panelBaseURL is the address a phone should open: the configured public
-// address, or the one this browser used.
+// panelBaseURL is the address a phone or email link should open: the configured
+// public address, or a validated request host (checked against PANEL_ALLOWED_HOSTS
+// when set).
 func (s *Server) panelBaseURL(request *http.Request) string {
 	if s.services.Settings != nil {
-		if system, err := s.services.Settings.SystemSettings(request.Context()); err == nil && system.PublicURL != "" {
-			return strings.TrimRight(system.PublicURL, "/")
+		if system, err := s.services.Settings.SystemSettings(request.Context()); err == nil && strings.TrimSpace(system.PublicURL) != "" {
+			return strings.TrimRight(strings.TrimSpace(system.PublicURL), "/")
 		}
+	}
+	host := sanitizePanelHost(request.Host)
+	if host == "" {
+		return ""
 	}
 	scheme := "http"
 	if s.secureCookie(request) {
 		scheme = "https"
 	}
-	return scheme + "://" + request.Host
+	return scheme + "://" + host
+}
+
+func sanitizePanelHost(raw string) string {
+	host := strings.TrimSpace(raw)
+	if host == "" || strings.ContainsAny(host, " \t\r\n/@\\") {
+		return ""
+	}
+	parsed, err := url.Parse("http://" + host)
+	if err != nil || parsed.Host != host || parsed.Hostname() == "" {
+		return ""
+	}
+	if allowed := strings.TrimSpace(os.Getenv("PANEL_ALLOWED_HOSTS")); allowed != "" {
+		hostname := strings.ToLower(parsed.Hostname())
+		matched := false
+		for _, item := range strings.Split(allowed, ",") {
+			candidate := strings.ToLower(strings.TrimSpace(item))
+			if candidate != "" && (candidate == hostname || candidate == strings.ToLower(host)) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return ""
+		}
+	}
+	return host
 }
 
 func (s *Server) qrLoginScript(writer http.ResponseWriter, request *http.Request) {
@@ -311,8 +343,12 @@ func (s *Server) qrLoginApprove(writer http.ResponseWriter, request *http.Reques
 			http.Error(writer, "invalid request", http.StatusBadRequest)
 			return
 		}
-		// Same-origin form posts only.
-		if origin := request.Header.Get("Origin"); origin != "" && origin != "null" {
+		// Same-origin form posts only; reject Origin: null (e.g. sandboxed iframes).
+		if origin := request.Header.Get("Origin"); origin != "" {
+			if origin == "null" {
+				http.Error(writer, "cross-origin request refused", http.StatusForbidden)
+				return
+			}
 			if parsed, err := url.Parse(origin); err != nil || parsed.Host != request.Host {
 				http.Error(writer, "cross-origin request refused", http.StatusForbidden)
 				return

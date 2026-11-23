@@ -7,8 +7,11 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"sort"
 	"syscall"
 	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/softwarebroker"
 )
 
 // runShellCommand runs one panel command with /bin/sh as the Agent account,
@@ -17,6 +20,10 @@ import (
 // The command's whole process group is killed at the deadline, and when the
 // panel closes the session.
 func runShellCommand(parent context.Context, command string, timeoutSeconds int) (string, int, error) {
+	return runShellCommandWithEnv(parent, command, nil, timeoutSeconds)
+}
+
+func runShellCommandWithEnv(parent context.Context, command string, extraEnv map[string]string, timeoutSeconds int) (string, int, error) {
 	if timeoutSeconds <= 0 {
 		timeoutSeconds = 60
 	}
@@ -30,6 +37,18 @@ func runShellCommand(parent context.Context, command string, timeoutSeconds int)
 	}
 	if os.Getenv("PATH") == "" {
 		cmd.Env = append(cmd.Env, "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+	}
+	if len(extraEnv) > 0 {
+		keys := make([]string, 0, len(extraEnv))
+		for k := range extraEnv {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			if softwarebroker.AllowedSecretEnvKey(k) {
+				cmd.Env = append(cmd.Env, k+"="+extraEnv[k])
+			}
+		}
 	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }

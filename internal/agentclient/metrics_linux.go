@@ -3,6 +3,7 @@ package agentclient
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"net"
 	"os"
@@ -176,7 +177,13 @@ func parseCPU(raw string) cpuTimes {
 	for _, line := range strings.Split(raw, "\n") {
 		f := strings.Fields(line)
 		if len(f) >= 6 && f[0] == "cpu" {
-			n := func(i int) uint64 { v, _ := strconv.ParseUint(f[i], 10, 64); return v }
+			n := func(i int) uint64 {
+				if i >= len(f) {
+					return 0
+				}
+				v, _ := strconv.ParseUint(f[i], 10, 64)
+				return v
+			}
 			return cpuTimes{n(1), n(3), n(4), n(5), n(1) + n(2) + n(3) + n(4) + n(5) + n(6) + n(7) + n(8)}
 		}
 	}
@@ -238,7 +245,9 @@ func (c *LinuxCollector) disk(now time.Time) []monitoring.DiskIOSample {
 }
 func (c *LinuxCollector) disks() []monitoring.DiskSample {
 	out := []monitoring.DiskSample{}
-	b, _ := exec.Command("df", "-P", "-B1", "-x", "tmpfs", "-x", "devtmpfs").Output()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	b, _ := exec.CommandContext(ctx, "df", "-P", "-B1", "-x", "tmpfs", "-x", "devtmpfs").Output()
 	for _, line := range strings.Split(string(b), "\n") {
 		f := strings.Fields(line)
 		if len(f) < 6 || f[0] == "Filesystem" {

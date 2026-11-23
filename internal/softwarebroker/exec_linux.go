@@ -5,12 +5,16 @@ package softwarebroker
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"os/exec"
+	"sort"
 	"strings"
 	"syscall"
 	"time"
@@ -19,16 +23,31 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 )
 
-// serveExec runs one shell command as root: the same authority /v1/terminal
-// already gives the authorized Agent process, without a terminal to drive.
+// serveExec runs one shell command as root when permitted by broker policy.
 // The command stops when the Agent hangs up or at its deadline.
 func (h *handler) serveExec(w http.ResponseWriter, r *http.Request) {
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, MaxExecCommandBytes+4096))
+	if h.disableRootExec {
+		h.audit(r, "/v1/exec", "root", false, "disabled by broker policy")
+		http.Error(w, "root exec endpoint is disabled by broker policy", http.StatusForbidden)
+		return
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, MaxExecCommandBytes+8192))
 	decoder.DisallowUnknownFields()
 	var request protocol.OperationRequest
 	if decoder.Decode(&request) != nil || decoder.Decode(&struct{}{}) != io.EOF || !validExec(request) {
+		h.audit(r, "/v1/exec", "root", false, "invalid exec request")
 		http.Error(w, "exec request is not allowed", http.StatusBadRequest)
 		return
+	}
+	if h.execSlots != nil {
+		select {
+		case h.execSlots <- struct{}{}:
+			defer func() { <-h.execSlots }()
+		default:
+			h.audit(r, "/v1/exec", "root", false, "exec concurrency limit reached")
+			http.Error(w, "root exec helper is busy", http.StatusTooManyRequests)
+			return
+		}
 	}
 	seconds := request.TimeoutSeconds
 	if seconds <= 0 {
@@ -36,7 +55,9 @@ func (h *handler) serveExec(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(seconds)*time.Second)
 	defer cancel()
-	output, code, err := runRootCommand(ctx, request.Command)
+	sum := sha256.Sum256([]byte(request.Command))
+	output, code, err := runRootCommandWithEnv(ctx, request.Command, request.Env)
+	h.audit(r, "/v1/exec", "root", true, fmt.Sprintf("len=%d sha256=%s envKeys=%d timeout=%ds exit=%d", len(request.Command), hex.EncodeToString(sum[:8]), len(request.Env), seconds, code))
 	result := protocol.OperationResponse{Success: err == nil, Area: request.Area, Action: request.Action, Output: output, ExitCode: code, Identity: "root"}
 	if err != nil {
 		result.Error = err.Error()
@@ -46,15 +67,20 @@ func (h *handler) serveExec(w http.ResponseWriter, r *http.Request) {
 }
 
 func validExec(request protocol.OperationRequest) bool {
-	return request.Area == "exec" && request.Action == "root" && strings.TrimSpace(request.Command) != "" &&
+	return request.Area == "exec" && request.Action == "root" && request.Confirm && strings.TrimSpace(request.Command) != "" &&
 		len(request.Command) <= MaxExecCommandBytes && !strings.ContainsRune(request.Command, 0) &&
-		request.TimeoutSeconds >= 0 && request.TimeoutSeconds <= MaxExecSeconds && request.Name == "" && request.Secret == ""
+		request.TimeoutSeconds >= 0 && request.TimeoutSeconds <= MaxExecSeconds &&
+		request.Name == "" && request.Secret == "" && ValidateExecEnv(request.Env)
 }
 
 // runRootCommand starts a clean root environment instead of inheriting the
 // broker's: uid and gid 0 with root's only group, root's HOME and a full PATH.
 // A background job left behind by a finished command keeps running.
 func runRootCommand(ctx context.Context, command string) (string, int, error) {
+	return runRootCommandWithEnv(ctx, command, nil)
+}
+
+func runRootCommandWithEnv(ctx context.Context, command string, extraEnv map[string]string) (string, int, error) {
 	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", command)
 	cmd.Dir = "/root"
 	if info, err := os.Stat(cmd.Dir); err != nil || !info.IsDir() {
@@ -65,6 +91,18 @@ func runRootCommand(ctx context.Context, command string) (string, int, error) {
 		"HOME=/root", "USER=root", "LOGNAME=root", "SHELL=/bin/sh",
 		"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
 		"LANG=" + locale, "LC_ALL=" + locale,
+	}
+	if len(extraEnv) > 0 {
+		keys := make([]string, 0, len(extraEnv))
+		for k := range extraEnv {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			if AllowedSecretEnvKey(k) {
+				cmd.Env = append(cmd.Env, k+"="+extraEnv[k])
+			}
+		}
 	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Credential: &syscall.Credential{Uid: 0, Gid: 0, Groups: []uint32{0}}}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }

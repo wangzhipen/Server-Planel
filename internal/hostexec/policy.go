@@ -1,7 +1,12 @@
 package hostexec
 
 import (
+	"net"
+	"net/url"
+	"strconv"
 	"strings"
+
+	"github.com/dapenginfo/server-panel-v4/internal/netguard"
 )
 
 // readOnlyPrograms may run without a human confirmation. Each entry is a
@@ -133,7 +138,7 @@ func positional(args []string) []string {
 // option that writes, uploads, posts or loads a config needs approval, as do
 // cloud metadata endpoints.
 func readOnlyCurl(args []string) bool {
-	withValue := map[string]bool{"-m": true, "--max-time": true, "--connect-timeout": true, "-w": true, "--write-out": true, "-H": true, "--header": true, "-A": true, "--user-agent": true, "--resolve": true, "-e": true, "--referer": true, "--retry": true}
+	withValue := map[string]bool{"-m": true, "--max-time": true, "--connect-timeout": true, "-w": true, "--write-out": true, "-H": true, "--header": true, "-A": true, "--user-agent": true, "-e": true, "--referer": true, "--retry": true}
 	bare := map[string]bool{"--silent": true, "--show-error": true, "--head": true, "--include": true, "--location": true, "--insecure": true, "--verbose": true, "--fail": true, "--compressed": true, "--http1.1": true, "--http2": true, "--ipv4": true, "--ipv6": true, "--no-progress-meter": true}
 	for index := 0; index < len(args); index++ {
 		arg := args[index]
@@ -164,9 +169,57 @@ func readOnlyCurl(args []string) bool {
 			if strings.Contains(arg, "://") && !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
 				return false
 			}
+			if isMetadataTarget(arg) {
+				return false
+			}
 		}
 	}
 	return true
+}
+
+func isMetadataTarget(raw string) bool {
+	target := raw
+	if !strings.Contains(target, "://") {
+		target = "http://" + target
+	}
+	parsed, err := url.Parse(target)
+	if err != nil {
+		return true
+	}
+	host := strings.Trim(strings.ToLower(parsed.Hostname()), "[]")
+	if host == "" {
+		return false
+	}
+	if ip := parseFlexibleIP(host); ip != nil && netguard.Metadata(ip) {
+		return true
+	}
+	return false
+}
+
+// parseFlexibleIP handles standard IPs, IPv4-mapped IPv6, and integer/hex/octal IPv4 forms.
+func parseFlexibleIP(host string) net.IP {
+	if ip := net.ParseIP(host); ip != nil {
+		if v4 := ip.To4(); v4 != nil {
+			return v4
+		}
+		return ip
+	}
+	if n, err := strconv.ParseUint(host, 0, 32); err == nil {
+		return net.IPv4(byte(n>>24), byte(n>>16), byte(n>>8), byte(n))
+	}
+	parts := strings.Split(host, ".")
+	if len(parts) == 4 {
+		var octets [4]byte
+		for i, part := range parts {
+			v, err := strconv.ParseUint(part, 0, 8)
+			if err != nil {
+				return nil
+			}
+			octets[i] = byte(v)
+		}
+		return net.IPv4(octets[0], octets[1], octets[2], octets[3])
+	}
+	return nil
 }
 
 func firstArg(args []string) string {

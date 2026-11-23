@@ -140,6 +140,9 @@ export function installSlowRequestTracking() {
 /** A short name for a change: its kind and the API path without ids' noise. */
 export function describeUnsent(request: Pick<UnsentRequest, "method" | "path">) {
   const verb = request.method === "DELETE" ? localize("删除", "Delete") : request.method === "POST" ? localize("提交", "Submit") : localize("修改", "Change");
-  const path = request.path.split("?")[0].replace(/^\/api\/v\d+\//, "").split("/").map((part) => part.length > 24 ? part.slice(0, 10) + "…" + part.slice(-6) : decodeURIComponent(part)).join("/");
+  const path = request.path.split("?")[0].replace(/^\/api\/v\d+\//, "").split("/").map((part) => {
+    if (part.length > 24) return part.slice(0, 10) + "…" + part.slice(-6);
+    try { return decodeURIComponent(part); } catch { return part; }
+  }).join("/");
   return `${verb} ${path}`;
 }

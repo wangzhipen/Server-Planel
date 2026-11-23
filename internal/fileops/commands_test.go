@@ -42,7 +42,7 @@ func TestTrashCommands(t *testing.T) {
 
 func TestGrep(t *testing.T) {
 	command, err := GrepCommand("/etc", "listen 80", true)
-	if err != nil || !strings.Contains(command, "-F -i") || !strings.Contains(command, "-e 'listen 80' -- '/etc'") {
+	if err != nil || !strings.Contains(command, "-F -i") || !strings.Contains(command, "realpath -e -- '/etc'") || !strings.Contains(command, "-e 'listen 80' -- \"$R\"") {
 		t.Fatalf("%q %v", command, err)
 	}
 	if _, err := GrepCommand("/etc", "a\nb", false); err == nil {

@@ -144,6 +144,9 @@ type paletteReturn struct {
 // quickPalette opens the search from anywhere. Pressed again over the client it
 // closes, the same as Ctrl+K.
 func (a *App) quickPalette() {
+	if a.locked {
+		return
+	}
 	main := a.primary()
 	if main == nil || !main.ready {
 		a.showMain()
@@ -162,6 +165,9 @@ func (a *App) quickPalette() {
 // dropTerminal slides the drop-down terminal in from the top of the client,
 // from anywhere. Pressed again over the client it slides away.
 func (a *App) dropTerminal() {
+	if a.locked {
+		return
+	}
 	main := a.primary()
 	if main == nil || !main.ready {
 		a.showMain()

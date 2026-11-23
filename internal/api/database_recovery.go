@@ -287,12 +287,12 @@ func (h *DatabaseHandler) userStatements(ctx context.Context, actor hosts.User, 
 }
 
 // requestFor rebuilds a database request for a recovery point.
-func (h *DatabaseHandler) requestFor(ctx context.Context, point recovery.Point, action string) (protocol.DatabaseRequest, error) {
+func (h *DatabaseHandler) requestFor(ctx context.Context, actor hosts.User, point recovery.Point, action string) (protocol.DatabaseRequest, error) {
 	port, _ := strconv.Atoi(point.Meta["port"])
 	if point.Meta["credentialId"] == "" {
 		return protocol.DatabaseRequest{}, errors.New("the recovery point does not name the database credential")
 	}
-	request, _, err := h.requestFromInput(ctx, generatedDatabaseRequest(point.Meta["engine"], port, point.Meta["credentialId"]), action, "")
+	request, _, err := h.requestFromInput(ctx, actor, generatedDatabaseRequest(point.Meta["engine"], port, point.Meta["credentialId"]), action, "")
 	return request, err
 }
 
@@ -307,7 +307,7 @@ func (r databaseRestorer) newName(point recovery.Point, at time.Time) string {
 }
 
 func (r databaseRestorer) exists(ctx context.Context, actor hosts.User, point recovery.Point, name string) (bool, error) {
-	request, err := r.h.requestFor(ctx, point, "list_databases")
+	request, err := r.h.requestFor(ctx, actor, point, "list_databases")
 	if err != nil {
 		return false, err
 	}
@@ -380,7 +380,7 @@ func (r databaseRestorer) Restore(ctx context.Context, actor hosts.User, point *
 	}
 	created := false
 	if !exists {
-		create, err := r.h.requestFor(ctx, *point, "create_database")
+		create, err := r.h.requestFor(ctx, actor, *point, "create_database")
 		if err != nil {
 			return recovery.Restoration{}, err
 		}
@@ -390,7 +390,7 @@ func (r databaseRestorer) Restore(ctx context.Context, actor hosts.User, point *
 		}
 		created = true
 	}
-	restore, err := r.h.requestFor(ctx, *point, "restore")
+	restore, err := r.h.requestFor(ctx, actor, *point, "restore")
 	if err != nil {
 		return recovery.Restoration{}, err
 	}
@@ -403,7 +403,7 @@ func (r databaseRestorer) Restore(ctx context.Context, actor hosts.User, point *
 		}
 		return recovery.Restoration{}, firstError(err, response.Error, "the dump could not be imported")
 	}
-	base, _ := r.h.requestFor(ctx, *point, databaseservice.SQLAction)
+	base, _ := r.h.requestFor(ctx, actor, *point, databaseservice.SQLAction)
 	got, countErr := r.h.tableCounts(ctx, actor, point.HostID, base, target)
 	restoration.Verified, restoration.Detail = compareTables(point.Manifest.Tables, got, countErr)
 	if table := point.Meta["table"]; table != "" {
@@ -444,7 +444,7 @@ func (r databaseRestorer) Revert(ctx context.Context, actor hosts.User, point *r
 	if restoration.Undo["created"] != "1" {
 		return errors.New("the database was overwritten in place; the copy taken before the import is next to the dump (pre-restore-*.sql)")
 	}
-	drop, err := r.h.requestFor(ctx, *point, "delete_database")
+	drop, err := r.h.requestFor(ctx, actor, *point, "delete_database")
 	if err != nil {
 		return err
 	}
@@ -471,7 +471,7 @@ func (r databaseUserRestorer) statements(payload []byte) ([]string, error) {
 }
 
 func (r databaseUserRestorer) exists(ctx context.Context, actor hosts.User, point recovery.Point) (bool, error) {
-	request, err := r.h.requestFor(ctx, point, "list_users")
+	request, err := r.h.requestFor(ctx, actor, point, "list_users")
 	if err != nil {
 		return false, err
 	}
@@ -528,7 +528,7 @@ func (r databaseUserRestorer) Restore(ctx context.Context, actor hosts.User, poi
 	restoration := recovery.Restoration{Mode: recovery.ModeAuto, Target: point.Meta["user"], Undo: map[string]string{"user": point.Meta["user"]}}
 	ran := 0
 	for _, statement := range statements {
-		request, err := r.h.requestFor(ctx, *point, databaseservice.SQLAction)
+		request, err := r.h.requestFor(ctx, actor, *point, databaseservice.SQLAction)
 		if err != nil {
 			return recovery.Restoration{}, err
 		}
@@ -553,7 +553,7 @@ func (r databaseUserRestorer) Restore(ctx context.Context, actor hosts.User, poi
 }
 
 func (r databaseUserRestorer) Revert(ctx context.Context, actor hosts.User, point *recovery.Point, restoration recovery.Restoration) error {
-	request, err := r.h.requestFor(ctx, *point, "delete_user")
+	request, err := r.h.requestFor(ctx, actor, *point, "delete_user")
 	if err != nil {
 		return err
 	}

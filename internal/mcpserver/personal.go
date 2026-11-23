@@ -106,12 +106,12 @@ func clientArgs(server ai.PersonalMCP) map[string]any {
 	return map[string]any{"source": server.Source, "root": server.Cwd, "name": server.Name, "fingerprint": server.Fingerprint}
 }
 
-func (c *Client) personalExternal(server ai.PersonalMCP) External {
-	return External{ID: "personal:" + server.Key + "|" + server.Fingerprint, Name: server.Name, URL: server.URL, Enabled: true, Headers: server.Headers, plain: true}
+func (c *Client) personalExternal(server ai.PersonalMCP, role string) External {
+	return External{ID: "personal:" + server.Key + "|" + server.Fingerprint, Name: server.Name, URL: server.URL, Enabled: true, Headers: server.Headers, plain: true, publicOnly: !strings.EqualFold(role, "admin")}
 }
 
 // listPersonal asks a server for its tools.
-func (c *Client) listPersonal(ctx context.Context, userID string, server ai.PersonalMCP) listing {
+func (c *Client) listPersonal(ctx context.Context, userID, role string, server ai.PersonalMCP) listing {
 	result := listing{at: time.Now()}
 	listCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
@@ -124,7 +124,7 @@ func (c *Client) listPersonal(ctx context.Context, userID string, server ai.Pers
 		result.serverName, result.tools = out.ServerName, out.Tools
 		return result
 	}
-	current, err := c.tools(listCtx, c.personalExternal(server))
+	current, err := c.tools(listCtx, c.personalExternal(server, role))
 	current.err = err
 	return current
 }
@@ -132,7 +132,7 @@ func (c *Client) listPersonal(ctx context.Context, userID string, server ai.Pers
 // personalTools are a server's tools, from a listing at most five minutes
 // old; a server not listed yet is waited for briefly, then left to the next
 // turn.
-func (c *Client) personalListing(ctx context.Context, userID string, server ai.PersonalMCP) (listing, bool) {
+func (c *Client) personalListing(ctx context.Context, userID, role string, server ai.PersonalMCP) (listing, bool) {
 	id := server.Key + "|" + server.Fingerprint
 	personal.mu.Lock()
 	cached, ok := personal.listings[id]
@@ -145,8 +145,18 @@ func (c *Client) personalListing(ctx context.Context, userID string, server ai.P
 		finished = make(chan struct{})
 		personal.running[id] = finished
 		go func() {
-			current := c.listPersonal(context.WithoutCancel(ctx), userID, server)
+			current := c.listPersonal(context.WithoutCancel(ctx), userID, role, server)
 			personal.mu.Lock()
+			if len(personal.listings) > 500 {
+				for k, v := range personal.listings {
+					if time.Since(v.at) > personalKeep {
+						delete(personal.listings, k)
+					}
+				}
+				if len(personal.listings) > 500 {
+					personal.listings = map[string]listing{}
+				}
+			}
 			personal.listings[id] = current
 			delete(personal.running, id)
 			personal.mu.Unlock()
@@ -213,7 +223,7 @@ func (c *Client) PersonalTools(ctx context.Context, userID, role string) []ai.Lo
 	out := []ai.LocalTool{}
 	used := map[string]bool{}
 	for _, server := range servers {
-		current, ok := c.personalListing(ctx, userID, server)
+		current, ok := c.personalListing(ctx, userID, role, server)
 		if !ok || current.err != nil {
 			continue
 		}
@@ -249,7 +259,7 @@ func (c *Client) PersonalTools(ctx context.Context, userID, role string) []ai.Lo
 				NoVerify: "MCP 工具由外部服务器实现，面板无法检查它的结果",
 				NoUndo:   "MCP 工具由外部服务器实现，面板无法撤销它做的事",
 				Run: func(ctx context.Context, call ai.LocalCall) (any, error) {
-					return c.callPersonal(ctx, call.UserID, server, toolName, call.Arguments)
+					return c.callPersonal(ctx, call.UserID, call.Role, server, toolName, call.Arguments)
 				},
 			})
 		}
@@ -265,7 +275,7 @@ func truncateBytes(value string, limit int) string {
 }
 
 // callPersonal runs one tool after checking the approval again.
-func (c *Client) callPersonal(ctx context.Context, userID string, server ai.PersonalMCP, name string, arguments map[string]any) (any, error) {
+func (c *Client) callPersonal(ctx context.Context, userID, role string, server ai.PersonalMCP, name string, arguments map[string]any) (any, error) {
 	if c.AI.PersonalMCPApprovals(ctx, userID)[server.Key] != server.Fingerprint {
 		return nil, ai.ErrMCPChanged
 	}
@@ -289,5 +299,5 @@ func (c *Client) callPersonal(ctx context.Context, userID string, server ai.Pers
 		}
 		return externalResult(server.Name, name, out.Result)
 	}
-	return c.Call(ctx, c.personalExternal(server), name, arguments)
+	return c.Call(ctx, c.personalExternal(server, role), name, arguments)
 }

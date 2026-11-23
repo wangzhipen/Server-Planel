@@ -119,9 +119,31 @@ type hashWriter interface {
 }
 
 type session struct {
-	client *sftp.Client
-	roots  []string
-	upload *upload
+	client    *sftp.Client
+	roots     []string
+	hostID    string
+	canManage func() bool
+	upload    *upload
+}
+
+var (
+	directEditLocksMu sync.Mutex
+	directEditLocks   = map[string]*sync.Mutex{}
+)
+
+func directEditLock(hostID, target string) *sync.Mutex {
+	key := hostID + "\x00" + path.Clean(target)
+	directEditLocksMu.Lock()
+	defer directEditLocksMu.Unlock()
+	if len(directEditLocks) > 4096 {
+		directEditLocks = map[string]*sync.Mutex{}
+	}
+	mu := directEditLocks[key]
+	if mu == nil {
+		mu = &sync.Mutex{}
+		directEditLocks[key] = mu
+	}
+	return mu
 }
 
 func (h *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
@@ -204,7 +226,14 @@ func (h *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	defer ws.Close()
-	state := &session{client: client, roots: realRoots}
+	state := &session{
+		client: client,
+		roots:  realRoots,
+		hostID: hostID,
+		canManage: func() bool {
+			return hosts.RequireLevel(h.Levels, actor, hostID, hosts.LevelManage) == nil
+		},
+	}
 	defer state.cleanup()
 	sessionID := randomID()
 	record(h.Audit, request.Context(), user, "file.direct.session.open", hostID, sessionID, "success", "direct SFTP session opened")
@@ -290,8 +319,9 @@ func (h *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 
 func (s *session) handle(request protocol.FileRequest, write func(any) error) error {
 	if request.Action == "read" || request.Action == "write" || request.Action == "chmod" || request.Action == "rename" || request.Action == "move" || strings.HasPrefix(request.Action, "upload.") {
-		fileaccess.EditMutex.Lock()
-		defer fileaccess.EditMutex.Unlock()
+		mu := directEditLock(s.hostID, request.Path)
+		mu.Lock()
+		defer mu.Unlock()
 	}
 	switch request.Action {
 	case "capabilities":
@@ -851,6 +881,9 @@ func (s *session) resolve(raw string, allowMissing bool) (string, error) {
 		resolved, err := resolvePath(s.client, candidate, allowMissing)
 		if err != nil || !within(root, resolved) {
 			continue
+		}
+		if refused := fileaccess.CheckRead(s.canManage, resolved); refused != nil {
+			return "", refused
 		}
 		return resolved, nil
 	}

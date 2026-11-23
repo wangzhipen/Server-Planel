@@ -111,6 +111,7 @@ func (h *DesktopPathHandler) serveDirect(writer http.ResponseWriter, request *ht
 		return
 	}
 	defer socket.Close()
+	socket.SetReadLimit(4 << 20)
 	var once, activated sync.Once
 	done := make(chan struct{})
 	stop := func() { once.Do(func() { close(done); _ = conn.Close(); _ = socket.Close() }) }
@@ -120,6 +121,7 @@ func (h *DesktopPathHandler) serveDirect(writer http.ResponseWriter, request *ht
 		for {
 			n, readErr := conn.Read(buffer)
 			if n > 0 {
+				_ = socket.SetWriteDeadline(time.Now().Add(30 * time.Second))
 				if writeErr := socket.WriteMessage(websocket.BinaryMessage, buffer[:n]); writeErr != nil {
 					return
 				}
@@ -135,7 +137,12 @@ func (h *DesktopPathHandler) serveDirect(writer http.ResponseWriter, request *ht
 	}()
 	go func() {
 		defer stop()
+		_ = socket.SetReadDeadline(time.Now().Add(90 * time.Second))
+		socket.SetPongHandler(func(string) error {
+			return socket.SetReadDeadline(time.Now().Add(90 * time.Second))
+		})
 		for {
+			_ = socket.SetReadDeadline(time.Now().Add(90 * time.Second))
 			kind, data, readErr := socket.ReadMessage()
 			if readErr != nil {
 				return

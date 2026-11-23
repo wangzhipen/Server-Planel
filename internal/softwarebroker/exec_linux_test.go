@@ -12,16 +12,19 @@ import (
 )
 
 func TestExecValidation(t *testing.T) {
-	valid := protocol.OperationRequest{Area: "exec", Action: "root", Command: "id -u", TimeoutSeconds: 10}
+	valid := protocol.OperationRequest{Area: "exec", Action: "root", Command: "id -u", TimeoutSeconds: 10, Confirm: true, Env: map[string]string{"REDISCLI_AUTH": "secret"}}
 	if !validExec(valid) {
 		t.Fatal("a plain request must pass")
 	}
 	for name, change := range map[string]func(*protocol.OperationRequest){
-		"other area":   func(r *protocol.OperationRequest) { r.Area = "file" },
-		"other action": func(r *protocol.OperationRequest) { r.Action = "run" },
-		"empty":        func(r *protocol.OperationRequest) { r.Command = "  " },
-		"too long":     func(r *protocol.OperationRequest) { r.Command = strings.Repeat("x", MaxExecCommandBytes+1) },
-		"nul byte":     func(r *protocol.OperationRequest) { r.Command = "id\x00" },
+		"other area":        func(r *protocol.OperationRequest) { r.Area = "file" },
+		"other action":      func(r *protocol.OperationRequest) { r.Action = "run" },
+		"unconfirmed":       func(r *protocol.OperationRequest) { r.Confirm = false },
+		"empty":             func(r *protocol.OperationRequest) { r.Command = "  " },
+		"too long":          func(r *protocol.OperationRequest) { r.Command = strings.Repeat("x", MaxExecCommandBytes+1) },
+		"nul byte":          func(r *protocol.OperationRequest) { r.Command = "id\x00" },
+		"disallowed env":    func(r *protocol.OperationRequest) { r.Env = map[string]string{"LD_PRELOAD": "/tmp/evil.so"} },
+		"nul in env value":  func(r *protocol.OperationRequest) { r.Env = map[string]string{"REDISCLI_AUTH": "a\x00b"} },
 	} {
 		request := valid
 		change(&request)

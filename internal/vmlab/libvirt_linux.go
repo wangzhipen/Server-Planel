@@ -192,6 +192,7 @@ func (b *LibvirtBackend) ImportImage(ctx context.Context, id string) error {
 		return err
 	}
 	stage := filepath.Join(b.DataRoot, "tmp", image.ID+".qcow2.import")
+	defer os.Remove(stage)
 	stageFD, err := syscall.Open(stage, syscall.O_CREAT|syscall.O_TRUNC|syscall.O_WRONLY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW, 0600)
 	if err != nil {
 		return ErrUnavailable

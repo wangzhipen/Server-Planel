@@ -179,6 +179,7 @@ export async function openRDP(options: RDPOptions): Promise<RDPHandle> {
     writer.sendText(text);
     writer.sendEnd();
   };
+  let statsTimer: number | undefined;
   const finish = () => {
     detachFrame();
     if (closed) return;
@@ -186,7 +187,7 @@ export async function openRDP(options: RDPOptions): Promise<RDPHandle> {
     connected = false;
     window.clearTimeout(resizeTimer);
     window.clearTimeout(pasteTimer);
-    window.clearInterval(statsTimer);
+    if (statsTimer !== undefined) window.clearInterval(statsTimer);
     observer.disconnect();
     document.removeEventListener("paste", onPaste);
     document.removeEventListener("fullscreenchange", onFullscreen);
@@ -232,7 +233,7 @@ export async function openRDP(options: RDPOptions): Promise<RDPHandle> {
     if (match) { const sample = Date.now() - Number(match[1]); if (sample >= 0 && sample < 60_000) rtt = rtt === null ? sample : Math.round(rtt * 0.6 + sample * 0.4); }
   });
   client.onsync = () => { frames++; };
-  const statsTimer = window.setInterval(() => { if (connected) options.onStats?.({ rttMs: rtt, fps: frames }); frames = 0; }, 1000);
+  statsTimer = window.setInterval(() => { if (connected) options.onStats?.({ rttMs: rtt, fps: frames }); frames = 0; }, 1000);
 
   const sendKeys = (keys: number[]) => {
     if (viewOnly) return;

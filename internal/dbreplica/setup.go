@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"fmt"
 	"math/big"
+	"net"
 	"strconv"
 	"strings"
 
@@ -119,9 +120,13 @@ echo; echo __OK__
 // wal_level, wal senders, listening address and a pg_hba line for the
 // replication account from the replica's address only.
 func postgresPrimaryScript(c Conn, replicaAddress string, listen bool) string {
-	cidr := replicaAddress + "/32"
-	if strings.Contains(replicaAddress, ":") {
-		cidr = replicaAddress + "/128"
+	cidr := replicaAddress
+	if ip := net.ParseIP(replicaAddress); ip != nil {
+		if ip.To4() != nil {
+			cidr = replicaAddress + "/32"
+		} else {
+			cidr = replicaAddress + "/128"
+		}
 	}
 	line := "host replication " + ReplUser + " " + cidr + " scram-sha-256"
 	return prelude(c) + `restart=
@@ -303,7 +308,7 @@ echo running > "$J/status"
 // in the background, detached from the panel's session.
 func startJob(job string, secrets map[string]string, check string) string {
 	var b strings.Builder
-	b.WriteString("umask 077\nmkdir -p " + JobDir + " && chmod 700 " + JobDir + "\n")
+	b.WriteString("umask 077\nmkdir -p " + JobDir + " && chmod 711 " + JobDir + "\n")
 	b.WriteString("if [ -f " + JobDir + "/status ] && [ \"$(cat " + JobDir + "/status)\" = running ] && [ -f " + JobDir + "/pid ] && kill -0 \"$(cat " + JobDir + "/pid)\" 2>/dev/null; then echo; echo '__FAILED__ 上一次复制初始化还在进行'; exit 0; fi\n")
 	b.WriteString(check)
 	b.WriteString("d=" + JobDir + "\nrm -f \"$d\"/c-* \"$d\"/*.sql \"$d/log\"\n")
@@ -359,8 +364,17 @@ if [ -n "$new" ]; then dst -e 'STOP REPLICA' 2>/dev/null; else dst -e 'STOP SLAV
 dst < "$J/$change" || fail "设置主库地址失败"
 if [ -n "$dbs" ]; then
   opt=--master-data=1; "$DUMP" --help 2>/dev/null | grep -q -- '--source-data' && opt=--source-data=1
-  echo "复制数据库：$(echo $dbs)"
-  { "$DUMP" --defaults-extra-file="$J/c-src" --host=` + pa + ` --port=` + pp + ` $pk --single-transaction $opt --routines --events --triggers --databases $dbs || echo "SELECT server_panel_dump_failed();"; } | dst || fail "导入主库数据失败，见上面的报错"
+  set --
+  while IFS= read -r db; do
+    case "$db" in ''|-*|*[[:space:]'*''?''['']'';''&''|''$''"'\\]*) continue ;; esac
+    set -- "$@" "$db"
+  done <<SP_DBS
+$dbs
+SP_DBS
+  if [ "$#" -gt 0 ]; then
+    echo "复制数据库：$*"
+    { "$DUMP" --defaults-extra-file="$J/c-src" --host=` + pa + ` --port=` + pp + ` $pk --single-transaction $opt --routines --events --triggers --databases -- "$@" || echo "SELECT server_panel_dump_failed();"; } | dst || fail "导入主库数据失败，见上面的报错"
+  fi
 else
   echo "主库没有用户数据库，只记录日志位置"
   pos=$(src 'SHOW MASTER STATUS' 2>/dev/null || src 'SHOW BINARY LOG STATUS') || fail "读不到主库的日志位置"
@@ -385,7 +399,8 @@ func postgresCopyScript(r Conn, primaryAddress string, primaryPort int, password
 	// The data directory and the server's major version are read while it
 	// still runs; the job then replaces the directory, keeping the old one.
 	check := prelude(r) + `datadir=$(q 'SHOW data_directory')
-major=$(q 'SHOW server_version_num' | cut -c1-2)
+ver_num=$(q 'SHOW server_version_num')
+major=$(( ${ver_num:-0} / 10000 ))
 [ -d "$datadir" ] || { printf '\n__FAILED__ 读不到数据目录\n'; exit 0; }
 unit=$(systemctl list-units --type=service --state=active --no-legend 'postgresql*' 2>/dev/null | awk '{print $1}' | grep -v '^postgresql.service$' | head -n 1)
 [ -n "$unit" ] || unit=$(systemctl list-units --type=service --state=active --no-legend 'postgresql*' 2>/dev/null | awk '{print $1}' | head -n 1)
@@ -406,7 +421,7 @@ old="$datadir.server-panel-$(date +%Y%m%d%H%M%S)"
 echo "停止 $unit"
 systemctl stop "$unit" || fail "停止 $unit 失败"
 mv "$datadir" "$old" || { systemctl start "$unit"; fail "无法移走原数据目录"; }
-mkdir -m 700 "$datadir" && chown postgres:postgres "$datadir"
+mkdir -m 700 "$datadir" && chown postgres:postgres "$datadir" || { mv "$old" "$datadir"; systemctl start "$unit"; fail "无法创建数据目录"; }
 echo "从主库复制数据（pg_basebackup），原数据目录保存在 $old"
 if ! runuser -u postgres -- env PGPASSFILE="$J/c-src" "$base" -h ` + quote(primaryAddress) + ` -p ` + strconv.Itoa(primaryPort) + ` -U ` + ReplUser + ` -D "$datadir" -R -X stream -P --no-password; then
   rm -rf "$datadir"; mv "$old" "$datadir"; systemctl start "$unit"

@@ -78,8 +78,13 @@ func TestWithReauth(t *testing.T) {
 	if err := check(context.Background(), principal, request("", "")); !errors.Is(err, v8server.ErrReauthRequired) {
 		t.Fatalf("no session: %v", err)
 	}
-	if err := check(context.Background(), principal, request("", "spk_example")); err != nil {
+	apiPrincipal := principal
+	apiPrincipal.AuthMethod = "apitoken"
+	if err := check(context.Background(), apiPrincipal, request("", "spk_example")); err != nil {
 		t.Fatalf("API tokens are exempt: %v", err)
+	}
+	if err := check(context.Background(), principal, request("stale-token", "spk_spoofed")); !errors.Is(err, v8server.ErrReauthRequired) {
+		t.Fatalf("spoofed Authorization header on session principal must not bypass reauth: %v", err)
 	}
 	ai := request(session.Token, "").WithContext(context.WithValue(context.Background(), aiCallerKey{}, inProcessCaller{principal: principal, via: "AI"}))
 	if err := check(context.Background(), principal, ai); !errors.Is(err, v8server.ErrReauthRequired) {

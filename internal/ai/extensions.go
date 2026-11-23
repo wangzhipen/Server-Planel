@@ -66,8 +66,11 @@ func (s *Service) ExtensionFiles(ctx context.Context, userID, role string, works
 	readCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	files, err := s.extensionFiles(readCtx, userID, role, workspaces)
-	if err != nil && ok {
-		return entry.files
+	if err != nil {
+		if ok {
+			return entry.files
+		}
+		return nil
 	}
 	extensionCache.Lock()
 	if len(extensionCache.items) > 500 {
@@ -82,6 +85,18 @@ func (s *Service) ExtensionFiles(ctx context.Context, userID, role string, works
 func ForgetExtensionFiles() {
 	extensionCache.Lock()
 	extensionCache.items = map[string]extensionEntry{}
+	extensionCache.Unlock()
+}
+
+// ForgetExtensionFilesForUser drops cached extension files for one user only.
+func ForgetExtensionFilesForUser(userID string) {
+	prefix := userID + "|"
+	extensionCache.Lock()
+	for k := range extensionCache.items {
+		if strings.HasPrefix(k, prefix) {
+			delete(extensionCache.items, k)
+		}
+	}
 	extensionCache.Unlock()
 }
 

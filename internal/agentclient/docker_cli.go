@@ -210,13 +210,17 @@ func runCommandContext(ctx context.Context, command string, args ...string) (str
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	commandContext, cancel := context.WithCancel(ctx)
-	defer cancel()
+	var (
+		commandContext context.Context
+		cancel         context.CancelFunc
+	)
 	// A caller that set its own deadline (a long compose action) keeps it.
 	if _, ok := ctx.Deadline(); !ok {
 		commandContext, cancel = context.WithTimeout(ctx, 30*time.Second)
-		defer cancel()
+	} else {
+		commandContext, cancel = context.WithCancel(ctx)
 	}
+	defer cancel()
 	process := exec.CommandContext(commandContext, command, args...)
 	var stdout, stderr limitedDockerBuffer
 	process.Stdout, process.Stderr = &stdout, &stderr

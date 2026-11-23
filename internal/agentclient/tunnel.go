@@ -115,7 +115,10 @@ func (s *TunnelSupervisor) run(ctx context.Context) error {
 			s.lastError.Store("relay credential refreshed")
 		}
 		s.status.Store(TunnelConnecting)
-		err := runTunnelOnce(ctx, s.config, s.handle, func() { s.status.Store(TunnelConnected) })
+		err := runTunnelOnce(ctx, s.config, s.handle, func() {
+			delay = time.Second
+			s.status.Store(TunnelConnected)
+		})
 		if err == nil || errors.Is(err, context.Canceled) {
 			return err
 		}
@@ -180,6 +183,7 @@ func (s *TunnelSupervisor) refreshRelayCredential(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	defer client.CloseIdleConnections()
 	credential, err := RefreshRelayCredential(ctx, client, s.config, identity)
 	if err != nil {
 		return err

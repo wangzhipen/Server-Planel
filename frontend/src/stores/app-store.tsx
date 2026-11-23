@@ -94,7 +94,13 @@ function readHostFromLocation() {
   if (typeof window === "undefined") return "";
   const relative = appRelativePath(window.location.pathname);
   const pathMatch = relative.match(/^\/hosts\/([^/]+)/);
-  if (pathMatch?.[1]) return decodeURIComponent(pathMatch[1]);
+  if (pathMatch?.[1]) {
+    try {
+      return decodeURIComponent(pathMatch[1]);
+    } catch {
+      return pathMatch[1];
+    }
+  }
   const queryHost = new URLSearchParams(window.location.search).get("hostId");
   return queryHost || window.localStorage.getItem(HOST_STORAGE_KEY) || "";
 }

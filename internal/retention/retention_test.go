@@ -20,7 +20,7 @@ func TestRulesKeepWorkInProgressAndFollowSettings(t *testing.T) {
 		}
 	}
 	statement := deleteStatement(seen["security_jobs"])
-	for _, want := range []string{"DELETE FROM security_jobs", "started_at < ?", "status <> 'running'", "LIMIT 1000"} {
+	for _, want := range []string{"DELETE FROM security_jobs", "started_at < $1", "status <> 'running'", "LIMIT 1000"} {
 		if !strings.Contains(statement, want) {
 			t.Fatalf("statement %q lacks %q", statement, want)
 		}

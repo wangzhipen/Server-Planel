@@ -66,14 +66,17 @@ func ValidateDSN(raw string, options PoolOptions) error {
 	if err != nil || parsed.Scheme != "postgres" && parsed.Scheme != "postgresql" {
 		return ErrInvalidDSN
 	}
-	if strings.TrimSpace(parsed.Path) == "" && parsed.Query().Get("dbname") == "" {
+	if strings.TrimSpace(strings.TrimPrefix(parsed.Path, "/")) == "" && strings.TrimSpace(parsed.Query().Get("dbname")) == "" {
 		return fmt.Errorf("%w: database name is required", ErrInvalidDSN)
 	}
 	username := ""
 	if parsed.User != nil {
 		username = parsed.User.Username()
 	}
-	if strings.EqualFold(username, "postgres") && !options.AllowSuperuser {
+	if username == "" {
+		username = parsed.Query().Get("user")
+	}
+	if (strings.EqualFold(username, "postgres") || strings.EqualFold(parsed.Query().Get("user"), "postgres")) && !options.AllowSuperuser {
 		return ErrSuperuserDenied
 	}
 	host := parsed.Hostname()

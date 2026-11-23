@@ -113,17 +113,22 @@ export function AgentDock({ open, onOpenChange, context, source, hidden, hostNam
   const conversation = useRef("");
   const onConversation = useCallback((id: string) => { conversation.current = id; }, []);
   const origin = useRef({ x: 0, width: 0 });
+  const dragCleanupRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => { dragCleanupRef.current?.(); }, []);
   const beginDrag = (event: React.PointerEvent<HTMLDivElement>) => {
     event.preventDefault();
+    dragCleanupRef.current?.();
     origin.current = { x: event.clientX, width };
     setDragging(true);
     const move = (next: PointerEvent) => setWidth(clampDockWidth(origin.current.width + origin.current.x - next.clientX));
     const end = () => {
+      dragCleanupRef.current = null;
       setDragging(false);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", end);
       window.removeEventListener("pointercancel", end);
     };
+    dragCleanupRef.current = end;
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", end);
     window.addEventListener("pointercancel", end);

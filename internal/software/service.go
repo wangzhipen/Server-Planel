@@ -418,6 +418,9 @@ func (s *Service) newTask(user hosts.User, hostID, operation, softwareID, versio
 	if err != nil {
 		return Task{}, hosts.ErrDenied
 	}
+	if err := hosts.RequireLevel(s.Hosts, user, hostID, requiredSoftwareLevel(operation)); err != nil {
+		return Task{}, hosts.ErrDenied
+	}
 	if !host.Enabled || (strings.Contains(strings.ToLower(host.OS), "windows") && host.ConnectionMode != "agent") {
 		return Task{}, fmt.Errorf("%w: target host software capability is unavailable", ErrUnavailable)
 	}
@@ -596,6 +599,13 @@ func (s *Service) Cancel(ctx context.Context, user hosts.User, id string) (Task,
 	return task, running, err
 }
 
+func requiredSoftwareLevel(operation string) hosts.Level {
+	if strings.EqualFold(strings.TrimSpace(operation), "uninstall") {
+		return hosts.LevelManage
+	}
+	return hosts.LevelOperate
+}
+
 func (s *Service) Start(ctx context.Context, user hosts.User, id string) error {
 	if s == nil || s.Hosts == nil || s.Store == nil || s.Executor == nil {
 		return ErrUnavailable
@@ -603,6 +613,9 @@ func (s *Service) Start(ctx context.Context, user hosts.User, id string) error {
 	task, err := s.Get(ctx, user, id)
 	if err != nil {
 		return err
+	}
+	if err := hosts.RequireLevel(s.Hosts, user, task.HostID, requiredSoftwareLevel(task.Operation)); err != nil {
+		return hosts.ErrDenied
 	}
 	if task.Status != Pending {
 		return ErrInvalidTransition
@@ -664,6 +677,9 @@ func (s *Service) executeWithContext(ctx context.Context, user hosts.User, task 
 	err := ErrUnavailable
 	if s.Hosts != nil {
 		host, err = s.Hosts.AuthorizeHost(user, task.HostID)
+		if err == nil {
+			err = hosts.RequireLevel(s.Hosts, user, task.HostID, requiredSoftwareLevel(task.Operation))
+		}
 	}
 	if err == nil {
 		var progressed Task

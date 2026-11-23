@@ -115,3 +115,32 @@ func TestNormalizeArgsKeepsRuntimeIntegerColumns(t *testing.T) {
 		t.Fatalf("hosts.enabled was not converted: %#v", args[0].Value)
 	}
 }
+
+func TestCompatRewriteCacheAndStats(t *testing.T) {
+	before := CompatStats()
+	nativeQuery := `SELECT id, username FROM users WHERE id = $1 AND enabled = TRUE`
+	if got := rewriteSQL(nativeQuery); got != nativeQuery {
+		t.Fatalf("native query altered: %q", got)
+	}
+	if got := rewriteSQL(nativeQuery); got != nativeQuery {
+		t.Fatalf("cached native query altered: %q", got)
+	}
+	legacyQuery := `SELECT id FROM hosts WHERE name = ? COLLATE NOCASE`
+	wantLegacy := `SELECT id FROM hosts WHERE LOWER(name) = LOWER($1)`
+	if got := rewriteSQL(legacyQuery); got != wantLegacy {
+		t.Fatalf("legacy rewrite = %q, want %q", got, wantLegacy)
+	}
+	if got := rewriteSQL(legacyQuery); got != wantLegacy {
+		t.Fatalf("cached legacy rewrite = %q, want %q", got, wantLegacy)
+	}
+	after := CompatStats()
+	if after.NativePassthrough < before.NativePassthrough+1 {
+		t.Fatalf("expected NativePassthrough increment: before=%+v after=%+v", before, after)
+	}
+	if after.LegacyRewritten < before.LegacyRewritten+1 {
+		t.Fatalf("expected LegacyRewritten increment: before=%+v after=%+v", before, after)
+	}
+	if after.CacheHits < before.CacheHits+2 {
+		t.Fatalf("expected CacheHits increment: before=%+v after=%+v", before, after)
+	}
+}

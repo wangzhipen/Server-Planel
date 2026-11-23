@@ -155,9 +155,13 @@ export default function WorkspaceWindow({ workspace, open, onOpenChange, initial
   }
 
   async function reload(tab: EditorTab) {
-    const file = await readRaw(workspace.id, { path: tab.path });
-    setTabs((list) => updateTab(list, tab.path, { saved: file.content || "", text: file.content || "", hash: file.hash, binary: Boolean(file.binary), missing: file.exists === false }));
-    setConflict("");
+    try {
+      const file = await readRaw(workspace.id, { path: tab.path });
+      setTabs((list) => updateTab(list, tab.path, { saved: file.content || "", text: file.content || "", hash: file.hash, binary: Boolean(file.binary), missing: file.exists === false }));
+      setConflict("");
+    } catch (error) {
+      toast(t("aiWorkspace.loadFailed"), errorMessage(error, t));
+    }
   }
 
   async function close(path: string) {
@@ -333,10 +337,16 @@ function PreviewPane({ workspaceId, reloadKey, onAskAI }: { workspaceId: string;
   const [frameKey, setFrameKey] = useState(0);
   const [building, setBuilding] = useState(false);
   const [build, setBuild] = useState<{ ok: boolean; code: number; seconds: number; error: string } | null>(null);
-  const load = useCallback(() => {
-    v8Api.call<{ previews: Preview[] }>("GET", `${base(workspaceId)}/previews`).then((response) => setPreviews(response.previews || [])).catch(() => setPreviews([]));
+  const load = useCallback((signal?: AbortSignal) => {
+    v8Api.call<{ previews: Preview[] }>("GET", `${base(workspaceId)}/previews`, undefined, signal ? { signal } : undefined)
+      .then((response) => { if (!signal?.aborted) setPreviews(response.previews || []); })
+      .catch(() => { if (!signal?.aborted) setPreviews([]); });
   }, [workspaceId]);
-  useEffect(load, [load]);
+  useEffect(() => {
+    const controller = new AbortController();
+    load(controller.signal);
+    return () => controller.abort();
+  }, [load]);
   // A save shows in the preview.
   useEffect(() => { if (reloadKey > 0) setFrameKey((value) => value + 1); }, [reloadKey]);
   const preview = previews?.[0];

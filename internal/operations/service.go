@@ -192,7 +192,7 @@ func OperationLevel(request protocol.OperationRequest) hosts.Level {
 	}
 	area, action := strings.ToLower(strings.TrimSpace(request.Area)), strings.ToLower(strings.TrimSpace(request.Action))
 	switch {
-	case area == "exec", area == "agent", area == "desktop":
+	case area == "exec", area == "agent", area == "desktop", area == "cron":
 		return hosts.LevelManage
 	case action == "delete", action == "terminate", action == "uninstall", area == "firewall" && action == "close":
 		return hosts.LevelManage
@@ -302,10 +302,18 @@ func validateCronRequest(request protocol.OperationRequest) error {
 		return ErrInvalidRequest
 	}
 	switch action {
-	case "list", "logs":
+	case "list":
+		return nil
+	case "logs":
+		if strings.TrimSpace(request.Name) != "" && !safeCronName(request.Name) {
+			return ErrInvalidRequest
+		}
 		return nil
 	case "create", "update", "adopt":
 		if action == "adopt" && scope == "system" {
+			return ErrInvalidRequest
+		}
+		if scope == "system" && !safeCronUser(request.User) {
 			return ErrInvalidRequest
 		}
 		if !safeCronSchedule(request.Schedule) {
@@ -330,6 +338,25 @@ func validateCronRequest(request protocol.OperationRequest) error {
 		return ErrInvalidRequest
 	}
 	return nil
+}
+
+func safeCronUser(value string) bool {
+	value = strings.TrimSpace(value)
+	if len(value) == 0 || len(value) > 32 {
+		return false
+	}
+	for i, r := range value {
+		if i == 0 {
+			if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || r == '_') {
+				return false
+			}
+			continue
+		}
+		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '-' || r == '.') {
+			return false
+		}
+	}
+	return true
 }
 
 func safeCronName(value string) bool {

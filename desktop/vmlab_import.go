@@ -152,15 +152,15 @@ func (l *Lab) importImage(id, source string) (*labJob, error) {
 		return nil, errors.New("this image is already in the lab")
 	}
 	return l.startJob("image", "image:"+id, "Importing "+image.Name, func(ctx context.Context, job *labJob) error {
-		return l.importFrom(ctx, job, image, source, target, 0, 1)
+		return l.importFrom(ctx, job, image, source, target, 0, 1, false)
 	})
 }
 
 // importFrom checks source against the published checksums (or, failing
-// that, with qemu-img) and puts it in the lab as image's file, reporting
-// progress between from and to. The create wizard uses it too, for an image
-// already downloaded elsewhere on this computer (V-02).
-func (l *Lab) importFrom(ctx context.Context, job *labJob, image labImage, source, target string, from, to float64) error {
+// that, with qemu-img when requireChecksum is false) and puts it in the lab as
+// image's file, reporting progress between from and to. Auto-discovery from
+// Downloads/drives passes requireChecksum=true so untrusted files are rejected.
+func (l *Lab) importFrom(ctx context.Context, job *labJob, image labImage, source, target string, from, to float64, requireChecksum bool) error {
 	at := func(part float64) float64 { return from + (to-from)*part }
 	l.report(job, at(0.02), "Reading the published checksum of "+image.Name)
 	accepted := map[string]bool{}
@@ -180,6 +180,9 @@ func (l *Lab) importFrom(ctx context.Context, job *labJob, image labImage, sourc
 		return err
 	}
 	if !accepted[got] {
+		if requireChecksum {
+			return fmt.Errorf("local image %s does not match any published checksum", filepath.Base(source))
+		}
 		l.report(job, at(0.6), "The checksum is not in the published lists; checking the file with qemu-img")
 		if err := l.checkImageWhole(ctx, source); err != nil {
 			return fmt.Errorf("the file matches no published checksum and is not whole: %w", err)

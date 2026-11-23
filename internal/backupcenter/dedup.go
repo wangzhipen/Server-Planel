@@ -394,7 +394,7 @@ func collectDedupChunks(root string) (removed int, freed int64, err error) {
 	if err != nil {
 		return 0, 0, err
 	}
-	cutoff := time.Now().Add(-time.Hour)
+	cutoff := time.Now().Add(-6 * time.Hour)
 	for _, entry := range entries {
 		if !entry.Type().IsRegular() {
 			continue
@@ -408,10 +408,6 @@ func collectDedupChunks(root string) (removed int, freed int64, err error) {
 			continue
 		}
 		if strings.HasPrefix(entry.Name(), ".") {
-			continue
-		}
-		info, infoErr := entry.Info()
-		if infoErr != nil || info.Size() > 64<<20 {
 			continue
 		}
 		manifest, readErr := readDedupManifestQuiet(filepath.Join(root, entry.Name()))

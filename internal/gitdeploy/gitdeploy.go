@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/dapenginfo/server-panel-v4/internal/shellquote"
+	"path"
 	"regexp"
 	"sort"
 	"strconv"
@@ -135,6 +136,9 @@ type Service struct {
 	Sealer Sealer
 	// Finished is told about every finished run (audit, alerts).
 	Finished func(ctx context.Context, app App, run Run)
+	// ResolveOwner looks up the current user/role for webhook-triggered runs
+	// so non-admin app owners are never elevated to admin.
+	ResolveOwner func(ctx context.Context, userID string) (hosts.User, error)
 
 	mu      sync.Mutex
 	running map[string]bool
@@ -240,11 +244,18 @@ func normalize(app App) (App, error) {
 	case app.HealthURL != "" && !healthRule.MatchString(app.HealthURL):
 		return app, invalid("健康检查地址需为 http(s) 网址")
 	}
-	for _, reserved := range []string{"/", "/etc", "/usr", "/bin", "/sbin", "/var", "/root", "/home", "/boot", "/opt", "/srv", "/proc", "/sys", "/dev"} {
-		if app.Dir == reserved {
+	cleanDir := path.Clean(app.Dir)
+	for _, reserved := range []string{"/", "/etc", "/usr", "/bin", "/sbin", "/root", "/boot", "/proc", "/sys", "/dev"} {
+		if cleanDir == reserved || (reserved != "/" && strings.HasPrefix(cleanDir, reserved+"/")) {
 			return app, invalid("部署目录不能是系统目录")
 		}
 	}
+	for _, topOnly := range []string{"/var", "/home", "/opt", "/srv"} {
+		if cleanDir == topOnly {
+			return app, invalid("部署目录不能是系统目录")
+		}
+	}
+	app.Dir = cleanDir
 	if app.HealthSeconds <= 0 {
 		app.HealthSeconds = 60
 	}
@@ -701,9 +712,14 @@ fi
 if [ -n "$P" ] && [ -d "$P" ] && [ "${P%/}" != "${T%/}" ]; then
   echo "==> failed, rolling back to $(basename "$P")"
   switch "$P" || { echo "__FAILED__ 部署失败，且无法切回上一版本"; exit 0; }
-  deploy
-  echo "__ROLLEDBACK__ $(basename "$P") $N"
+  if deploy; then
+    rm -rf -- "$T"
+    echo "__ROLLEDBACK__ $(basename "$P") $N"
+  else
+    echo "__FAILED__ 部署失败，且回滚执行也失败"
+  fi
 else
+  rm -rf -- "$T"
   echo "__FAILED__ 部署或健康检查失败，没有可回滚的上一版本"
 fi
 exit 0`
@@ -787,7 +803,12 @@ func (s *Service) Start(ctx context.Context, appID, trigger string, actor hosts.
 		defer cancel()
 		owner := actor
 		if owner.ID == "" {
-			owner = hosts.User{ID: app.Owner, Role: "admin"}
+			owner = hosts.User{ID: app.Owner, Role: hosts.RoleMember}
+			if s.ResolveOwner != nil {
+				if resolved, err := s.ResolveOwner(runCtx, app.Owner); err == nil {
+					owner = resolved
+				}
+			}
 		}
 		envB64 := base64.StdEncoding.EncodeToString([]byte(envFile(vars)))
 		output, _, runErr := s.Run(runCtx, owner, app.HostID, deployScript(app, envB64, release), 10*time.Minute)
@@ -897,10 +918,18 @@ func verify(secret string, header func(string) string, _ func(string) string, bo
 	}
 	if stamp, token := header("X-Gitee-Timestamp"), header("X-Gitee-Token"); stamp != "" && token != "" {
 		// Gitee signing mode: base64(HMAC-SHA256(timestamp + "\n" + secret)).
-		signer := hmac.New(sha256.New, []byte(secret))
-		signer.Write([]byte(stamp + "\n" + secret))
-		if equal(token, base64.StdEncoding.EncodeToString(signer.Sum(nil))) {
-			return true
+		// Reject stale timestamps (>5 minutes skew) to prevent replay attacks.
+		ms, err := strconv.ParseInt(stamp, 10, 64)
+		if err == nil {
+			diff := time.Since(time.UnixMilli(ms))
+			if diff < -5*time.Minute || diff > 5*time.Minute {
+				return false
+			}
+			signer := hmac.New(sha256.New, []byte(secret))
+			signer.Write([]byte(stamp + "\n" + secret))
+			if equal(token, base64.StdEncoding.EncodeToString(signer.Sum(nil))) {
+				return true
+			}
 		}
 	}
 	for _, name := range []string{"X-Gitlab-Token", "X-Gitee-Token", "X-Deploy-Token"} {

@@ -61,7 +61,7 @@ func TestS3LockedUploadSendsRetentionAndChecksums(t *testing.T) {
 	fake := &fakeS3{lockOn: true}
 	server := httptest.NewServer(fake)
 	defer server.Close()
-	store := S3{Endpoint: server.URL, Bucket: "b", PathStyle: true, AccessKey: "a", SecretKey: "s", LockDays: 30, LockMode: LockCompliance}
+	store := S3{Endpoint: server.URL, Bucket: "b", PathStyle: true, AccessKey: "a", SecretKey: "s", LockDays: 30, LockMode: LockCompliance, Client: server.Client()}
 	writer, err := store.Create(context.Background(), "x/obj")
 	if err != nil {
 		t.Fatal(err)
@@ -92,7 +92,7 @@ func TestS3UnlockedUploadHasNoRetention(t *testing.T) {
 	fake := &fakeS3{}
 	server := httptest.NewServer(fake)
 	defer server.Close()
-	store := S3{Endpoint: server.URL, Bucket: "b", PathStyle: true, AccessKey: "a", SecretKey: "s"}
+	store := S3{Endpoint: server.URL, Bucket: "b", PathStyle: true, AccessKey: "a", SecretKey: "s", Client: server.Client()}
 	if err := store.Check(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestS3CheckNeedsObjectLockOnTheBucket(t *testing.T) {
 	fake := &fakeS3{}
 	server := httptest.NewServer(fake)
 	defer server.Close()
-	store := S3{Endpoint: server.URL, Bucket: "b", PathStyle: true, AccessKey: "a", SecretKey: "s", LockDays: 7}
+	store := S3{Endpoint: server.URL, Bucket: "b", PathStyle: true, AccessKey: "a", SecretKey: "s", LockDays: 7, Client: server.Client()}
 	if err := store.Check(context.Background()); !errors.Is(err, ErrNoObjectLock) {
 		t.Fatalf("err = %v", err)
 	}

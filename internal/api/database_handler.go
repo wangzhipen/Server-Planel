@@ -103,7 +103,7 @@ func (h *DatabaseHandler) Data(c *gin.Context) {
 		h.writeError(c, databaseservice.ErrInvalid)
 		return
 	}
-	request, cleanup, err := h.requestFromInput(c.Request.Context(), generated.V8DatabaseRequest{Engine: input.Engine, Port: input.Port, CredentialId: input.CredentialId, Database: input.Database, Confirm: input.Confirm}, action, "")
+	request, cleanup, err := h.requestFromInput(c.Request.Context(), actor, generated.V8DatabaseRequest{Engine: input.Engine, Port: input.Port, CredentialId: input.CredentialId, Database: input.Database, Confirm: input.Confirm}, action, "")
 	if err != nil {
 		h.writeError(c, err)
 		return
@@ -161,7 +161,7 @@ func (h *DatabaseHandler) SQL(c *gin.Context) {
 		return
 	}
 	c.Set(databaseCredentialKey, strings.TrimSpace(input.CredentialId))
-	request, cleanup, err := h.requestFromInput(c.Request.Context(), generated.V8DatabaseRequest{Engine: input.Engine, Port: input.Port, CredentialId: input.CredentialId, Database: input.Database, Confirm: input.Confirm}, databaseservice.SQLAction, "")
+	request, cleanup, err := h.requestFromInput(c.Request.Context(), actor, generated.V8DatabaseRequest{Engine: input.Engine, Port: input.Port, CredentialId: input.CredentialId, Database: input.Database, Confirm: input.Confirm}, databaseservice.SQLAction, "")
 	if err != nil {
 		h.writeError(c, err)
 		return
@@ -261,7 +261,7 @@ func (h *DatabaseHandler) read(c *gin.Context, action, user string) {
 	if !ok {
 		return
 	}
-	request, cleanup, err := h.requestFromQuery(c, action, user)
+	request, cleanup, err := h.requestFromQuery(c, actor, action, user)
 	if err != nil {
 		h.writeError(c, err)
 		return
@@ -346,7 +346,7 @@ func (h *DatabaseHandler) mutateWithInput(c *gin.Context, action, pathValue stri
 		input.Port = intValue(c.Query("port"), databasePort(input.Engine))
 	}
 	c.Set(databaseCredentialKey, strings.TrimSpace(input.CredentialId))
-	request, cleanup, err := h.requestFromInput(c.Request.Context(), input, action, pathValue)
+	request, cleanup, err := h.requestFromInput(c.Request.Context(), actor, input, action, pathValue)
 	if err != nil {
 		h.writeError(c, err)
 		return
@@ -444,6 +444,10 @@ func (h *DatabaseHandler) DownloadBackup(c *gin.Context) {
 	if !ok || h.service == nil {
 		return
 	}
+	if actor.Role != "admin" {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "admin access required"})
+		return
+	}
 	item, err := h.service.GetBackup(c.Request.Context(), actor, c.Param("hostId"), c.Param("backupId"))
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "database backup not found"})
@@ -504,12 +508,12 @@ func (h *DatabaseHandler) DeleteBackup(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true})
 }
 
-func (h *DatabaseHandler) requestFromQuery(c *gin.Context, action, user string) (protocol.DatabaseRequest, func(), error) {
+func (h *DatabaseHandler) requestFromQuery(c *gin.Context, actor hosts.User, action, user string) (protocol.DatabaseRequest, func(), error) {
 	engine := c.Query("engine")
-	return h.requestFromInput(c.Request.Context(), generated.V8DatabaseRequest{Engine: engine, Port: intValue(c.Query("port"), databasePort(engine)), CredentialId: c.Query("credentialId"), Database: c.Query("database"), User: user}, action, "")
+	return h.requestFromInput(c.Request.Context(), actor, generated.V8DatabaseRequest{Engine: engine, Port: intValue(c.Query("port"), databasePort(engine)), CredentialId: c.Query("credentialId"), Database: c.Query("database"), User: user}, action, "")
 }
 
-func (h *DatabaseHandler) requestFromInput(ctx context.Context, input generated.V8DatabaseRequest, action, pathValue string) (protocol.DatabaseRequest, func(), error) {
+func (h *DatabaseHandler) requestFromInput(ctx context.Context, actor hosts.User, input generated.V8DatabaseRequest, action, pathValue string) (protocol.DatabaseRequest, func(), error) {
 	if h.credentials == nil {
 		return protocol.DatabaseRequest{}, func() {}, databaseservice.ErrUnavailable
 	}
@@ -518,13 +522,16 @@ func (h *DatabaseHandler) requestFromInput(ctx context.Context, input generated.
 		// an unexplained server failure (502).
 		return protocol.DatabaseRequest{}, func() {}, databaseservice.ErrInvalid
 	}
-	secret, err := h.credentials.Resolve(strings.TrimSpace(input.CredentialId))
+	secret, err := h.credentials.ResolveForUser(strings.TrimSpace(input.CredentialId), actor.ID, actor.Role)
 	if err != nil {
+		if errors.Is(err, credentials.ErrNotFound) {
+			return protocol.DatabaseRequest{}, func() {}, databaseservice.ErrDenied
+		}
 		return protocol.DatabaseRequest{}, func() {}, err
 	}
 	request := protocol.DatabaseRequest{Action: action, Engine: databaseservice.NormalizeEngine(input.Engine), Port: input.Port, AdminUsername: secret.Username, AdminPassword: secret.Password, Database: valueOr(input.Database, pathValue), RestoreDatabase: input.RestoreDatabase, User: valueOr(input.User, pathValue), Permission: input.Permission, BackupPath: input.BackupPath, Target: input.Target, Confirm: input.Confirm}
 	if request.Port == 0 {
-		request.Port = 3306
+		request.Port = databasePort(request.Engine)
 	}
 	cleanup := func() {}
 	if input.Password != "" {
@@ -579,8 +586,16 @@ func (h *DatabaseHandler) executeTask(c *gin.Context, actor hosts.User, hostID, 
 		message := "database operation completed"
 		if err != nil {
 			status, message = taskcenter.Failed, "数据库操作失败："+databaseFailureReason(err)
+		} else if !response.Success {
+			reason := strings.TrimSpace(response.Error)
+			if reason == "" {
+				reason = "数据库操作未成功"
+			}
+			status, message = taskcenter.Failed, "数据库操作失败："+reason
 		}
-		updated, transitionErr := h.tasks.Transition(c.Request.Context(), actor.ID, actor.Role, task.ID, status, message)
+		transitionCtx, transitionCancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 10*time.Second)
+		updated, transitionErr := h.tasks.Transition(transitionCtx, actor.ID, actor.Role, task.ID, status, message)
+		transitionCancel()
 		if transitionErr != nil {
 			return response, source, task, fmt.Errorf("database task state could not be recorded: %w", transitionErr)
 		}

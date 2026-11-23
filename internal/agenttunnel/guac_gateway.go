@@ -151,6 +151,13 @@ func (b *RDPBridge) serve(writer http.ResponseWriter, request *http.Request, use
 			defer conn.Close()
 			pipe(ctx, conn, upstream)
 		case <-ctx.Done():
+			select {
+			case conn, ok := <-accepted:
+				if ok && conn != nil {
+					_ = conn.Close()
+				}
+			default:
+			}
 		}
 	}()
 	if _, err = guac.Handshake(guacd, reader, guac.RDPSettings{
@@ -197,7 +204,12 @@ func (b *RDPBridge) serve(writer http.ResponseWriter, request *http.Request, use
 	go func() {
 		defer stop()
 		socket.SetReadLimit(4 << 20)
+		_ = socket.SetReadDeadline(time.Now().Add(90 * time.Second))
+		socket.SetPongHandler(func(string) error {
+			return socket.SetReadDeadline(time.Now().Add(90 * time.Second))
+		})
 		for {
+			_ = socket.SetReadDeadline(time.Now().Add(90 * time.Second))
 			kind, data, readErr := socket.ReadMessage()
 			if readErr != nil {
 				return

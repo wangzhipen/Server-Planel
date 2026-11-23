@@ -4,7 +4,6 @@ import (
 	"errors"
 	"html/template"
 	"net/http"
-	"net/url"
 	"strings"
 
 	v8api "github.com/dapenginfo/server-panel-v4/internal/api"
@@ -75,11 +74,9 @@ func (s *Server) verifyEmail(writer http.ResponseWriter, request *http.Request) 
 		http.Error(writer, "invalid request", http.StatusBadRequest)
 		return
 	}
-	if origin := request.Header.Get("Origin"); origin != "" && origin != "null" {
-		if parsed, err := url.Parse(origin); err != nil || parsed.Host != request.Host {
-			http.Error(writer, "cross-origin request refused", http.StatusForbidden)
-			return
-		}
+	if !sameOriginPost(request) {
+		http.Error(writer, "cross-origin request refused", http.StatusForbidden)
+		return
 	}
 	if s.services.Auth == nil {
 		page.State = "unavailable"

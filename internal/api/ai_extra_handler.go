@@ -145,6 +145,7 @@ func (h *AIExtraHandler) DiagnoseStream(c *gin.Context) {
 	c.Header("Content-Type", "text/event-stream; charset=utf-8")
 	c.Header("Cache-Control", "no-cache, no-transform")
 	c.Header("Connection", "keep-alive")
+	c.Header("X-Accel-Buffering", "no")
 	c.Status(http.StatusOK)
 	if flusher, ok := c.Writer.(http.Flusher); ok {
 		flusher.Flush()
@@ -426,6 +427,10 @@ func (h *AIExtraHandler) Project(c *gin.Context) {
 	if !ok {
 		return
 	}
+	if h == nil || h.Core == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "AI service unavailable"})
+		return
+	}
 	item, err := h.Core.Project(c.Request.Context(), actor.ID, c.Param("projectId"), true)
 	if errors.Is(err, core.ErrProjectNotFound) {
 		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "project not found"})
@@ -442,6 +447,10 @@ func (h *AIExtraHandler) Project(c *gin.Context) {
 func (h *AIExtraHandler) ProjectDownload(c *gin.Context) {
 	actor, ok := actorFromContext(c)
 	if !ok {
+		return
+	}
+	if h == nil || h.Core == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "AI service unavailable"})
 		return
 	}
 	item, err := h.Core.Project(c.Request.Context(), actor.ID, c.Param("projectId"), true)

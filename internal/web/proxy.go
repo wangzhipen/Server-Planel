@@ -77,17 +77,36 @@ func (p TrustedProxyPolicy) trusted(request *http.Request) bool {
 	return false
 }
 
-// ClientAddress returns the left-most client address from X-Forwarded-For
-// only when the immediate peer is trusted. This keeps Agent enrollment audit
-// metadata useful without accepting caller-controlled headers from the public
-// network.
+func (p TrustedProxyPolicy) containsAddr(address netip.Addr) bool {
+	for _, prefix := range p.prefixes {
+		if prefix.Contains(address) {
+			return true
+		}
+	}
+	return false
+}
+
+// ClientAddress returns the right-most untrusted client address from
+// X-Forwarded-For only when the immediate peer is trusted. Walking from right
+// to left skips trusted reverse proxies and prevents spoofed left-most headers
+// from bypassing IP allowlists and rate limiters.
 func (p TrustedProxyPolicy) ClientAddress(request *http.Request) string {
 	if p.trusted(request) {
-		for _, value := range strings.Split(request.Header.Get("X-Forwarded-For"), ",") {
-			value = strings.TrimSpace(value)
-			if address, err := netip.ParseAddr(value); err == nil {
+		parts := strings.Split(request.Header.Get("X-Forwarded-For"), ",")
+		var fallback string
+		for i := len(parts) - 1; i >= 0; i-- {
+			value := strings.TrimSpace(parts[i])
+			address, err := netip.ParseAddr(value)
+			if err != nil {
+				continue
+			}
+			fallback = address.String()
+			if !p.containsAddr(address) {
 				return address.String()
 			}
+		}
+		if fallback != "" {
+			return fallback
 		}
 	}
 	return observedRemoteAddress(request)

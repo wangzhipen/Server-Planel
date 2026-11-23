@@ -232,8 +232,8 @@ export function PanelReleaseCard() {
     const timer = window.setInterval(async () => {
       try {
         // Any answer from the panel itself counts; a proxy's 502 does not.
-        const response = await fetch(appPath("/api/v8/runtime"), { cache: "no-store", credentials: "include" });
-        const up = response.status < 500;
+        const response = await fetch("/api/v8/runtime", { cache: "no-store", credentials: "include" });
+        const up = response.ok;
         if (up && (seenDown || Date.now() - started > 90_000)) window.location.reload();
         if (!up) seenDown = true;
       } catch { seenDown = true; }

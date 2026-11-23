@@ -288,6 +288,11 @@ func opTermOpen(_ context.Context, _ *Gateway, raw json.RawMessage) (any, error)
 		created: time.Now().Unix(), pty: pty, alive: true, touched: time.Now(), changed: make(chan struct{})}
 	t.pid, _ = windows.GetProcessId(pty.process)
 	aiTerms.Lock()
+	if _, exists := aiTerms.byID[t.id]; exists {
+		aiTerms.Unlock()
+		pty.Close()
+		return nil, errors.New("that terminal id is in use")
+	}
 	aiTerms.byID[t.id] = t
 	aiTerms.Unlock()
 	go t.pump()

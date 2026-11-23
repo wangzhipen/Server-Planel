@@ -57,7 +57,11 @@ export function useShellSession(title: string, onNavigate: (path: string) => voi
     // Only host workspace pages are about a host, and it is the one in the
     // address: a selection made elsewhere must not lend this page its name.
     const match = window.location.pathname.match(/\/hosts\/([^/]+)/);
-    const host = match ? hosts.data?.hosts.find((item) => item.id === decodeURIComponent(match[1])) : undefined;
+    let routeHostId = "";
+    if (match?.[1]) {
+      try { routeHostId = decodeURIComponent(match[1]); } catch { routeHostId = match[1]; }
+    }
+    const host = routeHostId ? hosts.data?.hosts.find((item) => item.id === routeHostId) : undefined;
     const hostLabel = host?.name || host?.address;
     document.title = hostLabel && hostLabel !== title
       ? `${title} · ${hostLabel} · ${t("app.brand")}`

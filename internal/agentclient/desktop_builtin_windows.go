@@ -3,7 +3,6 @@
 package agentclient
 
 import (
-	"bufio"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
@@ -18,6 +17,7 @@ import (
 	"os"
 	"strings"
 	"time"
+	"unicode/utf16"
 	"unsafe"
 
 	"github.com/dapenginfo/server-panel-v4/internal/rfbserver"
@@ -152,13 +152,21 @@ func spawnDesktopHelperMode(ctx context.Context, clipboard bool) (net.Conn, erro
 	if err != nil {
 		return nil, err
 	}
-	command := fmt.Sprintf(`"%s" desktop-helper --connect %s --token %s`, executable, listener.Addr().String(), secret)
+	command := fmt.Sprintf(`"%s" desktop-helper --connect %s`, executable, listener.Addr().String())
 	if clipboard {
 		command += " --clipboard-files"
 	}
+	var envBlock *uint16
+	var rawEnv []uint16
+	if err := windows.CreateEnvironmentBlock(&envBlock, token, false); err == nil {
+		defer windows.DestroyEnvironmentBlock(envBlock)
+		rawEnv = appendEnvUTF16(envBlock, "SP_DESKTOP_HELPER_TOKEN="+secret)
+	} else {
+		rawEnv = appendEnvUTF16(nil, "SP_DESKTOP_HELPER_TOKEN="+secret)
+	}
 	var environment *uint16
-	if err := windows.CreateEnvironmentBlock(&environment, token, false); err == nil {
-		defer windows.DestroyEnvironmentBlock(environment)
+	if len(rawEnv) > 0 {
+		environment = &rawEnv[0]
 	}
 	startup := windows.StartupInfo{Desktop: windows.StringToUTF16Ptr(`winsta0\default`)}
 	startup.Cb = uint32(unsafe.Sizeof(startup))
@@ -173,6 +181,7 @@ func spawnDesktopHelperMode(ctx context.Context, clipboard bool) (net.Conn, erro
 		deadline = until
 	}
 	_ = listener.(*net.TCPListener).SetDeadline(deadline)
+	tokenBuf := make([]byte, len(secret)+1)
 	for {
 		conn, err := listener.Accept()
 		if err != nil {
@@ -180,33 +189,58 @@ func spawnDesktopHelperMode(ctx context.Context, clipboard bool) (net.Conn, erro
 			return nil, fmt.Errorf("desktop helper did not connect: %w", err)
 		}
 		_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
-		line, readErr := bufio.NewReader(conn).ReadString('\n')
+		_, readErr := io.ReadFull(conn, tokenBuf)
 		_ = conn.SetReadDeadline(time.Time{})
-		if readErr == nil && subtle.ConstantTimeCompare([]byte(strings.TrimSpace(line)), []byte(secret)) == 1 {
+		if readErr == nil && tokenBuf[len(secret)] == '\n' && subtle.ConstantTimeCompare(tokenBuf[:len(secret)], []byte(secret)) == 1 {
 			return conn, nil
 		}
 		_ = conn.Close()
 	}
 }
 
+// appendEnvUTF16 copies a Windows CreateEnvironmentBlock (double-NUL-terminated
+// UTF-16LE) and appends one KEY=VALUE entry without exposing secrets on argv.
+func appendEnvUTF16(block *uint16, extra string) []uint16 {
+	var out []uint16
+	if block != nil {
+		const maxUnits = 1 << 20
+		ptr := unsafe.Slice(block, maxUnits)
+		for i := 0; i+1 < len(ptr); i++ {
+			if ptr[i] == 0 && ptr[i+1] == 0 {
+				if i > 0 {
+					out = append(out, ptr[:i+1]...)
+				}
+				break
+			}
+		}
+	}
+	out = append(out, utf16.Encode([]rune(extra))...)
+	out = append(out, 0, 0)
+	return out
+}
+
 // RunDesktopHelper is the user-session side of spawnDesktopHelper.
 func RunDesktopHelper(args []string) error {
 	flags := flag.NewFlagSet("desktop-helper", flag.ContinueOnError)
 	address := flags.String("connect", "", "loopback address of the Agent")
-	secret := flags.String("token", "", "one-time token")
+	secret := flags.String("token", "", "one-time token (deprecated; prefer SP_DESKTOP_HELPER_TOKEN)")
 	clipboard := flags.Bool("clipboard-files", false, "bounded file clipboard IPC")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
+	token := strings.TrimSpace(os.Getenv("SP_DESKTOP_HELPER_TOKEN"))
+	if token == "" {
+		token = strings.TrimSpace(*secret)
+	}
 	host, _, err := net.SplitHostPort(*address)
-	if err != nil || host != "127.0.0.1" || *secret == "" {
-		return errors.New("desktop-helper requires --connect 127.0.0.1:<port> and --token")
+	if err != nil || host != "127.0.0.1" || token == "" {
+		return errors.New("desktop-helper requires --connect 127.0.0.1:<port> and SP_DESKTOP_HELPER_TOKEN")
 	}
 	conn, err := net.DialTimeout("tcp", *address, 5*time.Second)
 	if err != nil {
 		return err
 	}
-	if _, err := conn.Write([]byte(*secret + "\n")); err != nil {
+	if _, err := conn.Write([]byte(token + "\n")); err != nil {
 		_ = conn.Close()
 		return err
 	}

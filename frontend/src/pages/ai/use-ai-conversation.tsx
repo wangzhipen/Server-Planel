@@ -488,31 +488,31 @@ export function useAIConversation(ctx: ReturnType<typeof useAIState>) {
       toast(t("aiProjectMemory.saveFailed"), errorMessage(error, t));
     }
   }
-  async function send(text: string, options: { regenerate?: boolean; replace?: string; confirm?: V8AIConfirm[]; clientResults?: ClientToolResult[]; conversation?: string; permissionMode?: PermissionMode } = {}) {
+  async function send(text: string, options: { regenerate?: boolean; replace?: string; confirm?: V8AIConfirm[]; clientResults?: ClientToolResult[]; conversation?: string; permissionMode?: PermissionMode; expanded?: boolean } = {}) {
     const answering = options.clientResults?.length ? options.clientResults : undefined;
     // Approving a card or answering a client tool adds no question.
     const confirming = options.confirm?.length ? options.confirm : undefined;
     const quiet = Boolean(confirming || answering);
     const editing = !quiet && !options.regenerate && options.replace !== undefined;
     // "# fact" is remembered rather than sent; "/init" asks for AGENTS.md (DA4).
-    const command = quiet || options.regenerate || editing ? null : composerCommand(text);
+    const command = quiet || options.regenerate || editing || options.expanded ? null : composerCommand(text);
     if (command?.kind === "memory") {
       void rememberQuick(command.content);
       return;
     }
     if (command?.kind === "init") {
-      await send(t("aiProjectMemory.initPrompt") + (command.focus ? "\n" + t("aiProjectMemory.initFocus", { focus: command.focus }) : ""), options);
+      await send(t("aiProjectMemory.initPrompt") + (command.focus ? "\n" + t("aiProjectMemory.initFocus", { focus: command.focus }) : ""), { ...options, expanded: true });
       return;
     }
     // "/plan", "/clear"… run here; a file command sends its text (DA9).
-    const slash = quiet || options.regenerate || editing ? null : parseSlash(text);
+    const slash = quiet || options.regenerate || editing || options.expanded ? null : parseSlash(text);
     if (slash && isBuiltinSlash(slash.name) && slashRef.current(slash.name, slash.args)) {
       setInput("");
       return;
     }
     const fileCommand = slash ? extensionCommands.find((item) => item.name === slash.name) : undefined;
     if (fileCommand) {
-      await send(expandCommand(fileCommand.body, slash?.args || ""), options);
+      await send(expandCommand(fileCommand.body, slash?.args || ""), { ...options, expanded: true });
       return;
     }
     // While a turn runs, a new message goes into it (DA7.5).

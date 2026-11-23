@@ -41,6 +41,9 @@ type External struct {
 	// plain: header values are as written in a workspace's mcp.json, not
 	// sealed (DA9).
 	plain bool
+	// publicOnly: block loopback and private/LAN networks (used for non-admin
+	// personal MCP servers running on the panel).
+	publicOnly bool
 }
 
 // ExternalView is what the browser sees.
@@ -97,12 +100,18 @@ var (
 	headerName           = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
 )
 
-// mcpTransport is shared so connections to MCP servers are reused.
+// mcpTransport is shared so connections to admin MCP servers are reused.
 var mcpTransport = &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: netguard.Dialer(10*time.Second, true).DialContext, TLSHandshakeTimeout: 10 * time.Second, IdleConnTimeout: 90 * time.Second}
 
-func (c *Client) httpClient() *http.Client {
-	// MCP servers may run on this machine or the LAN; cloud metadata never.
-	client := http.Client{Timeout: 60 * time.Second, Transport: mcpTransport}
+// mcpPublicTransport blocks loopback, LAN and private networks for non-admin personal MCP servers.
+var mcpPublicTransport = &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: netguard.Dialer(10*time.Second, false).DialContext, TLSHandshakeTimeout: 10 * time.Second, IdleConnTimeout: 90 * time.Second}
+
+func (c *Client) httpClientFor(server External) *http.Client {
+	transport := mcpTransport
+	if server.publicOnly {
+		transport = mcpPublicTransport
+	}
+	client := http.Client{Timeout: 60 * time.Second, Transport: transport}
 	if c.HTTP != nil {
 		client = *c.HTTP
 	}
@@ -420,7 +429,7 @@ func (c *Client) notify(ctx context.Context, server External, method string) err
 	if err := c.headers(server, request); err != nil {
 		return err
 	}
-	response, err := c.httpClient().Do(request)
+	response, err := c.httpClientFor(server).Do(request)
 	if err != nil {
 		return err
 	}
@@ -444,7 +453,7 @@ func (c *Client) rpc(ctx context.Context, server External, method string, params
 	if err := c.headers(server, request); err != nil {
 		return nil, err
 	}
-	response, err := c.httpClient().Do(request)
+	response, err := c.httpClientFor(server).Do(request)
 	if err != nil {
 		return nil, fmt.Errorf("MCP server unreachable: %w", err)
 	}

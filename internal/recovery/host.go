@@ -134,10 +134,10 @@ func (s *Service) SnapshotPaths(ctx context.Context, user hosts.User, hostID str
 		list[i] = quote(member)
 	}
 	work := "/var/tmp/sp-recovery-" + newID() + ".tgz"
-	script := `set -e; cd /; M=""; for m in ` + strings.Join(list, " ") + `; do if [ -e "$m" ] || [ -L "$m" ]; then M="$M $m"; fi; done; ` +
-		`[ -n "$M" ] || { echo 'nothing to keep: none of the paths exists' >&2; exit 3; }; ` +
-		`S=$(du -scb $M 2>/dev/null | tail -n1 | cut -f1); if [ "${S:-0}" -gt ` + strconv.Itoa(MaxSnapshot*4) + ` ]; then echo "too large for a config snapshot ($S bytes)" >&2; exit 4; fi; ` +
-		`umask 077; tar -czf ` + quote(work) + ` $M; echo "SPSIZE $(stat -c %s ` + quote(work) + `)"; ` + manifestScript("/", members)
+	script := `set -e; cd /; set --; for m in ` + strings.Join(list, " ") + `; do if [ -e "$m" ] || [ -L "$m" ]; then set -- "$@" "$m"; fi; done; ` +
+		`[ "$#" -gt 0 ] || { echo 'nothing to keep: none of the paths exists' >&2; exit 3; }; ` +
+		`S=$(du -scb -- "$@" 2>/dev/null | tail -n1 | cut -f1); if [ "${S:-0}" -gt ` + strconv.Itoa(MaxSnapshot*4) + ` ]; then echo "too large for a config snapshot ($S bytes)" >&2; exit 4; fi; ` +
+		`umask 077; tar -czf ` + quote(work) + ` -- "$@"; echo "SPSIZE $(stat -c %s ` + quote(work) + `)"; ` + manifestScript("/", members)
 	output, err := s.run(ctx, user, hostID, script, 2*time.Minute)
 	defer func() {
 		_, _ = s.run(context.WithoutCancel(ctx), user, hostID, "rm -f -- "+quote(work), 30*time.Second)
@@ -215,12 +215,12 @@ func placeScript(dir string, members []string, mode, suffix string) string {
 		b.WriteString(`if [ -e ` + src + ` ] || [ -L ` + src + ` ]; then if [ -e ` + dst + ` ] || [ -L ` + dst + ` ]; then `)
 		if mode == ModeOverwrite {
 			aside := quote("/" + member + ".before-restore-" + suffix)
-			b.WriteString(`mv -- ` + dst + ` ` + aside + ` && mv -- ` + src + ` ` + dst + ` && echo "SPASIDE /` + member + ` /` + member + `.before-restore-` + suffix + `" && echo "SPPLACED /` + member + `"; `)
+			b.WriteString(`mv -- ` + dst + ` ` + aside + ` && mv -- ` + src + ` ` + dst + ` && printf 'SPASIDE %s\t%s\n' ` + dst + ` ` + aside + ` && printf 'SPPLACED %s\n' ` + dst + `; `)
 		} else {
 			side := quote("/" + member + ".restored-" + suffix)
-			b.WriteString(`mv -- ` + src + ` ` + side + ` && echo "SPPLACED /` + member + `.restored-` + suffix + `"; `)
+			b.WriteString(`mv -- ` + src + ` ` + side + ` && printf 'SPPLACED %s\n' ` + side + `; `)
 		}
-		b.WriteString(`else mkdir -p -- "$(dirname -- ` + dst + `)" && mv -- ` + src + ` ` + dst + ` && echo "SPPLACED /` + member + `"; fi; fi; `)
+		b.WriteString(`else mkdir -p -- "$(dirname -- ` + dst + `)" && mv -- ` + src + ` ` + dst + ` && printf 'SPPLACED %s\n' ` + dst + `; fi; fi; `)
 	}
 	return b.String()
 }
@@ -280,7 +280,7 @@ func (h PathsHandler) Preview(ctx context.Context, user hosts.User, point Point,
 	script.WriteString("set -e; umask 077; mkdir -p -- " + quote(dir) + "; tar -xzf " + quote(file) + " -C " + quote(dir) + "; set +e; ")
 	for _, member := range members {
 		src, dst := quote(dir+"/"+member), quote("/"+member)
-		script.WriteString(`if [ -e ` + src + ` ]; then if [ -e ` + dst + ` ]; then if diff -rq ` + dst + ` ` + src + ` >/dev/null 2>&1; then echo "SPITEM same /` + member + `"; else echo "SPITEM exists /` + member + `"; fi; else echo "SPITEM missing /` + member + `"; fi; fi; `)
+		script.WriteString(`if [ -e ` + src + ` ]; then if [ -e ` + dst + ` ]; then if diff -rq ` + dst + ` ` + src + ` >/dev/null 2>&1; then printf 'SPITEM same %s\n' ` + dst + `; else printf 'SPITEM exists %s\n' ` + dst + `; fi; else printf 'SPITEM missing %s\n' ` + dst + `; fi; fi; `)
 	}
 	script.WriteString(`echo SPDIFF; for m in ` + joinQuoted(members) + `; do if [ -f "/$m" ] && [ -f ` + quote(dir) + `/"$m" ]; then diff -u "/$m" ` + quote(dir) + `/"$m" | sed "s#` + dir + `#(recycle bin)#"; fi; done | head -c 60000`)
 	output, err := h.Service.run(ctx, user, point.HostID, script.String(), time.Minute)
@@ -356,7 +356,10 @@ func (h PathsHandler) Revert(ctx context.Context, user hosts.User, point *Point,
 		script.WriteString("rm -rf -- " + quote(target) + "; ")
 	}
 	for _, pair := range splitLines(restoration.Undo["aside"]) {
-		original, kept, ok := strings.Cut(pair, " ")
+		original, kept, ok := strings.Cut(pair, "\t")
+		if !ok {
+			original, kept, ok = strings.Cut(pair, " ")
+		}
 		if ok {
 			script.WriteString("mv -- " + quote(kept) + " " + quote(original) + "; ")
 		}

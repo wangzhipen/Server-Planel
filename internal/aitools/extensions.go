@@ -2,6 +2,9 @@ package aitools
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
 	"path"
 	"strconv"
 	"strings"
@@ -27,10 +30,16 @@ const (
 	extensionWorkspace = 3
 )
 
-// extensionScript prints each file after a marker line: kind, name, size
+func newExtensionMarker() string {
+	var buf [8]byte
+	_, _ = rand.Read(buf[:])
+	return "@@SP-EXT-" + hex.EncodeToString(buf[:]) + " "
+}
+
+// extensionScript prints each file after a random marker line: kind, name, size
 // and, for a skill, the other files of its folder joined by "|".
-func extensionScript() string {
-	inside := "  Q=$(realpath -m -- \"$f\" 2>/dev/null || readlink -f -- \"$f\" 2>/dev/null || echo \"$f\")\n" +
+func extensionScript(marker string) string {
+	inside := "  Q=$(realpath -m -- \"$f\" 2>/dev/null || readlink -f -- \"$f\" 2>/dev/null) || continue\n" +
 		"  case \"$Q\" in \"$R\"/*) ;; *) continue;; esac\n"
 	return "D=\"$R/.server-panel\"\n" +
 		"n=0\n" +
@@ -43,7 +52,7 @@ func extensionScript() string {
 		"  n=$((n+1)); [ \"$n\" -le " + strconv.Itoa(extensionSkillsMax) + " ] || break\n" +
 		"  s=$(wc -c < \"$Q\" | tr -d ' ')\n" +
 		"  l=$(cd \"$d\" 2>/dev/null && find . -type f ! -name SKILL.md 2>/dev/null | head -n " + strconv.Itoa(extensionFilesMax) + " | sed 's|^\\./||' | tr '\\n' '|')\n" +
-		"  printf '\\n" + extensionMarker + "skill %s %s %s\\n' \"$b\" \"$s\" \"$l\"\n" +
+		"  printf '\\n" + marker + "skill %s %s %s\\n' \"$b\" \"$s\" \"$l\"\n" +
 		"  head -c " + strconv.Itoa(extensionSkillMax) + " -- \"$Q\"\n" +
 		"done\n" +
 		"n=0\n" +
@@ -54,26 +63,26 @@ func extensionScript() string {
 		"  case \"$b\" in *\" \"*) continue;; esac\n" +
 		"  n=$((n+1)); [ \"$n\" -le " + strconv.Itoa(extensionCmdsMax) + " ] || break\n" +
 		"  s=$(wc -c < \"$Q\" | tr -d ' ')\n" +
-		"  printf '\\n" + extensionMarker + "command %s %s\\n' \"$b\" \"$s\"\n" +
+		"  printf '\\n" + marker + "command %s %s\\n' \"$b\" \"$s\"\n" +
 		"  head -c " + strconv.Itoa(extensionCmdMax) + " -- \"$Q\"\n" +
 		"done\n" +
 		"f=\"$D/mcp.json\"\n" +
 		"if [ -f \"$f\" ]; then\n" +
-		"  Q=$(realpath -m -- \"$f\" 2>/dev/null || readlink -f -- \"$f\" 2>/dev/null || echo \"$f\")\n" +
+		"  Q=$(realpath -m -- \"$f\" 2>/dev/null || readlink -f -- \"$f\" 2>/dev/null || true)\n" +
 		"  case \"$Q\" in \"$R\"/*)\n" +
 		"    s=$(wc -c < \"$Q\" | tr -d ' ')\n" +
-		"    printf '\\n" + extensionMarker + "mcp mcp.json %s\\n' \"$s\"\n" +
+		"    printf '\\n" + marker + "mcp mcp.json %s\\n' \"$s\"\n" +
 		"    head -c " + strconv.Itoa(extensionMCPMax) + " -- \"$Q\";;\n" +
 		"  esac\n" +
 		"fi\n"
 }
 
 // parseExtensions reads extensionScript's output.
-func parseExtensions(output, source, workspaceID string) []ai.ExtensionFile {
+func parseExtensions(output, marker, source, workspaceID string) []ai.ExtensionFile {
 	var files []ai.ExtensionFile
-	parts := strings.Split(output, "\n"+extensionMarker)
-	if strings.HasPrefix(output, extensionMarker) {
-		parts[0] = strings.TrimPrefix(parts[0], extensionMarker)
+	parts := strings.Split(output, "\n"+marker)
+	if strings.HasPrefix(output, marker) {
+		parts[0] = strings.TrimPrefix(parts[0], marker)
 	} else {
 		parts = parts[1:]
 	}
@@ -103,6 +112,7 @@ func parseExtensions(output, source, workspaceID string) []ai.ExtensionFile {
 // LoadExtensionFiles reads the extension files for a run.
 func (d *Deps) LoadExtensionFiles(ctx context.Context, userID, role string, workspaces []ai.Workspace) ([]ai.ExtensionFile, error) {
 	var files []ai.ExtensionFile
+	attempted, failed := 0, 0
 	for index, ws := range workspaces {
 		if index >= extensionWorkspace {
 			break
@@ -111,13 +121,17 @@ func (d *Deps) LoadExtensionFiles(ctx context.Context, userID, role string, work
 		if backendOf(ws).authorize(ctx, d, w.call, ws) != nil {
 			continue
 		}
-		output, _, err := d.runInWorkspace(ctx, w, extensionScript(), 15*time.Second)
+		attempted++
+		marker := newExtensionMarker()
+		output, _, err := d.runInWorkspace(ctx, w, extensionScript(marker), 15*time.Second)
 		if err != nil {
+			failed++
 			continue
 		}
-		files = append(files, parseExtensions(output, "workspace", ws.ID)...)
+		files = append(files, parseExtensions(output, marker, "workspace", ws.ID)...)
 	}
 	if device := ai.ClientDeviceOf(ctx); device != "" {
+		attempted++
 		var out struct {
 			Skills []struct {
 				Name  string   `json:"name"`
@@ -133,7 +147,9 @@ func (d *Deps) LoadExtensionFiles(ctx context.Context, userID, role string, work
 		opCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		err := d.clientOp(opCtx, userID, device, "extensions.list", map[string]any{}, &out)
 		cancel()
-		if err == nil {
+		if err != nil {
+			failed++
+		} else {
 			for index, skill := range out.Skills {
 				if index >= extensionSkillsMax {
 					break
@@ -150,6 +166,9 @@ func (d *Deps) LoadExtensionFiles(ctx context.Context, userID, role string, work
 				files = append(files, ai.ExtensionFile{Kind: "mcp", Name: "mcp.json", Text: strings.ToValidUTF8(out.MCP, ""), Source: "user"})
 			}
 		}
+	}
+	if attempted > 0 && failed == attempted {
+		return nil, errors.New("all extension sources failed")
 	}
 	return files, nil
 }

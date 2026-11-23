@@ -2,6 +2,7 @@ package k8s
 
 import (
 	"os/exec"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -52,6 +53,12 @@ func TestHAScriptsAreValidShell(t *testing.T) {
 		"teardown":     uninstallK3s,
 	}
 	bash, err := exec.LookPath("bash")
+	if err == nil && runtime.GOOS == "windows" {
+		if probeErr := exec.Command(bash, "-c", "true").Run(); probeErr != nil {
+			t.Logf("skipping bash -n check on Windows: %s is not runnable (%v)", bash, probeErr)
+			err = probeErr
+		}
+	}
 	for name, script := range scripts {
 		if strings.ContainsRune(script, '\t') {
 			t.Errorf("%s has a tab", name)

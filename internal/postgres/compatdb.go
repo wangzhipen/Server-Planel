@@ -11,15 +11,53 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"fmt"
-	"io"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 )
+
+// CompatRewriteStats reports how many SQL statements passed through compatdb
+// unchanged (native PostgreSQL SQL) vs rewritten from legacy SQLite syntax.
+type CompatRewriteStats struct {
+	NativePassthrough uint64
+	LegacyRewritten   uint64
+	CacheHits         uint64
+	CacheMisses       uint64
+}
+
+const maxCompatCacheEntries = 2048
+
+var compatCache = struct {
+	mu           sync.RWMutex
+	rewritten    map[string]string
+	boolOrdinals map[string]map[int]bool
+}{
+	rewritten:    make(map[string]string, 256),
+	boolOrdinals: make(map[string]map[int]bool, 256),
+}
+
+var (
+	compatNativeCount  atomic.Uint64
+	compatRewriteCount atomic.Uint64
+	compatCacheHits    atomic.Uint64
+	compatCacheMisses  atomic.Uint64
+)
+
+// CompatStats returns a snapshot of compatdb SQL rewrite and cache counters.
+func CompatStats() CompatRewriteStats {
+	return CompatRewriteStats{
+		NativePassthrough: compatNativeCount.Load(),
+		LegacyRewritten:   compatRewriteCount.Load(),
+		CacheHits:         compatCacheHits.Load(),
+		CacheMisses:       compatCacheMisses.Load(),
+	}
+}
 
 type compatConnector struct{ inner driver.Connector }
 
@@ -45,19 +83,21 @@ func (c *compatConnector) Driver() driver.Driver { return c.inner.Driver() }
 type compatConn struct{ driver.Conn }
 
 func (c *compatConn) Prepare(query string) (driver.Stmt, error) {
-	stmt, err := c.Conn.Prepare(rewriteSQL(query))
+	rewritten := rewriteSQL(query)
+	stmt, err := c.Conn.Prepare(rewritten)
 	if err != nil {
 		return nil, err
 	}
-	return &compatStmt{Stmt: stmt}, nil
+	return &compatStmt{Stmt: stmt, query: rewritten}, nil
 }
 func (c *compatConn) PrepareContext(ctx context.Context, query string) (driver.Stmt, error) {
 	if p, ok := c.Conn.(driver.ConnPrepareContext); ok {
-		stmt, err := p.PrepareContext(ctx, rewriteSQL(query))
+		rewritten := rewriteSQL(query)
+		stmt, err := p.PrepareContext(ctx, rewritten)
 		if err != nil {
 			return nil, err
 		}
-		return &compatStmt{Stmt: stmt}, nil
+		return &compatStmt{Stmt: stmt, query: rewritten}, nil
 	}
 	return c.Prepare(query)
 }
@@ -110,11 +150,16 @@ func (c *compatConn) CheckNamedValue(value *driver.NamedValue) error {
 	return driver.ErrSkip
 }
 
-type compatStmt struct{ driver.Stmt }
+type compatStmt struct {
+	driver.Stmt
+	query string
+}
 
-func (s *compatStmt) Exec(args []driver.Value) (driver.Result, error) { return s.Stmt.Exec(args) }
+func (s *compatStmt) Exec(args []driver.Value) (driver.Result, error) {
+	return s.Stmt.Exec(normalizeValueArgs(s.query, args))
+}
 func (s *compatStmt) Query(args []driver.Value) (driver.Rows, error) {
-	rows, err := s.Stmt.Query(args)
+	rows, err := s.Stmt.Query(normalizeValueArgs(s.query, args))
 	if err != nil {
 		return nil, err
 	}
@@ -122,13 +167,13 @@ func (s *compatStmt) Query(args []driver.Value) (driver.Rows, error) {
 }
 func (s *compatStmt) ExecContext(ctx context.Context, args []driver.NamedValue) (driver.Result, error) {
 	if e, ok := s.Stmt.(driver.StmtExecContext); ok {
-		return e.ExecContext(ctx, normalizeArgs("", args))
+		return e.ExecContext(ctx, normalizeArgs(s.query, args))
 	}
 	return nil, driver.ErrSkip
 }
 func (s *compatStmt) QueryContext(ctx context.Context, args []driver.NamedValue) (driver.Rows, error) {
 	if q, ok := s.Stmt.(driver.StmtQueryContext); ok {
-		rows, err := q.QueryContext(ctx, normalizeArgs("", args))
+		rows, err := q.QueryContext(ctx, normalizeArgs(s.query, args))
 		if err != nil {
 			return nil, err
 		}
@@ -240,13 +285,37 @@ func integerOverrides(query string) map[string]bool {
 
 var boolLiteral = regexp.MustCompile(`(?i)\b([a-z_][a-z0-9_]*)\s*(=|<>|!=)\s*([01])\b`)
 var nullTimestampLiteral = regexp.MustCompile(`(?i)\b(lock_acquired_at)\s*=\s*''`)
-var insertColumns = regexp.MustCompile(`(?is)\binsert\s+into\s+[^\s(]+\s*\(([^)]*)\)\s*values\s*\(([^)]*)\)`)
 var assignmentParameter = regexp.MustCompile(`(?i)\b([a-z_][a-z0-9_]*)\s*=\s*\$(\d+)`)
 
 // rewriteSQL handles the small, audited compatibility surface shared by the
-// pre-cutover repositories. It never interpolates a user value.
+// pre-cutover repositories. It never interpolates a user value and caches
+// rewritten templates in a bounded map to avoid repeated regex scans.
 func rewriteSQL(query string) string {
-	query = strings.TrimSpace(query)
+	compatCache.mu.RLock()
+	cached, ok := compatCache.rewritten[query]
+	compatCache.mu.RUnlock()
+	if ok {
+		compatCacheHits.Add(1)
+		return cached
+	}
+	compatCacheMisses.Add(1)
+	trimmed := strings.TrimSpace(query)
+	rewritten := computeRewriteSQL(trimmed)
+	if rewritten == trimmed {
+		compatNativeCount.Add(1)
+	} else {
+		compatRewriteCount.Add(1)
+	}
+	compatCache.mu.Lock()
+	if len(compatCache.rewritten) >= maxCompatCacheEntries {
+		compatCache.rewritten = make(map[string]string, 256)
+	}
+	compatCache.rewritten[query] = rewritten
+	compatCache.mu.Unlock()
+	return rewritten
+}
+
+func computeRewriteSQL(query string) string {
 	query = nullTimestampLiteral.ReplaceAllString(query, "$1 = NULL")
 	query = replaceQuestionPlaceholders(query)
 	integers := integerOverrides(query)
@@ -331,9 +400,39 @@ func appendConflictDoNothing(query string) string {
 func replaceQuestionPlaceholders(query string) string {
 	var b strings.Builder
 	index := 0
-	inSingle, inDouble := false, false
+	inSingle, inDouble, inLineComment, inBlockComment := false, false, false, false
 	for i := 0; i < len(query); i++ {
 		ch := query[i]
+		if inLineComment {
+			b.WriteByte(ch)
+			if ch == '\n' {
+				inLineComment = false
+			}
+			continue
+		}
+		if inBlockComment {
+			b.WriteByte(ch)
+			if ch == '*' && i+1 < len(query) && query[i+1] == '/' {
+				b.WriteByte('/')
+				i++
+				inBlockComment = false
+			}
+			continue
+		}
+		if !inSingle && !inDouble {
+			if ch == '-' && i+1 < len(query) && query[i+1] == '-' {
+				inLineComment = true
+				b.WriteString("--")
+				i++
+				continue
+			}
+			if ch == '/' && i+1 < len(query) && query[i+1] == '*' {
+				inBlockComment = true
+				b.WriteString("/*")
+				i++
+				continue
+			}
+		}
 		if ch == '\'' && !inDouble {
 			if i+1 < len(query) && query[i+1] == '\'' {
 				b.WriteByte(ch)
@@ -356,18 +455,64 @@ func replaceQuestionPlaceholders(query string) string {
 	return b.String()
 }
 
+func cachedBoolParameterOrdinals(query string) map[int]bool {
+	compatCache.mu.RLock()
+	cached, ok := compatCache.boolOrdinals[query]
+	compatCache.mu.RUnlock()
+	if ok {
+		return cached
+	}
+	computed := boolParameterOrdinals(query, booleanColumns)
+	compatCache.mu.Lock()
+	if len(compatCache.boolOrdinals) >= maxCompatCacheEntries {
+		compatCache.boolOrdinals = make(map[string]map[int]bool, 256)
+	}
+	compatCache.boolOrdinals[query] = computed
+	compatCache.mu.Unlock()
+	return computed
+}
+
+func normalizeValueArgs(query string, args []driver.Value) []driver.Value {
+	boolOrdinals := cachedBoolParameterOrdinals(query)
+	if len(boolOrdinals) == 0 {
+		return args
+	}
+	for i := range args {
+		if !boolOrdinals[i+1] {
+			continue
+		}
+		switch v := args[i].(type) {
+		case int:
+			if v == 0 || v == 1 {
+				args[i] = v == 1
+			}
+		case int64:
+			if v == 0 || v == 1 {
+				args[i] = v == 1
+			}
+		}
+	}
+	return args
+}
+
 func normalizeArgs(query string, args []driver.NamedValue) []driver.NamedValue {
 	// PostgreSQL accepts bool parameters for BOOLEAN columns. Legacy stores
 	// encode booleans as 0/1, so convert only when the SQL context names a
 	// known boolean column; numeric progress/ports remain integers.
-	boolOrdinals := boolParameterOrdinals(query, booleanColumns)
+	boolOrdinals := cachedBoolParameterOrdinals(query)
 	for i := range args {
-		value, ok := args[i].Value.(int)
-		if !ok || (value != 0 && value != 1) {
+		if !boolOrdinals[args[i].Ordinal] {
 			continue
 		}
-		if boolOrdinals[args[i].Ordinal] {
-			args[i].Value = value == 1
+		switch value := args[i].Value.(type) {
+		case int:
+			if value == 0 || value == 1 {
+				args[i].Value = value == 1
+			}
+		case int64:
+			if value == 0 || value == 1 {
+				args[i].Value = value == 1
+			}
 		}
 	}
 	return args
@@ -382,12 +527,10 @@ func normalizeArgs(query string, args []driver.NamedValue) []driver.NamedValue {
 func boolParameterOrdinals(query string, known map[string]struct{}) map[int]bool {
 	result := map[int]bool{}
 	integers := integerOverrides(query)
-	if match := insertColumns.FindStringSubmatch(query); len(match) == 3 {
-		columns := strings.Split(match[1], ",")
-		values := strings.Split(match[2], ",")
-		for i := 0; i < len(columns) && i < len(values); i++ {
-			column := strings.ToLower(strings.TrimSpace(columns[i]))
-			marker := strings.TrimSpace(values[i])
+	if cols, vals, ok := extractInsertColumnsAndValues(query); ok {
+		for i := 0; i < len(cols) && i < len(vals); i++ {
+			column := strings.ToLower(strings.TrimSpace(cols[i]))
+			marker := strings.TrimSpace(vals[i])
 			if !isKnownBooleanColumn(known, column) || integers[column] || !strings.HasPrefix(marker, "$") {
 				continue
 			}
@@ -406,6 +549,114 @@ func boolParameterOrdinals(query string, known map[string]struct{}) map[int]bool
 	return result
 }
 
+// extractInsertColumnsAndValues parses INSERT INTO tbl (c1, c2) VALUES (v1, v2)
+// with parenthesis and quote tracking so SQL functions like COALESCE($3, '')
+// inside VALUES do not truncate the list.
+func extractInsertColumnsAndValues(query string) ([]string, []string, bool) {
+	lower := strings.ToLower(query)
+	insertIdx := strings.Index(lower, "insert into")
+	if insertIdx < 0 {
+		return nil, nil, false
+	}
+	openCols := strings.IndexByte(query[insertIdx:], '(')
+	if openCols < 0 {
+		return nil, nil, false
+	}
+	openCols += insertIdx
+	closeCols := matchingParen(query, openCols)
+	if closeCols < 0 {
+		return nil, nil, false
+	}
+	restLower := strings.ToLower(query[closeCols+1:])
+	valOffset := strings.Index(restLower, "values")
+	if valOffset < 0 {
+		return nil, nil, false
+	}
+	valStart := closeCols + 1 + valOffset + len("values")
+	openVals := strings.IndexByte(query[valStart:], '(')
+	if openVals < 0 {
+		return nil, nil, false
+	}
+	openVals += valStart
+	closeVals := matchingParen(query, openVals)
+	if closeVals < 0 {
+		return nil, nil, false
+	}
+	return splitTopLevelCSV(query[openCols+1 : closeCols]), splitTopLevelCSV(query[openVals+1 : closeVals]), true
+}
+
+func matchingParen(s string, open int) int {
+	depth := 0
+	inSingle, inDouble := false, false
+	for i := open; i < len(s); i++ {
+		ch := s[i]
+		if ch == '\'' && !inDouble {
+			if inSingle && i+1 < len(s) && s[i+1] == '\'' {
+				i++
+				continue
+			}
+			inSingle = !inSingle
+			continue
+		}
+		if ch == '"' && !inSingle {
+			inDouble = !inDouble
+			continue
+		}
+		if inSingle || inDouble {
+			continue
+		}
+		if ch == '(' {
+			depth++
+		} else if ch == ')' {
+			depth--
+			if depth == 0 {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+func splitTopLevelCSV(s string) []string {
+	var out []string
+	depth := 0
+	inSingle, inDouble := false, false
+	start := 0
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		if ch == '\'' && !inDouble {
+			if inSingle && i+1 < len(s) && s[i+1] == '\'' {
+				i++
+				continue
+			}
+			inSingle = !inSingle
+			continue
+		}
+		if ch == '"' && !inSingle {
+			inDouble = !inDouble
+			continue
+		}
+		if inSingle || inDouble {
+			continue
+		}
+		switch ch {
+		case '(':
+			depth++
+		case ')':
+			if depth > 0 {
+				depth--
+			}
+		case ',':
+			if depth == 0 {
+				out = append(out, s[start:i])
+				start = i + 1
+			}
+		}
+	}
+	out = append(out, s[start:])
+	return out
+}
+
 func isBooleanColumn(column string) bool {
 	return isKnownBooleanColumn(booleanColumns, column)
 }
@@ -415,23 +666,9 @@ func isKnownBooleanColumn(known map[string]struct{}, column string) bool {
 	return ok
 }
 
-func max(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
-}
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
-}
-
 var _ driver.Connector = (*compatConnector)(nil)
 var _ driver.Conn = (*compatConn)(nil)
 var _ driver.ExecerContext = (*compatConn)(nil)
 var _ driver.QueryerContext = (*compatConn)(nil)
 var _ driver.ConnBeginTx = (*compatConn)(nil)
 var _ driver.Rows = (*compatRows)(nil)
-var _ = io.EOF

@@ -5,6 +5,8 @@ package agentclient
 import (
 	"archive/zip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -35,7 +37,11 @@ import (
 //	                              \conf\server-panel.d\<slug>\*.conf   (per-site extras)
 //	                              \logs\<slug>.access.log / .error.log
 
-const windowsNginxVersion = "1.26.3"
+const (
+	windowsNginxVersion = "1.26.3"
+	// Official SHA-256 of https://nginx.org/download/nginx-1.26.3.zip
+	windowsNginxSHA256 = "f3e5959c03f25583a2335449f2818928d888236f651789c2e820f24b7f82a4e8"
+)
 
 var (
 	windowsNginxMu     sync.Mutex
@@ -368,11 +374,18 @@ func windowsServiceRunning(name string) bool {
 func installWindowsNginx() (string, error) {
 	dir := windowsNginxDir()
 	if !fileExists(filepath.Join(dir, "nginx.exe")) {
-		archive, err := downloadToTemp(windowsNginxURL, 64<<20)
+		archive, digest, err := downloadToTemp(windowsNginxURL, 64<<20)
 		if err != nil {
 			return "", fmt.Errorf("download nginx %s: %w", windowsNginxVersion, err)
 		}
 		defer os.Remove(archive)
+		expected := strings.TrimSpace(os.Getenv("PANEL_WINDOWS_NGINX_SHA256"))
+		if expected == "" {
+			expected = windowsNginxSHA256
+		}
+		if !strings.EqualFold(digest, expected) {
+			return "", fmt.Errorf("nginx %s checksum mismatch: got %s", windowsNginxVersion, digest)
+		}
 		if err := unzipStripped(archive, dir); err != nil {
 			return "", fmt.Errorf("unpack nginx: %w", err)
 		}
@@ -415,37 +428,49 @@ http {
 }
 `
 
-func downloadToTemp(url string, limit int64) (string, error) {
-	client := &http.Client{Timeout: 5 * time.Minute}
+func downloadToTemp(url string, limit int64) (string, string, error) {
+	transport := &http.Transport{Proxy: http.ProxyFromEnvironment}
+	defer transport.CloseIdleConnections()
+	client := &http.Client{Timeout: 5 * time.Minute, Transport: transport}
 	response, err := client.Get(url)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("HTTP %d", response.StatusCode)
+		return "", "", fmt.Errorf("HTTP %d", response.StatusCode)
 	}
 	file, err := os.CreateTemp("", "server-panel-nginx-*.zip")
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	written, copyErr := io.Copy(file, io.LimitReader(response.Body, limit+1))
+	hash := sha256.New()
+	written, copyErr := io.Copy(io.MultiWriter(file, hash), io.LimitReader(response.Body, limit+1))
 	closeErr := file.Close()
 	if copyErr != nil || closeErr != nil || written > limit {
 		os.Remove(file.Name())
-		return "", errors.Join(copyErr, closeErr, errors.New("download incomplete or too large"))
+		return "", "", errors.Join(copyErr, closeErr, errors.New("download incomplete or too large"))
 	}
-	return file.Name(), nil
+	return file.Name(), hex.EncodeToString(hash.Sum(nil)), nil
 }
 
 // unzipStripped extracts an archive whose entries share one top directory
 // (nginx-1.26.3/...) into dir without that directory.
 func unzipStripped(archive, dir string) error {
+	const (
+		maxZipEntries = 500
+		maxZipBytes   = 256 << 20
+	)
 	reader, err := zip.OpenReader(archive)
 	if err != nil {
 		return err
 	}
 	defer reader.Close()
+	if len(reader.File) > maxZipEntries {
+		return fmt.Errorf("archive has too many entries (%d)", len(reader.File))
+	}
+	cleanDir := filepath.Clean(dir)
+	var totalWritten int64
 	for _, entry := range reader.File {
 		name := filepath.FromSlash(entry.Name)
 		if _, rest, ok := strings.Cut(name, string(filepath.Separator)); ok {
@@ -456,7 +481,11 @@ func unzipStripped(archive, dir string) error {
 		if name == "" || strings.Contains(name, "..") {
 			continue
 		}
-		target := filepath.Join(dir, name)
+		target := filepath.Join(cleanDir, name)
+		rel, relErr := filepath.Rel(cleanDir, target)
+		if relErr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return fmt.Errorf("archive entry escapes target directory: %s", entry.Name)
+		}
 		if entry.FileInfo().IsDir() {
 			if err := os.MkdirAll(target, 0o755); err != nil {
 				return err
@@ -471,8 +500,17 @@ func unzipStripped(archive, dir string) error {
 			return err
 		}
 		out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+		var written int64
 		if err == nil {
-			_, err = io.Copy(out, io.LimitReader(source, 256<<20))
+			remaining := maxZipBytes - totalWritten
+			if remaining < 0 {
+				remaining = 0
+			}
+			written, err = io.Copy(out, io.LimitReader(source, remaining+1))
+			if err == nil && written > remaining {
+				err = errors.New("archive exceeds maximum extracted size")
+			}
+			totalWritten += written
 			err = errors.Join(err, out.Close())
 		}
 		source.Close()

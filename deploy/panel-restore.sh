@@ -48,7 +48,10 @@ if [ "$(head -c 5 "$BUNDLE" | tr -d '\0')" = SPBK1 ]; then
 fi
 
 mkdir "$WORK/b"
-tar -C "$WORK/b" -xzf "$PLAIN" || die "备份文件无法解压"
+if tar -tzf "$PLAIN" | grep -Eq '^/|(^|/)\.\.(/|$)'; then
+  die "备份归档包含不安全路径（绝对路径或 ..）"
+fi
+tar -C "$WORK/b" --no-same-owner --no-same-permissions -xzf "$PLAIN" || die "备份文件无法解压"
 B="$WORK/b"
 [ -f "$B/SHA256SUMS" ] && [ -f "$B/database.dump" ] && [ -f "$B/etc/server-panel.env" ] || die "不是面板数据备份（缺少 database.dump / server-panel.env）"
 (cd "$B" && sha256sum --quiet -c SHA256SUMS) || die "备份内文件校验失败"

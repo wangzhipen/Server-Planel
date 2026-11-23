@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"github.com/dapenginfo/server-panel-v4/internal/shellquote"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -26,6 +27,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/agenttunnel"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
+	"github.com/dapenginfo/server-panel-v4/internal/softwarebroker"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -80,6 +82,59 @@ func (e *Executor) Run(ctx context.Context, user hosts.User, hostID, command str
 // it stays a separate name so callers say what they depend on.
 func (e *Executor) RunRoot(ctx context.Context, user hosts.User, hostID, command string, timeout time.Duration) (Result, error) {
 	return e.run(ctx, user, hostID, command, timeout)
+}
+
+// RunWithSecretEnv executes command on hostID while delivering allowlisted
+// credential environment variables (such as REDISCLI_AUTH, MYSQL_PWD,
+// PGPASSWORD) out of band: via OperationRequest.Env on Linux Agents and via
+// SSH stdin on Direct SSH hosts, so secrets never appear in remote shell argv
+// or /proc/<pid>/cmdline.
+func (e *Executor) RunWithSecretEnv(ctx context.Context, user hosts.User, hostID, command string, env map[string]string, timeout time.Duration) (Result, error) {
+	if len(env) == 0 {
+		return e.run(ctx, user, hostID, command, timeout)
+	}
+	command = strings.TrimSpace(command)
+	if command == "" || len(command) > 8192 || strings.ContainsRune(command, 0) || !softwarebroker.ValidateExecEnv(env) {
+		return Result{}, ErrInvalid
+	}
+	for _, value := range env {
+		if strings.ContainsAny(value, "\r\n") {
+			return Result{}, ErrInvalid
+		}
+	}
+	if e == nil || e.Hosts == nil {
+		return Result{}, ErrUnavailable
+	}
+	host, err := e.Hosts.AuthorizeHost(user, hostID)
+	if err != nil {
+		return Result{}, hosts.ErrDenied
+	}
+	if timeout <= 0 {
+		timeout = DefaultTimeout
+	}
+	if timeout > MaxTimeout {
+		timeout = MaxTimeout
+	}
+	started := time.Now()
+	var result Result
+	if strings.EqualFold(host.ConnectionMode, "agent") {
+		if IsWindows(host.OS) {
+			return Result{}, ErrUnavailable
+		}
+		if e.Sessions == nil || e.Tunnel == nil {
+			return Result{}, ErrUnavailable
+		}
+		result, err = e.runAgentFastWithEnv(ctx, user, host.ID, command, env, timeout)
+		if errors.Is(err, errNoFast) {
+			return Result{HostID: host.ID, Command: command, Transport: "agent-exec", ExitCode: -1}, errors.New("agent does not support secret environment execution")
+		}
+	} else {
+		result, err = e.runDirectWithEnv(ctx, user, host.ID, command, env, timeout)
+	}
+	result.HostID, result.Command = host.ID, command
+	result.DurationMS = time.Since(started).Milliseconds()
+	result.Notice = privilegeNotice(result)
+	return result, err
 }
 
 // RunStoppable is Run for a command a person may stop while it runs. Closing
@@ -206,6 +261,53 @@ func (e *Executor) runDirect(ctx context.Context, user hosts.User, hostID, comma
 	runErr := client.RunToWriter(ctx, "sh -c "+shellQuote(wrap(command, marker)), writer, timeout)
 	output, code, ok := parse(writer.String(), marker)
 	result.Output, result.ExitCode, result.Truncated = output, code, writer.truncated
+	if runErr != nil && !ok {
+		if errors.Is(runErr, remote.ErrTimeout) || errors.Is(runErr, context.DeadlineExceeded) {
+			result.TimedOut = true
+			return result, nil
+		}
+		return result, runErr
+	}
+	return result, nil
+}
+
+func (e *Executor) runDirectWithEnv(ctx context.Context, user hosts.User, hostID, command string, env map[string]string, timeout time.Duration) (Result, error) {
+	result := Result{Transport: "direct-ssh", ExitCode: -1}
+	if e.Direct == nil || e.SSH == nil || e.HostKey == nil {
+		return result, ErrUnavailable
+	}
+	connection, err := e.Direct.Resolve(ctx, user, hostID)
+	if err != nil {
+		return result, err
+	}
+	client, err := e.SSH.Connect(ctx, connection, e.HostKey)
+	if err != nil {
+		return result, err
+	}
+	defer client.Close()
+	keys := make([]string, 0, len(env))
+	for k := range env {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var prefix strings.Builder
+	var stdinBuf strings.Builder
+	for _, k := range keys {
+		prefix.WriteString("IFS= read -r ")
+		prefix.WriteString(k)
+		prefix.WriteString("; export ")
+		prefix.WriteString(k)
+		prefix.WriteString("; ")
+		stdinBuf.WriteString(env[k])
+		stdinBuf.WriteByte('\n')
+	}
+	marker := newMarker()
+	raw, runErr := client.RunInputWithTimeout(ctx, "sh -c "+shellQuote(prefix.String()+wrap(command, marker)), []byte(stdinBuf.String()), timeout)
+	output, code, ok := parse(raw, marker)
+	if len(output) > maxOutputBytes {
+		output, result.Truncated = cutUTF8(output, maxOutputBytes), true
+	}
+	result.Output, result.ExitCode = output, code
 	if runErr != nil && !ok {
 		if errors.Is(runErr, remote.ErrTimeout) || errors.Is(runErr, context.DeadlineExceeded) {
 			result.TimedOut = true

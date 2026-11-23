@@ -23,7 +23,9 @@ import (
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent"
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	"github.com/dapenginfo/server-panel-v4/internal/agentclient"
 	"github.com/dapenginfo/server-panel-v4/internal/agentsession"
+	"github.com/dapenginfo/server-panel-v4/internal/apitoken"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/inventory"
@@ -128,22 +130,44 @@ func (s *Server) settleHostConfigBackup(ctx context.Context, hostID string, item
 // secrets are encrypted by the server and only the public reference is
 // returned. Host records store the reference, never the credential material.
 
+func (s *Server) authenticateAgentAdmin(request *http.Request) (hosts.User, int, string) {
+	if cookie, err := request.Cookie(sessionCookie); err == nil && s.services.Auth != nil {
+		if user, authErr := s.services.Auth.CurrentUser(request.Context(), cookie.Value); authErr == nil {
+			if user.Role != "admin" {
+				return hosts.User{}, http.StatusForbidden, "admin access required"
+			}
+			return hosts.User{ID: user.ID, Role: user.Role}, http.StatusOK, ""
+		}
+	}
+	if bearer := strings.TrimSpace(strings.TrimPrefix(request.Header.Get("Authorization"), "Bearer ")); strings.HasPrefix(bearer, apitoken.Prefix) && s.services.APITokens != nil && s.services.Auth != nil {
+		token, err := s.services.APITokens.Verify(request.Context(), bearer)
+		if err == nil {
+			if token.ReadOnly {
+				return hosts.User{}, http.StatusForbidden, "admin access required"
+			}
+			user, userErr := s.services.Auth.User(request.Context(), token.UserID)
+			if userErr == nil {
+				if user.Role != "admin" {
+					return hosts.User{}, http.StatusForbidden, "admin access required"
+				}
+				return hosts.User{ID: user.ID, Role: user.Role}, http.StatusOK, ""
+			}
+		}
+	}
+	return hosts.User{}, http.StatusUnauthorized, "authentication required"
+}
+
 func (s *Server) agentRegistrationToken(writer http.ResponseWriter, request *http.Request, hostID string) {
 	if request.Method != http.MethodPost || strings.Trim(hostID, "/") == "" {
 		writer.WriteHeader(http.StatusNotFound)
 		return
 	}
-	cookie, err := request.Cookie(sessionCookie)
-	if err != nil {
-		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+	user, status, msg := s.authenticateAgentAdmin(request)
+	if status != http.StatusOK {
+		writeAPIError(writer, status, msg)
 		return
 	}
-	user, err := s.services.Auth.CurrentUser(request.Context(), cookie.Value)
-	if err != nil || user.Role != "admin" {
-		writeAPIError(writer, http.StatusForbidden, "admin access required")
-		return
-	}
-	host, err := s.services.Hosts.AuthorizeHost(hosts.User{ID: user.ID, Role: user.Role}, strings.Trim(hostID, "/"))
+	host, err := s.services.Hosts.AuthorizeHost(user, strings.Trim(hostID, "/"))
 	if err != nil || s.services.Agents == nil {
 		writeAPIError(writer, http.StatusBadRequest, "agent host is unavailable")
 		return
@@ -166,18 +190,9 @@ func (s *Server) agentEnrollmentToken(writer http.ResponseWriter, request *http.
 		writer.WriteHeader(http.StatusNotFound)
 		return
 	}
-	cookie, err := request.Cookie(sessionCookie)
-	if err != nil {
-		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
-		return
-	}
-	user, err := s.services.Auth.CurrentUser(request.Context(), cookie.Value)
-	if err != nil {
-		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
-		return
-	}
-	if user.Role != "admin" {
-		writeAPIError(writer, http.StatusForbidden, "admin access required")
+	user, status, msg := s.authenticateAgentAdmin(request)
+	if status != http.StatusOK {
+		writeAPIError(writer, status, msg)
 		return
 	}
 	token, enrollment, err := s.services.Agents.IssueEnrollment(request.Context(), user.ID, enrollmentTTL(request))
@@ -601,6 +616,9 @@ func (s *Server) agentHeartbeat(writer http.ResponseWriter, request *http.Reques
 		// The certificate served at the address this Agent already uses.
 		pemText, _ := s.services.PanelTLS.PinFor(s.services.PanelTLS.HTTPSURL(request.Host))
 		answer["httpsPort"], answer["httpsCaPem"] = s.services.PanelTLS.Port, pemText
+		if token := strings.TrimSpace(strings.TrimPrefix(request.Header.Get("Authorization"), "Agent ")); token != "" && pemText != "" {
+			answer["httpsAdviceMac"] = agentclient.SignHTTPSAdvice(token, payload.HostID, payload.AgentID, s.services.PanelTLS.Port, pemText)
+		}
 	}
 	_ = json.NewEncoder(writer).Encode(answer)
 }

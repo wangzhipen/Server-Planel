@@ -166,7 +166,11 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeResult(w, http.StatusBadRequest, protocol.DockerResponse{Error: "Docker request is invalid"})
 		return
 	}
-	if (strings.HasPrefix(request.Action, "project_") || request.Action == "registry_mirrors_set" || request.Action == "create" && request.CommandProfile == dockerpolicy.ManagedCommandProfile) && uid != 0 {
+	actionLower := strings.ToLower(strings.TrimSpace(request.Action))
+	if (strings.HasPrefix(actionLower, "project_") ||
+		actionLower == "registry_mirrors_set" ||
+		(actionLower == "create" && (request.CommandProfile == dockerpolicy.ManagedCommandProfile || request.CommandProfile == dockerpolicy.CustomCommandProfile)) ||
+		(strings.HasPrefix(actionLower, "compose_") && actionLower != "compose_ls" && !safeAcceptanceComposePath(request.ComposeFile))) && uid != 0 {
 		pid, ok := r.Context().Value(peerPIDKey{}).(int32)
 		if !ok || h.agentProcess == nil || !h.agentProcess(r.Context(), pid) {
 			writeResult(w, http.StatusForbidden, protocol.DockerResponse{Error: "Project operations require the authenticated privileged product channel"})
@@ -339,8 +343,9 @@ func (h *handler) executeCompose(ctx context.Context, request protocol.DockerReq
 }
 
 // executeGeneralCompose runs Compose for a project that already exists on
-// the server, in its own directory, after resolving symlinks and checking the
-// real file is still a standard compose file outside system directories.
+// the server, in its own directory, after resolving symlinks, validating the
+// YAML against privileged/host-escape directives, and streaming the validated
+// content over stdin to eliminate TOCTOU races.
 func (h *handler) executeGeneralCompose(ctx context.Context, request protocol.DockerRequest) protocol.DockerResponse {
 	resolved, err := filepath.EvalSymlinks(request.ComposeFile)
 	if err != nil {
@@ -350,12 +355,30 @@ func (h *handler) executeGeneralCompose(ctx context.Context, request protocol.Do
 	if err != nil || !info.Mode().IsRegular() || !dockerpolicy.GeneralComposePath(filepath.Clean(resolved)) {
 		return protocol.DockerResponse{Error: "compose file is not allowed: " + request.ComposeFile}
 	}
+	file, err := os.Open(resolved)
+	if err != nil {
+		return protocol.DockerResponse{Error: "compose file could not be read: " + request.ComposeFile}
+	}
+	content, err := io.ReadAll(io.LimitReader(file, (64<<10)+1))
+	_ = file.Close()
+	if err != nil || len(content) == 0 || len(content) > 64<<10 {
+		return protocol.DockerResponse{Error: "compose file is empty or exceeds size limit"}
+	}
+	if err := ValidateComposeDocument(content, "sp-general-compose"); err != nil {
+		return protocol.DockerResponse{Error: "compose file contains disallowed privileged or host-mount directives"}
+	}
 	verb := dockerpolicy.ComposeVerb(request.Action)
 	if len(verb) == 0 {
 		return protocol.DockerResponse{Error: "Docker operation is not allowed by the restricted broker"}
 	}
-	args := append([]string{"compose", "--project-directory", filepath.Dir(resolved), "--file", resolved}, verb...)
-	output, err := h.runner.Run(ctx, args...)
+	var output string
+	if runner, ok := h.runner.(InputRunner); ok {
+		args := append([]string{"compose", "--project-directory", filepath.Dir(resolved), "--file", "-"}, verb...)
+		output, err = runner.RunInput(ctx, content, args...)
+	} else {
+		args := append([]string{"compose", "--project-directory", filepath.Dir(resolved), "--file", resolved}, verb...)
+		output, err = h.runner.Run(ctx, args...)
+	}
 	if err != nil {
 		return protocol.DockerResponse{Error: safeDockerOperationFailure(request.Action, output, err)}
 	}
@@ -628,22 +651,51 @@ func (h *handler) requireOperableContainer(ctx context.Context, reference string
 // executeCustomCreate runs a validated custom container. The image must
 // already be on the host (pull it first) so a slow registry cannot time the
 // request out half-way.
+func resolveCanonicalHostPath(source string) (string, error) {
+	cleaned := filepath.Clean(source)
+	checked := cleaned
+	var tail []string
+	for {
+		real, err := filepath.EvalSymlinks(checked)
+		if err == nil {
+			for i := len(tail) - 1; i >= 0; i-- {
+				real = filepath.Join(real, tail[i])
+			}
+			return filepath.Clean(real), nil
+		}
+		if !os.IsNotExist(err) {
+			return "", err
+		}
+		parent := filepath.Dir(checked)
+		if parent == checked {
+			return cleaned, nil
+		}
+		tail = append(tail, filepath.Base(checked))
+		checked = parent
+	}
+}
+
 func (h *handler) executeCustomCreate(ctx context.Context, request protocol.DockerRequest) protocol.DockerResponse {
-	for _, bind := range request.Binds {
-		source := strings.SplitN(bind, ":", 2)[0]
+	canonicalBinds := make([]string, len(request.Binds))
+	copy(canonicalBinds, request.Binds)
+	for i, bind := range request.Binds {
+		parts := strings.SplitN(bind, ":", 2)
+		source := parts[0]
 		if !strings.HasPrefix(source, "/") {
 			continue
 		}
-		resolved := source
-		if real, err := filepath.EvalSymlinks(source); err == nil {
-			resolved = real
-		} else if !os.IsNotExist(err) {
+		resolved, err := resolveCanonicalHostPath(source)
+		if err != nil {
 			return protocol.DockerResponse{Error: "host path " + source + " cannot be checked"}
 		}
 		if resolved == "/" || dockerpolicy.ProtectedHostPath(filepath.Clean(resolved)) {
 			return protocol.DockerResponse{Error: "host path " + source + " is a system directory and cannot be mounted"}
 		}
+		if len(parts) == 2 {
+			canonicalBinds[i] = resolved + ":" + parts[1]
+		}
 	}
+	request.Binds = canonicalBinds
 	image := strings.TrimSpace(request.ImageRef)
 	if _, err := h.runner.Run(ctx, "image", "inspect", "--format", "{{.Id}}", image); err != nil {
 		return protocol.DockerResponse{Error: "image " + image + " is not on this host yet; pull it first"}

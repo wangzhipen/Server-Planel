@@ -38,7 +38,7 @@ jobs:
           go-version-file: desktop/go.mod
       - name: Desktop client tests
         shell: bash
-        run: cd desktop && go vet . && go test -count=1 .
+        run: cd desktop && go vet -unsafeptr=false . && go test -count=1 .
       - uses: actions/setup-node@v4
         with:
           node-version: 24

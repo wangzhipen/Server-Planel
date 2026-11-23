@@ -162,13 +162,13 @@ func (s *Sealer) location() *time.Location {
 }
 
 func (s *Sealer) ensure(ctx context.Context) error {
+	if s == nil || s.DB == nil {
+		return ErrUnavailable
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.ready {
 		return nil
-	}
-	if s == nil || s.DB == nil {
-		return ErrUnavailable
 	}
 	for _, statement := range schema {
 		if _, err := s.DB.ExecContext(ctx, statement); err != nil {
@@ -495,7 +495,8 @@ func (s *Sealer) Verify(ctx context.Context, days int) (Check, error) {
 			out.Problems = append(out.Problems, Problem{Day: item.Day, Kind: "link"})
 		}
 		if s.PanelHashAt != nil && record.Panel.Seq > 0 {
-			if hash, found, err := s.PanelHashAt(ctx, record.Panel.Seq); err == nil && found && hash != record.Panel.Hash {
+			hash, found, err := s.PanelHashAt(ctx, record.Panel.Seq)
+			if err != nil || !found || hash != record.Panel.Hash {
 				out.Problems = append(out.Problems, Problem{Day: item.Day, Kind: "panel", Ref: fmt.Sprint(record.Panel.Seq)})
 			}
 		}
@@ -504,7 +505,8 @@ func (s *Sealer) Verify(ctx context.Context, days int) (Check, error) {
 				if head.Seq == 0 {
 					continue
 				}
-				if hash, found, err := s.HostHashAt(ctx, head.HostID, head.Seq); err == nil && found && hash != head.Hash {
+				hash, found, err := s.HostHashAt(ctx, head.HostID, head.Seq)
+				if err != nil || !found || hash != head.Hash {
 					out.Problems = append(out.Problems, Problem{Day: item.Day, Kind: "host", HostID: head.HostID, Ref: fmt.Sprint(head.Seq)})
 				}
 			}
@@ -555,7 +557,7 @@ func VerifyFile(key, data []byte) (Record, bool) {
 	if json.Unmarshal(data, &envelope) != nil || json.Unmarshal(envelope.Seal, &record) != nil {
 		return record, false
 	}
-	return record, strings.EqualFold(Sign(key, envelope.Seal), envelope.Signature)
+	return record, hmac.Equal([]byte(strings.ToLower(Sign(key, envelope.Seal))), []byte(strings.ToLower(envelope.Signature)))
 }
 
 // ---- small state ----

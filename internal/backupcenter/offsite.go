@@ -525,6 +525,27 @@ func (o *Offsite) Copies(ctx context.Context, targetID string) ([]OffsiteCopy, e
 	return o.Store.ListCopies(ctx, targetID)
 }
 
+// CopiesForActor scopes offsite copy records to the caller's authorized hosts
+// and hides panel-level backups from non-administrators.
+func (o *Offsite) CopiesForActor(ctx context.Context, actor hosts.User, targetID string) ([]OffsiteCopy, error) {
+	items, err := o.Copies(ctx, targetID)
+	if err != nil || actor.Role == "admin" {
+		return items, err
+	}
+	filtered := make([]OffsiteCopy, 0, len(items))
+	for _, item := range items {
+		if item.Kind == copyPanel {
+			continue
+		}
+		if item.Kind == copyArtifact && o.Center != nil {
+			if _, err := o.Center.GetArtifactForActor(ctx, actor, item.Ref); err == nil {
+				filtered = append(filtered, item)
+			}
+		}
+	}
+	return filtered, nil
+}
+
 // CopyArtifact queues a copy of one backup to a target (or resets a failed
 // copy so it is tried again at once).
 func (o *Offsite) CopyArtifact(ctx context.Context, actor hosts.User, artifactID, targetID string) (OffsiteCopy, error) {
@@ -576,6 +597,20 @@ func (o *Offsite) RetryCopy(ctx context.Context, actor hosts.User, copyID string
 	}
 	item, err := o.findCopy(ctx, copyID)
 	if err != nil {
+		return OffsiteCopy{}, err
+	}
+	if item.Kind == copyPanel {
+		if err := requireAdmin(actor); err != nil {
+			return OffsiteCopy{}, err
+		}
+	} else if item.Kind == copyArtifact {
+		if o.Center == nil {
+			return OffsiteCopy{}, ErrUnavailable
+		}
+		if _, err := o.Center.GetArtifactForActor(ctx, actor, item.Ref); err != nil {
+			return OffsiteCopy{}, ErrRestoreNotAllowed
+		}
+	} else if err := requireAdmin(actor); err != nil {
 		return OffsiteCopy{}, err
 	}
 	if item.State == CopyUploaded && item.Error == "" {

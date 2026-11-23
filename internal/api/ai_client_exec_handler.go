@@ -71,10 +71,13 @@ func (c *idleConn) Close() error { return c.conn.Close() }
 // sameOriginRequest admits a WebSocket from the panel's own pages (and the
 // client, which sends the panel's origin).
 func sameOriginRequest(request *http.Request) bool {
-	origin := request.Header.Get("Origin")
-	if origin == "" {
-		return true
+	origin := strings.TrimSpace(request.Header.Get("Origin"))
+	if origin == "" || strings.EqualFold(origin, "null") {
+		return false
 	}
 	parsed, err := http.NewRequest(http.MethodGet, origin, nil)
-	return err == nil && parsed.URL.Host == request.Host
+	if err != nil {
+		return false
+	}
+	return (parsed.URL.Scheme == "http" || parsed.URL.Scheme == "https") && parsed.URL.Host == request.Host
 }

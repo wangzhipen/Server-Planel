@@ -217,6 +217,10 @@ func fetchRange(ctx context.Context, client *http.Client, request *http.Request,
 		*tag = response.Header.Get("ETag")
 		*checksum = response.Header.Get("X-Content-SHA256")
 	case *done > 0 && response.StatusCode == http.StatusPartialContent:
+		expectedPrefix := "bytes " + strconv.FormatInt(*done, 10) + "-"
+		if !strings.HasPrefix(strings.TrimSpace(response.Header.Get("Content-Range")), expectedPrefix) {
+			return false, &downloadError{"服务器返回的分段范围不一致，请重新下载", "The server returned an unexpected byte range. Download the file again."}
+		}
 	case *done > 0 && response.StatusCode == http.StatusOK:
 		// The file changed under the same name: start it over.
 		return false, &downloadError{"服务器上的文件在下载中途变了，请重新下载", "The file changed on the server during the download. Download it again."}

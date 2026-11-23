@@ -200,6 +200,10 @@ func (h *LogAuditHandler) Trace(c *gin.Context) {
 		return
 	}
 	if !hosts.SeesAudit(actor.Role) {
+		if len(dispatches) == 0 {
+			c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "request not found"})
+			return
+		}
 		for _, d := range dispatches {
 			if d.UserID != actor.ID {
 				c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "request not found"})
@@ -219,6 +223,15 @@ func (h *LogAuditHandler) Trace(c *gin.Context) {
 		return
 	}
 	attributions, _ := h.Service.Store.Attributions(ctx, eventIDs(hostEvents))
+	if !hosts.SeesAudit(actor.Role) {
+		filtered := make(map[string]logaudit.Attribution, len(attributions))
+		for k, v := range attributions {
+			if v.UserID == actor.ID {
+				filtered[k] = v
+			}
+		}
+		attributions = filtered
+	}
 	changes := h.changesFor(ctx, hostEvents)
 	// The panel operation itself: the operator's audited actions on that
 	// host around the first command (operations are not stored with their
@@ -276,10 +289,10 @@ func (h *LogAuditHandler) Event(c *gin.Context) {
 	}
 	response := gin.H{"success": true, "event": event, "changes": h.changesFor(ctx, []logaudit.Event{event})}
 	attributions, _ := h.Service.Store.Attributions(ctx, []string{event.ID})
-	if attribution, ok := attributions[event.ID]; ok {
+	if attribution, ok := attributions[event.ID]; ok && (hosts.SeesAudit(actor.Role) || attribution.UserID == actor.ID) {
 		response["attribution"] = attribution
 		if attribution.CommandID != "" {
-			if dispatch, ok, _ := h.Service.Store.DispatchByID(ctx, attribution.CommandID); ok {
+			if dispatch, ok, _ := h.Service.Store.DispatchByID(ctx, attribution.CommandID); ok && (hosts.SeesAudit(actor.Role) || dispatch.UserID == actor.ID) {
 				response["dispatch"] = dispatch
 			}
 		}

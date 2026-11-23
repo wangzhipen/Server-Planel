@@ -142,7 +142,7 @@ func (g *Gateway) previewRelay() (string, error) {
 			},
 		}
 		server := &http.Server{ReadHeaderTimeout: 30 * time.Second, Handler: http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-			if request.Host != host || !strings.HasPrefix(request.URL.Path, "/ai-preview/") {
+			if request.Host != host || !safePreviewPath(request.URL.Path, request.URL.RawPath) {
 				http.Error(writer, "only workspace previews are served here", http.StatusNotFound)
 				return
 			}
@@ -267,7 +267,7 @@ func (b *aiBrowser) create() error {
 	_ = view.PutIsPasswordAutosaveEnabled(false)
 	view.Init(aiBrowserInit)
 	view.Init(aiBrowserPage)
-	view.AddWebResourceRequestedFilter("*", edge.COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT)
+	view.AddWebResourceRequestedFilter("*", edge.COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)
 	view.WebResourceRequestedCallback = func(request *edge.ICoreWebView2WebResourceRequest, args *edge.ICoreWebView2WebResourceRequestedEventArgs) {
 		b.guard(request, args)
 	}

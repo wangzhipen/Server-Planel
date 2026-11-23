@@ -190,10 +190,30 @@ func (h *AuditKeepHandler) SealVerify(c *gin.Context) {
 	stored := false
 	if item, err := h.Seals.Get(c.Request.Context(), record.Day); err == nil {
 		stored = true
-		recordStored, _ := auditseal.VerifyFile(h.Key, item.Envelope)
-		matches = recordStored.Panel == record.Panel && recordStored.SealedAt.Equal(record.SealedAt) && len(recordStored.Hosts) == len(record.Hosts) && len(recordStored.Segments) == len(record.Segments)
+		recordStored, storedSigned := auditseal.VerifyFile(h.Key, item.Envelope)
+		matches = signed && storedSigned && sealRecordsEqual(recordStored, record)
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "check": gin.H{"day": record.Day, "signature": map[bool]string{true: "valid", false: "invalid"}[signed], "stored": stored, "matches": matches, "hosts": len(record.Hosts), "segments": len(record.Segments), "sealedAt": record.SealedAt}})
+}
+
+func sealRecordsEqual(a, b auditseal.Record) bool {
+	if a.Format != b.Format || a.Day != b.Day || !a.SealedAt.Equal(b.SealedAt) || a.Panel != b.Panel || a.Previous != b.Previous {
+		return false
+	}
+	if len(a.Hosts) != len(b.Hosts) || len(a.Segments) != len(b.Segments) {
+		return false
+	}
+	for i := range a.Hosts {
+		if a.Hosts[i] != b.Hosts[i] {
+			return false
+		}
+	}
+	for i := range a.Segments {
+		if a.Segments[i] != b.Segments[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // ---- holds ----

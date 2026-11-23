@@ -316,6 +316,9 @@ func fakeLSPServer() {
 // fake server. It needs setsid (Linux); elsewhere it only checks the scripts
 // parse.
 func TestLSPOnHost(t *testing.T) {
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("no sh in PATH: skipping POSIX script syntax check")
+	}
 	spec, _, _ := lspSpecFor("main.go")
 	h := &hostLSP{lang: "go"}
 	w := workspaceCall{ws: ai.Workspace{Root: "/srv/app", Owner: "deploy"}}

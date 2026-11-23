@@ -82,10 +82,26 @@ func (h *handler) setRegistryMirrors(ctx context.Context, mirrors []string, rest
 			return protocol.DockerResponse{Error: "cannot back up the Docker daemon configuration"}
 		}
 	}
-	temporary := daemonConfigPath + ".panel-tmp"
-	if err = os.WriteFile(temporary, content, 0o644); err != nil {
+	tmpFile, err := os.CreateTemp(filepath.Dir(daemonConfigPath), ".daemon-panel-*")
+	if err != nil {
 		return protocol.DockerResponse{Error: "cannot write the Docker daemon configuration"}
 	}
+	temporary := tmpFile.Name()
+	if _, err = tmpFile.Write(content); err != nil {
+		_ = tmpFile.Close()
+		_ = os.Remove(temporary)
+		return protocol.DockerResponse{Error: "cannot write the Docker daemon configuration"}
+	}
+	if err = tmpFile.Sync(); err != nil {
+		_ = tmpFile.Close()
+		_ = os.Remove(temporary)
+		return protocol.DockerResponse{Error: "cannot write the Docker daemon configuration"}
+	}
+	if err = tmpFile.Close(); err != nil {
+		_ = os.Remove(temporary)
+		return protocol.DockerResponse{Error: "cannot write the Docker daemon configuration"}
+	}
+	_ = os.Chmod(temporary, 0o644)
 	if err = os.Rename(temporary, daemonConfigPath); err != nil {
 		_ = os.Remove(temporary)
 		return protocol.DockerResponse{Error: "cannot replace the Docker daemon configuration"}

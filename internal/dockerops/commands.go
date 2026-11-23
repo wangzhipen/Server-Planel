@@ -456,6 +456,6 @@ func CopyOutCommand(container, source, stamp string) (string, string, error) {
 	if err != nil || source == "/" {
 		return "", "", fmt.Errorf("%w: path", ErrInvalid)
 	}
-	target := "/tmp/server-panel-container-files/" + container + "-" + stamp
-	return prelude + "mkdir -p -- " + quote(target) + " && $D cp -- " + quote(container+":"+source) + " " + quote(target+"/") + " && echo SPCOPY " + quote(target), target, nil
+	target := "/var/lib/server-panel/tmp/container-files/" + container + "-" + stamp
+	return prelude + "umask 077 && mkdir -p -m 700 -- /var/lib/server-panel/tmp/container-files " + quote(target) + " && $D cp -- " + quote(container+":"+source) + " " + quote(target+"/") + " && echo SPCOPY " + quote(target), target, nil
 }

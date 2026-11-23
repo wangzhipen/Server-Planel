@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 )
 
 const maxArtifactSize int64 = 256 << 20
@@ -113,7 +114,7 @@ type HTTPArtifactFetcher struct{ Client *http.Client }
 func (f HTTPArtifactFetcher) Fetch(ctx context.Context, source ArtifactSource, limit int64) (io.ReadCloser, error) {
 	client := f.Client
 	if client == nil {
-		client = http.DefaultClient
+		client = &http.Client{Timeout: 5 * time.Minute}
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, source.URL, nil)
 	if err != nil {
@@ -127,11 +128,36 @@ func (f HTTPArtifactFetcher) Fetch(ctx context.Context, source ArtifactSource, l
 		response.Body.Close()
 		return nil, fmt.Errorf("source returned HTTP %d", response.StatusCode)
 	}
-	if response.ContentLength > limit {
+	if limit > 0 && response.ContentLength > limit {
 		response.Body.Close()
 		return nil, errors.New("artifact exceeds size limit")
 	}
+	if limit > 0 {
+		return &limitedReadCloser{ReadCloser: response.Body, remaining: limit}, nil
+	}
 	return response.Body, nil
+}
+
+type limitedReadCloser struct {
+	io.ReadCloser
+	remaining int64
+}
+
+func (l *limitedReadCloser) Read(p []byte) (int, error) {
+	if l.remaining <= 0 {
+		var probe [1]byte
+		n, err := l.ReadCloser.Read(probe[:])
+		if n > 0 {
+			return 0, errors.New("artifact exceeds size limit")
+		}
+		return 0, err
+	}
+	if int64(len(p)) > l.remaining {
+		p = p[:l.remaining]
+	}
+	n, err := l.ReadCloser.Read(p)
+	l.remaining -= int64(n)
+	return n, err
 }
 
 type ArtifactResolver struct {

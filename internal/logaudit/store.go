@@ -417,7 +417,7 @@ func (s *SQLStore) Verify(ctx context.Context, hostID string) (Verify, error) {
 			result.Intact, result.Problem = false, "missing"
 		case event.PrevHash != previous:
 			result.Intact, result.Problem = false, "link"
-		case hashEvent(s.key, event) != event.Hash:
+		case !hmac.Equal([]byte(hashEvent(s.key, event)), []byte(event.Hash)):
 			result.Intact, result.Problem = false, "changed"
 		}
 		if !result.Intact {

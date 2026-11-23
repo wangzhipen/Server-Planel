@@ -86,6 +86,16 @@ func (s *Service) authorizeHost(actor hosts.User, hostID string) error {
 	return err
 }
 
+func (s *Service) authorizeHostLevel(actor hosts.User, hostID string, need hosts.Level) error {
+	if err := s.authorizeHost(actor, hostID); err != nil {
+		return err
+	}
+	if strings.TrimSpace(hostID) == "" {
+		return nil
+	}
+	return hosts.RequireLevel(s.access, actor, hostID, need)
+}
+
 func (s *Service) CreateConversation(ctx context.Context, actor hosts.User, title, hostID string) (core.Conversation, error) {
 	if s == nil || s.engine == nil {
 		return core.Conversation{}, core.ErrUnavailable

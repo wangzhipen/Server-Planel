@@ -82,7 +82,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 				} else if user.MFASetupRequired {
 					restricted = "mfa"
 				}
-				return v8server.Principal{ID: user.ID, Username: user.Username, Role: user.Role, Restricted: restricted}, nil
+				return v8server.Principal{ID: user.ID, Username: user.Username, Role: user.Role, Restricted: restricted, AuthMethod: "apitoken"}, nil
 			}
 			cookie, err := request.Cookie(sessionCookie)
 			if err != nil {
@@ -184,9 +184,6 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 		if strings.HasPrefix(request.URL.Path, "/api/v8/hosts/") || strings.HasPrefix(request.URL.Path, "/api/v8/software/") || request.URL.Path == "/api/v8/ai/diagnostics" || request.URL.Path == "/api/v8/ai/diagnostics/stream" || request.URL.Path == "/api/v8/mcp/invoke" {
 			hostID = v8RequestHostID(request)
 		}
-		if hostID == "" {
-			hostID = strings.TrimSpace(request.Header.Get("X-V8-Host-ID"))
-		}
 		outcome := "success"
 		message := request.Method + " " + request.URL.Path
 		if status >= http.StatusBadRequest {
@@ -201,6 +198,8 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 		}
 		s.recordAudit(ctx, auth.User{ID: principal.ID, Username: principal.Username, Role: principal.Role}, "api.v8.request", hostID, request.URL.Path, outcome, message)
 	}
+	limiter := v8server.NewRateLimiter(apiRateLimit(), time.Minute)
+	limiter.SetClientAddress(s.services.ProxyPolicy.ClientAddress)
 	gateway := v8server.NewGateway(v8server.Config{
 		Public:              s.mux,
 		Authenticate:        authenticate,
@@ -209,7 +208,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 		APIContractHash:     contract.Hash(),
 		APIVersion:          "v8",
 		APIVersionHash:      runtimecontract.APIVersionHash(),
-		RateLimit:           v8server.NewRateLimiter(apiRateLimit(), time.Minute),
+		RateLimit:           limiter,
 		TrustContractHeader: true,
 	})
 	gateway.API().Use(s.recoveryMiddleware())
@@ -479,7 +478,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	}
 	redis := &v8api.RedisHandler{Levels: s.services.Hosts, Credentials: s.services.Credentials, Audit: s.services.Audit}
 	if s.services.HostExec != nil {
-		redis.Redis = &redisadmin.Service{Run: s.services.HostExec.Run}
+		redis.Redis = &redisadmin.Service{Run: s.services.HostExec.Run, RunWithEnv: s.services.HostExec.RunWithSecretEnv}
 	}
 	v8api.RegisterRedisRoutes(gateway.API(), redis)
 	v8api.RegisterTermRecRoutes(gateway.API(), &v8api.TermRecHandler{Store: s.services.TermRec, Audit: s.services.Audit, SetEnabled: func(c *gin.Context, enabled bool) error {
@@ -617,6 +616,8 @@ func hostRouteLevel(path, method string) hosts.Level {
 	case path == "/ws/v8/agent":
 		return hosts.LevelManage
 	case strings.HasPrefix(path, "/ws/"):
+		return hosts.LevelOperate
+	case method == http.MethodDelete && strings.Contains(path, "/files/downloads/"):
 		return hosts.LevelOperate
 	case method == http.MethodDelete:
 		return hosts.LevelManage
@@ -787,13 +788,17 @@ func (s *Server) v8WebSocketGuard(next http.Handler) http.Handler {
 		}
 		s.recordAudit(request.Context(), user, "ws.v8.connect", target, request.URL.Path, "success", "V8 WebSocket admitted")
 		if hostID != "" && !vmConsolePath {
+			requiredLevel := hostRouteLevel(request.URL.Path, request.Method)
 			guard := &hostAccessWriter{ResponseWriter: writer, allowed: func() bool {
 				current, authErr := s.services.Auth.CurrentUser(request.Context(), cookie.Value)
 				if authErr != nil || s.services.Hosts == nil {
 					return false
 				}
-				_, accessErr := s.services.Hosts.AuthorizeHost(hosts.User{ID: current.ID, Role: current.Role}, hostID)
-				return accessErr == nil
+				currentUser := hosts.User{ID: current.ID, Role: current.Role}
+				if _, accessErr := s.services.Hosts.AuthorizeHost(currentUser, hostID); accessErr != nil {
+					return false
+				}
+				return hosts.RequireLevel(s.services.Hosts, currentUser, hostID, requiredLevel) == nil
 			}}
 			defer func() {
 				if guard.connection != nil {

@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/netguard"
 )
 
 // MetricName is deliberately closed. The browser can select a supported
@@ -157,7 +159,17 @@ func NewPrometheusClient(rawURL string, client *http.Client) (*PrometheusClient,
 		return nil, errors.New("prometheus URL must be an http(s) URL without credentials")
 	}
 	if client == nil {
-		client = &http.Client{}
+		client = &http.Client{
+			Timeout: 15 * time.Second,
+			Transport: &http.Transport{
+				Proxy:                 http.ProxyFromEnvironment,
+				DialContext:           netguard.Dialer(10*time.Second, true).DialContext,
+				TLSHandshakeTimeout:   10 * time.Second,
+				ResponseHeaderTimeout: 10 * time.Second,
+				IdleConnTimeout:       60 * time.Second,
+			},
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		}
 	}
 	return &PrometheusClient{BaseURL: parsed, HTTPClient: client, Timeout: 10 * time.Second}, nil
 }

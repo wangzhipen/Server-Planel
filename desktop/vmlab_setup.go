@@ -102,9 +102,10 @@ func (l *Lab) excludeFromDefender() (*labJob, error) {
 	return l.startJob("setup", "setup:defender", "Adding a Defender exclusion", func(ctx context.Context, job *labJob) error {
 		l.report(job, 0.1, "Adding a Defender exclusion (approve the Windows prompt)")
 		quoted := "'" + strings.ReplaceAll(storage, "'", "''") + "'"
-		command := "Add-MpPreference -ExclusionPath " + quoted + " -ExclusionProcess 'qemu-system-x86_64.exe','qemu-img.exe'"
+		script := "Add-MpPreference -ExclusionPath " + quoted + " -ExclusionProcess 'qemu-system-x86_64.exe','qemu-img.exe'; exit $(if ($?) {0} else {1})"
+		encoded := encodePSCommand(script)
 		powershell := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-		code, err := runElevatedCode(ctx, powershell, `-NoProfile -NonInteractive -WindowStyle Hidden -Command "`+command+`; exit $(if ($?) {0} else {1})"`)
+		code, err := runElevatedCode(ctx, powershell, "-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand "+encoded)
 		if err != nil {
 			return err
 		}

@@ -263,6 +263,7 @@ func (a *App) run(background bool, args []string) {
 		ui(func() { a.handleLink(link) })
 	}
 	a.locked = a.config.Lock.Locked
+	appLocked.Store(a.locked)
 	a.updater.start()
 	a.startForwards()
 	a.watchNetwork()
@@ -412,7 +413,7 @@ func (a *App) quit() {
 		for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 			remaining := false
 			for _, d := range a.downloads {
-				if _, err := os.Stat(d.dest + ".part"); err == nil {
+				if matches, _ := filepath.Glob(filepath.Join(filepath.Dir(d.dest), ".panel-download-*.part")); len(matches) > 0 {
 					remaining = true
 				}
 			}
@@ -802,12 +803,18 @@ func agentProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 		}
 		return 0
 	case wmCopyData:
+		if lp == 0 {
+			return 0
+		}
 		data := (*copyDataStruct)(unsafe.Pointer(lp))
+		if data == nil {
+			return 0
+		}
 		if data.Data == copyDataQuit && app != nil {
 			ui(app.quit)
 			return 1
 		}
-		if data.Data != 1 || data.Size > 64*1024 || app == nil {
+		if data.Data != 1 || data.Size > 64*1024 || (data.Size > 0 && data.Ptr == 0) || app == nil {
 			return 0
 		}
 		raw := unsafe.Slice((*byte)(unsafe.Pointer(data.Ptr)), data.Size)

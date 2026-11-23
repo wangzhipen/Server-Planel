@@ -594,8 +594,8 @@ func tarExtractScript(targetDir, input string) string {
 	return "LC_ALL=C; export LC_ALL\n" +
 		"mkdir -p -- " + shellQuote(targetDir) + " && cd -- " + shellQuote(targetDir) + " || exit 2\n" +
 		"set --\n" +
-		"if tar --version 2>/dev/null | grep -q 'GNU tar'; then set -- --numeric-owner; fi\n" +
-		"tar \"$@\" -xzpf " + shellQuote(input)
+		"if tar --version 2>/dev/null | grep -q 'GNU tar'; then set -- --numeric-owner --no-same-permissions; fi\n" +
+		"tar \"$@\" -xzf " + shellQuote(input)
 }
 
 func (e *RemoteFilesExecutor) Restore(ctx context.Context, actor hosts.User, source Source, archivePath, targetDir string) error {
@@ -721,6 +721,9 @@ func inspectArchive(archivePath string) (archiveSummary, error) {
 		if nextErr != nil {
 			return summary, nextErr
 		}
+		if err := validateTarHeader(header); err != nil {
+			return summary, err
+		}
 		name := strings.TrimPrefix(path.Clean(header.Name), "./")
 		if summary.topLevel == "" {
 			summary.topLevel, _, _ = strings.Cut(name, "/")
@@ -776,11 +779,15 @@ func remoteFilesInPlace(source Source, targetDir string) bool {
 	if !remoteFilesSource(source) {
 		return false
 	}
-	original, err := lexicalPath(source.Path)
-	if err != nil {
-		return false
+	if original, err := lexicalPath(source.Path); err == nil {
+		return path.Dir(original) == path.Clean(targetDir)
 	}
-	return path.Dir(original) == path.Clean(targetDir)
+	if original, err := windowsPath(source.Path); err == nil {
+		if target, targetErr := windowsPath(targetDir); targetErr == nil {
+			return strings.EqualFold(windowsDir(original), target)
+		}
+	}
+	return false
 }
 
 func (s *Service) remoteFilesRestorePlan(ctx context.Context, actor hosts.User, artifactID string, item Artifact, targetPath string) RestorePlan {

@@ -276,18 +276,17 @@ func panelTCP(ctx context.Context, spec Spec, result *Result) {
 	result.OK = true
 }
 
-func resolver(server string, timeout time.Duration) *net.Resolver {
+func resolver(ctx context.Context, server string, timeout time.Duration) *net.Resolver {
 	if server == "" {
 		return net.DefaultResolver
 	}
-	return &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
-		dialer := net.Dialer{Timeout: timeout}
-		return dialer.DialContext(ctx, network, net.JoinHostPort(server, "53"))
+	return &net.Resolver{PreferGo: true, Dial: func(dialCtx context.Context, network, _ string) (net.Conn, error) {
+		return newDialer(ctx, timeout).DialContext(dialCtx, network, net.JoinHostPort(server, "53"))
 	}}
 }
 
 func panelDNS(ctx context.Context, spec Spec, result *Result) {
-	r := resolver(spec.DNSServer, time.Duration(spec.Timeout)*time.Second)
+	r := resolver(ctx, spec.DNSServer, time.Duration(spec.Timeout)*time.Second)
 	start := time.Now()
 	var answers []string
 	var err error

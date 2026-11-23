@@ -59,6 +59,10 @@ func (h *ClientDiagnosticsHandler) Upload(c *gin.Context) {
 		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"success": false, "message": "authentication required"})
 		return
 	}
+	if h == nil || h.Store == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "diagnostics store unavailable"})
+		return
+	}
 	body := http.MaxBytesReader(c.Writer, c.Request.Body, clientdiag.MaxFile+1)
 	entry, err := h.Store.Save(p.ID, p.Username, c.Query("note"), c.GetHeader("X-Client-Version"), body)
 	if err != nil {
@@ -75,6 +79,19 @@ func (h *ClientDiagnosticsHandler) Upload(c *gin.Context) {
 }
 
 func (h *ClientDiagnosticsHandler) List(c *gin.Context) {
+	p, ok := server.CurrentPrincipal(c)
+	if !ok {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"success": false, "message": "authentication required"})
+		return
+	}
+	if p.Role != "admin" {
+		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"success": false, "message": "admin access required"})
+		return
+	}
+	if h == nil || h.Store == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "diagnostics store unavailable"})
+		return
+	}
 	entries, err := h.Store.List()
 	if err != nil {
 		clientDiagnosticsError(c, err)
@@ -84,7 +101,19 @@ func (h *ClientDiagnosticsHandler) List(c *gin.Context) {
 }
 
 func (h *ClientDiagnosticsHandler) File(c *gin.Context) {
-	p, _ := server.CurrentPrincipal(c)
+	p, ok := server.CurrentPrincipal(c)
+	if !ok {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"success": false, "message": "authentication required"})
+		return
+	}
+	if p.Role != "admin" {
+		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"success": false, "message": "admin access required"})
+		return
+	}
+	if h == nil || h.Store == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "diagnostics store unavailable"})
+		return
+	}
 	entry, file, err := h.Store.Open(c.Param("diagnosticsId"))
 	if err != nil {
 		clientDiagnosticsError(c, err)
@@ -92,15 +121,31 @@ func (h *ClientDiagnosticsHandler) File(c *gin.Context) {
 	}
 	defer file.Close()
 	h.record(c, p, "desktop.diagnostics.download", entry.ID, "success", "client diagnostics of "+entry.Username+" downloaded")
+	shortID := entry.ID
+	if len(shortID) > 6 {
+		shortID = shortID[:6]
+	}
 	c.Header("Content-Type", "application/zip")
-	c.Header("Content-Disposition", `attachment; filename="ServerPanel-diagnostics-`+entry.CreatedAt.Format("20060102-150405")+"-"+entry.ID[:6]+`.zip"`)
+	c.Header("Content-Disposition", `attachment; filename="ServerPanel-diagnostics-`+entry.CreatedAt.Format("20060102-150405")+"-"+shortID+`.zip"`)
 	c.Header("Cache-Control", "no-store")
 	c.Status(http.StatusOK)
 	_, _ = io.Copy(c.Writer, file)
 }
 
 func (h *ClientDiagnosticsHandler) Delete(c *gin.Context) {
-	p, _ := server.CurrentPrincipal(c)
+	p, ok := server.CurrentPrincipal(c)
+	if !ok {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"success": false, "message": "authentication required"})
+		return
+	}
+	if p.Role != "admin" {
+		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"success": false, "message": "admin access required"})
+		return
+	}
+	if h == nil || h.Store == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "diagnostics store unavailable"})
+		return
+	}
 	entry, err := h.Store.Delete(c.Param("diagnosticsId"))
 	if err != nil {
 		clientDiagnosticsError(c, err)

@@ -91,7 +91,7 @@ func (h *DatabaseHandler) Connection(c *gin.Context) {
 		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "credential access denied"})
 		return
 	}
-	request, cleanup, err := h.requestFromInput(c.Request.Context(), input, "list_databases", "")
+	request, cleanup, err := h.requestFromInput(c.Request.Context(), actor, input, "list_databases", "")
 	defer cleanup()
 	if err != nil {
 		h.writeError(c, err)

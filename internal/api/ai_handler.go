@@ -455,15 +455,6 @@ func (h *AIHandler) Chat(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid AI request"})
 		return
 	}
-	c.Header("Content-Type", "text/event-stream; charset=utf-8")
-	c.Header("Cache-Control", "no-cache, no-transform")
-	c.Header("Connection", "keep-alive")
-	// nginx would otherwise buffer the keep-alive pings of a long tool turn.
-	c.Header("X-Accel-Buffering", "no")
-	c.Status(http.StatusOK)
-	if flusher, ok := c.Writer.(http.Flusher); ok {
-		flusher.Flush()
-	}
 	requestID := strings.TrimSpace(c.GetHeader("X-Request-ID"))
 	if value, exists := c.Get("X-Request-ID"); exists && requestID == "" {
 		requestID, _ = value.(string)
@@ -474,6 +465,15 @@ func (h *AIHandler) Chat(c *gin.Context) {
 		requestID = uuid.NewString()
 	}
 	c.Header("X-Request-ID", requestID)
+	c.Header("Content-Type", "text/event-stream; charset=utf-8")
+	c.Header("Cache-Control", "no-cache, no-transform")
+	c.Header("Connection", "keep-alive")
+	// nginx would otherwise buffer the keep-alive pings of a long tool turn.
+	c.Header("X-Accel-Buffering", "no")
+	c.Status(http.StatusOK)
+	if flusher, ok := c.Writer.(http.Flusher); ok {
+		flusher.Flush()
+	}
 	if strings.TrimSpace(input.RequestID) == "" {
 		input.RequestID = requestID
 	}
@@ -589,7 +589,18 @@ func (h *AIHandler) Undo(c *gin.Context) {
 	}
 	result, err := h.service.UndoChange(c.Request.Context(), actor, input.HostID, arguments)
 	if err != nil {
-		c.JSON(http.StatusOK, gin.H{"success": false, "message": aiToolFailure(err)})
+		switch {
+		case errors.Is(err, hosts.ErrDenied), errors.Is(err, core.ErrUnavailable):
+			writeAIServiceError(c, err)
+		case errors.Is(err, core.ErrChangeNotFound):
+			c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "找不到这次 AI 修改"})
+		case errors.Is(err, core.ErrChangeUndone):
+			c.JSON(http.StatusConflict, gin.H{"success": false, "message": "这次修改已经撤销过了"})
+		case errors.Is(err, core.ErrChangeNotUndoable):
+			c.JSON(http.StatusConflict, gin.H{"success": false, "message": "这次修改不能撤销"})
+		default:
+			c.JSON(http.StatusOK, gin.H{"success": false, "message": aiToolFailure(err)})
+		}
 		return
 	}
 	_ = h.service.RecordUndone(c.Request.Context(), actor, input.ConversationID, input.HostID, input.Note)
@@ -630,11 +641,12 @@ func (h *AIHandler) Capability(c *gin.Context) {
 	if !ok {
 		return
 	}
+	if actor.Role != "admin" {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "admin access required"})
+		return
+	}
 	report, known, err := h.service.Capability(c.Request.Context(), c.Param("providerId"), c.Query("model"))
-	if err != nil || actor.Role != "admin" {
-		if err == nil {
-			err = core.ErrProviderUnavailable
-		}
+	if err != nil {
 		writeAIServiceError(c, err)
 		return
 	}
@@ -727,6 +739,9 @@ func queryIntValue(value string, fallback int) int {
 	parsed, err := strconv.Atoi(value)
 	if err != nil || parsed < 0 {
 		return fallback
+	}
+	if parsed > 200 {
+		return 200
 	}
 	return parsed
 }

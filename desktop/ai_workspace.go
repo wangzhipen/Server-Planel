@@ -309,6 +309,9 @@ func opWorkspacePut(_ context.Context, _ *Gateway, raw json.RawMessage) (any, er
 		return nil, errors.New("the file is larger than 32 MB")
 	}
 	dir := filepath.Dir(file)
+	if err := verifyAncestorWithinRoot(root, dir); err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
@@ -341,6 +344,30 @@ func opWorkspacePut(_ context.Context, _ *Gateway, raw json.RawMessage) (any, er
 		return nil, err
 	}
 	return map[string]any{"bytes": len(data)}, nil
+}
+
+// verifyAncestorWithinRoot walks up from dir to the deepest existing ancestor
+// and checks that its symlink-resolved path stays within root, preventing
+// os.MkdirAll from following a symlink outside the granted workspace.
+func verifyAncestorWithinRoot(root, dir string) error {
+	cur := filepath.Clean(dir)
+	for {
+		if _, err := os.Lstat(cur); err == nil {
+			realCur, err := filepath.EvalSymlinks(cur)
+			if err != nil {
+				return errOutsideRoot
+			}
+			if !(strings.EqualFold(realCur, root) || within(root, realCur) || withinFold(root, realCur)) {
+				return errOutsideRoot
+			}
+			return nil
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return errOutsideRoot
+		}
+		cur = parent
+	}
 }
 
 // withinFold is within, ignoring case (Windows paths).

@@ -69,6 +69,11 @@ func withLAN(ctx context.Context, allowed bool) context.Context {
 	return context.WithValue(ctx, lanKey{}, allowed)
 }
 
+func allowLAN(ctx context.Context) bool {
+	lan, _ := ctx.Value(lanKey{}).(bool)
+	return lan
+}
+
 // guardedDial refuses loopback, link-local (cloud metadata), unspecified
 // and multicast addresses, and private ones unless allowed: chart
 // addresses come from users.
@@ -152,7 +157,11 @@ func (s *Service) FetchChart(ctx context.Context, ref ChartRef) ([]byte, string,
 	if err := ref.validate(); err != nil {
 		return nil, "", err
 	}
-	key := ref.Repo + "|" + ref.Chart + "|" + ref.Version
+	lanFlag := "0"
+	if allowLAN(ctx) {
+		lanFlag = "1"
+	}
+	key := lanFlag + "|" + ref.Repo + "|" + ref.Chart + "|" + ref.Version
 	if cached, ok := chartCache.Load(key); ok && time.Since(cached.(cachedChart).at) < 30*time.Minute {
 		return cached.(cachedChart).data, cached.(cachedChart).version, nil
 	}
@@ -166,6 +175,22 @@ func (s *Service) FetchChart(ctx context.Context, ref ChartRef) ([]byte, string,
 	}
 	if err != nil {
 		return nil, "", err
+	}
+	// Evict expired entries and bound cache size to prevent unbounded growth.
+	count := 0
+	chartCache.Range(func(k, v any) bool {
+		if time.Since(v.(cachedChart).at) >= 30*time.Minute {
+			chartCache.Delete(k)
+		} else {
+			count++
+		}
+		return true
+	})
+	if count >= 64 {
+		chartCache.Range(func(k, _ any) bool {
+			chartCache.Delete(k)
+			return false
+		})
 	}
 	chartCache.Store(key, cachedChart{data: data, version: version, at: time.Now()})
 	return data, version, nil

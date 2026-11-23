@@ -90,6 +90,9 @@ func runSoftwareBroker(args []string) error {
 	}
 	flags := flag.NewFlagSet("software-broker", flag.ContinueOnError)
 	agentUser := flags.String("agent-user", "server-panel-v8-agent", "dedicated non-root V8 Agent account")
+	allowedRootsFlag := flags.String("allowed-roots", os.Getenv("PANEL_SOFTWARE_BROKER_ALLOWED_ROOTS"), "comma-separated broker-enforced file roots (empty preserves host-wide managed reach)")
+	allowExecDefault := !strings.EqualFold(strings.TrimSpace(os.Getenv("PANEL_SOFTWARE_BROKER_ALLOW_EXEC")), "false")
+	allowRootExec := flags.Bool("allow-root-exec", allowExecDefault, "allow /v1/exec root command execution")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -104,9 +107,18 @@ func runSoftwareBroker(args []string) error {
 	if err != nil || uid == 0 {
 		return errors.New("software broker requires a non-root Agent account")
 	}
+	var allowedRoots []string
+	for _, entry := range strings.Split(*allowedRootsFlag, ",") {
+		if trimmed := strings.TrimSpace(entry); trimmed != "" {
+			allowedRoots = append(allowedRoots, trimmed)
+		}
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
-	return softwarebroker.ListenAndServe(ctx, uint32(uid), softwareBrokerExecutor{agentUID: int(uid)})
+	return softwarebroker.ListenAndServeWithConfig(ctx, uint32(uid), softwareBrokerExecutor{agentUID: int(uid)}, softwarebroker.Config{
+		AllowedFileRoots: allowedRoots,
+		DisableRootExec:  !*allowRootExec,
+	})
 }
 
 // ValidateOperation accepts only the shared closed operation vocabulary.
@@ -157,18 +169,23 @@ func (softwareBrokerExecutor) ExecuteOperation(ctx context.Context, request prot
 
 // brokerFiles keeps one root file handler per Agent root set so upload
 // sessions survive across the chunk requests that make up one transfer.
+const maxBrokerRootSets = 64
+
 var brokerFiles = struct {
 	sync.Mutex
 	byRoots map[string]*agentclient.Operations
 }{byRoots: map[string]*agentclient.Operations{}}
 
 // HandleFile serves a file frame forwarded by the non-root Agent as root,
-// bounded by the Agent's own allowed roots.
+// bounded by the broker's own allowed-roots policy (and the Agent's roots).
 func (e softwareBrokerExecutor) HandleFile(roots []string, frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
 	key := strings.Join(roots, "\x00")
 	brokerFiles.Lock()
 	operations := brokerFiles.byRoots[key]
 	if operations == nil {
+		if len(brokerFiles.byRoots) >= maxBrokerRootSets {
+			brokerFiles.byRoots = make(map[string]*agentclient.Operations, 8)
+		}
 		operations = agentclient.NewOperations(fileaccess.Policy{AllowedRoots: roots})
 		operations.AdoptParentOwnership()
 		if e.agentUID > 0 {

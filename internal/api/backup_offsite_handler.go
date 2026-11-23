@@ -38,7 +38,12 @@ func writeOffsiteError(c *gin.Context, err error) {
 }
 
 func (h *BackupHandler) OffsiteTargets(c *gin.Context) {
-	if _, ok := actorFromContext(c); !ok {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	if actor.Role != "admin" {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "admin access required"})
 		return
 	}
 	offsite, ok := h.offsite(c)
@@ -113,14 +118,15 @@ func (h *BackupHandler) DeleteOffsiteTarget(c *gin.Context) {
 }
 
 func (h *BackupHandler) OffsiteCopies(c *gin.Context) {
-	if _, ok := actorFromContext(c); !ok {
+	actor, ok := actorFromContext(c)
+	if !ok {
 		return
 	}
 	offsite, ok := h.offsite(c)
 	if !ok {
 		return
 	}
-	copies, err := offsite.Copies(c.Request.Context(), c.Query("targetId"))
+	copies, err := offsite.CopiesForActor(c.Request.Context(), actor, c.Query("targetId"))
 	if err != nil {
 		writeBackupError(c, err)
 		return

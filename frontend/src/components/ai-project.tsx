@@ -127,7 +127,8 @@ export function ProjectActions({ result, onAsk, busy }: { result: Record<string,
   const [open, setOpen] = useState(false);
   const id = typeof result.projectId === "string" ? result.projectId : "";
   if (!id) return null;
-  const address = typeof result.url === "string" ? result.url : "";
+  const rawAddress = typeof result.url === "string" ? result.url.trim() : "";
+  const address = /^https?:\/\//i.test(rawAddress) ? rawAddress : "";
   const title = String(result.title || result.project || "");
   const count = Array.isArray(result.files) ? result.files.length : Number(result.files) || 0;
   const deploy = onAsk ? (project: { title: string; name: string }) => {

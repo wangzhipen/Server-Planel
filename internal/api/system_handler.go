@@ -12,6 +12,7 @@ import (
 	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
+	"github.com/dapenginfo/server-panel-v4/internal/netguard"
 	"github.com/dapenginfo/server-panel-v4/internal/notification"
 	"github.com/dapenginfo/server-panel-v4/internal/portmap"
 	"github.com/dapenginfo/server-panel-v4/internal/server"
@@ -35,7 +36,18 @@ type SystemHandler struct {
 }
 
 func NewSystemHandler(settingsService *settings.Service, authService *auth.Service, aiService *ai.Service, channels *notification.Channels, portMap *portmap.Service, auditService *audit.Service, runtime func() map[string]any) *SystemHandler {
-	return &SystemHandler{settings: settingsService, auth: authService, ai: aiService, channels: channels, portMap: portMap, audit: auditService, runtime: runtime, client: &http.Client{Timeout: 10 * time.Second}}
+	safeClient := &http.Client{
+		Timeout: 10 * time.Second,
+		Transport: &http.Transport{
+			DialContext:           netguard.Dialer(10*time.Second, false).DialContext,
+			TLSHandshakeTimeout:   10 * time.Second,
+			ResponseHeaderTimeout: 10 * time.Second,
+		},
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	return &SystemHandler{settings: settingsService, auth: authService, ai: aiService, channels: channels, portMap: portMap, audit: auditService, runtime: runtime, client: safeClient}
 }
 
 func RegisterSystemRoutes(group *gin.RouterGroup, h *SystemHandler) {
@@ -59,6 +71,10 @@ func (h *SystemHandler) principal(c *gin.Context) (server.Principal, bool) {
 	principal, ok := server.CurrentPrincipal(c)
 	if !ok {
 		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"success": false, "message": "authentication required"})
+		return server.Principal{}, false
+	}
+	if principal.Role != "admin" {
+		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"success": false, "message": "admin access required"})
 		return server.Principal{}, false
 	}
 	if h == nil || h.settings == nil {

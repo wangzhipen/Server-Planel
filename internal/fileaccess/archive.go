@@ -172,6 +172,10 @@ func CreateArchive(fsys ArchiveFS, sources []string, target string) (ArchiveResu
 		if result.Files+result.Dirs >= ArchiveMaxEntries {
 			return ErrArchiveLimit
 		}
+		if Forbidden(hostPath) {
+			result.Skipped++
+			return nil
+		}
 		switch {
 		case info.Mode()&fs.ModeSymlink != 0, !info.IsDir() && !info.Mode().IsRegular():
 			result.Skipped++

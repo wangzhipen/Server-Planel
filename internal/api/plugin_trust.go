@@ -15,6 +15,7 @@ import (
 	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	pluginregistry "github.com/dapenginfo/server-panel-v4/internal/plugin"
+	"github.com/dapenginfo/server-panel-v4/internal/server"
 	"github.com/dapenginfo/server-panel-v4/internal/settings"
 	"github.com/gin-gonic/gin"
 )
@@ -191,8 +192,12 @@ func (h *PluginHandler) UpdateTrust(c *gin.Context) {
 		names = append(names, item.Name+"("+pluginregistry.KeyFingerprint(item.PublicKey)+")")
 	}
 	if h.trust != nil && h.trust.audit != nil {
+		username := actor.ID
+		if p, ok := server.CurrentPrincipal(c); ok && strings.TrimSpace(p.Username) != "" {
+			username = p.Username
+		}
 		message := "require signed: " + map[bool]string{true: "yes", false: "no"}[policy.RequireSigned] + "; publishers: " + strings.Join(names, ", ")
-		audit.RecordBestEffort(c.Request.Context(), h.trust.audit, audit.Event{UserID: actor.ID, Username: actor.ID, Role: actor.Role, Action: "plugin.trust", Target: "plugins", Outcome: "success", Message: message})
+		audit.RecordBestEffort(c.Request.Context(), h.trust.audit, audit.Event{UserID: actor.ID, Username: username, Role: actor.Role, Action: "plugin.trust", Target: "plugins", Outcome: "success", Message: message})
 	}
 	c.JSON(http.StatusOK, trustResponse(policy))
 }

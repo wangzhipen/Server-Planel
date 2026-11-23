@@ -44,6 +44,7 @@ func StartOpsLogShipping(ctx context.Context, config Config, configPath string) 
 			if err != nil {
 				return nil, err
 			}
+			defer client.CloseIdleConnections()
 			sendCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 			defer cancel()
 			accepted, collect, err := OpsLogs(sendCtx, client, config, sources, events)

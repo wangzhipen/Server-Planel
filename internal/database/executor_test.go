@@ -57,3 +57,21 @@ func TestCommandForSupportsPostgresBackupAndRestoreWithoutSecrets(t *testing.T) 
 		t.Fatalf("postgres restore command=%q err=%v", restore, err)
 	}
 }
+
+func TestSecretStdinFallbackKeepsPasswordOutOfCommand(t *testing.T) {
+	cmd, payload := secretStdinFallback("MYSQL_PWD", "s3cr3t'\"$pass", "mysql -e 'SELECT 1'")
+	if strings.Contains(cmd, "s3cr3t") {
+		t.Fatalf("password leaked into command: %q", cmd)
+	}
+	if !strings.HasPrefix(cmd, "IFS= read -r MYSQL_PWD; export MYSQL_PWD; ") {
+		t.Fatalf("unexpected wrapper: %q", cmd)
+	}
+	if string(payload) != "s3cr3t'\"$pass\n" {
+		t.Fatalf("unexpected stdin payload: %q", string(payload))
+	}
+
+	multiCmd, multiPayload := secretStdinFallback("PGPASSWORD", "line1\nline2", "psql -c 'SELECT 1'")
+	if strings.Contains(multiCmd, "line1") || !strings.Contains(multiCmd, "base64 -d") || len(multiPayload) == 0 {
+		t.Fatalf("multiline fallback leaked or invalid: cmd=%q payload=%q", multiCmd, string(multiPayload))
+	}
+}

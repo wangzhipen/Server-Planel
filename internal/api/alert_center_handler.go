@@ -145,13 +145,32 @@ func canSee(allowed map[string]bool, event alerthub.Event) bool {
 	return allowed == nil || event.HostID == "" || allowed[event.HostID]
 }
 
+func (h *AlertCenterHandler) canOperate(actor hosts.User, event alerthub.Event) bool {
+	if actor.Role == "admin" {
+		return true
+	}
+	if event.HostID == "" {
+		return false
+	}
+	if h.Hosts == nil {
+		return false
+	}
+	return hosts.RequireLevel(h.Hosts, actor, event.HostID, hosts.LevelOperate) == nil
+}
+
 func (h *AlertCenterHandler) Events(c *gin.Context) {
 	actor, ok := actorFromContext(c)
 	if !ok {
 		return
 	}
 	limit, _ := strconv.Atoi(c.Query("limit"))
+	if limit > 500 {
+		limit = 500
+	}
 	offset, _ := strconv.Atoi(c.Query("offset"))
+	if offset < 0 {
+		offset = 0
+	}
 	filter := alerthub.Filter{Source: c.Query("source"), State: c.Query("state"), Level: c.Query("level"), HostID: c.Query("hostId"), Query: c.Query("q"), IncidentID: c.Query("incidentId"), TopLevel: c.Query("topLevel") == "1", Limit: limit, Offset: offset}
 	allowed := h.visible(actor)
 	var events []alerthub.Event
@@ -172,12 +191,12 @@ func (h *AlertCenterHandler) Events(c *gin.Context) {
 			}
 		}
 		total = len(events)
-		limit := filter.Limit
-		if limit <= 0 {
-			limit = 100
+		pageLimit := filter.Limit
+		if pageLimit <= 0 {
+			pageLimit = 100
 		}
 		start := min(filter.Offset, len(events))
-		events = events[start:min(len(events), start+limit)]
+		events = events[start:min(len(events), start+pageLimit)]
 	}
 	if err != nil {
 		logctx.Error(c.Request.Context(), "alert center list failed", "error", err)
@@ -198,19 +217,48 @@ func (h *AlertCenterHandler) Events(c *gin.Context) {
 			}
 		}
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "events": events, "total": total, "summary": h.Hub.Summary(c.Request.Context())})
+	summary := h.Hub.Summary(c.Request.Context())
+	if allowed != nil {
+		summary = summarizeVisibleEvents(events)
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "events": events, "total": total, "summary": summary})
+}
+
+func summarizeVisibleEvents(events []alerthub.Event) alerthub.Summary {
+	out := alerthub.Summary{BySource: map[string]int{}}
+	for _, ev := range events {
+		if ev.State != alerthub.Firing {
+			continue
+		}
+		out.Firing++
+		if ev.Source != "" {
+			out.BySource[ev.Source]++
+		}
+		switch ev.Level {
+		case alerthub.Critical:
+			out.Critical++
+		case alerthub.Warning:
+			out.Warning++
+		}
+		if ev.AckBy == "" {
+			out.Unacknowledged++
+		}
+		if ev.Silenced != "" {
+			out.Silenced++
+		}
+	}
+	return out
 }
 
 func (h *AlertCenterHandler) event(c *gin.Context, actor hosts.User) (alerthub.Event, bool) {
-	items, _, err := h.Hub.List(c.Request.Context(), alerthub.Filter{Limit: 500})
-	if err == nil {
-		for _, item := range items {
-			if item.ID == c.Param("eventId") {
-				if !canSee(h.visible(actor), item) {
-					break
-				}
+	id := strings.TrimSpace(c.Param("eventId"))
+	if id != "" {
+		if item, err := h.Hub.Get(c.Request.Context(), id); err == nil {
+			if canSee(h.visible(actor), item) {
 				return item, true
 			}
+			c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "告警不存在"})
+			return alerthub.Event{}, false
 		}
 	}
 	c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "告警不存在"})
@@ -222,7 +270,12 @@ func (h *AlertCenterHandler) Acknowledge(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if _, ok := h.event(c, actor); !ok {
+	item, ok := h.event(c, actor)
+	if !ok {
+		return
+	}
+	if !h.canOperate(actor, item) {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "alert operation denied"})
 		return
 	}
 	event, err := h.Hub.Acknowledge(c.Request.Context(), c.Param("eventId"), actor.ID)
@@ -238,7 +291,12 @@ func (h *AlertCenterHandler) Close(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if _, ok := h.event(c, actor); !ok {
+	item, ok := h.event(c, actor)
+	if !ok {
+		return
+	}
+	if !h.canOperate(actor, item) {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "alert operation denied"})
 		return
 	}
 	event, err := h.Hub.Close(c.Request.Context(), c.Param("eventId"))
@@ -250,13 +308,34 @@ func (h *AlertCenterHandler) Close(c *gin.Context) {
 }
 
 func (h *AlertCenterHandler) Silences(c *gin.Context) {
-	if _, ok := actorFromContext(c); !ok {
+	actor, ok := actorFromContext(c)
+	if !ok {
 		return
 	}
 	items, err := h.Hub.Silences(c.Request.Context())
 	if err != nil {
 		writeAlertHubError(c, err)
 		return
+	}
+	if allowed := h.visible(actor); allowed != nil {
+		filtered := make([]alerthub.Silence, 0, len(items))
+		for _, item := range items {
+			if len(item.HostIDs) == 0 {
+				filtered = append(filtered, item)
+				continue
+			}
+			visibleHosts := make([]string, 0, len(item.HostIDs))
+			for _, hostID := range item.HostIDs {
+				if allowed[hostID] {
+					visibleHosts = append(visibleHosts, hostID)
+				}
+			}
+			if len(visibleHosts) > 0 {
+				item.HostIDs = visibleHosts
+				filtered = append(filtered, item)
+			}
+		}
+		items = filtered
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "silences": items})
 }

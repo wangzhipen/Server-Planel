@@ -158,6 +158,7 @@ type aiMCP struct {
 	entry   aiMCPEntry
 	dir     string
 	mu      sync.Mutex
+	initMu  sync.Mutex
 	nextID  int64
 	waiting map[int64]chan aiMCPReply
 	command *exec.Cmd
@@ -177,9 +178,10 @@ type aiMCPReply struct {
 
 var aiMCPs = struct {
 	sync.Mutex
-	items   map[string]*aiMCP
-	watched bool
-}{items: map[string]*aiMCP{}}
+	items    map[string]*aiMCP
+	starting map[string]chan struct{}
+	watched  bool
+}{items: map[string]*aiMCP{}, starting: map[string]chan struct{}{}}
 
 func init() {
 	clientOps["mcp.tools"] = opMCPTools
@@ -187,39 +189,66 @@ func init() {
 	clientOps["mcp.stop"] = opMCPStop
 }
 
-// aiMCPFor is the running server for args, started when needed.
+// aiMCPFor is the running server for args, started once per key (singleflight).
 func aiMCPFor(ctx context.Context, args aiMCPArgs) (*aiMCP, error) {
 	entry, dir, err := args.resolve()
 	if err != nil {
 		return nil, err
 	}
 	key := args.key()
-	aiMCPs.Lock()
-	server := aiMCPs.items[key]
-	aiMCPs.Unlock()
-	if server != nil {
-		server.mu.Lock()
-		alive := server.alive || server.entry.transport() == "http"
-		server.used = time.Now()
-		server.mu.Unlock()
-		if alive {
-			return server, nil
+	for {
+		aiMCPs.Lock()
+		if server := aiMCPs.items[key]; server != nil {
+			server.mu.Lock()
+			alive := server.alive || server.entry.transport() == "http"
+			if alive {
+				server.used = time.Now()
+			}
+			server.mu.Unlock()
+			if alive {
+				aiMCPs.Unlock()
+				return server, nil
+			}
 		}
-	}
-	server = &aiMCP{entry: entry, dir: dir, waiting: map[int64]chan aiMCPReply{}, used: time.Now()}
-	if entry.transport() == "stdio" {
-		if err := server.start(); err != nil {
-			return nil, err
+		if wait, busy := aiMCPs.starting[key]; busy {
+			aiMCPs.Unlock()
+			select {
+			case <-wait:
+				continue
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
 		}
+		done := make(chan struct{})
+		aiMCPs.starting[key] = done
+		aiMCPs.Unlock()
+
+		server := &aiMCP{entry: entry, dir: dir, waiting: map[int64]chan aiMCPReply{}, used: time.Now()}
+		var startErr error
+		if entry.transport() == "stdio" {
+			startErr = server.start()
+		}
+		aiMCPs.Lock()
+		delete(aiMCPs.starting, key)
+		if startErr == nil {
+			if old := aiMCPs.items[key]; old != nil && old != server {
+				old.end()
+			}
+			aiMCPs.items[key] = server
+		}
+		aiMCPs.Unlock()
+		close(done)
+		if startErr != nil {
+			return nil, startErr
+		}
+		watchAIMCPs()
+		return server, nil
 	}
-	aiMCPs.Lock()
-	if old := aiMCPs.items[key]; old != nil && old != server {
-		old.end()
-	}
-	aiMCPs.items[key] = server
-	aiMCPs.Unlock()
-	watchAIMCPs()
-	return server, nil
+}
+
+var blockedMCPEnv = map[string]bool{
+	"PATH": true, "COMSPEC": true, "PATHEXT": true, "SYSTEMROOT": true, "WINDIR": true,
+	"NODE_OPTIONS": true, "LD_PRELOAD": true, "PYTHONSTARTUP": true, "PERL5OPT": true, "RUBYOPT": true,
 }
 
 func (m *aiMCP) start() error {
@@ -227,6 +256,9 @@ func (m *aiMCP) start() error {
 	command.Dir = m.dir
 	command.Env = append(os.Environ(), "SERVER_PANEL_AI=1")
 	for name, value := range m.entry.Env {
+		if blockedMCPEnv[strings.ToUpper(strings.TrimSpace(name))] {
+			continue
+		}
 		command.Env = append(command.Env, name+"="+value)
 	}
 	command.SysProcAttr = &windows.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
@@ -487,6 +519,8 @@ func (m *aiMCP) httpRPC(ctx context.Context, method string, params any, notifica
 
 // initialize runs the handshake once per server.
 func (m *aiMCP) initialize(ctx context.Context) error {
+	m.initMu.Lock()
+	defer m.initMu.Unlock()
 	m.mu.Lock()
 	ready := m.ready
 	m.mu.Unlock()
@@ -513,6 +547,10 @@ func (m *aiMCP) initialize(ctx context.Context) error {
 func (m *aiMCP) end() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.stdin != nil {
+		_ = m.stdin.Close()
+		m.stdin = nil
+	}
 	if m.command != nil && m.alive && m.command.Process != nil {
 		_ = m.command.Process.Kill()
 	}

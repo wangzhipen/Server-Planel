@@ -52,6 +52,8 @@ func (o *Operations) Dispatch(parent context.Context, frame protocol.TunnelFrame
 	}
 	switch frame.Purpose {
 	case string(protocolPurposeOperations), string(protocolPurposeInventory):
+		// Requests over the limit wait their turn (as documented above)
+		// instead of failing: monitoring, AI and page loads arrive in bursts.
 		go func() {
 			select {
 			case operationSlots <- struct{}{}:
@@ -141,8 +143,11 @@ func (o *Operations) operationContext(id string) context.Context {
 // Agent account and the reply says so. tooOld means the broker has no exec
 // endpoint and nothing ran.
 func runRootExec(ctx context.Context, request protocol.OperationRequest) (protocol.OperationResponse, bool) {
+	if !softwarebroker.ValidateExecEnv(request.Env) {
+		return protocol.OperationResponse{Error: "exec environment variables are not allowed", ExitCode: -1}, false
+	}
 	local := func(identity string) protocol.OperationResponse {
-		output, code, err := runShellCommand(ctx, request.Command, request.TimeoutSeconds)
+		output, code, err := runShellCommandWithEnv(ctx, request.Command, request.Env, request.TimeoutSeconds)
 		response := protocol.OperationResponse{Success: err == nil, Output: output, ExitCode: code, Identity: identity}
 		if err != nil {
 			response.Error = err.Error()
@@ -156,7 +161,7 @@ func runRootExec(ctx context.Context, request protocol.OperationRequest) (protoc
 	if seconds <= 0 {
 		seconds = 60
 	}
-	response, err := softwarebroker.RequestExec(ctx, softwarebroker.SocketPath, request.Command, seconds)
+	response, err := softwarebroker.RequestExecWithEnv(ctx, softwarebroker.SocketPath, request.Command, request.Env, seconds)
 	switch {
 	case errors.Is(err, softwarebroker.ErrBrokerTooOld):
 		return protocol.OperationResponse{}, true

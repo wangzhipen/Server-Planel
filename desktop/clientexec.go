@@ -276,6 +276,10 @@ func (s *execSession) cancel(id string) {
 
 // start runs an operation in its own goroutine and answers when it ends.
 func (s *execSession) start(frame execFrame) {
+	if appLocked.Load() {
+		_ = s.write(execFrame{Type: "result", ID: frame.ID, Error: "client is locked"})
+		return
+	}
 	op, ok := clientOps[frame.Op]
 	if !ok || frame.ID == "" || len(frame.ID) > 64 {
 		_ = s.write(execFrame{Type: "result", ID: frame.ID, Error: "this client cannot run " + clipHead(frame.Op, 60) + "; update the Server Panel client"})
@@ -283,6 +287,18 @@ func (s *execSession) start(frame execFrame) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s.mu.Lock()
+	if _, exists := s.running[frame.ID]; exists {
+		s.mu.Unlock()
+		cancel()
+		_ = s.write(execFrame{Type: "result", ID: frame.ID, Error: "duplicate operation id"})
+		return
+	}
+	if len(s.running) >= 32 {
+		s.mu.Unlock()
+		cancel()
+		_ = s.write(execFrame{Type: "result", ID: frame.ID, Error: "too many concurrent client operations"})
+		return
+	}
 	s.running[frame.ID] = cancel
 	s.mu.Unlock()
 	go func() {

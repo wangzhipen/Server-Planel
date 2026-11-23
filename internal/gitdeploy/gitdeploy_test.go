@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -155,9 +156,12 @@ func TestVerify(t *testing.T) {
 	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write(body)
 	sum := hex.EncodeToString(mac.Sum(nil))
-	stamp := "1700000000000"
+	stamp := strconv.FormatInt(time.Now().UnixMilli(), 10)
 	gitee := hmac.New(sha256.New, []byte(secret))
 	gitee.Write([]byte(stamp + "\n" + secret))
+	staleStamp := "1700000000000"
+	staleGitee := hmac.New(sha256.New, []byte(secret))
+	staleGitee.Write([]byte(staleStamp + "\n" + secret))
 	cases := []struct {
 		headers map[string]string
 		query   string
@@ -170,6 +174,7 @@ func TestVerify(t *testing.T) {
 		{map[string]string{"X-Gitlab-Token": "nope"}, "", false},
 		{map[string]string{"X-Gitee-Token": secret}, "", true},
 		{map[string]string{"X-Gitee-Token": base64.StdEncoding.EncodeToString(gitee.Sum(nil)), "X-Gitee-Timestamp": stamp}, "", true},
+		{map[string]string{"X-Gitee-Token": base64.StdEncoding.EncodeToString(staleGitee.Sum(nil)), "X-Gitee-Timestamp": staleStamp}, "", false},
 		// A token in the URL would be written to access logs.
 		{nil, secret, false},
 		{nil, "", false},

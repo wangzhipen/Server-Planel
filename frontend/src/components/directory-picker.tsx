@@ -95,6 +95,8 @@ export function DirectoryPicker({
         waitingRef.current = null;
         waiting?.(frame);
       } catch {
+        clearTimeout(timeoutRef.current);
+        waitingRef.current = null;
         setLoading(false);
       }
     };

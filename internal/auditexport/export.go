@@ -23,6 +23,8 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+
+	"github.com/dapenginfo/server-panel-v4/internal/netguard"
 	"strconv"
 	"strings"
 	"sync"
@@ -488,7 +490,17 @@ func (e *Exporter) senderFor(settings Settings, sealed, name string) (sender, er
 		}
 		client := e.Client
 		if client == nil {
-			client = &http.Client{Timeout: 20 * time.Second}
+			client = &http.Client{
+				Timeout: 20 * time.Second,
+				Transport: &http.Transport{
+					Proxy:                 http.ProxyFromEnvironment,
+					DialContext:           netguard.Dialer(10*time.Second, true).DialContext,
+					TLSHandshakeTimeout:   10 * time.Second,
+					ResponseHeaderTimeout: 15 * time.Second,
+					IdleConnTimeout:       60 * time.Second,
+				},
+				CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+			}
 		}
 		return func(ctx context.Context, events []Event) error {
 			return sendWebhook(ctx, client, settings.Webhook.URL, secret, events, e.now())
@@ -770,7 +782,7 @@ func FormatSyslog(event Event) string {
 }
 
 func sendSyslog(ctx context.Context, settings SyslogSettings, events []Event) error {
-	dialer := &net.Dialer{Timeout: 10 * time.Second}
+	dialer := netguard.Dialer(10*time.Second, true)
 	var conn net.Conn
 	var err error
 	if settings.TLS {

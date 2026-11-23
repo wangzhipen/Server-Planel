@@ -1067,6 +1067,9 @@ func (s *Service) StartImageDownload(ctx context.Context, actor hosts.User, imag
 	if s == nil || s.Tasks == nil || s.Images == nil || s.Repository == nil || s.initErr != nil || strings.TrimSpace(actor.ID) == "" {
 		return taskcenter.Task{}, ErrTaskUnavailable
 	}
+	if actor.Role != "admin" {
+		return taskcenter.Task{}, hosts.ErrDenied
+	}
 	image, ok := s.Images.approved[imageID]
 	if !ok {
 		return taskcenter.Task{}, ErrInvalidInput
@@ -1074,7 +1077,7 @@ func (s *Service) StartImageDownload(ctx context.Context, actor hosts.User, imag
 	if err := image.Validate(); err != nil {
 		return taskcenter.Task{}, err
 	}
-	created, _, err := s.Tasks.List(ctx, actor.ID, actor.Role, taskcenter.Filter{Source: taskcenter.SourceVMLab, Limit: 100})
+	created, _, err := s.Tasks.List(ctx, actor.ID, "admin", taskcenter.Filter{Source: taskcenter.SourceVMLab, Limit: 100})
 	if err != nil {
 		return taskcenter.Task{}, err
 	}

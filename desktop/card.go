@@ -86,7 +86,10 @@ func (a *App) card() *Card {
 		source, _ := args.GetSource()
 		c.onMessage(message, source)
 	}
-	view.Embed(c.hwnd)
+	if !view.Embed(c.hwnd) {
+		procDestroyWindow.Call(c.hwnd)
+		return nil
+	}
 	view.SurviveErrors = true
 	bg := a.config.Theme.BgRGB
 	view.SetBackgroundColour(bg[0], bg[1], bg[2], 255)

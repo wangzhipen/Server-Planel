@@ -334,25 +334,43 @@ func (s *Service) RecordUndone(ctx context.Context, actor hosts.User, conversati
 	return engine.AppendNote(ctx, actor.ID, conversationID, hostID, actionNotePrefix+note+"\n用户撤销了这次修改，文件已恢复。")
 }
 
-// UndoChange restores a file the assistant changed. The click on the undo
-// button is the approval, so no second card and no model turn are needed.
+// UndoChange restores a file the assistant changed. Only server-recorded
+// changes owned by the actor on an authorized host can be undone.
 func (s *Service) UndoChange(ctx context.Context, actor hosts.User, hostID string, arguments map[string]any) (any, error) {
 	engine, err := s.runEngine()
 	if err != nil {
 		return nil, err
 	}
-	if err := s.authorizeHost(actor, hostID); err != nil {
+	remove, _ := arguments["remove"].(bool)
+	need := hosts.LevelOperate
+	if remove {
+		need = hosts.LevelManage
+	}
+	if err := s.authorizeHostLevel(actor, hostID, need); err != nil {
+		return nil, err
+	}
+	wantPath, _ := arguments["path"].(string)
+	wantPath = strings.TrimSpace(wantPath)
+	wantBackup, _ := arguments["backup"].(string)
+	wantBackup = strings.TrimSpace(wantBackup)
+	finder, ok := engine.(interface {
+		FindUndoableConfigRestore(ctx context.Context, userID, hostID, targetPath, backup string, remove bool) (string, error)
+	})
+	if !ok {
+		return nil, core.ErrChangeNotFound
+	}
+	changeID, err := finder.FindUndoableConfigRestore(ctx, actor.ID, hostID, wantPath, wantBackup, remove)
+	if err != nil {
 		return nil, err
 	}
 	runCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
 	defer cancel()
-	value, runErr := engine.RunLocalTool(runCtx, actor.ID, actor.Role, hostID, "config_restore", arguments)
+	_, value, runErr := engine.UndoChangeByID(runCtx, actor.ID, actor.Role, changeID)
 	outcome := "success"
 	if runErr != nil {
 		outcome = "failed"
 	}
-	path, _ := arguments["path"].(string)
-	audit.RecordBestEffort(ctx, s.audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: "ai.action.undo", HostID: hostID, Target: path, Outcome: outcome})
+	audit.RecordBestEffort(ctx, s.audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: "ai.action.undo", HostID: hostID, Target: wantPath, Outcome: outcome})
 	return value, runErr
 }
 

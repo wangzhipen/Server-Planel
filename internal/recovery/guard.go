@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -33,7 +34,11 @@ type GuardHandler struct{ Service *Service }
 // snapshotPath checks a point's meta and returns the snapshot folder.
 func guardSnapshot(point Point) (dir, snapshot string, err error) {
 	dir, store, stamp := point.Meta["dir"], point.Meta["store"], point.Meta["stamp"]
-	if dir == "" || !strings.HasPrefix(dir, "/") || !strings.HasPrefix(store, GuardStoreRoot) || strings.Contains(store, "..") || !guardStamp.MatchString(stamp) {
+	if dir == "" || strings.ContainsAny(dir, "\x00\r\n") || strings.Contains(dir, "..") || !strings.HasPrefix(dir, "/") || !strings.HasPrefix(store, GuardStoreRoot) || strings.Contains(store, "..") || !guardStamp.MatchString(stamp) {
+		return "", "", fmt.Errorf("%w: not a guard snapshot", ErrInvalid)
+	}
+	dir = path.Clean(dir)
+	if dir == "/" || dir == "." {
 		return "", "", fmt.Errorf("%w: not a guard snapshot", ErrInvalid)
 	}
 	return dir, store + "/" + stamp, nil
@@ -153,6 +158,9 @@ func (h GuardHandler) Revert(ctx context.Context, user hosts.User, point *Point,
 		}
 		script = `d=` + quote(placedPath) + `; l=` + quote(list) + `; [ -f "$l" ] || exit 2; while IFS= read -r f; do rm -f -- "$d/$f"; done < "$l"; rm -f -- "$l"`
 	default:
+		if path.Clean(placedPath) == "/" || strings.Contains(placedPath, "..") {
+			return fmt.Errorf("%w: unsafe restore target", ErrInvalid)
+		}
 		script = `rm -rf -- ` + quote(placedPath) + `; `
 		if aside := restoration.Undo["aside"]; aside != "" {
 			script += `mv -- ` + quote(aside) + ` ` + quote(placedPath) + `; `

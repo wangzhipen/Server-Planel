@@ -87,8 +87,18 @@ func (c *Chart) Name() string { return c.Metadata.Name }
 // IsLibrary charts only provide named templates.
 func (c *Chart) IsLibrary() bool { return c.Metadata.Type == "library" }
 
+const maxSubchartDepth = 5
+
 // LoadArchive reads a chart .tgz.
 func LoadArchive(data []byte) (*Chart, error) {
+	remaining := 4 * MaxArchive
+	return loadArchiveBounded(data, 0, &remaining)
+}
+
+func loadArchiveBounded(data []byte, depth int, remaining *int) (*Chart, error) {
+	if depth > maxSubchartDepth {
+		return nil, fmt.Errorf("%w: subchart nesting too deep", ErrInvalid)
+	}
 	if len(data) > MaxArchive {
 		return nil, fmt.Errorf("%w: the archive is larger than %d MB", ErrInvalid, MaxArchive>>20)
 	}
@@ -96,9 +106,9 @@ func LoadArchive(data []byte) (*Chart, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: not a gzip archive", ErrInvalid)
 	}
+	defer reader.Close()
 	files := map[string][]byte{}
-	tr := tar.NewReader(io.LimitReader(reader, 4*MaxArchive))
-	total := 0
+	tr := tar.NewReader(io.LimitReader(reader, int64(*remaining)+1))
 	for {
 		header, err := tr.Next()
 		if err == io.EOF {
@@ -123,17 +133,25 @@ func LoadArchive(data []byte) (*Chart, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%w: %v", ErrInvalid, err)
 		}
-		total += len(body)
-		if len(files) >= maxFiles || total > 4*MaxArchive {
+		*remaining -= len(body)
+		if len(files) >= maxFiles || *remaining < 0 {
 			return nil, fmt.Errorf("%w: the chart is too large", ErrInvalid)
 		}
 		files[rest] = body
 	}
-	return loadFiles(files)
+	return loadFilesBounded(files, depth, remaining)
 }
 
 // loadFiles builds a chart from its files (paths relative to the chart).
 func loadFiles(files map[string][]byte) (*Chart, error) {
+	remaining := 4 * MaxArchive
+	return loadFilesBounded(files, 0, &remaining)
+}
+
+func loadFilesBounded(files map[string][]byte, depth int, remaining *int) (*Chart, error) {
+	if depth > maxSubchartDepth {
+		return nil, fmt.Errorf("%w: subchart nesting too deep", ErrInvalid)
+	}
 	raw, ok := files["Chart.yaml"]
 	if !ok {
 		return nil, fmt.Errorf("%w: Chart.yaml is missing", ErrInvalid)
@@ -192,7 +210,7 @@ func loadFiles(files map[string][]byte) (*Chart, error) {
 				continue
 			}
 			if strings.HasSuffix(rest, ".tgz") || strings.HasSuffix(rest, ".tar.gz") {
-				sub, err := LoadArchive(data)
+				sub, err := loadArchiveBounded(data, depth+1, remaining)
 				if err != nil {
 					return nil, fmt.Errorf("subchart %s: %w", rest, err)
 				}
@@ -208,7 +226,7 @@ func loadFiles(files map[string][]byte) (*Chart, error) {
 	}
 	sort.Strings(dirs)
 	for _, dir := range dirs {
-		sub, err := loadFiles(subcharts[dir])
+		sub, err := loadFilesBounded(subcharts[dir], depth+1, remaining)
 		if err != nil {
 			return nil, fmt.Errorf("subchart %s: %w", dir, err)
 		}

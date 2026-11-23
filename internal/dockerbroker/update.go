@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/netguard"
 )
 
 // Image updates: the digest the registry has for a tag, compared with the
@@ -183,7 +185,22 @@ func hasDigest(repoDigests []string, digest string) bool {
 	return false
 }
 
-var registryClient = &http.Client{Timeout: 10 * time.Second}
+var registryClient = &http.Client{
+	Timeout: 10 * time.Second,
+	Transport: &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		DialContext:           netguard.Dialer(10*time.Second, true).DialContext,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ResponseHeaderTimeout: 10 * time.Second,
+		IdleConnTimeout:       60 * time.Second,
+	},
+	CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 5 || req.URL.Scheme != "https" {
+			return http.ErrUseLastResponse
+		}
+		return nil
+	},
+}
 
 // Recreating a container: the create request for the same container on a
 // new image. Settings that came from the old image (its environment,

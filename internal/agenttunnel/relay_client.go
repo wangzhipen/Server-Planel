@@ -131,6 +131,9 @@ func (r *RelayClient) Open(ctx context.Context, session agentsession.Session) (*
 		}{UserID: session.UserID, HostID: session.HostID, AgentID: session.AgentID, ChannelType: session.ChannelType, Target: session.Target, Scheme: session.TargetScheme, Mode: session.TargetMode, Transport: "relay-wss"})
 		_ = ws.SetWriteDeadline(time.Now().Add(15 * time.Second))
 		if err = ws.WriteJSON(protocol.TunnelFrame{Type: "open", RequestID: requestID, Generation: session.Generation, ChannelType: session.ChannelType, Purpose: string(session.Purpose), Payload: payload}); err != nil {
+			if value.stopContext != nil {
+				value.stopContext()
+			}
 			_ = ws.Close()
 			last = err
 			continue
@@ -149,7 +152,11 @@ func (r *RelayClient) Open(ctx context.Context, session agentsession.Session) (*
 			continue
 		}
 		value.relaySessionID = ack.SessionID
-		_ = ws.SetReadDeadline(time.Time{})
+		ws.SetReadLimit(1 << 20)
+		_ = ws.SetReadDeadline(time.Now().Add(90 * time.Second))
+		ws.SetPongHandler(func(string) error {
+			return ws.SetReadDeadline(time.Now().Add(90 * time.Second))
+		})
 		r.mu.Lock()
 		r.channels[session.ID] = value
 		r.mu.Unlock()
@@ -195,6 +202,7 @@ func (r *RelayClient) read(value *relayChannel) {
 		r.mu.Unlock()
 	}()
 	for {
+		_ = value.ws.SetReadDeadline(time.Now().Add(90 * time.Second))
 		var frame protocol.TunnelFrame
 		if err := value.ws.ReadJSON(&frame); err != nil {
 			return
@@ -203,9 +211,14 @@ func (r *RelayClient) read(value *relayChannel) {
 			continue
 		}
 		frame.SessionID = value.session.ID
+		timer := time.NewTimer(30 * time.Second)
 		select {
 		case value.incoming <- frame:
+			timer.Stop()
+		case <-timer.C:
+			return
 		case <-value.done:
+			timer.Stop()
 			return
 		}
 	}

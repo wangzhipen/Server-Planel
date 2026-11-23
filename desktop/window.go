@@ -165,10 +165,43 @@ func (w *Window) start() {
 	bg := a.config.Theme.BgRGB
 	view.SetBackgroundColour(bg[0], bg[1], bg[2], 255)
 	w.view = view
-	view.NavigationCompletedCallback = func(sender *edge.ICoreWebView2, args *edge.ICoreWebView2NavigationCompletedEventArgs) {}
+	view.NavigationCompletedCallback = func(sender *edge.ICoreWebView2, args *edge.ICoreWebView2NavigationCompletedEventArgs) {
+		if w.gateway == nil {
+			return
+		}
+		uri, err := sender.GetSource()
+		if err != nil || uri == "" || uri == "about:blank" {
+			return
+		}
+		if uri != w.gateway.origin && !strings.HasPrefix(uri, w.gateway.origin+"/") {
+			logf("window %s: blocked navigation outside gateway origin: %s", w.id, clipHead(uri, 120))
+			ui(func() { w.load("") })
+		}
+	}
+	view.AddWebResourceRequestedFilter("*", edge.COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT)
+	view.WebResourceRequestedCallback = func(request *edge.ICoreWebView2WebResourceRequest, args *edge.ICoreWebView2WebResourceRequestedEventArgs) {
+		if w.gateway == nil {
+			return
+		}
+		uri, err := request.GetUri()
+		if err != nil || uri == "" || uri == "about:blank" || uri == w.gateway.origin || strings.HasPrefix(uri, w.gateway.origin+"/") {
+			return
+		}
+		logf("window %s: blocked document request outside gateway: %s", w.id, clipHead(uri, 120))
+		if env := view.Environment(); env != nil {
+			if resp, respErr := env.CreateWebResourceResponse([]byte("Forbidden"), 403, "Forbidden", "text/plain; charset=utf-8"); respErr == nil {
+				defer resp.Release()
+				_ = args.PutResponse(resp)
+			}
+		}
+	}
 	view.ProcessFailedCallback = func(sender *edge.ICoreWebView2, args *edge.ICoreWebView2ProcessFailedEventArgs) {
 		logf("page process failed, reloading")
-		ui(func() { w.load("") })
+		ui(func() {
+			if !w.closing && w.view != nil {
+				w.load("")
+			}
+		})
 	}
 	view.ContainsFullScreenElementChangedCallback = func(sender *edge.ICoreWebView2, args *edge.ICoreWebView2ContainsFullScreenElementChangedEventArgs) {
 		on, err := sender.GetContainsFullScreenElement()
@@ -517,6 +550,8 @@ func windowProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 		return 0
 	case wmDestroy:
 		logf("window destroyed: closing %v, quitting %v", w.closing, app.quitting)
+		w.closing = true
+		w.view = nil
 		w.savePlacement()
 		app.removeWindow(w)
 		if !app.quitting {

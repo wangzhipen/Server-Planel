@@ -91,6 +91,7 @@ type Updater struct {
 	// update is taken without asking.
 	minVersion string
 	required   bool
+	applying   bool
 }
 
 // resumeAfterDownloads switches to a ready update once the last download
@@ -295,6 +296,9 @@ func (u *Updater) download() {
 		close(done)
 	})
 	<-done
+	if origin == "" {
+		return
+	}
 	u.mu.Lock()
 	info := u.info
 	ok := info != nil && (u.state == "available" || u.state == "failed")
@@ -302,7 +306,7 @@ func (u *Updater) download() {
 		u.state = "downloading"
 	}
 	u.mu.Unlock()
-	if !ok || origin == "" {
+	if !ok {
 		return
 	}
 	u.set("downloading", info.Version)
@@ -515,23 +519,31 @@ func updatePendingPath() string { return filepath.Join(dataDir(), "update-pendin
 // take itself back.
 func (u *Updater) apply() {
 	u.mu.Lock()
-	path, target := u.path, u.target
-	u.mu.Unlock()
+	if u.applying {
+		u.mu.Unlock()
+		return
+	}
+	path, target, info := u.path, u.target, u.info
 	if path == "" {
+		u.mu.Unlock()
 		return
 	}
 	// A restart now would cut the downloads under way: switch once they end.
 	if count := len(app.downloads); count > 0 {
-		u.mu.Lock()
 		u.waitingFor = count
 		u.mu.Unlock()
 		logf("update %s waits for %d downloads", target, count)
 		u.set("ready", target)
 		return
 	}
-	u.mu.Lock()
 	u.waitingFor = 0
+	u.applying = true
 	u.mu.Unlock()
+	defer func() {
+		u.mu.Lock()
+		u.applying = false
+		u.mu.Unlock()
+	}()
 	current, err := os.Executable()
 	if err != nil {
 		return
@@ -539,6 +551,19 @@ func (u *Updater) apply() {
 	staged, err := stageExecutable(path, current)
 	if err != nil {
 		logf("update copy: %v", err)
+		u.set("failed", "")
+		return
+	}
+	if info == nil {
+		logf("update verify: missing update metadata")
+		_ = os.Remove(staged)
+		u.set("failed", "")
+		return
+	}
+	digest, err := fileDigest(staged)
+	if err != nil || verifyUpdate(info, digest) != nil {
+		logf("update verify staged failed: %v", err)
+		_ = os.Remove(staged)
 		u.set("failed", "")
 		return
 	}

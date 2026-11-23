@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/dnsprovider"
+	"github.com/dapenginfo/server-panel-v4/internal/netguard"
 	"golang.org/x/crypto/acme"
 )
 
@@ -65,25 +66,25 @@ type Options struct {
 
 // Cert is the panel's record of one site's certificate.
 type Cert struct {
-	ID          string   `json:"id"`
-	HostID      string   `json:"hostId"`
-	Domain      string   `json:"domain"`
-	Names       []string `json:"names"`
-	Source      string   `json:"source"` // letsencrypt | upload | copy
-	State       string   `json:"state"`  // issuing | active | failed
-	Step        string   `json:"step,omitempty"`
-	Issuer      string   `json:"issuer,omitempty"`
-	NotBefore   string   `json:"notBefore,omitempty"`
-	NotAfter    string   `json:"notAfter,omitempty"`
-	ForceHTTPS  bool     `json:"forceHttps"`
-	HSTS        bool     `json:"hsts"`
-	AutoRenew   bool     `json:"autoRenew"`
-	DNSAccount  string   `json:"dnsAccount,omitempty"`
-	Wildcard    bool     `json:"wildcard,omitempty"`
+	ID         string   `json:"id"`
+	HostID     string   `json:"hostId"`
+	Domain     string   `json:"domain"`
+	Names      []string `json:"names"`
+	Source     string   `json:"source"` // letsencrypt | upload | copy
+	State      string   `json:"state"`  // issuing | active | failed
+	Step       string   `json:"step,omitempty"`
+	Issuer     string   `json:"issuer,omitempty"`
+	NotBefore  string   `json:"notBefore,omitempty"`
+	NotAfter   string   `json:"notAfter,omitempty"`
+	ForceHTTPS bool     `json:"forceHttps"`
+	HSTS       bool     `json:"hsts"`
+	AutoRenew  bool     `json:"autoRenew"`
+	DNSAccount string   `json:"dnsAccount,omitempty"`
+	Wildcard   bool     `json:"wildcard,omitempty"`
 	// CopyOf is the certificate this one was copied from; CopiedTo lists
 	// the copies to refresh after a renewal.
-	CopyOf    string   `json:"copyOf,omitempty"`
-	CopiedTo  []string `json:"copiedTo,omitempty"`
+	CopyOf      string   `json:"copyOf,omitempty"`
+	CopiedTo    []string `json:"copiedTo,omitempty"`
 	LastError   string   `json:"lastError,omitempty"`
 	LastAttempt string   `json:"lastAttempt,omitempty"`
 	RenewedAt   string   `json:"renewedAt,omitempty"`
@@ -612,7 +613,9 @@ func reachHTTP(ctx context.Context, url, want string) bool {
 	if err != nil {
 		return false
 	}
-	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	transport := &http.Transport{DialContext: netguard.Dialer(6*time.Second, true).DialContext, DisableKeepAlives: true}
+	defer transport.CloseIdleConnections()
+	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	response, err := client.Do(request)
 	if err != nil {
 		return false
@@ -623,7 +626,7 @@ func reachHTTP(ctx context.Context, url, want string) bool {
 }
 
 func reachTLS(ctx context.Context, name string) bool {
-	dialer := &tls.Dialer{NetDialer: &net.Dialer{Timeout: 6 * time.Second}, Config: &tls.Config{ServerName: name}}
+	dialer := &tls.Dialer{NetDialer: netguard.Dialer(6*time.Second, true), Config: &tls.Config{ServerName: name}}
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	conn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(name, "443"))

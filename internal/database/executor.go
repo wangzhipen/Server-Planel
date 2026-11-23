@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -35,6 +36,13 @@ func (e *AgentExecutor) AccessMode() string { return "agent" }
 func (e *AgentExecutor) Execute(ctx context.Context, request protocol.DatabaseRequest) (protocol.DatabaseResponse, error) {
 	if e == nil || e.Sessions == nil || e.Tunnel == nil {
 		return protocol.DatabaseResponse{}, ErrUnavailable
+	}
+	if request.Port == 0 {
+		if NormalizeEngine(request.Engine) == "postgresql" {
+			request.Port = 5432
+		} else {
+			request.Port = 3306
+		}
 	}
 	if err := ValidateRequest(request, e.BackupRoots); err != nil {
 		return protocol.DatabaseResponse{}, err
@@ -102,6 +110,13 @@ func (e *SSHExecutor) Execute(ctx context.Context, request protocol.DatabaseRequ
 	if e == nil || e.Direct == nil || e.SSH == nil || e.HostKey == nil {
 		return protocol.DatabaseResponse{}, ErrUnavailable
 	}
+	if request.Port == 0 {
+		if NormalizeEngine(request.Engine) == "postgresql" {
+			request.Port = 5432
+		} else {
+			request.Port = 3306
+		}
+	}
 	if err := ValidateRequest(request, e.BackupRoots); err != nil {
 		return protocol.DatabaseResponse{}, err
 	}
@@ -120,10 +135,7 @@ func (e *SSHExecutor) Execute(ctx context.Context, request protocol.DatabaseRequ
 			environment = "PGPASSWORD"
 		}
 		command := SQLShellCommand(request)
-		out, err := client.RunWithEnv(ctx, command, map[string]string{environment: request.AdminPassword})
-		if err != nil && strings.Contains(strings.ToLower(err.Error()), "set environment") {
-			out, err = client.Run(ctx, "export "+environment+"="+shellQuote(request.AdminPassword)+"; "+command)
-		}
+		out, err := runSSHWithSecretEnv(ctx, client, environment, request.AdminPassword, command)
 		if err != nil {
 			return protocol.DatabaseResponse{}, ClassifySQLError(out + " " + err.Error())
 		}
@@ -132,17 +144,14 @@ func (e *SSHExecutor) Execute(ctx context.Context, request protocol.DatabaseRequ
 	if RowAction(request.Action) {
 		return ExecuteRows(request, func(sql string) (string, error) {
 			command := locateClientShell("DBC", "mysql") + `; "$DBC" --protocol=tcp --host=127.0.0.1 --port=` + fmt.Sprint(request.Port) + " --user=" + shellQuote(request.AdminUsername) + " --default-character-set=utf8mb4 --batch --raw --skip-column-names --execute=" + shellQuote(sql)
-			out, err := client.RunWithEnv(ctx, command, map[string]string{"MYSQL_PWD": request.AdminPassword})
-			if err != nil && strings.Contains(strings.ToLower(err.Error()), "set environment") {
-				out, err = client.Run(ctx, "export MYSQL_PWD="+shellQuote(request.AdminPassword)+"; "+command)
-			}
+			out, err := runSSHWithSecretEnv(ctx, client, "MYSQL_PWD", request.AdminPassword, command)
 			if err != nil {
 				return "", ClassifyCommandError(out + " " + err.Error())
 			}
 			return out, nil
 		})
 	}
-	command, err := commandFor(request)
+	command, err := commandForWithRoots(request, e.BackupRoots)
 	if err != nil {
 		return protocol.DatabaseResponse{}, err
 	}
@@ -150,13 +159,7 @@ func (e *SSHExecutor) Execute(ctx context.Context, request protocol.DatabaseRequ
 	if NormalizeEngine(request.Engine) == "postgresql" {
 		environmentName = "PGPASSWORD"
 	}
-	output, err := client.RunWithEnv(ctx, command, map[string]string{environmentName: request.AdminPassword})
-	// Many OpenSSH servers disable the env channel by default. The fallback
-	// keeps the command fixed and shell-quotes the transient password while
-	// retaining compatibility with password-based Direct SSH hosts.
-	if err != nil && strings.Contains(strings.ToLower(err.Error()), "set environment") {
-		output, err = client.Run(ctx, "export "+environmentName+"="+shellQuote(request.AdminPassword)+"; "+command)
-	}
+	output, err := runSSHWithSecretEnv(ctx, client, environmentName, request.AdminPassword, command)
 	if err != nil {
 		// SSH execution errors are deliberately classified without returning
 		// remote stderr verbatim. A missing client is a normal capability state
@@ -170,8 +173,42 @@ func (e *SSHExecutor) Execute(ctx context.Context, request protocol.DatabaseRequ
 	return ParseResponse(request, output), nil
 }
 
+// runSSHWithSecretEnv passes secret through SSH Setenv when accepted by sshd.
+// When sshd disables AcceptEnv, it falls back to delivering the secret over
+// stdin so the password never appears in the remote shell argv or /proc/pid/cmdline.
+func runSSHWithSecretEnv(ctx context.Context, client *remote.SSHConnection, envName, secret, command string) (string, error) {
+	out, err := client.RunWithEnv(ctx, command, map[string]string{envName: secret})
+	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "set environment") {
+		return out, err
+	}
+	wrapped, payload := secretStdinFallback(envName, secret, command)
+	return client.RunInput(ctx, wrapped, payload)
+}
+
+func secretStdinFallback(envName, secret, command string) (string, []byte) {
+	if strings.ContainsAny(secret, "\r\n") {
+		encoded := base64.StdEncoding.EncodeToString([]byte(secret))
+		return envName + "=$(base64 -d); export " + envName + "; " + command, []byte(encoded)
+	}
+	return "IFS= read -r " + envName + "; export " + envName + "; " + command, []byte(secret + "\n")
+}
+
 func commandFor(request protocol.DatabaseRequest) (string, error) {
-	if err := ValidateRequest(request, []string{"/opt/server-panel/acceptance/v7", "/var/lib/server-panel/data/backups"}); err != nil {
+	return commandForWithRoots(request, []string{"/opt/server-panel/acceptance/v7", "/var/lib/server-panel/data/backups"})
+}
+
+func commandForWithRoots(request protocol.DatabaseRequest, backupRoots []string) (string, error) {
+	if request.Port == 0 {
+		if NormalizeEngine(request.Engine) == "postgresql" {
+			request.Port = 5432
+		} else {
+			request.Port = 3306
+		}
+	}
+	if len(backupRoots) == 0 {
+		backupRoots = []string{"/opt/server-panel/acceptance/v7", "/var/lib/server-panel/data/backups"}
+	}
+	if err := ValidateRequest(request, backupRoots); err != nil {
 		return "", err
 	}
 	clientName, dumpName := "mariadb", "mariadb-dump"

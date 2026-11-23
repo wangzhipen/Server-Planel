@@ -105,7 +105,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     if (!loaded) void loadLanguage(language).then(() => setLoaded(true));
   }, [language, loaded]);
   activeLanguage = language;
-  const value = useMemo<I18nContextValue>(() => ({ language, setLanguage: (next) => { void loadLanguage(next).then(() => { setLanguage(next); window.localStorage.setItem("server-panel-language", next); }); }, t: createTranslator(language), tx: createInlineTranslator(language) }), [language, loaded]);
+  const value = useMemo<I18nContextValue>(() => ({ language, setLanguage: (next) => { void loadLanguage(next).then(() => { setLanguage(next); try { window.localStorage.setItem("server-panel-language", next); } catch { /* ignore storage errors */ } }).catch(() => undefined); }, t: createTranslator(language), tx: createInlineTranslator(language) }), [language, loaded]);
   return createElement(I18nContext.Provider, { value }, children);
 }
 

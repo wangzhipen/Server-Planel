@@ -186,7 +186,7 @@ func restoreDatabaseScript(engine, database, dump string) string {
 			"chmod 0644 " + quote(dump),
 			"cd /tmp",
 			"su postgres -s /bin/sh -c " + quote("createdb "+quote(database)),
-			"su postgres -s /bin/sh -c " + quote("psql -q -d "+quote(database)+" -f "+quote(dump)) + " >/tmp/sp-drill-import.log 2>&1 || true",
+			"su postgres -s /bin/sh -c " + quote("psql -q -v ON_ERROR_STOP=1 -d "+quote(database)+" -f "+quote(dump)) + " >/tmp/sp-drill-import.log 2>&1",
 			"rm -f -- " + quote(dump),
 			"echo RESTORED",
 		}, "\n")
@@ -217,9 +217,9 @@ func countScript(engine, database string, tables []string) string {
 			continue
 		}
 		if engine == "postgresql" {
-			lines = append(lines, "echo \"C "+table+" $(su postgres -s /bin/sh -c "+quote("psql -At -d "+quote(database)+" -c "+quote(`SELECT COUNT(*) FROM "`+table+`"`))+")\"")
+			lines = append(lines, "printf 'C %s %s\\n' "+quote(table)+" \"$(su postgres -s /bin/sh -c "+quote("psql -At -d "+quote(database)+" -c "+quote(`SELECT COUNT(*) FROM "`+table+`"`))+")\"")
 		} else {
-			lines = append(lines, "echo \"C "+table+" $("+mysqlClient(engine)+" -N -B -e "+quote("SELECT COUNT(*) FROM `"+table+"`")+" "+quote(database)+")\"")
+			lines = append(lines, "printf 'C %s %s\\n' "+quote(table)+" \"$("+mysqlClient(engine)+" -N -B -e "+quote("SELECT COUNT(*) FROM `"+table+"`")+" "+quote(database)+")\"")
 		}
 	}
 	return strings.Join(lines, "\n")

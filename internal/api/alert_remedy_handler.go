@@ -367,7 +367,7 @@ func (h *AlertCenterHandler) AcknowledgeAll(c *gin.Context) {
 	}
 	count := 0
 	for _, event := range events {
-		if event.AckBy != "" || !canSee(allowed, event) {
+		if event.AckBy != "" || !canSee(allowed, event) || !h.canOperate(actor, event) {
 			continue
 		}
 		if _, err := h.Hub.Acknowledge(ctx, event.ID, actor.ID); err == nil {

@@ -41,10 +41,12 @@ export class FileChannel {
     this.opening = new Promise<void>((resolve, reject) => {
       const socket = new WebSocket(v8WebSocketURL(v8FileURL(this.hostId)));
       this.socket = socket;
+      let socketKeepalive: number | undefined;
       const timer = window.setTimeout(() => { socket.close(); reject(new Error("timed out connecting")); }, 15_000);
       socket.onopen = () => {
         window.clearTimeout(timer);
-        this.keepalive = window.setInterval(() => { if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "ping" })); }, 30_000);
+        socketKeepalive = window.setInterval(() => { if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "ping" })); }, 30_000);
+        if (this.socket === socket) this.keepalive = socketKeepalive;
         resolve();
       };
       socket.onmessage = (event) => {
@@ -60,9 +62,12 @@ export class FileChannel {
       };
       socket.onclose = () => {
         window.clearTimeout(timer);
-        window.clearInterval(this.keepalive);
-        if (this.socket === socket) this.socket = null;
-        this.fail(new Error("the connection closed"));
+        if (socketKeepalive !== undefined) window.clearInterval(socketKeepalive);
+        if (this.socket === socket) {
+          this.keepalive = 0;
+          this.socket = null;
+          this.fail(new Error("the connection closed"));
+        }
         reject(new Error("the connection closed"));
       };
     }).finally(() => { this.opening = null; });

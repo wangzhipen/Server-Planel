@@ -17,6 +17,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/netguard"
 )
 
 // Website speed test from several probes (the panel server and chosen
@@ -97,12 +99,15 @@ func panelRun(ctx context.Context, target *url.URL, resolve string) (SpeedRun, h
 		TLSHandshakeDone:     func(tls.ConnectionState, error) { run.TLS = ms(time.Since(tlsStart)) },
 		GotFirstResponseByte: func() { run.TTFB = ms(time.Since(start)) },
 	}
-	dialer := &net.Dialer{Timeout: 10 * time.Second}
+	dialer := netguard.Dialer(10*time.Second, true)
 	transport := &http.Transport{
 		DisableKeepAlives: true, DisableCompression: true, ForceAttemptHTTP2: true, TLSHandshakeTimeout: 10 * time.Second,
 		TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec // measuring, not trusting; validity is reported separately
 		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
 			if resolve != "" {
+				if ip := net.ParseIP(resolve); ip == nil || !netguard.Allowed(ip, true) {
+					return nil, netguard.ErrBlocked
+				}
 				_, port, _ := net.SplitHostPort(address)
 				address = net.JoinHostPort(resolve, port)
 			}
@@ -343,16 +348,19 @@ func (s *Service) SpeedTest(ctx context.Context, rawURL, resolve string, hostIDs
 }
 
 func (s *Service) findStaticAsset(ctx context.Context, target *url.URL, resolve string) *url.URL {
-	dialer := &net.Dialer{Timeout: 10 * time.Second}
+	dialer := netguard.Dialer(10*time.Second, true)
 	transport := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, DialContext: func(ctx context.Context, network, address string) (net.Conn, error) { //nolint:gosec
 		if resolve != "" {
+			if ip := net.ParseIP(resolve); ip == nil || !netguard.Allowed(ip, true) {
+				return nil, netguard.ErrBlocked
+			}
 			_, port, _ := net.SplitHostPort(address)
 			address = net.JoinHostPort(resolve, port)
 		}
 		return dialer.DialContext(ctx, network, address)
 	}}
 	defer transport.CloseIdleConnections()
-	client := &http.Client{Transport: transport, Timeout: 15 * time.Second}
+	client := &http.Client{Transport: transport, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	request, _ := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
 	response, err := client.Do(request)
 	if err != nil {

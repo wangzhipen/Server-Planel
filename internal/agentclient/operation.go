@@ -59,6 +59,7 @@ func (o *Operations) docker(frame protocol.TunnelFrame, send func(protocol.Tunne
 		delete(o.dockerSessions, frame.SessionID)
 	}
 	o.mu.Unlock()
+	session.cancel()
 }
 
 func (o *Operations) database(frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
@@ -192,7 +193,7 @@ func (o *Operations) operation(frame protocol.TunnelFrame, send func(protocol.Tu
 			return
 		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(o.operationContext(frame.SessionID), 20*time.Second)
 	defer cancel()
 	var stdin string
 	if command == "/bin/sh" && len(args) == 2 && args[0] == "-c" {
@@ -444,8 +445,16 @@ func runPowerShellScript(parent context.Context, script string, timeoutSeconds i
 		timeoutSeconds = 60
 	}
 	dir := filepath.Join(os.Getenv("ProgramData"), "ServerPanel", "Agent", "exec")
+	var tempDir string
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		dir = os.TempDir()
+		// Fall back to an isolated per-invocation directory rather than the
+		// shared temp root so scripts never collide or get tampered with.
+		tempDir, err = os.MkdirTemp("", "server-panel-exec-*")
+		if err != nil {
+			return "", -1, errors.New("create agent exec directory: " + err.Error())
+		}
+		defer os.RemoveAll(tempDir)
+		dir = tempDir
 	}
 	file, err := os.CreateTemp(dir, "exec-*.ps1")
 	if err != nil {
@@ -486,10 +495,11 @@ var powershellQuote = shellquote.PowerShell
 type limitedOperationBuffer struct{ bytes.Buffer }
 
 func (b *limitedOperationBuffer) Write(value []byte) (int, error) {
-	if b.Len() >= 2<<20 {
+	const maxBytes = 768 << 10
+	if b.Len() >= maxBytes {
 		return len(value), nil
 	}
-	remaining := (2 << 20) - b.Len()
+	remaining := maxBytes - b.Len()
 	if len(value) > remaining {
 		value = value[:remaining]
 	}

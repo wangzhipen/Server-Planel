@@ -51,6 +51,10 @@ func markNoFast(hostID string) {
 // runAgentFast returns errNoFast when the Agent does not know the operation;
 // the caller then uses the interactive shell.
 func (e *Executor) runAgentFast(ctx context.Context, user hosts.User, hostID, command string, timeout time.Duration) (Result, error) {
+	return e.runAgentFastWithEnv(ctx, user, hostID, command, nil, timeout)
+}
+
+func (e *Executor) runAgentFastWithEnv(ctx context.Context, user hosts.User, hostID, command string, env map[string]string, timeout time.Duration) (Result, error) {
 	result := Result{Transport: "agent-exec", ExitCode: -1}
 	session, err := e.Sessions.Open(ctx, user, hostID, agentsession.Operations)
 	if err != nil {
@@ -67,7 +71,7 @@ func (e *Executor) runAgentFast(ctx context.Context, user hosts.User, hostID, co
 		return result, err
 	}
 	defer e.Tunnel.Close(session.ID)
-	payload, _ := json.Marshal(protocol.OperationRequest{Area: "exec", Action: "root", Command: command, TimeoutSeconds: seconds, Confirm: true})
+	payload, _ := json.Marshal(protocol.OperationRequest{Area: "exec", Action: "root", Command: command, Env: env, TimeoutSeconds: seconds, Confirm: true})
 	if err := channel.Send(protocol.TunnelFrame{Type: "data", SessionID: session.ID, Purpose: string(agentsession.Operations), Payload: payload}); err != nil {
 		return result, err
 	}

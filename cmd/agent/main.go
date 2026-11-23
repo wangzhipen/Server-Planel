@@ -371,7 +371,7 @@ func runAgent(ctx context.Context, configPath string, interval time.Duration) er
 	provision := agentclient.ProvisionResult{State: "requires_confirmation"}
 	lastTunnelStatus := tunnel.Status()
 	var lastHTTPSAttempt time.Time
-	report := func() {
+	report := func() bool {
 		// Keep the report deadline above the combined identity and metrics
 		// collection time while still bounding a stuck collector.
 		reportCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
@@ -382,8 +382,9 @@ func runAgent(ctx context.Context, configPath string, interval time.Duration) er
 		client, clientErr := agentclient.NewHTTPClient(config)
 		if clientErr != nil {
 			log.Printf("agent HTTP client unavailable: %v", clientErr)
-			return
+			return false
 		}
+		defer client.CloseIdleConnections()
 		identity, err := agentclient.Identity()
 		identity.RemoteDesktop.ProvisionState = provision.State
 		identity.RemoteDesktop.ManagedByPanel = provision.ManagedByPanel
@@ -392,12 +393,12 @@ func runAgent(ctx context.Context, configPath string, interval time.Duration) er
 			advice, err = agentclient.Heartbeat(reportCtx, client, config, identity)
 			// An Agent on plain HTTP moves to the panel's HTTPS address once
 			// that address answers with the advertised certificate; it then
-			// restarts so the tunnel uses it too.
+			// restarts cleanly so the tunnel uses it too.
 			if next, ok := agentclient.HTTPSMigration(config, advice); err == nil && ok && time.Since(lastHTTPSAttempt) > 30*time.Minute {
 				lastHTTPSAttempt = time.Now()
 				if migrateToHTTPS(reportCtx, configPath, next, identity) {
 					log.Printf("switched to HTTPS (%s); restarting", next.PanelURL)
-					os.Exit(3)
+					return true
 				}
 			}
 		}
@@ -419,8 +420,11 @@ func runAgent(ctx context.Context, configPath string, interval time.Duration) er
 		if err != nil {
 			log.Printf("agent report failed: %v", err)
 		}
+		return false
 	}
-	report()
+	if report() {
+		return errors.New("restarting for HTTPS migration")
+	}
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
@@ -435,7 +439,9 @@ func runAgent(ctx context.Context, configPath string, interval time.Duration) er
 				}
 				lastTunnelStatus = status
 			}
-			report()
+			if report() {
+				return errors.New("restarting for HTTPS migration")
+			}
 		}
 	}
 }

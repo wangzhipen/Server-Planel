@@ -178,9 +178,11 @@ func (h *WorkflowHandler) taskAction(c *gin.Context, retry bool) {
 		h.taskError(c, err)
 		return
 	}
-	if item.HostID != "" && !h.hostAllowed(actor, item.HostID) {
-		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "host access denied"})
-		return
+	if item.HostID != "" {
+		if !h.hostAllowed(actor, item.HostID) || hosts.RequireLevel(h.hosts, actor, item.HostID, hosts.LevelOperate) != nil {
+			c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "host access denied"})
+			return
+		}
 	}
 	var updated taskcenter.Task
 	if retry {

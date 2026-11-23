@@ -85,22 +85,28 @@ export function RecycleBinDialog({ hostId, open, onOpenChange, onRestored }: { h
       setTaking("");
     }
   }
-  async function load() {
+  async function load(signal?: AbortSignal) {
     setError("");
     try {
       const query = new URLSearchParams();
       if (listHost) query.set("hostId", listHost);
       if (kind) query.set("kind", kind);
-      const response = await v8Api.call<{ points: RecoveryPoint[]; usage: Usage }>("GET", `/api/v8/recovery-points${query.size ? "?" + query.toString() : ""}`);
+      const response = await v8Api.call<{ points: RecoveryPoint[]; usage: Usage }>("GET", `/api/v8/recovery-points${query.size ? "?" + query.toString() : ""}`, undefined, signal ? { signal } : undefined);
+      if (signal?.aborted) return;
       setPoints(response.points || []);
       setUsage(response.usage || null);
     } catch (value) {
+      if (signal?.aborted) return;
       setPoints([]);
       setError(errorMessage(value, t));
     }
   }
   useEffect(() => {
-    if (open && (hostId || scope === "panel")) { setPoints(null); void load(); }
+    if (!open || !(hostId || scope === "panel")) return;
+    const controller = new AbortController();
+    setPoints(null);
+    void load(controller.signal);
+    return () => controller.abort();
   }, [open, hostId, scope, kind]);
 
   async function purge(point: RecoveryPoint) {

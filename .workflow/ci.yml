@@ -1,4 +1,4 @@
-# Gitee Go pipeline: runs scripts/ci.sh on every push and pull request.
+# Gitee Go pipeline: mirrors .github/workflows/ci.yml on every push and pull request.
 # The Go toolchain named in go.mod is fetched automatically (GOTOOLCHAIN).
 version: '1.0'
 name: ci
@@ -15,21 +15,40 @@ triggers:
         - ''
 stages:
   - name: test
-    displayName: 测试
+    displayName: 测试与安全门禁
     strategy: naturally
     trigger: auto
     steps:
       - step: build@golang
         name: go
-        displayName: Go vet / test
-        golangVersion: '1.21'
+        displayName: Go vet / test / govulncheck / desktop cross-check
+        golangVersion: '1.24'
         commands:
           - export GOTOOLCHAIN=auto GOPROXY=https://goproxy.cn,direct GOFLAGS=-mod=mod
           - bash scripts/ci.sh go
+          - go run ./cmd/contractgate
+          - go run ./cmd/v8onlygate
+          - (cd desktop && GOOS=windows GOARCH=amd64 go vet -unsafeptr=false . && GOOS=windows GOARCH=amd64 go build .)
+          - go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
+          - '"$(go env GOPATH)/bin/govulncheck" ./...'
       - step: build@nodejs
         name: frontend
-        displayName: 前端 tsc -b / vitest
-        nodeVersion: '20.10.0'
+        displayName: 前端 tsc -b / lint / vitest / npm audit
+        nodeVersion: '24.0.0'
         commands:
           - npm config set registry https://registry.npmmirror.com
           - CI=true bash scripts/ci.sh frontend
+          - (cd frontend && npm audit --omit=dev --audit-level=high)
+      - step: build@golang
+        name: postgres
+        displayName: PostgreSQL 集成与冒烟测试
+        golangVersion: '1.24'
+        commands:
+          - export GOTOOLCHAIN=auto GOPROXY=https://goproxy.cn,direct GOFLAGS=-mod=mod
+          - |
+            if [ -n "${PANEL_DATABASE_URL:-}" ]; then
+              export PANEL_REPAIR_TEST_DATABASE_URL="${PANEL_REPAIR_TEST_DATABASE_URL:-$PANEL_DATABASE_URL}"
+              bash scripts/pg-smoke.sh
+            else
+              echo "PANEL_DATABASE_URL is not configured in Gitee Go runner; skipping live PostgreSQL smoke"
+            fi

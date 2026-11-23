@@ -213,17 +213,18 @@ func (h *NotificationHandler) error(c *gin.Context, err error) {
 	if errors.Is(err, notification.ErrUnavailable) {
 		status = http.StatusServiceUnavailable
 	}
-	message := err.Error()
+	raw := err.Error()
+	message := raw
 	if !errors.Is(err, notification.ErrInvalid) && !errors.Is(err, notification.ErrWebhookDisabled) && !errors.Is(err, notification.ErrUnavailable) {
 		message = "notification operation failed"
 	}
-	if strings.Contains(message, "receiver returned HTTP") {
+	if strings.Contains(raw, "receiver returned HTTP") {
 		status = http.StatusBadGateway
 	}
-	if strings.Contains(message, "receiver timed out") {
+	if strings.Contains(raw, "receiver timed out") {
 		status = http.StatusGatewayTimeout
 	}
-	if strings.Contains(message, "receiver connection failed") {
+	if strings.Contains(raw, "receiver connection failed") {
 		status = http.StatusBadGateway
 	}
 	if errors.Is(err, notification.ErrWebhookDisabled) {

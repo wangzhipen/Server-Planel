@@ -156,22 +156,31 @@ fetch(){ out=$1; shift; mkdir -p "$CACHE"; part="$CACHE/$(basename "$out").part"
     rm -f "$part"; warn "download failed: $u"; done
   relay "$out" "$@"; }
 # relay asks the panel to download what the host cannot reach and to send it
-# over the panel's own connection to the host (RELAY_DIR, a directory
-# others cannot list). The panel writes the file, then NAME.ok holding its
-# SHA-256 (or NAME.fail with the reason); the publisher checksum is checked
-# afterwards as for any download.
+# over the panel's own connection to the host (RELAY_DIR, restricted to root
+# and the agent/operator group with no world access). The panel writes the
+# file, then NAME.ok holding its SHA-256 (or NAME.fail with the reason); the
+# publisher checksum is checked afterwards as for any download.
 relay(){ out=$1; shift; [ -n "${SP_NO_RELAY:-}" ] && return 1
-  mkdir -p "$RELAY_DIR" && chmod 1733 "$RELAY_DIR" || return 1
+  mkdir -p "$RELAY_DIR" || return 1
+  RELAY_GRP=""
+  for u in "${SP_RELAY_USER:-}" "${SUDO_USER:-}" server-panel-v8-agent; do
+    [ -n "$u" ] && id "$u" >/dev/null 2>&1 && { RELAY_GRP=$(id -gn "$u" 2>/dev/null); break; }
+  done
+  if [ -n "$RELAY_GRP" ] && chgrp "$RELAY_GRP" "$RELAY_DIR" 2>/dev/null; then
+    chmod 1730 "$RELAY_DIR" || return 1
+  else
+    chmod 0700 "$RELAY_DIR" || return 1
+  fi
   id="$JOB-$(gen_password | cut -c1-12)-$(basename "$out")"; f="$RELAY_DIR/$id"; rm -f "$f" "$f.ok" "$f.fail"
   info "主机无法直接下载，改由面板下载后传给主机 / the host cannot download it; the panel fetches it and sends it over"
   printf '@@FETCH %s %s\n' "$id" "$*"
   i=0; while [ $i -lt "${RELAY_WAIT:-3600}" ]; do
-    [ -f "$f.ok" ] && break
-    [ -f "$f.fail" ] && { warn "面板也无法下载 / the panel could not download it either: $(head -c 300 "$f.fail")"; rm -f "$f" "$f.fail"; return 1; }
+    [ -f "$f.ok" ] && [ ! -L "$f.ok" ] && break
+    [ -f "$f.fail" ] && [ ! -L "$f.fail" ] && { warn "面板也无法下载 / the panel could not download it either: $(head -c 300 "$f.fail")"; rm -f "$f" "$f.fail"; return 1; }
     sleep 2; i=$((i+2)); done
-  [ -f "$f.ok" ] || { warn "等待面板传输超时 / timed out waiting for the panel"; rm -f "$f"; return 1; }
+  [ -f "$f.ok" ] && [ ! -L "$f.ok" ] || { warn "等待面板传输超时 / timed out waiting for the panel"; rm -f "$f"; return 1; }
   want=$(tr -d ' \n\r' < "$f.ok"); rm -f "$f.ok"
-  [ -f "$f" ] && [ "$(sha256sum "$f" | awk '{print $1}')" = "$want" ] || { rm -f "$f"; warn "面板传来的文件校验失败 / the file from the panel failed its transfer check"; return 1; }
+  [ -f "$f" ] && [ ! -L "$f" ] && [ "$(sha256sum "$f" | awk '{print $1}')" = "$want" ] || { rm -f "$f"; warn "面板传来的文件校验失败 / the file from the panel failed its transfer check"; return 1; }
   mv -f "$f" "$out" && USED_URL="panel-relay:${1:-}" && info "已通过面板取得 $(du -h "$out" | cut -f1) / received through the panel"; }
 # cache_store keeps a verified download for reinstalls, bounded to
 # CACHE_MB in total, skipped when the filesystem has under 2 GB free.

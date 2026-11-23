@@ -49,7 +49,7 @@ func Rules(days Days) []Rule {
 }
 
 func deleteStatement(rule Rule) string {
-	where := rule.Column + " < ?"
+	where := rule.Column + " < $1"
 	if rule.Only != "" {
 		where += " AND " + rule.Only
 	}

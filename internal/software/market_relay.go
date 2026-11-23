@@ -13,8 +13,8 @@ import (
 )
 
 // MarketRelayDir is where relayed market downloads land on a host; the
-// market script creates it (mode 1733) and moves each file away once it
-// verified it.
+// market script creates it (mode 1730 for root+agent group, or 0700 for root
+// only, with no world access) and moves each file away once it verified it.
 const MarketRelayDir = artifactRemoteRoot + "/market-relay" // RELAY_DIR in the market prelude
 
 var relayName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,250}$`)

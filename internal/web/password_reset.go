@@ -7,6 +7,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
 	"github.com/dapenginfo/server-panel-v4/internal/sysmail"
@@ -84,14 +85,17 @@ func (s *Server) renderReset(writer http.ResponseWriter, request *http.Request, 
 	_ = resetTemplate.Execute(writer, page)
 }
 
-// sameOriginPost refuses a form posted from another site.
+// sameOriginPost refuses a form posted from another site or sandboxed iframe.
 func sameOriginPost(request *http.Request) bool {
-	origin := request.Header.Get("Origin")
-	if origin == "" || origin == "null" {
+	origin := strings.TrimSpace(request.Header.Get("Origin"))
+	if origin == "" {
 		return true
 	}
+	if strings.EqualFold(origin, "null") {
+		return false
+	}
 	parsed, err := url.Parse(origin)
-	return err == nil && parsed.Host == request.Host
+	return err == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Host == request.Host
 }
 
 func (s *Server) resetRules(ctx context.Context, text resetText) string {

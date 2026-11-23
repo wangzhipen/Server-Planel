@@ -530,10 +530,10 @@ while :; do
   if ! as_pg "$bin/pg_ctl" -D "$r" status >/dev/null 2>&1; then m=$(tail -n 3 "$r/startup.log" 2>/dev/null | tr '\n' ' ' | cut -c1-300); cleanup; fail "恢复中断：$m"; fi
   sleep 1
 done
-as_pg "$bin/psql" -h "$r" -p "$P" -d postgres -At -c "SELECT 1 FROM pg_database WHERE datname = '` + plan.Database + `'" 2>/dev/null | grep -q 1 || { cleanup; fail '那个时间点还没有这个数据库'; }
+as_pg "$bin/psql" -h "$r" -p "$P" -d postgres -At -c ` + quote("SELECT 1 FROM pg_database WHERE datname = '"+strings.ReplaceAll(plan.Database, "'", "''")+"'") + ` 2>/dev/null | grep -q 1 || { cleanup; fail '那个时间点还没有这个数据库'; }
 q "CREATE DATABASE ` + plan.Name + `" >/dev/null || { cleanup; fail "建新库失败：$(why)"; }
 as_pg "$bin/pg_dump" -h "$r" -p "$P" ` + quote(plan.Database) + ` > "$d/dump.sql" 2>"$d/err" || { cleanup; fail "导出失败：$(why)"; }
-"$PSQL" --no-password --no-psqlrc -h 127.0.0.1 -p ` + port + ` -U ` + quote(c.User) + ` -d ` + plan.Name + ` -q -v ON_ERROR_STOP=0 -f "$d/dump.sql" >/dev/null 2>"$d/err"
+"$PSQL" --no-password --no-psqlrc -h 127.0.0.1 -p ` + port + ` -U ` + quote(c.User) + ` -d ` + plan.Name + ` -q -v ON_ERROR_STOP=1 -f "$d/dump.sql" >/dev/null 2>"$d/err" || { rm -f "$d/dump.sql"; cleanup; fail "导入失败：$(why)"; }
 rm -f "$d/dump.sql"
 cleanup
 tables=$("$PSQL" --no-password --no-psqlrc -h 127.0.0.1 -p ` + port + ` -U ` + quote(c.User) + ` -d ` + plan.Name + ` -At -c "SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema')" 2>/dev/null)

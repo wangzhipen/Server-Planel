@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/k8s"
@@ -33,6 +34,10 @@ func (h *k8sTerminalHandler) ServeHTTP(writer http.ResponseWriter, request *http
 		writeAPIError(writer, http.StatusServiceUnavailable, "kubernetes module unavailable")
 		return
 	}
+	if !sameVMLabConsoleOrigin(request) {
+		writeAPIError(writer, http.StatusForbidden, "origin not allowed")
+		return
+	}
 	query := request.URL.Query()
 	clusterID := strings.TrimPrefix(request.URL.Path, "/ws/v8/k8s/clusters/")
 	clusterID, _, _ = strings.Cut(clusterID, "/")
@@ -52,6 +57,7 @@ func (h *k8sTerminalHandler) ServeHTTP(writer http.ResponseWriter, request *http
 		// sent over an upgraded socket when possible.
 		upgrader := websocket.Upgrader{CheckOrigin: sameVMLabConsoleOrigin}
 		if ws, upgradeErr := upgrader.Upgrade(writer, request, nil); upgradeErr == nil {
+			_ = ws.SetWriteDeadline(time.Now().Add(10 * time.Second))
 			_ = ws.WriteJSON(map[string]any{"type": "error", "status": status, "message": err.Error()})
 			_ = ws.Close()
 			return
@@ -67,7 +73,20 @@ func (h *k8sTerminalHandler) ServeHTTP(writer http.ResponseWriter, request *http
 	}
 	defer ws.Close()
 	ws.SetReadLimit(64 << 10)
-	_ = ws.WriteJSON(map[string]any{"type": "ready", "container": terminal.Container})
+	var wsMu sync.Mutex
+	writeJSON := func(v any) error {
+		wsMu.Lock()
+		defer wsMu.Unlock()
+		_ = ws.SetWriteDeadline(time.Now().Add(15 * time.Second))
+		return ws.WriteJSON(v)
+	}
+	writeBinary := func(data []byte) error {
+		wsMu.Lock()
+		defer wsMu.Unlock()
+		_ = ws.SetWriteDeadline(time.Now().Add(15 * time.Second))
+		return ws.WriteMessage(websocket.BinaryMessage, data)
+	}
+	_ = writeJSON(map[string]any{"type": "ready", "container": terminal.Container})
 	done := make(chan struct{})
 	lastInput := time.Now()
 	inputs := make(chan struct{}, 1)
@@ -77,7 +96,7 @@ func (h *k8sTerminalHandler) ServeHTTP(writer http.ResponseWriter, request *http
 		for {
 			output, finished, message, err := terminal.Read()
 			if len(output) > 0 {
-				if ws.WriteMessage(websocket.BinaryMessage, output) != nil {
+				if writeBinary(output) != nil {
 					return
 				}
 			}
@@ -85,7 +104,7 @@ func (h *k8sTerminalHandler) ServeHTTP(writer http.ResponseWriter, request *http
 				if err != nil && message == "" {
 					message = err.Error()
 				}
-				_ = ws.WriteJSON(map[string]any{"type": "exit", "message": message})
+				_ = writeJSON(map[string]any{"type": "exit", "message": message})
 				return
 			}
 		}
@@ -128,11 +147,11 @@ func (h *k8sTerminalHandler) ServeHTTP(writer http.ResponseWriter, request *http
 			lastInput = time.Now()
 		case <-idle.C:
 			if time.Since(lastInput) > k8sTerminalIdle {
-				_ = ws.WriteJSON(map[string]any{"type": "exit", "message": "idle for 30 minutes"})
+				_ = writeJSON(map[string]any{"type": "exit", "message": "idle for 30 minutes"})
 				return
 			}
 		case <-limit.C:
-			_ = ws.WriteJSON(map[string]any{"type": "exit", "message": "session time limit reached"})
+			_ = writeJSON(map[string]any{"type": "exit", "message": "session time limit reached"})
 			return
 		}
 	}

@@ -464,7 +464,7 @@ func (l *Lab) ensureImage(ctx context.Context, image labImage, job *labJob, from
 	// says "found") is imported instead of downloaded again (V-02). One
 	// that fails its check is left where it is and the image downloaded.
 	if found := findImageFile(image, l.localImageDirs()); found != "" {
-		err := l.importFrom(ctx, job, image, found, target, from, to)
+		err := l.importFrom(ctx, job, image, found, target, from, to, true)
 		if err == nil || ctx.Err() != nil {
 			return err
 		}

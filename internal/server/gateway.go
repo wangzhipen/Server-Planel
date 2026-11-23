@@ -59,6 +59,9 @@ type Principal struct {
 	// its password or enable two-factor authentication; only the account
 	// routes are admitted until then.
 	Restricted string
+	// AuthMethod records how the principal was authenticated ("session",
+	// "apitoken", or "ai") so downstream guards never re-parse raw headers.
+	AuthMethod string
 }
 
 type Authenticator func(context.Context, *http.Request) (Principal, error)
@@ -484,10 +487,19 @@ func ContractMiddleware(config ContractConfig) gin.HandlerFunc {
 }
 
 type RateLimiter struct {
-	limit  int
-	window time.Duration
-	mu     sync.Mutex
-	items  map[string]rateWindow
+	limit         int
+	window        time.Duration
+	clientAddress func(*http.Request) string
+	mu            sync.Mutex
+	items         map[string]rateWindow
+}
+
+// SetClientAddress configures how the limiter extracts the caller IP (e.g.
+// honoring TrustedProxyPolicy behind a reverse proxy).
+func (l *RateLimiter) SetClientAddress(fn func(*http.Request) string) {
+	if l != nil {
+		l.clientAddress = fn
+	}
 }
 
 type rateWindow struct {
@@ -507,7 +519,7 @@ func NewRateLimiter(limit int, window time.Duration) *RateLimiter {
 
 func RateLimitMiddleware(limiter *RateLimiter) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if limiter == nil || limiter.allow(clientKey(c.Request)) {
+		if limiter == nil || limiter.allow(limiter.keyFor(c.Request)) {
 			c.Next()
 			return
 		}
@@ -548,11 +560,20 @@ func (l *RateLimiter) allow(key string) bool {
 // Allow exposes the same bounded limiter to the V8 WebSocket boundary. Web
 // sockets do not pass through Gin's HTTP middleware, so they must share the
 // gateway's admission policy explicitly.
+func (l *RateLimiter) keyFor(request *http.Request) string {
+	if l != nil && l.clientAddress != nil && request != nil {
+		if addr := strings.TrimSpace(l.clientAddress(request)); addr != "" {
+			return addr
+		}
+	}
+	return clientKey(request)
+}
+
 func (l *RateLimiter) Allow(request *http.Request) bool {
 	if l == nil || request == nil {
 		return true
 	}
-	return l.allow(clientKey(request))
+	return l.allow(l.keyFor(request))
 }
 
 // AllowKey applies the same bounded limiter with an authenticated-protocol

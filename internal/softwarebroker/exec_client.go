@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
@@ -20,6 +21,8 @@ const (
 	MaxExecCommandBytes = 256 << 10
 	MaxExecOutputBytes  = 256 << 10
 	MaxExecSeconds      = 600
+	MaxExecEnvEntries   = 8
+	MaxExecEnvValueLen  = 4096
 )
 
 var (
@@ -29,16 +32,52 @@ var (
 	ErrBrokerTooOld = errors.New("root broker has no exec endpoint")
 )
 
+// AllowedSecretEnvKey reports whether name is permitted in exec Env injection.
+// Only credential variables needed by managed CLI tools are accepted so callers
+// cannot override loader/shell variables like LD_PRELOAD, PATH, or BASH_ENV.
+func AllowedSecretEnvKey(name string) bool {
+	switch name {
+	case "REDISCLI_AUTH", "MYSQL_PWD", "PGPASSWORD":
+		return true
+	default:
+		return false
+	}
+}
+
+// ValidateExecEnv verifies that every entry in env is an allowlisted secret key
+// with a bounded, NUL-free value.
+func ValidateExecEnv(env map[string]string) bool {
+	if len(env) > MaxExecEnvEntries {
+		return false
+	}
+	for key, value := range env {
+		if !AllowedSecretEnvKey(key) || len(value) > MaxExecEnvValueLen || strings.ContainsRune(value, 0) {
+			return false
+		}
+	}
+	return true
+}
+
 // RequestExec runs one /bin/sh command as root through the broker. Cancelling
 // ctx closes the connection, and the broker then kills the command's process
 // group.
 func RequestExec(ctx context.Context, socket, command string, timeoutSeconds int) (protocol.OperationResponse, error) {
+	return RequestExecWithEnv(ctx, socket, command, nil, timeoutSeconds)
+}
+
+// RequestExecWithEnv runs one /bin/sh command as root through the broker with
+// allowlisted secret environment variables injected directly into the child
+// process environment (never interpolated into the command string).
+func RequestExecWithEnv(ctx context.Context, socket, command string, env map[string]string, timeoutSeconds int) (protocol.OperationResponse, error) {
+	if !ValidateExecEnv(env) {
+		return protocol.OperationResponse{}, errors.New("root helper rejected environment variables")
+	}
 	if info, err := os.Lstat(socket); errors.Is(err, os.ErrNotExist) {
 		return protocol.OperationResponse{}, ErrNoBroker
 	} else if err != nil || info.Mode()&os.ModeSocket == 0 {
 		return protocol.OperationResponse{}, errors.New("root helper is unavailable")
 	}
-	body, err := json.Marshal(protocol.OperationRequest{Area: "exec", Action: "root", Command: command, TimeoutSeconds: timeoutSeconds, Confirm: true})
+	body, err := json.Marshal(protocol.OperationRequest{Area: "exec", Action: "root", Command: command, Env: env, TimeoutSeconds: timeoutSeconds, Confirm: true})
 	if err != nil {
 		return protocol.OperationResponse{}, err
 	}

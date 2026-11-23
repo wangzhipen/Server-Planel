@@ -54,7 +54,10 @@ func (c Conn) validate() error {
 }
 
 func validContainer(name string) bool {
-	if len(name) > 128 {
+	if len(name) == 0 || len(name) > 128 {
+		return false
+	}
+	if name[0] == '-' || name[0] == '.' {
 		return false
 	}
 	for _, char := range name {
@@ -68,7 +71,21 @@ func validContainer(name string) bool {
 var quote = shellquote.Quote
 
 // command builds the shell command running redis-cli with args.
+// When includeInlineAuth is false, conn.Password is omitted from the command
+// string and must be injected via the process environment (REDISCLI_AUTH).
 func command(conn Conn, args ...string) string {
+	return buildCommand(conn, true, args...)
+}
+
+func commandWithEnv(conn Conn, args ...string) (string, map[string]string) {
+	cmd := buildCommand(conn, false, args...)
+	if conn.Password == "" {
+		return cmd, nil
+	}
+	return cmd, map[string]string{"REDISCLI_AUTH": conn.Password}
+}
+
+func buildCommand(conn Conn, includeInlineAuth bool, args ...string) string {
 	host := conn.Host
 	if host == "" {
 		host = "127.0.0.1"
@@ -79,7 +96,7 @@ func command(conn Conn, args ...string) string {
 	}
 	cli := fmt.Sprintf("--no-auth-warning -h %s -p %d -n %d --raw %s", quote(host), conn.Port, conn.DB, strings.Join(quoted, " "))
 	auth := ""
-	if conn.Password != "" {
+	if includeInlineAuth && conn.Password != "" {
 		auth = "REDISCLI_AUTH=" + quote(conn.Password) + " "
 	}
 	if conn.Container != "" {
@@ -95,18 +112,40 @@ func command(conn Conn, args ...string) string {
 // Runner runs a command on a host (hostexec.Executor.Run).
 type Runner func(ctx context.Context, user hosts.User, hostID, command string, timeout time.Duration) (hostexec.Result, error)
 
+// EnvRunner runs a command on a host with allowlisted secret environment
+// variables delivered out-of-band (hostexec.Executor.RunWithSecretEnv), keeping
+// credentials off remote shell command lines and /proc/<pid>/cmdline.
+type EnvRunner func(ctx context.Context, user hosts.User, hostID, command string, env map[string]string, timeout time.Duration) (hostexec.Result, error)
+
 type Service struct {
-	Run Runner
+	Run        Runner
+	RunWithEnv EnvRunner
 }
 
 func (s *Service) exec(ctx context.Context, user hosts.User, hostID string, conn Conn, args ...string) (string, error) {
-	if s == nil || s.Run == nil {
+	if s == nil || (s.Run == nil && s.RunWithEnv == nil) {
 		return "", errors.New("redis management is unavailable")
 	}
 	if err := conn.validate(); err != nil {
 		return "", err
 	}
-	result, err := s.Run(ctx, user, hostID, command(conn, args...), 30*time.Second)
+	var (
+		result hostexec.Result
+		err    error
+	)
+	if s.RunWithEnv != nil {
+		cmd, env := commandWithEnv(conn, args...)
+		result, err = s.RunWithEnv(ctx, user, hostID, cmd, env, 30*time.Second)
+		// Windows Agents and Agents released before the env channel cannot
+		// take the password out of band (an older Agent drops the field and
+		// redis answers NOAUTH): keep Redis working there the old way.
+		if len(env) > 0 && s.Run != nil && (errors.Is(err, hostexec.ErrUnavailable) || (err != nil && strings.Contains(err.Error(), "does not support secret environment")) ||
+			(err == nil && strings.HasPrefix(strings.TrimSpace(result.Output), "NOAUTH"))) {
+			result, err = s.Run(ctx, user, hostID, command(conn, args...), 30*time.Second)
+		}
+	} else {
+		result, err = s.Run(ctx, user, hostID, command(conn, args...), 30*time.Second)
+	}
 	if err != nil {
 		return "", err
 	}

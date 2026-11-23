@@ -147,7 +147,7 @@ func (e *ComposeRollbackExecutor) Execute(ctx context.Context, user hosts.User, 
 	if e == nil || e.Compose == nil {
 		return ErrExecutorUnavailable
 	}
-	composeFile, err := e.Compose.composeFile(manifest, taskID)
+	composeFile, err := e.Compose.composeFileForHost(ctx, user, host, manifest, taskID)
 	if err != nil {
 		return err
 	}

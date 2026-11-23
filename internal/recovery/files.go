@@ -120,11 +120,15 @@ func (h FileHandler) Discard(ctx context.Context, point Point) error {
 	if point.Location == "" {
 		return nil
 	}
-	if !strings.Contains(point.Location, "/.server-panel-trash/") {
+	if strings.ContainsAny(point.Location, "\x00\r\n") {
+		return fmt.Errorf("%w: not a recycle bin path", ErrInvalid)
+	}
+	clean := path.Clean(point.Location)
+	if !strings.HasPrefix(clean, "/") || strings.Contains(point.Location, "..") || path.Base(path.Dir(clean)) != ".server-panel-trash" || path.Base(clean) == "" || path.Base(clean) == "." || path.Base(clean) == ".server-panel-trash" {
 		return fmt.Errorf("%w: not a recycle bin path", ErrInvalid)
 	}
 	system := hosts.User{ID: "system", Role: "admin"}
-	_, err := h.Service.run(ctx, system, point.HostID, "rm -rf -- "+quote(point.Location), 10*time.Minute)
+	_, err := h.Service.run(ctx, system, point.HostID, "rm -rf -- "+quote(clean), 10*time.Minute)
 	return err
 }
 

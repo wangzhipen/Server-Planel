@@ -63,9 +63,31 @@ func (s *Service) Record(ctx context.Context, entry Entry) error {
 		entry.CreatedAt = s.Now().UTC()
 	}
 	if len(entry.Message) > 16<<10 {
-		entry.Message = entry.Message[:16<<10]
+		entry.Message = truncateUTF8(entry.Message, 16<<10)
 	}
 	return s.Store.Record(ctx, entry)
+}
+
+func truncateUTF8(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	cut := maxBytes
+	for cut > 0 && (s[cut]&0xC0) == 0x80 {
+		cut--
+	}
+	return s[:cut]
+}
+
+func csvSafe(value string) string {
+	if value == "" {
+		return value
+	}
+	switch value[0] {
+	case '=', '+', '-', '@', '\t', '\r':
+		return "'" + value
+	}
+	return value
 }
 
 func (s *Service) List(ctx context.Context, filter Filter) ([]Entry, int, error) {
@@ -92,7 +114,7 @@ func (s *Service) ExportCSV(ctx context.Context, filter Filter, writer io.Writer
 		return err
 	}
 	for _, item := range items {
-		if err := output.Write([]string{item.CreatedAt.UTC().Format(time.RFC3339Nano), item.Source, item.Level, item.UserID, item.HostID, item.TaskID, item.Message}); err != nil {
+		if err := output.Write([]string{item.CreatedAt.UTC().Format(time.RFC3339Nano), csvSafe(item.Source), csvSafe(item.Level), csvSafe(item.UserID), csvSafe(item.HostID), csvSafe(item.TaskID), csvSafe(item.Message)}); err != nil {
 			return err
 		}
 	}

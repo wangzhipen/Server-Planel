@@ -5,7 +5,6 @@ import (
 	"bufio"
 	"context"
 	"crypto/rand"
-	"database/sql"
 	"encoding/base64"
 	"errors"
 	"flag"
@@ -20,6 +19,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
 	"github.com/dapenginfo/server-panel-v4/internal/migration"
+	"github.com/dapenginfo/server-panel-v4/internal/postgres"
 )
 
 const recoveryPasswordTTL = 15 * time.Minute
@@ -30,13 +30,40 @@ func main() {
 		os.Exit(1)
 	}
 }
+type dbTarget struct {
+	sqlitePath     string
+	databaseURL    string
+	postgresSchema string
+	allowRemoteDB  bool
+}
+
+type adminStores struct {
+	auth   *auth.Service
+	audit  *audit.Service
+	agents *agent.Repository
+	close  func() error
+}
+
 func run(args []string, input io.Reader, output io.Writer) error {
 	flags := flag.NewFlagSet("panelctl", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	dbPath := flags.String("db", os.Getenv("PANEL_V4_DB_PATH"), "isolated V4 SQLite database path")
+	databaseURL := flags.String("database-url", os.Getenv("PANEL_DATABASE_URL"), "PostgreSQL runtime database URL (PANEL_DATABASE_URL)")
+	postgresSchema := flags.String("postgres-schema", os.Getenv("PANEL_POSTGRES_SCHEMA_PATH"), "PostgreSQL schema path (PANEL_POSTGRES_SCHEMA_PATH)")
+	allowRemoteDB := flags.Bool("allow-remote-db", strings.EqualFold(os.Getenv("PANEL_DATABASE_ALLOW_REMOTE"), "true"), "allow non-loopback PostgreSQL host")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
+	explicitSQLite := false
+	explicitPostgres := false
+	flags.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "db":
+			explicitSQLite = true
+		case "database-url":
+			explicitPostgres = true
+		}
+	})
 	args = flags.Args()
 	if len(args) > 0 && args[0] == "release-verify" {
 		return releaseVerify(args[1:], output)
@@ -44,33 +71,81 @@ func run(args []string, input io.Reader, output io.Writer) error {
 	if len(args) > 0 && args[0] == "backup" {
 		return backupCommand(args[1:], input, output)
 	}
-	if strings.TrimSpace(*dbPath) == "" {
-		return errors.New("--db or PANEL_V4_DB_PATH is required for local administrative commands")
+	target := dbTarget{
+		sqlitePath:     strings.TrimSpace(*dbPath),
+		databaseURL:    strings.TrimSpace(*databaseURL),
+		postgresSchema: strings.TrimSpace(*postgresSchema),
+		allowRemoteDB:  *allowRemoteDB,
+	}
+	if explicitSQLite && !explicitPostgres {
+		target.databaseURL = ""
+	}
+	if target.databaseURL == "" && target.sqlitePath == "" {
+		return errors.New("--database-url / PANEL_DATABASE_URL or --db / PANEL_V4_DB_PATH is required for local administrative commands")
 	}
 	if len(args) < 2 {
-		return errors.New("usage: panelctl [--db path] admin create --username name | admin reset-password --username name | agent enrollment create")
+		return errors.New("usage: panelctl [--database-url url | --db path] admin create --username name | admin reset-password --username name | agent enrollment create")
 	}
 	switch args[0] + " " + args[1] {
 	case "admin create":
-		return adminCreate(args[2:], *dbPath, input, output)
+		return adminCreate(args[2:], target, input, output)
 	case "admin reset-password":
-		return adminResetPassword(args[2:], *dbPath, output)
+		return adminResetPassword(args[2:], target, output)
 	case "agent enrollment":
 		if len(args) < 3 || args[2] != "create" {
-			return errors.New("usage: panelctl [--db path] agent enrollment create")
+			return errors.New("usage: panelctl [--database-url url | --db path] agent enrollment create")
 		}
-		return enrollmentCreate(args[3:], *dbPath, output)
+		return enrollmentCreate(args[3:], target, output)
 	default:
 		return errors.New("unsupported command")
 	}
 }
+
+func openStores(target dbTarget, requireLocal bool) (*adminStores, error) {
+	if target.databaseURL != "" {
+		allowRemote := target.allowRemoteDB
+		if requireLocal && allowRemote {
+			// Local emergency recovery stays loopback-bound unless the operator
+			// explicitly passed PANEL_DATABASE_ALLOW_REMOTE=true / --allow-remote-db.
+			allowRemote = target.allowRemoteDB
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		runtimeDB, err := postgres.OpenRuntime(ctx, target.databaseURL, postgres.NormalizeSchemaPath(target.postgresSchema), allowRemote)
+		if err != nil {
+			return nil, err
+		}
+		return &adminStores{
+			auth:   auth.NewService(auth.NewPostgresStore(runtimeDB.DB), 0),
+			audit:  audit.NewService(audit.NewPostgresStore(runtimeDB.DB)),
+			agents: agent.NewPostgresRepository(runtimeDB.DB),
+			close:  func() error { runtimeDB.Close(); return nil },
+		}, nil
+	}
+	if requireLocal {
+		if err := validateLocalDatabase(target.sqlitePath); err != nil {
+			return nil, err
+		}
+	}
+	m, err := open(target.sqlitePath)
+	if err != nil {
+		return nil, err
+	}
+	return &adminStores{
+		auth:   auth.NewService(auth.NewSQLiteStore(m.Database()), 0),
+		audit:  audit.NewService(audit.NewSQLiteStore(m.Database())),
+		agents: agent.NewRepository(m.Database()),
+		close:  m.Close,
+	}, nil
+}
+
 func open(path string) (*migration.Service, error) {
 	if path == "" {
 		path = "data/v4-panel.db"
 	}
 	return migration.Open(path)
 }
-func adminCreate(args []string, path string, input io.Reader, output io.Writer) error {
+func adminCreate(args []string, target dbTarget, input io.Reader, output io.Writer) error {
 	f := flag.NewFlagSet("admin create", flag.ContinueOnError)
 	f.SetOutput(io.Discard)
 	username := f.String("username", "", "username")
@@ -80,13 +155,12 @@ func adminCreate(args []string, path string, input io.Reader, output io.Writer) 
 	if strings.TrimSpace(*username) == "" {
 		return errors.New("username is required")
 	}
-	m, err := open(path)
+	stores, err := openStores(target, false)
 	if err != nil {
 		return err
 	}
-	defer m.Close()
-	service := auth.NewService(auth.NewSQLiteStore(m.Database()), 0)
-	exists, err := service.AdminExists(context.Background(), *username)
+	defer stores.close()
+	exists, err := stores.auth.AdminExists(context.Background(), *username)
 	if err != nil {
 		return err
 	}
@@ -98,7 +172,7 @@ func adminCreate(args []string, path string, input io.Reader, output io.Writer) 
 	if err != nil {
 		return err
 	}
-	created, err := service.BootstrapAdmin(context.Background(), *username, password)
+	created, err := stores.auth.BootstrapAdmin(context.Background(), *username, password)
 	if err != nil {
 		return err
 	}
@@ -107,18 +181,18 @@ func adminCreate(args []string, path string, input io.Reader, output io.Writer) 
 	}
 	return err
 }
-func enrollmentCreate(args []string, path string, output io.Writer) error {
+func enrollmentCreate(args []string, target dbTarget, output io.Writer) error {
 	f := flag.NewFlagSet("agent enrollment create", flag.ContinueOnError)
 	f.SetOutput(io.Discard)
 	if err := f.Parse(args); err != nil {
 		return err
 	}
-	m, err := open(path)
+	stores, err := openStores(target, false)
 	if err != nil {
 		return err
 	}
-	defer m.Close()
-	token, _, err := agent.NewRepository(m.Database()).IssueEnrollment(context.Background(), "panelctl", 0)
+	defer stores.close()
+	token, _, err := stores.agents.IssueEnrollment(context.Background(), "panelctl", 0)
 	if err != nil {
 		return err
 	}
@@ -126,7 +200,7 @@ func enrollmentCreate(args []string, path string, output io.Writer) error {
 	return err
 }
 
-func adminResetPassword(args []string, path string, output io.Writer) error {
+func adminResetPassword(args []string, target dbTarget, output io.Writer) error {
 	f := flag.NewFlagSet("admin reset-password", flag.ContinueOnError)
 	f.SetOutput(io.Discard)
 	username := f.String("username", "", "administrator username")
@@ -136,27 +210,22 @@ func adminResetPassword(args []string, path string, output io.Writer) error {
 	if strings.TrimSpace(*username) == "" {
 		return errors.New("username is required")
 	}
-	if err := validateLocalDatabase(path); err != nil {
-		return err
-	}
-	m, err := open(path)
+	stores, err := openStores(target, true)
 	if err != nil {
 		return err
 	}
-	defer m.Close()
+	defer stores.close()
 
 	temporaryPassword, err := randomRecoveryPassword()
 	if err != nil {
 		return err
 	}
 	expiresAt := time.Now().UTC().Add(recoveryPasswordTTL)
-	service := auth.NewService(auth.NewSQLiteStore(m.Database()), 0)
-	if _, err = service.ResetAdminPassword(context.Background(), *username, temporaryPassword, expiresAt); err != nil {
-		writeRecoveryAudit(m.Database(), "failed", *username)
+	if _, err = stores.auth.ResetAdminPassword(context.Background(), *username, temporaryPassword, expiresAt); err != nil {
+		writeRecoveryAudit(stores.audit, "failed", *username)
 		return err
 	}
-	auditService := audit.NewService(audit.NewSQLiteStore(m.Database()))
-	if err = auditService.Record(context.Background(), audit.Event{
+	if err = stores.audit.Record(context.Background(), audit.Event{
 		UserID:    "local-admin-recovery",
 		Username:  localOperatorName(),
 		Role:      "local-operator",
@@ -207,8 +276,11 @@ func localOperatorName() string {
 	return "local-operator"
 }
 
-func writeRecoveryAudit(database *sql.DB, outcome, target string) {
-	_ = audit.NewService(audit.NewSQLiteStore(database)).Record(context.Background(), audit.Event{
+func writeRecoveryAudit(auditService *audit.Service, outcome, target string) {
+	if auditService == nil {
+		return
+	}
+	_ = auditService.Record(context.Background(), audit.Event{
 		UserID:    "local-admin-recovery",
 		Username:  localOperatorName(),
 		Role:      "local-operator",

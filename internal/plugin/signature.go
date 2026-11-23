@@ -108,7 +108,7 @@ func (p TrustPolicy) Check(manifest []byte, pkg *Package) SignatureCheck {
 	if pkg == nil {
 		return SignatureCheck{State: SignatureUnsigned}
 	}
-	name := strings.TrimSpace(pkg.Publisher)
+	name := strings.ToLower(strings.TrimSpace(pkg.Publisher))
 	key := p.key(name)
 	if key == nil {
 		return SignatureCheck{State: SignatureUnknownPublisher, Publisher: name}

@@ -15,6 +15,7 @@ import (
 
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/market"
+	"github.com/dapenginfo/server-panel-v4/internal/netguard"
 )
 
 // Relay sends a file the panel downloaded to a host (software.MarketRelay).
@@ -26,12 +27,24 @@ type Relay interface {
 // relayLimit bounds one relayed download.
 const relayLimit = 8 << 30
 
-var relayClient = &http.Client{Transport: &http.Transport{
-	Proxy:                 http.ProxyFromEnvironment,
-	TLSHandshakeTimeout:   20 * time.Second,
-	ResponseHeaderTimeout: 60 * time.Second,
-	IdleConnTimeout:       90 * time.Second,
-}}
+var relayClient = &http.Client{
+	Transport: &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		DialContext:           netguard.Dialer(20*time.Second, false).DialContext,
+		TLSHandshakeTimeout:   20 * time.Second,
+		ResponseHeaderTimeout: 60 * time.Second,
+		IdleConnTimeout:       90 * time.Second,
+	},
+	CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 5 {
+			return errors.New("too many redirects")
+		}
+		if req.URL.Scheme != "https" || req.URL.User != nil || !market.RelayHost(req.URL.Hostname()) || (req.URL.Port() != "" && req.URL.Port() != "443") {
+			return errors.New("redirect destination not allowed")
+		}
+		return nil
+	},
+}
 
 // relayURLs keeps the https URLs on hosts the catalog downloads from.
 func relayURLs(fields []string) []string {

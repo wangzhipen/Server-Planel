@@ -44,9 +44,35 @@ func TestAdminCreateReadsPasswordOnlyFromStandardInputAndIsIdempotent(t *testing
 }
 
 func TestAdministrativeCommandsRequireExplicitDatabaseLocation(t *testing.T) {
+	t.Setenv("PANEL_V4_DB_PATH", "")
+	t.Setenv("PANEL_DATABASE_URL", "")
 	var output bytes.Buffer
-	if err := run([]string{"agent", "enrollment", "create"}, bytes.NewBuffer(nil), &output); err == nil {
-		t.Fatal("administrative command must refuse an implicit relative database")
+	err := run([]string{"agent", "enrollment", "create"}, bytes.NewBuffer(nil), &output)
+	if err == nil || !strings.Contains(err.Error(), "PANEL_DATABASE_URL") {
+		t.Fatalf("administrative command must refuse an implicit relative database, got: %v", err)
+	}
+}
+
+func TestPostgresDatabaseURLRejectsRemoteHostByDefault(t *testing.T) {
+	t.Setenv("PANEL_V4_DB_PATH", "")
+	t.Setenv("PANEL_DATABASE_URL", "")
+	t.Setenv("PANEL_DATABASE_ALLOW_REMOTE", "")
+	var output bytes.Buffer
+	err := run([]string{"--database-url", "postgres://panel:secret@10.0.0.5:5432/panel?sslmode=disable", "admin", "reset-password", "--username", "admin"}, bytes.NewBuffer(nil), &output)
+	if err == nil {
+		t.Fatal("expected remote PostgreSQL URL to be rejected without --allow-remote-db")
+	}
+}
+
+func TestExplicitSQLiteFlagOverridesEnvDatabaseURL(t *testing.T) {
+	t.Setenv("PANEL_DATABASE_URL", "postgres://panel:secret@10.0.0.5:5432/panel?sslmode=disable")
+	path := filepath.Join(t.TempDir(), "panel.db")
+	var output bytes.Buffer
+	if err := run([]string{"--db", path, "agent", "enrollment", "create"}, bytes.NewBuffer(nil), &output); err != nil {
+		t.Fatalf("explicit --db should override PANEL_DATABASE_URL: %v", err)
+	}
+	if len(bytes.TrimSpace(output.Bytes())) == 0 {
+		t.Fatal("expected enrollment token")
 	}
 }
 

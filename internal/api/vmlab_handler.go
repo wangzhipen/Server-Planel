@@ -53,6 +53,10 @@ func (h *VMLabHandler) DownloadImage(c *gin.Context) {
 	if !ok {
 		return
 	}
+	if actor.Role != "admin" {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "admin access required"})
+		return
+	}
 	if h == nil || h.service == nil {
 		writeVMLabOff(c)
 		return

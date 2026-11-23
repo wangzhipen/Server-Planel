@@ -43,6 +43,9 @@ func (p Policy) Resolve(value string) (string, error) {
 		if !filepath.IsAbs(root) {
 			continue
 		}
+		if resolvedRoot, err := filepath.EvalSymlinks(root); err == nil {
+			root = filepath.Clean(resolvedRoot)
+		}
 		candidate := filepath.Clean(value)
 		if !filepath.IsAbs(candidate) {
 			candidate = filepath.Join(root, candidate)
@@ -69,6 +72,9 @@ func (p Policy) Resolve(value string) (string, error) {
 		}
 		rel, err := filepath.Rel(root, candidate)
 		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && filepath.VolumeName(root) == filepath.VolumeName(candidate) {
+			if Forbidden(candidate) {
+				return "", ErrForbidden
+			}
 			return candidate, nil
 		}
 	}

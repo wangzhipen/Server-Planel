@@ -262,6 +262,46 @@ func (s *Service) loadChange(ctx context.Context, userID, id string) (ChangeReco
 	return record, plan, err
 }
 
+// FindUndoableConfigRestore locates a server-recorded undoable config_restore
+// change owned by userID on hostID matching the requested path and mode.
+func (s *Service) FindUndoableConfigRestore(ctx context.Context, userID, hostID, targetPath, backup string, remove bool) (string, error) {
+	if !s.extensions() || strings.TrimSpace(userID) == "" || strings.TrimSpace(hostID) == "" || strings.TrimSpace(targetPath) == "" {
+		return "", ErrChangeNotFound
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT `+changeColumns+` FROM ai_changes WHERE user_id=? AND host_id=? AND status IN (?, ?) ORDER BY created_at DESC LIMIT 200`, userID, hostID, ChangeDone, ChangeUndoFailed)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	wantPath := strings.TrimSpace(targetPath)
+	wantBackup := strings.TrimSpace(backup)
+	for rows.Next() {
+		record, plan, _, scanErr := scanChange(rows)
+		if scanErr != nil || !record.UndoAvailable || plan.Tool != "config_restore" {
+			continue
+		}
+		recPath, _ := plan.Arguments["path"].(string)
+		if strings.TrimSpace(recPath) != wantPath {
+			continue
+		}
+		recRemove, _ := plan.Arguments["remove"].(bool)
+		if recRemove != remove {
+			continue
+		}
+		if !remove && wantBackup != "" {
+			recBackup, _ := plan.Arguments["backup"].(string)
+			if strings.TrimSpace(recBackup) != wantBackup {
+				continue
+			}
+		}
+		return record.ID, nil
+	}
+	if err := rows.Err(); err != nil {
+		return "", err
+	}
+	return "", ErrChangeNotFound
+}
+
 // UndoChangeByID reverses one recorded change. The click is the
 // confirmation; the stored plan runs on the change's own host after host
 // access and the account's role are checked again.

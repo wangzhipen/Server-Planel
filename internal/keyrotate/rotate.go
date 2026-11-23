@@ -181,6 +181,10 @@ func rotateTable(ctx context.Context, tx *sql.Tx, dialect Dialect, resealer *Res
 			changes = append(changes, item)
 		}
 	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return nil, err
+	}
 	if err := rows.Close(); err != nil {
 		return nil, err
 	}
