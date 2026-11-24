@@ -88,7 +88,7 @@ export function categoryLabel(category: string, tx: (zh: string, en: string) => 
  * services, firewall, containers, accounts and scheduled jobs. Each change
  * says who made it; changes made outside the panel can be owned or reported.
  */
-export function HostAssetChanges({ hostId }: { hostId: string }) {
+export function HostAssetChanges({ hostId, isAdmin = false }: { hostId: string; isAdmin?: boolean }) {
   const { t, tx } = useI18n();
   const [category, setCategory] = useState("");
   const [source, setSource] = useState("");
@@ -157,7 +157,7 @@ export function HostAssetChanges({ hostId }: { hostId: string }) {
           </div>
         }
       />
-      <StateCompareDialog hostId={hostId} open={compare} onOpenChange={setCompare} categoryName={categoryName} />
+      <StateCompareDialog hostId={hostId} open={compare} onOpenChange={setCompare} categoryName={categoryName} isAdmin={isAdmin} />
     </div>
   );
 }

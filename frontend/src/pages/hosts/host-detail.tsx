@@ -63,7 +63,7 @@ export function HostDetail({ fm }: { fm: HostsController }) {
           <TabsContent value="assets">
             <div className="space-y-4">
               <HostProfileCard hostId={selectedHostId} isAdmin={isAdmin} />
-              <HostAssetChanges hostId={selectedHostId} />
+              <HostAssetChanges hostId={selectedHostId} isAdmin={isAdmin} />
             </div>
           </TabsContent>
           <TabsContent value="timeline">

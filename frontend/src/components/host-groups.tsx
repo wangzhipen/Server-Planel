@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { FolderTree, Loader2, Plus, Tag, Trash2 } from "lucide-react";
+import { FolderTree, Loader2, Plus, ScanSearch, Tag, Trash2 } from "lucide-react";
 import { hostGroupApi, type HostGroup, type HostMeta, type HostTag } from "@/api/account";
 import { useConfirm } from "@/components/confirm-dialog";
+import { GroupConsistencyDialog } from "@/components/group-consistency";
+import "@/i18n/pages/changes";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
@@ -55,9 +57,10 @@ export function HostMetaChips({ meta }: { meta?: HostMeta }) {
 
 /** Admin panel: create, rename and delete groups and tags. */
 export function HostGroupsPanel({ groups, tags, counts, onChanged }: { groups: HostGroup[]; tags: HostTag[]; counts: Map<string, number>; onChanged: () => void }) {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
+  const [checking, setChecking] = useState<HostGroup | null>(null);
   const [groupName, setGroupName] = useState("");
   const [tagName, setTagName] = useState("");
   const [tagColor, setTagColor] = useState(defaultTagColor);
@@ -80,12 +83,14 @@ export function HostGroupsPanel({ groups, tags, counts, onChanged }: { groups: H
     // Folded by default: groups and tags are set up once, the host list is the daily view.
     <details className="group space-y-3 rounded-lg border px-3 py-2 [&[open]]:pb-3">
       {confirmDialog}
+      {checking && <GroupConsistencyDialog groupId={checking.id} groupName={checking.name} open onOpenChange={(open) => { if (!open) setChecking(null); }} />}
       <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-medium [&::-webkit-details-marker]:hidden"><FolderTree className="h-4 w-4" />{tx("分组与标签", "Groups & tags")}<span className="text-xs font-normal text-muted-foreground">{tx("{groups} 个分组 · {tags} 个标签", "{groups} groups · {tags} tags", { groups: groups.length, tags: tags.length })}</span><span className="ml-auto text-xs font-normal text-muted-foreground group-open:hidden">{tx("管理", "Manage")}</span></summary>
       <p className="text-xs text-muted-foreground">{tx("分组可用于按组授权给用户（用户管理 → 主机权限），标签用于筛选。每台主机属于一个分组，可有多个标签。", "Groups can be granted to users (Users → Host access); tags help filtering. A host belongs to one group and can have several tags.")}</p>
       <div className="flex flex-wrap gap-2">
         {groups.map((group) => (
           <span key={group.id} className="inline-flex items-center gap-1 rounded-full bg-primary/10 py-0.5 pl-3 pr-1 text-xs text-primary">
             {group.name} <span className="text-muted-foreground">({counts.get(group.id) || 0})</span>
+            <PlainButton type="button" aria-label={`${t("changes.groupCheck")} · ${group.name}`} title={t("changes.groupCheck")} disabled={busy} className="rounded-full p-1 hover:bg-primary/10" onClick={() => setChecking(group)}><ScanSearch className="h-3 w-3" /></PlainButton>
             <PlainButton type="button" aria-label={tx("删除分组 {name}", "Delete group {name}", { name: group.name })} disabled={busy} className="rounded-full p-1 hover:bg-destructive/10 hover:text-destructive" onClick={async () => {
               if (await confirm(tx("删除分组「{name}」？组内主机会变为未分组，按组授予的权限也会一起取消。", "Delete group {name}? Its hosts become ungrouped and group grants are removed.", { name: group.name }), { destructive: true })) await run(() => hostGroupApi.deleteGroup(group.id), tx("分组已删除", "Group deleted"));
             }}><Trash2 className="h-3 w-3" /></PlainButton>

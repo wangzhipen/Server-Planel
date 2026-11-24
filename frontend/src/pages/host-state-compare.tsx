@@ -13,6 +13,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Segmented } from "@/components/ui/segmented";
+import { HostComparePanel } from "@/pages/host-compare";
 
 type T = (key: string, values?: Record<string, string | number>) => string;
 type Difference = { category: string; key: string; kind: "added" | "removed" | "changed"; before?: string; after?: string };
@@ -40,9 +42,11 @@ function hoursAgo(hours: number) {
   return new Date(Date.now() - hours * 3600_000).toISOString().replace(/\.\d+Z$/, "Z");
 }
 
-/** The "compare" dialog: the host's state at a preset time against now. */
-export function StateCompareDialog({ hostId, open, onOpenChange, categoryName }: { hostId: string; open: boolean; onOpenChange: (open: boolean) => void; categoryName: (category: string) => string }) {
+/** The "compare" dialog: the host's state at a preset time against now, or
+ * against another host (O3). */
+export function StateCompareDialog({ hostId, open, onOpenChange, categoryName, isAdmin = false }: { hostId: string; open: boolean; onOpenChange: (open: boolean) => void; categoryName: (category: string) => string; isAdmin?: boolean }) {
   const { t } = useI18n();
+  const [mode, setMode] = useState<"time" | "host">("time");
   const [preset, setPreset] = useState<"day" | "week" | "alert">("day");
   const alerts = useV8Query<{ events?: { firstAt: string }[] }>(
     (signal) => v8Api.call("GET", `/api/v8/alert-center/events?hostId=${encodeURIComponent(hostId)}&limit=1`, undefined, { signal }),
@@ -54,7 +58,7 @@ export function StateCompareDialog({ hostId, open, onOpenChange, categoryName }:
   const diff = useV8Query<StateDiff>(
     (signal) => v8Api.call("GET", `/api/v8/hosts/${encodeURIComponent(hostId)}/state-diff?from=${encodeURIComponent(from)}`, undefined, { signal }),
     [hostId, from, open],
-    { passSignal: true, enabled: open, dedupKey: `state-diff:${hostId}:${from}` },
+    { passSignal: true, enabled: open && mode === "time", dedupKey: `state-diff:${hostId}:${from}` },
   );
   const rows = diff.data?.differences || [];
   const presets: Array<["day" | "week" | "alert", boolean]> = [["day", true], ["week", true], ["alert", Boolean(lastAlert)]];
@@ -62,10 +66,12 @@ export function StateCompareDialog({ hostId, open, onOpenChange, categoryName }:
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-3xl">
         <DialogHeader>
-          <DialogTitle>{t("changes.compareTitle")}</DialogTitle>
-          <DialogDescription>{t("changes.compareHint")}</DialogDescription>
+          <DialogTitle>{mode === "host" ? t("changes.hostCompareTitle") : t("changes.compareTitle")}</DialogTitle>
+          <DialogDescription>{mode === "host" ? t("changes.alignHint") : t("changes.compareHint")}</DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-3">
+          <Segmented label={t("changes.compare")} value={mode} onValueChange={setMode} options={[{ value: "time", label: t("changes.modeTime") }, { value: "host", label: t("changes.modeHost") }]} />
+          {mode === "host" ? <HostComparePanel hostId={hostId} isAdmin={isAdmin} categoryName={categoryName} /> : <>
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <span className="text-muted-foreground">{t("changes.from")}</span>
             {presets.map(([value, enabled]) => (
@@ -89,6 +95,7 @@ export function StateCompareDialog({ hostId, open, onOpenChange, categoryName }:
               ))}
             </ul>
           )}
+          </>}
         </DialogBody>
       </DialogContent>
     </Dialog>
