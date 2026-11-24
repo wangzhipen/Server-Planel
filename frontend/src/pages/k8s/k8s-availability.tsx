@@ -132,7 +132,7 @@ export function K8sAvailabilityAudit({ cluster, readOnly = false }: { cluster: K
                 {!readOnly && item.fixable && item.fixAction && (
                   <Button size="sm" variant="outline" onClick={() => setFixing(item)}>
                     <Wrench className="h-3.5 w-3.5" />
-                    {pickLanguage(item.fixZh || "一键加固", item.fixEn || "Harden")}
+                    {item.fixZh && item.fixEn ? pickLanguage(item.fixZh, item.fixEn) : translate("k8s-availability.hardenNow")}
                   </Button>
                 )}
               </li>

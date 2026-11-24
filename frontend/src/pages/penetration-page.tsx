@@ -223,7 +223,7 @@ function MappingCard({
           {!isDomain && mapping.protocol === "udp" ? <Badge variant="secondary">UDP</Badge> : null}
           {mapping.hasBasicAuth ? <Badge variant="outline"><Lock className="mr-1 h-3 w-3" />Basic</Badge> : null}
           {ttlText ? (
-            <Badge variant={ttlText === "已过期" || ttlText === "Expired" ? "danger" : "warning"}>
+            <Badge variant={new Date(mapping.expiresAt ?? "").getTime() <= Date.now() ? "danger" : "warning"}>
               <Clock className="mr-1 h-3 w-3" />{ttlText}
             </Badge>
           ) : null}

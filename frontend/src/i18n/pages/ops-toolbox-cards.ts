@@ -2,6 +2,12 @@
 import { definePageMessages } from "@/i18n";
 
 const zh = {
+  diagTls: "TLS 证书检测",
+  diagDns: "DNS 解析",
+  diagTcp: "TCP 端口连通",
+  diagPing: "Ping 探测",
+  diagPortOwner: "端口归属进程",
+  sqlPlaceholder: "DELETE FROM orders; -- 粘贴待执行 SQL 检测风险",
   downloadedBackupReliabilityReport: "已下载备份可靠性月度报告",
   copiedToClipboard: "已复制到剪贴板",
   operationsToolboxForecastNetdiag: "全模块运维工具箱（容量预测 · 网络诊断 · 编排生成 · 安全护栏）",
@@ -32,6 +38,12 @@ const zh = {
 };
 
 const en = {
+  diagTls: "TLS certificate",
+  diagDns: "DNS lookup",
+  diagTcp: "TCP port reach",
+  diagPing: "Ping",
+  diagPortOwner: "Process on a port",
+  sqlPlaceholder: "DELETE FROM orders; -- paste SQL to check its risk",
   downloadedBackupReliabilityReport: "Downloaded backup reliability report",
   copiedToClipboard: "Copied to clipboard",
   operationsToolboxForecastNetdiag: "Operations Toolbox (Forecast · NetDiag · Builders · Guards)",

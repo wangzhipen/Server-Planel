@@ -2,6 +2,10 @@
 import { definePageMessages } from "@/i18n";
 
 const zh = {
+  ttlExpired: "已过期",
+  ttlMinutes: "剩余 {mins} 分钟",
+  ttlHours: "剩余 {hrs} 小时 {mins} 分",
+  ttlDays: "剩余 {days} 天 {hrs} 小时",
   allowlistCannotBeEmpty: "来源白名单不能为空",
   mappingUpdated: "映射配置已热更新",
   saveFailed: "保存失败",
@@ -52,6 +56,10 @@ const zh = {
 };
 
 const en = {
+  ttlExpired: "Expired",
+  ttlMinutes: "{mins}m left",
+  ttlHours: "{hrs}h {mins}m left",
+  ttlDays: "{days}d {hrs}h left",
   allowlistCannotBeEmpty: "Allowlist cannot be empty",
   mappingUpdated: "Mapping updated",
   saveFailed: "Save failed",

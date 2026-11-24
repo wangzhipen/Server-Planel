@@ -10,7 +10,7 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/errors";
-import { useI18n, translate } from "@/i18n";
+import { createTranslator, useI18n, translate } from "@/i18n";
 import "@/i18n/pages/penetration-extras";
 import { copyText as copyToClipboard } from "@/lib/clipboard";
 import { formatTimestamp } from "@/lib/formatters";
@@ -84,14 +84,15 @@ export function formatRemainingTTL(expiresAt?: string, isEn?: boolean): string {
   if (!expiresAt) return "";
   const ms = new Date(expiresAt).getTime() - Date.now();
   if (Number.isNaN(ms)) return "";
-  if (ms <= 0) return isEn ? "Expired" : "已过期";
+  const say = createTranslator(isEn ? "en-US" : "zh-CN");
+  if (ms <= 0) return say("penetration-extras.ttlExpired");
   const mins = Math.ceil(ms / 60_000);
-  if (mins < 60) return isEn ? `${mins}m left` : `剩余 ${mins} 分钟`;
+  if (mins < 60) return say("penetration-extras.ttlMinutes", { mins });
   const hrs = Math.floor(mins / 60);
   const remMins = mins % 60;
-  if (hrs < 24) return isEn ? `${hrs}h ${remMins}m left` : `剩余 ${hrs} 小时 ${remMins} 分`;
+  if (hrs < 24) return say("penetration-extras.ttlHours", { hrs, mins: remMins });
   const days = Math.floor(hrs / 24);
-  return isEn ? `${days}d ${hrs % 24}h left` : `剩余 ${days} 天 ${hrs % 24} 小时`;
+  return say("penetration-extras.ttlDays", { days, hrs: hrs % 24 });
 }
 
 export function buildWildcardNginxSnippet(panelDomain: string): string {

@@ -13,6 +13,7 @@ import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/errors";
 import { useI18n, translate } from "@/i18n";
 import "@/i18n/pages/security-p0p1";
+import { statusText } from "@/i18n/status";
 import { formatTimestamp } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 
@@ -380,7 +381,7 @@ export function SecurityP0P1Section({
                             <div className="flex items-center gap-2">
                               <span className="font-mono font-medium">:{p.port}</span>
                               <span>{p.service}</span>
-                              <Badge variant={sevBadge(p.severity)}>{p.severity}</Badge>
+                              <Badge variant={sevBadge(p.severity)}>{statusText(p.severity, t)}</Badge>
                             </div>
                             <span className="text-xs text-muted-foreground">{isEn ? p.noteEn : p.noteZh}</span>
                           </div>
@@ -461,7 +462,7 @@ export function SecurityP0P1Section({
                       <div key={cl.clusterId} className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
                         <div className="flex items-center gap-2">
                           <span className="font-medium">{cl.clusterName || cl.clusterId}</span>
-                          <Badge variant="outline">{cl.status || "connected"}</Badge>
+                          <Badge variant="outline">{statusText(cl.status || "connected", t)}</Badge>
                         </div>
                         <div className="flex flex-wrap items-center gap-2 text-xs">
                           <Badge variant={cl.critical > 0 ? "danger" : "secondary"}>Critical: {cl.critical}</Badge>

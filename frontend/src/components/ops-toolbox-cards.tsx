@@ -248,11 +248,11 @@ export function OpsToolboxSection({ hostId }: { hostId: string }) {
           <div className="space-y-3 text-xs">
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
               <Select className="h-8 text-xs" value={diagKind} onChange={(e) => setDiagKind(e.target.value)}>
-                <option value="tls">TLS 证书检测</option>
-                <option value="dns">DNS 解析</option>
-                <option value="tcp">TCP 端口连通</option>
-                <option value="ping">Ping 探测</option>
-                <option value="port_owner">端口归属进程</option>
+                <option value="tls">{translate("ops-toolbox-cards.diagTls")}</option>
+                <option value="dns">{translate("ops-toolbox-cards.diagDns")}</option>
+                <option value="tcp">{translate("ops-toolbox-cards.diagTcp")}</option>
+                <option value="ping">{translate("ops-toolbox-cards.diagPing")}</option>
+                <option value="port_owner">{translate("ops-toolbox-cards.diagPortOwner")}</option>
               </Select>
               <Input className="h-8 text-xs sm:col-span-2" value={diagTarget} onChange={(e) => setDiagTarget(e.target.value)} placeholder="example.com / 1.1.1.1" />
               <Input className="h-8 text-xs" type="number" value={diagPort} onChange={(e) => setDiagPort(e.target.value)} placeholder="443" />
@@ -329,7 +329,7 @@ export function OpsToolboxSection({ hostId }: { hostId: string }) {
                   {translate("ops-toolbox-cards.exportBackupReportMd")}
                 </Button>
               </div>
-              <Textarea rows={3} className="font-mono text-xs" value={sqlText} onChange={(e) => setSqlText(e.target.value)} placeholder="DELETE FROM orders; -- 粘贴待执行 SQL 检测风险" />
+              <Textarea rows={3} className="font-mono text-xs" value={sqlText} onChange={(e) => setSqlText(e.target.value)} placeholder={translate("ops-toolbox-cards.sqlPlaceholder")} />
               <Button size="sm" disabled={!sqlText.trim()} onClick={inspectSQL}>{translate("ops-toolbox-cards.inspectSqlRisk")}</Button>
               {sqlReport && (
                 <div className="space-y-1 rounded bg-muted/40 p-2">

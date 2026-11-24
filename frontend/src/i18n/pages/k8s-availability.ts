@@ -2,6 +2,7 @@
 import { definePageMessages } from "@/i18n";
 
 const zh = {
+  hardenNow: "一键加固",
   availabilityAuditHardening: "高可用巡检与一键加固",
   score100: "可用性评分 {s}/100",
   nodesIssues: "{n} 个节点 · 发现 {i} 项风险",
@@ -14,6 +15,7 @@ const zh = {
 };
 
 const en = {
+  hardenNow: "Harden",
   availabilityAuditHardening: "Availability audit & hardening",
   score100: "Score {s}/100",
   nodesIssues: "{n} nodes · {i} issues",
