@@ -208,6 +208,12 @@ func (c *PrometheusClient) QueryRange(ctx context.Context, metric MetricName, ho
 // callers inside the panel (the insight analyser's 3-day and hourly 7-day
 // windows) pass ranges the browser cannot ask for.
 func (c *PrometheusClient) QueryWindow(ctx context.Context, metric MetricName, hostID string, rangeValue HistoryRange) (PrometheusRange, error) {
+	return c.QueryWindowAt(ctx, metric, hostID, rangeValue, time.Now())
+}
+
+// QueryWindowAt is QueryWindow ending at end. Series queried together pass
+// the same end so their points share timestamps and merge into one row.
+func (c *PrometheusClient) QueryWindowAt(ctx context.Context, metric MetricName, hostID string, rangeValue HistoryRange, end time.Time) (PrometheusRange, error) {
 	query, err := fixedQuery(metric, hostID)
 	if err != nil {
 		return PrometheusRange{}, err
@@ -215,7 +221,7 @@ func (c *PrometheusClient) QueryWindow(ctx context.Context, metric MetricName, h
 	if rangeValue.Duration <= 0 || rangeValue.Bucket <= 0 || rangeValue.Duration/rangeValue.Bucket > 11000 {
 		return PrometheusRange{}, errors.New("unsupported Prometheus range")
 	}
-	end := time.Now().UTC()
+	end = end.UTC()
 	start := end.Add(-rangeValue.Duration)
 	values := url.Values{"query": []string{query}, "start": []string{strconv.FormatInt(start.Unix(), 10)}, "end": []string{strconv.FormatInt(end.Unix(), 10)}, "step": []string{strconv.FormatInt(int64(rangeValue.Bucket.Seconds()), 10)}}
 	payload, err := c.get(ctx, "/api/v1/query_range", values)

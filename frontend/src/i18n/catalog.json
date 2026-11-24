@@ -45201,10 +45201,10 @@
    ]
   },
   {
-   "zh": "把参数加在 env 后面、与 TOKEN_FILE 等并列即可，例如 … | $(command -v sudo) env WITH_DOCKER=no TOKEN_FILE=… sh。",
+   "zh": "把参数加在 env 后面、与 TOKEN_FILE 等并列即可，例如 … && $(command -v sudo) env WITH_DOCKER=no INSTALL_SCRIPT=… TOKEN_FILE=… sh \"$SP_INSTALL\"。",
    "en": [
     {
-     "en": "Add them after env next to TOKEN_FILE, for example … | $(command -v sudo) env WITH_DOCKER=no TOKEN_FILE=… sh.",
+     "en": "Add them after env next to TOKEN_FILE, for example … && $(command -v sudo) env WITH_DOCKER=no INSTALL_SCRIPT=… TOKEN_FILE=… sh \"$SP_INSTALL\".",
      "files": [
       "pages/agent-guide-page.tsx"
      ]

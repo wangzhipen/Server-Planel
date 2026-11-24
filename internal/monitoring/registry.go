@@ -408,7 +408,7 @@ func (r *PrometheusHistoryRepository) Save(_ context.Context, hostID string, sam
 	return r.Registry.RecordSample(hostID, "", sample)
 }
 
-func (r *PrometheusHistoryRepository) History(ctx context.Context, hostID string, rangeValue HistoryRange, _ time.Time) ([]HistoryPoint, error) {
+func (r *PrometheusHistoryRepository) History(ctx context.Context, hostID string, rangeValue HistoryRange, now time.Time) ([]HistoryPoint, error) {
 	if r == nil || r.Client == nil {
 		return nil, ErrPrometheusUnavailable
 	}
@@ -425,6 +425,12 @@ func (r *PrometheusHistoryRepository) History(ctx context.Context, hostID string
 	}
 	// The six series are queried side by side; one after another they made
 	// the host's history chart wait several seconds.
+	// One end for all six, or a second ticking over between them splits a
+	// row into two half-filled points.
+	end := now
+	if end.IsZero() {
+		end = time.Now()
+	}
 	results := make([]PrometheusRange, len(metrics))
 	errs := make([]error, len(metrics))
 	var wg sync.WaitGroup
@@ -432,7 +438,7 @@ func (r *PrometheusHistoryRepository) History(ctx context.Context, hostID string
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			results[index], errs[index] = r.Client.QueryWindow(ctx, metric.name, hostID, rangeValue)
+			results[index], errs[index] = r.Client.QueryWindowAt(ctx, metric.name, hostID, rangeValue, end)
 		}()
 	}
 	wg.Wait()

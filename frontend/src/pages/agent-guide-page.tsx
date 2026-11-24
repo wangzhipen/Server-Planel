@@ -79,7 +79,7 @@ export function AgentGuidePage({ onNavigate }: { onNavigate: (path: string) => v
       </Section>
 
       <Section title={tx("可选参数", "Optional settings")}>
-        <p className="mb-3 text-sm text-muted-foreground">{tx("把参数加在 env 后面、与 TOKEN_FILE 等并列即可，例如 … | $(command -v sudo) env WITH_DOCKER=no TOKEN_FILE=… sh。", "Add them after env next to TOKEN_FILE, for example … | $(command -v sudo) env WITH_DOCKER=no TOKEN_FILE=… sh.")}</p>
+        <p className="mb-3 text-sm text-muted-foreground">{tx("把参数加在 env 后面、与 TOKEN_FILE 等并列即可，例如 … && $(command -v sudo) env WITH_DOCKER=no INSTALL_SCRIPT=… TOKEN_FILE=… sh \"$SP_INSTALL\"。", "Add them after env next to TOKEN_FILE, for example … && $(command -v sudo) env WITH_DOCKER=no INSTALL_SCRIPT=… TOKEN_FILE=… sh \"$SP_INSTALL\".")}</p>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="text-xs text-muted-foreground"><tr><th className="py-2 pr-4 font-medium">{tx("参数", "Setting")}</th><th className="py-2 font-medium">{tx("作用", "Effect")}</th></tr></thead>
