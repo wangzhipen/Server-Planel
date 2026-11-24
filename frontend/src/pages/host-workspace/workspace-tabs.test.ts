@@ -36,11 +36,22 @@ describe("overview facts", () => {
     expect(displayKernel("6.8.0-45-generic", "24.04")).toBe("6.8.0-45-generic");
   });
   it("prefers real addresses over loopback", () => {
-    expect(preferredAddresses(["127.0.0.1/8", "fe80::1/64"], ["192.168.1.20", "169.254.3.4", "127.0.0.2"])).toEqual(["192.168.1.20"]);
+    expect(preferredAddresses(["127.0.0.1/8", "fe80::1/64"], ["198.18.0.1", "192.168.1.20", "169.254.3.4", "127.0.0.2"])).toEqual(["192.168.1.20"]);
   });
   it("picks C: on Windows and / on Linux", () => {
     const disks = [{ mount: "D:" }, { mount: "C:" }, { mountpoint: "/" }];
     expect(systemDisk(disks, true)).toEqual({ mount: "C:" });
     expect(systemDisk(disks, false)).toEqual({ mountpoint: "/" });
+  });
+});
+
+describe("Windows adapter kinds", async () => {
+  const { interfaceKind } = await import("@/lib/host-network");
+  it("ranks Windows adapters", () => {
+    expect(interfaceKind("以太网")).toBe("physical");
+    expect(interfaceKind("Wi-Fi")).toBe("wireless");
+    expect(interfaceKind("vEthernet (WSL)")).toBe("virtual");
+    expect(interfaceKind("VMware Network Adapter VMnet8")).toBe("virtual");
+    expect(interfaceKind("eth0")).toBe("physical");
   });
 });

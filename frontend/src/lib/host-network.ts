@@ -21,7 +21,10 @@ const linkStates = new Set(["UP", "DOWN", "UNKNOWN", "LOWERLAYERDOWN", "DORMANT"
 export function interfaceKind(name: string): NetworkInterfaceRow["kind"] {
   if (name === "lo") return "loopback";
   if (/^(docker\d*|br-[0-9a-f]+|veth)/.test(name)) return "docker";
-  if (/^(wl|wlan|wlp)/.test(name)) return "wireless";
+  // Windows adapters: Hyper-V/WSL, VMware, VirtualBox and proxy TUN adapters are virtual.
+  if (/^(vethernet|vmware|virtualbox|hyper-v|loopback pseudo|meta|clash|wintun|npcap)/i.test(name)) return "virtual";
+  if (/^(wl|wlan|wlp)/.test(name) || /^(wlan|wi-?fi|无线)/i.test(name)) return "wireless";
+  if (/^(ethernet|以太网)/i.test(name)) return "physical";
   if (/^(en|eth|em|eno|ens|enp|bond|team)/.test(name)) return "physical";
   if (/^(virbr|vnet|tap|tun|spv|vmbr|kube|cni|flannel|cali|wg|tailscale|zt|lxc|lxd|podman)/.test(name)) return "virtual";
   return "other";

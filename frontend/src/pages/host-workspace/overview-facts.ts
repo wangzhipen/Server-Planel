@@ -13,12 +13,13 @@ export function displayKernel(kernel: unknown, osVersion: unknown) {
 }
 
 /** IPv4 addresses worth showing: interface addresses first, then the ones
- * the Agent reports, without loopback or link-local addresses. */
+ * the Agent reports, without loopback, link-local or 198.18.0.0/15 (the
+ * benchmark range proxy TUN adapters such as Clash use) addresses. */
 export function preferredAddresses(...lists: string[][]) {
   const seen = new Set<string>();
   for (const value of lists.flat()) {
     const address = String(value || "").split("/")[0].trim();
-    if (!/^\d+\.\d+\.\d+\.\d+$/.test(address) || address.startsWith("127.") || address.startsWith("169.254.")) continue;
+    if (!/^\d+\.\d+\.\d+\.\d+$/.test(address) || address.startsWith("127.") || address.startsWith("169.254.") || /^198\.1[89]\./.test(address)) continue;
     seen.add(address);
   }
   return [...seen];
