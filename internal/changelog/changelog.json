@@ -1,5 +1,14 @@
 [
   {
+    "release": 433,
+    "date": "2026-11-25",
+    "items": [
+      {"area":"panel","zh":"告警中心全面升级：修复邮件故障诊断丢源、规则级通知渠道未生效、只读成员越权修改规则、并发重复告警等隐患；新增告警 SSE 实时刷新、按主机筛选、分组视图、多选批量处置、规则模板包、多时段维护窗口与影响预览，以及路由分发规则、抑制与实时防抖、值班排班表、Slack/Discord/Teams/PagerDuty 渠道和外部告警 Webhook 接入","en":"Alert Center upgrade: fixed missing alert source in email diagnosis, per-rule notification channel routing, read-only rule edit permission, and concurrent fire races; added SSE live refresh, host filter, grouped view, bulk triage, rule presets, multi-slot maintenance windows with impact preview, routing rules, inhibition and flap control, on-call schedules, Slack/Discord/Teams/PagerDuty channels, and inbound alert webhooks"},
+      {"area":"panel","zh":"虚拟机实验室升级：修复失败清理双重扣减磁盘配额、数据盘属主锁死、重启任务卡死及多窗口串口抢字节问题；服务端虚拟机新增强制断电、快照管理、宿主机开机自启、实时运行指标、离线规格调整与系统盘扩容、压缩镜像备份、光驱 ISO 挂载弹出、一键外网隔离、实验到期自动停机（TTL）、普通成员资源配额及浏览器内嵌 VNC 图形控制台","en":"VM Lab upgrade: fixed double disk quota decrement on failed purge, data disk DAC ownership lockouts, restart task stranding, and multi-tab serial PTY contention; added server VM force power-off, snapshots, host boot autostart, live telemetry, offline CPU/RAM/disk resize, compressed qcow2 backups, CD-ROM ISO media swap, one-click egress isolation, auto-expire TTL, per-user quotas, and an in-browser VNC graphical console"},
+      {"area":"panel","zh":"交互优化：全局提示弹窗新增手动关闭按钮，顶部铃铛弹窗支持逐条确认告警与删除通知；文件管理左侧「本机」面板新增一键关闭与清空已选文件夹按钮","en":"UX polish: global toast popups now have a close button, the header notification bell supports per-item alert ack and notification delete, and the file manager's local computer pane adds close and clear-folders buttons"}
+    ]
+  },
+  {
     "release": 432,
     "date": "2026-11-24",
     "items": [
