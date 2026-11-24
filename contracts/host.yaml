@@ -394,6 +394,74 @@ routes:
     request: V8GuardDirInput
     response: V8GuardSettings
     permission: host-access
+  - name: storage.usage.analyze
+    method: POST
+    path: /api/v8/hosts/{hostId}/storage/usage
+    request: V8DiskUsageInput
+    response: V8DiskUsageResult
+    permission: host-access
+  - name: monitoring.capacity.forecast
+    method: GET
+    path: /api/v8/hosts/{hostId}/monitoring/forecast
+    response: V8CapacityForecastResult
+    permission: host-access
+  - name: network.diagnose
+    method: POST
+    path: /api/v8/hosts/{hostId}/network/diagnose
+    request: V8NetworkDiagInput
+    response: V8NetworkDiagResult
+    permission: host-access
+  - name: services.unit.preview
+    method: POST
+    path: /api/v8/hosts/{hostId}/services/unit-preview
+    request: V8SystemdUnitInput
+    response: V8SystemdUnitResult
+    permission: host-access
+  - name: cron.safe.wrap
+    method: POST
+    path: /api/v8/hosts/{hostId}/cron/safe-wrap
+    request: V8SafeCronInput
+    response: V8SafeCronResult
+    permission: host-access
+  - name: websites.access.analytics
+    method: POST
+    path: /api/v8/hosts/{hostId}/websites/access-analytics
+    request: V8AccessAnalyticsInput
+    response: V8AccessAnalyticsResult
+    permission: host-access
+  - name: docker.upgrade.plan
+    method: POST
+    path: /api/v8/hosts/{hostId}/docker/upgrade-plan
+    request: V8DockerUpgradePlanInput
+    response: V8DockerUpgradePlanResult
+    permission: host-access
+  - name: database.sql.inspect
+    method: POST
+    path: /api/v8/database/sql-inspect
+    request: V8SQLInspectInput
+    response: V8SQLInspectResult
+    permission: authenticated
+  - name: backups.reliability.report
+    method: GET
+    path: /api/v8/backups/reliability-report
+    response: V8BackupReliabilityReportResult
+    permission: authenticated
+  - name: terminal.snippets.list
+    method: GET
+    path: /api/v8/terminal/snippets
+    response: V8TerminalSnippetList
+    permission: authenticated
+  - name: terminal.snippets.save
+    method: POST
+    path: /api/v8/terminal/snippets
+    request: V8TerminalSnippetInput
+    response: V8TerminalSnippetResult
+    permission: authenticated
+  - name: terminal.snippets.delete
+    method: DELETE
+    path: /api/v8/terminal/snippets/{snippetId}
+    response: V8GuardSettings
+    permission: authenticated
 schema:
   V8GuardSettings:
     fields:
@@ -885,3 +953,104 @@ schema:
       success: boolean
       created: boolean?
       version: object
+  V8DiskUsageInput:
+    fields:
+      path: string?
+      limit: integer?
+  V8DiskUsageResult:
+    fields:
+      success: boolean
+      report: object?
+      message: string?
+  V8CapacityForecastResult:
+    fields:
+      success: boolean
+      report: object?
+      message: string?
+  V8NetworkDiagInput:
+    fields:
+      kind: string
+      target: string?
+      port: integer?
+  V8NetworkDiagResult:
+    fields:
+      success: boolean
+      result: object?
+      message: string?
+  V8SystemdUnitInput:
+    fields:
+      name: string
+      description: string?
+      workingDir: string?
+      execStart: string
+      user: string?
+      restart: string?
+      memoryMax: string?
+      cpuQuota: string?
+      env: object?
+  V8SystemdUnitResult:
+    fields:
+      success: boolean
+      preview: object?
+      message: string?
+  V8SafeCronInput:
+    fields:
+      name: string?
+      schedule: string
+      command: string
+      timeoutSeconds: integer?
+      noOverlap: boolean?
+      logFile: string?
+  V8SafeCronResult:
+    fields:
+      success: boolean
+      result: object?
+      message: string?
+  V8AccessAnalyticsInput:
+    fields:
+      rawLogs: string?
+      logPath: string?
+      topN: integer?
+  V8AccessAnalyticsResult:
+    fields:
+      success: boolean
+      analytics: object?
+      message: string?
+  V8DockerUpgradePlanInput:
+    fields:
+      container: string
+      currentImage: string?
+      targetImage: string
+  V8DockerUpgradePlanResult:
+    fields:
+      success: boolean
+      plan: object?
+      message: string?
+  V8SQLInspectInput:
+    fields:
+      sql: string
+  V8SQLInspectResult:
+    fields:
+      success: boolean
+      report: object
+  V8BackupReliabilityReportResult:
+    fields:
+      success: boolean
+      report: object
+  V8TerminalSnippetList:
+    fields:
+      success: boolean
+      snippets: object[]
+  V8TerminalSnippetInput:
+    fields:
+      id: string?
+      title: string
+      category: string?
+      command: string
+      description: string?
+  V8TerminalSnippetResult:
+    fields:
+      success: boolean
+      snippet: object?
+      guard: object?
+      message: string?

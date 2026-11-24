@@ -1,0 +1,310 @@
+package api
+
+import (
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/ai"
+	"github.com/dapenginfo/server-panel-v4/internal/aiauto"
+	"github.com/dapenginfo/server-panel-v4/internal/aieval"
+	"github.com/dapenginfo/server-panel-v4/internal/aiops"
+	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
+	"github.com/dapenginfo/server-panel-v4/internal/backupcenter"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/k8s"
+	"github.com/gin-gonic/gin"
+)
+
+// AIWorkflowHandler exposes durable multi-step AI Agent workflow routes,
+// World Model dependency graph, Incident Agent investigations, and Trace-to-Eval
+// regression exports (all owner/permission scoped).
+type AIWorkflowHandler struct {
+	Core    *ai.Service
+	Hosts   *hosts.AccessResolver
+	K8s     *k8s.Service
+	Backups *backupcenter.Service
+}
+
+func RegisterAIWorkflowRoutes(group *gin.RouterGroup, handler *AIWorkflowHandler) {
+	group.GET(generated.GinPath("ai.workflows.list"), handler.List)
+	group.POST(generated.GinPath("ai.workflows.create"), handler.Create)
+	group.GET(generated.GinPath("ai.workflows.get"), handler.Get)
+	group.POST(generated.GinPath("ai.workflows.approve"), handler.Approve)
+	group.POST(generated.GinPath("ai.workflows.pause"), handler.Pause)
+	group.POST(generated.GinPath("ai.workflows.resume"), handler.Resume)
+	group.POST(generated.GinPath("ai.workflows.rollback"), handler.Rollback)
+	group.POST(generated.GinPath("ai.workflows.export_eval"), handler.ExportEval)
+	group.GET(generated.GinPath("ai.worldmodel.get"), handler.WorldModel)
+	group.GET(generated.GinPath("ai.incidents.list"), handler.ListIncidents)
+	group.POST(generated.GinPath("ai.incidents.investigate"), handler.InvestigateIncident)
+}
+
+func (h *AIWorkflowHandler) actor(c *gin.Context) (string, string, bool) {
+	if h == nil || h.Core == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "ai workflow service unavailable"})
+		return "", "", false
+	}
+	user, ok := actorFromContext(c)
+	if !ok || strings.TrimSpace(user.ID) == "" {
+		return "", "", false
+	}
+	return user.ID, user.Role, true
+}
+
+func writeWorkflowError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, ai.ErrWorkflowNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "workflow not found"})
+	case errors.Is(err, ai.ErrWorkflowInvalid):
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid workflow request"})
+	default:
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "workflow operation failed"})
+	}
+}
+
+func (h *AIWorkflowHandler) List(c *gin.Context) {
+	userID, _, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	list, err := h.Core.ListWorkflows(c.Request.Context(), userID, c.Query("conversationId"), 20)
+	if err != nil {
+		writeWorkflowError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "workflows": list})
+}
+
+func (h *AIWorkflowHandler) Create(c *gin.Context) {
+	userID, role, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	if strings.EqualFold(role, "readonly") {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "read-only accounts cannot create workflows"})
+		return
+	}
+	var input ai.WorkflowCreateInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid workflow input"})
+		return
+	}
+	wf, err := h.Core.CreateWorkflow(c.Request.Context(), userID, input)
+	if err != nil {
+		writeWorkflowError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "workflow": wf})
+}
+
+func (h *AIWorkflowHandler) Get(c *gin.Context) {
+	userID, _, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	wf, err := h.Core.GetWorkflow(c.Request.Context(), userID, c.Param("workflowId"))
+	if err != nil {
+		writeWorkflowError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "workflow": wf})
+}
+
+func (h *AIWorkflowHandler) Approve(c *gin.Context) {
+	userID, role, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	if strings.EqualFold(role, "readonly") {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "read-only accounts cannot approve workflows"})
+		return
+	}
+	var input ai.WorkflowApproveInput
+	_ = c.ShouldBindJSON(&input)
+	wf, err := h.Core.ApproveWorkflow(c.Request.Context(), userID, c.Param("workflowId"), input)
+	if err != nil {
+		writeWorkflowError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "workflow": wf})
+}
+
+func (h *AIWorkflowHandler) Pause(c *gin.Context) {
+	userID, _, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	wf, err := h.Core.PauseWorkflow(c.Request.Context(), userID, c.Param("workflowId"))
+	if err != nil {
+		writeWorkflowError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "workflow": wf})
+}
+
+func (h *AIWorkflowHandler) Resume(c *gin.Context) {
+	userID, _, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	wf, err := h.Core.ResumeWorkflow(c.Request.Context(), userID, c.Param("workflowId"))
+	if err != nil {
+		writeWorkflowError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "workflow": wf})
+}
+
+func (h *AIWorkflowHandler) Rollback(c *gin.Context) {
+	userID, role, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	if strings.EqualFold(role, "readonly") {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "read-only accounts cannot roll back workflows"})
+		return
+	}
+	var input struct {
+		Reason string `json:"reason"`
+	}
+	_ = c.ShouldBindJSON(&input)
+	wf, err := h.Core.RollbackWorkflow(c.Request.Context(), userID, c.Param("workflowId"), input.Reason)
+	if err != nil {
+		writeWorkflowError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "workflow": wf})
+}
+
+func (h *AIWorkflowHandler) ExportEval(c *gin.Context) {
+	userID, _, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	wf, err := h.Core.GetWorkflow(c.Request.Context(), userID, c.Param("workflowId"))
+	if err != nil {
+		writeWorkflowError(c, err)
+		return
+	}
+	var input struct {
+		Reason string `json:"reason"`
+	}
+	_ = c.ShouldBindJSON(&input)
+	tools := make([]string, 0, len(wf.Steps))
+	for _, st := range wf.Steps {
+		if st.Tool != "" {
+			tools = append(tools, st.Tool)
+		}
+	}
+	reason := input.Reason
+	if reason == "" {
+		reason = wf.RollbackReason
+	}
+	sc := aieval.ExportTraceToScenario(aieval.TraceExportInput{
+		ID:            wf.ID,
+		Goal:          wf.Goal,
+		Scenario:      wf.Scenario,
+		ToolsUsed:     tools,
+		FailureReason: reason,
+	})
+	c.JSON(http.StatusOK, gin.H{"success": true, "scenario": sc})
+}
+
+func (h *AIWorkflowHandler) WorldModel(c *gin.Context) {
+	userID, role, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	user := hosts.User{ID: userID, Role: role}
+	g := aiops.WorldGraph{
+		GeneratedAt: time.Now().UTC(),
+		Nodes:       []aiops.WorldNode{},
+		Edges:       []aiops.WorldEdge{},
+	}
+	if h.Hosts != nil {
+		if list, err := h.Hosts.AccessibleHosts(user); err == nil {
+			for _, item := range list {
+				st := "enabled"
+				if !item.Enabled {
+					st = "disabled"
+				}
+				g.Nodes = append(g.Nodes, aiops.WorldNode{
+					ID:     "host:" + item.ID,
+					Kind:   "host",
+					Name:   item.Name,
+					Status: st,
+					Meta:   map[string]string{"address": item.Address},
+				})
+			}
+		}
+	}
+	if h.K8s != nil {
+		if clusters, err := h.K8s.Clusters(c.Request.Context(), user); err == nil {
+			for _, cl := range clusters {
+				cid := "k8s:" + cl.ID
+				g.Nodes = append(g.Nodes, aiops.WorldNode{
+					ID:     cid,
+					Kind:   "k8s_cluster",
+					Name:   cl.Name,
+					Status: cl.Status,
+					Meta:   map[string]string{"version": cl.Version},
+				})
+				if cl.HostID != "" {
+					g.Edges = append(g.Edges, aiops.WorldEdge{From: cid, To: "host:" + cl.HostID, Relation: "runs_on"})
+				}
+			}
+		}
+	}
+	if h.Backups != nil {
+		if policies, err := h.Backups.ListPoliciesForActor(c.Request.Context(), user); err == nil {
+			for _, p := range policies {
+				pid := "backup:" + p.ID
+				st := "disabled"
+				if p.Enabled {
+					st = "enabled"
+				}
+				g.Nodes = append(g.Nodes, aiops.WorldNode{
+					ID:     pid,
+					Kind:   "backup_policy",
+					Name:   p.Name,
+					Status: st,
+					Meta:   map[string]string{"schedule": p.Schedule, "kind": string(p.Source.Kind)},
+				})
+				if p.Source.HostID != "" && p.Enabled {
+					g.Edges = append(g.Edges, aiops.WorldEdge{From: "host:" + p.Source.HostID, To: pid, Relation: "protected_by"})
+				}
+			}
+		}
+	}
+	resp := gin.H{
+		"success":       true,
+		"graph":         g,
+		"promptContext": aiops.RenderWorldPromptContext(g, 1400),
+	}
+	if focus := strings.TrimSpace(c.Query("focus")); focus != "" {
+		resp["impact"] = aiops.ComputeImpact(g, focus)
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
+func (h *AIWorkflowHandler) ListIncidents(c *gin.Context) {
+	if _, _, ok := h.actor(c); !ok {
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "incidents": aiauto.RecentIncidents(20)})
+}
+
+func (h *AIWorkflowHandler) InvestigateIncident(c *gin.Context) {
+	if _, _, ok := h.actor(c); !ok {
+		return
+	}
+	var input aiauto.IncidentSignal
+	if err := c.ShouldBindJSON(&input); err != nil || strings.TrimSpace(input.Title) == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "incident title is required"})
+		return
+	}
+	inv := aiauto.InvestigateIncident(c.Request.Context(), input, aiauto.IncidentEvidenceProviders{})
+	c.JSON(http.StatusOK, gin.H{"success": true, "investigation": inv})
+}

@@ -55,6 +55,24 @@ func (s *Service) invokeTool(ctx context.Context, userID string, input ChatReque
 	if decision == RuleDeny {
 		return nil, fmt.Errorf("%s权限规则 %s 不允许这次调用；换一种不违反规则的做法，或请用户调整规则", ruleSourceLabel(rule.Source), rule.Text()), MCPConfirmation{}
 	}
+	if decision == "" && input.ConversationID != "" {
+		toolRisk := "L2"
+		for _, t := range tools {
+			if t.Name == toolName {
+				if t.ReadOnly {
+					toolRisk = "read"
+				} else if t.Risk != "" {
+					toolRisk = t.Risk
+				}
+				break
+			}
+		}
+		hostID, _ := arguments["hostId"].(string)
+		clusterID, _ := arguments["clusterId"].(string)
+		if allowed, _ := s.WorkflowContractAllows(ctx, userID, input.ConversationID, toolRisk, hostID, clusterID); allowed && toolRisk != "read" {
+			decision = RuleAllow
+		}
+	}
 	ctx = withRuleDecision(ctx, decision)
 	input.UserID = userID
 	toolInput := toolInputJSON(arguments)

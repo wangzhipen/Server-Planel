@@ -36,7 +36,7 @@ func TestSpecValidation(t *testing.T) {
 		{Kind: "http", Target: "ftp://x.example"},
 		{Kind: "http", Target: "http://user:pw@x.example/"},
 		{Kind: "http", Target: "http://x.example/'$(id)"},
-		{Kind: "http", Target: "http://x.example/", Method: "PUT"},
+		{Kind: "http", Target: "http://x.example/", Method: "TRACE"},
 		{Kind: "http", Target: "http://x.example/", ExpectStatus: "ok"},
 		{Kind: "tcp", Target: "x.example"},
 		{Kind: "ping", Target: "x.example; reboot"},

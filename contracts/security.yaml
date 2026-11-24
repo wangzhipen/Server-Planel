@@ -235,6 +235,38 @@ routes:
     request: V8SecurityClamAVInput
     response: V8SecurityClamAVResult
     permission: admin
+  - name: security.surface.scan
+    method: POST
+    path: /api/v8/security/external-surface
+    request: V8SecuritySurfaceInput
+    response: V8SecuritySurfaceResult
+    permission: admin
+  - name: security.k8s.posture
+    method: GET
+    path: /api/v8/security/k8s-posture
+    response: V8SecurityK8sPosture
+    permission: authenticated
+  - name: security.fleetban.list
+    method: GET
+    path: /api/v8/security/fleet-bans
+    response: V8SecurityFleetBanList
+    permission: authenticated
+  - name: security.fleetban.ban
+    method: POST
+    path: /api/v8/security/fleet-bans
+    request: V8SecurityFleetBanInput
+    response: V8SecurityFleetBanResult
+    permission: admin
+  - name: security.fleetban.unban
+    method: DELETE
+    path: /api/v8/security/fleet-bans/{banId}
+    response: V8SecurityFleetBanResult
+    permission: admin
+  - name: security.secrets.hygiene
+    method: POST
+    path: /api/v8/security/hosts/{hostId}/secret-hygiene
+    response: V8SecuritySecretHygieneResult
+    permission: admin
 schema:
   V8SecurityGuard:
     fields:
@@ -448,3 +480,40 @@ schema:
     fields:
       success: boolean
       result: object
+  V8SecuritySurfaceInput:
+    fields:
+      target: string
+      checkWebPaths: boolean?
+  V8SecuritySurfaceResult:
+    fields:
+      success: boolean
+      report: object?
+      markdown: string?
+      message: string?
+  V8SecurityK8sPosture:
+    fields:
+      success: boolean
+      clusters: object[]
+      criticalCves: integer
+      highCves: integer
+      externalDrifts: integer
+      notReadyNodes: integer
+  V8SecurityFleetBanList:
+    fields:
+      success: boolean
+      bans: object[]
+  V8SecurityFleetBanInput:
+    fields:
+      ip: string
+      reason: string?
+      ttlHours: integer?
+  V8SecurityFleetBanResult:
+    fields:
+      success: boolean
+      ban: object?
+      message: string?
+  V8SecuritySecretHygieneResult:
+    fields:
+      success: boolean
+      report: object?
+      message: string?

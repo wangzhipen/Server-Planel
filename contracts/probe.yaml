@@ -66,6 +66,12 @@ routes:
     path: /api/v8/probe/checks/{checkId}/run
     response: V8ProbeCheckResult
     permission: admin
+  - name: probe.checksBatch
+    method: POST
+    path: /api/v8/probe/checks/batch
+    request: V8ProbeBatchInput
+    response: V8ProbeBatchResult
+    permission: admin
   - name: probe.settings
     method: GET
     path: /api/v8/probe/settings
@@ -139,6 +145,7 @@ schema:
       endAt: string?
       site: string?
       maintenance: object[]?
+      tags: string[]?
   V8ProbeStatusPages:
     fields:
       success: boolean
@@ -199,3 +206,13 @@ schema:
     fields:
       success: boolean
       report: object
+  V8ProbeBatchInput:
+    fields:
+      ids: string[]
+      action: string
+      muteMinutes: integer?
+      tags: string[]?
+  V8ProbeBatchResult:
+    fields:
+      success: boolean
+      affected: integer

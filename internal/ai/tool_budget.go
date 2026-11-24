@@ -19,6 +19,7 @@ type toolTopic struct {
 }
 
 var requestToolTopics = []toolTopic{
+	{[]string{"自动化", "编排", "建站", "加固", "巡检", "体检", "全盘", "晋级", "交接", "面板", "板块", "模块", "验收", "工作流", "拓扑", "影响半径", "自愈", "复盘", "automate", "workflow", "verify", "world", "incident", "panel_automation_plan", "panel_module_map"}, []string{"panel_automation_plan", "panel_module_map", "panel_workflow_manage", "panel_verify_action", "panel_world_model", "panel_incident_investigate", "panel_trace_to_eval", "panel_api_catalog", "panel_api_read", "panel_api_call"}},
 	{[]string{"指标", "cpu", "内存", "磁盘", "负载", "监控", "metric", "monitor", "memory", "disk"}, []string{"host_metrics", "host_metrics_history"}},
 	{[]string{"排查", "诊断", "故障", "异常", "报错", "健康", "diagnos", "troubleshoot", "incident", "health"}, []string{"host_diagnose"}},
 	{[]string{"日志", "journal", "logs"}, []string{"host_service_logs"}},

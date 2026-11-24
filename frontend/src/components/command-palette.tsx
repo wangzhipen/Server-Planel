@@ -60,9 +60,13 @@ const PAGE_KEYWORD_PAIRS: Partial<Record<string, [string, string]>> = {
   plugins: ["插件 扩展", "plugin extension"],
   desktop: ["远程桌面", "rdp vnc remote desktop"],
   deployments: ["部署 发布", "deploy release"],
-  ai: ["AI 助手 对话", "assistant chat"],
+  ai: ["AI 助手 对话 自动化 编排", "assistant chat automate"],
   mcp: ["MCP 令牌", "token"],
   penetration: ["穿透 隧道", "tunnel frp"],
+  k8s: ["集群 容器 蓝图 灰度 规格 高可用 漏洞 网络策略 端口转发 晋级 数据库 交接 演练", "kubernetes cluster rightsizing availability trivy netpol portforward promote handover"],
+  backups: ["备份 还原 演练 容灾", "backup restore drill"],
+  security: ["安全 防火墙 漏洞 扫描", "security firewall scan"],
+  audit: ["审计 日志 黑匣子 追踪", "audit logs blackbox trace"],
 };
 const PAGE_KEYWORDS: Partial<Record<string, string>> = Object.fromEntries(Object.entries(PAGE_KEYWORD_PAIRS).map(([key, pair]) => [key, (pair || []).join(" ")]));
 

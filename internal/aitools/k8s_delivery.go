@@ -70,6 +70,7 @@ func (d *Deps) k8sDeliveryTools(admin bool) []ai.LocalTool {
 				Run:     d.k8sRunBlueprint},
 		)
 	}
+	tools = append(tools, d.k8sOpsABTools(admin)...)
 	return tools
 }
 

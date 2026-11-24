@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AIModelConfigDialog } from "@/components/ai-model-config";
 import { AIOpsCenter } from "@/components/ai-ops-center";
+import { AIWorkflowBar } from "@/components/ai-workflow-bar";
 import { cn } from "@/lib/utils";
 import { isDesktop } from "@/lib/desktop";
 import { PromptFillDialog, PromptLibraryDialog } from "@/components/ai-prompts";
@@ -94,6 +95,7 @@ export function AIAssistantPage(props: AIAssistantPageProps) {
           {docked && onClose && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={onClose} aria-label={tx("关闭", "Close")}><X className="h-4 w-4" /></Button>}
         </header>
         {tabbed && tabs.tabs.length > 1 && <ConversationTabs tabs={tabs.tabs} active={conversationId} titles={titles} states={sessionStates} onOpen={(id) => { if (id !== conversationId) void openConversation({ id }); }} onClose={closeConversationTab} onNew={newConversation} />}
+        {!docked && <AIWorkflowBar conversationId={conversationId || undefined} />}
         {/* The jump-to-bottom button lives in the transcript area, so it always
             sits just above the composer whatever the composer's height. */}
         <div className="relative min-h-0 flex-1">

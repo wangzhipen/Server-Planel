@@ -383,6 +383,30 @@ func (w *Window) onMessage(message, source string) {
 		if strings.HasPrefix(m.URL, "http://") || strings.HasPrefix(m.URL, "https://") {
 			shellOpen(m.URL)
 		}
+	case "zoomStep":
+		if delta, ok := m.Value.(float64); ok {
+			next := 1.0
+			if delta != 0 {
+				cur := a.config.Zoom
+				if cur < 0.75 || cur > 1.5 {
+					cur = 1.0
+				}
+				next = float64(int((cur+delta)*100+0.5)) / 100
+				if next < 0.75 {
+					next = 0.75
+				}
+				if next > 1.5 {
+					next = 1.5
+				}
+			}
+			a.config.Zoom = next
+			for _, window := range a.order {
+				if window.view != nil {
+					window.view.PutZoomFactor(next)
+				}
+			}
+			a.config.save()
+		}
 	case "openLogs":
 		shellOpen(dataDir())
 	case "exportDiagnostics":

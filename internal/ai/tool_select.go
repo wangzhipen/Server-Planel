@@ -22,6 +22,10 @@ var everydayTools = map[string]bool{
 	"list_alerts": true, "list_tasks": true, "recent_changes": true, "memory_save": true, "knowledge_search": true,
 	"web_search": true, "web_fetch": true, "project_write": true, "project_read": true, "project_deploy": true,
 	"ui_link": true, "manual_search": true, "host_profile": true,
+	"panel_module_map": true, "panel_automation_plan": true,
+	"panel_workflow_manage": true, "panel_verify_action": true,
+	"panel_world_model": true, "panel_incident_investigate": true, "panel_trace_to_eval": true,
+	"panel_api_catalog": true, "panel_api_read": true, "panel_api_call": true,
 }
 
 // splitTools separates the tools sent up front from those loaded on request.

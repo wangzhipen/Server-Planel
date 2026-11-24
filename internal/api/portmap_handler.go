@@ -32,6 +32,8 @@ func RegisterPortMapRoutes(group *gin.RouterGroup, handler *PortMapHandler) {
 	group.PATCH(generated.GinPath("portmap.update"), handler.Update)
 	group.DELETE(generated.GinPath("portmap.delete"), handler.Delete)
 	group.POST(generated.GinPath("portmap.test"), handler.Test)
+	group.GET(generated.GinPath("portmap.events"), handler.Events)
+	group.POST(generated.GinPath("portmap.disable_all"), handler.DisableAll)
 }
 
 func (h *PortMapHandler) actor(c *gin.Context) (hosts.User, bool) {
@@ -50,7 +52,7 @@ func writePortMapError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, portmap.ErrNotFound):
 		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": err.Error()})
-	case errors.Is(err, portmap.ErrPortInUse):
+	case errors.Is(err, portmap.ErrPortInUse), errors.Is(err, portmap.ErrDomainInUse):
 		c.JSON(http.StatusConflict, gin.H{"success": false, "message": err.Error()})
 	case errors.Is(err, portmap.ErrInvalid), errors.Is(err, portmap.ErrPortRange), errors.Is(err, portmap.ErrTargetDenied):
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
@@ -96,20 +98,49 @@ func (h *PortMapHandler) Update(c *gin.Context) {
 	if !ok {
 		return
 	}
-	var input struct {
-		Enabled *bool `json:"enabled"`
-	}
-	if err := c.ShouldBindJSON(&input); err != nil || input.Enabled == nil {
-		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "enabled is required"})
+	var input portmap.UpdateInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid update request"})
 		return
 	}
-	status, err := h.service.SetEnabled(actor, c.Param("mappingId"), *input.Enabled)
+	status, err := h.service.Update(actor, c.Param("mappingId"), input)
 	if err != nil {
 		writePortMapError(c, err)
 		return
 	}
-	h.record(c, actor, "portmap.update", status.HostID, status.ID, map[bool]string{true: "enabled", false: "disabled"}[*input.Enabled])
+	summary := "updated"
+	if input.Enabled != nil {
+		summary = map[bool]string{true: "enabled", false: "disabled"}[*input.Enabled]
+	}
+	h.record(c, actor, "portmap.update", status.HostID, status.ID, summary)
 	c.JSON(http.StatusOK, gin.H{"success": true, "mapping": status})
+}
+
+func (h *PortMapHandler) Events(c *gin.Context) {
+	actor, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	events, err := h.service.Events(actor, c.Param("mappingId"))
+	if err != nil {
+		writePortMapError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "events": events})
+}
+
+func (h *PortMapHandler) DisableAll(c *gin.Context) {
+	actor, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	disabled, err := h.service.DisableAll(actor)
+	if err != nil {
+		writePortMapError(c, err)
+		return
+	}
+	h.record(c, actor, "portmap.disable_all", "", "*", fmt.Sprintf("disabled %d mappings", disabled))
+	c.JSON(http.StatusOK, gin.H{"success": true, "disabled": disabled})
 }
 
 func (h *PortMapHandler) Delete(c *gin.Context) {

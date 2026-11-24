@@ -3,7 +3,7 @@ import { PageBarActions } from "@/components/page-bar-actions";
 import { uiLocale } from "@/lib/formatters";
 import { useRemembered } from "@/lib/remembered";
 import { useEffect, useMemo, useState } from "react";
-import { Bell, BellOff, Copy, ListPlus, Pause, Pencil, Play, Plus, Radar, RefreshCw, Search, Settings2, Trash2, Wrench } from "lucide-react";
+import { Bell, BellOff, Copy, Download, ListPlus, Pause, Pencil, Play, Plus, Radar, RefreshCw, Search, Settings2, Trash2, Upload, Wrench } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n, localize } from "@/i18n";
@@ -28,13 +28,15 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 import { chineseErrorPhrases } from "@/errors/english-phrases";
+import { panelOrigin } from "@/lib/desktop";
 
 export { kindLabel, resultFacts, type ProbeResult, type ProbeSpec } from "./probe-parts";
 
-type Rules = { failCount: number; quorum: string; latencyMs?: number; certDays?: number; availability?: number; slo?: number; notify?: string[]; channels?: string[] };
+type Rules = { failCount: number; quorum: string; latencyMs?: number; ttfbMs?: number; certDays?: number; availability?: number; slo?: number; notify?: string[]; channels?: string[]; escalateAfterMin?: number; escalateChannels?: string[]; remediationWebhook?: string };
 type ErrorBudget = { target: number; days: number; allowedMinutes: number; usedMinutes: number; remaining: number };
-export type ProbeCheck = { id: string; line?: string; name: string; spec: ProbeSpec; nodes: string[]; interval: number; rules: Rules; enabled: boolean; mutedUntil?: string; endAt?: string; site?: string; maintenance?: Window[]; inMaintenance?: boolean; state: string; stateSince?: string; lastRunAt?: string; lastSummary?: string; certNotice?: string; availNotice?: string; skipRuns?: number; availability24h: number; availability7d: number; availability30d: number; avgMs24h: number; recent?: number[]; budget?: ErrorBudget };
+export type ProbeCheck = { id: string; line?: string; name: string; spec: ProbeSpec; nodes: string[]; interval: number; rules: Rules; enabled: boolean; mutedUntil?: string; endAt?: string; site?: string; maintenance?: Window[]; inMaintenance?: boolean; tags?: string[]; heartbeatToken?: string; lastBeatAt?: string; state: string; stateSince?: string; lastRunAt?: string; lastSummary?: string; certNotice?: string; availNotice?: string; skipRuns?: number; availability24h: number; availability7d: number; availability30d: number; avgMs24h: number; recent?: number[]; budget?: ErrorBudget };
 type Incident = { id: string; checkId: string; kind: string; startedAt: string; resolvedAt?: string; reason: string };
 type Hourly = { node: string; hour: string; total: number; ok: number; avgMs: number; maxMs: number };
 type Detail = ProbeCheck & { range: string; results?: ProbeResult[]; hourly?: Hourly[]; latest: ProbeResult[]; incidents: Incident[]; nodeStats?: NodeStat[] };
@@ -71,7 +73,7 @@ function intervalLabel(seconds: number, tx: Tx) {
 const ALERT_TYPES = ["down", "recover", "slow", "cert", "availability", "schedule"] as const;
 const DEFAULT_ALERTS = ["down", "recover", "slow", "cert", "availability"];
 
-type Draft = { id?: string; line?: string; name: string; spec: ProbeSpec; nodes: string[]; interval: number; rules: Rules; enabled: boolean; site?: string; endAt?: string; maintenance?: Window[] };
+type Draft = { id?: string; line?: string; name: string; spec: ProbeSpec; nodes: string[]; interval: number; rules: Rules; enabled: boolean; site?: string; endAt?: string; maintenance?: Window[]; tags?: string[]; heartbeatToken?: string };
 
 /** datetime-local value in the browser's zone. */
 function localInput(iso?: string) {
@@ -95,7 +97,7 @@ function CheckEditor({ draft, setDraft, nodes, onClose, onSaved }: { draft: Draf
   const save = async () => {
     setBusy(true);
     try {
-      const payload = { name: draft.name, spec: { ...draft.spec, headers: (draft.spec.headers || []).filter((line) => line.trim()) }, nodes: draft.nodes, interval: Math.max(draft.interval, minimum), rules: draft.rules, enabled: draft.enabled, site: draft.site, endAt: draft.endAt || "", maintenance: draft.maintenance || [] };
+      const payload = { name: draft.name, spec: { ...draft.spec, headers: (draft.spec.headers || []).filter((line) => line.trim()) }, nodes: draft.nodes, interval: Math.max(draft.interval, minimum), rules: draft.rules, enabled: draft.enabled, site: draft.site, endAt: draft.endAt || "", maintenance: draft.maintenance || [], tags: (draft.tags || []).map((t) => t.trim()).filter(Boolean) };
       const response = draft.id ? await v8Api.updateProbeCheck(draft.id, payload) : await v8Api.createProbeCheck(payload);
       if (!response.success) throw responseError(response, t);
       toast(draft.id ? tx("已保存", "Saved") : tx("已创建，马上开始第一次检测", "Created; the first probe runs shortly"));
@@ -144,10 +146,30 @@ function CheckEditor({ draft, setDraft, nodes, onClose, onSaved }: { draft: Draf
                 <Input className={`w-auto ${inputClass}`} inputMode="numeric" value={draft.rules.latencyMs || ""} onChange={(event) => rule({ latencyMs: Number(event.target.value) || 0 })} />
               </label>
             )}
-            {(draft.spec.kind === "ssl" || draft.spec.kind === "http" && draft.spec.target.startsWith("https://")) && (
-              <label className="space-y-1 text-xs text-muted-foreground">{tx("证书剩余天数少于时提醒", "Warn when the certificate expires within (days)")}
+            {draft.spec.kind === "http" && (
+              <label className="space-y-1 text-xs text-muted-foreground">{tx("TTFB 首字节超过（毫秒）视为变慢，留空不检查", "Slow TTFB above (ms), empty = off")}
+                <Input className={`w-auto ${inputClass}`} inputMode="numeric" value={draft.rules.ttfbMs || ""} onChange={(event) => rule({ ttfbMs: Number(event.target.value) || 0 })} />
+              </label>
+            )}
+            {(draft.spec.kind === "ssl" || draft.spec.kind === "domain" || (draft.spec.kind === "http" && draft.spec.target.startsWith("https://"))) && (
+              <label className="space-y-1 text-xs text-muted-foreground">{tx("证书/域名剩余天数少于时提醒", "Warn when cert/domain expires within (days)")}
                 <Input className={`w-auto ${inputClass}`} inputMode="numeric" value={draft.rules.certDays || ""} onChange={(event) => rule({ certDays: Number(event.target.value) || 0 })} />
               </label>
+            )}
+            <label className="space-y-1 text-xs text-muted-foreground">{tx("分组标签（逗号分隔，如 生产, 支付）", "Tags (comma separated, e.g. prod, api)")}
+              <Input className={`w-auto ${inputClass}`} value={(draft.tags || []).join(", ")} placeholder="prod, core" onChange={(event) => setDraft({ ...draft, tags: event.target.value.split(/[,，]/).map((s) => s.trim()) })} />
+            </label>
+            <label className="space-y-1 text-xs text-muted-foreground">{tx("持续故障超过（分钟）触发升级告警，0=关闭", "Escalate alert after (min down), 0=off")}
+              <Input className={`w-auto ${inputClass}`} inputMode="numeric" value={draft.rules.escalateAfterMin || ""} placeholder="15" onChange={(event) => rule({ escalateAfterMin: Number(event.target.value) || 0 })} />
+            </label>
+            <label className="space-y-1 text-xs text-muted-foreground sm:col-span-2">{tx("故障自愈 / 联动 Webhook（可选，故障时 POST JSON）", "Remediation Webhook URL (optional, POST JSON on down)")}
+              <Input className={`w-auto ${inputClass} font-mono`} value={draft.rules.remediationWebhook || ""} placeholder="https://ops.example.com/hooks/probe-down" onChange={(event) => rule({ remediationWebhook: event.target.value.trim() })} />
+            </label>
+            {draft.spec.kind === "heartbeat" && draft.heartbeatToken && (
+              <div className="space-y-1 rounded-lg border bg-muted/30 p-2.5 text-xs sm:col-span-2">
+                <p className="font-medium text-foreground">{tx("心跳上报 URL（在定时任务结束时 curl 此地址）", "Heartbeat Push URL (curl this on job completion)")}</p>
+                <p className="break-all font-mono text-muted-foreground">{`${panelOrigin()}/probe/heartbeat/${draft.heartbeatToken}`}</p>
+              </div>
             )}
             <label className="space-y-1 text-xs text-muted-foreground">{tx("24 小时可用率低于（%）时告警，留空不检查", "Alert when 24h availability drops below (%), empty = off")}
               <Input className={`w-auto ${inputClass}`} inputMode="decimal" value={draft.rules.availability || ""} placeholder="99.5" onChange={(event) => rule({ availability: Math.min(100, Number(event.target.value) || 0) })} />
@@ -372,10 +394,79 @@ export function ProbePage() {
   const averageAvailability = watched.length ? watched.reduce((sum, check) => sum + check.availability24h, 0) / watched.length : -1;
   const openIncidents = incidents.filter((incident) => !incident.resolvedAt).length;
   const needle = query.trim().toLowerCase();
+  const [tagFilter, setTagFilter] = useState("");
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importJson, setImportJson] = useState("");
+  const [importBusy, setImportBusy] = useState(false);
+
+  const allTags = useMemo(() => {
+    const s = new Set<string>();
+    for (const c of list) for (const tg of c.tags || []) s.add(tg);
+    return [...s].sort();
+  }, [list]);
   const shown = list
-    .filter((check) => (!filter || standing(check) === filter) && (!needle || `${check.name} ${check.spec.target}`.toLowerCase().includes(needle)))
+    .filter((check) =>
+      (!filter || standing(check) === filter) &&
+      (!tagFilter || (check.tags || []).includes(tagFilter)) &&
+      (!needle || `${check.name} ${check.spec.target} ${(check.tags || []).join(" ")}`.toLowerCase().includes(needle))
+    )
     .sort((a, b) => STANDING_ORDER[standing(a)] - STANDING_ORDER[standing(b)] || a.name.localeCompare(b.name));
-  const editDraft = (check: ProbeCheck): Draft => ({ id: check.id, line: check.line, name: check.name, spec: check.spec, nodes: check.nodes, interval: check.interval, rules: check.rules, enabled: check.enabled, site: check.site, endAt: check.endAt, maintenance: check.maintenance });
+  const editDraft = (check: ProbeCheck): Draft => ({ id: check.id, line: check.line, name: check.name, spec: check.spec, nodes: check.nodes, interval: check.interval, rules: check.rules, enabled: check.enabled, site: check.site, endAt: check.endAt, maintenance: check.maintenance, tags: check.tags, heartbeatToken: check.heartbeatToken });
+
+  const toggleSelect = (id: string) => setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  const runBatchAction = async (action: string, extra: Record<string, unknown> = {}) => {
+    if (!selectedIds.length) return;
+    if (action === "delete" && !await confirm(tx("确认批量删除选中的 {n} 条拨测？", "Delete {n} selected probes?", { n: selectedIds.length }), { title: tx("批量删除", "Batch delete"), confirmLabel: tx("删除", "Delete"), destructive: true })) return;
+    setBatchBusy(true);
+    try {
+      const res = await v8Api.call<{ success: boolean; affected?: number }>("POST", "/api/v8/probe/checks/batch", { ids: selectedIds, action, ...extra });
+      toast(tx("批量操作完成（影响 {n} 条）", "Batch action done ({n} affected)", { n: res.affected ?? selectedIds.length }));
+      setSelectedIds([]);
+      setTick((v) => v + 1);
+    } catch (error) {
+      toast(tx("批量操作失败", "Batch action failed"), errorMessage(error, t));
+    } finally {
+      setBatchBusy(false);
+    }
+  };
+  const exportChecksJson = () => {
+    const sanitized = list.map((c) => ({
+      name: c.name,
+      spec: {
+        ...c.spec,
+        headers: (c.spec.headers || []).filter((h) => !/^(authorization|cookie|x-api-key)\s*:/i.test(h.trim())),
+      },
+      nodes: c.nodes,
+      interval: c.interval,
+      rules: c.rules,
+      enabled: c.enabled,
+      tags: c.tags || [],
+    }));
+    const blob = new Blob([JSON.stringify(sanitized, null, 2)], { type: "application/json;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `probe-checks-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast(tx("已导出 {n} 条拨测配置（已自动脱敏敏感请求头）", "Exported {n} probes (sensitive headers stripped)", { n: sanitized.length }));
+  };
+  const runImportJson = async () => {
+    let arr: unknown;
+    try { arr = JSON.parse(importJson); } catch { toast(tx("JSON 格式无效", "Invalid JSON")); return; }
+    if (!Array.isArray(arr) || !arr.length) { toast(tx("请粘贴非空数组 JSON", "Paste a non-empty JSON array")); return; }
+    setImportBusy(true);
+    let ok = 0, fail = 0;
+    for (const item of arr) {
+      try { await v8Api.call("POST", "/api/v8/probe/checks", item); ok++; } catch { fail++; }
+    }
+    setImportBusy(false);
+    toast(tx("导入完成：成功 {ok}，失败 {fail}", "Imported: {ok} ok, {fail} failed", { ok, fail }));
+    if (ok > 0) setTick((v) => v + 1);
+    if (fail === 0) { setImportOpen(false); setImportJson(""); }
+  };
   const runNow = async (check: ProbeCheck) => {
     setBusy(check.id);
     try {
@@ -420,6 +511,8 @@ export function ProbePage() {
         <PageBarActions className="ml-auto flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onClick={() => setSettingsOpen(true)}><Settings2 className="h-4 w-4" />{tx("拨测设置", "Settings")}</Button>
           <Button variant="outline" size="sm" onClick={() => setTick((value) => value + 1)}><RefreshCw className={cn("h-4 w-4", checks.loading && "animate-spin")} />{t("common.refresh")}</Button>
+          {list.length > 0 && <Button variant="outline" size="sm" onClick={exportChecksJson}><Download className="h-4 w-4" />{tx("导出", "Export")}</Button>}
+          <Button variant="outline" size="sm" onClick={() => setImportOpen((v) => !v)}><Upload className="h-4 w-4" />{tx("导入", "Import")}</Button>
           <Button variant="outline" size="sm" onClick={() => setBatchOpen(true)}><ListPlus className="h-4 w-4" />{tx("批量添加", "Add in bulk")}</Button>
           <Button size="sm" onClick={() => setDraft(newDraft())}><Plus className="h-4 w-4" />{tx("新建定时拨测", "New probe")}</Button>
         </PageBarActions>
@@ -467,22 +560,49 @@ export function ProbePage() {
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative min-w-[14rem] flex-1">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                <Input className={`w-auto ${cn(inputClass, "pl-9")}`} value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tx("搜索名称或目标", "Search name or target")} aria-label={tx("搜索", "Search")} />
+                <Input className={`w-auto ${cn(inputClass, "pl-9")}`} value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tx("搜索名称、目标或标签", "Search name, target or tag")} aria-label={tx("搜索", "Search")} />
               </div>
+              {allTags.length > 0 && (
+                <Select className={`w-auto ${cn(inputClass, "w-36")}`} value={tagFilter} onChange={(event) => setTagFilter(event.target.value)} aria-label={tx("标签", "Tag")}>
+                  <option value="">{tx("全部标签", "All tags")}</option>
+                  {allTags.map((tg) => <option key={tg} value={tg}>#{tg}</option>)}
+                </Select>
+              )}
               <Select className={`w-auto ${cn(inputClass, "w-40")}`} value={filter} onChange={(event) => setFilter(event.target.value)} aria-label={tx("状态", "State")}>
                 <option value="">{tx("全部状态", "All states")}</option>
                 {Object.keys(STANDING_ORDER).map((key) => <option key={key} value={key}>{standingLabel[key]}{counts[key] ? ` (${counts[key]})` : ""}</option>)}
               </Select>
             </div>
+            {importOpen && (
+              <div className="space-y-2 rounded-xl border bg-card p-3 text-xs">
+                <p className="font-medium">{tx("导入拨测配置 (JSON 数组)", "Import probe checks (JSON array)")}</p>
+                <Textarea rows={5} className="font-mono text-xs" value={importJson} onChange={(e) => setImportJson(e.target.value)} placeholder={tx("粘贴导出的 JSON 配置数组…", "Paste exported JSON array...")} />
+                <div className="flex justify-end gap-2">
+                  <Button size="sm" variant="outline" onClick={() => setImportOpen(false)}>{t("common.cancel")}</Button>
+                  <Button size="sm" loading={importBusy} onClick={() => void runImportJson()}>{tx("开始导入", "Import")}</Button>
+                </div>
+              </div>
+            )}
+            {selectedIds.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-primary/30 bg-primary/5 px-3 py-2 text-xs">
+                <span className="font-medium">{tx("已选 {n} 项", "{n} selected", { n: selectedIds.length })}</span>
+                <Button size="sm" variant="outline" className="h-7" disabled={batchBusy} onClick={() => void runBatchAction("enable")}>{tx("批量启用", "Enable")}</Button>
+                <Button size="sm" variant="outline" className="h-7" disabled={batchBusy} onClick={() => void runBatchAction("disable")}>{tx("批量停用", "Disable")}</Button>
+                <Button size="sm" variant="outline" className="h-7" disabled={batchBusy} onClick={() => void runBatchAction("mute", { muteMinutes: 60 })}>{tx("批量静默 1h", "Mute 1h")}</Button>
+                <Button size="sm" variant="outline" className="h-7 text-destructive" disabled={batchBusy} onClick={() => void runBatchAction("delete")}>{tx("批量删除", "Delete")}</Button>
+                <PlainButton type="button" className="ml-auto text-muted-foreground hover:text-foreground" onClick={() => setSelectedIds([])}>{tx("清空选择", "Clear")}</PlainButton>
+              </div>
+            )}
             {!shown.length ? <p className="rounded-xl border p-8 text-center text-sm text-muted-foreground">{tx("没有符合条件的拨测", "No matching probes")}</p> : (
           <div className="divide-y rounded-xl border bg-card">
             {shown.map((check) => {
               const muted = check.mutedUntil && new Date(check.mutedUntil).getTime() > Date.now();
               return (
                 <div key={check.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+                  <Checkbox checked={selectedIds.includes(check.id)} onChange={() => toggleSelect(check.id)} aria-label={check.name} />
                   <PlainButton type="button" className="min-w-[14rem] flex-1 text-left" onClick={() => setDetailId(check.id)}>
-                    <p className="flex flex-wrap items-center gap-2 text-sm font-medium">{stateBadge(check, tx)}<span className="truncate">{check.name}</span>{check.line && <Badge variant="outline" title={tx("概览卡片上的三网线路，只记录不告警；删除后可在概览重新开启", "A carrier line on the overview cards: recorded, never alerted on. Turn it on again from the overview after deleting")}>{tx("三网", "Carrier line")}</Badge>}{muted && <span className="inline-flex items-center gap-1 text-xs font-normal text-muted-foreground" title={tx("告警静默至 {t}", "Muted until {t}", { t: formatTimestamp(check.mutedUntil) })}><BellOff className="h-3.5 w-3.5" />{tx("静默中", "Muted")}</span>}</p>
-                    <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">{kindLabel(check.spec.kind, tx)} · {check.spec.target}{check.spec.port ? `:${check.spec.port}` : ""} · {tx("{n} 个节点", "{n} nodes", { n: check.nodes.length })} · {intervalLabel(check.interval, tx)}</p>
+                    <p className="flex flex-wrap items-center gap-2 text-sm font-medium">{stateBadge(check, tx)}<span className="truncate">{check.name}</span>{(check.tags || []).map((tg) => <Badge key={tg} variant="outline" className="text-micro">#{tg}</Badge>)}{check.line && <Badge variant="outline" title={tx("概览卡片上的三网线路，只记录不告警；删除后可在概览重新开启", "A carrier line on the overview cards: recorded, never alerted on. Turn it on again from the overview after deleting")}>{tx("三网", "Carrier line")}</Badge>}{muted && <span className="inline-flex items-center gap-1 text-xs font-normal text-muted-foreground" title={tx("告警静默至 {t}", "Muted until {t}", { t: formatTimestamp(check.mutedUntil) })}><BellOff className="h-3.5 w-3.5" />{tx("静默中", "Muted")}</span>}</p>
+                    <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">{kindLabel(check.spec.kind, tx)} · {check.spec.kind === "heartbeat" && check.heartbeatToken ? `${panelOrigin()}/probe/heartbeat/${check.heartbeatToken}` : `${check.spec.target}${check.spec.port ? `:${check.spec.port}` : ""}`} · {tx("{n} 个节点", "{n} nodes", { n: check.nodes.length })} · {intervalLabel(check.interval, tx)}</p>
                     {check.lastSummary && <p className={cn("mt-0.5 truncate text-xs", check.state === "down" ? "text-destructive" : "text-muted-foreground")} title={check.lastSummary}>{localize(chineseErrorPhrases(check.lastSummary), englishServerMessage(check.lastSummary) || check.lastSummary)}{check.certNotice ? ` · ${check.certNotice}` : ""}{check.availNotice ? ` · ${check.availNotice}` : ""}</p>}
                   </PlainButton>
                   <div className="w-52 max-w-full overflow-hidden" title={tx("最近 48 次：高度为响应时间，红色失败，灰色未执行", "Last 48 runs: height = response time, red = failed, grey = not run")}><RunBars recent={check.recent} /></div>

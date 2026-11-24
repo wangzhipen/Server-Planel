@@ -40,7 +40,9 @@ const (
 
 // panelOnly kinds ask third-party services from the panel; other nodes
 // would only repeat the same question.
-func panelOnly(kind string) bool { return kind == KindICP || kind == KindIP }
+func panelOnly(kind string) bool {
+	return kind == KindICP || kind == KindIP || kind == KindDomain || kind == KindHeartbeat
+}
 
 // oneOff kinds are lookups, not something to watch.
 func oneOff(kind string) bool { return kind == KindTrace || kind == KindICP || kind == KindIP }
@@ -48,16 +50,20 @@ func oneOff(kind string) bool { return kind == KindTrace || kind == KindICP || k
 // Spec is what to probe and how to judge one node's answer.
 type Spec struct {
 	Kind   string `json:"kind"`
-	Target string `json:"target"` // URL (http), host (ping/dns/ssl/trace), host (tcp)
+	Target string `json:"target"` // URL (http/ws/grpc), host (ping/dns/ssl/trace/tcp/udp/domain)
 	Port   int    `json:"port,omitempty"`
-	// HTTP
-	Method        string   `json:"method,omitempty"`       // GET | HEAD | POST
-	Headers       []string `json:"headers,omitempty"`      // "Name: value"
-	Body          string   `json:"body,omitempty"`         // POST body
-	NoRedirect    bool     `json:"noRedirect,omitempty"`   // judge the first response
-	ExpectStatus  string   `json:"expectStatus,omitempty"` // "2xx,3xx" (default) or codes "200,301"
-	Keyword       string   `json:"keyword,omitempty"`
-	KeywordAbsent bool     `json:"keywordAbsent,omitempty"` // fail when the keyword IS present
+	// HTTP / WS
+	Method             string   `json:"method,omitempty"`             // GET | HEAD | POST | PUT | PATCH | DELETE | OPTIONS
+	Headers            []string `json:"headers,omitempty"`            // "Name: value"
+	Body               string   `json:"body,omitempty"`               // request body or WS/UDP probe payload
+	NoRedirect         bool     `json:"noRedirect,omitempty"`         // judge the first response
+	ExpectStatus       string   `json:"expectStatus,omitempty"`       // "2xx,3xx" (default) or codes "200,301"
+	Keyword            string   `json:"keyword,omitempty"`
+	KeywordAbsent      bool     `json:"keywordAbsent,omitempty"`      // fail when the keyword IS present
+	InsecureSkipVerify bool     `json:"insecureSkipVerify,omitempty"` // allow self-signed TLS certs
+	ResolveIP          string   `json:"resolveIp,omitempty"`          // pin origin IP while preserving Host & SNI (bypass CDN)
+	// Heartbeat (Push monitor)
+	GraceSec int `json:"graceSec,omitempty"` // grace period in seconds beyond interval
 	// DNS
 	RecordType string   `json:"recordType,omitempty"` // A AAAA CNAME MX TXT NS
 	DNSServer  string   `json:"dnsServer,omitempty"`  // IP; empty = the node's resolver
@@ -80,7 +86,8 @@ type Rules struct {
 	FailCount int    `json:"failCount"`           // consecutive failing runs before an incident (default 2)
 	Quorum    string `json:"quorum"`              // majority | any | all: how many nodes must fail for the run to fail
 	LatencyMs int    `json:"latencyMs,omitempty"` // median above this for FailCount runs = slow
-	CertDays  int    `json:"certDays,omitempty"`  // certificate expiring within this many days
+	TTFBMs    int    `json:"ttfbMs,omitempty"`    // HTTP TTFB above this = slow
+	CertDays  int    `json:"certDays,omitempty"`  // certificate / domain expiring within this many days
 	// Availability alerts when the 24-hour availability drops below it (percent).
 	Availability float64 `json:"availability,omitempty"`
 	// SLO is the 30-day availability promised (percent, e.g. 99.9); the
@@ -92,6 +99,11 @@ type Rules struct {
 	// Channels limits alerts to these notification channels; empty means
 	// every channel subscribed to probe alerts.
 	Channels []string `json:"channels,omitempty"`
+	// EscalateAfterMin sends an escalated critical alert if still down after N minutes.
+	EscalateAfterMin int      `json:"escalateAfterMin,omitempty"`
+	EscalateChannels []string `json:"escalateChannels,omitempty"`
+	// RemediationWebhook fires a best-effort POST JSON webhook when a down incident opens.
+	RemediationWebhook string `json:"remediationWebhook,omitempty"`
 }
 
 var alertTypes = map[string]bool{"down": true, "recover": true, "slow": true, "cert": true, "availability": true, "schedule": true}
@@ -136,6 +148,11 @@ type Check struct {
 	// It is watched for the overview's latency and loss, never alerted on: a
 	// server abroad losing packets to a carrier at night is not an outage.
 	Line string `json:"line,omitempty"`
+	// Tags group checks by service/environment (Stage 4).
+	Tags []string `json:"tags,omitempty"`
+	// HeartbeatToken & LastBeatAt power passive push monitors (Stage 1).
+	HeartbeatToken string     `json:"heartbeatToken,omitempty"`
+	LastBeatAt     *time.Time `json:"lastBeatAt,omitempty"`
 }
 
 // Result is one node's answer to one probe.
@@ -169,6 +186,8 @@ type Summary struct {
 	AvgMs    float64 `json:"avgMs"`
 	MaxMs    float64 `json:"maxMs"`
 	MedianMs float64 `json:"medianMs"`
+	P95Ms    float64 `json:"p95Ms,omitempty"`
+	P99Ms    float64 `json:"p99Ms,omitempty"`
 }
 
 type Incident struct {
@@ -230,8 +249,15 @@ func (s Spec) Normalize() (Spec, error) {
 		if s.Method == "" {
 			s.Method = "GET"
 		}
-		if s.Method != "GET" && s.Method != "HEAD" && s.Method != "POST" {
-			return s, fmt.Errorf("%w: method must be GET, HEAD or POST", ErrInvalid)
+		switch s.Method {
+		case "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS":
+		default:
+			return s, fmt.Errorf("%w: method must be GET, HEAD, POST, PUT, PATCH, DELETE or OPTIONS", ErrInvalid)
+		}
+		if s.ResolveIP = strings.TrimSpace(s.ResolveIP); s.ResolveIP != "" {
+			if net.ParseIP(s.ResolveIP) == nil {
+				return s, fmt.Errorf("%w: resolveIp must be a valid IP address", ErrInvalid)
+			}
 		}
 		headers := []string{}
 		for _, line := range s.Headers {
@@ -246,7 +272,7 @@ func (s Spec) Normalize() (Spec, error) {
 			headers = append(headers, strings.TrimSpace(name)+": "+strings.TrimSpace(value))
 		}
 		s.Headers = headers
-		if s.Method != "POST" {
+		if s.Method != "POST" && s.Method != "PUT" && s.Method != "PATCH" && s.Method != "DELETE" {
 			s.Body = ""
 		}
 		if len(s.Body) > 64<<10 {
@@ -268,9 +294,46 @@ func (s Spec) Normalize() (Spec, error) {
 		if s.Steps, err = normalizeSteps(s.Steps); err != nil {
 			return s, err
 		}
-	case KindPing, KindTrace, KindDNS, KindSSL, KindTCP, KindPollution, KindICP, KindIP:
+	case KindWebSocket:
+		if !strings.Contains(s.Target, "://") {
+			s.Target = "wss://" + s.Target
+		}
+		parsed, err := url.Parse(s.Target)
+		if err != nil || (parsed.Scheme != "ws" && parsed.Scheme != "wss") || !validHost(parsed.Hostname()) || parsed.User != nil {
+			return s, fmt.Errorf("%w: enter a ws:// or wss:// URL", ErrInvalid)
+		}
+		if len(s.Body) > 16<<10 {
+			return s, fmt.Errorf("%w: websocket probe payload too large", ErrInvalid)
+		}
+	case KindGRPC:
+		raw := s.Target
+		if !strings.Contains(raw, "://") {
+			raw = "https://" + raw
+		}
+		parsed, err := url.Parse(raw)
+		if err != nil || !validHost(parsed.Hostname()) {
+			return s, fmt.Errorf("%w: enter a gRPC host:port or http(s)://host:port", ErrInvalid)
+		}
+		if parsed.Port() == "" && s.Port == 0 {
+			if parsed.Scheme == "http" {
+				s.Port = 50051
+			} else {
+				s.Port = 443
+			}
+		}
+	case KindHeartbeat:
+		if s.Target == "" {
+			s.Target = "heartbeat"
+		}
+		if s.GraceSec < 0 || s.GraceSec > 86400 {
+			return s, fmt.Errorf("%w: graceSec must be 0..86400", ErrInvalid)
+		}
+		if s.GraceSec == 0 {
+			s.GraceSec = 60
+		}
+	case KindPing, KindTrace, KindDNS, KindSSL, KindTCP, KindUDP, KindPollution, KindICP, KindIP, KindDomain:
 		s.Target = strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(s.Target, "https://"), "http://"), "/")
-		if host, port, err := net.SplitHostPort(s.Target); err == nil && s.Kind != KindDNS {
+		if host, port, err := net.SplitHostPort(s.Target); err == nil && s.Kind != KindDNS && s.Kind != KindDomain {
 			s.Target = host
 			if s.Port == 0 {
 				fmt.Sscanf(port, "%d", &s.Port)
@@ -282,13 +345,13 @@ func (s Spec) Normalize() (Spec, error) {
 		if !validHost(s.Target) {
 			return s, fmt.Errorf("%w: enter a domain or IP address", ErrInvalid)
 		}
-		if (s.Kind == KindPollution || s.Kind == KindICP) && net.ParseIP(s.Target) != nil {
+		if (s.Kind == KindPollution || s.Kind == KindICP || s.Kind == KindDomain) && net.ParseIP(s.Target) != nil {
 			return s, fmt.Errorf("%w: enter a domain", ErrInvalid)
 		}
 		switch s.Kind {
-		case KindTCP:
+		case KindTCP, KindUDP:
 			if s.Port < 1 || s.Port > 65535 {
-				return s, fmt.Errorf("%w: TCP needs a port", ErrInvalid)
+				return s, fmt.Errorf("%w: %s needs a port", ErrInvalid, strings.ToUpper(s.Kind))
 			}
 		case KindSSL:
 			if s.Port == 0 {
@@ -338,8 +401,12 @@ func (s Spec) Normalize() (Spec, error) {
 
 // Host is the name the spec connects to.
 func (s Spec) Host() string {
-	if s.Kind == KindHTTP {
-		if parsed, err := url.Parse(s.Target); err == nil {
+	if s.Kind == KindHTTP || s.Kind == KindWebSocket || s.Kind == KindGRPC {
+		raw := s.Target
+		if !strings.Contains(raw, "://") {
+			raw = "https://" + raw
+		}
+		if parsed, err := url.Parse(raw); err == nil {
 			return parsed.Hostname()
 		}
 	}
@@ -414,8 +481,32 @@ func (c Check) normalize() (Check, error) {
 	default:
 		c.Rules.Quorum = "majority"
 	}
-	if c.Rules.LatencyMs < 0 || c.Rules.CertDays < 0 || c.Rules.CertDays > 365 || c.Rules.Availability < 0 || c.Rules.Availability > 100 || c.Rules.SLO < 0 || c.Rules.SLO >= 100 || (c.Rules.SLO > 0 && c.Rules.SLO < 50) {
+	if c.Rules.LatencyMs < 0 || c.Rules.TTFBMs < 0 || c.Rules.CertDays < 0 || c.Rules.CertDays > 365 || c.Rules.Availability < 0 || c.Rules.Availability > 100 || c.Rules.SLO < 0 || c.Rules.SLO >= 100 || (c.Rules.SLO > 0 && c.Rules.SLO < 50) || c.Rules.EscalateAfterMin < 0 || c.Rules.EscalateAfterMin > 10080 {
 		return c, ErrInvalid
+	}
+	if wh := strings.TrimSpace(c.Rules.RemediationWebhook); wh != "" {
+		parsed, perr := url.Parse(wh)
+		if perr != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || !validHost(parsed.Hostname()) {
+			return c, fmt.Errorf("%w: remediationWebhook must be an http(s) URL", ErrInvalid)
+		}
+		c.Rules.RemediationWebhook = wh
+	}
+	cleanTags := []string{}
+	seenTag := map[string]bool{}
+	for _, tg := range c.Tags {
+		tg = strings.TrimSpace(tg)
+		if tg == "" || len([]rune(tg)) > 32 || seenTag[tg] {
+			continue
+		}
+		seenTag[tg] = true
+		cleanTags = append(cleanTags, tg)
+		if len(cleanTags) >= 10 {
+			break
+		}
+	}
+	c.Tags = cleanTags
+	if c.Spec.Kind == KindHeartbeat && c.HeartbeatToken == "" {
+		c.HeartbeatToken = newToken()
 	}
 	for _, kind := range c.Rules.Notify {
 		if !alertTypes[kind] {

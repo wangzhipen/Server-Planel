@@ -11,6 +11,7 @@ import type { K8sCluster } from "./k8s-format";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { VirtualList } from "@/components/ui/virtual-list";
 
 const MAX_LINES = 5000;
 const control = "h-8 rounded-md border bg-background px-2 text-xs outline-none focus:ring-2 focus:ring-ring";
@@ -33,11 +34,10 @@ export function K8sLogs({ cluster, namespace, pod, containers, initialContainer,
   const [lines, setLines] = useState<string[]>([]);
   const [state, setState] = useState<{ status: "loading" | "live" | "ended" | "error"; skipped: number; message?: string }>({ status: "loading", skipped: 0 });
   const [paused, setPaused] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  const pinned = useRef(true);
   const pausedRef = useRef(false);
   pausedRef.current = paused;
   const buffer = useRef<string[]>([]);
+  const flushRaf = useRef<number | null>(null);
   useEffect(() => {
     setLines([]);
     buffer.current = [];
@@ -55,7 +55,12 @@ export function K8sLogs({ cluster, namespace, pod, containers, initialContainer,
       setState((s) => ({ status: "live", skipped: s.skipped + (event.skipped || 0) }));
       if (event.lines?.length) {
         buffer.current = [...buffer.current, ...event.lines].slice(-MAX_LINES);
-        if (!pausedRef.current) setLines(buffer.current);
+        if (!pausedRef.current && flushRaf.current === null) {
+          flushRaf.current = window.requestAnimationFrame(() => {
+            flushRaf.current = null;
+            if (!pausedRef.current) setLines(buffer.current);
+          });
+        }
       }
     };
     source.onerror = () => {
@@ -63,13 +68,15 @@ export function K8sLogs({ cluster, namespace, pod, containers, initialContainer,
       // the source; a dropped connection retries by itself.
       if (source.readyState === EventSource.CLOSED) setState((s) => ({ ...s, status: s.status === "live" ? "ended" : "error", message: s.status === "live" ? undefined : localize("无法读取日志（容器还没启动、没有上次崩溃的日志，或你没有权限）", "Cannot read the log (not started, no previous run, or no permission)") }));
     };
-    return () => source.close();
+    return () => {
+      source.close();
+      if (flushRaf.current !== null) {
+        window.cancelAnimationFrame(flushRaf.current);
+        flushRaf.current = null;
+      }
+    };
   }, [cluster.id, namespace, pod, container, previous, follow, timestamps, tail]);
   useEffect(() => { if (!paused) setLines(buffer.current); }, [paused]);
-  useEffect(() => {
-    const element = box.current;
-    if (element && pinned.current) element.scrollTop = element.scrollHeight;
-  }, [lines]);
   const shown = useMemo(() => {
     const text = filter.trim().toLowerCase();
     return text ? lines.filter((line) => line.toLowerCase().includes(text)) : lines;
@@ -95,14 +102,21 @@ export function K8sLogs({ cluster, namespace, pod, containers, initialContainer,
         <a href={download} className="inline-flex h-8 items-center gap-1 rounded-md px-2 hover:bg-muted" download><Download className="h-4 w-4" />{localize("下载", "Download")}</a>
         <Button size="sm" variant="ghost" title={t("k8sHistory.podLogsHint")} onClick={() => openAppPath(appPath(storedLogsPath(namespace, pod, container)))}><History className="h-4 w-4" />{t("k8sHistory.podLogs")}</Button>
       </div>
-      <div ref={box} onScroll={(event) => { const el = event.currentTarget; pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}
-        className="h-[55vh] overflow-auto rounded-lg bg-code p-3 font-mono text-micro leading-5 text-code-foreground">
-        {shown.map((line, index) => <div key={index} className="whitespace-pre-wrap break-all">{line || " "}</div>)}
-        {state.status === "loading" && <p className="text-code-muted">{localize("正在连接…", "Connecting…")}</p>}
-        {state.status === "live" && shown.length === 0 && <p className="text-code-muted">{follow && !previous ? localize("已连接，容器暂时没有输出日志，有新内容会自动显示。", "Connected; the container has not logged anything yet. New lines appear here.") : localize("没有日志", "No log lines")}</p>}
-        {state.status === "error" && <p className="text-code-error">{state.message}</p>}
-        {state.status === "ended" && <p className="text-code-muted">{localize("—— 日志结束 ——", "— end of log —")}</p>}
-      </div>
+      <VirtualList
+        items={shown}
+        itemHeight={20}
+        followBottom
+        className="h-[55vh] overflow-auto rounded-lg bg-code p-3 font-mono text-micro leading-5 text-code-foreground"
+        renderItem={(line, index) => <div key={index} className="whitespace-pre-wrap break-all">{line || " "}</div>}
+        footer={
+          <>
+            {state.status === "loading" && <p className="text-code-muted">{localize("正在连接…", "Connecting…")}</p>}
+            {state.status === "live" && shown.length === 0 && <p className="text-code-muted">{follow && !previous ? localize("已连接，容器暂时没有输出日志，有新内容会自动显示。", "Connected; the container has not logged anything yet. New lines appear here.") : localize("没有日志", "No log lines")}</p>}
+            {state.status === "error" && <p className="text-code-error">{state.message}</p>}
+            {state.status === "ended" && <p className="text-code-muted">{localize("—— 日志结束 ——", "— end of log —")}</p>}
+          </>
+        }
+      />
       <p className="text-xs text-muted-foreground">
         {paused ? localize("已暂停显示（仍在接收）", "Display paused (still receiving)") : ""}
         {state.skipped > 0 ? localize(" 输出太快，已跳过 {n} 行以免占满连接；可以下载完整日志。", " Output too fast: {n} lines skipped; download the full log.", { n: state.skipped }) : ""}
@@ -234,11 +248,24 @@ export function K8sMergedLogs({ cluster, namespace, pods, containers }: { cluste
         <Input className={cn(control, "min-w-[8rem] flex-1")} value={filter} onChange={(event) => setFilter(event.target.value)} placeholder={localize("在所有 Pod 里搜索", "Search all pods")} />
         <Button size="sm" variant="ghost" disabled={loading} onClick={() => setRound((value) => value + 1)}>{localize("刷新", "Refresh")}</Button>
       </div>
-      <div className="h-[55vh] overflow-auto rounded-lg bg-code p-3 font-mono text-micro leading-5 text-code-foreground">
-        {shown.map((line, index) => <div key={index} className="whitespace-pre-wrap break-all"><span className={cn("mr-2", color(line.pod))}>{line.pod}</span>{line.time ? <span className="mr-2 text-code-muted">{line.time.replace("T", " ").replace(/\.\d+/, "").replace("Z", "")}</span> : null}{line.text || " "}</div>)}
-        {loading && <p className="text-code-muted">{localize("正在读取各 Pod 的日志…", "Reading each pod's log…")}</p>}
-        {!loading && !shown.length && <p className="text-code-muted">{filter ? localize("没有匹配的行", "No matching lines") : localize("没有日志", "No log lines")}</p>}
-      </div>
+      <VirtualList
+        items={shown}
+        itemHeight={20}
+        className="h-[55vh] overflow-auto rounded-lg bg-code p-3 font-mono text-micro leading-5 text-code-foreground"
+        renderItem={(line, index) => (
+          <div key={index} className="whitespace-pre-wrap break-all">
+            <span className={cn("mr-2", color(line.pod))}>{line.pod}</span>
+            {line.time ? <span className="mr-2 text-code-muted">{line.time.replace("T", " ").replace(/\.\d+/, "").replace("Z", "")}</span> : null}
+            {line.text || " "}
+          </div>
+        )}
+        footer={
+          <>
+            {loading && <p className="text-code-muted">{localize("正在读取各 Pod 的日志…", "Reading each pod's log…")}</p>}
+            {!loading && !shown.length && <p className="text-code-muted">{filter ? localize("没有匹配的行", "No matching lines") : localize("没有日志", "No log lines")}</p>}
+          </>
+        }
+      />
       <p className="text-xs text-muted-foreground">
         {localize("按时间合并了 {n} 个 Pod 的日志。", "Merged by time from {n} pods.", { n: shownPods.length - failed.length })}
         {pods.length > MERGED_POD_LIMIT ? localize(" 只读取前 {n} 个 Pod。", " Only the first {n} pods are read.", { n: MERGED_POD_LIMIT }) : ""}

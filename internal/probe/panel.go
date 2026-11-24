@@ -139,10 +139,17 @@ func panelRequest(ctx context.Context, spec Spec, result *Result) *answer {
 	var remote string
 	dialer := newDialer(ctx, time.Duration(spec.Timeout)*time.Second)
 	transport := &http.Transport{
-		TLSClientConfig:   &tls.Config{InsecureSkipVerify: true}, //nolint:gosec // the certificate is judged separately below
+		TLSClientConfig:   &tls.Config{InsecureSkipVerify: spec.InsecureSkipVerify}, //nolint:gosec // explicit per-check option
 		DisableKeepAlives: true,
 		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
-			conn, err := dialer.DialContext(ctx, network, address)
+			dialAddr := address
+			if spec.ResolveIP != "" {
+				_, port, err := net.SplitHostPort(address)
+				if err == nil && port != "" {
+					dialAddr = net.JoinHostPort(spec.ResolveIP, port)
+				}
+			}
+			conn, err := dialer.DialContext(ctx, network, dialAddr)
 			if err == nil {
 				remote = conn.RemoteAddr().String()
 			}
@@ -163,8 +170,10 @@ func panelRequest(ctx context.Context, spec Spec, result *Result) *answer {
 		return nil
 	}}
 	var requestBody io.Reader
-	if spec.Method == "POST" {
-		requestBody = strings.NewReader(spec.Body)
+	if spec.Method == "POST" || spec.Method == "PUT" || spec.Method == "PATCH" || spec.Method == "DELETE" {
+		if spec.Body != "" {
+			requestBody = strings.NewReader(spec.Body)
+		}
 	}
 	request, err := http.NewRequestWithContext(httptrace.WithClientTrace(ctx, trace), spec.Method, spec.Target, requestBody)
 	if err != nil {
@@ -180,7 +189,7 @@ func panelRequest(ctx context.Context, spec Spec, result *Result) *answer {
 		}
 		request.Header.Set(strings.TrimSpace(name), strings.TrimSpace(value))
 	}
-	if spec.Method == "POST" && request.Header.Get("Content-Type") == "" {
+	if (spec.Method == "POST" || spec.Method == "PUT" || spec.Method == "PATCH") && spec.Body != "" && request.Header.Get("Content-Type") == "" {
 		request.Header.Set("Content-Type", "application/json")
 	}
 	start := time.Now()
@@ -219,10 +228,17 @@ func panelRequest(ctx context.Context, spec Spec, result *Result) *answer {
 		days := int(time.Until(cert.NotAfter).Hours() / 24)
 		result.CertDays = &days
 		detail["certExpires"] = cert.NotAfter.Format(time.RFC3339)
+		detail["chainLength"] = len(response.TLS.PeerCertificates)
+		if len(response.TLS.PeerCertificates) == 1 && !cert.IsCA && cert.Issuer.String() != cert.Subject.String() {
+			detail["chainWarning"] = "可能缺少中间证书链（仅返回 1 张终端证书）"
+		}
 	}
 	result.Detail = detail
 	got.body, got.header, got.totalMs = body, response.Header, ms(total)
 	judgeHTTP(spec, result, got)
+	if !result.OK && result.Code > 0 {
+		detail["snippet"] = captureFailureSnippet(result.Code, response.Header, body)
+	}
 	return got
 }
 
@@ -381,7 +397,10 @@ func judgeCert(spec Spec, result *Result, chain []*x509.Certificate, version str
 	leaf := chain[0]
 	days := int(time.Until(leaf.NotAfter).Hours() / 24)
 	result.CertDays = &days
-	detail := map[string]any{"subject": leaf.Subject.CommonName, "issuer": leaf.Issuer.CommonName, "notBefore": leaf.NotBefore.Format(time.RFC3339), "notAfter": leaf.NotAfter.Format(time.RFC3339), "daysLeft": days, "names": leaf.DNSNames, "tls": version}
+	detail := map[string]any{"subject": leaf.Subject.CommonName, "issuer": leaf.Issuer.CommonName, "notBefore": leaf.NotBefore.Format(time.RFC3339), "notAfter": leaf.NotAfter.Format(time.RFC3339), "daysLeft": days, "names": leaf.DNSNames, "tls": version, "chainLength": len(chain)}
+	if len(chain) == 1 && !leaf.IsCA && leaf.Issuer.String() != leaf.Subject.String() {
+		detail["chainWarning"] = "可能缺少中间证书链（仅返回 1 张终端证书）"
+	}
 	intermediates := x509.NewCertPool()
 	for _, cert := range chain[1:] {
 		intermediates.AddCert(cert)

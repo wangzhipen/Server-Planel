@@ -11,6 +11,7 @@ import { useK8sLive } from "@/pages/k8s/k8s-data";
 import { meta, sortObjects, type K8sCluster, type K8sObject } from "@/pages/k8s/k8s-format";
 import { type Addon, ISSUER, type Network, networkKey, useNetwork } from "@/pages/k8s/network/shared";
 import { AddonDialog, HttpsReview, PublishDialog, ServicePortsDialog, SiteDialog, UnpublishButton } from "@/pages/k8s/network/publish";
+import { NetworkPolicyBuilder, PortForwardPanel } from "@/pages/k8s/network/netpol-and-forward";
 
 const pathText = {
   A: [localize("A：集群自己的 Ingress 控制器接管 80/443", "A: the cluster's ingress controller serves 80/443"), localize("域名解析到节点，请求经 Ingress 转给服务；HTTPS 证书由集群里的 cert-manager 自动申请。", "Domains point at the nodes; the Ingress routes requests to services; cert-manager issues HTTPS certificates in the cluster.")],
@@ -174,6 +175,9 @@ export function NetworkOverview({ cluster, admin, readOnly }: { cluster: K8sClus
           </ul>
         </section>
       )}
+
+      <NetworkPolicyBuilder cluster={cluster} readOnly={readOnly} />
+      <PortForwardPanel cluster={cluster} readOnly={readOnly} />
 
       {addon && <AddonDialog cluster={cluster} addon={addon.addon} remove={addon.remove} upgrade={addon.upgrade} onClose={() => { setAddon(null); reload(); }} />}
       {creating && <SiteDialog cluster={cluster} network={data} services={services.items} onClose={() => setCreating(false)} onPublished={reload} />}

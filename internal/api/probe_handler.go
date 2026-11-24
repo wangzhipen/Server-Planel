@@ -34,6 +34,7 @@ func RegisterProbeRoutes(group *gin.RouterGroup, handler *ProbeHandler) {
 	group.PUT(generated.GinPath("probe.checkUpdate"), handler.Save)
 	group.DELETE(generated.GinPath("probe.checkDelete"), handler.Delete)
 	group.POST(generated.GinPath("probe.checkRun"), handler.Run)
+	group.POST(generated.GinPath("probe.checksBatch"), handler.Batch)
 	group.GET(generated.GinPath("probe.settings"), handler.Settings)
 	group.PUT(generated.GinPath("probe.settingsUpdate"), handler.SaveSettings)
 	group.GET(generated.GinPath("probe.quota"), handler.Quota)
@@ -224,12 +225,13 @@ func (h *ProbeHandler) Save(c *gin.Context) {
 		EndAt       string         `json:"endAt"`
 		Site        string         `json:"site"`
 		Maintenance []probe.Window `json:"maintenance"`
+		Tags        []string       `json:"tags"`
 	}
 	if c.ShouldBindJSON(&input) != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
 		return
 	}
-	check := probe.Check{ID: c.Param("checkId"), Name: input.Name, Spec: input.Spec, Nodes: input.Nodes, Interval: input.Interval, Rules: input.Rules, Enabled: input.Enabled == nil || *input.Enabled, Site: input.Site, Maintenance: input.Maintenance}
+	check := probe.Check{ID: c.Param("checkId"), Name: input.Name, Spec: input.Spec, Nodes: input.Nodes, Interval: input.Interval, Rules: input.Rules, Enabled: input.Enabled == nil || *input.Enabled, Site: input.Site, Maintenance: input.Maintenance, Tags: input.Tags}
 	if input.MutedUntil != "" {
 		muted, err := time.Parse(time.RFC3339, input.MutedUntil)
 		if err != nil {
@@ -257,6 +259,25 @@ func (h *ProbeHandler) Save(c *gin.Context) {
 	}
 	h.record(c, principal, action, saved.Name+" "+saved.Spec.Target)
 	c.JSON(http.StatusOK, gin.H{"success": true, "check": saved})
+}
+
+func (h *ProbeHandler) Batch(c *gin.Context) {
+	principal, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	var input probe.BatchInput
+	if c.ShouldBindJSON(&input) != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid batch request"})
+		return
+	}
+	affected, err := h.service.BatchAction(c.Request.Context(), input)
+	if err != nil {
+		writeProbeError(c, err)
+		return
+	}
+	h.record(c, principal, "probe.batch."+input.Action, strconv.Itoa(affected))
+	c.JSON(http.StatusOK, gin.H{"success": true, "affected": affected})
 }
 
 func (h *ProbeHandler) Delete(c *gin.Context) {

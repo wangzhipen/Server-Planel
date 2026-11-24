@@ -237,6 +237,9 @@ func (s *Service) planWith(ctx context.Context, user hosts.User, clusterID strin
 	}
 	plan.Decision = Evaluate(policy, objects)
 	plan.Checks = s.businessChecks(ctx, client, cluster, objects, currents)
+	if imgWarnings := s.checkImageScanWarnings(ctx, cluster.ID, objects); len(imgWarnings) > 0 {
+		plan.Checks = append(plan.Checks, imgWarnings...)
+	}
 	for _, check := range plan.Checks {
 		if strings.HasPrefix(check.Code, "BLOCK_") {
 			plan.Blocked = true

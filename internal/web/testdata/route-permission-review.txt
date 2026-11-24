@@ -21,7 +21,7 @@
 # dashboard duty card: items filtered to hosts the caller can see and admin-only items hidden; snooze and dismiss re-check both and refuse read-only accounts (duty.Service.setState, DutyHandler)
 # client diagnostics upload: stores the caller's own upload under their id; listing, download and delete are admin-only (clientdiag.Store, ClientDiagnosticsHandler)
 # host log audit: the summary refuses hosts the caller cannot see (LogAuditHandler.canSee via dutyCanHost); the event list is limited to visible hosts; verify is admin-only
-# k8s clusters: the cluster's host must be accessible to the caller (k8s.Service via AuthorizeHost); K8s blueprints plan and apply through the same pipeline as the caller (Service.Plan / Service.Apply), and apply only the objects the blueprint makes; releases start through the pipeline as the caller, and promote, revert and cleanup refuse read-only accounts and ask the cluster whether the caller may update Deployments in the namespace (Service.decideRelease)
+# k8s clusters: the cluster's host must be accessible to the caller (k8s.Service via AuthorizeHost); K8s blueprints, rightsizing, availability fixes, network policies, and cross-environment promotions plan and apply through the same pipeline as the caller (Service.Plan / Service.Apply); releases start through the pipeline as the caller, and promote, revert and cleanup refuse read-only accounts and ask the cluster whether the caller may update Deployments in the namespace (Service.decideRelease); image scans check cluster access and refuse read-only accounts; port forwards check cluster access, namespace pod/portforward RBAC via SelfSubjectAccessReview, and caller/admin ownership on stop
 # notifications read state: the caller's own state
 # software tasks, tasks: owner or admin (taskcenter)
 # transfers: owner, and both hosts must be accessible (WorkflowHandler.transferAllowed)
@@ -44,7 +44,9 @@ DELETE /api/v8/backups/artifacts/{artifactId}
 DELETE /api/v8/backups/policies/{policyId}
 DELETE /api/v8/credentials/{credentialId}
 DELETE /api/v8/desktop/sessions/{sessionId}
+DELETE /api/v8/k8s/clusters/{clusterId}/port-forwards/{forwardId}
 DELETE /api/v8/notifications/read/{notificationId}
+DELETE /api/v8/terminal/snippets/{snippetId}
 GET /api/v8/ai/hosts/{hostId}/access
 GET /api/v8/alert-center/hosts/{hostId}/impact
 GET /api/v8/alert-center/hosts/{hostId}/timeline
@@ -72,7 +74,14 @@ POST /api/v8/ai/changes/{changeId}/undo
 POST /api/v8/ai/conversations/{conversationId}/ratings
 POST /api/v8/ai/runs/{runId}/pause
 POST /api/v8/ai/runs/{runId}/resume
+POST /api/v8/ai/incidents/investigate
 POST /api/v8/ai/runs/{runId}/retry-now
+POST /api/v8/ai/workflows
+POST /api/v8/ai/workflows/{workflowId}/approve
+POST /api/v8/ai/workflows/{workflowId}/export-eval
+POST /api/v8/ai/workflows/{workflowId}/pause
+POST /api/v8/ai/workflows/{workflowId}/resume
+POST /api/v8/ai/workflows/{workflowId}/rollback
 DELETE /api/v8/ai/workspaces/{workspaceId}
 POST /api/v8/ai/workspaces/{workspaceId}/revert
 PUT /api/v8/ai/workspaces/{workspaceId}/file
@@ -144,15 +153,29 @@ POST /api/v8/backups/restores/{restoreJobId}/rollback
 POST /api/v8/backups/tasks/{taskId}/cancel
 POST /api/v8/backups/tasks/{taskId}/retry
 POST /api/v8/credentials
+POST /api/v8/database/sql-inspect
 POST /api/v8/desktop-diagnostics
 POST /api/v8/k8s/clusters/{clusterId}/action
 POST /api/v8/k8s/clusters/{clusterId}/apply
+POST /api/v8/k8s/clusters/{clusterId}/availability/apply
+POST /api/v8/k8s/clusters/{clusterId}/availability/plan
+POST /api/v8/k8s/clusters/{clusterId}/backup-verifications
 POST /api/v8/k8s/clusters/{clusterId}/blueprints/{blueprintId}/apply
 POST /api/v8/k8s/clusters/{clusterId}/blueprints/{blueprintId}/plan
+POST /api/v8/k8s/clusters/{clusterId}/databases/apply
+POST /api/v8/k8s/clusters/{clusterId}/databases/plan
+POST /api/v8/k8s/clusters/{clusterId}/image-scans
+POST /api/v8/k8s/clusters/{clusterId}/log-retention/query
+POST /api/v8/k8s/clusters/{clusterId}/network-policies/apply
+POST /api/v8/k8s/clusters/{clusterId}/network-policies/plan
+POST /api/v8/k8s/clusters/{clusterId}/nodes/{nodeName}/seal-blackbox
+POST /api/v8/k8s/clusters/{clusterId}/port-forwards
 POST /api/v8/k8s/clusters/{clusterId}/releases
 POST /api/v8/k8s/clusters/{clusterId}/releases/{releaseId}/cleanup
 POST /api/v8/k8s/clusters/{clusterId}/releases/{releaseId}/promote
 POST /api/v8/k8s/clusters/{clusterId}/releases/{releaseId}/revert
+POST /api/v8/k8s/clusters/{clusterId}/rightsizing/apply
+POST /api/v8/k8s/clusters/{clusterId}/rightsizing/plan
 POST /api/v8/k8s/clusters/{clusterId}/config/apply
 POST /api/v8/k8s/clusters/{clusterId}/config/plan
 POST /api/v8/k8s/clusters/{clusterId}/delete
@@ -173,6 +196,9 @@ POST /api/v8/k8s/clusters/{clusterId}/registries/plan
 POST /api/v8/k8s/clusters/{clusterId}/secret-value
 POST /api/v8/k8s/clusters/{clusterId}/tasks/{taskId}/{action}
 POST /api/v8/k8s/convert
+POST /api/v8/k8s/promote/apply
+POST /api/v8/k8s/promote/compare
+POST /api/v8/k8s/promote/plan
 POST /api/v8/k8s/yaml
 POST /api/v8/notifications/read
 POST /api/v8/notifications/read-all
@@ -180,6 +206,7 @@ POST /api/v8/software/tasks/{taskId}/cancel
 POST /api/v8/software/tasks/{taskId}/start
 POST /api/v8/tasks/{taskId}/cancel
 POST /api/v8/tasks/{taskId}/retry
+POST /api/v8/terminal/snippets
 POST /api/v8/transfers
 POST /api/v8/transfers/{transferId}/cancel
 POST /api/v8/transfers/{transferId}/resume

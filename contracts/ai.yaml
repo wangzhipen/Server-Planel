@@ -759,6 +759,66 @@ routes:
     path: /api/v8/ai/prompts/{promptId}/used
     response: V8AIResult
     permission: authenticated
+  - name: ai.workflows.list
+    method: GET
+    path: /api/v8/ai/workflows
+    response: V8AIWorkflowList
+    permission: authenticated
+  - name: ai.workflows.create
+    method: POST
+    path: /api/v8/ai/workflows
+    request: V8AIWorkflowCreateInput
+    response: V8AIWorkflowResult
+    permission: authenticated
+  - name: ai.workflows.get
+    method: GET
+    path: /api/v8/ai/workflows/{workflowId}
+    response: V8AIWorkflowResult
+    permission: authenticated
+  - name: ai.workflows.approve
+    method: POST
+    path: /api/v8/ai/workflows/{workflowId}/approve
+    request: V8AIWorkflowApproveInput
+    response: V8AIWorkflowResult
+    permission: authenticated
+  - name: ai.workflows.pause
+    method: POST
+    path: /api/v8/ai/workflows/{workflowId}/pause
+    response: V8AIWorkflowResult
+    permission: authenticated
+  - name: ai.workflows.resume
+    method: POST
+    path: /api/v8/ai/workflows/{workflowId}/resume
+    response: V8AIWorkflowResult
+    permission: authenticated
+  - name: ai.workflows.rollback
+    method: POST
+    path: /api/v8/ai/workflows/{workflowId}/rollback
+    request: V8AIWorkflowRollbackInput
+    response: V8AIWorkflowResult
+    permission: authenticated
+  - name: ai.workflows.export_eval
+    method: POST
+    path: /api/v8/ai/workflows/{workflowId}/export-eval
+    request: V8AIWorkflowRollbackInput
+    response: V8AIExportedEvalResult
+    permission: authenticated
+  - name: ai.worldmodel.get
+    method: GET
+    path: /api/v8/ai/world-model
+    response: V8AIWorldModelResult
+    permission: authenticated
+  - name: ai.incidents.list
+    method: GET
+    path: /api/v8/ai/incidents
+    response: V8AIIncidentListResult
+    permission: authenticated
+  - name: ai.incidents.investigate
+    method: POST
+    path: /api/v8/ai/incidents/investigate
+    request: V8AIIncidentInvestigateInput
+    response: V8AIIncidentResult
+    permission: authenticated
 schema:
   V8AIPromptList:
     fields:
@@ -1356,3 +1416,58 @@ schema:
     fields:
       success: boolean
       run: object
+  V8AIWorkflowList:
+    fields:
+      success: boolean
+      workflows: object[]
+  V8AIWorkflowResult:
+    fields:
+      success: boolean
+      workflow: object?
+      message: string?
+  V8AIWorkflowCreateInput:
+    fields:
+      conversationId: string?
+      goal: string
+      scenario: string?
+      steps: object[]
+      autoRollback: boolean?
+  V8AIWorkflowApproveInput:
+    fields:
+      maxRisk: string?
+      allowedHosts: string[]?
+      allowedClusters: string[]?
+      timeoutSeconds: integer?
+      autoRollback: boolean?
+      sandboxFirst: boolean?
+  V8AIWorkflowRollbackInput:
+    fields:
+      reason: string?
+  V8AIExportedEvalResult:
+    fields:
+      success: boolean
+      scenario: object?
+      message: string?
+  V8AIWorldModelResult:
+    fields:
+      success: boolean
+      graph: object
+      impact: object?
+      promptContext: string?
+  V8AIIncidentListResult:
+    fields:
+      success: boolean
+      incidents: object[]
+  V8AIIncidentInvestigateInput:
+    fields:
+      source: string?
+      severity: string?
+      hostId: string?
+      clusterId: string?
+      title: string
+      detail: string?
+  V8AIIncidentResult:
+    fields:
+      success: boolean
+      investigation: object?
+      message: string?

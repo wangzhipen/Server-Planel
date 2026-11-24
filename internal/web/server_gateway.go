@@ -26,6 +26,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/apitoken"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
 	"github.com/dapenginfo/server-panel-v4/internal/batchexec"
+	"github.com/dapenginfo/server-panel-v4/internal/blackbox"
 	"github.com/dapenginfo/server-panel-v4/internal/contract"
 	deploymentruntime "github.com/dapenginfo/server-panel-v4/internal/deployment"
 	"github.com/dapenginfo/server-panel-v4/internal/directfile"
@@ -33,12 +34,15 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/hostprofile"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/logctx"
+	"github.com/dapenginfo/server-panel-v4/internal/terminal"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	"github.com/dapenginfo/server-panel-v4/internal/panelbackup"
+	"github.com/dapenginfo/server-panel-v4/internal/probe"
 	"github.com/dapenginfo/server-panel-v4/internal/recovery"
 	"github.com/dapenginfo/server-panel-v4/internal/redisadmin"
 	hostrepository "github.com/dapenginfo/server-panel-v4/internal/repository/host"
 	runtimecontract "github.com/dapenginfo/server-panel-v4/internal/runtimecontract"
+	"github.com/dapenginfo/server-panel-v4/internal/security"
 	v8server "github.com/dapenginfo/server-panel-v4/internal/server"
 	aiv8service "github.com/dapenginfo/server-panel-v4/internal/service/ai"
 	dashboardv8service "github.com/dapenginfo/server-panel-v4/internal/service/dashboard"
@@ -412,8 +416,61 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterK8sBackupRoutes(gateway.API(), k8sHandler)
 	v8api.RegisterK8sDeliveryRoutes(gateway.API(), k8sHandler)
 	v8api.RegisterK8sReleaseRoutes(gateway.API(), k8sHandler)
+	if s.services.K8s != nil {
+		s.services.K8s.SealBlackbox = func(ctx context.Context, hostID, detail string) error {
+			store := s.blackboxStore()
+			if store == nil {
+				return errors.New("black box unavailable")
+			}
+			return store.RequestSeal(ctx, hostID, blackbox.SealRequest{
+				Reason: blackbox.ReasonManual,
+				Detail: detail,
+				At:     time.Now().UTC(),
+			})
+		}
+	}
+	v8api.RegisterK8sOpsABRoutes(gateway.API(), k8sHandler)
+	v8api.RegisterK8sOpsCDRoutes(gateway.API(), k8sHandler)
 	v8api.RegisterPortMapRoutes(gateway.API(), v8api.NewPortMapHandler(s.services.PortMap, s.services.Audit, s.services.ProxyPolicy.ClientAddress))
 	v8api.RegisterSecurityRoutes(gateway.API(), v8api.NewSecurityHandler(s.services.Security, s.services.Audit))
+	if s.services.Database != nil {
+		security.SetFleetBanDB(s.services.Database)
+	}
+	v8api.RegisterSecurityP0P1Routes(gateway.API(), &v8api.SecurityP0P1Handler{Hosts: s.services.Hosts, Exec: s.services.HostExec, K8s: s.services.K8s})
+	if s.services.Probe != nil {
+		s.services.Probe.OnIncident = func(ctx context.Context, check probe.Check, inc probe.Incident, results []probe.Result) {
+			detail := inc.Reason
+			for _, r := range results {
+				if !r.OK && r.Detail != nil {
+					if sn, ok := r.Detail["snippet"].(string); ok && sn != "" {
+						detail += "\n\n" + sn
+						break
+					}
+				}
+			}
+			hostID := ""
+			for _, node := range check.Nodes {
+				if node != probe.PanelNode && !strings.HasPrefix(node, "public:") {
+					hostID = node
+					break
+				}
+			}
+			if hostID != "" && s.services.Blackbox != nil {
+				_ = s.services.Blackbox.RequestSeal(ctx, hostID, blackbox.SealRequest{
+					Reason: blackbox.ReasonAlert,
+					Detail: "probe down: " + check.Name,
+					At:     inc.StartedAt,
+				})
+			}
+			aiauto.InvestigateIncident(ctx, aiauto.IncidentSignal{
+				Source:   "probe",
+				Severity: "critical",
+				HostID:   hostID,
+				Title:    "拨测故障：" + check.Name,
+				Detail:   detail,
+			}, aiauto.IncidentEvidenceProviders{})
+		}
+	}
 	v8api.RegisterProbeRoutes(gateway.API(), v8api.NewProbeHandler(s.services.Probe, s.services.Audit))
 	s.panelHTTPS = &v8api.PanelHTTPSHandler{TLS: s.services.PanelTLS, Transports: s.services.AgentTransports, Audit: s.services.Audit}
 	if s.services.SiteSSL != nil {
@@ -530,6 +587,20 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterDutyRoutes(gateway.API(), &v8api.DutyHandler{Duty: s.services.Duty, Audit: s.services.Audit, CanHost: s.dutyCanHost, Handovers: dutyHandovers(&s.services)})
 	v8api.RegisterAIExtraRoutes(gateway.API(), &v8api.AIExtraHandler{Core: s.services.AI, Diagnostics: aiv8service.NewService(s.services.AI, aiProviders, s.services.Hosts, s.services.Audit), Automation: s.services.AIAutomation, Knowledge: s.services.AIKnowledge, MCPClient: s.services.MCPClient, Evals: s.services.AIEvals, RunbookRunner: s.services.Runbooks, Audit: s.services.Audit, Hosts: s.services.Hosts})
 	v8api.RegisterAIWorkspaceRoutes(gateway.API(), &v8api.AIWorkspaceHandler{Core: s.services.AI, Files: s.services.AIWorkspaceFiles, Audit: s.services.Audit})
+	if s.services.Database != nil {
+		aiauto.SetIncidentDB(s.services.Database)
+		terminal.SetSnippetDB(s.services.Database)
+	}
+	v8api.RegisterAIWorkflowRoutes(gateway.API(), &v8api.AIWorkflowHandler{Core: s.services.AI, Hosts: s.services.Hosts, K8s: s.services.K8s, Backups: s.services.BackupCenter})
+	var monitorHistory interface {
+		History(ctx context.Context, hostID, rangeName string) ([]monitoring.HistoryPoint, error)
+	}
+	if mh, ok := s.services.Monitor.(interface {
+		History(ctx context.Context, hostID, rangeName string) ([]monitoring.HistoryPoint, error)
+	}); ok {
+		monitorHistory = mh
+	}
+	v8api.RegisterPanelEnhancementRoutes(gateway.API(), &v8api.PanelEnhancementsHandler{Exec: s.services.HostExec, Monitoring: monitorHistory, Backups: s.services.BackupCenter})
 	databaseHandler := v8api.NewDatabaseHandler(s.services.DatabaseService, s.services.Credentials, s.services.DatabaseBackups, s.services.TaskCenter)
 	if s.services.Settings != nil {
 		databaseHandler.WithConnectionStore(s.services.Settings.Store)

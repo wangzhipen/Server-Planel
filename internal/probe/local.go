@@ -30,12 +30,20 @@ func RunLocal(ctx context.Context, spec Spec) Result {
 	switch spec.Kind {
 	case KindHTTP:
 		panelHTTP(ctx, spec, &result)
+	case KindWebSocket:
+		panelWebSocket(ctx, spec, &result)
 	case KindTCP:
 		panelTCP(ctx, spec, &result)
+	case KindUDP:
+		panelUDP(ctx, spec, &result)
+	case KindGRPC:
+		panelGRPC(ctx, spec, &result)
 	case KindDNS:
 		panelDNS(ctx, spec, &result)
 	case KindSSL:
 		panelSSL(ctx, spec, &result)
+	case KindDomain:
+		panelDomainRDAP(ctx, spec, &result)
 	case KindPing:
 		localPing(ctx, spec, &result)
 	case KindTrace:

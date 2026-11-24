@@ -625,6 +625,179 @@ routes:
     request: V8K8sExportsInput
     response: V8K8sExports
     permission: admin
+  - name: k8s.rightsizing.list
+    method: GET
+    path: /api/v8/k8s/clusters/{clusterId}/rightsizing
+    response: V8K8sRightSizingReport
+    permission: authenticated
+  - name: k8s.rightsizing.plan
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/rightsizing/plan
+    request: V8K8sRightSizingInput
+    response: V8K8sPlanResult
+    permission: authenticated
+  - name: k8s.rightsizing.apply
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/rightsizing/apply
+    request: V8K8sRightSizingInput
+    response: V8K8sApplyResult
+    permission: authenticated
+  - name: k8s.availability.audit
+    method: GET
+    path: /api/v8/k8s/clusters/{clusterId}/availability
+    response: V8K8sAvailabilityReport
+    permission: authenticated
+  - name: k8s.availability.plan
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/availability/plan
+    request: V8K8sAvailabilityFixInput
+    response: V8K8sPlanResult
+    permission: authenticated
+  - name: k8s.availability.apply
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/availability/apply
+    request: V8K8sAvailabilityFixInput
+    response: V8K8sApplyResult
+    permission: authenticated
+  - name: k8s.imagescans.list
+    method: GET
+    path: /api/v8/k8s/clusters/{clusterId}/image-scans
+    response: V8K8sImageScanOverview
+    permission: authenticated
+  - name: k8s.imagescans.start
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/image-scans
+    request: V8K8sImageScanInput
+    response: V8K8sImageScanResult
+    permission: authenticated
+  - name: k8s.imagescans.settings
+    method: PUT
+    path: /api/v8/k8s/clusters/{clusterId}/image-scans/settings
+    request: V8K8sImageScanSettingsInput
+    response: V8K8sImageScanSettingsResult
+    permission: admin
+  - name: k8s.netpol.overview
+    method: GET
+    path: /api/v8/k8s/clusters/{clusterId}/network-policies
+    response: V8K8sNetPolOverview
+    permission: authenticated
+  - name: k8s.netpol.plan
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/network-policies/plan
+    request: V8K8sNetPolInput
+    response: V8K8sNetPolPlanResult
+    permission: authenticated
+  - name: k8s.netpol.apply
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/network-policies/apply
+    request: V8K8sNetPolInput
+    response: V8K8sApplyResult
+    permission: authenticated
+  - name: k8s.portforwards.list
+    method: GET
+    path: /api/v8/k8s/clusters/{clusterId}/port-forwards
+    response: V8K8sPortForwardList
+    permission: authenticated
+  - name: k8s.portforwards.start
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/port-forwards
+    request: V8K8sPortForwardInput
+    response: V8K8sPortForwardResult
+    permission: authenticated
+  - name: k8s.portforwards.stop
+    method: DELETE
+    path: /api/v8/k8s/clusters/{clusterId}/port-forwards/{forwardId}
+    response: V8K8sApplyResult
+    permission: authenticated
+  - name: k8s.promote.compare
+    method: POST
+    path: /api/v8/k8s/promote/compare
+    request: V8K8sPromotionInput
+    response: V8K8sPromotionDiffResult
+    permission: authenticated
+  - name: k8s.promote.plan
+    method: POST
+    path: /api/v8/k8s/promote/plan
+    request: V8K8sPromotionInput
+    response: V8K8sPromotionPlanResult
+    permission: authenticated
+  - name: k8s.promote.apply
+    method: POST
+    path: /api/v8/k8s/promote/apply
+    request: V8K8sPromotionInput
+    response: V8K8sApplyResult
+    permission: authenticated
+  - name: k8s.logretention.status
+    method: GET
+    path: /api/v8/k8s/clusters/{clusterId}/log-retention
+    response: V8K8sLogRetentionStatus
+    permission: authenticated
+  - name: k8s.logretention.plan
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/log-retention/plan
+    request: V8K8sLogRetentionInstallInput
+    response: V8K8sPlanResult
+    permission: admin
+  - name: k8s.logretention.apply
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/log-retention/apply
+    request: V8K8sLogRetentionInstallInput
+    response: V8K8sApplyResult
+    permission: admin
+  - name: k8s.logretention.query
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/log-retention/query
+    request: V8K8sLogRetentionQueryInput
+    response: V8K8sLogRetentionQueryResult
+    permission: authenticated
+  - name: k8s.drift.list
+    method: GET
+    path: /api/v8/k8s/clusters/{clusterId}/external-changes
+    response: V8K8sExternalDriftReport
+    permission: authenticated
+  - name: k8s.nodehealth.list
+    method: GET
+    path: /api/v8/k8s/clusters/{clusterId}/node-health-links
+    response: V8K8sNodeHealthLinks
+    permission: authenticated
+  - name: k8s.nodehealth.seal
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/nodes/{nodeName}/seal-blackbox
+    response: V8K8sNodeBlackboxSealResult
+    permission: authenticated
+  - name: k8s.clusterdb.list
+    method: GET
+    path: /api/v8/k8s/clusters/{clusterId}/databases
+    response: V8K8sClusterDBList
+    permission: authenticated
+  - name: k8s.clusterdb.plan
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/databases/plan
+    request: V8K8sClusterDBInput
+    response: V8K8sPlanResult
+    permission: authenticated
+  - name: k8s.clusterdb.apply
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/databases/apply
+    request: V8K8sClusterDBInput
+    response: V8K8sApplyResult
+    permission: authenticated
+  - name: k8s.backupverify.list
+    method: GET
+    path: /api/v8/k8s/clusters/{clusterId}/backup-verifications
+    response: V8K8sBackupVerificationList
+    permission: authenticated
+  - name: k8s.backupverify.run
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/backup-verifications
+    request: V8K8sBackupVerifyInput
+    response: V8K8sBackupVerificationResult
+    permission: authenticated
+  - name: k8s.handover.get
+    method: GET
+    path: /api/v8/k8s/clusters/{clusterId}/handover
+    response: V8K8sHandoverResult
+    permission: authenticated
 schema:
   V8K8sExports:
     fields:
@@ -1219,3 +1392,190 @@ schema:
     fields:
       success: boolean
       detail: object
+  V8K8sRightSizingReport:
+    fields:
+      success: boolean
+      report: object
+  V8K8sRightSizingInput:
+    fields:
+      kind: string
+      namespace: string
+      name: string
+      container: string
+      cpuRequest: string?
+      cpuLimit: string?
+      memoryRequest: string?
+      memoryLimit: string?
+      digest: string?
+      confirmed: string[]?
+      takeOver: boolean?
+  V8K8sAvailabilityReport:
+    fields:
+      success: boolean
+      report: object
+  V8K8sAvailabilityFixInput:
+    fields:
+      kind: string
+      namespace: string
+      name: string
+      fixAction: string
+      probePort: integer?
+      probePath: string?
+      digest: string?
+      confirmed: string[]?
+      takeOver: boolean?
+  V8K8sImageScanOverview:
+    fields:
+      success: boolean
+      overview: object
+  V8K8sImageScanInput:
+    fields:
+      image: string
+  V8K8sImageScanResult:
+    fields:
+      success: boolean
+      scan: object?
+      message: string?
+  V8K8sImageScanSettingsInput:
+    fields:
+      warnOnCritical: boolean
+      dailyScan: boolean?
+      trivyImage: string?
+      dbRepository: string?
+      offlineDb: boolean?
+  V8K8sImageScanSettingsResult:
+    fields:
+      success: boolean
+      settings: object
+  V8K8sNetPolOverview:
+    fields:
+      success: boolean
+      overview: object
+  V8K8sNetPolInput:
+    fields:
+      namespace: string
+      name: string?
+      preset: string
+      podSelector: object?
+      allowedNamespaces: string[]?
+      ports: integer[]?
+      digest: string?
+      confirmed: string[]?
+      takeOver: boolean?
+  V8K8sNetPolPlanResult:
+    fields:
+      success: boolean
+      result: object?
+      message: string?
+  V8K8sPortForwardList:
+    fields:
+      success: boolean
+      forwards: object[]
+  V8K8sPortForwardInput:
+    fields:
+      namespace: string
+      targetKind: string
+      targetName: string
+      targetPort: integer
+      ttlMinutes: integer?
+  V8K8sPortForwardResult:
+    fields:
+      success: boolean
+      forward: object?
+      message: string?
+  V8K8sPromotionInput:
+    fields:
+      sourceClusterId: string
+      sourceNamespace: string
+      targetClusterId: string?
+      targetNamespace: string
+      kind: string?
+      sourceName: string
+      targetName: string?
+      digest: string?
+      confirmed: string[]?
+      takeOver: boolean?
+  V8K8sPromotionDiffResult:
+    fields:
+      success: boolean
+      diff: object
+  V8K8sPromotionPlanResult:
+    fields:
+      success: boolean
+      diff: object?
+      plan: object?
+      objects: object[]?
+      message: string?
+  V8K8sLogRetentionStatus:
+    fields:
+      success: boolean
+      status: object
+  V8K8sLogRetentionInstallInput:
+    fields:
+      retentionDays: integer?
+      diskLimitGiB: integer?
+      storageClass: string?
+      digest: string?
+      confirmed: string[]?
+      takeOver: boolean?
+  V8K8sLogRetentionQueryInput:
+    fields:
+      namespace: string?
+      pod: string?
+      keyword: string?
+      sinceMinutes: integer?
+      limit: integer?
+  V8K8sLogRetentionQueryResult:
+    fields:
+      success: boolean
+      result: object
+  V8K8sExternalDriftReport:
+    fields:
+      success: boolean
+      report: object
+  V8K8sNodeHealthLinks:
+    fields:
+      success: boolean
+      report: object
+  V8K8sNodeBlackboxSealResult:
+    fields:
+      success: boolean
+      hostId: string?
+      message: string?
+  V8K8sClusterDBList:
+    fields:
+      success: boolean
+      databases: object[]
+  V8K8sClusterDBInput:
+    fields:
+      namespace: string
+      name: string
+      engine: string
+      version: string?
+      database: string?
+      username: string?
+      password: string?
+      storageGiB: integer?
+      storageClass: string?
+      replicas: integer?
+      backupSchedule: string?
+      digest: string?
+      confirmed: string[]?
+      takeOver: boolean?
+  V8K8sBackupVerificationList:
+    fields:
+      success: boolean
+      verifications: object[]
+  V8K8sBackupVerifyInput:
+    fields:
+      exportId: string?
+      namespace: string?
+  V8K8sBackupVerificationResult:
+    fields:
+      success: boolean
+      report: object?
+      message: string?
+  V8K8sHandoverResult:
+    fields:
+      success: boolean
+      document: object

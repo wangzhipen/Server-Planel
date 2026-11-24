@@ -42,7 +42,9 @@ type Service struct {
 	Hosts func(context.Context) []Node
 	// Notify sends an alert and returns how many channels it went to.
 	Notify func(Alert) int
-	Now    func() time.Time
+	// OnIncident is called asynchronously when a down incident opens (AI Incident Agent + blackbox hook).
+	OnIncident func(ctx context.Context, check Check, incident Incident, results []Result)
+	Now        func() time.Time
 
 	placeMu    sync.Mutex
 	places     map[string]placeEntry
@@ -53,9 +55,10 @@ type Service struct {
 	Seal func(string) (string, error)
 	Open func(string) (string, error)
 
-	mu       sync.Mutex
-	inflight map[string]bool
-	started  bool
+	mu        sync.Mutex
+	inflight  map[string]bool
+	escalated map[string]time.Time
+	started   bool
 	token    *string
 	alertMu  sync.Mutex
 	// flaps tracks checks that keep going down and back (flap.go).
@@ -307,6 +310,8 @@ func summarize(results []Result) Summary {
 		}
 		summary.AvgMs = float64(int(sum/float64(len(latencies))*100)) / 100
 		summary.MedianMs = latencies[len(latencies)/2]
+		summary.P95Ms = percentile(latencies, 0.95)
+		summary.P99Ms = percentile(latencies, 0.99)
 	}
 	return summary
 }
@@ -433,6 +438,12 @@ func (s *Service) Save(ctx context.Context, check Check) (Check, error) {
 		// Keep the runtime state; a changed target starts over.
 		check.Line = previous.Line
 		check.CreatedAt, check.State, check.StateSince, check.LastRunAt, check.FailRuns, check.SlowRuns, check.LastSummary, check.CertNotice, check.SkipRuns, check.AvailNotice = previous.CreatedAt, previous.State, previous.StateSince, previous.LastRunAt, previous.FailRuns, previous.SlowRuns, previous.LastSummary, previous.CertNotice, previous.SkipRuns, previous.AvailNotice
+		if previous.HeartbeatToken != "" && check.Spec.Kind == KindHeartbeat {
+			check.HeartbeatToken = previous.HeartbeatToken
+		}
+		if previous.LastBeatAt != nil {
+			check.LastBeatAt = previous.LastBeatAt
+		}
 		if previous.Spec.Kind != check.Spec.Kind || previous.Spec.Target != check.Spec.Target {
 			check.State, check.FailRuns, check.SlowRuns, check.CertNotice, check.StateSince, check.SkipRuns, check.AvailNotice = "unknown", 0, 0, "", nil, 0, ""
 			// The outages were of the old target: they end with it.
@@ -622,9 +633,18 @@ func (s *Service) execute(ctx context.Context, check Check) (Check, error) {
 	// The next round counts from the start of this one, so a slow target does
 	// not stretch the interval.
 	started := s.now()
-	nodes, missing := s.scheduledNodes(ctx, check.Nodes)
-	results := s.runSpec(ctx, check.Spec, nodes, false)
-	now := s.now()
+	var results []Result
+	var missing []string
+	var now time.Time
+	if check.Spec.Kind == KindHeartbeat {
+		now = s.now()
+		results = []Result{s.evalHeartbeat(check, now)}
+	} else {
+		nodes, miss := s.scheduledNodes(ctx, check.Nodes)
+		missing = miss
+		results = s.runSpec(ctx, check.Spec, nodes, false)
+		now = s.now()
+	}
 	for _, id := range missing {
 		results = append(results, Result{Node: id, NodeName: id, At: now, Skipped: true, Error: "节点已被删除，请编辑这个拨测"})
 	}
@@ -678,7 +698,18 @@ func (s *Service) execute(ctx context.Context, check Check) (Check, error) {
 		check.LastSummary = fmt.Sprintf("%d/%d 个节点失败：%s", summary.Failed, summary.Nodes, clip(describeFailures(results), 300)) + skipped
 	} else {
 		check.FailRuns = 0
-		if check.Rules.LatencyMs > 0 && summary.MedianMs > float64(check.Rules.LatencyMs) {
+		isSlow := check.Rules.LatencyMs > 0 && summary.MedianMs > float64(check.Rules.LatencyMs)
+		if !isSlow && check.Rules.TTFBMs > 0 {
+			for _, r := range results {
+				if r.OK && r.Detail != nil {
+					if v, ok := r.Detail["ttfbMs"].(float64); ok && v > float64(check.Rules.TTFBMs) {
+						isSlow = true
+						break
+					}
+				}
+			}
+		}
+		if isSlow {
 			check.SlowRuns++
 		} else {
 			check.SlowRuns = 0
@@ -701,10 +732,16 @@ func (s *Service) execute(ctx context.Context, check Check) (Check, error) {
 		}
 		setState("down")
 		reason := describeFailures(results)
-		_ = s.Store.OpenIncident(ctx, Incident{ID: newID(), CheckID: check.ID, Kind: "down", StartedAt: now, Reason: clip(reason, 1000)})
+		inc := Incident{ID: newID(), CheckID: check.ID, Kind: "down", StartedAt: now, Reason: clip(reason, 1000)}
+		_ = s.Store.OpenIncident(ctx, inc)
 		s.alert(check, "down", "critical", "拨测告警："+check.Name+" "+downWord(check.Spec.Kind), fmt.Sprintf("目标 %s（%s）连续 %d 次检测失败。\n%s", check.Spec.Target, kindName(check.Spec.Kind), check.FailRuns, reason))
+		s.fireRemediationWebhook(check, inc)
+		if s.OnIncident != nil {
+			go s.OnIncident(context.Background(), check, inc, results)
+		}
 	case !runFailed && check.State == "down":
 		_, _ = s.Store.ResolveIncidents(ctx, check.ID, "down", now)
+		s.clearEscalation(check.ID)
 		since := ""
 		if check.StateSince != nil {
 			since = "，故障持续 " + now.Sub(*check.StateSince).Round(time.Second).String()
@@ -727,6 +764,7 @@ func (s *Service) execute(ctx context.Context, check Check) (Check, error) {
 		setState("up")
 	}
 	s.alertAfterQuiet(ctx, check)
+	s.maybeEscalate(check, now)
 	s.checkCertificate(ctx, &check, results, now)
 	s.checkAvailability(ctx, &check, now)
 	return s.finish(ctx, check, now)

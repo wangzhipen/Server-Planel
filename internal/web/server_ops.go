@@ -249,7 +249,39 @@ func (s *Server) BackupCenter() *backupcenter.Service {
 	return s.services.BackupCenter
 }
 
-// probeStatusPage serves a public probe status page (/status/<token>).
+// probeHeartbeatPush receives passive push heartbeats (/probe/heartbeat/<token>).
+func (s *Server) probeHeartbeatPush(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodGet && request.Method != http.MethodPost && request.Method != http.MethodHead {
+		http.Error(writer, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if s.services.Probe == nil {
+		http.NotFound(writer, request)
+		return
+	}
+	token := strings.TrimSuffix(strings.TrimPrefix(request.URL.Path, "/probe/heartbeat/"), "/")
+	msg := request.URL.Query().Get("msg")
+	check, err := s.services.Probe.RecordHeartbeat(request.Context(), token, request.RemoteAddr, msg)
+	if err != nil {
+		if errors.Is(err, probe.ErrNotFound) {
+			http.NotFound(writer, request)
+			return
+		}
+		http.Error(writer, "heartbeat error", http.StatusInternalServerError)
+		return
+	}
+	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
+	writer.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(writer).Encode(map[string]any{
+		"success":    true,
+		"checkId":    check.ID,
+		"name":       check.Name,
+		"receivedAt": time.Now().UTC().Format(time.RFC3339),
+	})
+}
+
+// probeStatusPage serves a public probe status page (/status/<token>),
+// plus /status/<token>/badge.svg and /status/<token>/summary.json.
 func (s *Server) probeStatusPage(writer http.ResponseWriter, request *http.Request) {
 	if request.Method != http.MethodGet && request.Method != http.MethodHead {
 		http.Error(writer, "method not allowed", http.StatusMethodNotAllowed)
@@ -259,7 +291,46 @@ func (s *Server) probeStatusPage(writer http.ResponseWriter, request *http.Reque
 		http.NotFound(writer, request)
 		return
 	}
-	s.renderStatusPage(writer, request, strings.TrimSuffix(strings.TrimPrefix(request.URL.Path, "/status/"), "/"))
+	rest := strings.TrimSuffix(strings.TrimPrefix(request.URL.Path, "/status/"), "/")
+	if token, ok := strings.CutSuffix(rest, "/badge.svg"); ok {
+		s.renderStatusBadge(writer, request, token)
+		return
+	}
+	if token, ok := strings.CutSuffix(rest, "/summary.json"); ok {
+		s.renderStatusSummaryJSON(writer, request, token)
+		return
+	}
+	s.renderStatusPage(writer, request, rest)
+}
+
+func (s *Server) renderStatusBadge(writer http.ResponseWriter, request *http.Request, token string) {
+	svg, err := s.services.Probe.RenderBadgeSVG(request.Context(), token)
+	if err != nil {
+		if errors.Is(err, probe.ErrNotFound) {
+			http.NotFound(writer, request)
+			return
+		}
+		http.Error(writer, "badge unavailable", http.StatusInternalServerError)
+		return
+	}
+	writer.Header().Set("Content-Type", "image/svg+xml; charset=utf-8")
+	writer.Header().Set("Cache-Control", "no-cache, max-age=30")
+	_, _ = writer.Write(svg)
+}
+
+func (s *Server) renderStatusSummaryJSON(writer http.ResponseWriter, request *http.Request, token string) {
+	summary, err := s.services.Probe.PublicSummary(request.Context(), token)
+	if err != nil {
+		if errors.Is(err, probe.ErrNotFound) {
+			http.NotFound(writer, request)
+			return
+		}
+		http.Error(writer, "summary unavailable", http.StatusInternalServerError)
+		return
+	}
+	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
+	writer.Header().Set("Cache-Control", "no-cache, max-age=30")
+	_ = json.NewEncoder(writer).Encode(summary)
 }
 
 // statusDomain serves a status page on its own domain at "/"; any other path
@@ -273,6 +344,10 @@ func (s *Server) statusDomain(writer http.ResponseWriter, request *http.Request)
 		return false
 	}
 	switch {
+	case request.URL.Path == "/badge.svg" && (request.Method == http.MethodGet || request.Method == http.MethodHead):
+		s.renderStatusBadge(writer, request, token)
+	case request.URL.Path == "/summary.json" && (request.Method == http.MethodGet || request.Method == http.MethodHead):
+		s.renderStatusSummaryJSON(writer, request, token)
 	case request.URL.Path != "/" && request.URL.Path != "/index.html":
 		http.NotFound(writer, request)
 	case request.Method != http.MethodGet && request.Method != http.MethodHead:

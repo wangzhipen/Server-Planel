@@ -1,9 +1,12 @@
 import { lazyPage } from "@/lib/stale-bundle";
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Maximize2, Minus, Sparkles } from "lucide-react";
+import { Maximize2, Minus, Network, Sparkles } from "lucide-react";
 import { localize } from "@/i18n";
 import { hostIdFromPath, type RouteKey } from "@/app/routes";
 import { setPageRoute } from "@/lib/page-context";
+import { askAI } from "@/lib/ask-ai";
+import { AIAgentInsights } from "@/components/ai-agent-insights";
+import { AIWorkflowBar } from "@/components/ai-workflow-bar";
 import { WorkbenchVisibilityProvider } from "@/layouts/workbench-context";
 import { PlainButton } from "@/components/ui/plain-button";
 
@@ -129,6 +132,7 @@ export function AIFloating({ open, onOpenChange, context, source, onOpenPage, hi
   // Mount the conversation on first open and keep it, so closing the window
   // does not drop the chat or an answer that is still streaming.
   const [mounted, setMounted] = useState(open);
+  const [showInsights, setShowInsights] = useState(false);
   useEffect(() => { if (open) setMounted(true); }, [open]);
 
   const save = () => writeStored({ launcher: home.current, window: panel.current });
@@ -206,13 +210,49 @@ export function AIFloating({ open, onOpenChange, context, source, onOpenPage, hi
     return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("server-panel:dismiss-ai", onDismiss); };
   }, [open, onOpenChange]);
 
+  // Global Alt+A shortcut toggles the floating AI assistant from anywhere.
+  useEffect(() => {
+    if (hidden) return;
+    const onToggleShortcut = (event: KeyboardEvent) => {
+      if (event.altKey && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === "a") {
+        event.preventDefault();
+        onOpenChange(!open);
+      }
+    };
+    window.addEventListener("keydown", onToggleShortcut);
+    return () => window.removeEventListener("keydown", onToggleShortcut);
+  }, [hidden, open, onOpenChange]);
+
+  const quickAutomations = useMemo(() => [
+    {
+      id: "health",
+      label: localize("全盘巡检", "Fleet audit"),
+      prompt: localize("请调用 panel_automation_plan 对当前面板所有主机和告警做一次全盘健康与资源巡检，列出需要关注的风险项和建议操作。", "Run panel_automation_plan for a full fleet health & resource audit across hosts and alerts."),
+    },
+    {
+      id: "triage",
+      label: localize("故障自诊", "Incident triage"),
+      prompt: localize("请调用 panel_automation_plan 对当前页面关联的主机或集群做跨模块故障排查（指标、服务日志、近期改动与告警），给出根因和修复方案。", "Run panel_automation_plan for cross-module incident triage on the active host or cluster."),
+    },
+    {
+      id: "security",
+      label: localize("安全加固", "Security harden"),
+      prompt: localize("请调用 panel_automation_plan 扫描当前主机安全事件、防火墙暴露端口与 K8s 镜像漏洞/外改情况，给出可一键执行的加固清单。", "Run panel_automation_plan to audit security events, firewall ports, and K8s image CVEs/drift."),
+    },
+    {
+      id: "k8s",
+      label: localize("K8s 体检", "K8s check"),
+      prompt: localize("请调用 panel_automation_plan 检查 K8s 集群就绪度、资源规格优化建议、高可用评分与节点健康状态。", "Run panel_automation_plan to inspect K8s readiness, right-sizing, availability score, and node health."),
+    },
+  ], []);
+
   return <>
     <PlainButton
       ref={launcherRef}
       type="button"
       data-testid="ai-floating-launcher"
-      aria-label={localize("AI 助手（可拖动）", "AI assistant (drag to move)")}
-      title={localize("AI 助手 · 可拖动", "AI assistant · drag to move")}
+      aria-label={localize("AI 助手（可拖动，Alt+A 快捷呼出）", "AI assistant (drag to move, Alt+A)")}
+      title={localize("AI 助手 · Alt+A 呼出 · 可拖动", "AI assistant · Alt+A · drag to move")}
       aria-expanded={open}
       onPointerDown={launcherDrag.start}
       onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onOpenChange(!open); } }}
@@ -234,10 +274,27 @@ export function AIFloating({ open, onOpenChange, context, source, onOpenPage, hi
       <div onPointerDown={windowDrag.start} className="flex h-10 shrink-0 cursor-grab touch-none select-none items-center gap-2 border-b border-border/70 bg-muted/50 px-3 active:cursor-grabbing">
         <span className="grid h-6 w-6 place-items-center rounded-md bg-primary text-primary-foreground"><Sparkles className="h-3.5 w-3.5" /></span>
         <span className="text-sm font-semibold">{localize("AI 助手", "AI assistant")}</span>
-        <span className="text-micro text-muted-foreground">{localize("拖动标题栏移动", "drag the title bar")}</span>
-        <PlainButton type="button" onPointerDown={(event) => event.stopPropagation()} onClick={() => { onOpenChange(false); onOpenPage(); }} className="ml-auto grid h-7 w-7 place-items-center rounded text-muted-foreground hover:bg-muted hover:text-foreground" title={localize("在页面中打开", "Open as a page")} aria-label={localize("在页面中打开", "Open as a page")}><Maximize2 className="h-3.5 w-3.5" /></PlainButton>
+        <span className="rounded bg-primary/10 px-1.5 py-0.5 text-micro font-medium text-primary">{context}</span>
+        <span className="hidden text-micro text-muted-foreground sm:inline">Alt+A</span>
+        <PlainButton type="button" onPointerDown={(event) => event.stopPropagation()} onClick={() => setShowInsights((v) => !v)} className={`ml-auto grid h-7 w-7 place-items-center rounded hover:bg-muted ${showInsights ? "bg-primary/15 text-primary" : "text-muted-foreground hover:text-foreground"}`} title={localize("环境世界模型与事件自愈", "World Model & Incident Loop")} aria-label={localize("环境世界模型与事件自愈", "World Model & Incident Loop")}><Network className="h-3.5 w-3.5" /></PlainButton>
+        <PlainButton type="button" onPointerDown={(event) => event.stopPropagation()} onClick={() => { onOpenChange(false); onOpenPage(); }} className="grid h-7 w-7 place-items-center rounded text-muted-foreground hover:bg-muted hover:text-foreground" title={localize("在页面中打开", "Open as a page")} aria-label={localize("在页面中打开", "Open as a page")}><Maximize2 className="h-3.5 w-3.5" /></PlainButton>
         <PlainButton type="button" onPointerDown={(event) => event.stopPropagation()} onClick={() => onOpenChange(false)} className="grid h-7 w-7 place-items-center rounded text-muted-foreground hover:bg-muted hover:text-foreground" title={localize("收起", "Minimize")} aria-label={localize("收起", "Minimize")}><Minus className="h-4 w-4" /></PlainButton>
       </div>
+      {open && !hidden && showInsights && <AIAgentInsights />}
+      <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-border/50 bg-muted/20 px-3 py-1.5">
+        <span className="shrink-0 text-micro text-muted-foreground">{localize("快捷编排：", "Automate:")}</span>
+        {quickAutomations.map((item) => (
+          <PlainButton
+            key={item.id}
+            type="button"
+            onClick={() => askAI({ prompt: item.prompt, hostId: hostIdFromPath(source) || undefined })}
+            className="shrink-0 rounded-full border border-border/70 bg-background px-2 py-0.5 text-micro text-foreground transition hover:border-primary/50 hover:bg-primary/5"
+          >
+            {item.label}
+          </PlainButton>
+        ))}
+      </div>
+      {open && !hidden && <AIWorkflowBar />}
       <div className="min-h-0 flex-1">
         {mounted && <WorkbenchVisibilityProvider active={open && !hidden}><Suspense fallback={<div className="p-4 text-xs text-muted-foreground">{localize("加载中…", "Loading…")}</div>}><AIAssistantPage mode="docked" initialContext={context} initialSource={source} /></Suspense></WorkbenchVisibilityProvider>}
       </div>

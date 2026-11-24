@@ -37,6 +37,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 import { HostAvailabilityNotice } from "@/components/host-availability-notice";
+import { OpsToolboxSection } from "@/components/ops-toolbox-cards";
 import { createTranslator, useI18n, type Translator } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { hasCapabilityMatrix } from "@/api/capabilities";
@@ -468,6 +469,7 @@ export function DiagnosticPage({
           )}
         </CardContent>
       </Card>
+      <OpsToolboxSection hostId={selectedHostId} />
       <Card className="border-emerald-200 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/20">
         <CardContent className="flex gap-3 pt-5 text-sm text-emerald-800 dark:text-emerald-200">
           <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />

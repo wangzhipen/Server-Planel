@@ -1,8 +1,8 @@
-//go:build !linux
+//go:build !linux && !windows
 
 package agentclient
 
 import "context"
 
-// StartBlackbox does nothing outside Linux: the black box is Linux only.
+// StartBlackbox does nothing on unsupported operating systems.
 func StartBlackbox(context.Context, Config, string) {}

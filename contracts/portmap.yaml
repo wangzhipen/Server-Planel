@@ -28,6 +28,16 @@ routes:
     path: /api/v8/port-mappings/{mappingId}/test
     response: V8PortMappingTest
     permission: admin
+  - name: portmap.events
+    method: GET
+    path: /api/v8/port-mappings/{mappingId}/events
+    response: V8PortMappingEvents
+    permission: authenticated
+  - name: portmap.disable_all
+    method: POST
+    path: /api/v8/port-mappings/disable-all
+    response: V8PortMappingDisableAllResult
+    permission: admin
 schema:
   V8PortMappingList:
     fields:
@@ -40,15 +50,44 @@ schema:
     fields:
       hostId: string
       name: string
+      mode: string?
+      domains: string[]?
+      targetScheme: string?
+      preserveHost: boolean?
+      skipTlsVerify: boolean?
+      authMode: string?
+      basicUser: string?
+      basicPass: string?
       targetHost: string
       targetPort: integer
       protocol: string?
       listenPort: integer?
       allowFrom: string[]
       enabled: boolean?
+      ttlMinutes: integer?
+      expiresAt: string?
+      rateLimitKbps: integer?
+      idleTimeoutSec: integer?
+      maxFlows: integer?
   V8PortMappingToggle:
     fields:
-      enabled: boolean
+      enabled: boolean?
+      name: string?
+      targetHost: string?
+      targetPort: integer?
+      allowFrom: string[]?
+      ttlMinutes: integer?
+      expiresAt: string?
+      rateLimitKbps: integer?
+      idleTimeoutSec: integer?
+      maxFlows: integer?
+      domains: string[]?
+      targetScheme: string?
+      preserveHost: boolean?
+      skipTlsVerify: boolean?
+      authMode: string?
+      basicUser: string?
+      basicPass: string?
   V8PortMappingResult:
     fields:
       success: boolean
@@ -57,3 +96,11 @@ schema:
     fields:
       success: boolean
       result: object
+  V8PortMappingEvents:
+    fields:
+      success: boolean
+      events: object[]
+  V8PortMappingDisableAllResult:
+    fields:
+      success: boolean
+      disabled: integer

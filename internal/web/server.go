@@ -1092,6 +1092,9 @@ func (s *Server) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	if s.statusDomain(writer, request) {
 		return
 	}
+	if s.services.PortMap != nil && s.services.PortMap.ServeDomainHTTP(writer, request) {
+		return
+	}
 	if s.services.V8Only {
 		if target, ok := v8PageAlias(request.URL.Path); ok && (request.Method == http.MethodGet || request.Method == http.MethodHead) {
 			if request.URL.RawQuery != "" {
@@ -1197,6 +1200,7 @@ func (s *Server) routes() {
 	// Probe status pages are public by design: an unguessable token in the
 	// path, read-only, nothing but the checks the page was given.
 	s.mux.HandleFunc("/status/", s.probeStatusPage)
+	s.mux.HandleFunc("/probe/heartbeat/", s.probeHeartbeatPush)
 	// Push webhooks for Git deploys are public too: each request must carry
 	// the app's secret (a signature or a token) before anything runs.
 	s.mux.HandleFunc("/hooks/deploy/", s.deployWebhook)

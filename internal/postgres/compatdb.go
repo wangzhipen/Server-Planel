@@ -262,8 +262,9 @@ var booleanColumns = map[string]struct{}{
 // makes every write fail with "unable to encode true into binary format for
 // int4". TestRuntimeIntegerColumnsAreNotConverted keeps this list complete.
 var integerColumns = map[string][]string{
-	"guard_hosts":     {"enabled"},
-	"recovery_points": {"encrypted"},
+	"guard_hosts":            {"enabled"},
+	"host_group_consistency": {"enabled"},
+	"recovery_points":        {"encrypted"},
 }
 
 var tableReference = regexp.MustCompile(`(?i)\b(?:from|into|update|join)\s+([a-z_][a-z0-9_]*)`)

@@ -242,6 +242,7 @@ func (d *Deps) Toolset() ai.LocalToolset {
 			tools = append(tools, d.alertRuleTool())
 		}
 		readOnlyRole := strings.EqualFold(role, "readonly")
+		tools = append(tools, d.panelAutomationTools()...)
 		tools = append(tools, d.panelAPITools(readOnlyRole)...)
 		available := tools[:0]
 		for _, tool := range tools {

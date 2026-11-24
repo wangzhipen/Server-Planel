@@ -33,4 +33,40 @@
       if (route(link.href)) event.preventDefault();
     }
   }, true);
+  // Desktop-native ergonomic shortcuts (WebView browser accelerators are off).
+  document.addEventListener("keydown", function (event) {
+    if ((event.ctrlKey || event.metaKey) && !event.altKey) {
+      if (event.key === "=" || event.key === "+") {
+        event.preventDefault();
+        post({ t: "zoomStep", value: 0.1 });
+        return;
+      }
+      if (event.key === "-") {
+        event.preventDefault();
+        post({ t: "zoomStep", value: -0.1 });
+        return;
+      }
+      if (event.key === "0") {
+        event.preventDefault();
+        post({ t: "zoomStep", value: 0 });
+        return;
+      }
+    }
+    if (event.altKey && !event.ctrlKey && !event.metaKey) {
+      if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        history.back();
+        return;
+      }
+      if (event.key === "ArrowRight") {
+        event.preventDefault();
+        history.forward();
+        return;
+      }
+    }
+    if (event.key === "F5" && !event.ctrlKey && !event.altKey && !event.metaKey) {
+      event.preventDefault();
+      location.reload();
+    }
+  });
 })();

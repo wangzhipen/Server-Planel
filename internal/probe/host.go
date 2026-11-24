@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"github.com/dapenginfo/server-panel-v4/internal/shellquote"
 	"math"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -51,10 +52,32 @@ func legacyScript(spec Spec) string {
 		switch spec.Method {
 		case "HEAD":
 			options += " -I"
-		case "POST":
-			prepare = `printf '%s' ` + shellQuote(base64.StdEncoding.EncodeToString([]byte(spec.Body))) + ` | base64 -d > "$B.body"
+		case "POST", "PUT", "PATCH", "DELETE":
+			if spec.Body != "" {
+				prepare = `printf '%s' ` + shellQuote(base64.StdEncoding.EncodeToString([]byte(spec.Body))) + ` | base64 -d > "$B.body"
 `
-			options += ` -X POST --data-binary @"$B.body"`
+				options += ` -X ` + spec.Method + ` --data-binary @"$B.body"`
+			} else {
+				options += ` -X ` + spec.Method
+			}
+		case "OPTIONS":
+			options += " -X OPTIONS"
+		}
+		if spec.InsecureSkipVerify {
+			options += " -k"
+		}
+		if spec.ResolveIP != "" {
+			if parsed, perr := url.Parse(spec.Target); perr == nil && parsed.Hostname() != "" {
+				port := parsed.Port()
+				if port == "" {
+					if parsed.Scheme == "https" {
+						port = "443"
+					} else {
+						port = "80"
+					}
+				}
+				options += " --resolve " + shellQuote(parsed.Hostname()+":"+port+":"+spec.ResolveIP)
+			}
 		}
 		if !spec.NoRedirect {
 			options += " -L --max-redirs 5"
@@ -65,7 +88,7 @@ func legacyScript(spec Spec) string {
 			name, _, _ := strings.Cut(line, ":")
 			contentType = contentType || strings.EqualFold(strings.TrimSpace(name), "Content-Type")
 		}
-		if spec.Method == "POST" && !contentType {
+		if (spec.Method == "POST" || spec.Method == "PUT" || spec.Method == "PATCH") && spec.Body != "" && !contentType {
 			options += " -H 'Content-Type: application/json'"
 		}
 		keyword := ""
@@ -85,7 +108,7 @@ echo "__HDR__ $(head -c 16384 "$B.h" 2>/dev/null | base64 | tr -d '
 		}
 		return `command -v curl >/dev/null 2>&1 || { echo "__SKIP__ 该主机没有安装 curl"; exit 0; }
 B=$(mktemp)
-` + prepare + `curl -sS -k --compressed -A 'ServerPanel-Probe/1.0'` + options + ` -m ` + t + ` -o "$B" -w '__HTTP__ %{http_code} %{time_namelookup} %{time_connect} %{time_appconnect} %{time_starttransfer} %{time_total} %{size_download} %{num_redirects} %{remote_ip}\n' ` + target + ` 2>"$B.err" || echo "__ERR__ $(head -c 200 "$B.err" | tr '\n' ' ')"
+` + prepare + `curl -sS --compressed -A 'ServerPanel-Probe/1.0'` + options + ` -m ` + t + ` -o "$B" -w '__HTTP__ %{http_code} %{time_namelookup} %{time_connect} %{time_appconnect} %{time_starttransfer} %{time_total} %{size_download} %{num_redirects} %{remote_ip}\n' ` + target + ` 2>"$B.err" || echo "__ERR__ $(head -c 200 "$B.err" | tr '\n' ' ')"
 ` + keyword + answer + `
 rm -f "$B" "$B.err" "$B.body" "$B.h"`
 	case KindPing:

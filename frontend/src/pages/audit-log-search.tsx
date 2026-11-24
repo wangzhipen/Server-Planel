@@ -20,6 +20,7 @@ import { PlainButton } from "@/components/ui/plain-button";
 import { Segmented } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { VirtualList } from "@/components/ui/virtual-list";
 import { useToast } from "@/components/ui/toast";
 import { copyText } from "@/lib/clipboard";
 import { formatBytes, formatTimestamp } from "@/lib/formatters";
@@ -210,7 +211,6 @@ function FollowView({ params, hostNames, onOpen }: { params: URLSearchParams; ho
   const { t } = useI18n();
   const [lines, setLines] = useState<LogLine[]>([]);
   const [error, setError] = useState<unknown>(null);
-  const bottom = useRef<HTMLDivElement>(null);
   const key = params.toString();
   useEffect(() => {
     let stopped = false;
@@ -244,17 +244,28 @@ function FollowView({ params, hostNames, onOpen }: { params: URLSearchParams; ho
       window.clearTimeout(timer);
     };
   }, [key]);
-  useEffect(() => {
-    bottom.current?.scrollIntoView({ block: "nearest" });
-  }, [lines.length]);
   return (
     <div className="space-y-2">
       <p className="flex items-center gap-2 text-xs text-muted-foreground"><span className="h-2 w-2 animate-pulse rounded-full bg-success" />{t("logSearch.following")}</p>
       {error ? <ErrorNotice error={error} compact /> : null}
-      <div className="max-h-[32rem] overflow-y-auto">
-        {lines.length ? <LineList lines={lines} hostNames={hostNames} onOpen={onOpen} /> : <p className="py-10 text-center text-sm text-muted-foreground">{t("logSearch.empty")}</p>}
-        <div ref={bottom} />
-      </div>
+      {lines.length ? (
+        <VirtualList
+          items={lines}
+          itemHeight={28}
+          followBottom
+          className="max-h-[32rem] divide-y divide-border/50 overflow-y-auto rounded-xl border border-border/70 font-mono text-xs"
+          renderItem={(line) => (
+            <PlainButton key={line.id} className="flex w-full items-start gap-3 px-3 py-1.5 text-left hover:bg-muted/50" onClick={() => onOpen(line)}>
+              <span className="shrink-0 tabular-nums text-muted-foreground">{clock(line.at)}</span>
+              <span className="hidden max-w-[10rem] shrink-0 truncate text-muted-foreground sm:inline">{hostNames.get(line.hostId) || line.hostId.slice(0, 13)}</span>
+              <span className="hidden max-w-[12rem] shrink-0 truncate text-muted-foreground md:inline" title={line.source}>{line.source}</span>
+              <span className={cn("min-w-0 flex-1 whitespace-pre-wrap break-all", levelTone(line.level), line.level === "info" && "text-foreground")}>{line.message}</span>
+            </PlainButton>
+          )}
+        />
+      ) : (
+        <p className="py-10 text-center text-sm text-muted-foreground">{t("logSearch.empty")}</p>
+      )}
     </div>
   );
 }

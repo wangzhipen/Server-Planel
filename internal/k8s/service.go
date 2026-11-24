@@ -89,6 +89,9 @@ type Service struct {
 	// BackupRoot is the folder for local K8s backups (under the backup
 	// center's storage).
 	BackupRoot string
+	// SealBlackbox, when set, requests an immediate blackbox seal on a
+	// managed host (KC5: triggered when a K8s node becomes NotReady).
+	SealBlackbox func(ctx context.Context, hostID, detail string) error
 	Now        func() time.Time
 
 	mu      sync.Mutex

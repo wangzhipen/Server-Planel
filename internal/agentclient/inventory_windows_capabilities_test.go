@@ -9,7 +9,7 @@ func TestWindowsIdentityCapabilityContractIsNonEmpty(t *testing.T) {
 	if len(capabilities) == 0 {
 		t.Fatal("Windows Agent advertised no capabilities")
 	}
-	for _, required := range []string{"monitoring", "files", "terminal"} {
+	for _, required := range []string{"monitoring", "files", "terminal", BlackboxCapability} {
 		found := false
 		for _, capability := range capabilities {
 			if capability == required {
