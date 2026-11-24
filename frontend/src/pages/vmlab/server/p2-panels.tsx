@@ -1,3 +1,4 @@
+import "@/i18n/pages/alert-vmlab";
 import { useEffect, useRef, useState } from "react";
 import { Archive, Clock, Cpu, Disc, Loader2, Monitor, ShieldOff, Trash2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -67,10 +68,10 @@ export function ServerVMAdvancedTab({ item, onChanged }: { item: V8VMLabInstance
         memoryBytes: Number(memGiB) * 1024 ** 3,
         systemDiskBytes: Number(diskGiB) * 1024 ** 3,
       });
-      toast(tx("配置已更新", "Resources updated"));
+      toast(t("alertVmLab.k84"));
       onChanged();
     } catch (error) {
-      toast(tx("调整失败", "Resize failed"), errorMessage(error, t));
+      toast(t("alertVmLab.k85"), errorMessage(error, t));
     } finally {
       setBusy("");
     }
@@ -81,25 +82,25 @@ export function ServerVMAdvancedTab({ item, onChanged }: { item: V8VMLabInstance
     setBusy("backup");
     try {
       await v8Api.call("POST", `/api/v8/vmlab/instances/${encodeURIComponent(item.id)}/backups`, { name });
-      toast(tx("备份已创建", "Backup created"), name);
+      toast(t("alertVmLab.k86"), name);
       setBackupName("");
       backups.reload();
     } catch (error) {
-      toast(tx("备份失败", "Backup failed"), errorMessage(error, t));
+      toast(t("alertVmLab.k87"), errorMessage(error, t));
     } finally {
       setBusy("");
     }
   }
 
   async function deleteBackup(name: string) {
-    if (!await confirm(tx("删除备份「{name}」？", "Delete backup \"{name}\"?", { name }), { destructive: true, confirmLabel: tx("删除", "Delete") })) return;
+    if (!await confirm(t("alertVmLab.k88", { name }), { destructive: true, confirmLabel: t("alertVmLab.k67") })) return;
     setBusy(`del:${name}`);
     try {
       await v8Api.call("DELETE", `/api/v8/vmlab/instances/${encodeURIComponent(item.id)}/backups/${encodeURIComponent(name)}`);
-      toast(tx("备份已删除", "Backup deleted"), name);
+      toast(t("alertVmLab.k89"), name);
       backups.reload();
     } catch (error) {
-      toast(tx("删除失败", "Delete failed"), errorMessage(error, t));
+      toast(t("alertVmLab.k69"), errorMessage(error, t));
     } finally {
       setBusy("");
     }
@@ -109,10 +110,10 @@ export function ServerVMAdvancedTab({ item, onChanged }: { item: V8VMLabInstance
     setBusy("egress");
     try {
       await v8Api.call("POST", `/api/v8/vmlab/instances/${encodeURIComponent(item.id)}/egress`, { isolate });
-      toast(isolate ? tx("已隔离外网出站流量", "Outbound internet isolated") : tx("已恢复正常出站网络", "Outbound network restored"));
+      toast(isolate ? t("alertVmLab.k90") : t("alertVmLab.k91"));
       info.reload();
     } catch (error) {
-      toast(tx("网络策略设置失败", "Egress update failed"), errorMessage(error, t));
+      toast(t("alertVmLab.k92"), errorMessage(error, t));
     } finally {
       setBusy("");
     }
@@ -122,10 +123,10 @@ export function ServerVMAdvancedTab({ item, onChanged }: { item: V8VMLabInstance
     setBusy("ttl");
     try {
       await v8Api.call("POST", `/api/v8/vmlab/instances/${encodeURIComponent(item.id)}/ttl`, { hours });
-      toast(hours > 0 ? tx("已设置 {h} 小时后自动停机", "Auto-stop scheduled in {h}h", { h: hours }) : tx("已取消自动到期", "Auto-expire cleared"));
+      toast(hours > 0 ? t("alertVmLab.k93", { h: hours }) : t("alertVmLab.k94"));
       info.reload();
     } catch (error) {
-      toast(tx("设置租期失败", "TTL update failed"), errorMessage(error, t));
+      toast(t("alertVmLab.k95"), errorMessage(error, t));
     } finally {
       setBusy("");
     }
@@ -135,9 +136,9 @@ export function ServerVMAdvancedTab({ item, onChanged }: { item: V8VMLabInstance
     setBusy("media");
     try {
       await v8Api.call("POST", `/api/v8/vmlab/instances/${encodeURIComponent(item.id)}/media`, { action, isoName: action === "insert" ? isoName.trim() : undefined });
-      toast(action === "eject" ? tx("光驱介质已弹出", "CD-ROM ejected") : tx("ISO 镜像已挂载", "ISO inserted"));
+      toast(action === "eject" ? t("alertVmLab.k96") : t("alertVmLab.k97"));
     } catch (error) {
-      toast(tx("光驱操作失败", "Media action failed"), errorMessage(error, t));
+      toast(t("alertVmLab.k98"), errorMessage(error, t));
     } finally {
       setBusy("");
     }
@@ -149,36 +150,36 @@ export function ServerVMAdvancedTab({ item, onChanged }: { item: V8VMLabInstance
       {confirmDialog}
 
       {/* 1. Compute & Disk Resize */}
-      <Section title={<span className="flex items-center gap-2"><Cpu className="h-4 w-4" />{tx("规格调整与系统盘扩容", "Resize CPU / RAM / Disk")}</span>}>
-        <p className="mb-2 text-xs text-muted-foreground">{tx("需先将虚拟机正常关机；系统盘仅支持扩容（不可缩小）。", "Stop the VM first; system disk can only grow.")}</p>
+      <Section title={<span className="flex items-center gap-2"><Cpu className="h-4 w-4" />{t("alertVmLab.k99")}</span>}>
+        <p className="mb-2 text-xs text-muted-foreground">{t("alertVmLab.k100")}</p>
         <div className="flex flex-wrap items-end gap-2 text-xs">
           <label className="space-y-1"><span className="text-muted-foreground">vCPU</span><Input type="number" min={1} max={64} className="h-8 w-20" value={vCpu} onChange={(e) => setVCpu(e.target.value)} /></label>
-          <label className="space-y-1"><span className="text-muted-foreground">{tx("内存 (GiB)", "RAM (GiB)")}</span><Input type="number" min={1} className="h-8 w-24" value={memGiB} onChange={(e) => setMemGiB(e.target.value)} /></label>
-          <label className="space-y-1"><span className="text-muted-foreground">{tx("系统盘 (GiB)", "Disk (GiB)")}</span><Input type="number" min={Math.round(item.diskBytes / 1024 ** 3)} className="h-8 w-24" value={diskGiB} onChange={(e) => setDiskGiB(e.target.value)} /></label>
-          <Button size="sm" disabled={busy !== "" || item.state !== "stopped"} onClick={() => void doResize()}>{busy === "resize" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}{tx("应用新规格", "Apply resize")}</Button>
+          <label className="space-y-1"><span className="text-muted-foreground">{t("alertVmLab.k101")}</span><Input type="number" min={1} className="h-8 w-24" value={memGiB} onChange={(e) => setMemGiB(e.target.value)} /></label>
+          <label className="space-y-1"><span className="text-muted-foreground">{t("alertVmLab.k102")}</span><Input type="number" min={Math.round(item.diskBytes / 1024 ** 3)} className="h-8 w-24" value={diskGiB} onChange={(e) => setDiskGiB(e.target.value)} /></label>
+          <Button size="sm" disabled={busy !== "" || item.state !== "stopped"} onClick={() => void doResize()}>{busy === "resize" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}{t("alertVmLab.k103")}</Button>
         </div>
       </Section>
 
       {/* 2. VNC, Network Egress & TTL */}
-      <Section title={<span className="flex items-center gap-2"><ShieldOff className="h-4 w-4" />{tx("图形端口、出站隔离与实验租期", "VNC, Egress isolation & Lab TTL")}</span>}>
+      <Section title={<span className="flex items-center gap-2"><ShieldOff className="h-4 w-4" />{t("alertVmLab.k104")}</span>}>
         <div className="space-y-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
             <Monitor className="h-3.5 w-3.5 text-muted-foreground" />
-            <span className="text-muted-foreground">{tx("本机回环 VNC 端口：", "Loopback VNC display:")}</span>
-            <Badge variant="secondary" className="font-mono">{info.data?.vncDisplay || tx("未运行或未分配", "Not active")}</Badge>
+            <span className="text-muted-foreground">{t("alertVmLab.k105")}</span>
+            <Badge variant="secondary" className="font-mono">{info.data?.vncDisplay || t("alertVmLab.k106")}</Badge>
             {info.data?.vncDisplay && (
-              <Button size="sm" variant="outline" onClick={() => setVncOpen(true)}><Monitor className="h-3.5 w-3.5" />{tx("打开图形控制台 (VNC)", "Open VNC console")}</Button>
+              <Button size="sm" variant="outline" onClick={() => setVncOpen(true)}><Monitor className="h-3.5 w-3.5" />{t("alertVmLab.k107")}</Button>
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-muted-foreground">{tx("外网出站策略：", "Outbound network:")}</span>
-            <Badge variant={info.data?.isolated ? "warning" : "success"}>{info.data?.isolated ? tx("已隔离（断外网）", "Isolated") : tx("正常放行", "Allowed")}</Badge>
-            <Button size="sm" variant="outline" disabled={busy !== ""} onClick={() => void setEgress(!info.data?.isolated)}>{info.data?.isolated ? tx("恢复出站", "Allow egress") : tx("一键断外网隔离", "Isolate egress")}</Button>
+            <span className="text-muted-foreground">{t("alertVmLab.k108")}</span>
+            <Badge variant={info.data?.isolated ? "warning" : "success"}>{info.data?.isolated ? t("alertVmLab.k109") : t("alertVmLab.k110")}</Badge>
+            <Button size="sm" variant="outline" disabled={busy !== ""} onClick={() => void setEgress(!info.data?.isolated)}>{info.data?.isolated ? t("alertVmLab.k111") : t("alertVmLab.k112")}</Button>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Clock className="h-3.5 w-3.5 text-muted-foreground" />
-            <span className="text-muted-foreground">{tx("自动到期停机：", "Auto-expire TTL:")}</span>
-            {info.data?.expiresAt ? <Badge variant="warning">{new Date(info.data.expiresAt).toLocaleString()}</Badge> : <Badge variant="secondary">{tx("永不过期", "Never")}</Badge>}
+            <span className="text-muted-foreground">{t("alertVmLab.k113")}</span>
+            {info.data?.expiresAt ? <Badge variant="warning">{new Date(info.data.expiresAt).toLocaleString()}</Badge> : <Badge variant="secondary">{t("alertVmLab.k114")}</Badge>}
             <Select className="h-8 w-28 rounded-md border bg-background px-2 text-xs" value={ttlHours} onChange={(e) => setTtlHours(e.target.value)}>
               <option value="2">2h</option>
               <option value="8">8h</option>
@@ -186,29 +187,29 @@ export function ServerVMAdvancedTab({ item, onChanged }: { item: V8VMLabInstance
               <option value="72">72h</option>
               <option value="168">7d</option>
             </Select>
-            <Button size="sm" variant="outline" disabled={busy !== ""} onClick={() => void applyTTL(Number(ttlHours))}>{tx("设置租期", "Set TTL")}</Button>
-            {info.data?.expiresAt && <Button size="sm" variant="ghost" disabled={busy !== ""} onClick={() => void applyTTL(0)}>{tx("取消到期", "Clear")}</Button>}
+            <Button size="sm" variant="outline" disabled={busy !== ""} onClick={() => void applyTTL(Number(ttlHours))}>{t("alertVmLab.k115")}</Button>
+            {info.data?.expiresAt && <Button size="sm" variant="ghost" disabled={busy !== ""} onClick={() => void applyTTL(0)}>{t("alertVmLab.k116")}</Button>}
           </div>
         </div>
       </Section>
 
       {/* 3. CD-ROM Media */}
-      <Section title={<span className="flex items-center gap-2"><Disc className="h-4 w-4" />{tx("光驱 ISO 挂载 / 弹出", "CD-ROM ISO media")}</span>}>
+      <Section title={<span className="flex items-center gap-2"><Disc className="h-4 w-4" />{t("alertVmLab.k117")}</span>}>
         <div className="flex flex-wrap items-center gap-2">
-          <Input className="h-8 w-56 font-mono text-xs" value={isoName} onChange={(e) => setIsoName(e.target.value)} placeholder={tx("vm-data/isos 下的 .iso 文件名", "ISO filename in vm-data/isos")} />
-          <Button size="sm" variant="outline" disabled={busy !== "" || !isoName.trim().endsWith(".iso")} onClick={() => void changeMedia("insert")}>{tx("挂载 ISO", "Insert ISO")}</Button>
-          <Button size="sm" variant="ghost" disabled={busy !== ""} onClick={() => void changeMedia("eject")}>{tx("弹出光驱", "Eject")}</Button>
+          <Input className="h-8 w-56 font-mono text-xs" value={isoName} onChange={(e) => setIsoName(e.target.value)} placeholder={t("alertVmLab.k118")} />
+          <Button size="sm" variant="outline" disabled={busy !== "" || !isoName.trim().endsWith(".iso")} onClick={() => void changeMedia("insert")}>{t("alertVmLab.k119")}</Button>
+          <Button size="sm" variant="ghost" disabled={busy !== ""} onClick={() => void changeMedia("eject")}>{t("alertVmLab.k120")}</Button>
         </div>
       </Section>
 
       {/* 4. Backups */}
-      <Section title={<span className="flex items-center gap-2"><Archive className="h-4 w-4" />{tx("压缩镜像备份（vm-data/backups）", "Compressed qcow2 backups")}</span>}>
+      <Section title={<span className="flex items-center gap-2"><Archive className="h-4 w-4" />{t("alertVmLab.k121")}</span>}>
         <div className="mb-2 flex flex-wrap gap-2">
-          <Input className="h-8 w-52 text-xs" value={backupName} onChange={(e) => setBackupName(e.target.value)} placeholder={tx("备份名（留空自动生成）", "Name (auto if blank)")} />
-          <Button size="sm" disabled={busy !== ""} onClick={() => void createBackup()}>{busy === "backup" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Archive className="h-3.5 w-3.5" />}{tx("创建压缩备份", "Create backup")}</Button>
+          <Input className="h-8 w-52 text-xs" value={backupName} onChange={(e) => setBackupName(e.target.value)} placeholder={t("alertVmLab.k122")} />
+          <Button size="sm" disabled={busy !== ""} onClick={() => void createBackup()}>{busy === "backup" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Archive className="h-3.5 w-3.5" />}{t("alertVmLab.k123")}</Button>
         </div>
         {backups.error && <div className="mb-2"><ErrorNotice error={backups.error} onRetry={backups.reload} compact /></div>}
-        {!backupList.length ? <p className="text-xs text-muted-foreground">{tx("暂无备份文件。", "No backups yet.")}</p> : (
+        {!backupList.length ? <p className="text-xs text-muted-foreground">{t("alertVmLab.k124")}</p> : (
           <ul className="divide-y rounded-lg border text-xs">
             {backupList.map((b) => (
               <li key={b.name} className="flex items-center gap-2 px-3 py-2">
@@ -229,16 +230,16 @@ export function ServerVMAdvancedTab({ item, onChanged }: { item: V8VMLabInstance
 const lazyNoVnc = import.meta.glob("/node_modules/@novnc/novnc/core/rfb.js", { import: "default" }) as Record<string, () => Promise<unknown>>;
 
 function VNCModal({ instanceId, name, onClose }: { instanceId: string; name: string; onClose: () => void }) {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const [status, setStatus] = useState(tx("正在连接 VNC…", "Connecting to VNC…"));
+  const [status, setStatus] = useState(t("alertVmLab.k125"));
 
   useEffect(() => {
     let active = true;
     let rfb: { disconnect?: () => void; scaleViewport?: boolean } | null = null;
     const loader = lazyNoVnc["/node_modules/@novnc/novnc/core/rfb.js"];
     if (!loader || !hostRef.current) {
-      setStatus(tx("无法加载 noVNC 组件", "noVNC module unavailable"));
+      setStatus(t("alertVmLab.k126"));
       return;
     }
     const url = v8WebSocketURL(`/ws/v8/vmlab/instances/${encodeURIComponent(instanceId)}/vnc`);
@@ -247,10 +248,10 @@ function VNCModal({ instanceId, name, onClose }: { instanceId: string; name: str
       const RFBCtor = ctor as new (target: HTMLElement, url: string) => { disconnect: () => void; scaleViewport: boolean; addEventListener: (e: string, cb: () => void) => void };
       const client = new RFBCtor(hostRef.current, url);
       client.scaleViewport = true;
-      client.addEventListener("connect", () => setStatus(tx("已连接", "Connected")));
-      client.addEventListener("disconnect", () => setStatus(tx("连接已断开", "Disconnected")));
+      client.addEventListener("connect", () => setStatus(t("alertVmLab.k127")));
+      client.addEventListener("disconnect", () => setStatus(t("alertVmLab.k128")));
       rfb = client;
-    }).catch(() => setStatus(tx("加载 VNC 客户端失败", "Failed to load VNC client")));
+    }).catch(() => setStatus(t("alertVmLab.k129")));
     return () => {
       active = false;
       try { rfb?.disconnect?.(); } catch { /* ignore */ }
@@ -262,7 +263,7 @@ function VNCModal({ instanceId, name, onClose }: { instanceId: string; name: str
       <DialogContent className="max-w-5xl">
         <DialogHeader>
           <DialogTitle className="flex items-center justify-between gap-2 pr-6">
-            <span>{tx("图形控制台 (VNC) · {name}", "Graphical Console (VNC) · {name}", { name })}</span>
+            <span>{t("alertVmLab.k130", { name })}</span>
             <Badge variant="secondary">{status}</Badge>
           </DialogTitle>
         </DialogHeader>
@@ -288,9 +289,9 @@ export function UserQuotaSection({ isAdmin }: { isAdmin: boolean }) {
     try {
       const res = await v8Api.call<{ quota: UserQuota }>("PUT", "/api/v8/vmlab/quota", draft);
       setDraft(res.quota);
-      toast(tx("用户配额已保存", "User quotas saved"));
+      toast(t("alertVmLab.k131"));
     } catch (error) {
-      toast(tx("保存失败", "Save failed"), errorMessage(error, t));
+      toast(t("alertVmLab.k2"), errorMessage(error, t));
     } finally {
       setSaving(false);
     }
@@ -298,13 +299,13 @@ export function UserQuotaSection({ isAdmin }: { isAdmin: boolean }) {
 
   if (!isAdmin) return null;
   return (
-    <Section title={tx("普通成员资源配额（0 表示不限）", "Per-user resource quota (0 = unlimited)")}>
+    <Section title={t("alertVmLab.k132")}>
       <div className="grid gap-2 text-xs sm:grid-cols-5">
-        <label className="space-y-1"><span className="text-muted-foreground">{tx("最多 VM 台数", "Max VMs")}</span><Input type="number" min={0} className="h-8" value={draft.maxVms} onChange={(e) => setDraft({ ...draft, maxVms: Number(e.target.value) || 0 })} /></label>
-        <label className="space-y-1"><span className="text-muted-foreground">{tx("最多 vCPU", "Max vCPU")}</span><Input type="number" min={0} className="h-8" value={draft.maxVcpu} onChange={(e) => setDraft({ ...draft, maxVcpu: Number(e.target.value) || 0 })} /></label>
-        <label className="space-y-1"><span className="text-muted-foreground">{tx("最多内存 (GiB)", "Max RAM (GiB)")}</span><Input type="number" min={0} className="h-8" value={draft.maxMemGiB} onChange={(e) => setDraft({ ...draft, maxMemGiB: Number(e.target.value) || 0 })} /></label>
-        <label className="space-y-1"><span className="text-muted-foreground">{tx("最多硬盘 (GiB)", "Max Disk (GiB)")}</span><Input type="number" min={0} className="h-8" value={draft.maxDiskGiB} onChange={(e) => setDraft({ ...draft, maxDiskGiB: Number(e.target.value) || 0 })} /></label>
-        <div className="flex items-end"><Button size="sm" disabled={saving} onClick={() => void save()}>{tx("保存配额", "Save quota")}</Button></div>
+        <label className="space-y-1"><span className="text-muted-foreground">{t("alertVmLab.k133")}</span><Input type="number" min={0} className="h-8" value={draft.maxVms} onChange={(e) => setDraft({ ...draft, maxVms: Number(e.target.value) || 0 })} /></label>
+        <label className="space-y-1"><span className="text-muted-foreground">{t("alertVmLab.k134")}</span><Input type="number" min={0} className="h-8" value={draft.maxVcpu} onChange={(e) => setDraft({ ...draft, maxVcpu: Number(e.target.value) || 0 })} /></label>
+        <label className="space-y-1"><span className="text-muted-foreground">{t("alertVmLab.k135")}</span><Input type="number" min={0} className="h-8" value={draft.maxMemGiB} onChange={(e) => setDraft({ ...draft, maxMemGiB: Number(e.target.value) || 0 })} /></label>
+        <label className="space-y-1"><span className="text-muted-foreground">{t("alertVmLab.k136")}</span><Input type="number" min={0} className="h-8" value={draft.maxDiskGiB} onChange={(e) => setDraft({ ...draft, maxDiskGiB: Number(e.target.value) || 0 })} /></label>
+        <div className="flex items-end"><Button size="sm" disabled={saving} onClick={() => void save()}>{t("alertVmLab.k137")}</Button></div>
       </div>
     </Section>
   );
