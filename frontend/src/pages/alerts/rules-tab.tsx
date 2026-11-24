@@ -30,15 +30,15 @@ type RuleRow = V8AlertCenterRule & { channelId?: string };
 
 const emptyRule: RuleDraft = { name: "", hostId: "", metric: "cpu_percent", operator: ">=", threshold: 90, severity: "warning", durationSeconds: 300, recoveryDurationSeconds: 300, cooldownSeconds: 3600, channelId: "", enabled: true };
 
-const rulePresets: Array<{ id: string; zh: string; en: string; rules: Array<Omit<RuleDraft, "hostId">> }> = [
+const rulePresets: Array<{ id: string; zh: string; en: string; rules: Array<Omit<RuleDraft, "hostId" | "name"> & { zh: string; en: string }> }> = [
   {
     id: "web",
     zh: "生产 Web 规则包（CPU/内存/磁盘）",
     en: "Production Web Pack (CPU/Mem/Disk)",
     rules: [
-      { name: "CPU 持续高负载", metric: "cpu_percent", operator: ">=", threshold: 85, severity: "warning", durationSeconds: 300, recoveryDurationSeconds: 180, cooldownSeconds: 1800, enabled: true },
-      { name: "内存逼近上限", metric: "memory_percent", operator: ">=", threshold: 90, severity: "critical", durationSeconds: 180, recoveryDurationSeconds: 180, cooldownSeconds: 1800, enabled: true },
-      { name: "磁盘空间紧张", metric: "disk_percent", operator: ">=", threshold: 85, severity: "warning", durationSeconds: 300, recoveryDurationSeconds: 300, cooldownSeconds: 3600, enabled: true },
+      { zh: "CPU 持续高负载", en: "High CPU load", metric: "cpu_percent", operator: ">=", threshold: 85, severity: "warning", durationSeconds: 300, recoveryDurationSeconds: 180, cooldownSeconds: 1800, enabled: true },
+      { zh: "内存逼近上限", en: "Memory near limit", metric: "memory_percent", operator: ">=", threshold: 90, severity: "critical", durationSeconds: 180, recoveryDurationSeconds: 180, cooldownSeconds: 1800, enabled: true },
+      { zh: "磁盘空间紧张", en: "Low disk space", metric: "disk_percent", operator: ">=", threshold: 85, severity: "warning", durationSeconds: 300, recoveryDurationSeconds: 300, cooldownSeconds: 3600, enabled: true },
     ],
   },
   {
@@ -46,15 +46,15 @@ const rulePresets: Array<{ id: string; zh: string; en: string; rules: Array<Omit
     zh: "数据库高危规则包（磁盘/内存/负载异常）",
     en: "Database Critical Pack (Disk/Mem/Load)",
     rules: [
-      { name: "数据库磁盘严重告急", metric: "disk_percent", operator: ">=", threshold: 90, severity: "critical", durationSeconds: 120, recoveryDurationSeconds: 300, cooldownSeconds: 1800, enabled: true },
-      { name: "数据库内存高压", metric: "memory_percent", operator: ">=", threshold: 92, severity: "critical", durationSeconds: 180, recoveryDurationSeconds: 180, cooldownSeconds: 1800, enabled: true },
-      { name: "数据库负载偏离常态", metric: "load_1", operator: UNUSUAL, threshold: 3, severity: "warning", durationSeconds: 300, recoveryDurationSeconds: 300, cooldownSeconds: 3600, enabled: true },
+      { zh: "数据库磁盘严重告急", en: "DB disk critical", metric: "disk_percent", operator: ">=", threshold: 90, severity: "critical", durationSeconds: 120, recoveryDurationSeconds: 300, cooldownSeconds: 1800, enabled: true },
+      { zh: "数据库内存高压", en: "DB memory pressure", metric: "memory_percent", operator: ">=", threshold: 92, severity: "critical", durationSeconds: 180, recoveryDurationSeconds: 180, cooldownSeconds: 1800, enabled: true },
+      { zh: "数据库负载偏离常态", en: "DB unusual load", metric: "load_1", operator: UNUSUAL, threshold: 3, severity: "warning", durationSeconds: 300, recoveryDurationSeconds: 300, cooldownSeconds: 3600, enabled: true },
     ],
   },
 ];
 
 export function RulesTab({ tx, refresh, reload, hosts, hostName, onNavigate }: { tx: Tx; refresh: number; reload: () => void; hosts: HostOption[]; hostName: (id?: string) => string; onNavigate?: (path: string) => void }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
   const [hostFilter, setHostFilter] = useState("");
@@ -100,7 +100,8 @@ export function RulesTab({ tx, refresh, reload, hosts, hostName, onNavigate }: {
       let ok = 0;
       for (const r of preset.rules) {
         try {
-          await v8Api.call("POST", "/api/v8/alert-center/rules", { ...r, hostId });
+          const { zh, en, ...rest } = r;
+          await v8Api.call("POST", "/api/v8/alert-center/rules", { ...rest, name: locale.startsWith("zh") ? zh : en, hostId });
           ok += 1;
         } catch { /* skip existing/failed */ }
       }

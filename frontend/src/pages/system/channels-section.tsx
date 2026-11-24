@@ -197,8 +197,8 @@ const TEMPLATE_EXAMPLE = "[{level}] {title}\n{text}\n{source} · {link}\n{time}"
 
 function renderTemplatePreview(tpl: string) {
   return tpl
-    .replaceAll("{title}", "prod-web-01 CPU 持续高负载")
-    .replaceAll("{text}", "CPU 使用率 94.2%（阈值 >= 85%）")
+    .replaceAll("{title}", "prod-web-01 High CPU")
+    .replaceAll("{text}", "CPU 94.2% (threshold >= 85%)")
     .replaceAll("{level}", "critical")
     .replaceAll("{kind}", "alert.firing")
     .replaceAll("{source}", "monitor")

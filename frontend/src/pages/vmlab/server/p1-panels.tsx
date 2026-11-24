@@ -142,7 +142,7 @@ export function ServerVMSnapshotsTab({ instanceId, onReverted }: { instanceId: s
           {list.map((snap) => (
             <li key={snap.name} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2"><span className="font-mono font-medium">{snap.name}</span>{snap.state && <Badge variant="secondary">{snap.state}</Badge>}</div>
+                <div className="flex items-center gap-2"><span className="font-mono font-medium">{snap.name}</span>{snap.state && <Badge variant="secondary">{snap.state === "running" ? t("alertVmLab.k120") : snap.state}</Badge>}</div>
                 {snap.createdAt && <p className="text-xs text-muted-foreground">{snap.createdAt}</p>}
               </div>
               <Button size="sm" variant="outline" disabled={busy !== ""} onClick={() => void revert(snap)}><RotateCcw className="h-3.5 w-3.5" />{t("alertVmLab.k76")}</Button>

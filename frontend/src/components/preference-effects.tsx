@@ -28,7 +28,7 @@ export function useFiringAlerts() {
 }
 
 export function monitorAlertKey(item: FiringAlert): string {
-  return item.ID.startsWith("alert-") ? item.ID : (item.RuleID && item.HostID ? `${item.RuleID}:${item.HostID}:${item.MountPoint || ""}` : item.ID);
+  return item.ID.startsWith("alert-") ? item.ID : (item.RuleID && item.HostID ? `${item.RuleID}:${item.HostID}:${item.MountPoint || ""}` : "");
 }
 
 export async function acknowledgeMonitorAlert(id: string): Promise<boolean> {

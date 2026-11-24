@@ -6,7 +6,7 @@ describe("notification channel fields", () => {
     expect(secretField("serverchan")?.required).toBe(true);
     expect(secretField("gotify")?.en).toBe("Application token");
     expect(secretField("ntfy")?.required).toBe(false);
-    expect(secretField("webhook")).toBeNull();
+    expect(secretField("webhook")?.required).toBe(false);
     expect(secretField("email")).toBeNull();
   });
   it("reads the browser time zone", () => {
