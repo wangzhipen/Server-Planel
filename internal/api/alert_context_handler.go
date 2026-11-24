@@ -75,7 +75,7 @@ func Correlate(event alerthub.Event, others []alerthub.Event, changes []audit.Ev
 // gateway request that wrote (not GET, not one of the read-only POST routes)
 // when no named action of the same person sits right next to it.
 func isChange(change audit.Event, all []audit.Event, readRoute func(path, method string) bool) bool {
-	if change.Outcome != "" && change.Outcome != "success" {
+	if audit.IsFailedOutcome(change.Outcome) {
 		return false
 	}
 	if change.Action == "api.v8.request" {

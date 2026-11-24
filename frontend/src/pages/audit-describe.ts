@@ -231,15 +231,24 @@ export function messageFields(message: string) {
   return fields;
 }
 
-export function failed(event: AuditEvent) {
-  return event.outcome !== "success";
+/** Failures are failed, denied and unverified; planned, started and cancelled are not. */
+export function failed(event: { outcome: string }) {
+  return event.outcome === "failed" || event.outcome === "denied" || event.outcome === "unverified";
 }
 
+const outcomeLabels: Record<string, [string, string]> = {
+  success: ["成功", "Succeeded"],
+  failed: ["失败", "Failed"],
+  denied: ["被拒绝", "Denied"],
+  planned: ["待确认", "Awaiting approval"],
+  started: ["已开始", "Started"],
+  cancelled: ["已取消", "Cancelled"],
+  unverified: ["结果未确认", "Result not confirmed"],
+};
+
 export function outcomeLabel(outcome: string) {
-  if (outcome === "success") return localize("成功", "Succeeded");
-  if (outcome === "denied") return localize("被拒绝", "Denied");
-  if (outcome === "planned") return localize("待确认", "Awaiting approval");
-  return localize("失败", "Failed");
+  const [zh, en] = outcomeLabels[outcome] ?? outcomeLabels.failed;
+  return localize(zh, en);
 }
 
 /** How the action reached the host, from the code and its message. */

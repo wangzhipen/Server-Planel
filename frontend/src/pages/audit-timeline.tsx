@@ -22,7 +22,7 @@ import { useToast } from "@/components/ui/toast";
 import { copyText } from "@/lib/clipboard";
 import { formatTimestamp } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
-import { auditTitle, type AuditEvent } from "@/pages/audit-describe";
+import { auditTitle, failed, type AuditEvent } from "@/pages/audit-describe";
 import { auditLabel, auditLine, panelMessage, type AuditEvent as HostEvent } from "@/pages/host-workspace/host-audit";
 import { AddToCaseButton } from "@/pages/audit-add-to-case";
 import { DeletionCardButton, isDeletionEvent } from "@/components/deletion-card";
@@ -192,7 +192,7 @@ function TimelineRow({ item, hostNames, userName, onOpen }: { item: TimelineItem
   if (item.panel) {
     title = auditTitle(item.panel);
     detail = item.panel.username || userName(item.panel.userId);
-    tone = item.panel.outcome && item.panel.outcome !== "success" ? "text-destructive" : "";
+    tone = failed(item.panel) ? "text-destructive" : "";
   } else {
     const event = item.host!;
     title = event.kind === "ledger_check" && event.fields?.reason ? t("auditTimeline.ledgerSummary", { reason: t(`auditTimeline.ledgerReason_${event.fields.reason}`) }) : auditLabel(t, "kind", event.kind);

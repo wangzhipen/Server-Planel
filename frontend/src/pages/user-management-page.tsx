@@ -22,6 +22,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
+import { failed, outcomeLabel } from "@/pages/audit-describe";
 
 const field = "h-10 w-full rounded-md border bg-background px-3 text-sm";
 const PAGE_SIZE = 20;
@@ -570,7 +571,7 @@ function UserDetail({ user, self, groups, roleLabel, onChanged, onClosed }: { us
                   <tr key={index} className="border-t">
                     <td className="py-2 pr-3 whitespace-nowrap">{formatTimestamp(event.at)}</td>
                     <td className="py-2 pr-3">{event.action === "auth.logout" ? tx("退出", "Sign-out") : event.action === "auth.mfa" ? tx("两步验证", "Two-factor") : tx("登录", "Sign-in")}<span className="block text-xs text-muted-foreground">{event.message}</span></td>
-                    <td className="py-2 pr-3"><Badge variant={event.outcome === "success" ? "success" : "danger"}>{event.outcome === "success" ? tx("成功", "OK") : tx("失败", "Failed")}</Badge></td>
+                    <td className="py-2 pr-3"><Badge variant={event.outcome === "success" ? "success" : failed(event) ? "danger" : "secondary"}>{outcomeLabel(event.outcome)}</Badge></td>
                     <td className="py-2 font-mono text-xs">{event.clientIp || "—"}</td>
                   </tr>
                 ))}

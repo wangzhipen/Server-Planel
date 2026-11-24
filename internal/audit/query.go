@@ -130,7 +130,7 @@ func (filter Filter) conditions(timeArg func(time.Time) any) (string, []any) {
 	switch filter.Outcome {
 	case "":
 	case "failed":
-		add("outcome<>?", "success")
+		add("outcome IN (?,?,?)", FailedOutcomes[0], FailedOutcomes[1], FailedOutcomes[2])
 	default:
 		add("outcome=?", filter.Outcome)
 	}
@@ -169,7 +169,7 @@ func (filter Filter) conditions(timeArg func(time.Time) any) (string, []any) {
 }
 
 var summarySelect = `SELECT COUNT(*),
-	COALESCE(SUM(CASE WHEN outcome<>'success' THEN 1 ELSE 0 END),0),
+	COALESCE(SUM(CASE WHEN outcome IN ('failed','denied','unverified') THEN 1 ELSE 0 END),0),
 	COALESCE(SUM(CASE WHEN action='auth.login' THEN 1 ELSE 0 END),0),
 	COUNT(DISTINCT user_id),
 	COUNT(DISTINCT host_id),

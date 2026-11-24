@@ -135,9 +135,11 @@ func (s *Service) Record(ctx context.Context, event Event) error {
 	// Planning is a first-class, non-terminal audit outcome used by the
 	// server-owned AI Ops confirmation boundary. It must be persisted so a
 	// plan can be traced without treating it as an executed mutation.
-	if event.UserID == "" || strings.TrimSpace(event.Action) == "" || !validOutcome(event.Outcome) {
+	outcome, ok := NormalizeOutcome(event.Outcome)
+	if event.UserID == "" || strings.TrimSpace(event.Action) == "" || !ok {
 		return ErrInvalidEvent
 	}
+	event.Outcome = outcome
 	// Secret values are masked, not grounds for dropping the event: an
 	// operation on a K8s Secret or a password reset must still be audited.
 	event.Target = Redact(event.Target)
@@ -148,14 +150,34 @@ func (s *Service) Record(ctx context.Context, event Event) error {
 	return s.store.Record(ctx, event)
 }
 
-func validOutcome(outcome string) bool {
+// NormalizeOutcome maps an outcome to the stored set. Callers used several
+// spellings ("failure", "succeeded", "timeout", "accepted"); rejecting them
+// silently dropped those events, so they are folded into the canonical words.
+// Failures are "failed", "denied" and "unverified"; "planned", "started" and
+// "cancelled" are neither success nor failure.
+func NormalizeOutcome(outcome string) (string, bool) {
 	switch strings.ToLower(strings.TrimSpace(outcome)) {
-	case "success", "failed", "planned":
-		return true
+	case "success", "succeeded", "ok":
+		return "success", true
+	case "failed", "failure", "error", "timeout", "failed_data_retained":
+		return "failed", true
+	case "denied", "rejected", "forbidden":
+		return "denied", true
+	case "unverified":
+		return "unverified", true
+	case "planned":
+		return "planned", true
+	case "started", "accepted", "running":
+		return "started", true
+	case "cancelled", "canceled":
+		return "cancelled", true
 	default:
-		return false
+		return "", false
 	}
 }
+
+// FailedOutcomes are the outcomes counted and filtered as failures.
+var FailedOutcomes = []string{"failed", "denied", "unverified"}
 
 func (s *Service) List(ctx context.Context, filter Filter) ([]Event, error) {
 	if s == nil || s.store == nil {
@@ -347,4 +369,14 @@ func (s *Service) Summary(ctx context.Context, filter Filter) (Summary, error) {
 		return Summary{}, errors.New("audit service is not configured")
 	}
 	return s.store.Summary(ctx, filter)
+}
+
+// IsFailedOutcome reports whether a stored outcome counts as a failure.
+func IsFailedOutcome(outcome string) bool {
+	for _, failed := range FailedOutcomes {
+		if outcome == failed {
+			return true
+		}
+	}
+	return false
 }

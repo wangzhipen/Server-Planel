@@ -99,7 +99,7 @@ func mcpCallStats(events []audit.Event) MCPCallStats {
 			token.Denied++
 			continue
 		}
-		failed := event.Outcome != "success"
+		failed := audit.IsFailedOutcome(event.Outcome)
 		stats.Calls++
 		token.Calls++
 		tool := tools[event.Target]

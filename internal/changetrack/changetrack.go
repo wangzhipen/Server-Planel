@@ -80,7 +80,8 @@ func Match(change inventory.Change, events []Event, at time.Time) (Event, bool) 
 	var best Event
 	bestScore := 0
 	for _, event := range events {
-		if event.Outcome != "" && event.Outcome != "success" {
+		// Only an operation that ran (or is running) explains a change.
+		if event.Outcome != "" && event.Outcome != "success" && event.Outcome != "started" {
 			continue
 		}
 		if event.CreatedAt.Before(at.Add(-WindowBefore)) || event.CreatedAt.After(at.Add(WindowAfter)) {
