@@ -327,3 +327,16 @@ func payloadAgentID(payload any) string {
 		return ""
 	}
 }
+
+// Blackbox sends one black box check-in (O2).
+func Blackbox(ctx context.Context, client *http.Client, c Config, payload protocol.BlackboxRequest) (protocol.BlackboxResponse, error) {
+	var response protocol.BlackboxResponse
+	payload.Envelope = envelope(c)
+	if err := request(ctx, client, c.PanelURL, "/agent/v8/blackbox", c.Credential, payload, &response); err != nil {
+		return response, err
+	}
+	if !response.Success && response.Error != "" {
+		return response, errors.New(response.Error)
+	}
+	return response, nil
+}

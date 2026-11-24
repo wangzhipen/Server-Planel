@@ -521,3 +521,33 @@ type TunnelFrame struct {
 	// (internal/cmdledger); the Agent notes it in its own ledger.
 	CommandID string `json:"commandId,omitempty"`
 }
+
+// BlackboxRequest is the Agent's black box check-in (O2), every 20 seconds:
+// one sealed segment when it has one (Segment is a blackbox.Segment), and
+// how many wait.
+type BlackboxRequest struct {
+	Envelope `json:"envelope"`
+	Segment  json.RawMessage `json:"segment,omitempty"`
+	Sealed   int             `json:"sealed"`
+	Pending  int             `json:"pending"`
+	Interval int             `json:"interval"`
+}
+
+// BlackboxResponse says whether the segment was kept and hands the Agent
+// the seal requests waiting for it.
+type BlackboxResponse struct {
+	Success bool `json:"success"`
+	// Stored: the segment was kept; Rejected: it is invalid and must not be
+	// sent again. Neither: try again later.
+	Stored   bool                  `json:"stored,omitempty"`
+	Rejected bool                  `json:"rejected,omitempty"`
+	Requests []BlackboxSealRequest `json:"requests,omitempty"`
+	Error    string                `json:"error,omitempty"`
+}
+
+// BlackboxSealRequest asks the Agent to seal the window around At (RFC 3339).
+type BlackboxSealRequest struct {
+	Reason string `json:"reason"`
+	Detail string `json:"detail,omitempty"`
+	At     string `json:"at"`
+}
