@@ -1,5 +1,12 @@
 [
   {
+    "release": 432,
+    "date": "2026-11-24",
+    "items": [
+      {"area":"client","zh":"修复：Windows 桌面客户端点击上传文件或上传图片时界面卡顿十几秒甚至更久的问题——改为启动时预热独立线程的文件选择器、默认打开本地常用目录跳过离线网络共享扫描，并直接流式读取所选文件，点击上传响应更流畅","en":"Fixed: clicking file or image upload buttons in the Windows desktop client could freeze the window for ten seconds or more — the file picker now runs on a pre-warmed dedicated thread, opens a local folder instead of waiting on offline network shares, and streams selected files directly for an immediate response"}
+    ]
+  },
+  {
     "release": 431,
     "date": "2026-11-24",
     "items": [
