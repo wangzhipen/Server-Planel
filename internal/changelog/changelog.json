@@ -1,5 +1,12 @@
 [
   {
+    "release": 429,
+    "date": "2026-11-24",
+    "items": [
+      {"area":"panel","zh":"新增：SSH 直连主机首次连接时确认主机密钥——面板显示服务器出示的密钥类型和 SHA-256 指纹，管理员在服务器上核对后一键信任，不用再在面板服务器上配置 known_hosts；之后密钥一旦变化，连接被拒绝并明确提示「主机密钥已变化」。主机详情的「SSH 主机密钥」可查看、重新信任或清除已信任的密钥，信任和清除都记入审计","en":"New: confirm a Direct SSH host's key on first connect — the panel shows the key type and SHA-256 fingerprint the server presents, and an admin trusts it after checking it on the server, with no known_hosts setup on the panel server; if the key later changes, connections are refused with a clear \"host key changed\" message. SSH host key in the host's details shows, re-trusts or forgets the trusted key; trusting and forgetting are audited"}
+    ]
+  },
+  {
     "release": 428,
     "date": "2026-11-24",
     "items": [

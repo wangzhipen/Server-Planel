@@ -2,6 +2,7 @@
 import { hostDisplayName } from "@/lib/host-name";
 import { HostImportDialog } from "@/components/host-import-dialog";
 import { HostDeleteDialog } from "@/pages/hosts/host-delete-dialog";
+import { SSHHostKeyDialog } from "@/pages/hosts/ssh-host-key";
 import { Copy, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -12,10 +13,11 @@ import type { HostsController } from "@/pages/hosts-page";
 import { Input } from "@/components/ui/input";
 
 export function HostsDialogs({ fm }: { fm: HostsController }) {
-  const { agentEnrollment, agentEnrollmentError, changeManagementState, copyAgentEnrollmentToken, deleteHost, hostActionBusy, hosts, importOpen, isAdmin, issueAgentEnrollmentToken, pendingAgentEnrollmentHostId, pendingDelete, pendingState, refreshHosts, setAgentEnrollment, setAgentEnrollmentError, setImportOpen, setPendingAgentEnrollmentHostId, setPendingDelete, setPendingState, setShowAgentEnrollmentToken, showAgentEnrollmentToken, stateError, t } = fm;
+  const { hostKeyHostId, setHostKeyHostId, testHost, agentEnrollment, agentEnrollmentError, changeManagementState, copyAgentEnrollmentToken, deleteHost, hostActionBusy, hosts, importOpen, isAdmin, issueAgentEnrollmentToken, pendingAgentEnrollmentHostId, pendingDelete, pendingState, refreshHosts, setAgentEnrollment, setAgentEnrollmentError, setImportOpen, setPendingAgentEnrollmentHostId, setPendingDelete, setPendingState, setShowAgentEnrollmentToken, showAgentEnrollmentToken, stateError, t } = fm;
   return (
     <>
       <HostImportDialog open={importOpen} onOpenChange={setImportOpen} existing={(hosts.data?.hosts || []).map((host) => ({ address: String(host.address || ""), sshPort: host.sshPort || 22 }))} onImported={() => refreshHosts()} />
+      <SSHHostKeyDialog hostId={hostKeyHostId} open={Boolean(hostKeyHostId)} isAdmin={isAdmin} onOpenChange={(open) => { if (!open) setHostKeyHostId(null); }} onTrusted={(hostId) => { setHostKeyHostId(null); void testHost(hostId); }} />
       <HostDeleteDialog hostId={pendingDelete} hostName={hostDisplayName(pendingDelete || "", hosts.data?.hosts, t)} busy={hostActionBusy === "delete"} onCancel={() => setPendingDelete(null)} onDelete={deleteHost} />
       <Dialog
         open={Boolean(pendingAgentEnrollmentHostId)}

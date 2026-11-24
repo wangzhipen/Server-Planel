@@ -32,6 +32,7 @@ type HostHandler struct {
 	store        softwareservice.PlatformSnapshotStore
 	// hidden hosts (restore drill machines) leave the list unless ?all=1.
 	hidden func(hostID string) bool
+	sshKeys *SSHHostKeys
 }
 
 func NewHostHandler(service *hostservice.HostService, capabilities ...*agentservice.Service) *HostHandler {
@@ -65,6 +66,7 @@ func RegisterHostRoutes(group *gin.RouterGroup, handler *HostHandler) {
 	group.GET(generated.GinPath("hosts.service.logs"), handler.ServiceLogs)
 	group.POST(generated.GinPath("hosts.service.restart"), handler.RestartService)
 	group.POST(generated.GinPath("hosts.service.action"), handler.ServiceAction)
+	registerHostSSHKeyRoutes(group, handler)
 }
 
 func (h *HostHandler) Create(c *gin.Context) {
@@ -357,7 +359,12 @@ func writeServiceError(c *gin.Context, err error) {
 		return
 	}
 	if errors.Is(err, remote.ErrSSHHostKey) {
-		c.JSON(http.StatusPreconditionFailed, gin.H{"success": false, "message": "SSH host key verification failed; verify the target fingerprint and add it to the trusted host-key list"})
+		message, detail := hostKeyErrorBody(err)
+		body := gin.H{"success": false, "message": message, "code": "SSH_HOST_KEY"}
+		if detail != nil {
+			body["hostKey"] = detail
+		}
+		c.JSON(http.StatusPreconditionFailed, body)
 		return
 	}
 	if errors.Is(err, remote.ErrSSHAuth) {

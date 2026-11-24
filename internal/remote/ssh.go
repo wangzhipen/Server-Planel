@@ -248,7 +248,10 @@ func (c *SSHClient) Connect(ctx context.Context, connection Connection, hostKeyC
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		if strings.Contains(strings.ToLower(err.Error()), "host key") || strings.Contains(strings.ToLower(err.Error()), "knownhosts") {
+		if hostKeyErr, ok := AsHostKeyError(err); ok {
+			return nil, hostKeyErr
+		}
+		if strings.Contains(strings.ToLower(err.Error()), "host key") ||strings.Contains(strings.ToLower(err.Error()), "knownhosts") {
 			return nil, fmt.Errorf("%w: %v", ErrSSHHostKey, err)
 		}
 		if strings.Contains(strings.ToLower(err.Error()), "authenticate") {

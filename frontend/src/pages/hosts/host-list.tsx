@@ -16,6 +16,7 @@ import { HostMaintenance } from "@/pages/alert-remedy";
 import { ExpiryChip } from "@/pages/host-profile";
 import { HostDetail } from "@/pages/hosts/host-detail";
 import { SSHToAgentButton } from "@/pages/hosts/ssh-to-agent";
+import { SSHHostKeyButton } from "@/pages/hosts/ssh-host-key";
 import { statusVariant } from "@/pages/hosts/shared";
 import type { HostsController } from "@/pages/hosts-page";
 
@@ -116,6 +117,7 @@ export function HostList({ fm }: { fm: HostsController }) {
               <Button size="sm" variant="outline" disabled={!isAdmin || hostActionBusy !== null} disabledReason={!isAdmin ? localize("仅管理员可以修改主机配置", "Only admins can change host settings") : undefined} onClick={leave(() => beginEdit(host))}><Pencil className="h-4 w-4" />{t("core.edit")}</Button>
               {isAdmin && <Button size="sm" variant="outline" onClick={leave(() => setMetaHost({ id: host.id, name: hostName(host) }))}><FolderTree className="h-4 w-4" />{localize("分组", "Group")}</Button>}
               {isAdmin && host.connectionMode === "agent" && <Button size="sm" variant="outline" disabled={hostActionBusy !== null || !host.enabled} onClick={leave(() => { setAgentEnrollment(null); setAgentEnrollmentError(null); setPendingAgentEnrollmentHostId(host.id); })}><KeyRound className="h-4 w-4" />{t("hosts.reenrollAgent")}</Button>}
+              {isAdmin && host.connectionMode === "direct" && <SSHHostKeyButton hostId={host.id} isAdmin={isAdmin} disabled={hostActionBusy !== null} onTrusted={(id) => void testHost(id)} />}
               {isAdmin && host.connectionMode === "direct" && !/windows/i.test(host.os || "") && <SSHToAgentButton hostId={host.id} disabled={hostActionBusy !== null || !host.enabled} onDone={refreshHosts} />}
               {host.enabled !== false && <HostMaintenance hostId={host.id} />}
               <span className="mx-1 h-5 w-px bg-border" aria-hidden />

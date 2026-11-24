@@ -55,6 +55,22 @@ routes:
     request: V8HostConfirmRequest
     response: V8Result
     permission: admin
+  - name: hosts.ssh-host-key
+    method: GET
+    path: /api/v8/hosts/{hostId}/ssh-host-key
+    response: V8HostSSHKeyState
+    permission: admin
+  - name: hosts.ssh-host-key.trust
+    method: POST
+    path: /api/v8/hosts/{hostId}/ssh-host-key
+    request: V8HostSSHKeyTrust
+    response: V8HostSSHKeyState
+    permission: admin
+  - name: hosts.ssh-host-key.reset
+    method: DELETE
+    path: /api/v8/hosts/{hostId}/ssh-host-key
+    response: V8Result
+    permission: admin
   - name: hosts.capabilities
     method: GET
     path: /api/v8/hosts/{hostId}/capabilities
@@ -451,6 +467,27 @@ schema:
       size: integer
       status: integer
       message: string
+  V8SSHHostKey:
+    fields:
+      keyType: string
+      fingerprint: string
+      trustedBy: string?
+      trustedAt: string?
+  V8HostSSHKeyState:
+    fields:
+      success: boolean
+      hostId: string
+      address: string
+      port: integer
+      status: string
+      source: string
+      trusted: V8SSHHostKey?
+      presented: V8SSHHostKey?
+      error: string?
+  V8HostSSHKeyTrust:
+    fields:
+      fingerprint: string
+      confirm: boolean
   V8HostConfirmRequest:
     fields:
       confirm: boolean

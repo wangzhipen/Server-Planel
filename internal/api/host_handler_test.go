@@ -140,7 +140,7 @@ func TestWriteServiceErrorExplainsDirectSSHRecoveryWithoutLeakingDetails(t *test
 		status  int
 		message string
 	}{
-		{name: "host key", err: fmt.Errorf("%w: SHA256=private-detail", remote.ErrSSHHostKey), status: http.StatusPreconditionFailed, message: "SSH host key verification failed; verify the target fingerprint and add it to the trusted host-key list"},
+		{name: "host key", err: fmt.Errorf("%w: SHA256=private-detail", remote.ErrSSHHostKey), status: http.StatusPreconditionFailed, message: "SSH host key verification failed; verify the target fingerprint and trust it"},
 		{name: "authentication", err: fmt.Errorf("%w: password=fixture-secret", remote.ErrSSHAuth), status: http.StatusBadGateway, message: "SSH authentication failed; verify the host credential and retry"},
 		{name: "credential missing", err: remote.ErrCredentialMissing, status: http.StatusFailedDependency, message: "SSH credential is unavailable; select or recreate the host credential"},
 		{name: "timeout", err: remote.ErrTimeout, status: http.StatusGatewayTimeout, message: "SSH connection timed out; verify the target and retry"},

@@ -13,6 +13,7 @@ import { useToast } from "@/components/ui/toast";
 import { readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
 import { copyText as copyToClipboard } from "@/lib/clipboard";
 import { type AgentEnrollmentDisplay, requireSuccess } from "@/pages/hosts/shared";
+import { isHostKeyError } from "@/pages/hosts/ssh-host-key";
 import type { HostsPageProps } from "@/pages/hosts-page";
 
 export function useHostsState(props: HostsPageProps) {
@@ -35,6 +36,8 @@ export function useHostsState(props: HostsPageProps) {
   const [pendingState, setPendingState] = useState<{ id: string; enabled: boolean } | null>(null);
   const [stateError, setStateError] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
+  // The host whose SSH key dialog is open (after a refused key).
+  const [hostKeyHostId, setHostKeyHostId] = useState<string | null>(null);
   function refreshHosts() { invalidateAsyncCache((key) => key.includes("hosts-list") || key.includes("workspace:") || key.includes("host-capabilities:")); hosts.reload(); }
   const [editing, setEditing] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
@@ -186,7 +189,7 @@ export function useHostsState(props: HostsPageProps) {
           if (wantsBackup && system && !/windows/i.test(system)) await addConfigBackup(createdHostId, hostLabel, true);
           onNavigate(`/hosts/${encodeURIComponent(createdHostId)}/overview`);
         } catch (error) {
-          toast(t("hosts.savedConnectionFailed"), errorMessage(error, t));
+          if (isAdmin && isHostKeyError(error)) { toast(t("sshHostKey.savedNeedsKey")); setHostKeyHostId(createdHostId); } else toast(t("hosts.savedConnectionFailed"), errorMessage(error, t));
         }
       } else if (draft.connectionMode === "agent" && response.host.enabled) {
         // A new Agent host is only useful once the Agent is installed, so go
@@ -334,6 +337,7 @@ export function useHostsState(props: HostsPageProps) {
       refreshHosts();
     } catch (error) {
       toast(t("hosts.testFailed"), errorMessage(error, t));
+      if (isAdmin && isHostKeyError(error)) setHostKeyHostId(hostId);
     } finally {
       setTesting(null);
     }
@@ -397,5 +401,5 @@ export function useHostsState(props: HostsPageProps) {
       toast(t("hosts.agentEnrollmentCopyFailed"));
     }
   }
-  return { onNavigate, t, selectedHostId, setSelectedHostId, toast, draft, setDraft, mutationLock, acceptedCreation, pendingSelection, pendingState, setPendingState, stateError, setStateError, importOpen, setImportOpen, refreshHosts, editing, setEditing, formOpen, setFormOpen, pendingDelete, setPendingDelete, testing, setTesting, hostActionBusy, setHostActionBusy, showCredentialForm, setShowCredentialForm, credentialDraft, setCredentialDraft, pendingAgentEnrollmentHostId, setPendingAgentEnrollmentHostId, backupConfig, setBackupConfig, agentEnrollment, setAgentEnrollment, agentEnrollmentError, setAgentEnrollmentError, showAgentEnrollmentToken, setShowAgentEnrollmentToken, session, isAdmin, hostMeta, hostProfiles, metaHost, setMetaHost, groupCounts, hosts, credentials, selectedHost, duplicateAddressHosts, capabilities, system, availabilityState, createHost, createCredential, deleteHost, beginEdit, saveHost, changeManagementState, testHost, addConfigBackup, loadAgentEnrollment, issueAgentEnrollmentToken, copyAgentEnrollmentToken };
+  return { hostKeyHostId, setHostKeyHostId, onNavigate, t, selectedHostId, setSelectedHostId, toast, draft, setDraft, mutationLock, acceptedCreation, pendingSelection, pendingState, setPendingState, stateError, setStateError, importOpen, setImportOpen, refreshHosts, editing, setEditing, formOpen, setFormOpen, pendingDelete, setPendingDelete, testing, setTesting, hostActionBusy, setHostActionBusy, showCredentialForm, setShowCredentialForm, credentialDraft, setCredentialDraft, pendingAgentEnrollmentHostId, setPendingAgentEnrollmentHostId, backupConfig, setBackupConfig, agentEnrollment, setAgentEnrollment, agentEnrollmentError, setAgentEnrollmentError, showAgentEnrollmentToken, setShowAgentEnrollmentToken, session, isAdmin, hostMeta, hostProfiles, metaHost, setMetaHost, groupCounts, hosts, credentials, selectedHost, duplicateAddressHosts, capabilities, system, availabilityState, createHost, createCredential, deleteHost, beginEdit, saveHost, changeManagementState, testHost, addConfigBackup, loadAgentEnrollment, issueAgentEnrollmentToken, copyAgentEnrollmentToken };
 }

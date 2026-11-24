@@ -228,6 +228,11 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	hostHandler.SetTunnelObserver(s.services.AgentTunnel)
 	hostHandler.SetHidden(drillHosts.has)
 	hostHandler.SetPlatformSnapshotStore(software.NewPostgresPlatformSnapshotStore(s.services.Database))
+	if s.services.TrustedHostKeys != nil {
+		hostHandler.SetSSHHostKeys(&v8api.SSHHostKeys{Store: s.services.TrustedHostKeys, Check: s.services.HostKey, Audit: func(ctx context.Context, actor hosts.User, action, target, outcome, message string) {
+			s.recordAudit(ctx, auth.User{ID: actor.ID, Role: actor.Role}, action, target, target, outcome, message)
+		}})
+	}
 	v8api.RegisterHostRoutes(gateway.API(), hostHandler)
 	v8api.RegisterHostOperationRoutes(gateway.API(), v8api.NewHostOperationHandler(s.services.Operations))
 	v8api.RegisterMonitoringRoutes(gateway.API(), v8api.NewMonitoringHandler(s.services.Hosts, s.services.Monitor))

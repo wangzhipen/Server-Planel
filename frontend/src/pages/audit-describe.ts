@@ -78,6 +78,8 @@ const phrases: Record<string, Pair> = {
   "host.delete": ["删除主机 {t}", "Deleted host {t}"],
   "host.inventory.discover": ["首次发现主机资产", "Discovered host inventory"],
   "host.agent.ssh_install": ["通过 SSH 安装 Agent", "Installed the Agent over SSH"],
+  "host.ssh_host_key.trust": ["信任主机 {t} 的 SSH 主机密钥", "Trusted the SSH host key of host {t}"],
+  "host.ssh_host_key.reset": ["清除主机 {t} 已信任的 SSH 主机密钥", "Forgot the trusted SSH host key of host {t}"],
   "host.inventory.refresh": ["刷新主机资产清单", "Refreshed host inventory"],
   "agent.enrollment_issued": ["生成 Agent 接入命令", "Issued an Agent enrolment"],
   "terminal.agent.shell.session.open": ["打开终端", "Opened a terminal"],

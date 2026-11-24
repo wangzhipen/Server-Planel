@@ -118,6 +118,8 @@ type Services struct {
 	Credentials  *credentials.Resolver
 	SSH          *remote.SSHClient
 	HostKey      ssh.HostKeyCallback
+	// TrustedHostKeys holds Direct SSH host keys an admin confirmed.
+	TrustedHostKeys *remote.TrustedHostKeyStore
 	// DirectFileRoots bounds Direct SSH file access and directory backups.
 	DirectFileRoots map[string][]string
 	// DirectDesktopDial reaches a Direct SSH host's loopback VNC port.
