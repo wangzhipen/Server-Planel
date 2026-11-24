@@ -43,6 +43,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/backup"
 	"github.com/dapenginfo/server-panel-v4/internal/backupcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/batchexec"
+	"github.com/dapenginfo/server-panel-v4/internal/blackbox"
 	"github.com/dapenginfo/server-panel-v4/internal/blueprint"
 	"github.com/dapenginfo/server-panel-v4/internal/changetrack"
 	"github.com/dapenginfo/server-panel-v4/internal/clientdiag"
@@ -266,7 +267,9 @@ type Services struct {
 	DatabaseBackups    databaseservice.BackupStore
 	HostMeta           *hostmeta.Service
 	// GroupChecks: groups that should look alike and their last check (O3).
-	GroupChecks          *hostcompare.SQLStore
+	GroupChecks *hostcompare.SQLStore
+	// Blackbox: sealed windows of per-second readings from the Agents (O2).
+	Blackbox             *blackbox.Store
 	HostPlans            *monitoring.HostPlanStore
 	Plugins              *plugin.Service
 	RelayRegisterURL     string
@@ -1239,6 +1242,7 @@ func (s *Server) routes() {
 	s.mux.Handle("/agent/v8/inventory", s.v8AgentGuard(http.HandlerFunc(s.agentInventory)))
 	s.mux.Handle("/agent/v8/logs", s.v8AgentGuard(http.HandlerFunc(s.agentLogs)))
 	s.mux.Handle("/agent/v8/oplogs", s.v8AgentGuard(http.HandlerFunc(s.agentOpsLogs)))
+	s.mux.Handle("/agent/v8/blackbox", s.v8AgentGuard(http.HandlerFunc(s.agentBlackbox)))
 	if s.services.AgentTunnel != nil {
 		s.mux.Handle("/agent/v8/tunnel", s.v8AgentGuard(s.services.AgentTunnel))
 	}
