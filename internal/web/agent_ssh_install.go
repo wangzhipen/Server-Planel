@@ -34,10 +34,11 @@ var sshAgentInstalls sync.Map // host ID -> *sshAgentInstall (copied on write)
 const sshInstallTokenPlaceholder = "SP-SSH-INSTALL-TOKEN"
 
 // sshInstallCommand is the Linux install command for a session the panel
-// drives: the token comes on stdin (never in a process list on the host),
+// drives: the token comes on stdin into $SP_INPUT (never in a process list
+// on the host; see hostexec.InstallInputPrelude),
 // and sudo runs only non-interactively, as there is nobody to type a password.
 func sshInstallCommand(command string) string {
-	command = strings.Replace(command, "printf '%s' "+shellSingleQuote(sshInstallTokenPlaceholder), `IFS= read -r SP_TOKEN_IN; printf '%s' "$SP_TOKEN_IN"`, 1)
+	command = strings.Replace(command, "printf '%s' "+shellSingleQuote(sshInstallTokenPlaceholder), `printf '%s' "$SP_INPUT"`, 1)
 	return strings.Replace(command, "$(command -v sudo) env ", `$([ "$(id -u)" -eq 0 ] || { command -v sudo >/dev/null 2>&1 && echo sudo -n; }) env `, 1)
 }
 

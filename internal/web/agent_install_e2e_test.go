@@ -2,18 +2,19 @@ package web
 
 import (
 	"crypto/tls"
-	"runtime"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/dapenginfo/server-panel-v4/internal/hostexec"
 	"github.com/dapenginfo/server-panel-v4/internal/paneltls"
 )
 
@@ -215,7 +216,8 @@ func TestLinuxInstallCommandEndToEnd(t *testing.T) {
 		if strings.Contains(command, sshInstallTokenPlaceholder) || !strings.Contains(command, "sudo -n") {
 			t.Fatalf("the SSH variant must read the token from stdin and never prompt for a password: %s", command)
 		}
-		cmd := exec.Command("sh", "-c", command)
+		// Exactly as the host runs it: stdin closed inside the command.
+		cmd := exec.Command("sh", "-c", hostexec.WrapForTest(command))
 		cmd.Env = []string{"PATH=" + h.shellBin(t, "curl", true), "TMPDIR=" + filepath.ToSlash(t.TempDir()), "SP_OUT=" + filepath.ToSlash(filepath.Join(h.dir, "out")), "NO_PROXY=*", "SYSTEMROOT=" + os.Getenv("SYSTEMROOT")}
 		cmd.Stdin = strings.NewReader("tok-123\n")
 		if output, err := cmd.CombinedOutput(); err != nil || h.out(".token") != "tok-123" {

@@ -657,8 +657,13 @@ func Describe(result Result) string {
 	return fmt.Sprintf("exit=%d transport=%s duration=%dms", result.ExitCode, result.Transport, result.DurationMS)
 }
 
-// InstallOverSSH runs command on hostID over its Direct SSH connection with
-// input on stdin. connected runs once the session is open and before the
+// InstallInputPrelude reads the first line of the session input into
+// $SP_INPUT. It runs before the command, which itself starts with stdin
+// closed (see wrap).
+const InstallInputPrelude = "IFS= read -r SP_INPUT; export SP_INPUT; "
+
+// InstallOverSSH runs command on hostID over its Direct SSH connection; the
+// first line of input is in $SP_INPUT (InstallInputPrelude). connected runs once the session is open and before the
 // command starts: the Agent install switches the host to Agent mode there,
 // so the new Agent can register, while this session stays on SSH.
 func (e *Executor) InstallOverSSH(ctx context.Context, user hosts.User, hostID, command string, input []byte, timeout time.Duration, connected func() error) (Result, error) {
@@ -681,7 +686,7 @@ func (e *Executor) InstallOverSSH(ctx context.Context, user hosts.User, hostID, 
 		}
 	}
 	marker := newMarker()
-	raw, runErr := client.RunInputWithTimeout(ctx, "sh -c "+shellQuote(wrap(command, marker)), input, timeout)
+	raw, runErr := client.RunInputWithTimeout(ctx, "sh -c "+shellQuote(InstallInputPrelude+wrap(command, marker)), input, timeout)
 	output, code, ok := parse(raw, marker)
 	if len(output) > maxOutputBytes {
 		output, result.Truncated = cutUTF8(output, maxOutputBytes), true
@@ -695,4 +700,10 @@ func (e *Executor) InstallOverSSH(ctx context.Context, user hosts.User, hostID, 
 		return result, runErr
 	}
 	return result, nil
+}
+
+// WrapForTest is the shell text InstallOverSSH runs for command, so tests
+// can run it exactly as the host does.
+func WrapForTest(command string) string {
+	return InstallInputPrelude + wrap(command, newMarker())
 }

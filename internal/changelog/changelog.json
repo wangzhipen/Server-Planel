@@ -1,5 +1,12 @@
 [
   {
+    "release": 428,
+    "date": "2026-11-24",
+    "items": [
+      {"area":"panel","zh":"修复：SSH 直连主机「改用 Agent」时安装脚本收不到一次性令牌（命令在关闭标准输入的环境里执行），现在令牌在执行前读入，安装可以完成","en":"Fixed: Switch to Agent on a Direct SSH host failed because the install script never received the one-time token (the command runs with standard input closed); the token is now read before the command runs, so the install completes"}
+    ]
+  },
+  {
     "release": 427,
     "date": "2026-11-24",
     "items": [
