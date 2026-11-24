@@ -166,6 +166,17 @@ routes:
     path: /api/v8/hosts/{hostId}/state-diff
     response: V8StateDiff
     permission: host-access
+  - name: hosts.compare
+    method: GET
+    path: /api/v8/hosts/{hostId}/compare
+    response: V8HostCompare
+    permission: host-access
+  - name: hosts.align-plan
+    method: POST
+    path: /api/v8/hosts/{hostId}/align-plan
+    request: V8AlignPlanInput
+    response: V8AIOpsPlanResult
+    permission: host-access
   - name: hosts.change-ignore-rules
     method: GET
     path: /api/v8/hosts/{hostId}/change-ignore-rules
@@ -683,6 +694,20 @@ schema:
       differences: object[]
       historyFrom: string?
       fingerprint: boolean
+  V8HostCompare:
+    fields:
+      success: boolean
+      hostId: string
+      withId: string
+      withName: string
+      differences: object[]
+      alignable: integer
+      fingerprint: boolean
+      crossDistro: boolean
+  V8AlignPlanInput:
+    fields:
+      from: string
+      keys: string[]?
   V8ChangeIgnoreRules:
     fields:
       success: boolean

@@ -462,6 +462,9 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	if feed := s.services.Duty; feed != nil {
 		changeHandler.Changed = feed.Invalidate
 	}
+	if ops := s.services.AIOps; ops != nil {
+		changeHandler.Plan = ops.Plan
+	}
 	v8api.RegisterAssetChangeRoutes(gateway.API(), changeHandler)
 	v8api.RegisterBlueprintRoutes(gateway.API(), &v8api.BlueprintHandler{Runner: s.services.Blueprints, Hosts: s.services.Hosts, Audit: s.services.Audit})
 	s.startBlueprints()

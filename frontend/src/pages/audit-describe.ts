@@ -78,6 +78,8 @@ const phrases: Record<string, Pair> = {
   "host.delete": ["删除主机 {t}", "Deleted host {t}"],
   "host.inventory.discover": ["首次发现主机资产", "Discovered host inventory"],
   "host.agent.ssh_install": ["通过 SSH 安装 Agent", "Installed the Agent over SSH"],
+  "host.align.plan": ["生成与另一台主机对齐的计划", "Planned aligning with another host"],
+  "host_group.consistency": ["设置分组 {t} 的一致性检查", "Set the consistency check of group {t}"],
   "host.ssh_host_key.trust": ["信任主机 {t} 的 SSH 主机密钥", "Trusted the SSH host key of host {t}"],
   "host.ssh_host_key.reset": ["清除主机 {t} 已信任的 SSH 主机密钥", "Forgot the trusted SSH host key of host {t}"],
   "host.inventory.refresh": ["刷新主机资产清单", "Refreshed host inventory"],

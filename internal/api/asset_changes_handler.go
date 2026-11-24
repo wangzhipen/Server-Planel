@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dapenginfo/server-panel-v4/internal/aiops"
 	"github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/changetrack"
@@ -37,12 +38,17 @@ type AssetChangesHandler struct {
 	Audit   *audit.Service
 	Changed func()
 	Now     func() time.Time
+	// Plan files a multi-step plan that waits for confirmation (the
+	// align plan of a host comparison).
+	Plan func(ctx context.Context, actor hosts.User, input aiops.PlanInput) (aiops.Plan, error)
 }
 
 func RegisterAssetChangeRoutes(group *gin.RouterGroup, handler *AssetChangesHandler) {
 	group.GET(generated.GinPath("hosts.asset-changes"), handler.List)
 	group.POST(generated.GinPath("hosts.asset-changes.ack"), handler.Ack)
 	group.GET(generated.GinPath("hosts.state-diff"), handler.StateDiff)
+	group.GET(generated.GinPath("hosts.compare"), handler.HostCompare)
+	group.POST(generated.GinPath("hosts.align-plan"), handler.AlignPlan)
 	group.GET(generated.GinPath("hosts.change-ignore-rules"), handler.ListRules)
 	group.POST(generated.GinPath("hosts.change-ignore-rules.create"), handler.AddRule)
 	group.DELETE(generated.GinPath("hosts.change-ignore-rules.delete"), handler.DeleteRule)
