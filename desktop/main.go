@@ -267,6 +267,7 @@ func (a *App) run(background bool, args []string) {
 	a.updater.start()
 	a.startForwards()
 	a.watchNetwork()
+	warmFileDialog()
 	theLab().notify = func(titleZh, bodyZh, titleEn, bodyEn, severity string) {
 		ui(func() {
 			title, body := a.t(titleZh, titleEn), a.t(bodyZh, bodyEn)

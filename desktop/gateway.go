@@ -319,6 +319,8 @@ func (g *Gateway) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		_, _ = io.WriteString(writer, `{"frontendHash":"client"}`)
 	case requestPath == "/__local/ai-folders":
 		g.serveAIFolders(writer)
+	case strings.HasPrefix(requestPath, "/__local/picked/"):
+		g.servePickedFile(writer, request, strings.TrimPrefix(requestPath, "/__local/picked/"))
 	case requestPath == "/__local/shells":
 		g.serveLocalShells(writer)
 	case requestPath == "/__local/files" || requestPath == "/__local/file":
@@ -889,4 +891,32 @@ func (g *Gateway) allowed(capability, detail string) bool {
 		return !g.hasPanel
 	}
 	return g.allow(capability, detail)
+}
+
+// servePickedFile streams a file the user explicitly chose in our native
+// file dialog, once, scoped strictly to the requesting panel.
+func (g *Gateway) servePickedFile(writer http.ResponseWriter, request *http.Request, token string) {
+	if request.Method != http.MethodGet {
+		http.Error(writer, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	panelID := ""
+	if g.hasPanel {
+		panelID = g.panel.ID
+	}
+	entry, ok := pickedFiles.take(panelID, strings.TrimSpace(token))
+	if !ok {
+		http.NotFound(writer, request)
+		return
+	}
+	f, err := os.Open(entry.path)
+	if err != nil {
+		http.NotFound(writer, request)
+		return
+	}
+	defer f.Close()
+	writer.Header().Set("Content-Type", entry.mime)
+	writer.Header().Set("Cache-Control", "no-store")
+	writer.Header().Set("Content-Length", strconv.FormatInt(entry.size, 10))
+	_, _ = io.Copy(writer, f)
 }

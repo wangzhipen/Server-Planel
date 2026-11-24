@@ -181,6 +181,8 @@ func (w *Window) onMessage(message, source string) {
 		Tool      string         `json:"tool"`
 		Args      map[string]any `json:"args"`
 		Risk      string         `json:"risk"`
+		Accept    string         `json:"accept"`
+		Multiple  bool           `json:"multiple"`
 	}
 	if json.Unmarshal([]byte(message), &m) != nil {
 		return
@@ -346,6 +348,9 @@ func (w *Window) onMessage(message, source string) {
 	case "aiPickImages":
 		count := m.Count
 		ui(func() { a.pickAIImages(w, count) })
+	case "pickFiles":
+		reqID, accept, multi := m.ID, m.Accept, m.Multiple
+		ui(func() { a.pickFilesForInput(w, reqID, accept, multi) })
 	case "aiFolderRemove":
 		a.removeAIRoot(w, m.ID)
 		w.pushState()
