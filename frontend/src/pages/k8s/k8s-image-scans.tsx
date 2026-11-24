@@ -11,7 +11,8 @@ import { Input } from "@/components/ui/input";
 import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/errors";
 import { useV8Query } from "@/hooks/use-v8-query";
-import { localize, useI18n } from "@/i18n";
+import { useI18n, translate } from "@/i18n";
+import "@/i18n/pages/k8s-image-scans";
 import type { K8sCluster } from "./k8s-format";
 
 type ImageScanSettings = {
@@ -67,7 +68,7 @@ export function K8sImageScans({ cluster, admin, readOnly = false }: { cluster: K
     setBusyImage(target);
     try {
       await v8Api.call("POST", base, { image: target });
-      toast(localize("已启动镜像扫描：{img}", "Started image scan for {img}", { img: target }));
+      toast(translate("k8s-image-scans.startedImageScanFor", { img: target }));
       setCustomImage("");
       query.reload();
     } catch (reason) {
@@ -85,7 +86,7 @@ export function K8sImageScans({ cluster, admin, readOnly = false }: { cluster: K
         ...overview.settings,
         warnOnCritical: checked,
       });
-      toast(localize("已更新漏洞告警设置", "Updated vulnerability warning settings"));
+      toast(translate("k8s-image-scans.updatedVulnerabilityWarningSettings"));
       query.reload();
     } catch (reason) {
       toast(errorMessage(reason, t), "error");
@@ -103,17 +104,17 @@ export function K8sImageScans({ cluster, admin, readOnly = false }: { cluster: K
           ) : (
             <ShieldCheck className="h-4 w-4 text-primary" />
           )}
-          <h3 className="font-medium">{localize("镜像漏洞扫描（Trivy）", "Image vulnerability scanning (Trivy)")}</h3>
+          <h3 className="font-medium">{translate("k8s-image-scans.imageVulnerabilityScanningTrivy")}</h3>
           {overview && (
             <div className="flex flex-wrap gap-1.5 text-xs">
               <Badge variant="outline">
-                {localize("已扫描 {s}/{t}", "Scanned {s}/{t}", { s: overview.scannedImages, t: overview.totalImages })}
+                {translate("k8s-image-scans.scanned", { s: overview.scannedImages, t: overview.totalImages })}
               </Badge>
               <Badge variant={overview.criticalTotal > 0 ? "danger" : "success"}>Critical {overview.criticalTotal}</Badge>
               <Badge variant={overview.highTotal > 0 ? "warning" : "secondary"}>High {overview.highTotal}</Badge>
             </div>
           )}
-          <Button size="sm" variant="ghost" className="ml-auto" onClick={query.reload} aria-label={localize("刷新", "Refresh")}>
+          <Button size="sm" variant="ghost" className="ml-auto" onClick={query.reload} aria-label={translate("k8s-image-scans.refresh")}>
             <RefreshCw className="h-4 w-4" />
           </Button>
         </div>
@@ -127,9 +128,7 @@ export function K8sImageScans({ cluster, admin, readOnly = false }: { cluster: K
                 onChange={(event) => toggleWarnOnCritical(event.target.checked)}
               />
               <span>
-                {localize(
-                  "部署预演时对含 Critical 漏洞的镜像发出告警（不阻断紧急发布）",
-                  "Warn during deploy Plan when an image has Critical CVEs (non-blocking)",
+                {translate("k8s-image-scans.warnDuringDeployPlan",
                 )}
               </span>
             </label>
@@ -142,11 +141,11 @@ export function K8sImageScans({ cluster, admin, readOnly = false }: { cluster: K
               className="h-8 flex-1 basis-60"
               value={customImage}
               onChange={(event) => setCustomImage(event.target.value)}
-              placeholder={localize("输入任意镜像地址立即扫描，如 nginx:1.27-alpine", "Scan any image ref, e.g. nginx:1.27-alpine")}
+              placeholder={translate("k8s-image-scans.scanAnyImageRef")}
             />
             <Button size="sm" disabled={!customImage.trim() || Boolean(busyImage)} onClick={() => triggerScan(customImage)}>
               <ScanSearch className="h-4 w-4" />
-              {localize("立即扫描", "Scan image")}
+              {translate("k8s-image-scans.scanImage")}
             </Button>
           </div>
         )}
@@ -154,13 +153,13 @@ export function K8sImageScans({ cluster, admin, readOnly = false }: { cluster: K
         {query.error && !overview && <ErrorNotice error={query.error} onRetry={query.reload} />}
         {!overview && !query.error && (
           <p className="py-4 text-center text-sm text-muted-foreground">
-            {localize("正在加载集群镜像扫描记录…", "Loading cluster image scan records…")}
+            {translate("k8s-image-scans.loadingClusterImageScan")}
           </p>
         )}
 
         {overview && overview.images.length === 0 && (
           <p className="rounded-lg border px-3 py-6 text-center text-sm text-muted-foreground">
-            {localize("集群中暂无正在运行的容器镜像。", "No running container images detected in this cluster.")}
+            {translate("k8s-image-scans.noRunningContainerImages")}
           </p>
         )}
 
@@ -169,11 +168,11 @@ export function K8sImageScans({ cluster, admin, readOnly = false }: { cluster: K
             <table className="w-full text-left text-xs">
               <thead className="border-b bg-muted/40 text-muted-foreground">
                 <tr>
-                  <th className="px-3 py-2">{localize("镜像", "Image")}</th>
-                  <th className="px-3 py-2">{localize("状态", "Status")}</th>
-                  <th className="px-3 py-2">{localize("漏洞分布", "CVEs")}</th>
-                  <th className="px-3 py-2">{localize("关联工作负载", "Workloads")}</th>
-                  <th className="px-3 py-2 text-right">{localize("操作", "Action")}</th>
+                  <th className="px-3 py-2">{translate("k8s-image-scans.image")}</th>
+                  <th className="px-3 py-2">{translate("k8s-image-scans.status")}</th>
+                  <th className="px-3 py-2">{translate("k8s-image-scans.cves")}</th>
+                  <th className="px-3 py-2">{translate("k8s-image-scans.workloads")}</th>
+                  <th className="px-3 py-2 text-right">{translate("k8s-image-scans.action")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y">
@@ -182,13 +181,13 @@ export function K8sImageScans({ cluster, admin, readOnly = false }: { cluster: K
                     <td className="max-w-xs break-all px-3 py-2 font-mono">{item.image}</td>
                     <td className="px-3 py-2">
                       {item.status === "done" ? (
-                        <Badge variant="success">{localize("已完成", "Done")}</Badge>
+                        <Badge variant="success">{translate("k8s-image-scans.done")}</Badge>
                       ) : item.status === "running" ? (
-                        <Badge variant="warning">{localize("扫描中", "Scanning")}</Badge>
+                        <Badge variant="warning">{translate("k8s-image-scans.scanning")}</Badge>
                       ) : item.status === "failed" ? (
-                        <Badge variant="danger">{localize("失败", "Failed")}</Badge>
+                        <Badge variant="danger">{translate("k8s-image-scans.failed")}</Badge>
                       ) : (
-                        <Badge variant="secondary">{localize("未扫描", "Unscanned")}</Badge>
+                        <Badge variant="secondary">{translate("k8s-image-scans.unscanned")}</Badge>
                       )}
                     </td>
                     <td className="num px-3 py-2">
@@ -215,7 +214,7 @@ export function K8sImageScans({ cluster, admin, readOnly = false }: { cluster: K
                           onClick={() => triggerScan(item.image)}
                         >
                           <ScanSearch className="h-3.5 w-3.5" />
-                          {localize("扫描", "Scan")}
+                          {translate("k8s-image-scans.scan")}
                         </Button>
                       )}
                     </td>

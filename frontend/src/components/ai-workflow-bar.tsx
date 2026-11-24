@@ -8,7 +8,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/errors";
 import { useV8Query } from "@/hooks/use-v8-query";
-import { localize, useI18n } from "@/i18n";
+import { useI18n, translate } from "@/i18n";
+import "@/i18n/pages/ai-workflow-bar";
 
 type WorkflowStep = {
   index: number;
@@ -42,19 +43,19 @@ const ACTIVE_STATES = new Set(["planned", "waiting_approval", "running", "verify
 function statusBadge(status: string) {
   switch (status) {
     case "waiting_approval":
-      return <Badge variant="warning">{localize("待批准边界", "Awaiting approval")}</Badge>;
+      return <Badge variant="warning">{translate("ai-workflow-bar.awaitingApproval")}</Badge>;
     case "running":
-      return <Badge variant="default">{localize("执行中", "Running")}</Badge>;
+      return <Badge variant="default">{translate("ai-workflow-bar.running")}</Badge>;
     case "verifying":
-      return <Badge variant="outline">{localize("后置验收中", "Verifying")}</Badge>;
+      return <Badge variant="outline">{translate("ai-workflow-bar.verifying")}</Badge>;
     case "paused":
-      return <Badge variant="secondary">{localize("已暂停", "Paused")}</Badge>;
+      return <Badge variant="secondary">{translate("ai-workflow-bar.paused")}</Badge>;
     case "succeeded":
-      return <Badge variant="success">{localize("已完成", "Succeeded")}</Badge>;
+      return <Badge variant="success">{translate("ai-workflow-bar.succeeded")}</Badge>;
     case "rolled_back":
-      return <Badge variant="warning">{localize("已回滚", "Rolled back")}</Badge>;
+      return <Badge variant="warning">{translate("ai-workflow-bar.rolledBack")}</Badge>;
     case "failed":
-      return <Badge variant="danger">{localize("失败", "Failed")}</Badge>;
+      return <Badge variant="danger">{translate("ai-workflow-bar.failed")}</Badge>;
     default:
       return <Badge variant="secondary">{status}</Badge>;
   }
@@ -107,12 +108,12 @@ export function AIWorkflowBar({ conversationId }: { conversationId?: string }) {
       await v8Api.call("POST", `/api/v8/ai/workflows/${encodeURIComponent(active.id)}/${action}`, body);
       toast(
         action === "approve"
-          ? localize("已批准本次任务执行边界（最高 L2 · 失败自动回滚）", "Approved execution contract (max L2, auto-rollback)")
+          ? translate("ai-workflow-bar.approvedExecutionContractMax")
           : action === "pause"
-            ? localize("已暂停 AI 工作流", "Workflow paused")
+            ? translate("ai-workflow-bar.workflowPaused")
             : action === "resume"
-              ? localize("已恢复 AI 工作流", "Workflow resumed")
-              : localize("已标记工作流回滚", "Workflow rolled back"),
+              ? translate("ai-workflow-bar.workflowResumed")
+              : translate("ai-workflow-bar.workflowRolledBack"),
       );
       query.reload();
     } catch (reason) {
@@ -137,7 +138,7 @@ export function AIWorkflowBar({ conversationId }: { conversationId?: string }) {
       a.download = `aieval-${active.id.slice(0, 8)}.json`;
       a.click();
       URL.revokeObjectURL(url);
-      toast(localize("已脱敏导出回归评测场景 JSON", "Exported scrubbed regression eval JSON"));
+      toast(translate("ai-workflow-bar.exportedScrubbedRegressionEval"));
     } catch (reason) {
       toast(errorMessage(reason, t), "error");
     } finally {
@@ -155,7 +156,7 @@ export function AIWorkflowBar({ conversationId }: { conversationId?: string }) {
         <span className="num text-micro text-muted-foreground">
           {doneCount}/{active.steps.length}
         </span>
-        <Button size="sm" variant="ghost" className="h-6 w-6 p-0" onClick={query.reload} aria-label={localize("刷新", "Refresh")}>
+        <Button size="sm" variant="ghost" className="h-6 w-6 p-0" onClick={query.reload} aria-label={translate("ai-workflow-bar.refresh")}>
           <RefreshCw className="h-3 w-3" />
         </Button>
       </div>
@@ -184,33 +185,33 @@ export function AIWorkflowBar({ conversationId }: { conversationId?: string }) {
           <>
             <label className="inline-flex cursor-pointer items-center gap-1 text-micro text-muted-foreground">
               <Checkbox checked={sandboxFirst} onChange={(e) => setSandboxFirst(e.target.checked)} />
-              <span>{localize("沙箱预演优先", "Sandbox first")}</span>
+              <span>{translate("ai-workflow-bar.sandboxFirst")}</span>
             </label>
             <Button size="sm" className="h-6 px-2 text-micro" disabled={busyId === active.id} onClick={() => runAction("approve")}>
               <ShieldCheck className="h-3 w-3" />
-              {localize("批准边界并继续", "Approve & run")}
+              {translate("ai-workflow-bar.approveRun")}
             </Button>
           </>
         )}
         {(active.status === "running" || active.status === "verifying") && (
           <Button size="sm" variant="outline" className="h-6 px-2 text-micro" disabled={busyId === active.id} onClick={() => runAction("pause")}>
             <Pause className="h-3 w-3" />
-            {localize("暂停", "Pause")}
+            {translate("ai-workflow-bar.pause")}
           </Button>
         )}
         {active.status === "paused" && (
           <Button size="sm" variant="outline" className="h-6 px-2 text-micro" disabled={busyId === active.id} onClick={() => runAction("resume")}>
             <Play className="h-3 w-3" />
-            {localize("继续", "Resume")}
+            {translate("ai-workflow-bar.resume")}
           </Button>
         )}
         <Button size="sm" variant="ghost" className="h-6 px-2 text-micro" disabled={busyId === active.id} onClick={exportEval}>
           <Download className="h-3 w-3" />
-          {localize("导出评测", "Export eval")}
+          {translate("ai-workflow-bar.exportEval")}
         </Button>
         <Button size="sm" variant="ghost" className="ml-auto h-6 px-2 text-micro text-destructive" disabled={busyId === active.id} onClick={() => runAction("rollback")}>
           <RotateCcw className="h-3 w-3" />
-          {localize("整单回滚", "Rollback")}
+          {translate("ai-workflow-bar.rollback")}
         </Button>
       </div>
     </div>

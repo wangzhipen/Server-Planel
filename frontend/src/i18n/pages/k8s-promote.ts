@@ -1,0 +1,58 @@
+// Copy for pages/k8s/k8s-promote.tsx.
+import { definePageMessages } from "@/i18n";
+
+const zh = {
+  crossEnvironmentPromotionImages: "跨环境晋升（仅晋升镜像，保留目标配置与副本）",
+  comparesContainerImagesAnd: "对比源环境与目标环境的容器镜像和环境变量键（不读取 Secret 值）；应用时仅更新目标工作负载的容器镜像，目标环境的 ConfigMap、Secret 与副本数完全保持不变。",
+  workloadKind: "工作负载类型",
+  sourceNamespaceThisCluster: "源命名空间（当前集群）",
+  sourceWorkloadName: "源工作负载名称",
+  targetCluster: "目标集群",
+  targetNamespace: "目标命名空间",
+  targetWorkloadNameOptional: "目标工作负载名称（留空同名）",
+  comparing: "对比中…",
+  compare: "对比差异",
+  previewPromoteContainers: "预览并晋升镜像（{n} 个容器）",
+  imagesAlreadyMatch: "镜像已一致",
+  containerImageSChanged: "{n} 个容器镜像有更新",
+  container: "容器",
+  sourceImage: "源镜像",
+  targetImage: "目标当前镜像",
+  status: "状态",
+  willUpdate: "将更新",
+  same: "无变化",
+  envKeysOnlyIn: "仅源环境存在的环境变量键：",
+  envKeysOnlyIn2: "仅目标环境存在的环境变量键：",
+  promoteImagesTo: "晋升镜像到 {ns}/{name}",
+  updatesContainerImagesOnly: "仅修改目标工作负载的容器镜像，不改动目标副本数或配置。",
+  crossEnvironmentPromotionApplied: "已完成跨环境镜像晋升",
+};
+
+const en = {
+  crossEnvironmentPromotionImages: "Cross-environment promotion (images only)",
+  comparesContainerImagesAnd: "Compares container images and env var keys (never secret values) between environments; applying updates container images only, keeping target ConfigMaps, Secrets, and replicas intact.",
+  workloadKind: "Workload kind",
+  sourceNamespaceThisCluster: "Source namespace (this cluster)",
+  sourceWorkloadName: "Source workload name",
+  targetCluster: "Target cluster",
+  targetNamespace: "Target namespace",
+  targetWorkloadNameOptional: "Target workload name (optional)",
+  comparing: "Comparing…",
+  compare: "Compare",
+  previewPromoteContainers: "Preview & promote ({n} containers)",
+  imagesAlreadyMatch: "Images already match",
+  containerImageSChanged: "{n} container image(s) changed",
+  container: "Container",
+  sourceImage: "Source image",
+  targetImage: "Target image",
+  status: "Status",
+  willUpdate: "Will update",
+  same: "Same",
+  envKeysOnlyIn: "Env keys only in source: ",
+  envKeysOnlyIn2: "Env keys only in target: ",
+  promoteImagesTo: "Promote images to {ns}/{name}",
+  updatesContainerImagesOnly: "Updates container images only on the target workload.",
+  crossEnvironmentPromotionApplied: "Cross-environment promotion applied",
+};
+
+definePageMessages("k8s-promote", zh, en);

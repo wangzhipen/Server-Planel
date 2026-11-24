@@ -24,7 +24,8 @@ import { useToast } from "@/components/ui/toast";
 import { VirtualList } from "@/components/ui/virtual-list";
 import { errorMessage } from "@/errors";
 import { useV8Query } from "@/hooks/use-v8-query";
-import { localize, pickLanguage, useI18n } from "@/i18n";
+import { pickLanguage, useI18n, translate } from "@/i18n";
+import "@/i18n/pages/k8s-ops-complete";
 import { ChangeReview, type ApplyOptions, type ApplyResult, type Plan } from "./k8s-change";
 import type { K8sCluster } from "./k8s-format";
 
@@ -169,17 +170,17 @@ export function K8sLogRetentionCard({ cluster, admin }: { cluster: K8sCluster; a
       <CardContent className="space-y-3 p-4">
         <div className="flex flex-wrap items-center gap-2">
           <History className="h-4 w-4 text-primary" />
-          <h3 className="font-medium">{localize("集群历史日志留存栈（VictoriaLogs + Fluent Bit）", "Cluster log retention (VictoriaLogs + Fluent Bit)")}</h3>
+          <h3 className="font-medium">{translate("k8s-ops-complete.clusterLogRetentionVictorialogs")}</h3>
           {status && (
             <Badge variant={status.ready ? "success" : status.installed ? "warning" : "secondary"}>
               {status.ready
-                ? localize("运行中（保留 {d} 天 / {g}Gi）", "Ready ({d}d / {g}Gi)", { d: status.retentionDays, g: status.diskLimitGiB })
+                ? translate("k8s-ops-complete.readyDGi", { d: status.retentionDays, g: status.diskLimitGiB })
                 : status.installed
-                  ? localize("部署中 {s}", "Starting {s}", { s: status.storageReady })
-                  : localize("未安装", "Not installed")}
+                  ? translate("k8s-ops-complete.starting", { s: status.storageReady })
+                  : translate("k8s-ops-complete.notInstalled")}
             </Badge>
           )}
-          <Button size="sm" variant="ghost" className="ml-auto" onClick={statusQuery.reload} aria-label={localize("刷新", "Refresh")}>
+          <Button size="sm" variant="ghost" className="ml-auto" onClick={statusQuery.reload} aria-label={translate("k8s-ops-complete.refresh")}>
             <RefreshCw className="h-4 w-4" />
           </Button>
         </div>
@@ -191,13 +192,13 @@ export function K8sLogRetentionCard({ cluster, admin }: { cluster: K8sCluster; a
 
         {admin && (
           <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/20 p-2.5 text-xs">
-            <span>{localize("保留天数", "Retention (days)")}</span>
+            <span>{translate("k8s-ops-complete.retentionDays")}</span>
             <Input className="h-8 w-20" type="number" min={1} max={90} value={retentionDays} onChange={(e) => setRetentionDays(e.target.value)} />
-            <span>{localize("磁盘上限 (GiB)", "Disk cap (GiB)")}</span>
+            <span>{translate("k8s-ops-complete.diskCapGib")}</span>
             <Input className="h-8 w-20" type="number" min={2} max={500} value={diskLimitGiB} onChange={(e) => setDiskLimitGiB(e.target.value)} />
             <Button size="sm" className="ml-auto" onClick={() => setReviewing(true)}>
               <Plus className="h-3.5 w-3.5" />
-              {status?.installed ? localize("更新配置", "Update stack") : localize("一键安装日志栈", "Install log stack")}
+              {status?.installed ? translate("k8s-ops-complete.updateStack") : translate("k8s-ops-complete.installLogStack")}
             </Button>
           </div>
         )}
@@ -205,17 +206,17 @@ export function K8sLogRetentionCard({ cluster, admin }: { cluster: K8sCluster; a
         {status?.installed && (
           <div className="space-y-2">
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-              <Input className="h-8 text-xs" value={qNamespace} onChange={(e) => setQNamespace(e.target.value)} placeholder={localize("命名空间", "Namespace")} />
-              <Input className="h-8 text-xs" value={qPod} onChange={(e) => setQPod(e.target.value)} placeholder={localize("Pod 名（含已删除）", "Pod (incl. deleted)")} />
-              <Input className="h-8 text-xs" value={qKeyword} onChange={(e) => setQKeyword(e.target.value)} placeholder={localize("关键词", "Keyword")} />
+              <Input className="h-8 text-xs" value={qNamespace} onChange={(e) => setQNamespace(e.target.value)} placeholder={translate("k8s-ops-complete.namespace")} />
+              <Input className="h-8 text-xs" value={qPod} onChange={(e) => setQPod(e.target.value)} placeholder={translate("k8s-ops-complete.podInclDeleted")} />
+              <Input className="h-8 text-xs" value={qKeyword} onChange={(e) => setQKeyword(e.target.value)} placeholder={translate("k8s-ops-complete.keyword")} />
               <Select className="h-8 text-xs" value={qSince} onChange={(e) => setQSince(e.target.value)}>
-                <option value="60">{localize("最近 1 小时", "Last 1h")}</option>
-                <option value="1440">{localize("最近 24 小时", "Last 24h")}</option>
-                <option value="10080">{localize("最近 7 天", "Last 7d")}</option>
+                <option value="60">{translate("k8s-ops-complete.last1h")}</option>
+                <option value="1440">{translate("k8s-ops-complete.last24h")}</option>
+                <option value="10080">{translate("k8s-ops-complete.last7d")}</option>
               </Select>
               <Button size="sm" variant="outline" disabled={searching} onClick={runQuery}>
                 <Search className="h-3.5 w-3.5" />
-                {searching ? localize("检索中…", "Searching…") : localize("检索历史日志", "Query history")}
+                {searching ? translate("k8s-ops-complete.searching") : translate("k8s-ops-complete.queryHistory")}
               </Button>
             </div>
             {lines.length > 0 && (
@@ -237,8 +238,8 @@ export function K8sLogRetentionCard({ cluster, admin }: { cluster: K8sCluster; a
 
         {reviewing && (
           <ChangeReview
-            title={localize("安装/更新集群历史日志栈", "Install / update cluster log retention")}
-            description={localize("将在 server-panel-logs 命名空间部署 VictoriaLogs 与 Fluent Bit。", "Deploys VictoriaLogs and Fluent Bit in server-panel-logs.")}
+            title={translate("k8s-ops-complete.installUpdateClusterLog")}
+            description={translate("k8s-ops-complete.deploysVictorialogsAndFluent")}
             preview={async () =>
               (
                 await v8Api.call<{ plan: Plan }>("POST", `${base}/plan`, {
@@ -257,7 +258,7 @@ export function K8sLogRetentionCard({ cluster, admin }: { cluster: K8sCluster; a
               ).results
             }
             onApplied={() => {
-              toast(localize("集群历史日志栈已应用", "Cluster log retention stack applied"));
+              toast(translate("k8s-ops-complete.clusterLogRetentionStack"));
               setReviewing(false);
               statusQuery.reload();
             }}
@@ -300,30 +301,30 @@ export function K8sClusterDatabasesCard({ cluster, readOnly = false }: { cluster
       <CardContent className="space-y-3 p-4">
         <div className="flex flex-wrap items-center gap-2">
           <Database className="h-4 w-4 text-primary" />
-          <h3 className="font-medium">{localize("集群托管数据库（PostgreSQL / MySQL）", "In-cluster managed databases")}</h3>
-          <Badge variant="outline">{localize("{n} 个实例", "{n} instance(s)", { n: databases.length })}</Badge>
-          <Button size="sm" variant="ghost" className="ml-auto" onClick={query.reload} aria-label={localize("刷新", "Refresh")}>
+          <h3 className="font-medium">{translate("k8s-ops-complete.inClusterManagedDatabases")}</h3>
+          <Badge variant="outline">{translate("k8s-ops-complete.instanceS", { n: databases.length })}</Badge>
+          <Button size="sm" variant="ghost" className="ml-auto" onClick={query.reload} aria-label={translate("k8s-ops-complete.refresh")}>
             <RefreshCw className="h-4 w-4" />
           </Button>
         </div>
 
         {!readOnly && (
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-6">
-            <Input className="h-8 text-xs" value={namespace} onChange={(e) => setNamespace(e.target.value)} placeholder={localize("命名空间", "Namespace")} />
-            <Input className="h-8 text-xs" value={name} onChange={(e) => setName(e.target.value)} placeholder={localize("实例名如 orders-db", "Name e.g. orders-db")} />
+            <Input className="h-8 text-xs" value={namespace} onChange={(e) => setNamespace(e.target.value)} placeholder={translate("k8s-ops-complete.namespace")} />
+            <Input className="h-8 text-xs" value={name} onChange={(e) => setName(e.target.value)} placeholder={translate("k8s-ops-complete.nameEGOrders")} />
             <Select className="h-8 text-xs" value={engine} onChange={(e) => setEngine(e.target.value as "postgres" | "mysql")}>
               <option value="postgres">PostgreSQL 16</option>
               <option value="mysql">MySQL 8.4</option>
             </Select>
             <Input className="h-8 text-xs" type="number" min={1} max={2000} value={storageGiB} onChange={(e) => setStorageGiB(e.target.value)} placeholder="GiB" />
             <Select className="h-8 text-xs" value={replicas} onChange={(e) => setReplicas(e.target.value)}>
-              <option value="1">{localize("1 副本", "1 replica")}</option>
-              <option value="2">{localize("2 副本 (+PDB)", "2 replicas (+PDB)")}</option>
-              <option value="3">{localize("3 副本 (+PDB)", "3 replicas (+PDB)")}</option>
+              <option value="1">{translate("k8s-ops-complete.n1Replica")}</option>
+              <option value="2">{translate("k8s-ops-complete.n2ReplicasPdb")}</option>
+              <option value="3">{translate("k8s-ops-complete.n3ReplicasPdb")}</option>
             </Select>
             <Button size="sm" disabled={!name.trim()} onClick={() => setReviewing(true)}>
               <Plus className="h-3.5 w-3.5" />
-              {localize("创建数据库", "Create DB")}
+              {translate("k8s-ops-complete.createDb")}
             </Button>
           </div>
         )}
@@ -332,7 +333,7 @@ export function K8sClusterDatabasesCard({ cluster, readOnly = false }: { cluster
 
         {databases.length === 0 ? (
           <p className="rounded-lg border px-3 py-4 text-center text-xs text-muted-foreground">
-            {localize("暂无面板托管的集群数据库，创建时自动附带 Secret 凭据、持久卷与每日逻辑备份 CronJob。", "No panel-managed in-cluster databases yet. Provisions credentials Secret, PVC, and daily backup CronJob.")}
+            {translate("k8s-ops-complete.noPanelManagedIn")}
           </p>
         ) : (
           <ul className="divide-y rounded-lg border text-xs">
@@ -345,7 +346,7 @@ export function K8sClusterDatabasesCard({ cluster, readOnly = false }: { cluster
                 </Badge>
                 <span className="font-mono text-muted-foreground">{db.serviceHost}:{db.port}</span>
                 {db.storage && <span className="text-muted-foreground">{db.storage}</span>}
-                {db.backupSchedule && <Badge variant="secondary">{localize("备份 {s}", "Backup {s}", { s: db.backupSchedule })}</Badge>}
+                {db.backupSchedule && <Badge variant="secondary">{translate("k8s-ops-complete.backup", { s: db.backupSchedule })}</Badge>}
               </li>
             ))}
           </ul>
@@ -353,14 +354,14 @@ export function K8sClusterDatabasesCard({ cluster, readOnly = false }: { cluster
 
         {reviewing && (
           <ChangeReview
-            title={localize("创建托管数据库：{name}", "Provision database: {name}", { name })}
-            description={localize("将通过预演创建 Secret、无头 Service、StatefulSet 与每日备份 CronJob。", "Creates Secret, headless Service, StatefulSet, and daily backup CronJob.")}
+            title={translate("k8s-ops-complete.provisionDatabase", { name })}
+            description={translate("k8s-ops-complete.createsSecretHeadlessService")}
             preview={async () => (await v8Api.call<{ plan: Plan }>("POST", `${base}/plan`, payload())).plan}
             apply={async (options: ApplyOptions) =>
               (await v8Api.call<{ results: ApplyResult[] }>("POST", `${base}/apply`, { ...payload(), ...options })).results
             }
             onApplied={() => {
-              toast(localize("已部署托管数据库 {name}", "Provisioned cluster database {name}", { name }));
+              toast(translate("k8s-ops-complete.provisionedClusterDatabase", { name }));
               setReviewing(false);
               setName("");
               query.reload();
@@ -397,7 +398,7 @@ export function K8sDriftAndBlackboxCard({ cluster, readOnly = false }: { cluster
         "POST",
         `/api/v8/k8s/clusters/${encodeURIComponent(cluster.id)}/nodes/${encodeURIComponent(nodeName)}/seal-blackbox`,
       );
-      toast(localize("已向节点主机 {h} 下发黑匣子封存请求", "Requested blackbox seal on host {h}", { h: response.hostId }));
+      toast(translate("k8s-ops-complete.requestedBlackboxSealOn", { h: response.hostId }));
     } catch (reason) {
       toast(errorMessage(reason, t), "error");
     } finally {
@@ -411,31 +412,31 @@ export function K8sDriftAndBlackboxCard({ cluster, readOnly = false }: { cluster
         <CardContent className="space-y-3 p-4">
           <div className="flex flex-wrap items-center gap-2">
             <GitPullRequestDraft className="h-4 w-4 text-primary" />
-            <h3 className="font-medium">{localize("面板外改动追踪（managedFields）", "External drift tracking (managedFields)")}</h3>
+            <h3 className="font-medium">{translate("k8s-ops-complete.externalDriftTrackingManagedfields")}</h3>
             {driftQuery.data && (
               <Badge variant={driftQuery.data.highCount > 0 ? "danger" : driftQuery.data.driftCount > 0 ? "warning" : "success"}>
-                {localize("扫描 {s} 对象 · 发现 {d} 处外改（敏感 {h}）", "Scanned {s} · {d} external ({h} sensitive)", {
+                {translate("k8s-ops-complete.scannedExternalSensitive", {
                   s: driftQuery.data.scannedObjects,
                   d: driftQuery.data.driftCount,
                   h: driftQuery.data.highCount,
                 })}
               </Badge>
             )}
-            <Button size="sm" variant="ghost" className="ml-auto" onClick={driftQuery.reload} aria-label={localize("刷新", "Refresh")}>
+            <Button size="sm" variant="ghost" className="ml-auto" onClick={driftQuery.reload} aria-label={translate("k8s-ops-complete.refresh")}>
               <RefreshCw className="h-4 w-4" />
             </Button>
           </div>
           {driftQuery.error && !driftQuery.data && <ErrorNotice error={driftQuery.error} onRetry={driftQuery.reload} />}
           {driftQuery.data && driftQuery.data.items.length === 0 && (
             <p className="rounded-lg border px-3 py-4 text-center text-xs text-muted-foreground">
-              {localize("未检测到绕过面板的 kubectl 或第三方控制器改动。", "No out-of-band external modifications detected.")}
+              {translate("k8s-ops-complete.noOutOfBand")}
             </p>
           )}
           {driftQuery.data && driftQuery.data.items.length > 0 && (
             <ul className="divide-y rounded-lg border text-xs">
               {driftQuery.data.items.slice(0, 30).map((item, idx) => (
                 <li key={`${item.kind}-${item.namespace}-${item.name}-${idx}`} className="flex flex-wrap items-center gap-2 px-3 py-2">
-                  <Badge variant={item.sensitive ? "danger" : "warning"}>{item.sensitive ? localize("敏感资源", "Sensitive") : localize("外部改动", "External")}</Badge>
+                  <Badge variant={item.sensitive ? "danger" : "warning"}>{item.sensitive ? translate("k8s-ops-complete.sensitive") : translate("k8s-ops-complete.external")}</Badge>
                   <span className="font-medium">{item.kind} {item.namespace ? `${item.namespace}/` : ""}{item.name}</span>
                   <span className="text-muted-foreground">{pickLanguage(item.detailZh, item.detailEn)}</span>
                 </li>
@@ -449,15 +450,15 @@ export function K8sDriftAndBlackboxCard({ cluster, readOnly = false }: { cluster
         <CardContent className="space-y-3 p-4">
           <div className="flex flex-wrap items-center gap-2">
             <Activity className="h-4 w-4 text-primary" />
-            <h3 className="font-medium">{localize("节点健康与黑匣子联动", "Node health & blackbox linkage")}</h3>
+            <h3 className="font-medium">{translate("k8s-ops-complete.nodeHealthBlackboxLinkage")}</h3>
             {nodesQuery.data && (
               <Badge variant={nodesQuery.data.notReadyCount > 0 ? "danger" : "success"}>
                 {nodesQuery.data.notReadyCount > 0
-                  ? localize("{n} 个节点未就绪", "{n} node(s) NotReady", { n: nodesQuery.data.notReadyCount })
-                  : localize("全部节点就绪", "All nodes Ready")}
+                  ? translate("k8s-ops-complete.nodeSNotready", { n: nodesQuery.data.notReadyCount })
+                  : translate("k8s-ops-complete.allNodesReady")}
               </Badge>
             )}
-            <Button size="sm" variant="ghost" className="ml-auto" onClick={nodesQuery.reload} aria-label={localize("刷新", "Refresh")}>
+            <Button size="sm" variant="ghost" className="ml-auto" onClick={nodesQuery.reload} aria-label={translate("k8s-ops-complete.refresh")}>
               <RefreshCw className="h-4 w-4" />
             </Button>
           </div>
@@ -479,7 +480,7 @@ export function K8sDriftAndBlackboxCard({ cluster, readOnly = false }: { cluster
                       onClick={() => sealNode(node.nodeName)}
                     >
                       <ShieldAlert className="h-3.5 w-3.5" />
-                      {localize("封存黑匣子", "Seal blackbox")}
+                      {translate("k8s-ops-complete.sealBlackbox")}
                     </Button>
                   )}
                 </li>
@@ -553,17 +554,17 @@ export function K8sBackupVerifyAndHandoverCard({ cluster, readOnly = false }: { 
         <CardContent className="space-y-3 p-4">
           <div className="flex flex-wrap items-center gap-2">
             <CheckCircle2 className="h-4 w-4 text-primary" />
-            <h3 className="font-medium">{localize("集群备份还原验证演练", "Cluster backup restore verification")}</h3>
+            <h3 className="font-medium">{translate("k8s-ops-complete.clusterBackupRestoreVerification")}</h3>
             <div className="ml-auto flex items-center gap-2">
               {!readOnly && (
                 <>
                   <Input className="h-8 w-32 text-xs" value={verifyNS} onChange={(e) => setVerifyNS(e.target.value)} placeholder="default" />
                   <Button size="sm" disabled={running} onClick={runDrill}>
-                    {running ? localize("演练中…", "Verifying…") : localize("立即演练验证", "Run restore drill")}
+                    {running ? translate("k8s-ops-complete.verifying") : translate("k8s-ops-complete.runRestoreDrill")}
                   </Button>
                 </>
               )}
-              <Button size="sm" variant="ghost" onClick={listQuery.reload} aria-label={localize("刷新", "Refresh")}>
+              <Button size="sm" variant="ghost" onClick={listQuery.reload} aria-label={translate("k8s-ops-complete.refresh")}>
                 <RefreshCw className="h-4 w-4" />
               </Button>
             </div>
@@ -571,7 +572,7 @@ export function K8sBackupVerifyAndHandoverCard({ cluster, readOnly = false }: { 
           {listQuery.error && <ErrorNotice error={listQuery.error} onRetry={listQuery.reload} />}
           {(listQuery.data || []).length === 0 ? (
             <p className="rounded-lg border px-3 py-4 text-center text-xs text-muted-foreground">
-              {localize("尚无备份还原演练记录。", "No backup verification drills recorded yet.")}
+              {translate("k8s-ops-complete.noBackupVerificationDrills")}
             </p>
           ) : (
             <ul className="divide-y rounded-lg border text-xs">
@@ -592,15 +593,15 @@ export function K8sBackupVerifyAndHandoverCard({ cluster, readOnly = false }: { 
         <CardContent className="space-y-3 p-4">
           <div className="flex flex-wrap items-center gap-2">
             <FileText className="h-4 w-4 text-primary" />
-            <h3 className="font-medium">{localize("集群交接与应急逃生手册", "Cluster handover & escape guide")}</h3>
+            <h3 className="font-medium">{translate("k8s-ops-complete.clusterHandoverEscapeGuide")}</h3>
             <div className="ml-auto flex gap-2">
               <Button size="sm" variant="outline" disabled={loadingHandover} onClick={loadHandover}>
-                {loadingHandover ? localize("生成中…", "Generating…") : localize("生成交接手册", "Generate handover")}
+                {loadingHandover ? translate("k8s-ops-complete.generating") : translate("k8s-ops-complete.generateHandover")}
               </Button>
               {handover && (
                 <Button size="sm" onClick={downloadHandover}>
                   <Download className="h-3.5 w-3.5" />
-                  {localize("下载 Markdown", "Download .md")}
+                  {translate("k8s-ops-complete.downloadMd")}
                 </Button>
               )}
             </div>

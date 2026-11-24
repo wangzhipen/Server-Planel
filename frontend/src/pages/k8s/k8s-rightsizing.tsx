@@ -9,7 +9,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/components/ui/toast";
 import { useV8Query } from "@/hooks/use-v8-query";
-import { localize, pickLanguage } from "@/i18n";
+import { pickLanguage, translate } from "@/i18n";
+import "@/i18n/pages/k8s-rightsizing";
 import { ChangeReview, type ApplyOptions, type ApplyResult, type Plan } from "./k8s-change";
 import type { K8sCluster } from "./k8s-format";
 
@@ -68,13 +69,13 @@ function formatBytes(bytes: number) {
 function statusBadge(status: RightSizingItem["status"]) {
   switch (status) {
     case "overprovisioned":
-      return <Badge variant="warning">{localize("过度分配", "Overprovisioned")}</Badge>;
+      return <Badge variant="warning">{translate("k8s-rightsizing.overprovisioned")}</Badge>;
     case "underprovisioned":
-      return <Badge variant="danger">{localize("配置不足", "Underprovisioned")}</Badge>;
+      return <Badge variant="danger">{translate("k8s-rightsizing.underprovisioned")}</Badge>;
     case "idle":
-      return <Badge variant="secondary">{localize("近乎闲置", "Idle")}</Badge>;
+      return <Badge variant="secondary">{translate("k8s-rightsizing.idle")}</Badge>;
     default:
-      return <Badge variant="success">{localize("合理", "Optimal")}</Badge>;
+      return <Badge variant="success">{translate("k8s-rightsizing.optimal")}</Badge>;
   }
 }
 
@@ -101,14 +102,14 @@ export function K8sRightSizing({ cluster, readOnly = false }: { cluster: K8sClus
       <CardContent className="space-y-3 p-4">
         <div className="flex flex-wrap items-center gap-2">
           <Gauge className="h-4 w-4 text-primary" />
-          <h3 className="font-medium">{localize("资源规格优化（Right-Sizing）", "Resource right-sizing")}</h3>
+          <h3 className="font-medium">{translate("k8s-rightsizing.resourceRightSizing")}</h3>
           {report && (
             <Badge variant="outline">
               {report.source === "prometheus-7d"
-                ? localize("7 天 P95（Prometheus）", "7d P95 (Prometheus)")
+                ? translate("k8s-rightsizing.n7dP95Prometheus")
                 : report.source === "metrics-api"
-                  ? localize("实时采样（metrics-server）", "Live (metrics-server)")
-                  : localize("暂无监控数据", "No metrics")}
+                  ? translate("k8s-rightsizing.liveMetricsServer")
+                  : translate("k8s-rightsizing.noMetrics")}
             </Badge>
           )}
           <div className="ml-auto flex items-center gap-2">
@@ -116,9 +117,9 @@ export function K8sRightSizing({ cluster, readOnly = false }: { cluster: K8sClus
               className="h-8 w-40"
               value={namespace}
               onChange={(event) => setNamespace(event.target.value)}
-              placeholder={localize("筛选命名空间…", "Filter namespace…")}
+              placeholder={translate("k8s-rightsizing.filterNamespace")}
             />
-            <Button size="sm" variant="ghost" onClick={query.reload} aria-label={localize("刷新", "Refresh")}>
+            <Button size="sm" variant="ghost" onClick={query.reload} aria-label={translate("k8s-rightsizing.refresh")}>
               <RefreshCw className="h-4 w-4" />
             </Button>
           </div>
@@ -127,20 +128,20 @@ export function K8sRightSizing({ cluster, readOnly = false }: { cluster: K8sClus
         {query.error && !report && <ErrorNotice error={query.error} onRetry={query.reload} />}
         {!report && !query.error && (
           <p className="py-4 text-center text-sm text-muted-foreground">
-            {localize("正在分析工作负载资源使用…", "Analyzing workload resource usage…")}
+            {translate("k8s-rightsizing.analyzingWorkloadResourceUsage")}
           </p>
         )}
 
         {report && (
           <>
             <div className="flex flex-wrap gap-2 text-xs">
-              <Badge variant="warning">{localize("过度分配 {n}", "Overprovisioned {n}", { n: report.overprovisioned })}</Badge>
-              <Badge variant="danger">{localize("配置不足 {n}", "Underprovisioned {n}", { n: report.underprovisioned })}</Badge>
-              <Badge variant="secondary">{localize("闲置 {n}", "Idle {n}", { n: report.idle })}</Badge>
-              <Badge variant="success">{localize("合理 {n}", "Optimal {n}", { n: report.optimal })}</Badge>
+              <Badge variant="warning">{translate("k8s-rightsizing.overprovisioned2", { n: report.overprovisioned })}</Badge>
+              <Badge variant="danger">{translate("k8s-rightsizing.underprovisioned2", { n: report.underprovisioned })}</Badge>
+              <Badge variant="secondary">{translate("k8s-rightsizing.idle2", { n: report.idle })}</Badge>
+              <Badge variant="success">{translate("k8s-rightsizing.optimal2", { n: report.optimal })}</Badge>
               {(report.savingsCpuMilli > 0 || report.savingsMemoryBytes > 0) && (
                 <span className="ml-auto text-muted-foreground">
-                  {localize("预计可回收：CPU {cpu} · 内存 {mem}", "Est. savings: CPU {cpu} · Mem {mem}", {
+                  {translate("k8s-rightsizing.estSavingsCpuMem", {
                     cpu: formatCpu(report.savingsCpuMilli),
                     mem: formatBytes(report.savingsMemoryBytes),
                   })}
@@ -156,19 +157,19 @@ export function K8sRightSizing({ cluster, readOnly = false }: { cluster: K8sClus
 
             {report.items.length === 0 ? (
               <p className="rounded-lg border px-3 py-6 text-center text-sm text-muted-foreground">
-                {localize("当前范围内没有可分析的工作负载容器", "No workload containers found in scope")}
+                {translate("k8s-rightsizing.noWorkloadContainersFound")}
               </p>
             ) : (
               <div className="overflow-x-auto rounded-lg border">
                 <table className="w-full text-left text-xs">
                   <thead className="border-b bg-muted/40 text-muted-foreground">
                     <tr>
-                      <th className="px-3 py-2">{localize("工作负载 / 容器", "Workload / Container")}</th>
-                      <th className="px-3 py-2">{localize("状态", "Status")}</th>
-                      <th className="px-3 py-2">{localize("当前 Request / Limit", "Current Req / Lim")}</th>
-                      <th className="px-3 py-2">{localize("P95 实际", "P95 Usage")}</th>
-                      <th className="px-3 py-2">{localize("建议 Request / Limit", "Recommended Req / Lim")}</th>
-                      <th className="px-3 py-2 text-right">{localize("操作", "Action")}</th>
+                      <th className="px-3 py-2">{translate("k8s-rightsizing.workloadContainer")}</th>
+                      <th className="px-3 py-2">{translate("k8s-rightsizing.status")}</th>
+                      <th className="px-3 py-2">{translate("k8s-rightsizing.currentReqLim")}</th>
+                      <th className="px-3 py-2">{translate("k8s-rightsizing.p95Usage")}</th>
+                      <th className="px-3 py-2">{translate("k8s-rightsizing.recommendedReqLim")}</th>
+                      <th className="px-3 py-2 text-right">{translate("k8s-rightsizing.action")}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y">
@@ -202,7 +203,7 @@ export function K8sRightSizing({ cluster, readOnly = false }: { cluster: K8sClus
                           {!readOnly && item.status !== "optimal" && (
                             <Button size="sm" variant="outline" onClick={() => setApplying(item)}>
                               <SlidersHorizontal className="h-3.5 w-3.5" />
-                              {localize("应用建议", "Apply")}
+                              {translate("k8s-rightsizing.apply")}
                             </Button>
                           )}
                         </td>
@@ -217,8 +218,8 @@ export function K8sRightSizing({ cluster, readOnly = false }: { cluster: K8sClus
 
         {applying && (
           <ChangeReview
-            title={localize("调整资源规格：{name}/{c}", "Right-size {name}/{c}", { name: applying.name, c: applying.container })}
-            description={localize("将通过服务端预演与 diff 审核后仅修改该容器的 CPU/内存 requests 与 limits。", "Preview and apply CPU/memory requests and limits for this container.")}
+            title={translate("k8s-rightsizing.rightSize", { name: applying.name, c: applying.container })}
+            description={translate("k8s-rightsizing.previewAndApplyCpu")}
             preview={async () =>
               (
                 await v8Api.call<{ plan: Plan }>("POST", `${base}/plan`, {
@@ -249,7 +250,7 @@ export function K8sRightSizing({ cluster, readOnly = false }: { cluster: K8sClus
               ).results
             }
             onApplied={() => {
-              toast(localize("已更新 {name} 资源规格", "Updated resources for {name}", { name: applying.name }));
+              toast(translate("k8s-rightsizing.updatedResourcesFor", { name: applying.name }));
               setApplying(null);
               query.reload();
             }}

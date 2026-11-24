@@ -11,7 +11,8 @@ import { Select } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/errors";
 import { useV8Query } from "@/hooks/use-v8-query";
-import { localize, pickLanguage, useI18n } from "@/i18n";
+import { pickLanguage, useI18n, translate } from "@/i18n";
+import "@/i18n/pages/netpol-and-forward";
 import { ChangeReview, type ApplyOptions, type ApplyResult, type Plan } from "@/pages/k8s/k8s-change";
 import type { K8sCluster } from "@/pages/k8s/k8s-format";
 
@@ -103,10 +104,10 @@ export function NetworkPolicyBuilder({ cluster, readOnly }: { cluster: K8sCluste
       <CardContent className="space-y-3 p-4">
         <div className="flex flex-wrap items-center gap-2">
           <Shield className="h-4 w-4 text-primary" />
-          <h4 className="text-sm font-medium">{localize("可视化网络策略（NetworkPolicy）", "Visual NetworkPolicy builder")}</h4>
+          <h4 className="text-sm font-medium">{translate("netpol-and-forward.visualNetworkpolicyBuilder")}</h4>
           {overview && (
             <Badge variant={overview.protectedPods > 0 ? "success" : "secondary"}>
-              {localize("已隔离 Pod {p}/{t}", "Protected Pods {p}/{t}", { p: overview.protectedPods, t: overview.totalPods })}
+              {translate("netpol-and-forward.protectedPods", { p: overview.protectedPods, t: overview.totalPods })}
             </Badge>
           )}
           <div className="ml-auto flex items-center gap-2">
@@ -116,7 +117,7 @@ export function NetworkPolicyBuilder({ cluster, readOnly }: { cluster: K8sCluste
               onChange={(event) => setNamespace(event.target.value)}
               placeholder="default"
             />
-            <Button size="sm" variant="ghost" onClick={query.reload} aria-label={localize("刷新", "Refresh")}>
+            <Button size="sm" variant="ghost" onClick={query.reload} aria-label={translate("netpol-and-forward.refresh")}>
               <RefreshCw className="h-4 w-4" />
             </Button>
           </div>
@@ -133,9 +134,9 @@ export function NetworkPolicyBuilder({ cluster, readOnly }: { cluster: K8sCluste
                     <span className="font-medium">{policy.name}</span>
                     <Badge variant="outline">{policy.policyTypes.join(", ") || "Ingress"}</Badge>
                     <span className="text-muted-foreground">
-                      {localize("匹配 {n} 个 Pod", "Matches {n} Pods", { n: policy.matchedPods })}
+                      {translate("netpol-and-forward.matchesPods", { n: policy.matchedPods })}
                     </span>
-                    {policy.managed && <Badge variant="secondary">{localize("面板托管", "Panel managed")}</Badge>}
+                    {policy.managed && <Badge variant="secondary">{translate("netpol-and-forward.panelManaged")}</Badge>}
                   </li>
                 ))}
               </ul>
@@ -165,13 +166,13 @@ export function NetworkPolicyBuilder({ cluster, readOnly }: { cluster: K8sCluste
                       className="h-8 text-xs"
                       value={allowedNamespaces}
                       onChange={(event) => setAllowedNamespaces(event.target.value)}
-                      placeholder={localize("允许访问的命名空间（逗号分隔，如 frontend,gateway）", "Allowed namespaces (comma-separated)")}
+                      placeholder={translate("netpol-and-forward.allowedNamespacesCommaSeparated")}
                     />
                     <Input
                       className="h-8 text-xs"
                       value={portsText}
                       onChange={(event) => setPortsText(event.target.value)}
-                      placeholder={localize("可选端口（逗号分隔，如 80,443）", "Optional ports (e.g. 80,443)")}
+                      placeholder={translate("netpol-and-forward.optionalPortsEG")}
                     />
                   </div>
                 )}
@@ -179,7 +180,7 @@ export function NetworkPolicyBuilder({ cluster, readOnly }: { cluster: K8sCluste
                 <div className="flex justify-end">
                   <Button size="sm" onClick={() => setReviewing(true)}>
                     <Plus className="h-4 w-4" />
-                    {localize("预览并应用策略", "Preview & apply policy")}
+                    {translate("netpol-and-forward.previewApplyPolicy")}
                   </Button>
                 </div>
               </div>
@@ -189,14 +190,14 @@ export function NetworkPolicyBuilder({ cluster, readOnly }: { cluster: K8sCluste
 
         {reviewing && (
           <ChangeReview
-            title={localize("应用网络策略：{preset}（{ns}）", "Apply NetworkPolicy: {preset} ({ns})", {
+            title={translate("netpol-and-forward.applyNetworkpolicy", {
               preset: selectedPreset,
               ns,
             })}
             description={
               affectedPods.length > 0
-                ? localize("将影响以下 Pod：{pods}", "Affected Pods: {pods}", { pods: affectedPods.slice(0, 8).join(", ") })
-                : localize("将通过服务端预演并应用标准 networking.k8s.io/v1 NetworkPolicy。", "Server-side dry-run and apply standard NetworkPolicy.")
+                ? translate("netpol-and-forward.affectedPods", { pods: affectedPods.slice(0, 8).join(", ") })
+                : translate("netpol-and-forward.serverSideDryRun")
             }
             preview={async () => {
               const response = await v8Api.call<{ result: NetPolPlanResult }>("POST", `${base}/plan`, requestBody());
@@ -212,7 +213,7 @@ export function NetworkPolicyBuilder({ cluster, readOnly }: { cluster: K8sCluste
               ).results
             }
             onApplied={() => {
-              toast(localize("已应用网络策略", "NetworkPolicy applied"));
+              toast(translate("netpol-and-forward.networkpolicyApplied"));
               setReviewing(false);
               query.reload();
             }}
@@ -255,7 +256,7 @@ export function PortForwardPanel({ cluster, readOnly }: { cluster: K8sCluster; r
         targetPort: port,
         ttlMinutes: Number(ttlMinutes) || 60,
       });
-      toast(localize("端口转发已开启：{addr}", "Port forward started: {addr}", { addr: response.forward.listenAddr }));
+      toast(translate("netpol-and-forward.portForwardStarted", { addr: response.forward.listenAddr }));
       setTargetName("");
       query.reload();
     } catch (reason) {
@@ -268,7 +269,7 @@ export function PortForwardPanel({ cluster, readOnly }: { cluster: K8sCluster; r
   const stopForward = async (id: string) => {
     try {
       await v8Api.call("DELETE", `${base}/${encodeURIComponent(id)}`);
-      toast(localize("已停止端口转发", "Port forward stopped"));
+      toast(translate("netpol-and-forward.portForwardStopped"));
       query.reload();
     } catch (reason) {
       toast(errorMessage(reason, t), "error");
@@ -276,7 +277,7 @@ export function PortForwardPanel({ cluster, readOnly }: { cluster: K8sCluster; r
   };
 
   const copyAddr = (addr: string) => {
-    navigator.clipboard?.writeText(addr).then(() => toast(localize("已复制地址：{addr}", "Copied {addr}", { addr })));
+    navigator.clipboard?.writeText(addr).then(() => toast(translate("netpol-and-forward.copied", { addr })));
   };
 
   return (
@@ -284,9 +285,9 @@ export function PortForwardPanel({ cluster, readOnly }: { cluster: K8sCluster; r
       <CardContent className="space-y-3 p-4">
         <div className="flex flex-wrap items-center gap-2">
           <Cable className="h-4 w-4 text-primary" />
-          <h4 className="text-sm font-medium">{localize("集群端口转发（临时回环通道）", "Cluster port forwarding (loopback)")}</h4>
-          <Badge variant="outline">{localize("{n} 个活跃会话", "{n} active", { n: forwards.length })}</Badge>
-          <Button size="sm" variant="ghost" className="ml-auto" onClick={query.reload} aria-label={localize("刷新", "Refresh")}>
+          <h4 className="text-sm font-medium">{translate("netpol-and-forward.clusterPortForwardingLoopback")}</h4>
+          <Badge variant="outline">{translate("netpol-and-forward.active", { n: forwards.length })}</Badge>
+          <Button size="sm" variant="ghost" className="ml-auto" onClick={query.reload} aria-label={translate("netpol-and-forward.refresh")}>
             <RefreshCw className="h-4 w-4" />
           </Button>
         </div>
@@ -297,7 +298,7 @@ export function PortForwardPanel({ cluster, readOnly }: { cluster: K8sCluster; r
               className="h-8 text-xs"
               value={namespace}
               onChange={(event) => setNamespace(event.target.value)}
-              placeholder={localize("命名空间", "Namespace")}
+              placeholder={translate("netpol-and-forward.namespace")}
             />
             <Select
               className="h-8 text-xs"
@@ -311,7 +312,7 @@ export function PortForwardPanel({ cluster, readOnly }: { cluster: K8sCluster; r
               className="h-8 text-xs sm:col-span-2"
               value={targetName}
               onChange={(event) => setTargetName(event.target.value)}
-              placeholder={localize("服务或 Pod 名称", "Service or Pod name")}
+              placeholder={translate("netpol-and-forward.serviceOrPodName")}
             />
             <Input
               className="h-8 text-xs"
@@ -320,13 +321,13 @@ export function PortForwardPanel({ cluster, readOnly }: { cluster: K8sCluster; r
               max={65535}
               value={targetPort}
               onChange={(event) => setTargetPort(event.target.value)}
-              placeholder={localize("目标端口", "Port")}
+              placeholder={translate("netpol-and-forward.port")}
             />
             <Select
               className="h-8 text-xs"
               value={ttlMinutes}
               onChange={(event) => setTtlMinutes(event.target.value)}
-              aria-label={localize("有效期", "TTL")}
+              aria-label={translate("netpol-and-forward.ttl")}
             >
               <option value="30">30m</option>
               <option value="60">60m</option>
@@ -334,7 +335,7 @@ export function PortForwardPanel({ cluster, readOnly }: { cluster: K8sCluster; r
             </Select>
             <Button size="sm" disabled={!targetName.trim() || starting} onClick={startForward}>
               <Plus className="h-3.5 w-3.5" />
-              {localize("开启转发", "Forward")}
+              {translate("netpol-and-forward.forward")}
             </Button>
           </div>
         )}
@@ -343,7 +344,7 @@ export function PortForwardPanel({ cluster, readOnly }: { cluster: K8sCluster; r
 
         {forwards.length === 0 ? (
           <p className="rounded-lg border px-3 py-4 text-center text-xs text-muted-foreground">
-            {localize("暂无活跃端口转发。仅监听 127.0.0.1 回环地址，到期自动关闭。", "No active port forwards. Listens on 127.0.0.1 only and auto-expires after TTL.")}
+            {translate("netpol-and-forward.noActivePortForwards")}
           </p>
         ) : (
           <ul className="divide-y rounded-lg border text-xs">
@@ -356,14 +357,14 @@ export function PortForwardPanel({ cluster, readOnly }: { cluster: K8sCluster; r
                 <span className="text-muted-foreground">
                   → {item.namespace}/{item.targetKind}/{item.targetName}:{item.targetPort}
                 </span>
-                <Badge variant="outline">{localize("连接 {n}", "Conns {n}", { n: item.activeConns })}</Badge>
+                <Badge variant="outline">{translate("netpol-and-forward.conns", { n: item.activeConns })}</Badge>
                 <span className="text-muted-foreground">
-                  {localize("过期：{t}", "Expires: {t}", { t: new Date(item.expiresAt).toLocaleTimeString() })}
+                  {translate("netpol-and-forward.expires", { t: new Date(item.expiresAt).toLocaleTimeString() })}
                 </span>
                 {!readOnly && (
                   <Button size="sm" variant="outline" className="ml-auto text-destructive" onClick={() => stopForward(item.id)}>
                     <Square className="h-3 w-3" />
-                    {localize("停止", "Stop")}
+                    {translate("netpol-and-forward.stop")}
                   </Button>
                 )}
               </li>

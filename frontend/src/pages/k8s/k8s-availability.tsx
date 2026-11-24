@@ -9,7 +9,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/components/ui/toast";
 import { useV8Query } from "@/hooks/use-v8-query";
-import { localize, pickLanguage } from "@/i18n";
+import { pickLanguage, translate } from "@/i18n";
+import "@/i18n/pages/k8s-availability";
 import { ChangeReview, type ApplyOptions, type ApplyResult, type Plan } from "./k8s-change";
 import type { K8sCluster } from "./k8s-format";
 
@@ -74,15 +75,15 @@ export function K8sAvailabilityAudit({ cluster, readOnly = false }: { cluster: K
           ) : (
             <ShieldAlert className="h-4 w-4 text-warning" />
           )}
-          <h3 className="font-medium">{localize("高可用巡检与一键加固", "Availability audit & hardening")}</h3>
+          <h3 className="font-medium">{translate("k8s-availability.availabilityAuditHardening")}</h3>
           {report && (
             <Badge variant={report.score >= 85 ? "success" : report.score >= 60 ? "warning" : "danger"}>
-              {localize("可用性评分 {s}/100", "Score {s}/100", { s: report.score })}
+              {translate("k8s-availability.score100", { s: report.score })}
             </Badge>
           )}
           {report && (
             <span className="text-xs text-muted-foreground">
-              {localize("{n} 个节点 · 发现 {i} 项风险", "{n} nodes · {i} issues", {
+              {translate("k8s-availability.nodesIssues", {
                 n: report.nodeCount,
                 i: report.issueCount,
               })}
@@ -93,9 +94,9 @@ export function K8sAvailabilityAudit({ cluster, readOnly = false }: { cluster: K
               className="h-8 w-40"
               value={namespace}
               onChange={(event) => setNamespace(event.target.value)}
-              placeholder={localize("筛选命名空间…", "Filter namespace…")}
+              placeholder={translate("k8s-availability.filterNamespace")}
             />
-            <Button size="sm" variant="ghost" onClick={query.reload} aria-label={localize("刷新", "Refresh")}>
+            <Button size="sm" variant="ghost" onClick={query.reload} aria-label={translate("k8s-availability.refresh")}>
               <RefreshCw className="h-4 w-4" />
             </Button>
           </div>
@@ -104,13 +105,13 @@ export function K8sAvailabilityAudit({ cluster, readOnly = false }: { cluster: K
         {query.error && !report && <ErrorNotice error={query.error} onRetry={query.reload} />}
         {!report && !query.error && (
           <p className="py-4 text-center text-sm text-muted-foreground">
-            {localize("正在巡检工作负载高可用配置…", "Auditing workload high availability…")}
+            {translate("k8s-availability.auditingWorkloadHighAvailability")}
           </p>
         )}
 
         {report && report.items.length === 0 && (
           <p className="rounded-lg border px-3 py-6 text-center text-sm text-muted-foreground">
-            {localize("未发现单点故障或探针缺失等高可用风险。", "No high-availability risks detected.")}
+            {translate("k8s-availability.noHighAvailabilityRisks")}
           </p>
         )}
 
@@ -141,7 +142,7 @@ export function K8sAvailabilityAudit({ cluster, readOnly = false }: { cluster: K
 
         {fixing && fixing.fixAction && (
           <ChangeReview
-            title={localize("高可用加固：{name}", "Harden {name}", { name: fixing.name })}
+            title={translate("k8s-availability.harden", { name: fixing.name })}
             description={pickLanguage(fixing.fixZh || "", fixing.fixEn || "")}
             preview={async () =>
               (
@@ -165,7 +166,7 @@ export function K8sAvailabilityAudit({ cluster, readOnly = false }: { cluster: K
               ).results
             }
             onApplied={() => {
-              toast(localize("已应用 {name} 高可用加固", "Applied availability fix for {name}", { name: fixing.name }));
+              toast(translate("k8s-availability.appliedAvailabilityFixFor", { name: fixing.name }));
               setFixing(null);
               query.reload();
             }}

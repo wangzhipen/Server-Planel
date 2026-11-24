@@ -2,7 +2,8 @@ import { StatusDomainField, cleanStatusDomain } from "@/pages/probe-status-domai
 import { useEffect, useState } from "react";
 import { CheckCircle2, Copy, ExternalLink, Globe2, Import, Link2, ListPlus, Plus, RefreshCw, Trash2, XCircle } from "lucide-react";
 import { v8Api } from "@/api/v8";
-import { useI18n, listSep } from "@/i18n";
+import { useI18n, listSep, translate } from "@/i18n";
+import "@/i18n/pages/probe-extras";
 import { errorMessage, responseError } from "@/errors";
 import { formatTimestamp } from "@/lib/formatters";
 import { useToast } from "@/components/ui/toast";
@@ -314,8 +315,8 @@ export function StatusPages({ checks }: { checks: Array<{ id: string; name: stri
                     <span className="text-xs text-muted-foreground">{formatTimestamp(page.updatedAt)}</span>
                     <div className="flex gap-1">
                       <Button size="sm" variant="ghost" title={tx("复制链接", "Copy link")} aria-label={tx("复制链接", "Copy link")} onClick={() => void copy(page)}><Copy className="h-3.5 w-3.5" /></Button>
-                      <Button size="sm" variant="ghost" title={tx("复制 Markdown 状态徽章", "Copy Markdown SVG badge")} onClick={() => { const md = `![${page.title}](${pageURL(page.token)}/badge.svg)`; navigator.clipboard.writeText(md).then(() => toast(tx("状态徽章 Markdown 已复制", "Badge Markdown copied"))).catch(() => toast(md)); }}>{tx("徽章", "Badge")}</Button>
-                      <a className="inline-flex h-8 items-center rounded-md px-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground" href={`${pageURL(page.token)}/summary.json`} target="_blank" rel="noreferrer" title={tx("机器可读 JSON 状态", "JSON summary")}>JSON</a>
+                      <Button size="sm" variant="ghost" title={translate("probe-extras.copyMarkdownSvgBadge")} onClick={() => { const md = `![${page.title}](${pageURL(page.token)}/badge.svg)`; navigator.clipboard.writeText(md).then(() => toast(translate("probe-extras.badgeMarkdownCopied"))).catch(() => toast(md)); }}>{translate("probe-extras.badge")}</Button>
+                      <a className="inline-flex h-8 items-center rounded-md px-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground" href={`${pageURL(page.token)}/summary.json`} target="_blank" rel="noreferrer" title={translate("probe-extras.jsonSummary")}>JSON</a>
                       <a className="inline-flex h-8 items-center rounded-md px-2 text-muted-foreground hover:bg-muted hover:text-foreground" href={pageURL(page.token)} target="_blank" rel="noreferrer" title={tx("打开", "Open")} aria-label={tx("打开", "Open")}><ExternalLink className="h-3.5 w-3.5" /></a>
                       <Button size="sm" variant="ghost" onClick={() => setEditing(page)}>{tx("编辑", "Edit")}</Button>
                       <Button size="sm" variant="ghost" disabled={busy === page.id} onClick={async () => { if (await confirm(tx("更换链接后，旧链接立即失效，已分享出去的地址需要重新发送。继续吗？", "After rotating, the old link stops working and shared addresses must be resent. Continue?"), { title: tx("更换链接", "Rotate link"), confirmLabel: tx("更换", "Rotate") })) void save(page, true); }}>{tx("更换链接", "Rotate")}</Button>

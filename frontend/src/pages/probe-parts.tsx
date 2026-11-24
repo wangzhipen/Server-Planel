@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { ExternalLink, Globe2, Radar, RefreshCw, Settings2, ShieldAlert, Zap } from "lucide-react";
 import { v8Api } from "@/api/v8";
-import { useI18n } from "@/i18n";
+import { useI18n, translate } from "@/i18n";
+import "@/i18n/pages/probe-parts";
 import { errorMessage, responseError } from "@/errors";
 import { formatTimestamp } from "@/lib/formatters";
 import { useToast } from "@/components/ui/toast";
@@ -33,7 +34,7 @@ export const PANEL_ONLY: Kind[] = ["icp", "ip", "domain", "heartbeat"];
 const PUBLIC_UNSUPPORTED: Kind[] = ["pollution", "icp", "ip", "ws", "udp", "grpc", "domain", "heartbeat"];
 
 export function kindLabel(kind: string, tx: Tx) {
-  return ({ http: tx("网站", "Website"), ping: "PING", tcp: "TCP", udp: "UDP", ws: "WebSocket", grpc: "gRPC", dns: "DNS", ssl: tx("SSL 证书", "SSL"), domain: tx("域名到期", "Domain RDAP"), heartbeat: tx("心跳监控", "Heartbeat"), trace: tx("路由追踪", "Traceroute"), pollution: tx("DNS 污染", "DNS poisoning"), icp: tx("ICP 备案", "ICP filing"), ip: tx("IP 归属", "IP location") } as Record<string, string>)[kind] || kind;
+  return ({ http: tx("网站", "Website"), ping: "PING", tcp: "TCP", udp: "UDP", ws: "WebSocket", grpc: "gRPC", dns: "DNS", ssl: tx("SSL 证书", "SSL"), domain: translate("probe-parts.domainRdap"), heartbeat: translate("probe-parts.heartbeat"), trace: tx("路由追踪", "Traceroute"), pollution: tx("DNS 污染", "DNS poisoning"), icp: tx("ICP 备案", "ICP filing"), ip: tx("IP 归属", "IP location") } as Record<string, string>)[kind] || kind;
 }
 
 export function fmtMs(value?: number) {
@@ -57,11 +58,11 @@ export function resultFacts(kind: string, result: ProbeResult, tx: Tx): string[]
   const list = (key: string) => (Array.isArray(d[key]) ? (d[key] as string[]) : []);
   switch (kind) {
     case "http": return [result.code ? `HTTP ${result.code}` : "", n("dnsMs") !== undefined ? `DNS ${fmtMs(n("dnsMs"))}` : "", n("connectMs") !== undefined ? tx("连接 {v}", "connect {v}", { v: fmtMs(n("connectMs")) }) : "", n("tlsMs") ? `TLS ${fmtMs(n("tlsMs"))}` : "", n("ttfbMs") !== undefined ? tx("首字节 {v}", "TTFB {v}", { v: fmtMs(n("ttfbMs")) }) : "", n("bytes") !== undefined ? `${Math.round((n("bytes") || 0) / 1024)} KB` : "", n("speedKBs") ? `${n("speedKBs")} KB/s` : "", d.remote ? String(d.remote) : "", d.chainWarning ? String(d.chainWarning) : "", d.note ? String(d.note) : ""].filter(Boolean);
-    case "ws": return [tx("握手 {v}", "handshake {v}", { v: fmtMs(result.latencyMs) }), d.remote ? String(d.remote) : "", d.reply ? tx("回复：{v}", "reply: {v}", { v: String(d.reply) }) : ""].filter(Boolean);
-    case "udp": return [tx("延迟 {v}", "rtt {v}", { v: fmtMs(result.latencyMs) }), d.remote ? String(d.remote) : "", d.note ? String(d.note) : ""].filter(Boolean);
+    case "ws": return [translate("probe-parts.handshake", { v: fmtMs(result.latencyMs) }), d.remote ? String(d.remote) : "", d.reply ? translate("probe-parts.reply", { v: String(d.reply) }) : ""].filter(Boolean);
+    case "udp": return [translate("probe-parts.rtt", { v: fmtMs(result.latencyMs) }), d.remote ? String(d.remote) : "", d.note ? String(d.note) : ""].filter(Boolean);
     case "grpc": return [d.protocol ? String(d.protocol) : "", d.grpcStatus !== undefined ? `grpc-status=${String(d.grpcStatus)}` : "", fmtMs(result.latencyMs)].filter(Boolean);
     case "domain": return [result.certDays !== undefined ? tx("剩余 {n} 天", "{n} days left", { n: result.certDays }) : "", d.domainExpires ? String(d.domainExpires).slice(0, 10) : ""].filter(Boolean);
-    case "heartbeat": return [d.ageSec !== undefined ? tx("距上次上报 {n}s", "last beat {n}s ago", { n: String(d.ageSec) }) : "", d.sourceIp ? String(d.sourceIp) : "", d.status ? String(d.status) : ""].filter(Boolean);
+    case "heartbeat": return [d.ageSec !== undefined ? translate("probe-parts.lastBeatSAgo", { n: String(d.ageSec) }) : "", d.sourceIp ? String(d.sourceIp) : "", d.status ? String(d.status) : ""].filter(Boolean);
     case "ping": return [d.lossPercent !== undefined ? tx("丢包 {v}%", "loss {v}%", { v: String(d.lossPercent) }) : "", n("minMs") !== undefined ? tx("最小 {a} / 平均 {b} / 最大 {c}", "min {a} / avg {b} / max {c}", { a: fmtMs(n("minMs")), b: fmtMs(n("avgMs")), c: fmtMs(n("maxMs")) }) : "", d.address ? String(d.address) : ""].filter(Boolean);
     case "tcp": return [tx("连接 {v}", "connect {v}", { v: fmtMs(result.latencyMs) }), d.remote ? String(d.remote) : ""].filter(Boolean);
     case "dns": return [list("answers").join(", "), d.server ? tx("服务器 {v}", "server {v}", { v: String(d.server) }) : ""].filter(Boolean);
@@ -109,8 +110,8 @@ export function SpecFields({ spec, setSpec, scheduled }: { spec: ProbeSpec; setS
   const [advanced, setAdvanced] = useState(Boolean(spec.headers?.length || spec.body || spec.noRedirect || spec.insecureSkipVerify || spec.resolveIp));
   const [checks, setChecks] = useState(Boolean(spec.assertions?.length || spec.steps?.length));
   const kinds: Kind[] = scheduled ? ["http", "ws", "ping", "tcp", "udp", "grpc", "dns", "ssl", "domain", "heartbeat", "pollution"] : ["http", "ws", "ping", "tcp", "udp", "grpc", "dns", "ssl", "domain", "trace", "pollution", "icp", "ip"];
-  const placeholder = { http: "https://www.example.com/", ws: "wss://ws.example.com/socket", ping: tx("域名或 IP", "Domain or IP"), tcp: tx("主机，例如 db.example.com", "Host, e.g. db.example.com"), udp: tx("主机，例如 dns.example.com", "Host, e.g. dns.example.com"), grpc: "https://api.example.com:443", dns: "example.com", ssl: "www.example.com", domain: "example.com", heartbeat: tx("任务标识（如 nightly-backup）", "Job label (e.g. nightly-backup)"), trace: tx("域名或 IP", "Domain or IP"), pollution: "www.example.com", icp: "www.example.com", ip: tx("IP 或域名", "IP or domain") }[spec.kind];
-  const hint = { pollution: tx("向境外地址发 DNS 查询，识别被伪造的解析结果。需要从中国大陆的节点检测才有意义。", "Queries resolvers abroad to spot forged DNS answers; meaningful from nodes in mainland China."), icp: tx("读取网站首页声明的备案号，可到工信部核实。", "Reads the filing number the home page declares; verify it at MIIT."), ip: tx("查询 IP 的国家、地区、城市和运营商（数据来自 ip-api.com）。", "Country, region, city and network of an IP (data from ip-api.com)."), domain: tx("通过 RDAP 查询域名注册到期时间，到期前自动告警。", "Queries RDAP for domain registration expiry and alerts before renewal."), heartbeat: tx("保存后生成专属 Push URL，由定时任务/备份脚本定期请求；超过「频率 + 宽限期」未收到上报即告警。", "Issues a unique Push URL for cron/backup jobs to ping; alerts if missed past interval + grace.") } as Partial<Record<Kind, string>>;
+  const placeholder = { http: "https://www.example.com/", ws: "wss://ws.example.com/socket", ping: tx("域名或 IP", "Domain or IP"), tcp: tx("主机，例如 db.example.com", "Host, e.g. db.example.com"), udp: translate("probe-parts.hostEGDns"), grpc: "https://api.example.com:443", dns: "example.com", ssl: "www.example.com", domain: "example.com", heartbeat: translate("probe-parts.jobLabelEG"), trace: tx("域名或 IP", "Domain or IP"), pollution: "www.example.com", icp: "www.example.com", ip: tx("IP 或域名", "IP or domain") }[spec.kind];
+  const hint = { pollution: tx("向境外地址发 DNS 查询，识别被伪造的解析结果。需要从中国大陆的节点检测才有意义。", "Queries resolvers abroad to spot forged DNS answers; meaningful from nodes in mainland China."), icp: tx("读取网站首页声明的备案号，可到工信部核实。", "Reads the filing number the home page declares; verify it at MIIT."), ip: tx("查询 IP 的国家、地区、城市和运营商（数据来自 ip-api.com）。", "Country, region, city and network of an IP (data from ip-api.com)."), domain: translate("probe-parts.queriesRdapForDomain"), heartbeat: translate("probe-parts.issuesAUniquePush") } as Partial<Record<Kind, string>>;
   return (
     <div className="space-y-3">
       <div role="tablist" className="inline-flex flex-wrap gap-0.5 rounded-lg bg-muted p-0.5">
@@ -122,7 +123,7 @@ export function SpecFields({ spec, setSpec, scheduled }: { spec: ProbeSpec; setS
       <div className="flex flex-wrap gap-2">
         <Input className={cn(inputClass, "min-w-[240px] flex-1 font-mono")} value={spec.target} placeholder={placeholder} onChange={(event) => setSpec({ ...spec, target: event.target.value.trim() })} />
         {(spec.kind === "tcp" || spec.kind === "udp" || spec.kind === "ssl" || spec.kind === "grpc") && <Input className={`w-auto ${cn(inputClass, "w-24")}`} inputMode="numeric" value={spec.port || ""} placeholder={tx("端口", "Port")} onChange={(event) => setSpec({ ...spec, port: Number(event.target.value) || undefined })} />}
-        {spec.kind === "heartbeat" && <Input className={`w-auto ${cn(inputClass, "w-36")}`} inputMode="numeric" value={spec.graceSec || ""} placeholder={tx("宽限期(秒,默认60)", "Grace (sec, 60)")} onChange={(event) => setSpec({ ...spec, graceSec: Number(event.target.value) || undefined })} />}
+        {spec.kind === "heartbeat" && <Input className={`w-auto ${cn(inputClass, "w-36")}`} inputMode="numeric" value={spec.graceSec || ""} placeholder={translate("probe-parts.graceSec60")} onChange={(event) => setSpec({ ...spec, graceSec: Number(event.target.value) || undefined })} />}
         {spec.kind === "dns" && (
           <>
             <Select className={`w-auto ${cn(inputClass, "w-24")}`} value={spec.recordType || "A"} onChange={(event) => setSpec({ ...spec, recordType: event.target.value })}>{["A", "AAAA", "CNAME", "MX", "TXT", "NS"].map((type) => <option key={type}>{type}</option>)}</Select>
@@ -132,12 +133,12 @@ export function SpecFields({ spec, setSpec, scheduled }: { spec: ProbeSpec; setS
       </div>
       {(spec.kind === "ws" || spec.kind === "udp") && (
         <div className="grid gap-2 sm:grid-cols-2">
-          <Input className={`w-auto ${inputClass}`} value={spec.body || ""} placeholder={tx("可选：连接后发送的探针消息", "Optional probe payload to send")} onChange={(event) => setSpec({ ...spec, body: event.target.value })} />
-          <Input className={`w-auto ${inputClass}`} value={spec.keyword || ""} placeholder={tx("可选：期望响应包含的关键字", "Optional expected reply keyword")} onChange={(event) => setSpec({ ...spec, keyword: event.target.value })} />
+          <Input className={`w-auto ${inputClass}`} value={spec.body || ""} placeholder={translate("probe-parts.optionalProbePayloadTo")} onChange={(event) => setSpec({ ...spec, body: event.target.value })} />
+          <Input className={`w-auto ${inputClass}`} value={spec.keyword || ""} placeholder={translate("probe-parts.optionalExpectedReplyKeyword")} onChange={(event) => setSpec({ ...spec, keyword: event.target.value })} />
         </div>
       )}
       {(spec.kind === "ws" || spec.kind === "grpc") && (
-        <label className="flex items-center gap-2 text-xs text-muted-foreground"><Checkbox checked={Boolean(spec.insecureSkipVerify)} onChange={(event) => setSpec({ ...spec, insecureSkipVerify: event.target.checked })} />{tx("跳过自签名 TLS 证书校验", "Skip self-signed TLS certificate verification")}</label>
+        <label className="flex items-center gap-2 text-xs text-muted-foreground"><Checkbox checked={Boolean(spec.insecureSkipVerify)} onChange={(event) => setSpec({ ...spec, insecureSkipVerify: event.target.checked })} />{translate("probe-parts.skipSelfSignedTls")}</label>
       )}
       {spec.kind === "http" && (
         <div className="space-y-2">
@@ -147,14 +148,14 @@ export function SpecFields({ spec, setSpec, scheduled }: { spec: ProbeSpec; setS
             <Input className={`w-auto ${inputClass}`} value={spec.keyword || ""} placeholder={tx("页面关键字（可选）", "Page keyword (optional)")} onChange={(event) => setSpec({ ...spec, keyword: event.target.value })} />
           </div>
           {spec.keyword ? <label className="flex items-center gap-2 text-xs text-muted-foreground"><Checkbox checked={Boolean(spec.keywordAbsent)} onChange={(event) => setSpec({ ...spec, keywordAbsent: event.target.checked })} />{tx("出现该关键字视为异常（用于检测挂马、错误页）", "Fail when the keyword appears (defacement, error pages)")}</label> : null}
-          <PlainButton type="button" className="text-xs text-primary hover:underline" onClick={() => setAdvanced(!advanced)}>{advanced ? tx("收起高级选项", "Hide advanced") : tx("高级选项：请求头、Body、回源 IP、TLS、跳转", "Advanced: headers, body, origin IP, TLS, redirects")}</PlainButton>
+          <PlainButton type="button" className="text-xs text-primary hover:underline" onClick={() => setAdvanced(!advanced)}>{advanced ? tx("收起高级选项", "Hide advanced") : translate("probe-parts.advancedHeadersBodyOrigin")}</PlainButton>
           {advanced && (
             <div className="space-y-2 rounded-lg border p-3">
-              <Input className={`w-auto ${inputClass} font-mono`} value={spec.resolveIp || ""} placeholder={tx("指定源站 IP（可选，绕过 CDN 直连并保留原域名 Host 与 SNI）", "Pin origin IP (optional; bypasses CDN while keeping Host & SNI)")} onChange={(event) => setSpec({ ...spec, resolveIp: event.target.value.trim() })} />
+              <Input className={`w-auto ${inputClass} font-mono`} value={spec.resolveIp || ""} placeholder={translate("probe-parts.pinOriginIpOptional")} onChange={(event) => setSpec({ ...spec, resolveIp: event.target.value.trim() })} />
               <Textarea className="min-h-[64px] w-full rounded-lg border bg-background px-3 py-2 font-mono text-xs" value={(spec.headers || []).join("\n")} placeholder={tx("请求头，每行一个，例如\nAuthorization: Bearer xxx\nHost: www.example.com", "Headers, one per line, e.g.\nAuthorization: Bearer xxx\nHost: www.example.com")} onChange={(event) => setSpec({ ...spec, headers: event.target.value.split("\n") })} />
-              {(spec.method === "POST" || spec.method === "PUT" || spec.method === "PATCH" || spec.method === "DELETE") && <Textarea className="min-h-[64px] w-full rounded-lg border bg-background px-3 py-2 font-mono text-xs" value={spec.body || ""} placeholder={tx("请求体内容（默认按 JSON 发送，可在请求头里改 Content-Type）", "Request body (sent as JSON unless Content-Type header specifies otherwise)")} onChange={(event) => setSpec({ ...spec, body: event.target.value })} />}
+              {(spec.method === "POST" || spec.method === "PUT" || spec.method === "PATCH" || spec.method === "DELETE") && <Textarea className="min-h-[64px] w-full rounded-lg border bg-background px-3 py-2 font-mono text-xs" value={spec.body || ""} placeholder={translate("probe-parts.requestBodySentAs")} onChange={(event) => setSpec({ ...spec, body: event.target.value })} />}
               <label className="flex items-center gap-2 text-xs text-muted-foreground"><Checkbox checked={Boolean(spec.noRedirect)} onChange={(event) => setSpec({ ...spec, noRedirect: event.target.checked })} />{tx("不跟随跳转（检查第一个响应，例如确认 301 跳转是否正确）", "Do not follow redirects (judge the first response, e.g. a 301)")}</label>
-              <label className="flex items-center gap-2 text-xs text-muted-foreground"><Checkbox checked={Boolean(spec.insecureSkipVerify)} onChange={(event) => setSpec({ ...spec, insecureSkipVerify: event.target.checked })} />{tx("跳过自签名 TLS 证书校验（用于内网 HTTPS 测试）", "Skip self-signed TLS certificate verification")}</label>
+              <label className="flex items-center gap-2 text-xs text-muted-foreground"><Checkbox checked={Boolean(spec.insecureSkipVerify)} onChange={(event) => setSpec({ ...spec, insecureSkipVerify: event.target.checked })} />{translate("probe-parts.skipSelfSignedTls2")}</label>
             </div>
           )}
           <PlainButton type="button" className="ml-3 text-xs text-primary hover:underline" onClick={() => setChecks(!checks)}>{checks ? tx("收起 API 检查", "Hide API checks") : tx("API 检查：JSON 断言、多步骤（登录→取 token→调用）", "API checks: JSON assertions, multi-step (log in → token → call)")}{spec.assertions?.length || spec.steps?.length ? ` (${(spec.assertions?.length || 0) + (spec.steps?.length || 0)})` : ""}</PlainButton>
@@ -244,7 +245,7 @@ export function ResultTable({ kind, results }: { kind: string; results: ProbeRes
               <span className="w-20 tabular-nums">{kind === "trace" || kind === "icp" || kind === "ip" || result.skipped ? "" : result.ok || result.latencyMs ? fmtMs(result.latencyMs) : "—"}</span>
               <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={facts}>{facts}</span>
               {kind === "icp" && typeof result.detail?.verifyUrl === "string" && /^https?:\/\//i.test(result.detail.verifyUrl.trim()) && <a className="inline-flex items-center gap-1 text-xs text-primary hover:underline" href={result.detail.verifyUrl.trim()} target="_blank" rel="noreferrer noopener">{tx("工信部核实", "Verify at MIIT")}<ExternalLink className="h-3 w-3" /></a>}
-              {expandable && <PlainButton type="button" className="text-xs text-primary hover:underline" onClick={() => setOpen(open === key ? "" : key)}>{open === key ? tx("收起", "Hide") : kind === "trace" ? tx("查看路由", "Hops") : snippet ? tx("故障快照", "Snapshot") : tx("查看详情", "Details")}</PlainButton>}
+              {expandable && <PlainButton type="button" className="text-xs text-primary hover:underline" onClick={() => setOpen(open === key ? "" : key)}>{open === key ? tx("收起", "Hide") : kind === "trace" ? tx("查看路由", "Hops") : snippet ? translate("probe-parts.snapshot") : tx("查看详情", "Details")}</PlainButton>}
             </div>
             {result.error ? <p className={cn("mt-1 pl-5 text-xs", result.skipped ? "text-muted-foreground" : "text-destructive")}>{result.skipped ? tx("未执行：", "Not run: ") : ""}{result.error}</p> : null}
             {open === key && snippet && <pre className="mt-1.5 ml-5 overflow-x-auto rounded-lg border bg-muted/40 p-2 font-mono text-micro text-muted-foreground whitespace-pre-wrap">{snippet}</pre>}

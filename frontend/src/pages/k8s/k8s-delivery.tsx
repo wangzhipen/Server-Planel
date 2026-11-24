@@ -2,7 +2,8 @@ import "@/i18n/pages/k8s-delivery";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { localize, useI18n } from "@/i18n";
+import { useI18n, translate } from "@/i18n";
+import "@/i18n/pages/k8s-delivery-more";
 import { K8sAvailabilityAudit } from "./k8s-availability";
 import { K8sBlueprints } from "./k8s-blueprints";
 import { K8sBuilds } from "./k8s-builds";
@@ -26,12 +27,12 @@ export default function K8sDelivery({ cluster, admin }: { cluster: K8sCluster; a
   const { t } = useI18n();
   const [section, setSection] = useState<DeliverySection>("pipeline");
   const tabs: Array<{ id: DeliverySection; label: string }> = [
-    { id: "pipeline", label: localize("交付与发布", "Delivery & releases") },
-    { id: "governance", label: localize("规格优化与高可用", "Right-sizing & HA") },
-    { id: "security", label: localize("镜像扫描与外改追踪", "Scans & drift") },
-    { id: "promote", label: localize("跨环境晋升", "Promote") },
-    { id: "data", label: localize("历史日志与数据库", "Logs & databases") },
-    { id: "assurance", label: localize("演练与交接手册", "Drills & handover") },
+    { id: "pipeline", label: translate("k8s-delivery-more.deliveryReleases") },
+    { id: "governance", label: translate("k8s-delivery-more.rightSizingHa") },
+    { id: "security", label: translate("k8s-delivery-more.scansDrift") },
+    { id: "promote", label: translate("k8s-delivery-more.promote") },
+    { id: "data", label: translate("k8s-delivery-more.logsDatabases") },
+    { id: "assurance", label: translate("k8s-delivery-more.drillsHandover") },
   ];
   return (
     <div className="space-y-4">

@@ -20,7 +20,8 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/errors";
-import { localize, pickLanguage, useI18n } from "@/i18n";
+import { pickLanguage, useI18n, translate } from "@/i18n";
+import "@/i18n/pages/ops-toolbox-cards";
 
 type ToolTab = "capacity" | "network" | "builders" | "guard";
 
@@ -160,7 +161,7 @@ export function OpsToolboxSection({ hostId }: { hostId: string }) {
       a.download = "backup-reliability-report.md";
       a.click();
       URL.revokeObjectURL(url);
-      toast(localize("已下载备份可靠性月度报告", "Downloaded backup reliability report"));
+      toast(translate("ops-toolbox-cards.downloadedBackupReliabilityReport"));
     } catch (reason) {
       toast(errorMessage(reason, t), "error");
     }
@@ -176,7 +177,7 @@ export function OpsToolboxSection({ hostId }: { hostId: string }) {
   };
 
   const copyText = (value: string) => {
-    navigator.clipboard?.writeText(value).then(() => toast(localize("已复制到剪贴板", "Copied to clipboard")));
+    navigator.clipboard?.writeText(value).then(() => toast(translate("ops-toolbox-cards.copiedToClipboard")));
   };
 
   return (
@@ -184,23 +185,23 @@ export function OpsToolboxSection({ hostId }: { hostId: string }) {
       <CardContent className="space-y-4 p-4">
         <div className="flex flex-wrap items-center gap-2">
           <Activity className="h-4 w-4 text-primary" />
-          <h3 className="font-medium">{localize("全模块运维工具箱（容量预测 · 网络诊断 · 编排生成 · 安全护栏）", "Operations Toolbox (Forecast · NetDiag · Builders · Guards)")}</h3>
+          <h3 className="font-medium">{translate("ops-toolbox-cards.operationsToolboxForecastNetdiag")}</h3>
           <div className="ml-auto flex flex-wrap gap-1.5">
             <Button size="sm" variant={tab === "capacity" ? "default" : "outline"} onClick={() => setTab("capacity")}>
               <HardDrive className="h-3.5 w-3.5" />
-              {localize("空间与预测", "Disk & forecast")}
+              {translate("ops-toolbox-cards.diskForecast")}
             </Button>
             <Button size="sm" variant={tab === "network" ? "default" : "outline"} onClick={() => setTab("network")}>
               <Network className="h-3.5 w-3.5" />
-              {localize("网络诊断", "Net diag")}
+              {translate("ops-toolbox-cards.netDiag")}
             </Button>
             <Button size="sm" variant={tab === "builders" ? "default" : "outline"} onClick={() => setTab("builders")}>
               <FileCode2 className="h-3.5 w-3.5" />
-              {localize("服务与容器生成器", "Unit & Docker")}
+              {translate("ops-toolbox-cards.unitDocker")}
             </Button>
             <Button size="sm" variant={tab === "guard" ? "default" : "outline"} onClick={() => { setTab("guard"); void loadSnippets(); }}>
               <Database className="h-3.5 w-3.5" />
-              {localize("SQL 护栏与片段库", "SQL & snippets")}
+              {translate("ops-toolbox-cards.sqlSnippets")}
             </Button>
           </div>
         </div>
@@ -210,7 +211,7 @@ export function OpsToolboxSection({ hostId }: { hostId: string }) {
             <div className="flex flex-wrap items-center gap-2">
               <Input className="h-8 w-52 font-mono text-xs" value={usagePath} onChange={(e) => setUsagePath(e.target.value)} placeholder="/var" />
               <Button size="sm" disabled={!hostId || busyCap} onClick={runCapacity}>
-                {busyCap ? localize("分析中…", "Analyzing…") : localize("分析目录占用与 7 天容量预测", "Analyze disk & 7d forecast")}
+                {busyCap ? translate("ops-toolbox-cards.analyzing") : translate("ops-toolbox-cards.analyzeDisk7dForecast")}
               </Button>
             </div>
             {forecast && (
@@ -218,10 +219,10 @@ export function OpsToolboxSection({ hostId }: { hostId: string }) {
                 {[forecast.disk, forecast.memory].map((m, idx) => (
                   <div key={idx} className="rounded-lg border p-2.5">
                     <div className="flex items-center gap-2">
-                      <span className="font-medium">{idx === 0 ? localize("磁盘趋势", "Disk trend") : localize("内存趋势", "Memory trend")}</span>
+                      <span className="font-medium">{idx === 0 ? translate("ops-toolbox-cards.diskTrend") : translate("ops-toolbox-cards.memoryTrend")}</span>
                       <Badge variant={m.warning7Days ? "danger" : "success"}>{m.currentPercent}%</Badge>
                       {m.daysUntilFull >= 0 && (
-                        <span className="text-muted-foreground">{localize("预计 {d} 天达 95%", "~{d}d to 95%", { d: m.daysUntilFull })}</span>
+                        <span className="text-muted-foreground">{translate("ops-toolbox-cards.dTo95", { d: m.daysUntilFull })}</span>
                       )}
                     </div>
                     <p className="mt-1 text-muted-foreground">{pickLanguage(m.summaryZh, m.summaryEn)}</p>
@@ -256,7 +257,7 @@ export function OpsToolboxSection({ hostId }: { hostId: string }) {
               <Input className="h-8 text-xs sm:col-span-2" value={diagTarget} onChange={(e) => setDiagTarget(e.target.value)} placeholder="example.com / 1.1.1.1" />
               <Input className="h-8 text-xs" type="number" value={diagPort} onChange={(e) => setDiagPort(e.target.value)} placeholder="443" />
               <Button size="sm" disabled={!hostId || busyDiag} onClick={runNetworkDiag}>
-                {busyDiag ? localize("探测中…", "Probing…") : localize("开始诊断", "Run probe")}
+                {busyDiag ? translate("ops-toolbox-cards.probing") : translate("ops-toolbox-cards.runProbe")}
               </Button>
             </div>
             {diagRes && (
@@ -286,14 +287,14 @@ export function OpsToolboxSection({ hostId }: { hostId: string }) {
             <div className="space-y-2 rounded-lg border p-3">
               <div className="flex items-center gap-1.5 font-medium">
                 <FileCode2 className="h-3.5 w-3.5 text-primary" />
-                <span>{localize("图形化 systemd 服务生成器", "Systemd unit builder")}</span>
+                <span>{translate("ops-toolbox-cards.systemdUnitBuilder")}</span>
               </div>
               <Input className="h-8 text-xs" value={svcName} onChange={(e) => setSvcName(e.target.value)} placeholder="my-api" />
               <Input className="h-8 text-xs font-mono" value={svcExec} onChange={(e) => setSvcExec(e.target.value)} placeholder="/usr/local/bin/app" />
               <div className="flex gap-2">
                 <Input className="h-8 w-28 text-xs" value={svcMem} onChange={(e) => setSvcMem(e.target.value)} placeholder="512M" />
-                <Button size="sm" disabled={!hostId} onClick={buildUnit}>{localize("生成 Unit 预览", "Preview unit")}</Button>
-                {unitPreview && <Button size="sm" variant="outline" onClick={() => copyText(unitPreview.content)}><Copy className="h-3 w-3" />{localize("复制", "Copy")}</Button>}
+                <Button size="sm" disabled={!hostId} onClick={buildUnit}>{translate("ops-toolbox-cards.previewUnit")}</Button>
+                {unitPreview && <Button size="sm" variant="outline" onClick={() => copyText(unitPreview.content)}><Copy className="h-3 w-3" />{translate("ops-toolbox-cards.copy")}</Button>}
               </div>
               {unitPreview && <pre className="max-h-48 overflow-auto rounded bg-muted/50 p-2 font-mono text-micro">{unitPreview.content}</pre>}
             </div>
@@ -301,12 +302,12 @@ export function OpsToolboxSection({ hostId }: { hostId: string }) {
             <div className="space-y-2 rounded-lg border p-3">
               <div className="flex items-center gap-1.5 font-medium">
                 <Container className="h-3.5 w-3.5 text-primary" />
-                <span>{localize("Docker 容器无损升级与回滚规划", "Docker upgrade & rollback plan")}</span>
+                <span>{translate("ops-toolbox-cards.dockerUpgradeRollbackPlan")}</span>
               </div>
-              <Input className="h-8 text-xs" value={dockerContainer} onChange={(e) => setDockerContainer(e.target.value)} placeholder={localize("容器名称如 nginx", "Container name")} />
-              <Input className="h-8 text-xs font-mono" value={dockerTargetImg} onChange={(e) => setDockerTargetImg(e.target.value)} placeholder={localize("目标新镜像如 nginx:1.27-alpine", "Target image")} />
+              <Input className="h-8 text-xs" value={dockerContainer} onChange={(e) => setDockerContainer(e.target.value)} placeholder={translate("ops-toolbox-cards.containerName")} />
+              <Input className="h-8 text-xs font-mono" value={dockerTargetImg} onChange={(e) => setDockerTargetImg(e.target.value)} placeholder={translate("ops-toolbox-cards.targetImage")} />
               <Button size="sm" disabled={!hostId || !dockerContainer.trim() || !dockerTargetImg.trim()} onClick={buildDockerPlan}>
-                {localize("生成升级与回滚方案", "Build upgrade plan")}
+                {translate("ops-toolbox-cards.buildUpgradePlan")}
               </Button>
               {dockerPlan && (
                 <div className="space-y-1 rounded bg-muted/50 p-2">
@@ -322,18 +323,18 @@ export function OpsToolboxSection({ hostId }: { hostId: string }) {
           <div className="space-y-3 text-xs">
             <div className="space-y-2 rounded-lg border p-3">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-medium">{localize("高危 SQL 执行前预检护栏", "High-risk SQL pre-flight guard")}</span>
+                <span className="font-medium">{translate("ops-toolbox-cards.highRiskSqlPre")}</span>
                 <Button size="sm" variant="outline" onClick={downloadBackupReport}>
                   <Download className="h-3.5 w-3.5" />
-                  {localize("导出备份可靠性月报 (.md)", "Export backup report (.md)")}
+                  {translate("ops-toolbox-cards.exportBackupReportMd")}
                 </Button>
               </div>
               <Textarea rows={3} className="font-mono text-xs" value={sqlText} onChange={(e) => setSqlText(e.target.value)} placeholder="DELETE FROM orders; -- 粘贴待执行 SQL 检测风险" />
-              <Button size="sm" disabled={!sqlText.trim()} onClick={inspectSQL}>{localize("预检 SQL 风险", "Inspect SQL risk")}</Button>
+              <Button size="sm" disabled={!sqlText.trim()} onClick={inspectSQL}>{translate("ops-toolbox-cards.inspectSqlRisk")}</Button>
               {sqlReport && (
                 <div className="space-y-1 rounded bg-muted/40 p-2">
                   <Badge variant={sqlReport.safe ? "success" : "danger"}>
-                    {sqlReport.safe ? localize("安全（未检出高危语句）", "Safe") : localize("高危拦截（{n} 项风险）", "Blocked ({n} risk(s))", { n: sqlReport.findings.length })}
+                    {sqlReport.safe ? translate("ops-toolbox-cards.safe") : translate("ops-toolbox-cards.blockedRiskS", { n: sqlReport.findings.length })}
                   </Badge>
                   {sqlReport.findings.map((f, i) => (
                     <p key={i} className="text-destructive">{pickLanguage(f.messageZh, f.messageEn)}</p>
@@ -346,7 +347,7 @@ export function OpsToolboxSection({ hostId }: { hostId: string }) {
               <div className="space-y-1.5 rounded-lg border p-3">
                 <div className="flex items-center gap-1.5 font-medium">
                   <Terminal className="h-3.5 w-3.5 text-primary" />
-                  <span>{localize("常用运维终端命令片段库", "Ops terminal snippet library")}</span>
+                  <span>{translate("ops-toolbox-cards.opsTerminalSnippetLibrary")}</span>
                 </div>
                 <ul className="divide-y">
                   {snippets.map((sn) => (

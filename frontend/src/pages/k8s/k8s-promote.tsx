@@ -11,7 +11,8 @@ import { Select } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/errors";
 import { useV8Query } from "@/hooks/use-v8-query";
-import { localize, useI18n } from "@/i18n";
+import { useI18n, translate } from "@/i18n";
+import "@/i18n/pages/k8s-promote";
 import { ChangeReview, type ApplyOptions, type ApplyResult, type Plan } from "./k8s-change";
 import type { K8sCluster } from "./k8s-format";
 
@@ -94,18 +95,16 @@ export function K8sPromote({ cluster, readOnly = false }: { cluster: K8sCluster;
       <CardContent className="space-y-4 p-4">
         <div className="flex flex-wrap items-center gap-2">
           <GitCompare className="h-4 w-4 text-primary" />
-          <h3 className="font-medium">{localize("跨环境晋升（仅晋升镜像，保留目标配置与副本）", "Cross-environment promotion (images only)")}</h3>
+          <h3 className="font-medium">{translate("k8s-promote.crossEnvironmentPromotionImages")}</h3>
         </div>
         <p className="text-xs text-muted-foreground">
-          {localize(
-            "对比源环境与目标环境的容器镜像和环境变量键（不读取 Secret 值）；应用时仅更新目标工作负载的容器镜像，目标环境的 ConfigMap、Secret 与副本数完全保持不变。",
-            "Compares container images and env var keys (never secret values) between environments; applying updates container images only, keeping target ConfigMaps, Secrets, and replicas intact.",
+          {translate("k8s-promote.comparesContainerImagesAnd",
           )}
         </p>
 
         <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
           <div className="space-y-1.5">
-            <label className="text-xs font-medium">{localize("工作负载类型", "Workload kind")}</label>
+            <label className="text-xs font-medium">{translate("k8s-promote.workloadKind")}</label>
             <Select value={kind} onChange={(event) => setKind(event.target.value as "Deployment" | "StatefulSet" | "DaemonSet")}>
               <option value="Deployment">Deployment</option>
               <option value="StatefulSet">StatefulSet</option>
@@ -113,16 +112,16 @@ export function K8sPromote({ cluster, readOnly = false }: { cluster: K8sCluster;
             </Select>
           </div>
           <div className="space-y-1.5">
-            <label className="text-xs font-medium">{localize("源命名空间（当前集群）", "Source namespace (this cluster)")}</label>
+            <label className="text-xs font-medium">{translate("k8s-promote.sourceNamespaceThisCluster")}</label>
             <Input value={sourceNamespace} onChange={(event) => setSourceNamespace(event.target.value)} placeholder="dev" />
           </div>
           <div className="space-y-1.5">
-            <label className="text-xs font-medium">{localize("源工作负载名称", "Source workload name")}</label>
+            <label className="text-xs font-medium">{translate("k8s-promote.sourceWorkloadName")}</label>
             <Input value={sourceName} onChange={(event) => setSourceName(event.target.value)} placeholder="api" />
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-medium">{localize("目标集群", "Target cluster")}</label>
+            <label className="text-xs font-medium">{translate("k8s-promote.targetCluster")}</label>
             <Select value={targetClusterId} onChange={(event) => setTargetClusterId(event.target.value)}>
               {clusters.map((item) => (
                 <option key={item.id} value={item.id}>
@@ -132,11 +131,11 @@ export function K8sPromote({ cluster, readOnly = false }: { cluster: K8sCluster;
             </Select>
           </div>
           <div className="space-y-1.5">
-            <label className="text-xs font-medium">{localize("目标命名空间", "Target namespace")}</label>
+            <label className="text-xs font-medium">{translate("k8s-promote.targetNamespace")}</label>
             <Input value={targetNamespace} onChange={(event) => setTargetNamespace(event.target.value)} placeholder="prod" />
           </div>
           <div className="space-y-1.5">
-            <label className="text-xs font-medium">{localize("目标工作负载名称（留空同名）", "Target workload name (optional)")}</label>
+            <label className="text-xs font-medium">{translate("k8s-promote.targetWorkloadNameOptional")}</label>
             <Input value={targetName} onChange={(event) => setTargetName(event.target.value)} placeholder={sourceName || "api"} />
           </div>
         </div>
@@ -144,12 +143,12 @@ export function K8sPromote({ cluster, readOnly = false }: { cluster: K8sCluster;
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="outline" disabled={!canCompare || busy} onClick={runCompare}>
             <GitCompare className="h-4 w-4" />
-            {busy ? localize("对比中…", "Comparing…") : localize("对比差异", "Compare")}
+            {busy ? translate("k8s-promote.comparing") : translate("k8s-promote.compare")}
           </Button>
           {!readOnly && diff && diff.changedContainers > 0 && (
             <Button size="sm" onClick={() => setReviewing(true)}>
               <Rocket className="h-4 w-4" />
-              {localize("预览并晋升镜像（{n} 个容器）", "Preview & promote ({n} containers)", { n: diff.changedContainers })}
+              {translate("k8s-promote.previewPromoteContainers", { n: diff.changedContainers })}
             </Button>
           )}
         </div>
@@ -167,10 +166,10 @@ export function K8sPromote({ cluster, readOnly = false }: { cluster: K8sCluster;
                 {diff.targetNamespace}/{diff.targetName} (×{diff.targetReplicas})
               </Badge>
               {diff.changedContainers === 0 ? (
-                <Badge variant="success">{localize("镜像已一致", "Images already match")}</Badge>
+                <Badge variant="success">{translate("k8s-promote.imagesAlreadyMatch")}</Badge>
               ) : (
                 <Badge variant="warning">
-                  {localize("{n} 个容器镜像有更新", "{n} container image(s) changed", { n: diff.changedContainers })}
+                  {translate("k8s-promote.containerImageSChanged", { n: diff.changedContainers })}
                 </Badge>
               )}
             </div>
@@ -179,10 +178,10 @@ export function K8sPromote({ cluster, readOnly = false }: { cluster: K8sCluster;
               <table className="w-full text-left text-xs">
                 <thead className="border-b bg-muted/40 text-muted-foreground">
                   <tr>
-                    <th className="px-2.5 py-1.5">{localize("容器", "Container")}</th>
-                    <th className="px-2.5 py-1.5">{localize("源镜像", "Source image")}</th>
-                    <th className="px-2.5 py-1.5">{localize("目标当前镜像", "Target image")}</th>
-                    <th className="px-2.5 py-1.5">{localize("状态", "Status")}</th>
+                    <th className="px-2.5 py-1.5">{translate("k8s-promote.container")}</th>
+                    <th className="px-2.5 py-1.5">{translate("k8s-promote.sourceImage")}</th>
+                    <th className="px-2.5 py-1.5">{translate("k8s-promote.targetImage")}</th>
+                    <th className="px-2.5 py-1.5">{translate("k8s-promote.status")}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y">
@@ -193,9 +192,9 @@ export function K8sPromote({ cluster, readOnly = false }: { cluster: K8sCluster;
                       <td className="break-all px-2.5 py-1.5 font-mono text-muted-foreground">{container.targetImage || "—"}</td>
                       <td className="px-2.5 py-1.5">
                         {container.changed ? (
-                          <Badge variant="warning">{localize("将更新", "Will update")}</Badge>
+                          <Badge variant="warning">{translate("k8s-promote.willUpdate")}</Badge>
                         ) : (
-                          <Badge variant="secondary">{localize("无变化", "Same")}</Badge>
+                          <Badge variant="secondary">{translate("k8s-promote.same")}</Badge>
                         )}
                       </td>
                     </tr>
@@ -208,13 +207,13 @@ export function K8sPromote({ cluster, readOnly = false }: { cluster: K8sCluster;
               <div className="space-y-1 rounded bg-muted/40 p-2">
                 {diff.envKeysOnlySource && diff.envKeysOnlySource.length > 0 && (
                   <p>
-                    <span className="font-medium text-warning">{localize("仅源环境存在的环境变量键：", "Env keys only in source: ")}</span>
+                    <span className="font-medium text-warning">{translate("k8s-promote.envKeysOnlyIn")}</span>
                     <span className="font-mono">{diff.envKeysOnlySource.join(", ")}</span>
                   </p>
                 )}
                 {diff.envKeysOnlyTarget && diff.envKeysOnlyTarget.length > 0 && (
                   <p>
-                    <span className="font-medium text-muted-foreground">{localize("仅目标环境存在的环境变量键：", "Env keys only in target: ")}</span>
+                    <span className="font-medium text-muted-foreground">{translate("k8s-promote.envKeysOnlyIn2")}</span>
                     <span className="font-mono">{diff.envKeysOnlyTarget.join(", ")}</span>
                   </p>
                 )}
@@ -233,11 +232,11 @@ export function K8sPromote({ cluster, readOnly = false }: { cluster: K8sCluster;
 
         {reviewing && diff && (
           <ChangeReview
-            title={localize("晋升镜像到 {ns}/{name}", "Promote images to {ns}/{name}", {
+            title={translate("k8s-promote.promoteImagesTo", {
               ns: diff.targetNamespace,
               name: diff.targetName,
             })}
-            description={localize("仅修改目标工作负载的容器镜像，不改动目标副本数或配置。", "Updates container images only on the target workload.")}
+            description={translate("k8s-promote.updatesContainerImagesOnly")}
             preview={async () =>
               (await v8Api.call<{ plan: Plan }>("POST", "/api/v8/k8s/promote/plan", payload())).plan
             }
@@ -250,7 +249,7 @@ export function K8sPromote({ cluster, readOnly = false }: { cluster: K8sCluster;
               ).results
             }
             onApplied={() => {
-              toast(localize("已完成跨环境镜像晋升", "Cross-environment promotion applied"));
+              toast(translate("k8s-promote.crossEnvironmentPromotionApplied"));
               setReviewing(false);
               runCompare();
             }}
