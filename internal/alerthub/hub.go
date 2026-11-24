@@ -53,6 +53,11 @@ type Hub struct {
 	// OnFiring hears every new alert that fires and is not silenced or held
 	// back (automatic fixes start here).
 	OnFiring func(Event)
+	// PolicyStore persists configurable routing, inhibition, flap, on-call, and inbound webhook policies.
+	PolicyStore PolicyKV
+	// OnChange is called whenever an alert is created, resolved, acknowledged,
+	// or closed so real-time subscribers (SSE) can refresh immediately.
+	OnChange func(kind string, event Event)
 	// Link is where an alert opens in the panel ("" when the panel does not
 	// know its address); messages carry it so a phone can open the alert.
 	Link func(eventID string) string
@@ -64,11 +69,34 @@ type Hub struct {
 	StormLimit int
 
 	mu       sync.Mutex
+	keyLocks map[string]*sync.Mutex
 	sentAt   []time.Time
 	held     []Signal
 	flusher  *time.Timer
 	groups   map[string]*heldGroup
 	released map[string]bool
+	flaps    map[string][]time.Time
+}
+
+func (h *Hub) lockKey(key string) func() {
+	h.mu.Lock()
+	if h.keyLocks == nil {
+		h.keyLocks = map[string]*sync.Mutex{}
+	}
+	kl, ok := h.keyLocks[key]
+	if !ok {
+		kl = &sync.Mutex{}
+		h.keyLocks[key] = kl
+	}
+	h.mu.Unlock()
+	kl.Lock()
+	return kl.Unlock
+}
+
+func (h *Hub) notifyChange(kind string, event Event) {
+	if h.OnChange != nil {
+		go h.OnChange(kind, event)
+	}
 }
 
 // Decision says what happened to a signal.
@@ -151,6 +179,8 @@ func (h *Hub) Fire(ctx context.Context, signal Signal) Decision {
 	if h.Store == nil {
 		return Decision{Sent: h.deliver(signal, now)}
 	}
+	unlock := h.lockKey(signal.Source + "\x00" + signal.Key)
+	defer unlock()
 	active, found, err := h.Store.Active(ctx, signal.Source, signal.Key)
 	if err != nil {
 		log.Printf("alert hub: %v", err)
@@ -167,6 +197,7 @@ func (h *Hub) Fire(ctx context.Context, signal Signal) Decision {
 		if found {
 			active.State, active.ResolvedAt, active.LastAt = Resolved, &now, now
 			_ = h.Store.SaveEvent(ctx, active)
+			h.notifyChange("alert.resolved", active)
 			decision.EventID = active.ID
 			// An incident's alert: the incident says when all are over.
 			if active.IncidentID != "" {
@@ -209,6 +240,15 @@ func (h *Hub) Fire(ctx context.Context, signal Signal) Decision {
 	case silence != "":
 	case signal.HostID != "" && !signal.HostDown && h.HostDown != nil && h.HostDown(signal.HostID):
 		event.Suppressed, decision.Suppressed = "host_offline", "host_offline"
+	case func() bool {
+		if rule := h.matchInhibit(ctx, signal); rule != "" {
+			event.Suppressed, decision.Suppressed = "inhibited:"+rule, "inhibited:"+rule
+			return true
+		}
+		return false
+	}():
+	case !found && signal.Level != Info && h.isFlapping(ctx, signal.Source, signal.Key, now):
+		event.Suppressed, decision.Suppressed = "flapping", "flapping"
 	case event.IncidentID != "":
 		// A repeat of an incident's alert: the incident speaks for it.
 		decision.Grouped = true
@@ -231,6 +271,11 @@ func (h *Hub) Fire(ctx context.Context, signal Signal) Decision {
 	case !found && len(signal.Channels) == 0 && h.Quiet != nil && h.Quiet(signal.Level, now):
 		event.Suppressed, decision.Suppressed = "quiet", "quiet"
 	default:
+		if len(signal.Channels) == 0 {
+			if routed := h.matchRoutes(ctx, signal); len(routed) > 0 {
+				signal.Channels = routed
+			}
+		}
 		signal.Link = h.link(event.ID)
 		tracked, results := trackDelivery(signal)
 		sent, held := h.send(tracked, now)
@@ -250,6 +295,8 @@ func (h *Hub) Fire(ctx context.Context, signal Signal) Decision {
 	}
 	if err := h.Store.SaveEvent(ctx, event); err != nil {
 		log.Printf("alert hub: save: %v", err)
+	} else {
+		h.notifyChange("alert.firing", event)
 	}
 	if !found && event.State == Firing && silence == "" && event.Suppressed != "host_offline" && h.OnFiring != nil {
 		go h.OnFiring(event)
@@ -406,8 +453,10 @@ func (h *Hub) followDelivery(eventID string, signal Signal, results chan error, 
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
+	unlock := h.lockKey(signal.Source + "\x00" + signal.Key)
 	event, err := h.Store.GetEvent(ctx, eventID)
 	if err != nil {
+		unlock()
 		return
 	}
 	event.NotifiedAt = nil
@@ -418,6 +467,7 @@ func (h *Hub) followDelivery(eventID string, signal Signal, results chan error, 
 	if err := h.Store.SaveEvent(ctx, event); err != nil {
 		log.Printf("alert hub: save: %v", err)
 	}
+	unlock()
 	if attempt >= len(deliveryRetries) {
 		return
 	}
@@ -444,6 +494,8 @@ func (h *Hub) markDelivered(eventID string) {
 	event.NotifiedAt = &now
 	if err := h.Store.SaveEvent(ctx, event); err != nil {
 		log.Printf("alert hub: save: %v", err)
+	} else {
+		h.notifyChange("alert.firing", event)
 	}
 }
 
@@ -459,15 +511,23 @@ func (h *Hub) recoverHeld(ctx context.Context) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for _, event := range events {
-		if event.Suppressed != "storm" || now.Sub(event.LastAt) > 10*time.Minute {
+		if now.Sub(event.LastAt) > 10*time.Minute {
+			continue
+		}
+		isStorm := event.Suppressed == "storm"
+		isOrphanHeld := event.NotifiedAt == nil && event.Silenced == "" && event.Suppressed == "" && event.IncidentID == ""
+		if !isStorm && !isOrphanHeld {
 			continue
 		}
 		event.Suppressed = ""
+		if isOrphanHeld {
+			event.NotifiedAt = &now
+		}
 		if err := h.Store.SaveEvent(ctx, event); err != nil {
 			log.Printf("alert hub: save: %v", err)
 			continue
 		}
-		h.held = append(h.held, Signal{Source: event.Source, Key: event.Key, Level: event.Level, Title: event.Title, Text: event.Text})
+		h.held = append(h.held, Signal{Source: event.Source, Key: event.Key, Level: event.Level, Title: event.Title, Text: event.Text, HostID: event.HostID, Link: h.link(event.ID)})
 	}
 	if len(h.held) > 0 && h.flusher == nil {
 		h.flusher = time.AfterFunc(time.Minute, h.flush)

@@ -148,8 +148,10 @@ func (r *SQLiteRepository) UpdateInstance(ctx context.Context, item Instance) (I
 }
 
 func (r *SQLiteRepository) ListInstances(ctx context.Context, filter Filter) ([]Instance, int, error) {
-	if filter.Limit <= 0 || filter.Limit > 200 {
+	if filter.Limit <= 0 {
 		filter.Limit = 100
+	} else if filter.Limit > 5000 {
+		filter.Limit = 5000
 	}
 	if filter.Offset < 0 {
 		filter.Offset = 0
@@ -173,18 +175,14 @@ func (r *SQLiteRepository) ListInstances(ctx context.Context, filter Filter) ([]
 	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM alert_instances WHERE "+clause, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	rows, err := r.db.QueryContext(ctx, "SELECT id FROM alert_instances WHERE "+clause+" ORDER BY COALESCE(fired_at,first_observed_at) DESC,id DESC LIMIT ? OFFSET ?", append(args, filter.Limit, filter.Offset)...)
+	rows, err := r.db.QueryContext(ctx, `SELECT id,rule_id,host_id,mount_point,state,host_name_snapshot,host_address_snapshot,rule_name_snapshot,metric,operator,threshold,severity,first_observed_at,fired_at,last_observed_at,normal_observed_at,resolved_at,COALESCE(resolved_reason,''),current_value,peak_value,created_at,updated_at FROM alert_instances WHERE `+clause+` ORDER BY COALESCE(fired_at,first_observed_at) DESC,id DESC LIMIT ? OFFSET ?`, append(args, filter.Limit, filter.Offset)...)
 	if err != nil {
 		return nil, 0, err
 	}
 	defer rows.Close()
 	items := []Instance{}
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, 0, err
-		}
-		item, err := r.GetInstance(ctx, id)
+		item, err := scanInstance(rows)
 		if err != nil {
 			return nil, 0, err
 		}

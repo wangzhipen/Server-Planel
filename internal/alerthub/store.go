@@ -94,8 +94,10 @@ func (f Filter) keep(event Event) bool {
 func page(items []Event, filter Filter) ([]Event, int) {
 	total := len(items)
 	limit := filter.Limit
-	if limit <= 0 || limit > 500 {
+	if limit <= 0 {
 		limit = 100
+	} else if limit > 5000 {
+		limit = 5000
 	}
 	if filter.Offset >= total {
 		return []Event{}, total
@@ -307,8 +309,10 @@ func (s *sqlStore) ListEvents(ctx context.Context, filter Filter) ([]Event, int,
 		return nil, 0, err
 	}
 	limit := filter.Limit
-	if limit <= 0 || limit > 500 {
+	if limit <= 0 {
 		limit = 100
+	} else if limit > 5000 {
+		limit = 5000
 	}
 	args = append(args, limit, max(filter.Offset, 0))
 	rows, err := s.db.QueryContext(ctx, `SELECT `+eventColumns+` FROM alert_hub_events`+clause+` ORDER BY last_at DESC LIMIT $`+strconv.Itoa(len(args)-1)+` OFFSET $`+strconv.Itoa(len(args)), args...)

@@ -97,11 +97,11 @@ func (h *Hub) escalate(ctx context.Context, now time.Time) int {
 		}
 		if h.Send != nil && h.Send(messageOf(signal)) > 0 {
 			sent++
+			at := now
+			event.EscalatedAt = &at
+			event.EscalationLevel = level + 1
+			h.save(ctx, event)
 		}
-		at := now
-		event.EscalatedAt = &at
-		event.EscalationLevel = level + 1
-		h.save(ctx, event)
 	}
 	return sent
 }

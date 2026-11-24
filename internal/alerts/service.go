@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
+	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
@@ -43,6 +46,21 @@ type Service struct {
 	FirstSeen func(ctx context.Context, hostID string) bool
 	baselineState
 	usualState
+	rollingMu sync.Mutex
+	rolling   map[string][]float64
+}
+
+func (s *Service) authorizeOperate(user hosts.User, hostID string) (hosts.Host, error) {
+	host, err := s.Hosts.AuthorizeHost(user, hostID)
+	if err != nil {
+		return hosts.Host{}, hosts.ErrDenied
+	}
+	if user.Role != "admin" {
+		if err := hosts.RequireLevel(s.Hosts, user, host.ID, hosts.LevelOperate); err != nil {
+			return hosts.Host{}, hosts.ErrDenied
+		}
+	}
+	return host, nil
 }
 
 func (s *Service) transition(item Instance, state State) {
@@ -60,11 +78,11 @@ func (s *Service) CreateRule(ctx context.Context, user hosts.User, input RuleInp
 	if s == nil || s.Hosts == nil || s.Store == nil {
 		return Rule{}, ErrUnavailable
 	}
-	host, err := s.Hosts.AuthorizeHost(user, strings.TrimSpace(input.HostID))
+	host, err := s.authorizeOperate(user, strings.TrimSpace(input.HostID))
 	if err != nil {
 		return Rule{}, hosts.ErrDenied
 	}
-	if err := validateRule(input); err != nil {
+	if err := validateRule(normalizeRule(&input)); err != nil {
 		return Rule{}, err
 	}
 	now := s.now()
@@ -111,17 +129,17 @@ func (s *Service) UpdateRule(ctx context.Context, user hosts.User, id string, in
 	if err != nil {
 		return Rule{}, err
 	}
-	if _, err := s.Hosts.AuthorizeHost(user, rule.HostID); err != nil {
+	if _, err := s.authorizeOperate(user, rule.HostID); err != nil {
 		return Rule{}, hosts.ErrDenied
 	}
 	if input.HostID == "" {
 		input.HostID = rule.HostID
 	}
-	if err := validateRule(input); err != nil {
+	if err := validateRule(normalizeRule(&input)); err != nil {
 		return Rule{}, err
 	}
 	if input.HostID != rule.HostID {
-		if _, err := s.Hosts.AuthorizeHost(user, input.HostID); err != nil {
+		if _, err := s.authorizeOperate(user, input.HostID); err != nil {
 			return Rule{}, hosts.ErrDenied
 		}
 	}
@@ -138,8 +156,27 @@ func (s *Service) DeleteRule(ctx context.Context, user hosts.User, id string) er
 	if err != nil {
 		return err
 	}
-	if _, err := s.Hosts.AuthorizeHost(user, rule.HostID); err != nil {
+	if _, err := s.authorizeOperate(user, rule.HostID); err != nil {
 		return hosts.ErrDenied
+	}
+	// Resolve any active instances before deleting the rule so AlertHub
+	// closes the alert and sends a recovery notification cleanly.
+	now := s.now()
+	for _, state := range []State{Firing, Pending} {
+		items, _, listErr := s.Store.ListInstances(ctx, Filter{HostID: rule.HostID, State: string(state), Limit: 500})
+		if listErr != nil {
+			continue
+		}
+		for _, item := range items {
+			if item.RuleID != rule.ID {
+				continue
+			}
+			wasFiring := item.State == Firing
+			item.State, item.ResolvedAt, item.ResolvedReason = Resolved, now, "规则已删除"
+			if updated, updateErr := s.Store.UpdateInstance(ctx, item); updateErr == nil && wasFiring {
+				s.transition(updated, Resolved)
+			}
+		}
 	}
 	return s.Store.DeleteRule(ctx, id)
 }
@@ -165,13 +202,39 @@ func (s *Service) List(ctx context.Context, user hosts.User, filter Filter) ([]I
 		for _, host := range visible {
 			scoped := filter
 			scoped.HostID = host.ID
+			scoped.Limit = 5000
+			scoped.Offset = 0
 			items, _, err := s.Store.ListInstances(ctx, scoped)
 			if err != nil {
 				return nil, 0, err
 			}
 			all = append(all, items...)
 		}
-		return all, len(all), nil
+		sort.Slice(all, func(i, j int) bool {
+			ti := all[i].FiredAt
+			if ti.IsZero() {
+				ti = all[i].FirstObservedAt
+			}
+			tj := all[j].FiredAt
+			if tj.IsZero() {
+				tj = all[j].FirstObservedAt
+			}
+			if !ti.Equal(tj) {
+				return ti.After(tj)
+			}
+			return all[i].ID > all[j].ID
+		})
+		total := len(all)
+		offset := max(filter.Offset, 0)
+		limit := filter.Limit
+		if limit <= 0 {
+			limit = 100
+		}
+		if offset >= total {
+			return []Instance{}, total, nil
+		}
+		end := min(offset+limit, total)
+		return all[offset:end], total, nil
 	}
 	return s.Store.ListInstances(ctx, filter)
 }
@@ -355,38 +418,84 @@ func (s *Service) evaluateAll(ctx context.Context, collector monitoring.Collecto
 	if err != nil {
 		return
 	}
+	sem := make(chan struct{}, 8)
+	var wg sync.WaitGroup
 	for _, host := range visible {
-		s.seedBaseline(ctx, host)
-		if s.Prometheus != nil {
-			// Prometheus is the V1.1 source of truth when configured. A failed
-			// query is reported by EvaluatePrometheus instead of silently
-			// falling back to a potentially stale Agent sample.
-			_ = s.EvaluatePrometheus(ctx, hosts.User{ID: "alert-engine", Role: "admin"}, host.ID, s.Prometheus)
-			continue
-		}
-		if collector == nil {
-			continue
-		}
-		sample, collectErr := collector.Collect(ctx, hosts.User{ID: "alert-engine", Role: "admin"}, host.ID)
-		if collectErr != nil {
-			_ = s.EvaluateAvailability(ctx, hosts.User{ID: "alert-engine", Role: "admin"}, host.ID, "collection_failed", false)
-			if host.ConnectionMode == "agent" {
-				_ = s.EvaluateAvailability(ctx, hosts.User{ID: "alert-engine", Role: "admin"}, host.ID, "agent_offline", false)
+		h := host
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+			s.seedBaseline(ctx, h)
+			if s.Prometheus != nil {
+				// Prometheus is the V1.1 source of truth when configured. A failed
+				// query is reported by EvaluatePrometheus instead of silently
+				// falling back to a potentially stale Agent sample.
+				_ = s.EvaluatePrometheus(ctx, hosts.User{ID: "alert-engine", Role: "admin"}, h.ID, s.Prometheus)
+				return
 			}
-			continue
-		}
-		_ = s.Evaluate(ctx, hosts.User{ID: "alert-engine", Role: "admin"}, host.ID, sample)
-		if host.ConnectionMode == "agent" {
-			healthy := strings.EqualFold(sample.ConnectionStatus, "online")
-			_ = s.EvaluateAvailability(ctx, hosts.User{ID: "alert-engine", Role: "admin"}, host.ID, "agent_offline", healthy)
-		}
+			if collector == nil {
+				return
+			}
+			sample, collectErr := collector.Collect(ctx, hosts.User{ID: "alert-engine", Role: "admin"}, h.ID)
+			if collectErr != nil {
+				_ = s.EvaluateAvailability(ctx, hosts.User{ID: "alert-engine", Role: "admin"}, h.ID, "collection_failed", false)
+				if h.ConnectionMode == "agent" {
+					_ = s.EvaluateAvailability(ctx, hosts.User{ID: "alert-engine", Role: "admin"}, h.ID, "agent_offline", false)
+				}
+				return
+			}
+			_ = s.Evaluate(ctx, hosts.User{ID: "alert-engine", Role: "admin"}, h.ID, sample)
+			if h.ConnectionMode == "agent" {
+				healthy := strings.EqualFold(sample.ConnectionStatus, "online")
+				_ = s.EvaluateAvailability(ctx, hosts.User{ID: "alert-engine", Role: "admin"}, h.ID, "agent_offline", healthy)
+			}
+		}()
 	}
+	wg.Wait()
 	s.remind(ctx)
+}
+
+func (s *Service) collectorUnusual(hostID, metric, mount string, value, sigmas float64) bool {
+	key := hostID + "|" + metric + "|" + mount
+	s.rollingMu.Lock()
+	if s.rolling == nil {
+		s.rolling = map[string][]float64{}
+	}
+	hist := s.rolling[key]
+	var unusual bool
+	if len(hist) >= 12 {
+		var sum float64
+		for _, v := range hist {
+			sum += v
+		}
+		mean := sum / float64(len(hist))
+		var sq float64
+		for _, v := range hist {
+			d := v - mean
+			sq += d * d
+		}
+		sd := math.Sqrt(sq / float64(len(hist)))
+		unusual = value > usualLine(mean, sd, sigmas)
+	}
+	hist = append(hist, value)
+	if len(hist) > 60 {
+		hist = hist[len(hist)-60:]
+	}
+	s.rolling[key] = hist
+	s.rollingMu.Unlock()
+	return unusual
 }
 
 func (s *Service) evaluateRule(ctx context.Context, rule Rule, host hosts.Host, mount string, value float64) error {
 	now := s.now()
-	condition := compare(rule.Operator, value, rule.Threshold)
+	condition := false
+	if rule.Operator == OperatorUnusual {
+		condition = s.collectorUnusual(host.ID, rule.Metric, mount, value, rule.Threshold)
+	} else {
+		condition = compare(rule.Operator, value, rule.Threshold)
+	}
 	active, err := s.Store.GetActive(ctx, rule.ID, host.ID, mount)
 	if err != nil && !errors.Is(err, ErrNotFound) {
 		return err
@@ -463,6 +572,15 @@ func (s *Service) evaluateRule(ctx context.Context, rule Rule, host hosts.Host, 
 		return err
 	}
 	return nil
+}
+
+func normalizeRule(input *RuleInput) RuleInput {
+	if input.Metric == "collection_failed" || input.Metric == "agent_offline" || input.Metric == "tunnel_disconnected" {
+		if input.Operator == "" {
+			input.Operator = "=="
+		}
+	}
+	return *input
 }
 
 func validateRule(input RuleInput) error {

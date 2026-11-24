@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -15,6 +16,98 @@ import (
 	"github.com/gorilla/websocket"
 )
 
+type vmlabPTYBridge struct {
+	stream  io.ReadWriteCloser
+	mu      sync.Mutex
+	writeMu sync.Mutex
+	subs    map[chan []byte]struct{}
+	closed  bool
+	onClose func()
+}
+
+func newVMLabPTYBridge(stream io.ReadWriteCloser, onClose func()) *vmlabPTYBridge {
+	b := &vmlabPTYBridge{stream: stream, subs: map[chan []byte]struct{}{}, onClose: onClose}
+	go b.readLoop()
+	return b
+}
+
+func (b *vmlabPTYBridge) readLoop() {
+	buf := make([]byte, 16<<10)
+	for {
+		n, err := b.stream.Read(buf)
+		if n > 0 {
+			chunk := append([]byte(nil), buf[:n]...)
+			b.mu.Lock()
+			for ch := range b.subs {
+				select {
+				case ch <- chunk:
+				default:
+				}
+			}
+			b.mu.Unlock()
+		}
+		if err != nil {
+			b.closeAll()
+			return
+		}
+	}
+}
+
+func (b *vmlabPTYBridge) subscribe() (chan []byte, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return nil, false
+	}
+	ch := make(chan []byte, 64)
+	b.subs[ch] = struct{}{}
+	return ch, true
+}
+
+func (b *vmlabPTYBridge) unsubscribe(ch chan []byte) {
+	b.mu.Lock()
+	if _, ok := b.subs[ch]; ok {
+		delete(b.subs, ch)
+		close(ch)
+	}
+	empty := len(b.subs) == 0 && !b.closed
+	if empty {
+		b.closed = true
+	}
+	b.mu.Unlock()
+	if empty {
+		_ = b.stream.Close()
+		if b.onClose != nil {
+			b.onClose()
+		}
+	}
+}
+
+func (b *vmlabPTYBridge) write(data []byte) error {
+	b.writeMu.Lock()
+	defer b.writeMu.Unlock()
+	_, err := b.stream.Write(data)
+	return err
+}
+
+func (b *vmlabPTYBridge) closeAll() {
+	b.mu.Lock()
+	if b.closed {
+		b.mu.Unlock()
+		return
+	}
+	b.closed = true
+	for ch := range b.subs {
+		delete(b.subs, ch)
+		close(ch)
+	}
+	b.mu.Unlock()
+	_ = b.stream.Close()
+	if b.onClose != nil {
+		b.onClose()
+	}
+}
+
 type v8WebSocketUserKey struct{}
 
 func v8WebSocketUser(ctx context.Context) (hosts.User, bool) {
@@ -26,6 +119,50 @@ type vmlabConsoleHandler struct {
 	Service  *vmlab.Service
 	Audit    audit.Recorder
 	Sessions *vmlabConsoleLimiter
+	hubMu    sync.Mutex
+	bridges  map[string]*vmlabPTYBridge
+}
+
+func (h *vmlabConsoleHandler) attachBridge(ctx context.Context, user hosts.User, instanceID string) (*vmlabPTYBridge, chan []byte, vmlab.Instance, error) {
+	// Authorize the caller on every attach before joining an existing bridge.
+	h.hubMu.Lock()
+	existing := h.bridges[instanceID]
+	h.hubMu.Unlock()
+	if existing != nil {
+		// Verify access without opening a second PTY.
+		if _, err := h.Service.DomainStats(ctx, user, instanceID); err == nil || !errors.Is(err, hosts.ErrDenied) {
+			if ch, ok := existing.subscribe(); ok {
+				return existing, ch, vmlab.Instance{ID: instanceID}, nil
+			}
+		}
+	}
+	stream, instance, err := h.Service.OpenConsole(ctx, user, instanceID)
+	if err != nil {
+		return nil, nil, vmlab.Instance{}, err
+	}
+	h.hubMu.Lock()
+	if h.bridges == nil {
+		h.bridges = map[string]*vmlabPTYBridge{}
+	}
+	if cur := h.bridges[instanceID]; cur != nil {
+		if ch, ok := cur.subscribe(); ok {
+			h.hubMu.Unlock()
+			_ = stream.Close()
+			return cur, ch, instance, nil
+		}
+	}
+	var bridge *vmlabPTYBridge
+	bridge = newVMLabPTYBridge(stream, func() {
+		h.hubMu.Lock()
+		if h.bridges[instanceID] == bridge {
+			delete(h.bridges, instanceID)
+		}
+		h.hubMu.Unlock()
+	})
+	ch, _ := bridge.subscribe()
+	h.bridges[instanceID] = bridge
+	h.hubMu.Unlock()
+	return bridge, ch, instance, nil
 }
 
 type vmlabConsoleLimiter struct {
@@ -98,7 +235,7 @@ func (h *vmlabConsoleHandler) ServeHTTP(writer http.ResponseWriter, request *htt
 		return
 	}
 	defer h.Sessions.release(instanceID)
-	stream, instance, err := h.Service.OpenConsole(request.Context(), user, instanceID)
+	bridge, subCh, instance, err := h.attachBridge(request.Context(), user, instanceID)
 	if err != nil {
 		status := http.StatusBadGateway
 		message := "virtual machine serial console could not be opened"
@@ -115,10 +252,10 @@ func (h *vmlabConsoleHandler) ServeHTTP(writer http.ResponseWriter, request *htt
 		writeAPIError(writer, status, message)
 		return
 	}
-	defer stream.Close()
 	upgrader := websocket.Upgrader{ReadBufferSize: 4096, WriteBufferSize: 4096, CheckOrigin: sameVMLabConsoleOrigin}
 	ws, err := upgrader.Upgrade(writer, request, nil)
 	if err != nil {
+		bridge.unsubscribe(subCh)
 		audit.RecordBestEffort(request.Context(), h.Audit, audit.Event{UserID: user.ID, Role: user.Role, Action: "vmlab.console.session.open", Target: instance.ID, HostID: instance.HostID, Outcome: "failed", Message: "browser WebSocket upgrade failed"})
 		return
 	}
@@ -148,21 +285,14 @@ func (h *vmlabConsoleHandler) ServeHTTP(writer http.ResponseWriter, request *htt
 	outputDone := make(chan struct{})
 	go func() {
 		defer close(outputDone)
-		buffer := make([]byte, 16<<10)
-		for {
-			n, readErr := stream.Read(buffer)
-			if n > 0 {
-				_ = ws.SetWriteDeadline(time.Now().Add(15 * time.Second))
-				if ws.WriteMessage(websocket.BinaryMessage, buffer[:n]) != nil {
-					return
-				}
-			}
-			if readErr != nil {
+		for chunk := range subCh {
+			_ = ws.SetWriteDeadline(time.Now().Add(15 * time.Second))
+			if ws.WriteMessage(websocket.BinaryMessage, chunk) != nil {
 				return
 			}
 		}
 	}()
-	defer func() { _ = stream.Close(); _ = ws.Close(); <-outputDone }()
+	defer func() { bridge.unsubscribe(subCh); _ = ws.Close(); <-outputDone }()
 	for {
 		kind, data, readErr := ws.ReadMessage()
 		if readErr != nil {
@@ -175,7 +305,7 @@ func (h *vmlabConsoleHandler) ServeHTTP(writer http.ResponseWriter, request *htt
 		if len(data) == 0 {
 			continue
 		}
-		if _, err := stream.Write(data); err != nil {
+		if err := bridge.write(data); err != nil {
 			return
 		}
 	}

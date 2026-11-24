@@ -181,17 +181,21 @@ export function ConsoleDock({ tabs, active, onActive, onClose, onCloseAll, class
   const [expanded, setExpanded] = useState(false);
   const [status, setStatus] = useState<Record<string, ConsoleStatus>>({});
   const [generation, setGeneration] = useState<Record<string, number>>({});
+  const [autoRetries, setAutoRetries] = useState<Record<string, number>>({});
+  const [pasteNotice, setPasteNotice] = useState("");
   const [fontSize, setFontSize] = useState(() => { try { return Math.min(22, Math.max(10, Number(window.localStorage.getItem(fontKey)) || 13)); } catch { return 13; } });
   const senders = useRef<Record<string, (data: string) => void>>({});
   const [pasting, setPasting] = useState(false);
   const zoom = (step: number) => setFontSize((value) => { const next = Math.min(22, Math.max(10, value + step)); try { window.localStorage.setItem(fontKey, String(next)); } catch { /* not kept */ } return next; });
+  const sendSpecial = (key: string, seq: string) => { const send = senders.current[key]; if (send) send(seq); };
   // Pasting sends the text in pieces with short gaps: a serial console or a
   // slow shell drops characters from one large write.
   const paste = async (key: string) => {
     const send = senders.current[key];
     if (!send) return;
+    setPasteNotice("");
     let text = "";
-    try { text = await navigator.clipboard.readText(); } catch { return; }
+    try { text = await navigator.clipboard.readText(); } catch { setPasteNotice(tx("浏览器拒绝读取剪贴板，请直接在终端内按 Ctrl+Shift+V 或右键粘贴", "Clipboard permission denied; use Ctrl+Shift+V or right-click inside the terminal")); return; }
     text = text.replace(/\r\n?/g, "\n").replace(/\n/g, "\r");
     if (!text) return;
     setPasting(true);
@@ -204,6 +208,21 @@ export function ConsoleDock({ tabs, active, onActive, onClose, onCloseAll, class
       setPasting(false);
     }
   };
+  // Auto-reconnect up to 3 times with 3s backoff when a console drops (e.g. VM reboot).
+  useEffect(() => {
+    const timers: number[] = [];
+    for (const tab of tabs) {
+      const st = status[tab.key];
+      const count = autoRetries[tab.key] || 0;
+      if ((st === "closed" || st === "failed") && count < 3) {
+        timers.push(window.setTimeout(() => {
+          setAutoRetries((c) => ({ ...c, [tab.key]: (c[tab.key] || 0) + 1 }));
+          setGeneration((c) => ({ ...c, [tab.key]: (c[tab.key] || 0) + 1 }));
+        }, 3000));
+      }
+    }
+    return () => { timers.forEach((id) => window.clearTimeout(id)); };
+  }, [tabs, status, autoRetries]);
   useEffect(() => {
     if (!expanded) return;
     const key = (event: KeyboardEvent) => { if (event.key === "Escape" && event.shiftKey) setExpanded(false); };
@@ -230,8 +249,10 @@ export function ConsoleDock({ tabs, active, onActive, onClose, onCloseAll, class
         <span className="ml-auto flex shrink-0 items-center gap-1 pl-2">
           <Badge variant={statusLook[status[shown.key] || "connecting"]}>{label(status[shown.key])}</Badge>
           {(status[shown.key] === "closed" || status[shown.key] === "failed") && (
-            <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => setGeneration((current) => ({ ...current, [shown.key]: (current[shown.key] || 0) + 1 }))}>{tx("重新连接", "Reconnect")}</Button>
+            <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => { setAutoRetries((c) => ({ ...c, [shown.key]: 0 })); setGeneration((current) => ({ ...current, [shown.key]: (current[shown.key] || 0) + 1 })); }}>{tx("重新连接", "Reconnect")}</Button>
           )}
+          <Button size="sm" variant="ghost" className="h-7 px-1.5 font-mono text-xs" title={tx("发送 Ctrl+C 中断当前命令", "Send Ctrl+C")} disabled={status[shown.key] !== "open"} onClick={() => sendSpecial(shown.key, "\x03")}>^C</Button>
+          <Button size="sm" variant="ghost" className="h-7 px-1.5 font-mono text-xs" title={tx("发送 Ctrl+D 退出当前会话", "Send Ctrl+D")} disabled={status[shown.key] !== "open"} onClick={() => sendSpecial(shown.key, "\x04")}>^D</Button>
           <Button size="icon" variant="ghost" className="h-7 w-7 text-xs" title={tx("缩小字号", "Smaller text")} aria-label={tx("缩小字号", "Smaller text")} disabled={fontSize <= 10} onClick={() => zoom(-1)}>A-</Button>
           <span className="num w-5 text-center text-micro text-muted-foreground">{fontSize}</span>
           <Button size="icon" variant="ghost" className="h-7 w-7 text-xs" title={tx("放大字号", "Larger text")} aria-label={tx("放大字号", "Larger text")} disabled={fontSize >= 22} onClick={() => zoom(1)}>A+</Button>
@@ -244,11 +265,12 @@ export function ConsoleDock({ tabs, active, onActive, onClose, onCloseAll, class
           <Button size="icon" variant="ghost" className="h-7 w-7" title={tx("关闭全部控制台", "Close all consoles")} aria-label={tx("关闭全部控制台", "Close all consoles")} onClick={() => { setExpanded(false); onCloseAll(); }}><X className="h-4 w-4" /></Button>
         </span>
       </div>
+      {pasteNotice && <p className="mb-1.5 rounded-md bg-muted/60 px-2.5 py-1 text-xs text-muted-foreground">{pasteNotice}</p>}
       <div className="relative min-h-0 flex-1">
         {tabs.map((tab) => (
           <LabTerminal key={tab.key} link={tab.link} generation={generation[tab.key] || 0} fontSize={fontSize}
             onInput={(send) => { if (send) senders.current[tab.key] = send; else delete senders.current[tab.key]; }} className={cn("absolute inset-0", tab.key !== shown.key && "invisible")}
-            onStatus={(next) => setStatus((current) => (current[tab.key] === next ? current : { ...current, [tab.key]: next }))} />
+            onStatus={(next) => { if (next === "open") setAutoRetries((c) => (c[tab.key] ? { ...c, [tab.key]: 0 } : c)); setStatus((current) => (current[tab.key] === next ? current : { ...current, [tab.key]: next })); }} />
         ))}
       </div>
     </section>

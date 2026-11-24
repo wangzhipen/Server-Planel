@@ -255,7 +255,10 @@ func (s *Service) OpenConsole(ctx context.Context, actor hosts.User, instanceID 
 // libvirt network is reconciled only by a VM task, where the executor checks
 // host routes and interface overlaps before creating it.
 func (s *Service) CreateNetwork(ctx context.Context, actor hosts.User, spec NetworkSpec) (Network, error) {
-	if s == nil || s.Repository == nil || actor.Role != "admin" || spec.Validate() != nil {
+	if actor.Role != "admin" {
+		return Network{}, hosts.ErrDenied
+	}
+	if s == nil || s.Repository == nil || spec.Validate() != nil {
 		return Network{}, ErrInvalidInput
 	}
 	network, err := s.Repository.CreateNetwork(ctx, spec)
@@ -280,6 +283,9 @@ func (s *Service) StartCreate(ctx context.Context, actor hosts.User, request Cre
 	if err := request.Validate(); err != nil {
 		return taskcenter.Task{}, Instance{}, err
 	}
+	if err := s.checkUserQuota(ctx, actor, request); err != nil {
+		return taskcenter.Task{}, Instance{}, err
+	}
 	image, found := s.Images.approved[request.ImageID]
 	if !found || image.Validate() != nil {
 		return taskcenter.Task{}, Instance{}, ErrNotFound
@@ -291,7 +297,7 @@ func (s *Service) StartCreate(ctx context.Context, actor hosts.User, request Cre
 			break
 		}
 	}
-	if !imported {
+	if !imported && !s.Images.IsImportedSync(ctx, image.ID) {
 		return taskcenter.Task{}, Instance{}, ErrImageNotImported
 	}
 	network, err := s.Repository.GetNetwork(ctx, request.NetworkID)

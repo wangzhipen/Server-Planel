@@ -7,38 +7,32 @@ import { desktopPost, isDesktop } from "@/lib/desktop";
 import { inQuietHours, loadPreferences, usePreferences } from "@/lib/preferences";
 import { useNativeEvent } from "@/desktop/native";
 
-/** A firing alert as the monitoring API returns it. */
-export type FiringAlert = { ID: string; RuleID?: string; HostID?: string; RuleName?: string; HostName?: string; Metric?: string; Severity?: string; CurrentValue?: number; Threshold?: number; MountPoint?: string };
+/** A firing alert across all Alert Center sources (monitor, probe, k8s, security, etc.). */
+export type FiringAlert = { ID: string; RuleID?: string; HostID?: string; RuleName?: string; HostName?: string; Metric?: string; Severity?: string; CurrentValue?: number; Threshold?: number; MountPoint?: string; Text?: string };
 
-/** Firing alerts, refreshed every minute (the bell's count and desktop alerts). Undefined until first read. */
 export function useFiringAlerts() {
   const [tick, setTick] = useState(0);
   useEffect(() => {
-    const timer = window.setInterval(() => setTick((value) => value + 1), 60_000);
+    const timer = window.setInterval(() => setTick((v) => v + 1), 60_000);
     return () => window.clearInterval(timer);
   }, []);
   const alerts = useV8Query(
-    (signal) => v8Api.listMonitoringAlerts({ signal, query: "?state=firing" }).then((response) => (((response as unknown) as { alerts?: FiringAlert[] }).alerts || []).filter((item) => item && item.ID)),
+    (signal) =>
+      v8Api
+        .call<{ events?: Array<{ id: string; hostId?: string; title?: string; text?: string; source?: string; level?: string; state?: string; ackBy?: string; silenced?: string }> }>("GET", "/api/v8/alert-center/events?state=firing&topLevel=1&limit=100", undefined, { signal })
+        .then((r) => (r.events || []).filter((i) => i?.id && i.state === "firing" && !i.ackBy && !i.silenced).map((i): FiringAlert => ({ ID: i.id, HostID: i.hostId, RuleName: i.title || i.source || i.id, Metric: i.source, Severity: i.level || "warning", Text: i.text }))),
     [],
     { passSignal: true, refresh: tick, dedupKey: "firing-alerts", retry: 0 },
   );
   return alerts.data;
 }
 
-/** The alert center's key for a monitoring alert, to acknowledge it there. */
 export function monitorAlertKey(item: FiringAlert): string {
-  return item.RuleID && item.HostID ? `${item.RuleID}:${item.HostID}:${item.MountPoint || ""}` : "";
+  return item.ID.startsWith("alert-") ? item.ID : (item.RuleID && item.HostID ? `${item.RuleID}:${item.HostID}:${item.MountPoint || ""}` : item.ID);
 }
 
-/** Acknowledges the alert center's firing event for a monitoring alert. */
-export async function acknowledgeMonitorAlert(key: string): Promise<boolean> {
-  const hostId = key.split(":")[1] || "";
-  const query = new URLSearchParams({ source: "monitor", state: "firing", limit: "200" });
-  if (hostId) query.set("hostId", hostId);
-  const list = await v8Api.call<{ events?: Array<{ id: string; key: string }> }>("GET", `/api/v8/alert-center/events?${query}`);
-  const event = (list.events || []).find((item) => item.key === key);
-  if (!event) return false;
-  await v8Api.call("POST", `/api/v8/alert-center/events/${encodeURIComponent(event.id)}/ack`);
+export async function acknowledgeMonitorAlert(id: string): Promise<boolean> {
+  await v8Api.call("POST", `/api/v8/alert-center/events/${encodeURIComponent(id)}/ack`);
   return true;
 }
 
@@ -150,22 +144,15 @@ export function PreferenceEffects({ alerts, onNavigate }: { alerts?: FiringAlert
       return;
     }
     for (const item of fresh.slice(0, 3)) {
-      const value = typeof item.CurrentValue === "number" ? Math.round(item.CurrentValue * 10) / 10 : "";
       const title = tx("告警：", "Alert: ") + (item.RuleName || item.Metric || "");
-      const body = [item.HostName, item.MountPoint, item.Metric && `${item.Metric} ${value}`, typeof item.Threshold === "number" ? tx(`阈值 ${item.Threshold}`, `threshold ${item.Threshold}`) : ""].filter(Boolean).join(" · ");
+      const body = (item.Text || item.HostName || "").slice(0, 140);
+      const path = `/alerts?event=${encodeURIComponent(item.ID)}`;
       if (isDesktop()) {
-        desktopPost({ t: "notify", title, body, severity: item.Severity || "warning", path: "/alerts", tag: `alert:${[item.RuleName || item.Metric, item.HostName, item.MountPoint].filter(Boolean).join("|") || item.ID}`, ack: monitorAlertKey(item) });
+        desktopPost({ t: "notify", title, body, severity: item.Severity || "warning", path, tag: `alert:${item.ID}`, ack: item.ID });
         continue;
       }
-      const notice = new Notification(title, {
-        body,
-        tag: `server-panel-alert-${item.ID}`,
-      });
-      notice.onclick = () => {
-        window.focus();
-        onNavigate("/monitor");
-        notice.close();
-      };
+      const notice = new Notification(title, { body, tag: `server-panel-alert-${item.ID}` });
+      notice.onclick = () => { window.focus(); onNavigate(path); notice.close(); };
     }
   }, [alerts]); // eslint-disable-line react-hooks/exhaustive-deps
 

@@ -83,6 +83,9 @@ func RegisterAlertCenterRoutes(group *gin.RouterGroup, handler *AlertCenterHandl
 	group.GET(generated.GinPath("alerts.center.capacity"), handler.Capacity)
 	group.POST(generated.GinPath("alerts.center.events.ackAll"), handler.AcknowledgeAll)
 	group.DELETE(generated.GinPath("alerts.center.maintenance.end"), handler.EndMaintenance)
+	group.GET("/alert-center/policies", handler.Policies)
+	group.PUT("/alert-center/policies", handler.SavePolicies)
+	group.POST("/alert-center/policies/rotate-token", handler.RotateInboundToken)
 }
 
 // Insights is the last disk forecast and anomaly check of the hosts the
@@ -380,13 +383,14 @@ type ruleView struct {
 	DurationSeconds         int       `json:"durationSeconds"`
 	RecoveryDurationSeconds int       `json:"recoveryDurationSeconds"`
 	CooldownSeconds         int       `json:"cooldownSeconds"`
+	ChannelID               string    `json:"channelId"`
 	Enabled                 bool      `json:"enabled"`
 	CreatedAt               time.Time `json:"createdAt"`
 	UpdatedAt               time.Time `json:"updatedAt"`
 }
 
 func viewRule(rule alerts.Rule) ruleView {
-	return ruleView{ID: rule.ID, Name: rule.Name, HostID: rule.HostID, Metric: rule.Metric, Operator: rule.Operator, Threshold: rule.Threshold, Severity: rule.Severity, DurationSeconds: rule.DurationSeconds, RecoveryDurationSeconds: rule.RecoveryDurationSeconds, CooldownSeconds: rule.CooldownSeconds, Enabled: rule.Enabled, CreatedAt: rule.CreatedAt, UpdatedAt: rule.UpdatedAt}
+	return ruleView{ID: rule.ID, Name: rule.Name, HostID: rule.HostID, Metric: rule.Metric, Operator: rule.Operator, Threshold: rule.Threshold, Severity: rule.Severity, DurationSeconds: rule.DurationSeconds, RecoveryDurationSeconds: rule.RecoveryDurationSeconds, CooldownSeconds: rule.CooldownSeconds, ChannelID: rule.ChannelID, Enabled: rule.Enabled, CreatedAt: rule.CreatedAt, UpdatedAt: rule.UpdatedAt}
 }
 
 func (h *AlertCenterHandler) Rules(c *gin.Context) {
@@ -420,7 +424,7 @@ func (h *AlertCenterHandler) SaveRule(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "告警规则参数无效"})
 		return
 	}
-	request := alerts.RuleInput{Name: input.Name, HostID: input.HostID, Metric: input.Metric, Operator: input.Operator, Threshold: input.Threshold, Severity: input.Severity, DurationSeconds: input.DurationSeconds, RecoveryDurationSeconds: input.RecoveryDurationSeconds, CooldownSeconds: input.CooldownSeconds, Enabled: input.Enabled}
+	request := alerts.RuleInput{Name: input.Name, HostID: input.HostID, Metric: input.Metric, Operator: input.Operator, Threshold: input.Threshold, Severity: input.Severity, DurationSeconds: input.DurationSeconds, RecoveryDurationSeconds: input.RecoveryDurationSeconds, CooldownSeconds: input.CooldownSeconds, ChannelID: strings.TrimSpace(input.ChannelID), Enabled: input.Enabled}
 	var rule alerts.Rule
 	var err error
 	if strings.TrimSpace(input.ID) != "" {

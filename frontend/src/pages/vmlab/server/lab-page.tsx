@@ -1,6 +1,6 @@
 // The server VM lab: machines on a KVM host and the selected one's detail.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, Download, FolderInput, HardDrive, Loader2, Play, Plus, RefreshCw, RotateCw, Server, Square, TerminalSquare, Trash2, X } from "lucide-react";
+import { AlertTriangle, Download, FolderInput, HardDrive, Loader2, Play, Plus, Power, RefreshCw, RotateCw, Server, Square, TerminalSquare, Trash2, X } from "lucide-react";
 import { v8Api, v8VMLabConsoleURL } from "@/api/v8";
 import type { V8CredentialPublic, V8VMLabImage, V8VMLabInstance, V8VMLabNetwork } from "@/api/generated/v8";
 import { PageBarActions } from "@/components/page-bar-actions";
@@ -25,6 +25,8 @@ import { PlainButton } from "@/components/ui/plain-button";
 import { finished, gib, Meter, record, requireSuccess, running, type ServerTask, statusOf, taskOf } from "@/pages/vmlab/server/shared";
 import { CredentialSection, GroupDialog, LabelForm, NetworksSection } from "@/pages/vmlab/server/sections";
 import { CreateWizard } from "@/pages/vmlab/server/create-wizard";
+import { ServerVMAutostartCard, ServerVMSnapshotsTab, ServerVMStatsCard } from "@/pages/vmlab/server/p1-panels";
+import { ServerVMAdvancedTab, UserQuotaSection } from "@/pages/vmlab/server/p2-panels";
 
 export function ServerVMLab({ onNavigate }: { onNavigate: (path: string) => void }) {
   const [confirm, confirmDialog] = useConfirm();
@@ -159,6 +161,11 @@ export function ServerVMLab({ onNavigate }: { onNavigate: (path: string) => void
     if (!next) throw new Error(t("vmlab.operationFailed"));
     powerRequests.accepted(actorId, item.id, next.id);
   }, operation === "start" ? t("vmlab.startSubmitted") : operation === "restart" ? t("vmlab.restartSubmitted") : t("vmlab.stopSubmitted"));
+  const forceStop = async (item: V8VMLabInstance) => {
+    if (!await confirm(tx("强制断电「{name}」？相当于直接拔掉电源，未保存的数据会丢失，仅建议在正常关机无响应时使用。", "Force power off \"{name}\"? Unsaved data will be lost; use only if graceful shutdown is hung.", { name: item.name }), { destructive: true, confirmLabel: tx("强制断电", "Force power off") })) return;
+    consoles.close(item.id);
+    void run(`${item.id}:force-stop`, async () => { requireSuccess(await v8Api.call("POST", `/api/v8/vmlab/instances/${encodeURIComponent(item.id)}/force-stop`), t("vmlab.operationFailed")); }, tx("已强制断电", "Force powered off"));
+  };
   const reconcile = (item: V8VMLabInstance) => run(`${item.id}:reconcile`, async () => { requireSuccess(await v8Api.reconcileVMLabInstance(item.id), t("vmlab.operationFailed")); }, t("vmlab.reconciled"));
   const remove = async (item: V8VMLabInstance, mode: "keep-disks" | "purge", asked = false) => {
     if (!asked && !await confirm(mode === "purge" ? t("vmlab.confirmPurge", { name: item.name }) : t("vmlab.confirmKeepDisks", { name: item.name }), { destructive: true })) return false;
@@ -171,7 +178,7 @@ export function ServerVMLab({ onNavigate }: { onNavigate: (path: string) => void
   };
 
   const actionsOf = (item: V8VMLabInstance) => {
-    const busy = Boolean(acting) || statusOf(item) === "busy";
+    const busy = acting.startsWith(item.id + ":") || statusOf(item) === "busy";
     const on = running(item.state);
     const primary: LabAction[] = [];
     const recovery = actorId ? powerRequests.recovery(actorId, item.id) : undefined;
@@ -182,6 +189,7 @@ export function ServerVMLab({ onNavigate }: { onNavigate: (path: string) => void
     if (on) primary.push({ key: "stop", label: tx("关机", "Shut down"), icon: <Square className="h-4 w-4" />, disabled: busy, run: () => void power(item, "stop") });
     const more: LabAction[] = [];
     if (on) more.push({ key: "restart", label: tx("重启", "Restart"), icon: <RotateCw className="h-4 w-4" />, disabled: busy, run: () => void power(item, "restart") });
+    if (on || item.state === "orphaned") more.push({ key: "force-stop", label: tx("强制断电", "Force power off"), icon: <Power className="h-4 w-4" />, tone: "danger", disabled: busy, run: () => void forceStop(item) });
     if (item.state === "ready" && item.hostId) more.push({ key: "workspace", label: t("vmlab.openWorkspace"), icon: <Server className="h-4 w-4" />, run: () => { setSelectedHostId(item.hostId); onNavigate(`/hosts/${encodeURIComponent(item.hostId)}/overview`); } });
     if (item.hostId && !["deleting", "retained"].includes(item.state)) more.push({ key: "host-remove", label: t("vmlab.removeHostRecord"), icon: <Server className="h-4 w-4" />, disabled: busy, run: () => void workspaceHost(item, "remove") });
     if (!item.hostId && on) more.push({ key: "host-restore", label: t("vmlab.restoreHostRecord"), icon: <Server className="h-4 w-4" />, disabled: busy, run: () => void workspaceHost(item, "restore") });
@@ -233,6 +241,8 @@ export function ServerVMLab({ onNavigate }: { onNavigate: (path: string) => void
             <Meter label={tx("内存", "Memory")} value={`${gib(cap.memoryCommittedBytes)} / ${gib(memUsable)}`} percent={memUsable ? (cap.memoryCommittedBytes / memUsable) * 100 : undefined} />
             <Meter label={tx("硬盘", "Disk")} value={`${gib(cap.diskCommittedBytes)} / ${gib(diskUsable)}`} percent={diskUsable ? (cap.diskCommittedBytes / diskUsable) * 100 : undefined} />
           </div>
+        ) : capacity.loading ? (
+          <p className="flex flex-1 items-center gap-2 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" />{t("core.loading")}</p>
         ) : <p className="flex flex-1 items-center gap-2 text-sm text-amber-700"><AlertTriangle className="h-4 w-4 shrink-0" />{t("vmlab.capacityUnavailable")}</p>}
         <span className="text-xs text-muted-foreground">{tx("运行中 {n} / {all} 台", "{n} of {all} running", { n: items.filter((item) => running(item.state)).length, all: items.length })}</span>
         <div className="ml-auto flex flex-wrap gap-2">
@@ -293,6 +303,7 @@ export function ServerVMLab({ onNavigate }: { onNavigate: (path: string) => void
                           ]} />
                           {item.note && <p className="mt-3 whitespace-pre-wrap rounded-lg bg-muted/40 p-2 text-sm">{item.note}</p>}
                         </Section>
+                        <ServerVMStatsCard instanceId={item.id} running={running(item.state)} />
                       </div>
                     ) },
                     { key: "console", label: tx("控制台", "Console"), content: (
@@ -301,7 +312,9 @@ export function ServerVMLab({ onNavigate }: { onNavigate: (path: string) => void
                         <Button className="mt-3" disabled={!(running(item.state) || item.state === "orphaned")} onClick={() => openConsole(item)}><TerminalSquare className="h-4 w-4" />{t("vmlab.openConsole")}</Button>
                       </Section>
                     ) },
-                    { key: "settings", label: tx("设置", "Settings"), content: <LabelForm key={item.id} item={item} onSaved={() => instances.reload()} /> },
+                    { key: "snapshots", label: tx("快照", "Snapshots"), content: <ServerVMSnapshotsTab key={item.id} instanceId={item.id} onReverted={() => instances.reload()} /> },
+                    { key: "advanced", label: tx("高级运维", "Advanced"), content: <ServerVMAdvancedTab key={item.id} item={item} onChanged={() => reloadAll()} /> },
+                    { key: "settings", label: tx("设置", "Settings"), content: <div className="space-y-3"><LabelForm key={item.id} item={item} onSaved={() => instances.reload()} /><ServerVMAutostartCard instanceId={item.id} /></div> },
                     { key: "tasks", label: tx("任务", "Tasks"), content: (
                       <Section>
                         {instanceTasks.length === 0 ? <p className="text-sm text-muted-foreground">{tx("最近没有这台虚拟机的任务。", "No recent tasks for this machine.")}</p> : (
@@ -337,10 +350,12 @@ export function ServerVMLab({ onNavigate }: { onNavigate: (path: string) => void
                     </div>
                     <p className="mt-1 text-xs text-muted-foreground">{image.architecture} · {image.format} · {t("vmlab.minimumDisk")}: {image.minimumDiskGb} GiB</p>
                   </div>
-                  <Button size="sm" disabled={Boolean(acting) || image.imported} onClick={() => void run(`image:${image.id}`, async () => { requireSuccess(await v8Api.downloadVMLabImage(image.id), t("vmlab.operationFailed")); }, t("vmlab.downloading"))}>
-                    {acting === `image:${image.id}` ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
-                    {image.imported ? t("vmlab.imported") : image.verified ? t("vmlab.import") : t("vmlab.download")}
-                  </Button>
+                  {isAdmin && (
+                    <Button size="sm" disabled={Boolean(acting) || image.imported} onClick={() => void run(`image:${image.id}`, async () => { requireSuccess(await v8Api.downloadVMLabImage(image.id), t("vmlab.operationFailed")); }, t("vmlab.downloading"))}>
+                      {acting === `image:${image.id}` ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+                      {image.imported ? t("vmlab.imported") : image.verified ? t("vmlab.import") : t("vmlab.download")}
+                    </Button>
+                  )}
                 </div>
                 <dl className="mt-3 grid gap-2 text-xs">
                   <div className="min-w-0"><dt className="text-muted-foreground">{t("vmlab.source")}</dt><dd className="truncate"><a className="text-primary underline" href={image.sourceUrl} target="_blank" rel="noreferrer">{image.sourceUrl}</a></dd></div>
@@ -352,12 +367,13 @@ export function ServerVMLab({ onNavigate }: { onNavigate: (path: string) => void
         </TabsContent>
         <TabsContent value="access" className="mt-3 space-y-4">
           <NetworksSection networks={networkItems} isAdmin={isAdmin} onChanged={() => networks.reload()} />
+          <UserQuotaSection isAdmin={isAdmin} />
           <CredentialSection credentials={credentialItems} canCreate={canCreate} onChanged={() => credentials.reload()} />
         </TabsContent>
       </Tabs>
 
       {creating && <CreateWizard images={imageItems} networks={networkItems.filter((network) => network.state !== "disabled")} credentials={credentialItems.filter((credential) => credential.configured && credential.hasPrivateKey)}
-        names={items.map((item) => item.name)} onOpenAccess={() => { setCreating(false); setTab("access"); }} onClose={() => setCreating(false)}
+        names={items.map((item) => item.name)} capacity={cap} onOpenAccess={() => { setCreating(false); setTab("access"); }} onClose={() => setCreating(false)}
         onCreated={(id) => { setCreating(false); setTab("machines"); select(id); reloadAll(); }} />}
       {grouping && <GroupDialog items={grouping.map((id) => byId.get(id)).filter((item): item is V8VMLabInstance => Boolean(item))} groups={groups} onClose={() => setGrouping(null)} onChanged={() => instances.reload()} />}
     </div>

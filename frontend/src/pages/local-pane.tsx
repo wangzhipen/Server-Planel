@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type DragEvent } from "react";
-import { ArrowUp, File as FileIcon, Folder, FolderPlus, HardDrive, Loader2, RefreshCw, Upload, X } from "lucide-react";
+import { ArrowUp, File as FileIcon, Folder, FolderPlus, HardDrive, Loader2, RefreshCw, Trash2, Upload, X } from "lucide-react";
 import { useDesktopRequest } from "@/lib/desktop-request";
 import { Button } from "@/components/ui/button";
 import { useNativeEvent } from "@/desktop/native";
@@ -15,7 +15,7 @@ import { PlainButton } from "@/components/ui/plain-button";
  * only folders picked in the system's folder dialog. Drag a file from here to
  * the remote list to upload it, or a remote file here to download it.
  */
-export function LocalPane({ onUpload, onDownload, uploadDisabled }: { onUpload: (root: string, entry: LocalEntry) => void; onDownload: (drag: RemoteDrag, root: string, dir: string) => void; uploadDisabled?: string }) {
+export function LocalPane({ onUpload, onDownload, uploadDisabled, onClose }: { onUpload: (root: string, entry: LocalEntry) => void; onDownload: (drag: RemoteDrag, root: string, dir: string) => void; uploadDisabled?: string; onClose?: () => void }) {
   const request = useDesktopRequest();
   const [roots, setRoots] = useState<LocalRoot[]>([]);
   const [root, setRoot] = useState("");
@@ -105,13 +105,37 @@ export function LocalPane({ onUpload, onDownload, uploadDisabled }: { onUpload: 
         <span className="flex-1" />
         <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={localize("刷新", "Refresh")} onClick={() => void load()} disabled={!root || loading}><RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} /></Button>
         <Button size="icon" variant="ghost" className="h-7 w-7" title={localize("添加本机文件夹", "Add a local folder")} aria-label={localize("添加本机文件夹", "Add a local folder")} onClick={() => request({ t: "localRootAdd" })}><FolderPlus className="h-3.5 w-3.5" /></Button>
+        {roots.length > 0 && (
+          <Button
+            size="icon"
+            variant="ghost"
+            className="h-7 w-7 text-muted-foreground hover:text-destructive"
+            title={localize("清空已选本机文件夹（不会删除本地文件）", "Clear selected local folders (no files are deleted)")}
+            aria-label={localize("清空已选本机文件夹", "Clear selected local folders")}
+            onClick={() => { roots.forEach((item) => desktopPost({ t: "localRootRemove", id: item.id })); }}
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </Button>
+        )}
+        {onClose && (
+          <Button
+            size="icon"
+            variant="ghost"
+            className="h-7 w-7 text-muted-foreground hover:text-foreground"
+            title={localize("关闭本机面板", "Close local panel")}
+            aria-label={localize("关闭本机面板", "Close local panel")}
+            onClick={onClose}
+          >
+            <X className="h-3.5 w-3.5" />
+          </Button>
+        )}
       </header>
       {roots.length > 0 && (
         <div className="flex flex-wrap gap-1 border-b px-2 py-1.5">
           {roots.map((item) => (
             <span key={item.id} className={cn("group inline-flex max-w-full items-center gap-1 rounded-md border px-2 py-0.5 text-xs", item.id === root ? "border-primary bg-primary/10" : "text-muted-foreground hover:bg-muted")}>
               <PlainButton type="button" className="truncate" title={item.path} onClick={() => { setRoot(item.id); setDir(""); }}>{item.name || item.path}</PlainButton>
-              <PlainButton type="button" className="opacity-0 group-hover:opacity-100" aria-label={localize("移除 {name}", "Remove {name}", { name: item.name })} title={localize("不再在本机栏中显示（不会删除文件）", "Stop showing it here (no files are deleted)")} onClick={() => desktopPost({ t: "localRootRemove", id: item.id })}><X className="h-3 w-3" /></PlainButton>
+              <PlainButton type="button" className="opacity-60 transition-opacity hover:opacity-100 hover:text-destructive" aria-label={localize("移除 {name}", "Remove {name}", { name: item.name })} title={localize("不再在本机栏中显示（不会删除文件）", "Stop showing it here (no files are deleted)")} onClick={() => desktopPost({ t: "localRootRemove", id: item.id })}><X className="h-3 w-3" /></PlainButton>
             </span>
           ))}
         </div>

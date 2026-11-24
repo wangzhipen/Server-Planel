@@ -632,6 +632,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	// authorized against the VM record itself so Host workspace unlinking does
 	// not change instance ownership.
 	gateway.WebSocket("/vmlab/instances/:instanceId/console", s.v8WebSocketGuard(&vmlabConsoleHandler{Service: s.services.VMLab, Audit: s.services.Audit, Sessions: newVMLabConsoleLimiter(4, 32)}))
+	gateway.WebSocket("/vmlab/instances/:instanceId/vnc", s.v8WebSocketGuard(&vmlabVNCHandler{Service: s.services.VMLab, Audit: s.services.Audit}))
 	// Container terminals are authorized per cluster by the K8s service and
 	// the cluster's RBAC, not by host.
 	// One TCP connection per socket, from a port the Windows client listens on.

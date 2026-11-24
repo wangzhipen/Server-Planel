@@ -111,6 +111,45 @@ func handWrittenRoutePermission(path, method string) (string, bool) {
 	if path == "/api/v8/agent/windows/bootstrap.ps1" && method == http.MethodGet {
 		return "admin", true
 	}
+	if path == "/api/v8/alert-center/policies" && (method == http.MethodGet || method == http.MethodPut) {
+		return "admin", true
+	}
+	if path == "/api/v8/alert-center/policies/rotate-token" && method == http.MethodPost {
+		return "admin", true
+	}
+	if path == "/api/v8/vmlab/quota" {
+		if method == http.MethodGet {
+			return "authenticated", true
+		}
+		if method == http.MethodPut {
+			return "admin", true
+		}
+	}
+	if rest, ok := strings.CutPrefix(path, "/api/v8/vmlab/instances/"); ok && rest != "" {
+		parts := strings.Split(rest, "/")
+		if len(parts) == 2 && parts[0] != "" {
+			switch parts[1] {
+			case "force-stop", "autostart", "resize", "media", "egress", "ttl":
+				if method == http.MethodPost {
+					return "authenticated", true
+				}
+			case "stats", "vnc":
+				if method == http.MethodGet {
+					return "authenticated", true
+				}
+			case "snapshots", "backups":
+				if method == http.MethodGet || method == http.MethodPost {
+					return "authenticated", true
+				}
+			}
+		}
+		if len(parts) == 3 && parts[0] != "" && (parts[1] == "snapshots" || parts[1] == "backups") && parts[2] != "" && method == http.MethodDelete {
+			return "authenticated", true
+		}
+		if len(parts) == 4 && parts[0] != "" && parts[1] == "snapshots" && parts[2] != "" && parts[3] == "revert" && method == http.MethodPost {
+			return "authenticated", true
+		}
+	}
 	return "", false
 }
 

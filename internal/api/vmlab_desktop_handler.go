@@ -31,12 +31,20 @@ func (h *VMLabDesktopHandler) List(c *gin.Context) {
 	if !ok {
 		return
 	}
+	if h == nil || h.registry == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "desktop lab registry unavailable"})
+		return
+	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "desktops": h.registry.List(actor.ID, actor.Role == "admin")})
 }
 
 func (h *VMLabDesktopHandler) Report(c *gin.Context) {
 	actor, ok := actorFromContext(c)
 	if !ok {
+		return
+	}
+	if h == nil || h.registry == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "desktop lab registry unavailable"})
 		return
 	}
 	var body struct {
@@ -48,7 +56,9 @@ func (h *VMLabDesktopHandler) Report(c *gin.Context) {
 		OnBattery    bool `json:"onBattery"`
 		DrillAllowed bool `json:"drillAllowed"`
 	}
-	if err := json.NewDecoder(io.LimitReader(c.Request.Body, 1<<20)).Decode(&body); err != nil {
+	dec := json.NewDecoder(io.LimitReader(c.Request.Body, 1<<20))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&body); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid desktop lab report"})
 		return
 	}

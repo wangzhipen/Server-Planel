@@ -78,12 +78,12 @@ export function describeSuggestion(item: RuleFatigue, t: (key: string, values?: 
     : t("alertTuning.fatigue.durationChange", { from: item.durationSeconds, to: suggestion.durationSeconds });
 }
 
-export function FatigueCard({ hostName }: { hostName: (id?: string) => string }) {
+export function FatigueCard({ hostName, refresh = 0 }: { hostName: (id?: string) => string; refresh?: number }) {
   const { t } = useI18n();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
   const [busy, setBusy] = useState("");
-  const result = useV8Query((signal) => v8Api.call<{ items: RuleFatigue[]; days?: number }>("GET", "/api/v8/alert-center/fatigue", undefined, { signal }), [], { passSignal: true });
+  const result = useV8Query((signal) => v8Api.call<{ items: RuleFatigue[]; days?: number }>("GET", "/api/v8/alert-center/fatigue", undefined, { signal }), [refresh], { passSignal: true, dedupKey: "alert-fatigue" });
   const days = result.data?.days || 30;
   const items = result.data?.items || [];
   if (result.error) return null; // not an administrator, or no rules

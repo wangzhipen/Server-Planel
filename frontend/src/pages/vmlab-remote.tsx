@@ -17,14 +17,18 @@ export function RemoteComputers({ onNavigate }: { onNavigate: (path: string) => 
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
   const [desktops, setDesktops] = useState<V8VMLabDesktop[] | null>(null);
+  const [loadError, setLoadError] = useState("");
   const [acting, setActing] = useState("");
   const [selected, setSelected] = useState("");
   const load = useCallback(() => {
-    void v8Api.call<V8VMLabDesktopList>("GET", "/api/v8/vmlab/desktops").then((answer) => setDesktops(answer.desktops || []), () => setDesktops((current) => current || []));
+    void v8Api.call<V8VMLabDesktopList>("GET", "/api/v8/vmlab/desktops").then(
+      (answer) => { setDesktops(answer.desktops || []); setLoadError(""); },
+      (err) => { setLoadError(err instanceof Error ? err.message : String(err)); setDesktops((current) => current || []); },
+    );
   }, []);
   useEffect(() => {
     load();
-    const timer = window.setInterval(load, 5000);
+    const timer = window.setInterval(() => { if (!document.hidden) load(); }, 5000);
     return () => window.clearInterval(timer);
   }, [load]);
   const act = async (desktop: V8VMLabDesktop, machine: V8VMLabDesktopMachine, action: string) => {
@@ -40,7 +44,8 @@ export function RemoteComputers({ onNavigate }: { onNavigate: (path: string) => 
       setActing("");
     }
   };
-  if (desktops === null) return null;
+  if (desktops === null) return <p className="py-6 text-center text-xs text-muted-foreground">{tx("正在读取已连接的电脑…", "Loading connected computers…")}</p>;
+  if (loadError && desktops.length === 0) return <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive">{tx("读取远程电脑失败：{err}", "Failed to load computers: {err}", { err: loadError })}</p>;
   const statusText: Record<string, string> = { running: tx("运行中", "Running"), stopped: tx("已关机", "Stopped"), paused: tx("已暂停", "Paused") };
   const actionText: Record<string, string> = { start: tx("开机", "start"), shutdown: tx("关机", "shut down"), reboot: tx("重启", "restart"), poweroff: tx("强制断电", "power off"), snapshot: tx("拍快照", "snapshot") };
 

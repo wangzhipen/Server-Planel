@@ -25,6 +25,7 @@ export function runtimeEventInvalidatesKey(event: InvalidationEvent, key: string
   if (type.startsWith("deployment.")) return includes("deployment","task");
   if (type.startsWith("backup.") || type.startsWith("restore.")) return includes("backup","restore","task");
   if (type.startsWith("notification.")) return includes("notification");
+  if (type.startsWith("alert.")) return includes("alert", "inbox", "dashboard");
   if (type.startsWith("ai.")) return includes("ai","conversation");
   return false;
 }

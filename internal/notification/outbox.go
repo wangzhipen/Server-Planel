@@ -9,8 +9,8 @@ import (
 )
 
 const outboxKey = "notify.outbox.v1"
-const outboxLimit = 256
-const outboxBytes = 2 << 20
+const outboxLimit = 1024
+const outboxBytes = 8 << 20
 
 // Payloads are encrypted; jobs carry channel IDs rather than stale credentials.
 // Delivery is at-least-once: a crash after remote acceptance can cause a repeat.
@@ -86,7 +86,7 @@ func (c *Channels) enqueue(message Message) int {
 	}
 	var payload string
 	if err == nil && len(targets) > 0 {
-		data, _ := json.Marshal(struct{ Kind, Title, Text, Level string }{message.Kind, message.Title, message.Text, message.Level})
+		data, _ := json.Marshal(struct{ Kind, Title, Text, Level, Source, Link string }{message.Kind, message.Title, message.Text, message.Level, message.Source, message.Link})
 		payload, err = c.seal(string(data))
 	}
 	newJobs := make([]deliveryJob, 0, len(targets))

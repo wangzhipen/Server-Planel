@@ -19,10 +19,22 @@ import { EventsTab } from "@/pages/alerts/events-tab";
 import { InsightsTab } from "@/pages/alerts/insights-tab";
 import { RulesTab } from "@/pages/alerts/rules-tab";
 import { SilencesTab } from "@/pages/alerts/silences-tab";
+import { PoliciesTab } from "@/pages/alerts/policies-tab";
+
+type AlertTab = "events" | "insights" | "stats" | "rules" | "silences" | "policies" | "autopilot";
 
 export function AlertCenterPage({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { t, tx } = useI18n();
-  const [tab, setTab] = useState<"events" | "insights" | "stats" | "rules" | "silences" | "autopilot">(() => (linkedTab(new URLSearchParams(window.location.search).get("tab"))));
+  const [tab, setTabState] = useState<AlertTab>(() => linkedTab(new URLSearchParams(window.location.search).get("tab")));
+  const setTab = (next: AlertTab) => {
+    setTabState(next);
+    try {
+      const url = new URL(window.location.href);
+      if (next === "events") url.searchParams.delete("tab");
+      else url.searchParams.set("tab", next);
+      window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    } catch { /* ignore history errors */ }
+  };
   const session = useV8Query((signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true, dedupKey: "current-session" });
   const isAdmin = session.data?.user?.role === "admin";
   const [refresh, setRefresh] = useState(0);
@@ -49,22 +61,24 @@ export function AlertCenterPage({ onNavigate }: { onNavigate: (path: string) => 
             { value: "stats", label: tx("统计", "Statistics") },
             { value: "rules", label: tx("主机规则", "Host rules") },
             { value: "silences", label: tx("静默与维护窗口", "Silences & windows") },
-            ...(isAdmin ? [{ value: "autopilot" as const, label: tx("简报与自动处置", "Brief & autopilot") }] : []),
+            ...(isAdmin ? [{ value: "policies" as const, label: tx("路由与抑制", "Routing & policies") }, { value: "autopilot" as const, label: tx("简报与自动处置", "Brief & autopilot") }] : []),
           ]}
         />
         <PageActions><Button variant="outline" size="sm" onClick={reload}><RefreshCw className="h-4 w-4" />{tx("刷新", "Refresh")}</Button></PageActions>
       </div>
       {tab === "events" && <EventsTab tx={tx} refresh={refresh} reload={reload} hosts={hostOptions} hostName={hostName} onNavigate={onNavigate} onSilences={() => setTab("silences")} />}
       {tab === "insights" && <div className="space-y-4"><NoiseCard refresh={refresh} hostName={hostName} onRules={() => setTab("rules")} onChanged={reload} /><InsightsTab tx={tx} refresh={refresh} hostName={hostName} /><CapacityReport refresh={refresh} onNavigate={onNavigate} /></div>}
-      {tab === "stats" && <div className="space-y-4"><AlertStats refresh={refresh} hostName={hostName} /><FatigueCard hostName={hostName} /></div>}
-      {tab === "rules" && <RulesTab tx={tx} refresh={refresh} reload={reload} hosts={hostOptions} hostName={hostName} />}
+      {tab === "stats" && <div className="space-y-4"><AlertStats refresh={refresh} hostName={hostName} /><FatigueCard refresh={refresh} hostName={hostName} /></div>}
+      {tab === "rules" && <RulesTab tx={tx} refresh={refresh} reload={reload} hosts={hostOptions} hostName={hostName} onNavigate={onNavigate} />}
       {tab === "silences" && <SilencesTab tx={tx} refresh={refresh} reload={reload} hosts={hostOptions} hostName={hostName} />}
+      {tab === "policies" && isAdmin && <PoliciesTab tx={tx} refresh={refresh} hosts={hostOptions} />}
       {tab === "autopilot" && isAdmin && <AutopilotSettings hosts={hostOptions} hostName={hostName} />}
     </div>
   );
 }
 
-/** The tab a link (?tab=…) opens: the brief links to insights and the autopilot settings. */
-function linkedTab(value: string | null): "events" | "insights" | "autopilot" {
-  return value === "autopilot" || value === "insights" ? value : "events";
+/** The tab a link (?tab=…) opens. */
+function linkedTab(value: string | null): AlertTab {
+  if (value === "insights" || value === "stats" || value === "rules" || value === "silences" || value === "policies" || value === "autopilot") return value;
+  return "events";
 }

@@ -288,7 +288,7 @@ func (h *Hub) releaseEnded(ctx context.Context, now time.Time) {
 		return
 	}
 	for _, silence := range silences {
-		if silence.Kind == "" || silence.EndsAt == nil || silence.EndsAt.After(now) || now.Sub(*silence.EndsAt) > 10*time.Minute || len(silence.HostIDs) != 1 {
+		if silence.EndsAt == nil || silence.EndsAt.After(now) || now.Sub(*silence.EndsAt) > 10*time.Minute {
 			continue
 		}
 		h.mu.Lock()
@@ -302,12 +302,16 @@ func (h *Hub) releaseEnded(ctx context.Context, now time.Time) {
 			continue
 		}
 		name := nonEmpty(silence.Name, silence.ID)
-		events, _, err := h.Store.ListEvents(ctx, Filter{State: Firing, HostID: silence.HostIDs[0], Limit: 200})
+		filter := Filter{State: Firing, Limit: 500}
+		if len(silence.HostIDs) == 1 {
+			filter.HostID = silence.HostIDs[0]
+		}
+		events, _, err := h.Store.ListEvents(ctx, filter)
 		if err != nil {
 			continue
 		}
 		for _, event := range events {
-			if event.Silenced != name || event.NotifiedAt != nil || event.IncidentID != "" {
+			if (event.Silenced != name && event.Silenced != silence.ID) || event.NotifiedAt != nil || event.IncidentID != "" {
 				continue
 			}
 			signal := Signal{Source: event.Source, Key: event.Key, Level: event.Level, Title: event.Title, Text: event.Text, HostID: event.HostID, Link: h.link(event.ID)}

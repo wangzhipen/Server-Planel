@@ -116,7 +116,18 @@ export function NetworksSection({ networks, isAdmin, onChanged }: { networks: V8
   return (
     <Section title={<span className="flex items-center gap-2"><Network className="h-4 w-4" />{tx("网络", "Networks")}</span>}>
       {networks.length === 0 ? <p className="text-sm text-muted-foreground">{tx("还没有网络。", "No networks yet.")}</p> : (
-        <ul className="space-y-1 text-sm">{networks.map((network) => <li key={network.id} className="flex flex-wrap items-center gap-2"><span className="font-medium">{network.id}</span><span className="num text-muted-foreground">{network.cidr}</span><Badge variant={network.state === "disabled" ? "secondary" : "success"}>{statusText(network.state, t)}</Badge></li>)}</ul>
+        <ul className="space-y-2 text-sm">{networks.map((network) => (
+          <li key={network.id} className="rounded-lg border bg-muted/20 px-3 py-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium">{network.id}</span>
+              <span className="num text-muted-foreground">{network.cidr}</span>
+              {network.gateway && <span className="num text-xs text-muted-foreground">{tx("网关", "GW")} {network.gateway}</span>}
+              {network.poolStart && network.poolEnd && <span className="num text-xs text-muted-foreground">{tx("地址池", "Pool")} {network.poolStart}–{network.poolEnd}</span>}
+              <Badge variant={network.state === "disabled" ? "secondary" : "success"}>{statusText(network.state, t)}</Badge>
+            </div>
+            {network.checkReason && <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">{network.checkReason}</p>}
+          </li>
+        ))}</ul>
       )}
       {isAdmin && (
         <form onSubmit={(event) => void submit(event)} className="mt-3 grid gap-2 border-t pt-3 sm:grid-cols-3 xl:grid-cols-6">

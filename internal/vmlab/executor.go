@@ -111,7 +111,20 @@ const (
 	ExecutorSealSeed               ExecutorOperation = "instance.seed.seal"
 	ExecutorOpenConsole            ExecutorOperation = "instance.console.open"
 	// ExecutorSetEgress sets a restore-drill machine's outbound rule.
-	ExecutorSetEgress ExecutorOperation = "instance.egress"
+	ExecutorSetEgress      ExecutorOperation = "instance.egress"
+	ExecutorForceStop      ExecutorOperation = "instance.force-stop"
+	ExecutorAutostart      ExecutorOperation = "instance.autostart"
+	ExecutorSnapshotList   ExecutorOperation = "instance.snapshot.list"
+	ExecutorSnapshotCreate ExecutorOperation = "instance.snapshot.create"
+	ExecutorSnapshotRevert ExecutorOperation = "instance.snapshot.revert"
+	ExecutorSnapshotDelete ExecutorOperation = "instance.snapshot.delete"
+	ExecutorDomainStats    ExecutorOperation = "instance.stats"
+	ExecutorResize         ExecutorOperation = "instance.resize"
+	ExecutorBackupList     ExecutorOperation = "instance.backup.list"
+	ExecutorBackupCreate   ExecutorOperation = "instance.backup.create"
+	ExecutorBackupDelete   ExecutorOperation = "instance.backup.delete"
+	ExecutorMedia          ExecutorOperation = "instance.media"
+	ExecutorVNCDisplay     ExecutorOperation = "instance.vnc"
 )
 
 // ProvisionSpec is deliberately closed: it carries approved identifiers and
@@ -135,13 +148,56 @@ type ProvisionSpec struct {
 	SSHHostPrivateKey string      `json:"sshHostPrivateKey"`
 }
 
+type SnapshotInfo struct {
+	Name        string `json:"name"`
+	State       string `json:"state,omitempty"`
+	CreatedAt   string `json:"createdAt,omitempty"`
+	Description string `json:"description,omitempty"`
+}
+
+type DomainStats struct {
+	State           string `json:"state"`
+	CPUTimeNs       uint64 `json:"cpuTimeNs"`
+	VCPUCount       uint32 `json:"vCpuCount"`
+	MemCurrentKiB   uint64 `json:"memCurrentKiB"`
+	MemAvailableKiB uint64 `json:"memAvailableKiB"`
+	MemUnusedKiB    uint64 `json:"memUnusedKiB"`
+	DiskReadBytes   uint64 `json:"diskReadBytes"`
+	DiskWriteBytes  uint64 `json:"diskWriteBytes"`
+	NetRxBytes      uint64 `json:"netRxBytes"`
+	NetTxBytes      uint64 `json:"netTxBytes"`
+}
+
+type BackupInfo struct {
+	Name      string `json:"name"`
+	SizeBytes int64  `json:"sizeBytes"`
+	CreatedAt string `json:"createdAt"`
+}
+
+type ResizeSpec struct {
+	VCPU            uint32 `json:"vCpu,omitempty"`
+	MemoryBytes     uint64 `json:"memoryBytes,omitempty"`
+	SystemDiskBytes uint64 `json:"systemDiskBytes,omitempty"`
+}
+
+type MediaSpec struct {
+	Action  string `json:"action"` // eject | insert
+	ISOName string `json:"isoName,omitempty"`
+}
+
 type ExecutorRequest struct {
-	Operation  ExecutorOperation `json:"operation"`
-	Network    *NetworkSpec      `json:"network,omitempty"`
-	Instance   *ProvisionSpec    `json:"instance,omitempty"`
-	InstanceID string            `json:"instanceId,omitempty"`
-	ImageID    string            `json:"imageId,omitempty"`
-	Egress     *EgressSpec       `json:"egress,omitempty"`
+	Operation    ExecutorOperation `json:"operation"`
+	Network      *NetworkSpec      `json:"network,omitempty"`
+	Instance     *ProvisionSpec    `json:"instance,omitempty"`
+	InstanceID   string            `json:"instanceId,omitempty"`
+	ImageID      string            `json:"imageId,omitempty"`
+	Egress       *EgressSpec       `json:"egress,omitempty"`
+	Autostart    *bool             `json:"autostart,omitempty"`
+	SnapshotName string            `json:"snapshotName,omitempty"`
+	SnapshotNote string            `json:"snapshotNote,omitempty"`
+	Resize       *ResizeSpec       `json:"resize,omitempty"`
+	BackupName   string            `json:"backupName,omitempty"`
+	Media        *MediaSpec        `json:"media,omitempty"`
 }
 
 type ExecutorHostFacts struct {
@@ -171,6 +227,11 @@ type ExecutorResponse struct {
 	Reason      string             `json:"reason,omitempty"`
 	SSHHostKey  string             `json:"sshHostKey,omitempty"`
 	DataPresent bool               `json:"dataPresent"`
+	Autostart   bool               `json:"autostart,omitempty"`
+	Snapshots   []SnapshotInfo     `json:"snapshots,omitempty"`
+	Stats       *DomainStats       `json:"stats,omitempty"`
+	Backups     []BackupInfo       `json:"backups,omitempty"`
+	VNCDisplay  string             `json:"vncDisplay,omitempty"`
 }
 
 func executorErrorCode(err error) string {
@@ -293,15 +354,59 @@ func (r ExecutorRequest) Validate() error {
 		if err != nil || id.String() != r.InstanceID || r.Network == nil || r.Network.Validate() != nil || r.Instance != nil || r.ImageID != "" {
 			return ErrInvalidInput
 		}
-	case ExecutorInspect, ExecutorStart, ExecutorStop, ExecutorSealSeed, ExecutorOpenConsole:
+	case ExecutorInspect, ExecutorStart, ExecutorStop, ExecutorForceStop, ExecutorSealSeed, ExecutorOpenConsole, ExecutorSnapshotList, ExecutorDomainStats, ExecutorBackupList, ExecutorVNCDisplay:
 		id, err := uuid.Parse(r.InstanceID)
 		if err != nil || id.String() != r.InstanceID || r.Network != nil || r.Instance != nil || r.ImageID != "" {
+			return ErrInvalidInput
+		}
+	case ExecutorResize:
+		id, err := uuid.Parse(r.InstanceID)
+		if err != nil || id.String() != r.InstanceID || r.Resize == nil || r.Network != nil || r.Instance != nil || r.ImageID != "" {
+			return ErrInvalidInput
+		}
+		if (r.Resize.VCPU > MaxVCPU) || (r.Resize.MemoryBytes > 0 && (r.Resize.MemoryBytes < MinGuestMemory || r.Resize.MemoryBytes%MiB != 0)) || (r.Resize.SystemDiskBytes > 0 && (r.Resize.SystemDiskBytes < MinSystemDisk || r.Resize.SystemDiskBytes > MaxDiskSize || r.Resize.SystemDiskBytes%MiB != 0)) {
+			return ErrInvalidInput
+		}
+	case ExecutorBackupCreate, ExecutorBackupDelete:
+		id, err := uuid.Parse(r.InstanceID)
+		if err != nil || id.String() != r.InstanceID || !validSnapshotName(r.BackupName) || r.Network != nil || r.Instance != nil || r.ImageID != "" {
+			return ErrInvalidInput
+		}
+	case ExecutorMedia:
+		id, err := uuid.Parse(r.InstanceID)
+		if err != nil || id.String() != r.InstanceID || r.Media == nil || (r.Media.Action != "eject" && r.Media.Action != "insert") {
+			return ErrInvalidInput
+		}
+		if r.Media.Action == "insert" && (!validSnapshotName(strings.TrimSuffix(r.Media.ISOName, ".iso")) || !strings.HasSuffix(r.Media.ISOName, ".iso")) {
+			return ErrInvalidInput
+		}
+	case ExecutorAutostart:
+		id, err := uuid.Parse(r.InstanceID)
+		if err != nil || id.String() != r.InstanceID || r.Autostart == nil || r.Network != nil || r.Instance != nil || r.ImageID != "" {
+			return ErrInvalidInput
+		}
+	case ExecutorSnapshotCreate, ExecutorSnapshotRevert, ExecutorSnapshotDelete:
+		id, err := uuid.Parse(r.InstanceID)
+		if err != nil || id.String() != r.InstanceID || !validSnapshotName(r.SnapshotName) || len(r.SnapshotNote) > 256 || r.Network != nil || r.Instance != nil || r.ImageID != "" {
 			return ErrInvalidInput
 		}
 	default:
 		return ErrInvalidInput
 	}
 	return nil
+}
+
+func validSnapshotName(name string) bool {
+	if len(name) == 0 || len(name) > 64 {
+		return false
+	}
+	for i, ch := range name {
+		ok := (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || (i > 0 && (ch == '.' || ch == '_' || ch == '-'))
+		if !ok {
+			return false
+		}
+	}
+	return true
 }
 
 func validSerialConsolePath(path string) bool {

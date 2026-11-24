@@ -178,9 +178,9 @@ func (h executorHandler) ServeHTTP(w http.ResponseWriter, request *http.Request)
 	timeout := 20 * time.Second
 	if input.Operation == ExecutorProvision || input.Operation == ExecutorEnsureNetwork {
 		timeout = 90 * time.Second
-	} else if input.Operation == ExecutorStop {
+	} else if input.Operation == ExecutorStop || input.Operation == ExecutorSnapshotCreate || input.Operation == ExecutorSnapshotRevert || input.Operation == ExecutorSnapshotDelete {
 		timeout = 60 * time.Second
-	} else if input.Operation == ExecutorPurgeInstance {
+	} else if input.Operation == ExecutorPurgeInstance || input.Operation == ExecutorBackupCreate {
 		timeout = 3 * time.Minute
 	}
 	ctx, cancel := context.WithTimeout(request.Context(), timeout)
@@ -248,6 +248,32 @@ func (h executorHandler) dispatch(ctx context.Context, input ExecutorRequest) (E
 		return h.backend.Start(ctx, input.InstanceID)
 	case ExecutorStop:
 		return h.backend.Stop(ctx, input.InstanceID)
+	case ExecutorForceStop:
+		return h.backend.ForceStop(ctx, input.InstanceID)
+	case ExecutorAutostart:
+		return h.backend.SetAutostart(ctx, input.InstanceID, input.Autostart != nil && *input.Autostart)
+	case ExecutorSnapshotList:
+		return h.backend.ListSnapshots(ctx, input.InstanceID)
+	case ExecutorSnapshotCreate:
+		return h.backend.CreateSnapshot(ctx, input.InstanceID, input.SnapshotName, input.SnapshotNote)
+	case ExecutorSnapshotRevert:
+		return h.backend.RevertSnapshot(ctx, input.InstanceID, input.SnapshotName)
+	case ExecutorSnapshotDelete:
+		return h.backend.DeleteSnapshot(ctx, input.InstanceID, input.SnapshotName)
+	case ExecutorDomainStats:
+		return h.backend.DomainStats(ctx, input.InstanceID)
+	case ExecutorResize:
+		return h.backend.Resize(ctx, input.InstanceID, *input.Resize)
+	case ExecutorBackupList:
+		return h.backend.ListBackups(ctx, input.InstanceID)
+	case ExecutorBackupCreate:
+		return h.backend.CreateBackup(ctx, input.InstanceID, input.BackupName)
+	case ExecutorBackupDelete:
+		return h.backend.DeleteBackup(ctx, input.InstanceID, input.BackupName)
+	case ExecutorMedia:
+		return h.backend.ChangeMedia(ctx, input.InstanceID, *input.Media)
+	case ExecutorVNCDisplay:
+		return h.backend.VNCDisplay(ctx, input.InstanceID)
 	case ExecutorRetainInstance:
 		return h.backend.Retain(ctx, input.InstanceID, *input.Network)
 	case ExecutorPurgeInstance:

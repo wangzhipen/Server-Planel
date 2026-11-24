@@ -646,6 +646,11 @@ ALTER TABLE alert_hub_events ADD COLUMN IF NOT EXISTS escalated text NOT NULL DE
 CREATE INDEX IF NOT EXISTS alert_hub_events_active ON alert_hub_events(source, key) WHERE state <> 'resolved';
 CREATE INDEX IF NOT EXISTS alert_hub_events_incident ON alert_hub_events(incident_id) WHERE incident_id <> '';
 CREATE INDEX IF NOT EXISTS alert_hub_events_last ON alert_hub_events(last_at DESC);
+CREATE INDEX IF NOT EXISTS alert_hub_events_host_last ON alert_hub_events(host_id, last_at DESC) WHERE host_id <> '';
+CREATE INDEX IF NOT EXISTS alert_hub_events_state_last ON alert_hub_events(state, last_at DESC);
+CREATE INDEX IF NOT EXISTS alert_instances_state_fired ON alert_instances(state, fired_at DESC);
+CREATE INDEX IF NOT EXISTS alert_instances_host_state ON alert_instances(host_id, state);
+CREATE INDEX IF NOT EXISTS alert_events_instance_occurred ON alert_events(alert_instance_id, occurred_at DESC);
 CREATE TABLE IF NOT EXISTS alert_hub_silences (
  id text PRIMARY KEY,
  name text NOT NULL,

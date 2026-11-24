@@ -145,6 +145,28 @@ func (r *Registry) Report(owner, computerID, name, client string, machines []Mac
 		return nil, ErrDenied
 	}
 	if computer == nil {
+		// Enforce per-owner (20) and global (200) caps to prevent unbounded memory growth.
+		const maxPerOwner = 20
+		const maxGlobal = 200
+		ownerCount := 0
+		var oldestOwnerID, oldestGlobalID string
+		var oldestOwnerAt, oldestGlobalAt time.Time
+		for id, c := range r.computers {
+			if oldestGlobalID == "" || c.SeenAt.Before(oldestGlobalAt) {
+				oldestGlobalID, oldestGlobalAt = id, c.SeenAt
+			}
+			if c.Owner == owner {
+				ownerCount++
+				if oldestOwnerID == "" || c.SeenAt.Before(oldestOwnerAt) {
+					oldestOwnerID, oldestOwnerAt = id, c.SeenAt
+				}
+			}
+		}
+		if ownerCount >= maxPerOwner && oldestOwnerID != "" {
+			delete(r.computers, oldestOwnerID)
+		} else if len(r.computers) >= maxGlobal && oldestGlobalID != "" {
+			delete(r.computers, oldestGlobalID)
+		}
 		computer = &Computer{ID: computerID, Owner: owner}
 		r.computers[computerID] = computer
 	}
@@ -238,7 +260,13 @@ func (r *Registry) Queue(user string, admin bool, computerID, machineID, name st
 	if !found {
 		return Action{}, ErrNotFound
 	}
-	if len(computer.Actions) >= maxActions {
+	pending := 0
+	for _, a := range computer.Actions {
+		if a.State == "queued" || a.State == "sent" {
+			pending++
+		}
+	}
+	if pending >= maxActions {
 		return Action{}, ErrInvalid
 	}
 	id := make([]byte, 8)
@@ -298,7 +326,13 @@ func (r *Registry) QueueDrill(user string, admin bool, computerID, machineID, na
 			return Action{}, ErrNotFound
 		}
 	}
-	if len(computer.Actions) >= maxActions {
+	pending := 0
+	for _, a := range computer.Actions {
+		if a.State == "queued" || a.State == "sent" {
+			pending++
+		}
+	}
+	if pending >= maxActions {
 		return Action{}, ErrInvalid
 	}
 	copied := map[string]string{}

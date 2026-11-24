@@ -347,8 +347,16 @@ func (r *PostgresRepository) FinishDeleteOperation(ctx context.Context, instance
 			return err
 		}
 	} else {
-		if _, err := tx.ExecContext(ctx, `UPDATE vmlab_capacity SET disk_committed_bytes=CASE WHEN disk_committed_bytes >= $1 THEN disk_committed_bytes-$1 ELSE 0 END,updated_at=$2 WHERE id='local'`, disk, at.UTC()); err != nil {
-			return err
+		var remainingDisk uint64
+		_ = tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(size_bytes),0) FROM vmlab_disks WHERE instance_id=$1`, instanceID).Scan(&remainingDisk)
+		if payload.PreviousState != StateFailed || remainingDisk > 0 {
+			releaseDisk := disk
+			if payload.PreviousState == StateFailed && remainingDisk < releaseDisk {
+				releaseDisk = remainingDisk
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE vmlab_capacity SET disk_committed_bytes=CASE WHEN disk_committed_bytes >= $1 THEN disk_committed_bytes-$1 ELSE 0 END,updated_at=$2 WHERE id='local'`, releaseDisk, at.UTC()); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM vmlab_ip_leases WHERE instance_id=$1`, instanceID); err != nil {
 			return err
@@ -356,6 +364,7 @@ func (r *PostgresRepository) FinishDeleteOperation(ctx context.Context, instance
 		if _, err := tx.ExecContext(ctx, `DELETE FROM vmlab_disks WHERE instance_id=$1`, instanceID); err != nil {
 			return err
 		}
+		_, _ = tx.ExecContext(ctx, `DELETE FROM vmlab_instance_labels WHERE instance_id=$1`, instanceID)
 		if _, err := tx.ExecContext(ctx, `UPDATE vmlab_instances SET state=$1,reason='VM, Host record, and managed disks were purged',host_id=NULL,ssh_host_key='',ssh_host_key_private_enc='',updated_at=$2 WHERE id=$3`, StateDeleted, at.UTC(), instanceID); err != nil {
 			return err
 		}

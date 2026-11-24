@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { Check, Loader2, Plus, X } from "lucide-react";
 import { v8Api } from "@/api/v8";
-import type { V8CredentialPublic, V8VMLabCreateRequest, V8VMLabImage, V8VMLabNetwork } from "@/api/generated/v8";
+import type { V8CredentialPublic, V8VMLabCapacity, V8VMLabCreateRequest, V8VMLabImage, V8VMLabNetwork } from "@/api/generated/v8";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
@@ -16,8 +16,8 @@ import { Select } from "@/components/ui/select";
 import { record, requireSuccess } from "@/pages/vmlab/server/shared";
 
 // CreateWizard: system, size, access, confirm; one request at the end.
-export function CreateWizard({ images, networks, credentials, names, onOpenAccess, onClose, onCreated }: {
-  images: V8VMLabImage[]; networks: V8VMLabNetwork[]; credentials: V8CredentialPublic[]; names: string[];
+export function CreateWizard({ images, networks, credentials, names, capacity, onOpenAccess, onClose, onCreated }: {
+  images: V8VMLabImage[]; networks: V8VMLabNetwork[]; credentials: V8CredentialPublic[]; names: string[]; capacity?: V8VMLabCapacity;
   onOpenAccess: () => void; onClose: () => void; onCreated: (instanceId: string) => void;
 }) {
   const { t, tx } = useI18n();
@@ -88,6 +88,20 @@ export function CreateWizard({ images, networks, credentials, names, onOpenAcces
             </div>
           ))}
           {step === 1 && (<>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs text-muted-foreground">{tx("快捷规格：", "Presets:")}</span>
+              {[{ label: "1C · 2G · 20G", vCpu: "1", memoryGiB: "2", systemDiskGiB: "20" }, { label: "2C · 4G · 40G", vCpu: "2", memoryGiB: "4", systemDiskGiB: "40" }, { label: "4C · 8G · 60G", vCpu: "4", memoryGiB: "8", systemDiskGiB: "60" }].map((preset) => (
+                <Button key={preset.label} type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => set({ vCpu: preset.vCpu, memoryGiB: preset.memoryGiB, systemDiskGiB: String(Math.max(Number(preset.systemDiskGiB), image?.minimumDiskGb || 4)) })}>{preset.label}</Button>
+              ))}
+            </div>
+            {capacity && (() => {
+              const freeCpu = Math.max(0, capacity.cpuTotal - capacity.cpuHostReserve - capacity.cpuCommitted);
+              const freeMemGiB = Math.max(0, Math.floor((capacity.memoryTotalBytes - capacity.memoryHostReserveBytes - capacity.memoryCommittedBytes) / 1024 ** 3));
+              const freeDiskGiB = Math.max(0, Math.floor((capacity.diskTotalBytes - capacity.diskHostReserveBytes - capacity.diskCommittedBytes) / 1024 ** 3));
+              const needDisk = Number(form.systemDiskGiB) + dataDisks.reduce((sum, d) => sum + Number(d.sizeGiB || 0), 0);
+              const over = Number(form.vCpu) > freeCpu || Number(form.memoryGiB) > freeMemGiB || needDisk > freeDiskGiB;
+              return <p className={cn("rounded-lg border px-3 py-2 text-xs", over ? "border-destructive/40 bg-destructive/5 text-destructive" : "bg-muted/30 text-muted-foreground")}>{tx("宿主机剩余可分配：{cpu} vCPU · {mem} GiB 内存 · {disk} GiB 硬盘", "Host headroom: {cpu} vCPU · {mem} GiB RAM · {disk} GiB disk", { cpu: freeCpu, mem: freeMemGiB, disk: freeDiskGiB })}{over ? tx("（当前配置超出剩余配额）", " (exceeds available quota)") : ""}</p>;
+            })()}
             <div className="grid gap-3 sm:grid-cols-3">
               <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("vmlab.vcpu")}</span><Input type="number" min={1} max={64} value={form.vCpu} onChange={(event) => set({ vCpu: event.target.value })} className={`w-auto ${field}`} /></label>
               <label className="space-y-1 text-sm"><span className="text-muted-foreground">{t("vmlab.memoryGiB")}</span><Input type="number" min={1} value={form.memoryGiB} onChange={(event) => set({ memoryGiB: event.target.value })} className={`w-auto ${field}`} /></label>

@@ -1,9 +1,10 @@
 // Alert events: the list, the timeline and log clusters.
 import { openContextMenu, type ContextMenuItem } from "@/lib/context-menu";
 import { copyItem, hostMenuItems } from "@/lib/entity-menus";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRemembered } from "@/lib/remembered";
 import { BellOff, Check, CheckCheck, Layers } from "lucide-react";
+import { Checkbox } from "@/components/ui/checkbox";
 import { v8Api } from "@/api/v8";
 import type { V8AlertCenterEvent, V8AlertCenterEvents, V8AlertCenterSilences } from "@/api/generated/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
@@ -57,21 +58,30 @@ export function EventsTab({ tx, refresh, reload, hosts, hostName, onNavigate, on
   const [state, setState] = useRemembered(focus ? "" : "alerts.state", focus ? "" : "firing");
   const [source, setSource] = useRemembered("alerts.source", "");
   const [level, setLevel] = useRemembered("alerts.level", "");
+  const [hostFilter, setHostFilter] = useRemembered("alerts.host", "");
+  const [groupBy, setGroupBy] = useRemembered("alerts.groupBy", "flat");
   const [query, setQuery] = useRemembered("alerts.query", "");
   const [offset, setOffset] = useState(0);
   const [open, setOpen] = useState(focus);
   const [busy, setBusy] = useState("");
+  const [selected, setSelected] = useState<string[]>([]);
+  const [autoTick, setAutoTick] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => setAutoTick((v) => v + 1), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
   const params = new URLSearchParams();
   if (state) params.set("state", state);
   if (source) params.set("source", source);
   if (level) params.set("level", level);
+  if (hostFilter) params.set("hostId", hostFilter);
   if (query.trim()) params.set("q", query.trim());
   // An incident stands for its alerts; they are listed under it.
   params.set("topLevel", "1");
   params.set("limit", String(pageSize));
   params.set("offset", String(offset));
   const qs = params.toString();
-  const events = useV8Query<V8AlertCenterEvents>((signal) => v8Api.call("GET", `/api/v8/alert-center/events?${qs}`, undefined, { signal }), [refresh, qs], { passSignal: true, dedupKey: `alert-center-${qs}` });
+  const events = useV8Query<V8AlertCenterEvents>((signal) => v8Api.call("GET", `/api/v8/alert-center/events?${qs}`, undefined, { signal }), [refresh, autoTick, qs], { passSignal: true, dedupKey: `alert-center-${qs}` });
   const session = useV8Query((signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true, dedupKey: "current-session" });
   const isAdmin = session.data?.user?.role === "admin";
   const silences = useV8Query<V8AlertCenterSilences>((signal) => v8Api.call("GET", "/api/v8/alert-center/silences", undefined, { signal }), [refresh], { passSignal: true, dedupKey: "alert-silences" });
@@ -118,6 +128,62 @@ export function EventsTab({ tx, refresh, reload, hosts, hostName, onNavigate, on
     }
   }
 
+  async function ackAll() {
+    setBusy("bulk");
+    try {
+      const res = await v8Api.call<{ acknowledged?: number }>("POST", "/api/v8/alert-center/events/ack-all");
+      toast(tx("已全部确认", "All acknowledged"), tx("共确认 {n} 条未确认告警", "Acknowledged {n} alerts", { n: res.acknowledged ?? 0 }));
+      setSelected([]);
+      inboxChanged();
+      reload();
+    } catch (error) {
+      toast(tx("操作失败", "Action failed"), errorMessage(error, t));
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function bulkAct(action: "ack" | "close" | "silence2h") {
+    const targets = items.filter((item) => selected.includes(item.id) && item.state !== "resolved");
+    if (!targets.length) return;
+    setBusy("bulk");
+    try {
+      let ok = 0;
+      for (const item of targets) {
+        try {
+          if (action === "silence2h") {
+            const ends = new Date(Date.now() + 2 * 3600_000).toISOString();
+            await v8Api.call("POST", "/api/v8/alert-center/silences", { name: tx("静默 2 小时：{title}", "Silence 2h: {title}", { title: item.title.slice(0, 50) }), sources: [item.source], hostIds: item.hostId ? [item.hostId] : [], match: item.key.length <= 200 ? item.key : "", endsAt: ends, enabled: true });
+          } else {
+            await v8Api.call("POST", `/api/v8/alert-center/events/${encodeURIComponent(item.id)}/${action}`);
+          }
+          ok += 1;
+        } catch { /* continue remaining */ }
+      }
+      toast(tx("批量操作完成", "Bulk action done"), tx("已处理 {n} 条告警", "Processed {n} alert(s)", { n: ok }));
+      setSelected([]);
+      inboxChanged();
+      reload();
+    } finally {
+      setBusy("");
+    }
+  }
+
+  const toggleSelect = (id: string, checked: boolean) => setSelected((prev) => checked ? (prev.includes(id) ? prev : [...prev, id]) : prev.filter((item) => item !== id));
+  const grouped = useMemo(() => {
+    if (groupBy === "flat") return [{ label: "", list: items }];
+    const map = new Map<string, AlertEvent[]>();
+    for (const item of items) {
+      const k = groupBy === "host" ? (item.hostId ? hostName(item.hostId) : tx("全局/无主机", "Global / no host"))
+        : groupBy === "source" ? sourceLabel(item.source, tx)
+        : (item.level === "critical" ? tx("严重", "Critical") : item.level === "warning" ? tx("警告", "Warning") : tx("通知", "Notice"));
+      const arr = map.get(k) || [];
+      arr.push(item);
+      map.set(k, arr);
+    }
+    return [...map.entries()].map(([label, list]) => ({ label, list }));
+  }, [groupBy, items, hostName, tx]);
+
   const tiles = [
     { label: tx("告警中", "Firing"), value: summary?.firing ?? 0, tone: summary?.firing ? "text-destructive" : "" },
     { label: tx("严重", "Critical"), value: summary?.critical ?? 0, tone: summary?.critical ? "text-destructive" : "" },
@@ -129,17 +195,34 @@ export function EventsTab({ tx, refresh, reload, hosts, hostName, onNavigate, on
     <section className="grid grid-cols-2 gap-3 xl:grid-cols-4">{tiles.map((tile) => <Card key={tile.label}><CardContent className="px-4 py-3"><p className="text-xs text-muted-foreground">{tile.label}</p><p className={`num mt-1 text-xl font-semibold ${tile.tone}`}>{tile.value}</p></CardContent></Card>)}</section>
     <Card>
       <CardHeader className="space-y-3">
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-          <Select className={`w-auto ${inputClass}`} value={state} onChange={(event) => { setState(event.target.value); setOffset(0); }} aria-label={tx("状态", "State")}><option value="firing">{tx("告警中", "Firing")}</option><option value="resolved">{tx("已恢复", "Resolved")}</option><option value="info">{tx("通知", "Notices")}</option><option value="">{tx("全部", "All")}</option></Select>
-          <Select className={`w-auto ${inputClass}`} value={source} onChange={(event) => { setSource(event.target.value); setOffset(0); }} aria-label={tx("来源", "Source")}><option value="">{tx("所有来源", "All sources")}</option>{sources.map((item) => <option key={item} value={item}>{sourceLabel(item, tx)}</option>)}</Select>
-          <Select className={`w-auto ${inputClass}`} value={level} onChange={(event) => { setLevel(event.target.value); setOffset(0); }} aria-label={tx("级别", "Level")}><option value="">{tx("所有级别", "All levels")}</option><option value="critical">{tx("严重", "Critical")}</option><option value="warning">{tx("警告", "Warning")}</option><option value="info">{tx("通知", "Notice")}</option></Select>
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-6">
+          <Select className={`w-auto ${inputClass}`} value={state} onChange={(event) => { setState(event.target.value); setOffset(0); setSelected([]); }} aria-label={tx("状态", "State")}><option value="firing">{tx("告警中", "Firing")}</option><option value="resolved">{tx("已恢复", "Resolved")}</option><option value="info">{tx("通知", "Notices")}</option><option value="">{tx("全部", "All")}</option></Select>
+          <Select className={`w-auto ${inputClass}`} value={source} onChange={(event) => { setSource(event.target.value); setOffset(0); setSelected([]); }} aria-label={tx("来源", "Source")}><option value="">{tx("所有来源", "All sources")}</option>{sources.map((item) => <option key={item} value={item}>{sourceLabel(item, tx)}</option>)}</Select>
+          <Select className={`w-auto ${inputClass}`} value={level} onChange={(event) => { setLevel(event.target.value); setOffset(0); setSelected([]); }} aria-label={tx("级别", "Level")}><option value="">{tx("所有级别", "All levels")}</option><option value="critical">{tx("严重", "Critical")}</option><option value="warning">{tx("警告", "Warning")}</option><option value="info">{tx("通知", "Notice")}</option></Select>
+          <Select className={`w-auto ${inputClass}`} value={hostFilter} onChange={(event) => { setHostFilter(event.target.value); setOffset(0); setSelected([]); }} aria-label={tx("主机", "Host")}><option value="">{tx("所有主机", "All hosts")}</option>{hosts.map((h) => <option key={h.id} value={h.id}>{h.name || h.address}</option>)}</Select>
+          <Select className={`w-auto ${inputClass}`} value={groupBy} onChange={(event) => setGroupBy(event.target.value)} aria-label={tx("分组方式", "Group by")}><option value="flat">{tx("按时间平铺", "Flat list")}</option><option value="host">{tx("按主机分组", "Group by host")}</option><option value="source">{tx("按来源分组", "Group by source")}</option><option value="level">{tx("按级别分组", "Group by level")}</option></Select>
           <Input className={`w-auto ${inputClass}`} value={query} onChange={(event) => { setQuery(event.target.value); setOffset(0); }} placeholder={tx("搜索标题或内容", "Search title or text")} />
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            {items.length > 0 && <label className="flex items-center gap-1.5 text-muted-foreground"><Checkbox checked={selected.length > 0 && selected.length === items.length} onChange={(e) => setSelected(e.target.checked ? items.map((i) => i.id) : [])} />{tx("全选本页", "Select page")}</label>}
+            {selected.length > 0 && <>
+              <span className="text-muted-foreground">{tx("已选 {n} 条", "{n} selected", { n: selected.length })}</span>
+              <Button size="sm" variant="outline" disabled={busy === "bulk"} onClick={() => void bulkAct("ack")}><Check className="h-3.5 w-3.5" />{tx("批量确认", "Bulk ack")}</Button>
+              <Button size="sm" variant="outline" disabled={busy === "bulk"} onClick={() => void bulkAct("silence2h")}><BellOff className="h-3.5 w-3.5" />{tx("批量静默 2h", "Bulk silence 2h")}</Button>
+              <Button size="sm" variant="outline" disabled={busy === "bulk"} onClick={() => void bulkAct("close")}><CheckCheck className="h-3.5 w-3.5" />{tx("批量关闭", "Bulk close")}</Button>
+            </>}
+          </div>
+          {(summary?.unacknowledged ?? 0) > 0 && <Button size="sm" variant="secondary" disabled={busy === "bulk"} onClick={() => void ackAll()}><CheckCheck className="h-3.5 w-3.5" />{tx("全部确认 ({n})", "Ack all ({n})", { n: summary?.unacknowledged ?? 0 })}</Button>}
         </div>
       </CardHeader>
       <CardContent>
         {events.error && <div className="mb-3"><ErrorNotice error={events.error} onRetry={events.reload} compact /></div>}
-        {items.length ? <ul className="divide-y rounded-xl border">{items.map((event) => <li key={event.id} className="px-3 py-2.5" onContextMenu={(menuEvent) => openContextMenu(menuEvent, eventMenu(event, tx, busy === event.id, hostName, { open: () => setOpen(event.id), act: (action) => void act(event, action), silence: (hours) => void silenceLike(event, hours), manageSilences: onSilences }), bilingualText(event.title))}>
+        {items.length ? <div className="space-y-3">{grouped.map((grp) => <div key={grp.label || "flat"}>
+          {grp.label && <p className="mb-1.5 text-xs font-medium text-muted-foreground">{grp.label} ({grp.list.length})</p>}
+          <ul className="divide-y rounded-xl border">{grp.list.map((event) => <li key={event.id} className="px-3 py-2.5" onContextMenu={(menuEvent) => openContextMenu(menuEvent, eventMenu(event, tx, busy === event.id, hostName, { open: () => setOpen(event.id), act: (action) => void act(event, action), silence: (hours) => void silenceLike(event, hours), manageSilences: onSilences }), bilingualText(event.title))}>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <Checkbox checked={selected.includes(event.id)} onChange={(e) => toggleSelect(event.id, e.target.checked)} aria-label={tx("选择告警", "Select alert")} />
             <PlainButton type="button" className="min-w-0 flex-1 basis-72 text-left" onClick={() => setOpen(open === event.id ? "" : event.id)} aria-expanded={open === event.id}>
               <div className="flex flex-wrap items-center gap-2">{levelBadge(event.level, tx)}{stateBadge(event, tx)}{event.source === "incident" && <Layers className="h-4 w-4 shrink-0 text-primary" aria-hidden />}<span className="truncate font-medium">{bilingualText(event.title)}</span>{event.count > 1 && event.source !== "incident" && <Badge variant="secondary">×{event.count}</Badge>}{remediationBadge(event.remediation, tx, t)}{event.escalatedAt && <Badge variant="danger" title={formatTimestamp(event.escalatedAt)}>{tx("已升级", "Escalated")}</Badge>}{(() => { const release = releaseBefore(event, deploys.data || []); return release ? <Badge variant="outline" className="border-amber-500/40 text-amber-600 dark:text-amber-400" title={`${release.appName || ""} ${release.commit || ""} ${release.message || ""} · ${formatTimestamp(new Date((release.finished || 0) * 1000).toISOString())}`}>{tx("可能由发布引起", "May follow a release")}</Badge> : null; })()}</div>
               <p className="mt-0.5 truncate text-xs text-muted-foreground">{event.source === "incident" ? tx("关联事件 · {n} 条告警合并通知", "Incident · {n} alerts notified as one", { n: event.members?.length || event.count }) : sourceLabel(event.source, tx)}{event.hostId ? ` · ${hostName(event.hostId)}` : ""} · {tx("首次", "first")} {formatTimestamp(event.firstAt)} · {tx("最近", "last")} {formatTimestamp(event.lastAt)}{event.silenced ? ` · ${tx("静默", "silence")}: ${event.silenced}` : ""}</p>
@@ -161,15 +244,22 @@ export function EventsTab({ tx, refresh, reload, hosts, hostName, onNavigate, on
             <p className="text-xs text-muted-foreground">{event.notifiedAt ? tx("已通知于 {time}", "Notified at {time}", { time: formatTimestamp(event.notifiedAt) }) : tx("没有发出通知（静默、抑制或合并）", "No notification was sent (silenced, held back or merged)")}{event.ackBy ? ` · ${tx("确认人", "acknowledged by")} ${event.ackBy}` : ""}{event.resolvedAt ? ` · ${tx("恢复于", "resolved")} ${formatTimestamp(event.resolvedAt)}` : ""}</p>
             <div className="flex flex-wrap gap-2">
               {event.hostId && <Button size="sm" variant="outline" onClick={() => onNavigate(`/hosts/${encodeURIComponent(event.hostId || "")}`)}>{tx("打开主机", "Open host")}</Button>}
+              {event.hostId && <Button size="sm" variant="outline" onClick={() => onNavigate("/monitor")}>{tx("查看监控", "Metrics")}</Button>}
               {event.source === "probe" && <Button size="sm" variant="outline" onClick={() => onNavigate("/probe")}>{tx("打开拨测", "Open probes")}</Button>}
               {event.source === "k8s" && <Button size="sm" variant="outline" onClick={() => onNavigate("/k8s")}>{tx("打开 Kubernetes", "Open Kubernetes")}</Button>}
+              {event.source === "security" && <Button size="sm" variant="outline" onClick={() => onNavigate("/security")}>{tx("打开安全中心", "Security")}</Button>}
+              {event.source === "site" && <Button size="sm" variant="outline" onClick={() => onNavigate("/websites")}>{tx("打开网站与证书", "Sites & certs")}</Button>}
               {event.source === "cron" && event.hostId && <Button size="sm" variant="outline" onClick={() => onNavigate(`/hosts/${encodeURIComponent(event.hostId || "")}/cron`)}>{tx("查看执行日志", "Open run log")}</Button>}
               {event.source === "backup" && <Button size="sm" variant="outline" onClick={() => onNavigate("/backups/storage")}>{tx("打开备份存储", "Open backup storage")}</Button>}
-              <Button size="sm" variant="outline" onClick={() => void silenceLike(event, 24)}>{tx("静默 24 小时", "Silence 24h")}</Button>
+              {event.state !== "resolved" && <>
+                <Button size="sm" variant="outline" disabled={busy === event.id} onClick={() => void silenceLike(event, 1)}>{tx("静默 1h", "Silence 1h")}</Button>
+                <Button size="sm" variant="outline" disabled={busy === event.id} onClick={() => void silenceLike(event, 4)}>{tx("静默 4h", "Silence 4h")}</Button>
+                <Button size="sm" variant="outline" disabled={busy === event.id} onClick={() => void silenceLike(event, 24)}>{tx("静默 24h", "Silence 24h")}</Button>
+              </>}
               <Button size="sm" variant="ghost" onClick={onSilences}>{tx("管理静默", "Manage silences")}</Button>
             </div>
           </div>}
-        </li>)}</ul> : !events.loading && <p className="py-10 text-center text-sm text-muted-foreground">{state === "firing" ? tx("没有正在告警的问题", "Nothing is firing") : tx("没有匹配的告警", "No matching alerts")}</p>}
+        </li>)}</ul></div>)}</div> : !events.loading && <p className="py-10 text-center text-sm text-muted-foreground">{state === "firing" ? tx("没有正在告警的问题", "Nothing is firing") : tx("没有匹配的告警", "No matching alerts")}</p>}
         <Pager offset={offset} limit={pageSize} total={events.data?.total ?? 0} onChange={setOffset} />
       </CardContent>
     </Card>

@@ -132,8 +132,12 @@ func (a TaskAdapter) RecoverInterrupted(ctx context.Context, actor hosts.User, t
 		_ = a.Service.Repository.SetInstanceState(ctx, instanceID, StateOrphaned, "面板重启期间删除操作中断；必须核对域和磁盘实况后再结算", time.Now().UTC())
 	}
 	// Boot recovery never retries a mutating libvirt request whose outcome may
-	// have been accepted before the process stopped.
-	if task.Status == taskcenter.Queued {
+	// have been accepted before the process stopped. For create/power tasks whose
+	// instance was already marked orphaned above, transition the Queued task to
+	// Interrupted so reconciliation and deletion are not deadlocked.
+	_, isCreate := createTaskInstanceID(task.SourceID)
+	_, _, isPower := powerTaskInstance(task.SourceID)
+	if task.Status == taskcenter.Queued && !isCreate && !isPower {
 		return task, nil
 	}
 	message := "系统重启期间官方镜像下载中断，可安全核对后重试"

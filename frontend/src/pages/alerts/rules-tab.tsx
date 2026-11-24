@@ -1,6 +1,6 @@
 // Alert rules.
-import { useState } from "react";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Copy, ExternalLink, Pencil, Plus, Trash2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import type { V8AlertCenterRule, V8AlertCenterRuleInput, V8AlertCenterRules } from "@/api/generated/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { ErrorNotice } from "@/components/error-notice";
 import { errorMessage } from "@/errors";
 import { useI18n, listSep } from "@/i18n";
 import { useHostMeta } from "@/components/host-groups";
@@ -23,14 +24,44 @@ import { binaryMetrics, type HostOption, inputClass, levelBadge, metricLabels, t
 // Metrics an "AI fill" draft may name: the ones with a threshold.
 const thresholdMetrics = Object.keys(metricLabels).filter((metric) => !binaryMetrics.has(metric));
 
-const emptyRule: V8AlertCenterRuleInput = { name: "", hostId: "", metric: "cpu_percent", operator: ">=", threshold: 90, severity: "warning", durationSeconds: 300, recoveryDurationSeconds: 300, cooldownSeconds: 3600, enabled: true };
+type RuleDraft = V8AlertCenterRuleInput & { channelId?: string };
+type RuleRow = V8AlertCenterRule & { channelId?: string };
 
-export function RulesTab({ tx, refresh, reload, hosts, hostName }: { tx: Tx; refresh: number; reload: () => void; hosts: HostOption[]; hostName: (id?: string) => string }) {
+const emptyRule: RuleDraft = { name: "", hostId: "", metric: "cpu_percent", operator: ">=", threshold: 90, severity: "warning", durationSeconds: 300, recoveryDurationSeconds: 300, cooldownSeconds: 3600, channelId: "", enabled: true };
+
+const rulePresets: Array<{ id: string; zh: string; en: string; rules: Array<Omit<RuleDraft, "hostId">> }> = [
+  {
+    id: "web",
+    zh: "生产 Web 规则包（CPU/内存/磁盘）",
+    en: "Production Web Pack (CPU/Mem/Disk)",
+    rules: [
+      { name: "CPU 持续高负载", metric: "cpu_percent", operator: ">=", threshold: 85, severity: "warning", durationSeconds: 300, recoveryDurationSeconds: 180, cooldownSeconds: 1800, enabled: true },
+      { name: "内存逼近上限", metric: "memory_percent", operator: ">=", threshold: 90, severity: "critical", durationSeconds: 180, recoveryDurationSeconds: 180, cooldownSeconds: 1800, enabled: true },
+      { name: "磁盘空间紧张", metric: "disk_percent", operator: ">=", threshold: 85, severity: "warning", durationSeconds: 300, recoveryDurationSeconds: 300, cooldownSeconds: 3600, enabled: true },
+    ],
+  },
+  {
+    id: "db",
+    zh: "数据库高危规则包（磁盘/内存/负载异常）",
+    en: "Database Critical Pack (Disk/Mem/Load)",
+    rules: [
+      { name: "数据库磁盘严重告急", metric: "disk_percent", operator: ">=", threshold: 90, severity: "critical", durationSeconds: 120, recoveryDurationSeconds: 300, cooldownSeconds: 1800, enabled: true },
+      { name: "数据库内存高压", metric: "memory_percent", operator: ">=", threshold: 92, severity: "critical", durationSeconds: 180, recoveryDurationSeconds: 180, cooldownSeconds: 1800, enabled: true },
+      { name: "数据库负载偏离常态", metric: "load_1", operator: UNUSUAL, threshold: 3, severity: "warning", durationSeconds: 300, recoveryDurationSeconds: 300, cooldownSeconds: 3600, enabled: true },
+    ],
+  },
+];
+
+export function RulesTab({ tx, refresh, reload, hosts, hostName, onNavigate }: { tx: Tx; refresh: number; reload: () => void; hosts: HostOption[]; hostName: (id?: string) => string; onNavigate?: (path: string) => void }) {
   const { t } = useI18n();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
   const [hostFilter, setHostFilter] = useState("");
-  const [draft, setDraft] = useState<V8AlertCenterRuleInput | undefined>();
+  const [severityFilter, setSeverityFilter] = useState("");
+  const [enabledFilter, setEnabledFilter] = useState("");
+  const [search, setSearch] = useState("");
+  const [selected, setSelected] = useState<string[]>([]);
+  const [draft, setDraft] = useState<RuleDraft | undefined>();
   const [saving, setSaving] = useState(false);
   // A new rule can go to one host, every host of a group or tag, or all hosts.
   const [target, setTarget] = useState("host");
@@ -42,9 +73,64 @@ export function RulesTab({ tx, refresh, reload, hosts, hostName }: { tx: Tx; ref
     return hostId ? [hostId] : [];
   };
   const rules = useV8Query<V8AlertCenterRules>((signal) => v8Api.call("GET", `/api/v8/alert-center/rules${hostFilter ? `?hostId=${encodeURIComponent(hostFilter)}` : ""}`, undefined, { signal }), [refresh, hostFilter], { passSignal: true, dedupKey: `alert-rules-${hostFilter}` });
-  const items = rules.data?.rules || [];
+  const channels = useV8Query<{ channels?: Array<{ id: string; name: string; type: string; enabled: boolean }> }>((signal) => v8Api.call("GET", "/api/v8/notifications/channels", undefined, { signal }).catch(() => ({ channels: [] })), [], { passSignal: true, dedupKey: "alert-rule-channels" });
+  const channelList = channels.data?.channels || [];
+  const channelName = (id?: string) => channelList.find((c) => c.id === id)?.name || "";
+  const items = (rules.data?.rules || []) as RuleRow[];
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return items.filter((rule) => {
+      if (severityFilter && rule.severity !== severityFilter) return false;
+      if (enabledFilter === "enabled" && !rule.enabled) return false;
+      if (enabledFilter === "disabled" && rule.enabled) return false;
+      if (q && !`${rule.name} ${rule.metric} ${hostName(rule.hostId)}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [items, severityFilter, enabledFilter, search, hostName]);
   const metricName = (metric: string) => { const label = metricLabels[metric]; return label ? tx(label.zh, label.en) : metric; };
-  const set = (patch: Partial<V8AlertCenterRuleInput>) => setDraft((value) => ({ ...(value || emptyRule), ...patch }));
+  const set = (patch: Partial<RuleDraft>) => setDraft((value) => ({ ...(value || emptyRule), ...patch }));
+
+  async function applyPreset(presetId: string) {
+    const preset = rulePresets.find((p) => p.id === presetId);
+    const hostId = hostFilter || hosts[0]?.id || "";
+    if (!preset || !hostId) return;
+    setSaving(true);
+    try {
+      let ok = 0;
+      for (const r of preset.rules) {
+        try {
+          await v8Api.call("POST", "/api/v8/alert-center/rules", { ...r, hostId });
+          ok += 1;
+        } catch { /* skip existing/failed */ }
+      }
+      toast(tx("规则模板已应用", "Preset applied"), tx("已为 {host} 创建 {n} 条规则", "Created {n} rule(s) on {host}", { host: hostName(hostId), n: ok }));
+      reload();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function bulkRuleAction(action: "enable" | "disable" | "delete") {
+    const targets = filtered.filter((r) => selected.includes(r.id));
+    if (!targets.length) return;
+    if (action === "delete" && !await confirm(tx("批量删除已选的 {n} 条规则？", "Delete {n} selected rule(s)?", { n: targets.length }), { destructive: true, confirmLabel: tx("删除", "Delete") })) return;
+    setSaving(true);
+    try {
+      let ok = 0;
+      for (const rule of targets) {
+        try {
+          if (action === "delete") await v8Api.call("DELETE", `/api/v8/alert-center/rules/${encodeURIComponent(rule.id)}`);
+          else await v8Api.call("POST", "/api/v8/alert-center/rules", { ...rule, enabled: action === "enable" });
+          ok += 1;
+        } catch { /* continue */ }
+      }
+      toast(tx("批量操作完成", "Bulk action done"), tx("已处理 {n} 条规则", "Updated {n} rule(s)", { n: ok }));
+      setSelected([]);
+      reload();
+    } finally {
+      setSaving(false);
+    }
+  }
 
   async function save() {
     if (!draft) return;
@@ -96,23 +182,47 @@ export function RulesTab({ tx, refresh, reload, hosts, hostName }: { tx: Tx; ref
 
   return <Card>
     {confirmDialog}
-    <CardHeader className="flex flex-col gap-3 space-y-0 md:flex-row md:items-start md:justify-between">
-      <div className="min-w-0 flex-1"><CardTitle>{tx("主机告警规则", "Host alert rules")}</CardTitle><CardDescription>{tx("新加入的主机会自动获得磁盘、内存、服务失败、负载异常和 Agent 离线的基础规则；这里可以调整阈值、持续时间和冷却时间，或新增规则。编辑规则时会显示每个指标的含义和建议阈值。", "New hosts get baseline rules for disk, memory, failed services, unusual load and Agent offline; adjust thresholds, durations and cooldowns here, or add rules. Editing a rule shows what its metric means and a suggested threshold.")}</CardDescription></div>
-      <div className="flex shrink-0 gap-2"><Select className={`${inputClass} w-40 shrink-0`} value={hostFilter} onChange={(event) => setHostFilter(event.target.value)} aria-label={tx("主机", "Host")}><option value="">{tx("所有主机", "All hosts")}</option>{hosts.map((host) => <option key={host.id} value={host.id}>{host.name || host.address}</option>)}</Select><Button onClick={() => { setTarget("host"); setDraft({ ...emptyRule, hostId: hostFilter || hosts[0]?.id || "" }); }}><Plus className="h-4 w-4" />{tx("新增", "Add")}</Button></div>
+    <CardHeader className="space-y-3">
+      <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+        <div className="min-w-0 flex-1"><CardTitle>{tx("主机告警规则", "Host alert rules")}</CardTitle><CardDescription>{tx("新加入的主机会自动获得磁盘、内存、服务失败、负载异常和 Agent 离线的基础规则；支持按主机/分组批量创建、按规则指定通知渠道及一键套用模板包。", "New hosts get baseline rules automatically; adjust thresholds, bind per-rule notification channels, or apply preset packs here.")}</CardDescription></div>
+        <div className="flex flex-wrap shrink-0 gap-2">
+          {onNavigate && <Button variant="ghost" size="sm" onClick={() => onNavigate("/k8s")}><ExternalLink className="h-3.5 w-3.5" />{tx("K8s 规则", "K8s rules")}</Button>}
+          {onNavigate && <Button variant="ghost" size="sm" onClick={() => onNavigate("/probe")}><ExternalLink className="h-3.5 w-3.5" />{tx("拨测规则", "Probe rules")}</Button>}
+          <Select className={`${inputClass} w-44`} value="" disabled={saving || !hosts.length} aria-label={tx("套用规则模板", "Apply preset pack")} onChange={(e) => { if (e.target.value) void applyPreset(e.target.value); }}>
+            <option value="">{tx("套用模板包…", "Apply preset…")}</option>
+            {rulePresets.map((p) => <option key={p.id} value={p.id}>{tx(p.zh, p.en)}</option>)}
+          </Select>
+          <Button onClick={() => { setTarget("host"); setDraft({ ...emptyRule, hostId: hostFilter || hosts[0]?.id || "" }); }}><Plus className="h-4 w-4" />{tx("新增", "Add")}</Button>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Select className={`${inputClass} w-40`} value={hostFilter} onChange={(event) => { setHostFilter(event.target.value); setSelected([]); }} aria-label={tx("主机", "Host")}><option value="">{tx("所有主机", "All hosts")}</option>{hosts.map((host) => <option key={host.id} value={host.id}>{host.name || host.address}</option>)}</Select>
+        <Select className={`${inputClass} w-32`} value={severityFilter} onChange={(e) => setSeverityFilter(e.target.value)} aria-label={tx("级别", "Severity")}><option value="">{tx("全部级别", "All levels")}</option><option value="critical">{tx("严重", "Critical")}</option><option value="warning">{tx("警告", "Warning")}</option></Select>
+        <Select className={`${inputClass} w-32`} value={enabledFilter} onChange={(e) => setEnabledFilter(e.target.value)} aria-label={tx("状态", "Status")}><option value="">{tx("全部状态", "All states")}</option><option value="enabled">{tx("已启用", "Enabled")}</option><option value="disabled">{tx("已停用", "Disabled")}</option></Select>
+        <Input className={`${inputClass} w-52`} value={search} onChange={(e) => setSearch(e.target.value)} placeholder={tx("搜索规则名/指标/主机", "Search rule/metric/host")} />
+        {filtered.length > 0 && <label className="ml-auto flex items-center gap-1.5 text-xs text-muted-foreground"><Checkbox checked={selected.length > 0 && selected.length === filtered.length} onChange={(e) => setSelected(e.target.checked ? filtered.map((r) => r.id) : [])} />{tx("全选", "Select all")}</label>}
+        {selected.length > 0 && <>
+          <Button size="sm" variant="outline" disabled={saving} onClick={() => void bulkRuleAction("enable")}>{tx("批量启用", "Enable")}</Button>
+          <Button size="sm" variant="outline" disabled={saving} onClick={() => void bulkRuleAction("disable")}>{tx("批量停用", "Disable")}</Button>
+          <Button size="sm" variant="outline" className="text-destructive" disabled={saving} onClick={() => void bulkRuleAction("delete")}>{tx("批量删除", "Delete")}</Button>
+        </>}
+      </div>
     </CardHeader>
     <CardContent>
-      {rules.error && <p role="alert" className="mb-3 text-sm text-destructive">{errorMessage(rules.error, t)}</p>}
-      {items.length ? <ul className="divide-y rounded-xl border">{items.map((rule) => <li key={rule.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5">
+      {rules.error && <div className="mb-3"><ErrorNotice error={rules.error} onRetry={rules.reload} compact /></div>}
+      {filtered.length ? <ul className="divide-y rounded-xl border">{filtered.map((rule) => <li key={rule.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5">
+        <Checkbox checked={selected.includes(rule.id)} onChange={(e) => setSelected((prev) => e.target.checked ? [...prev, rule.id] : prev.filter((id) => id !== rule.id))} aria-label={tx("选择规则", "Select rule")} />
         <div className="min-w-0 flex-1 basis-72">
-          <div className="flex flex-wrap items-center gap-2">{levelBadge(rule.severity, tx)}<span className="truncate font-medium">{rule.name}</span>{!rule.enabled && <Badge variant="secondary">{tx("已停用", "Disabled")}</Badge>}</div>
+          <div className="flex flex-wrap items-center gap-2">{levelBadge(rule.severity, tx)}<span className="truncate font-medium">{rule.name}</span>{!rule.enabled && <Badge variant="secondary">{tx("已停用", "Disabled")}</Badge>}{rule.channelId && <Badge variant="outline" className="text-xs">{tx("指定渠道：{name}", "Channel: {name}", { name: channelName(rule.channelId) || rule.channelId })}</Badge>}</div>
           <p className="mt-0.5 truncate text-xs text-muted-foreground" title={metricLabels[rule.metric] ? tx(metricLabels[rule.metric].meaning[0], metricLabels[rule.metric].meaning[1]) : undefined}>{hostName(rule.hostId)} · {metricName(rule.metric)}{binaryMetrics.has(rule.metric) ? "" : rule.operator === UNUSUAL ? ` ${tx("偏离常态 {n}σ", "unusual by {n}σ", { n: rule.threshold })}` : ` ${rule.operator} ${rule.threshold}${metricLabels[rule.metric]?.unit || ""}`} · {tx("持续 {n} 秒", "for {n}s", { n: rule.durationSeconds })} · {tx("冷却 {n} 分钟", "cooldown {n} min", { n: Math.round(rule.cooldownSeconds / 60) })}</p>
         </div>
         <div className="flex gap-1">
           <Button size="sm" variant="ghost" onClick={() => void toggle(rule)}>{rule.enabled ? tx("停用", "Disable") : tx("启用", "Enable")}</Button>
+          <Button size="sm" variant="ghost" title={tx("复制为新规则", "Duplicate rule")} aria-label={tx("复制", "Duplicate")} onClick={() => { setTarget("host"); setDraft({ ...rule, id: undefined, name: `${rule.name} (${tx("副本", "copy")})` }); }}><Copy className="h-3.5 w-3.5" /></Button>
           <Button size="sm" variant="ghost" onClick={() => setDraft({ ...rule })}><Pencil className="h-3.5 w-3.5" />{tx("编辑", "Edit")}</Button>
           <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" aria-label={tx("删除", "Delete")} onClick={() => void remove(rule)}><Trash2 className="h-3.5 w-3.5" /></Button>
         </div>
-      </li>)}</ul> : !rules.loading && <p className="py-10 text-center text-sm text-muted-foreground">{tx("没有规则", "No rules")}</p>}
+      </li>)}</ul> : !rules.loading && <p className="py-10 text-center text-sm text-muted-foreground">{tx("没有匹配的规则", "No matching rules")}</p>}
     </CardContent>
     <Dialog open={Boolean(draft)} onOpenChange={(value) => { if (!value && !saving) setDraft(undefined); }}>
       <DialogContent className="max-w-lg">
@@ -141,6 +251,8 @@ export function RulesTab({ tx, refresh, reload, hosts, hostName }: { tx: Tx; ref
           <label className="space-y-1"><span className="text-muted-foreground">{tx("持续时间（秒）", "Duration (s)")}</span><Input className={`w-auto ${inputClass}`} type="number" min={0} max={86400} value={draft.durationSeconds} onChange={(event) => set({ durationSeconds: Number(event.target.value) })} /></label>
           <label className="space-y-1"><span className="text-muted-foreground">{tx("恢复确认（秒）", "Recovery (s)")}</span><Input className={`w-auto ${inputClass}`} type="number" min={0} max={86400} value={draft.recoveryDurationSeconds} onChange={(event) => set({ recoveryDurationSeconds: Number(event.target.value) })} /></label>
           <label className="space-y-1"><span className="text-muted-foreground">{tx("冷却（秒）", "Cooldown (s)")}</span><Input className={`w-auto ${inputClass}`} type="number" min={0} max={86400} value={draft.cooldownSeconds} onChange={(event) => set({ cooldownSeconds: Number(event.target.value) })} /></label>
+          <label className="space-y-1 sm:col-span-2"><span className="text-muted-foreground">{tx("通知渠道（可选，留空走全局订阅）", "Notification channel (optional, blank = global)")}</span><Select className={`w-auto ${inputClass}`} value={draft.channelId || ""} onChange={(e) => set({ channelId: e.target.value })}><option value="">{tx("使用全局订阅渠道", "Use global subscribed channels")}</option>{channelList.map((ch) => <option key={ch.id} value={ch.id}>{ch.name} ({ch.type}){ch.enabled ? "" : tx(" [已停用]", " [disabled]")}</option>)}</Select></label>
+          <p className="text-xs text-muted-foreground sm:col-span-2">{tx("评估周期约每 60 秒执行一次；持续时间 300 秒 ≈ 连续 5 次采样超标后触发。", "Evaluated roughly every 60s; a 300s duration means ~5 consecutive samples above threshold.")}</p>
           <label className="flex items-center gap-2 sm:col-span-2"><Checkbox checked={draft.enabled} onChange={(event) => set({ enabled: event.target.checked })} />{tx("启用", "Enabled")}</label>
         </DialogBody>}
         <DialogFooter><Button variant="outline" onClick={() => setDraft(undefined)} disabled={saving}>{tx("取消", "Cancel")}</Button><Button onClick={() => void save()} disabled={saving || !draft?.name || (draft?.id || target === "host" ? !draft?.hostId : !targetHosts(target, "").length)}>{tx("保存", "Save")}</Button></DialogFooter>

@@ -50,7 +50,7 @@ export function FileListPane({ fm }: { fm: FileManagerController }) {
   return (
     <>
       <div className={localOpen ? "grid items-start gap-3 lg:grid-cols-[minmax(16rem,22rem)_minmax(0,1fr)]" : undefined}>
-      {localOpen && <LocalPane onUpload={(root, entry) => void uploadLocal(root, entry)} onDownload={downloadToLocal} uploadDisabled={dropEnabled ? undefined : fileUnavailable} />}
+      {localOpen && <LocalPane onUpload={(root, entry) => void uploadLocal(root, entry)} onDownload={downloadToLocal} uploadDisabled={dropEnabled ? undefined : fileUnavailable} onClose={toggleLocal} />}
       <Card className="min-w-0">
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-3">

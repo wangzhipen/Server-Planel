@@ -108,7 +108,7 @@ type CreateRequest struct {
 }
 
 func (r CreateRequest) Validate() error {
-	if r.UserID == "" || !idempotencyPattern.MatchString(r.IdempotencyKey) || !namePattern.MatchString(r.Name) || r.ImageID != UbuntuMinimalImageID || r.VCPU == 0 || r.VCPU > MaxVCPU || r.MemoryBytes < MinGuestMemory || r.MemoryBytes%MiB != 0 || r.SystemDiskBytes < MinSystemDisk || r.SystemDiskBytes > MaxDiskSize || r.NetworkID == "" || r.CredentialID == "" || !validUsername(r.Username) || r.Password != "" {
+	if r.UserID == "" || !idempotencyPattern.MatchString(r.IdempotencyKey) || !namePattern.MatchString(r.Name) || r.ImageID != UbuntuMinimalImageID || r.VCPU == 0 || r.VCPU > MaxVCPU || r.MemoryBytes < MinGuestMemory || r.MemoryBytes%MiB != 0 || r.SystemDiskBytes < MinSystemDisk || r.SystemDiskBytes > MaxDiskSize || r.SystemDiskBytes%MiB != 0 || r.NetworkID == "" || r.CredentialID == "" || !validUsername(r.Username) || r.Password != "" {
 		return fmt.Errorf("%w: name, image, resources, network and managed login credential are required", ErrInvalidInput)
 	}
 	if r.InstallAgent || r.AgentAutostart {

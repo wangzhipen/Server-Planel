@@ -39,10 +39,10 @@ func admits(item Channel, message Message, now time.Time) bool {
 	return loudEnough(item, message.Level) && (!quiet(item, now) || critical(message.Level) || message.Kind == "test")
 }
 
-var templateField = regexp.MustCompile(`\{(title|text|level|kind|time)\}`)
+var templateField = regexp.MustCompile(`\{(title|text|level|kind|source|link|time)\}`)
 
 // applyTemplate lays the message out with the channel's template: {title},
-// {text}, {level}, {kind} and {time} are filled in.
+// {text}, {level}, {kind}, {source}, {link} and {time} are filled in.
 func applyTemplate(item Channel, message Message, now time.Time) Message {
 	if strings.TrimSpace(item.Template) == "" {
 		return message
@@ -50,7 +50,7 @@ func applyTemplate(item Channel, message Message, now time.Time) Message {
 	if location, err := time.LoadLocation(item.QuietZone); err == nil && item.QuietZone != "" {
 		now = now.In(location)
 	}
-	values := map[string]string{"title": message.Title, "text": message.Text, "level": message.Level, "kind": message.Kind, "time": now.Format("2006-01-02 15:04:05")}
+	values := map[string]string{"title": message.Title, "text": message.Text, "level": message.Level, "kind": message.Kind, "source": message.Source, "link": message.Link, "time": now.Format("2006-01-02 15:04:05")}
 	message.Text = templateField.ReplaceAllStringFunc(item.Template, func(field string) string { return values[strings.Trim(field, "{}")] })
 	return message
 }
@@ -129,7 +129,7 @@ type storedDelivery struct {
 }
 
 const deliveryLogKey = "notify.log.v1"
-const deliveryLogLimit = 200
+const deliveryLogLimit = 500
 
 func (c *Channels) logDelivery(ctx context.Context, entry Delivery) {
 	if c == nil || c.Store == nil {

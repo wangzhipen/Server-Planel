@@ -61,7 +61,7 @@ export function DesktopVMLab({ onNavigate }: { onNavigate: (path: string) => voi
   const active = Boolean(state?.jobs.some((job) => job.state === "running"));
   useEffect(() => {
     void refresh();
-    const timer = window.setInterval(() => void refresh(), active ? 1500 : 5000);
+    const timer = window.setInterval(() => { if (!document.hidden) void refresh(); }, active ? 1500 : 5000);
     return () => window.clearInterval(timer);
   }, [refresh, active]);
 

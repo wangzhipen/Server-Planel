@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/confirm-dialog";
-import { useI18n } from "@/i18n";
+import { listSep, useI18n } from "@/i18n";
 import { formatTimestamp } from "@/lib/formatters";
 import { Textarea } from "@/components/ui/textarea";
 import { field, text } from "@/pages/system/shared";
@@ -47,6 +47,8 @@ export function secretField(type: string): { zh: string; en: string; placeholder
     case "telegram": return { zh: "Bot Token", en: "Bot token", placeholder: "123456:ABC…", required: true };
     case "ntfy": return { zh: "访问令牌（可选，私有主题）", en: "Access token (optional, protected topics)", placeholder: "tk_…", required: false };
     case "dingtalk": case "feishu": return { zh: "加签密钥（可选）", en: "Signing secret (optional)", placeholder: "SEC…", required: false };
+    case "webhook": return { zh: "HMAC-SHA256 密钥（可选，写入 X-Signature-256）", en: "HMAC-SHA256 secret (optional, X-Signature-256)", placeholder: "whsec_…", required: false };
+    case "pagerduty": return { zh: "Routing Key（Integration Key）", en: "Routing key (Integration key)", placeholder: "32-char routing key", required: true };
     case "serverchan": return { zh: "SendKey", en: "SendKey", placeholder: "SCT…", required: true };
     case "gotify": return { zh: "应用 Token", en: "Application token", placeholder: "A…", required: true };
     default: return null;
@@ -59,9 +61,9 @@ export function ChannelsSection() {
   const [confirm, confirmDialog] = useConfirm();
   const [channels, setChannels] = useState<Channel[] | null>(null);
   const [busy, setBusy] = useState("");
-  const typeLabel: Record<string, string> = { dingtalk: tx("钉钉机器人", "DingTalk robot"), wecom: tx("企业微信机器人", "WeCom robot"), feishu: tx("飞书机器人", "Feishu robot"), telegram: "Telegram", bark: "Bark (iOS)", ntfy: "ntfy", serverchan: tx("Server 酱（微信）", "ServerChan (WeChat)"), gotify: "Gotify", email: tx("邮件 (SMTP)", "Email (SMTP)"), webhook: tx("通用 Webhook", "Generic webhook") };
+  const typeLabel: Record<string, string> = { dingtalk: tx("钉钉机器人", "DingTalk robot"), wecom: tx("企业微信机器人", "WeCom robot"), feishu: tx("飞书机器人", "Feishu robot"), slack: "Slack", discord: "Discord", teams: "Microsoft Teams", pagerduty: "PagerDuty", telegram: "Telegram", bark: "Bark (iOS)", ntfy: "ntfy", serverchan: tx("Server 酱（微信）", "ServerChan (WeChat)"), gotify: "Gotify", email: tx("邮件 (SMTP)", "Email (SMTP)"), webhook: tx("通用 Webhook", "Generic webhook") };
   const eventLabel: Record<string, string> = { "task.failed": tx("任务失败", "Task failed"), "task.success": tx("任务完成", "Task succeeded"), "alert.firing": tx("告警触发", "Alert firing"), "alert.resolved": tx("告警恢复", "Alert resolved"), security: tx("安全事件（账号锁定）", "Security (account lock)"), probe: tx("拨测告警与恢复", "Probe alerts and recoveries"), ai: tx("AI 故障分析与巡检报告", "AI analyses and inspection reports") };
-  const urlHelp: Record<string, string> = { dingtalk: "https://oapi.dingtalk.com/robot/send?access_token=…", wecom: "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…", feishu: "https://open.feishu.cn/open-apis/bot/v2/hook/…", telegram: "https://api.telegram.org", bark: "https://api.day.app/<device key>", ntfy: "https://ntfy.sh/<topic>", serverchan: "https://sctapi.ftqq.com", gotify: "https://gotify.example.com", webhook: "https://example.com/hooks/panel" };
+  const urlHelp: Record<string, string> = { dingtalk: "https://oapi.dingtalk.com/robot/send?access_token=…", wecom: "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…", feishu: "https://open.feishu.cn/open-apis/bot/v2/hook/…", slack: "https://hooks.slack.com/services/T000/B000/XXXX", discord: "https://discord.com/api/webhooks/…", teams: "https://outlook.office.com/webhook/…", pagerduty: "https://events.pagerduty.com/v2/enqueue", telegram: "https://api.telegram.org", bark: "https://api.day.app/<device key>", ntfy: "https://ntfy.sh/<topic>", serverchan: "https://sctapi.ftqq.com", gotify: "https://gotify.example.com", webhook: "https://example.com/hooks/panel" };
   const reload = () => channelApi.list().then((r) => setChannels(r.channels || [])).catch((e) => toast(tx("读取失败", "Load failed"), text(e)));
   useEffect(() => { void reload(); }, []);
   if (!channels) return <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin" />;
@@ -81,7 +83,7 @@ export function ChannelsSection() {
         for (const item of untested) {
           try { await channelApi.test(item.id); } catch (e) { failed.push(`${item.name || item.type}: ${text(e)}`); }
         }
-        if (failed.length) toast(tx("测试消息没有送达", "The test message did not arrive"), failed.join("；"));
+        if (failed.length) toast(tx("测试消息没有送达", "The test message did not arrive"), failed.join(listSep()));
         else toast(tx("测试消息已发送", "Test message sent"), tx("请到对应的群或邮箱确认已经收到。", "Check that it arrived in the group or mailbox."));
         await reload();
       }
@@ -166,8 +168,18 @@ export function ChannelsSection() {
           </div>
           <details className="text-sm" open={Boolean(item.template)}>
             <summary className="cursor-pointer text-muted-foreground">{tx("消息模板（可选）", "Message template (optional)")}</summary>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {["{title}", "{text}", "{level}", "{kind}", "{source}", "{link}", "{time}"].map((token) => (
+                <Button key={token} type="button" size="sm" variant="outline" className="h-6 px-2 font-mono text-xs" onClick={() => update(index, { template: `${item.template || ""}${token}` })}>{token}</Button>
+              ))}
+            </div>
             <Textarea className="mt-2 min-h-[5rem] w-full rounded-md border bg-background p-2 font-mono text-xs" maxLength={2000} value={item.template || ""} onChange={(e) => update(index, { template: e.target.value })} placeholder={TEMPLATE_EXAMPLE} />
-            <p className="text-xs text-muted-foreground">{tx("可用占位符：{title} 标题、{text} 内容、{level} 级别、{kind} 事件类型、{time} 时间。留空使用默认格式。", "Placeholders: {title}, {text}, {level}, {kind} and {time}. Leave empty for the default layout.", { title: "{title}", text: "{text}", level: "{level}", kind: "{kind}", time: "{time}" })}</p>
+            {item.template && (
+              <pre className="mt-2 whitespace-pre-wrap break-words rounded-md border bg-muted/30 p-2 font-mono text-xs text-muted-foreground">
+                {renderTemplatePreview(item.template)}
+              </pre>
+            )}
+            <p className="mt-1 text-xs text-muted-foreground">{tx("点击上方变量按钮可快速插入；留空使用默认格式。", "Click any variable chip to insert; leave empty for the default layout.")}</p>
           </details>
         </div>
       ))}
@@ -181,7 +193,18 @@ export function ChannelsSection() {
   );
 }
 
-const TEMPLATE_EXAMPLE = "[{level}] {title}\n{text}\n{time}";
+const TEMPLATE_EXAMPLE = "[{level}] {title}\n{text}\n{source} · {link}\n{time}";
+
+function renderTemplatePreview(tpl: string) {
+  return tpl
+    .replaceAll("{title}", "prod-web-01 CPU 持续高负载")
+    .replaceAll("{text}", "CPU 使用率 94.2%（阈值 >= 85%）")
+    .replaceAll("{level}", "critical")
+    .replaceAll("{kind}", "alert.firing")
+    .replaceAll("{source}", "monitor")
+    .replaceAll("{link}", "https://panel.example.com/alerts?event=alert-demo")
+    .replaceAll("{time}", new Date().toLocaleString());
+}
 
 const DELIVERY_STATUS: Record<Delivery["status"], { zh: string; en: string; variant: "success" | "danger" | "warning" | "secondary" }> = {
   sent: { zh: "已发送", en: "Sent", variant: "success" },
@@ -196,21 +219,40 @@ function DeliveryLog() {
   const { toast } = useToast();
   const [items, setItems] = useState<Delivery[] | null>(null);
   const [filter, setFilter] = useState<"" | Delivery["status"]>("");
+  const [channelFilter, setChannelFilter] = useState("");
+  const [search, setSearch] = useState("");
   const [busy, setBusy] = useState("");
   const load = () => channelApi.deliveries().then((r) => setItems(r.deliveries || [])).catch((e) => toast(tx("读取发送记录失败", "Could not load the delivery log"), text(e)));
   useEffect(() => { void load(); }, []);
-  const shown = (items || []).filter((item) => !filter || item.status === filter);
+  const channelNames = [...new Set((items || []).map((i) => i.channelName || i.channelId).filter(Boolean))];
+  const q = search.trim().toLowerCase();
+  const shown = (items || []).filter((item) => {
+    if (filter && item.status !== filter) return false;
+    if (channelFilter && (item.channelName || item.channelId) !== channelFilter) return false;
+    if (q && !`${item.title || ""} ${item.error || ""} ${item.channelName || ""}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+  const sentCount = (items || []).filter((item) => item.status === "sent").length;
   const failed = (items || []).filter((item) => item.status === "failed").length;
+  const rate = sentCount + failed > 0 ? Math.round((sentCount / (sentCount + failed)) * 100) : 100;
   return (
     <div className="space-y-2 border-t pt-3">
       <div className="flex flex-wrap items-center gap-2">
         <h4 className="text-sm font-medium">{tx("发送记录", "Delivery log")}</h4>
+        {items && items.length > 0 && <Badge variant="secondary">{tx("成功率 {r}%", "Success {r}%", { r: rate })}</Badge>}
         {failed > 0 && <Badge variant="danger">{tx("{n} 条失败", "{n} failed", { n: failed })}</Badge>}
-        <Select className="w-auto ml-auto h-8 rounded-md border bg-background px-2 text-sm" value={filter} onChange={(e) => setFilter(e.target.value as typeof filter)} aria-label={tx("按状态筛选", "Filter by status")}>
-          <option value="">{tx("全部", "All")}</option>
-          {(Object.keys(DELIVERY_STATUS) as Delivery["status"][]).map((key) => <option key={key} value={key}>{tx(DELIVERY_STATUS[key].zh, DELIVERY_STATUS[key].en)}</option>)}
-        </Select>
-        <Button size="sm" variant="outline" onClick={() => void load()}><RefreshCw className="h-3.5 w-3.5" />{tx("刷新", "Refresh")}</Button>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <Input className="h-8 w-44 text-xs" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={tx("搜索消息或错误", "Search title or error")} />
+          <Select className="w-auto h-8 rounded-md border bg-background px-2 text-xs" value={channelFilter} onChange={(e) => setChannelFilter(e.target.value)} aria-label={tx("按渠道筛选", "Filter by channel")}>
+            <option value="">{tx("全部渠道", "All channels")}</option>
+            {channelNames.map((name) => <option key={name} value={name}>{name}</option>)}
+          </Select>
+          <Select className="w-auto h-8 rounded-md border bg-background px-2 text-xs" value={filter} onChange={(e) => setFilter(e.target.value as typeof filter)} aria-label={tx("按状态筛选", "Filter by status")}>
+            <option value="">{tx("全部状态", "All statuses")}</option>
+            {(Object.keys(DELIVERY_STATUS) as Delivery["status"][]).map((key) => <option key={key} value={key}>{tx(DELIVERY_STATUS[key].zh, DELIVERY_STATUS[key].en)}</option>)}
+          </Select>
+          <Button size="sm" variant="outline" onClick={() => void load()}><RefreshCw className="h-3.5 w-3.5" />{tx("刷新", "Refresh")}</Button>
+        </div>
       </div>
       {!items ? <Loader2 className="mx-auto h-4 w-4 animate-spin" /> : shown.length === 0 ? <p className="text-xs text-muted-foreground">{tx("还没有发送记录。", "Nothing sent yet.")}</p> : (
         <div className="max-h-80 overflow-auto rounded-md border">

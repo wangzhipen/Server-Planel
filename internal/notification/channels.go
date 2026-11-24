@@ -295,12 +295,24 @@ func (c *Channels) validate(item Channel) error {
 		return fmt.Errorf("%w: channel name is required", ErrInvalid)
 	}
 	switch item.Type {
-	case "dingtalk", "wecom", "feishu", "webhook":
+	case "dingtalk", "wecom", "feishu", "webhook", "slack", "discord", "teams":
 		plain := c.open(item.URL)
 		if plain == "" {
 			return fmt.Errorf("%w: %s needs a URL", ErrInvalid, item.Name)
 		}
-		return validateChannelURL(item.Type, plain)
+		urlKind := item.Type
+		if urlKind == "slack" || urlKind == "discord" || urlKind == "teams" {
+			urlKind = "webhook"
+		}
+		return validateChannelURL(urlKind, plain)
+	case "pagerduty":
+		if strings.TrimSpace(c.open(item.Secret)) == "" {
+			return fmt.Errorf("%w: %s needs a PagerDuty routing key", ErrInvalid, item.Name)
+		}
+		if plain := c.open(item.URL); plain != "" {
+			return validateChannelURL("webhook", plain)
+		}
+		return nil
 	case "telegram":
 		if c.open(item.Secret) == "" || strings.TrimSpace(item.ChatID) == "" || len(item.ChatID) > 128 {
 			return fmt.Errorf("%w: %s needs a bot token and a chat ID", ErrInvalid, item.Name)
@@ -518,7 +530,64 @@ func (c *Channels) send(ctx context.Context, item Channel, message Message) erro
 		}
 		return c.postJSON(ctx, c.open(item.URL), body, "code")
 	case "webhook":
-		return c.postJSON(ctx, c.open(item.URL), map[string]any{"kind": message.Kind, "title": message.Title, "text": message.Text, "level": message.Level, "sentAt": time.Now().UTC().Format(time.RFC3339)}, "")
+		body := map[string]any{"kind": message.Kind, "source": message.Source, "title": message.Title, "text": message.Text, "level": message.Level, "link": message.Link, "sentAt": time.Now().UTC().Format(time.RFC3339)}
+		headers := map[string]string{}
+		if secret := c.open(item.Secret); secret != "" {
+			raw, _ := json.Marshal(body)
+			mac := hmac.New(sha256.New, []byte(secret))
+			mac.Write(raw)
+			headers["X-Signature-256"] = "sha256=" + hex.EncodeToString(mac.Sum(nil))
+		}
+		return c.post(ctx, c.open(item.URL), body, headers, nil)
+	case "slack":
+		text := "*" + title + "*\n" + truncate(message.Text, 3000)
+		if message.Link != "" {
+			text += "\n<" + message.Link + "|Open in Server Panel>"
+		}
+		return c.post(ctx, c.open(item.URL), map[string]any{"text": text}, nil, nil)
+	case "discord":
+		content := "**" + title + "**\n" + truncate(message.Text, 1900)
+		if message.Link != "" {
+			content += "\n" + message.Link
+		}
+		return c.post(ctx, c.open(item.URL), map[string]any{"content": content}, nil, nil)
+	case "teams":
+		text := "**" + title + "**\n\n" + truncate(message.Text, 3000)
+		if message.Link != "" {
+			text += "\n\n[Open in Server Panel](" + message.Link + ")"
+		}
+		return c.post(ctx, c.open(item.URL), map[string]any{"@type": "MessageCard", "@context": "http://schema.org/extensions", "summary": message.Title, "title": title, "text": text}, nil, nil)
+	case "pagerduty":
+		endpoint := strings.TrimRight(c.open(item.URL), "/")
+		if endpoint == "" {
+			endpoint = "https://events.pagerduty.com/v2/enqueue"
+		}
+		severity := "warning"
+		if critical(message.Level) {
+			severity = "critical"
+		} else if message.Level == "info" || message.Level == "success" {
+			severity = "info"
+		}
+		action := "trigger"
+		if message.Kind == "alert.resolved" {
+			action = "resolve"
+		}
+		payload := map[string]any{
+			"routing_key":  c.open(item.Secret),
+			"event_action": action,
+			"dedup_key":    truncate(message.Source+":"+message.Title, 200),
+			"payload": map[string]any{
+				"summary":  truncate(message.Title, 1024),
+				"source":   func() string { if message.Source != "" { return message.Source }; return "server-panel" }(),
+				"severity": severity,
+				"custom_details": map[string]any{
+					"text": message.Text,
+					"kind": message.Kind,
+					"link": message.Link,
+				},
+			},
+		}
+		return c.post(ctx, endpoint, payload, nil, nil)
 	case "telegram":
 		base := strings.TrimRight(c.open(item.URL), "/")
 		if base == "" {

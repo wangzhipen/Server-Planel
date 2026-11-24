@@ -35,6 +35,23 @@ func RegisterVMLabRoutes(group *gin.RouterGroup, handler *VMLabHandler) {
 	group.POST(generated.GinPath("vmlab.instance.delete"), handler.DeleteInstance)
 	group.POST(generated.GinPath("vmlab.instance.workspace-host"), handler.ManageWorkspaceHostRecord)
 	group.POST(generated.GinPath("vmlab.instance.label"), handler.SetLabel)
+	group.POST("/vmlab/instances/:instanceId/force-stop", handler.ForceStopInstance)
+	group.POST("/vmlab/instances/:instanceId/autostart", handler.SetAutostart)
+	group.GET("/vmlab/instances/:instanceId/stats", handler.InstanceStats)
+	group.GET("/vmlab/instances/:instanceId/snapshots", handler.ListSnapshots)
+	group.POST("/vmlab/instances/:instanceId/snapshots", handler.CreateSnapshot)
+	group.POST("/vmlab/instances/:instanceId/snapshots/:name/revert", handler.RevertSnapshot)
+	group.DELETE("/vmlab/instances/:instanceId/snapshots/:name", handler.DeleteSnapshot)
+	group.POST("/vmlab/instances/:instanceId/resize", handler.ResizeInstance)
+	group.GET("/vmlab/instances/:instanceId/backups", handler.ListBackups)
+	group.POST("/vmlab/instances/:instanceId/backups", handler.CreateBackup)
+	group.DELETE("/vmlab/instances/:instanceId/backups/:name", handler.DeleteBackup)
+	group.POST("/vmlab/instances/:instanceId/media", handler.ChangeMedia)
+	group.POST("/vmlab/instances/:instanceId/egress", handler.SetEgress)
+	group.GET("/vmlab/instances/:instanceId/vnc", handler.InstanceVNC)
+	group.POST("/vmlab/instances/:instanceId/ttl", handler.SetTTL)
+	group.GET("/vmlab/quota", handler.GetQuota)
+	group.PUT("/vmlab/quota", handler.SetQuota)
 }
 
 func (h *VMLabHandler) Images(c *gin.Context) {

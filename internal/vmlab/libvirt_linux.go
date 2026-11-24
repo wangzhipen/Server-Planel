@@ -289,6 +289,7 @@ func (b *LibvirtBackend) EnsureNetwork(ctx context.Context, network NetworkSpec)
 	if err := writeManagedFile(path, []byte(networkXML(network, name)), 0600); err != nil {
 		return err
 	}
+	defer os.Remove(path)
 	if _, err := b.runVirsh(ctx, "net-define", path); err != nil {
 		return ErrExecutorUnavailable
 	}
@@ -417,6 +418,7 @@ func (b *LibvirtBackend) Provision(ctx context.Context, spec ProvisionSpec) (Exe
 	if err := writeManagedFile(domainXMLPath, []byte(domainXML(spec, domain, mac, diskPaths, seedISO, networkDomainName(spec.Network.ID), machine)), 0600); err != nil {
 		return ExecutorResponse{}, err
 	}
+	defer os.Remove(domainXMLPath)
 	if _, err := b.runVirsh(ctx, "define", domainXMLPath); err != nil {
 		return ExecutorResponse{}, ErrDomainDefinition
 	}
@@ -2070,16 +2072,10 @@ func domainXML(spec ProvisionSpec, name, mac string, disks []string, seed, netwo
 		device := fmt.Sprintf("vd%c", 'a'+index)
 		output.WriteString("<disk type='file' device='disk'><driver name='qemu' type='qcow2'/><source file='")
 		output.WriteString(xmlAttr(path))
-		if index == 0 {
-			// The system disk is a per-instance overlay whose backing chain
-			// includes the shared read-only base image. Letting libvirt apply
-			// dynamic DAC ownership to that chain transfers the base image away
-			// from root and makes the image catalogue reject it on the next use.
-			// Permissions are prepared for the qemu group before domain start.
-			output.WriteString("'><seclabel model='dac' relabel='no'/></source><target dev='")
-		} else {
-			output.WriteString("'/><target dev='")
-		}
+		// Keep DAC ownership stable on both the system overlay (backing chain)
+		// and managed data disks so an unclean QEMU exit never leaves files
+		// owned by qemu UID and blocks managed Purge ownership checks.
+		output.WriteString("'><seclabel model='dac' relabel='no'/></source><target dev='")
 		output.WriteString(device)
 		output.WriteString("' bus='virtio'/></disk>")
 	}
@@ -2089,6 +2085,6 @@ func domainXML(spec ProvisionSpec, name, mac string, disks []string, seed, netwo
 	output.WriteString(xmlAttr(mac))
 	output.WriteString("'/><source network='")
 	output.WriteString(xmlAttr(network))
-	output.WriteString("'/><model type='virtio'/></interface><serial type='pty'><target type='isa-serial' port='0'/></serial><console type='pty'><target type='serial' port='0'/></console></devices></domain>\n")
+	output.WriteString("'/><model type='virtio'/></interface><channel type='unix'><target type='virtio' name='org.qemu.guest_agent.0'/></channel><graphics type='vnc' port='-1' autoport='yes' listen='127.0.0.1'/><video><model type='virtio'/></video><serial type='pty'><target type='isa-serial' port='0'/></serial><console type='pty'><target type='serial' port='0'/></console></devices></domain>\n")
 	return output.String()
 }

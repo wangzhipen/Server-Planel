@@ -489,12 +489,21 @@ func NewServer(services Services) *Server {
 	}
 	if services.Alerts != nil && services.Alerts.OnTransition == nil {
 		channels := services.NotifyChannels
+		ruleChannels := func(ruleID string) []string {
+			if ruleID == "" || services.Alerts.Store == nil {
+				return nil
+			}
+			if rule, err := services.Alerts.Store.GetRule(context.Background(), ruleID); err == nil && strings.TrimSpace(rule.ChannelID) != "" {
+				return []string{strings.TrimSpace(rule.ChannelID)}
+			}
+			return nil
+		}
 		services.Alerts.OnTransition = func(item alerts.Instance, state alerts.State) {
 			if state != alerts.Firing && state != alerts.Resolved {
 				return
 			}
 			message := alertMessage(item, state)
-			signal := alerthub.Signal{Source: "monitor", Key: monitorAlertKey(item), Kind: message.Kind, Level: message.Level, Title: message.Title, Text: message.Text, HostID: item.HostID, Resolved: state == alerts.Resolved, HostDown: item.Metric == "agent_offline"}
+			signal := alerthub.Signal{Source: "monitor", Key: monitorAlertKey(item), Kind: message.Kind, Level: message.Level, Title: message.Title, Text: message.Text, HostID: item.HostID, Resolved: state == alerts.Resolved, HostDown: item.Metric == "agent_offline", Channels: ruleChannels(item.RuleID)}
 			if signal.HostDown {
 				// Hosts that go offline together become one incident.
 				signal.Group = alerthub.GroupHostDown
@@ -503,16 +512,33 @@ func NewServer(services Services) *Server {
 		}
 		services.Alerts.OnReminder = func(item alerts.Instance, count int, firing time.Duration) {
 			message := alertReminderMessage(item, count, firing)
-			hub.Remind(context.Background(), alerthub.Signal{Source: "monitor", Key: monitorAlertKey(item), Kind: message.Kind, Level: message.Level, Title: message.Title, Text: message.Text, HostID: item.HostID, HostDown: item.Metric == "agent_offline"})
+			hub.Remind(context.Background(), alerthub.Signal{Source: "monitor", Key: monitorAlertKey(item), Kind: message.Kind, Level: message.Level, Title: message.Title, Text: message.Text, HostID: item.HostID, HostDown: item.Metric == "agent_offline", Channels: ruleChannels(item.RuleID)})
 		}
 		if channels != nil {
 			services.Alerts.OnDigest = func(items []alerts.Instance) {
-				channels.Notify(alertDigestMessage(items, time.Now()))
+				active := make([]alerts.Instance, 0, len(items))
+				for _, item := range items {
+					if hub != nil && hub.Store != nil {
+						if ev, ok, err := hub.Store.Active(context.Background(), "monitor", monitorAlertKey(item)); err == nil && ok {
+							if ev.AckAt != nil || ev.Silenced != "" || ev.Suppressed == "host_offline" {
+								continue
+							}
+						}
+					}
+					active = append(active, item)
+				}
+				if len(active) == 0 {
+					return
+				}
+				channels.Notify(alertDigestMessage(active, time.Now()))
 			}
 		}
 	}
 	if services.AppCenter != nil && services.Database != nil {
 		go services.AppCenter.RunHealthChecks(context.Background(), time.Minute)
+	}
+	if services.VMLab != nil {
+		services.VMLab.StartTTLSweeper(context.Background())
 	}
 	if services.Security == nil && services.Database != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -1028,6 +1054,11 @@ func NewServer(services Services) *Server {
 	server.loginRateLimit.SetClientAddress(services.ProxyPolicy.ClientAddress)
 	server.v8WSRateLimit.SetClientAddress(services.ProxyPolicy.ClientAddress)
 	server.v8AgentRateLimit.SetClientAddress(services.ProxyPolicy.ClientAddress)
+	if services.AlertHub != nil {
+		services.AlertHub.OnChange = func(kind string, event alerthub.Event) {
+			server.publishRuntimeEventDetailed(runtimecontract.Event{Type: kind, Resource: "alert", HostID: event.HostID, Data: map[string]any{"eventId": event.ID, "state": event.State, "level": event.Level, "source": event.Source}})
+		}
+	}
 	if services.TaskCenter != nil {
 		services.TaskCenter.OnEvent = func(ctx context.Context, event taskcenter.LifecycleEvent) {
 			eventType := runtimecontract.RuntimeEventTaskProgress
@@ -1206,6 +1237,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/hooks/deploy/", s.deployWebhook)
 	s.mux.HandleFunc("/hooks/k8s-build/", s.buildWebhook)
 	s.mux.HandleFunc("/hooks/ai/", s.aiTaskWebhook)
+	s.mux.HandleFunc("/hooks/alerts/", s.alertIngestWebhook)
 	s.mux.HandleFunc("/ready", s.ready)
 	s.mux.HandleFunc("/migration-proof", s.migrationProof)
 	if s.services.Smoke != nil {

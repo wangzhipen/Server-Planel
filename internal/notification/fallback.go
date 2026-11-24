@@ -38,7 +38,7 @@ func (c *Channels) toFallback(ctx context.Context, message Message, failed Chann
 	copied := message
 	copied.Title = truncate(fmt.Sprintf("[备用渠道 · %s 发送失败] %s", name, message.Title), 1000)
 	copied.Text = truncate(fmt.Sprintf("通知渠道「%s」多次重试后仍未送达，原因：%s\nChannel %q could not deliver this message: %s\n\n%s", name, truncate(sendErr.Error(), 300), name, truncate(sendErr.Error(), 300), message.Text), 32000)
-	data, _ := json.Marshal(struct{ Kind, Title, Text, Level string }{copied.Kind, copied.Title, copied.Text, copied.Level})
+	data, _ := json.Marshal(struct{ Kind, Title, Text, Level, Source, Link string }{copied.Kind, copied.Title, copied.Text, copied.Level, copied.Source, copied.Link})
 	payload, err := c.seal(string(data))
 	if err != nil {
 		return 0
