@@ -19,7 +19,6 @@ import { statusLabel } from "@/i18n/status";
 import { onAskAI } from "@/lib/ask-ai";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
-import { isWindowsHost } from "@/pages/host-workspace/workspace-tabs";
 
 // The task and transfer lists open on demand in the bottom panel.
 // The floating assistant and the mobile shell load on demand, not with the
@@ -167,7 +166,7 @@ export function HostResourceTree({
           const hostMatches = `${host.name || ""} ${host.address || ""} ${host.id}`.toLowerCase().includes(needle);
           const sections = workspaceModules.filter((module) => {
             // Disks, LVM and mounts are Linux tools.
-            if (module.section === "storage" && isWindowsHost(host.os)) return false;
+            if (module.section === "storage" && /windows/i.test(String(host.os || ""))) return false;
             if (!needle || hostMatches) return true;
             const item = routeByKey.get(module.route);
             return `${module.section} ${item ? t(item.labelKey) : ""}`.toLowerCase().includes(needle);

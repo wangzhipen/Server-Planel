@@ -721,14 +721,27 @@ func (s *Server) agentMetrics(writer http.ResponseWriter, request *http.Request)
 			normalizedSample.FailedServices, changed = kept, true
 		}
 	}
+	previousStatus := ""
+	if previous, readErr := s.services.Agents.ByHost(request.Context(), payload.HostID); readErr == nil {
+		previousStatus = previous.Status
+		// Agents that send only counters (Windows up to r426) get their
+		// network and disk rates from the previous sample, like Linux reports them.
+		var earlier monitoring.Sample
+		if len(previous.LatestSample) > 0 && json.Unmarshal(previous.LatestSample, &earlier) == nil {
+			before, _ := json.Marshal(normalizedSample.Network)
+			beforeDisk, _ := json.Marshal(normalizedSample.DiskIO)
+			monitoring.FillMissingRates(&earlier, &normalizedSample)
+			after, _ := json.Marshal(normalizedSample.Network)
+			afterDisk, _ := json.Marshal(normalizedSample.DiskIO)
+			if string(before) != string(after) || string(beforeDisk) != string(afterDisk) {
+				changed = true
+			}
+		}
+	}
 	if changed {
 		if raw, marshalErr := json.Marshal(normalizedSample); marshalErr == nil {
 			payload.Sample = raw
 		}
-	}
-	previousStatus := ""
-	if previous, readErr := s.services.Agents.ByHost(request.Context(), payload.HostID); readErr == nil {
-		previousStatus = previous.Status
 	}
 	record, err := s.services.Agents.SaveMetrics(request.Context(), payload)
 	if err != nil {

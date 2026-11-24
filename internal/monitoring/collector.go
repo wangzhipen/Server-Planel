@@ -113,3 +113,55 @@ func nonNegativeRate(delta int64, seconds float64) float64 {
 
 // collectorCommand is fixed server-owned code; no user input is interpolated.
 const collectorCommand = `LC_ALL=C; printf '__V4_HOST__\n'; hostname; printf '__V4_UNAME__\n'; uname -srm; printf '__V4_UPTIME__\n'; awk '{print $1}' /proc/uptime; printf '__V4_PROCESSES__\n'; ps -e --no-headers 2>/dev/null | wc -l; printf '__V4_TCP__\n'; ss -tan 2>/dev/null | tail -n +2 | wc -l; printf '__V4_CORES__\n'; nproc 2>/dev/null || getconf _NPROCESSORS_ONLN; printf '__V4_LOAD__\n'; awk '{print $1, $2, $3}' /proc/loadavg; printf '__V4_CPU__\n'; if [ -r /proc/stat ]; then head -n1 /proc/stat; sleep 0.3 2>/dev/null || sleep 1; head -n1 /proc/stat; else vmstat 1 2 2>/dev/null | tail -1 | awk '{print $13, $14, $15, $16}'; fi; printf '__V4_MEM__\n'; awk '/^(MemTotal|MemAvailable|SwapTotal|SwapFree):/ {print}' /proc/meminfo; printf '__V4_DISK__\n'; df -P -k -x tmpfs -x devtmpfs 2>/dev/null; printf '__V4_DISK_IO__\n'; cat /proc/diskstats 2>/dev/null; printf '__V4_NET__\n'; cat /proc/net/dev; printf '__V4_ADDR__\n'; ip -o addr show 2>/dev/null; printf '__V4_OSREL__\n'; (. /etc/os-release 2>/dev/null; printf '%s\n%s\n' "$NAME" "$VERSION_ID"); printf '__V4_CPUMODEL__\n'; awk -F': *' '/^model name/ {print $2; exit}' /proc/cpuinfo 2>/dev/null; printf '__V4_PRIV__\n'; if [ "$(id -u)" = 0 ]; then echo root; elif sudo -n true 2>/dev/null; then echo sudo; else echo none; fi; printf '__V4_TOP__\n'; ps -eo pid,user:32,comm,%cpu,%mem --sort=-%cpu 2>/dev/null | head -n 11`
+
+// FillMissingRates gives a sample that carries counters but no rates (a
+// Windows Agent up to r426) per-second network and disk I/O rates from the
+// host's previous sample. Rates the Agent reported itself are kept.
+func FillMissingRates(previous, current *Sample) {
+	if previous == nil || current == nil {
+		return
+	}
+	seconds := current.CapturedAt.Sub(previous.CapturedAt).Seconds()
+	// Older than a few heartbeats: the delta no longer says what is happening now.
+	if seconds <= 0 || seconds > 300 {
+		return
+	}
+	networkRated := false
+	for _, item := range current.Network {
+		if item.ReceiveRateBytes > 0 || item.TransmitRateBytes > 0 {
+			networkRated = true
+			break
+		}
+	}
+	if !networkRated {
+		earlier := make(map[string]NetworkSample, len(previous.Network))
+		for _, item := range previous.Network {
+			earlier[item.Interface] = item
+		}
+		for index := range current.Network {
+			if before, ok := earlier[current.Network[index].Interface]; ok {
+				current.Network[index].ReceiveRateBytes = nonNegativeRate(current.Network[index].ReceiveBytes-before.ReceiveBytes, seconds)
+				current.Network[index].TransmitRateBytes = nonNegativeRate(current.Network[index].TransmitBytes-before.TransmitBytes, seconds)
+			}
+		}
+	}
+	diskRated := false
+	for _, item := range current.DiskIO {
+		if item.ReadRateBytes > 0 || item.WriteRateBytes > 0 {
+			diskRated = true
+			break
+		}
+	}
+	if !diskRated {
+		earlier := make(map[string]DiskIOSample, len(previous.DiskIO))
+		for _, item := range previous.DiskIO {
+			earlier[item.Device] = item
+		}
+		for index := range current.DiskIO {
+			if before, ok := earlier[current.DiskIO[index].Device]; ok {
+				current.DiskIO[index].ReadRateBytes = nonNegativeRate(current.DiskIO[index].ReadBytes-before.ReadBytes, seconds)
+				current.DiskIO[index].WriteRateBytes = nonNegativeRate(current.DiskIO[index].WriteBytes-before.WriteBytes, seconds)
+			}
+		}
+	}
+}

@@ -82,9 +82,10 @@ type windowsCounters struct {
 	user      uint64
 	processes map[uint32]uint64 // pid -> kernel+user time (100 ns)
 	disks     map[string][2]int64
+	network   map[string][2]int64 // interface -> received, sent bytes
 }
 
-var counters = &windowsCounters{processes: map[uint32]uint64{}, disks: map[string][2]int64{}}
+var counters = &windowsCounters{processes: map[uint32]uint64{}, disks: map[string][2]int64{}, network: map[string][2]int64{}}
 
 func filetime(value windows.Filetime) uint64 {
 	return uint64(value.HighDateTime)<<32 | uint64(value.LowDateTime)
@@ -188,6 +189,7 @@ func collectNative(now time.Time, sample *monitoring.Sample) {
 
 	// Interfaces with their cumulative counters.
 	sample.Network = []monitoring.NetworkSample{}
+	network := map[string][2]int64{}
 	if interfaces, err := net.Interfaces(); err == nil {
 		for _, item := range interfaces {
 			if item.Flags&net.FlagLoopback != 0 || item.Flags&net.FlagUp == 0 {
@@ -198,6 +200,12 @@ func collectNative(now time.Time, sample *monitoring.Sample) {
 				continue
 			}
 			entry := monitoring.NetworkSample{Interface: item.Name, ReceiveBytes: int64(row.InOctets), TransmitBytes: int64(row.OutOctets), ReceivePackets: int64(row.InUcastPkts + row.InNUcastPkts), TransmitPackets: int64(row.OutUcastPkts + row.OutNUcastPkts), ReceiveErrors: int64(row.InErrors), TransmitErrors: int64(row.OutErrors), ReceiveDrops: int64(row.InDiscards), TransmitDrops: int64(row.OutDiscards)}
+			// Per-second rates from the previous sample, as the Linux Agent does.
+			if previous, ok := counters.network[item.Name]; ok && elapsed > 0 {
+				entry.ReceiveRateBytes = max(0, float64(entry.ReceiveBytes-previous[0])/elapsed.Seconds())
+				entry.TransmitRateBytes = max(0, float64(entry.TransmitBytes-previous[1])/elapsed.Seconds())
+			}
+			network[item.Name] = [2]int64{entry.ReceiveBytes, entry.TransmitBytes}
 			if addresses, err := item.Addrs(); err == nil {
 				for _, address := range addresses {
 					if ip, _, err := net.ParseCIDR(address.String()); err == nil {
@@ -261,6 +269,7 @@ func collectNative(now time.Time, sample *monitoring.Sample) {
 		sample.ProcessTop = append(sample.ProcessTop, monitoring.ProcessSample{PID: int(item.pid), Name: item.name, User: processUser(item.pid), CPU: item.cpu, Memory: memoryPercent(item.memory, sample.Memory.TotalBytes)})
 	}
 	sample.TCPConnections = tcpConnections(windows.AF_INET) + tcpConnections(windows.AF_INET6)
+	counters.network = network
 	counters.at = now
 }
 
