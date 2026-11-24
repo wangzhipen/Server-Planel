@@ -6,7 +6,21 @@ import (
 	"context"
 	"strconv"
 	"strings"
+
+	"github.com/google/uuid"
 )
+
+func managedDomainName(instanceID string) (string, error) {
+	id, err := uuid.Parse(instanceID)
+	if err != nil || id.String() != instanceID {
+		return "", ErrInvalidInput
+	}
+	return domainName(instanceID), nil
+}
+
+func (b *LibvirtBackend) runCommand(ctx context.Context, name string, args ...string) (string, error) {
+	return b.Runner.Run(ctx, name, args...)
+}
 
 // ForceStop immediately powers off a hung or unresponsive guest via `virsh destroy`.
 func (b *LibvirtBackend) ForceStop(ctx context.Context, instanceID string) (ExecutorResponse, error) {

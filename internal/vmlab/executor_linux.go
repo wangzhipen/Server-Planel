@@ -36,6 +36,22 @@ type ExecutorBackend interface {
 	SetEgress(context.Context, string, NetworkSpec, EgressSpec) (ExecutorResponse, error)
 }
 
+type extendedExecutorBackend interface {
+	ForceStop(context.Context, string) (ExecutorResponse, error)
+	SetAutostart(context.Context, string, bool) (ExecutorResponse, error)
+	ListSnapshots(context.Context, string) (ExecutorResponse, error)
+	CreateSnapshot(context.Context, string, string, string) (ExecutorResponse, error)
+	RevertSnapshot(context.Context, string, string) (ExecutorResponse, error)
+	DeleteSnapshot(context.Context, string, string) (ExecutorResponse, error)
+	DomainStats(context.Context, string) (ExecutorResponse, error)
+	Resize(context.Context, string, ResizeSpec) (ExecutorResponse, error)
+	ListBackups(context.Context, string) (ExecutorResponse, error)
+	CreateBackup(context.Context, string, string) (ExecutorResponse, error)
+	DeleteBackup(context.Context, string, string) (ExecutorResponse, error)
+	ChangeMedia(context.Context, string, MediaSpec) (ExecutorResponse, error)
+	VNCDisplay(context.Context, string) (ExecutorResponse, error)
+}
+
 func ListenExecutor(ctx context.Context, socket string, panelUID uint32, backend ExecutorBackend) error {
 	if backend == nil || socket == "" || !filepath.IsAbs(socket) || filepath.Clean(socket) != socket {
 		return ErrInvalidInput
@@ -248,32 +264,40 @@ func (h executorHandler) dispatch(ctx context.Context, input ExecutorRequest) (E
 		return h.backend.Start(ctx, input.InstanceID)
 	case ExecutorStop:
 		return h.backend.Stop(ctx, input.InstanceID)
-	case ExecutorForceStop:
-		return h.backend.ForceStop(ctx, input.InstanceID)
-	case ExecutorAutostart:
-		return h.backend.SetAutostart(ctx, input.InstanceID, input.Autostart != nil && *input.Autostart)
-	case ExecutorSnapshotList:
-		return h.backend.ListSnapshots(ctx, input.InstanceID)
-	case ExecutorSnapshotCreate:
-		return h.backend.CreateSnapshot(ctx, input.InstanceID, input.SnapshotName, input.SnapshotNote)
-	case ExecutorSnapshotRevert:
-		return h.backend.RevertSnapshot(ctx, input.InstanceID, input.SnapshotName)
-	case ExecutorSnapshotDelete:
-		return h.backend.DeleteSnapshot(ctx, input.InstanceID, input.SnapshotName)
-	case ExecutorDomainStats:
-		return h.backend.DomainStats(ctx, input.InstanceID)
-	case ExecutorResize:
-		return h.backend.Resize(ctx, input.InstanceID, *input.Resize)
-	case ExecutorBackupList:
-		return h.backend.ListBackups(ctx, input.InstanceID)
-	case ExecutorBackupCreate:
-		return h.backend.CreateBackup(ctx, input.InstanceID, input.BackupName)
-	case ExecutorBackupDelete:
-		return h.backend.DeleteBackup(ctx, input.InstanceID, input.BackupName)
-	case ExecutorMedia:
-		return h.backend.ChangeMedia(ctx, input.InstanceID, *input.Media)
-	case ExecutorVNCDisplay:
-		return h.backend.VNCDisplay(ctx, input.InstanceID)
+	case ExecutorForceStop, ExecutorAutostart, ExecutorSnapshotList, ExecutorSnapshotCreate, ExecutorSnapshotRevert, ExecutorSnapshotDelete, ExecutorDomainStats, ExecutorResize, ExecutorBackupList, ExecutorBackupCreate, ExecutorBackupDelete, ExecutorMedia, ExecutorVNCDisplay:
+		ext, ok := h.backend.(extendedExecutorBackend)
+		if !ok {
+			return ExecutorResponse{}, ErrUnavailable
+		}
+		switch input.Operation {
+		case ExecutorForceStop:
+			return ext.ForceStop(ctx, input.InstanceID)
+		case ExecutorAutostart:
+			return ext.SetAutostart(ctx, input.InstanceID, input.Autostart != nil && *input.Autostart)
+		case ExecutorSnapshotList:
+			return ext.ListSnapshots(ctx, input.InstanceID)
+		case ExecutorSnapshotCreate:
+			return ext.CreateSnapshot(ctx, input.InstanceID, input.SnapshotName, input.SnapshotNote)
+		case ExecutorSnapshotRevert:
+			return ext.RevertSnapshot(ctx, input.InstanceID, input.SnapshotName)
+		case ExecutorSnapshotDelete:
+			return ext.DeleteSnapshot(ctx, input.InstanceID, input.SnapshotName)
+		case ExecutorDomainStats:
+			return ext.DomainStats(ctx, input.InstanceID)
+		case ExecutorResize:
+			return ext.Resize(ctx, input.InstanceID, *input.Resize)
+		case ExecutorBackupList:
+			return ext.ListBackups(ctx, input.InstanceID)
+		case ExecutorBackupCreate:
+			return ext.CreateBackup(ctx, input.InstanceID, input.BackupName)
+		case ExecutorBackupDelete:
+			return ext.DeleteBackup(ctx, input.InstanceID, input.BackupName)
+		case ExecutorMedia:
+			return ext.ChangeMedia(ctx, input.InstanceID, *input.Media)
+		case ExecutorVNCDisplay:
+			return ext.VNCDisplay(ctx, input.InstanceID)
+		}
+		return ExecutorResponse{}, ErrInvalidInput
 	case ExecutorRetainInstance:
 		return h.backend.Retain(ctx, input.InstanceID, *input.Network)
 	case ExecutorPurgeInstance:
