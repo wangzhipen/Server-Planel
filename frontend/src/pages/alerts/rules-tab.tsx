@@ -54,7 +54,7 @@ const rulePresets: Array<{ id: string; zh: string; en: string; rules: Array<Omit
 ];
 
 export function RulesTab({ tx, refresh, reload, hosts, hostName, onNavigate }: { tx: Tx; refresh: number; reload: () => void; hosts: HostOption[]; hostName: (id?: string) => string; onNavigate?: (path: string) => void }) {
-  const { t, locale } = useI18n();
+  const { t, language } = useI18n();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
   const [hostFilter, setHostFilter] = useState("");
@@ -101,7 +101,7 @@ export function RulesTab({ tx, refresh, reload, hosts, hostName, onNavigate }: {
       for (const r of preset.rules) {
         try {
           const { zh, en, ...rest } = r;
-          await v8Api.call("POST", "/api/v8/alert-center/rules", { ...rest, name: locale.startsWith("zh") ? zh : en, hostId });
+          await v8Api.call("POST", "/api/v8/alert-center/rules", { ...rest, name: language.startsWith("zh") ? zh : en, hostId });
           ok += 1;
         } catch { /* skip existing/failed */ }
       }
