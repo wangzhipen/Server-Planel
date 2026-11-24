@@ -68,6 +68,7 @@ const (
 	KindAuditRootLogin     = "audit_root_login"
 	KindAuditClock         = "audit_clock"
 	KindAuditContainerExec = "audit_container_exec"
+	KindGroupDrift         = "group_drift"
 )
 
 var kindTitles = map[string][2]string{
@@ -130,6 +131,7 @@ var kindTitles = map[string][2]string{
 	KindAuditRootLogin:      {"root 直接登录（{host}，来自 {origin}）", "Direct root login ({host}, from {origin})"},
 	KindAuditClock:          {"主机时钟跳变 {offset}（{host}）", "Host clock jumped {offset} ({host})"},
 	KindAuditContainerExec:  {"面板外进入容器：{target}（{host}）", "Container shell outside the panel: {target} ({host})"},
+	KindGroupDrift:          {"{host} 与分组 {group} 的其他主机有 {count} 项不同", "{host} differs from the rest of group {group} in {count} entries"},
 }
 
 // KindTitle is the plain-text title of an item, Chinese then English.

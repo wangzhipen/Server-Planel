@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -414,4 +415,37 @@ func getSQLite(ctx context.Context, db *sql.DB, hostID string) (Metadata, error)
 		item.Tags = append(item.Tags, tag)
 	}
 	return item, rows.Err()
+}
+
+// Members lists the hosts bound to a group.
+func (s *Service) Members(ctx context.Context, groupID string) ([]string, error) {
+	groupID = strings.TrimSpace(groupID)
+	if groupID == "" {
+		return nil, ErrInvalid
+	}
+	out := []string{}
+	if s.db != nil {
+		rows, err := s.db.QueryContext(ctx, `SELECT host_id FROM host_group_bindings WHERE group_id=? ORDER BY host_id`, groupID)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var hostID string
+			if err := rows.Scan(&hostID); err != nil {
+				return nil, err
+			}
+			out = append(out, hostID)
+		}
+		return out, rows.Err()
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for hostID, item := range s.links {
+		if item.Group != nil && item.Group.ID == groupID {
+			out = append(out, hostID)
+		}
+	}
+	sort.Strings(out)
+	return out, nil
 }

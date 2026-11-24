@@ -241,6 +241,22 @@ routes:
     path: /api/v8/host-groups/{groupId}
     response: V8Result
     permission: admin
+  - name: hostgroups.consistency
+    method: GET
+    path: /api/v8/host-groups/{groupId}/consistency
+    response: V8GroupConsistency
+    permission: admin
+  - name: hostgroups.consistency.update
+    method: PUT
+    path: /api/v8/host-groups/{groupId}/consistency
+    request: V8GroupConsistencyInput
+    response: V8GroupConsistency
+    permission: admin
+  - name: hostgroups.consistency.check
+    method: POST
+    path: /api/v8/host-groups/{groupId}/consistency/check
+    response: V8GroupConsistency
+    permission: admin
   - name: hosttags.create
     method: POST
     path: /api/v8/host-tags
@@ -407,6 +423,13 @@ schema:
       groups: object[]
       tags: object[]
       hosts: object[]
+  V8GroupConsistency:
+    fields:
+      success: boolean
+      check: object
+  V8GroupConsistencyInput:
+    fields:
+      enabled: boolean
   V8HostGroupInput:
     fields:
       name: string

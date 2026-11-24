@@ -61,6 +61,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/fileops"
 	"github.com/dapenginfo/server-panel-v4/internal/gitdeploy"
 	"github.com/dapenginfo/server-panel-v4/internal/healthcheck"
+	"github.com/dapenginfo/server-panel-v4/internal/hostcompare"
 	"github.com/dapenginfo/server-panel-v4/internal/hostconnection"
 	"github.com/dapenginfo/server-panel-v4/internal/hostexec"
 	"github.com/dapenginfo/server-panel-v4/internal/hostmeta"
@@ -250,20 +251,22 @@ type Services struct {
 	// SystemMail sends account mail (verification, resets, notices).
 	SystemMail *sysmail.Mailer
 	// SecurityNotices mails owners about security events (account plan A5).
-	SecurityNotices      *secnotice.Notifier
-	LogCenter            *logcenter.Service
-	HealthChecks         *healthcheck.Service
-	Inventory            *inventory.Service
-	Backups              *backup.Service
-	BackupCenter         *backupcenter.Service
-	BackupPolicies       *backup.PolicyStore
-	License              *license.Service
-	Docker               *dockerservice.Service
-	DockerController     *dockerservice.Controller
-	DockerComposeRoots   []string
-	DatabaseService      *databaseservice.Service
-	DatabaseBackups      databaseservice.BackupStore
-	HostMeta             *hostmeta.Service
+	SecurityNotices    *secnotice.Notifier
+	LogCenter          *logcenter.Service
+	HealthChecks       *healthcheck.Service
+	Inventory          *inventory.Service
+	Backups            *backup.Service
+	BackupCenter       *backupcenter.Service
+	BackupPolicies     *backup.PolicyStore
+	License            *license.Service
+	Docker             *dockerservice.Service
+	DockerController   *dockerservice.Controller
+	DockerComposeRoots []string
+	DatabaseService    *databaseservice.Service
+	DatabaseBackups    databaseservice.BackupStore
+	HostMeta           *hostmeta.Service
+	// GroupChecks: groups that should look alike and their last check (O3).
+	GroupChecks          *hostcompare.SQLStore
 	HostPlans            *monitoring.HostPlanStore
 	Plugins              *plugin.Service
 	RelayRegisterURL     string
@@ -593,7 +596,7 @@ func NewServer(services Services) *Server {
 			ai.SetMaxRuns(value.MaxRuns)
 			api.ApplyAIPermissions(value)
 			ai.SetLightModel(value.LightProviderID, value.LightModel)
-		ai.SetAgentModel(value.AgentProviderID, value.AgentModel)
+			ai.SetAgentModel(value.AgentProviderID, value.AgentModel)
 			ai.SetDefaultModel(value.DefaultProviderID, value.DefaultModel)
 		}
 		if value, err := services.Settings.SystemSettings(ctx); err == nil && services.PortMap != nil && value.PortRangeMin > 0 && value.PortRangeMax >= value.PortRangeMin {
@@ -1240,4 +1243,3 @@ func (s *Server) routes() {
 		s.mux.Handle("/agent/v8/tunnel", s.v8AgentGuard(s.services.AgentTunnel))
 	}
 }
-

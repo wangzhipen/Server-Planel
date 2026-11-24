@@ -13,6 +13,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/alerthub"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/duty"
+	"github.com/dapenginfo/server-panel-v4/internal/hostcompare"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/notification"
 	"github.com/dapenginfo/server-panel-v4/internal/remedy"
@@ -43,13 +44,33 @@ func newDuty(services *Services) *duty.Service {
 		return host.Name
 	}
 	alertPath := func(id string) string { return "/alerts?event=" + id }
+	if services.GroupChecks == nil && services.Database != nil {
+		services.GroupChecks = hostcompare.NewSQLStore(services.Database)
+	}
+	if checks := services.GroupChecks; checks != nil {
+		add("groups", func(ctx context.Context, now time.Time) ([]duty.Item, error) {
+			return groupDriftItems(ctx, checks, func(ctx context.Context, id string) string {
+				if services.HostMeta != nil {
+					if groups, err := services.HostMeta.Groups(ctx); err == nil {
+						for _, group := range groups {
+							if group.ID == id {
+								return group.Name
+							}
+						}
+						return ""
+					}
+				}
+				return id
+			})
+		})
+	}
 	if engine := services.AuditRules; engine != nil {
 		add("audit", func(ctx context.Context, now time.Time) ([]duty.Item, error) {
 			return auditFindingItems(ctx, engine, hostName, now)
 		})
 	}
 	if hub := services.AlertHub; hub != nil {
-		add("alerts",func(ctx context.Context, now time.Time) ([]duty.Item, error) {
+		add("alerts", func(ctx context.Context, now time.Time) ([]duty.Item, error) {
 			return alertItems(ctx, hub, now, alertPath)
 		})
 	}
