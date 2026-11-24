@@ -12,6 +12,8 @@ import { type JsonRecord, record, stringValue } from "@/pages/host-workspace/sha
 import { HostClockCard } from "@/pages/host-workspace/host-clock";
 import { HostAuditCard } from "@/pages/host-workspace/host-audit";
 import { HostGuardCard } from "@/pages/host-workspace/host-guard";
+import { isWindowsHost } from "@/pages/host-workspace/workspace-tabs";
+import { displayKernel, preferredAddresses, systemDisk } from "@/pages/host-workspace/overview-facts";
 
 type OverviewMetric = { available?: boolean; value?: number };
 
@@ -60,37 +62,42 @@ export function WorkspaceOverview({
   const agent = record(record(capabilities).agent);
   const memory = record(system.memory);
   const disks = Array.isArray(system.disks) ? (system.disks as JsonRecord[]) : [];
-  const rootDisk = disks.find((item) => item.mount === "/" || item.mountpoint === "/") || disks[0];
-  const hostItems = (record(record(record(monitoring.data).overview).hosts).items as Array<{ hostId?: string; metrics?: Record<string, OverviewMetric> }> | undefined) || [];
-  const live = hostItems.find((item) => item.hostId === hostId)?.metrics || {};
+  const windows = isWindowsHost(system.os, host?.os);
+  const rootDisk = systemDisk(disks, windows);
+  const hostItems = (record(record(record(monitoring.data).overview).hosts).items as Array<{ hostId?: string; metrics?: Record<string, OverviewMetric>; detail?: JsonRecord }> | undefined) || [];
+  const liveHost = hostItems.find((item) => item.hostId === hostId);
+  const live = liveHost?.metrics || {};
+  // The latest monitoring sample fills what the inventory has not reported yet.
+  const detail = record(liveHost?.detail);
   const liveValue = (key: string) => (live[key]?.available ? finiteNumber(live[key]?.value) : undefined);
 
-  const memoryTotal = memory.totalBytes ?? memory.total_bytes ?? memory.total;
-  const memoryUsed = memory.usedBytes ?? memory.used_bytes ?? memory.used;
+  const memoryTotal = memory.totalBytes ?? memory.total_bytes ?? memory.total ?? detail.memoryTotalBytes;
+  const memoryUsed = memory.usedBytes ?? memory.used_bytes ?? memory.used ?? detail.memoryUsedBytes;
   const cpuUsage = liveValue("cpu") ?? finiteNumber(system.cpuUsage ?? system.cpuPercent);
   const memoryUsage = liveValue("memory") ?? finiteNumber(memory.usedPercent ?? memory.percent) ?? percentOf(memoryUsed, memoryTotal);
-  const diskTotal = rootDisk?.totalBytes ?? rootDisk?.total_bytes;
-  const diskUsed = rootDisk?.usedBytes ?? rootDisk?.used_bytes;
+  const diskTotal = rootDisk ? rootDisk.totalBytes ?? rootDisk.total_bytes : detail.diskTotalBytes;
+  const diskUsed = rootDisk ? rootDisk.usedBytes ?? rootDisk.used_bytes : detail.diskUsedBytes;
+  const diskMount = String(rootDisk?.mount || rootDisk?.mountpoint || detail.diskMount || (windows ? "C:" : "/"));
   const diskUsage = liveValue("disk") ?? finiteNumber(rootDisk?.usagePercent ?? rootDisk?.percent) ?? percentOf(diskUsed, diskTotal);
-  const cores = /\((\d+) cores?\)/.exec(String(system.cpuModel || ""))?.[1];
-  const load = liveValue("load");
+  const cores = /\((\d+) cores?\)/.exec(String(system.cpuModel || ""))?.[1] ?? (finiteNumber(detail.cpuCores) ? String(detail.cpuCores) : undefined);
+  // Windows has no load average; the collector reports 0.
+  const load = windows ? undefined : liveValue("load");
   const interfaces = Array.isArray(system.network) ? (system.network as JsonRecord[]).filter((item) => String(item.key || "").startsWith("interface:")) : [];
   // Physical NICs first, Docker bridges and virtual links last.
   const nicRank = (name: unknown) => ({ physical: 0, wireless: 1, other: 2, virtual: 3, docker: 4, loopback: 5 })[interfaceKind(String(name || ""))];
-  const addresses = interfaces
+  const interfaceAddresses = interfaces
     .filter((item) => item.name !== "lo")
     .sort((left, right) => nicRank(left.name) - nicRank(right.name))
-    .flatMap((item) => (Array.isArray(item.addresses) ? (item.addresses as string[]) : []))
-    .filter((value) => value.includes(".") && !value.startsWith("127."))
-    .map((value) => value.split("/")[0]);
+    .flatMap((item) => (Array.isArray(item.addresses) ? (item.addresses as string[]) : []));
+  const addresses = preferredAddresses(interfaceAddresses, Array.isArray(system.ips) ? (system.ips as string[]) : []);
   const facts: Array<[string, unknown]> = [
     [t("hosts.hostname"), system.hostname || host?.name],
     [t("hosts.os"), [system.os, system.osVersion].filter(Boolean).join(" ") || host?.os],
-    [t("hosts.kernel"), system.kernel],
+    [t("hosts.kernel"), displayKernel(system.kernel, system.osVersion)],
     [t("hosts.architecture"), system.architecture],
     [t("core.cpu"), [String(system.cpuModel || system.cpu || "").replace(/\s*\(\d+ cores?\)/, ""), cores ?localize("{count} 核", "{count} cores", { count: cores }) : ""].filter(Boolean).join(" · ")],
     [t("core.memory"), finiteNumber(memoryTotal) ? formatBytes(finiteNumber(memoryTotal)!) : undefined],
-    [localize("系统盘", "System disk"), diskTotal ? `${String(rootDisk?.mount || rootDisk?.mountpoint || "/")} · ${formatBytes(finiteNumber(diskTotal) || 0)}` : undefined],
+    [localize("系统盘", "System disk"), finiteNumber(diskTotal) ? `${diskMount} · ${formatBytes(finiteNumber(diskTotal)!)}` : undefined],
     [t("hosts.lastHeartbeat"), agent.lastHeartbeat ? formatTimestamp(agent.lastHeartbeat) : undefined],
     ["IP", addresses.slice(0, 3).join(listSep()) || host?.address],
   ];
@@ -148,8 +155,8 @@ export function WorkspaceOverview({
         </CardContent>
       </Card>
       {hostId && <HostAuditCard hostId={hostId} isAdmin={isAdmin} />}
-      {hostId && !/windows/i.test(String(system.os || host?.os || "")) && <HostGuardCard hostId={hostId} canEdit={isAdmin} />}
-      {isAdmin && hostId && !/windows/i.test(String(system.os || host?.os || "")) && <HostClockCard hostId={hostId} />}
+      {hostId && !windows && <HostGuardCard hostId={hostId} canEdit={isAdmin} />}
+      {isAdmin && hostId && !windows && <HostClockCard hostId={hostId} />}
     </div>
   );
 }

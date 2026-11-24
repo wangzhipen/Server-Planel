@@ -1,0 +1,46 @@
+import { describe, expect, it } from "vitest";
+import { hostModuleTabs, visibleHostTabs } from "@/pages/host-workspace/workspace-tabs";
+import { displayKernel, preferredAddresses, systemDisk } from "@/pages/host-workspace/overview-facts";
+
+const keys = (tabs: Array<[string, string]>) => tabs.map(([key]) => key);
+
+describe("visibleHostTabs", () => {
+  it("keeps every tab on Linux", () => {
+    expect(visibleHostTabs({ windows: false, agentCapabilities: [] })).toEqual(hostModuleTabs);
+  });
+  it("hides storage and unreported Docker and database on Windows", () => {
+    const tabs = keys(visibleHostTabs({ windows: true, agentCapabilities: ["monitoring", "cron", "website"] }));
+    expect(tabs).not.toContain("storage");
+    expect(tabs).not.toContain("docker");
+    expect(tabs).not.toContain("compose");
+    expect(tabs).not.toContain("database");
+    expect(tabs).toContain("cron");
+    expect(tabs).toContain("websites");
+    expect(tabs).toContain("remote-desktop");
+  });
+  it("shows Docker when Docker Desktop is found", () => {
+    const tabs = keys(visibleHostTabs({ windows: true, agentCapabilities: ["docker", "docker_compose", "database_management"] }));
+    expect(tabs).toEqual(expect.arrayContaining(["docker", "compose", "database"]));
+  });
+  it("renames services and software on Windows", () => {
+    const labels = Object.fromEntries(visibleHostTabs({ windows: true }));
+    expect(labels.services).toBe("hostWorkspace.windowsServices");
+    expect(labels.software).toBe("hostWorkspace.installedPrograms");
+  });
+});
+
+describe("overview facts", () => {
+  it("turns the old Windows kernel into the NT build", () => {
+    expect(displayKernel("windows", "22H2 (19045)")).toBe("10.0.19045");
+    expect(displayKernel("10.0.19045.5131", "22H2 (19045)")).toBe("10.0.19045.5131");
+    expect(displayKernel("6.8.0-45-generic", "24.04")).toBe("6.8.0-45-generic");
+  });
+  it("prefers real addresses over loopback", () => {
+    expect(preferredAddresses(["127.0.0.1/8", "fe80::1/64"], ["192.168.1.20", "169.254.3.4", "127.0.0.2"])).toEqual(["192.168.1.20"]);
+  });
+  it("picks C: on Windows and / on Linux", () => {
+    const disks = [{ mount: "D:" }, { mount: "C:" }, { mountpoint: "/" }];
+    expect(systemDisk(disks, true)).toEqual({ mount: "C:" });
+    expect(systemDisk(disks, false)).toEqual({ mountpoint: "/" });
+  });
+});

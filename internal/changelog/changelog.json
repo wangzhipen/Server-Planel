@@ -1,5 +1,14 @@
 [
   {
+    "release": 428,
+    "date": "2026-11-24",
+    "items": [
+      {"area":"panel","zh":"改进：Windows 主机工作台只显示适用的模块——隐藏存储；Docker、Compose 和数据库仅在 Agent 检测到 Docker Desktop 或数据库时显示；服务和软件改称“Windows 服务”“已安装程序”","en":"Improved: the Windows host workspace shows only the modules that apply — Storage is hidden; Docker, Compose and Database appear only when the Agent finds Docker Desktop or a database; Services and Software are named Windows services and Installed programs"},
+      {"area":"panel","zh":"修复：Windows 主机概览的主机信息不再空缺——显示 CPU 型号、内存总量、系统盘 C:、内核版本（如 10.0.19045）和真实网卡 IP（不再显示环回地址），Windows 不再显示无意义的负载 0.00","en":"Fixed: the host details of a Windows host overview are no longer blank — CPU model, memory, system drive C:, kernel version (such as 10.0.19045) and the real network address instead of a loopback one; Windows no longer shows a meaningless load of 0.00"},
+      {"area":"agent","zh":"改进：Windows Agent 上报 CPU 型号、内存、固定磁盘、网卡和 NT 内核版本","en":"Improved: the Windows Agent reports its CPU model, memory, fixed drives, network interfaces and NT kernel version"}
+    ]
+  },
+  {
     "release": 427,
     "date": "2026-11-24",
     "items": [

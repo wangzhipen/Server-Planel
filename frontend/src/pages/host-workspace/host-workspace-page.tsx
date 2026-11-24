@@ -23,6 +23,9 @@ import { MonitoringPage } from "@/pages/monitoring-page";
 import { BackupCenterPage, ComposePage, DatabaseManagementPage, FileManagerPage, NetworkPage, PortsPage, ProcessesPage, ProductCronPage, ProductTerminalPage, ProductWebsitePage, RemoteDesktopPage, SoftwareManagementPage, StoragePage } from "@/pages/host-workspace/lazy-pages";
 import { DiagnosticPageAdapter, DockerPageAdapter, ServicesPageAdapter } from "@/pages/host-workspace/adapters";
 import { NavTab, NavUnderline, TileButton } from "@/components/ui/nav-tabs";
+import { isWindowsHost, visibleHostTabs } from "@/pages/host-workspace/workspace-tabs";
+import { displayKernel } from "@/pages/host-workspace/overview-facts";
+import "@/i18n/pages/host-workspace";
 
 const workspaceSections = [
   "overview",
@@ -64,27 +67,6 @@ const workspacePrimarySections = [
 ] as const;
 
 type WorkspacePrimarySection = (typeof workspacePrimarySections)[number];
-
-/** Host modules in the order of the resource tree; shown as the host header tabs. */
-const hostModuleTabs: Array<[string, string]> = [
-  ["overview", "core.overview"],
-  ["monitoring", "nav.monitor.label"],
-  ["terminal", "core.terminal"],
-  ["files", "core.files"],
-  ["services", "nav.services.label"],
-  ["processes", "nav.processes.label"],
-  ["cron", "nav.cron.label"],
-  ["ports", "nav.ports.label"],
-  ["network", "nav.network.label"],
-  ["storage", "nav.storage.label"],
-  ["software", "nav.software.label"],
-  ["docker", "nav.docker.label"],
-  ["compose", "nav.compose.label"],
-  ["websites", "nav.websites.label"],
-  ["database", "nav.database.label"],
-  ["backups", "core.backup"],
-  ["remote-desktop", "remoteDesktop.title"],
-];
 
 export function HostWorkspacePage({
   hostId,
@@ -229,10 +211,12 @@ export function HostWorkspacePage({
     if (left < nav.scrollLeft || left + active.offsetWidth > nav.scrollLeft + nav.clientWidth) nav.scrollTo({ left: Math.max(0, left - 24) });
   }, [current]);
   const system = record(record(capabilities).system);
+  const windowsHost = isWindowsHost(system.os, host?.os);
+  const tabs = visibleHostTabs({ windows: windowsHost, agentCapabilities: connectionMode === "direct" ? undefined : agent?.capabilities });
   const hostSummary = [
     `${host?.address || "—"}${host?.sshPort ? `:${host.sshPort}` : ""}`,
     stringValue(system.os || host?.os, ""),
-    stringValue(system.kernel, ""),
+    displayKernel(system.kernel, system.osVersion) || "",
     stringValue(system.architecture, ""),
     record(system.memory).total ? localize("内存 {value}", "Memory {value}", { value: stringValue(record(system.memory).total) }) : "",
     agent?.lastHeartbeat ? `${t("hosts.lastHeartbeat")} ${formatTimestamp(agent.lastHeartbeat)}` : "",
@@ -247,8 +231,8 @@ export function HostWorkspacePage({
       <section className={`flex shrink-0 items-center gap-3 max-md:hidden rounded-2xl border border-border/70 bg-card pl-4 pr-2 shadow-elev1 ${current === "terminal" && isDetachedWindow() ? "hidden" : ""}`} title={hostSummary}>
         <nav ref={moduleNavRef} aria-label={localize("主机模块", "Host modules")} className="nav-sliding relative flex min-w-0 flex-1 gap-5 overflow-x-auto [scrollbar-width:none]">
           <NavUnderline />
-          {hostModuleTabs.map(([key, label]) => {
-            const active = key === current || (key === "overview" && !hostModuleTabs.some(([value]) => value === current));
+          {tabs.map(([key, label]) => {
+            const active = key === current || (key === "overview" && !tabs.some(([value]) => value === current));
             return (
               <NavTab
                 key={key}
@@ -410,7 +394,7 @@ export function HostWorkspacePage({
       {current === "storage" && (
         <StoragePage
           hostId={hostId}
-          hostReady={sectionReady(current) && !/windows/i.test(stringValue(system.os || host?.os, ""))}
+          hostReady={sectionReady(current) && !windowsHost}
           hostReadyMessage={readinessMessage(current) || t("hostAvailability.storageLinuxOnly")}
         />
       )}

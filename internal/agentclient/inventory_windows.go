@@ -32,10 +32,11 @@ func CollectInventory() ([]protocol.InventoryItem, error) {
 		{Category: "system", Key: "os", Value: identity.OS},
 		{Category: "system", Key: "distribution", Value: "windows"},
 		{Category: "system", Key: "distribution_version", Value: identity.OSVersion},
-		{Category: "system", Key: "kernel", Value: "windows"},
+		{Category: "system", Key: "kernel", Value: identity.Kernel},
 		{Category: "system", Key: "arch", Value: runtime.GOARCH},
 		{Category: "cpu", Key: "cores", Value: strconv.Itoa(runtime.NumCPU())},
 	}
+	items = append(items, windowsHardwareInventory()...)
 	items = append(items, serverSoftwareInventory()...)
 	items = append(items, installedPrograms()...)
 	items = append(items, protocol.InventoryItem{Category: "package", Key: "manager", Value: "windows-installer"})
