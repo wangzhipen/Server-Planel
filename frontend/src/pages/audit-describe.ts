@@ -77,6 +77,7 @@ const phrases: Record<string, Pair> = {
   "host_operation.agent.upgrade": ["升级 Agent", "Upgraded the Agent"],
   "host.delete": ["删除主机 {t}", "Deleted host {t}"],
   "host.inventory.discover": ["首次发现主机资产", "Discovered host inventory"],
+  "host.agent.ssh_install": ["通过 SSH 安装 Agent", "Installed the Agent over SSH"],
   "host.inventory.refresh": ["刷新主机资产清单", "Refreshed host inventory"],
   "agent.enrollment_issued": ["生成 Agent 接入命令", "Issued an Agent enrolment"],
   "terminal.agent.shell.session.open": ["打开终端", "Opened a terminal"],
