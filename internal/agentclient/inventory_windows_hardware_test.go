@@ -26,21 +26,31 @@ func TestKernelVersionString(t *testing.T) {
 	}
 }
 
-func TestWindowsInventoryReportsHardware(t *testing.T) {
+func TestWindowsInventoryMeetsTheContract(t *testing.T) {
 	items, err := CollectInventory()
 	if err != nil {
 		t.Fatal(err)
 	}
-	found := map[string]bool{}
+	if missing := missingInventoryKeys(items); len(missing) > 0 {
+		t.Fatalf("Windows inventory misses %v", missing)
+	}
 	for _, item := range items {
-		found[item.Category+"/"+item.Key] = true
 		if item.Category == "system" && item.Key == "kernel" && (item.Value == "windows" || !strings.Contains(item.Value, ".")) {
 			t.Fatalf("kernel is not a version: %q", item.Value)
 		}
-	}
-	for _, key := range []string{"cpu/model", "memory/total_bytes", "disk/C:"} {
-		if !found[key] {
-			t.Fatalf("inventory has no %s", key)
+		if item.Category == "disk" && item.Key == "C:" && !strings.Contains(item.Value, "\"mount\":\"C:\"") {
+			t.Fatalf("C: disk lacks its mount: %s", item.Value)
 		}
+	}
+}
+
+func TestPageFileSwap(t *testing.T) {
+	total, free := pageFileSwap(memoryStatusEx{TotalPhys: 16, AvailPhys: 6, TotalPageFile: 20, AvailPageFile: 8})
+	// swap total 4; commit used 12, RAM used 10, so 2 of swap used.
+	if total != 4 || free != 2 {
+		t.Fatalf("pageFileSwap = %d, %d", total, free)
+	}
+	if total, free := pageFileSwap(memoryStatusEx{TotalPhys: 16, TotalPageFile: 16}); total != 0 || free != 0 {
+		t.Fatalf("no page file = %d, %d", total, free)
 	}
 }

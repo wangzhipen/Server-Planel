@@ -420,8 +420,11 @@ func systemFromMonitoringSample(sample monitoring.Sample, host hosts.Host) Syste
 	}
 	disks := make([]map[string]any, 0, len(sample.Disk))
 	for _, disk := range sample.Disk {
+		// The Agent inventory keys (mount, device) plus mountpoint for older readers.
 		disks = append(disks, map[string]any{
 			"filesystem": disk.Filesystem,
+			"device":     disk.Filesystem,
+			"mount":      disk.Mount,
 			"mountpoint": disk.Mount,
 			"totalBytes": disk.TotalBytes,
 			"usedBytes":  disk.UsedBytes,

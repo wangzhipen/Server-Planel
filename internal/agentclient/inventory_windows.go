@@ -39,7 +39,7 @@ func CollectInventory() ([]protocol.InventoryItem, error) {
 	items = append(items, windowsHardwareInventory()...)
 	items = append(items, serverSoftwareInventory()...)
 	items = append(items, installedPrograms()...)
-	items = append(items, protocol.InventoryItem{Category: "package", Key: "manager", Value: "windows-installer"})
+	items = append(items, protocol.InventoryItem{Category: "package", Key: "manager", Value: "windows-installer"}, protocol.InventoryItem{Category: "package", Key: "database", Value: `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall`})
 	items = append(items, protocol.InventoryItem{Category: "agent", Key: "collected_at", Value: time.Now().UTC().Format(time.RFC3339Nano)})
 	return items, nil
 }
@@ -83,18 +83,29 @@ func serverSoftwareInventory() []protocol.InventoryItem {
 				}
 			}
 		}
+		version := ""
 		for _, program := range probe.Programs {
-			if _, err := exec.LookPath(program); err == nil {
-				installed = true
-				if status == "unavailable" {
-					status = "installed"
-				}
+			path, err := exec.LookPath(program)
+			if err != nil {
+				continue
+			}
+			installed = true
+			if status == "unavailable" {
+				status = "installed"
+			}
+			// The Microsoft Store stand-ins under WindowsApps (python) are not installs to run.
+			if version == "" && !strings.Contains(strings.ToLower(path), `\windowsapps\`) {
+				version = windowsSoftwareVersion(path)
 			}
 		}
-		value, _ := json.Marshal(map[string]any{"installed": installed, "status": status, "source": "agent-inventory"})
+		value, _ := json.Marshal(map[string]any{"installed": installed, "status": status, "version": version, "source": "agent-inventory"})
 		items = append(items, protocol.InventoryItem{Category: "software", Key: probe.Name, Value: string(value)})
+		// Same as Linux: software run as a service also reports the service state.
+		if len(probe.Services) > 0 {
+			items = append(items, protocol.InventoryItem{Category: "service", Key: probe.Name, Value: status})
+		}
 	}
-	return items
+	return append(items, protocol.InventoryItem{Category: "service", Key: "unit_count", Value: strconv.Itoa(len(states))})
 }
 
 func matchesPattern(name, pattern string) bool {

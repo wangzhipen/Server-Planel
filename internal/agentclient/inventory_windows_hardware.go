@@ -3,11 +3,16 @@
 package agentclient
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net"
+	"os"
+	"os/exec"
 	"strconv"
 	"strings"
+	"syscall"
+	"time"
 	"unsafe"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
@@ -75,8 +80,12 @@ func windowsHardwareInventory() []protocol.InventoryItem {
 			protocol.InventoryItem{Category: "memory", Key: "used_bytes", Value: strconv.FormatInt(max(total-available, 0), 10)},
 		)
 	}
+	items = append(items, windowsSwapInventory()...)
 	items = append(items, windowsDiskInventory()...)
 	items = append(items, windowsNetworkInventory()...)
+	items = append(items, windowsRouteDNSInventory()...)
+	items = append(items, windowsProcessInventory()...)
+	items = append(items, windowsRuntimeInventory()...)
 	return items
 }
 
@@ -131,4 +140,148 @@ func windowsNetworkInventory() []protocol.InventoryItem {
 		items = append(items, protocol.InventoryItem{Category: "network", Key: "interface:" + iface.Name, Value: string(value)})
 	}
 	return items
+}
+
+// windowsSwapInventory reports the page file beyond physical memory as swap,
+// the same keys as /proc/meminfo's SwapTotal and SwapFree on Linux.
+func windowsSwapInventory() []protocol.InventoryItem {
+	status := memoryStatusEx{Length: uint32(unsafe.Sizeof(memoryStatusEx{}))}
+	if ok, _, _ := procGlobalMemoryStatusEx.Call(uintptr(unsafe.Pointer(&status))); ok == 0 {
+		return nil
+	}
+	total, free := pageFileSwap(status)
+	return []protocol.InventoryItem{
+		{Category: "memory", Key: "swap_total_bytes", Value: strconv.FormatInt(total, 10)},
+		{Category: "memory", Key: "swap_free_bytes", Value: strconv.FormatInt(free, 10)},
+	}
+}
+
+// pageFileSwap is the same reading as the monitoring sample: the commit
+// limit minus physical memory, used = commit charge beyond used RAM.
+func pageFileSwap(status memoryStatusEx) (total, free int64) {
+	if status.TotalPageFile <= status.TotalPhys {
+		return 0, 0
+	}
+	total = int64(status.TotalPageFile - status.TotalPhys)
+	ramUsed := int64(status.TotalPhys - status.AvailPhys)
+	used := int64(status.TotalPageFile-status.AvailPageFile) - ramUsed
+	used = max(0, min(used, total))
+	return total, total - used
+}
+
+// windowsRouteDNSInventory reports default gateways and DNS servers per
+// adapter in the Linux shapes: "route:<iface>:<dest>" = "<iface> via <gw>"
+// and "dns:<n>" = server.
+func windowsRouteDNSInventory() []protocol.InventoryItem {
+	size := uint32(15 * 1024)
+	var buffer []byte
+	var first *windows.IpAdapterAddresses
+	for attempt := 0; attempt < 3; attempt++ {
+		buffer = make([]byte, size)
+		first = (*windows.IpAdapterAddresses)(unsafe.Pointer(&buffer[0]))
+		err := windows.GetAdaptersAddresses(windows.AF_UNSPEC, windows.GAA_FLAG_INCLUDE_GATEWAYS|windows.GAA_FLAG_SKIP_ANYCAST|windows.GAA_FLAG_SKIP_MULTICAST, 0, first, &size)
+		if err == nil {
+			break
+		}
+		if err != windows.ERROR_BUFFER_OVERFLOW {
+			return nil
+		}
+		first = nil
+	}
+	if first == nil {
+		return nil
+	}
+	items := []protocol.InventoryItem{}
+	seenDNS := map[string]bool{}
+	dnsIndex := 0
+	for adapter := first; adapter != nil; adapter = adapter.Next {
+		if adapter.OperStatus != windows.IfOperStatusUp || adapter.IfType == windows.IF_TYPE_SOFTWARE_LOOPBACK {
+			continue
+		}
+		name := windows.UTF16PtrToString(adapter.FriendlyName)
+		for gateway := adapter.FirstGatewayAddress; gateway != nil; gateway = gateway.Next {
+			ip := gateway.Address.IP()
+			if ip == nil {
+				continue
+			}
+			destination := "0.0.0.0"
+			if ip.To4() == nil {
+				destination = "::"
+			}
+			items = append(items, protocol.InventoryItem{Category: "network", Key: "route:" + name + ":" + destination, Value: name + " via " + ip.String()})
+		}
+		for server := adapter.FirstDnsServerAddress; server != nil; server = server.Next {
+			ip := server.Address.IP()
+			if ip == nil || seenDNS[ip.String()] {
+				continue
+			}
+			// fec0:0:0:ffff::1-3 are IPv6 site-local placeholders Windows lists when no DNS is set.
+			if strings.HasPrefix(ip.String(), "fec0:0:0:ffff::") {
+				continue
+			}
+			seenDNS[ip.String()] = true
+			items = append(items, protocol.InventoryItem{Category: "network", Key: "dns:" + strconv.Itoa(dnsIndex), Value: ip.String()})
+			dnsIndex++
+		}
+	}
+	return items
+}
+
+// windowsProcessInventory is the Linux shape: "count", then at most 100
+// "pid:<n>" entries of {pid, name, state}. Windows has no run state per
+// process, so state is left empty.
+func windowsProcessInventory() []protocol.InventoryItem {
+	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return nil
+	}
+	defer windows.CloseHandle(snapshot)
+	entry := windows.ProcessEntry32{Size: uint32(unsafe.Sizeof(windows.ProcessEntry32{}))}
+	items := []protocol.InventoryItem{}
+	count := 0
+	for err = windows.Process32First(snapshot, &entry); err == nil; err = windows.Process32Next(snapshot, &entry) {
+		count++
+		if len(items) >= 100 {
+			continue
+		}
+		pid := strconv.FormatUint(uint64(entry.ProcessID), 10)
+		value, _ := json.Marshal(map[string]string{"pid": pid, "name": windows.UTF16ToString(entry.ExeFile[:]), "state": ""})
+		items = append(items, protocol.InventoryItem{Category: "process", Key: "pid:" + pid, Value: string(value)})
+	}
+	return append([]protocol.InventoryItem{{Category: "process", Key: "count", Value: strconv.Itoa(count)}}, items...)
+}
+
+// windowsRuntimeInventory matches the Linux "docker/status" item: the
+// engine pipe counts as the socket.
+func windowsRuntimeInventory() []protocol.InventoryItem {
+	docker := "unavailable"
+	if _, err := os.Stat(`\.\pipe\docker_engine`); err == nil {
+		docker = "socket-present"
+	} else if locateDocker() != "" {
+		docker = "installed"
+	}
+	return []protocol.InventoryItem{{Category: "docker", Key: "status", Value: docker}}
+}
+
+// windowsSoftwareVersion is the first stdout line of "<program> --version",
+// as on Linux, bounded by a timeout and without a console window.
+func windowsSoftwareVersion(executable string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, executable, "--version")
+	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
+	output, err := command.Output()
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(strings.ReplaceAll(string(output), "\r\n", "\n"), "\n") {
+		line = strings.TrimSpace(line)
+		if line != "" && !strings.HasPrefix(strings.ToUpper(line), "WARNING") {
+			if len(line) > 128 {
+				return line[:128]
+			}
+			return line
+		}
+	}
+	return ""
 }
