@@ -1,5 +1,18 @@
 [
   {
+    "release": 431,
+    "date": "2026-11-24",
+    "items": [
+      {"area":"panel","zh":"主机对比：把一台主机和另一台对比——只有这台有、只有那台有、两边不同，硬件和地址不计；勾选要对齐的服务与软件差异，生成多步计划，确认后执行并显示进度","en":"Host compare: compare one host with another — only on this host, only on the other, different, with hardware and addresses left out; tick the service and software differences to align, and confirm the multi-step plan to run it with its progress"},
+      {"area":"panel","zh":"分组一致性：主机分组可打开「应该一致」开关，每天检查一次，和组里其他主机不同的那台会出现在值班卡片的「观察中」；也可立即检查","en":"Group consistency: a host group can be marked as hosts that should look alike; a daily check puts the host that differs from the rest on the duty card under watching, and you can check now"},
+      {"area":"agent","zh":"黑匣子：Linux 与 Windows Agent 在主机上保留最近 35 分钟的逐秒读数和每 10 秒的进程排行，异常重启、OOM 或面板请求时封存这段记录并上传到面板","en":"Black box: the Linux and Windows Agents keep the last 35 minutes of per-second readings and ten-second process lists on the host, seal the window on an unclean reboot, an OOM kill or a panel request, and upload it to the panel"},
+      {"area":"panel","zh":"K8s 新增：镜像漏洞扫描（Trivy）、工作负载资源建议、可用性检查与一键加固、环境间晋升对比、端口转发、网络策略可视化、集群备份恢复演练、外部改动追踪、集群内数据库、历史日志保留、节点与黑匣子关联、集群交接文档","en":"Kubernetes: image vulnerability scans (Trivy), resource advice for workloads, availability checks with one-click hardening, promotion between environments, port forwarding, a visual network policy builder, backup restore drills, tracking of outside changes, in-cluster databases, log retention, node to black box links and a cluster handover document"},
+      {"area":"panel","zh":"探针：更多协议、心跳推送检查、批量操作和延迟分位","en":"Probes: more protocols, push heartbeat checks, batch operations and latency percentiles"},
+      {"area":"panel","zh":"AI：可持久的多步工作流、事件驱动的故障处理循环、调用轨迹导出","en":"AI: durable multi-step workflows, an event-driven incident loop and trace export"},
+      {"area":"panel","zh":"安全：外部攻击面扫描、全机群封禁同步、凭据卫生检查；运维工具箱新增网络诊断、systemd 单元生成、防重叠 Cron、目录占用分析、容量预测、网站访问分析、容器无损升级、终端常用命令与危险命令提示、每月备份报告、端口映射域名模式与限速","en":"Security: external attack surface scans, fleet-wide ban sync and a credential hygiene check. Ops toolbox: network diagnostics, a systemd unit builder, overlap-safe cron, directory usage, capacity forecasts, site access analytics, lossless container upgrades, terminal snippets with a dangerous-command warning, a monthly backup report, and domain mode with rate limits for port mapping"}
+    ]
+  },
+  {
     "release": 430,
     "date": "2026-11-24",
     "items": [
