@@ -1,14 +1,5 @@
 [
   {
-    "release": 428,
-    "date": "2026-11-24",
-    "items": [
-      {"area":"panel","zh":"改进：Windows 主机工作台只显示适用的模块——隐藏存储；Docker、Compose 和数据库仅在 Agent 检测到 Docker Desktop 或数据库时显示；服务和软件改称“Windows 服务”“已安装程序”","en":"Improved: the Windows host workspace shows only the modules that apply — Storage is hidden; Docker, Compose and Database appear only when the Agent finds Docker Desktop or a database; Services and Software are named Windows services and Installed programs"},
-      {"area":"panel","zh":"修复：Windows 主机概览的主机信息不再空缺——显示 CPU 型号、内存总量、系统盘 C:、内核版本（如 10.0.19045）和真实网卡 IP（不再显示环回地址），Windows 不再显示无意义的负载 0.00","en":"Fixed: the host details of a Windows host overview are no longer blank — CPU model, memory, system drive C:, kernel version (such as 10.0.19045) and the real network address instead of a loopback one; Windows no longer shows a meaningless load of 0.00"},
-      {"area":"agent","zh":"改进：Windows Agent 上报 CPU 型号、内存、固定磁盘、网卡和 NT 内核版本","en":"Improved: the Windows Agent reports its CPU model, memory, fixed drives, network interfaces and NT kernel version"}
-    ]
-  },
-  {
     "release": 427,
     "date": "2026-11-24",
     "items": [
@@ -16,7 +7,10 @@
       {"area":"panel","zh":"新增：安装前先检查（能否连到面板、时钟偏差、证书、systemd、架构、磁盘空间），不通过时给出明确原因且一次性令牌不会被消耗，修好后可直接重跑同一条命令；Windows 安装程序新增 -PreflightOnly 只做检查","en":"New: checks before installing (panel reachable, clock skew, certificate, systemd, architecture, disk space) say clearly what is wrong and leave the one-time token unused, so the same command can run again after the fix; the Windows installer gains -PreflightOnly to run the checks alone"},
       {"area":"panel","zh":"新增：ARM64 Linux Agent（树莓派、Graviton、Ampere 等）：安装脚本按 uname -m 自动选择，Agent 升级也会下载对应架构","en":"New: ARM64 Linux Agent (Raspberry Pi, Graviton, Ampere and others): the installer picks it by uname -m, and Agent upgrades fetch the matching build"},
       {"area":"panel","zh":"新增：SSH 直连的 Linux 主机可在详情里一键「改用 Agent」：面板用保存的 SSH 连接执行安装命令（令牌经 stdin 传入，sudo 只免密执行），成功后自动切换为 Agent 连接，失败时恢复为 SSH 直连","en":"New: a Linux host on Direct SSH can Switch to Agent from its details: the panel runs the install command over the saved SSH connection (token on stdin, sudo only without a password) and moves the host to the Agent when it succeeds, back to Direct SSH when it fails"},
-      {"area":"panel","zh":"测试：安装命令端到端测试——在自签名 HTTPS 面板上真实执行 Linux 命令（sh/dash/bash、有无 sudo、证书不符、时钟偏差、脚本被改）和 Windows PowerShell 5.1 命令（含证书指纹不符）","en":"Tests: end-to-end tests of the install commands against a self-signed HTTPS panel — the Linux command in sh, dash and bash, with and without sudo, a wrong certificate, clock skew and a changed script; the Windows command in Windows PowerShell 5.1, including a wrong thumbprint"}
+      {"area":"panel","zh":"测试：安装命令端到端测试——在自签名 HTTPS 面板上真实执行 Linux 命令（sh/dash/bash、有无 sudo、证书不符、时钟偏差、脚本被改）和 Windows PowerShell 5.1 命令（含证书指纹不符）","en":"Tests: end-to-end tests of the install commands against a self-signed HTTPS panel — the Linux command in sh, dash and bash, with and without sudo, a wrong certificate, clock skew and a changed script; the Windows command in Windows PowerShell 5.1, including a wrong thumbprint"},
+      {"area":"panel","zh":"改进：Windows 主机工作台只显示适用的模块——隐藏存储；Docker、Compose 和数据库仅在 Agent 检测到 Docker Desktop 或数据库时显示；服务和软件改称“Windows 服务”“已安装程序”","en":"Improved: the Windows host workspace shows only the modules that apply — Storage is hidden; Docker, Compose and Database appear only when the Agent finds Docker Desktop or a database; Services and Software are named Windows services and Installed programs"},
+      {"area":"panel","zh":"修复：Windows 主机概览的主机信息不再空缺——显示 CPU 型号、内存总量、系统盘 C:、内核版本（如 10.0.19045）和真实网卡 IP（不再显示环回地址），Windows 不再显示无意义的负载 0.00","en":"Fixed: the host details of a Windows host overview are no longer blank — CPU model, memory, system drive C:, kernel version (such as 10.0.19045) and the real network address instead of a loopback one; Windows no longer shows a meaningless load of 0.00"},
+      {"area":"agent","zh":"改进：Windows Agent 上报 CPU 型号、内存、固定磁盘、网卡和 NT 内核版本","en":"Improved: the Windows Agent reports its CPU model, memory, fixed drives, network interfaces and NT kernel version"}
     ]
   },
   {

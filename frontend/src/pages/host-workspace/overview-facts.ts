@@ -1,7 +1,7 @@
 // Pure helpers for the host details card of the workspace overview.
 import type { JsonRecord } from "@/pages/host-workspace/shared";
 
-/** Agents before r428 report the kernel of a Windows host as just "windows";
+/** Agents up to r426 report the kernel of a Windows host as just "windows";
  * the build number in the OS version ("22H2 (19045)") gives the NT version. */
 export function displayKernel(kernel: unknown, osVersion: unknown) {
   const value = String(kernel ?? "").trim();
