@@ -141,6 +141,9 @@ install -d -m 755 "$REL_DIR"
 install -m 755 "$PANEL_BIN" "$REL_DIR/server-panel"
 install -m 755 "$AGENT_BIN" "$REL_DIR/server-panel-agent"
 install -m 755 "$DOCKER_BROKER_BIN" "$REL_DIR/server-panel-docker-broker"
+for arm in server-panel-agent-arm64 server-panel-docker-broker-arm64; do
+  if [ -f "./$arm" ]; then install -m 755 "./$arm" "$REL_DIR/$arm"; fi
+done
 install -m 644 "$RELEASE_CHECKSUMS" "$REL_DIR/SHA256SUMS"
 install -m 755 "$PANELCTL_BIN" "$REL_DIR/server-panelctl"
 install -m 755 "$PANEL_MIGRATE_BIN" "$REL_DIR/server-panel-migrate"

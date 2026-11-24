@@ -468,6 +468,10 @@ for script in panel-backup.sh panel-restore.sh rollback.sh panel-rollback.sh pan
 done
 # The Windows Agent and its installer are served to Windows hosts by the panel.
 if [ -f ./server-panel-agent.exe ]; then install -m 644 ./server-panel-agent.exe "$STAGE_DIR/server-panel-agent.exe"; fi
+# ARM64 Linux Agent and Docker broker, served to arm64 hosts by the panel.
+for arm in server-panel-agent-arm64 server-panel-docker-broker-arm64; do
+  if [ -f "./$arm" ]; then install -m 755 "./$arm" "$STAGE_DIR/$arm"; fi
+done
 # The Windows client, served at /desktop/. A release built without it has none.
 if [ -f ./desktop/ServerPanel.exe ] && [ -f ./desktop/update.json ]; then
   install -d -m 755 "$STAGE_DIR/desktop"

@@ -6,7 +6,6 @@ package web
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -240,7 +239,9 @@ func (s *Server) windowsInstallCommand(request *http.Request, token, hostID, age
 		if thumbprint := certificateSHA1(pem); thumbprint != "" {
 			pin = windowsCertPin(thumbprint)
 			skip = " -SkipCertificateCheck"
-			ids += " -PanelCaPem " + powerShellSingleQuote(base64.StdEncoding.EncodeToString([]byte(pem)))
+			// The installer fetches the certificate itself over the pinned
+			// connection, so the command carries the thumbprint only.
+			ids += " -PanelCaThumbprint " + thumbprint
 		}
 	}
 	verify := ""

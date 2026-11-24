@@ -656,3 +656,43 @@ var shellQuote = shellquote.Quote
 func Describe(result Result) string {
 	return fmt.Sprintf("exit=%d transport=%s duration=%dms", result.ExitCode, result.Transport, result.DurationMS)
 }
+
+// InstallOverSSH runs command on hostID over its Direct SSH connection with
+// input on stdin. connected runs once the session is open and before the
+// command starts: the Agent install switches the host to Agent mode there,
+// so the new Agent can register, while this session stays on SSH.
+func (e *Executor) InstallOverSSH(ctx context.Context, user hosts.User, hostID, command string, input []byte, timeout time.Duration, connected func() error) (Result, error) {
+	result := Result{Transport: "direct-ssh", ExitCode: -1}
+	if e == nil || e.Direct == nil || e.SSH == nil || e.HostKey == nil {
+		return result, ErrUnavailable
+	}
+	connection, err := e.Direct.Resolve(ctx, user, hostID)
+	if err != nil {
+		return result, err
+	}
+	client, err := e.SSH.Connect(ctx, connection, e.HostKey)
+	if err != nil {
+		return result, err
+	}
+	defer client.Close()
+	if connected != nil {
+		if err := connected(); err != nil {
+			return result, err
+		}
+	}
+	marker := newMarker()
+	raw, runErr := client.RunInputWithTimeout(ctx, "sh -c "+shellQuote(wrap(command, marker)), input, timeout)
+	output, code, ok := parse(raw, marker)
+	if len(output) > maxOutputBytes {
+		output, result.Truncated = cutUTF8(output, maxOutputBytes), true
+	}
+	result.Output, result.ExitCode = output, code
+	if runErr != nil && !ok {
+		if errors.Is(runErr, remote.ErrTimeout) || errors.Is(runErr, context.DeadlineExceeded) {
+			result.TimedOut = true
+			return result, nil
+		}
+		return result, runErr
+	}
+	return result, nil
+}

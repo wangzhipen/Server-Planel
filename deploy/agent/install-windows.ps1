@@ -15,6 +15,13 @@ param(
     # Base64 PEM of a self-signed HTTPS panel certificate: downloads pin it
     # and the Agent trusts it.
     [string]$PanelCaPem = '',
+    # SHA-1 thumbprint of a self-signed panel certificate: the installer
+    # pins it and fetches the certificate itself (shorter command than
+    # -PanelCaPem, which older commands still pass).
+    [ValidatePattern('^([a-fA-F0-9]{40})?$')][string]$PanelCaThumbprint = '',
+    # Run the checks (reachability, clock, certificate) and stop; the token
+    # stays unused.
+    [switch]$PreflightOnly,
     [switch]$SkipVncInstall,
     # The Agent streams the screen itself (sign-in screen included), so a
     # third-party VNC server is only installed on request.
@@ -35,6 +42,64 @@ trap {
     break
 }
 
+$caFile = ''
+$pemText = ''
+if ($PanelCaPem) {
+    $pemText = [Text.Encoding]::ASCII.GetString([Convert]::FromBase64String($PanelCaPem))
+    $body = ($pemText -split '-----')[2] -replace '\s', ''
+    $script:panelThumbprint = ([Security.Cryptography.X509Certificates.X509Certificate2]::new([Convert]::FromBase64String($body))).Thumbprint
+} elseif ($PanelCaThumbprint) {
+    $script:panelThumbprint = $PanelCaThumbprint.ToUpperInvariant()
+}
+if ($script:panelThumbprint) {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    # Only the panel's own certificate is accepted for these downloads. The
+    # check is compiled C#: .NET may validate on a thread with no PowerShell
+    # runspace, where a script block cannot run and the download fails with
+    # "the underlying connection was closed".
+    if (-not ('ServerPanelCertPin' -as [type])) {
+        Add-Type -TypeDefinition 'public static class ServerPanelCertPin { public static string Thumbprint; static bool Check(object s, System.Security.Cryptography.X509Certificates.X509Certificate c, System.Security.Cryptography.X509Certificates.X509Chain ch, System.Net.Security.SslPolicyErrors e) { return c != null && string.Equals(c.GetCertHashString(), Thumbprint, System.StringComparison.OrdinalIgnoreCase); } public static System.Net.Security.RemoteCertificateValidationCallback Callback { get { return Check; } } }'
+    }
+    [ServerPanelCertPin]::Thumbprint = $script:panelThumbprint
+    [Net.ServicePointManager]::ServerCertificateValidationCallback = [ServerPanelCertPin]::Callback
+}
+
+# Panel requests go through the system proxy first and directly once when
+# that proxy cannot reach the panel (the certificate pin applies either way).
+function Invoke-PanelRequest {
+    param([string]$Uri, [string]$OutFile = '')
+    $arguments = @{ UseBasicParsing = $true; Uri = $Uri }
+    if ($OutFile) { $arguments.OutFile = $OutFile }
+    try { return Invoke-WebRequest @arguments } catch {
+        [Net.WebRequest]::DefaultWebProxy = New-Object Net.WebProxy
+        return Invoke-WebRequest @arguments
+    }
+}
+
+# Checks before the one-time token is used: when one fails, the same command
+# can run again after the fix.
+$panelBase = $PanelUrl.TrimEnd('/')
+try { $panelNow = [string](Invoke-PanelRequest -Uri ($panelBase + '/agent/linux/now')).Content } catch {
+    throw ('Could not reach ' + $panelBase + ': ' + $_.Exception.Message + ' Check the address, the panel firewall, and any proxy or security software on this machine.')
+}
+if ($panelNow -match '^\s*(\d+)\s*$') {
+    $skew = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - [long]$Matches[1]
+    if ([Math]::Abs($skew) -gt 300) { throw ('This machine''s clock is ' + $skew + 's off the panel''s. Correct the time (Settings > Time > Sync now, or w32tm /resync) and run the same command again.') }
+}
+if ($script:panelThumbprint -and -not $pemText) {
+    # The connection is pinned to the thumbprint, so this is the panel's own
+    # certificate; check it once more before the Agent trusts it.
+    $pemText = [string](Invoke-PanelRequest -Uri ($panelBase + '/agent/linux/panel-ca.pem')).Content
+    $body = ($pemText -split '-----')[2] -replace '\s', ''
+    $fetched = ([Security.Cryptography.X509Certificates.X509Certificate2]::new([Convert]::FromBase64String($body))).Thumbprint
+    if ($fetched -ne $script:panelThumbprint) { throw 'The panel certificate does not match the command; copy a new command from the panel.' }
+}
+if ($pemText) {
+    $caFile = Join-Path $env:TEMP ('server-panel-ca-' + [guid]::NewGuid().ToString('N') + '.pem')
+    [IO.File]::WriteAllText($caFile, $pemText)
+}
+if ($PreflightOnly) { Write-Output ("Preflight passed: " + $panelBase + " is reachable, the clock and the certificate are in order."); exit 0 }
+
 function Test-Administrator {
     return ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
@@ -44,6 +109,7 @@ if (-not (Test-Administrator)) {
     if ($HostId) { $forward += @('-HostId', $HostId) }
     if ($AgentId) { $forward += @('-AgentId', $AgentId) }
     if ($PanelCaPem) { $forward += @('-PanelCaPem', $PanelCaPem) }
+    if ($PanelCaThumbprint) { $forward += @('-PanelCaThumbprint', $PanelCaThumbprint) }
     if ($SkipVncInstall) { $forward += '-SkipVncInstall' }
     if ($InstallVnc) { $forward += '-InstallVnc' }
     $resultPath = Join-Path $env:TEMP ('server-panel-agent-result-' + [guid]::NewGuid().ToString('N') + '.txt')
@@ -60,24 +126,6 @@ if (-not (Test-Administrator)) {
 }
 
 $installDir = Join-Path $env:ProgramFiles 'ServerPanel\Agent'
-$caFile = ''
-if ($PanelCaPem) {
-    $pemText = [Text.Encoding]::ASCII.GetString([Convert]::FromBase64String($PanelCaPem))
-    $caFile = Join-Path $env:TEMP ('server-panel-ca-' + [guid]::NewGuid().ToString('N') + '.pem')
-    [IO.File]::WriteAllText($caFile, $pemText)
-    $body = ($pemText -split '-----')[2] -replace '\s', ''
-    $script:panelThumbprint = ([Security.Cryptography.X509Certificates.X509Certificate2]::new([Convert]::FromBase64String($body))).Thumbprint
-    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-    # Only the panel's own certificate is accepted for these downloads. The
-    # check is compiled C#: .NET may validate on a thread with no PowerShell
-    # runspace, where a script block cannot run and the download fails with
-    # "the underlying connection was closed".
-    if (-not ('ServerPanelCertPin' -as [type])) {
-        Add-Type -TypeDefinition 'public static class ServerPanelCertPin { public static string Thumbprint; static bool Check(object s, System.Security.Cryptography.X509Certificates.X509Certificate c, System.Security.Cryptography.X509Certificates.X509Chain ch, System.Net.Security.SslPolicyErrors e) { return c != null && string.Equals(c.GetCertHashString(), Thumbprint, System.StringComparison.OrdinalIgnoreCase); } public static System.Net.Security.RemoteCertificateValidationCallback Callback { get { return Check; } } }'
-    }
-    [ServerPanelCertPin]::Thumbprint = $script:panelThumbprint
-    [Net.ServicePointManager]::ServerCertificateValidationCallback = [ServerPanelCertPin]::Callback
-}
 $dataDir = Join-Path $env:ProgramData 'ServerPanel\Agent'
 $binary = Join-Path $installDir 'server-panel-agent.exe'
 $config = Join-Path $dataDir 'config.json'
@@ -150,14 +198,9 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Could not protect Agent migration backup.' }
     }
     $temporary = Join-Path $env:TEMP ('server-panel-agent-' + [guid]::NewGuid().ToString('N') + '.exe')
-    try {
-        Invoke-WebRequest -UseBasicParsing -Uri $AgentUri -OutFile $temporary
-    } catch {
-        # A system proxy that cannot reach the panel: go direct once. The
-        # certificate pin and the SHA-256 check below still apply.
-        [Net.WebRequest]::DefaultWebProxy = New-Object Net.WebProxy
-        Invoke-WebRequest -UseBasicParsing -Uri $AgentUri -OutFile $temporary
-    }
+    # The certificate pin and the SHA-256 check below apply to the direct
+    # retry as well.
+    Invoke-PanelRequest -Uri $AgentUri -OutFile $temporary | Out-Null
     $actualHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $temporary).Hash
     if ($actualHash -ne $AgentSha256.ToUpperInvariant()) { throw 'Agent download SHA-256 verification failed.' }
     Move-Item -LiteralPath $temporary -Destination $binary -Force

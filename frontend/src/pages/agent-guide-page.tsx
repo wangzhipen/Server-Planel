@@ -20,9 +20,9 @@ export function AgentGuidePage({ onNavigate }: { onNavigate: (path: string) => v
   // The shape of the commands the panel generates (agent_linux_install.go,
   // server_agent.go): sudo only where it exists, and a self-signed HTTPS
   // panel's certificate pinned for the download and the Agent.
-  const caStep = https ? `printf '%s' '<${t("agentGuide.phCert")} base64>' | base64 -d > /tmp/server-panel-ca.pem && ` : "";
-  const linuxCommand = `printf '%s' '<${t("agentGuide.phToken")}>' > "\${SP_TOKEN_FILE:=$(mktemp)}" && ${caStep}curl -fsSL ${https ? "--cacert /tmp/server-panel-ca.pem " : ""}'${origin}/agent/linux/install.sh' | $(command -v sudo) env TOKEN_FILE="$SP_TOKEN_FILE" PANEL_URL='${origin}'${https ? " PANEL_CA_FILE=/tmp/server-panel-ca.pem" : ""} HOST_ID='<${t("agentGuide.phHost")}>' AGENT_ID='<Agent ID>' sh`;
-  const windowsCommand = `& { $ErrorActionPreference='Stop'; …; $u='${origin}/agent/windows/bootstrap.ps1'; try { …Invoke-WebRequest -UseBasicParsing -Uri $u -OutFile $p…; if ((Get-FileHash -Algorithm SHA256 -LiteralPath $p).Hash -ne '<SHA-256>') { throw … }; & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $p -PanelUrl '${origin}' -AgentUri '…' -AgentSha256 '…' -RegistrationToken '<${t("agentGuide.phToken")}>' -HostId '<${t("agentGuide.phHost")}>' … } finally { … } }`;
+  const script = `'${origin}/agent/linux/install.sh'`;
+  const linuxCommand = `printf '%s' '<${t("agentGuide.phToken")}>' > "\${SP_TOKEN_FILE:=$(mktemp)}" && SP_INSTALL=$(mktemp) && { curl -fsSLk ${script} -o "$SP_INSTALL" || wget -qO "$SP_INSTALL" --no-check-certificate ${script}; } && { echo "<install.sh SHA-256>  $SP_INSTALL" | sha256sum -c - … } && $(command -v sudo) env INSTALL_SCRIPT="$SP_INSTALL" TOKEN_FILE="$SP_TOKEN_FILE" PANEL_URL='${origin}'${https ? ` PANEL_CA_SHA256=<${t("agentGuide.phCert")} SHA-256>` : ""} HOST_ID='<${t("agentGuide.phHost")}>' AGENT_ID='<Agent ID>' sh "$SP_INSTALL"`;
+  const windowsCommand = `& { $ErrorActionPreference='Stop'; …; $u='${origin}/agent/windows/bootstrap.ps1'; try { …Invoke-WebRequest -UseBasicParsing -Uri $u -OutFile $p…; if ((Get-FileHash -Algorithm SHA256 -LiteralPath $p).Hash -ne '<SHA-256>') { throw … }; & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $p -PanelUrl '${origin}' -AgentUri '…' -AgentSha256 '…' -RegistrationToken '<${t("agentGuide.phToken")}>' -HostId '<${t("agentGuide.phHost")}>' …${https ? ` -PanelCaThumbprint '<${t("agentGuide.phCert")}>'` : ""} } finally { … } }`;
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <div className="flex flex-wrap items-center gap-3">
@@ -44,7 +44,7 @@ export function AgentGuidePage({ onNavigate }: { onNavigate: (path: string) => v
 
       <Section title={tx("1. 准备条件", "1. Before you start")}>
         <ul className="space-y-2 text-sm">
-          <Check>{tx("Linux x86_64 服务器，使用 systemd（CentOS 7+/Rocky/Alma、Debian 10+、Ubuntu 18.04+ 等）。", "A Linux x86_64 server with systemd (CentOS 7+/Rocky/Alma, Debian 10+, Ubuntu 18.04+ and similar).")}</Check>
+          <Check>{tx("Linux 服务器（x86_64 或 arm64），使用 systemd（CentOS 7+/Rocky/Alma、Debian 10+、Ubuntu 18.04+ 等）。", "A Linux server (x86_64 or arm64) with systemd (CentOS 7+/Rocky/Alma, Debian 10+, Ubuntu 18.04+ and similar).")}</Check>
           <Check>{tx("能以 root 身份执行命令（root 登录或 sudo）。", "You can run commands as root (log in as root or use sudo).")}</Check>
           <Check>{tx("已安装 curl 或 wget。", "curl or wget is installed.")}</Check>
           <Check>{tx("服务器能访问面板：{url}（出站 TCP {port}）。如需中继兜底，还需能访问面板服务器的 443 端口。", "The server can reach the panel at {url} (outbound TCP {port}). For the relay fallback it also needs outbound port 443 to the panel server.", { url: origin, port: panelPort })}</Check>
@@ -61,6 +61,7 @@ export function AgentGuidePage({ onNavigate }: { onNavigate: (path: string) => v
           <li>{tx("填写名称和服务器地址（IP 或域名，仅用于显示和识别），连接方式选择「Agent（推荐）」。", "Enter a name and the server address (IP or domain, used for display), and choose \"Agent (recommended)\".")}</li>
           <li>{tx("保存后会弹出「安装命令」窗口，里面有一条一次性安装命令，15 分钟内有效，只能使用一次。", "After saving, a window shows a one-time install command. It is valid for 15 minutes and works once.")}</li>
         </ol>
+        <p className="mt-3 text-sm text-muted-foreground">{t("agentGuide.sshConvert")}</p>
       </Section>
 
       <Section title={tx("3. 在服务器上执行安装命令", "3. Run the install command on the server")}>
@@ -116,9 +117,9 @@ export function AgentGuidePage({ onNavigate }: { onNavigate: (path: string) => v
           <Faq q={tx("提示令牌无效或已过期", "The token is reported invalid or expired")}>
             {tx("一次性令牌 15 分钟内有效且只能使用一次。在「主机」列表该主机的操作中点「重新注册 Agent」，获取新的安装命令后重新执行。", "The one-time token lasts 15 minutes and works once. In Hosts, use \"Re-register Agent\" on that host to get a new command and run it again.")}
           </Faq>
-          <Faq q={tx("提示 Only x86_64 Linux / systemd is required", "It says Only x86_64 Linux / systemd is required")}>
-            {tx("当前只提供 x86_64 架构的 Linux Agent，且需要 systemd。ARM 服务器或不使用 systemd 的系统（如 Alpine 默认、容器内）暂不支持，可改用「SSH 直连」方式添加。", "Only an x86_64 Linux Agent with systemd is provided. ARM servers and systems without systemd (default Alpine, inside containers) aren't supported yet; add them with Direct SSH instead.")}
-          </Faq>
+          <Faq q={t("agentGuide.faqArchQ")}>{t("agentGuide.faqArchA")}</Faq>
+          <Faq q={t("agentGuide.faqClockQ")}>{t("agentGuide.faqClockA")}</Faq>
+          <Faq q={t("agentGuide.faqCertQ")}>{t("agentGuide.faqCertA")}</Faq>
           <Faq q={tx("安装成功但面板里一直显示离线", "Installed, but the panel keeps showing it offline")}>
             <span>{tx("先查看 Agent 日志，最后几行通常会写明原因（网络不通、时间不准、凭据已被重新注册替换等）：", "Look at the Agent log; the last lines usually say why (network blocked, clock wrong, credential replaced by a re-registration and so on):")}</span>
             <Code value="journalctl -u server-panel-agent-v8 -n 50 --no-pager" />

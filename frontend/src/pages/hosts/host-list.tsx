@@ -15,6 +15,7 @@ import { hostMenuItems, startHostDrag } from "@/lib/entity-menus";
 import { HostMaintenance } from "@/pages/alert-remedy";
 import { ExpiryChip } from "@/pages/host-profile";
 import { HostDetail } from "@/pages/hosts/host-detail";
+import { SSHToAgentButton } from "@/pages/hosts/ssh-to-agent";
 import { statusVariant } from "@/pages/hosts/shared";
 import type { HostsController } from "@/pages/hosts-page";
 
@@ -23,7 +24,7 @@ type HostRow = NonNullable<HostsController["hosts"]["data"]>["hosts"][number];
 const hostName = (host: HostRow) => host.name || host.address;
 
 export function HostList({ fm }: { fm: HostsController }) {
-  const { t, hosts, hostMeta, hostProfiles, isAdmin, selectedHost, selectedHostId, setSelectedHostId, capabilities, onNavigate, testing, testHost, hostActionBusy, beginEdit, setMetaHost, setPendingState, setStateError, setAgentEnrollment, setAgentEnrollmentError, setPendingAgentEnrollmentHostId, setPendingDelete } = fm;
+  const { t, hosts, hostMeta, hostProfiles, isAdmin, selectedHost, selectedHostId, setSelectedHostId, capabilities, onNavigate, testing, testHost, hostActionBusy, beginEdit, setMetaHost, setPendingState, setStateError, setAgentEnrollment, setAgentEnrollmentError, setPendingAgentEnrollmentHostId, setPendingDelete, refreshHosts } = fm;
   // /hosts?hostId=…&detail=assets (the duty card) opens the drawer on its assets.
   const [open, setOpen] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("detail") === "assets");
   const show = (host: HostRow) => { setSelectedHostId(host.id, { syncUrl: false }); setOpen(true); };
@@ -115,6 +116,7 @@ export function HostList({ fm }: { fm: HostsController }) {
               <Button size="sm" variant="outline" disabled={!isAdmin || hostActionBusy !== null} disabledReason={!isAdmin ? localize("仅管理员可以修改主机配置", "Only admins can change host settings") : undefined} onClick={leave(() => beginEdit(host))}><Pencil className="h-4 w-4" />{t("core.edit")}</Button>
               {isAdmin && <Button size="sm" variant="outline" onClick={leave(() => setMetaHost({ id: host.id, name: hostName(host) }))}><FolderTree className="h-4 w-4" />{localize("分组", "Group")}</Button>}
               {isAdmin && host.connectionMode === "agent" && <Button size="sm" variant="outline" disabled={hostActionBusy !== null || !host.enabled} onClick={leave(() => { setAgentEnrollment(null); setAgentEnrollmentError(null); setPendingAgentEnrollmentHostId(host.id); })}><KeyRound className="h-4 w-4" />{t("hosts.reenrollAgent")}</Button>}
+              {isAdmin && host.connectionMode === "direct" && !/windows/i.test(host.os || "") && <SSHToAgentButton hostId={host.id} disabled={hostActionBusy !== null || !host.enabled} onDone={refreshHosts} />}
               {host.enabled !== false && <HostMaintenance hostId={host.id} />}
               <span className="mx-1 h-5 w-px bg-border" aria-hidden />
               {isAdmin && <Button size="sm" variant="outline" disabled={hostActionBusy !== null} onClick={leave(() => { setPendingState({ id: host.id, enabled: !host.enabled }); setStateError(null); })}>{host.enabled ? localize("停用", "Disable") : localize("重新启用", "Re-enable")}</Button>}

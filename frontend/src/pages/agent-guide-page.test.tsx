@@ -23,7 +23,7 @@ describe("Agent guide", () => {
     (globalThis as { window?: unknown }).window ??= { addEventListener: () => {}, removeEventListener: () => {} };
     const { AgentGuidePage } = await import("./agent-guide-page");
     const html = renderToStaticMarkup(<AgentGuidePage onNavigate={() => {}} />);
-    for (const part of ["| $(command -v sudo) env TOKEN_FILE=", "--cacert /tmp/server-panel-ca.pem", "PANEL_CA_FILE=/tmp/server-panel-ca.pem", "curl -sk -o /dev/null", "/agent/windows/bootstrap.ps1", "Windows servers", "Get-Service ServerPanelAgent", "sudo: command not found", "underlying connection was closed"]) {
+    for (const part of ["$(command -v sudo) env INSTALL_SCRIPT=", "PANEL_CA_SHA256=", "|| wget -qO", "sha256sum -c", "curl -sk -o /dev/null", "-PanelCaThumbprint", "arm64", "Switch to Agent", "/agent/windows/bootstrap.ps1", "Windows servers", "Get-Service ServerPanelAgent", "sudo: command not found", "underlying connection was closed"]) {
       expect(html).toContain(part.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/'/g, "&#x27;").replace(/</g, "&lt;").replace(/>/g, "&gt;"));
     }
     expect(html).not.toContain("| sudo TOKEN");

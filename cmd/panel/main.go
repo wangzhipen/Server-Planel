@@ -614,7 +614,7 @@ func main() {
 			return security.AgentInfo{AgentID: record.AgentID, Version: record.Version, Status: record.Status, LastHeartbeat: record.LastHeartbeat, ClockSkew: skew}, nil
 		}
 		securityService.AgentRelease = func() security.AgentRelease {
-			return security.AgentRelease{Version: runtimecontract.AgentVersion(), AgentSHA: web.LinuxAgentArtifactSHA256("server-panel-agent"), BrokerSHA: web.LinuxAgentArtifactSHA256("server-panel-docker-broker"), WindowsSHA: web.WindowsAgentArtifactSHA256()}
+			return security.AgentRelease{Version: runtimecontract.AgentVersion(), AgentSHA: web.LinuxAgentArtifactSHA256("server-panel-agent"), BrokerSHA: web.LinuxAgentArtifactSHA256("server-panel-docker-broker"), WindowsSHA: web.WindowsAgentArtifactSHA256(), ArmSHA: web.LinuxAgentArtifactSHA256("server-panel-agent-arm64"), ArmBrokerSHA: web.LinuxAgentArtifactSHA256("server-panel-docker-broker-arm64")}
 		}
 		securityService.WindowsUpgrade = func(ctx context.Context, hostID, sha string) error {
 			ctx, cancel := context.WithTimeout(ctx, 90*time.Second)

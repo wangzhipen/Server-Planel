@@ -35,6 +35,9 @@ type AgentRelease struct {
 	BrokerSHA string `json:"brokerSha256,omitempty"`
 	// WindowsSHA is the release's Windows Agent ("" when it carries none).
 	WindowsSHA string `json:"windowsAgentSha256,omitempty"`
+	// ArmSHA and ArmBrokerSHA are the arm64 Linux builds ("" when absent).
+	ArmSHA       string `json:"arm64AgentSha256,omitempty"`
+	ArmBrokerSHA string `json:"arm64BrokerSha256,omitempty"`
 }
 
 // AgentVersionRow is one host in the upgrade overview.
@@ -95,6 +98,12 @@ func (s *Service) release() (AgentRelease, error) {
 	}
 	if release.BrokerSHA != "" && !sha256Pattern.MatchString(release.BrokerSHA) {
 		release.BrokerSHA = ""
+	}
+	if !sha256Pattern.MatchString(release.ArmSHA) {
+		release.ArmSHA, release.ArmBrokerSHA = "", ""
+	}
+	if release.ArmBrokerSHA != "" && !sha256Pattern.MatchString(release.ArmBrokerSHA) {
+		release.ArmBrokerSHA = ""
 	}
 	return release, nil
 }
@@ -247,15 +256,15 @@ if command -v systemd-run >/dev/null 2>&1; then
   # systemd collect this one when it ends (--collect needs systemd 236+).
   systemctl reset-failed 'server-panel-agent-upgrade-*' >/dev/null 2>&1
   C=""; systemd-run --help 2>&1 | grep -q -- --collect && C=--collect
-  systemd-run $C --unit="server-panel-agent-upgrade-$J" --description="Server Panel Agent upgrade" /bin/sh "$W" "$D" "$J" ` + shellQuote(agentID) + ` ` + shellQuote(release.Version) + ` ` + shellQuote(release.AgentSHA) + ` ` + shellQuote(release.BrokerSHA) + ` >/dev/null 2>&1 || { echo "systemd-run failed"; exit 97; }
+  systemd-run $C --unit="server-panel-agent-upgrade-$J" --description="Server Panel Agent upgrade" /bin/sh "$W" "$D" "$J" ` + shellQuote(agentID) + ` ` + shellQuote(release.Version) + ` ` + shellQuote(release.AgentSHA) + ` ` + shellQuote(release.BrokerSHA) + ` ` + shellQuote(release.ArmSHA) + ` ` + shellQuote(release.ArmBrokerSHA) + ` >/dev/null 2>&1 || { echo "systemd-run failed"; exit 97; }
 else
-  nohup setsid /bin/sh "$W" "$D" "$J" ` + shellQuote(agentID) + ` ` + shellQuote(release.Version) + ` ` + shellQuote(release.AgentSHA) + ` ` + shellQuote(release.BrokerSHA) + ` >/dev/null 2>&1 &
+  nohup setsid /bin/sh "$W" "$D" "$J" ` + shellQuote(agentID) + ` ` + shellQuote(release.Version) + ` ` + shellQuote(release.AgentSHA) + ` ` + shellQuote(release.BrokerSHA) + ` ` + shellQuote(release.ArmSHA) + ` ` + shellQuote(release.ArmBrokerSHA) + ` >/dev/null 2>&1 &
 fi
 echo dispatched
 `
 }
 
-const agentUpgradeWorker = `D=$1; J=$2; AGENT_ID=$3; TARGET=$4; SHA=$5; BSHA=$6
+const agentUpgradeWorker = `D=$1; J=$2; AGENT_ID=$3; TARGET=$4; SHA=$5; BSHA=$6; ASHA=${7:-}; ABSHA=${8:-}
 R="$D/$J"; LOG="$R.log"
 log() { printf '%s %s\n' "$(date '+%H:%M:%S')" "$*" >> "$LOG"; }
 finish() { printf '%s\n' "$2" > "$R.msg"; log "$2"; printf '%s\n' "$1" > "$R.rc"; exit "$1"; }
@@ -264,6 +273,14 @@ BROKER=/usr/local/sbin/server-panel-docker-broker
 DRILL=/etc/server-panel-agent-upgrade.drill
 command -v systemctl >/dev/null 2>&1 || finish 11 "主机没有 systemd，未做任何改动 / The host has no systemd; nothing was changed"
 command -v sha256sum >/dev/null 2>&1 || finish 11 "主机没有 sha256sum，未做任何改动 / The host has no sha256sum; nothing was changed"
+# The build for this machine's architecture.
+SFX=""
+case "$(uname -m)" in
+  x86_64|amd64) ;;
+  aarch64|arm64) SFX=-arm64; SHA=$ASHA; BSHA=$ABSHA
+    [ -n "$SHA" ] || finish 15 "面板版本不含 arm64 Agent，未做任何改动 / This panel release has no arm64 Agent; nothing was changed";;
+  *) finish 15 "面板没有为 $(uname -m) 打包 Agent，未做任何改动 / The panel packages no Agent for $(uname -m); nothing was changed";;
+esac
 # Any Agent binary under /usr/local/libexec counts (the standard
 # server-panel-v8 directory, or a versioned one from a manual install); the
 # one to upgrade is the binary of the unit whose config holds this Agent's ID.
@@ -310,7 +327,7 @@ fetch() {
   else wget -q --no-check-certificate -T 600 -O "$2" "$URL/agent/linux/$1"; fi
 }
 log "从 $URL 下载 $TARGET"
-fetch server-panel-agent "$R.bin" || finish 20 "无法从面板（$URL）下载新版本，未做任何改动 / Could not download the new version from the panel ($URL); nothing was changed"
+fetch "server-panel-agent$SFX" "$R.bin" || finish 20 "无法从面板（$URL）下载新版本，未做任何改动 / Could not download the new version from the panel ($URL); nothing was changed"
 [ "$(sha256sum "$R.bin" | cut -d ' ' -f 1)" = "$SHA" ] || finish 21 "下载文件的 SHA-256 与面板不一致，未做任何改动 / The download does not match the panel SHA-256; nothing was changed"
 chmod 0755 "$R.bin"
 got=$("$R.bin" version 2>/dev/null | head -n 1)
@@ -320,7 +337,7 @@ for cfg in $CONFIGS; do
 done
 DO_BROKER=""
 if [ -n "$BSHA" ] && [ -n "$BROKER_UNITS" ] && [ -x "$BROKER" ]; then
-  if fetch server-panel-docker-broker "$R.broker" && [ "$(sha256sum "$R.broker" | cut -d ' ' -f 1)" = "$BSHA" ]; then
+  if fetch "server-panel-docker-broker$SFX" "$R.broker" && [ "$(sha256sum "$R.broker" | cut -d ' ' -f 1)" = "$BSHA" ]; then
     DO_BROKER=1
   else
     log "Docker broker 下载或校验失败，本次只升级 Agent"

@@ -121,6 +121,10 @@ LDFLAGS="-s -w -X github.com/dapenginfo/server-panel-v4/internal/runtimecontract
   build -ldflags "$LDFLAGS" -o "$OUT_NATIVE/server-panel-agent" ./cmd/agent
   CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "$LDFLAGS" -o "$OUT_NATIVE/server-panel-agent.exe" ./cmd/agent & pids="$pids $!"
   build -ldflags "$LDFLAGS" -o "$OUT_NATIVE/server-panel-docker-broker" ./cmd/docker-broker
+  # ARM64 Linux hosts (Raspberry Pi, Graviton, Ampere): the installer picks
+  # these by uname -m.
+  CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "$LDFLAGS" -o "$OUT_NATIVE/server-panel-agent-arm64" ./cmd/agent & pids="$pids $!"
+  CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "$LDFLAGS" -o "$OUT_NATIVE/server-panel-docker-broker-arm64" ./cmd/docker-broker & pids="$pids $!"
   build -ldflags "-s -w" -o "$OUT_NATIVE/server-panel-vm-executor" ./cmd/vm-executor
   build -ldflags "-s -w" -o "$OUT_NATIVE/server-panel-migrate" ./cmd/panel-migrate
   build -ldflags "-s -w" -o "$OUT_NATIVE/server-panel-admin" ./cmd/panel-admin
@@ -230,7 +234,7 @@ sed -i 's/\r$//' "$OUT_POSIX/deploy/rollback.sh" "$OUT_POSIX/deploy/panel-rollba
 
 (
   cd "$OUT_POSIX"
-  sha256sum server-panel server-panel-agent server-panel-docker-broker server-panel-vm-executor server-panel-migrate server-panel-admin server-panelctl > SHA256SUMS
+  sha256sum server-panel server-panel-agent server-panel-docker-broker server-panel-agent-arm64 server-panel-docker-broker-arm64 server-panel-vm-executor server-panel-migrate server-panel-admin server-panelctl > SHA256SUMS
   sha256sum -c SHA256SUMS
 )
 printf '%s\n' "$VERSION" > "$OUT_POSIX/VERSION"
