@@ -1,5 +1,16 @@
 [
   {
+    "release": 435,
+    "date": "2026-11-25",
+    "items": [
+      {"area":"panel","zh":"主机工作台新增「账号」：管理 Linux 系统用户和用户组（创建、改密码、锁定、删除、附加组、登录 Shell），按用户设置 sudo（需密码或免密码，经 visudo 校验）；一键开启 vsftpd FTP 服务（默认强制 FTPS、开放被动端口），管理 FTP 账号、目录和启停。面板登录用的账号和系统账号受保护","en":"New Accounts section in the host workspace: manage Linux users and groups (create, change password, lock, delete, extra groups, login shell) and per-user sudo (with or without a password, checked by visudo); turn on a vsftpd FTP service in one step (FTPS required by default, passive ports opened) and manage FTP accounts, folders and on/off. The panel's own sign-in account and system accounts are protected"},
+      {"area":"panel","zh":"异地备份新增 WebDAV 和 OneDrive（设备码登录，只保存刷新令牌，支持世纪互联）","en":"Offsite backup adds WebDAV and OneDrive (device-code sign-in, only the refresh token is kept, 21Vianet supported)"},
+      {"area":"panel","zh":"手机上可以把面板「添加到主屏幕」，以独立窗口打开，带应用图标","en":"On a phone the panel can be added to the home screen and opens in its own window with an app icon"},
+      {"area":"panel","zh":"对不存在的主机或记录发起的写操作改为返回 404/400，不再返回 500","en":"Writes to a host or record that does not exist now answer 404/400 instead of 500"},
+      {"area":"panel","zh":"发布流程：CI 全部通过才部署；PostgreSQL 冒烟测试覆盖全部契约接口，并在 CI 里用真实浏览器按电脑和手机宽度检查主要页面；部署后检查公网 https 地址；客户端可用仓库 Secrets 里的证书签名并生成 winget 清单","en":"Release process: deploys only after CI passes; the PostgreSQL smoke test covers every contract endpoint and CI opens the main pages in a real browser at desktop and phone width; the public https address is checked after a deploy; the client can be signed with a certificate from repository secrets, and winget manifests are generated"}
+    ]
+  },
+  {
     "release": 434,
     "date": "2026-11-25",
     "items": [
