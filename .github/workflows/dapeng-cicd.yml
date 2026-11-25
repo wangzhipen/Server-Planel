@@ -1,0 +1,88 @@
+# Server-Planel CI/CD, run by the reusable workflows in wangzhipen/Dapeng-CiCD.
+#
+#   pull request          CI (docs-only changes skip it; the Windows job runs
+#                         when desktop/, frontend/ or docs/manual/ changed)
+#   push to main          full CI; with repository variable DEPLOY_ENABLED=true
+#                         also release build + deployment to "production"
+#                         (which waits for the environment's reviewers)
+#   Run workflow (manual) action = ci | release | deploy | rollback
+#
+# Setup (secrets, environment, server): see Dapeng-CiCD docs/secrets.md.
+name: Dapeng CI/CD
+
+on:
+  push:
+    branches: [main, "feature/**"]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "ci = tests only; release = build + GitHub Release; deploy = build + deploy to production; rollback = previous release"
+        type: choice
+        options: [ci, release, deploy, rollback]
+        default: deploy
+      build_number:
+        description: "Build number N for v<x.y.z>-<commit>-rN (empty = newest release in internal/changelog/changelog.json)"
+        type: string
+        default: ""
+      restore_db:
+        description: "rollback only: also restore the pre-upgrade database dump (changes since the upgrade are lost)"
+        type: boolean
+        default: false
+      backup:
+        description: "rollback only: backup stamp YYYYMMDD-HHMMSS (empty = newest)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dapeng-cicd-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  ci:
+    if: github.event_name != 'workflow_dispatch' || inputs.action != 'rollback'
+    uses: wangzhipen/Dapeng-CiCD/.github/workflows/panel-ci.yml@main
+    with:
+      full: ${{ github.event_name != 'pull_request' }}
+
+  release:
+    needs: ci
+    if: >-
+      (github.event_name == 'workflow_dispatch' && (inputs.action == 'release' || inputs.action == 'deploy')) ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true')
+    permissions:
+      contents: write
+    uses: wangzhipen/Dapeng-CiCD/.github/workflows/panel-release.yml@main
+    with:
+      build-number: ${{ inputs.build_number || '' }}
+      publish-github-release: ${{ github.event_name == 'workflow_dispatch' }}
+    secrets:
+      release-feed-key: ${{ secrets.RELEASE_FEED_KEY }}
+
+  deploy:
+    needs: release
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.action == 'deploy') ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true')
+    uses: wangzhipen/Dapeng-CiCD/.github/workflows/panel-deploy.yml@main
+    with:
+      environment: production
+      version: ${{ needs.release.outputs.version }}
+      commit: ${{ needs.release.outputs.commit }}
+      artifact-name: ${{ needs.release.outputs.artifact-name }}
+      health-url: ${{ vars.PANEL_HEALTH_URL || 'http://127.0.0.1:3000/health' }}
+      public-url: ${{ vars.PANEL_PUBLIC_URL || '' }}
+    secrets: inherit
+
+  rollback:
+    if: github.event_name == 'workflow_dispatch' && inputs.action == 'rollback'
+    uses: wangzhipen/Dapeng-CiCD/.github/workflows/panel-rollback.yml@main
+    with:
+      environment: production
+      restore-db: ${{ inputs.restore_db }}
+      backup: ${{ inputs.backup }}
+      health-url: ${{ vars.PANEL_HEALTH_URL || 'http://127.0.0.1:3000/health' }}
+    secrets: inherit
