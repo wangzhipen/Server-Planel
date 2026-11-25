@@ -720,6 +720,13 @@ CREATE INDEX IF NOT EXISTS blueprint_runs_status ON blueprint_runs(status);
 CREATE TABLE IF NOT EXISTS backup_drills (id TEXT PRIMARY KEY, policy_id TEXT NOT NULL, mode TEXT NOT NULL, status TEXT NOT NULL, at TEXT NOT NULL, data TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS backup_drills_policy ON backup_drills(policy_id, at);
 CREATE INDEX IF NOT EXISTS backup_drills_status ON backup_drills(status);
+-- Off-site panel restore drills (internal/backupcenter/panel_drill.go): one
+-- row per drill of an off-site panel bundle copy, the report as JSON, and a
+-- per-target claim so two panel processes never drill the same target at
+-- once. Times are fixed-width UTC text; the store also creates these tables.
+CREATE TABLE IF NOT EXISTS panel_offsite_drills (id TEXT PRIMARY KEY, target_id TEXT NOT NULL, status TEXT NOT NULL, at TEXT NOT NULL, data TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS panel_offsite_drills_target ON panel_offsite_drills(target_id, at);
+CREATE TABLE IF NOT EXISTS panel_offsite_drill_claims (target_id TEXT PRIMARY KEY, owner TEXT NOT NULL, expires_at TEXT NOT NULL);
 
 INSERT INTO schema_version(version, applied_at) VALUES (28, now())
 ON CONFLICT(version) DO UPDATE SET applied_at = EXCLUDED.applied_at;
