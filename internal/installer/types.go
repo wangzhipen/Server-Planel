@@ -252,6 +252,9 @@ type FirewallStatus struct {
 	Managed           bool         `json:"managed"`
 	Allowed           map[int]bool `json:"allowed"`
 	NeedsConfirmation bool         `json:"needsConfirmation"`
+	// ChangesConfirmed is set when the ports needed confirmation and the
+	// operator explicitly consented, so the installer must open them.
+	ChangesConfirmed bool `json:"changesConfirmed,omitempty"`
 }
 
 type ReleaseManifest struct {

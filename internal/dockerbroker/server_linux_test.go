@@ -98,20 +98,24 @@ func TestHandlerRequiresExpectedPeerAndStructuredRequest(t *testing.T) {
 	}
 }
 
-func TestOnlyPanelTaggedContainersCanBeMutated(t *testing.T) {
+// Lifecycle actions may target any container except the panel's own
+// infrastructure: server-panel* containers that this broker did not create
+// (labels managed=true and owner=server-panel).
+func TestPanelInfrastructureContainersCannotBeMutated(t *testing.T) {
 	id := "0123456789abcdef01234567"
 	fullID := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	runner := &fakeRunner{output: map[string]string{"inspect --format {{.Id}}|{{json .Config.Labels}} " + id: fullID + `|{"com.server-panel.managed":"true","com.server-panel.owner":"server-panel"}`}}
+	inspect := "inspect --format {{.Id}}|{{.Name}}|{{json .Config.Labels}} " + id
+	runner := &fakeRunner{output: map[string]string{inspect: fullID + `|/server-panel-site|{"com.server-panel.managed":"true","com.server-panel.owner":"server-panel"}`}}
 	h := &handler{uid: 1001, runner: runner}
 	response := h.execute(context.Background(), protocol.DockerRequest{Action: "restart", ContainerID: id, Confirm: true})
-	if !response.Success || !reflect.DeepEqual(runner.calls[1], []string{"restart", fullID}) {
+	if !response.Success || len(runner.calls) != 2 || !reflect.DeepEqual(runner.calls[1], []string{"restart", fullID}) {
 		t.Fatalf("managed restart=%+v calls=%v", response, runner.calls)
 	}
-	runner = &fakeRunner{output: map[string]string{"inspect --format {{.Id}}|{{json .Config.Labels}} " + id: fullID + `|{"com.server-panel.managed":"true","com.server-panel.owner":"someone-else"}`}}
+	runner = &fakeRunner{output: map[string]string{inspect: fullID + `|/server-panel-postgres|{"com.server-panel.managed":"true","com.server-panel.owner":"someone-else"}`}}
 	h.runner = runner
 	response = h.execute(context.Background(), protocol.DockerRequest{Action: "remove", ContainerID: id, Confirm: true})
 	if response.Success || len(runner.calls) != 1 {
-		t.Fatalf("foreign container mutation was not denied: %+v calls=%v", response, runner.calls)
+		t.Fatalf("panel infrastructure mutation was not denied: %+v calls=%v", response, runner.calls)
 	}
 	if !errors.Is(ValidateRequest(protocol.DockerRequest{Action: "remove", ContainerID: id}), ErrDenied) {
 		t.Fatal("missing confirmation must fail closed")
@@ -119,7 +123,7 @@ func TestOnlyPanelTaggedContainersCanBeMutated(t *testing.T) {
 }
 
 func TestManagedContainerMutationRequiresCanonicalID(t *testing.T) {
-	runner := &fakeRunner{output: map[string]string{"inspect --format {{.Id}}|{{json .Config.Labels}} acceptance-name": "not-an-id|{\"com.server-panel.managed\":\"true\",\"com.server-panel.owner\":\"server-panel\"}"}}
+	runner := &fakeRunner{output: map[string]string{"inspect --format {{.Id}}|{{.Name}}|{{json .Config.Labels}} acceptance-name": "not-an-id|/acceptance-name|{\"com.server-panel.managed\":\"true\",\"com.server-panel.owner\":\"server-panel\"}"}}
 	response := (&handler{uid: 1001, runner: runner}).execute(context.Background(), protocol.DockerRequest{Action: "stop", ContainerID: "acceptance-name", Confirm: true})
 	if response.Success || len(runner.calls) != 1 {
 		t.Fatalf("invalid inspected ID must fail before mutation: response=%+v calls=%v", response, runner.calls)
@@ -305,7 +309,11 @@ func TestComposeBrokerExplainsDirectHostPathRejection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &handler{uid: 1001, runner: &fakeRunner{}}
+	// Compose files outside the acceptance fixtures are managed in place, but
+	// only through the authenticated agent channel. Any other local caller is
+	// told so and nothing reaches Docker.
+	runner := &fakeRunner{}
+	h := &handler{uid: 1001, runner: runner}
 	req := httptest.NewRequest(http.MethodPost, "/v1/action", strings.NewReader(string(body)))
 	req = req.WithContext(context.WithValue(req.Context(), peerUIDKey{}, uint32(1001)))
 	recorder := httptest.NewRecorder()
@@ -314,7 +322,7 @@ func TestComposeBrokerExplainsDirectHostPathRejection(t *testing.T) {
 	if recorder.Code != http.StatusForbidden || json.Unmarshal(recorder.Body.Bytes(), &response) != nil {
 		t.Fatalf("response status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
-	if response.Error != "Path-based Compose is restricted to acceptance fixtures; use a managed Compose project request" {
-		t.Fatalf("unexpected policy feedback: %+v", response)
+	if response.Error != "Project operations require the authenticated privileged product channel" || len(runner.calls) != 0 {
+		t.Fatalf("unexpected policy feedback: %+v calls=%v", response, runner.calls)
 	}
 }
