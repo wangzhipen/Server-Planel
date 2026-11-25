@@ -24,7 +24,7 @@ func TestDockerRequestUsesClosedArgumentVocabulary(t *testing.T) {
 		{name: "containers", in: protocol.DockerRequest{Action: "containers"}, want: []string{"ps", "-a", "--format", dockerservice.ContainerListFormat}},
 		{name: "logs", in: protocol.DockerRequest{Action: "logs", ContainerID: "web-1", Tail: 50}, want: []string{"logs", "--tail", "50", "web-1"}},
 		{name: "inspect", in: protocol.DockerRequest{Action: "inspect", ContainerID: "web-1"}, want: []string{"inspect", "--format", "{{json .}}", "web-1"}},
-		{name: "compose", in: protocol.DockerRequest{Action: "compose_ps", ComposeFile: "/opt/server-panel/compose/deployments/task-1/compose.yml"}, want: []string{"-f", "/opt/server-panel/compose/deployments/task-1/compose.yml", "ps"}},
+		{name: "compose", in: protocol.DockerRequest{Action: "compose_ps", ComposeFile: "/opt/server-panel/compose/deployments/task-1/compose.yml"}, want: []string{"-f", "/opt/server-panel/compose/deployments/task-1/compose.yml", "ps", "--all", "--format", "json"}},
 		{name: "compose pull", in: protocol.DockerRequest{Action: "compose_pull", ComposeFile: "/opt/server-panel/compose/deployments/task-1/compose.yml", Confirm: true}, want: []string{"-f", "/opt/server-panel/compose/deployments/task-1/compose.yml", "pull"}},
 		{name: "compose start", in: protocol.DockerRequest{Action: "compose_start", ComposeFile: "/opt/server-panel/compose/deployments/task-1/compose.yml", Confirm: true}, want: []string{"-f", "/opt/server-panel/compose/deployments/task-1/compose.yml", "start"}},
 		{name: "compose stop", in: protocol.DockerRequest{Action: "compose_stop", ComposeFile: "/opt/server-panel/compose/deployments/task-1/compose.yml", Confirm: true}, want: []string{"-f", "/opt/server-panel/compose/deployments/task-1/compose.yml", "stop"}},
@@ -135,19 +135,42 @@ func TestHTTPHealthProbeFailureIsStructuredAndBodyFree(t *testing.T) {
 	}
 }
 
-func TestAgentComposePathRejectsSymlinkOutsideConfiguredRoot(t *testing.T) {
+// Compose files outside the configured roots are allowed on purpose when they
+// are standard compose files outside the protected system directories
+// (managing existing Compose projects). A symlink is judged by its target, so
+// it cannot reach a file the same request could not name directly.
+func TestAgentComposePathJudgesSymlinkByTarget(t *testing.T) {
 	root := t.TempDir()
 	outside := t.TempDir()
-	compose := filepath.Join(outside, "compose.yml")
-	if err := os.WriteFile(compose, []byte("services: {}"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	link := filepath.Join(root, "linked.yml")
-	if err := os.Symlink(compose, link); err != nil {
-		t.Skipf("symlink unavailable: %v", err)
-	}
 	t.Setenv("PANEL_AGENT_DOCKER_COMPOSE_ROOTS", root)
-	if agentComposePathValid(protocol.DockerRequest{Action: "compose_ps", ComposeFile: link}) {
-		t.Fatal("compose symlink outside configured root was accepted")
+	write := func(name string) string {
+		path := filepath.Join(outside, name)
+		if err := os.WriteFile(path, []byte("services: {}"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	link := func(name, target string) string {
+		path := filepath.Join(root, name)
+		if err := os.Symlink(target, path); err != nil {
+			t.Skipf("symlink unavailable: %v", err)
+		}
+		return path
+	}
+	valid := func(file string) bool {
+		return agentComposePathValid(protocol.DockerRequest{Action: "compose_ps", ComposeFile: file})
+	}
+	if valid(link("other.yml", write("other.yml"))) {
+		t.Fatal("symlink to a non-compose file outside the configured root was accepted")
+	}
+	if valid(link("passwd.yml", "/etc/passwd")) {
+		t.Fatal("symlink to a system file was accepted")
+	}
+	if valid(link("missing.yml", filepath.Join(outside, "missing", "compose.yml"))) {
+		t.Fatal("dangling compose symlink was accepted")
+	}
+	target := write("compose.yml")
+	if valid(target) != valid(link("compose.yml", target)) {
+		t.Fatal("symlink was not judged by its target")
 	}
 }

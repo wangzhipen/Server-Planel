@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -36,8 +37,13 @@ func TestDedicatedV8InstallerImportAndRepeatedUpgrade(t *testing.T) {
 	}
 	// Ownership is tested on the real installation boundary; this isolated
 	// harness must never create system accounts or change host permissions.
-	script = strings.ReplaceAll(script, `-g "$ACCOUNT"`, `-g root`)
-	script = strings.ReplaceAll(script, `-o "$ACCOUNT"`, `-o root`)
+	// install(1) runs as the current user, so give files to that user: as
+	// root that is root, and a non-root CI runner can still execute it.
+	owner, group := "-o "+strconv.Itoa(os.Getuid()), "-g "+strconv.Itoa(os.Getgid())
+	script = strings.ReplaceAll(script, `-g "$ACCOUNT"`, group)
+	script = strings.ReplaceAll(script, `-o "$ACCOUNT"`, owner)
+	script = strings.ReplaceAll(script, `-o root`, owner)
+	script = strings.ReplaceAll(script, `-g root`, group)
 	write("agent/install-v8-linux.sh", script, 0755)
 	write("systemd/server-panel-software-broker.service", "[Service]\n", 0644)
 	write("source/config.json", "preserved enrollment and transport policy", 0600)

@@ -176,10 +176,9 @@ func EvaluatePreflight(ctx context.Context, probe Probe, options PreflightOption
 	if err != nil {
 		return report, err
 	}
+	// NeedsConfirmation stays as probed even when changes are allowed: the
+	// installer relies on it to know that it must open the ports.
 	report.Firewall = firewall
-	if options.AllowFirewallChanges {
-		report.Firewall.NeedsConfirmation = false
-	}
 	report.Systemd = probe.HasCommand(ctx, "systemctl")
 	if probe.HasCommand(ctx, "apt-get") {
 		report.PackageManager = "apt"
@@ -210,7 +209,7 @@ func EvaluatePreflight(ctx context.Context, probe Probe, options PreflightOption
 			status = "BLOCKED"
 		}
 	}
-	if report.Firewall.NeedsConfirmation && status == "SUPPORTED" {
+	if report.Firewall.NeedsConfirmation && !options.AllowFirewallChanges && status == "SUPPORTED" {
 		status = "BLOCKED"
 	}
 	if options.MinMemoryBytes > 0 && report.Resources.MemoryBytes > 0 && report.Resources.MemoryBytes < options.MinMemoryBytes {

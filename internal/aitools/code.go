@@ -186,6 +186,9 @@ func (d *Deps) codeGrep(ctx context.Context, call ai.LocalCall) (any, error) {
 	rg := []string{"rg", "-n", "--no-heading", "--color", "never", "--hidden", "-g", "'!.git'", "-M", "300", "--max-columns-preview"}
 	grep := []string{"grep", "-rIn"}
 	for _, name := range workspaceSkipDirs {
+		// rg only honours .gitignore inside a git repository, so skip the
+		// same directories explicitly to match the grep fallback.
+		rg = append(rg, "-g", shQuote("!"+name+"/"))
 		grep = append(grep, "--exclude-dir="+shQuote(name))
 	}
 	for _, name := range secretFileGlobs {

@@ -43,7 +43,9 @@ func asOwner(owner, command string) string {
 	// One simple command (not a { } group), so it can follow timeout or
 	// nohup.
 	q, c := shQuote(owner), shQuote(command)
-	return "sh -c " + shQuote("if command -v runuser >/dev/null 2>&1; then exec runuser -u "+q+" -- sh -lc "+c+"; else exec su -s /bin/sh "+q+" -c "+c+"; fi")
+	// Already running as the owner (an Agent that is not root): switching
+	// user would only ask for a password, so run the command directly.
+	return "sh -c " + shQuote("if [ \"$(id -un 2>/dev/null)\" = "+q+" ]; then exec sh -lc "+c+"; elif command -v runuser >/dev/null 2>&1; then exec runuser -u "+q+" -- sh -lc "+c+"; else exec su -s /bin/sh "+q+" -c "+c+"; fi")
 }
 
 // commandScript runs command in dir (inside the workspace) as the owner,
