@@ -10,7 +10,9 @@
 - 只改文档（`docs/`、`*.md`）或验收材料的提交不会触发自动部署。
 - 同一时间只跑一个部署；新的合并会排队，不会打断正在升级的那次。
 
-版本号按面板约定生成：`v1.1.0-<提交前 8 位>-r<N>`，`N` 取 `internal/changelog/changelog.json` 里最大的发布号。要换 `v1.1.0` 这一段，设仓库变量 `RELEASE_LINE`（例如 `v1.2.0`）。同一个提交已经在运行时，再部署一次会直接跳过。
+版本号按面板约定生成：`v<x.y.z>-<提交前 8 位>-r<N>`。`x.y.z` 取仓库根目录 `VERSION` 文件里的产品版本（去掉 `-rc.1` 这类预发布后缀），`N` 取 `internal/changelog/changelog.json` 里最大的发布号。要换 `x.y.z`，改 `VERSION`（同时改 `frontend/package.json`，CI 会检查两者一致），见 [versioning.md](versioning.md)。以前的仓库变量 `RELEASE_LINE` 已不再使用，设了也不起作用。同一个提交已经在运行时，再部署一次会直接跳过。
+
+升级成功后，`release` 任务会以这个版本号建一个 GitHub Release（已存在就覆盖附件），把发布包 `<版本号>.tar.gz` 作为附件挂上去。React 界面（`web/static/react`）不在 git 里，每次由构建现做，所以要找回某次部署的界面，从这里下载发布包。
 
 ## 服务器上要准备的
 
@@ -42,7 +44,6 @@
 | 名称 | 作用 |
 | --- | --- |
 | `AUTO_DEPLOY` | 设为 `true` 后，每次合并到 main 自动部署 |
-| `RELEASE_LINE` | 版本号前缀，默认 `v1.1.0` |
 | `PANEL_PUBLIC_URL` | 建议。面板对外的 https 地址，例如 `https://panel.example.com:8443`。部署后从 GitHub 访问一次 `/health`，不通只给警告，不算失败；不填时检查 `https://<SERVER_HOST>:8443`。填 http 地址会给出明文传输的警告 |
 | `DESKTOP_UPDATE_SOURCE` | 可选。客户端默认的更新源（https），不填时客户端从所连的面板取更新 |
 

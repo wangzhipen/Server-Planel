@@ -6,12 +6,16 @@
 //
 // Fails when the entry script is over 300 KB or everything loaded first is
 // over 520 KB (raw, minified).
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 export const bundleBudget = Object.freeze({ entryBytes: 300 * 1024, firstLoadBytes: 520 * 1024 });
 
 const dist = process.argv[2] || join(process.cwd(), "..", "web", "static", "react");
+if (!existsSync(join(dist, "index.html"))) {
+  console.error(`bundle budget: ${join(dist, "index.html")} is missing; web/static/react is not in git, build it with bash scripts/build-bundle.sh or pass a dist directory`);
+  process.exit(1);
+}
 const html = readFileSync(join(dist, "index.html"), "utf8");
 const files = [...html.matchAll(/(?:src|href)="([^"]+\.js)"/g)].map((match) => match[1]);
 if (!files.length) {

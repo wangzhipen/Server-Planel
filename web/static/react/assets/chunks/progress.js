@@ -1,1 +1,0 @@
-import{j as r}from"./react-vendor.js";import{g as t}from"../index.js";function e({value:l=0,className:s}){return r.jsx("div",{className:t("h-2 w-full overflow-hidden rounded-full bg-muted",s),children:r.jsx("div",{className:"h-full rounded-full bg-primary transition-all",style:{width:String(Math.max(0,Math.min(100,l)))+"%"}})})}export{e as P};

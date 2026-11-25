@@ -12,20 +12,19 @@
 # release script refuses to build a commit without one (main is "red" until
 # CI passes on it).
 #
-# The embedded React bundle (web/static/react) is rebuilt and its manifest
-# checked by deploy/build-release.sh, so the test comparing the checked-in
-# bundle with the manifest is skipped here.
+# The embedded React bundle (web/static/react) is build output and not in git.
+# The Go tests that need the real bundle skip without it; GitHub Actions builds
+# it first with scripts/build-bundle.sh, and so can you to run them locally.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PART="${1:-all}"
-SKIP='^TestEmbeddedStaticAssetsAreServedByPanel$'
 
 run_go() {
   echo "== go vet"
   (cd "$ROOT" && go vet ./...)
   echo "== go test"
-  (cd "$ROOT" && go test -count=1 -skip "$SKIP" ./...)
+  (cd "$ROOT" && go test -count=1 ./...)
   # The Windows client is its own module, and only builds on Windows.
   if [ "${OS:-}" = "Windows_NT" ]; then
     echo "== go test (desktop)"

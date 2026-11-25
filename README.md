@@ -1,13 +1,14 @@
 # Server Panel V8
 
 V8 is the only active Server Panel runtime. The control plane and Agent are Go
-binaries, the UI is the React bundle under `web/static/react`, and all browser
-business requests use the generated V8 client and `/api/v8/*` Gateway. WebSocket
+binaries, the UI is the React bundle under `web/static/react` (build output, not
+in git: `bash scripts/build-bundle.sh` builds it), and all browser business requests use the generated V8 client and `/api/v8/*` Gateway. WebSocket
 and Agent transports use `/ws/v8/*` and `/agent/v8/*`.
 
 The Go module path remains `github.com/dapenginfo/server-panel-v4` for import
 compatibility. It does not identify a V4 runtime and is intentionally unchanged
-in this cleanup.
+in this cleanup. See [docs/versioning.md](docs/versioning.md) for every
+version-like name; the product version is the `VERSION` file.
 
 ## Documentation
 

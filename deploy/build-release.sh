@@ -7,7 +7,7 @@ REPO_ROOT=$(git rev-parse --show-toplevel)
 cd "$REPO_ROOT"
 
 VERSION=${VERSION:-development}
-# The public product version (VERSION file, e.g. 1.0.0-rc.1); VERSION above
+# The public product version (VERSION file, e.g. 1.1.0); VERSION above
 # is the internal build identity v<x.y.z>-<commit>-r<N>.
 PRODUCT_VERSION=${PRODUCT_VERSION:-$(tr -d ' \r\n' < "$(dirname "$0")/../VERSION" 2>/dev/null || true)}
 COMMIT=${COMMIT:-$(git rev-parse HEAD)}
@@ -18,6 +18,17 @@ PACKAGE=${PACKAGE:-${OUT}.tar.gz}
 
 case "$VERSION" in (*[!A-Za-z0-9._-]*|'') echo "invalid version" >&2; exit 1;; esac
 case "$VERSION" in (development|dev) echo "release VERSION must be explicit (development is not publishable)" >&2; exit 1;; esac
+# The VERSION file is the one source of the product version: a release
+# identity v<x.y.z>-<commit>-r<N> must carry its x.y.z (docs/versioning.md).
+case "$VERSION" in
+  v[0-9]*.[0-9]*.[0-9]*-*-r[0-9]*)
+    identity_core=${VERSION#v}
+    identity_core=${identity_core%%-*}
+    product_core=${PRODUCT_VERSION%%+*}
+    product_core=${product_core%%-*}
+    [ "$identity_core" = "$product_core" ] || { echo "release identity $VERSION does not match the product version $PRODUCT_VERSION in VERSION" >&2; exit 1; }
+    ;;
+esac
 case "$COMMIT" in (''|dev|unknown) echo "release COMMIT must identify the candidate" >&2; exit 1;; esac
 git cat-file -e "$COMMIT^{commit}" 2>/dev/null || { echo "release COMMIT is not a commit: $COMMIT" >&2; exit 1; }
 [ -n "$BUILD_TIME" ] || { echo "release BUILD_TIME could not be resolved from the commit" >&2; exit 1; }

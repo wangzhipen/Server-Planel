@@ -21,6 +21,14 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      # web/static/react is not in git; the tests of the embedded bundle need it.
+      - name: Build the React bundle
+        run: bash scripts/build-bundle.sh
       - name: Go vet and tests
         run: bash scripts/ci.sh go
       - name: govulncheck

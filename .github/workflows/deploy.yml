@@ -90,6 +90,7 @@ jobs:
     timeout-minutes: 45
     outputs:
       version: ${{ steps.version.outputs.version }}
+      product: ${{ steps.version.outputs.product }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -105,17 +106,21 @@ jobs:
 
       - name: Release version
         id: version
-        env:
-          RELEASE_LINE: ${{ vars.RELEASE_LINE }}
         run: |
-          # v<x.y.z>-<commit>-r<N>, the form the panel and its Agents expect.
-          # N is the newest release number in internal/changelog/changelog.json.
-          line=${RELEASE_LINE:-v1.1.0}
+          # v<x.y.z>-<commit>-r<N>, the form the panel and its Agents expect
+          # (docs/versioning.md). x.y.z is the product version in the VERSION
+          # file without its prerelease part; N is the newest release number in
+          # internal/changelog/changelog.json.
+          product=$(tr -d ' \r\n' < VERSION)
+          core=${product%%+*}
+          core=${core%%-*}
+          echo "$core" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "::error::VERSION holds '$product', not a semantic version"; exit 1; }
           number=$(python3 -c 'import json; print(max(int(e["release"]) for e in json.load(open("internal/changelog/changelog.json"))))')
-          version="${line}-$(git rev-parse --short=8 HEAD)-r${number}"
-          echo "$version" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+-[0-9a-f]{7,40}-r[0-9]+$' || { echo "::error::bad release version $version (check RELEASE_LINE)"; exit 1; }
+          version="v${core}-$(git rev-parse --short=8 HEAD)-r${number}"
+          echo "$version" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+-[0-9a-f]{7,40}-r[0-9]+$' || { echo "::error::bad release version $version"; exit 1; }
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "Release version: $version" >> "$GITHUB_STEP_SUMMARY"
+          echo "product=$product" >> "$GITHUB_OUTPUT"
+          echo "Release version: $version (product version $product)" >> "$GITHUB_STEP_SUMMARY"
 
       # The Windows client goes into the package only when its update signing
       # key is set (secret DESKTOP_UPDATE_KEY: the base64 key file that
@@ -301,7 +306,9 @@ jobs:
 
   # A GitHub Release per deployed version: what changed since the previous
   # deployed version and the deploy result. GitHub emails it to everyone who
-  # watches the repository's releases (Watch -> Custom -> Releases).
+  # watches the repository's releases (Watch -> Custom -> Releases). The
+  # installed package is attached, so the built web app (web/static/react is
+  # not in git) can be fetched again later.
   release:
     needs: [gate, build, deploy]
     runs-on: ubuntu-latest
@@ -310,6 +317,7 @@ jobs:
       contents: write
     env:
       VERSION: ${{ needs.build.outputs.version }}
+      PRODUCT_VERSION: ${{ needs.build.outputs.product }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       SHA: ${{ needs.gate.outputs.sha }}
@@ -319,10 +327,18 @@ jobs:
           ref: ${{ needs.gate.outputs.sha }}
           fetch-depth: 0
 
+      - uses: actions/download-artifact@v6
+        with:
+          name: release-${{ needs.build.outputs.version }}
+          path: pkg
+
       - name: Publish release notes
         run: |
+          package="pkg/$VERSION.tar.gz"
+          [ -f "$package" ] || { echo "::error::$package is missing from the build artifact"; exit 1; }
           if gh release view "$VERSION" >/dev/null 2>&1; then
-            echo "release $VERSION already exists (this version was deployed before); nothing to publish"
+            echo "release $VERSION already exists (this version was deployed before); refreshing its package"
+            gh release upload "$VERSION" "$package" --clobber
             exit 0
           fi
           previous=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name 2>/dev/null || true)
@@ -369,5 +385,7 @@ jobs:
               echo "- 没有新的代码提交"
             fi
           } > notes.md
-          gh release create "$VERSION" --target "$SHA" --title "$VERSION" --notes-file notes.md
+          prerelease=()
+          case "$PRODUCT_VERSION" in (*-*) prerelease=(--prerelease) ;; esac
+          gh release create "$VERSION" "$package" --target "$SHA" "${prerelease[@]}" --title "$VERSION" --notes-file notes.md
           cat notes.md >> "$GITHUB_STEP_SUMMARY"
