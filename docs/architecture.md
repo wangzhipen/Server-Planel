@@ -78,7 +78,7 @@ AI 服务（`internal/ai`）接入 OpenAI 兼容或 Anthropic 接口，通过 MC
 | `cmd/panelctl`、`cmd/panel-admin` | 本机管理命令（备份解密、发布包验签、重置密码等） |
 | `cmd/contractgen` | 由契约生成 Go 与前端代码 |
 | `internal/` | 各业务模块 |
-| `frontend/` | React 界面（构建结果在 `web/static/react`） |
+| `frontend/` | React 界面（构建结果在 `web/static/react`，不进 git；本地用 `bash scripts/build-bundle.sh` 构建） |
 | `deploy/` | 安装、升级、回滚、备份脚本和 systemd 单元 |
 | `desktop/` | Windows 客户端 |
 | `contracts/` | 接口契约 |

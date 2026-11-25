@@ -1,1 +1,0 @@
-import{r as n}from"./react-vendor.js";function o(t,r=3e3){let e=!1;const s=setInterval(()=>{e||(e=!0,Promise.resolve().then(t).catch(()=>{}).finally(()=>{e=!1}))},r);return()=>clearInterval(s)}function u(t,r,e=3e3){const s=n.useRef(t);s.current=t,n.useEffect(()=>r?o(()=>s.current(),e):void 0,[r,e])}export{u};

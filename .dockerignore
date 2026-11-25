@@ -16,3 +16,8 @@ deploy/certs
 *.tar.gz
 *.tgz
 vm-data/
+frontend/node_modules
+frontend/dist
+frontend/dist-desktop
+# Built inside the image (Dockerfile, frontend stage).
+web/static/react

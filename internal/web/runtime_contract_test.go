@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"database/sql"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -203,12 +204,18 @@ func TestRuntimeEventsCloseWhenServerShutdownIsRequested(t *testing.T) {
 	}
 }
 
+// The real React bundle is build output and not in git: CI builds it with
+// scripts/build-bundle.sh before the Go tests, and locally this test runs only
+// after that script.
 func TestEmbeddedStaticAssetsAreServedByPanel(t *testing.T) {
+	if _, err := fs.Stat(webassets.StaticFS, "static/react/index.html"); err != nil {
+		t.Skip("web/static/react is not built; run bash scripts/build-bundle.sh to test the embedded bundle")
+	}
 	services := NewTestServices()
 	services.StaticFS = webassets.StaticFS
 	server := NewServer(services)
 	if !server.frontendManifestOK {
-		t.Fatalf("embedded frontend manifest does not match runtime asset hash %s", server.runtimeMeta.FrontendHash)
+		t.Fatalf("embedded frontend manifest does not match runtime asset hash %s; run bash scripts/build-bundle.sh (it builds the bundle and runs go run ./cmd/manifestgen)", server.runtimeMeta.FrontendHash)
 	}
 	for _, path := range []string{"/static/react/"} {
 		record := httptest.NewRecorder()
