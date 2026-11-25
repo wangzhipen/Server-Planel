@@ -158,10 +158,13 @@ func (w *watch) broadcast(event Event) {
 func (w *watch) run(ctx context.Context, cluster Cluster) {
 	backoff := time.Second
 	version := ""
+	expiredAfterList := 0
 	for ctx.Err() == nil {
 		client, err := w.hub.service.client(ctx, cluster)
+		listed := false
 		if err == nil && version == "" {
 			version, err = w.relist(ctx, client)
+			listed = err == nil
 		}
 		if err == nil {
 			version, err = w.follow(ctx, client, version)
@@ -171,8 +174,28 @@ func (w *watch) run(ctx context.Context, cluster Cluster) {
 		}
 		if errors.Is(err, errExpired) {
 			version = "" // too old: list again
+			if !listed {
+				expiredAfterList = 0
+				continue
+			}
+			// The version from a fresh list was already too old to watch.
+			// Relist once straight away, then back off, so a server that
+			// keeps expiring the watch is not hit with a tight list loop.
+			expiredAfterList++
+			if expiredAfterList == 1 {
+				continue
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(backoff):
+			}
+			if backoff < 30*time.Second {
+				backoff *= 2
+			}
 			continue
 		}
+		expiredAfterList = 0
 		if err == nil {
 			backoff = time.Second // the server ended the watch; resume
 			continue
