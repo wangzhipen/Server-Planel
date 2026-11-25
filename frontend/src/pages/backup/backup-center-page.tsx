@@ -20,6 +20,7 @@ import { createRequestId } from "@/lib/request-id";
 import { backupArtifactIDFromPath } from "@/pages/backup-artifact-route";
 import { useConfirm } from "@/components/confirm-dialog";
 import { OffsiteTargets } from "@/pages/backup-offsite";
+import { PanelDrillCard } from "@/pages/backup-panel-drill";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
@@ -555,7 +556,7 @@ export function BackupCenterPage({
       </>}
       {section === "artifacts" && <Artifacts tx={tx} refresh={refresh} reload={reload} loading={artifacts.loading} failed={Boolean(artifacts.error)} items={items} selected={selected} setSelected={setSelected} acting={acting} verify={verify} download={download} remove={remove} onNavigate={onNavigate} setRestoreTarget={setRestoreTarget} hosts={hostOptions} />}
       {section === "policies" && <Policies tx={tx} policies={policies.data?.policies || []} draft={policyDraft} setDraft={setPolicyDraft} save={savePolicy} toggle={togglePolicy} remove={deletePolicy} acting={acting} hosts={hostOptions} />}
-      {section === "storage" && <><Storage tx={tx} overview={overview.data} /><OffsiteTargets refresh={refresh} reload={reload} policies={policies.data?.policies || []} /></>}
+      {section === "storage" && <><Storage tx={tx} overview={overview.data} /><OffsiteTargets refresh={refresh} reload={reload} policies={policies.data?.policies || []} /><PanelDrillCard refresh={refresh} /></>}
       {section === "restore" && <><Restore tx={tx} selected={selected} remoteDirectory={remoteDirectory} target={restoreTarget} setTarget={setRestoreTarget} targetDatabase={restoreTargetDatabase} setTargetDatabase={setRestoreTargetDatabase} plan={restorePlan} overwrite={restoreOverwrite} setOverwrite={setRestoreOverwrite} planRestore={createRestorePlan} execute={quickRestore} acting={acting} /><HostMoveCard hosts={hostOptions} /></>}
 
       {sourceHostId && <DirectoryPicker hostId={sourceHostId} open={pickerOpen} initialPath={sourcePath || "/"} onPick={(value) => { setSourcePath(value); resetPlan(); }} onClose={() => setPickerOpen(false)} />}
