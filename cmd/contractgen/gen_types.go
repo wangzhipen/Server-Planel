@@ -173,7 +173,6 @@ func generatedTypes(source contractSource) string {
 	b.WriteString("  getTaskLogs(taskID: string, options?: V8RequestOptions): Promise<V8TaskLogs>;\n")
 	b.WriteString("  cancelTask(taskID: string, options?: V8RequestOptions): Promise<V8TaskResult>;\n")
 	b.WriteString("  retryTask(taskID: string, options?: V8RequestOptions): Promise<V8TaskResult>;\n")
-	b.WriteString("  getSQLiteDiagnostics(options?: V8RequestOptions): Promise<V8SQLiteDiagnostics>;\n")
 	b.WriteString("  getNotificationReadState(options?: V8RequestOptions): Promise<V8NotificationReadState>;\n")
 	b.WriteString("  markNotificationRead(payload: V8NotificationReadRequest, options?: V8RequestOptions): Promise<V8NotificationReadState>;\n")
 	b.WriteString("  markAllNotificationsRead(payload: V8NotificationReadAllRequest, options?: V8RequestOptions): Promise<V8NotificationReadState>;\n")

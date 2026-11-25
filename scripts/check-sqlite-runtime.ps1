@@ -5,13 +5,16 @@ $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 
 # The panel production composition root is PostgreSQL-only. SQLite is allowed
-# only for migration sources, fixtures and tests. The legacy file-copy backup
-# implementation is retained solely for isolated compatibility tests; panel
-# startup must use NewPostgresService and never NewService.
+# only for migration sources, fixtures and tests. The backup service has no
+# SQLite path any more; panel startup must use NewPostgresService for the
+# database and never NewService.
 $runtimeRoots = @(
     'cmd/panel',
     'internal/aiops',
     'internal/ai',
+    'internal/api',
+    'internal/backup',
+    'internal/diagnostics',
     'internal/taskcenter',
     'internal/web',
     'internal/service',
@@ -34,12 +37,7 @@ if ($violations.Count -gt 0) {
 $panelMain = Join-Path $repo 'cmd/panel/main.go'
 $panelText = Get-Content -Raw -LiteralPath $panelMain
 if ($panelText -notmatch 'backup\.NewPostgresService\(' -or $panelText -match 'backup\.NewService\(') {
-    throw 'panel composition must use PostgreSQL backup service and cannot wire the SQLite compatibility constructor'
+    throw 'panel composition must use the PostgreSQL backup service (backup.NewPostgresService), not backup.NewService'
 }
 
-$compatPath = Join-Path $repo 'internal/backup/service.go'
-$compatHits = @()
-if (Test-Path $compatPath) {
-    $compatHits = @(Select-String -LiteralPath $compatPath -Pattern $forbidden)
-}
-Write-Host ("sqlite runtime gate: PASS (production direct SQLite references=0; compatibility-only backup references={0}; migration/fixture/test references excluded)" -f $compatHits.Count)
+Write-Host "sqlite runtime gate: PASS (production direct SQLite references=0; migration/fixture/test references excluded)"

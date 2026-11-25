@@ -114,12 +114,11 @@ import (
 const sessionCookie = "panel_v4_session"
 
 type Services struct {
-	Database     *sql.DB
-	DatabasePath string
-	Auth         *auth.Service
-	Credentials  *credentials.Resolver
-	SSH          *remote.SSHClient
-	HostKey      ssh.HostKeyCallback
+	Database    *sql.DB
+	Auth        *auth.Service
+	Credentials *credentials.Resolver
+	SSH         *remote.SSHClient
+	HostKey     ssh.HostKeyCallback
 	// TrustedHostKeys holds Direct SSH host keys an admin confirmed.
 	TrustedHostKeys *remote.TrustedHostKeyStore
 	// DirectFileRoots bounds Direct SSH file access and directory backups.

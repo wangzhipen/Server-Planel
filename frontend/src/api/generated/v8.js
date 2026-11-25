@@ -247,8 +247,6 @@
   function cancelTask(taskID, options) { return request(pathWithID("/api/v8/tasks/{taskId}/cancel", "{taskId}", taskID), Object.assign({}, options, { method: "POST" })); }
   function retryTask(taskID, options) { return request(pathWithID("/api/v8/tasks/{taskId}/retry", "{taskId}", taskID), Object.assign({}, options, { method: "POST" })); }
 
-  function getSQLiteDiagnostics(options) { return request("/api/v8/diagnostics/sqlite", options); }
-
   function getNotificationReadState(options) { return request("/api/v8/notifications/read-state", options); }
   function markNotificationRead(payload, options) { return request("/api/v8/notifications/read", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function markAllNotificationsRead(payload, options) { return request("/api/v8/notifications/read-all", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
@@ -457,7 +455,6 @@
     getAICapabilityOverride: getAICapabilityOverride, saveAICapabilityOverride: saveAICapabilityOverride, deleteAICapabilityOverride: deleteAICapabilityOverride,
     planAIOps: planAIOps, getAIOpsPlan: getAIOpsPlan, executeAIOpsPlan: executeAIOpsPlan, observeAIOpsPlan: observeAIOpsPlan, cancelAIOpsPlan: cancelAIOpsPlan,
     listTasks: listTasks, getTask: getTask, getTaskLogs: getTaskLogs, cancelTask: cancelTask, retryTask: retryTask,
-    getSQLiteDiagnostics: getSQLiteDiagnostics,
     getNotificationReadState: getNotificationReadState, markNotificationRead: markNotificationRead, markAllNotificationsRead: markAllNotificationsRead, markNotificationUnread: markNotificationUnread,
     getNotificationWebhook: getNotificationWebhook, saveNotificationWebhook: saveNotificationWebhook, testNotificationWebhook: testNotificationWebhook,
     listTransfers: listTransfers, createTransfer: createTransfer, getTransfer: getTransfer, startTransfer: startTransfer, resumeTransfer: resumeTransfer, cancelTransfer: cancelTransfer,
@@ -480,6 +477,6 @@
     preflightBackup: preflightBackup, planBackup: planBackup, planBackupRestore: planBackupRestore, executeBackupRestore: executeBackupRestore, getBackupRestore: getBackupRestore, cancelBackupTask: cancelBackupTask, retryBackupTask: retryBackupTask, cancelBackupRestore: cancelBackupRestore, retryBackupRestore: retryBackupRestore, rollbackBackupRestore: rollbackBackupRestore, listBackupPolicies: listBackupPolicies, createBackupPolicy: createBackupPolicy, updateBackupPolicy: updateBackupPolicy, deleteBackupPolicy: deleteBackupPolicy,
     enableBackupPolicy: enableBackupPolicy, disableBackupPolicy: disableBackupPolicy, listBackupStorage: listBackupStorage,
     listVMLabImages: listVMLabImages, downloadVMLabImage: downloadVMLabImage, getVMLabCapacity: getVMLabCapacity, listVMLabNetworks: listVMLabNetworks, createVMLabNetwork: createVMLabNetwork, listVMLabInstances: listVMLabInstances, createVMLabInstance: createVMLabInstance, startVMLabInstance: startVMLabInstance, stopVMLabInstance: stopVMLabInstance, restartVMLabInstance: restartVMLabInstance, reconcileVMLabInstance: reconcileVMLabInstance, deleteVMLabInstance: deleteVMLabInstance, manageVMLabWorkspaceHost: manageVMLabWorkspaceHost, setVMLabLabel: setVMLabLabel,
-    contractHash: "9e00b5efceae3300de25886b983906fd697297a482c765037819d3ebe27ed661"
+    contractHash: "029e4c96dcbf9006deadea15911fb0baa5691860690fef9604eeab43ff008b54"
   });
 })(globalThis);

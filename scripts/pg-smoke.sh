@@ -6,8 +6,9 @@
 #   that does not exist and an empty JSON body, which must be refused (4xx).
 #   Writes without a path parameter are left out: on a real panel some of
 #   them act at once (restart, sign out, upgrade).
-# Any 5xx, a failed sign-in, or a panic in the panel log fails the run. Tests elsewhere use SQLite, so this is what catches SQL
-# that only PostgreSQL rejects.
+# Any 5xx (a 503 only when it is not a switched-off feature), a failed
+# sign-in, or a panic in the panel log fails the run. Tests elsewhere use
+# SQLite, so this is what catches SQL that only PostgreSQL rejects.
 #
 #   PANEL_DATABASE_URL=postgres://panel:...@127.0.0.1:5432/panel bash scripts/pg-smoke.sh
 #
@@ -90,14 +91,24 @@ call() { # method path [body]
       -H 'Content-Type: application/json' -H "Origin: $BASE" --data '{}' "$url" || echo 000
   fi
 }
+# The error codes a bare panel answers with when a feature is switched off or
+# not set up: the VM lab without KVM, AI without a provider. Add a code here
+# only for a feature that is off by design on a fresh panel.
+OFF_CODES="${SMOKE_OFF_CODES:-vmlab_off AI_PROVIDER_UNAVAILABLE}"
+switched_off() { # reads the last answer's "code"
+  local code
+  code=$(sed -nE 's/.*"code"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/p' "$WORK/body" | head -n 1)
+  [ -n "$code" ] && case " $OFF_CODES " in *" $code "*) return 0 ;; esac
+  return 1
+}
 echo "== calling every GET endpoint"
 while read -r method path; do
   total=$((total + 1))
   code=$(call GET "$path")
   case "$code" in
-    # 503 is a feature switched off or not set up on a bare panel (log
-    # analysis, the VM lab); it is listed, not failed.
-    503) off=$((off + 1)); echo "off  $code GET $path: $(head -c 120 "$WORK/body" | tr '\n' ' ')" ;;
+    # A 503 passes only when the answer says a feature is switched off or not
+    # set up on a bare panel (see switched_off); any other 503 is a failure.
+    503) if switched_off; then off=$((off + 1)); echo "off  $code GET $path: $(head -c 120 "$WORK/body" | tr '\n' ' ')"; else failed=$((failed + 1)); echo "FAIL $code GET $path: a 503 that is not a switched-off feature: $(head -c 300 "$WORK/body" | tr '\n' ' ')"; fi ;;
     5*|000) failed=$((failed + 1)); echo "FAIL $code GET $path: $(head -c 300 "$WORK/body" | tr '\n' ' ')" ;;
   esac
 done < <(routes | awk '$1 == "GET"')
@@ -120,7 +131,7 @@ while read -r method path; do
   case "$code" in
     4*) ;;
     2*) idempotent "$method" "$path" || { failed=$((failed + 1)); echo "FAIL $code $method $path: a write to a missing id succeeded: $(head -c 200 "$WORK/body" | tr '\n' ' ')"; } ;;
-    503) off=$((off + 1)); echo "off  $code $method $path: $(head -c 120 "$WORK/body" | tr '\n' ' ')" ;;
+    503) if switched_off; then off=$((off + 1)); echo "off  $code $method $path: $(head -c 120 "$WORK/body" | tr '\n' ' ')"; else failed=$((failed + 1)); echo "FAIL $code $method $path: a 503 that is not a switched-off feature: $(head -c 300 "$WORK/body" | tr '\n' ' ')"; fi ;;
     *) failed=$((failed + 1)); echo "FAIL $code $method $path: $(head -c 300 "$WORK/body" | tr '\n' ' ')" ;;
   esac
 done < <(routes | awk '$1 != "GET" && $2 ~ /[{]/')
