@@ -1,0 +1,21 @@
+# Reviewed deviations from the role rules in policy.go, one per line:
+#   <scenario> <METHOD> <contract path>  # reason
+# scenario: member-no-grant, readonly, auditor, member-view, member-operate,
+# member-hidden-host-body, or <scenario>-leak for a canary found in an answer;
+# "*" matches any. A path ending in /* covers everything below it.
+
+# Services stricter than the gateway (a refusal where the rules allow a call):
+* GET /api/v8/hosts/{hostId}/database/backups/{backupId}/download  # database dumps hold every row; admins only
+member-operate PUT /api/v8/hosts/{hostId}/database/users/{user}/password  # database accounts are admin-only
+member-operate POST /api/v8/hosts/{hostId}/database/users/{user}/permissions  # database accounts are admin-only
+member-operate POST /api/v8/hosts/{hostId}/services/{serviceName}/restart  # service start/stop/restart is admin-only
+member-operate POST /api/v8/hosts/{hostId}/services/{serviceName}/action  # service start/stop/restart is admin-only
+readonly GET /api/v8/hosts/{hostId}/docker/containers/{containerId}/files  # browsing inside a container needs operate
+readonly GET /api/v8/hosts/{hostId}/docker/containers/{containerId}/files/content  # reading container files needs operate
+member-view GET /api/v8/hosts/{hostId}/docker/containers/{containerId}/files  # browsing inside a container needs operate
+member-view GET /api/v8/hosts/{hostId}/docker/containers/{containerId}/files/content  # reading container files needs operate
+
+# Auditors read the whole audit trail and the host list it refers to, so
+# names of other accounts' hosts and records show up there by design.
+auditor-leak GET /api/v8/audit/*  # the audit trail covers every account
+auditor-leak GET /api/v8/hosts  # auditors see every host to read its audit

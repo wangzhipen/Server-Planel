@@ -30,6 +30,8 @@
 # recycle bin (recovery points): the point's host must be accessible at operate level to restore and manage level to purge; panel and cluster points are admin only; read-only accounts are refused (recovery.Service.authorize, Restore)
 # deletion card: the delete's host must be visible to the caller (deletionVisible) before anything is read; keeping a guard snapshot needs operate access on the host, a K8s export admin (deletionKeep)
 # GET /api/v8/hosts/{hostId} and alert-center host pages: AuthorizeHost / AccessibleHosts in the handler
+# terminal snippets: owner-scoped in internal/terminal (ListSnippets, SaveSnippet, DeleteSnippet by created_by); built-in snippets are read-only
+# The authorization matrix (cmd/panel-authz-matrix, run by scripts/pg-smoke.sh) calls these as other accounts and fails if a record or a canary of another account shows up
 DELETE /api/v8/account/api-tokens/{tokenId}
 DELETE /api/v8/account/client-settings
 DELETE /api/v8/account/email

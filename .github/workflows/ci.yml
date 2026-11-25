@@ -134,6 +134,13 @@ jobs:
       - uses: actions/upload-artifact@v5
         if: always()
         with:
+          name: authz-matrix
+          path: build/authz-matrix.json
+          if-no-files-found: ignore
+          retention-days: 14
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
           name: browser-smoke-screenshots
           path: build/browser-ci
           if-no-files-found: ignore

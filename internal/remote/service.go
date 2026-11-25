@@ -2,6 +2,7 @@ package remote
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"net"
 	"net/netip"
@@ -109,6 +110,11 @@ func (s *RemoteDesktopService) Capability(ctx context.Context, user hosts.User, 
 		return Capability{}, err
 	}
 	record, err := s.agents.ByHost(ctx, hostID)
+	if errors.Is(err, sql.ErrNoRows) {
+		// A host without an Agent has no desktop yet; saying so beats the
+		// "request denied" every other error turns into.
+		return Capability{Reason: "agent not enrolled"}, nil
+	}
 	if err != nil {
 		return Capability{}, err
 	}

@@ -54,7 +54,9 @@ PANEL_ADMIN_USER="$USERNAME" PANEL_ADMIN_PASSWORD="$PASSWORD" "$WORK/panel-admin
 
 echo "== starting the panel"
 mkdir -p "$WORK/data"
-PANEL_DATA_DIR="$WORK/data" PANEL_V4_BIND="127.0.0.1:$PORT" PANEL_CREDENTIAL_ENCRYPTION_KEY="$KEY" \
+# The rate limit is raised for this run only: the endpoint sweep and the
+# authorization matrix below send a few thousand calls in a minute.
+PANEL_V8_API_RATE_LIMIT=10000 PANEL_DATA_DIR="$WORK/data" PANEL_V4_BIND="127.0.0.1:$PORT" PANEL_CREDENTIAL_ENCRYPTION_KEY="$KEY" \
   "$WORK/panel" >"$WORK/panel.log" 2>&1 &
 PANEL_PID=$!
 BASE="http://127.0.0.1:$PORT"
@@ -124,6 +126,18 @@ while read -r method path; do
 done < <(routes | awk '$1 != "GET" && $2 ~ /[{]/')
 echo "writes: $writes endpoints"
 echo "$total of $(routes | wc -l) contract endpoints called, $failed failed, $off switched off"
+
+# Authorization matrix: every contract route for each role (member without a
+# grant, read-only, auditor, member with view / operate on a host), records
+# of one member asked for by another, hidden hosts named in request bodies,
+# and canary names that must not show up in other accounts' answers. See
+# cmd/panel-authz-matrix; reviewed deviations are in its exceptions.txt.
+echo "== authorization matrix"
+mkdir -p build
+if ! PANEL_AUTHZ_BASE_URL="$BASE" PANEL_AUTHZ_USER="$USERNAME" PANEL_AUTHZ_PASSWORD="$PASSWORD" \
+  go run ./cmd/panel-authz-matrix -report build/authz-matrix.json; then
+  failed=$((failed + 1))
+fi
 
 if grep -q "panic:" "$WORK/panel.log"; then
   echo "the panel log has a panic:" >&2
