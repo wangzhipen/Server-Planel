@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -58,6 +59,8 @@ func RegisterSystemRoutes(group *gin.RouterGroup, h *SystemHandler) {
 	group.PUT(generated.GinPath("settings.system.login.update"), h.SaveLoginPage)
 	group.GET(generated.GinPath("settings.ai"), h.AI)
 	group.PUT(generated.GinPath("settings.ai.update"), h.SaveAI)
+	group.GET(generated.GinPath("settings.modules"), h.Modules)
+	group.PUT(generated.GinPath("settings.modules.update"), h.SaveModules)
 	group.GET(generated.GinPath("settings.export"), h.Export)
 	group.POST(generated.GinPath("settings.import"), h.Import)
 	group.GET(generated.GinPath("notifications.channels"), h.Channels)
@@ -284,6 +287,47 @@ func (h *SystemHandler) SaveAI(c *gin.Context) {
 	ai.SetDefaultModel(value.DefaultProviderID, value.DefaultModel)
 	h.record(c, p, "settings.ai.update", "assistant settings saved")
 	c.JSON(http.StatusOK, gin.H{"success": true, "ai": value, "usage": []ai.UsageBreakdown{}})
+}
+
+// Modules answers which heavy modules the interface shows. Every signed-in
+// account reads it, since everyone's navigation depends on it.
+func (h *SystemHandler) Modules(c *gin.Context) {
+	if _, ok := server.CurrentPrincipal(c); !ok {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"success": false, "message": "authentication required"})
+		return
+	}
+	if h == nil || h.settings == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "settings unavailable"})
+		return
+	}
+	value, err := h.settings.Modules(c.Request.Context())
+	if err != nil {
+		writeSettingsError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "modules": value})
+}
+
+// SaveModules turns modules on or off for the whole panel (admin only).
+func (h *SystemHandler) SaveModules(c *gin.Context) {
+	p, ok := h.principal(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		Modules *settings.Modules `json:"modules"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil || input.Modules == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid module settings"})
+		return
+	}
+	value, err := h.settings.SaveModules(c.Request.Context(), *input.Modules)
+	if err != nil {
+		writeSettingsError(c, err)
+		return
+	}
+	h.record(c, p, "settings.modules.update", fmt.Sprintf("modules shown: k8s=%t vmlab=%t mcp=%t plugins=%t", value.K8s, value.VMLab, value.MCP, value.Plugins))
+	c.JSON(http.StatusOK, gin.H{"success": true, "modules": value})
 }
 
 func (h *SystemHandler) Export(c *gin.Context) {

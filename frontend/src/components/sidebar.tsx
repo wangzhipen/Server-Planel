@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { ChevronDown, Layers, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { APP_ROUTES, type RouteKey } from "@/app/routes";
 import { cn } from "@/lib/utils";
@@ -7,6 +7,7 @@ import { PlainButton } from "@/components/ui/plain-button";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { AUDITOR_NAV_KEYS } from "@/lib/auditor";
+import { filterNavGroups, usePanelModules } from "@/lib/panel-modules";
 
 /** A personal panel keeps six everyday entries in view; the rest sit under a
  * folded "More" group. Pages left out of both (deployments, plugins,
@@ -21,10 +22,17 @@ const routeByKey = new Map(APP_ROUTES.map((route) => [route.key, route]));
 
 type NavGroup = (typeof NAV_GROUPS)[number];
 
-/** useNavGroups is what a role sees: an auditor gets the audit pages only. */
+/** What an auditor's navigation holds: the audit pages only. */
+export const AUDITOR_NAV_GROUPS: NavGroup[] = [{ title: "", en: "", keys: AUDITOR_NAV_KEYS }];
+
+/** useNavGroups is what a role sees: an auditor gets the audit pages only;
+ * everyone else the groups without the optional modules that are turned off
+ * (Kubernetes, VM lab, MCP, plugins; lib/panel-modules.ts). */
 export function useNavGroups(): NavGroup[] {
   const session = useV8Query(() => v8Api.getCurrentSession(), [], { dedupKey: "current-session" });
-  return session.data?.user?.role === "auditor" ? [{ title: "", en: "", keys: AUDITOR_NAV_KEYS }] : NAV_GROUPS;
+  const { modules } = usePanelModules();
+  const auditor = session.data?.user?.role === "auditor";
+  return useMemo(() => (auditor ? AUDITOR_NAV_GROUPS : filterNavGroups(NAV_GROUPS, modules)), [auditor, modules]);
 }
 const moreStorageKey = "server-panel-nav-more-open";
 

@@ -27,6 +27,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Field } from "@/components/ui/field";
+import { ModuleSettings } from "@/pages/settings-modules";
+import { usePanelModules } from "@/lib/panel-modules";
 
 export type SettingsSection = "account" | "system" | "general" | "appearance" | "terminal" | "members" | "credentials" | "notifications" | "security" | "advanced" | "about" | "runtime" | "agent" | "ai";
 
@@ -36,6 +38,7 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
   const { mode, setMode } = useTheme();
   const settings = useV8Query(() => v8Api.getSettings(), []);
   const features = useV8Query(() => v8Api.getFeatures(), []);
+  const panelModules = usePanelModules().modules;
   const runtime = useV8Query(
     "runtime-contract",
     (signal) => getRuntimeManifest(signal),
@@ -436,11 +439,12 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
           <CardDescription>{t("settings.sectionDescriptions.advanced")}</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-wrap gap-2">
-          <a className="inline-flex h-10 items-center rounded-md border px-4 text-sm font-medium hover:bg-muted" href={appPath("/mcp")}>{t("settings.openMcp")}</a>
+          {panelModules.mcp && <a className="inline-flex h-10 items-center rounded-md border px-4 text-sm font-medium hover:bg-muted" href={appPath("/mcp")}>{t("settings.openMcp")}</a>}
           <a className="inline-flex h-10 items-center rounded-md border px-4 text-sm font-medium hover:bg-muted" href={appPath("/settings/runtime")}>{t("settings.openRuntime")}</a>
           <a className="inline-flex h-10 items-center rounded-md border px-4 text-sm font-medium hover:bg-muted" href={appPath("/settings/agent")}>{t("settings.openConnectionDetails")}</a>
         </CardContent>
       </Card>}
+      {currentSection === "advanced" && isAdmin && <ModuleSettings />}
       {currentSection === "about" && <Card>
         <CardHeader>
           <CardTitle>{t("settings.sections.about")}</CardTitle>

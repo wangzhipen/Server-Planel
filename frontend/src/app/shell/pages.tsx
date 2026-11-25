@@ -1,6 +1,7 @@
 // The app's pages, loaded on demand, and which one a route shows.
 import { lazyPage } from "@/lib/stale-bundle";
 import { appRelativePath, hostIdFromPath, settingsSectionFromPath, type RouteKey } from "@/app/routes";
+import { ModuleGate } from "@/components/module-gate";
 // The overview is a page like the others: it loads on demand, so the shell
 // (navigation, header, tabs) is all the first download carries.
 const DashboardPage = lazyPage(() => import("@/pages/dashboard-page").then((module) => ({ default: module.DashboardPage })));
@@ -261,15 +262,16 @@ export function pageFor(
   if (route === "diagnostic") return <DiagnosticPage />;
   if (route === "services") return <ServicesPage />;
   if (route === "software") return <SoftwareManagementPage />;
-  if (route === "mcp") return <MCPPage />;
-  if (route === "plugins") return <PluginsPage />;
+  // The optional modules show a notice instead while they are turned off.
+  if (route === "mcp") return <ModuleGate module="mcp" onNavigate={onNavigate}><MCPPage /></ModuleGate>;
+  if (route === "plugins") return <ModuleGate module="plugins" onNavigate={onNavigate}><PluginsPage /></ModuleGate>;
   if (route === "deployments") return <DeploymentsPage />;
   if (route === "apps")
     return (
       <ApplicationCenterPage pathname={pathname} onNavigate={onNavigate} />
     );
-  if (route === "k8s") return <K8sPage pathname={pathname} onNavigate={onNavigate} />;
-  if (route === "vmlab") return <VMLabPage onNavigate={onNavigate} />;
+  if (route === "k8s") return <ModuleGate module="k8s" onNavigate={onNavigate}><K8sPage pathname={pathname} onNavigate={onNavigate} /></ModuleGate>;
+  if (route === "vmlab") return <ModuleGate module="vmlab" onNavigate={onNavigate}><VMLabPage onNavigate={onNavigate} /></ModuleGate>;
   if (route === "monitor") {
     const hostId = hostIdFromPath(pathname);
     return <MonitoringPage hostId={hostId} global={!pathname.includes("/hosts/") && !hostId} />;
@@ -300,6 +302,8 @@ export function pageFor(
 
 /** Fetches a page's code before it is opened (see lazyPage). */
 export function preloadPage(route: RouteKey, pathname = "") {
-  const element = pageFor(route, () => undefined, pathname);
+  let element = pageFor(route, () => undefined, pathname);
+  // An optional module's page sits inside its ModuleGate.
+  if (element.type === ModuleGate) element = (element.props as { children: typeof element }).children;
   (element.type as { preload?: () => void }).preload?.();
 }

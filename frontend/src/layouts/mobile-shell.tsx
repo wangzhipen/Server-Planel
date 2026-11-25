@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type UIEvent } from "react";
 import { BarChart3, Bell, ChevronDown, Clock3, LayoutDashboard, MoreHorizontal, PackageCheck, Search, Server, TerminalSquare, X } from "lucide-react";
 import { APP_ROUTES, appRelativePath, type RouteKey } from "@/app/routes";
-import { NAV_GROUPS, useNavGroups } from "@/components/sidebar";
+import { AUDITOR_NAV_GROUPS, useNavGroups } from "@/components/sidebar";
 import type { V8Host } from "@/api/v8";
 import { useI18n, localize } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -123,7 +123,7 @@ export function MobileShell({
   const { setSelectedHostId } = useAppStore();
   // An auditor's bar holds the audit pages only (log audit LA5).
   const navGroups = useNavGroups();
-  const auditor = navGroups !== NAV_GROUPS;
+  const auditor = navGroups === AUDITOR_NAV_GROUPS;
   const barTabs = auditor ? auditorTabs : bottomTabs;
   const [moreOpen, setMoreOpen] = useState(false);
   const [hostSheet, setHostSheet] = useState(false);

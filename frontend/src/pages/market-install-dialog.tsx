@@ -8,6 +8,7 @@ import { useConfirm } from "@/components/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/errors";
 import { localize, useI18n, listSep } from "@/i18n";
+import { usePanelModules } from "@/lib/panel-modules";
 import { cn } from "@/lib/utils";
 import { MarketTaskView } from "@/pages/market-task-view";
 import { AppAvatar } from "@/pages/market-avatar";
@@ -43,6 +44,7 @@ export function MarketInstallDialog({ app, apps, check, facts, hostId, hostName,
   onClose: () => void; onStarted: (taskId: string) => void; onRecheck: () => Promise<void>;
 }) {
   const { t, tx, language } = useI18n();
+  const showK8s = usePanelModules().modules.k8s;
   const zh = language !== "en-US";
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
@@ -255,7 +257,7 @@ export function MarketInstallDialog({ app, apps, check, facts, hostId, hostName,
           {error && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 p-2 text-sm text-destructive">{error}</p>}
           <div className="sticky bottom-0 -mx-1 flex flex-wrap justify-end gap-2 bg-background/95 px-1 py-2 backdrop-blur">
             <Button variant="outline" onClick={onClose} disabled={busy}>{tx("关闭", "Close")}</Button>
-            {app.kind === "compose" && <Button variant="outline" disabled={busy} onClick={() => { onClose(); window.dispatchEvent(new CustomEvent("server-panel:navigate", { detail: { path: `/k8s?import=${encodeURIComponent(app.id)}` } })); }}>{tx("部署到 K8s", "Deploy to K8s")}</Button>}
+            {app.kind === "compose" && showK8s && <Button variant="outline" disabled={busy} onClick={() => { onClose(); window.dispatchEvent(new CustomEvent("server-panel:navigate", { detail: { path: `/k8s?import=${encodeURIComponent(app.id)}` } })); }}>{tx("部署到 K8s", "Deploy to K8s")}</Button>}
             <Button onClick={() => void startInstall()} loading={busy} disabled={!isAdmin || !ready || !lineCheck || blocked || status === "deps" || depsRunning || !version}
               disabledReason={!isAdmin ? tx("仅管理员可以安装软件", "Only admins can install software") : !ready || !lineCheck ? tx("等待主机检测完成", "Waiting for the host check") : blocked ? tx("主机不满足条件，见上方红色项", "The host does not meet the requirements (see the red items)") : status === "deps" ? tx("请先安装依赖", "Install the dependencies first") : undefined}>
               <Package className="h-4 w-4" />{check?.installed?.includes(version) ? tx("重新安装", "Reinstall") : app.kind === "stack" ? tx("一键部署", "Deploy") : tx("一键安装", "Install")}
