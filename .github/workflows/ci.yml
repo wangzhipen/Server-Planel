@@ -12,12 +12,9 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-# Linux jobs are pinned to ubuntu-24.04: ubuntu-latest moved to 26.04, whose
-# Rust coreutils and util-linux make the root-boundary tests (deploy installer,
-# AI workspace runuser) fail as a normal user. Move to 26.04 deliberately.
 jobs:
   go:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
@@ -66,7 +63,7 @@ jobs:
           if-no-files-found: ignore
 
   frontend:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
@@ -82,7 +79,7 @@ jobs:
         run: npm audit --omit=dev --audit-level=high
 
   postgres:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
       postgres:
