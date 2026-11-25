@@ -5,6 +5,7 @@
 ## 什么时候会部署
 
 - **手动**：仓库 **Actions → Deploy → Run workflow**，选分支后运行。
+- **CI 不过不部署**：部署前先确认这个提交的 CI 工作流已经全部通过；手动运行时也一样，CI 失败或还没跑完就停在 gate 这一步，服务器不动。
 - **合并到 main 后自动**：只有仓库变量 `AUTO_DEPLOY` 设为 `true` 才会。没设时，推送到 main 不会启动任何任务，也不占用 Actions 分钟数。
 - 只改文档（`docs/`、`*.md`）或验收材料的提交不会触发自动部署。
 - 同一时间只跑一个部署；新的合并会排队，不会打断正在升级的那次。
@@ -32,6 +33,9 @@
 | `SSH_PRIVATE_KEY` | 是 | 上面 `panel-deploy` 私钥文件的全文 |
 | `SERVER_PORT` | 否 | SSH 端口，默认 22 |
 | `SERVER_KNOWN_HOSTS` | 建议 | 服务器的主机公钥，在自己电脑上运行 `ssh-keyscan -p <端口> <服务器>` 的输出。不填时会信任当次连接看到的公钥，并在日志里给出警告 |
+| `DESKTOP_UPDATE_KEY` | 否 | Windows 客户端的更新签名密钥（`desktop/tools/signupdate` 生成的 base64 密钥文件全文）。不填时发布包不带客户端，面板继续提供原来的客户端 |
+| `WINDOWS_CODESIGN_PFX` | 否 | 购买的代码签名证书，`.pfx` 文件转成 base64 的全文（`base64 -w0 证书.pfx`）。见 [packaging/README.md](../packaging/README.md) |
+| `WINDOWS_CODESIGN_PASSWORD` | 否 | 上面 `.pfx` 的密码 |
 
 ## 仓库变量（Variables 标签页）
 
@@ -39,7 +43,8 @@
 | --- | --- |
 | `AUTO_DEPLOY` | 设为 `true` 后，每次合并到 main 自动部署 |
 | `RELEASE_LINE` | 版本号前缀，默认 `v1.1.0` |
-| `PANEL_PUBLIC_URL` | 可选。面板对外地址，部署后从 GitHub 访问一次 `/health`，不通只给警告，不算失败 |
+| `PANEL_PUBLIC_URL` | 建议。面板对外的 https 地址，例如 `https://panel.example.com:8443`。部署后从 GitHub 访问一次 `/health`，不通只给警告，不算失败；不填时检查 `https://<SERVER_HOST>:8443`。填 http 地址会给出明文传输的警告 |
+| `DESKTOP_UPDATE_SOURCE` | 可选。客户端默认的更新源（https），不填时客户端从所连的面板取更新 |
 
 ## 失败时
 
