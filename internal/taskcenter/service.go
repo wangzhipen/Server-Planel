@@ -3,6 +3,8 @@ package taskcenter
 import (
 	"context"
 	"errors"
+	"fmt"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -61,6 +63,21 @@ type cancelRequester interface {
 type retentionStore interface {
 	Prune(context.Context, time.Time, int, bool) (RetentionReport, error)
 }
+type deleteStore interface {
+	Delete(context.Context, string) error
+}
+type summaryStore interface {
+	Summary(context.Context, Filter, time.Time) (Summary, error)
+}
+
+// PausableSourceAdapter is an optional extension for source adapters that
+// support pausing and resuming an active operation.
+type PausableSourceAdapter interface {
+	Pause(context.Context, Task) (Task, error)
+	Resume(context.Context, Task) (Task, error)
+}
+
+const maxRetryCacheEntries = 2000
 
 // ClaimNext delegates durable worker ownership to the PostgreSQL lease store.
 // It is intentionally unavailable for fixture stores so tests cannot silently
@@ -142,13 +159,14 @@ type Service struct {
 	mu           sync.Mutex
 	adapters     map[Source]SourceAdapter
 	running      map[string]context.CancelFunc
+	sched        *taskScheduler
 	retryMu      sync.Mutex
 	retryCache   map[string]Task
 }
 
 func NewService(store Store) *Service {
 	lifecycle, cancel := context.WithCancel(context.Background())
-	return &Service{Store: store, Now: time.Now, lifecycle: lifecycle, lifecycleCancel: cancel, adapters: map[Source]SourceAdapter{}, running: map[string]context.CancelFunc{}, retryCache: map[string]Task{}}
+	return &Service{Store: store, Now: time.Now, lifecycle: lifecycle, lifecycleCancel: cancel, adapters: map[Source]SourceAdapter{}, running: map[string]context.CancelFunc{}, sched: newTaskScheduler(), retryCache: map[string]Task{}}
 }
 
 // SetLifecycleContext binds worker lifetime to the embedding server. It is
@@ -340,6 +358,9 @@ func (s *Service) SyncMirror(ctx context.Context, item Task) (Task, error) {
 		if updateErr != nil {
 			return Task{}, updateErr
 		}
+		if updated.Progress != existing.Progress || updated.Message != existing.Message || updated.ErrorMessage != existing.ErrorMessage || updated.Status != existing.Status {
+			s.emit(ctx, LifecycleEvent{UserID: updated.UserID, TaskID: updated.ID, HostID: updated.HostID, Source: updated.Source, Status: updated.Status, Progress: updated.Progress})
+		}
 		return updated, nil
 	}
 	return existing, nil
@@ -410,17 +431,28 @@ func (s *Service) Transition(ctx context.Context, userID, role, id string, statu
 	if !validStatus(status) || !validTransition(task.Status, status) {
 		return Task{}, ErrInvalidTransition
 	}
-	if status == Running && task.StartedAt.IsZero() {
-		task.StartedAt = s.now()
-	}
-	if status == Success || status == Failed || status == Cancelled || status == Interrupted {
-		task.FinishedAt = s.now()
-	}
-	updated, err := s.Store.Transition(ctx, id, status, redact(message), s.now())
+	now := s.now()
+	updated, err := s.Store.Transition(ctx, id, status, redact(message), now)
 	if err != nil {
 		return Task{}, err
 	}
-	updated.StartedAt, updated.FinishedAt = task.StartedAt, task.FinishedAt
+	// Preserve timestamps for minimal in-memory test stores that do not set
+	// StartedAt/FinishedAt internally; durable stores already return the
+	// authoritative persisted values and must not be overwritten.
+	if status == Running && updated.StartedAt.IsZero() {
+		if !task.StartedAt.IsZero() {
+			updated.StartedAt = task.StartedAt
+		} else {
+			updated.StartedAt = now
+		}
+	}
+	if (status == Success || status == Failed || status == Cancelled || status == Interrupted) && updated.FinishedAt.IsZero() {
+		if !task.FinishedAt.IsZero() {
+			updated.FinishedAt = task.FinishedAt
+		} else {
+			updated.FinishedAt = now
+		}
+	}
 	s.emit(ctx, LifecycleEvent{UserID: updated.UserID, TaskID: updated.ID, HostID: updated.HostID, Source: updated.Source, Status: updated.Status, Progress: updated.Progress})
 	return updated, nil
 }
@@ -466,6 +498,9 @@ func (s *Service) Run(ctx context.Context, task Task, execute func(context.Conte
 	s.mu.Unlock()
 	go func() {
 		defer func() {
+			if r := recover(); r != nil {
+				s.recordWorkerFailure(task, fmt.Errorf("worker panic: %v", r))
+			}
 			s.mu.Lock()
 			delete(s.running, task.ID)
 			s.mu.Unlock()
@@ -486,6 +521,35 @@ func (s *Service) Run(ctx context.Context, task Task, execute func(context.Conte
 		if current.Status != Queued {
 			return
 		}
+		if current.CancelRequested {
+			_, _ = s.Transition(context.Background(), current.UserID, "admin", task.ID, Cancelled, "任务已取消")
+			return
+		}
+		// Wait for delayed RunAfter and DependsOn prerequisite tasks before
+		// acquiring a concurrency slot.
+		if !current.RunAfter.IsZero() || current.DependsOn != "" {
+			ready, waitErr := s.waitForSchedule(workerCtx, current)
+			if waitErr != nil {
+				if errors.Is(waitErr, context.Canceled) {
+					_, _ = s.Transition(context.Background(), current.UserID, "admin", task.ID, Cancelled, "任务已取消")
+				}
+				return
+			}
+			current = ready
+			if current.Status != Queued || current.Terminal() {
+				return
+			}
+		}
+		// Enforce global / per-host / per-source concurrency limits with priority ordering.
+		sched := s.scheduler()
+		if slotErr := sched.acquire(workerCtx, current); slotErr != nil {
+			if errors.Is(slotErr, context.Canceled) {
+				_, _ = s.Transition(context.Background(), current.UserID, "admin", task.ID, Cancelled, "任务已取消")
+			}
+			return
+		}
+		defer sched.release(current)
+
 		started, transitionErr := s.Transition(context.Background(), current.UserID, "admin", task.ID, Running, "任务执行中")
 		if transitionErr != nil {
 			latest, latestErr := s.Store.Get(context.Background(), task.ID)
@@ -502,9 +566,15 @@ func (s *Service) Run(ctx context.Context, task Task, execute func(context.Conte
 		if current.CancelRequested {
 			cancel()
 		}
-		err := execute(workerCtx)
-		if err == nil && workerCtx.Err() != nil {
-			err = workerCtx.Err()
+		execCtx := workerCtx
+		var timeoutCancel context.CancelFunc
+		if current.TimeoutSeconds > 0 {
+			execCtx, timeoutCancel = context.WithTimeout(workerCtx, time.Duration(current.TimeoutSeconds)*time.Second)
+			defer timeoutCancel()
+		}
+		err := execute(execCtx)
+		if err == nil && execCtx.Err() != nil {
+			err = execCtx.Err()
 		}
 		current, getErr = s.Store.Get(context.Background(), task.ID)
 		if getErr != nil {
@@ -643,6 +713,26 @@ func (s *Service) Cancel(ctx context.Context, userID, role, id string) (Task, er
 	return s.Transition(ctx, userID, role, id, Cancelled, "任务已取消")
 }
 
+func (s *Service) setRetryCache(parentID string, task Task) {
+	s.retryMu.Lock()
+	defer s.retryMu.Unlock()
+	if s.retryCache == nil {
+		s.retryCache = make(map[string]Task)
+	}
+	if len(s.retryCache) >= maxRetryCacheEntries {
+		// Evict a batch of entries to keep memory bounded without scanning every call.
+		removed := 0
+		for k := range s.retryCache {
+			delete(s.retryCache, k)
+			removed++
+			if removed >= maxRetryCacheEntries/4 {
+				break
+			}
+		}
+	}
+	s.retryCache[parentID] = task
+}
+
 func (s *Service) Retry(ctx context.Context, userID, role, id string) (Task, error) {
 	previous, err := s.Get(ctx, userID, role, id)
 	if err != nil {
@@ -670,17 +760,20 @@ func (s *Service) Retry(ctx context.Context, userID, role, id string) (Task, err
 	if previous.Status != Failed && previous.Status != Cancelled && previous.Status != Interrupted {
 		return Task{}, ErrInvalidTransition
 	}
+	// Hold retryMu ONLY for cache lookup + reservation creation so blocking
+	// network/SSH retries never stall unrelated retries panel-wide.
 	s.retryMu.Lock()
-	defer s.retryMu.Unlock()
 	if s.retryCache == nil {
 		s.retryCache = make(map[string]Task)
 	}
 	if cached, ok := s.retryCache[previous.ID]; ok {
+		s.retryMu.Unlock()
 		return cached, nil
 	}
 	if lookup, ok := s.Store.(retryLookup); ok {
 		if existing, lookupErr := lookup.FindRetry(ctx, previous.ID, previous.UserID); lookupErr == nil && existing.ID != "" {
 			s.retryCache[previous.ID] = existing
+			s.retryMu.Unlock()
 			return existing, nil
 		}
 	}
@@ -689,6 +782,7 @@ func (s *Service) Retry(ctx context.Context, userID, role, id string) (Task, err
 	s.mu.Unlock()
 	candidate, prepareErr := s.prepareCreate(Task{UserID: previous.UserID, Source: previous.Source, SourceID: previous.SourceID, HostID: previous.HostID, Name: previous.Name, RetryOf: previous.ID, Attempt: previous.Attempt + 1})
 	if prepareErr != nil {
+		s.retryMu.Unlock()
 		return Task{}, prepareErr
 	}
 	// Software retries create the source task with the reserved child ID.
@@ -706,35 +800,60 @@ func (s *Service) Retry(ctx context.Context, userID, role, id string) (Task, err
 		if lookup, ok := s.Store.(retryLookup); ok {
 			if existing, lookupErr := lookup.FindRetry(ctx, previous.ID, previous.UserID); lookupErr == nil && existing.ID != "" {
 				s.retryCache[previous.ID] = existing
+				s.retryMu.Unlock()
 				return existing, nil
 			}
 		}
+		s.retryMu.Unlock()
 		return Task{}, reserveErr
 	}
+	s.retryMu.Unlock()
+
+	finalizeRetry := func(retried Task) (Task, error) {
+		origStatus := retried.Status
+		origProgress := retried.Progress
+		origMessage := retried.Message
+		origError := retried.ErrorMessage
+		if retried.ID != reserved.ID {
+			retried.ID = reserved.ID
+		}
+		retried.RetryOf = previous.ID
+		retried.Attempt = previous.Attempt + 1
+		if metadata, ok := s.Store.(retryMetadataUpdater); ok {
+			if updated, metadataErr := metadata.UpdateRetryMetadata(ctx, reserved.ID, retried.SourceID, retried.HostID, retried.Name); metadataErr == nil {
+				retried = updated
+			}
+		}
+		if updater, ok := s.Store.(retryUpdater); ok {
+			updated, updateErr := updater.UpdateRetry(ctx, retried.ID, retried.RetryOf, retried.Attempt)
+			if updateErr != nil {
+				return updated, updateErr
+			}
+			retried = updated
+		}
+		// If the source adapter already transitioned the retry to running/terminal
+		// (e.g. blueprint or drill), mirror that status onto the reserved child so
+		// it does not stay stuck in queued.
+		if origStatus != "" && origStatus != Queued && retried.Status == Queued {
+			syncCopy := retried
+			syncCopy.Status = origStatus
+			syncCopy.Progress = origProgress
+			syncCopy.Message = origMessage
+			syncCopy.ErrorMessage = origError
+			if synced, syncErr := s.SyncMirror(ctx, syncCopy); syncErr == nil {
+				retried = synced
+			}
+		}
+		s.setRetryCache(previous.ID, retried)
+		return retried, nil
+	}
+
 	if adapter != nil {
 		if retried, err := adapter.Retry(ctx, hosts.User{ID: userID, Role: role}, previous, reserved); err != nil {
 			s.failRetryReservation(ctx, reserved, err)
 			return Task{}, err
 		} else if retried.ID != "" {
-			if retried.ID != reserved.ID {
-				retried.ID = reserved.ID
-			}
-			retried.RetryOf = previous.ID
-			retried.Attempt = previous.Attempt + 1
-			if metadata, ok := s.Store.(retryMetadataUpdater); ok {
-				if updated, metadataErr := metadata.UpdateRetryMetadata(ctx, reserved.ID, retried.SourceID, retried.HostID, retried.Name); metadataErr == nil {
-					retried = updated
-				}
-			}
-			if updater, ok := s.Store.(retryUpdater); ok {
-				updated, updateErr := updater.UpdateRetry(ctx, retried.ID, retried.RetryOf, retried.Attempt)
-				if updateErr == nil {
-					s.retryCache[previous.ID] = updated
-				}
-				return updated, updateErr
-			}
-			s.retryCache[previous.ID] = retried
-			return retried, nil
+			return finalizeRetry(retried)
 		}
 	}
 	if s != nil && s.RetrySource != nil {
@@ -742,25 +861,7 @@ func (s *Service) Retry(ctx context.Context, userID, role, id string) (Task, err
 			s.failRetryReservation(ctx, reserved, err)
 			return Task{}, err
 		} else if retried.ID != "" {
-			if retried.ID != reserved.ID {
-				retried.ID = reserved.ID
-			}
-			retried.RetryOf = previous.ID
-			retried.Attempt = previous.Attempt + 1
-			if metadata, ok := s.Store.(retryMetadataUpdater); ok {
-				if updated, metadataErr := metadata.UpdateRetryMetadata(ctx, reserved.ID, retried.SourceID, retried.HostID, retried.Name); metadataErr == nil {
-					retried = updated
-				}
-			}
-			if updater, ok := s.Store.(retryUpdater); ok {
-				updated, updateErr := updater.UpdateRetry(ctx, retried.ID, retried.RetryOf, retried.Attempt)
-				if updateErr == nil {
-					s.retryCache[previous.ID] = updated
-				}
-				return updated, updateErr
-			}
-			s.retryCache[previous.ID] = retried
-			return retried, nil
+			return finalizeRetry(retried)
 		}
 	}
 	return reserved, nil
@@ -803,10 +904,9 @@ func (s *Service) failRetryReservation(ctx context.Context, reserved Task, cause
 		// it or claim success; the durable task remains the source of truth.
 		return
 	}
-	// Retry holds retryMu while invoking the source adapter. Update the
-	// in-process idempotency result as well as the durable row so a subsequent
-	// request cannot keep returning the stale queued reservation.
-	s.retryCache[reserved.RetryOf] = failed
+	// Update the in-process idempotency result as well as the durable row so a
+	// subsequent request cannot keep returning the stale queued reservation.
+	s.setRetryCache(reserved.RetryOf, failed)
 }
 
 // RecoverInterrupted scans durable active tasks. No task is silently resumed:
@@ -848,6 +948,7 @@ func (s *Service) RecoverInterruptedAs(ctx context.Context, actor hosts.User) ([
 		}
 	}
 	result := []Task{}
+	var errs []error
 	for _, item := range pending {
 		if s.SourceActive != nil && s.SourceActive(item) {
 			continue
@@ -863,7 +964,8 @@ func (s *Service) RecoverInterruptedAs(ctx context.Context, actor hosts.User) ([
 			updated, err = s.Transition(ctx, item.UserID, "admin", item.ID, Interrupted, "任务在系统重启期间中断")
 		}
 		if err != nil {
-			return result, err
+			errs = append(errs, fmt.Errorf("task %s: %w", item.ID, err))
+			continue
 		}
 		if adapter != nil && updated.ID != "" {
 			// Recovery adapters may only classify the source row. Persist the
@@ -871,13 +973,14 @@ func (s *Service) RecoverInterruptedAs(ctx context.Context, actor hosts.User) ([
 			// remain queued after restart.
 			mirrored, mirrorErr := s.SyncMirror(ctx, updated)
 			if mirrorErr != nil {
-				return result, mirrorErr
+				errs = append(errs, fmt.Errorf("task %s mirror: %w", item.ID, mirrorErr))
+				continue
 			}
 			updated = mirrored
 		}
 		result = append(result, updated)
 	}
-	return result, nil
+	return result, errors.Join(errs...)
 }
 
 func (s *Service) AddLog(ctx context.Context, userID, role, id, stream, message string) error {
@@ -917,13 +1020,209 @@ func (s *Service) Prune(ctx context.Context, policy RetentionPolicy) (RetentionR
 	return store.Prune(ctx, s.now().Add(-policy.KeepFor), policy.BatchSize, policy.DryRun)
 }
 
+// Summary returns KPI counts, success rate, duration percentiles and top
+// failing sources/hosts scoped to the caller's permissions and filter.
+func (s *Service) Summary(ctx context.Context, userID, role string, filter Filter) (Summary, error) {
+	if s == nil || s.Store == nil {
+		return Summary{}, ErrUnavailable
+	}
+	if role != "admin" {
+		filter.UserID = userID
+		if filter.HostID == "" && s.AccessibleHostIDs != nil {
+			hostIDs, err := s.AccessibleHostIDs(ctx, userID, role)
+			if err != nil {
+				return Summary{}, err
+			}
+			filter.HostIDs = hostIDs
+		}
+	}
+	if store, ok := s.Store.(summaryStore); ok {
+		return store.Summary(ctx, filter, s.now())
+	}
+	return Summary{TopFailingSources: []SummaryBucket{}, TopFailingHosts: []SummaryBucket{}}, nil
+}
+
+// Delete permanently removes a terminal task owned by the caller (or any
+// terminal task for admins). Active tasks must be cancelled first.
+func (s *Service) Delete(ctx context.Context, userID, role, id string) error {
+	if s == nil || s.Store == nil {
+		return ErrUnavailable
+	}
+	task, err := s.Get(ctx, userID, role, id)
+	if err != nil {
+		return err
+	}
+	if !task.Terminal() {
+		return ErrInvalidTransition
+	}
+	store, ok := s.Store.(deleteStore)
+	if !ok {
+		return ErrUnavailable
+	}
+	return store.Delete(ctx, id)
+}
+
+// Pause transitions a running task to paused. If the source adapter implements
+// PausableSourceAdapter, it delegates to the adapter first.
+func (s *Service) Pause(ctx context.Context, userID, role, id string) (Task, error) {
+	if s == nil || s.Store == nil {
+		return Task{}, ErrUnavailable
+	}
+	current, err := s.Get(ctx, userID, role, id)
+	if err != nil {
+		return Task{}, err
+	}
+	if current.Status != Running {
+		return Task{}, ErrInvalidTransition
+	}
+	s.mu.Lock()
+	adapter := s.adapters[current.Source]
+	s.mu.Unlock()
+	if pausable, ok := adapter.(PausableSourceAdapter); ok {
+		return pausable.Pause(ctx, current)
+	}
+	return s.Transition(ctx, userID, role, id, Paused, "任务已暂停")
+}
+
+// Resume transitions a paused task back to running. If the source adapter
+// implements PausableSourceAdapter, it delegates to the adapter first.
+func (s *Service) Resume(ctx context.Context, userID, role, id string) (Task, error) {
+	if s == nil || s.Store == nil {
+		return Task{}, ErrUnavailable
+	}
+	current, err := s.Get(ctx, userID, role, id)
+	if err != nil {
+		return Task{}, err
+	}
+	if current.Status != Paused {
+		return Task{}, ErrInvalidTransition
+	}
+	s.mu.Lock()
+	adapter := s.adapters[current.Source]
+	s.mu.Unlock()
+	if pausable, ok := adapter.(PausableSourceAdapter); ok {
+		return pausable.Resume(ctx, current)
+	}
+	return s.Transition(ctx, userID, role, id, Running, "任务已恢复")
+}
+
+// StartWatchdog periodically recovers expired leases and marks abandoned
+// running/cancelling tasks (no update for staleTimeout and not active in this
+// process) as interrupted so zombie tasks cannot stay stuck forever.
+func (s *Service) StartWatchdog(ctx context.Context, interval, staleTimeout time.Duration) {
+	if s == nil || s.Store == nil {
+		return
+	}
+	if interval <= 0 {
+		interval = 2 * time.Minute
+	}
+	if staleTimeout <= 0 {
+		staleTimeout = 2 * time.Hour
+	}
+	if ctx == nil {
+		ctx = s.workerLifecycle()
+	}
+	go func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				checkCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+				_, _ = s.CheckStaleTasks(checkCtx, staleTimeout)
+				cancel()
+			}
+		}
+	}()
+}
+
+// CheckStaleTasks runs a single watchdog pass: recovers expired leases if the
+// store supports leases, and transitions abandoned running/cancelling tasks
+// whose updated_at is older than staleTimeout to Interrupted.
+func (s *Service) CheckStaleTasks(ctx context.Context, staleTimeout time.Duration) (int, error) {
+	if s == nil || s.Store == nil {
+		return 0, ErrUnavailable
+	}
+	healed := 0
+	now := s.now()
+	if leaseStore, ok := s.Store.(LeaseStore); ok {
+		if recovered, err := leaseStore.RecoverExpiredLeases(ctx, now); err == nil && recovered > 0 {
+			healed += int(recovered)
+		}
+	}
+	if staleTimeout <= 0 {
+		return healed, nil
+	}
+	cutoff := now.Add(-staleTimeout)
+	var errs []error
+	for _, status := range []Status{Running, Cancelling} {
+		items, _, err := s.Store.List(ctx, Filter{Status: status, Limit: 100})
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		for _, item := range items {
+			timedOut := item.TimeoutSeconds > 0 && !item.StartedAt.IsZero() && now.Sub(item.StartedAt) > time.Duration(item.TimeoutSeconds)*time.Second
+			if !timedOut && (item.UpdatedAt.IsZero() || item.UpdatedAt.After(cutoff)) {
+				continue
+			}
+			s.mu.Lock()
+			_, locallyRunning := s.running[item.ID]
+			s.mu.Unlock()
+			if locallyRunning && !timedOut {
+				continue
+			}
+			if !timedOut && s.SourceActive != nil && s.SourceActive(item) {
+				continue
+			}
+			if timedOut {
+				s.CancelExecution(item.ID)
+			}
+			if _, err := s.Transition(ctx, item.UserID, "admin", item.ID, Interrupted, "任务执行超时或已失去响应，已自动标记为中断"); err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			healed++
+		}
+	}
+	return healed, errors.Join(errs...)
+}
+
+var (
+	redactPEMPattern        = regexp.MustCompile(`(?is)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)`)
+	redactAuthHeaderPattern = regexp.MustCompile(`(?i)\b(authorization\s*[:=]\s*(?:bearer|basic|token)\s+)([^\s"';]+)`)
+	redactURLCredsPattern   = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://[^/\s:@]+:)([^/\s@]+)(@)`)
+	redactKVPattern         = regexp.MustCompile(`(?i)\b(password|passwd|token|credential|private_key|private[\s_-]key|secret|authorization|api[\s_-]?key)\s*([:=])\s*("[^"]*"|'[^']*'|[^\s&,;]+)`)
+	redactFlagPattern       = regexp.MustCompile(`(?i)(--?(?:password|passwd|token|secret|api-key|apikey)\s+)("[^"]*"|'[^']*'|[^\s]+)`)
+)
+
 func redact(value string) string {
 	value = strings.ReplaceAll(value, "\r", "")
-	lower := strings.ToLower(value)
-	for _, key := range []string{"password", "token", "credential", "private key", "private_key", "secret", "authorization", "api key", "api_key", "api-key", "apikey"} {
-		if strings.Contains(lower, key) {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return value
+	}
+	if redactPEMPattern.MatchString(value) {
+		value = redactPEMPattern.ReplaceAllString(value, "[REDACTED]")
+	}
+	if redactAuthHeaderPattern.MatchString(value) {
+		value = redactAuthHeaderPattern.ReplaceAllString(value, "${1}[REDACTED]")
+	}
+	if redactURLCredsPattern.MatchString(value) {
+		value = redactURLCredsPattern.ReplaceAllString(value, "${1}[REDACTED]${3}")
+	}
+	if loc := redactKVPattern.FindStringIndex(trimmed); loc != nil {
+		// When the entire line is a single secret assignment (e.g. "API_KEY=hidden"
+		// or "api key: hidden"), collapse to "[REDACTED]" to keep exact compatibility.
+		if loc[0] == 0 && loc[1] == len(trimmed) {
 			return "[REDACTED]"
 		}
+		value = redactKVPattern.ReplaceAllString(value, "${1}${2}[REDACTED]")
+	}
+	if redactFlagPattern.MatchString(value) {
+		value = redactFlagPattern.ReplaceAllString(value, "${1}[REDACTED]")
 	}
 	if len(value) > 16<<10 {
 		return value[:16<<10]

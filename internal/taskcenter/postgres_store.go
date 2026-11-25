@@ -58,9 +58,10 @@ func (s *PostgresStore) CreateRetry(ctx context.Context, task Task) (Task, error
 }
 
 func (s *PostgresStore) Get(ctx context.Context, id string) (Task, error) {
+	s.ensureScheduleColumns(ctx)
 	var task Task
-	var status, source, created, updated, started, finished, leaseOwner, leaseExpires sql.NullString
-	err := s.DB.QueryRowContext(ctx, `SELECT id,user_id,source,source_id,host_id,name,status,progress,attempt,retry_of,cancel_requested,lease_owner,lease_expires_at,message,error_message,created_at,updated_at,started_at,finished_at FROM tasks WHERE id=$1`, id).Scan(&task.ID, &task.UserID, &source, &task.SourceID, &task.HostID, &task.Name, &status, &task.Progress, &task.Attempt, &task.RetryOf, &task.CancelRequested, &leaseOwner, &leaseExpires, &task.Message, &task.ErrorMessage, &created, &updated, &started, &finished)
+	var status, source, created, updated, started, finished, leaseOwner, leaseExpires, runAfter sql.NullString
+	err := s.DB.QueryRowContext(ctx, `SELECT id,user_id,source,source_id,host_id,name,status,progress,attempt,priority,run_after,depends_on,timeout_seconds,retry_of,cancel_requested,lease_owner,lease_expires_at,message,error_message,created_at,updated_at,started_at,finished_at FROM tasks WHERE id=$1`, id).Scan(&task.ID, &task.UserID, &source, &task.SourceID, &task.HostID, &task.Name, &status, &task.Progress, &task.Attempt, &task.Priority, &runAfter, &task.DependsOn, &task.TimeoutSeconds, &task.RetryOf, &task.CancelRequested, &leaseOwner, &leaseExpires, &task.Message, &task.ErrorMessage, &created, &updated, &started, &finished)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Task{}, ErrNotFound
 	}
@@ -68,10 +69,51 @@ func (s *PostgresStore) Get(ctx context.Context, id string) (Task, error) {
 		return Task{}, err
 	}
 	task.Source, task.Status = Source(source.String), Status(status.String)
+	task.RunAfter = parseTime(runAfter)
 	task.CreatedAt, task.UpdatedAt = parseTime(created), parseTime(updated)
 	task.StartedAt, task.FinishedAt = parseTime(started), parseTime(finished)
 	task.LeaseOwner, task.LeaseExpiresAt = leaseOwner.String, parseTime(leaseExpires)
 	return task, nil
+}
+
+func (s *PostgresStore) List(ctx context.Context, filter Filter) ([]Task, int, error) {
+	s.ensureScheduleColumns(ctx)
+	clause, args, err := buildListWhere(filter)
+	if err != nil {
+		return nil, 0, err
+	}
+	var total int
+	if err := s.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM tasks WHERE "+clause, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	limit := filter.Limit
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+	rows, err := s.DB.QueryContext(ctx, "SELECT id,user_id,source,source_id,host_id,name,status,progress,attempt,priority,run_after,depends_on,timeout_seconds,retry_of,cancel_requested,lease_owner,lease_expires_at,message,error_message,created_at,updated_at,started_at,finished_at FROM tasks WHERE "+clause+" ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?", append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	items := []Task{}
+	for rows.Next() {
+		var task Task
+		var status, source, created, updated, started, finished, leaseOwner, leaseExpires, runAfter sql.NullString
+		if err := rows.Scan(&task.ID, &task.UserID, &source, &task.SourceID, &task.HostID, &task.Name, &status, &task.Progress, &task.Attempt, &task.Priority, &runAfter, &task.DependsOn, &task.TimeoutSeconds, &task.RetryOf, &task.CancelRequested, &leaseOwner, &leaseExpires, &task.Message, &task.ErrorMessage, &created, &updated, &started, &finished); err != nil {
+			return nil, 0, err
+		}
+		task.Source, task.Status = Source(source.String), Status(status.String)
+		task.RunAfter = parseTime(runAfter)
+		task.CreatedAt, task.UpdatedAt = parseTime(created), parseTime(updated)
+		task.StartedAt, task.FinishedAt = parseTime(started), parseTime(finished)
+		task.LeaseOwner, task.LeaseExpiresAt = leaseOwner.String, parseTime(leaseExpires)
+		items = append(items, task)
+	}
+	return items, total, rows.Err()
 }
 
 type LeaseStore interface {
@@ -92,8 +134,12 @@ func (s *PostgresStore) ClaimNext(ctx context.Context, worker string, ttl time.D
 	defer tx.Rollback()
 	var id string
 	err = tx.QueryRowContext(ctx, `SELECT id FROM tasks
-WHERE status='queued' OR (status IN ('running','cancelling') AND lease_expires_at IS NOT NULL AND lease_expires_at <= CURRENT_TIMESTAMP)
-ORDER BY created_at ASC,id ASC
+WHERE (
+	status='queued'
+	AND (run_after IS NULL OR run_after <= CURRENT_TIMESTAMP)
+	AND (depends_on = '' OR EXISTS (SELECT 1 FROM tasks dep WHERE dep.id = tasks.depends_on AND dep.status = 'success'))
+) OR (status IN ('running','cancelling') AND lease_expires_at IS NOT NULL AND lease_expires_at <= CURRENT_TIMESTAMP)
+ORDER BY priority DESC, created_at ASC, id ASC
 FOR UPDATE SKIP LOCKED LIMIT 1`).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Task{}, ErrNotFound

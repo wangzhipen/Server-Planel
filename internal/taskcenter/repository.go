@@ -4,16 +4,37 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
+const MaxTaskLogs = 5000
+
 type SQLiteStore struct {
-	DB  *sql.DB
-	Now func() time.Time
+	DB       *sql.DB
+	Now      func() time.Time
+	colsOnce sync.Once
 }
 
 func NewSQLiteStore(db *sql.DB) *SQLiteStore { return &SQLiteStore{DB: db, Now: time.Now} }
+
+func (s *SQLiteStore) ensureScheduleColumns(ctx context.Context) {
+	if s == nil || s.DB == nil {
+		return
+	}
+	s.colsOnce.Do(func() {
+		for _, stmt := range []string{
+			`ALTER TABLE tasks ADD COLUMN priority INTEGER NOT NULL DEFAULT 0`,
+			`ALTER TABLE tasks ADD COLUMN run_after TEXT`,
+			`ALTER TABLE tasks ADD COLUMN depends_on TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE tasks ADD COLUMN timeout_seconds INTEGER NOT NULL DEFAULT 0`,
+		} {
+			_, _ = s.DB.ExecContext(ctx, stmt)
+		}
+	})
+}
 func (s *SQLiteStore) now() time.Time {
 	if s.Now != nil {
 		return s.Now().UTC()
@@ -25,7 +46,8 @@ func (s *SQLiteStore) Create(ctx context.Context, task Task) (Task, error) {
 	if s == nil || s.DB == nil {
 		return Task{}, errors.New("task store is unavailable")
 	}
-	_, err := s.DB.ExecContext(ctx, `INSERT INTO tasks (id,user_id,source,source_id,host_id,name,status,progress,attempt,retry_of,cancel_requested,message,error_message,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, task.ID, task.UserID, task.Source, task.SourceID, task.HostID, task.Name, task.Status, task.Progress, task.Attempt, task.RetryOf, task.CancelRequested, task.Message, task.ErrorMessage, task.CreatedAt.Format(time.RFC3339Nano), task.UpdatedAt.Format(time.RFC3339Nano))
+	s.ensureScheduleColumns(ctx)
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO tasks (id,user_id,source,source_id,host_id,name,status,progress,attempt,priority,run_after,depends_on,timeout_seconds,retry_of,cancel_requested,message,error_message,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, task.ID, task.UserID, task.Source, task.SourceID, task.HostID, task.Name, task.Status, task.Progress, task.Attempt, task.Priority, nullableTaskTime(task.RunAfter), task.DependsOn, task.TimeoutSeconds, task.RetryOf, task.CancelRequested, task.Message, task.ErrorMessage, task.CreatedAt.Format(time.RFC3339Nano), task.UpdatedAt.Format(time.RFC3339Nano))
 	if err != nil {
 		return Task{}, err
 	}
@@ -127,9 +149,10 @@ func nullableTaskTime(value time.Time) any {
 }
 
 func (s *SQLiteStore) Get(ctx context.Context, id string) (Task, error) {
+	s.ensureScheduleColumns(ctx)
 	var task Task
-	var status, source, created, updated, started, finished sql.NullString
-	err := s.DB.QueryRowContext(ctx, `SELECT id,user_id,source,source_id,host_id,name,status,progress,attempt,retry_of,cancel_requested,message,error_message,created_at,updated_at,started_at,finished_at FROM tasks WHERE id=?`, id).Scan(&task.ID, &task.UserID, &source, &task.SourceID, &task.HostID, &task.Name, &status, &task.Progress, &task.Attempt, &task.RetryOf, &task.CancelRequested, &task.Message, &task.ErrorMessage, &created, &updated, &started, &finished)
+	var status, source, created, updated, started, finished, runAfter sql.NullString
+	err := s.DB.QueryRowContext(ctx, `SELECT id,user_id,source,source_id,host_id,name,status,progress,attempt,priority,run_after,depends_on,timeout_seconds,retry_of,cancel_requested,message,error_message,created_at,updated_at,started_at,finished_at FROM tasks WHERE id=?`, id).Scan(&task.ID, &task.UserID, &source, &task.SourceID, &task.HostID, &task.Name, &status, &task.Progress, &task.Attempt, &task.Priority, &runAfter, &task.DependsOn, &task.TimeoutSeconds, &task.RetryOf, &task.CancelRequested, &task.Message, &task.ErrorMessage, &created, &updated, &started, &finished)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Task{}, ErrNotFound
 	}
@@ -137,6 +160,7 @@ func (s *SQLiteStore) Get(ctx context.Context, id string) (Task, error) {
 		return Task{}, err
 	}
 	task.Source, task.Status = Source(source.String), Status(status.String)
+	task.RunAfter = parseTime(runAfter)
 	task.CreatedAt = parseTime(created)
 	task.UpdatedAt = parseTime(updated)
 	task.StartedAt = parseTime(started)
@@ -206,7 +230,7 @@ func (s *SQLiteStore) CreateRetry(ctx context.Context, task Task) (Task, error) 
 	return task, nil
 }
 
-func (s *SQLiteStore) List(ctx context.Context, filter Filter) ([]Task, int, error) {
+func buildListWhere(filter Filter) (string, []any, error) {
 	where, args := []string{"1=1"}, []any{}
 	if filter.UserID != "" {
 		where, args = append(where, "user_id=?"), append(args, filter.UserID)
@@ -215,7 +239,7 @@ func (s *SQLiteStore) List(ctx context.Context, filter Filter) ([]Task, int, err
 		where, args = append(where, "host_id=?"), append(args, filter.HostID)
 	}
 	if len(filter.HostIDs) == 0 && filter.UserID != "" && filter.HostID == "" {
-		where = append(where, "host_id IS NULL")
+		where = append(where, "(host_id IS NULL OR host_id = '')")
 	}
 	if len(filter.HostIDs) > 0 && filter.HostID == "" {
 		placeholders := make([]string, len(filter.HostIDs))
@@ -223,18 +247,43 @@ func (s *SQLiteStore) List(ctx context.Context, filter Filter) ([]Task, int, err
 			placeholders[i] = "?"
 			args = append(args, hostID)
 		}
-		where = append(where, "host_id IN ("+strings.Join(placeholders, ",")+")")
+		where = append(where, "(host_id IS NULL OR host_id = '' OR host_id IN ("+strings.Join(placeholders, ",")+"))")
 	}
 	if filter.Source != "" {
 		where, args = append(where, "source=?"), append(args, filter.Source)
 	}
 	if filter.Status != "" {
 		if !validStatus(filter.Status) {
-			return nil, 0, ErrInvalidTask
+			return "", nil, ErrInvalidTask
 		}
 		where, args = append(where, "status=?"), append(args, filter.Status)
 	}
-	clause := strings.Join(where, " AND ")
+	if filter.ActiveOnly {
+		where = append(where, "status IN ('queued','running','paused','cancelling')")
+	}
+	if filter.RetryOf != "" {
+		where, args = append(where, "retry_of=?"), append(args, filter.RetryOf)
+	}
+	if !filter.Since.IsZero() {
+		where, args = append(where, "created_at >= ?"), append(args, filter.Since.UTC().Format(time.RFC3339Nano))
+	}
+	if !filter.Until.IsZero() {
+		where, args = append(where, "created_at <= ?"), append(args, filter.Until.UTC().Format(time.RFC3339Nano))
+	}
+	if q := strings.TrimSpace(strings.ToLower(filter.Query)); q != "" {
+		pattern := "%" + q + "%"
+		where = append(where, "(LOWER(name) LIKE ? OR LOWER(message) LIKE ? OR LOWER(error_message) LIKE ? OR LOWER(id) LIKE ?)")
+		args = append(args, pattern, pattern, pattern, pattern)
+	}
+	return strings.Join(where, " AND "), args, nil
+}
+
+func (s *SQLiteStore) List(ctx context.Context, filter Filter) ([]Task, int, error) {
+	s.ensureScheduleColumns(ctx)
+	clause, args, err := buildListWhere(filter)
+	if err != nil {
+		return nil, 0, err
+	}
 	var total int
 	if err := s.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM tasks WHERE "+clause, args...).Scan(&total); err != nil {
 		return nil, 0, err
@@ -247,24 +296,200 @@ func (s *SQLiteStore) List(ctx context.Context, filter Filter) ([]Task, int, err
 	if offset < 0 {
 		offset = 0
 	}
-	rows, err := s.DB.QueryContext(ctx, "SELECT id FROM tasks WHERE "+clause+" ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?", append(args, limit, offset)...)
+	rows, err := s.DB.QueryContext(ctx, "SELECT id,user_id,source,source_id,host_id,name,status,progress,attempt,priority,run_after,depends_on,timeout_seconds,retry_of,cancel_requested,message,error_message,created_at,updated_at,started_at,finished_at FROM tasks WHERE "+clause+" ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?", append(args, limit, offset)...)
 	if err != nil {
 		return nil, 0, err
 	}
 	defer rows.Close()
 	items := []Task{}
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
+		var task Task
+		var status, source, created, updated, started, finished, runAfter sql.NullString
+		if err := rows.Scan(&task.ID, &task.UserID, &source, &task.SourceID, &task.HostID, &task.Name, &status, &task.Progress, &task.Attempt, &task.Priority, &runAfter, &task.DependsOn, &task.TimeoutSeconds, &task.RetryOf, &task.CancelRequested, &task.Message, &task.ErrorMessage, &created, &updated, &started, &finished); err != nil {
 			return nil, 0, err
 		}
-		task, err := s.Get(ctx, id)
-		if err != nil {
-			return nil, 0, err
-		}
+		task.Source, task.Status = Source(source.String), Status(status.String)
+		task.RunAfter = parseTime(runAfter)
+		task.CreatedAt = parseTime(created)
+		task.UpdatedAt = parseTime(updated)
+		task.StartedAt = parseTime(started)
+		task.FinishedAt = parseTime(finished)
 		items = append(items, task)
 	}
 	return items, total, rows.Err()
+}
+
+func (s *SQLiteStore) UpdateSchedule(ctx context.Context, id string, patch ScheduleUpdate, now time.Time) (Task, error) {
+	if s == nil || s.DB == nil {
+		return Task{}, ErrUnavailable
+	}
+	s.ensureScheduleColumns(ctx)
+	current, err := s.Get(ctx, id)
+	if err != nil {
+		return Task{}, err
+	}
+	if current.Status != Queued {
+		return Task{}, ErrInvalidTransition
+	}
+	priority := current.Priority
+	if patch.Priority != nil {
+		priority = *patch.Priority
+	}
+	runAfter := current.RunAfter
+	if patch.RunAfter != nil {
+		runAfter = *patch.RunAfter
+	}
+	dependsOn := current.DependsOn
+	if patch.DependsOn != nil {
+		dependsOn = strings.TrimSpace(*patch.DependsOn)
+	}
+	timeoutSeconds := current.TimeoutSeconds
+	if patch.TimeoutSeconds != nil {
+		timeoutSeconds = *patch.TimeoutSeconds
+	}
+	result, err := s.DB.ExecContext(ctx, `UPDATE tasks SET priority=?,run_after=?,depends_on=?,timeout_seconds=?,updated_at=? WHERE id=? AND status='queued'`, priority, nullableTaskTime(runAfter), dependsOn, timeoutSeconds, now.UTC().Format(time.RFC3339Nano), id)
+	if err != nil {
+		return Task{}, err
+	}
+	if affected, _ := result.RowsAffected(); affected == 0 {
+		return Task{}, ErrInvalidTransition
+	}
+	return s.Get(ctx, id)
+}
+
+func (s *SQLiteStore) Delete(ctx context.Context, id string) error {
+	if s == nil || s.DB == nil {
+		return ErrUnavailable
+	}
+	current, err := s.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !current.Terminal() {
+		return ErrInvalidTransition
+	}
+	result, err := s.DB.ExecContext(ctx, `DELETE FROM tasks WHERE id=? AND status IN ('success','failed','cancelled','interrupted')`, id)
+	if err != nil {
+		return err
+	}
+	if affected, _ := result.RowsAffected(); affected == 0 {
+		return ErrInvalidTransition
+	}
+	return nil
+}
+
+func (s *SQLiteStore) Summary(ctx context.Context, filter Filter, now time.Time) (Summary, error) {
+	if s == nil || s.DB == nil {
+		return Summary{}, ErrUnavailable
+	}
+	// Summary ignores Status/ActiveOnly/Limit/Offset so the KPI bar always shows
+	// the full distribution for the current user/host/source/time scope.
+	scopeFilter := filter
+	scopeFilter.Status = ""
+	scopeFilter.ActiveOnly = false
+	clause, args, err := buildListWhere(scopeFilter)
+	if err != nil {
+		return Summary{}, err
+	}
+	summary := Summary{
+		TopFailingSources: []SummaryBucket{},
+		TopFailingHosts:   []SummaryBucket{},
+	}
+	statusRows, err := s.DB.QueryContext(ctx, "SELECT status, COUNT(*) FROM tasks WHERE "+clause+" GROUP BY status", args...)
+	if err != nil {
+		return Summary{}, err
+	}
+	for statusRows.Next() {
+		var status string
+		var count int
+		if scanErr := statusRows.Scan(&status, &count); scanErr != nil {
+			statusRows.Close()
+			return Summary{}, scanErr
+		}
+		summary.Total += count
+		switch Status(status) {
+		case Queued:
+			summary.Queued = count
+		case Running:
+			summary.Running = count
+		case Paused:
+			summary.Paused = count
+		case Cancelling:
+			summary.Cancelling = count
+		case Success:
+			summary.Success = count
+		case Failed:
+			summary.Failed = count
+		case Cancelled:
+			summary.Cancelled = count
+		case Interrupted:
+			summary.Interrupted = count
+		}
+	}
+	_ = statusRows.Close()
+	summary.Active = summary.Queued + summary.Running + summary.Paused + summary.Cancelling
+	terminal := summary.Success + summary.Failed + summary.Cancelled + summary.Interrupted
+	if terminal > 0 {
+		summary.SuccessRate = float64(summary.Success) * 100 / float64(terminal)
+	}
+	cutoff24h := now.UTC().Add(-24 * time.Hour).Format(time.RFC3339Nano)
+	args24h := append(append([]any{}, args...), cutoff24h)
+	_ = s.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM tasks WHERE "+clause+" AND status IN ('failed','interrupted') AND updated_at >= ?", args24h...).Scan(&summary.Failed24h)
+	_ = s.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM tasks WHERE "+clause+" AND status IN ('success','failed','cancelled','interrupted') AND updated_at >= ?", args24h...).Scan(&summary.Completed24h)
+
+	// Duration stats over up to 2000 recent finished tasks in scope.
+	durRows, err := s.DB.QueryContext(ctx, "SELECT started_at, finished_at FROM tasks WHERE "+clause+" AND started_at IS NOT NULL AND finished_at IS NOT NULL ORDER BY finished_at DESC LIMIT 2000", args...)
+	if err == nil {
+		durations := []int64{}
+		var sum int64
+		for durRows.Next() {
+			var started, finished sql.NullString
+			if scanErr := durRows.Scan(&started, &finished); scanErr == nil {
+				st, ft := parseTime(started), parseTime(finished)
+				if !st.IsZero() && !ft.IsZero() && !ft.Before(st) {
+					ms := ft.Sub(st).Milliseconds()
+					durations = append(durations, ms)
+					sum += ms
+				}
+			}
+		}
+		_ = durRows.Close()
+		if len(durations) > 0 {
+			summary.AvgDurationMs = sum / int64(len(durations))
+			sort.Slice(durations, func(i, j int) bool { return durations[i] < durations[j] })
+			p95Idx := int(float64(len(durations)-1) * 0.95)
+			if p95Idx < 0 {
+				p95Idx = 0
+			}
+			if p95Idx >= len(durations) {
+				p95Idx = len(durations) - 1
+			}
+			summary.P95DurationMs = durations[p95Idx]
+		}
+	}
+
+	// Top failing sources & hosts.
+	srcRows, err := s.DB.QueryContext(ctx, "SELECT source, COUNT(*) AS cnt FROM tasks WHERE "+clause+" AND status IN ('failed','interrupted') GROUP BY source ORDER BY cnt DESC LIMIT 5", args...)
+	if err == nil {
+		for srcRows.Next() {
+			var bucket SummaryBucket
+			if scanErr := srcRows.Scan(&bucket.Key, &bucket.Count); scanErr == nil && bucket.Key != "" {
+				summary.TopFailingSources = append(summary.TopFailingSources, bucket)
+			}
+		}
+		_ = srcRows.Close()
+	}
+	hostRows, err := s.DB.QueryContext(ctx, "SELECT host_id, COUNT(*) AS cnt FROM tasks WHERE "+clause+" AND status IN ('failed','interrupted') AND host_id IS NOT NULL AND host_id <> '' GROUP BY host_id ORDER BY cnt DESC LIMIT 5", args...)
+	if err == nil {
+		for hostRows.Next() {
+			var bucket SummaryBucket
+			if scanErr := hostRows.Scan(&bucket.Key, &bucket.Count); scanErr == nil && bucket.Key != "" {
+				summary.TopFailingHosts = append(summary.TopFailingHosts, bucket)
+			}
+		}
+		_ = hostRows.Close()
+	}
+	return summary, nil
 }
 
 func (s *SQLiteStore) Transition(ctx context.Context, id string, status Status, message string, now time.Time) (Task, error) {
@@ -421,11 +646,11 @@ func (s *SQLiteStore) UpdateRetryMetadata(ctx context.Context, id, sourceID, hos
 }
 
 func (s *SQLiteStore) AddLog(ctx context.Context, id, stream, message string, now time.Time) error {
-	for attempt := 0; attempt < 4; attempt++ {
+	for attempt := 0; attempt < 6; attempt++ {
 		tx, err := s.DB.BeginTx(ctx, nil)
 		if err != nil {
-			if isSQLiteRetryable(err) && attempt < 3 {
-				time.Sleep(time.Duration(attempt+1) * 5 * time.Millisecond)
+			if isSQLiteRetryable(err) && attempt < 5 {
+				time.Sleep(time.Duration(attempt+1) * 8 * time.Millisecond)
 				continue
 			}
 			return err
@@ -439,7 +664,16 @@ func (s *SQLiteStore) AddLog(ctx context.Context, id, stream, message string, no
 			_ = tx.Rollback()
 			return ErrNotFound
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO task_logs (task_id,sequence,stream,message,created_at) SELECT ?,COALESCE(MAX(sequence),0)+1,?,?,? FROM task_logs WHERE task_id=?`, id, stream, message, now.Format(time.RFC3339Nano), id)
+		var maxSeq int
+		if err = tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(sequence),0) FROM task_logs WHERE task_id=?", id).Scan(&maxSeq); err != nil {
+			_ = tx.Rollback()
+			return err
+		}
+		if maxSeq >= MaxTaskLogs {
+			_ = tx.Rollback()
+			return nil
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO task_logs (task_id,sequence,stream,message,created_at) VALUES (?,?,?,?,?)`, id, maxSeq+1, stream, message, now.Format(time.RFC3339Nano))
 		if err == nil {
 			err = tx.Commit()
 		}
@@ -447,8 +681,8 @@ func (s *SQLiteStore) AddLog(ctx context.Context, id, stream, message string, no
 			return nil
 		}
 		_ = tx.Rollback()
-		if isSQLiteRetryable(err) && attempt < 3 {
-			time.Sleep(time.Duration(attempt+1) * 5 * time.Millisecond)
+		if isSQLiteRetryable(err) && attempt < 5 {
+			time.Sleep(time.Duration(attempt+1) * 8 * time.Millisecond)
 			continue
 		}
 		return err
@@ -533,8 +767,21 @@ func (s *SQLiteStore) Prune(ctx context.Context, cutoff time.Time, batchSize int
 		return report, err
 	}
 	defer tx.Rollback()
-	for _, id := range ids {
-		result, err := tx.ExecContext(ctx, `DELETE FROM tasks WHERE id=? AND status IN ('success','failed','cancelled','interrupted') AND updated_at < ?`, id, cutoffValue)
+	const chunkSize = 200
+	for start := 0; start < len(ids); start += chunkSize {
+		end := start + chunkSize
+		if end > len(ids) {
+			end = len(ids)
+		}
+		chunk := ids[start:end]
+		placeholders := make([]string, len(chunk))
+		deleteArgs := make([]any, 0, len(chunk)+1)
+		for i, id := range chunk {
+			placeholders[i] = "?"
+			deleteArgs = append(deleteArgs, id)
+		}
+		deleteArgs = append(deleteArgs, cutoffValue)
+		result, err := tx.ExecContext(ctx, `DELETE FROM tasks WHERE id IN (`+strings.Join(placeholders, ",")+`) AND status IN ('success','failed','cancelled','interrupted') AND updated_at < ?`, deleteArgs...)
 		if err != nil {
 			return report, err
 		}
@@ -552,6 +799,20 @@ func parseTime(value sql.NullString) time.Time {
 	if !value.Valid || value.String == "" {
 		return time.Time{}
 	}
-	parsed, _ := time.Parse(time.RFC3339Nano, value.String)
-	return parsed
+	raw := strings.TrimSpace(value.String)
+	for _, layout := range []string{
+		time.RFC3339Nano,
+		time.RFC3339,
+		"2006-01-02 15:04:05.999999999 -0700 MST",
+		"2006-01-02 15:04:05 -0700 MST",
+		"2006-01-02 15:04:05.999999999Z07:00",
+		"2006-01-02 15:04:05Z07:00",
+		"2006-01-02 15:04:05.999999999",
+		"2006-01-02 15:04:05",
+	} {
+		if parsed, err := time.Parse(layout, raw); err == nil {
+			return parsed.UTC()
+		}
+	}
+	return time.Time{}
 }

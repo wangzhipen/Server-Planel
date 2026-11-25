@@ -128,13 +128,13 @@ func (m *k8sTaskMirror) sync(ctx context.Context, task k8s.Task) (taskcenter.Tas
 	if err != nil {
 		return updated, err
 	}
-	m.copyLog(ctx, item.ID, task)
+	m.copyLog(ctx, item.ID, task, updated.Terminal())
 	return updated, nil
 }
 
 // copyLog appends the log lines the entry does not have yet. The K8s log
 // keeps its last 200 lines; after a panel restart the count is read back.
-func (m *k8sTaskMirror) copyLog(ctx context.Context, entry string, task k8s.Task) {
+func (m *k8sTaskMirror) copyLog(ctx context.Context, entry string, task k8s.Task, terminal bool) {
 	m.mu.Lock()
 	done, known := m.logged[entry]
 	m.mu.Unlock()
@@ -160,7 +160,21 @@ func (m *k8sTaskMirror) copyLog(ctx context.Context, entry string, task k8s.Task
 		done++
 	}
 	m.mu.Lock()
-	m.logged[entry] = max(done, len(task.Log))
+	if terminal {
+		delete(m.logged, entry)
+	} else {
+		if len(m.logged) >= 2000 {
+			removed := 0
+			for k := range m.logged {
+				delete(m.logged, k)
+				removed++
+				if removed >= 500 {
+					break
+				}
+			}
+		}
+		m.logged[entry] = max(done, len(task.Log))
+	}
 	m.mu.Unlock()
 }
 

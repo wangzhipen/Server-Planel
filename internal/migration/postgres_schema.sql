@@ -750,3 +750,17 @@ CREATE TABLE IF NOT EXISTS log_audit_anchors (host_id TEXT PRIMARY KEY, chain_se
 CREATE TABLE IF NOT EXISTS log_audit_checks (host_id TEXT PRIMARY KEY, checked_at TEXT NOT NULL, result TEXT NOT NULL);
 -- Why a transfer stopped (B4-04, 2026-11 inspection).
 ALTER TABLE transfer_tasks ADD COLUMN IF NOT EXISTS last_error TEXT NOT NULL DEFAULT '';
+-- Task center secondary indexes for list, summary, retry lookup, and log pagination.
+CREATE INDEX IF NOT EXISTS tasks_created_at_idx ON tasks(created_at DESC);
+CREATE INDEX IF NOT EXISTS tasks_status_updated_idx ON tasks(status, updated_at DESC);
+CREATE INDEX IF NOT EXISTS tasks_retry_of_idx ON tasks(retry_of);
+CREATE INDEX IF NOT EXISTS tasks_host_created_idx ON tasks(host_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS tasks_source_created_idx ON tasks(source, created_at DESC);
+CREATE INDEX IF NOT EXISTS task_logs_task_seq_idx ON task_logs(task_id, sequence);
+-- Task priority, delayed execution, DAG dependency, and per-task timeout.
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS priority integer NOT NULL DEFAULT 0;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS run_after timestamptz;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS depends_on text NOT NULL DEFAULT '';
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS timeout_seconds integer NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS tasks_schedule_idx ON tasks(status, priority DESC, run_after, created_at ASC);
+CREATE INDEX IF NOT EXISTS tasks_depends_on_idx ON tasks(depends_on);

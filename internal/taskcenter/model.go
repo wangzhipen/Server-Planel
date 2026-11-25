@@ -56,13 +56,38 @@ type Task struct {
 	Status          Status    `json:"status"`
 	Progress        int       `json:"progress"`
 	Attempt         int       `json:"attempt"`
+	Priority        int       `json:"priority"`
+	DependsOn       string    `json:"dependsOn,omitempty"`
+	TimeoutSeconds  int       `json:"timeoutSeconds,omitempty"`
 	CancelRequested bool      `json:"cancelRequested"`
 	LeaseOwner      string    `json:"-"`
 	LeaseExpiresAt  time.Time `json:"-"`
+	RunAfter        time.Time `json:"runAfter,omitempty"`
 	CreatedAt       time.Time `json:"createdAt"`
 	StartedAt       time.Time `json:"startedAt,omitempty"`
 	FinishedAt      time.Time `json:"finishedAt,omitempty"`
 	UpdatedAt       time.Time `json:"updatedAt"`
+}
+
+type ConcurrencyPolicy struct {
+	MaxGlobal    int            `json:"maxGlobal"`
+	MaxPerHost   int            `json:"maxPerHost"`
+	MaxPerSource map[string]int `json:"maxPerSource"`
+}
+
+type ConcurrencyStats struct {
+	Policy         ConcurrencyPolicy `json:"policy"`
+	ActiveGlobal   int               `json:"activeGlobal"`
+	WaitingCount   int               `json:"waitingCount"`
+	ActiveByHost   map[string]int    `json:"activeByHost"`
+	ActiveBySource map[string]int    `json:"activeBySource"`
+}
+
+type ScheduleUpdate struct {
+	Priority       *int       `json:"priority,omitempty"`
+	RunAfter       *time.Time `json:"runAfter,omitempty"`
+	DependsOn      *string    `json:"dependsOn,omitempty"`
+	TimeoutSeconds *int       `json:"timeoutSeconds,omitempty"`
 }
 
 type Stage struct {
@@ -194,7 +219,37 @@ type Filter struct {
 	HostIDs        []string
 	Source         Source
 	Status         Status
+	Query          string
+	Since          time.Time
+	Until          time.Time
+	ActiveOnly     bool
+	RetryOf        string
 	Limit, Offset  int
+}
+
+type SummaryBucket struct {
+	Key   string `json:"key"`
+	Count int    `json:"count"`
+}
+
+type Summary struct {
+	Total             int             `json:"total"`
+	Active            int             `json:"active"`
+	Queued            int             `json:"queued"`
+	Running           int             `json:"running"`
+	Paused            int             `json:"paused"`
+	Cancelling        int             `json:"cancelling"`
+	Success           int             `json:"success"`
+	Failed            int             `json:"failed"`
+	Cancelled         int             `json:"cancelled"`
+	Interrupted       int             `json:"interrupted"`
+	Failed24h         int             `json:"failed24h"`
+	Completed24h      int             `json:"completed24h"`
+	SuccessRate       float64         `json:"successRate"`
+	AvgDurationMs     int64           `json:"avgDurationMs"`
+	P95DurationMs     int64           `json:"p95DurationMs"`
+	TopFailingSources []SummaryBucket `json:"topFailingSources"`
+	TopFailingHosts   []SummaryBucket `json:"topFailingHosts"`
 }
 
 // RetentionPolicy is explicit and opt-in. A zero KeepFor is rejected by the

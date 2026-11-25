@@ -835,13 +835,6 @@ func NewServer(services Services) *Server {
 		services.DockerOps = newDockerOps(services)
 	}
 	wireAutopilot(&services, services.AlertHub)
-	if services.TaskCenter != nil && services.Database != nil {
-		go func() {
-			if _, err := services.TaskCenter.RecoverInterrupted(context.Background()); err != nil {
-				log.Printf("task center recovery failed: %v", err)
-			}
-		}()
-	}
 	if services.MCPRegistry == nil {
 		services.MCPRegistry = mcp.NewPostgresRegistry(services.Database)
 		linuxConnector := mcp.NewLinuxConnector(services.Operations)
@@ -1075,10 +1068,19 @@ func NewServer(services Services) *Server {
 				}
 			}
 			server.publishRuntimeEventDetailed(runtimecontract.Event{UserID: event.UserID, Type: eventType, Resource: string(event.Source), HostID: event.HostID, TaskID: event.TaskID, Data: map[string]any{"status": event.Status, "progress": event.Progress}})
-			if !event.Created && server.services.NotifyChannels != nil && (event.Status == taskcenter.Success || event.Status == taskcenter.Failed || event.Status == taskcenter.Interrupted) {
-				server.services.NotifyChannels.Notify(server.taskMessage(event))
+			if !event.Created {
+				select {
+				case server.notificationSlots <- struct{}{}:
+					go func(event taskcenter.LifecycleEvent) {
+						defer func() { <-server.notificationSlots }()
+						if server.services.NotifyChannels != nil && (event.Status == taskcenter.Success || event.Status == taskcenter.Failed || event.Status == taskcenter.Interrupted) {
+							server.services.NotifyChannels.Notify(server.taskMessage(event))
+						}
+						server.taskTriggers(event)
+					}(event)
+				default:
+				}
 			}
-			server.taskTriggers(event)
 			if !event.Created && (event.Status == taskcenter.Success || event.Status == taskcenter.Failed || event.Status == taskcenter.Cancelled || event.Status == taskcenter.Interrupted) && server.services.Notifications != nil {
 				select {
 				case server.notificationSlots <- struct{}{}:
@@ -1102,6 +1104,16 @@ func NewServer(services Services) *Server {
 				}
 			}
 		}
+	}
+	// Run interrupted-task recovery and stale-task watchdog AFTER all source
+	// adapters (blueprints, drills, k8s, etc.) and OnEvent are wired.
+	if services.TaskCenter != nil && services.Database != nil {
+		go func() {
+			if _, err := services.TaskCenter.RecoverInterrupted(context.Background()); err != nil {
+				log.Printf("task center recovery failed: %v", err)
+			}
+		}()
+		services.TaskCenter.StartWatchdog(context.Background(), 2*time.Minute, 2*time.Hour)
 	}
 	server.routes()
 	server.v8Gateway = server.newV8Gateway()

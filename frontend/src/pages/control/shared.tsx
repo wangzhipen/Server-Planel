@@ -38,6 +38,7 @@ export function taskIsActive(status: string) {
     "queued",
     "pending",
     "running",
+    "cancelling",
     "starting",
     "transferring",
     "copying",

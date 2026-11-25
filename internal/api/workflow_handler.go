@@ -56,10 +56,20 @@ func NewWorkflowHandler(tasks *taskcenter.Service, transfers *transfer.Service, 
 
 func RegisterWorkflowRoutes(group *gin.RouterGroup, handler *WorkflowHandler) {
 	group.GET(generated.GinPath("tasks.list"), handler.ListTasks)
+	group.GET("/tasks/summary", handler.TaskSummary)
+	group.POST("/tasks/bulk", handler.BulkTaskAction)
+	group.GET("/tasks/retention", handler.GetTaskRetention)
+	group.POST("/tasks/retention/prune", handler.PruneTaskRetention)
+	group.GET("/tasks/concurrency", handler.GetTaskConcurrency)
+	group.PUT("/tasks/concurrency", handler.SaveTaskConcurrency)
 	group.GET(generated.GinPath("tasks.detail"), handler.GetTask)
 	group.GET(generated.GinPath("tasks.logs"), handler.GetTaskLogs)
 	group.POST(generated.GinPath("tasks.cancel"), handler.CancelTask)
 	group.POST(generated.GinPath("tasks.retry"), handler.RetryTask)
+	group.POST("/tasks/:taskId/pause", handler.PauseTask)
+	group.POST("/tasks/:taskId/resume", handler.ResumeTask)
+	group.PATCH("/tasks/:taskId/schedule", handler.UpdateTaskSchedule)
+	group.DELETE("/tasks/:taskId", handler.DeleteTask)
 	group.GET(generated.GinPath("transfers.list"), handler.ListTransfers)
 	group.POST(generated.GinPath("transfers.create"), handler.CreateTransfer)
 	group.GET(generated.GinPath("transfers.detail"), handler.GetTransfer)
@@ -95,6 +105,39 @@ func (h *WorkflowHandler) actor(c *gin.Context) (server.Principal, hosts.User, b
 	return principal, hosts.User{ID: principal.ID, Role: principal.Role}, true
 }
 
+func parseTaskTimeFilter(raw string) time.Time {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return time.Time{}
+	}
+	if days, ok := strings.CutSuffix(raw, "d"); ok {
+		if n, err := strconv.Atoi(days); err == nil && n > 0 && n <= 3650 {
+			return time.Now().UTC().Add(-time.Duration(n) * 24 * time.Hour)
+		}
+	} else if duration, err := time.ParseDuration(raw); err == nil && duration > 0 {
+		return time.Now().UTC().Add(-duration)
+	} else if at, err := time.Parse(time.RFC3339, raw); err == nil {
+		return at.UTC()
+	}
+	return time.Time{}
+}
+
+func (h *WorkflowHandler) buildTaskFilter(c *gin.Context) taskcenter.Filter {
+	activeRaw := strings.ToLower(strings.TrimSpace(c.Query("activeOnly")))
+	return taskcenter.Filter{
+		HostID:     strings.TrimSpace(c.Query("hostId")),
+		Source:     taskcenter.Source(strings.TrimSpace(c.Query("source"))),
+		Status:     taskcenter.Status(strings.TrimSpace(c.Query("status"))),
+		Query:      strings.TrimSpace(c.Query("q")),
+		Since:      parseTaskTimeFilter(c.Query("since")),
+		Until:      parseTaskTimeFilter(c.Query("until")),
+		ActiveOnly: activeRaw == "1" || activeRaw == "true",
+		RetryOf:    strings.TrimSpace(c.Query("retryOf")),
+		Limit:      queryInt(c.Query("limit"), 50),
+		Offset:     queryInt(c.Query("offset"), 0),
+	}
+}
+
 func (h *WorkflowHandler) ListTasks(c *gin.Context) {
 	principal, actor, ok := h.actor(c)
 	if !ok || h.tasks == nil {
@@ -103,7 +146,7 @@ func (h *WorkflowHandler) ListTasks(c *gin.Context) {
 		}
 		return
 	}
-	filter := taskcenter.Filter{HostID: strings.TrimSpace(c.Query("hostId")), Source: taskcenter.Source(strings.TrimSpace(c.Query("source"))), Status: taskcenter.Status(strings.TrimSpace(c.Query("status"))), Limit: queryInt(c.Query("limit"), 50), Offset: queryInt(c.Query("offset"), 0)}
+	filter := h.buildTaskFilter(c)
 	if filter.HostID != "" && !h.hostAllowed(actor, filter.HostID) {
 		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "host access denied"})
 		return
@@ -116,9 +159,33 @@ func (h *WorkflowHandler) ListTasks(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "tasks": items, "total": total})
 }
 
+func (h *WorkflowHandler) TaskSummary(c *gin.Context) {
+	principal, actor, ok := h.actor(c)
+	if !ok || h.tasks == nil {
+		if ok && h.tasks == nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "task center unavailable"})
+		}
+		return
+	}
+	filter := h.buildTaskFilter(c)
+	if filter.HostID != "" && !h.hostAllowed(actor, filter.HostID) {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "host access denied"})
+		return
+	}
+	summary, err := h.tasks.Summary(c.Request.Context(), principal.ID, principal.Role, filter)
+	if err != nil {
+		h.taskError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "summary": summary})
+}
+
 func (h *WorkflowHandler) GetTask(c *gin.Context) {
 	principal, actor, ok := h.actor(c)
 	if !ok || h.tasks == nil {
+		if ok && h.tasks == nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "task center unavailable"})
+		}
 		return
 	}
 	item, err := h.tasks.Get(c.Request.Context(), principal.ID, principal.Role, c.Param("taskId"))
@@ -146,6 +213,9 @@ func (h *WorkflowHandler) GetTask(c *gin.Context) {
 func (h *WorkflowHandler) GetTaskLogs(c *gin.Context) {
 	principal, actor, ok := h.actor(c)
 	if !ok || h.tasks == nil {
+		if ok && h.tasks == nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "task center unavailable"})
+		}
 		return
 	}
 	item, err := h.tasks.Get(c.Request.Context(), principal.ID, principal.Role, c.Param("taskId"))
@@ -165,11 +235,17 @@ func (h *WorkflowHandler) GetTaskLogs(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "logs": logs})
 }
 
-func (h *WorkflowHandler) CancelTask(c *gin.Context) { h.taskAction(c, false) }
-func (h *WorkflowHandler) RetryTask(c *gin.Context)  { h.taskAction(c, true) }
-func (h *WorkflowHandler) taskAction(c *gin.Context, retry bool) {
+func (h *WorkflowHandler) CancelTask(c *gin.Context) { h.taskAction(c, "cancel") }
+func (h *WorkflowHandler) RetryTask(c *gin.Context)  { h.taskAction(c, "retry") }
+func (h *WorkflowHandler) PauseTask(c *gin.Context)  { h.taskAction(c, "pause") }
+func (h *WorkflowHandler) ResumeTask(c *gin.Context) { h.taskAction(c, "resume") }
+
+func (h *WorkflowHandler) taskAction(c *gin.Context, action string) {
 	principal, actor, ok := h.actor(c)
 	if !ok || h.tasks == nil {
+		if ok && h.tasks == nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "task center unavailable"})
+		}
 		return
 	}
 	id := c.Param("taskId")
@@ -185,16 +261,269 @@ func (h *WorkflowHandler) taskAction(c *gin.Context, retry bool) {
 		}
 	}
 	var updated taskcenter.Task
-	if retry {
+	switch action {
+	case "retry":
 		updated, err = h.tasks.Retry(c.Request.Context(), principal.ID, principal.Role, id)
-	} else {
+	case "pause":
+		updated, err = h.tasks.Pause(c.Request.Context(), principal.ID, principal.Role, id)
+	case "resume":
+		updated, err = h.tasks.Resume(c.Request.Context(), principal.ID, principal.Role, id)
+	default:
 		updated, err = h.tasks.Cancel(c.Request.Context(), principal.ID, principal.Role, id)
 	}
 	if err != nil {
 		h.taskError(c, err)
 		return
 	}
-	h.record(c, principal, "task."+map[bool]string{true: "retry", false: "cancel"}[retry], updated.HostID, updated.ID, "success")
+	h.record(c, principal, "task."+action, updated.HostID, updated.ID, "success")
+	c.JSON(http.StatusOK, gin.H{"success": true, "task": updated})
+}
+
+func (h *WorkflowHandler) DeleteTask(c *gin.Context) {
+	principal, actor, ok := h.actor(c)
+	if !ok || h.tasks == nil {
+		if ok && h.tasks == nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "task center unavailable"})
+		}
+		return
+	}
+	id := c.Param("taskId")
+	item, err := h.tasks.Get(c.Request.Context(), principal.ID, principal.Role, id)
+	if err != nil {
+		h.taskError(c, err)
+		return
+	}
+	if item.HostID != "" {
+		if !h.hostAllowed(actor, item.HostID) || hosts.RequireLevel(h.hosts, actor, item.HostID, hosts.LevelOperate) != nil {
+			c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "host access denied"})
+			return
+		}
+	}
+	if err := h.tasks.Delete(c.Request.Context(), principal.ID, principal.Role, id); err != nil {
+		h.taskError(c, err)
+		return
+	}
+	h.record(c, principal, "task.delete", item.HostID, item.ID, "success")
+	c.JSON(http.StatusOK, gin.H{"success": true, "deleted": id})
+}
+
+func (h *WorkflowHandler) BulkTaskAction(c *gin.Context) {
+	principal, actor, ok := h.actor(c)
+	if !ok || h.tasks == nil {
+		if ok && h.tasks == nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "task center unavailable"})
+		}
+		return
+	}
+	var input struct {
+		Action string   `json:"action"`
+		IDs    []string `json:"ids"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil || len(input.IDs) == 0 || len(input.IDs) > 100 {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid bulk task request"})
+		return
+	}
+	if input.Action != "cancel" && input.Action != "retry" && input.Action != "delete" {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "unsupported bulk task action"})
+		return
+	}
+	type bulkFailure struct {
+		ID    string `json:"id"`
+		Error string `json:"error"`
+	}
+	succeeded := []string{}
+	failed := []bulkFailure{}
+	seen := map[string]struct{}{}
+	for _, rawID := range input.IDs {
+		id := strings.TrimSpace(rawID)
+		if id == "" {
+			continue
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		item, err := h.tasks.Get(c.Request.Context(), principal.ID, principal.Role, id)
+		if err != nil {
+			failed = append(failed, bulkFailure{ID: id, Error: err.Error()})
+			continue
+		}
+		if item.HostID != "" && (!h.hostAllowed(actor, item.HostID) || hosts.RequireLevel(h.hosts, actor, item.HostID, hosts.LevelOperate) != nil) {
+			failed = append(failed, bulkFailure{ID: id, Error: "host access denied"})
+			continue
+		}
+		var actionErr error
+		switch input.Action {
+		case "cancel":
+			_, actionErr = h.tasks.Cancel(c.Request.Context(), principal.ID, principal.Role, id)
+		case "retry":
+			_, actionErr = h.tasks.Retry(c.Request.Context(), principal.ID, principal.Role, id)
+		case "delete":
+			actionErr = h.tasks.Delete(c.Request.Context(), principal.ID, principal.Role, id)
+		}
+		if actionErr != nil {
+			failed = append(failed, bulkFailure{ID: id, Error: actionErr.Error()})
+			continue
+		}
+		succeeded = append(succeeded, id)
+	}
+	h.record(c, principal, "task.bulk", "", input.Action+":"+strconv.Itoa(len(succeeded)), "success")
+	c.JSON(http.StatusOK, gin.H{"success": true, "action": input.Action, "succeeded": succeeded, "failed": failed})
+}
+
+func (h *WorkflowHandler) GetTaskRetention(c *gin.Context) {
+	_, actor, ok := h.actor(c)
+	if !ok || actor.Role != "admin" || h.tasks == nil {
+		if ok && actor.Role != "admin" {
+			c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "admin access required"})
+		} else if ok {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "task center unavailable"})
+		}
+		return
+	}
+	keepDays := queryInt(c.Query("keepDays"), 30)
+	if keepDays < 1 || keepDays > 3650 {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "keepDays must be between 1 and 3650"})
+		return
+	}
+	report, err := h.tasks.Prune(c.Request.Context(), taskcenter.RetentionPolicy{
+		KeepFor:   time.Duration(keepDays) * 24 * time.Hour,
+		BatchSize: 500,
+		DryRun:    true,
+	})
+	if err != nil {
+		h.taskError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "keepDays": keepDays, "report": report})
+}
+
+func (h *WorkflowHandler) PruneTaskRetention(c *gin.Context) {
+	principal, actor, ok := h.actor(c)
+	if !ok || actor.Role != "admin" || h.tasks == nil {
+		if ok && actor.Role != "admin" {
+			c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "admin access required"})
+		} else if ok {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "task center unavailable"})
+		}
+		return
+	}
+	var input struct {
+		KeepDays  int  `json:"keepDays"`
+		BatchSize int  `json:"batchSize"`
+		DryRun    bool `json:"dryRun"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid retention request"})
+		return
+	}
+	if input.KeepDays < 1 || input.KeepDays > 3650 {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "keepDays must be between 1 and 3650"})
+		return
+	}
+	if input.BatchSize <= 0 || input.BatchSize > 1000 {
+		input.BatchSize = 500
+	}
+	report, err := h.tasks.Prune(c.Request.Context(), taskcenter.RetentionPolicy{
+		KeepFor:   time.Duration(input.KeepDays) * 24 * time.Hour,
+		BatchSize: input.BatchSize,
+		DryRun:    input.DryRun,
+	})
+	if err != nil {
+		h.taskError(c, err)
+		return
+	}
+	if !input.DryRun {
+		h.record(c, principal, "task.retention.prune", "", strconv.Itoa(report.Deleted), "success")
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "keepDays": input.KeepDays, "dryRun": input.DryRun, "report": report})
+}
+
+func (h *WorkflowHandler) GetTaskConcurrency(c *gin.Context) {
+	_, _, ok := h.actor(c)
+	if !ok || h.tasks == nil {
+		if ok && h.tasks == nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "task center unavailable"})
+		}
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "concurrency": h.tasks.GetConcurrencyStats()})
+}
+
+func (h *WorkflowHandler) SaveTaskConcurrency(c *gin.Context) {
+	principal, actor, ok := h.actor(c)
+	if !ok || actor.Role != "admin" || h.tasks == nil {
+		if ok && actor.Role != "admin" {
+			c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "admin access required"})
+		} else if ok {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "task center unavailable"})
+		}
+		return
+	}
+	var input taskcenter.ConcurrencyPolicy
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid concurrency policy"})
+		return
+	}
+	saved := h.tasks.SetConcurrencyPolicy(input)
+	h.record(c, principal, "task.concurrency.update", "", strconv.Itoa(saved.MaxGlobal)+"/"+strconv.Itoa(saved.MaxPerHost), "success")
+	c.JSON(http.StatusOK, gin.H{"success": true, "concurrency": h.tasks.GetConcurrencyStats()})
+}
+
+func (h *WorkflowHandler) UpdateTaskSchedule(c *gin.Context) {
+	principal, actor, ok := h.actor(c)
+	if !ok || h.tasks == nil {
+		if ok && h.tasks == nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "task center unavailable"})
+		}
+		return
+	}
+	id := c.Param("taskId")
+	item, err := h.tasks.Get(c.Request.Context(), principal.ID, principal.Role, id)
+	if err != nil {
+		h.taskError(c, err)
+		return
+	}
+	if item.HostID != "" {
+		if !h.hostAllowed(actor, item.HostID) || hosts.RequireLevel(h.hosts, actor, item.HostID, hosts.LevelOperate) != nil {
+			c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "host access denied"})
+			return
+		}
+	}
+	var input struct {
+		Priority       *int    `json:"priority"`
+		RunAfter       *string `json:"runAfter"`
+		DependsOn      *string `json:"dependsOn"`
+		TimeoutSeconds *int    `json:"timeoutSeconds"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid task schedule request"})
+		return
+	}
+	patch := taskcenter.ScheduleUpdate{
+		Priority:       input.Priority,
+		DependsOn:      input.DependsOn,
+		TimeoutSeconds: input.TimeoutSeconds,
+	}
+	if input.RunAfter != nil {
+		raw := strings.TrimSpace(*input.RunAfter)
+		if raw == "" {
+			zero := time.Time{}
+			patch.RunAfter = &zero
+		} else if parsed, parseErr := time.Parse(time.RFC3339, raw); parseErr == nil {
+			utc := parsed.UTC()
+			patch.RunAfter = &utc
+		} else {
+			c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid runAfter timestamp"})
+			return
+		}
+	}
+	updated, err := h.tasks.UpdateSchedule(c.Request.Context(), principal.ID, principal.Role, id, patch)
+	if err != nil {
+		h.taskError(c, err)
+		return
+	}
+	h.record(c, principal, "task.schedule.update", updated.HostID, updated.ID, "success")
 	c.JSON(http.StatusOK, gin.H{"success": true, "task": updated})
 }
 

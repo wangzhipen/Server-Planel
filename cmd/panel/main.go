@@ -360,6 +360,12 @@ func main() {
 	// Task Center actions delegate to the source executor and return the
 	// mirrored record produced by the existing lifecycle callbacks. This keeps
 	// cancel/retry from becoming a metadata-only operation.
+	resolveTaskActor := func(ctx context.Context, userID string) hosts.User {
+		if user, err := authService.User(ctx, userID); err == nil && user.ID != "" {
+			return hosts.User{ID: user.ID, Role: user.Role}
+		}
+		return hosts.User{ID: userID, Role: "member"}
+	}
 	taskCenterService.CancelSource = func(ctx context.Context, item taskcenter.Task) (taskcenter.Task, error) {
 		switch item.Source {
 		case taskcenter.SourceTransfer:
@@ -371,7 +377,8 @@ func main() {
 				return taskcenter.Task{}, err
 			}
 		case taskcenter.SourceSoftware:
-			if _, _, err := softwareService.Cancel(ctx, hosts.User{ID: item.UserID, Role: "admin"}, item.SourceID); err != nil {
+			actor := resolveTaskActor(ctx, item.UserID)
+			if _, _, err := softwareService.Cancel(ctx, actor, item.SourceID); err != nil {
 				return taskcenter.Task{}, err
 			}
 		case taskcenter.SourceDocker:
@@ -409,18 +416,19 @@ func main() {
 			}
 			return taskCenterService.Create(ctx, taskcenter.Task{ID: created.ID, UserID: created.UserID, Source: taskcenter.SourceTransfer, SourceID: created.ID, HostID: created.SourceHostID, Name: "文件传输 " + created.SourcePath, RetryOf: previous.ID, Attempt: previous.Attempt + 1})
 		case taskcenter.SourceSoftware:
-			original, err := softwareService.Get(ctx, hosts.User{ID: previous.UserID, Role: "admin"}, previous.SourceID)
+			actor := resolveTaskActor(ctx, previous.UserID)
+			original, err := softwareService.Get(ctx, actor, previous.SourceID)
 			if err != nil {
 				return taskcenter.Task{}, err
 			}
-			created, err := softwareService.CreateWithID(ctx, hosts.User{ID: previous.UserID, Role: "admin"}, original.HostID, original.Operation, original.Software, original.Version, original.TargetDir, reserved.ID)
+			created, err := softwareService.CreateWithID(ctx, actor, original.HostID, original.Operation, original.Software, original.Version, original.TargetDir, reserved.ID)
 			if err != nil {
 				return taskcenter.Task{}, err
 			}
-			if err := softwareService.Start(ctx, hosts.User{ID: previous.UserID, Role: "admin"}, created.ID); err != nil {
+			if err := softwareService.Start(ctx, actor, created.ID); err != nil {
 				return taskcenter.Task{}, err
 			}
-			if mirrored, getErr := taskCenterService.Get(ctx, created.UserID, "admin", created.ID); getErr == nil {
+			if mirrored, getErr := taskCenterService.Get(ctx, created.UserID, actor.Role, created.ID); getErr == nil {
 				return mirrored, nil
 			}
 			return taskCenterService.Create(ctx, taskcenter.Task{ID: created.ID, UserID: created.UserID, Source: taskcenter.SourceSoftware, SourceID: created.ID, HostID: created.HostID, Name: created.Operation + " " + created.Software, RetryOf: previous.ID, Attempt: previous.Attempt + 1})
@@ -433,33 +441,23 @@ func main() {
 			runtime := dockerv8service.NewService(dockerController, hostResolver, taskCenterService, auditService)
 			return runtime.RunRetry(ctx, actor, reserved)
 		case taskcenter.SourceOperations:
+			actor := resolveTaskActor(ctx, previous.UserID)
 			operation, err := taskcenter.DecodeOperationSource(previous.SourceID)
 			if err != nil {
 				return taskcenter.Task{}, err
 			}
-			created, err := taskCenterService.Get(ctx, previous.UserID, "admin", reserved.ID)
-			if err != nil {
+			if err := taskCenterService.Run(ctx, reserved, func(workerCtx context.Context) error {
+				_, runErr := operationService.Run(workerCtx, actor, operation.HostID, operation.Request)
+				return runErr
+			}); err != nil {
 				return taskcenter.Task{}, err
 			}
-			created, err = taskCenterService.Transition(ctx, previous.UserID, "admin", created.ID, taskcenter.Running, "开始执行")
-			if err != nil {
-				return taskcenter.Task{}, err
+			if current, getErr := taskCenterService.Get(ctx, previous.UserID, "admin", reserved.ID); getErr == nil {
+				return current, nil
 			}
-			_, runErr := operationService.Run(ctx, hosts.User{ID: previous.UserID, Role: "admin"}, operation.HostID, operation.Request)
-			if runErr != nil {
-				failed, transitionErr := taskCenterService.Transition(ctx, previous.UserID, "admin", created.ID, taskcenter.Failed, "主机操作失败")
-				if transitionErr != nil {
-					return taskcenter.Task{}, transitionErr
-				}
-				return failed, nil
-			}
-			success, transitionErr := taskCenterService.Transition(ctx, previous.UserID, "admin", created.ID, taskcenter.Success, "主机操作完成")
-			if transitionErr != nil {
-				return taskcenter.Task{}, transitionErr
-			}
-			return success, nil
+			return reserved, nil
 		default:
-			return taskcenter.Task{}, nil
+			return taskcenter.Task{}, taskcenter.ErrInvalidTransition
 		}
 	}
 	transferCoordinator.OnComplete = func(ctx context.Context, user hosts.User, task transfer.Task) {
