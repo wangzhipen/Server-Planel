@@ -190,7 +190,33 @@ async function main() {
   const secondPort = await second.start();
   const children = [];
   try {
-    // 1. First start: the connect screen, and how long it takes.
+    // 0. Warm-up. The very first launch on a fresh machine also pays for
+    // things a user's machine has already done: the virus scanner reading the
+    // newly built exe and WebView2 setting up its runtime files. That first
+    // launch is reported (firstLaunchMs) but not held to the budget; the
+    // cold start below is a new client process with a new profile, as when a
+    // user opens the client after a reboot.
+    {
+      const dataDir = join(root, "warm-up");
+      mkdirSync(dataDir, { recursive: true });
+      const debugPort = await freePort();
+      const started = Date.now();
+      const child = launch(dataDir, debugPort);
+      children.push(child);
+      try {
+        const page = await connect(await pageTarget(debugPort, Date.now() + 60_000));
+        await waitFor(page, "document.readyState === 'complete' && !!document.querySelector('input')", 60_000);
+        results.measures.firstLaunchMs = Date.now() - started;
+        console.log(`INFO  first launch (warm-up, not budgeted)  ${results.measures.firstLaunchMs} ms`);
+        page.close();
+      } catch (error) {
+        console.log(`INFO  warm-up launch did not finish: ${error?.message || error}`);
+      }
+      stop(child);
+      await sleep(1000);
+    }
+
+    // 1. Cold start: the connect screen, and how long it takes.
     {
       const dataDir = join(root, "first");
       mkdirSync(dataDir, { recursive: true });

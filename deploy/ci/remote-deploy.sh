@@ -77,3 +77,7 @@ done
 as_root bash -c 'ls -1dt "$1"/*/ 2>/dev/null | tail -n +"$(($2 + 1))" | xargs -r rm -rf --' _ "$INCOMING" "$KEEP_INCOMING" || true
 
 echo "== $version is running and healthy =="
+# The port the panel serves HTTPS on, for the workflow's check from outside.
+https_port=$(as_root sed -n 's/^PANEL_HTTPS_PORT=//p' /etc/server-panel.env 2>/dev/null | tail -n 1 || true)
+case "$https_port" in (''|*[!0-9]*) https_port=8443;; esac
+echo "PANEL_HTTPS_PORT=$https_port"

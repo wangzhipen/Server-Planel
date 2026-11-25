@@ -136,7 +136,8 @@ LDFLAGS="-s -w -X github.com/dapenginfo/server-panel-v4/internal/runtimecontract
 
 # The Windows client. Updates are signed with a key that only the release
 # machine holds; without it the release simply carries no client.
-DESKTOP_KEY="$HOME/.server-panel/desktop-update.key"
+# CI passes the key in DESKTOP_UPDATE_KEY_FILE (from a repository secret).
+DESKTOP_KEY="${DESKTOP_UPDATE_KEY_FILE:-$HOME/.server-panel/desktop-update.key}"
 if [ -f "$DESKTOP_KEY" ] && [ -f "$SOURCE_POSIX/desktop/go.mod" ]; then
   # The interface is inside the program, so every release is a client version:
   # clients update themselves and stay in step with their panel.
@@ -161,9 +162,37 @@ if [ -f "$DESKTOP_KEY" ] && [ -f "$SOURCE_POSIX/desktop/go.mod" ]; then
     cd "$SOURCE_POSIX/desktop"
     CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w -H=windowsgui -X main.Version=$DESKTOP_VERSION -X main.ProductVersion=$PRODUCT_VERSION -X main.DefaultUpdateSource=${SERVER_PANEL_UPDATE_SOURCE:-}" -o "$OUT_NATIVE/desktop/ServerPanel.exe" .
     # Authenticode first: the update signature covers the final file.
-    if [ "${DESKTOP_CODESIGN:-1}" != 0 ] && command -v powershell.exe >/dev/null 2>&1; then
+    # - A purchased certificate as a .pfx file (CI: repository secrets
+    #   WINDOWS_CODESIGN_PFX and WINDOWS_CODESIGN_PASSWORD) is used with
+    #   osslsigncode on Linux, or codesign.ps1 on Windows.
+    # - Otherwise, on Windows, codesign.ps1 signs with this machine's
+    #   self-signed certificate (or SERVER_PANEL_SIGN_THUMBPRINT).
+    # - Otherwise (Linux without a certificate) the client is not
+    #   Authenticode-signed; Windows shows "unknown publisher" either way
+    #   until a purchased certificate is used.
+    if [ "${DESKTOP_CODESIGN:-1}" != 0 ] && [ -n "${SERVER_PANEL_SIGN_PFX:-}" ] && ! command -v powershell.exe >/dev/null 2>&1; then
+      [ -f "$SERVER_PANEL_SIGN_PFX" ] || { echo "SERVER_PANEL_SIGN_PFX: no such file" >&2; exit 1; }
+      command -v osslsigncode >/dev/null 2>&1 || { echo "signing with a .pfx on Linux needs osslsigncode" >&2; exit 1; }
+      exe="$OUT_NATIVE/desktop/ServerPanel.exe"
+      timestamp=${SERVER_PANEL_SIGN_TIMESTAMP:-http://timestamp.digicert.com}
+      sign_args=(sign -pkcs12 "$SERVER_PANEL_SIGN_PFX" -pass "${SERVER_PANEL_SIGN_PFX_PASSWORD:-}" -h sha256 -n "Server Panel" -in "$exe" -out "$exe.signed")
+      if [ "$timestamp" != none ] && osslsigncode "${sign_args[@]}" -ts "$timestamp" >/dev/null; then
+        :
+      else
+        [ "$timestamp" = none ] || echo "timestamp server $timestamp did not answer; signing without a timestamp" >&2
+        rm -f "$exe.signed"
+        osslsigncode "${sign_args[@]}" >/dev/null
+      fi
+      mv -f "$exe.signed" "$exe"
+      osslsigncode verify -in "$exe" >/dev/null 2>&1 || osslsigncode extract-signature -in "$exe" -out /dev/null >/dev/null || { echo "the client's Authenticode signature is missing after signing" >&2; exit 1; }
+      echo "desktop client Authenticode-signed with the purchased certificate"
+    elif [ "${DESKTOP_CODESIGN:-1}" != 0 ] && command -v powershell.exe >/dev/null 2>&1; then
       mkdir -p "$REPO_ROOT/build/desktop"
-      powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/codesign.ps1 -File "$OUT_NATIVE/desktop/ServerPanel.exe" -CertOut "$(cygpath -am "$REPO_ROOT/build/desktop")/ServerPanel-codesign.cer"
+      pfx_args=()
+      if [ -n "${SERVER_PANEL_SIGN_PFX:-}" ]; then pfx_args=(-Pfx "$(cygpath -am "$SERVER_PANEL_SIGN_PFX")"); fi
+      powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/codesign.ps1 -File "$OUT_NATIVE/desktop/ServerPanel.exe" -CertOut "$(cygpath -am "$REPO_ROOT/build/desktop")/ServerPanel-codesign.cer" "${pfx_args[@]}"
+    else
+      echo "desktop client not Authenticode-signed (no certificate given)" >&2
     fi
     go run ./tools/signupdate sign "$DESKTOP_KEY" "$DESKTOP_VERSION" "$OUT_NATIVE/desktop/ServerPanel.exe" "$OUT_NATIVE/desktop/update.json"
   )

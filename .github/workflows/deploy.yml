@@ -4,19 +4,18 @@ name: Deploy
 # panel server with the package's deploy/upgrade.sh (database dump first,
 # automatic rollback on a failed health check). See docs/deploy-actions.md.
 #
-# - Run by hand: Actions -> Deploy -> Run workflow.
-# - Automatic after each merge to main only once the repository variable
-#   AUTO_DEPLOY is "true"; until then a push to main starts nothing.
+# A commit is deployed only after the CI workflow passed on it:
+# - Run by hand: Actions -> Deploy -> Run workflow. The gate waits for CI on
+#   the chosen commit (up to an hour) and stops if CI failed.
+# - Automatic once CI has passed on a push to main, but only when the
+#   repository variable AUTO_DEPLOY is "true" and the push changed more than
+#   documentation.
 
 on:
-  push:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches: [main]
-    paths-ignore:
-      - "docs/**"
-      - "**/*.md"
-      - "**/*.MD"
-      - "acceptance/**"
-      - "acceptance-results/**"
   workflow_dispatch:
 
 permissions:
@@ -29,18 +28,76 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  gate:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (vars.AUTO_DEPLOY == 'true' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      sha: ${{ steps.ci.outputs.sha }}
+      deploy: ${{ steps.ci.outputs.deploy }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: CI passed on this commit
+        id: ci
+        env:
+          EVENT: ${{ github.event_name }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          if [ "$EVENT" = workflow_run ]; then
+            sha=$RUN_SHA
+            # Skip pushes that only touched documentation or acceptance notes.
+            files=$(gh api "repos/$GH_REPO/commits/$sha" --jq '.files[].filename' || true)
+            code=$(printf '%s\n' "$files" | grep -Ev '^(docs/|acceptance/|acceptance-results/)|\.(md|MD)$' | grep -c . || true)
+            if [ -n "$files" ] && [ "$code" = 0 ]; then
+              echo "only documentation changed in ${sha:0:8}; nothing to deploy"
+              echo "deploy=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          else
+            sha=$GITHUB_SHA
+            # A deploy started by hand waits for CI on the same commit.
+            deadline=$(( $(date +%s) + 3600 ))
+            while :; do
+              run=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?head_sha=$sha&per_page=20" \
+                --jq '[.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch")] | first | "\(.status) \(.conclusion) \(.html_url)"')
+              case "$run" in
+                "completed success "*) echo "CI passed: ${run##* }"; break ;;
+                "completed "*) echo "::error::CI did not pass on ${sha:0:8}: $run"; exit 1 ;;
+                ""|null*) echo "::error::CI has not run on ${sha:0:8}. Push it to main (or run CI on it) first."; exit 1 ;;
+              esac
+              [ "$(date +%s)" -lt "$deadline" ] || { echo "::error::CI on ${sha:0:8} did not finish within an hour"; exit 1; }
+              echo "waiting for CI: $run"
+              sleep 30
+            done
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "deploy=true" >> "$GITHUB_OUTPUT"
+          echo "Deploying commit \`${sha:0:8}\` (CI passed)." >> "$GITHUB_STEP_SUMMARY"
+
   build:
-    if: github.event_name == 'workflow_dispatch' || vars.AUTO_DEPLOY == 'true'
+    needs: gate
+    if: needs.gate.outputs.deploy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.gate.outputs.sha }}
+      - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
@@ -60,13 +117,70 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "Release version: $version" >> "$GITHUB_STEP_SUMMARY"
 
+      # The Windows client goes into the package only when its update signing
+      # key is set (secret DESKTOP_UPDATE_KEY: the base64 key file that
+      # desktop/tools/signupdate made; clients trust only that key). A
+      # purchased code-signing certificate (secrets WINDOWS_CODESIGN_PFX,
+      # the .pfx in base64, and WINDOWS_CODESIGN_PASSWORD) also gives the exe
+      # an Authenticode signature. See packaging/README.md.
+      - name: Client signing keys
+        id: keys
+        env:
+          DESKTOP_UPDATE_KEY: ${{ secrets.DESKTOP_UPDATE_KEY }}
+          WINDOWS_CODESIGN_PFX: ${{ secrets.WINDOWS_CODESIGN_PFX }}
+        run: |
+          dir="$RUNNER_TEMP/keys"
+          install -d -m 700 "$dir"
+          if [ -n "$DESKTOP_UPDATE_KEY" ]; then
+            printf '%s' "$DESKTOP_UPDATE_KEY" | tr -d '\r\n ' > "$dir/desktop-update.key"
+            chmod 600 "$dir/desktop-update.key"
+            echo "update_key=$dir/desktop-update.key" >> "$GITHUB_OUTPUT"
+            echo "Windows client: built and update-signed." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::notice::DESKTOP_UPDATE_KEY is not set: this release carries no Windows client (the panel keeps serving none)."
+          fi
+          if [ -n "$WINDOWS_CODESIGN_PFX" ]; then
+            printf '%s' "$WINDOWS_CODESIGN_PFX" | base64 -d > "$dir/codesign.pfx" || { echo "::error::WINDOWS_CODESIGN_PFX is not base64"; exit 1; }
+            chmod 600 "$dir/codesign.pfx"
+            echo "pfx=$dir/codesign.pfx" >> "$GITHUB_OUTPUT"
+            sudo apt-get install -y -qq osslsigncode >/dev/null
+            echo "Windows client: Authenticode-signed with the purchased certificate." >> "$GITHUB_STEP_SUMMARY"
+          elif [ -n "$DESKTOP_UPDATE_KEY" ]; then
+            echo "::notice::WINDOWS_CODESIGN_PFX is not set: the client is not Authenticode-signed and Windows shows \"unknown publisher\"."
+          fi
+
       - name: Build release package
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          DESKTOP_UPDATE_KEY_FILE: ${{ steps.keys.outputs.update_key }}
+          SERVER_PANEL_SIGN_PFX: ${{ steps.keys.outputs.pfx }}
+          SERVER_PANEL_SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_CODESIGN_PASSWORD }}
+          SERVER_PANEL_UPDATE_SOURCE: ${{ vars.DESKTOP_UPDATE_SOURCE }}
         run: |
           OUT="build/release-$VERSION" PACKAGE="build/pkg/$VERSION.tar.gz" bash deploy/build-release.sh
 
-      - uses: actions/upload-artifact@v4
+      - name: Remove the signing keys
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/keys"
+
+      - name: winget manifests for this client
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          SOURCE: ${{ vars.DESKTOP_UPDATE_SOURCE || vars.PANEL_PUBLIC_URL }}
+        run: |
+          exe="build/release-$VERSION/desktop/ServerPanel.exe"
+          [ -f "$exe" ] || { echo "no Windows client in this release"; exit 0; }
+          client=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "build/release-$VERSION/desktop/update.json" | head -n 1)
+          python3 deploy/ci/winget-manifests.py "$client" "$exe" "${SOURCE:-}" build/winget
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: winget-${{ steps.version.outputs.version }}
+          path: build/winget
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v5
         with:
           name: release-${{ steps.version.outputs.version }}
           path: build/pkg/${{ steps.version.outputs.version }}.tar.gz
@@ -74,7 +188,7 @@ jobs:
           retention-days: 7
 
   deploy:
-    needs: build
+    needs: [gate, build]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -83,12 +197,13 @@ jobs:
       SERVER_USER: ${{ secrets.SERVER_USER }}
       SERVER_PORT: ${{ secrets.SERVER_PORT }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
+          ref: ${{ needs.gate.outputs.sha }}
           sparse-checkout: deploy/ci
           sparse-checkout-cone-mode: false
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v6
         with:
           name: release-${{ needs.build.outputs.version }}
           path: pkg
@@ -147,20 +262,38 @@ jobs:
           scp -q "pkg/$VERSION.tar.gz" deploy/ci/remote-deploy.sh "panel:server-panel-deploy/"
 
       - name: Upgrade the panel
+        id: upgrade
         run: |
           # shellcheck disable=SC2029  # VERSION is meant to expand here; it was checked in the build job
-          ssh panel "bash ~/server-panel-deploy/remote-deploy.sh '$VERSION' ~/server-panel-deploy/'$VERSION'.tar.gz"
+          ssh panel "bash ~/server-panel-deploy/remote-deploy.sh '$VERSION' ~/server-panel-deploy/'$VERSION'.tar.gz" | tee upgrade.log
+          port=$(sed -n 's/^PANEL_HTTPS_PORT=\([0-9][0-9]*\)$/\1/p' upgrade.log | tail -n 1)
+          echo "https_port=${port:-8443}" >> "$GITHUB_OUTPUT"
           echo "Deployed $VERSION to the panel server." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Check the public address
-        if: vars.PANEL_PUBLIC_URL != ''
-        continue-on-error: true
         env:
           PANEL_PUBLIC_URL: ${{ vars.PANEL_PUBLIC_URL }}
+          HTTPS_PORT: ${{ steps.upgrade.outputs.https_port }}
         run: |
-          # Reachability only: the panel may use a self-signed certificate.
-          curl -fsS -k -m 15 "${PANEL_PUBLIC_URL%/}/health" >/dev/null \
-            || echo "::warning::the panel is healthy on the server but ${PANEL_PUBLIC_URL%/}/health did not answer from GitHub"
+          # The address people open. Without PANEL_PUBLIC_URL it is the
+          # panel's own HTTPS port on the server address.
+          url=${PANEL_PUBLIC_URL:-https://$SERVER_HOST:${HTTPS_PORT:-8443}}
+          url=${url%/}
+          case "$url" in
+            http://*) echo "::warning::$url is plain HTTP: sign-ins and sessions cross the network unencrypted. Serve the panel over HTTPS and set PANEL_PUBLIC_URL to the https:// address." ;;
+          esac
+          # Reachability only: the panel may still use its self-signed certificate.
+          if body=$(curl -fsS -k -m 20 --retry 3 --retry-delay 5 "$url/health"); then
+            echo "Public address $url answers /health." >> "$GITHUB_STEP_SUMMARY"
+            if ! curl -fsS -m 20 -o /dev/null "$url/health" 2>/dev/null; then
+              echo "::notice::$url answers, but with a certificate browsers do not trust (self-signed or wrong name)."
+              echo "The certificate at $url is not trusted by browsers yet." >> "$GITHUB_STEP_SUMMARY"
+            fi
+            : "$body"
+          else
+            echo "::warning::the panel is healthy on the server, but $url/health did not answer from GitHub. Check the firewall or security group for that port, or set PANEL_PUBLIC_URL."
+            echo "Public address $url did not answer from GitHub." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Remove the SSH key
         if: always()
@@ -170,7 +303,7 @@ jobs:
   # deployed version and the deploy result. GitHub emails it to everyone who
   # watches the repository's releases (Watch -> Custom -> Releases).
   release:
-    needs: [build, deploy]
+    needs: [gate, build, deploy]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -179,9 +312,11 @@ jobs:
       VERSION: ${{ needs.build.outputs.version }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      SHA: ${{ needs.gate.outputs.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
+          ref: ${{ needs.gate.outputs.sha }}
           fetch-depth: 0
 
       - name: Publish release notes
@@ -192,17 +327,17 @@ jobs:
           fi
           previous=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name 2>/dev/null || true)
           if [ -n "$previous" ] && git rev-parse -q --verify "refs/tags/$previous" >/dev/null; then
-            range="$previous..$GITHUB_SHA"
+            range="$previous..$SHA"
           else
             previous=""
-            range="$GITHUB_SHA"
+            range="$SHA"
           fi
           number=${VERSION##*-r}
           {
             echo "## 部署结果"
             echo
             echo "- 版本：\`$VERSION\`"
-            echo "- 提交：\`${GITHUB_SHA:0:8}\`"
+            echo "- 提交：\`${SHA:0:8}\`"
             echo "- 时间：$(TZ=Asia/Singapore date '+%Y-%m-%d %H:%M') (UTC+8)"
             echo "- 结果：已部署到面板服务器，健康检查通过"
             echo "- 运行记录：$GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID"
@@ -234,5 +369,5 @@ jobs:
               echo "- 没有新的代码提交"
             fi
           } > notes.md
-          gh release create "$VERSION" --target "$GITHUB_SHA" --title "$VERSION" --notes-file notes.md
+          gh release create "$VERSION" --target "$SHA" --title "$VERSION" --notes-file notes.md
           cat notes.md >> "$GITHUB_STEP_SUMMARY"
