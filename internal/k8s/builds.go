@@ -259,13 +259,13 @@ func (s *Service) StartBuild(ctx context.Context, user hosts.User, clusterID, so
 		_ = s.Store.saveBuild(ctx, build)
 		return Build{}, err
 	}
-	build.TaskID = task.ID
-	// The task may already have saved a newer state: only add the task ID.
+	// The task may already be saving a newer state (image, commit): only add
+	// the task ID, atomically, so nothing the task wrote is lost.
+	_ = s.Store.setBuildTaskID(ctx, build.ID, task.ID)
 	if current, err := s.Store.build(ctx, build.ID); err == nil {
-		current.TaskID = task.ID
 		build = current
 	}
-	_ = s.Store.saveBuild(ctx, build)
+	build.TaskID = task.ID
 	return build, nil
 }
 
@@ -371,6 +371,9 @@ func (b *buildTask) run(ctx context.Context, t *taskContext, step int) error {
 	if err != nil {
 		return err
 	}
+	// Every save the task makes carries its own ID, so a save here never
+	// drops the one StartBuild recorded.
+	build.TaskID = t.task.ID
 	switch step {
 	case 0:
 		return b.prepare(ctx, t, build, source)
