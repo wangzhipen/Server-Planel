@@ -633,6 +633,17 @@ func NewServer(services Services) *Server {
 		}
 		cancel()
 	}
+	if services.Settings != nil && services.Database != nil {
+		// Keep Kubernetes, the VM lab and plugins visible after an upgrade on
+		// a panel that already uses them (they are hidden by default).
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		if value, seeded, err := services.Settings.SeedModulesFromUse(ctx, services.Database); err != nil {
+			log.Printf("panel modules: %v", err)
+		} else if seeded {
+			log.Printf("panel modules: first start with module switches: k8s=%t vmlab=%t plugins=%t mcp=%t", value.K8s, value.VMLab, value.Plugins, value.MCP)
+		}
+		cancel()
+	}
 	if services.Auth != nil && services.Settings != nil {
 		settingsService := services.Settings
 		services.Auth.SetPolicySource(func(ctx context.Context) auth.Policy {

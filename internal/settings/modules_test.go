@@ -2,7 +2,10 @@ package settings
 
 import (
 	"context"
+	"database/sql"
 	"testing"
+
+	_ "modernc.org/sqlite"
 )
 
 func TestModulesAreOffUntilSavedAndKept(t *testing.T) {
@@ -53,5 +56,47 @@ func TestModulesTravelWithSettingsExport(t *testing.T) {
 	}
 	if loaded, _ := target.Modules(ctx); loaded != (Modules{K8s: true}) {
 		t.Fatalf("modules after an import without them=%+v", loaded)
+	}
+}
+
+func TestModulesSeedFromWhatThePanelAlreadyUses(t *testing.T) {
+	ctx := context.Background()
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	for _, statement := range []string{
+		"CREATE TABLE k8s_clusters (id TEXT)",
+		"INSERT INTO k8s_clusters VALUES ('c1')",
+		"CREATE TABLE plugins (id TEXT, built_in BOOLEAN)",
+		"INSERT INTO plugins VALUES ('builtin', 1)",
+		// no vmlab_instances table: that module never started
+	} {
+		if _, err := db.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store := &memoryStore{values: map[string]string{}}
+	service := NewService(store)
+	value, seeded, err := service.SeedModulesFromUse(ctx, db)
+	if err != nil || !seeded || value != (Modules{K8s: true}) {
+		t.Fatalf("seeded=%t modules=%+v err=%v, want only k8s on", seeded, value, err)
+	}
+	if _, err := db.Exec("INSERT INTO plugins VALUES ('mine', 0)"); err != nil {
+		t.Fatal(err)
+	}
+	// Seeding happens once; an administrator's later choice is kept.
+	if _, err := service.SaveModules(ctx, Modules{}); err != nil {
+		t.Fatal(err)
+	}
+	value, seeded, err = service.SeedModulesFromUse(ctx, db)
+	if err != nil || seeded || value != (Modules{}) {
+		t.Fatalf("second seed: seeded=%t modules=%+v err=%v", seeded, value, err)
+	}
+	fresh := NewService(&memoryStore{values: map[string]string{}})
+	if value, _, _ := fresh.SeedModulesFromUse(ctx, db); value != (Modules{K8s: true, Plugins: true}) {
+		t.Fatalf("installed plugin: modules=%+v", value)
 	}
 }
