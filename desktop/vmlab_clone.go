@@ -164,13 +164,15 @@ func (l *Lab) copyNeedsMB(disk string) int64 {
 }
 
 func (l *Lab) clone(sourceID string, request labCloneRequest) (*labJob, labVM, error) {
-	engine := l.refreshEngine(false)
-	if !engine.Found {
-		return nil, labVM{}, errors.New("install QEMU first")
-	}
+	// Check what the user typed before the engine, so a bad name is
+	// reported as such even where QEMU is not installed yet.
 	request.Name = strings.TrimSpace(request.Name)
 	if err := l.checkNewName(request.Name); err != nil {
 		return nil, labVM{}, err
+	}
+	engine := l.refreshEngine(false)
+	if !engine.Found {
+		return nil, labVM{}, errors.New("install QEMU first")
 	}
 	if !validAgentCommand(request.AgentCommand) {
 		return nil, labVM{}, errors.New("the Agent install command is not the panel's own")
@@ -586,13 +588,13 @@ func checkImportedDisk(ctx context.Context, qemuImg, path string) error {
 }
 
 func (l *Lab) importMachine(request labImportRequest) (*labJob, labVM, error) {
-	engine := l.refreshEngine(false)
-	if !engine.Found {
-		return nil, labVM{}, errors.New("install QEMU first")
-	}
 	path := filepath.Clean(strings.Trim(strings.TrimSpace(request.Path), `"`))
 	if !filepath.IsAbs(path) {
 		return nil, labVM{}, errors.New("enter the full path of the file or its folder, like D:\\Downloads")
+	}
+	engine := l.refreshEngine(false)
+	if !engine.Found {
+		return nil, labVM{}, errors.New("install QEMU first")
 	}
 	if isForeignDisk(path) {
 		return l.importDisk(request, path, engine)
