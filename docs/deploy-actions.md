@@ -46,3 +46,18 @@
 - 构建失败：服务器没有任何改动。
 - 升级失败：`upgrade.sh` 已经自动回滚到原来的版本，Actions 日志会显示当前运行的版本。完整日志在服务器 `/var/log/server-panel/upgrade-<时间>.log`。
 - 解压后的发布包放在服务器 `/root/incoming/<版本>`，只保留最近 2 个。
+
+## 部署通知邮件
+
+每次部署成功后，工作流会建一个 GitHub Release（标签就是部署的版本号），内容是：
+
+- 部署结果：版本、提交、时间、运行记录链接；
+- `changelog.json` 里这个发布号（r<N>）的更新说明；
+- 自上一次部署以来的全部提交（最多 100 条）。
+
+GitHub 会把新 Release 发邮件给关注了仓库发布的人。要收到邮件：
+
+1. 打开仓库页面，点右上角 **Watch → Custom**，勾选 **Releases**，点 Apply。
+2. 在 GitHub **Settings → Notifications** 里确认 **Email** 通知已打开，邮件会发到这里设置的通知邮箱（可在 **Custom routing** 里为这个仓库单独指定）。
+
+部署失败时没有 Release；GitHub 默认会把工作流失败的通知发给触发它的人。

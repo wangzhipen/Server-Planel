@@ -165,3 +165,74 @@ jobs:
       - name: Remove the SSH key
         if: always()
         run: rm -rf ~/.ssh
+
+  # A GitHub Release per deployed version: what changed since the previous
+  # deployed version and the deploy result. GitHub emails it to everyone who
+  # watches the repository's releases (Watch -> Custom -> Releases).
+  release:
+    needs: [build, deploy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Publish release notes
+        run: |
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            echo "release $VERSION already exists (this version was deployed before); nothing to publish"
+            exit 0
+          fi
+          previous=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name 2>/dev/null || true)
+          if [ -n "$previous" ] && git rev-parse -q --verify "refs/tags/$previous" >/dev/null; then
+            range="$previous..$GITHUB_SHA"
+          else
+            previous=""
+            range="$GITHUB_SHA"
+          fi
+          number=${VERSION##*-r}
+          {
+            echo "## 部署结果"
+            echo
+            echo "- 版本：\`$VERSION\`"
+            echo "- 提交：\`${GITHUB_SHA:0:8}\`"
+            echo "- 时间：$(TZ=Asia/Singapore date '+%Y-%m-%d %H:%M') (UTC+8)"
+            echo "- 结果：已部署到面板服务器，健康检查通过"
+            echo "- 运行记录：$GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID"
+            echo
+            # The release's own entry in the changelog the panel shows (r<N>).
+            NUMBER="$number" python3 - <<'PY'
+          import json, os
+          number = int(os.environ["NUMBER"])
+          entries = json.load(open("internal/changelog/changelog.json", encoding="utf-8"))
+          items = [i for e in entries if int(e.get("release", 0)) == number for i in e.get("items", [])]
+          if items:
+              print(f"## 更新说明（r{number}）\n")
+              for item in items:
+                  print(f"- {item.get('zh') or item.get('en', '')}")
+              print()
+          PY
+            if [ -n "$previous" ]; then
+              echo "## 自上次部署（\`$previous\`）以来的提交"
+            else
+              echo "## 最近的提交"
+            fi
+            echo
+            # shellcheck disable=SC2016  # backticks are Markdown, not a command
+            commits=$(git log --no-merges --format='- %s (`%h`)' "$range" | head -n 100)
+            if [ -n "$commits" ]; then
+              printf '%s\n' "$commits"
+              if [ -z "$previous" ]; then echo; echo "（第一次发布，只列出最近 100 条）"; fi
+            else
+              echo "- 没有新的代码提交"
+            fi
+          } > notes.md
+          gh release create "$VERSION" --target "$GITHUB_SHA" --title "$VERSION" --notes-file notes.md
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"
