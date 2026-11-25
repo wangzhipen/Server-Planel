@@ -1016,13 +1016,20 @@ export function ProductTasksPage({ compact = false }: { compact?: boolean } = {}
                         }`}
                       >
                         {id !== "—" && (
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() => toggleSelect(id)}
+                          <PlainButton
+                            type="button"
+                            role="checkbox"
+                            aria-checked={checked}
                             aria-label={taskTitle(value(item, "name", "id"))}
-                            className="mt-1 h-4 w-4 shrink-0 rounded border"
-                          />
+                            onClick={() => toggleSelect(id)}
+                            className={`mt-1 flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                              checked
+                                ? "border-primary bg-primary text-primary-foreground"
+                                : "border-input bg-background hover:bg-muted"
+                            }`}
+                          >
+                            {checked && <CheckCircle2 className="h-3 w-3" />}
+                          </PlainButton>
                         )}
                         <PlainButton
                           type="button"
@@ -1035,7 +1042,7 @@ export function ProductTasksPage({ compact = false }: { compact?: boolean } = {}
                                 {taskTitle(value(item, "name", "id"))}
                               </p>
                               {attempt > 1 && (
-                                <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                                <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
                                   #{attempt}
                                 </span>
                               )}
