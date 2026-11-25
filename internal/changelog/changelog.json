@@ -1,5 +1,16 @@
 [
   {
+    "release": 436,
+    "date": "2026-11-25",
+    "items": [
+      {"area":"panel","zh":"系统设置新增「功能模块」：K8s、虚拟机实验室、MCP、插件默认隐藏，按需打开；升级时已在用的模块自动保持打开","en":"Settings adds Modules: K8s, VM lab, MCP and plugins are hidden by default and can be turned on; modules already in use stay on after the upgrade"},
+      {"area":"panel","zh":"面板自身的备份推到异地后，每周自动取回做一次恢复演练，失败或太久没通过会告警","en":"Once the panel's own backup is copied offsite, it is fetched back and restored in a weekly drill; a failed or overdue drill raises an alert"},
+      {"area":"panel","zh":"版本号统一为 1.1.0，关于页和客户端显示一致；首屏加载更小","en":"One version number, 1.1.0, shown alike in About and the client; a smaller first screen"},
+      {"area":"panel","zh":"修复：终端常用命令可被其他账号修改或删除、PostgreSQL 上授权主机列表报错、未装 Agent 的主机打开远程桌面提示无权限","en":"Fixed: terminal snippets could be changed or deleted by other accounts, the granted hosts list failed on PostgreSQL, and remote desktop on a host without an Agent reported no permission"},
+      {"area":"client","zh":"客户端随每次部署签名发布，已安装的客户端会提示更新；客户端和面板版本不同时，关于页说明原因","en":"The client is signed and published with every deploy, so installed clients are offered the update; About explains when the client and the panel differ"}
+    ]
+  },
+  {
     "release": 435,
     "date": "2026-11-25",
     "items": [

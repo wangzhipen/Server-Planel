@@ -103,8 +103,14 @@ func TestDesktopVersionsAgree(t *testing.T) {
 // setting that could disagree with it.
 func TestDeployWorkflowDerivesTheIdentityFromVERSION(t *testing.T) {
 	workflow := readRepoFile(t, ".github/workflows/deploy.yml")
-	if !strings.Contains(workflow, "< VERSION)") {
-		t.Error("deploy.yml does not read the VERSION file for the release identity")
+	if !strings.Contains(workflow, "deploy/ci/release-version.sh") {
+		t.Error("deploy.yml does not take the release identity from deploy/ci/release-version.sh")
+	}
+	if !strings.Contains(readRepoFile(t, ".github/workflows/ci.yml"), "deploy/ci/release-version.sh") {
+		t.Error("the CI package job does not name its package with deploy/ci/release-version.sh")
+	}
+	if !strings.Contains(readRepoFile(t, "deploy/ci/release-version.sh"), "< VERSION)") {
+		t.Error("deploy/ci/release-version.sh does not read the VERSION file for the release identity")
 	}
 	if strings.Contains(workflow, "RELEASE_LINE") {
 		t.Error("deploy.yml uses RELEASE_LINE again; the product version comes from VERSION")

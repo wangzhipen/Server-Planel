@@ -42,6 +42,7 @@ jobs:
     outputs:
       sha: ${{ steps.ci.outputs.sha }}
       deploy: ${{ steps.ci.outputs.deploy }}
+      ci_run: ${{ steps.ci.outputs.ci_run }}
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -51,9 +52,11 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
         run: |
           if [ "$EVENT" = workflow_run ]; then
             sha=$RUN_SHA
+            ci_run=$RUN_ID
             # Skip pushes that only touched documentation or acceptance notes.
             files=$(gh api "repos/$GH_REPO/commits/$sha" --jq '.files[].filename' || true)
             code=$(printf '%s\n' "$files" | grep -Ev '^(docs/|acceptance/|acceptance-results/)|\.(md|MD)$' | grep -c . || true)
@@ -68,19 +71,20 @@ jobs:
             deadline=$(( $(date +%s) + 3600 ))
             while :; do
               run=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?head_sha=$sha&per_page=20" \
-                --jq '[.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch")] | first | "\(.status) \(.conclusion) \(.html_url)"')
+                --jq '[.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch")] | first | "\(.status) \(.conclusion) \(.id) \(.html_url)"')
               case "$run" in
-                "completed success "*) echo "CI passed: ${run##* }"; break ;;
+                "completed success "*) echo "CI passed: ${run##* }"; ci_run=$(echo "$run" | cut -d' ' -f3); break ;;
                 "completed "*) echo "::error::CI did not pass on ${sha:0:8}: $run"; exit 1 ;;
                 ""|null*) echo "::error::CI has not run on ${sha:0:8}. Push it to main (or run CI on it) first."; exit 1 ;;
               esac
               [ "$(date +%s)" -lt "$deadline" ] || { echo "::error::CI on ${sha:0:8} did not finish within an hour"; exit 1; }
               echo "waiting for CI: $run"
-              sleep 30
+              sleep 15
             done
           fi
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "deploy=true" >> "$GITHUB_OUTPUT"
+          echo "ci_run=${ci_run:-}" >> "$GITHUB_OUTPUT"
           echo "Deploying commit \`${sha:0:8}\` (CI passed)." >> "$GITHUB_STEP_SUMMARY"
 
   build:
@@ -88,6 +92,10 @@ jobs:
     if: needs.gate.outputs.deploy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    permissions:
+      contents: read
+      # to fetch the package the CI run already built
+      actions: read
     outputs:
       version: ${{ steps.version.outputs.version }}
       product: ${{ steps.version.outputs.product }}
@@ -99,29 +107,36 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+          # the build cache below holds the release builds too
+          cache: false
       - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+      # Go module and build cache and build/cache (built web app, desktop
+      # interface) as the CI package job on main last saved them, so only
+      # what changed is compiled again.
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            build/cache
+          key: release-build-${{ runner.os }}-${{ hashFiles('go.sum', 'desktop/go.sum') }}-${{ needs.gate.outputs.sha }}
+          restore-keys: |
+            release-build-${{ runner.os }}-${{ hashFiles('go.sum', 'desktop/go.sum') }}-
+            release-build-${{ runner.os }}-
 
       - name: Release version
         id: version
+        # v<x.y.z>-<commit>-r<N> from the VERSION file and the changelog; the
+        # CI package job names its package with the same script.
         run: |
-          # v<x.y.z>-<commit>-r<N>, the form the panel and its Agents expect
-          # (docs/versioning.md). x.y.z is the product version in the VERSION
-          # file without its prerelease part; N is the newest release number in
-          # internal/changelog/changelog.json.
-          product=$(tr -d ' \r\n' < VERSION)
-          core=${product%%+*}
-          core=${core%%-*}
-          echo "$core" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "::error::VERSION holds '$product', not a semantic version"; exit 1; }
-          number=$(python3 -c 'import json; print(max(int(e["release"]) for e in json.load(open("internal/changelog/changelog.json"))))')
-          version="v${core}-$(git rev-parse --short=8 HEAD)-r${number}"
-          echo "$version" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+-[0-9a-f]{7,40}-r[0-9]+$' || { echo "::error::bad release version $version"; exit 1; }
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "product=$product" >> "$GITHUB_OUTPUT"
-          echo "Release version: $version (product version $product)" >> "$GITHUB_STEP_SUMMARY"
+          out=$(bash deploy/ci/release-version.sh)
+          echo "$out" >> "$GITHUB_OUTPUT"
+          echo "$out"
+          echo "Release version: $(echo "$out" | sed -n 's/^version=//p') (product version $(echo "$out" | sed -n 's/^product=//p'))" >> "$GITHUB_STEP_SUMMARY"
 
       # The Windows client goes into the package only when its update signing
       # key is set (secret DESKTOP_UPDATE_KEY: the base64 key file that
@@ -158,6 +173,19 @@ jobs:
             echo "::notice::WINDOWS_CODESIGN_PFX is not set: the client is not Authenticode-signed and Windows shows \"unknown publisher\"."
           fi
 
+      # CI on main builds the server package of every commit (job "package"),
+      # while its tests run. Take that one instead of building it again.
+      - name: Package built by CI
+        id: reuse
+        if: needs.gate.outputs.ci_run != ''
+        continue-on-error: true
+        uses: actions/download-artifact@v6
+        with:
+          name: release-${{ steps.version.outputs.version }}
+          path: build/pkg
+          run-id: ${{ needs.gate.outputs.ci_run }}
+          github-token: ${{ github.token }}
+
       - name: Build release package
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -166,7 +194,17 @@ jobs:
           SERVER_PANEL_SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_CODESIGN_PASSWORD }}
           SERVER_PANEL_UPDATE_SOURCE: ${{ vars.DESKTOP_UPDATE_SOURCE }}
         run: |
-          OUT="build/release-$VERSION" PACKAGE="build/pkg/$VERSION.tar.gz" bash deploy/build-release.sh
+          package="build/pkg/$VERSION.tar.gz"
+          if [ -f "$package" ]; then
+            echo "Server package: taken from CI run ${{ needs.gate.outputs.ci_run }} (not built again)." >> "$GITHUB_STEP_SUMMARY"
+            # CI never holds the update signing key: the client is built here.
+            if [ -n "$DESKTOP_UPDATE_KEY_FILE" ]; then
+              bash deploy/ci/add-desktop-client.sh "$VERSION" "$package"
+            fi
+          else
+            echo "Server package: built here (CI had none for this commit)." >> "$GITHUB_STEP_SUMMARY"
+            OUT="build/release-$VERSION" PACKAGE="$package" bash deploy/build-release.sh
+          fi
 
       - name: Remove the signing keys
         if: always()
@@ -266,9 +304,10 @@ jobs:
           chmod 600 ~/.ssh/config
 
       - name: Upload release package
+        timeout-minutes: 12
         run: |
-          ssh panel 'install -d -m 700 ~/server-panel-deploy'
-          scp -q "pkg/$VERSION.tar.gz" deploy/ci/remote-deploy.sh "panel:server-panel-deploy/"
+          bash deploy/ci/upload-package.sh "pkg/$VERSION.tar.gz" server-panel-deploy
+          for try in 1 2 3; do timeout 60 scp -q deploy/ci/remote-deploy.sh "panel:server-panel-deploy/" && break; [ "$try" != 3 ] || exit 1; done
 
       - name: Upgrade the panel
         id: upgrade

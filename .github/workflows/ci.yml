@@ -153,3 +153,59 @@ jobs:
           path: build/browser-ci
           if-no-files-found: ignore
           retention-days: 7
+
+  # The release package of every commit on main, built while the tests run.
+  # The Deploy workflow takes it instead of building it again, and adds the
+  # Windows client there (only Deploy holds the update signing key). Its
+  # build cache is the one Deploy falls back to.
+  package:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            build/cache
+          key: release-build-${{ runner.os }}-${{ hashFiles('go.sum', 'desktop/go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            release-build-${{ runner.os }}-${{ hashFiles('go.sum', 'desktop/go.sum') }}-
+            release-build-${{ runner.os }}-
+      - name: Release version
+        id: version
+        run: |
+          out=$(bash deploy/ci/release-version.sh)
+          echo "$out" >> "$GITHUB_OUTPUT"
+          echo "$out"
+      - name: Build the server package
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: OUT="build/release-$VERSION" PACKAGE="build/pkg/$VERSION.tar.gz" bash deploy/build-release.sh
+      # The Windows interface for the client, kept in build/cache for Deploy.
+      - name: Desktop interface for the cache
+        run: |
+          key="build/cache/desktop-ui/$(git rev-parse HEAD:frontend)-$(git rev-parse HEAD:docs/manual | cut -c1-12)"
+          [ -f "$key/app.zip" ] && exit 0
+          (cd frontend && npm ci --no-audit --no-fund && npx vite build --config vite.desktop.config.ts --logLevel warn)
+          mkdir -p "$key.tmp" && (cd desktop && go run ./tools/packui ../frontend/dist-desktop "../$key.tmp/app.zip") && mv "$key.tmp" "$key"
+          ls -dt build/cache/desktop-ui/*/ | tail -n +4 | xargs -r rm -rf
+      - uses: actions/upload-artifact@v5
+        with:
+          name: release-${{ steps.version.outputs.version }}
+          path: build/pkg/${{ steps.version.outputs.version }}.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+          # already gzip
+          compression-level: 0

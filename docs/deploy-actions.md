@@ -1,6 +1,6 @@
 # 用 GitHub Actions 自动部署
 
-`.github/workflows/deploy.yml` 在 GitHub 上用 `deploy/build-release.sh` 构建发布包，通过 SSH 传到面板服务器，再执行包里的 `deploy/upgrade.sh`。升级前先备份数据库，健康检查不过会自动回滚（见 [upgrade.md](upgrade.md)）。
+`.github/workflows/deploy.yml` 取 CI 已用 `deploy/build-release.sh` 打好的发布包（没有就自己构建），通过 SSH 传到面板服务器，再执行包里的 `deploy/upgrade.sh`。升级前先备份数据库，健康检查不过会自动回滚（见 [upgrade.md](upgrade.md)）。
 
 ## 什么时候会部署
 
@@ -13,6 +13,13 @@
 版本号按面板约定生成：`v<x.y.z>-<提交前 8 位>-r<N>`。`x.y.z` 取仓库根目录 `VERSION` 文件里的产品版本（去掉 `-rc.1` 这类预发布后缀），`N` 取 `internal/changelog/changelog.json` 里最大的发布号。要换 `x.y.z`，改 `VERSION`（同时改 `frontend/package.json`，CI 会检查两者一致），见 [versioning.md](versioning.md)。以前的仓库变量 `RELEASE_LINE` 已不再使用，设了也不起作用。同一个提交已经在运行时，再部署一次会直接跳过。
 
 升级成功后，`release` 任务会以这个版本号建一个 GitHub Release（已存在就覆盖附件），把发布包 `<版本号>.tar.gz` 作为附件挂上去。React 界面（`web/static/react`）不在 git 里，每次由构建现做，所以要找回某次部署的界面，从这里下载发布包。
+
+## 部署为什么快
+
+- **不重复构建**：推送到 main 时，CI 的 `package` 任务在跑测试的同时就把这个提交的服务器发布包打好（和部署同一个版本号，见 `deploy/ci/release-version.sh`）。部署直接取用这个包，只在设置了 `DESKTOP_UPDATE_KEY` 时补上 Windows 客户端（`deploy/ci/add-desktop-client.sh`，签名密钥只在部署工作流里）。CI 没有这个包（旧提交，或包已过 7 天保留期）时，部署自己完整构建一次。
+- **编译缓存**：Go 模块、Go 编译缓存和 `build/cache`（构建好的网页和客户端界面）由 CI 的 `package` 任务保存，部署自己构建时读取，只重新编译改过的部分。
+- **分段并行上传**：GitHub 到服务器的单条连接大约 1 MB/s，偶尔会卡住十几分钟。`deploy/ci/upload-package.sh` 把发布包切成 4 段同时传，每段 150 秒没传完就重传（最多 3 次），服务器拼好后核对整个包的 SHA-256。整个上传步骤最多 12 分钟。
+- 换更强的压缩不划算：xz 只比现在的 gzip 小约 20%（89 MB 到 72 MB），却要多花两分钟以上压缩。
 
 ## 服务器上要准备的
 
