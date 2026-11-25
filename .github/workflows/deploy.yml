@@ -1,0 +1,167 @@
+name: Deploy
+
+# Builds a release package with deploy/build-release.sh and installs it on the
+# panel server with the package's deploy/upgrade.sh (database dump first,
+# automatic rollback on a failed health check). See docs/deploy-actions.md.
+#
+# - Run by hand: Actions -> Deploy -> Run workflow.
+# - Automatic after each merge to main only once the repository variable
+#   AUTO_DEPLOY is "true"; until then a push to main starts nothing.
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+      - "**/*.MD"
+      - "acceptance/**"
+      - "acceptance-results/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deploy at a time; a newer merge waits instead of cancelling an upgrade
+# that is half way.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' || vars.AUTO_DEPLOY == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Release version
+        id: version
+        env:
+          RELEASE_LINE: ${{ vars.RELEASE_LINE }}
+        run: |
+          # v<x.y.z>-<commit>-r<N>, the form the panel and its Agents expect.
+          # N is the newest release number in internal/changelog/changelog.json.
+          line=${RELEASE_LINE:-v1.1.0}
+          number=$(python3 -c 'import json; print(max(int(e["release"]) for e in json.load(open("internal/changelog/changelog.json"))))')
+          version="${line}-$(git rev-parse --short=8 HEAD)-r${number}"
+          echo "$version" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+-[0-9a-f]{7,40}-r[0-9]+$' || { echo "::error::bad release version $version (check RELEASE_LINE)"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Release version: $version" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build release package
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          OUT="build/release-$VERSION" PACKAGE="build/pkg/$VERSION.tar.gz" bash deploy/build-release.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ steps.version.outputs.version }}
+          path: build/pkg/${{ steps.version.outputs.version }}.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      SERVER_HOST: ${{ secrets.SERVER_HOST }}
+      SERVER_USER: ${{ secrets.SERVER_USER }}
+      SERVER_PORT: ${{ secrets.SERVER_PORT }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: deploy/ci
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-${{ needs.build.outputs.version }}
+          path: pkg
+
+      - name: Check server settings
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          missing=""
+          [ -n "$SERVER_HOST" ] || missing="$missing SERVER_HOST"
+          [ -n "$SERVER_USER" ] || missing="$missing SERVER_USER"
+          [ -n "$SSH_PRIVATE_KEY" ] || missing="$missing SSH_PRIVATE_KEY"
+          if [ -n "$missing" ]; then
+            echo "::error::Add these repository secrets (Settings -> Secrets and variables -> Actions):$missing"
+            exit 1
+          fi
+          case "${SERVER_PORT:-22}" in (*[!0-9]*|'') echo "::error::SERVER_PORT must be a number"; exit 1;; esac
+
+      - name: Set up SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SERVER_KNOWN_HOSTS: ${{ secrets.SERVER_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keygen -y -f ~/.ssh/deploy_key >/dev/null || { echo "::error::SSH_PRIVATE_KEY is not a valid private key (or has a passphrase)"; exit 1; }
+          port=${SERVER_PORT:-22}
+          if [ -n "$SERVER_KNOWN_HOSTS" ]; then
+            printf '%s\n' "$SERVER_KNOWN_HOSTS" | tr -d '\r' > ~/.ssh/known_hosts
+          else
+            echo "::warning::SERVER_KNOWN_HOSTS is not set; trusting the host key the server offers now. Add it as a secret to protect against a fake server."
+            ssh-keyscan -p "$port" -T 15 "$SERVER_HOST" > ~/.ssh/known_hosts 2>/dev/null
+            [ -s ~/.ssh/known_hosts ] || { echo "::error::cannot reach $SERVER_HOST on port $port"; exit 1; }
+            ssh-keygen -l -f ~/.ssh/known_hosts
+          fi
+          chmod 600 ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<EOF
+          Host panel
+            HostName $SERVER_HOST
+            User $SERVER_USER
+            Port $port
+            IdentityFile ~/.ssh/deploy_key
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+            UserKnownHostsFile ~/.ssh/known_hosts
+            ServerAliveInterval 30
+            ServerAliveCountMax 10
+            ConnectTimeout 20
+          EOF
+          chmod 600 ~/.ssh/config
+
+      - name: Upload release package
+        run: |
+          ssh panel 'install -d -m 700 ~/server-panel-deploy'
+          scp -q "pkg/$VERSION.tar.gz" deploy/ci/remote-deploy.sh "panel:server-panel-deploy/"
+
+      - name: Upgrade the panel
+        run: |
+          # shellcheck disable=SC2029  # VERSION is meant to expand here; it was checked in the build job
+          ssh panel "bash ~/server-panel-deploy/remote-deploy.sh '$VERSION' ~/server-panel-deploy/'$VERSION'.tar.gz"
+          echo "Deployed $VERSION to the panel server." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check the public address
+        if: vars.PANEL_PUBLIC_URL != ''
+        continue-on-error: true
+        env:
+          PANEL_PUBLIC_URL: ${{ vars.PANEL_PUBLIC_URL }}
+        run: |
+          # Reachability only: the panel may use a self-signed certificate.
+          curl -fsS -k -m 15 "${PANEL_PUBLIC_URL%/}/health" >/dev/null \
+            || echo "::warning::the panel is healthy on the server but ${PANEL_PUBLIC_URL%/}/health did not answer from GitHub"
+
+      - name: Remove the SSH key
+        if: always()
+        run: rm -rf ~/.ssh
