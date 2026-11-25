@@ -122,11 +122,15 @@ func agentComposePathValid(request protocol.DockerRequest) bool {
 	if err != nil {
 		return false
 	}
-	if dockerservice.GeneralComposePath(filepath.Clean(resolved)) {
-		return true
-	}
+	// When the operator configured PANEL_AGENT_DOCKER_COMPOSE_ROOTS, that list
+	// is the allowlist: only compose files that resolve inside one of those
+	// roots are accepted. Without it, existing projects anywhere outside the
+	// system directories are managed in place, as well as the default roots.
 	roots := agentComposeRoots()
 	if len(roots) == 0 {
+		if dockerservice.GeneralComposePath(filepath.Clean(resolved)) {
+			return true
+		}
 		roots = dockerservice.DefaultComposeRoots
 	}
 	for _, root := range roots {

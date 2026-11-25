@@ -34,9 +34,10 @@ func TestAIRootRules(t *testing.T) {
 
 func grantTemp(t *testing.T) string {
 	t.Helper()
-	root := t.TempDir()
 	// t.TempDir is under AppData\Local\Temp, which is refused; tests grant
-	// a folder elsewhere when they can.
+	// a folder elsewhere when they can. Resolve it first: the runner's TEMP
+	// can be an 8.3 short path (RUNNER~1) that only matches once expanded.
+	root := resolvedTempDir(t)
 	if refusedAIRoot(root) {
 		alt, err := os.MkdirTemp(filepath.Join(filepath.VolumeName(root)+`\`), "sp-ai-test-")
 		if err != nil {
@@ -49,6 +50,15 @@ func grantTemp(t *testing.T) string {
 	setAIRoots([]LocalRoot{{ID: "r1", Path: real}})
 	t.Cleanup(func() { setAIRoots(nil) })
 	return real
+}
+
+func resolvedTempDir(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	if real, err := filepath.EvalSymlinks(root); err == nil {
+		root = real
+	}
+	return root
 }
 
 func runOp(t *testing.T, ctx context.Context, op string, args any) (any, error) {

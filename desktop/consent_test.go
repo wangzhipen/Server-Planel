@@ -32,9 +32,16 @@ func TestEveryBridgeMessageHasATier(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	source := string(raw)
+	// A Windows checkout may convert the file to CRLF line endings.
+	source := strings.ReplaceAll(string(raw), "\r\n", "\n")
 	start := strings.Index(source, "func (w *Window) onMessage(")
+	if start < 0 {
+		t.Fatal("onMessage not found in bridge.go")
+	}
 	end := strings.Index(source[start:], "\n}\n")
+	if end < 0 {
+		t.Fatal("end of onMessage not found in bridge.go")
+	}
 	body := source[start : start+end]
 	seen := map[string]bool{}
 	for _, match := range regexp.MustCompile(`(?m)^\tcase ((?:"[A-Za-z]+"(?:, )?)+):`).FindAllStringSubmatch(body, -1) {
@@ -227,7 +234,8 @@ func TestThreatModelListsTheCodeTiers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc := string(raw)
+	// A Windows checkout may turn line ends into CRLF.
+	doc := strings.ReplaceAll(string(raw), "\r\n", "\n")
 	start := strings.Index(doc, "### 消息清单")
 	if start < 0 {
 		t.Fatal("docs/desktop-threat-model.md has no message list")
@@ -248,7 +256,7 @@ func TestThreatModelListsTheCodeTiers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	body := string(source)
+	body := strings.ReplaceAll(string(source), "\r\n", "\n")
 	body = body[strings.Index(body, "case \"cardSize\":")-200 : strings.Index(body, "\nfunc cardProc")]
 	seen := map[string]bool{}
 	for _, match := range regexp.MustCompile(`(?m)^\tcase ((?:"[A-Za-z]+"(?:, )?)+):`).FindAllStringSubmatch(body, -1) {

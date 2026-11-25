@@ -186,6 +186,7 @@ func (d *Deps) codeGrep(ctx context.Context, call ai.LocalCall) (any, error) {
 	rg := []string{"rg", "-n", "--no-heading", "--color", "never", "--hidden", "-g", "'!.git'", "-M", "300", "--max-columns-preview"}
 	grep := []string{"grep", "-rIn"}
 	for _, name := range workspaceSkipDirs {
+		rg = append(rg, "-g", shQuote("!"+name+"/"))
 		grep = append(grep, "--exclude-dir="+shQuote(name))
 	}
 	for _, name := range secretFileGlobs {

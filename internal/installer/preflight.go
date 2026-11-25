@@ -177,8 +177,9 @@ func EvaluatePreflight(ctx context.Context, probe Probe, options PreflightOption
 		return report, err
 	}
 	report.Firewall = firewall
-	if options.AllowFirewallChanges {
+	if options.AllowFirewallChanges && report.Firewall.NeedsConfirmation {
 		report.Firewall.NeedsConfirmation = false
+		report.Firewall.ChangesConfirmed = true
 	}
 	report.Systemd = probe.HasCommand(ctx, "systemctl")
 	if probe.HasCommand(ctx, "apt-get") {

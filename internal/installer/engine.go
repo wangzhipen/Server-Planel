@@ -122,7 +122,7 @@ func (e *Engine) Install(ctx context.Context, options InstallOptions) (Operation
 	if preflight.Firewall.NeedsConfirmation && !options.ConfirmFirewall {
 		return OperationResult{}, wrap(ErrFirewallBlocked, "端口或防火墙检查未通过；需要明确确认后才能继续", nil)
 	}
-	if preflight.Firewall.NeedsConfirmation && options.ConfirmFirewall {
+	if preflight.Firewall.ChangesConfirmed && options.ConfirmFirewall {
 		if err := e.configureFirewall(ctx, preflightOptions.Ports); err != nil {
 			return OperationResult{}, err
 		}

@@ -36,6 +36,9 @@ var (
 	aiTermIDPattern = regexp.MustCompile(`^t[0-9a-f]{10}$`)
 	// terminalControl: escape sequences, left out when looking for text.
 	terminalControl = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-_]`)
+	// cursorMove: ConPTY often moves the cursor to the next row instead of
+	// writing a line break, so a move counts as one when looking for text.
+	cursorMove = regexp.MustCompile(`\x1b\[[0-9;]*[Hf]`)
 )
 
 // trailingPad: the spaces ConPTY draws to the line's end, and the carriage return.
@@ -43,7 +46,8 @@ var trailingPad = regexp.MustCompile(` *\r*\n`)
 
 // plainTerminal is output as text for finding what a read waits for.
 func plainTerminal(raw []byte) string {
-	text := terminalControl.ReplaceAllString(string(raw), "")
+	text := cursorMove.ReplaceAllString(string(raw), "\n")
+	text = terminalControl.ReplaceAllString(text, "")
 	return strings.ReplaceAll(trailingPad.ReplaceAllString(text, "\n"), "\r", "")
 }
 
