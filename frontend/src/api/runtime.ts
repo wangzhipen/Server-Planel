@@ -28,7 +28,7 @@ export interface RuntimeManifestResponse {
 }
 
 export interface RuntimeContractState {
-  status: "aligned" | "mismatch" | "unavailable" | "development" | "client";
+  status: "aligned" | "mismatch" | "unavailable" | "development" | "client" | "client-behind";
   frontendHash: string;
   backendHash: string;
   v8Match: boolean;
@@ -85,8 +85,13 @@ export function compareRuntimeContract(
     frontendHash === "development" || frontendHash === "client"
       ? null
       : runtime.frontendHash === frontendHash;
+  // In the Windows client a different API contract means the client was built
+  // from another release than the panel: it lines up again once the client
+  // updates, so say that rather than a bare "mismatch".
   const status = !backendHash
     ? "unavailable"
+    : !v8Match && frontendHash === "client"
+      ? "client-behind"
     : !v8Match || frontendMatch === false
       ? "mismatch"
       : frontendMatch === null

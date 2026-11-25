@@ -91,6 +91,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       product: ${{ steps.version.outputs.product }}
+      client: ${{ steps.keys.outputs.update_key != '' && 'yes' || 'no' }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -139,6 +140,9 @@ jobs:
           if [ -n "$DESKTOP_UPDATE_KEY" ]; then
             printf '%s' "$DESKTOP_UPDATE_KEY" | tr -d '\r\n ' > "$dir/desktop-update.key"
             chmod 600 "$dir/desktop-update.key"
+            # Installed clients accept only updates signed with the key whose
+            # public half they ship with (desktop/update_public_key.txt).
+            (cd desktop && go run ./tools/signupdate checkkey "$dir/desktop-update.key" update_public_key.txt) || { echo "::error::DESKTOP_UPDATE_KEY is not the update key the installed clients trust; put the desktop-update.key from the machine that built the current clients there"; exit 1; }
             echo "update_key=$dir/desktop-update.key" >> "$GITHUB_OUTPUT"
             echo "Windows client: built and update-signed." >> "$GITHUB_STEP_SUMMARY"
           else
@@ -318,6 +322,7 @@ jobs:
     env:
       VERSION: ${{ needs.build.outputs.version }}
       PRODUCT_VERSION: ${{ needs.build.outputs.product }}
+      CLIENT: ${{ needs.build.outputs.client }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       SHA: ${{ needs.gate.outputs.sha }}
@@ -356,6 +361,11 @@ jobs:
             echo "- 提交：\`${SHA:0:8}\`"
             echo "- 时间：$(TZ=Asia/Singapore date '+%Y-%m-%d %H:%M') (UTC+8)"
             echo "- 结果：已部署到面板服务器，健康检查通过"
+            if [ "$CLIENT" = yes ]; then
+              echo "- Windows 客户端：已随本次部署发布，已安装的客户端会提示更新"
+            else
+              echo "- Windows 客户端：本次没有附带（仓库 Secret DESKTOP_UPDATE_KEY 未设置），已安装的客户端不会提示更新"
+            fi
             echo "- 运行记录：$GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID"
             echo
             # The release's own entry in the changelog the panel shows (r<N>).

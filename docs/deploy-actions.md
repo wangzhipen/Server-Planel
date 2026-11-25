@@ -35,7 +35,7 @@
 | `SSH_PRIVATE_KEY` | 是 | 上面 `panel-deploy` 私钥文件的全文 |
 | `SERVER_PORT` | 否 | SSH 端口，默认 22 |
 | `SERVER_KNOWN_HOSTS` | 建议 | 服务器的主机公钥，在自己电脑上运行 `ssh-keyscan -p <端口> <服务器>` 的输出。不填时会信任当次连接看到的公钥，并在日志里给出警告 |
-| `DESKTOP_UPDATE_KEY` | 否 | Windows 客户端的更新签名密钥（`desktop/tools/signupdate` 生成的 base64 密钥文件全文）。不填时发布包不带客户端，面板继续提供原来的客户端 |
+| `DESKTOP_UPDATE_KEY` | 否 | Windows 客户端的更新签名密钥（`desktop/tools/signupdate` 生成的 base64 密钥文件全文）。不填时发布包不带客户端，已安装的客户端不会提示更新。必须是已发布客户端信任的那把密钥（构建当前客户端的机器上的 `~/.server-panel/desktop-update.key`），换成新密钥部署会直接失败，因为旧客户端会拒绝它签的更新 |
 | `WINDOWS_CODESIGN_PFX` | 否 | 购买的代码签名证书，`.pfx` 文件转成 base64 的全文（`base64 -w0 证书.pfx`）。见 [packaging/README.md](../packaging/README.md) |
 | `WINDOWS_CODESIGN_PASSWORD` | 否 | 上面 `.pfx` 的密码 |
 

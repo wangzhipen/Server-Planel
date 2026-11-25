@@ -237,6 +237,7 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
         unavailable: t("settings.runtimeStatusUnavailable"),
         development: t("settings.runtimeStatusDevelopment"),
         client: t("aboutVersion.runtimeClient"),
+        "client-behind": t("aboutVersion.runtimeClientBehind"),
       } as const)[runtimeState.status]
     : t("common.loading");
   const capabilityGroups = new Map<string, ReturnType<typeof capabilityEntries>>();
