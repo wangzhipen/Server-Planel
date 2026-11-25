@@ -716,9 +716,10 @@ func writeBackupError(c *gin.Context, err error) {
 	case errors.Is(err, backupcenter.ErrUnsafePath), errors.Is(err, backupcenter.ErrConflict), errors.Is(err, backupcenter.ErrPreflightBlocked), errors.Is(err, backupcenter.ErrArtifactLocked):
 		status = http.StatusConflict
 		message = "备份操作被安全策略阻止"
-	case errors.Is(err, backupcenter.ErrNotFound):
+	case errors.Is(err, backupcenter.ErrNotFound), errors.Is(err, taskcenter.ErrNotFound):
 		status = http.StatusNotFound
 		message = "备份资源不存在"
+
 	case errors.Is(err, backupcenter.ErrChecksum):
 		status = http.StatusUnprocessableEntity
 		message = "备份完整性校验失败"

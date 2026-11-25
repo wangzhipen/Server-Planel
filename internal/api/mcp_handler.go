@@ -210,6 +210,10 @@ func writeMCPServiceError(c *gin.Context, err error) {
 		status = http.StatusBadRequest
 		message = "MCP tool arguments are invalid"
 		errorCode = "MCP_INVALID_INPUT"
+	case errors.Is(err, core.ErrInvalidManifest):
+		status = http.StatusBadRequest
+		message = "MCP connector manifest is invalid"
+		errorCode = "MCP_INVALID_MANIFEST"
 	case errors.Is(err, core.ErrConfirmation):
 		status = http.StatusBadRequest
 		message = "MCP mutation requires confirmation"

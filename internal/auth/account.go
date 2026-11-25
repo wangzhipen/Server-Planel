@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
@@ -154,6 +155,20 @@ func unseal(value string) (string, error) {
 		return secretBox.Open(strings.TrimPrefix(value, "sealed:"))
 	}
 	return "", errors.New("unknown MFA secret format")
+}
+
+// requireUser reports ErrUserNotFound for an account that does not exist (or
+// was deleted), so writes about it are refused instead of silently changing
+// nothing or failing on a foreign key. Stores that cannot tell are let through.
+func (s *Service) requireUser(ctx context.Context, userID string) error {
+	accounts, err := s.accounts()
+	if err != nil {
+		return nil
+	}
+	if _, err := accounts.accountFlags(ctx, userID); errors.Is(err, sql.ErrNoRows) {
+		return ErrUserNotFound
+	}
+	return nil
 }
 
 func (s *Service) accounts() (accountStore, error) {
@@ -480,6 +495,9 @@ func cleanProfileField(value *string, limit int, email bool) (*string, error) {
 func (s *Service) UpdateProfile(ctx context.Context, userID string, update UserProfileUpdate) error {
 	accounts, err := s.accounts()
 	if err != nil {
+		return err
+	}
+	if err := s.requireUser(ctx, userID); err != nil {
 		return err
 	}
 	if update.DisplayName, err = cleanProfileField(update.DisplayName, 64, false); err != nil {

@@ -97,7 +97,11 @@ func (r *AccessResolver) ManagedHost(user User, id string) (Host, error) {
 	if user.Role != "admin" {
 		return r.AuthorizeHost(user, id)
 	}
-	return r.repository.Get(id)
+	host, err := r.repository.Get(id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Host{}, ErrHostNotFound
+	}
+	return host, err
 }
 
 // CredentialUsage reports how many hosts retain a reference to a credential.

@@ -116,6 +116,9 @@ func (s *Service) SetGroupGrants(ctx context.Context, userID string, grants []Gr
 	if err != nil {
 		return err
 	}
+	if err := s.requireUser(ctx, userID); err != nil {
+		return err
+	}
 	seen := map[string]bool{}
 	clean := []GroupGrant{}
 	for _, grant := range grants {

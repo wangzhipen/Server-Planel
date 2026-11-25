@@ -105,3 +105,9 @@ jobs:
           PANEL_DATABASE_URL: postgres://panel:ci-only-panel@127.0.0.1:5432/panel?sslmode=disable
           PANEL_REPAIR_TEST_DATABASE_URL: postgres://panel:ci-only-panel@127.0.0.1:5432/panel?sslmode=disable
         run: bash scripts/pg-smoke.sh
+      - uses: actions/upload-artifact@v5
+        if: failure()
+        with:
+          name: pg-smoke-panel-log
+          path: build/pg-smoke-panel.log
+          if-no-files-found: ignore
