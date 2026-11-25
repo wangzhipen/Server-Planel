@@ -137,6 +137,15 @@ if grep -qiE 'SQLSTATE|syntax error at or near' "$WORK/panel.log"; then
 fi
 [ "$failed" -eq 0 ] || exit 1
 
+# Browser smoke (CI sets BROWSER_ACCEPTANCE=1 after building the web app into
+# web/static/react): sign in through the real page and open the main pages at
+# desktop and phone width; see acceptance/browser/ci-smoke.mjs.
+if [ "${BROWSER_ACCEPTANCE:-}" = 1 ]; then
+  echo "== browser smoke"
+  PANEL_BASE_URL="$BASE" PANEL_USER="$USERNAME" PANEL_PASSWORD="$PASSWORD" \
+    node acceptance/browser/ci-smoke.mjs --output build/browser-ci
+fi
+
 # Startup must survive bad data (delivery plan 1.8): break every stored
 # setting and add a host with odd values, restart, and the panel must still
 # come up and show the sign-in page. A missing setting falls back to its

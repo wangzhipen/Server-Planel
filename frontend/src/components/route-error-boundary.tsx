@@ -46,7 +46,7 @@ export class RouteErrorBoundary extends Component<
   render() {
     if (!this.state.error) return this.props.children;
     return (
-      <Card className="mx-auto my-12 max-w-2xl border-red-200 dark:border-red-900">
+      <Card data-testid="route-error" className="mx-auto my-12 max-w-2xl border-red-200 dark:border-red-900">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <AlertTriangle className="h-5 w-5 text-red-600" />
