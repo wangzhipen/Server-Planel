@@ -1,4 +1,5 @@
-import { useState } from "react";
+import "@/i18n/pages/backup-offsite";
+import { useCallback, useEffect, useState } from "react";
 import { CloudUpload, Download, Pencil, Plus, RefreshCw, ShieldAlert, Trash2 } from "lucide-react";
 
 import { v8Api } from "@/api/v8";
@@ -54,6 +55,76 @@ export function OffsiteHint({ summary, onNavigate }: { summary?: V8BackupOffsite
 }
 
 const emptyDraft: V8BackupOffsiteTargetInput = { name: "", kind: "s3", encrypt: true, scope: "all", panelBackups: true, keepDays: 0, lockDays: 0, enabled: true, pathStyle: false, port: 22 };
+
+function kindLabel(kind: string, t: (key: string) => string) {
+  return ({ s3: "S3", sftp: "SFTP", webdav: "WebDAV", onedrive: "OneDrive" } as Record<string, string>)[kind] || kind || t("backupOffsite.unknown");
+}
+
+function targetWhere(target: V8BackupOffsiteTarget) {
+  switch (target.kind) {
+    case "s3": return `${target.endpoint} / ${target.bucket}${target.prefix ? `/${target.prefix}` : ""}`;
+    case "sftp": return `${target.username}@${target.host}:${target.port || 22} ${target.path}`;
+    case "webdav": return `${target.username ? `${target.username} @ ` : ""}${target.endpoint}`;
+    case "onedrive": return `${target.account || "OneDrive"} · ${target.path || "/Apps/ServerPanel"}`;
+    default: return target.endpoint || target.host || "";
+  }
+}
+
+type OneDriveLogin = { id: string; userCode: string; verificationUri: string; expiresIn: number; interval: number };
+
+/** Device-code sign-in: the person types the code at Microsoft and approves. */
+function OneDriveSignIn({ draft, onSignedIn }: { draft: V8BackupOffsiteTargetInput; onSignedIn: (authorization: string) => void }) {
+  const { tx, t } = useI18n();
+  const [login, setLogin] = useState<OneDriveLogin>();
+  const [state, setState] = useState("");
+  const [account, setAccount] = useState("");
+  const [error, setError] = useState("");
+  const [starting, setStarting] = useState(false);
+  useEffect(() => {
+    if (!login || state !== "pending") return;
+    let stopped = false;
+    const timer = window.setInterval(async () => {
+      try {
+        const result = await v8Api.call<{ state: string; account?: string }>("POST", `${base}/onedrive/login/${encodeURIComponent(login.id)}`);
+        if (stopped) return;
+        setState(result.state);
+        if (result.state === "done") {
+          setAccount(result.account || "");
+          onSignedIn(login.id);
+        }
+      } catch (failure) {
+        if (!stopped) { setState("failed"); setError(errorMessage(failure, t)); }
+      }
+    }, Math.max(3, login.interval || 5) * 1000);
+    return () => { stopped = true; window.clearInterval(timer); };
+  }, [login, state, onSignedIn, t]);
+  async function start() {
+    setStarting(true);
+    setError("");
+    try {
+      const result = await v8Api.call<{ login: OneDriveLogin }>("POST", `${base}/onedrive/login`, { cloud: draft.cloud || "global", tenant: draft.tenant || "consumers", clientId: draft.clientId || "" });
+      setLogin(result.login);
+      setState("pending");
+      setAccount("");
+    } catch (failure) {
+      setError(errorMessage(failure, t));
+    } finally {
+      setStarting(false);
+    }
+  }
+  return <div className="space-y-2 rounded-lg border p-3 sm:col-span-2">
+    {state === "done" ? <p className="text-sm text-success">{t("backupOffsite.signedAccountChooseTest",  { account: account || "OneDrive" })}</p> : null}
+    {state === "pending" && login ? <div className="space-y-1 text-sm">
+      <p>{t("backupOffsite.anyDeviceOpenAddress")}</p>
+      <p className="flex flex-wrap items-center gap-2"><a className="text-primary underline" href={login.verificationUri} target="_blank" rel="noreferrer noopener">{login.verificationUri}</a><code className="rounded bg-muted px-2 py-1 font-mono text-base tracking-widest">{login.userCode}</code></p>
+      <p className="flex items-center gap-1 text-xs text-muted-foreground"><RefreshCw className="h-3 w-3 animate-spin" />{t("backupOffsite.waitingYouApproveMicrosoft")}</p>
+    </div> : null}
+    {state === "expired" || state === "declined" ? <p className="text-sm text-warning">{state === "expired" ? t("backupOffsite.codeExpiredSignAgain") : t("backupOffsite.signWasDeclined")}</p> : null}
+    {error ? <p role="alert" className="break-all text-sm text-destructive">{error}</p> : null}
+    {state !== "pending" && state !== "done" ? <Button size="sm" variant="outline" disabled={starting || !draft.clientId} onClick={() => void start()}>{starting ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <CloudUpload className="h-3.5 w-3.5" />}{draft.id ? t("backupOffsite.signOnedriveAgain") : t("backupOffsite.signOnedrive")}</Button> : null}
+    <p className="text-xs text-muted-foreground">{t("backupOffsite.panelKeepsOnlyMicrosoft")}</p>
+  </div>;
+}
 
 function copyState(state: string, tx: (zh: string, en: string) => string) {
   return ({ pending: tx("等待上传", "Waiting"), uploading: tx("上传中", "Uploading"), deleting: tx("清理中", "Cleaning up"), uploaded: tx("已上传", "Uploaded"), failed: tx("失败", "Failed") } as Record<string, string>)[state] || state;
@@ -163,7 +234,9 @@ export function OffsiteTargets({ refresh, reload, policies }: { refresh: number;
 
   const set = (patch: Partial<V8BackupOffsiteTargetInput>) => setDraft((value) => ({ ...(value || emptyDraft), ...patch }));
   const editing = Boolean(draft?.id);
-  const s3 = draft?.kind !== "sftp";
+  const kind = draft?.kind || "s3";
+  const signedIn = Boolean(draft?.authorization) || Boolean(editing && (draft as V8BackupOffsiteTarget | undefined)?.hasSecret);
+  const onSignedIn = useCallback((authorization: string) => setDraft((value) => value ? { ...value, authorization } : value), []);
 
   return <>
     {confirmDialog}
@@ -171,7 +244,7 @@ export function OffsiteTargets({ refresh, reload, policies }: { refresh: number;
       <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
         <div>
           <CardTitle className="flex items-center gap-2"><CloudUpload className="h-4 w-4 text-primary" />{tx("异地存储", "Offsite storage")}</CardTitle>
-          <CardDescription>{tx("备份完成后自动复制一份到对象存储（腾讯云 COS、阿里云 OSS、MinIO、Cloudflare R2 等 S3 兼容服务）或另一台机器（SFTP）。面板服务器损坏时，可以从这里取回。", "Finished backups are copied to an S3-compatible object store (Tencent COS, Aliyun OSS, MinIO, Cloudflare R2 ...) or another machine over SFTP, so they survive the panel server.")}</CardDescription>
+          <CardDescription>{t("backupOffsite.finishedBackupsAreCopied")}</CardDescription>
         </div>
         <Button size="sm" onClick={() => setDraft({ ...emptyDraft })}><Plus className="h-4 w-4" />{tx("添加", "Add")}</Button>
       </CardHeader>
@@ -179,8 +252,8 @@ export function OffsiteTargets({ refresh, reload, policies }: { refresh: number;
         {targets.error && <p role="alert" className="text-sm text-destructive">{errorMessage(targets.error, t)}</p>}
         {items.map((target) => <div key={target.id} className="flex flex-col gap-2 rounded-lg border p-3 md:flex-row md:items-center">
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2"><span className="font-medium">{target.name}</span><Badge variant="secondary">{target.kind === "s3" ? "S3" : "SFTP"}</Badge>{target.encrypt && <Badge variant="secondary">{tx("加密", "Encrypted")}</Badge>}{target.panelBackups && <Badge variant="secondary">{tx("含面板灾备包", "Panel bundles")}</Badge>}{!target.enabled && <Badge variant="warning">{tx("已停用", "Disabled")}</Badge>}{target.lastError ? <Badge variant="danger">{tx("连接失败", "Unreachable")}</Badge> : <Badge variant="success">{tx("正常", "OK")}</Badge>}</div>
-            <p className="mt-1 truncate text-xs text-muted-foreground">{target.kind === "s3" ? `${target.endpoint} / ${target.bucket}${target.prefix ? `/${target.prefix}` : ""}` : `${target.username}@${target.host}:${target.port || 22} ${target.path}`} · {target.scope === "all" ? tx("复制所有新备份", "every new backup") : target.scope === "policies" ? tx("复制所选策略的备份", "backups of chosen policies") : tx("仅手动复制", "manual only")} · {target.keepDays ? tx("保留 {n} 天", "keep {n} days", { n: target.keepDays }) : tx("随本地保留策略", "follows local retention")}{target.lockDays ? ` · ${target.lockMode === "compliance" ? tx("合规锁定 {n} 天", "compliance lock {n} days", { n: target.lockDays }) : tx("治理锁定 {n} 天", "governance lock {n} days", { n: target.lockDays })}` : ""}</p>
+            <div className="flex flex-wrap items-center gap-2"><span className="font-medium">{target.name}</span><Badge variant="secondary">{kindLabel(target.kind, t)}</Badge>{target.encrypt && <Badge variant="secondary">{tx("加密", "Encrypted")}</Badge>}{target.panelBackups && <Badge variant="secondary">{tx("含面板灾备包", "Panel bundles")}</Badge>}{!target.enabled && <Badge variant="warning">{tx("已停用", "Disabled")}</Badge>}{target.lastError ? <Badge variant="danger">{tx("连接失败", "Unreachable")}</Badge> : <Badge variant="success">{tx("正常", "OK")}</Badge>}</div>
+            <p className="mt-1 truncate text-xs text-muted-foreground">{targetWhere(target)} · {target.scope === "all" ? tx("复制所有新备份", "every new backup") : target.scope === "policies" ? tx("复制所选策略的备份", "backups of chosen policies") : tx("仅手动复制", "manual only")} · {target.keepDays ? tx("保留 {n} 天", "keep {n} days", { n: target.keepDays }) : tx("随本地保留策略", "follows local retention")}{target.lockDays ? ` · ${target.lockMode === "compliance" ? tx("合规锁定 {n} 天", "compliance lock {n} days", { n: target.lockDays }) : tx("治理锁定 {n} 天", "governance lock {n} days", { n: target.lockDays })}` : ""}</p>
             {target.lastError && <p className="mt-1 break-all text-xs text-destructive">{target.lastError}</p>}
             {target.kind === "sftp" && target.hostKey && <p className="mt-1 break-all font-mono text-micro text-muted-foreground">{tx("服务器指纹", "Server key")} {target.hostKey}</p>}
           </div>
@@ -228,9 +301,24 @@ export function OffsiteTargets({ refresh, reload, policies }: { refresh: number;
         {draft && <DialogBody className="space-y-3 text-sm">
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="space-y-1"><span className="text-muted-foreground">{tx("名称", "Name")}</span><Input className={`w-auto ${inputClass}`} value={draft.name} onChange={(event) => set({ name: event.target.value })} placeholder={tx("例如 腾讯云 COS", "e.g. Tencent COS")} /></label>
-            <label className="space-y-1"><span className="text-muted-foreground">{tx("类型", "Type")}</span><Select className={`w-auto ${inputClass}`} value={draft.kind} disabled={editing} onChange={(event) => set({ kind: event.target.value, ...(event.target.value === "s3" ? {} : { lockDays: 0, lockMode: undefined }) })}><option value="s3">{tx("对象存储（S3 兼容）", "Object storage (S3-compatible)")}</option><option value="sftp">{tx("另一台机器（SFTP）", "Another machine (SFTP)")}</option></Select></label>
+            <label className="space-y-1"><span className="text-muted-foreground">{tx("类型", "Type")}</span><Select className={`w-auto ${inputClass}`} value={draft.kind} disabled={editing} onChange={(event) => set({ kind: event.target.value, ...(event.target.value === "s3" ? {} : { lockDays: 0, lockMode: undefined }), ...(event.target.value === "onedrive" ? { tenant: draft.tenant || "consumers", cloud: draft.cloud || "global" } : {}) })}><option value="s3">{tx("对象存储（S3 兼容）", "Object storage (S3-compatible)")}</option><option value="sftp">{tx("另一台机器（SFTP）", "Another machine (SFTP)")}</option><option value="webdav">{t("backupOffsite.webdavCloudDriveNas")}</option><option value="onedrive">OneDrive</option></Select></label>
           </div>
-          {s3 ? <div className="grid gap-3 sm:grid-cols-2">
+          {kind === "webdav" && <div className="grid gap-3 sm:grid-cols-2">
+            <label className="space-y-1 sm:col-span-2"><span className="text-muted-foreground">{t("backupOffsite.webdavFolderAddress")}</span><Input className={`w-auto ${inputClass}`} value={draft.endpoint || ""} onChange={(event) => set({ endpoint: event.target.value })} placeholder="https://dav.jianguoyun.com/dav/server-panel" /></label>
+            <label className="space-y-1"><span className="text-muted-foreground">{t("backupOffsite.userName")}</span><Input className={`w-auto ${inputClass}`} value={draft.username || ""} onChange={(event) => set({ username: event.target.value })} autoComplete="off" /></label>
+            <label className="space-y-1"><span className="text-muted-foreground">{t("backupOffsite.passwordAppPassword")}</span><Input className={`w-auto ${inputClass}`} type="password" value={draft.password || ""} onChange={(event) => set({ password: event.target.value })} autoComplete="new-password" placeholder={editing ? tx("留空不修改", "Leave empty to keep") : ""} /></label>
+            <p className="text-xs text-muted-foreground sm:col-span-2">{t("backupOffsite.nextcloudSimilarServicesUse")}</p>
+          </div>}
+          {kind === "onedrive" && <div className="grid gap-3 sm:grid-cols-2">
+            <label className="space-y-1"><span className="text-muted-foreground">{t("backupOffsite.accountType")}</span><Select className={`w-auto ${inputClass}`} value={draft.tenant || "consumers"} onChange={(event) => set({ tenant: event.target.value, authorization: undefined })}><option value="consumers">{t("backupOffsite.personalMicrosoftAccount")}</option><option value="organizations">{t("backupOffsite.workSchoolAccountMicrosoft")}</option></Select></label>
+            <label className="space-y-1"><span className="text-muted-foreground">{t("backupOffsite.cloud")}</span><Select className={`w-auto ${inputClass}`} value={draft.cloud || "global"} onChange={(event) => set({ cloud: event.target.value, authorization: undefined })}><option value="global">{t("backupOffsite.global")}</option><option value="china">{t("backupOffsite.n21vianetChina")}</option></Select></label>
+            <label className="space-y-1 sm:col-span-2"><span className="text-muted-foreground">{t("backupOffsite.applicationClientId")}</span><Input className={`w-auto ${inputClass} font-mono`} value={draft.clientId || ""} onChange={(event) => set({ clientId: event.target.value.trim(), authorization: undefined })} placeholder="00000000-0000-0000-0000-000000000000" autoComplete="off" /></label>
+            <p className="text-xs text-muted-foreground sm:col-span-2">{t("backupOffsite.registerAppAzurePortal")}</p>
+            <label className="space-y-1 sm:col-span-2"><span className="text-muted-foreground">{t("backupOffsite.folderOnedrive")}</span><Input className={`w-auto ${inputClass}`} value={draft.path || ""} onChange={(event) => set({ path: event.target.value })} placeholder="/Apps/ServerPanel" /></label>
+            <OneDriveSignIn draft={draft} onSignedIn={onSignedIn} />
+            <p className="text-xs text-muted-foreground sm:col-span-2">{t("backupOffsite.onedriveNeedsSizeUp")}</p>
+          </div>}
+          {kind === "s3" ? <div className="grid gap-3 sm:grid-cols-2">
             <label className="space-y-1 sm:col-span-2"><span className="text-muted-foreground">{tx("服务地址（Endpoint）", "Endpoint")}</span><Input className={`w-auto ${inputClass}`} value={draft.endpoint || ""} onChange={(event) => set({ endpoint: event.target.value })} placeholder="https://cos.ap-shanghai.myqcloud.com" /></label>
             <label className="space-y-1"><span className="text-muted-foreground">{tx("存储桶", "Bucket")}</span><Input className={`w-auto ${inputClass}`} value={draft.bucket || ""} onChange={(event) => set({ bucket: event.target.value })} /></label>
             <label className="space-y-1"><span className="text-muted-foreground">{tx("地域（可选）", "Region (optional)")}</span><Input className={`w-auto ${inputClass}`} value={draft.region || ""} onChange={(event) => set({ region: event.target.value })} placeholder="ap-shanghai" /></label>
@@ -238,7 +326,7 @@ export function OffsiteTargets({ refresh, reload, policies }: { refresh: number;
             <label className="space-y-1"><span className="text-muted-foreground">Secret Key</span><Input className={`w-auto ${inputClass}`} type="password" value={draft.secretKey || ""} onChange={(event) => set({ secretKey: event.target.value })} autoComplete="new-password" placeholder={editing ? tx("留空不修改", "Leave empty to keep") : ""} /></label>
             <label className="space-y-1"><span className="text-muted-foreground">{tx("目录前缀（可选）", "Prefix (optional)")}</span><Input className={`w-auto ${inputClass}`} value={draft.prefix || ""} onChange={(event) => set({ prefix: event.target.value })} placeholder="server-panel" /></label>
             <label className="flex items-center gap-2 pt-6"><Checkbox checked={Boolean(draft.pathStyle)} onChange={(event) => set({ pathStyle: event.target.checked })} />{tx("路径风格（MinIO 通常需要）", "Path-style (MinIO usually needs it)")}</label>
-          </div> : <div className="grid gap-3 sm:grid-cols-2">
+          </div> : kind === "sftp" ? <div className="grid gap-3 sm:grid-cols-2">
             <label className="space-y-1"><span className="text-muted-foreground">{tx("主机", "Host")}</span><Input className={`w-auto ${inputClass}`} value={draft.host || ""} onChange={(event) => set({ host: event.target.value })} placeholder="backup.example.com" /></label>
             <label className="space-y-1"><span className="text-muted-foreground">{tx("端口", "Port")}</span><Input className={`w-auto ${inputClass}`} type="number" min={1} max={65535} value={draft.port || 22} onChange={(event) => set({ port: Number(event.target.value) })} /></label>
             <label className="space-y-1"><span className="text-muted-foreground">{tx("用户", "User")}</span><Input className={`w-auto ${inputClass}`} value={draft.username || ""} onChange={(event) => set({ username: event.target.value })} /></label>
@@ -246,7 +334,7 @@ export function OffsiteTargets({ refresh, reload, policies }: { refresh: number;
             <label className="space-y-1"><span className="text-muted-foreground">{tx("密码", "Password")}</span><Input className={`w-auto ${inputClass}`} type="password" value={draft.password || ""} onChange={(event) => set({ password: event.target.value })} autoComplete="new-password" placeholder={editing ? tx("留空不修改", "Leave empty to keep") : ""} /></label>
             <label className="space-y-1 sm:col-span-2"><span className="text-muted-foreground">{tx("或私钥（不支持带口令的私钥）", "Or a private key (no passphrase)")}</span><Textarea className="min-h-20 w-full rounded-md border bg-background px-3 py-2 font-mono text-xs" value={draft.privateKey || ""} onChange={(event) => set({ privateKey: event.target.value })} placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" /></label>
             <p className="text-xs text-muted-foreground sm:col-span-2">{tx("首次保存时记录服务器指纹，之后指纹变化会拒绝连接，防止备份被发到冒充的服务器。", "The server's key is recorded on first save; later connections to a different key are refused.")}</p>
-          </div>}
+          </div> : null}
           <div className="space-y-2 rounded-lg border p-3">
             <label className="flex items-center gap-2"><Checkbox checked={draft.encrypt} onChange={(event) => set({ encrypt: event.target.checked })} />{tx("加密副本（推荐）", "Encrypt copies (recommended)")}</label>
             {draft.encrypt && <><Input className={`w-auto ${inputClass}`} type="password" value={draft.passphrase || ""} onChange={(event) => set({ passphrase: event.target.value })} autoComplete="new-password" placeholder={editing && (draft as V8BackupOffsiteTarget).hasPassphrase ? tx("已设置口令，留空不修改", "Passphrase set; leave empty to keep") : tx("加密口令，至少 8 个字符", "Passphrase, at least 8 characters")} />
@@ -272,7 +360,7 @@ export function OffsiteTargets({ refresh, reload, policies }: { refresh: number;
         </DialogBody>}
         <DialogFooter>
           <Button variant="outline" onClick={() => setDraft(undefined)} disabled={saving}>{tx("取消", "Cancel")}</Button>
-          <Button onClick={() => void save()} disabled={saving || !draft?.name || passphraseUnconfirmed} title={passphraseUnconfirmed ? tx("请先确认口令已另外保存", "Confirm the passphrase is stored elsewhere first") : undefined}>{saving ? <RefreshCw className="h-4 w-4 animate-spin" /> : null}{tx("测试并保存", "Test and save")}</Button>
+          <Button onClick={() => void save()} disabled={saving || !draft?.name || passphraseUnconfirmed || (kind === "onedrive" && !signedIn)} title={passphraseUnconfirmed ? tx("请先确认口令已另外保存", "Confirm the passphrase is stored elsewhere first") : undefined}>{saving ? <RefreshCw className="h-4 w-4 animate-spin" /> : null}{tx("测试并保存", "Test and save")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

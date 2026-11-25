@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 # PostgreSQL smoke test: run the real panel against a real, disposable
-# PostgreSQL database and call every GET endpoint of the API contract that
-# needs no path parameter. Any 5xx, a failed sign-in, or a panic in the panel
-# log fails the run. Tests elsewhere use SQLite, so this is what catches SQL
+# PostgreSQL database and call every endpoint of the API contract:
+# - every GET (path parameters filled with an id that does not exist);
+# - every PUT, PATCH, DELETE and POST that takes a path parameter, with an id
+#   that does not exist and an empty JSON body, which must be refused (4xx).
+#   Writes without a path parameter are left out: on a real panel some of
+#   them act at once (restart, sign out, upgrade).
+# Any 5xx, a failed sign-in, or a panic in the panel log fails the run. Tests elsewhere use SQLite, so this is what catches SQL
 # that only PostgreSQL rejects.
 #
 #   PANEL_DATABASE_URL=postgres://panel:...@127.0.0.1:5432/panel bash scripts/pg-smoke.sh
@@ -21,6 +25,8 @@ WORK="$(mktemp -d)"
 PANEL_PID=""
 cleanup() {
   if [ -n "$PANEL_PID" ]; then kill "$PANEL_PID" 2>/dev/null || true; wait "$PANEL_PID" 2>/dev/null || true; fi
+  # Keep the panel's log for a look after a failure (CI uploads it).
+  mkdir -p "$ROOT/build" && cat "$WORK"/panel-first.log "$WORK"/panel.log > "$ROOT/build/pg-smoke-panel.log" 2>/dev/null || true
   rm -rf "$WORK"
 }
 trap cleanup EXIT
@@ -66,20 +72,58 @@ status=$(curl -sS --noproxy '*' -o /dev/null -w '%{http_code}' -c "$JAR" -b "$JA
 case "$status" in 2*|3*) ;; *) echo "sign-in failed with HTTP $status" >&2; exit 1 ;; esac
 grep -q . "$JAR" || { echo "sign-in set no session cookie" >&2; exit 1; }
 
-echo "== calling GET endpoints"
-paths=$(awk '/method: GET/{get=1; next} get && /path:/{print $2; get=0} /method:/{get=0}' contracts/*.yaml | grep -v '[{]' | sort -u)
-total=0; failed=0
-for path in $paths; do
+# "METHOD path" for every operation in the contracts.
+routes() {
+  awk '/^[[:space:]]*method: [A-Z]+/{method=$2; next} method && /^[[:space:]]*path: /{print method, $2; method=""}' contracts/*.yaml | sort -u
+}
+MISSING_ID="${SMOKE_MISSING_ID:-smoke-missing-0}"
+total=0; failed=0; off=0
+call() { # method path [body]
+  local method=$1 path=$2 url
+  url="$BASE$(printf '%s' "$path" | sed -E "s/[{][^}]+[}]/$MISSING_ID/g")"
+  if [ "$method" = GET ]; then
+    curl -sS --noproxy '*' -o "$WORK/body" -w '%{http_code}' -b "$JAR" --max-time 30 "$url" || echo 000
+  else
+    curl -sS --noproxy '*' -o "$WORK/body" -w '%{http_code}' -b "$JAR" --max-time 30 -X "$method" \
+      -H 'Content-Type: application/json' -H "Origin: $BASE" --data '{}' "$url" || echo 000
+  fi
+}
+echo "== calling every GET endpoint"
+while read -r method path; do
   total=$((total + 1))
-  code=$(curl -sS --noproxy '*' -o "$WORK/body" -w '%{http_code}' -b "$JAR" --max-time 30 "$BASE$path" || echo 000)
+  code=$(call GET "$path")
   case "$code" in
     # 503 is a feature switched off or not set up on a bare panel (log
     # analysis, the VM lab); it is listed, not failed.
-    503) echo "off  $code $path: $(head -c 120 "$WORK/body" | tr '\n' ' ')" ;;
-    5*|000) failed=$((failed + 1)); echo "FAIL $code $path: $(head -c 300 "$WORK/body" | tr '\n' ' ')" ;;
+    503) off=$((off + 1)); echo "off  $code GET $path: $(head -c 120 "$WORK/body" | tr '\n' ' ')" ;;
+    5*|000) failed=$((failed + 1)); echo "FAIL $code GET $path: $(head -c 300 "$WORK/body" | tr '\n' ' ')" ;;
   esac
-done
-echo "$total endpoints, $failed failed"
+done < <(routes | awk '$1 == "GET"')
+echo "GET: $total endpoints, $failed failed, $off switched off"
+
+echo "== writes to an id that does not exist"
+# 2xx is fine where repeating the write changes nothing: a DELETE of what is
+# already gone, rejecting an AI action that is not waiting, and checking the
+# audit chain of a host (chains outlive deleted hosts).
+idempotent() {
+  case "$1 $2" in
+    "DELETE "*|"POST /api/v8/ai/actions/{actionToken}/reject"|"POST /api/v8/hosts/{hostId}/log-audit/verify") return 0 ;;
+  esac
+  return 1
+}
+writes=0
+while read -r method path; do
+  total=$((total + 1)); writes=$((writes + 1))
+  code=$(call "$method" "$path")
+  case "$code" in
+    4*) ;;
+    2*) idempotent "$method" "$path" || { failed=$((failed + 1)); echo "FAIL $code $method $path: a write to a missing id succeeded: $(head -c 200 "$WORK/body" | tr '\n' ' ')"; } ;;
+    503) off=$((off + 1)); echo "off  $code $method $path: $(head -c 120 "$WORK/body" | tr '\n' ' ')" ;;
+    *) failed=$((failed + 1)); echo "FAIL $code $method $path: $(head -c 300 "$WORK/body" | tr '\n' ' ')" ;;
+  esac
+done < <(routes | awk '$1 != "GET" && $2 ~ /[{]/')
+echo "writes: $writes endpoints"
+echo "$total of $(routes | wc -l) contract endpoints called, $failed failed, $off switched off"
 
 if grep -q "panic:" "$WORK/panel.log"; then
   echo "the panel log has a panic:" >&2
@@ -92,6 +136,15 @@ if grep -qiE 'SQLSTATE|syntax error at or near' "$WORK/panel.log"; then
   failed=$((failed + 1))
 fi
 [ "$failed" -eq 0 ] || exit 1
+
+# Browser smoke (CI sets BROWSER_ACCEPTANCE=1 after building the web app into
+# web/static/react): sign in through the real page and open the main pages at
+# desktop and phone width; see acceptance/browser/ci-smoke.mjs.
+if [ "${BROWSER_ACCEPTANCE:-}" = 1 ]; then
+  echo "== browser smoke"
+  PANEL_BASE_URL="$BASE" PANEL_USER="$USERNAME" PANEL_PASSWORD="$PASSWORD" \
+    node acceptance/browser/ci-smoke.mjs --output build/browser-ci
+fi
 
 # Startup must survive bad data (delivery plan 1.8): break every stored
 # setting and add a host with odd values, restart, and the panel must still

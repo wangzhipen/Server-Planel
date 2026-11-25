@@ -5,6 +5,7 @@
 ## 什么时候会部署
 
 - **手动**：仓库 **Actions → Deploy → Run workflow**，选分支后运行。
+- **CI 不过不部署**：部署前先确认这个提交的 CI 工作流已经全部通过；手动运行时也一样，CI 失败或还没跑完就停在 gate 这一步，服务器不动。
 - **合并到 main 后自动**：只有仓库变量 `AUTO_DEPLOY` 设为 `true` 才会。没设时，推送到 main 不会启动任何任务，也不占用 Actions 分钟数。
 - 只改文档（`docs/`、`*.md`）或验收材料的提交不会触发自动部署。
 - 同一时间只跑一个部署；新的合并会排队，不会打断正在升级的那次。
@@ -32,6 +33,9 @@
 | `SSH_PRIVATE_KEY` | 是 | 上面 `panel-deploy` 私钥文件的全文 |
 | `SERVER_PORT` | 否 | SSH 端口，默认 22 |
 | `SERVER_KNOWN_HOSTS` | 建议 | 服务器的主机公钥，在自己电脑上运行 `ssh-keyscan -p <端口> <服务器>` 的输出。不填时会信任当次连接看到的公钥，并在日志里给出警告 |
+| `DESKTOP_UPDATE_KEY` | 否 | Windows 客户端的更新签名密钥（`desktop/tools/signupdate` 生成的 base64 密钥文件全文）。不填时发布包不带客户端，面板继续提供原来的客户端 |
+| `WINDOWS_CODESIGN_PFX` | 否 | 购买的代码签名证书，`.pfx` 文件转成 base64 的全文（`base64 -w0 证书.pfx`）。见 [packaging/README.md](../packaging/README.md) |
+| `WINDOWS_CODESIGN_PASSWORD` | 否 | 上面 `.pfx` 的密码 |
 
 ## 仓库变量（Variables 标签页）
 
@@ -39,10 +43,26 @@
 | --- | --- |
 | `AUTO_DEPLOY` | 设为 `true` 后，每次合并到 main 自动部署 |
 | `RELEASE_LINE` | 版本号前缀，默认 `v1.1.0` |
-| `PANEL_PUBLIC_URL` | 可选。面板对外地址，部署后从 GitHub 访问一次 `/health`，不通只给警告，不算失败 |
+| `PANEL_PUBLIC_URL` | 建议。面板对外的 https 地址，例如 `https://panel.example.com:8443`。部署后从 GitHub 访问一次 `/health`，不通只给警告，不算失败；不填时检查 `https://<SERVER_HOST>:8443`。填 http 地址会给出明文传输的警告 |
+| `DESKTOP_UPDATE_SOURCE` | 可选。客户端默认的更新源（https），不填时客户端从所连的面板取更新 |
 
 ## 失败时
 
 - 构建失败：服务器没有任何改动。
 - 升级失败：`upgrade.sh` 已经自动回滚到原来的版本，Actions 日志会显示当前运行的版本。完整日志在服务器 `/var/log/server-panel/upgrade-<时间>.log`。
 - 解压后的发布包放在服务器 `/root/incoming/<版本>`，只保留最近 2 个。
+
+## 部署通知邮件
+
+每次部署成功后，工作流会建一个 GitHub Release（标签就是部署的版本号），内容是：
+
+- 部署结果：版本、提交、时间、运行记录链接；
+- `changelog.json` 里这个发布号（r<N>）的更新说明；
+- 自上一次部署以来的全部提交（最多 100 条）。
+
+GitHub 会把新 Release 发邮件给关注了仓库发布的人。要收到邮件：
+
+1. 打开仓库页面，点右上角 **Watch → Custom**，勾选 **Releases**，点 Apply。
+2. 在 GitHub **Settings → Notifications** 里确认 **Email** 通知已打开，邮件会发到这里设置的通知邮箱（可在 **Custom routing** 里为这个仓库单独指定）。
+
+部署失败时没有 Release；GitHub 默认会把工作流失败的通知发给触发它的人。

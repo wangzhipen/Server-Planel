@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useMemo, useState, useEffect, t
 import { appPath, appRelativePath } from "@/app/routes";
 
 const HOST_STORAGE_KEY = "server-panel-selected-host";
-const HOST_SECTIONS = new Set(["monitor", "terminal", "files", "transfers", "services", "processes", "ports", "software", "cron", "network", "storage", "docker", "compose", "websites", "database", "backups", "diagnostic", "remote-desktop"]);
+const HOST_SECTIONS = new Set(["monitor", "terminal", "files", "transfers", "services", "accounts", "processes", "ports", "software", "cron", "network", "storage", "docker", "compose", "websites", "database", "backups", "diagnostic", "remote-desktop"]);
 const GLOBAL_HOST_CONTEXT_ROUTES = new Set(["remote-desktop", "vmlab", "apps", "settings", "ai"]);
 
 export interface HostContextResetDetail { previousHostId: string; currentHostId: string; status?: number; }

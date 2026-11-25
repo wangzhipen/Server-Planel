@@ -495,6 +495,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterHostSoftRoutes(gateway.API(), hostSoftHandler)
 	v8api.RegisterStorageRoutes(gateway.API(), v8api.NewStorageHandler(newHostStorage(s.services.HostExec), s.services.Audit))
 	v8api.RegisterHostAppsRoutes(gateway.API(), &v8api.HostAppsHandler{Service: newHostApps(s.services.HostExec), Audit: s.services.Audit})
+	v8api.RegisterHostAccountRoutes(gateway.API(), &v8api.HostAccountsHandler{For: newHostAccounts(s.services.HostExec), Audit: s.services.Audit})
 	v8api.RegisterCronLogRoutes(gateway.API(), v8api.NewCronLogHandler(s.services.CronLogs, s.services.Audit, s.services.DockerStats))
 	prompts := &aiprompts.Service{}
 	if s.services.Settings != nil && s.services.Settings.Store != nil {

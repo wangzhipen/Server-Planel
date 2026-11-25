@@ -9,7 +9,7 @@ import { openAppPath } from "@/lib/app-navigate";
 
 /** Sections of a host's workspace (/hosts/{id}/{section}). The server's
  * ui_link tool keeps the same list (a Go test compares them). */
-export const HOST_SECTIONS = ["overview", "monitoring", "terminal", "files", "transfers", "services", "processes", "ports", "software", "cron", "network", "storage", "docker", "compose", "websites", "database", "backups", "apps", "diagnostic", "penetration", "desktop"];
+export const HOST_SECTIONS = ["overview", "monitoring", "terminal", "files", "transfers", "services", "accounts", "processes", "ports", "software", "cron", "network", "storage", "docker", "compose", "websites", "database", "backups", "apps", "diagnostic", "penetration", "desktop"];
 
 /** Query parameters a link may carry. */
 const PARAMS = new Set(["q", "open", "table", "tab", "range", "from", "to", "prefill", "task", "event", "path"]);

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 	"sync"
@@ -208,6 +209,12 @@ func (h *SecurityP0P1Handler) SecretHygiene(c *gin.Context) {
 	hostID := c.Param("hostId")
 	res, err := h.Exec.Run(c.Request.Context(), hosts.User{ID: actor.ID, Role: actor.Role}, hostID, security.BuildSecretHygieneCommand(), 20*time.Second)
 	if err != nil {
+		// A host the user may not reach (or that does not exist) is a 403,
+		// an offline agent a 503; only a failure on the host is a 502.
+		if errors.Is(err, hosts.ErrDenied) || errors.Is(err, hosts.ErrHostNotFound) || agentOffline(err) {
+			writeServiceError(c, err)
+			return
+		}
 		c.JSON(http.StatusBadGateway, gin.H{"success": false, "message": err.Error()})
 		return
 	}

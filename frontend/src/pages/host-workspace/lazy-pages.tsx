@@ -84,3 +84,9 @@ export const StoragePage = lazyPage(() =>
     default: module.StoragePage,
   })),
 );
+
+export const HostAccountsPage = lazyPage(() =>
+  import("@/pages/host-accounts").then((module) => ({
+    default: module.HostAccountsPage,
+  })),
+);

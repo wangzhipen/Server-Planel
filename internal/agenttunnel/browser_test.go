@@ -150,6 +150,7 @@ func TestBrowserToAgentPowerShellChannelKeepsHostAndSessionBound(t *testing.T) {
 	if err != nil {
 		t.Fatalf("connect Agent: %v", err)
 	}
+	waitAgentOnline(t, tunnel, "agent-1")
 	defer agentWS.Close()
 	go func() {
 		var open protocol.TunnelFrame
@@ -214,6 +215,7 @@ func TestBrowserFileRequestPreservesAuthorizedSessionAndProtocolFields(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
+	waitAgentOnline(t, tunnel, "agent-1")
 	defer agentWS.Close()
 	requestSeen := make(chan protocol.FileRequest, 1)
 	go func() {
@@ -387,6 +389,7 @@ func TestBrowserDesktopSessionClosesWhenBrowserWebSocketCloses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	waitAgentOnline(t, tunnel, "agent-1")
 	defer agentWS.Close()
 	openSeen := make(chan string, 1)
 	go func() {
@@ -491,6 +494,7 @@ func TestBrowserDesktopOpenFrameCarriesResolvedTargetThroughHostConnections(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
+	waitAgentOnline(t, tunnel, "agent-1")
 	defer agentWS.Close()
 	openSeen := make(chan protocol.TunnelFrame, 1)
 	go func() {
@@ -562,6 +566,7 @@ func TestBrowserFileBoundedTextFitsBase64Envelope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	waitAgentOnline(t, tunnel, "agent-1")
 	defer agentWS.Close()
 	received := make(chan int, 1)
 	go func() {
@@ -636,5 +641,19 @@ func TestFileAuditNamesWhatChangedButNotWhatWasBrowsed(t *testing.T) {
 		if got := fileAuditTarget(request); got != want {
 			t.Errorf("%s: target = %q, want %q", request.Action, got, want)
 		}
+	}
+}
+
+// waitAgentOnline waits until the tunnel has registered the Agent's socket:
+// the dial returns once the handshake is done, slightly before the server
+// side adds the peer, and a browser opened in between is refused.
+func waitAgentOnline(t *testing.T, tunnel *Manager, agentID string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !tunnel.Online(agentID) {
+		if time.Now().After(deadline) {
+			t.Fatalf("agent %s did not come online", agentID)
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 }

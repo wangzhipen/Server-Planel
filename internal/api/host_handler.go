@@ -358,6 +358,10 @@ func writeServiceError(c *gin.Context, err error) {
 		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "host access denied"})
 		return
 	}
+	if errors.Is(err, hosts.ErrHostNotFound) {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "host not found"})
+		return
+	}
 	if errors.Is(err, remote.ErrSSHHostKey) {
 		message, detail := hostKeyErrorBody(err)
 		body := gin.H{"success": false, "message": message, "code": "SSH_HOST_KEY"}

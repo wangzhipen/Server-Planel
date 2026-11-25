@@ -40,6 +40,7 @@ export const workspaceModules: Array<{ section: string; route: RouteKey }> = [
   { section: "terminal", route: "terminal" },
   { section: "files", route: "files" },
   { section: "services", route: "services" },
+  { section: "accounts", route: "accounts" },
   { section: "processes", route: "processes" },
   { section: "cron", route: "cron" },
   { section: "ports", route: "ports" },
@@ -166,7 +167,7 @@ export function HostResourceTree({
           const hostMatches = `${host.name || ""} ${host.address || ""} ${host.id}`.toLowerCase().includes(needle);
           const sections = workspaceModules.filter((module) => {
             // Disks, LVM and mounts are Linux tools.
-            if (module.section === "storage" && /windows/i.test(String(host.os || ""))) return false;
+            if ((module.section === "storage" || module.section === "accounts") && /windows/i.test(String(host.os || ""))) return false;
             if (!needle || hostMatches) return true;
             const item = routeByKey.get(module.route);
             return `${module.section} ${item ? t(item.labelKey) : ""}`.toLowerCase().includes(needle);

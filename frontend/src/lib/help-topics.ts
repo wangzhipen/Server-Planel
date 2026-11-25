@@ -19,6 +19,7 @@ const topics: Record<RouteKey, HelpTopic> = {
   desktop: { doc: "hosts", anchor: "desktop" },
   penetration: { doc: "hosts", anchor: "penetration" },
   services: { doc: "system", anchor: "services" },
+  accounts: { doc: "system", anchor: "accounts" },
   processes: { doc: "system", anchor: "processes" },
   ports: { doc: "system", anchor: "ports" },
   network: { doc: "system", anchor: "network" },

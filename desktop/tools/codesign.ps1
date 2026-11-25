@@ -1,6 +1,10 @@
 # codesign.ps1 - Authenticode-signs the Windows client (delivery plan 2.9).
 #
-#   powershell -NoProfile -ExecutionPolicy Bypass -File codesign.ps1 -File ServerPanel.exe [-Thumbprint <sha1>]
+#   powershell -NoProfile -ExecutionPolicy Bypass -File codesign.ps1 -File ServerPanel.exe [-Thumbprint <sha1>] [-Pfx cert.pfx]
+#
+# -Pfx (or SERVER_PANEL_SIGN_PFX) signs with a purchased certificate kept as a
+# .pfx file; its password is read from SERVER_PANEL_SIGN_PFX_PASSWORD. The
+# certificate is loaded for this run only and not added to any store.
 #
 # Uses the code-signing certificate named by -Thumbprint (or
 # SERVER_PANEL_SIGN_THUMBPRINT), else the build machine's own certificate
@@ -14,6 +18,7 @@
 param(
     [Parameter(Mandatory = $true)][string]$File,
     [string]$Thumbprint = $env:SERVER_PANEL_SIGN_THUMBPRINT,
+    [string]$Pfx = $env:SERVER_PANEL_SIGN_PFX,
     [string]$CertOut = "",
     [string]$TimestampServer = $(if ($env:SERVER_PANEL_SIGN_TIMESTAMP) { $env:SERVER_PANEL_SIGN_TIMESTAMP } else { "http://timestamp.digicert.com" })
 )
@@ -23,7 +28,12 @@ $subject = "CN=Server Panel Code Signing (self-signed)"
 if (-not (Test-Path -LiteralPath $File)) { throw "no such file: $File" }
 $File = (Resolve-Path -LiteralPath $File).Path
 
-if ($Thumbprint) {
+if ($Pfx) {
+    if (-not (Test-Path -LiteralPath $Pfx)) { throw "no such .pfx file: $Pfx" }
+    $flags = [System.Security.Cryptography.X509Certificates.X509KeyStorageFlags]::UserKeySet
+    $cert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2((Resolve-Path -LiteralPath $Pfx).Path, $env:SERVER_PANEL_SIGN_PFX_PASSWORD, $flags)
+    if (-not $cert.HasPrivateKey) { throw "the .pfx file has no private key" }
+} elseif ($Thumbprint) {
     $cert = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert | Where-Object { $_.Thumbprint -eq $Thumbprint } | Select-Object -First 1
     if (-not $cert) { throw "no code-signing certificate with thumbprint $Thumbprint in Cert:\CurrentUser\My" }
 } else {

@@ -35,6 +35,7 @@ func TestBrowserRuntime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	waitAgentOnline(t, tunnel, "agent-1")
 	defer agentWS.Close()
 	resizeSeen := make(chan protocol.TunnelFrame, 1)
 	go func() {

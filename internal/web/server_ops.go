@@ -11,6 +11,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"mime"
 	"net"
 	"net/http"
 	"os"
@@ -192,6 +193,12 @@ func revalidatingFileServer(dir string) http.Handler {
 		writer.Header().Set("Cache-Control", "no-cache")
 		fs.ServeHTTP(writer, request)
 	})
+}
+
+// The web app manifest (frontend/public/manifest.webmanifest) is served from
+// the static tree; Go's built-in table does not know the extension.
+func init() {
+	_ = mime.AddExtensionType(".webmanifest", "application/manifest+json")
 }
 
 func revalidatingFSFileServer(filesystem fs.FS) http.Handler {

@@ -4,6 +4,7 @@ package softwarebroker
 
 import (
 	"context"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -34,7 +35,18 @@ func TestExecValidation(t *testing.T) {
 	}
 }
 
+// requireRoot skips a test that runs a command as uid 0: the broker runs as
+// root on a host, but go test usually does not. CI runs these tests a second
+// time as root (scripts/ci.sh go-root).
+func requireRoot(t *testing.T) {
+	t.Helper()
+	if os.Geteuid() != 0 {
+		t.Skip("needs root: the broker switches to uid 0")
+	}
+}
+
 func TestRootCommandReportsOutputAndExitCode(t *testing.T) {
+	requireRoot(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	output, code, err := runRootCommand(ctx, "echo hello; echo oops >&2; exit 3")
@@ -44,6 +56,7 @@ func TestRootCommandReportsOutputAndExitCode(t *testing.T) {
 }
 
 func TestRootCommandIsStoppedByItsTimeout(t *testing.T) {
+	requireRoot(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
 	started := time.Now()

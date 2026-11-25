@@ -11,6 +11,7 @@ export const hostModuleTabs: HostTab[] = [
   ["terminal", "core.terminal"],
   ["files", "core.files"],
   ["services", "nav.services.label"],
+  ["accounts", "hostWorkspace.accounts"],
   ["processes", "nav.processes.label"],
   ["cron", "nav.cron.label"],
   ["ports", "nav.ports.label"],
@@ -54,6 +55,8 @@ export function visibleHostTabs({
   return hostModuleTabs
     // Disks, LVM and mounts are Linux tools; Windows drives are on the overview and in monitoring.
     .filter(([key]) => key !== "storage")
+    // Windows sign-in accounts live with the remote desktop; FTP and sudo are Linux.
+    .filter(([key]) => key !== "accounts")
     .filter(([key]) => !agentCapabilities || !windowsCapabilityTabs[key] || hasCapability(agentCapabilities, windowsCapabilityTabs[key]))
     .map(([key, label]): HostTab => [key, windowsLabels[key] ?? label]);
 }

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"database/sql"
 	"context"
 	"encoding/json"
 	"errors"
@@ -439,6 +440,10 @@ func (h *AIHandler) DeleteMemory(c *gin.Context) {
 		return
 	}
 	if err := h.service.DeleteMemory(c.Request.Context(), actor, c.Param("memoryId")); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			c.JSON(http.StatusNotFound, gin.H{"success": false, "code": "AI_MEMORY_NOT_FOUND", "message": "AI memory not found"})
+			return
+		}
 		writeAIServiceError(c, err)
 		return
 	}

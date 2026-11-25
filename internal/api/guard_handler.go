@@ -208,6 +208,8 @@ func writeDeletionError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, deletion.ErrNotFound), errors.Is(err, hosts.ErrDenied), errors.Is(err, recovery.ErrDenied):
 		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "the delete was not found"})
+	case errors.Is(err, k8s.ErrNotFound), errors.Is(err, k8s.ErrExportNotFound), errors.Is(err, hosts.ErrHostNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": err.Error()})
 	case errors.Is(err, deletion.ErrInvalid), errors.Is(err, recovery.ErrInvalid), errors.Is(err, guard.ErrInvalid):
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
 	case errors.Is(err, k8s.ErrDenied):

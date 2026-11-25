@@ -15,23 +15,23 @@ import{r as s,j as w,R as le,a as at}from"./react-vendor.js";var er=Object.defin
     margin-right: `).concat(c,"px ").concat(r,`;
     `),n==="padding"&&"padding-right: ".concat(c,"px ").concat(r,";")].filter(Boolean).join(""),`
   }
-
+  
   .`).concat(Oe,` {
     right: `).concat(c,"px ").concat(r,`;
   }
-
+  
   .`).concat(_e,` {
     margin-right: `).concat(c,"px ").concat(r,`;
   }
-
+  
   .`).concat(Oe," .").concat(Oe,` {
     right: 0 `).concat(r,`;
   }
-
+  
   .`).concat(_e," .").concat(_e,` {
     margin-right: 0 `).concat(r,`;
   }
-
+  
   body[`).concat(ue,`] {
     `).concat(lo,": ").concat(c,`px;
   }

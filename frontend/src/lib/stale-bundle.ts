@@ -92,3 +92,9 @@ export function lazyPage<T extends ComponentType<any>>(loader: () => Promise<{ d
     },
   });
 }
+
+/** lazyPage for a module's named export: lazyNamed(() => import("./x"), "XPage"). */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function lazyNamed<M extends Record<K, ComponentType<any>>, K extends keyof M & string>(loader: () => Promise<M>, name: K) {
+  return lazyPage(() => loader().then((module) => ({ default: module[name] })));
+}
