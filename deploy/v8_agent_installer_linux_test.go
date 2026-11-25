@@ -48,6 +48,9 @@ func TestDedicatedV8InstallerImportAndRepeatedUpgrade(t *testing.T) {
 	write("bin/getent", "#!/bin/sh\nexit 0\n", 0755)
 	write("bin/useradd", "#!/bin/sh\nexit 99\n", 0755)
 	write("bin/chown", "#!/bin/sh\nexit 0\n", 0755)
+	// install -o/-g needs root; drop them so the harness also runs as a
+	// normal user (CI), keeping the modes the installer sets.
+	write("bin/install", "#!/bin/sh\nset -- \"$@\" --end\nwhile [ \"$1\" != --end ]; do case \"$1\" in -o|-g) shift 2;; *) set -- \"$@\" \"$1\"; shift;; esac; done\nshift\nexec /usr/bin/install \"$@\"\n", 0755)
 	write("bin/stat", "#!/bin/sh\nif [ \"$1\" = '-c' ] && [ \"$2\" = '%U' ]; then echo server-panel-v8-agent; else exec /usr/bin/stat \"$@\"; fi\n", 0755)
 	write("bin/systemctl", "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '"+root+"/service-calls'\ncase \"$1\" in show) case \"$*\" in *User*) echo 'User=server-panel-v4-agent';; *) echo 'ExecStart="+root+"/source/config.json';; esac;; cat) echo 'dedicated source unit';; *) exit 0;; esac\n", 0755)
 	for i := 0; i < 3; i++ {

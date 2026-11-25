@@ -39,6 +39,7 @@ func TestBrowserIdleTerminalReceivesServerPings(t *testing.T) {
 	if err != nil {
 		t.Fatalf("connect Agent: %v", err)
 	}
+	waitAgentOnline(t, tunnel, "agent-1")
 	defer agentWS.Close()
 	go func() {
 		var open protocol.TunnelFrame

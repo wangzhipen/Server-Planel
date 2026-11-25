@@ -3,6 +3,7 @@ package alerts
 import (
 	"context"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
@@ -89,9 +90,13 @@ func TestDiskHealthRuleIsAddedOnceToOlderHosts(t *testing.T) {
 	}
 	defer migrations.Close()
 	service := NewService(hosts.NewAccessResolver(repository, nil), NewSQLiteRepository(migrations.Database()))
-	// Both hosts were seen by an older panel.
+	// Both hosts were seen by an older panel. evaluateAll checks hosts in
+	// parallel, so the fake store is locked like the real one.
 	seen := map[string]bool{"old": true, "own": true}
+	var seenMu sync.Mutex
 	service.FirstSeen = func(_ context.Context, key string) bool {
+		seenMu.Lock()
+		defer seenMu.Unlock()
 		first := !seen[key]
 		seen[key] = true
 		return first
