@@ -34,7 +34,7 @@ jobs:
       (vars.AUTO_DEPLOY == 'true' &&
        github.event.workflow_run.event == 'push' &&
        github.event.workflow_run.conclusion == 'success')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 70
     permissions:
       contents: read
@@ -86,7 +86,7 @@ jobs:
   build:
     needs: gate
     if: needs.gate.outputs.deploy == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -189,7 +189,7 @@ jobs:
 
   deploy:
     needs: [gate, build]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       VERSION: ${{ needs.build.outputs.version }}
@@ -304,7 +304,7 @@ jobs:
   # watches the repository's releases (Watch -> Custom -> Releases).
   release:
     needs: [gate, build, deploy]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write
