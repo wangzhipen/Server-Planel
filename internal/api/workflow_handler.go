@@ -900,8 +900,19 @@ func (h *WorkflowHandler) UserAccess(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
-	user, err := h.auth.User(ctx, c.Param("userId"))
-	if err != nil {
+	targetID := c.Param("userId")
+	var user auth.User
+	if found, err := h.auth.User(ctx, targetID); err == nil {
+		user = found
+	} else if users, listErr := h.auth.ListUsers(ctx); listErr == nil {
+		for _, item := range users {
+			if item.ID == targetID {
+				user = auth.User{ID: item.ID, Username: item.Username, Role: item.Role, Enabled: item.Status == "active"}
+				break
+			}
+		}
+	}
+	if user.ID == "" {
 		h.userError(c, auth.ErrUserNotFound)
 		return
 	}
@@ -920,15 +931,22 @@ func (h *WorkflowHandler) UserAccess(c *gin.Context) {
 	for _, host := range all {
 		level, _ := h.hosts.HostLevel(target, host.ID)
 		row := gin.H{"hostId": host.ID, "name": host.Name, "address": host.Address, "enabled": host.Enabled, "level": level.String()}
-		if grant, found := byHost[host.ID]; found {
+		grant, hasDirect := byHost[host.ID]
+		if hasDirect {
 			row["direct"] = grant
+		}
+		directLevel := hosts.LevelNone
+		if hasDirect && !grant.Expired {
+			directLevel = hosts.ParseLevel(grant.Level)
 		}
 		switch {
 		case user.Role == auth.RoleAdmin:
 			row["source"] = "admin"
+		case user.Role == auth.RoleAuditor:
+			row["source"] = "auditor"
 		case level == hosts.LevelNone:
 			row["source"] = "none"
-		case byHost[host.ID].HostID != "" && !byHost[host.ID].Expired:
+		case directLevel >= level:
 			row["source"] = "direct"
 		default:
 			row["source"] = "group"

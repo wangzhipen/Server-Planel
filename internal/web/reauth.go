@@ -66,6 +66,18 @@ func (s *Server) withReauth(authorize v8server.PermissionChecker) v8server.Permi
 			return v8server.ErrReauthRequired
 		}
 		if principal.AuthMethod == "apitoken" {
+			// API tokens must not weaken security policy, steal panel backup
+			// archives with secrets, or alter account MFA/passkeys/mail.
+			switch {
+			case request.URL.Path == "/api/v8/settings/security",
+				request.URL.Path == "/api/v8/settings/mail",
+				request.URL.Path == "/api/v8/settings/panel-backups/download",
+				request.URL.Path == "/api/v8/account/email",
+				request.URL.Path == "/api/v8/mcp/tokens",
+				strings.HasPrefix(request.URL.Path, "/api/v8/account/mfa/"),
+				strings.HasPrefix(request.URL.Path, "/api/v8/account/passkeys/"):
+				return v8server.ErrReauthRequired
+			}
 			return nil
 		}
 		cookie, err := request.Cookie(sessionCookie)

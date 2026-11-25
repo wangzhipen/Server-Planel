@@ -98,7 +98,11 @@ func (s *Service) UpdateUser(ctx context.Context, id, role, status string) (Mana
 	if err != nil {
 		return ManagedUser{}, err
 	}
-	return m.updateUser(ctx, id, role, status)
+	updated, err := m.updateUser(ctx, id, role, status)
+	if err == nil && updated.Status != "active" && s.OnRevokeTokens != nil {
+		s.OnRevokeTokens(ctx, id)
+	}
+	return updated, err
 }
 
 func (s *Service) SetPassword(ctx context.Context, id, password string) error {
@@ -132,7 +136,13 @@ func (s *Service) SoftDeleteUser(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	return m.softDeleteUser(ctx, id)
+	if err := m.softDeleteUser(ctx, id); err != nil {
+		return err
+	}
+	if s.OnRevokeTokens != nil {
+		s.OnRevokeTokens(ctx, id)
+	}
+	return nil
 }
 
 func (s *Service) GrantHost(ctx context.Context, userID, hostID string) error {

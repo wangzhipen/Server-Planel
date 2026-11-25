@@ -9,6 +9,7 @@ import { useI18n } from "@/i18n";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
 import "@/i18n/pages/security-settings";
+import "@/i18n/pages/users-extra";
 
 const field = "h-10 w-full rounded-md border bg-background px-3 text-sm";
 
@@ -50,7 +51,7 @@ export function SecuritySection() {
       const allowedNetworks = networks.split(/[\s,，]+/).map((item) => item.trim()).filter(Boolean);
       const result = await securityApi.save({ ...policy, allowedNetworks });
       setPolicy(result.policy);
-      setNetworks(result.policy.allowedNetworks.join("\n"));
+      setNetworks((result.policy.allowedNetworks || []).join("\n"));
       toast(tx("安全策略已保存，立即生效", "Security policy saved and in effect"));
     } catch (err) {
       toast(tx("保存失败", "Save failed"), String((err as { message?: string })?.message || err));
@@ -80,6 +81,7 @@ export function SecuritySection() {
           <NumberField label={tx("失败多少次后锁定", "Lock after failures")} hint={tx("0 表示不锁定", "0 = never lock")} value={policy.maxFailedLogins} min={0} max={100} onChange={(v) => set("maxFailedLogins", v)} />
           <NumberField label={tx("锁定时长（分钟）", "Lock duration (minutes)")} hint="1–1440" value={policy.lockoutMinutes} min={1} max={1440} onChange={(v) => set("lockoutMinutes", v)} />
           <NumberField label={tx("会话有效期（分钟）", "Session lifetime (minutes)")} hint={tx("多久没有操作后需要重新登录，5–43200", "How long without activity before signing in again, 5–43200")} value={policy.sessionTimeoutMinutes} min={5} max={43200} onChange={(v) => set("sessionTimeoutMinutes", v)} />
+          <NumberField label={t("usersExtra.maxSessionsLabel")} hint={t("usersExtra.maxSessionsHint")} value={policy.maxSessionsPerUser || 0} min={0} max={100} onChange={(v) => set("maxSessionsPerUser", v)} />
           <label className="flex items-center gap-2 text-sm md:col-span-3"><Checkbox checked={policy.requireMfaForAdmins} onChange={(e) => set("requireMfaForAdmins", e.target.checked)} />{tx("管理员必须开启两步验证（未开启的管理员登录后会先被引导完成设置）", "Administrators must use two-factor authentication (those without it are guided through setup after sign-in)")}</label>
           <label className="flex items-center gap-2 text-sm md:col-span-3"><Checkbox checked={Boolean(policy.adminEmailResetDisabled)} onChange={(e) => set("adminEmailResetDisabled", e.target.checked)} />{t("securitySettings.adminEmailReset")}</label>
           <label className="flex items-center gap-2 text-sm md:col-span-3"><Checkbox checked={Boolean(policy.passkeySignInDisabled)} onChange={(e) => set("passkeySignInDisabled", e.target.checked)} />{t("securitySettings.passkeySignIn")}</label>

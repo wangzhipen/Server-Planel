@@ -40,6 +40,7 @@ type Policy struct {
 	MaxFailedLogins       int      `json:"maxFailedLogins"`
 	LockoutMinutes        int      `json:"lockoutMinutes"`
 	SessionTimeoutMinutes int      `json:"sessionTimeoutMinutes"`
+	MaxSessionsPerUser    int      `json:"maxSessionsPerUser"`
 	AllowedNetworks       []string `json:"allowedNetworks"`
 	RequireMFAForAdmins   bool     `json:"requireMfaForAdmins"`
 	// AdminEmailResetDisabled keeps administrators to the command-line
@@ -80,6 +81,7 @@ func (p Policy) Normalize() Policy {
 	p.MaxFailedLogins = clamp(p.MaxFailedLogins, 0, 100)
 	p.LockoutMinutes = clamp(p.LockoutMinutes, 1, 1440)
 	p.SessionTimeoutMinutes = clamp(p.SessionTimeoutMinutes, 5, 43200)
+	p.MaxSessionsPerUser = clamp(p.MaxSessionsPerUser, 0, 100)
 	clean := []string{}
 	for _, item := range p.AllowedNetworks {
 		if item = strings.TrimSpace(item); item != "" {

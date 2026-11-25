@@ -1,17 +1,20 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Copy, KeyRound, Loader2, LogOut, MonitorSmartphone, ShieldCheck, ShieldOff, Trash2, UserRound } from "lucide-react";
 import { v8Api } from "@/api/v8";
-import { accountApi, describeAgent, passwordProblem, type AccountProfile, type PasswordRules, type SessionInfo } from "@/api/account";
+import { accountApi, describeAgent, passwordProblem, type AccountProfile, type LoginEvent, type PasswordRules, type SessionInfo } from "@/api/account";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useI18n } from "@/i18n";
 import "@/i18n/pages/user-invites";
+import "@/i18n/pages/users-extra";
 import { formatTimestamp as formatDateTime } from "@/lib/formatters";
+import { copyText } from "@/lib/clipboard";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { useConfirm } from "@/components/confirm-dialog";
+import { useToast } from "@/components/ui/toast";
 import { Field } from "@/components/ui/field";
 import { EmailCard } from "@/pages/account-email-card";
 import { RecoveryCodesSection, RecoveryCodesShow } from "@/pages/recovery-codes";
@@ -121,14 +124,17 @@ function QrImage({ text }: { text: string }) {
   return <div className="h-44 w-44 rounded-md border bg-white p-1 [&_svg]:h-full [&_svg]:w-full" dangerouslySetInnerHTML={{ __html: svg }} />;
 }
 
-export function MFACard({ profile, onChanged, forced }: { profile: AccountProfile; onChanged: () => void; forced?: boolean }) {
-  const { tx } = useI18n();
+export function MFACard({ profile, policy, onChanged, forced }: { profile: AccountProfile; policy?: PasswordRules; onChanged: () => void; forced?: boolean }) {
+  const { t, tx } = useI18n();
+  const { toast } = useToast();
+  const [confirm, confirmDialog] = useConfirm();
   const [setup, setSetup] = useState<{ secret: string; url: string } | null>(null);
   const [newCodes, setNewCodes] = useState<string[] | null>(null);
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const adminMfaLocked = profile.role === "admin" && Boolean(policy?.requireMfaForAdmins);
   async function run(action: () => Promise<unknown>, ok: string) {
     setBusy(true);
     setMessage(null);
@@ -145,6 +151,7 @@ export function MFACard({ profile, onChanged, forced }: { profile: AccountProfil
   }
   return (
     <Card>
+      {confirmDialog}
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           {profile.mfaEnabled ? <ShieldCheck className="h-4 w-4 text-emerald-600" /> : <ShieldOff className="h-4 w-4" />}
@@ -158,10 +165,10 @@ export function MFACard({ profile, onChanged, forced }: { profile: AccountProfil
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        {!profile.mfaEnabled && !setup && (
-          <div className="flex flex-wrap items-center gap-2">
-          <Input type="password" autoComplete="current-password" aria-label={tx("当前密码", "Current password")} placeholder={tx("输入当前密码后开始", "Enter your current password first")} value={password} onChange={(event) => setPassword(event.target.value)} className="h-9 w-full max-w-xs rounded-md border bg-background px-3 text-sm" />
-          <Button disabled={busy || !password} onClick={async () => {
+        {!profile.mfaEnabled && !setup && !newCodes && (
+          <form className="flex flex-wrap items-center gap-2" onSubmit={async (event) => {
+            event.preventDefault();
+            if (!password || busy) return;
             setBusy(true);
             setMessage(null);
             try {
@@ -173,43 +180,60 @@ export function MFACard({ profile, onChanged, forced }: { profile: AccountProfil
             } finally {
               setBusy(false);
             }
-          }}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{tx("开始设置", "Set up")}</Button>
-          </div>
+          }}>
+            <Input type="password" autoComplete="current-password" aria-label={tx("当前密码", "Current password")} placeholder={tx("输入当前密码后开始", "Enter your current password first")} value={password} onChange={(event) => setPassword(event.target.value)} className="h-9 w-full max-w-xs rounded-md border bg-background px-3 text-sm" />
+            <Button type="submit" disabled={busy || !password}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{tx("开始设置", "Set up")}</Button>
+          </form>
         )}
         {!profile.mfaEnabled && setup && (
           <div className="grid gap-4 md:grid-cols-[auto_1fr] md:items-start">
             <QrImage text={setup.url} />
             <div className="space-y-3 text-sm">
               <p>{tx("1. 用身份验证器扫描二维码，或手动输入密钥：", "1. Scan the QR code, or enter this key manually:")}</p>
-              <code className="block break-all rounded-md bg-muted px-3 py-2 font-mono text-xs">{setup.secret.replace(/(.{4})/g, "$1 ").trim()}</code>
-              <p>{tx("2. 输入应用中显示的 6 位数字完成绑定：", "2. Enter the 6-digit code shown in the app:")}</p>
-              <div className="flex flex-wrap gap-2">
-                <Input className={`${input} w-40 font-mono`} inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code} onChange={(e) => setCode(e.target.value)} placeholder="123456" aria-label={tx("验证码", "Code")} />
-                <Button disabled={busy || code.replace(/\s/g, "").length !== 6} onClick={async () => {
-                  let codes: string[] = [];
-                  if (await run(async () => { codes = (await accountApi.mfaEnable(code)).recoveryCodes || []; }, tx("两步验证已开启，下次登录生效。", "Two-factor authentication is on from the next sign-in."))) {
-                    setSetup(null);
-                    setCode("");
-                    // The first set is shown once; the profile reloads when it is put away.
-                    if (codes.length) setNewCodes(codes);
-                    else onChanged();
-                  }
-                }}>{tx("确认开启", "Enable")}</Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <code className="block break-all rounded-md bg-muted px-3 py-2 font-mono text-xs">{setup.secret.replace(/(.{4})/g, "$1 ").trim()}</code>
+                <Button type="button" size="sm" variant="outline" onClick={() => void copyText(setup.secret).then(() => toast(t("usersExtra.mfaKeyCopied")))}>
+                  <Copy className="h-3.5 w-3.5" />
+                  {t("usersExtra.mfaCopyKey")}
+                </Button>
               </div>
+              <p>{tx("2. 输入应用中显示的 6 位数字完成绑定：", "2. Enter the 6-digit code shown in the app:")}</p>
+              <form className="flex flex-wrap gap-2" onSubmit={async (event) => {
+                event.preventDefault();
+                if (busy || code.replace(/\s/g, "").length !== 6) return;
+                let codes: string[] = [];
+                if (await run(async () => { codes = (await accountApi.mfaEnable(code)).recoveryCodes || []; }, tx("两步验证已开启，下次登录生效。", "Two-factor authentication is on from the next sign-in."))) {
+                  setSetup(null);
+                  setCode("");
+                  if (codes.length) setNewCodes(codes);
+                  else onChanged();
+                }
+              }}>
+                <Input className={`${input} w-40 font-mono`} inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code} onChange={(e) => setCode(e.target.value)} placeholder="123456" aria-label={tx("验证码", "Code")} />
+                <Button type="submit" disabled={busy || code.replace(/\s/g, "").length !== 6}>{tx("确认开启", "Enable")}</Button>
+                <Button type="button" variant="ghost" disabled={busy} onClick={() => { setSetup(null); setCode(""); setMessage(null); }}>{t("usersExtra.mfaCancel")}</Button>
+              </form>
             </div>
           </div>
         )}
         {newCodes && <RecoveryCodesShow codes={newCodes} username={profile.username} onDone={() => { setNewCodes(null); onChanged(); }} />}
         {profile.mfaEnabled && !newCodes && (
-          <div className="flex flex-wrap items-center gap-2">
-            <Input className={`${input} w-56`} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={tx("输入密码以关闭", "Password to turn off")} aria-label={tx("密码", "Password")} />
-            <Button variant="outline" disabled={busy || !password} onClick={async () => {
+          adminMfaLocked ? (
+            <p className="text-xs text-muted-foreground">{t("usersExtra.mfaRequiredByPolicy")}</p>
+          ) : (
+            <form className="flex flex-wrap items-center gap-2" onSubmit={async (event) => {
+              event.preventDefault();
+              if (!password || busy) return;
+              if (!(await confirm(t("usersExtra.mfaDisableConfirm"), { destructive: true }))) return;
               if (await run(() => accountApi.mfaDisable(password), tx("两步验证已关闭。", "Two-factor authentication is off."))) {
                 setPassword("");
                 onChanged();
               }
-            }}>{tx("关闭两步验证", "Turn off")}</Button>
-          </div>
+            }}>
+              <Input className={`${input} w-56`} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={tx("输入密码以关闭", "Password to turn off")} aria-label={tx("密码", "Password")} />
+              <Button type="submit" variant="outline" disabled={busy || !password}>{tx("关闭两步验证", "Turn off")}</Button>
+            </form>
+          )
         )}
         {profile.mfaEnabled && !newCodes && <RecoveryCodesSection profile={profile} onChanged={onChanged} />}
         {message && <p role="status" className={`text-sm ${message.ok ? "text-emerald-600" : "text-destructive"}`}>{message.text}</p>}
@@ -245,47 +269,135 @@ export function SessionsTable({ sessions, onRevoke, busy }: { sessions: SessionI
 }
 
 function OwnSessionsCard() {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
+  const { toast } = useToast();
+  const [confirm, confirmDialog] = useConfirm();
   const [sessions, setSessions] = useState<SessionInfo[]>([]);
+  const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const reload = () => { accountApi.sessions().then((r) => setSessions(r.sessions || [])).catch((e) => setMessage(errorText(e))); };
+  const reload = () => {
+    accountApi
+      .sessions()
+      .then((r) => { setSessions(r.sessions || []); setMessage(""); })
+      .catch((e) => setMessage(errorText(e)))
+      .finally(() => setLoading(false));
+  };
   useEffect(reload, []);
-  async function act(action: () => Promise<unknown>) {
+  async function act(action: () => Promise<unknown>, okToast?: string) {
     setBusy(true);
-    try { await action(); reload(); } catch (e) { setMessage(errorText(e)); } finally { setBusy(false); }
+    setMessage("");
+    try {
+      await action();
+      if (okToast) toast(okToast);
+      reload();
+    } catch (e) {
+      setMessage(errorText(e));
+    } finally {
+      setBusy(false);
+    }
   }
   return (
     <Card>
+      {confirmDialog}
       <CardHeader>
         <CardTitle className="flex items-center gap-2"><MonitorSmartphone className="h-4 w-4" />{tx("登录设备", "Signed-in devices")}</CardTitle>
         <CardDescription>{tx("发现不认识的设备时，立即将其退出并修改密码。", "If you see a device you don't recognize, sign it out and change your password.")}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
-        <SessionsTable sessions={sessions} busy={busy} onRevoke={(s) => void act(() => accountApi.revokeSession(s.id))} />
-        {sessions.filter((s) => !s.current).length > 0 && <Button variant="outline" disabled={busy} onClick={() => void act(() => accountApi.revokeOtherSessions())}>{tx("退出其他所有设备", "Sign out all other devices")}</Button>}
+        {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <SessionsTable sessions={sessions} busy={busy} onRevoke={(s) => void act(() => accountApi.revokeSession(s.id))} />}
+        {!loading && sessions.filter((s) => !s.current).length > 0 && (
+          <Button variant="outline" disabled={busy} onClick={async () => {
+            if (!(await confirm(t("usersExtra.signOutOthersConfirm"), { destructive: true }))) return;
+            await act(() => accountApi.revokeOtherSessions(), t("usersExtra.signOutOthersDone"));
+          }}>{tx("退出其他所有设备", "Sign out all other devices")}</Button>
+        )}
         {message && <p className="text-sm text-destructive">{message}</p>}
       </CardContent>
     </Card>
   );
 }
 
-type APIToken = { id: string; name: string; username: string; readOnly: boolean; hint: string; createdAt: string; expiresAt?: string; lastUsedAt?: string };
+function OwnLoginsCard() {
+  const { t } = useI18n();
+  const [events, setEvents] = useState<LoginEvent[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    accountApi
+      .logins()
+      .then((r) => { setEvents(r.events || []); setError(""); })
+      .catch((e) => setError(errorText(e)))
+      .finally(() => setLoading(false));
+  }, []);
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2"><ShieldCheck className="h-4 w-4" />{t("usersExtra.ownLoginsTitle")}</CardTitle>
+        <CardDescription>{t("usersExtra.ownLoginsDesc")}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        {loading ? (
+          <Loader2 className="h-4 w-4 animate-spin" />
+        ) : error ? (
+          <p className="text-sm text-destructive">{error}</p>
+        ) : events.length ? (
+          <div className="max-h-72 overflow-auto">
+            <table className="w-full text-sm">
+              <thead className="text-left text-xs text-muted-foreground">
+                <tr>
+                  <th className="py-2 pr-3">{t("usersExtra.colTime")}</th>
+                  <th className="py-2 pr-3">{t("usersExtra.colEvent")}</th>
+                  <th className="py-2 pr-3">{t("usersExtra.colResult")}</th>
+                  <th className="py-2">{t("usersExtra.colFrom")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {events.map((event, index) => (
+                  <tr key={index} className="border-t">
+                    <td className="py-2 pr-3 whitespace-nowrap text-xs">{formatDateTime(event.at)}</td>
+                    <td className="py-2 pr-3 text-xs">{event.action}</td>
+                    <td className="py-2 pr-3"><Badge variant={event.outcome === "success" ? "success" : "danger"}>{event.outcome}</Badge></td>
+                    <td className="py-2 font-mono text-xs">{event.clientIp || "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">{t("usersExtra.ownLoginsEmpty")}</p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+type APIToken = { id: string; name: string; userId?: string; username: string; readOnly: boolean; hint: string; createdAt: string; expiresAt?: string; lastUsedAt?: string };
 
 // APITokensCard: personal tokens for scripts ("Authorization: Bearer spk_…"),
-// acting as this account, optionally read-only.
-function APITokensCard() {
-  const { tx } = useI18n();
+// acting as this account, optionally read-only. Admins can also audit all users' tokens.
+function APITokensCard({ isAdmin = false }: { isAdmin?: boolean }) {
+  const { t, tx } = useI18n();
+  const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
   const [tokens, setTokens] = useState<APIToken[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [showAll, setShowAll] = useState(false);
   const [name, setName] = useState("");
   const [readOnly, setReadOnly] = useState(true);
   const [days, setDays] = useState(90);
   const [secret, setSecret] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const reload = () => { v8Api.call<{ tokens: APIToken[] }>("GET", "/api/v8/account/api-tokens").then((r) => setTokens(r.tokens || [])).catch((e) => setMessage(errorText(e))); };
-  useEffect(reload, []);
+  const reload = (all = showAll) => {
+    setLoading(true);
+    v8Api
+      .call<{ tokens: APIToken[] }>("GET", all ? "/api/v8/account/api-tokens?all=1" : "/api/v8/account/api-tokens")
+      .then((r) => { setTokens(r.tokens || []); setMessage(""); })
+      .catch((e) => setMessage(errorText(e)))
+      .finally(() => setLoading(false));
+  };
+  useEffect(() => { reload(showAll); }, [showAll]);
   async function create(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
@@ -294,27 +406,38 @@ function APITokensCard() {
       const response = await v8Api.call<{ secret: string }>("POST", "/api/v8/account/api-tokens", { name: name.trim(), readOnly, days });
       setSecret(response.secret);
       setName("");
-      reload();
+      reload(showAll);
     } catch (e) { setMessage(errorText(e)); } finally { setBusy(false); }
   }
   async function revoke(token: APIToken) {
     if (!(await confirm(tx("使用令牌「{name}」的脚本会立即失效，吊销后不能恢复。", "Scripts using the token \"{name}\" stop working at once; a revoked token cannot be restored.", { name: token.name }), { title: tx("吊销令牌？", "Revoke the token?"), confirmLabel: tx("吊销", "Revoke"), destructive: true }))) return;
     setBusy(true);
-    try { await v8Api.call("DELETE", `/api/v8/account/api-tokens/${encodeURIComponent(token.id)}`); reload(); } catch (e) { setMessage(errorText(e)); } finally { setBusy(false); }
+    setMessage("");
+    try {
+      await v8Api.call("DELETE", `/api/v8/account/api-tokens/${encodeURIComponent(token.id)}`);
+      toast(t("usersExtra.tokenRevoked"));
+      reload(showAll);
+    } catch (e) { setMessage(errorText(e)); } finally { setBusy(false); }
   }
   return (
     <Card>
       {confirmDialog}
       <CardHeader>
-        <CardTitle className="flex items-center gap-2"><KeyRound className="h-4 w-4" />{tx("API 令牌", "API tokens")}</CardTitle>
-        <p className="text-xs text-muted-foreground">{tx("修改密码不会让已有令牌失效；怀疑泄露时请在这里单独撤销。", "Changing your password does not revoke existing tokens; revoke them here if you suspect a leak.")}</p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <CardTitle className="flex items-center gap-2"><KeyRound className="h-4 w-4" />{tx("API 令牌", "API tokens")}</CardTitle>
+          {isAdmin && (
+            <Button type="button" size="sm" variant="outline" onClick={() => setShowAll((v) => !v)}>
+              {showAll ? t("usersExtra.myTokensToggle") : t("usersExtra.allTokensToggle")}
+            </Button>
+          )}
+        </div>
         <CardDescription>{tx("给脚本或第三方工具调用面板 API 用：请求头带 Authorization: Bearer <令牌>，以你的账号身份执行。只读令牌只能读取。令牌只在创建时显示一次，面板只保存其摘要。", "For scripts and tools calling the panel API: send Authorization: Bearer <token> and it acts as your account. Read-only tokens can only read. A token is shown once, when created; the panel keeps only its digest.")}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         {secret && (
           <div className="space-y-1.5 rounded-md border border-warning/40 bg-warning/5 p-3 text-sm">
             <p className="font-medium">{tx("新令牌（只显示这一次，请立即保存）", "New token (shown only now; save it)")}</p>
-            <div className="flex items-center gap-2"><code className="min-w-0 flex-1 break-all rounded bg-background p-2 text-xs">{secret}</code><Button size="sm" variant="outline" onClick={() => void navigator.clipboard?.writeText(secret)}><Copy className="h-3.5 w-3.5" />{tx("复制", "Copy")}</Button></div>
+            <div className="flex items-center gap-2"><code className="min-w-0 flex-1 break-all rounded bg-background p-2 text-xs">{secret}</code><Button size="sm" variant="outline" onClick={() => void copyText(secret).then(() => toast(t("usersExtra.tokenCopied")))}><Copy className="h-3.5 w-3.5" />{tx("复制", "Copy")}</Button></div>
             <Button size="sm" variant="ghost" onClick={() => setSecret("")}>{tx("我已保存", "I saved it")}</Button>
           </div>
         )}
@@ -326,19 +449,26 @@ function APITokensCard() {
           <label className="flex items-center gap-1.5 text-sm"><Checkbox checked={readOnly} onChange={(event) => setReadOnly(event.target.checked)} />{tx("只读", "Read-only")}</label>
           <Button type="submit" disabled={busy || !name.trim()}>{tx("创建令牌", "Create token")}</Button>
         </form>
-        {tokens.length > 0 && (
+        {loading ? (
+          <Loader2 className="h-4 w-4 animate-spin" />
+        ) : tokens.length > 0 ? (
           <ul className="divide-y rounded-md border text-sm">
-            {tokens.map((token) => (
-              <li key={token.id} className="flex flex-wrap items-center gap-2 px-3 py-2">
-                <span className="font-medium">{token.name}</span>
-                <code className="text-xs text-muted-foreground">{token.hint}…</code>
-                {token.readOnly ? <Badge variant="secondary">{tx("只读", "Read-only")}</Badge> : <Badge variant="warning">{tx("读写", "Read-write")}</Badge>}
-                <span className="min-w-0 flex-1 text-xs text-muted-foreground">{tx("创建于", "created")} {formatDateTime(token.createdAt)}{token.expiresAt ? ` · ${tx("到期", "expires")} ${formatDateTime(token.expiresAt)}` : ""}{token.lastUsedAt ? ` · ${tx("最近使用", "last used")} ${formatDateTime(token.lastUsedAt)}` : ` · ${tx("未使用", "never used")}`}</span>
-                <Button size="sm" variant="ghost" disabled={busy} aria-label={tx("吊销", "Revoke")} onClick={() => void revoke(token)}><Trash2 className="h-3.5 w-3.5" /></Button>
-              </li>
-            ))}
+            {tokens.map((token) => {
+              const expired = Boolean(token.expiresAt && new Date(token.expiresAt).getTime() <= Date.now());
+              return (
+                <li key={token.id} className="flex flex-wrap items-center gap-2 px-3 py-2">
+                  <span className="font-medium">{token.name}</span>
+                  {showAll && token.username && <Badge variant="outline">{token.username}</Badge>}
+                  <code className="text-xs text-muted-foreground">{token.hint}…</code>
+                  {token.readOnly ? <Badge variant="secondary">{tx("只读", "Read-only")}</Badge> : <Badge variant="warning">{tx("读写", "Read-write")}</Badge>}
+                  {expired && <Badge variant="danger">{t("usersExtra.tokenExpired")}</Badge>}
+                  <span className="min-w-0 flex-1 text-xs text-muted-foreground">{tx("创建于", "created")} {formatDateTime(token.createdAt)}{token.expiresAt ? ` · ${tx("到期", "expires")} ${formatDateTime(token.expiresAt)}` : ""}{token.lastUsedAt ? ` · ${tx("最近使用", "last used")} ${formatDateTime(token.lastUsedAt)}` : ` · ${tx("未使用", "never used")}`}</span>
+                  <Button size="sm" variant="ghost" disabled={busy} aria-label={tx("吊销", "Revoke")} onClick={() => void revoke(token)}><Trash2 className="h-3.5 w-3.5" /></Button>
+                </li>
+              );
+            })}
           </ul>
-        )}
+        ) : null}
         {message && <p className="text-sm text-destructive">{message}</p>}
       </CardContent>
     </Card>
@@ -348,6 +478,7 @@ function APITokensCard() {
 function ProfileCard({ profile, onSaved }: { profile: AccountProfile; onSaved: () => void }) {
   const { t, tx } = useI18n();
   const [displayName, setDisplayName] = useState(profile.displayName);
+  useEffect(() => setDisplayName(profile.displayName), [profile.displayName]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const roleLabel = profile.role === "admin" ? tx("管理员", "Administrator") : profile.role === "readonly" ? tx("只读用户", "Read-only") : profile.role === "auditor" ? t("userInvites.roleAuditor") : profile.role === "user" ? tx("普通用户", "User") : tx("运维人员", "Operator");
@@ -395,10 +526,11 @@ export function AccountSection() {
       <ProfileCard profile={account.profile} onSaved={account.reload} />
       <EmailCard profile={account.profile} onChanged={account.reload} />
       <PasswordChangeCard policy={account.policy} onChanged={account.reload} />
-      <MFACard profile={account.profile} onChanged={account.reload} />
+      <MFACard profile={account.profile} policy={account.policy} onChanged={account.reload} />
       <PasskeysCard />
       <OwnSessionsCard />
-      <APITokensCard />
+      <OwnLoginsCard />
+      <APITokensCard isAdmin={account.profile.role === "admin"} />
     </div>
   );
 }

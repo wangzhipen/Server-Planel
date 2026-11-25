@@ -55,6 +55,7 @@ func RegisterAccountRoutes(group *gin.RouterGroup, h *AccountHandler) {
 	group.GET(generated.GinPath("account.sessions"), h.OwnSessions)
 	group.DELETE(generated.GinPath("account.sessions.revoke"), h.RevokeOwnSessions)
 	group.DELETE(generated.GinPath("account.session.revoke"), h.RevokeOwnSession)
+	group.GET("/account/logins", h.OwnLogins)
 	group.GET(generated.GinPath("account.client-settings"), h.ClientSettings)
 	group.PUT(generated.GinPath("account.client-settings.save"), h.SaveClientSettings)
 	group.DELETE(generated.GinPath("account.client-settings.delete"), h.DeleteClientSettings)
@@ -68,6 +69,7 @@ func RegisterAccountRoutes(group *gin.RouterGroup, h *AccountHandler) {
 	group.GET(generated.GinPath("users.logins"), h.Logins)
 	group.GET(generated.GinPath("users.groups"), h.UserGroups)
 	group.PUT(generated.GinPath("users.groups.set"), h.SetUserGroups)
+	group.POST("/users/:userId/clone-access", h.CloneUserAccess)
 	group.GET(generated.GinPath("hostgroups.list"), h.HostGroups)
 	group.POST(generated.GinPath("hostgroups.create"), h.CreateGroup)
 	group.PUT(generated.GinPath("hostgroups.update"), h.UpdateGroup)
@@ -163,10 +165,11 @@ func (h *AccountHandler) Profile(c *gin.Context) {
 }
 
 type profileInput struct {
-	DisplayName *string `json:"displayName"`
-	Email       *string `json:"email"`
-	Note        *string `json:"note"`
-	ExpiresAt   *string `json:"expiresAt"`
+	DisplayName        *string `json:"displayName"`
+	Email              *string `json:"email"`
+	Note               *string `json:"note"`
+	ExpiresAt          *string `json:"expiresAt"`
+	MustChangePassword *bool   `json:"mustChangePassword"`
 }
 
 func (h *AccountHandler) UpdateProfile(c *gin.Context) {
@@ -416,7 +419,7 @@ func (h *AccountHandler) AdminProfile(c *gin.Context) {
 		return
 	}
 	userID := c.Param("userId")
-	if err := h.auth.UpdateProfile(c.Request.Context(), userID, auth.UserProfileUpdate{DisplayName: input.DisplayName, Email: input.Email, Note: input.Note, ExpiresAt: input.ExpiresAt}); err != nil {
+	if err := h.auth.UpdateProfile(c.Request.Context(), userID, auth.UserProfileUpdate{DisplayName: input.DisplayName, Email: input.Email, Note: input.Note, ExpiresAt: input.ExpiresAt, MustChangePassword: input.MustChangePassword}); err != nil {
 		writeAccountError(c, err)
 		return
 	}
@@ -505,6 +508,73 @@ func (h *AccountHandler) Logins(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "events": events})
+}
+
+func (h *AccountHandler) OwnLogins(c *gin.Context) {
+	p, ok := h.principal(c)
+	if !ok {
+		return
+	}
+	events, err := h.auth.LoginHistory(c.Request.Context(), p.ID, 50)
+	if err != nil {
+		writeAccountError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "events": events})
+}
+
+func (h *AccountHandler) CloneUserAccess(c *gin.Context) {
+	p, ok := h.principal(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		SourceUserID string `json:"sourceUserId"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil || strings.TrimSpace(input.SourceUserID) == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "sourceUserId is required"})
+		return
+	}
+	targetID := c.Param("userId")
+	sourceID := strings.TrimSpace(input.SourceUserID)
+	if targetID == sourceID {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "cannot clone access from the same user"})
+		return
+	}
+	ctx := c.Request.Context()
+	hostGrants, err := h.auth.HostGrants(ctx, sourceID)
+	if err != nil {
+		writeAccountError(c, err)
+		return
+	}
+	groupGrants, err := h.auth.GroupGrants(ctx, sourceID)
+	if err != nil {
+		writeAccountError(c, err)
+		return
+	}
+	copiedHosts := 0
+	for _, g := range hostGrants {
+		if g.Expired {
+			continue
+		}
+		if _, err := h.auth.SetHostGrant(ctx, targetID, g.HostID, g.Level, g.ExpiresAt); err != nil {
+			writeAccountError(c, err)
+			return
+		}
+		copiedHosts++
+	}
+	activeGroups := make([]auth.GroupGrant, 0, len(groupGrants))
+	for _, g := range groupGrants {
+		if !g.Expired {
+			activeGroups = append(activeGroups, g)
+		}
+	}
+	if err := h.auth.SetGroupGrants(ctx, targetID, activeGroups); err != nil {
+		writeAccountError(c, err)
+		return
+	}
+	h.record(c, p, "user.access.clone", targetID, "success", "cloned from "+sourceID)
+	c.JSON(http.StatusOK, gin.H{"success": true, "copiedHosts": copiedHosts, "copiedGroups": len(activeGroups)})
 }
 
 func (h *AccountHandler) UserGroups(c *gin.Context) {

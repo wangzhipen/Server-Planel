@@ -117,6 +117,18 @@ func handWrittenRoutePermission(path, method string) (string, bool) {
 	if path == "/api/v8/alert-center/policies/rotate-token" && method == http.MethodPost {
 		return "admin", true
 	}
+	if path == "/api/v8/account/logins" && method == http.MethodGet {
+		return "authenticated", true
+	}
+	if rest, ok := strings.CutPrefix(path, "/api/v8/users/"); ok && rest != "" {
+		parts := strings.Split(rest, "/")
+		if len(parts) == 2 && parts[0] != "" && parts[1] == "clone-access" && method == http.MethodPost {
+			return "admin", true
+		}
+		if len(parts) == 3 && parts[0] == "invites" && parts[1] != "" && parts[2] == "resend" && method == http.MethodPost {
+			return "admin", true
+		}
+	}
 	if path == "/api/v8/tasks/bulk" && method == http.MethodPost {
 		return "authenticated", true
 	}

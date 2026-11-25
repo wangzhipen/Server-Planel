@@ -110,6 +110,7 @@ export interface SecurityPolicy {
   maxFailedLogins: number;
   lockoutMinutes: number;
   sessionTimeoutMinutes: number;
+  maxSessionsPerUser?: number;
   allowedNetworks: string[];
   requireMfaForAdmins: boolean;
   /** Administrators recover only with the command-line tool, not by email. */
@@ -136,6 +137,8 @@ export const accountApi = {
   revokeOtherSessions: () => v8Api.call<{ success: boolean; revoked: number }>("DELETE", "/api/v8/account/sessions"),
   revokeSession: (sessionId: string) =>
     v8Api.call<{ success: boolean; revoked: number }>("DELETE", `/api/v8/account/sessions/${id(sessionId)}`),
+  logins: (options?: Options) =>
+    v8Api.call<{ success: boolean; events: LoginEvent[] }>("GET", "/api/v8/account/logins", undefined, options),
   changeEmail: (email: string, language: string) =>
     v8Api.call<{ success: boolean; pendingEmail: string; expiresAt: string }>("POST", "/api/v8/account/email", { email, language }),
   cancelEmailChange: () => v8Api.call<{ success: boolean }>("DELETE", "/api/v8/account/email"),
@@ -148,13 +151,17 @@ export const userAdminApi = {
     v8Api.call<{ success: boolean; user: ManagedUser }>("POST", "/api/v8/users", payload),
   update: (userId: string, payload: { role?: Role; status?: string }) =>
     v8Api.call<{ success: boolean }>("PUT", `/api/v8/users/${id(userId)}`, payload),
-  profile: (userId: string, payload: { displayName?: string; email?: string; note?: string; expiresAt?: string }) =>
+  profile: (userId: string, payload: { displayName?: string; email?: string; note?: string; expiresAt?: string; mustChangePassword?: boolean }) =>
     v8Api.call<{ success: boolean }>("PUT", `/api/v8/users/${id(userId)}/profile`, payload),
   resetPassword: (userId: string, password: string, mustChangePassword: boolean) =>
     v8Api.call<{ success: boolean }>("PUT", `/api/v8/users/${id(userId)}/password`, { password, mustChangePassword }),
   remove: (userId: string) => v8Api.call<{ success: boolean }>("DELETE", `/api/v8/users/${id(userId)}`),
-  batch: (action: "enable" | "disable" | "delete", userIds: string[]) =>
+  batch: (action: "enable" | "disable" | "delete" | "unlock" | "signout", userIds: string[]) =>
     v8Api.call<{ success: boolean; results: Array<{ id: string; success: boolean; message?: string }> }>("POST", "/api/v8/users/batch", { action, userIds }),
+  access: (userId: string) =>
+    v8Api.call<{ success: boolean; hosts: Array<{ hostId: string; name: string; address: string; enabled: boolean; level: string; source: string }> }>("GET", `/api/v8/users/${id(userId)}/access`),
+  cloneAccess: (userId: string, sourceUserId: string) =>
+    v8Api.call<{ success: boolean; copiedHosts: number; copiedGroups: number }>("POST", `/api/v8/users/${id(userId)}/clone-access`, { sourceUserId }),
   unlock: (userId: string) => v8Api.call<{ success: boolean }>("POST", `/api/v8/users/${id(userId)}/unlock`),
   resetMfa: (userId: string) => v8Api.call<{ success: boolean }>("POST", `/api/v8/users/${id(userId)}/mfa/reset`),
   sessions: (userId: string) => v8Api.call<{ success: boolean; sessions: SessionInfo[] }>("GET", `/api/v8/users/${id(userId)}/sessions`),
@@ -194,6 +201,8 @@ export const userInviteApi = {
   create: (payload: { email: string; role: InviteRole; level: string; hostIds: string[]; days: number; send: boolean; language: string }) =>
     v8Api.call<{ success: boolean; invite: Invite; link: string; mailed: boolean; mailError?: string }>("POST", "/api/v8/users/invites", payload),
   revoke: (inviteId: string) => v8Api.call<{ success: boolean }>("DELETE", `/api/v8/users/invites/${id(inviteId)}`),
+  resend: (inviteId: string, language: string, days = 2) =>
+    v8Api.call<{ success: boolean; invite: Invite; link: string; mailed: boolean; mailError?: string }>("POST", `/api/v8/users/invites/${id(inviteId)}/resend`, { language, days }),
 };
 
 export const hostGroupApi = {

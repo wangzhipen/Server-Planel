@@ -78,11 +78,12 @@ func (s *Service) AdminExists(ctx context.Context, username string) (bool, error
 func userID(username string) string { return "local-admin:" + tokenKey(username) }
 
 type Service struct {
-	store        Store
-	ttl          time.Duration
-	now          func() time.Time
-	policySource PolicySource
-	pendingMu    sync.Mutex
+	store          Store
+	ttl            time.Duration
+	now            func() time.Time
+	policySource   PolicySource
+	OnRevokeTokens func(context.Context, string)
+	pendingMu      sync.Mutex
 	pending      map[string]pendingMFA
 	// totpSteps is the last time step each account signed in with, so a
 	// code seen once (by a phishing proxy, say) cannot be used again.

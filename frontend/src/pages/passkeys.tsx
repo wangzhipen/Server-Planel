@@ -34,11 +34,13 @@ export function PasskeysCard() {
   const [error, setError] = useState("");
   const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
   const reload = useCallback(() => {
-    passkeyApi.list().then((r) => setState({ loading: false, available: r.available, reason: r.reason, signInAllowed: r.signInAllowed, passkeys: r.passkeys || [] })).catch(() => setState((s) => ({ ...s, loading: false })));
+    passkeyApi.list()
+      .then((r) => { setError(""); setState({ loading: false, available: r.available, reason: r.reason, signInAllowed: r.signInAllowed, passkeys: r.passkeys || [] }); })
+      .catch((err) => { setError(errorText(err)); setState((s) => ({ ...s, loading: false })); });
   }, []);
   useEffect(reload, [reload]);
   const browserProblem = browserPasskeyProblem();
-  const blocked = !state.available ? (state.reason === "https" ? t("passkeys.needHTTPS") : t("passkeys.needDomain")) : browserProblem === "insecure" ? t("passkeys.needHTTPS") : browserProblem === "unsupported" ? t("passkeys.unsupported") : "";
+  const blocked = error ? "" : !state.available ? (state.reason === "https" ? t("passkeys.needHTTPS") : t("passkeys.needDomain")) : browserProblem === "insecure" ? t("passkeys.needHTTPS") : browserProblem === "unsupported" ? t("passkeys.unsupported") : "";
   const full = state.passkeys.length >= 10;
 
   async function add(event: FormEvent) {
@@ -63,22 +65,29 @@ export function PasskeysCard() {
   }
   async function rename(event: FormEvent) {
     event.preventDefault();
-    if (!editing) return;
+    if (!editing || busy) return;
+    setBusy(true);
     try {
       await passkeyApi.rename(editing.id, editing.name.trim());
       setEditing(null);
       reload();
     } catch (err) {
       toast(t("passkeys.failed"), errorText(err));
+    } finally {
+      setBusy(false);
     }
   }
   async function remove(item: Passkey) {
+    if (busy) return;
     if (!(await confirm(t("passkeys.removeConfirm", { name: item.name })))) return;
+    setBusy(true);
     try {
       await passkeyApi.remove(item.id);
       toast(t("passkeys.removed"));
     } catch (err) {
       toast(t("passkeys.failed"), errorText(err));
+    } finally {
+      setBusy(false);
     }
     reload();
   }

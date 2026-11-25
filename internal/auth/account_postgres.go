@@ -107,6 +107,22 @@ func (s *postgresStore) updateProfile(ctx context.Context, id string, update Use
 		sets = append(sets, fmt.Sprintf("email_verified_at=CASE WHEN LOWER(email)=LOWER($%d) THEN email_verified_at ELSE NULL END", len(args)))
 	}
 	add("note", update.Note)
+	if update.ExpiresAt != nil {
+		if strings.TrimSpace(*update.ExpiresAt) == "" {
+			sets = append(sets, "expires_at=NULL")
+		} else {
+			at, parseErr := time.Parse(time.RFC3339, strings.TrimSpace(*update.ExpiresAt))
+			if parseErr != nil {
+				return fmt.Errorf("%w: expiry must be a date and time", ErrInvalidUserInput)
+			}
+			args = append(args, at.UTC())
+			sets = append(sets, fmt.Sprintf("expires_at=$%d", len(args)))
+		}
+	}
+	if update.MustChangePassword != nil {
+		args = append(args, *update.MustChangePassword)
+		sets = append(sets, fmt.Sprintf("must_change_password=$%d", len(args)))
+	}
 	if len(sets) == 0 {
 		return nil
 	}

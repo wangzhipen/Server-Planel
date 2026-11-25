@@ -11,13 +11,18 @@ import (
 )
 
 // runUserExpiry disables temporary accounts once a minute when their time
-// is up and signs them out; sign-in already refuses them from that moment.
-func runUserExpiry(service *auth.Service, auditor audit.Recorder) {
+// is up, signs them out, and purges expired sessions hourly.
+func runUserExpiry(service *auth.Service, auditor audit.Recorder, stop <-chan struct{}) {
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
+	lastPurge := time.Time{}
 	for {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		names, err := service.ExpireTemporaryUsers(ctx)
+		if time.Since(lastPurge) >= time.Hour {
+			_, _ = service.PurgeExpiredSessions(ctx)
+			lastPurge = time.Now()
+		}
 		cancel()
 		if errors.Is(err, auth.ErrUnavailable) {
 			return
@@ -28,6 +33,10 @@ func runUserExpiry(service *auth.Service, auditor audit.Recorder) {
 		for _, name := range names {
 			audit.RecordBestEffort(context.Background(), auditor, audit.Event{UserID: "system", Role: "admin", Action: "user.expire", Target: name, Outcome: "success", Message: "temporary account expired"})
 		}
-		<-ticker.C
+		select {
+		case <-stop:
+			return
+		case <-ticker.C:
+		}
 	}
 }

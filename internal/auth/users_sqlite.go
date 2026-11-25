@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"fmt"
 )
 
 // The durable SQLite store implements userManager. These methods enforce the
@@ -75,6 +76,9 @@ func (s *sqliteStore) updateUser(ctx context.Context, id, role, status string) (
 		newRole = role
 	}
 	if status != "" {
+		if status != "active" && status != "disabled" {
+			return ManagedUser{}, fmt.Errorf("%w: status must be active or disabled", ErrInvalidUserInput)
+		}
 		newStatus = status
 	}
 	// Last-admin protection on demotion or disable.
@@ -94,6 +98,11 @@ func (s *sqliteStore) updateUser(ctx context.Context, id, role, status string) (
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE users SET role=?, status=?, enabled=?, updated_at=? WHERE id=?`, newRole, newStatus, enabledFlag, nowISO(), id); err != nil {
 		return ManagedUser{}, err
+	}
+	if newStatus != "active" {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id=?`, id); err != nil {
+			return ManagedUser{}, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return ManagedUser{}, err

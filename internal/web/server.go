@@ -824,13 +824,6 @@ func NewServer(services Services) *Server {
 			go runTrashPurge(services.Files, services.Hosts)
 		}
 	}
-	if services.Auth != nil && services.Database != nil {
-		var recorder audit.Recorder
-		if services.Audit != nil {
-			recorder = services.Audit
-		}
-		go runUserExpiry(services.Auth, recorder)
-	}
 	if services.HostExec != nil && services.DockerOps == nil {
 		services.DockerOps = newDockerOps(services)
 	}
@@ -1114,6 +1107,23 @@ func NewServer(services Services) *Server {
 			}
 		}()
 		services.TaskCenter.StartWatchdog(context.Background(), 2*time.Minute, 2*time.Hour)
+	}
+	// Wire API token revocation on disable/delete/password-change and start
+	// temporary-user expiry + expired-session purge bound to server shutdown.
+	if services.Auth != nil {
+		if services.APITokens != nil {
+			tokens := services.APITokens
+			services.Auth.OnRevokeTokens = func(ctx context.Context, userID string) {
+				_, _ = tokens.RevokeByUser(ctx, userID)
+			}
+		}
+		if services.Database != nil {
+			var recorder audit.Recorder
+			if services.Audit != nil {
+				recorder = services.Audit
+			}
+			go runUserExpiry(services.Auth, recorder, server.runtimeShutdown)
+		}
 	}
 	server.routes()
 	server.v8Gateway = server.newV8Gateway()

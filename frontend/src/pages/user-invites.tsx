@@ -1,6 +1,7 @@
 // Invitations (account plan A3): an administrator names the email, role and
 // hosts; the panel mails the link or shows it once to copy.
 import "@/i18n/pages/user-invites";
+import "@/i18n/pages/users-extra";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Copy, Loader2, MailPlus, X } from "lucide-react";
 import { systemMailApi, userInviteApi, type GrantLevel, type Invite, type InviteRole } from "@/api/account";
@@ -25,12 +26,12 @@ export type InviteForm = { email: string; role: InviteRole; level: GrantLevel; h
 /** The request for a form: administrators get no hosts, read-only members
  * only view access. */
 export function inviteRequest(form: InviteForm, language: string) {
-  const admin = form.role === "admin";
+  const allHosts = form.role === "admin" || form.role === "auditor";
   return {
     email: form.email.trim(),
     role: form.role,
-    level: admin ? "" : form.role === "readonly" ? "view" : form.level,
-    hostIds: admin ? [] : form.hostIds,
+    level: allHosts ? "" : form.role === "readonly" ? "view" : form.level,
+    hostIds: allHosts ? [] : form.hostIds,
     days: Math.min(7, Math.max(1, Math.round(form.days) || 2)),
     send: form.send,
     language,
@@ -44,25 +45,46 @@ function errorText(error: unknown) {
 }
 
 export function UserInvites({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
   const [items, setItems] = useState<Invite[]>([]);
+  const [hideEnded, setHideEnded] = useState(true);
+  const [busyId, setBusyId] = useState("");
   const reload = useCallback(() => {
     userInviteApi.list().then((r) => setItems(r.invites || [])).catch(() => undefined);
   }, []);
   useEffect(reload, [reload]);
   const roleLabel = (role: string) => (role === "admin" ? t("userInvites.roleAdmin") : role === "readonly" ? t("userInvites.roleReadonly") : role === "auditor" ? t("userInvites.roleAuditor") : t("userInvites.roleMember"));
   async function revoke(item: Invite) {
+    if (busyId) return;
     if (!(await confirm(t("userInvites.revokeConfirm", { email: item.email })))) return;
+    setBusyId(item.id);
     try {
       await userInviteApi.revoke(item.id);
       toast(t("userInvites.revokedToast"));
     } catch (error) {
       toast(t("userInvites.failed"), errorText(error));
+    } finally {
+      setBusyId("");
     }
     reload();
   }
+  async function resend(item: Invite) {
+    if (busyId) return;
+    setBusyId(item.id);
+    try {
+      const res = await userInviteApi.resend(item.id, language);
+      if (res.link) await copyText(res.link).catch(() => undefined);
+      toast(res.mailed ? t("usersExtra.inviteResentMailed") : t("usersExtra.inviteResentCopied"));
+      reload();
+    } catch (error) {
+      toast(t("userInvites.failed"), errorText(error));
+    } finally {
+      setBusyId("");
+    }
+  }
+  const visibleItems = hideEnded ? items.filter((i) => i.status === "pending") : items;
   return (
     <>
       {confirmDialog}
@@ -70,9 +92,16 @@ export function UserInvites({ open, onOpenChange }: { open: boolean; onOpenChang
       {items.length > 0 && (
         <Card>
           <CardContent className="space-y-3 pt-5">
-            <div>
-              <p className="font-medium">{t("userInvites.listTitle")}</p>
-              <p className="text-xs text-muted-foreground">{t("userInvites.listHint")}</p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="font-medium">{t("userInvites.listTitle")}</p>
+                <p className="text-xs text-muted-foreground">{t("userInvites.listHint")}</p>
+              </div>
+              {items.some((i) => i.status !== "pending") && (
+                <Button type="button" size="sm" variant="ghost" onClick={() => setHideEnded((v) => !v)}>
+                  {hideEnded ? t("usersExtra.showAllInvites", { n: items.length }) : t("usersExtra.hideEndedInvites")}
+                </Button>
+              )}
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
@@ -80,14 +109,21 @@ export function UserInvites({ open, onOpenChange }: { open: boolean; onOpenChang
                   <tr><th className="py-2 font-medium">{t("userInvites.colEmail")}</th><th className="py-2 font-medium">{t("userInvites.colRole")}</th><th className="py-2 font-medium">{t("userInvites.colStatus")}</th><th className="py-2 font-medium">{t("userInvites.colExpires")}</th><th className="py-2 font-medium">{t("userInvites.colBy")}</th><th /></tr>
                 </thead>
                 <tbody>
-                  {items.map((item) => (
+                  {visibleItems.map((item) => (
                     <tr key={item.id} className="border-t">
                       <td className="py-2.5 break-all">{item.email}</td>
                       <td className="py-2.5">{roleLabel(item.role)}</td>
                       <td className="py-2.5"><Badge variant={inviteStatusTone[item.status] || "secondary"}>{t(`userInvites.${item.status}`)}</Badge></td>
                       <td className="py-2.5 text-muted-foreground">{formatTimestamp(item.expiresAt)}</td>
                       <td className="py-2.5 text-muted-foreground">{item.createdByName || "—"}</td>
-                      <td className="py-2.5 text-right">{item.status === "pending" && <Button size="sm" variant="outline" onClick={() => void revoke(item)}><X className="h-3.5 w-3.5" />{t("userInvites.revoke")}</Button>}</td>
+                      <td className="py-2.5 text-right">
+                        {item.status === "pending" && (
+                          <div className="inline-flex items-center gap-1.5">
+                            <Button size="sm" variant="outline" disabled={busyId === item.id} onClick={() => void resend(item)}>{t("usersExtra.inviteResend")}</Button>
+                            <Button size="sm" variant="outline" disabled={busyId === item.id} onClick={() => void revoke(item)}><X className="h-3.5 w-3.5" />{t("userInvites.revoke")}</Button>
+                          </div>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

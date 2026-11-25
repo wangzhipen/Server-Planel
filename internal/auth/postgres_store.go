@@ -103,7 +103,7 @@ func (s *postgresStore) CreateUser(ctx context.Context, user User) error {
 
 func (s *postgresStore) User(ctx context.Context, id string) (User, error) {
 	var user User
-	err := s.database.QueryRowContext(ctx, `SELECT id,username,role,enabled FROM users WHERE id=$1 AND deleted_at IS NULL`, id).Scan(&user.ID, &user.Username, &user.Role, &user.Enabled)
+	err := s.database.QueryRowContext(ctx, `SELECT id,username,role,enabled FROM users WHERE id=$1 AND deleted_at IS NULL AND status='active' AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP)`, id).Scan(&user.ID, &user.Username, &user.Role, &user.Enabled)
 	if err != nil {
 		return User{}, err
 	}
@@ -154,9 +154,22 @@ func (s *postgresStore) listUsers(ctx context.Context) ([]ManagedUser, error) {
 	return result, rows.Err()
 }
 
+func validUsername(name string) bool {
+	if len(name) == 0 || len(name) > 64 {
+		return false
+	}
+	for _, r := range name {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *postgresStore) createUserManaged(ctx context.Context, username, password, role string) (ManagedUser, error) {
-	if username == "" || password == "" {
-		return ManagedUser{}, fmt.Errorf("%w: username and password are required", ErrInvalidUserInput)
+	username = strings.TrimSpace(username)
+	if !validUsername(username) || password == "" {
+		return ManagedUser{}, fmt.Errorf("%w: valid username (1-64 chars) and password are required", ErrInvalidUserInput)
 	}
 	if !validRole(role) {
 		return ManagedUser{}, fmt.Errorf("%w: role must be admin, member, readonly or auditor", ErrInvalidUserInput)
@@ -206,6 +219,9 @@ func (s *postgresStore) updateUser(ctx context.Context, id, role, status string)
 		newRole = role
 	}
 	if status != "" {
+		if status != "active" && status != "disabled" {
+			return ManagedUser{}, fmt.Errorf("%w: status must be active or disabled", ErrInvalidUserInput)
+		}
 		newStatus = status
 	}
 	if current.Role == "admin" && (newRole != "admin" || newStatus != "active") {
@@ -220,6 +236,11 @@ func (s *postgresStore) updateUser(ctx context.Context, id, role, status string)
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE users SET role=$1,status=$2,enabled=$3,updated_at=$4,expires_at=CASE WHEN $1='admin' THEN NULL ELSE expires_at END WHERE id=$5 AND deleted_at IS NULL`, newRole, newStatus, newStatus == "active", time.Now().UTC(), id); err != nil {
 		return ManagedUser{}, err
+	}
+	if newStatus != "active" {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id=$1`, id); err != nil {
+			return ManagedUser{}, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return ManagedUser{}, err
@@ -236,13 +257,15 @@ func (s *postgresStore) setPassword(ctx context.Context, id, password string) er
 	if err != nil {
 		return err
 	}
-	result, err := s.database.ExecContext(ctx, `UPDATE users SET password_salt=$1,password_hash=$2,password_reset_required=false,password_reset_expires_at=NULL,updated_at=$3 WHERE id=$4 AND deleted_at IS NULL`, salt, hash, time.Now().UTC(), id)
+	now := time.Now().UTC()
+	result, err := s.database.ExecContext(ctx, `UPDATE users SET password_salt=$1,password_hash=$2,password_reset_required=false,password_reset_expires_at=NULL,password_changed_at=$3,failed_login_count=0,locked_until=NULL,updated_at=$3 WHERE id=$4 AND deleted_at IS NULL`, salt, hash, now, id)
 	if err != nil {
 		return err
 	}
 	if n, _ := result.RowsAffected(); n != 1 {
 		return ErrUserNotFound
 	}
+	_, _ = s.database.ExecContext(ctx, `DELETE FROM sessions WHERE user_id=$1`, id)
 	return nil
 }
 

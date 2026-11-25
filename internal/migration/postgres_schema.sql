@@ -571,7 +571,6 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS locked_until timestamptz;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret text NOT NULL DEFAULT '';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_enabled boolean NOT NULL DEFAULT false;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS expires_at timestamptz;
-ALTER TABLE users ADD COLUMN IF NOT EXISTS expires_at timestamptz;
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS client_ip text NOT NULL DEFAULT '';
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS user_agent text NOT NULL DEFAULT '';
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS last_seen_at timestamptz;
@@ -764,3 +763,7 @@ ALTER TABLE tasks ADD COLUMN IF NOT EXISTS depends_on text NOT NULL DEFAULT '';
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS timeout_seconds integer NOT NULL DEFAULT 0;
 CREATE INDEX IF NOT EXISTS tasks_schedule_idx ON tasks(status, priority DESC, run_after, created_at ASC);
 CREATE INDEX IF NOT EXISTS tasks_depends_on_idx ON tasks(depends_on);
+-- User module indexes for expired session cleanup, temporary user expiry, and login history.
+CREATE INDEX IF NOT EXISTS sessions_expires_at_idx ON sessions(expires_at);
+CREATE INDEX IF NOT EXISTS users_expires_at_idx ON users(expires_at) WHERE expires_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS audit_events_user_created_idx ON audit_events(user_id, created_at DESC);

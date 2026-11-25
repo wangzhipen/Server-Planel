@@ -71,7 +71,8 @@ type UserProfileUpdate struct {
 	DisplayName, Email, Note *string
 	// ExpiresAt makes a temporary account: RFC 3339, or empty to clear.
 	// Only administrators set it, and never on an administrator.
-	ExpiresAt *string
+	ExpiresAt          *string
+	MustChangePassword *bool
 }
 
 type accountFlags struct {
@@ -329,6 +330,19 @@ func (s *Service) issueSession(ctx context.Context, user User, policy Policy, cl
 			userAgent = userAgent[:300]
 		}
 		err = accounts.createSessionWithMeta(ctx, persisted, clientIP, userAgent)
+		if err == nil && policy.MaxSessionsPerUser > 0 {
+			if rows, listErr := accounts.listSessions(ctx, user.ID); listErr == nil && len(rows) > policy.MaxSessionsPerUser {
+				excess := make([]string, 0, len(rows)-policy.MaxSessionsPerUser)
+				for _, row := range rows[policy.MaxSessionsPerUser:] {
+					if row.TokenHash != persisted.Token {
+						excess = append(excess, row.TokenHash)
+					}
+				}
+				if len(excess) > 0 {
+					_, _ = accounts.deleteSessions(ctx, user.ID, excess, false, "")
+				}
+			}
+		}
 	} else {
 		err = s.store.CreateSession(ctx, persisted)
 	}
@@ -525,6 +539,9 @@ func (s *Service) ChangeOwnPassword(ctx context.Context, userID, currentToken, c
 		return err
 	}
 	_, err = accounts.deleteSessions(ctx, userID, nil, true, tokenKey(currentToken))
+	if err == nil && s.OnRevokeTokens != nil {
+		s.OnRevokeTokens(ctx, userID)
+	}
 	return err
 }
 
@@ -542,6 +559,9 @@ func (s *Service) AdminSetPassword(ctx context.Context, userID, password string,
 		return err
 	}
 	_, err = accounts.deleteSessions(ctx, userID, nil, true, "")
+	if err == nil && s.OnRevokeTokens != nil {
+		s.OnRevokeTokens(ctx, userID)
+	}
 	return err
 }
 
@@ -561,9 +581,12 @@ func (s *Service) CreateUserWith(ctx context.Context, username, password, role s
 			}
 			user.MustChangePassword = true
 		}
-		if update.DisplayName != nil || update.Email != nil || update.Note != nil {
+		if update.DisplayName != nil || update.Email != nil || update.Note != nil || update.ExpiresAt != nil || update.MustChangePassword != nil {
 			if err := s.UpdateProfile(ctx, user.ID, update); err != nil {
 				return user, err
+			}
+			if update.ExpiresAt != nil {
+				user.ExpiresAt = strings.TrimSpace(*update.ExpiresAt)
 			}
 		}
 	}
@@ -661,6 +684,10 @@ func (s *Service) ResetMFA(ctx context.Context, userID string) error {
 		return err
 	}
 	if err := accounts.setTOTP(ctx, userID, "", false); err != nil {
+		return err
+	}
+	// A lost device may hold passkeys too: clear them along with TOTP.
+	if err := s.clearPasskeys(ctx, userID); err != nil {
 		return err
 	}
 	return s.clearRecoveryCodes(ctx, userID)
@@ -783,8 +810,8 @@ type BatchResult struct {
 // BatchUsers applies enable/disable/delete to many users; actorID is never
 // changed so an administrator cannot lock themselves out in bulk.
 func (s *Service) BatchUsers(ctx context.Context, actorID, action string, ids []string) ([]BatchResult, error) {
-	if action != "enable" && action != "disable" && action != "delete" {
-		return nil, fmt.Errorf("%w: action must be enable, disable or delete", ErrInvalidUserInput)
+	if action != "enable" && action != "disable" && action != "delete" && action != "unlock" && action != "signout" {
+		return nil, fmt.Errorf("%w: action must be enable, disable, delete, unlock or signout", ErrInvalidUserInput)
 	}
 	if len(ids) == 0 || len(ids) > 500 {
 		return nil, fmt.Errorf("%w: select between 1 and 500 users", ErrInvalidUserInput)
@@ -800,6 +827,13 @@ func (s *Service) BatchUsers(ctx context.Context, actorID, action string, ids []
 			err = s.SoftDeleteUser(ctx, id)
 		case action == "disable":
 			_, err = s.UpdateUser(ctx, id, "", "disabled")
+		case action == "unlock":
+			err = s.Unlock(ctx, id)
+		case action == "signout":
+			_, err = s.RevokeSession(ctx, id, "", "")
+			if err == nil && s.OnRevokeTokens != nil {
+				s.OnRevokeTokens(ctx, id)
+			}
 		default:
 			_, err = s.UpdateUser(ctx, id, "", "active")
 		}

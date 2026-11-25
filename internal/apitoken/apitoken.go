@@ -168,6 +168,36 @@ func (s *Service) Delete(ctx context.Context, id, userID string, admin bool) err
 	return ErrNotFound
 }
 
+// RevokeByUser removes all API tokens belonging to a user (e.g. on disable,
+// deletion, or password reset) so compromised tokens cannot survive.
+func (s *Service) RevokeByUser(ctx context.Context, userID string) (int, error) {
+	if s == nil || strings.TrimSpace(userID) == "" {
+		return 0, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	items, err := s.load(ctx)
+	if err != nil {
+		return 0, err
+	}
+	kept := make([]Token, 0, len(items))
+	removed := 0
+	for _, item := range items {
+		if item.UserID == userID {
+			removed++
+			continue
+		}
+		kept = append(kept, item)
+	}
+	if removed == 0 {
+		return 0, nil
+	}
+	if err := s.save(ctx, kept); err != nil {
+		return 0, err
+	}
+	return removed, nil
+}
+
 // Verify finds the token a bearer secret belongs to and records its use
 // (at most once a minute).
 func (s *Service) Verify(ctx context.Context, secret string) (Token, error) {

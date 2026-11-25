@@ -50,8 +50,8 @@ export function TemporaryAccount({ user, busy, run }: { user: ManagedUser; busy:
       <p className="flex items-center gap-2 font-medium"><Clock className="h-4 w-4" />{t("userExpiry.title")}</p>
       <p className="text-xs text-muted-foreground">{t("userExpiry.hint")}</p>
       <div className="flex flex-wrap items-center gap-2">
-        <Input className="w-auto" type="datetime-local" aria-label={t("userExpiry.label")} value={value} onChange={(event) => setValue(event.target.value)} />
-        {[1, 7, 30].map((days) => <Button key={days} type="button" size="sm" variant="ghost" onClick={() => quick(days)}>{t(`userExpiry.quick${days}`)}</Button>)}
+        <Input className="w-auto" type="datetime-local" disabled={busy} aria-label={t("userExpiry.label")} value={value} onChange={(event) => setValue(event.target.value)} />
+        {[1, 7, 30].map((days) => <Button key={days} type="button" size="sm" variant="ghost" disabled={busy} onClick={() => quick(days)}>{t(`userExpiry.quick${days}`)}</Button>)}
         <Button type="button" variant="outline" disabled={busy || !value} onClick={save}>{user.expiresAt ? t("userExpiry.extend") : t("userExpiry.save")}</Button>
         {user.expiresAt && <Button type="button" variant="ghost" disabled={busy} onClick={() => void run(() => userAdminApi.profile(user.id, { expiresAt: "" }), t("userExpiry.cleared"))}>{t("userExpiry.clear")}</Button>}
       </div>

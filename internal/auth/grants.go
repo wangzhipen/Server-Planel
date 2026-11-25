@@ -199,6 +199,13 @@ func (s *sqliteStore) hostGrants(ctx context.Context, userID string) ([]HostGran
 }
 
 func (s *sqliteStore) setHostGrant(ctx context.Context, userID string, grant HostGrant) error {
+	var count int
+	if err := s.database.QueryRowContext(ctx, `SELECT COUNT(1) FROM users WHERE id=? AND (deleted_at IS NULL OR deleted_at='')`, userID).Scan(&count); err != nil {
+		return err
+	}
+	if count == 0 {
+		return ErrUserNotFound
+	}
 	_, err := s.database.ExecContext(ctx, `INSERT INTO user_host_permissions (user_id, host_id, created_at, level, expires_at) VALUES (?,?,?,?,?)
 ON CONFLICT (user_id, host_id) DO UPDATE SET level=excluded.level, expires_at=excluded.expires_at`, userID, grant.HostID, nowISO(), grant.Level, nullable(grant.ExpiresAt))
 	return err
@@ -236,7 +243,7 @@ func (s *sqliteStore) setGroupGrants(ctx context.Context, userID string, grants 
 	}
 	defer tx.Rollback()
 	var count int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(1) FROM users WHERE id=?`, userID).Scan(&count); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(1) FROM users WHERE id=? AND (deleted_at IS NULL OR deleted_at='')`, userID).Scan(&count); err != nil {
 		return err
 	}
 	if count == 0 {

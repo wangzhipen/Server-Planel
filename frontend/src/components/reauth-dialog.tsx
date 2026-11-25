@@ -67,7 +67,7 @@ export function ReauthDialog({ onReady }: { onReady: (open: ReauthOpener | null)
             <DialogTitle>{t("reauth.title")}</DialogTitle>
             <DialogDescription>{t("reauth.description")}</DialogDescription>
           </DialogHeader>
-          <Field label={t("reauth.password")} error={error || undefined}>
+          <Field label={t("reauth.password")}>
             <Input type="password" autoComplete="current-password" autoFocus required value={password} onChange={(e) => setPassword(e.target.value)} />
           </Field>
           {needCode && (
@@ -75,9 +75,10 @@ export function ReauthDialog({ onReady }: { onReady: (open: ReauthOpener | null)
               <Input className="font-mono" autoComplete="one-time-code" autoCapitalize="off" spellCheck={false} maxLength={16} required value={code} onChange={(e) => setCode(e.target.value)} />
             </Field>
           )}
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <DialogFooter>
             <Button type="button" variant="outline" disabled={busy} onClick={() => finish(false)}>{t("reauth.cancel")}</Button>
-            <Button type="submit" disabled={busy || !password}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{t("reauth.confirm")}</Button>
+            <Button type="submit" disabled={busy || !password || (needCode && !code.trim())}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{t("reauth.confirm")}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

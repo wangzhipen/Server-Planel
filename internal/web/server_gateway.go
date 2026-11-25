@@ -69,6 +69,9 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 			// Personal API tokens act as their owner; a read-only token
 			// only reads.
 			if bearer := strings.TrimSpace(strings.TrimPrefix(request.Header.Get("Authorization"), "Bearer ")); strings.HasPrefix(bearer, apitoken.Prefix) && s.services.APITokens != nil {
+				if clientIP := s.services.ProxyPolicy.ClientAddress(request); clientIP != "" && !s.services.Auth.Policy(ctx).AddressAllowed(clientIP) {
+					return v8server.Principal{}, errors.New("API token access denied from this network")
+				}
 				token, err := s.services.APITokens.Verify(ctx, bearer)
 				if err != nil {
 					return v8server.Principal{}, err

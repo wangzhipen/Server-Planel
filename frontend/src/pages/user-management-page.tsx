@@ -1,7 +1,7 @@
 import { PageBarActions } from "@/components/page-bar-actions";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useRemembered } from "@/lib/remembered";
-import { ChevronLeft, ChevronRight, KeyRound, Loader2, MailPlus, Lock, RefreshCw, Search, ShieldCheck, ShieldOff, Trash2, UserCog, UserPlus } from "lucide-react";
+import { ChevronLeft, ChevronRight, Copy, Download, KeyRound, Loader2, MailPlus, Lock, RefreshCw, Search, ShieldCheck, ShieldOff, Trash2, UserCog, UserPlus } from "lucide-react";
 import { hostGroupApi, passwordProblem, roleCap, userAdminApi, type GrantLevel, type GroupGrant, type HostGroup, type HostGrant, type LoginEvent, type ManagedUser, type Role, type SessionInfo } from "@/api/account";
 import { v8Api } from "@/api/v8";
 import { useConfirm } from "@/components/confirm-dialog";
@@ -14,6 +14,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/toast";
 import { useI18n } from "@/i18n";
 import "@/i18n/pages/account-email";
+import "@/i18n/pages/users-extra";
+import { copyText } from "@/lib/clipboard";
 import { formatTimestamp } from "@/lib/formatters";
 import { SessionsTable } from "@/pages/account-settings";
 import { ExpiryBadge, TemporaryAccount } from "@/pages/user-expiry";
@@ -27,7 +29,27 @@ import { failed, outcomeLabel } from "@/pages/audit-describe";
 const field = "h-10 w-full rounded-md border bg-background px-3 text-sm";
 const PAGE_SIZE = 20;
 
-type Filter = "all" | "active" | "disabled" | "locked" | "mustChange" | "noMfa";
+type Filter = "all" | "active" | "disabled" | "locked" | "mustChange" | "noMfa" | "expiring";
+type SortBy = "" | "username" | "lastLogin" | "sessions";
+
+function generateStrongPassword(length = 16) {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*";
+  const bytes = new Uint8Array(length);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => chars[b % chars.length]).join("");
+}
+
+function downloadUserFile(content: string, filename: string, mime: string) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
 
 function message(error: unknown) {
   return error && typeof error === "object" && "message" in error ? String((error as { message: unknown }).message) : String(error);
@@ -48,13 +70,16 @@ export function UserManagementPage() {
   const [query, setQuery] = useRemembered("users.query", "");
   const [role, setRole] = useRemembered<"all" | Role>("users.role", "all");
   const [filter, setFilter] = useRemembered<Filter>("users.filter", "all");
+  const [sortBy, setSortBy] = useRemembered<SortBy>("users.sort", "");
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [creating, setCreating] = useState(false);
   const [inviting, setInviting] = useState(false);
-  const [detail, setDetail] = useState<ManagedUser | null>(null);
+  const [detailId, setDetailId] = useState("");
   const [busy, setBusy] = useState(false);
+  const [roleBusyId, setRoleBusyId] = useState("");
   const [selfId, setSelfId] = useState("");
+  const detail = useMemo(() => (detailId ? users.find((u) => u.id === detailId) || null : null), [users, detailId]);
 
   const roleLabel = (value: string) => (value === "admin" ? tx("管理员", "Admin") : value === "readonly" ? tx("只读用户", "Read-only") : value === "auditor" ? t("userInvites.roleAuditor") : value === "user" ? tx("普通用户", "User") : tx("运维人员", "Operator"));
 
@@ -78,28 +103,58 @@ export function UserManagementPage() {
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return users.filter((user) => {
+    const list = users.filter((user) => {
       if (role !== "all" && user.role !== role) return false;
       if (filter === "active" && user.status !== "active") return false;
       if (filter === "disabled" && user.status === "active") return false;
       if (filter === "locked" && !isLocked(user)) return false;
       if (filter === "mustChange" && !user.mustChangePassword) return false;
       if (filter === "noMfa" && user.mfaEnabled) return false;
+      if (filter === "expiring" && !user.expiresAt) return false;
       if (!needle) return true;
       return [user.username, user.displayName, user.email, user.note].some((value) => (value || "").toLowerCase().includes(needle));
     });
-  }, [users, query, role, filter]);
+    if (sortBy === "username") return list.slice().sort((a, b) => a.username.localeCompare(b.username));
+    if (sortBy === "lastLogin") return list.slice().sort((a, b) => String(b.lastLoginAt || "").localeCompare(String(a.lastLoginAt || "")));
+    if (sortBy === "sessions") return list.slice().sort((a, b) => (b.sessionCount || 0) - (a.sessionCount || 0));
+    return list;
+  }, [users, query, role, filter, sortBy]);
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const current = Math.min(page, pages - 1);
   const visible = filtered.slice(current * PAGE_SIZE, current * PAGE_SIZE + PAGE_SIZE);
-  useEffect(() => setPage(0), [query, role, filter]);
+  useEffect(() => {
+    setPage(0);
+    setSelected(new Set());
+  }, [query, role, filter]);
   const counts = useMemo(() => ({
     total: users.length,
     admins: users.filter((u) => u.role === "admin" && u.status === "active").length,
     disabled: users.filter((u) => u.status !== "active").length,
     locked: users.filter(isLocked).length,
   }), [users]);
-  const allVisibleSelected = visible.length > 0 && visible.every((u) => selected.has(u.id));
+  const selectableVisible = visible.filter((u) => u.id !== selfId);
+  const allVisibleSelected = selectableVisible.length > 0 && selectableVisible.every((u) => selected.has(u.id));
+
+  function exportUsers(format: "csv" | "json") {
+    if (!filtered.length) return;
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+    if (format === "json") {
+      downloadUserFile(JSON.stringify(filtered, null, 2), `users-${stamp}.json`, "application/json;charset=utf-8");
+    } else {
+      const headers = ["id", "username", "displayName", "email", "role", "status", "mfaEnabled", "mustChangePassword", "hostCount", "groupCount", "sessionCount", "lastLoginAt", "expiresAt", "createdAt"];
+      const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+      const lines = [
+        headers.join(","),
+        ...filtered.map((u) =>
+          [u.id, u.username, u.displayName, u.email, u.role, u.status, u.mfaEnabled, u.mustChangePassword, u.hostCount, u.groupIds.length, u.sessionCount, u.lastLoginAt || "", u.expiresAt || "", u.createdAt || ""]
+            .map(esc)
+            .join(","),
+        ),
+      ];
+      downloadUserFile("\uFEFF" + lines.join("\n"), `users-${stamp}.csv`, "text/csv;charset=utf-8");
+    }
+    toast(t("usersExtra.exported", { n: filtered.length }));
+  }
 
   function toggle(id: string) {
     setSelected((items) => {
@@ -110,11 +165,16 @@ export function UserManagementPage() {
     });
   }
 
-  async function batch(action: "enable" | "disable" | "delete") {
+  async function batch(action: "enable" | "disable" | "delete" | "unlock" | "signout") {
     const ids = [...selected];
     if (!ids.length) return;
-    const verb = action === "delete" ? tx("删除", "delete") : action === "disable" ? tx("禁用", "disable") : tx("启用", "enable");
-    const ok = await confirm(tx("确定要{verb}选中的 {n} 个用户吗？{extra}", "{verb} {n} selected users?{extra}", { verb, n: ids.length, extra: action === "delete" ? tx("删除后其登录会话立即失效，此操作不可撤销。", " Their sessions end immediately; this cannot be undone.") : "" }), { destructive: action !== "enable", confirmLabel: verb });
+    const verb =
+      action === "delete" ? tx("删除", "delete")
+      : action === "disable" ? tx("禁用", "disable")
+      : action === "unlock" ? t("usersExtra.batchUnlock")
+      : action === "signout" ? t("usersExtra.batchSignout")
+      : tx("启用", "enable");
+    const ok = await confirm(tx("确定要{verb}选中的 {n} 个用户吗？{extra}", "{verb} {n} selected users?{extra}", { verb, n: ids.length, extra: action === "delete" ? tx("删除后其登录会话立即失效，此操作不可撤销。", " Their sessions end immediately; this cannot be undone.") : "" }), { destructive: action === "delete" || action === "disable" || action === "signout", confirmLabel: verb });
     if (!ok) return;
     setBusy(true);
     try {
@@ -131,14 +191,17 @@ export function UserManagementPage() {
   }
 
   async function changeRole(user: ManagedUser, next: Role) {
-    if (next === user.role) return;
+    if (next === user.role || roleBusyId) return;
     if (!(await confirm(tx("把 {user} 的角色改为「{role}」？", "Change {user}'s role to {role}?", { user: user.username, role: roleLabel(next) })))) return;
+    setRoleBusyId(user.id);
     try {
       await userAdminApi.update(user.id, { role: next });
       toast(tx("角色已更新", "Role updated"));
       await reload();
     } catch (error) {
       toast(tx("操作失败", "Operation failed"), message(error));
+    } finally {
+      setRoleBusyId("");
     }
   }
 
@@ -151,6 +214,8 @@ export function UserManagementPage() {
           <p className="mt-1 text-sm text-muted-foreground">{tx("管理面板账号、角色、主机/主机组授权、登录会话和安全状态。", "Manage panel accounts, roles, host and host-group access, sessions and security state.")}</p>
         </div>
         <PageBarActions>
+          <Button variant="outline" size="sm" onClick={() => exportUsers("csv")} disabled={!filtered.length}><Download className="h-4 w-4" />{t("usersExtra.exportCsv")}</Button>
+          <Button variant="outline" size="sm" onClick={() => exportUsers("json")} disabled={!filtered.length}><Download className="h-4 w-4" />{t("usersExtra.exportJson")}</Button>
           <Button variant="outline" onClick={() => void reload()} disabled={loading}><RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />{tx("刷新", "Refresh")}</Button>
           <Button variant="outline" onClick={() => setInviting(true)}><MailPlus className="h-4 w-4" />{t("userInvites.button")}</Button>
           <Button onClick={() => setCreating(true)}><UserPlus className="h-4 w-4" />{tx("新建用户", "New user")}</Button>
@@ -193,6 +258,13 @@ export function UserManagementPage() {
               <option value="locked">{tx("已锁定", "Locked")}</option>
               <option value="mustChange">{tx("需改密码", "Must change password")}</option>
               <option value="noMfa">{tx("未开两步验证", "No two-factor")}</option>
+              <option value="expiring">{t("usersExtra.filterExpiring")}</option>
+            </Select>
+            <Select className={`${field} md:w-36`} value={sortBy} onChange={(e) => setSortBy(e.target.value as SortBy)} aria-label={t("usersExtra.sortLabel")}>
+              <option value="">{t("usersExtra.sortDefault")}</option>
+              <option value="username">{t("usersExtra.sortUsername")}</option>
+              <option value="lastLogin">{t("usersExtra.sortLastLogin")}</option>
+              <option value="sessions">{t("usersExtra.sortSessions")}</option>
             </Select>
           </div>
 
@@ -201,6 +273,8 @@ export function UserManagementPage() {
               <span>{tx("已选 {n} 个", "{n} selected", { n: selected.size })}</span>
               <Button size="sm" variant="outline" disabled={busy} onClick={() => void batch("enable")}>{tx("启用", "Enable")}</Button>
               <Button size="sm" variant="outline" disabled={busy} onClick={() => void batch("disable")}>{tx("禁用", "Disable")}</Button>
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => void batch("unlock")}>{t("usersExtra.batchUnlock")}</Button>
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => void batch("signout")}>{t("usersExtra.batchSignout")}</Button>
               <Button size="sm" variant="destructive" disabled={busy} onClick={() => void batch("delete")}><Trash2 className="h-3.5 w-3.5" />{tx("删除", "Delete")}</Button>
               <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>{tx("取消选择", "Clear")}</Button>
             </div>
@@ -215,9 +289,9 @@ export function UserManagementPage() {
               <table className="w-full min-w-[620px] text-sm">
                 <thead className="text-left text-xs text-muted-foreground">
                   <tr>
-                    <th className="w-8 py-2"><Checkbox aria-label={tx("全选本页", "Select page")} checked={allVisibleSelected} onChange={() => setSelected((items) => {
+                    <th className="w-8 py-2"><Checkbox aria-label={tx("全选本页", "Select page")} disabled={!selectableVisible.length} checked={allVisibleSelected} onChange={() => setSelected((items) => {
                       const next = new Set(items);
-                      visible.forEach((u) => (allVisibleSelected ? next.delete(u.id) : u.id !== selfId && next.add(u.id)));
+                      selectableVisible.forEach((u) => (allVisibleSelected ? next.delete(u.id) : next.add(u.id)));
                       return next;
                     })} /></th>
                     <th className="py-2 pr-3">{tx("用户", "User")}</th>
@@ -233,14 +307,14 @@ export function UserManagementPage() {
                     <tr key={user.id} className="border-t align-top">
                       <td className="py-3"><Checkbox disabled={user.id === selfId} aria-label={user.username} checked={selected.has(user.id)} onChange={() => toggle(user.id)} /></td>
                       <td className="py-3 pr-3">
-                        <PlainButton type="button" className="text-left" onClick={() => setDetail(user)}>
+                        <PlainButton type="button" className="text-left" onClick={() => setDetailId(user.id)}>
                           <span className="font-medium hover:underline">{user.username}</span>
                           {user.id === selfId && <Badge className="ml-2" variant="outline">{tx("你", "You")}</Badge>}
                           {(user.displayName || user.email) && <span className="block text-xs text-muted-foreground">{[user.displayName, user.email].filter(Boolean).join(" · ")}{user.email && !user.emailVerified && <span className="ml-1 text-warning">{t("accountEmail.unverified")}</span>}</span>}
                         </PlainButton>
                       </td>
                       <td className="py-3 pr-3">
-                        <Select className="w-auto h-8 rounded-md border bg-background px-2 text-xs" value={user.role} disabled={user.id === selfId} onChange={(e) => void changeRole(user, e.target.value as Role)} aria-label={tx("角色", "Role")}>
+                        <Select className="w-auto h-8 rounded-md border bg-background px-2 text-xs" value={user.role} disabled={user.id === selfId || roleBusyId === user.id} onChange={(e) => void changeRole(user, e.target.value as Role)} aria-label={tx("角色", "Role")}>
                           <option value="admin">{roleLabel("admin")}</option>
                           <option value="member">{roleLabel("member")}</option>
                           <option value="user">{roleLabel("user")}</option>
@@ -262,7 +336,7 @@ export function UserManagementPage() {
                         {user.sessionCount > 0 && <span className="block">{tx("{n} 个在线会话", "{n} active sessions", { n: user.sessionCount })}</span>}
                       </td>
                       <td className="py-3 pr-3 whitespace-nowrap text-xs">{formatTimestamp(user.lastLoginAt)}</td>
-                      <td className="py-3 text-right"><Button size="sm" variant="outline" onClick={() => setDetail(user)}><UserCog className="h-3.5 w-3.5" />{tx("管理", "Manage")}</Button></td>
+                      <td className="py-3 text-right"><Button size="sm" variant="outline" onClick={() => setDetailId(user.id)}><UserCog className="h-3.5 w-3.5" />{tx("管理", "Manage")}</Button></td>
                     </tr>
                   ))}
                   {!visible.length && <tr><td colSpan={7} className="py-10 text-center text-sm text-muted-foreground">{tx("没有符合条件的用户", "No users match")}</td></tr>}
@@ -282,9 +356,9 @@ export function UserManagementPage() {
 
       <UserInvites open={inviting} onOpenChange={setInviting} />
       <CreateUserDialog open={creating} onOpenChange={setCreating} onCreated={() => void reload()} roleLabel={roleLabel} />
-      <Drawer open={Boolean(detail)} onOpenChange={(open) => !open && setDetail(null)}>
+      <Drawer open={Boolean(detail)} onOpenChange={(open) => !open && setDetailId("")}>
         <DrawerContent className="w-full max-w-2xl overflow-y-auto">
-          {detail && <UserDetail key={detail.id} user={detail} self={detail.id === selfId} groups={groups} roleLabel={roleLabel} onChanged={() => void reload()} onClosed={() => { setDetail(null); void reload(); }} />}
+          {detail && <UserDetail key={detail.id} user={detail} allUsers={users} self={detail.id === selfId} groups={groups} roleLabel={roleLabel} onChanged={() => void reload()} onClosed={() => { setDetailId(""); void reload(); }} />}
         </DrawerContent>
       </Drawer>
     </div>
@@ -352,17 +426,21 @@ function CreateUserDialog({ open, onOpenChange, onCreated, roleLabel }: { open: 
   );
 }
 
-function UserDetail({ user, self, groups, roleLabel, onChanged, onClosed }: { user: ManagedUser; self: boolean; groups: HostGroup[]; roleLabel: (role: string) => string; onChanged: () => void; onClosed: () => void }) {
-  const { tx } = useI18n();
+function UserDetail({ user, allUsers, self, groups, roleLabel, onChanged, onClosed }: { user: ManagedUser; allUsers: ManagedUser[]; self: boolean; groups: HostGroup[]; roleLabel: (role: string) => string; onChanged: () => void; onClosed: () => void }) {
+  const { t, tx } = useI18n();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
   const [profile, setProfile] = useState({ displayName: user.displayName, email: user.email, note: user.note });
   const [password, setPassword] = useState("");
   const [mustChange, setMustChange] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [accessBusy, setAccessBusy] = useState(false);
   const [hosts, setHosts] = useState<Array<{ id: string; name: string; address: string }>>([]);
   const [hostGrants, setHostGrants] = useState<HostGrant[]>([]);
   const [groupGrants, setGroupGrants] = useState<GroupGrant[]>(user.groupIds.map((groupId) => ({ groupId, level: "operate" })));
+  const [effectiveAccess, setEffectiveAccess] = useState<Array<{ hostId: string; name: string; address: string; enabled: boolean; level: string; source: string }>>([]);
+  const [cloneSourceId, setCloneSourceId] = useState("");
+  const [userTokens, setUserTokens] = useState<Array<{ id: string; name: string; userId?: string; username: string; readOnly: boolean; hint: string; createdAt: string; expiresAt?: string; lastUsedAt?: string }>>([]);
   const hostAccess = hostGrants.map((g) => g.hostId);
   const groupAccess = groupGrants.map((g) => g.groupId);
   const cap = roleCap(user.role);
@@ -390,67 +468,120 @@ function UserDetail({ user, self, groups, roleLabel, onChanged, onClosed }: { us
     }
   }
   const loadSessions = () => userAdminApi.sessions(user.id).then((r) => setSessions(r.sessions || [])).catch(() => setSessions([]));
+  const loadEffective = () => userAdminApi.access(user.id).then((r) => setEffectiveAccess(r.hosts || [])).catch(() => setEffectiveAccess([]));
+  const loadTokens = () =>
+    v8Api
+      .call<{ tokens?: Array<{ id: string; name: string; userId?: string; username: string; readOnly: boolean; hint: string; createdAt: string; expiresAt?: string; lastUsedAt?: string }> }>("GET", "/api/v8/account/api-tokens?all=1")
+      .then((r) => setUserTokens((r.tokens || []).filter((tok) => tok.userId === user.id || tok.username === user.username)))
+      .catch(() => setUserTokens([]));
   useEffect(() => {
     v8Api.listHosts().then((r) => setHosts(((r as { hosts?: Array<{ id: string; name: string; address: string }> }).hosts || []))).catch(() => undefined);
     userAdminApi.hosts(user.id).then((r) => setHostGrants(r.grants || (r.hostIds || []).map((hostId) => ({ hostId, level: "operate" as GrantLevel })))).catch(() => undefined);
     userAdminApi.groups(user.id).then((r) => setGroupGrants(r.grants || (r.groupIds || []).map((groupId) => ({ groupId, level: "operate" as GrantLevel })))).catch(() => undefined);
+    void loadEffective();
     void loadSessions();
+    void loadTokens();
     userAdminApi.logins(user.id).then((r) => setLogins(r.events || [])).catch(() => undefined);
   }, [user.id]);
 
   const defaultLevel: GrantLevel = cap === "manage" ? "operate" : cap;
   async function toggleHost(hostId: string) {
+    if (accessBusy) return;
+    setAccessBusy(true);
     const granted = hostAccess.includes(hostId);
     try {
       if (granted) await userAdminApi.revokeHost(user.id, hostId);
       else await userAdminApi.grantHost(user.id, hostId, defaultLevel);
       setHostGrants((items) => (granted ? items.filter((g) => g.hostId !== hostId) : [...items, { hostId, level: defaultLevel }]));
+      void loadEffective();
       onChanged();
     } catch (error) {
       toast(tx("操作失败", "Operation failed"), message(error));
+    } finally {
+      setAccessBusy(false);
     }
   }
   async function setHostLevel(grant: HostGrant, level: GrantLevel, expiresAt = grant.expiresAt || "") {
+    if (accessBusy) return;
+    setAccessBusy(true);
     try {
       await userAdminApi.grantHost(user.id, grant.hostId, level, expiresAt);
       setHostGrants((items) => items.map((g) => (g.hostId === grant.hostId ? { ...g, level, expiresAt, expired: false } : g)));
+      void loadEffective();
       onChanged();
     } catch (error) {
       toast(tx("操作失败", "Operation failed"), message(error));
+    } finally {
+      setAccessBusy(false);
     }
   }
   async function saveGroups(next: GroupGrant[]) {
+    if (accessBusy) return;
+    setAccessBusy(true);
     try {
       await userAdminApi.setGroupGrants(user.id, next);
       setGroupGrants(next);
+      void loadEffective();
       onChanged();
     } catch (error) {
       toast(tx("操作失败", "Operation failed"), message(error));
+    } finally {
+      setAccessBusy(false);
+    }
+  }
+  async function cloneAccessFrom() {
+    if (!cloneSourceId || accessBusy) return;
+    setAccessBusy(true);
+    try {
+      const res = await userAdminApi.cloneAccess(user.id, cloneSourceId);
+      toast(t("usersExtra.cloneAccessDone", { h: res.copiedHosts, g: res.copiedGroups }));
+      setCloneSourceId("");
+      const [hRes, gRes] = await Promise.all([userAdminApi.hosts(user.id), userAdminApi.groups(user.id)]);
+      setHostGrants(hRes.grants || []);
+      setGroupGrants(gRes.grants || []);
+      void loadEffective();
+      onChanged();
+    } catch (error) {
+      toast(tx("操作失败", "Operation failed"), message(error));
+    } finally {
+      setAccessBusy(false);
     }
   }
   const toggleGroup = (groupId: string) =>
     void saveGroups(groupAccess.includes(groupId) ? groupGrants.filter((g) => g.groupId !== groupId) : [...groupGrants, { groupId, level: defaultLevel }]);
   const levelSelect = (value: GrantLevel, onChange: (level: GrantLevel) => void, label: string) => (
-    <Select className="w-auto h-7 rounded-md border bg-background px-1.5 text-xs" value={value} onChange={(e) => onChange(e.target.value as GrantLevel)} onClick={(e) => e.stopPropagation()} aria-label={label} title={levels.find((l) => l.value === value)?.hint}>
+    <Select className="w-auto h-7 rounded-md border bg-background px-1.5 text-xs" value={value} disabled={accessBusy} onChange={(e) => onChange(e.target.value as GrantLevel)} onClick={(e) => e.stopPropagation()} aria-label={label} title={levels.find((l) => l.value === value)?.hint}>
       {levels.map((l) => <option key={l.value} value={l.value} disabled={rank(l.value) > rank(cap)}>{l.label}</option>)}
     </Select>
   );
   const expiryLabel = (grant: { expiresAt?: string; expired?: boolean }) =>
     grant.expiresAt ? <span className={grant.expired ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>{grant.expired ? tx("已过期", "Expired") : tx("至 {t}", "until {t}", { t: formatTimestamp(grant.expiresAt) })}</span> : null;
   const shownHosts = hosts.filter((h) => !hostFilter || `${h.name} ${h.address}`.toLowerCase().includes(hostFilter.toLowerCase()));
+  const accessibleEffective = effectiveAccess.filter((h) => h.level && h.level !== "none");
+  const cloneCandidates = allUsers.filter((u) => u.id !== user.id && u.role !== "admin" && u.role !== "auditor");
+
+  const openAudit = () => {
+    window.history.pushState(null, "", `/audit?userId=${encodeURIComponent(user.id)}`);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    onClosed();
+  };
 
   return (
     <div className="space-y-5 p-1">
       {confirmDialog}
-      <div>
-        <p className="text-lg font-semibold">{user.username}{self && <Badge className="ml-2" variant="outline">{tx("你", "You")}</Badge>}</p>
-        <p className="text-sm text-muted-foreground">{roleLabel(user.role)} · {tx("创建于", "Created")} {formatTimestamp(user.createdAt)} · {tx("最近登录", "Last sign-in")} {formatTimestamp(user.lastLoginAt)}</p>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <p className="text-lg font-semibold">{user.username}{self && <Badge className="ml-2" variant="outline">{tx("你", "You")}</Badge>}</p>
+          <p className="text-sm text-muted-foreground">{roleLabel(user.role)} · {tx("创建于", "Created")} {formatTimestamp(user.createdAt)} · {tx("最近登录", "Last sign-in")} {formatTimestamp(user.lastLoginAt)}</p>
+        </div>
+        <Button type="button" size="sm" variant="outline" onClick={openAudit}>{t("usersExtra.viewAudit")}</Button>
       </div>
       <Tabs defaultValue="profile">
         <TabsList>
           <TabsTrigger value="profile">{tx("资料与安全", "Profile & security")}</TabsTrigger>
           <TabsTrigger value="access">{tx("主机权限", "Host access")}</TabsTrigger>
           <TabsTrigger value="sessions">{tx("会话", "Sessions")} ({sessions.length})</TabsTrigger>
+          <TabsTrigger value="tokens">{t("usersExtra.tokensTab")} ({userTokens.length})</TabsTrigger>
           <TabsTrigger value="logins">{tx("登录记录", "Sign-ins")}</TabsTrigger>
         </TabsList>
 
@@ -463,20 +594,36 @@ function UserDetail({ user, self, groups, roleLabel, onChanged, onClosed }: { us
           </form>
           <TemporaryAccount user={user} busy={busy} run={run} />
 
-          <div className="space-y-2 rounded-lg border p-4">
+          <form className="space-y-2 rounded-lg border p-4" onSubmit={async (e) => {
+            e.preventDefault();
+            if (busy || !password) return;
+            if (await confirm(tx("重置 {user} 的密码？该用户的所有登录会话会立即退出。", "Reset {user}'s password? All their sessions end now.", { user: user.username }))) {
+              await run(() => userAdminApi.resetPassword(user.id, password, mustChange), tx("密码已重置", "Password reset"), () => { setPassword(""); void loadSessions(); void loadTokens(); });
+            }
+          }}>
             <p className="flex items-center gap-2 font-medium"><KeyRound className="h-4 w-4" />{tx("重置密码", "Reset password")}</p>
             <div className="flex flex-wrap items-center gap-2">
               <Input className={`${field} max-w-xs`} type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={tx("新密码", "New password")} aria-label={tx("新密码", "New password")} />
+              <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => {
+                const pw = generateStrongPassword();
+                setPassword(pw);
+                void copyText(pw).then(() => toast(t("usersExtra.passwordCopied")));
+              }}><Copy className="h-3.5 w-3.5" />{t("usersExtra.generatePassword")}</Button>
               <label className="flex items-center gap-2 text-sm"><Checkbox checked={mustChange} onChange={(e) => setMustChange(e.target.checked)} />{tx("下次登录必须修改", "Must change at next sign-in")}</label>
-              <Button variant="outline" disabled={busy || !password} onClick={async () => {
-                if (await confirm(tx("重置 {user} 的密码？该用户的所有登录会话会立即退出。", "Reset {user}'s password? All their sessions end now.", { user: user.username }))) {
-                  await run(() => userAdminApi.resetPassword(user.id, password, mustChange), tx("密码已重置", "Password reset"), () => { setPassword(""); void loadSessions(); });
-                }
-              }}>{tx("重置", "Reset")}</Button>
+              <Button type="submit" variant="outline" disabled={busy || !password}>{tx("重置", "Reset")}</Button>
             </div>
-          </div>
+          </form>
 
           <div className="flex flex-wrap gap-2">
+            {!self && (
+              <Button variant="outline" disabled={busy} onClick={() => void run(
+                () => userAdminApi.profile(user.id, { mustChangePassword: !user.mustChangePassword }),
+                user.mustChangePassword ? t("usersExtra.clearForceChangeDone") : t("usersExtra.forceChangeDone"),
+              )}>
+                <KeyRound className="h-4 w-4" />
+                {user.mustChangePassword ? t("usersExtra.clearForceChangeBtn") : t("usersExtra.forceChangeBtn")}
+              </Button>
+            )}
             {isLocked(user) && <Button variant="outline" disabled={busy} onClick={() => void run(() => userAdminApi.unlock(user.id), tx("已解除锁定", "Unlocked"))}><Lock className="h-4 w-4" />{tx("解除锁定（至 {t}）", "Unlock (until {t})", { t: formatTimestamp(user.lockedUntil) })}</Button>}
             {user.mfaEnabled && <Button variant="outline" disabled={busy} onClick={async () => {
               if (await confirm(tx("重置 {user} 的两步验证？用于用户丢失身份验证器的情况，重置后可只凭密码登录。", "Reset {user}'s two-factor authentication? Use this when the authenticator is lost; they can then sign in with the password alone.", { user: user.username }), { destructive: true })) await run(() => userAdminApi.resetMfa(user.id), tx("两步验证已重置", "Two-factor reset"));
@@ -494,8 +641,33 @@ function UserDetail({ user, self, groups, roleLabel, onChanged, onClosed }: { us
         <TabsContent value="access" className="space-y-5 pt-4">
           {user.role === "admin" ? (
             <p className="text-sm text-muted-foreground">{tx("管理员可以访问全部主机，无需单独授权。", "Admins can reach every host; no grants needed.")}</p>
+          ) : user.role === "auditor" ? (
+            <p className="text-sm text-muted-foreground">{t("usersExtra.auditorAccessHint")}</p>
           ) : (
             <>
+              {cloneCandidates.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/20 p-3 text-sm">
+                  <span className="text-xs text-muted-foreground">{t("usersExtra.cloneAccessLabel")}</span>
+                  <Select className="w-auto h-8 rounded-md border bg-background px-2 text-xs" value={cloneSourceId} disabled={accessBusy} onChange={(e) => setCloneSourceId(e.target.value)} aria-label={t("usersExtra.cloneAccessLabel")}>
+                    <option value="">{t("usersExtra.cloneAccessPlaceholder")}</option>
+                    {cloneCandidates.map((u) => <option key={u.id} value={u.id}>{u.username} ({roleLabel(u.role)})</option>)}
+                  </Select>
+                  <Button type="button" size="sm" variant="outline" disabled={accessBusy || !cloneSourceId} onClick={() => void cloneAccessFrom()}>{t("usersExtra.cloneAccessBtn")}</Button>
+                </div>
+              )}
+              {accessibleEffective.length > 0 && (
+                <div className="space-y-1.5 rounded-lg border bg-muted/20 p-3">
+                  <p className="text-xs font-medium">{t("usersExtra.effectiveSummaryTitle")}</p>
+                  <p className="text-xs text-muted-foreground">{t("usersExtra.effectiveSummaryHint", { n: accessibleEffective.length })}</p>
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {accessibleEffective.slice(0, 16).map((item) => (
+                      <Badge key={item.hostId} variant="outline" className="text-xs">
+                        {item.name || item.hostId} · {item.level} ({item.source === "direct" ? t("usersExtra.sourceDirect") : item.source === "group" ? t("usersExtra.sourceGroup") : item.source})
+                      </Badge>
+                    ))}
+                  </div>
+                </div>
+              )}
               <div className="space-y-2">
                 <p className="rounded-md bg-muted/50 p-3 text-xs text-muted-foreground">
                   {tx("实际权限 = 角色上限与授权级别中较低者；同一主机有多条授权时取最高。该用户角色上限：", "Effective level = the lower of the role's cap and the grant; the strongest grant on a host wins. This user's cap: ")}
@@ -509,9 +681,22 @@ function UserDetail({ user, self, groups, roleLabel, onChanged, onClosed }: { us
                     {groups.map((group) => {
                       const grant = groupGrants.find((g) => g.groupId === group.id);
                       return (
-                        <div key={group.id} className={`flex items-center gap-2 rounded-full border px-3 py-1 text-sm ${grant ? "border-primary bg-primary/10" : ""}`}>
-                          <label className="flex cursor-pointer items-center gap-2"><Checkbox checked={Boolean(grant)} onChange={() => toggleGroup(group.id)} />{group.name}</label>
+                        <div key={group.id} className={`flex flex-wrap items-center gap-2 rounded-full border px-3 py-1 text-sm ${grant ? "border-primary bg-primary/10" : ""}`}>
+                          <label className="flex cursor-pointer items-center gap-2"><Checkbox disabled={accessBusy} checked={Boolean(grant)} onChange={() => toggleGroup(group.id)} />{group.name}</label>
                           {grant && levelSelect(grant.level, (level) => void saveGroups(groupGrants.map((g) => (g.groupId === group.id ? { ...g, level } : g))), tx("{g} 的权限级别", "Level for {g}", { g: group.name }))}
+                          {grant && (
+                            <Select className="w-auto h-7 rounded-md border bg-background px-1.5 text-xs" value="" disabled={accessBusy} onChange={(e) => {
+                              const days = Number(e.target.value);
+                              const expiresAt = days ? new Date(Date.now() + days * 86400000).toISOString() : "";
+                              void saveGroups(groupGrants.map((g) => (g.groupId === group.id ? { ...g, expiresAt, expired: false } : g)));
+                            }} aria-label={t("usersExtra.expiryLabel")}>
+                              <option value="" disabled>{t("usersExtra.expiryPlaceholder")}</option>
+                              <option value="0">{t("usersExtra.expiryNever")}</option>
+                              <option value="1">{t("usersExtra.expiry1d")}</option>
+                              <option value="7">{t("usersExtra.expiry7d")}</option>
+                              <option value="30">{t("usersExtra.expiry30d")}</option>
+                            </Select>
+                          )}
                           {grant && expiryLabel(grant)}
                         </div>
                       );
@@ -528,12 +713,12 @@ function UserDetail({ user, self, groups, roleLabel, onChanged, onClosed }: { us
                     return (
                       <div key={host.id} className="flex flex-wrap items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-muted">
                         <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
-                          <Checkbox checked={Boolean(grant)} onChange={() => void toggleHost(host.id)} />
+                          <Checkbox disabled={accessBusy} checked={Boolean(grant)} onChange={() => void toggleHost(host.id)} />
                           <span className="truncate font-medium">{host.name}</span><span className="truncate text-xs text-muted-foreground">{host.address}</span>
                         </label>
                         {grant && expiryLabel(grant)}
                         {grant && (
-                          <Select className="w-auto h-7 rounded-md border bg-background px-1.5 text-xs" value="" onChange={(e) => {
+                          <Select className="w-auto h-7 rounded-md border bg-background px-1.5 text-xs" value="" disabled={accessBusy} onChange={(e) => {
                             const days = Number(e.target.value);
                             void setHostLevel(grant, grant.level, days ? new Date(Date.now() + days * 86400000).toISOString() : "");
                           }} aria-label={tx("有效期", "Expiry")}>
@@ -560,6 +745,30 @@ function UserDetail({ user, self, groups, roleLabel, onChanged, onClosed }: { us
           {sessions.some((s) => !s.current) && <Button variant="outline" disabled={busy} onClick={async () => {
             if (await confirm(tx("让 {user} 在所有设备上退出登录？", "Sign {user} out everywhere?", { user: user.username }))) await run(() => userAdminApi.revokeSessions(user.id), tx("已全部退出", "Signed out everywhere"), () => void loadSessions());
           }}>{tx("全部强制下线", "Sign out everywhere")}</Button>}
+        </TabsContent>
+
+        <TabsContent value="tokens" className="space-y-3 pt-4">
+          {userTokens.length ? (
+            <ul className="divide-y rounded-md border text-sm">
+              {userTokens.map((tok) => {
+                const expired = Boolean(tok.expiresAt && new Date(tok.expiresAt).getTime() <= Date.now());
+                return (
+                  <li key={tok.id} className="flex flex-wrap items-center gap-2 px-3 py-2">
+                    <span className="font-medium">{tok.name}</span>
+                    <code className="text-xs text-muted-foreground">{tok.hint}…</code>
+                    {tok.readOnly ? <Badge variant="secondary">{t("usersExtra.readOnly")}</Badge> : <Badge variant="warning">{t("usersExtra.readWrite")}</Badge>}
+                    {expired && <Badge variant="danger">{t("usersExtra.tokenExpired")}</Badge>}
+                    <span className="min-w-0 flex-1 text-xs text-muted-foreground">{formatTimestamp(tok.createdAt)}{tok.lastUsedAt ? ` · ${formatTimestamp(tok.lastUsedAt)}` : ""}</span>
+                    <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(() => v8Api.call("DELETE", `/api/v8/account/api-tokens/${encodeURIComponent(tok.id)}`), t("usersExtra.tokenRevoked"), () => void loadTokens())}>
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="text-sm text-muted-foreground">{t("usersExtra.noTokens")}</p>
+          )}
         </TabsContent>
 
         <TabsContent value="logins" className="pt-4">
