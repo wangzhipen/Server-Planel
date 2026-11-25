@@ -51,6 +51,8 @@ func RegisterBackupRoutes(group *gin.RouterGroup, handler *BackupHandler) {
 	group.POST(generated.GinPath("backups.offsite.target.save"), handler.SaveOffsiteTarget)
 	group.POST(generated.GinPath("backups.offsite.target.test"), handler.TestOffsiteTarget)
 	group.DELETE(generated.GinPath("backups.offsite.target.delete"), handler.DeleteOffsiteTarget)
+	group.POST(generated.GinPath("backups.offsite.onedrive.login"), handler.StartOneDriveLogin)
+	group.POST(generated.GinPath("backups.offsite.onedrive.poll"), handler.PollOneDriveLogin)
 	group.GET(generated.GinPath("backups.offsite.copies"), handler.OffsiteCopies)
 	group.POST(generated.GinPath("backups.offsite.copy"), handler.CopyArtifactOffsite)
 	group.POST(generated.GinPath("backups.offsite.copy.retry"), handler.RetryOffsiteCopy)

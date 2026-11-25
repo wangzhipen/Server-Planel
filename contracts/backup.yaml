@@ -152,6 +152,17 @@ routes:
     request: V8BackupOffsiteDeleteRequest
     response: V8Result
     permission: admin
+  - name: backups.offsite.onedrive.login
+    method: POST
+    path: /api/v8/backups/offsite/onedrive/login
+    request: V8BackupOneDriveLoginInput
+    response: V8BackupOneDriveLoginResult
+    permission: admin
+  - name: backups.offsite.onedrive.poll
+    method: POST
+    path: /api/v8/backups/offsite/onedrive/login/{loginId}
+    response: V8BackupOneDriveLoginState
+    permission: admin
   - name: backups.offsite.copies
     method: GET
     path: /api/v8/backups/offsite/copies
@@ -521,6 +532,10 @@ schema:
       username: string?
       path: string?
       hostKey: string?
+      cloud: string?
+      tenant: string?
+      clientId: string?
+      account: string?
       encrypt: boolean
       scope: string
       policyIds: string[]?
@@ -551,6 +566,10 @@ schema:
       port: integer?
       username: string?
       path: string?
+      cloud: string?
+      tenant: string?
+      clientId: string?
+      authorization: string?
       encrypt: boolean
       scope: string?
       policyIds: string[]?
@@ -563,6 +582,27 @@ schema:
       password: string?
       privateKey: string?
       passphrase: string?
+  V8BackupOneDriveLoginInput:
+    fields:
+      cloud: string?
+      tenant: string?
+      clientId: string
+  V8BackupOneDriveLoginResult:
+    fields:
+      success: boolean
+      login: V8BackupOneDriveLogin
+  V8BackupOneDriveLogin:
+    fields:
+      id: string
+      userCode: string
+      verificationUri: string
+      expiresIn: integer
+      interval: integer
+  V8BackupOneDriveLoginState:
+    fields:
+      success: boolean
+      state: string
+      account: string?
   V8BackupOffsiteTargetResult:
     fields:
       success: boolean

@@ -127,6 +127,10 @@ type offsiteConfig struct {
 	Username        string   `json:"username,omitempty"`
 	Path            string   `json:"path,omitempty"`
 	HostKey         string   `json:"hostKey,omitempty"`
+	Cloud           string   `json:"cloud,omitempty"`
+	Tenant          string   `json:"tenant,omitempty"`
+	ClientID        string   `json:"clientId,omitempty"`
+	Account         string   `json:"account,omitempty"`
 	Encrypt         bool     `json:"encrypt"`
 	Scope           string   `json:"scope,omitempty"`
 	PolicyIDs       []string `json:"policyIds,omitempty"`
@@ -139,13 +143,14 @@ type offsiteConfig struct {
 }
 
 func configOf(t OffsiteTarget) offsiteConfig {
-	return offsiteConfig{EncryptionKeyID: t.EncryptionKeyID, Endpoint: t.Endpoint, Region: t.Region, Bucket: t.Bucket, Prefix: t.Prefix, PathStyle: t.PathStyle, AccessKey: t.AccessKey, Host: t.Host, Port: t.Port, Username: t.Username, Path: t.Path, HostKey: t.HostKey, Encrypt: t.Encrypt, Scope: t.Scope, PolicyIDs: t.PolicyIDs, PanelBackups: t.PanelBackups, KeepDays: t.KeepDays, LockDays: t.LockDays, LockMode: t.LockMode, HasSecret: t.HasSecret, HasPass: t.HasPassphrase}
+	return offsiteConfig{EncryptionKeyID: t.EncryptionKeyID, Endpoint: t.Endpoint, Region: t.Region, Bucket: t.Bucket, Prefix: t.Prefix, PathStyle: t.PathStyle, AccessKey: t.AccessKey, Host: t.Host, Port: t.Port, Username: t.Username, Path: t.Path, HostKey: t.HostKey, Cloud: t.Cloud, Tenant: t.Tenant, ClientID: t.ClientID, Account: t.Account, Encrypt: t.Encrypt, Scope: t.Scope, PolicyIDs: t.PolicyIDs, PanelBackups: t.PanelBackups, KeepDays: t.KeepDays, LockDays: t.LockDays, LockMode: t.LockMode, HasSecret: t.HasSecret, HasPass: t.HasPassphrase}
 }
 
 func (c offsiteConfig) apply(t *OffsiteTarget) {
 	t.EncryptionKeyID = c.EncryptionKeyID
 	t.Endpoint, t.Region, t.Bucket, t.Prefix, t.PathStyle, t.AccessKey = c.Endpoint, c.Region, c.Bucket, c.Prefix, c.PathStyle, c.AccessKey
 	t.Host, t.Port, t.Username, t.Path, t.HostKey = c.Host, c.Port, c.Username, c.Path, c.HostKey
+	t.Cloud, t.Tenant, t.ClientID, t.Account = c.Cloud, c.Tenant, c.ClientID, c.Account
 	t.Encrypt, t.Scope, t.PolicyIDs, t.PanelBackups, t.KeepDays = c.Encrypt, c.Scope, c.PolicyIDs, c.PanelBackups, c.KeepDays
 	t.LockDays, t.LockMode = c.LockDays, c.LockMode
 	t.HasSecret, t.HasPassphrase = c.HasSecret, c.HasPass

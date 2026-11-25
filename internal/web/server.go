@@ -768,7 +768,7 @@ func NewServer(services Services) *Server {
 		if services.Database != nil {
 			store = backupcenter.NewPostgresOffsiteStore(services.Database)
 		}
-		offsite := &backupcenter.Offsite{Center: services.BackupCenter, Store: store, Panel: panelbackup.Store{Dir: os.Getenv("PANEL_BACKUP_DIR")}}
+		offsite := &backupcenter.Offsite{Center: services.BackupCenter, Store: store, Panel: panelbackup.Store{Dir: os.Getenv("PANEL_BACKUP_DIR")}, SpoolDir: os.Getenv("PANEL_OFFSITE_SPOOL_DIR")}
 		if services.Credentials != nil {
 			offsite.Sealer = services.Credentials
 		}

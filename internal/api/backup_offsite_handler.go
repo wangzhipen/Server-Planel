@@ -250,3 +250,49 @@ func (h *BackupHandler) AddPolicyOffsite(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, payload)
 }
+
+// StartOneDriveLogin asks Microsoft for a device code: the person enters it
+// at the returned address and approves the panel's access to their drive.
+func (h *BackupHandler) StartOneDriveLogin(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	offsite, ok := h.offsite(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		Cloud    string `json:"cloud"`
+		Tenant   string `json:"tenant"`
+		ClientID string `json:"clientId"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "OneDrive 登录参数无效"})
+		return
+	}
+	login, err := offsite.StartOneDriveLogin(c.Request.Context(), actor, input.Cloud, input.Tenant, input.ClientID)
+	if err != nil {
+		writeOffsiteError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "login": login})
+}
+
+// PollOneDriveLogin says whether the person has approved the sign-in yet.
+func (h *BackupHandler) PollOneDriveLogin(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	offsite, ok := h.offsite(c)
+	if !ok {
+		return
+	}
+	state, err := offsite.PollOneDriveLogin(c.Request.Context(), actor, c.Param("loginId"))
+	if err != nil {
+		writeOffsiteError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "state": state.State, "account": state.Account})
+}

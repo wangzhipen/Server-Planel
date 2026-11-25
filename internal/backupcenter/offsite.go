@@ -41,6 +41,12 @@ type Offsite struct {
 	Now    func() time.Time
 	// open builds the store for a target; tests replace it.
 	open func(OffsiteTarget, offsiteSecret) (objstore.Store, error)
+	// SpoolDir holds OneDrive uploads while they are staged (Graph needs the
+	// size up front); empty uses the system temporary folder.
+	SpoolDir string
+
+	drives      map[string]*objstore.OneDriveAuth
+	driveLogins map[string]*driveLogin
 
 	mu                 sync.Mutex
 	wake               chan struct{}
@@ -51,8 +57,10 @@ type Offsite struct {
 }
 
 const (
-	OffsiteS3   = "s3"
-	OffsiteSFTP = "sftp"
+	OffsiteS3       = "s3"
+	OffsiteSFTP     = "sftp"
+	OffsiteWebDAV   = "webdav"
+	OffsiteOneDrive = "onedrive"
 
 	CopyPending   = "pending"
 	CopyUploading = "uploading"
@@ -122,6 +130,14 @@ type OffsiteTarget struct {
 	Username  string `json:"username,omitempty"`
 	Path      string `json:"path,omitempty"`
 	HostKey   string `json:"hostKey,omitempty"`
+	// OneDrive: Cloud is "global" or "china" (21Vianet), Tenant "consumers"
+	// for a personal account, "organizations" or a tenant for Microsoft 365,
+	// ClientID the owner's own app registration; Account names the
+	// signed-in drive. Path is the folder in the drive.
+	Cloud    string `json:"cloud,omitempty"`
+	Tenant   string `json:"tenant,omitempty"`
+	ClientID string `json:"clientId,omitempty"`
+	Account  string `json:"account,omitempty"`
 	// Encrypt seals each copy with the passphrase (the panel bundle format,
 	// readable by `server-panelctl backup decrypt` and panel-restore.sh).
 	Encrypt bool `json:"encrypt"`
@@ -158,9 +174,12 @@ type OffsiteTargetInput struct {
 	Password   string `json:"password,omitempty"`
 	PrivateKey string `json:"privateKey,omitempty"`
 	Passphrase string `json:"passphrase,omitempty"`
+	// Authorization is a finished OneDrive sign-in (StartOneDriveLogin).
+	Authorization string `json:"authorization,omitempty"`
 }
 
 type offsiteSecret struct {
+	RefreshToken     string            `json:"refreshToken,omitempty"`
 	SecretKey        string            `json:"secretKey,omitempty"`
 	Password         string            `json:"password,omitempty"`
 	PrivateKey       string            `json:"privateKey,omitempty"`
@@ -247,7 +266,7 @@ func (o *Offsite) secret(sealed string) (offsiteSecret, error) {
 }
 
 func (o *Offsite) seal(secret offsiteSecret) (string, error) {
-	if secret.SecretKey == "" && secret.Password == "" && secret.PrivateKey == "" && secret.Passphrase == "" && secret.LegacyPassphrase == "" && len(secret.Keys) == 0 {
+	if secret.RefreshToken == "" && secret.SecretKey == "" && secret.Password == "" && secret.PrivateKey == "" && secret.Passphrase == "" && secret.LegacyPassphrase == "" && len(secret.Keys) == 0 {
 		return "", nil
 	}
 	if o.Sealer == nil {
@@ -296,12 +315,17 @@ func (o *Offsite) SaveTarget(ctx context.Context, actor hosts.User, input Offsit
 		return OffsiteTarget{}, fmt.Errorf("%w: name (1-64 letters, digits, spaces, . _ -)", ErrInvalid)
 	}
 	var secret offsiteSecret
+	var existingTarget *OffsiteTarget
 	now := o.now()
 	if target.ID != "" {
 		existing, sealed, err := o.Store.GetTarget(ctx, target.ID)
 		if err != nil {
 			return OffsiteTarget{}, err
 		}
+		if existing.Kind != target.Kind {
+			return OffsiteTarget{}, fmt.Errorf("%w: the type of a saved target cannot change; add a new one", ErrInvalid)
+		}
+		existingTarget = &existing
 		if secret, err = o.secret(sealed); err != nil {
 			return OffsiteTarget{}, err
 		}
@@ -352,8 +376,20 @@ func (o *Offsite) SaveTarget(ctx context.Context, actor hosts.User, input Offsit
 		if strings.TrimSpace(target.Path) == "" {
 			return OffsiteTarget{}, fmt.Errorf("%w: SFTP needs a folder, such as /backup/panel", ErrInvalid)
 		}
+	case OffsiteWebDAV:
+		target.Endpoint = strings.TrimSpace(target.Endpoint)
+		if _, err := (objstore.WebDAV{URL: target.Endpoint}).Validate(); err != nil {
+			return OffsiteTarget{}, fmt.Errorf("%w: WebDAV needs the folder address, such as https://dav.example.com/remote.php/dav/files/me/backup", ErrInvalid)
+		}
+		if strings.HasPrefix(target.Endpoint, "http://") && secret.Password != "" {
+			return OffsiteTarget{}, fmt.Errorf("%w: a WebDAV password is only sent over https", ErrInvalid)
+		}
+	case OffsiteOneDrive:
+		if err := o.prepareOneDrive(ctx, actor, &target, &secret, input.Authorization, existingTarget); err != nil {
+			return OffsiteTarget{}, err
+		}
 	default:
-		return OffsiteTarget{}, fmt.Errorf("%w: kind must be s3 or sftp", ErrInvalid)
+		return OffsiteTarget{}, fmt.Errorf("%w: kind must be s3, sftp, webdav or onedrive", ErrInvalid)
 	}
 	switch target.Scope {
 	case "all", "policies", "manual":
@@ -389,16 +425,21 @@ func (o *Offsite) SaveTarget(ctx context.Context, actor hosts.User, input Offsit
 		}
 		target.HostKey = fingerprint
 	}
-	store, err := o.storeFor(target, secret)
+	// A fresh store, not the cached one: a OneDrive sign-in rotated during
+	// the test is stored below with the rest of the secret.
+	store, err := o.openStore(target, secret, false)
 	if err != nil {
 		return OffsiteTarget{}, err
 	}
-	checkCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	checkCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	if err := store.Check(checkCtx); err != nil {
 		return OffsiteTarget{}, fmt.Errorf("%w: test write failed: %v", ErrInvalid, err)
 	}
-	target.HasSecret = secret.SecretKey != "" || secret.Password != "" || secret.PrivateKey != ""
+	if drive, ok := store.(objstore.OneDrive); ok {
+		secret.RefreshToken = drive.Auth.RefreshToken()
+	}
+	target.HasSecret = secret.SecretKey != "" || secret.Password != "" || secret.PrivateKey != "" || secret.RefreshToken != ""
 	target.HasPassphrase = secret.Passphrase != ""
 	target.LastCheckAt, target.LastError, target.UpdatedAt = &now, "", now
 	sealed, err := o.seal(secret)
@@ -408,6 +449,7 @@ func (o *Offsite) SaveTarget(ctx context.Context, actor hosts.User, input Offsit
 	if err := o.Store.SaveTarget(ctx, target, sealed); err != nil {
 		return OffsiteTarget{}, err
 	}
+	o.forgetDrive(target.ID)
 	o.Wake()
 	return target, nil
 }
@@ -464,6 +506,7 @@ func (o *Offsite) DeleteTarget(ctx context.Context, actor hosts.User, id string,
 		return err
 	}
 	defer unlock()
+	defer o.forgetDrive(id)
 	target, sealed, err := o.Store.GetTarget(ctx, id)
 	if err != nil {
 		return err
@@ -500,10 +543,24 @@ func (o *Offsite) sftp(target OffsiteTarget, secret offsiteSecret) objstore.SFTP
 }
 
 func (o *Offsite) storeFor(target OffsiteTarget, secret offsiteSecret) (objstore.Store, error) {
+	return o.openStore(target, secret, true)
+}
+
+// openStore builds the store; cached reuses (and keeps current) the OneDrive
+// sign-in of a saved target.
+func (o *Offsite) openStore(target OffsiteTarget, secret offsiteSecret, cached bool) (objstore.Store, error) {
 	if o.open != nil {
 		return o.open(target, secret)
 	}
 	switch target.Kind {
+	case OffsiteWebDAV:
+		store := objstore.WebDAV{URL: target.Endpoint, Username: strings.TrimSpace(target.Username), Password: secret.Password}
+		if _, err := store.Validate(); err != nil {
+			return nil, err
+		}
+		return store, nil
+	case OffsiteOneDrive:
+		return objstore.OneDrive{Auth: o.driveAuth(target, secret, cached), Folder: target.Path, SpoolDir: o.SpoolDir}, nil
 	case OffsiteS3:
 		store := objstore.S3{Endpoint: target.Endpoint, Region: target.Region, Bucket: target.Bucket, Prefix: target.Prefix, AccessKey: strings.TrimSpace(target.AccessKey), SecretKey: secret.SecretKey, PathStyle: target.PathStyle, LockDays: target.LockDays, LockMode: strings.ToUpper(target.LockMode)}
 		if _, err := store.ObjectURL("x", nil); err != nil {
