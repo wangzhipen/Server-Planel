@@ -57,11 +57,31 @@ func (c *MetricsCache) get(store map[string]cacheItem, key string) ([]byte, bool
 	}
 	return append([]byte(nil), item.value...), true
 }
+const maxMetricsCacheEntries = 2000
+
 func (c *MetricsCache) set(store map[string]cacheItem, key string, value []byte, ttl time.Duration) {
 	if c == nil || key == "" {
 		return
 	}
+	now := c.now()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	store[key] = cacheItem{value: append([]byte(nil), value...), expiresAt: c.now().Add(ttl)}
+	if len(store) >= maxMetricsCacheEntries {
+		for k, item := range store {
+			if !now.Before(item.expiresAt) {
+				delete(store, k)
+			}
+		}
+		if len(store) >= maxMetricsCacheEntries {
+			removed := 0
+			for k := range store {
+				delete(store, k)
+				removed++
+				if removed >= maxMetricsCacheEntries/4 {
+					break
+				}
+			}
+		}
+	}
+	store[key] = cacheItem{value: append([]byte(nil), value...), expiresAt: now.Add(ttl)}
 }

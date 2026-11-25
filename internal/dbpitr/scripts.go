@@ -519,7 +519,8 @@ printf 'local all all trust\n' > "$r/pg_hba.conf"
 : > "$r/pg_ident.conf"
 touch "$r/recovery.signal"
 chown -R postgres "$r"
-P=$(( 54300 + $(date +%S) ))
+sec=$(date +%S); sec=${sec#0}
+P=$(( 54300 + ${sec:-0} ))
 opts="-c data_directory=$r -c config_file=$r/postgresql.conf -c hba_file=$r/pg_hba.conf -c ident_file=$r/pg_ident.conf -c external_pid_file= -c port=$P -c listen_addresses= -c unix_socket_directories=$r -c archive_mode=off -c logging_collector=off -c ssl=off -c shared_preload_libraries="
 as_pg "$bin/pg_ctl" -D "$r" -l "$r/startup.log" -w -t 3600 -o "$opts" start >/dev/null 2>&1 || { m=$(tail -n 3 "$r/startup.log" 2>/dev/null | tr '\n' ' ' | cut -c1-300); cleanup; fail "临时实例没有启动：$m"; }
 n=0

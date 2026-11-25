@@ -856,6 +856,12 @@ func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, inpu
 	var final string
 	awaitingConfirmation := false
 	for round, limit := 0, ToolRounds(); round < limit; round++ {
+		if meterFrom(ctx).overCap() {
+			return ErrRunBudget
+		}
+		if err := s.checkBudget(ctx); err != nil {
+			return err
+		}
 		if err := s.emitStatus(ctx, output, started, "provider_request"); err != nil {
 			return err
 		}

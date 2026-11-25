@@ -705,7 +705,7 @@ check() {
 switch "$T" || { echo "__FAILED__ 无法把 current 指向新版本"; exit 0; }
 echo "==> deploy"
 if deploy && check; then
-  ls -1d "$R"/*/ 2>/dev/null | sort -r | tail -n +"$((KEEP+1))" | while read -r old; do [ "${old%/}" = "${P%/}" ] || rm -rf "$old"; done
+  ls -1d "$R"/*/ 2>/dev/null | sort -r | tail -n +"$((KEEP+1))" | while read -r old; do [ "${old%/}" = "${T%/}" ] || [ "${old%/}" = "${P%/}" ] || rm -rf "$old"; done
   echo "__RELEASE__ $N"
   exit 0
 fi

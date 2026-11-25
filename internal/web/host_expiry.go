@@ -24,10 +24,16 @@ type hostExpiryWatcher struct {
 	mu sync.Mutex
 }
 
-func (w *hostExpiryWatcher) run() {
+func (w *hostExpiryWatcher) run(stop <-chan struct{}) {
+	ticker := time.NewTicker(time.Hour)
+	defer ticker.Stop()
 	for {
 		w.check(context.Background(), time.Now())
-		time.Sleep(time.Hour)
+		select {
+		case <-stop:
+			return
+		case <-ticker.C:
+		}
 	}
 }
 

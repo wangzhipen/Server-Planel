@@ -420,16 +420,29 @@ func (p *frameParser) feed(data []byte) [][]byte {
 			p.text = opcode == 0x1
 			p.message = append(p.message[:0], payload...)
 		case opcode == 0x0:
-			p.message = append(p.message, payload...)
+			const maxFrameMsg = 2 << 20
+			if len(p.message)+len(payload) <= maxFrameMsg {
+				p.message = append(p.message, payload...)
+			} else {
+				p.message = p.message[:0]
+				p.text = false
+			}
 		default:
 			// Control frames (ping, pong, close) carry no output.
 			p.buffer = p.buffer[total:]
+			if len(p.buffer) == 0 {
+				p.buffer = nil
+			}
 			continue
 		}
 		if fin && p.text {
 			out = append(out, append([]byte(nil), p.message...))
+			p.message = p.message[:0]
 		}
 		p.buffer = p.buffer[total:]
+		if len(p.buffer) == 0 {
+			p.buffer = nil
+		}
 	}
 }
 

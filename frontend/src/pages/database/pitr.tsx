@@ -97,7 +97,9 @@ export function DatabasePITR({ hostId, hostName, engine, databases = [] }: { hos
   // Follow a running restore.
   useEffect(() => {
     if (!running) return;
-    const timer = window.setInterval(() => settings.reload(), 5000);
+    const timer = window.setInterval(() => {
+      if (!document.hidden) settings.reload();
+    }, 5000);
     return () => window.clearInterval(timer);
   }, [running]); // eslint-disable-line react-hooks/exhaustive-deps
 

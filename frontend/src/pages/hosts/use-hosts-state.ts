@@ -236,7 +236,6 @@ export function useHostsState(props: HostsPageProps) {
     } catch (error) {
       toast(t("hosts.credentialSaveFailed"), errorMessage(error, t));
     } finally {
-      mutationLock.current = false;
       setHostActionBusy(null);
     }
   }

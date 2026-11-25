@@ -293,17 +293,57 @@ func (h *AIWorkflowHandler) ListIncidents(c *gin.Context) {
 	if _, _, ok := h.actor(c); !ok {
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "incidents": aiauto.RecentIncidents(20)})
+	user, _ := actorFromContext(c)
+	all := aiauto.RecentIncidents(20)
+	if user.Role == "admin" {
+		c.JSON(http.StatusOK, gin.H{"success": true, "incidents": all})
+		return
+	}
+	visible := map[string]bool{}
+	if h.Hosts != nil {
+		if items, err := h.Hosts.AccessibleHosts(user); err == nil {
+			for _, item := range items {
+				visible[item.ID] = true
+			}
+		}
+	}
+	filtered := make([]aiauto.IncidentInvestigation, 0, len(all))
+	for _, inv := range all {
+		if inv.Signal.HostID != "" && visible[inv.Signal.HostID] {
+			filtered = append(filtered, inv)
+		}
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "incidents": filtered})
 }
 
 func (h *AIWorkflowHandler) InvestigateIncident(c *gin.Context) {
 	if _, _, ok := h.actor(c); !ok {
 		return
 	}
+	user, _ := actorFromContext(c)
+	if user.Role != "admin" && user.Role != "member" {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "operator access required"})
+		return
+	}
 	var input aiauto.IncidentSignal
 	if err := c.ShouldBindJSON(&input); err != nil || strings.TrimSpace(input.Title) == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "incident title is required"})
 		return
+	}
+	if user.Role != "admin" && strings.TrimSpace(input.HostID) != "" && h.Hosts != nil {
+		allowed := false
+		if items, err := h.Hosts.AccessibleHosts(user); err == nil {
+			for _, item := range items {
+				if item.ID == strings.TrimSpace(input.HostID) {
+					allowed = true
+					break
+				}
+			}
+		}
+		if !allowed {
+			c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "host access denied"})
+			return
+		}
 	}
 	inv := aiauto.InvestigateIncident(c.Request.Context(), input, aiauto.IncidentEvidenceProviders{})
 	c.JSON(http.StatusOK, gin.H{"success": true, "investigation": inv})

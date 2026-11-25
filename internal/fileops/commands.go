@@ -280,7 +280,7 @@ func ArchiveCommand(request ArchiveRequest) (string, error) {
 		lower := strings.ToLower(archive)
 		var unpack string
 		var check string
-		tarCheck := "if tar -tvf " + quote(archive) + " 2>/dev/null | grep -Eq '^[lhcb]| (^|/)\\.\\.(/|$)| /'; then echo 'archive contains unsafe links or paths' >&2; exit 22; fi\n"
+		tarCheck := "TLIST=$(tar -tvf " + quote(archive) + " 2>/dev/null) || { echo 'cannot inspect archive' >&2; exit 22; }\nif printf '%s\\n' \"$TLIST\" | grep -Eq '^[lhcb]| (^|/)\\.\\.(/|$)| /'; then echo 'archive contains unsafe links or paths' >&2; exit 22; fi\n"
 		switch {
 		case strings.HasSuffix(lower, ".tar.gz") || strings.HasSuffix(lower, ".tgz"):
 			check = tarCheck
@@ -295,7 +295,7 @@ func ArchiveCommand(request ArchiveRequest) (string, error) {
 			check = tarCheck
 			unpack = "tar -xf " + quote(archive) + " -C " + quote(target) + " --no-same-owner --no-same-permissions"
 		case strings.HasSuffix(lower, ".zip"):
-			check = "command -v unzip >/dev/null 2>&1 || { echo 'unzip is not installed on the host' >&2; exit 127; }; if unzip -Z1 " + quote(archive) + " 2>/dev/null | grep -Eq '^/|(^|/)\\.\\.(/|$)'; then echo 'archive contains unsafe paths' >&2; exit 22; fi\n"
+			check = "command -v unzip >/dev/null 2>&1 || { echo 'unzip is not installed on the host' >&2; exit 127; }\nZLIST=$(unzip -Z1 " + quote(archive) + " 2>/dev/null) || { echo 'cannot inspect zip archive' >&2; exit 22; }\nif printf '%s\\n' \"$ZLIST\" | grep -Eq '^/|(^|/)\\.\\.(/|$)'; then echo 'archive contains unsafe paths' >&2; exit 22; fi\nif unzip -Z " + quote(archive) + " 2>/dev/null | grep -Eq '^l'; then echo 'archive contains unsafe symlinks' >&2; exit 22; fi\n"
 			unpack = "unzip -q -n " + quote(archive) + " -d " + quote(target)
 		case strings.HasSuffix(lower, ".gz"):
 			unpack = "gzip -dc -- " + quote(archive) + " > " + quote(path.Join(target, strings.TrimSuffix(path.Base(archive), path.Ext(archive))))

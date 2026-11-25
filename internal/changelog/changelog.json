@@ -1,5 +1,14 @@
 [
   {
+    "release": 437,
+    "date": "2026-11-25",
+    "items": [
+      {"area":"panel","zh":"安全与权限加固：修复 SSH 主机密钥信任/重置、告警维护窗口、AI 复盘及事件调查的权限校验缺口；堵住容器挂载宿主机根目录逃逸、压缩包解压软链穿透与 MySQL 注释绕过导入/导出拦截，FTP 默认禁用过时的 TLS 1.0/1.1","en":"Security & RBAC hardening: enforced role and host-scope checks on SSH host-key trust/reset, alert maintenance windows, AI postmortems and incident investigation; closed Docker root bind-mount escapes, zip/tar symlink extraction bypasses and MySQL comment bypasses, and disabled deprecated TLS 1.0/1.1 on FTP"},
+      {"area":"panel","zh":"稳定性与可靠性修复：修复告警根因分析面板因变更证据类型缺失导致的页面崩溃、告警自愈并发重复执行、AI 降级工具循环绕过预算上限、黑匣子请求并发丢单、WebShell 跨分片中文乱码与断连审计丢失、批量运维进度计数竞争、Git 回滚误删当前版本及数据库 PITR 08/09 秒八进制报错","en":"Stability & reliability fixes: fixed the alert root-cause panel crash on recent-changes evidence, concurrent remediation double-execution, AI fallback tool-loop budget bypass, blackbox request races, WebShell split-chunk UTF-8 corruption and disconnect audit loss, batch execution counter races, Git rollback pruning active releases, and PITR :08/:09 octal errors"},
+      {"area":"panel","zh":"性能与扩展性优化：为 PostgreSQL 高频表补齐 17 个二级索引，监控历史过期清理节流并限制缓存上限，后台标签页自动暂停全局与数据库高频轮询，主机到期巡检接入优雅停机","en":"Performance & scale: added 17 missing PostgreSQL secondary indexes on hot tables, throttled monitoring retention cleanup and bounded the metrics cache, paused background-tab polling across the workbench and database views, and wired host-expiry watcher shutdown"}
+    ]
+  },
+  {
     "release": 436,
     "date": "2026-11-25",
     "items": [

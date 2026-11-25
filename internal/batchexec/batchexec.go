@@ -337,10 +337,11 @@ func (s *Service) run(ctx context.Context, user hosts.User, batch *Batch, timeou
 				})
 				s.mu.Lock()
 				finished++
+				finishedSnap := finished
 				if done.State == "failed" {
 					failedSoFar++
 				}
-				progress := finished * 100 / len(batch.Results)
+				progress := finishedSnap * 100 / len(batch.Results)
 				s.mu.Unlock()
 				if s.Tasks != nil {
 					summary := fmt.Sprintf("退出码 %d · %.1fs", done.ExitCode, float64(done.DurationMS)/1000)
@@ -357,7 +358,7 @@ func (s *Service) run(ctx context.Context, user hosts.User, batch *Batch, timeou
 					}
 					header := clipBytes(fmt.Sprintf("▶ %s：%s\n", done.HostName, summary), 1024)
 					_ = s.Tasks.AddLog(background, user.ID, "admin", batch.ID, stream, header+headTail(done.Output, 16*1024-len(header)))
-					_, _ = s.Tasks.UpdateFields(background, user.ID, "admin", batch.ID, taskcenter.Running, progress, fmt.Sprintf("已完成 %d/%d 台", finished, len(batch.Results)), "")
+					_, _ = s.Tasks.UpdateFields(background, user.ID, "admin", batch.ID, taskcenter.Running, progress, fmt.Sprintf("已完成 %d/%d 台", finishedSnap, len(batch.Results)), "")
 				}
 			}(index)
 		}

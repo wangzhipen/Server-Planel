@@ -274,7 +274,9 @@ export function WorkbenchLayout({
   // active host keeps its own, more detailed workspace status.
   const fleet = useV8Query((signal) => v8Api.getMonitoringOverview({ signal }), [], { passSignal: true, dedupKey: "dashboard-monitoring-overview", cacheTtlMs: 15_000 });
   useEffect(() => {
-    const timer = window.setInterval(() => fleet.reload(), 30_000);
+    const timer = window.setInterval(() => {
+      if (!document.hidden) fleet.reload();
+    }, 30_000);
     return () => window.clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -294,7 +296,9 @@ export function WorkbenchLayout({
   const workspaceFailed = Boolean(activeWorkspace.error);
   useEffect(() => {
     if (!activeHostId || activeHost?.enabled === false) return;
-    const timer = window.setInterval(() => reloadWorkspace.current(), workspaceFailed ? 10_000 : 30_000);
+    const timer = window.setInterval(() => {
+      if (!document.hidden) reloadWorkspace.current();
+    }, workspaceFailed ? 10_000 : 30_000);
     return () => window.clearInterval(timer);
   }, [activeHostId, activeHost?.enabled, workspaceFailed]);
   const activeTab = tabs.find((tab) => tab.path === activePath);

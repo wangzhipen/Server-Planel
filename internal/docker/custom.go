@@ -146,11 +146,11 @@ func parseCustomBind(value string) (customBind, error) {
 // ProtectedHostPath reports whether a host path is, or lies inside, a system
 // directory, or is the Docker socket.
 func ProtectedHostPath(clean string) bool {
-	if strings.HasSuffix(clean, "/docker.sock") || strings.HasSuffix(clean, "/containerd.sock") {
+	if clean == "/" || strings.HasSuffix(clean, "/docker.sock") || strings.HasSuffix(clean, "/containerd.sock") {
 		return true
 	}
 	for _, protected := range protectedHostPaths {
-		if clean == protected || strings.HasPrefix(clean, protected+"/") {
+		if clean == protected || strings.HasPrefix(clean, protected+"/") || strings.HasPrefix(protected, clean+"/") {
 			return true
 		}
 	}

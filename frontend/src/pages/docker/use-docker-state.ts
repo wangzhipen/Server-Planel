@@ -196,7 +196,11 @@ export function useDockerState(props: DockerPageProps) {
   const [stats, setStats] = useState<Record<string, ContainerStat>>({});
   const [statsError, setStatsError] = useState("");
   useEffect(() => {
-    if (!activeHostId || !effectiveHostReady || !snapshot.data?.host?.running) return;
+    if (!activeHostId || !effectiveHostReady || !snapshot.data?.host?.running) {
+      setStats({});
+      setStatsError("");
+      return;
+    }
     let stopped = false;
     let inFlight = false;
     let failures = 0;

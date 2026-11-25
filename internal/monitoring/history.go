@@ -245,6 +245,8 @@ func ParseHistoryRange(value string) HistoryRange {
 type SQLiteHistoryRepository struct {
 	database      *sql.DB
 	RetentionDays func() int
+	pruneMu       sync.Mutex
+	lastPruned    time.Time
 }
 
 type RetentionSummary struct {
@@ -291,6 +293,20 @@ func (r *SQLiteHistoryRepository) Save(ctx context.Context, hostID string, sampl
 	_, err := r.database.ExecContext(ctx, `INSERT INTO monitoring_samples (host_id,captured_at,cpu_usage,memory_usage,disk_usage,disk_io_read,disk_io_write,network_receive,network_transmit,load_one,process_count) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(host_id,captured_at) DO UPDATE SET cpu_usage=excluded.cpu_usage,memory_usage=excluded.memory_usage,disk_usage=excluded.disk_usage,disk_io_read=excluded.disk_io_read,disk_io_write=excluded.disk_io_write,network_receive=excluded.network_receive,network_transmit=excluded.network_transmit,load_one=excluded.load_one,process_count=excluded.process_count`, hostID, sample.CapturedAt.UTC().Unix(), sample.CPU.Usage, sample.Memory.Usage, diskUsage, diskRead, diskWrite, networkReceive, networkTransmit, sample.Load.One, sample.ProcessCount)
 	if err != nil {
 		return err
+	}
+	shouldPrune := false
+	pruneAt := sample.CapturedAt.UTC()
+	if pruneAt.IsZero() {
+		pruneAt = time.Now().UTC()
+	}
+	r.pruneMu.Lock()
+	if r.lastPruned.IsZero() || pruneAt.Sub(r.lastPruned) >= 5*time.Minute {
+		r.lastPruned = pruneAt
+		shouldPrune = true
+	}
+	r.pruneMu.Unlock()
+	if !shouldPrune {
+		return nil
 	}
 	_, err = r.database.ExecContext(ctx, "DELETE FROM monitoring_samples WHERE captured_at < ?", sample.CapturedAt.UTC().Add(-r.retentionDuration()).Unix())
 	return err

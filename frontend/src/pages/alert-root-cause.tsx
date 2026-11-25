@@ -10,7 +10,7 @@ import { auditActionName } from "@/pages/audit-describe";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
-export type Evidence = { id: string; kind: "change" | "metric" | "process" | "log" | "related"; at?: string; title: string; titleEn: string; detail?: string; score: number };
+export type Evidence = { id: string; kind: "change" | "changes" | "metric" | "process" | "log" | "related" | "blackbox"; at?: string; title: string; titleEn: string; detail?: string; score: number };
 
 /** The question for the AI: rank the causes and cite the evidence by ID. */
 export function rootCausePrompt(event: { title: string; text?: string; firstAt?: string }, host: string, evidence: Evidence[]) {
@@ -29,12 +29,14 @@ export function evidenceTitle(item: Evidence) {
   return localize(item.title, item.titleEn);
 }
 
-const KIND_LABEL: Record<Evidence["kind"], [string, string]> = {
+const KIND_LABEL: Record<string, [string, string]> = {
   change: ["变更", "Change"],
+  changes: ["变更", "Changes"],
   metric: ["指标", "Metric"],
   process: ["进程", "Process"],
   log: ["日志", "Log"],
   related: ["告警", "Alert"],
+  blackbox: ["黑匣子", "Blackbox"],
 };
 
 /** Evidence for an alert's root cause, most likely first, and the AI's take on it. */
@@ -77,7 +79,7 @@ export function RootCausePanel({ event, host }: { event: V8AlertCenterEvent; hos
           {state.evidence.map((item) => (
             <li key={item.id} className="flex gap-2">
               <span className="num w-7 shrink-0 font-mono text-muted-foreground">{item.id}</span>
-              <Badge variant={item.kind === "change" ? "warning" : item.kind === "log" ? "danger" : "secondary"} className="h-5 shrink-0">{tx(...KIND_LABEL[item.kind])}</Badge>
+              <Badge variant={item.kind === "change" || item.kind === "changes" ? "warning" : item.kind === "log" ? "danger" : "secondary"} className="h-5 shrink-0">{tx(...(KIND_LABEL[item.kind] ?? ["证据", "Evidence"]))}</Badge>
               <span className="min-w-0 flex-1 break-words">{evidenceTitle(item)}{item.at && !item.at.startsWith("0001") ? <span className="text-muted-foreground"> · {formatTimestamp(item.at)}</span> : null}</span>
               <span className="w-24 shrink-0" title={tx("初步可能性（启发式）", "Rough likelihood (heuristic)")}>
                 <span className="block h-1.5 rounded-full bg-muted"><span className="block h-1.5 rounded-full bg-primary" style={{ width: `${Math.round(item.score * 100)}%` }} /></span>

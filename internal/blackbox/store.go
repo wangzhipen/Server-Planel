@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"strings"
 	"sync"
 	"time"
 )
@@ -176,6 +177,7 @@ func (s *Store) Get(ctx context.Context, hostID, id string) (Meta, Segment, erro
 	if err != nil {
 		return meta, Segment{}, err
 	}
+	defer reader.Close()
 	raw, err := io.ReadAll(io.LimitReader(reader, 8<<20))
 	if err != nil {
 		return meta, Segment{}, err
@@ -211,8 +213,8 @@ func (s *Store) RequestSeal(ctx context.Context, hostID string, request SealRequ
 	if err := s.ensure(ctx); err != nil {
 		return err
 	}
-	if len(request.Detail) > 200 {
-		request.Detail = request.Detail[:200]
+	if runes := []rune(request.Detail); len(runes) > 200 {
+		request.Detail = string(runes[:200])
 	}
 	waiting, err := s.requests(ctx, hostID)
 	if err != nil {
@@ -253,20 +255,54 @@ func (s *Store) TakeRequests(ctx context.Context, hostID string) ([]SealRequest,
 	if err := s.ensure(ctx); err != nil {
 		return nil, err
 	}
-	list, err := s.requests(ctx, hostID)
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
-	if len(list) == 0 {
-		return list, nil
+	defer tx.Rollback()
+	rows, err := tx.QueryContext(ctx, `SELECT id, reason, detail, at FROM blackbox_requests WHERE host_id=? ORDER BY at`, hostID)
+	if err != nil {
+		return nil, err
 	}
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM blackbox_requests WHERE host_id=?`, hostID); err != nil {
+	type pendingReq struct {
+		id  string
+		req SealRequest
+	}
+	var list []pendingReq
+	for rows.Next() {
+		var item pendingReq
+		var at string
+		if err := rows.Scan(&item.id, &item.req.Reason, &item.req.Detail, &at); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		item.req.At = parseStamp(at)
+		list = append(list, item)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+	if len(list) == 0 {
+		return []SealRequest{}, nil
+	}
+	placeholders := make([]string, len(list))
+	args := make([]any, len(list))
+	for i, item := range list {
+		placeholders[i] = "?"
+		args[i] = item.id
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM blackbox_requests WHERE id IN (`+strings.Join(placeholders, ",")+`)`, args...); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 	fresh := []SealRequest{}
-	for _, request := range list {
-		if s.now().Sub(request.At) <= time.Hour {
-			fresh = append(fresh, request)
+	for _, item := range list {
+		if s.now().Sub(item.req.At) <= time.Hour {
+			fresh = append(fresh, item.req)
 		}
 	}
 	return fresh, nil

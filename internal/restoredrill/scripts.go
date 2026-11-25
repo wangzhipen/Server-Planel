@@ -192,9 +192,10 @@ func restoreDatabaseScript(engine, database, dump string) string {
 		}, "\n")
 	}
 	client := mysqlClient(engine)
+	safeDB := strings.ReplaceAll(database, "`", "``")
 	return strings.Join([]string{
 		"set -e",
-		client + " -e " + quote("CREATE DATABASE IF NOT EXISTS `"+database+"`"),
+		client + " -e " + quote("CREATE DATABASE IF NOT EXISTS `"+safeDB+"`"),
 		client + " " + quote(database) + " < " + quote(dump),
 		"rm -f -- " + quote(dump),
 		"echo RESTORED",

@@ -213,7 +213,7 @@ func (h *AlertCenterHandler) timeline(ctx context.Context, actor hosts.User, eve
 	}
 	changes := []audit.Event{}
 	// The audit log is for administrators; others see the alerts only.
-	if h.Audit != nil && actor.Role == "admin" {
+	if h.Audit != nil && actor.Role == "admin" && event.HostID != "" {
 		changes, _ = h.Audit.List(ctx, audit.Filter{HostID: event.HostID, Since: event.FirstAt.Add(-correlationWindow), Until: event.FirstAt, Limit: 200})
 	}
 	timeline := Correlate(event, visibleOthers, changes, h.ReadRoute)

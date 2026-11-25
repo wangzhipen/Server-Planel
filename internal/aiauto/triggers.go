@@ -99,7 +99,7 @@ func (s *Service) OnEvent(event Event) {
 			if !task.Enabled || task.RunAs == "" || task.Trigger != event.Kind {
 				continue
 			}
-			if task.HostID != "" && event.HostID != "" && task.HostID != event.HostID {
+			if task.HostID != "" && task.HostID != event.HostID {
 				continue
 			}
 			if !s.claimEvent(task.ID) {
@@ -114,17 +114,34 @@ func (s *Service) OnEvent(event Event) {
 	}()
 }
 
+func (s *Service) pruneRecentLocked(now time.Time) {
+	if len(s.recent) <= 256 {
+		return
+	}
+	for key, at := range s.recent {
+		ttl := eventCooldown
+		if strings.HasPrefix(key, "sig:") {
+			ttl = 2 * webhookSkew
+		}
+		if now.Sub(at) >= ttl {
+			delete(s.recent, key)
+		}
+	}
+}
+
 func (s *Service) claimEvent(taskID string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.recent == nil {
 		s.recent = map[string]time.Time{}
 	}
+	now := time.Now()
+	s.pruneRecentLocked(now)
 	key := "task:" + taskID
-	if at, ok := s.recent[key]; ok && time.Since(at) < eventCooldown {
+	if at, ok := s.recent[key]; ok && now.Sub(at) < eventCooldown {
 		return false
 	}
-	s.recent[key] = time.Now()
+	s.recent[key] = now
 	return true
 }
 
@@ -273,10 +290,12 @@ func (s *Service) claimSignature(signature string) bool {
 	if s.recent == nil {
 		s.recent = map[string]time.Time{}
 	}
+	now := time.Now()
+	s.pruneRecentLocked(now)
 	key := "sig:" + signature
-	if at, ok := s.recent[key]; ok && time.Since(at) < 2*webhookSkew {
+	if at, ok := s.recent[key]; ok && now.Sub(at) < 2*webhookSkew {
 		return false
 	}
-	s.recent[key] = time.Now()
+	s.recent[key] = now
 	return true
 }

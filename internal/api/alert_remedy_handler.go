@@ -109,6 +109,10 @@ func (h *AlertCenterHandler) StartMaintenance(c *gin.Context) {
 	if !ok {
 		return
 	}
+	if actor.Role != "admin" {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "admin access required"})
+		return
+	}
 	var input struct {
 		HostID  string `json:"hostId"`
 		Minutes int    `json:"minutes"`
@@ -145,7 +149,15 @@ func (h *AlertCenterHandler) EndMaintenance(c *gin.Context) {
 	if !ok {
 		return
 	}
+	if actor.Role != "admin" {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "admin access required"})
+		return
+	}
 	hostID := c.Param("hostId")
+	if allowed := h.visible(actor); allowed != nil && !allowed[hostID] {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "host not found"})
+		return
+	}
 	err := h.Hub.EndMaintenance(c.Request.Context(), hostID, alerthub.KindMaintenance, 0)
 	audit.RecordBestEffort(c.Request.Context(), h.Audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: "alert.maintenance.end", HostID: hostID, Outcome: outcomeOf(err)})
 	if err != nil {

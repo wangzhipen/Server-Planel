@@ -163,8 +163,8 @@ func sqlKeyword(s string, postgres bool) string {
 }
 
 var (
-	sqlIntoFilePattern    = regexp.MustCompile(`(?is)\binto\s+(?:/\*.*?\*/\s*)*(?:outfile|dumpfile)\b`)
-	sqlLocalInfilePattern = regexp.MustCompile(`(?is)\blocal\s+(?:/\*.*?\*/\s*)*infile\b`)
+	sqlIntoFilePattern    = regexp.MustCompile(`(?is)\binto\s+(?:(?:/\*.*?\*/|--[^\n]*|#[^\n]*)\s*)*(?:outfile|dumpfile)\b`)
+	sqlLocalInfilePattern = regexp.MustCompile(`(?is)\blocal\s+(?:(?:/\*.*?\*/|--[^\n]*|#[^\n]*)\s*)*infile\b`)
 )
 
 func validateSQL(request protocol.DatabaseRequest) error {

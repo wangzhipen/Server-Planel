@@ -142,6 +142,10 @@ func (h *HostHandler) TrustSSHHostKey(c *gin.Context) {
 	if !ok {
 		return
 	}
+	if actor.Role != "admin" && actor.Role != "member" {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "host manage access required"})
+		return
+	}
 	var input generated.V8HostSSHKeyTrust
 	if err := c.ShouldBindJSON(&input); err != nil || !input.Confirm || strings.TrimSpace(input.Fingerprint) == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "confirm the host key fingerprint to trust it"})
@@ -177,6 +181,10 @@ func (h *HostHandler) TrustSSHHostKey(c *gin.Context) {
 func (h *HostHandler) ResetSSHHostKey(c *gin.Context) {
 	actor, host, ok := h.sshKeyHost(c)
 	if !ok {
+		return
+	}
+	if actor.Role != "admin" && actor.Role != "member" {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "host manage access required"})
 		return
 	}
 	ctx := c.Request.Context()

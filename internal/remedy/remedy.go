@@ -96,10 +96,11 @@ type Service struct {
 	// Audit records the panel's own ladder changes.
 	Audit func(ctx context.Context, userID, action, target, hostID, message string)
 
-	mu     sync.Mutex
-	auto   map[string]time.Time
-	failed map[string]time.Time
-	starts map[string][]time.Time
+	mu       sync.Mutex
+	auto     map[string]time.Time
+	failed   map[string]time.Time
+	starts   map[string][]time.Time
+	inFlight map[string]struct{}
 }
 
 // Autonomy is what the panel may fix by itself: per category "auto" (run
@@ -255,6 +256,29 @@ func (s *Service) Remediate(ctx context.Context, user hosts.User, event alerthub
 	}
 	if current := event.Remediation; current != nil && (current.Status == "running" || current.Status == "verifying") {
 		return event, taskcenter.Task{}, fmt.Errorf("%w: a fix is already running for this alert", ErrConflict)
+	}
+	s.mu.Lock()
+	if s.inFlight == nil {
+		s.inFlight = map[string]struct{}{}
+	}
+	if _, busy := s.inFlight[event.ID]; busy {
+		s.mu.Unlock()
+		return event, taskcenter.Task{}, fmt.Errorf("%w: a fix is already starting for this alert", ErrConflict)
+	}
+	s.inFlight[event.ID] = struct{}{}
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		delete(s.inFlight, event.ID)
+		s.mu.Unlock()
+	}()
+	if latest, err := s.Hub.Get(ctx, event.ID); err == nil {
+		if latest.State != alerthub.Firing {
+			return latest, taskcenter.Task{}, fmt.Errorf("%w: the alert is no longer firing", ErrConflict)
+		}
+		if current := latest.Remediation; current != nil && (current.Status == "running" || current.Status == "verifying") {
+			return latest, taskcenter.Task{}, fmt.Errorf("%w: a fix is already running for this alert", ErrConflict)
+		}
 	}
 	hostID = strings.TrimSpace(hostID)
 	if hostID == "" {

@@ -67,7 +67,9 @@ export function DatabaseReplication({ hostId, hostName, engine }: { hostId: stri
   // Follow a running copy; reread the status once it ends.
   useEffect(() => {
     if (!copyRunning) return;
-    const timer = window.setInterval(() => copy.reload(), 3000);
+    const timer = window.setInterval(() => {
+      if (!document.hidden) copy.reload();
+    }, 3000);
     return () => window.clearInterval(timer);
   }, [copyRunning]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {

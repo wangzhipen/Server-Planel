@@ -2,6 +2,7 @@
 package terminal
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
@@ -116,7 +118,11 @@ func (h *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	}
 	defer ws.Close()
 	audit.RecordBestEffort(request.Context(), h.Audit, audit.Event{UserID: user.ID, Username: user.Username, Role: user.Role, Action: "terminal.direct.session.open", HostID: hostID, Target: "webshell", Outcome: "success", Message: "terminal session opened"})
-	defer audit.RecordBestEffort(request.Context(), h.Audit, audit.Event{UserID: user.ID, Username: user.Username, Role: user.Role, Action: "terminal.direct.session.close", HostID: hostID, Target: "webshell", Outcome: "success", Message: "terminal session closed"})
+	defer func() {
+		closeCtx, closeCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer closeCancel()
+		audit.RecordBestEffort(closeCtx, h.Audit, audit.Event{UserID: user.ID, Username: user.Username, Role: user.Role, Action: "terminal.direct.session.close", HostID: hostID, Target: "webshell", Outcome: "success", Message: "terminal session closed"})
+	}()
 	decrement := h.Connections.add(user.ID)
 	defer decrement()
 	ws.SetReadLimit(64 * 1024)
@@ -157,12 +163,34 @@ func (h *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	go func() {
 		defer close(outputDone)
 		buffer := make([]byte, 32*1024)
+		var carry []byte
 		for {
 			n, readErr := terminal.Output().Read(buffer)
-			if n > 0 && writeOutput(buffer[:n]) != nil {
-				return
+			if n > 0 {
+				chunk := buffer[:n]
+				if len(carry) > 0 {
+					chunk = append(carry, chunk...)
+					carry = nil
+				}
+				// Hold back up to 3 trailing bytes if they form an incomplete UTF-8 sequence.
+				cut := len(chunk)
+				for back := 1; back <= 3 && back <= cut; back++ {
+					if utf8.RuneStart(chunk[cut-back]) {
+						if !utf8.FullRune(chunk[cut-back:]) {
+							carry = append([]byte(nil), chunk[cut-back:]...)
+							cut -= back
+						}
+						break
+					}
+				}
+				if cut > 0 && writeOutput(chunk[:cut]) != nil {
+					return
+				}
 			}
 			if readErr != nil {
+				if len(carry) > 0 {
+					_ = writeOutput(carry)
+				}
 				writeMu.Lock()
 				_ = ws.WriteJSON(map[string]string{"type": "closed", "reason": "terminal output ended"})
 				writeMu.Unlock()
@@ -190,7 +218,10 @@ func (h *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		case "input":
 			_, _ = terminal.Input().Write([]byte(message.Data))
 		case "resize":
-			_ = terminal.Resize(message.Cols, message.Rows)
+			cols, rows := message.Cols, message.Rows
+			if cols >= 1 && cols <= 500 && rows >= 1 && rows <= 500 {
+				_ = terminal.Resize(cols, rows)
+			}
 		case "ping":
 			writeMu.Lock()
 			_ = ws.SetWriteDeadline(time.Now().Add(15 * time.Second))

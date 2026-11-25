@@ -43,6 +43,10 @@ func (h *AlertCenterHandler) WritePostmortem(c *gin.Context) {
 	if !ok {
 		return
 	}
+	if actor.Role != "admin" && actor.Role != "member" {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "operator access required"})
+		return
+	}
 	if h.Postmortems == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "AI 自动化不可用"})
 		return
