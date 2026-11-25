@@ -1,5 +1,5 @@
 import { createContext, createElement, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { zhCN, type ZhCN } from "./zh-CN";
+import type { ZhCN } from "./zh-CN";
 import { loadServerMessages } from "@/errors/server-message-lookup";
 
 export type Language = "zh-CN" | "en-US";
@@ -14,9 +14,27 @@ export const LANGUAGE_MANIFEST = Object.freeze({
   supportedLanguages: ["zh-CN", "en-US"] as Language[],
 });
 
-// Chinese is the default and ships in the main bundle; English is fetched
-// the first time it is needed (loadLanguage), which keeps ~85 KB out of it.
-const translations: Partial<Record<Language, TranslationTree>> = { "zh-CN": zhCN };
+// Each language's dictionary is its own chunk, fetched before the first paint
+// (main.tsx awaits loadLanguage) or when the reader switches: neither ships in
+// the entry script, and a reader downloads only the language they read
+// (~80 KB each). Chinese is still the fallback for a key English lacks once
+// it has been loaded.
+const translations: Partial<Record<Language, TranslationTree>> = {};
+const loadingDictionary: Partial<Record<Language, Promise<void>>> = {};
+
+function loadDictionary(language: Language): Promise<void> {
+  if (translations[language]) return Promise.resolve();
+  const load = () =>
+    language === "en-US"
+      ? import("./en-US").then((module) => { translations["en-US"] = module.enUS; })
+      : import("./zh-CN").then((module) => { translations["zh-CN"] = module.zhCN; });
+  // One retry: a dictionary that fails to load leaves the panel showing keys.
+  loadingDictionary[language] ??= load().catch(load).catch((error: unknown) => {
+    delete loadingDictionary[language];
+    throw error;
+  });
+  return loadingDictionary[language]!;
+}
 
 // A page's own copy (src/i18n/pages/*.ts) loads with the page, not with the
 // first bundle: both languages of one page are small, and the main
@@ -30,9 +48,8 @@ export function definePageMessages<T extends object>(namespace: string, zh: T, e
 }
 
 export async function loadLanguage(language: Language) {
-  if (language !== "en-US") return;
-  const [english] = await Promise.all([translations["en-US"] ? null : import("./en-US"), loadServerMessages()]);
-  if (english) translations["en-US"] = english.enUS;
+  if (language !== "en-US") return loadDictionary("zh-CN");
+  await Promise.all([loadDictionary("en-US"), loadServerMessages()]);
 }
 
 export function storedLanguage(): Language {
