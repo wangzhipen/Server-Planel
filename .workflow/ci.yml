@@ -1,5 +1,4 @@
-# Gitee Go pipeline: mirrors the GitHub CI (.github/workflows/dapeng-cicd.yml,
-# run by wangzhipen/Dapeng-CiCD) on every push and pull request.
+# Gitee Go pipeline: mirrors .github/workflows/ci.yml on every push and pull request.
 # The Go toolchain named in go.mod is fetched automatically (GOTOOLCHAIN).
 version: '1.0'
 name: ci

@@ -1,0 +1,41 @@
+# Server-Planel 在大鹏 CI/CD（https://github.com/wangzhipen/Dapeng-CiCD）上的流水线。
+# 推送到 main：测试，构建发布包，然后部署到 production（需要管理员在平台上批准）。
+# 服务器上的安装由发布包自带的 deploy/upgrade.sh 完成，见 deploy/dapeng/activate.sh。
+# 平台安装和接入步骤见 docs/dapeng-cicd.md。
+triggers:
+  push:
+    branches: [main]
+
+stages:
+  - name: 测试
+    steps:
+      - name: Go vet 和测试
+        run: bash scripts/ci.sh go
+        timeout: 40m
+      - name: V8 源码检查
+        run: go run ./cmd/v8onlygate
+        timeout: 10m
+      - name: 前端检查和测试
+        run: bash scripts/ci.sh frontend
+        timeout: 30m
+
+  - name: 构建
+    steps:
+      - name: 构建发布包
+        run: bash deploy/dapeng/build.sh
+        timeout: 60m
+
+artifacts:
+  - dapeng-pkg
+
+deploy:
+  production:
+    branches: [main]        # main 测试通过后自动发起部署，等管理员批准
+    path: /opt/dapeng-deploy/server-panel
+    install: bash dapeng-pkg/activate.sh check
+    restart: bash dapeng-pkg/activate.sh
+    health:
+      url: http://127.0.0.1:3000/health
+      expect: '"status":"ok"'
+    keep: 3
+    timeout: 40m

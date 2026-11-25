@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # CI: Go vet and tests, the frontend type check (tsc -b, which also checks
 # src/), the UI rules and the frontend unit tests. GitHub Actions runs the same
-# script (.github/workflows/dapeng-cicd.yml, which runs the Dapeng-CiCD
-# pipeline), plus govulncheck, npm audit and the
+# script (.github/workflows/ci.yml), plus govulncheck, npm audit and the
 # PostgreSQL smoke (scripts/pg-smoke.sh). Run from anywhere:
 #
 #   bash scripts/ci.sh            # everything

@@ -7,15 +7,17 @@ import (
 	"testing"
 )
 
-func TestHeadlessDomainUsesSerialConsoleWithoutUnsupportedGraphicsDevice(t *testing.T) {
+func TestDomainUsesSerialConsoleAndLoopbackOnlyVNC(t *testing.T) {
 	spec := ProvisionSpec{
 		InstanceID:  "00000000-0000-4000-8000-000000000001",
 		MemoryBytes: 1 << 30,
 		VCPU:        1,
 	}
 	definition := domainXML(spec, "panel-vm-test", "52:54:00:00:00:01", []string{"/vm-data/disks/system.qcow2"}, "/vm-data/seed/seed.iso", "spvm-test", "pc-i440fx-rhel7.0.0")
-	if strings.Contains(definition, "<graphics") {
-		t.Fatalf("headless server domain unexpectedly declares a graphics device: %s", definition)
+	// The VM Lab console (noVNC) needs one VNC display, reachable only from
+	// this host; no other graphics device (SPICE, a public listener) is allowed.
+	if strings.Count(definition, "<graphics") != 1 || !strings.Contains(definition, "<graphics type='vnc' port='-1' autoport='yes' listen='127.0.0.1'/>") {
+		t.Fatalf("domain must declare exactly one VNC display listening on 127.0.0.1: %s", definition)
 	}
 	if !strings.Contains(definition, "machine='pc-i440fx-rhel7.0.0'") || strings.Contains(definition, "machine='q35'") {
 		t.Fatalf("domain must use the machine type reported by the host: %s", definition)

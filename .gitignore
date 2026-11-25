@@ -57,3 +57,6 @@ desktop/ui/app.zip
 /*.exe
 desktop/desktop.exe
 desktop/release/*.exe
+
+# Dapeng-CiCD build output (deploy/dapeng/build.sh)
+/dapeng-pkg/
