@@ -20,9 +20,9 @@ import (
 
 // What deploy/panel-backup.sh puts in a bundle and a rebuild needs.
 const (
-	BundleDump      = "database.dump"
-	BundleEnv       = "etc/server-panel.env"
-	BundleSums      = "SHA256SUMS"
+	BundleDump       = "database.dump"
+	BundleEnv        = "etc/server-panel.env"
+	BundleSums       = "SHA256SUMS"
 	CredentialKeyEnv = "PANEL_CREDENTIAL_ENCRYPTION_KEY"
 )
 

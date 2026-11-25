@@ -39,7 +39,9 @@ func TestPanelDrillRestoresARealDumpIntoAThrowawayDatabase(t *testing.T) {
 	if _, err := admin.ExecContext(ctx, "CREATE DATABASE "+name); err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _, _ = admin.ExecContext(context.Background(), "DROP DATABASE IF EXISTS "+name+" WITH (FORCE)") }()
+	defer func() {
+		_, _ = admin.ExecContext(context.Background(), "DROP DATABASE IF EXISTS "+name+" WITH (FORCE)")
+	}()
 	parsed, _ := url.Parse(dsn)
 	fixture := *parsed
 	fixture.Path = "/" + name
