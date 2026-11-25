@@ -78,6 +78,12 @@ AI 接入（接口地址和密钥）、所有用户的默认模型、单次任�
 
 管理员专用的扩展和诊断入口。
 
+**模块**：Kubernetes、虚拟机实验室、AI 与扩展（MCP）和插件中心这四个大模块默认关闭，由管理员在这里逐个打开。开关对整个面板生效，保存在服务器上，所有设备和桌面客户端看到的一样；所有登录账号都能读取，只有管理员能修改（`GET` / `PUT /api/v8/settings/modules`）。从旧版本升级时，面板第一次启动会看已有数据：已经加过 Kubernetes 集群、建过虚拟机或装过插件的，对应模块自动保持打开，之后以管理员的设置为准。
+
+关闭只影响界面：模块不出现在导航、搜索、命令面板、快捷操作和仪表盘链接里；直接打开它的地址会看到「模块已关闭」的提示，管理员可以在提示里直接打开。**关闭的模块服务端接口照常工作**，数据、任务、集群连接、虚拟机和已安装的插件都保留，脚本、Agent 和外部 AI 调用它们的接口不受影响；需要停用功能本身时请用各模块自己的设置或权限。
+
+Modules: Kubernetes, VM lab, AI & extensions (MCP) and Plugins are off by default and an administrator turns each on here. The switch is panel-wide and stored on the server. On the first start after an upgrade, a module the panel already uses (a Kubernetes cluster, a VM, an installed plugin) stays on. Turning a module off only hides it in the interface; its server-side APIs keep working and its data is kept.
+
 ## 关于 {#settings-about}
 
 产品版本、更新记录。

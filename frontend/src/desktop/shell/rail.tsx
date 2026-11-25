@@ -4,6 +4,7 @@ import { forgetOffline } from "@/lib/ai-offline-cache";
 import { CircleUser, Languages, LogOut, MonitorCog, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Plus, Sun, UserRound } from "lucide-react";
 import { APP_ROUTES, type RouteKey } from "@/app/routes";
 import { NAV_GROUPS } from "@/components/sidebar";
+import { filterNavGroups, usePanelModules } from "@/lib/panel-modules";
 import { initials } from "@/hooks/use-shell-session";
 import { useI18n } from "@/i18n";
 import type { WorkbenchTab } from "@/layouts/workbench-layout";
@@ -85,7 +86,9 @@ export function ActivityRail({ activeRoute, username, role, wide, width, onToggl
   const { t, tx, language, setLanguage } = useI18n();
   const { theme, toggleTheme } = useTheme();
   const [menu, setMenu] = useState<null | { kind: "more" | "user"; x: number; y: number }>(null);
-  const [main, more] = NAV_GROUPS;
+  // Optional modules that are turned off are left out (lib/panel-modules.ts).
+  const { modules } = usePanelModules();
+  const [main, more] = filterNavGroups(NAV_GROUPS, modules);
   const primary = main.keys.filter((key) => key !== "settings" && routeByKey.has(key));
   const moreKeys = more.keys.filter((key) => routeByKey.has(key));
   const item = (key: RouteKey) => {

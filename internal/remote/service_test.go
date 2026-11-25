@@ -2,6 +2,7 @@ package remote
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 	"time"
 
@@ -119,4 +120,19 @@ func (r desktopAddressHosts) AuthorizeHost(hosts.User, string) (hosts.Host, erro
 func NewDesktopTestHosts() desktopTestHosts { return desktopTestHosts{} }
 func (desktopTestHosts) AuthorizeHost(hosts.User, string) (hosts.Host, error) {
 	return hosts.Host{ID: "host", Address: "10.0.0.8", ConnectionMode: "agent", Enabled: true}, nil
+}
+
+type noAgentReader struct{}
+
+func (noAgentReader) ByHost(context.Context, string) (agent.Record, error) {
+	return agent.Record{}, sql.ErrNoRows
+}
+
+// A host whose Agent never enrolled has no desktop; that is not a refusal.
+func TestDesktopCapabilityWithoutAgentIsUnsupported(t *testing.T) {
+	service := NewRemoteDesktopService(NewDesktopTestHosts(), noAgentReader{})
+	capability, err := service.Capability(context.Background(), hosts.User{ID: "member", Role: "member"}, "host")
+	if err != nil || capability.Supported || capability.Reason == "" {
+		t.Fatalf("capability=%+v err=%v", capability, err)
+	}
 }

@@ -19,6 +19,7 @@ import { Select } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
 import { Textarea } from "@/components/ui/textarea";
 import { Field } from "@/components/ui/field";
+import { pathShown, usePanelModules } from "@/lib/panel-modules";
 
 const field = "h-10 w-full rounded-md border bg-background px-3 text-sm";
 
@@ -82,10 +83,12 @@ function usePreferenceDraft() {
 export function GeneralPreferences() {
   const { tx } = useI18n();
   const { draft: prefs, set: update, dirty, save, reset } = usePreferenceDraft();
-  const pages: Array<[string, string]> = [
+  const { modules } = usePanelModules();
+  const pages = ([
     ["", tx("主机列表（默认）", "Hosts (default)")], ["/", tx("仪表盘", "Dashboard")], ["/monitor", tx("监控", "Monitoring")], ["/websites", tx("网站", "Websites")],
     ["/docker", "Docker"], ["/k8s", "Kubernetes"], ["/software", tx("应用与软件", "Software")], ["/security", tx("安全中心", "Security")], ["/tasks", tx("任务中心", "Tasks")], ["/ai", tx("AI 助手", "AI assistant")],
-  ];
+  // Optional modules that are turned off are not offered (unless already chosen).
+  ] as Array<[string, string]>).filter(([value]) => value === prefs.landing || pathShown(value || "/", modules));
   return (
     <Card>
       <CardHeader>

@@ -1,9 +1,13 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const frontendDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const root = path.resolve(process.argv[2] || path.join(frontendDir, "..", "web", "static", "react"));
+if (!existsSync(path.join(root, "index.html"))) {
+  console.error(`panel assets: ${path.join(root, "index.html")} is missing; web/static/react is not in git, build it with bash scripts/build-bundle.sh or pass a bundle directory`);
+  process.exit(1);
+}
 const index = readFileSync(path.join(root, "index.html"), "utf8");
 const referenced = new Set();
 for (const match of index.matchAll(/(?:src|href)="[^"]*?assets\/([^"?#]+)"/g)) {

@@ -31,7 +31,7 @@ var (
 	BuildCommit  = "dev"
 	BuildTime    = "unknown"
 	// ProductVersion is the public semantic version from the VERSION file
-	// ("1.0.0-rc.1"); BuildVersion stays the internal build identity, whose
+	// ("1.1.0"); BuildVersion stays the internal build identity, whose
 	// "rN" is the build number.
 	ProductVersion = ""
 	// AgentFingerprint hashes the Go source the Agent and Docker broker are
@@ -40,7 +40,7 @@ var (
 	AgentFingerprint = ""
 )
 
-// DisplayVersion is the version people see: "1.0.0-rc.1 (r368)" for a
+// DisplayVersion is the version people see: "1.1.0 (r435)" for a
 // release build, BuildVersion otherwise.
 func DisplayVersion() string {
 	return displayVersion(ProductVersion, BuildVersion)

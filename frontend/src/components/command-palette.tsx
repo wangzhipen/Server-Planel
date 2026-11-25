@@ -9,6 +9,7 @@ import { v8Api } from "@/api/v8";
 import { useI18n } from "@/i18n";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { APP_ROUTES } from "@/app/routes";
+import { routeShown, usePanelModules } from "@/lib/panel-modules";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { askAI } from "@/lib/ask-ai";
@@ -80,7 +81,7 @@ const SETTINGS_SECTIONS: Array<[string, string]> = [
   ["notifications", "通知 渠道 通知渠道 外部通知渠道 邮件 邮箱 email smtp qq 钉钉 企业微信 飞书 telegram webhook notifications channels"],
   ["security", "安全 登录 密码 security login"],
   ["ai", "AI 设置 模型 轻量模型 用量 预算 模型评测 评测 model light usage budget evaluation"],
-  ["advanced", "高级 advanced"],
+  ["advanced", "高级 advanced 模块 modules kubernetes k8s 虚拟机 vmlab mcp 插件 plugins"],
   ["about", "关于 版本 更新 about version"],
 ];
 
@@ -97,6 +98,7 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
   const [favourites, setFavourites] = useState<string[]>([]);
   const hosts = useV8Query((signal) => v8Api.listHosts({ signal }), [], { passSignal: true, dedupKey: "hosts-list" });
   const native = useNativeState();
+  const { modules } = usePanelModules();
   const lockedRef = useRef(false);
   lockedRef.current = native.locked;
   const { toast } = useToast();
@@ -163,7 +165,8 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
     // plugins, remote desktop…) and the settings sections: the palette used
     // to find only the top-level navigation.
     const pagesGroup = tx("页面", "Pages");
-    const pages: Item[] = APP_ROUTES.map((route) => {
+    // Optional modules that are turned off are left out (lib/panel-modules.ts).
+    const pages: Item[] = APP_ROUTES.filter((route) => routeShown(route.key, modules)).map((route) => {
       const Icon = route.icon;
       return { id: `page:${route.key}`, group: pagesGroup, label: t(route.labelKey), hint: t(route.descriptionKey), keywords: `${route.key} ${route.path} ${PAGE_KEYWORDS[route.key] || ""}`, icon: <Icon />, path: route.path };
     });
@@ -214,7 +217,7 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
         };
       }));
     return [...serviceItems, ...pages, ...settingsItems, ...actions, ...client, ...hostItems];
-  }, [hosts.data, t, tx, desktop, native.settings.mutedUntil, native.settings.lock.enabled, native.panels.length, verb, services]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [modules, hosts.data, t, tx, desktop, native.settings.mutedUntil, native.settings.lock.enabled, native.panels.length, verb, services]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const filtered = useMemo(() => paletteResults().filter((item) => paletteKindMatches(item.id, kind)), [items, query, recent, favourites, tx, verb, services, kind]); // eslint-disable-line react-hooks/exhaustive-deps
 

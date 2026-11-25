@@ -44,6 +44,9 @@ type Service struct {
 	Audit               audit.Recorder
 	// Offsite copies finished backups away from the panel host (optional).
 	Offsite *Offsite
+	// PanelDrills proves the off-site copies of the panel's own bundles can
+	// rebuild the panel (optional).
+	PanelDrills *PanelDrills
 	// ProbeHost and DatabaseConnection feed the move-to-a-new-host wizard
 	// (optional): what a host runs and has room for, and the database
 	// connection the actor saved for a host.

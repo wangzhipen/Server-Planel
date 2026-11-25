@@ -51,6 +51,9 @@ acceptance/lab.local.yaml
 /frontend/web/
 frontend/dist-desktop
 desktop/ui/app.zip
+# The React bundle is build output (vite build + cmd/manifestgen): the release
+# build and CI make it fresh; locally run bash scripts/build-bundle.sh.
+/web/static/react/
 
 # Runtime folders tests and local runs create.
 /internal/web/vm-data/

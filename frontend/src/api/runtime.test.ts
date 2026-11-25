@@ -17,9 +17,10 @@ describe("RuntimeClientInterfaceTest", () => {
     expect(state.status).toBe("client");
   });
 
-  it("still flags a contract mismatch inside the client", () => {
+  it("says the client is on another release when its contract differs", () => {
     const state = compareRuntimeContract({ v8ContractHash: "stale-contract", builtFrontendHash: "client" });
-    expect(state.status).toBe("mismatch");
+    expect(state.status).toBe("client-behind");
+    expect(state.v8Match).toBe(false);
   });
 });
 

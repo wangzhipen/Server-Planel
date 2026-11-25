@@ -98,13 +98,20 @@ func ensureSnippetTable(ctx context.Context) *sql.DB {
 	return snippetDB
 }
 
-func ListSnippets(ctx context.Context) []Snippet {
+// ErrSnippetNotFound is a snippet that does not exist or belongs to
+// another account.
+var ErrSnippetNotFound = errors.New("snippet not found")
+
+// ListSnippets returns the built-in snippets and the ones userID saved.
+// Snippets are personal: another account's commands may name its paths,
+// hosts or tokens, and an account must not edit what someone else runs.
+func ListSnippets(ctx context.Context, userID string) []Snippet {
 	out := builtinSnippets()
 	db := ensureSnippetTable(ctx)
 	if db == nil {
 		return out
 	}
-	rows, err := db.QueryContext(ctx, `SELECT id, title, category, command, description, created_by, updated_at FROM terminal_snippets ORDER BY updated_at DESC LIMIT 100`)
+	rows, err := db.QueryContext(ctx, `SELECT id, title, category, command, description, created_by, updated_at FROM terminal_snippets WHERE created_by = ? ORDER BY updated_at DESC LIMIT 100`, userID)
 	if err != nil {
 		return out
 	}
@@ -120,6 +127,8 @@ func ListSnippets(ctx context.Context) []Snippet {
 	return out
 }
 
+// SaveSnippet adds a snippet for userID, or changes one of theirs when
+// in.ID names it. An id that belongs to another account is refused.
 func SaveSnippet(ctx context.Context, userID string, in Snippet) (Snippet, error) {
 	in.Title = strings.TrimSpace(in.Title)
 	in.Command = strings.TrimSpace(in.Command)
@@ -138,16 +147,24 @@ func SaveSnippet(ctx context.Context, userID string, in Snippet) (Snippet, error
 	if db == nil {
 		return in, nil
 	}
-	_, err := db.ExecContext(ctx,
+	result, err := db.ExecContext(ctx,
 		`INSERT INTO terminal_snippets (id, title, category, command, description, created_by, updated_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?)
-		 ON CONFLICT (id) DO UPDATE SET title=excluded.title, category=excluded.category, command=excluded.command, description=excluded.description, updated_at=excluded.updated_at`,
+		 ON CONFLICT (id) DO UPDATE SET title=excluded.title, category=excluded.category, command=excluded.command, description=excluded.description, updated_at=excluded.updated_at
+		 WHERE terminal_snippets.created_by = excluded.created_by`,
 		in.ID, in.Title, in.Category, in.Command, in.Description, in.CreatedBy, in.UpdatedAt.Format(time.RFC3339Nano),
 	)
-	return in, err
+	if err != nil {
+		return Snippet{}, err
+	}
+	if changed, err := result.RowsAffected(); err == nil && changed == 0 {
+		return Snippet{}, ErrSnippetNotFound
+	}
+	return in, nil
 }
 
-func DeleteSnippet(ctx context.Context, id string) error {
+// DeleteSnippet removes one of userID's snippets.
+func DeleteSnippet(ctx context.Context, userID, id string) error {
 	id = strings.TrimSpace(id)
 	if id == "" || strings.HasPrefix(id, "builtin-") {
 		return errors.New("cannot delete built-in snippet")
@@ -156,6 +173,12 @@ func DeleteSnippet(ctx context.Context, id string) error {
 	if db == nil {
 		return nil
 	}
-	_, err := db.ExecContext(ctx, `DELETE FROM terminal_snippets WHERE id = ?`, id)
-	return err
+	result, err := db.ExecContext(ctx, `DELETE FROM terminal_snippets WHERE id = ? AND created_by = ?`, id, userID)
+	if err != nil {
+		return err
+	}
+	if changed, err := result.RowsAffected(); err == nil && changed == 0 {
+		return ErrSnippetNotFound
+	}
+	return nil
 }

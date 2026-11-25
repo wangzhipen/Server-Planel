@@ -16,6 +16,7 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Pager } from "@/components/ui/pager";
 import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
+import { usePanelModules } from "@/lib/panel-modules";
 import { auditActionName } from "@/pages/audit-describe";
 import { formatTimestamp } from "@/lib/formatters";
 import { askAI, askPrompts } from "@/lib/ask-ai";
@@ -52,6 +53,7 @@ function eventMenu(event: V8AlertCenterEvent, t: (key: string) => string, busy: 
 }
 
 export function EventsTab({ tx, refresh, reload, hosts, hostName, onNavigate, onSilences }: { tx: Tx; refresh: number; reload: () => void; hosts: HostOption[]; hostName: (id?: string) => string; onNavigate: (path: string) => void; onSilences: () => void }) {
+  const showK8s = usePanelModules().modules.k8s;
   const { t } = useI18n();
   const { toast } = useToast();
   // A message's Open link (?event=…) shows that alert, opened.
@@ -247,7 +249,7 @@ export function EventsTab({ tx, refresh, reload, hosts, hostName, onNavigate, on
               {event.hostId && <Button size="sm" variant="outline" onClick={() => onNavigate(`/hosts/${encodeURIComponent(event.hostId || "")}`)}>{t("alertVmLab.k301")}</Button>}
               {event.hostId && <Button size="sm" variant="outline" onClick={() => onNavigate("/monitor")}>{t("alertVmLab.k302")}</Button>}
               {event.source === "probe" && <Button size="sm" variant="outline" onClick={() => onNavigate("/probe")}>{t("alertVmLab.k303")}</Button>}
-              {event.source === "k8s" && <Button size="sm" variant="outline" onClick={() => onNavigate("/k8s")}>{t("alertVmLab.k304")}</Button>}
+              {event.source === "k8s" && showK8s && <Button size="sm" variant="outline" onClick={() => onNavigate("/k8s")}>{t("alertVmLab.k304")}</Button>}
               {event.source === "security" && <Button size="sm" variant="outline" onClick={() => onNavigate("/security")}>{t("alertVmLab.k305")}</Button>}
               {event.source === "site" && <Button size="sm" variant="outline" onClick={() => onNavigate("/websites")}>{t("alertVmLab.k306")}</Button>}
               {event.source === "cron" && event.hostId && <Button size="sm" variant="outline" onClick={() => onNavigate(`/hosts/${encodeURIComponent(event.hostId || "")}/cron`)}>{t("alertVmLab.k307")}</Button>}

@@ -43,6 +43,27 @@ func main() {
 		if err := os.WriteFile(os.Args[3], []byte(base64.StdEncoding.EncodeToString(public)+"\n"), 0o644); err != nil {
 			fail("write public key: %v", err)
 		}
+	case "checkkey":
+		// checkkey <private-key-file> <public-key-file>: the private key must
+		// be the one whose public half the clients ship with, or every update
+		// signed with it is refused.
+		raw, err := os.ReadFile(os.Args[2])
+		if err != nil {
+			fail("read key: %v", err)
+		}
+		key, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(raw)))
+		if err != nil || len(key) != ed25519.PrivateKeySize {
+			fail("the key file is not usable")
+		}
+		shipped, err := os.ReadFile(os.Args[3])
+		if err != nil {
+			fail("read public key: %v", err)
+		}
+		public := base64.StdEncoding.EncodeToString(ed25519.PrivateKey(key).Public().(ed25519.PublicKey))
+		if public != strings.TrimSpace(string(shipped)) {
+			fail("this update key is not the one the clients trust (%s): installed clients would refuse its updates", os.Args[3])
+		}
+		fmt.Println("update key matches the clients' public key")
 	case "sign":
 		if len(os.Args) != 6 {
 			fail("usage: signupdate sign <private-key-file> <version> <exe> <update.json>")

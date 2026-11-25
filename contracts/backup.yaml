@@ -185,6 +185,23 @@ routes:
     request: V8BackupOffsiteFetchInput
     response: V8BackupArtifactResult
     permission: authenticated
+  - name: backups.offsite.panel.drills
+    method: GET
+    path: /api/v8/backups/offsite/panel-drills
+    response: V8BackupPanelDrillList
+    permission: admin
+  - name: backups.offsite.panel.drills.run
+    method: POST
+    path: /api/v8/backups/offsite/panel-drills
+    request: V8BackupPanelDrillRunInput
+    response: V8BackupPanelDrillRunResult
+    permission: admin
+  - name: backups.offsite.panel.drills.settings
+    method: POST
+    path: /api/v8/backups/offsite/panel-drills/settings
+    request: V8BackupPanelDrillSettingsInput
+    response: V8BackupPanelDrillSettingsResult
+    permission: admin
   - name: backups.protection
     method: GET
     path: /api/v8/backups/protection
@@ -652,3 +669,66 @@ schema:
       lastUploadAt: string?
       panelCovered: boolean
       warnings: string[]
+  V8BackupPanelDrillCheck:
+    fields:
+      name: string
+      ok: boolean
+      detail: string
+  V8BackupPanelDrill:
+    fields:
+      id: string
+      targetId: string
+      targetName: string
+      copyId: string
+      bundle: string
+      remoteKey: string
+      encrypted: boolean
+      trigger: string
+      actor: string?
+      status: string
+      startedAt: string
+      finishedAt: string?
+      durationMs: integer
+      fetchedBytes: integer
+      files: integer
+      checksummed: integer
+      dumpBytes: integer
+      credentialKey: boolean
+      certificates: string[]
+      tables: integer
+      rows: object?
+      checks: V8BackupPanelDrillCheck[]
+      error: string?
+  V8BackupPanelDrillTarget:
+    fields:
+      id: string
+      name: string
+      hasCopy: boolean
+      lastDrill: V8BackupPanelDrill?
+      lastPassedAt: string?
+      nextDueAt: string?
+  V8BackupPanelDrillSettings:
+    fields:
+      intervalDays: integer
+      staleDays: integer
+  V8BackupPanelDrillList:
+    fields:
+      success: boolean
+      settings: V8BackupPanelDrillSettings
+      targets: V8BackupPanelDrillTarget[]
+      drills: V8BackupPanelDrill[]
+      running: boolean
+  V8BackupPanelDrillRunInput:
+    fields:
+      targetId: string?
+  V8BackupPanelDrillRunResult:
+    fields:
+      success: boolean
+      drills: V8BackupPanelDrill[]
+  V8BackupPanelDrillSettingsInput:
+    fields:
+      intervalDays: integer
+  V8BackupPanelDrillSettingsResult:
+    fields:
+      success: boolean
+      settings: V8BackupPanelDrillSettings

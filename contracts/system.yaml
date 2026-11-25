@@ -39,6 +39,20 @@ routes:
     request: V8AISettingsInput
     response: V8AISettings
     permission: admin
+  # Which heavy modules (Kubernetes, VM lab, MCP, plugins) the interface
+  # shows. Every signed-in account reads it to build its navigation; only an
+  # administrator changes it. Hidden modules keep their APIs.
+  - name: settings.modules
+    method: GET
+    path: /api/v8/settings/modules
+    response: V8PanelModulesResult
+    permission: authenticated
+  - name: settings.modules.update
+    method: PUT
+    path: /api/v8/settings/modules
+    request: V8PanelModulesInput
+    response: V8PanelModulesResult
+    permission: admin
   - name: settings.export
     method: GET
     path: /api/v8/settings/export
@@ -227,6 +241,19 @@ schema:
   V8AISettingsInput:
     fields:
       ai: object
+  V8PanelModules:
+    fields:
+      k8s: boolean
+      vmlab: boolean
+      mcp: boolean
+      plugins: boolean
+  V8PanelModulesResult:
+    fields:
+      success: boolean
+      modules: V8PanelModules
+  V8PanelModulesInput:
+    fields:
+      modules: V8PanelModules
   V8SettingsExport:
     fields:
       success: boolean
