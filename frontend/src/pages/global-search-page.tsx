@@ -4,6 +4,7 @@ import { ArrowUpRight, Loader2, RefreshCw, Search } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useAppStore } from "@/stores/app-store";
+import { usePanelModules } from "@/lib/panel-modules";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { Badge } from "@/components/ui/badge";
@@ -75,6 +76,7 @@ export function GlobalSearchPage({
 }) {
   const { t } = useI18n();
   const { selectedHostId } = useAppStore();
+  const showPlugins = usePanelModules().modules.plugins;
   const [query, setQuery] = useState(
     () => new URLSearchParams(window.location.search).get("q") || "",
   );
@@ -106,11 +108,14 @@ export function GlobalSearchPage({
             .then((response) =>
               requireSuccess(response, t("search.sourceFailed")),
             ),
-          v8Api
-            .listPlugins({ signal })
-            .then((response) =>
-              requireSuccess(response, t("search.sourceFailed")),
-            ),
+          // Plugins are an optional module; while it is off they are not searched.
+          showPlugins
+            ? v8Api
+                .listPlugins({ signal })
+                .then((response) =>
+                  requireSuccess(response, t("search.sourceFailed")),
+                )
+            : Promise.resolve({ success: true, plugins: [] }),
           liveHostId
             ? v8Api
                 .listHostServices(liveHostId, { signal })
@@ -238,15 +243,15 @@ export function GlobalSearchPage({
         source(t("search.hosts"), hosts, hostItems),
         source(t("search.tasks"), tasks, taskItems),
         source(t("search.deployments"), deployments, deploymentItems),
-        source(t("search.plugins"), plugins, pluginItems),
+        ...(showPlugins ? [source(t("search.plugins"), plugins, pluginItems)] : []),
         source(t("search.services"), services, serviceItems),
         source(t("search.websites"), websites, websiteItems),
         source(t("search.appTemplates"), appTemplates, appTemplateItems),
         source(t("search.appInstances"), appInstances, appInstanceItems),
       ] satisfies SearchSource[];
     },
-    [selectedHostId],
-    { passSignal: true, dedupKey: `global-search:${selectedHostId || "all"}` },
+    [selectedHostId, showPlugins],
+    { passSignal: true, dedupKey: `global-search:${selectedHostId || "all"}:${showPlugins ? "plugins" : "-"}` },
   );
   const normalizedQuery = query.trim().toLowerCase();
   const groups = useMemo(

@@ -14,6 +14,7 @@ import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, Dia
 import { ErrorNotice } from "@/components/error-notice";
 import { errorMessage } from "@/errors";
 import { useI18n, listSep } from "@/i18n";
+import { usePanelModules } from "@/lib/panel-modules";
 import { useHostMeta } from "@/components/host-groups";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -54,6 +55,7 @@ const rulePresets: Array<{ id: string; zh: string; en: string; rules: Array<Omit
 ];
 
 export function RulesTab({ tx, refresh, reload, hosts, hostName, onNavigate }: { tx: Tx; refresh: number; reload: () => void; hosts: HostOption[]; hostName: (id?: string) => string; onNavigate?: (path: string) => void }) {
+  const showK8s = usePanelModules().modules.k8s;
   const { t, language } = useI18n();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
@@ -188,7 +190,7 @@ export function RulesTab({ tx, refresh, reload, hosts, hostName, onNavigate }: {
       <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
         <div className="min-w-0 flex-1"><CardTitle>{t("alertVmLab.k196")}</CardTitle><CardDescription>{t("alertVmLab.k197")}</CardDescription></div>
         <div className="flex flex-wrap shrink-0 gap-2">
-          {onNavigate && <Button variant="ghost" size="sm" onClick={() => onNavigate("/k8s")}><ExternalLink className="h-3.5 w-3.5" />{t("alertVmLab.k198")}</Button>}
+          {onNavigate && showK8s && <Button variant="ghost" size="sm" onClick={() => onNavigate("/k8s")}><ExternalLink className="h-3.5 w-3.5" />{t("alertVmLab.k198")}</Button>}
           {onNavigate && <Button variant="ghost" size="sm" onClick={() => onNavigate("/probe")}><ExternalLink className="h-3.5 w-3.5" />{t("alertVmLab.k199")}</Button>}
           <Select className={`${inputClass} w-44`} value="" disabled={saving || !hosts.length} aria-label={t("alertVmLab.k200")} onChange={(e) => { if (e.target.value) void applyPreset(e.target.value); }}>
             <option value="">{t("alertVmLab.k201")}</option>

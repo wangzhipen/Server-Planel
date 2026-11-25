@@ -6,6 +6,7 @@ import "@/i18n/pages/ai-floating";
 import { hostIdFromPath, type RouteKey } from "@/app/routes";
 import { setPageRoute } from "@/lib/page-context";
 import { askAI } from "@/lib/ask-ai";
+import { usePanelModules } from "@/lib/panel-modules";
 import { AIAgentInsights } from "@/components/ai-agent-insights";
 import { AIWorkflowBar } from "@/components/ai-workflow-bar";
 import { WorkbenchVisibilityProvider } from "@/layouts/workbench-context";
@@ -224,6 +225,7 @@ export function AIFloating({ open, onOpenChange, context, source, onOpenPage, hi
     return () => window.removeEventListener("keydown", onToggleShortcut);
   }, [hidden, open, onOpenChange]);
 
+  const showK8s = usePanelModules().modules.k8s;
   const quickAutomations = useMemo(() => [
     {
       id: "health",
@@ -240,12 +242,13 @@ export function AIFloating({ open, onOpenChange, context, source, onOpenPage, hi
       label: translate("ai-floating.securityHarden"),
       prompt: translate("ai-floating.runPanelAutomationPlan3"),
     },
-    {
+    // Kubernetes is an optional module; its check is offered while it is on.
+    ...(showK8s ? [{
       id: "k8s",
       label: translate("ai-floating.k8sCheck"),
       prompt: translate("ai-floating.runPanelAutomationPlan4"),
-    },
-  ], []);
+    }] : []),
+  ], [showK8s]);
 
   return <>
     <PlainButton

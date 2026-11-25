@@ -80,7 +80,15 @@ export default defineConfig(({ mode }) => {
           manualChunks: (id: string) => {
             const path = id.split("\\").join("/");
             if (/\/node_modules\/(react|react-dom|scheduler)\//.test(path)) return "react-vendor";
-            if (/\/node_modules\/(@radix-ui|react-remove-scroll|react-remove-scroll-bar|react-style-singleton|use-callback-ref|use-sidecar|aria-hidden|@floating-ui)\//.test(path)) return "ui-vendor";
+            // tailwind-merge, clsx and cva are single modules every page uses
+            // through cn(), so the chunk carries nothing a page alone needs.
+            // (Not lucide-react: a manual chunk would gather every icon any
+            // page uses into the first load.)
+            if (/\/node_modules\/(@radix-ui|react-remove-scroll|react-remove-scroll-bar|react-style-singleton|use-callback-ref|use-sidecar|aria-hidden|@floating-ui|tailwind-merge|clsx|class-variance-authority)\//.test(path)) return "ui-vendor";
+            // The generated API client (one module, ~40 KB) changes only with
+            // the contract; it loads in parallel with the entry and stays
+            // cached across releases that do not touch the contract.
+            if (path.endsWith("/src/api/generated/v8.js")) return "api-client";
             return undefined;
           },
           assetFileNames: (assetInfo) =>
@@ -129,7 +137,7 @@ export default defineConfig(({ mode }) => {
     },
     // The guard tests read the whole source tree; with every worker busy in
     // a full run they can pass 5 s, so a slow disk is not taken for a failure.
-    test: { testTimeout: 30_000 },
+    test: { testTimeout: 30_000, setupFiles: ["./src/i18n/test-setup.ts"] },
     server: {
       port: 5173,
       fs: { allow: [__dirname, path.resolve(__dirname, "../docs/manual")] },

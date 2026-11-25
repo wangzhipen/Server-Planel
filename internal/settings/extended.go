@@ -225,6 +225,7 @@ type Export struct {
 	System   System         `json:"system"`
 	AI       AI             `json:"ai"`
 	Login    *LoginPage     `json:"login,omitempty"`
+	Modules  *Modules       `json:"modules,omitempty"`
 	Extra    map[string]any `json:"extra,omitempty"`
 }
 
@@ -252,7 +253,11 @@ func (s *Service) ExportAll(ctx context.Context, version string) (Export, error)
 	if err != nil {
 		return Export{}, err
 	}
-	return Export{Format: ExportFormat, Exported: time.Now().UTC().Format(time.RFC3339), Version: version, Panel: panel, Security: security, System: system, AI: ai, Login: &login}, nil
+	modules, err := s.Modules(ctx)
+	if err != nil {
+		return Export{}, err
+	}
+	return Export{Format: ExportFormat, Exported: time.Now().UTC().Format(time.RFC3339), Version: version, Panel: panel, Security: security, System: system, AI: ai, Login: &login, Modules: &modules}, nil
 }
 
 // ImportAll validates every section first and only then writes, so a bad
@@ -284,6 +289,9 @@ func (s *Service) ImportAll(ctx context.Context, document Export, includeSecurit
 	if document.Login != nil {
 		applied = append(applied, "login")
 	}
+	if document.Modules != nil {
+		applied = append(applied, "modules")
+	}
 	if includeSecurity {
 		applied = append(applied, "security")
 	}
@@ -301,6 +309,11 @@ func (s *Service) ImportAll(ctx context.Context, document Export, includeSecurit
 	}
 	if document.Login != nil {
 		if _, err := s.SaveLoginPageSettings(ctx, *document.Login); err != nil {
+			return nil, err
+		}
+	}
+	if document.Modules != nil {
+		if _, err := s.SaveModules(ctx, *document.Modules); err != nil {
 			return nil, err
 		}
 	}
