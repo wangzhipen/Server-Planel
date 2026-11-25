@@ -35,6 +35,7 @@ jobs:
     timeout-minutes: 45
     outputs:
       version: ${{ steps.version.outputs.version }}
+      product: ${{ steps.version.outputs.product }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -48,17 +49,21 @@ jobs:
 
       - name: Release version
         id: version
-        env:
-          RELEASE_LINE: ${{ vars.RELEASE_LINE }}
         run: |
-          # v<x.y.z>-<commit>-r<N>, the form the panel and its Agents expect.
-          # N is the newest release number in internal/changelog/changelog.json.
-          line=${RELEASE_LINE:-v1.1.0}
+          # v<x.y.z>-<commit>-r<N>, the form the panel and its Agents expect
+          # (docs/versioning.md). x.y.z is the product version in the VERSION
+          # file without its prerelease part; N is the newest release number in
+          # internal/changelog/changelog.json.
+          product=$(tr -d ' \r\n' < VERSION)
+          core=${product%%+*}
+          core=${core%%-*}
+          echo "$core" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "::error::VERSION holds '$product', not a semantic version"; exit 1; }
           number=$(python3 -c 'import json; print(max(int(e["release"]) for e in json.load(open("internal/changelog/changelog.json"))))')
-          version="${line}-$(git rev-parse --short=8 HEAD)-r${number}"
-          echo "$version" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+-[0-9a-f]{7,40}-r[0-9]+$' || { echo "::error::bad release version $version (check RELEASE_LINE)"; exit 1; }
+          version="v${core}-$(git rev-parse --short=8 HEAD)-r${number}"
+          echo "$version" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+-[0-9a-f]{7,40}-r[0-9]+$' || { echo "::error::bad release version $version"; exit 1; }
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "Release version: $version" >> "$GITHUB_STEP_SUMMARY"
+          echo "product=$product" >> "$GITHUB_OUTPUT"
+          echo "Release version: $version (product version $product)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build release package
         env:
@@ -165,3 +170,38 @@ jobs:
       - name: Remove the SSH key
         if: always()
         run: rm -rf ~/.ssh
+
+  # The package that was just installed, attached to a GitHub Release named
+  # after its build identity, so the built React bundle (web/static/react is
+  # not in git) can be fetched again later. Runs only after a good upgrade.
+  release:
+    needs: [build, deploy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      PRODUCT_VERSION: ${{ needs.build.outputs.product }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-${{ needs.build.outputs.version }}
+          path: pkg
+
+      - name: Publish the GitHub Release
+        run: |
+          package="pkg/$VERSION.tar.gz"
+          [ -f "$package" ] || { echo "::error::$package is missing from the build artifact"; exit 1; }
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            gh release upload "$VERSION" "$package" --clobber
+          else
+            prerelease=()
+            case "$PRODUCT_VERSION" in (*-*) prerelease=(--prerelease) ;; esac
+            gh release create "$VERSION" "$package" --target "$GITHUB_SHA" "${prerelease[@]}" \
+              --title "$PRODUCT_VERSION ($VERSION)" \
+              --notes "Release package built by the Deploy workflow and installed on the panel server. Product version $PRODUCT_VERSION, build identity $VERSION."
+          fi
+          echo "Attached $VERSION.tar.gz to the GitHub Release $VERSION." >> "$GITHUB_STEP_SUMMARY"
