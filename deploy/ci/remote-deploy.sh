@@ -2,9 +2,10 @@
 # shellcheck disable=SC2016  # the single-quoted bash -c scripts take their values as arguments
 # remote-deploy.sh - run on the panel server by .github/workflows/deploy.yml.
 #
-#   bash remote-deploy.sh <release-version> <path-to-release.tar.gz>
+#   bash remote-deploy.sh <release-version> <path-to-release.tar.gz | unpacked package directory>
 #
-# Unpacks the release package built by deploy/build-release.sh into a
+# Unpacks the release package built by deploy/build-release.sh (or copies the
+# already unpacked one that deploy/ci/upload-package.sh kept up to date) into a
 # root-only directory and runs its deploy/upgrade.sh (database dump first,
 # automatic rollback when the new release is unhealthy), then checks that the
 # new release is the one running and answers health and ready.
@@ -23,7 +24,11 @@ KEEP_INCOMING=${KEEP_INCOMING:-2}
 
 # Same rule as upgrade.sh; it also keeps the version safe in paths below.
 case "$version" in (*[!A-Za-z0-9._-]*|''|.*) echo "invalid release version: '$version'" >&2; exit 2;; esac
-[ -f "$package" ] || { echo "release package not found: $package" >&2; exit 2; }
+[ -f "$package" ] || [ -d "$package" ] || { echo "release package not found: $package" >&2; exit 2; }
+# The unpacked copy stays for the next upload, which sends only what changed.
+drop_package() {
+  [ -d "$package" ] || rm -f -- "$package"
+}
 
 if [ "$(id -u)" -eq 0 ]; then
   as_root() { "$@"; }
@@ -40,7 +45,7 @@ running_release() {
 
 if [ "$(running_release)" = "$version" ]; then
   echo "$version is already the running release; nothing to do"
-  rm -f -- "$package"
+  drop_package
   exit 0
 fi
 
@@ -48,8 +53,13 @@ work=$INCOMING/$version
 as_root bash -c '[ -d "$1" ] || install -d -o root -g root -m 700 "$1"' _ "$INCOMING"
 as_root rm -rf -- "$work"
 as_root install -d -o root -g root -m 700 "$work"
-as_root tar -xzf "$package" -C "$work" --no-same-owner
-rm -f -- "$package"
+if [ -d "$package" ]; then
+  # As root, so the copies belong to root like an unpacked tarball's.
+  as_root cp -R --preserve=mode,timestamps -- "$package/." "$work/"
+else
+  as_root tar -xzf "$package" -C "$work" --no-same-owner
+fi
+drop_package
 as_root test -f "$work/deploy/upgrade.sh" || { echo "the package has no deploy/upgrade.sh" >&2; exit 1; }
 
 echo "== running upgrade.sh for $version (previous: $(running_release)) =="

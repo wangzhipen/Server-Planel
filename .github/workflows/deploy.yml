@@ -4,17 +4,18 @@ name: Deploy
 # panel server with the package's deploy/upgrade.sh (database dump first,
 # automatic rollback on a failed health check). See docs/deploy-actions.md.
 #
-# A commit is deployed only after the CI workflow passed on it:
-# - Run by hand: Actions -> Deploy -> Run workflow. The gate waits for CI on
-#   the chosen commit (up to an hour) and stops if CI failed.
-# - Automatic once CI has passed on a push to main, but only when the
-#   repository variable AUTO_DEPLOY is "true" and the push changed more than
-#   documentation.
+# A commit is deployed only after CI passed on exactly its code:
+# - When the commit is a merged pull request whose branch already held all of
+#   main, the merged tree is the one CI tested on the pull request, so the
+#   deploy starts at once and does not wait for CI to run again on main.
+# - Otherwise the gate waits for CI on the commit itself (up to an hour) and
+#   stops if CI failed.
+# Runs by hand (Actions -> Deploy -> Run workflow), or on every push to main
+# when the repository variable AUTO_DEPLOY is "true" and the push changed more
+# than documentation.
 
 on:
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
+  push:
     branches: [main]
   workflow_dispatch:
 
@@ -29,16 +30,14 @@ concurrency:
 
 jobs:
   gate:
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (vars.AUTO_DEPLOY == 'true' &&
-       github.event.workflow_run.event == 'push' &&
-       github.event.workflow_run.conclusion == 'success')
+    if: github.event_name == 'workflow_dispatch' || vars.AUTO_DEPLOY == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 70
     permissions:
       contents: read
       actions: read
+      # to find the pull request a merge commit came from
+      pull-requests: read
     outputs:
       sha: ${{ steps.ci.outputs.sha }}
       deploy: ${{ steps.ci.outputs.deploy }}
@@ -47,16 +46,13 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - name: CI passed on this commit
+      - name: CI passed on this code
         id: ci
         env:
           EVENT: ${{ github.event_name }}
-          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
-          RUN_ID: ${{ github.event.workflow_run.id }}
         run: |
-          if [ "$EVENT" = workflow_run ]; then
-            sha=$RUN_SHA
-            ci_run=$RUN_ID
+          sha=$GITHUB_SHA
+          if [ "$EVENT" = push ]; then
             # Skip pushes that only touched documentation or acceptance notes.
             files=$(gh api "repos/$GH_REPO/commits/$sha" --jq '.files[].filename' || true)
             code=$(printf '%s\n' "$files" | grep -Ev '^(docs/|acceptance/|acceptance-results/)|\.(md|MD)$' | grep -c . || true)
@@ -65,23 +61,66 @@ jobs:
               echo "deploy=false" >> "$GITHUB_OUTPUT"
               exit 0
             fi
-          else
-            sha=$GITHUB_SHA
-            # A deploy started by hand waits for CI on the same commit.
-            deadline=$(( $(date +%s) + 3600 ))
-            while :; do
-              run=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?head_sha=$sha&per_page=20" \
-                --jq '[.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch")] | first | "\(.status) \(.conclusion) \(.id) \(.html_url)"')
-              case "$run" in
-                "completed success "*) echo "CI passed: ${run##* }"; ci_run=$(echo "$run" | cut -d' ' -f3); break ;;
-                "completed "*) echo "::error::CI did not pass on ${sha:0:8}: $run"; exit 1 ;;
-                ""|null*) echo "::error::CI has not run on ${sha:0:8}. Push it to main (or run CI on it) first."; exit 1 ;;
-              esac
-              [ "$(date +%s)" -lt "$deadline" ] || { echo "::error::CI on ${sha:0:8} did not finish within an hour"; exit 1; }
-              echo "waiting for CI: $run"
-              sleep 15
-            done
           fi
+
+          # Fast path: the commit is a merged pull request, the pull request's
+          # branch held everything main had before the merge, and the merged
+          # tree equals the branch's tree. CI on the pull request then tested
+          # this exact code, so there is nothing to wait for. Any doubt falls
+          # through to waiting for CI on the commit.
+          pr_ci() {
+            local parent pr number head status tree head_tree run
+            parent=$(gh api "repos/$GH_REPO/commits/$sha" --jq '.parents[0].sha') || return 1
+            pr=$(gh api "repos/$GH_REPO/commits/$sha/pulls" \
+              --jq "[.[] | select(.merged_at != null and .merge_commit_sha == \"$sha\" and .base.ref == \"main\")] | first | select(. != null) | \"\(.number) \(.head.sha)\"") || return 1
+            [ -n "$pr" ] || { echo "${sha:0:8} is not a merged pull request"; return 1; }
+            number=${pr%% *} head=${pr#* }
+            status=$(gh api "repos/$GH_REPO/compare/$parent...$head" --jq .status) || return 1
+            case "$status" in
+              ahead|identical) ;;
+              *) echo "pull request #$number was not up to date with main when merged ($status)"; return 1 ;;
+            esac
+            tree=$(gh api "repos/$GH_REPO/git/commits/$sha" --jq .tree.sha) || return 1
+            head_tree=$(gh api "repos/$GH_REPO/git/commits/$head" --jq .tree.sha) || return 1
+            [ "$tree" = "$head_tree" ] || { echo "the merged code differs from pull request #$number"; return 1; }
+            run=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?head_sha=$head&event=pull_request&per_page=20" \
+              --jq '.workflow_runs | first | select(. != null) | "\(.status) \(.conclusion) \(.html_url)"') || return 1
+            case "$run" in
+              "completed success "*) ;;
+              *) echo "CI on pull request #$number has not passed: ${run:-no run}"; return 1 ;;
+            esac
+            echo "CI passed on pull request #$number with the same code: ${run##* }"
+            echo "Deploying commit \`${sha:0:8}\`: CI passed on pull request #$number with the same code (${run##* }); not waiting for CI on main." >> "$GITHUB_STEP_SUMMARY"
+          }
+          if pr_ci; then
+            {
+              echo "sha=$sha"
+              echo "deploy=true"
+              # The pull request's CI builds no package; the build job does.
+              echo "ci_run="
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Wait for CI on the same commit.
+          start=$(date +%s)
+          deadline=$(( start + 3600 ))
+          while :; do
+            run=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?head_sha=$sha&per_page=20" \
+              --jq '[.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch")] | first | "\(.status) \(.conclusion) \(.id) \(.html_url)"')
+            case "$run" in
+              "completed success "*) echo "CI passed: ${run##* }"; ci_run=$(echo "$run" | cut -d' ' -f3); break ;;
+              "completed "*) echo "::error::CI did not pass on ${sha:0:8}: $run"; exit 1 ;;
+              ""|null*)
+                # A push starts CI and this workflow together; give CI a moment.
+                if [ $(( $(date +%s) - start )) -gt 120 ]; then
+                  echo "::error::CI has not run on ${sha:0:8}. Push it to main (or run CI on it) first."; exit 1
+                fi ;;
+            esac
+            [ "$(date +%s)" -lt "$deadline" ] || { echo "::error::CI on ${sha:0:8} did not finish within an hour"; exit 1; }
+            echo "waiting for CI: $run"
+            sleep 15
+          done
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "deploy=true" >> "$GITHUB_OUTPUT"
           echo "ci_run=${ci_run:-}" >> "$GITHUB_OUTPUT"
@@ -304,6 +343,7 @@ jobs:
           chmod 600 ~/.ssh/config
 
       - name: Upload release package
+        id: upload
         timeout-minutes: 12
         run: |
           bash deploy/ci/upload-package.sh "pkg/$VERSION.tar.gz" server-panel-deploy
@@ -311,9 +351,13 @@ jobs:
 
       - name: Upgrade the panel
         id: upgrade
+        env:
+          # "stage" (the unpacked package, only changes sent) or the package file
+          REMOTE: ${{ steps.upload.outputs.remote }}
         run: |
-          # shellcheck disable=SC2029  # VERSION is meant to expand here; it was checked in the build job
-          ssh panel "bash ~/server-panel-deploy/remote-deploy.sh '$VERSION' ~/server-panel-deploy/'$VERSION'.tar.gz" | tee upgrade.log
+          case "$REMOTE" in (*[!A-Za-z0-9._-]*|''|.*) echo "::error::bad upload result: '$REMOTE'"; exit 1;; esac
+          # shellcheck disable=SC2029  # VERSION and REMOTE are meant to expand here; both were checked
+          ssh panel "bash ~/server-panel-deploy/remote-deploy.sh '$VERSION' ~/server-panel-deploy/'$REMOTE'" | tee upgrade.log
           port=$(sed -n 's/^PANEL_HTTPS_PORT=\([0-9][0-9]*\)$/\1/p' upgrade.log | tail -n 1)
           echo "https_port=${port:-8443}" >> "$GITHUB_OUTPUT"
           echo "Deployed $VERSION to the panel server." >> "$GITHUB_STEP_SUMMARY"
