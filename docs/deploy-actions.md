@@ -1,0 +1,48 @@
+# 用 GitHub Actions 自动部署
+
+`.github/workflows/deploy.yml` 在 GitHub 上用 `deploy/build-release.sh` 构建发布包，通过 SSH 传到面板服务器，再执行包里的 `deploy/upgrade.sh`。升级前先备份数据库，健康检查不过会自动回滚（见 [upgrade.md](upgrade.md)）。
+
+## 什么时候会部署
+
+- **手动**：仓库 **Actions → Deploy → Run workflow**，选分支后运行。
+- **合并到 main 后自动**：只有仓库变量 `AUTO_DEPLOY` 设为 `true` 才会。没设时，推送到 main 不会启动任何任务，也不占用 Actions 分钟数。
+- 只改文档（`docs/`、`*.md`）或验收材料的提交不会触发自动部署。
+- 同一时间只跑一个部署；新的合并会排队，不会打断正在升级的那次。
+
+版本号按面板约定生成：`v1.1.0-<提交前 8 位>-r<N>`，`N` 取 `internal/changelog/changelog.json` 里最大的发布号。要换 `v1.1.0` 这一段，设仓库变量 `RELEASE_LINE`（例如 `v1.2.0`）。同一个提交已经在运行时，再部署一次会直接跳过。
+
+## 服务器上要准备的
+
+前提：面板已经用 `deploy/install.sh` 装过一次，`/opt/server-panel/current` 存在。服务器是 x86_64 的 Linux，带 systemd（发布包里的面板只有 amd64 版本）。
+
+1. 建一个部署用户，例如 `deploy`，只允许密钥登录。
+2. 在你自己的电脑上生成一对没有口令的密钥：`ssh-keygen -t ed25519 -N '' -f panel-deploy`，把 `panel-deploy.pub` 的内容加到服务器 `~deploy/.ssh/authorized_keys`。
+3. `upgrade.sh` 必须以 root 运行，所以部署用户要能免密码 sudo：用 `visudo -f /etc/sudoers.d/server-panel-deploy` 写入 `deploy ALL=(root) NOPASSWD: ALL`。
+   能以 root 运行升级脚本就等于拥有 root，这个账号和私钥要按 root 的标准保管。直接用 root 登录也可以，这时不需要 sudo。
+4. 如果 `/etc/sudoers` 里有 `Defaults requiretty`（较老的 CentOS），要为这个用户关掉：`Defaults:deploy !requiretty`。
+
+## 仓库 Secrets
+
+在仓库 **Settings → Secrets and variables → Actions → New repository secret** 添加。不要把这些发到聊天或提交进代码。
+
+| 名称 | 必填 | 内容 |
+| --- | --- | --- |
+| `SERVER_HOST` | 是 | 服务器 IP 或域名 |
+| `SERVER_USER` | 是 | 部署用户名，例如 `deploy` |
+| `SSH_PRIVATE_KEY` | 是 | 上面 `panel-deploy` 私钥文件的全文 |
+| `SERVER_PORT` | 否 | SSH 端口，默认 22 |
+| `SERVER_KNOWN_HOSTS` | 建议 | 服务器的主机公钥，在自己电脑上运行 `ssh-keyscan -p <端口> <服务器>` 的输出。不填时会信任当次连接看到的公钥，并在日志里给出警告 |
+
+## 仓库变量（Variables 标签页）
+
+| 名称 | 作用 |
+| --- | --- |
+| `AUTO_DEPLOY` | 设为 `true` 后，每次合并到 main 自动部署 |
+| `RELEASE_LINE` | 版本号前缀，默认 `v1.1.0` |
+| `PANEL_PUBLIC_URL` | 可选。面板对外地址，部署后从 GitHub 访问一次 `/health`，不通只给警告，不算失败 |
+
+## 失败时
+
+- 构建失败：服务器没有任何改动。
+- 升级失败：`upgrade.sh` 已经自动回滚到原来的版本，Actions 日志会显示当前运行的版本。完整日志在服务器 `/var/log/server-panel/upgrade-<时间>.log`。
+- 解压后的发布包放在服务器 `/root/incoming/<版本>`，只保留最近 2 个。
