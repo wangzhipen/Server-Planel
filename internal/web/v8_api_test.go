@@ -262,7 +262,6 @@ func TestV8CrossEntryAuthorizationMatrix(t *testing.T) {
 		method string
 		path   string
 	}{
-		{http.MethodGet, "/api/v8/diagnostics/sqlite"},
 		{http.MethodGet, "/api/v8/audit/retention"},
 		{http.MethodPost, "/api/v8/audit/retention/prune"},
 	} {
@@ -323,8 +322,8 @@ func TestV8CrossEntryAuthorizationMatrix(t *testing.T) {
 	if unauthenticatedWS.Code != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated websocket status=%d", unauthenticatedWS.Code)
 	}
-	if code := request(http.MethodGet, "/api/v8/diagnostics/sqlite", adminSession); code == http.StatusForbidden || code == http.StatusUnauthorized {
-		t.Fatalf("admin diagnostics unexpectedly denied status=%d", code)
+	if code := request(http.MethodGet, "/api/v8/audit/retention", adminSession); code == http.StatusForbidden || code == http.StatusUnauthorized {
+		t.Fatalf("admin audit retention unexpectedly denied status=%d", code)
 	}
 }
 

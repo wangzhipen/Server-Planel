@@ -3,7 +3,6 @@ package backup
 import (
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -15,7 +14,6 @@ import (
 
 	"github.com/dapenginfo/server-panel-v4/internal/postgres"
 	"github.com/google/uuid"
-	sqlite "modernc.org/sqlite"
 )
 
 var (
@@ -36,11 +34,8 @@ type Service struct {
 	Store     Store
 	Directory string
 	Sources   map[Kind]string
-	// Database enables a transaction-consistent SQLite snapshot and integrity
-	// validation. Other source kinds continue to use their configured files.
-	Database *sql.DB
-	// DatabaseURL enables PostgreSQL custom-format dumps/restores. When set,
-	// database backups never copy a SQLite file or call VACUUM INTO.
+	// DatabaseURL enables PostgreSQL custom-format dumps/restores of the
+	// panel database. Other kinds copy their configured source files.
 	DatabaseURL string
 	Now         func() time.Time
 }
@@ -83,11 +78,10 @@ func (s *Service) Create(ctx context.Context, kind Kind) (Record, error) {
 	if source == "" {
 		return Record{}, ErrInvalid
 	}
-	input, cleanup, err := s.openSource(ctx, kind, source, destination)
+	input, err := os.Open(source)
 	if err != nil {
 		return Record{}, err
 	}
-	defer cleanup()
 	defer input.Close()
 	output, err := os.OpenFile(destination, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
@@ -271,102 +265,10 @@ func (s *Service) Restore(ctx context.Context, id string) (Record, error) {
 	if fmt.Sprintf("%x", hash.Sum(nil)) != strings.ToLower(strings.TrimSpace(record.SHA256)) {
 		return Record{}, ErrChecksum
 	}
-	if Kind(record.Kind) == Database && s.Database != nil {
-		if err := validateSQLiteSnapshot(temp); err != nil {
-			return Record{}, err
-		}
-		// Restore through SQLite's online backup API instead of renaming over an
-		// open database file. This keeps existing *sql.DB handles valid on both
-		// POSIX and Windows. A pre-restore snapshot provides rollback protection
-		// if the online copy fails after it has started.
-		rollback := source + ".pre-restore-" + uuid.NewString()
-		if _, err := s.Database.ExecContext(ctx, "VACUUM INTO ?", rollback); err != nil {
-			return Record{}, err
-		}
-		defer os.Remove(rollback)
-		if err := restoreSQLiteDatabase(ctx, s.Database, temp); err != nil {
-			if rollbackErr := restoreSQLiteDatabase(ctx, s.Database, rollback); rollbackErr != nil {
-				return Record{}, fmt.Errorf("sqlite restore failed: %v; rollback failed: %w", err, rollbackErr)
-			}
-			return Record{}, err
-		}
-		// The snapshot is taken before the backup row is inserted. Re-create the
-		// history record after restoring so a successful restore does not make the
-		// backup disappear from the Backup Center.
-		if err := s.Store.Create(ctx, record); err != nil {
-			return Record{}, fmt.Errorf("record restored database backup: %w", err)
-		}
-		return record, nil
-	}
 	if err = os.Rename(temp, source); err != nil {
 		return Record{}, err
 	}
 	return record, nil
-}
-
-func (s *Service) openSource(ctx context.Context, kind Kind, source, destination string) (io.ReadCloser, func(), error) {
-	if kind != Database || s.Database == nil {
-		input, err := os.Open(source)
-		return input, func() {}, err
-	}
-	snapshot := destination + ".snapshot-" + uuid.NewString()
-	if _, err := s.Database.ExecContext(ctx, "VACUUM INTO ?", snapshot); err != nil {
-		return nil, func() {}, err
-	}
-	input, err := os.Open(snapshot)
-	if err != nil {
-		_ = os.Remove(snapshot)
-		return nil, func() {}, err
-	}
-	return input, func() { _ = os.Remove(snapshot) }, nil
-}
-
-func validateSQLiteSnapshot(path string) error {
-	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		return err
-	}
-	defer db.Close()
-	var result string
-	if err := db.QueryRow("PRAGMA integrity_check").Scan(&result); err != nil {
-		return err
-	}
-	if !strings.EqualFold(strings.TrimSpace(result), "ok") {
-		return fmt.Errorf("sqlite integrity check failed: %s", result)
-	}
-	return nil
-}
-
-type sqliteRestorer interface {
-	NewRestore(string) (*sqlite.Backup, error)
-}
-
-func restoreSQLiteDatabase(ctx context.Context, db *sql.DB, snapshot string) error {
-	connection, err := db.Conn(ctx)
-	if err != nil {
-		return err
-	}
-	defer connection.Close()
-	return connection.Raw(func(driverConn any) error {
-		restorer, ok := driverConn.(sqliteRestorer)
-		if !ok {
-			return errors.New("sqlite online restore is unavailable")
-		}
-		backup, err := restorer.NewRestore(filepath.ToSlash(snapshot))
-		if err != nil {
-			return err
-		}
-		for {
-			more, stepErr := backup.Step(-1)
-			if stepErr != nil {
-				_ = backup.Finish()
-				return stepErr
-			}
-			if !more {
-				return backup.Finish()
-			}
-		}
-	})
 }
 
 func validKind(kind Kind) bool {

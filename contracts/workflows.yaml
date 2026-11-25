@@ -42,11 +42,6 @@ routes:
     path: /api/v8/tasks/{taskId}/retry
     response: V8TaskResult
     permission: authenticated
-  - name: diagnostics.sqlite
-    method: GET
-    path: /api/v8/diagnostics/sqlite
-    response: V8SQLiteDiagnostics
-    permission: admin
   - name: transfers.list
     method: GET
     path: /api/v8/transfers
@@ -827,21 +822,3 @@ schema:
       lastDeliveryAt: string?
       lastDeliveryStatus: string?
       lastDeliveryError: string?
-  V8SQLiteDiagnostics:
-    fields:
-      success: boolean
-      pageCount: integer
-      freelistCount: integer
-      pageSize: integer
-      databaseBytes: integer
-      walBytes: integer
-      shmBytes: integer
-      walAutoCheckpointPages: integer
-      walCheckpointBusy: integer
-      walCheckpointLogFrames: integer
-      walCheckpointedFrames: integer
-      auditRows: integer
-      monitorRows: integer
-      taskRows: integer
-      aiConversationRows: integer
-      aiMessageRows: integer

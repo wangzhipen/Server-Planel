@@ -402,7 +402,6 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	}
 	v8api.RegisterAccountRoutes(gateway.API(), accountHandler)
 	v8api.RegisterClientDiagnosticsRoutes(gateway.API(), &v8api.ClientDiagnosticsHandler{Store: s.services.ClientDiagnostics, Audit: s.services.Audit})
-	v8api.RegisterDiagnosticsRoutes(gateway.API(), v8api.NewDiagnosticsHandler(s.services.Database, s.services.DatabasePath))
 	v8api.RegisterNotificationRoutes(gateway.API(), v8api.NewNotificationHandler(s.services.Notifications, s.services.Audit))
 	v8api.RegisterSoftwareRoutes(gateway.API(), v8api.NewSoftwareHandler(s.services.Software))
 	v8api.RegisterMarketRoutes(gateway.API(), v8api.NewMarketHandler(s.services.Market))
