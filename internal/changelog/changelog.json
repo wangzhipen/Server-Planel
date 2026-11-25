@@ -1,5 +1,12 @@
 [
   {
+    "release": 434,
+    "date": "2026-11-25",
+    "items": [
+      {"area":"panel","zh":"任务中心全面升级：修复重启恢复竞态、部分来源重试卡死与越权、非管理员无主机任务不可见、重试全局锁阻塞及 Worker Panic 未兜底等隐患；消除列表 N+1 查询并补充数据库索引、日志单任务上限与精准脱敏；新增僵尸任务看门狗自愈、顶部 KPI 总览、服务端搜索与时间/主机筛选、阶段瀑布流、增强日志查看器（增量分页/搜索/跟随/复制/下载）、暂停与恢复、多选批量取消/重试/删除、CSV/JSON 导出、历史任务保留预览与清理，以及全局/按主机/按来源并发限流、优先级队列、预约延迟执行和轻量任务依赖编排（depends_on）","en":"Task Center upgrade: fixed startup recovery races, stuck/privileged retries, non-admin host-less task visibility, global retry lock contention, and uncaught worker panics; eliminated list N+1 queries and added secondary indexes, per-task log caps, and targeted secret redaction; added stale-task watchdog auto-heal, top KPI summary, server-side search and host/time filters, stage waterfall, enhanced log viewer (pagination/filter/follow/copy/download), pause & resume, bulk cancel/retry/delete, CSV/JSON export, retention dry-run & prune, plus global/per-host/per-source concurrency limits, priority queueing, delayed execution, and lightweight depends_on task chaining"}
+    ]
+  },
+  {
     "release": 433,
     "date": "2026-11-25",
     "items": [
