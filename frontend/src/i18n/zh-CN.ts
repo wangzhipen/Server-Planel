@@ -21,6 +21,7 @@ export const zhCN = {
     diagnostic: { label: "诊断任务", description: "AI 只读诊断流程" },
     services: { label: "服务管理", description: "服务状态与生命周期" },
     software: { label: "软件清单", description: "主机软件发现" },
+    accounts: { label: "账号", description: "系统用户、sudo 与 FTP 账号" },
     mcp: { label: "AI 能力中心", description: "能力权限与连接状态" },
     extensions: { label: "AI 与扩展", description: "AI 能力、插件与 MCP 扩展" },
     plugins: { label: "插件中心", description: "插件运行时与扩展能力" },

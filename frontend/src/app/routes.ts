@@ -45,6 +45,7 @@ export type RouteKey =
   | "files"
   | "transfers"
   | "services"
+  | "accounts"
   | "processes"
   | "ports"
   | "software"
@@ -169,6 +170,14 @@ export const APP_ROUTES: AppRoute[] = [
     descriptionKey: "nav.services.description",
     path: "/services",
     icon: Wrench,
+  },
+  {
+    key: "accounts",
+    labelKey: "nav.accounts.label",
+    descriptionKey: "nav.accounts.description",
+    path: "/accounts",
+    icon: Users,
+    navHidden: true,
   },
   {
     key: "processes",
@@ -449,6 +458,7 @@ export function routeFromPath(pathname: string): RouteKey {
   if (pathname.startsWith("/remote-desktop")) return "desktop";
   if (pathname.startsWith("/diagnostic")) return "diagnostic";
   if (pathname.startsWith("/services")) return "services";
+  if (pathname.startsWith("/accounts")) return "accounts";
   if (pathname.startsWith("/software")) return "software";
   if (pathname.startsWith("/mcp")) return "mcp";
   if (pathname.startsWith("/plugins")) return "plugins";
@@ -467,7 +477,7 @@ export function aiContextFromPath(pathname: string, fallback: RouteKey): RouteKe
   const section = workspaceMatch[1] || "dashboard";
   const normalized = section === "overview" ? "dashboard" : section === "monitoring" ? "monitor" : section;
   const valid: RouteKey[] = [
-    "dashboard", "monitor", "terminal", "files", "transfers", "services",
+    "dashboard", "monitor", "terminal", "files", "transfers", "services", "accounts",
     "processes", "ports", "software", "cron", "network", "storage", "docker", "compose",
     "websites", "database", "backups", "apps", "diagnostic", "penetration", "desktop",
   ];
@@ -489,7 +499,7 @@ export function routeMetadata(route: AppRoute, pathname = "") {
     ...route,
     titleKey: route.titleKey || route.labelKey,
     navGroup: route.navGroup || (route.key === "settings" ? "settings" : "workspace"),
-    requiresHost: route.requiresHost ?? ["monitor", "terminal", "files", "services", "processes", "ports", "software", "cron", "network", "storage", "docker", "compose", "websites", "database", "backups", "diagnostic", "desktop"].includes(route.key),
+    requiresHost: route.requiresHost ?? ["monitor", "terminal", "files", "services", "accounts", "processes", "ports", "software", "cron", "network", "storage", "docker", "compose", "websites", "database", "backups", "diagnostic", "desktop"].includes(route.key),
     requiresCapability: route.requiresCapability || capabilityByRoute[route.key],
     settingsSection: route.key === "settings" ? settingsSectionFromPath(pathname) : undefined,
   };

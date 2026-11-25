@@ -1,0 +1,112 @@
+version: v8
+name: host_accounts
+routes:
+  - name: hostaccounts.list
+    method: GET
+    path: /api/v8/hosts/{hostId}/system-users
+    response: V8HostAccounts
+    permission: admin
+  - name: hostaccounts.userCreate
+    method: POST
+    path: /api/v8/hosts/{hostId}/system-users
+    request: V8SystemUserInput
+    response: V8Result
+    permission: admin
+  - name: hostaccounts.userUpdate
+    method: PUT
+    path: /api/v8/hosts/{hostId}/system-users/{name}
+    request: V8SystemUserInput
+    response: V8Result
+    permission: admin
+  - name: hostaccounts.userPassword
+    method: POST
+    path: /api/v8/hosts/{hostId}/system-users/{name}/password
+    request: V8SystemUserPassword
+    response: V8Result
+    permission: admin
+  - name: hostaccounts.userDelete
+    method: POST
+    path: /api/v8/hosts/{hostId}/system-users/{name}/delete
+    request: V8SystemUserDelete
+    response: V8Result
+    permission: admin
+  - name: hostaccounts.groupCreate
+    method: POST
+    path: /api/v8/hosts/{hostId}/system-groups
+    request: V8SystemGroupInput
+    response: V8Result
+    permission: admin
+  - name: hostaccounts.groupDelete
+    method: POST
+    path: /api/v8/hosts/{hostId}/system-groups/{name}/delete
+    response: V8Result
+    permission: admin
+  - name: hostaccounts.ftp
+    method: GET
+    path: /api/v8/hosts/{hostId}/ftp
+    response: V8FTPStatus
+    permission: admin
+  - name: hostaccounts.ftpSetup
+    method: POST
+    path: /api/v8/hosts/{hostId}/ftp/setup
+    request: V8FTPSetup
+    response: V8Result
+    permission: admin
+  - name: hostaccounts.ftpCreate
+    method: POST
+    path: /api/v8/hosts/{hostId}/ftp/accounts
+    request: V8FTPAccountInput
+    response: V8FTPAccountResult
+    permission: admin
+  - name: hostaccounts.ftpUpdate
+    method: PUT
+    path: /api/v8/hosts/{hostId}/ftp/accounts/{name}
+    request: V8FTPAccountInput
+    response: V8FTPAccountResult
+    permission: admin
+  - name: hostaccounts.ftpDelete
+    method: POST
+    path: /api/v8/hosts/{hostId}/ftp/accounts/{name}/delete
+    response: V8Result
+    permission: admin
+schema:
+  V8HostAccounts:
+    fields:
+      success: boolean
+      accounts: object
+  V8SystemUserInput:
+    fields:
+      name: string?
+      password: string?
+      shell: string?
+      comment: string?
+      groups: string[]?
+      sudo: string?
+      locked: boolean?
+  V8SystemUserPassword:
+    fields:
+      password: string
+  V8SystemUserDelete:
+    fields:
+      removeHome: boolean?
+  V8SystemGroupInput:
+    fields:
+      name: string
+  V8FTPStatus:
+    fields:
+      success: boolean
+      ftp: object
+  V8FTPSetup:
+    fields:
+      forceTls: boolean?
+  V8FTPAccountInput:
+    fields:
+      name: string?
+      password: string?
+      directory: string
+      readOnly: boolean?
+      enabled: boolean?
+  V8FTPAccountResult:
+    fields:
+      success: boolean
+      warning: string?

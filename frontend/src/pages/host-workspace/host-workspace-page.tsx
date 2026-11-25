@@ -3,7 +3,7 @@ import { ProductTransfersPage } from "@/pages/control-pages";
 import { statusText } from "@/i18n/status";
 import { isDetachedWindow } from "@/lib/desktop";
 import { useEffect, useRef } from "react";
-import { Activity, Boxes, HardDrive, ChevronRight, Clock3, Database, Globe2, Network, PackageCheck, Files, ShieldAlert, Settings2, TerminalSquare, Workflow } from "lucide-react";
+import { Activity, Boxes, HardDrive, ChevronRight, Clock3, Database, Globe2, Network, PackageCheck, Files, ShieldAlert, Settings2, TerminalSquare, Users, Workflow } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useAppStore } from "@/stores/app-store";
@@ -20,7 +20,7 @@ import { HostAvailabilityNotice } from "@/components/host-availability-notice";
 import { type JsonRecord, record, requireSuccess, stringValue } from "@/pages/host-workspace/shared";
 import { WorkspaceOverview } from "@/pages/host-workspace/overview";
 import { MonitoringPage } from "@/pages/monitoring-page";
-import { BackupCenterPage, ComposePage, DatabaseManagementPage, FileManagerPage, NetworkPage, PortsPage, ProcessesPage, ProductCronPage, ProductTerminalPage, ProductWebsitePage, RemoteDesktopPage, SoftwareManagementPage, StoragePage } from "@/pages/host-workspace/lazy-pages";
+import { BackupCenterPage, ComposePage, HostAccountsPage, DatabaseManagementPage, FileManagerPage, NetworkPage, PortsPage, ProcessesPage, ProductCronPage, ProductTerminalPage, ProductWebsitePage, RemoteDesktopPage, SoftwareManagementPage, StoragePage } from "@/pages/host-workspace/lazy-pages";
 import { DiagnosticPageAdapter, DockerPageAdapter, ServicesPageAdapter } from "@/pages/host-workspace/adapters";
 import { NavTab, NavUnderline, TileButton } from "@/components/ui/nav-tabs";
 import { isWindowsHost, visibleHostTabs } from "@/pages/host-workspace/workspace-tabs";
@@ -34,6 +34,7 @@ const workspaceSections = [
   "files",
   "transfers",
   "services",
+  "accounts",
   "processes",
   "ports",
   "software",
@@ -165,6 +166,7 @@ export function HostWorkspacePage({
     files: "files",
     transfers: "files",
     services: "services",
+    accounts: "terminal",
     processes: "processes",
     ports: "network",
     software: "software",
@@ -335,6 +337,13 @@ export function HostWorkspacePage({
           hostReadyMessage={readinessMessage("services")}
         />
       )}
+      {current === "accounts" && (
+        <HostAccountsPage
+          hostId={hostId}
+          hostReady={sectionReady("accounts")}
+          hostReadyMessage={readinessMessage("accounts")}
+        />
+      )}
       {current === "software" && (
         <SoftwareManagementPage
           hostId={hostId}
@@ -439,6 +448,7 @@ function WorkspaceGroupPage({
       icon: Settings2,
       entries: [
         { path: "services", label: t("core.services"), description: t("core.servicesDescription"), icon: Settings2 },
+        { path: "accounts", label: t("hostWorkspace.accounts"), description: t("hostWorkspace.accountsDescription"), icon: Users },
         { path: "processes", label: t("core.processes"), description: t("core.processesDescription"), icon: Activity },
         { path: "ports", label: t("core.ports"), description: t("core.portsDescription"), icon: Network },
         { path: "network", label: t("core.network"), description: t("core.networkDescription"), icon: Network },

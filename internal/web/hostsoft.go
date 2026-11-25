@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/credentials"
 	"github.com/dapenginfo/server-panel-v4/internal/settings"
 
+	"github.com/dapenginfo/server-panel-v4/internal/hostaccounts"
 	"github.com/dapenginfo/server-panel-v4/internal/hostapps"
 	"github.com/dapenginfo/server-panel-v4/internal/hostexec"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
@@ -117,5 +119,32 @@ func wireHostMoves(center *backupcenter.Service, exec *hostexec.Executor, store 
 			probed.OS = facts.OS
 		}
 		return probed, nil
+	}
+}
+
+// newHostAccounts gives the host accounts page a service acting as the
+// signed-in admin: scripts run as root over the host command channel, and
+// the host's recorded OS keeps Windows hosts out.
+func newHostAccounts(exec *hostexec.Executor) func(hosts.User) *hostaccounts.Service {
+	if exec == nil || exec.Hosts == nil {
+		return nil
+	}
+	return func(user hosts.User) *hostaccounts.Service {
+		return &hostaccounts.Service{
+			Platform: func(_ context.Context, hostID string) (string, error) {
+				host, err := exec.Hosts.AuthorizeHost(user, hostID)
+				if err != nil {
+					if _, lookup := exec.Hosts.ManagedHost(user, hostID); errors.Is(lookup, hosts.ErrHostNotFound) {
+						return "", hosts.ErrHostNotFound
+					}
+					return "", hosts.ErrDenied
+				}
+				return host.OS, nil
+			},
+			Runner: func(ctx context.Context, hostID, script string, timeout time.Duration) (string, int, error) {
+				result, err := exec.RunRoot(ctx, user, hostID, script, timeout)
+				return result.Output, result.ExitCode, err
+			},
+		}
 	}
 }

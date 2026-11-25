@@ -32,6 +32,7 @@ export const enUS: TranslationTree = {
       description: "Service status and lifecycle",
     },
     software: { label: "Software", description: "Host software discovery" },
+    accounts: { label: "Accounts", description: "System users, sudo and FTP accounts" },
     mcp: {
       label: "AI capabilities",
       description: "Capability permissions and connections",

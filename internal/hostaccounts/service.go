@@ -115,11 +115,11 @@ func failure(reason string) error {
 	case "notsetup":
 		return invalid("请先开启 FTP 服务")
 	case "install":
-		return errors.New("安装 vsftpd 失败：" + rest)
+		return fmt.Errorf("安装 vsftpd 失败：%s", rest)
 	case "inactive":
-		return errors.New("vsftpd 没有启动起来：" + rest)
+		return fmt.Errorf("vsftpd 没有启动起来：%s", rest)
 	}
-	return errors.New("主机操作失败：" + reason)
+	return fmt.Errorf("主机操作失败：%s", reason)
 }
 
 func quote(value string) string {
