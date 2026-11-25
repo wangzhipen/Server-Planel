@@ -32,9 +32,16 @@ func TestEveryBridgeMessageHasATier(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	source := string(raw)
+	// A Windows checkout may convert the file to CRLF line endings.
+	source := strings.ReplaceAll(string(raw), "\r\n", "\n")
 	start := strings.Index(source, "func (w *Window) onMessage(")
+	if start < 0 {
+		t.Fatal("onMessage not found in bridge.go")
+	}
 	end := strings.Index(source[start:], "\n}\n")
+	if end < 0 {
+		t.Fatal("end of onMessage not found in bridge.go")
+	}
 	body := source[start : start+end]
 	seen := map[string]bool{}
 	for _, match := range regexp.MustCompile(`(?m)^\tcase ((?:"[A-Za-z]+"(?:, )?)+):`).FindAllStringSubmatch(body, -1) {

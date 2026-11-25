@@ -381,7 +381,13 @@ func (a *App) addAIRoot(w *Window) {
 }
 
 func (a *App) addAIRootPath(w *Window, path string) {
-	if refusedAIRoot(path) {
+	// Check the folder as picked and with links and 8.3 short names
+	// resolved, the form aiRootFor checks it in on every use.
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		real = path
+	}
+	if refusedAIRoot(path) || refusedAIRoot(real) {
 		w.emit(map[string]any{"t": "aiFolders", "error": a.t("请选择一个项目文件夹，不能是整个磁盘、Windows 或 Program Files 目录、整个用户目录或客户端自己的目录", errAIRootRefuse.Error())})
 		return
 	}

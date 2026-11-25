@@ -31,7 +31,7 @@ func termText(out map[string]any) string {
 }
 
 func TestAITerminals(t *testing.T) {
-	root := t.TempDir()
+	root := resolvedTempDir(t)
 	if refusedAIRoot(root) {
 		alt, err := os.MkdirTemp(filepath.VolumeName(root)+string(filepath.Separator), "sp-ai-test-")
 		if err != nil {
