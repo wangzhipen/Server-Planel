@@ -50,6 +50,8 @@ const (
 	windowClass = "ServerPanelWindow"
 	agentClass  = "ServerPanelAgent"
 	mutexName   = "Local\\ServerPanelDesktop"
+	// Official Microsoft Evergreen WebView2 Bootstrapper: auto-detects x64/ARM64/x86.
+	webview2BootstrapperURL = "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
 )
 
 // agentTitle names the hidden window a second launch hands its link to. A
@@ -187,8 +189,16 @@ func main() {
 	}
 	setProxySetting(config.Proxy)
 	if version, _ := webviewloader.GetAvailableCoreWebView2BrowserVersionString(""); version == "" {
-		if messageBox(0, text(config.Lang, "运行面板需要 Microsoft Edge WebView2 组件，这台电脑还没有安装。现在打开下载页面吗？", "Microsoft Edge WebView2 is needed to run the panel and is not installed. Open the download page?"), "Server Panel", mbYesNo|mbIconInfo) == idYes {
-			shellOpen("https://developer.microsoft.com/microsoft-edge/webview2/")
+		prompt := text(config.Lang,
+			"运行面板需要 64 位 Microsoft Edge WebView2 运行时，这台电脑尚未安装兼容版本。\n\n点击「是」将直接下载微软官方在线安装程序（自动匹配当前系统架构，安装完成后重新打开本程序即可）。",
+			"64-bit Microsoft Edge WebView2 Runtime is required to run Server Panel and no compatible version was found.\n\nClick Yes to download the official Microsoft Evergreen Bootstrapper (auto-matches your system architecture), then reopen Server Panel.")
+		if webviewloader.HasMismatchedArchWebView2() {
+			prompt = text(config.Lang,
+				"检测到这台电脑仅安装了与 64 位客户端不兼容的 WebView2（例如 32 位 x86 版本）。\n\n点击「是」将直接下载微软官方在线安装程序（自动安装兼容的 64 位 WebView2），安装完成后重新打开本程序即可。",
+				"The WebView2 Runtime installed on this PC does not match the 64-bit client architecture (e.g. 32-bit x86 only).\n\nClick Yes to download the official Microsoft Evergreen Bootstrapper (installs compatible 64-bit WebView2), then reopen Server Panel.")
+		}
+		if messageBox(0, prompt, "Server Panel", mbYesNo|mbIconInfo) == idYes {
+			shellOpen(webview2BootstrapperURL)
 		}
 		return
 	}

@@ -45,6 +45,7 @@ type Window struct {
 	closeAck           bool
 	quitAll            bool
 	top                bool
+	embedErr           error
 	clipboardDownloads map[string]clipboardDownload
 }
 
@@ -150,6 +151,9 @@ func (w *Window) start() {
 	view.SetErrorCallback(func(err error) {
 		// Tearing the view down reports errors that mean nothing.
 		if !a.quitting && !w.closing {
+			if w.view == nil && w.embedErr == nil {
+				w.embedErr = err
+			}
 			logf("webview: %v\n%s", err, debug.Stack())
 		}
 	})
@@ -233,6 +237,17 @@ func (w *Window) embedFailed() {
 	logf("window %s: page view could not be created; closing it", w.id)
 	w.closing = true
 	w.view = nil
+	if w.id == "main" && w.app != nil && !w.app.quitting {
+		detail := ""
+		if w.embedErr != nil {
+			detail = "\n\n" + w.embedErr.Error()
+		}
+		if messageBox(w.hwnd, w.app.t(
+			"无法启动 WebView2 渲染组件（可能是 WebView2 未完整安装、版本不兼容或数据目录无权限）。"+detail+"\n\n点击「是」下载微软官方 WebView2 在线安装程序进行修复。",
+			"Failed to initialize the WebView2 runtime (it may be incomplete, incompatible, or blocked from writing its data folder)."+detail+"\n\nClick Yes to download the official Microsoft WebView2 Evergreen Bootstrapper to repair it."), "Server Panel", mbYesNo|mbIconWarn) == idYes {
+			shellOpen(webview2BootstrapperURL)
+		}
+	}
 	procDestroyWindow.Call(w.hwnd)
 }
 

@@ -3,7 +3,9 @@
 package webviewloader
 
 import (
+	"os"
 	"path/filepath"
+	"runtime"
 
 	"golang.org/x/sys/windows/registry"
 )
@@ -11,6 +13,7 @@ import (
 const (
 	kNumChannels              = 4
 	kInstallKeyPath           = "Software\\Microsoft\\EdgeUpdate\\ClientState\\"
+	kClientsKeyPath           = "Software\\Microsoft\\EdgeUpdate\\Clients\\"
 	kMinimumCompatibleVersion = "86.0.616.0"
 )
 
@@ -37,58 +40,164 @@ func findInstalledClientDll(preferCanary bool) (clientPath string, version *vers
 			channel = (kNumChannels - 1) - i
 		}
 
-		key := kInstallKeyPath + kChannelUuid[channel]
+		uuid := kChannelUuid[channel]
 		for _, checkSystem := range []bool{true, false} {
-			clientPath, version, err := findInstalledClientDllForChannel(key, checkSystem)
-			if err == errNoClientDLLFound {
-				continue
+			for _, view := range []uint32{registry.WOW64_32KEY, registry.WOW64_64KEY} {
+				clientPath, version, err := findInstalledClientDllForChannel(uuid, checkSystem, view)
+				if err != nil {
+					continue
+				}
+				version.channel = kChannelName[channel]
+				return clientPath, version, nil
 			}
-			if err != nil {
-				return "", nil, err
-			}
-
-			version.channel = kChannelName[channel]
-			return clientPath, version, nil
 		}
+	}
+	if clientPath, ver, ok := findClientDllInStandardDirs(currentArch()); ok {
+		return clientPath, ver, nil
 	}
 	return "", nil, errNoClientDLLFound
 }
 
-func findInstalledClientDllForChannel(subKey string, system bool) (clientPath string, clientVersion *version, err error) {
+func currentArch() string {
+	switch runtime.GOARCH {
+	case "arm64":
+		return "arm64"
+	case "amd64":
+		return "x64"
+	case "386":
+		return "x86"
+	default:
+		return ""
+	}
+}
+
+// HasMismatchedArchWebView2 reports whether a WebView2 Runtime is installed on
+// this machine for a different CPU architecture (for example 32-bit x86 on a
+// 64-bit amd64 client), which explains why the runtime cannot be loaded.
+func HasMismatchedArchWebView2() bool {
+	want := currentArch()
+	for _, alt := range []string{"x86", "x64", "arm64"} {
+		if alt == want {
+			continue
+		}
+		if _, _, ok := findClientDllInStandardDirs(alt); ok {
+			return true
+		}
+	}
+	return false
+}
+
+func findInstalledClientDllForChannel(uuid string, system bool, wowView uint32) (clientPath string, clientVersion *version, err error) {
 	key := registry.LOCAL_MACHINE
 	if !system {
 		key = registry.CURRENT_USER
 	}
 
-	regKey, err := registry.OpenKey(key, subKey, registry.READ|registry.WOW64_32KEY)
+	if folder := readRegistryWebViewFolder(key, kInstallKeyPath+uuid, wowView); folder != "" {
+		if dllPath, ver, ok := validateVersionedFolder(folder, currentArch()); ok {
+			return dllPath, ver, nil
+		}
+	}
+	if folder := readRegistryClientsFolder(key, kClientsKeyPath+uuid, wowView); folder != "" {
+		if dllPath, ver, ok := validateVersionedFolder(folder, currentArch()); ok {
+			return dllPath, ver, nil
+		}
+	}
+	return "", nil, errNoClientDLLFound
+}
+
+func readRegistryWebViewFolder(root registry.Key, subKey string, wowView uint32) string {
+	regKey, err := registry.OpenKey(root, subKey, registry.READ|wowView)
 	if err != nil {
-		return "", nil, mapFindErr(err)
+		return ""
 	}
 	defer regKey.Close()
-
-	embeddedEdgeSubFolder, _, err := regKey.GetStringValue("EBWebView")
+	folder, _, err := regKey.GetStringValue("EBWebView")
 	if err != nil {
-		return "", nil, mapFindErr(err)
+		return ""
 	}
+	return folder
+}
 
-	if embeddedEdgeSubFolder == "" {
-		return "", nil, errNoClientDLLFound
-	}
-
-	versionString := filepath.Base(embeddedEdgeSubFolder)
-	version, err := parseVersion(versionString)
+func readRegistryClientsFolder(root registry.Key, subKey string, wowView uint32) string {
+	regKey, err := registry.OpenKey(root, subKey, registry.READ|wowView)
 	if err != nil {
-		return "", nil, errNoClientDLLFound
+		return ""
 	}
-
-	if version.compare(minimumCompatibleVersion) < 0 {
-		return "", nil, errNoClientDLLFound
+	defer regKey.Close()
+	location, _, err := regKey.GetStringValue("location")
+	if err != nil || location == "" {
+		return ""
 	}
-
-	dllPath, err := findEmbeddedClientDll(embeddedEdgeSubFolder)
-	if err != nil {
-		return "", nil, mapFindErr(err)
+	pv, _, err := regKey.GetStringValue("pv")
+	if err != nil || pv == "" {
+		return ""
 	}
+	return filepath.Join(location, pv)
+}
 
-	return dllPath, &version, nil
+func validateVersionedFolder(folder, arch string) (string, *version, bool) {
+	if folder == "" || arch == "" {
+		return "", nil, false
+	}
+	ver, err := parseVersion(filepath.Base(folder))
+	if err != nil || ver.compare(minimumCompatibleVersion) < 0 {
+		return "", nil, false
+	}
+	dllPath := filepath.Join(folder, "EBWebView", arch, "EmbeddedBrowserWebView.dll")
+	if _, err := os.Stat(dllPath); err != nil {
+		return "", nil, false
+	}
+	return dllPath, &ver, true
+}
+
+func standardWebView2Roots() []string {
+	candidates := []string{}
+	for _, base := range []string{os.Getenv("ProgramFiles(x86)"), os.Getenv("ProgramFiles"), os.Getenv("LOCALAPPDATA")} {
+		if base == "" {
+			continue
+		}
+		candidates = append(candidates,
+			filepath.Join(base, "Microsoft", "EdgeWebView", "Application"),
+			filepath.Join(base, "Microsoft", "Edge", "Application"),
+		)
+	}
+	return candidates
+}
+
+func findClientDllInStandardDirs(arch string) (string, *version, bool) {
+	return findClientDllInRoots(standardWebView2Roots(), arch)
+}
+
+func findClientDllInRoots(roots []string, arch string) (string, *version, bool) {
+	if arch == "" {
+		return "", nil, false
+	}
+	var bestPath string
+	var bestVer version
+	found := false
+	for _, root := range roots {
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			if !entry.IsDir() {
+				continue
+			}
+			dllPath, ver, ok := validateVersionedFolder(filepath.Join(root, entry.Name()), arch)
+			if !ok {
+				continue
+			}
+			if !found || ver.compare(bestVer) > 0 {
+				bestPath = dllPath
+				bestVer = *ver
+				found = true
+			}
+		}
+		if found {
+			return bestPath, &bestVer, true
+		}
+	}
+	return "", nil, false
 }
