@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/dbtime"
 )
 
 // PostgreSQL implementation of accountStore. The columns are created by the
@@ -68,6 +70,44 @@ func (s *postgresStore) accountFlags(ctx context.Context, id string) (accountFla
 	flags.LastLoginAt = parseStamp(lastLogin)
 	flags.CreatedAt = parseStamp(created)
 	return flags, nil
+}
+
+// sessionUserWithFlags loads the session, active user, and account policy flags
+// in a single PostgreSQL JOIN, cutting 3 sequential queries per request to 1.
+func (s *postgresStore) sessionUserWithFlags(ctx context.Context, tokenHash string) (Session, User, accountFlags, error) {
+	var (
+		session Session
+		user    User
+		flags   accountFlags
+		expires dbtime.Time
+		changed sql.NullString
+		created sql.NullString
+	)
+	err := s.database.QueryRowContext(ctx, `
+		SELECT s.user_id, s.expires_at,
+		       u.id, u.username, u.role, u.enabled,
+		       u.must_change_password, u.password_changed_at, u.created_at, u.totp_enabled
+		FROM sessions s
+		JOIN users u ON u.id = s.user_id
+		WHERE s.token_hash = $1
+		  AND u.deleted_at IS NULL
+		  AND u.status = 'active'
+		  AND (u.expires_at IS NULL OR u.expires_at > CURRENT_TIMESTAMP)`, tokenHash).
+		Scan(&session.UserID, &expires, &user.ID, &user.Username, &user.Role, &user.Enabled,
+			&flags.MustChangePassword, &changed, &created, &flags.MFAEnabled)
+	if err != nil {
+		return Session{}, User{}, accountFlags{}, err
+	}
+	if expires.Valid {
+		session.ExpiresAt = expires.Time.UTC()
+	}
+	flags.Username = user.Username
+	flags.Role = user.Role
+	flags.PasswordChangedAt = parseStamp(changed)
+	if !changed.Valid {
+		flags.PasswordChangedAt = parseStamp(created)
+	}
+	return session, user, flags, nil
 }
 
 func (s *postgresStore) setMustChangePassword(ctx context.Context, id string, value bool) error {

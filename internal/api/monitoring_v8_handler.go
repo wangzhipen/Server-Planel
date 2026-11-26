@@ -1,9 +1,10 @@
 package api
 
 import (
-	"encoding/json"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -182,7 +183,18 @@ func (h *MonitoringV8Handler) PanelData(c *gin.Context) {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "code": "MONITORING_UNAVAILABLE", "message": "monitoring history is unavailable"})
 		return
 	}
-	data, err := h.Observability.Prometheus.QueryPanel(c.Request.Context(), c.Query("panel"), hostID, time.Unix(from, 0), time.Unix(to, 0))
+	panelName := c.Query("panel")
+	cacheKey := fmt.Sprintf("panel:%s:%s:%d:%d", hostID, panelName, from/15, to/15)
+	if h.Observability.Cache != nil {
+		if raw, ok := h.Observability.Cache.GetTrend(cacheKey); ok {
+			var cached monitoring.PanelData
+			if json.Unmarshal(raw, &cached) == nil {
+				c.JSON(http.StatusOK, gin.H{"success": true, "hostId": hostID, "panel": cached.Panel, "from": cached.From, "to": cached.To, "step": cached.Step, "series": cached.Series})
+				return
+			}
+		}
+	}
+	data, err := h.Observability.Prometheus.QueryPanel(c.Request.Context(), panelName, hostID, time.Unix(from, 0), time.Unix(to, 0))
 	if errors.Is(err, monitoring.ErrPrometheusUnavailable) {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "code": "MONITORING_UNAVAILABLE", "message": "monitoring history is unavailable"})
 		return
@@ -190,6 +202,11 @@ func (h *MonitoringV8Handler) PanelData(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": "PANEL_QUERY_FAILED", "message": "the panel could not be read"})
 		return
+	}
+	if h.Observability.Cache != nil {
+		if raw, marshalErr := json.Marshal(data); marshalErr == nil {
+			h.Observability.Cache.SetTrend(cacheKey, raw)
+		}
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "hostId": hostID, "panel": data.Panel, "from": data.From, "to": data.To, "step": data.Step, "series": data.Series})
 }
@@ -214,7 +231,15 @@ func (h *MonitoringV8Handler) PanelBaseline(c *gin.Context) {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "code": "MONITORING_UNAVAILABLE", "message": "monitoring history is unavailable"})
 		return
 	}
-	baselines, err := h.Observability.Prometheus.QueryPanelBaselines(c.Request.Context(), c.Query("panel"), hostID, time.Unix(at, 0))
+	panelName := c.Query("panel")
+	cacheKey := fmt.Sprintf("panel-baseline:%s:%s:%d", hostID, panelName, at/60)
+	if h.Observability.Cache != nil {
+		if raw, ok := h.Observability.Cache.GetTrend(cacheKey); ok {
+			c.JSON(http.StatusOK, gin.H{"success": true, "hostId": hostID, "panel": panelName, "baselines": json.RawMessage(raw)})
+			return
+		}
+	}
+	baselines, err := h.Observability.Prometheus.QueryPanelBaselines(c.Request.Context(), panelName, hostID, time.Unix(at, 0))
 	if errors.Is(err, monitoring.ErrPrometheusUnavailable) {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "code": "MONITORING_UNAVAILABLE", "message": "monitoring history is unavailable"})
 		return
@@ -223,7 +248,12 @@ func (h *MonitoringV8Handler) PanelBaseline(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": "PANEL_QUERY_FAILED", "message": "the baseline could not be read"})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "hostId": hostID, "panel": c.Query("panel"), "baselines": baselines})
+	if h.Observability.Cache != nil {
+		if raw, marshalErr := json.Marshal(baselines); marshalErr == nil {
+			h.Observability.Cache.SetTrend(cacheKey, raw)
+		}
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "hostId": hostID, "panel": panelName, "baselines": baselines})
 }
 
 // Top ranks a host's busiest processes or containers over a window.

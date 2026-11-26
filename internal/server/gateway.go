@@ -113,6 +113,7 @@ func NewGateway(config Config) *Gateway {
 		}),
 	}
 	group := engine.Group("/api/v8")
+	group.Use(GzipMiddleware())
 	group.Use(middleware...)
 	gateway.group = group
 	ws := engine.Group("/ws/v8")

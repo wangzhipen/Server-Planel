@@ -50,8 +50,8 @@ func OpenRuntime(ctx context.Context, dsn, schemaPath string, allowRemote bool) 
 	if db == nil {
 		return closeRuntime(errors.New("open PostgreSQL SQL compatibility bridge"))
 	}
-	db.SetMaxOpenConns(8)
-	db.SetMaxIdleConns(8)
+	db.SetMaxOpenConns(24)
+	db.SetMaxIdleConns(16)
 	db.SetConnMaxLifetime(30 * time.Minute)
 	db.SetConnMaxIdleTime(5 * time.Minute)
 	return &Runtime{Pool: pool, DB: db}, nil

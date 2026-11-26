@@ -16,6 +16,7 @@ import (
 
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"golang.org/x/sync/singleflight"
 )
 
 type HostReader interface {
@@ -163,7 +164,8 @@ type ObservabilityService struct {
 	// AgentAway says the host's Agent is not connected. A stale sample from
 	// a host whose Agent is away is the host being offline, as every other
 	// page says, not data that is merely late (B6-01).
-	AgentAway func(ctx context.Context, hostID string) bool
+	AgentAway   func(ctx context.Context, hostID string) bool
+	trendsGroup singleflight.Group
 }
 
 // agentGone turns a stale Agent host whose Agent is not connected into an
@@ -241,6 +243,31 @@ func (s *ObservabilityService) Summary(ctx context.Context, user hosts.User) (Su
 		}
 		wg.Wait()
 	}
+	// Pre-fetch Prometheus sample freshness concurrently across online hosts
+	// instead of doing sequential per-host HTTP round-trips inside the loop.
+	promSamples := make(map[string]bool, len(items))
+	if prometheusReady && s.Prometheus != nil && s.Current != nil {
+		var pmu sync.Mutex
+		var pwg sync.WaitGroup
+		pslots := make(chan struct{}, 8)
+		for _, host := range items {
+			entry := samples[host.ID]
+			if entry.err != nil || entry.sample.CapturedAt.IsZero() || !sampleCurrent(entry.sample, now) {
+				continue
+			}
+			pwg.Add(1)
+			go func(hostID string) {
+				defer pwg.Done()
+				pslots <- struct{}{}
+				defer func() { <-pslots }()
+				ok := s.prometheusHasSample(ctx, hostID, now)
+				pmu.Lock()
+				promSamples[hostID] = ok
+				pmu.Unlock()
+			}(host.ID)
+		}
+		pwg.Wait()
+	}
 	for _, host := range items {
 		mode := collectionMode(host)
 		agentState := "not_applicable"
@@ -260,7 +287,7 @@ func (s *ObservabilityService) Summary(ctx context.Context, user hosts.User) (Su
 			if sampleCurrent(sample, now) {
 				item.Status, item.MonitoringState = "online", "healthy"
 				item.Readiness = ReadinessConnected
-				hostPrometheusReady := prometheusReady && s.prometheusHasSample(ctx, host.ID, now)
+				hostPrometheusReady := prometheusReady && promSamples[host.ID]
 				if hostPrometheusReady {
 					item.Readiness = ReadinessReady
 				} else if s.Prometheus != nil && !prometheusHealthy {
@@ -499,7 +526,7 @@ func (s *ObservabilityService) Trends(ctx context.Context, user hosts.User, host
 		return Trends{}, errors.New("unsupported monitoring range")
 	}
 	result := Trends{Success: true, HostID: host.ID, Range: rangeValue.Name, Availability: Availability{State: "no_data"}, Points: []TrendPoint{}}
-	cacheKey := "trends:" + user.ID + ":" + host.ID + ":" + rangeValue.Name
+	cacheKey := "trends:" + host.ID + ":" + rangeValue.Name
 	if s.Cache != nil {
 		if raw, ok := s.Cache.GetTrend(cacheKey); ok {
 			var cached Trends
@@ -509,28 +536,58 @@ func (s *ObservabilityService) Trends(ctx context.Context, user hosts.User, host
 		}
 	}
 	if s.Prometheus != nil {
-		for _, metric := range []MetricName{MetricCPU, MetricMemory, MetricDisk, MetricNetworkReceive, MetricNetworkTransmit} {
-			series, queryErr := s.Prometheus.QueryRange(ctx, metric, host.ID, rangeValue.Name)
-			if queryErr != nil {
-				result.Availability = Availability{State: "unavailable", Reason: "Prometheus trend query failed"}
-				if s.Cache != nil {
-					if raw, marshalErr := json.Marshal(result); marshalErr == nil {
-						s.Cache.SetTrend(cacheKey, raw)
+		val, _, _ := s.trendsGroup.Do(cacheKey, func() (any, error) {
+			metrics := []MetricName{MetricCPU, MetricMemory, MetricDisk, MetricNetworkReceive, MetricNetworkTransmit}
+			type seriesOut struct {
+				metric MetricName
+				points []TrendPoint
+				err    error
+			}
+			results := make([]seriesOut, len(metrics))
+			var wg sync.WaitGroup
+			for i, metric := range metrics {
+				wg.Add(1)
+				go func(idx int, m MetricName) {
+					defer wg.Done()
+					series, queryErr := s.Prometheus.QueryRange(ctx, m, host.ID, rangeValue.Name)
+					if queryErr != nil {
+						results[idx] = seriesOut{metric: m, err: queryErr}
+						return
 					}
+					pts := make([]TrendPoint, 0, len(series.Points))
+					for _, point := range series.Points {
+						pts = append(pts, TrendPoint{CapturedAt: time.Unix(point.Timestamp, 0).UTC(), Metric: string(m), Value: point.Value})
+					}
+					results[idx] = seriesOut{metric: m, points: pts}
+				}(i, metric)
+			}
+			wg.Wait()
+
+			built := Trends{Success: true, HostID: host.ID, Range: rangeValue.Name, Availability: Availability{State: "no_data"}, Points: []TrendPoint{}}
+			for _, item := range results {
+				if item.err != nil {
+					built.Availability = Availability{State: "unavailable", Reason: "Prometheus trend query failed"}
+					if s.Cache != nil {
+						if raw, marshalErr := json.Marshal(built); marshalErr == nil {
+							s.Cache.SetTrend(cacheKey, raw)
+						}
+					}
+					return built, nil
 				}
-				return result, nil
+				built.Points = append(built.Points, item.points...)
 			}
-			for _, point := range series.Points {
-				result.Points = append(result.Points, TrendPoint{CapturedAt: time.Unix(point.Timestamp, 0).UTC(), Metric: string(metric), Value: point.Value})
+			if len(built.Points) > 0 {
+				built.Availability = Availability{State: "available"}
 			}
-		}
-		if len(result.Points) > 0 {
-			result.Availability = Availability{State: "available"}
-		}
-		if s.Cache != nil {
-			if raw, marshalErr := json.Marshal(result); marshalErr == nil {
-				s.Cache.SetTrend(cacheKey, raw)
+			if s.Cache != nil {
+				if raw, marshalErr := json.Marshal(built); marshalErr == nil {
+					s.Cache.SetTrend(cacheKey, raw)
+				}
 			}
+			return built, nil
+		})
+		if built, ok := val.(Trends); ok {
+			return built, nil
 		}
 		return result, nil
 	}

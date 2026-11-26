@@ -201,7 +201,58 @@ func (s *Service) Snapshot(ctx context.Context, user hosts.User) (Snapshot, erro
 		}
 		wg.Wait()
 	}
-	for _, host := range items {
+	// Pre-fetch per-host Agent, Inventory, Docker, and Desktop states
+	// concurrently instead of running 4 sequential DB/service calls per host.
+	type hostExtras struct {
+		agentRec   agent.Record
+		agentOK    bool
+		inventory  []inventory.Item
+		dockerSnap dockerservice.Snapshot
+		dockerOK   bool
+		desktopCap remote.Capability
+		desktopOK  bool
+	}
+	extras := make([]hostExtras, len(items))
+	if len(items) > 0 {
+		var ewg sync.WaitGroup
+		eslots := make(chan struct{}, 8)
+		for idx, h := range items {
+			ewg.Add(1)
+			go func(i int, host hosts.Host) {
+				defer ewg.Done()
+				eslots <- struct{}{}
+				defer func() { <-eslots }()
+				var ex hostExtras
+				if host.ConnectionMode == "agent" && s.Agents != nil {
+					if rec, err := s.Agents.ByHost(ctx, host.ID); err == nil {
+						ex.agentRec = rec
+						ex.agentOK = true
+					}
+				}
+				if allowRemote && s.Inventory != nil {
+					if inv, err := s.Inventory.List(ctx, host.ID); err == nil {
+						ex.inventory = inv
+					}
+				}
+				if allowRemote && s.Docker != nil {
+					if snap, err := s.Docker.Snapshot(ctx, host.ID); err == nil {
+						ex.dockerSnap = snap
+						ex.dockerOK = true
+					}
+				}
+				if allowRemote && s.Desktop != nil {
+					if capInfo, err := s.Desktop.Capability(ctx, user, host.ID); err == nil {
+						ex.desktopCap = capInfo
+						ex.desktopOK = true
+					}
+				}
+				extras[i] = ex
+			}(idx, h)
+		}
+		ewg.Wait()
+	}
+	for idx, host := range items {
+		ex := extras[idx]
 		detail := HostDetail{ID: host.ID, Name: host.Name, Address: host.Address, Mode: host.ConnectionMode, OS: host.OS, Status: "offline", Monitoring: "unavailable", Tunnel: "unavailable", RemoteDesktop: "unavailable"}
 		if strings.Contains(strings.ToLower(host.OS), "windows") {
 			result.Hosts.Windows++
@@ -211,7 +262,8 @@ func (s *Service) Snapshot(ctx context.Context, user hosts.User) (Snapshot, erro
 		if host.ConnectionMode == "agent" {
 			result.Hosts.Agent++
 			if s.Agents != nil {
-				if record, readErr := s.Agents.ByHost(ctx, host.ID); readErr == nil {
+				if ex.agentOK {
+					record := ex.agentRec
 					detail.AgentID, detail.AgentVersion, detail.LastHeartbeat = record.AgentID, record.Version, record.LastHeartbeat
 					if record.Status == "online" {
 						result.Hosts.Online++
@@ -259,28 +311,25 @@ func (s *Service) Snapshot(ctx context.Context, user hosts.User) (Snapshot, erro
 				detail.Monitoring = "unavailable"
 			}
 		}
-		if allowRemote && s.Inventory != nil {
-			if items, inventoryErr := s.Inventory.List(ctx, host.ID); inventoryErr == nil {
-				applyInventory(&detail, items)
-			}
+		if allowRemote && s.Inventory != nil && len(ex.inventory) > 0 {
+			applyInventory(&detail, ex.inventory)
 		}
-		if allowRemote && s.Docker != nil {
-			if snapshot, dockerErr := s.Docker.Snapshot(ctx, host.ID); dockerErr == nil {
-				if snapshot.Host.Installed {
-					detail.Docker = snapshot.Host.Status
-					if detail.Docker == "" {
-						detail.Docker = "installed"
-					}
+		if allowRemote && s.Docker != nil && ex.dockerOK {
+			snapshot := ex.dockerSnap
+			if snapshot.Host.Installed {
+				detail.Docker = snapshot.Host.Status
+				if detail.Docker == "" {
+					detail.Docker = "installed"
 				}
-				for _, container := range snapshot.Containers {
-					if strings.Contains(strings.ToLower(container.Status), "up") || strings.Contains(strings.ToLower(container.Status), "running") {
-						detail.RunningServices++
-					}
+			}
+			for _, container := range snapshot.Containers {
+				if strings.Contains(strings.ToLower(container.Status), "up") || strings.Contains(strings.ToLower(container.Status), "running") {
+					detail.RunningServices++
 				}
 			}
 		}
 		if allowRemote && s.Desktop != nil {
-			if capability, capabilityErr := s.Desktop.Capability(ctx, user, host.ID); capabilityErr == nil && capability.Supported {
+			if ex.desktopOK && ex.desktopCap.Supported {
 				detail.RemoteDesktop = "ready"
 				result.RemoteDesktop.Ready++
 			} else {

@@ -1,5 +1,14 @@
 [
   {
+    "release": 442,
+    "date": "2026-11-27",
+    "items": [
+      {"area":"panel","zh":"全链路 API 响应加速（无需额外 Redis）：/api/v8 网关与 Nginx 全面开启 HTTP Gzip 压缩（自动跳过 SSE/WebSocket/文件下载），大幅降低监控、总览与目录 JSON 外网传输体积","en":"End-to-end API response acceleration (no Redis required): enabled HTTP Gzip compression across the /api/v8 gateway (skipping SSE/WebSocket/downloads) and Nginx, cutting WAN JSON payload size by 5x-10x"},
+      {"area":"panel","zh":"消除 Prometheus 串行扇出与缓存击穿：监控总览并发检测各主机 Prometheus 采样、趋势 5 项指标并发查询并接入 singleflight 防击穿，监控面板数据与基线接入内存缓存","en":"Eliminated Prometheus serial fan-out and cache stampedes: concurrent per-host Prometheus freshness checks in monitoring overview, parallel 5-metric trend queries with singleflight dedupe, and in-memory caching for panel data and baselines"},
+      {"area":"panel","zh":"远端刷新并发化与数据库性能调优：Docker 快照并行拉取容器与镜像并接入 singleflight 去重；鉴权路径将 3 条串行 SQL 合并为单条 PostgreSQL JOIN；PG 连接池扩容至 24/16；全局运维总览每主机状态改为并发拉取消除 N+1 阻塞","en":"Parallelized remote refresh & PostgreSQL tuning: Docker snapshot fetches containers and images in parallel with singleflight dedupe; collapsed 3 per-request auth queries into a single PostgreSQL JOIN; raised PG pool to 24/16; parallelized per-host dashboard hydration"}
+    ]
+  },
+  {
     "release": 441,
     "date": "2026-11-26",
     "items": [

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent"
@@ -14,6 +15,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
 	"golang.org/x/crypto/ssh"
+	"golang.org/x/sync/singleflight"
 )
 
 var (
@@ -35,6 +37,7 @@ type Controller struct {
 	Direct              *remote.DirectResolver
 	SSH                 remote.Connector
 	HostKey             ssh.HostKeyCallback
+	refreshGroup        singleflight.Group
 }
 
 func (c *Controller) ValidateRequest(request protocol.DockerRequest) error {
@@ -161,6 +164,17 @@ func (c *Controller) refresh(ctx context.Context, user hosts.User, hostID, expec
 	if expectedMode != "" && expectedMode != hostAccessMode(host) {
 		return Snapshot{}, ErrAccessModeChanged
 	}
+	sfKey := hostID + ":" + expectedMode + ":" + hostAccessMode(host)
+	val, sfErr, _ := c.refreshGroup.Do(sfKey, func() (any, error) {
+		return c.refreshUncached(ctx, executor, hostID)
+	})
+	if sfErr != nil {
+		return Snapshot{}, sfErr
+	}
+	return val.(Snapshot), nil
+}
+
+func (c *Controller) refreshUncached(ctx context.Context, executor DockerExecutor, hostID string) (Snapshot, error) {
 	status, err := executor.Status(ctx)
 	if err != nil {
 		return Snapshot{}, err
@@ -180,14 +194,29 @@ func (c *Controller) refresh(ctx context.Context, user hosts.User, hostID, expec
 	containers := []Container{}
 	images := []Image{}
 	if status.Status.Running {
-		containerResponse, containerErr := executor.ListContainers(ctx)
+		var (
+			containerResponse protocol.DockerResponse
+			imageResponse     protocol.DockerResponse
+			containerErr      error
+			imageErr          error
+			wg                sync.WaitGroup
+		)
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			containerResponse, containerErr = executor.ListContainers(ctx)
+		}()
+		go func() {
+			defer wg.Done()
+			imageResponse, imageErr = executor.ListImages(ctx)
+		}()
+		wg.Wait()
 		if containerErr != nil {
 			return Snapshot{}, containerErr
 		}
 		for _, item := range containerResponse.Containers {
 			containers = append(containers, Container{ContainerID: item.ContainerID, Name: item.Name, Image: item.Image, Status: item.Status, Managed: item.Managed, Ports: item.Ports, CreatedAt: parseAgentTime(item.CreatedAt), StartedAt: item.StartedAt, FinishedAt: item.FinishedAt})
 		}
-		imageResponse, imageErr := executor.ListImages(ctx)
 		if imageErr != nil {
 			return Snapshot{}, imageErr
 		}

@@ -124,12 +124,33 @@ func (s *Service) Login(ctx context.Context, username, password string) (Session
 	return session, user, nil
 }
 func (s *Service) CurrentUser(ctx context.Context, token string) (User, error) {
-	session, err := s.store.Session(ctx, tokenKey(token))
+	key := tokenKey(token)
+	if joined, ok := s.store.(interface {
+		sessionUserWithFlags(context.Context, string) (Session, User, accountFlags, error)
+	}); ok {
+		session, user, flags, err := joined.sessionUserWithFlags(ctx, key)
+		if err != nil {
+			return User{}, ErrUnauthorized
+		}
+		if !session.ExpiresAt.After(s.now()) {
+			_ = s.store.DeleteSession(ctx, key)
+			return User{}, ErrUnauthorized
+		}
+		if !user.Enabled {
+			return User{}, ErrUnauthorized
+		}
+		s.touch(ctx, token)
+		policy := s.cachedPolicy(ctx)
+		user.MustChangePassword = flags.MustChangePassword || passwordExpired(policy, flags.PasswordChangedAt, s.now())
+		user.MFASetupRequired = policy.RequireMFAForAdmins && user.Role == RoleAdmin && !flags.MFAEnabled
+		return user, nil
+	}
+	session, err := s.store.Session(ctx, key)
 	if err != nil {
 		return User{}, ErrUnauthorized
 	}
 	if !session.ExpiresAt.After(s.now()) {
-		_ = s.store.DeleteSession(ctx, tokenKey(token))
+		_ = s.store.DeleteSession(ctx, key)
 		return User{}, ErrUnauthorized
 	}
 	user, err := s.store.User(ctx, session.UserID)
