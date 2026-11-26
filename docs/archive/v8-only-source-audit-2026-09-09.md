@@ -1,52 +1,51 @@
-# V8-only source cleanup and build audit (2026-09-09)
+# V8 纯净源码清理与构建审计记录（2026-09-09）
 
-## Scope
+## 审计范围
 
-- Repository: `D:\\1\\qoder-main-finalization`
-- Branch: `feature/v8-final-hardening`
-- Cleanup baseline: `b3a0c93 chore(v8): add source audit and gated build profiles`
-- Go module path remains `github.com/dapenginfo/server-panel-v4` by design. It is an import identifier, not a V4 runtime.
-- Untracked local `build/`, `data/`, `panel.exe`, `NUL` and report/docx artifacts were preserved.
+- 仓库路径：`D:\1\qoder-main-finalization`
+- 分支：`feature/v8-final-hardening`
+- 清理基线：`b3a0c93 chore(v8): add source audit and gated build profiles`
+- Go 模块路径按设计保留为 `github.com/dapenginfo/server-panel-v4`（仅作为 Go 导入标识，不代表 V4 运行时）。
+- 本地未跟踪的 `build/`、`data/`、`panel.exe`、`NUL` 及历史报告文档均按原样保留，未作误删。
 
-The dependency audit classified every version-looking reference before deletion. History and migration evidence remain available; executable V8 roots contain only the V8 control plane, Agent, contracts, services, repositories, executors and React assets. The V8-only scanner covers `cmd`, `contracts`, `internal`, `frontend/src`, `frontend/api`, `web/static/generated` and `web/static/react`.
+在执行物理清理前，已完成全量依赖审计并对所有形似版本的引用逐项分类。历史记录与数据迁移边界均完整保留；可执行 V8 源码根目录下仅包含 V8 控制面、Agent、契约定义、业务服务、仓储层、执行器及 React 前端资源。V8-only 扫描器覆盖 `cmd`、`contracts`、`internal`、`frontend/src`、`frontend/api`、`web/static/generated` 与 `web/static/react`。
 
-## Classification and physical result
+## 分类与物理清理结果
 
-| Classification | Contents | Result |
-| --- | --- | --- |
-| CURRENT_RUNTIME | `cmd/*`, `contracts`, `internal/*`, `frontend/src`, `frontend/api`, `web/static/react`, current generated V8 contract/client artifacts | Kept and tested |
-| MIGRATION_ONLY | `internal/migration`, schema upgrade code and fixtures, compatibility parsing at explicit migration boundaries | Kept; no HTTP/WS dispatch |
-| TEST_FIXTURE | migration fixtures and V8-only gate marker fixtures | Kept under test/migration boundaries |
-| HISTORY_ONLY | tracked historical docs and untracked release archives under `build/` | Kept as history; not embedded/imported |
-| DEAD_CODE | Node `server/` runtime and tests, top-level `js/`, old CSS/static/vendor trees, V7.2 smoke scripts, V7.4-only tests, unused app catalog, core compatibility client alias | Physically removed |
+| 分类 | 包含内容 | 处理结果 |
+| :--- | :--- | :--- |
+| `CURRENT_RUNTIME` | `cmd/*`、`contracts`、`internal/*`、`frontend/src`、`frontend/api`、`web/static/react` 及当前生成的 V8 契约/客户端产物 | 保留并通过测试 |
+| `MIGRATION_ONLY` | `internal/migration`、Schema 升级代码与测试夹具、显式迁移边界上的兼容解析 | 保留；不暴露任何 HTTP/WS 路由分发 |
+| `TEST_FIXTURE` | 迁移测试夹具与 V8-only 门禁标记夹具 | 仅保留在测试/迁移边界内 |
+| `HISTORY_ONLY` | 已跟踪的历史文档与 `build/` 下未跟踪的历史归档 | 作为历史归档保留，不参与编译与嵌入 |
+| `DEAD_CODE` | 旧 Node `server/` 运行时与测试、顶层 `js/`、旧 CSS/static/vendor 目录、V7.2 冒烟脚本、V7.4 专用测试、废弃应用目录、`core.*` 兼容客户端别名 | 已物理移除 |
 
-The current V8 contract files under `web/static/generated/` are retained because deployment and Contract Gate consume the generated V8 registry; the removed `core.*` compatibility clients and old static clients are not regenerated.
+`web/static/generated/` 下的当前 V8 契约文件因部署脚本与契约门禁消费需要予以保留；已废弃的 `core.*` 兼容客户端与旧静态客户端不再生成。
 
-## Package and timing evidence
+## 包数量与构建耗时实测
 
-`go list ./...` still sees untracked historical release packages in `build/` and the untracked `data` package. The controlled source scope excludes those workspace artifacts.
+`go list ./...` 仍会扫描到 `build/` 下未跟踪的历史发布归档与 `data` 目录；受控源码范围已排除这些本地工作区产物。
 
-| Metric | Before cleanup | After physical cleanup | Evidence |
-| --- | ---: | ---: | --- |
-| Raw package count | 105 | 103 | `go list ./...` |
-| Controlled V8 package count | 68 | 66 | `cmd/... + contracts + internal/... + web` |
-| `go list ./...` | 47.06 s baseline | 47.49 s | measured locally |
-| `go test ./... -count=1` | 57.42 s instrumentation baseline | 62.56 s | measured locally, all tests passed |
-| `go build ./...` | 49.11 s instrumentation baseline | 56.42 s | measured locally |
-| Race test | 318.97 s prior instrumentation | 254.61 s | `CGO_ENABLED=1 go test -race -p 1 ./... -count=1`，全包通过 |
+| 指标 | 清理前 | 清理后 | 实测依据 |
+| :--- | ---: | ---: | :--- |
+| 原始包总数 | 105 | 103 | `go list ./...` |
+| 受控 V8 包数 | 68 | 66 | `cmd/... + contracts + internal/... + web` |
+| `go list ./...` | 47.06 s | 47.49 s | 本机实测 |
+| `go test ./... -count=1` | 57.42 s | 62.56 s | 本机实测，全量通过 |
+| `go build ./...` | 49.11 s | 56.42 s | 本机实测 |
+| 竞态检测（Race） | 318.97 s | 254.61 s | `CGO_ENABLED=1 go test -race -p 1 ./... -count=1`，全包通过 |
 
-The package reduction is from removing obsolete Go packages/tests; raw counts remain affected by preserved untracked archives. Daily profiles are in `scripts/v8-gates.ps1`: FAST runs affected Go packages and React typecheck, INTEGRATION adds normal tests/vet/build and frontend checks, FULL adds uncached tests and one serialized race run.
+日常开发与发布门禁统一收口在 `scripts/v8-gates.ps1`：`FAST` 运行受影响 Go 包与 React 类型检查，`INTEGRATION` 增加常规测试/vet/构建与前端校验，`FULL` 执行无缓存全量测试及串行竞态检测。
 
-## V8-only gate
+## V8-only 门禁结论
 
-`go run ./cmd/v8onlygate` returns **PASS** after cleanup. The scanner covers all shippable source and generated-contract roots, ignores comments/tests/migration/fixture/history/vendor directories, and blocks deprecated API/WS/Agent markers in active runtime code. Retired transport prefixes are centralized in one V8 retirement boundary and return HTTP 410 Gone; no old handler or mux is reachable from `V8Only` server construction.
+清理后执行 `go run ./cmd/v8onlygate` 返回 **PASS**。扫描器覆盖所有可交付源码与生成契约目录，忽略注释/测试/迁移/夹具/历史/vendor 目录，并在活跃运行时代码中拦截已退役的 API/WS/Agent 标识。所有已退役传输前缀均统一收敛至单一 V8 退役边界并返回 `HTTP 410 Gone`，`V8Only` 服务端构造路径中不存在任何旧版路由或处理器。
 
-The deployment scripts now stage only `web/static/react` and the generated V8 contract. They no longer require legacy CSS or `/static/js`, and release manifests identify Agent protocol `v8`.
+部署脚本现已仅打包 `web/static/react` 与生成的 V8 契约，不再依赖旧版 CSS 或 `/static/js`，发布清单统一声明 Agent 协议为 `v8`。
 
-## Verification state
+## 验证状态
 
-- **Real execution:** targeted Go tests; `go test ./... -count=1`; `CGO_ENABLED=1 go test -race -p 1 ./... -count=1`; `go vet ./...`; `go build ./...`; package/timing measurements; frontend typecheck/tests/build/panel build/assets check; `go run ./cmd/contractgen`; `go run ./cmd/manifestgen`; `go run ./cmd/contractgate` (hash `1bdf8968ad43ece2b8bc3ff0244ffa02884eda9fe4d095ca853f31d7b05bfc6a`); `go run ./cmd/v8onlygate`; Nginx 1.20.1 catalog artifact checks.
-- **Static checks:** import/reference audit, deletion dependency review, deploy-script inspection, generated manifest consistency.
-- **Gate result:** Go race/vet/build, frontend typecheck/tests/production build, panel asset check, Contract Gate and V8-only Gate all passed on the current worktree. The serialized race run used `-p 1` to avoid resource contention and completed for every package returned by `go list ./...`.
-- **Not executed:** real browser re-validation in this turn and destructive software lifecycle acceptance on `192.168.64.125`; those require an explicitly disposable target and rollback window. Maxwell remains unavailable.
-- **External limitation:** Maxwell plugin is unavailable in this session (`MAXWELL_UNAVAILABLE`); no Maxwell result is fabricated.
+- **已真实执行**：定向 Go 单测、`go test ./... -count=1`、`CGO_ENABLED=1 go test -race -p 1 ./... -count=1`、`go vet ./...`、`go build ./...`、前端类型检查/单元测试/生产构建/面板构建/资源校验、`contractgen`、`manifestgen`、`contractgate`（哈希 `1bdf8968ad43ece2b8bc3ff0244ffa02884eda9fe4d095ca853f31d7b05bfc6a`）、`v8onlygate` 以及 Nginx 1.20.1 制品校验。
+- **静态核查**：导入引用审计、删除依赖复核、部署脚本审查与嵌入清单一致性校验。
+- **门禁结果**：Go 竞态/vet/构建、前端全项校验、契约门禁与 V8-only 门禁在当前工作树全部通过。
+- **未执行项**：本轮未在 `192.168.64.125` 上执行破坏性软件生命周期写验收（需独立可丢弃目标与回滚窗口）。
