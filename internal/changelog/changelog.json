@@ -1,5 +1,14 @@
 [
   {
+    "release": 445,
+    "date": "2026-11-27",
+    "items": [
+      {"area":"panel","zh":"服务管理页 2K/4K 全视口满铺与一键实时追踪：服务列表改为全视口纵向撑满，Linux 服务行新增一键「实时追踪」按钮，直达终端执行 journalctl -fu 流式排障","en":"Services full-viewport layout & one-click live follow: service list stretches to full viewport height on 2K/4K screens, with a one-click Follow button opening journalctl -fu in Terminal"},
+      {"area":"panel","zh":"文件在线编辑器宽屏 IDE 体验升级：解除编辑器 44rem/768px 宽高限制，大屏自动扩展至 94vw × (100dvh - 3rem)，编辑 Nginx / Compose / 代码文件更高效","en":"Wide-screen IDE-grade file editor: expanded the file editor dialog to 94vw × (100dvh - 3rem) on large displays for editing configs and code comfortably"},
+      {"area":"panel","zh":"修复离线主机拖死全局总览/监控接口导致「请求较慢已等待百秒」问题：为单台主机的指标采集与远程桌面探测增加 4–5 秒独立超时熔断，并在慢请求提示条悬停展示具体接口路径","en":"Fixed offline hosts stalling global dashboard/monitoring APIs for 120s+: added 4-5s per-host timeouts on metric collection and desktop capability probes, and added slow-path tooltips to SlowRequestIndicator"}
+    ]
+  },
+  {
     "release": 444,
     "date": "2026-11-27",
     "items": [

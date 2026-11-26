@@ -33,7 +33,7 @@ export function FileManagerFooter({ fm }: { fm: FileManagerController }) {
         open={Boolean(editor)}
         onOpenChange={(open) => !open && closeEditor()}
       >
-        <DialogContent className="flex h-[min(44rem,calc(var(--panel-viewport-height,100dvh)-2rem))] max-w-3xl flex-col overflow-hidden" data-testid="file-editor">
+        <DialogContent className="flex h-[calc(var(--panel-viewport-height,100dvh)-3rem)] max-w-[min(80rem,94vw)] flex-col overflow-hidden" data-testid="file-editor">
           <DialogHeader>
             <DialogTitle>
               {t("core.editorTitle", { name: editor?.name || "" })}

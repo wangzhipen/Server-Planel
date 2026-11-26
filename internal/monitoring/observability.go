@@ -235,7 +235,9 @@ func (s *ObservabilityService) Summary(ctx context.Context, user hosts.User) (Su
 				defer wg.Done()
 				slots <- struct{}{}
 				defer func() { <-slots }()
-				sample, collectErr := s.Current.Collect(ctx, user, hostID)
+				collectCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+				sample, collectErr := s.Current.Collect(collectCtx, user, hostID)
+				cancel()
 				mu.Lock()
 				samples[hostID] = collected{sample: sample, err: collectErr}
 				mu.Unlock()

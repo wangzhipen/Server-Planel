@@ -193,7 +193,9 @@ func (s *Service) Snapshot(ctx context.Context, user hosts.User) (Snapshot, erro
 				defer wg.Done()
 				slots <- struct{}{}
 				defer func() { <-slots }()
-				sample, collectErr := s.Monitor.Collect(ctx, user, hostID)
+				collectCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+				sample, collectErr := s.Monitor.Collect(collectCtx, user, hostID)
+				cancel()
 				mu.Lock()
 				samples[hostID] = collected{sample: sample, err: collectErr}
 				mu.Unlock()
@@ -241,10 +243,12 @@ func (s *Service) Snapshot(ctx context.Context, user hosts.User) (Snapshot, erro
 					}
 				}
 				if allowRemote && s.Desktop != nil {
-					if capInfo, err := s.Desktop.Capability(ctx, user, host.ID); err == nil {
+					capCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+					if capInfo, err := s.Desktop.Capability(capCtx, user, host.ID); err == nil {
 						ex.desktopCap = capInfo
 						ex.desktopOK = true
 					}
+					cancel()
 				}
 				extras[i] = ex
 			}(idx, h)

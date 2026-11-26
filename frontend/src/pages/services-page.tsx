@@ -20,7 +20,10 @@ import {
   Pause,
   Plus,
   Settings2,
+  TerminalSquare,
 } from "lucide-react";
+import "@/i18n/pages/services-craft";
+import { openAppPath } from "@/lib/app-navigate";
 import { v8Api } from "@/api/v8";
 import { ServiceActionDialog, type ServiceActionReport, type ServiceActionRun } from "@/pages/service-action-dialog";
 import { BatchServiceDialog, NewServiceDialog, UnitDialog, logLineClass } from "@/pages/services-unit";
@@ -328,7 +331,7 @@ export function ServicesPage({
   const busy = !effectiveHostReady || pending?.phase === "running";
 
   return (
-    <div className="space-y-4">
+    <div className="flex h-full min-h-0 flex-col gap-4">
       {!locked && (
         <Select
           aria-label={t("common.selectHost")}
@@ -347,8 +350,8 @@ export function ServicesPage({
       {!effectiveHostReady && (
         <HostAvailabilityNotice state={availabilityState} message={effectiveHostReadyMessage} />
       )}
-      <Card>
-        <CardContent className="space-y-3 pt-5">
+      <Card className="flex min-h-0 flex-1 flex-col">
+        <CardContent className="flex min-h-0 flex-1 flex-col gap-3 pt-5">
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative min-w-40 flex-1 sm:max-w-xs">
               <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
@@ -401,7 +404,7 @@ export function ServicesPage({
           ) : !visibleServices.length ? (
             <p className="py-10 text-center text-sm text-muted-foreground">{localize("没有匹配的服务", "No matching services")}</p>
           ) : (
-            <ul className="divide-y rounded-xl border">
+            <ul className="min-h-0 flex-1 divide-y overflow-auto rounded-xl border">
               {visibleServices.map((service) => {
                 const name = service.name;
                 const serviceStatus = service.status || "unknown";
@@ -445,6 +448,18 @@ export function ServicesPage({
                       <Button variant="ghost" size="sm" disabled={!effectiveHostReady || !service.canViewLogs} onClick={() => setLogsService(name)}>
                         <FileText className="h-4 w-4" />{t("common.logs")}
                       </Button>
+                      {linuxHost && activeHostId && /^[a-zA-Z0-9@._:-]+$/.test(name) && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={!effectiveHostReady}
+                          title={t("servicesCraft.followTerminal")}
+                          onClick={() => openAppPath(`/hosts/${encodeURIComponent(activeHostId)}/terminal?command=${encodeURIComponent(`journalctl -fu ${name} -n 100`)}`)}
+                        >
+                          <TerminalSquare className="h-4 w-4" />
+                          <span className="hidden xl:inline">{t("servicesCraft.followShort")}</span>
+                        </Button>
+                      )}
                       {isAdmin && linuxHost && (
                         <Button variant="ghost" size="sm" disabled={!effectiveHostReady} title={localize("单元文件、自动重启、资源限制和依赖", "Unit file, restart policy, limits and dependencies")} onClick={() => setUnitService(name)}>
                           <Settings2 className="h-4 w-4" />{localize("配置", "Configure")}
