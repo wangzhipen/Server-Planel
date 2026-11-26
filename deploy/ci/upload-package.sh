@@ -1,11 +1,21 @@
 #!/usr/bin/env bash
 # upload-package.sh <file> <remote directory under the deploy user's home>
 #
-# Copies the release package to the panel server (ssh host "panel") in
-# several pieces over parallel connections: one connection from GitHub to the
-# server tops out around 1 MB/s and now and then stalls for many minutes.
-# Each piece has its own time limit and is sent again when it runs over;
-# the server joins the pieces and checks the whole file's SHA-256.
+# Gets the release package to the panel server (ssh host "panel").
+#
+# First choice, only what changed: the server keeps the unpacked previous
+# package in <remote directory>/stage, and rsync sends just the parts of the
+# files that differ (most of a release is the same binaries with a new
+# version string, and unchanged web assets). The server then checks every
+# file against the package's SHA-256 list. The answer, for the next step, is
+# "remote=stage" in $GITHUB_OUTPUT.
+#
+# Otherwise (no rsync on either side, or it fails or stalls), the whole
+# package goes in several pieces over parallel connections: one connection
+# from GitHub to the server tops out around 1 MB/s and now and then stalls
+# for many minutes. Each piece has its own time limit and is sent again when
+# it runs over; the server joins the pieces and checks the whole file's
+# SHA-256. The answer is "remote=<file name>".
 set -euo pipefail
 file=${1:?file}
 dest=${2:?remote directory}
@@ -18,6 +28,46 @@ case "$name" in (*[!A-Za-z0-9._-]*|''|.*) echo "invalid file name: $name" >&2; e
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+
+answer() {
+  [ -z "${GITHUB_OUTPUT:-}" ] || echo "remote=$1" >> "$GITHUB_OUTPUT"
+}
+summary() {
+  echo "$1"
+  [ -z "${GITHUB_STEP_SUMMARY:-}" ] || echo "$1" >> "$GITHUB_STEP_SUMMARY"
+}
+
+delta() {
+  [ "${UPLOAD_DELTA:-1}" = 1 ] || return 1
+  command -v rsync >/dev/null || { echo "no rsync here; sending the whole package"; return 1; }
+  # shellcheck disable=SC2029
+  ssh panel "command -v rsync >/dev/null && install -d -m 700 '$dest' '$dest/stage'" || { echo "no rsync on the server; sending the whole package"; return 1; }
+  local tree=$work/tree start try sent
+  mkdir "$tree"
+  tar -xzf "$file" -C "$tree"
+  (cd "$tree" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum) > "$work/manifest.sha256"
+  start=$(date +%s)
+  for try in $(seq 1 "$tries"); do
+    # --partial keeps what a stalled try already sent; the next try goes on from there.
+    if sent=$(timeout "${UPLOAD_DELTA_TIMEOUT:-300}" rsync -a --delete --partial -z --timeout=60 --stats \
+        -e ssh "$tree/" "panel:$dest/stage/" | sed -n 's/^Total bytes sent: //p'); then
+      timeout 60 scp -q "$work/manifest.sha256" "panel:$dest/manifest.sha256" || continue
+      # shellcheck disable=SC2029
+      if ssh panel "cd '$dest/stage' && sha256sum -c --quiet ../manifest.sha256 && [ \"\$(find . -type f | wc -l)\" = \"\$(wc -l < ../manifest.sha256)\" ]"; then
+        summary "Package upload: only what changed, ${sent:-?} bytes sent in $(( $(date +%s) - start ))s ($(( $(stat -c %s "$file") / 1048576 )) MB package)."
+        answer stage
+        return 0
+      fi
+      echo "::warning::the server's copy does not match the package after try $try"
+    else
+      echo "::warning::sending the changes: try $try of $tries did not finish"
+    fi
+  done
+  return 1
+}
+if delta; then exit 0; fi
+echo "::notice::sending the whole package instead of only what changed"
+
 split -n "$parts" -d -a 2 "$file" "$work/$name.part"
 sum=$(sha256sum "$file" | cut -d' ' -f1)
 # shellcheck disable=SC2029  # the names were checked above
@@ -41,7 +91,5 @@ for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
 ssh panel "cd '$dest' && cat '$name'.part* > '$name.tmp' && echo '$sum  $name.tmp' | sha256sum -c --quiet && mv '$name.tmp' '$name' && rm -f '$name'.part*"
 seconds=$(( $(date +%s) - start ))
 size=$(stat -c %s "$file")
-echo "uploaded $name ($((size / 1048576)) MB) in ${seconds}s over $parts connections"
-if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-  echo "Package upload: $((size / 1048576)) MB in ${seconds}s over $parts connections." >> "$GITHUB_STEP_SUMMARY"
-fi
+summary "Package upload: whole package, $((size / 1048576)) MB in ${seconds}s over $parts connections."
+answer "$name"

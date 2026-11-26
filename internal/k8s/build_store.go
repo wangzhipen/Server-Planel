@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -157,6 +158,35 @@ func (s Store) saveBuild(ctx context.Context, build Build) error {
 ON CONFLICT (id) DO UPDATE SET commit_sha=excluded.commit_sha, image=excluded.image, state=excluded.state, finished_at=excluded.finished_at, log_key=excluded.log_key, data=excluded.data`,
 		build.ID, build.ClusterID, build.Repo, build.Ref, build.Commit, build.Image, build.State, stampText(build.StartedAt), stampText(build.FinishedAt), build.LogKey, build.SourceID, string(data))
 	return err
+}
+
+// setBuildTaskID records a build's task without touching anything else: the
+// task may already be saving the build (its image, commit, state), and a plain
+// read-then-save here could write an older copy over those fields.
+func (s Store) setBuildTaskID(ctx context.Context, id, taskID string) error {
+	for range 20 {
+		var data string
+		if err := s.DB.QueryRowContext(ctx, `SELECT data FROM k8s_builds WHERE id=?`, id).Scan(&data); err != nil {
+			return err
+		}
+		var build Build
+		if err := json.Unmarshal([]byte(data), &build); err != nil {
+			return err
+		}
+		if build.TaskID == taskID {
+			return nil
+		}
+		build.TaskID = taskID
+		next, _ := json.Marshal(build)
+		result, err := s.DB.ExecContext(ctx, `UPDATE k8s_builds SET data=? WHERE id=? AND data=?`, string(next), id, data)
+		if err != nil {
+			return err
+		}
+		if n, err := result.RowsAffected(); err == nil && n == 1 {
+			return nil
+		}
+	}
+	return fmt.Errorf("build %s kept changing while recording its task", id)
 }
 
 func (s Store) build(ctx context.Context, id string) (Build, error) {
