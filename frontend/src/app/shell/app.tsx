@@ -2,7 +2,6 @@
 import { copyText } from "@/lib/clipboard";
 import { DESKTOP_TAB_LIMIT, desktopPost, isDesktop, loadDesktopTabs, openDesktopTab, panelOrigin, saveDesktopTabs, type DesktopActions } from "@/lib/desktop";
 import { AccountGate } from "@/components/account-gate";
-import { ReauthHost } from "@/components/reauth-host";
 import { WorkspaceRouteContext, requestWorkspaceLeave } from "@/lib/workspace-leave";
 import { useVisualViewport } from "@/hooks/use-visual-viewport";
 import { Suspense, lazy, useEffect, useRef, useState } from "react";
@@ -25,7 +24,8 @@ const CommandPalette = lazy(() => import("@/components/command-palette").then((m
 const KeyboardShortcuts = lazy(() => import("@/components/keyboard-shortcuts").then((module) => ({ default: module.KeyboardShortcuts })));
 // The getting-started tour (first sign-in of a new account, or the user menu)
 // and the account's mail language load after the first page.
-// The recycle-bin name prompt (LA7) is needed only once a delete is refused.
+// The recycle-bin name prompt (LA7) and re-auth dialog load on demand.
+const ReauthHost = lazy(() => import("@/components/reauth-host").then((module) => ({ default: module.ReauthHost })));
 const RecoveryConfirmHost = lazy(() => import("@/components/recovery-confirm-host").then((module) => ({ default: module.RecoveryConfirmHost })));
 // The connection strip first checks 30 s in, so it can load after the first page.
 const ConnectionBanner = lazy(() => import("@/components/connection-banner").then((module) => ({ default: module.ConnectionBanner })));
@@ -53,7 +53,7 @@ function AppFrame() {
       homeLabel={t("nav.dashboard.label")}
       onHome={() => window.location.assign(appPath("/"))}
     >
-      <ReauthHost />
+      <Suspense fallback={null}><ReauthHost /></Suspense>
       <Suspense fallback={null}><RecoveryConfirmHost /></Suspense>
       <AccountGate>
         <AppContent />

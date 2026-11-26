@@ -170,3 +170,8 @@ export function PreferenceEffects({ alerts, onNavigate }: { alerts?: FiringAlert
 
   return null;
 }
+
+export function HeaderPreferenceEffects({ onNavigate }: { onNavigate: (path: string) => void }) {
+  const alerts = useFiringAlerts();
+  return <PreferenceEffects alerts={alerts} onNavigate={onNavigate} />;
+}

@@ -195,6 +195,18 @@ func main() {
 	}
 	setProxySetting(config.Proxy)
 	if version, _ := webviewloader.GetAvailableCoreWebView2BrowserVersionString(""); version == "" {
+		exeDir := ""
+		if cur, err := os.Executable(); err == nil {
+			exeDir = filepath.Dir(cur)
+		}
+		if bundled := findBundledWebView2Installer(exeDir); bundled != "" {
+			if messageBox(0, text(config.Lang,
+				"运行面板需要 64 位 Microsoft Edge WebView2 运行时。已在程序目录检测到离线安装包，是否立即安装？",
+				"64-bit Microsoft Edge WebView2 Runtime is required. An offline installer was found beside the program — run it now?"), "Server Panel", mbYesNo|mbIconInfo) == idYes {
+				_ = exec.Command(bundled).Start()
+			}
+			return
+		}
 		prompt := text(config.Lang,
 			"运行面板需要 64 位 Microsoft Edge WebView2 运行时，这台电脑尚未安装兼容版本。\n\n点击「是」将直接下载微软官方在线安装程序（自动匹配当前系统架构，安装完成后重新打开本程序即可）。",
 			"64-bit Microsoft Edge WebView2 Runtime is required to run Server Panel and no compatible version was found.\n\nClick Yes to download the official Microsoft Evergreen Bootstrapper (auto-matches your system architecture), then reopen Server Panel.")

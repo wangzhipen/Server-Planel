@@ -490,23 +490,25 @@ func (e *Exporter) senderFor(settings Settings, sealed, name string) (sender, er
 		}
 		client := e.Client
 		if client == nil {
-			client = &http.Client{
-				Timeout: 20 * time.Second,
-				Transport: &http.Transport{
-					Proxy:                 http.ProxyFromEnvironment,
-					DialContext:           netguard.Dialer(10*time.Second, true).DialContext,
-					TLSHandshakeTimeout:   10 * time.Second,
-					ResponseHeaderTimeout: 15 * time.Second,
-					IdleConnTimeout:       60 * time.Second,
-				},
-				CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-			}
+			client = defaultWebhookClient
 		}
 		return func(ctx context.Context, events []Event) error {
 			return sendWebhook(ctx, client, settings.Webhook.URL, secret, events, e.now())
 		}, nil
 	}
 	return nil, ErrInvalid
+}
+
+var defaultWebhookClient = &http.Client{
+	Timeout: 20 * time.Second,
+	Transport: &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		DialContext:           netguard.Dialer(10*time.Second, true).DialContext,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ResponseHeaderTimeout: 15 * time.Second,
+		IdleConnTimeout:       60 * time.Second,
+	},
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
 // Test sends one test event to a destination now.

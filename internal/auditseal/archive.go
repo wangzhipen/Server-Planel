@@ -262,11 +262,14 @@ func (a *Archiver) fail(ctx context.Context, id string, cause error) {
 }
 
 func (a *Archiver) archiveOne(ctx context.Context, targetID string, row oplog.Segment) error {
+	if len(a.Key) == 0 {
+		return ErrUnavailable
+	}
 	reader, current, err := a.Logs.OpenSegment(ctx, row.ID)
 	if err != nil {
 		return err
 	}
-	plain, err := io.ReadAll(reader)
+	plain, err := io.ReadAll(io.LimitReader(reader, 256<<20))
 	reader.Close()
 	if err != nil {
 		return err
@@ -366,6 +369,9 @@ func (a *Archiver) Import(ctx context.Context, segmentID string) (Archived, erro
 		return item, err
 	}
 	if !present {
+		if len(a.Key) == 0 {
+			return item, ErrUnavailable
+		}
 		reader, err := a.Remote.Get(ctx, item.TargetID, item.RemoteKey)
 		if err != nil {
 			return item, fmt.Errorf("the archive target cannot be read: %w", err)

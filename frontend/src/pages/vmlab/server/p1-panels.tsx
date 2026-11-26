@@ -84,7 +84,7 @@ export function ServerVMSnapshotsTab({ instanceId, onReverted }: { instanceId: s
   const list = query.data?.snapshots || [];
 
   async function create() {
-    const snapName = name.trim() || `snap-${new Date().toISOString().replace(/[-:T.]/g, "").slice(0, 14)}`;
+    const snapName = name.trim() || `snap-${new Date().toISOString().replace(/[T.:-]/g, "").slice(0, 14)}`;
     setBusy("create");
     try {
       await v8Api.call("POST", `/api/v8/vmlab/instances/${encodeURIComponent(instanceId)}/snapshots`, { name: snapName, note: note.trim() });

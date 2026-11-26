@@ -36,7 +36,12 @@ func RegisterSecurityP0P1Routes(group *gin.RouterGroup, handler *SecurityP0P1Han
 }
 
 func (h *SecurityP0P1Handler) ExternalSurfaceScan(c *gin.Context) {
-	if _, ok := actorFromContext(c); !ok {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	if actor.Role != "admin" {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "admin access required"})
 		return
 	}
 	var in generated.V8SecuritySurfaceInput
@@ -106,7 +111,12 @@ func (h *SecurityP0P1Handler) K8sPosture(c *gin.Context) {
 }
 
 func (h *SecurityP0P1Handler) ListFleetBans(c *gin.Context) {
-	if _, ok := actorFromContext(c); !ok {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	if actor.Role != "admin" {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "admin access required"})
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "bans": security.ListFleetBans(c.Request.Context())})
@@ -115,6 +125,10 @@ func (h *SecurityP0P1Handler) ListFleetBans(c *gin.Context) {
 func (h *SecurityP0P1Handler) CreateFleetBan(c *gin.Context) {
 	actor, ok := actorFromContext(c)
 	if !ok {
+		return
+	}
+	if actor.Role != "admin" {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "admin access required"})
 		return
 	}
 	var in security.FleetBanInput
@@ -152,6 +166,10 @@ func (h *SecurityP0P1Handler) CreateFleetBan(c *gin.Context) {
 func (h *SecurityP0P1Handler) LiftFleetBan(c *gin.Context) {
 	actor, ok := actorFromContext(c)
 	if !ok {
+		return
+	}
+	if actor.Role != "admin" {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "admin access required"})
 		return
 	}
 	ip, err := security.MarkFleetBanLifted(c.Request.Context(), c.Param("banId"))

@@ -179,6 +179,9 @@ func dataDir() string {
 	if dataDirVal != "" {
 		return dataDirVal
 	}
+	if recorded := recordedDataDir(); recorded != "" {
+		return recorded
+	}
 	base := os.Getenv("LOCALAPPDATA")
 	if base == "" {
 		base, _ = os.UserConfigDir()

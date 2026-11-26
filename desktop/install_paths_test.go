@@ -63,3 +63,17 @@ func TestNormalizeInstallDirAppendsAppNameForNonEmptyFolder(t *testing.T) {
 		t.Fatalf("empty dir = %q, want %q", got, empty)
 	}
 }
+
+func TestFindBundledWebView2Installer(t *testing.T) {
+	dir := t.TempDir()
+	if got := findBundledWebView2Installer(dir); got != "" {
+		t.Fatalf("empty dir = %q, want empty", got)
+	}
+	installer := filepath.Join(dir, "MicrosoftEdgeWebView2RuntimeInstallerX64.exe")
+	if err := os.WriteFile(installer, []byte("MZ"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := findBundledWebView2Installer(dir); got != installer {
+		t.Fatalf("got = %q, want %q", got, installer)
+	}
+}

@@ -169,8 +169,12 @@ type Check struct {
 // ErrNotPackage means the upload is not an evidence package.
 var ErrNotPackage = errors.New("not an evidence package")
 
-// maxEntry bounds what verification reads per file.
-const maxEntry = 2 << 30
+// maxEntry bounds what verification reads per file; maxTotalVerify bounds
+// cumulative decompressed bytes across the entire archive to block ZIP bombs.
+const (
+	maxEntry       = 2 << 30
+	maxTotalVerify = 1 << 30
+)
 
 // Verify checks a package: every file against the manifest and the
 // manifest against its signature.
@@ -182,6 +186,9 @@ func Verify(reader io.ReaderAt, size int64, key []byte) (Check, error) {
 	}
 	files := map[string]*zip.File{}
 	for _, file := range archive.File {
+		if _, dup := files[file.Name]; dup {
+			return check, ErrNotPackage
+		}
 		files[file.Name] = file
 	}
 	manifestFile := files[manifestName]
@@ -216,10 +223,15 @@ func Verify(reader io.ReaderAt, size int64, key []byte) (Check, error) {
 		names = append(names, name)
 	}
 	sort.Strings(names)
+	remaining := int64(maxTotalVerify)
 	for _, name := range names {
 		file := files[name]
 		if file == nil {
 			check.Missing = append(check.Missing, name)
+			continue
+		}
+		if remaining <= 0 {
+			check.Changed = append(check.Changed, name)
 			continue
 		}
 		body, err := file.Open()
@@ -227,10 +239,12 @@ func Verify(reader io.ReaderAt, size int64, key []byte) (Check, error) {
 			check.Changed = append(check.Changed, name)
 			continue
 		}
+		limit := min(int64(maxEntry), remaining)
 		hash := sha256.New()
-		_, err = io.Copy(hash, io.LimitReader(body, maxEntry))
+		written, err := io.Copy(hash, io.LimitReader(body, limit+1))
 		body.Close()
-		if err != nil || hex.EncodeToString(hash.Sum(nil)) != manifest.Files[name] {
+		remaining -= written
+		if err != nil || written > limit || hex.EncodeToString(hash.Sum(nil)) != manifest.Files[name] {
 			check.Changed = append(check.Changed, name)
 		}
 	}

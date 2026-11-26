@@ -487,7 +487,7 @@ func (s *Sealer) Verify(ctx context.Context, days int) (Check, error) {
 	for index, item := range seals {
 		var envelope Envelope
 		var record Record
-		if json.Unmarshal(item.Envelope, &envelope) != nil || json.Unmarshal(envelope.Seal, &record) != nil || !hmac.Equal([]byte(Sign(s.Key, envelope.Seal)), []byte(envelope.Signature)) || digest(envelope.Seal) != item.Digest {
+		if len(s.Key) == 0 || json.Unmarshal(item.Envelope, &envelope) != nil || json.Unmarshal(envelope.Seal, &record) != nil || !hmac.Equal([]byte(Sign(s.Key, envelope.Seal)), []byte(envelope.Signature)) || digest(envelope.Seal) != item.Digest {
 			out.Problems = append(out.Problems, Problem{Day: item.Day, Kind: "signature"})
 			continue
 		}
@@ -554,7 +554,7 @@ func (s *Sealer) Verify(ctx context.Context, days int) (Check, error) {
 func VerifyFile(key, data []byte) (Record, bool) {
 	var envelope Envelope
 	var record Record
-	if json.Unmarshal(data, &envelope) != nil || json.Unmarshal(envelope.Seal, &record) != nil {
+	if len(key) == 0 || json.Unmarshal(data, &envelope) != nil || json.Unmarshal(envelope.Seal, &record) != nil {
 		return record, false
 	}
 	return record, hmac.Equal([]byte(strings.ToLower(Sign(key, envelope.Seal))), []byte(strings.ToLower(envelope.Signature)))

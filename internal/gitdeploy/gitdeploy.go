@@ -97,6 +97,7 @@ type App struct {
 	Branch        string       `json:"branch"`
 	Dir           string       `json:"dir"`
 	Build         string       `json:"build"`
+	PreDeploy     string       `json:"preDeploy,omitempty"`
 	Deploy        string       `json:"deploy"`
 	HealthURL     string       `json:"healthUrl"`
 	HealthSeconds int          `json:"healthSeconds"`
@@ -219,7 +220,7 @@ func (s *Service) Get(ctx context.Context, id string) (App, error) {
 func normalize(app App) (App, error) {
 	app.Name, app.HostID, app.Repo = strings.TrimSpace(app.Name), strings.TrimSpace(app.HostID), strings.TrimSpace(app.Repo)
 	app.Branch, app.Dir = strings.TrimSpace(app.Branch), strings.TrimRight(strings.TrimSpace(app.Dir), "/")
-	app.Build, app.Deploy, app.HealthURL = strings.TrimSpace(app.Build), strings.TrimSpace(app.Deploy), strings.TrimSpace(app.HealthURL)
+	app.Build, app.PreDeploy, app.Deploy, app.HealthURL = strings.TrimSpace(app.Build), strings.TrimSpace(app.PreDeploy), strings.TrimSpace(app.Deploy), strings.TrimSpace(app.HealthURL)
 	if app.Branch == "" {
 		app.Branch = "main"
 	}
@@ -239,7 +240,7 @@ func normalize(app App) (App, error) {
 		return app, invalid("部署目录需为至少两级的绝对路径，例如 /opt/apps/web")
 	case app.Deploy == "":
 		return app, invalid("请填写部署命令")
-	case strings.ContainsAny(app.Build+app.Deploy, "\x00") || len(app.Build) > 2000 || len(app.Deploy) > 2000:
+	case strings.ContainsAny(app.Build+app.PreDeploy+app.Deploy, "\x00") || len(app.Build) > 2000 || len(app.PreDeploy) > 2000 || len(app.Deploy) > 2000:
 		return app, invalid("构建或部署命令太长")
 	case app.HealthURL != "" && !healthRule.MatchString(app.HealthURL):
 		return app, invalid("健康检查地址需为 http(s) 网址")
@@ -689,7 +690,7 @@ fi
 	}
 	return `set -u
 D=` + shellQuote(app.Dir) + `; R="$D/releases"; REPO=` + shellQuote(app.Repo) + `; BRANCH=` + shellQuote(app.Branch) + `
-BUILD=` + shellQuote(app.Build) + `; DEPLOY=` + shellQuote(app.Deploy) + `; HEALTH=` + shellQuote(app.HealthURL) + `; HT=` + strconv.Itoa(app.HealthSeconds) + `; KEEP=` + strconv.Itoa(app.Keep) + `
+BUILD=` + shellQuote(app.Build) + `; PREDEPLOY=` + shellQuote(app.PreDeploy) + `; DEPLOY=` + shellQuote(app.Deploy) + `; HEALTH=` + shellQuote(app.HealthURL) + `; HT=` + strconv.Itoa(app.HealthSeconds) + `; KEEP=` + strconv.Itoa(app.Keep) + `
 ENVB64=` + shellQuote(envB64) + `
 mkdir -p "$R" || { echo "__FAILED__ 无法创建 $R"; exit 0; }
 if [ -e "$D/current" ] && [ ! -L "$D/current" ]; then echo "__FAILED__ $D/current 已存在且不是符号链接，请先移走它"; exit 0; fi
@@ -699,9 +700,22 @@ deploy() { ( cd "$D/current" && set -a && . ./.env && set +a && sh -c "$DEPLOY" 
 check() {
   [ ` + health + ` = 1 ] || return 0
   echo "==> health check $HEALTH (up to ${HT}s)"
-  i=0; while [ "$i" -lt "$HT" ]; do curl -fsS -o /dev/null -m 5 "$HEALTH" 2>/dev/null && { echo "healthy"; return 0; }; sleep 3; i=$((i+3)); done
+  i=0; while [ "$i" -lt "$HT" ]; do
+    if command -v curl >/dev/null 2>&1; then
+      curl -fsS -o /dev/null -m 5 "$HEALTH" 2>/dev/null && { echo "healthy"; return 0; }
+    elif command -v wget >/dev/null 2>&1; then
+      wget -qO- -T 5 "$HEALTH" >/dev/null 2>&1 && { echo "healthy"; return 0; }
+    else
+      return 1
+    fi
+    sleep 3; i=$((i+3))
+  done
   return 1
 }
+if [ -n "$PREDEPLOY" ] && [ -n "$P" ] && [ -d "$P" ] && [ "${P%/}" != "${T%/}" ]; then
+  echo "==> pre-deploy"
+  ( cd "$P" && set -a && . ./.env && set +a && sh -c "$PREDEPLOY" ) 2>&1 || { rm -rf -- "$T"; echo "__FAILED__ 发布前备份/前置脚本失败，没有切换版本"; exit 0; }
+fi
 switch "$T" || { echo "__FAILED__ 无法把 current 指向新版本"; exit 0; }
 echo "==> deploy"
 if deploy && check; then

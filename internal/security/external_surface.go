@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/netguard"
 )
 
 // External Attack Surface Scan (design O5): inspects a host's public IP or
@@ -136,7 +138,7 @@ func ScanExternalSurface(ctx context.Context, in ExternalSurfaceInput) (External
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			d := net.Dialer{Timeout: 2200 * time.Millisecond}
+			d := netguard.Dialer(2200*time.Millisecond, in.AllowLoopback)
 			conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort(target, strconv.Itoa(sp.port)))
 			if err != nil {
 				return
@@ -160,7 +162,7 @@ func ScanExternalSurface(ctx context.Context, in ExternalSurfaceInput) (External
 
 	// 2. TLS inspection if 443 is open
 	if open443 {
-		report.TLS = probeExternalTLS(target, 443)
+		report.TLS = probeExternalTLS(ctx, target, 443, in.AllowLoopback)
 		if !report.TLS.Valid {
 			report.Score -= 15
 		} else if report.TLS.DaysLeft < 14 {
@@ -174,7 +176,7 @@ func ScanExternalSurface(ctx context.Context, in ExternalSurfaceInput) (External
 		if open443 {
 			scheme = "https"
 		}
-		report.SensitivePaths = probeSensitivePaths(ctx, scheme+"://"+target)
+		report.SensitivePaths = probeSensitivePaths(ctx, scheme+"://"+target, in.AllowLoopback)
 	}
 
 	// 4. Compute score & high-risk count
@@ -201,17 +203,21 @@ func ScanExternalSurface(ctx context.Context, in ExternalSurfaceInput) (External
 	return report, nil
 }
 
-func probeExternalTLS(target string, port int) SurfaceTLSInfo {
+func probeExternalTLS(ctx context.Context, target string, port int, allowPrivate bool) SurfaceTLSInfo {
 	info := SurfaceTLSInfo{Checked: true}
-	dialer := &net.Dialer{Timeout: 4 * time.Second}
-	conn, err := tls.DialWithDialer(dialer, "tcp", net.JoinHostPort(target, strconv.Itoa(port)), &tls.Config{
-		ServerName: target,
-		MinVersion: tls.VersionTLS10,
-	})
+	dialer := &tls.Dialer{
+		NetDialer: netguard.Dialer(4*time.Second, allowPrivate),
+		Config: &tls.Config{
+			ServerName: target,
+			MinVersion: tls.VersionTLS10,
+		},
+	}
+	rawConn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(target, strconv.Itoa(port)))
 	if err != nil {
 		info.Error = err.Error()
 		return info
 	}
+	conn := rawConn.(*tls.Conn)
 	defer conn.Close()
 	state := conn.ConnectionState()
 	info.Valid = true
@@ -237,9 +243,15 @@ func probeExternalTLS(target string, port int) SurfaceTLSInfo {
 	return info
 }
 
-func probeSensitivePaths(ctx context.Context, baseURL string) []SurfacePathFinding {
+func probeSensitivePaths(ctx context.Context, baseURL string, allowPrivate bool) []SurfacePathFinding {
+	tr := &http.Transport{
+		DialContext:         netguard.Dialer(4*time.Second, allowPrivate).DialContext,
+		TLSHandshakeTimeout: 4 * time.Second,
+	}
+	defer tr.CloseIdleConnections()
 	client := &http.Client{
-		Timeout: 4 * time.Second,
+		Timeout:   4 * time.Second,
+		Transport: tr,
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		},

@@ -31,6 +31,7 @@ const (
 
 type installOptions struct {
 	Dir               string
+	DataDir           string
 	DesktopShortcut   bool
 	StartMenuShortcut bool
 	Autostart         bool
@@ -43,12 +44,20 @@ func defaultInstallDir() string {
 }
 
 func recordedInstallDir() string {
+	return readUninstallString("InstallLocation")
+}
+
+func recordedDataDir() string {
+	return readUninstallString("DataLocation")
+}
+
+func readUninstallString(name string) string {
 	key, err := registry.OpenKey(registry.CURRENT_USER, uninstallKey, registry.QUERY_VALUE)
 	if err != nil {
 		return ""
 	}
 	defer key.Close()
-	dir, _, err := key.GetStringValue("InstallLocation")
+	dir, _, err := key.GetStringValue(name)
 	if err != nil {
 		return ""
 	}
@@ -57,6 +66,25 @@ func recordedInstallDir() string {
 		return ""
 	}
 	return filepath.Clean(dir)
+}
+
+// findBundledWebView2Installer looks for an offline Microsoft Edge WebView2
+// installer placed beside ServerPanel.exe (for air-gapped / intranet deployments).
+func findBundledWebView2Installer(dir string) string {
+	if dir == "" {
+		return ""
+	}
+	for _, name := range []string{
+		"MicrosoftEdgeWebView2RuntimeInstallerX64.exe",
+		"MicrosoftEdgeWebview2Setup.exe",
+		"WebView2Setup.exe",
+	} {
+		candidate := filepath.Join(dir, name)
+		if info, err := os.Stat(candidate); err == nil && !info.IsDir() && info.Size() > 0 {
+			return candidate
+		}
+	}
+	return ""
 }
 
 func installDir() string {
@@ -168,6 +196,16 @@ func installFilesWithOptions(current string, opts installOptions) error {
 			logf("install QEMU pack: %v", err)
 		}
 	}
+	// If an offline WebView2 installer is bundled beside the exe, carry it over too.
+	if wv := findBundledWebView2Installer(filepath.Dir(current)); wv != "" && !strings.EqualFold(filepath.Dir(current), targetDir) {
+		if err := copyFile(wv, filepath.Join(targetDir, filepath.Base(wv))); err != nil {
+			logf("install bundled WebView2: %v", err)
+		}
+	}
+	if d := strings.TrimSpace(opts.DataDir); d != "" && filepath.IsAbs(d) {
+		dataDirVal = filepath.Clean(d)
+		_ = os.MkdirAll(dataDirVal, 0o700)
+	}
 	writeInstallEntriesWithOptions(opts)
 	if opts.Autostart {
 		if key, _, err := registry.CreateKey(registry.CURRENT_USER, runKey, registry.SET_VALUE); err == nil {
@@ -268,6 +306,11 @@ func writeInstallEntriesWithOptions(opts installOptions) {
 	_ = key.SetStringValue("Publisher", "Server Panel")
 	_ = key.SetStringValue("DisplayIcon", exe)
 	_ = key.SetStringValue("InstallLocation", installDir())
+	if d := strings.TrimSpace(opts.DataDir); d != "" && filepath.IsAbs(d) {
+		_ = key.SetStringValue("DataLocation", filepath.Clean(d))
+	} else if dataDirVal != "" && filepath.IsAbs(dataDirVal) {
+		_ = key.SetStringValue("DataLocation", filepath.Clean(dataDirVal))
+	}
 	_ = key.SetStringValue("UninstallString", fmt.Sprintf(`"%s" --uninstall`, exe))
 	_ = key.SetStringValue("QuietUninstallString", fmt.Sprintf(`"%s" --uninstall --quiet`, exe))
 	_ = key.SetDWordValue("NoModify", 1)

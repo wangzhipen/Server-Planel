@@ -1,5 +1,15 @@
 [
   {
+    "release": 438,
+    "date": "2026-11-26",
+    "items": [
+      {"area":"panel","zh":"前端首屏减负与零构建告警：消除 CSS 压缩语法告警与 guacamole-common-js 拆包警告，按需懒加载二次认证与告警音效模块，首屏体积降至 501 KB（entry 171 KB）","en":"Frontend bundle & build polish: eliminated CSS minify and guacamole-common-js chunk warnings, lazy-loaded re-auth and alert preference effects, reducing first-load bundle to 501 KB (entry 171 KB)"},
+      {"area":"panel","zh":"安全中心与审计防篡改深度加固：封堵外网攻击面扫描器绕过 netguard 的 SSRF 缺口，加固证据包 ZIP 验签防同名覆盖与解压炸弹，阻断空密钥伪造每日封存与固定密钥归档，补齐全局 IP 封禁管理接口管理员权限校验，修复 Webhook 审计导出连接池泄漏","en":"Security & audit hardening: enforced netguard SSRF protection across external surface scans, blocked duplicate-entry smuggling and decompression bombs in evidence ZIP verification, failed closed on empty seal/archive keys, restricted fleet-ban endpoints to admins, and fixed webhook export HTTP transport leaks"},
+      {"area":"client","zh":"Windows 客户端安装向导升级：新增自定义数据目录（配置/缓存/虚拟机）、原生安装进度条，以及离线 WebView2 安装包自动检测与随包复制，支持无外网环境开箱安装","en":"Windows Setup Wizard upgrade: added custom data directory selection (settings/cache/VMs), native install progress bar, and automatic detection & bundling of offline WebView2 installers for air-gapped PCs"},
+      {"area":"panel","zh":"运维闭环增强：Git 部署新增发布前备份/前置脚本钩子（失败不切换版本）与 wget 健康检查兜底；日志归类视图新增一键「AI 排查」；定期例行巡检新增 30 天主机到期、14 天 SSL 证书过期与备份恢复演练汇总","en":"Ops loop enhancements: added pre-deploy backup hook (aborts before switch on failure) and wget health-check fallback to Git Deploy, one-click AI triage on grouped log clusters, and host/SSL expiry + restore-drill coverage in scheduled inspections"}
+    ]
+  },
+  {
     "release": 437,
     "date": "2026-11-25",
     "items": [

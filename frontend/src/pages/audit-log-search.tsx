@@ -3,7 +3,8 @@
 // summary, and (administrators) choose what each host collects.
 import "@/i18n/pages/log-search";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Copy, Loader2, Plus, Settings, ShieldAlert, Trash2 } from "lucide-react";
+import { Copy, Loader2, Plus, Settings, ShieldAlert, Sparkles, Trash2 } from "lucide-react";
+import { askAI } from "@/lib/ask-ai";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n } from "@/i18n";
@@ -285,6 +286,16 @@ function ClusterView({ data }: { data?: SearchResponse }) {
               <p className="break-all font-mono text-xs">{cluster.pattern}</p>
               {cluster.sample !== cluster.pattern && <p className="break-all font-mono text-micro text-muted-foreground">{cluster.sample}</p>}
             </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-7 shrink-0 gap-1 px-2 text-xs"
+              onClick={() => askAI({ prompt: t("logSearch.clusterAskPrompt", { n: cluster.count, pattern: cluster.pattern, sample: cluster.sample }) })}
+            >
+              <Sparkles className="h-3.5 w-3.5 text-primary" />
+              {t("logSearch.clusterAskAI")}
+            </Button>
           </li>
         ))}
       </ol>

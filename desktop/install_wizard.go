@@ -35,16 +35,23 @@ const (
 	idWizSubtitle  = 1002
 	idWizBody      = 1003
 	idWizWebView   = 1004
-	idWizDirLabel  = 1005
-	idWizDirEdit   = 1006
-	idWizBrowse    = 1007
-	idWizChkDesk   = 1008
-	idWizChkStart  = 1009
-	idWizChkAuto   = 1010
-	idWizChkLaunch = 1011
-	idWizBtnLeft   = 1012 // Run once (step 0) / Back (step 1)
-	idWizBtnNext   = 1013 // Next (step 0) / Install (step 1) / Finish (step 2)
-	idWizBtnCancel = 1014
+	idWizDirLabel   = 1005
+	idWizDirEdit    = 1006
+	idWizBrowse     = 1007
+	idWizDataLabel  = 1015
+	idWizDataEdit   = 1016
+	idWizDataBrowse = 1017
+	idWizProgress   = 1018
+	idWizChkDesk    = 1008
+	idWizChkStart   = 1009
+	idWizChkAuto    = 1010
+	idWizChkLaunch  = 1011
+	idWizBtnLeft    = 1012 // Run once (step 0) / Back (step 1)
+	idWizBtnNext    = 1013 // Next (step 0) / Install (step 1) / Finish (step 2)
+	idWizBtnCancel  = 1014
+
+	pbmSetRange32 = 0x0406
+	pbmSetPos     = 0x0402
 
 	// Win32 control & message constants
 	wmCommand       = 0x0111
@@ -93,16 +100,20 @@ type setupWizard struct {
 	hSubtitle  uintptr
 	hBody      uintptr
 	hWebView   uintptr
-	hDirLabel  uintptr
-	hDirEdit   uintptr
-	hBrowse    uintptr
-	hChkDesk   uintptr
-	hChkStart  uintptr
-	hChkAuto   uintptr
-	hChkLaunch uintptr
-	hBtnLeft   uintptr
-	hBtnNext   uintptr
-	hBtnCancel uintptr
+	hDirLabel   uintptr
+	hDirEdit    uintptr
+	hBrowse     uintptr
+	hDataLabel  uintptr
+	hDataEdit   uintptr
+	hDataBrowse uintptr
+	hProgress   uintptr
+	hChkDesk    uintptr
+	hChkStart   uintptr
+	hChkAuto    uintptr
+	hChkLaunch  uintptr
+	hBtnLeft    uintptr
+	hBtnNext    uintptr
+	hBtnCancel  uintptr
 }
 
 var activeWizard *setupWizard
@@ -115,6 +126,7 @@ func runInstallWizard(currentExe, lang string) installWizardResult {
 			action: wizardCancel,
 			opts: installOptions{
 				Dir:               installDir(),
+				DataDir:           dataDir(),
 				DesktopShortcut:   true,
 				StartMenuShortcut: true,
 				Autostart:         false,
@@ -130,7 +142,7 @@ func runInstallWizard(currentExe, lang string) installWizardResult {
 
 	dpi := systemDPI()
 	scale := func(dip int32) int32 { return dip * dpi / 96 }
-	winW, winH := scale(540), scale(390)
+	winW, winH := scale(540), scale(440)
 
 	// Center on primary work area
 	var cursor point
@@ -227,26 +239,35 @@ func (w *setupWizard) buildControls(s func(int32) int32) {
 	w.hBody = w.ctrl("STATIC", "", 0, wsVisible, s(24), s(90), s(480), s(120), idWizBody, w.fontBody)
 	w.hWebView = w.ctrl("STATIC", "", 0, wsVisible, s(24), s(222), s(480), s(44), idWizWebView, w.fontBody)
 
-	// Step 1 controls: custom directory + options
-	w.hDirLabel = w.ctrl("STATIC", w.t("安装目录（可自定义任意路径）：", "Install folder (choose any path):"), 0, 0, s(24), s(90), s(480), s(22), idWizDirLabel, w.fontBody)
-	w.hDirEdit = w.ctrl("EDIT", w.result.opts.Dir, wsExClientEdge, wsTabStop|wsBorder|esAutoHScroll, s(24), s(116), s(386), s(28), idWizDirEdit, w.fontBody)
-	w.hBrowse = w.ctrl("BUTTON", w.t("浏览…", "Browse..."), 0, wsTabStop|bsPushButton, s(418), s(115), s(86), s(30), idWizBrowse, w.fontBody)
+	// Step 1 controls: custom install dir + custom data dir + options + progress bar
+	w.hDirLabel = w.ctrl("STATIC", w.t("程序安装目录（可自定义任意盘符路径）：", "Program install folder (choose any path):"), 0, 0, s(24), s(84), s(480), s(20), idWizDirLabel, w.fontBody)
+	w.hDirEdit = w.ctrl("EDIT", w.result.opts.Dir, wsExClientEdge, wsTabStop|wsBorder|esAutoHScroll, s(24), s(106), s(386), s(26), idWizDirEdit, w.fontBody)
+	w.hBrowse = w.ctrl("BUTTON", w.t("浏览…", "Browse..."), 0, wsTabStop|bsPushButton, s(418), s(105), s(86), s(28), idWizBrowse, w.fontBody)
 
-	w.hChkDesk = w.ctrl("BUTTON", w.t("创建桌面快捷方式", "Create Desktop shortcut"), 0, wsTabStop|bsAutoCheckBox, s(24), s(164), s(460), s(24), idWizChkDesk, w.fontBody)
-	w.hChkStart = w.ctrl("BUTTON", w.t("创建开始菜单快捷方式", "Create Start Menu shortcut"), 0, wsTabStop|bsAutoCheckBox, s(24), s(194), s(460), s(24), idWizChkStart, w.fontBody)
-	w.hChkAuto = w.ctrl("BUTTON", w.t("开机自动启动（最小化到系统托盘）", "Start automatically when Windows signs in (tray)"), 0, wsTabStop|bsAutoCheckBox, s(24), s(224), s(460), s(24), idWizChkAuto, w.fontBody)
+	w.hDataLabel = w.ctrl("STATIC", w.t("数据目录（配置、WebView 缓存与本地虚拟机）：", "Data folder (settings, WebView cache & local VMs):"), 0, 0, s(24), s(142), s(480), s(20), idWizDataLabel, w.fontBody)
+	w.hDataEdit = w.ctrl("EDIT", w.result.opts.DataDir, wsExClientEdge, wsTabStop|wsBorder|esAutoHScroll, s(24), s(164), s(386), s(26), idWizDataEdit, w.fontBody)
+	w.hDataBrowse = w.ctrl("BUTTON", w.t("浏览…", "Browse..."), 0, wsTabStop|bsPushButton, s(418), s(163), s(86), s(28), idWizDataBrowse, w.fontBody)
+
+	w.hChkDesk = w.ctrl("BUTTON", w.t("创建桌面快捷方式", "Create Desktop shortcut"), 0, wsTabStop|bsAutoCheckBox, s(24), s(204), s(460), s(22), idWizChkDesk, w.fontBody)
+	w.hChkStart = w.ctrl("BUTTON", w.t("创建开始菜单快捷方式", "Create Start Menu shortcut"), 0, wsTabStop|bsAutoCheckBox, s(24), s(230), s(460), s(22), idWizChkStart, w.fontBody)
+	w.hChkAuto = w.ctrl("BUTTON", w.t("开机自动启动（最小化到系统托盘）", "Start automatically when Windows signs in (tray)"), 0, wsTabStop|bsAutoCheckBox, s(24), s(256), s(460), s(22), idWizChkAuto, w.fontBody)
+
+	w.hProgress = w.ctrl("msctls_progress32", "", 0, 0, s(24), s(296), s(480), s(18), idWizProgress, 0)
+	if w.hProgress != 0 {
+		procSendMessageW.Call(w.hProgress, pbmSetRange32, 0, 100)
+	}
 
 	// Step 2 checkbox
-	w.hChkLaunch = w.ctrl("BUTTON", w.t("立即启动 Server Panel", "Launch Server Panel now"), 0, wsTabStop|bsAutoCheckBox, s(24), s(210), s(460), s(24), idWizChkLaunch, w.fontBody)
+	w.hChkLaunch = w.ctrl("BUTTON", w.t("立即启动 Server Panel", "Launch Server Panel now"), 0, wsTabStop|bsAutoCheckBox, s(24), s(234), s(460), s(24), idWizChkLaunch, w.fontBody)
 
 	procSendMessageW.Call(w.hChkDesk, bmSetCheck, bstChecked, 0)
 	procSendMessageW.Call(w.hChkStart, bmSetCheck, bstChecked, 0)
 	procSendMessageW.Call(w.hChkLaunch, bmSetCheck, bstChecked, 0)
 
 	// Bottom buttons
-	w.hBtnLeft = w.ctrl("BUTTON", "", 0, wsVisible|wsTabStop|bsPushButton, s(24), s(304), s(126), s(32), idWizBtnLeft, w.fontBody)
-	w.hBtnNext = w.ctrl("BUTTON", "", 0, wsVisible|wsTabStop|bsDefPushButton, s(304), s(304), s(96), s(32), idWizBtnNext, w.fontBody)
-	w.hBtnCancel = w.ctrl("BUTTON", w.t("取消", "Cancel"), 0, wsVisible|wsTabStop|bsPushButton, s(408), s(304), s(96), s(32), idWizBtnCancel, w.fontBody)
+	w.hBtnLeft = w.ctrl("BUTTON", "", 0, wsVisible|wsTabStop|bsPushButton, s(24), s(350), s(126), s(32), idWizBtnLeft, w.fontBody)
+	w.hBtnNext = w.ctrl("BUTTON", "", 0, wsVisible|wsTabStop|bsDefPushButton, s(304), s(350), s(96), s(32), idWizBtnNext, w.fontBody)
+	w.hBtnCancel = w.ctrl("BUTTON", w.t("取消", "Cancel"), 0, wsVisible|wsTabStop|bsPushButton, s(408), s(350), s(96), s(32), idWizBtnCancel, w.fontBody)
 }
 
 func showCtrl(h uintptr, visible bool) {
@@ -294,6 +315,12 @@ func (w *setupWizard) webViewStatusLine() string {
 			"Runtime check: only 32-bit WebView2 was found; after install we will open the official 64-bit installer.",
 		)
 	}
+	if bundled := findBundledWebView2Installer(filepath.Dir(w.currentExe)); bundled != "" {
+		return w.t(
+			"运行环境检测：尚未安装 64 位 WebView2，已检测到离线安装包，安装完成后将自动引导离线安装。",
+			"Runtime check: 64-bit WebView2 not installed yet; bundled offline installer detected and ready.",
+		)
+	}
 	return w.t(
 		"运行环境检测：尚未安装 64 位 WebView2，安装完成后将引导一键下载微软官方运行时。",
 		"Runtime check: 64-bit WebView2 is not installed yet; after install we will guide you to install it.",
@@ -307,9 +334,13 @@ func (w *setupWizard) showStep(step int) {
 	showCtrl(w.hDirLabel, step == 1)
 	showCtrl(w.hDirEdit, step == 1)
 	showCtrl(w.hBrowse, step == 1)
+	showCtrl(w.hDataLabel, step == 1)
+	showCtrl(w.hDataEdit, step == 1)
+	showCtrl(w.hDataBrowse, step == 1)
 	showCtrl(w.hChkDesk, step == 1)
 	showCtrl(w.hChkStart, step == 1)
 	showCtrl(w.hChkAuto, step == 1)
+	showCtrl(w.hProgress, false)
 	showCtrl(w.hChkLaunch, step == 2)
 	showCtrl(w.hBtnLeft, step == 0 || step == 1)
 	showCtrl(w.hBtnCancel, step != 2)
@@ -351,6 +382,14 @@ func (w *setupWizard) onCommand(id uintptr) {
 		}); len(picked) > 0 && strings.TrimSpace(picked[0]) != "" {
 			setCtrlText(w.hDirEdit, normalizeInstallDir(picked[0]))
 		}
+	case idWizDataBrowse:
+		if picked := showFileDialog(fileDialogSpec{
+			owner:   w.hwnd,
+			title:   w.t("选择数据目录", "Choose data folder"),
+			folders: true,
+		}); len(picked) > 0 && strings.TrimSpace(picked[0]) != "" {
+			setCtrlText(w.hDataEdit, normalizeInstallDir(picked[0]))
+		}
 	case idWizBtnLeft:
 		if w.step == 0 {
 			w.result.action = wizardRunOnce
@@ -384,8 +423,14 @@ func (w *setupWizard) doInstall() {
 		messageBox(w.hwnd, w.t("请输入有效的绝对安装路径（例如 D:\\ServerPanel）。", "Please enter a valid absolute install path (e.g. D:\\ServerPanel)."), "Server Panel", mbOK|mbIconWarn)
 		return
 	}
+	dataPath := strings.TrimSpace(getCtrlText(w.hDataEdit))
+	if dataPath != "" && !filepath.IsAbs(dataPath) {
+		messageBox(w.hwnd, w.t("数据目录必须是有效的绝对路径（例如 D:\\ServerPanelData）。", "Data folder must be a valid absolute path (e.g. D:\\ServerPanelData)."), "Server Panel", mbOK|mbIconWarn)
+		return
+	}
 	opts := installOptions{
 		Dir:               filepath.Clean(dir),
+		DataDir:           dataPath,
 		DesktopShortcut:   isChecked(w.hChkDesk),
 		StartMenuShortcut: isChecked(w.hChkStart),
 		Autostart:         isChecked(w.hChkAuto),
@@ -393,14 +438,22 @@ func (w *setupWizard) doInstall() {
 	procEnableWindow.Call(w.hBtnNext, 0)
 	procEnableWindow.Call(w.hBtnLeft, 0)
 	setCtrlText(w.hBtnNext, w.t("安装中…", "Installing..."))
+	showCtrl(w.hProgress, true)
+	if w.hProgress != 0 {
+		procSendMessageW.Call(w.hProgress, pbmSetPos, 30, 0)
+	}
 
 	err := installFilesWithOptions(w.currentExe, opts)
 	if err != nil {
+		showCtrl(w.hProgress, false)
 		procEnableWindow.Call(w.hBtnNext, 1)
 		procEnableWindow.Call(w.hBtnLeft, 1)
 		setCtrlText(w.hBtnNext, w.t("立即安装", "Install"))
 		messageBox(w.hwnd, w.t("安装失败："+err.Error()+"\n\n请检查目录写入权限或更换其他目录重试。", "Installation failed: "+err.Error()+"\n\nCheck folder permissions or choose another directory."), "Server Panel", mbOK|mbIconWarn)
 		return
+	}
+	if w.hProgress != 0 {
+		procSendMessageW.Call(w.hProgress, pbmSetPos, 100, 0)
 	}
 	w.result.opts = opts
 	w.result.action = wizardInstalledLaunch

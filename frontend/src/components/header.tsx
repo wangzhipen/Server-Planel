@@ -9,8 +9,8 @@ import { useI18n } from "@/i18n";
 import "@/i18n/pages/install-client";
 import { isDesktop } from "@/lib/desktop";
 import { PageHeader } from "@/components/page-header";
-import { PreferenceEffects, useFiringAlerts } from "@/components/preference-effects";
-// The inbox loads its feed right after the first page; its place is kept meanwhile.
+// The inbox and preference effects load right after the first page.
+const PreferenceEffectsHost = lazy(() => import("@/components/preference-effects").then((module) => ({ default: module.HeaderPreferenceEffects })));
 const InboxBell = lazy(() => import("@/components/inbox-bell").then((module) => ({ default: module.InboxBell })));
 const InstallClientDialog = lazy(() => import("@/components/install-client-dialog").then((module) => ({ default: module.InstallClientDialog })));
 import { HelpButton } from "@/components/help-drawer";
@@ -49,7 +49,6 @@ export function Header({
   const { selectedHostId, setSelectedHostId } = useAppStore();
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [installOpen, setInstallOpen] = useState(false);
-  const firingAlerts = useFiringAlerts();
   const { hosts, username, role } = useShellSession(title, onNavigate);
   return (
     <>
@@ -105,7 +104,7 @@ export function Header({
           <span className="hidden flex-1 text-left lg:inline">{t("header.search")}…</span>
           <kbd className="hidden rounded border border-border bg-muted px-1.5 py-0.5 text-micro font-medium text-muted-foreground lg:inline">/</kbd>
         </PlainButton>
-        <PreferenceEffects alerts={firingAlerts} onNavigate={onNavigate} />
+        <Suspense fallback={null}><PreferenceEffectsHost onNavigate={onNavigate} /></Suspense>
         {!isDesktop() && (
           <Button
             type="button"

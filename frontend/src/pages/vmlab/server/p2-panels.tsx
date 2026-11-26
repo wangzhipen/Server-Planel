@@ -78,7 +78,7 @@ export function ServerVMAdvancedTab({ item, onChanged }: { item: V8VMLabInstance
   }
 
   async function createBackup() {
-    const name = backupName.trim() || `bak-${new Date().toISOString().replace(/[-:T.]/g, "").slice(0, 14)}`;
+    const name = backupName.trim() || `bak-${new Date().toISOString().replace(/[T.:-]/g, "").slice(0, 14)}`;
     setBusy("backup");
     try {
       await v8Api.call("POST", `/api/v8/vmlab/instances/${encodeURIComponent(item.id)}/backups`, { name });

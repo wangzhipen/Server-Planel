@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Circle, Film, Loader2, Pause, Play, Trash2 } from "lucide-react";
-import Guacamole from "guacamole-common-js";
+import type Guacamole from "guacamole-common-js";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { Button } from "@/components/ui/button";
@@ -139,11 +139,14 @@ function RecordingPlayer({ recording }: { recording: DesktopRecording }) {
       if (!element || !display || !display.getWidth()) return;
       display.scale(Math.min(1, element.clientWidth / display.getWidth()));
     };
-    fetch(`/api/v8/desktop/recordings/${recording.id}/stream`, { credentials: "same-origin", signal: controller.signal })
-      .then((response) => { if (!response.ok) throw new Error(`HTTP ${response.status}`); return response.blob(); })
-      .then((blob) => {
+    Promise.all([
+      import("guacamole-common-js"),
+      fetch(`/api/v8/desktop/recordings/${recording.id}/stream`, { credentials: "same-origin", signal: controller.signal })
+        .then((response) => { if (!response.ok) throw new Error(`HTTP ${response.status}`); return response.blob(); }),
+    ])
+      .then(([{ default: GuacamoleMod }, blob]) => {
         if (controller.signal.aborted) return;
-        current = new Guacamole.SessionRecording(blob);
+        current = new GuacamoleMod.SessionRecording(blob);
         player.current = current;
         const display = current.getDisplay();
         display.onresize = fit;

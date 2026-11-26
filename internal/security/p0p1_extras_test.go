@@ -73,7 +73,10 @@ func TestSensitivePathProbe(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	findings := probeSensitivePaths(context.Background(), srv.URL)
+	if blocked := probeSensitivePaths(context.Background(), srv.URL, false); len(blocked) != 0 {
+		t.Fatalf("expected loopback SSRF to be blocked when allowPrivate=false, got %+v", blocked)
+	}
+	findings := probeSensitivePaths(context.Background(), srv.URL, true)
 	if len(findings) != 1 || findings[0].Path != "/.git/HEAD" || !findings[0].Exposed {
 		t.Fatalf("expected /.git/HEAD leak finding, got %+v", findings)
 	}
