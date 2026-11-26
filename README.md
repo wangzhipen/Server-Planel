@@ -25,6 +25,22 @@ Go 控制面 & Agent · React 现代工作台 · PostgreSQL 持久化 · AI 智�
 
 ---
 
+## 界面预览
+
+### Web 运维工作台 · 容量预测、零 Token 运维简报与 AI 排障助手
+
+<p align="center">
+  <img src="docs/assets/readme/panel-workbench.png" alt="Server Panel V8 Web 运维工作台" width="100%" />
+</p>
+
+### Windows 原生桌面客户端 · 本机 ↔ 远端目录差异同步与端口转发延迟监控
+
+<p align="center">
+  <img src="docs/assets/readme/desktop-client.png" alt="Server Panel V8 Windows 原生桌面客户端" width="100%" />
+</p>
+
+---
+
 ## 核心能力
 
 | 模块 | 能力亮点 |
