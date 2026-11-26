@@ -6,10 +6,13 @@ import { useAppStore } from "@/stores/app-store";
 import { Button } from "@/components/ui/button";
 import { useTheme } from "@/themes/theme-provider";
 import { useI18n } from "@/i18n";
+import "@/i18n/pages/install-client";
+import { isDesktop } from "@/lib/desktop";
 import { PageHeader } from "@/components/page-header";
 import { PreferenceEffects, useFiringAlerts } from "@/components/preference-effects";
 // The inbox loads its feed right after the first page; its place is kept meanwhile.
 const InboxBell = lazy(() => import("@/components/inbox-bell").then((module) => ({ default: module.InboxBell })));
+const InstallClientDialog = lazy(() => import("@/components/install-client-dialog").then((module) => ({ default: module.InstallClientDialog })));
 import { HelpButton } from "@/components/help-drawer";
 import { openGuideTour } from "@/lib/guide-events";
 import { PlainButton } from "@/components/ui/plain-button";
@@ -45,6 +48,7 @@ export function Header({
   const { language, setLanguage, t, tx } = useI18n();
   const { selectedHostId, setSelectedHostId } = useAppStore();
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [installOpen, setInstallOpen] = useState(false);
   const firingAlerts = useFiringAlerts();
   const { hosts, username, role } = useShellSession(title, onNavigate);
   return (
@@ -102,6 +106,20 @@ export function Header({
           <kbd className="hidden rounded border border-border bg-muted px-1.5 py-0.5 text-micro font-medium text-muted-foreground lg:inline">/</kbd>
         </PlainButton>
         <PreferenceEffects alerts={firingAlerts} onNavigate={onNavigate} />
+        {!isDesktop() && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="hidden h-9 gap-1.5 sm:inline-flex"
+            aria-label={t("installClient.button")}
+            title={t("installClient.button")}
+            onClick={() => setInstallOpen(true)}
+          >
+            <MonitorDown className="h-4 w-4 text-primary" />
+            <span className="hidden xl:inline">{t("installClient.button")}</span>
+          </Button>
+        )}
         <Suspense fallback={<span aria-hidden className="inline-block h-9 w-9" />}><InboxBell onNavigate={onNavigate} /></Suspense>
         <HelpButton />
         {onToggleTasks && <Button data-testid="workbench-toggle-tasks" aria-pressed={tasksOpen} variant={tasksOpen ? "secondary" : "ghost"} size="icon" className="hidden sm:inline-flex" aria-label={t("nav.tasks.label")} title={t("nav.tasks.label")} onClick={onToggleTasks}><ListTodo className="h-4 w-4" /></Button>}
@@ -169,6 +187,11 @@ export function Header({
         </div>
       </div>
     </header>
+    {installOpen && (
+      <Suspense fallback={null}>
+        <InstallClientDialog open={installOpen} onOpenChange={setInstallOpen} />
+      </Suspense>
+    )}
     </>
   );
 }

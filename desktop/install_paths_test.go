@@ -45,3 +45,21 @@ func TestUninstallKeepsTheLabUnlessAsked(t *testing.T) {
 		t.Fatalf("everything: %v", got)
 	}
 }
+
+func TestNormalizeInstallDirAppendsAppNameForNonEmptyFolder(t *testing.T) {
+	nonEmpty := t.TempDir()
+	if err := os.WriteFile(filepath.Join(nonEmpty, "existing.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := normalizeInstallDir(nonEmpty); got != filepath.Join(nonEmpty, "ServerPanel") {
+		t.Fatalf("non-empty dir = %q, want %q", got, filepath.Join(nonEmpty, "ServerPanel"))
+	}
+	named := filepath.Join(nonEmpty, "ServerPanel")
+	if got := normalizeInstallDir(named); got != named {
+		t.Fatalf("already named dir = %q, want %q", got, named)
+	}
+	empty := t.TempDir()
+	if got := normalizeInstallDir(empty); got != empty {
+		t.Fatalf("empty dir = %q, want %q", got, empty)
+	}
+}

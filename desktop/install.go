@@ -29,8 +29,44 @@ const (
 	linkScheme   = "serverpanel://"
 )
 
-func installDir() string {
+type installOptions struct {
+	Dir               string
+	DesktopShortcut   bool
+	StartMenuShortcut bool
+	Autostart         bool
+}
+
+var customInstallDir string
+
+func defaultInstallDir() string {
 	return filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "ServerPanel")
+}
+
+func recordedInstallDir() string {
+	key, err := registry.OpenKey(registry.CURRENT_USER, uninstallKey, registry.QUERY_VALUE)
+	if err != nil {
+		return ""
+	}
+	defer key.Close()
+	dir, _, err := key.GetStringValue("InstallLocation")
+	if err != nil {
+		return ""
+	}
+	dir = strings.TrimSpace(dir)
+	if dir == "" || !filepath.IsAbs(dir) {
+		return ""
+	}
+	return filepath.Clean(dir)
+}
+
+func installDir() string {
+	if customInstallDir != "" {
+		return customInstallDir
+	}
+	if recorded := recordedInstallDir(); recorded != "" {
+		return recorded
+	}
+	return defaultInstallDir()
 }
 
 func installedExe() string { return filepath.Join(installDir(), exeName) }
@@ -50,16 +86,33 @@ func installIfNeeded(args []string, mutex windows.Handle, quiet bool) bool {
 		return false
 	}
 	// Only the first time: running a newer download over an install just updates it.
+	opts := installOptions{
+		Dir:               installDir(),
+		DesktopShortcut:   true,
+		StartMenuShortcut: true,
+		Autostart:         false,
+	}
 	if _, err := os.Stat(installedExe()); err != nil && !quiet {
-		lang := loadConfig().Lang
-		switch messageBox(0, fmt.Sprintf(text(lang, "把 Server Panel 安装到这台电脑吗？\n\n位置：%s\n会创建开始菜单和桌面快捷方式，不需要管理员权限，可以在 Windows 设置里卸载。\n\n选「否」只运行这一次，不安装。", "Install Server Panel on this computer?\n\nLocation: %s\nIt adds Start menu and desktop shortcuts, needs no administrator rights, and can be uninstalled from Windows Settings.\n\nChoose No to just run it this once."), installDir()), "Server Panel", mbYesNoCancel|mbIconInfo) {
-		case idNo:
+		res := runInstallWizard(current, loadConfig().Lang)
+		switch res.action {
+		case wizardRunOnce:
 			return false
-		case idCancel:
+		case wizardCancel, wizardInstalledExit:
+			return true
+		case wizardInstalledLaunch:
+			customInstallDir = res.opts.Dir
+			_ = windows.CloseHandle(mutex)
+			if dataDirVal != "" {
+				args = append([]string{"--data-dir=" + dataDirVal}, args...)
+			}
+			if err := exec.Command(installedExe(), args...).Start(); err != nil {
+				logf("start installed copy: %v", err)
+				return false
+			}
 			return true
 		}
 	}
-	if err := installFiles(current); err != nil {
+	if err := installFilesWithOptions(current, opts); err != nil {
 		logf("install: %v", err)
 		return false
 	}
@@ -79,14 +132,30 @@ func installIfNeeded(args []string, mutex windows.Handle, quiet bool) bool {
 // installFiles copies the program (and the QEMU pack beside it) into the
 // install folder and writes the shortcuts and the uninstall entry.
 func installFiles(current string) error {
-	if err := os.MkdirAll(installDir(), 0o755); err != nil {
+	return installFilesWithOptions(current, installOptions{
+		Dir:               installDir(),
+		DesktopShortcut:   true,
+		StartMenuShortcut: true,
+	})
+}
+
+func installFilesWithOptions(current string, opts installOptions) error {
+	targetDir := strings.TrimSpace(opts.Dir)
+	if targetDir == "" {
+		targetDir = installDir()
+	}
+	targetDir = filepath.Clean(targetDir)
+	customInstallDir = targetDir
+	targetExe := filepath.Join(targetDir, exeName)
+
+	if err := os.MkdirAll(targetDir, 0o755); err != nil {
 		return err
 	}
-	if !strings.EqualFold(filepath.Clean(current), filepath.Clean(installedExe())) {
-		if err := copyFile(current, installedExe()); err != nil {
+	if !strings.EqualFold(filepath.Clean(current), filepath.Clean(targetExe)) {
+		if err := copyFile(current, targetExe); err != nil {
 			// The installed copy may be running an older version: move it aside.
-			_ = os.Rename(installedExe(), installedExe()+".old")
-			if err := copyFile(current, installedExe()); err != nil {
+			_ = os.Rename(targetExe, targetExe+".old")
+			if err := copyFile(current, targetExe); err != nil {
 				return fmt.Errorf("copy: %w", err)
 			}
 		}
@@ -94,12 +163,18 @@ func installFiles(current string) error {
 	// The offline package has the QEMU pack beside the program: it goes along,
 	// so the lab sets up QEMU without downloading it.
 	pack := filepath.Join(filepath.Dir(current), qemuPackName)
-	if _, err := os.Stat(pack); err == nil && !strings.EqualFold(filepath.Dir(current), installDir()) {
-		if err := copyFile(pack, filepath.Join(installDir(), qemuPackName)); err != nil {
+	if _, err := os.Stat(pack); err == nil && !strings.EqualFold(filepath.Dir(current), targetDir) {
+		if err := copyFile(pack, filepath.Join(targetDir, qemuPackName)); err != nil {
 			logf("install QEMU pack: %v", err)
 		}
 	}
-	writeInstallEntries()
+	writeInstallEntriesWithOptions(opts)
+	if opts.Autostart {
+		if key, _, err := registry.CreateKey(registry.CURRENT_USER, runKey, registry.SET_VALUE); err == nil {
+			_ = setAutostartFor(key, targetExe)
+			key.Close()
+		}
+	}
 	return nil
 }
 
@@ -164,10 +239,22 @@ func desktopShortcut() string {
 }
 
 func writeInstallEntries() {
+	writeInstallEntriesWithOptions(installOptions{
+		Dir:               installDir(),
+		DesktopShortcut:   true,
+		StartMenuShortcut: true,
+	})
+}
+
+func writeInstallEntriesWithOptions(opts installOptions) {
 	exe := installedExe()
-	createShortcut(startMenuShortcut(), exe)
-	if path := desktopShortcut(); path != "" {
-		createShortcut(path, exe)
+	if opts.StartMenuShortcut {
+		createShortcut(startMenuShortcut(), exe)
+	}
+	if opts.DesktopShortcut {
+		if path := desktopShortcut(); path != "" {
+			createShortcut(path, exe)
+		}
 	}
 	registerProtocol(exe)
 	key, _, err := registry.CreateKey(registry.CURRENT_USER, uninstallKey, registry.SET_VALUE)

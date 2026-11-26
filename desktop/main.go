@@ -136,6 +136,7 @@ func main() {
 	uninstall := flag.Bool("uninstall", false, "remove the client")
 	quiet := flag.Bool("quiet", false, "install without asking; with --uninstall: ask nothing and keep the settings and the lab")
 	installOnly := flag.Bool("install", false, "install for this user and leave without starting (exit code 0 when it worked)")
+	installDirFlag := flag.String("dir", "", "with --install: target installation folder")
 	autostart := flag.Bool("autostart", false, "with --install: start in the tray when Windows starts")
 	removeLab := flag.Bool("remove-lab-data", false, "with --uninstall --quiet: also delete the lab virtual machines and images")
 	debugPort := flag.Int("debug-port", 0, "expose the WebViews on this DevTools port")
@@ -158,6 +159,11 @@ func main() {
 	if *uninstall {
 		runUninstall(*quiet, *removeLab)
 		return
+	}
+	if dir := strings.TrimSpace(*installDirFlag); dir != "" {
+		if abs, err := filepath.Abs(dir); err == nil {
+			customInstallDir = filepath.Clean(abs)
+		}
 	}
 	if *installOnly {
 		os.Exit(runInstallOnly(*quiet, *autostart))
