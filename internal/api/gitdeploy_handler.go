@@ -92,7 +92,7 @@ func appView(app gitdeploy.App) gin.H {
 	if count := len(app.EnvVersions); count > 0 {
 		version = app.EnvVersions[count-1].Version
 	}
-	return gin.H{"id": app.ID, "name": app.Name, "hostId": app.HostID, "repo": app.Repo, "branch": app.Branch, "dir": app.Dir, "build": app.Build, "deploy": app.Deploy, "healthUrl": app.HealthURL, "healthSeconds": app.HealthSeconds, "keep": app.Keep, "owner": app.Owner, "createdAt": app.CreatedAt, "updatedAt": app.UpdatedAt, "envVersion": version, "webhookPath": "/hooks/deploy/" + app.ID}
+	return gin.H{"id": app.ID, "name": app.Name, "hostId": app.HostID, "repo": app.Repo, "branch": app.Branch, "dir": app.Dir, "build": app.Build, "preDeploy": app.PreDeploy, "deploy": app.Deploy, "healthUrl": app.HealthURL, "healthSeconds": app.HealthSeconds, "keep": app.Keep, "owner": app.Owner, "createdAt": app.CreatedAt, "updatedAt": app.UpdatedAt, "envVersion": version, "webhookPath": "/hooks/deploy/" + app.ID}
 }
 
 func (h *GitDeployHandler) Apps(c *gin.Context) {

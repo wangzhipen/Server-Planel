@@ -39,7 +39,7 @@ export type NativeState = {
 /** shell is the person's choice (auto, bash, powershell, cmd); defaultShell what auto comes to. */
 export type AIClientState = { connected: boolean; since?: number; deviceId: string; bash: boolean; shell: string; defaultShell: string; folders: Array<{ id: string; path: string }>; sites: string[]; terminals: Array<{ id: string; name: string; folder: string; shell: string; keep: boolean; created: number }>; agentsDir?: string; agents?: string[]; extensionsDir?: string; skills?: string[]; mcpServers?: string[] };
 /** One forward: 127.0.0.1:localPort here to port on the host (or target on its network). */
-export type ForwardState = { id: string; hostId: string; hostName?: string; name?: string; target?: string; port: number; localPort: number; enabled: boolean; listening: boolean; active: number; total: number; error: string };
+export type ForwardState = { id: string; hostId: string; hostName?: string; name?: string; target?: string; port: number; localPort: number; enabled: boolean; listening: boolean; active: number; total: number; latencyMs?: number; error: string };
 export type NativeEvent = { t: string } & Record<string, unknown>;
 
 const initial: NativeState = {

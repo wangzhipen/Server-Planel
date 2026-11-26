@@ -28,6 +28,7 @@ import (
 // lossless upgrade plans.
 type PanelEnhancementsHandler struct {
 	Exec       *hostexec.Executor
+	Hosts      *hosts.AccessResolver
 	Monitoring interface {
 		History(ctx context.Context, hostID, rangeName string) ([]monitoring.HistoryPoint, error)
 	}
@@ -37,11 +38,13 @@ type PanelEnhancementsHandler struct {
 func RegisterPanelEnhancementRoutes(group *gin.RouterGroup, handler *PanelEnhancementsHandler) {
 	group.POST(generated.GinPath("storage.usage.analyze"), handler.AnalyzeDiskUsage)
 	group.GET(generated.GinPath("monitoring.capacity.forecast"), handler.CapacityForecast)
+	group.GET(generated.GinPath("monitoring.capacity"), handler.FleetCapacity)
 	group.POST(generated.GinPath("network.diagnose"), handler.NetworkDiagnose)
 	group.POST(generated.GinPath("services.unit.preview"), handler.SystemdUnitPreview)
 	group.POST(generated.GinPath("cron.safe.wrap"), handler.SafeCronWrap)
 	group.POST(generated.GinPath("websites.access.analytics"), handler.WebsiteAccessAnalytics)
 	group.POST(generated.GinPath("docker.upgrade.plan"), handler.DockerUpgradePlan)
+	group.POST(generated.GinPath("docker.upgrade.execute"), handler.DockerUpgradeExecute)
 	group.POST(generated.GinPath("database.sql.inspect"), handler.SQLInspect)
 	group.GET(generated.GinPath("backups.reliability.report"), handler.BackupReliabilityReport)
 	group.GET(generated.GinPath("terminal.snippets.list"), handler.ListTerminalSnippets)
@@ -215,6 +218,87 @@ func (h *PanelEnhancementsHandler) DockerUpgradePlan(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "plan": plan})
+}
+
+func (h *PanelEnhancementsHandler) FleetCapacity(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	items := []monitoring.HostCapacityItem{}
+	if h != nil && h.Hosts != nil && h.Monitoring != nil {
+		if visible, err := h.Hosts.AccessibleHosts(hosts.User{ID: actor.ID, Role: actor.Role}); err == nil {
+			for _, host := range visible {
+				if !host.Enabled {
+					continue
+				}
+				pts, _ := h.Monitoring.History(c.Request.Context(), host.ID, "7d")
+				items = append(items, monitoring.EvaluateHostCapacity(host.ID, host.Name, pts))
+			}
+		}
+	}
+	report := monitoring.BuildFleetCapacityReport(items, time.Now())
+	c.JSON(http.StatusOK, gin.H{
+		"success":     true,
+		"generatedAt": report.GeneratedAt,
+		"hosts":       report.Hosts,
+		"summary":     report.Summary,
+	})
+}
+
+func (h *PanelEnhancementsHandler) DockerUpgradeExecute(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	if actor.Role != "admin" && actor.Role != "member" {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "operator access required"})
+		return
+	}
+	if h == nil || h.Exec == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "host executor unavailable"})
+		return
+	}
+	var in docker.ContainerUpgradePlanInput
+	if err := c.ShouldBindJSON(&in); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid container upgrade input"})
+		return
+	}
+	script, err := docker.BuildContainerUpgradeScript(in)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	res, runErr := h.Exec.Run(c.Request.Context(), hosts.User{ID: actor.ID, Role: actor.Role}, c.Param("hostId"), script, 180*time.Second)
+	if runErr != nil {
+		if errors.Is(runErr, hosts.ErrDenied) || errors.Is(runErr, hosts.ErrHostNotFound) || agentOffline(runErr) {
+			writeServiceError(c, runErr)
+			return
+		}
+		rolledBack := strings.Contains(res.Output, "__UPGRADE_ROLLED_BACK__")
+		status := "failed"
+		if rolledBack {
+			status = "rolled_back"
+		}
+		c.JSON(http.StatusOK, gin.H{
+			"success":     false,
+			"status":      status,
+			"container":   strings.TrimSpace(in.Container),
+			"targetImage": strings.TrimSpace(in.TargetImage),
+			"rolledBack":  rolledBack,
+			"output":      res.Output,
+			"message":     runErr.Error(),
+		})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success":     true,
+		"status":      "upgraded",
+		"container":   strings.TrimSpace(in.Container),
+		"targetImage": strings.TrimSpace(in.TargetImage),
+		"rolledBack":  false,
+		"output":      res.Output,
+	})
 }
 
 func (h *PanelEnhancementsHandler) SQLInspect(c *gin.Context) {

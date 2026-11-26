@@ -386,6 +386,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 		return map[string]any{"version": s.runtimeMeta.ServerVersion, "productVersion": s.runtimeMeta.ProductVersion, "commit": s.runtimeMeta.BuildCommit, "schemaVersion": s.runtimeMeta.DatabaseSchemaVersion, "relayEndpoints": splitList(os.Getenv("PANEL_V8_RELAY_ENDPOINTS")), "bind": os.Getenv("PANEL_V4_BIND"), "trustedProxies": splitList(os.Getenv("PANEL_V4_TRUSTED_PROXY_CIDRS"))}
 	})
 	systemHandler.ClientAddress = s.services.ProxyPolicy.ClientAddress
+	systemHandler.Digest = s.newDigestService()
 	v8api.RegisterSystemRoutes(gateway.API(), systemHandler)
 	accountHandler := v8api.NewAccountHandler(s.services.Auth, s.services.HostMeta, s.services.Hosts, s.services.Settings, s.services.Audit, s.services.ProxyPolicy.ClientAddress, func(request *http.Request) string {
 		if cookie, err := request.Cookie(sessionCookie); err == nil {
@@ -603,7 +604,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	}); ok {
 		monitorHistory = mh
 	}
-	v8api.RegisterPanelEnhancementRoutes(gateway.API(), &v8api.PanelEnhancementsHandler{Exec: s.services.HostExec, Monitoring: monitorHistory, Backups: s.services.BackupCenter})
+	v8api.RegisterPanelEnhancementRoutes(gateway.API(), &v8api.PanelEnhancementsHandler{Exec: s.services.HostExec, Hosts: s.services.Hosts, Monitoring: monitorHistory, Backups: s.services.BackupCenter})
 	databaseHandler := v8api.NewDatabaseHandler(s.services.DatabaseService, s.services.Credentials, s.services.DatabaseBackups, s.services.TaskCenter)
 	if s.services.Settings != nil {
 		databaseHandler.WithConnectionStore(s.services.Settings.Store)

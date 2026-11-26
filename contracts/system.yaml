@@ -91,6 +91,22 @@ routes:
     path: /api/v8/notifications/deliveries/{deliveryId}/resend
     response: V8Result
     permission: admin
+  - name: notifications.digest
+    method: GET
+    path: /api/v8/notifications/digest
+    response: V8NotifyDigest
+    permission: admin
+  - name: notifications.digest.update
+    method: PUT
+    path: /api/v8/notifications/digest
+    request: V8NotifyDigestInput
+    response: V8NotifyDigest
+    permission: admin
+  - name: notifications.digest.send
+    method: POST
+    path: /api/v8/notifications/digest/send
+    response: V8NotifyDigest
+    permission: admin
   - name: settings.panel.logs
     method: GET
     path: /api/v8/settings/panel-logs
@@ -282,6 +298,19 @@ schema:
     fields:
       success: boolean
       deliveries: object[]
+  V8NotifyDigest:
+    fields:
+      success: boolean
+      settings: object
+      snapshot: object?
+      message: string?
+  V8NotifyDigestInput:
+    fields:
+      enabled: boolean
+      schedule: string
+      hour: integer
+      weekday: integer?
+      channelIds: string[]?
   V8PanelLogs:
     fields:
       success: boolean

@@ -1,5 +1,15 @@
 [
   {
+    "release": 439,
+    "date": "2026-11-26",
+    "items": [
+      {"area":"panel","zh":"v1.2-M1 零 Token 定期运维简报：通知中心新增「定期运维简报」卡片，不消耗大模型额度即可按天或按周自动汇总 30 天内到期主机、14 天内过期 SSL 证书、进行中告警、近 24h 失败任务与备份恢复演练状态并推送到通知渠道，支持实时预览与立即发送","en":"v1.2-M1 Zero-token scheduled ops digest: added a Scheduled Ops Digest card to Notifications that sends daily/weekly summaries of expiring hosts (30d), expiring SSL certs (14d), firing alerts, failed tasks (24h) and failed backup drills without LLM tokens, with live preview and Send Now"},
+      {"area":"panel","zh":"v1.2-M1 全局容量预测与闲置识别：全局监控页新增「容量趋势预测与闲置分析」卡片，基于近 7 天监控历史拟合磁盘/内存写满天数，识别紧急/预警主机与低负载可降配主机，并支持一键 AI 排查","en":"v1.2-M1 Fleet capacity forecast & idle analysis: added a capacity card to Fleet Monitoring that projects days-until-full from 7-day history, flags critical/warning and underutilized hosts, and links to one-click AI triage"},
+      {"area":"panel","zh":"v1.2-M1 Docker 容器无损升级执行与 Git 发布前备份界面：新增 /api/v8/hosts/{hostId}/docker/upgrade-execute 真实执行接口（拉镜像 → 保留回滚容器 → 复刻配置启动 → 健康检查 → 失败自动回滚）；Git 部署表单新增「发布前备份/前置脚本（PreDeploy）」配置项","en":"v1.2-M1 Docker lossless upgrade execution & Git PreDeploy UI: added /api/v8/hosts/{hostId}/docker/upgrade-execute (pull, backup-rename, recreate with inspected config, health check and auto-rollback) and exposed the PreDeploy backup hook in the Git Deploy form"},
+      {"area":"client","zh":"v1.2-M1 桌面端端口转发延迟显示：实时记录并展示每条本地端口转发隧道的握手延迟（ms）","en":"v1.2-M1 Desktop port-forward latency: tracks and displays live tunnel handshake latency (ms) in the Port Forwarding dialog"}
+    ]
+  },
+  {
     "release": 438,
     "date": "2026-11-26",
     "items": [

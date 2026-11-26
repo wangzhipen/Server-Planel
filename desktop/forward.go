@@ -38,12 +38,13 @@ type Forward struct {
 
 // forwardRun is one forward that is listening.
 type forwardRun struct {
-	listener net.Listener
-	active   atomic.Int32
-	total    atomic.Int64
-	mu       sync.Mutex
-	err      string
-	conns    map[net.Conn]struct{}
+	listener  net.Listener
+	active    atomic.Int32
+	total     atomic.Int64
+	latencyMs atomic.Int64
+	mu        sync.Mutex
+	err       string
+	conns     map[net.Conn]struct{}
 }
 
 func (r *forwardRun) setError(text string) {
@@ -95,7 +96,7 @@ func (a *App) forwardsState(panel string) []map[string]any {
 		if item.Panel != panel {
 			continue
 		}
-		entry := map[string]any{"id": item.ID, "hostId": item.HostID, "hostName": item.HostName, "name": item.Name, "target": item.Target, "port": item.Port, "localPort": item.LocalPort, "enabled": item.Enabled, "listening": false, "active": 0, "total": 0, "error": ""}
+		entry := map[string]any{"id": item.ID, "hostId": item.HostID, "hostName": item.HostName, "name": item.Name, "target": item.Target, "port": item.Port, "localPort": item.LocalPort, "enabled": item.Enabled, "listening": false, "active": 0, "total": 0, "latencyMs": int64(0), "error": ""}
 		if run := forwardRuns[item.ID]; run != nil {
 			run.mu.Lock()
 			entry["error"] = run.err
@@ -103,6 +104,7 @@ func (a *App) forwardsState(panel string) []map[string]any {
 			entry["listening"] = run.listener != nil
 			entry["active"] = run.active.Load()
 			entry["total"] = run.total.Load()
+			entry["latencyMs"] = run.latencyMs.Load()
 			if run.listener != nil {
 				entry["localPort"] = run.listener.Addr().(*net.TCPAddr).Port
 			}
@@ -222,6 +224,7 @@ func (a *App) serveForward(item Forward, run *forwardRun, conn net.Conn) {
 	if item.Target != "" {
 		query += "&target=" + url.QueryEscape(item.Target)
 	}
+	dialStarted := time.Now()
 	ws, err := gateway.dialPanel("/ws/v8/forward?" + query)
 	if err != nil {
 		logf("forward %s: %v", item.ID, err)
@@ -246,6 +249,11 @@ func (a *App) serveForward(item Forward, run *forwardRun, conn net.Conn) {
 		return
 	}
 	_ = ws.SetReadDeadline(time.Time{})
+	rtt := time.Since(dialStarted).Milliseconds()
+	if rtt < 1 {
+		rtt = 1
+	}
+	run.latencyMs.Store(rtt)
 	run.setError("")
 	var once sync.Once
 	stop := func() {

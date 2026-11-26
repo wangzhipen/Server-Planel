@@ -4,8 +4,10 @@ import { readDismissed, writeDismissed } from "@/lib/notification-storage";
 import { PageBarActions } from "@/components/page-bar-actions";
 import { AskAIButton } from "@/components/ask-ai-button";
 import { askPrompts } from "@/lib/ask-ai";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Bell, Check, CheckCircle2, Loader2, RotateCcw, Trash2, RefreshCw, Server, XCircle } from "lucide-react";
+
+const OpsDigestCard = lazy(() => import("@/components/ops-digest-card").then((m) => ({ default: m.OpsDigestCard })));
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { localize, useI18n } from "@/i18n";
@@ -266,6 +268,11 @@ export function NotificationsPage({
       {mutationError ? (
         <p className="text-sm text-red-600">{errorMessage(mutationError, t)}</p>
       ) : null}
+      {session.data?.user?.role === "admin" && (
+        <Suspense fallback={null}>
+          <OpsDigestCard />
+        </Suspense>
+      )}
     </div>
   );
 }

@@ -435,6 +435,12 @@ routes:
     request: V8DockerUpgradePlanInput
     response: V8DockerUpgradePlanResult
     permission: host-access
+  - name: docker.upgrade.execute
+    method: POST
+    path: /api/v8/hosts/{hostId}/docker/upgrade-execute
+    request: V8DockerUpgradePlanInput
+    response: V8DockerUpgradeExecuteResult
+    permission: host-access
   - name: database.sql.inspect
     method: POST
     path: /api/v8/database/sql-inspect
@@ -1021,10 +1027,21 @@ schema:
       container: string
       currentImage: string?
       targetImage: string
+      healthUrl: string?
+      healthSeconds: integer?
   V8DockerUpgradePlanResult:
     fields:
       success: boolean
       plan: object?
+      message: string?
+  V8DockerUpgradeExecuteResult:
+    fields:
+      success: boolean
+      status: string
+      container: string
+      targetImage: string
+      rolledBack: boolean?
+      output: string?
       message: string?
   V8SQLInspectInput:
     fields:

@@ -56,6 +56,11 @@ routes:
     path: /api/v8/monitoring/overview
     response: V8MonitoringOverview
     permission: authenticated
+  - name: monitoring.capacity
+    method: GET
+    path: /api/v8/monitoring/capacity
+    response: V8MonitoringCapacity
+    permission: authenticated
   - name: monitoring.hostPlan
     method: PUT
     path: /api/v8/monitoring/hosts/{hostId}/plan
@@ -650,3 +655,9 @@ schema:
       lines: integer
       clusters: object[]
       limited: boolean?
+  V8MonitoringCapacity:
+    fields:
+      success: boolean
+      generatedAt: string
+      hosts: object[]
+      summary: object

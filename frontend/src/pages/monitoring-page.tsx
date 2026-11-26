@@ -1,8 +1,10 @@
 // Monitoring: one host's live view and board, or every host at once.
 import { hostDisplayName } from "@/lib/host-name";
 import { DataTable } from "@/components/data-table";
-import { useState } from "react";
+import { Suspense, lazy, useState } from "react";
 import { RefreshCw } from "lucide-react";
+
+const FleetCapacityCard = lazy(() => import("@/components/fleet-capacity-card").then((m) => ({ default: m.FleetCapacityCard })));
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { LiveMonitor } from "@/pages/monitoring-live";
@@ -144,6 +146,7 @@ function GlobalMonitoringPage() {
     <div className="grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(130px, 100%), 1fr))" }}>
       {tiles.map(([label, value]) => <div key={label} className="min-w-0 rounded-lg border bg-card px-3 py-2.5 shadow-elev1"><p className="truncate text-xs text-muted-foreground" title={label}>{label}</p><p className="mt-0.5 truncate text-lg font-semibold tabular-nums" title={value}>{value}</p></div>)}
     </div>
+    <Suspense fallback={null}><FleetCapacityCard /></Suspense>
     <Card><CardContent className="pt-4"><DataTable
       id="fleet-monitoring"
       columns={[

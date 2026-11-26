@@ -129,7 +129,7 @@ export function ForwardsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
                     <span className={cn("status-dot")} data-status={!item.enabled ? "unknown" : item.error ? "offline" : item.listening ? "online" : "unknown"} />
                     <span className="min-w-0 flex-1">
                       <span className="font-medium">{item.name || `${item.hostName || item.hostId}:${item.port}`}</span>
-                      <span className="block text-xs text-muted-foreground">{local} → {item.hostName || item.hostId}{item.target ? ` → ${item.target}` : ""}:{item.port}{item.enabled && item.listening ? ` · ${tx("连接 {n} 个", "{n} connections", { n: item.active })}` : ""}</span>
+                      <span className="block text-xs text-muted-foreground">{local} → {item.hostName || item.hostId}{item.target ? ` → ${item.target}` : ""}:{item.port}{item.enabled && item.listening ? ` · ${tx("连接 {n} 个", "{n} connections", { n: item.active })}${item.latencyMs ? ` · ${item.latencyMs} ms` : ""}` : ""}</span>
                       {item.enabled && item.error && <span className="block text-xs text-destructive">{item.error}</span>}
                     </span>
                     {item.listening && <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={tx("复制本机地址", "Copy the local address")} title={tx("复制本机地址", "Copy the local address")} onClick={() => void copyText(local)}><Copy className="h-3.5 w-3.5" /></Button>}

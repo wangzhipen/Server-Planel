@@ -32,6 +32,8 @@ type SystemHandler struct {
 	audit    *audit.Service
 	runtime  func() map[string]any
 	client   *http.Client
+	// Digest manages the zero-token scheduled operational brief.
+	Digest *notification.DigestService
 	// ClientAddress resolves the caller's address (trusted-proxy aware).
 	ClientAddress func(*http.Request) string
 }
@@ -68,6 +70,9 @@ func RegisterSystemRoutes(group *gin.RouterGroup, h *SystemHandler) {
 	group.POST(generated.GinPath("notifications.channels.test"), h.TestChannel)
 	group.GET(generated.GinPath("notifications.deliveries"), h.Deliveries)
 	group.POST(generated.GinPath("notifications.deliveries.resend"), h.ResendDelivery)
+	group.GET(generated.GinPath("notifications.digest"), h.GetDigest)
+	group.PUT(generated.GinPath("notifications.digest.update"), h.SaveDigest)
+	group.POST(generated.GinPath("notifications.digest.send"), h.SendDigest)
 }
 
 func (h *SystemHandler) principal(c *gin.Context) (server.Principal, bool) {
@@ -469,6 +474,65 @@ func (h *SystemHandler) ResendDelivery(c *gin.Context) {
 	}
 	h.record(c, p, "notifications.deliveries.resend", id)
 	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+func (h *SystemHandler) digestReady(c *gin.Context) bool {
+	if h == nil || h.Digest == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "digest service unavailable"})
+		return false
+	}
+	return true
+}
+
+// GetDigest returns the zero-token scheduled ops digest settings and a live preview snapshot.
+func (h *SystemHandler) GetDigest(c *gin.Context) {
+	if _, ok := h.principal(c); !ok || !h.digestReady(c) {
+		return
+	}
+	cfg, err := h.Digest.Settings(c.Request.Context())
+	if err != nil {
+		writeSettingsError(c, err)
+		return
+	}
+	snap := h.Digest.BuildSnapshot(c.Request.Context())
+	c.JSON(http.StatusOK, gin.H{"success": true, "settings": cfg, "snapshot": snap})
+}
+
+// SaveDigest updates the scheduled ops digest settings.
+func (h *SystemHandler) SaveDigest(c *gin.Context) {
+	p, ok := h.principal(c)
+	if !ok || !h.digestReady(c) {
+		return
+	}
+	var input notification.DigestSettings
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid digest settings"})
+		return
+	}
+	saved, err := h.Digest.SaveSettings(c.Request.Context(), input)
+	if err != nil {
+		writeSettingsError(c, err)
+		return
+	}
+	h.record(c, p, "notifications.digest.update", saved.Schedule)
+	snap := h.Digest.BuildSnapshot(c.Request.Context())
+	c.JSON(http.StatusOK, gin.H{"success": true, "settings": saved, "snapshot": snap})
+}
+
+// SendDigest dispatches the ops digest immediately through the configured channels.
+func (h *SystemHandler) SendDigest(c *gin.Context) {
+	p, ok := h.principal(c)
+	if !ok || !h.digestReady(c) {
+		return
+	}
+	snap, err := h.Digest.SendNow(c.Request.Context())
+	cfg, _ := h.Digest.Settings(c.Request.Context())
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "settings": cfg, "snapshot": snap, "message": err.Error()})
+		return
+	}
+	h.record(c, p, "notifications.digest.send", snap.Title)
+	c.JSON(http.StatusOK, gin.H{"success": true, "settings": cfg, "snapshot": snap})
 }
 
 // ApplyAIPermissions puts the assistant's permission settings (DA6) in force.

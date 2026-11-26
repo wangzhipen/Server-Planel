@@ -36,6 +36,8 @@ export const namedActions: Record<string, Pair> = {
   "network.speedtest": ["网络测速", "Network speed test"],
   "monitoring.host.plan": ["规划主机监控", "Plan host monitoring"],
   "notification.webhook.update": ["修改通知 Webhook", "Update notification webhook"],
+  "notifications.digest.update": ["更新定期运维简报", "Update scheduled ops digest"],
+  "notifications.digest.send": ["发送定期运维简报", "Send scheduled ops digest"],
   "deployment.failed": ["部署失败", "Deployment failed"],
   "deployment.rollback": ["回滚部署", "Roll back deployment"],
   "restore.failed": ["恢复失败", "Restore failed"],

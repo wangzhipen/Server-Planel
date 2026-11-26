@@ -20,12 +20,13 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { WizardAssist } from "@/components/ai-entry/wizard-assist";
 import { fillDeploy } from "@/lib/wizard-fill";
+import "@/i18n/pages/git-deploy-extra";
 
 /* Deploy from Git: clone → build → switch "current" → deploy → health
    check, rolling back on failure; push webhooks; versioned variables. */
 
 export type DeployRun = { id: string; appId: string; hostId: string; trigger: string; user: string; status: string; commit?: string; message?: string; release?: string; rolledTo?: string; envVersion: number; started: number; finished?: number; error?: string; log?: string; appName?: string };
-export type DeployApp = { id: string; name: string; hostId: string; repo: string; branch: string; dir: string; build: string; deploy: string; healthUrl: string; healthSeconds: number; keep: number; envVersion: number; webhookPath: string; lastRun?: DeployRun };
+export type DeployApp = { id: string; name: string; hostId: string; repo: string; branch: string; dir: string; build: string; preDeploy?: string; deploy: string; healthUrl: string; healthSeconds: number; keep: number; envVersion: number; webhookPath: string; lastRun?: DeployRun };
 type Release = { name: string; current: boolean; commit?: string };
 type MaskedVar = { key: string; value: string; secret: boolean };
 type EnvRow = { key: string; value: string; secret: boolean; keep: boolean };
@@ -220,6 +221,7 @@ function AppDialog({ app, hosts, onClose, onSaved }: { app: DeployApp; hosts: V8
           <label className="space-y-1">{label(tx("分支", "Branch"))}<Input className={`w-auto ${mono}`} value={draft.branch} onChange={(event) => set({ branch: event.target.value })} /></label>
           <label className="space-y-1">{label(tx("部署目录", "Directory"), tx("留空为 /opt/apps/名称", "blank: /opt/apps/<name>"))}<Input className={`w-auto ${mono}`} value={draft.dir} onChange={(event) => set({ dir: event.target.value })} placeholder="/opt/apps/web" /></label>
           <label className="space-y-1 sm:col-span-2">{label(tx("构建命令", "Build command"), tx("可选", "optional"))}<Textarea className="min-h-16 w-full rounded-md border bg-background p-2 font-mono text-xs" value={draft.build} onChange={(event) => set({ build: event.target.value })} placeholder="npm ci && npm run build" /></label>
+          <label className="space-y-1 sm:col-span-2">{label(t("gitDeployExtra.preDeployLabel"), t("gitDeployExtra.preDeployHint"))}<Textarea className="min-h-14 w-full rounded-md border bg-background p-2 font-mono text-xs" value={draft.preDeploy || ""} onChange={(event) => set({ preDeploy: event.target.value })} placeholder={t("gitDeployExtra.preDeployPlaceholder")} /></label>
           <label className="space-y-1 sm:col-span-2">{label(tx("部署命令", "Deploy command"))}<Textarea className="min-h-16 w-full rounded-md border bg-background p-2 font-mono text-xs" value={draft.deploy} onChange={(event) => set({ deploy: event.target.value })} placeholder="docker compose up -d --build   # systemctl restart web" /></label>
           <label className="space-y-1 sm:col-span-2">{label(tx("健康检查地址", "Health check URL"), tx("可选，在主机上访问，返回 2xx 即健康", "optional; fetched on the host, 2xx is healthy"))}<Input className={`w-auto ${mono}`} value={draft.healthUrl} onChange={(event) => set({ healthUrl: event.target.value })} placeholder="http://127.0.0.1:3000/health" /></label>
           <label className="space-y-1">{label(tx("健康检查等待（秒）", "Health check wait (s)"))}<Input className={`w-auto ${field}`} type="number" min={5} max={600} value={draft.healthSeconds} onChange={(event) => set({ healthSeconds: Number(event.target.value) })} /></label>
