@@ -211,7 +211,7 @@ func TestPanelPingGoesThroughItsOwnAgent(t *testing.T) {
 	saved := panelRunLocal
 	panelRunLocal = func(context.Context, Spec) Result { return Result{Skipped: true, Error: "本机不允许发送 ICMP"} }
 	defer func() { panelRunLocal = saved }()
-	spec, err := Spec{Kind: KindPing, Target: "example.com", Count: 4, Timeout: 8}.Normalize()
+	spec, err := Spec{Kind: KindPing, Target: "93.184.216.34", Count: 4, Timeout: 8}.Normalize()
 	if err != nil {
 		t.Fatal(err)
 	}
