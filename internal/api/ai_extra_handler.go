@@ -78,6 +78,7 @@ func RegisterAIExtraRoutes(group *gin.RouterGroup, h *AIExtraHandler) {
 	group.GET(generated.GinPath("ai.project.download"), h.ProjectDownload)
 	group.GET(generated.GinPath("ai.knowledge"), h.KnowledgeList)
 	group.POST(generated.GinPath("ai.knowledge.create"), h.KnowledgeCreate)
+	group.POST(generated.GinPath("ai.knowledge.import"), h.KnowledgeImport)
 	group.DELETE(generated.GinPath("ai.knowledge.delete"), h.KnowledgeDelete)
 	group.POST(generated.GinPath("ai.knowledge.confirm"), h.KnowledgeConfirm)
 	group.GET(generated.GinPath("ai.models"), h.Models)
@@ -514,6 +515,30 @@ func (h *AIExtraHandler) KnowledgeCreate(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "item": item})
+}
+
+func (h *AIExtraHandler) KnowledgeImport(c *gin.Context) {
+	principal, ok := h.admin(c)
+	if !ok {
+		return
+	}
+	var input generated.V8AIKnowledgeImportInput
+	if err := c.ShouldBindJSON(&input); err != nil || h.Knowledge == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid document payload"})
+		return
+	}
+	added, skipped, err := h.Knowledge.ImportMarkdown(input.Title, input.Content)
+	h.record(c, principal, "ai.knowledge.import", strings.TrimSpace(input.Title), err)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "document is empty, exceeds 512 KB, or could not be parsed"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success":  true,
+		"imported": len(added),
+		"skipped":  skipped,
+		"items":    added,
+	})
 }
 
 func (h *AIExtraHandler) KnowledgeDelete(c *gin.Context) {

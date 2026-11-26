@@ -1,5 +1,14 @@
 [
   {
+    "release": 440,
+    "date": "2026-11-26",
+    "items": [
+      {"area":"panel","zh":"v1.2-M2 团队私有运维知识库导入：AI 知识库新增「导入文档」能力（POST /api/v8/ai/knowledge/import），支持上传或粘贴 Markdown / TXT 团队 SOP 与架构文档，按 ## 标题自动拆分（保护代码块不被误切）为已确认知识条目并自动过滤敏感密钥片段","en":"v1.2-M2 Private ops knowledge base import: added Markdown/TXT SOP document import (POST /api/v8/ai/knowledge/import) to the AI Knowledge tab, splitting by ## headings (code-fence aware) into confirmed entries while skipping sensitive snippets"},
+      {"area":"panel","zh":"v1.2-M2 应用中心高频 Compose 模板扩展：新增 One API（大模型网关）、Umami（隐私网站统计）、Metabase（BI 看板）、AList（多网盘聚合）、Dozzle（Docker 实时日志）与 Caddy（自动 HTTPS 反代）6 款开箱即用模板","en":"v1.2-M2 App Store Compose templates: added 6 ready-to-deploy templates — One API, Umami Analytics, Metabase, AList, Dozzle, and Caddy"},
+      {"area":"client","zh":"v1.2-M2 桌面端本地 ↔ 远端目录差异对比与同步：客户端新增 /__local/manifest 递归清单接口（自动跳过 .git / node_modules），文件管理器本机栏新增「目录对比同步」弹窗，按大小与修改时间比对差异并支持勾选批量上传或下载","en":"v1.2-M2 Desktop local ↔ remote directory diff & sync: added /__local/manifest recursive scanner (skipping .git/node_modules) and a Compare & Sync dialog in the File Manager local pane to diff files by size/mtime and batch upload or download"}
+    ]
+  },
+  {
     "release": 439,
     "date": "2026-11-26",
     "items": [

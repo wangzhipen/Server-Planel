@@ -5,6 +5,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -90,10 +91,96 @@ func within(root, path string) bool {
 
 type localEntry struct {
 	Name     string `json:"name"`
-	Path     string `json:"path"` // relative to the granted folder, with forward slashes
+	Path     string `json:"path"`          // relative to the granted folder, with forward slashes
+	Rel      string `json:"rel,omitempty"` // relative to the scanned directory (manifest only)
 	Dir      bool   `json:"dir"`
 	Size     int64  `json:"size"`
 	Modified int64  `json:"modified"`
+}
+
+const maxManifestEntries = 5000
+
+var manifestSkipDirs = map[string]bool{
+	".git":         true,
+	"node_modules": true,
+	".next":        true,
+	".cache":       true,
+	"__pycache__":  true,
+}
+
+var manifestSkipFiles = map[string]bool{
+	".DS_Store": true,
+	"Thumbs.db": true,
+}
+
+var errManifestLimit = errors.New("manifest limit reached")
+
+// manifestLocal recursively lists regular files under a granted folder (or one
+// of its subdirectories) for directory diff/sync. Noisy build/VCS directories
+// and hidden/system files are skipped, and output is capped at maxManifestEntries.
+func manifestLocal(rootID, relative string) ([]localEntry, bool, error) {
+	root, full, err := resolveLocal(rootID, relative)
+	if err != nil {
+		return nil, false, err
+	}
+	info, err := os.Stat(full)
+	if err != nil || !info.IsDir() {
+		return nil, false, errors.New("not a folder")
+	}
+	entries := make([]localEntry, 0, 128)
+	truncated := false
+	walkErr := filepath.WalkDir(full, func(current string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if current == full {
+			return nil
+		}
+		name := d.Name()
+		if d.IsDir() {
+			if manifestSkipDirs[name] {
+				return filepath.SkipDir
+			}
+			if fi, statErr := d.Info(); statErr == nil {
+				if attrs, ok := fi.Sys().(*windows.Win32FileAttributeData); ok && attrs.FileAttributes&(windows.FILE_ATTRIBUTE_HIDDEN|windows.FILE_ATTRIBUTE_SYSTEM) != 0 {
+					return filepath.SkipDir
+				}
+			}
+			return nil
+		}
+		if manifestSkipFiles[name] || !d.Type().IsRegular() {
+			return nil
+		}
+		fi, statErr := d.Info()
+		if statErr != nil {
+			return nil
+		}
+		if attrs, ok := fi.Sys().(*windows.Win32FileAttributeData); ok && attrs.FileAttributes&(windows.FILE_ATTRIBUTE_HIDDEN|windows.FILE_ATTRIBUTE_SYSTEM) != 0 {
+			return nil
+		}
+		if len(entries) >= maxManifestEntries {
+			truncated = true
+			return errManifestLimit
+		}
+		rootRel, _ := filepath.Rel(root, current)
+		scanRel, _ := filepath.Rel(full, current)
+		entries = append(entries, localEntry{
+			Name:     name,
+			Path:     filepath.ToSlash(rootRel),
+			Rel:      filepath.ToSlash(scanRel),
+			Dir:      false,
+			Size:     fi.Size(),
+			Modified: fi.ModTime().Unix(),
+		})
+		return nil
+	})
+	if walkErr != nil && !errors.Is(walkErr, errManifestLimit) {
+		return nil, false, walkErr
+	}
+	sort.Slice(entries, func(i, j int) bool {
+		return strings.ToLower(entries[i].Rel) < strings.ToLower(entries[j].Rel)
+	})
+	return entries, truncated, nil
 }
 
 func listLocal(rootID, relative string) ([]localEntry, error) {
@@ -148,6 +235,19 @@ func (g *Gateway) serveLocalFiles(writer http.ResponseWriter, request *http.Requ
 		return
 	}
 	_ = json.NewEncoder(writer).Encode(map[string]any{"entries": entries})
+}
+
+func (g *Gateway) serveLocalManifest(writer http.ResponseWriter, request *http.Request) {
+	writer.Header().Set("Cache-Control", "no-store")
+	writer.Header().Set("Content-Type", "application/json")
+	query := request.URL.Query()
+	entries, truncated, err := manifestLocal(query.Get("root"), query.Get("path"))
+	if err != nil {
+		writer.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(writer).Encode(map[string]any{"error": err.Error()})
+		return
+	}
+	_ = json.NewEncoder(writer).Encode(map[string]any{"entries": entries, "truncated": truncated})
 }
 
 // serveLocalFile hands a file in a granted folder to the page, to upload.

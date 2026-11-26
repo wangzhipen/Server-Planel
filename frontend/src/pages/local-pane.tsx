@@ -1,21 +1,26 @@
-import { useCallback, useEffect, useState, type DragEvent } from "react";
-import { ArrowUp, File as FileIcon, Folder, FolderPlus, HardDrive, Loader2, RefreshCw, Trash2, Upload, X } from "lucide-react";
+import { Suspense, lazy, useCallback, useEffect, useState, type DragEvent } from "react";
+import { ArrowLeftRight, ArrowUp, File as FileIcon, Folder, FolderPlus, HardDrive, Loader2, RefreshCw, Trash2, Upload, X } from "lucide-react";
+import "@/i18n/pages/dir-sync";
 import { useDesktopRequest } from "@/lib/desktop-request";
 import { Button } from "@/components/ui/button";
 import { useNativeEvent } from "@/desktop/native";
-import { localize } from "@/i18n";
+import { localize, useI18n } from "@/i18n";
 import { desktopPost } from "@/lib/desktop";
 import { formatBytes } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 import { LOCAL_DRAG, REMOTE_DRAG, fromThisPanel, localParent, type LocalEntry, type LocalRoot, type RemoteDrag } from "@/lib/local-files";
+import type { SyncFileEntry } from "@/lib/dir-sync-diff";
 import { PlainButton } from "@/components/ui/plain-button";
+
+const DirSyncDialog = lazy(() => import("@/pages/file-manager/dir-sync-dialog"));
 
 /**
  * This computer's side of the file manager, in the Windows client. It opens
  * only folders picked in the system's folder dialog. Drag a file from here to
  * the remote list to upload it, or a remote file here to download it.
  */
-export function LocalPane({ onUpload, onDownload, uploadDisabled, onClose }: { onUpload: (root: string, entry: LocalEntry) => void; onDownload: (drag: RemoteDrag, root: string, dir: string) => void; uploadDisabled?: string; onClose?: () => void }) {
+export function LocalPane({ onUpload, onDownload, uploadDisabled, onClose, remotePath, remoteFiles }: { onUpload: (root: string, entry: LocalEntry) => void; onDownload: (drag: RemoteDrag, root: string, dir: string) => void; uploadDisabled?: string; onClose?: () => void; remotePath?: string; remoteFiles?: SyncFileEntry[] }) {
+  const { t } = useI18n();
   const request = useDesktopRequest();
   const [roots, setRoots] = useState<LocalRoot[]>([]);
   const [root, setRoot] = useState("");
@@ -24,6 +29,7 @@ export function LocalPane({ onUpload, onDownload, uploadDisabled, onClose }: { o
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [over, setOver] = useState(false);
+  const [syncOpen, setSyncOpen] = useState(false);
 
   const loadRoots = useCallback(async (select?: string) => {
     try {
@@ -104,6 +110,11 @@ export function LocalPane({ onUpload, onDownload, uploadDisabled, onClose }: { o
         <span className="text-sm font-medium">{localize("本机", "This computer")}</span>
         <span className="flex-1" />
         <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={localize("刷新", "Refresh")} onClick={() => void load()} disabled={!root || loading}><RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} /></Button>
+        {remoteFiles && (
+          <Button size="icon" variant="ghost" className="h-7 w-7" title={t("dirSync.button")} aria-label={t("dirSync.button")} onClick={() => setSyncOpen(true)} disabled={!root || !remotePath}>
+            <ArrowLeftRight className="h-3.5 w-3.5" />
+          </Button>
+        )}
         <Button size="icon" variant="ghost" className="h-7 w-7" title={localize("添加本机文件夹", "Add a local folder")} aria-label={localize("添加本机文件夹", "Add a local folder")} onClick={() => request({ t: "localRootAdd" })}><FolderPlus className="h-3.5 w-3.5" /></Button>
         {roots.length > 0 && (
           <Button
@@ -186,6 +197,23 @@ export function LocalPane({ onUpload, onDownload, uploadDisabled, onClose }: { o
           </ul>
         )}
       </div>
+      {syncOpen && remoteFiles && current && (
+        <Suspense fallback={null}>
+          <DirSyncDialog
+            open={syncOpen}
+            onOpenChange={setSyncOpen}
+            rootId={root}
+            localLabel={dir ? `${current.path}\\${dir.replace(/\//g, "\\")}` : current.path}
+            localDir={dir}
+            localEntries={entries}
+            remotePath={remotePath || ""}
+            remoteFiles={remoteFiles}
+            uploadDisabled={uploadDisabled}
+            onUpload={onUpload}
+            onDownload={onDownload}
+          />
+        </Suspense>
+      )}
     </section>
   );
 }

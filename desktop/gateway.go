@@ -323,13 +323,16 @@ func (g *Gateway) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		g.servePickedFile(writer, request, strings.TrimPrefix(requestPath, "/__local/picked/"))
 	case requestPath == "/__local/shells":
 		g.serveLocalShells(writer)
-	case requestPath == "/__local/files" || requestPath == "/__local/file":
+	case requestPath == "/__local/files" || requestPath == "/__local/file" || requestPath == "/__local/manifest":
 		if len(listGrantedRoots()) > 0 && !g.permit(writer, "files", "") {
 			return
 		}
-		if requestPath == "/__local/files" {
+		switch requestPath {
+		case "/__local/files":
 			g.serveLocalFiles(writer, request)
-		} else {
+		case "/__local/manifest":
+			g.serveLocalManifest(writer, request)
+		default:
 			g.serveLocalFile(writer, request)
 		}
 	case requestPath == "/__local/diagnostics":

@@ -1,6 +1,7 @@
 // The assistant's knowledge base.
-import { useState } from "react";
-import { Loader2, Plus, Save, Search, Trash2 } from "lucide-react";
+import { useRef, useState, type ChangeEvent } from "react";
+import { FileUp, Loader2, Plus, Save, Search, Trash2 } from "lucide-react";
+import "@/i18n/pages/knowledge-import";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { Badge } from "@/components/ui/badge";
@@ -26,7 +27,40 @@ export function KnowledgeTab() {
   const knowledge = useV8Query(`ai-knowledge:${search}`, () => v8Api.call<{ items: Knowledge[] }>("GET", `/api/v8/ai/knowledge${search ? `?q=${encodeURIComponent(search)}` : ""}`), [search], { retry: 0 });
   const [draft, setDraft] = useState({ problem: "", analysis: "", solution: "" });
   const [adding, setAdding] = useState(false);
+  const [importingOpen, setImportingOpen] = useState(false);
+  const [importDraft, setImportDraft] = useState({ title: "", content: "" });
+  const [importing, setImporting] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  async function handleFileSelect(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    if (file.size > 512 * 1024) {
+      toast(t("knowledgeImport.failed"), t("knowledgeImport.fileTooLarge"));
+      return;
+    }
+    const text = await file.text();
+    const baseTitle = file.name.replace(/\.(md|markdown|txt)$/i, "");
+    setImportDraft((prev) => ({ title: prev.title.trim() || baseTitle, content: text }));
+  }
+  async function submitImport() {
+    setImporting(true);
+    try {
+      const res = await v8Api.call<{ imported: number; skipped: number }>("POST", "/api/v8/ai/knowledge/import", importDraft);
+      const msg = res.skipped > 0
+        ? t("knowledgeImport.successSkipped", { imported: res.imported, skipped: res.skipped })
+        : t("knowledgeImport.success", { imported: res.imported });
+      toast(msg);
+      setImportDraft({ title: "", content: "" });
+      setImportingOpen(false);
+      knowledge.reload();
+    } catch (error) {
+      toast(t("knowledgeImport.failed"), errorMessage(error, t));
+    } finally {
+      setImporting(false);
+    }
+  }
   async function add() {
     try {
       await v8Api.call("POST", "/api/v8/ai/knowledge", draft);
@@ -57,8 +91,29 @@ export function KnowledgeTab() {
           <Input className={`w-auto ${cn(field, "w-full pl-8")}`} placeholder={tx("检索，例如：nginx 502、磁盘写满", "Search, e.g. nginx 502, disk full")} value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") setSearch(query.trim()); }} />
         </label>
         <Button variant="outline" onClick={() => setSearch(query.trim())}>{tx("检索", "Search")}</Button>
-        <Button onClick={() => setAdding((value) => !value)}><Plus className="h-4 w-4" />{tx("新增", "Add")}</Button>
+        <Button variant="outline" onClick={() => { setImportingOpen((value) => !value); setAdding(false); }}><FileUp className="h-4 w-4" />{t("knowledgeImport.button")}</Button>
+        <Button onClick={() => { setAdding((value) => !value); setImportingOpen(false); }}><Plus className="h-4 w-4" />{tx("新增", "Add")}</Button>
       </div>
+      {importingOpen && (
+        <div className="space-y-2 rounded-xl border p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-sm font-medium">{t("knowledgeImport.title")}</p>
+              <p className="text-xs text-muted-foreground">{t("knowledgeImport.hint")}</p>
+            </div>
+            <Input ref={fileInputRef} type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" className="hidden" onChange={(e) => void handleFileSelect(e)} />
+            <Button size="sm" variant="outline" onClick={() => fileInputRef.current?.click()}><FileUp className="h-3.5 w-3.5" />{t("knowledgeImport.pickFile")}</Button>
+          </div>
+          <Input className={`w-auto ${cn(field, "w-full")}`} placeholder={t("knowledgeImport.docTitlePlaceholder")} value={importDraft.title} onChange={(event) => setImportDraft({ ...importDraft, title: event.target.value })} />
+          <Textarea className="min-h-28 w-full rounded-lg border bg-background p-2.5 font-mono text-xs" placeholder={t("knowledgeImport.contentPlaceholder")} value={importDraft.content} onChange={(event) => setImportDraft({ ...importDraft, content: event.target.value })} />
+          <div className="flex justify-end">
+            <Button size="sm" onClick={() => void submitImport()} disabled={importing || !importDraft.content.trim()}>
+              {importing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+              {importing ? t("knowledgeImport.importing") : t("knowledgeImport.submit")}
+            </Button>
+          </div>
+        </div>
+      )}
       {adding && (
         <div className="space-y-2 rounded-xl border p-3">
           <Input className={`w-auto ${cn(field, "w-full")}`} placeholder={tx("故障现象", "Symptom")} value={draft.problem} onChange={(event) => setDraft({ ...draft, problem: event.target.value })} />

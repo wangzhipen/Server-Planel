@@ -699,6 +699,12 @@ routes:
     request: V8AIKnowledgeConfirmInput
     response: V8AIResult
     permission: admin
+  - name: ai.knowledge.import
+    method: POST
+    path: /api/v8/ai/knowledge/import
+    request: V8AIKnowledgeImportInput
+    response: V8AIKnowledgeImportResult
+    permission: admin
   - name: ai.models
     method: GET
     path: /api/v8/ai/models
@@ -1154,6 +1160,16 @@ schema:
   V8AIKnowledgeConfirmInput:
     fields:
       confirmed: boolean
+  V8AIKnowledgeImportInput:
+    fields:
+      title: string?
+      content: string
+  V8AIKnowledgeImportResult:
+    fields:
+      success: boolean
+      imported: integer
+      skipped: integer
+      items: object[]
   V8AIRunbookRunRequest:
     fields:
       hostId: string

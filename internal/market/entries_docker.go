@@ -679,6 +679,117 @@ P=$(cat "$SP_DATA/data/admin.password" 2>/dev/null); [ -n "$P" ] && cred "admin 
       - ${SP_DATA}/data:/var/syncthing
 `},
 		notesZh: []string{"打开网页后请先在「设置 → GUI」里设置登录用户名和密码。"}, notesEn: []string{"Set a GUI user and password under Settings → GUI first."}},
+	// -------------------------------------------------------- popular v1.2 templates
+	{id: "one-api", name: "One API", tag: "latest", tags: "ai tool", mem: 256, site: "https://github.com/songquanpeng/one-api",
+		zh: "大模型接口统一分发与计费网关，兼容 OpenAI / Claude / Gemini / DeepSeek。", en: "Unified LLM API gateway and quota manager compatible with OpenAI, Claude, Gemini and DeepSeek.",
+		images: []string{"justsong/one-api:latest"},
+		spec: composeSpec{Ports: []composePort{{3006, "控制台", "Console", true}}, Wait: 90, YAML: `services:
+  one-api:
+    image: ${SP_HUB}justsong/one-api:latest
+    restart: unless-stopped
+    ports:
+      - "${SP_PORT1}:3000"
+    environment:
+` + tz + `    volumes:
+      - ${SP_DATA}/data:/data
+`, Creds: []string{"初始账号 / login: root", "初始密码 / password: 123456（首次登录后请立即修改 / change immediately after login）"}},
+		notesZh: []string{"内置 SQLite 开箱即用；高并发场景可在环境变量里配置 SQL_DSN 连接外部 MySQL/PostgreSQL。"},
+		notesEn: []string{"Uses embedded SQLite out of the box; set SQL_DSN for high-concurrency MySQL/PostgreSQL."}},
+	{id: "umami", name: "Umami Analytics", tag: "postgresql-latest", tags: "monitor site", mem: 512, site: "https://umami.is/",
+		zh: "轻量开源、注重隐私的网站访问统计分析（免 Cookie，自带 PostgreSQL）。", en: "Lightweight, privacy-focused open-source web analytics with bundled PostgreSQL.",
+		images: []string{"ghcr.io/umami-software/umami:postgresql-latest", "postgres:16-alpine"},
+		spec: composeSpec{Ports: []composePort{{3007, "网页", "Web", true}}, Secrets: 2, Wait: 180, YAML: `services:
+  umami:
+    image: ${SP_GHCR}umami-software/umami:postgresql-latest
+    restart: unless-stopped
+    depends_on:
+      db: {condition: service_healthy}
+    ports:
+      - "${SP_PORT1}:3000"
+    environment:
+      DATABASE_URL: postgresql://umami:${SP_PW1}@db:5432/umami
+      DATABASE_TYPE: postgresql
+      APP_SECRET: ${SP_PW2}
+` + tz + `  db:
+    image: ${SP_HUB}postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: umami
+      POSTGRES_USER: umami
+      POSTGRES_PASSWORD: ${SP_PW1}
+    volumes:
+      - ${SP_DATA}/db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U umami -d umami"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+`, Creds: []string{"初始账号 / login: admin", "初始密码 / password: umami（首次登录后请立即修改 / change immediately after login）"}}},
+	{id: "metabase", name: "Metabase", tag: "latest", tags: "monitor db", mem: 1024, disk: 1024, site: "https://www.metabase.com/",
+		zh: "开源 BI 数据看板与 SQL 自助分析工具，支持直连 MySQL / PostgreSQL / ClickHouse。", en: "Open-source BI dashboard and SQL analytics connecting to MySQL, PostgreSQL and ClickHouse.",
+		images: []string{"metabase/metabase:latest"},
+		spec: composeSpec{Ports: []composePort{{3008, "网页", "Web", true}}, Wait: 240, YAML: `services:
+  metabase:
+    image: ${SP_HUB}metabase/metabase:latest
+    restart: unless-stopped
+    ports:
+      - "${SP_PORT1}:3000"
+    environment:
+      MB_DB_FILE: /metabase-data/metabase.db
+      JAVA_OPTS: "-Xmx768m"
+` + tz + `    volumes:
+      - ${SP_DATA}/data:/metabase-data
+`},
+		notesZh: []string{"首次启动约需 1~2 分钟初始化数据库，就绪后打开网页完成管理员注册。"},
+		notesEn: []string{"First boot takes 1-2 minutes to initialize; then complete admin setup in the browser."}},
+	{id: "alist", name: "AList", tag: "latest", tags: "tool media", mem: 256, site: "https://alist.nn.ci/",
+		zh: "多网盘与对象存储统一文件列表，支持 WebDAV、直链与在线预览。", en: "Unified file list across cloud drives and S3 storage with WebDAV and preview.",
+		images: []string{"xhofe/alist:latest"},
+		spec: composeSpec{Ports: []composePort{{5244, "网页", "Web", true}}, Wait: 90, YAML: `services:
+  alist:
+    image: ${SP_HUB}xhofe/alist:latest
+    restart: unless-stopped
+    ports:
+      - "${SP_PORT1}:5244"
+    environment:
+      PUID: "0"
+      PGID: "0"
+      UMASK: "022"
+` + tz + `    volumes:
+      - ${SP_DATA}/data:/opt/alist/data
+`},
+		notesZh: []string{"安装后在容器终端执行 docker exec -it $(docker ps -qf name=sp-alist) ./alist admin random 查看初始密码。"},
+		notesEn: []string{"Run docker exec -it $(docker ps -qf name=sp-alist) ./alist admin random to view the initial admin password."}},
+	{id: "dozzle", name: "Dozzle", tag: "latest", tags: "monitor dev", mem: 128, site: "https://dozzle.dev/",
+		zh: "超轻量 Docker 容器实时日志浏览器，极低内存占用，支持多容器搜索过滤。", en: "Ultra-lightweight real-time Docker container log viewer with live search and filtering.",
+		images: []string{"amir20/dozzle:latest"},
+		spec: composeSpec{Ports: []composePort{{8089, "网页", "Web", true}}, Wait: 60, YAML: `services:
+  dozzle:
+    image: ${SP_HUB}amir20/dozzle:latest
+    restart: unless-stopped
+    ports:
+      - "${SP_PORT1}:8080"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+`},
+		notesZh: []string{"以只读方式挂载 docker.sock；如对外网开放建议配合反代加 Basic Auth 鉴权。"},
+		notesEn: []string{"Mounts docker.sock read-only; place behind reverse proxy authentication if exposed publicly."}},
+	{id: "caddy-docker", name: "Caddy", tag: "2-alpine", tags: "site dev", mem: 128, site: "https://caddyserver.com/",
+		zh: "现代 Web 服务器与自动 HTTPS 反向代理，配置简洁。", en: "Modern web server and automatic HTTPS reverse proxy with simple Caddyfile syntax.",
+		images: []string{"caddy:2-alpine"},
+		spec: composeSpec{Ports: []composePort{{8091, "HTTP", "HTTP", true}}, Wait: 60, YAML: `services:
+  caddy:
+    image: ${SP_HUB}caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "${SP_PORT1}:80"
+    volumes:
+      - ${SP_DATA}/site:/usr/share/caddy
+      - ${SP_DATA}/data:/data
+      - ${SP_DATA}/config:/config
+`},
+		notesZh: []string{"将静态文件放入数据目录的 site 文件夹即可访问；如需自定义 Caddyfile 可挂载至 /etc/caddy/Caddyfile。"},
+		notesEn: []string{"Place static files in the data directory's site folder; mount /etc/caddy/Caddyfile for custom proxy rules."}},
 }
 
 func dockerEntries() []Entry {
