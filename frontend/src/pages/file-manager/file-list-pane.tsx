@@ -49,7 +49,7 @@ export function FileListPane({ fm }: { fm: FileManagerController }) {
   }, [path, search]);
   return (
     <>
-      <div className={localOpen ? "grid items-start gap-3 lg:grid-cols-[minmax(16rem,22rem)_minmax(0,1fr)]" : undefined}>
+      <div className={localOpen ? "grid min-h-0 flex-1 items-stretch gap-3 lg:grid-cols-[minmax(16rem,24rem)_minmax(0,1fr)]" : "flex min-h-0 flex-1 flex-col"}>
       {localOpen && (
         <LocalPane
           onUpload={(root, entry) => void uploadLocal(root, entry)}
@@ -68,7 +68,7 @@ export function FileListPane({ fm }: { fm: FileManagerController }) {
             }))}
         />
       )}
-      <Card className="min-w-0">
+      <Card className="flex min-h-0 min-w-0 flex-1 flex-col">
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0 flex-1">
@@ -85,7 +85,7 @@ export function FileListPane({ fm }: { fm: FileManagerController }) {
             </span>
           </div>
         </CardHeader>
-        <CardContent>
+        <CardContent className="flex min-h-0 flex-1 flex-col">
           <div className="mb-3 flex flex-wrap items-center gap-2">
             <form className="flex min-w-0 flex-1 basis-72 items-center gap-1" onSubmit={(event) => { event.preventDefault(); goToPath(pathDraft ?? path); }}>
               <Input aria-label={localize("当前路径", "Current path")} value={pathDraft ?? path} onChange={(event) => setPathDraft(event.target.value)} onBlur={() => { if (pathDraft === path) setPathDraft(null); }} disabled={!socket} placeholder="/var/www" spellCheck={false} className="min-w-0 flex-1 font-mono" />
@@ -182,8 +182,8 @@ export function FileListPane({ fm }: { fm: FileManagerController }) {
               <Loader2 className="h-5 w-5 animate-spin" />
             </div>
           ) : visibleEntries.length ? (
-            <Table wrapper={windowed ? { ref: scroller, className: "max-h-[70vh]", onScroll: (event) => { const box = event.currentTarget; setScroll({ top: box.scrollTop, height: box.clientHeight }); } } : undefined}>
-              <TableHeader className={windowed ? "sticky top-0 z-[1] bg-card" : undefined}>
+            <Table wrapper={{ ref: scroller, className: "min-h-0 flex-1 overflow-auto", onScroll: windowed ? (event) => { const box = event.currentTarget; setScroll({ top: box.scrollTop, height: box.clientHeight }); } : undefined }}>
+              <TableHeader className="sticky top-0 z-[1] bg-card">
                 <TableRow>
                   <TableHead className="w-10"><Checkbox aria-label={localize("全选", "Select all")} checked={allSelected} onChange={() => setSelected(allSelected ? [] : visibleEntries.map((entry) => entry.path || entry.name || "").filter(Boolean))} /></TableHead>
                   <TableHead className="min-w-[12rem]">{t("core.name")}</TableHead>

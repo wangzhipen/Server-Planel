@@ -122,7 +122,7 @@ export function KnowledgeTab() {
           <div className="flex justify-end"><Button size="sm" onClick={() => void add()} disabled={!draft.problem.trim() || !draft.solution.trim()}><Save className="h-3.5 w-3.5" />{tx("保存", "Save")}</Button></div>
         </div>
       )}
-      <div className="max-h-[460px] space-y-2 overflow-y-auto">
+      <div className="max-h-[calc(100dvh-260px)] min-h-[260px] space-y-2 overflow-y-auto">
         {knowledge.loading && !rows.length ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
         {knowledge.error && !rows.length ? <LoadFailed onRetry={knowledge.reload} /> : null}
         {!knowledge.loading && !knowledge.error && !rows.length ? <p className="py-6 text-center text-sm text-muted-foreground">{search ? tx("没有相似案例", "No similar cases") : tx("知识库还是空的", "The knowledge base is empty")}</p> : null}

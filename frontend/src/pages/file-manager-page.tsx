@@ -28,7 +28,7 @@ export function FileManagerPage(props: FileManagerProps = {}) {
   const { dropEnabled, dropFiles, dropping, setDropping, setError, startUpload, uploadLocal } = fm;
   return (
     <div
-      className={cn("space-y-3", dropping && "rounded-lg outline-dashed outline-2 outline-offset-4 outline-primary")}
+      className={cn("flex h-full min-h-0 flex-col gap-3", dropping && "rounded-lg outline-dashed outline-2 outline-offset-4 outline-primary")}
       data-testid="file-manager"
       onDragOver={(event) => { if (event.dataTransfer.types.includes("Files") || event.dataTransfer.types.includes(LOCAL_DRAG)) { event.preventDefault(); event.dataTransfer.dropEffect = dropEnabled ? "copy" : "none"; setDropping(true); } }}
       onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropping(false); }}

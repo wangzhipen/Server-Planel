@@ -1,5 +1,14 @@
 [
   {
+    "release": 443,
+    "date": "2026-11-27",
+    "items": [
+      {"area":"panel","zh":"正式发布 v1.2.0：产品版本号升级至 1.2.0，整合零 Token 运维简报、容量预测、Docker 无损升级、私有 SOP 知识库、多云同步与全链路 API 性能加速","en":"Official v1.2.0 release: bumped product version to 1.2.0, consolidating zero-token ops digest, capacity forecast, Docker lossless upgrade, SOP knowledge import, multi-cloud sync, and full-stack API performance acceleration"},
+      {"area":"panel","zh":"2K/4K 大屏全视口满铺 UI 重构：解除总览页 1400px 横向宽度锁死，宽屏（≥1800px）自动启用左主态势/趋势 + 右待办/简报双区满铺布局；文件管理与本机双栏、知识库列表改为全视口纵向自适应撑满，彻底消除大屏底部与两侧大片空白","en":"2K/4K full-viewport UI overhaul: removed the 1400px horizontal cap on Dashboard with an adaptive wide-screen two-zone layout (≥1800px), and switched File Manager (remote + local panes) and AI Knowledge lists to full-viewport vertical flex stretching with zero bottom whitespace"},
+      {"area":"panel","zh":"轻量稳定性护城河：新增 9 路径全链路 E2E 冒烟测试（TestGoldenPathsE2E）、Playwright 浏览器黄金路径脚本（acceptance/browser/golden-smoke.mjs）及并发压测工具 cmd/loadsim","en":"Lightweight stability suite: added 9-path end-to-end smoke test (TestGoldenPathsE2E), Playwright browser golden-path script (acceptance/browser/golden-smoke.mjs), and concurrent load simulator cmd/loadsim"}
+    ]
+  },
+  {
     "release": 442,
     "date": "2026-11-27",
     "items": [

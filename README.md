@@ -59,6 +59,7 @@ Go 控制面 & Agent · React 现代工作台 · PostgreSQL 持久化 · AI 智�
 
 | 版本 | 日期 | 核心更新内容 |
 | :--- | :--- | :--- |
+| **`v1.2.0 (r443)`** | 2026-11-27 | **正式发布 v1.2.0 · 2K/4K 大屏全视口满铺 UI 重构**：解除总览宽度锁死与文件管理固定高度截断，宽屏自动双区满铺、纵向零空白；新增 9 路径全链路 E2E 冒烟、Playwright 验收脚本与 `cmd/loadsim` 并发压测工具 |
 | **`v1.1.0 (r442)`** | 2026-11-27 | **全链路 API 响应加速（零外部组件）**：`/api/v8` 网关与 Nginx 全局 HTTP Gzip 压缩、Prometheus 并发采样与 `singleflight` 防击穿、Docker 并行拉取与去重、鉴权 3 条 SQL 合并为单条 JOIN、PG 连接池扩容至 `24/16` 与总览 N+1 并发化 |
 | **`v1.1.0 (r441)`** | 2026-11-26 | **多云主机资产与 DNS 只读同步**（阿里云 ECS / 腾讯云 CVM / Cloudflare DNS，自动回填主机到期时间）；**Windows 离线 WebView2 随包打包**与 **macOS `.dmg` / Homebrew Cask 分发流水线** |
 | **`v1.1.0 (r440)`** | 2026-11-26 | **团队私有运维知识库导入**（支持 Markdown/TXT 按 `##` 标题自动拆分并过滤敏感密钥）；**应用中心新增 6 款高频 Compose 模板**（One API / Umami / Metabase / AList / Dozzle / Caddy）；**桌面客户端本地 ↔ 远端目录差异对比与批量同步** |

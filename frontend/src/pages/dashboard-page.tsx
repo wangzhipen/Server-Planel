@@ -134,7 +134,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
   const showDetails = () => details.current?.scrollIntoView({ behavior: "smooth", block: "start" });
 
   return (
-    <div className="mx-auto max-w-[1400px] space-y-4">
+    <div className="flex min-h-full w-full flex-col gap-4">
       <header className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-3">
           <h1 className="!text-lg font-semibold tracking-tight">{t(`greeting.${greetingPart()}`)}{localize("，", ", ")}{username}</h1>
@@ -172,46 +172,50 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
 
       {operations.error && <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{errorMessage(operations.error, t)}</p>}
 
-      <section aria-label={localize("服务器", "Servers")}>
-        <div className="mb-3 flex items-center"><h2 className="!text-base font-semibold">{localize("服务器", "Servers")}</h2><div className="ml-auto flex items-center gap-3">{withoutLines.length > 1 && <PlainButton type="button" disabled={measuring.length > 0} className="text-body-sm text-primary hover:underline disabled:text-muted-foreground disabled:no-underline" onClick={setupAllLines}>{measuring.length ? localize("正在测量，还有 {n} 台", "Measuring, {n} left", { n: withoutLines.length }) : localize("为全部主机开启三网", "Turn on carrier lines for all")}</PlainButton>}<PlainButton type="button" className="text-body-sm text-primary hover:underline" onClick={() => onNavigate("/hosts")}>{localize("管理", "Manage")}</PlainButton></div></div>
-        <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))]">
-          {overview.loading && !hostItems.length && [0, 1, 2].map((index) => <div key={index} className="h-44 animate-pulse rounded-xl bg-muted/60" />)}
-          {sortedHosts.map((host) => <HostStatusCard key={host.hostId} host={host} lines={linesOf(host)} linesBusy={measuring.includes(host.hostId)} canEdit={canReadProbes} onSetupLines={() => void setupLines(host)} onEditPlan={() => setPlanHostId(host.hostId)} onNavigate={onNavigate} />)}
-          {!overview.data && overview.loading && Array.from({ length: 2 }, (_, index) => <div key={index} className="min-h-44 animate-pulse rounded-xl border bg-muted/40" />)}
-          {!overview.data && !overview.loading && overview.error && (
-            <PlainButton type="button" onClick={refresh} className="grid min-h-24 place-items-center rounded-xl border border-dashed border-warning/50 text-sm text-muted-foreground transition-colors hover:text-foreground">
-              <span className="flex flex-col items-center gap-2"><RefreshCw className="h-5 w-5" />{localize("服务器状态加载失败，点此重试", "Could not load server status; click to retry")}</span>
-            </PlainButton>
-          )}
-          {overview.data && (
-            <PlainButton type="button" onClick={() => onNavigate("/hosts")} className="grid min-h-24 place-items-center rounded-xl border border-dashed border-border text-sm text-muted-foreground transition-colors hover:border-primary/50 hover:text-primary">
-              <span className="flex flex-col items-center gap-2">{hostItems.length ? <Plus className="h-5 w-5" /> : <Server className="h-6 w-6" />}{hostItems.length ? localize("添加服务器", "Add server") : localize("添加第一台服务器", "Add your first server")}</span>
-            </PlainButton>
-          )}
-        </div>
-      </section>
-
-      <section aria-label={localize("资源趋势", "Resource trends")}>
-        <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
-          <h2 className="!text-base font-semibold">{localize("资源趋势", "Resource trends")}</h2>
-          {/* Host, range and the board link stay one row beside the title. */}
-          <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
-            {onlineHosts.length > 1 && <Select aria-label={localize("趋势主机", "Trend host")} value={selectedTrendHost} onChange={(event) => setTrendHost(event.target.value)} className="h-8 w-auto min-w-28 max-w-44 truncate rounded-lg border bg-card px-2 text-body-sm">
-              {onlineHosts.map((host) => <option key={host.hostId} value={host.hostId}>{host.name || host.address}</option>)}
-            </Select>}
-            <div role="group" aria-label={localize("时间范围", "Time range")} className="flex gap-0.5 rounded-lg bg-muted p-0.5">
-              {RANGES.map((item) => <PlainButton key={item.value} type="button" aria-pressed={range === item.value} onClick={() => setRange(item.value)} className={cn("h-7 rounded-md px-2.5 text-xs", range === item.value ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground")}>{tx(item.label, item.en)}</PlainButton>)}
+      <div className="grid min-h-0 flex-1 gap-4 min-[1800px]:grid-cols-[minmax(0,1.65fr)_minmax(360px,1fr)] min-[1800px]:items-start min-[1800px]:gap-5">
+        <div className="min-w-0 space-y-4">
+          <section aria-label={localize("服务器", "Servers")}>
+            <div className="mb-3 flex items-center"><h2 className="!text-base font-semibold">{localize("服务器", "Servers")}</h2><div className="ml-auto flex items-center gap-3">{withoutLines.length > 1 && <PlainButton type="button" disabled={measuring.length > 0} className="text-body-sm text-primary hover:underline disabled:text-muted-foreground disabled:no-underline" onClick={setupAllLines}>{measuring.length ? localize("正在测量，还有 {n} 台", "Measuring, {n} left", { n: withoutLines.length }) : localize("为全部主机开启三网", "Turn on carrier lines for all")}</PlainButton>}<PlainButton type="button" className="text-body-sm text-primary hover:underline" onClick={() => onNavigate("/hosts")}>{localize("管理", "Manage")}</PlainButton></div></div>
+            <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))]">
+              {overview.loading && !hostItems.length && [0, 1, 2].map((index) => <div key={index} className="h-44 animate-pulse rounded-xl bg-muted/60" />)}
+              {sortedHosts.map((host) => <HostStatusCard key={host.hostId} host={host} lines={linesOf(host)} linesBusy={measuring.includes(host.hostId)} canEdit={canReadProbes} onSetupLines={() => void setupLines(host)} onEditPlan={() => setPlanHostId(host.hostId)} onNavigate={onNavigate} />)}
+              {!overview.data && overview.loading && Array.from({ length: 2 }, (_, index) => <div key={index} className="min-h-44 animate-pulse rounded-xl border bg-muted/40" />)}
+              {!overview.data && !overview.loading && overview.error && (
+                <PlainButton type="button" onClick={refresh} className="grid min-h-24 place-items-center rounded-xl border border-dashed border-warning/50 text-sm text-muted-foreground transition-colors hover:text-foreground">
+                  <span className="flex flex-col items-center gap-2"><RefreshCw className="h-5 w-5" />{localize("服务器状态加载失败，点此重试", "Could not load server status; click to retry")}</span>
+                </PlainButton>
+              )}
+              {overview.data && (
+                <PlainButton type="button" onClick={() => onNavigate("/hosts")} className="grid min-h-24 place-items-center rounded-xl border border-dashed border-border text-sm text-muted-foreground transition-colors hover:border-primary/50 hover:text-primary">
+                  <span className="flex flex-col items-center gap-2">{hostItems.length ? <Plus className="h-5 w-5" /> : <Server className="h-6 w-6" />}{hostItems.length ? localize("添加服务器", "Add server") : localize("添加第一台服务器", "Add your first server")}</span>
+                </PlainButton>
+              )}
             </div>
-            {selectedTrendHost && <PlainButton type="button" className="whitespace-nowrap text-body-sm text-primary hover:underline" onClick={() => onNavigate(`/hosts/${encodeURIComponent(selectedTrendHost)}/monitoring`)}>{localize("完整看板", "Full board")}</PlainButton>}
-          </div>
-        </div>
-        {!overview.data ? <div className="h-[260px] animate-pulse rounded-xl bg-muted/60" /> : !selectedTrendHost ? <div className="grid h-24 place-items-center rounded-xl border border-dashed text-sm text-muted-foreground">{localize("暂无在线服务器", "No server online")}</div> : <TrendPanels hostId={selectedTrendHost} seconds={RANGES.find((item) => item.value === range)?.seconds ?? 86400} />}
-      </section>
+          </section>
 
-      <section ref={details} aria-label={localize("详情", "Details")} className="grid scroll-mt-3 items-start gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))]">
-        <DashboardAttention onNavigate={onNavigate} onSummary={setAttention} />
-        <BriefCard onNavigate={onNavigate} />
-      </section>
+          <section aria-label={localize("资源趋势", "Resource trends")}>
+            <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+              <h2 className="!text-base font-semibold">{localize("资源趋势", "Resource trends")}</h2>
+              {/* Host, range and the board link stay one row beside the title. */}
+              <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
+                {onlineHosts.length > 1 && <Select aria-label={localize("趋势主机", "Trend host")} value={selectedTrendHost} onChange={(event) => setTrendHost(event.target.value)} className="h-8 w-auto min-w-28 max-w-44 truncate rounded-lg border bg-card px-2 text-body-sm">
+                  {onlineHosts.map((host) => <option key={host.hostId} value={host.hostId}>{host.name || host.address}</option>)}
+                </Select>}
+                <div role="group" aria-label={localize("时间范围", "Time range")} className="flex gap-0.5 rounded-lg bg-muted p-0.5">
+                  {RANGES.map((item) => <PlainButton key={item.value} type="button" aria-pressed={range === item.value} onClick={() => setRange(item.value)} className={cn("h-7 rounded-md px-2.5 text-xs", range === item.value ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground")}>{tx(item.label, item.en)}</PlainButton>)}
+                </div>
+                {selectedTrendHost && <PlainButton type="button" className="whitespace-nowrap text-body-sm text-primary hover:underline" onClick={() => onNavigate(`/hosts/${encodeURIComponent(selectedTrendHost)}/monitoring`)}>{localize("完整看板", "Full board")}</PlainButton>}
+              </div>
+            </div>
+            {!overview.data ? <div className="h-[260px] animate-pulse rounded-xl bg-muted/60" /> : !selectedTrendHost ? <div className="grid h-24 place-items-center rounded-xl border border-dashed text-sm text-muted-foreground">{localize("暂无在线服务器", "No server online")}</div> : <TrendPanels hostId={selectedTrendHost} seconds={RANGES.find((item) => item.value === range)?.seconds ?? 86400} />}
+          </section>
+        </div>
+
+        <section ref={details} aria-label={localize("详情", "Details")} className="grid scroll-mt-3 items-start gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))] min-[1800px]:grid-cols-1">
+          <DashboardAttention onNavigate={onNavigate} onSummary={setAttention} />
+          <BriefCard onNavigate={onNavigate} />
+        </section>
+      </div>
     </div>
   );
 }

@@ -100,7 +100,7 @@ export function LocalPane({ onUpload, onDownload, uploadDisabled, onClose, remot
   return (
     <section
       aria-label={localize("本机文件", "Local files")}
-      className={cn("flex min-h-[24rem] min-w-0 flex-col rounded-xl border bg-card text-card-foreground shadow-sm", over && "outline-dashed outline-2 outline-offset-2 outline-primary")}
+      className={cn("flex h-full min-h-[24rem] min-w-0 flex-col rounded-xl border bg-card text-card-foreground shadow-sm", over && "outline-dashed outline-2 outline-offset-2 outline-primary")}
       onDragOver={dragOver}
       onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver(false); }}
       onDrop={drop}
