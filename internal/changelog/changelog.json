@@ -1,5 +1,14 @@
 [
   {
+    "release": 444,
+    "date": "2026-11-27",
+    "items": [
+      {"area":"panel","zh":"WebShell 快捷运维命令条：连接 Linux 终端后自动提供一键「大目录 Top15」「内存/负载」「监听端口」「Docker 容器」「Nginx 重载」「错误日志」快捷按钮，点一下直接执行","en":"WebShell quick-ops strip: one-click buttons on connected Linux terminals for Disk Top 15, Mem/Load, Open Ports, Docker ps, Nginx reload, and recent error logs"},
+      {"area":"panel","zh":"Docker 2K/4K 大屏同屏工作台：默认收起新建容器表单让运行中容器置顶直达，宽屏（≥1800px）自动切换为「左容器列表 + 右镜像/卷/网络/Compose」双栏同屏布局","en":"Docker 2K/4K wide-screen workbench: collapsed the New Container form by default so running containers appear first, with an automatic two-column layout (containers + resources) on wide monitors (≥1800px)"},
+      {"area":"panel","zh":"存储页一键空间排查与安全清理：自动标出最高占用挂载点，提供一键扫描大目录 Top15、清理 Docker 构建缓存与悬空镜像、裁剪 7 天前系统日志及 AI 智能排查入口","en":"Storage space triage & safe cleanup card: highlights the highest-usage mountpoint with one-click Top-15 dir scan, Docker build-cache prune, 7d+ journal log vacuum, and AI disk triage"}
+    ]
+  },
+  {
     "release": 443,
     "date": "2026-11-27",
     "items": [

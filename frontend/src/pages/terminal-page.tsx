@@ -4,6 +4,7 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react"
 import { ArrowDown, ArrowUp, ClipboardCopy, ClipboardPaste, Download, Eraser, Loader2, Maximize2, Minus, Plus, Search, Settings2, TerminalSquare, Wifi, X, XCircle, Zap, Sparkles, Film, Layers, Columns2, Radio, ShieldAlert, FolderOpen } from "lucide-react";
 import { BatchExecDialog, RecordingsDialog } from "@/pages/terminal-extras";
 import { SnippetSidebar } from "@/pages/terminal-snippets";
+import "@/i18n/pages/terminal-quick";
 
 // Loaded when the AI sidebar is first opened (plan I8).
 const TerminalAISidebar = lazy(() => import("@/pages/terminal/terminal-ai").then((module) => ({ default: module.TerminalAISidebar })));
@@ -512,6 +513,35 @@ export function TerminalPage({
             <Radio className="h-3.5 w-3.5" />
             <span className="min-w-0 flex-1">{tx("广播输入已开启：在当前终端键入的内容会同时发送到其他 {n} 个已连接的终端。", "Broadcast is on: what you type here also goes to the {n} other connected terminals.", { n: tabs.filter((tab) => tab.id !== activeTab && tab.connected).length })}</span>
             <PlainButton type="button" className="rounded px-1.5 hover:bg-amber-500/20" onClick={() => setBroadcast(false)}>{tx("关闭", "Turn off")}</PlainButton>
+          </div>
+        )}
+        {connected && !/windows/i.test(String(host?.os || "")) && (
+          <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto border-b bg-muted/20 px-2.5 py-1 text-xs">
+            <span className="shrink-0 font-medium text-muted-foreground">{t("terminalQuick.label")}:</span>
+            {[
+              { label: t("terminalQuick.diskTop"), cmd: "du -xhd1 / 2>/dev/null | sort -hr | head -n 15\n" },
+              { label: t("terminalQuick.memLoad"), cmd: "free -h && uptime\n" },
+              { label: t("terminalQuick.ports"), cmd: "ss -tulpn\n" },
+              { label: t("terminalQuick.dockerPs"), cmd: "docker ps --format 'table {{.Names}}\\t{{.Status}}\\t{{.Ports}}'\n" },
+              { label: t("terminalQuick.nginxReload"), cmd: "nginx -t && systemctl reload nginx\n" },
+              { label: t("terminalQuick.errLogs"), cmd: "journalctl -p err -n 40 --no-pager\n" },
+            ].map((item) => (
+              <PlainButton
+                key={item.label}
+                type="button"
+                onClick={() => current?.send(item.cmd)}
+                className="shrink-0 rounded-md border border-border/70 bg-background px-2 py-0.5 text-micro text-foreground transition-colors hover:border-primary/50 hover:text-primary"
+              >
+                {item.label}
+              </PlainButton>
+            ))}
+            <PlainButton
+              type="button"
+              onClick={() => setSnippetsOpen((v) => !v)}
+              className="ml-auto shrink-0 rounded-md px-2 py-0.5 text-micro text-primary hover:underline"
+            >
+              {t("terminalQuick.moreSnippets")}
+            </PlainButton>
           </div>
         )}
         <div className="flex min-h-0 flex-1">

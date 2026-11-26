@@ -41,10 +41,16 @@ export function DockerPage(props: DockerPageProps = {}) {
     );
   }
   return (
-    <div className="space-y-6">
+    <div className="flex min-h-full w-full flex-col gap-5">
       <DockerOverview fm={fm} />
-      <DockerContainers fm={fm} />
-      <DockerResources fm={fm} />
+      <div className="grid min-h-0 flex-1 gap-5 min-[1800px]:grid-cols-[minmax(0,1.45fr)_minmax(420px,1fr)] min-[1800px]:items-start">
+        <div className="min-w-0 space-y-5">
+          <DockerContainers fm={fm} />
+        </div>
+        <div className="min-w-0 space-y-5">
+          <DockerResources fm={fm} />
+        </div>
+      </div>
       <DockerDialogs fm={fm} />
     </div>
   );

@@ -21,6 +21,7 @@ import { useToast } from "@/components/ui/toast";
 import { useAppStore } from "@/stores/app-store";
 import { FormatDialog, MountDialog, SwapDialog, SwappinessForm, UnmountDialog, type SwapDialogState } from "@/pages/storage/storage-dialogs";
 import { DiskHealthCard } from "@/pages/storage/disk-health";
+import { DiskCleanupCard } from "@/pages/storage/disk-cleanup-card";
 import { normalizeOverview, storageBase, type StorageDevice, type StorageFilesystem, type StorageOverview, type StorageResult, type SwapEntry } from "@/pages/storage/types";
 
 type DeviceRow = StorageDevice & { depth: number; children: number };
@@ -216,6 +217,7 @@ export function StoragePage({ hostId, hostReady = true, hostReadyMessage = "" }:
         <Summary icon={<MemoryStick className="h-4 w-4" />} label={t("storage.summary.swap")} value={overview ? (overview.swap.total ? t("storage.summary.swapValue", { used: formatBytes(overview.swap.used), total: formatBytes(overview.swap.total) }) : t("storage.summary.swapNone")) : "—"} />
       </div>
       {growable.length > 0 && <Alert tone="warning">{t("storage.growHint", { count: growable.length })}</Alert>}
+      <DiskCleanupCard hostId={hostId} filesystems={overview?.filesystems || []} />
 
       <Card>
         <CardHeader className="flex flex-row items-start justify-between gap-3">

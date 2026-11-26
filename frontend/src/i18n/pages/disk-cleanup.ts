@@ -1,0 +1,35 @@
+import { definePageMessages } from "@/i18n";
+
+definePageMessages(
+  "diskCleanup",
+  {
+    title: "空间排查与一键安全清理",
+    description: "磁盘告警或空间吃紧时，直接定位大目录、释放 Docker 构建缓存与历史日志（在终端透明执行，安全可控）。",
+    highestMount: "当前最高占用：{mount}（{pct}%）",
+    scanLargeDirs: "扫描大目录 Top 15",
+    scanLargeDirsDesc: "按大小排序查看 {mount} 下一级目录占用",
+    pruneDocker: "清理 Docker 缓存",
+    pruneDockerDesc: "清理构建缓存与悬空镜像（不影响运行中容器）",
+    vacuumLogs: "清理 7 天前系统日志",
+    vacuumLogsDesc: "安全裁剪 systemd journald 历史日志",
+    askAI: "AI 智能排查空间",
+    askAIDesc: "自动分析大文件来源并给出安全清理建议",
+    askPrompt: "请排查主机 {host} 的磁盘空间占用（重点检查 {mount}，当前使用率 {pct}%），定位占用最大的目录、日志文件或 Docker 缓存并给出安全释放方案。",
+    openFiles: "文件管理器打开",
+  },
+  {
+    title: "Space Triage & Safe Cleanup",
+    description: "Quickly locate large directories and safely reclaim Docker build cache or old journal logs (runs transparently in Terminal).",
+    highestMount: "Highest usage: {mount} ({pct}%)",
+    scanLargeDirs: "Scan Top 15 Dirs",
+    scanLargeDirsDesc: "Sort top-level directories under {mount} by size",
+    pruneDocker: "Prune Docker Cache",
+    pruneDockerDesc: "Remove build cache and dangling images (safe for running containers)",
+    vacuumLogs: "Vacuum 7d+ Logs",
+    vacuumLogsDesc: "Trim old systemd journald logs while keeping the last 7 days",
+    askAI: "AI Disk Triage",
+    askAIDesc: "Analyze top space consumers and recommend safe cleanup steps",
+    askPrompt: "Investigate disk usage on host {host} (focus on {mount}, currently {pct}% full): locate top directories, logs, or Docker cache and propose safe cleanup.",
+    openFiles: "Open in Files",
+  },
+);

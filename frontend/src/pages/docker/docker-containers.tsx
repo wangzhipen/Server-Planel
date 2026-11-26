@@ -1,4 +1,7 @@
 // Registries, creating a container and the container list.
+import { useState } from "react";
+import { Plus } from "lucide-react";
+import "@/i18n/pages/docker-craft";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -15,9 +18,36 @@ import { Textarea } from "@/components/ui/textarea";
 
 export function DockerContainers({ fm }: { fm: DockerController }) {
   const { acceptanceCPU, acceptanceImage, acceptanceMemory, acceptanceName, acting, activeHostId, activeTaskHostId, activeTaskId, canManagePanelContainers, canMutateAny, connectionMode, containerCommand, containerPolicy, containerPorts, createCustom, createError, createMode, createPolicy, dataTarget, effectiveHostReady, host, localImages, prepareContainer, resumeTask, selectedHost, setAcceptanceCPU, setAcceptanceImage, setAcceptanceMemory, setAcceptanceName, setContainerCommand, setContainerPorts, setCreateMode, setDataTarget, snapshot, t, taskUnresolved } = fm;
+  const [createOpen, setCreateOpen] = useState(false);
   return (
     <>
-      {activeHostId ? <DockerRegistryPanel hostId={activeHostId} enabled={effectiveHostReady && Boolean(host?.running)} onChanged={() => snapshot.reload()} /> : null}
+      <Card>
+        <CardHeader>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <CardTitle>{t("docker.container")}</CardTitle>
+              <CardDescription>
+                {selectedHost?.name || selectedHost?.address || t("common.chooseHost")}
+              </CardDescription>
+            </div>
+            <div className="flex items-center gap-2">
+              {host && (
+                <Badge variant={host.running ? "success" : "warning"}>
+                  {host.running ? t("docker.running") : t("docker.notRunning")}
+                </Badge>
+              )}
+              <Button size="sm" variant={createOpen ? "secondary" : "outline"} onClick={() => setCreateOpen((v) => !v)}>
+                <Plus className="h-4 w-4" />
+                {createOpen ? t("dockerCraft.hideForm") : t("dockerCraft.newContainer")}
+              </Button>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <ContainerTable fm={fm} />
+        </CardContent>
+      </Card>
+      {createOpen && (
 		<Card>
 		  <CardHeader>
 			<div className="flex flex-wrap items-start justify-between gap-2">
@@ -61,26 +91,8 @@ export function DockerContainers({ fm }: { fm: DockerController }) {
 			</div>
 		  </CardContent>}
 		</Card>
-      <Card>
-        <CardHeader>
-          <div className="flex items-center justify-between">
-            <div>
-              <CardTitle>{t("docker.container")}</CardTitle>
-              <CardDescription>
-                {selectedHost?.name || selectedHost?.address || t("common.chooseHost")}
-              </CardDescription>
-            </div>
-            {host && (
-              <Badge variant={host.running ? "success" : "warning"}>
-                {host.running ? t("docker.running") : t("docker.notRunning")}
-              </Badge>
-            )}
-          </div>
-        </CardHeader>
-        <CardContent>
-          <ContainerTable fm={fm} />
-        </CardContent>
-      </Card>
+      )}
+      {activeHostId ? <DockerRegistryPanel hostId={activeHostId} enabled={effectiveHostReady && Boolean(host?.running)} onChanged={() => snapshot.reload()} /> : null}
     </>
   );
 }
