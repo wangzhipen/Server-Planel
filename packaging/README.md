@@ -56,6 +56,16 @@
   2. 在本目录运行 `wix build ServerPanel.wxs -arch x64`。
 - WiX 没有装在发布机上，所以 MSI **没有进 CI，也没有实际构建过**。需要时先装 WiX 并实测安装、升级、卸载三条路径。
 
-## 5. 支持范围
+## 5. 离线 WebView2 随包打包（Windows 无网环境）
 
-见 `docs/desktop-support-scope.md`：只发布 Windows x64，ARM64 列为实测项。
+- 构建发布包前，若将微软官方离线安装包放至 `build/cache/webview2/MicrosoftEdgeWebView2RuntimeInstallerX64.exe`（或设置环境变量 `WEBVIEW2_OFFLINE_INSTALLER`），`deploy/build-desktop-client.sh` 会自动将其一并打入 `ServerPanel-offline.zip`。
+- 解压后双击 `ServerPanel.exe`，原生安装向导会自动检测同级目录的离线 WebView2 安装包并一键静默安装，无需连接公网。
+
+## 6. macOS 分发与 Homebrew Cask（`homebrew/`）
+
+- `packaging/homebrew/server-panel.rb` 为 Homebrew Cask 模板（同时支持 Apple Silicon `arm64` 与 Intel `amd64`）。
+- 在 macOS 构建机运行 `DESKTOP_VERSION=2.8.441 OUT_DIR=build/macos bash deploy/build-macos-client.sh`，可打包 `.app` / `.dmg`（支持 `MACOS_CODESIGN_IDENTITY` 代码签名），并通过 `deploy/ci/homebrew-cask.py` 自动生成填好版本号与 SHA-256 的 `server-panel.rb`。
+
+## 7. 支持范围
+
+见 `docs/desktop-support-scope.md`：Windows x64 为正式发布目标，ARM64 与 macOS 列为实测与持续适配项。

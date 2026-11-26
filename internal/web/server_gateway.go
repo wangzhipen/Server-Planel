@@ -27,6 +27,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
 	"github.com/dapenginfo/server-panel-v4/internal/batchexec"
 	"github.com/dapenginfo/server-panel-v4/internal/blackbox"
+	"github.com/dapenginfo/server-panel-v4/internal/cloudsync"
 	"github.com/dapenginfo/server-panel-v4/internal/contract"
 	deploymentruntime "github.com/dapenginfo/server-panel-v4/internal/deployment"
 	"github.com/dapenginfo/server-panel-v4/internal/directfile"
@@ -387,6 +388,23 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	})
 	systemHandler.ClientAddress = s.services.ProxyPolicy.ClientAddress
 	systemHandler.Digest = s.newDigestService()
+	var cloudSealer cloudsync.Sealer
+	if s.services.Credentials != nil {
+		cloudSealer = cloudsync.Sealer{Seal: s.services.Credentials.EncryptSecret, Open: s.services.Credentials.DecryptSecret}
+	}
+	systemHandler.CloudSync = cloudsync.NewStore(s.services.Database, cloudSealer)
+	if s.services.Database != nil {
+		systemHandler.HostProfiles = hostprofile.NewStore(s.services.Database)
+	}
+	if s.services.Hosts != nil {
+		systemHandler.CloudHosts = func() []hosts.Host {
+			items, err := s.services.Hosts.AccessibleHosts(alertHubUser)
+			if err != nil {
+				return nil
+			}
+			return items
+		}
+	}
 	v8api.RegisterSystemRoutes(gateway.API(), systemHandler)
 	accountHandler := v8api.NewAccountHandler(s.services.Auth, s.services.HostMeta, s.services.Hosts, s.services.Settings, s.services.Audit, s.services.ProxyPolicy.ClientAddress, func(request *http.Request) string {
 		if cookie, err := request.Cookie(sessionCookie); err == nil {

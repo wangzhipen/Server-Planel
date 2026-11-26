@@ -13,6 +13,9 @@ import (
 	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
+	"github.com/dapenginfo/server-panel-v4/internal/cloudsync"
+	"github.com/dapenginfo/server-panel-v4/internal/hostprofile"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/netguard"
 	"github.com/dapenginfo/server-panel-v4/internal/notification"
 	"github.com/dapenginfo/server-panel-v4/internal/portmap"
@@ -34,6 +37,10 @@ type SystemHandler struct {
 	client   *http.Client
 	// Digest manages the zero-token scheduled operational brief.
 	Digest *notification.DigestService
+	// CloudSync manages read-only multi-cloud instance/DNS sync and expiry backfill.
+	CloudSync    *cloudsync.Store
+	CloudHosts   func() []hosts.Host
+	HostProfiles *hostprofile.Store
 	// ClientAddress resolves the caller's address (trusted-proxy aware).
 	ClientAddress func(*http.Request) string
 }
@@ -73,6 +80,10 @@ func RegisterSystemRoutes(group *gin.RouterGroup, h *SystemHandler) {
 	group.GET(generated.GinPath("notifications.digest"), h.GetDigest)
 	group.PUT(generated.GinPath("notifications.digest.update"), h.SaveDigest)
 	group.POST(generated.GinPath("notifications.digest.send"), h.SendDigest)
+	group.GET(generated.GinPath("system.cloudsync.accounts"), h.CloudSyncAccounts)
+	group.POST(generated.GinPath("system.cloudsync.account.save"), h.SaveCloudSyncAccount)
+	group.DELETE(generated.GinPath("system.cloudsync.account.delete"), h.DeleteCloudSyncAccount)
+	group.POST(generated.GinPath("system.cloudsync.account.sync"), h.RunCloudSyncAccount)
 }
 
 func (h *SystemHandler) principal(c *gin.Context) (server.Principal, bool) {
@@ -533,6 +544,97 @@ func (h *SystemHandler) SendDigest(c *gin.Context) {
 	}
 	h.record(c, p, "notifications.digest.send", snap.Title)
 	c.JSON(http.StatusOK, gin.H{"success": true, "settings": cfg, "snapshot": snap})
+}
+
+func (h *SystemHandler) cloudSyncReady(c *gin.Context) bool {
+	if h == nil || h.CloudSync == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "cloud sync unavailable"})
+		return false
+	}
+	return true
+}
+
+func (h *SystemHandler) CloudSyncAccounts(c *gin.Context) {
+	if _, ok := h.principal(c); !ok || !h.cloudSyncReady(c) {
+		return
+	}
+	items, err := h.CloudSync.List(c.Request.Context())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "failed to load cloud accounts"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "accounts": items})
+}
+
+func (h *SystemHandler) SaveCloudSyncAccount(c *gin.Context) {
+	p, ok := h.principal(c)
+	if !ok || !h.cloudSyncReady(c) {
+		return
+	}
+	var input generated.V8CloudSyncAccountInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid cloud account payload"})
+		return
+	}
+	acc, err := h.CloudSync.Save(c.Request.Context(), cloudsync.AccountInput{
+		ID:           input.ID,
+		Name:         input.Name,
+		Provider:     input.Provider,
+		Region:       input.Region,
+		AccessKeyID:  input.AccessKeyId,
+		AccessSecret: input.AccessSecret,
+	})
+	if err != nil {
+		status := http.StatusBadRequest
+		if errors.Is(err, cloudsync.ErrNoSealer) {
+			status = http.StatusServiceUnavailable
+		}
+		c.JSON(status, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	h.record(c, p, "system.cloudsync.save", acc.Provider+":"+acc.Name)
+	c.JSON(http.StatusOK, gin.H{"success": true, "account": acc})
+}
+
+func (h *SystemHandler) DeleteCloudSyncAccount(c *gin.Context) {
+	p, ok := h.principal(c)
+	if !ok || !h.cloudSyncReady(c) {
+		return
+	}
+	id := strings.TrimSpace(c.Param("accountId"))
+	if err := h.CloudSync.Delete(c.Request.Context(), id); err != nil {
+		if errors.Is(err, cloudsync.ErrNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "cloud account not found"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "failed to delete cloud account"})
+		return
+	}
+	h.record(c, p, "system.cloudsync.delete", id)
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+func (h *SystemHandler) RunCloudSyncAccount(c *gin.Context) {
+	p, ok := h.principal(c)
+	if !ok || !h.cloudSyncReady(c) {
+		return
+	}
+	id := strings.TrimSpace(c.Param("accountId"))
+	var panelHosts []hosts.Host
+	if h.CloudHosts != nil {
+		panelHosts = h.CloudHosts()
+	}
+	res, err := h.CloudSync.SyncAccount(c.Request.Context(), id, panelHosts, h.HostProfiles, cloudsync.ClientOptions{})
+	if err != nil {
+		if errors.Is(err, cloudsync.ErrNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "cloud account not found"})
+			return
+		}
+		c.JSON(http.StatusBadGateway, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	h.record(c, p, "system.cloudsync.sync", fmt.Sprintf("%s:%d/%d", res.Provider, len(res.Instances), len(res.DNSRecords)))
+	c.JSON(http.StatusOK, gin.H{"success": true, "result": res})
 }
 
 // ApplyAIPermissions puts the assistant's permission settings (DA6) in force.

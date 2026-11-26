@@ -1,5 +1,13 @@
 [
   {
+    "release": 441,
+    "date": "2026-11-26",
+    "items": [
+      {"area":"panel","zh":"v1.2-M3 多云主机资产与 DNS 只读同步：新增阿里云 ECS、腾讯云 CVM 与 Cloudflare DNS 只读接入（凭证 AES-GCM 加密存储），主机管理页新增「多云同步」弹窗，同步后自动按 IP/主机名关联面板主机并将到期时间回填至主机档案与定期运维简报","en":"v1.2-M3 Multi-cloud read-only asset & DNS sync: added Aliyun ECS, Tencent CVM, and Cloudflare DNS read-only sync (AES-GCM encrypted credentials) with a Cloud Sync dialog on Hosts that automatically matches enrolled hosts and backfills expiry dates into host profiles and the ops digest"},
+      {"area":"client","zh":"v1.2-M3 桌面端分发与跨平台流水线加固：Windows 离线打包脚本支持自动将 MicrosoftEdgeWebView2RuntimeInstallerX64.exe 随包打入 ServerPanel-offline.zip；新增 macOS .app/.dmg 构建脚本与 Homebrew Cask 模板及自动生成器","en":"v1.2-M3 Desktop distribution & cross-platform pipeline: build-desktop-client.sh now bundles optional offline WebView2 runtime installers into ServerPanel-offline.zip; added macOS .app/.dmg packaging script and Homebrew Cask template/generator"}
+    ]
+  },
+  {
     "release": 440,
     "date": "2026-11-26",
     "items": [

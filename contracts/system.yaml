@@ -174,6 +174,27 @@ routes:
     path: /api/v8/desktop-diagnostics/{diagnosticsId}
     response: V8Result
     permission: admin
+  - name: system.cloudsync.accounts
+    method: GET
+    path: /api/v8/system/cloud-sync/accounts
+    response: V8CloudSyncAccounts
+    permission: admin
+  - name: system.cloudsync.account.save
+    method: POST
+    path: /api/v8/system/cloud-sync/accounts
+    request: V8CloudSyncAccountInput
+    response: V8CloudSyncAccountResult
+    permission: admin
+  - name: system.cloudsync.account.delete
+    method: DELETE
+    path: /api/v8/system/cloud-sync/accounts/{accountId}
+    response: V8Result
+    permission: admin
+  - name: system.cloudsync.account.sync
+    method: POST
+    path: /api/v8/system/cloud-sync/accounts/{accountId}/sync
+    response: V8CloudSyncRunResult
+    permission: admin
 schema:
   V8PanelMigrationStart:
     fields:
@@ -325,3 +346,23 @@ schema:
       diagnostics: object[]
       retentionDays: integer
       maxMB: integer
+  V8CloudSyncAccounts:
+    fields:
+      success: boolean
+      accounts: object[]
+  V8CloudSyncAccountInput:
+    fields:
+      id: string?
+      name: string
+      provider: string
+      region: string?
+      accessKeyId: string?
+      accessSecret: string?
+  V8CloudSyncAccountResult:
+    fields:
+      success: boolean
+      account: object
+  V8CloudSyncRunResult:
+    fields:
+      success: boolean
+      result: object

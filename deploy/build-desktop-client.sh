@@ -84,15 +84,26 @@ if [ -f "$DESKTOP_KEY" ] && [ -f "$SOURCE_POSIX/desktop/go.mod" ]; then
     curl --noproxy '*' -fsS -o "$OUT_POSIX/desktop/ServerPanel.exe" "$DESKTOP_STABLE_FROM/desktop/ServerPanel.exe"
   fi
   # The QEMU pack (desktop/tools/qemupack) goes beside the client, with the
-  # offline package (client + pack). It is made once and kept in build/cache;
-  # the client accepts only the pack whose checksum it was built with.
+  # offline package (client + pack + optional offline WebView2 runtime installer).
+  # It is made once and kept in build/cache; the client accepts only the pack
+  # whose checksum it was built with.
   QEMU_PACK="$REPO_ROOT/build/cache/qemu/qemu-win64.zip"
   QEMU_WANT=$(sed -n 's/^[[:space:]]*qemuPackSHA256[[:space:]]*=[[:space:]]*"\([0-9a-f]*\)".*/\1/p' "$SOURCE_POSIX/desktop/vmlab_qemupack.go")
+  WV2_INSTALLER="${WEBVIEW2_OFFLINE_INSTALLER:-$REPO_ROOT/build/cache/webview2/MicrosoftEdgeWebView2RuntimeInstallerX64.exe}"
+  BUNDLE_ARGS=("$OUT_NATIVE/desktop/ServerPanel-offline.zip" "$OUT_NATIVE/desktop/ServerPanel.exe")
   if [ -f "$QEMU_PACK" ] && [ "$(sha256sum < "$QEMU_PACK" | cut -d' ' -f1)" = "$QEMU_WANT" ]; then
     cp "$QEMU_PACK" "$OUT_POSIX/desktop/qemu-win64.zip"
-    (cd "$SOURCE_POSIX/desktop" && go run ./tools/qemupack bundle "$OUT_NATIVE/desktop/ServerPanel-offline.zip" "$OUT_NATIVE/desktop/ServerPanel.exe" "$OUT_NATIVE/desktop/qemu-win64.zip")
+    BUNDLE_ARGS+=("$OUT_NATIVE/desktop/qemu-win64.zip")
   else
     echo "QEMU pack missing or not the one the client expects ($QEMU_PACK): the lab falls back to the official installer" >&2
+  fi
+  if [ -f "$WV2_INSTALLER" ]; then
+    cp "$WV2_INSTALLER" "$OUT_POSIX/desktop/MicrosoftEdgeWebView2RuntimeInstallerX64.exe"
+    BUNDLE_ARGS+=("$OUT_NATIVE/desktop/MicrosoftEdgeWebView2RuntimeInstallerX64.exe")
+    echo "bundled offline WebView2 runtime installer into ServerPanel-offline.zip"
+  fi
+  if [ "${#BUNDLE_ARGS[@]}" -gt 2 ]; then
+    (cd "$SOURCE_POSIX/desktop" && go run ./tools/qemupack bundle "${BUNDLE_ARGS[@]}")
   fi
 else
   echo "desktop client skipped: no signing key on this machine" >&2

@@ -65,6 +65,9 @@ export const namedActions: Record<string, Pair> = {
   "ai.host_job_stop": ["AI 停止后台任务", "AI stopped a job"],
   "ai.knowledge.confirm": ["确认 AI 知识条目", "Confirm AI knowledge"],
   "ai.knowledge.import": ["导入运维知识文档", "Import ops knowledge doc"],
+  "system.cloudsync.save": ["保存多云同步账号", "Save cloud sync account"],
+  "system.cloudsync.delete": ["删除多云同步账号", "Delete cloud sync account"],
+  "system.cloudsync.sync": ["执行多云资产同步", "Run cloud asset sync"],
   "ai.project_deploy": ["AI 部署项目", "AI deployed a project"],
   "ai.report.feedback": ["反馈 AI 报告", "Feedback on AI report"],
   // Files
