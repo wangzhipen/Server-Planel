@@ -1,5 +1,12 @@
 [
   {
+    "release": 446,
+    "date": "2026-11-27",
+    "items": [
+      {"area":"panel","zh":"彻底根治「请求较慢已等待 155 秒 / 27 分钟」连接池死锁：修复 pgxpool 默认上限（8）小于 sql.DB 连接池上限（24）导致并发查询值班卡片 /api/v8/dashboard/duty 时连接池饥饿卡死的根因，统一调整为 pgxpool 32 / sql.DB 20（空闲 8），并为 duty 聚合增加 9 秒硬超时保护","en":"Fixed root cause of 155s+ / 27m hanging requests: resolved pgxpool (8) vs sql.DB (24) connection pool starvation deadlock on /api/v8/dashboard/duty by raising pgxpool MaxConns to 32 while bounding sql.DB to 20/8, plus a 9s hard deadline on duty source aggregation"}
+    ]
+  },
+  {
     "release": 445,
     "date": "2026-11-27",
     "items": [

@@ -198,7 +198,9 @@ func (s *Service) all(ctx context.Context) ([]Item, []string) {
 		err   error
 	}
 	results := make(chan result, len(s.Sources))
+	pending := make(map[string]bool, len(s.Sources))
 	for _, source := range s.Sources {
+		pending[source.Name] = true
 		go func(source Source) {
 			defer func() {
 				if recovered := recover(); recovered != nil {
@@ -211,13 +213,26 @@ func (s *Service) all(ctx context.Context) ([]Item, []string) {
 			results <- result{name: source.Name, items: list, err: err}
 		}(source)
 	}
+	deadline := time.NewTimer(9 * time.Second)
+	defer deadline.Stop()
+collect:
 	for range s.Sources {
-		item := <-results
-		if item.err != nil {
-			unread = append(unread, item.name)
-			continue
+		select {
+		case item := <-results:
+			delete(pending, item.name)
+			if item.err != nil {
+				unread = append(unread, item.name)
+				continue
+			}
+			items = append(items, item.items...)
+		case <-deadline.C:
+			break collect
+		case <-ctx.Done():
+			break collect
 		}
-		items = append(items, item.items...)
+	}
+	for name := range pending {
+		unread = append(unread, name)
 	}
 	sort.Strings(unread)
 	items = normalize(items)

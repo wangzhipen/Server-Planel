@@ -28,7 +28,7 @@ func OpenRuntime(ctx context.Context, dsn, schemaPath string, allowRemote bool) 
 	if dsn == "" {
 		return nil, ErrDatabaseConfigurationRequired
 	}
-	pool, err := NewPool(ctx, dsn, PoolOptions{AllowRemote: allowRemote})
+	pool, err := NewPool(ctx, dsn, PoolOptions{MaxConns: 32, AllowRemote: allowRemote})
 	if err != nil {
 		return nil, err
 	}
@@ -50,10 +50,13 @@ func OpenRuntime(ctx context.Context, dsn, schemaPath string, allowRemote bool) 
 	if db == nil {
 		return closeRuntime(errors.New("open PostgreSQL SQL compatibility bridge"))
 	}
-	db.SetMaxOpenConns(24)
-	db.SetMaxIdleConns(16)
+	// Keep sql.DB's max open/idle strictly below pgxpool.MaxConns (32) so
+	// stdlib.GetPoolConnector can never starve direct pgxpool callers or
+	// deadlock waiting for a connection held idle by sql.DB itself.
+	db.SetMaxOpenConns(20)
+	db.SetMaxIdleConns(8)
 	db.SetConnMaxLifetime(30 * time.Minute)
-	db.SetConnMaxIdleTime(5 * time.Minute)
+	db.SetConnMaxIdleTime(2 * time.Minute)
 	return &Runtime{Pool: pool, DB: db}, nil
 }
 
