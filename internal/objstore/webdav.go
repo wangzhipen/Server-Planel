@@ -62,21 +62,25 @@ func (t WebDAV) object(name string) (*url.URL, error) {
 	return &out, nil
 }
 
+var defaultWebDAVClient = &http.Client{
+	// No overall timeout: an upload streams a whole backup. Each request
+	// carries the caller's context instead.
+	Transport: &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		DialContext:           netguard.Dialer(30*time.Second, true).DialContext, // admin-chosen target, often a LAN NAS; metadata stays blocked
+		TLSHandshakeTimeout:   15 * time.Second,
+		ResponseHeaderTimeout: 5 * time.Minute,
+		MaxIdleConns:          16,
+		IdleConnTimeout:       90 * time.Second,
+	},
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
 func (t WebDAV) client() *http.Client {
 	if t.Client != nil {
 		return t.Client
 	}
-	return &http.Client{
-		// No overall timeout: an upload streams a whole backup. Each request
-		// carries the caller's context instead.
-		Transport: &http.Transport{
-			Proxy:                 http.ProxyFromEnvironment,
-			DialContext:           netguard.Dialer(30*time.Second, true).DialContext, // admin-chosen target, often a LAN NAS; metadata stays blocked
-			TLSHandshakeTimeout:   15 * time.Second,
-			ResponseHeaderTimeout: 5 * time.Minute,
-		},
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
+	return defaultWebDAVClient
 }
 
 func (t WebDAV) request(ctx context.Context, method string, target *url.URL, body io.Reader, header http.Header) (*http.Response, error) {

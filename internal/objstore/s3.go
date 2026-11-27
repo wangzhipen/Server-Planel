@@ -47,6 +47,20 @@ const (
 
 const PartSize = 16 << 20
 
+var defaultS3Client = &http.Client{
+	Timeout: 10 * time.Minute,
+	Transport: &http.Transport{
+		Proxy:               http.ProxyFromEnvironment,
+		DialContext:         netguard.Dialer(30*time.Second, true).DialContext, // admin-chosen target, often LAN MinIO; metadata stays blocked
+		TLSHandshakeTimeout: 15 * time.Second,
+		MaxIdleConns:        16,
+		IdleConnTimeout:     90 * time.Second,
+	},
+	CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	},
+}
+
 func (t S3) ObjectURL(key string, query url.Values) (*url.URL, error) {
 	base, err := url.Parse(strings.TrimSuffix(t.Endpoint, "/"))
 	if err != nil || (base.Scheme != "https" && base.Scheme != "http") || base.Host == "" {
@@ -156,17 +170,7 @@ func (t S3) doWith(ctx context.Context, method, key string, query url.Values, bo
 	t.sign(request, time.Now())
 	client := t.Client
 	if client == nil {
-		client = &http.Client{
-			Timeout: 10 * time.Minute,
-			Transport: &http.Transport{
-				Proxy:               http.ProxyFromEnvironment,
-				DialContext:         netguard.Dialer(30*time.Second, true).DialContext, // admin-chosen target, often LAN MinIO; metadata stays blocked
-				TLSHandshakeTimeout: 15 * time.Second,
-			},
-			CheckRedirect: func(*http.Request, []*http.Request) error {
-				return http.ErrUseLastResponse
-			},
-		}
+		client = defaultS3Client
 	}
 	response, err := client.Do(request)
 	if err != nil {

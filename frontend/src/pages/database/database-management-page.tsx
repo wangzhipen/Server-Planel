@@ -417,6 +417,7 @@ export function DatabaseManagementPage({
                               <TableCell className="text-right">
                                 <div className="flex justify-end gap-1">
                                   {browsable && <Button size="sm" variant="ghost" onClick={() => setDataDatabase(name)}>{tx("浏览", "Browse")}</Button>}
+                                  {!system && <Button size="sm" variant="ghost" onClick={() => setTab("sql")}>SQL</Button>}
                                   {engine === "mysql" && !system && !rowsSupported && <span className="self-center text-xs text-muted-foreground" title={tx("升级此主机的 Agent 后可浏览和编辑表数据", "Upgrade this host's Agent to browse and edit table data")}>{tx("需升级 Agent", "Upgrade Agent")}</span>}
                                   {!system && <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => { setBackupBeforeDrop(true); setPending({ kind: "dropDatabase", name }); }}><Trash2 className="h-3.5 w-3.5" />{tx("删除", "Delete")}</Button>}
                                 </div>

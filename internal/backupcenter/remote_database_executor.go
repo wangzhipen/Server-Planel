@@ -510,7 +510,7 @@ func remoteDatabaseCommand(request protocol.DatabaseRequest) (string, error) {
 	case "status":
 		return client + " --batch --raw --skip-column-names --execute=" + shellQuote("SELECT VERSION()"), nil
 	case "backup":
-		return "mkdir -p " + shellQuote(path.Dir(request.BackupPath)) + " && " + databaseservice.AtomicDump(dump+" "+shellQuote(request.Database), request.BackupPath), nil
+		return "mkdir -p " + shellQuote(path.Dir(request.BackupPath)) + " && " + databaseservice.AtomicDump(dump+" --single-transaction --routines --triggers --events "+shellQuote(request.Database), request.BackupPath), nil
 	case "restore":
 		if !validDatabaseIdentifier(request.RestoreDatabase) || !safeSHA256(request.ExpectedSHA256) {
 			return "", ErrInvalid

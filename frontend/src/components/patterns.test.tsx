@@ -58,7 +58,7 @@ describe("DataTable", () => {
     const drawn = html.match(/host-\d{3}/g) || [];
     expect(drawn.length).toBeGreaterThan(10);
     expect(drawn.length).toBeLessThan(60);
-    expect(html).toContain("max-h-[70vh]");
+    expect(html).toContain("max-h-[calc(var(--panel-viewport-height,100dvh)-14rem)]");
     expect(html).toMatch(/<tr aria-hidden="true" style="height:\d+px"/);
   });
   it("draws every row of a short unpaged list", () => {

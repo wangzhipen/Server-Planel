@@ -297,9 +297,20 @@ while IFS= read -r db; do
   case "$db" in *[!A-Za-z0-9_\$-]*) printf '@@SKIP %s\n' "$db"; continue;; esac
   n=$((n+1)); [ $n -gt 200 ] && break
   if ! "$DUMP" $LOGIN --single-transaction --routines --triggers --events --hex-blob $opt "$db" > "$b/$db.sql" 2>"$d/err"; then
-    rm -rf "$b"; printf '\n@@FAILED 导出 %s 失败：%s\n' "$db" "$(why)"; exit 0
+    if grep -qiE 'FLUSH|RELOAD|1227|LOCK TABLES' "$d/err" && [ -n "$opt" ]; then
+      opt=""
+      if ! "$DUMP" $LOGIN --single-transaction --skip-lock-tables --routines --triggers --events --hex-blob "$db" > "$b/$db.sql" 2>"$d/err"; then
+        rm -rf "$b"; printf '\n@@FAILED 导出 %s 失败：%s\n' "$db" "$(why)"; exit 0
+      fi
+    else
+      rm -rf "$b"; printf '\n@@FAILED 导出 %s 失败：%s\n' "$db" "$(why)"; exit 0
+    fi
   fi
   pos=$(head -c 65536 "$b/$db.sql" | sed -n "s/.*_LOG_FILE='\([^']*\)', *[A-Z_]*_LOG_POS=\([0-9]*\).*/\1 \2/p" | head -n 1)
+  if [ -z "$pos" ]; then
+    pos=$(q 'SHOW BINARY LOG STATUS' 2>/dev/null || q 'SHOW MASTER STATUS' 2>/dev/null || true)
+    pos=$(printf '%s\n' "$pos" | awk 'NR==1{print $1" "$2}')
+  fi
   gzip -f "$b/$db.sql" || { rm -rf "$b"; echo '@@FAILED 压缩失败'; exit 0; }
   printf '@@DB %s %s\n' "$db" "$pos"
 done < "$d/dbs"

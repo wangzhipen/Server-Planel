@@ -105,6 +105,15 @@ func handWrittenRoutePermission(path, method string) (string, bool) {
 	if (path == "/api/v8/runtime" || path == "/api/v8/runtime/events") && method == http.MethodGet {
 		return "authenticated", true
 	}
+	if rest, ok := strings.CutPrefix(path, "/api/v8/hosts/"); ok {
+		if _, after, found := strings.Cut(rest, "/"); found {
+			if (after == "blackbox" && method == http.MethodGet) ||
+				(strings.HasPrefix(after, "blackbox/") && after != "blackbox/seal" && !strings.Contains(strings.TrimPrefix(after, "blackbox/"), "/") && method == http.MethodGet) ||
+				(after == "blackbox/seal" && method == http.MethodPost) {
+				return "host-access", true
+			}
+		}
+	}
 	if path == "/api/v8/agent/enrollment-token" && method == http.MethodPost {
 		return "admin", true
 	}

@@ -531,7 +531,7 @@ export function RemoteDesktopPage() {
       {SHORTCUTS.map((item) => <option key={item.id} value={item.id}>{tx(item.zh, item.en)}</option>)}
     </Select>
   );
-  return <div className={`mx-auto w-full ${connected ? "max-w-[1600px]" : "max-w-5xl"} space-y-3`}>
+  return <div className={`mx-auto w-full ${connected ? "" : "max-w-5xl"} space-y-3`}>
     <Card className="overflow-hidden border-border/70 shadow-sm">
       <CardContent className="space-y-4 p-4 md:p-5">
         {!connected ? <>

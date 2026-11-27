@@ -254,7 +254,7 @@ function FollowView({ params, hostNames, onOpen }: { params: URLSearchParams; ho
           items={lines}
           itemHeight={28}
           followBottom
-          className="max-h-[32rem] divide-y divide-border/50 overflow-y-auto rounded-xl border border-border/70 font-mono text-xs"
+          className="max-h-[calc(var(--panel-viewport-height,100dvh)-16rem)] divide-y divide-border/50 overflow-y-auto rounded-xl border border-border/70 font-mono text-xs"
           renderItem={(line) => (
             <PlainButton key={line.id} className="flex w-full items-start gap-3 px-3 py-1.5 text-left hover:bg-muted/50" onClick={() => onOpen(line)}>
               <span className="shrink-0 tabular-nums text-muted-foreground">{clock(line.at)}</span>

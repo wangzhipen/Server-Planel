@@ -42,7 +42,9 @@ project_states(){ docker ps -a --filter "label=com.docker.compose.project=$PROJ"
 registry_order(){
   _SP_READY=""; _SP_LATE=""; _SP_SEEN=" "
   for _SP_R in ${SP_HUB:-} docker.m.daocloud.io/ dockerproxy.net/; do
-    case "$_SP_R" in docker.m.daocloud.io/|dockerproxy.net/) ;; *) continue;; esac
+    [ -n "$_SP_R" ] || continue
+    case "$_SP_R" in *[!A-Za-z0-9._:/-]*) continue;; esac
+    case "$_SP_R" in */) ;; *) _SP_R="${_SP_R}/";; esac
     case "$_SP_SEEN" in *" $_SP_R "*) continue;; esac
     _SP_SEEN="$_SP_SEEN$_SP_R "
     if ! command -v curl >/dev/null 2>&1; then _SP_READY="$_SP_READY $_SP_R"; continue; fi
@@ -123,6 +125,8 @@ for H in $REGISTRIES; do [ "$H" = - ] && H=""
     if [ "$_SP_IDLE" -ge 90 ]; then
       warn "registry made no progress for 90s; switching source"
       kill -TERM "$pp" 2>/dev/null || true
+      sleep 2
+      kill -KILL "$pp" 2>/dev/null || true
       break
     fi
     [ $((ps_ % 30)) = 0 ] && info "... ${ps_}s"

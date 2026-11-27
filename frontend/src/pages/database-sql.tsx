@@ -268,7 +268,7 @@ export function DatabaseSQL({ hostId, engine, port, credentialId, databases }: {
             </div>
             {result.output && <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg border bg-muted/30 p-2 font-mono text-xs">{result.output}</pre>}
             {result.columns.length > 0 && (
-              <div className="max-h-[28rem] overflow-auto rounded-lg border">
+              <div className="max-h-[calc(var(--panel-viewport-height,100dvh)-22rem)] overflow-auto rounded-lg border">
                 <table className="w-full border-collapse text-xs">
                   <thead className="sticky top-0 bg-muted">
                     <tr>{result.columns.map((column, index) => <th key={index} className="whitespace-nowrap border-b px-2 py-1.5 text-left font-medium">{column.name}</th>)}</tr>

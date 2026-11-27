@@ -189,6 +189,7 @@ func (s *Service) Start() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.rules = map[string]*runtime{}
+	s.watchOnce.Do(func() { go s.keepListening() })
 	data, err := os.ReadFile(s.Path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil

@@ -5,6 +5,7 @@ import { Suspense, lazy, useState } from "react";
 import { RefreshCw } from "lucide-react";
 
 const FleetCapacityCard = lazy(() => import("@/components/fleet-capacity-card").then((m) => ({ default: m.FleetCapacityCard })));
+const BlackboxCard = lazy(() => import("@/pages/monitoring/blackbox-card").then((m) => ({ default: m.BlackboxCard })));
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { LiveMonitor } from "@/pages/monitoring-live";
@@ -86,7 +87,10 @@ export function MonitoringPage({
       ) : view === "realtime" ? (
         <LiveMonitor hostId={hostId || ""} enabled={Boolean(hostId && hostReady)} />
       ) : (
-        <MonitoringBoard hostId={hostId || ""} status={historyBadge} />
+        <>
+          <MonitoringBoard hostId={hostId || ""} status={historyBadge} />
+          {hostId && <Suspense fallback={null}><BlackboxCard hostId={hostId} /></Suspense>}
+        </>
       )}
     </div>
   );
@@ -168,5 +172,6 @@ function GlobalMonitoringPage() {
       emptyTitle={tx("暂无可访问主机", "No accessible hosts")}
     /></CardContent></Card>
     <MonitoringBoard hostId={selected} status={<Badge variant={String(prometheus.state).toLowerCase() === "available" || String(prometheus.state).toUpperCase() === "RUNNING" ? "success" : "warning"}>{tx("历史存储：{state}", "History store: {state}", { state: monitorStateText(prometheus.state, tx("未配置", "Not configured"), tx) })}</Badge>} />
+    {selected && <Suspense fallback={null}><BlackboxCard hostId={selected} /></Suspense>}
   </div>;
 }

@@ -1,5 +1,14 @@
 [
   {
+    "release": 449,
+    "date": "2026-11-27",
+    "items": [
+      {"area":"panel","zh":"全站文件编辑器升级为 CodeMirror 6 IDE（懒加载，首屏 +0 KB）：支持行号、语法高亮、Ctrl+F 查找替换、Tab 缩进、一键全屏切换，以及保存冲突时的 MergeView 左右 Diff 对比","en":"Upgraded File Manager editor to lazy-loaded CodeMirror 6 IDE (+0 KB first load): line numbers, syntax highlighting, Ctrl+F find/replace, Tab indentation, fullscreen toggle, and side-by-side MergeView conflict diff"},
+      {"area":"panel","zh":"黑匣子（Blackbox）事故现场回放上线：新增 /api/v8/hosts/:hostId/blackbox 列表、回放与手动封存接口，监控页直接查看告警/OOM/异常重启前 35 分钟秒级曲线与峰值 Top 进程","en":"Launched Blackbox flight-recorder replay: added /api/v8/hosts/:hostId/blackbox list/detail/seal APIs and replay card in Monitoring showing 1s telemetry and peak Top processes"},
+      {"area":"panel","zh":"性能与可靠性底盘加固：消除 WebSocket 每帧同步查库鉴权（压降 99% 会话期 DB 查询）；修复 MySQL PITR/备份在无 FLUSH_TABLES 权限时的 ERROR 1227 降级与完整例程/触发器导出；复用 S3/WebDAV 连接池；修复 Nginx HTTPS 反代 SNI、首次安装内网穿透 watcher 与应用商店镜像拉取 SIGKILL 兜底；解除 DataTable / 日志追踪 / 远程桌面 / SQL 结果 2K-4K 高度与宽度截断","en":"Performance & reliability hardening: eliminated per-read DB auth on WebSocket sessions, fixed MySQL PITR/dump ERROR 1227 fallback & routines/triggers, pooled S3/WebDAV HTTP clients, added Nginx HTTPS SNI, fixed fresh-install portmap watcher & market pull SIGKILL fallback, and lifted remaining 2K/4K viewport caps"}
+    ]
+  },
+  {
     "release": 448,
     "date": "2026-11-27",
     "items": [

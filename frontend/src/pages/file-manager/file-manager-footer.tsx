@@ -1,11 +1,13 @@
 // Progress, results and the file manager's dialogs.
+import { Suspense, lazy, useState } from "react";
 import { AskAIButton } from "@/components/ask-ai-button";
 import { askPrompts } from "@/lib/ask-ai";
-import { History } from "lucide-react";
+import { History, Maximize2, Minimize2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogBody, DialogFooter, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { localize } from "@/i18n";
+import "@/i18n/pages/blackbox-ui";
 import { formatBytes } from "@/lib/formatters";
 import { ClientDownloads } from "@/lib/client-downloads";
 import { BulkPermissionsDialog, ContentSearchDialog, SendToHostDialog, TrashDialog, VersionsDialog } from "@/pages/file-tools";
@@ -16,7 +18,15 @@ import { Segmented } from "@/components/ui/segmented";
 import { EditorNotice } from "@/pages/file-manager/editor-notice";
 import { AIProposalNotice } from "@/pages/file-manager/ai-proposal-notice";
 
+const LazyCodeEditor = lazy(() =>
+  import("@/components/ai-workspace/code-editor").then((m) => ({ default: m.CodeEditor })),
+);
+const LazyDiffView = lazy(() =>
+  import("@/components/ai-workspace/code-editor").then((m) => ({ default: m.DiffView })),
+);
+
 export function FileManagerFooter({ fm }: { fm: FileManagerController }) {
+  const [editorFullscreen, setEditorFullscreen] = useState(false);
   const { download, archiveDraft, archiveError, archiveTask, bulkPermissions, busy, cancelDownload, changePermissions, closeEditor, confirmRemove, confirmRename, confirmServerCancel, conflictContent, connect, connecting, createEntry, creation, deleteResults, dirty, downloadProgress, downloadRef, editor, editorInputRef, editorRef, error, fileCapabilities, grepOpen, host, leaveAction, linuxTools, loadPath, moveMode, nameError, newName, openFile, overwriteAction, overwriteNames, path, pendingDelete, pendingRename, pendingServerCancel, permissionEntry, permissionError, permissionMode, ready, renameName, resultVerb, runArchive, saveFile, sendPaths, setArchiveDraft, setArchiveError, setArchiveTask, setBulkPermissions, setConflictContent, setCreation, setDeleteResults, setEditor, setGrepOpen, setLeaveAction, setNameError, setNewName, setOverwriteAction, setPendingDelete, setPendingRename, setPendingServerCancel, setPermissionEntry, setPermissionMode, setRenameName, setSendPaths, setTrashOpen, setUseTrash, setVersionsOpen, socket, t, trashOpen, useTrash, versionsOpen } = fm;
   return (
     <>
@@ -26,37 +36,71 @@ export function FileManagerFooter({ fm }: { fm: FileManagerController }) {
       {downloadProgress && <section className="rounded-lg border p-3 text-sm" role="status"><p>{downloadProgress.name} · {downloadProgress.stage}</p>{!downloadProgress.native && <p>{formatBytes(downloadProgress.bytes)}{downloadProgress.total !== undefined ? ` / ${formatBytes(downloadProgress.total)}` : localize("（总大小未知）", " (total size unknown)")}</p>}{downloadRef.current && <Button size="sm" variant="outline" onClick={cancelDownload}>{localize("取消下载", "Cancel download")}</Button>}</section>}
       {deleteResults.length > 0 && <section className="rounded-lg border p-3" aria-label={localize("逐项操作结果", "Per-item results")}><div className="mb-1 flex items-center justify-between text-xs text-muted-foreground"><span>{localize("逐项结果", "Per-item results")}</span><Button variant="link" size="inline" className="text-xs text-muted-foreground hover:text-foreground" onClick={() => setDeleteResults([])}>{localize("关闭", "Close")}</Button></div>{deleteResults.map((result, index) => <p key={index} className={result.success ? "text-sm" : "text-sm text-destructive"}>{result.item.name}：{result.success ? (resultVerb === "copy" ? localize("已复制", "Copied") : resultVerb === "move" ? localize("已移动", "Moved") : localize("已删除", "Deleted")) : localize("失败 · {error}", "Failed · {error}", { error: String(result.error) })}</p>)}</section>}
       <Dialog open={Boolean(creation)} onOpenChange={(open) => { if (!open && !busy) setCreation(null); }}><DialogContent><DialogHeader><DialogTitle>{creation === "directory" ? localize("新建目录", "New folder") : localize("新建文件", "New file")}</DialogTitle><DialogDescription>{localize("在当前目录创建，名称不能包含路径分隔符。", "Created in the current directory; the name cannot contain path separators.")}</DialogDescription></DialogHeader><Input aria-label={localize("新建名称", "New name")} autoFocus value={newName} onChange={(event) => { setNewName(event.target.value); setNameError(""); }} aria-invalid={Boolean(nameError)} aria-describedby="file-name-error" className="h-10" onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void createEntry(); } }} /><p id="file-name-error" role="alert" className="text-sm text-destructive">{nameError}</p><DialogFooter><Button variant="outline" disabled={busy} onClick={() => setCreation(null)}>{localize("取消", "Cancel")}</Button><Button loading={busy} loadingLabel={localize("正在创建", "Creating")} onClick={() => void createEntry()}>{localize("创建", "Create")}</Button></DialogFooter></DialogContent></Dialog>
-      <Dialog open={Boolean(overwriteAction)} onOpenChange={(open) => { if (!open) setOverwriteAction(null); }}><DialogContent><DialogHeader><DialogTitle>{localize("确认覆盖已有文件", "Overwrite existing files?")}</DialogTitle><DialogDescription>{localize("以下文件内容将被替换，不能用此操作覆盖目录。", "These files will be replaced. Directories cannot be overwritten this way.")}</DialogDescription></DialogHeader><DialogBody>{overwriteNames.map((name) => <p className="break-all" key={name}>{name}</p>)}{conflictContent !== null && editor && <details><summary>{localize("比较远端内容与当前草稿", "Compare the remote content with your draft")}</summary><p>{localize("远端内容", "Remote content")}</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all">{conflictContent}</pre><p>{localize("当前草稿", "Your draft")}</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all">{editor.content}</pre><p>{localize("版本检查仅协调本执行器内的操作，不能阻止外部程序并发写入。确认覆盖时仍会校验刚读取的版本。", "Version checks only coordinate operations through this executor and cannot stop other programs writing at the same time. Overwriting still checks the version just read.")}</p></details>}</DialogBody><DialogFooter><Button variant="outline" onClick={() => { setOverwriteAction(null); setConflictContent(null); }}>{localize("保留原文件", "Keep the original")}</Button><Button variant="destructive" onClick={() => { const action = overwriteAction; setOverwriteAction(null); action?.(); }}>{localize("确认覆盖", "Overwrite")}</Button></DialogFooter></DialogContent></Dialog>
+      <Dialog open={Boolean(overwriteAction)} onOpenChange={(open) => { if (!open) setOverwriteAction(null); }}><DialogContent className={conflictContent !== null ? "max-w-[min(72rem,94vw)]" : undefined}><DialogHeader><DialogTitle>{localize("确认覆盖已有文件", "Overwrite existing files?")}</DialogTitle><DialogDescription>{localize("以下文件内容将被替换，不能用此操作覆盖目录。", "These files will be replaced. Directories cannot be overwritten this way.")}</DialogDescription></DialogHeader><DialogBody>{overwriteNames.map((name) => <p className="break-all" key={name}>{name}</p>)}{conflictContent !== null && editor && <details open><summary className="mb-2 cursor-pointer text-xs font-medium">{localize("比较远端内容与当前草稿", "Compare the remote content with your draft")}</summary><div className="h-72 overflow-hidden rounded-md border"><Suspense fallback={<div className="space-y-2 p-2"><p>{localize("远端内容", "Remote content")}</p><pre className="max-h-32 overflow-auto whitespace-pre-wrap break-all">{conflictContent}</pre><p>{localize("当前草稿", "Your draft")}</p><pre className="max-h-32 overflow-auto whitespace-pre-wrap break-all">{editor.content}</pre></div>}><LazyDiffView path={editor.path || editor.name} before={conflictContent} after={editor.content} unified={false} /></Suspense></div><p className="mt-2 text-xs text-muted-foreground">{localize("版本检查仅协调本执行器内的操作，不能阻止外部程序并发写入。确认覆盖时仍会校验刚读取的版本。", "Version checks only coordinate operations through this executor and cannot stop other programs writing at the same time. Overwriting still checks the version just read.")}</p></details>}</DialogBody><DialogFooter><Button variant="outline" onClick={() => { setOverwriteAction(null); setConflictContent(null); }}>{localize("保留原文件", "Keep the original")}</Button><Button variant="destructive" onClick={() => { const action = overwriteAction; setOverwriteAction(null); action?.(); }}>{localize("确认覆盖", "Overwrite")}</Button></DialogFooter></DialogContent></Dialog>
       <Dialog open={Boolean(permissionEntry)} onOpenChange={(open) => { if (!busy && !open) setPermissionEntry(null); }}><DialogContent><DialogHeader><DialogTitle>{localize("修改所选对象权限", "Change permissions")}</DialogTitle><DialogDescription>{localize("仅此文件或目录，不递归。不修改所有者及 setuid、setgid、sticky 位；使用当前连接账号权限。", "Only this file or directory, not recursive. Owner and setuid/setgid/sticky bits are unchanged; runs as the connected account.")}</DialogDescription></DialogHeader><DialogBody><p className="break-all">{permissionEntry?.path}</p><p>{localize("当前权限：", "Current mode: ")}{permissionEntry?.mode || localize("未知", "unknown")}</p><label htmlFor="file-permission-mode">{localize("普通权限（000–777）", "Mode (000–777)")}</label><Input className="h-10 font-mono" id="file-permission-mode" value={permissionMode} onChange={event => setPermissionMode(event.target.value)} maxLength={3} inputMode="numeric" aria-invalid={Boolean(permissionError)} />{permissionError && <p role="alert" className="text-destructive">{permissionError}</p>}</DialogBody><DialogFooter><Button variant="outline" disabled={busy} onClick={() => setPermissionEntry(null)}>{localize("取消", "Cancel")}</Button><Button loading={busy} disabled={busy || fileCapabilities.chmod !== true} onClick={() => void changePermissions()}>{localize("修改并核验", "Change and verify")}</Button></DialogFooter></DialogContent></Dialog>
       <Dialog open={Boolean(leaveAction)} onOpenChange={(open) => { if (!open) setLeaveAction(null); }}><DialogContent onCloseAutoFocus={(event) => { if (editorRef.current) { event.preventDefault(); editorInputRef.current?.focus(); } }}><DialogHeader><DialogTitle>{busy ? localize("操作尚未完成", "Operation in progress") : localize("文件有未保存修改", "Unsaved changes")}</DialogTitle><DialogDescription>{busy ? localize("请等待当前操作返回。保存或上传进行中不能无提示离开。", "Wait for the current operation to return. You cannot leave silently while saving or uploading.") : localize("草稿仅保留在当前会话内，不会写入本地存储。", "Drafts live only in this session and are never written to local storage.")}</DialogDescription></DialogHeader><DialogFooter><Button variant="outline" onClick={() => setLeaveAction(null)}>{localize("继续编辑", "Keep editing")}</Button><Button variant="destructive" disabled={busy} disabledReason={busy ? localize("请等待操作完成", "Wait for the operation to finish") : undefined} onClick={() => { const action = leaveAction; setLeaveAction(null); editorRef.current = null; setEditor(null); action?.(); }}>{localize("放弃并离开", "Discard and leave")}</Button><Button disabled={busy || !editor || !socket} loading={busy} loadingLabel={localize("等待操作完成", "Waiting for the operation")} onClick={async () => { if (await saveFile()) { const action = leaveAction; setLeaveAction(null); editorRef.current = null; setEditor(null); action?.(); } }}>{localize("保存后离开", "Save and leave")}</Button></DialogFooter></DialogContent></Dialog>
       <Dialog
         open={Boolean(editor)}
         onOpenChange={(open) => !open && closeEditor()}
       >
-        <DialogContent className="flex h-[calc(var(--panel-viewport-height,100dvh)-3rem)] max-w-[min(80rem,94vw)] flex-col overflow-hidden" data-testid="file-editor">
+        <DialogContent
+          className={
+            editorFullscreen
+              ? "flex h-[calc(var(--panel-viewport-height,100dvh)-1rem)] max-w-[98vw] flex-col overflow-hidden"
+              : "flex h-[calc(var(--panel-viewport-height,100dvh)-3rem)] max-w-[min(96rem,95vw)] flex-col overflow-hidden"
+          }
+          data-testid="file-editor"
+        >
           <DialogHeader>
-            <DialogTitle>
-              {t("core.editorTitle", { name: editor?.name || "" })}
-            </DialogTitle>
+            <div className="flex items-center justify-between gap-2 pr-6">
+              <DialogTitle>
+                {t("core.editorTitle", { name: editor?.name || "" })}
+              </DialogTitle>
+              <div className="flex items-center gap-2">
+                <span className="hidden text-xs text-muted-foreground sm:inline">{t("blackboxUI.editorSearchHint")}</span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setEditorFullscreen((v) => !v)}
+                  title={editorFullscreen ? t("blackboxUI.editorExitFullscreen") : t("blackboxUI.editorFullscreen")}
+                  aria-label={editorFullscreen ? t("blackboxUI.editorExitFullscreen") : t("blackboxUI.editorFullscreen")}
+                >
+                  {editorFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+                </Button>
+              </div>
+            </div>
             <DialogDescription>{t("core.editorDescription")}</DialogDescription>
           </DialogHeader>
-          <DialogBody className="flex flex-col">
+          <DialogBody className="flex min-h-0 flex-1 flex-col">
           {editor && <AIProposalNotice hostId={host.hostId} folder="" file={editor.path} className="mb-2" />}
           {editor && <EditorNotice editor={editor} busy={busy} onPart={(part) => { const current = editor; editorRef.current = null; setEditor(null); void openFile({ path: current.path, name: current.name, size: current.preview?.size }, part); }} onDownload={() => download({ path: editor.path, name: editor.name, size: editor.preview?.size })} onConvert={() => setEditor((value) => value ? { ...value, readOnly: undefined, converted: true } : value)} />}
-          <Textarea
-            ref={editorInputRef}
-            disabled={busy}
-            readOnly={Boolean(editor?.readOnly)}
-            aria-label={localize("文件内容", "File content")}
-            onKeyDown={(event) => { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") { event.preventDefault(); event.stopPropagation(); void saveFile(); } }}
-            value={editor?.content || ""}
-            onChange={(event) =>
-              setEditor((value) =>
-                value ? { ...value, content: event.target.value } : value,
-              )
-            }
-            className="h-full min-h-40 resize-none font-mono text-xs"
-          />
+          {editor && (
+            <div className="min-h-40 flex-1 overflow-hidden rounded-md border">
+              <Suspense
+                fallback={
+                  <Textarea
+                    ref={editorInputRef}
+                    disabled={busy}
+                    readOnly={Boolean(editor.readOnly)}
+                    aria-label={localize("文件内容", "File content")}
+                    onKeyDown={(event) => { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") { event.preventDefault(); event.stopPropagation(); void saveFile(); } }}
+                    value={editor.content || ""}
+                    onChange={(event) => setEditor((value) => (value ? { ...value, content: event.target.value } : value))}
+                    className="h-full min-h-40 resize-none font-mono text-xs"
+                  />
+                }
+              >
+                <LazyCodeEditor
+                  path={editor.path || editor.name}
+                  value={editor.content || ""}
+                  readOnly={busy || Boolean(editor.readOnly)}
+                  onChange={(next) => setEditor((value) => (value ? { ...value, content: next } : value))}
+                  onSave={() => void saveFile()}
+                />
+              </Suspense>
+            </div>
+          )}
           </DialogBody>
           {error && <p role="alert" className="shrink-0 text-sm text-destructive">{error}</p>}
           <DialogFooter>

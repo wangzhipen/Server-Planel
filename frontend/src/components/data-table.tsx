@@ -403,7 +403,7 @@ export function DataTable<T>({
         ) : (
           <Table wrapper={windowed ? {
             ref: scroller,
-            className: "max-h-[70vh]",
+            className: "max-h-[calc(var(--panel-viewport-height,100dvh)-14rem)]",
             onScroll: (event) => { const box = event.currentTarget; setScroll({ top: box.scrollTop, height: box.clientHeight }); },
           } : undefined}>
             <TableHeader className={windowed ? "sticky top-0 z-[1] bg-card" : undefined}>

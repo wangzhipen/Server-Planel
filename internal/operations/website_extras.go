@@ -18,7 +18,11 @@ func websiteSiteContent(request protocol.OperationRequest, domain, slug string, 
 		"    include /etc/nginx/server-panel.d/" + slug + "/*.conf;\n"
 	switch {
 	case request.Proxy != "":
-		content += "    location / { proxy_pass " + request.Proxy + "; proxy_http_version 1.1; proxy_set_header Upgrade $http_upgrade; proxy_set_header Connection $http_connection; proxy_set_header Host $host; proxy_set_header X-Real-IP $remote_addr; proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for; proxy_set_header X-Forwarded-Proto $scheme; }\n"
+		sslSNI := ""
+		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(request.Proxy)), "https://") {
+			sslSNI = " proxy_ssl_server_name on;"
+		}
+		content += "    location / { proxy_pass " + request.Proxy + ";" + sslSNI + " proxy_http_version 1.1; proxy_set_header Upgrade $http_upgrade; proxy_set_header Connection $http_connection; proxy_set_header Host $host; proxy_set_header X-Real-IP $remote_addr; proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for; proxy_set_header X-Forwarded-Proto $scheme; }\n"
 	case request.Kind == "php":
 		content += "    root " + request.Root + ";\n    index index.php index.html;\n" +
 			"    location / { try_files $uri $uri/ /index.php?$query_string; }\n" +

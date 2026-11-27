@@ -260,19 +260,19 @@ func mysqlCommandFor(request protocol.DatabaseRequest, client, dump string) (str
 	case "list_users":
 		return client + args + " --execute=" + shellQuote("SELECT User,Host FROM mysql.user WHERE User NOT IN ('mariadb.sys','mysql.sys') ORDER BY User,Host"), nil
 	case "list_permissions":
-		return client + args + " --execute=" + shellQuote("SHOW GRANTS FOR "+quoteString(request.User)+"@'%'"), nil
+		return client + args + " --execute=" + shellQuote("SHOW GRANTS FOR "+mysqlAccountSpec(request.User)), nil
 	case "create_user":
-		return client + args + " --execute=" + shellQuote("CREATE USER "+quoteString(request.User)+"@'%' IDENTIFIED BY "+quoteString(request.Password)), nil
+		return client + args + " --execute=" + shellQuote("CREATE USER "+mysqlAccountSpec(request.User)+" IDENTIFIED BY "+quoteString(request.Password)), nil
 	case "update_user_password":
-		return client + args + " --execute=" + shellQuote("ALTER USER "+quoteString(request.User)+"@'%' IDENTIFIED BY "+quoteString(request.Password)), nil
+		return client + args + " --execute=" + shellQuote("ALTER USER "+mysqlAccountSpec(request.User)+" IDENTIFIED BY "+quoteString(request.Password)), nil
 	case "delete_user":
-		return client + args + " --execute=" + shellQuote("DROP USER "+quoteString(request.User)+"@'%'"), nil
+		return client + args + " --execute=" + shellQuote("DROP USER "+mysqlAccountSpec(request.User)), nil
 	case "grant":
-		return client + args + " --execute=" + shellQuote("GRANT "+normalizedPermission(request.Permission)+" ON "+quoteIdentifier(request.Database)+".* TO "+quoteString(request.User)+"@'%'"), nil
+		return client + args + " --execute=" + shellQuote("GRANT "+normalizedPermission(request.Permission)+" ON "+quoteIdentifier(request.Database)+".* TO "+mysqlAccountSpec(request.User)), nil
 	case "revoke":
-		return client + args + " --execute=" + shellQuote("REVOKE "+normalizedPermission(request.Permission)+" ON "+quoteIdentifier(request.Database)+".* FROM "+quoteString(request.User)+"@'%'"), nil
+		return client + args + " --execute=" + shellQuote("REVOKE "+normalizedPermission(request.Permission)+" ON "+quoteIdentifier(request.Database)+".* FROM "+mysqlAccountSpec(request.User)), nil
 	case "backup":
-		return AtomicDump(dump+baseArgs+" "+shellQuote(request.Database), request.BackupPath) + " && sha256sum " + shellQuote(request.BackupPath), nil
+		return AtomicDump(dump+baseArgs+" --single-transaction --routines --triggers --events "+shellQuote(request.Database), request.BackupPath) + " && sha256sum " + shellQuote(request.BackupPath), nil
 	case "restore":
 		return PreRestoreSnapshot(dump+baseArgs, request.BackupPath, request.RestoreDatabase) + "test \"$(sha256sum " + shellQuote(request.BackupPath) + " | cut -d ' ' -f1)\" = " + shellQuote(request.ExpectedSHA256) + " && " + client + args + " " + shellQuote(request.RestoreDatabase) + " < " + shellQuote(request.BackupPath), nil
 	default:
@@ -355,6 +355,13 @@ func normalizedPermission(value string) string {
 		return "ALL PRIVILEGES"
 	}
 	return strings.Join(items, ", ")
+}
+
+func mysqlAccountSpec(raw string) string {
+	if user, host, ok := strings.Cut(raw, "@"); ok && strings.TrimSpace(host) != "" {
+		return quoteString(user) + "@" + quoteString(strings.TrimSpace(host))
+	}
+	return quoteString(raw) + "@'%'"
 }
 
 func quoteIdentifier(value string) string { return "`" + strings.ReplaceAll(value, "`", "``") + "`" }
