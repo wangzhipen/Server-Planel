@@ -909,7 +909,9 @@ func (s *Service) Test(ctx context.Context, user hosts.User, id string) (TestRes
 		transport = "agent"
 	}
 	started := time.Now()
-	conn, err := s.dial(ctx, item, host)
+	dialCtx, dialCancel := context.WithTimeout(ctx, 8*time.Second)
+	defer dialCancel()
+	conn, err := s.dial(dialCtx, item, host)
 	if err != nil {
 		return TestResult{OK: false, Error: err.Error(), Transport: transport, LatencyMs: time.Since(started).Milliseconds(), FirewallHint: fwHint}, nil
 	}

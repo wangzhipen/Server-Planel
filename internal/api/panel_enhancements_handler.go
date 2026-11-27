@@ -68,9 +68,13 @@ func (h *PanelEnhancementsHandler) AnalyzeDiskUsage(c *gin.Context) {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "host executor unavailable"})
 		return
 	}
-	res, err := h.Exec.Run(c.Request.Context(), hosts.User{ID: actor.ID, Role: actor.Role}, c.Param("hostId"), cmd, 20*time.Second)
+	res, err := h.Exec.Run(c.Request.Context(), hosts.User{ID: actor.ID, Role: actor.Role}, c.Param("hostId"), cmd, 35*time.Second)
 	if err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	if res.TimedOut {
+		c.JSON(http.StatusGatewayTimeout, gin.H{"success": false, "message": "directory usage scan timed out; try a smaller path such as /var or /opt"})
 		return
 	}
 	report := hoststorage.ParseDiskUsageOutput(in.Path, res.Output, in.Limit)

@@ -110,8 +110,12 @@ export function K8sImageScans({ cluster, admin, readOnly = false }: { cluster: K
               <Badge variant="outline">
                 {translate("k8s-image-scans.scanned", { s: overview.scannedImages, t: overview.totalImages })}
               </Badge>
-              <Badge variant={overview.criticalTotal > 0 ? "danger" : "success"}>Critical {overview.criticalTotal}</Badge>
-              <Badge variant={overview.highTotal > 0 ? "warning" : "secondary"}>High {overview.highTotal}</Badge>
+              <Badge variant={overview.criticalTotal > 0 ? "danger" : "success"}>
+                {translate("k8s-image-scans.criticalCount", { n: overview.criticalTotal })}
+              </Badge>
+              <Badge variant={overview.highTotal > 0 ? "warning" : "secondary"}>
+                {translate("k8s-image-scans.highCount", { n: overview.highTotal })}
+              </Badge>
             </div>
           )}
           <Button size="sm" variant="ghost" className="ml-auto" onClick={query.reload} aria-label={translate("k8s-image-scans.refresh")}>

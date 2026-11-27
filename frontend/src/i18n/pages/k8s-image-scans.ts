@@ -22,6 +22,8 @@ const zh = {
   failed: "失败",
   unscanned: "未扫描",
   scan: "扫描",
+  criticalCount: "严重 {n}",
+  highCount: "高危 {n}",
 };
 
 const en = {
@@ -45,6 +47,8 @@ const en = {
   failed: "Failed",
   unscanned: "Unscanned",
   scan: "Scan",
+  criticalCount: "Critical {n}",
+  highCount: "High {n}",
 };
 
 definePageMessages("k8s-image-scans", zh, en);

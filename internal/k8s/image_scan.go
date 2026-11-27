@@ -351,13 +351,14 @@ func (s *Service) runTrivyScanJob(parent context.Context, cluster Cluster, clien
 	ctx, cancel := context.WithTimeout(parent, 5*time.Minute)
 	defer cancel()
 
-	// Ensure server-panel-build namespace exists.
+	// Ensure server-panel-build namespace exists (impersonating panelIdentity so
+	// the server-panel ServiceAccount uses its cluster-admin binding).
 	nsRaw, _ := json.Marshal(map[string]any{
 		"apiVersion": "v1",
 		"kind":       "Namespace",
 		"metadata":   map[string]any{"name": imageScanNS},
 	})
-	_ = client.Do(ctx, Request{Method: "POST", Path: "/api/v1/namespaces", Body: nsRaw, ContentType: "application/json"}, nil)
+	_ = client.Do(ctx, Request{Method: "POST", Path: "/api/v1/namespaces", Body: nsRaw, ContentType: "application/json", As: panelIdentity}, nil)
 
 	sum := sha256.Sum256([]byte(rec.ID))
 	jobName := "trivy-scan-" + hex.EncodeToString(sum[:5])
@@ -414,7 +415,7 @@ func (s *Service) runTrivyScanJob(parent context.Context, cluster Cluster, clien
 	}
 
 	jobRaw, _ := json.Marshal(jobObj)
-	if err := client.Do(ctx, Request{Method: "POST", Path: "/apis/batch/v1/namespaces/" + imageScanNS + "/jobs", Body: jobRaw, ContentType: "application/json"}, nil); err != nil {
+	if err := client.Do(ctx, Request{Method: "POST", Path: "/apis/batch/v1/namespaces/" + imageScanNS + "/jobs", Body: jobRaw, ContentType: "application/json", As: panelIdentity}, nil); err != nil {
 		fail("failed to create Trivy scan Job: " + err.Error())
 		return
 	}
@@ -423,6 +424,7 @@ func (s *Service) runTrivyScanJob(parent context.Context, cluster Cluster, clien
 			Method: "DELETE",
 			Path:   "/apis/batch/v1/namespaces/" + imageScanNS + "/jobs/" + jobName,
 			Query:  url.Values{"propagationPolicy": {"Background"}},
+			As:     panelIdentity,
 		}, nil)
 	}()
 
@@ -435,7 +437,7 @@ func (s *Service) runTrivyScanJob(parent context.Context, cluster Cluster, clien
 		case <-time.After(3 * time.Second):
 		}
 		var job map[string]any
-		if err := client.Do(ctx, Request{Path: "/apis/batch/v1/namespaces/" + imageScanNS + "/jobs/" + jobName}, &job); err != nil {
+		if err := client.Do(ctx, Request{Path: "/apis/batch/v1/namespaces/" + imageScanNS + "/jobs/" + jobName, As: panelIdentity}, &job); err != nil {
 			continue
 		}
 		succeeded := int(num(dig(job, "status", "succeeded")))
@@ -448,13 +450,14 @@ func (s *Service) runTrivyScanJob(parent context.Context, cluster Cluster, clien
 		_ = client.Do(ctx, Request{
 			Path:  "/api/v1/namespaces/" + imageScanNS + "/pods",
 			Query: url.Values{"labelSelector": {"job-name=" + jobName}},
+			As:    panelIdentity,
 		}, &pods)
 		if len(pods.Items) == 0 {
 			fail("scan pod not found")
 			return
 		}
 		podName := str(mapOf(pods.Items[0]["metadata"]), "name")
-		logStream, logErr := client.Stream(ctx, Request{Path: "/api/v1/namespaces/" + imageScanNS + "/pods/" + url.PathEscape(podName) + "/log", Query: url.Values{"container": {"trivy"}}})
+		logStream, logErr := client.Stream(ctx, Request{Path: "/api/v1/namespaces/" + imageScanNS + "/pods/" + url.PathEscape(podName) + "/log", Query: url.Values{"container": {"trivy"}}, As: panelIdentity})
 		if logErr != nil {
 			fail("failed to read scan output: " + logErr.Error())
 			return

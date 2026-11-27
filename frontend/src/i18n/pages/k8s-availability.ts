@@ -12,6 +12,9 @@ const zh = {
   noHighAvailabilityRisks: "未发现单点故障或探针缺失等高可用风险。",
   harden: "高可用加固：{name}",
   appliedAvailabilityFixFor: "已应用 {name} 高可用加固",
+  sevHigh: "高危",
+  sevMedium: "中危",
+  sevLow: "低危",
 };
 
 const en = {
@@ -25,6 +28,9 @@ const en = {
   noHighAvailabilityRisks: "No high-availability risks detected.",
   harden: "Harden {name}",
   appliedAvailabilityFixFor: "Applied availability fix for {name}",
+  sevHigh: "High",
+  sevMedium: "Medium",
+  sevLow: "Low",
 };
 
 definePageMessages("k8s-availability", zh, en);

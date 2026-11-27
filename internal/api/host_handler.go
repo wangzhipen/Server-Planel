@@ -212,8 +212,9 @@ func (h *HostHandler) Workspace(c *gin.Context) {
 			connection["relayConfigured"] = configured
 			if authenticated {
 				connection["tunnelStatus"] = "AUTHENTICATED"
-			}
-			if !authenticated && capabilities.Agent.Status != "online" {
+			} else if capabilities.Agent.Status == "online" {
+				connection["tunnelStatus"] = "DISCONNECTED"
+			} else {
 				connection["tunnelStatus"] = "OFFLINE"
 			}
 		}

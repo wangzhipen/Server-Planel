@@ -359,7 +359,18 @@ export function ComposePage({
           value={typeof updatedAt === "string" ? formatTimestamp(updatedAt) : "—"}
         />
       </section>
-      {activeHostId && <ExistingComposeProjects hostId={activeHostId} ready={hostReady} />}
+      {activeHostId && (
+        snapshot.data && !snapshot.data.host.running ? (
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">{t("compose.runtimeUnavailable")}</CardTitle>
+              <CardDescription>{t("docker.notRunning")}</CardDescription>
+            </CardHeader>
+          </Card>
+        ) : (
+          <ExistingComposeProjects hostId={activeHostId} ready={hostReady && Boolean(snapshot.data?.host.running)} />
+        )
+      )}
       <Card>
         <CardHeader>
           <CardTitle>{t("compose.workspace")}</CardTitle>

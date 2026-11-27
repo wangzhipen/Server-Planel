@@ -15,10 +15,11 @@ const zh = {
   netDiag: "网络诊断",
   unitDocker: "服务与容器生成器",
   sqlSnippets: "SQL 护栏与片段库",
-  analyzing: "分析中…",
+  analyzing: "正在扫描目录与 7 天趋势…",
   analyzeDisk7dForecast: "分析目录占用与 7 天容量预测",
-  diskTrend: "磁盘趋势",
-  memoryTrend: "内存趋势",
+  diskTrend: "磁盘 7 天趋势",
+  memoryTrend: "内存 7 天趋势",
+  noDirEntries: "未扫描到子目录占用数据（目标目录可能为空、无访问权限，或主机为 Windows）。",
   dTo95: "预计 {d} 天达 95%",
   probing: "探测中…",
   runProbe: "开始诊断",
@@ -35,6 +36,11 @@ const zh = {
   safe: "安全（未检出高危语句）",
   blockedRiskS: "高危拦截（{n} 项风险）",
   opsTerminalSnippetLibrary: "常用运维终端命令片段库",
+  catDiagnose: "诊断",
+  catNetwork: "网络",
+  catStorage: "存储",
+  catService: "服务",
+  catDocker: "容器",
 };
 
 const en = {
@@ -51,10 +57,11 @@ const en = {
   netDiag: "Net diag",
   unitDocker: "Unit & Docker",
   sqlSnippets: "SQL & snippets",
-  analyzing: "Analyzing…",
+  analyzing: "Scanning directories & 7d trend…",
   analyzeDisk7dForecast: "Analyze disk & 7d forecast",
-  diskTrend: "Disk trend",
-  memoryTrend: "Memory trend",
+  diskTrend: "Disk 7d trend",
+  memoryTrend: "Memory 7d trend",
+  noDirEntries: "No subdirectory usage entries found (path may be empty, unreadable, or on Windows).",
   dTo95: "~{d}d to 95%",
   probing: "Probing…",
   runProbe: "Run probe",
@@ -71,6 +78,11 @@ const en = {
   safe: "Safe",
   blockedRiskS: "Blocked ({n} risk(s))",
   opsTerminalSnippetLibrary: "Ops terminal snippet library",
+  catDiagnose: "Diagnose",
+  catNetwork: "Network",
+  catStorage: "Storage",
+  catService: "Service",
+  catDocker: "Docker",
 };
 
 definePageMessages("ops-toolbox-cards", zh, en);

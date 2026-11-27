@@ -394,6 +394,10 @@ func runAgent(ctx context.Context, configPath string, interval time.Duration) er
 		if err == nil {
 			var advice agentclient.HeartbeatAdvice
 			advice, err = agentclient.Heartbeat(reportCtx, client, config, identity)
+			if err == nil && advice.TunnelOnline != nil && !*advice.TunnelOnline {
+				log.Printf("panel reports tunnel offline during heartbeat; forcing tunnel reconnect")
+				tunnel.Reconnect()
+			}
 			// An Agent on plain HTTP moves to the panel's HTTPS address once
 			// that address answers with the advertised certificate; it then
 			// restarts cleanly so the tunnel uses it too.

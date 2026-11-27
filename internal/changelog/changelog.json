@@ -1,5 +1,13 @@
 [
   {
+    "release": 448,
+    "date": "2026-11-27",
+    "items": [
+      {"area":"agent","zh":"Agent 隧道心跳自愈与半开流检测：HTTP 流隧道增加 75 秒心跳读超时，心跳响应携带 tunnelOnline 状态，面板重启后隧道若断开 20 秒内自动触发重连","en":"Agent tunnel self-healing: added 75s heartbeat read timeout on HTTP-stream tunnels and tunnelOnline heartbeat signaling so Agents automatically reconnect within 20s after panel restarts"},
+      {"area":"panel","zh":"全模块验收 18 项缺陷闭环修复（D1–D18）：修复 K8s Trivy 镜像扫描 403、K8s 外改追踪系统对象误报、K8s 规格优化 CPU P95 为 0m、交接手册统计与网络策略说明、Compose 在 Docker 停止时友好提示、空间预测超时提示、主机改动时间线按需服务噪音与 IPv4 映射 IPv6 十六进制地址、拨测空失败原因、安全中心与中文残留文案、Debian 蛇油证书误报及分组展开交互","en":"Closed all 18 acceptance issues (D1-D18): fixed K8s Trivy scan 403, K8s external drift false positives, K8s CPU P95 fallback, handover count & netpol copy, Compose stopped-Docker UX, disk usage timeout notice, systemd transient unit noise & IPv4-mapped IPv6 addresses, probe empty failure summary, Chinese i18n/wording polish, Debian snakeoil false positive, and host groups expand UX"}
+    ]
+  },
+  {
     "release": 447,
     "date": "2026-11-27",
     "items": [

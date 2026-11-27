@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
@@ -351,6 +352,7 @@ func runTunnelHTTPStream(ctx context.Context, config Config, endpoint string, ha
 		_, writeErr := pipeWriter.Write(payload)
 		return writeErr
 	}
+	var lastActivity int64 = time.Now().UnixNano()
 	heartbeatStop := make(chan struct{})
 	defer close(heartbeatStop)
 	go func() {
@@ -363,6 +365,12 @@ func runTunnelHTTPStream(ctx context.Context, config Config, endpoint string, ha
 			case <-connectionCtx.Done():
 				return
 			case <-ticker.C:
+				if time.Since(time.Unix(0, atomic.LoadInt64(&lastActivity))) > 75*time.Second {
+					timeoutErr := errors.New("tunnel stream heartbeat timeout")
+					closePipe(timeoutErr)
+					_ = response.Body.Close()
+					return
+				}
 				if err := write(protocol.TunnelFrame{Type: "ping"}); err != nil {
 					closePipe(err)
 					return
@@ -373,6 +381,7 @@ func runTunnelHTTPStream(ctx context.Context, config Config, endpoint string, ha
 	scanner := bufio.NewScanner(response.Body)
 	scanner.Buffer(make([]byte, 4<<10), 1<<20)
 	for scanner.Scan() {
+		atomic.StoreInt64(&lastActivity, time.Now().UnixNano())
 		var frame protocol.TunnelFrame
 		if err := json.Unmarshal(scanner.Bytes(), &frame); err != nil {
 			return &remote.NetworkError{Code: remote.TCPFailed, Err: errors.New("invalid tunnel stream frame")}

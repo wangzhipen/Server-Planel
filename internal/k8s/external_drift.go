@@ -69,6 +69,32 @@ func isIgnoredDriftManager(manager string) bool {
 	return strings.HasPrefix(lower, "kube-") || strings.HasPrefix(lower, "server-panel")
 }
 
+func isIgnoredDriftObject(kind, ns, name string, meta map[string]any) bool {
+	if ns == "kube-system" || ns == "kube-public" || ns == "kube-node-lease" || ns == "server-panel-system" || ns == "server-panel-build" {
+		return true
+	}
+	if labels, _ := meta["labels"].(map[string]any); labels != nil {
+		if managedBy, _ := labels["app.kubernetes.io/managed-by"].(string); managedBy == "server-panel" {
+			return true
+		}
+	}
+	lower := strings.ToLower(strings.TrimSpace(name))
+	if strings.HasPrefix(lower, "server-panel:") || strings.HasPrefix(lower, "server-panel-") || strings.HasPrefix(lower, "sp:") {
+		return true
+	}
+	if kind == "ClusterRoleBinding" || kind == "RoleBinding" {
+		if strings.HasPrefix(lower, "system:") ||
+			strings.HasPrefix(lower, "k3s-") ||
+			strings.HasPrefix(lower, "local-path-provisioner") ||
+			strings.HasPrefix(lower, "traefik") ||
+			strings.HasPrefix(lower, "metrics-server") ||
+			lower == "cluster-admin" {
+			return true
+		}
+	}
+	return false
+}
+
 // inspectObjectDrift analyzes metadata.managedFields of a single K8s object and
 // returns an ExternalDriftItem if a non-panel external manager modified spec/data.
 func inspectObjectDrift(kind string, obj map[string]any) (ExternalDriftItem, bool) {
@@ -78,6 +104,9 @@ func inspectObjectDrift(kind string, obj map[string]any) (ExternalDriftItem, boo
 	}
 	name, _ := meta["name"].(string)
 	ns, _ := meta["namespace"].(string)
+	if isIgnoredDriftObject(kind, ns, name, meta) {
+		return ExternalDriftItem{}, false
+	}
 	rawFields, _ := meta["managedFields"].([]any)
 	if len(rawFields) == 0 {
 		return ExternalDriftItem{}, false
@@ -190,8 +219,10 @@ func (s *Service) ExternalChanges(ctx context.Context, user hosts.User, clusterI
 	for i, items := range results {
 		kind := targets[i].kind
 		for _, obj := range items {
+			meta, _ := obj["metadata"].(map[string]any)
 			objNS := stringAt(obj, "metadata", "namespace")
-			if objNS == "kube-system" || objNS == "kube-public" || objNS == "kube-node-lease" {
+			objName := stringAt(obj, "metadata", "name")
+			if isIgnoredDriftObject(kind, objNS, objName, meta) {
 				continue
 			}
 			report.ScannedObjects++

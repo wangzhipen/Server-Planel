@@ -582,8 +582,12 @@ func quorumNeeded(rule string, nodes int) int {
 func describeFailures(results []Result) string {
 	parts := []string{}
 	for _, result := range results {
-		if !result.OK && result.Error != "" {
-			parts = append(parts, result.NodeName+"："+result.Error)
+		if !result.OK {
+			reason := strings.TrimSpace(result.Error)
+			if reason == "" {
+				reason = "探测超时或节点未返回详情"
+			}
+			parts = append(parts, result.NodeName+"："+reason)
 		}
 	}
 	return strings.Join(parts, "；")

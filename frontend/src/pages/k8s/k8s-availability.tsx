@@ -121,7 +121,13 @@ export function K8sAvailabilityAudit({ cluster, readOnly = false }: { cluster: K
               <li key={`${item.code}-${item.namespace}-${item.name}-${idx}`} className="flex flex-wrap items-center gap-3 px-3 py-2.5 text-sm">
                 <div className="min-w-0 flex-1 basis-72 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant={severityVariant(item.severity)}>{item.severity.toUpperCase()}</Badge>
+                    <Badge variant={severityVariant(item.severity)}>
+                      {item.severity === "high"
+                        ? translate("k8s-availability.sevHigh")
+                        : item.severity === "medium"
+                          ? translate("k8s-availability.sevMedium")
+                          : translate("k8s-availability.sevLow")}
+                    </Badge>
                     <span className="font-medium">{pickLanguage(item.titleZh, item.titleEn)}</span>
                     <span className="text-xs text-muted-foreground">
                       {item.kind} {item.namespace}/{item.name}

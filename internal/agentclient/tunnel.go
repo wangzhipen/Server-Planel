@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -36,12 +37,14 @@ const (
 // heartbeat/metrics reporting. It makes connection state observable and
 // ensures reconnects use the same bounded backoff in console and service mode.
 type TunnelSupervisor struct {
-	config    Config
-	handle    TunnelHandler
-	status    atomic.Value
-	lastError atomic.Value
-	cancel    context.CancelFunc
-	done      chan struct{}
+	config        Config
+	handle        TunnelHandler
+	status        atomic.Value
+	lastError     atomic.Value
+	cancel        context.CancelFunc
+	done          chan struct{}
+	attemptMu     sync.Mutex
+	attemptCancel context.CancelFunc
 }
 
 func NewTunnelSupervisor(config Config, handle TunnelHandler) *TunnelSupervisor {
@@ -74,6 +77,21 @@ func (s *TunnelSupervisor) Stop() {
 	s.cancel()
 	<-s.done
 	s.status.Store(TunnelDisconnected)
+}
+
+// Reconnect aborts the current tunnel attempt (if any) so the supervisor loop
+// immediately establishes a fresh reverse tunnel. Used when a successful panel
+// heartbeat reports that the panel no longer holds an active tunnel session.
+func (s *TunnelSupervisor) Reconnect() {
+	if s == nil {
+		return
+	}
+	s.attemptMu.Lock()
+	cancel := s.attemptCancel
+	s.attemptMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
 }
 
 func (s *TunnelSupervisor) Status() TunnelStatus {
@@ -115,12 +133,29 @@ func (s *TunnelSupervisor) run(ctx context.Context) error {
 			s.lastError.Store("relay credential refreshed")
 		}
 		s.status.Store(TunnelConnecting)
-		err := runTunnelOnce(ctx, s.config, s.handle, func() {
+		attemptCtx, attemptCancel := context.WithCancel(ctx)
+		s.attemptMu.Lock()
+		s.attemptCancel = attemptCancel
+		s.attemptMu.Unlock()
+		err := runTunnelOnce(attemptCtx, s.config, s.handle, func() {
 			delay = time.Second
 			s.status.Store(TunnelConnected)
 		})
-		if err == nil || errors.Is(err, context.Canceled) {
-			return err
+		s.attemptMu.Lock()
+		s.attemptCancel = nil
+		s.attemptMu.Unlock()
+		attemptCancel()
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if errors.Is(err, context.Canceled) {
+			// Reconnect() cancelled this attempt; retry promptly without backoff.
+			delay = time.Second
+			s.status.Store(TunnelBackoff)
+			continue
+		}
+		if err == nil {
+			return nil
 		}
 		s.lastError.Store(string(remoteCode(err)))
 		if isAuthenticationError(err) {

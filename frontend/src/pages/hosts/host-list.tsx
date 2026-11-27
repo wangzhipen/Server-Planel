@@ -47,7 +47,7 @@ export function HostList({ fm }: { fm: HostsController }) {
       ),
     },
     { key: "address", header: t("core.address"), value: (host) => host.address, cell: (host) => <span className="font-mono text-xs text-muted-foreground">{host.address}</span> },
-    { key: "os", header: localize("系统", "System"), value: (host) => host.os || "", cell: (host) => <span className="text-muted-foreground">{host.os || t("hosts.systemUnknown")}</span> },
+    { key: "os", header: localize("系统", "System"), value: (host) => (host.os && host.os.toLowerCase() !== "unknown" ? host.os : ""), cell: (host) => <span className="text-muted-foreground">{host.os && host.os.toLowerCase() !== "unknown" ? host.os : t("hosts.systemUnknown")}</span> },
     { key: "mode", header: localize("连接方式", "Connection"), value: (host) => String(host.connectionMode || ""), cell: (host) => (host.connectionMode === "direct" ? t("hosts.directMode") : t("hosts.agentMode")) },
     { key: "state", header: localize("管理状态", "Management state"), value: (host) => (host.enabled ? 1 : 0), csv: (host) => (host.enabled ? t("hosts.enabled") : t("hosts.disabled")), cell: (host) => <Badge variant="secondary" title={localize("管理启用状态，不代表在线或会话就绪", "Management state; not an online or session-ready indicator")}>{host.enabled ? t("hosts.enabled") : t("hosts.disabled")}</Badge> },
     {

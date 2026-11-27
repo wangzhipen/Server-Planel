@@ -156,10 +156,22 @@ export function SecurityP0P1Section({
     { passSignal: true, refresh: banTick, dedupKey: "security-fleet-bans" }
   );
 
-  // Secret & Credential Hygiene
+  // Secret & Credential Hygiene — prefer the first online host instead of an offline one.
   const realHostIds = useMemo(() => hostIds.filter((id) => id && id !== "panel"), [hostIds]);
-  const [hygieneHostId, setHygieneHostId] = useState(() => realHostIds[0] || "");
-  const effectiveHostId = hygieneHostId || realHostIds[0] || "";
+  const monQuery = useV8Query(
+    (signal) => v8Api.getMonitoringOverview({ signal }),
+    [],
+    { passSignal: true, dedupKey: "monitoring-overview", cacheTtlMs: 15000 }
+  );
+  const defaultHygieneHostId = useMemo(() => {
+    const hosts = (monQuery.data as { hosts?: Array<{ hostId?: string; online?: boolean; status?: string }> } | undefined)?.hosts || [];
+    const onlineSet = new Set(
+      hosts.filter((h) => h.online === true || h.status === "online").map((h) => String(h.hostId || ""))
+    );
+    return realHostIds.find((id) => onlineSet.has(id)) || realHostIds[0] || "";
+  }, [monQuery.data, realHostIds]);
+  const [hygieneHostId, setHygieneHostId] = useState("");
+  const effectiveHostId = hygieneHostId || defaultHygieneHostId;
   const [hygieneBusy, setHygieneBusy] = useState(false);
   const [hygieneReport, setHygieneReport] = useState<SecretHygieneReport | null>(null);
 

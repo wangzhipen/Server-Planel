@@ -84,7 +84,7 @@ export function HostGroupsPanel({ groups, tags, counts, onChanged }: { groups: H
     <details className="group space-y-3 rounded-lg border px-3 py-2 [&[open]]:pb-3">
       {confirmDialog}
       {checking && <GroupConsistencyDialog groupId={checking.id} groupName={checking.name} open onOpenChange={(open) => { if (!open) setChecking(null); }} />}
-      <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-medium [&::-webkit-details-marker]:hidden"><FolderTree className="h-4 w-4" />{tx("分组与标签", "Groups & tags")}<span className="text-xs font-normal text-muted-foreground">{tx("{groups} 个分组 · {tags} 个标签", "{groups} groups · {tags} tags", { groups: groups.length, tags: tags.length })}</span><span className="ml-auto text-xs font-normal text-muted-foreground group-open:hidden">{tx("管理", "Manage")}</span></summary>
+      <summary data-no-ask-ai="true" className="flex cursor-pointer select-none list-none items-center gap-2 text-sm font-medium [&::-webkit-details-marker]:hidden"><FolderTree className="h-4 w-4" />{tx("分组与标签", "Groups & tags")}<span className="text-xs font-normal text-muted-foreground">{tx("{groups} 个分组 · {tags} 个标签", "{groups} groups · {tags} tags", { groups: groups.length, tags: tags.length })}</span><span className="ml-auto text-xs font-normal text-muted-foreground group-open:hidden">{tx("管理", "Manage")}</span></summary>
       <p className="text-xs text-muted-foreground">{tx("分组可用于按组授权给用户（用户管理 → 主机权限），标签用于筛选。每台主机属于一个分组，可有多个标签。", "Groups can be granted to users (Users → Host access); tags help filtering. A host belongs to one group and can have several tags.")}</p>
       <div className="flex flex-wrap gap-2">
         {groups.map((group) => (

@@ -166,6 +166,9 @@ func (s *Service) collectRightSizingUsage(ctx context.Context, client *Client, c
 				key := owner + "/" + container
 				cur := out[key]
 				milli := int64(math.Round(sample.Value * 1000))
+				if sample.Value > 0 && milli == 0 {
+					milli = 1
+				}
 				if milli > cur.cpuMilli {
 					cur.cpuMilli = milli
 				}
@@ -189,7 +192,11 @@ func (s *Service) collectRightSizingUsage(ctx context.Context, client *Client, c
 				cur.hasMemory = true
 				out[key] = cur
 			}
-			return out, "prometheus-7d"
+			if cpuErr == nil && len(cpuSamples) > 0 {
+				return out, "prometheus-7d"
+			}
+			// Prometheus returned memory but no CPU samples; fall through to
+			// metrics-server so CPU P95 is not silently left at 0m.
 		}
 	}
 
@@ -222,16 +229,21 @@ func (s *Service) collectRightSizingUsage(ctx context.Context, client *Client, c
 					}
 					cur.hasCPU = true
 				}
-				if mem := parseMemoryBytes(str(u, "memory")); mem >= 0 {
-					if mem > cur.memoryBytes {
-						cur.memoryBytes = mem
+				if !cur.hasMemory {
+					if mem := parseMemoryBytes(str(u, "memory")); mem >= 0 {
+						if mem > cur.memoryBytes {
+							cur.memoryBytes = mem
+						}
+						cur.hasMemory = true
 					}
-					cur.hasMemory = true
 				}
 				out[key] = cur
 			}
 		}
 		return out, "metrics-api"
+	}
+	if len(out) > 0 {
+		return out, "prometheus-7d"
 	}
 	return out, "none"
 }

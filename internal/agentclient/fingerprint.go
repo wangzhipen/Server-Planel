@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"io"
 	"io/fs"
+	"net/netip"
 	"os"
 	"path"
 	"path/filepath"
@@ -346,14 +347,13 @@ func decodeSocket(value string) (string, int) {
 	case 4:
 		return strconv.Itoa(int(raw[0])) + "." + strconv.Itoa(int(raw[1])) + "." + strconv.Itoa(int(raw[2])) + "." + strconv.Itoa(int(raw[3])), int(port)
 	case 16:
-		allZero := true
-		for _, b := range raw {
-			allZero = allZero && b == 0
+		var ip16 [16]byte
+		copy(ip16[:], raw)
+		addr := netip.AddrFrom16(ip16).Unmap()
+		if addr.Is4() {
+			return addr.String(), int(port)
 		}
-		if allZero {
-			return "[::]", int(port)
-		}
-		return "[" + strings.ToLower(hex.EncodeToString(raw)) + "]", int(port)
+		return "[" + addr.String() + "]", int(port)
 	}
 	return "", 0
 }
@@ -388,11 +388,36 @@ func (f *Fingerprinter) socketOwners() map[string]string {
 	return out
 }
 
+// isTransientSystemdUnit filters D-Bus on-demand OS units and panel's own
+// temporary systemd-run units so normal churn does not spam the change timeline.
+func isTransientSystemdUnit(name string) bool {
+	switch name {
+	case "systemd-hostnamed.service",
+		"systemd-timedated.service",
+		"systemd-fsckd.service",
+		"systemd-localed.service",
+		"systemd-logind.service",
+		"systemd-udevd.service",
+		"systemd-resolved.service",
+		"phpsessionclean.service",
+		"dpkg-db-backup.service",
+		"logrotate.service",
+		"man-db.service",
+		"fstrim.service":
+		return true
+	}
+	return strings.HasPrefix(name, "server-panel-agent-upgrade") ||
+		strings.HasPrefix(name, "sp-market-") ||
+		strings.HasPrefix(name, "sp-exec-") ||
+		strings.HasPrefix(name, "systemd-tmpfiles-") ||
+		strings.HasPrefix(name, "user@")
+}
+
 // units: service name → "enabled", "running" or "enabled running".
 func (f *Fingerprinter) units() map[string]string {
 	out := map[string]string{}
 	add := func(name, state string) {
-		if !strings.HasSuffix(name, ".service") && !strings.HasSuffix(name, ".timer") {
+		if (!strings.HasSuffix(name, ".service") && !strings.HasSuffix(name, ".timer")) || isTransientSystemdUnit(name) {
 			return
 		}
 		if strings.Contains(out[name], state) {

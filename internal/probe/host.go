@@ -266,7 +266,9 @@ func parseHost(spec Spec, output string, result *Result) {
 		}
 		judgePing(spec, result, received, minimum, average, maximum, spec.Target)
 		if received == 0 && !strings.Contains(output, "transmitted") {
-			result.Error = clip(strings.TrimSpace(strings.TrimPrefix(output, "__PING__")), 200)
+			if detail := clip(strings.TrimSpace(strings.TrimPrefix(output, "__PING__")), 200); detail != "" {
+				result.Error = detail
+			}
 		}
 	case KindTCP:
 		for _, line := range lines {

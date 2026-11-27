@@ -126,6 +126,7 @@ type HeartbeatAdvice struct {
 	HTTPSPort    int    `json:"httpsPort"`
 	TrustedCAPEM string `json:"httpsCaPem"`
 	AdviceMAC    string `json:"httpsAdviceMac"`
+	TunnelOnline *bool  `json:"tunnelOnline,omitempty"`
 }
 
 // SignHTTPSAdvice computes an HMAC-SHA256 tag over the HTTPS migration

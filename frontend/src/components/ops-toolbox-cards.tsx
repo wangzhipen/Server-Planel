@@ -231,15 +231,21 @@ export function OpsToolboxSection({ hostId }: { hostId: string }) {
               </div>
             )}
             {usageReport && (
-              <ul className="divide-y rounded-lg border">
-                {usageReport.entries.slice(0, 12).map((entry) => (
-                  <li key={entry.path} className="flex items-center gap-2 px-3 py-1.5">
-                    <span className="min-w-0 flex-1 truncate font-mono">{entry.path}</span>
-                    <span className="num text-muted-foreground">{formatBytes(entry.bytes)}</span>
-                    <Badge variant={entry.percent >= 40 ? "warning" : "outline"}>{entry.percent}%</Badge>
-                  </li>
-                ))}
-              </ul>
+              usageReport.entries.length > 0 ? (
+                <ul className="divide-y rounded-lg border">
+                  {usageReport.entries.slice(0, 12).map((entry) => (
+                    <li key={entry.path} className="flex items-center gap-2 px-3 py-1.5">
+                      <span className="min-w-0 flex-1 truncate font-mono">{entry.path}</span>
+                      <span className="num text-muted-foreground">{formatBytes(entry.bytes)}</span>
+                      <Badge variant={entry.percent >= 40 ? "warning" : "outline"}>{entry.percent}%</Badge>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="rounded-lg border px-3 py-2.5 text-muted-foreground">
+                  {translate("ops-toolbox-cards.noDirEntries")}
+                </p>
+              )
             )}
           </div>
         )}
@@ -352,7 +358,19 @@ export function OpsToolboxSection({ hostId }: { hostId: string }) {
                 <ul className="divide-y">
                   {snippets.map((sn) => (
                     <li key={sn.id} className="flex flex-wrap items-center gap-2 py-1.5">
-                      <Badge variant="outline">{sn.category}</Badge>
+                      <Badge variant="outline">
+                        {sn.category === "diagnose"
+                          ? translate("ops-toolbox-cards.catDiagnose")
+                          : sn.category === "network"
+                            ? translate("ops-toolbox-cards.catNetwork")
+                            : sn.category === "storage"
+                              ? translate("ops-toolbox-cards.catStorage")
+                              : sn.category === "service"
+                                ? translate("ops-toolbox-cards.catService")
+                                : sn.category === "docker"
+                                  ? translate("ops-toolbox-cards.catDocker")
+                                  : sn.category}
+                      </Badge>
                       <span className="font-medium">{sn.title}</span>
                       <code className="min-w-0 flex-1 truncate rounded bg-muted px-1.5 py-0.5 font-mono text-micro">{sn.command}</code>
                       <Button size="sm" variant="ghost" className="h-6 px-2" onClick={() => copyText(sn.command)}>

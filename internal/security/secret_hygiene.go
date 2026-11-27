@@ -57,6 +57,10 @@ func ParseSecretHygieneOutput(hostID, output string) SecretHygieneReport {
 		kind, mode, p := parts[0], parts[1], parts[2]
 		switch kind {
 		case "private_key":
+			// Debian/Ubuntu standard snakeoil TLS key is root:ssl-cert 0640 by design.
+			if p == "/etc/ssl/private/ssl-cert-snakeoil.key" && (mode == "640" || mode == "0640") {
+				continue
+			}
 			rep.Findings = append(rep.Findings, SecretHygieneFinding{
 				Path: p, Mode: mode, Kind: kind, Severity: "high",
 				NoteZh: "私钥文件权限过宽（" + mode + "），建议立即执行 chmod 600 收紧权限。",

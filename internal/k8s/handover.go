@@ -53,13 +53,29 @@ func (s *Service) GenerateHandoverDocument(ctx context.Context, user hosts.User,
 		func() { _ = client.Do(ctx, Request{Path: "/api/v1/persistentvolumeclaims", Query: q, As: as}, &pvcs) },
 	)
 
+	isUserWorkload := func(w map[string]any) bool {
+		ns := stringAt(w, "metadata", "namespace")
+		return ns != "kube-system" && ns != "kube-public"
+	}
+	workloadCount := 0
+	for _, w := range deployments.Items {
+		if isUserWorkload(w) {
+			workloadCount++
+		}
+	}
+	for _, w := range statefulsets.Items {
+		if isUserWorkload(w) {
+			workloadCount++
+		}
+	}
+
 	now := time.Now().UTC()
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Kubernetes 集群交接与应急手册：%s\n\n", cluster.Name)
 	fmt.Fprintf(&b, "- **集群 ID**：`%s`\n", cluster.ID)
 	fmt.Fprintf(&b, "- **生成时间**：`%s`\n", now.Format(time.RFC3339))
-	fmt.Fprintf(&b, "- **节点数**：%d | **命名空间数**：%d | **工作负载数**：%d | **持久卷数**：%d\n\n",
-		len(nodes.Items), len(namespaces.Items), len(deployments.Items)+len(statefulsets.Items), len(pvcs.Items))
+	fmt.Fprintf(&b, "- **节点数**：%d | **命名空间数**：%d | **应用工作负载数**：%d | **持久卷数**：%d\n\n",
+		len(nodes.Items), len(namespaces.Items), workloadCount, len(pvcs.Items))
 
 	b.WriteString("## 1. 节点清单\n\n| 节点名 | 状态 | 内网 IP |\n| --- | --- | --- |\n")
 	for _, n := range nodes.Items {
@@ -136,7 +152,7 @@ func (s *Service) GenerateHandoverDocument(ctx context.Context, user hosts.User,
 		GeneratedAt:    now,
 		NodeCount:      len(nodes.Items),
 		NamespaceCount: len(namespaces.Items),
-		WorkloadCount:  len(deployments.Items) + len(statefulsets.Items),
+		WorkloadCount:  workloadCount,
 		DomainCount:    len(domains),
 		VolumeCount:    len(pvcs.Items),
 		Markdown:       b.String(),

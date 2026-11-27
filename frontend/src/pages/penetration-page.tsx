@@ -239,7 +239,7 @@ function MappingCard({
           <ArrowRight className="hidden h-4 w-4 text-muted-foreground sm:block" />
           <div className="min-w-0">
             <p className="text-muted-foreground">{tx("经过主机", "Through host")}</p>
-            <p className="truncate text-body-sm font-medium">{mapping.hostName || mapping.hostId}<span className="ml-1 text-micro font-normal text-muted-foreground">{mapping.connectionMode === "agent" ? tx("Agent 隧道", "Agent tunnel") : "SSH"}</span></p>
+            <p className="truncate text-body-sm font-medium">{mapping.hostName || mapping.hostId} <span className="ml-1 text-micro font-normal text-muted-foreground">{mapping.connectionMode === "agent" ? tx("Agent 隧道", "Agent tunnel") : "SSH"}</span></p>
           </div>
           <ArrowRight className="hidden h-4 w-4 text-muted-foreground sm:block" />
           <div className="min-w-0">

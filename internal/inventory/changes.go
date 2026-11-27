@@ -1,12 +1,13 @@
 package inventory
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net/netip"
 	"sort"
 	"strings"
 	"time"
-
 )
 
 // Change is one difference between two inventory reports of a host in the
@@ -271,6 +272,50 @@ func stableIndex(items []Item) map[string]string {
 	return index
 }
 
+func isTransientUnitKey(name string) bool {
+	switch name {
+	case "systemd-hostnamed.service",
+		"systemd-timedated.service",
+		"systemd-fsckd.service",
+		"systemd-localed.service",
+		"systemd-logind.service",
+		"systemd-udevd.service",
+		"systemd-resolved.service",
+		"phpsessionclean.service",
+		"dpkg-db-backup.service",
+		"logrotate.service",
+		"man-db.service",
+		"fstrim.service":
+		return true
+	}
+	return strings.HasPrefix(name, "server-panel-agent-upgrade") ||
+		strings.HasPrefix(name, "sp-market-") ||
+		strings.HasPrefix(name, "sp-exec-") ||
+		strings.HasPrefix(name, "systemd-tmpfiles-") ||
+		strings.HasPrefix(name, "user@")
+}
+
+// normalizePortKey converts legacy 32-hex IPv6 socket keys like
+// "tcp/[00000000000000000000ffff7f000001]:8080" into readable "tcp/127.0.0.1:8080".
+func normalizePortKey(key string) string {
+	start := strings.IndexByte(key, '[')
+	end := strings.IndexByte(key, ']')
+	if start < 0 || end <= start+1 || end-start-1 != 32 {
+		return key
+	}
+	raw, err := hex.DecodeString(key[start+1 : end])
+	if err != nil || len(raw) != 16 {
+		return key
+	}
+	var ip16 [16]byte
+	copy(ip16[:], raw)
+	addr := netip.AddrFrom16(ip16).Unmap()
+	if addr.Is4() {
+		return key[:start] + addr.String() + key[end+1:]
+	}
+	return key[:start+1] + addr.String() + key[end:]
+}
+
 // stateEntries expands one fingerprint row. A configuration file compares
 // by content hash and size (its time alone changing is not a change).
 func stateEntries(item Item) map[string]string {
@@ -285,6 +330,12 @@ func stateEntries(item Item) map[string]string {
 	for key, value := range entries {
 		if strings.HasPrefix(key, "_") {
 			continue
+		}
+		if item.Key == "unit" && isTransientUnitKey(key) {
+			continue
+		}
+		if item.Key == "port" {
+			key = normalizePortKey(key)
 		}
 		if item.Key == "config" {
 			if fields := strings.Fields(value); len(fields) == 3 && fields[0] != "-" {

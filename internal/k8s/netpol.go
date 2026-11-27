@@ -87,8 +87,8 @@ func netPolPresets() []NetPolPreset {
 			ID:       NetPolAllowIngressController,
 			TitleZh:  "放行来自入口控制器的流量",
 			TitleEn:  "Allow from Ingress controllers",
-			DetailZh: "放行 kube-system（Traefik）与 ingress-nginx 命名空间的入站访问，确保公网域名正常访问。",
-			DetailEn: "Allows ingress from kube-system (Traefik) and ingress-nginx namespaces.",
+			DetailZh: "放行 kube-system、traefik 与 ingress-nginx 命名空间的入站访问，确保公网域名正常访问。",
+			DetailEn: "Allows ingress from kube-system, traefik, and ingress-nginx namespaces.",
 		},
 		{
 			ID:       NetPolAllowNamespaces,

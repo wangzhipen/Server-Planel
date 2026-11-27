@@ -148,11 +148,11 @@ function useStartUpgrade(onStarted: (taskId: string) => void) {
   return { busy, start };
 }
 
-/** "v1.1.0-a4ce80a-r134+90a68811f3" → "1.1.0 · r134"; anything else as is. */
+/** "v1.2.0-a4ce80a-r447+90a68811f3" → "r447"; anything else as is. Comparing by rN avoids false major-version alarm when product semver bumps. */
 export function friendlyVersion(version?: string) {
   const text = String(version || "").trim();
-  const match = /^v?(\d+\.\d+\.\d+)-[0-9a-f]+-(r\d+)/.exec(text);
-  return match ? `${match[1]} · ${match[2]}` : text || "—";
+  const match = /^v?\d+\.\d+\.\d+-[0-9a-f]+-(r\d+)/.exec(text);
+  return match ? match[1] : text || "—";
 }
 
 /** Fleet view on the hosts page: Agent versions against the panel version. */

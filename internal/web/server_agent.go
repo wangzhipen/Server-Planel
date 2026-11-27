@@ -625,7 +625,8 @@ func (s *Server) agentHeartbeat(writer http.ResponseWriter, request *http.Reques
 	if previousStatus != "online" {
 		s.PublishHostRuntimeEvent(payload.HostID, runtimecontract.RuntimeEventHostOnline)
 	}
-	answer := map[string]any{"success": true, "status": record.Status, "agentVersion": record.Version, "protocolVersion": protocol.Version, "protocolCompatible": agentVersionCompatible(record.Version)}
+	tunnelOnline := s.services.AgentTunnel != nil && s.services.AgentTunnel.Online(payload.AgentID)
+	answer := map[string]any{"success": true, "status": record.Status, "agentVersion": record.Version, "protocolVersion": protocol.Version, "protocolCompatible": agentVersionCompatible(record.Version), "tunnelOnline": tunnelOnline}
 	// An Agent on plain HTTP is told where the HTTPS panel is and which
 	// certificate it presents; current Agents verify it and switch.
 	if !secure && s.services.PanelTLS != nil {
