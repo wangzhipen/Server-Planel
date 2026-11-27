@@ -1,9 +1,10 @@
 import { tabKeyAction } from "@/desktop/tab-keys";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { Columns2, Plus, X } from "lucide-react";
+import { ChevronDown, Columns2, Plus, X } from "lucide-react";
 import { appRelativePath } from "@/app/routes";
 import { useI18n } from "@/i18n";
-import { desktopPost, isDetachedWindow, type DesktopActions } from "@/lib/desktop";
+import "@/i18n/pages/desktop-tabs";
+import { desktopPost, isDetachedWindow, isStickyPath, type DesktopActions } from "@/lib/desktop";
 import { announceHandoff } from "@/lib/terminal-handoff";
 import { cn } from "@/lib/utils";
 import { Menu, type MenuEntry } from "@/desktop/menu";
@@ -15,7 +16,7 @@ import { PlainButton } from "@/components/ui/plain-button";
 
 export type StripTab = { path: string; title: string; host?: string; offline?: boolean };
 
-const TAB_WIDTH = 184;
+const TAB_WIDTH = 144;
 // Dragged this far below the title bar, a tab comes off into its own window.
 const TEAR_DISTANCE = 44;
 
@@ -37,10 +38,12 @@ export function canPopOut(path: string, tabCount: number) {
 }
 
 export function TabStrip({ tabs, active, split, actions }: { tabs: StripTab[]; active: string; split: string; actions: DesktopActions }) {
-  const { tx } = useI18n();
+  const { tx, t } = useI18n();
   const { canAdopt, adoptTo } = useNativeState();
   const box = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<{ path: string; x: number; y: number } | null>(null);
+  const [overflowMenu, setOverflowMenu] = useState<{ x: number; y: number } | null>(null);
+  const [overflowing, setOverflowing] = useState(false);
 
   useEffect(() => {
     box.current?.querySelector<HTMLElement>("[aria-selected='true']")?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -52,6 +55,7 @@ export function TabStrip({ tabs, active, split, actions }: { tabs: StripTab[]; a
     const mark = () => {
       el.dataset.moreLeft = String(el.scrollLeft > 1);
       el.dataset.moreRight = String(el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
+      setOverflowing(el.scrollWidth > el.clientWidth + 2);
     };
     // A window made narrower must not leave the shown tab out of sight.
     const keepShown = () => {
@@ -183,7 +187,7 @@ export function TabStrip({ tabs, active, split, actions }: { tabs: StripTab[]; a
             onMouseDown={(event) => { if (event.button === 1) event.preventDefault(); }}
             onContextMenu={(event) => { event.preventDefault(); setMenu({ path: tab.path, x: event.clientX, y: event.clientY }); }}
           >
-            {tab.offline && <span className="dt-tab-dot" aria-hidden="true" />}
+            {tab.offline ? <span className="dt-tab-dot" aria-hidden="true" /> : isStickyPath(tab.path) && <span className="dt-tab-dot dt-tab-dot-live" aria-hidden="true" />}
             <span className="dt-tab-label">{tab.title}{tab.host && <span className="dt-tab-host">{tab.host}</span>}</span>
             {tabs.length > 1 && (
               <PlainButton type="button" tabIndex={-1} className="dt-tab-close" title={tx("关闭（Ctrl+W）", "Close (Ctrl+W)")} aria-label={tx("关闭 {title}", "Close {title}", { title: tab.title })} onClick={() => actions.close(tab.path)}>
@@ -193,10 +197,43 @@ export function TabStrip({ tabs, active, split, actions }: { tabs: StripTab[]; a
           </div>
         ))}
       </div>
+      {(tabs.length > 4 || overflowing) && (
+        <PlainButton
+          type="button"
+          className={cn("dt-bar-button dt-tab-overflow", overflowMenu && "dt-bar-button-on")}
+          title={t("desktopTabs.overflowLabel", { count: tabs.length })}
+          aria-label={t("desktopTabs.overflowLabel", { count: tabs.length })}
+          aria-expanded={Boolean(overflowMenu)}
+          onClick={(event) => {
+            const rect = event.currentTarget.getBoundingClientRect();
+            setOverflowMenu((cur) => cur ? null : { x: rect.left, y: rect.bottom + 4 });
+          }}
+        >
+          <span>{tabs.length}</span>
+          <ChevronDown className="h-3 w-3" />
+        </PlainButton>
+      )}
       {!isDetachedWindow() && <WorkspaceButton tabs={tabs.map(({ path, title }) => ({ path, title }))} active={active} actions={actions} />}
       <PlainButton type="button" className="dt-bar-button" title={tx("打开页面（Ctrl+T）", "Open a page (Ctrl+T)")} aria-label={tx("打开页面", "Open a page")} onClick={() => actions.newTab()}><Plus className="h-4 w-4" /></PlainButton>
       {tabs.length > 1 && <PlainButton type="button" className={cn("dt-bar-button", split && "dt-bar-button-on")} aria-pressed={Boolean(split)} title={split ? tx("取消并排显示", "Stop side by side") : tx("并排显示两个标签", "Show two tabs side by side")} aria-label={tx("并排显示", "Side by side")} onClick={() => actions.toggleSplit()}><Columns2 className="h-4 w-4" /></PlainButton>}
       {menu && <Menu x={menu.x} y={menu.y} entries={menuEntries(menu.path)} onClose={() => setMenu(null)} />}
+      {overflowMenu && (
+        <Menu
+          x={overflowMenu.x}
+          y={overflowMenu.y}
+          entries={[
+            ...tabs.map<MenuEntry>((tab) => ({
+              label: tab.host ? `${tab.title} · ${tab.host}` : tab.title,
+              hint: tab.path === active ? t("desktopTabs.overflowActiveBadge") : undefined,
+              onSelect: () => actions.activate(tab.path),
+            })),
+            { separator: true },
+            { label: t("desktopTabs.overflowCloseOthers"), disabled: tabs.length < 2, onSelect: () => actions.closeOthers(active) },
+            { label: t("desktopTabs.overflowReopenClosed"), hint: "Ctrl+Shift+T", onSelect: () => actions.reopenClosed() },
+          ]}
+          onClose={() => setOverflowMenu(null)}
+        />
+      )}
     </div>
   );
 }

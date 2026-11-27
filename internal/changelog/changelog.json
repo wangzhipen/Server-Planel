@@ -1,5 +1,12 @@
 [
   {
+    "release": 447,
+    "date": "2026-11-27",
+    "items": [
+      {"area":"panel","zh":"全面重构顶部标签栏与标题栏空间效率：收敛自动新开标签策略（仅终端/远程桌面保持独立标签，文件/AI/Compose 等默认复用当前标签，且同主机非终端模块自动合并复用）；单标签瘦身至 86–152px 紧凑自适应并附带活跃会话绿点；精简右侧搜索框与工具区释放 ~150px 空间；超 4 个标签自动显示「N ▾」下拉收纳菜单与一键关闭其他标签","en":"Overhauled desktop titlebar and tab strip efficiency: only live terminal/remote-desktop sessions stay sticky while browsing modules reuse tabs and merge per-host; compacted tabs to 86-152px with live-session indicators; slimmed right-side search/tools to reclaim ~150px; added overflow tab switcher dropdown with one-click close-others"}
+    ]
+  },
+  {
     "release": 446,
     "date": "2026-11-27",
     "items": [

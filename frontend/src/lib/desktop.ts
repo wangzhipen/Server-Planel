@@ -73,9 +73,11 @@ export function desktopPost(message: Record<string, unknown>) {
 // Every open tab stays mounted, so this bounds what one window keeps alive.
 export const DESKTOP_TAB_LIMIT = 12;
 
-// Pages whose state would be lost by replacing them: navigating away from one
-// opens a new tab instead.
-const stickySections = new Set(["terminal", "files", "desktop", "remote-desktop", "ai", "compose"]);
+// Pages whose live interactive session would be dropped by replacing them:
+// navigating away from a terminal or remote desktop opens a new tab instead.
+// Browsing modules (files, ai, compose, services, etc.) reuse the current tab
+// unless the user explicitly asks for a new tab (+ / Ctrl+T / middle-click).
+const stickySections = new Set(["terminal", "desktop", "remote-desktop"]);
 
 export function isStickyPath(path: string) {
   const clean = path.split("?", 1)[0].replace(/\/+$/, "");
@@ -84,10 +86,18 @@ export function isStickyPath(path: string) {
   return stickySections.has(clean.slice(clean.lastIndexOf("/") + 1));
 }
 
+function hostIdOfPath(path: string) {
+  const clean = path.split(/[?#]/, 1)[0];
+  const match = clean.match(/\/hosts\/([^/]+)(?:\/|$)/);
+  return match ? match[1] : "";
+}
+
 /**
  * Where a page opens in the title bar's tabs. An open page is switched to;
  * otherwise it takes over the current tab the way a browser link does, unless
- * a new tab was asked for or the current page holds live work.
+ * a new tab was asked for or the current page holds live work. When leaving a
+ * live session for another module on a host that already has a non-live tab
+ * open, that host's tab is reused so one host does not fragment into many tabs.
  */
 export function openDesktopTab(paths: readonly string[], active: string, next: string, newTab: boolean) {
   if (paths.includes(next)) return [...paths];
@@ -96,6 +106,17 @@ export function openDesktopTab(paths: readonly string[], active: string, next: s
     const replaced = [...paths];
     replaced[index] = next;
     return replaced;
+  }
+  if (!newTab && !isStickyPath(next)) {
+    const nextHost = hostIdOfPath(next);
+    if (nextHost) {
+      const sameHostIdx = paths.findIndex((p) => p !== active && !isStickyPath(p) && hostIdOfPath(p) === nextHost);
+      if (sameHostIdx >= 0) {
+        const merged = [...paths];
+        merged[sameHostIdx] = next;
+        return merged;
+      }
+    }
   }
   const opened = [...paths];
   opened.splice(index >= 0 ? index + 1 : opened.length, 0, next);

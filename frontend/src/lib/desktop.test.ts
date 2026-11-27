@@ -19,6 +19,22 @@ describe("openDesktopTab", () => {
     expect(openDesktopTab(["/app/hosts/h1/terminal", "/app/b"], "/app/hosts/h1/terminal", "/app/c", false)).toEqual(["/app/hosts/h1/terminal", "/app/c", "/app/b"]);
   });
 
+  it("reuses an existing non-live tab on the same host instead of fragmenting", () => {
+    expect(
+      openDesktopTab(
+        ["/app/hosts/h1/terminal", "/app/hosts/h1/files"],
+        "/app/hosts/h1/terminal",
+        "/app/hosts/h1/processes",
+        false,
+      ),
+    ).toEqual(["/app/hosts/h1/terminal", "/app/hosts/h1/processes"]);
+  });
+
+  it("reuses files/ai/compose tabs in place unless newTab is requested", () => {
+    expect(openDesktopTab(["/app/hosts/h1/files"], "/app/hosts/h1/files", "/app/hosts/h1/services", false)).toEqual(["/app/hosts/h1/services"]);
+    expect(openDesktopTab(["/app/ai"], "/app/ai", "/app/hosts", false)).toEqual(["/app/hosts"]);
+  });
+
   it("opens a new tab when asked", () => {
     expect(openDesktopTab(["/app/a"], "/app/a", "/app/b", true)).toEqual(["/app/a", "/app/b"]);
   });
@@ -48,7 +64,8 @@ describe("desktopLoginTarget", () => {
 
 describe("isStickyPath", () => {
   it("looks at the page, not the query", () => {
-    expect(isStickyPath("/app/hosts/h1/files?path=/etc")).toBe(true);
+    expect(isStickyPath("/app/hosts/h1/terminal?session=1")).toBe(true);
+    expect(isStickyPath("/app/hosts/h1/files?path=/etc")).toBe(false);
     expect(isStickyPath("/app/monitor")).toBe(false);
   });
   it("treats settings sections as forms, even when named like a live page", () => {

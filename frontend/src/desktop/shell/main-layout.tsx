@@ -14,7 +14,6 @@ import { AgentDock } from "@/desktop/shell/agent-dock";
 import { useTrayDuty, useTrayWaiting } from "@/desktop/shell/tray-waiting";
 import { useClientToolHost } from "@/desktop/shell/client-tool-host";
 import { InboxBell } from "@/components/inbox-bell";
-import { HelpButton } from "@/components/help-drawer";
 import { PreferenceEffects, useFiringAlerts } from "@/components/preference-effects";
 import { PageBarSlotContext } from "@/components/page-bar-actions";
 import { NAV_GROUPS } from "@/components/sidebar";
@@ -441,7 +440,7 @@ export function MainLayout({
           : <PlainButton type="button" className="dt-search" title={tx("搜索页面和操作（Ctrl+K）", "Search pages and actions (Ctrl+K)")} onClick={() => window.dispatchEvent(new Event("server-panel:command-palette"))}>
               <Search className="h-3.5 w-3.5" /><span>{tx("搜索", "Search")}</span><kbd>Ctrl K</kbd>
             </PlainButton>}
-        <div className="dt-bar-tools"><HelpButton /><InboxBell onNavigate={onNavigate} /></div>
+        <div className="dt-bar-tools"><InboxBell onNavigate={onNavigate} /></div>
         <WindowControls />
       </header>
 
