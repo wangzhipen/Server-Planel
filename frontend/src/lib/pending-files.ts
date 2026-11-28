@@ -4,7 +4,7 @@
 
 export const PENDING_FILES_EVENT = "server-panel:pending-files";
 
-export type PendingFiles = { hostId: string; path: string; files?: File[] };
+export type PendingFiles = { hostId: string; path: string; files?: File[]; entries?: FileSystemEntry[] };
 
 let pending: PendingFiles | null = null;
 

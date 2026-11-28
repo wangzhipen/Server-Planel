@@ -13,6 +13,7 @@ import { Drawer, DrawerContent } from "@/components/ui/drawer";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/toast";
 import { useI18n } from "@/i18n";
+import { RoleTableButton } from "@/pages/user-roles";
 import "@/i18n/pages/account-email";
 import "@/i18n/pages/users-extra";
 import { copyText } from "@/lib/clipboard";
@@ -217,6 +218,7 @@ export function UserManagementPage() {
           <Button variant="outline" size="sm" onClick={() => exportUsers("csv")} disabled={!filtered.length}><Download className="h-4 w-4" />{t("usersExtra.exportCsv")}</Button>
           <Button variant="outline" size="sm" onClick={() => exportUsers("json")} disabled={!filtered.length}><Download className="h-4 w-4" />{t("usersExtra.exportJson")}</Button>
           <Button variant="outline" onClick={() => void reload()} disabled={loading}><RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />{tx("刷新", "Refresh")}</Button>
+          <RoleTableButton />
           <Button variant="outline" onClick={() => setInviting(true)}><MailPlus className="h-4 w-4" />{t("userInvites.button")}</Button>
           <Button onClick={() => setCreating(true)}><UserPlus className="h-4 w-4" />{tx("新建用户", "New user")}</Button>
         </PageBarActions>

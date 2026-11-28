@@ -253,7 +253,7 @@ export function TerminalPage({
   const broadcastRef = useRef(broadcast);
   broadcastRef.current = broadcast;
   const [riskPrompt, setRiskPrompt] = useState<(RiskPrompt & { resolve: (ok: boolean) => void }) | null>(null);
-  const [zmodem, setZmodem] = useState<(ZmodemRequest & { hostId: string; dir: string; files?: File[] }) | null>(null);
+  const [zmodem, setZmodem] = useState<(ZmodemRequest & { hostId: string; dir: string; files?: File[]; entries?: FileSystemEntry[] }) | null>(null);
   const askRisk = useCallback((prompt: RiskPrompt) => new Promise<boolean>((resolve) => setRiskPrompt((open) => {
     // One question at a time: a second one is refused.
     if (open) {
@@ -311,8 +311,8 @@ export function TerminalPage({
     if (!target) return;
     setZmodem({ ...request, hostId: target, dir: request.cwd });
   }
-  function openInFiles(target: string, path: string, files?: File[]) {
-    queueFiles({ hostId: target, path, files });
+  function openInFiles(target: string, path: string, files?: File[], entries?: FileSystemEntry[]) {
+    queueFiles({ hostId: target, path, files, entries });
     window.dispatchEvent(new CustomEvent("server-panel:navigate", { detail: { path: `/hosts/${encodeURIComponent(target)}/files` } }));
   }
   function closeTab(id: string) {
@@ -384,7 +384,8 @@ export function TerminalPage({
               </label>
               {zmodem.files && (
                 <ul className="max-h-40 space-y-1 overflow-auto">
-                  {zmodem.files.map((file, index) => <li key={`${file.name}-${index}`} className="flex items-center gap-2 rounded-md border px-2 py-1.5 text-xs"><span className="min-w-0 flex-1 truncate font-mono">{file.name}</span><span className="tabular-nums text-muted-foreground">{formatBytes(file.size)}</span></li>)}
+                  {zmodem.entries?.map((entry, index) => <li key={`${entry.name}-${index}`} className="flex items-center gap-2 rounded-md border px-2 py-1.5 text-xs">{entry.isDirectory ? <FolderOpen className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" /> : null}<span className="min-w-0 flex-1 truncate font-mono">{entry.isDirectory ? `${entry.name}/` : entry.name}</span></li>)}
+                  {!zmodem.entries && zmodem.files.map((file, index) => <li key={`${file.name}-${index}`} className="flex items-center gap-2 rounded-md border px-2 py-1.5 text-xs"><span className="min-w-0 flex-1 truncate font-mono">{file.name}</span><span className="tabular-nums text-muted-foreground">{formatBytes(file.size)}</span></li>)}
                 </ul>
               )}
               {zmodem.kind === "download" && (
@@ -405,7 +406,7 @@ export function TerminalPage({
           )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setZmodem(null)}>{t("common.cancel")}</Button>
-            {zmodem?.kind === "upload" && <Button disabled={Boolean(zmodem.files) && !zmodem.dir.trim().startsWith("/")} onClick={() => { const target = zmodem; const dir = target.dir.trim(); setZmodem(null); if (dir.startsWith("/")) openInFiles(target.hostId, dir, target.files); else window.dispatchEvent(new CustomEvent("server-panel:navigate", { detail: { path: `/hosts/${encodeURIComponent(target.hostId)}/files` } })); }}><FolderOpen className="h-4 w-4" />{zmodem.files ? tx("上传", "Upload") : tx("在文件管理中上传", "Upload in the file manager")}</Button>}
+            {zmodem?.kind === "upload" && <Button disabled={Boolean(zmodem.files) && !zmodem.dir.trim().startsWith("/")} onClick={() => { const target = zmodem; const dir = target.dir.trim(); setZmodem(null); if (dir.startsWith("/")) openInFiles(target.hostId, dir, target.files, target.entries); else window.dispatchEvent(new CustomEvent("server-panel:navigate", { detail: { path: `/hosts/${encodeURIComponent(target.hostId)}/files` } })); }}><FolderOpen className="h-4 w-4" />{zmodem.files ? tx("上传", "Upload") : tx("在文件管理中上传", "Upload in the file manager")}</Button>}
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -575,7 +576,7 @@ export function TerminalPage({
                   onRisk={askRisk}
                   onInput={(data) => fanOut(tab.id, data)}
                   onZmodem={local ? undefined : (request) => startZmodem(tab, request)}
-                  onDropFiles={local || windowsHost ? undefined : (files, cwd) => setZmodem({ kind: "upload", line: "", cwd, hostId: tabHostId, dir: cwd, files })}
+                  onDropFiles={local || windowsHost ? undefined : (files, cwd, entries) => setZmodem({ kind: "upload", line: "", cwd, hostId: tabHostId, dir: cwd, files, entries })}
                   onOpenPath={local || windowsHost ? undefined : (path) => openInFiles(tabHostId, path)}
                   onPointer={() => { if (tab.id !== activeTab) setActiveTab(tab.id); }}
                 />

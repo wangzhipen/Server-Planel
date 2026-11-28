@@ -278,7 +278,9 @@ func sensitiveFile(path string) (Severity, string) {
 	case strings.HasSuffix(path, "/authorized_keys"):
 		return High, "SSH 登录密钥发生变化（可能被植入后门密钥）"
 	case strings.HasPrefix(path, "/etc/sudoers"):
-		return High, "sudo 权限配置发生变化"
+		// Critical, like a new login key: both hand over the machine, and the
+		// daily check runs at night, when a warning waits out the quiet hours.
+		return Critical, "sudo 权限配置发生变化"
 	case path == "/etc/ld.so.preload":
 		return Critical, "动态库预加载文件发生变化（常见于 rootkit）"
 	case path == "/etc/passwd" || path == "/etc/shadow" || path == "/etc/group" || path == "/etc/gshadow":
@@ -373,7 +375,7 @@ func integrityFindings(report IntegrityReport) []VulnFinding {
 			fields := strings.Fields(change.Item)
 			user, fingerprint := fields[0], strings.Join(fields[1:], " ")
 			if change.Change == "added" {
-				severity, title = High, "新增 SSH 登录密钥："+user
+				severity, title = Critical, "新增 SSH 登录密钥："+user
 				detail = fmt.Sprintf("账号 %s 新增了一把登录密钥（指纹 %s）。持有这把私钥的人可以免密码登录；如果不是你添加的，请立即从 authorized_keys 中删除并排查入侵。", user, fingerprint)
 			} else {
 				severity, title = Low, "SSH 登录密钥被移除："+user

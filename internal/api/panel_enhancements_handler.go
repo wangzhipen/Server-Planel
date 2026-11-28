@@ -268,6 +268,12 @@ func (h *PanelEnhancementsHandler) DockerUpgradeExecute(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid container upgrade input"})
 		return
 	}
+	// Routes under /docker pass the gateway at view level and check their own
+	// actions: replacing a container is a change.
+	if levelErr := hosts.RequireLevel(h.Hosts, hosts.User{ID: actor.ID, Role: actor.Role}, c.Param("hostId"), hosts.LevelOperate); levelErr != nil {
+		writeServiceError(c, levelErr)
+		return
+	}
 	script, err := docker.BuildContainerUpgradeScript(in)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})

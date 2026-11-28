@@ -1,6 +1,7 @@
 // One terminal: an xterm.js screen on a shell session over the panel's socket.
 import { CONNECTION_BACK_EVENT, v8WebSocketURL } from "@/lib/network";
 import { forwardRef, useCallback, useEffect, useRef, useState } from "react";
+import { hasFolder, takeDropEntries } from "@/lib/drop-folders";
 import { findPaths } from "@/lib/pending-files";
 import { newRelayId } from "@/lib/terminal-handoff";
 import { v8TerminalURL } from "@/api/v8";
@@ -77,7 +78,7 @@ interface SessionProps {
   /** The host started rz or sz; the transfer was cancelled. */
   onZmodem?: (request: ZmodemRequest) => void;
   /** Files dropped on the terminal, with the directory the shell reported. */
-  onDropFiles?: (files: File[], cwd: string) => void;
+  onDropFiles?: (files: File[], cwd: string, entries?: FileSystemEntry[]) => void;
   /** An absolute path Ctrl+clicked in the output. */
   onOpenPath?: (path: string) => void;
   onPointer?: () => void;
@@ -463,11 +464,10 @@ export const TerminalSession = forwardRef<SessionHandle, SessionProps>(function 
       event.preventDefault();
       event.stopPropagation();
       const items = Array.from(event.dataTransfer?.items || []);
-      if (items.some((item) => item.webkitGetAsEntry?.()?.isDirectory)) {
-        toast(tx("暂不支持拖入文件夹", "Folders cannot be dropped"), tx("请先压缩，或逐个拖入文件", "Compress it first, or drop its files"));
-        return;
-      }
-      onDropFilesRef.current(files, cwdRef.current);
+      // Entries can only be taken while the event runs; a drop with a folder in
+      // it goes over as entries, plain files as before.
+      const entries = takeDropEntries(items);
+      onDropFilesRef.current(files, cwdRef.current, hasFolder(entries) ? entries : undefined);
     };
     container.addEventListener("dragover", dragOver);
     container.addEventListener("drop", drop);

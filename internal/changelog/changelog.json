@@ -1,5 +1,16 @@
 [
   {
+    "release": 454,
+    "date": "2026-11-29",
+    "items": [
+      {"area":"panel","zh":"安全：只有查看权限的成员不再能执行容器升级；Kubernetes 端口转发需要真正的端口转发权限，只能转到 Pod 或选中 Pod 的服务，不能转到手工填写的地址","en":"Security: a member with a view grant can no longer run a container upgrade; Kubernetes port forwarding needs the real port-forward permission and reaches only Pods, or Services that select Pods, never hand-written addresses"},
+      {"area":"panel","zh":"告警：新增 SSH 登录密钥、sudo 权限变化改为严重级别，夜间免打扰时段也会立即通知","en":"Alerts: a new SSH login key or a sudo change is now critical, so quiet hours no longer hold it back"},
+      {"area":"panel","zh":"终端可以直接拖入文件夹上传，保留目录结构","en":"Folders can be dropped on the terminal and upload with their structure"},
+      {"area":"panel","zh":"用户管理新增「角色说明」：一张表看清每种角色能做什么","en":"Users: a Roles table shows what each role can do"},
+      {"area":"panel","zh":"仪表盘的告警数注明是未恢复告警；备份验证的说明更准确","en":"The dashboard says its alert count is unresolved alerts; clearer wording for backup checks"}
+    ]
+  },
+  {
     "release": 453,
     "date": "2026-11-29",
     "items": [

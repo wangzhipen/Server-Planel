@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/netguard"
 	"github.com/google/uuid"
 )
 
@@ -135,10 +136,20 @@ func (s *Service) StartPortForward(ctx context.Context, user hosts.User, cluster
 		}
 	}
 
+	// Reading a Service is not enough to connect to it: ask what kubectl
+	// port-forward needs.
+	if allowed, err := s.review(ctx, client, as, "create", "", "pods/portforward", ns); err != nil || !allowed {
+		return PortForwardSession{}, ErrDenied
+	}
+
 	// Resolve target IP inside the cluster.
 	targetIP, err := resolveForwardTargetIP(ctx, client, as, ns, kind, name)
 	if err != nil {
 		return PortForwardSession{}, err
+	}
+	// The node's own and the cloud metadata addresses are never a target.
+	if ip := net.ParseIP(targetIP); ip == nil || ip.IsLoopback() || netguard.Metadata(ip) {
+		return PortForwardSession{}, fmt.Errorf("%w: target address %s is not allowed", ErrInvalid, targetIP)
 	}
 	targetAddr := net.JoinHostPort(targetIP, strconv.Itoa(input.TargetPort))
 
@@ -249,16 +260,27 @@ func resolveForwardTargetIP(ctx context.Context, client *Client, as *Identity, n
 	if err := client.Do(ctx, Request{Path: "/api/v1/namespaces/" + url.PathEscape(ns) + "/services/" + url.PathEscape(name), As: as}, &svc); err != nil {
 		return "", err
 	}
+	// A Service without a selector goes wherever its hand-written endpoints
+	// say, which may be any machine the node reaches.
+	if len(mapOf(mapOf(svc["spec"])["selector"])) == 0 {
+		return "", fmt.Errorf("%w: service %s/%s selects no pods", ErrInvalid, ns, name)
+	}
 	clusterIP := strings.TrimSpace(str(mapOf(svc["spec"]), "clusterIP"))
 	if clusterIP != "" && clusterIP != "None" {
 		return clusterIP, nil
 	}
-	// Headless Service: resolve first ready Endpoint address.
+	// Headless Service: the first ready endpoint that is a Pod here, at the
+	// address the Pod itself reports.
 	var ep map[string]any
 	if err := client.Do(ctx, Request{Path: "/api/v1/namespaces/" + url.PathEscape(ns) + "/endpoints/" + url.PathEscape(name), As: as}, &ep); err == nil {
 		for _, rawSub := range anyList(ep["subsets"]) {
 			for _, rawAddr := range anyList(mapOf(rawSub)["addresses"]) {
-				if ip := strings.TrimSpace(str(mapOf(rawAddr), "ip")); ip != "" {
+				ref := mapOf(mapOf(rawAddr)["targetRef"])
+				pod := strings.TrimSpace(str(ref, "name"))
+				if str(ref, "kind") != "Pod" || !segment.MatchString(pod) {
+					continue
+				}
+				if ip, err := resolveForwardTargetIP(ctx, client, as, ns, "Pod", pod); err == nil {
 					return ip, nil
 				}
 			}

@@ -156,7 +156,8 @@ export function useFileTransfers(ctx: ReturnType<typeof useFileManagerState> & R
         setSelected([wanted]);
         if (waiting.files?.length) { setError(localize("{path} 不是文件夹，没有上传任何文件", "{path} is not a folder; nothing was uploaded", { path: wanted })); return; }
       }
-      if (waiting.files?.length) startUpload(waiting.files);
+      if (waiting.entries?.length) void startFolderUpload(waiting.entries);
+      else if (waiting.files?.length) startUpload(waiting.files);
       return;
     }
     if (!tried) {

@@ -673,7 +673,9 @@ func (s *Service) audit(ctx context.Context, user hosts.User, action string, clu
 // review asks the cluster whether an identity may do something
 // (SelfSubjectAccessReview, sent as that identity).
 func (s *Service) review(ctx context.Context, client *Client, as *Identity, verb, group, resource, namespace string) (bool, error) {
-	body := fmt.Sprintf(`{"apiVersion":"authorization.k8s.io/v1","kind":"SelfSubjectAccessReview","spec":{"resourceAttributes":{"verb":%q,"group":%q,"resource":%q,"namespace":%q}}}`, verb, group, resource, namespace)
+	// "pods/portforward" asks about the subresource.
+	resource, subresource, _ := strings.Cut(resource, "/")
+	body := fmt.Sprintf(`{"apiVersion":"authorization.k8s.io/v1","kind":"SelfSubjectAccessReview","spec":{"resourceAttributes":{"verb":%q,"group":%q,"resource":%q,"subresource":%q,"namespace":%q}}}`, verb, group, resource, subresource, namespace)
 	var out struct {
 		Status struct {
 			Allowed bool `json:"allowed"`
