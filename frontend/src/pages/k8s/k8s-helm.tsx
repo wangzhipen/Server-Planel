@@ -1,3 +1,4 @@
+import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import { uiLocale } from "@/lib/formatters";
 import { useMemo, useState } from "react";
 import { Package, Plus, RefreshCw, RotateCcw, Trash2, Upload, X } from "lucide-react";
@@ -338,7 +339,7 @@ function ReleaseDrawer({ cluster, release, readOnly, onClose, onChanged }: { clu
   const data = detail.data;
   const changed = () => { detail.reload(); onChanged(); };
   const tabButton = (key: typeof tab, label: string) => (
-    <PlainButton type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)} className={cn("h-8 rounded-md px-3 text-sm", tab === key ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{label}</PlainButton>
+    <TabBarItem active={tab === key} onClick={() => setTab(key)}>{label}</TabBarItem>
   );
   return (
     <Drawer open onOpenChange={(open) => !open && onClose()}>
@@ -363,11 +364,11 @@ function ReleaseDrawer({ cluster, release, readOnly, onClose, onChanged }: { clu
               <Button size="sm" variant="outline" className="text-destructive" onClick={() => setRemoving(true)}><Trash2 className="h-4 w-4" />{localize("卸载", "Uninstall")}</Button>
             </div>
           )}
-          <div role="tablist" className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5">
+          <TabBar>
             {tabButton("summary", localize("概要", "Summary"))}
             {tabButton("history", localize("历史 {n}", "History {n}", { n: data.history.length }))}
             {tabButton("values", localize("参数", "Values"))}
-          </div>
+          </TabBar>
           {tab === "summary" && (
             <div className="space-y-3 text-sm">
               {data.notes && <pre className="max-h-56 overflow-auto whitespace-pre-wrap rounded-md bg-muted/60 p-2 text-xs">{data.notes}</pre>}

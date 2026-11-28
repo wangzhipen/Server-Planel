@@ -1,3 +1,4 @@
+import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import { useEffect, useRef, useState } from "react";
 import { Database, Loader2, RefreshCw, Search, Trash2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -272,9 +273,9 @@ export function RedisManager({ hostId }: { hostId: string }) {
           </div>
         )}
         <div className="flex flex-wrap items-center gap-2">
-          <span role="tablist" className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5 text-sm">
-            {(["keys", "big", "slow"] as const).map((value) => <PlainButton key={value} type="button" role="tab" aria-selected={tab === value} onClick={() => { setTab(value); if (value === "slow") void loadSlow(); }} className={`h-7 rounded-md px-3 ${tab === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground"}`}>{value === "keys" ? tx("键", "Keys") : value === "big" ? tx("大键分析", "Big keys") : tx("慢查询", "Slow log")}</PlainButton>)}
-          </span>
+          <TabBar>
+            {(["keys", "big", "slow"] as const).map((value) => <TabBarItem key={value} active={tab === value} onClick={() => { setTab(value); if (value === "slow") void loadSlow(); }}>{value === "keys" ? tx("键", "Keys") : value === "big" ? tx("大键分析", "Big keys") : tx("慢查询", "Slow log")}</TabBarItem>)}
+          </TabBar>
           {tab === "keys" && <>
             <Select className={`w-auto ${field}`} value={conn.db} onChange={(event) => { const next = { ...conn, db: Number(event.target.value) }; scope.current = { hostId, conn: next }; readSequence.current++; valueTarget.current = null; setSelected(""); setValue(null); setDraft(null); setConn(next); }} aria-label={tx("数据库", "Database")}>
               {Array.from(new Set([0, conn.db, ...databases.map((name) => Number(name.slice(2)))])).sort((a, b) => a - b).map((db) => <option key={db} value={db}>db{db}{info?.keyspace[`db${db}`] !== undefined ? ` (${info.keyspace[`db${db}`]})` : ""}</option>)}

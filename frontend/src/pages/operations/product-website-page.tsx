@@ -1,4 +1,5 @@
 // Websites: creating, editing and removing nginx sites, with certificates.
+import { PageActions } from "@/components/page-shell";
 import { ErrorNotice } from "@/components/error-notice";
 import { useRemembered } from "@/lib/remembered";
 import { useEffect, useState } from "react";
@@ -188,9 +189,7 @@ export function ProductWebsitePage({
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tx("搜索域名或目录", "Search domain or path")} className="h-9 w-48 rounded-lg border bg-background px-3 text-sm" />
-                    <Button variant="outline" size="sm" onClick={() => void state.run("list")} disabled={!state.ready || state.busy}><RefreshCw className={`h-4 w-4 ${state.busy ? "animate-spin" : ""}`} />{t("common.refresh")}</Button>
-                    {!windowsHost && <Button variant="outline" size="sm" onClick={() => setCertOverview(true)}><ShieldCheck className="h-4 w-4" />{tx("证书总览", "All certificates")}</Button>}
-                    <Button size="sm" onClick={() => setEditing({ draft: draftFor(undefined, rootBase) })} disabled={!state.ready || Boolean(nginxMissing)}><Plus className="h-4 w-4" />{tx("创建网站", "New site")}</Button>
+                    <PageActions primary={<Button size="sm" onClick={() => setEditing({ draft: draftFor(undefined, rootBase) })} disabled={!state.ready || Boolean(nginxMissing)}><Plus className="h-4 w-4" />{tx("创建网站", "New site")}</Button>}><Button variant="outline" size="sm" onClick={() => void state.run("list")} disabled={!state.ready || state.busy}><RefreshCw className={`h-4 w-4 ${state.busy ? "animate-spin" : ""}`} />{t("common.refresh")}</Button>{!windowsHost && <Button variant="outline" size="sm" onClick={() => setCertOverview(true)}><ShieldCheck className="h-4 w-4" />{tx("证书总览", "All certificates")}</Button>}</PageActions>
                   </div>
                 </div>
               </CardHeader>

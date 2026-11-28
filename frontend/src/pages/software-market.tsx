@@ -1,3 +1,4 @@
+import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import "@/i18n/pages/market-next";
 import { ManualChapterButton } from "@/components/manual-chapter-button";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -131,15 +132,15 @@ export function SoftwareMarket({ hostId, ready, isAdmin, scope = "all" }: { host
             <label className="flex items-center gap-2 text-sm"><Checkbox checked={onlyInstallable} onChange={(event) => setOnlyInstallable(event.target.checked)} />{tx("隐藏不满足条件的", "Hide blocked")}</label>
             {scope !== "docker" && <ManualChapterButton doc="software-compat" label={t("marketNext.matrix")} />}
           </div>
-          {categories.length > 1 && <div className="no-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 sm:flex-wrap" role="tablist" aria-label={tx("分类", "Categories")}>
+          {categories.length > 1 && <TabBar aria-label={tx("分类", "Categories")} className="sm:flex-wrap">
             {[{ id: "all", zh: "全部", en: "All" }, ...categories].map((item) => {
               const Icon = icons[item.id] || Package;
               const active = category === item.id;
-              return <PlainButton key={item.id} type="button" role="tab" aria-selected={active} onClick={() => setCategory(item.id)} className={cn("inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs transition-colors", active ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-muted")}>
+              return <TabBarItem key={item.id} active={active} onClick={() => setCategory(item.id)}>
                 {item.id !== "all" && <Icon className="h-3.5 w-3.5" />}{en ? item.en : item.zh}<span className={cn("text-micro", active ? "opacity-80" : "text-muted-foreground")}>{item.id === "all" ? apps.length : counts.get(item.id) || 0}</span>
-              </PlainButton>;
+              </TabBarItem>;
             })}
-          </div>}
+          </TabBar>}
           {catalog.error && <p role="alert" className="text-sm text-destructive">{errorMessage(catalog.error, t)}</p>}
           <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr))]">
             {visible.map((app) => <AppCard key={app.id} app={app} apps={allApps} check={checks.get(app.id)} checking={!checkData && (check.loading || check.refreshing)} onOpen={() => setSelected(app)} />)}

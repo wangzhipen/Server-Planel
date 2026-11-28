@@ -1,4 +1,6 @@
 // The backup center: jobs, artifacts, policies, storage and restores.
+import { ModuleTabs } from "@/components/ui/module-tabs";
+import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import { PageBarActions } from "@/components/page-bar-actions";
 import { appPath } from "@/app/routes";
 import { DirectoryPicker } from "@/components/directory-picker";
@@ -459,15 +461,10 @@ export function BackupCenterPage({
           <p className="text-2xl font-semibold tracking-tight">{tx("备份与恢复中心", "Backup & restore")}</p>
           <p className="mt-1 text-sm text-muted-foreground">{tx("统一管理备份源、归档、完整性校验与安全恢复。", "Backup sources, archives, integrity checks and safe restores in one place.")}</p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant={section === "overview" ? "default" : "outline"} onClick={() => onNavigate("/backups")}>{tx("总览", "Overview")}</Button>
-          <Button variant={section === "artifacts" ? "default" : "outline"} onClick={() => onNavigate("/backups/artifacts")}>{tx("归档", "Archives")}</Button>
-          <Button variant={section === "restore" ? "default" : "outline"} onClick={() => onNavigate("/backups/restore")}>{tx("恢复", "Restore")}</Button>
-          <Button variant={section === "policies" ? "default" : "outline"} onClick={() => onNavigate("/backups/policies")}>{tx("策略", "Policies")}</Button>
-          <Button variant={section === "storage" ? "default" : "outline"} onClick={() => onNavigate("/backups/storage")}>{tx("存储", "Storage")}</Button>
-          <PageBarActions className="contents"><Button variant="outline" onClick={reload} disabled={acting}><RefreshCw className="h-4 w-4" />{tx("刷新", "Refresh")}</Button></PageBarActions>
-        </div>
+        <PageBarActions><Button variant="outline" onClick={reload} disabled={acting}><RefreshCw className="h-4 w-4" />{tx("刷新", "Refresh")}</Button></PageBarActions>
       </div>
+      <ModuleTabs label={t("moduleTabs.backup")} value={section} onValueChange={(next) => onNavigate(next === "overview" ? "/backups" : `/backups/${next}`)}
+        items={[{ value: "overview", label: tx("总览", "Overview") }, { value: "artifacts", label: tx("归档", "Archives") }, { value: "restore", label: tx("恢复", "Restore") }, { value: "policies", label: tx("策略", "Policies") }, { value: "storage", label: tx("存储", "Storage") }]} />
 
       {(overview.error || artifacts.error || policies.error || artifactDetail.error) && <div role="alert" className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">{errorMessage(overview.error || artifacts.error || policies.error || artifactDetail.error, t)}</div>}
       {(activeTaskId || backupJob || restoreJob) && <ReliabilityPanel tx={tx} task={activeTask} backupJob={backupJobDetail.data?.backupJob || backupJob} restoreJob={restoreJob} acting={acting} onCancel={() => void cancelActive()} onRetry={() => void retryActive()} onRollback={() => void rollbackActive()} />}
@@ -481,11 +478,11 @@ export function BackupCenterPage({
         </CardHeader>
         <CardContent className="space-y-4">
           {!applicationInstanceId && (
-            <div role="tablist" className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5">
+            <TabBar>
               {([["files", tx("目录 / 文件", "Directory / files")], ["database", tx("数据库", "Database")], ["panel", tx("面板数据", "Panel data")]] as const).map(([value, label]) => (
-                <PlainButton key={value} type="button" role="tab" aria-selected={sourceKind === value} onClick={() => { setSourceKind(value); resetPlan(); }} className={`h-8 rounded-md px-4 text-sm ${sourceKind === value ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground"}`}>{label}</PlainButton>
+                <TabBarItem key={value} active={sourceKind === value} onClick={() => { setSourceKind(value); resetPlan(); }}>{label}</TabBarItem>
               ))}
-            </div>
+            </TabBar>
           )}
           {sourceKind === "files" && (
             <>

@@ -5,6 +5,7 @@
 //   font-size       an arbitrary font size such as text-[11px]
 //   hex-color       a hex colour (#1f2937); use the theme tokens (the terminal's
 //                   palettes and colours kept as data are the exception)
+//   hand-tabs      a hand-made role="tablist" in a page; use TabBar or ModuleTabs
 //   window-confirm  window.confirm / confirm(); use useConfirm
 // Existing code is listed in ui-lint-baseline.json with its count per file
 // and rule. A file may go down but never up, and new files start at zero. The
@@ -31,6 +32,9 @@ const rules = {
   // data or leave the app (a tag's colour, exported images and reports).
   "hex-color": { test: (file) => !hexFiles.has(file), pattern: /["'`(\s:,]#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3})(?![0-9a-zA-Z_-])/g },
   // Only the browser dialog: useConfirm() also hands back a function named confirm.
+  // Tab rows are TabBar (a card or dialog) or ModuleTabs (a page). The AI page's
+  // conversation tabs close and scroll like browser tabs: not a view switch.
+  "hand-tabs": { test: (file) => file.startsWith("pages/") && file !== "pages/ai/conversation-tabs.tsx", pattern: /role="tablist"/g },
   "window-confirm": { pattern: /\b(?:window|globalThis)\.confirm\(/g },
 };
 

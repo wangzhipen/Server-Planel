@@ -1,5 +1,7 @@
+import { ModuleTabs } from "@/components/ui/module-tabs";
+import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import { ErrorNotice } from "@/components/error-notice";
-import { PageBarActions } from "@/components/page-bar-actions";
+import { PageActions } from "@/components/page-shell";
 import { uiLocale } from "@/lib/formatters";
 import { useRemembered } from "@/lib/remembered";
 import { useEffect, useMemo, useState } from "react";
@@ -509,20 +511,15 @@ export function ProbePage() {
           <p className="text-2xl font-semibold tracking-tight">{tx("拨测", "Probes")}</p>
           <p className="mt-1 text-sm text-muted-foreground">{tx("从面板、你的主机和全国 / 全球公共节点检测网站、端口、解析、证书与域名状态；定时拨测出现故障、变慢、证书快到期或可用率下降时告警。", "Check sites, ports, DNS, certificates and domain status from the panel, your hosts and public nodes across China and the world; scheduled probes alert on outages, slowness, expiring certificates and low availability.")}</p>
         </div>
-        <PageBarActions className="ml-auto flex flex-wrap gap-2">
+        <PageActions className="ml-auto flex flex-wrap gap-2" primary={<Button size="sm" onClick={() => setDraft(newDraft())}><Plus className="h-4 w-4" />{tx("新建定时拨测", "New probe")}</Button>}>
           <Button variant="outline" size="sm" onClick={() => setSettingsOpen(true)}><Settings2 className="h-4 w-4" />{tx("拨测设置", "Settings")}</Button>
           <Button variant="outline" size="sm" onClick={() => setTick((value) => value + 1)}><RefreshCw className={cn("h-4 w-4", checks.loading && "animate-spin")} />{t("common.refresh")}</Button>
           {list.length > 0 && <Button variant="outline" size="sm" onClick={exportChecksJson}><Download className="h-4 w-4" />{translate("probe-page.export")}</Button>}
           <Button variant="outline" size="sm" onClick={() => setImportOpen((v) => !v)}><Upload className="h-4 w-4" />{translate("probe-page.import")}</Button>
           <Button variant="outline" size="sm" onClick={() => setBatchOpen(true)}><ListPlus className="h-4 w-4" />{tx("批量添加", "Add in bulk")}</Button>
-          <Button size="sm" onClick={() => setDraft(newDraft())}><Plus className="h-4 w-4" />{tx("新建定时拨测", "New probe")}</Button>
-        </PageBarActions>
+        </PageActions>
       </div>
-      <div className="flex flex-wrap items-center gap-3">
-        <div role="tablist" className="inline-flex flex-wrap gap-0.5 rounded-lg bg-muted p-0.5">
-          {tabs.map(([value, label]) => <PlainButton key={value} type="button" role="tab" aria-selected={view === value} onClick={() => setView(value)} className={cn("h-8 rounded-md px-4 text-sm", view === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground hover:text-foreground")}>{label}</PlainButton>)}
-        </div>
-      </div>
+      <ModuleTabs label={t("moduleTabs.probes")} value={view} onValueChange={setView} items={tabs.map(([value, label]) => ({ value, label }))} max={8} />
 
       {view === "map" && <MapViews nodes={nodeList} tick={tick} onRefresh={() => setTick((value) => value + 1)} onSave={(spec, nodeIds) => setDraft(newDraft(spec, nodeIds))} tx={tx} />}
 
@@ -667,9 +664,9 @@ function MapViews({ nodes, tick, onRefresh, onSave, tx }: { nodes: ProbeNode[]; 
   const [scope, setScope] = useState<"china" | "world">("china");
   return (
     <div className="space-y-3">
-      <div className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5 text-sm" role="tablist">
-        {(["china", "world"] as const).map((value) => <PlainButton key={value} type="button" role="tab" aria-selected={scope === value} onClick={() => setScope(value)} className={cn("h-8 rounded-md px-4", scope === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground hover:text-foreground")}>{value === "china" ? tx("访问质量", "Reachability") : tx("全球地图", "World map")}</PlainButton>)}
-      </div>
+      <TabBar>
+        {(["china", "world"] as const).map((value) => <TabBarItem key={value} active={scope === value} onClick={() => setScope(value)}>{value === "china" ? tx("访问质量", "Reachability") : tx("全球地图", "World map")}</TabBarItem>)}
+      </TabBar>
       {scope === "china" ? <ChinaQuality tick={tick} nodes={nodes} onRefresh={onRefresh} onSave={onSave} onPlaceNodes={() => setScope("world")} /> : <ProbeMap nodes={nodes} tick={tick} onRefresh={onRefresh} />}
     </div>
   );

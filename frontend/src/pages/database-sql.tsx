@@ -1,3 +1,4 @@
+import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import { useEffect, useRef, useState } from "react";
 import { Download, History, Loader2, Lock, LockOpen, Play, Search, Trash2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -292,10 +293,10 @@ export function DatabaseSQL({ hostId, engine, port, credentialId, databases }: {
       </div>
 
       <aside className="min-w-0 space-y-2">
-        <div role="tablist" className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5 text-sm">
-          <PlainButton type="button" role="tab" aria-selected={panel === "templates"} onClick={() => setPanel("templates")} className={cn("h-7 rounded-md px-3", panel === "templates" ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{tx("常用", "Common")}</PlainButton>
-          <PlainButton type="button" role="tab" aria-selected={panel === "history"} onClick={() => setPanel("history")} className={cn("h-7 rounded-md px-3", panel === "history" ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{tx("历史 ({n})", "History ({n})", { n: history.length })}</PlainButton>
-        </div>
+        <TabBar>
+          <TabBarItem active={panel === "templates"} onClick={() => setPanel("templates")}>{tx("常用", "Common")}</TabBarItem>
+          <TabBarItem active={panel === "history"} onClick={() => setPanel("history")}>{tx("历史 ({n})", "History ({n})", { n: history.length })}</TabBarItem>
+        </TabBar>
         {panel === "templates" ? (
           <ul className="space-y-1">
             {TEMPLATES[engine].map((template) => (

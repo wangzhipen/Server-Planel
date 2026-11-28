@@ -1,3 +1,4 @@
+import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import { hostDisplayName } from "@/lib/host-name";
 import { useEffect, useState } from "react";
 import { Loader2, Save, Send, Undo2 } from "lucide-react";
@@ -20,7 +21,6 @@ import { FirewallRulesEditor, type FirewallPolicy } from "@/pages/security-firew
 import { HardeningEditor, type HardeningCatalogItem, type HardeningPolicy } from "@/pages/security-hardening";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
 
 type JsonRecord = Record<string, unknown>;
@@ -42,11 +42,11 @@ export function PolicyPanel({ postures, onChanged }: { postures: HostPosture[]; 
   const [kind, setKind] = useState<PolicyKind>("ssh");
   return (
     <div className="space-y-4">
-      <div className="flex w-fit gap-1 rounded-lg border p-1 text-sm" role="tablist">
+      <TabBar>
         {([["ssh", tx("SSH 安全策略", "SSH policy")], ["firewall", tx("防火墙策略", "Firewall policy")], ["hardening", tx("系统加固", "Hardening")]] as Array<[PolicyKind, string]>).map(([key, label]) => (
-          <PlainButton key={key} type="button" role="tab" aria-selected={kind === key} className={`rounded-md px-3 py-1.5 ${kind === key ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`} onClick={() => setKind(key)}>{label}</PlainButton>
+          <TabBarItem key={key} active={kind === key} onClick={() => setKind(key)}>{label}</TabBarItem>
         ))}
-      </div>
+      </TabBar>
       <KindPolicy key={kind} kind={kind} postures={postures} onChanged={onChanged} />
     </div>
   );

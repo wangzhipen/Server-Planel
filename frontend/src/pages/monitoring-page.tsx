@@ -1,4 +1,5 @@
 // Monitoring: one host's live view and board, or every host at once.
+import { ModuleTabs } from "@/components/ui/module-tabs";
 import { hostDisplayName } from "@/lib/host-name";
 import { DataTable } from "@/components/data-table";
 import { Suspense, lazy, useState } from "react";
@@ -76,11 +77,9 @@ export function MonitoringPage({
           message={hostReadyMessage || t("core.offlineHint")}
         />
       )}
-      <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" variant={view === "board" ? "default" : "outline"} onClick={() => setView("board")}>{tx("看板", "Dashboard")}</Button>
-        <Button size="sm" variant={view === "realtime" ? "default" : "outline"} onClick={() => setView("realtime")}>{t("core.monitoringRealtime")}</Button>
-        {isAdmin ? <Button size="sm" variant={view === "resources" ? "default" : "outline"} onClick={() => setView("resources")}>{tx("资源监视器", "Resource monitor")}</Button> : null}
-        <span className="ml-auto text-xs text-muted-foreground">{tx("目标：{name}", "Target: {name}", { name: hostName })}</span>
+      <div className="flex flex-wrap items-end gap-2">
+        <ModuleTabs className="flex-1" label={t("nav.monitor.label")} value={view} onValueChange={setView} items={[{ value: "board", label: tx("看板", "Dashboard") }, { value: "realtime", label: t("core.monitoringRealtime") }, ...(isAdmin ? [{ value: "resources" as const, label: tx("资源监视器", "Resource monitor") }] : [])]} />
+        <span className="text-xs text-muted-foreground">{tx("目标：{name}", "Target: {name}", { name: hostName })}</span>
       </div>
       {view === "resources" ? (
         <ResourceMonitor hostId={hostId || ""} />

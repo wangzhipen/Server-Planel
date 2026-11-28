@@ -1,7 +1,8 @@
+import { ModuleTabs } from "@/components/ui/module-tabs";
 import { lazy, Suspense, useState } from "react";
 import { Download, Loader2 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { useI18n } from "@/i18n";
 import { isDesktop } from "@/lib/desktop";
 
@@ -12,7 +13,7 @@ const ServerVMLab = lazy(() => import("@/pages/vmlab-server").then((m) => ({ def
 // Two labs: machines on this computer (the client runs them with QEMU) and
 // machines on a panel server (KVM). The web page can only offer the second.
 export function VMLabPage({ onNavigate }: { onNavigate: (path: string) => void }) {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const desktop = isDesktop();
   const [tab, setTab] = useState(() => {
     try { return window.localStorage.getItem("server-panel-vmlab-tab") || (desktop ? "local" : "server"); } catch { return desktop ? "local" : "server"; }
@@ -24,10 +25,7 @@ export function VMLabPage({ onNavigate }: { onNavigate: (path: string) => void }
   const fallback = <div className="flex items-center justify-center py-16 text-sm text-muted-foreground"><Loader2 className="mr-2 h-4 w-4 animate-spin" />{tx("正在加载虚拟机实验室…", "Loading VM Lab…")}</div>;
   return (
     <Tabs value={tab} onValueChange={choose}>
-      <TabsList>
-        <TabsTrigger value="local">{tx("这台电脑", "This computer")}</TabsTrigger>
-        <TabsTrigger value="server">{tx("服务器", "Server")}</TabsTrigger>
-      </TabsList>
+      <ModuleTabs label={t("moduleTabs.vmlab")} value={tab} onValueChange={choose} items={[{ value: "local", label: tx("这台电脑", "This computer") }, { value: "server", label: tx("服务器", "Server") }]} />
       <TabsContent value="local">
         <Suspense fallback={fallback}>
           {desktop ? <DesktopVMLab onNavigate={onNavigate} /> : (

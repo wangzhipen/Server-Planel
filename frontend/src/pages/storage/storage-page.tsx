@@ -2,6 +2,7 @@
 // Every change goes through the panel's checks first (system mounts,
 // devices in use, the typed device name for formatting) and again on the
 // host itself; /etc/fstab is backed up and put back if it stops working.
+import { PageActions } from "@/components/page-shell";
 import "@/i18n/pages/storage";
 import { useMemo, useState } from "react";
 import { HardDrive, Layers, MemoryStick, RefreshCw, Maximize2 } from "lucide-react";
@@ -222,7 +223,7 @@ export function StoragePage({ hostId, hostReady = true, hostReadyMessage = "" }:
       <Card>
         <CardHeader className="flex flex-row items-start justify-between gap-3">
           <div><CardTitle>{t("storage.filesystems.title")}</CardTitle><CardDescription>{t("storage.filesystems.description")}</CardDescription></div>
-          <Button size="sm" variant="outline" onClick={() => query.reload()} loading={query.loading}><RefreshCw className="h-3.5 w-3.5" />{t("storage.refresh")}</Button>
+          <PageActions><Button size="sm" variant="outline" onClick={() => query.reload()} loading={query.loading}><RefreshCw className="h-3.5 w-3.5" />{t("storage.refresh")}</Button></PageActions>
         </CardHeader>
         <CardContent>
           <DataTable id="storage-filesystems" columns={filesystemColumns} rows={overview?.filesystems} rowKey={(row) => row.mountpoint} loading={query.loading && !overview} error={query.error} onRetry={query.reload} emptyTitle={t("storage.filesystems.empty")} exportName="filesystems" paged={false} />

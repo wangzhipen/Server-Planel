@@ -1,4 +1,5 @@
 // Processes on a host: the list, search, kernel threads and ending one.
+import { PageActions } from "@/components/page-shell";
 import { useRemembered } from "@/lib/remembered";
 import { useState } from "react";
 import { ListTree, RefreshCw, Search } from "lucide-react";
@@ -147,14 +148,14 @@ export function ProcessesPage({
                       {t("core.memory")}
                     </Button>
                     {linuxHost && <Button size="sm" variant={treeView ? "default" : "outline"} onClick={() => setTreeView(!treeView)} disabled={!state.ready} title={tx("按父子关系显示进程", "Show processes by parent")}><ListTree className="h-4 w-4" />{tx("进程树", "Tree")}</Button>}
-                    <Button
+                    <PageActions><Button
                       variant="outline"
                       onClick={() => void state.run("list")}
                       disabled={!state.ready || state.busy}
                     >
                       <RefreshCw className="h-4 w-4" />
                       {t("core.refreshData")}
-                    </Button>
+                    </Button></PageActions>
                   </div>
                 </div>
               </CardHeader>

@@ -1,3 +1,4 @@
+import { PageActions } from "@/components/page-shell";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DashboardAttention, type AttentionSummary } from "./dashboard-attention";
 import { BriefCard, BriefStatus } from "./aiops-autopilot";
@@ -148,7 +149,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
             </>}
           </p>
         </div>
-        <Button variant="outline" size="icon" className="ml-auto h-8 w-8" aria-label={localize("刷新", "Refresh")} title={localize("刷新", "Refresh")} onClick={refresh}><RefreshCw className={cn("h-4 w-4", (operations.loading || overview.loading) && "animate-spin")} /></Button>
+        <PageActions className="ml-auto"><Button variant="outline" size="icon" className="h-8 w-8" aria-label={localize("刷新", "Refresh")} title={localize("刷新", "Refresh")} onClick={refresh}><RefreshCw className={cn("h-4 w-4", (operations.loading || overview.loading) && "animate-spin")} /></Button></PageActions>
       </header>
 
       {planHost && <HostPlanDialog key={planHost.hostId} host={planHost} onClose={() => setPlanHostId("")} onSaved={overview.reload} />}

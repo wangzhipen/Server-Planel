@@ -1,3 +1,4 @@
+import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import { ErrorNotice } from "@/components/error-notice";
 import { useMemo, useState } from "react";
 import { ChevronDown, ChevronRight, Loader2, ShieldPlus } from "lucide-react";
@@ -139,9 +140,9 @@ export function ProcessDetailDialog({ hostId, pid, onClose, onOpen }: { hostId: 
           </DialogHeader>
           {detail.error && !data ? <ErrorNotice error={detail.error} onRetry={detail.reload} compact /> : !data ? <Loader2 className="mx-auto my-8 h-5 w-5 animate-spin" /> : (
             <div className="space-y-3">
-              <div role="tablist" className="flex flex-wrap gap-0.5 rounded-lg bg-muted p-0.5">
-                {tabs.map(([value, label]) => <PlainButton key={value} type="button" role="tab" aria-selected={tab === value} onClick={() => setTab(value)} className={cn("h-8 rounded-md px-3 text-sm", tab === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{label}</PlainButton>)}
-              </div>
+              <TabBar className="flex-wrap">
+                {tabs.map(([value, label]) => <TabBarItem key={value} active={tab === value} onClick={() => setTab(value)}>{label}</TabBarItem>)}
+              </TabBar>
               {tab === "overview" && (
                 <div className="space-y-3">
                   <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[10rem_minmax(0,1fr)]">

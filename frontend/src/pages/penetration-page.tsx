@@ -1,3 +1,4 @@
+import { PageActions } from "@/components/page-shell";
 import { ErrorNotice } from "@/components/error-notice";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Activity, ArrowRight, Check, CheckCircle2, ChevronDown, Clock, Copy, Download, ExternalLink, Globe, HelpCircle, Loader2, Lock, Pencil, Plus, PowerOff, RefreshCw, Search, Server, ShieldCheck, Trash2, Upload, X, XCircle, Zap } from "lucide-react";
@@ -751,7 +752,7 @@ export function PenetrationPage() {
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">{translate("penetration-page.supportsPortForwardingTcp")}</p>
-        <div className="flex flex-wrap gap-2">
+        <PageActions primary={isAdmin && !creating ? <Button size="sm" onClick={() => setCreating(true)}><Plus className="h-4 w-4" />{translate("penetration-page.newMapping")}</Button> : null}>
           <Button size="sm" variant="outline" loading={mappings.refreshing} onClick={mappings.reload}><RefreshCw className="h-4 w-4" />{tx("刷新", "Refresh")}</Button>
           {items.length > 0 ? (
             <Button size="sm" variant="outline" onClick={() => exportMappingsToFile(items)}><Download className="h-4 w-4" />{translate("penetration-page.export")}</Button>
@@ -764,8 +765,7 @@ export function PenetrationPage() {
               <PowerOff className="h-4 w-4" />{translate("penetration-page.stopAll")}
             </Button>
           ) : null}
-          {isAdmin && !creating ? <Button size="sm" onClick={() => setCreating(true)}><Plus className="h-4 w-4" />{translate("penetration-page.newMapping")}</Button> : null}
-        </div>
+        </PageActions>
       </div>
 
       {items.length > 0 ? (

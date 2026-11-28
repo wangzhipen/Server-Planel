@@ -1,5 +1,13 @@
 [
   {
+    "release": 455,
+    "date": "2026-11-29",
+    "items": [
+      {"area":"panel","zh":"各模块的页签统一成一种样式：一级页签在页面顶部，放不下的收进「更多」；可用方向键切换","en":"Tabs look the same in every module: main tabs at the top of the page, the overflow under More, arrow keys move between them"},
+      {"area":"panel","zh":"页面操作统一放到标题栏，主操作在最右；次要操作较多时收进「更多操作」，不再重复显示模块名","en":"Page actions sit in the title bar with the main one last; extra ones go under More actions, and module names are no longer repeated"}
+    ]
+  },
+  {
     "release": 454,
     "date": "2026-11-29",
     "items": [

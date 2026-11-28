@@ -1,4 +1,5 @@
 // Databases on a host: engines, databases, users and backups.
+import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import "@/i18n/pages/database-delete";
 import { PageBarActions } from "@/components/page-bar-actions";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -339,9 +340,9 @@ export function DatabaseManagementPage({
             <div className="min-w-0">
               <CardTitle className="flex flex-wrap items-center gap-2"><KeyRound className="h-4 w-4 text-primary" />
                 {postgresAvailable || engine === "postgresql" ? (
-                  <span role="tablist" className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5 text-sm font-normal">
-                    {(["mysql", "postgresql"] as const).map((value) => <PlainButton key={value} type="button" role="tab" aria-selected={engine === value} onClick={() => setEngine(value)} className={`h-7 rounded-md px-3 ${engine === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground"}`}>{engineDefaults[value].label}</PlainButton>)}
-                  </span>
+                  <TabBar>
+                    {(["mysql", "postgresql"] as const).map((value) => <TabBarItem key={value} active={engine === value} onClick={() => setEngine(value)}>{engineDefaults[value].label}</TabBarItem>)}
+                  </TabBar>
                 ) : engineDefaults[engine].label}
               </CardTitle>
               <CardDescription>
@@ -378,13 +379,13 @@ export function DatabaseManagementPage({
             )
           ) : (
             <div className="space-y-4">
-              <div role="tablist" className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5">
+              <TabBar>
                 {(["databases", "users", ...(engine === "mysql" ? ["ops"] : []), ...(isAdmin ? ["sql", "replication", "pitr"] : [])] as Array<typeof tab>).map((value) => (
-                  <PlainButton key={value} type="button" role="tab" aria-selected={tab === value} onClick={() => setTab(value)} className={`h-8 rounded-md px-4 text-sm ${tab === value ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground"}`}>
+                  <TabBarItem key={value} active={tab === value} onClick={() => setTab(value)}>
                     {value === "databases" ? tx("数据库 ({n})", "Databases ({n})", { n: userDatabases.length }) : value === "users" ? tx("用户 ({n})", "Users ({n})", { n: userRows.length }) : value === "sql" ? tx("SQL 查询", "SQL") : value === "replication" ? t("dbreplica.tab") : value === "pitr" ? t("dbPitr.tab") : tx("运维与性能", "Operations")}
-                  </PlainButton>
+                  </TabBarItem>
                 ))}
-              </div>
+              </TabBar>
               {tab === "pitr" && isAdmin ? <DatabasePITR hostId={hostId} hostName={host?.name || hostId} engine={engine} databases={userDatabases} /> : tab === "replication" && isAdmin ? <DatabaseReplication hostId={hostId} hostName={host?.name || hostId} engine={engine} /> : tab === "sql" && isAdmin ? <DatabaseSQL hostId={hostId} engine={engine} port={port} credentialId={credentialId} databases={userDatabases} /> : tab === "ops" && engine === "mysql" ? <DatabaseOps hostId={hostId} query={query} base={{ engine: "mysql", port, credentialId }} /> : tab === "databases" ? (
                 <>
                   <div className="flex flex-wrap items-center gap-2">

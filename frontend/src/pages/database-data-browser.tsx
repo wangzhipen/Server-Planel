@@ -1,3 +1,4 @@
+import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ChevronLeft, ChevronRight, Columns3, Eye, KeyRound, Loader2, Pencil, Plus, RefreshCw, Rows3, Search, Table2, Trash2, X } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -267,11 +268,11 @@ export function DatabaseDataBrowser({ hostId, database, credentialId, port, engi
           ) : (
             <>
               <div className="flex flex-wrap items-center gap-2">
-                <div role="tablist" className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5">
+                <TabBar>
                   {([["data", Rows3, tx("数据", "Data")], ["structure", Columns3, tx("结构", "Structure")]] as const).map(([value, Icon, label]) => (
-                    <PlainButton key={value} type="button" role="tab" aria-selected={view === value} onClick={() => setView(value)} className={cn("inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-sm", view === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground hover:text-foreground")}><Icon className="h-3.5 w-3.5" />{label}</PlainButton>
+                    <TabBarItem key={value} active={view === value} onClick={() => setView(value)}><Icon className="h-3.5 w-3.5" />{label}</TabBarItem>
                   ))}
-                </div>
+                </TabBar>
                 {tableStats && <span className="text-xs text-muted-foreground">{tableStats.engine} · {tx("约 {n} 行", "≈ {n} rows", { n: tableStats.rows.toLocaleString() })} · {formatBytes(tableStats.data + tableStats.index)}</span>}
                 {view === "data" && <Button size="sm" className="ml-auto" disabled={busy || !columns.length || !writable || hasBinary} onClick={() => edit(null)}><Plus className="h-4 w-4" />{tx("新增数据", "Insert row")}</Button>}
               </div>

@@ -1,12 +1,37 @@
+import { useContext, useState } from "react";
+import { MoreHorizontal } from "lucide-react";
+import "@/i18n/pages/module-tabs";
+import { Button } from "@/components/ui/button";
+import { Popover } from "@/components/ui/popover";
+import { PageBarSlotContext } from "@/components/page-bar-actions";
+import { useI18n } from "@/i18n";
 import { Children, isValidElement, type ReactNode } from "react";
 import { PageBarActions } from "@/components/page-bar-actions";
 import { cn } from "@/lib/utils";
+
+/** Secondary actions past the first few, behind one button. */
+function MoreActions({ children }: { children: ReactNode }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  return (
+    <Popover
+      open={open}
+      onOpenChange={setOpen}
+      className="p-1.5"
+      trigger={<Button variant="outline" size="icon" aria-label={t("moduleTabs.moreActions")} title={t("moduleTabs.moreActions")} aria-haspopup="true" aria-expanded={open} onClick={() => setOpen(!open)}><MoreHorizontal className="h-4 w-4" /></Button>}
+    >
+      <div className="flex flex-col gap-1 [&_button]:justify-start" onClick={() => setOpen(false)}>{children}</div>
+    </Popover>
+  );
+}
 
 /**
  * A page's actions in the title bar (delivery plan 3.5): everyday and
  * secondary actions first, the page's one main action ("New site", "Add
  * host") last, on the right, where the eye ends. In the workbench they sit
- * in the title bar beside the page name; elsewhere they stay inline.
+ * in the title bar beside the page name, and of four or more secondary
+ * actions only the first two stay there, so the name keeps its room;
+ * elsewhere they stay inline.
  */
 export function PageActions({ primary, children, className }: {
   /** The main action, usually a default (filled) Button. */
@@ -15,12 +40,16 @@ export function PageActions({ primary, children, className }: {
   children?: ReactNode;
   className?: string;
 }) {
+  const inBar = useContext(PageBarSlotContext) !== undefined;
   // toArray already drops null, undefined and booleans.
   const secondary = Children.toArray(children).filter((child) => isValidElement(child) || typeof child === "string");
   if (!secondary.length && !primary) return null;
+  const shown = inBar && secondary.length > 3 ? secondary.slice(0, 2) : secondary;
+  const rest = secondary.slice(shown.length);
   return (
     <PageBarActions className={cn("flex flex-wrap items-center gap-2", className)}>
-      {secondary}
+      {shown}
+      {rest.length > 0 && <MoreActions>{rest}</MoreActions>}
       {primary}
     </PageBarActions>
   );

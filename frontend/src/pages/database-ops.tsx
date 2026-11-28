@@ -1,3 +1,4 @@
+import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import { useMemo, useState } from "react";
 import { Activity, Gauge, HardDrive, Loader2, RefreshCw, Wrench, XCircle } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -10,7 +11,6 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Checkbox } from "@/components/ui/checkbox";
-import { PlainButton } from "@/components/ui/plain-button";
 
 type Advice = { level: "good" | "warn" | "info"; title: string; detail: string };
 export type TableRowInfo = { schema: string; name: string; engine: string; rows: number; data: number; index: number; free: number };
@@ -144,11 +144,11 @@ export function DatabaseOps({ hostId, query, base }: { hostId: string; query: st
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <div role="tablist" className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5">
+        <TabBar>
           {([["overview", tx("性能与建议", "Performance")], ["processes", tx("连接与进程", "Processes")], ["tables", tx("表空间", "Tables")]] as const).map(([value, label]) => (
-            <PlainButton key={value} type="button" role="tab" aria-selected={view === value} onClick={() => setView(value)} className={`h-8 rounded-md px-3 text-sm ${view === value ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground"}`}>{label}</PlainButton>
+            <TabBarItem key={value} active={view === value} onClick={() => setView(value)}>{label}</TabBarItem>
           ))}
-        </div>
+        </TabBar>
         <Button variant="ghost" size="sm" className="ml-auto" onClick={() => { overview.reload(); tables.reload(); if (view === "processes") processes.reload(); }}><RefreshCw className={`h-4 w-4 ${overview.loading || tables.loading || processes.loading ? "animate-spin" : ""}`} />{t("common.refresh")}</Button>
       </div>
       {failed ? <p className="rounded-xl bg-muted/50 p-4 text-sm text-muted-foreground">{opsError(failed, t, tx)}</p> : view === "overview" ? (

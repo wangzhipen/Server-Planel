@@ -1,4 +1,5 @@
 // A host's network: interfaces, routes and the network actions.
+import { PageActions } from "@/components/page-shell";
 import { parseNetworkStatus, primaryAddress } from "@/lib/host-network";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -123,14 +124,14 @@ function NetworkOutputPage({
                     {networkActionLabel(action, tx) || (action === "connections" ? t("core.connections") : t("core.list"))}
                     </Button>
                   ))}
-                  <Button
+                  <PageActions><Button
                     variant="outline"
                     onClick={() => void state.run(actions[0])}
                     disabled={!state.ready || state.busy}
                   >
                     <RefreshCw className="h-4 w-4" />
                     {t("core.refreshData")}
-                  </Button>
+                  </Button></PageActions>
                 </div>
               </div>
             </CardHeader>

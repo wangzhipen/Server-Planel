@@ -1,3 +1,4 @@
+import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import { uiLocale } from "@/lib/formatters";
 import { useRemembered } from "@/lib/remembered";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -261,7 +262,7 @@ function DetailDrawer({ cluster, resource, object, readOnly, nodes, onClose }: {
     try { await navigator.clipboard.writeText(detail.data?.yaml || ""); toast(localize("已复制", "Copied")); } catch { /* clipboard unavailable */ }
   };
   const tabButton = (key: typeof tab, label: string) => (
-    <PlainButton type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)} className={cn("h-8 rounded-md px-3 text-sm", tab === key ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{label}</PlainButton>
+    <TabBarItem active={tab === key} onClick={() => setTab(key)}>{label}</TabBarItem>
   );
   return (
     <Drawer open onOpenChange={(open) => !open && onClose()}>
@@ -275,14 +276,14 @@ function DetailDrawer({ cluster, resource, object, readOnly, nodes, onClose }: {
         </div>
         {detail.data?.managedBy && <p className="rounded-md bg-muted px-3 py-2 text-xs">{localize("这个对象由 {tool} 管理，面板里只读；请在 {tool} 里修改。", "Managed by {tool}: read-only here; change it in {tool}.", { tool: detail.data.managedBy })}</p>}
         {detail.data && <ObjectActions cluster={cluster} resource={resource} object={current} managedBy={detail.data.managedBy} readOnly={readOnly || resource.kind === "Event"} nodes={nodes} pods={detail.data.pods} onDeleted={onClose} />}
-        <div role="tablist" className="inline-flex flex-wrap gap-0.5 rounded-lg bg-muted p-0.5 max-md:grid max-md:w-full max-md:grid-cols-3">
+        <TabBar className="flex-wrap max-md:grid max-md:w-full max-md:grid-cols-3">
           {tabButton("summary", localize("概要", "Summary"))}
           {tabButton("yaml", "YAML")}
           {tabButton("events", localize("事件 {n}", "Events {n}", { n: detail.data?.events.length ?? "" }))}
           {logPods.length > 0 && tabButton("logs", localize("日志", "Logs"))}
           {logPods.length > 0 && !readOnly && tabButton("terminal", localize("终端", "Terminal"))}
           {logPods.length > 0 && !readOnly && tabButton("files", localize("文件", "Files"))}
-        </div>
+        </TabBar>
         {detail.error && !detail.data ? <ErrorNotice error={detail.error} onRetry={detail.reload} /> : null}
         {tab === "summary" && detail.data?.diagnoses?.length ? (
           <div className="space-y-2">

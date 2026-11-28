@@ -1,3 +1,4 @@
+import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import { ClamSignatures } from "@/pages/security-clam-signatures";
 import { ErrorNotice } from "@/components/error-notice";
 import { useEffect, useMemo, useState } from "react";
@@ -187,11 +188,11 @@ function HostProtection({ hostId, hostName, onChanged }: { hostId: string; hostN
       </div>
       {tools.error ? <ErrorNotice error={tools.error} onRetry={tools.reload} compact /> : null}
       {taskId ? <TaskProgress taskId={taskId} onFinished={refresh} onStep={refresh} onReplace={setTaskId} /> : null}
-      <div className="flex gap-1 overflow-x-auto rounded-xl bg-muted/50 p-1 [scrollbar-width:none]" role="tablist">
+      <TabBar>
         {sections.map(([key, label]) => (
-          <PlainButton key={key} type="button" role="tab" aria-selected={section === key} onClick={() => setSection(key)} className={cn("shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm transition-colors", section === key ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground")}>{label}</PlainButton>
+          <TabBarItem key={key} active={section === key} onClick={() => setSection(key)}>{label}</TabBarItem>
         ))}
-      </div>
+      </TabBar>
       {section === "scan" ? <>
       <ScanCard hostId={hostId} tick={tick} onScan={() => void fullScan()} />
       {jobs.error && !jobs.data ? <LoadFailed onRetry={jobs.reload} /> : <RecentScans jobs={jobs.data} />}

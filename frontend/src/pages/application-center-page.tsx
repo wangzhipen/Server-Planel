@@ -1,5 +1,7 @@
 // The application center: the catalog, installed apps, stacks, software,
 // Compose and deployments, one tab each. The views live in pages/apps/.
+import { useI18n } from "@/i18n";
+import { ModuleTabs } from "@/components/ui/module-tabs";
 import { Suspense, lazy } from "react";
 import { Loader2 } from "lucide-react";
 import { localize } from "@/i18n";
@@ -9,7 +11,6 @@ import { InstanceView } from "@/pages/apps/instance-view";
 import { InstalledView } from "@/pages/apps/installed-view";
 import { CatalogView } from "@/pages/apps/catalog-view";
 import { TemplateView } from "@/pages/apps/template-view";
-import { PlainButton } from "@/components/ui/plain-button";
 
 // Compose projects and the deployment list live under 应用 as tabs; they
 // load only when opened.
@@ -98,9 +99,7 @@ export function ApplicationCenterPage({
 type AppsTab = "apps" | "stacks" | "software" | "containers" | "compose" | "deployments";
 
 export function AppsSwitch({ active, onNavigate }: { active: AppsTab; onNavigate: (path: string) => void }) {
-  const tab = (key: AppsTab, path: string, label: string) => (
-    <PlainButton type="button" role="tab" aria-selected={active === key} onClick={() => onNavigate(path)} className={`h-9 shrink-0 rounded-md px-3 text-sm sm:px-4 ${active === key ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground"}`}>{label}</PlainButton>
-  );
+  const { t } = useI18n();
   const hint = active === "apps"
     ? localize("以 Docker 容器一键部署：建站、数据库、开发运维、AI 等应用，互不影响、删除干净。", "One-click Docker apps for sites, databases, dev-ops and AI: isolated and removed cleanly.")
     : active === "stacks"
@@ -113,15 +112,17 @@ export function AppsSwitch({ active, onNavigate }: { active: AppsTab; onNavigate
           ? localize("按清单部署并可回滚：每一步的变更前状态都有记录。", "Manifest deployments with rollback: the state before each step is recorded.")
           : localize("直接安装在服务器上的软件：语言环境、Nginx、MySQL、Redis 等，多版本可共存。", "Software installed directly on a server: runtimes, Nginx, MySQL, Redis and more; versions coexist.");
   return (
-    <div className="flex flex-wrap items-center gap-3">
-      <div role="tablist" className="no-scrollbar inline-flex max-w-full gap-0.5 overflow-x-auto rounded-lg bg-muted p-0.5">
-        {tab("apps", "/apps", localize("Docker 应用", "Docker apps"))}
-        {tab("stacks", "/apps/stacks", localize("一键部署环境", "Stacks & K8s"))}
-        {tab("software", "/apps/software", localize("服务器软件", "Server software"))}
-        {tab("containers", "/apps/containers", localize("容器", "Containers"))}
-        {tab("compose", "/apps/compose", "Compose")}
-        {tab("deployments", "/apps/deployments", localize("清单部署", "Manifests"))}
-      </div>
+    <div className="space-y-2">
+      <ModuleTabs<AppsTab> label={t("moduleTabs.apps")} value={active}
+        onValueChange={(key) => onNavigate(key === "apps" ? "/apps" : `/apps/${key}`)}
+        items={[
+          { value: "apps", label: localize("Docker 应用", "Docker apps") },
+          { value: "stacks", label: localize("一键部署环境", "Stacks & K8s") },
+          { value: "software", label: localize("服务器软件", "Server software") },
+          { value: "containers", label: localize("容器", "Containers") },
+          { value: "compose", label: "Compose" },
+          { value: "deployments", label: localize("清单部署", "Manifests") },
+        ]} />
       <p className="text-xs text-muted-foreground">{hint}</p>
     </div>
   );

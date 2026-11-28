@@ -1,3 +1,4 @@
+import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import { useEffect, useState } from "react";
 import { ExternalLink, Globe2, Radar, RefreshCw, Settings2, ShieldAlert, Zap } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -114,11 +115,11 @@ export function SpecFields({ spec, setSpec, scheduled }: { spec: ProbeSpec; setS
   const hint = { pollution: tx("向境外地址发 DNS 查询，识别被伪造的解析结果。需要从中国大陆的节点检测才有意义。", "Queries resolvers abroad to spot forged DNS answers; meaningful from nodes in mainland China."), icp: tx("读取网站首页声明的备案号，可到工信部核实。", "Reads the filing number the home page declares; verify it at MIIT."), ip: tx("查询 IP 的国家、地区、城市和运营商（数据来自 ip-api.com）。", "Country, region, city and network of an IP (data from ip-api.com)."), domain: translate("probe-parts.queriesRdapForDomain"), heartbeat: translate("probe-parts.issuesAUniquePush") } as Partial<Record<Kind, string>>;
   return (
     <div className="space-y-3">
-      <div role="tablist" className="inline-flex flex-wrap gap-0.5 rounded-lg bg-muted p-0.5">
+      <TabBar className="flex-wrap">
         {kinds.map((kind) => (
-          <PlainButton key={kind} type="button" role="tab" aria-selected={spec.kind === kind} onClick={() => setSpec({ ...spec, kind, port: kind === "tcp" || kind === "udp" ? spec.port || 443 : kind === "ssl" ? 443 : kind === "grpc" ? spec.port || 443 : undefined, target: kind === "heartbeat" ? (spec.target || "heartbeat") : spec.target })} className={cn("h-8 rounded-md px-3 text-sm", spec.kind === kind ? "bg-card font-medium shadow-elev1" : "text-muted-foreground hover:text-foreground")}>{kindLabel(kind, tx)}</PlainButton>
+          <TabBarItem key={kind} active={spec.kind === kind} onClick={() => setSpec({ ...spec, kind, port: kind === "tcp" || kind === "udp" ? spec.port || 443 : kind === "ssl" ? 443 : kind === "grpc" ? spec.port || 443 : undefined, target: kind === "heartbeat" ? (spec.target || "heartbeat") : spec.target })}>{kindLabel(kind, tx)}</TabBarItem>
         ))}
-      </div>
+      </TabBar>
       {hint[spec.kind] && <p className="text-xs text-muted-foreground">{hint[spec.kind]}</p>}
       <div className="flex flex-wrap gap-2">
         <Input className={cn(inputClass, "min-w-[240px] flex-1 font-mono")} value={spec.target} placeholder={placeholder} onChange={(event) => setSpec({ ...spec, target: event.target.value.trim() })} />

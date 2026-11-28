@@ -1,7 +1,7 @@
-import { PageBarActions } from "@/components/page-bar-actions";
+import { PageActions } from "@/components/page-shell";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useRemembered } from "@/lib/remembered";
-import { ChevronLeft, ChevronRight, Copy, Download, KeyRound, Loader2, MailPlus, Lock, RefreshCw, Search, ShieldCheck, ShieldOff, Trash2, UserCog, UserPlus } from "lucide-react";
+import { ChevronLeft, ChevronRight, Copy, Download, KeyRound, Loader2, MailPlus, Lock, RefreshCw, Search, ShieldCheck, ShieldOff, Trash2, UserCog, UserPlus, HelpCircle } from "lucide-react";
 import { hostGroupApi, passwordProblem, roleCap, userAdminApi, type GrantLevel, type GroupGrant, type HostGroup, type HostGrant, type LoginEvent, type ManagedUser, type Role, type SessionInfo } from "@/api/account";
 import { v8Api } from "@/api/v8";
 import { useConfirm } from "@/components/confirm-dialog";
@@ -13,7 +13,7 @@ import { Drawer, DrawerContent } from "@/components/ui/drawer";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/toast";
 import { useI18n } from "@/i18n";
-import { RoleTableButton } from "@/pages/user-roles";
+import { RoleTableDialog } from "@/pages/user-roles";
 import "@/i18n/pages/account-email";
 import "@/i18n/pages/users-extra";
 import { copyText } from "@/lib/clipboard";
@@ -76,6 +76,7 @@ export function UserManagementPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [creating, setCreating] = useState(false);
   const [inviting, setInviting] = useState(false);
+  const [rolesOpen, setRolesOpen] = useState(false);
   const [detailId, setDetailId] = useState("");
   const [busy, setBusy] = useState(false);
   const [roleBusyId, setRoleBusyId] = useState("");
@@ -214,14 +215,14 @@ export function UserManagementPage() {
           <p className="text-2xl font-semibold tracking-tight">{tx("用户管理", "Users")}</p>
           <p className="mt-1 text-sm text-muted-foreground">{tx("管理面板账号、角色、主机/主机组授权、登录会话和安全状态。", "Manage panel accounts, roles, host and host-group access, sessions and security state.")}</p>
         </div>
-        <PageBarActions>
-          <Button variant="outline" size="sm" onClick={() => exportUsers("csv")} disabled={!filtered.length}><Download className="h-4 w-4" />{t("usersExtra.exportCsv")}</Button>
-          <Button variant="outline" size="sm" onClick={() => exportUsers("json")} disabled={!filtered.length}><Download className="h-4 w-4" />{t("usersExtra.exportJson")}</Button>
+        <PageActions primary={<Button onClick={() => setCreating(true)}><UserPlus className="h-4 w-4" />{tx("新建用户", "New user")}</Button>}>
           <Button variant="outline" onClick={() => void reload()} disabled={loading}><RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />{tx("刷新", "Refresh")}</Button>
-          <RoleTableButton />
           <Button variant="outline" onClick={() => setInviting(true)}><MailPlus className="h-4 w-4" />{t("userInvites.button")}</Button>
-          <Button onClick={() => setCreating(true)}><UserPlus className="h-4 w-4" />{tx("新建用户", "New user")}</Button>
-        </PageBarActions>
+          <Button variant="outline" size="sm" onClick={() => exportUsers("csv")} disabled={!filtered.length}><Download className="h-4 w-4" />{t("usersExtra.exportCsv")}</Button>
+          <Button variant="outline" onClick={() => setRolesOpen(true)}><HelpCircle className="h-4 w-4" />{t("userRoles.button")}</Button>
+          <Button variant="outline" size="sm" onClick={() => exportUsers("json")} disabled={!filtered.length}><Download className="h-4 w-4" />{t("usersExtra.exportJson")}</Button>
+        </PageActions>
+        <RoleTableDialog open={rolesOpen} onOpenChange={setRolesOpen} />
       </div>
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">

@@ -1,3 +1,4 @@
+import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 
@@ -174,10 +175,10 @@ export function CreateWorkload({ cluster, namespace, from, mode = "create", node
           <DialogBody>
             {mode === "create" && <Suspense fallback={null}><div className="mb-3"><ReadinessStrip cluster={cluster} admin={admin} /></div></Suspense>}
             <div className="mb-3 flex items-center gap-2">
-              <div role="tablist" className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5">
-                <PlainButton type="button" role="tab" aria-selected={view === "form"} onClick={() => view === "yaml" ? toForm() : undefined} className={cn("h-8 rounded-md px-3 text-sm", view === "form" ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{localize("表单", "Form")}</PlainButton>
-                <PlainButton type="button" role="tab" aria-selected={view === "yaml"} onClick={() => view === "form" ? toYaml() : undefined} className={cn("h-8 rounded-md px-3 text-sm", view === "yaml" ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>YAML</PlainButton>
-              </div>
+              <TabBar>
+                <TabBarItem active={view === "form"} onClick={() => view === "yaml" ? toForm() : undefined}>{localize("表单", "Form")}</TabBarItem>
+                <TabBarItem active={view === "yaml"} onClick={() => view === "form" ? toYaml() : undefined}>YAML</TabBarItem>
+              </TabBar>
               {view === "yaml" && <span className="text-xs text-muted-foreground">{localize("可以直接编辑或粘贴多个对象（用 --- 分隔）", "Edit or paste several objects separated by ---")}</span>}
             </div>
             {view === "yaml" ? (

@@ -1,3 +1,4 @@
+import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import { useEffect, useState } from "react";
 import { CheckCircle2, Loader2, Play, XCircle } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -156,11 +157,11 @@ export function UnitDialog({ hostId, service, onClose, onSaved }: { hostId: stri
         </DialogHeader>
         {error ? <p className="text-sm text-destructive">{error}</p> : !unit ? <Loader2 className="mx-auto my-8 h-5 w-5 animate-spin" /> : (
           <div className="space-y-3">
-            <div role="tablist" className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5">
+            <TabBar>
               {([["policy", tx("重启与资源限制", "Restart and limits")], ["file", tx("单元文件", "Unit file")], ["deps", tx("依赖关系", "Dependencies")]] as const).map(([value, label]) => (
-                <PlainButton key={value} type="button" role="tab" aria-selected={tab === value} onClick={() => setTab(value)} className={cn("h-8 rounded-md px-3 text-sm", tab === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{label}</PlainButton>
+                <TabBarItem key={value} active={tab === value} onClick={() => setTab(value)}>{label}</TabBarItem>
               ))}
-            </div>
+            </TabBar>
             {tab === "policy" && (
               <div className="space-y-3">
                 <p className="text-xs text-muted-foreground">{tx("当前生效：重启 {r}，间隔 {s}，内存上限 {m}，CPU 上限 {c}。这里的设置写进面板自己的 drop-in（{p}），不改原单元文件；全部留空即删除。", "In effect: restart {r}, delay {s}, memory {m}, CPU {c}. These settings go into the panel's own drop-in ({p}) and leave the unit file alone; clear them all to remove it.", { r: unit.restart || "no", s: unit.restartSec || "—", m: unit.memoryMax || tx("不限", "unlimited"), c: unit.cpuQuota || tx("不限", "unlimited"), p: "50-server-panel.conf" })}</p>

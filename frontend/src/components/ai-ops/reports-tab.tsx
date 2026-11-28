@@ -1,4 +1,5 @@
 // Reports the assistant wrote, with feedback.
+import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import "@/i18n/pages/ai-reports";
 import "@/i18n/pages/duty";
 import { useMemo, useState } from "react";
@@ -69,11 +70,11 @@ export function ReportsTab({ initialKind = "" }: { initialKind?: string }) {
     <div className="space-y-3">
       {confirmDialog}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-        <div role="tablist" aria-label={tx("报告类型", "Report type")} className="no-scrollbar flex min-w-0 gap-1 overflow-x-auto rounded-xl border bg-muted p-1">
+        <TabBar aria-label={tx("报告类型", "Report type")} className="min-w-0">
           {reportKinds(tx, t).map(([value, label]) => (
-            <PlainButton key={value} type="button" role="tab" aria-selected={kind === value} onClick={() => { setKind(value); setSelectedId(""); setReading(false); }} className={cn("h-8 shrink-0 rounded-lg px-3 text-xs font-medium transition-colors", kind === value ? "bg-card text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground")}>{label}</PlainButton>
+            <TabBarItem key={value} active={kind === value} onClick={() => { setKind(value); setSelectedId(""); setReading(false); }}>{label}</TabBarItem>
           ))}
-        </div>
+        </TabBar>
         <label className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-xl border bg-card px-3 text-sm sm:max-w-xs">
           <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
           <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={tx("搜索标题或摘要", "Search titles and summaries")} aria-label={tx("搜索报告", "Search reports")} className="min-w-0 flex-1 bg-transparent outline-none" />

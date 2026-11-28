@@ -1,3 +1,4 @@
+import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import { StatusDomainField, cleanStatusDomain } from "@/pages/probe-status-domain";
 import { useEffect, useState } from "react";
 import { CheckCircle2, Copy, ExternalLink, Globe2, Import, Link2, ListPlus, Plus, RefreshCw, Trash2, XCircle } from "lucide-react";
@@ -199,9 +200,9 @@ export function BatchAdd({ nodes, onClose, onDone }: { nodes: ProbeNode[]; onClo
           <DialogDescription>{tx("每行一个目标，可在前面加名称（用空格隔开），例如「官网 https://www.example.com/」。所有目标使用同一套节点、频率和告警规则，添加后可以逐个修改。", "One target per line, optionally preceded by a name, e.g. \"Home https://www.example.com/\". All share the same nodes, interval and alert rules; edit each afterwards.")}</DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
-          <div role="tablist" className="inline-flex flex-wrap gap-0.5 rounded-lg bg-muted p-0.5">
-            {kinds.map(([value, label]) => <PlainButton key={value} type="button" role="tab" aria-selected={kind === value} onClick={() => { setKind(value); if (value === "ssl") setPort(443); }} className={cn("h-8 rounded-md px-3 text-sm", kind === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground hover:text-foreground")}>{label}</PlainButton>)}
-          </div>
+          <TabBar className="flex-wrap">
+            {kinds.map(([value, label]) => <TabBarItem key={value} active={kind === value} onClick={() => { setKind(value); if (value === "ssl") setPort(443); }}>{label}</TabBarItem>)}
+          </TabBar>
           <Textarea className="min-h-[140px] w-full rounded-lg border bg-background px-3 py-2 font-mono text-sm" value={text} disabled={busy} onChange={(event) => setText(event.target.value)} placeholder={kind === "http" ? tx("官网 https://www.example.com/\nhttps://api.example.com/health", "Site https://www.example.com/\nhttps://api.example.com/health") : kind === "dns" ? "example.com\nmail.example.com" : "db.example.com\n203.0.113.10"} />
           {hostNodes.length > 0 && kind === "http" && (
             <div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed p-2 text-xs">

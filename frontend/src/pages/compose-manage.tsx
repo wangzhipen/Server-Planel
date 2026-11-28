@@ -1,3 +1,4 @@
+import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import { ErrorNotice } from "@/components/error-notice";
 import { ObjectHistory } from "@/components/object-history";
 import { statusText } from "@/i18n/status";
@@ -12,7 +13,6 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useConfirm } from "@/components/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
-import { cn } from "@/lib/utils";
 import { VersionsDialog, keepVersion } from "@/pages/file-tools";
 import { Input } from "@/components/ui/input";
 import { PlainButton } from "@/components/ui/plain-button";
@@ -152,9 +152,9 @@ export function ComposeManageDialog({ hostId, file, name, onClose }: { hostId: s
         </DialogHeader>
         {project.error && !data ? <ErrorNotice error={project.error} onRetry={project.reload} compact /> : !data ? <Loader2 className="mx-auto my-8 h-5 w-5 animate-spin" /> : (
           <div className="space-y-3">
-            <div role="tablist" className="flex flex-wrap gap-0.5 rounded-lg bg-muted p-0.5">
-              {tabs.map(([value, label]) => <PlainButton key={value} type="button" role="tab" aria-selected={tab === value} onClick={() => setTab(value)} className={cn("h-8 rounded-md px-3 text-sm", tab === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{label}</PlainButton>)}
-            </div>
+            <TabBar className="flex-wrap">
+              {tabs.map(([value, label]) => <TabBarItem key={value} active={tab === value} onClick={() => setTab(value)}>{label}</TabBarItem>)}
+            </TabBar>
 
             {tab === "services" && (
               <div className="space-y-3">

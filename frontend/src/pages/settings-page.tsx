@@ -1,4 +1,6 @@
 // Settings: the sections and their navigation.
+import { ModuleTabs } from "@/components/ui/module-tabs";
+import { openAppPath } from "@/lib/app-navigate";
 import "@/i18n/pages/about-version";
 import { CredentialsCard } from "@/pages/credentials-card";
 import { AccountSection } from "@/pages/account-settings";
@@ -315,20 +317,8 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
       <PageHeader
         title={currentSection === "account" ? tx("我的账号", "My account") : currentSection === "system" ? tx("系统", "System") : currentSection === "terminal" ? tx("终端", "Terminal") : t(`settings.sections.${currentSection}`)}
         description={currentSection === "account" ? tx("个人资料、密码、两步验证和登录设备。", "Profile, password, two-factor authentication and signed-in devices.") : currentSection === "terminal" ? tx("Web 终端的字体、配色、光标、滚动缓冲和复制粘贴行为。", "Font, colours, cursor, scrollback and copy/paste of the web terminal.") : currentSection === "system" ? tx("对外地址、Relay、端口映射范围、更新检查和配置导入导出。", "Public address, Relay, port-mapping range, update check and configuration import/export.") : t(`settings.sectionDescriptions.${currentSection}`)}
-        actions={
-          ["general", "runtime", "agent"].includes(currentSection) && <Button onClick={save} disabled={settings.loading || !settings.data || !settingsDirty || savingSettings}>
-            <CheckCircle2 className="h-4 w-4" />
-            {t("core.save")}
-          </Button>
-        }
       />
-      <nav aria-label={t("settings.navigation")} className="flex flex-wrap gap-2 rounded-xl border bg-card p-2">
-        {settingsSections.map((item) => (
-          <a key={item.key} href={appPath(`/settings/${item.key}`)} className={`rounded-lg px-3 py-2 text-sm ${currentSection === item.key ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground hover:bg-muted"}`}>
-            {item.label}
-          </a>
-        ))}
-      </nav>
+      <ModuleTabs label={t("settings.navigation")} value={currentSection} onValueChange={(key) => openAppPath(appPath(`/settings/${key}`))} items={settingsSections.map((item) => ({ value: item.key, label: item.label }))} />
       {settings.error && currentSection !== "account" && currentSection !== "security" && <ErrorCard error={settings.error} />}
       {currentSection === "account" && <AccountSection />}
       {currentSection === "general" && <Card>

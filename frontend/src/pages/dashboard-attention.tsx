@@ -1,3 +1,4 @@
+import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import { useEffect, useState } from "react";
 import { Bot, ChevronRight, Cog, Flame, ShieldCheck, User } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -102,14 +103,14 @@ export function DashboardAttention({ onNavigate, onSummary }: { onNavigate: (pat
         {data.streak > 0 && <span className="inline-flex items-center gap-1 text-xs text-success"><Flame className="h-3.5 w-3.5" />{t("duty.streak", { n: data.streak })}</span>}
         <PlainButton type="button" className="ml-auto text-body-sm text-primary hover:underline" onClick={() => onNavigate("/audit")}>{t("duty.allActivity")}</PlainButton>
       </div>
-      <div role="tablist" aria-label={t("duty.title")} className="mb-1 flex gap-0.5 rounded-lg bg-muted p-0.5">
+      <TabBar aria-label={t("duty.title")} className="mb-1 flex w-full">
         {data.groups.map((item) => (
-          <PlainButton key={item.group} type="button" role="tab" aria-selected={item.group === group.group} onClick={() => { setOpen(item.group); setShowAll(false); }} className={cn("flex h-7 min-w-0 flex-1 items-center justify-center gap-1 rounded-md px-2 text-xs", item.group === group.group ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground")}>
+          <TabBarItem key={item.group} active={item.group === group.group} onClick={() => { setOpen(item.group); setShowAll(false); }} className="min-w-0 flex-1 shrink px-2 text-xs">
             <span className="truncate">{t(`duty.group_${item.group}`)}</span>
             <span className={cn("num rounded-full px-1.5", item.group === "decide" && item.total ? "bg-destructive/10 text-destructive" : "bg-background/60")}>{item.total}</span>
-          </PlainButton>
+          </TabBarItem>
         ))}
-      </div>
+      </TabBar>
       <ul role="tabpanel" className="divide-y divide-border/60">
         {rows.map((item) => {
           const Icon = ACTOR_ICON[item.actor] || Cog;

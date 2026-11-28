@@ -1,3 +1,5 @@
+import { PageActions } from "@/components/page-shell";
+import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import { ErrorNotice } from "@/components/error-notice";
 import { uiLocale } from "@/lib/formatters";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -326,8 +328,7 @@ function CronBody({ state }: { state: OperationState }) {
               <div className={cn("inline-flex rounded-lg border p-0.5 text-sm", windows && "hidden")}>
                 {(["user", "system"] as const).map((item) => <PlainButton key={item} type="button" onClick={() => switchScope(item)} className={cn("rounded-md px-3 py-1", scope === item ? "bg-primary/15 font-medium" : "text-muted-foreground hover:text-foreground")}>{item === "user" ? tx("当前账号", "Account") : tx("系统（root）", "System (root)")}</PlainButton>)}
               </div>
-              <Button variant="outline" size="sm" onClick={() => void list()} disabled={!ready || state.busy}><RefreshCw className={cn("h-4 w-4", state.busy && "animate-spin")} />{t("common.refresh")}</Button>
-              <Button size="sm" onClick={() => setDraft(newDraft(scope))} disabled={!ready}><Plus className="h-4 w-4" />{tx("新建任务", "New task")}</Button>
+              <PageActions primary={<Button size="sm" onClick={() => setDraft(newDraft(scope))} disabled={!ready}><Plus className="h-4 w-4" />{tx("新建任务", "New task")}</Button>}><Button variant="outline" size="sm" onClick={() => void list()} disabled={!ready || state.busy}><RefreshCw className={cn("h-4 w-4", state.busy && "animate-spin")} />{t("common.refresh")}</Button></PageActions>
             </div>
           </div>
         </CardHeader>
@@ -416,9 +417,9 @@ function CronBody({ state }: { state: OperationState }) {
           <DialogHeader>
             <DialogTitle>{viewer?.task.name} · {tx("执行日志", "Run log")}</DialogTitle>
             {viewer?.logged && !windows && (
-              <div role="tablist" className="mt-1 inline-flex w-fit rounded-lg border p-0.5 text-sm">
-                {(["log", "history"] as const).map((item) => <PlainButton key={item} type="button" role="tab" aria-selected={viewerTab === item} onClick={() => setViewerTab(item)} className={cn("rounded-md px-3 py-1", viewerTab === item ? "bg-primary/15 font-medium" : "text-muted-foreground")}>{item === "log" ? tx("输出", "Output") : tx("执行历史", "History")}</PlainButton>)}
-              </div>
+              <TabBar className="mt-1">
+                {(["log", "history"] as const).map((item) => <TabBarItem key={item} active={viewerTab === item} onClick={() => setViewerTab(item)}>{item === "log" ? tx("输出", "Output") : tx("执行历史", "History")}</TabBarItem>)}
+              </TabBar>
             )}
             <DialogDescription>{viewer?.logged ? tx("最近 300 行；每次执行以 ==sp start / ==sp exit 标记开始和退出码。", "Last 300 lines; each run is marked by ==sp start and ==sp exit with its exit code.") : tx("这个任务没有开启执行日志。编辑任务并勾选「记录执行日志」后，每次执行的输出和结果都会保存。", "This task does not keep a run log. Edit it and turn on \"Keep a run log\" to save every run's output and result.")}</DialogDescription>
           </DialogHeader>

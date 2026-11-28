@@ -1,3 +1,5 @@
+import { PageActions } from "@/components/page-shell";
+import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import { ErrorNotice } from "@/components/error-notice";
 import { AskAIButton } from "@/components/ask-ai-button";
 import { useRemembered } from "@/lib/remembered";
@@ -52,7 +54,6 @@ import { hasCapability } from "@/api/capabilities";
 import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
 import { copyText as copyToClipboard } from "@/lib/clipboard";
 import { Input } from "@/components/ui/input";
-import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
 import { ManagedApps } from "@/pages/services/managed-apps";
 import { useDefaultHost } from "@/lib/use-default-host";
@@ -363,35 +364,25 @@ export function ServicesPage({
                 className="h-9 w-full rounded-lg border bg-background pl-8 pr-3 text-sm"
               />
             </div>
-            <div className="flex max-w-full overflow-x-auto rounded-lg border p-0.5 text-xs" role="tablist" aria-label={localize("按状态筛选", "Filter by state")}>
+            <TabBar aria-label={localize("按状态筛选", "Filter by state")}>
               {([
                 ["all", localize("全部", "All"), serviceList.length],
                 ["running", localize("运行中", "Running"), runningCount],
                 ["stopped", localize("未运行", "Stopped"), serviceList.length - runningCount - failedCount],
                 ["failed", localize("失败", "Failed"), failedCount],
               ] as const).map(([value, label, count]) => (
-                <PlainButton
-                  key={value}
-                  type="button"
-                  role="tab"
-                  aria-selected={serviceFilter === value}
-                  onClick={() => setServiceFilter(value)}
-                  className={`shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 ${serviceFilter === value ? "bg-primary/10 font-medium text-primary" : "text-muted-foreground hover:text-foreground"}`}
-                >
+                <TabBarItem key={value} active={serviceFilter === value} onClick={() => setServiceFilter(value)}>
                   {label} <span className="num">{count}</span>
-                </PlainButton>
+                </TabBarItem>
               ))}
-            </div>
-            {isAdmin && linuxHost && (
-              <>
-                <Button className="ml-auto" size="sm" variant="outline" onClick={() => setCreating(true)} disabled={!effectiveHostReady}><Plus className="h-4 w-4" />{localize("新建服务", "New service")}</Button>
-                <Button size="sm" variant="outline" onClick={() => setBatchService("")} disabled={!effectiveHostReady}><Layers className="h-4 w-4" />{localize("多主机操作", "Many hosts")}</Button>
-              </>
-            )}
-            <Button className={isAdmin && linuxHost ? "" : "ml-auto"} size="sm" variant="outline" onClick={services.reload} disabled={!effectiveHostReady}>
+            </TabBar>
+            <PageActions className="ml-auto" primary={isAdmin && linuxHost && <Button size="sm" onClick={() => setCreating(true)} disabled={!effectiveHostReady}><Plus className="h-4 w-4" />{localize("新建服务", "New service")}</Button>}>
+              <Button size="sm" variant="outline" onClick={services.reload} disabled={!effectiveHostReady}>
               <RefreshCw className="h-4 w-4" />
               {t("common.refresh")}
             </Button>
+              {isAdmin && linuxHost && <Button size="sm" variant="outline" onClick={() => setBatchService("")} disabled={!effectiveHostReady}><Layers className="h-4 w-4" />{localize("多主机操作", "Many hosts")}</Button>}
+            </PageActions>
           </div>
           {services.loading ? (
             <div className="flex justify-center py-12">

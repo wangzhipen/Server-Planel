@@ -1,3 +1,4 @@
+import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { geoArea, geoContains, geoDistance, geoMercator, geoPath } from "d3-geo";
 import type { Feature, FeatureCollection, Geometry } from "geojson";
@@ -317,11 +318,11 @@ export function ChinaQuality({ tick, nodes: pickerNodes, onRefresh, onSave, onPl
             </span>
           )}
         </div>
-        <div className="flex gap-1 overflow-x-auto" role="tablist" aria-label={tx("检测类型", "Probe type")}>
+        <TabBar aria-label={tx("检测类型", "Probe type")}>
           {KINDS.map((item) => (
-            <PlainButton key={item.kind} type="button" role="tab" aria-selected={kind === item.kind} onClick={() => { setKind(item.kind); if (item.kind === "tcp" && !port) setPort(443); inputRef.current?.focus(); }} className={cn("h-8 shrink-0 rounded-full px-3 text-xs transition-colors", kind === item.kind ? "bg-success text-white shadow-sm" : "bg-background/70 text-muted-foreground hover:text-foreground")}>{tx(item.zh, item.en)}</PlainButton>
+            <TabBarItem key={item.kind} active={kind === item.kind} onClick={() => { setKind(item.kind); if (item.kind === "tcp" && !port) setPort(443); inputRef.current?.focus(); }}>{tx(item.zh, item.en)}</TabBarItem>
           ))}
-        </div>
+        </TabBar>
         <div className="flex flex-wrap gap-2">
           <label className="relative min-w-[12rem] flex-1">
             <span className="sr-only">{tx("检测目标", "Target")}</span>
@@ -428,9 +429,9 @@ export function ChinaQuality({ tick, nodes: pickerNodes, onRefresh, onSave, onPl
         <div className="p-4">
           <div className="mb-2 flex items-center justify-between gap-2">
             <p className="text-sm font-medium">{tx("地区响应", "By region")}</p>
-            <div className="inline-flex rounded-md bg-muted p-0.5 text-xs" role="tablist">
-              {([["regions", tx("中国地区", "China")], ["nodes", tx("全部节点", "All nodes")], ["abroad", tx("海外 / 未定位", "Abroad")]] as const).map(([value, label]) => <PlainButton key={value} type="button" role="tab" aria-selected={table === value} onClick={() => setTable(value)} className={cn("rounded px-2 py-0.5", table === value ? "bg-card font-medium shadow-sm" : "text-muted-foreground")}>{label}{value === "abroad" && abroad.length ? ` ${abroad.length}` : ""}</PlainButton>)}
-            </div>
+            <TabBar>
+              {([["regions", tx("中国地区", "China")], ["nodes", tx("全部节点", "All nodes")], ["abroad", tx("海外 / 未定位", "Abroad")]] as const).map(([value, label]) => <TabBarItem key={value} active={table === value} onClick={() => setTable(value)}>{label}{value === "abroad" && abroad.length ? ` ${abroad.length}` : ""}</TabBarItem>)}
+            </TabBar>
           </div>
           {!answers.length ? (
             <div className="flex flex-col items-center gap-2 py-10 text-center text-sm text-muted-foreground">

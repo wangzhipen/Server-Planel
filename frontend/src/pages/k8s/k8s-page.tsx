@@ -1,3 +1,6 @@
+import { ModuleTabs } from "@/components/ui/module-tabs";
+import { PageActions } from "@/components/page-shell";
+import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import { uiLocale } from "@/lib/formatters";
 import "@/i18n/pages/overview-trend";
 import { LoadingState } from "@/components/ui/states";
@@ -19,7 +22,6 @@ import { invalidateAsyncCache } from "@/hooks/use-v8-query";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { localize, useI18n } from "@/i18n";
 import { clusterProblem } from "@/pages/k8s/cluster-problem";
-import { cn } from "@/lib/utils";
 import { useK8sClusters, useSession } from "./k8s-data";
 import { CATEGORIES, age, clusterStatus, type K8sCluster } from "./k8s-format";
 import { K8sBackups } from "./k8s-backups";
@@ -94,11 +96,9 @@ function ClusterList({ onNavigate }: { onNavigate: (path: string) => void }) {
   }, [importing, list.length]);
   return (
     <main className="space-y-5">
-      {/* The workbench header already shows the page title and description. */}
-      <div className="flex flex-wrap items-center gap-2">
-        {admin && <Button size="sm" onClick={() => setAdding(true)}><Plus className="h-4 w-4" />{localize("新建 / 接入集群", "New / add cluster")}</Button>}
+      <PageActions primary={admin && <Button size="sm" onClick={() => setAdding(true)}><Plus className="h-4 w-4" />{localize("新建 / 接入集群", "New / add cluster")}</Button>}>
         <Button size="sm" variant="outline" onClick={refresh}><RefreshCw className="h-4 w-4" />{localize("刷新", "Refresh")}</Button>
-      </div>
+      </PageActions>
       {importing && list.length > 1 && <p className="rounded-md bg-primary/10 px-3 py-2 text-sm">{localize("选择要把 {app} 部署到的集群。", "Choose the cluster to deploy {app} to.", { app: importing })}</p>}
       {clusters.error && <ErrorNotice error={clusters.error} onRetry={refresh} />}
       {!clusters.loading && !clusters.error && list.length === 0 && (
@@ -207,7 +207,7 @@ function AddClusterDialog({ onClose, onAdded }: { onClose: () => void; onAdded: 
     }
   };
   const tab = (key: "install" | "agent" | "direct", label: string) => (
-    <PlainButton type="button" role="tab" aria-selected={mode === key} onClick={() => setMode(key)} className={cn("h-8 flex-1 rounded-md px-3 text-sm", mode === key ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{label}</PlainButton>
+    <TabBarItem active={mode === key} onClick={() => setMode(key)} className="flex-1">{label}</TabBarItem>
   );
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
@@ -217,11 +217,11 @@ function AddClusterDialog({ onClose, onAdded }: { onClose: () => void; onAdded: 
           <DialogDescription>{localize("面板会在集群里创建专用账号 server-panel 和三个面板角色组，之后只用这个账号访问集群。", "The panel creates its own account (server-panel) and three role groups in the cluster and uses only that account afterwards.")}</DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-4">
-          <div role="tablist" className="flex gap-0.5 rounded-lg bg-muted p-0.5">
+          <TabBar className="flex w-full">
             {tab("install", localize("新建 K3s 集群", "New K3s cluster"))}
             {tab("agent", localize("主机上的集群", "Cluster on a host"))}
             {tab("direct", localize("导入 kubeconfig", "Import kubeconfig"))}
-          </div>
+          </TabBar>
           <label className="block space-y-1.5 text-sm">
             <span className="font-medium">{localize("名称（可选）", "Name (optional)")}</span>
             <Input className={`w-auto ${input}`} value={name} maxLength={64} onChange={(event) => setName(event.target.value)} placeholder={mode === "agent" ? localize("默认使用主机名", "defaults to the host name") : localize("默认使用上下文名", "defaults to the context name")} />
@@ -395,14 +395,14 @@ function ClusterSettingsDialog({ cluster, onClose, onChanged }: { cluster: K8sCl
 function MapViews({ cluster }: { cluster: K8sCluster }) {
   const [view, setView] = useState<"apps" | "nodes">("apps");
   const option = (key: "apps" | "nodes", label: string) => (
-    <PlainButton type="button" role="tab" aria-selected={view === key} onClick={() => setView(key)} className={cn("h-8 rounded-md px-3 text-sm", view === key ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{label}</PlainButton>
+    <TabBarItem active={view === key} onClick={() => setView(key)}>{label}</TabBarItem>
   );
   return (
     <div className="space-y-3">
-      <div role="tablist" className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5">
+      <TabBar>
         {option("apps", localize("按应用", "By application"))}
         {option("nodes", localize("按节点", "By node"))}
-      </div>
+      </TabBar>
       {view === "apps" ? <AppTopology cluster={cluster} /> : <ClusterMap cluster={cluster} />}
     </div>
   );
@@ -430,14 +430,7 @@ function ClusterWorkspace({ clusterId, category, resource, onNavigate }: { clust
       </div>
       {cluster.status !== "online" && cluster.message && <ClusterProblemText message={cluster.message} detail className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive" />}
       <SectionPicker sections={tabs} current={category} onSelect={(id) => onNavigate(id === "overview" ? base : `${base}/${id}`)} />
-      <div role="tablist" className="hidden max-w-full flex-wrap gap-0.5 rounded-lg bg-muted p-0.5 md:inline-flex">
-        {tabs.map((tab) => (
-          <PlainButton key={tab.id} type="button" role="tab" aria-selected={category === tab.id} onClick={() => onNavigate(tab.id === "overview" ? base : `${base}/${tab.id}`)}
-            className={cn("h-9 shrink-0 rounded-md px-3 text-sm sm:px-4", category === tab.id ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground")}>
-            {localize(tab.zh, tab.en)}
-          </PlainButton>
-        ))}
-      </div>
+      <ModuleTabs className="max-md:hidden" label={cluster.name} value={category} onValueChange={(id) => onNavigate(id === "overview" ? base : `${base}/${id}`)} items={tabs.map((tab) => ({ value: tab.id, label: localize(tab.zh, tab.en) }))} max={10} />
       {category === "map" ? <MapViews cluster={cluster} /> : category === "monitoring" ? <K8sMonitoring cluster={cluster} /> : category === "projects" ? <K8sProjects cluster={cluster} /> : category === "helm" ? <HelmApps cluster={cluster} /> : category === "backups" ? <K8sBackups cluster={cluster} /> : category === "delivery" ? <Suspense fallback={<LoadingState />}><K8sDelivery cluster={cluster} admin={admin} /></Suspense> : category === "overview"
         ? <K8sOverview cluster={cluster} onOpen={(path) => onNavigate(`${base}/${path}`)} />
         : <K8sResources cluster={cluster} category={category} resources={resources} resource={resource} onResource={(name) => onNavigate(`${base}/${category}/${encodeURIComponent(name)}`)} />}

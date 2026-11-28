@@ -1,3 +1,4 @@
+import { ModuleTabs } from "@/components/ui/module-tabs";
 import { ErrorNotice } from "@/components/error-notice";
 import { HostLink } from "@/components/host-link";
 import { FilterBar, PageActions } from "@/components/page-shell";
@@ -219,7 +220,7 @@ export function ProductAuditPage() {
           <Button variant="outline" size="sm" onClick={() => audit.reload()}><RefreshCw className={cn("h-4 w-4", audit.loading && "animate-spin")} />{t("common.refresh")}</Button>
         </PageActions>
       </div>
-      <Segmented label={t("auditTimeline.viewTimeline")} value={view} onValueChange={setView} options={[{ value: "operations", label: t("auditTimeline.viewOperations") }, { value: "timeline", label: t("auditTimeline.viewTimeline") }, { value: "logs", label: t("logSearch.view") }, { value: "detect", label: t("auditDetect.view") }, ...(seesAll ? [{ value: "protect", label: t("auditKeep.view") }] : [])]} />
+      <ModuleTabs label={t("auditTimeline.viewTimeline")} value={view} onValueChange={setView} items={[{ value: "operations", label: t("auditTimeline.viewOperations") }, { value: "timeline", label: t("auditTimeline.viewTimeline") }, { value: "logs", label: t("logSearch.view") }, { value: "detect", label: t("auditDetect.view") }, ...(seesAll ? [{ value: "protect", label: t("auditKeep.view") }] : [])]} />
       {view === "protect" && seesAll ? (
         <Suspense fallback={<Loader2 className="mx-auto my-10 h-5 w-5 animate-spin text-muted-foreground" />}>
           <AuditKeep hostNames={hostNames} isAdmin={isAdmin} />

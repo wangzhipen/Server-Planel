@@ -1,4 +1,5 @@
 // Listening ports and connections, with the sensitive ones flagged.
+import { PageActions } from "@/components/page-shell";
 import { listenScope, normalizePortRow, portConflicts, portHolders, portUse, publishedContainerPorts, sortPorts, type PortUse } from "@/lib/host-network";
 import { openAppPath } from "@/lib/app-navigate";
 import { useRemembered } from "@/lib/remembered";
@@ -167,10 +168,10 @@ export function PortsPage({
                     <PlainButton type="button" aria-pressed={!connections} disabled={!state.ready || state.busy} onClick={() => void state.run("list")} className={`h-8 rounded-md px-3 text-xs ${!connections ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground"}`}>{tx("监听端口", "Listening")}</PlainButton>
                     <PlainButton type="button" aria-pressed={connections} disabled={!state.ready || state.busy} onClick={() => void state.run("connections")} className={`h-8 rounded-md px-3 text-xs ${connections ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground"}`}>{tx("当前连接", "Connections")}</PlainButton>
                   </div>
-                  <Button variant="outline" size="sm" onClick={() => void state.run(connections ? "connections" : "list")} disabled={!state.ready || state.busy}>
+                  <PageActions><Button variant="outline" size="sm" onClick={() => void state.run(connections ? "connections" : "list")} disabled={!state.ready || state.busy}>
                     <RefreshCw className={`h-4 w-4 ${state.busy ? "animate-spin" : ""}`} />
                     {t("common.refresh")}
-                  </Button>
+                  </Button></PageActions>
                 </div>
               </div>
             </CardHeader>

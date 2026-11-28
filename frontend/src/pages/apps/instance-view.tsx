@@ -269,6 +269,7 @@ export function InstanceView({
   return (
     <main className="space-y-5">
       <PageHeader
+        item
         title={item.name}
         description={t("apps.instanceDescription")}
         actions={

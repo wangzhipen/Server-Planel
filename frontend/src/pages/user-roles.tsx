@@ -1,8 +1,5 @@
 // The "what each role can do" table on the users page.
-import { useState } from "react";
-import { HelpCircle } from "lucide-react";
 import "@/i18n/pages/user-roles";
-import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useI18n } from "@/i18n";
@@ -19,13 +16,12 @@ const rows: [string, string[]][] = [
   ["admin", ["yes", "no", "no", "no", "no"]],
 ];
 
-export function RoleTableButton() {
+/** The page owns whether it is open: its button sits in a menu that closes. */
+export function RoleTableDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const { t } = useI18n();
-  const [open, setOpen] = useState(false);
   return (
     <>
-      <Button variant="outline" onClick={() => setOpen(true)}><HelpCircle className="h-4 w-4" />{t("userRoles.button")}</Button>
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="max-w-4xl">
           <DialogHeader>
             <DialogTitle>{t("userRoles.title")}</DialogTitle>

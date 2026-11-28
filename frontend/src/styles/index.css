@@ -623,6 +623,12 @@ kbd {
 .page-bar-actions :is(button, select, input) { height: 2.25rem; min-height: 0; padding-block: 0; }
 /* The page's own host picker stands in for the header's general one. */
 .page-bar-slot:not(:empty) + .header-host-select { display: none; }
+/* Beside page actions the search box and the client button are icons, so the
+   page name keeps its room (a host page also has the host list at its left). */
+@media (max-width: 1535px) {
+  .page-bar-slot:not(:empty) ~ .header-search { width: auto; }
+  .page-bar-slot:not(:empty) ~ :is(.header-search, .header-install) > :is(span, kbd) { display: none; }
+}
 
 /* Backdrop themes (backdrops.css) take their colours from the palette. With
    one chosen, the shell's own surfaces turn translucent so it shows through;

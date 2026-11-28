@@ -98,7 +98,7 @@ export function Header({
           type="button"
           aria-label={t("header.search")}
           onClick={() => onNavigate("/search")}
-          className="group mr-1 flex h-9 items-center gap-2 rounded-full border border-border/80 bg-card px-3 text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground lg:w-52"
+          className="header-search group mr-1 flex h-9 items-center gap-2 rounded-full border border-border/80 bg-card px-3 text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground lg:w-52"
         >
           <Search className="h-4 w-4 shrink-0" />
           <span className="hidden flex-1 text-left lg:inline">{t("header.search")}…</span>
@@ -110,7 +110,7 @@ export function Header({
             type="button"
             variant="outline"
             size="sm"
-            className="hidden h-9 gap-1.5 sm:inline-flex"
+            className="header-install hidden h-9 gap-1.5 sm:inline-flex"
             aria-label={t("installClient.button")}
             title={t("installClient.button")}
             onClick={() => setInstallOpen(true)}

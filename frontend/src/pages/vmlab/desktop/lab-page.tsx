@@ -1,4 +1,5 @@
 // The desktop VM lab: machines, the selected one's detail and the jobs bar.
+import { PageActions } from "@/components/page-shell";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, Camera, Layers, Copy, Cpu, Download, FileArchive, FolderInput, HardDrive, Loader2, MemoryStick, Monitor, PackageOpen, Pause, Play, Plus, Power, RefreshCw, RotateCw, Server, Square, TerminalSquare, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -229,8 +230,7 @@ export function DesktopVMLab({ onNavigate }: { onNavigate: (path: string) => voi
         <span className="text-xs text-muted-foreground">{tx("运行中 {n} / {all} 台", "{n} of {all} running", { n: live.length, all: machines.length })}</span>
         <div className="ml-auto flex flex-wrap gap-2">
           <TaskCenter tasks={tasks} scope="desktop" />
-          <Button variant="outline" size="sm" disabled={!ready} onClick={() => setImporting(true)}><PackageOpen className="h-4 w-4" />{tx("导入", "Import")}</Button>
-          <Button size="sm" disabled={!ready} onClick={() => setCreating(true)}><Plus className="h-4 w-4" />{tx("新建虚拟机", "New machine")}</Button>
+          <PageActions primary={<Button size="sm" disabled={!ready} onClick={() => setCreating(true)}><Plus className="h-4 w-4" />{tx("新建虚拟机", "New machine")}</Button>}><Button variant="outline" size="sm" disabled={!ready} onClick={() => setImporting(true)}><PackageOpen className="h-4 w-4" />{tx("导入", "Import")}</Button></PageActions>
         </div>
       </div>
 

@@ -1,4 +1,5 @@
 // The provider registry page.
+import { PageActions } from "@/components/page-shell";
 import { ErrorNotice } from "@/components/error-notice";
 import { FormEvent, useMemo, useState } from "react";
 import { Loader2, PlugZap, RefreshCw, ShieldCheck } from "lucide-react";
@@ -186,12 +187,7 @@ export function ProviderRegistryPage() {
             {t("provider.description")}
           </p>
         </div>
-        <div className="flex gap-2">
-          <Button variant="outline" onClick={providers.reload}>
-            <RefreshCw className="h-4 w-4" />
-            {t("common.refresh")}
-          </Button>
-          <Button
+        <PageActions primary={<Button
             onClick={() => {
               resetForm();
               window.setTimeout(
@@ -205,8 +201,12 @@ export function ProviderRegistryPage() {
           >
             <PlugZap className="h-4 w-4" />
             {t("provider.add")}
+          </Button>}>
+          <Button variant="outline" onClick={providers.reload}>
+            <RefreshCw className="h-4 w-4" />
+            {t("common.refresh")}
           </Button>
-        </div>
+        </PageActions>
       </div>
       <Card className="border-primary/20 bg-primary/5">
         <CardContent className="flex gap-3 pt-5 text-sm text-muted-foreground">
