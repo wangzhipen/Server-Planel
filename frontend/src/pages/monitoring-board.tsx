@@ -1,3 +1,4 @@
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { hostDisplayName } from "@/lib/host-name";
 import { cn } from "@/lib/utils";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -210,30 +211,30 @@ function TopHistoryPanel({ hostId, window }: { hostId: string; window: BoardWind
         ? tx("这段时间没有记录。升级后开始积累；SSH 主机在面板读取监控时记录。", "Nothing recorded in this period. Records build up after the upgrade; SSH hosts are recorded while the panel samples them.")
         : tx("这段时间没有记录。只记录装有 Docker 且有运行中容器的 Linux 主机。", "Nothing recorded in this period. Only Linux hosts with Docker and running containers are recorded.")}</p>
       : <div className="overflow-x-auto">
-        <table className="w-full min-w-[560px] text-xs">
-          <thead className="text-left text-muted-foreground">
-            <tr className="border-b">
-              <th className="py-1.5 pr-2 font-medium">{kind === "process" ? tx("进程", "Process") : tx("容器", "Container")}</th>
-              <th className="px-2 text-right font-medium">{tx("平均 CPU", "Avg CPU")}</th>
-              <th className="px-2 text-right font-medium">{tx("最高 CPU", "Peak CPU")}</th>
-              <th className="px-2 font-medium">{tx("最高时刻", "Peak at")}</th>
-              <th className="px-2 text-right font-medium">{tx("平均内存", "Avg memory")}</th>
-              <th className="px-2 text-right font-medium">{tx("最高内存", "Peak memory")}</th>
-              <th className="pl-2 text-right font-medium" title={tx("在多少比例的记录中位列前十", "Share of records it was among the top ten")}>{tx("上榜", "Present")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.items.map((item) => <tr key={item.name} className="border-b last:border-0">
-              <td className="max-w-[16rem] truncate py-1.5 pr-2 font-mono" title={item.user ? `${item.name} (${item.user})` : item.name}>{item.name}{item.user ? <span className="ml-1 text-muted-foreground">{item.user}</span> : null}</td>
-              <td className="px-2 text-right tabular-nums">{percent(item.avgCpu)}</td>
-              <td className="px-2 text-right tabular-nums">{percent(item.maxCpu)}</td>
-              <td className="px-2 text-muted-foreground">{item.peakAt ? formatTimestamp(new Date(item.peakAt * 1000).toISOString()) : "—"}</td>
-              <td className="px-2 text-right tabular-nums">{percent(item.avgMemory)}</td>
-              <td className="px-2 text-right tabular-nums">{percent(item.maxMemory)}</td>
-              <td className="pl-2 text-right tabular-nums">{Math.round(item.seen * 100)}%</td>
-            </tr>)}
-          </tbody>
-        </table>
+        <Table dense className="min-w-[560px]">
+          <TableHeader>
+            <TableRow>
+              <TableHead>{kind === "process" ? tx("进程", "Process") : tx("容器", "Container")}</TableHead>
+              <TableHead className="text-right">{tx("平均 CPU", "Avg CPU")}</TableHead>
+              <TableHead className="text-right">{tx("最高 CPU", "Peak CPU")}</TableHead>
+              <TableHead>{tx("最高时刻", "Peak at")}</TableHead>
+              <TableHead className="text-right">{tx("平均内存", "Avg memory")}</TableHead>
+              <TableHead className="text-right">{tx("最高内存", "Peak memory")}</TableHead>
+              <TableHead className="text-right" title={tx("在多少比例的记录中位列前十", "Share of records it was among the top ten")}>{tx("上榜", "Present")}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {data.items.map((item) => <TableRow key={item.name}>
+              <TableCell className="max-w-[16rem] truncate font-mono" title={item.user ? `${item.name} (${item.user})` : item.name}>{item.name}{item.user ? <span className="ml-1 text-muted-foreground">{item.user}</span> : null}</TableCell>
+              <TableCell className="text-right tabular-nums">{percent(item.avgCpu)}</TableCell>
+              <TableCell className="text-right tabular-nums">{percent(item.maxCpu)}</TableCell>
+              <TableCell className="text-muted-foreground">{item.peakAt ? formatTimestamp(new Date(item.peakAt * 1000).toISOString()) : "—"}</TableCell>
+              <TableCell className="text-right tabular-nums">{percent(item.avgMemory)}</TableCell>
+              <TableCell className="text-right tabular-nums">{percent(item.maxMemory)}</TableCell>
+              <TableCell className="text-right tabular-nums">{Math.round(item.seen * 100)}%</TableCell>
+            </TableRow>)}
+          </TableBody>
+        </Table>
         <p className="mt-1 text-micro text-muted-foreground">{tx("基于 {count} 次记录；同名进程合并计算", "From {count} records; processes with the same name are added up", { count: data.samples })}{result.error ? ` · ${errorMessage(result.error, t)}` : ""}</p>
       </div>}
   </section>;

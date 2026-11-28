@@ -1,3 +1,4 @@
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import { StatusDomainField, cleanStatusDomain } from "@/pages/probe-status-domain";
 import { useEffect, useState } from "react";
@@ -82,26 +83,26 @@ export function MaintenanceEditor({ value, onChange }: { value: Window[]; onChan
 export function NodeStatsTable({ stats }: { stats: NodeStat[] }) {
   const { tx } = useI18n();
   if (!stats.length) return <p className="text-sm text-muted-foreground">{tx("近 24 小时还没有数据", "No data in the last 24 hours")}</p>;
-  const head = "px-2 py-1.5 text-right text-xs font-normal text-muted-foreground";
+  const head = "text-right";
   return (
-    <div className="overflow-x-auto rounded-lg border">
-      <table className="w-full min-w-[640px] text-sm">
-        <thead className="bg-muted/40"><tr><th className={cn(head, "text-left")}>{tx("节点", "Node")}</th><th className={head}>{tx("可用率", "Availability")}</th><th className={head}>{tx("次数", "Runs")}</th><th className={head}>{tx("平均", "Avg")}</th><th className={head}>P50</th><th className={head}>P95</th><th className={head}>P99</th><th className={head}>{tx("最慢", "Max")}</th></tr></thead>
-        <tbody className="tabular-nums">
+    <div className="overflow-x-auto">
+      <Table className="min-w-[640px]">
+        <TableHeader><TableRow><TableHead className={cn(head, "text-left")}>{tx("节点", "Node")}</TableHead><TableHead className={head}>{tx("可用率", "Availability")}</TableHead><TableHead className={head}>{tx("次数", "Runs")}</TableHead><TableHead className={head}>{tx("平均", "Avg")}</TableHead><TableHead className={head}>P50</TableHead><TableHead className={head}>P95</TableHead><TableHead className={head}>P99</TableHead><TableHead className={head}>{tx("最慢", "Max")}</TableHead></TableRow></TableHeader>
+        <TableBody className="tabular-nums">
           {stats.map((stat) => (
-            <tr key={stat.node} className={cn("border-t", stat.node === "*" && "bg-muted/20 font-medium")}>
-              <td className="px-2 py-1.5">{stat.name || stat.node}</td>
-              <td className={cn("px-2 py-1.5 text-right", stat.availability >= 0 && stat.availability < 99 && "text-warning", stat.availability >= 0 && stat.availability < 95 && "text-destructive")}>{pct(stat.availability)}</td>
-              <td className="px-2 py-1.5 text-right text-muted-foreground">{stat.ok}/{stat.runs}</td>
-              <td className="px-2 py-1.5 text-right">{stat.ok ? fmtMs(stat.avgMs) : "—"}</td>
-              <td className="px-2 py-1.5 text-right">{stat.ok ? fmtMs(stat.p50Ms) : "—"}</td>
-              <td className="px-2 py-1.5 text-right">{stat.ok ? fmtMs(stat.p95Ms) : "—"}</td>
-              <td className="px-2 py-1.5 text-right">{stat.ok ? fmtMs(stat.p99Ms) : "—"}</td>
-              <td className="px-2 py-1.5 text-right">{stat.ok ? fmtMs(stat.maxMs) : "—"}</td>
-            </tr>
+            <TableRow key={stat.node} className={cn(stat.node === "*" && "bg-muted/20 font-medium")}>
+              <TableCell>{stat.name || stat.node}</TableCell>
+              <TableCell className={cn("text-right", stat.availability >= 0 && stat.availability < 99 && "text-warning", stat.availability >= 0 && stat.availability < 95 && "text-destructive")}>{pct(stat.availability)}</TableCell>
+              <TableCell className="text-right text-muted-foreground">{stat.ok}/{stat.runs}</TableCell>
+              <TableCell className="text-right">{stat.ok ? fmtMs(stat.avgMs) : "—"}</TableCell>
+              <TableCell className="text-right">{stat.ok ? fmtMs(stat.p50Ms) : "—"}</TableCell>
+              <TableCell className="text-right">{stat.ok ? fmtMs(stat.p95Ms) : "—"}</TableCell>
+              <TableCell className="text-right">{stat.ok ? fmtMs(stat.p99Ms) : "—"}</TableCell>
+              <TableCell className="text-right">{stat.ok ? fmtMs(stat.maxMs) : "—"}</TableCell>
+            </TableRow>
           ))}
-        </tbody>
-      </table>
+        </TableBody>
+      </Table>
     </div>
   );
 }

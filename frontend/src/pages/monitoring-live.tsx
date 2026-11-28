@@ -1,3 +1,4 @@
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { uiLocale } from "@/lib/formatters";
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { AlertTriangle, CheckCircle2, Cpu, HardDrive, Network, Pause, Play, ShieldAlert } from "lucide-react";
@@ -211,10 +212,10 @@ function FocusChart({ points, view }: { points: LivePoint[]; view: ChartView }) 
         <span>{points.length ? clock(points[points.length - 1].at) : ""}</span>
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full text-xs">
-          <thead><tr className="text-muted-foreground"><th className="py-1 text-left font-normal">{tx("指标", "Metric")}</th><th className="text-right font-normal">{tx("最小", "Min")}</th><th className="text-right font-normal">{tx("平均", "Avg")}</th><th className="text-right font-normal">{tx("最大", "Max")}</th></tr></thead>
-          <tbody>{stats.map((item) => <tr key={item.key} className="border-t"><td className="py-1.5"><span className="mr-2 inline-block h-2 w-2 rounded-full" style={{ backgroundColor: item.color }} />{item.label}</td><td className="text-right tabular-nums">{view.format(item.min)}</td><td className="text-right tabular-nums">{view.format(item.avg)}</td><td className="text-right tabular-nums">{view.format(item.max)}</td></tr>)}</tbody>
-        </table>
+        <Table dense>
+          <TableHeader><TableRow><TableHead>{tx("指标", "Metric")}</TableHead><TableHead className="text-right">{tx("最小", "Min")}</TableHead><TableHead className="text-right">{tx("平均", "Avg")}</TableHead><TableHead className="text-right">{tx("最大", "Max")}</TableHead></TableRow></TableHeader>
+          <TableBody>{stats.map((item) => <TableRow key={item.key}><TableCell><span className="mr-2 inline-block h-2 w-2 rounded-full" style={{ backgroundColor: item.color }} />{item.label}</TableCell><TableCell className="text-right tabular-nums">{view.format(item.min)}</TableCell><TableCell className="text-right tabular-nums">{view.format(item.avg)}</TableCell><TableCell className="text-right tabular-nums">{view.format(item.max)}</TableCell></TableRow>)}</TableBody>
+        </Table>
       </div>
     </div>
   );

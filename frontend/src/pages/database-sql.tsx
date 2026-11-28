@@ -1,3 +1,4 @@
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import { useEffect, useRef, useState } from "react";
 import { Download, History, Loader2, Lock, LockOpen, Play, Search, Trash2 } from "lucide-react";
@@ -270,21 +271,21 @@ export function DatabaseSQL({ hostId, engine, port, credentialId, databases }: {
             {result.output && <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg border bg-muted/30 p-2 font-mono text-xs">{result.output}</pre>}
             {result.columns.length > 0 && (
               <div className="max-h-[calc(var(--panel-viewport-height,100dvh)-22rem)] overflow-auto rounded-lg border">
-                <table className="w-full border-collapse text-xs">
-                  <thead className="sticky top-0 bg-muted">
-                    <tr>{result.columns.map((column, index) => <th key={index} className="whitespace-nowrap border-b px-2 py-1.5 text-left font-medium">{column.name}</th>)}</tr>
-                  </thead>
-                  <tbody>
+                <Table wrapper={{ className: "overflow-visible rounded-none border-0" }} dense>
+                  <TableHeader className="sticky top-0 bg-muted">
+                    <TableRow>{result.columns.map((column, index) => <TableHead key={index} className="whitespace-nowrap">{column.name}</TableHead>)}</TableRow>
+                  </TableHeader>
+                  <TableBody>
                     {shown.map((row, rowIndex) => (
-                      <tr key={rowIndex} className="odd:bg-background even:bg-muted/20 hover:bg-primary/5">
+                      <TableRow key={rowIndex} className="odd:bg-background even:bg-muted/20">
                         {result.columns.map((_, index) => {
                           const cell = row[index] ?? null;
-                          return <td key={index} title={cell ?? "NULL"} className="max-w-xs truncate border-b px-2 py-1 font-mono">{cell === null ? <span className="italic text-muted-foreground">NULL</span> : cell}</td>;
+                          return <TableCell key={index} title={cell ?? "NULL"} className="max-w-xs truncate font-mono">{cell === null ? <span className="italic text-muted-foreground">NULL</span> : cell}</TableCell>;
                         })}
-                      </tr>
+                      </TableRow>
                     ))}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
                 {shown.length === 0 && <p className="p-4 text-center text-xs text-muted-foreground">{filter ? tx("没有匹配的行", "No matching rows") : tx("没有返回行", "No rows")}</p>}
               </div>
             )}

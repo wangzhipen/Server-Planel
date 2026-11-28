@@ -1,3 +1,4 @@
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ErrorNotice } from "@/components/error-notice";
 import { useMemo, useState } from "react";
 import { Activity, Gauge, Globe2, Loader2, ShieldCheck } from "lucide-react";
@@ -75,20 +76,20 @@ export function FirewallHits({ hostId }: { hostId: string }) {
             {hits.data.policies.length > 0 && <div className="flex flex-wrap gap-2 text-xs">{hits.data.policies.filter((item) => ["INPUT", "FORWARD", "OUTPUT"].includes(item.chain)).map((item) => <span key={`${item.source}-${item.chain}`} className="rounded-md border px-2 py-1"><span className="text-muted-foreground">{item.source} {item.chain}</span> {tx("默认", "default")} <Badge variant={item.policy === "ACCEPT" ? "secondary" : "warning"}>{item.policy}</Badge> {tx("落到默认 {n} 包", "{n} packets fell through", { n: formatNumber(item.packets) })}</span>)}</div>}
             {rows.length ? (
               <div className="max-h-[28rem] overflow-auto rounded-lg border">
-                <table className="w-full text-xs">
-                  <thead className="sticky top-0 bg-muted text-left"><tr><th className="px-2 py-1.5">{tx("链", "Chain")}</th><th className="px-2">{tx("动作", "Action")}</th><th className="px-2">{tx("规则", "Rule")}</th><th className="px-2 text-right">{tx("包", "Packets")}</th><th className="px-2 text-right">{tx("流量", "Bytes")}</th></tr></thead>
-                  <tbody>
+                <Table wrapper={{ className: "overflow-visible rounded-none border-0" }} dense>
+                  <TableHeader className="sticky top-0 bg-muted"><TableRow><TableHead>{tx("链", "Chain")}</TableHead><TableHead>{tx("动作", "Action")}</TableHead><TableHead>{tx("规则", "Rule")}</TableHead><TableHead className="text-right">{tx("包", "Packets")}</TableHead><TableHead className="text-right">{tx("流量", "Bytes")}</TableHead></TableRow></TableHeader>
+                  <TableBody>
                     {rows.slice(0, 400).map((hit, index) => (
-                      <tr key={index} className={cn("border-t", hit.packets === 0 && "text-muted-foreground")}>
-                        <td className="whitespace-nowrap px-2 py-1 font-mono">{hit.chain}{hit.source !== "iptables" && <span className="ml-1 text-muted-foreground">{hit.source}</span>}</td>
-                        <td className="px-2"><Badge variant={/^(accept|ACCEPT)$/.test(hit.target) ? "success" : /^(drop|DROP|reject|REJECT)$/.test(hit.target) ? "danger" : "outline"}>{hit.target || "—"}</Badge></td>
-                        <td className="max-w-[28rem] break-all px-2 font-mono">{[hit.proto, hit.from && hit.from !== "0.0.0.0/0" && hit.from !== "::/0" ? `from ${hit.from}` : "", hit.to && hit.to !== "0.0.0.0/0" && hit.to !== "::/0" ? `to ${hit.to}` : "", hit.match].filter(Boolean).join(" ") || tx("全部流量", "all traffic")}</td>
-                        <td className="px-2 text-right tabular-nums">{hit.packets ? formatNumber(hit.packets) : tx("从未命中", "never")}</td>
-                        <td className="px-2 text-right tabular-nums">{hit.bytes ? formatBytes(hit.bytes) : ""}</td>
-                      </tr>
+                      <TableRow key={index} className={cn(hit.packets === 0 && "text-muted-foreground")}>
+                        <TableCell className="whitespace-nowrap font-mono">{hit.chain}{hit.source !== "iptables" && <span className="ml-1 text-muted-foreground">{hit.source}</span>}</TableCell>
+                        <TableCell><Badge variant={/^(accept|ACCEPT)$/.test(hit.target) ? "success" : /^(drop|DROP|reject|REJECT)$/.test(hit.target) ? "danger" : "outline"}>{hit.target || "—"}</Badge></TableCell>
+                        <TableCell className="max-w-[28rem] break-all font-mono">{[hit.proto, hit.from && hit.from !== "0.0.0.0/0" && hit.from !== "::/0" ? `from ${hit.from}` : "", hit.to && hit.to !== "0.0.0.0/0" && hit.to !== "::/0" ? `to ${hit.to}` : "", hit.match].filter(Boolean).join(" ") || tx("全部流量", "all traffic")}</TableCell>
+                        <TableCell className="text-right tabular-nums">{hit.packets ? formatNumber(hit.packets) : tx("从未命中", "never")}</TableCell>
+                        <TableCell className="text-right tabular-nums">{hit.bytes ? formatBytes(hit.bytes) : ""}</TableCell>
+                      </TableRow>
                     ))}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
               </div>
             ) : <p className="text-sm text-muted-foreground">{hits.data.hits.length ? tx("没有符合条件的规则", "No matching rules") : tx("没有读到带计数的规则（未启用防火墙，或 nftables 规则没有 counter）", "No rules with counters (no firewall, or nftables rules without a counter)")}</p>}
           </>
@@ -149,26 +150,26 @@ export function DnsCompare({ hostId }: { hostId: string }) {
         {result && (
           <>
             <p className={cn("text-sm", groups.count > 1 ? "text-warning" : "text-success")}>{groups.count === 0 ? tx("所有公共 DNS 都没有返回 {t} 记录", "No public resolver returned a {t} record", { t: result.type }) : groups.count === 1 ? tx("各公共 DNS 返回一致", "The public resolvers agree") : tx("公共 DNS 返回了 {n} 种不同结果（可能是按地区解析、CDN，或记录还在生效中）", "The public resolvers returned {n} different answers (geo DNS, a CDN, or a change still propagating)", { n: groups.count })}</p>
-            <div className="overflow-auto rounded-lg border">
-              <table className="w-full text-sm">
-                <thead className="bg-muted text-left text-xs"><tr><th className="px-2 py-1.5">{tx("解析服务器", "Resolver")}</th><th className="px-2">{tx("结果", "Answer")}</th><th className="px-2 text-right">{tx("耗时", "Time")}</th></tr></thead>
-                <tbody>
+            <div className="overflow-auto">
+              <Table>
+                <TableHeader><TableRow><TableHead>{tx("解析服务器", "Resolver")}</TableHead><TableHead>{tx("结果", "Answer")}</TableHead><TableHead className="text-right">{tx("耗时", "Time")}</TableHead></TableRow></TableHeader>
+                <TableBody>
                   {(result.type === "A" || result.type === "AAAA") && (
-                    <tr className="border-t bg-primary/5">
-                      <td className="px-2 py-1.5">{tx("这台主机", "This host")}<span className="block text-xs text-muted-foreground">getent · /etc/hosts</span></td>
-                      <td className="break-all px-2 font-mono text-xs">{result.hostError ? <span className="text-destructive">{result.hostError}</span> : result.host.length ? <span className={cn(groups.common && hostKey !== groups.common && "text-warning")}>{result.host.join("  ")}</span> : <span className="text-muted-foreground">{tx("无法解析", "Not resolved")}</span>}</td>
-                      <td />
-                    </tr>
+                    <TableRow className="bg-primary/5">
+                      <TableCell>{tx("这台主机", "This host")}<span className="block text-xs text-muted-foreground">getent · /etc/hosts</span></TableCell>
+                      <TableCell className="break-all font-mono text-xs">{result.hostError ? <span className="text-destructive">{result.hostError}</span> : result.host.length ? <span className={cn(groups.common && hostKey !== groups.common && "text-warning")}>{result.host.join("  ")}</span> : <span className="text-muted-foreground">{tx("无法解析", "Not resolved")}</span>}</TableCell>
+                      <TableCell />
+                    </TableRow>
                   )}
                   {result.answers.map((answer) => (
-                    <tr key={answer.resolver.id} className="border-t">
-                      <td className="px-2 py-1.5">{answer.resolver.name}<span className="block font-mono text-xs text-muted-foreground">{answer.resolver.address}</span></td>
-                      <td className="break-all px-2 font-mono text-xs">{answer.error ? <span className="text-destructive">{/no such host/i.test(answer.error) ? tx("不存在该记录", "No such record") : /timeout|i\/o/i.test(answer.error) ? tx("超时", "Timed out") : answer.error}</span> : <span className={cn(groups.count > 1 && answer.records.join(",") !== groups.common && "text-warning")}>{answer.records.join("  ") || "—"}</span>}</td>
-                      <td className="px-2 text-right text-xs tabular-nums">{answer.ms} ms</td>
-                    </tr>
+                    <TableRow key={answer.resolver.id}>
+                      <TableCell>{answer.resolver.name}<span className="block font-mono text-xs text-muted-foreground">{answer.resolver.address}</span></TableCell>
+                      <TableCell className="break-all font-mono text-xs">{answer.error ? <span className="text-destructive">{/no such host/i.test(answer.error) ? tx("不存在该记录", "No such record") : /timeout|i\/o/i.test(answer.error) ? tx("超时", "Timed out") : answer.error}</span> : <span className={cn(groups.count > 1 && answer.records.join(",") !== groups.common && "text-warning")}>{answer.records.join("  ") || "—"}</span>}</TableCell>
+                      <TableCell className="text-right text-xs tabular-nums">{answer.ms} ms</TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </div>
           </>
         )}

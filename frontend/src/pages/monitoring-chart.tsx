@@ -1,3 +1,4 @@
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
 import { formatBytes, formatRate, formatTimestamp } from "@/lib/formatters";
 import { useI18n } from "@/i18n";
@@ -270,24 +271,24 @@ export function TimeSeriesChart({ title, series, unit, stack, max, from, to, onZ
     </div>
     {usual.some((item) => item.stretches.length) ? <p className="mt-1 text-micro text-destructive">{tx("红色区域：偏离过去一周常态（均值 ±3 倍标准差）", "Red: outside the past week's usual range (mean ± 3 standard deviations)")}</p> : null}
     <div className="mt-1 max-h-32 overflow-y-auto text-xs">
-      <table className="w-full tabular-nums">
-        <thead className="sticky top-0 bg-card text-micro text-muted-foreground"><tr>
-          <th className="py-0.5 pl-1 text-left font-normal" title={tx("点击隐藏", "Click to hide")}>{tx("序列", "Series")}</th>
-          <th className="w-16 whitespace-nowrap text-right font-normal">{tx("当前", "Last")}</th>
-          <th className="w-16 whitespace-nowrap text-right font-normal">{tx("平均", "Avg")}</th>
-          <th className="w-16 whitespace-nowrap pr-1 text-right font-normal">{tx("最大", "Max")}</th>
-        </tr></thead>
-        <tbody>{series.map((item, index) => <tr key={`${item.name}${index}`} className={`cursor-pointer hover:bg-muted/60 ${hidden.has(index) ? "text-muted-foreground line-through" : ""}`}
+      <Table wrapper={{ className: "overflow-visible rounded-none border-0" }} className="tabular-nums">
+        <TableHeader className="sticky top-0 bg-card"><TableRow>
+          <TableHead title={tx("点击隐藏", "Click to hide")}>{tx("序列", "Series")}</TableHead>
+          <TableHead className="w-16 whitespace-nowrap text-right">{tx("当前", "Last")}</TableHead>
+          <TableHead className="w-16 whitespace-nowrap text-right">{tx("平均", "Avg")}</TableHead>
+          <TableHead className="w-16 whitespace-nowrap text-right">{tx("最大", "Max")}</TableHead>
+        </TableRow></TableHeader>
+        <TableBody>{series.map((item, index) => <TableRow key={`${item.name}${index}`} className={`cursor-pointer ${hidden.has(index) ? "text-muted-foreground line-through" : ""}`}
           onClick={() => setHidden((current) => { const next = new Set(current); if (next.has(index)) next.delete(index); else next.add(index); return next; })}>
-          <td className="max-w-0 truncate py-0.5 pl-1" title={seriesName(item)}>
+          <TableCell className="max-w-0 truncate" title={seriesName(item)}>
             <svg width={16} height={8} className="mr-1.5 inline-block align-middle" aria-hidden="true"><line x1={0} x2={16} y1={4} y2={4} stroke={hidden.has(index) ? "hsl(var(--muted-foreground))" : seriesColor(index)} strokeWidth={3} strokeLinecap="round" strokeDasharray={seriesDash(index)} /></svg>
             <PlainButton type="button" className="align-middle" aria-pressed={!hidden.has(index)}>{seriesName(item)}</PlainButton>
-          </td>
-          <td className="whitespace-nowrap text-right">{formatPanelValue(stats[index].last, unit)}</td>
-          <td className="whitespace-nowrap text-right">{formatPanelValue(stats[index].avg, unit)}</td>
-          <td className="whitespace-nowrap pr-1 text-right">{formatPanelValue(stats[index].max, unit)}</td>
-        </tr>)}</tbody>
-      </table>
+          </TableCell>
+          <TableCell className="whitespace-nowrap text-right">{formatPanelValue(stats[index].last, unit)}</TableCell>
+          <TableCell className="whitespace-nowrap text-right">{formatPanelValue(stats[index].avg, unit)}</TableCell>
+          <TableCell className="whitespace-nowrap text-right">{formatPanelValue(stats[index].max, unit)}</TableCell>
+        </TableRow>)}</TableBody>
+      </Table>
     </div>
   </div>;
 }

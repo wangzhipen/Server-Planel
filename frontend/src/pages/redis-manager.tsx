@@ -1,3 +1,4 @@
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import { useEffect, useRef, useState } from "react";
 import { Database, Loader2, RefreshCw, Search, Trash2 } from "lucide-react";
@@ -325,7 +326,7 @@ export function RedisManager({ hostId }: { hostId: string }) {
                   ) : value.type === "string" ? (
                     <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-all rounded bg-muted/40 p-2 font-mono text-xs">{value.value}{value.length > 65536 ? `\n… ${tx("只显示前 64 KB", "first 64 KB shown")}` : ""}</pre>
                   ) : value.type === "hash" || value.type === "zset" ? (
-                    <table className="w-full text-xs"><tbody>{pairs(value.items).map(([left, right], index) => <tr key={index} className="border-b align-top"><td className="break-all py-1 pr-3 font-mono font-medium">{value.type === "zset" ? right : left}</td><td className="break-all py-1 font-mono">{value.type === "zset" ? left : right}</td></tr>)}</tbody></table>
+                    <Table dense><TableBody>{pairs(value.items).map(([left, right], index) => <TableRow key={index} className="align-top"><TableCell className="break-all font-mono font-medium">{value.type === "zset" ? right : left}</TableCell><TableCell className="break-all font-mono">{value.type === "zset" ? left : right}</TableCell></TableRow>)}</TableBody></Table>
                   ) : value.type === "list" || value.type === "set" ? (
                     <ol className="max-h-96 space-y-0.5 overflow-auto font-mono text-xs">{(value.items || []).map((item, index) => <li key={index} className="break-all rounded bg-muted/30 px-2 py-0.5">{String(item)}</li>)}</ol>
                   ) : (
@@ -341,8 +342,8 @@ export function RedisManager({ hostId }: { hostId: string }) {
         ) : (
           <div className="overflow-x-auto rounded-md border">
             {!slow ? <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin text-muted-foreground" /> : !slow.length ? <p className="px-3 py-6 text-center text-sm text-muted-foreground">{tx("没有慢查询记录", "No slow queries recorded")}</p> : (
-              <table className="w-full text-xs"><thead><tr className="border-b bg-muted/30 text-left"><th className="px-3 py-1.5">{tx("时间", "Time")}</th><th className="px-3 py-1.5 text-right">{tx("耗时", "Duration")}</th><th className="px-3 py-1.5">{tx("命令", "Command")}</th></tr></thead>
-                <tbody>{slow.map((entry) => <tr key={entry.id} className="border-b"><td className="whitespace-nowrap px-3 py-1">{formatTimestamp(new Date(entry.time * 1000).toISOString())}</td><td className="px-3 py-1 text-right font-mono">{(entry.durationUs / 1000).toFixed(1)} ms</td><td className="break-all px-3 py-1 font-mono">{(entry.command || []).join(" ").slice(0, 300)}</td></tr>)}</tbody></table>
+              <Table dense><TableHeader><TableRow><TableHead>{tx("时间", "Time")}</TableHead><TableHead className="text-right">{tx("耗时", "Duration")}</TableHead><TableHead>{tx("命令", "Command")}</TableHead></TableRow></TableHeader>
+                <TableBody>{slow.map((entry) => <TableRow key={entry.id}><TableCell className="whitespace-nowrap">{formatTimestamp(new Date(entry.time * 1000).toISOString())}</TableCell><TableCell className="text-right font-mono">{(entry.durationUs / 1000).toFixed(1)} ms</TableCell><TableCell className="break-all font-mono">{(entry.command || []).join(" ").slice(0, 300)}</TableCell></TableRow>)}</TableBody></Table>
             )}
           </div>
         )}

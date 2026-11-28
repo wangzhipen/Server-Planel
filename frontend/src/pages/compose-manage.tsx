@@ -1,3 +1,4 @@
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import { ErrorNotice } from "@/components/error-notice";
 import { ObjectHistory } from "@/components/object-history";
@@ -169,20 +170,20 @@ export function ComposeManageDialog({ hostId, file, name, onClose }: { hostId: s
                   </div>
                 </div>
                 {data.psError ? <p className="text-sm text-destructive">{data.psError}</p> : !data.services.length ? <p className="text-sm text-muted-foreground">{tx("还没有容器，部署后这里会显示每个服务的状态。", "No containers yet; each service shows here once deployed.")}</p> : (
-                  <div className="overflow-auto rounded-lg border">
-                    <table className="w-full text-sm">
-                      <thead className="bg-muted text-left text-xs"><tr><th className="px-2 py-1.5">{tx("服务", "Service")}</th><th className="px-2">{tx("状态", "State")}</th><th className="px-2">{tx("镜像", "Image")}</th><th className="px-2">{tx("端口", "Ports")}</th></tr></thead>
-                      <tbody>
+                  <div className="overflow-auto">
+                    <Table>
+                      <TableHeader><TableRow><TableHead>{tx("服务", "Service")}</TableHead><TableHead>{tx("状态", "State")}</TableHead><TableHead>{tx("镜像", "Image")}</TableHead><TableHead>{tx("端口", "Ports")}</TableHead></TableRow></TableHeader>
+                      <TableBody>
                         {data.services.map((item) => (
-                          <tr key={item.name} className="border-t">
-                            <td className="px-2 py-1.5"><p className="font-medium">{item.service}</p><p className="font-mono text-xs text-muted-foreground">{item.name}</p></td>
-                            <td className="px-2"><div className="flex flex-wrap items-center gap-1"><Badge variant={item.state === "running" ? "success" : item.state === "restarting" ? "warning" : "secondary"}>{statusText(item.state, t)}</Badge>{item.health && <Badge variant={item.health === "healthy" ? "success" : item.health === "unhealthy" ? "danger" : "outline"}>{statusText(item.health, t)}</Badge>}</div><p className="text-xs text-muted-foreground">{item.status}</p></td>
-                            <td className="break-all px-2 font-mono text-xs">{item.image}</td>
-                            <td className="break-all px-2 font-mono text-xs">{item.ports || "—"}</td>
-                          </tr>
+                          <TableRow key={item.name}>
+                            <TableCell><p className="font-medium">{item.service}</p><p className="font-mono text-xs text-muted-foreground">{item.name}</p></TableCell>
+                            <TableCell><div className="flex flex-wrap items-center gap-1"><Badge variant={item.state === "running" ? "success" : item.state === "restarting" ? "warning" : "secondary"}>{statusText(item.state, t)}</Badge>{item.health && <Badge variant={item.health === "healthy" ? "success" : item.health === "unhealthy" ? "danger" : "outline"}>{statusText(item.health, t)}</Badge>}</div><p className="text-xs text-muted-foreground">{item.status}</p></TableCell>
+                            <TableCell className="break-all font-mono text-xs">{item.image}</TableCell>
+                            <TableCell className="break-all font-mono text-xs">{item.ports || "—"}</TableCell>
+                          </TableRow>
                         ))}
-                      </tbody>
-                    </table>
+                      </TableBody>
+                    </Table>
                   </div>
                 )}
               </div>

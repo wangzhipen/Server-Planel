@@ -392,7 +392,7 @@ export function DatabaseManagementPage({
                     <Button disabled={acting} onClick={() => setCreatingDatabase(true)}><Plus className="h-4 w-4" />{tx("新建数据库", "New database")}</Button>
                   </div>
                   {databases.loading ? <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin" /> : databases.error ? <p className="text-sm text-destructive">{databaseErrorMessage(databases.error, t, tx)}</p> : (
-                    <div className="overflow-x-auto rounded-xl border">
+                    <div className="overflow-x-auto">
                     <Table>
                       <TableHeader><TableRow className="bg-muted/30"><TableHead>{tx("数据库", "Database")}</TableHead>{engine === "mysql" && <><TableHead className="text-right">{tx("表", "Tables")}</TableHead><TableHead className="text-right">{tx("约行数", "≈ Rows")}</TableHead><TableHead className="text-right">{tx("大小", "Size")}</TableHead><TableHead className="max-md:hidden">{tx("字符集", "Collation")}</TableHead></>}<TableHead className="text-right">{tx("操作", "Actions")}</TableHead></TableRow></TableHeader>
                       <TableBody>

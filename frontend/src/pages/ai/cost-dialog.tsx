@@ -1,6 +1,7 @@
 // /cost (DA11): what each model spent on this conversation with its
 // estimated cost, and the conversation's own budget, warned at 80% and
 // stopped at the ceiling.
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import "@/i18n/pages/ai-task";
 import { useEffect, useState } from "react";
 import { Coins } from "lucide-react";
@@ -70,38 +71,38 @@ export function CostDialog({ open, onOpenChange, conversationId, sample }: { ope
         <DialogBody className="space-y-5">
           <QueryState loading={query.loading && !query.data} empty={false} error={query.error} onRetry={query.reload} compact>
             {rows.length === 0 ? <p className="text-xs text-muted-foreground">{t("aiTask.costNone")}</p> : (
-              <div className="overflow-x-auto rounded-lg border border-border/70">
-                <table className="w-full text-xs" data-testid="cost-rows">
-                  <thead className="bg-muted/40 text-muted-foreground">
-                    <tr>
-                      <th className="px-2 py-1.5 text-left font-medium">{t("aiTask.costModel")}</th>
-                      <th className="px-2 py-1.5 text-left font-medium">{t("aiTask.costPurpose")}</th>
-                      <th className="px-2 py-1.5 text-right font-medium">{t("aiTask.costRequests")}</th>
-                      <th className="px-2 py-1.5 text-right font-medium">{t("aiTask.costTokens")}</th>
-                      <th className="px-2 py-1.5 text-right font-medium">{t("aiTask.costCost")}</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border/60">
+              <div className="overflow-x-auto">
+                <Table dense data-testid="cost-rows">
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>{t("aiTask.costModel")}</TableHead>
+                      <TableHead>{t("aiTask.costPurpose")}</TableHead>
+                      <TableHead className="text-right">{t("aiTask.costRequests")}</TableHead>
+                      <TableHead className="text-right">{t("aiTask.costTokens")}</TableHead>
+                      <TableHead className="text-right">{t("aiTask.costCost")}</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
                     {rows.map((row) => (
-                      <tr key={`${row.providerId}/${row.model}/${row.purpose}`}>
-                        <td className="max-w-[12rem] truncate px-2 py-1.5 font-mono" title={row.providerId ? `${row.providerId} · ${row.model}` : row.model}>{row.model || "—"}</td>
-                        <td className="px-2 py-1.5">{PURPOSE_KEYS[row.purpose] ? t(PURPOSE_KEYS[row.purpose]) : row.purpose}</td>
-                        <td className="px-2 py-1.5 text-right tabular-nums">{formatNumber(row.requests)}</td>
-                        <td className="px-2 py-1.5 text-right tabular-nums">{tokenLabel(row.tokens)}</td>
-                        <td className="px-2 py-1.5 text-right tabular-nums">{row.cost === undefined ? "—" : costText(row.cost, currency)}</td>
-                      </tr>
+                      <TableRow key={`${row.providerId}/${row.model}/${row.purpose}`}>
+                        <TableCell className="max-w-[12rem] truncate font-mono" title={row.providerId ? `${row.providerId} · ${row.model}` : row.model}>{row.model || "—"}</TableCell>
+                        <TableCell>{PURPOSE_KEYS[row.purpose] ? t(PURPOSE_KEYS[row.purpose]) : row.purpose}</TableCell>
+                        <TableCell className="text-right tabular-nums">{formatNumber(row.requests)}</TableCell>
+                        <TableCell className="text-right tabular-nums">{tokenLabel(row.tokens)}</TableCell>
+                        <TableCell className="text-right tabular-nums">{row.cost === undefined ? "—" : costText(row.cost, currency)}</TableCell>
+                      </TableRow>
                     ))}
-                  </tbody>
+                  </TableBody>
                   {spend && (
                     <tfoot className="border-t border-border/70 font-medium">
-                      <tr>
-                        <td className="px-2 py-1.5" colSpan={3}>{t("aiTask.costTotal")}</td>
-                        <td className="px-2 py-1.5 text-right tabular-nums">{tokenLabel(spend.tokens)}</td>
-                        <td className="px-2 py-1.5 text-right tabular-nums">{costText(spend.cost, currency)}</td>
-                      </tr>
+                      <TableRow>
+                        <TableCell colSpan={3}>{t("aiTask.costTotal")}</TableCell>
+                        <TableCell className="text-right tabular-nums">{tokenLabel(spend.tokens)}</TableCell>
+                        <TableCell className="text-right tabular-nums">{costText(spend.cost, currency)}</TableCell>
+                      </TableRow>
                     </tfoot>
                   )}
-                </table>
+                </Table>
               </div>
             )}
             {spend && spend.unpriced > 0 && <p className="text-micro text-muted-foreground">{t("aiTask.costUnpriced", { n: spend.unpriced })}</p>}

@@ -1,3 +1,4 @@
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useEffect, useState, type FormEvent } from "react";
 import { Copy, KeyRound, Loader2, LogOut, MonitorSmartphone, ShieldCheck, ShieldOff, Trash2, UserRound } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -247,23 +248,23 @@ export function SessionsTable({ sessions, onRevoke, busy }: { sessions: SessionI
   if (!sessions.length) return <p className="text-sm text-muted-foreground">{tx("没有有效的登录会话。", "No active sessions.")}</p>;
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-sm">
-        <thead className="text-left text-xs text-muted-foreground">
-          <tr><th className="py-2 pr-3">{tx("设备", "Device")}</th><th className="py-2 pr-3">{tx("地址", "Address")}</th><th className="py-2 pr-3">{tx("登录时间", "Signed in")}</th><th className="py-2 pr-3">{tx("最近活动", "Last active")}</th><th className="py-2 pr-3">{tx("到期", "Expires")}</th><th /></tr>
-        </thead>
-        <tbody>
+      <Table>
+        <TableHeader>
+          <TableRow><TableHead>{tx("设备", "Device")}</TableHead><TableHead>{tx("地址", "Address")}</TableHead><TableHead>{tx("登录时间", "Signed in")}</TableHead><TableHead>{tx("最近活动", "Last active")}</TableHead><TableHead>{tx("到期", "Expires")}</TableHead><TableHead /></TableRow>
+        </TableHeader>
+        <TableBody>
           {sessions.map((session) => (
-            <tr key={session.id} className="border-t">
-              <td className="py-2 pr-3" title={session.userAgent}>{describeAgent(session.userAgent)}{session.current && <Badge className="ml-2" variant="success">{tx("当前", "This device")}</Badge>}</td>
-              <td className="py-2 pr-3 font-mono text-xs">{session.clientIp || "—"}</td>
-              <td className="py-2 pr-3 whitespace-nowrap">{formatDateTime(session.createdAt)}</td>
-              <td className="py-2 pr-3 whitespace-nowrap">{session.lastSeenAt ? formatDateTime(session.lastSeenAt) : "—"}</td>
-              <td className="py-2 pr-3 whitespace-nowrap">{formatDateTime(session.expiresAt)}</td>
-              <td className="py-2 text-right">{!session.current && <Button size="sm" variant="outline" disabled={busy} onClick={() => onRevoke(session)}><LogOut className="h-3.5 w-3.5" />{tx("退出", "Sign out")}</Button>}</td>
-            </tr>
+            <TableRow key={session.id}>
+              <TableCell title={session.userAgent}>{describeAgent(session.userAgent)}{session.current && <Badge className="ml-2" variant="success">{tx("当前", "This device")}</Badge>}</TableCell>
+              <TableCell className="font-mono text-xs">{session.clientIp || "—"}</TableCell>
+              <TableCell className="whitespace-nowrap">{formatDateTime(session.createdAt)}</TableCell>
+              <TableCell className="whitespace-nowrap">{session.lastSeenAt ? formatDateTime(session.lastSeenAt) : "—"}</TableCell>
+              <TableCell className="whitespace-nowrap">{formatDateTime(session.expiresAt)}</TableCell>
+              <TableCell className="text-right">{!session.current && <Button size="sm" variant="outline" disabled={busy} onClick={() => onRevoke(session)}><LogOut className="h-3.5 w-3.5" />{tx("退出", "Sign out")}</Button>}</TableCell>
+            </TableRow>
           ))}
-        </tbody>
-      </table>
+        </TableBody>
+      </Table>
     </div>
   );
 }
@@ -343,26 +344,26 @@ function OwnLoginsCard() {
           <p className="text-sm text-destructive">{error}</p>
         ) : events.length ? (
           <div className="max-h-72 overflow-auto">
-            <table className="w-full text-sm">
-              <thead className="text-left text-xs text-muted-foreground">
-                <tr>
-                  <th className="py-2 pr-3">{t("usersExtra.colTime")}</th>
-                  <th className="py-2 pr-3">{t("usersExtra.colEvent")}</th>
-                  <th className="py-2 pr-3">{t("usersExtra.colResult")}</th>
-                  <th className="py-2">{t("usersExtra.colFrom")}</th>
-                </tr>
-              </thead>
-              <tbody>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t("usersExtra.colTime")}</TableHead>
+                  <TableHead>{t("usersExtra.colEvent")}</TableHead>
+                  <TableHead>{t("usersExtra.colResult")}</TableHead>
+                  <TableHead>{t("usersExtra.colFrom")}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {events.map((event, index) => (
-                  <tr key={index} className="border-t">
-                    <td className="py-2 pr-3 whitespace-nowrap text-xs">{formatDateTime(event.at)}</td>
-                    <td className="py-2 pr-3 text-xs">{event.action}</td>
-                    <td className="py-2 pr-3"><Badge variant={event.outcome === "success" ? "success" : "danger"}>{event.outcome}</Badge></td>
-                    <td className="py-2 font-mono text-xs">{event.clientIp || "—"}</td>
-                  </tr>
+                  <TableRow key={index}>
+                    <TableCell className="whitespace-nowrap text-xs">{formatDateTime(event.at)}</TableCell>
+                    <TableCell className="text-xs">{event.action}</TableCell>
+                    <TableCell><Badge variant={event.outcome === "success" ? "success" : "danger"}>{event.outcome}</Badge></TableCell>
+                    <TableCell className="font-mono text-xs">{event.clientIp || "—"}</TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
         ) : (
           <p className="text-sm text-muted-foreground">{t("usersExtra.ownLoginsEmpty")}</p>

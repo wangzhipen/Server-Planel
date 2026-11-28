@@ -1,6 +1,7 @@
 // The preview before a policy is applied: for each host, every setting of
 // the version with its current and target value, changes first. Replaces a
 // one-line summary that only named the changes (r391 optimisation 11).
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import "@/i18n/pages/policy-diff";
 import "@/i18n/pages/security-policy";
 import { useState } from "react";
@@ -59,18 +60,18 @@ function HostDiff({ host }: { host: HostPreview }) {
       {host.error || host.blockers.length ? <p className="whitespace-pre-wrap break-words px-3 py-2 text-xs text-destructive">{host.error || host.blockers.join(" ")}</p> : null}
       {rows.length ? (
         <div className="overflow-x-auto">
-          <table className="w-full text-xs">
-            <thead><tr className="text-left text-muted-foreground"><th className="px-3 py-1.5 font-normal">{t("policyDiff.setting")}</th><th className="px-3 py-1.5 font-normal">{t("policyDiff.current")}</th><th className="px-3 py-1.5 font-normal">{t("policyDiff.target")}</th></tr></thead>
-            <tbody>
+          <Table dense>
+            <TableHeader><TableRow><TableHead>{t("policyDiff.setting")}</TableHead><TableHead>{t("policyDiff.current")}</TableHead><TableHead>{t("policyDiff.target")}</TableHead></TableRow></TableHeader>
+            <TableBody>
               {rows.map((row, index) => (
-                <tr key={index} className={`border-t ${row.changed ? "" : "text-muted-foreground"}`}>
-                  <td className="px-3 py-1.5">{row.setting}</td>
-                  <td className="px-3 py-1.5 font-mono">{row.current || "—"}</td>
-                  <td className={`px-3 py-1.5 font-mono ${row.changed ? "font-semibold text-foreground" : ""}`}>{row.changed ? `→ ${row.target}` : t("policyDiff.same")}</td>
-                </tr>
+                <TableRow key={index} className={`${row.changed ? "" : "text-muted-foreground"}`}>
+                  <TableCell>{row.setting}</TableCell>
+                  <TableCell className="font-mono">{row.current || "—"}</TableCell>
+                  <TableCell className={`font-mono ${row.changed ? "font-semibold text-foreground" : ""}`}>{row.changed ? `→ ${row.target}` : t("policyDiff.same")}</TableCell>
+                </TableRow>
               ))}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
         </div>
       ) : null}
       {host.warnings.map((warning, index) => <p key={index} className="border-t px-3 py-1.5 text-xs text-warning">⚠ {warning}</p>)}

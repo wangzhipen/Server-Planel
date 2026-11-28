@@ -1,3 +1,4 @@
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { geoArea, geoContains, geoDistance, geoMercator, geoPath } from "d3-geo";
@@ -439,18 +440,18 @@ export function ChinaQuality({ tick, nodes: pickerNodes, onRefresh, onSave, onPl
               <p>{tx("在上方输入网址开始检测，结果会按地区显示在这里。", "Enter a site above; the results show here by region.")}</p>
             </div>
           ) : table === "regions" ? (
-            <table className="w-full text-sm">
-              <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1.5 font-normal">{tx("区域", "Region")}</th><th className="text-right font-normal">{tx("最快响应", "Fastest")}</th><th className="text-right font-normal">{tx("平均响应", "Average")}</th></tr></thead>
-              <tbody className="divide-y">
+            <Table>
+              <TableHeader><TableRow><TableHead>{tx("区域", "Region")}</TableHead><TableHead className="text-right">{tx("最快响应", "Fastest")}</TableHead><TableHead className="text-right">{tx("平均响应", "Average")}</TableHead></TableRow></TableHeader>
+              <TableBody>
                 {regionRows.map((row) => (
-                  <tr key={row.region.id} className={cn(!row.count && !row.waiting && "text-muted-foreground/60")}>
-                    <td className="py-2">{tx(row.region.zh, row.region.en)}{row.count > 0 && <span className="ml-1.5 text-micro text-muted-foreground">{tx("{n} 个节点", "{n} nodes", { n: row.count })}</span>}</td>
-                    <td className={cn("text-right tabular-nums", row.fastest !== undefined && "text-success")}>{row.waiting && row.fastest === undefined ? <Loader2 className="ml-auto h-3.5 w-3.5 animate-spin text-primary" /> : row.failed && row.fastest === undefined ? <span className="text-destructive">{tx("失败", "failed")}</span> : seconds(row.fastest)}</td>
-                    <td className={cn("text-right tabular-nums", row.average !== undefined && "text-success")}>{seconds(row.average)}</td>
-                  </tr>
+                  <TableRow key={row.region.id} className={cn(!row.count && !row.waiting && "text-muted-foreground/60")}>
+                    <TableCell>{tx(row.region.zh, row.region.en)}{row.count > 0 && <span className="ml-1.5 text-micro text-muted-foreground">{tx("{n} 个节点", "{n} nodes", { n: row.count })}</span>}</TableCell>
+                    <TableCell className={cn("text-right tabular-nums", row.fastest !== undefined && "text-success")}>{row.waiting && row.fastest === undefined ? <Loader2 className="ml-auto h-3.5 w-3.5 animate-spin text-primary" /> : row.failed && row.fastest === undefined ? <span className="text-destructive">{tx("失败", "failed")}</span> : seconds(row.fastest)}</TableCell>
+                    <TableCell className={cn("text-right tabular-nums", row.average !== undefined && "text-success")}>{seconds(row.average)}</TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           ) : (
             <>
             <ul className="divide-y text-sm">

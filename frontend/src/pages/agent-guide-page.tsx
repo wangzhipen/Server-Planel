@@ -1,3 +1,4 @@
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { ReactNode } from "react";
 import { ArrowLeft, CheckCircle2, Copy, PlugZap, ShieldCheck, Wifi, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -81,13 +82,13 @@ export function AgentGuidePage({ onNavigate }: { onNavigate: (path: string) => v
       <Section title={tx("可选参数", "Optional settings")}>
         <p className="mb-3 text-sm text-muted-foreground">{tx("把参数加在 env 后面、与 TOKEN_FILE 等并列即可，例如 … && $(command -v sudo) env WITH_DOCKER=no INSTALL_SCRIPT=… TOKEN_FILE=… sh \"$SP_INSTALL\"。", "Add them after env next to TOKEN_FILE, for example … && $(command -v sudo) env WITH_DOCKER=no INSTALL_SCRIPT=… TOKEN_FILE=… sh \"$SP_INSTALL\".")}</p>
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="text-xs text-muted-foreground"><tr><th className="py-2 pr-4 font-medium">{tx("参数", "Setting")}</th><th className="py-2 font-medium">{tx("作用", "Effect")}</th></tr></thead>
-            <tbody className="divide-y">
-              <tr><td className="py-2 pr-4 font-mono text-xs">ALLOWED_ROOTS</td><td className="py-2">{tx("文件管理可以访问的目录，冒号分隔。默认 /var/www:/tmp:/var/log:/opt/server-panel/apps。例如要管理 /data，写 ALLOWED_ROOTS=/var/www:/tmp:/var/log:/opt/server-panel/apps:/data", "Folders the file manager may access, colon-separated. Default /var/www:/tmp:/var/log:/opt/server-panel/apps. To manage /data, use ALLOWED_ROOTS=/var/www:/tmp:/var/log:/opt/server-panel/apps:/data")}</td></tr>
-              <tr><td className="py-2 pr-4 font-mono text-xs">WITH_DOCKER=no</td><td className="py-2">{tx("不安装 Docker 代理（面板中将不能管理这台机器的容器）。", "Skip the Docker broker (containers on this server can't be managed from the panel).")}</td></tr>
-            </tbody>
-          </table>
+          <Table>
+            <TableHeader><TableRow><TableHead>{tx("参数", "Setting")}</TableHead><TableHead>{tx("作用", "Effect")}</TableHead></TableRow></TableHeader>
+            <TableBody>
+              <TableRow><TableCell className="font-mono text-xs">ALLOWED_ROOTS</TableCell><TableCell>{tx("文件管理可以访问的目录，冒号分隔。默认 /var/www:/tmp:/var/log:/opt/server-panel/apps。例如要管理 /data，写 ALLOWED_ROOTS=/var/www:/tmp:/var/log:/opt/server-panel/apps:/data", "Folders the file manager may access, colon-separated. Default /var/www:/tmp:/var/log:/opt/server-panel/apps. To manage /data, use ALLOWED_ROOTS=/var/www:/tmp:/var/log:/opt/server-panel/apps:/data")}</TableCell></TableRow>
+              <TableRow><TableCell className="font-mono text-xs">WITH_DOCKER=no</TableCell><TableCell>{tx("不安装 Docker 代理（面板中将不能管理这台机器的容器）。", "Skip the Docker broker (containers on this server can't be managed from the panel).")}</TableCell></TableRow>
+            </TableBody>
+          </Table>
         </div>
       </Section>
 

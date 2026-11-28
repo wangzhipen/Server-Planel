@@ -1,3 +1,4 @@
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useEffect, useState, type FormEvent } from "react";
 import { Boxes, Database, ExternalLink, Globe, Loader2, Network, Play, RotateCcw, Trash2, Zap } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -320,25 +321,25 @@ export function LabNetworkOverview({ state, onOpenMachine }: { state: LabState; 
           <Topology members={members} outside={outside} vips={vips} />
           {members.length === 0 && vips.length === 0 ? <p className="text-sm text-muted-foreground">{tx("还没有虚拟机加入内网。新建时勾选「加入实验室内网」，或在虚拟机的「更多」菜单里加入。", "No machine is on the lab network yet. Choose Join the lab network when creating one, or use a machine's More menu.")}</p> : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[28rem] text-sm">
-                <thead><tr className="text-left text-xs text-muted-foreground"><th className="py-1.5 font-normal">{tx("地址", "Address")}</th><th className="font-normal">{tx("虚拟机", "Machine")}</th><th className="font-normal">{tx("状态", "Status")}</th><th className="font-normal">{tx("分组", "Group")}</th></tr></thead>
-                <tbody>
+              <Table className="min-w-[28rem]">
+                <TableHeader><TableRow><TableHead>{tx("地址", "Address")}</TableHead><TableHead>{tx("虚拟机", "Machine")}</TableHead><TableHead>{tx("状态", "Status")}</TableHead><TableHead>{tx("分组", "Group")}</TableHead></TableRow></TableHeader>
+                <TableBody>
                   {members.map((machine) => (
-                    <tr key={machine.id} className="border-t">
-                      <td className="num py-1.5 font-mono text-xs">{machine.labIp}{machine.labNetPending && <span className="ml-1 text-warning">{tx("（重启后生效）", "(after a restart)")}</span>}</td>
-                      <td><PlainButton type="button" className="flex items-center gap-1.5 hover:underline" onClick={() => onOpenMachine(machine.id)}>{dot(machine)}{machine.name}</PlainButton></td>
-                      <td className="text-xs text-muted-foreground">{machine.status === "running" ? tx("运行中", "Running") : machine.status === "paused" ? tx("已暂停", "Paused") : tx("已关机", "Off")}</td>
-                      <td className="text-xs text-muted-foreground">{machine.group || "—"}</td>
-                    </tr>
+                    <TableRow key={machine.id}>
+                      <TableCell className="num font-mono text-xs">{machine.labIp}{machine.labNetPending && <span className="ml-1 text-warning">{tx("（重启后生效）", "(after a restart)")}</span>}</TableCell>
+                      <TableCell><PlainButton type="button" className="flex items-center gap-1.5 hover:underline" onClick={() => onOpenMachine(machine.id)}>{dot(machine)}{machine.name}</PlainButton></TableCell>
+                      <TableCell className="text-xs text-muted-foreground">{machine.status === "running" ? tx("运行中", "Running") : machine.status === "paused" ? tx("已暂停", "Paused") : tx("已关机", "Off")}</TableCell>
+                      <TableCell className="text-xs text-muted-foreground">{machine.group || "—"}</TableCell>
+                    </TableRow>
                   ))}
                   {vips.map((vip) => (
-                    <tr key={vip.address} className="border-t">
-                      <td className="num py-1.5 font-mono text-xs">{vip.address}</td>
-                      <td colSpan={3} className="text-xs text-muted-foreground">{tx("K8s 集群「{p}」的虚拟 IP（保留）", "Virtual IP of K8s cluster \"{p}\" (held)", { p: vip.prefix })}</td>
-                    </tr>
+                    <TableRow key={vip.address}>
+                      <TableCell className="num font-mono text-xs">{vip.address}</TableCell>
+                      <TableCell colSpan={3} className="text-xs text-muted-foreground">{tx("K8s 集群「{p}」的虚拟 IP（保留）", "Virtual IP of K8s cluster \"{p}\" (held)", { p: vip.prefix })}</TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </div>
           )}
         </CardContent>
@@ -351,19 +352,19 @@ export function LabNetworkOverview({ state, onOpenMachine }: { state: LabState; 
         <CardContent>
           {forwards.length === 0 ? <p className="text-sm text-muted-foreground">{tx("还没有端口转发。", "No port forwards yet.")}</p> : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[28rem] text-sm">
-                <thead><tr className="text-left text-xs text-muted-foreground"><th className="py-1.5 font-normal">{tx("这台电脑", "This computer")}</th><th className="font-normal">{tx("虚拟机", "Machine")}</th><th className="font-normal">{tx("可访问范围", "Open to")}</th><th className="font-normal">{tx("备注", "Note")}</th></tr></thead>
-                <tbody>
+              <Table className="min-w-[28rem]">
+                <TableHeader><TableRow><TableHead>{tx("这台电脑", "This computer")}</TableHead><TableHead>{tx("虚拟机", "Machine")}</TableHead><TableHead>{tx("可访问范围", "Open to")}</TableHead><TableHead>{tx("备注", "Note")}</TableHead></TableRow></TableHeader>
+                <TableBody>
                   {forwards.sort((a, b) => a.forward.hostPort - b.forward.hostPort).map(({ machine, forward }) => (
-                    <tr key={`${machine.id}-${forward.proto}-${forward.hostPort}`} className="border-t">
-                      <td className="num py-1.5 font-mono text-xs">{forward.proto.toUpperCase()} {forward.hostPort}</td>
-                      <td><PlainButton type="button" className="flex items-center gap-1.5 text-left hover:underline" onClick={() => onOpenMachine(machine.id)}>{dot(machine)}{machine.name}<span className="num font-mono text-xs text-muted-foreground">:{forward.guestPort}</span></PlainButton></td>
-                      <td className="text-xs text-muted-foreground">{forward.lan ? tx("局域网", "Local network") : tx("仅本机", "This computer")}</td>
-                      <td className="max-w-0 truncate text-xs text-muted-foreground">{forward.note || "—"}</td>
-                    </tr>
+                    <TableRow key={`${machine.id}-${forward.proto}-${forward.hostPort}`}>
+                      <TableCell className="num font-mono text-xs">{forward.proto.toUpperCase()} {forward.hostPort}</TableCell>
+                      <TableCell><PlainButton type="button" className="flex items-center gap-1.5 text-left hover:underline" onClick={() => onOpenMachine(machine.id)}>{dot(machine)}{machine.name}<span className="num font-mono text-xs text-muted-foreground">:{forward.guestPort}</span></PlainButton></TableCell>
+                      <TableCell className="text-xs text-muted-foreground">{forward.lan ? tx("局域网", "Local network") : tx("仅本机", "This computer")}</TableCell>
+                      <TableCell className="max-w-0 truncate text-xs text-muted-foreground">{forward.note || "—"}</TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </div>
           )}
           {state.machines.some((machine) => machine.sshPort) && <p className="mt-2 text-xs text-muted-foreground">{tx("另外每台运行中的虚拟机都有一个本机 SSH 端口，供控制台和文件传输使用。", "Each running machine also has an SSH port on this computer for the console and file transfer.")}</p>}

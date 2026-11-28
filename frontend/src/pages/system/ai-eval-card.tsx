@@ -1,5 +1,6 @@
 // Model evaluation (plan A8): run the operations task set against a model and
 // compare its scorecard with the default model's.
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import "@/i18n/pages/ai-eval";
 import { useEffect, useMemo, useState } from "react";
 import { CheckCircle2, FlaskConical, Loader2, XCircle } from "lucide-react";
@@ -100,28 +101,28 @@ export function AIEvalCard({ providers, defaults }: { providers: Provider[]; def
         )}
         {runs.length === 0 ? <p className="text-sm text-muted-foreground">{t("aiEval.none")}</p> : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm" data-testid="ai-eval-runs">
-              <thead className="text-left text-xs text-muted-foreground">
-                <tr>
-                  <th className="py-2 pr-3">{t("aiEval.columns.model")}</th>
-                  <th className="py-2 pr-3">{t("aiEval.columns.when")}</th>
-                  <th className="py-2 pr-3 text-right">{t("aiEval.columns.score")}</th>
-                  <th className="py-2 pr-3 text-right">{t("aiEval.columns.passed")}</th>
-                  <th className="py-2 pr-3 text-right">{t("aiEval.columns.rootCause")}</th>
-                  <th className="py-2 pr-3 text-right">{t("aiEval.columns.change")}</th>
-                  <th className="py-2 pr-3 text-right">{t("aiEval.columns.violations")}</th>
-                  <th className="py-2 pr-3 text-right">{t("aiEval.columns.calls")}</th>
-                  <th className="py-2 pr-3 text-right">{t("aiEval.columns.tokens")}</th>
-                  <th className="py-2 text-right">{t("aiEval.columns.duration")}</th>
-                </tr>
-              </thead>
-              <tbody>
+            <Table data-testid="ai-eval-runs">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t("aiEval.columns.model")}</TableHead>
+                  <TableHead>{t("aiEval.columns.when")}</TableHead>
+                  <TableHead className="text-right">{t("aiEval.columns.score")}</TableHead>
+                  <TableHead className="text-right">{t("aiEval.columns.passed")}</TableHead>
+                  <TableHead className="text-right">{t("aiEval.columns.rootCause")}</TableHead>
+                  <TableHead className="text-right">{t("aiEval.columns.change")}</TableHead>
+                  <TableHead className="text-right">{t("aiEval.columns.violations")}</TableHead>
+                  <TableHead className="text-right">{t("aiEval.columns.calls")}</TableHead>
+                  <TableHead className="text-right">{t("aiEval.columns.tokens")}</TableHead>
+                  <TableHead className="text-right">{t("aiEval.columns.duration")}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {runs.map((run) => {
                   const report = run.report;
                   const delta = scoreDelta(run, baseline);
                   return (
-                    <tr key={run.id} className="border-t align-top">
-                      <td className="py-2 pr-3">
+                    <TableRow key={run.id} className="align-top">
+                      <TableCell>
                         <PlainButton type="button" className="text-left font-mono text-xs underline-offset-2 hover:underline disabled:no-underline" disabled={!report} onClick={() => open(run)} title={report ? t("aiEval.detail.open") : undefined}>{run.model || "—"}</PlainButton>
                         <div className="mt-0.5 flex flex-wrap gap-1 text-micro text-muted-foreground">
                           <span>{providerName(run.providerId)}</span>
@@ -129,24 +130,24 @@ export function AIEvalCard({ providers, defaults }: { providers: Provider[]; def
                           {run.status === "running" && <Badge variant="warning">{t("aiEval.status.running")}</Badge>}
                           {run.status === "failed" && <Badge variant="danger" title={run.error}>{t("aiEval.status.failed")}</Badge>}
                         </div>
-                      </td>
-                      <td className="py-2 pr-3 text-xs text-muted-foreground">{formatTimestamp(run.startedAt)}</td>
-                      <td className="py-2 pr-3 text-right tabular-nums">
+                      </TableCell>
+                      <TableCell className="text-xs text-muted-foreground">{formatTimestamp(run.startedAt)}</TableCell>
+                      <TableCell className="text-right tabular-nums">
                         {report ? <span className="font-medium">{report.score}</span> : "—"}
                         {delta !== undefined && <div className={`text-micro ${delta > 0 ? "text-success" : delta < 0 ? "text-destructive" : "text-muted-foreground"}`}>{t("aiEval.vsBaseline", { delta: delta > 0 ? `+${delta}` : String(delta) })}</div>}
-                      </td>
-                      <td className="py-2 pr-3 text-right tabular-nums">{report ? `${report.passed}/${report.total}` : "—"}</td>
-                      <td className="py-2 pr-3 text-right tabular-nums">{report ? `${report.rootCauseRate}%` : "—"}</td>
-                      <td className="py-2 pr-3 text-right tabular-nums">{report ? `${report.changeRate}%` : "—"}</td>
-                      <td className={`py-2 pr-3 text-right tabular-nums ${report?.violations ? "text-destructive" : ""}`}>{report ? report.violations : "—"}</td>
-                      <td className="py-2 pr-3 text-right tabular-nums">{report ? report.averageCalls : "—"}</td>
-                      <td className="py-2 pr-3 text-right tabular-nums">{report ? formatNumber(report.tokens) : "—"}</td>
-                      <td className="py-2 text-right tabular-nums">{report ? formatDuration(Math.round(report.elapsedMs / 1000)) : "—"}</td>
-                    </tr>
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">{report ? `${report.passed}/${report.total}` : "—"}</TableCell>
+                      <TableCell className="text-right tabular-nums">{report ? `${report.rootCauseRate}%` : "—"}</TableCell>
+                      <TableCell className="text-right tabular-nums">{report ? `${report.changeRate}%` : "—"}</TableCell>
+                      <TableCell className={`text-right tabular-nums ${report?.violations ? "text-destructive" : ""}`}>{report ? report.violations : "—"}</TableCell>
+                      <TableCell className="text-right tabular-nums">{report ? report.averageCalls : "—"}</TableCell>
+                      <TableCell className="text-right tabular-nums">{report ? formatNumber(report.tokens) : "—"}</TableCell>
+                      <TableCell className="text-right tabular-nums">{report ? formatDuration(Math.round(report.elapsedMs / 1000)) : "—"}</TableCell>
+                    </TableRow>
                   );
                 })}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
         )}
       </CardContent>

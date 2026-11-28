@@ -1,3 +1,4 @@
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import { useEffect, useState } from "react";
 import { ExternalLink, Globe2, Radar, RefreshCw, Settings2, ShieldAlert, Zap } from "lucide-react";
@@ -185,23 +186,23 @@ function HopTable({ hops }: { hops: Hop[] }) {
     <div className="mt-2 space-y-2">
       <div className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5">{HOP_FILTERS.map((value) => <PlainButton key={value} type="button" onClick={() => setFilter(value)} className={cn("h-6 rounded-md px-2 text-xs", filter === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{labels[value]}</PlainButton>)}</div>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[560px] text-xs">
-          <thead className="text-muted-foreground"><tr className="text-left"><th className="py-1 pr-2 font-normal">#</th><th className="pr-2 font-normal">IP</th><th className="pr-2 font-normal">{tx("归属", "Location")}</th><th className="pr-2 text-right font-normal">{tx("丢包", "Loss")}</th><th className="pr-2 text-right font-normal">{tx("发/收", "Sent/recv")}</th><th className="pr-2 text-right font-normal">{tx("最快", "Min")}</th><th className="pr-2 text-right font-normal">{tx("平均", "Avg")}</th><th className="text-right font-normal">{tx("最慢", "Max")}</th></tr></thead>
-          <tbody className="font-mono">
+        <Table dense className="min-w-[560px]">
+          <TableHeader><TableRow><TableHead>#</TableHead><TableHead>IP</TableHead><TableHead>{tx("归属", "Location")}</TableHead><TableHead className="text-right">{tx("丢包", "Loss")}</TableHead><TableHead className="text-right">{tx("发/收", "Sent/recv")}</TableHead><TableHead className="text-right">{tx("最快", "Min")}</TableHead><TableHead className="text-right">{tx("平均", "Avg")}</TableHead><TableHead className="text-right">{tx("最慢", "Max")}</TableHead></TableRow></TableHeader>
+          <TableBody className="font-mono">
             {shown.map((hop) => (
-              <tr key={hop.hop} className="border-t">
-                <td className="py-1 pr-2 text-muted-foreground">{hop.hop}</td>
-                <td className="pr-2">{hop.address}</td>
-                <td className="max-w-[16rem] truncate pr-2 font-sans text-muted-foreground" title={[hop.location, hop.network].filter(Boolean).join(" · ")}>{[hop.location, hop.network].filter(Boolean).join(" · ") || (hop.address === "*" ? tx("无响应", "no reply") : "")}</td>
-                <td className={cn("pr-2 text-right", (hop.lossPercent || 0) > 0 && hop.address !== "*" && "text-warning")}>{hop.lossPercent !== undefined ? `${hop.lossPercent}%` : ""}</td>
-                <td className="pr-2 text-right text-muted-foreground">{hop.sent ? `${hop.sent}/${hop.received ?? 0}` : ""}</td>
-                <td className="pr-2 text-right">{hop.minMs ? fmtMs(hop.minMs) : ""}</td>
-                <td className="pr-2 text-right">{hop.avgMs || hop.ms ? fmtMs(hop.avgMs || hop.ms) : "*"}</td>
-                <td className="text-right">{hop.maxMs ? fmtMs(hop.maxMs) : ""}</td>
-              </tr>
+              <TableRow key={hop.hop}>
+                <TableCell className="text-muted-foreground">{hop.hop}</TableCell>
+                <TableCell>{hop.address}</TableCell>
+                <TableCell className="max-w-[16rem] truncate font-sans text-muted-foreground" title={[hop.location, hop.network].filter(Boolean).join(" · ")}>{[hop.location, hop.network].filter(Boolean).join(" · ") || (hop.address === "*" ? tx("无响应", "no reply") : "")}</TableCell>
+                <TableCell className={cn("text-right", (hop.lossPercent || 0) > 0 && hop.address !== "*" && "text-warning")}>{hop.lossPercent !== undefined ? `${hop.lossPercent}%` : ""}</TableCell>
+                <TableCell className="text-right text-muted-foreground">{hop.sent ? `${hop.sent}/${hop.received ?? 0}` : ""}</TableCell>
+                <TableCell className="text-right">{hop.minMs ? fmtMs(hop.minMs) : ""}</TableCell>
+                <TableCell className="text-right">{hop.avgMs || hop.ms ? fmtMs(hop.avgMs || hop.ms) : "*"}</TableCell>
+                <TableCell className="text-right">{hop.maxMs ? fmtMs(hop.maxMs) : ""}</TableCell>
+              </TableRow>
             ))}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
       </div>
     </div>
   );

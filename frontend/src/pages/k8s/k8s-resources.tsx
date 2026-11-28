@@ -1,3 +1,4 @@
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import { uiLocale } from "@/lib/formatters";
 import { useRemembered } from "@/lib/remembered";
@@ -179,23 +180,23 @@ function ResourceTable({ cluster, resource, namespace, query, onSelect }: { clus
       {!loading && !error && rows.length === 0 ? <EmptyState className="rounded-lg border border-dashed" title={query ? localize("没有匹配的结果", "No matches") : localize("这里还没有{kind}", "No {kind} here", { kind: localize(resource.zh, resource.en) })} /> : null}
       {rows.length > 0 && (
         <>
-          <div className="hidden overflow-x-auto rounded-lg border md:block">
-            <table className="w-full text-sm">
-              <thead className="bg-muted/50 text-left text-xs text-muted-foreground">
-                <tr>{columns.map((column) => <th key={column.key} className="whitespace-nowrap px-3 py-2 font-medium">{localize(column.zh, column.en)}</th>)}</tr>
-              </thead>
-              <tbody className="divide-y">
+          <div className="hidden overflow-x-auto md:block">
+            <Table>
+              <TableHeader>
+                <TableRow>{columns.map((column) => <TableHead key={column.key} className="whitespace-nowrap">{localize(column.zh, column.en)}</TableHead>)}</TableRow>
+              </TableHeader>
+              <TableBody>
                 {page.map((item) => (
-                  <tr key={meta(item).uid || `${meta(item).namespace}/${meta(item).name}`} className="cursor-pointer hover:bg-muted/40" onClick={() => onSelect(item)}>
+                  <TableRow key={meta(item).uid || `${meta(item).namespace}/${meta(item).name}`} className="cursor-pointer" onClick={() => onSelect(item)}>
                     {columns.map((column, index) => (
-                      <td key={column.key} className={cn("max-w-[22rem] truncate px-3 py-2", index === 0 && "font-medium")} title={typeof column.value(item, now) === "string" ? String(column.value(item, now)) : undefined}>
+                      <TableCell key={column.key} className={cn("max-w-[22rem] truncate", index === 0 && "font-medium")} title={typeof column.value(item, now) === "string" ? String(column.value(item, now)) : undefined}>
                         <Cell value={column.value(item, now)} />
-                      </td>
+                      </TableCell>
                     ))}
-                  </tr>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
           <ul className="space-y-2 md:hidden">
             {page.map((item) => <MobileRow key={meta(item).uid || `${meta(item).namespace}/${meta(item).name}`} item={item} columns={columns} now={now} onClick={() => onSelect(item)} />)}

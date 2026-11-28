@@ -1,3 +1,4 @@
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { CheckCircle2, FileUp, Loader2, Upload, XCircle } from "lucide-react";
 import { hostGroupApi, type HostGroup, type HostTag } from "@/api/account";
@@ -210,31 +211,31 @@ export function HostImportDialog({ open, onOpenChange, existing, onImported }: {
               <p className="text-sm">{tx("将添加 {ok} 台，跳过 {skip} 台", "{ok} to add, {skip} skipped", { ok: importable.length, skip: rows.length - importable.length })}</p>
             )}
             <div className="max-h-72 overflow-auto rounded-lg border">
-              <table className="w-full text-sm">
-                <thead className="sticky top-0 bg-muted/90 text-xs text-muted-foreground backdrop-blur">
-                  <tr><th className="px-3 py-2 text-left">{tx("行", "Line")}</th><th className="px-3 py-2 text-left">{tx("名称", "Name")}</th><th className="px-3 py-2 text-left">{tx("地址", "Address")}</th><th className="px-3 py-2 text-left">{tx("方式", "Mode")}</th><th className="px-3 py-2 text-left">{tx("分组 / 标签", "Group / tags")}</th><th className="px-3 py-2 text-left">{tx("状态", "Status")}</th></tr>
-                </thead>
-                <tbody>
+              <Table wrapper={{ className: "overflow-visible rounded-none border-0" }}>
+                <TableHeader className="sticky top-0 bg-muted/90">
+                  <TableRow><TableHead>{tx("行", "Line")}</TableHead><TableHead>{tx("名称", "Name")}</TableHead><TableHead>{tx("地址", "Address")}</TableHead><TableHead>{tx("方式", "Mode")}</TableHead><TableHead>{tx("分组 / 标签", "Group / tags")}</TableHead><TableHead>{tx("状态", "Status")}</TableHead></TableRow>
+                </TableHeader>
+                <TableBody>
                   {rows.map((row) => {
                     const outcome = outcomes[row.line];
                     return (
-                      <tr key={row.line} className={cn("border-t", row.problem && "text-muted-foreground")}>
-                        <td className="num px-3 py-1.5">{row.line}</td>
-                        <td className="max-w-[10rem] truncate px-3 py-1.5" title={row.name}>{row.name}</td>
-                        <td className="num px-3 py-1.5">{row.address}{row.sshPort !== 22 ? `:${row.sshPort}` : ""}</td>
-                        <td className="px-3 py-1.5">{(row.mode || mode) === "agent" ? "Agent" : tx("直连", "Direct")}</td>
-                        <td className="px-3 py-1.5 text-xs">{[row.group, ...row.tags].filter(Boolean).join(" · ") || "—"}</td>
-                        <td className="px-3 py-1.5">
+                      <TableRow key={row.line} className={cn(row.problem && "text-muted-foreground")}>
+                        <TableCell className="num">{row.line}</TableCell>
+                        <TableCell className="max-w-[10rem] truncate" title={row.name}>{row.name}</TableCell>
+                        <TableCell className="num">{row.address}{row.sshPort !== 22 ? `:${row.sshPort}` : ""}</TableCell>
+                        <TableCell>{(row.mode || mode) === "agent" ? "Agent" : tx("直连", "Direct")}</TableCell>
+                        <TableCell className="text-xs">{[row.group, ...row.tags].filter(Boolean).join(" · ") || "—"}</TableCell>
+                        <TableCell>
                           {row.problem ? <Badge variant="warning">{problemLabel(row)}</Badge>
                             : !outcome ? (running ? <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" /> : <span className="text-xs text-muted-foreground">{tx("待添加", "Ready")}</span>)
                             : outcome.state === "done" ? <span className="flex items-center gap-1 text-xs text-success" title={outcome.message}><CheckCircle2 className="h-3.5 w-3.5" />{outcome.message ? tx("已添加（有提示）", "Added (see note)") : tx("已添加", "Added")}</span>
                             : <span className="flex items-center gap-1 text-xs text-destructive" title={outcome.message}><XCircle className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{outcome.message || tx("失败", "Failed")}</span></span>}
-                        </td>
-                      </tr>
+                        </TableCell>
+                      </TableRow>
                     );
                   })}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </div>
           </div>
         )}

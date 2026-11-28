@@ -249,7 +249,7 @@ export default function CloudSyncDialog({
           )}
 
           {lastResult && lastResult.instances.length > 0 && (
-            <div className="max-h-60 overflow-auto rounded-lg border">
+            <div className="max-h-60 overflow-auto">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -286,7 +286,7 @@ export default function CloudSyncDialog({
           )}
 
           {lastResult && lastResult.dnsRecords.length > 0 && (
-            <div className="max-h-60 overflow-auto rounded-lg border">
+            <div className="max-h-60 overflow-auto">
               <Table>
                 <TableHeader>
                   <TableRow>

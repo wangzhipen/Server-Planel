@@ -1,3 +1,4 @@
+import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
 import { useState } from "react";
 import { AIFillButton } from "@/components/ai-entry/lazy";
 import { parseFirewallLines } from "@/lib/ai-fill";
@@ -138,18 +139,18 @@ export function FirewallCard({ hostId, tick, onCheck, onRollback }: { hostId: st
           <details className="text-xs" open={data.listening.length <= 12}>
             <summary className="cursor-pointer text-primary">{tx("监听端口（{n}）", "Listening sockets ({n})", { n: data.listening.length })}</summary>
             <div className="mt-1 max-h-56 overflow-y-auto">
-              <table className="w-full min-w-[520px] font-mono">
-                <tbody>
+              <Table className="min-w-[520px] font-mono">
+                <TableBody>
                   {data.listening.map((item) => (
-                    <tr key={`${item.proto}${item.address}${item.port}`} className="border-b last:border-0">
-                      <td className="py-1 pr-2">{item.port}/{item.proto}</td>
-                      <td className="pr-2 text-muted-foreground">{item.address}</td>
-                      <td className="pr-2">{item.process || "—"}</td>
-                      <td className="text-right font-sans">{!item.public ? <Badge variant="outline">{tx("仅本机", "Local only")}</Badge> : item.allowed ? <Badge variant="secondary">{tx("对外可达", "Reachable")}</Badge> : item.limited ? <Badge variant="outline">{tx("仅指定来源", "Listed sources")}</Badge> : <Badge variant="success">{tx("防火墙拦截", "Blocked")}</Badge>}</td>
-                    </tr>
+                    <TableRow key={`${item.proto}${item.address}${item.port}`}>
+                      <TableCell>{item.port}/{item.proto}</TableCell>
+                      <TableCell className="text-muted-foreground">{item.address}</TableCell>
+                      <TableCell>{item.process || "—"}</TableCell>
+                      <TableCell className="text-right font-sans">{!item.public ? <Badge variant="outline">{tx("仅本机", "Local only")}</Badge> : item.allowed ? <Badge variant="secondary">{tx("对外可达", "Reachable")}</Badge> : item.limited ? <Badge variant="outline">{tx("仅指定来源", "Listed sources")}</Badge> : <Badge variant="success">{tx("防火墙拦截", "Blocked")}</Badge>}</TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </div>
           </details>
           {data.rules.length ? <details className="text-xs"><summary className="cursor-pointer text-primary">{tx("放行规则（{n}）", "Allow rules ({n})", { n: data.rules.length })}</summary><div className="mt-1 space-y-0.5 font-mono">{data.rules.map((rule, index) => <div key={index}>{rule.port}/{rule.proto} ← {rule.source || tx("任意", "any")}{rule.service ? ` (${rule.service})` : ""}</div>)}</div></details> : null}

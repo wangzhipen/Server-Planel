@@ -1,3 +1,4 @@
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TabBar, TabBarItem } from "@/components/ui/tab-bar";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ChevronLeft, ChevronRight, Columns3, Eye, KeyRound, Loader2, Pencil, Plus, RefreshCw, Rows3, Search, Table2, Trash2, X } from "lucide-react";
@@ -240,29 +241,29 @@ export function DatabaseDataBrowser({ hostId, database, credentialId, port, engi
         <section className="min-w-0 space-y-3">
           {error && <div className="space-y-2"><p role="alert" className="rounded-lg border border-destructive/30 p-3 text-sm text-destructive">{error}</p><FailureReasonCard sources={[error]} /></div>}
           {!table ? (
-            <div className="overflow-x-auto rounded-xl border">
-              <table className="w-full text-sm">
-                <thead className="bg-muted/40 text-xs text-muted-foreground">
-                  <tr><th className="px-3 py-2 text-left font-medium">{tx("数据表", "Table")}</th><th className="px-3 py-2 text-right font-medium">{tx("约行数", "≈ Rows")}</th><th className="px-3 py-2 text-right font-medium">{tx("数据", "Data")}</th><th className="px-3 py-2 text-right font-medium">{tx("索引", "Index")}</th><th className="px-3 py-2 text-left font-medium max-md:hidden">{tx("引擎", "Engine")}</th><th className="px-3 py-2 text-left font-medium max-md:hidden">{tx("字符集", "Collation")}</th></tr>
-                </thead>
-                <tbody className="divide-y">
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow><TableHead>{tx("数据表", "Table")}</TableHead><TableHead className="text-right">{tx("约行数", "≈ Rows")}</TableHead><TableHead className="text-right">{tx("数据", "Data")}</TableHead><TableHead className="text-right">{tx("索引", "Index")}</TableHead><TableHead className="max-md:hidden">{tx("引擎", "Engine")}</TableHead><TableHead className="max-md:hidden">{tx("字符集", "Collation")}</TableHead></TableRow>
+                </TableHeader>
+                <TableBody>
                   {visibleTables.map((name) => {
                     const item = stats.get(name);
                     return (
-                      <tr key={name} className="cursor-pointer hover:bg-muted/40" onClick={() => chooseTable(name)}>
-                        <td className="px-3 py-2"><span className="flex items-center gap-2 font-mono text-body-sm font-medium text-primary"><Table2 className="h-3.5 w-3.5 shrink-0" />{name}</span></td>
-                        <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{item ? item.rows.toLocaleString() : "—"}</td>
-                        <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-muted-foreground">{item ? formatBytes(item.data) : "—"}</td>
-                        <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-muted-foreground">{item ? formatBytes(item.index) : "—"}</td>
-                        <td className="px-3 py-2 text-xs max-md:hidden">{item?.engine || "—"}</td>
-                        <td className="px-3 py-2 font-mono text-xs text-muted-foreground max-md:hidden">{item?.collation || "—"}</td>
-                      </tr>
+                      <TableRow key={name} className="cursor-pointer" onClick={() => chooseTable(name)}>
+                        <TableCell><span className="flex items-center gap-2 font-mono text-body-sm font-medium text-primary"><Table2 className="h-3.5 w-3.5 shrink-0" />{name}</span></TableCell>
+                        <TableCell className="whitespace-nowrap text-right tabular-nums">{item ? item.rows.toLocaleString() : "—"}</TableCell>
+                        <TableCell className="whitespace-nowrap text-right tabular-nums text-muted-foreground">{item ? formatBytes(item.data) : "—"}</TableCell>
+                        <TableCell className="whitespace-nowrap text-right tabular-nums text-muted-foreground">{item ? formatBytes(item.index) : "—"}</TableCell>
+                        <TableCell className="text-xs max-md:hidden">{item?.engine || "—"}</TableCell>
+                        <TableCell className="font-mono text-xs text-muted-foreground max-md:hidden">{item?.collation || "—"}</TableCell>
+                      </TableRow>
                     );
                   })}
-                  {busy && !tables.length && <tr><td colSpan={6} className="py-8 text-center"><Loader2 className="mx-auto h-4 w-4 animate-spin" /></td></tr>}
-                  {!busy && !visibleTables.length && <tr><td colSpan={6} className="py-8 text-center text-sm text-muted-foreground">{tables.length ? tx("没有匹配的数据表", "No matching tables") : tx("这个数据库没有数据表", "No tables in this database")}</td></tr>}
-                </tbody>
-              </table>
+                  {busy && !tables.length && <TableRow><TableCell colSpan={6} className="text-center"><Loader2 className="mx-auto h-4 w-4 animate-spin" /></TableCell></TableRow>}
+                  {!busy && !visibleTables.length && <TableRow><TableCell colSpan={6} className="text-center text-sm text-muted-foreground">{tables.length ? tx("没有匹配的数据表", "No matching tables") : tx("这个数据库没有数据表", "No tables in this database")}</TableCell></TableRow>}
+                </TableBody>
+              </Table>
               <p className="border-t px-3 py-2 text-micro text-muted-foreground">{tx("行数为 InnoDB 估算值；点击表名查看数据和结构。", "Row counts are InnoDB estimates; click a table to see its rows and structure.")}</p>
             </div>
           ) : (
@@ -278,22 +279,22 @@ export function DatabaseDataBrowser({ hostId, database, credentialId, port, engi
               </div>
 
               {view === "structure" ? (
-                <div className="overflow-x-auto rounded-xl border">
-                  <table className="w-full text-sm">
-                    <thead className="bg-muted/40 text-xs text-muted-foreground"><tr><th className="px-3 py-2 text-left font-medium">#</th><th className="px-3 py-2 text-left font-medium">{tx("字段", "Column")}</th><th className="px-3 py-2 text-left font-medium">{tx("类型", "Type")}</th><th className="px-3 py-2 text-left font-medium">{tx("可空", "Nullable")}</th><th className="px-3 py-2 text-left font-medium">{tx("属性", "Attributes")}</th></tr></thead>
-                    <tbody className="divide-y">
+                <div className="overflow-x-auto">
+                  <Table>
+                    <TableHeader><TableRow><TableHead>#</TableHead><TableHead>{tx("字段", "Column")}</TableHead><TableHead>{tx("类型", "Type")}</TableHead><TableHead>{tx("可空", "Nullable")}</TableHead><TableHead>{tx("属性", "Attributes")}</TableHead></TableRow></TableHeader>
+                    <TableBody>
                       {columns.map((c, i) => (
-                        <tr key={c.name}>
-                          <td className="px-3 py-2 text-xs tabular-nums text-muted-foreground">{i + 1}</td>
-                          <td className="px-3 py-2 font-mono text-body-sm font-medium"><span className="inline-flex items-center gap-1.5">{c.primary && <KeyRound className="h-3.5 w-3.5 text-warning" />}{c.name}</span></td>
-                          <td className="px-3 py-2 font-mono text-xs text-primary/90">{c.type}</td>
-                          <td className="px-3 py-2 text-xs">{c.nullable ? tx("是", "Yes") : <span className="text-muted-foreground">{tx("否", "No")}</span>}</td>
-                          <td className="px-3 py-2"><div className="flex flex-wrap gap-1 text-micro">{c.primary && <span className="rounded bg-warning/15 px-1.5 py-0.5 text-warning">PRIMARY</span>}{c.autoIncrement && <span className="rounded bg-primary/10 px-1.5 py-0.5 text-primary">AUTO_INCREMENT</span>}{c.generated && <span className="rounded bg-muted px-1.5 py-0.5">GENERATED</span>}{c.hasDefault && <span className="rounded bg-muted px-1.5 py-0.5">DEFAULT</span>}</div></td>
-                        </tr>
+                        <TableRow key={c.name}>
+                          <TableCell className="text-xs tabular-nums text-muted-foreground">{i + 1}</TableCell>
+                          <TableCell className="font-mono text-body-sm font-medium"><span className="inline-flex items-center gap-1.5">{c.primary && <KeyRound className="h-3.5 w-3.5 text-warning" />}{c.name}</span></TableCell>
+                          <TableCell className="font-mono text-xs text-primary/90">{c.type}</TableCell>
+                          <TableCell className="text-xs">{c.nullable ? tx("是", "Yes") : <span className="text-muted-foreground">{tx("否", "No")}</span>}</TableCell>
+                          <TableCell><div className="flex flex-wrap gap-1 text-micro">{c.primary && <span className="rounded bg-warning/15 px-1.5 py-0.5 text-warning">PRIMARY</span>}{c.autoIncrement && <span className="rounded bg-primary/10 px-1.5 py-0.5 text-primary">AUTO_INCREMENT</span>}{c.generated && <span className="rounded bg-muted px-1.5 py-0.5">GENERATED</span>}{c.hasDefault && <span className="rounded bg-muted px-1.5 py-0.5">DEFAULT</span>}</div></TableCell>
+                        </TableRow>
                       ))}
-                      {!columns.length && <tr><td colSpan={5} className="py-8 text-center">{busy ? <Loader2 className="mx-auto h-4 w-4 animate-spin" /> : <span className="text-sm text-muted-foreground">{tx("没有读取到字段", "No columns read")}</span>}</td></tr>}
-                    </tbody>
-                  </table>
+                      {!columns.length && <TableRow><TableCell colSpan={5} className="text-center">{busy ? <Loader2 className="mx-auto h-4 w-4 animate-spin" /> : <span className="text-sm text-muted-foreground">{tx("没有读取到字段", "No columns read")}</span>}</TableCell></TableRow>}
+                    </TableBody>
+                  </Table>
                 </div>
               ) : (
                 <>
@@ -308,37 +309,37 @@ export function DatabaseDataBrowser({ hostId, database, credentialId, port, engi
                   {!editable && columns.length > 0 && <p className="rounded-lg bg-muted/50 p-2 text-xs text-muted-foreground">{!writable ? tx("只有管理员可以修改表数据。", "Only administrators may change table data.") : hasBinary ? tx("此表含二进制字段，暂只支持查询；二进制内容显示为十六进制。", "This table contains binary fields and is read-only in this view. Binary values appear as hex.") : tx("此表没有主键，可查询和新增，编辑、删除已禁用。", "This table has no primary key. You may read and insert rows; editing and deletion are disabled.")}</p>}
                   <div className="relative max-h-[60vh] overflow-auto rounded-xl border">
                     {busy && <div className="absolute inset-x-0 top-0 z-20 h-0.5 animate-pulse bg-primary" />}
-                    <table className="w-full border-separate border-spacing-0 text-sm">
-                      <thead className="sticky top-0 z-10">
-                        <tr>
-                          <th className="sticky left-0 z-10 border-b bg-muted px-2 py-2 text-left text-micro font-medium text-muted-foreground">{tx("操作", "Actions")}</th>
-                          <th className="border-b bg-muted px-2 py-2 text-right text-micro font-medium text-muted-foreground">#</th>
+                    <Table wrapper={{ className: "overflow-visible rounded-none border-0" }} dense className="border-separate border-spacing-0 [&_td]:border-b [&_th]:border-b">
+                      <TableHeader className="sticky top-0 z-10">
+                        <TableRow>
+                          <TableHead className="sticky left-0 z-10 bg-muted text-micro">{tx("操作", "Actions")}</TableHead>
+                          <TableHead className="bg-muted text-right text-micro">#</TableHead>
                           {columns.map((c, i) => (
-                            <th key={c.name} className={cn("border-b bg-muted px-3 py-1.5 text-left align-bottom", kinds[i] === "number" && "text-right")}>
+                            <TableHead key={c.name} className={cn("bg-muted text-left align-bottom", kinds[i] === "number" && "text-right")}>
                               <span className="inline-flex items-center gap-1 whitespace-nowrap font-mono text-xs font-semibold">{c.primary && <KeyRound className="h-3 w-3 text-warning" />}{c.name}</span>
                               <span className="block whitespace-nowrap text-micro font-normal text-muted-foreground">{c.type}</span>
-                            </th>
+                            </TableHead>
                           ))}
-                        </tr>
-                      </thead>
-                      <tbody>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
                         {(data.records || []).map((row, index) => (
-                          <tr key={JSON.stringify(primary(row)) + index} className="group hover:bg-muted/30">
-                            <td className="sticky left-0 border-b bg-card px-1 py-1 group-hover:bg-muted">
+                          <TableRow key={JSON.stringify(primary(row)) + index} className="group">
+                            <TableCell className="sticky left-0 bg-card group-hover:bg-muted">
                               <div className="flex gap-0.5">
                                 <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={tx("详情", "Details")} title={tx("详情", "Details")} disabled={busy} onClick={() => void showDetail(row)}><Eye className="h-3.5 w-3.5" /></Button>
                                 <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={tx("编辑", "Edit")} title={tx("编辑", "Edit")} disabled={busy || !editable} onClick={() => edit(row)}><Pencil className="h-3.5 w-3.5" /></Button>
                                 <Button size="icon" variant="ghost" className="h-7 w-7 text-destructive" aria-label={tx("删除", "Delete")} title={tx("删除", "Delete")} disabled={busy || !editable} onClick={() => void mutate("delete", row)}><Trash2 className="h-3.5 w-3.5" /></Button>
                               </div>
-                            </td>
-                            <td className="border-b px-2 py-1.5 text-right text-micro tabular-nums text-muted-foreground">{offset + index + 1}</td>
-                            {row.map((value, i) => <td key={i} className="border-b px-3 py-1.5 align-middle"><Cell value={value} kind={kinds[i]} tx={tx} /></td>)}
-                          </tr>
+                            </TableCell>
+                            <TableCell className="text-right text-micro tabular-nums text-muted-foreground">{offset + index + 1}</TableCell>
+                            {row.map((value, i) => <TableCell key={i}><Cell value={value} kind={kinds[i]} tx={tx} /></TableCell>)}
+                          </TableRow>
                         ))}
-                        {columns.length > 0 && !busy && !data.records?.length && <tr><td colSpan={columns.length + 2} className="py-10 text-center text-sm text-muted-foreground">{activeFilter ? tx("没有符合条件的数据", "No matching rows") : tx("这张表还没有数据", "This table has no rows yet")}</td></tr>}
-                        {!columns.length && busy && <tr><td colSpan={2} className="py-10 text-center"><Loader2 className="mx-auto h-4 w-4 animate-spin" /></td></tr>}
-                      </tbody>
-                    </table>
+                        {columns.length > 0 && !busy && !data.records?.length && <TableRow><TableCell colSpan={columns.length + 2} className="text-center text-sm text-muted-foreground">{activeFilter ? tx("没有符合条件的数据", "No matching rows") : tx("这张表还没有数据", "This table has no rows yet")}</TableCell></TableRow>}
+                        {!columns.length && busy && <TableRow><TableCell colSpan={2} className="text-center"><Loader2 className="mx-auto h-4 w-4 animate-spin" /></TableCell></TableRow>}
+                      </TableBody>
+                    </Table>
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
                     <span>{tx("第 {p} 页 · 本页 {n} 条", "Page {p} · {n} rows", { p: offset / limit + 1, n: data.records?.length || 0 })}</span>

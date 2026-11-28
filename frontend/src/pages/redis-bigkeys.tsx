@@ -1,3 +1,4 @@
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useEffect, useRef, useState } from "react";
 import { Loader2, Play, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -100,20 +101,20 @@ export function RedisBigKeys({ call, scopeKey, onOpen }: { call: <T>(action: str
         </div>
       )}
       {keys.length > 0 && (
-        <div className="overflow-x-auto rounded-md border">
-          <table className="w-full text-xs">
-            <thead><tr className="border-b bg-muted/30 text-left"><th className="px-3 py-1.5">{tx("键", "Key")}</th><th className="px-3 py-1.5">{tx("类型", "Type")}</th><th className="px-3 py-1.5 text-right">{tx("长度 / 成员", "Length / members")}</th><th className="px-3 py-1.5 text-right">{tx("占用", "Memory")}</th></tr></thead>
-            <tbody>
+        <div className="overflow-x-auto">
+          <Table dense>
+            <TableHeader><TableRow><TableHead>{tx("键", "Key")}</TableHead><TableHead>{tx("类型", "Type")}</TableHead><TableHead className="text-right">{tx("长度 / 成员", "Length / members")}</TableHead><TableHead className="text-right">{tx("占用", "Memory")}</TableHead></TableRow></TableHeader>
+            <TableBody>
               {keys.map((key) => (
-                <tr key={key.name} className="cursor-pointer border-b hover:bg-muted/40" onClick={() => onOpen(key.name)} title={tx("打开这个键", "Open this key")}>
-                  <td className="max-w-md truncate px-3 py-1 font-mono">{key.name}</td>
-                  <td className="px-3 py-1">{key.type}</td>
-                  <td className="px-3 py-1 text-right font-mono">{key.length.toLocaleString()}</td>
-                  <td className="px-3 py-1 text-right font-mono">{key.bytes ? formatBytes(key.bytes) : "—"}</td>
-                </tr>
+                <TableRow key={key.name} className="cursor-pointer" onClick={() => onOpen(key.name)} title={tx("打开这个键", "Open this key")}>
+                  <TableCell className="max-w-md truncate font-mono">{key.name}</TableCell>
+                  <TableCell>{key.type}</TableCell>
+                  <TableCell className="text-right font-mono">{key.length.toLocaleString()}</TableCell>
+                  <TableCell className="text-right font-mono">{key.bytes ? formatBytes(key.bytes) : "—"}</TableCell>
+                </TableRow>
               ))}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
         </div>
       )}
       {!running && scanned > 0 && keys.length === 0 && <p className="text-sm text-muted-foreground">{tx("没有匹配的键", "No matching keys")}</p>}

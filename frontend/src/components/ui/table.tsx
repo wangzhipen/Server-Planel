@@ -12,8 +12,8 @@ import { cn } from "@/lib/utils";
 /** The scrolling box around a table, for long lists drawn as a window. */
 export type TableWrapper = { className?: string; style?: CSSProperties; ref?: Ref<HTMLDivElement>; onScroll?: UIEventHandler<HTMLDivElement> };
 
-export function Table({ className, wrapper, ...props }: TableHTMLAttributes<HTMLTableElement> & { wrapper?: TableWrapper }) {
-  return <div ref={wrapper?.ref} style={wrapper?.style} onScroll={wrapper?.onScroll} className={cn("w-full overflow-auto rounded-lg border border-border/70", wrapper?.className)}><table className={cn("w-full caption-bottom border-collapse text-sm", className)} {...props} /></div>;
+export function Table({ className, wrapper, dense, ...props }: TableHTMLAttributes<HTMLTableElement> & { wrapper?: TableWrapper; /** Small text and low rows, for a table inside a card or dialog. */ dense?: boolean }) {
+  return <div ref={wrapper?.ref} style={wrapper?.style} onScroll={wrapper?.onScroll} className={cn("w-full overflow-auto rounded-lg border border-border/70", wrapper?.className)}><table className={cn("w-full caption-bottom border-collapse text-sm", dense && "text-xs [&_td]:py-1.5 [&_th]:h-8", className)} {...props} /></div>;
 }
 export function TableHeader({ className, ...props }: HTMLAttributes<HTMLTableSectionElement>) {
   return <thead className={cn("bg-muted/60 [&_tr]:border-b [&_tr]:hover:bg-transparent", className)} {...props} />;

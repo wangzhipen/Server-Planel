@@ -6,6 +6,7 @@
 //   hex-color       a hex colour (#1f2937); use the theme tokens (the terminal's
 //                   palettes and colours kept as data are the exception)
 //   hand-tabs      a hand-made role="tablist" in a page; use TabBar or ModuleTabs
+//   raw-table      a plain <table> in a page; use DataTable or Table
 //   window-confirm  window.confirm / confirm(); use useConfirm
 // Existing code is listed in ui-lint-baseline.json with its count per file
 // and rule. A file may go down but never up, and new files start at zero. The
@@ -35,6 +36,9 @@ const rules = {
   // Tab rows are TabBar (a card or dialog) or ModuleTabs (a page). The AI page's
   // conversation tabs close and scroll like browser tabs: not a view switch.
   "hand-tabs": { test: (file) => file.startsWith("pages/") && file !== "pages/ai/conversation-tabs.tsx", pattern: /role="tablist"/g },
+  // A list is DataTable; a small table in a card is Table. The security
+  // report writes an HTML file of its own.
+  "raw-table": { test: (file) => file.startsWith("pages/") && file !== "pages/security-report.tsx", pattern: /<table/g },
   "window-confirm": { pattern: /\b(?:window|globalThis)\.confirm\(/g },
 };
 

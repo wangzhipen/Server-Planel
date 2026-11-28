@@ -1,3 +1,6 @@
+import { sizeBytes } from "@/pages/docker/shared";
+import { DataTable, type DataColumn } from "@/components/data-table";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Brush, Copy, File, Folder, FolderOpen, Gauge, HardDrive, Loader2, Network, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -75,6 +78,13 @@ export function DockerVolumesCard({ hostId, ready, confirm }: { hostId: string; 
       setWorking("");
     }
   }
+  const columns: DataColumn<Volume>[] = [
+    { key: "name", header: localize("名称", "Name"), value: (volume) => volume.name, className: "max-w-56 truncate font-mono text-xs", required: true, cell: (volume) => <span title={volume.name}>{volume.name}{volume.driver !== "local" && <Badge variant="secondary" className="ml-1">{volume.driver}</Badge>}</span> },
+    { key: "size", header: localize("大小", "Size"), value: (volume) => sizeBytes(volume.size), className: "text-muted-foreground", cell: (volume) => <span title={volume.size || ""}>{volume.size || "—"}</span> },
+    { key: "usedBy", header: localize("使用它的容器", "Used by"), value: (volume) => volume.usedBy.join(", "), cell: (volume) => <span title={volume.usedBy.join(", ")}>{volume.usedBy.length ? volume.usedBy.join(", ") : <span className="text-muted-foreground">{localize("未使用", "Unused")}</span>}</span> },
+    { key: "path", header: localize("位置", "Location"), value: (volume) => volume.mountpoint || "", className: "max-w-64 truncate font-mono text-xs text-muted-foreground", cell: (volume) => <span title={volume.mountpoint || ""}>{volume.mountpoint ? <PlainButton type="button" className="hover:text-foreground hover:underline" onClick={() => openHostFolder(hostId, volume.mountpoint)}>{volume.mountpoint}</PlainButton> : "—"}</span> },
+    { key: "actions", header: t("core.actions"), required: true, align: "right", cell: (volume) => <><Button size="sm" variant="ghost" disabled={Boolean(working) || volume.usedBy.length > 0} title={volume.usedBy.length ? localize("先删除使用它的容器", "Remove the containers using it first") : undefined} loading={working === volume.name} onClick={() => void remove(volume)}><Trash2 className="h-4 w-4" /></Button></> },
+  ];
   return (
     <Card>
       <CardHeader>
@@ -93,22 +103,7 @@ export function DockerVolumesCard({ hostId, ready, confirm }: { hostId: string; 
         </form>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         {volumes === null ? (loading ? <Loader2 className="mx-auto h-5 w-5 animate-spin" /> : null) : volumes.length === 0 ? <p className="text-sm text-muted-foreground">{t("docker.noVolumes")}</p> : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1.5 pr-3 font-medium">{localize("名称", "Name")}</th><th className="pr-3 font-medium">{localize("大小", "Size")}</th><th className="pr-3 font-medium">{localize("使用它的容器", "Used by")}</th><th className="pr-3 font-medium">{localize("位置", "Location")}</th><th /></tr></thead>
-              <tbody className="divide-y">
-                {volumes.map((volume) => (
-                  <tr key={volume.name}>
-                    <td className="max-w-56 truncate py-1.5 pr-3 font-mono text-xs" title={volume.name}>{volume.name}{volume.driver !== "local" && <Badge variant="secondary" className="ml-1">{volume.driver}</Badge>}</td>
-                    <td className="pr-3 text-muted-foreground">{volume.size || "—"}</td>
-                    <td className="pr-3">{volume.usedBy.length ? volume.usedBy.join(", ") : <span className="text-muted-foreground">{localize("未使用", "Unused")}</span>}</td>
-                    <td className="max-w-64 truncate pr-3 font-mono text-xs text-muted-foreground" title={volume.mountpoint}>{volume.mountpoint ? <PlainButton type="button" className="hover:text-foreground hover:underline" onClick={() => openHostFolder(hostId, volume.mountpoint)}>{volume.mountpoint}</PlainButton> : "—"}</td>
-                    <td className="text-right"><Button size="sm" variant="ghost" disabled={Boolean(working) || volume.usedBy.length > 0} title={volume.usedBy.length ? localize("先删除使用它的容器", "Remove the containers using it first") : undefined} loading={working === volume.name} onClick={() => void remove(volume)}><Trash2 className="h-4 w-4" /></Button></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable id="docker-volumes" columns={columns} rows={volumes} rowKey={(volume) => volume.name} exportName="volumes" />
         )}
       </CardContent>
     </Card>
@@ -169,10 +164,10 @@ export function DockerCleanupDialog({ hostId, open, onOpenChange, onDone }: { ho
           {error && <p role="alert" className="text-destructive">{error}</p>}
           {!preview && !error ? <Loader2 className="mx-auto h-5 w-5 animate-spin" /> : preview && (
             <>
-              <table className="w-full text-xs">
-                <thead className="text-left text-muted-foreground"><tr><th className="py-1 font-medium">{localize("类型", "Type")}</th><th className="font-medium">{localize("总数 / 使用中", "Total / active")}</th><th className="font-medium">{localize("占用", "Size")}</th><th className="font-medium">{localize("可释放", "Reclaimable")}</th></tr></thead>
-                <tbody className="divide-y">{preview.usage.map((row) => <tr key={row.type}><td className="py-1">{row.type}</td><td>{row.total} / {row.active}</td><td>{row.size}</td><td className="font-medium">{row.reclaimable}</td></tr>)}</tbody>
-              </table>
+              <Table dense>
+                <TableHeader><TableRow><TableHead>{localize("类型", "Type")}</TableHead><TableHead>{localize("总数 / 使用中", "Total / active")}</TableHead><TableHead>{localize("占用", "Size")}</TableHead><TableHead>{localize("可释放", "Reclaimable")}</TableHead></TableRow></TableHeader>
+                <TableBody>{preview.usage.map((row) => <TableRow key={row.type}><TableCell>{row.type}</TableCell><TableCell>{row.total} / {row.active}</TableCell><TableCell>{row.size}</TableCell><TableCell className="font-medium">{row.reclaimable}</TableCell></TableRow>)}</TableBody>
+              </Table>
               <div className="space-y-2">
                 {KINDS.map((kind) => (
                   <label key={kind.id} className="flex items-start gap-2">
@@ -422,25 +417,25 @@ export function ContainerFilesDialog({ hostId, container, onClose }: { hostId: s
               <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-all p-3 font-mono text-xs">{viewing.content}</pre>
             </div>
           ) : entries === null ? <Loader2 className="m-6 mx-auto h-5 w-5 animate-spin" /> : entries.length === 0 ? <p className="p-4 text-sm text-muted-foreground">{localize("空文件夹", "Empty folder")}</p> : (
-            <table className="w-full text-sm">
-              <tbody className="divide-y">
+            <Table>
+              <TableBody>
                 {entries.map((entry) => (
-                  <tr key={entry.path} className="hover:bg-muted/50">
-                    <td className="py-1 pl-3">
+                  <TableRow key={entry.path}>
+                    <TableCell>
                       <PlainButton type="button" disabled={Boolean(busy)} className="flex min-w-0 items-center gap-2 text-left" onClick={() => entry.dir ? void list(entry.path) : void view(entry)}>
                         {entry.dir ? <Folder className="h-4 w-4 shrink-0 text-primary" /> : <File className="h-4 w-4 shrink-0 text-muted-foreground" />}
                         <span className="truncate font-mono text-xs">{entry.name}{entry.link ? <span className="text-muted-foreground"> → {entry.link}</span> : null}</span>
                         {busy === entry.path && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                       </PlainButton>
-                    </td>
-                    <td className="whitespace-nowrap px-2 text-right text-xs text-muted-foreground">{entry.dir ? "" : formatBytes(entry.size)}</td>
-                    <td className="whitespace-nowrap px-2 font-mono text-xs text-muted-foreground">{entry.mode}</td>
-                    <td className="whitespace-nowrap px-2 text-xs text-muted-foreground">{entry.owner}</td>
-                    <td className="whitespace-nowrap pr-3 text-xs text-muted-foreground">{entry.modified}</td>
-                  </tr>
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-right text-xs text-muted-foreground">{entry.dir ? "" : formatBytes(entry.size)}</TableCell>
+                    <TableCell className="whitespace-nowrap font-mono text-xs text-muted-foreground">{entry.mode}</TableCell>
+                    <TableCell className="whitespace-nowrap text-xs text-muted-foreground">{entry.owner}</TableCell>
+                    <TableCell className="whitespace-nowrap text-xs text-muted-foreground">{entry.modified}</TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           )}
         </div>
       </DialogContent>

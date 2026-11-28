@@ -1,3 +1,4 @@
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ErrorNotice } from "@/components/error-notice";
 import { useMemo } from "react";
 import { Download, Gauge, Loader2 } from "lucide-react";
@@ -65,22 +66,22 @@ export function CapacityReport({ refresh, onNavigate }: { refresh: number; onNav
           : items.length === 0 ? null
           : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[640px] text-sm">
-                <thead className="text-left text-xs text-muted-foreground">
-                  <tr><th className="py-1.5 font-normal">{tx("主机", "Host")}</th><th className="font-normal">{tx("CPU 平均 / 峰值", "CPU avg / peak")}</th><th className="font-normal">{tx("内存 平均 / 峰值", "Memory avg / peak")}</th><th className="font-normal">{tx("磁盘", "Disk")}</th><th className="font-normal">{tx("结论", "Verdict")}</th></tr>
-                </thead>
-                <tbody className="divide-y">
+              <Table className="min-w-[640px]">
+                <TableHeader>
+                  <TableRow><TableHead>{tx("主机", "Host")}</TableHead><TableHead>{tx("CPU 平均 / 峰值", "CPU avg / peak")}</TableHead><TableHead>{tx("内存 平均 / 峰值", "Memory avg / peak")}</TableHead><TableHead>{tx("磁盘", "Disk")}</TableHead><TableHead>{tx("结论", "Verdict")}</TableHead></TableRow>
+                </TableHeader>
+                <TableBody>
                   {items.map((item) => (
-                    <tr key={item.hostId}>
-                      <td className="py-2"><PlainButton type="button" className="text-left hover:text-primary hover:underline" onClick={() => onNavigate(`/hosts/${encodeURIComponent(item.hostId)}`)}>{item.name}</PlainButton><p className="text-micro text-muted-foreground">{tx("{n} 天数据", "{n} days of data", { n: Math.round(item.days) })}</p></td>
-                      <td><Usage avg={item.cpuAvg} peak={item.cpuPeak} /></td>
-                      <td><Usage avg={item.memoryAvg} peak={item.memoryPeak} /></td>
-                      <td className="num text-xs"><span className={cn(item.disk >= 90 && "text-destructive")}>{item.disk.toFixed(0)}%</span> <span className="text-muted-foreground">· {diskText(item)}</span></td>
-                      <td>{verdictBadge(item)}</td>
-                    </tr>
+                    <TableRow key={item.hostId}>
+                      <TableCell><PlainButton type="button" className="text-left hover:text-primary hover:underline" onClick={() => onNavigate(`/hosts/${encodeURIComponent(item.hostId)}`)}>{item.name}</PlainButton><p className="text-micro text-muted-foreground">{tx("{n} 天数据", "{n} days of data", { n: Math.round(item.days) })}</p></TableCell>
+                      <TableCell><Usage avg={item.cpuAvg} peak={item.cpuPeak} /></TableCell>
+                      <TableCell><Usage avg={item.memoryAvg} peak={item.memoryPeak} /></TableCell>
+                      <TableCell className="num text-xs"><span className={cn(item.disk >= 90 && "text-destructive")}>{item.disk.toFixed(0)}%</span> <span className="text-muted-foreground">· {diskText(item)}</span></TableCell>
+                      <TableCell>{verdictBadge(item)}</TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </div>
           )}
         {noData.length > 0 && <ul className={cn("space-y-1 text-xs text-muted-foreground", items.length > 0 && "mt-3 border-t pt-3")}>

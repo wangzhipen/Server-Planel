@@ -1,3 +1,4 @@
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useEffect, useMemo, useState } from "react";
 import { Gauge, Loader2, ShieldCheck } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -80,7 +81,6 @@ export function SiteSpeedDialog({ hostId, site, open, onOpenChange }: { hostId: 
     } finally { setApplying(false); }
   };
   const levelVariant = (level: string): "success" | "warning" | "danger" | "outline" => level === "good" ? "success" : level === "warn" ? "warning" : level === "bad" ? "danger" : "outline";
-  const head = "px-2 py-1 text-left text-xs font-normal text-muted-foreground";
   const compare = useMemo(() => {
     if (!before || !report) return null;
     const pick = (value: SpeedReport) => value.probes.find((probe) => !probe.error) || value.probes[0];
@@ -105,18 +105,18 @@ export function SiteSpeedDialog({ hostId, site, open, onOpenChange }: { hostId: 
           </div>
           {report ? <>
             <div className="flex flex-wrap items-baseline gap-3"><span className="text-3xl font-semibold">{report.grade}</span><span className="text-xs text-muted-foreground">{tx("评级依据最慢节点的首字节时间", "Grade from the slowest probe's time to first byte")} · {formatTimestamp(report.testedAt)}</span></div>
-            <div className="overflow-x-auto rounded-lg border">
-              <table className="w-full min-w-[42rem] text-sm">
-                <thead className="bg-muted/40"><tr><th className={head}>{tx("节点", "Probe")}</th><th className={head}>{tx("状态", "Status")}</th><th className={head}>DNS</th><th className={head}>{tx("连接", "Connect")}</th><th className={head}>TLS</th><th className={head}>{tx("首字节", "TTFB")}</th><th className={head}>{tx("总耗时", "Total")}</th><th className={head}>{tx("大小", "Size")}</th><th className={head}>{tx("协议", "Protocol")}</th></tr></thead>
-                <tbody>{report.probes.map((probe) => <tr key={probe.probe} className="border-t">
-                  <td className="px-2 py-1.5">{probe.name}{probe.median.remoteIp ? <span className="block font-mono text-micro text-muted-foreground">{probe.median.remoteIp}</span> : null}</td>
-                  {probe.error ? <td colSpan={8} className="px-2 py-1.5 text-xs text-destructive">{probe.error}</td> : <>
-                    <td className="px-2 py-1.5"><Badge variant={probe.median.status < 400 ? "outline" : "danger"}>{probe.median.status}</Badge></td>
-                    <td className="px-2 py-1.5 text-xs">{fmtMs(probe.median.dnsMs)}</td><td className="px-2 py-1.5 text-xs">{fmtMs(probe.median.connectMs)}</td><td className="px-2 py-1.5 text-xs">{probe.median.tlsMs ? fmtMs(probe.median.tlsMs) : "—"}</td>
-                    <td className="px-2 py-1.5 font-medium">{fmtMs(probe.median.ttfbMs)}</td><td className="px-2 py-1.5">{fmtMs(probe.median.totalMs)}</td><td className="px-2 py-1.5 text-xs">{fmtBytes(probe.median.bytes)}</td><td className="px-2 py-1.5 text-xs">{probe.median.protocol}</td>
+            <div className="overflow-x-auto">
+              <Table className="min-w-[42rem]">
+                <TableHeader><TableRow><TableHead>{tx("节点", "Probe")}</TableHead><TableHead>{tx("状态", "Status")}</TableHead><TableHead>DNS</TableHead><TableHead>{tx("连接", "Connect")}</TableHead><TableHead>TLS</TableHead><TableHead>{tx("首字节", "TTFB")}</TableHead><TableHead>{tx("总耗时", "Total")}</TableHead><TableHead>{tx("大小", "Size")}</TableHead><TableHead>{tx("协议", "Protocol")}</TableHead></TableRow></TableHeader>
+                <TableBody>{report.probes.map((probe) => <TableRow key={probe.probe}>
+                  <TableCell>{probe.name}{probe.median.remoteIp ? <span className="block font-mono text-micro text-muted-foreground">{probe.median.remoteIp}</span> : null}</TableCell>
+                  {probe.error ? <TableCell colSpan={8} className="text-xs text-destructive">{probe.error}</TableCell> : <>
+                    <TableCell><Badge variant={probe.median.status < 400 ? "outline" : "danger"}>{probe.median.status}</Badge></TableCell>
+                    <TableCell className="text-xs">{fmtMs(probe.median.dnsMs)}</TableCell><TableCell className="text-xs">{fmtMs(probe.median.connectMs)}</TableCell><TableCell className="text-xs">{probe.median.tlsMs ? fmtMs(probe.median.tlsMs) : "—"}</TableCell>
+                    <TableCell className="font-medium">{fmtMs(probe.median.ttfbMs)}</TableCell><TableCell>{fmtMs(probe.median.totalMs)}</TableCell><TableCell className="text-xs">{fmtBytes(probe.median.bytes)}</TableCell><TableCell className="text-xs">{probe.median.protocol}</TableCell>
                   </>}
-                </tr>)}</tbody>
-              </table>
+                </TableRow>)}</TableBody>
+              </Table>
             </div>
             {compare ? <div className="rounded-lg border border-primary/30 bg-primary/5 p-3 text-xs"><p className="mb-1 font-medium">{tx("优化前后对比（{n}）", "Before and after ({n})", { n: compare.name })}</p><p>{tx("首字节", "TTFB")} {fmtMs(compare.ttfb[0])} → {fmtMs(compare.ttfb[1])} · {tx("总耗时", "Total")} {fmtMs(compare.total[0])} → {fmtMs(compare.total[1])} · {tx("传输大小", "Transferred")} {fmtBytes(compare.bytes[0])} → {fmtBytes(compare.bytes[1])} · {tx("压缩", "Compression")} {compare.encoding[0]} → {compare.encoding[1]}</p></div> : null}
             <div className="space-y-1.5">

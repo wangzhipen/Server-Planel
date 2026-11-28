@@ -1,6 +1,7 @@
+import { DataTable, type DataColumn } from "@/components/data-table";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ErrorNotice } from "@/components/error-notice";
 import { useEffect, useMemo, useState } from "react";
-import { useRemembered } from "@/lib/remembered";
 import { Ban, CheckCircle2, Loader2, Play, RotateCcw, XCircle } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
@@ -13,7 +14,6 @@ import { formatTimestamp } from "@/lib/formatters";
 import { useI18n, listSep } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { cn } from "@/lib/utils";
-import { Checkbox } from "@/components/ui/checkbox";
 import { PlainButton } from "@/components/ui/plain-button";
 import { Select } from "@/components/ui/select";
 
@@ -148,6 +148,8 @@ export function TaskProgress({ taskId, onFinished, onStep, onReplace }: { taskId
   );
 }
 
+const lastCheck = (item: HostPosture) => Object.values(item.lastChecks || {}).sort().pop() || "";
+
 /** All managed hosts with their real security state and batch actions. */
 export function FleetPanel({ postures, onOpenHost, onChanged }: { postures: HostPosture[]; onOpenHost: (hostId: string) => void; onChanged: () => void }) {
   const { tx, t, language } = useI18n();
@@ -156,23 +158,14 @@ export function FleetPanel({ postures, onOpenHost, onChanged }: { postures: Host
   const [confirm, confirmDialog] = useConfirm();
   const catalog = useActionCatalog();
   const labels = (catalog.data?.actions || {}) as Record<string, string>;
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [stateFilter, setStateFilter] = useRemembered("fleet.state", "");
-  const [osFilter, setOsFilter] = useRemembered("fleet.os", "");
-  const [groupFilter, setGroupFilter] = useState("");
   const [action, setAction] = useState("lynis");
   const [taskId, setTaskId] = useState("");
   const [busy, setBusy] = useState(false);
-  const systems = useMemo(() => [...new Set(postures.map((item) => item.os || "unknown"))], [postures]);
-  const groups = useMemo(() => [...new Set(postures.map((item) => item.group || ""))].filter(Boolean).sort(), [postures]);
-  const visible = postures.filter((item) => (!stateFilter || item.state === stateFilter) && (!osFilter || (item.os || "unknown") === osFilter) && (!groupFilter || (item.group || "") === groupFilter));
-  const toggle = (id: string) => setSelected((current) => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; });
-  const allSelected = visible.length > 0 && visible.every((item) => selected.has(item.hostId));
   const actionLabel = (key: string) => language === "en-US" ? key : labels[key] || key;
-  const run = async () => {
-    const hostIds = postures.filter((item) => selected.has(item.hostId)).map((item) => item.hostId);
+  const run = async (chosen: HostPosture[]) => {
+    const hostIds = chosen.map((item) => item.hostId);
     if (!hostIds.length) return;
-    const names = postures.filter((item) => selected.has(item.hostId)).map((item) => item.name || item.hostId).join(listSep());
+    const names = chosen.map((item) => item.name || item.hostId).join(listSep());
     const risky = ACTION_GROUPS.some((group) => group.risky?.includes(action));
     const ok = await confirm(`${tx("操作", "Action")}：${actionLabel(action)}\n${tx("范围", "Hosts")}（${hostIds.length}）：${names}\n${tx("影响", "Impact")}：${impactOf(action, tx)}\n${tx("最多同时执行 3 台，单台失败不影响其他主机，可随时取消，失败的主机可重试。", "Up to 3 hosts run at once; one failing never stops the others. You can cancel at any time and retry failed hosts.")}`, { title: tx("确认批量执行", "Confirm batch"), confirmLabel: tx("开始执行", "Run"), destructive: risky });
     if (!ok) return;
@@ -184,7 +177,14 @@ export function FleetPanel({ postures, onOpenHost, onChanged }: { postures: Host
       toast(tx("无法开始", "Could not start"), errorMessage(error, t));
     } finally { setBusy(false); }
   };
-  const select = "h-9 rounded-lg border bg-background px-2 text-sm";
+  const columns: DataColumn<HostPosture>[] = [
+    { key: "host", header: tx("主机", "Host"), value: (item) => item.name || item.hostId, required: true, cell: (item) => <><PlainButton type="button" className="font-medium text-primary hover:underline" onClick={() => onOpenHost(item.hostId)}>{item.name || item.hostId}</PlainButton><span className="block text-xs text-muted-foreground">{item.os && item.os !== "unknown" ? item.os : tx("系统未知（运行漏洞检查后识别）", "Unknown OS (identified by the vulnerability check)")}{item.group ? ` · ${item.group}` : ""}</span></> },
+    { key: "state", header: tx("状态", "State"), value: (item) => states.label(item.state), cell: (item) => <><Badge variant={states.variant(item.state)}>{states.label(item.state)}</Badge>{item.stateReason ? <span className="block max-w-[14rem] truncate text-xs text-muted-foreground" title={item.stateReason}>{item.stateReason}</span> : null}</> },
+    { key: "score", header: tx("评分", "Score"), value: (item) => item.score ?? null, className: "tabular-nums", cell: (item) => <>{item.score === null || item.score === undefined ? <span className="text-muted-foreground">—</span> : item.score}</> },
+    { key: "open", header: tx("待处理", "Open"), value: (item) => item.open, cell: (item) => <>{item.open ? <span className="text-destructive">{item.open}</span> : 0}</> },
+    { key: "components", header: tx("组件", "Components"), className: "text-xs", cell: (item) => <>{item.tools ? <span className="grid w-max grid-cols-2 gap-1">{(["lynis", "clamav", "fail2ban", "rkhunter"] as const).map((tool) => <Badge key={tool} variant={item.tools?.[tool] ? "success" : "outline"}>{tool}</Badge>)}</span> : <span className="text-muted-foreground">{tx("未检测", "Unknown")}</span>}</> },
+    { key: "checked", header: tx("最近检测", "Last checked"), value: (item) => lastCheck(item), className: "whitespace-nowrap text-xs text-muted-foreground", cell: (item) => <>{lastCheck(item) ? formatTimestamp(lastCheck(item)) : tx("从未", "Never")}</> },
+  ];
   return (
     <div className="space-y-4">
       {confirmDialog}
@@ -195,56 +195,24 @@ export function FleetPanel({ postures, onOpenHost, onChanged }: { postures: Host
           <CardDescription>{tx("状态来自真实检测结果：没有检测过的主机显示为「未检测」，不会算作安全。", "States come from real results: a host that was never checked shows as Not checked, never as safe.")}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <Select className={`w-auto ${select}`} value={stateFilter} onChange={(event) => setStateFilter(event.target.value)} aria-label={tx("状态", "State")}>
-              <option value="">{tx("全部状态", "All states")}</option>{["risk", "warning", "failed", "unreachable", "unchecked", "ok"].map((key) => <option key={key} value={key}>{states.label(key)}</option>)}
-            </Select>
-            <Select className={`w-auto ${select}`} value={osFilter} onChange={(event) => setOsFilter(event.target.value)} aria-label={tx("系统", "System")}>
-              <option value="">{tx("全部系统", "All systems")}</option>{systems.map((os) => <option key={os} value={os}>{os}</option>)}
-            </Select>
-            {groups.length ? <Select className={`w-auto ${select}`} value={groupFilter} onChange={(event) => setGroupFilter(event.target.value)} aria-label={tx("分组", "Group")}>
-              <option value="">{tx("全部分组", "All groups")}</option>{groups.map((group) => <option key={group} value={group}>{group}</option>)}
-            </Select> : null}
-            <span className="ml-auto flex flex-wrap items-center gap-2">
-              <span className="text-sm text-muted-foreground">{tx("已选 {n} 台", "{n} selected", { n: selected.size })}</span>
-              <Select className={`w-auto ${select}`} value={action} onChange={(event) => setAction(event.target.value)} aria-label={tx("批量操作", "Batch action")}>
+          <DataTable
+            id="security-fleet"
+            columns={columns}
+            rows={postures}
+            rowKey={(item) => item.hostId}
+            exportName="security-hosts"
+            filters={[
+              { key: "state", label: tx("状态", "State"), value: (item) => item.state, options: ["risk", "warning", "failed", "unreachable", "unchecked", "ok"].map((key) => ({ value: key, label: states.label(key) })) },
+              { key: "os", label: tx("系统", "System"), value: (item) => item.os || "unknown" },
+              ...(postures.some((item) => item.group) ? [{ key: "group", label: tx("分组", "Group"), value: (item: HostPosture) => item.group || "" }] : []),
+            ]}
+            bulkActions={(chosen) => <>
+              <Select className="h-8 w-auto bg-card text-sm" value={action} onChange={(event) => setAction(event.target.value)} aria-label={tx("批量操作", "Batch action")}>
                 {ACTION_GROUPS.map((group) => <optgroup key={group.zh} label={language === "en-US" ? group.en : group.zh}>{group.actions.map((key) => <option key={key} value={key}>{actionLabel(key)}</option>)}</optgroup>)}
               </Select>
-              <Button size="sm" onClick={() => void run()} disabled={!selected.size || busy}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}{tx("执行", "Run")}</Button>
-            </span>
-          </div>
-          <div className="overflow-x-auto rounded-xl border">
-            <table className="w-full min-w-[46rem] text-sm">
-              <thead className="whitespace-nowrap bg-muted/40 text-left text-xs text-muted-foreground">
-                <tr>
-                  <th className="w-10 px-3 py-2"><Checkbox aria-label={tx("全选", "Select all")} checked={allSelected} onChange={() => setSelected(allSelected ? new Set() : new Set(visible.map((item) => item.hostId)))} /></th>
-                  <th className="px-3 py-2">{tx("主机", "Host")}</th>
-                  <th className="px-3 py-2">{tx("状态", "State")}</th>
-                  <th className="px-3 py-2">{tx("评分", "Score")}</th>
-                  <th className="px-3 py-2">{tx("待处理", "Open")}</th>
-                  <th className="px-3 py-2">{tx("组件", "Components")}</th>
-                  <th className="px-3 py-2">{tx("最近检测", "Last checked")}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y">
-                {visible.map((item) => {
-                  const last = Object.values(item.lastChecks || {}).sort().pop();
-                  return (
-                    <tr key={item.hostId} className="hover:bg-muted/30">
-                      <td className="px-3 py-2"><Checkbox aria-label={item.name} checked={selected.has(item.hostId)} onChange={() => toggle(item.hostId)} /></td>
-                      <td className="px-3 py-2"><PlainButton type="button" className="font-medium text-primary hover:underline" onClick={() => onOpenHost(item.hostId)}>{item.name || item.hostId}</PlainButton><span className="block text-xs text-muted-foreground">{item.os && item.os !== "unknown" ? item.os : tx("系统未知（运行漏洞检查后识别）", "Unknown OS (identified by the vulnerability check)")}{item.group ? ` · ${item.group}` : ""}</span></td>
-                      <td className="px-3 py-2"><Badge variant={states.variant(item.state)}>{states.label(item.state)}</Badge>{item.stateReason ? <span className="block max-w-[14rem] truncate text-xs text-muted-foreground" title={item.stateReason}>{item.stateReason}</span> : null}</td>
-                      <td className="px-3 py-2 tabular-nums">{item.score === null || item.score === undefined ? <span className="text-muted-foreground">—</span> : item.score}</td>
-                      <td className="px-3 py-2">{item.open ? <span className="text-destructive">{item.open}</span> : 0}</td>
-                      <td className="px-3 py-2 text-xs">{item.tools ? <span className="grid w-max grid-cols-2 gap-1">{(["lynis", "clamav", "fail2ban", "rkhunter"] as const).map((tool) => <Badge key={tool} variant={item.tools?.[tool] ? "success" : "outline"}>{tool}</Badge>)}</span> : <span className="text-muted-foreground">{tx("未检测", "Unknown")}</span>}</td>
-                      <td className="whitespace-nowrap px-3 py-2 text-xs text-muted-foreground">{last ? formatTimestamp(last) : tx("从未", "Never")}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          {!visible.length ? <p className="text-center text-sm text-muted-foreground">{tx("没有符合条件的主机。", "No matching hosts.")}</p> : null}
+              <Button size="sm" onClick={() => void run(chosen)} disabled={busy}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}{tx("执行", "Run")}</Button>
+            </>}
+          />
         </CardContent>
       </Card>
     </div>
@@ -275,24 +243,24 @@ export function ComponentsPanel({ postures }: { postures: HostPosture[] }) {
         <CardHeader className="pb-2"><CardTitle className="text-base">{tx("各主机组件状态", "Components per host")}</CardTitle><CardDescription>{tx("状态来自最近一次组件检测；显示「未检测」时请先对主机执行「检测组件状态」。", "From the latest component check; run Check components on hosts showing Unknown.")}</CardDescription></CardHeader>
         <CardContent>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[36rem] text-sm">
-              <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-2">{tx("主机", "Host")}</th><th>Lynis</th><th>ClamAV</th><th>fail2ban</th><th>Rootkit Hunter</th><th>Trivy</th><th>{tx("检测时间", "Checked")}</th></tr></thead>
-              <tbody className="divide-y">
+            <Table className="min-w-[36rem]">
+              <TableHeader><TableRow><TableHead>{tx("主机", "Host")}</TableHead><TableHead>Lynis</TableHead><TableHead>ClamAV</TableHead><TableHead>fail2ban</TableHead><TableHead>Rootkit Hunter</TableHead><TableHead>Trivy</TableHead><TableHead>{tx("检测时间", "Checked")}</TableHead></TableRow></TableHeader>
+              <TableBody>
                 {postures.map((item) => (
-                  <tr key={item.hostId}>
-                    <td className="py-2 font-medium">{item.name || item.hostId}</td>
-                    {/windows/i.test(item.os) ? <td colSpan={5} className="text-xs text-muted-foreground">{tx("使用 Windows 内置安全检查", "Uses built-in Windows checks")}</td> : item.tools?.error ? <td colSpan={5} className="text-xs text-destructive">{tx("无法连接：{e}", "Unreachable: {e}", { e: item.tools.error })}</td> : !item.tools ? <td colSpan={5} className="text-xs text-muted-foreground">{tx("未检测", "Unknown")}</td> : <>
-                      <td>{item.tools.lynis ? <Badge variant="success">{tx("已安装", "Installed")}</Badge> : <Badge variant="outline">{tx("未安装", "Missing")}</Badge>}</td>
-                      <td>{item.tools.clamav ? <Badge variant={item.tools.clamavReady === false ? "warning" : "success"}>{item.tools.clamavReady === false ? tx("已安装 · 病毒库未就绪", "Installed · signatures not ready") : tx("已安装", "Installed")}</Badge> : <Badge variant="outline">{tx("未安装", "Missing")}</Badge>}</td>
-                      <td>{!item.tools.fail2ban ? <Badge variant="outline">{tx("未安装", "Missing")}</Badge> : item.tools.fail2banActive ? <Badge variant="success">{item.tools.fail2banPanel ? tx("运行中 · 已应用策略", "Running · policy applied") : tx("运行中 · 未应用策略", "Running · no policy")}</Badge> : <Badge variant="warning">{tx("已安装 · 未运行", "Installed · stopped")}</Badge>}</td>
-                      <td>{item.tools.rkhunter ? <Badge variant="success">{tx("已安装", "Installed")}</Badge> : <Badge variant="outline">{tx("未安装", "Missing")}</Badge>}</td>
-                      <td>{item.tools.trivy ? <Badge variant="success">{tx("已安装", "Installed")}</Badge> : <Badge variant="outline">{tx("未安装 · 镜像漏洞未检测", "Missing · image vulnerabilities unchecked")}</Badge>}</td>
+                  <TableRow key={item.hostId}>
+                    <TableCell className="font-medium">{item.name || item.hostId}</TableCell>
+                    {/windows/i.test(item.os) ? <TableCell colSpan={5} className="text-xs text-muted-foreground">{tx("使用 Windows 内置安全检查", "Uses built-in Windows checks")}</TableCell> : item.tools?.error ? <TableCell colSpan={5} className="text-xs text-destructive">{tx("无法连接：{e}", "Unreachable: {e}", { e: item.tools.error })}</TableCell> : !item.tools ? <TableCell colSpan={5} className="text-xs text-muted-foreground">{tx("未检测", "Unknown")}</TableCell> : <>
+                      <TableCell>{item.tools.lynis ? <Badge variant="success">{tx("已安装", "Installed")}</Badge> : <Badge variant="outline">{tx("未安装", "Missing")}</Badge>}</TableCell>
+                      <TableCell>{item.tools.clamav ? <Badge variant={item.tools.clamavReady === false ? "warning" : "success"}>{item.tools.clamavReady === false ? tx("已安装 · 病毒库未就绪", "Installed · signatures not ready") : tx("已安装", "Installed")}</Badge> : <Badge variant="outline">{tx("未安装", "Missing")}</Badge>}</TableCell>
+                      <TableCell>{!item.tools.fail2ban ? <Badge variant="outline">{tx("未安装", "Missing")}</Badge> : item.tools.fail2banActive ? <Badge variant="success">{item.tools.fail2banPanel ? tx("运行中 · 已应用策略", "Running · policy applied") : tx("运行中 · 未应用策略", "Running · no policy")}</Badge> : <Badge variant="warning">{tx("已安装 · 未运行", "Installed · stopped")}</Badge>}</TableCell>
+                      <TableCell>{item.tools.rkhunter ? <Badge variant="success">{tx("已安装", "Installed")}</Badge> : <Badge variant="outline">{tx("未安装", "Missing")}</Badge>}</TableCell>
+                      <TableCell>{item.tools.trivy ? <Badge variant="success">{tx("已安装", "Installed")}</Badge> : <Badge variant="outline">{tx("未安装 · 镜像漏洞未检测", "Missing · image vulnerabilities unchecked")}</Badge>}</TableCell>
                     </>}
-                    <td className="text-xs text-muted-foreground">{item.tools?.checkedAt ? formatTimestamp(item.tools.checkedAt) : "—"}</td>
-                  </tr>
+                    <TableCell className="text-xs text-muted-foreground">{item.tools?.checkedAt ? formatTimestamp(item.tools.checkedAt) : "—"}</TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
         </CardContent>
       </Card>

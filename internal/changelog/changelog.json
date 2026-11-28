@@ -1,5 +1,14 @@
 [
   {
+    "release": 456,
+    "date": "2026-11-29",
+    "items": [
+      {"area":"panel","zh":"全站表格统一成一种样式：表头、行高、边框一致，卡片和弹窗里的小表格用紧凑行","en":"Every table looks the same: one header, row height and border, with compact rows in cards and dialogs"},
+      {"area":"panel","zh":"进程、端口、连接、主机安全、Docker 卷列表支持点表头排序、分页、自选列和导出；主机安全可按状态、系统、分组筛选并批量执行","en":"Processes, ports, connections, host security and Docker volumes sort by header, page, hide columns and export; host security filters by state, system and group and runs batch actions"},
+      {"area":"panel","zh":"修复：WebDAV 备份上传中断后，偶尔在备份服务器上留下临时文件","en":"Fixed: a WebDAV backup upload cut off midway could leave its temporary file on the server"}
+    ]
+  },
+  {
     "release": 455,
     "date": "2026-11-29",
     "items": [

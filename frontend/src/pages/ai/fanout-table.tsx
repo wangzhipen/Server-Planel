@@ -1,5 +1,6 @@
 // The result of task_fanout (plan A4): one row per host, so a check of
 // twenty hosts reads as a table rather than twenty tool cards.
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import "@/i18n/pages/ai-fanout";
 import { Badge } from "@/components/ui/badge";
 import { useI18n } from "@/i18n";
@@ -39,18 +40,18 @@ export function FanoutTable({ result, hostName }: { result: unknown; hostName: (
         <span className="ml-auto">{t("aiFanout.tokens", { tokens })}</span>
       </p>
       <div className="max-h-80 overflow-auto">
-        <table className="w-full text-left">
-          <thead className="text-muted-foreground"><tr><th className="py-1 pr-2 font-medium">{t("aiFanout.host")}</th><th className="py-1 pr-2 font-medium">{t("aiFanout.status")}</th><th className="py-1 font-medium">{t("aiFanout.summary")}</th></tr></thead>
-          <tbody>
+        <Table>
+          <TableHeader><TableRow><TableHead>{t("aiFanout.host")}</TableHead><TableHead>{t("aiFanout.status")}</TableHead><TableHead>{t("aiFanout.summary")}</TableHead></TableRow></TableHeader>
+          <TableBody>
             {rows.map((row) => (
-              <tr key={row.hostId} className="border-t border-border/40 align-top">
-                <td className="py-1 pr-2 whitespace-nowrap">{hostName(row.hostId) || row.hostId}</td>
-                <td className="py-1 pr-2 whitespace-nowrap"><Badge variant={statusVariant[row.status] || "secondary"}>{t(`aiFanout.statuses.${row.status}`)}</Badge></td>
-                <td className="py-1 break-words">{row.summary || (row.error ? bilingualText(row.error) : "—")}{row.summary && row.error ? <span className="block text-muted-foreground">{bilingualText(row.error)}</span> : null}</td>
-              </tr>
+              <TableRow key={row.hostId} className="align-top">
+                <TableCell className="whitespace-nowrap">{hostName(row.hostId) || row.hostId}</TableCell>
+                <TableCell className="whitespace-nowrap"><Badge variant={statusVariant[row.status] || "secondary"}>{t(`aiFanout.statuses.${row.status}`)}</Badge></TableCell>
+                <TableCell className="break-words">{row.summary || (row.error ? bilingualText(row.error) : "—")}{row.summary && row.error ? <span className="block text-muted-foreground">{bilingualText(row.error)}</span> : null}</TableCell>
+              </TableRow>
             ))}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
       </div>
     </div>
   );

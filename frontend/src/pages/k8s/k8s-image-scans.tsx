@@ -1,3 +1,4 @@
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useState } from "react";
 import { RefreshCw, ScanSearch, ShieldAlert, ShieldCheck } from "lucide-react";
 
@@ -168,22 +169,22 @@ export function K8sImageScans({ cluster, admin, readOnly = false }: { cluster: K
         )}
 
         {overview && overview.images.length > 0 && (
-          <div className="overflow-x-auto rounded-lg border">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b bg-muted/40 text-muted-foreground">
-                <tr>
-                  <th className="px-3 py-2">{translate("k8s-image-scans.image")}</th>
-                  <th className="px-3 py-2">{translate("k8s-image-scans.status")}</th>
-                  <th className="px-3 py-2">{translate("k8s-image-scans.cves")}</th>
-                  <th className="px-3 py-2">{translate("k8s-image-scans.workloads")}</th>
-                  <th className="px-3 py-2 text-right">{translate("k8s-image-scans.action")}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y">
+          <div className="overflow-x-auto">
+            <Table dense>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{translate("k8s-image-scans.image")}</TableHead>
+                  <TableHead>{translate("k8s-image-scans.status")}</TableHead>
+                  <TableHead>{translate("k8s-image-scans.cves")}</TableHead>
+                  <TableHead>{translate("k8s-image-scans.workloads")}</TableHead>
+                  <TableHead className="text-right">{translate("k8s-image-scans.action")}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {overview.images.map((item) => (
-                  <tr key={item.image}>
-                    <td className="max-w-xs break-all px-3 py-2 font-mono">{item.image}</td>
-                    <td className="px-3 py-2">
+                  <TableRow key={item.image}>
+                    <TableCell className="max-w-xs break-all font-mono">{item.image}</TableCell>
+                    <TableCell>
                       {item.status === "done" ? (
                         <Badge variant="success">{translate("k8s-image-scans.done")}</Badge>
                       ) : item.status === "running" ? (
@@ -193,8 +194,8 @@ export function K8sImageScans({ cluster, admin, readOnly = false }: { cluster: K
                       ) : (
                         <Badge variant="secondary">{translate("k8s-image-scans.unscanned")}</Badge>
                       )}
-                    </td>
-                    <td className="num px-3 py-2">
+                    </TableCell>
+                    <TableCell className="num">
                       {item.status === "done" ? (
                         <div className="flex flex-wrap gap-1">
                           <Badge variant={item.critical > 0 ? "danger" : "outline"}>C:{item.critical}</Badge>
@@ -205,11 +206,11 @@ export function K8sImageScans({ cluster, admin, readOnly = false }: { cluster: K
                       ) : (
                         <span className="text-muted-foreground">{item.error || "—"}</span>
                       )}
-                    </td>
-                    <td className="px-3 py-2 text-muted-foreground">
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">
                       {(item.workloads || []).slice(0, 3).join(", ") || "—"}
-                    </td>
-                    <td className="px-3 py-2 text-right">
+                    </TableCell>
+                    <TableCell className="text-right">
                       {!readOnly && (
                         <Button
                           size="sm"
@@ -221,11 +222,11 @@ export function K8sImageScans({ cluster, admin, readOnly = false }: { cluster: K
                           {translate("k8s-image-scans.scan")}
                         </Button>
                       )}
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
         )}
       </CardContent>

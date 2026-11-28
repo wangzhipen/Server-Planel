@@ -1,3 +1,4 @@
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ErrorNotice } from "@/components/error-notice";
 import { SkeletonRows } from "@/components/ui/states";
@@ -164,29 +165,29 @@ export function CISGapPanel({ onOpenTab, onOpenHost }: { onOpenTab: (tab: "polic
           {report.skipped.length ? <p className="text-xs text-muted-foreground">{tx("未纳入（Windows 或已停用）：{n}", "Not included (Windows or disabled): {n}", { n: report.skipped.join(listSep()) })}</p> : null}
           {!report.hosts.length ? <p className="text-muted-foreground">{tx("没有启用的 Linux 主机。", "No enabled Linux hosts.")}</p> : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[560px] text-sm">
-                <thead>
-                  <tr className="border-b text-left text-xs text-muted-foreground">
-                    <th className="py-2 pr-3 font-medium">{tx("建议项", "Recommendation")}</th>
-                    {report.hosts.map((host) => <th key={host.hostId} className="px-2 py-2 text-center font-medium"><span className="block max-w-[110px] truncate" title={host.name}>{host.name}</span><span className={cn("num", host.percent < 0 ? "" : host.fail ? "text-destructive" : "text-success")}>{host.percent < 0 ? "—" : `${host.percent}%`}</span></th>)}
-                  </tr>
-                </thead>
-                <tbody>
+              <Table className="min-w-[560px]">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{tx("建议项", "Recommendation")}</TableHead>
+                    {report.hosts.map((host) => <TableHead key={host.hostId} className="text-center"><span className="block max-w-[110px] truncate" title={host.name}>{host.name}</span><span className={cn("num", host.percent < 0 ? "" : host.fail ? "text-destructive" : "text-success")}>{host.percent < 0 ? "—" : `${host.percent}%`}</span></TableHead>)}
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {Object.entries(chapters).map(([chapter, [zh, enLabel]]) => {
                     const controls = report.controls.filter((control) => control.chapter === chapter);
                     if (!controls.length) return null;
                     return [
-                      <tr key={`c${chapter}`}><td colSpan={report.hosts.length + 1} className="pt-3 pb-1 text-xs font-semibold text-muted-foreground">{tx(zh, enLabel)}</td></tr>,
+                      <TableRow key={`c${chapter}`}><TableCell colSpan={report.hosts.length + 1} className="text-xs font-semibold text-muted-foreground">{tx(zh, enLabel)}</TableCell></TableRow>,
                       ...controls.map((control) => (
-                        <tr key={control.id} className="border-b border-border/50">
-                          <td className="py-1.5 pr-3"><span>{title(control)}</span>{control.extra ? <span className="ml-1.5 text-xs text-muted-foreground">{tx("（补充项）", "(addition)")}</span> : null}<span className="block text-xs text-muted-foreground">{want(control)}</span></td>
-                          {report.hosts.map((host) => { const result = host.results.find((item) => item.id === control.id); return <td key={host.hostId} className="px-2 py-1.5 text-center" title={result?.current || undefined}>{cell(result)}</td>; })}
-                        </tr>
+                        <TableRow key={control.id}>
+                          <TableCell><span>{title(control)}</span>{control.extra ? <span className="ml-1.5 text-xs text-muted-foreground">{tx("（补充项）", "(addition)")}</span> : null}<span className="block text-xs text-muted-foreground">{want(control)}</span></TableCell>
+                          {report.hosts.map((host) => { const result = host.results.find((item) => item.id === control.id); return <TableCell key={host.hostId} className="text-center" title={result?.current || undefined}>{cell(result)}</TableCell>; })}
+                        </TableRow>
                       )),
                     ];
                   })}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </div>
           )}
         </CardContent>

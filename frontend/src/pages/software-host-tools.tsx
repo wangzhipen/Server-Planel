@@ -1,3 +1,4 @@
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ErrorNotice } from "@/components/error-notice";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowDownToLine, History, Loader2, RefreshCw, RotateCcw, Save, ShieldAlert } from "lucide-react";
@@ -139,23 +140,23 @@ export function PackageUpdates({ hostId }: { hostId: string }) {
           {!checked && !updates.data && <p className="text-sm text-muted-foreground">{tx("点「检查更新」列出可以升级的软件包。", "Choose Check for updates to list what can be upgraded.")}</p>}
           {shown.length > 0 && (
             <div className="max-h-96 overflow-auto rounded-md border">
-              <table className="w-full text-xs">
-                <thead className="sticky top-0 bg-muted"><tr className="text-left">
-                  <th className="w-8 px-2 py-1.5"><Checkbox aria-label={tx("全选", "Select all")} checked={shown.every((item) => chosen.has(item.name))} onChange={(event) => setChosen(event.target.checked ? new Set([...chosen, ...shown.map((item) => item.name)]) : new Set([...chosen].filter((name) => !shown.some((item) => item.name === name))))} /></th>
-                  <th className="px-2 py-1.5">{tx("软件包", "Package")}</th><th className="px-2 py-1.5">{tx("当前版本", "Installed")}</th><th className="px-2 py-1.5">{tx("新版本", "Available")}</th><th className="px-2 py-1.5" />
-                </tr></thead>
-                <tbody>
+              <Table wrapper={{ className: "overflow-visible rounded-none border-0" }} dense>
+                <TableHeader className="sticky top-0 bg-muted"><TableRow>
+                  <TableHead className="w-8"><Checkbox aria-label={tx("全选", "Select all")} checked={shown.every((item) => chosen.has(item.name))} onChange={(event) => setChosen(event.target.checked ? new Set([...chosen, ...shown.map((item) => item.name)]) : new Set([...chosen].filter((name) => !shown.some((item) => item.name === name))))} /></TableHead>
+                  <TableHead>{tx("软件包", "Package")}</TableHead><TableHead>{tx("当前版本", "Installed")}</TableHead><TableHead>{tx("新版本", "Available")}</TableHead><TableHead />
+                </TableRow></TableHeader>
+                <TableBody>
                   {shown.map((item) => (
-                    <tr key={item.name} className="border-t">
-                      <td className="px-2 py-1"><Checkbox aria-label={item.name} checked={chosen.has(item.name)} onChange={(event) => { const next = new Set(chosen); if (event.target.checked) next.add(item.name); else next.delete(item.name); setChosen(next); }} /></td>
-                      <td className="px-2 py-1 font-mono">{item.name}{item.security && <Badge variant="danger" className="ml-2">{tx("安全", "security")}</Badge>}</td>
-                      <td className="px-2 py-1 font-mono text-muted-foreground">{item.current === "-" ? tx("（新依赖）", "(new dependency)") : item.current}</td>
-                      <td className="px-2 py-1 font-mono">{item.candidate}</td>
-                      <td className="px-2 py-1 text-right"><Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={Boolean(busy) || item.current === "-"} onClick={() => void upgrade([item.name])}>{tx("升级", "Upgrade")}</Button></td>
-                    </tr>
+                    <TableRow key={item.name}>
+                      <TableCell><Checkbox aria-label={item.name} checked={chosen.has(item.name)} onChange={(event) => { const next = new Set(chosen); if (event.target.checked) next.add(item.name); else next.delete(item.name); setChosen(next); }} /></TableCell>
+                      <TableCell className="font-mono">{item.name}{item.security && <Badge variant="danger" className="ml-2">{tx("安全", "security")}</Badge>}</TableCell>
+                      <TableCell className="font-mono text-muted-foreground">{item.current === "-" ? tx("（新依赖）", "(new dependency)") : item.current}</TableCell>
+                      <TableCell className="font-mono">{item.candidate}</TableCell>
+                      <TableCell className="text-right"><Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={Boolean(busy) || item.current === "-"} onClick={() => void upgrade([item.name])}>{tx("升级", "Upgrade")}</Button></TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </div>
           )}
           {output && <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted p-2 text-xs">{output}</pre>}
@@ -169,19 +170,19 @@ export function PackageUpdates({ hostId }: { hostId: string }) {
         <CardContent>
           {history.loading && !history.data ? <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin" /> : history.error ? <ErrorNotice error={history.error} onRetry={history.reload} compact /> : changes.length === 0 ? <p className="text-sm text-muted-foreground">{tx("还没有记录。", "Nothing recorded yet.")}</p> : (
             <div className="max-h-80 overflow-auto rounded-md border">
-              <table className="w-full text-xs">
-                <thead className="sticky top-0 bg-muted"><tr className="text-left"><th className="px-2 py-1.5">{tx("时间", "Time")}</th><th className="px-2 py-1.5">{tx("软件包", "Package")}</th><th className="px-2 py-1.5">{tx("变更", "Change")}</th><th className="px-2 py-1.5" /></tr></thead>
-                <tbody>
+              <Table wrapper={{ className: "overflow-visible rounded-none border-0" }} dense>
+                <TableHeader className="sticky top-0 bg-muted"><TableRow><TableHead>{tx("时间", "Time")}</TableHead><TableHead>{tx("软件包", "Package")}</TableHead><TableHead>{tx("变更", "Change")}</TableHead><TableHead /></TableRow></TableHeader>
+                <TableBody>
                   {changes.map((change) => (
-                    <tr key={`${change.at}:${change.name}`} className="border-t">
-                      <td className="whitespace-nowrap px-2 py-1">{formatTimestamp(new Date(change.at * 1000).toISOString())}</td>
-                      <td className="px-2 py-1 font-mono">{change.name}</td>
-                      <td className="px-2 py-1 font-mono">{change.from} → {change.to}</td>
-                      <td className="px-2 py-1 text-right">{latest.has(`${change.at}:${change.name}`) && <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={Boolean(busy)} onClick={() => void rollback(change)}>{busy === `rollback:${change.name}` ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />}{tx("回滚到 {v}", "Back to {v}", { v: change.from })}</Button>}</td>
-                    </tr>
+                    <TableRow key={`${change.at}:${change.name}`}>
+                      <TableCell className="whitespace-nowrap">{formatTimestamp(new Date(change.at * 1000).toISOString())}</TableCell>
+                      <TableCell className="font-mono">{change.name}</TableCell>
+                      <TableCell className="font-mono">{change.from} → {change.to}</TableCell>
+                      <TableCell className="text-right">{latest.has(`${change.at}:${change.name}`) && <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={Boolean(busy)} onClick={() => void rollback(change)}>{busy === `rollback:${change.name}` ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />}{tx("回滚到 {v}", "Back to {v}", { v: change.from })}</Button>}</TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </div>
           )}
         </CardContent>

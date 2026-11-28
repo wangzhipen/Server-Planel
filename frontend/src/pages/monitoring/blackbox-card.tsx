@@ -1,3 +1,4 @@
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useState } from "react";
 import { Activity, Camera, RefreshCw, X } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -206,27 +207,27 @@ export function BlackboxCard({ hostId }: { hostId: string }) {
             {sampled.length > 0 && (
               <div className="space-y-1">
                 <p className="font-medium text-muted-foreground">{t("blackboxUI.timeline")}</p>
-                <div className="max-h-48 overflow-auto rounded border bg-background">
-                  <table className="w-full text-left font-mono text-micro">
-                    <thead className="border-b bg-muted/40 text-muted-foreground">
-                      <tr>
-                        <th className="px-2 py-1">Time</th>
-                        <th className="px-2 py-1">CPU</th>
-                        <th className="px-2 py-1">Mem</th>
-                        <th className="px-2 py-1">Load</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y">
+                <div className="max-h-48 overflow-auto bg-background">
+                  <Table className="font-mono text-micro">
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Time</TableHead>
+                        <TableHead>CPU</TableHead>
+                        <TableHead>Mem</TableHead>
+                        <TableHead>Load</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
                       {sampled.map((pt, i) => (
-                        <tr key={i}>
-                          <td className="px-2 py-1">{new Date(pt.t * 1000).toLocaleTimeString()}</td>
-                          <td className="px-2 py-1">{(pt.cpu || 0).toFixed(1)}%</td>
-                          <td className="px-2 py-1">{(pt.mem || 0).toFixed(1)}%</td>
-                          <td className="px-2 py-1">{(pt.load || 0).toFixed(2)}</td>
-                        </tr>
+                        <TableRow key={i}>
+                          <TableCell>{new Date(pt.t * 1000).toLocaleTimeString()}</TableCell>
+                          <TableCell>{(pt.cpu || 0).toFixed(1)}%</TableCell>
+                          <TableCell>{(pt.mem || 0).toFixed(1)}%</TableCell>
+                          <TableCell>{(pt.load || 0).toFixed(2)}</TableCell>
+                        </TableRow>
                       ))}
-                    </tbody>
-                  </table>
+                    </TableBody>
+                  </Table>
                 </div>
               </div>
             )}

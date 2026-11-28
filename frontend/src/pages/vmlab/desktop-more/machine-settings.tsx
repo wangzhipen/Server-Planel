@@ -1,4 +1,5 @@
 // Snapshot plan, trash, boot order, resources and the machine's script.
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useEffect, useState } from "react";
 import { AlertTriangle, ArrowDown, ArrowUp, FileStack, Loader2, RotateCcw, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -213,19 +214,19 @@ export function ResourceDialog({ state, onClose, onMove }: { state: LabState; on
               <PlainButton type="button" className="ml-1 text-primary hover:underline" onClick={() => { onClose(); onMove(); }}>{tx("更换位置", "Move")}</PlainButton></p>
           </div>
           {machines.length > 0 && (
-            <table className="w-full text-xs">
-              <thead><tr className="text-left text-muted-foreground"><th className="py-1 font-normal">{tx("虚拟机", "Machine")}</th><th className="font-normal">CPU</th><th className="font-normal">{tx("内存", "Memory")}</th><th className="text-right font-normal">{tx("硬盘占用", "Disk used")}</th></tr></thead>
-              <tbody>
+            <Table dense>
+              <TableHeader><TableRow><TableHead>{tx("虚拟机", "Machine")}</TableHead><TableHead>CPU</TableHead><TableHead>{tx("内存", "Memory")}</TableHead><TableHead className="text-right">{tx("硬盘占用", "Disk used")}</TableHead></TableRow></TableHeader>
+              <TableBody>
                 {[...machines].sort((a, b) => b.diskMb - a.diskMb).map((machine) => (
-                  <tr key={machine.id} className="border-t">
-                    <td className="max-w-0 truncate py-1"><span className={cn("mr-1.5 inline-block h-1.5 w-1.5 rounded-full", machine.status === "stopped" ? "bg-muted-foreground/40" : "bg-success")} />{machine.name}</td>
-                    <td className="num">{machine.cpus}</td>
-                    <td className="num">{gb(machine.memoryMb)}</td>
-                    <td className="num text-right">{gb(machine.diskMb + (machine.disks || []).reduce((total, disk) => total + disk.usedMb, 0))}</td>
-                  </tr>
+                  <TableRow key={machine.id}>
+                    <TableCell className="max-w-0 truncate"><span className={cn("mr-1.5 inline-block h-1.5 w-1.5 rounded-full", machine.status === "stopped" ? "bg-muted-foreground/40" : "bg-success")} />{machine.name}</TableCell>
+                    <TableCell className="num">{machine.cpus}</TableCell>
+                    <TableCell className="num">{gb(machine.memoryMb)}</TableCell>
+                    <TableCell className="num text-right">{gb(machine.diskMb + (machine.disks || []).reduce((total, disk) => total + disk.usedMb, 0))}</TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           )}
         </div>
       </DialogContent>

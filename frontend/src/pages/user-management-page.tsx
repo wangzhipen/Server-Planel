@@ -1,3 +1,4 @@
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { PageActions } from "@/components/page-shell";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useRemembered } from "@/lib/remembered";
@@ -289,34 +290,34 @@ export function UserManagementPage() {
             <p className="text-sm text-destructive">{loadError}</p>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[620px] text-sm">
-                <thead className="text-left text-xs text-muted-foreground">
-                  <tr>
-                    <th className="w-8 py-2"><Checkbox aria-label={tx("全选本页", "Select page")} disabled={!selectableVisible.length} checked={allVisibleSelected} onChange={() => setSelected((items) => {
+              <Table className="min-w-[620px]">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="w-8"><Checkbox aria-label={tx("全选本页", "Select page")} disabled={!selectableVisible.length} checked={allVisibleSelected} onChange={() => setSelected((items) => {
                       const next = new Set(items);
                       selectableVisible.forEach((u) => (allVisibleSelected ? next.delete(u.id) : next.add(u.id)));
                       return next;
-                    })} /></th>
-                    <th className="py-2 pr-3">{tx("用户", "User")}</th>
-                    <th className="py-2 pr-3">{tx("角色", "Role")}</th>
-                    <th className="py-2 pr-3">{tx("状态", "Status")}</th>
-                    <th className="py-2 pr-3">{tx("授权", "Access")}</th>
-                    <th className="py-2 pr-3">{tx("最近登录", "Last sign-in")}</th>
-                    <th className="py-2 text-right">{tx("操作", "Actions")}</th>
-                  </tr>
-                </thead>
-                <tbody>
+                    })} /></TableHead>
+                    <TableHead>{tx("用户", "User")}</TableHead>
+                    <TableHead>{tx("角色", "Role")}</TableHead>
+                    <TableHead>{tx("状态", "Status")}</TableHead>
+                    <TableHead>{tx("授权", "Access")}</TableHead>
+                    <TableHead>{tx("最近登录", "Last sign-in")}</TableHead>
+                    <TableHead className="text-right">{tx("操作", "Actions")}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {visible.map((user) => (
-                    <tr key={user.id} className="border-t align-top">
-                      <td className="py-3"><Checkbox disabled={user.id === selfId} aria-label={user.username} checked={selected.has(user.id)} onChange={() => toggle(user.id)} /></td>
-                      <td className="py-3 pr-3">
+                    <TableRow key={user.id} className="align-top">
+                      <TableCell><Checkbox disabled={user.id === selfId} aria-label={user.username} checked={selected.has(user.id)} onChange={() => toggle(user.id)} /></TableCell>
+                      <TableCell>
                         <PlainButton type="button" className="text-left" onClick={() => setDetailId(user.id)}>
                           <span className="font-medium hover:underline">{user.username}</span>
                           {user.id === selfId && <Badge className="ml-2" variant="outline">{tx("你", "You")}</Badge>}
                           {(user.displayName || user.email) && <span className="block text-xs text-muted-foreground">{[user.displayName, user.email].filter(Boolean).join(" · ")}{user.email && !user.emailVerified && <span className="ml-1 text-warning">{t("accountEmail.unverified")}</span>}</span>}
                         </PlainButton>
-                      </td>
-                      <td className="py-3 pr-3">
+                      </TableCell>
+                      <TableCell>
                         <Select className="w-auto h-8 rounded-md border bg-background px-2 text-xs" value={user.role} disabled={user.id === selfId || roleBusyId === user.id} onChange={(e) => void changeRole(user, e.target.value as Role)} aria-label={tx("角色", "Role")}>
                           <option value="admin">{roleLabel("admin")}</option>
                           <option value="member">{roleLabel("member")}</option>
@@ -324,8 +325,8 @@ export function UserManagementPage() {
                           <option value="readonly">{roleLabel("readonly")}</option>
                           <option value="auditor">{roleLabel("auditor")}</option>
                         </Select>
-                      </td>
-                      <td className="py-3 pr-3">
+                      </TableCell>
+                      <TableCell>
                         <div className="flex flex-wrap gap-1">
                           <Badge variant={user.status === "active" ? "success" : "secondary"}>{user.status === "active" ? tx("正常", "Active") : tx("已禁用", "Disabled")}</Badge>
                           {isLocked(user) && <Badge variant="danger"><Lock className="mr-1 h-3 w-3" />{tx("锁定中", "Locked")}</Badge>}
@@ -333,18 +334,18 @@ export function UserManagementPage() {
                           {user.mustChangePassword && <Badge variant="warning">{tx("需改密码", "Must change")}</Badge>}
                           {user.mfaEnabled ? <Badge variant="outline"><ShieldCheck className="mr-1 h-3 w-3" />2FA</Badge> : null}
                         </div>
-                      </td>
-                      <td className="py-3 pr-3 text-xs text-muted-foreground">
+                      </TableCell>
+                      <TableCell className="text-xs text-muted-foreground">
                         {user.role === "admin" || user.role === "auditor" ? tx("全部主机", "All hosts") : tx("{h} 台主机 · {g} 个组", "{h} hosts · {g} groups", { h: user.hostCount, g: user.groupIds.length })}
                         {user.sessionCount > 0 && <span className="block">{tx("{n} 个在线会话", "{n} active sessions", { n: user.sessionCount })}</span>}
-                      </td>
-                      <td className="py-3 pr-3 whitespace-nowrap text-xs">{formatTimestamp(user.lastLoginAt)}</td>
-                      <td className="py-3 text-right"><Button size="sm" variant="outline" onClick={() => setDetailId(user.id)}><UserCog className="h-3.5 w-3.5" />{tx("管理", "Manage")}</Button></td>
-                    </tr>
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap text-xs">{formatTimestamp(user.lastLoginAt)}</TableCell>
+                      <TableCell className="text-right"><Button size="sm" variant="outline" onClick={() => setDetailId(user.id)}><UserCog className="h-3.5 w-3.5" />{tx("管理", "Manage")}</Button></TableCell>
+                    </TableRow>
                   ))}
-                  {!visible.length && <tr><td colSpan={7} className="py-10 text-center text-sm text-muted-foreground">{tx("没有符合条件的用户", "No users match")}</td></tr>}
-                </tbody>
-              </table>
+                  {!visible.length && <TableRow><TableCell colSpan={7} className="text-center text-sm text-muted-foreground">{tx("没有符合条件的用户", "No users match")}</TableCell></TableRow>}
+                </TableBody>
+              </Table>
             </div>
           )}
           <div className="flex items-center justify-between text-xs text-muted-foreground">
@@ -776,19 +777,19 @@ function UserDetail({ user, allUsers, self, groups, roleLabel, onChanged, onClos
 
         <TabsContent value="logins" className="pt-4">
           {logins.length ? (
-            <table className="w-full text-sm">
-              <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-2 pr-3">{tx("时间", "Time")}</th><th className="py-2 pr-3">{tx("事件", "Event")}</th><th className="py-2 pr-3">{tx("结果", "Result")}</th><th className="py-2">{tx("来源地址", "From")}</th></tr></thead>
-              <tbody>
+            <Table>
+              <TableHeader><TableRow><TableHead>{tx("时间", "Time")}</TableHead><TableHead>{tx("事件", "Event")}</TableHead><TableHead>{tx("结果", "Result")}</TableHead><TableHead>{tx("来源地址", "From")}</TableHead></TableRow></TableHeader>
+              <TableBody>
                 {logins.map((event, index) => (
-                  <tr key={index} className="border-t">
-                    <td className="py-2 pr-3 whitespace-nowrap">{formatTimestamp(event.at)}</td>
-                    <td className="py-2 pr-3">{event.action === "auth.logout" ? tx("退出", "Sign-out") : event.action === "auth.mfa" ? tx("两步验证", "Two-factor") : tx("登录", "Sign-in")}<span className="block text-xs text-muted-foreground">{event.message}</span></td>
-                    <td className="py-2 pr-3"><Badge variant={event.outcome === "success" ? "success" : failed(event) ? "danger" : "secondary"}>{outcomeLabel(event.outcome)}</Badge></td>
-                    <td className="py-2 font-mono text-xs">{event.clientIp || "—"}</td>
-                  </tr>
+                  <TableRow key={index}>
+                    <TableCell className="whitespace-nowrap">{formatTimestamp(event.at)}</TableCell>
+                    <TableCell>{event.action === "auth.logout" ? tx("退出", "Sign-out") : event.action === "auth.mfa" ? tx("两步验证", "Two-factor") : tx("登录", "Sign-in")}<span className="block text-xs text-muted-foreground">{event.message}</span></TableCell>
+                    <TableCell><Badge variant={event.outcome === "success" ? "success" : failed(event) ? "danger" : "secondary"}>{outcomeLabel(event.outcome)}</Badge></TableCell>
+                    <TableCell className="font-mono text-xs">{event.clientIp || "—"}</TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           ) : <p className="text-sm text-muted-foreground">{tx("暂无登录记录。", "No sign-in records yet.")}</p>}
         </TabsContent>
       </Tabs>

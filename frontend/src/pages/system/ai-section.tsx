@@ -1,4 +1,5 @@
 // AI settings: providers, models and usage.
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useEffect, useMemo, useState } from "react";
 import { Bot, CheckCircle2, Loader2 } from "lucide-react";
 import { v8Api, selectAIProvider } from "@/api/v8";
@@ -149,19 +150,19 @@ export function AISection({ isAdmin }: { isAdmin: boolean }) {
         </CardHeader>
         <CardContent className="overflow-x-auto">
           {usage.length ? (
-            <table className="w-full text-sm">
-              <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-2 pr-3">{tx("接入", "Provider")}</th><th className="py-2 pr-3">{tx("模型", "Model")}</th><th className="py-2 pr-3">{t("aiModelUsage.purpose.title")}</th><th className="py-2 pr-3 text-right">{tx("请求", "Requests")}</th><th className="py-2 pr-3 text-right">{tx("失败", "Failed")}</th><th className="py-2 pr-3 text-right">Tokens</th><th className="py-2 pr-3 text-right">{tx("平均耗时", "Avg latency")}</th><th className="py-2 text-right">{tx("用户数", "Users")}</th></tr></thead>
-              <tbody>{usage.map((row) => (
-                <tr key={`${row.providerId}/${row.model}/${row.purpose || ""}`} className="border-t">
-                  <td className="py-2 pr-3" title={row.providerId}>{String(providers.find((item) => providerID(item) === row.providerId)?.name || row.providerId || "—")}</td><td className="py-2 pr-3 font-mono text-xs">{row.model || "—"}</td><td className="py-2 pr-3 text-xs">{t(`aiModelUsage.purpose.${row.purpose || "chat"}`)}</td>
-                  <td className="py-2 pr-3 text-right">{formatNumber(row.requests)}</td>
-                  <td className={`py-2 pr-3 text-right ${row.failures ? "text-destructive" : ""}`}>{formatNumber(row.failures)}</td>
-                  <td className="py-2 pr-3 text-right">{formatNumber(row.tokens)}</td>
-                  <td className="py-2 pr-3 text-right">{(row.avgLatencyMs / 1000).toFixed(1)} s</td>
-                  <td className="py-2 text-right">{row.users}</td>
-                </tr>
-              ))}</tbody>
-            </table>
+            <Table>
+              <TableHeader><TableRow><TableHead>{tx("接入", "Provider")}</TableHead><TableHead>{tx("模型", "Model")}</TableHead><TableHead>{t("aiModelUsage.purpose.title")}</TableHead><TableHead className="text-right">{tx("请求", "Requests")}</TableHead><TableHead className="text-right">{tx("失败", "Failed")}</TableHead><TableHead className="text-right">Tokens</TableHead><TableHead className="text-right">{tx("平均耗时", "Avg latency")}</TableHead><TableHead className="text-right">{tx("用户数", "Users")}</TableHead></TableRow></TableHeader>
+              <TableBody>{usage.map((row) => (
+                <TableRow key={`${row.providerId}/${row.model}/${row.purpose || ""}`}>
+                  <TableCell title={row.providerId}>{String(providers.find((item) => providerID(item) === row.providerId)?.name || row.providerId || "—")}</TableCell><TableCell className="font-mono text-xs">{row.model || "—"}</TableCell><TableCell className="text-xs">{t(`aiModelUsage.purpose.${row.purpose || "chat"}`)}</TableCell>
+                  <TableCell className="text-right">{formatNumber(row.requests)}</TableCell>
+                  <TableCell className={`text-right ${row.failures ? "text-destructive" : ""}`}>{formatNumber(row.failures)}</TableCell>
+                  <TableCell className="text-right">{formatNumber(row.tokens)}</TableCell>
+                  <TableCell className="text-right">{(row.avgLatencyMs / 1000).toFixed(1)} s</TableCell>
+                  <TableCell className="text-right">{row.users}</TableCell>
+                </TableRow>
+              ))}</TableBody>
+            </Table>
           ) : <p className="text-sm text-muted-foreground">{tx("最近 30 天没有使用记录。", "No usage in the last 30 days.")}</p>}
         </CardContent>
       </Card>}

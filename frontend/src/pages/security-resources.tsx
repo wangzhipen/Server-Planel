@@ -1,3 +1,4 @@
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { uiLocale } from "@/lib/formatters";
 import { useEffect, useState } from "react";
 import { Loader2, Pause, Play } from "lucide-react";
@@ -56,8 +57,6 @@ export function ResourceMonitor({ hostId }: { hostId: string }) {
   if (!hostId) return <p className="text-sm text-muted-foreground">{tx("请选择一台主机。", "Choose a host.")}</p>;
   const memUsed = data ? data.memTotalKb - data.memAvailableKb : 0;
   const memPercent = data && data.memTotalKb ? 100 * memUsed / data.memTotalKb : 0;
-  const head = "px-2 py-1.5 text-left text-xs font-normal text-muted-foreground";
-  const cell = "px-2 py-1.5";
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
@@ -79,17 +78,17 @@ export function ResourceMonitor({ hostId }: { hostId: string }) {
         <div className="grid gap-4 xl:grid-cols-2">
           <Card>
             <CardHeader className="pb-2"><CardTitle className="text-base">{tx("CPU 占用最高的进程", "Top processes by CPU")}</CardTitle><CardDescription>{tx("1 秒内的实际占用，100% = 一个核满载", "Actual use over 1 second; 100% = one full core")}</CardDescription></CardHeader>
-            <CardContent className="overflow-x-auto"><table className="w-full text-sm"><thead><tr><th className={head}>PID</th><th className={head}>{tx("进程", "Process")}</th><th className={head}>{tx("用户", "User")}</th><th className={head}>CPU</th><th className={head}>{tx("内存", "Memory")}</th></tr></thead><tbody>{data.topCpu.map((item) => <tr key={item.pid} className="border-t"><td className={cell + " font-mono text-xs"}>{item.pid}</td><td className={cell}><span title={item.command}>{item.name}</span></td><td className={cell + " text-xs"}>{item.user}</td><td className={cell}>{item.cpu}%</td><td className={cell + " text-xs"}>{mb(item.rssKb)}</td></tr>)}</tbody></table>{!data.topCpu.length ? <p className="text-xs text-muted-foreground">{tx("采样期间没有进程占用 CPU。", "No process used CPU during the sample.")}</p> : null}</CardContent>
+            <CardContent className="overflow-x-auto"><Table><TableHeader><TableRow><TableHead>PID</TableHead><TableHead>{tx("进程", "Process")}</TableHead><TableHead>{tx("用户", "User")}</TableHead><TableHead>CPU</TableHead><TableHead>{tx("内存", "Memory")}</TableHead></TableRow></TableHeader><TableBody>{data.topCpu.map((item) => <TableRow key={item.pid}><TableCell className="font-mono text-xs">{item.pid}</TableCell><TableCell><span title={item.command}>{item.name}</span></TableCell><TableCell className="text-xs">{item.user}</TableCell><TableCell>{item.cpu}%</TableCell><TableCell className="text-xs">{mb(item.rssKb)}</TableCell></TableRow>)}</TableBody></Table>{!data.topCpu.length ? <p className="text-xs text-muted-foreground">{tx("采样期间没有进程占用 CPU。", "No process used CPU during the sample.")}</p> : null}</CardContent>
           </Card>
           <Card>
             <CardHeader className="pb-2"><CardTitle className="text-base">{tx("内存占用最高的进程", "Top processes by memory")}</CardTitle></CardHeader>
-            <CardContent className="overflow-x-auto"><table className="w-full text-sm"><thead><tr><th className={head}>PID</th><th className={head}>{tx("进程", "Process")}</th><th className={head}>{tx("用户", "User")}</th><th className={head}>{tx("常驻内存", "RSS")}</th></tr></thead><tbody>{data.topMemory.map((item) => <tr key={item.pid} className="border-t"><td className={cell + " font-mono text-xs"}>{item.pid}</td><td className={cell}>{item.name}</td><td className={cell + " text-xs"}>{item.user}</td><td className={cell}>{mb(item.rssKb)}</td></tr>)}</tbody></table></CardContent>
+            <CardContent className="overflow-x-auto"><Table><TableHeader><TableRow><TableHead>PID</TableHead><TableHead>{tx("进程", "Process")}</TableHead><TableHead>{tx("用户", "User")}</TableHead><TableHead>{tx("常驻内存", "RSS")}</TableHead></TableRow></TableHeader><TableBody>{data.topMemory.map((item) => <TableRow key={item.pid}><TableCell className="font-mono text-xs">{item.pid}</TableCell><TableCell>{item.name}</TableCell><TableCell className="text-xs">{item.user}</TableCell><TableCell>{mb(item.rssKb)}</TableCell></TableRow>)}</TableBody></Table></CardContent>
           </Card>
           <Card>
             <CardHeader className="pb-2"><CardTitle className="text-base">{tx("网络连接", "Connections")}</CardTitle></CardHeader>
             <CardContent className="space-y-3 text-sm">
               <div className="flex flex-wrap gap-1.5">{Object.entries(data.tcpStates).sort((a, b) => b[1] - a[1]).map(([state, count]) => <Badge key={state} variant={state === "SYN-RECV" && count > 200 ? "danger" : "outline"}>{state} {count}</Badge>)}</div>
-              {data.topPeers.length ? <table className="w-full"><thead><tr><th className={head}>{tx("对端地址（已建立连接）", "Peer (established)")}</th><th className={head}>{tx("连接数", "Connections")}</th></tr></thead><tbody>{data.topPeers.map((peer) => <tr key={peer.ip} className="border-t"><td className={cell + " font-mono text-xs"}>{peer.ip}</td><td className={cell}>{peer.connections}</td></tr>)}</tbody></table> : null}
+              {data.topPeers.length ? <Table><TableHeader><TableRow><TableHead>{tx("对端地址（已建立连接）", "Peer (established)")}</TableHead><TableHead>{tx("连接数", "Connections")}</TableHead></TableRow></TableHeader><TableBody>{data.topPeers.map((peer) => <TableRow key={peer.ip}><TableCell className="font-mono text-xs">{peer.ip}</TableCell><TableCell>{peer.connections}</TableCell></TableRow>)}</TableBody></Table> : null}
             </CardContent>
           </Card>
           <Card>

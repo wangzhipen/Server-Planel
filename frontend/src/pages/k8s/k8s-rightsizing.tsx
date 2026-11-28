@@ -1,3 +1,4 @@
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useState } from "react";
 import { Gauge, RefreshCw, SlidersHorizontal } from "lucide-react";
 
@@ -160,57 +161,57 @@ export function K8sRightSizing({ cluster, readOnly = false }: { cluster: K8sClus
                 {translate("k8s-rightsizing.noWorkloadContainersFound")}
               </p>
             ) : (
-              <div className="overflow-x-auto rounded-lg border">
-                <table className="w-full text-left text-xs">
-                  <thead className="border-b bg-muted/40 text-muted-foreground">
-                    <tr>
-                      <th className="px-3 py-2">{translate("k8s-rightsizing.workloadContainer")}</th>
-                      <th className="px-3 py-2">{translate("k8s-rightsizing.status")}</th>
-                      <th className="px-3 py-2">{translate("k8s-rightsizing.currentReqLim")}</th>
-                      <th className="px-3 py-2">{translate("k8s-rightsizing.p95Usage")}</th>
-                      <th className="px-3 py-2">{translate("k8s-rightsizing.recommendedReqLim")}</th>
-                      <th className="px-3 py-2 text-right">{translate("k8s-rightsizing.action")}</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y">
+              <div className="overflow-x-auto">
+                <Table dense>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>{translate("k8s-rightsizing.workloadContainer")}</TableHead>
+                      <TableHead>{translate("k8s-rightsizing.status")}</TableHead>
+                      <TableHead>{translate("k8s-rightsizing.currentReqLim")}</TableHead>
+                      <TableHead>{translate("k8s-rightsizing.p95Usage")}</TableHead>
+                      <TableHead>{translate("k8s-rightsizing.recommendedReqLim")}</TableHead>
+                      <TableHead className="text-right">{translate("k8s-rightsizing.action")}</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
                     {report.items.map((item) => (
-                      <tr key={`${item.kind}/${item.namespace}/${item.name}/${item.container}`}>
-                        <td className="px-3 py-2">
+                      <TableRow key={`${item.kind}/${item.namespace}/${item.name}/${item.container}`}>
+                        <TableCell>
                           <div className="font-medium">
                             {item.namespace}/{item.name}
                           </div>
                           <div className="text-muted-foreground">
                             {item.kind} · {item.container} (×{item.replicas})
                           </div>
-                        </td>
-                        <td className="px-3 py-2">
+                        </TableCell>
+                        <TableCell>
                           {statusBadge(item.status)}
                           <div className="mt-1 max-w-xs text-muted-foreground">{pickLanguage(item.reasonZh, item.reasonEn)}</div>
-                        </td>
-                        <td className="num px-3 py-2">
+                        </TableCell>
+                        <TableCell className="num">
                           <div>CPU: {item.currentCpuRequest || "—"} / {item.currentCpuLimit || "—"}</div>
                           <div>Mem: {item.currentMemoryRequest || "—"} / {item.currentMemoryLimit || "—"}</div>
-                        </td>
-                        <td className="num px-3 py-2">
+                        </TableCell>
+                        <TableCell className="num">
                           <div>CPU: {formatCpu(item.p95CpuMilli)}</div>
                           <div>Mem: {formatBytes(item.p95MemoryBytes)}</div>
-                        </td>
-                        <td className="num px-3 py-2">
+                        </TableCell>
+                        <TableCell className="num">
                           <div>CPU: {item.recommendedCpuRequest} / {item.recommendedCpuLimit}</div>
                           <div>Mem: {item.recommendedMemoryRequest} / {item.recommendedMemoryLimit}</div>
-                        </td>
-                        <td className="px-3 py-2 text-right">
+                        </TableCell>
+                        <TableCell className="text-right">
                           {!readOnly && item.status !== "optimal" && (
                             <Button size="sm" variant="outline" onClick={() => setApplying(item)}>
                               <SlidersHorizontal className="h-3.5 w-3.5" />
                               {translate("k8s-rightsizing.apply")}
                             </Button>
                           )}
-                        </td>
-                      </tr>
+                        </TableCell>
+                      </TableRow>
                     ))}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
               </div>
             )}
           </>

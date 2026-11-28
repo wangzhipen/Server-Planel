@@ -1,3 +1,4 @@
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ErrorNotice } from "@/components/error-notice";
 import { useRef, useState } from "react";
 import { Download, Plus, RefreshCw, Trash2 } from "lucide-react";
@@ -181,22 +182,22 @@ export function SLAReportView() {
               <span className="text-xs text-muted-foreground">{formatTimestamp(data.from)} — {formatTimestamp(data.to)}</span>
             </div>
             {!data.rows.length ? <p className="text-sm text-muted-foreground">{tx("这个月没有定时拨测。", "No scheduled probes this month.")}</p> : (
-              <div className="overflow-x-auto rounded-lg border">
-                <table className="w-full text-sm">
-                  <thead className="bg-muted/50 text-left text-xs text-muted-foreground"><tr><th className="px-3 py-2">{tx("拨测", "Probe")}</th><th className="px-3 py-2 text-right">{tx("可用率", "Availability")}</th><th className="px-3 py-2 text-right">SLO</th><th className="px-3 py-2 text-right">{tx("停机 / 允许", "Downtime / allowed")}</th><th className="px-3 py-2 text-right">{tx("故障", "Incidents")}</th><th className="px-3 py-2 text-right">{tx("平均响应", "Avg")}</th></tr></thead>
-                  <tbody>
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader><TableRow><TableHead>{tx("拨测", "Probe")}</TableHead><TableHead className="text-right">{tx("可用率", "Availability")}</TableHead><TableHead className="text-right">SLO</TableHead><TableHead className="text-right">{tx("停机 / 允许", "Downtime / allowed")}</TableHead><TableHead className="text-right">{tx("故障", "Incidents")}</TableHead><TableHead className="text-right">{tx("平均响应", "Avg")}</TableHead></TableRow></TableHeader>
+                  <TableBody>
                     {data.rows.map((row) => (
-                      <tr key={row.checkId} className="border-t">
-                        <td className="px-3 py-2"><p className="font-medium">{row.name}</p><p className="truncate font-mono text-xs text-muted-foreground">{row.target}</p></td>
-                        <td className={cn("px-3 py-2 text-right tabular-nums", row.met === false && "text-destructive")}>{row.availability < 0 ? "—" : `${row.availability.toFixed(3)}%`}</td>
-                        <td className="px-3 py-2 text-right">{row.slo ? <span className="inline-flex items-center gap-1">{row.slo}%{row.met !== undefined && <Badge variant={row.met ? "success" : "danger"}>{row.met ? tx("达标", "Met") : tx("未达标", "Missed")}</Badge>}</span> : <span className="text-muted-foreground">—</span>}</td>
-                        <td className="px-3 py-2 text-right tabular-nums">{minutes(row.downtimeMinutes, tx)}{row.allowedMinutes !== undefined && <span className="text-muted-foreground"> / {minutes(row.allowedMinutes, tx)}</span>}</td>
-                        <td className="px-3 py-2 text-right tabular-nums">{row.incidents}{row.longestMinutes > 0 && <span className="block text-xs text-muted-foreground">{tx("最长 {m}", "longest {m}", { m: minutes(row.longestMinutes, tx) })}</span>}</td>
-                        <td className="px-3 py-2 text-right tabular-nums">{row.runs ? `${Math.round(row.avgLatencyMs)} ms` : "—"}</td>
-                      </tr>
+                      <TableRow key={row.checkId}>
+                        <TableCell><p className="font-medium">{row.name}</p><p className="truncate font-mono text-xs text-muted-foreground">{row.target}</p></TableCell>
+                        <TableCell className={cn("text-right tabular-nums", row.met === false && "text-destructive")}>{row.availability < 0 ? "—" : `${row.availability.toFixed(3)}%`}</TableCell>
+                        <TableCell className="text-right">{row.slo ? <span className="inline-flex items-center gap-1">{row.slo}%{row.met !== undefined && <Badge variant={row.met ? "success" : "danger"}>{row.met ? tx("达标", "Met") : tx("未达标", "Missed")}</Badge>}</span> : <span className="text-muted-foreground">—</span>}</TableCell>
+                        <TableCell className="text-right tabular-nums">{minutes(row.downtimeMinutes, tx)}{row.allowedMinutes !== undefined && <span className="text-muted-foreground"> / {minutes(row.allowedMinutes, tx)}</span>}</TableCell>
+                        <TableCell className="text-right tabular-nums">{row.incidents}{row.longestMinutes > 0 && <span className="block text-xs text-muted-foreground">{tx("最长 {m}", "longest {m}", { m: minutes(row.longestMinutes, tx) })}</span>}</TableCell>
+                        <TableCell className="text-right tabular-nums">{row.runs ? `${Math.round(row.avgLatencyMs)} ms` : "—"}</TableCell>
+                      </TableRow>
                     ))}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
               </div>
             )}
           </>

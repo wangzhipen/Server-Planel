@@ -1,3 +1,4 @@
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ErrorNotice } from "@/components/error-notice";
 import { useEffect, useMemo, useState } from "react";
 import { BarChart3, Loader2, RefreshCw, Save, ThumbsDown, ThumbsUp, Trophy } from "lucide-react";
@@ -369,23 +370,23 @@ function PriceTable({ usage, models, onSaved }: { usage: Usage; models: UsageMod
           })}
         </div>
         <div className="hidden overflow-x-auto sm:block">
-          <table className="w-full text-xs">
-            <thead className="text-muted-foreground"><tr><th className="py-1 text-left font-normal">{tx("模型", "Model")}</th><th className="py-1 text-left font-normal">{tx("输入 / 百万", "Input / 1M")}</th><th className="py-1 text-left font-normal">{tx("输出 / 百万", "Output / 1M")}</th><th className="py-1 text-right font-normal">{tx("本月费用", "This month")}</th></tr></thead>
-            <tbody>
+          <Table dense>
+            <TableHeader><TableRow><TableHead>{tx("模型", "Model")}</TableHead><TableHead>{tx("输入 / 百万", "Input / 1M")}</TableHead><TableHead>{tx("输出 / 百万", "Output / 1M")}</TableHead><TableHead className="text-right">{tx("本月费用", "This month")}</TableHead></TableRow></TableHeader>
+            <TableBody>
               {rows.map((row) => {
                 const id = key(row.providerId, row.model);
                 const used = models.find((item) => item.providerId === row.providerId && item.model === row.model);
                 return (
-                  <tr key={id} className="border-t">
-                    <td className="py-1.5 pr-2"><span className="block max-w-[14rem] truncate">{row.model}</span><span className="block text-micro text-muted-foreground">{row.providerId}</span></td>
-                    <td className="py-1.5 pr-2"><Input type="number" min={0} step="0.01" className="h-7 w-24 rounded-md border bg-background px-2" value={prices[id]?.input || ""} onChange={(event) => edit(id, "input", event.target.value)} aria-label={tx("输入单价", "Input price")} /></td>
-                    <td className="py-1.5 pr-2"><Input type="number" min={0} step="0.01" className="h-7 w-24 rounded-md border bg-background px-2" value={prices[id]?.output || ""} onChange={(event) => edit(id, "output", event.target.value)} aria-label={tx("输出单价", "Output price")} /></td>
-                    <td className="py-1.5 text-right tabular-nums text-muted-foreground">{used?.monthCost !== undefined ? formatCost(used.monthCost, usage.currency) : "—"}</td>
-                  </tr>
+                  <TableRow key={id}>
+                    <TableCell><span className="block max-w-[14rem] truncate">{row.model}</span><span className="block text-micro text-muted-foreground">{row.providerId}</span></TableCell>
+                    <TableCell><Input type="number" min={0} step="0.01" className="h-7 w-24 rounded-md border bg-background px-2" value={prices[id]?.input || ""} onChange={(event) => edit(id, "input", event.target.value)} aria-label={tx("输入单价", "Input price")} /></TableCell>
+                    <TableCell><Input type="number" min={0} step="0.01" className="h-7 w-24 rounded-md border bg-background px-2" value={prices[id]?.output || ""} onChange={(event) => edit(id, "output", event.target.value)} aria-label={tx("输出单价", "Output price")} /></TableCell>
+                    <TableCell className="text-right tabular-nums text-muted-foreground">{used?.monthCost !== undefined ? formatCost(used.monthCost, usage.currency) : "—"}</TableCell>
+                  </TableRow>
                 );
               })}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
         </div>
         </>
       ) : <p className="text-xs text-muted-foreground">{tx("还没有用量", "No usage yet")}</p>}

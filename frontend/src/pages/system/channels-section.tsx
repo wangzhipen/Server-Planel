@@ -1,4 +1,5 @@
 // Notification channels and their delivery log.
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useEffect, useState } from "react";
 import { Bell, CheckCircle2, Loader2, Plus, RefreshCw, Send, Trash2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -256,24 +257,24 @@ function DeliveryLog() {
       </div>
       {!items ? <Loader2 className="mx-auto h-4 w-4 animate-spin" /> : shown.length === 0 ? <p className="text-xs text-muted-foreground">{tx("还没有发送记录。", "Nothing sent yet.")}</p> : (
         <div className="max-h-80 overflow-auto rounded-md border">
-          <table className="w-full text-xs">
-            <thead className="sticky top-0 bg-muted/60 text-left text-muted-foreground"><tr><th className="px-2 py-1.5">{tx("时间", "Time")}</th><th className="px-2 py-1.5">{tx("渠道", "Channel")}</th><th className="px-2 py-1.5">{tx("消息", "Message")}</th><th className="px-2 py-1.5">{tx("状态", "Status")}</th><th className="px-2 py-1.5" /></tr></thead>
-            <tbody>{shown.map((item) => {
+          <Table wrapper={{ className: "overflow-visible rounded-none border-0" }} dense>
+            <TableHeader className="sticky top-0 bg-muted"><TableRow><TableHead>{tx("时间", "Time")}</TableHead><TableHead>{tx("渠道", "Channel")}</TableHead><TableHead>{tx("消息", "Message")}</TableHead><TableHead>{tx("状态", "Status")}</TableHead><TableHead /></TableRow></TableHeader>
+            <TableBody>{shown.map((item) => {
               const status = DELIVERY_STATUS[item.status] || DELIVERY_STATUS.sent;
               return (
-                <tr key={item.id} className="border-t align-top">
-                  <td className="whitespace-nowrap px-2 py-1.5 text-muted-foreground">{formatTimestamp(item.at)}</td>
-                  <td className="px-2 py-1.5">{item.channelName || item.channelId}</td>
-                  <td className="max-w-[22rem] px-2 py-1.5"><span className="break-words">{item.title || "—"}</span>{item.error && <span className="block break-words text-destructive">{item.error === "quiet hours" ? tx("免打扰时段", "Quiet hours") : item.error}</span>}</td>
-                  <td className="whitespace-nowrap px-2 py-1.5"><Badge variant={status.variant}>{tx(status.zh, status.en)}</Badge>{item.attempt > 1 && <span className="ml-1 text-muted-foreground">×{item.attempt}</span>}</td>
-                  <td className="px-2 py-1.5 text-right">{item.status === "failed" && <Button size="sm" variant="outline" disabled={busy !== ""} onClick={async () => {
+                <TableRow key={item.id} className="align-top">
+                  <TableCell className="whitespace-nowrap text-muted-foreground">{formatTimestamp(item.at)}</TableCell>
+                  <TableCell>{item.channelName || item.channelId}</TableCell>
+                  <TableCell className="max-w-[22rem]"><span className="break-words">{item.title || "—"}</span>{item.error && <span className="block break-words text-destructive">{item.error === "quiet hours" ? tx("免打扰时段", "Quiet hours") : item.error}</span>}</TableCell>
+                  <TableCell className="whitespace-nowrap"><Badge variant={status.variant}>{tx(status.zh, status.en)}</Badge>{item.attempt > 1 && <span className="ml-1 text-muted-foreground">×{item.attempt}</span>}</TableCell>
+                  <TableCell className="text-right">{item.status === "failed" && <Button size="sm" variant="outline" disabled={busy !== ""} onClick={async () => {
                     setBusy(item.id);
                     try { await channelApi.resend(item.id); toast(tx("已重新排队发送", "Queued to send again")); window.setTimeout(() => void load(), 3000); } catch (e) { toast(tx("重发失败", "Resend failed"), text(e)); } finally { setBusy(""); }
-                  }}>{busy === item.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}{tx("重发", "Resend")}</Button>}</td>
-                </tr>
+                  }}>{busy === item.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}{tx("重发", "Resend")}</Button>}</TableCell>
+                </TableRow>
               );
-            })}</tbody>
-          </table>
+            })}</TableBody>
+          </Table>
         </div>
       )}
     </div>

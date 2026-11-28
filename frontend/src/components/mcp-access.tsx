@@ -1,3 +1,4 @@
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { hostDisplayName } from "@/lib/host-name";
 import { useEffect, useState } from "react";
 import { Check, ChevronDown, Copy, History, KeyRound, Loader2, Plug, Plus, RefreshCw, Save, ShieldCheck, SlidersHorizontal, Trash2, X } from "lucide-react";
@@ -52,11 +53,11 @@ function CallStatsView({ stats }: { stats: CallStats }) {
       </div>
       {stats.since && <p className="text-micro text-muted-foreground">{tx("统计范围：{since} 以来最近的调用（限速每个令牌每分钟最多记一次）", "Covers recent calls since {since} (rate limiting is logged at most once a minute per token)", { since: formatTimestamp(stats.since) })}</p>}
       <div className="grid gap-3 lg:grid-cols-2">
-        {stats.tools.length > 0 && <div className="overflow-x-auto rounded-lg border">
-          <table className="w-full text-xs">
-            <thead className="whitespace-nowrap bg-muted/40 text-left text-muted-foreground"><tr><th className="px-2 py-1.5">{tx("工具", "Tool")}</th><th>{tx("次数", "Calls")}</th><th>{tx("失败率", "Failure rate")}</th><th>{tx("平均", "Average")}</th><th className="pr-2">{tx("最长", "Longest")}</th></tr></thead>
-            <tbody>{stats.tools.slice(0, 12).map((tool) => <tr key={tool.tool} className="border-t"><td className="px-2 py-1 font-mono">{tool.tool}</td><td className="tabular-nums">{tool.calls}</td><td className={cn("tabular-nums", tool.failed && "text-destructive")}>{percent(tool.failed, tool.calls)}</td><td className="tabular-nums">{seconds(tool.avgMs)}</td><td className="pr-2 tabular-nums">{seconds(tool.maxMs)}</td></tr>)}</tbody>
-          </table>
+        {stats.tools.length > 0 && <div className="overflow-x-auto">
+          <Table dense>
+            <TableHeader><TableRow><TableHead>{tx("工具", "Tool")}</TableHead><TableHead>{tx("次数", "Calls")}</TableHead><TableHead>{tx("失败率", "Failure rate")}</TableHead><TableHead>{tx("平均", "Average")}</TableHead><TableHead>{tx("最长", "Longest")}</TableHead></TableRow></TableHeader>
+            <TableBody>{stats.tools.slice(0, 12).map((tool) => <TableRow key={tool.tool}><TableCell className="font-mono">{tool.tool}</TableCell><TableCell className="tabular-nums">{tool.calls}</TableCell><TableCell className={cn("tabular-nums", tool.failed && "text-destructive")}>{percent(tool.failed, tool.calls)}</TableCell><TableCell className="tabular-nums">{seconds(tool.avgMs)}</TableCell><TableCell className="tabular-nums">{seconds(tool.maxMs)}</TableCell></TableRow>)}</TableBody>
+          </Table>
         </div>}
         <div className="space-y-3">
           {stats.reasons.length > 0 && <div className="rounded-lg border p-2">
@@ -248,21 +249,21 @@ export function MCPCalls({ tokenId, tokenName, onClear }: { tokenId?: string; to
       {calls.data?.stats && (calls.data.stats.calls > 0 || calls.data.stats.limited > 0 || calls.data.stats.denied > 0) && <CallStatsView stats={calls.data.stats} />}
       {calls.loading && !rows.length ? <Loader2 className="h-4 w-4 animate-spin" /> : calls.error && !rows.length ? <LoadFailed onRetry={calls.reload} /> : !rows.length ? <p className="text-xs text-muted-foreground">{tx("还没有调用记录", "No calls yet")}</p> : (
         <div className="max-h-[60vh] overflow-y-auto rounded-lg border">
-          <table className="w-full text-xs">
-            <thead className="sticky top-0 whitespace-nowrap bg-card text-left text-muted-foreground"><tr><th className="px-2 py-1.5">{tx("时间", "Time")}</th><th>{tx("工具", "Tool")}</th><th>{tx("主机", "Host")}</th><th>{tx("结果", "Outcome")}</th><th>{tx("耗时", "Took")}</th><th>{tx("来源", "Source")}</th></tr></thead>
-            <tbody>
+          <Table wrapper={{ className: "overflow-visible rounded-none border-0" }} dense>
+            <TableHeader className="sticky top-0 bg-card"><TableRow><TableHead>{tx("时间", "Time")}</TableHead><TableHead>{tx("工具", "Tool")}</TableHead><TableHead>{tx("主机", "Host")}</TableHead><TableHead>{tx("结果", "Outcome")}</TableHead><TableHead>{tx("耗时", "Took")}</TableHead><TableHead>{tx("来源", "Source")}</TableHead></TableRow></TableHeader>
+            <TableBody>
               {rows.map((call) => (
-                <tr key={call.id} className="border-t">
-                  <td className="whitespace-nowrap px-2 py-1">{formatTimestamp(call.createdAt)}</td>
-                  <td className="font-mono">{call.action === "mcp.server.denied" ? tx("（来源地址被拒）", "(address refused)") : call.action === "mcp.server.limited" ? tx("（超过速率限制）", "(rate limited)") : call.tool}</td>
-                  <td className="max-w-[8rem] truncate" title={call.hostId}>{call.hostId ? hostName(call.hostId) : "—"}</td>
-                  <td><Badge variant={call.outcome === "success" ? "success" : "danger"}>{call.outcome === "success" ? tx("成功", "OK") : tx("失败", "Failed")}</Badge></td>
-                  <td className="tabular-nums">{call.elapsedMs ? `${(call.elapsedMs / 1000).toFixed(1)}s` : "—"}</td>
-                  <td className="max-w-[12rem] truncate text-muted-foreground" title={call.message}>{call.message?.replace(/^MCP token /, "").replace(/\s*\[[^\]]{8,}\]/i, "")}</td>
-                </tr>
+                <TableRow key={call.id}>
+                  <TableCell className="whitespace-nowrap">{formatTimestamp(call.createdAt)}</TableCell>
+                  <TableCell className="font-mono">{call.action === "mcp.server.denied" ? tx("（来源地址被拒）", "(address refused)") : call.action === "mcp.server.limited" ? tx("（超过速率限制）", "(rate limited)") : call.tool}</TableCell>
+                  <TableCell className="max-w-[8rem] truncate" title={call.hostId}>{call.hostId ? hostName(call.hostId) : "—"}</TableCell>
+                  <TableCell><Badge variant={call.outcome === "success" ? "success" : "danger"}>{call.outcome === "success" ? tx("成功", "OK") : tx("失败", "Failed")}</Badge></TableCell>
+                  <TableCell className="tabular-nums">{call.elapsedMs ? `${(call.elapsedMs / 1000).toFixed(1)}s` : "—"}</TableCell>
+                  <TableCell className="max-w-[12rem] truncate text-muted-foreground" title={call.message}>{call.message?.replace(/^MCP token /, "").replace(/\s*\[[^\]]{8,}\]/i, "")}</TableCell>
+                </TableRow>
               ))}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
         </div>
       )}
     </div>

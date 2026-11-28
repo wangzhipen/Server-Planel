@@ -1,12 +1,12 @@
 // Processes on a host: the list, search, kernel threads and ending one.
+import { DataTable, type DataColumn } from "@/components/data-table";
 import { PageActions } from "@/components/page-shell";
 import { useRemembered } from "@/lib/remembered";
 import { useState } from "react";
-import { ListTree, RefreshCw, Search } from "lucide-react";
+import { ListTree, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
@@ -14,7 +14,6 @@ import { formatTimestamp } from "@/lib/formatters";
 import { ProcessDetailDialog, ProcessTree } from "@/pages/process-detail";
 import { Busy, type JsonRecord, Output, type ReadyProps, Shell, structuredRows, text } from "@/pages/operations/shared";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
 
 type ProcessRow = {
   pid: number;
@@ -28,8 +27,8 @@ type ProcessRow = {
   raw: string;
 };
 
-function processRows(value: JsonRecord, query: string): ProcessRow[] {
-  const rows = structuredRows(value.processes ?? value.Processes).map(
+function processRows(value: JsonRecord): ProcessRow[] {
+  return structuredRows(value.processes ?? value.Processes).map(
     (item) => ({
       pid: Number(item.pid ?? item.PID ?? 0),
       user: text(item.user ?? item.User),
@@ -41,9 +40,6 @@ function processRows(value: JsonRecord, query: string): ProcessRow[] {
       elapsedSeconds: Number(item.elapsedSeconds ?? item.ElapsedSeconds ?? 0),
       raw: JSON.stringify(item),
     }),
-  );
-  return rows.filter(
-    (row) => !query || row.raw.toLowerCase().includes(query.toLowerCase()),
   );
 }
 
@@ -71,11 +67,8 @@ export function ProcessesPage({
   hostReadyMessage,
 }: ReadyProps = {}) {
   const { t, tx } = useI18n();
-  const [query, setQuery] = useRemembered("processes.query", "");
   const [selected, setSelected] = useState<ProcessRow | null>(null);
-  const [sort, setSort] = useRemembered<"cpu" | "memory">("processes.sort", "cpu");
   const [showKernel, setShowKernel] = useRemembered("processes.kernel", false);
-  const [showAll, setShowAll] = useRemembered("processes.all", false);
   const [treeView, setTreeView] = useRemembered("processes.tree", false);
   const [detailPid, setDetailPid] = useState<number | null>(null);
   const { toast } = useToast();
@@ -91,14 +84,44 @@ export function ProcessesPage({
       initialAction="list"
     >
       {(state) => {
-        const allRows = processRows(state.result, query).sort(
-          (left, right) => Number(right[sort]) - Number(left[sort]),
-        );
+        const allRows = processRows(state.result);
         const kernelCount = allRows.filter(isKernelThread).length;
-        const filtered = showKernel ? allRows : allRows.filter((row) => !isKernelThread(row));
-        const rows = showAll || query ? filtered : filtered.slice(0, 150);
+        const rows = showKernel ? allRows : allRows.filter((row) => !isKernelThread(row));
         // Detail, tree and turning a process into a service read /proc, so Linux only.
         const linuxHost = Boolean(state.hostId) && !/windows/i.test(state.host?.os || "");
+        const columns: DataColumn<ProcessRow>[] = [
+          { key: "pid", header: t("core.pid"), value: (row) => row.pid, className: "font-mono", cell: (row) => row.pid },
+          { key: "user", header: t("core.user"), value: (row) => row.user, className: "whitespace-nowrap", cell: (row) => row.user },
+          {
+            key: "name", header: t("core.processName"), required: true, value: (row) => row.name || row.command, csv: (row) => row.command, className: "max-w-[18rem]",
+            cell: (row) => <>
+              <p className="truncate font-medium" title={row.command}>{row.name || row.command}</p>
+              {row.name && row.command !== row.name && <p className="truncate font-mono text-xs text-muted-foreground" title={row.command}>{row.command}</p>}
+            </>,
+          },
+          { key: "cpu", header: t("core.cpu"), value: (row) => Number(row.cpu), className: "tabular-nums", cell: (row) => `${row.cpu}%` },
+          { key: "memory", header: t("core.memory"), value: (row) => Number(row.memory), className: "tabular-nums", cell: (row) => `${row.memory}%` },
+          {
+            key: "uptime", header: tx("已运行", "Uptime"), value: (row) => row.elapsedSeconds, className: "whitespace-nowrap",
+            cell: (row) => <span title={row.startTime && row.startTime !== "-" ? tx("启动于 {time}", "Started {time}", { time: formatTimestamp(row.startTime) === "—" ? row.startTime : formatTimestamp(row.startTime) }) : undefined}>{formatUptime(row.elapsedSeconds, tx)}</span>,
+          },
+          {
+            key: "actions", header: t("core.actions"), required: true, align: "right", className: "whitespace-nowrap",
+            cell: (row) => <>
+              {linuxHost && <Button size="sm" variant="ghost" onClick={() => setDetailPid(Number(row.pid))} disabled={!state.ready}>{tx("详情", "Details")}</Button>}
+              <Button
+                size="sm"
+                variant="ghost"
+                className="text-destructive hover:text-destructive"
+                onClick={() => setSelected(row)}
+                disabled={!state.ready || Number(row.pid) < 2}
+                disabledReason={Number(row.pid) < 2 ? tx("系统的第一个进程不能结束", "The system's first process cannot be ended") : undefined}
+              >
+                {tx("结束", "End")}
+              </Button>
+            </>,
+          },
+        ];
         async function terminate() {
           if (!selected || !state.hostId) return;
           const ok = await state.run("terminate", {
@@ -122,31 +145,6 @@ export function ProcessesPage({
                     </CardDescription>
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    <div className="relative">
-                      <Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
-                      <Input
-                        value={query}
-                        onChange={(event) => setQuery(event.target.value)}
-                        placeholder={tx("搜索进程名、命令、用户、PID", "Search name, command, user, PID")}
-                        aria-label={t("core.search")}
-                        className="h-9 w-56 rounded-md border bg-background pl-8 pr-3 text-sm"
-                      />
-                    </div>
-                    {kernelCount > 0 && <label className="flex h-9 cursor-pointer items-center gap-2 rounded-md border px-3 text-sm text-muted-foreground"><Checkbox checked={showKernel} onChange={(event) => setShowKernel(event.target.checked)} />{tx("显示内核线程（{n}）", "Kernel threads ({n})", { n: kernelCount })}</label>}
-                    <Button
-                      size="sm"
-                      variant={sort === "cpu" ? "default" : "outline"}
-                      onClick={() => setSort("cpu")}
-                    >
-                      {t("core.cpu")}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant={sort === "memory" ? "default" : "outline"}
-                      onClick={() => setSort("memory")}
-                    >
-                      {t("core.memory")}
-                    </Button>
                     {linuxHost && <Button size="sm" variant={treeView ? "default" : "outline"} onClick={() => setTreeView(!treeView)} disabled={!state.ready} title={tx("按父子关系显示进程", "Show processes by parent")}><ListTree className="h-4 w-4" />{tx("进程树", "Tree")}</Button>}
                     <PageActions><Button
                       variant="outline"
@@ -179,53 +177,17 @@ export function ProcessesPage({
                 ) : state.busy && !state.output ? (
                   <Busy />
                 ) : rows.length ? (
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>{t("core.pid")}</TableHead>
-                        <TableHead>{t("core.user")}</TableHead>
-                        <TableHead>{t("core.processName")}</TableHead>
-                        <TableHead>{t("core.cpu")}</TableHead>
-                        <TableHead>{t("core.memory")}</TableHead>
-                        <TableHead>{tx("已运行", "Uptime")}</TableHead>
-                        <TableHead className="text-right">
-                          {t("core.actions")}
-                        </TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {rows.map((row) => (
-                        <TableRow key={`${row.pid}-${row.command}`}>
-                          <TableCell className="font-mono">{row.pid}</TableCell>
-                          <TableCell>{row.user}</TableCell>
-                          <TableCell className="max-w-[28rem]">
-                            <p className="truncate font-medium" title={row.command}>{row.name || row.command}</p>
-                            {row.name && row.command !== row.name && <p className="truncate font-mono text-xs text-muted-foreground" title={row.command}>{row.command}</p>}
-                          </TableCell>
-                          <TableCell>{row.cpu}%</TableCell>
-                          <TableCell>{row.memory}%</TableCell>
-                          <TableCell className="whitespace-nowrap" title={row.startTime && row.startTime !== "-" ? tx("启动于 {time}", "Started {time}", { time: formatTimestamp(row.startTime) === "—" ? row.startTime : formatTimestamp(row.startTime) }) : undefined}>
-                            {formatUptime(row.elapsedSeconds, tx)}
-                          </TableCell>
-                          <TableCell className="whitespace-nowrap text-right">
-                            {linuxHost && <Button size="sm" variant="ghost" onClick={() => setDetailPid(Number(row.pid))} disabled={!state.ready}>{tx("详情", "Details")}</Button>}
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              className="text-destructive hover:text-destructive"
-                              onClick={() => setSelected(row)}
-                              disabled={!state.ready || Number(row.pid) < 2}
-                              disabledReason={Number(row.pid) < 2 ? tx("系统的第一个进程不能结束", "The system's first process cannot be ended") : undefined}
-                            >
-                              {tx("结束", "End")}
-                            </Button>
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                ) : processRows(state.result, "").length ? (
-                  <p className="py-10 text-center text-sm text-muted-foreground">{tx("没有匹配的进程", "No matching processes")}</p>
+                  <DataTable
+                    id="processes"
+                    columns={columns}
+                    rows={rows}
+                    rowKey={(row) => `${row.pid}-${row.command}`}
+                    searchPlaceholder={tx("搜索进程名、命令、用户、PID", "Search name, command, user, PID")}
+                    searchText={(row) => row.raw}
+                    initialSort={{ key: "cpu", direction: "desc" }}
+                    exportName="processes"
+                    toolbar={kernelCount > 0 && <label className="flex h-9 cursor-pointer items-center gap-2 rounded-md border px-3 text-sm text-muted-foreground"><Checkbox checked={showKernel} onChange={(event) => setShowKernel(event.target.checked)} />{tx("显示内核线程（{n}）", "Kernel threads ({n})", { n: kernelCount })}</label>}
+                  />
                 ) : (
                   <Output
                     value={state.output}
@@ -233,7 +195,6 @@ export function ProcessesPage({
                     placeholder={t("core.noData")}
                   />
                 )}
-                {!(treeView && linuxHost) && rows.length < filtered.length && <div className="pt-3 text-center"><Button size="sm" variant="outline" onClick={() => setShowAll(true)}>{tx("显示全部 {n} 个进程", "Show all {n} processes", { n: filtered.length })}</Button></div>}
               </CardContent>
             </Card>
             {detailPid !== null && state.hostId && <ProcessDetailDialog hostId={state.hostId} pid={detailPid} onClose={() => setDetailPid(null)} onOpen={setDetailPid} />}

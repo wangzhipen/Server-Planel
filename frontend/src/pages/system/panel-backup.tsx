@@ -1,4 +1,5 @@
 // Backing up the panel's own data.
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { appPath } from "@/app/routes";
 import { useEffect, useState } from "react";
 import { ArchiveRestore, Download, Loader2, RefreshCw } from "lucide-react";
@@ -69,16 +70,16 @@ export function PanelBackupCard() {
             }}>{state.pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}{state.pending ? tx("正在备份…", "Backing up…") : tx("立即备份", "Back up now")}</Button>
           </div>
           {state.bundles.length === 0 ? <p className="text-sm text-muted-foreground">{tx("还没有备份。", "No backups yet.")}</p> : <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-2 pr-3">{tx("时间", "Time")}</th><th className="pr-3">{tx("类型", "Kind")}</th><th className="pr-3">{tx("面板版本", "Panel version")}</th><th className="pr-3">{tx("大小", "Size")}</th><th /></tr></thead>
-              <tbody>{state.bundles.map((bundle) => <tr key={bundle.name} className="border-t">
-                <td className="py-2 pr-3">{formatTimestamp(bundle.createdAt)}</td>
-                <td className="pr-3"><Badge variant="outline">{reasonLabel(bundle.reason)}</Badge></td>
-                <td className="pr-3 font-mono text-xs">{bundle.version || "—"}</td>
-                <td className="pr-3">{formatBytes(bundle.size)}</td>
-                <td className="text-right"><Button size="sm" variant="ghost" onClick={() => { setSelected(bundle.name); setPassphrase(""); setAgain(""); }}><Download className="h-4 w-4" />{tx("下载", "Download")}</Button></td>
-              </tr>)}</tbody>
-            </table>
+            <Table>
+              <TableHeader><TableRow><TableHead>{tx("时间", "Time")}</TableHead><TableHead>{tx("类型", "Kind")}</TableHead><TableHead>{tx("面板版本", "Panel version")}</TableHead><TableHead>{tx("大小", "Size")}</TableHead><TableHead /></TableRow></TableHeader>
+              <TableBody>{state.bundles.map((bundle) => <TableRow key={bundle.name}>
+                <TableCell>{formatTimestamp(bundle.createdAt)}</TableCell>
+                <TableCell><Badge variant="outline">{reasonLabel(bundle.reason)}</Badge></TableCell>
+                <TableCell className="font-mono text-xs">{bundle.version || "—"}</TableCell>
+                <TableCell>{formatBytes(bundle.size)}</TableCell>
+                <TableCell className="text-right"><Button size="sm" variant="ghost" onClick={() => { setSelected(bundle.name); setPassphrase(""); setAgain(""); }}><Download className="h-4 w-4" />{tx("下载", "Download")}</Button></TableCell>
+              </TableRow>)}</TableBody>
+            </Table>
           </div>}
           {selected && <div className="space-y-3 rounded-lg border p-3">
             <p className="text-sm">{tx("备份包含解密全部已保存密码的密钥，下载前必须设置口令加密。恢复时需要这个口令，面板不保存它，请记好。", "The backup holds the key to every stored password, so it is encrypted with a passphrase before download. Restoring needs this passphrase; the panel does not keep it.")}</p>

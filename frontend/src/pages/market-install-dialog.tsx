@@ -1,3 +1,4 @@
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, ArrowRight, CheckCircle2, Circle, ExternalLink, Info, Layers, Loader2, Package, PackagePlus, ShieldCheck, XCircle } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -202,18 +203,18 @@ export function MarketInstallDialog({ app, apps, check, facts, hostId, hostName,
               {hostName && <span className="text-xs text-muted-foreground">{hostName}</span>}
               {status && <Badge className="ml-auto" variant={statusVariant(status)}>{statusText(status)}</Badge>}
             </div>
-            {rows.length > 0 && <div className="overflow-x-auto rounded-lg border">
-              <table className="w-full min-w-[480px] text-sm">
-                <thead className="bg-muted/40 text-xs text-muted-foreground"><tr><th className="px-3 py-2 text-left font-normal">{tx("项目", "Item")}</th><th className="px-3 py-2 text-left font-normal">{tx("要求", "Needs")}</th><th className="px-3 py-2 text-left font-normal">{tx("当前主机", "This host")}</th><th className="w-8 px-3 py-2" /></tr></thead>
-                <tbody>
-                  {rows.map((row) => <tr key={row.key} className={cn("border-t", row.ok === false && "bg-destructive/5")}>
-                    <td className="px-3 py-2 text-muted-foreground">{row.label}</td>
-                    <td className="px-3 py-2">{row.need}</td>
-                    <td className="px-3 py-2"><span className={cn(row.ok === false && "font-medium text-destructive")}>{row.have}</span>{row.hint && <span className="ml-1.5 text-xs text-muted-foreground">（{row.hint}）</span>}</td>
-                    <td className="px-3 py-2">{row.ok === true ? <CheckCircle2 className="h-4 w-4 text-success" /> : row.ok === false ? (row.hint ? <PackagePlus className="h-4 w-4 text-warning" /> : <XCircle className="h-4 w-4 text-destructive" />) : <Circle className="h-4 w-4 text-muted-foreground/40" />}</td>
-                  </tr>)}
-                </tbody>
-              </table>
+            {rows.length > 0 && <div className="overflow-x-auto">
+              <Table className="min-w-[480px]">
+                <TableHeader><TableRow><TableHead>{tx("项目", "Item")}</TableHead><TableHead>{tx("要求", "Needs")}</TableHead><TableHead>{tx("当前主机", "This host")}</TableHead><TableHead className="w-8" /></TableRow></TableHeader>
+                <TableBody>
+                  {rows.map((row) => <TableRow key={row.key} className={cn(row.ok === false && "bg-destructive/5")}>
+                    <TableCell className="text-muted-foreground">{row.label}</TableCell>
+                    <TableCell>{row.need}</TableCell>
+                    <TableCell><span className={cn(row.ok === false && "font-medium text-destructive")}>{row.have}</span>{row.hint && <span className="ml-1.5 text-xs text-muted-foreground">（{row.hint}）</span>}</TableCell>
+                    <TableCell>{row.ok === true ? <CheckCircle2 className="h-4 w-4 text-success" /> : row.ok === false ? (row.hint ? <PackagePlus className="h-4 w-4 text-warning" /> : <XCircle className="h-4 w-4 text-destructive" />) : <Circle className="h-4 w-4 text-muted-foreground/40" />}</TableCell>
+                  </TableRow>)}
+                </TableBody>
+              </Table>
             </div>}
             {!lineCheck ? <p className="mt-2 text-sm text-muted-foreground">{ready ? tx("正在等待主机检测结果…", "Waiting for the host check…") : tx("选择主机后会自动检测", "Pick a host to check it")}</p>
               : <ul className="mt-3 space-y-1.5 text-sm">

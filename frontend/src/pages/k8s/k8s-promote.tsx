@@ -1,3 +1,4 @@
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useState } from "react";
 import { ArrowRight, GitCompare, Rocket } from "lucide-react";
 
@@ -174,33 +175,33 @@ export function K8sPromote({ cluster, readOnly = false }: { cluster: K8sCluster;
               )}
             </div>
 
-            <div className="overflow-x-auto rounded border">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b bg-muted/40 text-muted-foreground">
-                  <tr>
-                    <th className="px-2.5 py-1.5">{translate("k8s-promote.container")}</th>
-                    <th className="px-2.5 py-1.5">{translate("k8s-promote.sourceImage")}</th>
-                    <th className="px-2.5 py-1.5">{translate("k8s-promote.targetImage")}</th>
-                    <th className="px-2.5 py-1.5">{translate("k8s-promote.status")}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
+            <div className="overflow-x-auto">
+              <Table dense>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{translate("k8s-promote.container")}</TableHead>
+                    <TableHead>{translate("k8s-promote.sourceImage")}</TableHead>
+                    <TableHead>{translate("k8s-promote.targetImage")}</TableHead>
+                    <TableHead>{translate("k8s-promote.status")}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {diff.containers.map((container) => (
-                    <tr key={container.container}>
-                      <td className="px-2.5 py-1.5 font-medium">{container.container}</td>
-                      <td className="break-all px-2.5 py-1.5 font-mono">{container.sourceImage}</td>
-                      <td className="break-all px-2.5 py-1.5 font-mono text-muted-foreground">{container.targetImage || "—"}</td>
-                      <td className="px-2.5 py-1.5">
+                    <TableRow key={container.container}>
+                      <TableCell className="font-medium">{container.container}</TableCell>
+                      <TableCell className="break-all font-mono">{container.sourceImage}</TableCell>
+                      <TableCell className="break-all font-mono text-muted-foreground">{container.targetImage || "—"}</TableCell>
+                      <TableCell>
                         {container.changed ? (
                           <Badge variant="warning">{translate("k8s-promote.willUpdate")}</Badge>
                         ) : (
                           <Badge variant="secondary">{translate("k8s-promote.same")}</Badge>
                         )}
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </div>
 
             {(diff.envKeysOnlySource?.length || diff.envKeysOnlyTarget?.length) ? (

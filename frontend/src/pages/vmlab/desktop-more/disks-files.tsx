@@ -1,4 +1,5 @@
 // A machine's disks and the files moved in and out of it.
+import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ChevronUp, Download, File, Folder, FolderPlus, HardDrive, Loader2, Plus, RefreshCw, Trash2, Upload } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -212,25 +213,25 @@ export function FilesPanel({ machine, onChanged }: { machine: LabMachine; onChan
         {entries === null ? <p className="flex items-center gap-1.5 p-3 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />{tx("读取中", "Loading")}</p>
           : entries.length === 0 ? <p className="p-3 text-sm text-muted-foreground">{tx("空文件夹。可以把文件拖到这里上传。", "Empty. Drop files here to upload them.")}</p>
           : (
-            <table className="w-full text-sm">
-              <tbody>
+            <Table>
+              <TableBody>
                 {entries.map((entry) => (
-                  <tr key={entry.name} className="border-b last:border-0 hover:bg-muted/40">
-                    <td className="max-w-0 px-2 py-1.5">
+                  <TableRow key={entry.name}>
+                    <TableCell className="max-w-0">
                       {entry.dir
                         ? <PlainButton type="button" className="flex min-w-0 items-center gap-1.5 text-left hover:underline" onClick={() => void load(join(entry.name))}><Folder className="h-4 w-4 shrink-0 text-primary" /><span className="truncate">{entry.name}</span></PlainButton>
                         : <span className="flex min-w-0 items-center gap-1.5"><File className="h-4 w-4 shrink-0 text-muted-foreground" /><span className="truncate">{entry.name}</span>{entry.link && <span className="text-xs text-muted-foreground">↪</span>}</span>}
-                    </td>
-                    <td className="num hidden w-24 whitespace-nowrap px-2 text-right text-xs text-muted-foreground sm:table-cell">{entry.dir ? "" : bytes(entry.size)}</td>
-                    <td className="num hidden w-40 whitespace-nowrap px-2 text-xs text-muted-foreground md:table-cell">{new Date(entry.modified).toLocaleString()}</td>
-                    <td className="w-20 whitespace-nowrap px-1 text-right">
+                    </TableCell>
+                    <TableCell className="num hidden w-24 whitespace-nowrap text-right text-xs text-muted-foreground sm:table-cell">{entry.dir ? "" : bytes(entry.size)}</TableCell>
+                    <TableCell className="num hidden w-40 whitespace-nowrap text-xs text-muted-foreground md:table-cell">{new Date(entry.modified).toLocaleString()}</TableCell>
+                    <TableCell className="w-20 whitespace-nowrap text-right">
                       {!entry.dir && <Button size="icon" variant="ghost" className="h-7 w-7" title={tx("下载到这台电脑", "Download to this computer")} aria-label={tx("下载", "Download")} disabled={working !== ""} onClick={() => download(entry)}>{working === `download:${entry.name}` ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}</Button>}
                       <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-destructive" title={tx("删除", "Delete")} aria-label={tx("删除", "Delete")} disabled={working !== ""} onClick={() => void remove(entry)}><Trash2 className="h-3.5 w-3.5" /></Button>
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           )}
       </div>
       <p className="mt-1.5 text-xs text-muted-foreground">{tx("以管理员权限读写；上传到 /home/{user} 下的文件归 {user} 所有。下载的文件保存在「下载」文件夹。单个文件最大 16 GB。", "Read and written as root; uploads under /home/{user} belong to {user}. Downloads go to the Downloads folder. A file is at most 16 GB.", { user: machine.username })}</p>

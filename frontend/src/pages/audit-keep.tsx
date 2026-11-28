@@ -1,6 +1,7 @@
 // Audit protection (log audit LA5): audit health, daily signed seals with
 // their offsite copies, legal holds, export to a SIEM and the log archive,
 // with the boundary of what the panel can promise.
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import "@/i18n/pages/audit-keep";
 import { useRef, useState, type ReactNode } from "react";
 import { Archive, Download, FileCheck2, Info, Loader2, Lock, LockOpen, Plus, Send, ShieldAlert, ShieldCheck, Stamp } from "lucide-react";
@@ -302,26 +303,26 @@ function SealsSection({ isAdmin }: { isAdmin: boolean }) {
     >
       {seals.error ? <ErrorNotice error={seals.error} /> : seals.loading && !seals.data ? <Loader2 className="mx-auto h-5 w-5 animate-spin text-muted-foreground" /> : list.length === 0 ? <p className="text-sm text-muted-foreground">{t("auditKeep.sealEmpty")}</p> : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[560px] text-sm">
-            <thead className="text-left text-xs text-muted-foreground">
-              <tr><th className="py-2 pr-3 font-normal">{t("auditKeep.sealDay")}</th><th className="py-2 pr-3 font-normal">{t("auditKeep.sealHosts")}</th><th className="py-2 pr-3 font-normal">{t("auditKeep.sealSegments")}</th><th className="py-2 pr-3 font-normal">{t("auditKeep.sealCopies")}</th><th className="py-2 font-normal" /></tr>
-            </thead>
-            <tbody className="divide-y">
+          <Table className="min-w-[560px]">
+            <TableHeader>
+              <TableRow><TableHead>{t("auditKeep.sealDay")}</TableHead><TableHead>{t("auditKeep.sealHosts")}</TableHead><TableHead>{t("auditKeep.sealSegments")}</TableHead><TableHead>{t("auditKeep.sealCopies")}</TableHead><TableHead /></TableRow>
+            </TableHeader>
+            <TableBody>
               {list.map((seal) => (
-                <tr key={seal.day}>
-                  <td className="py-2 pr-3"><span className="font-medium tabular-nums">{seal.day}</span><span className="block font-mono text-micro text-muted-foreground" title={seal.digest}>{seal.digest.slice(0, 16)}…</span></td>
-                  <td className="py-2 pr-3 tabular-nums">{seal.hosts}</td>
-                  <td className="py-2 pr-3 tabular-nums">{seal.segments}</td>
-                  <td className="py-2 pr-3">
+                <TableRow key={seal.day}>
+                  <TableCell><span className="font-medium tabular-nums">{seal.day}</span><span className="block font-mono text-micro text-muted-foreground" title={seal.digest}>{seal.digest.slice(0, 16)}…</span></TableCell>
+                  <TableCell className="tabular-nums">{seal.hosts}</TableCell>
+                  <TableCell className="tabular-nums">{seal.segments}</TableCell>
+                  <TableCell>
                     {(seal.copies || []).length === 0 ? <Badge variant="warning">{t("auditKeep.sealNotCopied")}</Badge> : (seal.copies || []).map((copy) => (
                       <Badge key={copy.targetId} variant={copy.error && !realTime(copy.at) ? "danger" : "success"} className="mr-1" title={copy.error ? t("auditKeep.sealCopyFailed", { error: copy.error }) : realTime(copy.at) ? formatTimestamp(copy.at) : ""}>{copy.targetName || copy.targetId}</Badge>
                     ))}
-                  </td>
-                  <td className="py-2 text-right"><Button variant="ghost" size="sm" onClick={() => { window.location.href = `/api/v8/audit/seals/${encodeURIComponent(seal.day)}`; }}><Download className="h-4 w-4" />{t("auditKeep.sealDownload")}</Button></td>
-                </tr>
+                  </TableCell>
+                  <TableCell className="text-right"><Button variant="ghost" size="sm" onClick={() => { window.location.href = `/api/v8/audit/seals/${encodeURIComponent(seal.day)}`; }}><Download className="h-4 w-4" />{t("auditKeep.sealDownload")}</Button></TableCell>
+                </TableRow>
               ))}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
         </div>
       )}
       {check && (
@@ -590,20 +591,20 @@ function ArchivesSection({ isAdmin }: { isAdmin: boolean }) {
           {archives.data?.failures ? <p className="text-xs text-warning">{t("auditKeep.archiveFailing", { n: archives.data.failures, error: archives.data.lastError || "" })}</p> : null}
           {list.length === 0 ? <p className="text-sm text-muted-foreground">{t("auditKeep.archivesEmpty")}</p> : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[620px] text-sm">
-                <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-2 pr-3 font-normal">{t("auditKeep.archiveHost")}</th><th className="py-2 pr-3 font-normal">{t("auditKeep.archiveSource")}</th><th className="py-2 pr-3 font-normal">{t("auditKeep.archiveSpan")}</th><th className="py-2 pr-3 font-normal">{t("auditKeep.archiveSize")}</th><th className="py-2 font-normal" /></tr></thead>
-                <tbody className="divide-y">
+              <Table className="min-w-[620px]">
+                <TableHeader><TableRow><TableHead>{t("auditKeep.archiveHost")}</TableHead><TableHead>{t("auditKeep.archiveSource")}</TableHead><TableHead>{t("auditKeep.archiveSpan")}</TableHead><TableHead>{t("auditKeep.archiveSize")}</TableHead><TableHead /></TableRow></TableHeader>
+                <TableBody>
                   {list.map((item) => (
-                    <tr key={item.segmentId}>
-                      <td className="py-2 pr-3">{item.host || item.hostId}</td>
-                      <td className="py-2 pr-3 font-mono text-xs">{item.source}</td>
-                      <td className="py-2 pr-3 text-xs">{formatTimestamp(item.from)} – {formatTimestamp(item.to)}</td>
-                      <td className="py-2 pr-3 text-xs tabular-nums" title={item.sha256}>{formatBytes(item.bytes)}</td>
-                      <td className="py-2 text-right">{realTime(item.importUntil) ? <span className="text-xs text-muted-foreground">{t("auditKeep.archiveImported", { time: formatTimestamp(item.importUntil) })}</span> : isAdmin && <Button variant="outline" size="sm" loading={importing === item.segmentId} onClick={() => void importBack(item)}>{t("auditKeep.archiveImport")}</Button>}</td>
-                    </tr>
+                    <TableRow key={item.segmentId}>
+                      <TableCell>{item.host || item.hostId}</TableCell>
+                      <TableCell className="font-mono text-xs">{item.source}</TableCell>
+                      <TableCell className="text-xs">{formatTimestamp(item.from)} – {formatTimestamp(item.to)}</TableCell>
+                      <TableCell className="text-xs tabular-nums" title={item.sha256}>{formatBytes(item.bytes)}</TableCell>
+                      <TableCell className="text-right">{realTime(item.importUntil) ? <span className="text-xs text-muted-foreground">{t("auditKeep.archiveImported", { time: formatTimestamp(item.importUntil) })}</span> : isAdmin && <Button variant="outline" size="sm" loading={importing === item.segmentId} onClick={() => void importBack(item)}>{t("auditKeep.archiveImport")}</Button>}</TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </div>
           )}
         </>

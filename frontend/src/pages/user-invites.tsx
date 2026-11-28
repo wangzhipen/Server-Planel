@@ -1,5 +1,6 @@
 // Invitations (account plan A3): an administrator names the email, role and
 // hosts; the panel mails the link or shows it once to copy.
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import "@/i18n/pages/user-invites";
 import "@/i18n/pages/users-extra";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
@@ -104,30 +105,30 @@ export function UserInvites({ open, onOpenChange }: { open: boolean; onOpenChang
               )}
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead className="text-left text-xs text-muted-foreground">
-                  <tr><th className="py-2 font-medium">{t("userInvites.colEmail")}</th><th className="py-2 font-medium">{t("userInvites.colRole")}</th><th className="py-2 font-medium">{t("userInvites.colStatus")}</th><th className="py-2 font-medium">{t("userInvites.colExpires")}</th><th className="py-2 font-medium">{t("userInvites.colBy")}</th><th /></tr>
-                </thead>
-                <tbody>
+              <Table>
+                <TableHeader>
+                  <TableRow><TableHead>{t("userInvites.colEmail")}</TableHead><TableHead>{t("userInvites.colRole")}</TableHead><TableHead>{t("userInvites.colStatus")}</TableHead><TableHead>{t("userInvites.colExpires")}</TableHead><TableHead>{t("userInvites.colBy")}</TableHead><TableHead /></TableRow>
+                </TableHeader>
+                <TableBody>
                   {visibleItems.map((item) => (
-                    <tr key={item.id} className="border-t">
-                      <td className="py-2.5 break-all">{item.email}</td>
-                      <td className="py-2.5">{roleLabel(item.role)}</td>
-                      <td className="py-2.5"><Badge variant={inviteStatusTone[item.status] || "secondary"}>{t(`userInvites.${item.status}`)}</Badge></td>
-                      <td className="py-2.5 text-muted-foreground">{formatTimestamp(item.expiresAt)}</td>
-                      <td className="py-2.5 text-muted-foreground">{item.createdByName || "—"}</td>
-                      <td className="py-2.5 text-right">
+                    <TableRow key={item.id}>
+                      <TableCell className="break-all">{item.email}</TableCell>
+                      <TableCell>{roleLabel(item.role)}</TableCell>
+                      <TableCell><Badge variant={inviteStatusTone[item.status] || "secondary"}>{t(`userInvites.${item.status}`)}</Badge></TableCell>
+                      <TableCell className="text-muted-foreground">{formatTimestamp(item.expiresAt)}</TableCell>
+                      <TableCell className="text-muted-foreground">{item.createdByName || "—"}</TableCell>
+                      <TableCell className="text-right">
                         {item.status === "pending" && (
                           <div className="inline-flex items-center gap-1.5">
                             <Button size="sm" variant="outline" disabled={busyId === item.id} onClick={() => void resend(item)}>{t("usersExtra.inviteResend")}</Button>
                             <Button size="sm" variant="outline" disabled={busyId === item.id} onClick={() => void revoke(item)}><X className="h-3.5 w-3.5" />{t("userInvites.revoke")}</Button>
                           </div>
                         )}
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </div>
           </CardContent>
         </Card>

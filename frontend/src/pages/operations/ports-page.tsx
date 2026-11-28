@@ -1,19 +1,17 @@
 // Listening ports and connections, with the sensitive ones flagged.
+import { DataTable, type DataColumn } from "@/components/data-table";
 import { PageActions } from "@/components/page-shell";
 import { listenScope, normalizePortRow, portConflicts, portHolders, portUse, publishedContainerPorts, sortPorts, type PortUse } from "@/lib/host-network";
 import { openAppPath } from "@/lib/app-navigate";
-import { useRemembered } from "@/lib/remembered";
-import { useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { RefreshCw } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Pager, useClientPage } from "@/components/ui/pager";
 import { useI18n, listSep } from "@/i18n";
 import { errorMessage } from "@/errors";
-import { RawOutput, TableFilter } from "@/pages/network-views";
+import { RawOutput } from "@/pages/network-views";
 import { ProcessDetailDialog } from "@/pages/process-detail";
 import { PortReach } from "@/pages/port-reach";
 import { Busy, Output, type ReadyProps, Shell, structuredRows } from "@/pages/operations/shared";
@@ -61,62 +59,55 @@ function ScopeBadge({ address }: { address: string }) {
 type PortRow = ReturnType<typeof normalizePortRow>;
 
 /** Listening ports or connections as a table; shared by the ports and network pages. */
-export function PortTable({ rows, connections, published, onProcess }: { rows: PortRow[]; connections: boolean; published?: Map<string, string>; onProcess?: (pid: number) => void }) {
+export function PortTable({ rows, connections, published, onProcess, toolbar }: { rows: PortRow[]; connections: boolean; toolbar?: ReactNode; published?: Map<string, string>; onProcess?: (pid: number) => void }) {
   const { tx } = useI18n();
   const useLabel = (use: PortUse) => use.kind === "container" ? <PlainButton type="button" onClick={() => openAppPath("/docker")} className="text-primary hover:underline">{tx("容器", "Container")}{use.name ? ` ${use.name}` : ""}</PlainButton> : use.kind === "site" ? <PlainButton type="button" onClick={() => openAppPath("/websites")} className="text-primary hover:underline">{tx("网站服务", "Web server")}</PlainButton> : <span>{tx("面板组件", "Panel component")}</span>;
-  const { page, pager } = useClientPage(rows, 100, connections);
+  // Rows have no name of their own; the same socket can be listed twice.
+  const keys = useMemo(() => {
+    const seen = new Map<string, number>();
+    return new Map(rows.map((row) => {
+      const key = `${row.protocol}-${row.address}-${row.port}-${row.remoteAddress}-${row.remotePort}-${row.pid}`;
+      const again = seen.get(key) || 0;
+      seen.set(key, again + 1);
+      return [row, again ? `${key}-${again}` : key];
+    }));
+  }, [rows]);
+  const columns: DataColumn<PortRow>[] = [
+    { key: "protocol", header: tx("协议", "Protocol"), value: (row) => row.protocol, className: "text-xs font-medium", cell: (row) => row.protocol },
+    { key: "address", header: tx("本地地址", "Local address"), value: (row) => row.address, className: "font-mono text-body-sm", cell: (row) => row.address || "*" },
+    { key: "port", header: tx("端口", "Port"), required: true, value: (row) => Number(row.port) || String(row.port), className: "font-mono text-body-sm font-semibold", cell: (row) => row.port || "—" },
+    ...(connections ? [] : [{ key: "scope", header: tx("访问范围", "Reachable from"), value: (row) => listenScope(row.address), cell: (row) => <><ScopeBadge address={row.address} />{exposedSensitive(row) && <span className="ml-1 inline-flex rounded-full bg-destructive/10 px-2 py-0.5 text-xs text-destructive" title={tx("{name} 通常不应直接对外开放", "{name} usually should not be exposed", { name: exposedSensitive(row) })}>{tx("注意", "Check")}</span>}</> } satisfies DataColumn<PortRow>]),
+    ...(published ? [{ key: "use", header: tx("用途", "Used by"), className: "text-xs", cell: (row) => { const use = portUse(row, published); return use ? useLabel(use) : <span className="text-muted-foreground">—</span>; } } satisfies DataColumn<PortRow>] : []),
+    ...(connections ? [{ key: "remote", header: tx("远端地址", "Remote address"), value: (row) => row.remoteAddress ? `${row.remoteAddress}:${row.remotePort || "*"}` : "", className: "font-mono text-body-sm", cell: (row) => row.remoteAddress ? `${row.remoteAddress}:${row.remotePort || "*"}` : "—" } satisfies DataColumn<PortRow>] : []),
+    { key: "state", header: tx("状态", "State"), value: (row) => portStateLabel(row.state, tx), className: "text-xs", cell: (row) => portStateLabel(row.state, tx) },
+    { key: "process", header: tx("进程", "Process"), value: (row) => row.process, csv: (row) => `${row.process || ""}${row.pid ? ` (${row.pid})` : ""}`, className: "text-body-sm", cell: (row) => <>{row.process ? <span>{onProcess && row.pid ? <PlainButton type="button" className="text-primary hover:underline" title={tx("查看进程详情", "Process details")} onClick={() => onProcess(row.pid)}>{row.process}</PlainButton> : row.process}<span className="ml-1 text-xs text-muted-foreground">PID {row.pid || "—"}</span></span> : <span className="text-xs text-muted-foreground">{tx("未知", "Unknown")}</span>}</> },
+  ];
   return (
-    <>
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead>{tx("协议", "Protocol")}</TableHead>
-          <TableHead>{tx("本地地址", "Local address")}</TableHead>
-          <TableHead>{tx("端口", "Port")}</TableHead>
-          {!connections && <TableHead>{tx("访问范围", "Reachable from")}</TableHead>}
-          {published && <TableHead>{tx("用途", "Used by")}</TableHead>}
-          {connections && <TableHead>{tx("远端地址", "Remote address")}</TableHead>}
-          <TableHead>{tx("状态", "State")}</TableHead>
-          <TableHead>{tx("进程", "Process")}</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {page.map((row, index) => (
-          <TableRow key={`${row.protocol}-${row.address}-${row.port}-${row.remoteAddress}-${row.remotePort}-${index}`}>
-            <TableCell className="text-xs font-medium">{row.protocol}</TableCell>
-            <TableCell className="font-mono text-body-sm">{row.address || "*"}</TableCell>
-            <TableCell className="font-mono text-body-sm font-semibold">{row.port || "—"}</TableCell>
-            {!connections && <TableCell><ScopeBadge address={row.address} />{exposedSensitive(row) && <span className="ml-1 inline-flex rounded-full bg-destructive/10 px-2 py-0.5 text-xs text-destructive" title={tx("{name} 通常不应直接对外开放", "{name} usually should not be exposed", { name: exposedSensitive(row) })}>{tx("注意", "Check")}</span>}</TableCell>}
-            {published && <TableCell className="text-xs">{(() => { const use = portUse(row, published); return use ? useLabel(use) : <span className="text-muted-foreground">—</span>; })()}</TableCell>}
-            {connections && <TableCell className="font-mono text-body-sm">{row.remoteAddress ? `${row.remoteAddress}:${row.remotePort || "*"}` : "—"}</TableCell>}
-            <TableCell className="text-xs">{portStateLabel(row.state, tx)}</TableCell>
-            <TableCell className="text-body-sm">{row.process ? <span>{onProcess && row.pid ? <PlainButton type="button" className="text-primary hover:underline" title={tx("查看进程详情", "Process details")} onClick={() => onProcess(row.pid)}>{row.process}</PlainButton> : row.process}<span className="ml-1 text-xs text-muted-foreground">PID {row.pid || "—"}</span></span> : <span className="text-xs text-muted-foreground">{tx("未知", "Unknown")}</span>}</TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
-    <Pager {...pager} />
-    </>
+    <DataTable
+      id={connections ? "connections" : "ports"}
+      columns={columns}
+      rows={rows}
+      rowKey={(row) => keys.get(row) || ""}
+      searchPlaceholder={tx("搜索端口、地址或进程", "Search port, address or process")}
+      searchText={(row) => `${row.protocol} ${row.address} ${row.port} ${row.process} ${row.pid} ${row.remoteAddress}`}
+      exportName={connections ? "connections" : "ports"}
+      toolbar={toolbar}
+    />
   );
 }
 
 /** The network page's port tabs: filter, exposure warning and the table. */
 export function NetworkPorts({ result, output, connections }: { result: Record<string, unknown>; output: string; connections: boolean }) {
   const { tx } = useI18n();
-  const [query, setQuery] = useState("");
-  const needle = query.trim().toLowerCase();
   const all = structuredRows(result.ports ?? result.Ports).map(normalizePortRow);
   const scoped = connections ? all.filter((row) => !["LISTEN", "UNCONN"].includes(row.state.toUpperCase())) : all.filter((row) => ["LISTEN", "UNCONN"].includes(row.state.toUpperCase()));
-  const rows = sortPorts(scoped).filter((row) => !needle || `${row.protocol} ${row.address} ${row.port} ${row.process} ${row.pid} ${row.remoteAddress}`.toLowerCase().includes(needle));
+  const rows = sortPorts(scoped);
   const risky = connections ? [] : [...new Set(scoped.map((row) => exposedSensitive(row) ? `${exposedSensitive(row)} (${row.port})` : "").filter(Boolean))];
   if (!all.length) return <RawOutput output={output} />;
   const established = scoped.filter((row) => row.state.toUpperCase() === "ESTABLISHED").length;
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-muted-foreground">{connections ? tx("共 {n} 条连接，其中 {e} 条已建立", "{n} connections, {e} established", { n: scoped.length, e: established }) : tx("共 {n} 个监听端口，其中 {o} 个对所有网卡开放", "{n} listening ports, {o} open on every interface", { n: scoped.length, o: scoped.filter((row) => listenScope(row.address) === "all").length })}</p>
-        <TableFilter value={query} onChange={setQuery} placeholder={tx("搜索端口、地址或进程", "Search port, address or process")} />
-      </div>
+      <p className="text-xs text-muted-foreground">{connections ? tx("共 {n} 条连接，其中 {e} 条已建立", "{n} connections, {e} established", { n: scoped.length, e: established }) : tx("共 {n} 个监听端口，其中 {o} 个对所有网卡开放", "{n} listening ports, {o} open on every interface", { n: scoped.length, o: scoped.filter((row) => listenScope(row.address) === "all").length })}</p>
       {risky.length > 0 && <p role="note" className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm">{tx("这些服务监听在所有网卡上：{list}。如果没有用防火墙或云安全组限制来源，外网也能访问。", "These listen on every interface: {list}. Unless a firewall or security group limits the source, they are reachable from the Internet.", { list: risky.join(listSep()) })}</p>}
       {rows.length ? <PortTable rows={rows} connections={connections} /> : <p className="py-6 text-center text-sm text-muted-foreground">{tx("没有匹配的条目", "Nothing matches")}</p>}
       <RawOutput output={output} />
@@ -130,7 +121,6 @@ export function PortsPage({
   hostReadyMessage,
 }: ReadyProps = {}) {
   const { t, tx } = useI18n();
-  const [query, setQuery] = useRemembered("ports.query", "");
   return (
     <Shell
       area="ports"
@@ -144,10 +134,9 @@ export function PortsPage({
     >
       {(state) => {
         const connections = state.lastAction === "connections";
-        const needle = query.trim().toLowerCase();
         const all = structuredRows(state.result.ports ?? state.result.Ports).map(normalizePortRow);
         const scoped = connections ? all.filter((row) => !["LISTEN", "UNCONN"].includes(row.state.toUpperCase())) : all.filter((row) => ["LISTEN", "UNCONN"].includes(row.state.toUpperCase()));
-        const rows = sortPorts(scoped).filter((row) => !needle || `${row.protocol} ${row.address} ${row.port} ${row.process} ${row.pid} ${row.remoteAddress}`.toLowerCase().includes(needle));
+        const rows = sortPorts(scoped);
         const risky = connections ? [] : [...new Set(scoped.map((row) => exposedSensitive(row) ? `${exposedSensitive(row)} (${row.port})` : "").filter(Boolean))];
         return (
           <Card>
@@ -158,12 +147,6 @@ export function PortsPage({
                   <CardDescription>{tx("共 {count} 条", "{count} entries", { count: rows.length })}</CardDescription>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <Input
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
-                    placeholder={tx("搜索端口、地址或进程", "Search port, address or process")}
-                    className="h-9 w-52 rounded-lg border bg-background px-3 text-sm"
-                  />
                   <div role="group" className="flex gap-0.5 rounded-lg bg-muted p-0.5">
                     <PlainButton type="button" aria-pressed={!connections} disabled={!state.ready || state.busy} onClick={() => void state.run("list")} className={`h-8 rounded-md px-3 text-xs ${!connections ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground"}`}>{tx("监听端口", "Listening")}</PlainButton>
                     <PlainButton type="button" aria-pressed={connections} disabled={!state.ready || state.busy} onClick={() => void state.run("connections")} className={`h-8 rounded-md px-3 text-xs ${connections ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground"}`}>{tx("当前连接", "Connections")}</PlainButton>

@@ -1,4 +1,5 @@
 // The card for a structured result and for a tool's output.
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useI18n } from "@/i18n";
 import { formatTimestamp } from "@/lib/formatters";
 import { ToolResultRenderer } from "@/components/tool-result";
@@ -66,34 +67,34 @@ export function StructuredResultCard({ result }: { result: StructuredAIResult })
             {t("ai.evidence")}
           </summary>
           <div className="mt-2 overflow-x-auto">
-            <table className="min-w-full text-left text-xs">
-              <thead>
-                <tr>
-                  <th className="border-b px-2 py-1">{t("ai.source")}</th>
-                  <th className="border-b px-2 py-1">{t("ai.metric")}</th>
-                  <th className="border-b px-2 py-1">{t("ai.value")}</th>
-                  <th className="border-b px-2 py-1">{t("ai.collectedAt")}</th>
-                </tr>
-              </thead>
-              <tbody>
+            <Table dense className="min-w-full">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t("ai.source")}</TableHead>
+                  <TableHead>{t("ai.metric")}</TableHead>
+                  <TableHead>{t("ai.value")}</TableHead>
+                  <TableHead>{t("ai.collectedAt")}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {result.evidence.map((item, index) => (
-                  <tr key={index}>
-                    <td className="border-b px-2 py-1">
+                  <TableRow key={index}>
+                    <TableCell>
                       {item.source || item.hostId || "—"}
-                    </td>
-                    <td className="border-b px-2 py-1">{item.metric || "—"}</td>
-                    <td className="border-b px-2 py-1">
+                    </TableCell>
+                    <TableCell>{item.metric || "—"}</TableCell>
+                    <TableCell>
                       {item.value === undefined
                         ? "—"
                         : `${String(item.value)}${item.unit ? ` ${item.unit}` : ""}`}
-                    </td>
-                    <td className="border-b px-2 py-1">
+                    </TableCell>
+                    <TableCell>
                       {formatTimestamp(item.collectedAt)}
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
         </details>
       ) : null}
